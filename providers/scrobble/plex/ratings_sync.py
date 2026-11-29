@@ -223,19 +223,33 @@ def send_rating(
 
         payload = dict(item)
         if not clear:
-            payload["rating"] = _quantize_rating(rating, ratings_step_for(ops))
-            if payload["rating"] is None:
+            quantized = _quantize_rating(rating, ratings_step_for(ops))
+            if quantized is None:
                 return {"ok": False, "error": "invalid_rating"}
+            payload["rating"] = int(quantized) if float(quantized).is_integer() else quantized
         res = (ops.remove if clear else ops.add)(view, [payload], feature="ratings", dry_run=False)
     except Exception as exc:
         return {"ok": False, "error": str(exc)}
 
     body = dict(res or {}) if isinstance(res, Mapping) else {"raw": res}
     unresolved = list(body.get("unresolved_keys") or [])
+    problems = [u for u in (body.get("unresolved") or []) if u]
     skipped = list(body.get("skipped_keys") or [])
     confirmed = list(body.get("confirmed_keys") or [])
-    ok = bool(body.get("ok", True)) and not unresolved
+    ok = bool(body.get("ok", True)) and not unresolved and not problems
     if skipped and not confirmed:
         ok = False
         body.setdefault("error", "unsupported_media_type")
-    return {"ok": ok, "resp": body}
+    out: dict[str, Any] = {"ok": ok, "resp": body}
+    if not ok:
+        out["error"] = str(body.get("error") or _problem_reason(problems) or ("unresolved" if unresolved else "write_failed"))
+    return out
+
+
+def _problem_reason(problems: list[Any]) -> str:
+    for problem in problems:
+        if isinstance(problem, Mapping):
+            reason = problem.get("hint") or problem.get("reason") or problem.get("status")
+            if reason:
+                return str(reason)
+    return ""

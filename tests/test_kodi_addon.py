@@ -769,6 +769,15 @@ def sink_route(route_id: str, sink: str, whitelist: list[str] | None = None) -> 
     return out
 
 
+@pytest.fixture(autouse=True)
+def rating_events(monkeypatch) -> list[dict[str, Any]]:
+    import cw_platform.event_archive as event_archive
+
+    rows: list[dict[str, Any]] = []
+    monkeypatch.setattr(event_archive, "record_webhook", lambda **kw: rows.append(kw))
+    return rows
+
+
 @pytest.fixture()
 def sent_ratings(monkeypatch) -> list[dict[str, Any]]:
     from providers.scrobble import route_ratings
@@ -873,6 +882,37 @@ def test_rate_reports_a_failed_write(monkeypatch) -> None:
     assert out["ignored"] is False and out["rated"] == [{"id": "R1", "sink": "trakt", "ok": False}]
 
 
+def test_failed_rating_is_recorded_and_can_be_sent_again(monkeypatch, rating_events) -> None:
+    from providers.scrobble import route_ratings
+
+    replies = [{"ok": False, "error": "http:422"}, {"ok": True}]
+    calls: list[Any] = []
+    monkeypatch.setattr(route_ratings, "send", lambda *a, **k: calls.append(a) or replies.pop(0))
+    cfg = make_cfg([sink_route("R1", "trakt", ["anna"])])
+    app = make_app(cfg, {"R1": FakeDispatcher()})
+
+    first = addon.handle(app, cfg, "default", rate(8))
+    again = addon.handle(app, cfg, "default", rate(8))
+
+    assert first["rated"][0]["ok"] is False
+    assert again["rated"][0] == {"id": "R1", "sink": "trakt", "ok": True}
+    assert len(calls) == 2
+    assert [(e["event_type"], e["reason"]) for e in rating_events] == [("rating_failed", "http:422"), ("rating_applied", None)]
+
+
+def test_rating_events_name_kodi_and_the_destination(sent_ratings, rating_events) -> None:
+    cfg = make_cfg([sink_route("R1", "trakt", ["anna"]), sink_route("R2", "simkl", ["anna"])])
+    addon.handle(make_app(cfg, {"R1": FakeDispatcher(), "R2": FakeDispatcher()}), cfg, "default", rate(8))
+
+    applied, skipped = rating_events
+    assert applied["event_type"] == "rating_applied" and applied["destination_provider"] == "trakt"
+    assert applied["source_provider"] == "kodi" and applied["source_kind"] == "watcher" and applied["source_instance"] == "default"
+    assert applied["feature"] == "ratings" and applied["operation"] == "rate" and applied["rating"] == 8
+    assert applied["media_type"] == "episode" and (applied["season"], applied["episode"]) == (2, 5)
+    assert applied["title"] == "The Expanse"
+    assert (skipped["event_type"], skipped["destination_provider"], skipped["reason"]) == ("rating_skipped", "simkl", "episode_ratings_unsupported")
+
+
 def test_route_ratings_send_uses_the_sync_writer_and_anilist_for_movies(monkeypatch) -> None:
     from providers.scrobble import route_ratings
     from providers.scrobble.anilist import ratings as anilist_ratings
@@ -894,6 +934,39 @@ def test_route_ratings_send_uses_the_sync_writer_and_anilist_for_movies(monkeypa
         ("plex", "P1", 7.0, route_ratings.OPS_SINKS),
         ("anilist", "default", "movie", {"title": "Arrival"}, {"imdb": "tt2543164"}, 7.0),
     ]
+
+
+@pytest.mark.parametrize(("step", "rating", "sent"), [(1.0, 8.0, 8), (0.5, 8.0, 8), (0.5, 7.5, 7.5)])
+def test_route_rating_sends_whole_numbers_as_int(monkeypatch, step: float, rating: float, sent: Any) -> None:
+    from providers.scrobble import route_ratings
+    from providers.scrobble.plex import ratings_sync
+
+    written: list[dict[str, Any]] = []
+
+    class FakeOps:
+        def capabilities(self) -> dict[str, Any]:
+            return {"ratings": {"step": step}}
+
+        def add(self, cfg: Any, items: list[dict[str, Any]], *, feature: str, dry_run: bool) -> dict[str, Any]:
+            written.extend(items)
+            return {"ok": True, "confirmed_keys": ["k"]}
+
+    monkeypatch.setattr(ratings_sync, "_ops", lambda provider, sinks=None: FakeOps())
+    movie = route_ratings.build_item("movie", ids={"imdb": "tt2543164"}, title="Arrival", year=2016, rating=rating)
+    assert movie is not None
+
+    assert route_ratings.send({}, "trakt", "default", movie, rating)["ok"] is True
+    assert written[0]["rating"] == sent and type(written[0]["rating"]) is type(sent)
+
+
+def test_trakt_writer_takes_a_route_rating() -> None:
+    from providers.scrobble import route_ratings
+    from providers.sync.trakt import _ratings as trakt_ratings
+
+    movie = route_ratings.build_item("movie", ids={"imdb": "tt2543164", "tmdb": "329865"}, title="Arrival", year=2016, rating=8.0)
+    body, _accepted = trakt_ratings._bucketize_for_upsert([{**(movie or {}), "rating": 8}])
+
+    assert body["movies"][0]["rating"] == 8
 
 
 def profile_cfg(routes: list[dict[str, Any]]) -> dict[str, Any]:

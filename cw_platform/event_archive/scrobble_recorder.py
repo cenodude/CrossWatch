@@ -373,6 +373,7 @@ def record_webhook(
     year: Any = None,
     season: Any = None,
     episode: Any = None,
+    source_kind: str = "webhook",
 ) -> None:
     md = md if isinstance(md, Mapping) else {}
     mt = (media_type or "").strip().lower()
@@ -391,7 +392,7 @@ def record_webhook(
             severity=severity,
             feature=feature,
             operation=operation,
-            source_kind="webhook",
+            source_kind=source_kind,
             source_provider=source_provider,
             source_instance=source_instance,
             destination_provider=destination_provider,
