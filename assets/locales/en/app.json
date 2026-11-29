@@ -1187,7 +1187,6 @@
       "percentWatched": "{{percent}} watched",
       "showAllEpisodes_one": "Show all {{count}} episode",
       "showAllEpisodes_other": "Show all {{count}} episodes",
-      "watchedOn": "Watched · {{date}}",
       "about": "About {{name}}",
       "tab": {
         "overview": "Overview",
@@ -1265,6 +1264,8 @@
       "episode": "Episode",
       "noDetails": "No details on TMDB.",
       "director": "Director",
+      "aired": "Aired",
+      "writtenBy": "Written by",
       "creator": "Creator",
       "released": "Released",
       "ageRating": "Age rating",
@@ -1290,6 +1291,8 @@
       "watchProgressTitle": "Watch progress",
       "loadingEpisodeDetails": "Loading episode details...",
       "nextEpisode": "Next episode",
+      "previousEpisode": "Previous episode",
+      "moreInSeason": "More in {{name}}",
       "upcoming": "Upcoming",
       "episodesWatchedLabel": "Episodes watched",
       "noEpisodeInfo": "No episode information on TMDB.",
@@ -1344,10 +1347,7 @@
       "seeAll": "See all",
       "loadingSeasons": "Loading seasons...",
       "noSeasonInfo": "No season information on TMDB.",
-      "yourActivity": "Your activity",
       "noSynopsis": "No synopsis available for this episode yet.",
-      "crewCredits": "Director & writing credits",
-      "guestCast": "Guest cast",
       "loadingCast": "Loading cast...",
       "noCast": "No cast information on TMDB.",
       "loadingMedia": "Loading media...",
@@ -1385,9 +1385,7 @@
       "nav": {
         "label": "Detail navigation",
         "back": "Back",
-        "forward": "Forward",
-        "previous": "Previous: {{episode}}",
-        "next": "Next: {{episode}}"
+        "forward": "Forward"
       },
       "video": "Video",
       "viewingNow": "Viewing now",

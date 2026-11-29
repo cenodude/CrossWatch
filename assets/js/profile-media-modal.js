@@ -145,6 +145,16 @@
     if (!personView) void scheduleRender();
   }
 
+  async function loadRateTargets(seq) {
+    const actions = itemActions();
+    if (!actions?.targets) return;
+    const samples = isMovie() ? [{ type: "title" }] : [{ type: "title" }, { type: "season", season: 1 }, { type: "episode", season: 1, episode: 1 }];
+    const results = await Promise.all(samples.map((target) => actions.targets("ratings", actions.targetQuery ? actions.targetQuery(ratingItem(target)) : {})));
+    if (seq !== state.seq || root.hidden) return;
+    state.rateTargets = Object.fromEntries(samples.map((target, index) => [target.type, (results[index]?.rows || []).length]));
+    if (!personView) void scheduleRender();
+  }
+
   function actionItem(entry) {
     const imdb = state.meta?.ids?.imdb || state.item?.ids?.imdb || "";
     const base = {
@@ -292,7 +302,7 @@
   const seasonLabel = (season) => (Number(season) === 0 ? T("profile.media.specials") : T("profile.media.seasonN", { n: String(season) }));
   const episodeData = (season, episode) => state.seasons.get(String(season))?.episodes?.find((row) => Number(row.episode) === Number(episode)) || null;
   const canTrack = () => !!state.tracker?.onAction && !!trackerData() && writeAllowed();
-  const canRate = () => (state.tracker ? canTrack() : !!itemActions());
+  const canRate = (target = { type: "title" }) => (state.tracker ? canTrack() : !!itemActions() && Number(state.rateTargets?.[target.type]) > 0);
   const rateKey = (target) => (target.type === "season" ? `season:${target.season}` : target.type === "episode" ? `episode:${target.season}:${target.episode}` : "title");
   const sameTarget = (row, target) => Number(row?.season) === target.season && (target.type === "season" || Number(row?.episode) === target.episode);
 
@@ -324,9 +334,9 @@
   }
 
   function episodeCommunity(target) {
-    const ep = target.type === "episode" ? episodeData(target.season, target.episode) : null;
-    const score = Number(ep?.vote_average);
-    const votes = Number(ep?.vote_count);
+    const row = target.type === "episode" ? episodeData(target.season, target.episode) : target.type === "season" ? state.seasons.get(String(target.season)) : null;
+    const score = Number(row?.vote_average);
+    const votes = Number(row?.vote_count);
     return Number.isFinite(score) && score > 0 ? { score, votes: Number.isFinite(votes) ? votes : 0 } : null;
   }
 
@@ -338,7 +348,7 @@
       return;
     }
     const actions = itemActions();
-    if (!actions) return;
+    if (!actions || (!node.dataset.mmRateRef && !canRate(target))) return;
     const entry = ratingEntry(target);
     const [provider, ...instance] = String(node.dataset.mmRateRef || "").split(":");
     void actions.openMenu({
@@ -356,14 +366,29 @@
   function ratingScore(target, small = "") {
     const value = savedRating(target);
     const score = Number(value);
-    const rated = value != null && Number.isFinite(score);
-    const editable = canRate();
-    const label = rated ? T("profile.media.changeRating", { rating: String(value) }) : T("profile.media.rate");
-    if (!rated) return editable ? `<button type="button" class="cw-mm-btn" data-mm-rate="${esc(rateKey(target))}" aria-haspopup="dialog" title="${esc(label)}">${icon("star_outline")}<span class="cw-mm-btn-label">${esc(label)}</span></button>` : "";
-    const inner = `${ring(value, score * 10, "amber")}<span><strong>${TH("profile.media.yourRating")}</strong><small>${esc(small || T("profile.media.outOfTen"))}</small></span>`;
-    return editable
-      ? `<button type="button" class="cw-mm-score is-action" data-mm-rate="${esc(rateKey(target))}" aria-haspopup="dialog" title="${esc(label)}" aria-label="${esc(label)}">${inner}</button>`
-      : `<span class="cw-mm-score" title="${TH("profile.media.yourRating")}">${inner}</span>`;
+    if (value == null || !Number.isFinite(score)) return "";
+    return `<span class="cw-mm-score" title="${TH("profile.media.yourRating")}">${ring(value, score * 10, "amber")}<span><strong>${TH("profile.media.yourRating")}</strong><small>${esc(small || T("profile.media.outOfTen"))}</small></span></span>`;
+  }
+
+  function rateLabel(target) {
+    const value = savedRating(target);
+    return value != null ? T("profile.media.changeRating", { rating: String(value) }) : T("profile.media.rate");
+  }
+
+  function rateLink(target) {
+    if (state.tracker || !canRate(target)) return "";
+    const label = rateLabel(target);
+    return `<button type="button" class="cw-mm-btn" data-mm-rate="${esc(rateKey(target))}" aria-haspopup="dialog" title="${esc(label)}" aria-label="${esc(label)}">${icon(savedRating(target) != null ? "star" : "star_outline")}<span class="cw-mm-btn-label">${TH("profile.media.rate")}</span></button>`;
+  }
+
+  function childTrackerBar(target) {
+    if (!state.tracker || !canTrack()) return "";
+    const button = (attr, symbol, label, primary = false) => `<button type="button" class="cw-mm-btn is-icon${primary ? " is-primary" : ""}" ${attr} aria-haspopup="dialog" title="${esc(label)}" aria-label="${esc(label)}">${icon(symbol)}</button>`;
+    const watch = target.type === "episode"
+      ? button(`data-mm-watch-add="${esc(target.season)}:${esc(target.episode)}"`, "add_circle", T(childPlays(target.season, target.episode).length ? "profile.media.addRewatch" : "profile.media.markWatched"), true)
+      : button(`data-mm-watch-manage="season:${esc(target.season)}"`, "add_circle", T("profile.media.manageWatches"), true);
+    const rate = button(`data-mm-rate="${esc(rateKey(target))}"`, savedRating(target) != null ? "star" : "star_outline", rateLabel(target));
+    return `<div class="cw-mm-trk-actions">${watch}${rate}</div>`;
   }
 
   function communityScore(target) {
@@ -373,19 +398,16 @@
     return `<span class="cw-mm-score" title="${esc(title)}">${ring(found.score.toFixed(1), found.score * 10, "blue")}<span><strong>TMDB</strong><small>${found.votes ? TH("profile.media.votes", { votes: compactFmt.format(found.votes) }) : T("profile.media.score")}</small></span></span>`;
   }
 
-  function ratingChips(target) {
-    if (trackerData()) return "";
+  function ratingChipList(target) {
     const refs = ratingEntry(target)?.present || [];
-    if (!refs.length) return "";
-    const editable = !!itemActions();
-    const chips = refs.map((ref) => {
+    const editable = !trackerData() && !!itemActions();
+    return refs.map((ref) => {
       const { title, inner } = chipParts(ref);
       const label = ref.rating != null ? `${title} · ${ref.rating}` : title;
       return editable
         ? `<button type="button" class="cw-mm-provider" data-mm-rate="${esc(rateKey(target))}" data-mm-rate-ref="${esc(refId(ref))}" title="${esc(label)}" aria-label="${esc(label)}" aria-haspopup="dialog">${inner}</button>`
         : `<span class="cw-mm-provider" title="${esc(label)}">${inner}</span>`;
     }).join("");
-    return `<div class="cw-mm-rate-chips"><h4>${TH("profile.media.lives.ratings")}</h4><div class="cw-mm-live-chips">${chips}</div></div>`;
   }
 
   function manageButton(scope) {
@@ -447,7 +469,7 @@
       focus: node.dataset.iaRef ? { provider, instance: instance.join(":") || "default" } : null,
       epoch: Number(clicked?.epoch || history?.epoch) || 0,
       releaseDate: String(state.seasons.get(String(season))?.episodes?.find((row) => Number(row.episode) === episode)?.air_date || "").slice(0, 10) || null,
-      scope: () => [root?.querySelector(".cw-ep-providers")],
+      scope: () => [...(root?.querySelectorAll("[data-mm-ep-live]") || [])],
       onChanged: refreshPresence,
     });
   }
@@ -714,6 +736,7 @@
       loading: true,
       presenceLoading: true,
       actionTargets: null,
+      rateTargets: null,
       actionOthers: null,
       actionPairless: null,
       tab: "overview",
@@ -733,11 +756,13 @@
       collectionCopy: 0,
     });
     const person = applyView(entry);
-    root.querySelector(".cw-mm-hero-art").style.backgroundImage = `url("${backdropUrl(item)}")`;
     render();
     afterView(entry);
     void loadProgress(item, seq);
-    if (itemActions()) void loadActionTargets(seq);
+    if (itemActions()) {
+      void loadActionTargets(seq);
+      void loadRateTargets(seq);
+    }
     await Promise.all([
       person,
       loadMeta(item).then((meta) => {
@@ -861,9 +886,22 @@
     if (body && body.scrollTop !== scroll) body.scrollTop = scroll;
   }
 
+  let heroSrc = "";
+
+  function syncHero() {
+    const art = root?.querySelector(".cw-mm-hero-art");
+    if (!art?.style || !state.item) return;
+    const ep = state.episode ? episodeData(state.episode.season, state.episode.episode) : null;
+    const src = ep?.has_still ? stillUrl(state.episode.season, state.episode.episode).replace("size=w300", "size=w780") : backdropUrl(state.item);
+    if (src === heroSrc) return;
+    heroSrc = src;
+    art.style.backgroundImage = `url("${src}")`;
+  }
+
   function render() {
     const body = root?.querySelector(".cw-mm-body");
     if (!body) return;
+    syncHero();
     if (personView) { patchContent(body, personPanel()); return; }
     if (state.episode) {
       patchContent(body, episodeDetail());
@@ -942,6 +980,7 @@
     if (tmdb && canEditShelf() && !onShelf && !collectionAdds()) {
       out.push(`<button type="button" class="cw-mm-btn" data-mm-shelf title="${TH("profile.media.copiesHint")}" aria-label="${TH("profile.media.addShelf")}" aria-haspopup="dialog">${icon("shelves")}<span class="cw-mm-btn-label">${TH("profile.media.addShelf")}</span></button>`);
     }
+    out.push(rateLink({ type: "title" }));
     if (removable()) out.push(`<button type="button" class="cw-mm-btn is-danger" data-mm-clear-all aria-haspopup="dialog" title="${TH("profile.media.removeAll")}" aria-label="${TH("profile.media.removeAll")}">${icon("delete")}<span class="cw-mm-btn-label">${TH("profile.media.remove")}</span></button>`);
     const score = Number(meta?.detail?.vote_average) || (Number(meta?.score) || 0) / 10;
     if (score > 0) {
@@ -1052,13 +1091,16 @@
     </section>`;
   }
 
-  function livesCard() {
-    const presence = state.presence;
-    const section = (content) => state.tracker
+  function livesSection(content) {
+    return state.tracker
       ? `<details class="cw-mm-lives" data-mm-providers${state.providersExpanded ? " open" : ""}><summary>${TH("profile.media.providers")}${icon("expand_more")}</summary>${content}</details>`
       : `<section class="cw-mm-lives"><h3>${TH("profile.media.providers")}</h3>${content}</section>`;
+  }
+
+  function livesCard() {
+    const presence = state.presence;
     if (!presence) {
-      return section(`<p class="cw-mm-muted">${TH(state.presenceLoading ? "profile.media.checkingProviders" : "profile.media.syncUnavailable")}</p>`);
+      return livesSection(`<p class="cw-mm-muted">${TH(state.presenceLoading ? "profile.media.checkingProviders" : "profile.media.syncUnavailable")}</p>`);
     }
     const tiles = LIVES.filter(([key]) => key in presence).map(([key, symbol, label]) => {
       const entry = presence[key];
@@ -1078,7 +1120,7 @@
         ${chips}
       </div>`;
     }).join("");
-    return section(`<div class="cw-mm-live-grid">${tiles}</div>`);
+    return livesSection(`<div class="cw-mm-live-grid">${tiles}</div>`);
   }
 
   function removable() {
@@ -1212,6 +1254,10 @@
         ["stacks", T("profile.media.seasons"), seasons ? plural(seasons, "season") : ""],
         ["live_tv", T("profile.media.status"), detail.status || ""],
       ];
+    return tileList(tiles);
+  }
+
+  function tileList(tiles) {
     const shown = tiles.filter(([, , value]) => value);
     if (!shown.length) return empty(T("profile.media.noDetails"));
     return `<div class="cw-mm-tiles">${shown.map(([symbol, label, value]) => `<div class="cw-mm-tile" title="${esc(value)}">${icon(symbol)}<span><small>${esc(label)}</small><strong>${esc(value)}</strong></span></div>`).join("")}</div>`;
@@ -1256,8 +1302,8 @@
     return `<div class="cw-mm-progress-rows"${episodes ? "" : " data-mm-progress"}>${list}</div>`;
   }
 
-  function showResumePoints() {
-    const rows = scopedProgressRows() || [];
+  function showResumePoints(season = null) {
+    const rows = (scopedProgressRows() || []).filter((row) => season == null || Number(row.season) === season);
     if (!rows.length) return "";
     const groups = new Map();
     rows.forEach((row) => {
@@ -1346,7 +1392,7 @@
     if (!data) return "";
     const show = !isMovie();
     const plays = data.plays || [];
-    const rating = data.ratings?.[0]?.rating ?? null;
+    const rating = trackerRating({ type: "title" })?.rating ?? null;
     const listed = (data.watchlist || []).length > 0;
     const hints = {
       log: show ? T("profile.media.hint.logShow") : T("profile.media.hint.logMovie"),
@@ -1558,22 +1604,97 @@
     return next ? { season: Number(next.season), episode: delta > 0 ? 1 : Number(next.episode_count) } : null;
   }
 
-  function episodeSteps(pos) {
-    const button = (target, key, symbol) => target ? `<button type="button" class="cw-mm-btn" data-mm-ep-step="${esc(target.season)}:${esc(target.episode)}" aria-label="${TH(key, { episode: episodeCode(target) })}">${key.endsWith("previous") ? icon(symbol) : ""}<span class="cw-mm-btn-label">${TH(key, { episode: episodeCode(target) })}</span>${key.endsWith("next") ? icon(symbol) : ""}</button>` : "<span></span>";
-    const prev = neighbour(pos, -1);
-    const next = neighbour(pos, 1);
-    if (!prev && !next) return "";
-    return `<div class="cw-ep-steps">${button(prev, "profile.media.nav.previous", "chevron_left")}${button(next, "profile.media.nav.next", "chevron_right")}</div>`;
+  function childTop({ art, still = false, cover = false, title, sub = "", chips = [], target, overview = "" }) {
+    const path = target.type === "episode" ? `season/${target.season}/episode/${target.episode}` : `season/${target.season}`;
+    const actions = `<a class="cw-mm-btn" href="https://www.themoviedb.org/tv/${encodeURIComponent(tmdbOf(state.item))}/${path}" target="_blank" rel="noopener">TMDB</a>${rateLink(target)}${communityScore(target)}${ratingScore(target)}`;
+    const name = showTitle() || T("profile.media.untitled");
+    const coverHtml = cover ? `<button type="button" class="cw-mm-show-cover" data-mm-crumb="title" title="${esc(name)}" aria-label="${esc(name)}"><img src="${esc(posterUrl(state.item))}" alt="" decoding="async" onerror="${placeholder}"></button>` : "";
+    return `<div class="cw-mm-top${still ? " is-still" : ""}">
+      <div class="cw-mm-hero-cover${cover ? " has-cover" : ""}"><img class="cw-mm-poster" src="${esc(art)}" alt="" decoding="async" onerror="${placeholder}">${coverHtml}</div>
+      <div class="cw-mm-heading">
+        <button type="button" class="cw-mm-kicker" data-mm-crumb="title">${esc(name)}</button>
+        <h2 id="cw-mm-title" tabindex="-1">${esc(title)}</h2>
+        ${sub ? `<p class="cw-mm-sub">${esc(sub)}</p>` : ""}
+        ${chips.length ? `<div class="cw-mm-chips">${chips.map((chip) => `<span class="cw-mm-chip">${esc(chip)}</span>`).join("")}</div>` : ""}
+        <div class="cw-mm-actions">${actions}</div>
+        ${overview ? `<p class="cw-mm-overview">${esc(overview)}</p>` : ""}
+      </div>
+    </div>`;
+  }
+
+  function childPlays(season, episode = null) {
+    const local = trackerData();
+    return (local ? local.plays || [] : state.presence?.plays || []).filter((play) => Number(play.season) === season && (episode == null || Number(play.episode) === episode));
   }
 
   function episodeWatches(season, episode) {
     const local = trackerData();
-    const plays = (local ? local.plays || [] : state.presence?.plays || []).filter((play) => Number(play.season) === season && Number(play.episode) === episode);
+    const plays = childPlays(season, episode);
     const editable = !!local && canTrack();
-    const tools = editable
-      ? `<button type="button" class="cw-mm-btn" data-mm-watch-add="${esc(season)}:${esc(episode)}" aria-haspopup="dialog">${icon("add")}<span class="cw-mm-btn-label">${TH(plays.length ? "profile.media.addRewatch" : "profile.media.markWatched")}</span></button>`
-      : local ? "" : manageButton(`episode:${season}:${episode}`);
-    return `<section class="cw-mm-box cw-ep-watches">${watchHistory(plays, editable, { local: !!local, episodes: false, tools })}</section>`;
+    const tools = local ? "" : manageButton(`episode:${season}:${episode}`);
+    return `<div class="cw-mm-box cw-ep-watches">${childTrackerBar({ type: "episode", season, episode })}${watchHistory(plays, editable, { local: !!local, episodes: false, tools })}</div>`;
+  }
+
+  function childLives(target) {
+    if (!state.presence) return livesSection(`<p class="cw-mm-muted">${TH(state.presenceLoading ? "profile.media.checkingProviders" : "profile.media.syncUnavailable")}</p>`);
+    const episode = target.type === "episode";
+    const tile = (symbol, label, summary, chips, attr = "") => `<div class="cw-mm-live${chips ? " is-on" : ""}"${attr}><div class="cw-mm-live-head">${icon(symbol)}<strong>${esc(label)}</strong><span>${esc(summary)}</span></div>${chips ? `<div class="cw-mm-live-chips">${chips}</div>` : ""}</div>`;
+    const watched = (key, symbol, label) => {
+      const rows = (state.presence?.[key]?.episodes || []).filter((row) => Number(row.season) === target.season && (!episode || Number(row.episode) === target.episode));
+      const refs = [...new Map(rows.flatMap((row) => row.present || []).map((ref) => [refId(ref), ref])).values()];
+      const last = Math.max(0, ...rows.map((row) => Number(row.epoch) || 0));
+      const summary = !refs.length ? T("profile.media.notSynced") : !episode ? plural(rows.length, "episode") : last ? dateFmt.format(new Date(last * 1000)) : T("profile.media.watched");
+      const chips = refs.map((ref) => providerChip(ref, false, episode && !!itemActions())).join("");
+      return tile(symbol, label, summary, chips, episode ? ` data-mm-ep-live="${key}"` : "");
+    };
+    const rating = ratingEntry(target);
+    const rated = (rating?.present || []).length > 0;
+    return livesSection(`<div class="cw-mm-live-grid">${[
+      watched("synced", "history", T("profile.media.lives.history")),
+      tile("star", T("profile.media.lives.ratings"), rated && rating.rating != null ? `★ ${rating.rating}` : T("profile.media.notSynced"), rated ? ratingChipList(target) : ""),
+      watched("scrobble", "sensors", T("profile.media.lives.scrobbled")),
+    ].join("")}</div>`);
+  }
+
+  function seasonStrip(season, current) {
+    const episodes = state.seasons.get(String(season))?.episodes || [];
+    if (episodes.length < 2) return "";
+    const watched = watchedMap();
+    const at = Math.max(0, episodes.findIndex((ep) => Number(ep.episode) === current));
+    const start = Math.max(0, Math.min(at - 2, episodes.length - 5));
+    const rows = episodes.slice(start, start + 5).map((ep) => {
+      const here = Number(ep.episode) === current;
+      const done = watched.has(`${season}:${ep.episode}`);
+      const upcoming = Date.parse(String(ep.air_date || "")) > Date.now();
+      const status = done ? T("profile.media.watched") : upcoming ? T("profile.media.upcoming") : T("profile.media.unwatched");
+      const details = [runtimeLabel(ep.runtime), fmtIso(ep.air_date)].filter(Boolean).join(" · ");
+      const inner = `<span class="cw-mm-season-episode-number">${esc(String(ep.episode).padStart(2, "0"))}</span><span class="cw-mm-season-copy"><strong>${esc(ep.name || T("profile.media.episodeN", { n: String(ep.episode) }))}</strong>${details ? `<small>${esc(details)}</small>` : ""}</span><span class="cw-mm-season-episode-status">${esc(status)}</span>`;
+      return here
+        ? `<div class="cw-mm-season-episode is-current${done ? " is-done" : ""}" aria-current="true">${inner}</div>`
+        : `<button type="button" class="cw-mm-season-episode${done ? " is-done" : ""}" data-mm-episode="${esc(season)}:${esc(ep.episode)}">${inner}</button>`;
+    }).join("");
+    return `<div class="cw-mm-seasons-progress cw-mm-season-strip"><h5>${TH("profile.media.moreInSeason", { name: seasonLabel(season) })}<button type="button" data-mm-season-open="${esc(season)}">${TH("profile.media.seeAll")}</button></h5>${rows}</div>`;
+  }
+
+  function episodeProgressBox(season, episode) {
+    const records = (scopedProgressRows() || []).filter((row) => Number(row.season) === season && Number(row.episode) === episode).sort((a, b) => b.pct - a.pct);
+    const best = records[0] || null;
+    const last = watchedMap().get(`${season}:${episode}`);
+    const watched = childPlays(season, episode).length || (last ? 1 : 0);
+    const pct = best ? Math.round(best.pct) : watched ? 100 : 0;
+    const ready = watchReady();
+    const summary = !ready ? esc(state.presenceLoading ? T("profile.media.checkingStatus") : T("profile.media.statusUnavailable")) : best ? `<b>${pct}%</b>` : watched ? `<b>${TH("profile.media.watched")}</b>` : TH("profile.media.notStarted");
+    const detail = last ? [T("profile.media.lastWatchedAgo", { time: relTime(last) }), dateFmt.format(new Date(last * 1000))].join(" · ") : trackerData() ? T("profile.media.noPlaysTracker") : T("profile.media.noHistory");
+    const result = `<strong class="cw-mm-watch-result${watched ? " is-watched" : ""}">${watched ? icon("check_circle") : ""}${esc(watched ? watched === 1 ? T("profile.media.watchedOnce") : T("profile.media.watchedTimes", { count: watched }) : T("profile.media.notWatchedYet"))}</strong>`;
+    const prev = neighbour({ season, episode }, -1);
+    const next = neighbour({ season, episode }, 1);
+    const pair = `${prev ? episodeSlot(T("profile.media.previousEpisode"), prev) : ""}${next ? episodeSlot(T("profile.media.nextEpisode"), next) : ""}`;
+    return `<div class="cw-mm-box"><h4>${TH("profile.media.watchProgressTitle")} <small>${summary}</small></h4>
+      <div class="cw-mm-progress${!best && watched ? " is-done" : ""}"><i style="width:${pct}%"></i></div>
+      ${progressRowsHtml(records)}
+      ${ready ? `<div class="cw-mm-watch-summary cw-mm-watch-history"><p>${esc(detail)}</p><div class="cw-mm-watch-stats">${result}</div></div>` : ""}
+      ${pair ? `<div class="cw-mm-episodes-pair">${pair}</div>` : ""}
+      ${seasonStrip(season, episode)}</div>`;
   }
 
   function seasonDetail() {
@@ -1581,51 +1702,72 @@
     const data = state.seasons.get(String(season));
     if (!data) void loadSeason(season);
     const info = seasonList({ specials: true }).find((row) => Number(row.season) === Number(season));
-    const name = data?.name || info?.name || seasonLabel(season);
     const episodes = data?.episodes || [];
     const total = Number(info?.episode_count) || episodes.length;
     const watched = watchedMap();
-    const done = episodes.length ? episodes.filter((ep) => watched.has(`${season}:${ep.episode}`)).length : matchedEpisodes().filter((row) => Number(row.season) === Number(season)).length;
-    const year = /^\d{4}/.exec(String(data?.air_date || info?.air_date || ""))?.[0];
-    const meta = [year, total ? plural(total, "episode") : ""].filter(Boolean);
-    const status = !watchReady() ? esc(state.presenceLoading ? T("profile.media.checkingStatus") : T("profile.media.statusUnavailable")) : total ? TH("profile.media.ofWatched", { watched: numberFmt.format(Math.min(done, total)), total: numberFmt.format(total) }) : TH("profile.media.episodesWatched", { count: done });
+    const done = Math.min(total, episodes.length ? episodes.filter((ep) => watched.has(`${season}:${ep.episode}`)).length : matchedEpisodes().filter((row) => Number(row.season) === Number(season)).length);
+    const aired = episodes.map((ep) => String(ep.air_date || "")).filter((date) => date && Date.parse(date) <= Date.now()).sort();
+    const first = aired[0] || data?.air_date || info?.air_date || "";
+    const count = total ? plural(total, "episode") : "";
     const target = { type: "season", season };
-    const list = !data || data.loading ? empty(T("profile.media.loadingEpisodes")) : data.error ? `${empty(T("profile.media.episodeDetailsUnavailable"))}<button type="button" class="cw-mm-btn" data-mm-season-retry="${esc(season)}">${TH("profile.media.tryAgain")}</button>` : episodes.length ? `<div class="cw-mm-eplist">${episodes.map((ep) => episodeRow(season, ep, watched)).join("")}</div>` : empty(T("profile.media.noEpisodesSeason"));
-    return `<div class="cw-ep-page cw-mm-season-page">${navBar()}<article><div class="cw-ep-intro"><div class="cw-ep-copy"><p class="cw-ep-series">${esc(showTitle())}</p><h2 id="cw-mm-title" tabindex="-1">${esc(name)}</h2>${meta.length ? `<div class="cw-ep-meta">${meta.map((value) => `<span>${esc(value)}</span>`).join("")}</div>` : ""}${data?.overview ? `<p class="cw-ep-synopsis">${esc(data.overview)}</p>` : ""}<div class="cw-ep-scores">${ratingScore(target)}</div>${ratingChips(target)}</div></div><section class="cw-ep-activity"><div class="cw-ep-status"><span class="cw-ep-status-icon">${icon(total && done >= total ? "check_circle" : "visibility")}</span><div><h3>${TH("profile.media.yourActivity")}</h3><p>${status}</p></div></div><div class="cw-mm-watch-tools">${manageButton(`season:${season}`)}</div></section><h4 class="cw-mm-season-list-title">${TH("profile.media.tab.episodes")}</h4>${list}</article></div>`;
+    const top = childTop({
+      art: data?.poster_path ? tmdbImage(data.poster_path, "w500") : posterUrl(state.item),
+      title: data?.name || info?.name || seasonLabel(season),
+      sub: [/^\d{4}/.exec(first)?.[0] || "", count].filter(Boolean).join(" • "),
+      target,
+      overview: data?.overview || "",
+    });
+    const pct = total ? Math.min(100, Math.round((done / total) * 100)) : 0;
+    const stats = !watchReady()
+      ? `<p class="cw-mm-muted">${esc(state.presenceLoading ? T("profile.media.checkingStatus") : T("profile.media.statusUnavailable"))}</p>`
+      : `<div class="cw-mm-watch-stats"><strong>${total ? TH("profile.media.ofWatched", { watched: numberFmt.format(done), total: numberFmt.format(total) }) : TH("profile.media.episodesWatched", { count: done })}</strong>${total ? `<div class="cw-mm-watch-meter" role="progressbar" aria-label="${TH("profile.media.episodesWatchedLabel")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-valuetext="${TH("profile.media.watchedOutOf", { count: done, total: numberFmt.format(total) })}"><span><i style="width:${pct}%"></i></span><small>${pct}%</small></div>` : ""}</div>`;
+    const list = !data || data.loading
+      ? empty(T("profile.media.loadingEpisodes"))
+      : data.error
+        ? `${empty(T("profile.media.episodeDetailsUnavailable"))}<button type="button" class="cw-mm-btn" data-mm-season-retry="${esc(season)}">${TH("profile.media.tryAgain")}</button>`
+        : episodes.length ? `<div class="cw-mm-eplist">${episodes.map((ep) => episodeRow(season, ep, watched)).join("")}</div>` : empty(T("profile.media.noEpisodesSeason"));
+    const main = `<div class="cw-mm-box"><div class="cw-mm-watch-summary"><div><h4>${TH("profile.media.watchProgressTitle")}</h4>${count ? `<p>${esc(count)}</p>` : ""}</div>${stats}</div>${showResumePoints(season)}<div class="cw-mm-seasons-progress cw-mm-season-list"><h5>${TH("profile.media.tab.episodes")}</h5></div>${list}</div>`;
+    const local = trackerData();
+    const history = `<div class="cw-mm-box">${childTrackerBar(target)}${watchHistory(childPlays(season), !!local && canTrack(), { local: !!local, episodes: true, tools: local ? "" : manageButton(`season:${season}`) })}</div>`;
+    const tiles = tileList([
+      ["event", T("profile.media.firstAired"), fmtIso(first)],
+      ["update", T("profile.media.lastAired"), aired.length > 1 ? fmtIso(aired[aired.length - 1]) : ""],
+      ["video_library", T("profile.media.tab.episodes"), count],
+    ]);
+    return `<div class="cw-mm-child">${navBar()}${top}${childLives(target)}<div class="cw-mm-grid-2">${main}<div class="cw-mm-stack">${history}<div class="cw-mm-box"><h4>${TH("profile.media.details")}</h4>${tiles}</div></div></div></div>`;
   }
 
   function episodeDetail() {
     const { season, episode } = state.episode;
     const data = state.seasons.get(String(season));
     if (!data) void loadSeason(season);
-    const ep = data?.episodes?.find(row => Number(row.episode) === episode);
-    const back = navBar();
-    const title = `<p class="cw-mm-sub">${esc(state.meta?.title || state.item?.title)} · ${TH("profile.media.seasonEpisode", {season: String(season), episode: String(episode)})}</p><h2 id="cw-mm-title" tabindex="-1">${esc(ep?.name || T("profile.media.episodeN", {n: String(episode)}))}</h2>`;
-    if (!ep) return `<div class="cw-ep-page">${back}<div class="cw-mm-episode-detail">${title}${empty(!data || data.loading ? T("profile.media.loadingEpisode") : T("profile.media.episodeDetailsUnavailable"))}</div></div>`;
-    const watched = watchedMap().get(`${season}:${episode}`);
-    const status = state.presenceLoading ? T("profile.media.checkingStatus") : !state.presence ? T("profile.media.statusUnavailable") : watched ? T("profile.media.watchedOn", {date: fmtIso(new Date(watched * 1000).toISOString())}) : T("profile.media.noHistory");
-    const providers = [["synced", T("profile.media.lives.history")], ["scrobble", T("profile.media.lives.scrobbled")]].map(([key, label]) => {
-      const row = state.presence?.[key]?.episodes?.find(row => Number(row.season) === season && Number(row.episode) === episode);
-      if (!row) return "";
-      return `<div data-mm-ep-live="${key}"><h4>${label}</h4><div class="cw-mm-live-chips">${(row.present || []).map(ref => providerChip(ref, false, !!itemActions())).join("")}</div></div>`;
-    }).join("");
-    const details = [fmtIso(ep.air_date), runtimeLabel(ep.runtime)].filter(Boolean);
+    const ep = episodeData(season, episode);
     const target = { type: "episode", season, episode };
-    const scores = `${communityScore(target)}${ratingScore(target)}`;
-    return `<div class="cw-ep-page">${back}<article><div class="cw-ep-intro">${ep.has_still ? `<img class="cw-ep-art" src="${esc(stillUrl(season, episode).replace("size=w300", "size=w780"))}" alt="" onerror="${placeholder}">` : ""}<div class="cw-ep-copy"><p class="cw-ep-series">${esc(state.meta?.title || state.item?.title)} <span>${TH("profile.media.seasonEpisode", {season: String(season), episode: String(episode)})}</span></p><h2 id="cw-mm-title" tabindex="-1">${esc(ep.name || T("profile.media.episodeN", {n: String(episode)}))}</h2><div class="cw-ep-meta">${details.map(value => `<span>${esc(value)}</span>`).join("")}</div>${scores ? `<div class="cw-ep-scores">${scores}</div>` : ""}${ratingChips(target)}<p class="cw-ep-synopsis">${esc(ep.overview || T("profile.media.noSynopsis"))}</p></div></div><section class="cw-ep-activity"><div class="cw-ep-status"><span class="cw-ep-status-icon">${icon(watched ? "check_circle" : "visibility")}</span><div><h3>${TH("profile.media.yourActivity")}</h3><p>${esc(status)}</p></div></div>${providers ? `<div class="cw-ep-providers">${providers}</div>` : ""}</section>${episodeWatches(season, episode)}${episodeSteps({ season, episode })}${episodeCredits(ep)}</article></div>`;
-
-  }
-
-  function episodeCredits(ep) {
-    const guests = (ep.guest_stars || []).filter(person => person?.name);
-    const crew = (ep.crew || []).filter(person => person?.name);
-    if (!guests.length && !crew.length) return "";
-    const credits = crew.map(person => `<span>${esc(person.name)}<small>${esc(person.job)}</small></span>`).join("");
-    const people = guests.map(person => `<button type="button" class="cw-mm-person" ${person.id ? `data-mm-person="${esc(person.id)}"` : "disabled"}>
-      ${person.profile_path ? `<img src="${esc(tmdbImage(person.profile_path, "w185"))}" alt="" loading="lazy">` : `<span class="cw-mm-initials">${esc(initialsOf(person.name))}</span>`}
-      <strong>${esc(person.name)}</strong><small>${esc(person.character)}</small>
-    </button>`).join("");
-    return `<section class="cw-mm-box">${credits ? `<h4>${TH("profile.media.crewCredits")}</h4><div class="cw-mm-crew">${credits}</div>` : ""}${people ? `<h4>${TH("profile.media.guestCast")}</h4><div class="cw-mm-people">${people}</div>` : ""}</section>`;
+    const code = T("profile.media.seasonEpisode", { season: String(season), episode: String(episode) });
+    const name = ep?.name || T("profile.media.episodeN", { n: String(episode) });
+    if (!ep) {
+      return `<div class="cw-mm-child">${navBar()}${childTop({ art: posterUrl(state.item), title: name, sub: code, target, overview: !data || data.loading ? T("profile.media.loadingEpisode") : T("profile.media.episodeDetailsUnavailable") })}</div>`;
+    }
+    const top = childTop({
+      art: ep.has_still ? stillUrl(season, episode).replace("size=w300", "size=w780") : posterUrl(state.item),
+      still: !!ep.has_still,
+      cover: !!ep.has_still,
+      title: name,
+      sub: code,
+      chips: [fmtIso(ep.air_date), runtimeLabel(ep.runtime)].filter(Boolean),
+      target,
+      overview: ep.overview || T("profile.media.noSynopsis"),
+    });
+    const names = (match) => [...new Set((ep.crew || []).filter(match).map((person) => person.name))].slice(0, 3).join(", ");
+    const tiles = tileList([
+      ["event", T("profile.media.aired"), fmtIso(ep.air_date)],
+      ["timer", T("profile.media.runtime"), runtimeLabel(ep.runtime)],
+      ["stacks", T("profile.media.season"), seasonLabel(season)],
+      ["tag", T("profile.media.episode"), numberFmt.format(episode)],
+      ["movie", T("profile.media.director"), names((person) => person.job === "Director")],
+      ["edit", T("profile.media.writtenBy"), names((person) => person.job !== "Director")],
+    ]);
+    return `<div class="cw-mm-child">${navBar()}${top}${childLives(target)}<div class="cw-mm-grid-2">${episodeProgressBox(season, episode)}<div class="cw-mm-stack">${episodeWatches(season, episode)}<div class="cw-mm-box"><h4>${TH("profile.media.details")}</h4>${tiles}</div></div></div></div>`;
   }
 
   function castTab() {
@@ -1851,12 +1993,6 @@
     if (addPlay) { addWatch(addPlay); return; }
     const seasonOpen = target?.closest?.("[data-mm-season-open]");
     if (seasonOpen) { void go({ view: { season: Number(seasonOpen.dataset.mmSeasonOpen) } }); return; }
-    const stepEp = target?.closest?.("[data-mm-ep-step]");
-    if (stepEp) {
-      const [season, episode] = stepEp.dataset.mmEpStep.split(":").map(Number);
-      void go({ view: { season, episode } });
-      return;
-    }
     const collectionMovie = target?.closest?.("[data-mm-collection-movie]");
     if (collectionMovie) {
       const row = collectionView?.data?.parts?.find(row => String(row.id) === collectionMovie.dataset.mmCollectionMovie);

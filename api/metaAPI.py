@@ -1982,6 +1982,8 @@ def api_tmdb_season(
             "name": data.get("name") or "",
             "air_date": data.get("air_date") or "",
             "overview": _shorten(data.get("overview") or "", 400),
+            "poster_path": data.get("poster_path") or "",
+            "vote_average": data.get("vote_average") or 0,
             "episodes": episodes,
         },
         headers={"Cache-Control": "private, max-age=3600"},

@@ -1187,7 +1187,6 @@
       "percentWatched": "Đã xem {{percent}}",
       "showAllEpisodes_one": "Hiện cả {{count}} tập",
       "showAllEpisodes_other": "Hiện cả {{count}} tập",
-      "watchedOn": "Đã xem · {{date}}",
       "about": "Giới thiệu {{name}}",
       "tab": {
         "overview": "Tổng quan",
@@ -1265,6 +1264,8 @@
       "episode": "Tập",
       "noDetails": "Không có chi tiết trên TMDB.",
       "director": "Đạo diễn",
+      "aired": "Phát sóng",
+      "writtenBy": "Biên kịch",
       "creator": "Nhà sáng tạo",
       "released": "Phát hành",
       "ageRating": "Phân loại độ tuổi",
@@ -1290,6 +1291,8 @@
       "watchProgressTitle": "Tiến độ xem",
       "loadingEpisodeDetails": "Đang tải chi tiết tập...",
       "nextEpisode": "Tập tiếp theo",
+      "previousEpisode": "Tập trước",
+      "moreInSeason": "Thêm trong {{name}}",
       "upcoming": "Sắp phát sóng",
       "episodesWatchedLabel": "Tập đã xem",
       "noEpisodeInfo": "Không có thông tin tập trên TMDB.",
@@ -1344,10 +1347,7 @@
       "seeAll": "Xem tất cả",
       "loadingSeasons": "Đang tải các mùa...",
       "noSeasonInfo": "Không có thông tin mùa trên TMDB.",
-      "yourActivity": "Hoạt động của bạn",
       "noSynopsis": "Tập này chưa có tóm tắt.",
-      "crewCredits": "Đạo diễn & biên kịch",
-      "guestCast": "Diễn viên khách mời",
       "loadingCast": "Đang tải diễn viên...",
       "noCast": "Không có thông tin diễn viên trên TMDB.",
       "loadingMedia": "Đang tải nội dung...",
@@ -1385,9 +1385,7 @@
       "nav": {
         "label": "Điều hướng chi tiết",
         "back": "Quay lại",
-        "forward": "Tiếp tới",
-        "previous": "Trước: {{episode}}",
-        "next": "Tiếp: {{episode}}"
+        "forward": "Tiếp tới"
       },
       "video": "Đoạn phim",
       "viewingNow": "Đang xem",

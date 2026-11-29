@@ -357,23 +357,20 @@ test("episode details use full metadata and only that episode's provider records
 });
 
 
-test("episode credits show guests and their characters without series cast or empty sections", () => {
+test("episode details list the director and writers and leave out guest and series cast", () => {
   const api = show({});
   api.state.episode = { season: 1, episode: 1 };
   api.state.meta.credits = { cast: [{ name: "Series regular" }] };
   const ep = api.state.seasons.get("1").episodes[0];
-  assert.doesNotMatch(api.episodeDetail(), /Guest cast|writing credits|Series regular/);
-  ep.guest_stars = [{ name: "Guest <One>", character: "A & B", profile_path: "/guest.jpg" }, { name: "Guest Two" }];
-  ep.crew = [{ name: "Director One", job: "Director" }, { name: "Writer One", job: "Teleplay" }];
+  assert.doesNotMatch(api.episodeDetail(), /Written by|Series regular/);
+  ep.guest_stars = [{ name: "Guest <One>", character: "A & B", profile_path: "/guest.jpg" }];
+  ep.crew = [{ name: "Director <One>", job: "Director" }, { name: "Writer One", job: "Teleplay" }, { name: "Writer One", job: "Story" }];
   const html = api.episodeDetail();
-  assert.match(html, /Guest cast/);
-  assert.match(html, /Guest &lt;One&gt;/);
-  assert.match(html, /A &amp; B/);
-  assert.match(html, /path=%2Fguest.jpg/);
-  assert.match(html, /cw-mm-initials/);
-  assert.match(html, /Director One/);
-  assert.match(html, /Teleplay/);
-  assert.doesNotMatch(html, /Series regular/);
+  assert.match(html, /Director &lt;One&gt;/);
+  assert.match(html, /Written by/);
+  assert.match(html, /Writer One/);
+  assert.doesNotMatch(html, /Writer One, Writer One/);
+  assert.doesNotMatch(html, /Guest|guest\.jpg|Series regular|data-mm-person/);
 });
 
 

@@ -1187,7 +1187,6 @@
       "percentWatched": "{{percent}} gesehen",
       "showAllEpisodes_one": "Die {{count}} Episode anzeigen",
       "showAllEpisodes_other": "Alle {{count}} Episoden anzeigen",
-      "watchedOn": "Gesehen · {{date}}",
       "about": "Über {{name}}",
       "tab": {
         "overview": "Übersicht",
@@ -1265,6 +1264,8 @@
       "episode": "Episode",
       "noDetails": "Keine Details bei TMDB.",
       "director": "Regie",
+      "aired": "Ausgestrahlt",
+      "writtenBy": "Drehbuch",
       "creator": "Ersteller",
       "released": "Erschienen",
       "ageRating": "Altersfreigabe",
@@ -1290,6 +1291,8 @@
       "watchProgressTitle": "Wiedergabe-Fortschritt",
       "loadingEpisodeDetails": "Lade Episodendetails...",
       "nextEpisode": "Nächste Episode",
+      "previousEpisode": "Vorherige Episode",
+      "moreInSeason": "Mehr aus {{name}}",
       "upcoming": "Demnächst",
       "episodesWatchedLabel": "Gesehene Episoden",
       "noEpisodeInfo": "Keine Episodenangaben bei TMDB.",
@@ -1344,10 +1347,7 @@
       "seeAll": "Alle anzeigen",
       "loadingSeasons": "Lade Staffeln...",
       "noSeasonInfo": "Keine Staffelangaben bei TMDB.",
-      "yourActivity": "Deine Aktivität",
       "noSynopsis": "Für diese Episode gibt es noch keine Inhaltsangabe.",
-      "crewCredits": "Regie und Drehbuch",
-      "guestCast": "Gastrollen",
       "loadingCast": "Lade Besetzung...",
       "noCast": "Keine Besetzungsangaben bei TMDB.",
       "loadingMedia": "Lade Medien...",
@@ -1385,9 +1385,7 @@
       "nav": {
         "label": "Detailnavigation",
         "back": "Zurück",
-        "forward": "Vorwärts",
-        "previous": "Vorherige: {{episode}}",
-        "next": "Nächste: {{episode}}"
+        "forward": "Vorwärts"
       },
       "video": "Video",
       "viewingNow": "Läuft gerade",

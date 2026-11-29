@@ -737,8 +737,8 @@
       const present = (refs.present || []).map((ref) => ({ ...ref, ...cleanRef(ref) }));
       const missing = missingRefs();
       const total = present.length + missing.length;
-      const title = !missing.length ? (feature === "history" ? T("library.actions.watchedEvery") : T("library.actions.onEvery")) : T("library.actions.onOf", {present: String(present.length), total: String(total)});
-      const sub = missing.length ? T("library.actions.missingOn", {names: listNames(missing.map((ref) => providerName(ref.provider)))}) : FEATURES[feature].present;
+      const title = !total ? ctx.item?.title || T("library.actions.title") : !missing.length ? (feature === "history" ? T("library.actions.watchedEvery") : T("library.actions.onEvery")) : T("library.actions.onOf", {present: String(present.length), total: String(total)});
+      const sub = !total ? (hidden.length ? "" : pairNote()) : missing.length ? T("library.actions.missingOn", {names: listNames(missing.map((ref) => providerName(ref.provider)))}) : FEATURES[feature].present;
       const rows = [...present.map((ref) => ({ ref, on: true })), ...missing.map((ref) => ({ ref, on: false }))].map(({ ref, on }) => {
         const key = refKey(ref);
         const canWrite = writable(ref);

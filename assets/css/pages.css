@@ -1437,31 +1437,25 @@ html.cw-mm-open,html.cw-mm-open body{overflow:hidden}
 .cw-mm-tiles{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.cw-mm-backdrop,.cw-mm-card,.cw-mm-panel,.cw-mm-cover-track i{animation:none}}
 .cw-mm-tile>span:last-child{display:flex;width:100%;justify-content:space-between;gap:16px}
-.cw-mm-actions>:where(a,[data-mm-clear-all],[data-mm-artwork],[data-mm-shelf]){padding:0 8px}
-.cw-mm-actions>:where([data-mm-clear-all],[data-mm-artwork],[data-mm-shelf]){gap:6px}
-@media(min-width:601px){.cw-mm-actions>:where([data-mm-clear-all],[data-mm-artwork],[data-mm-shelf]) .material-symbols-rounded{display:none}}
+.cw-mm-actions>:where(a,[data-mm-clear-all],[data-mm-artwork],[data-mm-shelf],[data-mm-rate]){padding:0 8px}
+.cw-mm-actions>:where([data-mm-clear-all],[data-mm-artwork],[data-mm-shelf],[data-mm-rate]){gap:6px}
+@media(min-width:601px){.cw-mm-actions>:where([data-mm-clear-all],[data-mm-artwork],[data-mm-shelf],[data-mm-rate]) .material-symbols-rounded{display:none}}
 @media(max-width:600px){.cw-mm-actions{flex-wrap:nowrap;gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}.cw-mm-actions::-webkit-scrollbar{display:none}.cw-mm-actions>*{flex:0 0 auto}.cw-mm-actions .cw-mm-btn-label{display:none}.cw-mm-actions>.cw-mm-btn:has(>.cw-mm-btn-label){justify-content:center;width:42px;padding:0}.cw-mm-actions>.cw-mm-btn:has(>.cw-mm-btn-label) .material-symbols-rounded{font-size:20px}.cw-mm-score{gap:0;padding:0 2px}.cw-mm-score>span:last-child{display:none}}
 .cw-mm-live.is-on{order:-1}
-.cw-mm-card:has(.cw-ep-page){width:min(1000px,100%)}
-.cw-mm-card:has(.cw-ep-page) .cw-mm-hero{display:none}
-.cw-ep-page{padding:2px 0 8px}
-.cw-ep-intro{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:30px;align-items:start}
-.cw-ep-art{width:100%;aspect-ratio:16/9;object-fit:cover}
-.cw-ep-copy:only-child{grid-column:1/-1}
-.cw-ep-series{margin:0 0 12px}
-.cw-ep-series span{display:block;margin-top:6px}
-.cw-ep-copy h2{margin:0 0 12px}
-.cw-ep-meta{display:flex;gap:10px;flex-wrap:wrap}
-.cw-ep-meta span+span:before{content:'·';margin-right:10px}
-.cw-ep-synopsis{margin:18px 0 0}
-.cw-ep-activity{margin-top:28px;padding-top:22px;display:flex;align-items:start;justify-content:space-between;gap:24px}
-.cw-ep-status{display:flex;gap:12px;align-items:center}
-.cw-ep-status-icon{display:grid;place-items:center;width:38px;height:38px}
-.cw-ep-status h3{margin:0 0 5px}
-.cw-ep-status p{margin:0}
-.cw-ep-providers{display:flex;gap:26px}
-.cw-ep-providers h4{margin:0 0 8px}
-.cw-ep-providers .cw-mm-live-chips{margin:0}
+.cw-mm-top.is-still{grid-template-columns:minmax(0,340px) minmax(0,1fr)}
+.cw-mm-hero-cover{position:relative;align-self:start;min-width:0}
+.cw-mm-hero-cover>.cw-mm-poster{display:block}
+.cw-mm-show-cover{position:absolute;aspect-ratio:2/3;padding:0;overflow:hidden;cursor:pointer}
+.cw-mm-show-cover img{display:block;width:100%;height:100%;object-fit:cover}
+.cw-mm-hero-cover.has-cover{margin-bottom:34px}
+.cw-mm-hero-cover.has-cover .cw-mm-show-cover{left:18px;bottom:-34px;width:27%;max-width:96px}
+.cw-mm-top.is-still .cw-mm-poster{aspect-ratio:16/9}
+.cw-mm-top.is-still .cw-mm-heading{padding-top:6px}
+.cw-mm-kicker{display:block;max-width:100%;margin:0 0 6px;padding:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cw-mm-child>.cw-mm-grid-2{margin-top:18px}
+.cw-mm-child .cw-mm-watch-history{margin:14px 0 0}
+.cw-mm-season-strip{margin-top:6px}
+.cw-mm-season-list{margin-top:18px}
 .cw-mm-nav{display:flex;align-items:center;gap:6px;min-height:36px;margin:0 52px 18px 0}
 .cw-mm-nav-step{display:grid;place-items:center;flex:0 0 auto;width:34px;height:34px;padding:0}
 .cw-mm-nav-step .material-symbols-rounded{font-size:19px}
@@ -1469,25 +1463,20 @@ html.cw-mm-open,html.cw-mm-open body{overflow:hidden}
 .cw-mm-crumbs li{display:flex;align-items:center;gap:8px;min-width:0}
 .cw-mm-crumbs li>*{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cw-mm-crumb{padding:4px 0}
-.cw-ep-scores{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:16px 0 0}
-.cw-mm-rate-chips{margin:14px 0 0}
-.cw-mm-rate-chips h4{margin:0 0 8px}
-.cw-mm-rate-chips .cw-mm-live-chips{margin:0}
 .cw-mm-watch-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin:0 0 10px}
 .cw-mm-watch-head h4{margin:0}
 .cw-mm-watch-tools{display:flex;flex-wrap:wrap;gap:8px}
 .cw-mm-watch-tools .cw-mm-btn{height:34px;gap:6px;padding:0 12px}
-.cw-ep-watches{margin-top:22px}
-.cw-ep-steps{display:flex;justify-content:space-between;gap:12px;margin-top:22px}
-.cw-ep-steps .cw-mm-btn{gap:4px;min-width:0;padding:0 12px}
 .cw-mm-season-open{display:flex;justify-content:flex-end;margin:0 0 12px}
-.cw-mm-season-list-title{margin:26px 0 10px}
 @media(max-width:600px){.cw-mm-nav{margin-right:48px}
-.cw-mm-crumbs li>*{max-width:140px}
-.cw-ep-steps .cw-mm-btn-label{max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
-@media(max-width:720px){.cw-ep-intro{grid-template-columns:1fr;gap:20px}
-.cw-ep-art{max-width:420px}
-.cw-ep-activity{flex-direction:column}}
+.cw-mm-crumbs li>*{max-width:140px}}
+@media(max-width:1100px){.cw-mm-top.is-still{grid-template-columns:260px minmax(0,1fr)}}
+@media(max-width:720px){.cw-mm-top.is-still{grid-template-columns:1fr}
+.cw-mm-top.is-still .cw-mm-poster{width:100%;max-width:420px}
+.cw-mm-hero-cover{justify-self:start}
+.is-still>.cw-mm-hero-cover{justify-self:stretch;max-width:420px}
+.cw-mm-hero-cover.has-cover{margin-bottom:30px}
+.cw-mm-hero-cover.has-cover .cw-mm-show-cover{left:14px;bottom:-30px;width:22%}}
 .cw-collection-list{margin-top:20px}
 .cw-collection-list summary{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:16px 18px;list-style:none}
 .cw-collection-list summary::-webkit-details-marker{display:none}
