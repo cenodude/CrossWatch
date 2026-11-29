@@ -940,7 +940,6 @@ html[data-cw-theme="flat-light"] .cw-shelfv-base::after{background:linear-gradie
 .cw-mm-actions>:where([data-mm-clear-all],[data-mm-artwork],[data-mm-shelf]) .material-symbols-rounded{font-size:16px}
 .cw-mm-live.is-on{background:rgba(var(--mm-accent),.07);border:1px solid rgba(var(--mm-accent),.14)}
 .cw-mm-heading .cw-mm-chip{font-weight:400}
-.cw-ep-page>[data-mm-series]{background:transparent;border:0;font-size:13px;font-weight:500;color:var(--mm-muted)}
 .cw-ep-art{border-radius:12px;background:var(--mm-panel)}
 .cw-ep-series{color:#c9c0ff;font-size:13px;font-weight:500}
 .cw-ep-series span{color:var(--mm-muted);font-size:12px;font-weight:400}
@@ -952,6 +951,18 @@ html[data-cw-theme="flat-light"] .cw-shelfv-base::after{background:linear-gradie
 .cw-ep-status h3{font-size:13px;font-weight:500}
 .cw-ep-status p{font-size:12px;color:var(--mm-muted)}
 .cw-ep-providers h4{font-size:11px;font-weight:500;color:var(--mm-muted)}
+.cw-mm-nav-step{border:1px solid var(--mm-line);border-radius:10px;background:transparent;color:var(--mm-muted);cursor:pointer}
+.cw-mm-nav-step:hover:not(:disabled){background:var(--mm-panel);color:var(--mm-text)}
+.cw-mm-nav-step:disabled{cursor:default;opacity:.4}
+.cw-mm-crumbs{color:var(--mm-muted);font-size:13px}
+.cw-mm-crumbs li+li::before{content:"A";color:var(--mm-muted)}
+.cw-mm-crumbs [aria-current] span{color:var(--mm-text)}
+.cw-mm-crumb{border:0;background:transparent;color:var(--mm-muted);font:inherit;cursor:pointer}
+.cw-mm-crumb:hover{color:var(--mm-text);text-decoration:underline}
+.cw-mm-score.is-action{color:inherit;font:inherit;cursor:pointer}
+.cw-mm-score.is-action:hover{border-color:var(--mm-line);background:var(--mm-panel)}
+:is(.cw-mm-nav-step,.cw-mm-crumb,.cw-mm-score.is-action):focus-visible{outline:2px solid rgb(var(--mm-accent));outline-offset:2px}
+:is(.cw-mm-rate-chips h4,.cw-mm-season-list-title){font-size:11px;font-weight:500;color:var(--mm-muted)}
 @media(max-width:720px){.cw-ep-copy h2{font-size:25px}}
 .cw-collection-list{border:1px solid var(--mm-line);border-radius:12px;background:rgba(255,255,255,.015)}
 .cw-collection-list summary{cursor:pointer}

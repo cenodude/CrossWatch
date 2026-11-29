@@ -637,17 +637,24 @@ def title_presence(index: dict[str, Any], media: str, tmdb: Any, imdb: Any = "")
     if newest.get("key"):
         out["entry"] = selection_entry(newest)
     if source == "ratings":
-        latest = max(rows, key=lambda row: int(row.get("sort_epoch") or 0))
-        ratings = latest.get("_ratings") or {}
+        own = [row for row in rows if row.get("_type") not in {"season", "episode"}]
+        latest = max(own, key=lambda row: int(row.get("sort_epoch") or 0)) if own else {}
         latest_endpoints = latest.get("_endpoints") or []
         out["rating"] = latest.get("rating")
         out["agree"] = not latest.get("_mismatch")
         out["rating_adjusted"] = bool(latest.get("_rating_adjusted"))
-        out["present"] = [
-            {**_ref(endpoint), "rating": ratings[endpoint]} if endpoint in ratings else _ref(endpoint)
-            for endpoint in latest_endpoints
-        ]
+        out["present"] = _rated_refs(latest)
         out["missing"] = [_ref(endpoint) for endpoint in endpoints if endpoint not in latest_endpoints]
+        if latest.get("key"):
+            out["entry"] = selection_entry(latest)
+        else:
+            out.pop("entry", None)
+        seasons = _newest_child_rows(rows, "season")
+        if seasons:
+            out["seasons"] = [
+                {"season": season, "rating": row.get("rating"), "epoch": int(row.get("sort_epoch") or 0), "present": _rated_refs(row)}
+                for (season, _), row in sorted(seasons.items())
+            ]
     episodes: dict[tuple[int, int], int] = {}
     episode_endpoints: dict[tuple[int, int], list[tuple[str, str]]] = {}
     for row in rows:
@@ -662,13 +669,36 @@ def title_presence(index: dict[str, Any], media: str, tmdb: Any, imdb: Any = "")
             if endpoint not in refs:
                 refs.append(endpoint)
     if episodes:
+        rated = _newest_child_rows(rows, "episode") if source == "ratings" else {}
         out["episodes"] = [
             {
                 "season": season, "episode": episode, "epoch": epoch,
-                "present": [_ref(endpoint) for endpoint in episode_endpoints[(season, episode)]],
+                "present": _rated_refs(rated[(season, episode)]) if (season, episode) in rated else [_ref(endpoint) for endpoint in episode_endpoints[(season, episode)]],
+                **({"rating": rated[(season, episode)].get("rating")} if (season, episode) in rated else {}),
             }
             for (season, episode), epoch in sorted(episodes.items())
         ]
+    return out
+
+
+def _rated_refs(row: Mapping[str, Any]) -> list[dict[str, Any]]:
+    ratings = row.get("_ratings") or {}
+    return [
+        {**_ref(endpoint), "rating": ratings[endpoint]} if endpoint in ratings else _ref(endpoint)
+        for endpoint in row.get("_endpoints") or []
+    ]
+
+
+def _newest_child_rows(rows: list[dict[str, Any]], kind: str) -> dict[tuple[int, int | None], dict[str, Any]]:
+    out: dict[tuple[int, int | None], dict[str, Any]] = {}
+    for row in rows:
+        season = dw._as_int(row.get("season"))
+        episode = dw._as_int(row.get("episode")) if kind == "episode" else None
+        if row.get("_type") != kind or season is None or kind == "episode" and episode is None:
+            continue
+        key = (season, episode)
+        if key not in out or int(row.get("sort_epoch") or 0) > int(out[key].get("sort_epoch") or 0):
+            out[key] = row
     return out
 
 
@@ -706,7 +736,9 @@ def title_plays(state: Any, tracker_items: Any, user_filter: Mapping[str, Any] |
     return title_play_summary(state, tracker_items, user_filter, tmdb, imdb)["plays"]
 
 
-def _title_watches(state: Any, tracker_items: Any, user_filter: Mapping[str, Any] | None, tmdb: Any, imdb: Any = "") -> list[tuple[int, tuple[str, str], str, dict[str, Any]]]:
+def _title_watches(
+    state: Any, tracker_items: Any, user_filter: Mapping[str, Any] | None, tmdb: Any, imdb: Any = "", episode: tuple[int, int] | None = None,
+) -> list[tuple[int, tuple[str, str], str, dict[str, Any]]]:
     wanted = str(tmdb or "").strip()
     wanted_imdb = _imdb_token(imdb)
     found: dict[tuple[Any, ...], tuple[int, tuple[str, str], str, dict[str, Any]]] = {}
@@ -719,8 +751,13 @@ def _title_watches(state: Any, tracker_items: Any, user_filter: Mapping[str, Any
             return own == wanted
         return bool(wanted_imdb) and _imdb_token(dw._ids(item).get("imdb")) == wanted_imdb
 
+    def wanted_kind(item: dict[str, Any]) -> bool:
+        if episode is None:
+            return dw._media_type(item) == "movie"
+        return dw._media_type(item) == "episode" and (dw._as_int(item.get("season")), dw._as_int(item.get("episode"))) == episode
+
     def add(raw_key: Any, item: dict[str, Any], sources: list[dict[str, str]]) -> None:
-        if dw._media_type(item) != "movie" or not matches(item):
+        if not wanted_kind(item) or not matches(item):
             return
         if str(item.get("_stremio_watched_at_fallback") or "").strip():
             return
@@ -748,8 +785,10 @@ def _title_watches(state: Any, tracker_items: Any, user_filter: Mapping[str, Any
     return list(found.values())
 
 
-def title_play_summary(state: Any, tracker_items: Any, user_filter: Mapping[str, Any] | None, tmdb: Any, imdb: Any = "") -> dict[str, Any]:
-    found = _title_watches(state, tracker_items, user_filter, tmdb, imdb)
+def title_play_summary(
+    state: Any, tracker_items: Any, user_filter: Mapping[str, Any] | None, tmdb: Any, imdb: Any = "", episode: tuple[int, int] | None = None,
+) -> dict[str, Any]:
+    found = _title_watches(state, tracker_items, user_filter, tmdb, imdb, episode)
     holders: dict[tuple[str, str], dict[str, Any]] = {}
     for epoch, endpoint, _raw_key, _item in found:
         holder = holders.setdefault(endpoint, {**_ref(endpoint), "watches": 0, "dated": 0, "undated": 0})
@@ -765,13 +804,16 @@ def title_play_summary(state: Any, tracker_items: Any, user_filter: Mapping[str,
             if len(plays) >= TITLE_PLAYS_MAX:
                 truncated = True
                 break
-            play = {"epoch": epoch, "type": "movie", "title": dw._title(item), "year": dw._year(item), "ids": dw._ids(item), "present": []}
+            if episode is None:
+                play = {"epoch": epoch, "type": "movie", "title": dw._title(item), "year": dw._year(item), "ids": dw._ids(item), "present": []}
+            else:
+                play = {"epoch": epoch, "type": "episode", "season": episode[0], "episode": episode[1], "show_ids": dw._ids(item).get("show_ids") or {}, "present": []}
             plays.append(play)
         if any(ref["provider"] == endpoint[0] and ref["instance"] == endpoint[1] for ref in play["present"]):
             continue
         play["present"].append({**_ref(endpoint), "key": raw_key, "epoch": epoch, "event": is_history_event_key(raw_key)})
     for play in plays:
-        for field in ("title", "year", "ids"):
+        for field in ("title", "year", "ids", "show_ids"):
             if play.get(field) in (None, "", {}):
                 play.pop(field, None)
     return {"plays": plays, "holders": [holders[key] for key in sorted(holders)], "truncated": truncated}

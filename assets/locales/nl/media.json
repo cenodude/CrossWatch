@@ -242,6 +242,7 @@
       "watchlist": "Watchlist",
       "watchlistHint": "Het item aan watchlists toevoegen",
       "rating": "Beoordeling",
+      "showRating": "Beoordeling voor {{title}} (hele serie)",
       "ratingHint": "Een score naar providers sturen",
       "collection": "Collectie",
       "collectionHint": "Het item aan collecties toevoegen",

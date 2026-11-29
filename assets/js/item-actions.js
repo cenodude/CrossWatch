@@ -1196,7 +1196,7 @@
       if (!host || !ctx) return;
       const cols = columns();
       const rows = plays();
-      const title = ctx.item?.title || T("library.actions.title");
+      const title = ctx.heading || ctx.item?.title || T("library.actions.title");
       const loading = !data;
       const undated = list.some((row) => row.undated_write);
       if (when === "unknown" && !undated) when = "now";
@@ -1382,11 +1382,12 @@
     async function load() {
       if (!ctx) return;
       const mine = ++loadSeq;
-      const tmdb = String(ctx.item?.ids?.tmdb || ctx.item?.tmdb || "");
+      const tmdb = sheetTmdb(ctx.item);
       const scope = window.CW?.ProfileViewAs?.scope || String;
+      const episode = ctx.item.type === "episode" ? `&season=${encodeURIComponent(ctx.item.season)}&episode=${encodeURIComponent(ctx.item.episode)}` : "";
       try {
         const [result, found] = await Promise.all([
-          request(scope(`/api/profile/title/plays?tmdb=${encodeURIComponent(tmdb)}`), undefined, 60000),
+          request(scope(`/api/profile/title/plays?tmdb=${encodeURIComponent(tmdb)}${episode}`), undefined, 60000),
           targets("history", targetQuery(ctx.item)),
         ]);
         if (mine !== loadSeq || !ctx) return;
@@ -1402,14 +1403,20 @@
       render();
     }
 
+    function sheetTmdb(item) {
+      return String((item?.type === "episode" ? item?.show_ids?.tmdb : item?.ids?.tmdb || item?.tmdb) || "");
+    }
+
     function open(options) {
       if (!canWrite()) return false;
-      const tmdb = String(options?.item?.ids?.tmdb || options?.item?.tmdb || "");
-      if (!tmdb) return false;
+      const episode = String(options?.item?.type || "") === "episode";
+      if (episode && !(Number(options.item.season) >= 0 && Number(options.item.episode) >= 1)) return false;
+      const item = { ...identity(options?.item), type: episode ? "episode" : "movie", ...(options?.item?.key ? { key: options.item.key } : {}) };
+      if (!sheetTmdb(item)) return false;
       ensure();
       menu.close(false);
       lastFocus = document.activeElement;
-      ctx = { ...options, item: { ...identity(options.item), type: "movie", ...(options.item?.key ? { key: options.item.key } : {}) } };
+      ctx = { ...options, item };
       data = null;
       list = [];
       hiddenRows = [];

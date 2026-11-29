@@ -88,6 +88,7 @@
     invalid_type: T("tracker.errors.invalidType"),
     invalid_episode: T("tracker.errors.invalidEpisode"),
     no_changes: T("tracker.errors.noChanges"),
+    duplicate_watch_times: T("tracker.watchEditor.timeTaken"),
     already_there: T("tracker.errors.alreadyThere"),
     too_many: T("tracker.errors.tooMany"),
     tracker_unreadable: T("tracker.errors.unreadable"),
@@ -1993,16 +1994,49 @@
   const canCard = (item) => !!item && !!cardModal()?.canOpen?.(item);
   const instanceLabel = () => state.instances.find((i) => i.id === state.instance)?.label || (state.instance === "default" ? T("common.labels.default") : state.instance);
 
+  function cardView() {
+    const ref = state.ref;
+    if (!ref || ref.show || ref.note || !state.title?.show) return null;
+    const record = findRecord(ref.key, ref.feature || "history");
+    if (record?.type === "episode" && record.season != null && record.episode != null) return { season: Number(record.season), episode: Number(record.episode) };
+    if (record?.type === "season" && record.season != null) return { season: Number(record.season) };
+    return null;
+  }
+
   function openCard() {
     const data = state.title;
     const item = data ? cardItem(data.title, data.show) : null;
     if (!canCard(item)) return;
     if (sheet.mode === "title") closeSheet();
-    cardModal().open(item, { tracker: { label: instanceLabel(), data, onAction: cardAction } });
+    const view = cardView();
+    cardModal().open(item, { tracker: { label: instanceLabel(), data, onAction: cardAction }, ...(view ? { view } : {}) });
+  }
+
+  function manageSeason(season) {
+    const data = state.title;
+    if (!data?.show) return;
+    const head = headItem();
+    const focus = Number.isInteger(season) ? season : null;
+    openLog({
+      type: "show",
+      pick: { type: "show", tmdb: head.ids.tmdb, title: head.title, year: head.year, ids: head.ids },
+      watchlistKey: data.watchlist[0]?.key || "",
+      season: focus ?? 1,
+      episode: "1",
+      advanced: true,
+      action: null,
+      step: "action",
+      focusSeason: focus,
+      expanded: new Set(focus == null ? [] : [focus]),
+    });
   }
 
   function cardAction(action, key) {
     if (action === "status") return quickStatus(key);
+    const target = key && typeof key === "object" ? key : null;
+    if (action === "rate" && target) return openSheet("rate", { rateTarget: target });
+    if (action === "watch" && target) return logFromTitle(target);
+    if (action === "watches" && target) return manageSeason(target.season);
     if (action === "edit") {
       const record = findRecord(key, "history");
       if (record) openSheet("edit", { item: record, feature: record.feature || "history" });
@@ -2170,7 +2204,7 @@
     const url = artUrl(head);
     const card = canCard(cardItem(head, data.show));
     const t = data.show ? { label: T("common.media.show"), icon: "tv" } : typeMeta(head);
-    const rating = data.ratings[0]?.rating ?? null;
+    const rating = ratingRow(data, null)?.rating ?? null;
     const rawProgress = data.progress[0]?.progress_percent;
     const progress = rawProgress != null && Number.isFinite(Number(rawProgress)) ? Math.round(Math.max(0, Math.min(100, Number(rawProgress)))) : null;
     const progressSummary = progress != null ? `<span class="trk-detail-progress" role="progressbar" aria-label="${TH("dashboard.activity.playbackProgress")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}" title="${progress}% watched"><span class="trk-detail-progress-track"><i style="width:${progress}%"></i></span><span>${progress}%</span></span>` : "";
@@ -2687,6 +2721,7 @@
       if (id !== state.titleRequest) return;
       state.title = null;
       state.ref = null;
+      if (ref.fromCard) cardModal()?.close?.();
       if (err?.code !== "not_found") toast.show(errorText(err), { tone: "bad" });
     }
     setSlot("title", renderTitle());
@@ -3217,12 +3252,29 @@
     return labels[Number(value) * 2 - 1] || T("tracker.rate.yourRating");
   }
 
+  function rateTarget() {
+    const target = typeof sheet === "object" ? sheet?.rateTarget : null;
+    return target?.type === "season" || target?.type === "episode" ? target : null;
+  }
+
+  function ratingRow(data, target = rateTarget()) {
+    const rows = Array.isArray(data?.ratings) ? data.ratings : [];
+    if (!target) return rows.find(row => row.type !== "season" && row.type !== "episode") || null;
+    return rows.find(row => row.type === target.type && Number(row.season) === Number(target.season) && (target.type === "season" || Number(row.episode) === Number(target.episode))) || null;
+  }
+
+  function rateTargetName(target, title = "") {
+    if (!target) return title;
+    const part = target.type === "season" ? T("common.media.seasonN", { n: String(target.season) }) : `S${String(target.season).padStart(2, "0")}E${String(target.episode).padStart(2, "0")}`;
+    return title ? `${title} · ${part}` : part;
+  }
+
   function wireRatingPreview(dialog) {
     const group = dialog.querySelector(".trk-rates");
     if (!group) return;
     const buttons = Array.from(group.querySelectorAll("[data-trk-rate]"));
     const input = dialog.querySelector('[data-trk-edit="rating"]');
-    const current = () => input ? Number(input.value) : state.title?.ratings?.[0]?.rating ?? null;
+    const current = () => input ? Number(input.value) : ratingRow(state.title)?.rating ?? null;
     const preview = value => {
       buttons.forEach(button => button.classList.toggle("is-lit", Number(button.dataset.trkRate) <= value));
       dialog.querySelector("[data-trk-rate-value]").textContent = value ? `${value}/10` : T("tracker.rate.notRated");
@@ -3257,6 +3309,15 @@
   }
 
   async function loadCommunityRating(token) {
+    const target = rateTarget();
+    if (target) {
+      const score = Number(target.community?.score), votes = Number(target.community?.votes);
+      sheet.communityScore = Number.isFinite(score) && score > 0 && score <= 10 && votes > 0 ? { score, votes } : null;
+      sheet.communityRating = sheet.communityScore ? "" : T("tracker.rate.communityUnavailable");
+      const node = sheet.el?.querySelector("[data-trk-community]");
+      if (node) node.innerHTML = communityRatingHtml();
+      return;
+    }
     const head = state.title?.title || {};
     let text = T("tracker.rate.communityUnavailable");
     let rating = null;
@@ -3296,9 +3357,9 @@
 
   function renderRate() {
     const head = state.title?.title || {};
-    const current = state.title?.ratings?.[0]?.rating ?? null;
+    const current = ratingRow(state.title)?.rating ?? null;
     return `
-      ${sheetHead(head, T("tracker.rate.head", { title: head.title || "" }), current != null ? T("tracker.rate.now", { value: String(current) }) : T("tracker.rate.notRatedYet"))}
+      ${sheetHead(head, T("tracker.rate.head", { title: rateTargetName(rateTarget(), head.title || "") }), current != null ? T("tracker.rate.now", { value: String(current) }) : T("tracker.rate.notRatedYet"))}
       <div class="trk-form">
         ${ratingControl(current)}
         <div class="trk-community" data-trk-community role="status">${communityRatingHtml()}</div>
@@ -4053,7 +4114,7 @@
       sheet.returnToTitle = true;
       sheet.detailScroll = sheet.el.querySelector('.trk-sheet').scrollTop;
     }
-    Object.assign(sheet, { mode, item: null, statusTouched: false, feature: "history", busy: false, error: "", keys: [], token: sheet.token + 1 }, extra);
+    Object.assign(sheet, { mode, item: null, statusTouched: false, feature: "history", busy: false, error: "", keys: [], rateTarget: null, token: sheet.token + 1 }, extra);
     if (mode === "rate") { sheet.communityRating = ""; sheet.communityScore = null; }
     renderSheet(true);
     if (window.CW?.MobileUI?.mobile()) {
@@ -4351,7 +4412,8 @@
       const data = await getJSON("/api/tracker/delete", { feature, provider_instance: state.instance, keys });
       closeSheet();
       state.picked.clear();
-      if (state.ref && !state.ref.show && keys.includes(state.ref.key)) state.ref = null;
+      const card = cardModal()?.isOpen?.() && state.title ? state.title : null;
+      if (state.ref && !state.ref.show && keys.includes(state.ref.key)) state.ref = card?.show && card.show_key ? { show: card.show_key, fromCard: true } : card?.note_key ? { note: card.note_key, fromCard: true } : null;
       toast.show(T("tracker.toast.deletedRecords", { records: plural(data.count || keys.length, "record", "records") }), { undo: () => undo(data.batch) });
       state.progress = {};
       await refresh();
@@ -4441,6 +4503,7 @@
       watchlistKey: data.watchlist[0]?.key || "",
       season: item?.season ?? next?.season ?? 1,
       episode: item?.episode ?? next?.episode ?? "",
+      rewatch: !data.show && data.plays.length > 0,
     });
   }
 
@@ -4463,7 +4526,7 @@
         log.playIndex.get(key).push(play);
       }
       for (const plays of log.playIndex.values()) plays.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
-      if (log.advanced) log.step = "episodes";
+      if (log.advanced && log.action) log.step = "episodes";
       log.revision = data.revision;
       log.selected.clear();
       log.review = null;
@@ -4580,6 +4643,7 @@
         provider_instance: state.instance,
         items,
         remove_from_watchlist: log.target === "history" && log.unlist ? log.watchlistKey : "",
+        ...(log.target === "history" && log.rewatch ? { rewatch: true } : {}),
       });
       const what = items.length > 1 ? plural(data.count, "episode", "episodes") : p.title;
       await afterWrite(data, log.target === "history" ? T("tracker.toast.logged", { what }) : T("tracker.toast.addedTo", { what, target: T({ watchlist: "common.media.watchlist", collection: "profile.tabs.collection" }[log.target] || "profile.tabs.collection").toLowerCase() }));
@@ -4604,18 +4668,26 @@
     }
   }
 
+  function rateItem(target, value) {
+    const head = headItem();
+    if (!target) return { ...head, rating: value };
+    return { type: target.type, series_title: head.title, series_year: head.year, show_ids: { ...head.ids }, season: target.season, ...(target.type === "episode" ? { episode: target.episode } : {}), rating: value };
+  }
+
   async function rate(value) {
     const data = state.title;
     if (!data) return;
+    const target = rateTarget();
+    if (target && !data.show) return;
     sheet.busy = true;
     sheet.error = "";
     renderSheet();
     try {
-      const existing = data.ratings[0];
+      const existing = ratingRow(data, target);
       const res = existing
         ? await getJSON("/api/tracker/edit", { feature: "ratings", provider_instance: state.instance, key: existing.key, changes: { rating: value } })
-        : await getJSON("/api/tracker/add", { feature: "ratings", provider_instance: state.instance, item: { ...headItem(), rating: value } });
-      await afterWrite(res, T("tracker.toast.rated", { title: data.title.title, value: String(value) }));
+        : await getJSON("/api/tracker/add", { feature: "ratings", provider_instance: state.instance, item: rateItem(target, value) });
+      await afterWrite(res, T("tracker.toast.rated", { title: rateTargetName(target, data.title.title), value: String(value) }));
     } catch (err) {
       sheet.busy = false;
       sheet.error = err?.code === "no_changes" ? T("tracker.rate.same") : writeError(err);
@@ -4624,7 +4696,7 @@
   }
 
   async function unrate() {
-    const existing = state.title?.ratings?.[0];
+    const existing = ratingRow(state.title);
     if (!existing) return;
     sheet.busy = true;
     renderSheet();
@@ -4958,7 +5030,11 @@
         renderSheet(); return;
       }
       const operation = event.target.closest("[data-trk-log-operation]");
-      if (operation) { log.action = operation.dataset.trkLogOperation; log.selected.clear(); log.review = null; sheet.error = ""; renderSheet(); return; }
+      if (operation) {
+        log.action = operation.dataset.trkLogOperation; log.selected.clear(); log.review = null; sheet.error = "";
+        if (log.focusSeason != null) watchSeasonRows(log, log.focusSeason).filter(ep => watchEligible(log, ep)).forEach(ep => log.selected.add(`${ep.season}:${ep.episode}`));
+        renderSheet(); return;
+      }
       const select = event.target.closest("[data-trk-log-select]");
       if (select) {
         const eligible = (select.dataset.trkLogSelect === "all" ? log.seasons.flatMap(s => watchSeasonRows(log, s.season)) : watchSeasonRows(log, Number(select.dataset.trkLogSelect))).filter(ep => watchEligible(log, ep));

@@ -242,6 +242,7 @@
       "watchlist": "待看清单",
       "watchlistHint": "将项目加入待看清单",
       "rating": "评分",
+      "showRating": "{{title}} 的评分（整部剧集）",
       "ratingHint": "将分数发送到服务",
       "collection": "收藏",
       "collectionHint": "将项目加入收藏",

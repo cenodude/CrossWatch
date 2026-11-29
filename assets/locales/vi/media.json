@@ -242,6 +242,7 @@
       "watchlist": "Danh sách xem",
       "watchlistHint": "Thêm mục vào danh sách xem",
       "rating": "Đánh giá",
+      "showRating": "Đánh giá cho {{title}} (cả bộ)",
       "ratingHint": "Gửi điểm đến các dịch vụ",
       "collection": "Bộ sưu tập",
       "collectionHint": "Thêm mục vào bộ sưu tập",

@@ -1,0 +1,311 @@
+/* tests/media-detail-navigation.test.mjs */
+/* CrossWatch - Media details episode navigation, exact rating targets and single watch controls */
+/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import vm from "node:vm";
+import './i18n-vm-setup.mjs';
+
+const source = readFileSync(new URL("../assets/js/profile-media-modal.js", import.meta.url), "utf8");
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+const plain = (value) => JSON.parse(JSON.stringify(value ?? null));
+const tag = (html, attr) => {
+  const at = html.indexOf(attr);
+  return at < 0 ? "" : html.slice(html.lastIndexOf("<", at), html.indexOf(">", at) + 1);
+};
+const SHOW = { type: "show", tmdb: "95396", title: "Severance" };
+const META = { title: "Severance", year: "2022", detail: { number_of_seasons: 2, number_of_episodes: 5, seasons: [{ season: 1, episode_count: 3, name: "Season 1" }, { season: 2, episode_count: 2, name: "Season 2" }] } };
+const EPISODES = {
+  1: [{ episode: 1, name: "Good News About Hell" }, { episode: 2, name: "Half Loop", vote_average: 8.1, vote_count: 40 }, { episode: 3, name: "In Perpetuity" }],
+  2: [{ episode: 1, name: "Hello, Ms. Cobel" }, { episode: 2, name: "Goodbye, Mrs. Selvig" }],
+};
+
+function harness({ presence = { ok: true }, actions, dataset = {} } = {}) {
+  const requests = [];
+  const body = { innerHTML: "", scrollTop: 0, querySelector: () => null };
+  const panel = { innerHTML: "", contains: () => false };
+  const focusable = { style: {}, focus() {} };
+  const root = {
+    hidden: true,
+    classList: { toggle() {} },
+    addEventListener() {},
+    contains: () => true,
+    querySelector: (selector) => (selector === ".cw-mm-body" ? body : selector === ".cw-mm-panel" ? panel : selector === "[data-mm-status-picker][open]" ? null : focusable),
+    querySelectorAll: () => [],
+  };
+  const json = (data) => ({ ok: true, json: async () => data });
+  const context = {
+    window: {
+      addEventListener() {},
+      requestAnimationFrame: (callback) => queueMicrotask(callback),
+      CW: { ItemActions: actions, Meta: { get: async () => META, tmdbId: (item) => String(item?.show_ids?.tmdb || item?.tmdb || item?.ids?.tmdb || "") }, ProfileDateTime: { format: (date) => date.toISOString().slice(0, 10) } },
+    },
+    navigator: { language: "en-US" },
+    document: { createElement: () => root, body: { appendChild() {} }, addEventListener() {}, documentElement: { dataset: { cwPermPlayback: "off", ...dataset }, classList: { add() {}, remove() {} } } },
+    fetch: async (url) => {
+      requests.push(url);
+      if (url.startsWith("/api/metadata/tmdb/season")) return json({ ok: true, episodes: EPISODES[new URL(url, "http://x").searchParams.get("season")] || [] });
+      if (url.startsWith("/api/profile/title")) return json(presence);
+      return json({ ok: true });
+    },
+  };
+  vm.runInNewContext(source.replace("  (window.CW ||= {}).ProfileMediaModal =", "  patchContent = (host, html) => { host.innerHTML = html; };\n  window.testNav = { state, onClick, go, step, updateTracker };\n  (window.CW ||= {}).ProfileMediaModal ="), context);
+  const x = context.window.testNav;
+  const click = async (attr, dataset = {}) => {
+    const node = { dataset, disabled: false };
+    node.closest = (selector) => (selector.split(",").includes(attr) ? node : null);
+    x.onClick({ target: node });
+    await tick();
+    await tick();
+  };
+  return { api: context.window.CW.ProfileMediaModal, x, body, requests, click };
+}
+
+function trackerData(extra = {}) {
+  return {
+    provider_instance: "default",
+    title: { art: { tmdb: "95396" } },
+    plays: [
+      { key: "tmdb:95396#s01e02", season: 1, episode: 2, date: "2026-03-01T20:00:00Z" },
+      { key: "tmdb:95396#s01e02@1775070000", season: 1, episode: 2, date: "2026-04-01T20:00:00Z" },
+      { key: "tmdb:95396#s01e03", season: 1, episode: 3, date: "2026-03-02T20:00:00Z" },
+    ],
+    ratings: [
+      { key: "tmdb:95396#s01e02", type: "episode", season: 1, episode: 2, rating: 6 },
+      { key: "tmdb:95396#show", type: "show", rating: 8 },
+    ],
+    watchlist: [],
+    collection: [],
+    progress: [],
+    ...extra,
+  };
+}
+
+test("an episode item opens that episode instead of its show", async () => {
+  const f = harness();
+  await f.api.open({ type: "episode", series_title: "Severance", season: 1, episode: 2, show_ids: { tmdb: "95396" } });
+  await tick();
+
+  assert.deepEqual(plain(f.x.state.episode), { season: 1, episode: 2 });
+  assert.equal(f.x.state.item.type, "show");
+  assert.ok(f.requests.some((url) => url.startsWith("/api/profile/title?type=show&tmdb=95396")));
+  assert.ok(f.requests.some((url) => url.includes("tmdb/season?tmdb=95396&season=1")));
+  assert.match(f.body.innerHTML, /Half Loop/);
+  assert.ok(f.body.innerHTML.includes('data-mm-crumb="title">Severance</button>'));
+  assert.ok(f.body.innerHTML.includes('data-mm-crumb="season">Season 1</button>'));
+});
+
+test("a season item opens the season with its episode list", async () => {
+  const f = harness();
+  await f.api.open({ type: "season", series_title: "Severance", season: 2, show_ids: { tmdb: "95396" } });
+  await tick();
+
+  assert.equal(f.x.state.seasonView, 2);
+  assert.equal(f.x.state.episode, null);
+  assert.match(f.body.innerHTML, /data-mm-episode="2:1"/);
+  assert.match(f.body.innerHTML, /data-mm-episode="2:2"/);
+  assert.doesNotMatch(f.body.innerHTML, /data-mm-episode="1:/);
+});
+
+test("back and forward walk the visited views and restore the scroll position", async () => {
+  const f = harness();
+  await f.api.open(SHOW);
+  assert.doesNotMatch(f.body.innerHTML, /data-mm-nav=/);
+  f.body.scrollTop = 420;
+
+  await f.click("[data-mm-episode]", { mmEpisode: "1:2" });
+  assert.deepEqual(plain(f.x.state.episode), { season: 1, episode: 2 });
+  assert.equal(f.body.scrollTop, 0);
+  assert.equal(tag(f.body.innerHTML, 'data-mm-nav="back"').includes("disabled"), false);
+  assert.equal(tag(f.body.innerHTML, 'data-mm-nav="forward"').includes("disabled"), true);
+
+  await f.click("[data-mm-ep-step]", { mmEpStep: "1:3" });
+  assert.deepEqual(plain(f.x.state.episode), { season: 1, episode: 3 });
+  await f.click("[data-mm-crumb]", { mmCrumb: "season" });
+  assert.equal(f.x.state.seasonView, 1);
+  assert.equal(f.x.state.episode, null);
+
+  await f.click("[data-mm-nav]", { mmNav: "back" });
+  assert.deepEqual(plain(f.x.state.episode), { season: 1, episode: 3 });
+  await f.x.step(-1);
+  await f.x.step(-1);
+  assert.equal(f.x.state.episode, null);
+  assert.equal(f.x.state.seasonView, null);
+  assert.equal(f.body.scrollTop, 420);
+  assert.equal(await f.x.step(-1), false);
+
+  await f.click("[data-mm-nav]", { mmNav: "forward" });
+  assert.deepEqual(plain(f.x.state.episode), { season: 1, episode: 2 });
+  await f.click("[data-mm-crumb]", { mmCrumb: "title" });
+  assert.equal(f.x.state.episode, null);
+  assert.equal(f.x.state.trail.length, 3);
+  assert.equal(await f.x.step(1), false);
+});
+
+test("the last episode of a season steps into the next season", async () => {
+  const f = harness();
+  await f.api.open(SHOW, { view: { season: 1, episode: 3 } });
+  await tick();
+
+  assert.match(f.body.innerHTML, /data-mm-ep-step="1:2"/);
+  assert.match(f.body.innerHTML, /data-mm-ep-step="2:1"/);
+});
+
+test("tracker ratings target the exact episode, season or title and never edit the show for an episode", async () => {
+  const calls = [];
+  const tracker = { label: "Default", data: trackerData(), onAction: (action, key) => calls.push([action, plain(key)]) };
+  const f = harness();
+  await f.api.open(SHOW, { tracker, view: { season: 1, episode: 2 } });
+  await tick();
+
+  assert.ok(tag(f.body.innerHTML, 'data-mm-rate="episode:1:2"').includes('title="Change rating (6/10)"'));
+  assert.doesNotMatch(f.body.innerHTML, /Change rating \(8\/10\)/);
+  await f.click("[data-mm-rate]", { mmRate: "episode:1:2" });
+  assert.deepEqual(calls.pop(), ["rate", { type: "episode", season: 1, episode: 2, community: { score: 8.1, votes: 40 } }]);
+
+  await f.click("[data-mm-crumb]", { mmCrumb: "season" });
+  assert.ok(tag(f.body.innerHTML, 'data-mm-rate="season:1"').includes('title="Rate"'));
+  await f.click("[data-mm-rate]", { mmRate: "season:1" });
+  assert.deepEqual(calls.pop(), ["rate", { type: "season", season: 1, community: null }]);
+
+  await f.click("[data-mm-crumb]", { mmCrumb: "title" });
+  assert.ok(tag(f.body.innerHTML, 'data-mm-rate="title"').includes('title="Change rating (8/10)"'));
+  await f.click("[data-mm-rate]", { mmRate: "title" });
+  assert.deepEqual(calls.pop(), ["rate", ""]);
+});
+
+test("the episode view lists only that episode's watches and hands single watch edits back by key", async () => {
+  const calls = [];
+  const tracker = { label: "Default", data: trackerData(), onAction: (action, key) => calls.push([action, plain(key)]) };
+  const f = harness();
+  await f.api.open(SHOW, { tracker, view: { season: 1, episode: 2 } });
+  await tick();
+
+  const watches = f.body.innerHTML.split('class="cw-mm-box cw-ep-watches"')[1];
+  assert.match(watches, /data-mm-trk-delete="tmdb:95396#s01e02"/);
+  assert.match(watches, /data-mm-trk-delete="tmdb:95396#s01e02@1775070000"/);
+  assert.match(watches, /data-mm-trk-edit="tmdb:95396#s01e02@1775070000"/);
+  assert.doesNotMatch(watches, /s01e03/);
+  assert.match(watches, /Add rewatch/);
+
+  await f.click("[data-mm-watch-add]", { mmWatchAdd: "1:2" });
+  assert.deepEqual(calls.pop(), ["watch", { season: 1, episode: 2 }]);
+  await f.click("[data-mm-trk-delete]", { mmTrkDelete: "tmdb:95396#s01e02@1775070000" });
+  assert.deepEqual(calls.pop(), ["delete", "tmdb:95396#s01e02@1775070000"]);
+  await f.click("[data-mm-trk-edit]", { mmTrkEdit: "tmdb:95396#s01e02" });
+  assert.deepEqual(calls.pop(), ["edit", "tmdb:95396#s01e02"]);
+
+  await f.click("[data-mm-crumb]", { mmCrumb: "season" });
+  await f.click("[data-mm-watch-manage]", { mmWatchManage: "season:1" });
+  assert.deepEqual(calls.pop(), ["watches", { season: 1 }]);
+});
+
+test("a saved tracker change refreshes the open episode", async () => {
+  const tracker = { label: "Default", data: trackerData(), onAction() {} };
+  const f = harness();
+  await f.api.open(SHOW, { tracker, view: { season: 1, episode: 2 } });
+  await tick();
+
+  f.x.updateTracker(trackerData({ ratings: [{ key: "tmdb:95396#s01e02", type: "episode", season: 1, episode: 2, rating: 9 }], plays: [] }));
+  await tick();
+
+  assert.match(f.body.innerHTML, /Change rating \(9\/10\)/);
+  assert.doesNotMatch(f.body.innerHTML.split('class="cw-mm-box cw-ep-watches"')[1], /data-mm-trk-delete/);
+});
+
+test("without write access rating and watch controls stay read only", async () => {
+  const calls = [];
+  const tracker = { label: "Default", data: trackerData(), onAction: (...args) => calls.push(args) };
+  const f = harness({ dataset: { cwViewAs: "1" } });
+  await f.api.open(SHOW, { tracker, view: { season: 1, episode: 2 } });
+  await tick();
+
+  assert.doesNotMatch(f.body.innerHTML, /data-mm-rate=|data-mm-watch-add|data-mm-trk-delete/);
+  assert.match(f.body.innerHTML, /Your rating/);
+  await f.click("[data-mm-rate]", { mmRate: "episode:1:2" });
+  await f.click("[data-mm-watch-add]", { mmWatchAdd: "1:2" });
+  assert.equal(calls.length, 0);
+  await f.click("[data-mm-crumb]", { mmCrumb: "title" });
+  assert.doesNotMatch(f.body.innerHTML, /data-mm-trk-delete|data-mm-trk-edit|data-mm-watch-manage/);
+  assert.match(f.body.innerHTML, /S1 E2/);
+});
+
+test("shared ratings send the exact episode or season to compatible destinations", async () => {
+  const menus = [];
+  const histories = [];
+  const actions = {
+    canWrite: () => true,
+    openMenu: (options) => { menus.push(options); },
+    openHistory: (options) => { histories.push(options); },
+    targets: async () => ({ rows: [], others: [], hasPair: true }),
+    targetQuery: () => ({}),
+  };
+  const presence = { ok: true, ratings: {
+    rating: 8, present: [{ provider: "TRAKT", instance: "default", rating: 8 }], missing: [],
+    seasons: [{ season: 1, rating: 7, epoch: 1, present: [{ provider: "TRAKT", instance: "default", rating: 7 }] }],
+    episodes: [{ season: 1, episode: 2, epoch: 1, rating: 6, present: [{ provider: "SIMKL", instance: "default", rating: 6 }] }],
+  }, plays: [] };
+  const f = harness({ presence, actions });
+  await f.api.open(SHOW, { view: { season: 1, episode: 2 } });
+  await tick();
+
+  assert.ok(f.body.innerHTML.includes('data-mm-rate="episode:1:2" data-mm-rate-ref="SIMKL:default"'));
+  await f.click("[data-mm-rate]", { mmRate: "episode:1:2" });
+  const menu = menus.pop();
+  assert.equal(menu.feature, "ratings");
+  assert.deepEqual(plain(menu.item), { type: "episode", title: "Severance", season: 1, episode: 2, show_ids: { tmdb: "95396" } });
+  assert.deepEqual(plain(menu.refs.present), [{ provider: "SIMKL", instance: "default", rating: 6 }]);
+  assert.equal(menu.rating, 6);
+  assert.equal(menu.focus, null);
+
+  await f.click("[data-mm-rate]", { mmRate: "episode:1:2", mmRateRef: "SIMKL:default" });
+  assert.deepEqual(plain(menus.pop().focus), { provider: "SIMKL", instance: "default" });
+
+  await f.click("[data-mm-watch-manage]", { mmWatchManage: "episode:1:2" });
+  assert.deepEqual(plain(histories.pop().item), { type: "episode", title: "Severance", season: 1, episode: 2, show_ids: { tmdb: "95396" } });
+
+  await f.click("[data-mm-crumb]", { mmCrumb: "season" });
+  await f.click("[data-mm-rate]", { mmRate: "season:1" });
+  const season = menus.pop();
+  assert.deepEqual(plain(season.item), { type: "season", title: "Severance", season: 1, show_ids: { tmdb: "95396" } });
+  assert.equal(season.rating, 7);
+});
+
+test("a cast member reached from a show can step forward again", async () => {
+  const f = harness();
+  await f.api.open(SHOW);
+  await f.click("[data-mm-person]", { mmPerson: "12" });
+  assert.equal(f.x.state.trail.at(-1).person, "12");
+  await f.x.go({ item: { type: "movie", tmdb: "949", title: "Heat" }, tracker: null, view: null });
+  await tick();
+  await f.x.step(-1);
+  await tick();
+
+  assert.equal(f.x.state.trail[f.x.state.trailAt].person, "12");
+  assert.equal(tag(f.body.innerHTML, 'data-mm-nav="forward"').includes("disabled"), false);
+  assert.doesNotMatch(f.body.innerHTML, /data-mm-crumb=/);
+});
+
+test("returning to a cast member restores the filmography scroll once it has rendered", async () => {
+  const f = harness();
+  let top = 0;
+  Object.defineProperty(f.body, "scrollTop", { get: () => top, set: (value) => { top = f.body.innerHTML.includes("Loading filmography") ? 0 : value; } });
+  await f.api.open(SHOW);
+  await f.click("[data-mm-person]", { mmPerson: "12" });
+  await tick();
+  f.body.scrollTop = 720;
+
+  await f.x.go({ item: { type: "movie", tmdb: "949", title: "Heat" }, tracker: null, view: null });
+  await tick();
+  await f.x.step(-1);
+  await tick();
+  assert.equal(f.x.state.trail[f.x.state.trailAt].person, "12");
+  assert.equal(f.body.scrollTop, 720);
+
+  await f.x.go({ view: { season: 1, episode: 2 } });
+  f.body.scrollTop = 0;
+  await f.x.step(-1);
+  await tick();
+  assert.equal(f.body.scrollTop, 720);
+});

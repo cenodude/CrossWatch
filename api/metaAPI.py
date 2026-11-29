@@ -1955,6 +1955,7 @@ def api_tmdb_season(
             "runtime": row.get("runtime"),
             "overview": row.get("overview") or "",
             "vote_average": row.get("vote_average"),
+            "vote_count": row.get("vote_count"),
             "has_still": bool(row.get("still_path")),
             "guest_stars": [
                 {"id": person.get("id"), "name": person.get("name"),

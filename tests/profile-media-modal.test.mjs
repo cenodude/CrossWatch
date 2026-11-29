@@ -263,7 +263,7 @@ function loadingModal(playback = false) {
     document:{createElement:()=>root,body:{appendChild(){}},addEventListener(){},documentElement:{dataset:{cwPermPlayback:playback ? "on" : "off"},classList:{add(){},remove(){}}}},
     fetch:url=>{const d=deferred();requests.push({url,...d});return d.promise;},
   };
-  vm.runInNewContext(source.replace("  (window.CW ||= {}).ProfileMediaModal =", "  patchContent = (host, html) => { host.innerHTML = html; };\n  window.testExtra = { loadCollection, openPerson, onClick, state, scheduleRender };\n  (window.CW ||= {}).ProfileMediaModal ="),context);
+  vm.runInNewContext(source.replace("  (window.CW ||= {}).ProfileMediaModal =", "  patchContent = (host, html) => { host.innerHTML = html; };\n  window.testExtra = { loadCollection, openPerson: (id) => go({ person: id, view: currentView() }), onClick, state, scheduleRender, step, go };\n  (window.CW ||= {}).ProfileMediaModal ="),context);
   return {api:context.window.CW.ProfileMediaModal,extra:context.window.testExtra,metas,requests,body,panel};
 }
 
@@ -344,11 +344,12 @@ test("episode details use full metadata and only that episode's provider records
   api.state.seasons.get("1").episodes[0] = { episode: 1, name: "Pilot", overview: "Full synopsis & ending", runtime: 42, vote_average: 8.2, air_date: "2026-01-01" };
   api.state.episode = { season: 1, episode: 1 };
   const html = api.episodeDetail();
-  assert.match(html, /Back to series/);
+  assert.match(html, /data-mm-crumb="title"/);
+  assert.match(html, /data-mm-crumb="season"/);
   assert.match(html, /Pilot/);
   assert.match(html, /Full synopsis &amp; ending/);
   assert.match(html, /42m/);
-  assert.match(html, /8.2\/10/);
+  assert.ok(html.includes("<b>8.2</b></span><span><strong>TMDB</strong>"));
   assert.match(html, /Watched/);
   assert.match(html, /PLEX/);
   assert.doesNotMatch(html, /TRAKT/);
