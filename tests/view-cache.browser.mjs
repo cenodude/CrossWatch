@@ -8,6 +8,30 @@ import {mkdir, readFile} from "node:fs/promises";
 import {execFileSync} from "node:child_process";
 import {chromium} from "playwright";
 
+test("Refresh icons stay still during a quick check and spin while rebuilding", async t => {
+  const browser = await chromium.launch({headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route("https://check.test/**", route => route.fulfill({contentType:"text/html", body:'<section id="host"><button data-trk-action="refresh"><span class="material-symbols-rounded">refresh</span></button></section>'}));
+  await page.goto("https://check.test/");
+  await page.addScriptTag({path:"assets/helpers/view-cache.js"});
+  await page.addStyleTag({path:"assets/css/pages.css"});
+  const spinning = () => page.locator("#host span").evaluate(node => getComputedStyle(node).animationName);
+  await page.evaluate(async () => {
+    CW.ViewCache.bindRefresh(document.querySelector("#host"), url => url.startsWith("/api/tracker/"));
+    window.controller = new AbortController();
+    await CW.ViewCache.read("/api/tracker/items", async () => ({_view:{ready:true, refreshing:true, building:false, version:"1"}}), {signal:controller.signal});
+  });
+  assert.equal(await spinning(), "none");
+  await page.evaluate(async () => {
+    controller.abort();
+    window.controller = new AbortController();
+    await CW.ViewCache.read("/api/tracker/items", async () => ({_view:{ready:true, refreshing:true, building:true, version:"1"}}), {signal:controller.signal});
+  });
+  assert.equal(await spinning(), "cwRefreshSpin");
+  await page.evaluate(() => controller.abort());
+});
+
 test("Refresh icons follow concurrent requests, failures and cancellation", async t => {
   const browser = await chromium.launch({headless:true});
   t.after(() => browser.close());
@@ -23,7 +47,8 @@ test("Refresh icons follow concurrent requests, failures and cancellation", asyn
     window.requests = ["summary", "items"].map(name => CW.ViewCache.read(`/api/tracker/${name}`, () => new Promise(resolve => { finish[name] = resolve; })));
   });
   const spinning = () => page.locator("#host span").evaluate(node => getComputedStyle(node).animationName);
-  assert.equal(await spinning(), "cwRefreshSpin");
+  assert.equal(await spinning(), "none");
+  await page.waitForFunction(() => getComputedStyle(document.querySelector("#host span")).animationName === "cwRefreshSpin");
   await page.evaluate(async () => { finish.summary({ok:true}); await requests[0]; });
   assert.equal(await spinning(), "cwRefreshSpin");
   await page.evaluate(async () => { finish.items({ok:true}); await requests[1]; });

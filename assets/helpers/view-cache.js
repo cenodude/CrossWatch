@@ -4,6 +4,7 @@
 (function () {
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
+  const SLOW_REQUEST_MS = 400;
   const jobs = new Map();
   const retries = new Set();
   const sessions = new Map();
@@ -109,11 +110,15 @@
         signal?.addEventListener("abort", cancel, {once:true});
       });
       if (!usable() || !active()) throw abort();
-      session.busy = true;
-      updateRefresh();
+      const slow = setTimeout(() => { if (usable()) { session.busy = true; updateRefresh(); } }, SLOW_REQUEST_MS);
       dropSnapshot(snapshotKey);
       const snapshotVersion = snapshotGeneration;
-      const data = await fetcher(key + (retry ? "&retry_view=1" : ""));
+      let data;
+      try {
+        data = await fetcher(key + (retry ? "&retry_view=1" : ""));
+      } finally {
+        clearTimeout(slow);
+      }
       retry = false;
       if (!usable()) throw abort();
       const meta = data?._view;
@@ -126,7 +131,7 @@
           while (snapshots.size > 32 || snapshotBytes > 4 * 1024 * 1024) dropSnapshot(snapshots.keys().next().value);
         }
       }
-      session.busy = !!meta?.refreshing && !meta?.error;
+      session.busy = !!(meta?.building ?? meta?.refreshing) && !meta?.error;
       updateRefresh();
       announce("cw:view-status", url, meta || {});
       if (!meta) return data;

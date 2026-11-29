@@ -769,3 +769,79 @@ def test_disk_snapshots_are_capped_by_count_and_size(tmp_path, cache, monkeypatc
     cache.get(tmp_path, "f", "history", lambda: 1, lambda: {"items": ["f"]})
     _idle(cache)
     assert len(list((tmp_path / ".cw_cache" / "views").glob("*.json"))) == 1
+
+
+def test_building_is_reported_only_for_real_rebuilds(tmp_path, cache):
+    cache.get(tmp_path, "alice", "history", lambda: 1, lambda: {"items": ["saved"]})
+    _idle(cache)
+    _expire_check(cache)
+    started, release = threading.Event(), threading.Event()
+
+    def revision():
+        started.set()
+        assert release.wait(5)
+        return 1
+
+    try:
+        cache.get(tmp_path, "alice", "history", revision, lambda: {"items": ["unused"]})
+        assert started.wait(5)
+        check = _data(cache.get(tmp_path, "alice", "history", revision, lambda: {}))
+        assert check["_view"]["refreshing"] and not check["_view"]["building"]
+    finally:
+        release.set()
+    _idle(cache)
+    _expire_check(cache)
+    building, release = threading.Event(), threading.Event()
+
+    def build():
+        building.set()
+        assert release.wait(5)
+        return {"items": ["new"]}
+
+    try:
+        cache.get(tmp_path, "alice", "history", lambda: 2, build)
+        assert building.wait(5)
+        busy = _data(cache.get(tmp_path, "alice", "history", lambda: 2, build))
+        assert busy["_view"]["building"]
+    finally:
+        release.set()
+    _idle(cache)
+    with cache.lock:
+        cache.entries[next(iter(cache.entries))]["checked"] = 1e18
+    finished = _data(cache.get(tmp_path, "alice", "history", lambda: 2, lambda: {}))
+    assert finished["items"] == ["new"]
+    assert not finished["_view"]["building"]
+
+
+def test_uncached_view_reports_building_only_while_queued(tmp_path, cache, monkeypatch):
+    from services import view_cache as module
+    first = _data(cache.get(tmp_path, "bob", "history", lambda: 1, lambda: {"items": []}))
+    assert first["_view"]["building"]
+    _idle(cache)
+    monkeypatch.setattr(module, "_MAX_PENDING", 0)
+    skipped = _data(cache.get(tmp_path, "carol", "history", lambda: 1, lambda: {"items": []}))
+    assert not skipped["_view"]["ready"]
+    assert not skipped["_view"]["building"]
+
+
+def test_watcher_marks_queued_rebuild_as_building(tmp_path, cache, clock):
+    revision = [1]
+    release = threading.Event()
+    cache.get(tmp_path, "alice", "history", lambda: revision[0], lambda: {"items": [revision[0]]}, reload=lambda: (tmp_path, "alice", lambda: revision[0]), watch=True)
+    _idle(cache)
+    key, item = _watched(cache)
+    cache.get(tmp_path, "blocker", "blocker", lambda: 1, lambda: release.wait(5) and {"items": []})
+    try:
+        revision[0] = 2
+        cache._check_watched(key, item)
+        clock[0] += 90
+        cache._check_watched(key, item)
+        with cache.lock:
+            entry = cache.entries[key]
+            entry["checked"] = clock[0]
+        queued = _data(cache.get(tmp_path, "alice", "history", lambda: revision[0], lambda: {}))
+        assert queued["_view"]["building"]
+    finally:
+        release.set()
+    _idle(cache)
+    _idle(cache)
