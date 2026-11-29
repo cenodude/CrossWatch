@@ -1359,7 +1359,13 @@ def api_profile_title(
 
 
 @router.get("/title/plays")
-def api_profile_title_plays(request: Request, tmdb: int = Query(..., ge=1), user_profile: str = Query("")) -> JSONResponse:
+def api_profile_title_plays(
+    request: Request,
+    tmdb: int = Query(..., ge=1),
+    season: int | None = Query(None, ge=0),
+    episode: int | None = Query(None, ge=1),
+    user_profile: str = Query(""),
+) -> JSONResponse:
     ctx = _profile_context(request)
     if isinstance(ctx, JSONResponse):
         return ctx
@@ -1371,14 +1377,17 @@ def api_profile_title_plays(request: Request, tmdb: int = Query(..., ge=1), user
         endpoints = [{"provider": endpoint[0], "instance": endpoint[1]} for endpoint in index.get("endpoints") or []]
     except Exception:
         index, endpoints = None, []
+    picked = (season, episode) if season is not None and episode is not None else None
     summary = profile_history.title_play_summary(
         lambda: media_scope.state(_history_state()),
         lambda: media_scope.tracker(_tracker_feature_items("history"), "history"),
         _history_user_filter(cfg, profile_id),
         tmdb,
-        _title_imdb(cfg, "movie", tmdb, [index] if index is not None else []),
+        "" if picked else _title_imdb(cfg, "movie", tmdb, [index] if index is not None else []),
+        picked,
     )
-    return JSONResponse({"ok": True, "tmdb": str(tmdb), **summary, "endpoints": endpoints}, headers={"Cache-Control": "no-store"})
+    extra = {"season": season, "episode": episode} if picked else {}
+    return JSONResponse({"ok": True, "tmdb": str(tmdb), **extra, **summary, "endpoints": endpoints}, headers={"Cache-Control": "no-store"})
 
 
 

@@ -194,11 +194,12 @@ export default {
       actions: { history: true, watchlist: false, rating: false, collection: false },
       rating: 8,
       ratingUnset: false,
-      scope: "show",
+      scope: props?.item?.type === "show" && Number.isInteger(props?.season) ? "episodes" : "show",
       listSource: "tmdb",
       lists: new Map(),
       seasonEps: new Map(),
-      activeSeason: null,
+      activeSeason: Number.isInteger(props?.season) ? props.season : null,
+      pickSeason: props?.item?.type === "show" && Number.isInteger(props?.season) ? props.season : null,
       picked: new Map(),
       extraSeason: "",
       extraEpisode: "",
@@ -338,6 +339,15 @@ export default {
       return row ? row.season : state.activeSeason;
     };
     const pickedRows = () => [...state.picked.values()].sort((a, b) => a.season - b.season || a.episode - b.episode);
+    const applySeasonPick = () => {
+      const season = state.pickSeason;
+      if (season == null || state.listSource !== "tmdb") return;
+      const episodes = seasonState(season)?.episodes;
+      if (!Array.isArray(episodes)) return;
+      const today = todayLocal();
+      episodes.filter((ep) => !ep.air_date || String(ep.air_date) <= today).forEach((ep) => state.picked.set(epKey(season, ep.episode), { season, episode: ep.episode, air_date: ep.air_date || "" }));
+      state.pickSeason = null;
+    };
     const rangePlan = () => {
       if (dateModeNow() !== "range" || !state.watchedOn || !state.watchedUntil || state.watchedUntil < state.watchedOn) return new Map();
       const begin = Date.parse(`${state.watchedOn}T12:00:00Z`);
@@ -581,7 +591,7 @@ export default {
           <label class="cw-mw-range-part"><span class="cw-mw-label">${TH("library.quickAdd.rangeFrom")}</span><input type="date" class="cw-mw-date" data-role="custom-date" value="${esc(state.watchedOn || "")}"></label>
           <label class="cw-mw-range-part"><span class="cw-mw-label">${TH("library.quickAdd.rangeTo")}</span><input type="date" class="cw-mw-date" data-role="range-end" value="${esc(state.watchedUntil || "")}"></label>
         </div><p class="cw-mw-muted">${TH("library.quickAdd.rangeNote")}</p>` : ""}</div></div>` : ""}
-        ${state.actions.rating ? `<div class="cw-mw-field"><span class="cw-mw-label">${TH("library.quickAdd.rating")}</span>${ratingChoices()}</div>` : ""}
+        ${state.actions.rating ? `<div class="cw-mw-field"><span class="cw-mw-label">${isShow() && pickingEpisodes() ? TH("library.quickAdd.showRating", {title: state.selectedItem?.title || ""}) : TH("library.quickAdd.rating")}</span>${ratingChoices()}</div>` : ""}
         ${episodeChoice() ? episodesCard() : ""}
       </div>
     `;
@@ -741,6 +751,7 @@ export default {
           next = { error: episodeError(String(err?.message || "")) };
         }
         state.lists.set(key, next);
+        applySeasonPick();
         render();
         return;
       }
@@ -759,6 +770,7 @@ export default {
         next = { error: episodeError(String(err?.message || "")) };
       }
       state.seasonEps.set(seasonKey, next);
+      applySeasonPick();
       render();
     };
 

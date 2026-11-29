@@ -116,10 +116,12 @@ test('Tracker media card controls and watch history', async t => {
   assert.equal(await modal.locator('.cw-mm-trk-play').count(), 5);
   assert.equal(await modal.locator('.cw-mm-trk-play b').first().textContent(), 'S2 E7');
   assert.match(await modal.locator('.cw-mm-trk-play').first().textContent(), /7 Nov 2026.*20:29/);
-  assert.equal(await modal.locator('[data-mm-trk-delete]').count(), 0);
+  assert.equal(await modal.locator('[data-mm-trk-delete]').count(), 5);
   await modal.locator('[data-mm-history-more]').click();
   assert.equal(await modal.locator('.cw-mm-trk-play').count(), 7);
   await modal.locator('[data-mm-history-more]').click();
+  await modal.locator('[data-mm-trk-delete]').first().click();
+  assert.deepEqual(await page.evaluate(()=>mediaActions.splice(0)), [['delete','play:6']]);
   await modal.locator('[data-mm-trk-edit]').first().click();
   assert.deepEqual(await page.evaluate(()=>mediaActions[0]), ['edit','play:6']);
   await modal.locator('[data-mm-status-picker] summary').click();
@@ -415,7 +417,12 @@ for (const [mode, width] of [['Tracker',1440],['Media hub',390]]) test(`${mode}:
   await seasons.locator('[data-mm-season-more]').click();
   await seasons.locator('[data-mm-episode="4:2"]').click();
   assert.equal(await modal.locator('#cw-mm-title').textContent(),'Episode 2');
-  await modal.locator('[data-mm-series]').click();
+  await modal.locator('[data-mm-nav="back"]').click();
+  assert.equal(await current.getAttribute('aria-expanded'),'true');
+  await page.keyboard.press('Alt+ArrowRight');
+  assert.equal(await modal.locator('#cw-mm-title').textContent(),'Episode 2');
+  assert.equal(await modal.locator('[data-mm-crumb="season"]').textContent(),'Season 4');
+  await page.keyboard.press('Alt+ArrowLeft');
   assert.equal(await current.getAttribute('aria-expanded'),'true');
   await current.click();
   await current.click();

@@ -1445,7 +1445,6 @@ html.cw-mm-open,html.cw-mm-open body{overflow:hidden}
 .cw-mm-card:has(.cw-ep-page){width:min(1000px,100%)}
 .cw-mm-card:has(.cw-ep-page) .cw-mm-hero{display:none}
 .cw-ep-page{padding:2px 0 8px}
-.cw-ep-page>[data-mm-series]{padding:0;min-height:32px;height:auto;gap:8px;margin-bottom:28px}
 .cw-ep-intro{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:30px;align-items:start}
 .cw-ep-art{width:100%;aspect-ratio:16/9;object-fit:cover}
 .cw-ep-copy:only-child{grid-column:1/-1}
@@ -1463,6 +1462,29 @@ html.cw-mm-open,html.cw-mm-open body{overflow:hidden}
 .cw-ep-providers{display:flex;gap:26px}
 .cw-ep-providers h4{margin:0 0 8px}
 .cw-ep-providers .cw-mm-live-chips{margin:0}
+.cw-mm-nav{display:flex;align-items:center;gap:6px;min-height:36px;margin:0 52px 18px 0}
+.cw-mm-nav-step{display:grid;place-items:center;flex:0 0 auto;width:34px;height:34px;padding:0}
+.cw-mm-nav-step .material-symbols-rounded{font-size:19px}
+.cw-mm-crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0;margin:0 0 0 6px;padding:0;list-style:none}
+.cw-mm-crumbs li{display:flex;align-items:center;gap:8px;min-width:0}
+.cw-mm-crumbs li>*{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cw-mm-crumb{padding:4px 0}
+.cw-ep-scores{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:16px 0 0}
+.cw-mm-rate-chips{margin:14px 0 0}
+.cw-mm-rate-chips h4{margin:0 0 8px}
+.cw-mm-rate-chips .cw-mm-live-chips{margin:0}
+.cw-mm-watch-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin:0 0 10px}
+.cw-mm-watch-head h4{margin:0}
+.cw-mm-watch-tools{display:flex;flex-wrap:wrap;gap:8px}
+.cw-mm-watch-tools .cw-mm-btn{height:34px;gap:6px;padding:0 12px}
+.cw-ep-watches{margin-top:22px}
+.cw-ep-steps{display:flex;justify-content:space-between;gap:12px;margin-top:22px}
+.cw-ep-steps .cw-mm-btn{gap:4px;min-width:0;padding:0 12px}
+.cw-mm-season-open{display:flex;justify-content:flex-end;margin:0 0 12px}
+.cw-mm-season-list-title{margin:26px 0 10px}
+@media(max-width:600px){.cw-mm-nav{margin-right:48px}
+.cw-mm-crumbs li>*{max-width:140px}
+.cw-ep-steps .cw-mm-btn-label{max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
 @media(max-width:720px){.cw-ep-intro{grid-template-columns:1fr;gap:20px}
 .cw-ep-art{max-width:420px}
 .cw-ep-activity{flex-direction:column}}
@@ -3034,8 +3056,8 @@ html:is([data-cw-theme],.cw-theme-original) .cx-modal-shell .scrm-modal .scrm-pa
 .cw-mm-trk-actions .cw-mm-btn{height:38px;padding:0 12px}
 .cw-mm-trk-actions .cw-mm-btn.is-icon{flex:0 0 38px;width:38px;justify-content:center;padding:0}
 .cw-mm-trk-actions .is-danger{margin-inline-start:auto}
-.cw-mm-trk-plays{display:grid;grid-template-columns:max-content minmax(0,1fr) max-content 32px;column-gap:12px;margin:0;padding:0;list-style:none}
-.cw-mm-trk-plays.is-movie{grid-template-columns:minmax(0,1fr) max-content 32px}
+.cw-mm-trk-plays{display:grid;grid-template-columns:max-content minmax(0,1fr) max-content 32px 32px;column-gap:12px;margin:0;padding:0;list-style:none}
+.cw-mm-trk-plays.is-movie{grid-template-columns:minmax(0,1fr) max-content 32px 32px}
 .cw-mm-trk-plays.is-readonly{grid-template-columns:max-content minmax(0,1fr) max-content}
 .cw-mm-trk-plays.is-readonly.is-movie{grid-template-columns:minmax(0,1fr) max-content}
 .cw-mm-trk-plays>li{grid-column:1/-1}

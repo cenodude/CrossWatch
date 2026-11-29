@@ -242,6 +242,7 @@
       "watchlist": "Watchlist",
       "watchlistHint": "Add the item to watchlists",
       "rating": "Rating",
+      "showRating": "Rating for {{title}} (whole show)",
       "ratingHint": "Send a score to providers",
       "collection": "Collection",
       "collectionHint": "Add the item to collections",
