@@ -85,6 +85,9 @@
   const HUB_REFRESH_MS = 5 * 60 * 1000;
   const hubSources = new Map();
   let hubRefreshing = false;
+  let hubForced = false;
+  let hubForceQueued = false;
+  const HUB_SLOW_REQUEST_MS = 400;
   const hubLastAttempts = new Map();
   let hubEventPending = false;
   const hubRevisions = new Map();
@@ -108,6 +111,10 @@
       hubSources.set(key, entry);
     }
     entry.url = url;
+    if (!entry.pending) {
+      entry.pendingSince = Date.now();
+      window.setTimeout(renderHubSummary, HUB_SLOW_REQUEST_MS + 50);
+    }
     entry.pending++;
     renderHubSummary();
     return entry;
@@ -117,7 +124,7 @@
     if (!entry) return;
     entry.pending = Math.max(0, entry.pending - 1);
     const meta = data?._view;
-    entry.refreshing = !failed && (!!meta?.refreshing || !!data?.loading?.length);
+    entry.refreshing = !failed && (!!(meta?.building ?? meta?.refreshing) || !!data?.loading?.length);
     entry.errors = failed || meta?.error ? [{message:T("profile.refresh.savedData")}] : data?.errors || [];
     const checked = Number(data?.checked_at || meta?.checked_at || meta?.updated_at);
     if (checked > 0) entry.checked = checked * 1000;
@@ -154,7 +161,7 @@
       }
     }
     const entries = activeHubSources();
-    const busy = hubRefreshing || entries.some(entry => entry.refreshing || entry.pending);
+    const busy = (hubRefreshing && hubForced) || entries.some(entry => entry.refreshing || (entry.pending && (!entry.checked || Date.now() - entry.pendingSince >= HUB_SLOW_REQUEST_MS)));
     const pull = $(".cw-hub-pull-refresh");
     if (pull?.dataset.refreshing) {
       pull.classList.toggle("is-spinning", busy);
@@ -186,9 +193,18 @@
   }
 
   async function refreshHub(force = false, changed = false) {
-    if (hubRefreshing || document.hidden) return;
+    if (document.hidden) return;
+    if (hubRefreshing) {
+      if (force) {
+        hubForced = true;
+        hubForceQueued = true;
+        renderHubSummary();
+      }
+      return;
+    }
     const tab = activeHubTab();
     hubRefreshing = true;
+    hubForced = force;
     hubEventPending = false;
     hubLastAttempts.set(`${profileCacheKey("summary")}:${tab}`, Date.now());
     if (force || changed) activeHubSources().forEach(entry => window.CW?.ViewCache?.retry(entry.url));
@@ -200,7 +216,12 @@
       else await ({history:historyPanel, ratings:ratingsPanel, watchlist:watchlistPanel})[tab]?.refresh();
     } finally {
       hubRefreshing = false;
+      hubForced = false;
       renderHubSummary();
+      if (hubForceQueued) {
+        hubForceQueued = false;
+        void refreshHub(true);
+      }
     }
   }
 

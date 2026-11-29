@@ -47,6 +47,7 @@ class ViewCache:
         self.publication = threading.Lock()
         self.entries: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self.pending: dict[str, int] = {}
+        self.building: set[str] = set()
         self.failures: dict[str, float] = {}
         self.generation = 0
         self.invalidated_at = 0.0
@@ -106,6 +107,7 @@ class ViewCache:
             payload["_view"] = {
                 "ready": entry is not None,
                 "refreshing": pending,
+                "building": key in self.pending and (entry is None or key in self.building),
                 "version": entry["version"] if entry else "",
                 "revision": entry["revision"] if entry else "",
                 "updated_at": entry["generated"] if entry else None,
@@ -154,6 +156,8 @@ class ViewCache:
                         previous["checked"] = time.time()
                         previous.pop("stale", None)
                 return
+            with self.lock:
+                self.building.add(key)
             result = build()
             if isinstance(result, JSONResponse):
                 if result.status_code >= 400:
@@ -201,6 +205,7 @@ class ViewCache:
         finally:
             STRICT_READ.reset(token)
             with self.lock:
+                self.building.discard(key)
                 if self.pending.get(key) == generation:
                     self.pending.pop(key, None)
 
@@ -221,6 +226,7 @@ class ViewCache:
                 self.entries.clear()
                 self.failures.clear()
                 self.watched.clear()
+                self.building.clear()
                 directories = tuple(self.directories)
             for directory in directories:
                 for path in directory.glob("*.json"):
@@ -318,6 +324,7 @@ class ViewCache:
             if self.pool is None:
                 self.pool = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="view-refresh")
             self.pending[key] = self.generation
+            self.building.add(key)
             self.pool.submit(self._refresh, key, item["path"], item["revision"], item["build"], self.generation, item["max_age"], item["query"], item["reload"])
 
     def _revalidate(self, key: str, item: dict[str, Any]) -> bool:
@@ -357,6 +364,7 @@ class ViewCache:
             self.stopped = True
             self.generation += 1
             self.pending.clear()
+            self.building.clear()
             pool, self.pool = self.pool, None
             self.halt.set()
             self.watcher = None
