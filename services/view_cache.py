@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse
 
 STRICT_READ = ContextVar("view_cache_strict_read", default=False)
 _LOG = logging.getLogger("crosswatch.views")
-_RETENTION = 7 * 24 * 60 * 60
+_WATCH_RETENTION = 7 * 24 * 60 * 60
 _RECHECK = 300
 _WATCH_INTERVAL = 30
 _WATCH_QUIET = 60
@@ -26,6 +26,8 @@ _WATCH_FAILURE_PAUSE = 600
 _MAX_WATCHED = 16
 _MAX_BODY = 2 * 1024 * 1024
 _MAX_ENTRIES = 64
+_MAX_FILES = 500
+_MAX_DISK = 50 * 1024 * 1024
 _MAX_PENDING = 32
 _MAX_MEMORY = 32 * 1024 * 1024
 
@@ -75,16 +77,13 @@ class ViewCache:
                 try:
                     if path.stat().st_size <= 3 * _MAX_BODY:
                         saved = json.loads(path.read_text("utf-8"))
-                        if saved.get("schema") == 1 and self.invalidated_at < saved["generated"] and now - saved["generated"] < _RETENTION and isinstance(saved.get("body"), str):
+                        if saved.get("schema") == 1 and self.invalidated_at < saved["generated"] and isinstance(saved.get("body"), str):
                             payload = json.loads(saved["body"])
                             if isinstance(payload, dict) and payload.get("ok") is not False and digest(payload) == saved.get("version") and isinstance(saved.get("revision"), str):
                                 entry = {**saved, "checked": 0.0}
                                 self.entries[key] = entry
                 except (OSError, ValueError, KeyError, TypeError):
                     pass
-            if entry and now - entry["generated"] >= _RETENTION:
-                self.entries.pop(key, None)
-                entry = None
             if retry:
                 self.failures.pop(key, None)
                 if entry:
@@ -236,9 +235,19 @@ class ViewCache:
             temporary = path.with_suffix(".tmp")
             temporary.write_text(json.dumps(entry, ensure_ascii=False), "utf-8")
             temporary.replace(path)
-            files = sorted(path.parent.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
-            for old in files[_MAX_ENTRIES:]:
-                old.unlink(missing_ok=True)
+            files = []
+            for candidate in path.parent.glob("*.json"):
+                try:
+                    stat = candidate.stat()
+                except OSError:
+                    continue
+                files.append((stat.st_mtime, stat.st_size, candidate))
+            files.sort(key=lambda row: row[0], reverse=True)
+            total = 0
+            for index, (_, size, candidate) in enumerate(files):
+                total += size
+                if index >= _MAX_FILES or (index and total > _MAX_DISK):
+                    candidate.unlink(missing_ok=True)
         except OSError:
             _LOG.warning("Could not persist page snapshot", exc_info=True)
 
@@ -260,7 +269,7 @@ class ViewCache:
                 if self.stopped or self.watcher is not threading.current_thread():
                     return
                 now = time.time()
-                for key in [key for key, item in self.watched.items() if now - item["seen"] >= _RETENTION]:
+                for key in [key for key, item in self.watched.items() if now - item["seen"] >= _WATCH_RETENTION]:
                     self.watched.pop(key, None)
                 if not self.watched:
                     self.watcher = None
@@ -339,7 +348,7 @@ class ViewCache:
                     revision, generated = saved["revision"], float(saved["generated"])
             cached = item["saved"] = (stamp, revision, generated)
         _, revision, generated = cached
-        if revision is None or generated <= self.invalidated_at or time.time() - generated >= _RETENTION:
+        if revision is None or generated <= self.invalidated_at:
             return None
         return revision
 

@@ -737,3 +737,35 @@ def test_app_upgrade_rebuilds_unchanged_snapshot(tmp_path, cache, monkeypatch):
     client.get(url)
     _idle(cache)
     assert client.get(url).json()["items"] == ["new shape"]
+
+
+def test_old_snapshot_is_still_shown_after_restart(tmp_path, cache):
+    import time as clock_module
+    cache.get(tmp_path, "alice", "history", lambda: 1, lambda: {"items": ["saved"]})
+    _idle(cache)
+    path = next((tmp_path / ".cw_cache" / "views").glob("*.json"))
+    stored = json.loads(path.read_text("utf-8"))
+    stored["generated"] = clock_module.time() - 90 * 24 * 60 * 60
+    path.write_text(json.dumps(stored), "utf-8")
+    restarted = ViewCache()
+    try:
+        data = _data(restarted.get(tmp_path, "alice", "history", lambda: 1, lambda: {"items": ["fresh"]}))
+        assert data["items"] == ["saved"]
+        assert data["_view"]["refreshing"]
+        _idle(restarted)
+        assert _data(restarted.get(tmp_path, "alice", "history", lambda: 1, lambda: {}))["items"] == ["fresh"]
+    finally:
+        restarted.stop()
+
+
+def test_disk_snapshots_are_capped_by_count_and_size(tmp_path, cache, monkeypatch):
+    from services import view_cache as module
+    monkeypatch.setattr(module, "_MAX_FILES", 3)
+    for user in ("a", "b", "c", "d", "e"):
+        cache.get(tmp_path, user, "history", lambda: 1, lambda user=user: {"items": [user]})
+        _idle(cache)
+    assert len(list((tmp_path / ".cw_cache" / "views").glob("*.json"))) == 3
+    monkeypatch.setattr(module, "_MAX_DISK", 1)
+    cache.get(tmp_path, "f", "history", lambda: 1, lambda: {"items": ["f"]})
+    _idle(cache)
+    assert len(list((tmp_path / ".cw_cache" / "views").glob("*.json"))) == 1
