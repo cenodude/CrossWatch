@@ -269,7 +269,7 @@ def _enforce_pair_feature_constraints(pair: dict[str, Any]) -> None:
     if isinstance(plex_history, Mapping) and plex_history.get("discover_fallback") is True and isinstance(feats.get("history"), dict):
         feats["history"]["library_only"] = False
 
-_DROPPED_SHOW_PROVIDERS = frozenset({"trakt", "mdblist", "simkl", "wetrakr", "flicklist", "crosswatch"})
+_DROPPED_SHOW_PROVIDERS = frozenset({"trakt", "mdblist", "simkl", "wetrakr", "flicklist", "crosswatch", "movieparadise"})
 
 
 def _normalize_pair_providers(p: Any) -> dict[str, Any]:

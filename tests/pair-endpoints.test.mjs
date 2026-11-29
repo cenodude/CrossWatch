@@ -571,3 +571,15 @@ test("Plex cloud controls follow direction and preserve independent settings acr
     }
   }
 });
+
+test("Movie Paradise dropped shows can be ignored or tagged elsewhere, never tagged on Movie Paradise", () => {
+  const context = vm.createContext({statusMappingPayload, ID: () => null});
+  loadPayloadSupport(context);
+  const run = code => vm.runInContext(code, context);
+  assert.deepEqual([...run('droppedProviders({src:"MOVIEPARADISE",dst:"TRAKT"})')], ["movieparadise", "trakt"]);
+  assert.equal(run('droppedTagAllowed({src:"movieparadise",dst:"trakt",mode:"one-way"},"movieparadise")'), true);
+  assert.equal(run('droppedTagAllowed({src:"trakt",dst:"movieparadise",mode:"one-way"},"trakt")'), false);
+  assert.equal(run('droppedTagAllowed({src:"trakt",dst:"movieparadise",mode:"two-way"},"movieparadise")'), true);
+  assert.equal(run('droppedTagAllowed({src:"movieparadise",dst:"trakt",mode:"two-way"},"trakt")'), false);
+  assert.equal(run('droppedTagAllowed({src:"movieparadise",dst:"plex",mode:"one-way"},"movieparadise")'), false);
+});

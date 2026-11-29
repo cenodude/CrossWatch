@@ -14,7 +14,12 @@ from cw_platform.status_mapping import Observation, ReadState, Status
 from providers.sync._status_mapping import ADAPTERS, Record, adapter_class
 
 
-@pytest.mark.parametrize("provider", [name for name in ADAPTERS if name != "crosswatch"])
+def writes_status(name):
+    cls = adapter_class(name)
+    return cls is not None and any(caps.writable for caps in cls.capabilities.values())
+
+
+@pytest.mark.parametrize("provider", [name for name in ADAPTERS if name != "crosswatch" and writes_status(name)])
 @pytest.mark.parametrize("failure", ["timeout", 500, 503])
 def test_status_mutation_has_one_transport_attempt(monkeypatch, config_base, provider, failure):
     block = {"access_token": "test-token", "api_key": "test-key", "api_token": "test-key", "client_id": "test-client",
@@ -46,6 +51,7 @@ def test_status_mutation_has_one_transport_attempt(monkeypatch, config_base, pro
         return response
     monkeypatch.setattr(requests.Session, "send", send)
     cls = adapter_class(provider)
+    assert cls is not None
     monkeypatch.setattr(cls, "blockers", lambda *args: ())
     adapter = cls(cfg)
     raw = {"entry": {"id": "1", "status": "watching"}, "consumption_id": "1", "id": 1, "bucket": "shows"}

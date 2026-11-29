@@ -115,7 +115,10 @@
       "awaitingQuota": "Wachten op bijgewerkt quotum",
       "callsLeft": "API-aanroepen over vandaag: {{left}}",
       "callsLeftOf": "API-aanroepen over vandaag: {{left}} / {{limit}}",
-      "resets": "Wordt gereset: {{time}}"
+      "resets": "Wordt gereset: {{time}}",
+      "changesLeftOf": "Wijzigingen over vandaag: {{left}} / {{limit}}",
+      "firstSyncLeft": "Tegoed eerste synchronisatie: nog {{left}} wijzigingen",
+      "firstSyncHeld": "Tegoed eerste synchronisatie tegengehouden door {{name}}"
     },
     "progress": {
       "title": "Syncstatus",
@@ -1692,7 +1695,7 @@
     "openRelease": "Release openen",
     "motto": "Jouw media. Jouw gegevens.[[br]]Op jouw voorwaarden.",
     "coffee": "Trakteer me op koffie",
-    "lede": "[[strong]]CrossWatch (CW)[[/strong]] is een synchronisatie-engine die als brug fungeert om je [[strong]]AniList, BingeBase, CW lokale tracker, Emby, FlickList, Floppy, Jellyfin, Kitsu, Kodi, MDBList, Nuvio, Plex, PublicMetaDB, PunchPlay, Scrob, Silo, SIMKL, Stremio, Tautulli, TMDb, Tofa, Tracearr, Trakt en WeTrakr[[/strong]] gelijk te houden.",
+    "lede": "[[strong]]CrossWatch (CW)[[/strong]] is een synchronisatie-engine die als brug fungeert om je [[strong]]AniList, BingeBase, CW lokale tracker, Emby, FlickList, Floppy, Jellyfin, Kitsu, Kodi, MDBList, Movie Paradise, Nuvio, Plex, PublicMetaDB, PunchPlay, Scrob, Silo, SIMKL, Stremio, Tautulli, TMDb, Tofa, Tracearr, Trakt en WeTrakr[[/strong]] gelijk te houden.",
     "beta": "[[strong]]Let op:[[/strong]] deze software is nog bèta/experimenteel en kan onvoorspelbaar werken. Zorg voor goede, geteste back-ups voordat je het gebruikt.",
     "syncProviders": "Synchronisatieproviders",
     "disclaimerCredits": "Disclaimer en dankwoord",

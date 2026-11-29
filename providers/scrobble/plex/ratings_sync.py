@@ -104,7 +104,7 @@ def _ops(provider: str, sinks: Iterable[str] | None = None) -> Any | None:
     return load_sync_ops(provider) if provider in allowed else None
 
 
-OPS_RATING_SINKS: tuple[str, ...] = ("crosswatch", "floppy", "punchplay", "flicklist", "wetrakr", "scrob", "kitsu", "myanimelist", "silo")
+OPS_RATING_SINKS: tuple[str, ...] = ("crosswatch", "floppy", "punchplay", "flicklist", "wetrakr", "movieparadise", "scrob", "kitsu", "myanimelist", "silo")
 RATING_SINKS: tuple[str, ...] = ("trakt", "simkl", "mdblist", "anilist", *OPS_RATING_SINKS)
 
 

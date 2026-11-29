@@ -62,6 +62,7 @@ MODULES: dict[str, dict[str, str]] = {
         "_mod_SILO":       "providers.sync._mod_SILO",
         "_mod_TOFA":       "providers.sync._mod_TOFA",
         "_mod_WETRAKR":    "providers.sync._mod_WETRAKR",
+        "_mod_MOVIEPARADISE": "providers.sync._mod_MOVIEPARADISE",
     },
 }
 

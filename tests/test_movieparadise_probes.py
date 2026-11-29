@@ -178,3 +178,39 @@ def test_auth_routes_disconnect_and_bust_probe_cache(monkeypatch: pytest.MonkeyP
     assert res.status_code == 200 and res.json()["ok"] is True
     assert probes.PROBE_CACHE["movieparadise"] == (0.0, False)
     assert store["cfg"]["movieparadise"]["access_token"] == ""
+
+
+def test_status_fields_report_todays_changes_pool_and_hold(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cw_platform import movieparadise_http as mp_http
+
+    mp_http.reset()
+    now = 1_800_000_000.0
+    monkeypatch.setattr(mp_http.time, "time", lambda: now)
+    mp_http.record_capabilities("user:1", {"limits": {"write_items_per_day": 10000, "write_items_pool_remaining": 100000,
+                                                      "write_items_pool_hold": "trakt_sync"}})
+    fields = mp_http.status_fields("user:1")
+    assert fields == {"mp_items_limit": 10000, "mp_pool_remaining": 100000, "mp_pool_hold": "trakt_sync"}
+
+    now += 10
+    mp_http.record_response("user:1", 200, {"X-Items-Remaining": "9962", "X-Items-Pool-Remaining": "100000"})
+    fields = mp_http.status_fields("user:1")
+    assert fields["mp_items_remaining"] == 9962 and fields["mp_items_limit"] == 10000
+    assert fields["mp_resets_at"] == (int(now) // 86400 + 1) * 86400
+    assert "mp_pool_hold" not in fields
+
+    now += 86400
+    assert mp_http.status_fields("user:1").get("mp_quota_expired") is True
+    mp_http.reset()
+
+
+def test_status_output_carries_movie_paradise_quota() -> None:
+    from api import probesAPI as probes
+    from cw_platform import movieparadise_http as mp_http
+
+    mp_http.reset()
+    cfg = _configured(user_id="40391")
+    mp_http.record_response(mp_http.account_key(cfg["movieparadise"]), 200, {"X-Items-Remaining": "12", "X-Items-Pool-Hold": "simkl_sync"})
+    fields = probes._movieparadise_quota(cfg)
+    assert fields["mp_items_remaining"] == 12 and fields["mp_pool_hold"] == "simkl_sync"
+    assert probes._movieparadise_quota({"movieparadise": {}}) == {}
+    mp_http.reset()

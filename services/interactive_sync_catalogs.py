@@ -12,8 +12,8 @@ from cw_platform.provider_instances import get_provider_block
 
 
 PROVIDERS = frozenset(("PLEX", "JELLYFIN", "EMBY", "KODI", "SCROB", "TRAKT", "MDBLIST", "SIMKL",
-                       "PUNCHPLAY", "FLICKLIST", "TMDB", "PUBLICMETADB", "NUVIO", "STREMIO", "FLOPPY", "WETRAKR", "SILO", "TOFA"))
-NATIVE = PROVIDERS - {"FLICKLIST", "PUBLICMETADB", "NUVIO", "STREMIO", "WETRAKR"}
+                       "PUNCHPLAY", "FLICKLIST", "TMDB", "PUBLICMETADB", "NUVIO", "STREMIO", "FLOPPY", "WETRAKR", "MOVIEPARADISE", "SILO", "TOFA"))
+NATIVE = PROVIDERS - {"FLICKLIST", "PUBLICMETADB", "NUVIO", "STREMIO", "WETRAKR", "MOVIEPARADISE"}
 LIBRARY = {"JELLYFIN", "EMBY", "KODI", "SILO", "TOFA"}
 
 
@@ -30,7 +30,7 @@ def provider_block(cfg, provider, instance):
 def configured(provider, block):
     if provider not in PROVIDERS or not block:
         return False
-    if provider in {"SCROB", "PUNCHPLAY", "FLICKLIST", "NUVIO", "STREMIO", "FLOPPY", "WETRAKR", "SILO", "TOFA"}:
+    if provider in {"SCROB", "PUNCHPLAY", "FLICKLIST", "NUVIO", "STREMIO", "FLOPPY", "WETRAKR", "MOVIEPARADISE", "SILO", "TOFA"}:
         return import_module(f"providers.auth._auth_{provider}").is_configured(block)
     if provider == "MDBLIST":
         from providers.sync.mdblist._auth import is_configured

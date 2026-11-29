@@ -245,7 +245,7 @@ def test_global_plex_rating_surfaces_cover_dispatcher_sinks(monkeypatch) -> None
         _request("/api/scrobbler/settings"),
         {"global_plex_ratings": {sink: True for sink in RATING_SINKS}},
     )
-    body = json.loads(response.body)
+    body = json.loads(bytes(response.body))
 
     assert body["ok"] is True
     assert all(saved["scrobble"]["watch"][f"plex_{sink}_ratings"] is True for sink in RATING_SINKS)
@@ -419,6 +419,7 @@ def test_plex_webhook_ratings_forward_to_every_dispatcher_sink(monkeypatch) -> N
         "punchplay": {"access_token": "punchplay-token", "instances": {"punchplay-profile": {"access_token": "punchplay-token"}}},
         "flicklist": {"api_key": "flicklist-token", "instances": {"flicklist-profile": {"api_key": "flicklist-token"}}},
         "wetrakr": {"instances": {"wetrakr-profile": {"access_token": "wetrakr-token"}}},
+        "movieparadise": {"instances": {"movieparadise-profile": {"access_token": "movieparadise-token"}}},
         "kitsu": {"instances": {"kitsu-profile": {"access_token": "kitsu-token"}}},
         "myanimelist": {"instances": {"myanimelist-profile": {"access_token": "mal-token"}}},
         "silo": {"instances": {"silo-profile": {"server_url": "http://silo.test", "access_token": "silo-token", "refresh_token": "r", "profile_id": "p-1"}}},

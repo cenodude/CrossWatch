@@ -559,3 +559,19 @@ def test_concurrent_restores_exclude_status_writes_from_feature_mutation(case, t
     assert len(case.mutations) == (1 if first == 'history' else 0)
     assert case.rows['1'].observation.status == Status.DROPPED
     assert case.store.pending_targets()
+
+
+@pytest.mark.parametrize('native', ['waiting', 'caught_up_or_untracked', 'caught_up'])
+def test_caught_up_titles_are_left_out_instead_of_failing_the_capture(case, native):
+    case.rows['2'] = Record('2', 'shows', {'type': 'show', 'ids': {'tmdb': '2'}, 'title': 'Caught up'},
+                            Observation(ReadState.UNKNOWN, native_status=native), {})
+    result = snapshots.create_snapshot('SIMKL', 'history', cfg=case.cfg)
+    assert result['ok'] and result['stats']['title_statuses'] == 1
+
+
+@pytest.mark.parametrize('native', ['ambiguous', ''])
+def test_unclear_titles_still_fail_the_capture(case, native):
+    case.rows['2'] = Record('2', 'shows', {'type': 'show', 'ids': {'tmdb': '2'}, 'title': 'Unclear'},
+                            Observation(ReadState.UNKNOWN, native_status=native), {})
+    with pytest.raises(ValueError, match='1 incomplete observations'):
+        snapshots.create_snapshot('SIMKL', 'history', cfg=case.cfg)

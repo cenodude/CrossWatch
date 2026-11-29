@@ -1,0 +1,233 @@
+# providers/sync/movieparadise/_history.py
+# CrossWatch - Movie Paradise plays and watched state from the change feed copy, play adds and removals
+# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from typing import Any
+
+from cw_platform.history_dates import unknown_watch
+from cw_platform.id_map import canonical_key
+from cw_platform.history_events import history_epoch_from_value, history_sync_key, minimal_history_item
+from cw_platform.interactive_reads import retained_read
+from providers.sync._log import log
+from providers.sync._mod_common import build_op_result
+
+from ._common import (
+    PROVIDER, MovieParadiseSyncError, child_item, collect_payloads, feed_snapshot, int_value, item_reason, media_ids,
+    media_item, post_items, target_payload, titles, write_result,
+)
+from ._common import watched_at as watched_stamp
+
+
+def _dated(item: dict[str, Any], watched_at: Any) -> dict[str, Any]:
+    if history_epoch_from_value(watched_at) is None:
+        return unknown_watch(item)
+    out = dict(item)
+    out.update(watched=True, watched_at=watched_at)
+    return out
+
+
+def _play_item(media: Mapping[str, Any], play: Mapping[str, Any]) -> dict[str, Any]:
+    if play.get("type") == "movie":
+        item = media_item(media)
+        if item["type"] != "movie":
+            raise MovieParadiseSyncError("invalid_play")
+        return item
+    episode = play.get("episode")
+    if play.get("type") != "episode" or not isinstance(episode, Mapping):
+        raise MovieParadiseSyncError("invalid_play")
+    return child_item(media, "episode", int_value(episode.get("season")), int_value(episode.get("number")), episode.get("ids"))
+
+
+def _claimed(media: Mapping[str, Any], state: Mapping[str, Any]) -> list[dict[str, Any]]:
+    watched = state.get("watched")
+    if not isinstance(watched, Mapping) or not isinstance(watched.get("seasons"), list):
+        return []
+    out = []
+    for season in watched["seasons"]:
+        if not isinstance(season, Mapping):
+            continue
+        for episode in season.get("episodes") or []:
+            if isinstance(episode, Mapping) and episode.get("claimed") is True and int_value(episode.get("plays"), 0) == 0:
+                out.append(child_item(media, "episode", int_value(season.get("number")), int_value(episode.get("number")), episode.get("ids")))
+    return out
+
+
+def dropped_show_tokens(adapter: Any) -> set[str]:
+    tokens: set[str] = set()
+    for media, state in titles(feed_snapshot(adapter)):
+        library = state.get("library")
+        if media.get("type") != "show" or not isinstance(library, Mapping) or library.get("status") != "dropped":
+            continue
+        item = media_item(media)
+        tokens.add(canonical_key(item))
+        tokens.update(f"{source}:{str(value).lower()}" for source, value in item["ids"].items())
+    return tokens
+
+
+def _add(out: dict[str, dict[str, Any]], item: dict[str, Any], event_mode: bool) -> None:
+    item = minimal_history_item(item, event_mode=event_mode)
+    key = history_sync_key(item, item.get("_cw_event_key"), event_mode=event_mode)
+    if key in out:
+        if not event_mode:
+            previous = history_epoch_from_value(out[key].get("watched_at")) or 0
+            if (history_epoch_from_value(item.get("watched_at")) or 0) > previous:
+                out[key] = item
+            return
+        suffix = item.get("_movieparadise_play_id") or str(len(out))
+        key = f"{key}~{suffix}"
+        if key in out:
+            raise MovieParadiseSyncError("duplicate_history_identity")
+        item["_cw_event_key"] = key
+    out[key] = item
+
+
+@retained_read
+def build_index(adapter: Any, *, force: bool = False) -> dict[str, dict[str, Any]]:
+    event_mode = bool(adapter.config.get("_cw_history_rewatches"))
+    out: dict[str, dict[str, Any]] = {}
+    for media, state in titles(feed_snapshot(adapter, force=force)):
+        for play in state.get("history") or []:
+            if not isinstance(play, Mapping):
+                raise MovieParadiseSyncError("invalid_play")
+            item = _dated(_play_item(media, play), play.get("watched_at"))
+            if play.get("id"):
+                item["_movieparadise_play_id"] = str(play["id"])
+            _add(out, item, event_mode)
+        for item in _claimed(media, state):
+            _add(out, unknown_watch(item), event_mode)
+    log(PROVIDER, "history", "info", "index_done", count=len(out), rewatches=event_mode)
+    return out
+
+
+def _key(adapter: Any, item: Mapping[str, Any]) -> str:
+    event_mode = bool(adapter.config.get("_cw_history_rewatches"))
+    return history_sync_key(item, item.get("_cw_event_key"), event_mode=event_mode)
+
+
+def _add_payload(item: Mapping[str, Any]) -> dict[str, Any]:
+    payload = target_payload(item, kinds=("movie", "episode"))
+    stamp = watched_stamp(item)
+    if stamp:
+        payload["watched_at"] = stamp
+    return payload
+
+
+def _title_lookup(store: Mapping[str, Any]) -> dict[tuple[str, str, str], Mapping[str, Any]]:
+    out: dict[tuple[str, str, str], Mapping[str, Any]] = {}
+    for media, state in titles(store):
+        kind = str(media.get("type") or "")
+        ids = media.get("ids")
+        raw: Mapping[str, Any] = ids if isinstance(ids, Mapping) else {}
+        if int_value(raw.get("mp")) > 0:
+            out[(kind, "mp", str(raw["mp"]))] = state
+        for source, value in media_ids(raw).items():
+            out.setdefault((kind, source, value), state)
+    return out
+
+
+def _state_for(lookup: Mapping[tuple[str, str, str], Mapping[str, Any]], item: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    episode = item.get("type") == "episode"
+    kind = "show" if episode else "movie"
+    native = int_value(item.get("_movieparadise_media_id"))
+    if native > 0 and (kind, "mp", str(native)) in lookup:
+        return lookup[(kind, "mp", str(native))]
+    ids = item.get("show_ids") if episode else item.get("ids")
+    for source, value in media_ids(ids).items():
+        if (kind, source, value) in lookup:
+            return lookup[(kind, source, value)]
+    return None
+
+
+def _same_episode(play: Mapping[str, Any], item: Mapping[str, Any]) -> bool:
+    episode = play.get("episode")
+    if not isinstance(episode, Mapping):
+        return False
+    own = media_ids(item.get("ids"))
+    theirs = media_ids(episode.get("ids"))
+    shared = {source for source in own if source in theirs and source != "imdb"}
+    if shared:
+        return all(own[source] == theirs[source] for source in shared)
+    return (int_value(episode.get("season")), int_value(episode.get("number"))) == (int_value(item.get("season")), int_value(item.get("episode")))
+
+
+def _plays_for(state: Mapping[str, Any], item: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    plays = [play for play in state.get("history") or [] if isinstance(play, Mapping) and play.get("id")]
+    if item.get("type") == "episode":
+        plays = [play for play in plays if play.get("type") == "episode" and _same_episode(play, item)]
+    else:
+        plays = [play for play in plays if play.get("type") == "movie"]
+    return sorted(plays, key=lambda play: play.get("kind") == "first_watch")
+
+
+def _is_claimed(state: Mapping[str, Any], item: Mapping[str, Any]) -> bool:
+    watched = state.get("watched")
+    for season in (watched.get("seasons") if isinstance(watched, Mapping) else None) or []:
+        if not isinstance(season, Mapping):
+            continue
+        for episode in season.get("episodes") or []:
+            if isinstance(episode, Mapping) and episode.get("claimed") is True and _same_episode(
+                    {"episode": {**episode, "season": season.get("number")}}, item):
+                return True
+    return False
+
+
+def _remove(adapter: Any, items: list[Mapping[str, Any]], *, dry_run: bool) -> dict[str, Any]:
+    event_mode = bool(adapter.config.get("_cw_history_rewatches"))
+    lookup = _title_lookup(feed_snapshot(adapter))
+    rows: list[tuple[str, dict[str, Any]]] = []
+    owners: dict[str, list[str]] = {}
+    confirmed: list[str] = []
+    unresolved: list[dict[str, Any]] = []
+    for item in items:
+        key = _key(adapter, item)
+        if item.get("type") not in ("movie", "episode"):
+            unresolved.append({"key": key, "reason": "unsupported_type"})
+            continue
+        state = _state_for(lookup, item)
+        plays = _plays_for(state, item) if state is not None else []
+        if event_mode and item.get("_movieparadise_play_id"):
+            plays = [play for play in plays if str(play.get("id")) == str(item["_movieparadise_play_id"])]
+        if not plays:
+            if state is not None and item.get("type") == "episode" and _is_claimed(state, item):
+                unresolved.append({"key": key, "reason": "movieparadise_claimed"})
+            else:
+                confirmed.append(key)
+            continue
+        owners[key] = []
+        for play in plays:
+            row_key = f"{key}\x00{play['id']}"
+            owners[key].append(row_key)
+            rows.append((row_key, {"id": str(play["id"])}))
+    if dry_run or not rows:
+        return build_op_result(ok=not unresolved, count=len(owners) if dry_run else len(confirmed),
+                               confirmed_keys=None if dry_run else confirmed, unresolved=unresolved,
+                               unresolved_keys=[r["key"] for r in unresolved], dry_run=dry_run or None)
+    answers = post_items(adapter, "/v1/sync/history/remove", rows, "history")
+    for key, row_keys in owners.items():
+        failed = [answers.get(row_key, {}) for row_key in row_keys if answers.get(row_key, {}).get("status") not in ("ok", "already")]
+        if failed:
+            row = {"key": key, "reason": str(failed[0].get("cw_reason") or item_reason(failed[0]))}
+            if failed[0].get("message"):
+                row["message"] = failed[0]["message"]
+            unresolved.append(row)
+        else:
+            confirmed.append(key)
+    log(PROVIDER, "history", "info", "remove_done", applied=len(confirmed), unresolved=len(unresolved))
+    return build_op_result(ok=not unresolved, count=len(confirmed), confirmed_keys=confirmed,
+                           unresolved=unresolved, unresolved_keys=[r["key"] for r in unresolved])
+
+
+def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = False) -> dict[str, Any]:
+    rows, unresolved, _ = collect_payloads("history", items, lambda item: _key(adapter, item), _add_payload)
+    if dry_run or not rows:
+        return build_op_result(ok=not unresolved, count=len(rows) if dry_run else 0, unresolved=unresolved,
+                               unresolved_keys=[r["key"] for r in unresolved], dry_run=dry_run or None)
+    confirmed, unresolved = write_result("history", post_items(adapter, "/v1/sync/history", rows, "history"), unresolved, op="add")
+    return build_op_result(ok=not unresolved, count=len(confirmed), confirmed_keys=confirmed,
+                           unresolved=unresolved, unresolved_keys=[r["key"] for r in unresolved])
+
+
+def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = False) -> dict[str, Any]:
+    return _remove(adapter, list(items), dry_run=dry_run)

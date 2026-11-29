@@ -236,3 +236,12 @@ def test_crosswatch_to_wetrakr_sync_is_verified_and_does_not_echo(server, config
     assert run_status_mappings(ctx, [pair], cfg, {}, store=baselines)["updated"] == 1
     assert store.note("show:tmdb:1")["status"] == "dropped"
     assert len(server.writes) == 1
+
+
+def test_capture_leaves_waiting_shows_out_and_keeps_the_rest(server):
+    from services.capture_statuses import capture_statuses
+
+    payload = capture_statuses({"wetrakr": {"access_token": "token", "user_id": "test"}}, "WETRAKR", "default")
+    captured = {row["native_id"]: row["observation"]["native_status"] for row in payload["items"]}
+    assert "show:4" not in captured
+    assert captured == {"show:1": "watching", "show:2": "watching", "movie:3": "dropped"}
