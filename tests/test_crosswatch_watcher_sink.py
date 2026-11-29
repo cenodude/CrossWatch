@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 from pathlib import Path
+
+import pytest
 from typing import Any
 
 import providers.scrobble.crosswatch.sink as crosswatch_sink
@@ -241,16 +243,17 @@ def _episode_plays(root: Path, number: int = 7) -> list[str]:
     return sorted(item["watched_at"] for item in stored if item.get("episode") == number)
 
 
-def test_crosswatch_sink_without_rewatches_replaces_the_latest_play(monkeypatch, tmp_path: Path) -> None:
-    watch, root, _ = _tracker_sink(monkeypatch, tmp_path, {})
+@pytest.mark.parametrize("saved", [{}, {"crosswatch_rewatches": False}, {"crosswatch_rewatches": True}])
+def test_crosswatch_sink_always_keeps_every_play(monkeypatch, tmp_path: Path, saved) -> None:
+    watch, root, _ = _tracker_sink(monkeypatch, tmp_path, saved)
     watch("2026-03-01T20:00:00Z", "s1")
     watch("2026-03-05T20:00:00Z", "s2")
 
-    assert _episode_plays(root) == ["2026-03-05T20:00:00Z"]
+    assert _episode_plays(root) == ["2026-03-01T20:00:00Z", "2026-03-05T20:00:00Z"]
 
 
 def test_crosswatch_sink_rewatches_merge_inside_the_window(monkeypatch, tmp_path: Path) -> None:
-    watch, root, events = _tracker_sink(monkeypatch, tmp_path, {"crosswatch_rewatches": True})
+    watch, root, events = _tracker_sink(monkeypatch, tmp_path, {})
     watch("2026-03-01T20:00:00Z", "s1")
     events.clear()
     assert watch("2026-03-01T21:30:00Z", "s2") == {"ok": True, "log_status": "skipped", "reason": "rewatch_window", "rewatch_window_hours": 12}
@@ -264,7 +267,7 @@ def test_crosswatch_sink_rewatches_merge_inside_the_window(monkeypatch, tmp_path
 
 
 def test_crosswatch_sink_same_second_completion_is_merged(monkeypatch, tmp_path: Path) -> None:
-    watch, root, events = _tracker_sink(monkeypatch, tmp_path, {"crosswatch_rewatches": True})
+    watch, root, events = _tracker_sink(monkeypatch, tmp_path, {})
     watch("2026-03-01T20:00:00Z", "s1")
     events.clear()
 
@@ -273,37 +276,49 @@ def test_crosswatch_sink_same_second_completion_is_merged(monkeypatch, tmp_path:
     assert _episode_plays(root) == ["2026-03-01T20:00:00Z"]
 
 
-def test_crosswatch_sink_rewatch_window_is_configurable(monkeypatch, tmp_path: Path) -> None:
+def test_crosswatch_sink_ignores_an_old_saved_window(monkeypatch, tmp_path: Path) -> None:
     watch, root, _ = _tracker_sink(monkeypatch, tmp_path, {"crosswatch_rewatches": True, "crosswatch_rewatch_window_hours": 48})
     watch("2026-03-01T20:00:00Z", "s1")
-    watch("2026-03-02T20:00:00Z", "s2")
-    watch("2026-03-04T20:00:00Z", "s3")
+    watch("2026-03-01T23:00:00Z", "s2")
+    watch("2026-03-02T20:00:00Z", "s3")
 
-    assert _episode_plays(root) == ["2026-03-01T20:00:00Z", "2026-03-04T20:00:00Z"]
+    assert _episode_plays(root) == ["2026-03-01T20:00:00Z", "2026-03-02T20:00:00Z"]
 
 
-def test_crosswatch_rewatch_options_are_normalized() -> None:
+def test_old_crosswatch_rewatch_route_options_are_dropped() -> None:
     from providers.scrobble.routes import normalize_route_options
 
-    watch = normalize_route_options({"watch": {"crosswatch_rewatches": "true", "crosswatch_rewatch_window_hours": 500}})["watch"]
-    assert watch == {"crosswatch_rewatches": False}
-    watch = normalize_route_options({"watch": {"crosswatch_rewatches": True, "crosswatch_rewatch_window_hours": "24"}})["watch"]
-    assert watch == {"crosswatch_rewatches": True, "crosswatch_rewatch_window_hours": 24}
+    watch = normalize_route_options({"watch": {"crosswatch_rewatches": True, "crosswatch_rewatch_window_hours": 24}})["watch"]
+    assert watch == {}
 
 
-def test_crosswatch_rewatch_webhook_settings_reach_the_sink() -> None:
-    from api.scrobblerManagementAPI import _normalize_webhook_settings
+def test_old_crosswatch_rewatch_webhook_settings_are_dropped(monkeypatch) -> None:
+    from typing import cast
+    from api import scrobblerManagementAPI as api
     from providers.webhooks.dispatch import _route_cfg
 
-    cfg: dict[str, Any] = {"scrobble": {}}
-    settings = _normalize_webhook_settings(cfg, "plex", {"sinks": ["crosswatch"], "crosswatch_rewatches": True, "crosswatch_rewatch_window_hours": 6})
-    assert settings["crosswatch_rewatches"] is True and settings["crosswatch_rewatch_window_hours"] == 6
-    assert _normalize_webhook_settings(cfg, "plex", {"sinks": ["simkl"], "crosswatch_rewatches": True})["crosswatch_rewatches"] is False
-    cfg["scrobble"]["webhook"] = {"profiles": {"plex": {"P01": settings}}}
+    cfg: dict[str, Any] = {"plex": {"server_url": "http://plex", "pms_token": "token"}, "crosswatch": {"enabled": True},
+                           "scrobble": {"webhook": {"profiles": {"plex": {"default": {
+                               "sinks": ["crosswatch"], "crosswatch_rewatches": False, "crosswatch_rewatch_window_hours": 6}}}}}}
+    options = (_route_cfg(cfg, "plex", "default", "crosswatch", "default")["scrobble"]["watch"].get("route_options") or {}).get("watch") or {}
+    assert "crosswatch_rewatches" not in options and "crosswatch_rewatch_window_hours" not in options
+    saved: list[dict[str, Any]] = []
+    monkeypatch.setattr(api, "load_config", lambda: cfg)
+    monkeypatch.setattr(api, "_ensure_media_profile_webhook_ids", lambda *a, **k: [])
+    monkeypatch.setattr(api, "_save_and_runtime", lambda request, before, after: saved.append(after) or {"ok": True})
+    body = {"provider": "plex", "sinks": ["crosswatch"], "crosswatch_rewatches": True, "crosswatch_rewatch_window_hours": 24}
+    assert api.api_profile_webhook_save(cast(Any, None), body).status_code == 200
+    node = saved[0]["scrobble"]["webhook"]["profiles"]["plex"]["default"]
+    assert "crosswatch_rewatches" not in node and "crosswatch_rewatch_window_hours" not in node
+    with pytest.raises(api.ValidationFailure):
+        api._normalize_webhook_settings(cfg, "plex", {"sinks": ["crosswatch"], "made_up_setting": True})
 
-    watch = crosswatch_sink._rewatch_policy(_route_cfg(cfg, "plex", "P01", "crosswatch", "default"))
-    assert watch == (True, 6)
-    assert crosswatch_sink._rewatch_policy(_route_cfg(cfg, "plex", "P02", "crosswatch", "default")) == (False, 12)
+
+def test_route_and_webhook_modals_have_no_crosswatch_rewatch_switch() -> None:
+    for name in ("scrobbler-route", "scrobbler-webhook"):
+        text = (ROOT / "assets" / "js" / "modals" / name / "index.js").read_text("utf-8")
+        assert "cw-rewatches" not in text and "cw-rewatch-window" not in text and "crosswatch_rewatch" not in text
+        assert "simkl-rewatches" in text
 
 
 def test_scrobbler_route_modal_lists_crosswatch_sink() -> None:

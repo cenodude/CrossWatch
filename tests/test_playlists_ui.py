@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from pathlib import Path
+
+import pytest
+
 from tests.i18n_source import english_source
 
 REPO = Path(__file__).resolve().parents[1]
@@ -192,10 +195,10 @@ def test_playlists_initial_load_uses_page_shell_and_section_skeletons():
 
 def test_playlists_provider_banner():
     js = english_source((REPO / "assets" / "js" / "playlists.js").read_text(encoding="utf-8"))
-    assert "PLAYLIST_COMPATIBLE_PROVIDERS" in js
-    assert '["PLEX", "TRAKT", "MDBLIST", "JELLYFIN", "EMBY", "PUBLICMETADB", "SIMKL", "TMDB", "FLICKLIST", "MOVIEPARADISE", "SILO", "TOFA", "CROSSWATCH"]' in js
-    assert "Playlists need at least one compatible provider" in js
-    assert "Plex, Trakt, MDBList, Jellyfin, Emby, Silo, PublicMetaDB, SIMKL, TMDb, FlickList, Movie Paradise, Tofa or CrossWatch" in js
+    assert "PLAYLIST_COMPATIBLE_PROVIDERS" not in js
+    assert "return state.providers.some((p) => p && p.configured);" in js
+    assert ".filter((p) => p && p.configured)" in js
+    assert "Playlists need at least one compatible provider. Configure one in Connections" in js
     assert "Playlists are highly experimental and cause issues" not in js
     assert "SIMKL custom lists need SIMKL PRO or VIP" in js
     assert "read only and need SIMKL PRO" not in js
@@ -548,3 +551,13 @@ def test_playlists_sync_wizard_creates_lists_and_sync_in_one_flow():
     assert "await API.publish(target.instance" in js
     assert 'input.disabled = discovery && input.value !== "mirror";' in js
     assert "return !resource.discovery && !resource.smart && !!(resource.can_add || resource.can_remove);" in js
+
+
+@pytest.mark.parametrize("provider", ["WETRAKR", "PUNCHPLAY", "FLOPPY", "SCROB", "MOVIEPARADISE"])
+def test_list_providers_come_from_the_server_capabilities(provider):
+    from cw_platform.modules_registry import load_sync_ops
+    from cw_platform.playlists import supports_playlists
+    from services.playlists import list_playlist_providers
+
+    assert supports_playlists(load_sync_ops(provider))
+    assert provider in {row["provider"] for row in list_playlist_providers({})}

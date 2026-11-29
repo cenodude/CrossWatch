@@ -2489,7 +2489,7 @@
     },
     "cloudList": "Cloudlijst",
     "pasteLink": "Plak een lijstlink",
-    "needsProvider": "Afspeellijsten hebben minstens één geschikte provider nodig (Plex, Trakt, MDBList, Jellyfin, Emby, Silo, PublicMetaDB, SIMKL, TMDb, FlickList, Movie Paradise, Tofa of CrossWatch). Stel er een in bij Verbindingen om afspeellijsteindpunten en koppelingen te gebruiken.",
+    "needsProvider": "Afspeellijsten hebben minstens één geschikte provider nodig. Stel er een in bij Verbindingen om afspeellijsteindpunten en koppelingen te gebruiken.",
     "openConnections": "Verbindingen openen",
     "status": {
       "noRuns": "Geen runs",

@@ -31,7 +31,6 @@
   const EMPTY_PROVIDER_RETRIES = 2;
   const EMPTY_PROVIDER_RETRY_MS = 300;
   const SAFE_NAME_CHARS = " _.'-&()";
-  const PLAYLIST_COMPATIBLE_PROVIDERS = new Set(["PLEX", "TRAKT", "MDBLIST", "JELLYFIN", "EMBY", "PUBLICMETADB", "SIMKL", "TMDB", "FLICKLIST", "MOVIEPARADISE", "SILO", "TOFA", "CROSSWATCH"]);
   const SIMKL_PLAYLIST_WARNING = T("playlists.simklWarning");
   const PRIVACY_LABELS = { public: T("playlists.privacy.public"), private: T("playlists.privacy.private"), unlisted: T("playlists.privacy.unlisted"), friends: T("playlists.privacy.friends"), friends_only: T("playlists.privacy.friendsOnly"), friends_of_friends: T("playlists.privacy.friendsOfFriends"), plex: T("playlists.privacy.plex"), link: T("playlists.privacy.link") };
   const CREATE_TYPE_LABELS = { movie: T("playlists.type.movies"), show: T("playlists.type.shows"), anime: T("playlists.type.anime") };
@@ -282,7 +281,7 @@
   }
 
   function hasCompatiblePlaylistProvider() {
-    return state.providers.some((p) => p && p.configured && PLAYLIST_COMPATIBLE_PROVIDERS.has(String(p.provider || "").toUpperCase()));
+    return state.providers.some((p) => p && p.configured);
   }
 
   function renderBanners() {
@@ -2343,7 +2342,7 @@
 
   function wizardAccounts() {
     return state.providers
-      .filter((p) => p && p.configured && PLAYLIST_COMPATIBLE_PROVIDERS.has(String(p.provider || "").toUpperCase()))
+      .filter((p) => p && p.configured)
       .map((p) => ({ provider: String(p.provider).toUpperCase(), instance: p.instance || "default", label: p.label || providerLabel(p.provider) }))
       .sort((a, b) => Number(a.provider === "CROSSWATCH") - Number(b.provider === "CROSSWATCH"));
   }
