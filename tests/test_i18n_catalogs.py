@@ -164,7 +164,7 @@ def test_localize_html_resolves_tokens_with_arguments() -> None:
 def test_clean_language_accepts_only_registered_codes() -> None:
     assert i18n.clean_language("NL") == "nl"
     assert i18n.clean_language(" nl ") == "nl"
-    for value in (None, "", "de", "nl-BE", "../en", 5):
+    for value in (None, "", "xx", "nl-BE", "../en", 5):
         assert i18n.clean_language(value) == "en"
 
 
