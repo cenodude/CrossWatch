@@ -52,9 +52,10 @@ URL_ALL_ITEMS = f"{BASE}/sync/all-items"
 URL_ADD_TO_LIST = f"{BASE}/sync/add-to-list"
 URL_ADD = f"{BASE}/sync/history"
 URL_REMOVE = f"{BASE}/sync/history/remove"
+URL_EDIT_DATES = f"{BASE}/sync/history/edit-dates"
 URL_REDIRECT = f"{BASE}/redirect"
 URL_ANIME_EPISODES = f"{BASE}/anime/episodes"
-_CACHE_SCHEMA = 6
+_CACHE_SCHEMA = 7
 
 
 def _unresolved_path() -> str:
@@ -1101,7 +1102,9 @@ def _history_scope_map(item: Mapping[str, Any], *, event_key: str | None = None)
         parts = stored.split(":", 2)
         if len(parts) == 3:
             out.setdefault(parts[1], stored)
-    return {ns: token for ns, token in out.items() if token}
+    session = _int_or_none(item.get("rewatch_id") or item.get("_simkl_rewatch_id")) if item.get("is_rewatch") is True else None
+    suffix = f"#rewatch:{session}" if session is not None else ""
+    return {ns: f"{token}{suffix}" for ns, token in out.items() if token}
 
 
 def _delta_replace_cache(
@@ -1504,6 +1507,7 @@ def _parse_rows(
                     "watched_at": watched_at,
                     "simkl_bucket": row_kind,
                 }
+                _copy_rewatch_fields(ep, row)
                 _copy_rewatch_fields(ep, episode)
                 if row_kind == "anime":
                     simkl_record = str(show_ids.get("simkl") or "").strip()
@@ -3461,7 +3465,191 @@ def _add_native_anime(
     return accepted, failed, skipped, unresolved
 
 
+_REDATE_FIELD = "_cw_redate_from"
+
+
+def _is_redate(item: Any) -> bool:
+    return isinstance(item, Mapping) and isinstance(item.get(_REDATE_FIELD), Mapping)
+
+
+def _edit_dates_auth_ok(adapter: Any) -> bool:
+    from providers.auth._auth_SIMKL import auth_version
+
+    raw = getattr(adapter, "raw_cfg", None)
+    block = raw.get("simkl") if isinstance(raw, Mapping) and isinstance(raw.get("simkl"), Mapping) else {}
+    token = str(getattr(getattr(adapter, "cfg", None), "access_token", "") or block.get("access_token") or "")
+    return auth_version({**block, "access_token": token}) >= 2
+
+
+def _simkl_record_id(value: Any) -> Any:
+    text = str(value or "").strip()
+    return int(text) if text.isdigit() else text
+
+
+def _edit_dates_entry(item: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | str:
+    old = item.get(_REDATE_FIELD)
+    watched_at = str(item.get("watched_at") or "").strip()
+    if not isinstance(old, Mapping) or _as_epoch(watched_at) is None:
+        return "simkl_edit_dates_missing_date"
+    typ = str(old.get("type") or "").lower()
+    anime = str(old.get("simkl_bucket") or "").strip().lower() == "anime"
+    if typ == "movie":
+        ids = _ids_of(old)
+        if movie_part(old):
+            return "simkl_edit_dates_unsupported"
+        if not ids:
+            return "missing_ids"
+        kind, entry = ("anime" if anime else "movies"), {"ids": ids, "watched_at": watched_at}
+    elif typ == "episode" and anime:
+        record = _simkl_record_id(_raw_show_ids(old).get("simkl"))
+        number = _int_or_none(old.get("_simkl_episode_number"))
+        if not record or not number or number <= 0:
+            return "simkl_anime_edit_dates_unmapped"
+        kind, entry = "anime", {"ids": {"simkl": record}, "episodes": [{"number": number, "watched_at": watched_at}]}
+    elif typ == "episode":
+        show_ids = _show_ids_of_episode(old)
+        s_num, e_num = _int_or_none(old.get("season")), _int_or_none(old.get("episode"))
+        if not show_ids or s_num is None or s_num < 0 or not e_num or e_num <= 0:
+            return "missing_show_ids_or_s/e"
+        kind, entry = "shows", {"ids": show_ids, "seasons": [{"number": s_num, "episodes": [{"number": e_num, "watched_at": watched_at}]}]}
+    else:
+        return "simkl_edit_dates_unsupported"
+    rewatch_id = _int_or_none(old.get("rewatch_id") or old.get("_simkl_rewatch_id"))
+    if rewatch_id is not None:
+        entry["rewatch_id"] = rewatch_id
+    return kind, entry
+
+
+def _ids_overlap(left: Any, right: Any) -> bool:
+    if not isinstance(left, Mapping) or not isinstance(right, Mapping):
+        return False
+    return any(
+        str(value).strip().lower() == str(right.get(key)).strip().lower()
+        for key, value in left.items()
+        if value not in (None, "") and right.get(key) not in (None, "")
+    )
+
+
+def _edit_dates_numbers(node: Mapping[str, Any]) -> set[tuple[int | None, int | None]]:
+    out = {(1, _int_or_none(ep.get("number"))) for ep in node.get("episodes") or [] if isinstance(ep, Mapping)}
+    for season in node.get("seasons") or []:
+        if isinstance(season, Mapping):
+            s_num = _int_or_none(season.get("number"))
+            out.update((s_num, _int_or_none(ep.get("number"))) for ep in season.get("episodes") or [] if isinstance(ep, Mapping))
+    return out
+
+
+def _edit_dates_failures(payload: Mapping[str, Any], entries: list[tuple[str, dict[str, Any], Mapping[str, Any]]]) -> dict[int, str]:
+    not_found = payload.get("not_found") if isinstance(payload.get("not_found"), Mapping) else {}
+    titles = [row for field in ("movies", "shows", "anime") for row in (not_found.get(field) or []) if isinstance(row, Mapping)]
+    episodes = [row for row in (not_found.get("episodes") or []) if isinstance(row, Mapping)]
+    errors = [row for row in (payload.get("errors") or []) if isinstance(row, Mapping)]
+    failed: dict[int, str] = {}
+    for index, (_kind, entry, _item) in enumerate(entries):
+        ids = entry["ids"]
+        numbers = _edit_dates_numbers(entry)
+        if any(_ids_overlap(ids, row.get("ids") or row) for row in titles):
+            failed[index] = "simkl_edit_dates_not_found"
+        if any(_ids_overlap(ids, row.get("ids")) and numbers & _edit_dates_numbers(row) for row in episodes):
+            failed[index] = "simkl_edit_dates_not_watched"
+        for row in errors:
+            request = row.get("request") if isinstance(row.get("request"), Mapping) else {}
+            if not _ids_overlap(ids, request.get("ids")):
+                continue
+            if _int_or_none(request.get("rewatch_id")) != _int_or_none(entry.get("rewatch_id")):
+                continue
+            asked = _edit_dates_numbers(request)
+            if asked and not numbers & asked:
+                continue
+            error = row.get("error") if isinstance(row.get("error"), Mapping) else {}
+            failed[index] = f"simkl_edit_dates_{error.get('code') or 'error'}"
+    return failed
+
+
+def _post_edit_dates(adapter: Any, body: Mapping[str, Any]) -> Any:
+    session = adapter.client.session
+    headers = _headers(adapter)
+    resp = None
+    for attempt in range(2):
+        resp = session.post(URL_EDIT_DATES, headers=headers, params=simkl_api_params_from_headers(headers),
+                            json=body, timeout=adapter.cfg.timeout)
+        if attempt or resp.status_code != 400 or "rate_limit" not in str(resp.text or "").lower():
+            break
+        time.sleep(2)
+    return resp
+
+
+def edit_dates(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[list[str], list[dict[str, Any]]]:
+    items_list = [item for item in items or [] if isinstance(item, Mapping)]
+    if not items_list:
+        return [], []
+    if not _edit_dates_auth_ok(adapter):
+        _warn("write_skipped", op="edit_dates", reason="auth_v1", count=len(items_list))
+        return [], _unresolved_for_items(items_list, "simkl_edit_dates_requires_auth_v2")
+    unresolved: list[dict[str, Any]] = []
+    entries: list[tuple[str, dict[str, Any], Mapping[str, Any]]] = []
+    for item in items_list:
+        built = _edit_dates_entry(item)
+        if isinstance(built, str):
+            unresolved.extend(_unresolved_for_items([item], built))
+        else:
+            entries.append((built[0], built[1], item))
+    if not entries:
+        return [], unresolved
+    sent = [item for _kind, _entry, item in entries]
+    body: dict[str, list[dict[str, Any]]] = {}
+    for kind, entry, _item in entries:
+        body.setdefault(kind, []).append(entry)
+    try:
+        resp = _post_edit_dates(adapter, body)
+    except Exception as exc:
+        _warn("write_failed", op="edit_dates", error=str(exc))
+        return [], unresolved + _unresolved_for_items(sent, _write_failure_hint(exc=exc, reason="edit_dates_failed"))
+    if not 200 <= resp.status_code < 300:
+        _warn("write_failed", op="edit_dates", status=resp.status_code, body=(resp.text or "")[:200])
+        return [], unresolved + _unresolved_for_items(sent, _write_failure_hint(resp, reason="edit_dates_failed"))
+    try:
+        payload = resp.json()
+    except Exception:
+        payload = None
+    if not isinstance(payload, Mapping):
+        return [], unresolved + _unresolved_for_items(sent, "simkl_edit_dates_unreadable")
+    failed = _edit_dates_failures(payload, entries)
+    for index, hint in failed.items():
+        unresolved.extend(_unresolved_for_items([entries[index][2]], hint))
+    accepted = [item for index, item in enumerate(sent) if index not in failed]
+    if not accepted:
+        _info("write_done", op="edit_dates", applied=0, unresolved=len(unresolved))
+        return [], unresolved
+    dated = [item if item.get("_cw_rewatch_sync") is True or item.get("_cw_event_key") else {**item, "_cw_rewatch_sync": True}
+             for item in accepted]
+    verified = _verify_history_adds(adapter, dated, rewatches=_rewatches_enabled(adapter))
+    confirmed = [_thaw_key(item) for item in accepted if _thaw_key(item) in verified]
+    unresolved.extend(_unresolved_for_items([item for item in accepted if _thaw_key(item) not in verified],
+                                            "simkl_write_response_unconfirmed:edit_dates"))
+    _info("write_done", op="edit_dates", applied=len(confirmed), unresolved=len(unresolved))
+    return confirmed, unresolved
+
+
+def _add_with_redates(adapter: Any, items: list[Any]) -> tuple[int, list[dict[str, Any]]]:
+    rest = [item for item in items if not _is_redate(item)]
+    if rest:
+        count, unresolved = add(adapter, rest)
+    else:
+        count, unresolved = 0, []
+        setattr(adapter, "_simkl_history_add_confirmed_keys", [])
+        setattr(adapter, "_simkl_history_add_skipped_keys", [])
+        setattr(adapter, "_simkl_history_add_verification", None)
+    confirmed, failed = edit_dates(adapter, [item for item in items if _is_redate(item)])
+    known = [str(key) for key in getattr(adapter, "_simkl_history_add_confirmed_keys", None) or [] if key]
+    setattr(adapter, "_simkl_history_add_confirmed_keys", list(dict.fromkeys([*known, *confirmed])))
+    return int(count) + len(confirmed), list(unresolved) + failed
+
+
 def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dict[str, Any]]]:
+    items = list(items or [])
+    if any(_is_redate(item) for item in items):
+        return _add_with_redates(adapter, items)
     session = adapter.client.session
     headers = _headers(adapter)
     timeout = adapter.cfg.timeout

@@ -274,6 +274,13 @@ from ._snapshots import (
     require_snapshot,
 )
 from ._applier import apply_add, apply_remove, apply_update
+from ._history_redates import (
+    REDATE_FIELD,
+    apply_confirmed_redates,
+    history_redates_supported,
+    pair_history_redates,
+    retain_unconfirmed_redates,
+)
 from ._chunking import effective_chunk_size
 from ._unresolved import load_unresolved_keys, load_unresolved_map, load_unresolved_pending, record_unresolved, clear_unresolved, clear_matched_history_retries, clear_library_skipped, is_remove_retry_reason
 from ._planner import diff, diff_ratings, diff_progress, _pick_rating, _pick_rated_at, _ts_epoch
@@ -1523,7 +1530,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                 k: dict(v) for k, v in src_idx.items()
                 if has_history_watch(v)
             }
-            if _history_upsert_supported(dst_ops, feature):
+            redate_dst = not _history_upsert_supported(dst_ops, feature) and history_redates_supported(dst_ops)
+            if _history_upsert_supported(dst_ops, feature) or redate_dst:
                 history_update_idx = dst_canonical if dst_canonical else dst_full
                 dst_alias_tmp = _alias_index(history_update_idx)
                 seen_history_updates: set[str] = set()
@@ -1543,6 +1551,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                         continue
                     if uk:
                         seen_history_updates.add(uk)
+                    if redate_dst:
+                        upd[REDATE_FIELD] = _minimal(dv)
                     updates.append(upd)
 
         bucket_sec = 0 if (feature == "history" and history_event_mode) else _history_bucket_sec(src, dst, feature)
@@ -1779,6 +1789,14 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
         updates = []
     if not allow_removes:
         removes = []
+
+    planned_redates: list[dict[str, Any]] = []
+    confirmed_redates: list[Any] = []
+    if feature == "history" and history_event_mode and adds and removes and history_redates_supported(dst_ops):
+        adds, planned_redates, removes = pair_history_redates(adds, removes, _typed_tokens)
+        if planned_redates:
+            updates = list(updates) + planned_redates
+            emit("debug", msg="history.redates.planned", dst=dst, feature=feature, count=len(planned_redates))
 
     if dst_dropped_tokens:
         adds, adds_blocked = _filter_items_for_dropped_shows(adds, dst_dropped_tokens)
@@ -2037,6 +2055,10 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                     if v:
                         dst_full[k] = v
                 if keys_to_write:
+                    _bust_snapshot(dst)
+            if feature == "history" and history_event_mode and not dry_run_flag:
+                confirmed_redates = list((upd_res or {}).get("confirmed_keys") or [])
+                if apply_confirmed_redates(dst_full, updates, confirmed_redates, _sync_key):
                     _bust_snapshot(dst)
             cancelled = bool((upd_res or {}).get("cancelled")) or bool(cancel_requested())
 
@@ -2494,6 +2516,9 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                     canonical=len(dst_commit), comparison=len(dst_full))
 
             if review is not None and review.retain_deferred(feature, src, src_inst, src_idx, prev_src, _sync_key):
+                now_cp_src = prev_checkpoint(prev_state, src, feature, src_inst)
+            if planned_redates and retain_unconfirmed_redates(planned_redates, confirmed_redates, prev_src, src_idx,
+                                                              _find_history_event_in_idx, _sync_key):
                 now_cp_src = prev_checkpoint(prev_state, src, feature, src_inst)
             _commit_baseline(provs_block, src, src_inst, feature, specials_keep_src | src_idx)
             _commit_baseline(provs_block, dst, dst_inst, feature, specials_keep_dst | dst_commit)
