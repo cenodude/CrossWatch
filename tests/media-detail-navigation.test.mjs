@@ -17,7 +17,7 @@ const tag = (html, attr) => {
 const SHOW = { type: "show", tmdb: "95396", title: "Severance" };
 const META = { title: "Severance", year: "2022", detail: { number_of_seasons: 2, number_of_episodes: 5, seasons: [{ season: 1, episode_count: 3, name: "Season 1" }, { season: 2, episode_count: 2, name: "Season 2" }] } };
 const EPISODES = {
-  1: [{ episode: 1, name: "Good News About Hell" }, { episode: 2, name: "Half Loop", vote_average: 8.1, vote_count: 40 }, { episode: 3, name: "In Perpetuity" }],
+  1: [{ episode: 1, name: "Good News About Hell" }, { episode: 2, name: "Half Loop", vote_average: 8.1, vote_count: 40, has_still: true, crew: [{ name: "Ben Stiller", job: "Director" }, { name: "Dan Erickson", job: "Writer" }], guest_stars: [{ id: 5, name: "Guest Person", character: "Visitor" }] }, { episode: 3, name: "In Perpetuity" }],
   2: [{ episode: 1, name: "Hello, Ms. Cobel" }, { episode: 2, name: "Goodbye, Mrs. Selvig" }],
 };
 
@@ -120,7 +120,7 @@ test("back and forward walk the visited views and restore the scroll position", 
   assert.equal(tag(f.body.innerHTML, 'data-mm-nav="back"').includes("disabled"), false);
   assert.equal(tag(f.body.innerHTML, 'data-mm-nav="forward"').includes("disabled"), true);
 
-  await f.click("[data-mm-ep-step]", { mmEpStep: "1:3" });
+  await f.click("[data-mm-episode]", { mmEpisode: "1:3" });
   assert.deepEqual(plain(f.x.state.episode), { season: 1, episode: 3 });
   await f.click("[data-mm-crumb]", { mmCrumb: "season" });
   assert.equal(f.x.state.seasonView, 1);
@@ -148,8 +148,41 @@ test("the last episode of a season steps into the next season", async () => {
   await f.api.open(SHOW, { view: { season: 1, episode: 3 } });
   await tick();
 
-  assert.match(f.body.innerHTML, /data-mm-ep-step="1:2"/);
-  assert.match(f.body.innerHTML, /data-mm-ep-step="2:1"/);
+  const pair = f.body.innerHTML.split('class="cw-mm-episodes-pair"')[1];
+  assert.match(pair, /data-mm-episode="1:2"/);
+  assert.match(pair, /data-mm-episode="2:1"/);
+});
+
+test("the episode view uses the show layout with the still, crew details and season context", async () => {
+  const f = harness();
+  await f.api.open(SHOW, { view: { season: 1, episode: 2 } });
+  await tick();
+
+  const html = f.body.innerHTML;
+  assert.ok(tag(html, 'class="cw-mm-top is-still"'));
+  assert.ok(tag(html, 'class="cw-mm-poster"').replaceAll("&amp;", "&").includes("kind=still&season=1&episode=2&size=w780"));
+  assert.ok(html.includes('class="cw-mm-kicker" data-mm-crumb="title">Severance</button>'));
+  assert.ok(tag(html, 'class="cw-mm-show-cover"').includes('data-mm-crumb="title"'));
+  assert.ok(html.includes('href="https://www.themoviedb.org/tv/95396/season/1/episode/2"'));
+  assert.ok(html.includes("Ben Stiller") && html.includes("Dan Erickson"));
+  assert.ok(!html.includes("Guest Person") && !html.includes("data-mm-person"));
+  assert.ok(html.includes("More in Season 1"));
+  assert.ok(tag(html, 'aria-current="true"').includes("is-current"));
+  assert.ok(html.split('class="cw-mm-episodes-pair"')[1].includes('data-mm-episode="1:1"'));
+});
+
+test("the season view shows the season poster, score and only that season's watches", async () => {
+  const tracker = { label: "Default", data: trackerData(), onAction() {} };
+  const f = harness();
+  await f.api.open(SHOW, { tracker, view: { season: 1 } });
+  await tick();
+
+  const html = f.body.innerHTML;
+  assert.ok(html.includes('href="https://www.themoviedb.org/tv/95396/season/1"'));
+  assert.ok(html.includes("2/3 watched"));
+  assert.ok(html.includes("data-mm-trk-delete=\"tmdb:95396#s01e03\""));
+  assert.ok(!html.includes('class="cw-mm-episodes-pair"'));
+  assert.ok(!html.includes('class="cw-mm-show-cover"'));
 });
 
 test("tracker ratings target the exact episode, season or title and never edit the show for an episode", async () => {
@@ -170,8 +203,9 @@ test("tracker ratings target the exact episode, season or title and never edit t
   assert.deepEqual(calls.pop(), ["rate", { type: "season", season: 1, community: null }]);
 
   await f.click("[data-mm-crumb]", { mmCrumb: "title" });
-  assert.ok(tag(f.body.innerHTML, 'data-mm-rate="title"').includes('title="Change rating (8/10)"'));
-  await f.click("[data-mm-rate]", { mmRate: "title" });
+  assert.ok(!f.body.innerHTML.includes("data-mm-rate="));
+  assert.ok(tag(f.body.innerHTML, 'data-mm-trk="rate"').includes('aria-label="Change rating (8/10)"'));
+  await f.click("[data-mm-trk]", { mmTrk: "rate" });
   assert.deepEqual(calls.pop(), ["rate", ""]);
 });
 
@@ -238,7 +272,7 @@ test("shared ratings send the exact episode or season to compatible destinations
     canWrite: () => true,
     openMenu: (options) => { menus.push(options); },
     openHistory: (options) => { histories.push(options); },
-    targets: async () => ({ rows: [], others: [], hasPair: true }),
+    targets: async () => ({ rows: [{ provider: "TRAKT", instance: "default" }], others: [], hasPair: true }),
     targetQuery: () => ({}),
   };
   const presence = { ok: true, ratings: {
@@ -270,6 +304,54 @@ test("shared ratings send the exact episode or season to compatible destinations
   const season = menus.pop();
   assert.deepEqual(plain(season.item), { type: "season", title: "Severance", season: 1, show_ids: { tmdb: "95396" } });
   assert.equal(season.rating, 7);
+});
+
+test("the hub only offers rating where one of your accounts takes that type", async () => {
+  const menus = [];
+  const actions = {
+    canWrite: () => true,
+    openMenu: (options) => { menus.push(options); },
+    openHistory() {},
+    targetQuery: (item) => ({ media_type: item.type }),
+    targets: async (feature, query) => ({ rows: query.media_type === "episode" ? [] : [{ provider: "TRAKT", instance: "default" }], others: [], hasPair: true }),
+  };
+  const f = harness({ presence: { ok: true, plays: [], ratings: { rating: null, present: [], missing: [], seasons: [], episodes: [] } }, actions });
+  await f.api.open(SHOW, { view: { season: 1, episode: 2 } });
+  await tick();
+
+  assert.ok(!f.body.innerHTML.includes('data-mm-rate="episode:1:2"'));
+  await f.click("[data-mm-rate]", { mmRate: "episode:1:2" });
+  assert.equal(menus.length, 0);
+
+  await f.click("[data-mm-crumb]", { mmCrumb: "season" });
+  assert.ok(f.body.innerHTML.includes('data-mm-rate="season:1"'));
+  await f.click("[data-mm-crumb]", { mmCrumb: "title" });
+  assert.ok(f.body.innerHTML.includes('data-mm-rate="title"'));
+});
+
+test("hub provider tiles cover only the open episode or season", async () => {
+  const actions = { canWrite: () => true, openMenu() {}, openHistory() {}, targets: async () => ({ rows: [], others: [], hasPair: true }), targetQuery: () => ({}) };
+  const trakt = { provider: "TRAKT", instance: "default" };
+  const presence = { ok: true, plays: [],
+    synced: { present: [trakt], missing: [], episodes: [{ season: 1, episode: 2, epoch: 1767225600, present: [trakt] }, { season: 1, episode: 3, epoch: 1767312000, present: [{ provider: "SIMKL", instance: "default" }] }, { season: 2, episode: 1, epoch: 1767398400, present: [{ provider: "PLEX", instance: "default" }] }] },
+    scrobble: { present: [], missing: [], episodes: [] },
+    ratings: { rating: null, present: [], missing: [], seasons: [], episodes: [{ season: 1, episode: 2, epoch: 1, rating: 6, present: [{ provider: "SIMKL", instance: "default", rating: 6 }] }] },
+  };
+  const f = harness({ presence, actions });
+  await f.api.open(SHOW, { view: { season: 1, episode: 2 } });
+  await tick();
+
+  const history = f.body.innerHTML.split('data-mm-ep-live="synced"')[1].split("<strong>Ratings</strong>")[0];
+  assert.ok(history.includes('data-ia-ref="TRAKT:default"'));
+  assert.ok(!history.includes("SIMKL") && !history.includes("PLEX"));
+  assert.ok(f.body.innerHTML.includes("★ 6"));
+  assert.ok(f.body.innerHTML.includes('data-mm-rate="episode:1:2" data-mm-rate-ref="SIMKL:default"'));
+  assert.ok(f.body.innerHTML.includes('data-mm-ep-live="scrobble"'));
+
+  await f.click("[data-mm-crumb]", { mmCrumb: "season" });
+  const grid = f.body.innerHTML.split('class="cw-mm-live-grid"')[1].split('class="cw-mm-grid-2"')[0];
+  assert.ok(grid.includes("2 episodes") && grid.includes("TRAKT") && grid.includes("SIMKL") && !grid.includes("PLEX"));
+  assert.ok(!grid.includes("data-mm-ep-live") && !grid.includes("data-ia-chip"));
 });
 
 test("a cast member reached from a show can step forward again", async () => {

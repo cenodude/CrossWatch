@@ -1187,7 +1187,6 @@
       "percentWatched": "已看 {{percent}}",
       "showAllEpisodes_one": "顯示全部 {{count}} 集",
       "showAllEpisodes_other": "顯示全部 {{count}} 集",
-      "watchedOn": "已看 · {{date}}",
       "about": "關於 {{name}}",
       "tab": {
         "overview": "總覽",
@@ -1265,6 +1264,8 @@
       "episode": "集",
       "noDetails": "TMDB 上沒有詳細資料。",
       "director": "導演",
+      "aired": "播出日期",
+      "writtenBy": "編劇",
       "creator": "創作者",
       "released": "上映日期",
       "ageRating": "分級",
@@ -1290,6 +1291,8 @@
       "watchProgressTitle": "觀看進度",
       "loadingEpisodeDetails": "正在載入集數詳細資料...",
       "nextEpisode": "下一集",
+      "previousEpisode": "上一集",
+      "moreInSeason": "{{name}} 的更多劇集",
       "upcoming": "即將播出",
       "episodesWatchedLabel": "已看集數",
       "noEpisodeInfo": "TMDB 上沒有集數資訊。",
@@ -1344,10 +1347,7 @@
       "seeAll": "查看全部",
       "loadingSeasons": "正在載入季...",
       "noSeasonInfo": "TMDB 上沒有季的資訊。",
-      "yourActivity": "你的活動",
       "noSynopsis": "此集尚無劇情簡介。",
-      "crewCredits": "導演與編劇",
-      "guestCast": "客串演員",
       "loadingCast": "正在載入演員...",
       "noCast": "TMDB 上沒有演員資訊。",
       "loadingMedia": "正在載入媒體...",
@@ -1385,9 +1385,7 @@
       "nav": {
         "label": "詳細資料導覽",
         "back": "上一頁",
-        "forward": "下一頁",
-        "previous": "上一集：{{episode}}",
-        "next": "下一集：{{episode}}"
+        "forward": "下一頁"
       },
       "video": "影片",
       "viewingNow": "正在檢視",

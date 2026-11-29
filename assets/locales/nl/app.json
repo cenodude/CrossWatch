@@ -1187,7 +1187,6 @@
       "percentWatched": "{{percent}} bekeken",
       "showAllEpisodes_one": "{{count}} aflevering tonen",
       "showAllEpisodes_other": "Alle {{count}} afleveringen tonen",
-      "watchedOn": "Bekeken · {{date}}",
       "about": "Over {{name}}",
       "tab": {
         "overview": "Overzicht",
@@ -1265,6 +1264,8 @@
       "episode": "Aflevering",
       "noDetails": "Geen details op TMDB.",
       "director": "Regisseur",
+      "aired": "Uitgezonden",
+      "writtenBy": "Geschreven door",
       "creator": "Maker",
       "released": "Uitgebracht",
       "ageRating": "Leeftijdsclassificatie",
@@ -1290,6 +1291,8 @@
       "watchProgressTitle": "Kijkvoortgang",
       "loadingEpisodeDetails": "Afleveringsdetails laden...",
       "nextEpisode": "Volgende aflevering",
+      "previousEpisode": "Vorige aflevering",
+      "moreInSeason": "Meer uit {{name}}",
       "upcoming": "Binnenkort",
       "episodesWatchedLabel": "Bekeken afleveringen",
       "noEpisodeInfo": "Geen afleveringsinformatie op TMDB.",
@@ -1344,10 +1347,7 @@
       "seeAll": "Alles bekijken",
       "loadingSeasons": "Seizoenen laden...",
       "noSeasonInfo": "Geen seizoensinformatie op TMDB.",
-      "yourActivity": "Jouw activiteit",
       "noSynopsis": "Nog geen samenvatting beschikbaar voor deze aflevering.",
-      "crewCredits": "Regie en scenario",
-      "guestCast": "Gastrollen",
       "loadingCast": "Cast laden...",
       "noCast": "Geen castinformatie op TMDB.",
       "loadingMedia": "Media laden...",
@@ -1385,9 +1385,7 @@
       "nav": {
         "label": "Detailnavigatie",
         "back": "Terug",
-        "forward": "Vooruit",
-        "previous": "Vorige: {{episode}}",
-        "next": "Volgende: {{episode}}"
+        "forward": "Vooruit"
       },
       "video": "Video",
       "viewingNow": "Nu geopend",

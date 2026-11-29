@@ -178,6 +178,23 @@ test("the coverage menu keeps accounts outside the pairs out of its missing list
   assert.doesNotMatch(html, /data-ia-ref="MDBLIST:default"/);
 });
 
+test("a coverage menu without any account names the title instead of every account", async () => {
+  const { actions, created } = load([
+    { providers: [], hidden: [], others: [unpaired], has_pair: false },
+    { providers: [], hidden: [{ ...paired, reason: "type_unsupported" }], others: [], has_pair: true },
+  ]);
+  await actions.openMenu({ anchor: anchor(), feature: "ratings", item: { title: "Michael", type: "show" }, refs: { present: [], missing: [] } });
+  let html = created[0].innerHTML;
+  assert.doesNotMatch(html, /On every account|Rated here/);
+  assert.ok(html.includes("<strong>Michael</strong><small>Not in a sync pair for ratings</small>"));
+  assert.match(html, /None of your accounts can hold this/);
+
+  await actions.openMenu({ anchor: anchor(), feature: "ratings", item: { title: "S1E2", type: "episode" }, refs: { present: [], missing: [] } });
+  html = created[0].innerHTML;
+  assert.ok(html.includes("<strong>S1E2</strong></span>"));
+  assert.match(html, /None of your accounts can hold this/);
+});
+
 test("Add all sends every missing paired account and leaves the others out", async () => {
   const { actions, calls, clicks } = load([
     { providers: [paired], hidden: [], others: [unpaired], has_pair: true },

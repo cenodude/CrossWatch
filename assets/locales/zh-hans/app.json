@@ -1187,7 +1187,6 @@
       "percentWatched": "已看 {{percent}}",
       "showAllEpisodes_one": "显示全部 {{count}} 集",
       "showAllEpisodes_other": "显示全部 {{count}} 集",
-      "watchedOn": "已看 · {{date}}",
       "about": "关于 {{name}}",
       "tab": {
         "overview": "总览",
@@ -1265,6 +1264,8 @@
       "episode": "集",
       "noDetails": "TMDB 上没有详细信息。",
       "director": "导演",
+      "aired": "播出日期",
+      "writtenBy": "编剧",
       "creator": "创作者",
       "released": "上映日期",
       "ageRating": "分级",
@@ -1290,6 +1291,8 @@
       "watchProgressTitle": "观看进度",
       "loadingEpisodeDetails": "正在加载集数详细信息...",
       "nextEpisode": "下一集",
+      "previousEpisode": "上一集",
+      "moreInSeason": "{{name}} 的更多剧集",
       "upcoming": "即将播出",
       "episodesWatchedLabel": "已看集数",
       "noEpisodeInfo": "TMDB 上没有集数信息。",
@@ -1344,10 +1347,7 @@
       "seeAll": "查看全部",
       "loadingSeasons": "正在加载季...",
       "noSeasonInfo": "TMDB 上没有季的信息。",
-      "yourActivity": "你的活动",
       "noSynopsis": "此集尚无剧情简介。",
-      "crewCredits": "导演与编剧",
-      "guestCast": "客串演员",
       "loadingCast": "正在加载演员...",
       "noCast": "TMDB 上没有演员信息。",
       "loadingMedia": "正在加载媒体...",
@@ -1385,9 +1385,7 @@
       "nav": {
         "label": "详情导航",
         "back": "后退",
-        "forward": "前进",
-        "previous": "上一集：{{episode}}",
-        "next": "下一集：{{episode}}"
+        "forward": "前进"
       },
       "video": "视频",
       "viewingNow": "正在查看",
