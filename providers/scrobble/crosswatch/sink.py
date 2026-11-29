@@ -16,7 +16,7 @@ from providers.sync._mod_CROSSWATCH import OPS as CROSSWATCH_OPS
 from services.activity import record_scrobble_event
 from cw_platform.event_archive import record_watch
 from services.playback_progress.models import utc_now_iso
-from providers.scrobble.routes import progress_step, rewatch_window_hours
+from providers.scrobble.routes import REWATCH_WINDOW_HOURS, progress_step
 
 try:
     from _logging import log as BASE_LOG
@@ -92,13 +92,6 @@ def _progress_step(cfg: Mapping[str, Any]) -> float:
         return progress_step(value)
     except Exception:
         return progress_step(None)
-
-
-def _rewatch_policy(cfg: Mapping[str, Any]) -> tuple[bool, int]:
-    watch = ((cfg.get("scrobble") or {}).get("watch") or {}) if isinstance(cfg, Mapping) else {}
-    options = ((watch.get("route_options") or {}).get("watch") or {}) if isinstance(watch, Mapping) else {}
-    hours = rewatch_window_hours(options.get("crosswatch_rewatch_window_hours"))
-    return options.get("crosswatch_rewatches") is True, hours
 
 
 def _slug(value: Any) -> str:
@@ -315,10 +308,10 @@ class CrossWatchSink(ScrobbleSink):
             if self._completed.get(media_key, -1.0) >= watched_at:
                 return {"ok": True, "log_status": "skipped", "reason": "session_completed"}
             item["watched_at"] = utc_now_iso()
-            rewatches, window = _rewatch_policy(cfg)
-            history_view = {**view, "_cw_history_rewatches": True, "_cw_history_rewatch_window": window * 3600} if rewatches else view
+            window = REWATCH_WINDOW_HOURS
+            history_view = {**view, "_cw_history_rewatches": True, "_cw_history_rewatch_window": window * 3600}
             history = CROSSWATCH_OPS.add(history_view, [item], feature="history", dry_run=False) or {}
-            merged = rewatches and bool(history.get("window_merged"))
+            merged = bool(history.get("window_merged"))
             cleanup = CROSSWATCH_OPS.remove(view, [item], feature="progress", dry_run=False) or {}
             ok = bool(history.get("ok")) and bool(cleanup.get("ok"))
             if ok and merged:

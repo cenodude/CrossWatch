@@ -24,7 +24,6 @@ from providers.scrobble.routes import (
     normalize_route,
     normalize_route_options,
     normalize_routes,
-    rewatch_window_hours,
     sync_user_endpoints_supported,
     route_needs_account_filter,
     same_scrobble_endpoint,
@@ -61,6 +60,7 @@ ALLOWED_FILTER_KEYS = {
     "ignored_editions",
     "ignored_marker_files",
 }
+RETIRED_WEBHOOK_SETTING_KEYS = {"crosswatch_rewatches", "crosswatch_rewatch_window_hours"}
 WEBHOOK_SETTING_KEYS = {
     "enabled",
     "sinks",
@@ -87,8 +87,6 @@ WEBHOOK_SETTING_KEYS = {
     "anime_mapping_crosswatch",
     "anime_mapping_simkl",
     "simkl_rewatches",
-    "crosswatch_rewatches",
-    "crosswatch_rewatch_window_hours",
     "destination_libraries",
     "update_all_copies",
     "match_users",
@@ -335,7 +333,7 @@ def _prune_webhook_identities(node: dict[str, Any]) -> None:
 def _normalize_webhook_settings(cfg: Mapping[str, Any], provider: str, body: Mapping[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     allowed = WEBHOOK_SETTING_KEYS | {"filters"}
-    unknown = sorted(set(str(k) for k in body.keys()) - allowed - {"provider", "provider_instance", "regenerate"})
+    unknown = sorted(set(str(k) for k in body.keys()) - allowed - RETIRED_WEBHOOK_SETTING_KEYS - {"provider", "provider_instance", "regenerate"})
     if unknown:
         raise ValidationFailure([_err("settings", "unsupported_setting", "Unsupported setting: " + ", ".join(unknown))])
     current_sinks = list(webhook_sinks(cfg, provider, body.get("provider_instance")))
@@ -372,10 +370,6 @@ def _normalize_webhook_settings(cfg: Mapping[str, Any], provider: str, body: Map
     selected_sinks = [str(s or "").strip().lower() for s in (out.get("sinks") or _as_list(body.get("sinks")) or current_sinks)]
     if "simkl_rewatches" in body:
         out["simkl_rewatches"] = body.get("simkl_rewatches") is True and "simkl" in selected_sinks
-    if "crosswatch_rewatches" in body:
-        out["crosswatch_rewatches"] = body.get("crosswatch_rewatches") is True and "crosswatch" in selected_sinks
-    if "crosswatch_rewatch_window_hours" in body and "crosswatch" in selected_sinks:
-        out["crosswatch_rewatch_window_hours"] = rewatch_window_hours(body.get("crosswatch_rewatch_window_hours"))
     if "match_users" in body:
         raw_on = body.get("match_users")
         if not isinstance(raw_on, Mapping):
@@ -965,9 +959,6 @@ def api_profile_webhook_save(request: Request, payload: dict[str, Any] = Body(..
                 node.pop(f"anime_mapping_{prev_sink}", None)
             if prev_sink == "simkl" and prev_sink not in sinks_now:
                 node.pop("simkl_rewatches", None)
-            if prev_sink == "crosswatch" and prev_sink not in sinks_now:
-                node.pop("crosswatch_rewatches", None)
-                node.pop("crosswatch_rewatch_window_hours", None)
             if prev_sink and prev_sink not in sinks_now:
                 for key in ("destination_libraries", "update_all_copies", "match_users", "user_matches"):
                     if isinstance(node.get(key), dict):
@@ -976,6 +967,8 @@ def api_profile_webhook_save(request: Request, payload: dict[str, Any] = Body(..
             if key in settings:
                 node[key] = {**_dict(node.get(key)), **settings.pop(key)}
         node.update(settings)
+        for key in RETIRED_WEBHOOK_SETTING_KEYS:
+            node.pop(key, None)
         _prune_webhook_identities(node)
         effective = webhook_settings(after, provider, instance)
         for sink in webhook_sinks(after, provider, instance):
