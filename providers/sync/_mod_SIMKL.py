@@ -99,7 +99,7 @@ def _confirmed_keys(key_of, items: Iterable[Mapping[str, Any]], unresolved: Any)
         seen.add(k)
     return out
 
-__VERSION__ = "2.2"
+__VERSION__ = "2.3"
 _MANUAL_RATING_SCALE = {"step": 1}
 __all__ = ["get_manifest", "SIMKLModule", "OPS"]
 
@@ -315,6 +315,7 @@ def get_manifest() -> Mapping[str, Any]:
                 "index_semantics": "present",
                 "observed_deletes": True,
                 "event_history": True,
+                "edit_dates": True,
                 "rewatches": {"read": True, "write": True, "account_gate": "pro_vip"},
                 "unknown_dates": _UNKNOWN_DATES,
             },
@@ -884,6 +885,7 @@ class _SIMKLOPS:
                 "index_semantics": "present",
                 "observed_deletes": True,
                 "event_history": True,
+                "edit_dates": True,
                 "rewatches": {"read": True, "write": True, "account_gate": "pro_vip"},
                 "unknown_dates": _UNKNOWN_DATES,
             },

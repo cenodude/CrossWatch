@@ -115,6 +115,14 @@ from ._snapshots import (
     require_snapshot,
 )
 from ._applier import apply_add, apply_remove, apply_update
+from ._history_redates import (
+    REDATE_FIELD,
+    apply_confirmed_redates,
+    history_redates_supported,
+    pair_history_redates,
+    redate_target_keys,
+    retain_unconfirmed_redates,
+)
 from ._chunking import effective_chunk_size
 from ._tombstones import clear_items_for_feature, keys_for_feature, media_tombstone_tokens
 from ._unresolved import load_unresolved_keys, load_unresolved_pending, record_unresolved, clear_unresolved, clear_matched_history_retries, clear_library_skipped
@@ -1734,6 +1742,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                 dst_alias: dict[str, str],
                 target: list[dict[str, Any]],
                 corrected_keys: set[str],
+                redate: bool = False,
             ) -> None:
                 seen: set[str] = {(_ck(it) or "") for it in target if isinstance(it, Mapping)}
                 source = manual_adds if isinstance(manual_adds, Mapping) else {}
@@ -1751,14 +1760,19 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                         continue
                     if uk:
                         seen.add(uk)
+                    if redate:
+                        upd[REDATE_FIELD] = _minimal(dv)
                     target.append(upd)
 
-            if _history_upsert_supported(bops, feature):
-                _append_manual_history_updates(manual_adds_A, B_eff, B_alias, upd_to_B,
-                                               _manual_corrections(prev_state, a, feature, src_inst))
-            if _history_upsert_supported(aops, feature):
-                _append_manual_history_updates(manual_adds_B, A_eff, A_alias, upd_to_A,
-                                               _manual_corrections(prev_state, b, feature, dst_inst))
+            for manual, ops, dst_eff, dst_alias, target, provider, inst in (
+                (manual_adds_A, bops, B_eff, B_alias, upd_to_B, a, src_inst),
+                (manual_adds_B, aops, A_eff, A_alias, upd_to_A, b, dst_inst),
+            ):
+                upsert = _history_upsert_supported(ops, feature)
+                if upsert or history_redates_supported(ops):
+                    _append_manual_history_updates(manual, dst_eff, dst_alias, target,
+                                                   _manual_corrections(prev_state, provider, feature, inst),
+                                                   redate=not upsert)
 
         bucket_sec = 0 if (feature == "history" and history_event_mode) else _hist_bucket_sec(a, b, feature)
         if bucket_sec and int(bucket_sec) > 1:
@@ -1945,6 +1959,23 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     except Exception:
         pass
 
+    planned_redates: dict[str, list[dict[str, Any]]] = {"A": [], "B": []}
+    confirmed_redates: dict[str, list[Any]] = {"A": [], "B": []}
+
+    def _pair_redates(adds: list[dict[str, Any]], upds: list[dict[str, Any]], rems: list[dict[str, Any]], side: str):
+        ops, name = (aops, a) if side == "A" else (bops, b)
+        if not (feature == "history" and history_event_mode and adds and rems and history_redates_supported(ops)):
+            return adds, upds, rems
+        adds, redates, rems = pair_history_redates(adds, rems, _typed_tokens)
+        redates = _filter_manual_block(redates, manual_blocks_A | manual_blocks_B)
+        if redates:
+            planned_redates[side].extend(redates)
+            emit("debug", msg="history.redates.planned", dst=name, feature=feature, count=len(redates))
+        return adds, list(upds) + redates, rems
+
+    add_to_A, upd_to_A, rem_from_A = _pair_redates(add_to_A, upd_to_A, rem_from_A, "A")
+    add_to_B, upd_to_B, rem_from_B = _pair_redates(add_to_B, upd_to_B, rem_from_B, "B")
+
     blocked_total = 0
     if feature != "watchlist":
         before_blocklist_A = len(add_to_A)
@@ -2040,6 +2071,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         src_alias: dict[str, str],
         planned_items: list[dict[str, Any]],
         instance: str | None = None,
+        redated: set[str] | None = None,
     ) -> list[dict[str, Any]]:
         if not allow_removals:
             return planned_items
@@ -2071,6 +2103,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             rk = _sync_key(dv) or _sync_key(item)
             if not rk or rk in planned:
                 continue
+            if redated and (rk in redated or str(dv.get("_cw_event_key") or "") in redated):
+                continue
             planned.add(rk)
             retry.append(_sync_minimal(dv))
         if stale and not dry_run_flag:
@@ -2083,8 +2117,10 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         return list(planned_items) + retry
 
     A_retry, A_retry_alias, B_retry, B_retry_alias = retry_scope or (A_eff, A_alias, B_eff, B_alias)
-    rem_from_A = _retry_pending_removes(a, A_retry, A_retry_alias, B_retry, B_retry_alias, rem_from_A, a_cfg.get("_cw_provider_instance"))
-    rem_from_B = _retry_pending_removes(b, B_retry, B_retry_alias, A_retry, A_retry_alias, rem_from_B, b_cfg.get("_cw_provider_instance"))
+    rem_from_A = _retry_pending_removes(a, A_retry, A_retry_alias, B_retry, B_retry_alias, rem_from_A, a_cfg.get("_cw_provider_instance"),
+                                        redate_target_keys(planned_redates["A"], _sync_key))
+    rem_from_B = _retry_pending_removes(b, B_retry, B_retry_alias, A_retry, A_retry_alias, rem_from_B, b_cfg.get("_cw_provider_instance"),
+                                        redate_target_keys(planned_redates["B"], _sync_key))
     retry_remove_keys = {k for k in (_sync_key(it) for it in (rem_from_A or []) + (rem_from_B or [])) if k}
     add_to_A = [it for it in add_to_A if _sync_key(it) not in retry_remove_keys]
     add_to_B = [it for it in add_to_B if _sync_key(it) not in retry_remove_keys]
@@ -2143,6 +2179,9 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     rem_from_B, unknown_rem_from_B = split_unknown_dates(feature, aops, rem_from_B, event_mode=history_event_mode,
         emit=emit, provider=b, instance=dst_inst, operation="remove")
     unknown_skipped = sum(map(len, (unknown_add_to_A, unknown_add_to_B, unknown_upd_to_A, unknown_upd_to_B, unknown_rem_from_A, unknown_rem_from_B)))
+
+    add_to_A, upd_to_A, rem_from_A = _pair_redates(add_to_A, upd_to_A, rem_from_A, "A")
+    add_to_B, upd_to_B, rem_from_B = _pair_redates(add_to_B, upd_to_B, rem_from_B, "B")
 
     emit("two:plan", a=a, b=b, feature=feature,
          add_to_A=len(add_to_A), add_to_B=len(add_to_B),
@@ -2404,6 +2443,10 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                         A_eff[k] = v
                 if keys_to_write_A:
                     _bust_snapshot(a)
+            if feature == "history" and history_event_mode and not dry_run_flag:
+                confirmed_redates["A"] = list((resA_upd or {}).get("confirmed_keys") or [])
+                if apply_confirmed_redates(A_eff, upd_to_A, confirmed_redates["A"], _sync_key):
+                    _bust_snapshot(a)
             emit("two:apply:update:A:done", dst=a, feature=feature,
                  count=eff_upd_A,
                  attempted=int(resA_upd.get("attempted", 0)),
@@ -2444,6 +2487,10 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                     if v:
                         B_eff[k] = v
                 if keys_to_write_B:
+                    _bust_snapshot(b)
+            if feature == "history" and history_event_mode and not dry_run_flag:
+                confirmed_redates["B"] = list((resB_upd or {}).get("confirmed_keys") or [])
+                if apply_confirmed_redates(B_eff, upd_to_B, confirmed_redates["B"], _sync_key):
                     _bust_snapshot(b)
             emit("two:apply:update:B:done", dst=b, feature=feature,
                  count=eff_upd_B,
@@ -2952,6 +2999,12 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                 now_cp_A = prev_cp_A
             if review.retain_deferred(feature, b, dst_inst, B_eff, prevB, _sync_key):
                 now_cp_B = prev_cp_B
+        if planned_redates["B"] and retain_unconfirmed_redates(planned_redates["B"], confirmed_redates["B"], prevA, A_eff,
+                                                               _find_history_event_in_idx, _sync_key):
+            now_cp_A = prev_cp_A
+        if planned_redates["A"] and retain_unconfirmed_redates(planned_redates["A"], confirmed_redates["A"], prevB, B_eff,
+                                                               _find_history_event_in_idx, _sync_key):
+            now_cp_B = prev_cp_B
         _commit_baseline(provs_block, a, src_inst, feature, specials_keep_A | A_eff)
         _commit_baseline(provs_block, b, dst_inst, feature, specials_keep_B | B_eff)
         _commit_checkpoint(provs_block, a, src_inst, feature, now_cp_A)
