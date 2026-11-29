@@ -7,7 +7,7 @@ import json
 import os
 import time
 from pathlib import Path
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 from ._common import (
@@ -424,26 +424,160 @@ def _own_child_ids(kind: str, ids: dict[str, Any], it: Mapping[str, Any]) -> dic
     return ids
 
 
+def _as_number(value: Any) -> int | None:
+    try:
+        return None if value is None or isinstance(value, bool) else int(str(value).strip())
+    except Exception:
+        return None
+
+
+def _coords(it: Mapping[str, Any]) -> tuple[int | None, int | None]:
+    season = it.get("season") if it.get("season") is not None else it.get("season_number")
+    episode = it.get("episode") if it.get("episode") is not None else it.get("episode_number")
+    return _as_number(season), _as_number(episode)
+
+
+def _unresolved(it: Mapping[str, Any], hint: str) -> dict[str, Any]:
+    item = id_minimal(it)
+    kind = str(it.get("type") or "").strip().lower()
+    season, episode = _coords(it)
+    if kind in {"season", "episode"} and season is not None and item.get("season") is None:
+        item["season"] = season
+    if kind == "episode" and episode is not None and item.get("episode") is None:
+        item["episode"] = episode
+    out: dict[str, Any] = {"item": item, "hint": hint}
+    try:
+        key = str(key_of(it) or "").strip()
+    except Exception:
+        key = ""
+    if key:
+        out["key"] = key
+    return out
+
+
+def _norm_ids(ids: Any) -> dict[str, str]:
+    if not isinstance(ids, Mapping):
+        return {}
+    return {str(k): str(v).strip().lower() for k, v in ids.items() if v not in (None, "")}
+
+
+def _ids_match(row_ids: Any, entry_ids: Any, *, exact: bool) -> bool:
+    a, b = _norm_ids(row_ids), _norm_ids(entry_ids)
+    if not a or not b:
+        return False
+    if exact:
+        return a == b
+    common = set(a) & set(b)
+    return bool(common) and all(a[k] == b[k] for k in common)
+
+
+def _title_match(row: Mapping[str, Any], entry: Mapping[str, Any]) -> bool:
+    title = str(row.get("title") or "").strip().lower()
+    return bool(title) and title == str(entry.get("title") or "").strip().lower() and str(row.get("year") or "") == str(entry.get("year") or "")
+
+
+def _rows_for_entry(entry: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> list[int]:
+    exact = [i for i, row in enumerate(rows) if _ids_match(row.get("ids"), entry.get("ids"), exact=True)]
+    if exact:
+        return exact
+    if _norm_ids(entry.get("ids")):
+        loose = [i for i, row in enumerate(rows) if _ids_match(row.get("ids"), entry.get("ids"), exact=False)]
+    else:
+        loose = [i for i, row in enumerate(rows) if not _norm_ids(row.get("ids")) and _title_match(row, entry)]
+    return loose
+
+
+def _entry_coords(entry: Mapping[str, Any]) -> set[tuple[int | None, int | None]]:
+    out: set[tuple[int | None, int | None]] = set()
+    for season in entry.get("seasons") or []:
+        if not isinstance(season, Mapping):
+            continue
+        number = _as_number(season.get("number"))
+        episodes = [e for e in (season.get("episodes") or []) if isinstance(e, Mapping)]
+        if not episodes:
+            out.add((number, None))
+        out.update((number, _as_number(e.get("number"))) for e in episodes)
+    return out
+
+
+def _not_found_sources(
+    resp: Any,
+    bucket: str,
+    part: list[tuple[dict[str, Any], list[Mapping[str, Any]]]],
+    written: int,
+) -> list[Mapping[str, Any]]:
+    missing = resp.get("not_found") if isinstance(resp, Mapping) else None
+    if not isinstance(missing, Mapping):
+        return []
+    groups = {k: [e for e in (missing.get(k) or []) if isinstance(e, Mapping)] for k in ("movies", "shows", "seasons", "episodes")}
+    if not any(groups.values()):
+        return []
+
+    hit: list[Mapping[str, Any]] = []
+
+    def mark(items: Iterable[Mapping[str, Any]]) -> None:
+        for it in items:
+            if not any(it is h for h in hit):
+                hit.append(it)
+
+    rows = [row for row, _src in part]
+    entries = list(groups[bucket])
+    if bucket == "shows":
+        entries += [e for kind in ("seasons", "episodes") for e in groups[kind] if e.get("seasons")]
+    unmatched = written <= 0 or any(groups[k] for k in groups if k != bucket and not (bucket == "shows" and k in ("seasons", "episodes")))
+    for entry in entries:
+        wanted = _entry_coords(entry)
+        chosen = [it for i in _rows_for_entry(entry, rows) for it in part[i][1]
+                  if not wanted or _coords(it) in wanted or (_coords(it)[0], None) in wanted]
+        if not chosen:
+            unmatched = True
+        mark(chosen)
+    if bucket == "shows" and any(not e.get("seasons") for k in ("seasons", "episodes") for e in groups[k]):
+        unmatched = True
+
+    if unmatched:
+        mark(it for _row, src in part for it in src)
+    return hit
+
+
 def _bucketize_for_upsert(
     items: Iterable[Mapping[str, Any]],
 ) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
+    body, accepted, _sources, _dropped = _bucketize_rows(items)
+    return body, [m for _src, m in accepted]
+
+
+def _bucketize_rows(
+    items: Iterable[Mapping[str, Any]],
+) -> tuple[
+    dict[str, list[dict[str, Any]]],
+    list[tuple[Mapping[str, Any], dict[str, Any]]],
+    dict[str, list[list[Mapping[str, Any]]]],
+    list[tuple[Mapping[str, Any], str]],
+]:
     body: dict[str, list[dict[str, Any]]] = {}
-    accepted: list[dict[str, Any]] = []
+    sources: dict[str, list[list[Mapping[str, Any]]]] = {}
+    accepted: list[tuple[Mapping[str, Any], dict[str, Any]]] = []
+    dropped: list[tuple[Mapping[str, Any], str]] = []
     nested_shows: dict[str, dict[str, Any]] = {}
 
-    def push(bucket: str, obj: dict[str, Any]) -> None:
+    def push(bucket: str, obj: dict[str, Any], src: Mapping[str, Any]) -> None:
         body.setdefault(bucket, []).append(obj)
+        sources.setdefault(bucket, []).append([src])
 
     for it in items or []:
         rating = _valid_rating(it.get("rating"))
         if rating is None:
+            dropped.append((it, "invalid_rating"))
             continue
 
         t_raw = str(it.get("type") or "").strip().lower()
         if t_raw not in {"movie", "show", "season", "episode", "series", "tv"}:
+            dropped.append((it, "unsupported_type"))
             continue
         kind = (pick_trakt_kind(it) or "").lower()
         if kind not in {"movies", "shows", "seasons", "episodes"}:
+            dropped.append((it, "unsupported_type"))
             continue
 
         ids = _sanitize_ids_for_trakt(kind, ids_for_trakt(it) or {})
@@ -459,30 +593,34 @@ def _bucketize_for_upsert(
             if it.get("year") is not None:
                 obj["year"] = it.get("year")
         else:
+            dropped.append((it, "missing_ids"))
             continue
         ra = it.get("rated_at")
         if ra:
             obj["rated_at"] = ra
 
         if kind == "movies":
-            push("movies", obj)
+            push("movies", obj, it)
             t = "movie"
         elif kind == "shows":
-            push("shows", obj)
+            push("shows", obj, it)
             t = "show"
         elif kind == "seasons":
             if ids:
-                push("seasons", obj)
+                push("seasons", obj, it)
             else:
                 show_ids = _show_scope_ids(it)
                 season_raw = it.get("season") if it.get("season") is not None else it.get("season_number")
                 try:
                     season_i = int(str(season_raw))
                 except Exception:
+                    dropped.append((it, "invalid_season"))
                     continue
                 if not show_ids:
+                    dropped.append((it, "missing_ids"))
                     continue
-                entry = nested_shows.setdefault(_show_key(show_ids), {"ids": show_ids, "seasons": {}})
+                entry = nested_shows.setdefault(_show_key(show_ids), {"ids": show_ids, "seasons": {}, "src": []})
+                entry["src"].append(it)
                 season_entry = entry["seasons"].setdefault(season_i, {"number": season_i})
                 season_entry["rating"] = rating
                 if ra:
@@ -505,76 +643,103 @@ def _bucketize_for_upsert(
 
             # Prefer show-scoped season/episode when only weak episode IDs
             if use_ids:
-                push("episodes", obj)
+                push("episodes", obj, it)
             elif show_scope_ok:
-                skey = _show_key(show_ids)
-                entry = nested_shows.setdefault(skey, {"ids": show_ids, "seasons": {}})
                 try:
                     season_i = int(str(season_no))
                     episode_i = int(str(episode_no))
                 except Exception:
+                    dropped.append((it, "invalid_episode"))
                     continue
+                entry = nested_shows.setdefault(_show_key(show_ids), {"ids": show_ids, "seasons": {}, "src": []})
+                entry["src"].append(it)
                 season_entry = entry["seasons"].setdefault(season_i, {"number": season_i, "episodes": []})
                 ep_obj: dict[str, Any] = {"number": episode_i, "rating": rating}
                 if ra:
                     ep_obj["rated_at"] = ra
                 season_entry.setdefault("episodes", []).append(ep_obj)
             else:
+                dropped.append((it, "missing_ids"))
                 continue
             t = "episode"
         else:
+            dropped.append((it, "unsupported_type"))
             continue
 
-        accepted.append(_accepted_minimal_for_cache(t, ids, it, rating=rating, rated_at=str(ra) if ra else None))
+        accepted.append((it, _accepted_minimal_for_cache(t, ids, it, rating=rating, rated_at=str(ra) if ra else None)))
 
-    if nested_shows:
-        body.setdefault("shows", []).extend(
-            (
-                {"ids": v["ids"], "seasons": list(v["seasons"].values())}
-                if v.get("seasons")
-                else {"ids": v["ids"]}
-            )
-            for v in nested_shows.values()
-            if v.get("ids")
-        )
+    for v in nested_shows.values():
+        if not v.get("ids"):
+            continue
+        body.setdefault("shows", []).append({"ids": v["ids"], "seasons": list(v["seasons"].values())} if v.get("seasons") else {"ids": v["ids"]})
+        sources.setdefault("shows", []).append(list(v["src"]))
 
-    return body, accepted
+    return body, accepted, sources, dropped
+
+
+def _post_rows(
+    sess: Any,
+    url: str,
+    headers: Mapping[str, Any],
+    tmo: Any,
+    chunk: int,
+    op: str,
+    body: Mapping[str, list[dict[str, Any]]],
+    sources: Mapping[str, list[list[Mapping[str, Any]]]],
+    counted: Callable[[Mapping[str, Any]], int],
+) -> tuple[int, list[tuple[Mapping[str, Any], str]]]:
+    ok_total = 0
+    failed: list[tuple[Mapping[str, Any], str]] = []
+    for bucket in ("movies", "shows", "seasons", "episodes"):
+        rows = list(zip(body.get(bucket) or [], sources.get(bucket) or []))
+        for part in _chunk(rows, chunk):
+            r = sess.post(url, headers=headers, json={bucket: [row for row, _src in part]}, timeout=tmo)
+            if r.status_code in (200, 201):
+                d = r.json() or {}
+                written = counted(d)
+                ok_total += written
+                failed.extend((it, "not_found") for it in _not_found_sources(d, bucket, part, written))
+            else:
+                _warn("write_failed", op=op, status=r.status_code, body=((r.text or "")[:200]))
+                failed.extend((it, f"http:{r.status_code}") for _row, src in part for it in src)
+    return ok_total, failed
+
+
+def _bucket_total(block: Any) -> int:
+    return sum(int(block.get(k) or 0) for k in ("movies", "shows", "seasons", "episodes")) if isinstance(block, Mapping) else 0
+
+
+def _added_total(resp: Mapping[str, Any]) -> int:
+    return _bucket_total(resp.get("added")) + _bucket_total(resp.get("updated"))
+
+
+def _deleted_total(resp: Mapping[str, Any]) -> int:
+    return _bucket_total(resp.get("deleted") or resp.get("removed"))
+
 
 def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dict[str, Any]]]:
     sess = adapter.client.session
     headers = headers_for_adapter(adapter)
     tmo = adapter.cfg.timeout
 
-    body, accepted = _bucketize_for_upsert(items)
+    body, accepted, sources, dropped = _bucketize_rows(items)
+    unresolved = [_unresolved(it, hint) for it, hint in dropped]
     if not body:
-        _info("write_skipped", op="add", reason="empty_payload", unresolved=0)
-        return 0, []
+        _info("write_skipped", op="add", reason="empty_payload", unresolved=len(unresolved))
+        return 0, unresolved
 
     chunk = int(getattr(adapter.cfg, "ratings_chunk_size", 100) or 100)
-    ok_total = 0
-    had_failure = False
-    unresolved: list[dict[str, Any]] = []
     _dbg("write_prepare", op="add", movies=len(body.get("movies") or []), shows=len(body.get("shows") or []), seasons=len(body.get("seasons") or []), episodes=len(body.get("episodes") or []), chunk_size=chunk)
 
-    for bucket in ("movies", "shows", "seasons", "episodes"):
-        rows = body.get(bucket) or []
-        for part in _chunk(rows, chunk):
-            payload = {bucket: part}
-            r = sess.post(URL_UPSERT, headers=headers, json=payload, timeout=tmo)
-            if r.status_code in (200, 201):
-                d = r.json() or {}
-                added = d.get("added") or {}
-                updated = d.get("updated") or {}
-                ok_total += sum(int(added.get(k) or 0) for k in ("movies", "shows", "seasons", "episodes"))
-                ok_total += sum(int(updated.get(k) or 0) for k in ("movies", "shows", "seasons", "episodes"))
-            else:
-                had_failure = True
-                _warn("write_failed", op="add", status=r.status_code, body=((r.text or "")[:200]))
+    ok_total, failed = _post_rows(sess, URL_UPSERT, headers, tmo, chunk, "add", body, sources, _added_total)
+    unresolved.extend(_unresolved(it, hint) for it, hint in failed)
+    had_failure = bool(failed)
+    failed_ids = {id(it) for it, _hint in failed}
 
     if ok_total > 0:
         doc = _load_cache_doc()
         cache = dict(doc.get("items") or {})
-        _merge_by_canonical(cache, accepted)
+        _merge_by_canonical(cache, [m for src, m in accepted if id(src) not in failed_ids])
         _save_cache_doc(cache, doc.get("wm") or {})
 
     _info("write_done", op="add", ok=(not had_failure and len(unresolved) == 0), applied=ok_total, unresolved=len(unresolved))
@@ -587,11 +752,14 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
     tmo = adapter.cfg.timeout
 
     buckets: dict[str, list[dict[str, Any]]] = {}
-    accepted_minimals: list[dict[str, Any]] = []
+    sources: dict[str, list[list[Mapping[str, Any]]]] = {}
+    accepted_minimals: list[tuple[Mapping[str, Any], dict[str, Any]]] = []
+    dropped: list[tuple[Mapping[str, Any], str]] = []
     nested: dict[tuple[str, str], dict[str, Any]] = {}
 
-    def push(bucket: str, obj: dict[str, Any]) -> None:
+    def push(bucket: str, obj: dict[str, Any], src: list[Mapping[str, Any]]) -> None:
         buckets.setdefault(bucket, []).append(obj)
+        sources.setdefault(bucket, []).append(src)
 
     def push_nested(it: Mapping[str, Any], scope: str) -> bool:
         show_ids = _show_scope_ids(it)
@@ -604,7 +772,8 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
             return False
         if not show_ids:
             return False
-        entry = nested.setdefault((_show_key(show_ids), scope), {"ids": show_ids, "seasons": {}})
+        entry = nested.setdefault((_show_key(show_ids), scope), {"ids": show_ids, "seasons": {}, "src": []})
+        entry["src"].append(it)
         season_entry = entry["seasons"].setdefault(season_i, {"number": season_i})
         if episode_i is not None:
             season_entry.setdefault("episodes", []).append({"number": episode_i})
@@ -613,81 +782,59 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
     for it in items or []:
         t_raw = str(it.get("type") or "").strip().lower()
         if t_raw not in {"movie", "show", "season", "episode", "series", "tv"}:
+            dropped.append((it, "unsupported_type"))
             continue
         kind = (pick_trakt_kind(it) or "").lower()
         if kind not in {"movies", "shows", "seasons", "episodes"}:
+            dropped.append((it, "unsupported_type"))
             continue
 
         ids = _own_child_ids(kind, _sanitize_ids_for_trakt(kind, ids_for_trakt(it) or {}), it)
-        if kind == "movies":
+        if kind in {"movies", "shows"}:
             if ids:
-                push("movies", {"ids": ids})
+                push(kind, {"ids": ids}, [it])
             elif it.get("title"):
                 obj = {"title": it.get("title")}
                 if it.get("year") is not None:
                     obj["year"] = it.get("year")
-                push("movies", obj)
+                push(kind, obj, [it])
             else:
+                dropped.append((it, "missing_ids"))
                 continue
-            t = "movie"
-        elif kind == "shows":
+            t = "movie" if kind == "movies" else "show"
+        elif kind in {"seasons", "episodes"}:
             if ids:
-                push("shows", {"ids": ids})
-            elif it.get("title"):
-                obj = {"title": it.get("title")}
-                if it.get("year") is not None:
-                    obj["year"] = it.get("year")
-                push("shows", obj)
-            else:
+                push(kind, {"ids": ids}, [it])
+            elif not push_nested(it, "season" if kind == "seasons" else "episode"):
+                dropped.append((it, "missing_ids"))
                 continue
-            t = "show"
-        elif kind == "seasons":
-            if ids:
-                push("seasons", {"ids": ids})
-            elif not push_nested(it, "season"):
-                continue
-            t = "season"
-        elif kind == "episodes":
-            if ids:
-                push("episodes", {"ids": ids})
-            elif not push_nested(it, "episode"):
-                continue
-            t = "episode"
+            t = "season" if kind == "seasons" else "episode"
         else:
+            dropped.append((it, "unsupported_type"))
             continue
 
-        accepted_minimals.append(_accepted_minimal_for_cache(t, ids, it))
+        accepted_minimals.append((it, _accepted_minimal_for_cache(t, ids, it)))
 
     for entry in nested.values():
-        push("shows", {"ids": entry["ids"], "seasons": list(entry["seasons"].values())})
+        push("shows", {"ids": entry["ids"], "seasons": list(entry["seasons"].values())}, list(entry["src"]))
 
+    unresolved = [_unresolved(it, hint) for it, hint in dropped]
     if not buckets:
-        _info("write_skipped", op="remove", reason="empty_payload", unresolved=0)
-        return 0, []
+        _info("write_skipped", op="remove", reason="empty_payload", unresolved=len(unresolved))
+        return 0, unresolved
 
     chunk = int(getattr(adapter.cfg, "ratings_chunk_size", 100) or 100)
-    ok_total = 0
-    had_failure = False
-    unresolved: list[dict[str, Any]] = []
-
-    for bucket in ("movies", "shows", "seasons", "episodes"):
-        rows = buckets.get(bucket) or []
-        for part in _chunk(rows, chunk):
-            payload = {bucket: part}
-            r = sess.post(URL_UNRATE, headers=headers, json=payload, timeout=tmo)
-            if r.status_code in (200, 201):
-                d = r.json() or {}
-                deleted = d.get("deleted") or d.get("removed") or {}
-                ok_total += sum(int(deleted.get(k) or 0) for k in ("movies", "shows", "seasons", "episodes"))
-            else:
-                had_failure = True
-                _warn("write_failed", op="remove", status=r.status_code, body=((r.text or "")[:200]))
+    ok_total, failed = _post_rows(sess, URL_UNRATE, headers, tmo, chunk, "remove", buckets, sources, _deleted_total)
+    unresolved.extend(_unresolved(it, hint) for it, hint in failed)
+    had_failure = bool(failed)
+    failed_ids = {id(it) for it, _hint in failed}
 
     if ok_total > 0:
         doc = _load_cache_doc()
         cache = dict(doc.get("items") or {})
-        for m in accepted_minimals:
-            cache.pop(key_of(m), None)
+        for src, m in accepted_minimals:
+            if id(src) not in failed_ids:
+                cache.pop(key_of(m), None)
         _save_cache_doc(cache, doc.get("wm") or {})
 
     _info("write_done", op="remove", ok=(not had_failure and len(unresolved) == 0), applied=ok_total, unresolved=len(unresolved))

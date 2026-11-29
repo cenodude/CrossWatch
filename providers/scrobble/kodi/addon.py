@@ -712,13 +712,49 @@ def _rating_repeated(key: str, rating: int, *, now: float | None = None) -> bool
     current = float(now if now is not None else time.time())
     with _RATING_LOCK:
         last = _LAST_RATINGS.get(key)
-        if last and last[0] == rating and 0 <= current - last[1] < RATING_REPEAT_SECONDS:
-            return True
+        return bool(last and last[0] == rating and 0 <= current - last[1] < RATING_REPEAT_SECONDS)
+
+
+def _remember_rating(key: str, rating: int, *, now: float | None = None) -> None:
+    current = float(now if now is not None else time.time())
+    with _RATING_LOCK:
         _LAST_RATINGS.pop(key, None)
         _LAST_RATINGS[key] = (rating, current)
         while len(_LAST_RATINGS) > RATING_MEMORY:
             _LAST_RATINGS.pop(next(iter(_LAST_RATINGS)), None)
-    return False
+
+
+def _record_rating(event: ScrobbleEvent, inst: str, sink: str, sink_inst: str, rating: int, res: Mapping[str, Any]) -> None:
+    if res.get("skipped"):
+        event_type, reason = "rating_skipped", str(res.get("reason") or "skipped")
+    elif res.get("ok"):
+        event_type, reason = "rating_applied", None
+    else:
+        event_type, reason = "rating_failed", str(res.get("error") or "failed")[:160]
+    try:
+        from cw_platform.event_archive import record_webhook
+
+        record_webhook(
+            event_type=event_type,
+            source_provider="kodi",
+            source_instance=inst,
+            destination_provider=sink,
+            destination_instance=sink_inst,
+            media_type=str(event.media_type),
+            ids=dict(event.ids or {}),
+            account=event.account,
+            rating=rating or None,
+            reason=reason,
+            feature="ratings",
+            operation="rate",
+            source_kind="watcher",
+            title=event.title,
+            year=event.year,
+            season=event.season,
+            episode=event.number,
+        )
+    except Exception:
+        pass
 
 
 def clear_ratings() -> None:
@@ -817,20 +853,26 @@ def _handle_rate(cfg: dict[str, Any], inst: str, body: Mapping[str, Any], runner
         sink = _text(watch.get("route_sink"), 40).lower()
         sink_inst = normalize_instance_id(watch.get("route_sink_instance"))
         if not route_ratings.supports(sink, media_type):
+            if sink in route_ratings.RATING_SINKS:
+                _record_rating(routed, inst, sink, sink_inst, rating, {"ok": True, "skipped": True, "reason": "episode_ratings_unsupported"})
             continue
         row: dict[str, Any] = {"id": route_id, "sink": sink}
-        if _rating_repeated(json.dumps([inst, route_id, account, media_key]), rating):
+        repeat_key = json.dumps([inst, route_id, account, media_key])
+        if _rating_repeated(repeat_key, rating):
             row.update({"ok": True, "repeated": True})
             results.append(row)
             continue
         try:
-            res = route_ratings.send(cfg, sink, sink_inst, rating_item, float(rating) if rating > 0 else None)
+            res = _dict(route_ratings.send(cfg, sink, sink_inst, rating_item, float(rating) if rating > 0 else None))
         except Exception as exc:
             res = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
-        ok = bool(_dict(res).get("ok"))
+        ok = bool(res.get("ok"))
         row["ok"] = ok
-        if _dict(res).get("skipped"):
+        if res.get("skipped"):
             row["skipped"] = True
+        if ok:
+            _remember_rating(repeat_key, rating)
+        _record_rating(routed, inst, sink, sink_inst, rating, res)
         results.append(row)
         verb = "removed" if rating == 0 else f"set to {rating}"
         _log(
