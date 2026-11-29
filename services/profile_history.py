@@ -8,7 +8,8 @@ import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, tzinfo
-from typing import Any, Callable, Mapping
+from collections.abc import Callable, Mapping
+from typing import Any
 
 from cw_platform.history_events import base_key_from_history_event, history_epoch_from_item, history_epoch_from_key, is_history_event_key
 from cw_platform.profile_preferences import display_timezone

@@ -181,3 +181,32 @@ def test_a_real_trakt_refresh_is_visible_to_the_next_load(config_base: Path, mon
     assert reloaded["refresh_token"] == "fresh-refresh"
     on_disk = json.loads((config_base / "config.json").read_text("utf-8"))
     assert on_disk["trakt"]["access_token"].startswith("enc:v1:")
+
+
+def test_unchanged_save_leaves_the_file_alone(config_base: Path):
+    cfg = cb.load_config()
+    cfg.setdefault("trakt", {})["access_token"] = "token-a"
+    cb.save_config(cfg)
+    path = config_base / "config.json"
+    os.utime(path, ns=(1_000_000_000, 1_000_000_000))
+    cb.save_config(cb.load_config())
+    assert path.stat().st_mtime_ns == 1_000_000_000
+    changed = cb.load_config()
+    changed["trakt"]["access_token"] = "token-b"
+    cb.save_config(changed)
+    assert path.stat().st_mtime_ns != 1_000_000_000
+    assert cb.load_config()["trakt"]["access_token"] == "token-b"
+
+
+def test_type_only_change_is_still_written(config_base: Path):
+    cfg = cb.load_config()
+    cfg.setdefault("trakt", {})["access_token"] = "token-a"
+    cfg["cw_test_flag"] = 1
+    cb.save_config(cfg)
+    path = config_base / "config.json"
+    if json.loads(path.read_text("utf-8")).get("cw_test_flag") != 1:
+        pytest.skip("unknown top-level keys are not persisted")
+    changed = cb.load_config()
+    changed["cw_test_flag"] = True
+    cb.save_config(changed)
+    assert json.loads(path.read_text("utf-8"))["cw_test_flag"] is True

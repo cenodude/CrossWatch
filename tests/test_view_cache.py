@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import copy
 import threading
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI, Request
@@ -144,17 +145,243 @@ def test_invalidated_job_cannot_publish_and_disk_snapshot_is_removed(tmp_path, c
     assert not list((tmp_path / ".cw_cache" / "views").glob("*.json"))
 
 
-def test_changed_revision_during_build_is_not_published(tmp_path, cache):
+def test_changed_revision_during_build_keeps_result_and_checks_again(tmp_path, cache):
     revision = [1]
 
     def build():
         revision[0] = 2
-        return {"items": ["outdated"]}
+        return {"items": ["first"]}
 
     cache.get(tmp_path, "alice", "history", lambda: revision[0], build)
     _idle(cache)
-    assert not cache.entries
     assert not cache.failures
+    assert not list((tmp_path / ".cw_cache" / "views").glob("*.json"))
+    data = _data(cache.get(tmp_path, "alice", "history", lambda: revision[0], lambda: {"items": ["second"]}))
+    assert data["items"] == ["first"]
+    assert data["_view"]["refreshing"]
+    _idle(cache)
+    data = _data(cache.get(tmp_path, "alice", "history", lambda: revision[0], lambda: {}))
+    assert data["items"] == ["second"]
+    assert not data["_view"]["refreshing"]
+
+
+def test_unchanged_stable_view_skips_rebuild_until_marked_stale(tmp_path, cache):
+    calls = []
+    build = lambda: calls.append(1) or {"items": [len(calls)]}
+    cache.get(tmp_path, "alice", "history", lambda: 1, build, max_age=3600)
+    _idle(cache)
+    with cache.lock:
+        next(iter(cache.entries.values()))["generated"] -= 900
+    _expire_check(cache)
+    assert _data(cache.get(tmp_path, "alice", "history", lambda: 1, build, max_age=3600))["items"] == [1]
+    _idle(cache)
+    assert len(calls) == 1
+    cache.mark_stale()
+    cache.get(tmp_path, "alice", "history", lambda: 1, build, max_age=3600)
+    _idle(cache)
+    assert len(calls) == 2
+    assert _data(cache.get(tmp_path, "alice", "history", lambda: 1, build, max_age=3600))["items"] == [2]
+
+
+def test_unchanged_view_rebuilds_after_default_age(tmp_path, cache):
+    calls = []
+    build = lambda: calls.append(1) or {"items": [len(calls)]}
+    cache.get(tmp_path, "alice", "widgets", lambda: 1, build)
+    _idle(cache)
+    with cache.lock:
+        next(iter(cache.entries.values()))["generated"] -= 900
+    _expire_check(cache)
+    cache.get(tmp_path, "alice", "widgets", lambda: 1, build)
+    _idle(cache)
+    assert len(calls) == 2
+
+
+def _until(check, timeout=5.0):
+    import time
+    end = time.time() + timeout
+    while time.time() < end:
+        if check():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+@pytest.fixture
+def fast_watch(monkeypatch):
+    from services import view_cache as module
+    monkeypatch.setattr(module, "_WATCH_INTERVAL", 0.05)
+    monkeypatch.setattr(module, "_WATCH_QUIET", 0.15)
+
+
+def test_watched_view_rebuilds_in_background_once_changes_settle(tmp_path, cache, fast_watch):
+    revision = [1]
+    calls = []
+    build = lambda: calls.append(revision[0]) or {"items": [revision[0]]}
+    cache.get(tmp_path, "alice", "history", lambda: revision[0], build, reload=lambda: (tmp_path, "alice", lambda: revision[0]), watch=True)
+    _idle(cache)
+    revision[0] = 2
+    assert _until(lambda: calls == [1, 2])
+    _idle(cache)
+    assert _data(cache.get(tmp_path, "alice", "history", lambda: revision[0], build))["items"] == [2]
+    assert calls == [1, 2]
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    from types import SimpleNamespace
+    from services import view_cache as module
+    now = [1_000_000.0]
+    monkeypatch.setattr(module, "time", SimpleNamespace(time=lambda: now[0]))
+    monkeypatch.setattr(module, "_WATCH_INTERVAL", 3600)
+    return now
+
+
+def _watched(cache):
+    with cache.lock:
+        return next(iter(cache.watched.items()))
+
+
+def test_watched_view_waits_while_data_keeps_changing(tmp_path, cache, clock):
+    revision = [1]
+    calls = []
+    cache.get(tmp_path, "alice", "history", lambda: revision[0], lambda: calls.append(revision[0]) or {"items": []}, reload=lambda: (tmp_path, "alice", lambda: revision[0]), watch=True)
+    _idle(cache)
+    key, item = _watched(cache)
+    for value in range(2, 8):
+        revision[0] = value
+        cache._check_watched(key, item)
+        clock[0] += 30
+    cache._check_watched(key, item)
+    _idle(cache)
+    assert calls == [1]
+    clock[0] += 60
+    cache._check_watched(key, item)
+    _idle(cache)
+    assert calls == [1, 7]
+
+
+def test_watched_view_trusts_saved_snapshot_after_memory_eviction(tmp_path, cache, clock, monkeypatch):
+    revision = [1]
+    calls = []
+    cache.get(tmp_path, "alice", "history", lambda: revision[0], lambda: calls.append(revision[0]) or {"items": []}, reload=lambda: (tmp_path, "alice", lambda: revision[0]), watch=True)
+    _idle(cache)
+    key, item = _watched(cache)
+    reads = []
+    real_read = Path.read_text
+    monkeypatch.setattr(Path, "read_text", lambda self, *args, **kwargs: reads.append(self) or real_read(self, *args, **kwargs))
+    for _ in range(3):
+        with cache.lock:
+            cache.entries.clear()
+        cache._check_watched(key, item)
+        clock[0] += 120
+    _idle(cache)
+    assert calls == [1]
+    assert len(reads) == 1
+    revision[0] = 2
+    for _ in range(2):
+        with cache.lock:
+            cache.entries.clear()
+        cache._check_watched(key, item)
+        clock[0] += 120
+    _idle(cache)
+    assert calls == [1, 2]
+
+
+def test_reload_rejects_managed_user_moved_to_another_profile(monkeypatch):
+    from types import SimpleNamespace
+    from api import appAuthAPI, view_cache
+    from cw_platform import config_base
+
+    profile = ["kids"]
+    monkeypatch.setattr(config_base, "load_config", lambda: {})
+    monkeypatch.setattr(appAuthAPI, "current_user", lambda cfg, token: {"is_admin": False, "profile_id": profile[0]} if token == "session" else None)
+    request = SimpleNamespace(state=SimpleNamespace(cw_user={"is_admin": False, "profile_id": "kids"}), cookies={appAuthAPI.COOKIE_NAME: "session"}, headers={})
+    assert not view_cache._identity_moved(request)
+    profile[0] = "adults"
+    assert view_cache._identity_moved(request)
+    request.cookies = {}
+    assert view_cache._identity_moved(request)
+    admin = SimpleNamespace(state=SimpleNamespace(cw_user={"is_admin": True}), cookies={}, headers={})
+    assert not view_cache._identity_moved(admin)
+
+
+def test_watched_view_reloads_context_after_config_change(tmp_path, cache, fast_watch):
+    from services.view_cache import ViewSuperseded
+    calls = []
+
+    def superseded():
+        raise ViewSuperseded("view_scope_changed")
+
+    current = [superseded]
+    revision = lambda: current[0]()
+    reloads = []
+
+    def reload():
+        reloads.append(1)
+        return tmp_path, "alice", lambda: 2
+
+    current[0] = lambda: 1
+    cache.get(tmp_path, "alice", "history", revision, lambda: calls.append(1) or {"items": ["fresh"]}, reload=reload, watch=True)
+    _idle(cache)
+    current[0] = superseded
+    assert _until(lambda: len(reloads) >= 1 and len(calls) == 2)
+    with cache.lock:
+        assert len(cache.watched) == 1
+
+
+@pytest.mark.parametrize("fresh", [None, "other scope"])
+def test_watched_view_is_dropped_when_access_ends_or_scope_moves(tmp_path, cache, fast_watch, fresh):
+    from services.view_cache import ViewSuperseded
+
+    def superseded():
+        raise ViewSuperseded("view_scope_changed")
+
+    current = [lambda: 1]
+    reload = lambda: None if fresh is None else (tmp_path, fresh, lambda: 1)
+    cache.get(tmp_path, "alice", "history", lambda: current[0](), lambda: {"items": []}, reload=reload, watch=True)
+    _idle(cache)
+    current[0] = superseded
+    assert _until(lambda: not cache.watched)
+
+
+def test_watch_stops_with_cache(tmp_path, cache, fast_watch):
+    cache.get(tmp_path, "alice", "history", lambda: 1, lambda: {"items": []}, reload=lambda: None, watch=True)
+    watcher = cache.watcher
+    assert watcher is not None
+    cache.stop()
+    watcher.join(timeout=5)
+    assert not watcher.is_alive()
+
+
+def test_hub_routes_opt_into_watch_and_stable_age(tmp_path, cache, monkeypatch):
+    from api import view_cache
+
+    seen = {}
+    monkeypatch.setattr(view_cache, "_context", lambda request, arguments: (tmp_path, "alice", lambda: 1))
+
+    class Recorder:
+        def get(self, base, scope, query, revision, build, **options):
+            seen[query[0]] = options
+            return JSONResponse({"ok": True})
+
+    monkeypatch.setattr(view_cache, "CACHE", Recorder())
+    monkeypatch.setattr(view_cache, "AIRING_CACHE", Recorder())
+    app = FastAPI()
+    for path in ("/api/profile/history", "/api/dashboard/widgets", "/api/profile/airing", "/api/tracker/items"):
+        app.add_api_route(path, view_cache.background_view(_endpoint), methods=["GET"])
+    client = TestClient(app)
+    for path in ("/api/profile/history", "/api/dashboard/widgets", "/api/profile/airing", "/api/tracker/items"):
+        client.get(path + "?background=1")
+    assert seen["/api/profile/history"]["max_age"] == 6 * 60 * 60
+    assert seen["/api/profile/history"]["reload"]()[:2] == (tmp_path, "alice")
+    assert seen["/api/profile/history"]["watch"] is True
+    assert seen["/api/dashboard/widgets"]["max_age"] is None and seen["/api/dashboard/widgets"]["watch"] is True
+    assert seen["/api/profile/airing"]["watch"] is False and seen["/api/profile/airing"]["reload"] is not None
+    assert seen["/api/tracker/items"]["watch"] is False and seen["/api/tracker/items"]["max_age"] is None
+
+
+def _endpoint(request: Request):
+    return {"ok": True}
 
 
 def test_route_opt_in_keeps_sync_contract_and_checks_scope_on_every_read(tmp_path, cache, monkeypatch):
@@ -301,7 +528,7 @@ def test_config_changes_keep_snapshots_but_access_changes_isolate_them(tmp_path,
 
 @pytest.mark.parametrize("warm", [False, True])
 @pytest.mark.parametrize("stage", ["queued", "running"])
-def test_config_change_supersedes_refresh_without_stopping_polling(tmp_path, cache, monkeypatch, warm, stage):
+def test_config_change_keeps_refresh_for_unchanged_scope_without_stopping_polling(tmp_path, cache, monkeypatch, warm, stage):
     from api import profileAPI, view_cache, appAuthAPI
     from cw_platform import config_base
 
@@ -351,11 +578,36 @@ def test_config_change_supersedes_refresh_without_stopping_polling(tmp_path, cac
     assert not cache.failures
     data = client.get(url).json()
     assert data["_view"]["error"] is None
-    assert data["_view"]["refreshing"]
-    assert data["_view"]["ready"] == warm
-    assert data.get("items") == (["original"] if warm else None)
+    assert data["_view"]["ready"]
+    if stage == "running":
+        assert data["_view"]["refreshing"]
+        assert data["items"] == ["original"]
+    else:
+        assert data["items"] == ["flat-dark"]
     _idle(cache)
     assert client.get(url).json()["items"] == ["flat-dark"]
+
+
+@pytest.mark.parametrize("fresh", [None, "other scope"])
+def test_config_change_discards_refresh_when_access_changes(tmp_path, cache, fresh):
+    from services.view_cache import ViewSuperseded
+
+    state = {"superseded": False}
+
+    def revision():
+        if state["superseded"]:
+            raise ViewSuperseded("view_scope_changed")
+        return 1
+
+    def build():
+        state["superseded"] = True
+        return {"items": ["built for old access"]}
+
+    reload = lambda: None if fresh is None else (tmp_path, fresh, lambda: 1)
+    cache.get(tmp_path, "alice", "history", revision, build, reload=reload)
+    _idle(cache)
+    assert not cache.entries
+    assert not cache.failures
 
 
 def test_collection_background_api_scopes_snapshots_and_summary_skips_page_work(tmp_path, cache, monkeypatch):
@@ -392,3 +644,128 @@ def test_collection_background_api_scopes_snapshots_and_summary_skips_page_work(
     summary = client.get(summary_url, headers={"x-user": "alice"}).json()
     assert summary["counts"]["all"] == summary["total"] == 1
     assert "items" not in summary
+
+
+def test_collection_is_watched_but_rechecked_on_the_default_age(tmp_path, cache, monkeypatch):
+    from api import view_cache
+
+    seen = {}
+    monkeypatch.setattr(view_cache, "_context", lambda request, arguments: (tmp_path, "alice", lambda: 1))
+
+    class Recorder:
+        def get(self, base, scope, query, revision, build, **options):
+            seen.update(options)
+            return JSONResponse({"ok": True})
+
+    monkeypatch.setattr(view_cache, "CACHE", Recorder())
+    app = FastAPI()
+    app.add_api_route("/api/profile/collection", view_cache.background_view(_endpoint), methods=["GET"])
+    TestClient(app).get("/api/profile/collection?background=1&shelf=unwatched")
+    assert seen["watch"] is True
+    assert seen["max_age"] is None
+
+
+def test_watched_view_is_dropped_when_session_ends_before_rebuild(tmp_path, cache, clock):
+    revision = [1]
+    calls = []
+    signed_in = [True]
+    reload = lambda: (tmp_path, "alice", lambda: revision[0]) if signed_in[0] else None
+    cache.get(tmp_path, "alice", "history", lambda: revision[0], lambda: calls.append(revision[0]) or {"items": []}, reload=reload, watch=True)
+    _idle(cache)
+    key, item = _watched(cache)
+    revision[0] = 2
+    signed_in[0] = False
+    cache._check_watched(key, item)
+    clock[0] += 90
+    cache._check_watched(key, item)
+    _idle(cache)
+    assert calls == [1]
+    assert not cache.watched
+
+
+@pytest.mark.parametrize("query,watched", [("", True), ("&page=1", True), ("&page=2", False), ("&search=dune", False)])
+def test_only_base_hub_views_are_watched(tmp_path, cache, monkeypatch, query, watched):
+    from api import view_cache
+
+    seen = {}
+    monkeypatch.setattr(view_cache, "_context", lambda request, arguments: (tmp_path, "alice", lambda: 1))
+
+    class Recorder:
+        def get(self, base, scope, query, revision, build, **options):
+            seen.update(options)
+            return JSONResponse({"ok": True})
+
+    monkeypatch.setattr(view_cache, "CACHE", Recorder())
+    app = FastAPI()
+
+    @app.get("/api/profile/history")
+    @view_cache.background_view
+    def history(request: Request, page: int = 1, search: str = ""):
+        return {"ok": True}
+
+    TestClient(app).get("/api/profile/history?background=1" + query)
+    assert seen["watch"] is watched
+
+
+def test_app_upgrade_rebuilds_unchanged_snapshot(tmp_path, cache, monkeypatch):
+    from api import profileAPI, view_cache, appAuthAPI, versionAPI
+    from cw_platform import config_base
+
+    cfg = {"ui": {"theme": "flat-dark"}}
+    monkeypatch.setattr(config_base, "CONFIG", tmp_path)
+    monkeypatch.setattr(config_base, "load_config", lambda: copy.deepcopy(cfg))
+    monkeypatch.setattr(profileAPI, "_profile_context", lambda request: (copy.deepcopy(cfg), {}, profileAPI.ADMIN_USER_ID, {}, {}, "session"))
+    monkeypatch.setattr(profileAPI, "history_cache_version", lambda cfg, kind, profile: "same data")
+    monkeypatch.setattr(appAuthAPI, "effective_request_profile_id", lambda *args: "")
+    monkeypatch.setattr(view_cache, "CACHE", cache)
+    monkeypatch.setattr(versionAPI, "CURRENT_VERSION", "1.0.0")
+    built = ["old shape"]
+    app = FastAPI()
+
+    @app.get("/api/profile/history")
+    @view_cache.background_view
+    def history(request: Request):
+        return {"items": list(built)}
+
+    client = TestClient(app)
+    url = "/api/profile/history?background=1"
+    client.get(url)
+    _idle(cache)
+    _expire_check(cache)
+    built[0] = "new shape"
+    monkeypatch.setattr(versionAPI, "CURRENT_VERSION", "1.1.0")
+    client.get(url)
+    _idle(cache)
+    assert client.get(url).json()["items"] == ["new shape"]
+
+
+def test_old_snapshot_is_still_shown_after_restart(tmp_path, cache):
+    import time as clock_module
+    cache.get(tmp_path, "alice", "history", lambda: 1, lambda: {"items": ["saved"]})
+    _idle(cache)
+    path = next((tmp_path / ".cw_cache" / "views").glob("*.json"))
+    stored = json.loads(path.read_text("utf-8"))
+    stored["generated"] = clock_module.time() - 90 * 24 * 60 * 60
+    path.write_text(json.dumps(stored), "utf-8")
+    restarted = ViewCache()
+    try:
+        data = _data(restarted.get(tmp_path, "alice", "history", lambda: 1, lambda: {"items": ["fresh"]}))
+        assert data["items"] == ["saved"]
+        assert data["_view"]["refreshing"]
+        _idle(restarted)
+        assert _data(restarted.get(tmp_path, "alice", "history", lambda: 1, lambda: {}))["items"] == ["fresh"]
+    finally:
+        restarted.stop()
+
+
+def test_disk_snapshots_are_capped_by_count_and_size(tmp_path, cache, monkeypatch):
+    from services import view_cache as module
+    monkeypatch.setattr(module, "_MAX_FILES", 3)
+    for user in ("a", "b", "c", "d", "e"):
+        cache.get(tmp_path, user, "history", lambda: 1, lambda user=user: {"items": [user]})
+        _idle(cache)
+    assert len(list((tmp_path / ".cw_cache" / "views").glob("*.json"))) == 3
+    monkeypatch.setattr(module, "_MAX_DISK", 1)
+    cache.get(tmp_path, "f", "history", lambda: 1, lambda: {"items": ["f"]})
+    _idle(cache)
+    assert len(list((tmp_path / ".cw_cache" / "views").glob("*.json"))) == 1

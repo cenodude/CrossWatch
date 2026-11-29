@@ -7,7 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import heapq
 import re
-from typing import Any, Iterable, Mapping
+from collections.abc import Iterable, Mapping
+from typing import Any
 
 from services.activity import DEFAULT_LIMIT as ACTIVITY_DEFAULT_LIMIT
 from services.activity import list_events
@@ -148,8 +149,8 @@ def _ids(item: Mapping[str, Any]) -> dict[str, Any]:
     return ids
 
 
-def _tmdb_id(item: Mapping[str, Any]) -> Any:
-    ids = _ids(item)
+def _tmdb_id(item: Mapping[str, Any], ids: Mapping[str, Any] | None = None) -> Any:
+    ids = _ids(item) if ids is None else ids
     raw_show_ids = ids.get("show_ids")
     show_ids: Mapping[str, Any] = raw_show_ids if isinstance(raw_show_ids, Mapping) else {}
     if _media_type(item) in {"episode", "season"}:
@@ -374,8 +375,8 @@ def _canonical_key(raw_key: str, item: Mapping[str, Any]) -> str:
     return str(raw_key or _title(item)).strip().lower()
 
 
-def _history_key(raw_key: str, item: Mapping[str, Any]) -> str:
-    ids = _ids(item)
+def _history_key(raw_key: str, item: Mapping[str, Any], ids: Mapping[str, Any] | None = None) -> str:
+    ids = _ids(item) if ids is None else ids
     raw_show_ids = ids.get("show_ids")
     show_ids: Mapping[str, Any] = raw_show_ids if isinstance(raw_show_ids, Mapping) else {}
     identity_ids = show_ids if _media_type(item) in {"episode", "season"} and show_ids else ids
@@ -835,6 +836,7 @@ def _rating_row(raw_key: str, item: Mapping[str, Any], sources: list[dict[str, s
     if rating is None:
         return None
     typ = _media_type(item)
+    ids = _ids(item)
     return {
         "key": _canonical_key(raw_key, item),
         "type": typ,
@@ -849,8 +851,8 @@ def _rating_row(raw_key: str, item: Mapping[str, Any], sources: list[dict[str, s
         "rated_at": str(_rating_time(item) or ""),
         "sort_epoch": _rating_epoch(item),
         "updated_epoch": _update_epoch(item),
-        "ids": _ids(item),
-        "tmdb": _tmdb_id(item),
+        "ids": ids,
+        "tmdb": _tmdb_id(item, ids),
         "sources": sources,
     }
 
@@ -1127,9 +1129,10 @@ def _activity_row(event: Mapping[str, Any]) -> dict[str, Any]:
         if endpoint is not source:
             clean_targets.append(endpoint)
 
+    ids = _ids(event)
     return {
         "id": str(event.get("id") or ""),
-        "key": _history_key(str(event.get("id") or ""), event),
+        "key": _history_key(str(event.get("id") or ""), event, ids),
         "type": typ,
         "art_type": _art_type(event),
         "title": _title(event),
@@ -1149,8 +1152,8 @@ def _activity_row(event: Mapping[str, Any]) -> dict[str, Any]:
         "duration_ms": _as_float(event.get("duration_ms")),
         "duration": _as_float(event.get("duration")),
         "runtime": _as_float(event.get("runtime")),
-        "ids": _ids(event),
-        "tmdb": _tmdb_id(event),
+        "ids": ids,
+        "tmdb": _tmdb_id(event, ids),
         "source": source,
         "targets": clean_targets,
         "sources": clean_sources,
@@ -1160,9 +1163,10 @@ def _activity_row(event: Mapping[str, Any]) -> dict[str, Any]:
 def _history_state_row(raw_key: str, item: Mapping[str, Any], sources: list[dict[str, str]]) -> dict[str, Any] | None:
     fallback_watched_at = str(item.get("_stremio_watched_at_fallback") or "").strip()
     sort_epoch = 0 if fallback_watched_at else (_history_sort_epoch(item) or _history_key_epoch(raw_key))
+    ids = _ids(item)
     return {
         "id": str(raw_key or ""),
-        "key": _history_key(raw_key, item),
+        "key": _history_key(raw_key, item, ids),
         "type": _media_type(item),
         "art_type": _art_type(item),
         "title": _title(item),
@@ -1177,8 +1181,8 @@ def _history_state_row(raw_key: str, item: Mapping[str, Any], sources: list[dict
         "status": "ok",
         "event": "history_state",
         "method": "sync_state",
-        "ids": _ids(item),
-        "tmdb": _tmdb_id(item),
+        "ids": ids,
+        "tmdb": _tmdb_id(item, ids),
         "sources": sources,
     }
 
@@ -1579,9 +1583,10 @@ def _progress_row(raw_key: str, item: Mapping[str, Any], sources: list[dict[str,
     sort_epoch = _progress_epoch(item, raw_key)
     if sort_epoch <= 0:
         return None
+    ids = _ids(item)
     return {
         "id": str(raw_key or ""),
-        "key": _history_key(raw_key, item),
+        "key": _history_key(raw_key, item, ids),
         "type": _media_type(item),
         "art_type": _art_type(item),
         "title": _title(item),
@@ -1592,8 +1597,8 @@ def _progress_row(raw_key: str, item: Mapping[str, Any], sources: list[dict[str,
         "episode_label": _episode_label(item),
         "progress": _progress_value(item),
         "sort_epoch": sort_epoch,
-        "ids": _ids(item),
-        "tmdb": _tmdb_id(item),
+        "ids": ids,
+        "tmdb": _tmdb_id(item, ids),
         "sources": sources,
     }
 
