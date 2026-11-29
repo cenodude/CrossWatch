@@ -463,6 +463,8 @@ def minimal(item: Mapping[str, Any]) -> dict[str, Any]:
         "_flicklist_history_id",
         "_wetrakr_history_id",
         "_wetrakr_watched_at_unknown",
+        "_movieparadise_media_id",
+        "_movieparadise_play_id",
         "_flicklist_playback_id",
         "_flicklist_list_id",
         "_stremio_record_id",

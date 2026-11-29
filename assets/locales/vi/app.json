@@ -115,7 +115,10 @@
       "awaitingQuota": "Đang chờ cập nhật hạn mức",
       "callsLeft": "Lượt gọi API còn lại hôm nay: {{left}}",
       "callsLeftOf": "Lượt gọi API còn lại hôm nay: {{left}} / {{limit}}",
-      "resets": "Đặt lại: {{time}}"
+      "resets": "Đặt lại: {{time}}",
+      "changesLeftOf": "Thay đổi còn lại hôm nay: {{left}} / {{limit}}",
+      "firstSyncLeft": "Hạn mức đồng bộ lần đầu: còn {{left}} thay đổi",
+      "firstSyncHeld": "Hạn mức đồng bộ lần đầu bị giữ lại bởi {{name}}"
     },
     "progress": {
       "title": "Trạng thái đồng bộ",
@@ -1692,7 +1695,7 @@
     "openRelease": "Mở bản phát hành",
     "motto": "Nội dung của bạn. Dữ liệu của bạn.[[br]]Theo cách của bạn.",
     "coffee": "Mời tôi một ly cà phê",
-    "lede": "[[strong]]CrossWatch (CW)[[/strong]] là một bộ máy đồng bộ, đóng vai trò cầu nối giữ cho [[strong]]AniList, BingeBase, Trình theo dõi cục bộ CW, Emby, FlickList, Floppy, Jellyfin, Kitsu, Kodi, MDBList, Nuvio, Plex, PublicMetaDB, PunchPlay, Scrob, Silo, SIMKL, Stremio, Tautulli, TMDb, Tofa, Tracearr, Trakt và WeTrakr[[/strong]] của bạn luôn đồng bộ.",
+    "lede": "[[strong]]CrossWatch (CW)[[/strong]] là một bộ máy đồng bộ, đóng vai trò cầu nối giữ cho [[strong]]AniList, BingeBase, Trình theo dõi cục bộ CW, Emby, FlickList, Floppy, Jellyfin, Kitsu, Kodi, MDBList, Movie Paradise, Nuvio, Plex, PublicMetaDB, PunchPlay, Scrob, Silo, SIMKL, Stremio, Tautulli, TMDb, Tofa, Tracearr, Trakt và WeTrakr[[/strong]] của bạn luôn đồng bộ.",
     "beta": "[[strong]]Lưu ý:[[/strong]] phần mềm này vẫn đang ở giai đoạn thử nghiệm/thử nghiệm và có thể hoạt động không như mong đợi. Hãy đảm bảo bạn có bản sao lưu chắc chắn, đã kiểm tra trước khi dùng.",
     "syncProviders": "Dịch vụ đồng bộ",
     "disclaimerCredits": "Miễn trừ trách nhiệm & ghi công",

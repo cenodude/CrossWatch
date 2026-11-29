@@ -115,7 +115,10 @@
       "awaitingQuota": "等待更新配額",
       "callsLeft": "今日剩餘 API 呼叫次數：{{left}}",
       "callsLeftOf": "今日剩餘 API 呼叫次數：{{left}} / {{limit}}",
-      "resets": "重設時間：{{time}}"
+      "resets": "重設時間：{{time}}",
+      "changesLeftOf": "今日剩餘變更次數：{{left}} / {{limit}}",
+      "firstSyncLeft": "首次同步額度：剩餘 {{left}} 次變更",
+      "firstSyncHeld": "首次同步額度被 {{name}} 暫停"
     },
     "progress": {
       "title": "同步狀態",
@@ -1692,7 +1695,7 @@
     "openRelease": "開啟發行版本",
     "motto": "你的媒體。你的資料。[[br]]由你作主。",
     "coffee": "請我喝杯咖啡",
-    "lede": "[[strong]]CrossWatch（CW）[[/strong]]是一個同步引擎，作為橋樑讓你的 [[strong]]AniList、BingeBase、CW 本機追蹤器、Emby、FlickList、Floppy、Jellyfin、Kitsu、Kodi、MDBList、Nuvio、Plex、PublicMetaDB、PunchPlay、Scrob、Silo、SIMKL、Stremio、Tautulli、TMDb、Tofa、Tracearr、Trakt 和 WeTrakr[[/strong]] 保持同步。",
+    "lede": "[[strong]]CrossWatch（CW）[[/strong]]是一個同步引擎，作為橋樑讓你的 [[strong]]AniList、BingeBase、CW 本機追蹤器、Emby、FlickList、Floppy、Jellyfin、Kitsu、Kodi、MDBList、Movie Paradise、Nuvio、Plex、PublicMetaDB、PunchPlay、Scrob、Silo、SIMKL、Stremio、Tautulli、TMDb、Tofa、Tracearr、Trakt 和 WeTrakr[[/strong]] 保持同步。",
     "beta": "[[strong]]請注意：[[/strong]]此軟體仍處於測試／實驗階段，行為可能無法預期。使用前請確保你有可靠且經過測試的備份。",
     "syncProviders": "同步服務",
     "disclaimerCredits": "免責聲明與致謝",

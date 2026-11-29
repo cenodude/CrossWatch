@@ -2489,7 +2489,7 @@
     },
     "cloudList": "云端列表",
     "pasteLink": "粘贴列表链接",
-    "needsProvider": "播放列表至少需要一个兼容的服务（Plex、Trakt、MDBList、Jellyfin、Emby、Silo、PublicMetaDB、SIMKL、TMDb、FlickList、Tofa 或 CrossWatch）。请在「连接」中设置一个，以启用播放列表端点和映射。",
+    "needsProvider": "播放列表至少需要一个兼容的服务（Plex、Trakt、MDBList、Jellyfin、Emby、Silo、PublicMetaDB、SIMKL、TMDb、FlickList、Movie Paradise、Tofa 或 CrossWatch）。请在「连接」中设置一个，以启用播放列表端点和映射。",
     "openConnections": "打开连接",
     "status": {
       "noRuns": "没有运行记录",

@@ -211,6 +211,40 @@ for _provider in ("mdblist", "nuvio", "simkl", "trakt"):
     ALIASES[f"{_provider}_media_type_unsupported"] = "unsupported_type"
 
 
+OUTCOMES.update({
+    "movieparadise_waiting_daily_limit": ("Waiting for the Movie Paradise daily limit", "Movie Paradise accepts a limited number of changes per UTC day. This item was not sent yet and is tried again on the next sync after 00:00 UTC."),
+    "movieparadise_retry_later": ("Movie Paradise asked to retry later", "Movie Paradise did not process this item this time. It is tried again on the next sync."),
+    "movieparadise_catalog_pending": ("Title still being added to Movie Paradise", "Movie Paradise is still fetching this title or its episodes. It is tried again on the next sync."),
+    "movieparadise_new_title_limit": ("Movie Paradise new-title limit reached", "Movie Paradise adds a limited number of titles it does not have yet per 24 hours. This item is tried again on a later sync."),
+    "movieparadise_in_library": ("Already tracked in Movie Paradise", "Movie Paradise keeps the watchlist as a status. This title is already tracked with another status, so it cannot be put on the watchlist."),
+    "movieparadise_not_in_library": ("Title not tracked in Movie Paradise", "Movie Paradise only accepts ratings for titles in your library. The rating is written once the title is tracked, for example after its history syncs."),
+    "movieparadise_library_limit": ("Movie Paradise library limit reached", "Your Movie Paradise plan allows no more tracked titles."),
+    "movieparadise_protected_tracking_data": ("Movie Paradise entry kept", "The title carries your own data in Movie Paradise, such as notes, a rating, a favorite, tags or progress, so it was not removed."),
+    "movieparadise_structure_changed": ("Movie Paradise episode structure changed", "Movie Paradise changed the episode structure of this show. The next sync uses the new structure."),
+    "movieparadise_state_changed": ("Changed in Movie Paradise meanwhile", "The value changed in Movie Paradise after it was read. Nothing was written; the next sync uses the current value."),
+    "movieparadise_claimed": ("Watched as part of a whole show", "This episode is watched in Movie Paradise because the whole show was marked watched. Removing plays cannot undo that; change it in the Movie Paradise app."),
+    "movieparadise_too_many_plays": ("Too many plays to remove", "Movie Paradise removes at most 50 plays of one title at once. Remove them in the Movie Paradise app."),
+    "movieparadise_unreleased": ("Episode not aired yet", "Movie Paradise does not record watches for episodes that have not aired."),
+    "movieparadise_skipped": ("Episode marked as skipped", "This episode is marked as skipped in Movie Paradise, so no watch was recorded."),
+    "movieparadise_rewatch_limit": ("Movie Paradise rewatch limit reached", "Movie Paradise allows no more rewatches of this title."),
+    "movieparadise_has_rewatches": ("First watch still has rewatches", "Movie Paradise does not remove a first watch while the episode still has rewatches."),
+    "movieparadise_managed_play": ("Play managed by Movie Paradise", "This play comes from a whole-show rewatch or an import in Movie Paradise and cannot be removed on its own."),
+    "movieparadise_unknown_episode": ("Episode not in Movie Paradise", "Movie Paradise has no such season or episode for this show."),
+    "movieparadise_ambiguous_episode": ("Episode ID matches several episodes", "The episode ID matches more than one episode in Movie Paradise, so nothing was written."),
+    "movieparadise_ambiguous": ("Title ID matches several titles", "The ID matches more than one title in Movie Paradise, so nothing was written."),
+    "movieparadise_type_mismatch": ("Movie or show mismatch", "The ID belongs to a movie in Movie Paradise while the item is a show, or the other way round."),
+    "movieparadise_too_many_episodes": ("Too many episodes in one change", "Movie Paradise accepts at most 300 episodes in one show or season change."),
+    "movieparadise_smart_list": ("Movie Paradise smart list", "Smart lists fill themselves in Movie Paradise and cannot be changed."),
+    "movieparadise_list_locked": ("Movie Paradise list locked", "This list is locked by your Movie Paradise plan limit."),
+    "movieparadise_list_full": ("Movie Paradise list full", "This Movie Paradise list cannot take more titles."),
+    "movieparadise_list_not_found": ("Movie Paradise list not found", "The list no longer exists in Movie Paradise."),
+    "movieparadise_not_in_list": ("Title not in the list", "The title is not on this Movie Paradise list, so it cannot be moved."),
+    "movieparadise_duplicate": ("Title named twice", "The title appears more than once in the same request."),
+    "movieparadise_request_failed": ("Movie Paradise request failed", "CrossWatch could not complete the request to Movie Paradise. It is tried again on the next sync."),
+    "movieparadise_rejected": ("Movie Paradise refused this item", "Movie Paradise did not accept this change. Check the item in Movie Paradise before retrying."),
+})
+
+
 HTTP_OUTCOMES = {
     400: ("Invalid provider request", "The provider rejected the request format or data. Check the item metadata and provider response before retrying."),
     401: ("Authentication required", "The provider requires valid authentication. Reconnect the selected account before retrying."),

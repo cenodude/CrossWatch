@@ -12,7 +12,7 @@ from typing import Any
 from cw_platform.status_mapping import Capabilities, Observation, ReadState, Status
 
 
-ADAPTERS = ("crosswatch", "simkl", "anilist", "myanimelist", "kitsu", "punchplay", "wetrakr", "floppy", "trakt", "mdblist", "publicmetadb", "scrob")
+ADAPTERS = ("crosswatch", "simkl", "anilist", "myanimelist", "kitsu", "punchplay", "wetrakr", "floppy", "trakt", "mdblist", "publicmetadb", "scrob", "movieparadise")
 LABELS = {"watching": "Watching", "on_hold": "On hold", "dropped": "Dropped", "completed": "Completed"}
 ORDER = tuple(LABELS)
 

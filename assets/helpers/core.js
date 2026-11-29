@@ -701,6 +701,7 @@
       if (info.username) tips.push(T("dashboard.status.account", { name: info.username }));
       if (info.vip || info.plan === "premium") tips.push(T("dashboard.status.plan", { plan: "Premium" }));
       else if (info.plan === "free") tips.push(T("dashboard.status.plan", { plan: T("dashboard.status.planFree") }));
+      tips.push(...(META.movieParadiseQuotaDetails?.(info) || []));
     }
     if (providerKey === "TRAKT" && info && typeof info === "object") {
       const limits = info.limits || {};

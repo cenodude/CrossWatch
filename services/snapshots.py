@@ -637,6 +637,12 @@ def _cleanup_feature_enabled(ops: Any, feature: Feature) -> bool:
     return True
 
 
+def _restore_rank(ops: Any, child: Mapping[str, Any]) -> int:
+    cap = _provider_capabilities(ops).get("ratings")
+    needs_library = isinstance(cap, Mapping) and cap.get("needs_library") is True
+    return 1 if needs_library and child.get("feature") == "ratings" else 0
+
+
 def _configured(ops: Any, cfg: Mapping[str, Any]) -> bool:
     fn = getattr(ops, "is_configured", None)
     if not callable(fn):
@@ -1690,7 +1696,9 @@ def restore_snapshot(
             if not isinstance(children, list):
                 children = []
             child_paths = [str(c.get("path") or "").strip() for c in children if isinstance(c, Mapping) and str(c.get("path") or "").strip()]
-            captured_children = [read_snapshot(child_path) for child_path in child_paths]
+            captured = sorted(((child_path, read_snapshot(child_path)) for child_path in child_paths), key=lambda row: _restore_rank(ops, row[1]))
+            child_paths = [child_path for child_path, _ in captured]
+            captured_children = [child for _, child in captured]
             for child in captured_children:
                 if _norm_provider(str(child.get("provider") or "")) != pid or normalize_instance_id(child.get("instance")) != snap_inst:
                     raise ValueError("Capture bundle contains a different provider or instance")

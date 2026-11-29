@@ -2489,7 +2489,7 @@
     },
     "cloudList": "雲端清單",
     "pasteLink": "貼上清單連結",
-    "needsProvider": "播放清單至少需要一個相容的服務（Plex、Trakt、MDBList、Jellyfin、Emby、Silo、PublicMetaDB、SIMKL、TMDb、FlickList、Tofa 或 CrossWatch）。請在「連線」中設定一個，以啟用播放清單端點和對應。",
+    "needsProvider": "播放清單至少需要一個相容的服務（Plex、Trakt、MDBList、Jellyfin、Emby、Silo、PublicMetaDB、SIMKL、TMDb、FlickList、Movie Paradise、Tofa 或 CrossWatch）。請在「連線」中設定一個，以啟用播放清單端點和對應。",
     "openConnections": "開啟連線",
     "status": {
       "noRuns": "沒有執行紀錄",

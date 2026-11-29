@@ -6,7 +6,7 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import requests
@@ -302,7 +302,7 @@ def test_refresh_read_timeout_is_a_lost_answer(mp, monkeypatch: pytest.MonkeyPat
 def test_refresh_unreachable_host_keeps_connection(mp, monkeypatch: pytest.MonkeyPatch) -> None:
     mod, store = mp
     _connected(store, expires_in=30)
-    refused = requests.ConnectionError(MaxRetryError(None, "/oauth/token", NewConnectionError(None, "refused")))
+    refused = requests.ConnectionError(MaxRetryError(cast(Any, None), "/oauth/token", NewConnectionError(cast(Any, None), "refused")))
     monkeypatch.setattr(mod.requests, "post", FakePost([refused]))
 
     res = mod.refresh_token(store["cfg"], instance_id="default")
@@ -406,5 +406,5 @@ def test_movie_paradise_connection_is_visible() -> None:
     meta = Path("assets/helpers/provider-meta.js").read_text("utf-8")
 
     assert 'id="sec-movieparadise"' in html
-    assert re.search(r"MOVIEPARADISE: \{[^\n]*syncSurface: false \}", meta)
+    assert re.search(r"MOVIEPARADISE: \{[^\n]*watchlist: true, ratings: true, history: true, progress: false, playlists: true, scrobblerSink: true \}", meta)
     assert not re.search(r"MOVIEPARADISE: \{[^\n]*hidden: true", meta)

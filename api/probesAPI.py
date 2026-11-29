@@ -2218,6 +2218,18 @@ def punchplay_user_info(cfg: dict[str, Any], max_age_sec: int = USERINFO_TTL) ->
     return out
 
 
+def _movieparadise_quota(cfg: Mapping[str, Any] | None) -> dict[str, Any]:
+    from cw_platform import movieparadise_http as mp_http
+
+    view: Mapping[str, Any] = cfg if isinstance(cfg, Mapping) else {}
+    block = view.get("movieparadise")
+    if not isinstance(block, Mapping) or not str(block.get("access_token") or "").strip():
+        return {}
+    hint = view.get("_cw_probe")
+    instance = hint.get("instance") if isinstance(hint, Mapping) else None
+    return mp_http.status_fields(mp_http.account_key(block, normalize_instance_id(instance)))
+
+
 @_persistent_userinfo("movieparadise")
 def movieparadise_user_info(cfg: dict[str, Any], max_age_sec: int = USERINFO_TTL) -> dict[str, Any]:
     key = _probe_key("movieparadise", cfg)
@@ -2251,6 +2263,12 @@ def movieparadise_user_info(cfg: dict[str, Any], max_age_sec: int = USERINFO_TTL
             caps_code, caps_body = _authenticated_account("movieparadise", cfg, movieparadise.CAPABILITIES_URL, shared=False)
             caps = _json_loads(caps_body) if caps_code == 200 else None
             limits = caps.get("limits") if isinstance(caps, dict) and isinstance(caps.get("limits"), Mapping) else {}
+            if limits:
+                from cw_platform import movieparadise_http as mp_http
+
+                hint = cfg.get("_cw_probe")
+                instance = hint.get("instance") if isinstance(hint, Mapping) else None
+                mp_http.record_capabilities(mp_http.account_key(mp, normalize_instance_id(instance)), caps)
             tier = str((limits or {}).get("tier") or "").strip().lower()
             if tier:
                 out["plan"] = tier
@@ -3479,6 +3497,7 @@ def register_probes(app: FastAPI, load_config_fn: Callable[[], dict[str, Any]]) 
                     **({"username": info_movieparadise.get("username")} if info_movieparadise.get("username") else {}),
                     **({"user_id": info_movieparadise.get("user_id")} if info_movieparadise.get("user_id") else {}),
                     **({"plan": info_movieparadise.get("plan"), "vip": bool(info_movieparadise.get("vip"))} if info_movieparadise.get("plan") else {}),
+                    **_movieparadise_quota(cfg_movieparadise),
                     "instances": inst_map,
                     "instances_summary": inst_sum,
                     "rep_instance": inst_sum.get("rep"),

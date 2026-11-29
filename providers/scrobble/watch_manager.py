@@ -258,6 +258,10 @@ def _make_sink(name: str, cfg_provider: Callable[[], dict[str, Any]], instance_i
         from providers.scrobble.wetrakr.sink import WeTrakrSink
 
         cls = WeTrakrSink
+    elif sink == "movieparadise":
+        from providers.scrobble.movieparadise.sink import MovieParadiseSink
+
+        cls = MovieParadiseSink
     elif sink == "myanimelist":
         from providers.scrobble.myanimelist.sink import MyAnimeListSink
 

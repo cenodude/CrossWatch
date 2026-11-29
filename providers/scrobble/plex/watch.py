@@ -2474,7 +2474,7 @@ def _emit(logger: Callable[..., None] | None, msg: str, level: str = "INFO") -> 
 
 
 
-def _with_progress(ev: ScrobbleEvent, progress: int, **changes: Any) -> ScrobbleEvent:
+def _with_progress(ev: ScrobbleEvent, progress: float, **changes: Any) -> ScrobbleEvent:
     duration = ev.duration_ms
     position = round(duration * progress / 100) if duration and duration > 0 else None
     return ScrobbleEvent(**{**ev.__dict__, **changes, "progress": progress, "position_ms": position})
@@ -2820,6 +2820,7 @@ def process_rating_webhook(
         enable_flicklist = "flicklist" in custom_targets
         enable_scrob = "scrob" in custom_targets
         enable_wetrakr = "wetrakr" in custom_targets
+        enable_movieparadise = "movieparadise" in custom_targets
         enable_anilist = "anilist" in custom_targets
         enable_kitsu = "kitsu" in custom_targets
         enable_myanimelist = "myanimelist" in custom_targets
@@ -2834,6 +2835,7 @@ def process_rating_webhook(
         enable_flicklist = bool(watch_cfg.get("plex_flicklist_ratings"))
         enable_scrob = bool(watch_cfg.get("plex_scrob_ratings"))
         enable_wetrakr = bool(watch_cfg.get("plex_wetrakr_ratings"))
+        enable_movieparadise = bool(watch_cfg.get("plex_movieparadise_ratings"))
         enable_anilist = bool(watch_cfg.get("plex_anilist_ratings"))
         enable_kitsu = bool(watch_cfg.get("plex_kitsu_ratings"))
         enable_myanimelist = bool(watch_cfg.get("plex_myanimelist_ratings"))
@@ -2843,7 +2845,7 @@ def process_rating_webhook(
         name for name, enabled in (
             ("trakt", enable_trakt), ("simkl", enable_simkl), ("mdblist", enable_mdblist),
             ("crosswatch", enable_crosswatch), ("floppy", enable_floppy), ("punchplay", enable_punchplay),
-            ("flicklist", enable_flicklist), ("scrob", enable_scrob), ("wetrakr", enable_wetrakr),
+            ("flicklist", enable_flicklist), ("scrob", enable_scrob), ("wetrakr", enable_wetrakr), ("movieparadise", enable_movieparadise),
             ("anilist", enable_anilist), ("kitsu", enable_kitsu), ("myanimelist", enable_myanimelist), ("silo", enable_silo),
         ) if enabled
     }
@@ -2958,7 +2960,7 @@ def process_rating_webhook(
         results["mdblist"] = _mdblist_send_rating(media_type, ids, rating_precise, cfg, logger, sink_inst)
     ops_enabled = [
         name
-        for name, on in (("crosswatch", enable_crosswatch), ("floppy", enable_floppy), ("punchplay", enable_punchplay), ("flicklist", enable_flicklist), ("scrob", enable_scrob), ("wetrakr", enable_wetrakr), ("kitsu", enable_kitsu), ("myanimelist", enable_myanimelist), ("silo", enable_silo))
+        for name, on in (("crosswatch", enable_crosswatch), ("floppy", enable_floppy), ("punchplay", enable_punchplay), ("flicklist", enable_flicklist), ("scrob", enable_scrob), ("wetrakr", enable_wetrakr), ("movieparadise", enable_movieparadise), ("kitsu", enable_kitsu), ("myanimelist", enable_myanimelist), ("silo", enable_silo))
         if on and name not in skipped
     ]
     if ops_enabled:

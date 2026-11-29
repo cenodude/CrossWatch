@@ -269,23 +269,23 @@ def _encrypt_secret_tree_stable(obj: Any, prev: Any, path: tuple[str, ...] = ())
 
 # Default config
 DEFAULT_CFG: dict[str, Any] = {
-    "user_profiles": {},
-    "provider_instance_ids": {},
+    "user_profiles": {},                                # CrossWatch user profiles
+    "provider_instance_ids": {},                        # Stable ids of the provider profiles
 
     # --- Providers -----------------------------------------------------------
     "plex": {
-        "server_url": "",                               # http(s)://host:32400 (required for sync & watcher).
+        "server_url": "",                               # http(s)://host:32400 (required for sync & watcher)
         "verify_ssl": False,                            # Verify TLS certificates
         "account_token": "",                            # Plex token (a.k.a. authentication token).
         "pms_token": "",                                # PMS resource token for the selected server
-        "client_id": "",                                # Set by PIN login; reused for headers.
-        "machine_id": "",                               # PMS machineIdentifier (UUID).
-        "username": "",                                 # Preferred Plex Home user/profile.
-        "account_id": "",                               # Server-local accountID (int) for the selected user. 
-        "home_pin": "",                                 # Plex Home PIN for the selected profile (optional).
-        "timeout": 10.0,                                # Optional HTTP timeout (seconds).
-        "max_retries": 3,                               # Optional retry budget.
-        "fallback_GUID": False,
+        "client_id": "",                                # Set by PIN login; reused for headers
+        "machine_id": "",                               # PMS machineIdentifier (UUID)
+        "username": "",                                 # Preferred Plex Home user/profile
+        "account_id": "",                               # Server-local accountID (int) for the selected user
+        "home_pin": "",                                 # Plex Home PIN for the selected profile (optional)
+        "timeout": 10.0,                                # Optional HTTP timeout (seconds)
+        "max_retries": 3,                               # Optional retry budget
+        "fallback_GUID": False,                         # Legacy; only part of the Plex history cache key
 
         "scrobble": {
             "libraries": [],                            # Whitelist of library IDs for scrobble (webhook/watch); empty = all
@@ -312,10 +312,10 @@ DEFAULT_CFG: dict[str, Any] = {
         "watchlist_allow_pms_fallback": False,          # Allow PMS watchlist fallback when needed. Keep False for strict Discover-only behavior.
         "watchlist_page_size": 100,                     # Discover page size (100-200). Higher = faster, but more risk of 504 timeouts.
         "watchlist_query_limit": 25,                    # Max Discover search results per query (10–25). Lower = faster, 25 = safer.
-        "watchlist_write_delay_ms": 0,                  # Optional pacing between Discover writes; set 50–150 if you hit 429/5xx.
-        "watchlist_title_query": True,                  # Use title/slug tokens for Discover candidate fetching (Discover is text-only).
-        "watchlist_use_metadata_match": True,           # Try METADATA /library/metadata/matches with tmdb-/imdb-/tvdb- first; fallback to Discover.
-        "watchlist_guid_priority": [                    # GUID resolution order (first match wins).
+        "watchlist_write_delay_ms": 0,                  # Optional pacing between Discover writes; set 50–150 if you hit 429/5xx
+        "watchlist_title_query": True,                  # Use title/slug tokens for Discover candidate fetching (Discover is text-only)
+        "watchlist_use_metadata_match": True,           # Try METADATA /library/metadata/matches with tmdb-/imdb-/tvdb- first; fallback to Discover
+        "watchlist_guid_priority": [                    # GUID resolution order (first match wins)
             "tmdb", "imdb", "tvdb",
             "agent:themoviedb:en", "agent:themoviedb", "agent:imdb"
         ],
@@ -323,8 +323,8 @@ DEFAULT_CFG: dict[str, Any] = {
 
     "simkl": {
         "access_token": "",                             # OAuth2 / PIN access token
-        "refresh_token": "",
-        "token_expires_at": 0,
+        "refresh_token": "",                            # OAuth2 refresh token
+        "token_expires_at": 0,                          # Epoch when access_token expires
         "auth_method": "",                              # "pin" | "oauth" (metadata; runtime uses access_token + client_id)
         "client_id": "",                                # From your Simkl app (OAuth); baked app id when connected via PIN
         "client_secret": "",                            # From your Simkl app
@@ -335,18 +335,18 @@ DEFAULT_CFG: dict[str, Any] = {
 
         # Rate limits
         "rate_limit": {
-            "post_per_sec": 1,
-            "get_per_sec": 2,
+            "post_per_sec": 1,                          # Max writes per second
+            "get_per_sec": 2,                           # Max reads per second
         },
     },
     
     "kitsu": {
-        "access_token": "",
-        "refresh_token": "",
-        "expires_at": 0,
-        "scope": "",
-        "user": {},
-        "reauth_required": False,
+        "access_token": "",                             # OAuth access token (saved after auth)
+        "refresh_token": "",                            # OAuth refresh token (saved after auth)
+        "expires_at": 0,                                # Epoch when access_token expires
+        "scope": "",                                    # Granted OAuth scopes
+        "user": {},                                     # Account info (saved after auth)
+        "reauth_required": False,                       # True when the account must be connected again
     },
     "anilist": {
         "client_id": "",                                # From your AniList app
@@ -354,7 +354,7 @@ DEFAULT_CFG: dict[str, Any] = {
         "access_token": "",                             # OAuth access token (saved after auth)
         "user": {},                                     # Viewer object (id/name)
         "rate_limit": {
-            "post_per_sec": 0.45,
+            "post_per_sec": 0.45,                       # Max writes per second
         },
     },
 
@@ -372,8 +372,8 @@ DEFAULT_CFG: dict[str, Any] = {
 
         # Rate limits 
         "rate_limit": {
-            "post_per_sec": 1,
-            "get_per_sec": 10,
+            "post_per_sec": 1,                          # Max writes per second
+            "get_per_sec": 10,                          # Max reads per second
         },
 
         # Watchlist
@@ -413,114 +413,114 @@ DEFAULT_CFG: dict[str, Any] = {
         "ratings_submit_per_hour": 200,                 # PublicMetaDB contribution limit for rating creates
         "ratings_update_per_hour": 100,                 # PublicMetaDB contribution limit for rating updates
         "rate_limit": {
-            "post_per_sec": 3,
-            "get_per_sec": 20,
+            "post_per_sec": 3,                          # Max writes per second
+            "get_per_sec": 20,                          # Max reads per second
         },
     },
 
     "myanimelist": {
-        "auth_method": "hosted_oauth",
-        "access_token": "",
-        "refresh_token": "",
-        "token_type": "bearer",
-        "expires_at": 0,
-        "username": "",
-        "user_id": "",
-        "auth_broker": "",
-        "reauth_required": False,
+        "auth_method": "hosted_oauth",                  # "hosted_oauth"
+        "access_token": "",                             # OAuth access token (saved after auth)
+        "refresh_token": "",                            # OAuth refresh token (saved after auth)
+        "token_type": "bearer",                         # OAuth token type
+        "expires_at": 0,                                # Epoch when access_token expires
+        "username": "",                                 # Account name (saved after auth)
+        "user_id": "",                                  # Account id (saved after auth)
+        "auth_broker": "",                              # Address of the hosted login service that renews the token
+        "reauth_required": False,                       # True when the account must be connected again
     },
 
     "wetrakr": {
-        "auth_method": "pkce",
-        "access_token": "",
-        "refresh_token": "",
-        "token_type": "bearer",
-        "expires_at": 0,
-        "username": "",
-        "user_id": "",
-        "plan": "",
-        "reauth_required": False,
+        "auth_method": "pkce",                          # "pkce"
+        "access_token": "",                             # OAuth access token (saved after auth)
+        "refresh_token": "",                            # OAuth refresh token (saved after auth)
+        "token_type": "bearer",                         # OAuth token type
+        "expires_at": 0,                                # Epoch when access_token expires
+        "username": "",                                 # Account name (saved after auth)
+        "user_id": "",                                  # Account id (saved after auth)
+        "plan": "",                                     # Account plan, detected after auth
+        "reauth_required": False,                       # True when the account must be connected again
     },
 
     "punchplay": {
-        "auth_method": "device_code",
-        "access_token": "",
-        "refresh_token": "",
-        "token_type": "bearer",
-        "scope": "",
-        "expires_at": 0,
-        "refresh_expires_at": 0,
-        "username": "",
-        "user_id": "",
-        "device_id": "",
-        "timeout": 20.0,
-        "max_retries": 3,
-        "history_per_page": 100,
+        "auth_method": "device_code",                   # "device_code"
+        "access_token": "",                             # OAuth access token (saved after auth)
+        "refresh_token": "",                            # OAuth refresh token (saved after auth)
+        "token_type": "bearer",                         # OAuth token type
+        "scope": "",                                    # Granted OAuth scopes
+        "expires_at": 0,                                # Epoch when access_token expires
+        "refresh_expires_at": 0,                        # Epoch when refresh_token expires
+        "username": "",                                 # Account name (saved after auth)
+        "user_id": "",                                  # Account id (saved after auth)
+        "device_id": "",                                # Device id of this installation (generated)
+        "timeout": 20.0,                                # HTTP timeout (seconds)
+        "max_retries": 3,                               # Retry budget
+        "history_per_page": 100,                        # GET page size for watch history
         "rate_limit": {
-            "get_per_sec": 2.0,
-            "post_per_sec": 0.5,
-            "bulk_per_min": 30,
-            "playback_per_5min": 120,
-            "sync_read_per_min": 120,
+            "get_per_sec": 2.0,                         # Max reads per second
+            "post_per_sec": 0.5,                        # Max writes per second
+            "bulk_per_min": 30,                         # Max bulk writes per minute
+            "playback_per_5min": 120,                   # Max playback calls per 5 minutes
+            "sync_read_per_min": 120,                   # Max sync reads per minute
         },
     },
 
     "movieparadise": {
-        "auth_method": "device_code",
-        "access_token": "",
-        "refresh_token": "",
-        "token_type": "Bearer",
-        "scope": "",
-        "expires_at": 0,
-        "username": "",
-        "user_id": "",
+        "auth_method": "device_code",                   # "device_code"
+        "access_token": "",                             # OAuth access token (saved after auth)
+        "refresh_token": "",                            # OAuth refresh token (saved after auth)
+        "token_type": "Bearer",                         # OAuth token type
+        "scope": "",                                    # Granted OAuth scopes
+        "expires_at": 0,                                # Epoch when access_token expires
+        "username": "",                                 # Account name (saved after auth)
+        "user_id": "",                                  # Account id (saved after auth)
     },
 
     "bingebase": {
-        "auth_method": "device_code",
-        "access_token": "",
-        "username": "",
-        "user_id": "",
-        "webhook_url": "",
-        "api_key": "",
-        "timeout": 20.0,
+        "auth_method": "device_code",                   # "device_code"
+        "access_token": "",                             # OAuth access token (saved after auth)
+        "username": "",                                 # Account name (saved after auth)
+        "user_id": "",                                  # Account id (saved after auth)
+        "webhook_url": "",                              # BingeBase webhook URL (filled after Connect, can be overridden)
+        "api_key": "",                                  # Optional bearer token for the webhook
+        "timeout": 20.0,                                # HTTP timeout (seconds)
     },
 
     "flicklist": {
-        "auth_method": "device_code",
-        "api_key": "",
-        "access_token": "",
-        "token": "",
-        "credential": "",
+        "auth_method": "device_code",                   # "device_code" | "api_key"
+        "api_key": "",                                  # FlickList API key
+        "access_token": "",                             # OAuth access token (saved after auth)
+        "token": "",                                    # Session token (older connections)
+        "credential": "",                               # "session" | "key" (which credential is in use)
         "client_id": "",                                # Optional override; CrossWatch FlickList app client_id is supplied internally
-        "expires_at": 0,
-        "stored_at": 0,
-        "username": "",
-        "user_id": "",
-        "display_name": "",
-        "avatar_url": "",
-        "timeout": 20.0,
-        "max_retries": 3,
-        "write_batch_size": 1000,
-        "history_per_page": 500,
+        "expires_at": 0,                                # Epoch when the session expires
+        "stored_at": 0,                                 # Epoch when the credential was saved
+        "username": "",                                 # Account name (saved after auth)
+        "user_id": "",                                  # Account id (saved after auth)
+        "display_name": "",                             # Display name (saved after auth)
+        "avatar_url": "",                               # Avatar (saved after auth)
+        "timeout": 20.0,                                # HTTP timeout (seconds)
+        "max_retries": 3,                               # Retry budget
+        "write_batch_size": 1000,                       # Batch size for writes
+        "history_per_page": 500,                        # GET page size for watch history
         "rate_limit": {
-            "get_per_sec": 0.2,
-            "post_per_sec": 0.2,
+            "get_per_sec": 0.2,                         # Max reads per second
+            "post_per_sec": 0.2,                        # Max writes per second
         },
     },
 
     "nuvio": {
         "server_mode": "cloud",                         # "cloud" or "self_hosted"
-        "base_url": "https://api.nuvio.tv",
-        "access_token": "",
-        "refresh_token": "",
-        "expires_at": 0,
-        "profile_id": "",
-        "profile_name": "",
+        "base_url": "https://api.nuvio.tv",             # Nuvio API base URL
+        "access_token": "",                             # OAuth access token (saved after auth)
+        "refresh_token": "",                            # OAuth refresh token (saved after auth)
+        "expires_at": 0,                                # Epoch when access_token expires
+        "profile_id": "",                               # Selected profile id
+        "profile_name": "",                             # Selected profile name
     },
 
     "stremio": {
-        "auth_key": "",
+        "auth_key": "",                                 # Stremio auth key (saved after auth)
         "ratings": {
             "liked_min": 6.0,                           # Numeric ratings from this value up to loved_min become Liked
             "loved_min": 8.0,                           # Numeric ratings from this value up to 10 become Loved
@@ -532,10 +532,10 @@ DEFAULT_CFG: dict[str, Any] = {
         "api_token": "",                                # Floppy API token from Settings > Advanced
         "verify_ssl": False,                            # Verify TLS certificates
         "timeout": 12.0,                                # HTTP timeout (seconds)
-        "watchlist_name": "Watchlist",
+        "watchlist_name": "Watchlist",                  # List used as the CrossWatch watchlist
         "rate_limit": {
-            "get_per_sec": 20,
-            "post_per_sec": 20,
+            "get_per_sec": 20,                          # Max reads per second
+            "post_per_sec": 20,                         # Max writes per second
         },
     },
 
@@ -553,8 +553,8 @@ DEFAULT_CFG: dict[str, Any] = {
         "timeout": 12.0,                                # HTTP timeout (seconds)
         "watchlist_name": "Watchlist",                  # Scrob list used as the CrossWatch watchlist
         "rate_limit": {
-            "get_per_sec": 10,
-            "post_per_sec": 5,
+            "get_per_sec": 10,                          # Max reads per second
+            "post_per_sec": 5,                          # Max writes per second
         },
     },
 
@@ -596,7 +596,7 @@ DEFAULT_CFG: dict[str, Any] = {
     "trakt": {
         "client_id": "",                                # From your Trakt app
         "client_secret": "",                            # From your Trakt app
-        "auth_method": "",
+        "auth_method": "",                              # Connection method (saved after auth)
         "access_token": "",                             # OAuth2 access token
         "refresh_token": "",                            # OAuth2 refresh token
         "scope": "public",                              # OAuth2 scope (usually "public" or "private")
@@ -608,8 +608,8 @@ DEFAULT_CFG: dict[str, Any] = {
 
         # Rate limits
         "rate_limit": {
-            "get_per_sec": 1.66,
-            "post_per_sec": 1,
+            "get_per_sec": 1.66,                        # Max reads per second
+            "post_per_sec": 1,                          # Max writes per second
         },
 
         # Watchlist
@@ -623,13 +623,13 @@ DEFAULT_CFG: dict[str, Any] = {
         "ratings_chunk_size": 100,                      # Batch size for POST/REMOVE
 
         # History
-        "history_per_page": 250,
+        "history_per_page": 250,                        # Items per page when indexing
         "history_chunk_size": 100,                      # Batch size for history add/remove writes
 
         "_pending_device": {
             "user_code": "",                            # Temporary device code state for PIN login
             "device_code": "",                          # Temporary device code state for PIN login
-            "verification_url": "https://auth.trakt.tv/activate",
+            "verification_url": "https://auth.trakt.tv/activate",  # Page where the code is entered
             "interval": 5,                              # Polling interval (seconds)
             "expires_at": 0,                            # Epoch when device_code expires
             "created_at": 0,                            # Epoch when device_code was created
@@ -646,8 +646,8 @@ DEFAULT_CFG: dict[str, Any] = {
     "_pending_request_token": "",                       # Temporary token waiting for approval
     "_pending_v4": False,                               # Pending token came from the v4 flow
     "_pending_created_at": 0,                           # Epoch when request token was created
-    "timeout": 15.0,
-    "max_retries": 3,
+    "timeout": 15.0,                                    # HTTP timeout (seconds)
+    "max_retries": 3,                                   # Retry budget
 },
     "jellyfin": {
         "server": "",                                   # http(s)://host:port (required)
@@ -664,16 +664,16 @@ DEFAULT_CFG: dict[str, Any] = {
         "targeted_lookup": True,                        # Cache movie/series IDs; fetch matched series episodes. False indexes all episodes.
 
         "scrobble": {
-            "libraries": []                             # whitelist of library GUIDs; empty = all
+            "libraries": []                             # Whitelist of library GUIDs; empty = all
         },
 
         # Watchlist settings
         "watchlist": {
             "mode": "favorites",                        # "favorites" | "playlist" | "collections"
-            "playlist_name": "Watchlist",               # used when mode == "playlist"
-            "watchlist_query_limit": 25,                # batch size
-            "watchlist_write_delay_ms": 0,              # delay between writes
-            "watchlist_guid_priority": [                # id match order
+            "playlist_name": "Watchlist",               # Used when mode == "playlist"
+            "watchlist_query_limit": 25,                # Batch size
+            "watchlist_write_delay_ms": 0,              # Delay between writes
+            "watchlist_guid_priority": [                # Id match order
                 "tmdb", "imdb", "tvdb",
                 "agent:themoviedb:en", "agent:themoviedb", "agent:imdb"
             ]
@@ -681,23 +681,23 @@ DEFAULT_CFG: dict[str, Any] = {
 
         # History settings
         "history": {
-            "history_query_limit": 25,                  # batch size
-            "history_write_delay_ms": 0,                # delay between writes
-            "history_guid_priority": [                  # id match order
+            "history_query_limit": 25,                  # Batch size
+            "history_write_delay_ms": 0,                # Delay between writes
+            "history_guid_priority": [                  # Id match order
                 "tmdb", "imdb", "tvdb",
                 "agent:themoviedb:en", "agent:themoviedb", "agent:imdb"
             ],
-            "libraries": []                             # whitelist of library GUIDs (from /api/jellyfin/libraries.key); empty = all
+            "libraries": []                             # Whitelist of library GUIDs (from /api/jellyfin/libraries.key); empty = all
         },
 
         "progress": {
-            "libraries": [],                            # whitelist for resumable items; empty = all
+            "libraries": [],                            # Whitelist for resumable items; empty = all
         },
 
         # Ratings settings
         "ratings": {
-            "ratings_query_limit": 2000,                # ratings query limit, default 2000
-            "libraries": []                             # whitelist of library GUIDs; empty = all
+            "ratings_query_limit": 2000,                # Ratings query limit, default 2000
+            "libraries": []                             # Whitelist of library GUIDs; empty = all
         },
     },
 
@@ -713,16 +713,16 @@ DEFAULT_CFG: dict[str, Any] = {
         "max_retries": 3,                               # Retry budget for API calls
 
         "scrobble": {
-            "libraries": []                             # whitelist of library GUIDs; empty = all
+            "libraries": []                             # Whitelist of library GUIDs; empty = all
         },
 
         # Watchlist settings
         "watchlist": {
             "mode": "favorites",                        # "favorites" | "playlist" | "collections"
-            "playlist_name": "Watchlist",               # used when mode == "playlist"
-            "watchlist_query_limit": 25,                # batch size
-            "watchlist_write_delay_ms": 0,              # delay between writes
-            "watchlist_guid_priority": [                # id match order
+            "playlist_name": "Watchlist",               # Used when mode == "playlist"
+            "watchlist_query_limit": 25,                # Batch size
+            "watchlist_write_delay_ms": 0,              # Delay between writes
+            "watchlist_guid_priority": [                # Id match order
                 "tmdb", "imdb", "tvdb",
                 "agent:themoviedb:en", "agent:themoviedb", "agent:imdb"
             ]
@@ -730,44 +730,44 @@ DEFAULT_CFG: dict[str, Any] = {
 
         # History settings
         "history": {
-            "history_query_limit": 25,                  # batch size
-            "history_write_delay_ms": 0,                # delay between writes
-            "history_guid_priority": [                  # id match order
+            "history_query_limit": 25,                  # Batch size
+            "history_write_delay_ms": 0,                # Delay between writes
+            "history_guid_priority": [                  # Id match order
                 "tmdb", "imdb", "tvdb",
                 "agent:themoviedb:en", "agent:themoviedb", "agent:imdb"
             ],
-            "libraries": []                             # whitelist of library GUIDs (from /api/emby/libraries.key); empty = all
+            "libraries": []                             # Whitelist of library GUIDs (from /api/emby/libraries.key); empty = all
         },
 
         "progress": {
-            "libraries": [],                            # whitelist for resumable items; empty = all
+            "libraries": [],                            # Whitelist for resumable items; empty = all
         },
 
         # Ratings settings
         "ratings": {
-            "ratings_query_limit": 2000,                # ratings query limit, default 2000
-            "libraries": []                             # whitelist of library GUIDs; empty = all
+            "ratings_query_limit": 2000,                # Ratings query limit, default 2000
+            "libraries": []                             # Whitelist of library GUIDs; empty = all
         },
     },
 
     "silo": {
-        "server_url": "",
-        "verify_ssl": False,
-        "access_token": "",
-        "refresh_token": "",
-        "expires_at": 0,
-        "profile_id": "",
-        "profile_name": "",
+        "server_url": "",                               # http(s)://host:port (required)
+        "verify_ssl": False,                            # Verify TLS certificates
+        "access_token": "",                             # Silo access token (saved after auth)
+        "refresh_token": "",                            # Silo refresh token (saved after auth)
+        "expires_at": 0,                                # Epoch when access_token expires
+        "profile_id": "",                               # Selected profile id
+        "profile_name": "",                             # Selected profile name
     },
 
     "tofa": {
-        "server_url": "",
-        "verify_ssl": False,
-        "access_token": "",
-        "refresh_token": "",
-        "expires_at": 0,
-        "profile_id": "",
-        "profile_name": "",
+        "server_url": "",                               # http(s)://host:port (required)
+        "verify_ssl": False,                            # Verify TLS certificates
+        "access_token": "",                             # Tofa access token (saved after auth)
+        "refresh_token": "",                            # Tofa refresh token (saved after auth)
+        "expires_at": 0,                                # Epoch when access_token expires
+        "profile_id": "",                               # Selected profile id
+        "profile_name": "",                             # Selected profile name
     },
 
     "kodi": {
@@ -818,7 +818,7 @@ DEFAULT_CFG: dict[str, Any] = {
 
         # Optional high-level two-way defaults (pairs always remain the source of truth for mode):
         "bidirectional": {
-            "enabled": False,
+            "enabled": False,                           # Placeholder default; pairs decide per connection
             "mode": "two-way",                          # Placeholder default; pairs decide final mode per connection
             "source_of_truth": "",                      # Optional: pick one side as tie-breaker if you enforce strict authority
         },
@@ -838,7 +838,7 @@ DEFAULT_CFG: dict[str, Any] = {
     "runtime": {
         "debug": False,                                 # Extra verbose logging (debug level)
         "debug_http": False,                            # Extra verbose HTTP logging (uvicorn access log)
-        "debug_mods": False,                            # Extra verbode MODS logging for Synchronization Providers
+        "debug_mods": False,                            # Extra verbose MODS logging for Synchronization Providers
         "state_dir": "",                                # Optional override for state dir (defaults to CONFIG/state)  - this will break container setups!
         "telemetry": {"enabled": True},                 # Usage stats
         "max_profiles_per_provider": 10,                # Total profiles per provider incl. default (1-100)
@@ -888,11 +888,11 @@ DEFAULT_CFG: dict[str, Any] = {
     },
 
     "assistant": {
-        "enabled": False,
-        "base_url": "",
-        "api_key": "",
-        "model": "",
-        "wiki_help": True,
+        "enabled": False,                               # Enable the assistant
+        "base_url": "",                                 # API base URL of the model provider
+        "api_key": "",                                  # API key of the model provider
+        "model": "",                                    # Model name
+        "wiki_help": True,                              # Use the CrossWatch wiki for answers
     },
 
     # --- Scrobble ------------------------------------------------------------
@@ -908,14 +908,15 @@ DEFAULT_CFG: dict[str, Any] = {
             "routes": [],                               # Route-based config
             "plex_simkl_ratings": False,                # Watch mode: forward Plex ratings to SIMKL
             "plex_trakt_ratings": False,                # Watch mode: forward Plex ratings to Trakt
-            "plex_wetrakr_ratings": False,
-            "plex_anilist_ratings": False,
-            "plex_kitsu_ratings": False,
-            "plex_myanimelist_ratings": False,
-            "plex_mdblist_ratings": False,              # Watch mode: forward Plex ratings to MDblist
+            "plex_wetrakr_ratings": False,              # Watch mode: forward Plex ratings to WeTrakr
+            "plex_movieparadise_ratings": False,        # Watch mode: forward Plex ratings to Movie Paradise
+            "plex_anilist_ratings": False,              # Watch mode: forward Plex ratings to AniList
+            "plex_kitsu_ratings": False,                # Watch mode: forward Plex ratings to Kitsu
+            "plex_myanimelist_ratings": False,          # Watch mode: forward Plex ratings to MyAnimeList
+            "plex_mdblist_ratings": False,              # Watch mode: forward Plex ratings to MDBList
             "plex_flicklist_ratings": False,            # Watch mode: forward Plex ratings to FlickList
             "plex_scrob_ratings": False,                # Watch mode: forward Plex ratings to Scrob
-            "plex_silo_ratings": False,
+            "plex_silo_ratings": False,                 # Watch mode: forward Plex ratings to Silo
             "pause_debounce_seconds": 5,                # Ignore micro-pauses just after start
             "suppress_start_at": 99,                    # Kill near-end "start" flaps (credits)
             "filters": {
@@ -932,10 +933,10 @@ DEFAULT_CFG: dict[str, Any] = {
             "suppress_start_at": 99,                    # Suppress near-end "start" flaps (credits)
             "suppress_autoplay_seconds": 15,            # Plex autoplay when set on 10 sec (increase a few sec)
             "probe_session_progress": True,             # Call GET /status/sessions on your Plex server and match the item by ratingKey/sessionKey
-            "plex_trakt_ratings": False,                # Watch mode: forward Plex ratings to Trakt
-            "plex_flicklist_ratings": False,            # Watch mode: forward Plex ratings to FlickList
-            "plex_scrob_ratings": False,                # Watch mode: forward Plex ratings to Scrob
-            "plex_silo_ratings": False,
+            "plex_trakt_ratings": False,                # Webhook mode: forward Plex ratings to Trakt
+            "plex_flicklist_ratings": False,            # Webhook mode: forward Plex ratings to FlickList
+            "plex_scrob_ratings": False,                # Webhook mode: forward Plex ratings to Scrob
+            "plex_silo_ratings": False,                 # Webhook mode: forward Plex ratings to Silo
             # Plex-only filters
             "filters_plex": {
                 "username_whitelist": [],               # Restrict accepted Account.title values (empty = allow all)
@@ -945,7 +946,7 @@ DEFAULT_CFG: dict[str, Any] = {
             }
         },
 
-        # Scrobble progress policy shared by Trakt, SIMKL, and MDBList
+        # Scrobble progress policy shared by all scrobble destinations
         "trakt": {
             "progress_step": 25,                        # Coalesce start/progress updates in % steps
             "watched_at": 90,                           # Watched threshold for local completion/statistics/watchlist removal
@@ -962,10 +963,10 @@ DEFAULT_CFG: dict[str, Any] = {
         "daily_time": "03:30",                          # When mode=daily_time, run at this time (HH:MM, 24h)
         "custom_interval_minutes": 60,                  # When mode=custom_interval, run every N minutes (minimum 15)
         "jitter_seconds": 300,                          # Random delay added to each scheduled run so installs do not all fire at once
-        "webhooks": dict(DEFAULT_SCHEDULER_WEBHOOKS),    # Optional outbound scheduler lifecycle callbacks
+        "webhooks": dict(DEFAULT_SCHEDULER_WEBHOOKS),   # Optional outbound scheduler lifecycle callbacks
         "advanced": {
             "enabled": False,                           # Advanced scheduler master toggle
-            "jobs": [],
+            "jobs": [],                                 # Advanced scheduler jobs
         },
     },
 
@@ -998,29 +999,29 @@ DEFAULT_CFG: dict[str, Any] = {
 
     # --- Local UI Authentication --------------------------------------------
     "app_auth": {
-        "enabled": False,
-        "username": "",
-        "reset_required": False,
-        "remember_session_enabled": False,
-        "remember_session_days": 30,
+        "enabled": False,                               # Require a login for the UI
+        "username": "",                                 # Administrator name
+        "reset_required": False,                        # True when the password must be set again
+        "remember_session_enabled": False,              # Offer to stay signed in
+        "remember_session_days": 30,                    # Days a remembered session stays valid
         "password": {
-            "scheme": "pbkdf2_sha256",
-            "iterations": 260000,
-            "salt": "",
-            "hash": "",
+            "scheme": "pbkdf2_sha256",                  # Password hash scheme
+            "iterations": 260000,                       # Password hash iterations
+            "salt": "",                                 # Password salt (generated)
+            "hash": "",                                 # Password hash, never the password itself
         },
         "session": {
-            "token_hash": "",
-            "expires_at": 0,
+            "token_hash": "",                           # Hash of the newest session token
+            "expires_at": 0,                            # Epoch when that session expires
         },
-        "sessions": [],
-        "api_tokens": [],
-        "last_login_at": 0,
-        "users": {},
+        "sessions": [],                                 # Signed in sessions
+        "api_tokens": [],                               # API tokens
+        "last_login_at": 0,                             # Epoch of the last login
+        "users": {},                                    # Managed users
     },
 
     # --- Pairs (UI-driven) ---------------------------------------------------
-    "pairs": [],
+    "pairs": [],                                        # Sync pairs, managed in the UI
 }
 
 

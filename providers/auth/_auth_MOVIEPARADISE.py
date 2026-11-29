@@ -14,6 +14,7 @@ from urllib3.exceptions import NewConnectionError
 
 from ._cleanup import cleanup_remote
 from ._auth_base import AuthManifest, AuthStatus
+from cw_platform import movieparadise_http as mp_http
 from cw_platform.app_version import user_agent as http_user_agent
 from cw_platform.config_base import load_config, save_config
 from cw_platform.provider_instances import ensure_instance_block, normalize_instance_id, resolve_provider_block
@@ -617,28 +618,41 @@ def request_with_auth(
     timeout: float = HTTP_TIMEOUT,
     max_retries: int = 3,
     request_func: Any = None,
+    background: bool = False,
     **kwargs: Any,
 ) -> requests.Response:
     from providers.sync._mod_common import request_with_retries
 
     call = request_func or request_with_retries
-    req_kwargs = merge_auth_kwargs(cfg, instance_id=instance_id, kwargs=kwargs)
-    resp = call(session, method, url, timeout=timeout, max_retries=max_retries, **req_kwargs)
-    if getattr(resp, "status_code", None) != 401:
-        return resp
+    key = mp_http.account_key(provider_block(cfg, instance_id), instance_id)
 
-    used = str((req_kwargs.get("headers") or {}).get("Authorization") or "").removeprefix("Bearer ").strip()
-    latest = _load_full_cfg()
-    current = str(provider_block(latest, instance_id).get("access_token") or "").strip()
-    if used and current and current != used:
-        req_kwargs = merge_auth_kwargs(latest, instance_id=instance_id, kwargs=kwargs, refresh=False)
-        return call(session, method, url, timeout=timeout, max_retries=max_retries, **req_kwargs)
+    def send(req_kwargs: dict[str, Any]) -> requests.Response:
+        mp_http.before_request(key, background=background)
+        response = call(session, method, url, timeout=timeout, max_retries=max_retries, **req_kwargs)
+        mp_http.record_response(key, getattr(response, "status_code", 0), getattr(response, "headers", None))
+        return response
 
-    res = refresh_token(dict(cfg or {}), instance_id=instance_id, force=True, rejected_token=used or None)
-    if not res.get("ok"):
-        return resp
-    req_kwargs = merge_auth_kwargs(_load_full_cfg(), instance_id=instance_id, kwargs=kwargs, refresh=False)
-    return call(session, method, url, timeout=timeout, max_retries=max_retries, **req_kwargs)
+    def run() -> requests.Response:
+        req_kwargs = merge_auth_kwargs(cfg, instance_id=instance_id, kwargs=kwargs)
+        resp = send(req_kwargs)
+        if getattr(resp, "status_code", None) != 401:
+            return resp
+
+        used = str((req_kwargs.get("headers") or {}).get("Authorization") or "").removeprefix("Bearer ").strip()
+        latest = _load_full_cfg()
+        current = str(provider_block(latest, instance_id).get("access_token") or "").strip()
+        if used and current and current != used:
+            return send(merge_auth_kwargs(latest, instance_id=instance_id, kwargs=kwargs, refresh=False))
+
+        res = refresh_token(dict(cfg or {}), instance_id=instance_id, force=True, rejected_token=used or None)
+        if not res.get("ok"):
+            return resp
+        return send(merge_auth_kwargs(_load_full_cfg(), instance_id=instance_id, kwargs=kwargs, refresh=False))
+
+    if mp_http.is_write(method, url):
+        with mp_http.write_slot(key):
+            return run()
+    return run()
 
 
 class MovieParadiseAuth:

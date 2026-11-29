@@ -228,7 +228,7 @@ def test_wetrakr_group_waits_for_confirmed_stop(config_base, setup, live, monkey
     assert len(writes) == 1 and writes[0][0] == "/scrobble/stop" and writes[0][1]["progress"] == 100
 
 
-@pytest.mark.parametrize("provider", ["wetrakr", "simkl"])
+@pytest.mark.parametrize("provider", ["wetrakr", "movieparadise", "simkl"])
 def test_group_respects_provider_minimum_completion(config_base, setup, provider):
     cfg = target(config_base, setup, provider)
     cfg["scrobble"]["trakt"]["watched_at"] = 50
@@ -249,7 +249,7 @@ def test_other_sinks_do_not_accept_anilist_progress_reason(setup):
     assert not send_grouped(event(3), cfg, send)["ok"]
 
 
-@pytest.mark.parametrize("provider", ["myanimelist", "kitsu", "wetrakr", "plex", "jellyfin", "emby", "kodi"])
+@pytest.mark.parametrize("provider", ["myanimelist", "kitsu", "wetrakr", "movieparadise", "plex", "jellyfin", "emby", "kodi"])
 def test_group_uses_same_shared_threshold_as_destination(config_base, setup, provider):
     cfg = target(config_base, setup, provider)
     cfg["scrobble"][provider] = {"watched_at": 50}
@@ -262,7 +262,7 @@ def test_group_uses_same_shared_threshold_as_destination(config_base, setup, pro
     assert len(calls) == 1
 
 
-@pytest.mark.parametrize("provider", ["wetrakr", "simkl"])
+@pytest.mark.parametrize("provider", ["wetrakr", "movieparadise", "simkl"])
 @pytest.mark.parametrize("threshold", [float("nan"), float("inf")])
 def test_provider_minimum_does_not_hide_invalid_threshold(config_base, setup, provider, threshold):
     cfg = target(config_base, setup, provider)

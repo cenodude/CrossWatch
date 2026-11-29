@@ -115,7 +115,10 @@
       "awaitingQuota": "Awaiting updated quota",
       "callsLeft": "API calls left today: {{left}}",
       "callsLeftOf": "API calls left today: {{left}} / {{limit}}",
-      "resets": "Resets: {{time}}"
+      "resets": "Resets: {{time}}",
+      "changesLeftOf": "Changes left today: {{left}} / {{limit}}",
+      "firstSyncLeft": "First-sync allowance: {{left}} changes left",
+      "firstSyncHeld": "First-sync allowance held back by {{name}}"
     },
     "progress": {
       "title": "Sync status",
@@ -1692,7 +1695,7 @@
     "openRelease": "Open release",
     "motto": "Your media. Your data.[[br]]On your terms.",
     "coffee": "Buy me a coffee",
-    "lede": "[[strong]]CrossWatch (CW)[[/strong]] is a synchronization engine that acts as a bridge to keep your [[strong]]AniList, BingeBase, CW local tracker, Emby, FlickList, Floppy, Jellyfin, Kitsu, Kodi, MDBList, Nuvio, Plex, PublicMetaDB, PunchPlay, Scrob, Silo, SIMKL, Stremio, Tautulli, TMDb, Tofa, Tracearr, Trakt and WeTrakr[[/strong]] in sync.",
+    "lede": "[[strong]]CrossWatch (CW)[[/strong]] is a synchronization engine that acts as a bridge to keep your [[strong]]AniList, BingeBase, CW local tracker, Emby, FlickList, Floppy, Jellyfin, Kitsu, Kodi, MDBList, Movie Paradise, Nuvio, Plex, PublicMetaDB, PunchPlay, Scrob, Silo, SIMKL, Stremio, Tautulli, TMDb, Tofa, Tracearr, Trakt and WeTrakr[[/strong]] in sync.",
     "beta": "[[strong]]Please note:[[/strong]] this software is still beta/experimental and may behave unpredictably. Make sure you have solid, tested backups before using it.",
     "syncProviders": "Synchronization Providers",
     "disclaimerCredits": "Disclaimer & credits",

@@ -70,6 +70,7 @@ _DEF_WEBHOOK: dict[str, Any] = {
     "plex_scrob_ratings": False,
     "plex_silo_ratings": False,
     "plex_wetrakr_ratings": False,
+    "plex_movieparadise_ratings": False,
     "plex_anilist_ratings": False,
     "plex_kitsu_ratings": False,
     "plex_myanimelist_ratings": False,
@@ -218,6 +219,7 @@ def _ensure_scrobble(cfg: dict[str, Any], *, persist: bool = True) -> dict[str, 
         "plex_scrob_ratings",
         "plex_silo_ratings",
         "plex_wetrakr_ratings",
+        "plex_movieparadise_ratings",
         "plex_anilist_ratings",
         "plex_kitsu_ratings",
         "plex_myanimelist_ratings",
@@ -1137,6 +1139,7 @@ def process_webhook(
     enable_flicklist_ratings = bool(wh.get("plex_flicklist_ratings", False)) and "flicklist" in selected_rating_sinks
     enable_scrob_ratings = bool(wh.get("plex_scrob_ratings", False)) and "scrob" in selected_rating_sinks
     enable_wetrakr_ratings = bool(wh.get("plex_wetrakr_ratings", False)) and "wetrakr" in selected_rating_sinks
+    enable_movieparadise_ratings = bool(wh.get("plex_movieparadise_ratings", False)) and "movieparadise" in selected_rating_sinks
     enable_anilist_ratings = bool(wh.get("plex_anilist_ratings", False)) and "anilist" in selected_rating_sinks
     enable_kitsu_ratings = bool(wh.get("plex_kitsu_ratings", False)) and "kitsu" in selected_rating_sinks
     enable_myanimelist_ratings = bool(wh.get("plex_myanimelist_ratings", False)) and "myanimelist" in selected_rating_sinks
@@ -1222,7 +1225,7 @@ def process_webhook(
     _emit(logger, f"ids resolved: {media_name_dbg} -> {_describe_ids((show_ids or epi_ids) or all_ids)}", "DEBUG")
 
     if event == "media.rate":
-        if not (enable_trakt_ratings or enable_simkl_ratings or enable_mdblist_ratings or enable_crosswatch_ratings or enable_floppy_ratings or enable_punchplay_ratings or enable_flicklist_ratings or enable_scrob_ratings or enable_wetrakr_ratings or enable_anilist_ratings or enable_kitsu_ratings or enable_myanimelist_ratings or enable_silo_ratings):
+        if not (enable_trakt_ratings or enable_simkl_ratings or enable_mdblist_ratings or enable_crosswatch_ratings or enable_floppy_ratings or enable_punchplay_ratings or enable_flicklist_ratings or enable_scrob_ratings or enable_wetrakr_ratings or enable_movieparadise_ratings or enable_anilist_ratings or enable_kitsu_ratings or enable_myanimelist_ratings or enable_silo_ratings):
             _emit(logger, "rating forwarding disabled", "DEBUG")
             return {"ok": True, "ignored": True}
 
@@ -1320,6 +1323,7 @@ def process_webhook(
                 ("flicklist", enable_flicklist_ratings),
                 ("scrob", enable_scrob_ratings),
                 ("wetrakr", enable_wetrakr_ratings),
+                ("movieparadise", enable_movieparadise_ratings),
                 ("kitsu", enable_kitsu_ratings),
                 ("myanimelist", enable_myanimelist_ratings),
                 ("silo", enable_silo_ratings),
