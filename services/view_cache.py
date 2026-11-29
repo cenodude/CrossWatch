@@ -18,7 +18,12 @@ from fastapi.responses import JSONResponse
 
 STRICT_READ = ContextVar("view_cache_strict_read", default=False)
 _LOG = logging.getLogger("crosswatch.views")
-_RETENTION = 24 * 60 * 60
+_RETENTION = 7 * 24 * 60 * 60
+_RECHECK = 300
+_WATCH_INTERVAL = 30
+_WATCH_QUIET = 60
+_WATCH_FAILURE_PAUSE = 600
+_MAX_WATCHED = 16
 _MAX_BODY = 2 * 1024 * 1024
 _MAX_ENTRIES = 64
 _MAX_PENDING = 32
@@ -46,6 +51,9 @@ class ViewCache:
         self.pool: ThreadPoolExecutor | None = None
         self.stopped = False
         self.directories: set[Path] = set()
+        self.watched: OrderedDict[str, dict[str, Any]] = OrderedDict()
+        self.watcher: threading.Thread | None = None
+        self.halt = threading.Event()
 
     def _trim(self) -> None:
         size = sum(entry.get("bytes", len(entry["body"]) * 2) for entry in self.entries.values())
@@ -53,8 +61,10 @@ class ViewCache:
             _, old = self.entries.popitem(last=False)
             size -= old.get("bytes", len(old["body"]) * 2)
 
-    def get(self, base: Path, scope: Any, query: Any, revision: Callable[[], Any], build: Callable[[], Any], *, retry: bool = False) -> JSONResponse:
+    def get(self, base: Path, scope: Any, query: Any, revision: Callable[[], Any], build: Callable[[], Any], *, retry: bool = False,
+            max_age: float | None = None, reload: Callable[[], Any] | None = None, watch: bool = False) -> JSONResponse:
         key = digest((str(Path(base).resolve()), scope, query))
+        max_age = max_age or _RECHECK
         directory = Path(base) / ".cw_cache" / "views"
         path = directory / f"{key}.json"
         now = time.time()
@@ -79,13 +89,16 @@ class ViewCache:
                 self.failures.pop(key, None)
                 if entry:
                     entry["checked"] = 0.0
+                    entry["stale"] = True
             failed = self.failures.get(key, 0) > now - 30
             needs_check = entry is None or now - entry.get("checked", 0) >= 5
             if needs_check and key not in self.pending and not failed and not self.stopped and len(self.pending) < _MAX_PENDING:
                 if self.pool is None:
                     self.pool = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="view-refresh")
                 self.pending[key] = self.generation
-                self.pool.submit(self._refresh, key, path, revision, build, self.generation)
+                self.pool.submit(self._refresh, key, path, revision, build, self.generation, max_age, query, reload)
+            if watch and reload is not None and not self.stopped:
+                self._watch(key, query, path, revision, build, max_age, reload)
             pending = key in self.pending or (needs_check and not failed and not self.stopped)
             if entry:
                 self.entries.move_to_end(key)
@@ -103,19 +116,44 @@ class ViewCache:
             }
         return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
-    def _refresh(self, key: str, path: Path, revision: Callable[[], Any], build: Callable[[], Any], generation: int) -> None:
+    def _reloaded(self, key: str, query: Any, reload: Callable[[], Any] | None) -> Any:
+        if reload is None:
+            return None
+        token = STRICT_READ.set(False)
+        try:
+            fresh = reload()
+        finally:
+            STRICT_READ.reset(token)
+        if fresh is None or digest((str(Path(fresh[0]).resolve()), fresh[1], query)) != key:
+            return None
+        return fresh
+
+    def _refresh(self, key: str, path: Path, revision: Callable[[], Any], build: Callable[[], Any], generation: int, max_age: float = _RECHECK,
+                 query: Any = None, reload: Callable[[], Any] | None = None) -> None:
         token = STRICT_READ.set(True)
         try:
             with self.lock:
                 if generation != self.generation or self.stopped:
                     return
-            before = digest(revision())
+            try:
+                before = digest(revision())
+            except ViewSuperseded:
+                fresh = self._reloaded(key, query, reload)
+                if fresh is None:
+                    raise
+                revision = fresh[2]
+                before = digest(revision())
+                with self.lock:
+                    if key in self.watched:
+                        self.watched[key]["revision"] = revision
             with self.lock:
                 previous = self.entries.get(key)
-            if previous and previous["revision"] == before and time.time() - previous["generated"] < 300:
+            limit = _RECHECK if previous and previous.get("stale") else max_age
+            if previous and previous["revision"] == before and time.time() - previous["generated"] < limit:
                 with self.lock:
                     if generation == self.generation and self.entries.get(key) is previous:
                         previous["checked"] = time.time()
+                        previous.pop("stale", None)
                 return
             result = build()
             if isinstance(result, JSONResponse):
@@ -127,9 +165,17 @@ class ViewCache:
             body = json.dumps(result, separators=(",", ":"), ensure_ascii=False)
             if len(body.encode()) > _MAX_BODY:
                 raise RuntimeError("view_snapshot_too_large")
-            if digest(revision()) != before:
-                return
-            entry = {"schema": 1, "revision": before, "body": body, "bytes": len(body.encode()), "version": digest(result), "generated": time.time(), "checked": time.time()}
+            try:
+                current = digest(revision()) == before
+            except ViewSuperseded:
+                fresh = self._reloaded(key, query, reload)
+                if fresh is None:
+                    raise
+                current = False
+                with self.lock:
+                    if key in self.watched:
+                        self.watched[key]["revision"] = fresh[2]
+            entry = {"schema": 1, "revision": before, "body": body, "bytes": len(body.encode()), "version": digest(result), "generated": time.time(), "checked": time.time() if current else 0.0}
             with self.lock:
                 if generation != self.generation or self.stopped:
                     return
@@ -140,7 +186,7 @@ class ViewCache:
             with self.publication:
                 with self.lock:
                     publish = generation == self.generation and not self.stopped
-                if publish:
+                if publish and current:
                     self._persist(path, entry)
         except ViewSuperseded:
             with self.lock:
@@ -163,6 +209,7 @@ class ViewCache:
         with self.lock:
             for entry in self.entries.values():
                 entry["checked"] = 0.0
+                entry["stale"] = True
             self.failures.clear()
 
     def invalidate(self, base: Path | None = None) -> None:
@@ -174,6 +221,7 @@ class ViewCache:
                 self.invalidated_at = time.time()
                 self.entries.clear()
                 self.failures.clear()
+                self.watched.clear()
                 directories = tuple(self.directories)
             for directory in directories:
                 for path in directory.glob("*.json"):
@@ -194,18 +242,122 @@ class ViewCache:
         except OSError:
             _LOG.warning("Could not persist page snapshot", exc_info=True)
 
+    def _watch(self, key: str, query: Any, path: Path, revision: Callable[[], Any], build: Callable[[], Any], max_age: float, reload: Callable[[], Any]) -> None:
+        item = self.watched.get(key) or {"observed": None, "changed": 0.0}
+        item.update(query=query, path=path, revision=revision, build=build, max_age=max_age, reload=reload, seen=time.time())
+        self.watched[key] = item
+        self.watched.move_to_end(key)
+        while len(self.watched) > _MAX_WATCHED:
+            self.watched.popitem(last=False)
+        if self.watcher is None or not self.watcher.is_alive():
+            self.halt.clear()
+            self.watcher = threading.Thread(target=self._watch_loop, name="view-watch", daemon=True)
+            self.watcher.start()
+
+    def _watch_loop(self) -> None:
+        while not self.halt.wait(_WATCH_INTERVAL):
+            with self.lock:
+                if self.stopped or self.watcher is not threading.current_thread():
+                    return
+                now = time.time()
+                for key in [key for key, item in self.watched.items() if now - item["seen"] >= _RETENTION]:
+                    self.watched.pop(key, None)
+                if not self.watched:
+                    self.watcher = None
+                    return
+                items = list(self.watched.items())
+            for key, item in items:
+                if self.halt.is_set():
+                    return
+                try:
+                    self._check_watched(key, item)
+                except Exception:
+                    _LOG.debug("Page watch check failed", exc_info=True)
+
+    def _check_watched(self, key: str, item: dict[str, Any]) -> None:
+        token = STRICT_READ.set(True)
+        try:
+            current = digest(item["revision"]())
+        except ViewSuperseded:
+            current = None
+        finally:
+            STRICT_READ.reset(token)
+        if current is None:
+            self._revalidate(key, item)
+            return
+        saved = None if key in self.entries else self._saved_revision(item)
+        now = time.time()
+        with self.lock:
+            entry = self.entries.get(key)
+            stored = entry["revision"] if entry is not None else saved
+            if stored == current:
+                item["observed"] = current
+                return
+            if item["observed"] != current:
+                item["observed"] = current
+                item["changed"] = now
+                return
+            if now - item["changed"] < _WATCH_QUIET or key in self.pending or self.stopped or len(self.pending) >= _MAX_PENDING:
+                return
+            if self.failures.get(key, 0) > now - _WATCH_FAILURE_PAUSE or key not in self.watched:
+                return
+        if not self._revalidate(key, item):
+            return
+        with self.lock:
+            if key in self.pending or self.stopped or key not in self.watched:
+                return
+            if self.pool is None:
+                self.pool = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="view-refresh")
+            self.pending[key] = self.generation
+            self.pool.submit(self._refresh, key, item["path"], item["revision"], item["build"], self.generation, item["max_age"], item["query"], item["reload"])
+
+    def _revalidate(self, key: str, item: dict[str, Any]) -> bool:
+        fresh = self._reloaded(key, item["query"], item["reload"])
+        with self.lock:
+            if fresh is None:
+                self.watched.pop(key, None)
+                return False
+            item["revision"] = fresh[2]
+            return True
+
+    def _saved_revision(self, item: dict[str, Any]) -> str | None:
+        path = item["path"]
+        try:
+            stat = path.stat()
+        except OSError:
+            return None
+        stamp = (stat.st_mtime_ns, stat.st_size)
+        cached = item.get("saved")
+        if not cached or cached[0] != stamp:
+            revision, generated = None, 0.0
+            if stat.st_size <= 3 * _MAX_BODY:
+                try:
+                    saved = json.loads(path.read_text("utf-8"))
+                except (OSError, ValueError):
+                    saved = None
+                if isinstance(saved, dict) and saved.get("schema") == 1 and isinstance(saved.get("revision"), str) and isinstance(saved.get("generated"), (int, float)):
+                    revision, generated = saved["revision"], float(saved["generated"])
+            cached = item["saved"] = (stamp, revision, generated)
+        _, revision, generated = cached
+        if revision is None or generated <= self.invalidated_at or time.time() - generated >= _RETENTION:
+            return None
+        return revision
+
     def stop(self) -> None:
         with self.lock:
             self.stopped = True
             self.generation += 1
             self.pending.clear()
             pool, self.pool = self.pool, None
+            self.halt.set()
+            self.watcher = None
         if pool:
             pool.shutdown(wait=False, cancel_futures=True)
 
     def start(self) -> None:
         with self.lock:
             self.stopped = False
+            self.halt.clear()
 
 
 CACHE = ViewCache()

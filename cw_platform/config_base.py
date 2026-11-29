@@ -3347,6 +3347,8 @@ def _save_config_locked(cfg: dict[str, Any]) -> None:
         pass
 
     final_data = _order_config_for_write(cast(dict[str, Any], _encrypt_secret_tree_stable(data, prev_raw)))
+    if json.dumps(final_data, ensure_ascii=False) == json.dumps(prev_raw, ensure_ascii=False):
+        return
     _write_json_atomic(_cfg_file(), final_data)
 
 
