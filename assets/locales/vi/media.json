@@ -2489,7 +2489,7 @@
     },
     "cloudList": "Danh sách đám mây",
     "pasteLink": "Dán liên kết danh sách",
-    "needsProvider": "Danh sách phát cần ít nhất một dịch vụ tương thích (Plex, Trakt, MDBList, Jellyfin, Emby, Silo, PublicMetaDB, SIMKL, TMDb, FlickList, Movie Paradise, Tofa hoặc CrossWatch). Hãy cấu hình một dịch vụ trong Kết nối để bật điểm cuối và ánh xạ danh sách phát.",
+    "needsProvider": "Danh sách phát cần ít nhất một dịch vụ tương thích. Hãy cấu hình một dịch vụ trong Kết nối để bật điểm cuối và ánh xạ danh sách phát.",
     "openConnections": "Mở Kết nối",
     "status": {
       "noRuns": "Chưa chạy lần nào",

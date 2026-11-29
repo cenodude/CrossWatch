@@ -2489,7 +2489,7 @@
     },
     "cloudList": "Cloud list",
     "pasteLink": "Paste a list link",
-    "needsProvider": "Playlists need at least one compatible provider (Plex, Trakt, MDBList, Jellyfin, Emby, Silo, PublicMetaDB, SIMKL, TMDb, FlickList, Movie Paradise, Tofa or CrossWatch). Configure one in Connections to enable playlist endpoints and mappings.",
+    "needsProvider": "Playlists need at least one compatible provider. Configure one in Connections to enable playlist endpoints and mappings.",
     "openConnections": "Open Connections",
     "status": {
       "noRuns": "No runs",
