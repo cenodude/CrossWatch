@@ -1081,6 +1081,65 @@ def test_history_rejects_missing_watched_at(monkeypatch: pytest.MonkeyPatch) -> 
     assert res["unresolved_keys"] == ["tmdb:550"]
 
 
+def test_history_writes_unknown_watch_dates(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cw_platform.history_dates import unknown_watch
+    from providers.sync.punchplay import _history as hi
+
+    http = FakeHTTP([_Resp(200, {"results": [
+        {"index": 0, "status": "inserted", "resolved_tmdb_id": 389},
+        {"index": 1, "status": "inserted", "resolved_tmdb_id": 60625},
+    ]})])
+    _patch(monkeypatch, hi, http)
+
+    res = hi.add(Adapter(), [
+        unknown_watch({"type": "movie", "ids": {"tmdb": "389"}, "title": "12 Angry Men"}),
+        unknown_watch({"type": "episode", "show_ids": {"tmdb": "60625"}, "season": 1, "episode": 1}),
+    ])
+
+    sent = http.calls[0]["json"]["items"]
+    assert [row["date_unknown"] for row in sent] == [True, True]
+    assert all("watched_at" not in row for row in sent)
+    assert sent[0]["client_item_id"] == "cw:history:tmdb:389:unknown"
+    assert sorted(res["confirmed_keys"]) == ["tmdb:389", "tmdb:60625#s01e01"]
+
+
+def test_history_index_reads_unknown_watch_dates(monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.punchplay import _history as hi
+
+    http = FakeHTTP([_Resp(200, {"items": [
+        {"id": 5, "type": "movie", "tmdbId": 389, "title": "12 Angry Men", "watchedAt": "2026-11-18T20:49:00.597Z", "dateUnknown": True},
+        {"id": 6, "type": "movie", "tmdbId": 550, "title": "Fight Club", "watchedAt": "1970-01-01T00:00:00.000Z", "dateUnknown": True},
+        {"id": 7, "type": "movie", "tmdbId": 550, "title": "Fight Club", "watchedAt": "2024-03-10T20:00:00.000Z", "dateUnknown": False},
+    ], "hasMore": False, "nextAfter": None})])
+    _patch(monkeypatch, hi, http)
+
+    idx = hi.build_index(Adapter())
+
+    undated = idx["tmdb:389"]
+    assert "watched_at" not in undated
+    assert undated["watched"] is True and undated["_cw_watched_state"] is True
+    assert idx["tmdb:550"]["watched_at"] == "2024-03-10T20:00:00.000Z"
+    assert sorted(idx["tmdb:550"]["_punchplay_history_ids"]) == ["6", "7"]
+
+
+def test_history_rewatch_mode_keeps_unknown_watch_dates_apart(monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.punchplay import _history as hi
+
+    http = FakeHTTP([_Resp(200, {"items": [
+        {"id": 6, "type": "movie", "tmdbId": 550, "title": "Fight Club", "watchedAt": "1970-01-01T00:00:00.000Z", "dateUnknown": True},
+        {"id": 8, "type": "movie", "tmdbId": 550, "title": "Fight Club", "watchedAt": "1970-01-01T00:00:00.000Z", "dateUnknown": True},
+        {"id": 7, "type": "movie", "tmdbId": 550, "title": "Fight Club", "watchedAt": "2024-03-10T20:00:00.000Z", "dateUnknown": False},
+    ], "hasMore": False, "nextAfter": None})])
+    _patch(monkeypatch, hi, http)
+    adapter = Adapter()
+    adapter.config["_cw_history_rewatches"] = True
+
+    idx = hi.build_index(adapter)
+
+    assert len(idx) == 3
+    assert sum(1 for entry in idx.values() if entry.get("_cw_watched_state") is True and "watched_at" not in entry) == 2
+
+
 def test_history_index_collects_entry_ids_for_rewatches(monkeypatch: pytest.MonkeyPatch) -> None:
     from providers.sync.punchplay import _history as hi
 

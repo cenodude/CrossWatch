@@ -8,6 +8,7 @@ from typing import Any, Iterable, Mapping
 
 from cw_platform.run_control import raise_if_cancelled
 
+from cw_platform.history_dates import is_unknown_watch, unknown_watch
 from cw_platform.history_events import history_sync_key, minimal_history_item
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 
@@ -120,8 +121,9 @@ def _row_to_minimal(row: Mapping[str, Any]) -> dict[str, Any] | None:
     else:
         typ = "movie"
 
-    watched = iso_z(_pick(data, "watched_at", "watchedAt"))
-    if not watched:
+    undated = _pick(data, "dateUnknown", "date_unknown") is True
+    watched = None if undated else iso_z(_pick(data, "watched_at", "watchedAt"))
+    if not watched and not undated:
         return None
 
     if typ == "episode":
@@ -158,7 +160,10 @@ def _row_to_minimal(row: Mapping[str, Any]) -> dict[str, Any] | None:
         if year:
             out["year"] = year
 
-    out["watched_at"] = watched
+    if undated:
+        out = unknown_watch(out)
+    else:
+        out["watched_at"] = watched
     entry_id = _as_int(_pick(data, "id", "history_id", "historyId", "watch_history_id", "watchHistoryId"))
     if entry_id:
         out[HISTORY_ID_FIELD] = [str(entry_id)]
@@ -274,12 +279,16 @@ def _payload_for(adapter: Any, item: Mapping[str, Any]) -> tuple[dict[str, Any],
     if not has_write_id(payload):
         return None
 
-    watched = not_future(iso_z(item.get("watched_at")))
-    if not watched:
+    undated = is_unknown_watch(item)
+    watched = None if undated else not_future(iso_z(item.get("watched_at")))
+    if not watched and not undated:
         return None
 
     payload["kind"] = "episode" if is_episode else "movie"
-    payload["watched_at"] = watched
+    if undated:
+        payload["date_unknown"] = True
+    else:
+        payload["watched_at"] = watched
 
     if is_episode:
         season = _as_int(item.get("season"))
@@ -306,7 +315,7 @@ def _payload_for(adapter: Any, item: Mapping[str, Any]) -> tuple[dict[str, Any],
     if runtime and runtime > 0:
         payload["runtime_minutes"] = runtime
 
-    payload["client_item_id"] = client_item_id("cw", "history", key, watched)
+    payload["client_item_id"] = client_item_id("cw", "history", key, watched or "unknown")
     return payload, key
 
 

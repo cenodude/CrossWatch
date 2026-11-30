@@ -1239,8 +1239,9 @@
       const rows = day.rows.map((group) => {
         const lead = group.items[0];
         const many = group.items.length > 1;
-        const selected = state.ref && (group.kind === "show" ? state.ref.show === group.key : state.ref.key === lead.key);
-        const ref = group.kind === "show" ? `data-trk-ref-show="${esc(group.key)}"` : `data-trk-ref-key="${esc(lead.key)}"`;
+        const byShow = group.kind === "show" && many;
+        const selected = state.ref && (byShow ? state.ref.show === group.key : state.ref.key === lead.key);
+        const ref = byShow ? `data-trk-ref-show="${esc(group.key)}"` : `data-trk-ref-key="${esc(lead.key)}"`;
         const flagged = group.items.find((i) => checkInfo(i).state === "attention");
         const inline = group.kind === "show"
           ? `<span class="trk-ep">${esc(episodeSummary(group.items))}</span>${many ? `<span class="trk-inline-sub">${esc(plural(group.items.length, "episode", "episodes"))}</span>` : ""}`

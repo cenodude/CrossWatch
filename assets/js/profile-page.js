@@ -185,10 +185,14 @@
     const issueSignature = JSON.stringify(unique);
     if (issues.dataset.signature !== issueSignature) {
       issues.dataset.signature = issueSignature;
-      issues.hidden = !unique.length;
-      issues.querySelector("summary").textContent = unique.some(error => !error.provider) ? T("profile.refresh.savedData") : T("profile.refresh.providersFailed", { count: unique.length });
-      issues.querySelector("div").textContent = unique.map(error => [error.instance_label || error.provider_label || error.provider, error.message || T("profile.refresh.failed")].filter(Boolean).join(": ")).join("\n");
-      if (!unique.length) issues.open = false;
+      const failed = unique.filter(error => error.provider);
+      const notice = $("#profile-hub-notice");
+      notice.hidden = failed.length === unique.length;
+      notice.textContent = notice.hidden ? "" : T("profile.refresh.savedData");
+      issues.hidden = !failed.length;
+      issues.querySelector("summary").textContent = T("profile.refresh.providersFailed", { count: failed.length });
+      issues.querySelector("div").textContent = failed.map(error => [error.instance_label || error.provider_label || error.provider, error.message || T("profile.refresh.failed")].filter(Boolean).join(": ")).join("\n");
+      if (!failed.length) issues.open = false;
     }
   }
 
@@ -520,6 +524,16 @@
     const s = sRaw === undefined ? -1 : Number(sRaw);
     const e = Number(item?.episode || item?.episode_number || item?.episode?.episode_number || 0);
     return s >= 0 && e ? `S${String(s).padStart(2, "0")}E${String(e).padStart(2, "0")}` : "";
+  };
+  const detailView = (item) => {
+    const type = String(item?.type || item?.media_type || "").toLowerCase();
+    const nested = objectOf(item?.episode);
+    const season = Number(item?.season ?? item?.season_number ?? nested.season_number ?? nested.season);
+    if (!Number.isInteger(season) || season < 0) return null;
+    if (type === "season") return { season };
+    if (!/^(episode|anime_episode)$/.test(type)) return null;
+    const episode = Number(item?.episode_number ?? nested.episode_number ?? nested.number ?? (typeof item?.episode === "object" ? NaN : item?.episode));
+    return Number.isInteger(episode) && episode >= 1 ? { season, episode } : null;
   };
   const poster = (item, size = "w342") => {
     const show = objectOf(item?.show || item?.series || item?.anime);
@@ -1155,6 +1169,7 @@
       poster_url: poster(item),
       backdrop_url: backdrop(item),
       episode_label: episodeOf(item),
+      detail_view: detailView(item) || item?.detail_view || null,
     };
   }
 
@@ -1313,7 +1328,7 @@
       if (current && modal?.canOpen?.(current)) {
         event?.preventDefault?.();
         event?.stopPropagation?.();
-        void modal.open(current);
+        void modal.open(current, { view: current.detail_view });
         return;
       }
       const open = window.CW?.WatchlistPreview?.openPreviewDrawer || window.openPreviewDrawer;
@@ -6101,7 +6116,7 @@
       const modal = window.CW?.ProfileMediaModal;
       if (item && modal?.canOpen?.(item)) {
         event?.preventDefault?.();
-        void modal.open(item);
+        void modal.open(item, { view: item.detail_view });
         return true;
       }
       const open = window.CW?.WatchlistPreview?.openPreviewDrawer || window.openPreviewDrawer;

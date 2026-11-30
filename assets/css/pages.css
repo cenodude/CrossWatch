@@ -1806,10 +1806,10 @@ body.cw-profile-page .cw-profile-last{display:block;text-align:right;width:auto;
 .cw-hub-summary-tools{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4px;padding:8px 12px;min-width:152px;position:relative}
 .cw-hub-summary-tools>.cw-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:4px 8px}
 #profile-hub-freshness{white-space:nowrap}
-#profile-hub-issues{max-width:100%;font-size:11px}
+#profile-hub-issues,#profile-hub-notice{max-width:100%;font-size:11px}
 #profile-hub-issues summary{cursor:pointer;max-width:220px}
 #profile-hub-issues>div{width:220px;max-width:100%;padding:12px;margin-top:6px;white-space:pre-line;overflow-wrap:anywhere}
-.cw-hub-records-tiles[hidden],#profile-playback-sync[hidden],[data-timeline-refresh][hidden],[data-collection-refresh][hidden],[data-playback-retry][hidden],#profile-hub-issues[hidden]{display:none}
+.cw-hub-records-tiles[hidden],#profile-playback-sync[hidden],[data-timeline-refresh][hidden],[data-collection-refresh][hidden],[data-playback-retry][hidden],#profile-hub-issues[hidden],#profile-hub-notice[hidden]{display:none}
 #profile-hub-refresh.is-spinning .material-symbols-rounded{animation:cwRefreshSpin .9s linear infinite}
 body.cw-profile-page #profile-now{grid-column:1/-1;justify-self:end;width:min(420px,100%)}
 body.cw-profile-page .cw-profile-hero.is-playing .cw-hub-summary{display:none}

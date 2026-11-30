@@ -23,7 +23,7 @@ def capabilities(write=False):
 
 
 @pytest.mark.parametrize("provider,supported", [("TRAKT", True), ("SIMKL", True), ("WETRAKR", True), ("CROSSWATCH", True),
-                                              ("MYANIMELIST", True), ("ANILIST", True), ("KITSU", True), ("PUNCHPLAY", False)])
+                                              ("MYANIMELIST", True), ("ANILIST", True), ("KITSU", True), ("PUNCHPLAY", True)])
 def test_manifest_and_runtime_agree_on_unknown_dates(provider, supported):
     module = import_module("providers.sync._mod_" + provider)
     runtime = unknown_date_capabilities(module.OPS)

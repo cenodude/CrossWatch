@@ -1393,6 +1393,12 @@ for(const theme of ['original','flat-dark','flat-light']) for(const width of [14
   assert.ok(issue.x>=heroBounds.x && issue.x+issue.width<=heroBounds.x+heroBounds.width+1);
   assert.ok(issue.y>=heroBounds.y && issue.y+issue.height<=heroBounds.y+heroBounds.height+1);
   if(process.env.CW_PROFILE_SCREENSHOTS) await page.locator('#profile-hero').screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/summary-errors-${theme}-${width}.png`});
+  await page.route('**/api/playback_progress/items?**',route=>route.fulfill({status:500,json:{ok:false}}));
+  await page.locator('#profile-hub-refresh').click();
+  await page.locator('#profile-hub-notice').getByText(/^Couldn.t refresh · showing saved data$/).waitFor();
+  assert.equal(await page.locator('#profile-hub-issues').isVisible(),false);
+  assert.equal(await page.getByText(/showing saved data/).count(),1);
+  if(process.env.CW_PROFILE_SCREENSHOTS) await page.locator('#profile-hero').screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/summary-saved-${theme}-${width}.png`});
 });
 
 test('Hub summary checks visible Progress every five minutes and supports immediate refresh',async t=>{

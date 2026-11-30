@@ -2746,6 +2746,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
       <div class="cw-hub-summary-tools">
         <span id="profile-hub-freshness" role="status">[[t:profile.hero.notChecked]]</span>
         <button id="profile-hub-refresh" type="button" class="cw-btn" aria-label="[[t:profile.hero.refreshOverview]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span><span>[[t:common.actions.refresh]]</span></button>
+        <span id="profile-hub-notice" role="status" hidden></span>
         <details id="profile-hub-issues" hidden><summary></summary><div></div></details>
       </div>
     </div>
