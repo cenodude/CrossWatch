@@ -32,8 +32,10 @@ _PASSTHROUGH_KEY_LISTS = (
 _PASSTHROUGH_KEY_MAPS = ("confirmed_destinations", "cloud_outcomes", "failure_details")
 
 def _retry(fn: Callable[[], Any], *, attempts: int = 3, base_sleep: float = 0.5, on_retry: Callable[[int, Exception], None] | None = None) -> Any:
+    from providers.sync._mod_common import single_write_active
+
     last = None
-    for i in range(attempts):
+    for i in range(1 if single_write_active() else attempts):
         try: return fn()
         except SyncCancelled:
             raise

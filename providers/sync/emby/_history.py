@@ -11,6 +11,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
 
+from .._mod_common import single_write_active, write_refused
 from ._common import (
     state_file,
     chunked,
@@ -698,6 +699,8 @@ def _mark_played(http: Any, uid: str, item_id: str, *, date_played_iso: str | No
         if getattr(r, "status_code", 0) in (200, 204):
             return True
         _warn("write_failed", op="mark_played", phase="A", item_id=item_id, status=getattr(r, 'status_code', None), body=_resp_snip(r))
+        if single_write_active() and not write_refused(getattr(r, "status_code", 0)):
+            return False
         r2 = http.post(
             f"/Users/{uid}/PlayedItems/{item_id}",
             json={"DatePlayed": date_param} if date_param else {},

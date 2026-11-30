@@ -224,6 +224,8 @@
       const half = !scale?.labels && values.some(value => !Number.isInteger(value * scale.display_factor));
       const slots = scale?.labels || !values.length ? values : Array.from({length: scale.max * (half ? 2 : 1)}, (_, i) => (i + 1) / (half ? 2 : 1) / scale.display_factor);
       const ratingLabel = value => value == null ? T("editor.extra.notRated") : scale?.labels?.[value] || `${value * (scale?.display_factor ?? 1)}/${scale?.max ?? 10}`;
+      const ratingWord = value => { const n = Number(value) * 2; return value != null && Number.isInteger(n) && n >= 1 && n <= 20 ? T(`tracker.rate.l${n}`) : ""; };
+      const wordFor = value => (!scale?.labels && ratingWord(value)) || T("editor.extra.yourRating");
       const wrapper = document.createElement("div");
       wrapper.className = "cw-editor-rating";
       const scoreSummary = document.createElement("div");
@@ -231,7 +233,8 @@
       const score = document.createElement("strong");
       score.textContent = ratingLabel(selected);
       score.setAttribute("data-editor-rating-value", "");
-      scoreSummary.append(score, Object.assign(document.createElement("span"), {textContent: T("editor.extra.yourRating")}));
+      const word = Object.assign(document.createElement("span"), {textContent: wordFor(selected)});
+      scoreSummary.append(score, word);
       const grid = document.createElement("div");
       grid.className = scale?.labels ? "cw-rating-grid" : `cw-editor-stars${half ? " is-half" : ""}`;
       grid.setAttribute("style", `--mw-rating-slots:${slots.length || 10}`);
@@ -240,6 +243,7 @@
       const buttons = [];
       const preview = value => {
         score.textContent = ratingLabel(value);
+        word.textContent = wordFor(value);
         buttons.forEach((button, index) => {
           const i = slots[index];
           button.className = scale?.labels ? `cw-rating-pill${value === i ? " active" : ""}` : `cw-editor-star${half && Number.isInteger(i * scale.display_factor) ? " is-right" : ""}${value != null && i <= value ? " is-lit" : ""}`;

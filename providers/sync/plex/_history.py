@@ -25,6 +25,7 @@ from cw_platform.log_context import log_run_id
 from cw_platform.id_map import canonical_key, minimal as id_minimal, ids_from, ids_from_guid
 from cw_platform.played_writes import note_write
 
+from .._mod_common import single_write_active, write_refused
 from ._common import (
     _as_base_url,
     _pair_scope,
@@ -1915,18 +1916,19 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
             write_progress = _WriteProgress("scrobble", len(to_scrobble))
             write_progress.tick(0, force=True)
             _t_write = time.time()
+            scrobble = _scrobble_once if single_write_active() else _scrobble_with_date
             if write_workers > 1 and len(to_scrobble) > 1:
                 scrobble_ok = []
                 with ThreadPoolExecutor(max_workers=write_workers, thread_name_prefix="plex-scrobble") as ex:
                     for done_n, success in enumerate(
-                        capture_mode.scoped_map(ex, lambda t: _scrobble_with_date(srv, t[2], t[3]), to_scrobble), 1
+                        capture_mode.scoped_map(ex, lambda t: scrobble(srv, t[2], t[3]), to_scrobble), 1
                     ):
                         scrobble_ok.append(success)
                         write_progress.tick(done_n)
             else:
                 scrobble_ok = []
                 for done_n, (_item, _key, rk, ts) in enumerate(to_scrobble, 1):
-                    scrobble_ok.append(_scrobble_with_date(srv, rk, ts))
+                    scrobble_ok.append(scrobble(srv, rk, ts))
                     write_progress.tick(done_n)
             write_progress.tick(len(to_scrobble), force=True)
             write_ms = int((time.time() - _t_write) * 1000)
@@ -2201,7 +2203,11 @@ def _ensure_session_pool(srv: Any, workers: int) -> None:
         pass
 
 
-def _scrobble_with_date(srv: Any, rating_key: Any, epoch: int) -> bool:
+def _scrobble_once(srv: Any, rating_key: Any, epoch: int) -> bool:
+    return _scrobble_with_date(srv, rating_key, epoch, once=True)
+
+
+def _scrobble_with_date(srv: Any, rating_key: Any, epoch: int, *, once: bool = False) -> bool:
     note_write("plex", getattr(srv, "machineIdentifier", ""), rating_key)
     try:
         base = _as_base_url(srv)
@@ -2220,6 +2226,8 @@ def _scrobble_with_date(srv: Any, rating_key: Any, epoch: int) -> bool:
                 resp = ses.get(url, params=params, headers=headers, timeout=10)
             except Exception as e:
                 _warn("http_failed", op="scrobble", rating_key=str(rating_key), error=str(e))
+                if once:
+                    return False
                 continue
 
             # Plex often returns 200 before the library reflects the new view state. At least that is what i hope...
@@ -2227,6 +2235,8 @@ def _scrobble_with_date(srv: Any, rating_key: Any, epoch: int) -> bool:
                 return True
 
             _warn("write_failed", op="scrobble", rating_key=str(rating_key), status=resp.status_code, body_snippet=(resp.text or "")[:200].replace("\n", " "))
+            if once and not write_refused(resp.status_code):
+                return False
 
         try:
             obj = srv.fetchItem(int(rating_key))

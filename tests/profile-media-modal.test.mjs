@@ -105,18 +105,17 @@ test("a tile without a sync pair says so and offers the other accounts", () => {
   assert.equal((html.match(/data-ia-more/g) || []).length, 1);
 });
 
-test("the add button opens Quick add for the other accounts of that tile", async () => {
-  const api = modal({ ratings: null }, "movie", { canWrite: () => true });
+test("the add button opens the account menu of that tile instead of a separate one-off window", async () => {
+  const menus = [];
+  const api = modal({ ratings: null }, "movie", { canWrite: () => true, openMenu: (options) => menus.push(options) });
   Object.assign(api.state, { meta: { title: "Michael", year: 2026 }, actionOthers: { ratings: [{ provider: "MDBLIST", instance: "default" }] } });
   const opened = [];
   api.window.openManualWatchedModal = (props) => opened.push(props);
-  await api.openItemActions({ hasAttribute: (name) => name === "data-ia-more", closest: () => ({ dataset: { mmLive: "ratings" } }), dataset: {} });
-  assert.equal(opened.length, 1);
-  assert.equal(opened[0].action, "rating");
-  assert.equal(opened[0].item.type, "movie");
-  assert.equal(opened[0].item.tmdb, "123");
-  assert.equal(opened[0].item.title, "Michael");
-  assert.deepEqual([...opened[0].only], ["MDBLIST:default"]);
+  await api.openItemActions({ hasAttribute: (name) => name === "data-ia-more", closest: (selector) => (selector === "[data-mm-live]" ? { dataset: { mmLive: "ratings" } } : null), dataset: {} });
+  assert.equal(opened.length, 0);
+  assert.equal(menus.length, 1);
+  assert.equal(menus[0].feature, "ratings");
+  assert.equal(menus[0].focus, null);
 });
 
 test("the add button goes away once the title is on the only other account", () => {

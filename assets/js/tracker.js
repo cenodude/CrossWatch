@@ -5759,6 +5759,16 @@
     });
     setInterval(checkOverview, 60000);
     document.addEventListener("visibilitychange", checkOverview);
+    window.addEventListener("cw:manual-watched-saved", (event) => {
+      if (!state.root || state.root.classList.contains("hidden")) return;
+      const saved = (event.detail?.results || []).find(row => row.provider === "CROSSWATCH" && (row.instance || "default") === (state.instance || "default") && row.changes?.length);
+      if (saved) {
+        const instance = state.instance;
+        toast.show(T("tracker.toast.saved", { title: event.detail.title || "" }), { undo: async () => { for (const batch of [...saved.changes].reverse()) await undo(batch, instance); } });
+      }
+      state.progress = {};
+      void refresh();
+    });
     window.addEventListener("cw:tracker-migrated", () => {
       if (state.moving) refresh();
     });

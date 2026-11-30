@@ -29,6 +29,8 @@ from cw_platform.orchestrator._state_store import StateStore
 from cw_platform.playlists import PlaylistSnapshot, supports_playlists
 from cw_platform.rating_scales import rating_scale, rating_supported
 from cw_platform import playlists_runner
+from cw_platform.tracker_store import record_changes
+from providers.sync._mod_common import single_write
 from cw_platform.provider_instances import (
     build_provider_config_view,
     get_provider_block,
@@ -671,7 +673,7 @@ def _load_state_items(
 def read_tracker_index(kind: str, provider_instance: str | None = None, *, rewatches: bool = True) -> dict[str, Any]:
     ops = load_sync_ops("CROSSWATCH")
     features = getattr(ops, "features", None)
-    if not ops or callable(features) and not (features() or {}).get(kind):
+    if not ops or callable(features) and not cast(Any, features() or {}).get(kind):
         raise RuntimeError("CrossWatch tracker is unavailable")
     cfg = load_config() or {}
     view = dict(build_provider_config_view(cfg, "CROSSWATCH", normalize_instance_id(provider_instance)))
@@ -1941,18 +1943,19 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
             from services.editor_removal import forget_live_reads
             forget_live_reads(provider, instance, feature)
         try:
-            res = apply_add(
-                dst_ops=ops,
-                cfg=cfg_view,
-                dst_name=provider,
-                feature=feature,
-                items=send_items,
-                dry_run=dry_run,
-                emit=_emit,
-                dbg=lambda *a, **k: None,
-                chunk_size=0,
-                chunk_pause_ms=0,
-            )
+            with record_changes(), single_write(feature == "history"):
+                res = apply_add(
+                    dst_ops=ops,
+                    cfg=cfg_view,
+                    dst_name=provider,
+                    feature=feature,
+                    items=send_items,
+                    dry_run=dry_run,
+                    emit=_emit,
+                    dbg=lambda *a, **k: None,
+                    chunk_size=0,
+                    chunk_pause_ms=0,
+                )
         except Exception:
             results.append({"provider": provider, "instance": instance, "ok": False, "error": "send_failed"})
             totals["errors"] += 1

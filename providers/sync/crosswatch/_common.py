@@ -197,10 +197,10 @@ def read_state(adapter: Any, feature: str, *, snapshot_fallback: bool = True) ->
     return found.raw
 
 
-def write_state(adapter: Any, feature: str, items: Mapping[str, Any], *, ts: int | None = None) -> None:
+def write_state(adapter: Any, feature: str, items: Mapping[str, Any], *, ts: int | None = None, log: str = "") -> None:
     if _capture_mode() or _pair_scope() is None:
         return
-    tracker_store(adapter).write_state(feature, items, ts=ts)
+    tracker_store(adapter).write_state(feature, items, ts=ts, log=log)
 
 
 def may_persist(adapter: Any, feature: str) -> bool:

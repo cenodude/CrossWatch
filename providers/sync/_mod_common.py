@@ -9,7 +9,9 @@ import json
 import os
 import time
 import threading
-from typing import Any, Callable, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Callable, Generator, Mapping
 from urllib.parse import parse_qs, urlparse
 
 import requests
@@ -624,6 +626,26 @@ def _sleep_cancellable(seconds: float) -> None:
     raise_if_cancelled()
 
 
+_SINGLE_WRITE: ContextVar[bool] = ContextVar("crosswatch_single_write", default=False)
+
+
+@contextmanager
+def single_write(active: bool = True) -> Generator[None]:
+    token = _SINGLE_WRITE.set(active)
+    try:
+        yield
+    finally:
+        _SINGLE_WRITE.reset(token)
+
+
+def single_write_active() -> bool:
+    return _SINGLE_WRITE.get()
+
+
+def write_refused(status: int) -> bool:
+    return 400 <= int(status or 0) < 500 and int(status) != 408
+
+
 def request_with_retries(
     session: requests.Session,
     method: str,
@@ -643,6 +665,7 @@ def request_with_retries(
     except Exception:
         api_feature = None
 
+    once = single_write_active() and str(method).upper() == "POST"
     last_resp: requests.Response | None = None
     last_exc: Exception | None = None
     for i in range(max(1, int(max_retries))):
@@ -651,7 +674,7 @@ def request_with_retries(
             t0 = time.monotonic()
             resp = session.request(method, url, timeout=timeout, **kwargs)
             dur_ms = int((time.monotonic() - t0) * 1000)
-            if resp.status_code in retry_on and i < max_retries - 1:
+            if resp.status_code in retry_on and i < max_retries - 1 and (not once or resp.status_code == 429):
                 wait = backoff_base * (2**i)
                 retry_after: float | None = None
                 try:
@@ -710,7 +733,7 @@ def request_with_retries(
             except Exception:
                 dur_ms = None
             last_exc = e
-            if i < max_retries - 1:
+            if i < max_retries - 1 and not once:
                 wait = backoff_base * (2**i)
                 _http_log(
                     session,

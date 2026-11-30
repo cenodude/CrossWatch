@@ -6,6 +6,9 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import pytest
+
+from providers.sync._mod_common import single_write
 from providers.sync.plex import _history as plex
 
 
@@ -85,7 +88,8 @@ def test_rebuilt_catalog_keeps_the_episode_id_index():
     assert rebuilt.resolve(tvdb_numbered({"tvdb": "1280931"}), strict=True)[0] == "206"
 
 
-def test_add_loads_episode_leaves_and_writes_the_id_match(monkeypatch):
+@pytest.mark.parametrize("single", [False, True])
+def test_add_loads_episode_leaves_and_writes_the_id_match(monkeypatch, single):
     cat = plex.HistoryCatalog()
     cat.add(entry("132", 1, 32, {"tmdb": "1040000", "tvdb": "4000032"}, watched=True))
     leaves = [entry("206", 2, 6, {"tmdb": "1024341", "tvdb": "1280931"})]
@@ -104,10 +108,11 @@ def test_add_loads_episode_leaves_and_writes_the_id_match(monkeypatch):
     monkeypatch.setattr(plex, "_shadow_add_batch", lambda *a: None)
     monkeypatch.setattr(plex, "_ensure_session_pool", lambda *a: None)
     write = Mock(return_value=True)
-    monkeypatch.setattr(plex, "_scrobble_with_date", write)
+    monkeypatch.setattr(plex, "_scrobble_once" if single else "_scrobble_with_date", write)
     adapter = SimpleNamespace(client=SimpleNamespace(server=object()), config={})
 
-    count, unresolved = plex.add(adapter, [tvdb_numbered({"tvdb": "1280931"})])
+    with single_write(single):
+        count, unresolved = plex.add(adapter, [tvdb_numbered({"tvdb": "1280931"})])
 
     assert count == 1
     assert unresolved == []

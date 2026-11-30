@@ -59,7 +59,7 @@ function harness({ presence = { ok: true }, actions, dataset = {} } = {}) {
     await tick();
     await tick();
   };
-  return { api: context.window.CW.ProfileMediaModal, x, body, requests, click };
+  return { api: context.window.CW.ProfileMediaModal, window: context.window, x, body, requests, click };
 }
 
 function trackerData(extra = {}) {
@@ -167,7 +167,10 @@ test("the episode view uses the show layout with the still, crew details and sea
   assert.ok(html.includes("Ben Stiller") && html.includes("Dan Erickson"));
   assert.ok(!html.includes("Guest Person") && !html.includes("data-mm-person"));
   assert.ok(html.includes("More in Season 1"));
-  assert.ok(tag(html, 'aria-current="true"').includes("is-current"));
+  assert.ok(tag(html, 'aria-current="true"').includes('class="cw-mm-eprow is-current'));
+  const strip = html.split('class="cw-mm-seasons-progress cw-mm-season-strip"')[1];
+  assert.ok(strip.includes('class="cw-mm-eplist"') && strip.includes('<button type="button" class="cw-mm-eprow'));
+  assert.ok(!html.includes("cw-mm-season-episode"));
   assert.ok(html.split('class="cw-mm-episodes-pair"')[1].includes('data-mm-episode="1:1"'));
 });
 
@@ -194,6 +197,7 @@ test("tracker ratings target the exact episode, season or title and never edit t
 
   assert.ok(tag(f.body.innerHTML, 'data-mm-rate="episode:1:2"').includes('title="Change rating (6/10)"'));
   assert.doesNotMatch(f.body.innerHTML, /Change rating \(8\/10\)/);
+  assert.ok(f.body.innerHTML.split('class="cw-mm-trk-plays')[1].includes("<b>S1 E2</b>"));
   await f.click("[data-mm-rate]", { mmRate: "episode:1:2" });
   assert.deepEqual(calls.pop(), ["rate", { type: "episode", season: 1, episode: 2, community: { score: 8.1, votes: 40 } }]);
 
@@ -296,8 +300,13 @@ test("shared ratings send the exact episode or season to compatible destinations
   await f.click("[data-mm-rate]", { mmRate: "episode:1:2", mmRateRef: "SIMKL:default" });
   assert.deepEqual(plain(menus.pop().focus), { provider: "SIMKL", instance: "default" });
 
+  const quickAdds = [];
+  f.window.openManualWatchedModal = (props) => quickAdds.push(props);
   await f.click("[data-mm-watch-manage]", { mmWatchManage: "episode:1:2" });
-  assert.deepEqual(plain(histories.pop().item), { type: "episode", title: "Severance", season: 1, episode: 2, show_ids: { tmdb: "95396" } });
+  assert.equal(histories.length, 0);
+  const opened = quickAdds.pop();
+  assert.equal(typeof opened.onSaved, "function");
+  assert.deepEqual(plain(opened), { mode: "manage", action: "history", item: { tmdb: "95396", type: "show", title: "Severance", year: "2022" }, season: 1, episode: 2 });
 
   await f.click("[data-mm-crumb]", { mmCrumb: "season" });
   await f.click("[data-mm-rate]", { mmRate: "season:1" });
@@ -329,6 +338,29 @@ test("the hub offers rating on every view and leaves the accounts to the rating 
   assert.ok(f.body.innerHTML.includes('data-mm-rate="season:1"'));
   await f.click("[data-mm-crumb]", { mmCrumb: "title" });
   assert.ok(f.body.innerHTML.includes('data-mm-rate="title"'));
+});
+
+test("seasons and episodes show resume points last, like the show", async () => {
+  const f = harness();
+  await f.api.open(SHOW, { view: { season: 1 } });
+  await tick();
+  f.x.state.progress = [
+    { provider: "CROSSWATCH", instance: "default", season: 1, episode: 2, pct: 15, rid: "a" },
+    { provider: "CROSSWATCH", instance: "default", season: 1, episode: 3, pct: 40, rid: "b" },
+  ];
+  await f.x.go({ view: { season: 1 } });
+  await tick();
+  let html = f.body.innerHTML;
+  assert.ok(html.indexOf("cw-mm-eplist") < html.indexOf("cw-mm-resume"));
+  assert.equal((html.match(/class="cw-mm-resume-episode"/g) || []).length, 2);
+
+  await f.x.go({ view: { season: 1, episode: 2 } });
+  await tick();
+  html = f.body.innerHTML;
+  assert.ok(html.indexOf("cw-mm-season-strip") < html.indexOf("cw-mm-resume"));
+  assert.equal((html.match(/class="cw-mm-resume-episode"/g) || []).length, 1);
+  assert.equal((html.match(/class="cw-mm-progress-row"/g) || []).length, 1);
+  assert.ok(html.includes('data-mm-key="resume:1:2"'));
 });
 
 test("hub provider tiles cover only the open episode or season", async () => {

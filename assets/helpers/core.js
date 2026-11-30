@@ -1268,7 +1268,6 @@
           ensurePageModule("editor-load-controller", "/assets/js/editor/load-controller.js", "CrossWatchEditorLoadController"),
           ensurePageModule("editor-extra-editors", "/assets/js/editor/extra-editors.js", "CrossWatchEditorExtraEditors"),
           ensurePageModule("editor-metadata-replacer", "/assets/js/editor/metadata-replacer.js", "CrossWatchEditorMetadataReplacer"),
-          ensurePageModule("editor-send-modal", "/assets/js/editor/send-modal.js", "CrossWatchEditorSendModal"),
         ]);
         if (!isCurrentNavigation()) return;
         await ensurePageModule("editor", "/assets/js/editor.js", "Editor");

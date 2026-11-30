@@ -2101,6 +2101,40 @@ def api_metadata_search(
     return JSONResponse({"ok": True, "results": out})
 
 
+@router.get("/api/metadata/trending", tags=["metadata"])
+def api_metadata_trending(
+    typ: str = Query("movie"),
+    limit: int = Query(12, ge=1, le=20),
+) -> JSONResponse:
+    cfg = load_config() or {}
+    api_key = ((cfg.get("tmdb") or {}).get("api_key") or "").strip()
+    if not api_key:
+        return JSONResponse({"ok": False, "error": "TMDb key missing"}, status_code=200)
+    entity = _norm_media_type(typ)
+    base = "movie" if entity == "movie" else "tv"
+    params: dict[str, Any] = {"api_key": api_key, "language": (cfg.get("ui") or {}).get("locale") or "en-US"}
+    data = _tmdb_get_json(f"https://api.themoviedb.org/3/trending/{base}/week", params, timeout=8)
+    if not isinstance(data, dict):
+        return JSONResponse({"ok": False, "error": "trending failed"}, status_code=200)
+    out: list[dict[str, Any]] = []
+    for raw in data.get("results") or []:
+        tmdb_id = raw.get("id")
+        if not tmdb_id or raw.get("adult"):
+            continue
+        date = raw.get("release_date") or raw.get("first_air_date") or ""
+        out.append({
+            "tmdb": tmdb_id,
+            "type": entity,
+            "title": raw.get("title") or raw.get("name") or "",
+            "year": int(date.split("-", 1)[0]) if date[:4].isdigit() else None,
+            "overview": _shorten(raw.get("overview") or "", 240),
+            "poster_path": raw.get("poster_path"),
+        })
+        if len(out) >= limit:
+            break
+    return JSONResponse({"ok": True, "results": out})
+
+
 @router.post("/api/metadata/resolve", tags=["metadata"])
 def api_metadata_resolve(
     request: Request,

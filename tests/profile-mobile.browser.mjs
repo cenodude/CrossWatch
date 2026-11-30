@@ -1537,6 +1537,29 @@ test('Hub rechecks inactive Progress after a known change without fetching it in
 });
 
 
+test('Hub manual refresh keeps spinning until the saved data check finishes', async t => {
+  const {page}=await fixture(t,'flat-dark',1440,{hero:true,library:true});
+  await page.addScriptTag({path:'assets/helpers/view-cache.js'});
+  let checking=false;
+  await page.route(/\/api\/profile\/ratings\?/, route=>{
+    const retry=new URL(route.request().url()).searchParams.has('retry_view');
+    const refreshing=retry || false;
+    if(retry) checking=true;
+    else checking=false;
+    return route.fulfill({json:{ok:true,items,total:items.length,page:1,page_size:48,providers:[],counts:{all:items.length},_view:{ready:true,refreshing,building:false,version:'ratings',checked_at:Date.now()/1000,retry_after:2}}});
+  });
+  await page.locator('[data-profile-tab="ratings"]').click();
+  await page.locator('#profile-panel-ratings .cw-hist-card').first().waitFor();
+  await page.waitForFunction(()=>!document.querySelector('#profile-hub-refresh').classList.contains('is-spinning'));
+  await page.locator('#profile-hub-refresh').click();
+  await page.waitForFunction(()=>!document.querySelector('#profile-hub-refresh').disabled);
+  assert.equal(checking,true);
+  assert.equal(await page.locator('#profile-hub-refresh').evaluate(node=>node.classList.contains('is-spinning')),true);
+  await page.clock.runFor(2500);
+  await page.waitForFunction(()=>!document.querySelector('#profile-hub-refresh').classList.contains('is-spinning'));
+  assert.equal(checking,false);
+});
+
 test('Hub tab returns keep fresh results without spinning or rechecking providers', async t => {
   const {page,state}=await fixture(t,'flat-dark',1440,{hero:true,library:true});
   await page.addScriptTag({path:'assets/helpers/view-cache.js'});
