@@ -2534,7 +2534,13 @@ def _seed_media_card_style(html: str, user: dict | None = None) -> str:
         chosen = " ".join(f"{key}={rev}" for key, rev in sorted(revisions().items()))
     except Exception:
         chosen = ""
-    return html.replace('<html lang="en"', f'<html lang="en" data-cw-media-card="{style}" data-cw-art="{art_version(cfg)}" data-cw-art-ov="{html_lib.escape(chosen, quote=True)}"', 1)
+    clock = ""
+    if isinstance(user, dict):
+        from cw_platform.profile_preferences import clean_user_preferences
+
+        prefs = clean_user_preferences(user.get("preferences"))
+        clock = f' data-cw-timezone="{html_lib.escape(prefs["timezone"], quote=True)}" data-cw-time-format="{prefs["time_format"]}"'
+    return html.replace('<html lang="en"', f'<html lang="en" data-cw-media-card="{style}" data-cw-art="{art_version(cfg)}" data-cw-art-ov="{html_lib.escape(chosen, quote=True)}"{clock}', 1)
 
 
 def _localize_page(html: str, user: dict | None, language: str | None) -> str:

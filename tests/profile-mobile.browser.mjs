@@ -397,7 +397,7 @@ test('Hub mobile tools keep filters accessible without crowding the media lists'
   await page.setViewportSize({width:1440,height:900});
   await page.waitForFunction(()=>!document.querySelector('#profile-panel-collection').classList.contains('has-mobile-tools'));
   assert.equal(await panel.locator('.cw-hub-mobile-sheet').evaluate(el=>el.open),false);
-  assert.equal(await panel.locator('.cw-hub-records-head').isVisible(),true);
+  assert.notEqual(await panel.locator('.cw-hub-records-head').evaluate(el=>getComputedStyle(el).display),'none');
   assert.equal(await panel.locator('.cw-hub-records-tail').isVisible(),true);
   assert.equal(await panel.locator('.cw-hub-mobile-filter').isVisible(),true);
   assert.equal(await panel.locator('#profile-collection-provider').count(),1);

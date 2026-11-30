@@ -348,16 +348,18 @@
     return d.toLocaleDateString((window.CW?.I18n || window.__cwI18n)?.locale, { year: "numeric", month: "short", day: "numeric" });
   }
 
+  const clockText = (d, options) => window.CW?.ProfileDateTime ? window.CW.ProfileDateTime.format(d, options) : d.toLocaleString((window.CW?.I18n || window.__cwI18n)?.locale, options);
+
   function whenText(value) {
     if (!value) return "";
     const d = new Date(value);
     if (Number.isNaN(d.getTime())) return "";
-    return d.toLocaleString((window.CW?.I18n || window.__cwI18n)?.locale, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    return clockText(d, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
   }
 
   function timeText(value) {
     const d = new Date(value);
-    return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString((window.CW?.I18n || window.__cwI18n)?.locale, { hour: "2-digit", minute: "2-digit" });
+    return Number.isNaN(d.getTime()) ? "" : clockText(d, { hour: "2-digit", minute: "2-digit" });
   }
 
   function dayLabel(value) {
@@ -979,7 +981,8 @@
     const row = overviewRows(kind)[index];
     if (!row) return;
     const item = cardItem({...row, title:cardTitle(row)}, row.art?.kind === "tv" || isChild(row));
-    if (canCard(item)) selectRef(row.ref, {openMedia:true});
+    const view = item?.type === "show" && Number.isInteger(Number(row.season)) && Number(row.season) >= 0 && Number(row.episode) > 0 ? {season:Number(row.season), episode:Number(row.episode)} : null;
+    if (canCard(item)) selectRef(row.ref, {openMedia:true, view});
     else {
       state.view = row.ref.show ? "shows" : row.ref.feature || "history";
       rememberView();
@@ -2004,12 +2007,12 @@
     return null;
   }
 
-  function openCard() {
+  function openCard(target = null) {
     const data = state.title;
     const item = data ? cardItem(data.title, data.show) : null;
     if (!canCard(item)) return;
     if (sheet.mode === "title") closeSheet();
-    const view = cardView();
+    const view = target || cardView();
     cardModal().open(item, { tracker: { label: instanceLabel(), data, onAction: cardAction }, ...(view ? { view } : {}) });
   }
 
@@ -2757,7 +2760,7 @@
     setSlot('title', renderTitle());
   }
 
-  function selectRef(ref, { openMedia = mobile(), action = "", watchItem = null } = {}) {
+  function selectRef(ref, { openMedia = mobile(), action = "", watchItem = null, view = null } = {}) {
     state.ref = ref;
     saveView();
     state.statusMenu = false;
@@ -2778,7 +2781,7 @@
         else detailAction(action);
       }
       else if (openMedia && state.ref === ref) {
-        if (canCard(state.title ? cardItem(state.title.title, state.title.show) : null)) openCard();
+        if (canCard(state.title ? cardItem(state.title.title, state.title.show) : null)) openCard(view);
         else if (narrow()) openSheet('title');
       }
     });

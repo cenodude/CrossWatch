@@ -43,7 +43,6 @@ body.cw-profile-page [data-profile-tab="playback"],#page-tracker [data-trk-view=
 body.cw-profile-page [data-profile-tab="collection"],#page-tracker [data-trk-view="collection"]{--profile-tab-accent:rgb(var(--cw-feature-collection-rgb))}
 body.cw-profile-page .cw-profile-tabs button.active{border-bottom-color:var(--profile-tab-accent,var(--profile-accent));color:var(--profile-text);font-weight:500}
 body.cw-profile-page .cw-profile-tabs button.active>.material-symbols-rounded{color:var(--profile-tab-accent,var(--profile-accent))}
-.cw-hub-records-head h2{font-size:23px;font-weight:500;letter-spacing:-.02em}
 .cw-mobile-last-schedule{color:var(--cw-theme-muted);font-size:13px;font-weight:400}
 .cw-mobile-last-schedule time{color:var(--cw-theme-text);font-variant-numeric:tabular-nums}
 .cw-mobile-last-schedule.is-failed>.material-symbols-rounded{color:var(--danger,#e5757f)}
