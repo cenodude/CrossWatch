@@ -880,7 +880,8 @@ for (const theme of ["original","flat-dark","flat-light"]) test(`${theme}: cover
     else await target.locator(kind === 'recent' ? '.trk-grid-art' : '.trk-overview-art').click({position:{x:100,y:100}});
     const modal = page.locator('#cw-media-modal');
     await modal.waitFor();
-    assert.equal(await modal.locator('#cw-mm-title').getAttribute('aria-label'),name);
+    if (kind === 'airing') assert.equal(await modal.locator('.cw-mm-kicker').textContent(),name);
+    else assert.equal(await modal.locator('#cw-mm-title').getAttribute('aria-label'),name);
     assert.equal(await page.locator('.trk-sheet:visible').count(),0);
     if (process.env.CW_OVERVIEW_SCREENSHOTS && kind === 'airing') await modal.screenshot({path:`${process.env.CW_OVERVIEW_SCREENSHOTS}/${theme}-media-card.png`});
     await page.keyboard.press('Escape');
@@ -1152,6 +1153,15 @@ test("Continue watching links to Shows for next episodes and Progress for saved 
   await page.locator('[data-trk-ref-key="movie:0"]').waitFor();
 });
 
+test("Continue watching opens a show card on its next episode", async t => {
+  const {page} = await fixture(t,"flat-dark",{continuing:[]});
+  await page.locator('[data-trk-overview-open="continue:0"]').click();
+  await page.waitForFunction(() => window.openedTitle?.options.tracker);
+  const opened = await page.evaluate(() => ({type:window.openedTitle.item.type, tmdb:window.openedTitle.item.ids.tmdb, view:window.openedTitle.options.view}));
+  const row = episodes.find(row => row.art.tmdb === opened.tmdb);
+  assert.equal(opened.type,"show");
+  assert.deepEqual(opened.view,{season:row.season,episode:row.episode});
+});
 
 test("Recently watched fills two responsive rows and expands in full rows", async t => {
   const {page} = await fixture(t,"flat-dark");

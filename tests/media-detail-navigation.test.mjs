@@ -306,22 +306,24 @@ test("shared ratings send the exact episode or season to compatible destinations
   assert.equal(season.rating, 7);
 });
 
-test("the hub only offers rating where one of your accounts takes that type", async () => {
+test("the hub offers rating on every view and leaves the accounts to the rating menu", async () => {
   const menus = [];
   const actions = {
     canWrite: () => true,
     openMenu: (options) => { menus.push(options); },
     openHistory() {},
     targetQuery: (item) => ({ media_type: item.type }),
-    targets: async (feature, query) => ({ rows: query.media_type === "episode" ? [] : [{ provider: "TRAKT", instance: "default" }], others: [], hasPair: true }),
+    targets: async () => ({ rows: [], others: [], hasPair: false }),
   };
   const f = harness({ presence: { ok: true, plays: [], ratings: { rating: null, present: [], missing: [], seasons: [], episodes: [] } }, actions });
   await f.api.open(SHOW, { view: { season: 1, episode: 2 } });
   await tick();
 
-  assert.ok(!f.body.innerHTML.includes('data-mm-rate="episode:1:2"'));
+  assert.ok(f.body.innerHTML.includes('data-mm-rate="episode:1:2"'));
   await f.click("[data-mm-rate]", { mmRate: "episode:1:2" });
-  assert.equal(menus.length, 0);
+  assert.equal(menus.length, 1);
+  assert.equal(menus[0].feature, "ratings");
+  assert.equal(menus[0].item.type, "episode");
 
   await f.click("[data-mm-crumb]", { mmCrumb: "season" });
   assert.ok(f.body.innerHTML.includes('data-mm-rate="season:1"'));

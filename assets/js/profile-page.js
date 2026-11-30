@@ -3952,8 +3952,6 @@
         syncSelection();
         return;
       }
-      const timeFmt = timelineFormatter({ hour: "2-digit", minute: "2-digit" });
-      const render = (item) => (list ? row(item, timeFmt) : card(item, timeFmt));
       const groups = [];
       if (state.timeline) {
         for (const item of state.items) {
@@ -3964,7 +3962,10 @@
           else groups.push({ key, epoch, items: [item] });
         }
       }
-      if (!groups.some((group) => group.epoch)) {
+      const grouped = groups.some((group) => group.epoch);
+      const timeFmt = timelineFormatter(grouped ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+      const render = (item) => (list ? row(item, timeFmt) : card(item, timeFmt));
+      if (!grouped) {
         host.innerHTML = `<section class="cw-hist-day"><div class="cw-hist-day-body">${state.items.map(render).join("")}</div></section>`;
       } else {
         const dayFmt = timelineFormatter({ weekday: "long", day: "numeric", month: "long", year: "numeric" });

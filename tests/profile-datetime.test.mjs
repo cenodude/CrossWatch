@@ -10,8 +10,8 @@ import './i18n-vm-setup.mjs';
 const source = readFileSync(new URL("../assets/helpers/profile-datetime.js", import.meta.url), "utf8");
 const pageSource = readFileSync(new URL("../assets/js/profile-page.js", import.meta.url), "utf8");
 const options = { hour: "2-digit", minute: "2-digit" };
-function helper(language = "en-US") {
-  const context = { window: {}, navigator: { language }, Intl };
+function helper(language = "en-US", dataset = null) {
+  const context = { window: dataset ? { document: { documentElement: { dataset } } } : {}, navigator: { language }, Intl };
   vm.runInNewContext(source, context);
   return context.window.CW.ProfileDateTime;
 }
@@ -31,6 +31,13 @@ test("12-hour and 24-hour clocks preserve the instant and format midnight as 00"
   api.configure({ timezone: "UTC", time_format: "24h" });
   assert.equal(api.format(date, options), "00:30");
   assert.equal(date.toISOString(), "2026-09-01T00:30:00.000Z");
+});
+
+test("pages without the profile view use the clock and zone the server put on the page", () => {
+  const api = helper("en-US", { cwTimezone: "UTC", cwTimeFormat: "24h" });
+  const date = new Date("2026-11-29T18:36:00Z");
+  assert.equal(api.timeZone(), "UTC");
+  assert.equal(api.format(date, options), "18:36");
 });
 
 test("day and month keys follow the chosen zone across year boundaries", () => {

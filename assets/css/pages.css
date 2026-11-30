@@ -1830,7 +1830,7 @@ body.cw-profile-page .cw-profile-tabs{display:flex;gap:4px;overflow-x:auto;margi
 body.cw-profile-page .cw-profile-tabs button{display:inline-flex;align-items:center;justify-content:center;gap:8px;flex-shrink:0;min-height:48px;padding:0 18px;cursor:pointer}
 .cw-hub-section{min-width:0}
 .cw-hub-records-head{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:18px}
-.cw-hub-records-head h2{margin:0}
+.cw-hub-records-head h2{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 .cw-hub-mobile-summary,.cw-hub-mobile-filter,.cw-hub-mobile-active{display:none}
 .cw-hub-sheet-open,.cw-hub-sheet-open body{overflow:hidden}
 .cw-hub-mobile-sheet{inset:auto 0 0;margin:0;width:100%;max-width:none;max-height:85vh;max-height:85dvh;padding:0;box-sizing:border-box;overflow:hidden}

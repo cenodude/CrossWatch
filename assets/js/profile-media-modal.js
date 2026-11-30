@@ -145,16 +145,6 @@
     if (!personView) void scheduleRender();
   }
 
-  async function loadRateTargets(seq) {
-    const actions = itemActions();
-    if (!actions?.targets) return;
-    const samples = isMovie() ? [{ type: "title" }] : [{ type: "title" }, { type: "season", season: 1 }, { type: "episode", season: 1, episode: 1 }];
-    const results = await Promise.all(samples.map((target) => actions.targets("ratings", actions.targetQuery ? actions.targetQuery(ratingItem(target)) : {})));
-    if (seq !== state.seq || root.hidden) return;
-    state.rateTargets = Object.fromEntries(samples.map((target, index) => [target.type, (results[index]?.rows || []).length]));
-    if (!personView) void scheduleRender();
-  }
-
   function actionItem(entry) {
     const imdb = state.meta?.ids?.imdb || state.item?.ids?.imdb || "";
     const base = {
@@ -302,7 +292,6 @@
   const seasonLabel = (season) => (Number(season) === 0 ? T("profile.media.specials") : T("profile.media.seasonN", { n: String(season) }));
   const episodeData = (season, episode) => state.seasons.get(String(season))?.episodes?.find((row) => Number(row.episode) === Number(episode)) || null;
   const canTrack = () => !!state.tracker?.onAction && !!trackerData() && writeAllowed();
-  const canRate = (target = { type: "title" }) => (state.tracker ? canTrack() : !!itemActions() && Number(state.rateTargets?.[target.type]) > 0);
   const rateKey = (target) => (target.type === "season" ? `season:${target.season}` : target.type === "episode" ? `episode:${target.season}:${target.episode}` : "title");
   const sameTarget = (row, target) => Number(row?.season) === target.season && (target.type === "season" || Number(row?.episode) === target.episode);
 
@@ -348,7 +337,7 @@
       return;
     }
     const actions = itemActions();
-    if (!actions || (!node.dataset.mmRateRef && !canRate(target))) return;
+    if (!actions) return;
     const entry = ratingEntry(target);
     const [provider, ...instance] = String(node.dataset.mmRateRef || "").split(":");
     void actions.openMenu({
@@ -376,7 +365,7 @@
   }
 
   function rateLink(target) {
-    if (state.tracker || !canRate(target)) return "";
+    if (state.tracker || !itemActions()) return "";
     const label = rateLabel(target);
     return `<button type="button" class="cw-mm-btn" data-mm-rate="${esc(rateKey(target))}" aria-haspopup="dialog" title="${esc(label)}" aria-label="${esc(label)}">${icon(savedRating(target) != null ? "star" : "star_outline")}<span class="cw-mm-btn-label">${TH("profile.media.rate")}</span></button>`;
   }
@@ -736,7 +725,6 @@
       loading: true,
       presenceLoading: true,
       actionTargets: null,
-      rateTargets: null,
       actionOthers: null,
       actionPairless: null,
       tab: "overview",
@@ -759,10 +747,7 @@
     render();
     afterView(entry);
     void loadProgress(item, seq);
-    if (itemActions()) {
-      void loadActionTargets(seq);
-      void loadRateTargets(seq);
-    }
+    if (itemActions()) void loadActionTargets(seq);
     await Promise.all([
       person,
       loadMeta(item).then((meta) => {

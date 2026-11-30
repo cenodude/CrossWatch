@@ -152,6 +152,16 @@ def test_media_card_preference_persists_and_seeds_pages(monkeypatch, tmp_path, a
     assert _json_body(response)["user"]["preferences"]["media_card"] == style
 
 
+def test_pages_carry_the_user_clock_and_timezone():
+    from ui_frontend import _seed_media_card_style
+
+    html = _seed_media_card_style('<html lang="en">', {"preferences": {"timezone": "Europe/Amsterdam", "time_format": "24h"}})
+    assert 'data-cw-timezone="Europe/Amsterdam" data-cw-time-format="24h"' in html
+    html = _seed_media_card_style('<html lang="en">', {"preferences": {"timezone": "Nowhere/<x>", "time_format": "25h"}})
+    assert 'data-cw-timezone="auto" data-cw-time-format="auto"' in html
+    assert "data-cw-time-format" not in _seed_media_card_style('<html lang="en">', None)
+
+
 @pytest.mark.parametrize("value", [None, "invalid", [], {}])
 def test_invalid_media_card_preference_is_ignored(value):
     assert "media_card" not in clean_user_preferences({"media_card": value})

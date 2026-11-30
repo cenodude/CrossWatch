@@ -2,7 +2,8 @@
 /* CrossWatch - Profile date and time display */
 /* Copyright (c) 2025-2026 CrossWatch / Cenodude */
 (function () {
-  let preferences = {};
+  const seeded = window.document?.documentElement?.dataset || {};
+  let preferences = { timezone: seeded.cwTimezone || "auto", time_format: seeded.cwTimeFormat || "auto" };
   let resolvedZone = "";
   const cache = new Map();
   const locale = () => (window.CW?.I18n || window.__cwI18n)?.locale || navigator.language || window.__CW_LOCALE || undefined;
