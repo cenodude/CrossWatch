@@ -28,12 +28,12 @@ async function fixture(t) {
     }
     return route.fulfill({contentType:"text/html",body:`<!doctype html><style>
       .hidden,.cw-snap-hidden{display:none!important}#cw-trailer{display:none}#cw-trailer.show{display:block}
-      .activity-modal,.cw-snap-picker,.cw-editor-send-overlay,.cx-backdrop{position:fixed;inset:0;background:white}
+      .activity-modal,.cw-snap-picker,.cx-backdrop{position:fixed;inset:0;background:white}
       .cw-icon-select-menu{position:fixed;z-index:99999;background:white}
       </style><button id="opener">Open</button><button id="activity-view-all">Activity</button><input id="outside">
       <section id="stats-card"><span id="stat-now"></span></section>
       <script src="/assets/helpers/dialog-focus.js"></script><script src="/assets/helpers/icon-select.js"></script>
-      <script src="/assets/helpers/trailer.js"></script><script src="/assets/js/editor/send-modal.js"></script>
+      <script src="/assets/helpers/trailer.js"></script>
       <script src="/assets/js/activity.js"></script><script src="/assets/js/insights.js"></script>
       <script type="module">import {ModalHost} from '/assets/js/modals/core/host.js';window.ModalHost=ModalHost;</script>`});
   });
@@ -87,7 +87,7 @@ test("Snapshot instance replacement retains keyboard dismissal and dropdown-firs
   assert.equal(await picker.isVisible(), false);
 });
 
-test("Shared host closes its dropdown first and trailer restores Send focus", async t => {
+test("Shared host closes its dropdown first", async t => {
   const page = await fixture(t);
   await page.evaluate(async () => {
     window.host = new ModalHost();
@@ -99,12 +99,6 @@ test("Shared host closes its dropdown first and trailer restores Send focus", as
   assert.equal(await page.locator(".cw-icon-select-menu:not(.hidden)").count(), 0);
   await page.keyboard.press("Escape");
   assert.equal(await page.locator(".cx-modal-shell").count(), 0);
-  await page.evaluate(() => CW.Editor.SendModal.open({state:{kind:"watchlist"},selectedRowsForSend:()=>[{type:"movie",ids:{tmdb:"1"}}],isProviderPickerSource:()=>false,fetchJSON:async()=>({providers:[]})}));
-  await page.evaluate(() => CW.Trailer.open("about:blank", "Trailer"));
-  await page.keyboard.press("Escape");
-  await inside(page, "#cw-editor-send-modal");
-  await page.keyboard.press("Escape");
-  assert.equal(await page.locator("#cw-editor-send-modal").count(), 0);
 });
 
 
@@ -134,18 +128,6 @@ for (const underlying of ["activity", "snapshot"]) {
     assert.equal(await page.locator(selector).isVisible(), false);
   });
 }
-
-test("Send recovers focus and dismisses after focus moves to the page", async t => {
-  const page = await fixture(t);
-  await page.evaluate(() => CW.Editor.SendModal.open({state:{kind:"watchlist"},selectedRowsForSend:()=>[{type:"movie",ids:{tmdb:"1"}}],isProviderPickerSource:()=>false,fetchJSON:async()=>({providers:[]})}));
-  await page.evaluate(() => document.activeElement.blur());
-  await page.keyboard.press("Tab");
-  await inside(page, "#cw-editor-send-modal");
-  await page.evaluate(() => document.activeElement.blur());
-  await page.keyboard.press("Escape");
-  assert.equal(await page.locator("#cw-editor-send-modal").count(), 0);
-});
-
 
 test("Shared host preserves Tab order through closed and open summaries", async t => {
   const page = await fixture(t);

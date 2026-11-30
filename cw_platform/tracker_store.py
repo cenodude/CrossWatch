@@ -14,8 +14,10 @@ import time
 import uuid
 import zipfile
 import zlib
+from collections import Counter
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from contextlib import closing, contextmanager, nullcontext
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
@@ -44,6 +46,7 @@ _NOTE_FIELDS: tuple[str, ...] = ("type", "title", "year", "tmdb", "status", "sta
 _PERSONAL_NOTE_WHERE = "(trim(coalesce(body, '')) != '' OR coalesce(fields, '{}') NOT IN ('{}', '', 'null') OR EXISTS (SELECT 1 FROM note_tags WHERE note_tags.title_key=notes.title_key))"
 CHANGE_RETENTION_DAYS = 90
 CHANGE_LIMIT = 50_000
+RECORD_LIMIT = 5_000
 _SIDECAR_MARKERS = frozenset({
     "unresolved", "restore_state", "shadow", "blackbox", "flap", "hidden", "tomb", "tombstones", "pending",
 })
@@ -58,6 +61,7 @@ _CACHE: dict[tuple[Any, ...], tuple[str, Any]] = {}
 _CACHE_LOCK = threading.Lock()
 _GUARD = threading.local()
 _MISSING = object()
+_RECORDING: ContextVar[dict[tuple[str, str], str] | None] = ContextVar("crosswatch_tracker_recording", default=None)
 _CACHE_LIMIT = 256
 _SNAPSHOT_MAGIC = b"CWSP\x01"
 _SNAPSHOT_COMPACT_MIN = 16 * 1024 * 1024
@@ -400,6 +404,16 @@ def _safe_loads(text: Any) -> Any:
 
 def _loads(text: Any) -> Any:
     return None if text is None else json.loads(text)
+
+
+@contextmanager
+def record_changes(batches: dict[tuple[str, str], str] | None = None) -> Generator[dict[tuple[str, str], str]]:
+    recorded: dict[tuple[str, str], str] = {} if batches is None else batches
+    token = _RECORDING.set(recorded)
+    try:
+        yield recorded
+    finally:
+        _RECORDING.reset(token)
 
 
 def _edit_view(data: Any) -> dict[str, Any]:
@@ -956,6 +970,7 @@ class TrackerStore(TrackerAutomation):
         *,
         ts: int,
         updated_ns: int | None = None,
+        changed: list[tuple[str, str | None, str | None]] | None = None,
     ) -> None:
         if any(not isinstance(value, Mapping) for value in items.values()):
             raise ValueError(f"{feature} state holds a value that is not a record")
@@ -963,6 +978,9 @@ class TrackerStore(TrackerAutomation):
         stored = dict(conn.execute("SELECT item_key, data FROM items WHERE scope=? AND feature=?", (scope, feature)).fetchall())
         gone = [(scope, feature, key) for key in stored.keys() - fresh.keys()]
         put = [(scope, feature, key, text, *_columns(key, value)) for key, (text, value) in fresh.items() if stored.get(key) != text]
+        if changed is not None:
+            changed.extend((key, stored[key], None) for _, _, key in gone)
+            changed.extend((row[2], stored.get(row[2]), row[3]) for row in put)
         bulk = scope == "" and feature == "history" and len(gone) + len(put) >= 100
         keys: set[str | None] = set()
         if bulk:
@@ -1152,20 +1170,58 @@ class TrackerStore(TrackerAutomation):
         with self._db() as conn:
             return conn is not None and self._own_state(conn, feature) is not None
 
-    def write_state(self, feature: str, items: Mapping[str, Any], *, ts: int | None = None) -> bool:
+    def write_state(self, feature: str, items: Mapping[str, Any], *, ts: int | None = None, log: str = "") -> bool:
+        batches = _RECORDING.get() if log and self._scope == "" else None
+        batch_key = (str(self.db_path), feature)
+        batch = (batches or {}).get(batch_key) or uuid.uuid4().hex
+        changed: list[tuple[str, str | None, str | None]] | None = None if batches is None else []
+        recorded = False
         try:
             with self._db(create=True) as conn:
                 assert conn is not None
                 with self._write(conn):
                     self._guard_write(conn, after=False)
-                    self._put_state(conn, self._scope, feature, dict(items or {}), ts=int(ts or time.time()))
+                    self._put_state(conn, self._scope, feature, dict(items or {}), ts=int(ts or time.time()), changed=changed)
+                    if changed:
+                        recorded = self._record_changes(conn, batch, feature, log, changed)
                     self._guard_write(conn, after=True)
+            if recorded and batches is not None:
+                batches[batch_key] = batch
             return True
         except TrackerConflict:
             raise
         except Exception as e:
             self._log(feature, "warn", "store_write_failed", path=str(self.db_path), error=str(e))
             return False
+
+    def _record_changes(
+        self, conn: sqlite3.Connection, batch: str, feature: str, action: str, changed: list[tuple[str, str | None, str | None]],
+    ) -> bool:
+        views = [(row, _dumps(_edit_view(_safe_loads(row[1]))), _dumps(_edit_view(_safe_loads(row[2])))) for row in changed]
+        renamed = Counter(before for row, before, _ in views if row[2] is None) & Counter(after for row, _, after in views if row[1] is None)
+        left = {"before": renamed.copy(), "after": renamed.copy()}
+        rows = []
+        for row, before_view, after_view in views:
+            side, view = ("before", before_view) if row[2] is None else ("after", after_view)
+            if row[1] is not None and row[2] is not None:
+                if before_view != after_view:
+                    rows.append(row)
+            elif left[side][view] > 0:
+                left[side][view] -= 1
+            else:
+                rows.append(row)
+        if not rows or len(rows) > RECORD_LIMIT:
+            return False
+        now = time.time_ns()
+        conn.executemany(
+            "INSERT INTO changes(batch, scope, feature, action, old_key, new_key, before, after, created_ns, find)"
+            " VALUES(?, '', ?, ?, ?, ?, ?, ?, ?, ?)",
+            [(batch, feature, action, key, None if after is None else key, before, after, now, _change_find(before, after)) for key, before, after in rows],
+        )
+        for key, _, _ in rows:
+            self._forget_checks(conn, feature, [key])
+        self._prune_changes(conn, now)
+        return True
 
     def _doc(self, conn: sqlite3.Connection, scope: str, name: str) -> Any | None:
         row = conn.execute("SELECT data FROM docs WHERE scope=? AND name=?", (scope, name)).fetchone()

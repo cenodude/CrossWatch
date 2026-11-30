@@ -15,7 +15,7 @@
         const data = await res.json();
         detail = data && (data.detail || data.error || data.message) ? String(data.detail || data.error || data.message) : "";
       } catch (_) {}
-      throw new Error(detail || T("editor.files.requestFailed", {status: String(res.status)}));
+      throw Object.assign(new Error(detail || T("editor.files.requestFailed", {status: String(res.status)})), { status: res.status });
     }
     return await res.json();
   }

@@ -87,6 +87,7 @@
   let hubRefreshing = false;
   let hubForced = false;
   let hubForceQueued = false;
+  let hubManualTab = "";
   const HUB_SLOW_REQUEST_MS = 400;
   const hubLastAttempts = new Map();
   let hubEventPending = false;
@@ -125,6 +126,7 @@
     entry.pending = Math.max(0, entry.pending - 1);
     const meta = data?._view;
     entry.refreshing = !failed && (!!(meta?.building ?? meta?.refreshing) || !!data?.loading?.length);
+    entry.checking = !failed && !meta?.error && !!meta?.refreshing;
     entry.errors = failed || meta?.error ? [{message:T("profile.refresh.savedData")}] : data?.errors || [];
     const checked = Number(data?.checked_at || meta?.checked_at || meta?.updated_at);
     if (checked > 0) entry.checked = checked * 1000;
@@ -161,7 +163,9 @@
       }
     }
     const entries = activeHubSources();
-    const busy = (hubRefreshing && hubForced) || entries.some(entry => entry.refreshing || (entry.pending && (!entry.checked || Date.now() - entry.pendingSince >= HUB_SLOW_REQUEST_MS)));
+    const manual = hubManualTab === tab && entries.some(entry => entry.checking || entry.pending);
+    if (hubManualTab && !manual && !hubRefreshing) hubManualTab = "";
+    const busy = (hubRefreshing && hubForced) || manual || entries.some(entry => entry.refreshing || (entry.pending && (!entry.checked || Date.now() - entry.pendingSince >= HUB_SLOW_REQUEST_MS)));
     const pull = $(".cw-hub-pull-refresh");
     if (pull?.dataset.refreshing) {
       pull.classList.toggle("is-spinning", busy);
@@ -201,6 +205,7 @@
     if (hubRefreshing) {
       if (force) {
         hubForced = true;
+        hubManualTab = activeHubTab();
         hubForceQueued = true;
         renderHubSummary();
       }
@@ -209,6 +214,7 @@
     const tab = activeHubTab();
     hubRefreshing = true;
     hubForced = force;
+    if (force) hubManualTab = tab;
     hubEventPending = false;
     hubLastAttempts.set(`${profileCacheKey("summary")}:${tab}`, Date.now());
     if (force || changed) activeHubSources().forEach(entry => window.CW?.ViewCache?.retry(entry.url));

@@ -307,40 +307,23 @@ def test_editor_filter_supports_season_episode_queries() -> None:
     assert "state.pageRids = [];\n      syncSelectPageCheckbox();\n      clearSelection();" not in js
 
 
-def test_editor_send_button_opens_visible_modal() -> None:
+def test_editor_send_button_opens_quick_add_rows_mode() -> None:
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
     js = english_source((root / "assets" / "js" / "editor.js").read_text(encoding="utf-8"))
-    send_js = english_source((root / "assets" / "js" / "editor" / "send-modal.js").read_text(encoding="utf-8"))
     core_js = english_source((root / "assets" / "helpers" / "core.js").read_text(encoding="utf-8"))
-    css = (root / "assets" / "css" / "pages.css").read_text(encoding="utf-8")
-    assert 'ensurePageModule("editor-send-modal", "/assets/js/editor/send-modal.js", "CrossWatchEditorSendModal")' in core_js
-    assert 'const editorSendModal = requireEditorModule("SendModal");' in js
-    assert "return editorSendModal.open({" in js
-    assert 'shell.className = "cw-editor-send-overlay";' in send_js
-    assert "Loading providers..." in send_js
-    assert "Could not load providers." in send_js
-    assert 'PM.logoHtml(p, "cw-editor-send-logo")' in send_js
-    assert "function formatSendResult(data, esc)" in send_js
-    assert "Send complete" in send_js
-    assert "attempted</span>" in send_js
-    assert "Provider target" not in js
-    assert "Provider target" not in send_js
-    assert "Data to send" in send_js
-    assert "Send selected data" in send_js
-    assert "const currentSourceProviderKey = () =>" in send_js
-    assert ".filter(p => providerKey(p) !== sourceKey)" in send_js
-    assert "No other configured target provider is available for this view." in send_js
-    assert 'body?.scrollTo({ top: body.scrollHeight, behavior: "smooth" });' in send_js
-    assert "cw-editor-send-result-icon" in send_js
-    assert ".cw-editor-send-overlay{position:fixed" in css
-    assert ".cw-editor-send-provider.active .cw-editor-send-check" in css
-    assert ".cw-editor-send-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))" in css
-    assert ".cw-editor-send-progress-bar" in css
-    assert ".cw-editor-send-run-card" in css
-    assert ".cw-editor-send-result-icon" in css
-    assert ".cw-editor-send-card .body::-webkit-scrollbar-thumb" in css
+    quick_add = (root / "assets" / "js" / "modals" / "manual-watched" / "index.js").read_text(encoding="utf-8")
+    assert not (root / "assets" / "js" / "editor" / "send-modal.js").exists()
+    assert "editor/send-modal.js" not in core_js
+    assert 'requireEditorModule("SendModal")' not in js
+    assert 'return window.openManualWatchedModal?.({ mode: "rows", rowsCtx: {' in js
+    for name in ("selectedRowsForSend,", "rowToSendItem,", "sendScope:", "sendQuery:", "loadState,", "clearSelection,"):
+        assert name in js
+    assert '"/api/editor/send/preview"' in quick_add
+    assert "preview_id: rx.previewId" in quick_add
+    assert "providerKey(row) !== rxSourceKey()" in quick_add
+    assert "plex_discover_fallback" in quick_add
 
 
 def test_editor_send_failure_does_not_expose_exception_detail(monkeypatch) -> None:

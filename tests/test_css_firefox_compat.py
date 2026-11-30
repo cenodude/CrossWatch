@@ -70,7 +70,6 @@ def test_firefox_scrollbar_fallbacks_cover_key_scroll_regions() -> None:
 
     assert "html{scrollbar-width:thin;scrollbar-color:var(--cw-scrollbar-thumb)var(--cw-scrollbar-track)}" in base_css
     assert ".cw-table-scroll{scrollbar-width:thin;scrollbar-color:#8b5cf6 #10131a}" in pages_css
-    assert ".cw-editor-send-card .body{overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:var(--cw-scrollbar-thumb,#8b5cf6)var(--cw-scrollbar-track,#10131a)}" in pages_css
 
 
 def test_disabled_and_locked_controls_use_block_cursor() -> None:

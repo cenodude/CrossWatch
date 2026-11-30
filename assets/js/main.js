@@ -1172,6 +1172,7 @@
     const el = ensureRoot();
     const mobile = isMobileLayout();
     const tmdbReady = hasTmdbMetadata();
+    if (window._cfgCache && Object.keys(window._cfgCache).length) document.documentElement.dataset.cwTmdb = tmdbReady ? "on" : "off";
     const showDesktop = canWrite() && !mobile && onMainTab() && desktopEnabled() && tmdbReady;
     const showMobile = canWrite() && mobile && onMainTab() && mobileEnabled() && tmdbReady;
     const showAny = showDesktop || showMobile;

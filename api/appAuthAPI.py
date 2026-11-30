@@ -723,7 +723,7 @@ def non_admin_api_allowed(path: Any, method: Any) -> bool:
         return m == "GET"
     if p == "/api/metadata/bulk":
         return m == "POST"
-    if p == "/api/metadata/search":
+    if p in {"/api/metadata/search", "/api/metadata/trending"}:
         return m == "GET"
     if p == "/api/metadata/resolve":
         return m == "POST"

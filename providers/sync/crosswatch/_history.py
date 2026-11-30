@@ -287,10 +287,10 @@ def _load_state(adapter: Any) -> dict[str, Any]:
     return {"ts": 0, "items": {}}
 
 
-def _save_state(adapter: Any, items: Mapping[str, Mapping[str, Any]]) -> None:
+def _save_state(adapter: Any, items: Mapping[str, Mapping[str, Any]], *, log: str = "") -> None:
     if _capture_mode() or readonly(adapter) or _pair_scope() is None:
         return
-    write_state(adapter, "history", items)
+    write_state(adapter, "history", items, log=log)
 
 
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
@@ -526,7 +526,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
     if changed or refreshed:
         stored = cur if rewatches else _merge_plays(adapter, events, stored_keys, cur, source, written, dropped)
         _snapshot_state(adapter, stored, "history", reuse_window=60)
-        _save_state(adapter, stored)
+        _save_state(adapter, stored, log="add")
 
     unresolved = _record_unresolved(adapter, unresolved_src, "history") if unresolved_src else []
     setattr(adapter, "_cw_history_window_merged", merged)
@@ -576,7 +576,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
 
     if changed or refreshed:
         _snapshot_state(adapter, cur, "history", reuse_window=60)
-        _save_state(adapter, cur)
+        _save_state(adapter, cur, log="delete")
 
     unresolved = _record_unresolved(adapter, unresolved_src, "history") if unresolved_src else []
     return changed, unresolved

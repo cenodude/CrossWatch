@@ -163,10 +163,10 @@ def _load_state(adapter: Any) -> dict[str, Any]:
     return {"ts": 0, "items": {}}
 
 
-def _save_state(adapter: Any, items: Mapping[str, Mapping[str, Any]]) -> None:
+def _save_state(adapter: Any, items: Mapping[str, Mapping[str, Any]], *, log: str = "") -> None:
     if _capture_mode() or readonly(adapter) or _pair_scope() is None:
         return
-    write_state(adapter, "ratings", items)
+    write_state(adapter, "ratings", items, log=log)
 
 
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
@@ -243,7 +243,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
 
     if changed:
         _snapshot_state(adapter, cur, "ratings")
-        _save_state(adapter, cur)
+        _save_state(adapter, cur, log="add")
 
     unresolved = _record_unresolved(adapter, unresolved_src, "ratings") if unresolved_src else []
     return changed, unresolved
@@ -283,7 +283,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
 
     if changed:
         _snapshot_state(adapter, cur, "ratings")
-        _save_state(adapter, cur)
+        _save_state(adapter, cur, log="delete")
 
     unresolved = _record_unresolved(adapter, unresolved_src, "ratings") if unresolved_src else []
     return changed, unresolved

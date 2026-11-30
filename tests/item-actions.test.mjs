@@ -50,7 +50,7 @@ function load(responses, dataset = {}) {
   context.window.addEventListener = () => {};
   vm.runInNewContext(source.replace("  (window.CW ||= {}).ItemActions =", "  window.testActions = { identity, sendAdd, editorRemove, watchlistRemove, progressTask, watchlistKeys };\n  (window.CW ||= {}).ItemActions ="), context);
   context.CSS = { escape: String };
-  return { api: context.window.testActions, actions: context.window.CW.ItemActions, calls, created, clicks, keydowns, focused };
+  return { context, api: context.window.testActions, actions: context.window.CW.ItemActions, calls, created, clicks, keydowns, focused };
 }
 
 test("identity keeps typed ids and drops nested objects", () => {
@@ -146,6 +146,8 @@ test("resume point actions post the record and report the provider message", asy
   const watched = api.progressTask("mark_watched", { provider: "PLEX", instance: "home" }, record, "Plex");
   assert.equal((await watched.exec()).ok, true);
   assert.equal(calls[0].url, "/api/playback_progress/actions/mark_watched");
+  assert.equal(watched.once, true);
+  assert.equal(!!api.progressTask("remove", { provider: "PLEX", instance: "home" }, record, "Plex").once, false);
   assert.deepEqual(JSON.parse(JSON.stringify(calls[0].body)), { provider: "PLEX", instance_id: "home", remote_id: "42", canonical_key: "tmdb:1", record });
   const removed = api.progressTask("remove", { provider: "PLEX", instance: "home" }, record, "Plex");
   await assert.rejects(removed.exec(), /Plex refused the change/);
@@ -170,12 +172,15 @@ const anchor = () => ({ isConnected: true, classList: { add() {}, remove() {} },
 const unpaired = { provider: "MDBLIST", instance: "default", in_pair: false };
 const paired = { provider: "TRAKT", instance: "default", in_pair: true };
 
-test("the coverage menu keeps accounts outside the pairs out of its missing list", async () => {
+test("the coverage menu lists accounts outside the pairs as other accounts, not as missing", async () => {
   const { actions, created } = load([{ providers: [paired], hidden: [], others: [unpaired], has_pair: true }]);
   await actions.openMenu({ anchor: anchor(), feature: "ratings", item: { title: "Michael", type: "movie" }, refs: { present: [], missing: [{ provider: "MDBLIST", instance: "default" }] } });
   const html = created[0].innerHTML;
-  assert.match(html, /data-ia-ref="TRAKT:default"/);
-  assert.doesNotMatch(html, /data-ia-ref="MDBLIST:default"/);
+  const [mine, other] = html.split("Other accounts");
+  assert.match(mine, /data-ia-ref="TRAKT:default"/);
+  assert.doesNotMatch(mine, /data-ia-ref="MDBLIST:default"/);
+  assert.match(other, /data-ia-ref="MDBLIST:default"/);
+  assert.match(other, /Not synced/);
 });
 
 test("a coverage menu without any account names the title instead of every account", async () => {
@@ -187,7 +192,8 @@ test("a coverage menu without any account names the title instead of every accou
   let html = created[0].innerHTML;
   assert.doesNotMatch(html, /On every account|Rated here/);
   assert.ok(html.includes("<strong>Michael</strong><small>Not in a sync pair for ratings</small>"));
-  assert.match(html, /None of your accounts can hold this/);
+  assert.doesNotMatch(html, /None of your accounts can hold this/);
+  assert.match(html.split("Other accounts")[1] || "", /data-ia-ref="MDBLIST:default"/);
 
   await actions.openMenu({ anchor: anchor(), feature: "ratings", item: { title: "S1E2", type: "episode" }, refs: { present: [], missing: [] } });
   html = created[0].innerHTML;
@@ -253,22 +259,21 @@ test("whole-point providers expose full stars and cannot submit half points", as
 });
 
 for (const focus of [false,true]) {
-  test(`Profile ${focus ? "provider" : "coverage"} picker requires a server rating scale`, async () => {
+  test(`The ${focus ? "account" : "account list"} popup requires a server rating scale`, async () => {
     const target = {provider:"SIMKL",instance:"default"};
     const {actions,created,clicks,calls} = load([{providers:[target]}]);
     await actions.openMenu({anchor:anchor(),feature:"ratings",rating:7.5,item:{type:"movie"},focus:focus ? target : null,refs:{present:[],missing:[target]}});
-    assert.match(created[0].innerHTML,/Rating choices are unavailable/);
+    if (focus) assert.match(created[0].innerHTML,/Rating choices are unavailable/);
     assert.doesNotMatch(created[0].innerHTML,/data-ia-score="|data-ia-act="add-all"/);
     if (!focus) assert.match(created[0].innerHTML,/data-ia-on="0" disabled/);
     clicks[0]({target:{closest:()=>({dataset:{iaAct:"score",iaScore:"8"}})}});
-    clicks[0]({target:{closest:()=>({dataset:{iaAct:"add-all"}})}});
     assert.equal(calls.length,1);
   });
 }
 
-for (const [provider,scale,score,label] of [
-  ["SIMKL",{values:[1,2,3,4,5,6,7,8,9,10],max:10,display_factor:1},7.5,"8/10"],
-  ["SILO",{values:[2,4,6,8,10],max:5,display_factor:0.5,round_step:2},7,"4/5"],
+for (const [provider,scale,score] of [
+  ["SIMKL",{values:[1,2,3,4,5,6,7,8,9,10],max:10,display_factor:1},7.5],
+  ["SILO",{values:[2,4,6,8,10],max:5,display_factor:0.5,round_step:2},7],
 ]) {
   for (const focused of [false,true]) {
     test(`${provider} missing ${focused ? "icon" : "coverage"} starts at the nearest valid score`, async () => {
@@ -276,25 +281,19 @@ for (const [provider,scale,score,label] of [
       const cw = {provider:"CROSSWATCH",instance:"default",rating:score};
       const {actions,created,clicks,calls} = load([{providers:[target]},{results:[{ok:true,result:{confirmed:1}}]}]);
       await actions.openMenu({anchor:anchor(),feature:"ratings",rating:score,item:{type:"movie"},focus:focused ? target : null,refs:{present:[cw],missing:[target]}});
+      if (!focused) {
+        assert.doesNotMatch(created[0].innerHTML,/data-ia-score=|data-ia-act="add-all"/);
+        clicks[0]({target:{closest:()=>({dataset:{iaAct:"choose-rating",iaRef:`${provider}:default`}})}});
+      }
       assert.match(created[0].innerHTML,/data-ia-score="8"[^>]*aria-pressed="true"/);
-      if (!focused) assert.ok(created[0].innerHTML.includes(`Rate ${label} on ${provider}`));
       assert.equal(calls.length,1);
-      clicks[0]({target:{closest:()=>({dataset:focused ? {iaAct:"score",iaScore:"8"} : {iaAct:"add-all"}})}});
+      clicks[0]({target:{closest:()=>({dataset:{iaAct:"score",iaScore:"8"}})}});
       await new Promise(resolve=>setTimeout(resolve,0));
       assert.equal(calls[1].body.items[0].rating,8);
       assert.equal(calls[1].body.providers[0].provider,provider);
     });
   }
 }
-
-test("multi-provider ratings use the intersection of supported scores", async () => {
-  const half = {provider:"CROSSWATCH",instance:"default",rating_scale:{values:Array.from({length:20},(_,i)=>(i+1)/2),max:10,display_factor:1}};
-  const whole = {provider:"SIMKL",instance:"default",rating_scale:{values:Array.from({length:10},(_,i)=>i+1),max:10,display_factor:1}};
-  const {actions,created} = load([{providers:[half,whole]}]);
-  await actions.openMenu({anchor:anchor(),feature:"ratings",item:{type:"movie"},refs:{present:[],missing:[half,whole]}});
-  assert.equal((created[0].innerHTML.match(/data-ia-act="score"/g)||[]).length,10);
-  assert.doesNotMatch(created[0].innerHTML,/data-ia-score="0.5"/);
-});
 
 test("five-star providers display native scores but send normalized values", async () => {
   const target={provider:"SILO",instance:"default",rating_scale:{values:[2,4,6,8,10],max:5,display_factor:0.5}};
@@ -356,21 +355,6 @@ for (const [provider, scale, saved, label, selected] of [["SILO",siloScale,7,"4"
     clicks[0]({target:{closest:()=>({dataset:{iaAct:"score",iaScore:String(selected)}})}});
     assert.equal(calls.length,1);
   });
-  test(`two ${provider} accounts preserve the native score display`, async () => {
-    const targets = ["default","second"].map(instance=>({provider,instance,rating_scale:scale}));
-    const {actions,created} = load([{providers:targets}]);
-    await actions.openMenu({anchor:anchor(),feature:"ratings",item:{type:"movie"},refs:{present:[],missing:targets}});
-    const html = created[0].innerHTML;
-    if (provider === "SILO") {
-      assert.match(html,/Rate 4 out of 5/);
-      assert.match(html,/Rate 4\/5/);
-      assert.doesNotMatch(html,/\/10/);
-    } else {
-      assert.match(html,/aria-label="Liked"/);
-      assert.match(html,/Rate Liked/);
-      assert.doesNotMatch(html,/Rate 6/);
-    }
-  });
   test(`${provider} account badge displays the native saved score`, async () => {
     const target = {provider,instance:"default",rating_scale:scale};
     const {actions,created} = load([{providers:[target]}]);
@@ -379,12 +363,11 @@ for (const [provider, scale, saved, label, selected] of [["SILO",siloScale,7,"4"
   });
 }
 
-test("disjoint rating choices open a working per-account picker", async () => {
+test("the account list rates one account at a time", async () => {
   const first = {provider:"SILO",instance:"default",rating_scale:siloScale};
   const second = {provider:"STREMIO",instance:"default",rating_scale:{...reactionScale,values:[7,9],labels:{7:"Liked",9:"Loved"},bands:[{min:7,max:9,value:7},{min:9,max:10.5,value:9}]}};
   const {actions,created,clicks,calls} = load([{providers:[first,second]},{results:[{ok:true,result:{confirmed:1}}]}]);
   await actions.openMenu({anchor:anchor(),feature:"ratings",item:{type:"movie"},refs:{present:[],missing:[first,second]}});
-  assert.match(created[0].innerHTML,/no shared rating choices/);
   assert.doesNotMatch(created[0].innerHTML,/Rate 0|data-ia-act="add-all"/);
   clicks[0]({target:{closest:()=>({dataset:{iaAct:"choose-rating",iaRef:"STREMIO:default"}})}});
   assert.match(created[0].innerHTML,/data-ia-score="9" aria-label="Loved"/);
@@ -401,4 +384,53 @@ test("unknown-date exclusions are skipped rather than already present", async ()
   assert.equal(result.ok, false);
   assert.equal(result.skipped, true);
   assert.match(result.error, /cannot preserve an unknown watch date/);
+});
+
+test("the rating menu shows the same words as the Tracker rating dialog", async () => {
+  const scaled = { ...paired, rating_scale: { values: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], max: 10, display_factor: 1 } };
+  const { actions, created } = load([{ providers: [scaled], hidden: [], others: [], has_pair: true }]);
+  await actions.openMenu({ anchor: anchor(), feature: "ratings", item: { title: "Michael", type: "movie" }, rating: 7, focus: { provider: "TRAKT", instance: "default" }, refs: { present: [], missing: [{ provider: "TRAKT", instance: "default" }] } });
+  assert.match(created[0].innerHTML, /data-ia-score-word>Good stuff</);
+});
+
+test("rating without picking an account opens Quick add for exactly that title, season or episode", async () => {
+  const { actions, context, calls } = load([]);
+  const opened = [];
+  context.window.openManualWatchedModal = (props) => opened.push(JSON.parse(JSON.stringify(props)));
+  const rate = (item, rating) => actions.openMenu({ anchor: anchor(), feature: "ratings", item, rating, refs: { present: [], missing: [] } });
+  await rate({ type: "movie", title: "Michael", year: 2026, ids: { tmdb: "1" } }, 7.5);
+  await rate({ type: "show", title: "Severance", tmdb: "95396" }, null);
+  await rate({ type: "season", title: "Severance", season: 0, show_ids: { tmdb: "95396" }, ids: { tmdb: "777" } }, 7);
+  await rate({ type: "episode", title: "Severance", season: 1, episode: 2, show_ids: { tmdb: "95396" }, ids: { tmdb: "888" } }, 6);
+  assert.deepEqual(opened, [
+    { mode: "rate", action: "rating", item: { tmdb: "1", type: "movie", title: "Michael", year: 2026 }, rating: 7.5 },
+    { mode: "rate", action: "rating", item: { tmdb: "95396", type: "show", title: "Severance", year: "" } },
+    { mode: "rate", action: "rating", item: { tmdb: "95396", type: "show", title: "Severance", year: "" }, season: 0, rating: 7 },
+    { mode: "rate", action: "rating", item: { tmdb: "95396", type: "show", title: "Severance", year: "" }, season: 1, episode: 2, rating: 6 },
+  ]);
+  assert.equal(calls.length, 0);
+});
+
+test("one account and titles without a TMDB id keep the popup", async () => {
+  const { actions, context, created } = load([{ providers: [paired] }, { providers: [paired] }]);
+  const opened = [];
+  context.window.openManualWatchedModal = (props) => opened.push(props);
+  await actions.openMenu({ anchor: anchor(), feature: "ratings", item: { type: "movie", title: "Michael", ids: { tmdb: "1" } }, focus: paired, refs: { present: [{ ...paired, rating: 8 }] } });
+  await actions.openMenu({ anchor: anchor(), feature: "ratings", item: { type: "movie", title: "Home video" }, refs: { present: [] } });
+  assert.equal(opened.length, 0);
+  assert.match(created[0].innerHTML, /Choose rating/);
+});
+
+test("a failed watch from the popup offers no retry, a failed watchlist add does", async () => {
+  const addOnce = async (feature) => {
+    const { actions, clicks, created } = load([{ providers: [paired] }, { results: [{ ok: false, error: "send_failed" }] }]);
+    await actions.openMenu({ anchor: anchor(), feature, item: { type: "movie", title: "Michael", ids: { tmdb: "1" } }, focus: paired, refs: { present: [], missing: [paired] } });
+    clicks[0]({ target: { closest: () => ({ dataset: { iaAct: "add-one" } }) } });
+    for (let i = 0; i < 4; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    return created.map((node) => node.innerHTML || "").join("");
+  };
+  const history = await addOnce("history");
+  assert.doesNotMatch(history, /data-ia-toast="retry"/);
+  assert.match(history, /did not confirm the change/);
+  assert.match(await addOnce("watchlist"), /data-ia-toast="retry"/);
 });

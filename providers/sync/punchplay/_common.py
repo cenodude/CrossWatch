@@ -18,6 +18,7 @@ from .._pagination import PageGuard, page_numbers
 import requests
 
 from .._log import log as cw_log
+from .._mod_common import single_write_active
 from providers.auth._auth_PUNCHPLAY import (
     PLATFORM_BASE,
     is_configured as auth_configured,
@@ -734,7 +735,8 @@ def bulk_write(
                 time.sleep(min(5.0, retry_after_of(resp) or 1.5 * (waits + 1)))
                 waits += 1
                 continue
-            if code == 409 and err in ("idempotency_conflict", "idempotency_indeterminate") and attempt < 2:
+            unclear = err == "idempotency_indeterminate" and single_write_active()
+            if code == 409 and err in ("idempotency_conflict", "idempotency_indeterminate") and attempt < 2 and not unclear:
                 _warn(feature, "bulk_idempotency_retry", resource=resource, error=err, request_id=request_id_of(resp))
                 attempt += 1
                 continue

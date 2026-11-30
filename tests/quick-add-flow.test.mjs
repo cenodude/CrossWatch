@@ -1,0 +1,773 @@
+/* tests/quick-add-flow.test.mjs */
+/* CrossWatch - Quick add step flow for adding, rating, removing and sending editor rows */
+/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import vm from "node:vm";
+import './i18n-vm-setup.mjs';
+
+const source = readFileSync(new URL("../assets/js/modals/manual-watched/index.js", import.meta.url), "utf8");
+const settle = async (times = 6) => { for (let i = 0; i < times; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); };
+const half = { values: Array.from({ length: 20 }, (_, i) => (i + 1) / 2), max: 10, display_factor: 1 };
+const whole = { values: Array.from({ length: 10 }, (_, i) => i + 1), max: 10, display_factor: 1 };
+const account = (provider, extra = {}) => ({ provider, instance: "default", display: provider[0] + provider.slice(1).toLowerCase(), label: provider[0] + provider.slice(1).toLowerCase(), history_enabled: true, ratings_enabled: true, watchlist_enabled: true, collection_enabled: true, rating_scale: half, rewatch_write: true, ...extra });
+const movie = { tmdb: "1", type: "movie", title: "Michael", year: 2026 };
+const show = { tmdb: "655", type: "show", title: "Star Trek", year: 1966 };
+const episodes = { seasons: [{ season: 1, name: "Season 1", episode_count: 6, episodes: [1, 2, 3, 4, 5, 6].map((episode) => ({ episode, name: `Part ${episode}`, air_date: `2002-06-0${episode}` })) }] };
+
+async function mountQuickAdd(props, providers, { remembered = [], memory = null, held = null, plays = null, itemActions = null, extra = null, mobile = false } = {}) {
+  const posts = [];
+  const gets = [];
+  const saved = {};
+  const root = { innerHTML: "", style: { setProperty() {}, removeProperty() {} }, closest: () => null, addEventListener(name, handler) { this[name] = handler; }, querySelector: () => null, querySelectorAll: () => [] };
+  const page = {
+    window: { CW: itemActions ? { ItemActions: itemActions } : {}, matchMedia: () => ({ matches: mobile }), addEventListener() {}, removeEventListener() {}, dispatchEvent() {}, setTimeout, clearTimeout },
+    document: { getElementById: () => ({}), documentElement: { dataset: {}, clientHeight: 800 }, addEventListener() {}, removeEventListener() {} },
+    localStorage: { getItem: (key) => key === "cw.manualWatched.actions" ? (memory ? JSON.stringify(memory) : null) : JSON.stringify(remembered), setItem: (key, value) => { saved[key] = value; } },
+    CustomEvent: class { constructor(name, init) { this.type = name; this.detail = init?.detail; } },
+    URLSearchParams,
+    AbortSignal,
+    fetch: async (url, opts = {}) => {
+      if (opts.method === "POST") posts.push({ url, body: JSON.parse(opts.body) });
+      else gets.push(url);
+      const data = extra?.(url, opts) ?? (url.includes("/api/manual/providers") ? { providers }
+        : url.includes("/api/manual/episodes") ? episodes
+        : url.includes("/api/profile/title/plays") ? { ok: true, plays: plays || [] }
+        : url.includes("/api/profile/title") ? (held || { ok: true })
+        : { ok: true });
+      return { ok: true, json: async () => data };
+    },
+  };
+  vm.runInNewContext(source.replace("export default {", "globalThis.quickAdd = {"), page);
+  await page.quickAdd.mount(root, props);
+  await settle();
+  return { root, posts, gets, page, saved };
+}
+
+const tap = (root, attr, value = "") => {
+  const target = { getAttribute: () => value, checked: false, closest: (selector) => (selector.includes(`[${attr}]`) || selector.includes(`[${attr}=${value}]`) ? target : null) };
+  root.click({ target, preventDefault() {}, stopPropagation() {} });
+};
+const next = (root) => tap(root, "data-role", "next");
+const step = (root) => /data-step="([a-z]+)"/.exec(root.innerHTML)?.[1];
+
+test("a movie watch walks what, details, where and check", async () => {
+  const { root } = await mountQuickAdd({ action: "history", item: movie }, [account("TRAKT")], { remembered: ["TRAKT:default"] });
+  assert.equal(step(root), "what");
+  assert.match(root.innerHTML, /cw-mw-opt on" data-action="history"/);
+  next(root);
+  assert.equal(step(root), "details");
+  assert.match(root.innerHTML, /data-date-mode="today"/);
+  assert.doesNotMatch(root.innerHTML, /cw-mw-eplist/);
+  next(root);
+  assert.equal(step(root), "where");
+  assert.match(root.innerHTML, /data-provider-key="TRAKT:default" role="switch" aria-checked="true"/);
+  next(root);
+  assert.equal(step(root), "check");
+  assert.match(root.innerHTML, /Marks it watched today/);
+  assert.match(root.innerHTML, /data-role="send"/);
+});
+
+test("a watchlist add skips the details step", async () => {
+  const { root } = await mountQuickAdd({ action: "watchlist", item: movie }, [account("TRAKT")], { remembered: ["TRAKT:default"] });
+  next(root);
+  assert.equal(step(root), "where");
+  next(root);
+  assert.match(root.innerHTML, /Adds it to the watchlist/);
+});
+
+test("Quick add opened for one episode picks only that episode and a season picks every aired episode", async () => {
+  const one = await mountQuickAdd({ action: "history", mode: "manage", item: show, season: 1, episode: 3 }, [account("TRAKT")]);
+  next(one.root);
+  await settle();
+  assert.match(one.root.innerHTML, /data-ep="1:3" aria-pressed="true"/);
+  assert.equal((one.root.innerHTML.match(/data-ep="[^"]+" aria-pressed="true"/g) || []).length, 1);
+  assert.match(one.root.innerHTML, /Manage watches/);
+  const season = await mountQuickAdd({ action: "history", item: show, season: 1 }, [account("TRAKT")]);
+  next(season.root);
+  await settle();
+  assert.equal((season.root.innerHTML.match(/data-ep="[^"]+" aria-pressed="true"/g) || []).length, 6);
+});
+
+test("an episode score overrides the shared score and both reach the server", async () => {
+  const noSeason = account("SIMKL", { ratings_types: { show: true, season: false, episode: true } });
+  const { root, posts } = await mountQuickAdd({ action: "history", item: show, season: 1 }, [account("TRAKT", { ratings_types: { show: true, season: true, episode: true } }), noSeason], { remembered: ["TRAKT:default", "SIMKL:default"] });
+  tap(root, "data-action", "rating");
+  next(root);
+  await settle();
+  tap(root, "data-rating", "8");
+  tap(root, "data-ep-score", "1:2");
+  tap(root, "data-ep-pick", "9");
+  tap(root, "data-season-score", "1");
+  tap(root, "data-season-pick", "7");
+  assert.match(root.innerHTML, /data-ep-score="1:2"[^>]*>.*?9<\/button>/s);
+  next(root);
+  next(root);
+  assert.equal(step(root), "check");
+  assert.match(root.innerHTML, /Rates E01, E03, E04, E05 and E06 8\/10, E02 9\/10/);
+  assert.match(root.innerHTML, /Rates Season 1 7\/10/);
+  assert.match(root.innerHTML, /Can&#39;t take season ratings|Can't take season ratings/);
+  tap(root, "data-role", "send");
+  await settle();
+  const body = posts.find((row) => row.url === "/api/manual/watched").body;
+  assert.equal(body.rating, null);
+  assert.deepEqual(body.ratings.find((row) => row.episode === 2), { season: 1, episode: 2, rating: 9 });
+  assert.deepEqual(body.ratings.find((row) => row.episode == null), { season: 1, episode: null, rating: 7 });
+  assert.equal(body.episodes.length, 6);
+});
+
+for (const rating_scale of [undefined, null, {}]) {
+  test(`Quick add does not guess choices for ${JSON.stringify(rating_scale)} scale metadata`, async () => {
+    const { root } = await mountQuickAdd({ action: "rating", item: movie }, [{ ...account("MDBLIST"), rating_scale }], { remembered: ["MDBLIST:default"] });
+    next(root);
+    assert.doesNotMatch(root.innerHTML, /data-rating="/);
+    assert.match(root.innerHTML, /Rating choices are unavailable/);
+  });
+}
+
+test("Quick add offers half points only when the selected account supports them", async () => {
+  const halfRoot = (await mountQuickAdd({ action: "rating", item: movie }, [account("MDBLIST")], { remembered: ["MDBLIST:default"] })).root;
+  next(halfRoot);
+  assert.match(halfRoot.innerHTML, /data-rating="7.5"/);
+  const wholeRoot = (await mountQuickAdd({ action: "rating", item: movie }, [account("MDBLIST", { rating_scale: whole })], { remembered: ["MDBLIST:default"] })).root;
+  next(wholeRoot);
+  assert.doesNotMatch(wholeRoot.innerHTML, /data-rating="7.5"/);
+  assert.match(wholeRoot.innerHTML, /data-rating="8"/);
+});
+
+for (const [provider, scale] of [
+  ["SIMKL", { values: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], max: 10, display_factor: 1 }],
+  ["SILO", { values: [2, 4, 6, 8, 10], max: 5, display_factor: 0.5, round_step: 2 }],
+]) {
+  test(`Quick add keeps the nearest score when ${provider} is switched on`, async () => {
+    const { root } = await mountQuickAdd({ action: "rating", item: movie }, [account("CROSSWATCH"), account(provider, { rating_scale: scale })], { remembered: ["CROSSWATCH:default"] });
+    next(root);
+    tap(root, "data-rating", "7.5");
+    next(root);
+    tap(root, "data-provider-key", `${provider}:default`);
+    next(root);
+    assert.match(root.innerHTML, /Rates it 8\/10/);
+  });
+}
+
+test("Quick add defaults to a valid Stremio reaction and highlights only that reaction", async () => {
+  const stremio = account("STREMIO", { rating_scale: { values: [7, 9.5], labels: { 7: "Liked", 9.5: "Loved" }, bands: [{ min: 6.7, max: 9.2, value: 7 }, { min: 9.2, max: 10.5, value: 9.5 }], max: 10, display_factor: 1 } });
+  const { root } = await mountQuickAdd({ action: "rating", item: movie }, [stremio], { remembered: ["STREMIO:default"] });
+  next(root);
+  assert.match(root.innerHTML, /cw-mw-reaction active" data-rating="7"/);
+  tap(root, "data-rating", "9.5");
+  assert.match(root.innerHTML, /cw-mw-reaction active" data-rating="9.5"/);
+  assert.doesNotMatch(root.innerHTML, /cw-mw-reaction active" data-rating="7"/);
+});
+
+const watchedAndRated = { actions: { history: true, rating: true }, date_mode: "release" };
+
+test("Quick add opens on the actions saved last time without picking a score", async () => {
+  const { root } = await mountQuickAdd({ item: movie }, [account("MDBLIST")], { remembered: ["MDBLIST:default"], memory: watchedAndRated });
+  assert.match(root.innerHTML, /cw-mw-opt on" data-action="history"/);
+  assert.match(root.innerHTML, /cw-mw-opt on" data-action="rating"/);
+  next(root);
+  assert.match(root.innerHTML, /class="on" data-date-mode="release"/);
+  assert.doesNotMatch(root.innerHTML, /is-lit/);
+  next(root);
+  assert.equal(step(root), "details");
+  tap(root, "data-rating", "7");
+  next(root);
+  assert.equal(step(root), "where");
+});
+
+test("Quick add opens on the requested action alone when saved actions leave it out", async () => {
+  const { root } = await mountQuickAdd({ action: "watchlist", item: movie }, [account("MDBLIST")], { remembered: ["MDBLIST:default"], memory: watchedAndRated });
+  assert.match(root.innerHTML, /cw-mw-opt on" data-action="watchlist"/);
+  assert.doesNotMatch(root.innerHTML, /cw-mw-opt on" data-action="(history|rating)"/);
+});
+
+test("account rows show the custom account name or the instance id", async () => {
+  const named = { ...account("MDBLIST"), instance: "CW-P01", instance_label: "Living room" };
+  const { root } = await mountQuickAdd({ action: "watchlist", item: movie }, [account("TRAKT"), named], { remembered: ["MDBLIST:CW-P01"] });
+  next(root);
+  tap(root, "data-role", "more-accounts");
+  assert.match(root.innerHTML, /<small>Living room<\/small>/);
+  const plain = (await mountQuickAdd({ action: "watchlist", item: movie }, [account("TRAKT"), { ...account("MDBLIST"), instance: "CW-P01" }], { remembered: ["MDBLIST:CW-P01"] })).root;
+  next(plain);
+  assert.match(plain.innerHTML, /<small>CW-P01<\/small>/);
+});
+
+test("synced and one-off accounts are told apart", async () => {
+  const { root } = await mountQuickAdd({ action: "history", item: movie }, [account("TRAKT", { in_pair: { history: true } }), account("SIMKL", { in_pair: { history: false } })], { remembered: ["TRAKT:default"] });
+  next(root);
+  next(root);
+  assert.match(root.innerHTML, /<b>Trakt<\/b><small>Synced<\/small>/);
+  assert.match(root.innerHTML, /<b>Simkl<\/b><small>Not synced · added once<\/small>/);
+});
+
+test("Quick add offers a date range only while picking episodes and refuses a reversed range", async () => {
+  const movieRoot = (await mountQuickAdd({ item: movie, action: "history" }, [account("MDBLIST")], { remembered: ["MDBLIST:default"] })).root;
+  next(movieRoot);
+  assert.doesNotMatch(movieRoot.innerHTML, /data-date-mode="range"/);
+  const { root } = await mountQuickAdd({ item: show, action: "history", season: 1 }, [account("MDBLIST")], { remembered: ["MDBLIST:default"] });
+  next(root);
+  await settle();
+  assert.match(root.innerHTML, /data-date-mode="range"/);
+  tap(root, "data-date-mode", "range");
+  root.input({ target: { matches: (selector) => selector === "[data-role=custom-date]", value: "2024-03-05" } });
+  root.input({ target: { matches: (selector) => selector === "[data-role=range-end]", value: "2024-03-01" } });
+  next(root);
+  assert.equal(step(root), "details");
+  assert.match(root.innerHTML, /The end date is before the start date\./);
+});
+
+test("No date is offered only when an account accepts it and is sent without a date", async () => {
+  const plain = (await mountQuickAdd({ item: movie, action: "history" }, [account("PLEX")], { remembered: ["PLEX:default"] })).root;
+  next(plain);
+  assert.doesNotMatch(plain.innerHTML, /data-date-mode="none"/);
+  const { root, posts } = await mountQuickAdd({ item: movie, action: "history" }, [account("TRAKT", { undated_write: true }), account("PLEX")], { remembered: ["TRAKT:default", "PLEX:default"] });
+  next(root);
+  tap(root, "data-date-mode", "none");
+  next(root);
+  next(root);
+  assert.match(root.innerHTML, /Marks it watched without a date/);
+  assert.match(root.innerHTML, /Can&#39;t take a watch without a date|Can't take a watch without a date/);
+  tap(root, "data-role", "send");
+  await settle();
+  assert.equal(posts.find((row) => row.url === "/api/manual/watched").body.date_mode, "none");
+});
+
+test("removing a rewatch picks single watches and says when an account clears every watch", async () => {
+  const removed = [];
+  const itemActions = {
+    targets: async () => ({ rows: [account("TRAKT", { rewatch_read: true }), account("PLEX", { rewatch_read: false, rewatch_write: false })], others: [] }),
+    targetQuery: () => ({}),
+    clearsAllPlays: (play, ref, target) => !(play.present.find((row) => row.provider === ref.provider)?.event && target.rewatch_read && target.rewatch_write),
+    playItem: (base, play, ref) => ({ ...base, key: play.present.find((row) => row.provider === ref.provider)?.key }),
+    removeItems: async (job) => { removed.push(job); },
+  };
+  const held = { ok: true, synced: { present: [{ provider: "TRAKT", instance: "default" }, { provider: "PLEX", instance: "default" }] } };
+  const plays = [{ epoch: 1795370000, present: [{ provider: "TRAKT", instance: "default", event: true, key: "t1" }, { provider: "PLEX", instance: "default" }] }, { epoch: 1791000000, present: [{ provider: "TRAKT", instance: "default", event: true, key: "t2" }] }];
+  const { root } = await mountQuickAdd({ action: "history", mode: "manage", item: movie }, [account("TRAKT"), account("PLEX")], { held, plays, itemActions, remembered: ["TRAKT:default"] });
+  assert.match(root.innerHTML, /data-remove-mode/);
+  tap(root, "data-remove-mode");
+  await settle();
+  next(root);
+  await settle();
+  assert.equal(step(root), "details");
+  tap(root, "data-rm-play", "|0");
+  next(root);
+  assert.match(root.innerHTML, /data-rm-ref="TRAKT:default"/);
+  assert.match(root.innerHTML, /data-rm-ref="PLEX:default"/);
+  next(root);
+  assert.match(root.innerHTML, /Removes the watch of/);
+  assert.match(root.innerHTML, /Removes every watch here/);
+  assert.match(root.innerHTML, /cw-mw-btn primary danger/);
+  tap(root, "data-role", "send");
+  await settle();
+  assert.equal(removed.length, 1);
+  assert.equal(removed[0].feature, "history");
+  const keys = [...removed[0].entries].map((entry) => entry.item.key);
+  assert.equal(keys.length, 2);
+  assert.ok(keys.includes("t1"));
+  assert.ok(keys.includes(undefined));
+});
+
+const editorRows = [{ title: "Glass Orchard" }, { title: "Harbor Lights" }, { title: "Quiet Meridian" }];
+const rowsCtx = (overrides = {}) => ({
+  state: { kind: "watchlist", instance: "default", mappingPair: "pair-1" },
+  selectedRowsForSend: () => editorRows,
+  rowToSendItem: (row) => ({ type: "movie", title: row.title }),
+  fetchJSON: async (url, opts) => (await fetch(url, opts)).json(),
+  isProviderPickerSource: () => false,
+  currentPlaylistEndpoint: () => null,
+  setStatusSticky() {},
+  clearSelection() {},
+  loadState: async () => {},
+  ...overrides,
+});
+
+test("editor rows can be added to accounts in the same flow", async () => {
+  const sent = [];
+  const extra = (url, opts) => {
+    if (url.includes("/api/editor/send/providers")) return { providers: [account("TRAKT"), account("SIMKL")] };
+    if (url.endsWith("/api/editor/send")) { sent.push(JSON.parse(opts.body)); return { ok: true, confirmed: 3, results: [] }; }
+    return null;
+  };
+  let pageRef = null;
+  const mounted = await mountQuickAdd({ mode: "rows", rowsCtx: rowsCtx({ fetchJSON: async (url, opts) => (await pageRef.fetch(url, opts)).json() }) }, [], { extra });
+  pageRef = mounted.page;
+  const r = mounted.root;
+  assert.match(r.innerHTML, /Send selected rows/);
+  assert.match(r.innerHTML, /3 selected Watchlist rows/);
+  assert.match(r.innerHTML, /cw-mw-opt on" data-rx-op="add"/);
+  next(r);
+  await settle();
+  tap(r, "data-rx-ref", "TRAKT:default");
+  next(r);
+  assert.match(r.innerHTML, /Adds 3 Watchlist rows/);
+  tap(r, "data-role", "send");
+  await settle();
+  assert.equal(sent[0].operation, "add");
+  assert.deepEqual(sent[0].providers, [{ provider: "TRAKT", instance: "default" }]);
+  assert.equal(sent[0].items.length, 3);
+});
+
+test("editor rows removal previews first and sends the preview id", async () => {
+  const sent = [];
+  const extra = (url, opts) => {
+    if (url.includes("/api/editor/send/preview")) return { ok: true, preview_id: "pv1", providers: [{ ...account("TRAKT"), matched: 2, count: 2 }] };
+    if (url.endsWith("/api/editor/send")) { sent.push(JSON.parse(opts.body)); return { ok: true, confirmed: 2, results: [] }; }
+    return null;
+  };
+  let pageRef = null;
+  const ctx = rowsCtx({ fetchJSON: async (url, opts) => (await pageRef.fetch(url, opts)).json(), selectedRowsForSend: (op) => (op === "remove" ? editorRows : []) });
+  const mounted = await mountQuickAdd({ mode: "rows", rowsCtx: ctx }, [], { extra });
+  pageRef = mounted.page;
+  const r = mounted.root;
+  assert.match(r.innerHTML, /cw-mw-opt is-remove on" data-rx-op="remove"/);
+  next(r);
+  await settle();
+  assert.match(r.innerHTML, /2 of 3 selected/);
+  assert.match(r.innerHTML, /data-rx-ref="TRAKT:default" role="switch" aria-checked="false"/);
+  tap(r, "data-rx-ref", "TRAKT:default");
+  next(r);
+  assert.match(r.innerHTML, /Removes 2 matching Watchlist rows/);
+  tap(r, "data-role", "send");
+  await settle();
+  assert.equal(sent[0].operation, "remove");
+  assert.equal(sent[0].preview_id, "pv1");
+  assert.equal(sent[0].pair_id, "pair-1");
+});
+
+test("Quick add does not report success for a rejected provider rating", async () => {
+  const code = source.slice(source.indexOf("const fjson ="), source.indexOf("const loadActionMemory"));
+  const request = vm.runInNewContext(code + "fjson", { fetch: async () => ({ ok: true, json: async () => ({ ok: false, results: [{ provider: "SIMKL", rating: { ok: false, error: "unsupported_rating" } }] }) }) });
+  await assert.rejects(request("/api/manual/watched"), /Rating not saved on SIMKL/);
+});
+
+test("Quick add load failures do not claim a save failed", async () => {
+  const code = source.slice(source.indexOf("const fjson ="), source.indexOf("const loadActionMemory"));
+  const request = vm.runInNewContext(code + "fjson", { fetch: async () => ({ ok: false, json: async () => ({}) }) });
+  await assert.rejects(request("/api/manual/search"), /information could not be loaded/);
+  await assert.rejects(request("/api/manual/watched", { method: "POST" }), /changes could not be saved/);
+});
+
+const suggestions = (url) => {
+  if (url.includes("/api/metadata/trending")) return { ok: true, results: [{ tmdb: 900, type: "movie", title: "Northern Pass", year: 2026 }] };
+  if (url.includes("/api/state/wall")) return { ok: true, items: [{ tmdb: 700, type: "movie", title: "Glass Orchard", year: 2025 }, { tmdb: 701, type: "tv", title: "Harbor Lights", year: 2025 }] };
+  return null;
+};
+
+test("desktop search shows your watchlist and trending titles, and a pick opens the flow", async () => {
+  const { root } = await mountQuickAdd({}, [account("TRAKT")], { extra: suggestions });
+  tap(root, "data-type", "movie");
+  await settle();
+  assert.match(root.innerHTML, /From your watchlist/);
+  assert.match(root.innerHTML, /Trending this week/);
+  assert.match(root.innerHTML, /data-pick="foryou:0"/);
+  assert.doesNotMatch(root.innerHTML, /Harbor Lights/);
+  tap(root, "data-pick", "trending:0");
+  await settle();
+  assert.equal(step(root), "what");
+  assert.match(root.innerHTML, /Northern Pass/);
+});
+
+test("mobile search shows no suggestions and does not ask TMDB for them", async () => {
+  const { root, gets } = await mountQuickAdd({}, [account("TRAKT")], { extra: suggestions, mobile: true });
+  await settle();
+  assert.doesNotMatch(root.innerHTML, /cw-mw-pick/);
+  assert.ok(!gets.some((url) => url.includes("/api/metadata/trending")));
+});
+
+test("the score shows the same words as the Tracker rating dialog", async () => {
+  const { root } = await mountQuickAdd({ action: "rating", item: movie }, [account("MDBLIST")], { remembered: ["MDBLIST:default"] });
+  next(root);
+  tap(root, "data-rating", "6.5");
+  assert.match(root.innerHTML, /data-rating-word>Worth the popcorn</);
+  tap(root, "data-rating", "10");
+  assert.match(root.innerHTML, /data-rating-word>Absolute masterpiece</);
+});
+
+test("a first-time user gets scores and starts with synced accounts on", async () => {
+  const { root } = await mountQuickAdd({ action: "rating", item: movie }, [account("TRAKT", { in_pair: { rating: true } }), account("SIMKL", { in_pair: { rating: false } })]);
+  next(root);
+  assert.match(root.innerHTML, /data-rating="8"/);
+  next(root);
+  assert.equal(step(root), "where");
+  assert.match(root.innerHTML, /data-provider-key="TRAKT:default" role="switch" aria-checked="true"/);
+  assert.match(root.innerHTML, /data-provider-key="SIMKL:default" role="switch" aria-checked="false"/);
+});
+
+test("scores are offered even when no account is on yet", async () => {
+  const { root } = await mountQuickAdd({ action: "rating", item: movie }, [account("TRAKT")]);
+  next(root);
+  assert.match(root.innerHTML, /data-rating="8"/);
+  next(root);
+  assert.equal(step(root), "where");
+  next(root);
+  assert.equal(step(root), "where");
+});
+
+test("accounts that already hold the title start on and a remembered choice wins", async () => {
+  const held = { ok: true, synced: { present: [{ provider: "PLEX", instance: "default" }] } };
+  const first = (await mountQuickAdd({ action: "history", item: movie }, [account("PLEX"), account("SIMKL")], { held })).root;
+  next(first);
+  next(first);
+  assert.match(first.innerHTML, /data-provider-key="PLEX:default" role="switch" aria-checked="true"/);
+  const again = (await mountQuickAdd({ action: "history", item: movie }, [account("PLEX"), account("SIMKL")], { held, remembered: ["SIMKL:default"] })).root;
+  next(again);
+  next(again);
+  assert.match(again.innerHTML, /data-provider-key="PLEX:default" role="switch" aria-checked="false"/);
+  assert.match(again.innerHTML, /data-provider-key="SIMKL:default" role="switch" aria-checked="true"/);
+});
+
+test("an account that takes only part of it stays listed and says what it skips", async () => {
+  const { root } = await mountQuickAdd({ action: "history", item: movie }, [account("TRAKT"), account("SIMKL", { collection_enabled: false })], { remembered: ["TRAKT:default", "SIMKL:default"] });
+  tap(root, "data-action", "collection");
+  next(root);
+  next(root);
+  assert.match(root.innerHTML, /data-provider-key="SIMKL:default"/);
+  next(root);
+  assert.match(root.innerHTML, /Has no collection for this/);
+});
+
+test("a season can be rated without picking episodes", async () => {
+  const { root, posts } = await mountQuickAdd({ action: "rating", item: show, season: 1 }, [account("TRAKT", { ratings_types: { show: true, season: true, episode: true } })], { remembered: ["TRAKT:default"] });
+  next(root);
+  await settle();
+  tap(root, "data-role", "eps-clear");
+  next(root);
+  assert.equal(step(root), "details");
+  tap(root, "data-season-score", "1");
+  tap(root, "data-season-pick", "7");
+  next(root);
+  next(root);
+  tap(root, "data-role", "send");
+  await settle();
+  assert.deepEqual(posts.find((row) => row.url === "/api/manual/watched").body.ratings, [{ season: 1, episode: null, rating: 7 }]);
+});
+
+test("no date on an already watched movie is named as skipped, not as a rewatch", async () => {
+  const held = { ok: true, synced: { present: [{ provider: "TRAKT", instance: "default" }] } };
+  const { root } = await mountQuickAdd({ action: "history", item: movie }, [account("TRAKT", { undated_write: true })], { remembered: ["TRAKT:default"], held });
+  next(root);
+  tap(root, "data-date-mode", "none");
+  next(root);
+  next(root);
+  assert.doesNotMatch(root.innerHTML, /Adds a rewatch/);
+  assert.match(root.innerHTML, /second watch without a date/);
+});
+
+test("a failed editor removal asks for a fresh preview", async () => {
+  let previews = 0;
+  let pageRef = null;
+  const extra = (url) => {
+    if (url.includes("/api/editor/send/preview")) { previews += 1; return { ok: true, preview_id: `pv${previews}`, providers: [{ ...account("TRAKT"), matched: 2, count: 2 }] }; }
+    if (url.endsWith("/api/editor/send")) throw new Error("gone");
+    return null;
+  };
+  const mounted = await mountQuickAdd({ mode: "rows", rowsCtx: rowsCtx({ fetchJSON: async (url, opts) => (await pageRef.fetch(url, opts)).json(), selectedRowsForSend: (op) => (op === "remove" ? editorRows : []) }) }, [], { extra });
+  pageRef = mounted.page;
+  const r = mounted.root;
+  next(r);
+  await settle();
+  tap(r, "data-rx-ref", "TRAKT:default");
+  next(r);
+  tap(r, "data-role", "send");
+  await settle();
+  assert.equal(step(r), "where");
+  assert.equal(previews, 2);
+});
+
+const typeDate = (root, role, value, key = "") => root.input({ target: { matches: (selector) => selector === `[data-role=${role}]`, value, getAttribute: () => key } });
+const chip = (root, key) => new RegExp(`data-ep-when="${key}"[^>]*>.*?data-ep-when-label>([^<]*)<`, "s").exec(root.innerHTML)?.[1];
+const details = async (accounts, options = {}) => {
+  const mounted = await mountQuickAdd({ action: "history", item: show, season: 1 }, accounts, { remembered: accounts.map((row) => `${row.provider}:default`), ...options });
+  next(mounted.root);
+  await settle();
+  return mounted;
+};
+const sent = async (root, posts) => {
+  tap(root, "data-role", "send");
+  await settle();
+  return posts.find((row) => row.url === "/api/manual/watched").body;
+};
+
+test("the shared date and score come before the episode list", async () => {
+  const { root } = await details([account("TRAKT")]);
+  const html = root.innerHTML;
+  assert.ok(html.indexOf("data-scope=") < html.indexOf("data-date-mode="));
+  assert.ok(html.indexOf("data-date-mode=") < html.indexOf("data-ep-when="));
+});
+
+test("an episode can have its own watch date and the rest follow the shared one", async () => {
+  const { root, posts } = await details([account("TRAKT", { undated_write: true }), account("PLEX")]);
+  assert.equal(chip(root, "1:2"), "Today");
+  tap(root, "data-ep-when", "1:2");
+  assert.match(root.innerHTML, /data-ep-when-mode="none"/);
+  tap(root, "data-ep-when-mode", "custom");
+  typeDate(root, "ep-date", "2024-05-06", "1:2");
+  tap(root, "data-ep-when", "1:3");
+  tap(root, "data-ep-when-mode", "none");
+  tap(root, "data-ep-when", "1:4");
+  tap(root, "data-ep-when-mode", "release");
+  assert.equal(chip(root, "1:2"), "May 6, 2024");
+  assert.equal(chip(root, "1:3"), "No date");
+  assert.equal(chip(root, "1:4"), "Jun 4, 2002");
+  assert.equal(chip(root, "1:5"), "Today");
+  next(root);
+  next(root);
+  assert.match(root.innerHTML, /Marks E01, E05 and E06 watched today/);
+  assert.match(root.innerHTML, /Marks E02 watched on May 6, 2024/);
+  assert.match(root.innerHTML, /Marks E03 watched without a date/);
+  assert.match(root.innerHTML, /Marks E04 watched on the release date/);
+  assert.match(root.innerHTML, /Can(&#39;|')t take E03 without a date/);
+  const body = await sent(root, posts);
+  assert.deepEqual(body.episodes.map((row) => [row.episode, row.date_mode, row.watched_on]), [
+    [1, undefined, undefined], [2, "custom", "2024-05-06"], [3, "none", null], [4, "release", null], [5, undefined, undefined], [6, undefined, undefined],
+  ]);
+});
+
+test("a date range is spread only over episodes without their own date and can be undone", async () => {
+  const { root } = await details([account("TRAKT")]);
+  tap(root, "data-date-mode", "range");
+  typeDate(root, "custom-date", "2024-03-01");
+  typeDate(root, "range-end", "2024-03-06");
+  tap(root, "data-ep-when", "1:1");
+  tap(root, "data-ep-when-mode", "today");
+  assert.equal(chip(root, "1:1"), "Today");
+  assert.equal(chip(root, "1:2"), "Mar 1, 2024");
+  assert.equal(chip(root, "1:6"), "Mar 6, 2024");
+  tap(root, "data-ep-when", "1:1");
+  assert.match(root.innerHTML, /Use the shared date/);
+  tap(root, "data-ep-when-reset", "1:1");
+  assert.equal(chip(root, "1:1"), "Mar 1, 2024");
+  assert.equal(chip(root, "1:2"), "Mar 2, 2024");
+});
+
+test("an own date left empty is named and blocks the next step", async () => {
+  const { root } = await details([account("TRAKT")]);
+  tap(root, "data-ep-when", "1:2");
+  tap(root, "data-ep-when-mode", "custom");
+  typeDate(root, "ep-date", "", "1:2");
+  next(root);
+  assert.equal(step(root), "details");
+  assert.match(root.innerHTML, /S01E02: Choose a date\./);
+});
+
+test("the shared date is not required when every episode has its own", async () => {
+  const { root } = await details([account("TRAKT")]);
+  tap(root, "data-date-mode", "custom");
+  typeDate(root, "custom-date", "");
+  for (let episode = 1; episode <= 6; episode += 1) {
+    tap(root, "data-ep-when", `1:${episode}`);
+    tap(root, "data-ep-when-mode", "today");
+  }
+  next(root);
+  assert.equal(step(root), "where");
+});
+
+test("a watched episode without a date is named as skipped while a dated one is a rewatch", async () => {
+  const held = { ok: true, synced: { present: [{ provider: "TRAKT", instance: "default" }], episodes: [2, 3].map((episode) => ({ season: 1, episode, present: [{ provider: "TRAKT", instance: "default" }] })) } };
+  const { root } = await details([account("TRAKT", { undated_write: true })], { held });
+  tap(root, "data-ep-when", "1:3");
+  tap(root, "data-ep-when-mode", "none");
+  next(root);
+  next(root);
+  assert.match(root.innerHTML, /E02 gets a rewatch/);
+  assert.match(root.innerHTML, /E03 is already watched there/);
+  assert.doesNotMatch(root.innerHTML, /watched without a date/);
+});
+
+test("another episode list starts without the dates and scores of the last one", async () => {
+  const { root } = await details([account("TRAKT", { episode_list: true })]);
+  tap(root, "data-ep-when", "1:2");
+  tap(root, "data-ep-when-mode", "release");
+  assert.equal(chip(root, "1:2"), "Jun 2, 2002");
+  for (const value of ["TRAKT:default", "tmdb"]) root.change({ target: { matches: (selector) => selector === "[data-role=episode-source]", value } });
+  await settle();
+  tap(root, "data-role", "eps-season-all");
+  assert.equal(chip(root, "1:2"), "Today");
+});
+
+const rateTypes = { ratings_types: { show: true, season: true, episode: true }, in_pair: { rating: true } };
+const trakt = { provider: "TRAKT", instance: "default" };
+const rateSend = async (root, posts) => {
+  next(root);
+  next(root);
+  return sent(root, posts);
+};
+
+test("Rate opens on the score step with the saved half score and only rates", async () => {
+  const held = { ok: true, ratings: { rating: 7.5, present: [trakt] } };
+  const { root, posts } = await mountQuickAdd({ mode: "rate", action: "rating", item: movie, rating: 7.5 }, [account("TRAKT", rateTypes)], { held, memory: { actions: { history: true, rating: true }, date_mode: "release" } });
+  await settle();
+  assert.equal(step(root), "details");
+  assert.match(root.innerHTML, /cw-mw-title">Rate</);
+  assert.match(root.innerHTML, /data-rating-value>7.5\/10</);
+  assert.doesNotMatch(root.innerHTML, /data-date-mode/);
+  const body = await rateSend(root, posts);
+  assert.equal(body.rating, 7.5);
+  assert.deepEqual({ ...body.actions }, { history: false, watchlist: false, rating: true, collection: false });
+});
+
+test("Rate on an episode rates that episode without showing the list, even when TMDB does not list it", async () => {
+  const { root, posts } = await mountQuickAdd({ mode: "rate", action: "rating", item: show, season: 1, episode: 25 }, [account("TRAKT", rateTypes)]);
+  await settle();
+  assert.doesNotMatch(root.innerHTML, /data-scope|data-ep=|data-ep-score/);
+  tap(root, "data-rating", "9");
+  const body = await rateSend(root, posts);
+  assert.deepEqual(body.ratings, [{ season: 1, episode: 25, rating: 9 }]);
+});
+
+test("Rate on a season rates only the season and skips accounts without season ratings", async () => {
+  const noSeason = account("SIMKL", { ratings_types: { show: true, season: false, episode: true }, in_pair: { rating: true } });
+  const held = { ok: true, ratings: { rating: 9, present: [trakt], seasons: [{ season: 1, rating: 6, present: [trakt] }], episodes: [] } };
+  const { root, posts } = await mountQuickAdd({ mode: "rate", action: "rating", item: show, season: 1, rating: 6 }, [account("TRAKT", rateTypes), noSeason], { held });
+  await settle();
+  assert.match(root.innerHTML, /data-rating-value>6\/10</);
+  assert.doesNotMatch(root.innerHTML, /data-scope|data-ep=/);
+  tap(root, "data-rating", "8");
+  const body = await rateSend(root, posts);
+  assert.deepEqual(body.ratings, [{ season: 1, episode: null, rating: 8 }]);
+  assert.deepEqual(body.providers.map((row) => row.provider), ["TRAKT"]);
+});
+
+test("Rate offers removing the saved rating of exactly that episode", async () => {
+  const removed = [];
+  const itemActions = {
+    targets: async () => ({ rows: [trakt], others: [] }),
+    targetQuery: () => ({}),
+    removeItems: (job) => { removed.push(job); },
+    clearsAllPlays: () => false,
+    playItem: () => ({}),
+  };
+  const held = { ok: true, ratings: { rating: 9, present: [trakt], seasons: [], episodes: [{ season: 1, episode: 2, rating: 6, present: [trakt] }, { season: 1, episode: 3, rating: 4, present: [trakt] }] } };
+  const { root } = await mountQuickAdd({ mode: "rate", action: "rating", item: show, season: 1, episode: 2 }, [account("TRAKT", rateTypes)], { held, itemActions });
+  await settle();
+  tap(root, "data-remove-rating");
+  await settle();
+  next(root);
+  next(root);
+  assert.equal(step(root), "check");
+  tap(root, "data-role", "send");
+  await settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(removed[0].entries.map((row) => [row.item.type, row.item.season, row.item.episode]))), [["episode", 1, 2]]);
+});
+
+test("Rate has no remove link when that season is not rated", async () => {
+  const held = { ok: true, ratings: { rating: 9, present: [trakt], seasons: [], episodes: [] } };
+  const { root } = await mountQuickAdd({ mode: "rate", action: "rating", item: show, season: 1 }, [account("TRAKT", rateTypes)], { held, itemActions: { targets: async () => ({ rows: [] }), targetQuery: () => ({}), removeItems() {} } });
+  await settle();
+  assert.doesNotMatch(root.innerHTML, /data-remove-rating/);
+});
+
+test("accounts picked by Quick add itself are not remembered as your choice", async () => {
+  const untouched = await mountQuickAdd({ action: "watchlist", item: movie }, [account("TRAKT", { in_pair: { watchlist: true } }), account("SIMKL")]);
+  await settle();
+  await rateSend(untouched.root, untouched.posts);
+  assert.equal(untouched.saved["cw.manualWatched.providers"], undefined);
+  const chosen = await mountQuickAdd({ action: "watchlist", item: movie }, [account("TRAKT", { in_pair: { watchlist: true } }), account("SIMKL")]);
+  await settle();
+  next(chosen.root);
+  tap(chosen.root, "data-provider-key", "SIMKL:default");
+  next(chosen.root);
+  await sent(chosen.root, chosen.posts);
+  assert.deepEqual(JSON.parse(chosen.saved["cw.manualWatched.providers"]).sort(), ["SIMKL:default", "TRAKT:default"]);
+});
+
+const ref = (provider) => ({ provider, instance: "default" });
+const answers = (list) => (url) => url === "/api/manual/watched" ? list.shift() : url.includes("/api/manual/providers") ? { boot_id: "boot-1", providers: [account("TRAKT"), account("SIMKL")] } : null;
+const watched = (posts) => posts.filter((row) => row.url === "/api/manual/watched").map((row) => row.body);
+const outcome = (provider, history, rating) => ({ ...ref(provider), ok: history === "saved" && rating === "saved", outcome: { history, rating } });
+const confirmWatch = async (list) => {
+  const mounted = await mountQuickAdd({ action: "history", item: movie }, [account("TRAKT"), account("SIMKL")], { remembered: ["TRAKT:default", "SIMKL:default"], memory: { actions: { history: true, rating: true }, date_mode: "today" }, extra: answers(list) });
+  next(mounted.root);
+  tap(mounted.root, "data-rating", "8");
+  next(mounted.root);
+  next(mounted.root);
+  tap(mounted.root, "data-role", "send");
+  await settle();
+  return mounted;
+};
+const again = async (root) => {
+  tap(root, "data-role", "send");
+  await settle();
+};
+
+test("a retry never sends a saved watch again, only the rating that failed", async () => {
+  const { root, posts } = await confirmWatch([
+    { ok: false, results: [outcome("TRAKT", "saved", "saved"), outcome("SIMKL", "saved", "failed")] },
+    { ok: true, results: [{ ...ref("SIMKL"), ok: true, outcome: { rating: "saved" } }] },
+  ]);
+  assert.match(root.innerHTML, /Not saved: Rating/);
+  assert.match(root.innerHTML, /Try again/);
+  assert.doesNotMatch(root.innerHTML, /data-role="prev"|data-role="change"/);
+  await again(root);
+  const [first, second] = watched(posts);
+  assert.deepEqual(second.providers, [{ ...ref("SIMKL"), actions: ["rating"] }]);
+  assert.notEqual(second.request_id, first.request_id);
+  assert.match(root.innerHTML, /Saved to 2/);
+});
+
+test("a watch that may already be saved is not sent again and the window can only be closed", async () => {
+  const { root, posts } = await confirmWatch([
+    { ok: false, results: [outcome("TRAKT", "saved", "saved"), outcome("SIMKL", "unsure", "saved")] },
+  ]);
+  assert.match(root.innerHTML, /did not confirm the watch/);
+  assert.doesNotMatch(root.innerHTML, /data-role="send"/);
+  await again(root);
+  assert.equal(watched(posts).length, 1);
+});
+
+test("a lost answer asks again with the same request, so nothing is added twice", async () => {
+  const { root, posts } = await confirmWatch([
+    { ok: false, error: "still_saving" },
+    { ok: true, results: [outcome("TRAKT", "saved", "saved"), outcome("SIMKL", "saved", "saved")] },
+  ]);
+  assert.match(root.innerHTML, /No answer from the server/);
+  assert.doesNotMatch(root.innerHTML, /data-role="prev"/);
+  await again(root);
+  const [first, second] = watched(posts);
+  assert.equal(second.retry, true);
+  assert.equal(second.boot_id, "boot-1");
+  assert.ok(second.retry_age >= 0);
+  const { retry, retry_age, ...same } = second;
+  assert.deepEqual(same, first);
+});
+
+test("when the server cannot say what was saved the watch is never sent again", async () => {
+  const { root, posts } = await confirmWatch([
+    { ok: false, error: "still_saving" },
+    { ok: false, error: "not_verified" },
+    { ok: true, results: ["TRAKT", "SIMKL"].map((provider) => ({ ...ref(provider), ok: true, outcome: { rating: "saved" } })) },
+  ]);
+  await again(root);
+  assert.match(root.innerHTML, /did not confirm the watch/);
+  await again(root);
+  assert.deepEqual(watched(posts).at(-1).providers.sort((a, b) => b.provider.localeCompare(a.provider)), ["TRAKT", "SIMKL"].map((provider) => ({ ...ref(provider), actions: ["rating"] })));
+  assert.match(root.innerHTML, /did not confirm the watch/);
+  assert.doesNotMatch(root.innerHTML, /data-role="send"/);
+});
+
+test("an account that was never contacted gets the watch on a retry", async () => {
+  const { root, posts } = await confirmWatch([
+    { ok: false, results: [outcome("TRAKT", "saved", "saved"), outcome("SIMKL", "failed", "failed")] },
+    { ok: true, results: [outcome("SIMKL", "saved", "saved")] },
+  ]);
+  await again(root);
+  assert.deepEqual(watched(posts)[1].providers, [{ ...ref("SIMKL"), actions: ["history", "rating"] }]);
+});
+
+test("a refused request was not sent anywhere and can still be changed", async () => {
+  const { root, posts } = await confirmWatch([{ ok: false, error: "invalid_custom_date" }]);
+  assert.match(root.innerHTML, /invalid_custom_date/);
+  assert.match(root.innerHTML, /data-role="prev"/);
+  assert.equal(watched(posts).length, 1);
+});
+
+test("confirming again right after a save sends nothing", async () => {
+  const { root, posts } = await confirmWatch([{ ok: true, results: [outcome("TRAKT", "saved", "saved"), outcome("SIMKL", "saved", "saved")] }]);
+  assert.match(root.innerHTML, /data-role="send" disabled/);
+  assert.doesNotMatch(root.innerHTML, /data-role="prev"/);
+  await again(root);
+  assert.equal(watched(posts).length, 1);
+});

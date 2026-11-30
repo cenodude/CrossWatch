@@ -115,7 +115,6 @@
   const editorLoadController = requireEditorModule("LoadController");
   const editorExtraEditors = requireEditorModule("ExtraEditors");
   const editorMetadataReplacer = requireEditorModule("MetadataReplacer");
-  const editorSendModal = requireEditorModule("SendModal");
   const rowBuilderOptions = () => ({
     nextRid: () => state.ridSeq++,
     sort: state.source !== "playlist",
@@ -1330,7 +1329,11 @@
   async function openEditorSendModal(preselect = "") {
     const merged = isMergedView();
     const profile = mergedProfile();
-    return editorSendModal.open({
+    if (!selectedRowsForSend().length && !selectedRowsForSend("remove").length) {
+      setStatusSticky(T("editor.sendModal.selectActive"), 4000);
+      return;
+    }
+    return window.openManualWatchedModal?.({ mode: "rows", rowsCtx: {
       state,
       preselect,
       sendQuery: profile ? `user_profile=${encodeURIComponent(profile)}` : "",
@@ -1347,7 +1350,7 @@
       setStatusSticky,
       clearSelection,
       loadState,
-    });
+    } });
   }
   function clearSelection() {
     if (!state.selected) state.selected = new Set();

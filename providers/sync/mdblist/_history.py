@@ -25,7 +25,7 @@ from cw_platform.id_map import canonical_key, minimal as id_minimal
 
 from .._log import log as cw_log
 
-from .._mod_common import request_with_retries
+from .._mod_common import request_with_retries, single_write_active
 
 from ._common import (
     require_page,
@@ -2101,6 +2101,7 @@ def _write(
         return 0, []
 
     ok = 0
+    once = single_write_active()
     confirmed_keys: list[str] = []
     unresolved: list[dict[str, Any]] = []
     matched_accepted: set[int] = set()
@@ -2278,7 +2279,7 @@ def _write(
                     time.sleep(max(0.0, delay_ms / 1000.0))
                     break
 
-                if r.status_code in (429, 503):
+                if r.status_code == 429 or (r.status_code == 503 and not once):
                     _warn(
                         "rate_limit",
                         op="remove" if unwatch else "add",
@@ -2297,6 +2298,7 @@ def _write(
 
                 if (
                     r.status_code == 500
+                    and not once
                     and bucket == "shows"
                     and body_key == "shows_plain"
                     and len(part) > 1

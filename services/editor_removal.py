@@ -31,6 +31,7 @@ from cw_platform.orchestrator._pairs_oneway import compute_effective_remove
 from cw_platform.orchestrator._pairs import _feature_list_for_pair
 from cw_platform.pair_scope import pair_feature_scope
 from cw_platform.provider_instances import build_provider_config_view, normalize_instance_id
+from cw_platform.tracker_store import record_changes
 from services.snapshots import _capture_mode_env, _cleanup_feature_enabled, _crosswatch_write_env
 
 LOG = logging.getLogger(__name__)
@@ -458,7 +459,7 @@ def _remove_viewings(cfg, feature, target, *, dry_run):
     skipped_keys = [key for key in viewings if key not in matched]
     removed_keys, unresolved_keys = [], []
     if matched:
-        with _crosswatch_write_env() if provider == "CROSSWATCH" else _capture_mode_env(pid=provider, instance=instance, feat=feature):
+        with record_changes(), _crosswatch_write_env() if provider == "CROSSWATCH" else _capture_mode_env(pid=provider, instance=instance, feat=feature):
             forget_live_reads(provider, instance, feature)
             result = apply_remove(dst_ops=ops, cfg=_write_view(view, provider, feature), dst_name=provider, feature=feature,
                                   items=[live[key] for key in matched.values()], dry_run=dry_run,
@@ -533,7 +534,7 @@ def _remove_titles(cfg, feature, target, *, dry_run):
                     dest.pop(field, None)
             matched[key] = (dest_key, dest)
     if matched:
-        with _crosswatch_write_env() if provider == "CROSSWATCH" else _capture_mode_env(pid=provider, instance=instance, feat=feature):
+        with record_changes(), _crosswatch_write_env() if provider == "CROSSWATCH" else _capture_mode_env(pid=provider, instance=instance, feat=feature):
             # Capture mode prefers provider-native IDs. Keep the same identities
             # for confirmation after leaving that context (which prefers TMDB).
             write_keys = {key: canonical_key(dest) for key, (_, dest) in matched.items()}
