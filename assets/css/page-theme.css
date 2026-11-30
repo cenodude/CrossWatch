@@ -10,7 +10,7 @@ body.cw-profile-page .cw-profile-hero{border:1px solid var(--cw-theme-border);bo
 .cw-hub-summary .cw-hub-records-stat strong{color:var(--cw-theme-text);font-size:22px;font-weight:700}
 #profile-hub-freshness{color:var(--cw-theme-muted);font-size:11px}
 #profile-hub-freshness[data-stale="true"]{text-decoration:underline dotted;text-underline-offset:3px}
-#profile-hub-issues{color:var(--cw-theme-text)}
+#profile-hub-issues,#profile-hub-notice{color:var(--cw-theme-text)}
 #profile-hub-issues>div{background:var(--cw-theme-surface);border:1px solid var(--cw-theme-border);border-radius:8px}
 .cw-hub-summary .cw-btn{background:transparent;color:var(--cw-theme-text);border:0;box-shadow:none;font-size:13px}
 .cw-hub-summary .cw-btn:hover{background:var(--cw-theme-border)}

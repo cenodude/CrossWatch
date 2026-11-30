@@ -28,12 +28,12 @@ from providers.sync.punchplay._common import (
 )
 
 _UNKNOWN_DATES = {
-    "read": False, "write": False,
-    "rewatches": {"read": False, "write": False},
-    "multiple": {"read": False, "write": False},
+    "read": True, "write": True,
+    "rewatches": {"read": True, "write": False},
+    "multiple": {"read": True, "write": False},
 }
 
-__VERSION__ = "1.2"
+__VERSION__ = "1.3"
 _MANUAL_RATING_SCALE = {"step": 1}
 __all__ = ["get_manifest", "PUNCHPLAYModule", "OPS", "feat_collection", "feat_history", "feat_progress", "feat_ratings", "feat_watchlist"]
 
