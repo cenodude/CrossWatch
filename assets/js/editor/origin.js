@@ -161,7 +161,6 @@ export function renderItemOrigin(body, data, state = {}) {
     const imports = el("div", "cw-origin-sources");
     imports.append(el("div", "cw-origin-label", T("editor.origin.importSources")));
     data.import_sources.forEach(source => imports.append(providerChip(source.provider, source.instance)));
-    imports.append(el("p", "cw-origin-note", T("editor.origin.importNote")));
     body.append(imports);
   }
 

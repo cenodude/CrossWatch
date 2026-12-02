@@ -380,7 +380,7 @@ export function createActivityCard(host, { fetchJson, onPickDay, store }) {
       </div>
       <div class="ev-activity-body"${collapsed ? " hidden" : ""}>
         <div class="ev-hm-wrap"><div class="ev-hm-scroll" tabindex="0" aria-label="${TH("events.titles.calendarLabel")}"><div id="ev-hm"></div></div>
-          <div class="ev-hm-foot"><span>${TH("events.titles.pickDayHint")}</span><span class="ev-hm-legend"><span>${TH("events.titles.less")}</span><i class="lv0"></i><i class="lv1"></i><i class="lv2"></i><i class="lv3"></i><i class="lv4"></i><span>${TH("events.titles.more")}</span><i class="lv0 bad"></i><span>${TH("events.titles.hadFailure")}</span></span></div>
+          <div class="ev-hm-foot"><span>${TH("events.titles.pickDayHint")}</span><span class="ev-hm-legend"><span>${TH("events.titles.less")}</span><i class="lv0"></i><i class="lv1"></i><i class="lv2"></i><i class="lv3"></i><i class="lv4"></i><span>${TH("events.titles.moreLabel")}</span><i class="lv0 bad"></i><span>${TH("events.titles.hadFailure")}</span></span></div>
         </div>
         <div class="ev-tiles" id="ev-act-tiles"></div>
       </div>

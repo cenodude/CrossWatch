@@ -170,7 +170,9 @@
     const actions = itemActions();
     if (!actions || !isMovie()) return;
     actions.openHistory({
+      start: "details",
       item: actionItem(state.presence?.synced),
+      itemAccounts: state.presence?.synced?.present || [],
       releaseDate: releaseDate(),
       poster: posterUrl(state.item),
       onChanged: refreshPresence,
@@ -248,6 +250,7 @@
       feature,
       item: actionItem(entry),
       refs: { present, missing: missingRefs(stateKey) },
+      add: node.dataset.iaMore != null,
       focus: node.dataset.iaRef ? { provider, instance: instance.join(":") || "default" } : null,
       rating: entry?.rating ?? null,
       epoch: feature === "history" ? Number(state.presence?.[key]?.last_epoch) || Number(entry?.last_epoch) || 0 : 0,
@@ -350,20 +353,37 @@
     return value != null ? T("profile.media.changeRating", { rating: String(value) }) : T("profile.media.rate");
   }
 
-  function rateLink(target) {
-    if (state.tracker || !itemActions()) return "";
-    const label = rateLabel(target);
-    return `<button type="button" class="cw-mm-btn" data-mm-rate="${esc(rateKey(target))}" aria-haspopup="dialog" title="${esc(label)}" aria-label="${esc(label)}">${icon(savedRating(target) != null ? "star" : "star_outline")}<span class="cw-mm-btn-label">${TH("profile.media.rate")}</span></button>`;
-  }
-
-  function childTrackerBar(target) {
-    if (!state.tracker || !canTrack()) return "";
+  function watchBar(target) {
+    if (state.tracker ? !canTrack() : !itemActions()) return "";
     const button = (attr, symbol, label, primary = false) => `<button type="button" class="cw-mm-btn is-icon${primary ? " is-primary" : ""}" ${attr} aria-haspopup="dialog" title="${esc(label)}" aria-label="${esc(label)}">${icon(symbol)}</button>`;
-    const watch = target.type === "episode"
-      ? button(`data-mm-watch-add="${esc(target.season)}:${esc(target.episode)}"`, "add_circle", T(childPlays(target.season, target.episode).length ? "profile.media.addRewatch" : "profile.media.markWatched"), true)
-      : button(`data-mm-watch-manage="season:${esc(target.season)}"`, "add_circle", T("profile.media.manageWatches"), true);
+    const movie = target.type === "title" && isMovie();
+    const plays = movie ? state.presence?.plays || [] : target.type === "episode" ? childPlays(target.season, target.episode) : [];
+    const watch = movie || target.type === "episode"
+      ? button(`data-mm-watch-add="${movie ? "title" : `${esc(target.season)}:${esc(target.episode)}`}"`, "add_circle", T(plays.length ? "profile.media.addRewatch" : "profile.media.markWatched"), true)
+      : button(`data-mm-watch-manage="${esc(target.type === "season" ? `season:${target.season}` : "title")}"`, "add_circle", T("profile.media.manageWatches"), true);
     const rate = button(`data-mm-rate="${esc(rateKey(target))}"`, savedRating(target) != null ? "star" : "star_outline", rateLabel(target));
     return `<div class="cw-mm-trk-actions">${watch}${rate}</div>`;
+  }
+
+  function watchAccounts(season = null, episode = null) {
+    const synced = state.presence?.synced;
+    if (season == null) return isMovie() ? synced?.present || [] : [];
+    return synced?.episodes?.find((row) => Number(row.season) === Number(season) && Number(row.episode) === Number(episode))?.present || [];
+  }
+
+  const canRemovePlay = (play) => !state.tracker && !!itemActions() && Number(play.epoch) > 0 && watchAccounts(play.season ?? null, play.episode ?? null).length > 0;
+
+  function removePlay(node) {
+    const actions = itemActions();
+    if (!actions) return;
+    const [season, episode, epoch] = String(node.dataset.mmPlayRemove || "").split(":");
+    actions.openHistory({
+      mode: "remove",
+      removeKind: "history",
+      removeEpoch: Number(epoch),
+      item: season !== "" ? episodeItem(Number(season), Number(episode)) : actionItem(state.presence?.synced),
+      onChanged: refreshPresence,
+    });
   }
 
   function communityScore(target) {
@@ -386,8 +406,7 @@
   }
 
   function manageButton(scope) {
-    const allowed = state.tracker ? canTrack() && !isMovie() : !!itemActions();
-    if (!allowed) return "";
+    if (!canTrack() || isMovie()) return "";
     return `<button type="button" class="cw-mm-btn" data-mm-watch-manage="${esc(scope)}" aria-haspopup="dialog">${icon("history")}<span class="cw-mm-btn-label">${TH("profile.media.manageWatches")}</span></button>`;
   }
 
@@ -398,15 +417,12 @@
       state.tracker.onAction("watches", { season: kind === "season" ? Number(season) : null });
       return;
     }
-    const actions = itemActions();
-    if (!actions) return;
-    if (isMovie()) {
-      openPlays();
-      return;
-    }
+    if (!itemActions() || isMovie()) return;
     window.openManualWatchedModal?.({
       mode: "manage",
       action: "history",
+      direct: true,
+      start: "details",
       item: { tmdb: tmdbOf(state.item), type: "show", title: showTitle(), year: state.meta?.year || state.item?.year || "" },
       ...(kind === "season" || kind === "episode" ? { season: Number(season) } : {}),
       ...(kind === "episode" ? { episode: Number(episode) } : {}),
@@ -415,8 +431,19 @@
   }
 
   function addWatch(node) {
-    if (!canTrack()) return;
     const [season, episode] = String(node.dataset.mmWatchAdd || "").split(":").map(Number);
+    if (!state.tracker) {
+      const movie = node.dataset.mmWatchAdd === "title";
+      itemActions()?.openHistory({
+        action: "history",
+        direct: true,
+        item: movie ? actionItem(state.presence?.synced) : episodeItem(season, episode),
+        itemAccounts: movie ? watchAccounts() : watchAccounts(season, episode),
+        onChanged: refreshPresence,
+      });
+      return;
+    }
+    if (!canTrack()) return;
     state.tracker.onAction("watch", { season, episode });
   }
 
@@ -943,7 +970,6 @@
     if (tmdb && canEditShelf() && !onShelf && !collectionAdds()) {
       out.push(`<button type="button" class="cw-mm-btn" data-mm-shelf title="${TH("profile.media.copiesHint")}" aria-label="${TH("profile.media.addShelf")}" aria-haspopup="dialog">${icon("shelves")}<span class="cw-mm-btn-label">${TH("profile.media.addShelf")}</span></button>`);
     }
-    out.push(rateLink({ type: "title" }));
     if (removable()) out.push(`<button type="button" class="cw-mm-btn is-danger" data-mm-clear-all aria-haspopup="dialog" title="${TH("profile.media.removeAll")}" aria-label="${TH("profile.media.removeAll")}">${icon("delete")}<span class="cw-mm-btn-label">${TH("profile.media.remove")}</span></button>`);
     const score = Number(meta?.detail?.vote_average) || (Number(meta?.score) || 0) / 10;
     if (score > 0) {
@@ -1332,7 +1358,7 @@
       main = `<div class="cw-mm-box"><div class="cw-mm-watch-summary"><div><h4>${TH("profile.media.watchProgressTitle")}</h4>${summary ? `<p>${esc(summary)}</p>` : ""}</div><div class="cw-mm-watch-stats"><strong>${total ? TH("profile.media.ofWatched", {watched: numberFmt.format(watched), total: numberFmt.format(total)}) : TH("profile.media.episodesWatched", {count: watched})}</strong>${total ? `<div class="cw-mm-watch-meter" role="progressbar" aria-label="${TH("profile.media.episodesWatchedLabel")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-valuetext="${TH("profile.media.watchedOutOf", {count: watched, total: numberFmt.format(total)})}"><span><i style="width:${pct}%"></i></span><small>${pct}%</small></div>` : ""}</div></div>
         ${unmatchedEpisodes().length ? `<p class="cw-mm-muted">${TH("profile.media.unmatched", {count: unmatchedEpisodes().length})}</p>` : pair ? `<div class="cw-mm-episodes-pair">${pair}</div>` : empty(T("profile.media.noEpisodeInfo"))}${seasonProgress()}${showResumePoints()}</div>`;
     }
-    return `<div class="cw-mm-grid-2">${main}<div class="cw-mm-stack">${trackerData() ? trackerBox() : `<div class="cw-mm-box">${watchHistory(state.presence?.plays, false, { tools: manageButton("title") })}</div>`}
+    return `<div class="cw-mm-grid-2">${main}<div class="cw-mm-stack">${trackerData() ? trackerBox() : `<div class="cw-mm-box">${watchBar({ type: "title" })}${watchHistory(state.presence?.plays)}</div>`}
       <div class="cw-mm-box"><h4>${TH("profile.media.details")}</h4>${detailTiles()}${trackerNotes()}</div>
 
     </div></div>`;
@@ -1401,11 +1427,12 @@
       const date = new Date(epoch * 1000);
       return time ? window.CW.ProfileDateTime.format(date, { hour: "2-digit", minute: "2-digit" }) : dateFmt.format(date);
     };
-    const rows = (state.historyExpanded ? sorted : sorted.slice(0, 5)).map((play) => `<li class="cw-mm-trk-play" data-mm-key="${esc(play.key || `${epochOf(play)}:${play.season ?? ""}:${play.episode ?? ""}`)}">${show ? `<b>${play.season != null ? esc(`S${play.season} E${play.episode}`) : ""}</b>` : ""}<span>${esc(when(play))}</span><span>${esc(when(play, true))}</span>${editable ? `<button type="button" class="cw-mm-trk-icon" data-mm-trk-edit="${esc(play.key)}" title="${TH("profile.media.editPlay")}" aria-label="${show ? TH("profile.media.editPlayEpisode", {episode: episodeCode(play)}) : TH("profile.media.editPlay")}">${icon("edit")}</button><button type="button" class="cw-mm-trk-icon is-danger" data-mm-trk-delete="${esc(play.key)}" title="${TH("profile.media.removePlay")}" aria-label="${play.season != null ? TH("profile.media.removePlayEpisode", {episode: episodeCode(play)}) : TH("profile.media.removePlay")}">${icon("delete")}</button>` : ""}</li>`).join("");
+    const removable = !editable && !local && sorted.some(canRemovePlay);
+    const rows = (state.historyExpanded ? sorted : sorted.slice(0, 5)).map((play) => `<li class="cw-mm-trk-play" data-mm-key="${esc(play.key || `${epochOf(play)}:${play.season ?? ""}:${play.episode ?? ""}`)}">${show ? `<b>${play.season != null ? esc(`S${play.season} E${play.episode}`) : ""}</b>` : ""}<span>${esc(when(play))}</span><span>${esc(when(play, true))}</span>${editable ? `<button type="button" class="cw-mm-trk-icon" data-mm-trk-edit="${esc(play.key)}" title="${TH("profile.media.editPlay")}" aria-label="${show ? TH("profile.media.editPlayEpisode", {episode: episodeCode(play)}) : TH("profile.media.editPlay")}">${icon("edit")}</button><button type="button" class="cw-mm-trk-icon is-danger" data-mm-trk-delete="${esc(play.key)}" title="${TH("profile.media.removePlay")}" aria-label="${play.season != null ? TH("profile.media.removePlayEpisode", {episode: episodeCode(play)}) : TH("profile.media.removePlay")}">${icon("delete")}</button>` : removable && canRemovePlay(play) ? `<button type="button" class="cw-mm-trk-icon is-danger" data-mm-play-remove="${esc(`${play.season ?? ""}:${play.episode ?? ""}:${play.epoch}`)}" aria-haspopup="dialog" title="${TH("profile.media.removePlay")}" aria-label="${play.season != null ? TH("profile.media.removePlayEpisode", {episode: episodeCode(play)}) : TH("profile.media.removePlay")}">${icon("delete")}</button>` : ""}</li>`).join("");
     const more = sorted.length > 5 ? `<button type="button" class="cw-mm-btn cw-mm-history-more" data-mm-history-more aria-expanded="${!!state.historyExpanded}">${state.historyExpanded ? T("profile.media.showLess") : TH("profile.media.showOlder", {count: sorted.length - 5})}</button>` : "";
     const message = local ? T("profile.media.noPlaysYet") : state.presenceLoading ? T("profile.media.loadingHistory") : !Array.isArray(plays) ? T("profile.media.historyUnavailable") : T("profile.media.noHistoryYet");
     const heading = options.tools ? `<div class="cw-mm-watch-head"><h4>${TH("profile.media.watchHistory")}</h4>${options.tools}</div>` : `<h4>${TH("profile.media.watchHistory")}</h4>`;
-    return `${heading}${rows ? `<ul class="cw-mm-trk-plays${show ? "" : " is-movie"}${editable ? "" : " is-readonly"}">${rows}</ul>${more}` : `<p class="cw-mm-muted">${message}</p>`}`;
+    return `${heading}${rows ? `<ul class="cw-mm-trk-plays${show ? "" : " is-movie"}${editable ? "" : removable ? " is-removable" : " is-readonly"}">${rows}</ul>${more}` : `<p class="cw-mm-muted">${message}</p>`}`;
   }
 
   const initialsOf = (name) => String(name || "?").split(/\s+/).map((part) => part[0] || "").join("").slice(0, 2).toUpperCase();
@@ -1570,7 +1597,7 @@
 
   function childTop({ art, still = false, cover = false, title, sub = "", chips = [], target, overview = "" }) {
     const path = target.type === "episode" ? `season/${target.season}/episode/${target.episode}` : `season/${target.season}`;
-    const actions = `<a class="cw-mm-btn" href="https://www.themoviedb.org/tv/${encodeURIComponent(tmdbOf(state.item))}/${path}" target="_blank" rel="noopener">TMDB</a>${rateLink(target)}${communityScore(target)}${ratingScore(target)}`;
+    const actions = `<a class="cw-mm-btn" href="https://www.themoviedb.org/tv/${encodeURIComponent(tmdbOf(state.item))}/${path}" target="_blank" rel="noopener">TMDB</a>${communityScore(target)}${ratingScore(target)}`;
     const name = showTitle() || T("profile.media.untitled");
     const coverHtml = cover ? `<button type="button" class="cw-mm-show-cover" data-mm-crumb="title" title="${esc(name)}" aria-label="${esc(name)}"><img src="${esc(posterUrl(state.item))}" alt="" decoding="async" onerror="${placeholder}"></button>` : "";
     return `<div class="cw-mm-top${still ? " is-still" : ""}">
@@ -1595,8 +1622,7 @@
     const local = trackerData();
     const plays = childPlays(season, episode);
     const editable = !!local && canTrack();
-    const tools = local ? "" : manageButton(`episode:${season}:${episode}`);
-    return `<div class="cw-mm-box cw-ep-watches">${childTrackerBar({ type: "episode", season, episode })}${watchHistory(plays, editable, { local: !!local, episodes: true, tools })}</div>`;
+    return `<div class="cw-mm-box cw-ep-watches">${watchBar({ type: "episode", season, episode })}${watchHistory(plays, editable, { local: !!local, episodes: true })}</div>`;
   }
 
   function childLives(target) {
@@ -1681,7 +1707,7 @@
         : episodes.length ? `<div class="cw-mm-eplist">${episodes.map((ep) => episodeRow(season, ep, watched)).join("")}</div>` : empty(T("profile.media.noEpisodesSeason"));
     const main = `<div class="cw-mm-box"><div class="cw-mm-watch-summary"><div><h4>${TH("profile.media.watchProgressTitle")}</h4>${count ? `<p>${esc(count)}</p>` : ""}</div>${stats}</div><div class="cw-mm-seasons-progress cw-mm-season-list"><h5>${TH("profile.media.tab.episodes")}</h5></div>${list}${showResumePoints(season)}</div>`;
     const local = trackerData();
-    const history = `<div class="cw-mm-box">${childTrackerBar(target)}${watchHistory(childPlays(season), !!local && canTrack(), { local: !!local, episodes: true, tools: local ? "" : manageButton(`season:${season}`) })}</div>`;
+    const history = `<div class="cw-mm-box">${watchBar(target)}${watchHistory(childPlays(season), !!local && canTrack(), { local: !!local, episodes: true })}</div>`;
     const tiles = tileList([
       ["event", T("profile.media.firstAired"), fmtIso(first)],
       ["update", T("profile.media.lastAired"), aired.length > 1 ? fmtIso(aired[aired.length - 1]) : ""],
@@ -1885,7 +1911,7 @@
 
   function onClick(event) {
     const target = event.target;
-    const actionNode = target?.closest?.("[data-ia-chip],[data-ia-cover]");
+    const actionNode = target?.closest?.("[data-ia-chip]");
     if (actionNode) {
       void openItemActions(actionNode);
       return;
@@ -1944,6 +1970,8 @@
     if (manage) { manageWatches(manage); return; }
     const addPlay = target?.closest?.("[data-mm-watch-add]");
     if (addPlay) { addWatch(addPlay); return; }
+    const playRemove = target?.closest?.("[data-mm-play-remove]");
+    if (playRemove) { removePlay(playRemove); return; }
     const seasonOpen = target?.closest?.("[data-mm-season-open]");
     if (seasonOpen) { void go({ view: { season: Number(seasonOpen.dataset.mmSeasonOpen) } }); return; }
     const collectionMovie = target?.closest?.("[data-mm-collection-movie]");

@@ -6,7 +6,6 @@ const T = (key, vars) => I18N()?.t?.(key, vars) ?? key;
 const TH = (key, vars) => I18N()?.html?.(key, vars) ?? key;
 const STORAGE_KEY = "cw.manualWatched.providers";
 const ACTIONS_KEY = "cw.manualWatched.actions";
-const MEDIA_SERVER_PROVIDERS = new Set(["PLEX", "JELLYFIN", "EMBY", "SILO", "TOFA"]);
 const ACTIONS = [
   ["history", T("library.quickAdd.history"), "history", T("library.quickAdd.historyHint"), "history_enabled"],
   ["watchlist", T("library.quickAdd.watchlist"), "bookmark_add", T("library.quickAdd.watchlistHint"), "watchlist_enabled"],
@@ -179,9 +178,9 @@ export default {
       activeSeason: Number.isInteger(props?.season) ? props.season : null,
       pickSeason: props?.item?.type === "show" && Number.isInteger(props?.season) ? props.season : null,
       pickEpisode: props?.item?.type === "show" && Number.isInteger(props?.season) && Number.isInteger(props?.episode) ? props.episode : null,
-      mode: props?.mode === "rows" && props?.rowsCtx ? "rows" : ["manage", "rate"].includes(props?.mode) ? props.mode : "add",
+      mode: props?.mode === "rows" && props?.rowsCtx ? "rows" : props?.mode === "remove" ? "manage" : ["manage", "rate"].includes(props?.mode) ? props.mode : "add",
       canSearch: !props?.item?.tmdb && !(props?.mode === "rows" && props?.rowsCtx),
-      step: props?.item?.tmdb && props?.mode === "rate" ? "details" : props?.item?.tmdb || (props?.mode === "rows" && props?.rowsCtx) ? "what" : "search",
+      step: props?.item?.tmdb && ["rate", "remove"].includes(props?.mode) ? "details" : props?.item?.tmdb || (props?.mode === "rows" && props?.rowsCtx) ? "what" : "search",
       rx: { ctx: props?.rowsCtx || null, rows: {}, op: "", providers: [], selected: new Set(), previewId: "", emptyReason: "", loading: false, loadedFor: "", gen: 0, discover: false, error: "", result: null },
       picked: new Map(),
       epScores: new Map(),
@@ -189,7 +188,7 @@ export default {
       scoreFor: "",
       epDates: new Map(),
       dateFor: "",
-      removing: false,
+      removing: props?.mode === "remove" && !!props?.item?.tmdb,
       removeKind: "",
       rmTargets: {},
       plays: new Map(),
@@ -215,7 +214,14 @@ export default {
       statusTone: "",
     };
     const askedAction = ACTIONS.some(([key]) => key === props?.action) ? props.action : "";
-    const recalled = loadActionMemory();
+    const direct = !!props?.direct && !!state.selectedItem;
+    const managing = direct && props?.start === "details";
+    const sameEpoch = Number(props?.sameEpoch) || 0;
+    const askedAccounts = (Array.isArray(props?.accounts) ? props.accounts : []).map(providerKey);
+    const opened = !!state.selectedItem && ["manage", "rate"].includes(props?.mode);
+    const itemAccounts = (Array.isArray(props?.itemAccounts) ? props.itemAccounts : []).map(providerKey);
+    const recalled = direct || state.removing ? null : loadActionMemory();
+    if (direct && sameEpoch) state.dateMode = "same";
     if (state.mode !== "rate" && recalled && (!askedAction || recalled.actions[askedAction])) {
       state.actions = { ...recalled.actions };
       state.dateMode = recalled.dateMode;
@@ -226,6 +232,8 @@ export default {
     } else if (askedAction) {
       state.actions = { history: false, watchlist: false, rating: false, collection: false, [askedAction]: true };
     }
+    if (state.removing) ACTIONS.forEach(([key]) => { state.actions[key] = false; });
+    if (direct && state.mode !== "rate" && state.pickEpisode != null) state.picked.set(`${props.season}:${props.episode}`, { season: props.season, episode: props.episode, air_date: "" });
 
     if (state.mode === "rate" && state.scope === "episodes") {
       if (state.pickEpisode != null) state.picked.set(`${props.season}:${props.episode}`, { season: props.season, episode: props.episode, air_date: "" });
@@ -265,6 +273,7 @@ export default {
     const availableActions = () => ACTIONS.filter(([key]) => actionScope().some((p) => supportsAction(p, key)));
     const canTake = (item, key) => {
       if (!supportsAction(item, key)) return false;
+      if (key === "watchlist" && offWatchlist(item)) return false;
       if (key === "history") return historyFits(item, isShow(), pickingEpisodes());
       const types = key === "rating" && isShow() ? item.ratings_types : null;
       if (!types) return true;
@@ -272,6 +281,8 @@ export default {
       const takesSeason = state.seasonScores.size > 0 && types.season !== false;
       return takesSeason || (types.episode !== false && (state.picked.size > 0 || !state.seasonScores.size));
     };
+    const offWatchlist = (item) => !!item?.watchlist_excludes_watched
+      && (!!state.actions.history || (state.held?.synced?.present || []).some((row) => providerKey(row) === providerKey(item)));
     const takenActions = (item) => selectedActionKeys().filter((key) => canTake(item, key));
     const providerCompatible = (item) => !selectedActionKeys().length || takenActions(item).length > 0;
     const isSynced = (item) => {
@@ -283,6 +294,11 @@ export default {
       return (contextEpisode() != null ? heldEpisodes("rating") : heldSeasons()).flatMap((row) => row.present || []);
     };
     const holdsTitle = (item) => takenActions(item).some((key) => heldRefs(key).some((row) => providerKey(row) === providerKey(item)));
+    const defaultAccounts = () => {
+      if (!opened) return state.providers.filter((item) => isSynced(item) || holdsTitle(item));
+      const holders = (keys) => state.providers.filter((item) => keys.some((key) => heldRefs(key).some((row) => providerKey(row) === providerKey(item))));
+      return [selectedActionKeys(), ["history"], ["watchlist", "rating", "collection"]].map(holders).find((rows) => rows.some(providerCompatible)) || state.providers.filter(isSynced);
+    };
     const compatibleProviders = () => state.providers.filter(providerCompatible);
     const selectedCompatibleTargets = () => selectedTargets().filter(providerCompatible);
     const ratingScale = () => {
@@ -337,14 +353,14 @@ export default {
       if (state.providers.length) {
         const allowed = new Set(availableActions().map(([key]) => key));
         ACTIONS.forEach(([key]) => { if (!allowed.has(key)) state.actions[key] = false; });
-        if (!state.removing && state.mode !== "rate" && !selectedActionKeys().length && allowed.size) state.actions[[...allowed][0]] = true;
+        if (!state.removing && !direct && state.mode !== "rate" && !selectedActionKeys().length && allowed.size) state.actions[[...allowed][0]] = true;
       }
       for (const key of [...state.selectedProviders]) {
         const item = state.providers.find((p) => providerKey(p) === key);
         if (!item) state.selectedProviders.delete(key);
       }
       if (!state.accountsTouched && !state.remembered.some((key) => state.providers.some((p) => providerKey(p) === key)) && selectedActionKeys().length) {
-        state.selectedProviders = new Set(state.providers.filter((item) => isSynced(item) || holdsTitle(item)).map(providerKey));
+        state.selectedProviders = new Set(defaultAccounts().map(providerKey));
       }
       if (!state.actions.rating) {
         if (state.mode !== "rate") state.rating = 8;
@@ -381,6 +397,31 @@ export default {
     const pickingEpisodes = () => episodeChoice() && state.scope === "episodes";
     const canUndated = () => !!state.actions.history && state.providers.some((item) => item.undated_write) && (!isShow() || pickingEpisodes());
     const datedPlays = () => (state.plays.get(singleKey())?.rows || []).filter((play) => Number(play.epoch));
+    const sameWaiting = () => sameEpoch > 0 && state.dateMode === "same" && (state.titleLoading || !!state.plays.get(singleKey())?.loading);
+    let landed = false;
+    const landDirect = () => {
+      if (landed || !direct || managing || state.mode === "rate" || state.removing || state.titleLoading || sameWaiting()) return;
+      landed = true;
+      normalizeActions();
+      if (state.step !== "check") {
+        if (!selectedActionKeys().length) state.step = "what";
+        return;
+      }
+      const steps = flowSteps().filter((step) => step !== "search" && step !== "what" && step !== "check");
+      const wholeShow = isShow() && !!state.actions.history && singleKey() === null;
+      state.step = (wholeShow && "details") || (!selectedActionKeys().length && "what") || steps.find((step) => stepError(step)) || "check";
+    };
+    const settleSame = () => {
+      if (!sameEpoch || state.dateMode !== "same" || sameWaiting()) return;
+      const plays = datedPlays();
+      if (canSame()) {
+        state.samePlay = plays.reduce((best, play, index) => (Math.abs(Number(play.epoch) - sameEpoch) < Math.abs(Number(plays[best].epoch) - sameEpoch) ? index : best), 0);
+        return;
+      }
+      const day = new Date(sameEpoch * 1000);
+      state.dateMode = "custom";
+      state.watchedOn = `${day.getFullYear()}-${pad2(day.getMonth() + 1)}-${pad2(day.getDate())}`;
+    };
     const canSame = () => !!state.actions.history && singleKey() !== null && datedPlays().length > 0;
     const dateModeNow = () => state.dateMode === "range" && !pickingEpisodes() ? "custom" : state.dateMode === "none" && !canUndated() ? "today" : state.dateMode === "same" && !canSame() ? "today" : state.dateMode;
     const listSources = () => [
@@ -492,7 +533,7 @@ export default {
     const validation = () => {
       if (locked()) return "";
       if (!state.selectedItem) return T("library.quickAdd.selectItem");
-      if (state.titleLoading) return T("library.quickAdd.checking");
+      if (state.titleLoading || sameWaiting()) return T("library.quickAdd.checking");
       if (!selectedActionKeys().length) return T("library.quickAdd.selectAction");
       if (!selectedCompatibleTargets().length) return T("library.quickAdd.selectProvider");
       if (dateError()) return dateError();
@@ -545,11 +586,10 @@ export default {
       </div>
     `;
 
-    const roomy = () => !(window.matchMedia?.("(max-width: 860px)")?.matches || window.matchMedia?.("(pointer: coarse)")?.matches);
     const pickTile = (item, list, index) => `<button type="button" class="cw-mw-pick" data-pick="${list}:${index}" title="${esc([item.title, item.year].filter(Boolean).join(" · "))}">${renderPoster(item)}${item.year ? `<span class="cw-mw-pick-year">${esc(item.year)}</span>` : ""}<span class="cw-mw-pick-title">${esc(item.title || T("library.quickAdd.untitled"))}</span></button>`;
     const suggestionsHtml = () => {
       const data = state.suggest.get(state.type);
-      if (!data || !roomy()) return "";
+      if (!data) return "";
       if (data.loading) return `<div class="cw-mw-picks-state">${TH("library.quickAdd.flow.loadingPicks")}</div>`;
       const rows = [["foryou", T("library.quickAdd.flow.fromWatchlist"), data.foryou], ["trending", T("library.quickAdd.flow.trending"), data.trending]]
         .filter(([, , items]) => items.length)
@@ -571,7 +611,7 @@ export default {
       });
     };
     const loadSuggestions = async (type, retried = false) => {
-      if (!roomy() || state.suggest.has(type)) return;
+      if (state.suggest.has(type)) return;
       state.suggest.set(type, { loading: true, foryou: [], trending: [] });
       const settle = (url) => fjson(url, { signal: AbortSignal.timeout(8000) }).catch(() => null);
       const profile = viewerProfile() ? `&user_profile=${encodeURIComponent(viewerProfile())}` : "";
@@ -615,7 +655,7 @@ export default {
 
     const providerGroups = () => {
       const providers = compatibleProviders();
-      const isServer = (item) => MEDIA_SERVER_PROVIDERS.has(String(item.provider || "").toUpperCase());
+      const isServer = (item) => !!item.media_server;
       const ordered = [...providers.filter((item) => !isServer(item)), ...providers.filter(isServer)];
       const main = ordered.filter((item) => String(item.instance || "default") === "default");
       const other = ordered.filter((item) => String(item.instance || "default") !== "default");
@@ -644,7 +684,8 @@ export default {
       };
       if (!groups.main.length) return `<p class="cw-mw-muted">${TH("library.quickAdd.noCombination")}</p>`;
       const list = [...groups.main, ...(groups.open ? groups.other : [])];
-      return `<div class="cw-mw-box is-accounts">${list.map(row).join("")}</div>
+      const kept = state.actions.watchlist && !state.actions.history ? state.providers.filter((item) => supportsAction(item, "watchlist") && offWatchlist(item)) : [];
+      return `<div class="cw-mw-box is-accounts">${list.map(row).join("")}</div>${kept.map((item) => `<p class="cw-mw-muted">${esc(item.label || item.provider)}: ${TH("library.quickAdd.flow.watchedOffWatchlist")}</p>`).join("")}
         <div class="cw-mw-links">
           ${groups.other.length && !groups.open ? `<button type="button" class="cw-mw-link" data-role="more-accounts"><span class="material-symbols-rounded" aria-hidden="true">expand_more</span>${TH("library.quickAdd.flow.moreAccounts", {count: groups.other.length})}</button>` : ""}
           <span class="cw-mw-grow"></span>
@@ -794,6 +835,17 @@ export default {
       state.rmTargets = Object.fromEntries(kinds.map((feature, index) => [feature, [...(found[index].rows || []), ...(found[index].others || [])]]));
       render();
     };
+    const PLAY_MATCH_SECONDS = 300;
+    let askedPlay = state.removing ? Number(props?.removeEpoch) || 0 : 0;
+    const pickAskedPlay = (key) => {
+      const rows = state.plays.get(key)?.rows;
+      if (!askedPlay || !rows || !state.removing || state.removeKind !== "history" || key !== singleKey()) return;
+      const asked = askedPlay;
+      askedPlay = 0;
+      const gap = (play) => Math.abs(Number(play.epoch) - asked);
+      const best = rows.reduce((found, play, index) => (found < 0 || gap(play) < gap(rows[found]) ? index : found), -1);
+      if (best >= 0 && gap(rows[best]) <= PLAY_MATCH_SECONDS) state.rmPlays.add(`${key}|${best}`);
+    };
     const loadPlays = async (key) => {
       if (state.plays.has(key) || !tmdbKey()) return;
       state.plays.set(key, { loading: true });
@@ -805,6 +857,9 @@ export default {
       } catch (err) {
         state.plays.set(key, { error: String(err?.message || T("library.quickAdd.flow.playsFailed")) });
       }
+      pickAskedPlay(key);
+      settleSame();
+      landDirect();
       render();
     };
     const rmEntries = () => {
@@ -812,9 +867,10 @@ export default {
       const ia = IA();
       const out = new Map();
       const add = (ref, item, line, dedupe) => {
+        const all = dedupe.startsWith("all|");
         if (!rmTarget(feature, ref)) return;
         const key = `${dedupe}|${providerKey(ref)}`;
-        if (!out.has(key)) out.set(key, { ref: { provider: String(ref.provider || "").toUpperCase(), instance: String(ref.instance || "default") }, item, line });
+        if (!out.has(key)) out.set(key, { ref: { provider: String(ref.provider || "").toUpperCase(), instance: String(ref.instance || "default") }, item, line, all, rating: ref.rating ?? null });
       };
       const what = (key) => key ? epCode(...key.split(":").map(Number)) : "";
       if (state.removeKind === "history") {
@@ -853,7 +909,8 @@ export default {
       rmEntries().forEach((entry) => { if (!seen.has(providerKey(entry.ref))) seen.set(providerKey(entry.ref), entry.ref); });
       return [...seen.values()];
     };
-    const rmChosen = () => rmEntries().filter((entry) => !state.rmOff.has(providerKey(entry.ref)));
+    const rmOnlyOne = () => rmAccounts().length === 1;
+    const rmChosen = () => rmOnlyOne() ? rmEntries() : rmEntries().filter((entry) => !state.rmOff.has(providerKey(entry.ref)));
     const pickRemoveKind = (kind) => {
       state.removeKind = kind;
       state.rmPlays = new Set();
@@ -863,7 +920,10 @@ export default {
       state.rmOpen = "";
       if (kind === "watchlist" || kind === "collection") state.rmRatings = new Set();
       if (kind === "rating" && contextSeason() == null && titlePresent("rating").length) state.rmRatings.add("title");
-      if (kind === "history" && singleKey() !== null) void loadPlays(singleKey());
+      if (kind === "history" && singleKey() !== null) {
+        void loadPlays(singleKey());
+        pickAskedPlay(singleKey());
+      }
     };
     const box = (on) => `<span class="cw-mw-box-tick${on ? " on" : ""}" aria-hidden="true"><span class="material-symbols-rounded">check</span></span>`;
     const smallLogo = (provider) => {
@@ -926,6 +986,8 @@ export default {
         const key = providerKey(entry.ref);
         if (!groups.has(key)) groups.set(key, { ref: entry.ref, lines: [] });
         if (!groups.get(key).lines.includes(entry.line)) groups.get(key).lines.push(entry.line);
+        const wiped = !!rmTarget("history", entry.ref)?.first_watch_wipes && state.removeKind === "history" && !isShow() && (entry.all || (state.plays.get("")?.rows || []).filter((play) => (play.present || []).some((row) => providerKey(row) === key)).length === 1) && titlePresent("rating").some((row) => providerKey(row) === key);
+        if (wiped && !groups.get(key).lines.includes(T("library.quickAdd.flow.rmRatingToo"))) groups.get(key).lines.push(T("library.quickAdd.flow.rmRatingToo"));
       });
       return `<div class="cw-mw-box">${[...groups.values()].map(({ ref, lines }) => `<div class="cw-mw-sum"><span class="cw-mw-acc-logo">${logoHtml(ref.provider)}</span><div class="cw-mw-sum-text"><b>${esc(accName(ref))}</b><ul>${lines.map((line) => `<li class="is-remove"><span class="material-symbols-rounded" aria-hidden="true">remove_circle</span>${esc(line)}</li>`).join("")}</ul></div></div>`).join("")}</div>`;
     };
@@ -939,7 +1001,7 @@ export default {
       const job = ia.removeItems({
         feature,
         item: baseTitle(),
-        entries: entries.map((entry) => ({ ref: entry.ref, item: entry.item, name: accName(entry.ref) })),
+        entries: entries.map((entry) => ({ ref: entry.ref, item: entry.item, name: accName(entry.ref), rating: entry.rating })),
         onChanged: () => {
           window.dispatchEvent(new CustomEvent("cw:manual-watched-saved", { detail: { removed: feature } }));
           return props?.onSaved?.();
@@ -1126,7 +1188,7 @@ export default {
       rows.forEach((row) => groups.set(row.rating, [...(groups.get(row.rating) || []), row]));
       return [...groups].map(([value, list]) => `${codeList(list)} ${ratingLabel(value)}`).join(", ");
     };
-    const flowSteps = () => rowsMode() ? ["what", "where", "check"] : [...(state.canSearch ? ["search"] : []), "what", ...(state.removing || needsDetails() ? ["details"] : []), "where", "check"];
+    const flowSteps = () => rowsMode() ? ["what", "where", "check"] : [...(state.canSearch ? ["search"] : []), "what", ...(state.removing || needsDetails() ? ["details"] : []), ...(state.removing && rmOnlyOne() ? [] : ["where"]), "check"];
     const visibleSteps = () => flowSteps().filter((step) => step !== "search");
     const stepError = (step) => {
       if (step === "search") return state.selectedItem ? "" : T("library.quickAdd.selectItem");
@@ -1141,17 +1203,19 @@ export default {
         return selectedActionKeys().length ? "" : T("library.quickAdd.selectAction");
       }
       if (state.removing) {
+        if (state.titleLoading) return T("library.quickAdd.checking");
         if (step === "details") return rmEntries().length ? "" : T("library.quickAdd.flow.pickRemove");
         if (step === "where" || step === "check") return rmChosen().length ? "" : T("library.quickAdd.selectProvider");
       }
       if (step === "details") {
-        if (state.mode === "rate" && state.titleLoading) return T("library.quickAdd.checking");
+        if ((state.mode === "rate" || direct) && state.titleLoading || sameWaiting()) return T("library.quickAdd.checking");
         if (dateError()) return dateError();
         if (pickError()) return pickError();
         if (usesSharedScore() && state.rating == null) return T("library.quickAdd.chooseRating");
         return "";
       }
       if (step === "where") {
+        if (state.titleLoading) return T("library.quickAdd.checking");
         if (!selectedCompatibleTargets().length || untakenAction()) return T("library.quickAdd.selectProvider");
         if (pickingEpisodes() && state.listSource !== "tmdb") {
           const targets = selectedCompatibleTargets();
@@ -1207,7 +1271,7 @@ export default {
       ${dateModeNow() === "range" ? `<div class="cw-mw-range">
         <label><span>${TH("library.quickAdd.rangeFrom")}</span><input type="date" class="cw-mw-date" data-role="custom-date" value="${esc(state.watchedOn || "")}"></label>
         <label><span>${TH("library.quickAdd.rangeTo")}</span><input type="date" class="cw-mw-date" data-role="range-end" value="${esc(state.watchedUntil || "")}"></label>
-      </div><p class="cw-mw-muted">${TH("library.quickAdd.rangeNote")}</p>` : ""}${state.actions.history && pickingEpisodes() ? `<p class="cw-mw-muted">${TH("library.quickAdd.flow.dateHint")}</p>` : ""}</div>`;
+      </div><p class="cw-mw-muted">${TH("library.quickAdd.rangeNote")}</p>` : ""}${state.actions.history && pickingEpisodes() ? `<p class="cw-mw-muted">${TH("library.quickAdd.flow.dateHint")}</p>` : ""}${managing && canRemove() && removeKinds().includes("history") ? `<button type="button" class="cw-mw-link is-remove-rating" data-remove-watch><span class="material-symbols-rounded" aria-hidden="true">delete</span>${TH("profile.cards.removeWatches")}</button>` : ""}</div>`;
 
     const ratingField = () => !state.actions.rating ? "" : `<div class="cw-mw-block"><div class="cw-mw-q-label">${TH("library.quickAdd.flow.score")}</div>${ratingChoices()}${ratesEpisodes() && !oneScore() ? `<p class="cw-mw-muted">${TH("library.quickAdd.flow.scoreHint")}</p>` : ""}${state.mode === "rate" && canRemove() && heldRefs("rating").length ? `<button type="button" class="cw-mw-link is-remove-rating" data-remove-rating><span class="material-symbols-rounded" aria-hidden="true">delete</span>${TH("library.quickAdd.flow.removeRating")}</button>` : ""}</div>`;
 
@@ -1219,6 +1283,9 @@ export default {
       if (mode === "same") return T("library.quickAdd.flow.whenDate", {date: playWhen(datedPlays()[state.samePlay])});
       return T("library.quickAdd.flow.whenToday");
     };
+    const ownWhen = (target) => target.dated_write !== false ? whenText()
+      : target.undated_write ? T("library.quickAdd.flow.whenNone")
+      : dateModeNow() === "today" ? whenText() : T("library.quickAdd.flow.whenNow");
     const whenGroups = (rows) => {
       const groups = new Map();
       rows.forEach((row) => {
@@ -1256,16 +1323,17 @@ export default {
           const already = rows.filter((row) => isSeen(row) && !again.includes(row));
           const refused = rows.filter((row) => !isSeen(row) && undated(row) && !target.undated_write);
           const marked = rows.filter((row) => !already.includes(row) && !refused.includes(row));
-          whenGroups(marked).forEach(([when, list]) => ok(T("library.quickAdd.flow.marksEpisodes", {what: codeList(list), when})));
+          if (target.dated_write === false && marked.length) ok(T("library.quickAdd.flow.marksEpisodes", {what: codeList(marked), when: ownWhen(target)}));
+          else whenGroups(marked).forEach(([when, list]) => ok(T("library.quickAdd.flow.marksEpisodes", {what: codeList(list), when})));
           if (again.length) ok(T("library.quickAdd.flow.rewatchFor", {what: codeList(again)}));
           if (already.length) skip(T("library.quickAdd.flow.alreadyWatchedThere", {what: codeList(already)}));
           if (refused.length) skip(refused.length === rows.length ? T("library.quickAdd.flow.noUndated") : T("library.quickAdd.flow.noUndatedFor", {what: codeList(refused)}));
         } else if (isShow()) {
-          ok(T("library.quickAdd.flow.marksShow", {when: whenText()}));
+          ok(T("library.quickAdd.flow.marksShow", {when: ownWhen(target)}));
         } else if (ref("synced") && !rewatches) {
           skip(T(target.rewatch_write ? "library.quickAdd.flow.alreadyWatchedNoDate" : "library.quickAdd.flow.alreadyWatchedIt"));
         } else {
-          ok(T(ref("synced") ? "library.quickAdd.flow.addsRewatch" : "library.quickAdd.flow.marksIt", {when: whenText()}));
+          ok(T(ref("synced") ? "library.quickAdd.flow.addsRewatch" : "library.quickAdd.flow.marksIt", {when: ownWhen(target)}));
         }
       }
       if (state.actions.rating) {
@@ -1282,11 +1350,15 @@ export default {
             else ok(T("library.quickAdd.flow.ratesSeason", {season: seasonName(row.season), score: ratingLabel(row.rating)}));
           }
         } else if (isShow() && types.show === false) skip(T("library.quickAdd.flow.noShowRatings"));
-        else ok(T(isShow() ? "library.quickAdd.flow.ratesShow" : "library.quickAdd.flow.ratesIt", {score: ratingLabel(state.rating)}));
+        else {
+          ok(T(isShow() ? "library.quickAdd.flow.ratesShow" : "library.quickAdd.flow.ratesIt", {score: ratingLabel(state.rating)}));
+          if (!isShow() && target.rating_marks_watched && !state.actions.history && !ref("synced")) ok(T("library.quickAdd.flow.ratingMarksWatched"));
+        }
       }
       for (const [key, source, adds, already] of [["watchlist", "watchlist", "addsWatchlist", "alreadyWatchlist"], ["collection", "collection", "addsCollection", "alreadyCollection"]]) {
         if (!state.actions[key]) continue;
-        if (!supportsAction(target, key)) skip(T(`library.quickAdd.flow.${key === "watchlist" ? "noWatchlist" : "noCollection"}`));
+        if (key === "watchlist" && supportsAction(target, key) && offWatchlist(target)) skip(T("library.quickAdd.flow.watchedOffWatchlist"));
+        else if (!supportsAction(target, key)) skip(T(`library.quickAdd.flow.${key === "watchlist" ? "noWatchlist" : "noCollection"}`));
         else if (ref(source)) skip(T(`library.quickAdd.flow.${already}`));
         else ok(T(`library.quickAdd.flow.${adds}`));
       }
@@ -1323,6 +1395,7 @@ export default {
       if (step === "search") return searchStep();
       if (rowsMode()) return step === "what" ? `<div class="cw-mw-opts">${rxWhat()}</div>` : step === "where" ? rxWhere() : rxCheck();
       if (step === "what") return `<div class="cw-mw-opts">${optionCards()}${canRemove() ? `<button type="button" class="cw-mw-opt is-remove${state.removing ? " on" : ""}" data-remove-mode aria-pressed="${state.removing}"><span class="cw-mw-opt-icon"><span class="material-symbols-rounded" aria-hidden="true">delete</span></span><span class="cw-mw-opt-text"><b>${TH("library.quickAdd.flow.removeOption")}</b><small>${TH("library.quickAdd.flow.removeHint")}</small></span><span class="cw-mw-opt-tick"><span class="material-symbols-rounded" aria-hidden="true">check</span></span></button>` : ""}</div>`;
+      if ((state.titleLoading || sameWaiting()) && (state.removing || step === "where" || (direct && step === "check"))) return `<div class="cw-mw-eps-state">${TH("library.quickAdd.checking")}</div>`;
       if (state.removing) return step === "details" ? removeDetails() : step === "where" ? removeWhere() : removeCheck();
       if (step === "details" && oneScore()) return `${dateField()}${ratingField()}`;
       if (step === "details") return `${episodeChoice() ? scopeSwitch() : ""}${dateField()}${ratingField()}${episodeChoice() ? episodesCard() : ""}`;
@@ -1338,8 +1411,8 @@ export default {
       return "";
     };
 
-    const modeTitle = () => rowsMode() ? TH(state.rx.op === "remove" ? "editor.sendModal.removeRecords" : "editor.sendModal.sendRows") : state.mode === "rate" ? TH("profile.media.rate") : state.mode === "manage" ? TH("library.quickAdd.flow.manageTitle") : TH("library.quickAdd.title");
-    const modeIcon = () => rowsMode() ? (state.rx.op === "remove" ? "delete" : "send") : state.mode === "rate" ? "star" : state.mode === "manage" ? "history" : "add_circle";
+    const modeTitle = () => rowsMode() ? TH(state.rx.op === "remove" ? "editor.sendModal.removeRecords" : "editor.sendModal.sendRows") : state.mode === "rate" ? TH("profile.media.rate") : direct && !managing && !state.removing ? TH(state.actions.history ? "profile.cards.addWatch" : "library.quickAdd.title") : state.mode === "manage" ? TH("library.quickAdd.flow.manageTitle") : TH("library.quickAdd.title");
+    const modeIcon = () => rowsMode() ? (state.rx.op === "remove" ? "delete" : "send") : state.mode === "rate" ? "star" : state.mode === "manage" && (!direct || managing || state.removing) ? "history" : "add_circle";
 
     const render = (focusQuery = false) => {
       normalizeActions();
@@ -1574,9 +1647,11 @@ export default {
         const data = await fjson(providersUrl());
         state.providers = sortProviders(Array.isArray(data.providers) ? data.providers : []);
         state.bootId = data.boot_id || state.bootId;
-        state.remembered = loadRemembered();
+        state.remembered = opened ? [] : loadRemembered();
         const allowed = new Set(state.providers.map(providerKey));
-        state.selectedProviders = new Set(state.remembered.filter((key) => allowed.has(key)));
+        const preset = askedAccounts.length ? askedAccounts : itemAccounts;
+        state.selectedProviders = new Set((preset.length ? preset : state.remembered).filter((key) => allowed.has(key)));
+        state.accountsTouched = state.accountsTouched || preset.length > 0 || !!props?.pickAccounts;
         normalizeActions();
       } catch (err) {
         state.providers = [];
@@ -1677,8 +1752,8 @@ export default {
       state.sentBody = body;
       const clean = data.ok && !state.report ? true : addReport(rows);
       state.finished = clean;
-      if (state.mode !== "rate") {
-        if (state.accountsTouched) saveSelection();
+      if (state.mode !== "rate" && !direct) {
+        if (state.accountsTouched && !opened) saveSelection();
         saveActionMemory(state.actions, state.dateMode);
       }
       if (clean) setStatus(T("library.quickAdd.savedTo", {count: state.report?.size || body.providers.length}), "success");
@@ -1772,6 +1847,10 @@ export default {
       const [held, targets] = await Promise.all([settle(heldUrl), settle(providersUrl(item))]);
       if (state.selectedItem !== item) return;
       state.titleLoading = false;
+      if (state.status === T("library.quickAdd.checking")) {
+        state.status = "";
+        state.statusTone = "";
+      }
       state.held = held;
       if (state.mode === "rate" && !state.rated && Number(savedScore()) > 0) setScore(Number(savedScore()));
       if (Array.isArray(targets?.providers)) state.providers = sortProviders(targets.providers);
@@ -1779,8 +1858,22 @@ export default {
       if (state.removing) {
         ACTIONS.forEach(([key]) => { state.actions[key] = false; });
         void loadRemoveTargets();
-        if (!state.removeKind) pickRemoveKind(removeKinds()[0] || "");
+        if (!state.removeKind) {
+          const kinds = removeKinds();
+          pickRemoveKind(kinds.includes(props?.removeKind) ? props.removeKind : kinds[0] || "");
+          if (state.removeKind === "rating" && contextSeason() != null) state.rmRatings = new Set([ratedKey()]);
+        }
+        if (!canRemove()) {
+          state.removing = false;
+          state.step = "what";
+        }
       }
+      if (managing && isShow() && state.activeSeason == null) {
+        const watched = heldEpisodes("history").map((row) => Number(row.season)).filter((season) => season > 0);
+        if (watched.length) state.activeSeason = Math.max(...watched);
+      }
+      settleSame();
+      landDirect();
       render();
     };
 
@@ -1822,6 +1915,7 @@ export default {
       "[data-ep-when-reset]",
       "[data-remove-mode]",
       "[data-remove-rating]",
+      "[data-remove-watch]",
       "[data-rx-op]",
       "[data-rx-ref]",
       "[data-remove-kind]",
@@ -1916,6 +2010,14 @@ export default {
           void loadRemoveTargets();
           if (!state.removeKind || !removeKinds().includes(state.removeKind)) pickRemoveKind(removeKinds()[0] || "");
         }
+        render();
+        return true;
+      }
+      if (target.closest("[data-remove-watch]")) {
+        state.removing = true;
+        ACTIONS.forEach(([key]) => { state.actions[key] = false; });
+        pickRemoveKind("history");
+        void loadRemoveTargets();
         render();
         return true;
       }
@@ -2194,6 +2296,7 @@ export default {
       render();
       return;
     }
+    if (direct && state.mode !== "rate" && !state.removing) state.step = managing || !askedAccounts.length ? flowSteps()[flowSteps().indexOf("what") + 1] : "check";
     render();
     await loadProviders();
     if (state.selectedItem) await loadTitle();
