@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Protocol, cast
 
@@ -57,8 +58,13 @@ def _shadow_save(items: Mapping[str, Any]) -> None:
     write_json(_shadow_path(), {"items": dict(items)})
 
 
+@lru_cache(maxsize=32)
+def _account_digest(api_key: str) -> str:
+    return hashlib.pbkdf2_hmac("sha256", api_key.encode("utf-8"), b"crosswatch/publicmetadb/account", 600_000).hex()[:16]
+
+
 def _account_path(adapter: Any) -> Path:
-    digest = hashlib.sha256(str(cfg_section(adapter).get("api_key") or "").encode()).hexdigest()[:16]
+    digest = _account_digest(str(cfg_section(adapter).get("api_key") or ""))
     return _common._state_dir() / f"publicmetadb_ratings.account.{digest}.json"
 
 
