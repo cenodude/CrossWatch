@@ -2131,18 +2131,14 @@
 
   function removeCollectionSelection() {
     if (!collectionSelectable() || !collectionState.selected.size) return;
-    const keys = new Set(collectionState.selected.keys());
-    recordRemoval.open({
+    removeInQuickAdd({
       kind: "collection",
-      mode: "editor",
-      noun: "title",
       entries: [...collectionState.selected.values()],
-      cards: () => [...($("#profile-collection-grid")?.querySelectorAll("article[data-collection-key]") || [])].filter((node) => keys.has(node.dataset.collectionKey)),
-      trigger: $("#profile-collection-bulk")?.querySelector("[data-collection-remove]"),
-      onDone: async (clean) => {
-        if (clean) collectionState.selected.clear();
-        await loadCollection({ quiet: true });
+      clearSelection: () => {
+        collectionState.selected.clear();
+        syncCollectionSelection();
       },
+      reload: () => loadCollection({ quiet: true }),
     });
   }
 
@@ -3415,370 +3411,69 @@
     return { load, get };
   })();
 
-  const recordRemoval = accountPage ? null : (() => {
-    const NOTES = {
-      history: { main: T("profile.remove.historyMain"), detail: T("profile.remove.historyDetail") },
-      ratings: { main: T("profile.remove.ratingsMain"), detail: T("profile.remove.restoreHint") },
-      collection: { main: T("profile.remove.collectionMain"), detail: T("profile.remove.restoreHint") },
-      watchlist: { main: T("profile.remove.watchlistMain"), detail: T("profile.remove.restoreHint") },
-    };
-    const PLACES = { history: "profile.remove.places.history", ratings: "profile.remove.places.ratings", collection: "profile.remove.places.collection", watchlist: "profile.remove.places.watchlist" };
-    const CONFIRM_MS = 4200;
-    const state = { ctx: null, targets: [], picked: new Set(), previewId: "", empty: null, busy: false, outcome: "", feedbackTimer: 0, armedUntil: 0, generation: 0 };
-    const emptyHtml = ({ icon = "info", title = "", text = "", tone = "", spin = false } = {}) => `<div class="cw-tl-remove-empty${tone ? ` is-${tone}` : ""}">
-        <span class="material-symbols-rounded${spin ? " is-spinning" : ""}" aria-hidden="true">${esc(icon)}</span>
-        <span class="cw-tl-remove-empty-copy"><strong>${esc(title)}</strong>${text ? `<small>${esc(text)}</small>` : ""}</span>
-      </div>`;
-    let armTimer = 0;
-    let wired = false;
-    const node = () => $("#profile-remove-dialog");
-    const part = (id) => $(`#profile-remove-${id}`);
-    const count = (value) => numberFmt.format(Number(value) || 0);
-    const targetKey = (target) => `${target.provider}:${target.instance}`;
-    const chosen = () => state.targets.filter((target) => state.picked.has(targetKey(target)));
-
-    function sendItem(entry) {
-      const out = { key: entry.key };
-      for (const field of ["type", "title", "year", "season", "episode"]) {
-        if (entry[field] != null && entry[field] !== "") out[field] = entry[field];
-      }
-      const raw = entry.ids && typeof entry.ids === "object" ? entry.ids : {};
-      const nested = raw.show_ids && typeof raw.show_ids === "object" ? raw.show_ids : {};
-      const extra = entry.show_ids && typeof entry.show_ids === "object" ? entry.show_ids : {};
-      const ids = Object.fromEntries(Object.entries(raw).filter(([, value]) => value != null && value !== "" && typeof value !== "object"));
-      const showIds = { ...nested, ...extra };
-      if (Object.keys(ids).length) out.ids = ids;
-      if (Object.keys(showIds).length) out.show_ids = showIds;
-      return out;
+  function removalItem(entry) {
+    const out = { key: entry.key };
+    for (const field of ["type", "title", "year", "season", "episode"]) {
+      if (entry[field] != null && entry[field] !== "") out[field] = entry[field];
     }
-
-    function removable(entry) {
-      const item = sendItem(entry);
-      const hasIds = [item.ids, item.show_ids].some((ids) => ids && Object.values(ids).some((value) => value != null && value !== ""));
-      if (!hasIds) return false;
-      const type = String(entry.type || "").toLowerCase();
-      if (type !== "episode" && type !== "season") return true;
-      const season = Number(entry.season);
-      if (!Number.isInteger(season) || season < 0) return false;
-      const episode = Number(entry.episode);
-      return type === "season" || (Number.isInteger(episode) && episode >= 1);
-    }
-
-    async function postJson(url, body, ms = 180000) {
-      const controller = typeof AbortController === "function" ? new AbortController() : null;
-      const timer = controller ? window.setTimeout(() => controller.abort("timeout"), ms) : 0;
-      try {
-        const res = await fetch(url, { method: "POST", cache: "no-store", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: controller?.signal });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error((typeof data?.detail === "string" && data.detail) || data?.error || `HTTP ${res.status}`);
-        return data;
-      } finally {
-        if (timer) window.clearTimeout(timer);
+    const raw = entry.ids && typeof entry.ids === "object" ? entry.ids : {};
+    const nested = raw.show_ids && typeof raw.show_ids === "object" ? raw.show_ids : {};
+    const extra = entry.show_ids && typeof entry.show_ids === "object" ? entry.show_ids : {};
+    const ids = Object.fromEntries(Object.entries(raw).filter(([, value]) => value != null && value !== "" && typeof value !== "object"));
+    if (!Object.keys(ids).length && entry.type !== "episode" && entry.type !== "season") {
+      for (const token of [entry.key, ...(Array.isArray(entry.aliases) ? entry.aliases : [])]) {
+        const match = /^(tmdb|imdb|tvdb|trakt|simkl|mal|anilist|kitsu|anidb):([^\s#@|:]+)(?:#show)?$/i.exec(String(token || "").trim());
+        if (match && !ids[match[1].toLowerCase()]) ids[match[1].toLowerCase()] = match[2];
       }
     }
+    const showIds = { ...nested, ...extra };
+    if (Object.keys(ids).length) out.ids = ids;
+    if (Object.keys(showIds).length) out.show_ids = showIds;
+    return out;
+  }
 
-    function watchlistTargets(entries) {
-      const map = new Map();
-      for (const entry of entries) {
-        for (const ref of timelineEndpoints(entry.present)) {
-          const key = targetKey(ref);
-          const target = map.get(key) || { provider: ref.provider, instance: ref.instance, label: "", instanceLabel: "", matched: 0, count: 0, entries: [] };
-          target.matched += 1;
-          target.count += 1;
-          target.entries.push(entry);
-          map.set(key, target);
-        }
-      }
-      return [...map.values()].sort((a, b) => a.provider.localeCompare(b.provider) || (a.instance !== "default") - (b.instance !== "default") || a.instance.localeCompare(b.instance));
+  function removableEntry(entry) {
+    const item = removalItem(entry);
+    const hasIds = [item.ids, item.show_ids].some((ids) => ids && Object.values(ids).some((value) => value != null && value !== ""));
+    if (!hasIds) return false;
+    const type = String(entry.type || "").toLowerCase();
+    if (type !== "episode" && type !== "season") return true;
+    const season = Number(entry.season);
+    if (!Number.isInteger(season) || season < 0) return false;
+    const episode = Number(entry.episode);
+    return type === "season" || (Number.isInteger(episode) && episode >= 1);
+  }
+
+  async function removalFetch(url, options = {}) {
+    const res = await fetch(url, { cache: "no-store", credentials: "same-origin", ...options });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const error = new Error((typeof data?.detail === "string" && data.detail) || data?.error || `HTTP ${res.status}`);
+      error.status = res.status;
+      throw error;
     }
+    return data;
+  }
 
-    function syncFeedback(button, fallback = "delete") {
-      if (!button) return;
-      const pending = state.busy && !state.outcome;
-      button.setAttribute("aria-busy", String(pending));
-      button.dataset.actionResult = state.outcome;
-      const icon = button.querySelector(".material-symbols-rounded");
-      if (icon) icon.textContent = pending ? "progress_activity" : state.outcome ? (state.outcome === "success" ? "check" : "close") : fallback;
-      const label = pending ? T("profile.phase.removing") : state.outcome === "success" ? T("profile.remove.completed") : state.outcome === "failure" ? T("profile.remove.failedIncomplete") : fallback === "warning" ? T("profile.remove.confirmRemoval") : T("common.actions.remove");
-      button.title = label;
-      button.setAttribute("aria-label", label);
+  function removeInQuickAdd({ kind, entries, liveCheck = false, clearSelection, reload }) {
+    const items = entries.filter(removableEntry);
+    if (!items.length) return void toast(T("profile.remove.empty.nothingText"), true);
+    if (typeof window.openManualWatchedModal !== "function") return;
+    const accounts = new Map();
+    if (liveCheck) {
+      for (const ref of items.flatMap((entry) => timelineEndpoints(entry.present))) accounts.set(`${ref.provider}:${ref.instance}`, { provider: ref.provider, instance: ref.instance });
     }
-
-    function syncActions() {
-      const dialog = node();
-      if (!dialog) return;
-      const records = chosen().reduce((sum, target) => sum + target.count, 0);
-      const armed = Date.now() < state.armedUntil;
-      const submit = dialog.querySelector("[data-remove-submit]");
-      if (submit) {
-        submit.disabled = state.busy || !records;
-        submit.classList.toggle("is-confirming", armed);
-        syncFeedback(submit, armed ? "warning" : "delete");
-        submit.lastElementChild.textContent = armed
-          ? T("profile.remove.confirmCount", { count: records })
-          : (records ? T("profile.remove.removeRecords", { count: records }) : T("common.actions.remove"));
-      }
-      if (state.ctx?.trigger) {
-        state.ctx.trigger.disabled = state.busy;
-        syncFeedback(state.ctx.trigger);
-      }
-      const all = dialog.querySelector("[data-remove-all]");
-      if (all) {
-        all.disabled = state.busy || !state.targets.length;
-        all.textContent = state.targets.length && state.targets.every((target) => state.picked.has(targetKey(target))) ? T("common.selection.selectNone") : T("common.selection.selectAll");
-      }
-      dialog.querySelectorAll("[data-remove-close]").forEach((button) => {
-        button.disabled = state.busy;
-      });
-    }
-
-    function render() {
-      const list = part("targets");
-      if (!list) return;
-      list.innerHTML = state.targets.length ? state.targets.map((target) => {
-        const key = targetKey(target);
-        const on = state.picked.has(key);
-        const name = target.label || visibleProviderLabel(target.provider) || target.provider;
-        const profile = target.instanceLabel || providerInstanceLabels.get(target.provider, target.instance);
-        return `<label class="cw-tl-remove-target${on ? " is-on" : ""}">
-          <input type="checkbox" data-remove-target="${esc(key)}"${on ? " checked" : ""}${state.busy ? " disabled" : ""}>
-          ${providerIconHtml(target.provider)}
-          <span class="cw-tl-remove-copy"><strong>${esc(name)}</strong><small>${esc(profile)} · ${count(target.matched)} selected</small></span>
-        </label>`;
-      }).join("") : emptyHtml(state.empty || {});
-      syncActions();
-    }
-
-    async function loadTargets() {
-      const ctx = state.ctx;
-      const generation = ++state.generation;
-      state.targets = [];
-      state.previewId = "";
-      if (!ctx.entries.length) {
-        state.empty = { icon: "link_off", title: T("profile.remove.empty.nothingTitle"), text: T("profile.remove.empty.nothingText") };
-      } else if (ctx.mode === "watchlist") {
-        state.targets = watchlistTargets(ctx.entries);
-        state.empty = { icon: "bookmark_remove", title: T("profile.remove.empty.notOnWatchlistTitle"), text: T("profile.remove.empty.notOnWatchlistText") };
-      } else {
-        state.empty = { icon: "progress_activity", title: T("dashboard.status.checking"), text: T("profile.remove.empty.lookingUp"), spin: true };
-        render();
-        try {
-          const data = await postJson("/api/editor/send/preview", { kind: ctx.kind, items: ctx.entries.map(sendItem) }, 60000);
-          if (generation !== state.generation) return;
-          state.previewId = String(data.preview_id || "");
-          state.targets = (Array.isArray(data.providers) ? data.providers : []).map((row) => ({
-            provider: String(row.provider || "").toUpperCase(),
-            instance: String(row.instance || "default"),
-            label: row.label || row.display || "",
-            instanceLabel: row.instance_label || "",
-            matched: Number(row.matched) || 0,
-            count: Number(row.count) || 0,
-          }));
-          state.empty = data.empty_reason === "pair_baseline_unavailable"
-            ? { icon: "sync_problem", tone: "warn", title: T("profile.remove.empty.runPairsTitle"), text: T("profile.remove.empty.runPairsText") }
-            : { icon: "search_off", title: T("profile.remove.empty.noMatchTitle"), text: T("profile.remove.empty.noMatchText") };
-        } catch (e) {
-          if (generation !== state.generation) return;
-          state.empty = { icon: "error", tone: "bad", title: T("profile.remove.empty.checkFailedTitle"), text: e.message || T("profile.remove.empty.tryAgain") };
-        }
-      }
-      if (state.autoPick && state.targets.length) {
-        state.picked = new Set(state.targets.map(targetKey));
-        state.autoPick = false;
-      }
-      state.picked = new Set([...state.picked].filter((key) => state.targets.some((target) => targetKey(target) === key)));
-      render();
-    }
-
-    async function removeEditor(ctx, targets) {
-      const data = await postJson("/api/editor/send", {
-        kind: ctx.kind,
-        operation: "remove",
-        confirmed: true,
-        preview_id: state.previewId,
-        providers: targets.map(({ provider, instance }) => ({ provider, instance })),
-        items: ctx.entries.map(sendItem),
-      });
-      return (Array.isArray(data.results) ? data.results : []).map((row) => ({
-        provider: String(row.provider || "").toUpperCase(),
-        instance: String(row.instance || "default"),
-        label: row.display || row.label || "",
-        removed: Number(row.result?.removed ?? row.result?.confirmed) || 0,
-        skipped: Number(row.result?.skipped) || 0,
-        unresolved: Number(row.result?.unresolved) || 0,
-        error: row.error ? T("profile.remove.failed") : "",
-      }));
-    }
-
-    async function removeWatchlist(targets) {
-      const rows = [];
-      for (const target of targets) {
-        let removed = 0;
-        let error = "";
-        for (let start = 0; start < target.entries.length; start += 50) {
-          const keys = target.entries.slice(start, start + 50).map((entry) => (entry.aliases.length ? { key: entry.key, aliases: entry.aliases } : { key: entry.key }));
-          try {
-            const data = await postJson("/api/watchlist/delete", { provider: target.provider, provider_instance: target.instance, keys });
-            removed += Number(data?.deleted_ok) || 0;
-            if (data?.error) error = String(data.error);
-          } catch (e) {
-            error = e.message || T("profile.remove.failed");
-          }
-        }
-        rows.push({ provider: target.provider, instance: target.instance, label: "", removed, skipped: Math.max(0, target.entries.length - removed), unresolved: 0, error });
-      }
-      return rows;
-    }
-
-    function resultHtml(rows) {
-      return rows.map((row) => {
-        const name = row.label || visibleProviderLabel(row.provider) || row.provider;
-        const parts = [`${count(row.removed)} removed`];
-        if (row.skipped) parts.push(`${count(row.skipped)} not found`);
-        if (row.unresolved) parts.push(`${count(row.unresolved)} unresolved`);
-        const bad = !!row.error || row.unresolved > 0;
-        return `<div class="cw-tl-remove-line${bad ? " is-bad" : ""}">
-          <span class="material-symbols-rounded" aria-hidden="true">${row.error ? "error" : bad ? "warning" : "check_circle"}</span>
-          <strong>${esc(name)}</strong><small>${esc(providerInstanceLabels.get(row.provider, row.instance))}</small>
-          <span>${esc(row.error || parts.join(", "))}</span>
-        </div>`;
-      }).join("");
-    }
-
-    async function submit() {
-      const ctx = state.ctx;
-      const targets = chosen();
-      if (!ctx || state.busy || !targets.length) return;
-      if (Date.now() >= state.armedUntil) {
-        clearTimeout(state.feedbackTimer);
-        state.outcome = "";
-        state.armedUntil = Date.now() + CONFIRM_MS;
-        clearTimeout(armTimer);
-        armTimer = setTimeout(() => {
-          state.armedUntil = 0;
-          syncActions();
-        }, CONFIRM_MS);
-        syncActions();
-        return;
-      }
-      state.armedUntil = 0;
-      clearTimeout(armTimer);
-      clearTimeout(state.feedbackTimer);
-      state.outcome = "";
-      state.busy = true;
-      const markCards = (phase) => (ctx.cards?.() || []).forEach((card) => setRecordPhase(card, phase));
-      part("error").textContent = "";
-      part("result").innerHTML = `<div class="cw-tl-remove-line is-running"><span class="material-symbols-rounded" aria-hidden="true">progress_activity</span><span>${TH("profile.page.removingFrom", {count: targets.length, n: count(targets.length)})}</span></div>`;
-      render();
-      markCards("working");
-      let rows = null;
-      try {
-        rows = ctx.mode === "watchlist" ? await removeWatchlist(targets) : await removeEditor(ctx, targets);
-        const removed = rows.reduce((sum, row) => sum + row.removed, 0);
-        const clean = removed > 0 && rows.length === targets.length && rows.every((row) => !row.error && !row.unresolved && !row.skipped);
-        state.outcome = clean ? "success" : "failure";
-        markCards(removed ? "leaving" : "failed");
-        part("result").innerHTML = resultHtml(rows);
-        syncActions();
-        toast(removed ? T("profile.remove.removedRecords", { count: removed }) : T("profile.remove.nothingRemoved"), !removed);
-        await new Promise((resolve) => setTimeout(resolve, 750));
-        await ctx.onDone?.(clean);
-        if (clean) state.picked = new Set();
-        if (ctx.mode === "watchlist") {
-          if (clean) {
-            state.targets = [];
-            state.empty = { icon: "task_alt", tone: "good", title: T("common.status.done"), text: T("profile.remove.doneText") };
-          }
-        } else {
-          await loadTargets();
-        }
-      } catch (e) {
-        state.outcome = "failure";
-        markCards("failed");
-        part("error").textContent = e.message || T("profile.remove.failed");
-        if (!rows) part("result").innerHTML = "";
-      } finally {
-        state.busy = false;
-        render();
-        state.feedbackTimer = setTimeout(() => {
-          state.outcome = "";
-          syncActions();
-          markCards("");
-        }, 2000);
-      }
-    }
-
-    function wire() {
-      const dialog = node();
-      if (!dialog || wired) return;
-      wired = true;
-      dialog.addEventListener("change", (event) => {
-        const box = event.target?.closest?.("[data-remove-target]");
-        if (!box) return;
-        if (box.checked) state.picked.add(box.dataset.removeTarget);
-        else state.picked.delete(box.dataset.removeTarget);
-        state.armedUntil = 0;
-        render();
-      });
-      dialog.addEventListener("click", (event) => {
-        if (event.target?.closest?.("[data-remove-submit]")) {
-          void submit();
-          return;
-        }
-        if (event.target?.closest?.("[data-remove-all]")) {
-          const all = state.targets.every((target) => state.picked.has(targetKey(target)));
-          state.picked = all ? new Set() : new Set(state.targets.map(targetKey));
-          state.armedUntil = 0;
-          render();
-        }
-      });
-      dialog.addEventListener("cancel", (event) => {
-        if (state.busy) event.preventDefault();
-      });
-      dialog.addEventListener("close", () => {
-        state.generation += 1;
-        state.armedUntil = 0;
-        clearTimeout(armTimer);
-      });
-    }
-
-    function open(options) {
-      const dialog = node();
-      if (!dialog || state.busy || dialog.open) return;
-      const all = (options.entries || []).filter((entry) => entry?.key);
-      if (!all.length) return;
-      wire();
-      const usable = options.mode === "watchlist" ? all : all.filter(removable);
-      const entries = usable.slice(0, RECORD_SELECTION_MAX);
-      const skipped = all.length - usable.length;
-      const noun = options.noun || "item";
-      clearTimeout(state.feedbackTimer);
-      state.outcome = "";
-      syncActions();
-      state.ctx = { ...options, entries };
-      state.picked = new Set();
-      state.autoPick = true;
-      state.armedUntil = 0;
-      part("sub").textContent = [
-        T("profile.remove.about", { items: T(`profile.nouns.selected.${noun}`, { count: entries.length }), place: T(PLACES[options.kind] || "profile.remove.places.providers") }),
-        usable.length > entries.length ? T("profile.remove.onlyFirst", { count: entries.length }) : "",
-        skipped ? T("profile.remove.skipped", { count: skipped }) : "",
-      ].filter(Boolean).join(" ");
-      const note = NOTES[options.kind];
-      part("note").hidden = !note;
-      part("note-main").textContent = note?.main || "";
-      part("note-detail").textContent = note?.detail || "";
-      part("error").textContent = "";
-      part("result").innerHTML = "";
-      if (!dialog.open) if (!window.CW?.MobileUI?.openDialog(dialog)) dialog.showModal();
-      Promise.resolve(providerInstanceLabels.load()).then(() => {
-        if (!state.busy && dialog.open) render();
-      }).catch(() => {});
-      void loadTargets();
-    }
-
-    return { open };
-  })();
+    void window.openManualWatchedModal({ mode: "rows", rowsCtx: {
+      state: { kind },
+      operation: "remove",
+      selectedRowsForSend: (operation = "add") => (operation === "remove" ? items : []),
+      rowToSendItem: removalItem,
+      fetchJSON: removalFetch,
+      liveCheck: () => [...accounts.values()],
+      clearSelection,
+      loadState: reload,
+    } });
+  }
 
   function createMonthBar(options) {
     const monthFmt = timelineFormatter({ month: "long", year: "numeric", timeZone: "UTC" });
@@ -4195,18 +3890,15 @@
     function removeSelected() {
       if (!selectable() || !state.selected.size) return;
       if (state.source === "scrobble") return void removeScrobbleLog([...state.selected.values()]);
-      const keys = new Set(state.selected.keys());
-      recordRemoval.open({
+      removeInQuickAdd({
         kind: meta().removeKind,
-        mode: cfg.removeMode || "editor",
-        noun: meta().noun,
         entries: [...state.selected.values()],
-        cards: () => [...(q("list")?.querySelectorAll("article[data-timeline-key]") || [])].filter((node) => keys.has(node.dataset.timelineKey)),
-        trigger: q("bulk")?.querySelector("[data-timeline-remove]"),
-        onDone: async (clean) => {
-          if (clean) state.selected.clear();
-          await load({ quiet: true });
+        liveCheck: cfg.removeMode === "watchlist",
+        clearSelection: () => {
+          state.selected.clear();
+          syncSelection();
         },
+        reload: () => load({ quiet: true }),
       });
     }
 

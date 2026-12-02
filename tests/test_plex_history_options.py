@@ -93,6 +93,39 @@ def test_ratings_reuse_saved_matches_without_discover_and_flush_memo(isolated_st
     assert flushed==[True]
 
 
+def test_a_state_read_never_shares_its_adapter_with_a_normal_read():
+    from providers.sync._mod_PLEX import _adapter_identity
+
+    config = {"plex": {"server_url": "http://plex", "account_token": "a"}}
+    assert _adapter_identity({**config, "_cw_history_state_only": True}) != _adapter_identity(config)
+    assert _adapter_identity({**config, "_cw_history_state_only": False}) == _adapter_identity(config)
+    other = {"plex": {**config["plex"], "username": "kids", "account_id": "7"}}
+    assert _adapter_identity({**other, "_cw_history_state_only": True}) != _adapter_identity({**config, "_cw_history_state_only": True})
+
+
+def test_a_state_read_skips_the_play_history_but_keeps_every_watched_title(isolated_state, tmp_path):
+    row = {"type": "movie", "ratingKey": "42", "title": "Movie", "year": 1990, "Guid": [{"id": "tmdb://123"}],
+           "viewCount": 1, "lastViewedAt": 1787093918}
+    reads = []
+
+    def get(url, *, params=None, **kwargs):
+        return SimpleNamespace(ok=True, status_code=200, headers={"content-type": "application/json"},
+                               json=lambda: {"MediaContainer": {"Metadata": [dict(row)], "totalSize": 1}})
+
+    server = SimpleNamespace(baseurl="http://plex", _token="token", machineIdentifier="server",
+                             history=lambda **kwargs: reads.append(1) or [], _session=SimpleNamespace(headers={}, get=get))
+    config = {"_cw_pair_scope": "cw2_history_options", "plex": {"history": {"include_marked_watched": True}}}
+    ad = SimpleNamespace(client=SimpleNamespace(server=server), config=config,
+                         libraries=lambda **kwargs: [SimpleNamespace(key="1", type="movie", title="Movies")])
+    config["_cw_history_state_only"] = True
+    quick = history.build_index(ad)
+    assert len(quick) == 1 and not reads
+    assert not list(tmp_path.glob("plex_history.playback*"))
+    config.pop("_cw_history_state_only")
+    assert history.build_index(ad) == quick
+    assert reads
+
+
 @pytest.mark.parametrize("timestamp", [1787093918, None])
 def test_manual_watched_changes_survive_cached_guid_index(isolated_state, timestamp):
     row = {"type": "movie", "ratingKey": "42", "title": "Manual movie", "year": 1990,

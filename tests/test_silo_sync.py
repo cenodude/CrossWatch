@@ -565,3 +565,24 @@ def test_pair_strict_override_reaches_silo_and_presence_follows_it(silo: Any) ->
     loose = OPS.library_presence({**adapter.config, "silo": {**adapter.config["silo"], "strict_id_matching": False}}, [item], feature="history")
     assert strict[0]["status"] == "absent"
     assert loose[0] == {"status": "present", "item_id": "movie-tmdb-100"}
+
+
+def test_history_title_read_asks_only_for_the_items_and_keeps_the_full_read_keys(silo: Any) -> None:
+    from providers.sync.silo import _history
+
+    adapter, server = silo
+    played = {"movie-tmdb-100": True, "149382054478429162": True, "episode-tvdb-300-1-1": False}
+    for cid, state in played.items():
+        server.on("GET", f"/catalog/items/{cid}", lambda kw, state=state: ResponseStub(200, {"user_data": {"played": state} if state else None}))
+    server.on("GET", "/progress", lambda kw: pytest.fail("a title read must not list every watch"))
+    items = [{"type": "movie", "ids": {"tmdb": "100"}}, {"type": "episode", "show_ids": {"tvdb": "300"}, "season": 1, "episode": 2},
+             {"type": "episode", "show_ids": {"tvdb": "300"}, "season": 1, "episode": 1}, {"type": "movie", "ids": {"tmdb": "999"}}]
+
+    rows = _history.read_titles(adapter, items)
+
+    assert sorted(rows) == ["tmdb:100", "tvdb:300#s01e02"]
+    assert all(row["watched"] and "watched_at" not in row for row in rows.values())
+    assert _history.read_titles(adapter, [{"type": "show", "ids": {"tvdb": "300"}}]) is None
+    server.on("GET", "/catalog/items/movie-tmdb-100", lambda kw: ResponseStub(500, {}))
+    with pytest.raises(Exception):
+        _history.read_titles(adapter, items[:1])

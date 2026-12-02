@@ -75,7 +75,7 @@ def test_auto_remove_only_touches_the_watching_profile(monkeypatch) -> None:
     monkeypatch.setattr(wl, "_registry_sync_providers", lambda: ["PLEX", "TRAKT"])
     monkeypatch.setattr(wl, "_delete_on_plex_batch", lambda *a, **k: None)
     monkeypatch.setattr(wl, "_delete_on_trakt_batch", lambda *a, **k: None)
-    monkeypatch.setattr(wl, "_save_sync_state", lambda *a, **k: None)
+    monkeypatch.setattr(wl, "_forget_saved_items", lambda *a, **k: None)
 
     WLAPI.remove_across_providers_by_ids({"tmdb": "603"}, "movie", origin="plex:PLEX-A")
 
@@ -99,7 +99,7 @@ def test_auto_remove_without_origin_stays_unscoped(monkeypatch) -> None:
     monkeypatch.setattr(wl, "build_config_view", lambda c, sel: views.append(sel) or {})
     monkeypatch.setattr(wl, "_registry_sync_providers", lambda: ["PLEX"])
     monkeypatch.setattr(wl, "_delete_on_plex_batch", lambda *a, **k: None)
-    monkeypatch.setattr(wl, "_save_sync_state", lambda *a, **k: None)
+    monkeypatch.setattr(wl, "_forget_saved_items", lambda *a, **k: None)
 
     WLAPI.remove_across_providers_by_ids({"tmdb": "603"}, "movie")
 

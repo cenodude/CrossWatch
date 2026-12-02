@@ -562,7 +562,6 @@ def test_floppy_ratings_fallback_patch_existing_and_skip_unsupported_scopes() ->
 
     adapter = AdapterStub(
         {
-            ("POST", "media/movie"): ResponseStub(400, {"detail": "Invalid media data."}),
             ("PATCH", "media/movie/tmdb/11"): {"item_id": "movie/tmdb/11", "score": 7.0},
         }
     )
@@ -577,8 +576,8 @@ def test_floppy_ratings_fallback_patch_existing_and_skip_unsupported_scopes() ->
 
     assert res["count"] == 1
     assert res["skipped"] == 1
-    assert adapter.client.session.calls[1]["method"] == "PATCH"
-    assert adapter.client.session.calls[1]["json"] == {"score": 7.0}
+    assert [c["method"] for c in adapter.client.session.calls] == ["PATCH"]
+    assert adapter.client.session.calls[0]["json"] == {"score": 7.0}
 
 
 def test_floppy_ratings_create_tracked_items() -> None:
@@ -590,7 +589,7 @@ def test_floppy_ratings_create_tracked_items() -> None:
 
     assert res["count"] == 1
     assert res["skipped"] == 0
-    assert [c["method"] for c in adapter.client.session.calls] == ["POST"]
+    assert [c["method"] for c in adapter.client.session.calls] == ["PATCH", "POST"]
 
 
 def test_floppy_ratings_shadow_covers_read_after_write_lag(monkeypatch: Any) -> None:
@@ -967,6 +966,44 @@ def test_floppy_movie_history_create_does_not_patch_after_create() -> None:
     assert res["count"] == 1
     assert [c["method"] for c in adapter.client.session.calls] == ["POST"]
     assert adapter.client.session.calls[0]["json"] == {"source": "tmdb", "media_id": "11", "status": 3, "end_date": "2026-01-03T00:00:00Z"}
+
+
+def test_floppy_manual_movie_add_never_adds_a_second_watch_without_rewatches() -> None:
+    from cw_platform import manual_mode
+    from providers.sync.floppy import _history
+
+    watched = {"results": [{"consumption_id": 5, "end_date": "2026-01-01T00:00:00Z"}], "count": 1}
+    adapter = AdapterStub({("GET", "media/movie/tmdb/11/history"): watched, ("POST", "media/movie"): {"item_id": "movie/tmdb/11"}})
+
+    with manual_mode.manual("FLOPPY"):
+        res = _history.add(adapter, [{"type": "movie", "ids": {"tmdb": "11"}, "watched_at": "2026-01-03T00:00:00Z"}])
+
+    assert res["confirmed_keys"] == ["tmdb:11"]
+    assert [c["method"] for c in adapter.client.session.calls] == ["GET"]
+
+
+def test_floppy_movie_history_remove_takes_only_the_newest_of_several_entries() -> None:
+    from providers.sync.floppy import _history
+
+    rows = [
+        {"consumption_id": 7, "end_date": "2020-01-01T00:00:00Z", "score": None},
+        {"consumption_id": 8, "end_date": "2022-01-01T00:00:00Z", "score": 8.0},
+        {"consumption_id": 9, "end_date": None, "score": None},
+    ]
+    adapter = AdapterStub({
+        ("DELETE", "media/movie/tmdb/11/watch"): ResponseStub(404, {"detail": "Movie has no watches."}),
+        ("GET", "media/movie/tmdb/11/history"): {"results": rows, "count": 3},
+        ("DELETE", "media/movie/tmdb/11/history/8"): ResponseStub(204, {}),
+        ("PATCH", "media/movie/tmdb/11"): {"id": 1},
+    })
+
+    res = _history.remove(adapter, [{"type": "movie", "ids": {"tmdb": "11"}}])
+
+    assert res["count"] == 1
+    calls = [(c["method"], c["path"], c.get("json")) for c in adapter.client.session.calls]
+    assert ("DELETE", "media/movie/tmdb/11/history/8", None) in calls
+    assert calls[-1] == ("PATCH", "media/movie/tmdb/11", {"score": 8.0})
+    assert not any("history/7" in path or "history/9" in path for _, path, _ in calls)
 
 
 def test_floppy_movie_history_rewatch_add_uses_movie_watch_api() -> None:
@@ -2752,3 +2789,61 @@ def test_applier_retry_logger_does_not_swallow_cancel() -> None:
 
     with pytest.raises(SyncCancelled):
         _applier._retry(lambda: (_ for _ in ()).throw(TimeoutError("slow")), base_sleep=0, on_retry=cancelling_logger)
+
+
+def _floppy_play(number: int, when: str) -> dict[str, Any]:
+    return {"consumption_id": number, "status": 3, "end_date": when, "created_at": when}
+
+
+def test_floppy_title_read_matches_the_full_read_for_rewatches() -> None:
+    from providers.sync.floppy import _history
+
+    plays = [_floppy_play(2, "2026-01-05T00:00:00Z"), _floppy_play(1, "2026-01-03T00:00:00Z")]
+    routes = {
+        ("GET", "media/movie"): [{"item_id": "movie/tmdb/11", "title": "Star Wars", **plays[0]}],
+        ("GET", "media/movie/tmdb/11/history"): plays,
+        ("GET", "media/episode"): [],
+    }
+    cfg = {"floppy": {}, "_cw_history_rewatches": True}
+    full = _history.build_index(AdapterStub(routes, cfg))
+    adapter = AdapterStub(routes, cfg)
+    title = _history.read_titles(adapter, [{"type": "movie", "ids": {"tmdb": "11"}}])
+
+    assert title == full and len(full) == 2
+    assert [call["path"] for call in adapter.client.session.calls] == ["media/movie/tmdb/11/history"]
+
+
+def test_floppy_title_read_matches_the_full_read_for_an_episode() -> None:
+    from providers.sync.floppy import _history
+
+    play = _floppy_play(7, "2026-01-05T00:00:00Z")
+    routes = {
+        ("GET", "media/movie"): [],
+        ("GET", "media/episode"): [{"item_id": "tv/tmdb/99/1/2", **play}],
+        ("GET", "media/tv/tmdb/99/1/2/history"): [play],
+    }
+    full = _history.build_index(AdapterStub(routes))
+    title = _history.read_titles(AdapterStub(routes), [{"type": "episode", "show_ids": {"tmdb": "99"}, "season": 1, "episode": 2}])
+
+    assert title == full and len(full) == 1
+
+
+@pytest.mark.parametrize("plays", [[], [{"consumption_id": 3, "status": 0, "created_at": "2026-01-01T00:00:00Z"}],
+                                   [_floppy_play(2, "2026-01-05T00:00:00Z"), {"consumption_id": 3, "status": 0}]], ids=["none", "planning", "mixed"])
+def test_floppy_title_read_leaves_unclear_titles_to_the_full_read(plays: list[dict[str, Any]]) -> None:
+    from providers.sync.floppy import _history
+
+    routes = {("GET", "media/movie/tmdb/11/history"): plays}
+    assert _history.read_titles(AdapterStub(routes), [{"type": "movie", "ids": {"tmdb": "11"}}]) is None
+    assert _history.read_titles(AdapterStub(routes), [{"type": "movie", "ids": {"imdb": "tt1"}}]) is None
+    assert _history.read_titles(AdapterStub(routes), [{"type": "show", "ids": {"tmdb": "11"}}]) is None
+
+
+@pytest.mark.parametrize("extra,bucket", [({}, "anime"), ({"_trakt_number_abs": 5}, ""), ({"_floppy_season": 2, "_floppy_episode": 1}, "")], ids=["bucket", "absolute", "stored"])
+def test_floppy_title_read_leaves_anime_numbering_to_the_full_read(monkeypatch: pytest.MonkeyPatch, extra: dict[str, Any], bucket: str) -> None:
+    from providers.sync.floppy import _history
+
+    monkeypatch.setattr(_history, "_existing_bucket", lambda _adapter, _tmdb: _history.ANIME_BUCKET if bucket else "")
+    monkeypatch.setattr(_history, "_episode_history", lambda *_a: pytest.fail("anime numbering must not be read per episode"))
+    item = {"type": "episode", "show_ids": {"tmdb": "99"}, "season": 1, "episode": 5, **extra}
+    assert _history.read_titles(AdapterStub({}), [item]) is None

@@ -58,7 +58,7 @@ def test_sync_manifest_declares_full_provider_features() -> None:
     assert caps["ratings"]["remove"] is True
     assert caps["history"]["write"] is True
     assert caps["history"]["event_history"] is True
-    assert caps["history"]["rewatches"] == {"read": True, "write": True, "account_gate": False}
+    assert caps["history"]["rewatches"] == {"read": True, "write": True, "remove": False, "account_gate": False}
     assert caps["progress"]["read"] is True
     assert caps["playlists"]["create"] is True
     assert caps["playlists"]["reorder"] is False
@@ -866,3 +866,48 @@ def test_history_add_counts_existing_plays_as_confirmed(monkeypatch: pytest.Monk
 
     assert res["ok"] is True
     assert res["count"] == 1
+
+
+def _flicklist_plays(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, list[Any], list[dict[str, Any]]]:
+    from types import SimpleNamespace
+
+    from providers.sync.flicklist import _history
+
+    plays = [{"type": "movie", "ids": {"tmdb": "550"}, "watched_at": f"{year}-01-01T12:00:00Z"} for year in (2021, 2022)]
+    other = {"type": "movie", "ids": {"tmdb": "603"}, "watched_at": "2020-01-01T12:00:00Z"}
+    sent: list[Any] = []
+    monkeypatch.setattr(_history, "build_index", lambda _adapter: {_history.event_key(row): row for row in [*plays, other]})
+    monkeypatch.setattr(_history, "flicklist_request", lambda _adapter, method, _url, json: (sent.append(json["items"]), _Resp(200, {"removed": len(json["items"]), "not_found": []}))[1])
+    adapter = SimpleNamespace(config={"flicklist": {}, "_cw_history_rewatches": True}, instance_id="default")
+    return adapter, sent, [*plays, other]
+
+
+def test_flicklist_never_hides_the_other_watches_of_a_title(monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.flicklist import _history
+
+    adapter, sent, (first, second, other) = _flicklist_plays(monkeypatch)
+    result = _history.remove(adapter, [first, other])
+    assert [[row["ids"]["tmdb"] for row in batch] for batch in sent] == [[603]]
+    assert not result["ok"]
+    assert [row["reason"] for row in result["unresolved"]] == ["flicklist_single_play_remove_unsupported"]
+
+    assert _history.remove(adapter, [first, second])["ok"]
+    assert {row["ids"]["tmdb"] for row in sent[-1]} == {550}
+
+
+def test_flicklist_title_removal_stays_one_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.flicklist import _history
+
+    adapter, sent, (first, _second, _other) = _flicklist_plays(monkeypatch)
+    adapter.config.pop("_cw_history_rewatches")
+    monkeypatch.setattr(_history, "build_index", lambda _adapter: pytest.fail("a title removal needs no read"))
+    assert _history.remove(adapter, [{key: value for key, value in first.items() if key != "watched_at"}])["ok"]
+    assert len(sent) == 1
+
+
+def test_editor_does_not_offer_single_watch_removal_on_flicklist() -> None:
+    from cw_platform.modules_registry import load_sync_ops
+    from services import editor_removal
+
+    assert not editor_removal._supports_viewings("FLICKLIST", load_sync_ops("FLICKLIST"))
+    assert editor_removal._supports_viewings("WETRAKR", load_sync_ops("WETRAKR"))

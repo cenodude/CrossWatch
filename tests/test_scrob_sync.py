@@ -376,6 +376,48 @@ def test_history_add_sends_full_episode_context():
     assert body["tmdb_id"] == 63056
 
 
+@pytest.mark.parametrize("item,sent", [
+    ({"type": "movie", "ids": {"tmdb": "550"}, "watched": True, "_cw_watched_state": True}, True),
+    ({"type": "episode", "ids": {}, "show_ids": {"tmdb": "1399"}, "season": 1, "episode": 1, "watched": True, "_cw_watched_state": True}, True),
+    ({"type": "movie", "ids": {"tmdb": "550"}}, False),
+])
+def test_history_add_sends_an_unknown_watch_date_as_null(monkeypatch, item, sent):
+    monkeypatch.setattr(_history, "_UNDATED_SERVERS", {})
+    adapter = FakeAdapter({("POST", "history"): ResponseStub(200, {"status": "ok"}), ("GET", "history"): ResponseStub(200, {"results": []})})
+    assert _history.add(adapter, [item])["ok"]
+    posts = [call for call in adapter.calls if call["method"] == "POST"]
+    assert ("watched_at" in posts[0]["json"]) is sent
+    assert posts[0]["json"].get("watched_at") is None
+
+
+@pytest.mark.parametrize("older", [True, False])
+def test_history_never_keeps_a_date_an_older_scrob_invents(monkeypatch, older):
+    monkeypatch.setattr(_history, "_UNDATED_SERVERS", {})
+    rows = [{"id": 1, "watched_at": "2026-12-01T10:00:00", "media": {"tmdb_id": 550, "type": "movie"}}]
+    deleted = []
+
+    def post(kwargs):
+        row = {"id": len(rows) + 1, "watched_at": "2026-12-01T12:00:00" if older else None, "media": {"tmdb_id": kwargs["json"]["tmdb_id"], "type": "movie"}}
+        rows.append(row)
+        return ResponseStub(200, {"status": "ok"})
+
+    adapter = FakeAdapter({("POST", "history"): post, ("GET", "history"): lambda _kw: ResponseStub(200, {"results": [row for row in rows if row["watched_at"]]}),
+                           ("DELETE", "history/event/2"): lambda _kw: deleted.append(2) or ResponseStub(200, {})})
+    items = [{"type": "movie", "ids": {"tmdb": str(tmdb)}, "watched": True, "_cw_watched_state": True} for tmdb in (550, 603)]
+    result = _history.add(adapter, items)
+    posts = [call["json"]["tmdb_id"] for call in adapter.calls if call["method"] == "POST"]
+    assert deleted == ([2] if older else [])
+    assert posts == ([550] if older else [550, 603])
+    assert [row["reason"] for row in result["unresolved"]] == (["scrob_undated_unsupported"] * 2 if older else [])
+    assert sum(call["method"] == "GET" for call in adapter.calls) == 2
+
+
+def test_history_reads_a_play_without_a_date_as_unknown():
+    out = _history._row_to_minimal({"id": 7, "completed": True, "watched_at": None, "media": {"id": 1, "tmdb_id": 550, "type": "movie", "title": "Fight Club"}})
+    assert out["watched"] and out["_cw_watched_state"] and "watched_at" not in out
+    assert _history._event_key(out) == "tmdb:550@id:7"
+
+
 def test_history_add_marks_items_without_ids_unresolved():
     adapter = FakeAdapter()
     result = _history.add(adapter, [{"type": "movie", "ids": {"imdb": "tt0137523"}, "title": "Fight Club", "year": 1999}])
@@ -406,6 +448,40 @@ def test_history_remove_falls_back_to_item_delete():
     result = _history.remove(adapter, [item])
     assert result["ok"]
     assert adapter.calls[0]["params"] == {"media_type": "movie", "id": 5}
+
+
+@pytest.mark.parametrize("found,params", [
+    ({"id": 2080, "tmdb_id": 5242815, "canonical_season_number": 1, "canonical_episode_number": 2}, {"media_type": "episode", "id": 2080}),
+    ({"id": None, "tmdb_id": 5242815, "canonical_season_number": 1, "canonical_episode_number": 2}, {"media_type": "episode", "tmdb_id": 5242815}),
+    ({"id": 2080, "tmdb_id": 5242815, "canonical_season_number": 3, "canonical_episode_number": 7}, None),
+    ({}, None),
+])
+def test_history_remove_looks_up_an_episode_without_its_own_id(found, params):
+    from cw_platform import manual_mode
+
+    adapter = FakeAdapter({("GET", "shows/250505/season/1/2"): ResponseStub(200 if found else 404, found)})
+    item = {"type": "episode", "ids": {}, "show_ids": {"tmdb": "250505"}, "season": 1, "episode": 2}
+    assert not _history.remove(adapter, [item])["ok"] and not adapter.calls
+    with manual_mode.manual("SCROB"):
+        result = _history.remove(adapter, [item])
+    deletes = [call for call in adapter.calls if call["method"] == "DELETE"]
+    assert result["ok"] is (params is not None)
+    assert [call["params"] for call in deletes] == ([params] if params else [])
+
+
+def test_episode_rating_without_its_own_id_uses_the_scrob_episode():
+    found = {"id": 2080, "tmdb_id": 5242815, "canonical_season_number": 1, "canonical_episode_number": 2}
+    adapter = FakeAdapter({("GET", "shows/250505/season/1/2"): ResponseStub(200, found)})
+    item = {"type": "episode", "ids": {}, "show_ids": {"tmdb": "250505"}, "season": 1, "episode": 2, "rating": 8}
+    from cw_platform import manual_mode
+
+    assert _ratings.add(adapter, [item])["unresolved"] and not adapter.calls
+    with manual_mode.manual("SCROB"):
+        assert _ratings.add(adapter, [item])["ok"]
+        assert _ratings.remove(adapter, [item])["ok"]
+    writes = [call for call in adapter.calls if call["method"] != "GET"]
+    assert writes[0]["json"] == {"media_id": 2080, "media_type": "episode", "rating": 8.0}
+    assert writes[1]["params"] == {"media_id": 2080, "media_type": "episode"}
 
 
 def test_history_remove_treats_404_as_done():
@@ -1111,3 +1187,72 @@ def test_missing_renamed_list_is_created_with_that_name():
     result = _watchlist.add(adapter, [{"type": "movie", "ids": {"tmdb": "550"}}])
     assert result["ok"]
     assert created["name"] == "Plan to watch"
+
+
+def test_history_title_read_returns_every_play_of_the_movie_once():
+    events = {"watched": True, "events": [{"id": 12, "watched_at": "2022-05-06T12:00:00"}, {"id": 11, "watched_at": None}]}
+    adapter = FakeAdapter({("GET", "history/item-events"): ResponseStub(200, events)})
+    item = {"type": "movie", "ids": {"tmdb": "550"}, "title": "Fight Club", "_scrob_media_id": "99", "watched_at": "2020-01-01T00:00:00Z"}
+    rows = _history.read_titles(adapter, [item, item])
+    assert rows is not None
+    assert {row["_scrob_history_id"]: row.get("watched_at") for row in rows.values()} == {"12": "2022-05-06T12:00:00.000Z", "11": None}
+    assert [call["params"] for call in adapter.calls] == [{"media_type": "movie", "tmdb_id": 550}] * 2
+    assert not any("_scrob_media_id" in row for row in rows.values())
+
+
+def test_history_title_read_of_an_episode_uses_the_scrob_episode():
+    found = {"id": 2080, "tmdb_id": 5242815, "canonical_season_number": 1, "canonical_episode_number": 2}
+    adapter = FakeAdapter({("GET", "shows/250505/season/1/2"): ResponseStub(200, found),
+                           ("GET", "history/item-events"): ResponseStub(200, {"events": [{"id": 7, "watched_at": "2022-05-06T12:00:00"}]})})
+    item = {"type": "episode", "ids": {"tmdb": "1"}, "show_ids": {"tmdb": "250505"}, "season": 1, "episode": 2}
+    rows = _history.read_titles(adapter, [item])
+    assert rows is not None and [(row["season"], row["episode"], row["_scrob_media_id"]) for row in rows.values()] == [(1, 2, "2080")]
+    assert adapter.calls[-1]["params"] == {"media_type": "episode", "media_id": 2080}
+
+
+@pytest.mark.parametrize("item", [
+    {"type": "movie", "ids": {"imdb": "tt1"}},
+    {"type": "show", "ids": {"tmdb": "1"}},
+    {"type": "episode", "ids": {}, "show_ids": {"tmdb": "250505"}, "season": 1, "episode": 2},
+])
+def test_history_title_read_leaves_unclear_titles_to_the_full_read(item):
+    adapter = FakeAdapter({("GET", "shows/250505/season/1/2"): ResponseStub(404, {})})
+    assert _history.read_titles(adapter, [item]) is None
+    assert not any(call["path"] == "history/item-events" for call in adapter.calls)
+
+
+@pytest.mark.parametrize("response", [ResponseStub(404, {}), ResponseStub(500, {}), ResponseStub(200, {}), ResponseStub(200, {"events": [{"watched_at": None}]})])
+def test_history_title_read_failure_never_counts_as_empty(response):
+    adapter = FakeAdapter({("GET", "history/item-events"): response})
+    with pytest.raises(_history.ScrobError):
+        _history.read_titles(adapter, [{"type": "movie", "ids": {"tmdb": "550"}}])
+
+
+def test_history_keeps_a_sent_watch_when_the_check_after_it_fails(monkeypatch):
+    monkeypatch.setattr(_history, "_UNDATED_SERVERS", {})
+    reads = []
+
+    def read(_kw):
+        reads.append(1)
+        return ResponseStub(200, {"results": []}) if len(reads) == 1 else ResponseStub(500, {})
+
+    adapter = FakeAdapter({("POST", "history"): ResponseStub(200, {"status": "ok"}), ("GET", "history"): read})
+    result = _history.add(adapter, [{"type": "movie", "ids": {"tmdb": "550"}, "watched": True, "_cw_watched_state": True}])
+    assert result["ok"] and result["confirmed_keys"]
+    assert sum(call["method"] == "POST" for call in adapter.calls) == 1
+
+
+def test_history_never_deletes_a_watch_that_arrived_beside_the_undated_one(monkeypatch):
+    monkeypatch.setattr(_history, "_UNDATED_SERVERS", {})
+    rows = []
+    deleted = []
+
+    def post(kwargs):
+        rows.append({"id": 1, "watched_at": None, "media": {"tmdb_id": 550, "type": "movie"}})
+        rows.append({"id": 2, "watched_at": "2026-12-01T12:00:00", "media": {"tmdb_id": 550, "type": "movie"}})
+        return ResponseStub(200, {"status": "ok"})
+
+    adapter = FakeAdapter({("POST", "history"): post, ("GET", "history"): lambda _kw: ResponseStub(200, {"results": list(rows)}),
+                           ("DELETE", "history/event/2"): lambda _kw: deleted.append(2) or ResponseStub(200, {})})
+    assert _history.add(adapter, [{"type": "movie", "ids": {"tmdb": "550"}, "watched": True, "_cw_watched_state": True}])["ok"]
+    assert deleted == []

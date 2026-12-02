@@ -24,7 +24,7 @@ from cw_platform.anime_mapping.storage import query_edges, query_native_identity
 from cw_platform.id_map import ids_from, typed_keys_for_item
 from cw_platform.mapping_policy import effective_policy
 from cw_platform.orchestrator._pairs_utils import filter_manual_block, manual_policy, merge_manual_adds
-from cw_platform.provider_instances import normalize_instance_id
+from cw_platform.provider_instances import list_instance_ids, normalize_instance_id
 from services.saved_mappings import mapping_details, saved_corrections
 
 NATIVE = ("anilist", "mal", "anidb")
@@ -39,6 +39,9 @@ LINK_LIMIT = 20
 REACH_KEYS = frozenset({"anilist", "mal", "anidb", "tmdb", "tvdb", "imdb"})
 REACH_HOPS = 3
 REACH_LIMIT = 400
+
+
+ORIGIN_FEATURES = ("history", "watchlist", "ratings", "progress", "collection")
 
 
 class OriginRequest(BaseModel):
@@ -652,6 +655,39 @@ def _feature_on(pair: Mapping[str, Any], feature: str) -> bool:
     return value is True or (isinstance(value, Mapping) and bool(value.get("enable") or value.get("enabled")))
 
 
+def _pair_ends(pair: Mapping[str, Any]) -> tuple[tuple[str, str], tuple[str, str], bool]:
+    src = (str(pair.get("source") or "").upper(), normalize_instance_id(pair.get("source_instance")))
+    dst = (str(pair.get("target") or "").upper(), normalize_instance_id(pair.get("target_instance")))
+    return src, dst, "two" in str(pair.get("mode") or "").lower()
+
+
+def fed_accounts(cfg: Mapping[str, Any], user: Any) -> dict[str, list[dict[str, str]]]:
+    from services.tracker_import import origin_sources
+
+    allowed = lambda ref: bool(ref[0]) and user_can_access_instance(cfg, user, *ref)
+    out: dict[str, list[dict[str, str]]] = {}
+    for feature in ORIGIN_FEATURES:
+        fed: set[tuple[str, str]] = set()
+        for pair in cfg.get("pairs") or []:
+            if not isinstance(pair, Mapping) or not _feature_on(pair, feature) or not user_can_access_pair(cfg, user, pair):
+                continue
+            src, dst, two_way = _pair_ends(pair)
+            if src != dst and allowed(src) and allowed(dst):
+                fed.update((dst, src) if two_way else (dst,))
+        for instance in list_instance_ids(cfg, "CROSSWATCH"):
+            ref = ("CROSSWATCH", normalize_instance_id(instance))
+            if ref in fed or not allowed(ref):
+                continue
+            try:
+                imports = origin_sources(cfg, ref[1], feature)
+            except Exception:
+                continue
+            if any(allowed((str(row["provider"]).upper(), str(row["instance"]))) for row in imports):
+                fed.add(ref)
+        out[feature] = [{"provider": provider, "instance": instance} for provider, instance in sorted(fed)]
+    return out
+
+
 def feeding_pairs(cfg: Mapping[str, Any], user: Any, provider: str, instance: str,
                   feature: str) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
@@ -660,9 +696,7 @@ def feeding_pairs(cfg: Mapping[str, Any], user: Any, provider: str, instance: st
             continue
         if not user_can_access_pair(cfg, user, pair):
             continue
-        src = (str(pair.get("source") or "").upper(), normalize_instance_id(pair.get("source_instance")))
-        dst = (str(pair.get("target") or "").upper(), normalize_instance_id(pair.get("target_instance")))
-        two_way = "two" in str(pair.get("mode") or "").lower()
+        src, dst, two_way = _pair_ends(pair)
         if dst == (provider, instance):
             other = src
         elif two_way and src == (provider, instance):

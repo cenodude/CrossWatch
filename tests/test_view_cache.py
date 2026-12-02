@@ -845,3 +845,39 @@ def test_watcher_marks_queued_rebuild_as_building(tmp_path, cache, clock):
         release.set()
     _idle(cache)
     _idle(cache)
+
+
+def test_sorting_and_missing_do_not_change_the_saved_default_view(tmp_path, cache, monkeypatch):
+    from api import view_cache
+
+    seen = []
+    monkeypatch.setattr(view_cache, "_context", lambda request, arguments: (tmp_path, "alice", lambda: 1))
+
+    class Recorder:
+        def get(self, base, scope, query, revision, build, **options):
+            seen.append((query, options["watch"]))
+            return JSONResponse({"ok": True})
+
+    monkeypatch.setattr(view_cache, "CACHE", Recorder())
+    app = FastAPI()
+
+    @app.get("/api/profile/history")
+    @view_cache.background_view
+    def history(request: Request, source: str = "synced", missing: str = "", sort: str = "", page: int = 1):
+        return {"ok": True}
+
+    @app.get("/api/profile/ratings")
+    @view_cache.background_view
+    def ratings(request: Request, page: int = 1, include_keys: bool = False):
+        return {"ok": True}
+
+    client = TestClient(app)
+    client.get("/api/profile/ratings?background=1")
+    client.get("/api/profile/ratings?background=1&include_keys=true")
+    assert seen == [(("/api/profile/ratings", {"page": 1}), True)]
+    seen.clear()
+    for query in ("", "&missing=&sort=", "&sort=title", "&missing=PLEX:default"):
+        client.get("/api/profile/history?background=1" + query)
+    assert seen[0] == seen[1] == (("/api/profile/history", {"source": "synced", "page": 1}), True)
+    assert seen[2] == (("/api/profile/history", {"source": "synced", "page": 1, "sort": "title"}), False)
+    assert seen[3] == (("/api/profile/history", {"source": "synced", "page": 1, "missing": "PLEX:default"}), False)

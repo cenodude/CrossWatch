@@ -1908,8 +1908,8 @@ def reset_stats(
                 try:
                     from services.statistics import REPORT_DIR
                 except Exception:
-                    from pathlib import Path as _P
-                    REPORT_DIR = _P("/config/sync_reports")
+                    from cw_platform.config_base import CONFIG_BASE
+                    REPORT_DIR = CONFIG_BASE() / "sync_reports"
 
                 reports_rows_dropped = clear_sync_reports(base_path_from_report_dir(REPORT_DIR))
                 for f in REPORT_DIR.glob("sync-*.json"):

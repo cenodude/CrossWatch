@@ -23,7 +23,8 @@ def capabilities(write=False):
 
 
 @pytest.mark.parametrize("provider,supported", [("TRAKT", True), ("SIMKL", True), ("WETRAKR", True), ("CROSSWATCH", True),
-                                              ("MYANIMELIST", True), ("ANILIST", True), ("KITSU", True), ("PUNCHPLAY", True)])
+                                              ("MYANIMELIST", True), ("ANILIST", True), ("KITSU", True), ("PUNCHPLAY", True),
+                                              ("MOVIEPARADISE", True), ("SCROB", True), ("MDBLIST", False), ("FLICKLIST", False)])
 def test_manifest_and_runtime_agree_on_unknown_dates(provider, supported):
     module = import_module("providers.sync._mod_" + provider)
     runtime = unknown_date_capabilities(module.OPS)
@@ -57,6 +58,24 @@ def test_wetrakr_unknown_flag_wins_over_placeholder_timestamp():
     assert is_unknown_watch(result)
     assert result["_wetrakr_history_id"] == "play-1"
     assert result["_cw_event_key"].endswith("@id:play-1")
+
+
+def test_scrob_play_without_a_date_syncs_as_one_unknown_watch():
+    from cw_platform.orchestrator._history_rewatches import collapse_history_latest, filter_history_events
+    from providers.sync.scrob import _history
+
+    media = {"id": 1, "tmdb_id": 1, "type": "movie", "title": "Movie 1"}
+    rows = [_history._row_to_minimal({"id": play, "completed": True, "watched_at": date, "media": media})
+            for play, date in ((7, None), (8, "2025-06-15T12:00:00"))]
+    index = {_history._event_key(row): row for row in rows}
+    assert is_unknown_watch(rows[0]) and not is_unknown_watch(rows[1])
+    assert set(index) == {"tmdb:1@id:7", "tmdb:1@1749988800"}
+    events = filter_history_events(index, event_mode=True)
+    assert len(events) == 2
+    plain = collapse_history_latest(filter_history_events(index, event_mode=False))
+    assert list(plain) == ["tmdb:1"] and plain["tmdb:1"]["watched_at"].startswith("2025-06-15")
+    only = collapse_history_latest(filter_history_events({"tmdb:1@id:7": rows[0]}, event_mode=False))
+    assert list(only) == ["tmdb:1"] and is_unknown_watch(only["tmdb:1"])
 
 
 def test_simkl_unknown_roundtrip_preserves_real_old_dates(monkeypatch):

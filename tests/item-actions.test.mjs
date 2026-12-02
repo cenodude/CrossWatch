@@ -48,7 +48,7 @@ function load(responses, dataset = {}) {
   };
   context.window.document = context.document;
   context.window.addEventListener = () => {};
-  vm.runInNewContext(source.replace("  (window.CW ||= {}).ItemActions =", "  window.testActions = { identity, sendAdd, editorRemove, watchlistRemove, progressTask, watchlistKeys };\n  (window.CW ||= {}).ItemActions ="), context);
+  vm.runInNewContext(source.replace("  (window.CW ||= {}).ItemActions =", "  window.testActions = { identity, sendAdd, editorRemove, removeTask, progressTask };\n  (window.CW ||= {}).ItemActions ="), context);
   context.CSS = { escape: String };
   return { context, api: context.window.testActions, actions: context.window.CW.ItemActions, calls, created, clicks, keydowns, focused };
 }
@@ -104,29 +104,14 @@ test("media servers fall back to the preview and live match", async () => {
   assert.equal(calls[2].body.direct, undefined);
 });
 
-test("watchlist removal sends the key and aliases and explains a missing record", async () => {
-  const { api, calls } = load([
-    { deleted_ok: 1 },
-    { deleted_ok: 0, results: [{ per_key: [{ reason: "not_in_state" }] }] },
-  ]);
-  const ref = { provider: "PLEX", instance: "home" };
-  assert.equal((await api.watchlistRemove(ref, { key: "tmdb:1", aliases: ["imdb:tt1"] }, "Plex")).ok, true);
-  assert.deepEqual(JSON.parse(JSON.stringify(calls[0].body)), { provider: "PLEX", provider_instance: "home", keys: [{ key: "tmdb:1", aliases: ["imdb:tt1"] }] });
-  assert.match((await api.watchlistRemove(ref, { key: "tmdb:1" }, "Plex")).error, /no watchlist record/);
-});
-
-test("watchlist removal without a stored key falls back to id keys", async () => {
-  const { api, calls } = load([{ deleted_ok: 1 }]);
-  assert.deepEqual(JSON.parse(JSON.stringify(api.watchlistKeys({ type: "movie", ids: { tmdb: "11", imdb: "tt1" } }))), ["imdb:tt1", "tmdb:11"]);
-  const result = await api.watchlistRemove({ provider: "TRAKT", instance: "default" }, { type: "movie", ids: { tmdb: "11", imdb: "tt1" } }, "Trakt");
-  assert.equal(result.ok, true);
-  assert.deepEqual(JSON.parse(JSON.stringify(calls[0].body.keys)), [{ key: "imdb:tt1", aliases: ["tmdb:11"] }]);
-});
-
-test("watchlist fallback keys keep shows apart from movies with the same TMDB id", () => {
-  const { api } = load([]);
-  assert.deepEqual(JSON.parse(JSON.stringify(api.watchlistKeys({ type: "show", ids: { tmdb: "11", tvdb: "5" } }))), ["tmdb:11#show", "tvdb:5"]);
-  assert.deepEqual(JSON.parse(JSON.stringify(api.watchlistKeys({ type: "movie", ids: { tmdb: "11" } }))), ["tmdb:11"]);
+test("watchlist removal goes through the same send path as the other features", async () => {
+  const { api, calls } = load([{ results: [{ ok: true, result: { removed: 1 } }] }]);
+  const task = api.removeTask("watchlist", { provider: "TRAKT", instance: "default" }, { key: "tmdb:11", type: "movie", ids: { tmdb: "11" } }, "Trakt");
+  assert.equal((await task.exec()).ok, true);
+  assert.deepEqual(calls.map((call) => call.url), ["/api/editor/send"]);
+  assert.equal(calls[0].body.kind, "watchlist");
+  assert.equal(calls[0].body.operation, "remove");
+  assert.equal(calls[0].body.direct, true);
 });
 
 test("undated plays are skipped on providers that need a date", async () => {
@@ -433,4 +418,60 @@ test("a failed watch from the popup offers no retry, a failed watchlist add does
   assert.doesNotMatch(history, /data-ia-toast="retry"/);
   assert.match(history, /did not confirm the change/);
   assert.match(await addOnce("watchlist"), /data-ia-toast="retry"/);
+});
+
+test("whole title changes open Quick add and one account keeps its own popup", async () => {
+  const opened = [];
+  const { actions, context, created } = load([{ providers: [paired] }]);
+  context.window.openManualWatchedModal = (props) => opened.push(JSON.parse(JSON.stringify(props)));
+  const item = { type: "movie", title: "Michael", ids: { tmdb: "1" } };
+  const other = { provider: "SIMKL", instance: "default" };
+  await actions.openMenu({ anchor: anchor(), feature: "history", item, epoch: 1700000000, refs: { present: [paired], missing: [other] } });
+  assert.deepEqual([opened[0].mode, opened[0].action, opened[0].direct, opened[0].accounts, opened[0].sameEpoch], ["manage", "history", true, [other], 1700000000]);
+  await actions.openMenu({ anchor: anchor(), feature: "watchlist", item, refs: { present: [paired], missing: [] } });
+  assert.deepEqual([opened[1].mode, opened[1].action, opened[1].direct, opened[1].accounts], ["manage", "watchlist", undefined, undefined]);
+  await actions.openMenu({ anchor: anchor(), feature: "collection", item, add: true, refs: { present: [], missing: [other] } });
+  assert.deepEqual([opened[2].action, opened[2].direct, opened[2].accounts, opened[2].pickAccounts], ["collection", true, undefined, true]);
+  assert.deepEqual([JSON.parse(JSON.stringify(opened[1].itemAccounts)), opened[2].itemAccounts], [[{ provider: paired.provider, instance: paired.instance }], undefined]);
+  await actions.openMenu({ anchor: anchor(), feature: "watchlist", item, focus: paired, refs: { present: [paired], missing: [] } });
+  await actions.openMenu({ anchor: anchor(), feature: "watchlist", item: { type: "movie", title: "Home video" }, refs: { present: [paired], missing: [] } });
+  assert.equal(opened.length, 3);
+  assert.ok(created.length > 0);
+});
+
+test("one watch is removed by its date on accounts that keep separate watches", () => {
+  const { actions } = load([]);
+  const base = { type: "movie", title: "Michael", ids: { tmdb: "1" } };
+  const separate = { rewatch_read: true, rewatch_write: true };
+  const play = (provider, entry) => ({ epoch: 1767614400, present: [{ provider, instance: "default", epoch: 1767614400, ...entry }] });
+  const run = (provider, entry, target = separate) => {
+    const ref = { provider, instance: "default" };
+    return [actions.clearsAllPlays(play(provider, entry), ref, target), actions.playItem(base, play(provider, entry), ref, target).key];
+  };
+  assert.deepEqual(run("MDBLIST", { key: "tmdb:1", event: false }), [false, "tmdb:1@1767614400"]);
+  assert.deepEqual(run("MDBLIST", { key: "tmdb:1@1767614400", event: true }), [false, "tmdb:1@1767614400"]);
+  assert.deepEqual(run("SIMKL", { key: "tmdb:1", event: false }, { ...separate, first_watch_wipes: true }), [true, undefined]);
+  assert.deepEqual(run("JELLYFIN", { key: "tmdb:1", event: false }, { rewatch_read: false, rewatch_write: false }), [true, undefined]);
+  assert.deepEqual(run("MDBLIST", { key: "tmdb:1", event: false, epoch: 0 }), [true, undefined]);
+});
+
+test("removing from Quick add can be undone for watchlist and ratings, never for watches", async () => {
+  const item = { type: "movie", title: "Michael", ids: { tmdb: "1" } };
+  const removed = { watchlist: { results: [{ result: { removed: 1 } }] }, ratings: { results: [{ result: { removed: 1 } }] }, history: { results: [{ result: { removed: 1 } }] } };
+  const undo = async (feature, rating = null) => {
+    const { actions, calls, created, clicks } = load([removed[feature], { results: [{ ok: true, result: { confirmed: 1 } }] }]);
+    await actions.removeItems({ feature, item, entries: [{ ref: paired, item, name: "Trakt", rating }] });
+    const offered = created.some((node) => String(node.innerHTML || "").includes('data-ia-toast="undo"'));
+    const before = calls.length;
+    if (offered) clicks.forEach((click) => click({ target: { closest: () => ({ dataset: { iaToast: "undo" } }) } }));
+    for (let i = 0; i < 8; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    return { offered, sent: JSON.parse(JSON.stringify(calls.slice(before))) };
+  };
+  const rating = await undo("ratings", 8.5);
+  assert.equal(rating.offered, true);
+  assert.deepEqual([rating.sent[0].url, rating.sent[0].body.kind, rating.sent[0].body.items[0].rating], ["/api/editor/send", "ratings", 8.5]);
+  assert.equal((await undo("watchlist")).sent[0].body.kind, "watchlist");
+  assert.equal((await undo("ratings")).offered, false);
+  const history = await undo("history");
+  assert.deepEqual([history.offered, history.sent], [false, []]);
 });

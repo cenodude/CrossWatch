@@ -97,3 +97,22 @@ def test_failed_history_does_not_reach_snapshot_callback_or_cache(history_adapte
             on_snapshot=lambda *args: callbacks.append(args))
     assert callbacks == []
     assert cache == {}
+
+
+@pytest.mark.parametrize("item_ids,requests", [(["1", "2"], 1), ([], 0), ([str(n) for n in range(150)], 2)])
+def test_a_title_read_asks_only_for_its_items(history_adapter, item_ids, requests):
+    _, history, ad = history_adapter
+    sent = []
+
+    def get(path, *, params):
+        if "Filters" not in params:
+            return response(200, {"Items": []})
+        sent.append(params.get("Ids"))
+        first = params.get("Ids") == "1,2" and not params.get("StartIndex")
+        return response(200, {"Items": watched_rows() if first else []})
+
+    ad.client = SimpleNamespace(get=get)
+    rows = history.build_index(ad, item_ids=item_ids)
+    assert len([ids for ids in sent if ids]) == len(sent) >= requests
+    assert len({ids for ids in sent}) == requests
+    assert len(rows) == (2 if item_ids == ["1", "2"] else 0)

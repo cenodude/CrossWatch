@@ -199,38 +199,13 @@
     });
   }
 
-  function watchlistKeys(item) {
-    const ids = identity(item).ids || {};
-    const show = ["show", "tv", "anime"].includes(String(item?.type || "").toLowerCase());
-    const fromIds = ["imdb", "tmdb", "tvdb", "trakt", "simkl"]
-      .filter((name) => ids[name] != null && ids[name] !== "")
-      .map((name) => (show && name === "tmdb" ? `tmdb:${ids[name]}#show` : `${name}:${ids[name]}`));
-    return [...new Set([item?.key, ...(Array.isArray(item?.aliases) ? item.aliases : []), ...fromIds].filter(Boolean).map(String))];
-  }
-
-  async function watchlistRemove(ref, item, name) {
-    const [key, ...aliases] = watchlistKeys(item);
-    if (!key) return { ok: false, error: T("library.actions.noWatchlistKey") };
-    const data = await request("/api/watchlist/delete", {
-      provider: ref.provider,
-      provider_instance: ref.instance,
-      keys: [aliases.length ? { key, aliases } : { key }],
-    });
-    if (Number(data?.deleted_ok) > 0) return { ok: true };
-    const reason = data?.results?.[0]?.per_key?.[0]?.reason;
-    if (reason === "not_in_state") return { ok: false, error: T("library.actions.err.noWatchlistRecord", {name}) };
-    return { ok: false, error: data?.error ? T("library.actions.err.removalFailed", {name}) : T("library.actions.err.removalNotConfirmed", {name}) };
-  }
-
   function addTask(feature, ref, item, name, extra = {}) {
     const payload = { ...identity(item), ...extra.fields };
     return { ref: cleanRef(ref), play: extra.play, op: "add", name, once: feature === "history", exec: () => sendAdd(feature, ref, payload, name, !!extra.rewatch) };
   }
 
   function removeTask(feature, ref, item, name, extra = {}) {
-    const exec = feature === "watchlist"
-      ? () => watchlistRemove(cleanRef(ref), item, name)
-      : () => editorRemove(feature, cleanRef(ref), { ...(item.key ? { key: item.key } : {}), ...identity(item) }, name);
+    const exec = () => editorRemove(feature, cleanRef(ref), { ...(item.key ? { key: item.key } : {}), ...identity(item) }, name);
     return { ref: cleanRef(ref), play: extra.play, scope: extra.scope, op: "remove", name, exec };
   }
 

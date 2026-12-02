@@ -51,7 +51,7 @@ test("monthly-review preference survives reload without replacing the underlying
   assert.equal(state.monthlyReview,false);
 });
 
-test("view choices expire at one hour without being extended by routine saves or visits", () => {
+test("the chosen view stays without a time limit and Month in review closes back to it after one hour", () => {
   const {context:app,state,storage,advance} = setup();
   app.rememberView();
   const selectedAt = state.viewSelectedAt;
@@ -61,18 +61,28 @@ test("view choices expire at one hour without being extended by routine saves or
   assert.equal(state.view,'history');
   assert.equal(state.viewSelectedAt,selectedAt);
   assert.equal(app.expireView(),false);
+  advance(90 * 86400000);
+  app.loadView();
+  assert.equal(state.view,'history');
+  assert.equal(state.ref.key,'episode');
+  assert.equal(state.offset,50);
+  assert.equal(state.scrollTop,750);
+  assert.equal(app.expireView(),false);
+  assert.equal(JSON.parse(storage.get('prefs')).viewSelectedAt,selectedAt);
+  state.monthlyReview = true;
+  app.rememberView();
+  advance(3599999);
+  app.loadView();
+  assert.equal(state.monthlyReview,true);
   advance(1);
   app.loadView();
-  assert.equal(state.view,'overview');
-  assert.equal(state.ref,null);
-  assert.equal(state.offset,0);
-  assert.equal(state.scrollTop,0);
   assert.equal(state.monthlyReview,false);
-  assert.equal(JSON.parse(storage.get('prefs')).viewSelectedAt,selectedAt);
+  assert.equal(state.view,'history');
+  assert.equal(state.ref.key,'episode');
 });
 
-test("legacy, missing, invalid and future timestamps default to Overview", () => {
-  for (const timestamp of [undefined,null,0,'123',Date.now()+3600000]) {
+test("legacy, missing and invalid timestamps default to Overview", () => {
+  for (const timestamp of [undefined,null,0,'123']) {
     const {context:app,state,storage} = setup();
     storage.set('prefs',JSON.stringify({view:'shows',monthlyReview:true,viewSelectedAt:timestamp,ref:{key:'old'},offset:50,scrollTop:800}));
     app.loadView();
@@ -82,7 +92,7 @@ test("legacy, missing, invalid and future timestamps default to Overview", () =>
   }
 });
 
-test("selecting another view starts a fresh hour", () => {
+test("selecting another view replaces the remembered one", () => {
   const {context:app,state,advance} = setup();
   app.rememberView();
   advance(3500000);
@@ -95,7 +105,7 @@ test("selecting another view starts a fresh hour", () => {
   app.rememberView();
   advance(3600000);
   assert.equal(app.expireView(),true);
-  assert.equal(state.view,'overview');
+  assert.equal(state.view,'shows');
   assert.equal(state.monthlyReview,false);
 });
 

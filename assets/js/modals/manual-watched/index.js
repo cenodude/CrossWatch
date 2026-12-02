@@ -1035,7 +1035,8 @@ export default {
     const rxRemovalScope = () => {
       const ctx = state.rx.ctx;
       const st = ctx?.state || {};
-      return { pair_id: st.mappingPair || "", source_provider: ctx?.isProviderPickerSource?.() ? st.snapshot : "", source_instance: st.instance || "default" };
+      const live = ctx?.liveCheck?.() || [];
+      return { pair_id: st.mappingPair || "", source_provider: ctx?.isProviderPickerSource?.() ? st.snapshot : "", source_instance: st.instance || "default", ...(live.length ? { live_check: live } : {}) };
     };
     const rxRemembered = () => `cw.editorSend.${rxKind()}.providers`;
     const rxUnsupported = (row) => rxKind() === "ratings" && state.rx.op === "add"
@@ -1750,17 +1751,18 @@ export default {
       }
       state.pending = null;
       state.sentBody = body;
+      const unaired = Array.isArray(data.skipped_unaired) ? data.skipped_unaired.length : 0;
       const clean = data.ok && !state.report ? true : addReport(rows);
       state.finished = clean;
       if (state.mode !== "rate" && !direct) {
         if (state.accountsTouched && !opened) saveSelection();
         saveActionMemory(state.actions, state.dateMode);
       }
-      if (clean) setStatus(T("library.quickAdd.savedTo", {count: state.report?.size || body.providers.length}), "success");
+      if (clean) setStatus(`${T("library.quickAdd.savedTo", {count: state.report?.size || body.providers.length})}${unaired ? ` ${T("library.quickAdd.flow.unairedSkipped", {count: unaired})}` : ""}`, "success");
       else setStatus(T(state.retry.size ? "library.quickAdd.flow.partlySaved" : data.error === "not_verified" ? "library.quickAdd.flow.notVerified" : "library.quickAdd.flow.partlyDone"), "error");
       window.dispatchEvent(new CustomEvent("cw:manual-watched-saved", { detail: { ...data, title: state.selectedItem?.title || "" } }));
       try { await props?.onSaved?.(); } catch {}
-      if (clean) window.setTimeout(() => { if (root.isConnected !== false) closeModal(); }, 520);
+      if (clean && !unaired) window.setTimeout(() => { if (root.isConnected !== false) closeModal(); }, 520);
     };
 
     root.addEventListener("input", (e) => {
@@ -2223,8 +2225,10 @@ export default {
       if (target.closest("[data-role=eps-season-all]")) {
         const season = activeSeasonNumber();
         const episodes = seasonState(season)?.episodes || [];
-        const all = episodes.every((ep) => state.picked.has(epKey(season, ep.episode)));
-        episodes.forEach((ep) => {
+        const today = todayLocal();
+        const aired = episodes.filter((ep) => !ep.air_date || String(ep.air_date) <= today);
+        const all = aired.every((ep) => state.picked.has(epKey(season, ep.episode)));
+        (all ? episodes : aired).forEach((ep) => {
           if (all) state.picked.delete(epKey(season, ep.episode));
           else state.picked.set(epKey(season, ep.episode), { season, episode: ep.episode, air_date: ep.air_date || "" });
         });
@@ -2292,7 +2296,12 @@ export default {
     });
 
     if (rowsMode()) {
-      state.rx.op = rxRows("add").length ? "add" : rxRows("remove").length ? "remove" : "";
+      const asked = state.rx.ctx?.operation || "";
+      state.rx.op = asked && rxRows(asked).length ? asked : rxRows("add").length ? "add" : rxRows("remove").length ? "remove" : "";
+      if (asked && state.rx.op === asked) {
+        state.step = "where";
+        void rxLoad();
+      }
       render();
       return;
     }

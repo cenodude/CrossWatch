@@ -8,9 +8,16 @@ from typing import Any
 import json, time
 import shutil
 
+from cw_platform.config_base import CONFIG_BASE, state_dir as cw_state_dir
 from ._scope import scope_safe
 
-STATE_DIR = Path("/config/.cw_state")
+STATE_DIR: Path | None = None
+
+
+def _state_dir() -> Path:
+    if STATE_DIR is None:
+        return cw_state_dir()
+    return STATE_DIR
 
 def _read_json(p: Path) -> dict[str, Any]:
     try:
@@ -31,11 +38,11 @@ def _bb_path(dst: str, feature: str, pair: str | None = None, instance: str | No
     dst = str(dst).strip().lower()
     feature = str(feature).strip().lower()
     scope = scope_safe(instance, pair=str(pair).strip().lower() if pair else None)
-    scoped = STATE_DIR / f"{dst}_{feature}.{scope}.blackbox.json"
-    legacy = STATE_DIR / f"{dst}_{feature}.blackbox.json"
+    scoped = _state_dir() / f"{dst}_{feature}.{scope}.blackbox.json"
+    legacy = _state_dir() / f"{dst}_{feature}.blackbox.json"
     if instance is None and not scoped.exists() and legacy.exists():
         try:
-            STATE_DIR.mkdir(parents=True, exist_ok=True)
+            _state_dir().mkdir(parents=True, exist_ok=True)
             shutil.copy2(legacy, scoped)
         except Exception:
             pass
@@ -45,11 +52,11 @@ def _flap_path(dst: str, feature: str, pair: str | None = None, instance: str | 
     dst = str(dst).strip().lower()
     feature = str(feature).strip().lower()
     scope = scope_safe(instance, pair=str(pair).strip().lower() if pair else None)
-    scoped = STATE_DIR / f"{dst}_{feature}.{scope}.flap.json"
-    legacy = STATE_DIR / f"{dst}_{feature}.flap.json"
+    scoped = _state_dir() / f"{dst}_{feature}.{scope}.flap.json"
+    legacy = _state_dir() / f"{dst}_{feature}.flap.json"
     if instance is None and not scoped.exists() and legacy.exists():
         try:
-            STATE_DIR.mkdir(parents=True, exist_ok=True)
+            _state_dir().mkdir(parents=True, exist_ok=True)
             shutil.copy2(legacy, scoped)
         except Exception:
             pass
@@ -72,7 +79,7 @@ def _load_bb_cfg(cfg: Mapping[str, Any] | None) -> dict[str, Any]:
                 return {**_DEFAULT_BB, **bb}
             if any(k in cfg for k in ("promote_after", "pair_scoped", "enabled")):
                 return {**_DEFAULT_BB, **cfg}
-        conf_p = Path("/config/config.json")
+        conf_p = CONFIG_BASE() / "config.json"
         if conf_p.exists():
             raw = json.loads(conf_p.read_text("utf-8")) or {}
             bb = ((raw.get("sync") or {}).get("blackbox") or {})
@@ -211,9 +218,9 @@ def record_attempts(
 def _feature_files(dst: str, feature: str, suffix: str, instance: str | None = None) -> list[Path]:
     prefix = f"{str(dst).strip().lower()}_{str(feature).strip().lower()}."
     try:
-        if not STATE_DIR.exists():
+        if not _state_dir().exists():
             return []
-        return [p for p in STATE_DIR.glob(f"{prefix}*") if p.is_file() and p.name.endswith(suffix) and (instance is None or p.name.endswith(f".{scope_safe(instance)}{suffix}"))]
+        return [p for p in _state_dir().glob(f"{prefix}*") if p.is_file() and p.name.endswith(suffix) and (instance is None or p.name.endswith(f".{scope_safe(instance)}{suffix}"))]
     except Exception:
         return []
 
@@ -297,9 +304,9 @@ def prune_blackbox(*, cooldown_days: int = 30) -> tuple[int, int]:
     scanned = 0
     removed = 0
     now = int(time.time())
-    if not STATE_DIR.exists():
+    if not _state_dir().exists():
         return (0, 0)
-    for p in STATE_DIR.iterdir():
+    for p in _state_dir().iterdir():
         if not p.is_file():
             continue
         name = p.name
@@ -316,7 +323,7 @@ def prune_blackbox(*, cooldown_days: int = 30) -> tuple[int, int]:
                 removed += 1
         if changed:
             _write_json(p, data)
-    for p in STATE_DIR.iterdir():
+    for p in _state_dir().iterdir():
         if p.is_file() and p.name.endswith(".flap.json"):
             _prune_flap_file(p, now=now, cooldown_days=cooldown_days)
     return (scanned, removed)

@@ -352,6 +352,19 @@ def test_ratings_and_watchlist_preserve_other_features(adapter):
     assert not _watchlist.add(adapter, [movie()])["confirmed_keys"]
 
 
+def test_watchlist_takes_back_a_removed_watch(adapter):
+    from cw_platform import manual_mode
+
+    _history.add(adapter, [movie()])
+    _history.remove(adapter, [movie()])
+    adapter.client.rows["2"]["attributes"]["startedAt"] = "2026-12-01T00:00:00Z"
+    assert adapter.client.rows["2"]["attributes"]["status"] == "on_hold"
+    assert not _watchlist.add(adapter, [movie()])["confirmed_keys"]
+    with manual_mode.manual("KITSU"):
+        assert _watchlist.add(adapter, [movie()])["confirmed_keys"]
+    assert adapter.client.rows["2"]["attributes"]["status"] == "planned"
+
+
 def test_watchlist_delete_only_empty_planned_entry(adapter):
     _watchlist.add(adapter, [movie()])
     assert _watchlist.build_index(adapter)
@@ -1102,3 +1115,15 @@ def test_upgrading_duplicate_baselines_does_not_remove_watched_episodes(dual_num
                       "feature": "history", "features": {"history": {"enable": True, "add": True, "remove": True, "remove_mode": remove_mode, "use_anime_mapping": True}}}]}
     check_upgrade(monkeypatch, cfg, module, _common, "KITSU", root)
     assert dual_numbering.client.writes == []
+
+
+def test_watchlist_takes_back_its_own_removal_of_a_rated_entry(adapter):
+    from cw_platform import manual_mode
+
+    _watchlist.add(adapter, [movie()])
+    _ratings.add(adapter, [{**movie(), "rating": 8}])
+    _watchlist.remove(adapter, [movie()])
+    assert adapter.client.rows["2"]["attributes"]["status"] == "on_hold"
+    with manual_mode.manual("KITSU"):
+        assert _watchlist.add(adapter, [movie()])["confirmed_keys"]
+    assert adapter.client.rows["2"]["attributes"]["status"] == "planned"

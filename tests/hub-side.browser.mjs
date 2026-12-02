@@ -1,0 +1,615 @@
+/* tests/hub-side.browser.mjs */
+/* CrossWatch - Hub toolbar, side block and their request caching */
+/* Copyright (c) 2025-2026 CrossWatch / Cenodude */
+import './i18n-browser-setup.mjs';
+import test from "node:test";
+import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {mkdir, readFile} from "node:fs/promises";
+import {chromium} from "playwright";
+
+const template = execFileSync("python", ["-c", "import sys, ui_frontend; sys.stdout.buffer.write(ui_frontend.get_hub_html({'is_admin':True,'username':'side','display_name':'Side preview'}).encode())"], {encoding:"utf8",maxBuffer:20e6});
+const ref = (provider, extra = {}) => ({provider, instance:"default", ...extra});
+const now = Math.floor(Date.UTC(2026, 10, 29, 18, 36) / 1000);
+const items = [
+  {key:"tmdb:2190#s29e06", type:"episode", title:"South Park", season:29, episode:6, episode_label:"S29E06", ids:{}, show_ids:{tmdb:"2190"}, tmdb:"2190", art_type:"tv", sort_epoch:now, present:[ref("TRAKT")], missing:[ref("SIMKL"), ref("PLEX")]},
+  ...["You Can See Everything", "Apocalypse Z", "Arrival", "The Grand Budapest Hotel", "A very long movie title that needs more than one line", "Heat"].map((title, index) => ({
+    key:`movie:tmdb:${index + 1}`, type:"movie", title, year:2014 + index, ids:{tmdb:String(index + 1)}, tmdb:String(index + 1), sort_epoch:now - 86400 * (index + 1),
+    present:[ref("TRAKT"), ref("SIMKL")], missing:[ref("PLEX")],
+  })),
+];
+const endpoints = [ref("PLEX", {count:1200, missing:566}), ref("SIMKL", {count:1702, missing:64}), ref("TRAKT", {count:1766, missing:0})];
+const titles = {
+  movie:{ok:true, type:"movie", synced:{count:2, last_epoch:now - 86400, present:[ref("TRAKT"), ref("SIMKL")], missing:[ref("PLEX")], entry:{key:"movie:tmdb:1", type:"movie", ids:{tmdb:"1"}}},
+    scrobble:null, ratings:{rating:8, agree:false, present:[ref("TRAKT", {rating:8}), ref("SIMKL", {rating:7})], missing:[ref("PLEX")]}, watchlist:null, collection:{count:1, present:[ref("PLEX")]}, plays:[{epoch:now - 86400}, {epoch:now - 90 * 86400}]},
+  show:{ok:true, type:"show", synced:{count:6, last_epoch:now, present:[ref("TRAKT"), ref("SIMKL")], missing:[ref("PLEX")], episodes:[1, 2, 3, 4, 5, 6].map(episode => ({season:29, episode, epoch:now - (6 - episode) * 86400, present:episode < 5 ? [ref("TRAKT"), ref("SIMKL")] : [ref("TRAKT")]}))},
+    scrobble:null, ratings:{rating:null, present:[], missing:[ref("TRAKT")]}, watchlist:{count:1, present:[ref("TRAKT")], missing:[ref("SIMKL")]}, collection:null, plays:[6, 5, 4, 3, 2, 1].map(episode => ({season:29, episode, epoch:now - (6 - episode) * 86400}))},
+};
+
+async function fixture(t, {theme = "flat-dark", width = 1600, height = 900} = {}) {
+  const browser = await chromium.launch({headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width, height}, reducedMotion:"reduce"});
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, []));
+  const state = {queries:[], version:"v1", titleGate:null};
+  const html = await page.evaluate(({source, theme}) => {
+    const doc = new DOMParser().parseFromString(source, "text/html");
+    doc.querySelectorAll("script").forEach(script => script.remove());
+    doc.documentElement.className = theme === "original" ? "cw-theme-original" : `cw-theme-${theme === "flat-light" ? "light" : "dark"}`;
+    if (theme !== "original") doc.documentElement.dataset.cwTheme = theme;
+    doc.getElementById(theme === "original" ? "cw-theme-flat-css" : "cw-theme-original-css")?.remove();
+    const bootstrap = doc.createElement("script");
+    bootstrap.textContent = `window.calls=[];window.CW={AuthState:{read:()=>({isAdmin:true,permissions:{write:true}})},API:{j:async()=>({tmdb_configured:true})},
+      Meta:{peek:()=>null,get:async item=>item.type==="movie"?{year:2014,runtime_minutes:113,title:item.title}:{year:1997,title:item.title,detail:{seasons:[27,28,29].map(season=>({season,episode_count:season===29?10:6}))}}},
+      ProfileMediaModal:{canOpen:()=>true,open:(item,options)=>window.calls.push({opened:item.title,view:options.view})}};
+      window.openManualWatchedModal=({onSaved,item,...args})=>{window.calls.push({quick:args.action,item:item?.title||"",...args,changed:onSaved});};`;
+    doc.body.append(bootstrap);
+    for (const path of ["helpers/provider-meta", "helpers/mobile-experience", "helpers/card-actions", "helpers/selection-bar", "helpers/profile-datetime", "helpers/month-bar", "helpers/icon-select", "helpers/view-cache", "js/item-actions", "js/hub-side", "js/profile-page"]) {
+      const script = doc.createElement("script");
+      script.src = `/assets/${path}.js`;
+      doc.body.append(script);
+      if (path !== "js/item-actions") continue;
+      const wrap = doc.createElement("script");
+      wrap.textContent = `(()=>{const open=CW.ItemActions.openMenu;CW.ItemActions.openMenu=args=>args.focus?window.calls.push({menu:args.feature,focus:args.focus,changed:args.onChanged}):open(args);})();`;
+      doc.body.append(wrap);
+    }
+    return "<!doctype html>" + doc.documentElement.outerHTML;
+  }, {source:template, theme});
+  await page.route("https://hub-side.test/**", async route => {
+    const url = new URL(route.request().url()), path = url.pathname;
+    if (path.startsWith("/assets/")) {
+      try { return route.fulfill({body:await readFile(new URL(".." + path, import.meta.url)), contentType:path.endsWith(".css") ? "text/css" : path.endsWith(".woff2") ? "font/woff2" : path.endsWith(".svg") ? "image/svg+xml" : "text/javascript"}); }
+      catch { return route.fulfill({status:404, body:""}); }
+    }
+    if (path.startsWith("/art/")) return route.fulfill({contentType:"image/svg+xml", body:'<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><rect width="400" height="600" fill="#243c57"/><circle cx="200" cy="200" r="100" fill="#447a89"/></svg>'});
+    if (path.startsWith("/api/")) {
+      state.queries.push({path, params:Object.fromEntries(url.searchParams)});
+      let json = {ok:true};
+      if (path === "/api/profile") json = {user:{is_admin:true, username:"side", permissions:{write:true}, preferences:{}, sessions:[]}};
+      if (["/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist"].includes(path)) {
+        json = {ok:true, items, total:items.length, page:1, page_size:48, version:state.version, counts:{all:1766, movie:302, episode:1464, ratings:{8:3}}, stats:{plays:1766, watches:1800, full:1000, partial:566, endpoints:3, mismatch:path.endsWith("ratings") ? 4 : 0},
+          providers:endpoints.map(row => ({provider:row.provider, count:row.count})), endpoints:url.searchParams.get("source") === "scrobble" ? endpoints.map(({missing, ...row}) => row) : endpoints, months:[]};
+        if (url.searchParams.get("source") === "scrobble") json.items = items.slice(1).map((item, index) => ({...item, key:`scrobble:${index}`, id:String(index), present:undefined, missing:undefined, source:ref("PLEX"), targets:[ref("TRAKT"), ref("SIMKL")], method:"watcher"}));
+        if (url.searchParams.get("background") === "1") json._view = {ready:true, refreshing:false, building:false, version:state.version, revision:state.version, updated_at:now, checked_at:Date.now() / 1000, error:null};
+      }
+      if (path === "/api/profile/collection") json = {ok:true, items:items.slice(1).map(item => ({...item, sources:["plex"], providers:["plex"]})), total:6, page:1, page_size:24, counts:{all:6, movie:6}, providers:[{provider:"plex", count:6}], months:[]};
+      if (path === "/api/playback_progress/items") json = {ok:true, items:url.searchParams.has("tmdb") || url.searchParams.has("show_tmdb") ? [{media_type:"movie", provider:"PLEX", instance_id:"default", progress_percent:45}] : items.slice(1).map((item, index) => ({...item, media_type:"movie", provider:"PLEX", instance_id:"default", remote_id:`r${index}`, progress_percent:45})), total:6, providers:["PLEX", "TRAKT", "SIMKL", "MDBLIST"].map(provider => ({provider, instance_id:"default", configured:true, read:true, included:true})), errors:[], summary:{total:6, movies:6, almost_done:2, stale:1}, accounts:url.searchParams.get("provider") ? [{provider:"PLEX", instance_id:"default", count:4}] : [{provider:"PLEX", instance_id:"default", count:4}, {provider:"TRAKT", instance_id:"default", count:2}], months:[]};
+      if (path === "/api/profile/title") { if (state.titleGate) await state.titleGate; json = titles[url.searchParams.get("type")]; }
+      if (path === "/api/editor/origin/accounts") json = {ok:true, accounts:{history:[ref("SIMKL"), ref("PLEX")], watchlist:[ref("TRAKT"), ref("SIMKL")], ratings:[], collection:[ref("TRAKT")], progress:[]}};
+      if (path === "/api/editor/origin") { state.origins = [...(state.origins || []), route.request().postDataJSON()]; json = {title:"You Can See Everything", sources:[], pairs:[], import_sources:[]}; }
+      if (path === "/api/metadata/tmdb/season") json = {ok:true, episodes:Array.from({length:10}, (_, i) => ({episode:i + 1, name:`Part ${i + 1}`, air_date:"2025-07-0" + (i % 9 + 1), runtime:22, overview:"A long day in the mountains."}))};
+      if (path === "/api/profile/title/plays") json = {ok:true, plays:[{epoch:now - 86400, present:[ref("TRAKT"), ref("SIMKL")]}, {epoch:now - 90 * 86400, present:[ref("TRAKT")]}]};
+      const feature = url.searchParams.get("feature");
+      if (path === "/api/events/feed") json = {ok:true, items:!feature || feature === "collection" ? [] : Array.from({length:3}, (_, index) => ({id:String(index + 1), kind:"sync", title:"Sync run completed", feature, summary:`Sync run completed, Plex -> Trakt (${feature})`, created_at:Math.floor(Date.now() / 1000) - index * 3600, status:"completed"}))};
+      return route.fulfill({json});
+    }
+    return route.fulfill({contentType:"text/html", body:html});
+  });
+  await page.goto("https://hub-side.test/hub#history");
+  const panel = page.locator("#profile-panel-history");
+  await panel.locator(".cw-hist-card").first().waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  const side = page.locator("#profile-side");
+  const count = path => state.queries.filter(query => query.path === path).length;
+  const last = path => state.queries.filter(query => query.path === path).at(-1).params;
+  const request = path => page.waitForResponse(response => new URL(response.url()).pathname === path);
+  return {page, state, panel, side, count, last, request};
+}
+
+async function snapshot(page, name) {
+  if (!process.env.CW_SIDE_SCREENSHOTS) return;
+  await mkdir(process.env.CW_SIDE_SCREENSHOTS, {recursive:true});
+  await page.screenshot({path:`${process.env.CW_SIDE_SCREENSHOTS}/${name}.png`});
+}
+
+const card = (panel, index) => panel.locator(".cw-hist-card").nth(index).locator("[data-profile-poster-key]");
+const calls = page => page.evaluate(() => window.calls.map(({changed, ...call}) => call));
+const lastCall = async page => (await calls(page)).at(-1);
+const PLEX = [ref("PLEX")];
+
+for (const theme of ["original", "flat-dark", "flat-light"]) test(`${theme}: the Hub toolbar and side block fit and stay in view`, async t => {
+  const {page, panel, side} = await fixture(t, {theme});
+  await side.getByText("Accounts", {exact:true}).waitFor();
+  await snapshot(page, `${theme}-overview`);
+  await panel.locator(".cw-hub-mobile-filter").click();
+  assert.equal(await page.locator("#profile-history-coverage").evaluate(node => !!node.closest(".cw-hub-filterpop:not([hidden])")), true);
+  await snapshot(page, `${theme}-filters`);
+  await card(panel, 0).click();
+  await side.getByRole("button", {name:/Season 29/}).waitFor();
+  await snapshot(page, `${theme}-show`);
+  await card(panel, 1).click();
+  await side.getByText("Scores differ", {exact:false}).waitFor();
+  await snapshot(page, `${theme}-movie`);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  const overflow = await side.evaluate(node => [...node.querySelectorAll("*")].filter(child => child.getBoundingClientRect().right > node.getBoundingClientRect().right + 1).map(child => child.className));
+  assert.deepEqual(overflow, []);
+  await page.evaluate(() => { document.querySelector("#profile-history-list").style.minHeight = "2400px"; window.scrollTo(0, 1200); });
+  await page.waitForTimeout(100);
+  const box = await side.boundingBox();
+  assert.ok(box.y + box.height > 0 && box.y < 900);
+});
+
+test("the account list filters on an account and on what is missing there", async t => {
+  const {page, panel, side, last, request} = await fixture(t);
+  const filtered = request("/api/profile/history");
+  await side.getByRole("button", {name:"64 missing"}).click();
+  await filtered;
+  assert.equal(last("/api/profile/history").missing, "SIMKL:default");
+  assert.equal(await page.locator("#profile-history-coverage").inputValue(), "missing:SIMKL:default");
+  await side.locator('[data-side-filter="missing"][aria-pressed="true"]').waitFor();
+  const provider = request("/api/profile/history");
+  await side.getByRole("button", {name:/^TRAKT/i}).click();
+  await provider;
+  assert.equal(last("/api/profile/history").provider, "trakt");
+  const off = request("/api/profile/history");
+  await side.locator('[data-side-filter="missing"][aria-pressed="true"]').click();
+  await off;
+  assert.equal("missing" in last("/api/profile/history"), false);
+  assert.equal(await panel.locator(".cw-hist-card").count(), items.length);
+});
+
+test("sorting and clearing filters each ask for the list once", async t => {
+  const {page, panel, count, last, request} = await fixture(t);
+  assert.equal("sort" in last("/api/profile/history"), false);
+  assert.equal("missing" in last("/api/profile/history"), false);
+  const sorted = request("/api/profile/history");
+  await page.locator("#profile-history-sort").selectOption("title", {force:true});
+  await sorted;
+  assert.equal(last("/api/profile/history").sort, "title");
+  const covered = request("/api/profile/history");
+  await page.locator("#profile-history-coverage").selectOption("partial", {force:true});
+  await covered;
+  await panel.locator(".cw-hub-mobile-filter").click();
+  const before = count("/api/profile/history");
+  await panel.getByRole("button", {name:"Clear filters", exact:true}).click();
+  await page.waitForTimeout(400);
+  assert.ok(count("/api/profile/history") - before <= 1);
+  assert.equal(await page.locator("#profile-history-sort").inputValue(), "recent");
+  assert.equal(await page.locator("#profile-history-coverage").inputValue(), "all");
+});
+
+test("selecting titles uses the title cache and never reloads the list", async t => {
+  const {page, panel, side, count} = await fixture(t);
+  const lists = count("/api/profile/history");
+  await card(panel, 1).click();
+  await side.getByText("2 plays", {exact:false}).waitFor();
+  assert.equal(await panel.locator(".is-side-selected").count(), 1);
+  await card(panel, 0).click();
+  await side.getByRole("button", {name:/Season 29/}).waitFor();
+  await page.waitForTimeout(300);
+  assert.equal(count("/api/profile/title"), 2);
+  const plays = count("/api/profile/title/plays"), progress = count("/api/playback_progress/items");
+  for (const index of [1, 0, 1]) {
+    await card(panel, index).click();
+    await page.waitForTimeout(250);
+  }
+  assert.equal(count("/api/profile/title"), 2);
+  assert.equal(count("/api/profile/title/plays"), plays);
+  assert.equal(count("/api/playback_progress/items"), progress);
+  assert.equal(count("/api/profile/history"), lists);
+  assert.deepEqual(await calls(page), []);
+  for (const from of ["info", "poster"]) {
+    await side.locator(`[data-side-act="details"][data-side-from="${from}"]`).click();
+    assert.equal((await calls(page)).at(-1).opened, "You Can See Everything");
+  }
+  assert.equal((await calls(page)).length, 2);
+});
+
+test("quick clicks only load the last title", async t => {
+  const {page, panel, side, state, count} = await fixture(t);
+  for (const index of [1, 2, 3, 4]) await card(panel, index).click({noWaitAfter:true, delay:0});
+  await side.getByText("The Grand Budapest Hotel", {exact:true}).waitFor();
+  await side.getByText("2 plays", {exact:false}).waitFor();
+  await page.waitForTimeout(300);
+  assert.ok(count("/api/profile/title") < 4, `loaded ${count("/api/profile/title")} titles`);
+  assert.equal(state.queries.filter(query => query.path === "/api/profile/title").at(-1).params.tmdb, "4");
+});
+
+test("a write refreshes the selected title and the list", async t => {
+  const {page, panel, side, state, count} = await fixture(t);
+  await card(panel, 1).click();
+  await side.getByText("2 plays", {exact:false}).waitFor();
+  await side.locator('[data-side-cell="synced"][data-side-ref="TRAKT:default"]').click();
+  const call = (await calls(page)).at(-1);
+  assert.equal(call.menu, "history");
+  assert.deepEqual(call.focus, {provider:"TRAKT", instance:"default"});
+  const before = {title:count("/api/profile/title"), list:count("/api/profile/history")};
+  state.version = "v2";
+  await page.evaluate(() => window.calls.at(-1).changed());
+  await page.waitForTimeout(500);
+  assert.equal(count("/api/profile/title"), before.title + 1);
+  assert.ok(count("/api/profile/history") > before.list);
+});
+
+test("a show has Continue watching and Next episode, loaded once and never for movies", async t => {
+  const {page, panel, side, count} = await fixture(t);
+  await card(panel, 0).click();
+  await side.locator(".trk-episode-preview").nth(1).waitFor();
+  assert.deepEqual(await side.locator(".trk-episode-heading").allTextContents(), ["Continue watching", "Next episode"]);
+  assert.deepEqual(await side.locator(".trk-episode-copy>strong").allTextContents(), ["S29E07 · Part 7", "S29E08 · Part 8"]);
+  assert.match(await side.locator(".trk-episode-copy small").first().textContent(), /2025.*22 min/);
+  assert.deepEqual(await side.locator(".trk-episode-preview").evaluateAll(nodes => nodes.filter(node => node.scrollWidth > node.clientWidth + 1).length), 0);
+  assert.equal(count("/api/metadata/tmdb/season"), 1);
+  await card(panel, 1).click();
+  await side.getByText("Scores differ", {exact:false}).waitFor();
+  assert.equal(await side.locator(".trk-episode-preview").count(), 0);
+  await card(panel, 0).click();
+  await side.locator(".trk-episode-preview").nth(1).waitFor();
+  assert.equal(count("/api/metadata/tmdb/season"), 1);
+});
+
+test("a change made in the media card refreshes the list and the block once", async t => {
+  const {page, panel, side, state, count} = await fixture(t);
+  await card(panel, 1).click();
+  await side.getByText("2 plays", {exact:false}).waitFor();
+  const read = () => ({title:count("/api/profile/title"), list:count("/api/profile/history")});
+  for (const name of ["cw:item-changed", "cw:manual-watched-saved"]) {
+    const before = read();
+    state.version = name;
+    await page.evaluate(event => window.dispatchEvent(new CustomEvent(event, {detail:{}})), name);
+    await page.waitForTimeout(1200);
+    const after = read();
+    assert.equal(after.title, before.title + 1, name);
+    assert.ok(after.list > before.list, name);
+  }
+  const quiet = read();
+  await page.waitForTimeout(1200);
+  assert.deepEqual(read(), quiet);
+  await side.locator('[data-side-cell="synced"][data-side-ref="TRAKT:default"]').click();
+  state.version = "own";
+  await page.evaluate(async () => {
+    window.dispatchEvent(new CustomEvent("cw:item-changed", {detail:{}}));
+    await window.calls.at(-1).changed();
+  });
+  await page.waitForTimeout(1200);
+  assert.deepEqual(read().title, quiet.title + 1);
+});
+
+test("filters sit on one row, split when they need more room and hide empty types", async t => {
+  const {page} = await fixture(t);
+  const open = async tab => {
+    await page.locator(`[data-profile-tab="${tab}"]`).click();
+    const panel = page.locator(`#profile-panel-${tab}`);
+    await panel.locator("article").first().waitFor();
+    if (await panel.locator(".cw-hub-filterpop").isHidden()) await panel.locator(".cw-hub-mobile-filter").click();
+    return panel;
+  };
+  const top = (panel, selector) => panel.locator(selector).first().evaluate(node => Math.round(node.getBoundingClientRect().bottom));
+  for (const tab of ["history", "ratings", "watchlist", "playback", "collection"]) {
+    const panel = await open(tab);
+    const pop = panel.locator(".cw-hub-filterpop");
+    assert.equal(await pop.evaluate(node => node.classList.contains("is-split")), false, tab);
+    assert.equal(await top(panel, ".cw-hub-filterpop .cw-icon-select-btn"), await top(panel, ".cw-hub-filteractions>.cw-btn"), tab);
+    assert.equal(await pop.getByRole("button", {name:/^Clear/}).count(), 1, tab);
+    assert.equal(await pop.locator(".cw-hub-records-chips strong").evaluateAll(nodes => nodes.some(node => node.textContent.trim() === "0")), false, tab);
+  }
+  await page.setViewportSize({width:1330, height:900});
+  const pop = (await open("playback")).locator(".cw-hub-filterpop");
+  await page.waitForFunction(() => document.querySelector("#profile-panel-playback .cw-hub-filterpop").classList.contains("is-split"));
+  assert.equal(await pop.evaluate(node => node.scrollWidth > node.clientWidth + 1), false);
+  await page.setViewportSize({width:1600, height:900});
+  await page.waitForFunction(() => !document.querySelector("#profile-panel-playback .cw-hub-filterpop").classList.contains("is-split"));
+});
+
+test("the scores have their own row outside the filters and still show as an active filter", async t => {
+  const {page, request} = await fixture(t);
+  await page.locator('[data-profile-tab="ratings"]').click();
+  const panel = page.locator("#profile-panel-ratings");
+  const scores = panel.locator(".cw-hist-scores");
+  await scores.locator('[data-timeline-rating="8"]').waitFor({state:"attached"});
+  assert.equal(await scores.isVisible(), false);
+  const toggle = panel.locator("[data-timeline-scores]");
+  assert.equal(await toggle.getAttribute("aria-pressed"), "false");
+  await toggle.click();
+  assert.equal(await toggle.getAttribute("aria-pressed"), "true");
+  await scores.waitFor();
+  assert.equal(await page.locator("[data-timeline-scores]").count(), 1);
+  assert.equal(await panel.locator(".cw-hub-filterpop .cw-hist-scores, .cw-hub-tools .cw-hist-scores").count(), 0);
+  for (const width of [1330, 1600]) {
+    await page.setViewportSize({width, height:900});
+    assert.equal(await scores.evaluate(node => node.scrollWidth > node.clientWidth + 1), false);
+  }
+  if (process.env.CW_HUB_SCREENSHOTS) await page.screenshot({path:`${process.env.CW_HUB_SCREENSHOTS}/scores.png`});
+  const filtered = request("/api/profile/ratings");
+  await scores.locator('[data-timeline-rating="8"]').click();
+  await filtered;
+  await panel.locator(".cw-hub-filterfoot").getByText("8/10").waitFor();
+  await toggle.click();
+  assert.equal(await scores.isVisible(), false);
+  await panel.locator(".cw-hub-filterfoot").getByText("8/10").waitFor();
+  await toggle.click();
+  await page.setViewportSize({width:700, height:900});
+  await panel.locator(".cw-hub-mobile-sheet .cw-hist-scores").waitFor({state:"attached"});
+  await page.setViewportSize({width:1600, height:900});
+  await panel.locator(".cw-hub-tools + .cw-hist-scores").waitFor();
+  await page.reload();
+  await page.locator("#profile-panel-ratings .cw-hist-scores").waitFor();
+});
+
+test("a watch in the block can be removed on its own", async t => {
+  const {page, panel, side} = await fixture(t);
+  await card(panel, 0).click();
+  await side.locator("[data-side-play]").first().waitFor();
+  await side.locator("[data-side-play]").first().click();
+  assert.deepEqual(await lastCall(page), {quick:"history", action:"history", mode:"remove", item:"South Park", season:29, episode:6, removeKind:"history", removeEpoch:now});
+  await card(panel, 1).click();
+  await side.getByText("Scores differ", {exact:false}).waitFor();
+  await side.locator("[data-side-play]").nth(1).click();
+  assert.deepEqual(await lastCall(page), {quick:"history", action:"history", mode:"remove", item:"You Can See Everything", removeKind:"history", removeEpoch:now - 90 * 86400});
+});
+
+test("the block opens the right actions and skips accounts that cannot differ", async t => {
+  const {page, panel, side} = await fixture(t);
+  await card(panel, 0).click();
+  await side.getByText("Some watched episodes are missing on", {exact:false}).waitFor();
+  assert.deepEqual((await side.locator(".cw-side-copy>span").allTextContents()).slice(-1), ["S29E06"]);
+  assert.equal(await side.locator("h3").getByText("S29E06").count(), 0);
+  await side.getByRole("button", {name:"Add watch", exact:true}).click();
+  assert.deepEqual(await lastCall(page), {quick:"history", action:"history", mode:"manage", item:"South Park", season:29, episode:6, direct:true, itemAccounts:[ref("TRAKT")]});
+  await side.locator('[data-side-act="manage"][data-side-from="tools"]').click();
+  assert.deepEqual(await lastCall(page), {quick:"history", action:"history", mode:"manage", item:"South Park", direct:true, start:"details", itemAccounts:[ref("TRAKT")]});
+  await side.getByRole("button", {name:"Rate", exact:true}).click();
+  assert.deepEqual(await lastCall(page), {quick:"rating", action:"rating", mode:"rate", item:"South Park", itemAccounts:[ref("TRAKT")]});
+  await side.locator('[data-side-act="diff:watchlist"]').click();
+  assert.deepEqual(await lastCall(page), {quick:"watchlist", action:"watchlist", mode:"manage", item:"South Park", direct:true, accounts:[ref("SIMKL")]});
+  await side.getByRole("button", {name:"Remove", exact:true}).click();
+  assert.deepEqual(await lastCall(page), {quick:"history", action:"history", mode:"remove", item:"South Park", removeKind:"history"});
+  await side.getByRole("button", {name:/Season 28/}).click();
+  assert.deepEqual((await calls(page)).at(-1), {opened:"South Park", view:{season:28}});
+  assert.equal(await side.getByText("Not rated on", {exact:false}).count(), 0);
+  await panel.locator("[data-hub-quick-add]").click();
+  assert.equal((await lastCall(page)).quick, "history");
+  await card(panel, 1).click();
+  await side.getByText("Scores differ", {exact:false}).waitFor();
+  assert.equal(await side.locator('[data-side-act="manage"]').count(), 0);
+  await side.locator('[data-side-cell="synced"][data-side-ref="PLEX:default"]').click();
+  assert.deepEqual(await lastCall(page), {quick:"history", action:"history", mode:"manage", item:"You Can See Everything", direct:true, accounts:PLEX, sameEpoch:now - 86400});
+  await side.locator('[data-side-cell="ratings"][data-side-ref="PLEX:default"]').click();
+  assert.deepEqual(await lastCall(page), {quick:"rating", action:"rating", mode:"rate", item:"You Can See Everything", rating:8, accounts:PLEX});
+});
+
+test("the block can be hidden, is remembered and asks for nothing while hidden", async t => {
+  const {page, panel, side, count} = await fixture(t);
+  await panel.locator("[data-hub-side-toggle]").click();
+  await side.waitFor({state:"hidden"});
+  const before = count("/api/profile/title");
+  await card(panel, 1).click();
+  assert.equal((await calls(page)).at(-1).opened, "You Can See Everything");
+  assert.equal(count("/api/profile/title"), before);
+  await page.reload();
+  await panel.locator(".cw-hist-card").first().waitFor();
+  assert.equal(await side.isVisible(), false);
+  await panel.locator("[data-hub-side-toggle]").click();
+  await side.waitFor();
+});
+
+test("the title uses the full width next to the poster and the close button stays clear of it", async t => {
+  const {page, panel, side} = await fixture(t);
+  await card(panel, 1).click();
+  await side.getByText("2 plays", {exact:false}).waitFor();
+  await side.locator(".cw-side-head h2").evaluate(node => { node.textContent = "Heart of the Beast"; });
+  const line = await side.locator(".cw-side-head h2").evaluate(node => node.getClientRects().length && node.offsetHeight / parseFloat(getComputedStyle(node).lineHeight));
+  assert.ok(line < 1.5, `${line} lines`);
+  const boxes = await side.evaluate(node => ["[data-side-act=back]", ".cw-side-head", ".cw-side-kind"].map(selector => { const box = node.querySelector(selector).getBoundingClientRect(); return {left:box.left, right:box.right, top:box.top, bottom:box.bottom}; }));
+  assert.ok(boxes[0].bottom <= boxes[1].top + 4);
+  assert.ok(await side.evaluate(node => node.querySelector("[data-side-from=info]").getBoundingClientRect().right <= node.getBoundingClientRect().right - 10));
+});
+
+test("smaller screens keep the full card on click", async t => {
+  const {page, panel, side} = await fixture(t, {width:1280});
+  assert.equal(await side.isVisible(), false);
+  assert.equal(await panel.locator("[data-hub-side-toggle]").isVisible(), false);
+  await card(panel, 1).click();
+  assert.equal((await calls(page)).at(-1).opened, "You Can See Everything");
+});
+
+test("every Hub tab has its own block and the overview tab has none", async t => {
+  const {page, side, panel} = await fixture(t);
+  const tabs = {ratings:"Scores differ", watchlist:"Missing somewhere", playback:"Almost done", collection:"Accounts"};
+  for (const [tab, text] of Object.entries(tabs)) {
+    await page.locator(`[data-profile-tab="${tab}"]`).click();
+    await page.locator(`#profile-panel-${tab} :is(.cw-hist-card,.cw-collection-card)`).first().waitFor();
+    await side.getByText(text, {exact:false}).first().waitFor();
+    await page.locator(`#profile-panel-${tab} [data-profile-poster-key]`).nth(1).click();
+    await side.getByRole("button", {name:"Back to accounts"}).waitFor();
+    await side.getByText("2 plays", {exact:false}).waitFor();
+    await snapshot(page, `tab-${tab}`);
+  }
+  await page.locator('[data-profile-tab="overview"]').click();
+  await side.waitFor({state:"hidden"});
+  await page.locator('[data-profile-tab="history"]').click();
+  await panel.locator('[data-timeline-source="scrobble"]').click();
+  await panel.locator(".cw-hist-route").first().waitFor();
+  await panel.locator("[data-profile-poster-key]").first().click();
+  await side.getByText("Scrobble route", {exact:true}).waitFor();
+  await snapshot(page, "tab-scrobble");
+});
+
+test("recent activity follows the tab and is asked for once per tab", async t => {
+  const {page, panel, side, state, count} = await fixture(t);
+  const asked = () => state.queries.filter(query => query.path === "/api/events/feed" && query.params.feature).map(query => query.params.feature);
+  await side.getByText("History sync").first().waitFor();
+  assert.equal(await side.getByText("History sync").count(), 3);
+  for (const [tab, text] of [["ratings", "Ratings sync"], ["watchlist", "Watchlist sync"], ["playback", "Progress sync"]]) {
+    await page.locator(`[data-profile-tab="${tab}"]`).click();
+    await side.getByText(text).first().waitFor();
+    assert.equal(await side.getByText("History sync").count(), 0);
+  }
+  await page.locator('[data-profile-tab="collection"]').click();
+  await page.locator("#profile-panel-collection .cw-collection-card").first().waitFor();
+  await page.waitForTimeout(200);
+  assert.equal(await side.getByText("Recent activity").count(), 0);
+  await page.locator('[data-profile-tab="history"]').click();
+  await panel.locator('[data-timeline-source="scrobble"]').click();
+  await panel.locator(".cw-hist-route").first().waitFor();
+  await page.locator('[data-profile-tab="ratings"]').click();
+  await side.getByText("Ratings sync").first().waitFor();
+  assert.deepEqual(asked(), ["history", "ratings", "watchlist", "progress", "collection", "scrobble"]);
+  const before = count("/api/events/feed");
+  await page.locator("#profile-hub-refresh").click();
+  await page.waitForTimeout(400);
+  assert.equal(count("/api/events/feed"), before + 1);
+  assert.equal(asked().at(-1), "ratings");
+});
+
+test("the hero follows the selected title and goes back to the last watched one", async t => {
+  const {page, panel, side, state} = await fixture(t);
+  const hero = page.locator("#profile-hero-media strong");
+  const art = page.locator("#profile-hero-art");
+  const idle = await hero.textContent();
+  await card(panel, 1).click();
+  await page.waitForFunction(() => document.querySelector("#profile-hero-media strong").textContent === "You Can See Everything");
+  assert.match(await art.getAttribute("data-url"), /\/art\/tmdb\/movie\/1\?/);
+  assert.match(await page.locator("#profile-hero-media").textContent(), /113 min/);
+  const before = state.queries.length;
+  for (const index of [2, 3, 4, 5, 6]) await card(panel, index).click();
+  await card(panel, 0).click();
+  await page.waitForFunction(() => document.querySelector("#profile-hero-media strong").textContent === "South Park");
+  assert.match(await page.locator("#profile-hero-summary").textContent(), /S29E06/);
+  assert.match(await art.getAttribute("data-url"), /\/art\/tmdb\/tv\/2190\?/);
+  assert.ok(state.queries.length - before < 12);
+  await page.locator('[data-profile-tab="ratings"]').click();
+  await page.waitForFunction(text => document.querySelector("#profile-hero-media strong").textContent === text, idle);
+  await page.locator('[data-profile-tab="history"]').click();
+  await page.waitForFunction(() => document.querySelector("#profile-hero-media strong").textContent === "South Park");
+  await side.getByRole("button", {name:"Back to accounts"}).click();
+  await page.waitForFunction(text => document.querySelector("#profile-hero-media strong").textContent === text, idle);
+  await card(panel, 1).click();
+  await page.waitForFunction(() => document.querySelector("#profile-hero-media strong").textContent === "You Can See Everything");
+  await panel.locator("[data-hub-side-toggle]").click();
+  await page.waitForFunction(text => document.querySelector("#profile-hero-media strong").textContent === text, idle);
+  await panel.locator('[data-timeline-source="scrobble"]').click();
+  await panel.locator(".cw-hist-route").first().waitFor();
+  assert.equal(await page.getByText("caught live", {exact:false}).count(), 0);
+});
+
+test("every tab has the same small card menu and each choice opens Quick add on the right step", async t => {
+  const {page, count} = await fixture(t);
+  const menu = page.locator(".cw-card-action-menu:popover-open");
+  const open = async (tab, index) => {
+    await page.locator(`#profile-panel-${tab} article`).nth(index).locator("button.cw-card-actions").click();
+    await menu.waitFor();
+    return (await menu.getByRole("menuitem").allInnerTexts()).map(text => text.split("\n").at(-1).trim());
+  };
+  const choose = async (tab, index, name) => {
+    await open(tab, index);
+    await menu.getByRole("menuitem", {name, exact:true}).click();
+    return lastCall(page);
+  };
+  const expected = {
+    history:["View media details", "Log a rewatch", "Rate", "Add to watchlist", "Add to missing accounts", "Where does this come from?", "Remove watches"],
+    ratings:["View media details", "Rate", "Add watch", "Add to watchlist", "Add to missing accounts", "Remove rating"],
+    watchlist:["View media details", "Add watch", "Rate", "Add to missing accounts", "Where does this come from?", "Remove from watchlist"],
+    collection:["View media details", "Add watch", "Rate", "Add to watchlist", "Add to my shelf", "Add to other accounts", "Where does this come from?", "Remove from collection"],
+  };
+  for (const [tab, labels] of Object.entries(expected)) {
+    await page.locator(`[data-profile-tab="${tab}"]`).click();
+    await page.locator(`#profile-panel-${tab} article`).first().waitFor();
+    const before = count("/api/profile/title");
+    assert.deepEqual(await open(tab, 1), labels, tab);
+    await snapshot(page, `menu-${tab}`);
+    await page.keyboard.press("Escape");
+    assert.equal(count("/api/profile/title"), before);
+  }
+  await page.locator('[data-profile-tab="history"]').click();
+  const movie = {item:"You Can See Everything", mode:"manage"};
+  assert.deepEqual(await choose("history", 1, "Log a rewatch"), {quick:"history", action:"history", ...movie, direct:true, itemAccounts:[ref("TRAKT"), ref("SIMKL")]});
+  assert.deepEqual(await choose("history", 1, "Rate"), {quick:"rating", action:"rating", ...movie, mode:"rate", itemAccounts:[ref("TRAKT"), ref("SIMKL")]});
+  assert.deepEqual(await choose("history", 1, "Add to missing accounts"), {quick:"history", action:"history", ...movie, direct:true, accounts:PLEX, sameEpoch:now - 86400});
+  assert.deepEqual(await choose("history", 1, "Remove watches"), {quick:"history", action:"history", ...movie, mode:"remove", removeKind:"history"});
+  const episode = {item:"South Park", season:29, episode:6};
+  assert.deepEqual(await choose("history", 0, "Log a rewatch"), {quick:"history", action:"history", mode:"manage", ...episode, direct:true, itemAccounts:[ref("TRAKT")]});
+  assert.deepEqual(await choose("history", 0, "Manage watches"), {quick:"history", action:"history", mode:"manage", item:"South Park", direct:true, start:"details", itemAccounts:[ref("TRAKT")]});
+  assert.deepEqual(await choose("history", 0, "Remove watches"), {quick:"history", action:"history", ...episode, mode:"remove", removeKind:"history"});
+  assert.deepEqual(await choose("history", 0, "Add to watchlist"), {quick:"watchlist", action:"watchlist", item:"South Park", mode:"manage", direct:true, itemAccounts:[ref("TRAKT")]});
+  await page.locator('[data-profile-tab="watchlist"]').click();
+  assert.deepEqual(await choose("watchlist", 1, "Remove from watchlist"), {quick:"history", action:"history", ...movie, mode:"remove", removeKind:"watchlist"});
+  await page.locator('#profile-panel-watchlist article').nth(1).locator("[data-ia-chip]").first().click();
+  assert.deepEqual(await lastCall(page), {menu:"watchlist", focus:ref("TRAKT")});
+  await page.evaluate(() => { document.documentElement.dataset.cwRole = "user"; document.documentElement.dataset.cwPermWrite = "off"; });
+  assert.deepEqual(await open("watchlist", 1), ["View media details"]);
+});
+
+test("the Hub reopens on the last tab, a direct link wins and overview stays possible", async t => {
+  const {page, state} = await fixture(t);
+  const view = () => page.evaluate(() => document.body.dataset.profileView);
+  const visit = async path => {
+    await page.goto("about:blank");
+    await page.goto(`https://hub-side.test${path}`);
+    await page.waitForFunction(() => !!document.body.dataset.profileView);
+    return view();
+  };
+  const tab = async name => {
+    await page.locator(`[data-profile-tab="${name}"]`).click();
+    await page.waitForFunction(name => document.body.dataset.profileView === name, name);
+  };
+  for (const name of ["ratings", "collection", "history", "playback", "watchlist"]) {
+    await tab(name);
+    assert.equal(await visit("/hub"), name);
+    assert.ok(new URL(page.url()).hash.startsWith(`#${name}`));
+    assert.equal(await page.locator(".cw-profile-tabs .active").getAttribute("data-profile-tab"), name);
+  }
+  assert.equal(await visit("/hub#ratings"), "ratings");
+  assert.equal(await visit("/hub#history/scrobble"), "history");
+  assert.equal(await page.locator("#profile-panel-history").getAttribute("data-source"), "scrobble");
+  assert.equal(await visit("/hub"), "history");
+  await tab("overview");
+  assert.equal(await visit("/hub"), "overview");
+  await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("cw.hub.tab.")).forEach(key => localStorage.setItem(key, "gone\"tab")));
+  assert.equal(await visit("/hub"), "overview");
+  assert.ok(state.queries.length > 0);
+});
+
+test("the accounts show counts without bars and Progress only lists accounts with resume points", async t => {
+  const {page, side, request, last} = await fixture(t);
+  const rows = async () => (await side.locator(".cw-side-account").allInnerTexts()).map(text => text.split("\n").map(part => part.trim()).filter(Boolean));
+  await side.getByText("Accounts", {exact:true}).waitFor();
+  assert.equal(await side.locator(".cw-side-account .cw-side-track").count(), 0);
+  assert.equal(await side.locator(".cw-side-done").count(), 1);
+  assert.deepEqual((await rows()).map(row => row.slice(0, 2)), [["Plex", "1,200"], ["SIMKL", "1,702"], ["Trakt", "1,766"]]);
+  await page.locator('[data-profile-tab="playback"]').click();
+  await side.getByText("Almost done").waitFor();
+  const expected = [["Plex", "4"], ["Trakt", "2"]];
+  assert.deepEqual(await rows(), expected);
+  const filtered = request("/api/playback_progress/items");
+  await side.getByRole("button", {name:/^Plex/}).click();
+  await filtered;
+  assert.equal(last("/api/playback_progress/items").provider, "PLEX");
+  await side.locator('[data-side-filter="provider"][aria-pressed="true"]').waitFor();
+  assert.deepEqual(await rows(), expected);
+});
+
+test("where it comes from opens per account, only for accounts that something feeds", async t => {
+  const {page, panel, side, state, count} = await fixture(t);
+  const dialog = page.locator("#profile-origin-dialog");
+  const menu = page.locator(".cw-card-action-menu:popover-open");
+  await card(panel, 1).click();
+  await side.getByText("2 plays", {exact:false}).waitFor();
+  await side.locator('[data-side-act="origin"]').click();
+  await dialog.getByText("You Can See Everything").waitFor();
+  assert.equal(await page.locator("#profile-origin-sub").innerText(), "SIMKL");
+  assert.deepEqual(state.origins.at(-1), {provider:"SIMKL", instance:"default", feature:"history", original:{type:"movie", title:"You Can See Everything", ids:{tmdb:"1"}, year:2014}});
+  await snapshot(page, "origin");
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({state:"hidden"});
+  await page.locator('[data-profile-tab="watchlist"]').click();
+  await page.locator("#profile-panel-watchlist .cw-hist-card").nth(1).locator("[data-profile-poster-key]").click();
+  await side.locator('[data-side-act="origin"]').click();
+  await menu.waitFor();
+  assert.deepEqual((await menu.getByRole("menuitem").allInnerTexts()).map(text => text.split("\n").at(-1).trim()).sort(), ["SIMKL", "Trakt"]);
+  await menu.getByRole("menuitem", {name:"Trakt"}).click();
+  await dialog.waitFor();
+  assert.deepEqual([state.origins.at(-1).provider, state.origins.at(-1).feature], ["TRAKT", "watchlist"]);
+  await page.keyboard.press("Escape");
+  await page.locator('[data-profile-tab="ratings"]').click();
+  await page.locator("#profile-panel-ratings .cw-hist-card").nth(1).locator("[data-profile-poster-key]").click();
+  await side.locator('[data-side-act="rate"]').first().waitFor();
+  assert.equal(await side.locator('[data-side-act="origin"]').count(), 0);
+  assert.equal(count("/api/editor/origin/accounts"), 1);
+  await page.reload();
+  await page.locator("#profile-panel-ratings .cw-hist-card").first().waitFor();
+  assert.equal(count("/api/editor/origin/accounts"), 1);
+});

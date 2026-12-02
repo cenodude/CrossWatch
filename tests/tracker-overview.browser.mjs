@@ -531,7 +531,7 @@ for (const width of [390,1440]) test(`Account Overview link resets the remembere
   assert.equal(await page.locator('.mr-page').count(), 0);
 });
 
-for (const width of [390,1440]) test(`Tracker navigation expires the selected view after one hour at ${width}px`,async t => {
+for (const width of [390,1440]) test(`Tracker navigation keeps the selected view after one hour at ${width}px`,async t => {
   const {page}=await fixture(t,'flat-dark',{width});
   await page.addScriptTag({url:'/assets/helpers/core.js'});
   await page.evaluate(()=>window.showTab('tracker'));
@@ -550,7 +550,7 @@ for (const width of [390,1440]) test(`Tracker navigation expires the selected vi
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('cw.tracker.view.v3')).viewSelectedAt),chosenAt);
   await page.clock.setFixedTime(new Date(chosenAt+3600000));
   await page.locator(width < 760 ? '#cw-mobile-bottom-nav [data-mobile-route="tracker"]' : '#tab-tracker').click();
-  await page.waitForFunction(()=>document.querySelector('.trk-tabs [aria-selected="true"]')?.dataset.trkView==='overview');
+  assert.equal(await page.locator('.trk-tabs [aria-selected="true"]').getAttribute('data-trk-view'),'history');
   if (width < 760) await choose(page,'#trk-mobile-view','month-review');
   else {
     await page.locator('.trk-others summary').click();
@@ -561,12 +561,12 @@ for (const width of [390,1440]) test(`Tracker navigation expires the selected vi
   await page.clock.setFixedTime(new Date(reviewAt+3600000));
   await page.locator(width < 760 ? '#cw-mobile-bottom-nav [data-mobile-route="tracker"]' : '#tab-tracker').click();
   await page.locator('.mr-page').waitFor({state:'detached'});
-  assert.equal(await page.locator('.trk-tabs [aria-selected="true"]').getAttribute('data-trk-view'),'overview');
+  assert.equal(await page.locator('.trk-tabs [aria-selected="true"]').getAttribute('data-trk-view'),'history');
   await page.reload();
   await page.addScriptTag({url:'/assets/helpers/airing-card.js'});
   await page.addScriptTag({url:'/assets/js/tracker.js'});
   await page.evaluate(()=>TrackerPage.mount(document.querySelector('#page-tracker')));
-  assert.equal(await page.locator('.trk-tabs [aria-selected="true"]').getAttribute('data-trk-view'),'overview');
+  assert.equal(await page.locator('.trk-tabs [aria-selected="true"]').getAttribute('data-trk-view'),'history');
 });
 
 test("Tracker navigation and badge selector share one flat row in every theme",async t => {
@@ -1415,16 +1415,14 @@ test('Wrapped bell links open the correct year and tracker through the real rout
   assert.equal(await page.locator('.mr-page').count(),0);
 });
 
-test('Wrapped closes when the remembered tracker view expires',async t=>{
+test('Wrapped stays open when the tracker opens again later',async t=>{
   const {page}=await fixture(t,'flat-dark',{touch:false,wrapped:{year:'2025'}});
   await page.locator('[data-trk-wrapped="2025"]').click();
   await page.getByText('Your 2025 awaits.',{exact:true}).waitFor();
   const chosenAt=await page.evaluate(()=>JSON.parse(localStorage.getItem('cw.tracker.view.v3')).viewSelectedAt);
   await page.clock.setFixedTime(new Date(chosenAt+3600000));
   await page.evaluate(()=>TrackerPage.mount(document.querySelector('#page-tracker')));
-  assert.equal(await page.locator('.wr-page').count(),0);
-  assert.equal(await page.locator('#page-tracker>.cw-root').isVisible(),true);
-  assert.equal(await page.locator('.trk-tabs [aria-selected="true"]').getAttribute('data-trk-view'),'overview');
+  assert.equal(await page.locator('.wr-page').count(),1);
 });
 
 test('Wrapped dismissal storage events update only the matching profile and tracker',async t=>{

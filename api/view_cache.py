@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import inspect
+from collections.abc import Callable
 from functools import wraps
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,8 @@ from services.view_cache import AIRING_CACHE, CACHE, ViewSuperseded, digest
 _STABLE_VIEWS = frozenset({"/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist"})
 _WATCHED_VIEWS = _STABLE_VIEWS | {"/api/profile/collection", "/api/dashboard/widgets", "/api/state/wall", "/api/insights"}
 _STABLE_MAX_AGE = 6 * 60 * 60
+_STABLE_FORMAT = 2
+_OPTIONAL_ARGUMENTS = frozenset({"missing", "sort"})
 
 
 def _stamp(path: Path) -> tuple[int, int]:
@@ -55,6 +58,7 @@ def _context(request: Request, arguments: dict[str, Any]) -> Any:
               profile, instances_for_user_profile(cfg, profile))
     scope: Any = (str(Path(CONFIG).resolve()), ctx[2], digest(access), profile)
     shelf = lambda: _stamp(shelf_store._path(owner))
+    source: Callable[[], Any]
     if path.startswith("/api/tracker/"):
         from api import trackerAPI
 
@@ -74,7 +78,12 @@ def _context(request: Request, arguments: dict[str, Any]) -> Any:
                               profileAPI.history_cache_version(cfg, "synced", profile) if arguments.get("shelf") == "unwatched" else None)
         elif path in {"/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist"}:
             kind = arguments.get("source", "synced") if path.endswith("/history") else path.rsplit("/", 1)[1]
-            source = lambda: profileAPI.history_cache_version(cfg, kind, profile)
+
+            def history_source() -> Any:
+                version = profileAPI.history_cache_version(cfg, kind, profile)
+                return (_STABLE_FORMAT, version) if version else ""
+
+            source = history_source
         else:
             features = {"history", "ratings", "watchlist", "collection", "progress", "playlists"}
             source = lambda: (sqlite_state.fingerprint(CONFIG, features), _statistics_revision(CONFIG) if path == "/api/insights" else None, _dashboard_widgets_version(
@@ -115,6 +124,8 @@ def _identity_moved(request: Request) -> bool:
 def _watchable(path: str, arguments: dict[str, Any]) -> bool:
     if path not in _WATCHED_VIEWS or str(arguments.get("search") or "").strip():
         return False
+    if path in _STABLE_VIEWS and any(arguments.get(name) for name in _OPTIONAL_ARGUMENTS):
+        return False
     try:
         return int(arguments.get("page") or 1) <= 1
     except (TypeError, ValueError):
@@ -134,7 +145,11 @@ def background_view(function):
         if isinstance(context, JSONResponse):
             return context
         base, scope, revision = context
-        query = (request.url.path, {key: value for key, value in arguments.items() if key not in {"request", "known_version"}})
+        optional = _OPTIONAL_ARGUMENTS | {"include_keys"} if request.url.path == "/api/profile/ratings" else _OPTIONAL_ARGUMENTS
+        query = (request.url.path, {
+            key: value for key, value in arguments.items()
+            if key not in {"request", "known_version"} and (value or key not in optional)
+        })
         build_kwargs = dict(kwargs)
         if "known_version" in build_kwargs:
             build_kwargs["known_version"] = ""

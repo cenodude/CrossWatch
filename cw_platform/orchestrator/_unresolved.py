@@ -10,6 +10,7 @@ import json
 import logging
 import time
 
+from cw_platform.config_base import state_dir as cw_state_dir
 from ..history_events import history_epoch_from_item, history_event_key, is_history_event_key
 from ..id_map import migrate_media_key, migrate_media_records
 from ..matching_details import match_details
@@ -28,7 +29,15 @@ __all__ = [
     "is_remove_retry",
 ]
 
-STATE_DIR = Path("/config/.cw_state")
+STATE_DIR: Path | None = None
+
+
+def _state_dir() -> Path:
+    if STATE_DIR is None:
+        return cw_state_dir()
+    return STATE_DIR
+
+
 _LOG = logging.getLogger("crosswatch.orchestrator.unresolved")
 _GENERIC_FAILURE_HINTS = {
     "apply:add:failed",
@@ -98,13 +107,13 @@ def _atomic_write(path: Path, data: Mapping[str, Any]) -> tuple[bool, str | None
 def _blocking_path(dst: str, feature: str, instance: str | None = None) -> Path:
     dst_lower = str(dst).strip().lower()
     feat_lower = str(feature).strip().lower()
-    return scoped_file(STATE_DIR, f"{dst_lower}_{feat_lower}.unresolved.json", instance=instance)
+    return scoped_file(_state_dir(), f"{dst_lower}_{feat_lower}.unresolved.json", instance=instance)
 
 
 def _pending_path(dst: str, feature: str, instance: str | None = None) -> Path:
     dst_lower = str(dst).strip().lower()
     feat_lower = str(feature).strip().lower()
-    return scoped_file(STATE_DIR, f"{dst_lower}_{feat_lower}.unresolved.pending.json", instance=instance)
+    return scoped_file(_state_dir(), f"{dst_lower}_{feat_lower}.unresolved.pending.json", instance=instance)
 
 
 # Blocking
@@ -128,7 +137,7 @@ def load_unresolved_keys(
             keys |= set(_read_json(p).keys())
         return keys
 
-    if not STATE_DIR.exists():
+    if not _state_dir().exists():
         return keys
 
     prefix = f"{dst_lower}_"
@@ -138,7 +147,7 @@ def load_unresolved_keys(
     scoped2 = f".{scope}.unresolved.json"
     scopedp1 = f".unresolved.pending.{scope}.json"
     scopedp2 = f".{scope}.unresolved.pending.json"
-    for p in STATE_DIR.iterdir():
+    for p in _state_dir().iterdir():
         if p.is_file():
             name = p.name
             if not name.startswith(prefix):
@@ -153,7 +162,7 @@ def load_unresolved_keys(
             if (name.endswith(suffix) or (instance is None and name.endswith(pending_suffix))) and not (
                 name.endswith(scoped1) or name.endswith(scoped2) or name.endswith(scopedp1) or name.endswith(scopedp2)
             ):
-                rp = scoped_file(STATE_DIR, name, instance=instance)
+                rp = scoped_file(_state_dir(), name, instance=instance)
 
             data = _read_json(rp)
 
@@ -201,7 +210,7 @@ def load_unresolved_map(
             out[str(k)] = v if isinstance(v, dict) else {}
         return out
 
-    if not STATE_DIR.exists():
+    if not _state_dir().exists():
         return out
 
     prefix = f"{dst_lower}_"
@@ -211,7 +220,7 @@ def load_unresolved_map(
     scoped2 = f".{scope}.unresolved.json"
     scopedp1 = f".unresolved.pending.{scope}.json"
     scopedp2 = f".{scope}.unresolved.pending.json"
-    for p in STATE_DIR.iterdir():
+    for p in _state_dir().iterdir():
         if p.is_file():
             name = p.name
             if not name.startswith(prefix):
@@ -225,7 +234,7 @@ def load_unresolved_map(
             if (name.endswith(suffix) or (instance is None and name.endswith(pending_suffix))) and not (
                 name.endswith(scoped1) or name.endswith(scoped2) or name.endswith(scopedp1) or name.endswith(scopedp2)
             ):
-                rp = scoped_file(STATE_DIR, name, instance=instance)
+                rp = scoped_file(_state_dir(), name, instance=instance)
 
             data = _read_json(rp)
             if is_pending and isinstance(data, dict):
@@ -246,10 +255,10 @@ def load_unresolved_map(
 
 def load_unresolved_items(dst: str | None = None) -> list[dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
-    if not STATE_DIR.exists():
+    if not _state_dir().exists():
         return []
     dst_lower = str(dst or "").strip().lower()
-    for p in sorted(STATE_DIR.iterdir()):
+    for p in sorted(_state_dir().iterdir()):
         if not p.is_file():
             continue
         name = p.name
@@ -581,11 +590,11 @@ def clear_library_skipped(
 
 def clear_unresolved_all_scopes(dst: str, feature: str, keys: Iterable[str]) -> dict[str, Any]:
     key_set = {str(k) for k in (keys or []) if k}
-    if not dst or not feature or not key_set or not STATE_DIR.exists():
+    if not dst or not feature or not key_set or not _state_dir().exists():
         return {"ok": True, "count": 0}
     prefix = f"{str(dst).strip().lower()}_{str(feature).strip().lower()}."
     removed = 0
-    for path in STATE_DIR.iterdir():
+    for path in _state_dir().iterdir():
         name = path.name
         if not (path.is_file() and name.startswith(prefix) and ".unresolved" in name and name.endswith(".json")):
             continue

@@ -47,7 +47,7 @@ async function fixture(t,theme,width) {
     }
     if(path.startsWith('/api/')) {
       let json={ok:true};
-      if(path==='/api/tracker/summary') json={provider_instance:'default',instances:[{id:'default',label:'Default'}],counts:{history:3},health:{},notes:{total:0,statuses:{},tags:[]}};
+      if(path==='/api/tracker/summary') json={provider_instance:'default',instances:[{id:'default',label:'Default'}],counts:{history:3},types:{history:{movie:2,show:1},ratings:{movie:4,show:0}},health:{},notes:{total:0,statuses:{},tags:[]}};
       if(path==='/api/tracker/stats') json={week:3,month:3,year:3,total:3,timed:3,minutes:300,streak:1};
       if(path==='/api/tracker/items') json={items,total:items.length};
       if(path==='/api/tracker/title') {
@@ -650,4 +650,69 @@ test('Tracker header follows the newest loaded result without selecting it', asy
   await page.locator('.trk-hero-logo[alt="Arrival"]').waitFor();
   assert.equal(await page.locator('.trk-play.is-selected').count(),1);
   assert.equal(titleReads.length,1);
+});
+
+for (const theme of ["original", "flat-dark", "flat-light"]) test(`${theme}: Tracker filters share the Hub layout and only list the types you have`, async t => {
+  const {page, release} = await fixture(t, theme, 1600);
+  release();
+  await page.addScriptTag({url:"/assets/helpers/icon-select.js"});
+  const open = async tab => {
+    await page.locator(`.trk-navigation [data-trk-view="${tab}"]`).first().click();
+    await page.waitForTimeout(400);
+    if (!(await page.locator("#trk-extra-filters").isVisible())) await page.locator('[data-trk-action="filters"]').click();
+    await page.locator(".trk-filter-fields .cw-icon-select-btn").first().waitFor();
+    return page.locator(".trk-filter-fields").evaluate(node => ({split:node.classList.contains("is-split"), over:node.scrollWidth > node.clientWidth + 1, types:[...node.querySelectorAll(".trk-seg button>span:last-of-type")].map(item => item.textContent)}));
+  };
+  assert.deepEqual(await open("history"), {split:false, over:false, types:["All", "Movies", "Shows"]});
+  assert.equal(await page.locator(".trk-search-wrap").evaluate(node => node.getBoundingClientRect().width <= 521), true);
+  assert.equal(await page.locator('[data-trk-action="filters-clear"]').isDisabled(), true);
+  assert.deepEqual(await open("ratings"), {split:false, over:false, types:["All", "Movies"]});
+  await page.setViewportSize({width:1330, height:900});
+  await page.waitForTimeout(300);
+  const narrow = await open("history");
+  assert.deepEqual([narrow.split, narrow.over], [true, false]);
+});
+
+test("switching Tracker tabs leaves no old dropdown menus behind and dropdowns keep working", async t => {
+  const {page, release} = await fixture(t, "flat-dark", 1600);
+  release();
+  await page.addScriptTag({url:"/assets/helpers/icon-select.js"});
+  const menus = () => page.locator("body>.cw-icon-select-menu").count();
+  const open = async tab => {
+    await page.locator(`.trk-navigation [data-trk-view="${tab}"]`).first().click();
+    await page.waitForTimeout(200);
+  };
+  await open("history");
+  const before = await menus();
+  for (let i = 0; i < 4; i++) {
+    await open("ratings");
+    await open("history");
+  }
+  assert.equal(await menus(), before);
+  await page.locator('[data-trk-action="filters"]').click();
+  await page.locator(".trk-filter-fields .cw-icon-select-btn").last().click();
+  const menu = page.locator(".cw-icon-select-menu:not(.hidden)");
+  await menu.waitFor();
+  const top = (await menu.boundingBox()).y;
+  await page.setViewportSize({width:1500, height:900});
+  assert.ok(Math.abs((await menu.boundingBox()).y - top) < 200);
+  await page.keyboard.press("Escape");
+  assert.equal(await menu.count(), 0);
+  const detached = await page.evaluate(async () => {
+    const host = document.createElement("div");
+    host.innerHTML = '<select><option value="a">A</option><option value="b">B</option></select>';
+    document.body.append(host);
+    const select = host.querySelector("select");
+    const wrap = CW.IconSelect.enhance(select);
+    host.remove();
+    const other = document.createElement("select");
+    document.body.append(other);
+    CW.IconSelect.enhance(other);
+    await new Promise(done => setTimeout(done, 30));
+    const gone = !wrap.__cwMenu.isConnected;
+    document.body.append(host);
+    wrap.querySelector("button").click();
+    return {gone, back:wrap.__cwMenu.isConnected && !wrap.__cwMenu.classList.contains("hidden")};
+  });
+  assert.deepEqual(detached, {gone:true, back:true});
 });

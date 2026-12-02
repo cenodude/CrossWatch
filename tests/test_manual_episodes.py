@@ -8,6 +8,8 @@ import pytest
 import requests
 
 from api import manualAPI
+from cw_platform.history_dates import adapter_flag, feature_flag, watch_date_write
+from cw_platform.modules_registry import load_sync_ops, sync_provider_names
 from cw_platform.orchestrator import _applier
 from providers.sync import _mod_common
 from providers.sync.emby import _history as emby_history
@@ -30,6 +32,9 @@ class _Ops:
     def __init__(self, calls: list[tuple[str, str, list[dict[str, Any]]]], provider: str) -> None:
         self.calls = calls
         self.provider = provider
+
+    def capabilities(self) -> dict[str, Any]:
+        return {"watchlist": {"excludes_watched": self.provider == "SIMKL"}}
 
     def add(self, _cfg: Any, items: list[dict[str, Any]], feature: str = "") -> dict[str, Any]:
         self.calls.append((self.provider, feature, items))
@@ -59,6 +64,77 @@ def _body(response: Any) -> dict[str, Any]:
 
 
 SHOW = {"type": "show", "tmdb": 655, "title": "Star Trek: The Next Generation", "year": 1987}
+
+
+@pytest.mark.parametrize("actions,saved,sent", [
+    ({"history": True, "watchlist": True}, False, ["history"]),
+    ({"history": False, "watchlist": True}, True, []),
+    ({"history": False, "watchlist": True}, False, ["watchlist"]),
+])
+def test_simkl_never_puts_a_watched_title_on_the_watchlist(calls, monkeypatch, actions, saved, sent) -> None:
+    monkeypatch.setattr(manualAPI, "_has_saved_record", lambda feature, *a: saved and feature == "history")
+    manualAPI.api_manual_watched({"request_id": f"wl-{actions}-{saved}", "item": {"type": "movie", "tmdb": 605, "title": "Movie", "year": 2003},
+                                  "actions": actions, "date_mode": "custom", "watched_on": "2026-01-05", "providers": [SIMKL, TRAKT]}, None)
+    assert [feature for provider, feature, _ in calls if provider == "SIMKL"] == sent
+    assert "watchlist" in [feature for provider, feature, _ in calls if provider == "TRAKT"]
+
+
+@pytest.mark.parametrize("saved", [False, True])
+def test_a_changed_score_is_rated_now_and_a_first_score_keeps_the_watch_date(calls, monkeypatch, saved) -> None:
+    monkeypatch.setattr(manualAPI, "_has_saved_record", lambda feature, *a: saved)
+    manualAPI.api_manual_watched({"request_id": f"rate-{saved}", "item": {"type": "movie", "tmdb": 605, "title": "Movie", "year": 2003}, "rating": 8,
+                                  "actions": {"history": True, "rating": True}, "date_mode": "custom", "watched_on": "2020-01-05", "providers": [TRAKT]}, None)
+    rated = next(items[0]["rated_at"] for provider, feature, items in calls if feature == "ratings")
+    assert rated.startswith("2020-01-05") is not saved
+
+
+def test_saved_records_match_the_same_title_and_type_only(monkeypatch) -> None:
+    rows = {"a": {"type": "movie", "ids": {"tmdb": "605"}}, "b": {"type": "episode", "season": 1, "episode": 1, "ids": {"tmdb": "9"}, "show_ids": {"tmdb": "1396"}}}
+    monkeypatch.setattr("api.editorAPI._load_state_items", lambda *a: rows)
+    found = lambda kind, tmdb: manualAPI._has_saved_record("history", "SIMKL", "default", {"type": kind, "ids": {"tmdb": tmdb}})
+    assert [found("movie", 605), found("show", 605), found("show", 1396), found("movie", 1396), found("movie", 9)] == [True, False, True, False, False]
+
+
+@pytest.mark.parametrize("provider,media_type,takes_date", [
+    ("PLEX", "movie", False), ("PLEX", "show", False), ("STREMIO", "movie", True), ("STREMIO", "show", False), ("ANILIST", "movie", True),
+    ("ANILIST", "show", False), ("MYANIMELIST", "movie", False), ("KITSU", "show", False), ("JELLYFIN", "movie", True), ("TRAKT", "show", True),
+])
+def test_adapters_tell_whether_a_watch_can_have_a_date(provider, media_type, takes_date) -> None:
+    ops = load_sync_ops(provider)
+    assert watch_date_write(ops, media_type) is takes_date
+    assert watch_date_write(ops, "episode" if media_type == "show" else media_type) is takes_date
+
+
+def test_provider_limits_come_from_the_adapters() -> None:
+    from api.editorAPI import _feature_write_blocked
+
+    def declared(check):
+        return {provider for provider in sync_provider_names(upper=True) if check(load_sync_ops(provider))}
+
+    assert declared(lambda ops: adapter_flag(ops, "anime_only")) == {"ANILIST", "MYANIMELIST", "KITSU"}
+    assert declared(lambda ops: _feature_write_blocked(ops, "collection", "") == "read_only") == {"PLEX", "EMBY", "JELLYFIN", "KODI", "SILO", "TOFA"}
+    assert declared(lambda ops: feature_flag(ops, "history", "episode_list")) == {"SIMKL"}
+    assert declared(lambda ops: adapter_flag(ops, "library_presence")) == {"PLEX", "EMBY", "JELLYFIN", "KODI", "SILO", "TOFA"}
+
+
+@pytest.mark.parametrize("provider", ["SCROB", "PLEX", "JELLYFIN", "EMBY"])
+def test_some_accounts_take_episodes_but_never_a_whole_show(provider) -> None:
+    from api.editorAPI import _feature_write_blocked
+
+    ops = load_sync_ops(provider)
+    assert _feature_write_blocked(ops, "history", "show") == "type_not_supported"
+    assert not _feature_write_blocked(ops, "history", "episode")
+
+
+def test_adapter_quirks_are_declared_where_the_window_reads_them() -> None:
+    assert feature_flag(load_sync_ops("SIMKL"), "ratings", "marks_watched_movie")
+    assert not feature_flag(load_sync_ops("TRAKT"), "ratings", "marks_watched_movie")
+    flags = {"SIMKL": ("watchlist", "excludes_watched"), "MOVIEPARADISE": ("watchlist", "excludes_watched"), "ANILIST": ("watchlist", "excludes_watched"),
+             "MYANIMELIST": ("watchlist", "excludes_watched"), "KITSU": ("watchlist", "excludes_watched"), "MDBLIST": ("history", "keeps_plays_on_remove")}
+    for provider, (feature, name) in flags.items():
+        assert feature_flag(load_sync_ops(provider), feature, name)
+        assert not feature_flag(load_sync_ops("TRAKT"), feature, name)
+    assert feature_flag(load_sync_ops("SIMKL"), "history", "first_watch_wipes_movie")
 
 
 def test_manual_episodes_are_cleaned_sorted_and_unique() -> None:
@@ -203,6 +279,48 @@ def test_quick_add_targets_use_the_custom_account_name(monkeypatch) -> None:
     assert rows["default"]["display"] == "Trakt"
 
 
+@pytest.mark.parametrize("ids,offered", [({"mal": "50265"}, True), ({"tmdb": "120089"}, False)])
+def test_quick_add_offers_show_ratings_only_where_the_show_has_a_native_id(monkeypatch, ids, offered) -> None:
+    types = {"movies": True, "shows": True, "episodes": True}
+    _rules(monkeypatch, anime=True, caps={"anime_only": True, "native_show_id": "mal", "ratings": {"types": types}, "watchlist": {"types": types},
+                                          "history": {"types": {"movies": True, "shows": False, "episodes": True}}})
+    monkeypatch.setattr(manualAPI, "_anime_show_ids", lambda cfg, tmdb: ids)
+    row = {**ANILIST, "provider": "MYANIMELIST", "ratings_enabled": True, "watchlist_enabled": True}
+    show = manualAPI._title_targets({}, [row], None, media_type="show", tmdb_id=120089)[0]
+    assert (show["ratings_enabled"], show["watchlist_enabled"]) == (offered, offered)
+    assert show["history_episodes"]
+    movie = manualAPI._title_targets({}, [row], None, media_type="movie", tmdb_id=635302)[0]
+    assert movie["ratings_enabled"] and movie["watchlist_enabled"]
+
+
+@pytest.mark.parametrize("edges,anime", [([{"source_kind": "show", "target_provider": "anilist", "target_id": "140960"}], True), ([], False)])
+def test_quick_add_knows_an_anime_show_from_its_episode_mapping(monkeypatch, edges, anime) -> None:
+    from cw_platform.anime_mapping import service
+
+    monkeypatch.setattr(service.AnimeMappingService, "ready", lambda self: True)
+    monkeypatch.setattr(service.AnimeMappingService, "enrich_ids", lambda self, ids, **kw: {"ids": dict(ids)})
+    monkeypatch.setattr(service, "query_edges", lambda tag, provider, ident: edges if provider == "tvdb" else [])
+    monkeypatch.setattr(manualAPI, "_manual_external_ids", lambda media_type, tmdb: {"tmdb": tmdb, "tvdb": 405920})
+    assert manualAPI._manual_title_is_anime({}, "show", 120089) is anime
+    assert manualAPI._manual_title_is_anime({}, "movie", 120089) is False
+
+
+def test_quick_add_refuses_future_dates_and_never_sends_one() -> None:
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    day = lambda days: (now + timedelta(days=days)).date().isoformat()
+    assert manualAPI._manual_watched_at({}, "movie", 1, "custom", day(2)) == (None, "invalid_custom_date")
+    for days in (0, 1):
+        stamp, error = manualAPI._manual_watched_at({}, "movie", 1, "custom", day(days))
+        assert not error and datetime.fromisoformat(stamp.replace("Z", "+00:00")) <= datetime.now(timezone.utc)
+    assert manualAPI._manual_watched_at({}, "movie", 1, "custom", "1969-05-05") == ("1969-05-05T12:00:00Z", None)
+    row = {"season": 1, "episode": 1, "air_date": day(5)}
+    assert not manualAPI._manual_episode_date_ok({**row, "date_mode": "custom", "watched_on": day(5)})
+    assert manualAPI._manual_episode_date_ok({**row, "date_mode": "release"})
+    assert manualAPI._manual_episode_date_ok({**row, "date_mode": "custom", "watched_on": "2021-03-04"})
+
+
 def test_quick_add_leaves_out_other_peoples_accounts(monkeypatch) -> None:
     _rules(monkeypatch, linked=True)
     assert manualAPI._title_targets({}, [ROW], None) == []
@@ -236,6 +354,7 @@ def test_quick_add_blocks_read_only_and_unsupported_types_per_feature(monkeypatc
 @pytest.mark.parametrize(("anime", "listed"), [(False, False), (True, True), (None, True)])
 def test_anime_only_providers_stay_unless_the_title_is_known_not_to_be_anime(monkeypatch, anime, listed) -> None:
     _rules(monkeypatch, anime=anime)
+    monkeypatch.setattr(manualAPI, "load_sync_ops", lambda _provider: SimpleNamespace(capabilities=lambda: {"anime_only": True}))
     assert bool(manualAPI._title_targets({}, [ANILIST], None, media_type="movie", tmdb_id=238)) is listed
 
 
@@ -830,3 +949,21 @@ def test_mark_watched_is_sent_in_a_single_attempt_and_the_cleanup_is_not(monkeyp
     monkeypatch.setattr(target, "_cleanup_after_mark", cleanup)
     assert target.mark_watched({"provider": "trakt", "record": {"remote_id": "1"}})["ok"] is True
     assert seen == [("watch", True), ("cleanup", False)]
+
+
+@pytest.mark.parametrize("own", [False, True], ids=["season", "per_episode"])
+def test_release_dates_skip_episodes_that_have_not_aired(calls, own) -> None:
+    from datetime import date, timedelta
+
+    later = (date.today() + timedelta(days=7)).isoformat()
+    mode = {"date_mode": "release"} if own else {}
+    rows = [{"season": 1, "episode": 1, "air_date": "1987-09-28", **mode}, {"season": 1, "episode": 2, "air_date": later, **mode}]
+    payload = {"item": SHOW, "providers": [SIMKL], "actions": {"history": True}, "date_mode": "release", "episode_source": "SIMKL:default"}
+    body = _body(manualAPI.api_manual_watched(payload={**payload, "episodes": rows}))
+    assert body["ok"] is True and body["episodes"] == 1
+    assert body["skipped_unaired"] == [{"season": 1, "episode": 2}]
+    assert [(row["episode"], row["watched_at"]) for row in calls[0][2]] == [(1, "1987-09-28T12:00:00Z")]
+    response = manualAPI.api_manual_watched(payload={**payload, "episodes": rows[1:]})
+    assert response.status_code == 400 and _body(response)["error"] == "episodes_not_aired"
+    assert len(calls) == 1
+

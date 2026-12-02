@@ -175,6 +175,11 @@ def _show_has_anime_entry(release_tag: str, show_ids: Mapping[str, str], cache: 
     return False
 
 
+def show_is_anime(release_tag: str, show_ids: Mapping[str, Any]) -> bool:
+    ids = _clean_id_map(show_ids)
+    return any(_show_has_anime_entry(release_tag, ids, {}, target) for target in ANIME_ONLY_TARGET_KEYS)
+
+
 def _override_reaches_anime_target(release_tag: str, ruled: EpisodeOverride, target: str) -> bool:
     namespace = str(ruled.namespace or "").strip().lower()
     if _anime_target_id(release_tag, namespace, str(ruled.target_id or "").strip(), target):

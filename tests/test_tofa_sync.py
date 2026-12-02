@@ -651,3 +651,54 @@ def test_capture_always_reads_everything_and_keeps_sync_state(server: FakeServer
     assert server.count("GET", "/users/me/state-changes") == 0
     assert server.count("GET", "/media/files") > 0
     assert {p.name: p.read_bytes() for p in tmp_path.glob("tofa_feed_*")} == saved
+
+
+@pytest.mark.parametrize("reader", ["read_titles", "manual"])
+def test_hub_reads_use_the_change_feed_while_captures_read_everything(server: FakeServer, reader: str) -> None:
+    from cw_platform import capture_mode, manual_mode
+    from providers.sync._mod_TOFA import OPS
+
+    server.mark("f-alpha", True, "2024-05-01T20:00:00Z")
+    _adapter().build_index("history")
+    server.mark("f-beta", True, "2022-02-02T02:02:02Z")
+    cfg = {"tofa": dict(CREDS), "_cw_provider_instance": "default"}
+    with capture_mode.capture("TOFA", "default", "history"):
+        server.calls.clear()
+        assert sorted(OPS.build_index(cfg, feature="history")) == ["tmdb:100", "tmdb:200"]
+        assert server.count("GET", "/users/me/watch-state") == 1
+        server.calls.clear()
+        if reader == "read_titles":
+            rows = OPS.read_titles(cfg, [{"type": "movie", "ids": {"tmdb": "200"}}], feature="history")
+        else:
+            with manual_mode.manual("TOFA"):
+                rows = OPS.build_index(cfg, feature="history")
+    assert sorted(rows) == ["tmdb:100", "tmdb:200"]
+    assert server.count("GET", "/users/me/watch-state") == 0
+    assert server.count("GET", "/users/me/state-changes") == 1
+    assert OPS.read_titles(cfg, [], feature="ratings") is None
+
+
+def test_hub_watchlist_reads_use_the_change_feed_too(server: FakeServer) -> None:
+    from cw_platform import capture_mode
+    from providers.sync._mod_TOFA import OPS
+
+    cfg = {"tofa": dict(CREDS), "_cw_provider_instance": "default"}
+    OPS.build_index(cfg, feature="watchlist")
+    with capture_mode.capture("TOFA", "default", "watchlist"):
+        server.calls.clear()
+        full = OPS.build_index(cfg, feature="watchlist")
+        files = server.count("GET", "/media/files")
+        server.calls.clear()
+        rows = OPS.read_titles(cfg, [{"type": "movie", "ids": {"tmdb": "100"}}], feature="watchlist")
+    assert rows == full and files > 0
+    assert server.count("GET", "/media/files") == 0
+
+
+def test_state_files_live_in_the_config_folder(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
+    from providers.sync.tofa import _common
+
+    monkeypatch.setattr(_common, "STATE_DIR", None)
+    monkeypatch.setenv("CONFIG_BASE", str(tmp_path))
+    _common.write_state("feed_watched", "scope", {"cursor": "c1"})
+    assert (tmp_path / ".cw_state" / "tofa_feed_watched.scope.json").is_file()
+    assert _common.read_state("feed_watched", "scope") == {"cursor": "c1"}

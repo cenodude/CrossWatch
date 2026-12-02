@@ -32,6 +32,56 @@ def unknown_date_capabilities(ops: Any) -> dict[str, Any]:
     }
 
 
+def feature_flag(ops: Any, feature: str, name: str) -> bool:
+    try:
+        capabilities = ops.capabilities()
+    except Exception:
+        return False
+    block = capabilities.get(feature) if isinstance(capabilities, Mapping) else None
+    return isinstance(block, Mapping) and block.get(name) is True
+
+
+def watchlist_cleared_by(ops: Any, feature: str, media_type: Any) -> bool:
+    try:
+        capabilities = ops.capabilities()
+    except Exception:
+        return False
+    block = capabilities.get("watchlist") if isinstance(capabilities, Mapping) else None
+    cleared = block.get("cleared_by") if isinstance(block, Mapping) else None
+    types = cleared.get(feature) if isinstance(cleared, Mapping) else None
+    name = "movies" if media_type == "movie" else "shows" if media_type in ("show", "episode") else ""
+    return isinstance(types, Mapping) and types.get(name) is True
+
+
+def adapter_flag(ops: Any, name: str) -> bool:
+    try:
+        capabilities = ops.capabilities()
+    except Exception:
+        return False
+    return isinstance(capabilities, Mapping) and bool(capabilities.get(name))
+
+
+def watch_date_write(ops: Any, media_type: Any) -> bool:
+    try:
+        capabilities = ops.capabilities()
+    except Exception:
+        return True
+    history = capabilities.get("history") if isinstance(capabilities, Mapping) else None
+    dates = history.get("watch_dates") if isinstance(history, Mapping) else None
+    if not isinstance(dates, Mapping):
+        return True
+    return dates.get("movies" if str(media_type or "").strip().lower() == "movie" else "episodes") is not False
+
+
+def observed_watch(ops: Any, item: Mapping[str, Any], now: str) -> dict[str, Any]:
+    if is_unknown_watch(item) or watch_date_write(ops, item.get("type")):
+        return dict(item)
+    if unknown_date_capabilities(ops)["write"]:
+        return unknown_watch(item)
+    out = {key: value for key, value in item.items() if key not in {"_cw_event_key", "last_watched_at", "watchedAt"}}
+    return {**out, "watched_at": now}
+
+
 def is_unknown_watch(item: Mapping[str, Any]) -> bool:
     return (
         item.get("type") in {"movie", "episode"}

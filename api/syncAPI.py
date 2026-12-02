@@ -2746,8 +2746,8 @@ def _cw_state_dir() -> Path:
         from crosswatch import CW_STATE_DIR
         return Path(CW_STATE_DIR)
     except Exception:
-        p = Path('/config/.cw_state')
-        return p if p.exists() else Path('.cw_state')
+        from cw_platform.config_base import state_dir
+        return state_dir()
 
 def _purge_pair_state(pair_id: str, scopes: Sequence[str] = ()) -> dict[str, Any]:
     from cw_platform.status_mapping_store import StatusStore

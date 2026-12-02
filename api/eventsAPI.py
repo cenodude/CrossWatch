@@ -43,7 +43,7 @@ from cw_platform.event_archive import (
     invalidate_calendar as _invalidate_calendar,
     purge as _purge_events,
 )
-from cw_platform.event_archive.groups import run_problem_items as _run_problem_items
+from cw_platform.event_archive.groups import _run_feature_issues, _run_routes, run_problem_items as _run_problem_items
 from cw_platform.event_archive import titles as _titles
 from cw_platform.access_policy import filter_pairs_for_profile, filter_pairs_for_user, pair_refs, request_is_monitor, request_user, user_can_access_instance
 from cw_platform.config_base import load_config
@@ -528,11 +528,54 @@ def events_recent(
     return _ok(_filter_event_payload(cfg, request, _list_groups(visibility=visibility, order=order, limit=limit, offset=offset, domain=domain)))
 
 
+_FEED_FEATURES = frozenset({"watchlist", "history", "ratings", "progress", "collection", "scrobble"})
+_FEED_FEATURE_RUNS = 60
+
+
+def _feature_run_item(group: dict[str, Any], events: list[dict[str, Any]], plans: list[dict[str, Any]], feature: str) -> dict[str, Any]:
+    item = _feed_item(group, events)
+    routes = _run_routes(plans)
+    summary = str(item["summary"])
+    if summary.startswith("Sync run completed with issues"):
+        conn = get_conn()
+        issues = _run_feature_issues(conn, _first_text(group, events, "run_id")) if conn is not None else {}
+        if issues and feature not in issues:
+            item.update(status="completed", severity="success")
+    item.update(feature=feature, summary=f"{item['title']}, {routes} ({feature.title()})" if routes else summary)
+    return item
+
+
+def _feature_runs(
+    cfg: dict[str, Any], request: Request, visibility: str, feature: str, limit: int, profile_filter: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    runs = _list_groups(visibility=visibility, order="newest", limit=_FEED_FEATURE_RUNS, offset=0, domain="sync", operation="run")
+    for group in runs.get("items") or []:
+        if not isinstance(group, dict) or not _event_row_allowed(cfg, request, group):
+            continue
+        events = [
+            event for event in (_group_events(group.get("id"), order="asc", limit=250, offset=0).get("items") or [])
+            if isinstance(event, dict)
+        ]
+        plans = [
+            event for event in events
+            if event.get("event_type") == "plan_created" and str(event.get("feature") or "").strip().lower() == feature
+            and _event_row_allowed(cfg, request, event)
+            and (profile_filter is None or _row_matches_profile_filter(event, profile_filter))
+        ]
+        if plans:
+            out.append(_feature_run_item(group, events, plans, feature))
+        if len(out) >= limit:
+            break
+    return out
+
+
 @router.get("/feed")
 def events_feed(
     limit: int = Query(8, ge=1, le=50),
     visibility: str = Query("all"),
     user_profile: str = Query(""),
+    feature: str = Query("", max_length=20),
     request: Request = cast(Request, None),
 ) -> JSONResponse:
     cfg = load_config() or {}
@@ -542,9 +585,14 @@ def events_feed(
     if scoped and not profile_filter:
         return _ok({"ok": True, "items": [], "total": 0, "limit": limit, "user_profile": profile})
 
+    wanted = feature.strip().lower() if isinstance(feature, str) else ""
+    if wanted in _FEED_FEATURES and wanted != "scrobble":
+        items = _feature_runs(cfg, request, visibility, wanted, limit, profile_filter if scoped else None)
+        return _ok({"ok": True, "items": items, "total": len(items), "limit": limit, **({"user_profile": profile} if scoped else {})})
+
     sample_limit = max(50, min(500, int(limit or 8) * 20))
     rows: list[dict[str, Any]] = []
-    for domain in ("sync", "scrobble", "capture", "backup"):
+    for domain in ("scrobble",) if wanted == "scrobble" else ("sync", "scrobble", "capture", "backup"):
         payload = _list_groups(visibility=visibility, order="newest", limit=sample_limit, offset=0, domain=domain)
         for group in payload.get("items") or []:
             if not isinstance(group, dict):

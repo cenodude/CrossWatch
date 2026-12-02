@@ -714,9 +714,10 @@ def _simkl_settings_post(
 
 
 
-def _load_trakt_last_limit_error(
-    path: str = "/config/.cw_state/trakt_last_limit_error.json",
-) -> dict[str, Any]:
+def _load_trakt_last_limit_error(path: str | None = None) -> dict[str, Any]:
+    from cw_platform.config_base import state_dir
+
+    path = path or str(state_dir() / "trakt_last_limit_error.json")
     try:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)

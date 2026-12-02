@@ -31,7 +31,6 @@
         "noRecord": "{{name}} không có bản ghi {{noun}} cho tựa này",
         "stillReports": "{{name}} vẫn báo cáo tựa này",
         "originalHasRewatches": "{{name}} không thể xóa lượt xem đầu tiên khi còn lượt xem lại. Hãy xóa các lượt xem lại trước.",
-        "noWatchlistRecord": "CrossWatch không có bản ghi danh sách xem cho tựa này trên {{name}}",
         "noResume": "Không có điểm xem tiếp trên {{name}}"
       },
       "keepsOne": "{{name}} chỉ giữ một lượt phát cho mỗi tựa",
@@ -121,7 +120,6 @@
       },
       "slow": "Dịch vụ phản hồi quá chậm",
       "runPairsFirst": "Hãy chạy các cặp đồng bộ trước. CrossWatch chỉ gỡ các bản ghi đã thấy trong một lần đồng bộ",
-      "noWatchlistKey": "Tựa này không có bản ghi danh sách xem để gỡ",
       "dismiss": "Bỏ qua",
       "requestFailedShort": "Yêu cầu thất bại",
       "retry": "Thử lại",
@@ -383,7 +381,9 @@
         "tryAgain": "Thử lại",
         "noAnswer": "Máy chủ không trả lời. Thử lại sẽ kiểm tra những gì đã lưu trước, không có gì bị thêm hai lần.",
         "notVerified": "Không thể kiểm tra những gì đã lưu. Hãy xem các tài khoản của bạn trước khi thêm lại.",
-        "partlyDone": "Chưa lưu được tất cả."
+        "partlyDone": "Chưa lưu được tất cả.",
+        "unairedSkipped_one": "Đã bỏ qua {{count}} tập vì chưa phát sóng.",
+        "unairedSkipped_other": "Đã bỏ qua {{count}} tập vì chưa phát sóng."
       }
     },
     "timeline": {

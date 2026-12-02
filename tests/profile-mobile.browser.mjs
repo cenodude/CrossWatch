@@ -564,8 +564,10 @@ for(const width of [390,980,1440]) test(`Hub Progress keeps provider actions, fi
   await panel.locator('[data-playback-select]').first().uncheck({force:true});
   await clickRecordControl(panel,'[data-playback-filters-toggle]');
   const filters=page.locator('#profile-playback-filters-panel');
-  const bounds=await filters.boundingBox();
-  assert.ok(bounds.x>=0&&bounds.x+bounds.width<=width);
+  for(const row of await filters.locator('.cw-play-filterrow').all()) {
+    const bounds=await row.boundingBox();
+    assert.ok(bounds.x>=0&&bounds.x+bounds.width<=width);
+  }
   const providerRequest=page.waitForResponse(r=>r.url().includes('/api/playback_progress/items?')&&new URL(r.url()).searchParams.get('provider')==='PLEX');
   await page.locator('#profile-playback-provider').selectOption('PLEX:default',{force:true});
   await providerRequest;
@@ -710,7 +712,7 @@ for(const width of [390,1440]) test(`Hub History preserves filters, provider act
 for(const width of [390,1440]) test(`Hub library pages preserve filters, sorting and timelines at ${width}px`,async t=>{
   const {page,state}=await fixture(t,'flat-dark',width,{library:true});
   await page.evaluate(()=>{
-    window.CW.ItemActions={openMenu:args=>window.__providerAction=args.feature};
+    window.CW.ItemActions={canWrite:()=>true,openMenu:args=>window.__providerAction=args.feature,openHistory:args=>window.__providerAction=args.action};
     window.CW.ProfileMediaModal={canOpen:()=>true,open:item=>window.__openedMedia=item};
   });
   for(const key of ['watchlist','ratings','collection']) {
@@ -731,7 +733,7 @@ for(const width of [390,1440]) test(`Hub library pages preserve filters, sorting
     assert.equal(await card.locator('.cw-card-actions').isVisible(),true);
     if(collection) {
       await card.locator('[data-collection-actions]').click();
-      await page.getByRole('menuitem',{name:'Manage providers'}).click();
+      await page.getByRole('menuitem',{name:'Add to other accounts'}).click();
       assert.equal(await page.evaluate(()=>window.__providerAction),'collection');
       assert.equal(await panel.locator('.cw-collection-quality img[alt="4K"]').count(),items.length);
       await openRecordTools(panel);
@@ -750,6 +752,7 @@ for(const width of [390,1440]) test(`Hub library pages preserve filters, sorting
       await clickRecordControl(panel,'[data-timeline-filters-toggle]');
       if(key==='ratings') {
         assert.equal(await panel.locator('[data-timeline-rating="10"]').isDisabled(),true);
+        if(width>760) await panel.locator('[data-timeline-scores]').click();
         const ratingRequest=page.waitForResponse(r=>r.url().includes('/api/profile/ratings?')&&new URL(r.url()).searchParams.get('rating')==='8.5');
         await clickRecordControl(panel,'[data-timeline-rating="8.5"]');
         await ratingRequest;
@@ -1043,8 +1046,9 @@ for(const width of [390,1440]) test(`Hub card actions and provider overflow rema
     await card.evaluate(el=>el.style.width='');
     await more.waitFor();
   }
-  await card.locator('[data-ia-cover]').click();
-  assert.equal(await page.evaluate(()=>window.__providerAction),null);
+  await card.locator('button.cw-card-actions').click();
+  assert.equal(await page.getByRole('menuitem',{name:'View media details'}).count(),1);
+  await page.keyboard.press('Escape');
   if(width<=760) await page.locator('[data-profile-tab="playback"]').click();
   else await page.locator('[data-profile-tab="playback"]').click();
   const progress=page.locator('#profile-panel-playback [data-playback-menu]').first();
@@ -1650,7 +1654,7 @@ for (const width of [390,1440]) test(`Hub scrobble cleanup deletes only selected
   await confirmNext(() => page.getByRole('button',{name:'Delete selected scrobble log entries',exact:true}).click());
   await page.waitForFunction(()=>!document.querySelector('#profile-history-list .cw-hist-card'));
   assert.deepEqual(new Set(deletes.at(-1).ids),new Set(['event-1','event-2']));
-  assert.equal(state.queries.some(query=>query.path.startsWith('/api/editor/')),false);
+  assert.equal(state.queries.some(query=>query.path.startsWith('/api/editor/')&&query.path!=='/api/editor/origin/accounts'),false);
   await page.locator('[data-profile-tab="ratings"]').click();
   await page.locator('[data-profile-tab="history"]').click();
   await page.waitForTimeout(100);
