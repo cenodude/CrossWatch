@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1720 120" preserveAspectRatio="none">
+  <defs>
+    <filter id="soft" x="-60%" y="-200%" width="220%" height="500%"><feGaussianBlur stdDeviation="46 15"/></filter>
+    <filter id="edge" x="-20%" y="-100%" width="140%" height="300%"><feGaussianBlur stdDeviation="9 4"/></filter>
+    <linearGradient id="fill" x1="1060" x2="1500" y1="0" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity=".46"/>
+      <stop offset=".3" stop-color="#fff" stop-opacity=".34"/>
+      <stop offset=".62" stop-color="#fff" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="line" x1="1060" x2="1460" y1="0" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity=".78"/>
+      <stop offset=".35" stop-color="#fff" stop-opacity=".58"/>
+      <stop offset=".7" stop-color="#fff" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="start" x1="225" x2="400" y1="0" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".45" stop-color="#fff" stop-opacity=".3"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".46"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="1215" cy="106" rx="165" ry="30" fill="#fff" fill-opacity=".3" filter="url(#soft)"/>
+  <ellipse cx="1060" cy="122" rx="120" ry="12" fill="#fff" fill-opacity=".34" filter="url(#soft)"/>
+  <ellipse cx="430" cy="118" rx="170" ry="20" fill="#fff" fill-opacity=".26" filter="url(#soft)"/>
+  <path d="M1070 121C1150 99 1215 82 1300 82C1375 82 1440 98 1510 121Z" fill="url(#fill)"/>
+  <path d="M1070 121C1150 99 1215 82 1300 82C1375 82 1440 98 1510 121" fill="none" stroke="url(#line)" stroke-width="5" filter="url(#edge)"/>
+  <path d="M1070 121C1150 99 1215 82 1300 82C1375 82 1440 98 1510 121" fill="none" stroke="url(#line)" stroke-width="1.3" vector-effect="non-scaling-stroke"/>
+  <path d="M225 106C285 107 340 113 395 121" fill="none" stroke="url(#start)" stroke-width="1.2" vector-effect="non-scaling-stroke"/>
+</svg>

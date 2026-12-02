@@ -192,6 +192,7 @@
       const result = row.result || {};
       if (row.error) return { ok: false, error: T("library.actions.err.removalFailed", {name}) };
       if (Number(result.removed) > 0) return { ok: true };
+      if (result.reason === "original_has_rewatches") return { ok: false, error: T("library.actions.err.originalHasRewatches", {name}) };
       if (Number(result.unresolved) > 0) return { ok: false, error: T("library.actions.err.stillReports", {name}) };
       if (Number(result.skipped) > 0) return { ok: true, note: "already gone" };
       return { ok: false, error: T("library.actions.err.removalNotConfirmed", {name}) };
@@ -344,7 +345,7 @@
       mark(job, task, result.ok ? "ok" : "fail", result.error || "");
       if (done < total && toast.current === id) progress();
     }));
-    const names = (rows) => listNames(rows.map((row) => row.task.name));
+    const names = (rows) => listNames([...new Set(rows.map((row) => row.task.name))]);
     let text;
     if (!failed.length) text = job.done(ok.map((row) => row.task));
     else if (!ok.length) text = failed.length === 1 ? failed[0].result.error : T("library.actions.failedOn", {names: names(failed)});
@@ -371,17 +372,24 @@
     return { ok, failed };
   }
 
-  const count = (tasks, single) => (tasks.length === 1 ? tasks[0].name : single(tasks.length));
+  const count = (tasks, single) => {
+    const accounts = new Set(tasks.map((task) => refKey(task.ref)));
+    return accounts.size === 1 ? tasks[0].name : single(accounts.size);
+  };
 
-  function clearsAllPlays(play, ref, target) {
+  function singlePlayKey(play, ref, target) {
     const entry = (play?.present || []).find((row) => refKey(row) === refKey(ref));
-    return !(entry?.event && target?.rewatch_read && target?.rewatch_write);
+    if (!entry?.key || !target?.rewatch_read || !target?.rewatch_write) return "";
+    if (entry.event) return entry.key;
+    return Number(entry.epoch) > 0 && !target.first_watch_wipes ? `${entry.key}@${Number(entry.epoch)}` : "";
   }
 
+  const clearsAllPlays = (play, ref, target) => !singlePlayKey(play, ref, target);
+
   function playItem(base, play, ref, target) {
-    const entry = (play?.present || []).find((row) => refKey(row) === refKey(ref));
+    const single = singlePlayKey(play, ref, target);
     const merged = { ...base, ...identity(play) };
-    if (entry?.event && target?.rewatch_read && target?.rewatch_write) return { ...merged, key: entry.key };
+    if (single) return { ...merged, key: single };
     const { key, ...rest } = merged;
     return rest;
   }
@@ -396,7 +404,23 @@
       tasks,
       working: T("library.actions.job.removingFrom", {target: count(tasks, (n) => T("library.actions.count.provider", {count: n}))}),
       done: (okTasks) => T("library.actions.job.removedFrom", {target: count(okTasks, (n) => T("library.actions.count.provider", {count: n}))}),
+      undo: FEATURES[feature]?.undo ? (okTasks) => restoreJob({ feature, item, onChanged }, (entries || []).filter((entry, index) => okTasks.includes(tasks[index]))) : null,
     });
+  }
+
+  function restoreJob({ feature, item, onChanged }, entries) {
+    const kept = feature === "ratings" ? entries.filter((entry) => entry.rating != null) : entries;
+    if (!kept.length) return null;
+    const tasks = kept.map((entry) => addTask(feature, entry.ref, entry.item, entry.name, feature === "ratings" ? { fields: { rating: entry.rating } } : {}));
+    return {
+      feature,
+      item,
+      scope: () => [],
+      onChanged,
+      tasks,
+      working: T(`library.actions.job.${feature === "ratings" ? "ratingOn" : "addingTo"}`, {target: count(tasks, (n) => T("library.actions.count.provider", {count: n}))}),
+      done: (okTasks) => T(`library.actions.job.${feature === "ratings" ? "ratedOn" : "addedTo"}`, {target: count(okTasks, (n) => T("library.actions.count.provider", {count: n}))}),
+    };
   }
 
   function addJob(ctx, refs, list, options = {}) {
@@ -711,6 +735,10 @@
 
     function whenHtml() {
       if (ctx.feature !== "history") return "";
+      if (ctx.focus && list.find((row) => refKey(row) === refKey(ctx.focus))?.dated_write === false) {
+        when = "now";
+        return `<p class="cw-ia-note">${TH("library.actions.noDates")}</p>`;
+      }
       const options = [...(ctx.epoch ? [["copy", T("library.actions.sameDate"), T("library.actions.sameDateHint", {date: fmtDate(ctx.epoch)})]] : []), ["now", T("library.actions.now"), T("library.actions.watchedNow")],
         ...(ctx.releaseDate ? [["release", T("library.actions.release"), T("library.actions.onReleaseDate", {date: ctx.releaseDate})]] : []), ["custom", T("library.actions.pickDate"), T("library.actions.pickWatchDate")]];
       const segs = options.map(([value, label, title]) => `<button type="button" role="radio" aria-checked="${when === value}" class="cw-ia-seg${when === value ? " is-on" : ""}" data-ia-act="when" data-ia-when="${value}" title="${esc(title)}">${esc(label)}</button>`).join("");
@@ -975,7 +1003,7 @@
     async function open(options) {
       if (!canWrite()) return false;
       ensure();
-      if (options.feature === "ratings" && options.mode !== "everything" && !options.focus && openQuickAdd({ ...options, mode: "rate" })) {
+      if (options.mode !== "everything" && !options.focus && openWhole(options)) {
         close(false);
         return true;
       }
@@ -1030,22 +1058,43 @@
     return { open, close };
   })();
 
+  function openWhole(options) {
+    const chosen = options.add ? { pickAccounts: true } : { itemAccounts: options.refs?.present || [] };
+    if (options.feature === "ratings") return openQuickAdd({ ...options, ...chosen, mode: "rate" });
+    if (!["history", "watchlist", "collection"].includes(options.feature)) return false;
+    const missing = options.refs?.missing || [];
+    const add = !!options.add || missing.length > 0;
+    return openQuickAdd({ ...options, ...chosen, mode: "", action: options.feature, ...(options.feature === "history" && !add ? { start: "details" } : {}), direct: add, accounts: options.add ? [] : missing, sameEpoch: add && options.feature === "history" ? options.epoch : 0 });
+  }
+
   function openQuickAdd(options = {}) {
     if (!canWrite() || typeof window.openManualWatchedModal !== "function") return false;
     const item = identity(options.item);
     const rate = options.mode === "rate";
+    const remove = options.mode === "remove";
+    const accounts = (options.accounts || []).map(cleanRef);
+    const itemAccounts = (options.itemAccounts || []).map(cleanRef);
+    const sameEpoch = Number(options.sameEpoch) || 0;
     const type = String(item.type || "movie");
     const child = type === "episode" || type === "season";
     const tmdb = String((child ? item.show_ids?.tmdb : item.ids?.tmdb) || options.item?.tmdb || "");
     if (!tmdb) return false;
     const rating = Number(options.rating);
     void window.openManualWatchedModal({
-      mode: rate ? "rate" : "manage",
+      mode: rate ? "rate" : remove ? "remove" : "manage",
       action: rate ? "rating" : options.action || "history",
       item: { tmdb, type: type === "movie" ? "movie" : "show", title: item.title || options.item?.title || "", year: item.year || options.item?.year || "" },
       ...(child ? { season: Number(options.item.season) } : {}),
       ...(type === "episode" ? { episode: Number(options.item.episode) } : {}),
       ...(rate && options.rating != null && Number.isFinite(rating) ? { rating } : {}),
+      ...(remove && options.removeKind ? { removeKind: options.removeKind } : {}),
+      ...(remove && Number(options.removeEpoch) > 0 ? { removeEpoch: Number(options.removeEpoch) } : {}),
+      ...(options.direct || options.start ? { direct: true } : {}),
+      ...(options.start ? { start: options.start } : {}),
+      ...(accounts.length ? { accounts } : {}),
+      ...(!accounts.length && !remove && itemAccounts.length ? { itemAccounts } : {}),
+      ...(options.pickAccounts ? { pickAccounts: true } : {}),
+      ...(options.direct && sameEpoch ? { sameEpoch } : {}),
       onSaved: options.onChanged,
     });
     return true;

@@ -4,6 +4,36 @@
 
 
   let OPEN = null;
+  const live = new Set();
+  let pruneTimer = 0;
+
+  function prune() {
+    pruneTimer = 0;
+    for (const wrap of live) {
+      if (wrap.isConnected) continue;
+      if (OPEN?.wrap === wrap) closeAll(null);
+      wrap.__cwMenu?.remove();
+      live.delete(wrap);
+    }
+  }
+
+  function track(wrap) {
+    live.add(wrap);
+    if (!pruneTimer) pruneTimer = setTimeout(prune, 0);
+  }
+
+  function bindReposition() {
+    if (window[KEY]?.repositionBound) return;
+    window[KEY] = window[KEY] || {};
+    window[KEY].repositionBound = true;
+    const reposition = () => {
+      if (OPEN) positionMenu(OPEN.wrap, OPEN.btn, OPEN.menu);
+    };
+    window.addEventListener("resize", reposition);
+    window.visualViewport?.addEventListener("resize", reposition);
+    window.visualViewport?.addEventListener("scroll", reposition);
+    window.addEventListener("scroll", reposition, true);
+  }
 
   function closeAll(except) {
     if (OPEN && OPEN !== except) {
@@ -302,6 +332,7 @@
   function enhance(select, cfg = {}) {
     if (!select || select.tagName !== "SELECT") return select;
     bindAway();
+    bindReposition();
     select.__cwIconSelectCfg = cfg;
 
     let wrap = select.nextElementSibling;
@@ -317,6 +348,7 @@
       wrap.__cwMenu = menu;
       select.classList.add("cw-icon-select-native");
       select.insertAdjacentElement("afterend", wrap);
+      track(wrap);
     } else if (!wrap.__cwMenu) {
       const menu = d.createElement("div");
       menu.className = "cw-icon-select-menu hidden";
@@ -350,6 +382,7 @@
         wrap.classList.toggle("is-open", open);
         btn.setAttribute("aria-expanded", String(open));
         if (open) {
+          live.add(wrap);
           (select.closest('dialog') || d.body).appendChild(menu);
           positionMenu(wrap, btn, menu);
         }
@@ -383,18 +416,6 @@
         attributeFilter: ["disabled", "label", "value", "selected"],
       });
       select.__cwOptionsObserver = obs;
-    }
-    if (!wrap.dataset.cwPosBound) {
-      wrap.dataset.cwPosBound = "1";
-      const reposition = () => {
-        if (OPEN?.wrap === wrap) positionMenu(wrap, btn, menu);
-      };
-      window.addEventListener("resize", reposition);
-      window.visualViewport?.addEventListener("resize", reposition);
-      window.visualViewport?.addEventListener("scroll", reposition);
-      window.addEventListener("scroll", () => {
-        if (OPEN?.wrap === wrap) positionMenu(wrap, btn, menu);
-      }, true);
     }
     return wrap;
   }

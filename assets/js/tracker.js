@@ -25,9 +25,9 @@
     { id: "cleanup", label: T("tracker.views.cleanUp"), icon: "health_and_safety" },
   ];
   const MEDIA = [
-    { id: "", label: T("profile.types.all"), icon: "" },
+    { id: "", label: T("profile.types.all"), icon: "apps" },
     { id: "movie", label: T("common.media.movies"), icon: "movie" },
-    { id: "show", label: "TV", icon: "tv" },
+    { id: "show", label: T("common.media.shows"), icon: "tv" },
   ];
   const HEALTH = [
     { id: "attention", label: T("tracker.health.needAttention"), icon: "report" },
@@ -254,7 +254,11 @@
 
   function expireView() {
     const age = Date.now() - state.viewSelectedAt;
-    if (Number.isFinite(state.viewSelectedAt) && state.viewSelectedAt > 0 && age >= 0 && age < 60 * 60 * 1000) return false;
+    if (Number.isFinite(state.viewSelectedAt) && state.viewSelectedAt > 0) {
+      if (!state.monthlyReview || (age >= 0 && age < 60 * 60 * 1000)) return false;
+      state.monthlyReview = false;
+      return true;
+    }
     state.view = 'overview';
     state.monthlyReview = false;
     state.viewSelectedAt = 0;
@@ -602,7 +606,25 @@
     return `<div class="trk-navigation cw-page-navigation"><nav class="trk-tabs" role="tablist" aria-label="${TH("tracker.tabs.label")}">${renderTabs()}</nav><details class="trk-others trk-nav-menu${state.view === "cleanup" ? " is-active" : ""}"><summary aria-label="${TH("tracker.tabs.more")}" class="trk-tab${state.view === "cleanup" ? " active" : ""}">${symbol("more_horiz")}<span>${TH("dashboard.mobile.more")}</span>${attention ? `<small aria-label="${esc(plural(attention, "record needs", "records need"))} attention">${esc(num(attention))}</small>` : ""}${symbol("expand_more")}</summary><div class="trk-others-menu cw-page-panel"><div class="trk-overflow" hidden>${overflow}</div>${state.trackerOptions?.month_review !== false ? `<button type="button" class="cw-btn" data-trk-month-open>${symbol("auto_awesome")}<span>${TH("tracker.month.open")}</span></button>` : ""}${state.trackerOptions?.wrapped !== false ? `<button type="button" class="cw-btn" data-trk-wrapped-open>${symbol("celebration")}<span>${TH("tracker.wrapped.open")}</span></button>` : ""}${state.trackerOptions?.automatic_status !== false ? `<button type="button" class="cw-btn" data-trk-action="automation">${symbol("autorenew")}<span>${TH("tracker.automation.title")}</span></button>` : ""}<button type="button" class="cw-btn" data-trk-view="cleanup"${state.view === "cleanup" ? ' aria-current="page"' : ""}>${symbol("health_and_safety")}<span>${TH("tracker.views.cleanUp")}</span>${attention ? `<small>${esc(num(attention))}</small>` : ""}</button></div></details></div>`;
   }
 
+  const FILTER_ICONS = { "history-group": "stacks", "note-status": "flag", "note-tag": "sell", sort: "sort", "clean-feature": "lists" };
+  const SORT_ICONS = { recent: "schedule", oldest: "history", title: "sort_by_alpha" };
+
+  function fitFilters() {
+    const fields = state.root?.querySelector('[data-trk-slot="controls"] .trk-filter-fields');
+    if (!fields) return;
+    fields.querySelectorAll("select[data-trk-input]").forEach((select) => window.CW?.IconSelect?.enhance?.(select, {
+      className: "cw-profile-collection-select",
+      menuClassName: "cw-profile-collection-menu",
+      menuMinWidth: 220,
+      getOptionData: (value, option) => ({ label: option?.textContent?.trim() || "", icons: [{ symbol: (select.dataset.trkInput === "sort" && SORT_ICONS[value]) || FILTER_ICONS[select.dataset.trkInput] || "filter_list" }] }),
+    }));
+    if (!fields.clientWidth) return;
+    fields.classList.remove("is-split");
+    fields.classList.toggle("is-split", state.view === "cleanup" || fields.scrollWidth > fields.clientWidth + 1 || [...fields.querySelectorAll(".cw-icon-select-label")].some((node) => node.scrollWidth > node.clientWidth + 1));
+  }
+
   function fitNavigation() {
+    fitFilters();
     const navigation = state.root?.querySelector(".trk-navigation");
     const controls = state.root?.querySelector('[data-trk-slot="controls"]');
     if (navigation && controls) {
@@ -1064,36 +1086,48 @@
       return `<select class="cw-select trk-clean-list" data-trk-input="clean-feature" aria-label="${TH("tracker.filters.cleanList")}">${lists}</select><div class="trk-clean-health-options" role="group" aria-label="TMDB health">${health}</div>`;
     }
     if (state.view === "titles" || historyView()) return "";
-    let out = `<div class="trk-seg" role="group" aria-label="${TH("tracker.filters.type")}">${MEDIA.map((m) => chip(`data-trk-media="${m.id}"`, m.label, { active: state.media === m.id, iconName: m.icon })).join("")}</div>`;
+    let out = renderTypes("data-trk-media", state.media, TH("tracker.filters.type"));
     if (timelineOn() && state.month) {
       out += `<button type="button" class="cw-filter-chip active" data-trk-action="month-clear" title="${TH("tracker.filters.backToLatest")}">${symbol("event", "cw-type-icon")}<span>${esc(monthName(state.month))} and older</span>${symbol("close", "cw-type-icon")}</button>`;
     }
     return out;
   }
 
-  function renderExtraFilters() {
-    const type = historyView() ? `<div class="trk-filter-type"><span>${TH("tracker.filters.type")}</span><div class="trk-seg" role="group" aria-label="${TH("tracker.filters.historyType")}">${[["", T("tracker.ui.all"), ""], ["movie", T("tracker.ui.movies"), "movie"], ["show", T("tracker.ui.shows"), "tv"]].map(([id, label, glyph]) => chip(`data-trk-history-media="${id}"`, label, {active:state.historyMedia === id, iconName:glyph})).join("")}</div></div><label class="trk-status-filter"><span>${TH("tracker.filters.groupBy")}</span><select class="cw-select" data-trk-input="history-group" aria-label="${TH("tracker.filters.groupHistory")}"><option value="watch"${!groupedHistory() ? " selected" : ""}>${TH("tracker.filters.groupWatch")}</option><option value="title"${groupedHistory() ? " selected" : ""}>${TH("tracker.filters.groupTitle")}</option></select></label>` : "";
-    const dropped = state.view === "shows" ? `<label class="trk-filter-check"><input type="checkbox" class="cw-checkbox" data-trk-input="hide-dropped"${state.hideDropped ? " checked" : ""}><span>${TH("tracker.filters.hideDropped")}</span></label>` : "";
-    const labels = `<label class="trk-filter-check"><input type="checkbox" class="cw-checkbox" data-trk-input="status-labels"${state.showStatusLabels !== false ? " checked" : ""}><span>${TH("tracker.filters.statusLabels")}</span></label>`;
-    const sort = ["shows", "cleanup", "titles"].includes(state.view) ? "" : `<label class="trk-status-filter"><span>${TH("common.labels.sort")}</span><select class="cw-select" data-trk-input="sort" aria-label="${TH("tracker.filters.sortResults")}">${[["recent",T("tracker.ui.newest")],["oldest",T("tracker.ui.oldest")],["title","Title A-Z"]].map(([value,label]) => `<option value="${value}"${state.sort === value ? " selected" : ""}>${label}</option>`).join("")}</select></label>`;
-    const options = renderFilters();
-    return `<div id="trk-extra-filters" class="trk-extra-filters"${state.filtersOpen ? "" : " hidden"} role="group" aria-label="${TH("common.labels.filters")}"><div class="trk-filter-fields">${type}${options ? `<div class="trk-filter-options">${options}</div>` : ""}${renderNoteFilters()}${sort}</div><div class="trk-filter-footer"><div class="trk-filter-checks">${state.view === "history" ? `<label class="trk-filter-check"><input type="checkbox" class="cw-checkbox" data-trk-input="duplicates"${state.duplicates ? " checked" : ""}><span>${TH("tracker.filters.duplicates")}</span></label>` : ""}${dropped}${labels}</div><button type="button" class="cw-btn" data-trk-action="filters-clear">${TH("tracker.filters.clear")}</button></div>${state.view === "history" && state.duplicates ? `<small>${TH("tracker.filters.duplicatesHint")}</small>` : ""}</div>`;
+  function renderTypes(attribute, current, label) {
+    const counts = state.typeCounts?.[listFeature()];
+    const amount = (id) => (id ? Number(counts?.[id]) || 0 : (Number(counts?.movie) || 0) + (Number(counts?.show) || 0));
+    const shown = MEDIA.filter((m) => !m.id || !counts || amount(m.id) > 0 || current === m.id);
+    if (shown.length < 2) return "";
+    return `<div class="trk-filter-type"><span>${TH("tracker.filters.type")}</span><div class="trk-seg" role="group" aria-label="${label}">${shown.map((m) => chip(`${attribute}="${m.id}"`, m.label, { active: current === m.id, iconName: m.icon, count: groupedHistory() ? 0 : amount(m.id) })).join("")}</div></div>`;
   }
 
-  function renderControls() {
-    if (state.view === "overview") return renderNavigation();
-    const placeholder = state.view === "shows" ? T("tracker.search.shows") : state.view === "titles" ? T("tracker.search.titles") : T("tracker.search.default");
-    const count = Number(state.view === "history" && !!state.duplicates) + Number(!!state.noteStatus) + Number(!!state.noteTag)
+  function filterCount() {
+    return Number(state.view === "history" && !!state.duplicates) + Number(!!state.noteStatus) + Number(!!state.noteTag)
       + Number(state.sort !== "recent" && !["shows", "cleanup", "titles"].includes(state.view))
       + Number(!historyView() && !["titles", "cleanup"].includes(state.view) && !!state.media)
       + Number(state.view === "shows" && state.hideDropped) + Number(timelineOn() && !!state.month)
       + Number(state.view === "cleanup" && !!state.healthFilter)
       + Number(historyView() && !!state.historyMedia) + Number(groupedHistory()) + Number(state.showStatusLabels === false);
+  }
+
+  function renderExtraFilters() {
+    const type = historyView() ? `${renderTypes("data-trk-history-media", state.historyMedia, TH("tracker.filters.historyType"))}<label class="trk-status-filter"><span>${TH("tracker.filters.groupBy")}</span><select class="cw-select" data-trk-input="history-group" aria-label="${TH("tracker.filters.groupHistory")}"><option value="watch"${!groupedHistory() ? " selected" : ""}>${TH("tracker.filters.groupWatch")}</option><option value="title"${groupedHistory() ? " selected" : ""}>${TH("tracker.filters.groupTitle")}</option></select></label>` : "";
+    const dropped = state.view === "shows" ? `<label class="trk-filter-check"><input type="checkbox" class="cw-checkbox" data-trk-input="hide-dropped"${state.hideDropped ? " checked" : ""}><span>${TH("tracker.filters.hideDropped")}</span></label>` : "";
+    const labels = `<label class="trk-filter-check"><input type="checkbox" class="cw-checkbox" data-trk-input="status-labels"${state.showStatusLabels !== false ? " checked" : ""}><span>${TH("tracker.filters.statusLabels")}</span></label>`;
+    const sort = ["shows", "cleanup", "titles"].includes(state.view) ? "" : `<label class="trk-status-filter"><span>${TH("common.labels.sort")}</span><select class="cw-select" data-trk-input="sort" aria-label="${TH("tracker.filters.sortResults")}">${[["recent",T("tracker.ui.newest")],["oldest",T("tracker.ui.oldest")],["title","Title A-Z"]].map(([value,label]) => `<option value="${value}"${state.sort === value ? " selected" : ""}>${label}</option>`).join("")}</select></label>`;
+    const options = renderFilters();
+    return `<div id="trk-extra-filters" class="trk-extra-filters"${state.filtersOpen ? "" : " hidden"} role="group" aria-label="${TH("common.labels.filters")}"><div class="trk-filter-fields">${type}${!options ? "" : state.view === "cleanup" || (timelineOn() && state.month) ? `<div class="trk-filter-options">${options}</div>` : options}${renderNoteFilters()}${sort}</div><div class="trk-filter-footer"><div class="trk-filter-checks">${state.view === "history" ? `<label class="trk-filter-check"><input type="checkbox" class="cw-checkbox" data-trk-input="duplicates"${state.duplicates ? " checked" : ""}><span>${TH("tracker.filters.duplicates")}</span></label>` : ""}${dropped}${labels}</div><button type="button" class="cw-btn" data-trk-action="filters-clear"${filterCount() ? "" : " disabled"}>${TH("tracker.filters.clear")}</button></div>${state.view === "history" && state.duplicates ? `<small>${TH("tracker.filters.duplicatesHint")}</small>` : ""}</div>`;
+  }
+
+  function renderControls() {
+    if (state.view === "overview") return renderNavigation();
+    const placeholder = state.view === "shows" ? T("tracker.search.shows") : state.view === "titles" ? T("tracker.search.titles") : T("tracker.search.default");
+    const count = filterCount();
     const filterLabel = `${T("tracker.ui.filters")}${count ? ` (${T("tracker.ui.activeN", {n: count})})` : ""}`;
     return `
       ${renderNavigation()}
       <div class="trk-toolbar${state.view === "cleanup" ? " trk-toolbar-cleanup" : ""}">
-        <div class="trk-search-wrap"><input class="cw-input trk-search" data-trk-input="q" value="${esc(state.q)}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}"><button type="button" class="trk-filter-toggle${count || state.filtersOpen ? " active" : ""}" data-trk-action="filters" aria-label="${filterLabel}" title="${filterLabel}" aria-expanded="${state.filtersOpen}" aria-controls="trk-extra-filters">${icon("filter_list")}${count ? `<span>${count}</span>` : ""}</button></div>
+        <div class="trk-search-wrap">${symbol("search", "trk-search-icon")}<input class="cw-input trk-search" data-trk-input="q" value="${esc(state.q)}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}"><button type="button" class="trk-filter-toggle${count || state.filtersOpen ? " active" : ""}" data-trk-action="filters" aria-label="${filterLabel}" title="${filterLabel}" aria-expanded="${state.filtersOpen}" aria-controls="trk-extra-filters">${icon("filter_list")}${count ? `<span>${count}</span>` : ""}</button></div>
         <div class="trk-actions">
           ${state.view === "history" ? `<button type="button" class="cw-filter-chip trk-icon-btn${state.byDay ? " active" : ""}" data-trk-action="by-day" aria-pressed="${state.byDay}" aria-label="${TH("tracker.layout.groupByDay")}" title="${TH("tracker.layout.byDay")}">${symbol("calendar_view_day", "cw-type-icon")}</button>` : ""}
           <div class="cw-type-filter trk-layout" role="group" aria-label="${TH("tracker.layout.label")}">${[['list', 'view_list', T("tracker.layout.list")], ['grid', 'grid_view', T("tracker.layout.grid")], ...(state.view === "collection" ? [['covers', 'photo_library', T("tracker.layout.covers")], ['shelf', 'shelves', T("tracker.layout.shelf")]] : [])].map(([value, glyph, label]) => `<button type="button" class="cw-filter-chip trk-icon-btn${(state.layouts[layoutView()] || "list") === value ? " active" : ""}" data-trk-layout="${value}" aria-pressed="${(state.layouts[layoutView()] || "list") === value}" aria-label="${label} view" title="${label} view">${symbol(glyph, "cw-type-icon")}</button>`).join("")}</div>
@@ -2224,6 +2258,8 @@
     const plays = (state.playsExpanded ? orderedPlays : orderedPlays.slice(0, 3)).map((p) => `<li class="trk-play-row"><span class="trk-play-when">${esc(whenText(p.date))}</span>${data.show ? `<span class="trk-next">${esc(episodeLabel(p))}</span>` : ""}<span class="trk-play-actions"><button type="button" class="trk-icon" data-trk-play-edit="${esc(p.key)}" title="${TH("tracker.detail.changeDate")}" aria-label="${TH("tracker.detail.changeDate")}">${icon("edit_calendar")}</button><button type="button" class="trk-icon is-danger" data-trk-play-delete="${esc(p.key)}" title="${TH("tracker.detail.deletePlay")}" aria-label="${TH("tracker.detail.deletePlay")}">${icon("delete")}</button></span></li>`).join("");
     const morePlays = data.plays.length > 3 ? `<button type="button" class="cw-btn trk-detail-more" data-trk-expand="plays" aria-expanded="${state.playsExpanded}">${state.playsExpanded ? TH("tracker.ui.showLess") : TH("tracker.ui.showMore", {what: plural(data.plays.length - 3, "more play", "more plays")})}</button>` : "";
     const watchedLine = data.plays.length ? T("tracker.detail.watchedLine", { plays: plural(data.plays.length, data.show ? "episode play" : "play", data.show ? "episode plays" : "plays"), time: agoText(orderedPlays[0].date) }) : T("tracker.detail.notWatched");
+    const record = state.ref?.key ? findRecord(state.ref.key, state.ref.feature) || state.items.find((item) => item.key === state.ref.key) : null;
+    const episode = data.show && record ? episodeCode(record) : "";
     return `
       <button type="button" class="cw-btn trk-back-to-titles" data-trk-detail="back">${icon("arrow_back")}<span>${TH("tracker.detail.backToTitles")}</span></button>
       <div class="trk-detail-top">
@@ -2233,6 +2269,7 @@
           <span class="trk-detail-head"><strong class="trk-detail-title">${esc(head.title || "")}</strong>${recordCount(data) ? `<button type="button" class="trk-icon trk-title-edit" data-trk-detail="edit-title" title="${TH("tracker.detail.editTitleHint")}" aria-label="${TH("tracker.detail.editTitleLabel")}">${icon("edit")}</button>` : ""}${card ? `<button type="button" class="trk-icon trk-title-info" data-trk-detail="card" title="${TH("tracker.detail.openDetails")}" aria-label="Open details for ${esc(head.title || "")}">${icon("info")}</button>` : ""}</span>
           ${head.year || rating != null || progress != null ? `<div class="trk-detail-facts">${head.year ? `<span class="trk-detail-sub">${esc(head.year)}</span>` : ""}${rating != null ? `<span class="trk-detail-rating" aria-label="Your rating: ${esc(rating)} out of 10">${symbol("star")}${esc(rating)}/10</span>` : ""}${progressSummary}</div>` : ""}
           <span class="trk-detail-sub">${esc(watchedLine)}</span>
+          ${episode ? `<span class="trk-detail-sub">${esc(episode)}</span>` : ""}
           ${data.note_key ? statusPicker(data.note?.status || "") : ""}
           ${badges ? `<div class="trk-badges">${badges}</div>` : ""}
         </div>
@@ -2528,6 +2565,7 @@
     state.instances = Array.isArray(data.instances) ? data.instances : [];
     state.instance = data.provider_instance || "default";
     state.counts = data.counts || {};
+    state.typeCounts = data.types || {};
     state.health = data.health || {};
     state.effects = data.delete_effects || {};
     state.trackerOptions = data.tracker_options || {};
@@ -5823,7 +5861,7 @@
     if (expireView()) {
       monthlyReviewPage?.close(false);
       wrappedPage?.close(false);
-    }
+    } else if (!state.monthlyReview) monthlyReviewPage?.close(false);
     const {month:reviewMonth, year:reviewYear} = readLink() || {};
     wire(root);
     try {

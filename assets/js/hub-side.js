@@ -1,0 +1,682 @@
+/* assets/js/hub-side.js */
+/* CrossWatch - Hub side block with account overview and title details */
+/* Copyright (c) 2025-2026 CrossWatch / Cenodude */
+(function () {
+  const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
+  const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
+  const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  const icon = (name) => `<span class="material-symbols-rounded" aria-hidden="true">${esc(name)}</span>`;
+  const num = (value) => Number(value || 0).toLocaleString((window.CW?.I18n || window.__cwI18n)?.locale);
+  const PREFS_KEY = "cw.hub.side";
+  const TITLE_TTL_MS = 5 * 60 * 1000;
+  const TITLE_MAX = 40;
+  const DWELL_MS = 150;
+  const PLAY_LIMIT = 4;
+  const SEASON_LIMIT = 3;
+  const SEASON_CACHE_MAX = 40;
+  const CARD_KEYS = ["timelineKey", "playbackKey", "collectionKey"];
+  const CARDS = ["timeline", "playback", "collection"].map((name) => `article[data-${name}-key]`).join(",");
+  const LIVES = [
+    { key: "synced", feature: "history", icon: "history", label: "profile.media.lives.history" },
+    { key: "ratings", feature: "ratings", icon: "star", label: "profile.media.lives.ratings" },
+    { key: "watchlist", feature: "watchlist", icon: "bookmark", label: "profile.media.lives.watchlist" },
+    { key: "collection", feature: "collection", icon: "video_library", label: "profile.media.lives.collection" },
+  ];
+  const wide = window.matchMedia("(min-width:1321px)");
+  const tabs = new Map();
+  const titles = new Map();
+  const selected = new Map();
+  const versions = new Map();
+  const seasonEpisodes = new Map();
+  const state = { open: readOpen(), tab: "", playsOpen: false, seasonsOpen: false, dwell: 0, seq: 0, html: "" };
+  let deps = null;
+  let host = null;
+
+  function readOpen() {
+    try { return JSON.parse(window.localStorage?.getItem(PREFS_KEY) || "{}")?.open !== false; } catch { return true; }
+  }
+
+  function saveOpen() {
+    try { window.localStorage?.setItem(PREFS_KEY, JSON.stringify({ open: state.open })); } catch {}
+  }
+
+  const visible = () => !!host && tabs.has(state.tab) && state.open && wide.matches;
+  const refId = (ref) => `${String(ref?.provider || "").toUpperCase()}:${String(ref?.instance || "default")}`;
+  const cardKey = (card) => CARD_KEYS.map((name) => card?.dataset?.[name]).find(Boolean) || "";
+  const panelOf = (tab = state.tab) => document.getElementById(`profile-panel-${tab}`);
+  const cards = () => [...(panelOf()?.querySelectorAll(CARDS) || [])];
+  const isMovie = (item) => item?.type === "movie";
+  const actions = () => (deps.canWrite() && window.CW?.ItemActions?.canWrite?.() ? window.CW.ItemActions : null);
+  const code = (season, episode) => `S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}`;
+  const titleOf = (pick) => pick.meta?.title || pick.item.title;
+
+  function entryFor(item) {
+    if (!item?.tmdb) return null;
+    const key = `${deps.scope()}|${item.type}:${item.tmdb}`;
+    let entry = titles.get(key);
+    if (entry) titles.delete(key);
+    else entry = { data: null, time: 0, stale: false, pending: null, failed: false, plays: null, progress: null, progressTime: 0 };
+    titles.set(key, entry);
+    while (titles.size > TITLE_MAX) titles.delete(titles.keys().next().value);
+    return entry;
+  }
+
+  const fresh = (entry) => !!entry.data && !entry.stale && Date.now() - entry.time < TITLE_TTL_MS;
+
+  function markStale() {
+    for (const entry of titles.values()) {
+      entry.stale = true;
+      entry.progressTime = 0;
+    }
+  }
+
+  async function fetchJson(url) {
+    try {
+      const res = await fetch(deps.scopeUrl(url), { credentials: "same-origin", cache: "no-store" });
+      const data = await res.json().catch(() => null);
+      return res.ok && data && data.ok !== false ? data : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function readTitle(item, entry) {
+    entry.stale = false;
+    const type = isMovie(item) ? "movie" : "show";
+    const data = await fetchJson(`/api/profile/title?type=${type}&tmdb=${encodeURIComponent(item.tmdb)}`);
+    entry.failed = !data;
+    if (!data) {
+      entry.stale = true;
+      return;
+    }
+    const shared = isMovie(item) && (data.synced?.present || []).length > 1;
+    entry.plays = shared ? await fetchJson(`/api/profile/title/plays?tmdb=${encodeURIComponent(item.tmdb)}`) : null;
+    entry.data = data;
+    entry.time = Date.now();
+  }
+
+  async function loadTitle(item, entry) {
+    if (entry.pending) await entry.pending;
+    if (fresh(entry)) return;
+    entry.pending = readTitle(item, entry).finally(() => { entry.pending = null; });
+    await entry.pending;
+  }
+
+  async function loadProgress(item, entry) {
+    if (document.documentElement.dataset.cwPermPlayback === "off" || Date.now() - entry.progressTime < TITLE_TTL_MS) return;
+    const query = isMovie(item) ? `tmdb=${encodeURIComponent(item.tmdb)}&page=1&page_size=50` : `show_tmdb=${encodeURIComponent(item.tmdb)}&page=1&page_size=250`;
+    entry.progressTime = Date.now();
+    const data = await fetchJson(`/api/playback_progress/items?${query}&progressive=true`);
+    if (!data || data.loading?.length) entry.progressTime = 0;
+    if (!data) return;
+    entry.progress = (Array.isArray(data.items) ? data.items : [])
+      .filter((row) => (String(row?.media_type || "").toLowerCase() === "movie") === isMovie(item))
+      .flatMap((row) => (Array.isArray(row.records) && row.records.length ? row.records : [row]));
+  }
+
+  function current() {
+    const pick = selected.get(state.tab);
+    return pick && pick.scope === deps.scope() ? pick : null;
+  }
+
+  function request(pick) {
+    const entry = entryFor(pick.item);
+    const seq = ++state.seq;
+    clearTimeout(state.dwell);
+    if (!entry) return;
+    const alive = () => seq === state.seq && current() === pick && visible();
+    const run = async () => {
+      if (!alive()) return;
+      const meta = Promise.resolve(window.CW?.Meta?.get?.(pick.item, "detail", { seriesInfo: true })).catch(() => null);
+      void meta.then((value) => {
+        if (value) pick.meta = value;
+        if (value && alive()) render();
+      });
+      await loadTitle(pick.item, entry);
+      if (!alive()) return;
+      render();
+      await loadProgress(pick.item, entry);
+      if (alive()) render();
+    };
+    state.dwell = setTimeout(() => void run(), fresh(entry) ? 0 : DWELL_MS);
+  }
+
+  function titleItem(raw) {
+    const type = raw.type === "movie" ? "movie" : "show";
+    const tmdb = String(raw.tmdb || "");
+    return { type, media_type: type === "movie" ? "movie" : "tv", tmdb, ids: tmdb ? { tmdb } : {}, title: raw.title || "", year: raw.year || "" };
+  }
+
+  function readPick(card) {
+    const key = cardKey(card);
+    const panel = card?.closest(".cw-profile-panel.active");
+    if (!key || !panel || panel !== panelOf()) return null;
+    const raw = deps.posterItem(card.querySelector("[data-profile-poster-key]")?.dataset.profilePosterKey || "");
+    if (!raw) return null;
+    const item = titleItem(raw);
+    return { key, scope: deps.scope(), raw, item, meta: item.tmdb ? window.CW?.Meta?.peek?.(item) || null : null };
+  }
+
+  function pick(node) {
+    if (!visible()) return false;
+    const next = readPick(node?.closest?.(CARDS));
+    if (!next) return false;
+    state.playsOpen = false;
+    state.seasonsOpen = false;
+    selected.set(state.tab, next);
+    mark();
+    render();
+    request(next);
+    return true;
+  }
+
+  function clear() {
+    const key = current()?.key;
+    selected.delete(state.tab);
+    state.seq += 1;
+    clearTimeout(state.dwell);
+    mark();
+    render();
+    cards().find((card) => key && cardKey(card) === key)?.querySelector("[data-profile-poster-key]")?.focus({ preventScroll: true });
+  }
+
+  function mark() {
+    const now = visible() ? current() : null;
+    const key = now?.key || "";
+    deps.selected(now?.raw || null);
+    for (const card of cards()) {
+      const on = !!key && cardKey(card) === key;
+      card.classList.toggle("is-side-selected", on);
+      const button = card.querySelector("[data-profile-poster-key]");
+      if (on) button?.setAttribute("aria-current", "true");
+      else button?.removeAttribute("aria-current");
+    }
+  }
+
+  function listChanged(tab, version = "", source = "") {
+    if (!host) return;
+    const slot = `${deps.scope()}|${tab}|${source}`;
+    if (version) {
+      if (versions.has(slot) && versions.get(slot) !== version) markStale();
+      versions.set(slot, version);
+    }
+    if (tab !== state.tab) return;
+    const now = current();
+    const card = now && cards().find((node) => cardKey(node) === now.key);
+    const next = card ? readPick(card) : null;
+    if (next) now.raw = next.raw;
+    mark();
+    render();
+    if (now && visible() && !fresh(entryFor(now.item) || {})) request(now);
+  }
+
+  function section(title, body, extra = "") {
+    return body ? `<section class="cw-side-section"><h3><span>${esc(title)}</span>${extra}</h3>${body}</section>` : "";
+  }
+
+  function names(refs) {
+    const list = refs.map(deps.accountName);
+    return list.length > 3 ? T("profile.side.namesMore", { names: list.slice(0, 2).join(", "), count: list.length - 2 }) : list.join(", ");
+  }
+
+  function posterHtml(now) {
+    const item = now.item;
+    const kind = isMovie(item) ? "movie" : "tv";
+    const src = item.tmdb
+      ? `/art/tmdb/${kind}/${encodeURIComponent(item.tmdb)}?fallback=2&size=w342${window.CW?.ArtChoice?.param?.(kind, item.tmdb) || ""}`
+      : now.raw.poster_url || "/assets/img/placeholder_poster.svg?v=2";
+    return `<button type="button" class="cw-side-poster" data-side-act="details" data-side-from="poster" title="${TH("profile.cards.viewDetails")}" aria-label="${TH("profile.cards.viewDetails")}"><img src="${esc(src)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'"></button>`;
+  }
+
+  function accounts(data) {
+    const rows = new Map();
+    for (const live of LIVES) {
+      for (const ref of [...(data[live.key]?.present || []), ...(data[live.key]?.missing || [])]) {
+        if (ref?.provider && !rows.has(refId(ref))) rows.set(refId(ref), { provider: String(ref.provider).toUpperCase(), instance: String(ref.instance || "default") });
+      }
+    }
+    return [...rows.values()].sort((a, b) => deps.accountName(a).localeCompare(deps.accountName(b)));
+  }
+
+  function episodeCounts(data) {
+    const counts = new Map();
+    const episodes = data.synced?.episodes || [];
+    for (const row of episodes) for (const ref of row.present || []) counts.set(refId(ref), (counts.get(refId(ref)) || 0) + 1);
+    return { counts, total: episodes.length };
+  }
+
+  const canChange = (now, live) => !!actions() && (isMovie(now.item) || live.key !== "collection");
+
+  function cellState(now, data, ref, live, episodes) {
+    const entry = data[live.key];
+    const found = (entry?.present || []).find((row) => refId(row) === refId(ref));
+    const missing = !found && (entry?.missing || []).some((row) => refId(row) === refId(ref));
+    if (live.key === "synced" && !isMovie(now.item)) {
+      if (!found && !missing) return ["none", ""];
+      const watched = episodes.counts.get(refId(ref)) || 0;
+      const text = episodes.total ? `${num(watched)}/${num(episodes.total)}` : "";
+      return [watched && watched >= episodes.total ? "on" : watched || found ? "part" : "off", text];
+    }
+    if (found) return ["on", found.rating != null ? String(found.rating) : ""];
+    return [missing ? "off" : "none", ""];
+  }
+
+  function cellHtml(now, data, ref, live, episodes) {
+    const [mode, text] = cellState(now, data, ref, live, episodes);
+    if (mode === "none") return `<td class="cw-side-cell is-none"><span aria-hidden="true">–</span></td>`;
+    const label = `${deps.accountName(ref)} · ${T(live.label)}: ${mode === "off" ? T("profile.side.notOn") : text || T("profile.side.on")}`;
+    const change = canChange(now, live);
+    const inner = mode === "off" ? icon(change ? "add" : "remove") : text ? `<b>${esc(text)}</b>` : icon("check");
+    return change
+      ? `<td class="cw-side-cell is-${mode}"><button type="button" data-side-cell="${esc(live.key)}" data-side-ref="${esc(refId(ref))}" title="${esc(label)}" aria-label="${esc(label)}" aria-haspopup="dialog">${inner}</button></td>`
+      : `<td class="cw-side-cell is-${mode}"><span title="${esc(label)}" aria-label="${esc(label)}" role="img">${inner}</span></td>`;
+  }
+
+  function accountTable(now, data, rows) {
+    const shown = LIVES.filter((live) => data[live.key]?.present?.length || data[live.key]?.missing?.length);
+    if (!shown.length) return "";
+    const episodes = episodeCounts(data);
+    const head = shown.map((live) => `<th scope="col"><span title="${TH(live.label)}" aria-label="${TH(live.label)}" role="img">${icon(live.icon)}</span></th>`).join("");
+    const body = rows.map((ref) => `<tr><th scope="row"><span class="cw-side-name">${deps.providerIcon(ref.provider)}<span>${esc(deps.accountName(ref))}</span></span></th>${shown.map((live) => cellHtml(now, data, ref, live, episodes)).join("")}</tr>`).join("");
+    return section(T("profile.side.accounts"), `<table class="cw-side-table"><thead><tr><td></td>${head}</tr></thead><tbody>${body}</tbody></table>`);
+  }
+
+  function differences(now, data) {
+    const rows = [];
+    const add = (symbol, text, label, act) => rows.push({ symbol, text, label, act });
+    const history = data.synced;
+    if (isMovie(now.item)) {
+      if (history?.present?.length && history.missing?.length) add("history", T("profile.side.notWatchedOn", { names: names(history.missing) }), T("profile.side.add"), "diff:synced");
+    } else {
+      const episodes = episodeCounts(data);
+      const behind = [...(history?.present || []), ...(history?.missing || [])].filter((ref) => (episodes.counts.get(refId(ref)) || 0) < episodes.total);
+      if (episodes.total && behind.length) {
+        const text = behind.length === 1
+          ? T("profile.side.episodesOn", { name: deps.accountName(behind[0]), watched: num(episodes.counts.get(refId(behind[0])) || 0), total: num(episodes.total) })
+          : T("profile.side.episodesMissing", { names: names(behind) });
+        add("history", text, T("profile.side.manage"), "manage");
+      }
+    }
+    const ratings = data.ratings;
+    if (ratings?.present?.length && ratings.agree === false) {
+      const scores = ratings.present.filter((ref) => ref.rating != null).map((ref) => `${deps.accountName(ref)} ${ref.rating}`).join(", ");
+      add("star", `${T("profile.records.coverageMismatch")}: ${scores}`, T("profile.side.setScore"), "rate");
+    } else if (ratings?.present?.length && ratings.missing?.length) {
+      add("star", T("profile.side.notRatedOn", { names: names(ratings.missing) }), T("profile.side.add"), "diff:ratings");
+    }
+    const list = data.watchlist;
+    if (list?.present?.length && list.missing?.length) add("bookmark", T("profile.side.notListedOn", { names: names(list.missing) }), T("profile.side.add"), "diff:watchlist");
+    const writable = !!actions();
+    const html = rows.map((row) => `<li class="cw-side-diff">${icon(row.symbol)}<span>${esc(row.text)}</span>${writable ? `<button type="button" class="cw-btn" data-side-act="${esc(row.act)}" data-side-from="diff" aria-haspopup="dialog">${esc(row.label)}</button>` : ""}</li>`).join("");
+    return section(T("profile.side.differences"), html ? `<ul class="cw-side-list">${html}</ul>` : "");
+  }
+
+  const moreButton = (act, open, count) => (count > 0 ? `<button type="button" class="cw-btn cw-side-more" data-side-act="${act}" aria-expanded="${open}">${open ? TH("tracker.ui.showLess") : TH("profile.side.showMore", { count })}</button>` : "");
+
+  function playRemovable(now, data, play) {
+    if (!actions() || !now.item.tmdb || !(Number(play.epoch) > 0)) return false;
+    if (isMovie(now.item)) return (data.synced?.present || []).length > 0;
+    return (data.synced?.episodes || []).some((row) => Number(row.season) === Number(play.season) && Number(row.episode) === Number(play.episode) && (row.present || []).length);
+  }
+
+  function removePlay(now, value) {
+    const [season, episode, epoch] = String(value || "").split(":");
+    const part = season !== "" ? { type: "episode", season: Number(season), episode: Number(episode), show_ids: now.item.ids } : {};
+    actions()?.openHistory({ mode: "remove", removeKind: "history", removeEpoch: Number(epoch), item: { ...actionItem(now, null), ...part }, onChanged: changed });
+  }
+
+  function watchList(now, entry) {
+    const detailed = isMovie(now.item) ? entry.plays?.plays : null;
+    const plays = (detailed?.length ? detailed : entry.data.plays || []).slice(0, 50);
+    const rows = (state.playsOpen ? plays : plays.slice(0, PLAY_LIMIT)).map((play) => {
+      const refs = (play.present || []).map((ref) => `<span title="${esc(deps.accountName(ref))}">${deps.providerIcon(ref.provider)}</span>`).join("");
+      const label = play.season != null && play.episode != null ? code(play.season, play.episode) : "";
+      const episode = label ? `<b>${esc(label)}</b>` : "";
+      const name = label ? T("profile.media.removePlayEpisode", { episode: label }) : T("profile.media.removePlay");
+      const remove = playRemovable(now, entry.data, play) ? `<button type="button" class="cw-side-icon is-danger" data-side-play="${esc(`${play.season ?? ""}:${play.episode ?? ""}:${play.epoch}`)}" title="${TH("profile.media.removePlay")}" aria-label="${esc(name)}" aria-haspopup="dialog">${icon("delete")}</button>` : "";
+      return `<li><span>${esc(Number(play.epoch) > 0 ? deps.dateTime(play.epoch) : T("profile.records.noDate"))}</span>${episode}${refs ? `<span class="cw-side-icons">${refs}</span>` : ""}${remove}</li>`;
+    }).join("");
+    return section(T(isMovie(now.item) ? "tracker.ui.plays" : "tracker.ui.recentPlays"), rows ? `<ul class="cw-side-list cw-side-plays">${rows}</ul>${moreButton("plays", state.playsOpen, plays.length - PLAY_LIMIT)}` : "");
+  }
+
+  function watchedEpisodes(data) {
+    const found = new Map();
+    for (const row of [...(data.synced?.episodes || []), ...(data.scrobble?.episodes || [])]) found.set(`${row.season}:${row.episode}`, row);
+    return [...found.values()];
+  }
+
+  const seasonRows = (now) => (now.meta?.detail?.seasons || []).filter((row) => Number(row?.episode_count) > 0 && Number(row.season) > 0);
+
+  function upNext(now, data) {
+    const list = seasonRows(now).map((row) => [Number(row.season), Number(row.episode_count)]).sort((a, b) => a[0] - b[0]);
+    const order = list.flatMap(([season, size]) => Array.from({ length: size }, (_, index) => ({ season, episode: index + 1 })));
+    const sizes = new Map(list);
+    const watched = watchedEpisodes(data).map((row) => [Number(row.season), Number(row.episode)]).filter(([season]) => season > 0);
+    if (!order.length || watched.some(([season, episode]) => !(episode >= 1 && episode <= (sizes.get(season) || 0)))) return { started: false, rows: [] };
+    const last = order.findLastIndex((row) => watched.some(([season, episode]) => season === row.season && episode === row.episode));
+    return { started: last >= 0, rows: order.slice(last + 1, last + 3) };
+  }
+
+  async function loadSeason(now, season) {
+    const key = `${now.item.tmdb}:${season}`;
+    if (seasonEpisodes.has(key)) return;
+    seasonEpisodes.set(key, null);
+    while (seasonEpisodes.size > SEASON_CACHE_MAX) seasonEpisodes.delete(seasonEpisodes.keys().next().value);
+    const data = await fetchJson(`/api/metadata/tmdb/season?tmdb=${encodeURIComponent(now.item.tmdb)}&season=${encodeURIComponent(season)}`);
+    if (data) seasonEpisodes.set(key, data.episodes || []);
+    else {
+      seasonEpisodes.set(key, []);
+      setTimeout(() => seasonEpisodes.delete(key), TITLE_TTL_MS);
+    }
+    if (visible() && String(current()?.item.tmdb) === String(now.item.tmdb)) render();
+  }
+
+  function airDay(value) {
+    const parts = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ""));
+    return parts ? new Date(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])) : null;
+  }
+
+  function episodeCards(now, data) {
+    if (isMovie(now.item) || !now.item.tmdb) return "";
+    const next = upNext(now, data);
+    const cards = next.rows.map((pos, index) => {
+      const key = `${now.item.tmdb}:${pos.season}`;
+      if (!seasonEpisodes.has(key)) void loadSeason(now, pos.season);
+      const ep = seasonEpisodes.get(key)?.find((row) => Number(row.episode) === pos.episode);
+      if (!ep) return "";
+      const air = airDay(ep.air_date);
+      const future = !!air && air.getTime() > Date.now();
+      const day = air ? air.toLocaleDateString((window.CW?.I18n || window.__cwI18n)?.locale, { year: "numeric", month: "short", day: "numeric" }) : "";
+      const label = TH(index ? "tracker.detail.nextEpisode" : future ? "tracker.detail.upcomingEpisode" : next.started ? "profile.overview.continueWatching" : "tracker.detail.startWatching");
+      const facts = [day ? (future ? T("tracker.detail.airs", { date: day }) : day) : "", Number(ep.runtime) > 0 ? T("tracker.detail.runtime", { count: Number(ep.runtime) }) : ""].filter(Boolean).join(" · ");
+      const art = `/art/tmdb/tv/${encodeURIComponent(now.item.tmdb)}?fallback=2&kind=still&season=${encodeURIComponent(pos.season)}&episode=${encodeURIComponent(pos.episode)}&size=w300`;
+      return `<article class="trk-episode-preview"><strong class="trk-episode-heading">${label}</strong><img class="trk-episode-backdrop" src="${esc(art)}" alt="" loading="lazy" decoding="async"><div class="trk-episode-copy"><strong>${esc(code(pos.season, pos.episode))}${ep.name ? ` · ${esc(ep.name)}` : ""}</strong>${facts ? `<small>${esc(facts)}</small>` : ""}${ep.overview ? `<p>${esc(ep.overview)}</p>` : ""}</div></article>`;
+    }).join("");
+    return cards ? `<div class="trk-episode-previews">${cards}</div>` : "";
+  }
+
+  function seasons(now, data) {
+    if (isMovie(now.item)) return "";
+    const list = seasonRows(now).sort((a, b) => Number(b.season) - Number(a.season));
+    if (!list.length) return "";
+    const sizes = new Map(list.map((row) => [Number(row.season), Number(row.episode_count)]));
+    const counts = new Map();
+    for (const row of watchedEpisodes(data)) {
+      const season = Number(row.season);
+      if (Number(row.episode) >= 1 && Number(row.episode) <= (sizes.get(season) || 0)) counts.set(season, (counts.get(season) || 0) + 1);
+    }
+    const total = [...sizes.values()].reduce((sum, value) => sum + value, 0);
+    const done = [...counts.values()].reduce((sum, value) => sum + value, 0);
+    const pct = Math.round((done / total) * 100);
+    const rows = (state.seasonsOpen ? list : list.slice(0, SEASON_LIMIT)).map((row) => {
+      const watched = counts.get(Number(row.season)) || 0;
+      const width = Math.round((watched / Number(row.episode_count)) * 100);
+      return `<button type="button" class="cw-side-season" data-side-season="${esc(row.season)}"><span>${TH("profile.media.seasonN", { n: String(row.season) })}</span><span class="cw-side-track"><i style="width:${width}%"></i></span><small>${num(watched)}/${num(row.episode_count)}</small>${icon("chevron_right")}</button>`;
+    }).join("");
+    const body = `<span class="cw-side-track is-total" role="progressbar" aria-label="${TH("tracker.detail.watchProgress")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></span>
+      <p class="cw-side-note">${TH("profile.side.episodesWatched", { watched: num(done), total: num(total) })}</p>
+      <div class="cw-side-seasons">${rows}</div>${moreButton("seasons", state.seasonsOpen, list.length - SEASON_LIMIT)}`;
+    return section(T("tracker.detail.watchProgress"), body, `<b>${pct}%</b>`);
+  }
+
+  function resumePoints(now, entry) {
+    const own = Array.isArray(now.raw.records) && now.raw.records.length ? now.raw.records : now.raw.progress_percent != null ? [now.raw] : [];
+    const rows = (entry?.progress || own).filter((row) => row?.provider).slice(0, 8).map((row) => {
+      const pct = Math.round(Math.max(0, Math.min(100, Number(row.progress_percent) || 0)));
+      const episode = row.season != null && row.episode != null ? `<b>${esc(code(row.season, row.episode))}</b>` : "";
+      return `<li>${deps.providerIcon(row.provider)}<span>${esc(deps.accountName({ provider: row.provider, instance: row.instance_id || "default" }))}</span>${episode}<span class="cw-side-track"><i style="width:${pct}%"></i></span><small>${pct}%</small></li>`;
+    }).join("");
+    return section(T("profile.side.resume"), rows ? `<ul class="cw-side-list cw-side-resume">${rows}</ul>` : "");
+  }
+
+  const ownItem = (now) => tabs.get(state.tab)?.item?.(now.key) || null;
+
+  function toolbar(now, data) {
+    if (!actions() || !now.item.tmdb) return "";
+    const button = (act, symbol, label, cls = "") => `<button type="button" class="cw-btn${cls}" data-side-act="${act}" data-side-from="tools" title="${esc(label)}" aria-label="${esc(label)}" aria-haspopup="dialog">${icon(symbol)}</button>`;
+    const removable = LIVES.some((live) => data?.[live.key]?.present?.length);
+    return `<div class="cw-side-actions">${button("watch", "add_circle", T("profile.side.addWatch"), " primary")}${button("rate", data?.ratings?.rating != null ? "star" : "star_outline", T("profile.media.rate"))}${button("watchlist", "bookmark_add", T("profile.side.addWatchlist"))}${isMovie(now.item) ? "" : button("manage", "history", T("profile.media.manageWatches"))}${deps.originRefs(state.tab, ownItem(now)).length ? button("origin", "alt_route", T("editor.table.origin")) : ""}${removable ? button("remove", "delete", T("profile.side.remove"), " danger") : ""}</div>`;
+  }
+
+  function headHtml(now, data) {
+    const item = now.item;
+    const movie = isMovie(item);
+    const runtime = Number(now.meta?.runtime_minutes);
+    const facts = [now.meta?.year || item.year, movie && runtime > 0 ? T("profile.media.minutes", { m: runtime }) : ""].filter(Boolean).join(" · ");
+    const watched = data ? Math.max(Number(data.synced?.count) || 0, (data.plays || []).length) : 0;
+    const last = data ? Math.max(Number(data.synced?.last_epoch) || 0, Number(data.scrobble?.last_epoch) || 0) : 0;
+    const line = watched ? [T(movie ? "profile.nouns.play" : "profile.side.episodePlays", { count: watched }), last ? deps.relTime(last) : ""].filter(Boolean).join(" · ") : data ? T("profile.side.notWatched") : "";
+    const raw = now.raw;
+    const episode = movie || raw.season == null ? "" : raw.episode != null ? code(raw.season, raw.episode) : T("profile.media.seasonN", { n: String(raw.season) });
+    return `<div class="cw-side-title">${posterHtml(now)}
+      <div class="cw-side-copy"><span class="cw-side-kind">${icon(movie ? "movie" : "tv")}${TH(movie ? "common.media.movie" : "common.media.show")}</span><span class="cw-side-head"><h2>${esc(titleOf(now))}</h2>${item.tmdb ? `<button type="button" class="cw-side-icon" data-side-act="details" data-side-from="info" title="${TH("profile.cards.viewDetails")}" aria-label="${TH("profile.cards.viewDetails")}">${icon("info")}</button>` : ""}</span>${facts ? `<span>${esc(facts)}</span>` : ""}${line ? `<span>${esc(line)}</span>` : ""}${episode ? `<span>${esc(episode)}</span>` : ""}</div>
+      <button type="button" class="cw-side-icon" data-side-act="back" title="${TH("profile.side.back")}" aria-label="${TH("profile.side.back")}">${icon("close")}</button>
+    </div>`;
+  }
+
+  function titleHtml(now) {
+    const raw = now.raw;
+    const entry = entryFor(now.item);
+    const data = entry?.data || null;
+    const row = deps.rowHtml(state.tab, raw);
+    const ownRow = row && state.tab !== "playback" && (row.route || !isMovie(now.item) || !data);
+    const rows = data ? accounts(data) : [];
+    const status = !now.item.tmdb ? T("profile.side.noMatch") : data ? "" : T(entry.failed ? "profile.media.syncUnavailable" : "common.status.loading");
+    return `${headHtml(now, data)}${toolbar(now, data)}
+      ${status ? `<p class="cw-side-note" role="status">${esc(status)}</p>` : ""}
+      ${data ? episodeCards(now, data) : ""}
+      ${ownRow ? section(row.route ? T("profile.side.route") : T(raw.episode != null ? "common.media.episode" : raw.season != null ? "common.media.season" : "profile.side.thisItem"), `<div class="cw-side-row">${row.html}</div>`) : ""}
+      ${rows.length > 1 ? accountTable(now, data, rows) + differences(now, data) : ""}
+      ${data ? seasons(now, data) : ""}${resumePoints(now, entry)}${data ? watchList(now, entry) : ""}`;
+  }
+
+  function accountRow(row, model) {
+    const compared = row.missing != null && model.accounts.length > 1;
+    const missing = compared && Number(row.missing) > 0
+      ? `<button type="button" class="cw-side-chip" data-side-filter="missing" data-side-value="${esc(row.missingValue)}" aria-pressed="${!!row.missingActive}" title="${TH("profile.side.missingOn", { name: row.label })}">${TH("profile.side.missingCount", { count: num(row.missing) })}</button>`
+      : compared ? `<span class="cw-side-done" role="img" title="${TH("profile.side.complete")}" aria-label="${TH("profile.side.complete")}">${icon("check")}</span>` : "";
+    return `<li class="cw-side-account"><button type="button" data-side-filter="provider" data-side-value="${esc(row.value)}" aria-pressed="${!!row.active}">${deps.providerIcon(row.provider)}<span>${esc(row.label)}</span>${row.count != null ? `<b>${num(row.count)}</b>` : ""}</button>${missing}</li>`;
+  }
+
+  const feature = () => (visible() ? tabs.get(state.tab)?.feature?.() || "" : "");
+
+  function overviewHtml() {
+    const model = tabs.get(state.tab)?.model?.() || {};
+    const rows = (model.accounts || []).map((row) => accountRow(row, model)).join("");
+    const attention = (model.attention || []).filter((row) => !row.filter || Number(row.count) > 0).map((row) => (row.filter
+      ? `<li><button type="button" class="cw-side-attention" data-side-filter="${esc(row.filter)}" data-side-value="${esc(row.value)}" aria-pressed="${!!row.active}">${icon(row.icon)}<span>${esc(row.label)}</span><b>${num(row.count)}</b></button></li>`
+      : `<li><span class="cw-side-attention">${icon(row.icon)}<span>${esc(row.label)}</span></span></li>`)).join("");
+    const activity = deps.activityHtml(feature());
+    return `<p class="cw-side-hint">${icon("touch_app")}<span>${TH("profile.side.pick")}</span></p>
+      ${section(T("profile.side.accounts"), rows ? `<ul class="cw-side-list">${rows}</ul>` : "")}
+      ${section(T("profile.side.attention"), attention ? `<ul class="cw-side-list">${attention}</ul>` : "")}
+      ${section(T("profile.overview.recentActivity"), activity ? `<div class="cw-side-activity">${activity}</div>` : "")}`;
+  }
+
+  function focusSelector() {
+    const node = document.activeElement;
+    if (!host.contains(node)) return "";
+    return ["side-act", "side-from", "side-cell", "side-ref", "side-season", "side-play", "side-filter", "side-value"]
+      .filter((name) => node.hasAttribute(`data-${name}`))
+      .map((name) => `[data-${name}="${CSS.escape(node.getAttribute(`data-${name}`))}"]`).join("");
+  }
+
+  function render() {
+    if (!host) return;
+    const show = visible();
+    host.hidden = !show;
+    document.body.toggleAttribute("data-hub-side", show);
+    for (const button of document.querySelectorAll("[data-hub-side-toggle]")) {
+      const label = T(state.open ? "profile.side.hide" : "profile.side.show");
+      button.hidden = !wide.matches;
+      button.classList.toggle("active", state.open);
+      button.setAttribute("aria-pressed", String(state.open));
+      button.title = label;
+      button.firstElementChild.textContent = state.open ? "right_panel_close" : "right_panel_open";
+      button.setAttribute("aria-label", label);
+    }
+    if (!show) return;
+    const now = current();
+    const html = now ? titleHtml(now) : overviewHtml();
+    if (html === state.html) return;
+    state.html = html;
+    const focus = focusSelector();
+    host.innerHTML = html;
+    deps.afterRender(host);
+    if (focus) host.querySelector(focus)?.focus({ preventScroll: true });
+  }
+
+  async function changed() {
+    deps.invalidate();
+    markStale();
+    const now = current();
+    if (now) request(now);
+    await tabs.get(state.tab)?.reload?.();
+  }
+
+  function actionItem(now, entry) {
+    const imdb = now.meta?.ids?.imdb || "";
+    const base = { type: now.item.type, title: titleOf(now), year: now.meta?.year || now.item.year || "" };
+    const ids = { ...now.item.ids, ...(imdb ? { imdb } : {}) };
+    const found = entry?.entry;
+    return found ? { ...base, ...found, ids: { ...ids, ...(found.ids || {}) } } : { ...base, ids };
+  }
+
+  function quick(now, options, child = false) {
+    const raw = now.raw;
+    const part = child && !isMovie(now.item) && raw.season != null ? { type: raw.episode != null ? "episode" : "season", season: Number(raw.season), ...(raw.episode != null ? { episode: Number(raw.episode) } : {}), show_ids: now.item.ids } : {};
+    actions()?.openHistory({ item: { ...actionItem(now, null), ...part }, itemAccounts: deps.itemAccounts(state.tab, raw), onChanged: changed, ...options });
+  }
+
+  const openManage = (now) => quick(now, { action: "history", start: "details" });
+
+  function openAdd(now, key, accounts = []) {
+    const entry = entryFor(now.item)?.data?.[key] || {};
+    if (key === "ratings") quick(now, { mode: "rate", rating: entry.rating ?? null, accounts });
+    else quick(now, { action: LIVES.find((row) => row.key === key).feature, direct: true, accounts, sameEpoch: key === "synced" && accounts.length && isMovie(now.item) ? entry.last_epoch : 0 }, key === "synced" && !accounts.length);
+  }
+
+  function openFeature(node, now, key, focus = null) {
+    const live = LIVES.find((row) => row.key === key);
+    const data = entryFor(now.item)?.data;
+    if (!live || !data) return;
+    const history = live.feature === "history";
+    if (history && !isMovie(now.item)) {
+      openManage(now);
+      return;
+    }
+    const entry = data[key] || {};
+    void actions().openMenu({
+      anchor: node,
+      feature: live.feature,
+      item: actionItem(now, entry),
+      refs: { present: entry.present || [], missing: entry.missing || [] },
+      focus,
+      rating: entry.rating ?? null,
+      epoch: history ? Number(entry.last_epoch) || 0 : 0,
+      releaseDate: history ? String(now.meta?.release?.date || now.meta?.detail?.release_date || "").slice(0, 10) || null : null,
+      scope: () => [node.closest(".cw-side-section")],
+      onChanged: changed,
+      openHistory: history ? () => openManage(now) : null,
+    });
+  }
+
+  function runAction(node, act, now) {
+    if (act === "back") clear();
+    else if (act === "details") deps.openDetails(now.raw);
+    else if (act === "plays" || act === "seasons") {
+      state[`${act}Open`] = !state[`${act}Open`];
+      render();
+    } else if (!actions()) return;
+    else if (act.startsWith("diff:")) openAdd(now, act.slice(5), entryFor(now.item)?.data?.[act.slice(5)]?.missing || []);
+    else if (act === "rate") openAdd(now, "ratings");
+    else if (act === "manage") openManage(now);
+    else if (act === "origin") deps.openOrigin(state.tab, ownItem(now), node);
+    else if (act === "remove") quick(now, { mode: "remove", removeKind: { ratings: "rating", watchlist: "watchlist", collection: "collection" }[state.tab] || "history" });
+    else if (act === "watch") openAdd(now, "synced");
+    else if (act === "watchlist") openAdd(now, "watchlist");
+  }
+
+  function onClick(event) {
+    const target = event.target;
+    const handlers = tabs.get(state.tab);
+    const filter = target.closest("[data-side-filter]");
+    if (filter) {
+      handlers?.filter?.(filter.dataset.sideFilter, filter.getAttribute("aria-pressed") === "true" ? "" : filter.dataset.sideValue);
+      return;
+    }
+    const now = current();
+    if (!now) {
+      deps.activityClick(event);
+      return;
+    }
+    const act = target.closest("[data-side-act]");
+    const season = target.closest("[data-side-season]");
+    const play = target.closest("[data-side-play]");
+    const cell = target.closest("[data-side-cell]");
+    const chip = target.closest("[data-ia-chip]");
+    if (act) runAction(act, act.dataset.sideAct, now);
+    else if (play) removePlay(now, play.dataset.sidePlay);
+    else if (season) deps.openDetails(now.raw, { season: Number(season.dataset.sideSeason) });
+    else if (cell) {
+      const [provider, ...instance] = cell.dataset.sideRef.split(":");
+      const ref = { provider, instance: instance.join(":") || "default" };
+      const key = cell.dataset.sideCell;
+      if (!actions()) return;
+      if (cell.closest(".is-off") && (key !== "synced" || isMovie(now.item))) openAdd(now, key, [ref]);
+      else openFeature(cell, now, key, ref);
+    } else if (chip) {
+      event.preventDefault();
+      handlers?.rowAction?.(chip, now.key);
+    }
+  }
+
+  function show(tab) {
+    state.tab = tab;
+    state.seq += 1;
+    clearTimeout(state.dwell);
+    if (!host) return;
+    mark();
+    render();
+    const now = current();
+    if (now && visible()) request(now);
+  }
+
+  function toggle() {
+    state.open = !state.open;
+    saveOpen();
+    show(state.tab);
+  }
+
+  function reset() {
+    titles.clear();
+    versions.clear();
+    selected.clear();
+    state.seq += 1;
+    mark();
+    render();
+  }
+
+  function init(options) {
+    deps = options;
+    host = document.getElementById("profile-side");
+    if (!host) return;
+    host.addEventListener("click", onClick);
+    document.addEventListener("click", (event) => {
+      if (event.target?.closest?.("[data-hub-side-toggle]")) toggle();
+    });
+    wide.addEventListener("change", () => show(state.tab));
+    const header = document.querySelector("body > header");
+    const place = () => {
+      const top = (header?.getBoundingClientRect().height || 0) + 12;
+      document.body.style.setProperty("--hub-side-top", `${Math.min(top, window.innerHeight - host.offsetHeight - 12)}px`);
+    };
+    const observer = new ResizeObserver(place);
+    [host, header].filter(Boolean).forEach((node) => observer.observe(node));
+    window.addEventListener("resize", place);
+    window.addEventListener("cw:sync-state-cleared", reset);
+    window.addEventListener("cw:overview-profile-changed", reset);
+  }
+
+  (window.CW ||= {}).HubSide = { init, register: (tab, handlers) => tabs.set(tab, handlers), show, refresh: () => show(state.tab), feature, pick, listChanged, markStale, render };
+})();

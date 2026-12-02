@@ -150,19 +150,8 @@
     extra.className = 'cw-mobile-extra-destinations';
     $('cw-mobile-navigation').prepend(extra);
     const openMediaHub = event => {
-      const target = event.target.closest('[data-mobile-route="profile/overview"]');
-      if (!target) return;
-      if (window.location.pathname === '/hub') event.preventDefault();
-      else {
-        const saved = window.CW?.MobileUI?.recall(`hub-route.${document.documentElement.dataset.cwProfileId || 'default'}`);
-        if (['overview','watchlist','history','ratings','playback','collection'].includes(saved)) target.hash = saved;
-      }
+      if (window.location.pathname === '/hub' && event.target.closest('[data-mobile-route="profile/overview"]')) event.preventDefault();
     };
-    const rememberHub = () => {
-      if (window.location.pathname === '/hub' && !location.search) window.CW?.MobileUI?.remember(`hub-route.${document.documentElement.dataset.cwProfileId || 'default'}`, location.hash.slice(1).split('?')[0] || 'overview');
-    };
-    window.addEventListener('hashchange', rememberHub);
-    rememberHub();
     extra.addEventListener('click', openMediaHub);
     const tools = document.createElement('div');
     tools.className = 'cw-mobile-extra-destinations cw-mobile-tool-destinations';
