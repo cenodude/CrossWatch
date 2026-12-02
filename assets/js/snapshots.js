@@ -1684,6 +1684,9 @@ function renderSelected() {
       .join("");
 
     host.classList.remove("ss-selected-empty","ss-muted");
+    const skippedStatuses = Number(stats.title_statuses_skipped || 0);
+    const skippedStatusTitles = (Array.isArray(stats.title_statuses_skipped_titles) ? stats.title_statuses_skipped_titles : [])
+      .map((row) => `${row?.title || ""}${row?.year ? ` (${row.year})` : ""}: ${row?.reason || ""}`).join("\n");
     host.innerHTML = `
       <div class="ss-selected-summary">
         <div class="ss-item-meta">
@@ -1696,7 +1699,7 @@ function renderSelected() {
       </div>
       <div class="ss-selected-meta">
         <div class="ss-selected-kv"><b>${TH("snapshots.captured")}</b> ${escapeHtml(created)}</div>
-        ${stats.title_statuses != null ? `<div class="ss-selected-kv"><b>${TH("snapshots.titleStatuses")}</b> ${TH("snapshots.capturedCount", {count: Number(stats.title_statuses)})}</div>` : ``}
+        ${stats.title_statuses != null ? `<div class="ss-selected-kv"><b>${TH("snapshots.titleStatuses")}</b> ${TH("snapshots.capturedCount", {count: Number(stats.title_statuses)})}${skippedStatuses ? ` · <span title="${escapeHtml(skippedStatusTitles)}">${TH("snapshots.skippedCount", {count: skippedStatuses})}</span>` : ``}</div>` : ``}
       </div>
       ${selectedStats ? `<div class="ss-selected-stats">${selectedStats}</div>` : ``}
     `;
@@ -1882,7 +1885,8 @@ function renderSelected() {
       }
       setTimeout(() => refresh(true, false), 450);
       setTimeout(() => refresh(true, false), 1600);
-      toast(T("snapshots.capture.created"), true);
+      const skippedNow = resultPath ? Number(state.selectedSnap?.stats?.title_statuses_skipped || 0) : 0;
+      toast(skippedNow ? T("snapshots.capture.createdSkipped", {count: skippedNow}) : T("snapshots.capture.created"), true);
     } catch (e) {
       console.warn("[snapshots] create failed", e);
       const msg = String(e && e.message ? e.message : e);

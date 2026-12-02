@@ -3308,6 +3308,8 @@
     "titleStatuses": "Title statuses",
     "capturedCount_one": "{{count}} captured",
     "capturedCount_other": "{{count}} captured",
+    "skippedCount_one": "{{count}} skipped",
+    "skippedCount_other": "{{count}} skipped",
     "notYet": "not yet",
     "toast": {
       "refreshFailed": "Snapshots refresh failed: {{error}}",
@@ -3454,6 +3456,8 @@
       "completeDot": "Capture complete.",
       "interrupted": "Capture progress was interrupted.",
       "created": "Capture created",
+      "createdSkipped_one": "Capture created, {{count}} title status skipped",
+      "createdSkipped_other": "Capture created, {{count}} title statuses skipped",
       "slow": "Capture is still running longer than expected.",
       "slowCreate": "Create is taking longer than expected. Refreshing..."
     },

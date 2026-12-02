@@ -3308,6 +3308,8 @@
     "titleStatuses": "Titelstatussen",
     "capturedCount_one": "{{count}} vastgelegd",
     "capturedCount_other": "{{count}} vastgelegd",
+    "skippedCount_one": "{{count}} overgeslagen",
+    "skippedCount_other": "{{count}} overgeslagen",
     "notYet": "nog niet",
     "toast": {
       "refreshFailed": "Captures vernieuwen mislukt: {{error}}",
@@ -3454,6 +3456,8 @@
       "completeDot": "Capture voltooid.",
       "interrupted": "De voortgang van de capture is onderbroken.",
       "created": "Capture gemaakt",
+      "createdSkipped_one": "Capture gemaakt, {{count}} titelstatus overgeslagen",
+      "createdSkipped_other": "Capture gemaakt, {{count}} titelstatussen overgeslagen",
       "slow": "De capture duurt langer dan verwacht.",
       "slowCreate": "Maken duurt langer dan verwacht. Vernieuwen..."
     },

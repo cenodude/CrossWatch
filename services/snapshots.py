@@ -941,6 +941,9 @@ def _create_single_snapshot(
         statuses = capture_statuses(cfg, pid, normalize_instance_id(instance))
         if statuses is not None:
             stats["title_statuses"] = len(statuses["items"])
+            if statuses.get("skipped"):
+                stats["title_statuses_skipped"] = len(statuses["skipped"])
+                stats["title_statuses_skipped_titles"] = statuses["skipped"][:50]
     _capture_progress_update(
         progress_id,
         stage="writing",
@@ -1104,6 +1107,10 @@ def _create_snapshot(
             stats = {"feature": "all", "count": total, "features": feats_total}
             if any("title_statuses" in child.get("stats", {}) for child in children):
                 stats["title_statuses"] = sum(child.get("stats", {}).get("title_statuses", 0) for child in children)
+                skipped = sum(child.get("stats", {}).get("title_statuses_skipped", 0) for child in children)
+                if skipped:
+                    stats["title_statuses_skipped"] = skipped
+                    stats["title_statuses_skipped_titles"] = [row for child in children for row in child.get("stats", {}).get("title_statuses_skipped_titles", [])][:50]
 
             payload: dict[str, Any] = {
                 "kind": SNAPSHOT_BUNDLE_KIND,

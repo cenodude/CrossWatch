@@ -3308,6 +3308,8 @@
     "titleStatuses": "Trạng thái tựa",
     "capturedCount_one": "{{count}} đã chụp",
     "capturedCount_other": "{{count}} đã chụp",
+    "skippedCount_one": "Đã bỏ qua {{count}}",
+    "skippedCount_other": "Đã bỏ qua {{count}}",
     "notYet": "chưa",
     "toast": {
       "refreshFailed": "Làm mới bản chụp thất bại: {{error}}",
@@ -3454,6 +3456,8 @@
       "completeDot": "Chụp hoàn tất.",
       "interrupted": "Tiến độ chụp bị gián đoạn.",
       "created": "Đã tạo bản chụp",
+      "createdSkipped_one": "Đã tạo bản chụp, bỏ qua {{count}} trạng thái tựa",
+      "createdSkipped_other": "Đã tạo bản chụp, bỏ qua {{count}} trạng thái tựa",
       "slow": "Việc chụp vẫn đang chạy lâu hơn dự kiến.",
       "slowCreate": "Việc tạo mất nhiều thời gian hơn dự kiến. Đang làm mới..."
     },

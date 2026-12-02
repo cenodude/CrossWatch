@@ -575,3 +575,32 @@ def test_unclear_titles_still_fail_the_capture(case, native):
                             Observation(ReadState.UNKNOWN, native_status=native), {})
     with pytest.raises(ValueError, match='1 incomplete observations'):
         snapshots.create_snapshot('SIMKL', 'history', cfg=case.cfg)
+
+
+@pytest.mark.parametrize('feature', ['history', 'all'])
+def test_skipped_titles_are_listed_and_the_capture_is_kept(case, feature):
+    from providers.sync._status_mapping import skipped
+
+    case.rows['2'] = skipped('2', 'shows', {'type': 'show', 'ids': {'tmdb': '2'}, 'title': 'Broken show', 'year': 2013}, 'trakt_status_missing_episode')
+    result = snapshots.create_snapshot('SIMKL', feature, cfg=case.cfg)
+    assert result['ok']
+    assert result['stats']['title_statuses'] == 1 and result['stats']['title_statuses_skipped'] == 1
+    assert result['stats']['title_statuses_skipped_titles'] == [{'title': 'Broken show', 'year': 2013, 'reason': 'trakt_status_missing_episode'}]
+
+
+def test_a_skipped_title_is_left_alone_on_restore(case):
+    from providers.sync._status_mapping import skipped
+
+    case.rows['2'] = skipped('2', 'shows', {'type': 'show', 'ids': {'tmdb': '2'}, 'title': 'Broken show'}, 'trakt_status_missing_episode')
+    payload = service.capture_statuses(case.cfg, 'SIMKL', 'default')
+    assert [row['native_id'] for row in payload['items']] == ['1']
+    case.rows['1'] = record(Status.WATCHING)
+    result = restore(case, payload)
+    assert result['ok'], result
+    assert [native_id for native_id, _ in case.writes] == ['1']
+
+
+def test_the_incomplete_error_names_the_titles(case):
+    case.rows['1'].observation = Observation(ReadState.UNKNOWN)
+    with pytest.raises(ValueError, match=r'1 incomplete observations \(A show\)'):
+        service.capture_statuses(case.cfg, 'SIMKL', 'default')

@@ -3308,6 +3308,8 @@
     "titleStatuses": "Titelstatus",
     "capturedCount_one": "{{count}} erfasst",
     "capturedCount_other": "{{count}} erfasst",
+    "skippedCount_one": "{{count}} übersprungen",
+    "skippedCount_other": "{{count}} übersprungen",
     "notYet": "noch nicht",
     "toast": {
       "refreshFailed": "Snapshots aktualisieren fehlgeschlagen: {{error}}",
@@ -3454,6 +3456,8 @@
       "completeDot": "Erfassung abgeschlossen.",
       "interrupted": "Fortschritt der Erfassung wurde unterbrochen.",
       "created": "Erfassung erstellt",
+      "createdSkipped_one": "Erfassung erstellt, {{count}} Titelstatus übersprungen",
+      "createdSkipped_other": "Erfassung erstellt, {{count}} Titelstatus übersprungen",
       "slow": "Die Erfassung läuft länger als erwartet.",
       "slowCreate": "Das Erstellen dauert länger als erwartet. Aktualisiere..."
     },
