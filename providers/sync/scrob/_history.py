@@ -5,18 +5,25 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Mapping
 
+from cw_platform import manual_mode
+from cw_platform.history_dates import is_unknown_watch, unknown_watch
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 
 from ._common import (
     HISTORY_PAGE_MAX,
     WATCH_SOURCE,
     MEDIA_TYPE_EPISODE,
+    MEDIA_TYPE_MOVIE,
+    ScrobError,
     PATH_HISTORY,
     PATH_HISTORY_EVENT,
     PATH_HISTORY_ITEM,
+    PATH_HISTORY_ITEM_EVENTS,
     as_int,
+    base_url,
     cfg_int,
     cfg_section,
+    episode_lookup,
     epoch_of,
     error_of,
     ids_for_scrob,
@@ -76,6 +83,8 @@ def _row_to_minimal(row: Mapping[str, Any]) -> dict[str, Any] | None:
     watched = iso_z(row.get("watched_at"))
     if watched:
         out["watched_at"] = watched
+    else:
+        out = unknown_watch(out)
 
     event_id = positive_int(row.get("id"))
     if event_id:
@@ -103,10 +112,15 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
 
     rows = paged_get(adapter, PATH_HISTORY, feature=FEATURE, page_size=per_page)
 
+    collected, skipped = _index_rows(_row_to_minimal(row) for row in rows)
+    _info(FEATURE, "index_done", count=len(collected), rows=len(rows), skipped=skipped)
+    return collected
+
+
+def _index_rows(items: Iterable[dict[str, Any] | None]) -> tuple[dict[str, dict[str, Any]], int]:
     collected: dict[str, dict[str, Any]] = {}
     skipped = 0
-    for row in rows:
-        minimal = _row_to_minimal(row)
+    for minimal in items:
         if not minimal:
             skipped += 1
             continue
@@ -122,9 +136,39 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
                 key = f"{key}{suffix}"
                 suffix += 1
         collected[key] = minimal
+    return collected, skipped
 
-    _info(FEATURE, "index_done", count=len(collected), rows=len(rows), skipped=skipped)
-    return collected
+
+def read_titles(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]] | None:
+    out: dict[int, dict[str, Any]] = {}
+    for wanted in items:
+        kind = media_type_of(wanted)
+        item = {field: wanted[field] for field in ("type", "ids", "show_ids", "season", "episode", "title", "year", "series_title") if wanted.get(field) is not None}
+        params: dict[str, Any] = {"media_type": kind}
+        if kind == MEDIA_TYPE_EPISODE:
+            found = episode_lookup(adapter, wanted)
+            if not found.get("media_id"):
+                return None
+            params["media_id"] = found["media_id"]
+        elif kind == MEDIA_TYPE_MOVIE and ids_for_scrob(wanted).get("tmdb_id"):
+            params["tmdb_id"] = ids_for_scrob(wanted)["tmdb_id"]
+        else:
+            return None
+        resp = scrob_request(adapter, "GET", PATH_HISTORY_ITEM_EVENTS, params=params)
+        events = mapping(safe_json(resp)).get("events") if ok_status(resp) else None
+        if not isinstance(events, list):
+            raise ScrobError("scrob_history_title_read_failed")
+        for event in events:
+            event_id = positive_int(mapping(event).get("id"))
+            if not event_id:
+                raise ScrobError("scrob_history_title_read_failed")
+            watched = iso_z(event.get("watched_at"))
+            row = {**item, "watched_at": watched} if watched else unknown_watch(item)
+            row[HISTORY_ID_FIELD] = str(event_id)
+            if params.get("media_id"):
+                row[MEDIA_ID_FIELD] = str(params["media_id"])
+            out[event_id] = row
+    return _index_rows(out.values())[0]
 
 
 def _payload_for(item: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -132,7 +176,7 @@ def _payload_for(item: Mapping[str, Any]) -> dict[str, Any] | None:
     payload: dict[str, Any] = {"completed": True}
 
     watched = not_future(iso_z(item.get("watched_at")))
-    if watched:
+    if watched or is_unknown_watch(item):
         payload["watched_at"] = watched
 
     if kind == MEDIA_TYPE_EPISODE:
@@ -158,6 +202,53 @@ def _payload_for(item: Mapping[str, Any]) -> dict[str, Any] | None:
     payload["media_type"] = "movie"
     payload["tmdb_id"] = tmdb
     return payload
+
+
+_UNDATED_SERVERS: dict[str, bool] = {}
+UNDATED_UNSUPPORTED = "scrob_undated_unsupported"
+
+
+def _newest_rows(adapter: Any) -> list[Mapping[str, Any]]:
+    resp = scrob_request(adapter, "GET", PATH_HISTORY, params={"page": 1, "page_size": HISTORY_PAGE_MAX})
+    rows = mapping(safe_json(resp)).get("results") if ok_status(resp) else None
+    if not isinstance(rows, list):
+        raise ScrobError("scrob_history_undated_check_failed")
+    return [row for row in rows if isinstance(row, Mapping)]
+
+
+def _same_media(row: Mapping[str, Any], payload: Mapping[str, Any]) -> bool:
+    media = mapping(row.get("media"))
+    if payload["media_type"] == MEDIA_TYPE_EPISODE:
+        return (as_int(media.get("show_tmdb_id")), as_int(media.get("season_number")), as_int(media.get("episode_number"))) == (
+            payload["series_tmdb_id"], payload["season_number"], payload["episode_number"])
+    return as_int(media.get("tmdb_id")) == payload["tmdb_id"]
+
+
+def _post_undated(adapter: Any, payload: Mapping[str, Any]) -> Any:
+    server = base_url(cfg_section(adapter) or {})
+    if _UNDATED_SERVERS.get(server) is False:
+        return None
+    known = {row.get("id") for row in _newest_rows(adapter)} if server not in _UNDATED_SERVERS else None
+    resp = scrob_request(adapter, "POST", PATH_HISTORY, json={**payload, "source": WATCH_SOURCE})
+    if known is None or not ok_status(resp):
+        return resp
+    try:
+        newest = _newest_rows(adapter)
+    except ScrobError:
+        return resp
+    created = mapping(safe_json(resp)).get("id")
+    added = [row for row in newest if row.get("id") not in known and _same_media(row, payload) and (created is None or row.get("id") == created)]
+    if not added or any(not row.get("watched_at") for row in added):
+        _UNDATED_SERVERS[server] = True
+        return resp
+    if len(added) > 1:
+        return resp
+    invented = added
+    _UNDATED_SERVERS[server] = False
+    for row in invented:
+        _delete_event(adapter, str(row["id"]))
+    _warn(FEATURE, "undated_unsupported", removed=len(invented))
+    return None
 
 
 def _write_key(item: Mapping[str, Any]) -> str:
@@ -194,7 +285,12 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
             confirmed.append(key)
             continue
 
-        resp = scrob_request(adapter, "POST", PATH_HISTORY, json={**payload, "source": WATCH_SOURCE})
+        undated = "watched_at" in payload and payload["watched_at"] is None
+        resp = _post_undated(adapter, payload) if undated else scrob_request(adapter, "POST", PATH_HISTORY, json={**payload, "source": WATCH_SOURCE})
+        if resp is None:
+            unresolved_keys.append(key)
+            unresolved.append({"key": key, "status": UNDATED_UNSUPPORTED, "reason": UNDATED_UNSUPPORTED, "item": id_minimal(item)})
+            continue
         if ok_status(resp):
             confirmed.append(key)
             continue
@@ -235,9 +331,13 @@ def _delete_item(adapter: Any, item: Mapping[str, Any]) -> tuple[bool, str]:
         params["id"] = media_id
     else:
         tmdb = positive_int(ids_for_scrob(item).get("tmdb_id"))
-        if not tmdb:
+        found = episode_lookup(adapter, item) if kind == MEDIA_TYPE_EPISODE and not tmdb and manual_mode.active("SCROB") else {}
+        if found.get("media_id"):
+            params["id"] = found["media_id"]
+        elif tmdb or found.get("tmdb_id"):
+            params["tmdb_id"] = tmdb or found["tmdb_id"]
+        else:
             return False, "missing_supported_id"
-        params["tmdb_id"] = tmdb
     resp = scrob_request(adapter, "DELETE", PATH_HISTORY_ITEM, params=params)
     code = int(resp.status_code)
     if ok_status(resp) or code == 404:

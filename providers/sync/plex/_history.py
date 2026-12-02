@@ -27,6 +27,7 @@ from cw_platform.played_writes import note_write
 
 from .._mod_common import single_write_active, write_refused
 from ._common import (
+    candidate_guids_from_ids,
     _as_base_url,
     _pair_scope,
     _fb_cache_flush,
@@ -145,7 +146,7 @@ def _build_guid_index(adapter: Any, allow: set[str], *, force: bool = False, fea
     _clear_guid_index()
     srv = getattr(getattr(adapter, "client", None), "server", None)
     key, _ = _index_cache_context(adapter, allow, feature)
-    entry: dict[str, Any] = {"key": key, "movies": {}, "shows": {}, "show_copies": {}}
+    entry: dict[str, Any] = {"key": key, "movies": {}, "shows": {}, "show_copies": {}, "movie_copies": {}}
     requests_made = 0
     for sec in adapter.libraries(types=("movie", "show")) or []:
         sid = str(getattr(sec, "key", "") or "").strip()
@@ -163,8 +164,8 @@ def _build_guid_index(adapter: Any, allow: set[str], *, force: bool = False, fea
                 gg = str(g or "").strip().lower()
                 if gg and gg not in dst:
                     dst[gg] = rk
-                if gg and not is_movie:
-                    copies = entry["show_copies"].setdefault(gg, [])
+                if gg:
+                    copies = entry["movie_copies" if is_movie else "show_copies"].setdefault(gg, [])
                     if (rk, sid) not in copies:
                         copies.append((rk, sid))
     entry["ts"] = time.monotonic()
@@ -752,9 +753,47 @@ def _episode_play_count_supported(adapter: Any, section_id: str, allow: set[str]
     return supported
 
 
+def _title_filters(adapter: Any, allow: set[str], titles: Iterable[Mapping[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    index = _build_guid_index(adapter, allow)
+    out: dict[str, list[dict[str, Any]]] = {}
+    for item in titles:
+        typ = str(item.get("type") or "").strip().lower()
+        ids = item.get("show_ids" if typ == "episode" else "ids") or {}
+        candidates = [g.lower() for g in candidate_guids_from_ids({"ids": ids})]
+        if ids.get("guid"):
+            candidates.append(str(ids["guid"]).lower())
+        season, episode = _item_se(item)
+        if typ == "movie":
+            copies, extra = index["movie_copies"], {}
+        elif typ == "episode" and season is not None and episode is not None:
+            copies, extra = index["show_copies"], {"season.index": season, "episode.index": episode}
+        else:
+            raise RuntimeError("plex_title_read_unsupported_item")
+        by_section: dict[str, list[str]] = {}
+        for guid in candidates:
+            for rk, sid in copies.get(guid, ()):
+                if rk not in by_section.setdefault(sid, []):
+                    by_section[sid].append(rk)
+        field = "id" if typ == "movie" else "show.id"
+        for sid, rks in by_section.items():
+            out.setdefault(sid, []).append({field: ",".join(sorted(rks)), **extra})
+    return out
+
+
+def _title_row_matches(row: Mapping[str, Any], wanted: Mapping[str, Any]) -> bool:
+    checks = (("id", "ratingKey"), ("show.id", "grandparentRatingKey"), ("season.index", "parentIndex"), ("episode.index", "index"))
+    for field, attr in checks:
+        if field in wanted:
+            allowed = {part for part in str(wanted[field]).split(",") if part}
+            if str(row.get(attr) or "") not in allowed:
+                return False
+    return True
+
+
 def _iter_marked_watched_from_library(
     adapter: Any,
     allow: set[str],
+    only: Mapping[str, list[dict[str, Any]]] | None = None,
 ) -> list[tuple[dict[str, Any], int | None]]:
     setattr(adapter, "_plex_live_scan_complete", False)
     srv = getattr(getattr(adapter, "client", None), "server", None)
@@ -814,7 +853,7 @@ def _iter_marked_watched_from_library(
         if not allow.intersection(available):
             raise RuntimeError(f"plex_history_no_accessible_selected_libraries: {','.join(sorted(missing))}")
 
-    def _scan_section(section_id: str, plex_type: int, section_type: str, section_title: str, *, use_unwatched_filter: bool, play_count_filter: bool = False) -> int:
+    def _scan_section(section_id: str, plex_type: int, section_type: str, section_title: str, *, use_unwatched_filter: bool, play_count_filter: bool = False, extra: Mapping[str, Any] | None = None) -> int:
         start = 0
         seen_pages: set[tuple[str, ...]] = set()
         page_retries = 0
@@ -831,6 +870,8 @@ def _iter_marked_watched_from_library(
             }
             if use_unwatched_filter:
                 params["episode.viewCount>>" if play_count_filter else "unwatched"] = 0
+            if extra:
+                params.update(extra)
             try:
                 r = ses.get(f"{base}/library/sections/{section_id}/all", params=params, headers=headers, timeout=15)
             except Exception as exc:
@@ -855,6 +896,8 @@ def _iter_marked_watched_from_library(
             page_retries = 0
             seen_pages.add(signature)
 
+            if extra and not all(_title_row_matches(row, extra) for row in rows):
+                raise RuntimeError("plex_title_scan_unfiltered")
             for row in rows:
                 view_count = max(_int0(row.get("viewCount")), _int0(row.get("leafCountViewed")))
                 ts = _as_epoch(row.get("lastViewedAt"))
@@ -930,6 +973,11 @@ def _iter_marked_watched_from_library(
         else:
             summary["show_sections"] += 1
 
+        if only is not None:
+            for extra in only.get(section_id, ()):
+                _scan_section(section_id, plex_type, section_type, section_title, use_unwatched_filter=False, extra=extra)
+            continue
+
         play_count_filter = plex_type == 4 and _episode_play_count_supported(adapter, section_id, allow)
         ret = _scan_section(section_id, plex_type, section_type, section_title, use_unwatched_filter=True, play_count_filter=play_count_filter)
         if ret == 0 and plex_type == 4 and not play_count_filter:
@@ -969,9 +1017,9 @@ def _live_watched_entry(meta: Mapping[str, Any], ts: int | None) -> dict[str, An
     }
 
 
-def _iter_live_watched(adapter: Any, allow: set[str]) -> list[dict[str, Any]]:
+def _iter_live_watched(adapter: Any, allow: set[str], only: Mapping[str, list[dict[str, Any]]] | None = None) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
-    for meta, ts in _iter_marked_watched_from_library(adapter, allow):
+    for meta, ts in _iter_marked_watched_from_library(adapter, allow, only):
         entry = _live_watched_entry(meta, ts)
         if entry:
             out.append(entry)
@@ -1113,7 +1161,8 @@ def _populate_catalog_episode_leaves(adapter: Any, allow: set[str], cat: History
     return added
 
 
-def _build_history_catalog(adapter: Any, allow: set[str], *, force: bool = False, live: bool = True) -> HistoryCatalog:
+def _build_history_catalog(adapter: Any, allow: set[str], *, force: bool = False, live: bool = True,
+                           only: Mapping[str, list[dict[str, Any]]] | None = None) -> HistoryCatalog:
     t0 = time.time()
     allow_list = sorted(str(x) for x in (allow or set()))
     _emit({"event": "plex.catalog", "action": "start", "feature": "history", "level": "debug",
@@ -1134,7 +1183,7 @@ def _build_history_catalog(adapter: Any, allow: set[str], *, force: bool = False
     watched_eps = 0
     if live:
         setattr(adapter, "_plex_live_scan_complete", False)
-        for entry in _iter_live_watched(adapter, allow):
+        for entry in _iter_live_watched(adapter, allow, only):
             cat.add(entry)
             if (entry.get("type") or "") == "episode":
                 watched_eps += 1
@@ -1323,7 +1372,8 @@ def _history_access_denied(error: Exception) -> bool:
             or (isinstance(error, BadRequest) and str(error).startswith("(403)")))
 
 
-def build_index(adapter: Any, since: int | None = None, limit: int | None = None, *, force: bool = False) -> dict[str, dict[str, Any]]:
+def build_index(adapter: Any, since: int | None = None, limit: int | None = None, *, force: bool = False,
+                titles: list[Mapping[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
     need_home_scope, did_home_switch, sel_aid, sel_uname = home_scope_enter(adapter)
     try:
         srv = getattr(getattr(adapter, "client", None), "server", None)
@@ -1372,11 +1422,23 @@ def build_index(adapter: Any, since: int | None = None, limit: int | None = None
         if not since:
             eff_since = max(0, int(playback_cache["cursor"]) - _PLAYBACK_OVERLAP_SECONDS) if playback_cache and not refresh_full else None
 
-        cat = _build_history_catalog(adapter, allow, force=force, live=scope_ok)
         include_marked = bool(_history_cfg_get(adapter, "include_marked_watched", True))
+        only = None
+        if titles is not None:
+            from . import _cloud_history
+
+            if force or since or limit or not scope_ok or not include_marked or _cloud_history.enabled(adapter) \
+                    or not (getattr(adapter, "config", None) or {}).get("_cw_history_state_only"):
+                raise RuntimeError("plex_title_read_unavailable")
+            only = _title_filters(adapter, allow, titles)
+        cat = _build_history_catalog(adapter, allow, force=force, live=scope_ok, only=only)
         if include_marked and scope_ok and not cat.live_complete:
             raise RuntimeError("plex_history_incomplete_watched_catalog")
-        if scope_ok:
+        state_only = bool(include_marked and scope_ok and not since and not limit
+                          and (getattr(adapter, "config", None) or {}).get("_cw_history_state_only"))
+        if state_only:
+            cache_path = playback_cache = None
+        if scope_ok and only is None:
             _store_history_catalog(adapter, allow, cat)
 
         # Optional cursor debugging (helps diagnose 1-item re-add loops).
@@ -1421,7 +1483,9 @@ def build_index(adapter: Any, since: int | None = None, limit: int | None = None
         history_complete = True
         history_errors: list[Exception] = []
         try:
-            if allow:
+            if state_only:
+                history_complete = False
+            elif allow:
                 for sid in sorted(allow):
                     try:
                         kw = dict(base_kwargs)

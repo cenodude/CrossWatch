@@ -21,7 +21,7 @@ from providers.sync.silo import _ratings as feat_ratings
 from providers.sync.silo import _watchlist as feat_watchlist
 from providers.sync.silo._common import label_silo, problem_of, shared_limiter, silo_request
 
-__VERSION__ = "0.3"
+__VERSION__ = "0.4"
 _MANUAL_RATING_SCALE = {"step": 1}
 __all__ = ["get_manifest", "SILOModule", "OPS", "feat_collection", "feat_history", "feat_playlists", "feat_progress", "feat_ratings", "feat_watchlist"]
 
@@ -92,6 +92,7 @@ def get_manifest() -> Mapping[str, Any]:
             "watchlist": {
                 "read": True,
                 "write": True,
+                "cleared_by": {"history": {"movies": True, "shows": False}},
                 "types": {"movies": True, "shows": True, "seasons": False, "episodes": False},
                 "upsert": True,
                 "remove": True,
@@ -298,6 +299,10 @@ class _SILOOPS:
 
     def build_index(self, cfg: Mapping[str, Any], *, feature: str) -> Mapping[str, dict[str, Any]]:
         return self._adapter(cfg).build_index(feature)
+
+    def read_titles(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str) -> Mapping[str, dict[str, Any]] | None:
+        mod = _FEATURE_MODULES.get("history")
+        return mod.read_titles(self._adapter(cfg), items) if feature == "history" and mod else None
 
     def add(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str, dry_run: bool = False) -> dict[str, Any]:
         return self._adapter(cfg).add(feature, items, dry_run=dry_run)

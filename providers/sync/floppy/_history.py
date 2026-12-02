@@ -8,6 +8,7 @@ from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone
 from typing import Any
 
+from cw_platform import manual_mode
 from cw_platform.anime_mapping.coordinates import translate
 from cw_platform.anime_mapping.episodes import resolve_source_coordinate
 from cw_platform.anime_mapping.overrides import find_source_override
@@ -750,6 +751,44 @@ def build_index(adapter: Any, **_kwargs: Any) -> dict[str, dict[str, Any]]:
     return _rekey_to_source_numbering(adapter, out)
 
 
+def read_titles(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]] | None:
+    out: dict[str, dict[str, Any]] = {}
+    event_mode = _rewatches_enabled(adapter)
+    for wanted in items:
+        typ = str(wanted.get("type") or "").lower()
+        tmdb_id = tmdb_id_for_item(wanted, episode_show=typ == "episode")
+        season, episode = _episode_numbers(wanted)
+        if not tmdb_id or typ not in {"movie", "episode"} or (typ == "episode" and (season is None or episode is None)):
+            return None
+        if typ == "movie":
+            rows = _movie_history(adapter, tmdb_id)
+        elif season is None or episode is None:
+            return None
+        else:
+            bucket = _existing_bucket(adapter, tmdb_id)
+            if bucket == ANIME_BUCKET or _floppy_coord(wanted) is not None or _explicit_absolute(wanted) is not None:
+                return None
+            rows = _episode_history(adapter, tmdb_id, season, episode, bucket)
+        if not rows or any(not row.get("end_date") or not row.get("consumption_id") for row in rows):
+            return None
+        for row in rows:
+            if typ == "movie":
+                item = _movie_history_item(tmdb_id, row)
+            else:
+                item = {"type": "episode", "show_ids": {"tmdb": tmdb_id}, "season": season, "episode": episode, "watched": True,
+                        "watched_at": row["end_date"], "_floppy_consumption_id": row["consumption_id"]}
+            if not item:
+                return None
+            for field in ("title", "year", "poster"):
+                if wanted.get(field) and not item.get(field):
+                    item[field] = wanted[field]
+            if not event_mode:
+                _put_latest(out, item)
+            elif key := _history_key(adapter, item):
+                out[key] = _history_minimal(adapter, item)
+    return out
+
+
 def destination_comparison_view(adapter: Any, index: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
     return _rekey_to_source_numbering(adapter, {str(k): dict(v) for k, v in (index or {}).items() if isinstance(v, Mapping)})
 
@@ -837,6 +876,8 @@ def _write_movie_history(adapter: Any, tmdb_id: str, watched_at: str, item: Mapp
             payload["external_id"] = external_id
         api_post(adapter, f"media/movie/tmdb/{tmdb_id}/watch", json=payload)
         return
+    if manual_mode.active("FLOPPY") and any(row.get("end_date") for row in _movie_history(adapter, tmdb_id)):
+        return
     track_media(adapter, "movie", tmdb_id, payload={"status": COMPLETED, "end_date": watched_at})
 
 
@@ -846,6 +887,13 @@ def _remove_latest_movie_watch(adapter: Any, tmdb_id: str) -> None:
     except FloppyAuthError as exc:
         if getattr(exc, "status_code", None) != 404:
             raise
+        watched = [row for row in _movie_history(adapter, tmdb_id) if row.get("end_date") and row.get("consumption_id")]
+        if len(watched) > 1:
+            newest = max(watched, key=lambda row: history_epoch_from_value(row.get("end_date")) or 0)
+            api_delete(adapter, f"media/movie/tmdb/{tmdb_id}/history/{newest['consumption_id']}")
+            if newest.get("score") is not None:
+                api_patch(adapter, f"media/movie/tmdb/{tmdb_id}", json={"score": newest["score"]})
+            return
     else:
         if any(row.get("end_date") for row in paged(adapter, f"media/movie/tmdb/{tmdb_id}/history")):
             return

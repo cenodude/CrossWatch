@@ -59,6 +59,7 @@ URL_LIST = f"{BASE}/sync/watched"
 URL_UPSERT = f"{BASE}/sync/watched"
 URL_REMOVE = f"{BASE}/sync/watched/remove"
 URL_REMOVE_PLAYS = f"{BASE}/sync/watched/plays/remove"
+URL_ITEM_HISTORY = f"{BASE}/sync/history/{{kind}}/tmdb/{{tmdb}}"
 
 PLAY_REPORT_MAX_ITEMS = 100
 PLAY_MERGE_WINDOW_SECONDS = 12 * 60 * 60
@@ -1148,6 +1149,56 @@ def _build_event_index(
     _dbg("index_fetch_counts", count=len(out), latest_seen=latest_seen or "-", source="plays", complete=complete_fetch)
     _prune_acknowledged(adapter, out)
     _info("index_done", count=len(out), source="plays")
+    return out
+
+
+def read_titles(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]] | None:
+    if not _rewatches_enabled(adapter):
+        return None
+    cfg = _cfg(adapter)
+    apikey = str(cfg.get("api_key") or "").strip()
+    out: dict[str, dict[str, Any]] = {}
+    for wanted in items:
+        typ = _type_norm(wanted.get("type"))
+        if typ == "movie":
+            kind, ids = "movie", _ids_pick(wanted)
+        elif typ in ("show", "episode"):
+            kind, ids = "show", _ids_pick({"ids": wanted.get("show_ids") if typ == "episode" else wanted.get("ids")})
+        else:
+            return None
+        if not ids.get("tmdb"):
+            return None
+        r = mdblist_request(adapter, "GET", URL_ITEM_HISTORY.format(kind=kind, tmdb=ids["tmdb"]),
+                            params={"apikey": apikey} if apikey else None, timeout=adapter.cfg.timeout, max_retries=adapter.cfg.max_retries)
+        if r.status_code == 404:
+            return None
+        if r.status_code != 200:
+            raise MDBListFetchError(f"history item read failed: {r.status_code}")
+        data = r.json() if (r.text or "").strip() else {}
+        plays = data.get("plays") if isinstance(data, Mapping) else None
+        if not isinstance(plays, list) or data.get("truncated") is not False:
+            return None
+        for play in plays:
+            if not isinstance(play, Mapping) or not _iso_ok(play.get("watched_at")):
+                raise MDBListFetchError("history item read invalid")
+            if kind == "movie":
+                row: dict[str, Any] = {"type": "movie", "ids": dict(ids)}
+                for field in ("title", "year"):
+                    if wanted.get(field):
+                        row[field] = wanted[field]
+            else:
+                season, episode = play.get("season_num"), play.get("episode_num")
+                if typ == "episode" and (str(season), str(episode)) != (str(wanted.get("season")), str(wanted.get("episode"))):
+                    continue
+                if not isinstance(season, int) or not isinstance(episode, int):
+                    raise MDBListFetchError("history item read invalid")
+                row = {"type": "episode", "ids": {}, "show_ids": dict(ids), "season": season, "episode": episode,
+                       "title": f"S{season:02d}E{episode:02d}"}
+                if wanted.get("series_title"):
+                    row["series_title"] = wanted["series_title"]
+            row["watched_at"] = _iso_z(play["watched_at"])
+            _copy_play_meta(play, row)
+            _put_history_item(adapter, out, row)
     return out
 
 

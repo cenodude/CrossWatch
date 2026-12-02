@@ -27,7 +27,7 @@ _UNKNOWN_DATES = {
     "multiple": {"read": False, "write": False},
 }
 
-__VERSION__ = "1.0"
+__VERSION__ = "1.1"
 _MANUAL_RATING_SCALE = {"step": 1}
 __all__ = ["get_manifest", "MYANIMELISTModule", "OPS"]
 _FEATURES = {"watchlist": _watchlist, "ratings": _ratings, "history": _history}
@@ -61,12 +61,14 @@ def supported_features() -> dict[str, bool]:
 
 def capabilities() -> dict[str, Any]:
     titles = {"movies": True, "shows": True, "seasons": False, "episodes": False}
-    return {"bidirectional": True, "provides_ids": True, "index_semantics": "present", "observed_deletes": False,
-            "watchlist": {"types": titles, "remove": True},
+    return {"bidirectional": True, "provides_ids": True, "index_semantics": "present", "observed_deletes": False, "anime_only": True, "native_show_id": "mal",
+            "watchlist": {"types": titles, "remove": True, "excludes_watched": True,
+                          "cleared_by": {"history": {"movies": True, "shows": False}}},
             "ratings": {"manual_scale": _MANUAL_RATING_SCALE, "types": titles, "upsert": True, "unrate": True, "from_date": False},
             "history": {"types": {"movies": True, "shows": False, "seasons": False, "episodes": True},
                         "upsert": False, "remove": True, "observed_deletes": False, "unknown_dates": _UNKNOWN_DATES,
-                        "rewatches": {"read": False, "write": False}}}
+                        "rewatches": {"read": False, "write": False},
+                        "watch_dates": {"movies": False, "episodes": False}}}
 
 
 def get_manifest() -> dict[str, Any]:

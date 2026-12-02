@@ -26,7 +26,7 @@ from providers.sync.flicklist._common import (
     tag_dropped_shows as flicklist_tag_dropped_shows,
 )
 
-__VERSION__ = "1.2"
+__VERSION__ = "1.3"
 _MANUAL_RATING_SCALE = {"step": 0.5}
 __all__ = ["get_manifest", "FLICKLISTModule", "OPS", "feat_collection", "feat_history", "feat_playlists", "feat_progress", "feat_ratings", "feat_watchlist"]
 
@@ -116,7 +116,7 @@ def get_manifest() -> Mapping[str, Any]:
                 "provides_ids": ["fldb", "tmdb", "imdb", "tvdb", "anilist"],
                 "rewatch": True,
                 "event_history": True,
-                "rewatches": {"read": True, "write": True, "account_gate": False},
+                "rewatches": {"read": True, "write": True, "remove": False, "account_gate": False},
                 "requires_watched_at": False,
                 "batch_size": 1000,
             },

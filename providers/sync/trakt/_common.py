@@ -16,6 +16,7 @@ from cw_platform.app_version import user_agent as http_user_agent
 from cw_platform.id_map import minimal as id_minimal, canonical_key
 from cw_platform.anime_mapping.service import mapped_or_default_media_type
 from cw_platform.run_control import cancel_requested, raise_if_cancelled
+from cw_platform.config_base import state_dir as cw_state_dir
 
 from .._mod_common import request_with_retries
 from .._log import log as cw_log
@@ -73,7 +74,15 @@ class TraktPager:
 def _user_agent() -> str:
     return http_user_agent("TRAKT", override_env="CW_TRAKT_UA")
 
-STATE_DIR = Path("/config/.cw_state")
+STATE_DIR: Path | None = None
+
+
+def _state_dir() -> Path:
+    if STATE_DIR is None:
+        return cw_state_dir()
+    return STATE_DIR
+
+
 _ACT_MEMO: tuple[float, dict[str, Any] | None] = (0.0, None)
 _SETTINGS_MEMO: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
 
@@ -103,8 +112,8 @@ def state_file(name: str) -> Path:
     safe = _safe_scope(scope) if scope else "unscoped"
     p = Path(name)
     if p.suffix:
-        return STATE_DIR / f"{p.stem}.{safe}{p.suffix}"
-    return STATE_DIR / f"{name}.{safe}"
+        return _state_dir() / f"{p.stem}.{safe}{p.suffix}"
+    return _state_dir() / f"{name}.{safe}"
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -120,7 +129,7 @@ def _write_json(path: Path, data: Mapping[str, Any]) -> None:
     if _is_capture_mode() or _pair_scope() is None:
         return
     try:
-        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        _state_dir().mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(f"{path.name}.tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True), "utf-8")
         os.replace(tmp, path)

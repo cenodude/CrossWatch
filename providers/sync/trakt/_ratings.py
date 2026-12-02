@@ -559,7 +559,7 @@ def _bucketize_rows(
     sources: dict[str, list[list[Mapping[str, Any]]]] = {}
     accepted: list[tuple[Mapping[str, Any], dict[str, Any]]] = []
     dropped: list[tuple[Mapping[str, Any], str]] = []
-    nested_shows: dict[str, dict[str, Any]] = {}
+    nested_shows: dict[tuple[str, str], dict[str, Any]] = {}
 
     def push(bucket: str, obj: dict[str, Any], src: Mapping[str, Any]) -> None:
         body.setdefault(bucket, []).append(obj)
@@ -619,7 +619,7 @@ def _bucketize_rows(
                 if not show_ids:
                     dropped.append((it, "missing_ids"))
                     continue
-                entry = nested_shows.setdefault(_show_key(show_ids), {"ids": show_ids, "seasons": {}, "src": []})
+                entry = nested_shows.setdefault((_show_key(show_ids), "season"), {"ids": show_ids, "seasons": {}, "src": []})
                 entry["src"].append(it)
                 season_entry = entry["seasons"].setdefault(season_i, {"number": season_i})
                 season_entry["rating"] = rating
@@ -651,7 +651,7 @@ def _bucketize_rows(
                 except Exception:
                     dropped.append((it, "invalid_episode"))
                     continue
-                entry = nested_shows.setdefault(_show_key(show_ids), {"ids": show_ids, "seasons": {}, "src": []})
+                entry = nested_shows.setdefault((_show_key(show_ids), "episode"), {"ids": show_ids, "seasons": {}, "src": []})
                 entry["src"].append(it)
                 season_entry = entry["seasons"].setdefault(season_i, {"number": season_i, "episodes": []})
                 ep_obj: dict[str, Any] = {"number": episode_i, "rating": rating}

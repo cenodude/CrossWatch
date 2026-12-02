@@ -764,6 +764,7 @@ def build_index(
     adapter: Any,
     since: Any | None = None,
     limit: int | None = None,
+    item_ids: list[str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     prog_mk = getattr(adapter, "progress_factory", None)
     prog = prog_mk("history") if callable(prog_mk) else None
@@ -798,13 +799,15 @@ def build_index(
     query_parents.extend(sorted(scope_libs))
     if not query_parents:
         query_parents = [None]
+    id_batches: list[list[str] | None] = [None] if item_ids is None else [list(batch) for batch in chunked(item_ids, 100)]
+    queries = [(parent, batch) for parent in query_parents for batch in id_batches]
     scope_index = 0
     seen_pages: set[tuple[str, ...]] = set()
     events: list[tuple[int, dict[str, Any], dict[str, Any]]] = []
     series_of: dict[str, str] = {}
     page = 0
 
-    while True:
+    while queries:
         t0 = time.monotonic()
         params: dict[str, Any] = {
             "SortBy": "DatePlayed",
@@ -822,9 +825,11 @@ def build_index(
             "Limit": page_size,
         }
 
-        current_parent = query_parents[scope_index]
+        current_parent, current_ids = queries[scope_index]
         if current_parent:
             params["ParentId"] = current_parent
+        if current_ids:
+            params["Ids"] = ",".join(current_ids)
 
         r = http.get(items_route(), params=user_params(uid, params))
         if getattr(r, "status_code", 0) != 200:
@@ -849,7 +854,7 @@ def build_index(
         _dbg("index_fetch_counts", source="page", page=page, start=start, got=len(rows), limit=page_size, latency_ms=took_ms)
         if not rows:
             scope_index += 1
-            if scope_index >= len(query_parents):
+            if scope_index >= len(queries):
                 break
             start = 0
             seen_pages.clear()
@@ -952,7 +957,7 @@ def build_index(
         # this library's scan.
         if not rows or raw_count < page_size:
             scope_index += 1
-            if scope_index >= len(query_parents):
+            if scope_index >= len(queries):
                 break
             start = 0
             seen_pages.clear()
@@ -1055,6 +1060,30 @@ _COPY_OVER_KEYS: tuple[str, ...] = (
     "show_ids",
     "series_year",
 )
+
+
+def title_item_ids(adapter: Any, items: Iterable[Mapping[str, Any]]) -> list[str] | None:
+    from . import _id_lookup
+
+    if _id_lookup._catalogue(adapter, "history") is None:
+        return None
+    priority = _merged_guid_priority(adapter)
+    found: list[str] = []
+    for item in items:
+        typ = str(item.get("type") or "").strip().lower()
+        if typ == "movie":
+            rows = _id_lookup.find(adapter, "history", "Movie", all_ext_pairs(item.get("ids") or {}, priority), strict=True)
+        elif typ == "episode" and item.get("season") is not None and item.get("episode") is not None:
+            rows = []
+            for series in _id_lookup.find(adapter, "history", "Series", all_ext_pairs(item.get("show_ids") or {}, priority), strict=True):
+                episodes = _series_episode_rows(adapter, str(series["Id"]))
+                if episodes is None:
+                    return None
+                rows += [row for row in episodes if row.get("Type") == "Episode" and _episode_number_matches(row, item.get("season"), item.get("episode"))]
+        else:
+            return None
+        found += [iid for row in rows if (iid := _valid_item_id(row.get("Id"))) and iid not in found]
+    return found
 
 
 def _coerce_anime_type(m: dict[str, Any]) -> None:

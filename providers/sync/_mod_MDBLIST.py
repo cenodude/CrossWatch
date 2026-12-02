@@ -146,7 +146,7 @@ try:  # type: ignore[name-defined]
 except Exception:
     ctx = None  # type: ignore[assignment]
 
-__VERSION__ = "2.4"
+__VERSION__ = "2.5"
 _MANUAL_RATING_SCALE = {"step": 0.5, "min": 1}
 __all__ = ["get_manifest", "MDBLISTModule", "OPS"]
 
@@ -272,6 +272,7 @@ def get_manifest() -> Mapping[str, Any]:
             "watchlist": {
                 "observed_deletes": True,
                 "types": {"movies": True, "shows": True, "seasons": False, "episodes": False},
+                "cleared_by": {"history": {"movies": True, "shows": False}},
                 "upsert": True,
                 "remove": True,
             },
@@ -283,6 +284,7 @@ def get_manifest() -> Mapping[str, Any]:
                 "from_date": True,
                 "event_history": True,
                 "rewatches": {"read": True, "write": True, "account_gate": False},
+                "keeps_plays_on_remove": True,
             },
             "ratings": {
                 "manual_scale": _MANUAL_RATING_SCALE,
@@ -922,6 +924,7 @@ class _MDBLISTOPS:
             "watchlist": {
                 "observed_deletes": True,
                 "types": {"movies": True, "shows": True, "seasons": False, "episodes": False},
+                "cleared_by": {"history": {"movies": True, "shows": False}},
                 "upsert": True,
                 "remove": True,
             },
@@ -933,6 +936,7 @@ class _MDBLISTOPS:
                 "from_date": True,
                 "event_history": True,
                 "rewatches": {"read": True, "write": True, "account_gate": False},
+                "keeps_plays_on_remove": True,
             },
             "ratings": {
                 "manual_scale": _MANUAL_RATING_SCALE,
@@ -1079,6 +1083,10 @@ class _MDBLISTOPS:
         feature: str,
     ) -> Mapping[str, dict[str, Any]]:
         return self._adapter(cfg).build_index(feature)
+
+    def read_titles(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str) -> Mapping[str, dict[str, Any]] | None:
+        mod = _FEATURES.get("history")
+        return mod.read_titles(self._adapter(cfg), items) if feature == "history" and mod else None
 
     def destination_comparison_view(
         self,

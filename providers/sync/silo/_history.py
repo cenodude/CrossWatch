@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Any, Iterable, Mapping
 from urllib.parse import quote
 
+from cw_platform.history_dates import unknown_watch
 from cw_platform.played_writes import note_write
 
 from ._common import (
@@ -59,6 +60,33 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     if getattr(adapter, "path_matching", False):
         attach_paths(adapter, lib, by_cid, feature=FEATURE)
     _info(FEATURE, "index_done", count=len(collected), rows=len(rows), unmatched=unmatched)
+    return collected
+
+
+def read_titles(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]] | None:
+    lib = library(adapter, feature=FEATURE)
+    collected: dict[str, dict[str, Any]] = {}
+    for wanted in items:
+        cid, kind = resolve_item(adapter, lib, wanted, feature=FEATURE)
+        if kind not in ("movie", "episode"):
+            return None
+        if not cid:
+            continue
+        resp = silo_request(adapter, "GET", f"/catalog/items/{quote(cid, safe='')}")
+        if resp.status_code != 200:
+            raise SiloSyncError(f"silo_history_item_read_http_{resp.status_code}")
+        data = safe_json(resp)
+        if not isinstance(data, Mapping):
+            raise SiloSyncError("silo_history_item_read_invalid")
+        user_data = data.get("user_data")
+        if not isinstance(user_data, Mapping) or user_data.get("played") is not True:
+            continue
+        item = minimal_for(lib, cid)
+        if not item or item.get("type") not in ("movie", "episode"):
+            return None
+        key = key_of(item)
+        if key:
+            collected[key] = unknown_watch(item)
     return collected
 
 

@@ -32,7 +32,7 @@ def _cache_path(adapter: Any, feature: str) -> Path | None:
         return None
     identity = [scope, server, user, token, feature, sorted(common.jf_selected_library_ids(cfg, feature))]
     digest = sha256(json.dumps(identity, separators=(",", ":")).encode()).hexdigest()
-    return common.STATE_DIR / f"jellyfin_identity.{digest}.json"
+    return common._state_dir() / f"jellyfin_identity.{digest}.json"
 
 
 def _compact(row: Mapping[str, Any]) -> dict[str, Any]:

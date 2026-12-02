@@ -12,6 +12,7 @@ from typing import Any
 
 from pathlib import Path
 
+from cw_platform import manual_mode
 from cw_platform.id_map import migrate_media_key, minimal as id_minimal
 from cw_platform.anime_mapping import AnimeMappingService
 from cw_platform.anime_mapping.service import PAIR_FEATURE_OPTIONS_KEY, runtime_pair_feature_options
@@ -87,8 +88,13 @@ query ($idMal: Int!, $type: MediaType!) {
 """.strip()
 
 GQL_ENTRY_BY_MEDIA = """
-query ($mediaId: Int!, $userId: Int!) {
-  MediaList(mediaId: $mediaId, userId: $userId) { id status }
+query ($id: Int, $mediaId: Int, $userId: Int) {
+  MediaList(id: $id, mediaId: $mediaId, userId: $userId) {
+    id mediaId status progress repeat notes private
+    score(format: POINT_100)
+    startedAt { year }
+    completedAt { year }
+  }
 }
 """.strip()
 
@@ -595,6 +601,29 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     return out
 
 
+def _list_entry(adapter: Any, **lookup: int) -> Mapping[str, Any] | None:
+    try:
+        data = adapter.client.gql(GQL_ENTRY_BY_MEDIA, lookup, feature="watchlist:lookup", tolerate_errors=True)
+    except Exception as exc:
+        if getattr(exc, "status_code", None) == 404:
+            return None
+        raise
+    entry = (data or {}).get("MediaList")
+    return entry if isinstance(entry, Mapping) and _to_int(entry.get("id")) else None
+
+
+def _has_list_data(entry: Mapping[str, Any]) -> bool:
+    dates = [entry.get(name) for name in ("startedAt", "completedAt")]
+    return any(entry.get(name) for name in ("progress", "score", "repeat", "notes", "private")) or any(
+        isinstance(value, Mapping) and value.get("year") for value in dates)
+
+
+def _keeps_status(entry: Mapping[str, Any]) -> bool:
+    status = str(entry.get("status") or "").upper().strip()
+    paused = status == "PAUSED" and not _to_int(entry.get("progress")) and manual_mode.active("ANILIST")
+    return status != "PLANNING" and not paused
+
+
 def add_detailed(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     lst = list(items or [])
     if not lst:
@@ -674,14 +703,12 @@ def add_detailed(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, 
 
         if user_id and src_key:
             try:
-                data = adapter.client.gql(
-                    GQL_ENTRY_BY_MEDIA,
-                    {"mediaId": int(mid), "userId": int(user_id)},
-                    feature="watchlist:lookup",
-                    tolerate_errors=True,
-                )
-                ml = (data or {}).get("MediaList")
-                if isinstance(ml, Mapping):
+                ml = _list_entry(adapter, mediaId=int(mid), userId=int(user_id))
+                if ml is not None:
+                    if _keeps_status(ml):
+                        unresolved.append(_unresolved_item(m, "existing_watch_status_preserved"))
+                        _tick(prog, i, total=len(lst))
+                        continue
                     entry_id0 = _to_int(ml.get("id"))
                     status0 = str(ml.get("status") or "").upper().strip()
                     if entry_id0 and status0 == "PLANNING":
@@ -712,8 +739,10 @@ def add_detailed(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, 
                         _dbg("write_prepare", op="add", source="existing_entry", media_id=int(mid), src_key=str(src_key))
                         _tick(prog, i, total=len(lst))
                         continue
-            except Exception:
-                pass
+            except Exception as e:
+                unresolved.append(_unresolved_item(m, f"lookup_failed:{e.__class__.__name__}"))
+                _tick(prog, i, total=len(lst))
+                continue
 
         try:
             res = adapter.client.gql(
@@ -833,28 +862,46 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
         if entry_id is None and src_key and isinstance(shadow.get(src_key), Mapping):
             entry_id = _to_int(shadow[src_key].get("list_entry_id"))
 
-        if entry_id is None:
-            mid, _meta = _resolve_media_id(adapter, m)
-            if mid:
-                try:
-                    data = adapter.client.gql(
-                        GQL_ENTRY_BY_MEDIA,
-                        {"mediaId": int(mid), "userId": int(user_id)},
-                        feature="watchlist:lookup",
-                        tolerate_errors=True,
-                    )
-                    ml = (data or {}).get("MediaList")
-                    if isinstance(ml, Mapping):
-                        entry_id = _to_int(ml.get("id"))
-                except Exception:
-                    entry_id = None
+        entry: Mapping[str, Any] | None = None
+        try:
+            if entry_id:
+                entry = _list_entry(adapter, id=int(entry_id))
+            if entry is None:
+                mid, _meta = _resolve_media_id(adapter, m)
+                if mid:
+                    entry = _list_entry(adapter, mediaId=int(mid), userId=int(user_id))
+        except Exception as e:
+            unresolved.append(_unresolved_item(m, f"lookup_failed:{e.__class__.__name__}"))
+            _tick(prog, i, total=len(lst))
+            continue
 
-        if not entry_id:
+        if entry is None and not entry_id:
             unresolved.append(_unresolved_item(m, "missing_list_entry_id"))
             _tick(prog, i, total=len(lst))
             continue
 
+        if entry is None or str(entry.get("status") or "").upper().strip() != "PLANNING":
+            ok += 1
+            skipped += 1
+            if src_key and src_key in shadow:
+                shadow.pop(src_key, None)
+                shadow_changed = True
+            _tick(prog, i, total=len(lst))
+            continue
+        entry_id = _to_int(entry.get("id"))
+
         try:
+            if entry_id is None:
+                raise ValueError("missing_list_entry_id")
+            if _has_list_data(entry):
+                adapter.client.gql(GQL_SAVE_ENTRY, {"mediaId": int(entry["mediaId"]), "status": "PAUSED"},
+                                   feature="watchlist:remove", tolerate_errors=False)
+                ok += 1
+                if src_key and src_key in shadow:
+                    shadow.pop(src_key, None)
+                    shadow_changed = True
+                _tick(prog, i, total=len(lst))
+                continue
             res = adapter.client.gql(
                 GQL_DELETE_ENTRY,
                 {"id": int(entry_id)},

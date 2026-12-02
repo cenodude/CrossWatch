@@ -19,7 +19,7 @@ from providers.sync._mod_common import build_op_result, build_session, make_snap
 from providers.sync.movieparadise import _history, _playlists, _ratings, _watchlist
 from providers.sync.movieparadise._common import WRITE_BATCH_SIZE, MovieParadiseSyncError, body_of, feed_lock, request
 
-__VERSION__ = "0.1"
+__VERSION__ = "0.2"
 __all__ = ["get_manifest", "MOVIEPARADISEModule", "OPS"]
 
 _FEATURES = {"watchlist": True, "history": True, "ratings": True, "progress": False, "playlists": True}
@@ -78,7 +78,8 @@ def get_manifest() -> Mapping[str, Any]:
             "bidirectional": True, "experimental": True, "features": dict(_FEATURES), "requires": ["requests"],
             "capabilities": {"bidirectional": True, "experimental": True, "multi_profile": True,
                 "provides_ids": True, "index_semantics": "present", "features": dict(_FEATURES),
-                "watchlist": {**_SHARED, "types": {"movies": True, "shows": True, "seasons": False, "episodes": False}},
+                "watchlist": {**_SHARED, "types": {"movies": True, "shows": True, "seasons": False, "episodes": False}, "excludes_watched": True,
+                          "cleared_by": {"history": {"movies": True, "shows": True}}},
                 "history": {**_SHARED, "types": {"movies": True, "shows": False, "seasons": False, "episodes": True},
                     "event_history": True, "rewatches": {"read": True, "write": True, "account_gate": False},
                     "unknown_dates": _UNKNOWN_DATES},

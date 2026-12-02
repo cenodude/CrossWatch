@@ -74,6 +74,25 @@ def test_watchlist_add_preserves_existing_library_rows_and_verifies() -> None:
     assert push["p_items"][1]["content_type"] == "series"
 
 
+def test_watchlist_add_preserves_unrecognized_library_rows() -> None:
+    from providers.sync.nuvio import _watchlist
+
+    adapter = FakeAdapter(
+        [
+            {"content_id": "kitsu:1", "content_type": "series", "name": "Cowboy Bebop"},
+            {"content_id": "tmdb:550", "content_type": "movie", "name": "Fight Club"},
+            {"content_id": "tmdb:550", "content_type": "channel", "name": "Other"},
+        ]
+    )
+
+    result = _watchlist.add(adapter, [{"type": "movie", "ids": {"tmdb": "603"}, "title": "The Matrix"}])
+
+    assert result["confirmed_keys"] == ["tmdb:603"]
+    assert [(row["content_id"], row["content_type"]) for row in adapter.client.rows] == [
+        ("kitsu:1", "series"), ("tmdb:550", "movie"), ("tmdb:550", "channel"), ("tmdb:603", "movie"),
+    ]
+
+
 def test_watchlist_add_uses_canonical_id_for_verification() -> None:
     from providers.sync.nuvio import _watchlist
 

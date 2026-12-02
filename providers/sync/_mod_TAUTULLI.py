@@ -18,7 +18,7 @@ try:  # type: ignore[name-defined]
 except Exception:
     ctx = None  # type: ignore[assignment]
 
-__VERSION__ = "1.2"
+__VERSION__ = "1.3"
 os.environ.setdefault("CW_TAUTULLI_UA", http_user_agent("Tautulli", override_env="CW_TAUTULLI_UA"))
 __all__ = ["get_manifest", "OPS"]
 

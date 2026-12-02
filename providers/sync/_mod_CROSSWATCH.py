@@ -123,6 +123,7 @@ except Exception as e:
 
 from .crosswatch._common import pair_scoped, readonly, tracker_store
 from cw_platform.tracker_store import TrackerConflict
+from cw_platform.config_base import tracker_root
 
 _WRITE_ATTEMPTS = 3
 
@@ -131,7 +132,7 @@ try:
 except Exception:
     make_snapshot_progress = None  # type: ignore[assignment]
 
-__VERSION__ = "2.2"
+__VERSION__ = "2.3"
 _MANUAL_RATING_SCALE = {"step": 0.5}
 __all__ = ["get_manifest", "CROSSWATCHModule", "OPS"]
 
@@ -301,7 +302,7 @@ class CROSSWATCHModule:
                 return None
             return s
 
-        root_dir = str(cw_cfg.get("root_dir") or "/config/.cw_provider").strip() or "/config/.cw_provider"
+        root_dir = str(tracker_root(cw_cfg.get("root_dir")))
         self.cfg = CROSSWATCHConfig(
             root_dir=root_dir,
             retention_days=_int("retention_days", 30),

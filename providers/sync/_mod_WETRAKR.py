@@ -8,7 +8,7 @@ import time
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from cw_platform import capture_mode
+from cw_platform import capture_mode, manual_mode
 from cw_platform.provider_instances import list_instance_ids, normalize_instance_id
 from cw_platform.run_control import raise_if_cancelled
 from providers.auth import _auth_WETRAKR as auth
@@ -23,7 +23,7 @@ _UNKNOWN_DATES = {
     "multiple": {"read": False, "write": False},
 }
 
-__VERSION__ = "1.2"
+__VERSION__ = "1.3"
 _MANUAL_RATING_SCALE = {"step": 0.5}
 __all__ = ["get_manifest", "WETRAKRModule", "OPS"]
 _FEATURES = {"watchlist": True, "history": True, "ratings": True, "progress": True, "playlists": True, "collection": True}
@@ -146,7 +146,7 @@ class WETRAKRModule:
             total = None
             try:
                 raise_if_cancelled()
-                capture = capture_mode.provider() == "WETRAKR"
+                capture = capture_mode.provider() == "WETRAKR" and not kwargs.get("incremental") and not manual_mode.active("WETRAKR")
                 result = module.build_index(self, force=bool(kwargs.get("force_refresh")) or capture)
                 raise_if_cancelled()
                 commit_snapshot(self)
@@ -219,6 +219,9 @@ class _WETRAKROPS:
 
     def build_index(self, cfg: Mapping[str, Any], *, feature: str) -> Mapping[str, dict[str, Any]]:
         return WETRAKRModule(cfg).build_index(feature)
+
+    def read_titles(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str) -> Mapping[str, dict[str, Any]] | None:
+        return WETRAKRModule(cfg).build_index(feature, incremental=True) if feature == "history" else None
 
     def add(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str, dry_run: bool = False) -> dict[str, Any]:
         return WETRAKRModule(cfg).add(feature, items, dry_run=dry_run)

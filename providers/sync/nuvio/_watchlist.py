@@ -246,11 +246,13 @@ def _pull_remote_by_key(adapter: Any) -> tuple[dict[str, dict[str, Any]], dict[s
     rows = pull_library_rows(adapter)
     items: dict[str, dict[str, Any]] = {}
     remote: dict[str, dict[str, Any]] = {}
-    for row in rows:
+    for index, row in enumerate(rows):
         key, item, _reason = _item_from_row(adapter, row)
-        if key and item:
+        if key and item and key not in items:
             items[key] = item
             remote[key] = _remote_for_row(row)
+        else:
+            remote[f"row:{index}"] = _remote_for_row(row)
     return items, remote
 
 

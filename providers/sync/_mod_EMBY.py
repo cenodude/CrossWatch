@@ -135,7 +135,7 @@ try:  # type: ignore[name-defined]
 except Exception:
     ctx = None  # type: ignore[assignment]
 
-__VERSION__ = "2.8"
+__VERSION__ = "2.9"
 os.environ.setdefault("CW_EMBY_UA", http_user_agent("Emby", override_env="CW_EMBY_UA"))
 __all__ = ["get_manifest", "EMBYModule", "OPS"]
 
@@ -209,6 +209,7 @@ _FEATURES: dict[str, Any] = {
 
 _HISTORY_CAPABILITIES: dict[str, Any] = {
     "index_semantics": "present",
+    "types": {"movies": True, "shows": False, "seasons": False, "episodes": True},
     "observed_deletes": True,
     "aggregated": True,
     "event_history": False,
@@ -252,6 +253,7 @@ _COLLECTION_CAPABILITIES: dict[str, Any] = {
     "observed_deletes": True,
     "types": {"movies": True, "shows": True, "seasons": True, "episodes": True},
     "read": True,
+    "write": False,
     "add": False,
     "remove": False,
     "source_only": True,
@@ -692,6 +694,15 @@ class EMBYModule:
             return {}
         return enrich_snapshot(self, mod.build_index(self, **kwargs), "EMBY", feature)
 
+    def read_titles(self, feature: str, items: Iterable[Mapping[str, Any]]) -> Mapping[str, dict[str, Any]] | None:
+        mod = _FEATURES.get("history")
+        if (feature or "").lower() != "history" or not mod or not self._is_enabled("history"):
+            return None
+        item_ids = mod.title_item_ids(self, list(items))
+        if item_ids is None:
+            return None
+        return enrich_snapshot(self, mod.build_index(self, item_ids=item_ids), "EMBY", feature)
+
     def _dry_result(self, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         lst = list(items)
         return {"ok": True, "count": len(lst), "dry_run": True}
@@ -812,6 +823,11 @@ class _EmbyOPS:
         feature: str,
     ) -> Mapping[str, dict[str, Any]]:
         return self._adapter(cfg).build_index(feature)
+
+    def read_titles(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str) -> Mapping[str, dict[str, Any]] | None:
+        if (feature or "").lower() != "history":
+            return None
+        return self._adapter(cfg).read_titles(feature, items)
 
     def add(
         self,

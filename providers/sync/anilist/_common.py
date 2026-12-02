@@ -9,9 +9,16 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from cw_platform import capture_mode
+from cw_platform.config_base import state_dir as cw_state_dir
 from .._log import log as cw_log
 
-STATE_DIR = Path("/config/.cw_state")
+STATE_DIR: Path | None = None
+
+
+def _state_dir() -> Path:
+    if STATE_DIR is None:
+        return cw_state_dir()
+    return STATE_DIR
 
 
 def _pair_scope() -> str | None:
@@ -47,12 +54,12 @@ def state_file(name: str) -> Path:
     p = Path(name)
     if not scope:
         if p.suffix:
-            return STATE_DIR / f"{p.stem}.unscoped{p.suffix}"
-        return STATE_DIR / f"{name}.unscoped"
+            return _state_dir() / f"{p.stem}.unscoped{p.suffix}"
+        return _state_dir() / f"{name}.unscoped"
     safe = _safe_scope(scope)
     if p.suffix:
-        return STATE_DIR / f"{p.stem}.{safe}{p.suffix}"
-    return STATE_DIR / f"{name}.{safe}"
+        return _state_dir() / f"{p.stem}.{safe}{p.suffix}"
+    return _state_dir() / f"{name}.{safe}"
 
 
 def read_json(path: Path) -> dict[str, Any]:

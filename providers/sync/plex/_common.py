@@ -31,10 +31,17 @@ from .._log import log as cw_log
 from cw_platform.app_version import app_version, user_agent as http_user_agent
 from cw_platform.log_context import log_run_id
 from cw_platform.id_map import ids_from
+from cw_platform.config_base import state_dir as cw_state_dir
 
 import requests
 
-STATE_DIR = Path("/config/.cw_state")
+STATE_DIR: Path | None = None
+
+
+def _state_dir() -> Path:
+    if STATE_DIR is None:
+        return cw_state_dir()
+    return STATE_DIR
 
 
 def _pair_scope() -> str | None:
@@ -67,11 +74,11 @@ def scope_safe() -> str:
 def state_file(name: str) -> Path:
     safe = scope_safe()
     p = Path(name)
-    scoped = STATE_DIR / (f"{p.stem}.{safe}{p.suffix}" if p.suffix else f"{name}.{safe}")
-    legacy = STATE_DIR / (f"{p.stem}{p.suffix}" if p.suffix else name)
+    scoped = _state_dir() / (f"{p.stem}.{safe}{p.suffix}" if p.suffix else f"{name}.{safe}")
+    legacy = _state_dir() / (f"{p.stem}{p.suffix}" if p.suffix else name)
     if not str(_pair_scope() or "").startswith("cw2_") and (not _is_capture_mode()) and (not scoped.exists()) and legacy.exists():
         try:
-            STATE_DIR.mkdir(parents=True, exist_ok=True)
+            _state_dir().mkdir(parents=True, exist_ok=True)
             shutil.copy2(legacy, scoped)
         except Exception:
             pass
@@ -91,7 +98,7 @@ def global_state_read(name: str) -> dict[str, Any]:
     if _is_capture_mode():
         return {}
     try:
-        data = json.loads((STATE_DIR / name).read_text("utf-8") or "{}")
+        data = json.loads((_state_dir() / name).read_text("utf-8") or "{}")
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -102,12 +109,12 @@ def global_state_write(name: str, data: Mapping[str, Any]) -> None:
         return
     tmp = None
     try:
-        STATE_DIR.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=STATE_DIR, prefix=name + ".",
+        _state_dir().mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=_state_dir(), prefix=name + ".",
                                          suffix=".tmp", delete=False) as handle:
             tmp = handle.name
             json.dump(dict(data), handle, separators=(",", ":"))
-        os.replace(tmp, STATE_DIR / name)
+        os.replace(tmp, _state_dir() / name)
         tmp = None
     except OSError:
         pass
@@ -263,7 +270,7 @@ def stable_client_id() -> str:
         if v and v.strip():
             return v.strip()
 
-    base_state_dir = "/config/.cw_state" if os.path.isdir("/config") else ".cw_state"
+    base_state_dir = str(_state_dir())
     cid_dir = os.path.join(base_state_dir, "id")
     try:
         os.makedirs(cid_dir, exist_ok=True)

@@ -12,6 +12,7 @@ from typing import Any, Callable, Mapping, TypeGuard
 
 from cw_platform import capture_mode
 from cw_platform.run_control import raise_if_cancelled
+from cw_platform.config_base import state_dir as cw_state_dir
 
 import requests
 
@@ -20,8 +21,16 @@ from .._pagination import PageGuard
 from ._auth import is_configured as auth_configured
 from ._auth import request_with_auth as mdblist_request_with_auth
 
-STATE_DIR = Path("/config/.cw_state")
-WATERMARK_PATH = STATE_DIR / "mdblist.watermarks.json"
+STATE_DIR: Path | None = None
+
+
+def _state_dir() -> Path:
+    if STATE_DIR is None:
+        return cw_state_dir()
+    return STATE_DIR
+
+
+WATERMARK_PATH = Path("mdblist.watermarks.json")
 START_OF_TIME_ISO = "1900-01-01T00:00:00Z"
 SHOW_BATCH_LIMIT = 200
 
@@ -108,7 +117,6 @@ def status_pages(client: Any, path: str, **params: Any) -> list[tuple[str, Mappi
             return result
 
 
-STATE_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def _pair_scope() -> str | None:
@@ -138,7 +146,7 @@ def _scoped_watermark_path(path: Path) -> Path:
         return path
     scope = _pair_scope()
     safe = _safe_scope(scope) if scope else "unscoped"
-    return STATE_DIR / f"mdblist.watermarks.{safe}.json"
+    return _state_dir() / f"mdblist.watermarks.{safe}.json"
 
 
 def state_file(name: str) -> Path:
@@ -146,8 +154,8 @@ def state_file(name: str) -> Path:
     safe = _safe_scope(scope) if scope else "unscoped"
     p = Path(name)
     if p.suffix:
-        return STATE_DIR / f"{p.stem}.{safe}{p.suffix}"
-    return STATE_DIR / f"{name}.{safe}"
+        return _state_dir() / f"{p.stem}.{safe}{p.suffix}"
+    return _state_dir() / f"{name}.{safe}"
 
 
 

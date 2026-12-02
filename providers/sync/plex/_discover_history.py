@@ -75,7 +75,7 @@ def completed_items(adapter: Any, items: list[Mapping[str, Any]] | None) -> set[
     expected = getattr(cli, "selected_username", None) or getattr(cli, "user_username", None)
     signatures = {_signature(item) for item in items} if items is not None else None
     found: set[str] = set()
-    for path in common.STATE_DIR.glob("plex_discover_history.*.json"):
+    for path in common._state_dir().glob("plex_discover_history.*.json"):
         try:
             state = json.loads(path.read_text("utf-8"))
             if state.get("account_fingerprint") != fingerprint:
@@ -417,12 +417,12 @@ class Writer:
     def repair_pending(self) -> dict[str, str]:
         if not enabled(self.adapter) or common._is_capture_mode():
             return {}
-        if not any(common.STATE_DIR.glob("plex_discover_history.*.json")):
+        if not any(common._state_dir().glob("plex_discover_history.*.json")):
             return {}
         results: dict[str, str] = {}
         try:
             uuid = self._account()
-            path = common.STATE_DIR / ("plex_discover_history." + sha256(uuid.encode()).hexdigest() + ".json")
+            path = common._state_dir() / ("plex_discover_history." + sha256(uuid.encode()).hexdigest() + ".json")
             with _locked(path):
                 state = json.loads(path.read_text("utf-8")) if path.exists() else {}
                 if state.pop("history_limit", None) is not None:
@@ -452,7 +452,7 @@ class Writer:
             return "plex_discover_disabled"
         try:
             uuid = self._account()
-            path = common.STATE_DIR / ("plex_discover_history." + sha256(uuid.encode()).hexdigest() + ".json")
+            path = common._state_dir() / ("plex_discover_history." + sha256(uuid.encode()).hexdigest() + ".json")
             with _locked(path):
                 state = json.loads(path.read_text("utf-8")) if path.exists() else {}
                 if state.pop("history_limit", None) is not None:

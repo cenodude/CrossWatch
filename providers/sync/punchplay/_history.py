@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from typing import Any, Iterable, Mapping
 
+from cw_platform import manual_mode
 from cw_platform.run_control import raise_if_cancelled
 
 from cw_platform.history_dates import is_unknown_watch, unknown_watch
@@ -16,6 +17,7 @@ from ._common import (
     PunchPlayError,
     HISTORY_PAGE_MAX,
     URL_HISTORY,
+    URL_TITLE,
     URL_TITLE_HISTORY,
     URL_WATCH_HISTORY,
     bulk_write,
@@ -360,7 +362,29 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     return res
 
 
+def _entry_ids(item: Mapping[str, Any]) -> list[str]:
+    entry_ids = [str(x) for x in (item.get(HISTORY_ID_FIELD) or []) if str(x or "").strip()]
+    single = str(item.get(HISTORY_EVENT_ID_FIELD) or "").strip()
+    return entry_ids or ([single] if single else [])
+
+
+def _movie_entry_ids(adapter: Any, item: Mapping[str, Any]) -> list[str] | None:
+    tmdb = _as_int((id_minimal(item).get("ids") or {}).get("tmdb"))
+    if not tmdb:
+        return None
+    resp = punchplay_request(adapter, "GET", URL_TITLE.format(kind="movie", title_id=tmdb))
+    data = safe_json(resp) if resp.status_code == 200 else None
+    plays = data.get("watchHistory") if isinstance(data, Mapping) else None
+    if not isinstance(plays, list):
+        return None
+    ids = [_as_int(row.get("id")) if isinstance(row, Mapping) else None for row in plays]
+    if any(not entry_id for entry_id in ids):
+        return None
+    return [str(entry_id) for entry_id in ids]
+
+
 def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    current: dict[str, dict[str, Any]] | None = None
     confirmed: list[str] = []
     unresolved_keys: list[str] = []
     unresolved: list[dict[str, Any]] = []
@@ -372,9 +396,17 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
             continue
 
         typ = str(item.get("type") or "").strip().lower()
-        entry_ids = [str(x) for x in (item.get(HISTORY_ID_FIELD) or []) if str(x or "").strip()]
-        if not entry_ids and str(item.get(HISTORY_EVENT_ID_FIELD) or "").strip():
-            entry_ids = [str(item.get(HISTORY_EVENT_ID_FIELD)).strip()]
+        entry_ids = _entry_ids(item)
+        if not entry_ids and manual_mode.active("PUNCHPLAY") and key.startswith("tmdb:") and not _rewatches_enabled(adapter):
+            found = _movie_entry_ids(adapter, item) if typ == "movie" and current is None else None
+            if found is None:
+                if current is None:
+                    current = build_index(adapter)
+                found = _entry_ids(current.get(key) or {})
+            entry_ids = found
+            if not entry_ids:
+                confirmed.append(key)
+                continue
 
         if entry_ids:
             deleted = 0

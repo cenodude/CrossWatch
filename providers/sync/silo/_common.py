@@ -23,16 +23,19 @@ from cw_platform.collection_media import stream_media_info
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 from cw_platform.path_matching import PathIndex, ids_conflict, path_keys
 from cw_platform.value_coercion import coerce_bool
+from cw_platform.config_base import state_dir as cw_state_dir
 from providers.auth._auth_SILO import api_url, normalize_server_url, provider_block, request_with_auth
 
 from .._log import log as cw_log
 from .._mod_common import SimpleRateLimiter
 
-STATE_DIR = Path("/config/.cw_state")
-try:
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-except Exception:
-    pass
+STATE_DIR: Path | None = None
+
+
+def _state_dir() -> Path:
+    if STATE_DIR is None:
+        return cw_state_dir()
+    return STATE_DIR
 
 PAGE_LIMIT = 200
 WRITE_BATCH = 100
@@ -124,7 +127,7 @@ def server_scope(adapter: Any) -> str:
 
 
 def state_path(name: str, scope: str) -> Path:
-    return STATE_DIR / f"silo_{name}.{scope}.json"
+    return _state_dir() / f"silo_{name}.{scope}.json"
 
 
 def read_state(name: str, scope: str) -> dict[str, Any]:

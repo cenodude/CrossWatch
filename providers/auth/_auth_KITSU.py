@@ -61,7 +61,7 @@ def _exchange(payload: dict[str, str], session: Any = None) -> dict[str, Any]:
     if not data.get("access_token") or not data.get("refresh_token"):
         raise KitsuAuthError("Kitsu returned an incomplete token response")
     try:
-        expires_at = int(data.get("created_at") or time.time()) + int(data["expires_in"])
+        expires_at = int(time.time()) + int(data["expires_in"])
     except (TypeError, ValueError, KeyError):
         raise KitsuAuthError("Kitsu returned an invalid token expiry") from None
     return {"access_token": str(data["access_token"]), "refresh_token": str(data["refresh_token"]),
@@ -168,7 +168,7 @@ def request_with_auth(session: requests.Session, method: str, url: str, *, cfg: 
         if response.status_code != 401 or attempt:
             return response
         block = refresh_token(cfg, instance_id=instance_id, rejected_token=token)
-    return response
+    raise KitsuAuthError("Kitsu request was not answered")
 
 
 class KitsuAuth:

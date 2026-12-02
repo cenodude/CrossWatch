@@ -6,6 +6,7 @@ from __future__ import annotations
 import math
 from typing import Any, Iterable, Mapping
 
+from cw_platform import manual_mode
 from cw_platform.run_control import raise_if_cancelled
 
 from cw_platform.id_map import canonical_key, minimal as id_minimal
@@ -17,6 +18,7 @@ from ._common import (
     MEDIA_TYPE_SERIES,
     PATH_RATINGS,
     as_int,
+    episode_lookup,
     error_of,
     ids_for_scrob,
     iso_z,
@@ -209,6 +211,17 @@ def _payload_for(item: Mapping[str, Any]) -> dict[str, Any] | None:
     return payload
 
 
+def _write_payload(adapter: Any, item: Mapping[str, Any]) -> dict[str, Any] | None:
+    payload = _payload_for(item)
+    if payload is not None or _scope_of(item) != "episode" or not manual_mode.active("SCROB"):
+        return payload
+    found = episode_lookup(adapter, item)
+    for name in ("media_id", "tmdb_id"):
+        if found.get(name):
+            return {name: found[name], "media_type": MEDIA_TYPE_EPISODE}
+    return None
+
+
 def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = False) -> dict[str, Any]:
     confirmed: list[str] = []
     unresolved_keys: list[str] = []
@@ -220,7 +233,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
         key = _key_of(item)
         if not key:
             continue
-        payload = _payload_for(item)
+        payload = _write_payload(adapter, item)
         rating = _rating_int(item.get("rating"))
         if payload is None or rating is None:
             unresolved_keys.append(key)
@@ -269,7 +282,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = 
         key = _key_of(item)
         if not key:
             continue
-        payload = _payload_for(item)
+        payload = _write_payload(adapter, item)
         if payload is None:
             unresolved_keys.append(key)
             unresolved.append({"key": key, "status": "missing_supported_id", "reason": "missing_supported_id", "item": id_minimal(item)})
@@ -278,9 +291,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = 
             confirmed.append(key)
             continue
 
-        params: dict[str, Any] = {"tmdb_id": payload["tmdb_id"], "media_type": payload["media_type"]}
-        if payload.get("season_number") is not None:
-            params["season_number"] = payload["season_number"]
+        params = {name: payload[name] for name in ("media_id", "tmdb_id", "media_type", "season_number") if payload.get(name) is not None}
 
         resp = scrob_request(adapter, "DELETE", PATH_RATINGS, params=params)
         code = int(resp.status_code)
