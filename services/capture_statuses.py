@@ -16,6 +16,10 @@ from cw_platform.status_mapping_store import StatusStore, decode_observation, en
 from providers.sync._status_mapping import NativeStatusAdapter, Record, adapter_class, digest
 
 
+def _skip_code(record):
+    return record.raw.get('_cw_skipped') if isinstance(record.raw, dict) else None
+
+
 def capture_statuses(cfg, provider, instance):
     cls = adapter_class(provider)
     if cls is None or not any(caps.writable for caps in cls.capabilities.values()):
@@ -30,11 +34,16 @@ def capture_statuses(cfg, provider, instance):
     with use_review_reads(None):
         records = cls(view).read()
     raise_if_cancelled()
+    skipped = [{'title': str(record.item.get('title') or record.native_id), 'year': record.item.get('year'),
+                'reason': str(_skip_code(record))}
+               for record in records.values() if _skip_code(record)]
     records = {key: record for key, record in records.items()
-               if not (record.observation.state == ReadState.UNKNOWN and record.observation.native_status in UNTRACKED_STATES)}
-    incomplete = sum(not record.observation.complete for record in records.values())
+               if not (record.observation.state == ReadState.UNKNOWN and record.observation.native_status in UNTRACKED_STATES)
+               and not _skip_code(record)}
+    incomplete = [str(record.item.get('title') or record.native_id) for record in records.values() if not record.observation.complete]
     if incomplete:
-        raise ValueError(f'Cannot capture title statuses: {incomplete} incomplete observations. No title statuses were saved.')
+        more = f' and {len(incomplete) - 5} more' if len(incomplete) > 5 else ''
+        raise ValueError(f'Cannot capture title statuses: {len(incomplete)} incomplete observations ({", ".join(incomplete[:5])}{more}). No title statuses were saved.')
     rows = []
     for record in records.values():
         if record.observation.state == ReadState.ABSENT:
@@ -45,7 +54,10 @@ def capture_statuses(cfg, provider, instance):
             'observation': encode_observation(record.observation),
             'native_ids': deepcopy(record.raw.get('native_ids', record.item.get('ids', {}))),
         })
-    return {'version': 1, 'items': rows}
+    out = {'version': 1, 'items': rows}
+    if skipped:
+        out['skipped'] = sorted(skipped, key=lambda row: (row['title'].lower(), str(row['year'] or '')))
+    return out
 
 
 def status_records(payload):

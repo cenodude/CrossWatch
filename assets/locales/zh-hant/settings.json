@@ -3308,6 +3308,8 @@
     "titleStatuses": "作品狀態",
     "capturedCount_one": "已擷取 {{count}} 個",
     "capturedCount_other": "已擷取 {{count}} 個",
+    "skippedCount_one": "已略過 {{count}} 個",
+    "skippedCount_other": "已略過 {{count}} 個",
     "notYet": "尚未",
     "toast": {
       "refreshFailed": "快照重新整理失敗：{{error}}",
@@ -3454,6 +3456,8 @@
       "completeDot": "快照完成。",
       "interrupted": "快照進度被中斷。",
       "created": "快照已建立",
+      "createdSkipped_one": "快照已建立，已略過 {{count}} 個作品狀態",
+      "createdSkipped_other": "快照已建立，已略過 {{count}} 個作品狀態",
       "slow": "快照執行時間比預期長。",
       "slowCreate": "建立時間比預期長。正在重新整理..."
     },
