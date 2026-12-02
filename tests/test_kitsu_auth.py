@@ -64,6 +64,20 @@ def test_password_exchange_form_encoded_and_never_retained(monkeypatch, caplog):
     assert "secret" not in caplog.text
 
 
+def test_login_accepts_a_token_kitsu_hands_out_again(monkeypatch):
+    from providers.sync import _mod_common
+
+    reused = {**tokens(), "created_at": int(time.time()) - 2144288, "expires_in": 447712}
+    monkeypatch.setattr(auth.requests, "post", lambda *a, **kw: response(200, reused))
+    monkeypatch.setattr(auth, "refresh_token", lambda *a, **kw: pytest.fail("a token that is still valid needs no refresh"))
+    monkeypatch.setattr(_mod_common, "request_with_retries", lambda *a, **kw: response(200, {"data": [{"id": "7", "type": "users", "attributes": {"name": "Test"}}]}))
+
+    result = auth.login("tester", "secret")
+
+    assert result["user"] == {"id": "7", "name": "Test"}
+    assert abs(result["expires_at"] - time.time() - 447712) < 5
+
+
 def test_server_error_body_never_exposes_credentials(monkeypatch):
     monkeypatch.setattr(auth.requests, "post", lambda *a, **kw: response(400, {"error": "invalid_grant", "error_description": "password: secret"}))
     with pytest.raises(auth.KitsuAuthError) as exc:

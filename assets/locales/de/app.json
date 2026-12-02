@@ -543,50 +543,10 @@
   },
   "profile": {
     "remove": {
-      "title": "Bei Anbietern entfernen",
-      "places": {
-        "history": "Anbieter-Verlauf",
-        "ratings": "Anbieter-Bewertungen",
-        "collection": "Anbieter-Sammlungen",
-        "watchlist": "Anbieter-Merklisten",
-        "providers": "Anbietern"
-      },
-      "completed": "Entfernen: abgeschlossen",
-      "failedIncomplete": "Entfernen: fehlgeschlagen oder unvollständig",
-      "confirmRemoval": "Entfernen bestätigen",
-      "confirmCount": "{{count}} entfernen bestätigen",
-      "removeRecords_one": "{{count}} Eintrag entfernen",
-      "removeRecords_other": "{{count}} Einträge entfernen",
-      "removedRecords_one": "{{count}} Eintrag entfernt",
-      "removedRecords_other": "{{count}} Einträge entfernt",
-      "nothingRemoved": "Es wurde nichts entfernt",
-      "about": "Du entfernst gleich {{items}} aus: {{place}}.",
-      "onlyFirst_one": "Nur der erste wird verwendet.",
-      "onlyFirst_other": "Nur die ersten {{count}} werden verwendet.",
-      "skipped_one": "{{count}} ohne zuordenbare IDs wird übersprungen.",
-      "skipped_other": "{{count}} ohne zuordenbare IDs werden übersprungen.",
       "removeSelected": "Ausgewählte Einträge entfernen",
-      "historyMain": "Entfernt den Gesehen-Status der ausgewählten Titel bei den gewählten Anbietern.",
-      "historyDetail": "Jede Sichtung wird entfernt, FLOPPY entfernt eine Sichtung pro Titel. Andere Abgleichquellen können sie wiederherstellen.",
-      "ratingsMain": "Entfernt die ausgewählten Bewertungen bei den gewählten Anbietern.",
-      "restoreHint": "Andere Abgleichquellen können sie wiederherstellen.",
-      "collectionMain": "Entfernt die ausgewählten Titel aus den Sammlungen der gewählten Anbieter.",
-      "watchlistMain": "Entfernt die ausgewählten Titel aus den Watchlists der gewählten Anbieter.",
       "empty": {
-        "nothingTitle": "Nichts zuzuordnen",
-        "nothingText": "Keine der ausgewählten Zeilen hat IDs, die CrossWatch bei deinen Anbietern zuordnen kann.",
-        "notOnWatchlistTitle": "Auf keiner Watchlist",
-        "notOnWatchlistText": "Keiner der ausgewählten Titel steht auf einer Anbieter-Watchlist.",
-        "lookingUp": "Suche, wohin die Auswahl abgeglichen wird.",
-        "runPairsTitle": "Führe zuerst deine Sync-Paare aus",
-        "runPairsText": "CrossWatch entfernt nur Einträge, die es in einem Abgleichlauf gesehen hat. Ein oder mehrere Paare sind für diese Funktion noch nicht gelaufen.",
-        "noMatchTitle": "Keine passenden Einträge",
-        "noMatchText": "Kein Anbieterprofil hat diese Einträge in einem Sync-Paar, das Entfernen unterstützt.",
-        "checkFailedTitle": "Anbieter konnten nicht geprüft werden",
-        "tryAgain": "Versuche es gleich nochmals."
-      },
-      "failed": "Entfernen fehlgeschlagen",
-      "doneText": "Schließe diesen Dialog, um die aktualisierte Watchlist zu sehen."
+        "nothingText": "Keine der ausgewählten Zeilen hat IDs, die CrossWatch bei deinen Anbietern zuordnen kann."
+      }
     },
     "records": {
       "showTimeline": "Zeitleiste anzeigen",

@@ -120,3 +120,47 @@ def test_path_matching_retains_native_history_id_for_enrichment(history_adapter,
     item = next(iter(snapshot.values()))
     assert bool(item.get("media_paths")) is enabled
     assert (item.get("emby_item_id") == "1") is enabled
+
+
+@pytest.mark.parametrize("item_ids,requests", [(["1", "2"], 1), ([], 0), ([str(n) for n in range(150)], 2)])
+def test_a_title_read_asks_only_for_its_items(history_adapter, item_ids, requests):
+    _, history, ad = history_adapter
+    sent = []
+
+    def get(path, *, params):
+        if "Filters" not in params:
+            return response(200, {"Items": []})
+        sent.append(params.get("Ids"))
+        first = params.get("Ids") == "1,2" and not params.get("StartIndex")
+        return response(200, {"Items": watched_rows() if first else []})
+
+    ad.client = SimpleNamespace(get=get)
+    rows = history.build_index(ad, item_ids=item_ids)
+    assert len([ids for ids in sent if ids]) == len(sent) >= requests
+    assert len({ids for ids in sent}) == requests
+    assert len(rows) == (2 if item_ids == ["1", "2"] else 0)
+
+
+def test_title_read_finds_every_copy_of_the_title(history_adapter, monkeypatch):
+    _, history, ad = history_adapter
+    asked = []
+
+    def query(http, uid, pairs, kind, scope):
+        asked.append((kind, tuple(pairs)))
+        if kind == "Series":
+            return [{"Id": "S1"}, {"Id": "S2"}]
+        return [{"Id": "M1"}, {"Id": "M2"}]
+
+    episodes = {"S1": [{"Id": "E1", "ParentIndexNumber": 2, "IndexNumber": 1}, {"Id": "E2", "ParentIndexNumber": 2, "IndexNumber": 2}],
+                "S2": [{"Id": "E3", "ParentIndexNumber": 2, "IndexNumber": 1}]}
+    monkeypatch.setattr(history, "_direct_query_by_pairs", query)
+    monkeypatch.setattr(history, "get_series_episodes", lambda http, uid, sid, start=0, limit=500: {"Items": episodes[sid]})
+    monkeypatch.setattr(history, "emby_library_scope", lambda *a: {})
+    monkeypatch.setattr(history, "_merged_guid_priority", lambda *a: ["tmdb", "imdb", "tvdb"])
+    episode = {"type": "episode", "show_ids": {"tmdb": "99"}, "season": 2, "episode": 1}
+    assert history.title_item_ids(ad, [episode, {"type": "movie", "ids": {"tmdb": "550"}}]) == ["E1", "E3", "M1", "M2"]
+    assert [kind for kind, _ in asked] == ["Series", "Movie,Video"]
+    assert history.title_item_ids(ad, [{"type": "show", "ids": {"tmdb": "99"}}]) is None
+    monkeypatch.setattr(history, "_direct_query_by_pairs", lambda *a: None)
+    assert history.title_item_ids(ad, [episode]) is None
+    assert history.title_item_ids(ad, [{"type": "movie", "ids": {"tmdb": "550"}}]) is None

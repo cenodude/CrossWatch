@@ -93,10 +93,10 @@ def last_outcome(token: str) -> bool | None:
     with _LOCKS_GUARD:
         if key in _OUTCOMES:
             return _OUTCOMES[key]
-    from providers.sync.simkl._common import STATE_DIR
+    from providers.sync.simkl._common import _state_dir
 
     try:
-        value = json.loads((STATE_DIR / f"simkl.auth.{key}.json").read_text("utf-8"))["ok"]
+        value = json.loads((_state_dir() / f"simkl.auth.{key}.json").read_text("utf-8"))["ok"]
         if isinstance(value, bool):
             with _LOCKS_GUARD:
                 _OUTCOMES[key] = value
@@ -130,9 +130,9 @@ def record_outcome(token: str, status: int) -> None:
         return
     with _LOCKS_GUARD:
         _OUTCOMES[key] = ok
-    from providers.sync.simkl._common import STATE_DIR
+    from providers.sync.simkl._common import _state_dir
 
-    path = STATE_DIR / f"simkl.auth.{key}.json"
+    path = _state_dir() / f"simkl.auth.{key}.json"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")

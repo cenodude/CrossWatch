@@ -11,6 +11,7 @@ from typing import Any
 import shutil
 
 from .provider_instances import list_instance_ids, normalize_instance_id
+from .config_base import tracker_root
 
 _LOG = logging.getLogger("crosswatch.tracker_storage")
 _TRACKER_MARKERS = {
@@ -23,7 +24,6 @@ _TRACKER_MARKERS = {
     "snapshots",
     "profiles",
 }
-_DEFAULT_TRACKER_ROOT = "/config/.cw_provider"
 
 
 def _configured_instance(cfg: Mapping[str, Any], instance_id: Any = None) -> str:
@@ -43,8 +43,11 @@ def _safe_profile_dir(instance_id: Any) -> str:
     return safe or "default"
 
 
+_DEFAULT_TRACKER_ROOT: str | None = None
+
+
 def _managed_base_root() -> Path:
-    return Path(_DEFAULT_TRACKER_ROOT)
+    return Path(_DEFAULT_TRACKER_ROOT) if _DEFAULT_TRACKER_ROOT else tracker_root()
 
 
 def crosswatch_storage_root(cfg: Mapping[str, Any], instance_id: Any = None) -> str:

@@ -31,7 +31,6 @@
         "noRecord": "{{name}} heeft geen record in {{noun}} voor deze titel",
         "stillReports": "{{name}} meldt deze titel nog steeds",
         "originalHasRewatches": "{{name}} kan het eerste kijkmoment niet verwijderen zolang er rewatches zijn. Verwijder eerst de rewatches.",
-        "noWatchlistRecord": "CrossWatch heeft geen watchlist-record voor deze titel op {{name}}",
         "noResume": "Geen hervatpunt op {{name}}"
       },
       "keepsOne": "{{name}} bewaart één weergave per titel",
@@ -121,7 +120,6 @@
       },
       "slow": "De provider deed er te lang over om te antwoorden",
       "runPairsFirst": "Voer eerst je syncparen uit. CrossWatch verwijdert alleen records die het bij een synchronisatie heeft gezien",
-      "noWatchlistKey": "Deze titel heeft geen watchlist-record om te verwijderen",
       "dismiss": "Sluiten",
       "requestFailedShort": "Verzoek mislukt",
       "retry": "Opnieuw proberen",
@@ -383,7 +381,9 @@
         "tryAgain": "Opnieuw proberen",
         "noAnswer": "Geen antwoord van de server. Opnieuw proberen controleert eerst wat is opgeslagen, er wordt niets dubbel toegevoegd.",
         "notVerified": "Kon niet controleren wat is opgeslagen. Bekijk je accounts voordat je het opnieuw toevoegt.",
-        "partlyDone": "Niet alles is opgeslagen."
+        "partlyDone": "Niet alles is opgeslagen.",
+        "unairedSkipped_one": "{{count}} aflevering overgeslagen omdat die nog niet is uitgezonden.",
+        "unairedSkipped_other": "{{count}} afleveringen overgeslagen omdat die nog niet zijn uitgezonden."
       }
     },
     "timeline": {

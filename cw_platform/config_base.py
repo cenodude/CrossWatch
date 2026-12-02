@@ -43,6 +43,28 @@ def CONFIG_BASE() -> Path:
     return Path(__file__).resolve().parents[1]
 
 
+def state_dir() -> Path:
+    path = CONFIG_BASE() / ".cw_state"
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    return path
+
+
+LEGACY_TRACKER_ROOT = "/config/.cw_provider"
+
+
+def tracker_root(value: Any = None, base: Path | str | None = None) -> Path:
+    text = str(value or "").strip().replace("\\", "/")
+    root = Path(base if base is not None else CONFIG_BASE()) / ".cw_provider"
+    if not text or text.rstrip("/") == LEGACY_TRACKER_ROOT:
+        return root
+    if text.startswith(LEGACY_TRACKER_ROOT + "/"):
+        return root / text[len(LEGACY_TRACKER_ROOT) + 1:]
+    return Path(text)
+
+
 CONFIG: Path = CONFIG_BASE()
 CONFIG.mkdir(parents=True, exist_ok=True)
 

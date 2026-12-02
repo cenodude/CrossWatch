@@ -719,6 +719,7 @@ def tracker_summary(request: Request, provider_instance: str | None = Query("def
     with store.session():
         try:
             counts = store.counts(current_progress=True)
+            types = store.type_counts(counts["progress"])
             attention = store.attention_counts(current_progress=True)
             health = store.health_counts(current_progress=True)
             notes = store.note_summary(personal_only=True)
@@ -736,6 +737,7 @@ def tracker_summary(request: Request, provider_instance: str | None = Query("def
         "instances": _instances(cfg, _user(request)),
         "features": list(FEATURES),
         "counts": counts,
+        "types": types,
         "attention": attention,
         "health": health,
         "notes": notes,

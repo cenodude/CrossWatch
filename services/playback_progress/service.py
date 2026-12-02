@@ -8,6 +8,7 @@ import math
 import re
 import threading
 import time
+from collections import Counter
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping, cast
@@ -1378,6 +1379,7 @@ class PlaybackProgressService:
         _overlay_live_streams(items, cfg=cfg, user_filter=user_filter)
         items = _without_completed_progress(items)
         summary_rows = [dict(item) for item in items]
+        account_counts = Counter((str(item["provider"]), str(item["instance_id"])) for item in items)
         grouping = not provider_filter and _grouping_mode(cfg) == "automatic"
         scopes = _grouping_scopes(cfg, readable_specs, user_filter)
         summary = _playback_summary(_group_records(summary_rows, scopes) if grouping else summary_rows)
@@ -1425,6 +1427,7 @@ class PlaybackProgressService:
             "errors": errors,
             "loading": loading,
             "summary": summary,
+            "accounts": [{"provider": key[0], "instance_id": key[1], "count": count} for key, count in account_counts.most_common()],
             "partial": bool((errors or loading) and items),
             "refreshed_at": utc_now_iso(),
             "checked_at": min(checked) if checked and all(checked) else None,

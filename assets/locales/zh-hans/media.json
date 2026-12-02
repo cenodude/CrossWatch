@@ -31,7 +31,6 @@
         "noRecord": "{{name}} 没有此作品的{{noun}}记录",
         "stillReports": "{{name}} 仍报告此作品",
         "originalHasRewatches": "{{name}} 在仍有重看记录时无法移除首次观看。请先移除重看记录。",
-        "noWatchlistRecord": "CrossWatch 在 {{name}} 上没有此作品的待看清单记录",
         "noResume": "{{name}} 上没有续播位置"
       },
       "keepsOne": "{{name}} 每部作品只保留一次播放",
@@ -121,7 +120,6 @@
       },
       "slow": "服务响应时间过长",
       "runPairsFirst": "请先运行你的同步配对。CrossWatch 只会移除在同步中看过的记录",
-      "noWatchlistKey": "此作品没有可移除的待看清单记录",
       "dismiss": "关闭",
       "requestFailedShort": "请求失败",
       "retry": "重试",
@@ -383,7 +381,9 @@
         "tryAgain": "重试",
         "noAnswer": "服务器没有响应。重试会先检查已保存的内容，不会重复添加。",
         "notVerified": "无法检查已保存的内容。再次添加前请先查看你的账号。",
-        "partlyDone": "未全部保存。"
+        "partlyDone": "未全部保存。",
+        "unairedSkipped_one": "已跳过 {{count}} 集尚未播出的剧集。",
+        "unairedSkipped_other": "已跳过 {{count}} 集尚未播出的剧集。"
       }
     },
     "timeline": {

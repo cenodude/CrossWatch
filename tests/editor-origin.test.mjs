@@ -229,7 +229,6 @@ test("provider chips use brand logo, colour and the custom profile name", async 
 
 test("Tracker import sources are distinguished from a proven per-entry origin", async () => {
   const {pop} = await openOrigin({title:"Heat",mode:"plain",sources:[],pairs:[{}],import_sources:[{provider:"PLEX",instance:"default"}]});
-  assert.match(pop.textContent,/Tracker import sources/);
-  assert.match(pop.textContent,/does not prove which service added this particular entry/);
-  assert.match(pop.textContent,/No matching source record/);
+  assert.match(pop.textContent,/This Tracker imports from/);
+  assert.match(pop.textContent,/No saved match for this item/);
 });

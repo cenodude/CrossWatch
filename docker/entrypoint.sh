@@ -137,22 +137,30 @@ ensure_user() {
   ensure_user_account
 }
 
-prep_runtime() {
-  mkdir -p "${RUNTIME_DIR}" \
-    || die "Cannot create runtime directory '${RUNTIME_DIR}'"
+prep_dir() {
+  local dir="$1"
+  mkdir -p "${dir}" \
+    || die "Cannot create runtime directory '${dir}'"
 
   if [[ "$(id -u)" -eq 0 ]]; then
-    chown -R "${APP_USER}:${APP_GROUP}" "${RUNTIME_DIR}" \
-      || die "Cannot set ownership of runtime directory '${RUNTIME_DIR}' to ${APP_USER}:${APP_GROUP}"
+    chown -R "${APP_USER}:${APP_GROUP}" "${dir}" \
+      || die "Cannot set ownership of runtime directory '${dir}' to ${APP_USER}:${APP_GROUP}"
 
     if ! setpriv --reuid="${APP_UID}" --regid="${APP_GID}" --init-groups \
-        /usr/bin/test -w "${RUNTIME_DIR}" \
+        /usr/bin/test -w "${dir}" \
       || ! setpriv --reuid="${APP_UID}" --regid="${APP_GID}" --init-groups \
-        /usr/bin/test -x "${RUNTIME_DIR}"; then
-      die "Runtime directory '${RUNTIME_DIR}' is not writable by ${APP_USER}:${APP_GROUP}"
+        /usr/bin/test -x "${dir}"; then
+      die "Runtime directory '${dir}' is not writable by ${APP_USER}:${APP_GROUP}"
     fi
-  elif [[ ! -w "${RUNTIME_DIR}" || ! -x "${RUNTIME_DIR}" ]]; then
-    die "Runtime directory '${RUNTIME_DIR}' is not writable by $(id -un):$(id -gn)"
+  elif [[ ! -w "${dir}" || ! -x "${dir}" ]]; then
+    die "Runtime directory '${dir}' is not writable by $(id -un):$(id -gn)"
+  fi
+}
+
+prep_runtime() {
+  prep_dir "${RUNTIME_DIR}"
+  if [[ -n "${CONFIG_BASE:-}" && "${CONFIG_BASE%/}" != "${RUNTIME_DIR%/}" ]]; then
+    prep_dir "${CONFIG_BASE}"
   fi
 }
 

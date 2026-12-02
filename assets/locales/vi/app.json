@@ -543,50 +543,10 @@
   },
   "profile": {
     "remove": {
-      "title": "Gỡ khỏi dịch vụ",
-      "places": {
-        "history": "lịch sử dịch vụ",
-        "ratings": "đánh giá dịch vụ",
-        "collection": "bộ sưu tập dịch vụ",
-        "watchlist": "danh sách xem dịch vụ",
-        "providers": "dịch vụ"
-      },
-      "completed": "Gỡ: Hoàn tất",
-      "failedIncomplete": "Gỡ: Thất bại hoặc chưa xong",
-      "confirmRemoval": "Xác nhận gỡ",
-      "confirmCount": "Xác nhận gỡ {{count}}",
-      "removeRecords_one": "Gỡ {{count}} bản ghi",
-      "removeRecords_other": "Gỡ {{count}} bản ghi",
-      "removedRecords_one": "Đã gỡ {{count}} bản ghi",
-      "removedRecords_other": "Đã gỡ {{count}} bản ghi",
-      "nothingRemoved": "Không có gì bị gỡ",
-      "about": "Bạn sắp gỡ {{items}} khỏi {{place}} của bạn.",
-      "onlyFirst_one": "Chỉ dùng {{count}} mục đầu tiên.",
-      "onlyFirst_other": "Chỉ dùng {{count}} mục đầu tiên.",
-      "skipped_one": "Bỏ qua {{count}} mục không có ID khớp được.",
-      "skipped_other": "Bỏ qua {{count}} mục không có ID khớp được.",
       "removeSelected": "Gỡ các bản ghi đã chọn",
-      "historyMain": "Gỡ trạng thái đã xem của các tựa đã chọn trên các dịch vụ đã chọn.",
-      "historyDetail": "Mọi lượt xem đều bị gỡ, FLOPPY gỡ một lượt xem cho mỗi tựa. Các nguồn đồng bộ khác có thể khôi phục chúng.",
-      "ratingsMain": "Gỡ các đánh giá đã chọn khỏi các dịch vụ đã chọn.",
-      "restoreHint": "Các nguồn đồng bộ khác có thể khôi phục chúng.",
-      "collectionMain": "Gỡ các tựa đã chọn khỏi bộ sưu tập của các dịch vụ đã chọn.",
-      "watchlistMain": "Gỡ các tựa đã chọn khỏi danh sách xem của các dịch vụ đã chọn.",
       "empty": {
-        "nothingTitle": "Không có gì để khớp",
-        "nothingText": "Không hàng nào đã chọn có ID mà CrossWatch khớp được trên các dịch vụ của bạn.",
-        "notOnWatchlistTitle": "Không có trong danh sách xem nào",
-        "notOnWatchlistText": "Không tựa nào đã chọn có trong danh sách xem của dịch vụ.",
-        "lookingUp": "Đang tìm nơi đồng bộ các mục đã chọn.",
-        "runPairsTitle": "Hãy chạy các cặp đồng bộ trước",
-        "runPairsText": "CrossWatch chỉ gỡ các bản ghi đã thấy trong một lần đồng bộ. Một hoặc nhiều cặp chưa chạy cho tính năng này.",
-        "noMatchTitle": "Không có bản ghi khớp",
-        "noMatchText": "Không hồ sơ dịch vụ nào có các bản ghi này trong một cặp đồng bộ hỗ trợ gỡ.",
-        "checkFailedTitle": "Không thể kiểm tra dịch vụ",
-        "tryAgain": "Hãy thử lại sau ít phút."
-      },
-      "failed": "Gỡ thất bại",
-      "doneText": "Đóng hộp thoại này để xem danh sách xem đã làm mới."
+        "nothingText": "Không hàng nào đã chọn có ID mà CrossWatch khớp được trên các dịch vụ của bạn."
+      }
     },
     "records": {
       "showTimeline": "Hiện dòng thời gian",

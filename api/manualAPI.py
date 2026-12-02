@@ -11,7 +11,7 @@ import time
 import uuid
 from collections import OrderedDict
 from collections.abc import Mapping
-from datetime import date as dt_date, datetime, timezone
+from datetime import date as dt_date, datetime, timedelta, timezone
 from typing import Any, cast
 
 import requests
@@ -19,7 +19,8 @@ from fastapi import APIRouter, Body, Query, Request
 from fastapi.responses import JSONResponse
 
 from cw_platform.access_policy import filter_instances_for_user, request_user
-from cw_platform.history_dates import split_unknown_dates, unknown_date_capabilities, unknown_watch
+from cw_platform import manual_mode
+from cw_platform.history_dates import adapter_flag, feature_flag, split_unknown_dates, unknown_date_capabilities, unknown_watch, watch_date_write
 from cw_platform.modules_registry import load_sync_ops, sync_provider_names
 from cw_platform.orchestrator._history_rewatches import config_with_history_rewatches, history_rewatch_supported
 from cw_platform.provider_instances import build_provider_config_view, list_instance_ids, normalize_instance_id, user_profiles_for_instance
@@ -32,8 +33,6 @@ router = APIRouter(prefix="/api/manual", tags=["manual"])
 _LOG = logging.getLogger("crosswatch.api.manual")
 
 MANUAL_EPISODES_MAX = 500
-EPISODE_LIST_PROVIDERS = frozenset({"SIMKL"})
-COLLECTION_READ_ONLY_PROVIDERS = frozenset({"PLEX", "EMBY", "JELLYFIN", "KODI", "SILO", "TOFA"})
 FEATURE_FLAGS = {"history": "history_enabled", "ratings": "ratings_enabled", "watchlist": "watchlist_enabled", "collection": "collection_enabled"}
 ACTION_KEYS = {"history": "history", "ratings": "rating", "watchlist": "watchlist", "collection": "collection"}
 RATING_TYPES = ("show", "season", "episode")
@@ -131,20 +130,26 @@ def _tmdb_release_date(cfg: dict[str, Any], media_type: str, tmdb_id: Any) -> st
     return _parse_manual_date(raw)
 
 
+def _not_future(stamp: str) -> str | None:
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    picked = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    if picked.date() > now.date() + timedelta(days=1):
+        return None
+    return min(picked, now).isoformat().replace("+00:00", "Z")
+
+
 def _manual_watched_at(cfg: dict[str, Any], media_type: str, tmdb_id: Any, mode: Any, custom_date: Any) -> tuple[str | None, str | None]:
     selected = str(mode or "today").strip().lower()
     if selected == "today":
         return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"), None
     if selected == "custom":
         picked = _parse_manual_date(custom_date)
-        if not picked:
-            return None, "invalid_custom_date"
-        return _iso_noon_utc(picked), None
+        stamp = _not_future(_iso_noon_utc(picked)) if picked else None
+        return (stamp, None) if stamp else (None, "invalid_custom_date")
     if selected == "release":
         release_date = _tmdb_release_date(cfg, media_type, tmdb_id)
-        if not release_date:
-            return None, "release_date_unavailable"
-        return _iso_noon_utc(release_date), None
+        stamp = _not_future(_iso_noon_utc(release_date)) if release_date else None
+        return (stamp, None) if stamp else (None, "release_date_unavailable")
     return None, "invalid_date_mode"
 
 
@@ -268,22 +273,45 @@ def _manual_episodes(value: Any) -> list[dict[str, Any]]:
 def _manual_episode_date_ok(row: dict[str, Any]) -> bool:
     mode = row.get("date_mode")
     if mode == "custom":
-        return bool(row.get("watched_on"))
+        return bool(row.get("watched_on") and _not_future(_iso_noon_utc(row["watched_on"])))
     if mode == "release":
         return bool(row["air_date"])
     return mode in (None, "today", "none")
 
 
 def _manual_episode_time(row: dict[str, Any], now: str) -> str:
-    if row["date_mode"] == "custom":
-        return _iso_noon_utc(row["watched_on"])
-    if row["date_mode"] == "release":
-        return _iso_noon_utc(row["air_date"])
-    return now
+    picked = {"custom": row.get("watched_on"), "release": row.get("air_date")}.get(row["date_mode"])
+    return (_not_future(_iso_noon_utc(picked)) if picked else None) or now
 
 
 def _send_confirmed(res: Mapping[str, Any] | None) -> bool:
     return res is None or (bool(res.get("ok")) and not res.get("unresolved"))
+
+
+def _capability_text(ops: Any, name: str) -> str:
+    try:
+        capabilities = ops.capabilities() if ops else None
+    except Exception:
+        return ""
+    return str(capabilities.get(name) or "") if isinstance(capabilities, Mapping) else ""
+
+
+def _has_saved_record(feature: str, provider: str, instance: str, item: Mapping[str, Any]) -> bool:
+    from .editorAPI import _load_state_items
+
+    try:
+        rows = _load_state_items(cast(Any, feature), provider, instance)
+    except Exception:
+        return False
+    movie = str(item.get("type") or "").lower() == "movie"
+    wanted = {(name, str(value)) for name, value in (item.get("ids") or {}).items() if name in {"tmdb", "imdb", "tvdb"} and value}
+    for row in rows.values():
+        if not isinstance(row, Mapping) or (str(row.get("type") or "").lower() == "movie") != movie:
+            continue
+        ids = row.get("ids") if movie or str(row.get("type") or "").lower() in {"show", "tv"} else row.get("show_ids")
+        if wanted & {(name, str(value)) for name, value in (ids or {}).items()}:
+            return True
+    return False
 
 
 def _target_actions(raw: Mapping[str, Any]) -> set[str]:
@@ -453,7 +481,7 @@ def _provider_episode_list(cfg: dict[str, Any], provider: str, instance: str, tm
 
 
 def _manual_history_targets(cfg: dict[str, Any], user: Any = None) -> list[dict[str, Any]]:
-    from .editorAPI import _provider_instance_label
+    from .editorAPI import _feature_write_blocked, _provider_instance_label
 
     merged: dict[tuple[str, str], dict[str, Any]] = {}
 
@@ -470,7 +498,7 @@ def _manual_history_targets(cfg: dict[str, Any], user: Any = None) -> list[dict[
         history_ok = bool(supported.get("history"))
         ratings_ok = bool(supported.get("ratings"))
         watchlist_ok = bool(supported.get("watchlist"))
-        collection_ok = bool(supported.get("collection")) and provider not in COLLECTION_READ_ONLY_PROVIDERS
+        collection_ok = bool(supported.get("collection")) and _feature_write_blocked(ops, "collection", "") != "read_only"
         if not history_ok and not ratings_ok and not watchlist_ok and not collection_ok:
             continue
 
@@ -507,8 +535,12 @@ def _manual_history_targets(cfg: dict[str, Any], user: Any = None) -> list[dict[
                 "rating_scale": rating_scale(provider, cfg_view) if ratings_ok else None,
                 "watchlist_enabled": watchlist_ok,
                 "collection_enabled": collection_ok,
-                "episode_list": history_ok and provider in EPISODE_LIST_PROVIDERS,
+                "episode_list": history_ok and feature_flag(ops, "history", "episode_list"),
+                "media_server": adapter_flag(ops, "library_presence"),
                 "rewatch_write": history_ok and history_rewatch_supported(provider, ops, "write"),
+                "first_watch_wipes": history_ok and feature_flag(ops, "history", "first_watch_wipes_movie"),
+                "watchlist_excludes_watched": watchlist_ok and feature_flag(ops, "watchlist", "excludes_watched"),
+                "rating_marks_watched": ratings_ok and feature_flag(ops, "ratings", "marks_watched_movie"),
             }
 
     out = [v for v in merged.values() if bool(v.get("history_enabled") or v.get("watchlist_enabled") or v.get("collection_enabled"))]
@@ -517,16 +549,29 @@ def _manual_history_targets(cfg: dict[str, Any], user: Any = None) -> list[dict[
 
 
 def _manual_title_is_anime(cfg: dict[str, Any], media_type: str, tmdb_id: Any) -> bool | None:
-    from cw_platform.anime_mapping.service import AnimeMappingService
+    from cw_platform.anime_mapping.service import AnimeMappingService, show_is_anime
 
     try:
         service = AnimeMappingService(cfg)
         if not service.ready():
             return None
         ids = service.enrich_ids({"tmdb": tmdb_id}, media_type=media_type).get("ids") or {}
+        if any(ids.get(key) for key in ("anilist", "mal", "kitsu")):
+            return True
+        return _normalize_media_type(media_type) == "show" and (
+            show_is_anime(service.release_tag, {"tmdb": tmdb_id})
+            or show_is_anime(service.release_tag, _manual_external_ids("show", tmdb_id)))
     except Exception:
         return None
-    return any(ids.get(key) for key in ("anilist", "mal", "kitsu"))
+
+
+def _anime_show_ids(cfg: dict[str, Any], tmdb_id: Any) -> dict[str, Any]:
+    from cw_platform.anime_mapping.service import AnimeMappingService
+
+    try:
+        return AnimeMappingService(cfg).enrich_ids(_manual_external_ids("show", tmdb_id), media_type="show").get("ids") or {}
+    except Exception:
+        return {}
 
 
 def _title_targets(
@@ -538,12 +583,13 @@ def _title_targets(
     tmdb_id: Any = None,
     user_profile: str = "",
 ) -> list[dict[str, Any]]:
-    from .editorAPI import ANIME_ONLY_PROVIDERS, _feature_write_blocked, _pair_instances, _profile_instances, _viewer_profile
+    from .editorAPI import _feature_write_blocked, _pair_instances, _profile_instances, _viewer_profile
 
     paired = {feature: _pair_instances(cfg, feature) for feature in FEATURE_FLAGS}
     profile = _viewer_profile(cfg, request, user_profile)
     owned = _profile_instances(cfg, profile) if profile else None
     anime = _manual_title_is_anime(cfg, media_type, tmdb_id) if tmdb_id not in (None, "") else None
+    show_ids: dict[str, Any] | None = None
     out: list[dict[str, Any]] = []
     for row in rows:
         provider = str(row.get("provider") or "").upper()
@@ -552,9 +598,9 @@ def _title_targets(
             continue
         if owned is None and user_profiles_for_instance(cfg, provider, instance):
             continue
-        if anime is False and provider in ANIME_ONLY_PROVIDERS:
-            continue
         ops = load_sync_ops(provider)
+        if anime is False and adapter_flag(ops, "anime_only"):
+            continue
         allowed = dict(row)
         for feature, flag in FEATURE_FLAGS.items():
             if allowed.get(flag) and (not ops or _feature_write_blocked(ops, feature, media_type)):
@@ -567,8 +613,15 @@ def _title_targets(
             types = {kind: not _feature_write_blocked(ops, "ratings", kind) for kind in RATING_TYPES}
             allowed["ratings_types"] = types
             allowed["ratings_enabled"] = any(types.values())
+        native = _capability_text(ops, "native_show_id")
+        if native and anime and media_type == "show":
+            if show_ids is None:
+                show_ids = _anime_show_ids(cfg, tmdb_id)
+            if not show_ids.get(native):
+                allowed["ratings_enabled"] = allowed["watchlist_enabled"] = False
         if allowed.get("history_enabled") and ops:
             allowed["undated_write"] = bool(unknown_date_capabilities(ops)["write"])
+            allowed["dated_write"] = watch_date_write(ops, media_type)
         allowed["in_pair"] = {ACTION_KEYS[feature]: (provider, instance) in paired[feature] for feature in FEATURE_FLAGS}
         if any(allowed.get(flag) for flag in FEATURE_FLAGS.values()):
             out.append(allowed)
@@ -752,6 +805,12 @@ def _manual_watched(payload: dict[str, Any], request: Request) -> JSONResponse:
             return JSONResponse({"ok": False, "error": "episode_source_mismatch"}, status_code=400)
 
     date_mode = str(payload.get("date_mode") or "today").strip().lower()
+    unaired = [row for row in episodes if row.get("date_mode", date_mode) == "release" and row["air_date"] and not _not_future(_iso_noon_utc(row["air_date"]))]
+    if unaired:
+        if len(unaired) == len(episodes):
+            return JSONResponse({"ok": False, "error": "episodes_not_aired"}, status_code=400)
+        episodes = [row for row in episodes if row not in unaired]
+        shared_rows = [row for row in shared_rows if row not in unaired]
     if episodes and not shared_rows and not do_collection:
         date_mode = "today"
     range_times: list[str] | None = None
@@ -839,7 +898,7 @@ def _manual_watched(payload: dict[str, Any], request: Request) -> JSONResponse:
         elif range_times:
             row_time = next(shared_times)
         else:
-            row_time = _iso_noon_utc(row["air_date"]) if date_mode == "release" and row["air_date"] else watched_at
+            row_time = (_not_future(_iso_noon_utc(row["air_date"])) or now) if date_mode == "release" and row["air_date"] else watched_at
         item = _manual_episode_item(item_payload, row, row_time)
         history_items.append(unknown_watch(item) if row.get("date_mode", date_mode) == "none" else item)
     if not episodes:
@@ -887,7 +946,7 @@ def _manual_watched(payload: dict[str, Any], request: Request) -> JSONResponse:
         target_ops: Any = ops
 
         def send(send_view: Mapping[str, Any], rows: list[dict[str, Any]], feature: str) -> Any:
-            with record_changes(tracker_changes), single_write(feature == "history"):
+            with record_changes(tracker_changes), single_write(feature == "history"), manual_mode.manual(provider, instance, feature):
                 return target_ops.add(send_view, rows, feature=feature)
 
         def is_watched(row: dict[str, Any]) -> bool:
@@ -928,7 +987,9 @@ def _manual_watched(payload: dict[str, Any], request: Request) -> JSONResponse:
         watchlist_res: dict[str, Any] | None = None
         watchlist_skipped: str | None = None
         if run_watchlist:
-            if bool(target.get("watchlist_enabled")):
+            if feature_flag(ops, "watchlist", "excludes_watched") and ((history_res is not None and _send_confirmed(history_res)) or _has_saved_record("history", provider, instance, item_payload)):
+                watchlist_skipped = "watched_off_watchlist"
+            elif bool(target.get("watchlist_enabled")):
                 try:
                     wr = send(cfg_view, [item_payload], "watchlist")
                     watchlist_res = dict(wr) if isinstance(wr, dict) else {"ok": bool(wr)}
@@ -945,16 +1006,17 @@ def _manual_watched(payload: dict[str, Any], request: Request) -> JSONResponse:
         if run_rating:
             if bool(target.get("ratings_enabled")):
                 types = target.get("ratings_types") or {"show": True}
+                rated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if _has_saved_record("ratings", provider, instance, item_payload) else watched_at
                 rating_items: list[dict[str, Any]] = []
                 if rating is not None and (media_type != "show" or types.get("show")):
                     rating_payload = dict(item_payload)
                     rating_payload.pop("watched_at", None)
                     rating_payload["rating"] = rating
-                    rating_payload["rated_at"] = watched_at
+                    rating_payload["rated_at"] = rated_at
                     rating_items.append(rating_payload)
                 elif rating is not None:
                     rating_types_skipped.append("show")
-                child_items, child_skipped = _manual_rating_items(item_payload, rating_rows, watched_at, types)
+                child_items, child_skipped = _manual_rating_items(item_payload, rating_rows, rated_at, types)
                 rating_items.extend(child_items)
                 rating_types_skipped.extend(child_skipped)
                 if rating_items:
@@ -1026,6 +1088,7 @@ def _manual_watched(payload: dict[str, Any], request: Request) -> JSONResponse:
             "ok": success_count > 0 and all(bool(it.get("ok")) for it in results),
             "watched_at": watched_at,
             "episodes": len(episodes),
+            "skipped_unaired": [{"season": row["season"], "episode": row["episode"]} for row in unaired],
             "results": results,
         },
         status_code=200,

@@ -543,50 +543,10 @@
   },
   "profile": {
     "remove": {
-      "title": "Verwijderen bij diensten",
-      "places": {
-        "history": "geschiedenis bij diensten",
-        "ratings": "beoordelingen bij diensten",
-        "collection": "collecties bij diensten",
-        "watchlist": "watchlists bij diensten",
-        "providers": "diensten"
-      },
-      "completed": "Verwijderen: voltooid",
-      "failedIncomplete": "Verwijderen: mislukt of onvolledig",
-      "confirmRemoval": "Verwijderen bevestigen",
-      "confirmCount": "Verwijderen van {{count}} bevestigen",
-      "removeRecords_one": "{{count}} gegeven verwijderen",
-      "removeRecords_other": "{{count}} gegevens verwijderen",
-      "removedRecords_one": "{{count}} gegeven verwijderd",
-      "removedRecords_other": "{{count}} gegevens verwijderd",
-      "nothingRemoved": "Er is niets verwijderd",
-      "about": "Je staat op het punt {{items}} te verwijderen uit je {{place}}.",
-      "onlyFirst_one": "Alleen de eerste {{count}} wordt gebruikt.",
-      "onlyFirst_other": "Alleen de eerste {{count}} worden gebruikt.",
-      "skipped_one": "{{count}} zonder bruikbare ID's wordt overgeslagen.",
-      "skipped_other": "{{count}} zonder bruikbare ID's worden overgeslagen.",
       "removeSelected": "Geselecteerde gegevens verwijderen",
-      "historyMain": "Verwijdert de bekeken-status van de geselecteerde titels bij de gekozen diensten.",
-      "historyDetail": "Elke weergave wordt verwijderd; FLOPPY verwijdert één weergave per titel. Andere syncbronnen kunnen ze herstellen.",
-      "ratingsMain": "Verwijdert de geselecteerde beoordelingen bij de gekozen diensten.",
-      "restoreHint": "Andere syncbronnen kunnen ze herstellen.",
-      "collectionMain": "Verwijdert de geselecteerde titels uit de collecties van de gekozen diensten.",
-      "watchlistMain": "Verwijdert de geselecteerde titels van de watchlists van de gekozen diensten.",
       "empty": {
-        "nothingTitle": "Niets om te matchen",
-        "nothingText": "Geen van de geselecteerde rijen heeft ID's die CrossWatch bij je diensten kan matchen.",
-        "notOnWatchlistTitle": "Op geen enkele watchlist",
-        "notOnWatchlistText": "Geen van de geselecteerde titels staat op een watchlist van een dienst.",
-        "lookingUp": "Opzoeken waar de selectie is gesynchroniseerd.",
-        "runPairsTitle": "Voer eerst je syncparen uit",
-        "runPairsText": "CrossWatch verwijdert alleen gegevens die het in een syncronde heeft gezien. Een of meer paren zijn nog niet uitgevoerd voor deze functie.",
-        "noMatchTitle": "Geen overeenkomende gegevens",
-        "noMatchText": "Geen dienstprofiel heeft deze gegevens in een syncpaar dat verwijderen ondersteunt.",
-        "checkFailedTitle": "Diensten konden niet worden gecontroleerd",
-        "tryAgain": "Probeer het zo meteen opnieuw."
-      },
-      "failed": "Verwijderen mislukt",
-      "doneText": "Sluit dit venster om de vernieuwde watchlist te zien."
+        "nothingText": "Geen van de geselecteerde rijen heeft ID's die CrossWatch bij je diensten kan matchen."
+      }
     },
     "records": {
       "showTimeline": "Tijdlijn tonen",

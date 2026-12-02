@@ -509,3 +509,24 @@ def test_conversion_credit_respects_episode_ranges(anime_index: Path) -> None:
     source = {"e": _episode({"tmdb": "3000"}, "Three thousand", 1, 10)}
     out = trace(CFG, row, [(TRAKT, source, {})], provider="MYANIMELIST")
     assert [(g["via"], g["rule_id"]) for g in out["sources"]] == [("custom", used["id"])]
+
+
+def test_fed_accounts_lists_destinations_two_way_sides_and_tracker_imports(monkeypatch) -> None:
+    from services import editor_origin, tracker_import
+
+    on = {"history": {"enable": True}, "watchlist": {"enable": True}}
+    cfg = {"pairs": [
+        {"id": "a", "source": "PLEX", "target": "TRAKT", "mode": "one-way", "features": on},
+        {"id": "b", "source": "TRAKT", "target": "SIMKL", "target_instance": "P01", "mode": "two-way", "features": {"watchlist": {"enable": True}}},
+        {"id": "c", "source": "EMBY", "target": "MDBLIST", "mode": "one-way", "features": {"history": {"enable": False}}},
+        {"id": "d", "source": "JELLYFIN", "target": "KITSU", "mode": "one-way", "features": on},
+    ]}
+    monkeypatch.setattr(editor_origin, "user_can_access_pair", lambda _cfg, _user, _pair: True)
+    monkeypatch.setattr(editor_origin, "user_can_access_instance", lambda _cfg, _user, provider, _instance: provider != "JELLYFIN")
+    monkeypatch.setattr(editor_origin, "list_instance_ids", lambda _cfg, _provider: ["default", "TEST"])
+    monkeypatch.setattr(tracker_import, "origin_sources", lambda _cfg, instance, feature: [{"provider": "SIMKL", "instance": "default"}] if (instance, feature) == ("default", "ratings") else [])
+    fed = {feature: [(row["provider"], row["instance"]) for row in rows] for feature, rows in editor_origin.fed_accounts(cfg, None).items()}
+    assert fed["history"] == [("TRAKT", "default")]
+    assert fed["watchlist"] == [("SIMKL", editor_origin.normalize_instance_id("P01")), ("TRAKT", "default")]
+    assert fed["ratings"] == [("CROSSWATCH", "default")]
+    assert fed["collection"] == fed["progress"] == []

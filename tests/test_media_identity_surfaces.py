@@ -174,7 +174,7 @@ def test_watchlist_batch_removal_sends_show_with_clean_tmdb(monkeypatch, tmp_pat
     monkeypatch.setattr(watchlist, "_registry_sync_providers", lambda: ["WETRAKR"])
     monkeypatch.setattr(watchlist, "load_sync_ops", lambda provider: ops)
     monkeypatch.setattr(watchlist, "build_config_view", lambda cfg, instances: cfg)
-    monkeypatch.setattr(watchlist, "_save_sync_state", lambda *a, **kw: None)
+    monkeypatch.setattr(watchlist, "_forget_saved_items", lambda *a, **kw: None)
     show = SHOW if with_metadata else {"title": "Show"}
     items = {"tmdb:121": MOVIE, "tmdb:121#show": show}
     state = {"providers": {"WETRAKR": {"watchlist": {"baseline": {"items": items}}}}}

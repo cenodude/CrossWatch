@@ -29,7 +29,7 @@ from cw_platform.provider_instances import (
     provider_display_key,
     sanitize_instance_label,
 )
-from cw_platform.config_base import CONFIG
+from cw_platform.config_base import CONFIG, state_dir, tracker_root as configured_tracker_root
 from cw_platform.tracker_store import TrackerStore, tracker_context
 
 _SHADOW_CACHE_LOCK = threading.Lock()
@@ -832,7 +832,7 @@ def register_insights(app: FastAPI) -> None:
             movie_id_map: dict[str, tuple[str, int | None]],
         ) -> None:
             try:
-                cw_state_dir = getattr(CW, "CW_STATE_DIR", None) or Path("/config/.cw_state")
+                cw_state_dir = getattr(CW, "CW_STATE_DIR", None) or state_dir()
                 root = Path(cw_state_dir)
                 if not root.is_dir():
                     return
@@ -1025,7 +1025,7 @@ def register_insights(app: FastAPI) -> None:
 
         def _extend_show_title_maps_from_cw_state(id_map: dict[str, str]) -> None:
             try:
-                cw_state_dir = getattr(CW, "CW_STATE_DIR", None) or Path("/config/.cw_state")
+                cw_state_dir = getattr(CW, "CW_STATE_DIR", None) or state_dir()
                 root = Path(cw_state_dir)
                 if not root.is_dir():
                     return
@@ -2057,7 +2057,7 @@ def register_insights(app: FastAPI) -> None:
                     return f"{inst} - {label}" if label else inst
 
                 def _profile_snapshot_info(inst: str, block: dict[str, Any]) -> dict[str, Any]:
-                    root_dir = str((block or {}).get("root_dir") or "/config/.cw_provider").strip() or "/config/.cw_provider"
+                    root_dir = str(configured_tracker_root((block or {}).get("root_dir")))
                     selected: dict[str, str] = {
                         feat: str((block or {}).get(f"restore_{feat}") or "latest").strip() or "latest"
                         for feat in ("watchlist", "history", "ratings", "progress", "collection")
@@ -2118,7 +2118,7 @@ def register_insights(app: FastAPI) -> None:
                     block = get_provider_block(cfg, "crosswatch", norm)
                     if not block and norm != "default":
                         continue
-                    root_dir = str((block or {}).get("root_dir") or "/config/.cw_provider").strip() or "/config/.cw_provider"
+                    root_dir = str(configured_tracker_root((block or {}).get("root_dir")))
                     profiles.append({"id": norm, "label": _label(norm, block), "root_dir": root_dir})
                     by_profile[norm] = _profile_snapshot_info(norm, block)
 

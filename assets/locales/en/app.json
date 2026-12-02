@@ -543,50 +543,10 @@
   },
   "profile": {
     "remove": {
-      "title": "Remove from providers",
-      "places": {
-        "history": "provider history",
-        "ratings": "provider ratings",
-        "collection": "provider collections",
-        "watchlist": "provider watchlists",
-        "providers": "providers"
-      },
-      "completed": "Remove: Completed",
-      "failedIncomplete": "Remove: Failed or incomplete",
-      "confirmRemoval": "Confirm removal",
-      "confirmCount": "Confirm remove {{count}}",
-      "removeRecords_one": "Remove {{count}} record",
-      "removeRecords_other": "Remove {{count}} records",
-      "removedRecords_one": "Removed {{count}} record",
-      "removedRecords_other": "Removed {{count}} records",
-      "nothingRemoved": "Nothing was removed",
-      "about": "You are about to remove {{items}} from your {{place}}.",
-      "onlyFirst_one": "Only the first {{count}} is used.",
-      "onlyFirst_other": "Only the first {{count}} are used.",
-      "skipped_one": "{{count}} without matchable ids is skipped.",
-      "skipped_other": "{{count}} without matchable ids are skipped.",
       "removeSelected": "Remove selected records",
-      "historyMain": "Removes the watched status of the selected titles on the chosen providers.",
-      "historyDetail": "Every watch is removed, FLOPPY removes one watch per title. Other sync sources can restore them.",
-      "ratingsMain": "Removes the selected ratings from the chosen providers.",
-      "restoreHint": "Other sync sources can restore them.",
-      "collectionMain": "Removes the selected titles from the chosen provider collections.",
-      "watchlistMain": "Removes the selected titles from the chosen provider watchlists.",
       "empty": {
-        "nothingTitle": "Nothing to match",
-        "nothingText": "None of the selected rows have ids CrossWatch can match on your providers.",
-        "notOnWatchlistTitle": "Not on any watchlist",
-        "notOnWatchlistText": "None of the selected titles are on a provider watchlist.",
-        "lookingUp": "Looking up where the selection is synced.",
-        "runPairsTitle": "Run your sync pairs first",
-        "runPairsText": "CrossWatch only removes records it has seen in a sync run. One or more pairs have not run yet for this feature.",
-        "noMatchTitle": "No matching records",
-        "noMatchText": "No provider profile has these records in a sync pair that supports removal.",
-        "checkFailedTitle": "Could not check providers",
-        "tryAgain": "Try again in a moment."
-      },
-      "failed": "Removal failed",
-      "doneText": "Close this dialog to see the refreshed watchlist."
+        "nothingText": "None of the selected rows have ids CrossWatch can match on your providers."
+      }
     },
     "records": {
       "showTimeline": "Show timeline",

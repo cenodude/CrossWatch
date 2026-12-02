@@ -1193,10 +1193,51 @@ def test_history_episode_remove_without_entry_id_is_unresolved(monkeypatch: pyte
     http = FakeHTTP()
     _patch(monkeypatch, hi, http)
 
-    res = hi.remove(Adapter(), [{"type": "episode", "show_ids": {"tmdb": "95396"}, "season": 1, "episode": 2}])
+    res = hi.remove(Adapter(), [{"type": "episode", "show_ids": {"imdb": "tt11280740"}, "season": 1, "episode": 2}])
 
     assert http.calls == []
+    assert res["unresolved_keys"] == ["imdb:tt11280740#s01e02"]
+
+
+def test_a_sync_removal_without_entry_ids_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.punchplay import _history as hi
+
+    http = FakeHTTP([_Resp(204)])
+    _patch(monkeypatch, hi, http)
+    monkeypatch.setattr(hi, "build_index", lambda _adapter: pytest.fail("a sync must not look up plays"))
+
+    res = hi.remove(Adapter(), [{"type": "episode", "show_ids": {"tmdb": "95396"}, "season": 1, "episode": 2}, {"type": "movie", "ids": {"tmdb": "550"}}])
+
     assert res["unresolved_keys"] == ["tmdb:95396#s01e02"]
+    assert [c["method"] for c in http.calls] == ["DELETE"]
+    assert "/title/movie/" in http.calls[0]["url"]
+
+
+@pytest.mark.parametrize("item", [
+    {"type": "episode", "show_ids": {"tmdb": "95396"}, "season": 1, "episode": 2},
+    {"type": "movie", "ids": {"tmdb": "550"}},
+], ids=["episode", "movie"])
+def test_history_remove_looks_up_every_play_once_without_entry_ids(monkeypatch: pytest.MonkeyPatch, item: dict[str, Any]) -> None:
+    from providers.sync.punchplay import _history as hi
+
+    reads: list[int] = []
+
+    def index(_adapter: Any) -> dict[str, dict[str, Any]]:
+        reads.append(1)
+        return {hi._key_of(item): {**item, "_punchplay_history_ids": ["7", "9"]}}
+
+    http = FakeHTTP(([_Resp(404)] if item["type"] == "movie" else []) + [_Resp(204), _Resp(204)])
+    _patch(monkeypatch, hi, http)
+    monkeypatch.setattr(hi, "build_index", index)
+
+    from cw_platform import manual_mode
+
+    with manual_mode.manual("PUNCHPLAY"):
+        res = hi.remove(Adapter(), [item, {"type": "movie", "ids": {"tmdb": "603"}}])
+
+    assert [c["url"].rsplit("/", 1)[-1] for c in http.calls if c["method"] == "DELETE"] == ["7", "9"]
+    assert res["confirmed_keys"] == [hi._key_of(item), "tmdb:603"]
+    assert len(reads) == 1
 
 
 # --- progress -----------------------------------------------------------------
@@ -1796,3 +1837,20 @@ def test_unsupported_feature_is_reported(monkeypatch: pytest.MonkeyPatch) -> Non
 
     assert res["unsupported"] is True
     assert res["count"] == 0
+
+
+@pytest.mark.parametrize("plays,deleted", [([{"id": 7}, {"id": 9}], ["7", "9"]), ([], [])], ids=["watched", "not_watched"])
+def test_a_manual_movie_removal_reads_only_that_movie(monkeypatch: pytest.MonkeyPatch, plays: list[dict[str, Any]], deleted: list[str]) -> None:
+    from cw_platform import manual_mode
+    from providers.sync.punchplay import _history as hi
+
+    http = FakeHTTP([_Resp(200, {"title": {}, "watchHistory": plays}), _Resp(204), _Resp(204)])
+    _patch(monkeypatch, hi, http)
+    monkeypatch.setattr(hi, "build_index", lambda _adapter: pytest.fail("one movie must not read the whole history"))
+
+    with manual_mode.manual("PUNCHPLAY"):
+        res = hi.remove(Adapter(), [{"type": "movie", "ids": {"tmdb": "550"}}])
+
+    assert http.calls[0]["method"] == "GET" and http.calls[0]["url"].endswith("/title/movie/550")
+    assert [c["url"].rsplit("/", 1)[-1] for c in http.calls if c["method"] == "DELETE"] == deleted
+    assert res["confirmed_keys"] == ["tmdb:550"]

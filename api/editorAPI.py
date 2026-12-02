@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, Mapping, cast
 
+from datetime import datetime, timezone
 import io
 import json
 import os
@@ -19,7 +20,8 @@ from cw_platform.history_events import base_key_from_history_event, history_epoc
 from cw_platform.id_map import canonical_key, merge_ids, minimal
 from cw_platform.local_db import crosswatch_db_path, manual_policy as sqlite_manual_policy
 from cw_platform.modules_registry import load_sync_ops, state_read_features, sync_provider_names
-from cw_platform.history_dates import is_unknown_watch, unknown_date_capabilities, split_unknown_dates
+from cw_platform import manual_mode
+from cw_platform.history_dates import adapter_flag, feature_flag, is_unknown_watch, observed_watch, split_unknown_dates, unknown_date_capabilities, watch_date_write
 from cw_platform.orchestrator._applier import apply_add
 from cw_platform.orchestrator._blackbox import clear_keys as clear_blackbox_keys
 from cw_platform.orchestrator._history_rewatches import config_with_history_rewatches, history_rewatch_supported
@@ -87,6 +89,12 @@ def api_editor_mapping(payload: EditorMappingRequest, request: Request):
 def api_editor_origin(payload: OriginRequest, request: Request):
     from services.editor_origin import item_origin
     return item_origin(payload, request)
+
+
+@router.get("/origin/accounts")
+def api_editor_origin_accounts(request: Request):
+    from services.editor_origin import fed_accounts
+    return {"ok": True, "accounts": fed_accounts(load_config() or {}, request_user(request))}
 
 
 @router.post("/mapping-block")
@@ -1397,10 +1405,8 @@ def _editor_send_targets(cfg: dict[str, Any], feature: str) -> list[dict[str, An
 
     targets: list[dict[str, Any]] = []
     for provider in sync_provider_names(upper=True):
-        if feat == "collection" and str(provider or "").strip().upper() in {"PLEX", "EMBY", "JELLYFIN", "KODI", "SILO", "TOFA"}:
-            continue
         ops = load_sync_ops(provider)
-        if not ops:
+        if not ops or (feat == "collection" and _feature_write_blocked(ops, feat, "") == "read_only"):
             continue
         try:
             supported = dict(ops.features() or {})
@@ -1447,6 +1453,7 @@ def _editor_send_targets(cfg: dict[str, Any], feature: str) -> list[dict[str, An
             if feat == "history":
                 target["rewatch_read"] = history_rewatch_supported(provider, ops, "read")
                 target["rewatch_write"] = history_rewatch_supported(provider, ops, "write")
+                target["first_watch_wipes"] = feature_flag(ops, "history", "first_watch_wipes_movie")
                 target["rewatch_gate"] = _rewatch_account_gate(ops)
                 target["undated_write"] = unknown_date_capabilities(ops)["write"]
                 target["unknown_dates"] = unknown_date_capabilities(ops)
@@ -1498,7 +1505,6 @@ def _rewatch_account_gate(ops: Any) -> str:
     return gate if isinstance(gate, str) else ""
 
 
-ANIME_ONLY_PROVIDERS = frozenset({"ANILIST", "MYANIMELIST", "KITSU"})
 _ITEM_TYPE_KEYS = {"movie": "movies", "show": "shows", "tv": "shows", "anime": "shows", "season": "seasons", "episode": "episodes"}
 
 
@@ -1568,9 +1574,10 @@ def _item_target_rows(
     for row in _filter_targets_for_request(cfg, request, _editor_send_targets(dict(cfg), feature)):
         ops = load_sync_ops(row["provider"])
         reason = _feature_write_blocked(ops, feature, media_type) if ops else "provider_unavailable"
-        if not reason and row["provider"] in ANIME_ONLY_PROVIDERS and not anime:
+        if not reason and not anime and adapter_flag(ops, "anime_only"):
             reason = "anime_only"
-        out.append(({**row, "in_pair": (row["provider"], row["instance"]) in paired}, reason))
+        dates = {"dated_write": watch_date_write(ops, media_type)} if feature == "history" else {}
+        out.append(({**row, **dates, "in_pair": (row["provider"], row["instance"]) in paired}, reason))
     return out
 
 
@@ -1818,6 +1825,58 @@ def _emit_editor_operation(event: str, **data: Any) -> None:
         pass
 
 
+def _observed_items(
+    ops: Any, provider: str, instance: str, items: list[dict[str, Any]], res: Mapping[str, Any], now: str,
+) -> list[dict[str, Any]]:
+    dated = {str(key) for key in res.get("date_confirmed_keys") or []}
+    saved: Mapping[str, Any] | None = None
+    out: list[dict[str, Any]] = []
+    for item in items:
+        seen = observed_watch(ops, item, now)
+        if seen.get("watched_at") != item.get("watched_at"):
+            key = _editor_item_key("history", "", item)
+            if saved is None:
+                saved = _load_state_items("history", provider, instance)
+            known = (saved.get(key) or {}).get("watched_at")
+            if key in dated:
+                seen = dict(item)
+            elif known and seen.get("watched_at"):
+                seen["watched_at"] = known
+        out.append(seen)
+    return out
+
+
+def _forget_cleared_watchlist(provider: str, instance: str, feature: Kind, items: list[dict[str, Any]]) -> None:
+    from cw_platform.history_dates import watchlist_cleared_by
+    from services.editor_removal import _prune_local
+
+    ops = load_sync_ops(provider)
+    gone: dict[str, dict[str, Any]] = {}
+    for item in items:
+        kind = str(item.get("type") or "").lower()
+        if (feature == "ratings" and kind == "episode") or not watchlist_cleared_by(ops, feature, kind):
+            continue
+        row = {"type": "movie", "ids": dict(item.get("ids") or {})} if kind == "movie" else {
+            "type": "show", "ids": dict(item.get("show_ids") or item.get("ids") or {})}
+        gone[canonical_key(row)] = row
+    if gone:
+        _prune_local(provider, instance, "watchlist", list(gone.items()))
+
+
+def _moved_off_watchlist(provider: str, instance: str, send_items: list[dict[str, Any]], res: Mapping[str, Any]) -> list[dict[str, Any]]:
+    from cw_platform.history_dates import watchlist_cleared_by
+    from services.editor_removal import _matches
+
+    skipped = {str(key) for key in res.get("skipped_keys") or []}
+    ops = load_sync_ops(provider)
+    items = [item for item in send_items if item.get("type") == "movie" and canonical_key(item) in skipped
+             and watchlist_cleared_by(ops, "history", "movie")]
+    if not items:
+        return []
+    listed = _load_state_items("watchlist", provider, instance)
+    return [item for item in items if any(_matches(canonical_key(item), item, key, row, same_account=True) for key, row in listed.items())]
+
+
 def remember_sent_items(
     provider: str,
     instance: str,
@@ -1827,7 +1886,16 @@ def remember_sent_items(
     *,
     rewatch: bool = False,
 ) -> None:
-    if not bool(res.get("ok", True)) or int(res.get("confirmed", res.get("count", 0)) or 0) <= 0:
+    if not bool(res.get("ok", True)):
+        return
+    if int(res.get("confirmed", res.get("count", 0)) or 0) <= 0:
+        try:
+            moved = _moved_off_watchlist(provider, instance, send_items, res) if feature == "history" and not rewatch else []
+            if moved:
+                _merge_sent_items_into_state(provider, instance, feature, moved)
+                _forget_cleared_watchlist(provider, instance, feature, moved)
+        except Exception:
+            pass
         return
     try:
         confirmed_items = _items_confirmed_by_send(feature, send_items, res)
@@ -1835,7 +1903,11 @@ def remember_sent_items(
             collapsed = _collapsed_rewatch_receipts([item for item in send_items if item not in confirmed_items], res)
             if collapsed:
                 _merge_sent_items_into_state(provider, instance, feature, list(collapsed.values()), replace_bases=set(collapsed))
+        if feature == "history":
+            ops, now = load_sync_ops(provider), datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            confirmed_items = _observed_items(ops, provider, instance, confirmed_items, res, now)
         _merge_sent_items_into_state(provider, instance, feature, confirmed_items)
+        _forget_cleared_watchlist(provider, instance, feature, confirmed_items)
     except Exception:
         pass
     confirmed_keys = [str(k) for k in (res.get("confirmed_keys") or []) if k]
@@ -1943,7 +2015,7 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
             from services.editor_removal import forget_live_reads
             forget_live_reads(provider, instance, feature)
         try:
-            with record_changes(), single_write(feature == "history"):
+            with record_changes(), single_write(feature == "history"), manual_mode.manual(provider, instance, feature):
                 res = apply_add(
                     dst_ops=ops,
                     cfg=cfg_view,

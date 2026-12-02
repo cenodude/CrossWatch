@@ -3,6 +3,7 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+from cw_platform.config_base import state_dir as cw_state_dir
 from ._scope import provider_call
 from ..interactive_reads import read_once, replaying
 
@@ -458,7 +459,13 @@ def _eventish_count(feature: str, idx: Mapping[str, Any]) -> int:
         )
     return len(idx)
 
-_STATE_DIR = Path("/config/.cw_state")
+_STATE_DIR: Path | None = None
+
+
+def _state_dir() -> Path:
+    if _STATE_DIR is None:
+        return cw_state_dir()
+    return _STATE_DIR
 
 def _anilist_shadow_path() -> Path | None:
     raw = pair_scope()
@@ -467,7 +474,7 @@ def _anilist_shadow_path() -> Path | None:
     s = str(raw).strip().lower()
     if not s or s in ("unscoped", "default", "none") or s.startswith("health:"):
         return None
-    return scoped_file(_STATE_DIR, "anilist_watchlist_shadow.json", migrate=False)
+    return scoped_file(_state_dir(), "anilist_watchlist_shadow.json", migrate=False)
 
 def _tokens_for_item(ck: str, it: Mapping[str, Any]) -> set[str]:
     toks: set[str] = set()

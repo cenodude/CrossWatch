@@ -31,7 +31,6 @@
         "noRecord": "{{name}} has no {{noun}} record for this title",
         "stillReports": "{{name}} still reports this title",
         "originalHasRewatches": "{{name}} cannot remove the first watch while it has rewatches. Remove the rewatches first.",
-        "noWatchlistRecord": "CrossWatch has no watchlist record for this title on {{name}}",
         "noResume": "No resume point on {{name}}"
       },
       "keepsOne": "{{name}} keeps one play per title",
@@ -121,7 +120,6 @@
       },
       "slow": "The provider took too long to answer",
       "runPairsFirst": "Run your sync pairs first. CrossWatch only removes records it has seen in a sync",
-      "noWatchlistKey": "This title has no watchlist record to remove",
       "dismiss": "Dismiss",
       "requestFailedShort": "Request failed",
       "retry": "Retry",
@@ -383,7 +381,9 @@
         "tryAgain": "Try again",
         "noAnswer": "No answer from the server. Try again checks what was saved first, nothing is added twice.",
         "notVerified": "Could not check what was saved. Look at your accounts before adding it again.",
-        "partlyDone": "Not everything was saved."
+        "partlyDone": "Not everything was saved.",
+        "unairedSkipped_one": "{{count}} episode was skipped because it has not aired yet.",
+        "unairedSkipped_other": "{{count}} episodes were skipped because they have not aired yet."
       }
     },
     "timeline": {

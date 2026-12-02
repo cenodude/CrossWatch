@@ -28,6 +28,7 @@ from .history_events import history_event_key
 from .tracker_automation import TrackerAutomation
 from .id_map import canonical_key
 from .provider_instances import _safe_profile_dir_name, normalize_instance_id
+from .config_base import tracker_root
 
 FEATURES: tuple[str, ...] = ("watchlist", "history", "ratings", "progress", "collection")
 DB_NAME = "tracker.db"
@@ -463,7 +464,7 @@ def _resolve(raw: Any, config_dir: Path | str) -> Path | None:
     text = str(raw or "").strip()
     if not text:
         return None
-    path = Path(text)
+    path = tracker_root(text, config_dir)
     return path if path.is_absolute() else Path(config_dir) / path
 
 
@@ -1414,6 +1415,21 @@ class TrackerStore(TrackerAutomation):
                         out[str(feature)] = int(count)
                 if current_progress:
                     out["progress"] = self.query("progress", current_progress=True, limit=1)[0]
+        return out
+
+    def type_counts(self, progress: int) -> dict[str, dict[str, int]]:
+        out = {feature: {"movie": 0, "show": 0} for feature in FEATURES}
+        with self._db() as conn:
+            if conn is None:
+                return out
+            for feature, kind, count in self._cached(conn, "type_counts", (), lambda: tuple(conn.execute(
+                "SELECT feature, kind, COUNT(*) FROM items WHERE scope='' GROUP BY feature, kind"
+            ).fetchall())):
+                group = "movie" if kind == "movie" else "show" if kind in _SHOW_KINDS or kind == "anime" else ""
+                if feature in out and group:
+                    out[str(feature)][group] += int(count)
+            movies = self.query("progress", media="movie", current_progress=True, limit=1)[0] if progress else 0
+            out["progress"] = {"movie": movies, "show": max(0, progress - movies)}
         return out
 
     def query(

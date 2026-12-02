@@ -422,3 +422,22 @@ def test_copy_gaps_do_not_survive_into_the_next_run(config_base: Any, monkeypatc
     dst.index = {k: {f: v for f, v in r.items() if f != copies.COPIES_FIELD} for k, r in dst.index.items()}
     orch.run()
     assert len(dst.add_calls) == 1
+
+
+def test_title_read_finds_every_copy_of_the_title(jf) -> None:
+    episode = {"type": "episode", "show_ids": {"tmdb": "203057"}, "season": 2, "episode": 1}
+    assert set(history.title_item_ids(jf.adapter, [episode])) == {"E_HD", "E_4K"}
+    assert set(history.title_item_ids(jf.adapter, [{"type": "movie", "ids": {"tmdb": "27205"}}])) == {"M1", "M2", "M3"}
+    assert history.title_item_ids(jf.adapter, [{"type": "movie", "ids": {"tmdb": "1"}}]) == []
+
+
+def test_title_read_leaves_unclear_titles_to_the_full_read(jf, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert history.title_item_ids(jf.adapter, [{"type": "show", "ids": {"tmdb": "203057"}}]) is None
+    jf.broken.add("S_4K")
+    with pytest.raises(LookupError):
+        history.title_item_ids(jf.adapter, [{"type": "episode", "show_ids": {"tmdb": "203057"}, "season": 2, "episode": 1}])
+    jf.broken.clear()
+    monkeypatch.setattr(history, "_series_episode_rows", lambda adapter, sid: None)
+    assert history.title_item_ids(jf.adapter, [{"type": "episode", "show_ids": {"tmdb": "203057"}, "season": 2, "episode": 1}]) is None
+    monkeypatch.setattr(_id_lookup, "_catalogue", lambda adapter, feature: None)
+    assert history.title_item_ids(jf.adapter, [{"type": "movie", "ids": {"tmdb": "27205"}}]) is None

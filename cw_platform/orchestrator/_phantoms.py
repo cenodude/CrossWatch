@@ -8,9 +8,17 @@ from typing import Any, TypeVar
 import json, os, re, time
 import shutil
 
+from cw_platform.config_base import state_dir as cw_state_dir
 from ._scope import scope_safe
 
-_DIR = "/config/.cw_state"
+_DIR: str | None = None
+
+
+def _state_dir() -> Path:
+    if _DIR is None:
+        return cw_state_dir()
+    return Path(_DIR)
+
 T = TypeVar("T", bound=Mapping[str, Any])
 _SUCCESS_VERSION = 2
 _BARE_TMDB_KEY = re.compile(r"tmdb:\d+", re.IGNORECASE)
@@ -20,19 +28,19 @@ class PhantomGuard:
         legacy_base = f"{feature.lower()}.{src.lower()}-{dst.lower()}"
         scope = scope_safe()
         base = f"{legacy_base}.{scope}"
-        self._pf = Path(_DIR) / f"{base}.phantoms.json"
-        self._lf = Path(_DIR) / f"{base}.last_success.json"
-        legacy_pf = Path(_DIR) / f"{legacy_base}.phantoms.json"
-        legacy_lf = Path(_DIR) / f"{legacy_base}.last_success.json"
+        self._pf = _state_dir() / f"{base}.phantoms.json"
+        self._lf = _state_dir() / f"{base}.last_success.json"
+        legacy_pf = _state_dir() / f"{legacy_base}.phantoms.json"
+        legacy_lf = _state_dir() / f"{legacy_base}.last_success.json"
         if not self._pf.exists() and legacy_pf.exists():
             try:
-                Path(_DIR).mkdir(parents=True, exist_ok=True)
+                _state_dir().mkdir(parents=True, exist_ok=True)
                 shutil.copy2(legacy_pf, self._pf)
             except Exception:
                 pass
         if not self._lf.exists() and legacy_lf.exists():
             try:
-                Path(_DIR).mkdir(parents=True, exist_ok=True)
+                _state_dir().mkdir(parents=True, exist_ok=True)
                 shutil.copy2(legacy_lf, self._lf)
             except Exception:
                 pass

@@ -119,8 +119,7 @@ class ScrobPlaybackAdapter(PlaybackProgressAdapter):
         caps = _mapping(SCROB_OPS.capabilities())
         progress = _mapping(caps.get("progress"))
         history = _mapping(caps.get("history"))
-        types = progress.get("types")
-        type_set = {str(t).strip().lower() for t in types} if isinstance(types, (list, tuple, set)) else set()
+        types = _mapping(progress.get("types"))
         reason = "" if configured else "Scrob is not connected for this instance."
         return PlaybackCapabilities(
             provider=self.provider,
@@ -135,8 +134,8 @@ class ScrobPlaybackAdapter(PlaybackProgressAdapter):
             bulk_remove_progress=bool(configured and progress.get("remove")),
             bulk_mark_watched=bool(configured and history.get("upsert")),
             bulk_update_progress=bool(configured and progress.get("upsert")),
-            supports_movies=bool(configured and "movie" in type_set),
-            supports_episodes=bool(configured and "episode" in type_set),
+            supports_movies=bool(configured and types.get("movies")),
+            supports_episodes=bool(configured and types.get("episodes")),
             supports_anime=False,
             reason=reason,
         )

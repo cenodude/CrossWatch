@@ -15,6 +15,7 @@ from cw_platform.app_version import app_version, user_agent as http_user_agent
 from cw_platform.config_base import CONFIG
 from cw_platform.trakt_http import paced_request as trakt_paced_request
 from cw_platform.id_map import migrate_media_index, migrate_media_key
+from cw_platform.local_db import state as sqlite_state
 from cw_platform.local_db import watchlist_hide as sqlite_watchlist_hide
 from cw_platform.modules_registry import load_sync_ops, sync_provider_names
 from cw_platform.orchestrator._state_store import StateStore
@@ -48,27 +49,16 @@ def _load_sync_state(base_path: Path = CONFIG) -> dict[str, Any]:
     return raw if isinstance(raw, dict) else {}
 
 
-def _save_sync_state(base_path: Path, state: dict[str, Any]) -> None:
-    providers = state.get("providers") if isinstance(state, dict) else {}
-    if not isinstance(providers, Mapping):
-        return
-    blocks: dict[tuple[str, str, str], Mapping[str, Any]] = {}
-    for provider, node in providers.items():
-        if not isinstance(node, Mapping):
-            continue
-        feature = node.get("watchlist")
-        if isinstance(feature, Mapping):
-            blocks[(str(provider).upper(), _DEFAULT_INSTANCE, "watchlist")] = feature
-        insts = node.get("instances")
-        if isinstance(insts, Mapping):
-            for inst, inst_node in insts.items():
-                if not isinstance(inst_node, Mapping):
-                    continue
-                feature = inst_node.get("watchlist")
-                if isinstance(feature, Mapping):
-                    blocks[(str(provider).upper(), normalize_instance_id(inst), "watchlist")] = feature
-    if blocks:
-        StateStore(base_path).save_feature_blocks(blocks, last_sync_epoch=state.get("last_sync_epoch"))
+def _forget_saved_items(base_path: Path, removed: Mapping[tuple[str, str], set[str]]) -> None:
+    providers = _load_sync_state(base_path).get("providers") or {}
+    for (provider, instance), keys in removed.items():
+        node = providers.get(provider) or {}
+        if instance != _DEFAULT_INSTANCE:
+            node = (node.get("instances") or {}).get(instance) or {}
+        rows = ((node.get("watchlist") or {}).get("baseline") or {}).get("items") or {}
+        stored = [key for key, item in rows.items() if (migrate_media_key(key, item) if isinstance(item, Mapping) else key) in keys]
+        if stored:
+            sqlite_state.remove_baseline_items(base_path, provider, instance, "watchlist", stored)
 
 
 # Registry and provider helpers
@@ -1572,6 +1562,8 @@ def delete_watchlist_batch(
             return
         raise RuntimeError(f"delete not supported: {p}")
 
+    forgotten: dict[tuple[str, str], set[str]] = {}
+
     def _delete_for_provider(p: str) -> dict[str, Any]:
         removed: set[str] = set()
         per_instance: dict[str, Any] = {}
@@ -1582,6 +1574,7 @@ def delete_watchlist_batch(
                 for k in keys:
                     if _del_key_from_provider_items(state, p, k, instance_id=inst):
                         removed.add(k)
+                        forgotten.setdefault((p, normalize_instance_id(inst)), set()).add(k)
                 per_instance[inst] = {"ok": True, "removed": len(removed)}
             except Exception:
                 _LOG.warning("watchlist batch delete failed for %s/%s", p, inst, exc_info=True)
@@ -1602,7 +1595,7 @@ def delete_watchlist_batch(
             deleted_sum += int(res.get("removed") or 0)
 
         if deleted_sum:
-            _save_sync_state(state_base, state)
+            _forget_saved_items(state_base, forgotten)
 
         return {"ok": ok_any, "deleted": deleted_sum, "provider": "ALL", "details": details, "status": "ok" if ok_any else "error"}
 
@@ -1611,7 +1604,7 @@ def delete_watchlist_batch(
 
     res = _delete_for_provider(prov)
     if int(res.get("removed") or 0) > 0:
-        _save_sync_state(state_base, state)
+        _forget_saved_items(state_base, forgotten)
 
     return {"ok": bool(res.get("ok")), "deleted": int(res.get("removed") or 0), "provider": prov, "details": res.get("per_instance"), "status": "ok" if res.get("ok") else "error"}
 

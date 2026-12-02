@@ -1129,3 +1129,27 @@ def test_interactive_stale_selection_does_not_write_changed_item(env, config_bas
     source.index["tmdb:155"]["title"] = "Changed after preview"
     assert not run(cfg, InteractivePlan(preview=False, selected=set(plan.rows)))["errors"]
     assert all(method == "GET" for method, _, _ in env.server.calls)
+
+
+def test_only_a_manual_removal_reads_changes_in_capture_mode(env):
+    from cw_platform import manual_mode
+    from services.snapshots import _capture_mode_env
+
+    env.adapter.add("history", [item(MOVIE, WHEN)])
+    expected = env.adapter.build_index("history")
+
+    def paths(read):
+        env.server.calls.clear()
+        with _capture_mode_env(pid="WETRAKR", instance="P01", feat="history"):
+            result = read()
+        assert len(result) == len(expected) == 1
+        return [path for _, path, _ in env.server.calls]
+
+    full = paths(lambda: OPS.build_index(env.view, feature="history"))
+    assert any("/watched/" in path for path in full)
+    assert paths(lambda: OPS.read_titles(env.view, [item(MOVIE)], feature="history")) == ["/sync/last_activities"]
+    with manual_mode.manual("WETRAKR"):
+        assert paths(lambda: OPS.build_index(env.view, feature="history")) == ["/sync/last_activities"]
+    with manual_mode.manual("TRAKT"):
+        assert any("/watched/" in path for path in paths(lambda: OPS.build_index(env.view, feature="history")))
+    assert OPS.read_titles(env.view, [item(MOVIE)], feature="ratings") is None

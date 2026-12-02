@@ -81,3 +81,20 @@ def test_season_without_any_parent_identity_is_skipped() -> None:
 
     assert body == {}
     assert accepted == []
+
+
+def test_show_season_and_episode_ratings_are_sent_as_separate_entries() -> None:
+    show = {"tmdb": "250505"}
+    body, accepted = _bucketize_for_upsert([
+        {"type": "show", "ids": show, "rating": 8},
+        {"type": "season", "ids": {}, "show_ids": show, "season": 1, "rating": 7},
+        {"type": "episode", "ids": {}, "show_ids": show, "season": 1, "episode": 1, "rating": 6},
+    ])
+
+    ids = {"tmdb": 250505}
+    assert body == {"shows": [
+        {"ids": ids, "rating": 8},
+        {"ids": ids, "seasons": [{"number": 1, "rating": 7}]},
+        {"ids": ids, "seasons": [{"number": 1, "episodes": [{"number": 1, "rating": 6}]}]},
+    ]}
+    assert len(accepted) == 3

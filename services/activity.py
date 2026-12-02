@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
 from _logging import log as BASE_LOG
+from cw_platform.config_base import state_dir as cw_state_dir
 from cw_platform.local_db import activity as sqlite_activity
 from cw_platform.local_db import crosswatch_db_path
 
@@ -21,12 +22,7 @@ _LOCK = threading.RLock()
 
 
 def state_dir() -> Path:
-    base = Path("/config/.cw_state") if Path("/config/config.json").exists() else Path(".cw_state")
-    try:
-        base.mkdir(parents=True, exist_ok=True)
-    except Exception:
-        pass
-    return base
+    return cw_state_dir()
 
 
 def activity_path() -> Path:

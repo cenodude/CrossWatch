@@ -360,6 +360,8 @@ def test_items_use_grouping_preference_and_keep_excluded_instances_out(monkeypat
     assert separate["total"] == 2
     assert {r["provider"] for r in separate["items"]} == {"plex", "trakt"}
     assert separate["summary"]["total"] == 2
+    for result in (grouped, separate):
+        assert sorted((row["provider"], row["instance_id"], row["count"]) for row in result["accounts"]) == [("plex", records[0]["instance_id"], 1), ("trakt", "P01", 1)]
 
 
 def test_same_episode_profiles_share_only_artwork_metadata():

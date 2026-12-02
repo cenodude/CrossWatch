@@ -241,6 +241,16 @@ def test_watchlist_preserves_other_features_and_unrate(adapter):
     assert adapter.client.rows["2"]["comments"] == "notes"
 
 
+def test_watchlist_takes_back_an_empty_on_hold_entry(adapter):
+    from cw_platform import manual_mode
+
+    adapter.client.rows["2"].update(status="on_hold")
+    assert _watchlist.add(adapter, [movie()])["unresolved"]
+    with manual_mode.manual("MYANIMELIST"):
+        assert _watchlist.add(adapter, [movie()])["count"] == 1
+    assert adapter.client.rows["2"]["status"] == "plan_to_watch"
+
+
 def test_watchlist_delete_empty_entry(adapter):
     assert _watchlist.remove(adapter, [movie()])["count"] == 1
     assert "2" not in adapter.client.rows
@@ -705,3 +715,13 @@ def test_upgrading_duplicate_baselines_does_not_remove_watched_episodes(dual_num
                       "feature": "history", "features": {"history": {"enable": True, "add": True, "remove": True, "remove_mode": remove_mode, "use_anime_mapping": True}}}]}
     check_upgrade(monkeypatch, cfg, module, _common, "MYANIMELIST", root)
     assert not any(call[0] != "GET" for call in dual_numbering.client.calls)
+
+
+def test_watchlist_takes_back_its_own_removal_of_a_scored_entry(adapter):
+    from cw_platform import manual_mode
+
+    adapter.client.rows["2"].update(score=9)
+    assert _watchlist.remove(adapter, [movie()])["count"] == 1
+    with manual_mode.manual("MYANIMELIST"):
+        assert _watchlist.add(adapter, [movie()])["count"] == 1
+    assert adapter.client.rows["2"]["status"] == "plan_to_watch" and adapter.client.rows["2"]["score"] == 9

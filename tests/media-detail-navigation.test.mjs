@@ -306,7 +306,7 @@ test("shared ratings send the exact episode or season to compatible destinations
   assert.equal(histories.length, 0);
   const opened = quickAdds.pop();
   assert.equal(typeof opened.onSaved, "function");
-  assert.deepEqual(plain(opened), { mode: "manage", action: "history", item: { tmdb: "95396", type: "show", title: "Severance", year: "2022" }, season: 1, episode: 2 });
+  assert.deepEqual(plain(opened), { mode: "manage", action: "history", direct: true, start: "details", item: { tmdb: "95396", type: "show", title: "Severance", year: "2022" }, season: 1, episode: 2 });
 
   await f.click("[data-mm-crumb]", { mmCrumb: "season" });
   await f.click("[data-mm-rate]", { mmRate: "season:1" });
@@ -424,4 +424,55 @@ test("returning to a cast member restores the filmography scroll once it has ren
   await f.x.step(-1);
   await tick();
   assert.equal(f.body.scrollTop, 720);
+});
+
+test("the Hub card has the watch, rate and remove buttons on movies, shows, seasons and episodes", async () => {
+  const opened = [];
+  const ref = (provider) => ({ provider, instance: "default" });
+  const actions = {
+    canWrite: () => true,
+    openMenu() {},
+    openHistory: (options) => { opened.push(options); },
+    targetQuery: () => ({}),
+    targets: async () => ({ rows: [], others: [], hasPair: true }),
+  };
+  const buttons = (html) => [...html.matchAll(/<div class="cw-mm-trk-actions">(.*?)<\/div>/g)].map((match) => [...match[1].matchAll(/data-mm-(watch-add|watch-manage|rate)="([^"]+)"/g)].map((row) => `${row[1]} ${row[2]}`));
+  const presence = { ok: true, ratings: { rating: null, present: [], missing: [], seasons: [], episodes: [] },
+    synced: { present: [ref("TRAKT"), ref("CROSSWATCH")], episodes: [{ season: 1, episode: 2, present: [ref("CROSSWATCH")] }] },
+    plays: [{ epoch: 1775070000, season: 1, episode: 2 }, { epoch: 1775060000, season: 1, episode: 3 }] };
+  const f = harness({ presence, actions });
+  await f.api.open(SHOW, { view: { season: 1, episode: 2 } });
+  await tick();
+  assert.deepEqual(buttons(f.body.innerHTML), [["watch-add 1:2", "rate episode:1:2"]]);
+  assert.doesNotMatch(f.body.innerHTML, /cw-mm-btn-label">Rate<|cw-mm-btn-label">Manage watches</);
+  assert.match(f.body.innerHTML, /data-mm-play-remove="1:2:1775070000"/);
+  await f.click("[data-mm-watch-add]", { mmWatchAdd: "1:2" });
+  const add = plain(opened.pop());
+  assert.deepEqual([add.action, add.direct, add.item.season, add.item.episode, add.itemAccounts], ["history", true, 1, 2, [ref("CROSSWATCH")]]);
+  await f.click("[data-mm-play-remove]", { mmPlayRemove: "1:2:1775070000" });
+  const remove = plain(opened.pop());
+  assert.deepEqual([remove.mode, remove.removeKind, remove.removeEpoch, remove.item.type, remove.item.season, remove.item.episode], ["remove", "history", 1775070000, "episode", 1, 2]);
+
+  await f.click("[data-mm-crumb]", { mmCrumb: "season" });
+  assert.deepEqual(buttons(f.body.innerHTML), [["watch-manage season:1", "rate season:1"]]);
+  assert.match(f.body.innerHTML, /data-mm-play-remove="1:2:1775070000"/);
+  assert.doesNotMatch(f.body.innerHTML, /data-mm-play-remove="1:3/);
+  await f.click("[data-mm-crumb]", { mmCrumb: "title" });
+  assert.deepEqual(buttons(f.body.innerHTML), [["watch-manage title", "rate title"]]);
+
+  const movie = harness({ presence: { ok: true, synced: { present: [ref("TRAKT")] }, ratings: { rating: 8, present: [ref("TRAKT")] }, plays: [{ epoch: 1775070000 }] }, actions });
+  await movie.api.open({ type: "movie", tmdb: "1", title: "Michael", year: "2026" });
+  await tick();
+  assert.deepEqual(buttons(movie.body.innerHTML), [["watch-add title", "rate title"]]);
+  assert.match(movie.body.innerHTML, /cw-mm-trk-plays is-movie is-removable/);
+  await movie.click("[data-mm-watch-add]", { mmWatchAdd: "title" });
+  assert.deepEqual(plain(opened.pop().itemAccounts), [ref("TRAKT")]);
+  await movie.click("[data-mm-play-remove]", { mmPlayRemove: "::1775070000" });
+  const gone = plain(opened.pop());
+  assert.deepEqual([gone.mode, gone.item.type, gone.removeEpoch], ["remove", "movie", 1775070000]);
+
+  const reader = harness({ presence, actions: { ...actions, canWrite: () => false } });
+  await reader.api.open(SHOW, { view: { season: 1, episode: 2 } });
+  await tick();
+  assert.doesNotMatch(reader.body.innerHTML, /cw-mm-trk-actions|data-mm-play-remove/);
 });

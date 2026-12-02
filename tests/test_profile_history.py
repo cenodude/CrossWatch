@@ -228,7 +228,7 @@ def test_synced_history_is_scoped_to_user_profile_endpoints() -> None:
     payload = profile_history.build_history_payload(_synced_index({"PLEX": ["default"]}), resolve_art=False)
 
     assert payload["total"] == 1
-    assert payload["endpoints"] == [{"provider": "PLEX", "instance": "default"}]
+    assert payload["endpoints"] == [{"provider": "PLEX", "instance": "default", "count": 1, "missing": 0}]
     assert payload["items"][0]["missing"] == []
 
 
@@ -491,3 +491,80 @@ def test_show_watchlist_remains_comparable() -> None:
     assert row.get("coverage_comparable", True)
     assert row["missing"] == [{"provider": "MDBLIST", "instance": "default"}]
     assert payload["stats"]["partial"] == 2
+
+
+def test_every_account_reports_its_count_and_what_it_misses() -> None:
+    payload = profile_history.build_history_payload(_synced_index(), resolve_art=False)
+    for endpoint in payload["endpoints"]:
+        ref = f"{endpoint['provider']}:{endpoint['instance']}"
+        missing = profile_history.build_history_payload(_synced_index(), missing=ref, resolve_art=False)
+        present = profile_history.build_history_payload(_synced_index(), provider=ref, resolve_art=False)
+        assert missing["total"] == endpoint["missing"]
+        assert present["total"] == endpoint["count"]
+        assert endpoint["count"] + endpoint["missing"] == payload["total"]
+        assert all(endpoint["provider"] not in {row["provider"] for row in item["present"]} for item in missing["items"])
+
+
+def test_the_missing_filter_ignores_accounts_that_are_not_there() -> None:
+    for missing in ("NOPE:default", "PLEX:other", "", "PLEX"):
+        assert profile_history.build_history_payload(_synced_index(), missing=missing, resolve_art=False)["total"] == 3
+
+
+@pytest.mark.parametrize("sort,expected", [
+    ("", ["Turning Point", "Ted Lasso", "Kusama: Infinity"]),
+    ("recent", ["Turning Point", "Ted Lasso", "Kusama: Infinity"]),
+    ("oldest", ["Kusama: Infinity", "Ted Lasso", "Turning Point"]),
+    ("title", ["Kusama: Infinity", "Ted Lasso", "Turning Point"]),
+    ("rating_high", ["Turning Point", "Ted Lasso", "Kusama: Infinity"]),
+])
+def test_history_sorting_never_changes_the_shared_index(sort: str, expected: list[str]) -> None:
+    index = _synced_index()
+    before = list(index["rows"])
+    payload = profile_history.build_history_payload(index, sort=sort, resolve_art=False)
+    assert [item["title"] for item in payload["items"]] == expected
+    assert index["rows"] == before
+    assert bool(payload["months"]) is (sort != "title")
+
+
+def test_ratings_sort_by_score() -> None:
+    def scores(sort: str) -> list[float]:
+        return [item["rating"] for item in profile_history.build_history_payload(_ratings_index(), sort=sort, resolve_art=False)["items"]]
+
+    assert scores("rating_high") == sorted(scores(""), reverse=True)
+    assert scores("rating_low") == sorted(scores(""))
+
+
+def test_a_month_jump_works_with_the_oldest_first() -> None:
+    index = _synced_index()
+    months = [row["month"] for row in profile_history.build_history_payload(index, resolve_art=False)["months"]]
+    for sort in ("recent", "oldest"):
+        page = profile_history.build_history_payload(index, sort=sort, month=months[0], page_size=1, resolve_art=False)
+        assert profile_history.month_key(page["items"][0]["sort_epoch"]) == months[0]
+
+
+def test_ratings_endpoint_returns_every_result_for_selection(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    index = _ratings_index()
+    monkeypatch.setattr(profileAPI, "_profile_context", lambda _request: ({}, {}, profileAPI.ADMIN_USER_ID, {}, {}, ""))
+    monkeypatch.setattr(profileAPI, "effective_user_profile_id", lambda *_args: "")
+    monkeypatch.setattr(profileAPI, "_profile_history_index", lambda *_args: (index, "v1"))
+    monkeypatch.setattr(profileAPI, "_fill_history_tmdb", lambda *_args: None)
+    app = FastAPI()
+    app.include_router(profileAPI.router)
+    client = TestClient(app)
+
+    every = client.get("/api/profile/ratings?page_size=1&include_keys=true&background=1").json()
+    assert len(every["items"]) == 1
+    assert len(every["selection"]) == every["total"] == len(index["rows"]) > 1
+    assert every["selection_truncated"] is False
+    assert all(entry["key"] and entry["present"] for entry in every["selection"])
+
+    score = every["items"][0]["rating"]
+    scored = client.get(f"/api/profile/ratings?page_size=1&include_keys=true&rating={score}").json()
+    wanted = [row["key"] for row in index["rows"] if row["rating"] == score]
+    assert [entry["key"] for entry in scored["selection"]] == wanted
+    assert len(wanted) < every["total"]
+
+    assert "selection" not in client.get("/api/profile/ratings").json()

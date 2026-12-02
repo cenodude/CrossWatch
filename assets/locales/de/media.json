@@ -31,7 +31,6 @@
         "noRecord": "{{name}} hat für diesen Titel keinen {{noun}}-Eintrag",
         "stillReports": "{{name}} meldet diesen Titel weiterhin",
         "originalHasRewatches": "{{name}} kann die erste Wiedergabe nicht entfernen, solange es Wiederholungen gibt. Entferne zuerst die Wiederholungen.",
-        "noWatchlistRecord": "CrossWatch hat für diesen Titel auf {{name}} keinen Merklisten-Eintrag",
         "noResume": "Kein Fortsetzungspunkt auf {{name}}"
       },
       "keepsOne": "{{name}} speichert eine Wiedergabe pro Titel",
@@ -121,7 +120,6 @@
       },
       "slow": "Der Anbieter hat zu lange nicht geantwortet",
       "runPairsFirst": "Lass zuerst deine Sync-Paare laufen. CrossWatch entfernt nur Einträge, die es bei einem Abgleich gesehen hat",
-      "noWatchlistKey": "Dieser Titel hat keinen Merklisten-Eintrag, der entfernt werden kann",
       "dismiss": "Ausblenden",
       "requestFailedShort": "Anfrage fehlgeschlagen",
       "retry": "Erneut versuchen",
@@ -383,7 +381,9 @@
         "tryAgain": "Erneut versuchen",
         "noAnswer": "Keine Antwort vom Server. Erneut versuchen prüft zuerst, was gespeichert wurde, nichts wird doppelt hinzugefügt.",
         "notVerified": "Es konnte nicht geprüft werden, was gespeichert wurde. Sieh in deinen Konten nach, bevor du es erneut hinzufügst.",
-        "partlyDone": "Nicht alles wurde gespeichert."
+        "partlyDone": "Nicht alles wurde gespeichert.",
+        "unairedSkipped_one": "{{count}} Folge übersprungen, weil sie noch nicht ausgestrahlt wurde.",
+        "unairedSkipped_other": "{{count}} Folgen übersprungen, weil sie noch nicht ausgestrahlt wurden."
       }
     },
     "timeline": {

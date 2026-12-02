@@ -22,7 +22,7 @@ try:
 except Exception:
     CONFIG = Path(os.getenv("CW_CONFIG_DIR", "/config")).resolve()
 
-REPORT_DIR = Path("/config/sync_reports")
+REPORT_DIR = CONFIG / "sync_reports"
 
 _GUID_TMDB_RE = re.compile(r"tmdb://(?:movie|tv)/(\d+)", re.I)
 _GUID_IMDB_RE = re.compile(r"(tt\d{5,})", re.I)

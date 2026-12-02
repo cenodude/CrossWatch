@@ -9,7 +9,6 @@ import time
 import uuid
 from collections.abc import Callable, Iterable, Mapping
 from copy import deepcopy
-from pathlib import Path
 from typing import Any
 
 from cw_platform.modules_registry import load_sync_ops, provider_display_label, sync_provider_names, sync_provider_supports_feature
@@ -22,6 +21,7 @@ from cw_platform.provider_instances import (
     sanitize_instance_label,
 )
 from cw_platform.tracker_store import TrackerStore
+from cw_platform.config_base import tracker_root
 
 _LOG = logging.getLogger("crosswatch.tracker_import")
 _LOCK = threading.RLock()
@@ -179,7 +179,7 @@ def preview_tracker(cfg: dict[str, Any], name: Any) -> dict[str, Any]:
     instances[instance] = {"connected": True, "label": sanitize_instance_label(name) or "Tracker import"}
     apply_instance_defaults(draft, TARGET, instance)
     block = instances[instance]
-    if Path(block["root_dir"]).exists():
+    if tracker_root(block["root_dir"]).exists():
         raise ValueError("The new Tracker storage already exists. Create a Tracker in Settings and review into it instead.")
     return {"id": instance, "block": block}
 
@@ -203,7 +203,7 @@ def create_preview_tracker(tracker: dict[str, Any], pair: dict[str, Any], expect
         if fingerprint({**draft, "pairs": [pair]}) != expected_hash:
             raise ValueError("Settings changed. Refresh the import review before applying.")
         instances = cfg.setdefault("crosswatch", {}).setdefault("instances", {})
-        if _next_profile_id(TARGET, instances, cfg) != tracker["id"] or Path(tracker["block"]["root_dir"]).exists():
+        if _next_profile_id(TARGET, instances, cfg) != tracker["id"] or tracker_root(tracker["block"]["root_dir"]).exists():
             raise ValueError("The proposed Tracker destination changed. Start a new import review.")
         _create_instance(cfg, TARGET, instances, tracker["id"], {"template": tracker["block"]})
 

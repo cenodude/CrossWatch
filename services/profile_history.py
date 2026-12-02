@@ -29,6 +29,8 @@ _TYPE_ALIASES = {"tv": "show", "series": "show", "shows": "show"}
 _UNDATED_SOURCES = {"ratings", "watchlist"}
 _COVERAGE_SOURCES = {"synced", "ratings", "watchlist"}
 _SCROBBLE_KINDS = {"scrobble", "history_sync"}
+SORTS = ("recent", "oldest", "title", "rating_high", "rating_low")
+_DATED_SORTS = {"recent", "oldest"}
 _ROW_FIELDS = (
     "id",
     "key",
@@ -247,6 +249,8 @@ def build_history_index(
     ordered = sorted(endpoints)
     counts: dict[str, Any] = {"all": len(rows), **{typ: 0 for typ in _TYPES[wanted]}}
     provider_counts: dict[str, int] = {}
+    endpoint_counts: dict[tuple[str, str], int] = {}
+    endpoint_comparable: dict[tuple[str, str], int] = {}
     rating_counts = {format(value / 2, "g"): 0 for value in range(1, 21)}
     rating_total = 0
     full = 0
@@ -259,6 +263,10 @@ def build_history_index(
         for provider in {endpoint[0] for endpoint in row["_endpoints"]}:
             key = provider.lower()
             provider_counts[key] = provider_counts.get(key, 0) + 1
+        for endpoint in row["_endpoints"]:
+            endpoint_counts[endpoint] = endpoint_counts.get(endpoint, 0) + 1
+            if row["_coverage_comparable"]:
+                endpoint_comparable[endpoint] = endpoint_comparable.get(endpoint, 0) + 1
         if row["_coverage_comparable"] and ordered and len(row["_endpoints"]) >= len(ordered):
             full += 1
         if row["_mismatch"]:
@@ -275,6 +283,8 @@ def build_history_index(
         "endpoints": ordered,
         "counts": counts,
         "provider_counts": provider_counts,
+        "endpoint_counts": endpoint_counts,
+        "endpoint_comparable": endpoint_comparable,
         "full": full,
         "not_comparable": sum(not row["_coverage_comparable"] for row in rows),
         "mismatch": mismatch,
@@ -308,6 +318,31 @@ def cached_history_index(cache_key: tuple[Any, ...] | None, builder: Callable[[]
 
 def _page_size(value: Any) -> int:
     return max(1, min(PAGE_SIZE_MAX, dw._as_int(value) or 48))
+
+
+def normalize_sort(value: Any, source: str) -> str:
+    wanted = str(value or "").strip().lower()
+    if wanted not in SORTS or (wanted.startswith("rating_") and source != "ratings"):
+        return "recent"
+    return wanted
+
+
+def _sorted_rows(rows: list[dict[str, Any]], order: str) -> list[dict[str, Any]]:
+    if order == "oldest":
+        return sorted(rows, key=lambda row: (not row["sort_epoch"], row["sort_epoch"]))
+    if order == "title":
+        return sorted(rows, key=lambda row: (
+            str(row.get("title") or "").casefold(), dw._as_int(row.get("season")) or 0, dw._as_int(row.get("episode")) or 0))
+    if order in {"rating_high", "rating_low"}:
+        sign = -1 if order == "rating_high" else 1
+        scores = {id(row): dw._rating_value(row) for row in rows}
+        return sorted(rows, key=lambda row: (scores[id(row)] is None, sign * (scores[id(row)] or 0)))
+    return rows
+
+
+def _split_endpoint(value: Any) -> tuple[str, str]:
+    provider, _, instance = str(value or "").strip().partition(":")
+    return provider.strip().upper(), instance.strip()
 
 
 def _search_text(row: Mapping[str, Any]) -> str:
@@ -344,12 +379,22 @@ def _public_row(row: Mapping[str, Any], source: str, endpoints: list[tuple[str, 
     return out
 
 
+def _endpoint_summary(index: Mapping[str, Any], endpoint: tuple[str, str], source: str) -> dict[str, Any]:
+    out: dict[str, Any] = {**_ref(endpoint), "count": int((index.get("endpoint_counts") or {}).get(endpoint) or 0)}
+    if source in _COVERAGE_SOURCES:
+        comparable = len(index.get("rows") or []) - int(index.get("not_comparable") or 0)
+        out["missing"] = max(0, comparable - int((index.get("endpoint_comparable") or {}).get(endpoint) or 0))
+    return out
+
+
 def build_history_payload(
     index: Mapping[str, Any],
     *,
     media_type: str = "all",
     provider: str = "",
     coverage: str = "all",
+    missing: str = "",
+    sort: str = "",
     rating: Any = "",
     search: str = "",
     month: str = "",
@@ -368,9 +413,15 @@ def build_history_payload(
     wanted_type = str(media_type or "all").strip().lower()
     if wanted_type in _TYPES[source]:
         rows = [row for row in rows if row["_type"] == wanted_type]
-    wanted_provider = str(provider or "").strip().upper()
+    wanted_provider, wanted_instance = _split_endpoint(provider)
     if wanted_provider:
-        rows = [row for row in rows if any(endpoint[0] == wanted_provider for endpoint in row["_endpoints"])]
+        rows = [
+            row for row in rows
+            if any(endpoint[0] == wanted_provider and wanted_instance in {"", endpoint[1]} for endpoint in row["_endpoints"])
+        ]
+    missing_endpoint = _split_endpoint(missing)
+    if source in _COVERAGE_SOURCES and missing_endpoint in endpoints:
+        rows = [row for row in rows if row.get("_coverage_comparable", True) and missing_endpoint not in row["_endpoints"]]
     wanted_coverage = str(coverage or "all").strip().lower()
     if source in _COVERAGE_SOURCES and endpoint_total and wanted_coverage in {"partial", "full"}:
         want_full = wanted_coverage == "full"
@@ -395,14 +446,19 @@ def build_history_payload(
         if row["_month"]:
             month_counts[row["_month"]] = month_counts.get(row["_month"], 0) + 1
 
+    order = normalize_sort(sort, source)
+    rows = _sorted_rows(rows, order)
+    if order not in _DATED_SORTS:
+        month_counts = {}
+
     size = _page_size(page_size)
     total = len(rows)
     page_count = max(1, -(-total // size))
     current = max(1, dw._as_int(page) or 1)
     wanted_month = str(month or "").strip()
-    if wanted_month:
+    if wanted_month and order in _DATED_SORTS:
         for position, row in enumerate(rows):
-            if row["_month"] and row["_month"] <= wanted_month:
+            if row["_month"] and (row["_month"] >= wanted_month if order == "oldest" else row["_month"] <= wanted_month):
                 current = position // size + 1
                 break
     current = min(current, page_count)
@@ -445,7 +501,8 @@ def build_history_payload(
         "counts": counts,
         "stats": stats,
         "providers": [{"provider": key, "count": value} for key, value in sorted((index.get("provider_counts") or {}).items())],
-        "endpoints": [_ref(endpoint) for endpoint in endpoints],
+        "endpoints": [_endpoint_summary(index, endpoint, source) for endpoint in endpoints],
+        "sort": order,
         "months": [{"month": key, "count": month_counts[key]} for key in sorted(month_counts, reverse=True)],
     }
     if include_keys:

@@ -162,6 +162,27 @@ def test_admin_delete_stays_unscoped(monkeypatch) -> None:
     assert seen["allowed"] is None
 
 
+def test_parallel_watchlist_deletes_never_bring_back_another_account(config_base, monkeypatch) -> None:
+    import services.watchlist as wl
+    from cw_platform.local_db import state as database
+
+    item = {"type": "movie", "title": "A", "ids": {"tmdb": "603"}}
+    other = {"type": "movie", "title": "B", "ids": {"tmdb": "604"}}
+    for provider in ("TRAKT", "MDBLIST"):
+        database.save_feature_baseline(config_base, provider=provider, feature="watchlist", items={"tmdb:603": item, "tmdb:604": other})
+    monkeypatch.setattr(wl, "CONFIG", config_base)
+    monkeypatch.setattr(wl, "_registry_sync_providers", lambda: ["TRAKT", "MDBLIST"])
+    monkeypatch.setattr(wl, "build_config_view", lambda cfg, sel: {})
+    monkeypatch.setattr(wl, "_delete_on_trakt_batch", lambda *a, **k: None)
+    monkeypatch.setattr(wl, "_delete_on_mdblist_batch", lambda *a, **k: None)
+    states = [wl._load_sync_state(config_base) for _ in range(2)]
+    for provider, state in zip(("TRAKT", "MDBLIST"), states):
+        assert wl.delete_watchlist_batch(["tmdb:603"], provider, state, {})["deleted"] == 1
+
+    saved = wl._load_sync_state(config_base)["providers"]
+    assert {name: list(saved[name]["watchlist"]["baseline"]["items"]) for name in ("TRAKT", "MDBLIST")} == {"TRAKT": ["tmdb:604"], "MDBLIST": ["tmdb:604"]}
+
+
 def test_delete_watchlist_batch_never_loads_foreign_instance_credentials(monkeypatch) -> None:
     import services.watchlist as wl
 
@@ -179,7 +200,7 @@ def test_delete_watchlist_batch_never_loads_foreign_instance_credentials(monkeyp
     monkeypatch.setattr(wl, "build_config_view", lambda cfg, sel: views.append(sel) or {})
     monkeypatch.setattr(wl, "_registry_sync_providers", lambda: ["PLEX", "TRAKT"])
     monkeypatch.setattr(wl, "_delete_on_plex_batch", lambda *a, **k: None)
-    monkeypatch.setattr(wl, "_save_sync_state", lambda *a, **k: None)
+    monkeypatch.setattr(wl, "_forget_saved_items", lambda *a, **k: None)
 
     wl.delete_watchlist_batch(
         ["tmdb:603"],
@@ -209,7 +230,7 @@ def test_delete_watchlist_batch_routes_generic_watchlist_remove_providers(monkey
     monkeypatch.setattr(wl, "_registry_sync_providers", lambda: ["STREMIO", "NUVIO"])
     monkeypatch.setattr(wl, "_ops_supports_watchlist_remove", lambda p: p in {"STREMIO", "NUVIO"})
     monkeypatch.setattr(wl, "_delete_on_ops_watchlist_batch", _fake_ops)
-    monkeypatch.setattr(wl, "_save_sync_state", lambda *a, **k: None)
+    monkeypatch.setattr(wl, "_forget_saved_items", lambda *a, **k: None)
 
     out = wl.delete_watchlist_batch(["imdb:tt123", "tmdb:603"], "ALL", state, {})
 
@@ -235,7 +256,7 @@ def test_delete_watchlist_batch_routes_simkl_through_guarded_sync_module(monkeyp
 
     monkeypatch.setattr(wl, "_registry_sync_providers", lambda: ["SIMKL"])
     monkeypatch.setattr(wl, "_delete_on_ops_watchlist_batch", _fake_ops)
-    monkeypatch.setattr(wl, "_save_sync_state", lambda *a, **k: None)
+    monkeypatch.setattr(wl, "_forget_saved_items", lambda *a, **k: None)
 
     out = wl.delete_watchlist_batch(["tmdb:603"], "SIMKL", state, {})
 
@@ -346,7 +367,7 @@ def _crosswatch_delete(tmp_path, monkeypatch, tracker) -> tuple[dict, dict]:
     }
     cfg = {"crosswatch": {"root_dir": str(tmp_path), "connected": True}}
     monkeypatch.setattr(wl, "build_config_view", lambda cfg, sel: cfg)
-    monkeypatch.setattr(wl, "_save_sync_state", lambda *a, **k: None)
+    monkeypatch.setattr(wl, "_forget_saved_items", lambda *a, **k: None)
     out = wl.delete_watchlist_batch(["tmdb:1"], "CROSSWATCH", state, cfg)
     return out, state["providers"]["CROSSWATCH"]["watchlist"]["baseline"]["items"]
 

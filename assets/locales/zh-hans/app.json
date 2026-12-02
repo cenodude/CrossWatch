@@ -543,50 +543,10 @@
   },
   "profile": {
     "remove": {
-      "title": "从服务移除",
-      "places": {
-        "history": "服务的观看记录",
-        "ratings": "服务的评分",
-        "collection": "服务的收藏",
-        "watchlist": "服务的待看清单",
-        "providers": "服务"
-      },
-      "completed": "移除：已完成",
-      "failedIncomplete": "移除：失败或未完成",
-      "confirmRemoval": "确认移除",
-      "confirmCount": "确认移除 {{count}} 个",
-      "removeRecords_one": "移除 {{count}} 笔记录",
-      "removeRecords_other": "移除 {{count}} 笔记录",
-      "removedRecords_one": "已移除 {{count}} 笔记录",
-      "removedRecords_other": "已移除 {{count}} 笔记录",
-      "nothingRemoved": "没有移除任何项目",
-      "about": "你即将从{{place}}移除 {{items}}。",
-      "onlyFirst_one": "只会使用前 {{count}} 个。",
-      "onlyFirst_other": "只会使用前 {{count}} 个。",
-      "skipped_one": "{{count}} 个没有可比对 ID 的项目会被略过。",
-      "skipped_other": "{{count}} 个没有可比对 ID 的项目会被略过。",
       "removeSelected": "移除选取的记录",
-      "historyMain": "在所选服务上移除所选作品的已看状态。",
-      "historyDetail": "每次观看都会被移除，FLOPPY 每个作品只移除一次观看。其他同步来源可能会还原它们。",
-      "ratingsMain": "从所选服务移除所选评分。",
-      "restoreHint": "其他同步来源可能会还原它们。",
-      "collectionMain": "从所选服务的收藏中移除所选作品。",
-      "watchlistMain": "从所选服务的待看清单中移除所选作品。",
       "empty": {
-        "nothingTitle": "没有可比对的项目",
-        "nothingText": "所选的列都没有 CrossWatch 能在你的服务上比对的 ID。",
-        "notOnWatchlistTitle": "不在任何待看清单中",
-        "notOnWatchlistText": "所选作品都不在服务的待看清单中。",
-        "lookingUp": "正在查找所选项目同步到哪里。",
-        "runPairsTitle": "请先运行你的同步配对",
-        "runPairsText": "CrossWatch 只会移除在同步运行中看过的记录。此功能有一个或多个配对尚未运行。",
-        "noMatchTitle": "没有符合的记录",
-        "noMatchText": "没有任何服务个人资料在支持移除的同步配对中拥有这些记录。",
-        "checkFailedTitle": "无法检查服务",
-        "tryAgain": "请稍后再试。"
-      },
-      "failed": "移除失败",
-      "doneText": "关闭此对话框以查看更新后的待看清单。"
+        "nothingText": "所选的列都没有 CrossWatch 能在你的服务上比对的 ID。"
+      }
     },
     "records": {
       "showTimeline": "显示时间轴",
