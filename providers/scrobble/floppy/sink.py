@@ -66,7 +66,9 @@ _AR_TTL = 60
 
 
 def _dedupe_base_path() -> Path:
-    return Path("/config") if Path("/config/config.json").exists() else Path(".")
+    from cw_platform.config_base import CONFIG_BASE
+
+    return CONFIG_BASE()
 
 
 def _watched_at(cfg: Mapping[str, Any]) -> float:

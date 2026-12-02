@@ -20,9 +20,16 @@ import time
 from cw_platform.anime_mapping.service import mapped_or_default_media_type
 from cw_platform.id_map import minimal as id_minimal, canonical_key
 from cw_platform.log_context import log_run_id
+from cw_platform.config_base import state_dir as cw_state_dir
 from .._log import log as cw_log
 
-_STATE_DIR = Path("/config/.cw_state")
+_STATE_DIR: Path | None = None
+
+
+def _state_dir() -> Path:
+    if _STATE_DIR is None:
+        return cw_state_dir()
+    return _STATE_DIR
 
 
 def _pair_scope() -> str | None:
@@ -52,16 +59,16 @@ def state_file(name: str) -> str:
     safe = scope_safe()
     p = Path(name)
     if p.suffix:
-        scoped = _STATE_DIR / f"{p.stem}.{safe}{p.suffix}"
-        legacy = _STATE_DIR / f"{p.stem}{p.suffix}"
+        scoped = _state_dir() / f"{p.stem}.{safe}{p.suffix}"
+        legacy = _state_dir() / f"{p.stem}{p.suffix}"
     else:
-        scoped = _STATE_DIR / f"{name}.{safe}"
-        legacy = _STATE_DIR / name
+        scoped = _state_dir() / f"{name}.{safe}"
+        legacy = _state_dir() / name
 
     # Auto-migrate legacy unscoped state to scoped file
     if not str(_pair_scope() or "").startswith("cw2_") and (not _is_capture_mode()) and (not scoped.exists()) and legacy.exists():
         try:
-            _STATE_DIR.mkdir(parents=True, exist_ok=True)
+            _state_dir().mkdir(parents=True, exist_ok=True)
             shutil.copy2(legacy, scoped)
         except Exception:
             pass

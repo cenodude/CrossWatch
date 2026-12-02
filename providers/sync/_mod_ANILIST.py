@@ -61,7 +61,7 @@ _UNKNOWN_DATES = {
     "multiple": {"read": False, "write": False},
 }
 
-__VERSION__ = "1.1"
+__VERSION__ = "1.2"
 _MANUAL_RATING_SCALE = {"step": 1}
 os.environ.setdefault("CW_ANILIST_UA", http_user_agent("AniList", override_env="CW_ANILIST_UA"))
 __all__ = ["get_manifest", "ANILISTModule", "OPS"]
@@ -312,6 +312,7 @@ _HISTORY_CAPS: dict[str, Any] = {
     "remove": True,
     "observed_deletes": False,
     "rewatches": {"read": False, "write": False},
+    "watch_dates": {"movies": True, "episodes": False},
 }
 
 
@@ -333,6 +334,9 @@ def get_manifest() -> Mapping[str, Any]:
             "provides_ids": True,
             "index_semantics": "present",
             "observed_deletes": False,
+            "anime_only": True,
+            "watchlist": {"types": {"movies": True, "shows": True, "seasons": False, "episodes": False}, "excludes_watched": True,
+                          "cleared_by": {"history": {"movies": True, "shows": False}}},
             "ratings": {
                 "manual_scale": _MANUAL_RATING_SCALE,
                 "types": {"movies": True, "shows": True, "seasons": False, "episodes": False},
@@ -564,6 +568,9 @@ class _ANILISTOPS:
             "provides_ids": True,
             "index_semantics": "present",
             "observed_deletes": False,
+            "anime_only": True,
+            "watchlist": {"types": {"movies": True, "shows": True, "seasons": False, "episodes": False}, "excludes_watched": True,
+                          "cleared_by": {"history": {"movies": True, "shows": False}}},
             "ratings": {
                 "manual_scale": _MANUAL_RATING_SCALE,
                 "types": {"movies": True, "shows": True, "seasons": False, "episodes": False},

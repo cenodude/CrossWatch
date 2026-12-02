@@ -345,7 +345,9 @@ def _guid_search(ev: ScrobbleEvent, cfg: dict[str, Any], instance_id: Any = None
 
 
 def _ar_base_path() -> Path:
-    return Path("/config") if Path("/config/config.json").exists() else Path(".")
+    from cw_platform.config_base import CONFIG_BASE
+
+    return CONFIG_BASE()
 
 
 def _ar_seen(key: str) -> bool:

@@ -26,7 +26,7 @@ try:  # type: ignore[name-defined]
 except Exception:
     ctx = None  # type: ignore[assignment]
 
-__VERSION__ = "1.5"
+__VERSION__ = "1.6"
 _MANUAL_RATING_SCALE = {"step": 1}
 __all__ = ["get_manifest", "PUBLICMETADBModule", "OPS"]
 
@@ -121,6 +121,7 @@ def get_manifest() -> Mapping[str, Any]:
                 "types": {"movies": True, "shows": True, "seasons": False, "episodes": True},
                 "upsert": True,
                 "remove": True,
+                "direct_remove": True,
                 "observed_deletes": False,
                 "requires_ids": ["tmdb"],
                 "scale": "1-10",

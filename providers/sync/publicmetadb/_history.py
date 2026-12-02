@@ -6,6 +6,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
 
+from cw_platform import manual_mode
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 
 from .._log import log as cw_log
@@ -29,14 +30,15 @@ def _shadow_path():
 
 
 def _shadow_load() -> dict[str, Any]:
-    doc = read_json(_shadow_path())
+    doc = {} if manual_mode.active("PUBLICMETADB") else read_json(_shadow_path())
     if not isinstance(doc.get("items"), dict):
         doc["items"] = {}
     return doc
 
 
 def _shadow_save(items: Mapping[str, Any]) -> None:
-    write_json(_shadow_path(), {"items": dict(items)})
+    if not manual_mode.active("PUBLICMETADB"):
+        write_json(_shadow_path(), {"items": dict(items)})
 
 
 def _iso_epoch(value: Any) -> int | None:
@@ -185,6 +187,8 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
     items_list = list(items or [])
     shadow = _shadow_load()
     remote_ids: dict[str, str] = dict(shadow.get("items") or {})
+    if manual_mode.active("PUBLICMETADB"):
+        _, remote_ids = _fetch_all_items(adapter)
     unresolved: list[dict[str, Any]] = []
     ok = 0
 
@@ -213,12 +217,35 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
     return ok, unresolved
 
 
+def _bulk_delete(adapter: Any, mini: Mapping[str, Any]) -> bool | None:
+    typ = str(mini.get("type") or "").lower()
+    if typ == "movie":
+        params: dict[str, Any] = {"tmdb_id": tmdb_id_for_item(mini), "media_type": "movie"}
+    elif typ == "episode":
+        params = {"tmdb_id": _show_tmdb_for_item(mini), "media_type": "tv", "season": as_int(mini.get("season")), "episode": as_int(mini.get("episode"))}
+    else:
+        return None
+    if any(value is None for value in params.values()):
+        return None
+    r = adapter.client.delete("/api/external/watched", params=params)
+    if r.status_code in (404, 405):
+        return None
+    data = adapter.client.safe_json(r) if 200 <= r.status_code < 300 else None
+    if isinstance(data, Mapping) and data.get("success") is True and isinstance(data.get("deleted"), int):
+        return True
+    _warn("write_failed", op="remove", status=r.status_code, body=(r.text or "")[:200])
+    return False
+
+
 def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dict[str, Any]]]:
     items_list = list(items or [])
     shadow = _shadow_load()
     remote_ids: dict[str, str] = dict(shadow.get("items") or {})
-    if not remote_ids:
+    current: dict[str, str] | None = None
+    manual = manual_mode.active("PUBLICMETADB")
+    if not remote_ids and not manual:
         _, remote_ids = _fetch_all_items(adapter)
+        current = dict(remote_ids)
 
     unresolved: list[dict[str, Any]] = []
     ok = 0
@@ -226,16 +253,43 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
         mini = id_minimal(it)
         key = _event_key(mini)
         history_id = _history_id(it) or _history_id(mini) or str(remote_ids.get(key) or "").strip()
-        if not history_id:
+        title = key == canonical_key(mini) and key.startswith("tmdb:")
+        if not history_id and manual and title:
+            done = _bulk_delete(adapter, mini)
+            if done is not None:
+                if done:
+                    remote_ids = {event: rid for event, rid in remote_ids.items() if event != key and not event.startswith(f"{key}@")}
+                    ok += 1
+                else:
+                    unresolved.append({"item": mini, "hint": "bulk_delete_failed"})
+                continue
+        if not history_id and manual and current is None:
+            _, current = _fetch_all_items(adapter)
+            remote_ids.update(current)
+            history_id = str(remote_ids.get(key) or "").strip()
+        targets = {key: history_id} if history_id else {}
+        if not targets and manual and title:
+            if current is None:
+                _, current = _fetch_all_items(adapter)
+            targets = {event: rid for event, rid in current.items() if event == key or event.startswith(f"{key}@")}
+            if not targets:
+                ok += 1
+                continue
+        if not targets:
             unresolved.append({"item": mini, "hint": "missing_remote_history_id"})
             continue
-        r = adapter.client.delete(f"/api/external/watched/{history_id}")
-        if 200 <= r.status_code < 300:
-            remote_ids.pop(key, None)
-            ok += 1
+        failed = 0
+        for event, rid in targets.items():
+            r = adapter.client.delete(f"/api/external/watched/{rid}")
+            if 200 <= r.status_code < 300:
+                remote_ids.pop(event, None)
+            else:
+                failed = int(r.status_code)
+                _warn("write_failed", op="remove", status=r.status_code, body=(r.text or "")[:200])
+        if failed:
+            unresolved.append({"item": mini, "hint": f"http:{failed}"})
         else:
-            _warn("write_failed", op="remove", status=r.status_code, body=(r.text or "")[:200])
-            unresolved.append({"item": mini, "hint": f"http:{r.status_code}"})
+            ok += 1
     _shadow_save(remote_ids)
     _info("write_done", op="remove", applied=ok, unresolved=len(unresolved))
     return ok, unresolved

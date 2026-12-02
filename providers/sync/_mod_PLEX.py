@@ -296,6 +296,7 @@ def _adapter_identity(cfg: Mapping[str, Any]) -> str:
     behavior = {
         "pair_scope": cfg.get("_cw_pair_scope"),
         "path_matching": cfg.get("_cw_path_matching"),
+        "history_state_only": bool(cfg.get("_cw_history_state_only")),
         "provider_instance": cfg.get("_cw_provider_instance"),
         "readonly": cfg.get("_cw_readonly"),
         "planned_at": cfg.get("_cw_interactive_planned_at"),
@@ -552,6 +553,9 @@ def get_manifest() -> Mapping[str, Any]:
                 "observed_deletes": True,
                 "event_history": True,
                 "rewatches": {"read": True, "write": False, "account_gate": False},
+                "watch_dates": {"movies": False, "episodes": False},
+                "state_read": True,
+                "types": {"movies": True, "shows": False, "seasons": False, "episodes": True},
             },
             "watchlist": {"writes": "discover_first", "pms_fallback": True, "upsert": True, "remove": True},
             "ratings": {
@@ -567,6 +571,7 @@ def get_manifest() -> Mapping[str, Any]:
                 "observed_deletes": True,
                 "types": {"movies": True, "shows": True, "seasons": True, "episodes": True},
                 "read": True,
+                "write": False,
                 "upsert": False,
                 "remove": False,
             },
@@ -1465,6 +1470,11 @@ class PLEXModule:
         mod = _FEATURES.get(feature)
         return enrich_snapshot(self, mod.build_index(self, **kwargs) if mod else {}, "PLEX", feature)
 
+    def read_titles(self, feature: str, items: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]] | None:
+        if feature != "history" or not self._is_enabled(feature) or feature not in _FEATURES:
+            return None
+        return enrich_snapshot(self, _FEATURES[feature].build_index(self, titles=list(items)), "PLEX", feature)
+
     def add(
         self,
         feature: str,
@@ -1587,6 +1597,9 @@ class _PlexOPS:
                 "observed_deletes": True,
                 "event_history": True,
                 "rewatches": {"read": True, "write": False, "account_gate": False},
+                "watch_dates": {"movies": False, "episodes": False},
+                "state_read": True,
+                "types": {"movies": True, "shows": False, "seasons": False, "episodes": True},
             },
             "watchlist": {"writes": "discover_first", "pms_fallback": True, "upsert": True, "remove": True},
             "ratings": {
@@ -1602,6 +1615,7 @@ class _PlexOPS:
                 "observed_deletes": True,
                 "types": {"movies": True, "shows": True, "seasons": True, "episodes": True},
                 "read": True,
+                "write": False,
                 "upsert": False,
                 "remove": False,
             },
@@ -1665,6 +1679,11 @@ class _PlexOPS:
 
     def build_index(self, cfg: Mapping[str, Any], *, feature: str) -> Mapping[str, dict[str, Any]]:
         return self._adapter(cfg).build_index(feature)
+
+    def read_titles(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str) -> Mapping[str, dict[str, Any]] | None:
+        if feature != "history" or cfg.get("_cw_history_rewatches"):
+            return None
+        return self._adapter({**cfg, "_cw_history_state_only": True}).read_titles(feature, items)
 
     def add(
         self,

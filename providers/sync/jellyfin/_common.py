@@ -22,6 +22,7 @@ from .._log import log as cw_log
 from cw_platform.anime_mapping.service import mapped_or_default_media_type
 from cw_platform.id_map import minimal as id_minimal, canonical_key
 from cw_platform.log_context import log_run_id
+from cw_platform.config_base import state_dir as cw_state_dir
 
 from ._routes import favorite as favorite_route, user_data as user_data_route, user_params, views as views_route
 
@@ -30,7 +31,13 @@ _IMDB_PAT = re.compile(r"(?:tt)?(\d{5,9})$")
 _NUM_PAT = re.compile(r"(\d{1,10})$")
 
 
-STATE_DIR = Path("/config/.cw_state")
+STATE_DIR: Path | None = None
+
+
+def _state_dir() -> Path:
+    if STATE_DIR is None:
+        return cw_state_dir()
+    return STATE_DIR
 
 
 def _pair_scope() -> str | None:
@@ -60,18 +67,18 @@ def state_file(name: str) -> Path:
     p = Path(name)
     if not scope:
         if p.suffix:
-            return STATE_DIR / f"{p.stem}{p.suffix}"
-        return STATE_DIR / name
+            return _state_dir() / f"{p.stem}{p.suffix}"
+        return _state_dir() / name
     safe = _safe_scope(scope)
     if p.suffix:
-        scoped = STATE_DIR / f"{p.stem}.{safe}{p.suffix}"
-        legacy = STATE_DIR / f"{p.stem}{p.suffix}"
+        scoped = _state_dir() / f"{p.stem}.{safe}{p.suffix}"
+        legacy = _state_dir() / f"{p.stem}{p.suffix}"
     else:
-        scoped = STATE_DIR / f"{name}.{safe}"
-        legacy = STATE_DIR / name
+        scoped = _state_dir() / f"{name}.{safe}"
+        legacy = _state_dir() / name
     if not str(_pair_scope() or "").startswith("cw2_") and (not _is_capture_mode()) and scoped != legacy and not scoped.exists() and legacy.exists():
         try:
-            STATE_DIR.mkdir(parents=True, exist_ok=True)
+            _state_dir().mkdir(parents=True, exist_ok=True)
             shutil.copy2(legacy, scoped)
         except Exception:
             pass

@@ -6,9 +6,10 @@ from __future__ import annotations
 from cw_platform.interactive_reads import accepted_result, replaying, replace_retained
 
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
+from cw_platform import manual_mode
 from cw_platform.id_map import minimal as id_minimal
 
 from providers.sync._log import log as cw_log
@@ -26,6 +27,7 @@ from ._common import (
     payload_item_key,
     positive_int,
     season_int,
+    pull_title_rows,
     pull_watched_rows,
     resolve_content_id_for_item,
     resolve_episode,
@@ -108,6 +110,21 @@ def _index_rows(adapter: Any, rows: list[Mapping[str, Any]], tick: Callable[[int
 
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     return _index_rows(adapter, pull_watched_rows(adapter), lambda _done: None)
+
+
+def _manual_rows(adapter: Any, items: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]] | None:
+    if not manual_mode.active("NUVIO"):
+        return None
+    try:
+        return pull_title_rows(adapter, items)
+    except Exception:
+        _warn("title_read_failed")
+        return None
+
+
+def _current_index(adapter: Any, items: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+    rows = _manual_rows(adapter, items)
+    return build_index(adapter) if rows is None else _index_rows(adapter, rows, lambda _done: None)
 
 
 def _videos_covering(adapter: Any, imdb: str, watched: set[str]) -> list[Mapping[str, Any]]:
@@ -239,8 +256,9 @@ def _result(ok: bool, count: int, attempted: int, confirmed: list[str], unresolv
 
 def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = False) -> dict[str, Any]:
     src = [dict(x or {}) for x in items or [] if isinstance(x, Mapping)]
-    rows = pull_watched_rows(adapter)
-    current = build_index(adapter)
+    title_rows = _manual_rows(adapter, src)
+    rows = pull_watched_rows(adapter) if title_rows is None else title_rows
+    current = build_index(adapter) if title_rows is None else _index_rows(adapter, title_rows, lambda _done: None)
     unresolved: list[dict[str, Any]] = []
     results: list[dict[str, Any]] = []
     payloads: list[dict[str, Any]] = []
@@ -312,7 +330,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
                                        skipped_keys=skipped_keys, presence_confirmed_keys=presence_confirmed_keys,
                                        confirmed_destinations=confirmed_destinations), accepted)
 
-    after = build_index(adapter) if payloads and not failed else current
+    after = _current_index(adapter, src) if payloads and not failed else current
     confirmed: list[str] = []
     for item, key, verify_key in ([] if failed else zip(pending_items, keys, verify_keys)):
         if verify_key in after:
@@ -339,7 +357,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
 
 def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = False) -> dict[str, Any]:
     src = [dict(x or {}) for x in items or [] if isinstance(x, Mapping)]
-    current = build_index(adapter)
+    current = _current_index(adapter, src)
     unresolved: list[dict[str, Any]] = []
     results: list[dict[str, Any]] = []
     keys_payload: list[dict[str, Any]] = []
@@ -386,7 +404,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = 
         replace_retained(pull_watched_rows, retained)
         return _result(not unresolved, len(accepted), len(keys_payload), accepted, unresolved, results, skipped)
 
-    after = build_index(adapter) if keys_payload and not failed else current
+    after = _current_index(adapter, src) if keys_payload and not failed else current
     confirmed: list[str] = []
     for item, key, verify_key in ([] if failed else zip(pending_items, item_keys, verify_keys)):
         if key and verify_key not in after:

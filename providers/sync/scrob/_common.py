@@ -27,6 +27,7 @@ from providers.auth._auth_SCROB import (
 PATH_HISTORY = "history"
 PATH_HISTORY_EVENT = "history/event/{event_id}"
 PATH_HISTORY_ITEM = "history/item"
+PATH_HISTORY_ITEM_EVENTS = "history/item-events"
 PATH_NOW_PLAYING = "history/now-playing"
 PATH_CONTINUE_WATCHING = "history/continue-watching"
 PATH_RATINGS = "ratings"
@@ -38,6 +39,7 @@ PATH_WEBHOOK_KODI = "webhooks/kodi"
 PATH_WEBHOOK_KODI_RATING = "webhooks/kodi/rating"
 PATH_WEBHOOK_JELLYFIN = "webhooks/jellyfin"
 PATH_SHOW = "shows/{tmdb_id}"
+PATH_SHOW_EPISODE = "shows/{tmdb_id}/season/{season}/{episode}"
 
 HISTORY_PAGE_MAX = 100
 DEFAULT_TIMEOUT = 12.0
@@ -332,6 +334,23 @@ def show_tvdb_for(adapter: Any, tmdb_id: Any) -> int | None:
     return tvdb
 
 
+def episode_lookup(adapter: Any, item: Mapping[str, Any]) -> dict[str, int]:
+    tmdb = positive_int(show_ids_for_scrob(item).get("tmdb_id"))
+    season = as_int(item.get("season"))
+    episode = positive_int(item.get("episode"))
+    if not tmdb or season is None or season < 0 or not episode:
+        return {}
+    resp = scrob_request(adapter, "GET", PATH_SHOW_EPISODE.format(tmdb_id=tmdb, season=season, episode=episode))
+    if not ok_status(resp):
+        _dbg("lookup", "episode_lookup_failed", tmdb=tmdb, season=season, episode=episode, status=int(resp.status_code))
+        return {}
+    data = mapping(safe_json(resp))
+    if as_int(data.get("canonical_season_number")) != season or as_int(data.get("canonical_episode_number")) != episode:
+        return {}
+    found = {"media_id": positive_int(data.get("id")), "tmdb_id": positive_int(data.get("tmdb_id"))}
+    return {key: value for key, value in found.items() if value}
+
+
 def year_of(media: Mapping[str, Any]) -> int | None:
     raw = str(media.get("release_date") or "").strip()
     if len(raw) >= 4 and raw[:4].isdigit():
@@ -495,6 +514,7 @@ __all__ = [
     "PATH_HISTORY",
     "PATH_HISTORY_EVENT",
     "PATH_HISTORY_ITEM",
+    "PATH_HISTORY_ITEM_EVENTS",
     "PATH_NOW_PLAYING",
     "PATH_CONTINUE_WATCHING",
     "PATH_RATINGS",
@@ -506,6 +526,7 @@ __all__ = [
     "PATH_WEBHOOK_KODI_RATING",
     "PATH_WEBHOOK_JELLYFIN",
     "PATH_SHOW",
+    "PATH_SHOW_EPISODE",
     "HISTORY_PAGE_MAX",
     "WATCH_SOURCE",
     "as_imdb",
@@ -514,6 +535,7 @@ __all__ = [
     "cfg_float",
     "cfg_int",
     "cfg_section",
+    "episode_lookup",
     "epoch_of",
     "error_of",
     "has_auth",

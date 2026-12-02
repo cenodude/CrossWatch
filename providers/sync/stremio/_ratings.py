@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from cw_platform.id_map import ids_from, migrate_media_index, minimal as id_minimal
+from cw_platform.config_base import state_dir as cw_state_dir
 from providers.auth._auth_STREMIO import StremioAuthError
 from providers.sync._mod_common import build_op_result, unresolved_keys
 
@@ -18,7 +19,13 @@ from ._common import canonical_item_key, configured_block, imdb_id, imdb_ids_fro
 
 LIKES_URL = "https://likes.stremio.com/api/send"
 LIKES_STATUS_URL = "https://likes.stremio.com/api/get_status"
-STATE_DIR = Path("/config/.cw_state")
+STATE_DIR: Path | None = None
+
+
+def _state_dir() -> Path:
+    if STATE_DIR is None:
+        return cw_state_dir()
+    return STATE_DIR
 
 
 def _safe_scope(value: str) -> str:
@@ -31,7 +38,7 @@ def _safe_scope(value: str) -> str:
 def _cache_path(adapter: Any) -> Path:
     scope = _safe_scope(os.getenv("CW_PAIR_KEY") or os.getenv("CW_PAIR_SCOPE") or os.getenv("CW_SYNC_PAIR") or os.getenv("CW_PAIR") or "unscoped")
     profile = _safe_scope(stremio_profile_id(adapter))
-    return STATE_DIR / f"stremio_ratings.{profile}.{scope}.json"
+    return _state_dir() / f"stremio_ratings.{profile}.{scope}.json"
 
 
 def _load_cache(adapter: Any) -> dict[str, dict[str, Any]]:

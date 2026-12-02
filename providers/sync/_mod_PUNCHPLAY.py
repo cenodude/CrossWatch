@@ -33,7 +33,7 @@ _UNKNOWN_DATES = {
     "multiple": {"read": True, "write": False},
 }
 
-__VERSION__ = "1.3"
+__VERSION__ = "1.4"
 _MANUAL_RATING_SCALE = {"step": 1}
 __all__ = ["get_manifest", "PUNCHPLAYModule", "OPS", "feat_collection", "feat_history", "feat_progress", "feat_ratings", "feat_watchlist"]
 

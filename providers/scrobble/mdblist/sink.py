@@ -203,7 +203,9 @@ def _clamp(p: Any) -> float:
 
 
 def _ar_base_path() -> Path:
-    return Path("/config") if Path("/config/config.json").exists() else Path(".")
+    from cw_platform.config_base import CONFIG_BASE
+
+    return CONFIG_BASE()
 
 
 def _as_int(v: Any) -> int | None:

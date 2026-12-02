@@ -363,5 +363,27 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
     return _write(adapter, "POST", items, include_watched_at=True, dry_run=dry_run)
 
 
+def _split_single_plays(adapter: Any, items: list[Mapping[str, Any]]) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
+    if not items or not (getattr(adapter, "config", None) or {}).get("_cw_history_rewatches"):
+        return items, []
+    recorded: dict[str, set[str]] = {}
+    for item in build_index(adapter).values():
+        recorded.setdefault(key_of(item), set()).add(event_key(item))
+    removing: dict[str, set[str]] = {}
+    for item in items:
+        removing.setdefault(key_of(item), set()).add(event_key(item))
+    kept = {key for key, plays in removing.items() if recorded.get(key, set()) - plays}
+    return [item for item in items if key_of(item) not in kept], [item for item in items if key_of(item) in kept]
+
+
 def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = False) -> dict[str, Any]:
-    return _write(adapter, "DELETE", items, include_watched_at=False, dry_run=dry_run)
+    whole, single = _split_single_plays(adapter, list(items or []))
+    result = _write(adapter, "DELETE", whole, include_watched_at=False, dry_run=dry_run)
+    for item in single:
+        key = str(item.get("_cw_event_key") or "").strip() or event_key(item)
+        result["unresolved_keys"].append(key)
+        result["unresolved"].append({"key": key, "status": "flicklist_single_play_remove_unsupported", "reason": "flicklist_single_play_remove_unsupported"})
+    if single:
+        result["ok"] = False
+        _warn(FEATURE, "single_play_remove_unsupported", count=len(single))
+    return result

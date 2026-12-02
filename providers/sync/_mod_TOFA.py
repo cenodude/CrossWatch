@@ -17,9 +17,9 @@ from providers.sync.tofa import _playlists as feat_playlists
 from providers.sync.tofa import _presence as feat_presence
 from providers.sync.tofa import _progress as feat_progress
 from providers.sync.tofa import _watchlist as feat_watchlist
-from providers.sync.tofa._common import REQUIRED_CAPABILITIES, TofaSyncError, capabilities, label_tofa, shared_limiter, tofa_request
+from providers.sync.tofa._common import REQUIRED_CAPABILITIES, TofaSyncError, capabilities, incremental_reads, label_tofa, shared_limiter, tofa_request
 
-__VERSION__ = "0.2"
+__VERSION__ = "0.3"
 __all__ = ["get_manifest", "TOFAModule", "OPS", "feat_collection", "feat_history", "feat_playlists", "feat_progress", "feat_watchlist"]
 
 if "ctx" not in globals():
@@ -290,6 +290,12 @@ class _TOFAOPS:
 
     def build_index(self, cfg: Mapping[str, Any], *, feature: str) -> Mapping[str, dict[str, Any]]:
         return self._adapter(cfg).build_index(feature)
+
+    def read_titles(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str) -> Mapping[str, dict[str, Any]] | None:
+        if feature not in ("history", "watchlist"):
+            return None
+        with incremental_reads():
+            return self._adapter(cfg).build_index(feature)
 
     def add(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str, dry_run: bool = False) -> dict[str, Any]:
         return self._adapter(cfg).add(feature, items, dry_run=dry_run)

@@ -25,6 +25,12 @@ from ._common import (
     _series_minimal_from_episode,
     _items_by_ids,
     prefetch_series_minimals,
+    _direct_query_by_pairs,
+    _episode_number_matches,
+    _merged_guid_priority,
+    all_ext_pairs,
+    emby_library_scope,
+    get_series_episodes,
 )
 from cw_platform.id_map import KEY_PRIORITY, canonical_key, minimal as id_minimal
 from cw_platform.played_writes import note_write
@@ -779,7 +785,7 @@ def _dst_user_state(http: Any, uid: str, iid: str) -> tuple[bool, int | None]:
 
 # history index
 @retained_read
-def build_index(adapter: Any, since: Any | None = None, limit: int | None = None) -> dict[str, dict[str, Any]]:
+def build_index(adapter: Any, since: Any | None = None, limit: int | None = None, item_ids: list[str] | None = None) -> dict[str, dict[str, Any]]:
     prog_mk = getattr(adapter, "progress_factory", None)
     prog: Any = prog_mk("history") if callable(prog_mk) else None
 
@@ -859,6 +865,7 @@ def build_index(adapter: Any, since: Any | None = None, limit: int | None = None
         *,
         parent_id: str | None,
         filter_row: Any | None = None,
+        item_batch: list[str] | None = None,
     ) -> tuple[int, int, int]:
         start = 0
         added_events = 0
@@ -889,6 +896,8 @@ def build_index(adapter: Any, since: Any | None = None, limit: int | None = None
 
             if parent_id:
                 params["ParentId"] = parent_id
+            if item_batch:
+                params["Ids"] = ",".join(item_batch)
 
             r = http.get(f"/Users/{uid}/Items", params=params)
             if getattr(r, "status_code", 0) != 200:
@@ -1159,9 +1168,11 @@ def build_index(adapter: Any, since: Any | None = None, limit: int | None = None
     query_parents.extend(sorted(scope_libs))
     if not query_parents:
         query_parents = [None]
+    id_batches: list[list[str] | None] = [None] if item_ids is None else [list(batch) for batch in chunked(item_ids, 100)]
     for query_parent in query_parents:
-        _scan("Movie,Video", parent_id=query_parent, filter_row=_is_movieish)
-        _scan("Episode", parent_id=query_parent, filter_row=None)
+        for batch in id_batches:
+            _scan("Movie,Video", parent_id=query_parent, filter_row=_is_movieish, item_batch=batch)
+            _scan("Episode", parent_id=query_parent, filter_row=None, item_batch=batch)
 
     events.sort(key=lambda x: x[0], reverse=True)
     if isinstance(limit, int) and limit > 0:
@@ -1244,6 +1255,39 @@ def build_index(adapter: Any, since: Any | None = None, limit: int | None = None
         )
     _info("index_done", count=len(out), mode="events+presence")
     return out
+
+
+def title_item_ids(adapter: Any, items: Iterable[Mapping[str, Any]]) -> list[str] | None:
+    http, uid = adapter.client, adapter.cfg.user_id
+    scope = emby_library_scope(adapter.cfg, "history")
+    priority = _merged_guid_priority(adapter)
+    found: list[str] = []
+    for item in items:
+        typ = str(item.get("type") or "").strip().lower()
+        if typ == "movie":
+            rows = _direct_query_by_pairs(http, uid, all_ext_pairs(item.get("ids") or {}, priority), "Movie,Video", scope)
+        elif typ == "episode" and item.get("season") is not None and item.get("episode") is not None:
+            series = _direct_query_by_pairs(http, uid, all_ext_pairs(item.get("show_ids") or {}, priority), "Series", scope)
+            if series is None:
+                return None
+            rows = []
+            for show in series:
+                start = 0
+                while True:
+                    body = get_series_episodes(http, uid, str(show["Id"]), start=start, limit=500)
+                    page = body.get("Items") if isinstance(body, Mapping) else None
+                    if not isinstance(page, list):
+                        return None
+                    rows += [row for row in page if isinstance(row, Mapping) and _episode_number_matches(row, item.get("season"), item.get("episode"))]
+                    start += len(page)
+                    if len(page) < 500:
+                        break
+        else:
+            return None
+        if rows is None:
+            return None
+        found += [iid for row in rows if (iid := str(row.get("Id") or "")) and iid not in found]
+    return found
 
 
 def _coerce_anime_type(item: dict[str, Any]) -> None:

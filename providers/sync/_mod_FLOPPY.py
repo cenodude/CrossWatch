@@ -19,7 +19,7 @@ from providers.sync.floppy import _ratings as feat_ratings
 from providers.sync.floppy import _watchlist as feat_watchlist
 from providers.sync.floppy._common import api_delete, api_get, configured_block, is_configured, media_parts_from_item_id, paged
 
-__VERSION__ = "1.2"
+__VERSION__ = "1.3"
 _MANUAL_RATING_SCALE = {"step": 0.5}
 __all__ = ["get_manifest", "FLOPPYModule", "OPS"]
 
@@ -235,6 +235,9 @@ class _FLOPPYOPS:
 
     def build_index(self, cfg: Mapping[str, Any], *, feature: str) -> Mapping[str, dict[str, Any]]:
         return self._adapter(cfg).build_index(feature)
+
+    def read_titles(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str) -> Mapping[str, dict[str, Any]] | None:
+        return _FEATURE_MODULES[feature].read_titles(self._adapter(cfg), items) if feature == "history" else None
 
     def destination_comparison_view(self, cfg: Mapping[str, Any], *, feature: str, index: Mapping[str, Mapping[str, Any]]) -> Mapping[str, dict[str, Any]]:
         return self._adapter(cfg).destination_comparison_view(feature, index)

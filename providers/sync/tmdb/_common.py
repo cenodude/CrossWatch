@@ -14,9 +14,15 @@ from typing import Any, Mapping
 from cw_platform import capture_mode
 from cw_platform.anime_mapping.service import mapped_or_default_media_type
 from cw_platform.id_map import canonical_key, ids_from, minimal as id_minimal
+from cw_platform.config_base import state_dir as cw_state_dir
 
-STATE_DIR = Path("/config/.cw_state")
-STATE_DIR.mkdir(parents=True, exist_ok=True)
+STATE_DIR: Path | None = None
+
+
+def _state_dir() -> Path:
+    if STATE_DIR is None:
+        return cw_state_dir()
+    return STATE_DIR
 
 
 def _pair_scope() -> str | None:
@@ -46,8 +52,8 @@ def state_file(name: str) -> Path:
     safe = _safe_scope(scope) if scope else "unscoped"
     p = Path(name)
     if p.suffix:
-        return STATE_DIR / f"{p.stem}.{safe}{p.suffix}"
-    return STATE_DIR / f"{name}.{safe}"
+        return _state_dir() / f"{p.stem}.{safe}{p.suffix}"
+    return _state_dir() / f"{name}.{safe}"
 
 
 def _legacy_path(path: Path) -> Path | None:

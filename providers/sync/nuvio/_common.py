@@ -509,6 +509,39 @@ def pull_watched_rows(adapter: Any, *, page_size: int = 900, probe: bool = False
     return out
 
 
+TITLE_ROWS_MAX = 1000
+
+
+def title_content_ids(items: Iterable[Mapping[str, Any]]) -> set[str] | None:
+    out: set[str] = set()
+    for item in items:
+        content_id = content_id_for_item(item)
+        if not content_id:
+            return None
+        out.add(content_id)
+        episode = str(item.get("type") or "").strip().lower() in {"episode", "episodes", "season", "seasons"}
+        ids = item.get("show_ids") if episode else item.get("ids")
+        ids = ids if isinstance(ids, Mapping) else {}
+        tmdb, imdb = str(ids.get("tmdb") or "").strip(), str(ids.get("imdb") or "").strip()
+        if tmdb.isdigit():
+            out.add(f"tmdb:{tmdb}")
+        if imdb.startswith("tt") and imdb[2:].isdigit():
+            out.add(imdb)
+    return out
+
+
+def pull_title_rows(adapter: Any, items: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]] | None:
+    content_ids = title_content_ids(items)
+    if not content_ids:
+        return None
+    pid = selected_profile_id(adapter)
+    query = f"select=*&profile_id=eq.{pid}&content_id=in.({','.join(sorted(content_ids))})&limit={TITLE_ROWS_MAX}"
+    rows = _rows(adapter.client.request_json("GET", f"/rest/v1/watched_items?{query}"), "nuvio_history_invalid")
+    if len(rows) >= TITLE_ROWS_MAX or any(to_int(row.get("profile_id")) != pid or row.get("content_id") not in content_ids for row in rows):
+        return None
+    return rows
+
+
 @retained_read
 def pull_library_rows(adapter: Any, *, limit: int = 500, probe: bool = False) -> list[Mapping[str, Any]]:
     pid = selected_profile_id(adapter)

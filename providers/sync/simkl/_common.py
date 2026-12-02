@@ -15,6 +15,7 @@ from cw_platform import config_base
 from cw_platform.app_version import app_version, user_agent as http_user_agent
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 from cw_platform.simkl_http import token_key
+from cw_platform.config_base import state_dir as cw_state_dir
 
 START_OF_TIME_ISO = "1900-01-01T00:00:00Z"
 DEFAULT_DATE_FROM = START_OF_TIME_ISO
@@ -30,7 +31,7 @@ _SETTINGS_GUARD = threading.Lock()
 
 def account_settings_lock(key: str) -> Any:
     with _SETTINGS_GUARD:
-        return _SETTINGS_LOCKS.setdefault((str(STATE_DIR), key), threading.RLock())
+        return _SETTINGS_LOCKS.setdefault((str(_state_dir()), key), threading.RLock())
 
 
 def account_settings_ttl() -> float:
@@ -45,7 +46,7 @@ def account_cache_key(token: Any) -> str:
 
 
 def _account_cache_path(key: str) -> Path:
-    return STATE_DIR / f"simkl.account.{key}.json"
+    return _state_dir() / f"simkl.account.{key}.json"
 
 
 def account_settings_cached(key: str, max_age: float) -> dict[str, Any] | None:
@@ -244,7 +245,13 @@ def simkl_api_params(api_key: Any, **extra: Any) -> dict[str, Any]:
 def simkl_api_params_from_headers(headers: Mapping[str, Any], **extra: Any) -> dict[str, Any]:
     return simkl_api_params((headers or {}).get("simkl-api-key"), **extra)
 
-STATE_DIR = Path("/config/.cw_state")
+STATE_DIR: Path | None = None
+
+
+def _state_dir() -> Path:
+    if STATE_DIR is None:
+        return cw_state_dir()
+    return STATE_DIR
 
 
 def _pair_scope() -> str | None:
@@ -274,8 +281,8 @@ def state_file(name: str) -> Path:
     safe = _safe_scope(scope) if scope else "unscoped"
     p = Path(name)
     if p.suffix:
-        return STATE_DIR / f"{p.stem}.{safe}{p.suffix}"
-    return STATE_DIR / f"{name}.{safe}"
+        return _state_dir() / f"{p.stem}.{safe}{p.suffix}"
+    return _state_dir() / f"{name}.{safe}"
 
 
 def scoped_state_path(name: str) -> Path:

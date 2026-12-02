@@ -22,8 +22,13 @@ try:  # type: ignore[name-defined]
 except Exception:
     ctx = None  # type: ignore[assignment]
 
-__VERSION__ = "1.3"
+__VERSION__ = "1.4"
 _MANUAL_RATING_SCALE = {"step": 1}
+_UNKNOWN_DATES = {
+    "read": True, "write": True,
+    "rewatches": {"read": True, "write": False},
+    "multiple": {"read": False, "write": False},
+}
 os.environ.setdefault("CW_SCROB_UA", http_user_agent("Scrob", override_env="CW_SCROB_UA"))
 __all__ = ["get_manifest", "SCROBModule", "OPS"]
 
@@ -36,7 +41,7 @@ CAPABILITIES: dict[str, Any] = {
     "can_source": True,
     "can_target": True,
     "watchlist": {
-        "types": ["movie", "show"],
+        "types": {"movies": True, "shows": True, "seasons": False, "episodes": False},
         "upsert": True,
         "remove": True,
         "observed_deletes": True,
@@ -44,7 +49,7 @@ CAPABILITIES: dict[str, Any] = {
     },
     "ratings": {
         "manual_scale": _MANUAL_RATING_SCALE,
-        "types": ["movie", "show", "season", "episode"],
+        "types": {"movies": True, "shows": True, "seasons": True, "episodes": True},
         "scale": {"min": 1, "max": 10, "step": 1},
         "upsert": True,
         "remove": True,
@@ -53,17 +58,18 @@ CAPABILITIES: dict[str, Any] = {
         "notes": "Episode ratings need the episode to exist in Scrob already.",
     },
     "history": {
-        "types": ["movie", "episode"],
+        "types": {"movies": True, "shows": False, "seasons": False, "episodes": True},
         "upsert": True,
         "remove": True,
         "observed_deletes": True,
         "event_history": True,
         "rewatches": {"read": True, "write": True, "account_gate": False},
+        "unknown_dates": _UNKNOWN_DATES,
         "required_ids": ["tmdb"],
         "notes": "Scrob stores one row per play, so individual watched_at timestamps and repeat plays survive both directions.",
     },
     "progress": {
-        "types": ["movie", "episode"],
+        "types": {"movies": True, "shows": False, "seasons": False, "episodes": True},
         "upsert": True,
         "remove": True,
         "observed_deletes": True,
@@ -73,7 +79,7 @@ CAPABILITIES: dict[str, Any] = {
         "notes": "Scrob only keeps continue-watching state between 5% and 90%.",
     },
     "collection": {
-        "types": ["movie", "show", "season", "episode"],
+        "types": {"movies": True, "shows": True, "seasons": True, "episodes": True},
         "upsert": True,
         "remove": True,
         "observed_deletes": True,
@@ -250,6 +256,13 @@ class _SCROBOPS:
 
     def build_index(self, cfg: Mapping[str, Any], *, feature: str, instance_id: Any = None, **kwargs: Any) -> Mapping[str, dict[str, Any]]:
         return self._adapter(cfg, instance_id=instance_id).build_index(feature, **kwargs)
+
+    def read_titles(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str) -> Mapping[str, dict[str, Any]] | None:
+        if feature != "history":
+            return None
+        adapter = self._adapter(cfg)
+        module = adapter._module(feature)
+        return module.read_titles(adapter, items) if module else None
 
     def add(
         self,

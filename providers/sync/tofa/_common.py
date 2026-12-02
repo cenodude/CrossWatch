@@ -12,7 +12,12 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 from urllib.parse import quote
 
-from cw_platform import capture_mode
+from contextlib import contextmanager
+from contextvars import ContextVar
+from collections.abc import Iterator
+
+from cw_platform import capture_mode, manual_mode
+from cw_platform.config_base import state_dir as cw_state_dir
 from cw_platform.run_control import raise_if_cancelled
 
 import requests
@@ -24,11 +29,7 @@ from providers.auth._auth_TOFA import api_url, normalize_server_url, provider_bl
 from .._log import log as cw_log
 from .._mod_common import SimpleRateLimiter
 
-STATE_DIR = Path("/config/.cw_state")
-try:
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-except Exception:
-    pass
+STATE_DIR: Path | None = None
 
 PAGE_LIMIT = 1000
 WRITE_BATCH = 500
@@ -108,8 +109,24 @@ def server_scope(adapter: Any) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
 
+_INCREMENTAL: ContextVar[bool] = ContextVar("cw_tofa_incremental", default=False)
+
+
 def is_capture_mode() -> bool:
     return capture_mode.active("TOFA")
+
+
+@contextmanager
+def incremental_reads() -> Iterator[None]:
+    token = _INCREMENTAL.set(True)
+    try:
+        yield
+    finally:
+        _INCREMENTAL.reset(token)
+
+
+def full_reads_only() -> bool:
+    return is_capture_mode() and not _INCREMENTAL.get() and not manual_mode.active("TOFA")
 
 
 def account_scope(adapter: Any) -> str:
@@ -118,8 +135,14 @@ def account_scope(adapter: Any) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
 
+def _state_dir() -> Path:
+    if STATE_DIR is None:
+        return cw_state_dir()
+    return STATE_DIR
+
+
 def state_path(name: str, scope: str) -> Path:
-    return STATE_DIR / f"tofa_{name}.{scope}.json"
+    return _state_dir() / f"tofa_{name}.{scope}.json"
 
 
 def read_state(name: str, scope: str) -> dict[str, Any]:
@@ -378,7 +401,7 @@ def _full_library(adapter: Any, *, refresh: bool = False) -> Library:
     now = time.monotonic()
     with _SHARED_LOCK:
         hit = _LIBRARIES.get(key)
-    if hit and not refresh and not is_capture_mode() and now - hit[0] < LIBRARY_TTL_SEC:
+    if hit and not refresh and not full_reads_only() and now - hit[0] < LIBRARY_TTL_SEC:
         return hit[1]
     rows_by_library: dict[str, list[dict[str, Any]]] = {}
     for row in list_libraries(adapter):
@@ -664,7 +687,7 @@ def feed_changes(adapter: Any, cursor: str, *, feature: str) -> tuple[list[dict[
 
 def _snapshot(adapter: Any, name: str, *, feature: str, kind: str, full: Callable[[], tuple[dict[str, Any], str]],
               apply: Callable[[dict[str, Any], Mapping[str, Any]], None]) -> dict[str, Any]:
-    if is_capture_mode():
+    if full_reads_only():
         rows, _head = full()
         _info(feature, "full_read", rows=len(rows), capture=True)
         return rows

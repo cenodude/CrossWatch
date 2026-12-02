@@ -29,6 +29,7 @@ from ._common import (
     watch_only_once,
 )
 from .._mod_common import request_with_retries
+from cw_platform import manual_mode
 from cw_platform.history_events import has_history_watch
 from cw_platform.id_map import minimal as id_minimal, canonical_key
 from .._log import log as cw_log
@@ -1396,6 +1397,110 @@ def _fetch_history(
     return out
 
 
+def _index_rows(rows: Iterable[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    idx: dict[str, dict[str, Any]] = {}
+    for m in rows:
+        ts = _history_row_epoch(m)
+        if ts is None:
+            continue
+        if (
+            m.get("type") == "episode"
+            and isinstance(m.get("show_ids"), dict)
+            and m.get("season") is not None
+            and m.get("episode") is not None
+        ):
+            base_key = canonical_key(
+                id_minimal(
+                    {
+                        "type": "episode",
+                        "show_ids": m["show_ids"],
+                        "season": m["season"],
+                        "episode": m["episode"],
+                    }
+                )
+            )
+        else:
+            base_key = canonical_key(id_minimal(m))
+        ek = f"{base_key}@{ts}"
+
+        # Collision guard:
+        if ek in idx:
+            ids = m.get("ids") if isinstance(m.get("ids"), Mapping) else {}
+            trakt_id = str(ids.get("trakt") or "").strip() if isinstance(ids, Mapping) else ""
+            tmdb_id = str(ids.get("tmdb") or "").strip() if isinstance(ids, Mapping) else ""
+            imdb_id = str(ids.get("imdb") or "").strip() if isinstance(ids, Mapping) else ""
+            hid = str(m.get("_trakt_history_id") or "").strip()
+
+            if trakt_id:
+                alt_base = f"trakt:{trakt_id}".lower()
+            elif tmdb_id:
+                alt_base = f"tmdb:{tmdb_id}".lower()
+            else:
+                alt_base = str(base_key or "unknown:").lower()
+
+            suffix = f"~h{hid}" if hid else "~dup"
+            ek2 = f"{alt_base}@{ts}{suffix}"
+            n = 2
+            while ek2 in idx:
+                ek2 = f"{alt_base}@{ts}{suffix}{n}"
+                n += 1
+
+            _warn("index_reconcile", reason="key_collision", key=ek, key2=ek2, imdb=imdb_id or None, trakt=trakt_id or None, tmdb=tmdb_id or None, history_id=hid or None)
+            idx[ek2] = m
+        else:
+            idx[ek] = m
+    return idx
+
+
+TITLE_READ_MAX = 5
+
+
+def _title_id(adapter: Any, kind: str, ids: Mapping[str, Any], *, timeout: float, retries: int) -> str | None:
+    own = str(ids.get("trakt") or "").strip()
+    if own.isdigit():
+        return own
+    for service in ("tmdb", "imdb", "tvdb"):
+        value = str(ids.get(service) or "").strip()
+        if not value or (service == "tvdb" and kind == "movie"):
+            continue
+        r = request_with_retries(adapter.client.session, "GET", f"{BASE}/search/{service}/{value}", headers=headers_for_adapter(adapter),
+                                 params={"type": kind}, timeout=timeout, max_retries=retries)
+        if r.status_code != 200:
+            continue
+        found = {str(hit_ids.get("trakt") or "") for hit in r.json() or [] if isinstance(hit, Mapping)
+                 for hit_ids in [(hit.get(kind) or {}).get("ids") or {}] if str(hit_ids.get(service) or "") == value}
+        if len(found) == 1 and next(iter(found)).isdigit():
+            return next(iter(found))
+    return None
+
+
+def read_titles(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]] | None:
+    timeout = float(_cfg_num(adapter, "timeout", 10, float))
+    retries = int(_cfg_num(adapter, "max_retries", 3, int))
+    titles: dict[tuple[str, str], None] = {}
+    looked_up: dict[str, str | None] = {}
+    for item in items:
+        typ = str(item.get("type") or "").lower()
+        kind = {"movie": "movie", "episode": "show"}.get(typ)
+        ids = item.get("ids" if kind == "movie" else "show_ids")
+        if not kind or not isinstance(ids, Mapping) or not ids:
+            return None
+        key = f"{kind}|{_stable_show_key(ids)}"
+        if key not in looked_up:
+            looked_up[key] = _title_id(adapter, kind, ids, timeout=timeout, retries=retries)
+        title_id = looked_up[key]
+        if not title_id:
+            return None
+        titles[(kind, title_id)] = None
+        if len(titles) > TITLE_READ_MAX:
+            return None
+    rows: list[dict[str, Any]] = []
+    for kind, title_id in titles:
+        rows += _fetch_history(adapter.client.session, headers_for_adapter(adapter), f"{BASE}/sync/history/{kind}s/{title_id}", per_page=250,
+                               timeout=timeout, max_retries=retries, extended=_episodes_extended() if kind == "show" else None)
+    return _index_rows(rows)
+
+
 def build_index(adapter: Any, *, per_page: int = 250) -> dict[str, dict[str, Any]]:
     prog_mk = getattr(adapter, "progress_factory", None)
     prog: Any = prog_mk("history") if callable(prog_mk) else None
@@ -1633,57 +1738,7 @@ def build_index(adapter: Any, *, per_page: int = 250) -> dict[str, dict[str, Any
         extended=epi_extended,
         bump=bump,
     )
-    idx: dict[str, dict[str, Any]] = {}
-    for m in movies + episodes:
-        ts = _history_row_epoch(m)
-        if ts is None:
-            continue
-        if (
-            m.get("type") == "episode"
-            and isinstance(m.get("show_ids"), dict)
-            and m.get("season") is not None
-            and m.get("episode") is not None
-        ):
-            base_key = canonical_key(
-                id_minimal(
-                    {
-                        "type": "episode",
-                        "show_ids": m["show_ids"],
-                        "season": m["season"],
-                        "episode": m["episode"],
-                    }
-                )
-            )
-        else:
-            base_key = canonical_key(id_minimal(m))
-        ek = f"{base_key}@{ts}"
-
-        # Collision guard:
-        if ek in idx:
-            ids = m.get("ids") if isinstance(m.get("ids"), Mapping) else {}
-            trakt_id = str(ids.get("trakt") or "").strip() if isinstance(ids, Mapping) else ""
-            tmdb_id = str(ids.get("tmdb") or "").strip() if isinstance(ids, Mapping) else ""
-            imdb_id = str(ids.get("imdb") or "").strip() if isinstance(ids, Mapping) else ""
-            hid = str(m.get("_trakt_history_id") or "").strip()
-
-            if trakt_id:
-                alt_base = f"trakt:{trakt_id}".lower()
-            elif tmdb_id:
-                alt_base = f"tmdb:{tmdb_id}".lower()
-            else:
-                alt_base = str(base_key or "unknown:").lower()
-
-            suffix = f"~h{hid}" if hid else "~dup"
-            ek2 = f"{alt_base}@{ts}{suffix}"
-            n = 2
-            while ek2 in idx:
-                ek2 = f"{alt_base}@{ts}{suffix}{n}"
-                n += 1
-
-            _warn("index_reconcile", reason="key_collision", key=ek, key2=ek2, imdb=imdb_id or None, trakt=trakt_id or None, tmdb=tmdb_id or None, history_id=hid or None)
-            idx[ek2] = m
-        else:
-            idx[ek] = m
+    idx = _index_rows(movies + episodes)
 
     if prog:
         try:
@@ -3629,7 +3684,7 @@ def _remove_by_coordinates(
                 )
 
                 if coordinate_candidates:
-                    if deleted_scope_events == len(coordinate_candidates):
+                    if deleted_scope_events == len(coordinate_candidates) or (manual_mode.active("TRAKT") and deleted_scope_events > len(coordinate_candidates)):
                         confirmed_scope_keys = list(coordinate_candidates)
                     else:
                         _warn(

@@ -112,7 +112,7 @@ try:  # type: ignore[name-defined]
 except Exception:
     ctx = None  # type: ignore[assignment]
 
-__VERSION__ = "2.3"
+__VERSION__ = "2.4"
 _MANUAL_RATING_SCALE = {"step": 1}
 __all__ = ["get_manifest", "TRAKTModule", "OPS"]
 
@@ -212,7 +212,9 @@ def get_manifest() -> Mapping[str, Any]:
                 "event_history": True,
                 "rewatches": {"read": True, "write": True, "account_gate": False},
                 "unknown_dates": _UNKNOWN_DATES,
+                "lagging_reads": True,
             },
+            "watchlist": {"cleared_by": {"history": {"movies": True, "shows": True}}},
             "progress": {
                 "types": {"movies": True, "shows": False, "seasons": False, "episodes": True},
                 "upsert": True,
@@ -801,7 +803,9 @@ class _TraktOPS:
                 "event_history": True,
                 "rewatches": {"read": True, "write": True, "account_gate": False},
                 "unknown_dates": _UNKNOWN_DATES,
+                "lagging_reads": True,
             },
+            "watchlist": {"cleared_by": {"history": {"movies": True, "shows": True}}},
             "progress": {
                 "types": {"movies": True, "shows": False, "seasons": False, "episodes": True},
                 "upsert": True,
@@ -846,6 +850,15 @@ class _TraktOPS:
         feature: str,
     ) -> Mapping[str, dict[str, Any]]:
         return self._adapter(cfg).build_index(feature)
+
+    def read_titles(
+        self,
+        cfg: Mapping[str, Any],
+        items: Iterable[Mapping[str, Any]],
+        *,
+        feature: str,
+    ) -> Mapping[str, dict[str, Any]] | None:
+        return feat_history.read_titles(self._adapter(cfg), items) if feature == "history" and feat_history else None
 
     def prepare_source_snapshot(
         self,

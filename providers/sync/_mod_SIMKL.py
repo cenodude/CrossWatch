@@ -99,7 +99,7 @@ def _confirmed_keys(key_of, items: Iterable[Mapping[str, Any]], unresolved: Any)
         seen.add(k)
     return out
 
-__VERSION__ = "2.3"
+__VERSION__ = "2.4"
 _MANUAL_RATING_SCALE = {"step": 1}
 __all__ = ["get_manifest", "SIMKLModule", "OPS"]
 
@@ -308,6 +308,8 @@ def get_manifest() -> Mapping[str, Any]:
                 "index_semantics": "present",
                 "observed_deletes": True,
                 "types": {"movies": True, "shows": True, "anime": True, "seasons": False, "episodes": False},
+                "excludes_watched": True,
+                "cleared_by": {"history": {"movies": True, "shows": True}},
                 "upsert": True,
                 "remove": True,
             },
@@ -317,10 +319,13 @@ def get_manifest() -> Mapping[str, Any]:
                 "event_history": True,
                 "edit_dates": True,
                 "rewatches": {"read": True, "write": True, "account_gate": "pro_vip"},
+                "first_watch_wipes_movie": True,
+                "episode_list": True,
                 "unknown_dates": _UNKNOWN_DATES,
             },
             "ratings": {
                 "manual_scale": _MANUAL_RATING_SCALE,
+                "marks_watched_movie": True,
                 "index_semantics": "present",
                 "observed_deletes": True,
                 "types": {"movies": True, "shows": True, "seasons": False, "episodes": False},
@@ -878,6 +883,8 @@ class _SIMKLOPS:
                 "index_semantics": "present",
                 "observed_deletes": True,
                 "types": {"movies": True, "shows": True, "anime": True, "seasons": False, "episodes": False},
+                "excludes_watched": True,
+                "cleared_by": {"history": {"movies": True, "shows": True}},
                 "upsert": True,
                 "remove": True,
             },
@@ -887,10 +894,13 @@ class _SIMKLOPS:
                 "event_history": True,
                 "edit_dates": True,
                 "rewatches": {"read": True, "write": True, "account_gate": "pro_vip"},
+                "first_watch_wipes_movie": True,
+                "episode_list": True,
                 "unknown_dates": _UNKNOWN_DATES,
             },
             "ratings": {
                 "manual_scale": _MANUAL_RATING_SCALE,
+                "marks_watched_movie": True,
                 "index_semantics": "present",
                 "observed_deletes": True,
                 "types": {"movies": True, "shows": True, "seasons": False, "episodes": False},

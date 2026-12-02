@@ -3,12 +3,17 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import hashlib
+import json
 import time
+from pathlib import Path
 from typing import Any, Iterable, Mapping, Protocol, cast
 
+from cw_platform import manual_mode
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 
 from .._log import log as cw_log
+from . import _common
 from ._common import as_int, cfg_section, media_type_for_item, read_json, state_file, tmdb_id_for_item, write_json
 
 
@@ -50,6 +55,32 @@ def _shadow_load() -> dict[str, Any]:
 
 def _shadow_save(items: Mapping[str, Any]) -> None:
     write_json(_shadow_path(), {"items": dict(items)})
+
+
+def _account_path(adapter: Any) -> Path:
+    digest = hashlib.sha256(str(cfg_section(adapter).get("api_key") or "").encode()).hexdigest()[:16]
+    return _common._state_dir() / f"publicmetadb_ratings.account.{digest}.json"
+
+
+def _account_load(adapter: Any) -> dict[str, Any]:
+    try:
+        doc = json.loads(_account_path(adapter).read_text("utf-8"))
+    except (OSError, ValueError):
+        doc = {}
+    items = doc.get("items") if isinstance(doc, dict) else None
+    return {"contributor": str((doc if isinstance(doc, dict) else {}).get("contributor") or ""),
+            "items": dict(items) if isinstance(items, dict) else {}}
+
+
+def _account_save(adapter: Any, doc: Mapping[str, Any]) -> None:
+    path = _account_path(adapter)
+    tmp = path.with_name(f"{path.name}.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(dict(doc), ensure_ascii=False, indent=2, sort_keys=True), "utf-8")
+        tmp.replace(path)
+    except OSError as e:
+        _warn("account_state_write_failed", error=type(e).__name__)
 
 
 def _quota_limit(adapter: Any, bucket: str) -> int:
@@ -232,6 +263,37 @@ def _remote_lookup_params(item: Mapping[str, Any]) -> tuple[str | None, dict[str
     )
 
 
+def _title_rows(adapter: Any, item: Mapping[str, Any], label: str) -> list[Mapping[str, Any]]:
+    path, params = _remote_lookup_params({**item, "label": label})
+    if not path or not params:
+        return []
+    rows = [row for row in _rows(adapter.client.get_json(path, params=params)) if isinstance(row, Mapping)]
+    return [row for row in rows if str(row.get("label") or "Overall").strip().lower() == label.lower()]
+
+
+def _own_row(adapter: Any, item: Mapping[str, Any], label: str, account: dict[str, Any], *, conflict: bool = False) -> Mapping[str, Any] | None:
+    rows = _title_rows(adapter, item, label)
+    if conflict and len(rows) == 1 and not account["contributor"]:
+        account["contributor"] = str(rows[0].get("contributor") or "")
+        return rows[0]
+    if not account["contributor"]:
+        return None
+    return next((row for row in rows if str(row.get("contributor") or "") == account["contributor"]), None)
+
+
+def _learn_contributor(adapter: Any, item: Mapping[str, Any], label: str, rid: str, account: dict[str, Any]) -> None:
+    if account["contributor"] or not rid:
+        return
+    for row in _title_rows(adapter, item, label):
+        if str(row.get("id") or "") == rid:
+            account["contributor"] = str(row.get("contributor") or "")
+            return
+
+
+def _rating_path(item: Mapping[str, Any]) -> str:
+    return "/api/external/episode-ratings" if str(item.get("type") or "").lower() == "episode" else "/api/external/ratings"
+
+
 def _refresh_shadow_entry(adapter: Any, entry: Mapping[str, Any]) -> dict[str, Any] | None:
     item_obj = entry.get("item")
     item: Mapping[str, Any] = item_obj if isinstance(item_obj, Mapping) else entry
@@ -358,8 +420,9 @@ def _accept_remote_item(
 
 def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dict[str, Any]]]:
     items_list = list(items or [])
-    shadow = _shadow_load()
-    remote_ids: dict[str, Any] = dict(shadow.get("items") or {})
+    manual = manual_mode.active("PUBLICMETADB")
+    account = _account_load(adapter)
+    remote_ids: dict[str, Any] = dict(account["items"] if manual else _shadow_load().get("items") or {})
     unresolved: list[dict[str, Any]] = []
     skipped_keys: list[str] = []
     ok = 0
@@ -378,19 +441,22 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
             unresolved.append({"item": mini, "hint": f"publicmetadb_hourly_rating_{quota_bucket}_limit"})
             continue
         if prior_id:
-            old_path = (
-                "/api/external/episode-ratings"
-                if str(mini.get("type") or "").lower() == "episode"
-                else "/api/external/ratings"
-            )
-            old = cast(_ResponseLike, adapter.client.delete(f"{old_path}/{prior_id}"))
+            old = cast(_ResponseLike, adapter.client.delete(f"{_rating_path(mini)}/{prior_id}"))
             if not (200 <= old.status_code < 300) and old.status_code != 404:
                 _warn("write_failed", op="replace_delete_old", status=old.status_code, body=(old.text or "")[:200])
                 unresolved.append({"item": mini, "hint": f"http:{old.status_code}:replace_delete_old"})
                 continue
             remote_ids.pop(key, None)
         post = getattr(adapter.client, "post_once", None)
-        r = cast(_ResponseLike, post(path, json=payload) if callable(post) else adapter.client.post(path, json=payload))
+        send = post if callable(post) else adapter.client.post
+        r = cast(_ResponseLike, send(path, json=payload))
+        own: Mapping[str, Any] | None = None
+        if r.status_code == 409 and manual:
+            own = _own_row(adapter, mini, label or "Overall", account, conflict=True)
+            if own is not None and _response_rating(own, None) != _response_rating(payload, payload.get("score")):
+                removed = cast(_ResponseLike, adapter.client.delete(f"{_rating_path(mini)}/{own.get('id')}"))
+                if 200 <= removed.status_code < 300:
+                    r = cast(_ResponseLike, send(path, json=payload))
         if 200 <= r.status_code < 300:
             data = adapter.client.safe_json(r)
             item = data.get("item") if isinstance(data, Mapping) else None
@@ -401,6 +467,8 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
                 mini.get("rating") if "rating" in mini else it.get("rating"),
             )
             remote_ids[key] = {"id": rid, "label": label or "Overall", "item": accepted}
+            if manual:
+                _learn_contributor(adapter, mini, label or "Overall", rid, account)
             ok += 1
         elif r.status_code == 409:
             lookup_item = dict(mini)
@@ -408,7 +476,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
             lookup_path, lookup_params = _remote_lookup_params(lookup_item)
             found = None
             if lookup_path and lookup_params:
-                data = adapter.client.get_json(lookup_path, params=lookup_params)
+                data = {"items": [own] if own is not None else []} if manual else adapter.client.get_json(lookup_path, params=lookup_params)
                 want = _response_rating(payload, payload.get("score"))
                 for row in _rows(data):
                     if not isinstance(row, Mapping):
@@ -431,7 +499,10 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
         else:
             _warn("write_failed", op="add", status=r.status_code, body=(r.text or "")[:200])
             unresolved.append({"item": mini, "hint": f"http:{r.status_code}"})
-    _shadow_save(remote_ids)
+    if manual:
+        _account_save(adapter, {**account, "items": remote_ids})
+    else:
+        _shadow_save(remote_ids)
     try:
         adapter._publicmetadb_rating_skipped_keys = skipped_keys
     except Exception:
@@ -442,8 +513,9 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
 
 def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dict[str, Any]]]:
     items_list = list(items or [])
-    shadow = _shadow_load()
-    remote_ids: dict[str, Any] = dict(shadow.get("items") or {})
+    manual = manual_mode.active("PUBLICMETADB")
+    account = _account_load(adapter)
+    remote_ids: dict[str, Any] = dict(account["items"] if manual else _shadow_load().get("items") or {})
     unresolved: list[dict[str, Any]] = []
     ok = 0
 
@@ -455,17 +527,21 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
         rating_id = _rating_id(it) or _rating_id(mini)
         if not rating_id and isinstance(entry, Mapping):
             rating_id = str(entry.get("id") or "").strip() or None
+        if not rating_id and manual:
+            rating_id = str((_own_row(adapter, mini, label, account) or {}).get("id") or "").strip() or None
         if not rating_id:
             unresolved.append({"item": mini, "hint": "missing_remote_rating_id"})
             continue
-        path = "/api/external/episode-ratings" if str(mini.get("type") or "").lower() == "episode" else "/api/external/ratings"
-        r = cast(_ResponseLike, adapter.client.delete(f"{path}/{rating_id}"))
-        if 200 <= r.status_code < 300:
+        r = cast(_ResponseLike, adapter.client.delete(f"{_rating_path(mini)}/{rating_id}"))
+        if 200 <= r.status_code < 300 or (manual and r.status_code == 404):
             remote_ids.pop(key, None)
             ok += 1
         else:
             _warn("write_failed", op="remove", status=r.status_code, body=(r.text or "")[:200])
             unresolved.append({"item": mini, "hint": f"http:{r.status_code}"})
-    _shadow_save(remote_ids)
+    if manual:
+        _account_save(adapter, {**account, "items": remote_ids})
+    else:
+        _shadow_save(remote_ids)
     _info("write_done", op="remove", applied=ok, unresolved=len(unresolved))
     return ok, unresolved

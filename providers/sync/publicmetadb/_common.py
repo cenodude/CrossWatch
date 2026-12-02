@@ -12,7 +12,7 @@ from cw_platform import capture_mode
 from cw_platform.run_control import raise_if_cancelled
 
 from cw_platform.anime_mapping.service import mapped_or_default_media_type
-from cw_platform.config_base import CONFIG_BASE
+from cw_platform.config_base import CONFIG_BASE, state_dir as cw_state_dir
 from cw_platform.metadata_cache import (
     merge_metadata_cache_payload,
     prune_metadata_cache,
@@ -23,8 +23,13 @@ from cw_platform.metadata_cache import (
 from .._log import log as cw_log
 from .._pagination import PageGuard
 
-STATE_DIR = Path("/config/.cw_state")
-STATE_DIR.mkdir(parents=True, exist_ok=True)
+STATE_DIR: Path | None = None
+
+
+def _state_dir() -> Path:
+    if STATE_DIR is None:
+        return cw_state_dir()
+    return STATE_DIR
 
 
 def _pair_scope() -> str | None:
@@ -52,8 +57,8 @@ def state_file(name: str) -> Path:
     safe = _safe_scope(scope) if scope else "unscoped"
     p = Path(name)
     if p.suffix:
-        return STATE_DIR / f"{p.stem}.{safe}{p.suffix}"
-    return STATE_DIR / f"{name}.{safe}"
+        return _state_dir() / f"{p.stem}.{safe}{p.suffix}"
+    return _state_dir() / f"{name}.{safe}"
 
 
 def read_json(path: Path) -> dict[str, Any]:

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Mapping
 
+from cw_platform import manual_mode
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 
 from .._log import log as cw_log
@@ -28,13 +29,15 @@ def _shadow_path():
 
 
 def _shadow_load() -> dict[str, Any]:
-    doc = read_json(_shadow_path())
+    doc = {} if manual_mode.active("PUBLICMETADB") else read_json(_shadow_path())
     if not isinstance(doc.get("items"), dict):
         doc["items"] = {}
     return doc
 
 
 def _shadow_save(items: Mapping[str, Any], *, list_id: str | None = None) -> None:
+    if manual_mode.active("PUBLICMETADB"):
+        return
     doc: dict[str, Any] = {"items": dict(items), "identity_schema": 2}
     if list_id:
         doc["list_id"] = list_id
@@ -152,7 +155,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
 
     shadow = _shadow_load()
     remote_ids: dict[str, str] = dict(shadow.get("items") or {})
-    if remote_ids and shadow.get("identity_schema") != 2:
+    if manual_mode.active("PUBLICMETADB") or (remote_ids and shadow.get("identity_schema") != 2):
         _, remote_ids = _fetch_all_items(adapter, list_id)
     unresolved: list[dict[str, Any]] = []
     ok = 0

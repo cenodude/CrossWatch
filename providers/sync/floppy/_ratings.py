@@ -95,6 +95,15 @@ def _rated_item(row: Mapping[str, Any], media_type: str) -> dict[str, Any] | Non
     return item_from_row(row, force_type=media_type)
 
 
+def _write_movie_score(adapter: Any, tmdb_id: str, rating: float | None) -> None:
+    try:
+        api_patch(adapter, f"media/movie/tmdb/{tmdb_id}", json={"score": rating})
+    except FloppyAuthError as exc:
+        if getattr(exc, "status_code", None) != 404:
+            raise
+        track_media(adapter, "movie", tmdb_id, payload={"status": PLANNING, "score": rating}, patch_payload={"score": rating})
+
+
 def _write_season_score(adapter: Any, tmdb_id: str, season: int, rating: float | None, bucket: str = "") -> None:
     try:
         api_patch(adapter, f"media/tv/tmdb/{tmdb_id}/{season}", json={"score": rating}, params=bucket_params(bucket))
@@ -200,7 +209,7 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], *, clear: bool, dry
             elif clear:
                 api_patch(adapter, f"media/{typ}/tmdb/{tmdb_id}", json={"score": None})
             else:
-                track_media(adapter, typ, tmdb_id, payload={"status": PLANNING, "score": rating}, patch_payload={"score": rating})
+                _write_movie_score(adapter, str(tmdb_id), rating)
         except Exception as exc:
             entry = unresolved(item, failure_reason(exc))
             unresolved_rows.append(entry)
