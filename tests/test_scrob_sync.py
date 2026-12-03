@@ -1256,3 +1256,15 @@ def test_history_never_deletes_a_watch_that_arrived_beside_the_undated_one(monke
                            ("DELETE", "history/event/2"): lambda _kw: deleted.append(2) or ResponseStub(200, {})})
     assert _history.add(adapter, [{"type": "movie", "ids": {"tmdb": "550"}, "watched": True, "_cw_watched_state": True}])["ok"]
     assert deleted == []
+
+
+def test_episode_rating_scrob_does_not_have_is_reported_as_not_in_library():
+    detail = {"detail": "Cannot create media row for episodes via rating"}
+    adapter = FakeAdapter({("POST", "ratings"): ResponseStub(400, detail)})
+    episode = {"type": "episode", "ids": {"tmdb": "1001"}, "show_ids": {"tmdb": "18347"}, "season": 6, "episode": 2, "rating": 8}
+    result = _ratings.add(adapter, [episode])
+    assert result["ok"] and not result["confirmed_keys"]
+    assert result["unresolved"][0]["reason"] == "scrob_episode_not_in_library"
+    other = FakeAdapter({("POST", "ratings"): ResponseStub(400, {"detail": "Invalid media_type: x"})})
+    failed = _ratings.add(other, [episode])
+    assert not failed["ok"] and failed["unresolved"][0]["reason"] == "http:400"
