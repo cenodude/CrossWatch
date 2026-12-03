@@ -552,7 +552,13 @@ async function saveSettings() {
   _cwWireAuthPair();
 
   try {
+    const notLoaded = () => {
+      _cwShowToast(T("settings.notLoaded"), false);
+      _cwAbortSave(T("settings.notLoaded"));
+    };
+    if (window.cwSettingsHydrated === false) notLoaded();
     const serverCfg = await _cwGetConfigFresh();
+    if (!serverCfg || typeof serverCfg !== "object" || serverCfg.__public_meta || !Object.keys(serverCfg).length) notLoaded();
     const cfg = JSON.parse(JSON.stringify(serverCfg || {}));
     let changed = false;
 
@@ -1049,7 +1055,7 @@ async function saveSettings() {
       _cwEl("schCustomValue") ||
       _cwFn("getSchedulingPatch", window)
     );
-    if (hasSchedulingControls) {
+    if (hasSchedulingControls && window.cwSchedulingLoaded !== false) {
       try {
         let sched = {
               enabled: readToggle("schEnabled"),

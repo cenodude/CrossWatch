@@ -408,6 +408,7 @@
     const row = Number.parseFloat(styles.getPropertyValue("--cw-widget-masonry-row")) || 1;
     const rowGap = Number.parseFloat(styles.rowGap) || 0;
     const gutter = Number.parseFloat(styles.columnGap) || 14;
+    const sized = [];
     for (const widget of WIDGETS) {
       const node = widgetNode(widget.key);
       if (!node) continue;
@@ -416,9 +417,12 @@
         continue;
       }
       node.style.gridRowEnd = "span 1";
-      const height = node.getBoundingClientRect().height;
-      node.style.gridRowEnd = `span ${Math.max(1, Math.ceil((height + gutter) / (row + rowGap)))}`;
+      sized.push(node);
     }
+    const heights = sized.map(node => node.getBoundingClientRect().height);
+    sized.forEach((node, index) => {
+      node.style.gridRowEnd = `span ${Math.max(1, Math.ceil((heights[index] + gutter) / (row + rowGap)))}`;
+    });
   }
 
   function observeWidgetHeight(node) {

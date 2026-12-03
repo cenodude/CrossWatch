@@ -171,7 +171,7 @@
   }
 
   function applyAuthDots(cfg) {
-    if (cfg && typeof cfg === "object") {
+    if (cfg && typeof cfg === "object" && Object.keys(cfg).length) {
       try { window._cfgCache = cfg; } catch {}
     }
     const targets = readDotTargets();

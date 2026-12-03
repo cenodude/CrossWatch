@@ -5,8 +5,9 @@
   const state = window.__cwPageLoaderState || (window.__cwPageLoaderState = Object.create(null));
 
   function withVersion(src){
-    const base = new URL(src, document.baseURI).href;
-    return window.APP_VERSION ? `${base}?v=${encodeURIComponent(window.APP_VERSION)}` : base;
+    const url = new URL(src, document.baseURI);
+    const version = window.__cwAssetVersions?.[url.pathname] || window.APP_VERSION;
+    return version ? `${url.href}?v=${encodeURIComponent(version)}` : url.href;
   }
 
   function loadClassic(src){

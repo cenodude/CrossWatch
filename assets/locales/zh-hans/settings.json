@@ -440,6 +440,7 @@
     "saveFab": "保存",
     "saved": "设置已保存",
     "saveFailed": "保存失败",
+    "notLoaded": "设置仍在加载。请稍候再保存。",
     "anime": {
       "state": {
         "updating": "更新中",
@@ -527,7 +528,8 @@
         "backgrounds": "背景",
         "backgroundSource": "背景来源",
         "connectFirst": "请先连接 fanart.tv。",
-        "modesNote": "「fanart.tv 优先」使用 fanart.tv 的图片，并以 TMDb 作为备援。「TMDb 优先」只在 TMDb 没有图片时才使用 fanart.tv，这主要对标志有帮助。标志和背景会显示在媒体详细信息、正在播放卡片、媒体中心、仪表板小组件和追踪器中。海报一律来自 TMDb。重新加载已打开的页面以查看变更。",
+        "compress": "压缩图片",
+        "compressHint": "将 fanart.tv 图片保存为更小的 WebP 文件。原图仍保留在缓存中，因此关闭后无需重新下载。",
         "saveFailed": "fanart.tv 设置保存失败。",
         "tmdbFirstShort": "请先连接 TMDb 元数据。",
         "checkFailed": "fanart.tv 密钥检查失败。",
@@ -2096,6 +2098,7 @@
       "previousPage": "上一页",
       "nextPage": "下一页",
       "closeReport": "关闭报告",
+      "exit": "退出",
       "closeReview": "关闭审查",
       "importCompleted": "导入完成",
       "syncCompleted": "同步完成",
@@ -2975,7 +2978,7 @@
       "title": "高端调度",
       "intro": "设置定时步骤、快照和事件触发。此计划可以与标准调度同时运行。",
       "use": "使用高端计划",
-      "ready": "高端计划已就绪",
+      "notSetUp": "未设置",
       "timePlan": "时间计划",
       "timePlanHint": "为目前的高端调度使用定时步骤。只能选择已启用的同步配对。",
       "addStep": "添加步骤",
@@ -3909,7 +3912,7 @@
       "advanced": "高端"
     },
     "title": "维护",
-    "breadcrumb": "导航路径",
+    "kicker": "系统保养",
     "subtitle": "修正常见问题并管理本机数据。",
     "noRuns": "尚无维护运行记录",
     "sectionsLabel": "维护区段",

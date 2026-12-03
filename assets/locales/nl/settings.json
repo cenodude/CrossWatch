@@ -440,6 +440,7 @@
     "saveFab": "OPSLAAN",
     "saved": "Instellingen opgeslagen",
     "saveFailed": "Opslaan mislukt",
+    "notLoaded": "De instellingen worden nog geladen. Wacht even en sla daarna opnieuw op.",
     "anime": {
       "state": {
         "updating": "Bijwerken",
@@ -527,7 +528,8 @@
         "backgrounds": "Achtergronden",
         "backgroundSource": "Bron voor achtergronden",
         "connectFirst": "Koppel eerst fanart.tv.",
-        "modesNote": "Eerst fanart.tv gebruikt afbeeldingen van fanart.tv en valt terug op TMDb. Eerst TMDb gebruikt fanart.tv alleen als TMDb niets heeft, wat vooral helpt bij logo's. Logo's en achtergronden verschijnen in mediadetails, de kaart Nu aan het afspelen, de mediahub, dashboardwidgets en de tracker. Posters komen altijd van TMDb. Laad open pagina's opnieuw om een wijziging te zien.",
+        "compress": "Afbeeldingen comprimeren",
+        "compressHint": "Slaat fanart.tv-afbeeldingen op als kleinere WebP-bestanden. De originelen blijven in de cache, dus uitzetten vraagt geen nieuwe downloads.",
         "saveFailed": "Opslaan van fanart.tv-instellingen mislukt.",
         "tmdbFirstShort": "Koppel eerst TMDb Metadata.",
         "checkFailed": "Controle van fanart.tv-sleutel mislukt.",
@@ -2096,6 +2098,7 @@
       "previousPage": "Vorige pagina",
       "nextPage": "Volgende pagina",
       "closeReport": "Rapport sluiten",
+      "exit": "Afsluiten",
       "closeReview": "Controle sluiten",
       "importCompleted": "Import voltooid",
       "syncCompleted": "Synchronisatie voltooid",
@@ -2975,7 +2978,7 @@
       "title": "Geavanceerde planner",
       "intro": "Stel getimede stappen, captures en gebeurtenistriggers in. Dit plan kan naast het standaardschema draaien.",
       "use": "Geavanceerd plan gebruiken",
-      "ready": "Geavanceerd plan klaar",
+      "notSetUp": "Niet ingesteld",
       "timePlan": "Tijdplan",
       "timePlanHint": "Gebruik getimede stappen voor het huidige geavanceerde schema. Alleen ingeschakelde syncparen zijn te kiezen.",
       "addStep": "Stap toevoegen",
@@ -3909,7 +3912,7 @@
       "advanced": "Geavanceerd"
     },
     "title": "Onderhoud",
-    "breadcrumb": "Kruimelpad",
+    "kicker": "SYSTEEMBEHEER",
     "subtitle": "Los veelvoorkomende problemen op en beheer lokale gegevens.",
     "noRuns": "Nog geen onderhoud vastgelegd",
     "sectionsLabel": "Onderdelen onderhoud",

@@ -1580,9 +1580,16 @@ function cwBuildFanartPanel() {
                 <div class="muted" style="margin-bottom:6px;">${TH("settings.meta.fanart.backgrounds")}</div>
                 <select id="fanart_pref_backgrounds" aria-label="${TH("settings.meta.fanart.backgroundSource")}">${modeOptions}</select>
               </div>
+              <div class="field">
+                <label class="cx-toggle">
+                  <input type="checkbox" id="fanart_compress" checked>
+                  <span class="cx-toggle-ui" aria-hidden="true"></span>
+                  <span class="cx-toggle-text">${TH("settings.meta.fanart.compress")}</span>
+                </label>
+                <div class="muted" style="margin-top:6px;">${TH("settings.meta.fanart.compressHint")}</div>
+              </div>
             </div>
             <div class="auth-card-notes" id="fanart_settings_hint" hidden>${TH("settings.meta.fanart.connectFirst")}</div>
-            <div class="auth-card-notes">${TH("settings.meta.fanart.modesNote")}</div>
           </div>
         </div>
       </div>
@@ -1600,7 +1607,7 @@ function cwBuildFanartPanel() {
       cwFanartStateUpdate();
     });
   });
-  wrap.querySelectorAll("#fanart_pref_logos, #fanart_pref_backgrounds").forEach((select) => {
+  wrap.querySelectorAll("#fanart_pref_logos, #fanart_pref_backgrounds, #fanart_compress").forEach((select) => {
     select.addEventListener("change", () => { select.dataset.touched = "1"; });
   });
   cwRefreshFanartState().catch(() => {});
@@ -1625,6 +1632,7 @@ async function cwSaveFanartPrefs() {
   const body = {
     logos: document.getElementById("fanart_pref_logos")?.value || "fanart",
     backgrounds: document.getElementById("fanart_pref_backgrounds")?.value || "fanart",
+    compress: document.getElementById("fanart_compress")?.checked !== false,
   };
   try {
     const r = await fetch("/api/fanart/settings", {
@@ -1636,8 +1644,8 @@ async function cwSaveFanartPrefs() {
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok || !data?.ok) throw new Error(data?.error || "save_failed");
-    cwFanartCacheUpdate({ enabled: data.enabled, logos: data.logos, backgrounds: data.backgrounds });
-    ["fanart_pref_logos", "fanart_pref_backgrounds"].forEach((id) => { const select = document.getElementById(id); if (select) select.dataset.touched = ""; });
+    cwFanartCacheUpdate({ enabled: data.enabled, logos: data.logos, backgrounds: data.backgrounds, compress: data.compress !== false });
+    ["fanart_pref_logos", "fanart_pref_backgrounds", "fanart_compress"].forEach((id) => { const select = document.getElementById(id); if (select) select.dataset.touched = ""; });
     cwFanartStateUpdate();
     return true;
   } catch {
@@ -1705,6 +1713,11 @@ function cwFanartStateUpdate() {
     if (!select.dataset.touched) select.value = modeOf(fanart[name]);
     select.disabled = !on;
   });
+  const compress = document.getElementById("fanart_compress");
+  if (compress) {
+    if (!compress.dataset.touched) compress.checked = fanart.compress !== false;
+    compress.disabled = !on;
+  }
 }
 
 async function cwRefreshFanartState() {
@@ -1727,7 +1740,7 @@ async function cwRefreshFanartState() {
     input.dataset.masked = has ? "1" : "0";
     input.dataset.touched = "";
   });
-  ["fanart_pref_logos", "fanart_pref_backgrounds"].forEach((id) => { const select = document.getElementById(id); if (select) select.dataset.touched = ""; });
+  ["fanart_pref_logos", "fanart_pref_backgrounds", "fanart_compress"].forEach((id) => { const select = document.getElementById(id); if (select) select.dataset.touched = ""; });
   cwFanartStateUpdate();
   return cfg?.fanart?.enabled === true;
 }
@@ -2240,6 +2253,7 @@ async function loadConfig() {
 })(cfg);
 
   try { cwMetaSettingsHubUpdate(); } catch {}
+  if (Object.keys(cfg || {}).length && !cfg.__public_meta) window.cwSettingsHydrated = true;
 
   const s = cfg.scheduling || {};
   _setSelectValue("schEnabled", String(!!s.enabled));
@@ -2590,6 +2604,7 @@ function setTraktSuccess(show) {
   };
 
   (window.CW ||= {}).SettingsUI = SettingsUI;
+  if (window.cwSettingsHydrated !== true) window.cwSettingsHydrated = false;
   Object.assign(window, SettingsUI);
 
   document.addEventListener("click", async (ev) => {

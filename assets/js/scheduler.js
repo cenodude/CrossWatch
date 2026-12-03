@@ -4,6 +4,7 @@
 (() => {
   "use strict";
   if (window.__SCHED_UI_INIT__) return; window.__SCHED_UI_INIT__ = true;
+  window.cwSchedulingLoaded = false;
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
   const COL_KEYS = { Actions: "actions", Active: "active", After: "after", Days: "days", Feature: "feature", Provider: "provider", Remove: "remove", "Sync pair": "syncPair", Time: "time", Source: "source", Event: "event", Filters: "filters", Action: "action", Guardrails: "guardrails" };
@@ -2091,7 +2092,7 @@ const ensureStdEnabledToggle = () => {
     <div class="sch-plan-summary-text" id="schAdvSummaryText"></div>
     <div class="sch-plan-summary-note" id="schAdvSummaryNote"></div>
   </div>
-  <div class="sch-plan-summary-state" id="schAdvSummaryState">${TH("scheduler.adv.ready")}</div>
+  <div class="sch-plan-summary-state" id="schAdvSummaryState">${TH("scheduler.adv.notSetUp")}</div>
 </section>
 
 <section class="sch-adv-section">
@@ -2471,7 +2472,7 @@ const ensureStdEnabledToggle = () => {
                 ? T("scheduler.adv.capturesAttention")
                 : T("scheduler.adv.eventsAttention")
         )
-        : (_advEnabled ? T("scheduler.adv.active") : planOff ? T("scheduler.adv.notRunning") : T("scheduler.adv.ready"));
+        : (!totalConfigured ? T("scheduler.adv.notSetUp") : _advEnabled ? T("scheduler.adv.active") : T("scheduler.adv.notRunning"));
       summaryState.classList.toggle("attention", !!summaryIssue || planOff);
     }
   };
@@ -2593,6 +2594,7 @@ const ensureStdEnabledToggle = () => {
       try { window.cwSchedSettingsHubUpdate?.(); } catch {}
 
       try { typeof window.refreshSchedulingBanner === "function" && window.refreshSchedulingBanner(); } catch {}
+      window.cwSchedulingLoaded = true;
     } finally { _loading = false; }
   };
   window.loadScheduling = loadScheduling;
@@ -2710,7 +2712,9 @@ const ensureStdEnabledToggle = () => {
   // boot
   document.addEventListener("DOMContentLoaded", () => {
     if (authSetupPending()) return;
-    loadScheduling().catch(e => console.warn("scheduler load failed", e));
+    const load = () => loadScheduling().catch(e => console.warn("scheduler load failed", e));
+    if (window.CW?.afterStartup && !window.CW.onSettingsRoute?.()) window.CW.afterStartup(load);
+    else load();
     try { window.dispatchEvent(new Event("sched-banner-ready")); } catch {}
   });
 

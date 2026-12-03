@@ -6,7 +6,10 @@
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
   const authSetupPending = () => window.cwIsAuthSetupPending?.() === true;
   const apiText = async (url) => {
-    if (authSetupPending()) throw new Error("auth setup pending");
+    if (authSetupPending()) {
+      try { await window.__cwAuthBootstrapPromise; } catch {}
+      if (authSetupPending()) throw new Error("auth setup pending");
+    }
     if (window.CW?.API?.j) return window.CW.API.j(url);
     const res = await fetch(url, { cache: "no-store" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);

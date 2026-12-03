@@ -13,7 +13,7 @@
     try { return ORIGINS[sessionStorage.getItem("cw.interactive_sync.origin")] || ORIGINS.settings; } catch { return ORIGINS.settings; }
   };
   const labels = { add: T("sync.review.op.add"), remove: T("sync.review.op.remove"), update: T("sync.review.op.update"), tag_dropped: T("sync.review.op.markDropped"), rewatch_reset: T("sync.review.op.markUnwatched"), hide_continue_watching: T("sync.review.op.hideContinue"), unresolved: T("sync.review.needsAttention"), blocked: T("sync.review.blocked"), conflict: T("sync.review.conflict"), skipped: T("sync.review.skipped"), not_in_library: T("sync.review.notInLibrary") };
-  let session = null, busy = false, timer = null, page = 0, route = "", generation = 0;
+  let session = null, busy = false, timer = null, page = 0, route = "", generation = 0, startError = null;
   let feature = "", result = "", query = "", mappingDirty = false, mappingWorkspace = null;
   let pageData = { items: [], total: 0 }, pageLoading = false, pageRequest = 0, pageController = null, searchTimer = null;
   let progressTimer = null, progressReceived = Date.now(), pollFailures = 0;
@@ -34,7 +34,10 @@
     }
     return data;
   }
-  const post = (url, body) => json(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const post = (url, body) => json(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(data => {
+    window.SyncReviews?.refresh?.({force: true});
+    return data;
+  });
   const active = () => !host.classList.contains("hidden");
   const pending = () => busy || ["reading", "applying"].includes(session?.status);
   const title = item => item?.series_title && item?.episode != null ? `${item.series_title} · S${String(item.season || 0).padStart(2, "0")}E${String(item.episode).padStart(2, "0")}` : item?.title || item?.name || T("sync.review.untitled");
@@ -306,8 +309,8 @@
       <p class="is-report-item-range" role="status">${pageLoading ? T("sync.review.loading") : TH("sync.review.itemRange", {start: pageData.total ? page * PAGE_SIZE + 1 : 0, end: Math.min((page + 1) * PAGE_SIZE, pageData.total), total: Number(pageData.total || 0)})}</p><div class="is-table-wrap"><table class="is-table is-report-items"><thead><tr><th>${TH("sync.review.item")}</th><th>${TH("sync.review.featureDestination")}</th><th>${TH("sync.review.result")}</th><th>${TH("sync.review.reason")}</th></tr></thead><tbody>${pageLoading ? `<tr><td colspan="4">${TH("sync.review.loadingItems")}</td></tr>` : pageData.items.map(row => `<tr><td><strong>${esc(title(row.item))}</strong><small>${esc(row.key || Object.entries(row.item?.ids || {}).map(([key,value]) => `${key}:${value}`).join(" · "))}</small></td><td>${esc(row.feature)}<small>${esc(endpoint(row.provider,row.instance))} · ${esc(labels[row.operation] || row.operation)}</small></td><td><span class="is-badge ${row.result === "blocked" ? "blocked" : "unresolved"}">${row.result === "blocked" ? T("sync.review.blocked") : row.result === "unresolved" ? T("sync.review.unresolved") : T("sync.review.notConfirmed")}</span></td><td class="is-report-reason">${reasonDetailsHTML(row)}</td></tr>`).join("") || `<tr><td colspan="4">${TH("sync.review.noMatching")}</td></tr>`}</tbody></table></div>
       <nav class="is-pagination" aria-label="${TH("sync.review.reportPages")}"><button class="is-btn is-small" data-action="first" ${pageLoading || !page ? "disabled" : ""}>${TH("sync.review.first")}</button><button class="is-btn is-small" aria-label="${TH("sync.review.previousPage")}" data-action="prev" ${pageLoading || !page ? "disabled" : ""}><span class="material-symbols-rounded" aria-hidden="true">chevron_left</span><span>${TH("sync.review.previous")}</span></button><label>${TH("sync.review.page")} <input type="number" data-page min="1" max="${pages}" value="${page + 1}" ${pageLoading ? "disabled" : ""}> ${TH("sync.review.ofPages", {pages})}</label><button class="is-btn is-small" aria-label="${TH("sync.review.nextPage")}" data-action="next" ${pageLoading || page + 1 >= pages ? "disabled" : ""}><span>${TH("sync.review.next")}</span><span class="material-symbols-rounded" aria-hidden="true">chevron_right</span></button><button class="is-btn is-small" data-action="last" ${pageLoading || page + 1 >= pages ? "disabled" : ""}>${TH("sync.review.last")}</button></nav></section>`;
   }
-  function closeButtonHTML() {
-    return `<button class="is-btn" data-action="discard" ${pending() || !session ? "disabled" : ""}>${session?.report ? T("sync.review.closeReport") : T("sync.review.closeReview")}</button>`;
+  function closeButtonHTML(primary = false) {
+    return `<button class="is-btn${primary ? " is-primary" : ""}" data-action="discard" ${pending() || !session ? "disabled" : ""}>${session?.report ? T("sync.review.closeReport") : T("sync.review.closeReview")}</button>`;
   }
   function reportHTML() {
     const report = session.report, totals = report.totals;
@@ -337,11 +340,20 @@
       ${(report.review_notices || []).length ? `<details class="is-notices"><summary>${TH("sync.review.previewNotices", {count: report.review_notices.length})}</summary>${report.review_notices.map(n => `<p>${esc([n.feature, noticeSubject(n)].filter(Boolean).join(" / "))} · ${esc(n.reason)}${n.detail ? ` · ${esc(n.detail)}` : ""}</p>`).join("")}</details>` : ""}
       ${reportIssuesHTML()}
       <p class="is-report-accounting">${esc(report.accounting_note)}</p>
-      <footer class="is-footer is-report-footer"><div><strong>${TH("sync.review.keepCopy")}</strong><small>${TH("sync.review.keepCopyHint")}</small></div><div class="is-header-actions is-footer-actions">${closeButtonHTML()}<button class="is-btn" data-action="download-report"><span class="material-symbols-rounded" aria-hidden="true">download</span>${TH("sync.review.downloadJson")}</button><a class="is-btn is-primary" href="#${origin()[0]}">${TH("sync.review.backTo", {name: origin()[1]})}</a></div></footer>
+      <footer class="is-footer is-report-footer"><div><strong>${TH("sync.review.keepCopy")}</strong><small>${TH("sync.review.keepCopyHint")}</small></div><div class="is-header-actions is-footer-actions"><a class="is-btn" href="#${origin()[0]}">${TH("sync.review.exit")}</a><button class="is-btn" data-action="download-report"><span class="material-symbols-rounded" aria-hidden="true">download</span>${TH("sync.review.downloadJson")}</button>${closeButtonHTML(true)}</div></footer>
     </section>`;
+  }
+  function startHTML() {
+    const back = `<a class="is-btn is-primary" href="#${origin()[0]}">${TH("sync.review.backTo", {name: origin()[1]})}</a>`;
+    return `<div class="is-page">
+      <a class="is-back" href="#${origin()[0]}"><span class="material-symbols-rounded" aria-hidden="true">arrow_back</span>${origin()[1]}</a>
+      <header class="is-header"><div><div class="is-eyebrow">${TH("sync.review.interactiveSync")}</div><h1>${TH("sync.review.reviewSync")}</h1></div></header>
+      ${startError ? `<div class="is-empty" role="alert"><span class="material-symbols-rounded" aria-hidden="true">${startError.notice ? "info" : "error"}</span><strong>${esc(startError.message)}</strong><p>${back}</p></div>` : `<div class="is-progress-host">${progressHTML()}</div>`}
+    </div>`;
   }
   function render() {
     if (!host) return;
+    if (!session) { host.innerHTML = startHTML(); return; }
     const pair = session?.pair || {};
     const pages = Math.max(1, Math.ceil(pageData.total / PAGE_SIZE));
     const rows = pageData.items;
@@ -569,14 +581,14 @@
       try { sessionStorage.setItem("cw.interactive_sync.origin", ORIGINS[params.get("from")] ? params.get("from") : "settings"); } catch {}
     }
     invalidatePage();
-    session = null; pageData = { items: [], total: 0 }; pageLoading = false; page = 0; feature = ""; result = ""; query = ""; busy = true;
+    session = null; startError = null; pageData = { items: [], total: 0 }; pageLoading = false; page = 0; feature = ""; result = ""; query = ""; busy = true;
     render();
     try {
       await window.__cwAuthBootstrapPromise;
-      if (window.cwIsAuthSetupPending?.()) throw new Error(T("sync.review.setupFirst"));
+      if (window.cwIsAuthSetupPending?.()) throw Object.assign(new Error(T("sync.review.setupFirst")), { notice: true });
       const sid = params.get("session");
       const pairId = params.get("pair");
-      if (!sid && !pairId) throw new Error(T("sync.review.chooseRun"));
+      if (!sid && !pairId) throw Object.assign(new Error(T("sync.review.chooseRun")), { notice: true });
       const data = sid ? await json(`${API}/${encodeURIComponent(sid)}`) : await post(API, { pair_id: pairId });
       if (current !== generation) return;
       busy = false;
@@ -585,7 +597,7 @@
         history.replaceState(null, "", route);
       }
       accept(data);
-    } catch (error) { if (current === generation) { busy = false; render(); showError(error); } }
+    } catch (error) { if (current === generation) { busy = false; startError = { message: error.message || String(error), notice: !!error.notice }; render(); } }
   }
   window.InteractiveSync = { refresh };
   refresh();

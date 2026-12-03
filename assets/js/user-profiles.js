@@ -1714,8 +1714,15 @@
 
   w.cwUserProfilesManager = { init, load };
 
-  if (d.readyState === "loading") d.addEventListener("DOMContentLoaded", () => init(false), { once: true });
-  else init(false);
+  const boot = () => {
+    const host = $(HOST_ID);
+    if (host) attach(host);
+    const run = () => init(false);
+    if (w.CW?.afterStartup && !w.CW.onSettingsRoute?.()) w.CW.afterStartup(run);
+    else run();
+  };
+  if (d.readyState === "loading") d.addEventListener("DOMContentLoaded", boot, { once: true });
+  else boot();
 
   d.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && modalProfileId !== null && $(MODAL_HOST_ID)) {

@@ -212,12 +212,20 @@ export default {
       report: null,
       status: "",
       statusTone: "",
+      full: false,
+      unlist: true,
+      community: null,
+      redating: false,
+      redate: { loading: false, plays: [], revision: "", error: "", picked: new Set(), scope: "latest" },
     };
     const askedAction = ACTIONS.some(([key]) => key === props?.action) ? props.action : "";
     const direct = !!props?.direct && !!state.selectedItem;
     const managing = direct && props?.start === "details";
     const sameEpoch = Number(props?.sameEpoch) || 0;
-    const askedAccounts = (Array.isArray(props?.accounts) ? props.accounts : []).map(providerKey);
+    const tracker = props?.tracker?.instance ? { instance: String(props.tracker.instance), watchlistKey: String(props.tracker.watchlistKey || "") } : null;
+    const onlyKey = tracker ? providerKey({ provider: "CROSSWATCH", instance: tracker.instance }) : "";
+    const allowedRow = (row) => !onlyKey || providerKey(row) === onlyKey;
+    const askedAccounts = tracker ? [onlyKey] : (Array.isArray(props?.accounts) ? props.accounts : []).map(providerKey);
     const opened = !!state.selectedItem && ["manage", "rate"].includes(props?.mode);
     const itemAccounts = (Array.isArray(props?.itemAccounts) ? props.itemAccounts : []).map(providerKey);
     const recalled = direct || state.removing ? null : loadActionMemory();
@@ -235,6 +243,10 @@ export default {
     if (state.removing) ACTIONS.forEach(([key]) => { state.actions[key] = false; });
     if (direct && state.mode !== "rate" && state.pickEpisode != null) state.picked.set(`${props.season}:${props.episode}`, { season: props.season, episode: props.episode, air_date: "" });
 
+    if (tracker && props?.quick === "rate" && !(Number(props?.rating) > 0)) {
+      state.rating = null;
+      state.ratingUnset = true;
+    }
     if (state.mode === "rate" && state.scope === "episodes") {
       if (state.pickEpisode != null) state.picked.set(`${props.season}:${props.episode}`, { season: props.season, episode: props.episode, air_date: "" });
       else {
@@ -330,15 +342,16 @@ export default {
       if (scale.labels) return `<div class="cw-mw-chips">${scale.values.map((score) => `<button type="button" class="cw-mw-chip ${score === current ? "active" : ""}" ${attr}="${score}">${esc(scale.labels[score])}</button>`).join("")}</div>`;
       return `<div class="cw-mw-mini-stars">${scale.values.map((score) => `<button type="button" class="${score <= current ? "on" : ""}" ${attr}="${score}" aria-label="${TH("library.quickAdd.rate", {value: String(ratingLabel(score))})}"><span class="material-symbols-rounded" aria-hidden="true">star</span></button>`).join("")}<em>${esc([ratingLabel(current), ratingWord(current)].filter(Boolean).join(" · "))}</em></div>`;
     };
-    const ratingChoices = () => {
+    const removeRatingIcon = (attr) => `<button type="button" class="cw-mw-rating-remove" ${attr} title="${TH("library.quickAdd.flow.removeRating")}" aria-label="${TH("library.quickAdd.flow.removeRating")}"${state.saving ? " disabled" : ""}><span class="material-symbols-rounded" aria-hidden="true">cancel</span></button>`;
+    const ratingChoices = (remove = "") => {
       const scale = ratingScale();
       if (scale.unavailable) return `<span class="cw-mw-muted">${TH("library.quickAdd.ratingUnavailable")}</span>`;
-      if (scale.labels) return `<div class="cw-mw-chips" role="group" aria-label="${TH("library.quickAdd.rating")}">${scale.values.map(score => `<button type="button" class="cw-mw-chip cw-mw-reaction ${score === state.rating ? "active" : ""}" data-rating="${score}" aria-pressed="${score === state.rating}" aria-label="${TH("library.quickAdd.rate", {value: String(ratingLabel(score))})}">${esc(scale.labels[score])}</button>`).join("")}</div>`;
+      if (scale.labels) return `<div class="cw-mw-rating-row"><div class="cw-mw-chips" role="group" aria-label="${TH("library.quickAdd.rating")}">${scale.values.map(score => `<button type="button" class="cw-mw-chip cw-mw-reaction ${score === state.rating ? "active" : ""}" data-rating="${score}" aria-pressed="${score === state.rating}" aria-label="${TH("library.quickAdd.rate", {value: String(ratingLabel(score))})}">${esc(scale.labels[score])}</button>`).join("")}</div>${remove}</div>`;
       if (!scale.values.length) return `<span class="cw-mw-muted">${TH("library.quickAdd.noShared")}</span>`;
       const half = scale.values.some(value => !Number.isInteger(value * scale.display_factor));
       const count = scale.max * (half ? 2 : 1);
       const slots = Array.from({length: count}, (_, i) => (i + 1) / (half ? 2 : 1) / scale.display_factor);
-      return `<div class="cw-mw-rating"><div class="cw-mw-rating-summary"><strong data-rating-value>${esc(ratingLabel(state.rating))}</strong><span data-rating-word>${esc(ratingWord(state.rating) || T("library.quickAdd.yourRating"))}</span></div><div class="cw-mw-stars${half ? " is-half" : ""}" style="--mw-rating-slots:${count}" role="group" aria-label="${TH("library.quickAdd.rating")}">${slots.map(score => `<button type="button" class="cw-mw-star${half && Number.isInteger(score * scale.display_factor) ? " is-right" : ""}${score <= state.rating ? " is-lit" : ""}" data-rating="${score}" aria-pressed="${score === state.rating}" aria-label="${TH("library.quickAdd.rate", {value: String(ratingLabel(score))})}"${scale.values.includes(score) && !state.saving ? "" : " disabled"}><span class="material-symbols-rounded" aria-hidden="true">star</span></button>`).join("")}</div></div>`;
+      return `<div class="cw-mw-rating"><div class="cw-mw-rating-summary"><strong data-rating-value>${esc(ratingLabel(state.rating))}</strong><span data-rating-word>${esc(ratingWord(state.rating) || T("library.quickAdd.yourRating"))}</span></div><div class="cw-mw-rating-row"><div class="cw-mw-stars${half ? " is-half" : ""}" style="--mw-rating-slots:${count}" role="group" aria-label="${TH("library.quickAdd.rating")}">${slots.map(score => `<button type="button" class="cw-mw-star${half && Number.isInteger(score * scale.display_factor) ? " is-right" : ""}${score <= state.rating ? " is-lit" : ""}" data-rating="${score}" aria-pressed="${score === state.rating}" aria-label="${TH("library.quickAdd.rate", {value: String(ratingLabel(score))})}"${scale.values.includes(score) && !state.saving ? "" : " disabled"}><span class="material-symbols-rounded" aria-hidden="true">star</span></button>`).join("")}</div>${remove}</div></div>`;
     };
     const previewRating = value => {
       const summary = root.querySelector("[data-rating-value]");
@@ -353,7 +366,7 @@ export default {
       if (state.providers.length) {
         const allowed = new Set(availableActions().map(([key]) => key));
         ACTIONS.forEach(([key]) => { if (!allowed.has(key)) state.actions[key] = false; });
-        if (!state.removing && !direct && state.mode !== "rate" && !selectedActionKeys().length && allowed.size) state.actions[[...allowed][0]] = true;
+        if (!state.removing && !state.redating && !direct && state.mode !== "rate" && !selectedActionKeys().length && allowed.size) state.actions[[...allowed][0]] = true;
       }
       for (const key of [...state.selectedProviders]) {
         const item = state.providers.find((p) => providerKey(p) === key);
@@ -750,8 +763,10 @@ export default {
       }
       const all = episodes.length && episodes.every((ep) => state.picked.has(epKey(active.season, ep.episode)));
       const toggle = episodes.length ? `<button type="button" class="cw-mw-link" data-role="eps-season-all">${TH(all ? "library.quickAdd.clearSeason" : "library.quickAdd.selectSeason")}</button>` : "";
+      const inSeason = picked.filter((p) => p.season === active.season).length;
+      const clearAll = picked.length && (!all || picked.length > inSeason) ? `<button type="button" class="cw-mw-link" data-role="eps-clear">${TH("library.quickAdd.clear")}</button>` : "";
       return `<div class="cw-mw-seasons">${tabs}</div>
-        <div class="cw-mw-eps-season-head"><b>${esc(active.name || seasonName(active.season))}</b><span class="cw-mw-muted">${TH("profile.media.count.episode", {count: Number(active.episode_count) || 0})}</span>${ratesEpisodes() ? seasonRateButton(active.season) : ""}${toggle}</div>
+        <div class="cw-mw-eps-season-head"><b>${esc(active.name || seasonName(active.season))}</b><span class="cw-mw-muted">${TH("profile.media.count.episode", {count: Number(active.episode_count) || 0})}</span>${ratesEpisodes() ? seasonRateButton(active.season) : ""}${toggle}${clearAll}</div>
         ${ratesEpisodes() && state.scoreFor === `season:${active.season}` ? `<div class="cw-mw-ep-scorepick">${scoreStars(state.seasonScores.get(active.season) ?? state.rating, "data-season-pick")}${state.seasonScores.has(active.season) ? `<button type="button" class="cw-mw-link" data-season-clear="${active.season}">${TH("library.quickAdd.flow.noSeasonRating")}</button>` : ""}</div>` : ""}
         ${body}`;
     };
@@ -789,7 +804,7 @@ export default {
         ? `<div class="cw-mw-eps-note"><span class="material-symbols-rounded" aria-hidden="true">info</span><span>${TH("library.quickAdd.numbersFollow", {name: sourceLabel()})}</span></div>`
         : "";
       const picker = state.scope === "episodes" ? `
-        <div class="cw-mw-eps-bar">${sourceSelect}<span class="cw-mw-eps-count">${TH("library.quickAdd.selected", {count})}</span>${count ? `<button type="button" class="cw-mw-link" data-role="eps-clear">${TH("library.quickAdd.clear")}</button>` : ""}</div>
+        ${sourceSelect ? `<div class="cw-mw-eps-bar">${sourceSelect}</div>` : ""}
         ${note}
         ${seasonBlock()}
         ${extraBlock()}` : "";
@@ -824,7 +839,7 @@ export default {
       const instance = String(ref.instance || "default");
       return `${PM?.label?.(ref.provider) || ref.provider}${instance === "default" ? "" : ` (${instance})`}`;
     };
-    const rmTarget = (feature, ref) => (state.rmTargets[feature] || []).find((row) => providerKey(row) === providerKey(ref)) || null;
+    const rmTarget = (feature, ref) => allowedRow(ref) ? (state.rmTargets[feature] || []).find((row) => providerKey(row) === providerKey(ref)) || null : null;
     const playWhen = (play) => Number(play?.epoch) ? (I18N()?.date?.(Number(play.epoch) * 1000) || "") : T("library.quickAdd.flow.noDate");
     const loadRemoveTargets = async () => {
       const ia = IA();
@@ -853,7 +868,7 @@ export default {
       const scope = window.CW?.ProfileViewAs?.scope || String;
       try {
         const data = await fjson(scope(`/api/profile/title/plays?tmdb=${encodeURIComponent(tmdbKey())}${key ? `&season=${encodeURIComponent(season)}&episode=${encodeURIComponent(episode)}` : ""}`));
-        state.plays.set(key, { rows: Array.isArray(data.plays) ? data.plays : [] });
+        state.plays.set(key, { rows: (Array.isArray(data.plays) ? data.plays : []).map(pruneRow).filter((play) => !onlyKey || (play.present || []).length) });
       } catch (err) {
         state.plays.set(key, { error: String(err?.message || T("library.quickAdd.flow.playsFailed")) });
       }
@@ -1189,7 +1204,9 @@ export default {
       rows.forEach((row) => groups.set(row.rating, [...(groups.get(row.rating) || []), row]));
       return [...groups].map(([value, list]) => `${codeList(list)} ${ratingLabel(value)}`).join(", ");
     };
-    const flowSteps = () => rowsMode() ? ["what", "where", "check"] : [...(state.canSearch ? ["search"] : []), "what", ...(state.removing || needsDetails() ? ["details"] : []), ...(state.removing && rmOnlyOne() ? [] : ["where"]), "check"];
+    const flowSteps = () => rowsMode() ? ["what", "where", "check"]
+      : state.redating ? [...(state.canSearch ? ["search"] : []), "what", "details", "when", "check"]
+      : [...(state.canSearch ? ["search"] : []), "what", ...(state.removing || needsDetails() ? ["details"] : []), ...((state.removing && rmOnlyOne()) || tracker ? [] : ["where"]), ...(tracker && !state.removing ? [] : ["check"])];
     const visibleSteps = () => flowSteps().filter((step) => step !== "search");
     const stepError = (step) => {
       if (step === "search") return state.selectedItem ? "" : T("library.quickAdd.selectItem");
@@ -1197,6 +1214,13 @@ export default {
         if (step === "what") return state.rx.op ? "" : T("library.quickAdd.selectAction");
         if (state.rx.loading) return T("library.quickAdd.checking");
         return rxChosen().length ? "" : T("library.quickAdd.selectProvider");
+      }
+      if (state.redating) {
+        if (step === "what") return "";
+        if (state.redate.error) return state.redate.error;
+        if (state.redate.loading || !state.redate.revision) return T("library.quickAdd.checking");
+        if (!state.redate.picked.size) return T("library.quickAdd.pickEpisode");
+        return step === "details" ? "" : redateDateError();
       }
       if (step === "what") {
         if (state.titleLoading) return T("library.quickAdd.checking");
@@ -1249,6 +1273,8 @@ export default {
 
     const stepTitle = (step) => {
       if (step === "what") return T("library.quickAdd.flow.whatTitle");
+      if (state.redating && step === "details") return T("library.quickAdd.flow.episodesTitle");
+      if (state.redating && step === "when") return T("library.quickAdd.flow.redateNewDate");
       if (rowsMode() && step === "where") return T(state.rx.op === "remove" ? "library.quickAdd.flow.removeWhereTitle" : "library.quickAdd.flow.whereTitle");
       if (rowsMode() && step === "check" && state.rx.result) return T("library.quickAdd.flow.doneTitle");
       if (state.removing && step === "details") return T("library.quickAdd.flow.removeWhatTitle");
@@ -1263,7 +1289,7 @@ export default {
         <button type="button" class="${dateModeNow() === "today" ? "on" : ""}" data-date-mode="today" role="radio" aria-checked="${dateModeNow() === "today"}">${TH("library.quickAdd.today")}</button>
         <button type="button" class="${dateModeNow() === "release" ? "on" : ""}" data-date-mode="release" role="radio" aria-checked="${dateModeNow() === "release"}">${TH("library.quickAdd.releaseDate")}</button>
         <button type="button" class="${dateModeNow() === "custom" ? "on" : ""}" data-date-mode="custom" role="radio" aria-checked="${dateModeNow() === "custom"}">${TH("library.quickAdd.chooseDateBtn")}</button>
-        ${pickingEpisodes() ? `<button type="button" class="${dateModeNow() === "range" ? "on" : ""}" data-date-mode="range" role="radio" aria-checked="${dateModeNow() === "range"}">${TH("library.quickAdd.dateRange")}</button>` : ""}
+        ${pickingEpisodes() && !quickKind() ? `<button type="button" class="${dateModeNow() === "range" ? "on" : ""}" data-date-mode="range" role="radio" aria-checked="${dateModeNow() === "range"}">${TH("library.quickAdd.dateRange")}</button>` : ""}
         ${canUndated() ? `<button type="button" class="${dateModeNow() === "none" ? "on" : ""}" data-date-mode="none" role="radio" aria-checked="${dateModeNow() === "none"}">${TH("library.quickAdd.flow.noDate")}</button>` : ""}
         ${canSame() ? `<button type="button" class="${dateModeNow() === "same" ? "on" : ""}" data-date-mode="same" role="radio" aria-checked="${dateModeNow() === "same"}">${TH("library.quickAdd.flow.sameAsWatch")}</button>` : ""}
       </div>
@@ -1274,7 +1300,7 @@ export default {
         <label><span>${TH("library.quickAdd.rangeTo")}</span><input type="date" class="cw-mw-date" data-role="range-end" value="${esc(state.watchedUntil || "")}"></label>
       </div><p class="cw-mw-muted">${TH("library.quickAdd.rangeNote")}</p>` : ""}${state.actions.history && pickingEpisodes() ? `<p class="cw-mw-muted">${TH("library.quickAdd.flow.dateHint")}</p>` : ""}${managing && canRemove() && removeKinds().includes("history") ? `<button type="button" class="cw-mw-link is-remove-rating" data-remove-watch><span class="material-symbols-rounded" aria-hidden="true">delete</span>${TH("profile.cards.removeWatches")}</button>` : ""}</div>`;
 
-    const ratingField = () => !state.actions.rating ? "" : `<div class="cw-mw-block"><div class="cw-mw-q-label">${TH("library.quickAdd.flow.score")}</div>${ratingChoices()}${ratesEpisodes() && !oneScore() ? `<p class="cw-mw-muted">${TH("library.quickAdd.flow.scoreHint")}</p>` : ""}${state.mode === "rate" && canRemove() && heldRefs("rating").length ? `<button type="button" class="cw-mw-link is-remove-rating" data-remove-rating><span class="material-symbols-rounded" aria-hidden="true">delete</span>${TH("library.quickAdd.flow.removeRating")}</button>` : ""}</div>`;
+    const ratingField = () => !state.actions.rating ? "" : `<div class="cw-mw-block"><div class="cw-mw-q-label">${TH("library.quickAdd.flow.score")}</div>${ratingChoices(state.mode === "rate" && canRemove() && heldRefs("rating").length ? removeRatingIcon("data-remove-rating") : "")}${ratesEpisodes() && !oneScore() ? `<p class="cw-mw-muted">${TH("library.quickAdd.flow.scoreHint")}</p>` : ""}</div>`;
 
     const whenText = (mode = dateModeNow(), on = state.watchedOn) => {
       if (mode === "release") return T("library.quickAdd.flow.whenRelease");
@@ -1392,11 +1418,225 @@ export default {
       return `<div class="cw-mw-box">${rows}</div>`;
     };
 
+    const quickKind = () => tracker && ["rate", "watch"].includes(props?.quick) && !state.full && !state.removing && !state.redating && state.selectedItem ? props.quick : "";
+    const trackerName = () => state.providers[0]?.display || state.providers[0]?.label || "CrossWatch";
+    const nowIso = () => new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    const dayStamp = (day) => {
+      const noon = Date.parse(`${day}T12:00:00Z`);
+      return new Date(Math.min(noon, Date.now())).toISOString().replace(/\.\d{3}Z$/, "Z");
+    };
+
+    const canRedate = () => !!tracker && isShow() && heldEpisodes("history").length > 0;
+    const redateMode = () => ["today", "release", "custom", "range"].includes(state.dateMode) && !(state.dateMode === "range" && state.redate.picked.size < 2) ? state.dateMode : "today";
+    const redateRows = () => {
+      const rows = new Map();
+      for (const play of state.redate.plays) {
+        const season = Number(play.season), episode = Number(play.episode);
+        const key = epKey(season, episode);
+        const row = rows.get(key) || { season, episode, epochs: [] };
+        const epoch = Date.parse(play.date);
+        if (Number.isFinite(epoch)) row.epochs.push(epoch);
+        rows.set(key, row);
+      }
+      return [...rows.values()].map((row) => ({ ...row, latest: Math.max(0, ...row.epochs) })).sort((a, b) => a.season - b.season || a.episode - b.episode);
+    };
+    const redatePicked = () => redateRows().filter((row) => state.redate.picked.has(epKey(row.season, row.episode)));
+    const loadRedate = async () => {
+      const r = state.redate;
+      if (r.loading || r.revision) return;
+      r.loading = true;
+      r.error = "";
+      render();
+      try {
+        const data = await fjson(`/api/tracker/watch-editor?provider_instance=${encodeURIComponent(tracker.instance)}&tmdb=${encodeURIComponent(tmdbKey())}`);
+        r.plays = Array.isArray(data.plays) ? data.plays : [];
+        r.revision = String(data.revision || "");
+      } catch (err) {
+        r.error = String(err?.message || T("library.quickAdd.notLoaded"));
+      }
+      r.loading = false;
+      render();
+    };
+    const redateDateError = () => {
+      const mode = redateMode();
+      const today = todayLocal();
+      if (mode === "custom") return !state.watchedOn ? T("library.quickAdd.chooseDate") : state.watchedOn > today ? T("tracker.log.badDate") : "";
+      if (mode === "range") {
+        if (!state.watchedOn || !state.watchedUntil) return T("library.quickAdd.chooseDate");
+        if (state.watchedUntil < state.watchedOn) return T("library.quickAdd.rangeOrder");
+        return state.watchedUntil > today ? T("tracker.log.badRange") : "";
+      }
+      return "";
+    };
+    const redateDetails = () => {
+      const r = state.redate;
+      if (r.error) return `<div class="cw-mw-eps-state">${esc(r.error)}</div>`;
+      if (r.loading || !r.revision) return `<div class="cw-mw-eps-state">${TH("library.quickAdd.checking")}</div>`;
+      const rows = redateRows();
+      if (!rows.length) return `<div class="cw-mw-eps-state">${TH("library.quickAdd.flow.noPlays")}</div>`;
+      const all = rows.every((row) => r.picked.has(epKey(row.season, row.episode)));
+      return `<div class="cw-mw-links"><span class="cw-mw-grow"></span><button type="button" class="cw-mw-link" data-redate-all>${TH(all ? "library.quickAdd.clear" : "library.quickAdd.selectAll")}</button></div>
+        <div class="cw-mw-box">${rows.map((row) => {
+          const key = epKey(row.season, row.episode);
+          const on = r.picked.has(key);
+          const when = row.latest ? playWhen({ epoch: row.latest / 1000 }) : T("library.quickAdd.flow.noDate");
+          const more = row.epochs.length > 1 ? ` · ${T("profile.media.count.play", {count: row.epochs.length})}` : "";
+          return `<button type="button" class="cw-mw-rm${on ? " on" : ""}" data-redate-ep="${key}" aria-pressed="${on}">${box(on)}<span class="cw-mw-rm-text"><b>${esc(epCode(row.season, row.episode))}</b><small>${esc(when + more)}</small></span></button>`;
+        }).join("")}</div>`;
+    };
+    const redateWhen = () => {
+      const mode = redateMode();
+      const option = (name, label) => `<button type="button" class="${mode === name ? "on" : ""}" data-date-mode="${name}" role="radio" aria-checked="${mode === name}">${TH(label)}</button>`;
+      const scope = (name, label) => `<button type="button" class="${state.redate.scope === name ? "on" : ""}" data-redate-scope="${name}" role="radio" aria-checked="${state.redate.scope === name}">${TH(label)}</button>`;
+      const several = redatePicked().some((row) => row.epochs.length > 1);
+      return `<div class="cw-mw-block"><div class="cw-mw-seg" role="radiogroup">${option("today", "library.quickAdd.today")}${option("release", "library.quickAdd.releaseDate")}${option("custom", "library.quickAdd.chooseDateBtn")}${state.redate.picked.size > 1 ? option("range", "library.quickAdd.dateRange") : ""}</div>
+        ${mode === "custom" ? `<input type="date" class="cw-mw-date" data-role="custom-date" max="${todayLocal()}" value="${esc(state.watchedOn || "")}">` : ""}
+        ${mode === "range" ? `<div class="cw-mw-range"><label><span>${TH("library.quickAdd.rangeFrom")}</span><input type="date" class="cw-mw-date" data-role="custom-date" max="${todayLocal()}" value="${esc(state.watchedOn || "")}"></label><label><span>${TH("library.quickAdd.rangeTo")}</span><input type="date" class="cw-mw-date" data-role="range-end" max="${todayLocal()}" value="${esc(state.watchedUntil || "")}"></label></div><p class="cw-mw-muted">${TH("library.quickAdd.rangeNote")}</p>` : ""}</div>
+        ${several ? `<div class="cw-mw-block"><div class="cw-mw-q-label">${TH("tracker.watchEditor.forRewatches")}</div><div class="cw-mw-seg" role="radiogroup">${scope("latest", "tracker.watchEditor.latestOnly")}${scope("all", "tracker.watchEditor.allWatches")}</div>${state.redate.scope === "all" ? `<p class="cw-mw-muted">${TH("tracker.watchEditor.datesShift")}</p>` : ""}</div>` : ""}`;
+    };
+    const redateCheck = () => {
+      const rows = redatePicked();
+      const all = state.redate.scope === "all" && rows.some((row) => row.epochs.length > 1);
+      const line = T(all ? "library.quickAdd.flow.redateAll" : "library.quickAdd.flow.redateLatest", {what: codeList(rows), when: whenText(redateMode())});
+      return `<div class="cw-mw-box"><div class="cw-mw-sum"><span class="cw-mw-acc-logo">${logoHtml("CROSSWATCH")}</span><div class="cw-mw-sum-text"><b>${esc(trackerName())}</b><ul><li><span class="material-symbols-rounded" aria-hidden="true">edit_calendar</span>${esc(line)}</li></ul></div></div></div>`;
+    };
+    const redateStamps = async (rows) => {
+      const mode = redateMode();
+      if (mode === "today") {
+        const now = nowIso();
+        return rows.map((row) => ({ season: row.season, episode: row.episode, watched_at: now }));
+      }
+      if (mode === "custom") return rows.map((row) => ({ season: row.season, episode: row.episode, watched_at: dayStamp(state.watchedOn) }));
+      if (mode === "range") {
+        const begin = Date.parse(`${state.watchedOn}T12:00:00Z`), end = Math.min(Date.parse(`${state.watchedUntil}T12:00:00Z`), Date.now());
+        return rows.map((row, index) => ({ season: row.season, episode: row.episode, watched_at: new Date(Math.min(begin + (end - begin) * index / Math.max(1, rows.length - 1), Date.now())).toISOString().replace(/\.\d{3}Z$/, "Z") }));
+      }
+      const base = `tmdb|${tmdbKey()}`;
+      for (const season of new Set(rows.map((row) => row.season))) {
+        if (Array.isArray(state.seasonEps.get(`${base}|${season}`)?.episodes)) continue;
+        const data = await fjson(`/api/manual/episodes?tmdb=${encodeURIComponent(tmdbKey())}&source=tmdb&season=${encodeURIComponent(season)}`);
+        state.seasonEps.set(`${base}|${season}`, { episodes: Array.isArray(data.episodes) ? data.episodes : [] });
+      }
+      return rows.map((row) => {
+        const air = String((state.seasonEps.get(`${base}|${row.season}`)?.episodes || []).find((ep) => Number(ep.episode) === row.episode)?.air_date || "").slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(air)) throw new Error(`${epCode(row.season, row.episode)}: ${T("tracker.log.noRelease")}`);
+        if (air > todayLocal()) throw new Error(`${epCode(row.season, row.episode)}: ${T("tracker.log.futureRelease")}`);
+        return { season: row.season, episode: row.episode, watched_at: dayStamp(air) };
+      });
+    };
+    const submitRedate = async () => {
+      const rows = redatePicked();
+      if (!rows.length || state.saving || state.finished) return;
+      state.saving = true;
+      render();
+      try {
+        const episodes = await redateStamps(rows);
+        const res = await fetch("/api/tracker/history/bulk", {
+          method: "POST",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            provider_instance: tracker.instance,
+            show: { type: "show", title: state.selectedItem?.title || "", year: state.selectedItem?.year || "", ids: { tmdb: tmdbKey() } },
+            revision: state.redate.revision,
+            action: "dates",
+            scope: state.redate.scope,
+            episodes,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data?.ok === false) {
+          const code = String(data?.error || "");
+          throw new Error(code === "changed_since" ? T("tracker.watchEditor.changedWhileOpen") : code === "duplicate_watch_times" ? T("tracker.watchEditor.timeTaken") : code === "invalid_date" ? T("tracker.log.badDate") : code || T("library.quickAdd.notSaved"));
+        }
+        state.saving = false;
+        state.finished = true;
+        window.dispatchEvent(new CustomEvent("cw:manual-watched-saved", { detail: { ok: true, title: state.selectedItem?.title || "", results: [{ provider: "CROSSWATCH", instance: tracker.instance, changes: data.batch ? [data.batch] : [] }] } }));
+        try { await props?.onSaved?.(); } catch {}
+        setStatus(T("library.quickAdd.savedTo", {count: 1}), "success");
+        window.setTimeout(() => { if (root.isConnected !== false) closeModal(); }, 520);
+      } catch (err) {
+        state.saving = false;
+        setStatus(String(err?.message || T("library.quickAdd.notSaved")), "error");
+      }
+    };
+
+    const loadCommunity = async () => {
+      if (state.community || !tmdbKey()) return;
+      state.community = { loading: true };
+      try {
+        const data = await fjson("/api/metadata/resolve", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ entity: isShow() ? "show" : "movie", ids: { tmdb: tmdbKey() } }) });
+        const meta = data.result || {};
+        const votes = Number(meta.vote_count);
+        const score = Number(meta.detail?.vote_average ?? Number(meta.score) / 10);
+        state.community = Number.isFinite(score) && score >= 0 && score <= 10 && votes > 0 ? { score, votes } : { none: votes === 0 ? "votes" : "unavailable" };
+      } catch {
+        state.community = { none: "unavailable" };
+      }
+      if (quickKind() === "rate") render();
+    };
+    const communityHtml = () => {
+      const c = state.community;
+      if (!c || c.loading || contextSeason() != null) return "";
+      if (c.none) return `<p class="cw-mw-muted">${TH(c.none === "votes" ? "tracker.rate.noVotes" : "tracker.rate.communityUnavailable")}</p>`;
+      const score = c.score.toLocaleString(I18N()?.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+      return `<div class="cw-mw-community"><div class="cw-mw-community-ring" style="--mw-community:${(c.score * 10).toFixed(1)}%" aria-hidden="true"><b>${esc(score)}</b><small>/ 10</small></div><span>${TH("tracker.rate.community", {score, count: c.votes})}</span></div>`;
+    };
+    const quickRateBody = () => `${ratingChoices(heldRefs("rating").length ? removeRatingIcon("data-quick-unrate") : "")}${communityHtml()}`;
+
+    const unlistable = () => !!tracker?.watchlistKey && !!state.actions.history && (heldPart("watchlist")?.present || []).length > 0;
+    const ensureQuickPick = () => {
+      if (quickKind() !== "watch" || !isShow()) return;
+      const first = pickedRows()[0];
+      if (first) {
+        const air = (seasonState(first.season)?.episodes || []).find((row) => Number(row.episode) === first.episode)?.air_date;
+        if (air && !first.air_date) state.picked.set(epKey(first.season, first.episode), { ...first, air_date: air });
+        return;
+      }
+      const season = activeSeasonNumber();
+      const episodes = seasonState(season)?.episodes;
+      if (!Array.isArray(episodes) || !episodes.length) return;
+      const ep = episodes.find((row) => !seenEpisode(season, row.episode)) || episodes[0];
+      state.picked.set(epKey(season, ep.episode), { season, episode: ep.episode, air_date: ep.air_date || "" });
+    };
+    const quickEpisodePick = () => {
+      const list = listState();
+      if (!list || list.loading) return `<div class="cw-mw-eps-state">${TH("library.quickAdd.loadingEpisodes")}</div>`;
+      if (list.error) return `<div class="cw-mw-eps-state">${esc(list.error)}</div>`;
+      const seasons = (list.seasons || []).filter((row) => Number(row.episode_count) > 0);
+      if (!seasons.length) return `<div class="cw-mw-eps-state">${TH("library.quickAdd.noEpisodesList")}</div>`;
+      const pick = pickedRows()[0] || null;
+      const season = pick?.season ?? activeSeasonNumber();
+      const watchedIn = (number) => (state.held?.synced?.episodes || []).filter((row) => Number(row.season) === Number(number) && (row.present || []).length).length;
+      const episodes = seasonState(season)?.episodes;
+      const seasonSelect = `<label class="cw-mw-field"><span>${TH("common.media.season")}</span><select class="cw-mw-date" data-quick-season>${seasons.map((row) => `<option value="${row.season}"${row.season === season ? " selected" : ""}>${esc(`${row.name || seasonName(row.season)} · ${T("profile.media.ofWatched", {watched: String(watchedIn(row.season)), total: String(row.episode_count)})}`)}</option>`).join("")}</select></label>`;
+      const episodeSelect = Array.isArray(episodes)
+        ? `<label class="cw-mw-field"><span>${TH("common.media.episode")}</span><select class="cw-mw-date" data-quick-episode>${episodes.map((ep) => `<option value="${ep.episode}"${pick && Number(ep.episode) === pick.episode ? " selected" : ""}>${esc([epCode(season, ep.episode), ep.name || ""].filter(Boolean).join(" · ") + (seenEpisode(season, ep.episode) ? ` · ${T("library.quickAdd.flow.watchedShort")}` : ""))}</option>`).join("")}</select></label>`
+        : `<div class="cw-mw-eps-state">${TH("library.quickAdd.loadingSeason", {name: seasonName(season)})}</div>`;
+      return `<div class="cw-mw-quick-pick">${seasonSelect}${episodeSelect}</div>`;
+    };
+    const quickSeenNote = () => {
+      const pick = pickedRows()[0];
+      if (isShow() && !pick) return "";
+      const seen = isShow() ? seenEpisode(pick.season, pick.episode) : (heldPart("history")?.present || []).length > 0;
+      return `<p class="cw-mw-muted">${esc(seen ? `${T("profile.media.watchedOnce")} · ${T("library.quickAdd.flow.addsRewatchShort")}` : T("profile.media.notWatchedYet"))}</p>`;
+    };
+    const quickWatchBody = () => `${isShow() ? quickEpisodePick() : ""}${quickSeenNote()}${dateField()}${unlistable() ? `<label class="cw-mw-check-line"><input type="checkbox" data-quick-unlist${state.unlist ? " checked" : ""}><span><b>${TH("tracker.detail.removeWatchlist")}</b></span></label>` : ""}${isShow() ? `<button type="button" class="cw-mw-link" data-quick-full><span class="material-symbols-rounded" aria-hidden="true">tune</span>${TH("tracker.ui.manageEpisodes")}</button>` : ""}`;
+    const unlistAfterSave = async (data) => {
+      if (!unlistable() || !state.unlist) return;
+      try {
+        const res = await fjson("/api/tracker/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ feature: "watchlist", provider_instance: tracker.instance, keys: [tracker.watchlistKey] }) });
+        const row = (data?.results || []).find((entry) => entry.provider === "CROSSWATCH" && String(entry.instance || "default") === tracker.instance);
+        if (row && res.batch) row.changes = [...(row.changes || []), res.batch];
+      } catch {}
+    };
+
     const stepBody = (step) => {
       if (step === "search") return searchStep();
       if (rowsMode()) return step === "what" ? `<div class="cw-mw-opts">${rxWhat()}</div>` : step === "where" ? rxWhere() : rxCheck();
-      if (step === "what") return `<div class="cw-mw-opts">${optionCards()}${canRemove() ? `<button type="button" class="cw-mw-opt is-remove${state.removing ? " on" : ""}" data-remove-mode aria-pressed="${state.removing}"><span class="cw-mw-opt-icon"><span class="material-symbols-rounded" aria-hidden="true">delete</span></span><span class="cw-mw-opt-text"><b>${TH("library.quickAdd.flow.removeOption")}</b><small>${TH("library.quickAdd.flow.removeHint")}</small></span><span class="cw-mw-opt-tick"><span class="material-symbols-rounded" aria-hidden="true">check</span></span></button>` : ""}</div>`;
+      if (step === "what") return `<div class="cw-mw-opts">${optionCards()}${canRedate() ? `<button type="button" class="cw-mw-opt${state.redating ? " on" : ""}" data-redate-mode aria-pressed="${state.redating}"><span class="cw-mw-opt-icon"><span class="material-symbols-rounded" aria-hidden="true">edit_calendar</span></span><span class="cw-mw-opt-text"><b>${TH("tracker.watchEditor.changeDates")}</b><small>${TH("tracker.watchEditor.changeDatesHint")}</small></span><span class="cw-mw-opt-tick"><span class="material-symbols-rounded" aria-hidden="true">check</span></span></button>` : ""}${canRemove() ? `<button type="button" class="cw-mw-opt is-remove${state.removing ? " on" : ""}" data-remove-mode aria-pressed="${state.removing}"><span class="cw-mw-opt-icon"><span class="material-symbols-rounded" aria-hidden="true">delete</span></span><span class="cw-mw-opt-text"><b>${TH("library.quickAdd.flow.removeOption")}</b><small>${TH("library.quickAdd.flow.removeHint")}</small></span><span class="cw-mw-opt-tick"><span class="material-symbols-rounded" aria-hidden="true">check</span></span></button>` : ""}</div>`;
       if ((state.titleLoading || sameWaiting()) && (state.removing || step === "where" || (direct && step === "check"))) return `<div class="cw-mw-eps-state">${TH("library.quickAdd.checking")}</div>`;
+      if (state.redating) return step === "details" ? redateDetails() : step === "when" ? redateWhen() : redateCheck();
       if (state.removing) return step === "details" ? removeDetails() : step === "where" ? removeWhere() : removeCheck();
       if (step === "details" && oneScore()) return `${dateField()}${ratingField()}`;
       if (step === "details") return `${episodeChoice() ? scopeSwitch() : ""}${dateField()}${ratingField()}${episodeChoice() ? episodesCard() : ""}`;
@@ -1406,6 +1646,7 @@ export default {
 
     const footHint = (step) => {
       if (rowsMode()) return step === "where" ? T("library.quickAdd.flow.accountCount", {count: rxChosen().length}) : "";
+      if (state.redating) return step === "details" ? T("library.quickAdd.selected", {count: state.redate.picked.size}) : "";
       if (state.removing && step !== "what") return T("library.quickAdd.flow.accountCount", {count: rmChosen().length ? new Set(rmChosen().map((entry) => providerKey(entry.ref))).size : 0});
       if (step === "details" && pickingEpisodes() && !oneScore()) return T("library.quickAdd.selected", {count: state.picked.size});
       if (step === "where") return T("library.quickAdd.flow.accountCount", {count: selectedCompatibleTargets().length});
@@ -1417,6 +1658,8 @@ export default {
 
     const render = (focusQuery = false) => {
       normalizeActions();
+      ensureQuickPick();
+      const quick = quickKind();
       const steps = flowSteps();
       if (!steps.includes(state.step)) state.step = state.selectedItem ? "what" : "search";
       if (!state.selectedItem) state.step = "search";
@@ -1432,13 +1675,13 @@ export default {
         }
         : null;
       state.resetListScroll = false;
-      const err = step === "search" ? "" : stepError(step);
-      const first = steps.indexOf(step) <= 0 || (step === "what" && !state.canSearch);
-      const last = step === "check";
+      const err = step === "search" ? "" : quick ? validation() : stepError(step);
+      const first = quick || steps.indexOf(step) <= 0 || (step === "what" && !state.canSearch);
+      const last = quick === "watch" || (step !== "search" && step === steps[steps.length - 1]);
       const rxDone = (rowsMode() && !!state.rx.result) || (!!state.report && !state.retry?.size);
       const removingNow = state.removing || (rowsMode() && state.rx.op === "remove");
-      const primary = rxDone ? `<button type="button" class="cw-mw-btn primary" data-role="close">${TH("library.quickAdd.flow.done")}</button>` : last
-        ? `<button type="button" class="cw-mw-btn primary${removingNow ? " danger" : ""}" data-role="send" ${err || state.saving || state.finished ? "disabled" : ""}>${esc(state.saving ? T("library.quickAdd.sending") : locked() && !state.finished ? T("library.quickAdd.flow.tryAgain") : removingNow ? T("library.quickAdd.flow.removeConfirm") : T("library.quickAdd.flow.confirm"))}</button>`
+      const primary = quick === "rate" ? `<button type="button" class="cw-mw-btn" data-role="close">${TH("library.quickAdd.close")}</button>` : rxDone ? `<button type="button" class="cw-mw-btn primary" data-role="close">${TH("library.quickAdd.flow.done")}</button>` : last
+        ? `<button type="button" class="cw-mw-btn primary${removingNow ? " danger" : ""}" data-role="send" ${err || state.saving || state.finished ? "disabled" : ""}>${quick === "watch" && !state.saving ? `<span class="material-symbols-rounded" aria-hidden="true">check</span>${TH("profile.media.watched")}` : esc(state.saving ? T("library.quickAdd.sending") : locked() && !state.finished ? T("library.quickAdd.flow.tryAgain") : removingNow ? T("library.quickAdd.flow.removeConfirm") : T("library.quickAdd.flow.confirm"))}</button>`
         : step === "search" ? "" : `<button type="button" class="cw-mw-btn primary" data-role="next">${TH("library.quickAdd.flow.next")}</button>`;
       root.innerHTML = `<div class="cw-mw cw-mw-compact cw-mw-flow" data-step="${step}">
         <div class="cx-head">
@@ -1451,9 +1694,9 @@ export default {
         <div class="cw-mw-body">
           <main class="cw-mw-main"><section class="cw-mw-stage"><div class="cw-mw-stage-shell">
             ${rowsMode() ? rxTitleBar() : state.selectedItem && step !== "search" ? titleBar() : ""}
-            ${step === "search" ? "" : `<div class="cw-mw-progress" aria-hidden="true">${shown.map((_, i) => `<i class="${i <= index ? "on" : ""}"></i>`).join("")}</div>
+            ${step === "search" || quick ? "" : `<div class="cw-mw-progress" aria-hidden="true">${shown.map((_, i) => `<i class="${i <= index ? "on" : ""}"></i>`).join("")}</div>
             <div class="cw-mw-q"><span>${TH("library.quickAdd.flow.stepOf", {n: index + 1, total: shown.length})}</span><h2>${esc(stepTitle(step))}</h2></div>`}
-            <div class="cw-mw-form">${stepBody(step)}</div>
+            <div class="cw-mw-form">${quick === "rate" ? quickRateBody() : quick === "watch" ? quickWatchBody() : stepBody(step)}</div>
           </div></section></main>
         </div>
         <footer class="cw-mw-foot">
@@ -1477,7 +1720,8 @@ export default {
         q?.focus?.({ preventScroll: true });
         try { q?.setSelectionRange?.(q.value.length, q.value.length); } catch {}
       }
-      if (!rowsMode() && state.selectedItem && pickingEpisodes() && step === "details") void loadEpisodeData();
+      if (!rowsMode() && state.selectedItem && pickingEpisodes() && (step === "details" || quick === "watch")) void loadEpisodeData();
+      if (quick === "rate" && !state.titleLoading) void loadCommunity();
       if (step === "search" && !state.query.trim()) void loadSuggestions(state.type);
       if (step === "search") syncPickNav();
     };
@@ -1646,7 +1890,7 @@ export default {
     const loadProviders = async () => {
       try {
         const data = await fjson(providersUrl());
-        state.providers = sortProviders(Array.isArray(data.providers) ? data.providers : []);
+        state.providers = sortProviders((Array.isArray(data.providers) ? data.providers : []).filter(allowedRow));
         state.bootId = data.boot_id || state.bootId;
         state.remembered = opened ? [] : loadRemembered();
         const allowed = new Set(state.providers.map(providerKey));
@@ -1727,6 +1971,7 @@ export default {
     };
     const submit = async () => {
       if (rowsMode()) return rxSubmit();
+      if (state.redating) return submitRedate();
       if (state.removing) return submitRemove();
       if (state.saving || state.finished || (state.report && !state.retry?.size && !state.pending)) return;
       const err = validation();
@@ -1753,6 +1998,7 @@ export default {
       state.sentBody = body;
       const unaired = Array.isArray(data.skipped_unaired) ? data.skipped_unaired.length : 0;
       const clean = data.ok && !state.report ? true : addReport(rows);
+      if (clean && tracker) await unlistAfterSave(data);
       state.finished = clean;
       if (state.mode !== "rate" && !direct) {
         if (state.accountsTouched && !opened) saveSelection();
@@ -1822,6 +2068,24 @@ export default {
         state.rx.discover = !!e.target.checked;
         return;
       }
+      if (e.target.matches("[data-quick-unlist]")) {
+        state.unlist = !!e.target.checked;
+        return;
+      }
+      if (e.target.matches("[data-quick-season]")) {
+        state.activeSeason = Number(e.target.value);
+        state.picked = new Map();
+        render();
+        return;
+      }
+      if (e.target.matches("[data-quick-episode]")) {
+        const season = pickedRows()[0]?.season ?? activeSeasonNumber();
+        const episode = Number(e.target.value);
+        const ep = (seasonState(season)?.episodes || []).find((row) => Number(row.episode) === episode);
+        state.picked = new Map([[epKey(season, episode), { season, episode, air_date: ep?.air_date || "" }]]);
+        render();
+        return;
+      }
       if (e.target.matches("[data-role=same-play]")) {
         state.samePlay = Number(e.target.value) || 0;
         syncDates();
@@ -1838,6 +2102,20 @@ export default {
       render();
     });
 
+    const pruneRow = (row) => onlyKey && row && typeof row === "object" && Array.isArray(row.present) ? { ...row, present: row.present.filter(allowedRow) } : row;
+    const pruneHeld = (held) => {
+      if (!onlyKey || !held || typeof held !== "object") return held;
+      return Object.fromEntries(Object.entries(held).map(([name, part]) => {
+        if (!part || typeof part !== "object" || Array.isArray(part)) return [name, part];
+        const next = pruneRow(part);
+        return [name, {
+          ...next,
+          ...(Array.isArray(part.episodes) ? { episodes: part.episodes.map(pruneRow) } : {}),
+          ...(Array.isArray(part.seasons) ? { seasons: part.seasons.map(pruneRow) } : {}),
+        }];
+      }));
+    };
+
     const loadTitle = async () => {
       const item = state.selectedItem;
       state.held = null;
@@ -1853,9 +2131,9 @@ export default {
         state.status = "";
         state.statusTone = "";
       }
-      state.held = held;
+      state.held = pruneHeld(held);
       if (state.mode === "rate" && !state.rated && Number(savedScore()) > 0) setScore(Number(savedScore()));
-      if (Array.isArray(targets?.providers)) state.providers = sortProviders(targets.providers);
+      if (Array.isArray(targets?.providers)) state.providers = sortProviders(targets.providers.filter(allowedRow));
       if (singleKey() !== null && (isShow() ? heldEpisodes("history").length : titlePresent("history").length)) void loadPlays(singleKey());
       if (state.removing) {
         ACTIONS.forEach(([key]) => { state.actions[key] = false; });
@@ -1935,6 +2213,12 @@ export default {
       "[data-role=eps-season-all]",
       "[data-role=extra-add]",
       "[data-remove-ep]",
+      "[data-redate-mode]",
+      "[data-redate-ep]",
+      "[data-redate-all]",
+      "[data-redate-scope]",
+      "[data-quick-full]",
+      "[data-quick-unrate]",
     ].join(",");
     const tapTarget = (target) => target?.closest?.(tapTargetSelector);
     let pointerTap = null;
@@ -2005,7 +2289,59 @@ export default {
         render();
         return true;
       }
+      if (target.closest("[data-redate-mode]")) {
+        state.redating = !state.redating;
+        if (state.redating) {
+          state.removing = false;
+          ACTIONS.forEach(([key]) => { state.actions[key] = false; });
+          void loadRedate();
+        }
+        render();
+        return true;
+      }
+      const redateEp = target.closest("[data-redate-ep]");
+      if (redateEp) {
+        const key = redateEp.getAttribute("data-redate-ep") || "";
+        if (state.redate.picked.has(key)) state.redate.picked.delete(key); else state.redate.picked.add(key);
+        render();
+        return true;
+      }
+      if (target.closest("[data-redate-all]")) {
+        const keys = redateRows().map((row) => epKey(row.season, row.episode));
+        state.redate.picked = keys.every((key) => state.redate.picked.has(key)) ? new Set() : new Set(keys);
+        render();
+        return true;
+      }
+      const redateScope = target.closest("[data-redate-scope]");
+      if (redateScope) {
+        state.redate.scope = redateScope.getAttribute("data-redate-scope") === "all" ? "all" : "latest";
+        render();
+        return true;
+      }
+      if (target.closest("[data-quick-full]")) {
+        state.full = true;
+        state.step = "details";
+        render();
+        return true;
+      }
+      if (target.closest("[data-quick-unrate]")) {
+        state.removing = true;
+        ACTIONS.forEach(([key]) => { state.actions[key] = false; });
+        pickRemoveKind("rating");
+        state.rmRatings = new Set([ratedKey()]);
+        state.saving = true;
+        render();
+        void loadRemoveTargets().then(() => {
+          state.saving = false;
+          if (rmChosen().length) return submitRemove();
+          state.removing = false;
+          state.actions.rating = true;
+          setStatus(T("library.quickAdd.notSaved"), "error");
+        });
+        return true;
+      }
       if (target.closest("[data-remove-mode]")) {
+        state.redating = false;
         state.removing = !state.removing;
         if (state.removing) {
           ACTIONS.forEach(([key]) => { state.actions[key] = false; });
@@ -2078,6 +2414,7 @@ export default {
       const actionBtn = target.closest("[data-action]");
       if (actionBtn) {
         state.removing = false;
+        state.redating = false;
         const key = actionBtn.getAttribute("data-action") || "";
         state.actions[key] = !state.actions[key];
         if (key === "rating" && state.actions[key] && !state.rating) state.rating = 8;
@@ -2092,6 +2429,10 @@ export default {
         setScore(value);
         state.rated = true;
         state.ratingUnset = false;
+        if (quickKind() === "rate") {
+          submit();
+          return true;
+        }
         render();
         root.querySelector(`[data-rating="${value}"]`)?.focus({preventScroll: true});
         return true;
@@ -2305,7 +2646,7 @@ export default {
       render();
       return;
     }
-    if (direct && state.mode !== "rate" && !state.removing) state.step = managing || !askedAccounts.length ? flowSteps()[flowSteps().indexOf("what") + 1] : "check";
+    if (direct && state.mode !== "rate" && !state.removing) state.step = managing || !askedAccounts.length || tracker ? flowSteps()[flowSteps().indexOf("what") + 1] || "what" : "check";
     render();
     await loadProviders();
     if (state.selectedItem) await loadTitle();

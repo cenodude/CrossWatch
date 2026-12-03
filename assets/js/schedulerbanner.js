@@ -489,9 +489,11 @@ html.cw-theme-original #ops-card{--hub-service-good:#57b58a;--hub-service-bad:#e
     };
   }
 
+  const offBanner=()=>{const root=document.documentElement,tab=String(root.dataset.cwInitialTab||root.dataset.tab||"main").toLowerCase();return document.hidden||(tab!=="main"&&tab!=="settings");};
+
   async function pollHealth(){
     clear("health");
-    if (document.hidden) return scheduleHealth();
+    if (offBanner()) return scheduleHealth();
     try {
       const response=await fetch("/api/health",{cache:"no-store",headers:{Accept:"application/json"}});
       const data=await response.json().catch(()=>({}));
@@ -507,7 +509,7 @@ html.cw-theme-original #ops-card{--hub-service-good:#57b58a;--hub-service-bad:#e
 
   async function pollSched(force=false){
     clear("sched");
-    if (document.hidden) return scheduleSched();
+    if (offBanner()) return scheduleSched();
     try {
       const st=await API().Scheduling.status(force), sc=st?.config||S.cfg?.scheduling||{};
       const adv=advancedOn(sc), captures=adv?activeCaptureJobs(sc):0, events=adv?activeEventRules(sc):0, wh=webhookState(sc);
@@ -551,7 +553,7 @@ html.cw-theme-original #ops-card{--hub-service-good:#57b58a;--hub-service-bad:#e
       clear("rotate");
       return render();
     }
-    if (document.hidden) return scheduleScrob();
+    if (offBanner()) return scheduleScrob();
     const now=Date.now();
     let watcherReportedAlive=false;
     try {

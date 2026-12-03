@@ -304,8 +304,8 @@ function bundleKey(s) {
     }
     if (!d || Number.isNaN(d.getTime())) return snapCreatedText(snap);
     return d.toLocaleString(LOCALE(), {
-      year: "numeric",
-      month: "numeric",
+      ...(d.getFullYear() === new Date().getFullYear() ? {} : {year: "numeric"}),
+      month: "short",
       day: "numeric",
       hour: "2-digit",
       minute: "2-digit",
