@@ -133,6 +133,23 @@ def test_failure_merges_into_row_and_review_clears_attention(conn):
     assert titles.acknowledge(row["id"], undo=True, conn=conn)["attention"] == 1
 
 
+def test_failed_destinations_carry_a_readable_reason(conn):
+    rec = RunRecorder(lambda *a, **kw: None, run_id="run-1", conn=conn)
+    rec.emit("feature:start", src="TRAKT", dst="MOVIEPARADISE", feature="history")
+    item = _movie(6)
+    _write(rec, [item], dst="TRAKT")
+    rec.emit("archive:item_failures", provider="MOVIEPARADISE", feature="history", op="add",
+             items=[{"key": "tmdb:1006", "item": item, "reason": "movieparadise_catalog_pending"}])
+    rec.close()
+
+    row = titles.list_titles(domain="sync", attention=True, conn=conn)["items"][0]
+    failed = next(d for d in row["destinations"] if d["provider"] == "MOVIEPARADISE")
+    assert failed["reason_label"] == "Title still being added to Movie Paradise"
+    assert "still fetching this title" in failed["reason_message"]
+    ok = next(d for d in row["destinations"] if d["provider"] == "TRAKT")
+    assert "reason_label" not in ok and "reason_message" not in ok
+
+
 def test_scrobble_activity_is_one_row_with_destination_outcomes(conn):
     from cw_platform.event_archive import scrobble_recorder
 

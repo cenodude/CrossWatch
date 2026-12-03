@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 const { englishI18n } = await import("./i18n-test-helper.mjs");
 globalThis.window = { __cwI18n: englishI18n() };
 globalThis.document = { addEventListener() {} };
-const { matchDetailsHTML, mappingRowActions, savedMappingText, createResultFilter, groupSnapshotGaps, watchDifferenceLabel, retryLabel, nextStepText, watchDifferenceDetails, episodeGroupLabel } = await import("../assets/js/analyzer/index.js");
+const { matchDetailsHTML, mappingRowActions, savedMappingText, createResultFilter, groupSnapshotGaps, watchDifferenceLabel, retryLabel, nextStepText, watchDifferenceDetails, episodeGroupLabel, reasonLabels } = await import("../assets/js/analyzer/index.js");
 const features = ["history", "watchlist", "ratings", "progress", "collection"];
 const rows = Object.freeze(Array.from({ length: 5000 }, (_, n) => Object.freeze({
   title: `Movie ${String(n).padStart(5, "0")}`, provider: "SIMKL", feature: features[n % 5],
@@ -178,4 +178,10 @@ test("candidate deduplication normalizes provider spelling but preserves instanc
   const row = {provider:"KODI", match_details:{candidate_count:1, candidates:[{title:"Match"}]}};
   assert.equal(matchDetailsHTML(row, [{...row, provider:"kodi@default"}]), matchDetailsHTML(row));
   assert.equal((matchDetailsHTML({...row, provider:"KODI@P01"}, [{...row, provider:"KODI@P02"}]).match(/<details/g) || []).length, 2);
+});
+
+test("a finding shows the provider reason once, from the row or its hints", () => {
+  assert.equal(reasonLabels({ hints: [{ label: "Title not tracked in Movie Paradise" }, { label: "Title not tracked in Movie Paradise" }] }), "Title not tracked in Movie Paradise");
+  assert.equal(reasonLabels({ reason_label: "Title still being added to Movie Paradise", hints: [] }), "Title still being added to Movie Paradise");
+  assert.equal(reasonLabels({ hints: [{ message: "no label" }] }), "");
 });

@@ -12,6 +12,7 @@ import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
+from ..reason_labels import friendly_reason, reason_message
 from .db import get_conn
 
 _LOG = logging.getLogger("crosswatch.event_archive")
@@ -667,10 +668,20 @@ def prune(conn: sqlite3.Connection, domain: str, cutoff: int) -> int:
     ).rowcount or 0)
 
 
+def _labelled(dest: dict[str, Any]) -> dict[str, Any]:
+    code = dest.get("reason_code") or dest.get("reason")
+    if code and dest.get("state") != "ok":
+        dest["reason_label"] = friendly_reason(code)
+        message = reason_message(code, provider=dest.get("provider"), feature=dest.get("feature"))
+        if message and message != dest["reason_label"]:
+            dest["reason_message"] = message
+    return dest
+
+
 def _row(row: Any) -> dict[str, Any]:
     item = dict(row)
     stored = [d for d in _json(item.get("destinations"), []) if isinstance(d, dict)]
-    item["destinations"] = _merged(stored, _ok_entries(item.pop("ok_dests", None)))
+    item["destinations"] = [_labelled(d) for d in _merged(stored, _ok_entries(item.pop("ok_dests", None)))]
     item["ids"] = _json(item.get("ids"), {}) or {}
     item["kinds"] = [k for k in str(item.get("kinds") or "").split("|") if k]
     return item
