@@ -2482,11 +2482,15 @@ class TrackerStore(TrackerAutomation):
 
     def change_log(
         self, *, offset: int = 0, limit: int = 50, preview: int = 4, kind: str = "", text: str = "",
+        feature: str = "",
     ) -> tuple[int, list[ChangeBatch]]:
         where = ["scope=''"]
         args: list[Any] = []
         if kind in CHANGE_KINDS:
             where.append(CHANGE_KINDS[kind])
+        if feature:
+            where.append("feature=? AND batch NOT IN (SELECT batch FROM changes WHERE scope='' AND feature NOT IN (?, ?, 'status_control'))")
+            args.extend((feature, feature, NOTES))
         needle = text.strip().lower()
         if needle:
             where.append("instr(find, ?) > 0")

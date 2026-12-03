@@ -79,6 +79,8 @@ _MEDIA_SERVERS = {"plex", "jellyfin", "emby", "silo", "tofa"}
 
 MAX_AVATAR_BYTES = 5 * 1024 * 1024
 AVATAR_CACHE_HEADERS = {"Cache-Control": "private, max-age=31536000, immutable"}
+AVATAR_THUMB_SIZE = 320
+AVATAR_THUMB_MAX_PIXELS = 40_000_000
 LINKED_AVATAR_PREFIX = "linked-"
 AVATAR_TYPES = {
     "image/png": (".png", b"\x89PNG\r\n\x1a\n"),
@@ -162,6 +164,43 @@ def _avatar_media_type_for_path(path: Path) -> str:
         if ext == suffix:
             return media_type
     return "image/png"
+
+
+def _avatar_thumb(path: Path) -> Path | None:
+    thumb = path.with_name(f"{path.stem}.thumb.webp")
+    try:
+        if thumb.exists() and thumb.stat().st_mtime_ns >= path.stat().st_mtime_ns:
+            return thumb
+        from PIL import Image, ImageOps
+
+        with Image.open(path) as img:
+            width, height = img.size
+            if max(width, height) <= AVATAR_THUMB_SIZE or width * height > AVATAR_THUMB_MAX_PIXELS:
+                return None
+            img = ImageOps.exif_transpose(img)
+            img = img.convert("RGBA" if "A" in img.getbands() or "transparency" in img.info else "RGB")
+            img = ImageOps.fit(img, (AVATAR_THUMB_SIZE, AVATAR_THUMB_SIZE), Image.Resampling.LANCZOS)
+            tmp = thumb.with_name(f"{thumb.name}.{secrets.token_hex(6)}.tmp")
+            img.save(tmp, "WEBP", quality=84, method=4)
+        tmp.replace(thumb)
+        return thumb
+    except Exception:
+        return None
+
+
+def _avatar_file_response(path: Path, media_type: str) -> FileResponse:
+    thumb = _avatar_thumb(path)
+    if thumb is not None:
+        return FileResponse(thumb, media_type="image/webp", headers=AVATAR_CACHE_HEADERS)
+    return FileResponse(path, media_type=media_type, headers=AVATAR_CACHE_HEADERS)
+
+
+def _remove_avatar_file(path: Path) -> None:
+    for target in (path, path.with_name(f"{path.stem}.thumb.webp")):
+        try:
+            target.unlink(missing_ok=True)
+        except Exception:
+            pass
 
 
 def _linked_avatar_digest(url: str, version: int) -> str:
@@ -255,7 +294,7 @@ def _avatar_response(raw: dict[str, Any]) -> Response:
         if linked_url:
             cached = _linked_avatar_cache_path(linked_url, version)
             if cached is not None:
-                return FileResponse(cached, media_type=_avatar_media_type_for_path(cached), headers=AVATAR_CACHE_HEADERS)
+                return _avatar_file_response(cached, _avatar_media_type_for_path(cached))
             try:
                 req = urllib.request.Request(linked_url, headers={"User-Agent": http_user_agent()})
                 with urllib.request.urlopen(req, timeout=8) as res:
@@ -265,13 +304,13 @@ def _avatar_response(raw: dict[str, Any]) -> Response:
                         if len(data) <= MAX_AVATAR_BYTES:
                             cached = _linked_avatar_cache_path(linked_url, version, content_type)
                             if cached is not None and _write_linked_avatar_cache(cached, data):
-                                return FileResponse(cached, media_type=content_type, headers=AVATAR_CACHE_HEADERS)
+                                return _avatar_file_response(cached, content_type)
                             return Response(content=data, media_type=content_type, headers=AVATAR_CACHE_HEADERS)
             except Exception:
                 pass
         return Response(content=DEFAULT_AVATAR_SVG, media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
     media_type = str((avatar or {}).get("content_type") or "image/png") if isinstance(avatar, dict) else "image/png"
-    return FileResponse(path, media_type=media_type, headers=AVATAR_CACHE_HEADERS)
+    return _avatar_file_response(path, media_type)
 
 
 def _profile_label(cfg: dict[str, Any], profile_id: Any) -> str:
@@ -1793,10 +1832,7 @@ def api_profile_avatar_save(request: Request, payload: dict[str, Any] = Body(def
     if isinstance(old, dict):
         old_path = _avatar_path(old.get("file"))
         if old_path and old_path != path:
-            try:
-                old_path.unlink(missing_ok=True)
-            except Exception:
-                pass
+            _remove_avatar_file(old_path)
     _audit(request, "profile_avatar_updated", actor=user, target_type=_target_type(uid), target_id=uid, message=f"{user.get('username') or 'User'} updated their profile picture")
     return JSONResponse({"ok": True, "user": _public_profile(cfg, a, uid, raw, token)}, headers={"Cache-Control": "no-store"})
 
@@ -1815,10 +1851,7 @@ def api_profile_avatar_delete(request: Request) -> JSONResponse:
     if isinstance(avatar, dict):
         path = _avatar_path(avatar.get("file"))
         if path:
-            try:
-                path.unlink(missing_ok=True)
-            except Exception:
-                pass
+            _remove_avatar_file(path)
     _audit(request, "profile_avatar_removed", actor=user, target_type=_target_type(uid), target_id=uid, message=f"{user.get('username') or 'User'} removed their profile picture")
     return JSONResponse({"ok": True, "user": _public_profile(cfg, a, uid, raw, token)}, headers={"Cache-Control": "no-store"})
 

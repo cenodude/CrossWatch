@@ -227,10 +227,11 @@ def test_art_route_is_off_until_enabled(tmp_path, monkeypatch) -> None:
 def test_art_prefs_and_version() -> None:
     assert _meta_FANART.art_version({}) == "t"
     assert _meta_FANART.art_version({"fanart": {"api_key": "k", "logos": True}}) == "t"
-    assert _meta_FANART.art_version({"fanart": ON}) == "fl1b1"
-    assert _meta_FANART.art_version({"fanart": {**ON, "personal_api_key": "p"}}) == "fl1b1"
-    assert _meta_FANART.art_version({"fanart": {**ON, "logos": False}}) == "fb1"
-    assert _meta_FANART.art_version({"fanart": {**ON, "logos": "tmdb_first", "backgrounds": "tmdb"}}) == "fl2"
+    assert _meta_FANART.art_version({"fanart": ON}) == "fl1b1c"
+    assert _meta_FANART.art_version({"fanart": {**ON, "personal_api_key": "p"}}) == "fl1b1c"
+    assert _meta_FANART.art_version({"fanart": {**ON, "logos": False}}) == "fb1c"
+    assert _meta_FANART.art_version({"fanart": {**ON, "logos": "tmdb_first", "backgrounds": "tmdb"}}) == "fl2c"
+    assert _meta_FANART.art_version({"fanart": {**ON, "compress": False}}) == "fl1b1"
     assert _meta_FANART.art_version({"fanart": {**ON, "logos": "tmdb", "backgrounds": False}}) == "t"
     assert _meta_FANART.art_mode(True) == "fanart" and _meta_FANART.art_mode("bogus") == "fanart"
     assert _meta_FANART.art_mode(False) == "tmdb" and _meta_FANART.art_mode("tmdb_first") == "tmdb_first"
@@ -533,7 +534,7 @@ def test_settings_endpoint_saves_switches(monkeypatch) -> None:
     store: dict[str, Any] = {"fanart": {"api_key": "k"}}
     monkeypatch.setattr(metaAPI, "load_config", lambda: {k: dict(v) for k, v in store.items()})
     monkeypatch.setattr(metaAPI, "save_config", lambda cfg: store.update(cfg))
-    assert metaAPI.api_fanart_settings({"logos": False, "backgrounds": "yes"}) == {"ok": True, "enabled": False, "logos": "tmdb", "backgrounds": "fanart"}
+    assert metaAPI.api_fanart_settings({"logos": False, "backgrounds": "yes"}) == {"ok": True, "enabled": False, "logos": "tmdb", "backgrounds": "fanart", "compress": True}
     assert store["fanart"] == {"api_key": "k", "logos": "tmdb"}
     assert metaAPI.api_fanart_settings({"logos": "tmdb_first", "backgrounds": "tmdb"})["logos"] == "tmdb_first"
     assert store["fanart"]["backgrounds"] == "tmdb"

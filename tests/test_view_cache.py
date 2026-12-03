@@ -881,3 +881,16 @@ def test_sorting_and_missing_do_not_change_the_saved_default_view(tmp_path, cach
     assert seen[0] == seen[1] == (("/api/profile/history", {"source": "synced", "page": 1}), True)
     assert seen[2] == (("/api/profile/history", {"source": "synced", "page": 1, "sort": "title"}), False)
     assert seen[3] == (("/api/profile/history", {"source": "synced", "page": 1, "missing": "PLEX:default"}), False)
+
+
+def test_a_quick_unchanged_check_needs_no_follow_up(tmp_path, cache):
+    cache.get(tmp_path, "alice", "history", lambda: 1, lambda: {"items": ["saved"]})
+    _idle(cache)
+    _expire_check(cache)
+    same = _data(cache.get(tmp_path, "alice", "history", lambda: 1, lambda: {"items": ["unused"]}))
+    assert same["items"] == ["saved"] and not same["_view"]["refreshing"]
+    _expire_check(cache)
+    changed = _data(cache.get(tmp_path, "alice", "history", lambda: 2, lambda: {"items": ["new"]}))
+    assert changed["items"] == ["saved"] and changed["_view"]["refreshing"]
+    _idle(cache)
+    assert _data(cache.get(tmp_path, "alice", "history", lambda: 2, lambda: {}))["items"] == ["new"]

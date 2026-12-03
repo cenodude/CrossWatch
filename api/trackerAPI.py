@@ -1261,6 +1261,42 @@ def tracker_changes(
     }
 
 
+@router.get("/side", dependencies=_READY)
+def tracker_side(
+    request: Request,
+    provider_instance: str | None = Query("default"),
+    feature: str = Query("history", pattern=r"^(history|watchlist|ratings|progress|collection)$"),
+) -> Any:
+    from services.editor_origin import feeding_pairs
+
+    cfg, inst, store = _store(provider_instance, request)
+    try:
+        with store.session():
+            _, batches = store.change_log(limit=3, feature=feature)
+    except TrackerUnreadable:
+        return _unreadable()
+    user = request_user(request)
+    running = {**cfg, "pairs": [p for p in cfg.get("pairs") or [] if isinstance(p, Mapping) and coerce_bool(p.get("enabled", True), True)]}
+    sources: dict[tuple[str, str], dict[str, Any]] = {}
+    for pair in feeding_pairs(running, user, "CROSSWATCH", inst, feature):
+        ref = (str(pair["provider"]).upper(), normalize_instance_id(pair["instance"]))
+        if user_can_access_instance(cfg, user, *ref):
+            sources.setdefault(ref, {"kind": "pair", "pair_label": pair["pair_label"]})
+    try:
+        imports = tracker_import.origin_sources(cfg, inst, feature)
+    except Exception:
+        imports = []
+    for row in imports:
+        ref = (str(row["provider"]).upper(), normalize_instance_id(row["instance"]))
+        if user_can_access_instance(cfg, user, *ref):
+            sources.setdefault(ref, {"kind": "import", "pair_label": ""})
+    out = []
+    for (provider, instance), row in sorted(sources.items()):
+        label = sanitize_instance_label((get_provider_block(cfg, provider, instance) or {}).get("label"))
+        out.append({"provider": provider, "instance": instance, "label": label or instance, **row})
+    return {"ok": True, "provider_instance": inst, "feature": feature, "sources": out, "changes": [_change(b) for b in batches]}
+
+
 @router.get("/check", dependencies=_READY)
 def tracker_check_status(request: Request, provider_instance: str | None = Query("default")) -> Any:
     _, inst, store = _store(provider_instance, request)

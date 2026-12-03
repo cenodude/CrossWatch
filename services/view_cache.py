@@ -20,6 +20,7 @@ STRICT_READ = ContextVar("view_cache_strict_read", default=False)
 _LOG = logging.getLogger("crosswatch.views")
 _WATCH_RETENTION = 7 * 24 * 60 * 60
 _RECHECK = 300
+_QUICK_CHECK = 0.05
 _WATCH_INTERVAL = 30
 _WATCH_QUIET = 60
 _WATCH_FAILURE_PAUSE = 600
@@ -92,15 +93,25 @@ class ViewCache:
                     entry["stale"] = True
             failed = self.failures.get(key, 0) > now - 30
             needs_check = entry is None or now - entry.get("checked", 0) >= 5
+            check = None
             if needs_check and key not in self.pending and not failed and not self.stopped and len(self.pending) < _MAX_PENDING:
                 if self.pool is None:
                     self.pool = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="view-refresh")
                 self.pending[key] = self.generation
-                self.pool.submit(self._refresh, key, path, revision, build, self.generation, max_age, query, reload)
+                check = self.pool.submit(self._refresh, key, path, revision, build, self.generation, max_age, query, reload)
+            pending = key in self.pending or (needs_check and not failed and not self.stopped)
+        if check is not None and entry is not None:
+            try:
+                check.result(timeout=_QUICK_CHECK)
+            except Exception:
+                pass
+        with self.lock:
+            if check is not None and entry is not None and check.done() and key not in self.pending and self.entries.get(key) is entry:
+                failed = self.failures.get(key, 0) > time.time() - 30
+                pending = False
             if watch and reload is not None and not self.stopped:
                 self._watch(key, query, path, revision, build, max_age, reload)
-            pending = key in self.pending or (needs_check and not failed and not self.stopped)
-            if entry:
+            if entry and key in self.entries:
                 self.entries.move_to_end(key)
             self._trim()
             payload: dict[str, Any] = json.loads(entry["body"]) if entry else {"ok": True}
