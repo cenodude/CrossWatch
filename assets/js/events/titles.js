@@ -110,29 +110,12 @@ export function bindCovers(root) {
   });
 }
 
-const SHORT_REASONS = [
-  [/blackbox|blocked/, "blocked"],
-  [/unresolved|not.?found|unmatched|no.?match|missing/, "not found"],
-  [/rate|429|throttl|quota/, "rate limited"],
-  [/auth|401|403|token|forbidden/, "no access"],
-  [/server|5\d\d|timeout|unavailable/, "server error"],
-];
-
-export function shortReason(d) {
-  if (d.state !== "fail" && d.state !== "skip") return "";
-  const code = String(d.reason_code || d.reason || "").toLowerCase();
-  if (!code) return "";
-  const hit = SHORT_REASONS.find(([re]) => re.test(code));
-  return hit ? hit[1] : code.replace(/[_-]+/g, " ").slice(0, 24);
-}
-
 export function destChipHTML(d) {
   const state = STATE_LABEL[d.state] ? d.state : "skip";
   const reason = d.reason_label || d.reason || d.reason_code || "";
   const feature = FEATURE_LABEL[d.feature] || d.feature || "";
   const tip = [STATE_LABEL[state], feature, reason].filter(Boolean).join(" · ");
-  const short = shortReason({ ...d, state });
-  return `<span class="ev-dchip ${state}" title="${esc(tip)}"><span class="material-symbols-rounded" aria-hidden="true">${STATE_ICON[state]}</span>${providerChipHTML(d.provider, d.instance)}<span class="ev-sr">${esc(STATE_LABEL[state])}</span>${short ? `<span class="ev-dreason">${esc(short)}</span>` : ""}</span>`;
+  return `<span class="ev-dchip ${state}" title="${esc(tip)}"><span class="material-symbols-rounded" aria-hidden="true">${STATE_ICON[state]}</span>${providerChipHTML(d.provider, d.instance)}<span class="ev-sr">${esc(STATE_LABEL[state])}</span></span>`;
 }
 
 const rowVia = (item) => {
@@ -260,7 +243,7 @@ export function renderTitleDetail(host, item, ctx) {
     const state = STATE_LABEL[d.state] ? d.state : "skip";
     const reason = d.state === "ok" ? "" : (d.reason_label || d.reason || d.reason_code || "");
     const feature = FEATURE_LABEL[d.feature] || d.feature || "";
-    steps.push(`<li class="ev-pstep"><span class="ev-pdot ${state}"><span class="material-symbols-rounded" aria-hidden="true">${STATE_ICON[state]}</span></span><div><div class="ev-pline">${providerChipHTML(d.provider, d.instance)}<time>${esc(fullTime(d.at))}</time></div><p${state === "fail" ? ` class="ev-pfail"` : ""}>${esc([STATE_LABEL[state], feature, reason].filter(Boolean).join(" · "))}</p></div></li>`);
+    steps.push(`<li class="ev-pstep"><span class="ev-pdot ${state}"><span class="material-symbols-rounded" aria-hidden="true">${STATE_ICON[state]}</span></span><div><div class="ev-pline">${providerChipHTML(d.provider, d.instance)}<time>${esc(fullTime(d.at))}</time></div><p${state === "fail" ? ` class="ev-pfail"` : ""}>${esc([STATE_LABEL[state], feature, reason].filter(Boolean).join(" · "))}</p>${d.state !== "ok" && d.reason_message ? `<p class="ev-pwhy">${esc(d.reason_message)}</p>` : ""}</div></li>`);
   }
   for (const r of later) {
     steps.push(`<li class="ev-pstep"><span class="ev-pdot next"><span class="material-symbols-rounded" aria-hidden="true">east</span></span><div><button type="button" class="ev-plink" data-tid="${esc(r.id)}"><span>${esc(`${r.domain === "scrobble" ? T("events.titles.laterScrobble") : T("events.titles.laterSync")}: ${whatOf(r)}`)}</span><time>${esc(fullTime(r.last_event_at))}</time></button><div class="ev-tdests">${(r.destinations || []).map(destChipHTML).join("")}</div></div></li>`);

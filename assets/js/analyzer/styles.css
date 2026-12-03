@@ -96,6 +96,7 @@
 .an-page .an-warn-text{color:var(--an-warning)}
 .an-page .an-detail{padding:20px;background:var(--an-panel);border:1px solid var(--an-border);border-radius:12px;overflow-wrap:anywhere;max-height:65vh;overflow-y:auto}
 .an-page .an-detail-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.an-page .an-detail-actions{display:flex;align-items:center;gap:8px}
 .an-page .an-icon-button{display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--an-border);border-radius:8px;background:var(--an-card);color:var(--an-muted);width:30px;height:30px;padding:3px}
 .an-page .an-icon-button .material-symbols-rounded{font-size:18px}
 .an-page .an-detail h3{font-size:18px;line-height:1.4;letter-spacing:-.02em;font-weight:700}

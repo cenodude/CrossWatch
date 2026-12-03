@@ -140,3 +140,14 @@ def test_catalog_aliases_and_short_labels_are_valid():
 def test_unknown_exception_details_do_not_gain_an_invented_message():
     assert reason_message("write_failed:arbitrary private response") == ""
     assert reason_message("future_provider_write_failed") == ""
+
+
+@pytest.mark.parametrize("code", [
+    "apply:add:failed", "apply:remove:failed", "two:apply:add:failed", "apply:add:provider_unresolved",
+    "apply:add:no_confirmations_fallback", "apply:add:fallback_unresolved", "flapper", "blackbox",
+    "missing_destination_duration", "episode_ratings_unsupported",
+])
+def test_crosswatch_outcomes_every_provider_can_hit_are_readable(code):
+    label = friendly_reason(code)
+    assert label != code and len(label) <= 80
+    assert reason_message(code, provider="WETRAKR", feature="history")

@@ -4537,7 +4537,6 @@ html[data-cw-theme=flat-light] .ev-date input::-webkit-calendar-picker-indicator
 .ev-pchip-name,.ev-pchip-inst{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ev-dchip{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px 0 5px;box-sizing:border-box;max-width:100%}
 .ev-dchip>.material-symbols-rounded{flex:0 0 auto}
-.ev-dreason{min-width:0;max-width:10em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ev-thead{display:flex;gap:16px;align-items:flex-start;padding:14px}
 .ev-thead .ev-tcover{width:72px;height:108px}
 .ev-thead-main{flex:1;min-width:0}

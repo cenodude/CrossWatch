@@ -342,6 +342,24 @@ def test_provider_diagnostics_reach_pending_rows_and_snapshot_hints(monkeypatch,
     assert row["current_mismatch"] and row["unresolved"]
 
 
+@pytest.mark.parametrize("pending", [False, True])
+def test_provider_reasons_get_a_short_label_on_rows_and_hints(monkeypatch, pending):
+    item = {"type": "movie", "title": "Project Hail Mary", "ids": {"tmdb": "687163"}}
+    rec = {"reason": "movieparadise_not_in_library"}
+    monkeypatch.setattr(A, "_iter_unresolved_files", lambda scopes: iter([
+        ("MOVIEPARADISE", "ratings", "unresolved", pending, "saved.json", [("tmdb:687163", item, rec)])
+    ]))
+
+    records = A._unresolved_records(None)
+    row = A._attention_model([_mismatch("TRAKT", "ratings", "tmdb:687163", ["MOVIEPARADISE"], ["tmdb:687163"])], records)["rows"][0]
+    hints = A._missing_peer_hints(A._unresolved_index(None), "ratings", ["tmdb:687163"], ["MOVIEPARADISE"], False)
+
+    assert records[0]["reason_label"] == "Title not tracked in Movie Paradise"
+    assert row["reason_label"] == "Title not tracked in Movie Paradise"
+    assert hints[0]["label"] == "Title not tracked in Movie Paradise"
+    assert "only accepts ratings for titles in your library" in hints[0]["message"]
+
+
 def test_unresolved_diagnostics_ignore_invalid_or_duplicate_hints():
     assert A._unresolved_diagnostics({"reason": "not_found", "hint": "not_found", "match_details": []}, "KODI", "history") == {}
     assert A._unresolved_diagnostics({"hint": "<invalid>"}, "KODI", "history") == {}

@@ -48,7 +48,7 @@ from cw_platform.memory_release import register_cache
 from cw_platform.modules_registry import get_sync_module_path_by_name, sync_provider_names, load_sync_ops
 from cw_platform.history_dates import is_unknown_watch, unknown_date_reason
 from cw_platform.provider_instances import normalize_instance_id
-from cw_platform.reason_labels import TRACKER_TO_MEDIA_SERVER_MESSAGE, reason_hint, reason_message
+from cw_platform.reason_labels import TRACKER_TO_MEDIA_SERVER_MESSAGE, friendly_reason, reason_hint, reason_message
 from cw_platform.matching_details import match_details
 
 router = APIRouter(prefix="/api", tags=["analyzer"])
@@ -3519,6 +3519,7 @@ def _unresolved_records(allowed_scopes: set[str] | None) -> list[dict[str, Any]]
                     "ids": dict(item.get("ids") or {}) if isinstance(item, dict) else {},
                     "item": item if isinstance(item, dict) else {},
                     "reason": reason,
+                    "reason_label": friendly_reason(reason) if reason and friendly_reason(reason) != reason else "",
                     "reasons": reasons,
                     "action": str(rec.get("action") or "").strip().lower(),
                     "reason_message": _unresolved_reason_message(prov_key, feat_key, reasons),
@@ -3633,6 +3634,7 @@ def _attention_model(
                 "ids": rec.get("ids") or {},
                 "reason": rec.get("reason"),
                 "reason_message": rec.get("reason_message"),
+                "reason_label": rec.get("reason_label"),
                 "hint": rec.get("hint"),
                 "hint_message": rec.get("hint_message"),
                 "match_details": rec.get("match_details"),
@@ -3671,7 +3673,7 @@ def _attention_model(
                     "reason_message": next((c["data"]["reason_message"] for c in cluster if c["data"].get("reason_message")), data.get("reason_message")),
                     "keys": alias_union,
                     **{field: next((c["data"][field] for c in cluster if c["data"].get(field)), None)
-                       for field in ("hint", "hint_message", "match_details")},
+                       for field in ("hint", "hint_message", "match_details", "reason_label")},
                 }
             )
             counts["total"] += 1
@@ -3934,6 +3936,8 @@ def _missing_peer_hints(
                     reasons.insert(0, reason)
                 if reason:
                     h["reason"] = reason
+                    if friendly_reason(reason) != reason:
+                        h["label"] = friendly_reason(reason)
                 if reasons:
                     h["reasons"] = reasons
                     msg = _unresolved_reason_message(dst, feat, reasons)

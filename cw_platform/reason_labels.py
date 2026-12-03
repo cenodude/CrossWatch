@@ -249,8 +249,6 @@ def reason_message(raw: Any, *, provider: Any = None, feature: Any = None) -> st
             return "SIMKL returned a response CrossWatch could not parse."
         if low.startswith("simkl_write_response_ambiguous:"):
             return "SIMKL did not report enough detail to safely confirm the history write."
-    if low in {"apply:add:failed", "two:apply:add:failed"}:
-        return "The provider did not confirm this write."
     if low in _MATCH_MESSAGES:
         return _MATCH_MESSAGES[low]
     outcome = outcome_text(low)

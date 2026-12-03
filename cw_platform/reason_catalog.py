@@ -248,6 +248,34 @@ OUTCOMES.update({
 })
 
 
+OUTCOMES.update({
+    "apply_failed": ("Write not confirmed", "The provider did not confirm this write. It is tried again on the next sync."),
+    "apply_unconfirmed": ("Write not confirmed", "The provider accepted the request but did not confirm this item was saved. It is tried again on the next sync."),
+    "apply_provider_unresolved": ("Not found at the provider", "The provider could not match this title. Check its IDs or add a mapping in the Analyzer."),
+    "flapper": ("Retries paused after repeated failures", "This item failed on several syncs in a row, so automatic retries stopped. Fix the cause, then release it in the Analyzer to try again."),
+    "blackbox": ("Skipped, retries are paused", "This item failed on several earlier syncs, so it is no longer retried automatically. Fix the cause, then release it in the Analyzer to try again."),
+    "missing_destination_duration": ("Running time unknown at the destination", "The destination has no running time for this item, so the playback position could not be set."),
+    "episode_ratings_unsupported": ("Episode ratings are unsupported by this integration", "This service does not accept episode ratings, so they are skipped."),
+    "plex_cloud_title_unresolved": ("Title not found on Plex", "Plex could not find this title in its online catalog, so it was not added to the Plex list. Check its IDs."),
+    "plex_lists_write_not_confirmed": ("List change not confirmed by Plex", "Plex did not show this change in the list when it was checked afterwards. It is tried again on the next sync."),
+    "edit_dates_failed": ("SIMKL date change failed", "SIMKL did not accept the watch date change. It is tried again on the next sync."),
+    "simkl_edit_dates_requires_auth_v2": ("Reconnect SIMKL to change dates", "Changing a watch date needs the newer SIMKL sign-in. Reconnect SIMKL in Settings, then sync again."),
+    "simkl_edit_dates_unreadable": ("SIMKL date change unclear", "SIMKL answered the date change with a response CrossWatch could not read. It is checked again on the next sync."),
+    "simkl_edit_dates_unconfirmed": ("SIMKL date change not confirmed", "SIMKL did not show the new watch date when it was checked afterwards. It is tried again on the next sync."),
+    "wrong_media_type": ("Wrong type for this list", "This list only holds movies or only shows, so this item was skipped."),
+    "remove_not_verified": ("Removal not confirmed", "The provider did not confirm the removal. It is tried again on the next sync."),
+})
+
+ALIASES["simkl_write_response_unconfirmed:edit_dates"] = "simkl_edit_dates_unconfirmed"
+
+for _op in ("add", "remove", "update"):
+    for _prefix in ("", "two:"):
+        ALIASES[f"{_prefix}apply:{_op}:failed"] = "apply_failed"
+        ALIASES[f"{_prefix}apply:{_op}:no_confirmations_fallback"] = "apply_unconfirmed"
+        ALIASES[f"{_prefix}apply:{_op}:fallback_unresolved"] = "apply_unconfirmed"
+        ALIASES[f"{_prefix}apply:{_op}:provider_unresolved"] = "apply_provider_unresolved"
+
+
 HTTP_OUTCOMES = {
     400: ("Invalid provider request", "The provider rejected the request format or data. Check the item metadata and provider response before retrying."),
     401: ("Authentication required", "The provider requires valid authentication. Reconnect the selected account before retrying."),

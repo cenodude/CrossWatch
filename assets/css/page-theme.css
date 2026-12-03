@@ -2183,9 +2183,6 @@ html[data-cw-theme=flat-light] #page-events.cw-page-events{--ev-color-scheme:lig
 .ev-pchip{font-size:12px;color:var(--ev-text)}
 .ev-pchip-inst{color:var(--ev-muted)}
 .ev-pchip-inst::before{content:"· "}
-.ev-dreason{color:var(--ev-muted);font-size:11.5px}
-.ev-dreason::before{content:"· "}
-.ev-dchip.fail .ev-dreason{color:var(--ev-err)}
 .ev-dchip{border:1px solid var(--ev-border);border-radius:7px;background:var(--ev-fill)}
 .ev-dchip>.material-symbols-rounded{font-size:14px;font-weight:700}
 .ev-dchip.ok{border-color:color-mix(in srgb,var(--ev-ok) 40%,transparent);background:var(--ev-ok-bg)}
