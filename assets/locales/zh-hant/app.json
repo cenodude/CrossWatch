@@ -868,6 +868,7 @@
     "refresh": {
       "savedData": "無法重新整理 · 顯示已儲存的資料",
       "lastChecked": "上次檢查 {{age}}",
+      "savedUpdating": "顯示 {{age}} 儲存的資料 · 正在重新整理",
       "checking": "正在檢查更新",
       "providersChecked": "服務上次檢查：{{time}}",
       "savedChecked": "已儲存資料上次檢查：{{time}}",

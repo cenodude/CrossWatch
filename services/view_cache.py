@@ -9,8 +9,9 @@ import logging
 import threading
 import time
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import ContextVar
+from functools import partial
 from pathlib import Path
 from typing import Any, Callable
 
@@ -48,6 +49,7 @@ class ViewCache:
         self.publication = threading.Lock()
         self.entries: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self.pending: dict[str, int] = {}
+        self.queue: dict[str, dict[str, Any]] = {}
         self.building: set[str] = set()
         self.failures: dict[str, float] = {}
         self.generation = 0
@@ -64,6 +66,26 @@ class ViewCache:
         while len(self.entries) > _MAX_ENTRIES or size > _MAX_MEMORY:
             _, old = self.entries.popitem(last=False)
             size -= old.get("bytes", len(old["body"]) * 2)
+
+    def _submit(self, key: str, call: Callable[[], None], *, foreground: bool) -> Future:
+        done: Future = Future()
+        self.queue[key] = {"call": call, "done": done, "foreground": foreground, "wanted": time.time()}
+        if self.pool is None:
+            self.pool = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="view-refresh")
+        self.pool.submit(self._run_next)
+        return done
+
+    def _run_next(self) -> None:
+        with self.lock:
+            if not self.queue:
+                return
+            key = max(self.queue, key=lambda name: (self.queue[name]["foreground"], self.queue[name]["wanted"]))
+            job = self.queue.pop(key)
+        try:
+            job["call"]()
+        finally:
+            if not job["done"].done():
+                job["done"].set_result(None)
 
     def get(self, base: Path, scope: Any, query: Any, revision: Callable[[], Any], build: Callable[[], Any], *, retry: bool = False,
             max_age: float | None = None, reload: Callable[[], Any] | None = None, watch: bool = False) -> JSONResponse:
@@ -82,7 +104,7 @@ class ViewCache:
                         if saved.get("schema") == 1 and self.invalidated_at < saved["generated"] and isinstance(saved.get("body"), str):
                             payload = json.loads(saved["body"])
                             if isinstance(payload, dict) and payload.get("ok") is not False and digest(payload) == saved.get("version") and isinstance(saved.get("revision"), str):
-                                entry = {**saved, "checked": 0.0}
+                                entry = {**saved, "checked": 0.0, "restored": True}
                                 self.entries[key] = entry
                 except (OSError, ValueError, KeyError, TypeError):
                     pass
@@ -95,10 +117,11 @@ class ViewCache:
             needs_check = entry is None or now - entry.get("checked", 0) >= 5
             check = None
             if needs_check and key not in self.pending and not failed and not self.stopped and len(self.pending) < _MAX_PENDING:
-                if self.pool is None:
-                    self.pool = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="view-refresh")
                 self.pending[key] = self.generation
-                check = self.pool.submit(self._refresh, key, path, revision, build, self.generation, max_age, query, reload)
+                check = self._submit(key, partial(self._refresh, key, path, revision, build, self.generation, max_age, query, reload), foreground=True)
+            elif key in self.queue:
+                self.queue[key]["foreground"] = True
+                self.queue[key]["wanted"] = now
             pending = key in self.pending or (needs_check and not failed and not self.stopped)
         if check is not None and entry is not None:
             try:
@@ -118,7 +141,7 @@ class ViewCache:
             payload["_view"] = {
                 "ready": entry is not None,
                 "refreshing": pending,
-                "building": key in self.pending and (entry is None or key in self.building),
+                "building": key in self.pending and (entry is None or key in self.building or bool(entry.get("restored"))),
                 "version": entry["version"] if entry else "",
                 "revision": entry["revision"] if entry else "",
                 "updated_at": entry["generated"] if entry else None,
@@ -166,6 +189,7 @@ class ViewCache:
                     if generation == self.generation and self.entries.get(key) is previous:
                         previous["checked"] = time.time()
                         previous.pop("stale", None)
+                        previous.pop("restored", None)
                 return
             with self.lock:
                 self.building.add(key)
@@ -200,7 +224,7 @@ class ViewCache:
             with self.publication:
                 with self.lock:
                     publish = generation == self.generation and not self.stopped
-                if publish and current:
+                if publish:
                     self._persist(path, entry)
         except ViewSuperseded:
             with self.lock:
@@ -332,11 +356,9 @@ class ViewCache:
         with self.lock:
             if key in self.pending or self.stopped or key not in self.watched:
                 return
-            if self.pool is None:
-                self.pool = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="view-refresh")
             self.pending[key] = self.generation
             self.building.add(key)
-            self.pool.submit(self._refresh, key, item["path"], item["revision"], item["build"], self.generation, item["max_age"], item["query"], item["reload"])
+            self._submit(key, partial(self._refresh, key, item["path"], item["revision"], item["build"], self.generation, item["max_age"], item["query"], item["reload"]), foreground=False)
 
     def _revalidate(self, key: str, item: dict[str, Any]) -> bool:
         fresh = self._reloaded(key, item["query"], item["reload"])
@@ -375,6 +397,9 @@ class ViewCache:
             self.stopped = True
             self.generation += 1
             self.pending.clear()
+            for job in self.queue.values():
+                job["done"].cancel()
+            self.queue.clear()
             self.building.clear()
             pool, self.pool = self.pool, None
             self.halt.set()

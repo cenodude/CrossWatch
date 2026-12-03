@@ -868,6 +868,7 @@
     "refresh": {
       "savedData": "Không thể làm mới · đang hiển thị dữ liệu đã lưu",
       "lastChecked": "Kiểm tra lần cuối {{age}}",
+      "savedUpdating": "Đang hiển thị dữ liệu đã lưu {{age}} · đang làm mới",
       "checking": "Đang kiểm tra cập nhật",
       "providersChecked": "Dịch vụ được kiểm tra lần cuối: {{time}}",
       "savedChecked": "Dữ liệu đã lưu được kiểm tra lần cuối: {{time}}",

@@ -868,6 +868,7 @@
     "refresh": {
       "savedData": "Vernieuwen mislukt · opgeslagen gegevens worden getoond",
       "lastChecked": "Laatst gecontroleerd {{age}}",
+      "savedUpdating": "Opgeslagen gegevens van {{age}} · wordt vernieuwd",
       "checking": "Controleren op updates",
       "providersChecked": "Diensten laatst gecontroleerd: {{time}}",
       "savedChecked": "Opgeslagen gegevens laatst gecontroleerd: {{time}}",

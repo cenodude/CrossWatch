@@ -155,7 +155,8 @@ def test_changed_revision_during_build_keeps_result_and_checks_again(tmp_path, c
     cache.get(tmp_path, "alice", "history", lambda: revision[0], build)
     _idle(cache)
     assert not cache.failures
-    assert not list((tmp_path / ".cw_cache" / "views").glob("*.json"))
+    saved = json.loads(next((tmp_path / ".cw_cache" / "views").glob("*.json")).read_text("utf-8"))
+    assert json.loads(saved["body"])["items"] == ["first"]
     data = _data(cache.get(tmp_path, "alice", "history", lambda: revision[0], lambda: {"items": ["second"]}))
     assert data["items"] == ["first"]
     assert data["_view"]["refreshing"]
@@ -894,3 +895,74 @@ def test_a_quick_unchanged_check_needs_no_follow_up(tmp_path, cache):
     assert changed["items"] == ["saved"] and changed["_view"]["refreshing"]
     _idle(cache)
     assert _data(cache.get(tmp_path, "alice", "history", lambda: 2, lambda: {}))["items"] == ["new"]
+
+
+def test_a_restart_shows_the_newest_build_even_when_data_moved_during_it(tmp_path, cache):
+    revision = [1]
+    cache.get(tmp_path, "alice", "history", lambda: revision[0], lambda: {"items": ["old"]})
+    _idle(cache)
+    _expire_check(cache)
+
+    def build():
+        revision[0] = 3
+        return {"items": ["newer"]}
+
+    revision[0] = 2
+    cache.get(tmp_path, "alice", "history", lambda: revision[0], build)
+    _idle(cache)
+    restarted = ViewCache()
+    try:
+        data = _data(restarted.get(tmp_path, "alice", "history", lambda: revision[0], lambda: {"items": ["newest"]}))
+        assert data["items"] == ["newer"]
+        assert data["_view"]["refreshing"]
+        _idle(restarted)
+        assert _data(restarted.get(tmp_path, "alice", "history", lambda: revision[0], lambda: {}))["items"] == ["newest"]
+    finally:
+        restarted.stop()
+
+
+def test_restored_copy_reports_building_while_its_rebuild_waits(tmp_path, cache):
+    cache.get(tmp_path, "alice", "history", lambda: 1, lambda: {"items": ["saved"]})
+    _idle(cache)
+    restarted = ViewCache()
+    started, release = threading.Event(), threading.Event()
+    try:
+        restarted.get(tmp_path, "blocker", "blocker", lambda: 1, lambda: started.set() or release.wait(5) and {"items": []})
+        assert started.wait(5)
+        queued =_data(restarted.get(tmp_path, "alice", "history", lambda: 2, lambda: {"items": ["fresh"]}))
+        assert queued["items"] == ["saved"]
+        assert queued["_view"]["refreshing"] and queued["_view"]["building"]
+        release.set()
+        _idle(restarted)
+        done = _data(restarted.get(tmp_path, "alice", "history", lambda: 2, lambda: {}))
+        assert done["items"] == ["fresh"]
+        assert not done["_view"]["building"]
+    finally:
+        release.set()
+        restarted.stop()
+
+
+def test_open_pages_rebuild_before_background_and_latest_request_first(tmp_path, cache, clock):
+    order = []
+    revision = [1]
+    cache.get(tmp_path, "alice", "watched", lambda: revision[0], lambda: order.append("watched") or {"items": []}, reload=lambda: (tmp_path, "alice", lambda: revision[0]), watch=True)
+    _idle(cache)
+    order.clear()
+    key, item = _watched(cache)
+    started, release = threading.Event(), threading.Event()
+    cache.get(tmp_path, "blocker", "blocker", lambda: 1, lambda: started.set() or release.wait(5) and {"items": []})
+    try:
+        assert started.wait(5)
+        revision[0] = 2
+        cache._check_watched(key, item)
+        clock[0] += 90
+        cache._check_watched(key, item)
+        cache.get(tmp_path, "alice", "first", lambda: 1, lambda: order.append("first") or {"items": []})
+        clock[0] += 1
+        cache.get(tmp_path, "alice", "second", lambda: 1, lambda: order.append("second") or {"items": []})
+        clock[0] += 1
+        cache.get(tmp_path, "alice", "first", lambda: 1, lambda: order.append("first") or {"items": []})
+    finally:
+        release.set()
+    _idle(cache)
+    assert order == ["first", "second", "watched"]
