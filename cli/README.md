@@ -48,7 +48,7 @@ With auth on you need a token. You can create another one locally from the Cross
 cw --local auth token create --name cli
 ```
 
-Shown once. Saved to `/config/.cw_cli/cli.json` in the container, `~/.crosswatch/cli.json` outside it. Every command after that is authenticated.
+Shown once. Saved to `.cw_cli/cli.json` in the CrossWatch config folder (`/config/.cw_cli/cli.json` in the container), or in `CW_CLI_HOME` when that is set. Every command after that is authenticated.
 
 For scripts and CI, keep the token out of the output by writing it to a file:
 
@@ -565,7 +565,7 @@ cw(config)> exit
 cw> exit
 ```
 
-`?` shows what you can run here, `help <command>` gives the full help, `exit` or `end` or `..` steps back out. History goes to `~/.crosswatch/history`. Tab completion works where readline does.
+`?` shows what you can run here, `help <command>` gives the full help, `exit` or `end` or `..` steps back out. History goes to `history` in the same `.cw_cli` folder. Tab completion works where readline does.
 
 ## Exit codes
 

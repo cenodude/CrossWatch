@@ -125,7 +125,7 @@ def test_crosswatch_next_profile_uses_cw_prefix_and_label(monkeypatch) -> None:
     assert res == {"ok": True, "id": "CW-P01", "uid": PROVIDER_INSTANCE_UID}
     block = store["crosswatch"]["instances"]["CW-P01"]
     assert block["label"] == "Living Room"
-    assert block["root_dir"] == "/config/.cw_provider/profiles/CW-P01"
+    assert "root_dir" not in block
     assert store["provider_instance_ids"][PROVIDER_INSTANCE_UID] == {"provider": "CROSSWATCH", "instance": "CW-P01"}
 
 
@@ -1714,7 +1714,7 @@ def test_crosswatch_connect_creates_connection_config(monkeypatch) -> None:
     data = TestClient(app).post("/api/crosswatch/connect").json()
 
     assert data == {"ok": True, "instance": "default"}
-    assert store["crosswatch"]["root_dir"] == "/config/.cw_provider"
+    assert "root_dir" not in store["crosswatch"]
     assert store["crosswatch"]["connected"] is True
     assert store["crosswatch"]["retention_days"] == 30
     assert store["crosswatch"]["auto_snapshot"] is True
@@ -2617,7 +2617,7 @@ def test_insights_crosswatch_snapshots_include_profiles(tmp_path: Path, monkeypa
 
     profile_rows = {row["id"]: row for row in snapshots["_profiles"]}
     assert profile_rows["CW-P01"]["label"] == "CW-P01 - Desk"
-    assert profile_rows["CW-P01"]["root_dir"].replace("\\", "/").endswith("/cw_provider/profiles/CW-P01")
+    assert "root_dir" not in profile_rows["CW-P01"]
     assert snapshots["ratings"]["actual"] == "20260101T000000Z-ratings.json"
     assert snapshots["_by_profile"]["CW-P01"]["ratings"]["actual"] == "20260202T000000Z-ratings.json"
     assert snapshots["_by_profile"]["CW-P01"]["ratings"]["provider_instance"] == "CW-P01"

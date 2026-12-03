@@ -29,7 +29,7 @@ from cw_platform.provider_instances import (
     provider_display_key,
     sanitize_instance_label,
 )
-from cw_platform.config_base import CONFIG, state_dir, tracker_root as configured_tracker_root
+from cw_platform.config_base import CONFIG, state_dir
 from cw_platform.tracker_store import TrackerStore, tracker_context
 
 _SHADOW_CACHE_LOCK = threading.Lock()
@@ -2057,7 +2057,6 @@ def register_insights(app: FastAPI) -> None:
                     return f"{inst} - {label}" if label else inst
 
                 def _profile_snapshot_info(inst: str, block: dict[str, Any]) -> dict[str, Any]:
-                    root_dir = str(configured_tracker_root((block or {}).get("root_dir")))
                     selected: dict[str, str] = {
                         feat: str((block or {}).get(f"restore_{feat}") or "latest").strip() or "latest"
                         for feat in ("watchlist", "history", "ratings", "progress", "collection")
@@ -2104,7 +2103,6 @@ def register_insights(app: FastAPI) -> None:
                             "human": human,
                             "ts": iso_ts,
                             "has_snapshots": bool(arr),
-                            "root_dir": root_dir,
                             "provider_instance": inst,
                         }
                     return profile_info
@@ -2118,8 +2116,7 @@ def register_insights(app: FastAPI) -> None:
                     block = get_provider_block(cfg, "crosswatch", norm)
                     if not block and norm != "default":
                         continue
-                    root_dir = str(configured_tracker_root((block or {}).get("root_dir")))
-                    profiles.append({"id": norm, "label": _label(norm, block), "root_dir": root_dir})
+                    profiles.append({"id": norm, "label": _label(norm, block)})
                     by_profile[norm] = _profile_snapshot_info(norm, block)
 
                 info["_profiles"] = profiles

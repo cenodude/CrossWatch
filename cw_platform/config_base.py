@@ -806,8 +806,7 @@ DEFAULT_CFG: dict[str, Any] = {
 
     "crosswatch": {
         "connected":        True,                       # Fresh installs enable the local tracker by default
-        "root_dir":         "/config/.cw_provider",     # Root folder for local provider state
-        "enabled":          True,                       # Enable/disable CrossWatch as sync provider
+        "enabled":          True,                      # Enable/disable CrossWatch as sync provider
         "retention_days":   30,                         # Snapshot retention in days; 0 = keep forever
         "auto_snapshot":    True,                       # Take snapshot before mutating main JSONs
         "max_snapshots":    14,                         # Max snapshots per feature; 0 = unlimited
@@ -1578,6 +1577,30 @@ def _normalize_tracker_snapshot_defaults(cfg: dict[str, Any]) -> None:
             if block is base or "max_snapshots" in block or str(count) != str(base_count):
                 block["max_snapshots"] = count
             block[marker] = True
+
+
+def _normalize_tracker_roots(cfg: dict[str, Any]) -> None:
+    from cw_platform.provider_instances import _safe_profile_dir_name
+
+    def clean(value: Any) -> str:
+        return str(value or "").strip().replace("\\", "/").rstrip("/")
+
+    for key in ("crosswatch", "CrossWatch"):
+        base = cfg.get(key)
+        if not isinstance(base, dict):
+            continue
+        if clean(base.get("root_dir")) == LEGACY_TRACKER_ROOT:
+            base.pop("root_dir", None)
+        instances = base.get("instances")
+        if not isinstance(instances, dict):
+            continue
+        for inst, block in instances.items():
+            if not isinstance(block, dict) or "root_dir" not in block:
+                continue
+            name = _safe_profile_dir_name(inst)
+            default = tracker_root(base.get("root_dir")) / "profiles" / name
+            if clean(block.get("root_dir")) == f"{LEGACY_TRACKER_ROOT}/profiles/{name}" and tracker_root(block.get("root_dir")) == default:
+                block.pop("root_dir", None)
 
 
 def apply_migration_overrides(cfg: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
@@ -3131,6 +3154,7 @@ def load_config() -> dict[str, Any]:
     except Exception:
         pass
     cleanup_obsolete_config_keys(cfg)
+    _normalize_tracker_roots(cfg)
     _normalize_tmdb_sync(cfg)
     _normalize_trakt(cfg)
     _normalize_simkl(cfg)

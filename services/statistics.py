@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import difflib
-import os
 import re
 import threading
 import time
@@ -16,11 +15,7 @@ from typing import Any
 from cw_platform.local_db import statistics as sqlite_statistics
 from cw_platform.local_db.legacy_files import STATISTICS_JSON, legacy_path
 
-try:
-    from cw_platform.config_base import CONFIG as _CONFIG_DIR  # type: ignore
-    CONFIG = Path(_CONFIG_DIR)
-except Exception:
-    CONFIG = Path(os.getenv("CW_CONFIG_DIR", "/config")).resolve()
+from cw_platform.config_base import CONFIG
 
 REPORT_DIR = CONFIG / "sync_reports"
 

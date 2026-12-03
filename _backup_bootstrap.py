@@ -53,7 +53,9 @@ def _encrypt_safety(base: Path, safety: Path) -> Path:
 
 
 def apply_pending(config: Path | None = None) -> None:
-    base = (config or Path(os.getenv("CONFIG_BASE") or ("/config" if Path("/app").exists() else Path(__file__).resolve().parent))).resolve()
+    from cw_platform.config_base import CONFIG_BASE
+
+    base = (config or CONFIG_BASE()).resolve()
     private = base / ".cw_backups"
     marker = private / "pending.json"
     if not marker.is_file():
