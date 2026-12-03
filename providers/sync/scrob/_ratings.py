@@ -255,10 +255,16 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
         if ok_status(resp):
             confirmed.append(key)
             continue
-        ok = False
+        code = int(resp.status_code)
+        error = error_of(resp)
         unresolved_keys.append(key)
-        unresolved.append({"key": key, "status": f"http:{int(resp.status_code)}", "reason": f"http:{int(resp.status_code)}", "item": id_minimal(item), "error": error_of(resp)})
-        _warn(FEATURE, "rating_add_failed", key=key, status=int(resp.status_code), error=error_of(resp))
+        if code == 400 and payload.get("media_type") == MEDIA_TYPE_EPISODE and "cannot create media row" in error.lower():
+            unresolved.append({"key": key, "status": "scrob_episode_not_in_library", "reason": "scrob_episode_not_in_library", "item": id_minimal(item), "error": error})
+            _dbg(FEATURE, "episode_not_in_library", key=key)
+            continue
+        ok = False
+        unresolved.append({"key": key, "status": f"http:{code}", "reason": f"http:{code}", "item": id_minimal(item), "error": error})
+        _warn(FEATURE, "rating_add_failed", key=key, status=code, error=error)
 
     _dbg(FEATURE, "write_prepare", action="add", items=planned, skipped=len(unresolved_keys))
     _info(FEATURE, "write_done", action="add", confirmed=len(confirmed), unresolved=len(unresolved_keys), dry_run=bool(dry_run))
