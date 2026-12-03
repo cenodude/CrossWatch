@@ -868,6 +868,7 @@
     "refresh": {
       "savedData": "Aktualisieren nicht möglich · gespeicherte Daten",
       "lastChecked": "Zuletzt geprüft {{age}}",
+      "savedUpdating": "Gespeicherte Daten von {{age}} · wird aktualisiert",
       "checking": "Suche nach Aktualisierungen",
       "providersChecked": "Anbieter zuletzt geprüft: {{time}}",
       "savedChecked": "Gespeicherte Daten zuletzt geprüft: {{time}}",

@@ -868,6 +868,7 @@
     "refresh": {
       "savedData": "无法刷新 · 显示已保存的数据",
       "lastChecked": "上次检查 {{age}}",
+      "savedUpdating": "显示 {{age}} 保存的数据 · 正在刷新",
       "checking": "正在检查更新",
       "providersChecked": "服务上次检查：{{time}}",
       "savedChecked": "已保存数据上次检查：{{time}}",

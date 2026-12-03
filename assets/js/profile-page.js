@@ -84,6 +84,7 @@
 
   const hubSide = () => (accountPage ? null : window.CW?.HubSide || null);
   const HUB_REFRESH_MS = 5 * 60 * 1000;
+  const HUB_OLD_DATA_MS = 6 * 60 * 60 * 1000;
   const hubSources = new Map();
   let hubRefreshing = false;
   let hubForced = false;
@@ -179,7 +180,8 @@
     const freshness = $("#profile-hub-freshness");
     const minutes = checked ? Math.floor(Math.max(0, Date.now() - checked) / 60000) : 0;
     const age = minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : minutes < 1440 ? `${Math.floor(minutes / 60)}h ago` : `${Math.floor(minutes / 1440)}d ago`;
-    freshness.textContent = checked ? T("profile.refresh.lastChecked", { age }) : busy ? T("profile.refresh.checking") : T("profile.hero.notChecked");
+    const oldData = busy && checked && Date.now() - checked >= HUB_OLD_DATA_MS;
+    freshness.textContent = oldData ? T("profile.refresh.savedUpdating", { age }) : checked ? T("profile.refresh.lastChecked", { age }) : busy ? T("profile.refresh.checking") : T("profile.hero.notChecked");
     freshness.title = checked ? T(tab === "playback" ? "profile.refresh.providersChecked" : "profile.refresh.savedChecked", { time: new Date(checked).toLocaleString((window.CW?.I18n || window.__cwI18n)?.locale) }) : "";
     freshness.dataset.stale = String(!!checked && Date.now() - checked >= HUB_REFRESH_MS);
     const button = $("#profile-hub-refresh");

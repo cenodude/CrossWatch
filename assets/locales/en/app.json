@@ -868,6 +868,7 @@
     "refresh": {
       "savedData": "Couldn’t refresh · showing saved data",
       "lastChecked": "Last checked {{age}}",
+      "savedUpdating": "Showing data saved {{age}} · updating",
       "checking": "Checking for updates",
       "providersChecked": "Providers last checked: {{time}}",
       "savedChecked": "Saved data last checked: {{time}}",
