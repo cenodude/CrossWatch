@@ -117,6 +117,16 @@ def test_catalog_values_are_plain_text() -> None:
             assert "&amp;" not in text and "&lt;" not in text, f"{code}:{key}"
 
 
+def test_catalog_values_have_no_literal_newline_escapes() -> None:
+    english = i18n.messages("en")
+    for code in _codes():
+        if code == "en":
+            continue
+        for key, text in i18n.messages(code).items():
+            if "\\n" in text:
+                assert "\\n" in english.get(key, ""), f"{code}:{key}"
+
+
 def test_every_key_used_in_source_exists() -> None:
     english = i18n.messages("en")
     missing: dict[str, str] = {}

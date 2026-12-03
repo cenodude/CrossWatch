@@ -1833,8 +1833,8 @@
     "detailsFailed": "無法載入詳細資料（{{error}}）。",
     "twoWayLower": "雙向",
     "oneWayLower": "單向",
-    "confirmReviewAll_one": "要將 {{count}} 部需要注意的作品標記為已審查嗎？\\n\\n只會標記符合目前篩選條件的失敗目的地。",
-    "confirmReviewAll_other": "要將 {{count}} 部需要注意的作品標記為已審查嗎？\\n\\n只會標記符合目前篩選條件的失敗目的地。",
+    "confirmReviewAll_one": "要將 {{count}} 部需要注意的作品標記為已審查嗎？\n\n只會標記符合目前篩選條件的失敗目的地。",
+    "confirmReviewAll_other": "要將 {{count}} 部需要注意的作品標記為已審查嗎？\n\n只會標記符合目前篩選條件的失敗目的地。",
     "titlesReviewed_one": "已將 {{count}} 部作品標記為已審查。",
     "titlesReviewed_other": "已將 {{count}} 部作品標記為已審查。",
     "kinds": {
@@ -1844,7 +1844,7 @@
       "scrobble": "播放紀錄回報",
       "sync": "同步"
     },
-    "confirmClear": "要從封存中刪除所有{{kind}}事件嗎？\\n\\n這會清除{{kind}}活動紀錄。\\n此操作無法復原。",
+    "confirmClear": "要從封存中刪除所有{{kind}}事件嗎？\n\n這會清除{{kind}}活動紀錄。\n此操作無法復原。",
     "archiveCleared_one": "封存已清除（剩餘 {{count}} 個）。",
     "archiveCleared_other": "封存已清除（剩餘 {{count}} 個）。",
     "clearFailedDetail": "清除失敗：{{error}}",

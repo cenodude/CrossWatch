@@ -857,7 +857,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     if (_cwSnapModal?.parentNode) return _cwSnapModal;
     const modal = d.createElement("div");
     modal.className = "cw-snap-picker cw-snap-hidden";
-    modal.innerHTML = '<div class="cw-snap-dialog" role="dialog" aria-modal="true" aria-labelledby="cw-snap-title"><div class="cw-snap-head"><div class="cw-snap-title-wrap"><div class="cw-snap-kicker">' + TH("dashboard.insights.snap.kicker") + '</div><div class="cw-snap-title" id="cw-snap-title">' + TH("dashboard.insights.snap.titleFor") + '<span class="hl"></span></div></div><button class="snap-icon-close" type="button" aria-label="' + TH("dashboard.insights.snap.close") + '">×</button></div><div class="cw-snap-body"></div><div class="cw-snap-foot"><button class="snap-close" type="button">' + TH("common.actions.cancel") + '</button></div></div>';
+    modal.innerHTML = '<div class="cw-snap-dialog" role="dialog" aria-modal="true" aria-labelledby="cw-snap-title"><div class="cw-snap-head"><div class="cw-snap-title-wrap"><div class="cw-snap-kicker">' + TH("dashboard.insights.snap.kicker") + '</div><div class="cw-snap-title" id="cw-snap-title">' + TH("dashboard.insights.snap.titleFor") + ' <span class="hl"></span></div></div><button class="snap-icon-close" type="button" aria-label="' + TH("dashboard.insights.snap.close") + '">×</button></div><div class="cw-snap-body"></div><div class="cw-snap-foot"><button class="snap-close" type="button">' + TH("common.actions.cancel") + '</button></div></div>';
     modal.addEventListener("click", async ev => {
       const close = ev.target.closest(".snap-close,.snap-icon-close");
       if (close) closeCrosswatchSnapshotPicker();

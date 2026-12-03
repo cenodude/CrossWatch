@@ -329,7 +329,7 @@
       "importExportFailed": "Import / Export failed to load. Refresh the page and try again.",
       "logsFailed": "Logs failed to load. Refresh the page and try again.",
       "compareLoading": "Loading Capture Compare...",
-      "compareFailed": "Capture Compare failed to load. ",
+      "compareFailed": "Capture Compare failed to load.",
       "backToCaptures": "Back to Captures",
       "eventsLoading": "Loading events…",
       "eventsFailed": "Events failed to load. Refresh the page and try again.",
@@ -398,7 +398,7 @@
       "features": "Insights features",
       "snap": {
         "kicker": "Snapshot selector",
-        "titleFor": "Select snapshot for ",
+        "titleFor": "Select snapshot for",
         "close": "Close snapshot selector",
         "setFailed": "Failed to set snapshot. Check server logs.",
         "instance": "Instance",

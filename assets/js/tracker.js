@@ -3481,7 +3481,7 @@
     const first = change.items?.[0];
     const sub = first?.row ? episodeLabel(first.row) || first.row.year || "" : "";
     const name = first?.row ? `${cardTitle(first.row)}${sub ? ` (${sub})` : ""}` : "a record";
-    const others = change.count > 1 ? T("tracker.changes.andOthers", { others: plural(change.count - 1, "other", "others") }) : "";
+    const others = change.count > 1 ? ` ${T("tracker.changes.andOthers", { others: plural(change.count - 1, "other", "others") })}` : "";
     if (change.action === "note") {
       if (change.feature === "status_control") return T("tracker.changes.autoPref", { name, others });
       if (!first?.before || !first.after) {
@@ -3632,7 +3632,7 @@
         <label class="trk-check trk-imp-dropped"><input type="checkbox" class="cw-checkbox" data-trk-imp="review"${imp.review ? " checked" : ""}><span>${TH("tracker.import.review")}</span></label>
         <p class="trk-note">${imp.review ? T("tracker.import.reviewHint") : T("tracker.import.backgroundHint")}</p>
         ${imp.busy ? `<p class="trk-effect is-danger">${icon("sync")}<span>${TH("tracker.import.syncRunning")}</span></p>` : ""}
-        <p class="trk-note">${TH("tracker.import.haveFile")}<a href="${esc(fileLink)}" data-trk-sheet="close">${TH("tracker.import.importFile")}</a></p>`;
+        <p class="trk-note">${TH("tracker.import.haveFile")} <a href="${esc(fileLink)}" data-trk-sheet="close">${TH("tracker.import.importFile")}</a></p>`;
     }
     const ready = !imp.loading && imp.sources.length && imp.features.size && !imp.busy && imp.target;
     return `

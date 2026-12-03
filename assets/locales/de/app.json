@@ -329,7 +329,7 @@
       "importExportFailed": "Import / Export konnte nicht geladen werden. Lade die Seite neu und versuche es erneut.",
       "logsFailed": "Protokolle konnten nicht geladen werden. Lade die Seite neu und versuche es erneut.",
       "compareLoading": "Lade Erfassungsvergleich...",
-      "compareFailed": "Erfassungs-Vergleich konnte nicht geladen werden. ",
+      "compareFailed": "Erfassungs-Vergleich konnte nicht geladen werden.",
       "backToCaptures": "Zurück zu den Erfassungen",
       "eventsLoading": "Lade Ereignisse…",
       "eventsFailed": "Ereignisse konnten nicht geladen werden. Lade die Seite neu und versuche es erneut.",
@@ -398,7 +398,7 @@
       "features": "Statistik-Funktionen",
       "snap": {
         "kicker": "Snapshot-Auswahl",
-        "titleFor": "Snapshot wählen für ",
+        "titleFor": "Snapshot wählen für",
         "close": "Snapshot-Auswahl schließen",
         "setFailed": "Snapshot konnte nicht gesetzt werden. Prüfe die Server-Protokolle.",
         "instance": "Instanz",

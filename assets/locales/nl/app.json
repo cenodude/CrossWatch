@@ -1377,7 +1377,7 @@
       "whichAccounts": "Welke accounts horen bij {{name}}?",
       "belongsTo": "Hoort bij {{name}}",
       "neededBy": "Nodig voor {{names}}",
-      "adds": "Voegt toe:",
+      "adds": "Voegt toe",
       "whatRuns": "Wat draait er voor {{name}}?",
       "keepEmpty": "Leeg laten om te behouden",
       "atLeast": "Minstens {{count}} tekens",

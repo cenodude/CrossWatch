@@ -1416,7 +1416,7 @@
       "timeTaken": "Een weergave gebruikt die datum en tijd al. Kies een andere tijd; er is niets opgeslagen."
     },
     "changes": {
-      "andOthers": " en {{others}}",
+      "andOthers": "en {{others}}",
       "autoPref": "Automatische statusvoorkeur gewijzigd voor {{name}}{{others}}",
       "setStatus": "Status op {{status}} gezet voor {{name}}{{others}}",
       "moved": "Titeldetails verplaatst naar {{name}}{{others}}",

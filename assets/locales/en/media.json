@@ -959,7 +959,7 @@
       "reviewHint": "Choose which proposed additions and updates to import. No records change until you apply the review.",
       "backgroundHint": "Runs in the background with progress in the bell; large libraries can take a while.",
       "syncRunning": "A sync is running. Start the import when it has finished.",
-      "haveFile": "Have an export file instead? ",
+      "haveFile": "Have an export file instead?",
       "importFile": "Import a file",
       "subtitle": "Bring a connected service into a tracker"
     },
@@ -1416,7 +1416,7 @@
       "timeTaken": "A watch already uses that date and time. Choose another time; no changes were saved."
     },
     "changes": {
-      "andOthers": " and {{others}}",
+      "andOthers": "and {{others}}",
       "autoPref": "Changed automatic status preference for {{name}}{{others}}",
       "setStatus": "Set status to {{status}} for {{name}}{{others}}",
       "moved": "Moved title details to {{name}}{{others}}",
