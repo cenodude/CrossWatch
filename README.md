@@ -44,7 +44,7 @@ Set up multiple Watcher routes for your servers and users, and sync pairs betwee
     <img alt="Discord" src="https://img.shields.io/badge/Discord-Join%20chat-5865F2?style=for-the-badge&logo=discord&logoColor=white">
   </a>
   <a href="https://hosted.weblate.org/engage/crosswatch/" style="margin: 0 6px;">
-    <img alt="Translation status" src="https://hosted.weblate.org/widget/crosswatch/svg-badge.svg">
+    <img alt="Translation status" src="https://img.shields.io/weblate/progress/crosswatch?server=https%3A%2F%2Fhosted.weblate.org&style=for-the-badge&logo=weblate&logoColor=white&label=Translated">
   </a>
 </p>
 
