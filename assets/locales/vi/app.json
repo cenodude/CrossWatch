@@ -496,10 +496,10 @@
         "down": "ngừng"
       },
       "pairs": {
-        "noneAssigned": "Cặp đồng bộ\\nTrạng thái: chưa gán",
-        "noneConfigured": "Cặp đồng bộ\\nTrạng thái: chưa cấu hình\\nTạo một cặp đồng bộ để bật đồng bộ",
-        "disabled": "Cặp đồng bộ\\nTrạng thái: khả dụng nhưng đã tắt\\nĐã cấu hình: {{total}}\\nĐã bật: 0",
-        "active": "Cặp đồng bộ\\nTrạng thái: đang hoạt động\\nĐã bật: {{active}} / {{total}}"
+        "noneAssigned": "Cặp đồng bộ\nTrạng thái: chưa gán",
+        "noneConfigured": "Cặp đồng bộ\nTrạng thái: chưa cấu hình\nTạo một cặp đồng bộ để bật đồng bộ",
+        "disabled": "Cặp đồng bộ\nTrạng thái: khả dụng nhưng đã tắt\nĐã cấu hình: {{total}}\nĐã bật: 0",
+        "active": "Cặp đồng bộ\nTrạng thái: đang hoạt động\nĐã bật: {{active}} / {{total}}"
       },
       "nextRun": "Lần chạy tiếp theo {{time}}",
       "sched": {
@@ -522,8 +522,8 @@
       "webhookStreams_one": "Thông báo sự kiện • {{count}} luồng đang phát",
       "webhookStreams_other": "Thông báo sự kiện • {{count}} luồng đang phát",
       "webhookListening": "Thông báo sự kiện đang lắng nghe",
-      "healthChecking": "Tình trạng CrossWatch\\nTrạng thái: đang kiểm tra",
-      "healthUp": "Tình trạng CrossWatch\\nTrạng thái: hoạt động",
+      "healthChecking": "Tình trạng CrossWatch\nTrạng thái: đang kiểm tra",
+      "healthUp": "Tình trạng CrossWatch\nTrạng thái: hoạt động",
       "statusDown": "Trạng thái: ngừng",
       "response": "Phản hồi: {{status}}"
     },

@@ -496,10 +496,10 @@
         "down": "脱机"
       },
       "pairs": {
-        "noneAssigned": "同步配对\\n状态：未指派",
-        "noneConfigured": "同步配对\\n状态：未设置\\n创建同步配对以启用同步",
-        "disabled": "同步配对\\n状态：可用但已禁用\\n已设置：{{total}}\\n已启用：0",
-        "active": "同步配对\\n状态：使用中\\n已启用：{{active}} / {{total}}"
+        "noneAssigned": "同步配对\n状态：未指派",
+        "noneConfigured": "同步配对\n状态：未设置\n创建同步配对以启用同步",
+        "disabled": "同步配对\n状态：可用但已禁用\n已设置：{{total}}\n已启用：0",
+        "active": "同步配对\n状态：使用中\n已启用：{{active}} / {{total}}"
       },
       "nextRun": "下次运行 {{time}}",
       "sched": {
@@ -522,8 +522,8 @@
       "webhookStreams_one": "事件回调 • {{count}} 个使用中串流",
       "webhookStreams_other": "事件回调 • {{count}} 个使用中串流",
       "webhookListening": "事件回调监听中",
-      "healthChecking": "CrossWatch 健康状态\\n状态：检查中",
-      "healthUp": "CrossWatch 健康状态\\n状态：正常",
+      "healthChecking": "CrossWatch 健康状态\n状态：检查中",
+      "healthUp": "CrossWatch 健康状态\n状态：正常",
       "statusDown": "状态：脱机",
       "response": "响应：{{status}}"
     },

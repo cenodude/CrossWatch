@@ -496,10 +496,10 @@
         "down": "離線"
       },
       "pairs": {
-        "noneAssigned": "同步配對\\n狀態：未指派",
-        "noneConfigured": "同步配對\\n狀態：未設定\\n建立同步配對以啟用同步",
-        "disabled": "同步配對\\n狀態：可用但已停用\\n已設定：{{total}}\\n已啟用：0",
-        "active": "同步配對\\n狀態：使用中\\n已啟用：{{active}} / {{total}}"
+        "noneAssigned": "同步配對\n狀態：未指派",
+        "noneConfigured": "同步配對\n狀態：未設定\n建立同步配對以啟用同步",
+        "disabled": "同步配對\n狀態：可用但已停用\n已設定：{{total}}\n已啟用：0",
+        "active": "同步配對\n狀態：使用中\n已啟用：{{active}} / {{total}}"
       },
       "nextRun": "下次執行 {{time}}",
       "sched": {
@@ -522,8 +522,8 @@
       "webhookStreams_one": "事件回呼 • {{count}} 個使用中串流",
       "webhookStreams_other": "事件回呼 • {{count}} 個使用中串流",
       "webhookListening": "事件回呼監聽中",
-      "healthChecking": "CrossWatch 健康狀態\\n狀態：檢查中",
-      "healthUp": "CrossWatch 健康狀態\\n狀態：正常",
+      "healthChecking": "CrossWatch 健康狀態\n狀態：檢查中",
+      "healthUp": "CrossWatch 健康狀態\n狀態：正常",
       "statusDown": "狀態：離線",
       "response": "回應：{{status}}"
     },

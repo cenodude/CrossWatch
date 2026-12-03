@@ -959,7 +959,7 @@
       "reviewHint": "Wähle, welche vorgeschlagenen Ergänzungen und Aktualisierungen importiert werden. Nichts ändert sich, bis du die Prüfung anwendest.",
       "backgroundHint": "Läuft im Hintergrund mit Fortschritt in der Glocke; große Bibliotheken können eine Weile dauern.",
       "syncRunning": "Eine Synchronisierung läuft. Starte den Import, wenn sie fertig ist.",
-      "haveFile": "Hast du stattdessen eine Exportdatei? ",
+      "haveFile": "Hast du stattdessen eine Exportdatei?",
       "importFile": "Datei importieren",
       "subtitle": "Einen verbundenen Dienst in einen Tracker übernehmen"
     },
@@ -1416,7 +1416,7 @@
       "timeTaken": "Eine Wiedergabe nutzt dieses Datum und diese Uhrzeit bereits. Wähle eine andere Zeit; es wurde nichts gespeichert."
     },
     "changes": {
-      "andOthers": " und {{others}}",
+      "andOthers": "und {{others}}",
       "autoPref": "Einstellung zum automatischen Status für {{name}}{{others}} geändert",
       "setStatus": "Status auf {{status}} setzen für {{name}}{{others}}",
       "moved": "Titeldetails nach {{name}}{{others}} verschoben",

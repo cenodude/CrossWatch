@@ -81,7 +81,7 @@ export function retryLabel(row) {
   return row.retry_blocked ? T("analyzer.retryBlocked") : T("analyzer.pendingRetry");
 }
 export function nextStepText(row) {
-  const blocked = row.retry_blocked ? T("analyzer.blockedHint") : "";
+  const blocked = row.retry_blocked ? `${T("analyzer.blockedHint")} ` : "";
   if (array(row.episode_groups).length) return blocked + T("analyzer.nextGroup");
   if (array(row.watch_time_differences).length) return blocked + T("analyzer.nextTime");
   return blocked + T("analyzer.nextDefault");

@@ -1197,7 +1197,7 @@
         if (!isCurrentNavigation()) return;
         window.CaptureComparePage?.unmount?.();
         const root = byId("page-capture_compare");
-        if (root) root.innerHTML = '<div class="cw-page-load-error">' + TH("dashboard.pages.compareFailed") + '<a href="#snapshots">' + TH("dashboard.pages.backToCaptures") + '</a></div>';
+        if (root) root.innerHTML = '<div class="cw-page-load-error">' + TH("dashboard.pages.compareFailed") + ' <a href="#snapshots">' + TH("dashboard.pages.backToCaptures") + '</a></div>';
         console.error("Capture Compare failed to load", error);
       }
       return;
