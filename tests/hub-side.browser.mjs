@@ -277,13 +277,12 @@ test("filters sit on one row, split when they need more room and hide empty type
     if (await panel.locator(".cw-hub-filterpop").isHidden()) await panel.locator(".cw-hub-mobile-filter").click();
     return panel;
   };
-  const top = (panel, selector) => panel.locator(selector).first().evaluate(node => Math.round(node.getBoundingClientRect().bottom));
   for (const tab of ["history", "ratings", "watchlist", "playback", "collection"]) {
     const panel = await open(tab);
     const pop = panel.locator(".cw-hub-filterpop");
     assert.equal(await pop.evaluate(node => node.classList.contains("is-split")), false, tab);
-    assert.equal(await top(panel, ".cw-hub-filterpop .cw-icon-select-btn"), await top(panel, ".cw-hub-filteractions>.cw-btn"), tab);
-    assert.equal(await pop.getByRole("button", {name:/^Clear/}).count(), 1, tab);
+    assert.equal(await pop.getByRole("button", {name:/^Clear/}).count(), 0, tab);
+    assert.equal(await panel.locator(".cw-hub-filterfoot .cw-hub-filteractions>.cw-btn").count(), 1, tab);
     assert.equal(await pop.locator(".cw-hub-records-chips strong").evaluateAll(nodes => nodes.some(node => node.textContent.trim() === "0")), false, tab);
   }
   await page.setViewportSize({width:1330, height:900});
@@ -317,6 +316,8 @@ test("the scores have their own row outside the filters and still show as an act
   await scores.locator('[data-timeline-rating="8"]').click();
   await filtered;
   await panel.locator(".cw-hub-filterfoot").getByText("8/10").waitFor();
+  const middle = selector => panel.locator(selector).first().evaluate(node => { const box = node.getBoundingClientRect(); return box.top + box.height / 2; });
+  assert.ok(Math.abs(await middle(".cw-hub-filterfoot .cw-hub-mobile-active>button") - await middle(".cw-hub-filterfoot .cw-hub-filteractions>.cw-btn")) <= 2);
   await toggle.click();
   assert.equal(await scores.isVisible(), false);
   await panel.locator(".cw-hub-filterfoot").getByText("8/10").waitFor();

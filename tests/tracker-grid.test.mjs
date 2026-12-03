@@ -163,9 +163,13 @@ for (const [name,row,plays,expected] of [
 
 test("logging from an episode card preserves its season and episode", () => {
   let prefill;
-  const context=vm.createContext({state:{title:{watchlist:[]},progress:{42:{next:{season:3,episode:1}}}},headItem:()=>({type:"show",ids:{tmdb:42},title:"Show"}),openLog:value=>{prefill=value;}});
-  const code=source.slice(source.indexOf("  function logFromTitle("),source.indexOf("  async function loadSeasons("));
+  const context=vm.createContext({state:{title:{watchlist:[]},progress:{42:{next:{season:3,episode:1}}}},titleItem:()=>({type:"show",tmdb:"42",title:"Show"}),trackerQuickAdd:value=>{prefill=value;}});
+  const code=source.slice(source.indexOf("  function logFromTitle("),source.indexOf("  async function quickLog("));
   vm.runInContext(code+"logFromTitle({season:2,episode:7})",context);
   assert.equal(prefill.season,2);
   assert.equal(prefill.episode,7);
+  assert.equal(prefill.quick,"watch");
+  vm.runInContext("logFromTitle()",context);
+  assert.equal(prefill.season,3);
+  assert.equal(prefill.episode,1);
 });

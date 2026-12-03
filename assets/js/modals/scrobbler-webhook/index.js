@@ -965,6 +965,7 @@ async function regenerate(btn) {
 export async function mount(shell, incoming = {}) {
   detachHandlers();
   root = shell;
+  shell?.closest?.(".cx-modal-shell")?.classList.add("cx-shell-scrm");
   props = incoming;
   saving = false;
   destructive = "";

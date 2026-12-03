@@ -275,35 +275,56 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
   }
 
   const ease = t => t < .5 ? 2 * t * t : -1 + (4 - 2 * t) * t;
-  function fitProviderNumber(el) {
-    const tile = el?.closest?.("#stat-providers .tile");
-    if (!tile) return;
-    el.style.setProperty("--ins-font-scale", "1");
-    const tw = tile.getBoundingClientRect().width, nw = el.getBoundingClientRect().width;
-    if (tw && nw) el.style.setProperty("--ins-font-scale", String(Math.min(1, tw * .78 / nw).toFixed(3)));
+  function fitProviderNumbers(els) {
+    const items = els.map(el => ({ el, tile: el.closest?.("#stat-providers .tile") })).filter(item => item.tile);
+    items.forEach(item => item.el.style.setProperty("--ins-font-scale", "1"));
+    items.forEach(item => { item.tw = item.tile.getBoundingClientRect().width; item.nw = item.el.getBoundingClientRect().width; });
+    items.forEach(item => { if (item.tw && item.nw) item.el.style.setProperty("--ins-font-scale", String(Math.min(1, item.tw * .78 / item.nw).toFixed(3))); });
   }
-  function fitProviderMSE(el) {
-    const tile = el?.closest?.("#stat-providers .tile");
-    if (!tile) return;
-    el.style.setProperty("--ins-mse-scale", "1");
-    const digits = [...el.querySelectorAll(".mse-chip .v")].map(n => String(n.textContent || "").trim().length).filter(Boolean);
-    const maxDigits = digits.length ? Math.max(...digits) : 0, totalDigits = digits.reduce((a, n) => a + n, 0);
-    el.classList.remove("is-wrap");
-    const row = el.querySelector(".mse-row") || el;
-    const tw = tile.getBoundingClientRect().width;
-    let mw = row.scrollWidth || row.getBoundingClientRect().width;
-    if (!tw || !mw) return;
-    if (digits.length > 2 && mw > tw - 8) {
-      el.classList.add("is-wrap");
-      mw = row.scrollWidth || row.getBoundingClientRect().width;
+  function fitProviderMSEs(els) {
+    const width = node => node.scrollWidth || node.getBoundingClientRect().width;
+    const items = els.map(el => ({ el, tile: el.closest?.("#stat-providers .tile") })).filter(item => item.tile);
+    for (const item of items) {
+      item.el.style.setProperty("--ins-mse-scale", "1");
+      item.digits = [...item.el.querySelectorAll(".mse-chip .v")].map(n => String(n.textContent || "").trim().length).filter(Boolean);
+      item.el.classList.remove("is-wrap");
+      item.row = item.el.querySelector(".mse-row") || item.el;
     }
-    let minScale = .84;
-    if (el.classList.contains("is-wrap")) minScale = .96;
-    else if (maxDigits <= 1 && totalDigits <= 3) minScale = .97;
-    else if (maxDigits <= 2 && totalDigits <= 5) minScale = .93;
-    else if (maxDigits <= 3 && totalDigits <= 8) minScale = .89;
-    el.style.setProperty("--ins-mse-scale", String(Math.max(minScale, Math.min(1, (tw - 10) / mw)).toFixed(3)));
+    for (const item of items) {
+      item.tw = item.tile.getBoundingClientRect().width;
+      item.mw = width(item.row);
+      item.ok = !!(item.tw && item.mw);
+    }
+    const wrapped = items.filter(item => item.ok && item.digits.length > 2 && item.mw > item.tw - 8);
+    wrapped.forEach(item => item.el.classList.add("is-wrap"));
+    wrapped.forEach(item => { item.mw = width(item.row); });
+    for (const item of items) {
+      if (!item.ok) continue;
+      const maxDigits = item.digits.length ? Math.max(...item.digits) : 0, totalDigits = item.digits.reduce((a, n) => a + n, 0);
+      let minScale = .84;
+      if (item.el.classList.contains("is-wrap")) minScale = .96;
+      else if (maxDigits <= 1 && totalDigits <= 3) minScale = .97;
+      else if (maxDigits <= 2 && totalDigits <= 5) minScale = .93;
+      else if (maxDigits <= 3 && totalDigits <= 8) minScale = .89;
+      item.el.style.setProperty("--ins-mse-scale", String(Math.max(minScale, Math.min(1, (item.tw - 10) / item.mw)).toFixed(3)));
+    }
   }
+  const pendingFits = { numbers: new Set(), mse: new Set(), frame: 0 };
+  function flushFits() {
+    pendingFits.frame = 0;
+    const numbers = [...pendingFits.numbers].filter(el => el.isConnected), mse = [...pendingFits.mse].filter(el => el.isConnected);
+    pendingFits.numbers.clear();
+    pendingFits.mse.clear();
+    fitProviderNumbers(numbers);
+    fitProviderMSEs(mse);
+  }
+  function queueFit(kind, el) {
+    if (!el) return;
+    pendingFits[kind].add(el);
+    if (!pendingFits.frame) pendingFits.frame = requestAnimationFrame(flushFits);
+  }
+  const fitProviderNumber = el => queueFit("numbers", el);
+  const fitProviderMSE = el => queueFit("mse", el);
   function animateNumber(el, to, duration = 650, animate = true) {
     if (!el) return;
     const revision = _scopeRevision;

@@ -6671,7 +6671,6 @@
           trigger.setAttribute("aria-expanded", "false");
           (panel.querySelector(".cw-hub-records-search") || toolbar).append(trigger);
           moveInto([".cw-hub-field-type", ".cw-hub-records-controls", ".cw-hub-records-filters"], pop);
-          pop.append(popActions);
           if (scores) {
             const marker = document.createTextNode("");
             scores.before(marker);
@@ -6679,6 +6678,7 @@
             tools.after(scores);
           }
           foot.prepend(chips);
+          foot.append(popActions);
           tools.append(foot);
         }
         const filters = holder().querySelector(".cw-play-filterpanel");

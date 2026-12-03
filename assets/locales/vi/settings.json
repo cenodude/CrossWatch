@@ -440,6 +440,7 @@
     "saveFab": "LƯU",
     "saved": "Đã lưu cài đặt",
     "saveFailed": "Lưu thất bại",
+    "notLoaded": "Cài đặt vẫn đang tải. Vui lòng đợi một chút rồi lưu lại.",
     "anime": {
       "state": {
         "updating": "Đang cập nhật",
@@ -527,7 +528,8 @@
         "backgrounds": "Ảnh nền",
         "backgroundSource": "Nguồn ảnh nền",
         "connectFirst": "Hãy kết nối fanart.tv trước.",
-        "modesNote": "Ưu tiên fanart.tv dùng ảnh fanart.tv và dự phòng bằng TMDb. Ưu tiên TMDb chỉ dùng fanart.tv khi TMDb không có gì, chủ yếu giúp ích cho biểu trưng. Biểu trưng và ảnh nền hiển thị trong chi tiết nội dung, thẻ Đang phát, Trung tâm nội dung, tiện ích bảng điều khiển và trình theo dõi. Áp phích luôn lấy từ TMDb. Hãy tải lại các trang đang mở để thấy thay đổi.",
+        "compress": "Nén hình ảnh",
+        "compressHint": "Lưu hình ảnh fanart.tv thành tệp WebP nhỏ hơn. Bản gốc vẫn nằm trong bộ nhớ đệm, nên tắt tùy chọn này không cần tải lại.",
         "saveFailed": "Lưu cài đặt fanart.tv thất bại.",
         "tmdbFirstShort": "Hãy kết nối TMDb Siêu dữ liệu trước.",
         "checkFailed": "Kiểm tra khóa fanart.tv thất bại.",
@@ -2096,6 +2098,7 @@
       "previousPage": "Trang trước",
       "nextPage": "Trang sau",
       "closeReport": "Đóng báo cáo",
+      "exit": "Thoát",
       "closeReview": "Đóng phần xem lại",
       "importCompleted": "Nhập hoàn tất",
       "syncCompleted": "Đồng bộ hoàn tất",
@@ -2975,7 +2978,7 @@
       "title": "Lập lịch nâng cao",
       "intro": "Thiết lập bước theo giờ, bản chụp và trình kích hoạt sự kiện. Kế hoạch này có thể chạy song song với lịch tiêu chuẩn.",
       "use": "Dùng kế hoạch nâng cao",
-      "ready": "Kế hoạch nâng cao đã sẵn sàng",
+      "notSetUp": "Chưa thiết lập",
       "timePlan": "Kế hoạch thời gian",
       "timePlanHint": "Dùng các bước theo giờ cho lịch nâng cao hiện tại. Chỉ có thể chọn các cặp đồng bộ đã bật.",
       "addStep": "Thêm bước",
@@ -3909,7 +3912,7 @@
       "advanced": "Nâng cao"
     },
     "title": "Bảo trì",
-    "breadcrumb": "Đường dẫn điều hướng",
+    "kicker": "CHĂM SÓC HỆ THỐNG",
     "subtitle": "Sửa các sự cố thường gặp và quản lý dữ liệu cục bộ.",
     "noRuns": "Chưa có lần bảo trì nào",
     "sectionsLabel": "Các phần bảo trì",

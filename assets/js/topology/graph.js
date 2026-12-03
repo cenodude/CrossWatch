@@ -194,12 +194,10 @@ export function renderGraph(graph, finding = null, compact = false) {
   const cards = graph.nodes.map(node => {
     const pos = positions.get(node.id), meta = window.CW?.ProviderMeta;
     const logo = meta?.logoPath?.(node.provider);
-    const tone = meta?.tone?.(node.provider)?.solid || "#7c5cff";
     const label = providerName(node), detail = instanceName(node);
     const cls = selectedNodes.has(node.id) ? "is-selected" : finding ? "is-muted" : "";
     return `<g class="topology-node ${cls}" transform="translate(${pos.x - 90},${pos.y - 34})">
       <title>${esc(nodeName(node))}</title><rect class="topology-node-surface" width="180" height="68" rx="13"/>
-      <rect class="topology-node-brand" x="1" y="14" width="3" height="40" rx="1.5" fill="${esc(tone)}"/>
       <rect class="topology-node-icon-bg" x="13" y="17" width="34" height="34" rx="9"/>
       ${logo ? `<image href="${esc(logo)}" x="19" y="23" width="22" height="22"/>` : `<text x="30" y="39" text-anchor="middle">${esc(label.slice(0, 2))}</text>`}
       <text class="topology-node-label" x="58" y="29">${esc(label.length > 16 ? label.slice(0, 15) + "…" : label)}</text>

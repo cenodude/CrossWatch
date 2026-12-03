@@ -440,6 +440,7 @@
     "saveFab": "SPEICHERN",
     "saved": "Einstellungen gespeichert",
     "saveFailed": "Speichern fehlgeschlagen",
+    "notLoaded": "Die Einstellungen werden noch geladen. Warte kurz und speichere dann erneut.",
     "anime": {
       "state": {
         "updating": "Aktualisiere",
@@ -527,7 +528,8 @@
         "backgrounds": "Hintergründe",
         "backgroundSource": "Quelle für Hintergründe",
         "connectFirst": "Verbinde zuerst fanart.tv.",
-        "modesNote": "«fanart.tv zuerst» nutzt Bilder von fanart.tv und greift sonst auf TMDb zurück. «TMDb zuerst» nutzt fanart.tv nur, wenn TMDb nichts hat – das hilft vor allem bei Logos. Logos und Hintergründe erscheinen in den Mediendetails, der Karte «Läuft gerade», im Medien-Hub, in den Widgets und im Tracker. Poster kommen immer von TMDb. Lade offene Seiten neu, um eine Änderung zu sehen.",
+        "compress": "Bilder komprimieren",
+        "compressHint": "Speichert fanart.tv-Bilder als kleinere WebP-Dateien. Die Originale bleiben im Cache, daher sind beim Ausschalten keine neuen Downloads nötig.",
         "saveFailed": "Speichern der fanart.tv-Einstellungen fehlgeschlagen.",
         "tmdbFirstShort": "Verbinde zuerst TMDb-Metadaten.",
         "checkFailed": "Prüfung des fanart.tv-Schlüssels fehlgeschlagen.",
@@ -2096,6 +2098,7 @@
       "previousPage": "Vorherige Seite",
       "nextPage": "Nächste Seite",
       "closeReport": "Bericht schließen",
+      "exit": "Beenden",
       "closeReview": "Prüfung schließen",
       "importCompleted": "Import abgeschlossen",
       "syncCompleted": "Abgleich abgeschlossen",
@@ -2975,7 +2978,7 @@
       "title": "Erweiterter Zeitplaner",
       "intro": "Richte zeitgesteuerte Schritte, Captures und Ereignis-Auslöser ein. Dieser Plan kann neben dem Standard-Zeitplan laufen.",
       "use": "Erweiterten Plan verwenden",
-      "ready": "Erweiterter Plan bereit",
+      "notSetUp": "Nicht eingerichtet",
       "timePlan": "Zeitplan",
       "timePlanHint": "Zeitgesteuerte Schritte für den aktuellen erweiterten Zeitplan verwenden. Nur aktive Sync-Paare sind wählbar.",
       "addStep": "Schritt hinzufügen",
@@ -3909,7 +3912,7 @@
       "advanced": "Erweitert"
     },
     "title": "Wartung",
-    "breadcrumb": "Brotkrümel",
+    "kicker": "SYSTEMPFLEGE",
     "subtitle": "Häufige Probleme beheben und lokale Daten verwalten.",
     "noRuns": "Noch keine Wartungsläufe aufgezeichnet",
     "sectionsLabel": "Wartungsbereiche",

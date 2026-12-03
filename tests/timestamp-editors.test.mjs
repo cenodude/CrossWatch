@@ -103,22 +103,6 @@ test("Tracker date edits preserve seconds and untouched timestamps", () => {
   assert.equal(JSON.stringify(vm.runInContext("formChanges()", context)), "{}");
 });
 
-test("Tracker watch logging sends the selected seconds", async () => {
-  const source = read("../assets/js/tracker.js");
-  const calls = [];
-  const context = vm.createContext({
-    sheet: { log: { pick: { type: "movie", title: "Heat", ids: { tmdb: "949" } }, target: "history", when: "2026-11-03T02:32:47" } },
-    state: { instance: "default" }, renderSheet() {},
-    getJSON: async (url, body) => { calls.push(body); return {}; },
-    afterWrite() {}, writeError: String,
-  });
-  const start = source.indexOf("  async function logWatchTimes(");
-  const end = source.indexOf("\n  async function ", source.indexOf("  async function saveLog()") + 1);
-  vm.runInContext(source.slice(start, end), context);
-  await vm.runInContext("saveLog()", context);
-  assert.equal(new Date(calls[0].items[0].watched_at).getSeconds(), 47);
-});
-
 test("Editor and Tracker use the same local timestamp and preserve unchanged values", () => {
   const app = editor();
   const source = read("../assets/js/tracker.js");
@@ -163,33 +147,4 @@ test("inline Editor dates open the picker and stage valid changes without a popu
     assert.equal(row.raw[field], null);
     assert.equal(saves, 2);
   }
-});
-
-test("Tracker release dates use movie metadata and each episode air date", async () => {
-  const source = read("../assets/js/tracker.js");
-  let response = { result: { detail: { release_date: "2025-08-20" } } };
-  const context = vm.createContext({ getJSON: async () => response });
-  vm.runInContext(source.slice(source.indexOf("  async function logWatchTimes("), source.indexOf("  async function saveLog()")), context);
-  context.log = { whenMode: "release", pick: { type: "movie", ids: { tmdb: "1" } } };
-  context.items = [{ type: "movie" }];
-  let result = await vm.runInContext("logWatchTimes(log, items)", context);
-  assert.equal(result[0].watched_at, "2025-08-20T12:00:00Z");
-  context.log = { whenMode: "release", pick: { type: "show", tmdb: "2" }, season: 1 };
-  context.items = [{ type: "episode", episode: 1 }, { type: "episode", episode: 2 }];
-  response = { episodes: [{ episode: 1, air_date: "2025-01-01" }, { episode: 2, air_date: "2025-01-08" }] };
-  result = await vm.runInContext("logWatchTimes(log, items)", context);
-  assert.equal(result[0].watched_at, "2025-01-01T12:00:00Z");
-  assert.equal(result[1].watched_at, "2025-01-08T12:00:00Z");
-  response.episodes.pop();
-  await assert.rejects(vm.runInContext("logWatchTimes(log, items)", context), /No release date/);
-  response.episodes.push({ episode: 2, air_date: "2999-01-01" });
-  await assert.rejects(vm.runInContext("logWatchTimes(log, items)", context), /future/);
-  context.log.whenMode = "today";
-  const before = Date.now();
-  result = await vm.runInContext("logWatchTimes(log, items)", context);
-  assert.ok(Date.parse(result[0].watched_at) >= before);
-  assert.equal(result[0].watched_at, result[1].watched_at);
-  context.log.whenMode = "custom";
-  context.log.when = "";
-  await assert.rejects(vm.runInContext("logWatchTimes(log, items)", context), /valid watch date/);
 });

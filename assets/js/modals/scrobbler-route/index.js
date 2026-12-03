@@ -984,6 +984,7 @@ function syncDraftFromDom() {
 export async function mount(shell, incoming = {}) {
   detachHandlers();
   root = shell;
+  shell?.closest?.(".cx-modal-shell")?.classList.add("cx-shell-scrm");
   props = incoming;
   draft = null;
   saving = false;

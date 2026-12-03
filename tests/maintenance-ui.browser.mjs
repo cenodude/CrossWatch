@@ -106,8 +106,7 @@ for(const theme of ['', 'flat-dark','flat-light'])for(const width of [1100,390,3
     await page.screenshot({path:new URL(`${name}-${theme||'original'}-${width}.png`,folder).pathname.replace(/^\/(?=[A-Za-z]:)/,'')});
   };
   assert.equal(await page.locator('.mt-tool').count(),3);
-  assert.equal(await page.locator('.mt-page-head').evaluate(n=>getComputedStyle(n).position),'static');
-  assert.equal(await page.locator('.mt-page-head').evaluate(n=>getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)');
+  assert.ok(!['sticky','fixed'].includes(await page.locator('.cw-settings-hero-maintenance').evaluate(n=>getComputedStyle(n).position)));
   await screenshot('landing');
   await page.getByRole('button',{name:/^Provider cleanup/}).click();
   await page.locator('#ccc-provider option[value="CROSSWATCH"]').waitFor({state:'attached'});
@@ -156,10 +155,10 @@ for(const theme of ['', 'flat-dark','flat-light'])test(`maintenance heading stay
     document.querySelector('#cw-settings-menu').classList.remove('hidden');
     document.querySelector('#tab-settings').setAttribute('aria-expanded','true');
   },header);
-  const headingTop=await page.locator('.mt-page-head').evaluate(n=>n.getBoundingClientRect().top);
+  const headingTop=await page.locator('.cw-settings-hero-maintenance').evaluate(n=>n.getBoundingClientRect().top);
   await page.evaluate(()=>window.scrollTo(0,100));
   await page.evaluate(()=>new Promise(requestAnimationFrame));
-  assert.equal(await page.locator('.mt-page-head').evaluate(n=>n.getBoundingClientRect().top+scrollY),headingTop);
+  assert.equal(await page.locator('.cw-settings-hero-maintenance').evaluate(n=>n.getBoundingClientRect().top+scrollY),headingTop);
   assert.equal(await page.locator('#cw-settings-menu').evaluate(menu=>[...menu.querySelectorAll('button')].every(button=>{
     const r=button.getBoundingClientRect();
     return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));

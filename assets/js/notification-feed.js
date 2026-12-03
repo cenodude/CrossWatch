@@ -49,7 +49,7 @@
   const forced = () => refresh({force: true});
   for (const name of ["cw:notifications-refresh", "focus"]) window.addEventListener(name, () => refresh());
   for (const name of ["auth-changed", "cw:auth-state-changed", "cw:overview-profile-changed", "cw:maintenance-job-changed",
-    "cw:tracker-check-changed", "cw:plex-recovery-changed"]) window.addEventListener(name, forced);
+    "cw:tracker-check-changed", "cw:plex-recovery-changed", "sync-complete"]) window.addEventListener(name, forced);
   document.addEventListener("visibilitychange", () => refresh());
   (window.CW ||= {}).NotificationFeed = {refresh, scope, viewProfile, last: () => last};
   refresh();

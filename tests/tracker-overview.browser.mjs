@@ -1080,10 +1080,10 @@ test("Tracker episode errors recover automatically even when cached results are 
 test("cached overview rechecks episode snapshots and shares the compact History cards", async t => {
   const {page, requests, drops} = await fixture(t,"flat-dark",{touch:false});
   assert.equal(await page.locator('[data-trk-slot="controls"] [data-trk-action="log"]').count(),0);
+  await page.evaluate(() => { window.quickCalls = []; window.openManualWatchedModal = props => window.quickCalls.push(JSON.parse(JSON.stringify(props))); });
   const logWatch = page.locator('.trk-overview-section[aria-labelledby="trk-overview-recent"] [data-trk-action="log"]');
   await logWatch.click();
-  await page.locator('.trk-sheet:visible [data-trk-log-q]').waitFor();
-  await page.keyboard.press('Escape');
+  assert.deepEqual(await page.evaluate(() => window.quickCalls), [{tracker:{instance:"default",watchlistKey:""}}]);
   const cached = {continue:episodes.slice(0,2),airing:episodes,total:4,checked:4,done:true,unavailable:0};
   await page.route("**/api/tracker/overview?**", route => route.fulfill({json:{revision:"warm",metadata_available:true,hero:episodes[0],continue:rows,recent:rows.map(row=>({...row,progress_percent:null,ref:{feature:"history",key:row.key}})),shows:cached}}));
   const episodeReads = requests.filter(path => path === "/api/tracker/overview/shows").length;
@@ -1098,8 +1098,7 @@ test("cached overview rechecks episode snapshots and shares the compact History 
   assert.equal(await history.locator('[data-trk-card-open]').count(),1);
   await history.locator('[data-trk-card-menu]').click();
   await page.getByRole('menuitem',{name:'Log a rewatch',exact:true}).click();
-  await page.locator('.trk-sheet:visible').waitFor();
-  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => window.quickCalls.some(call => call.quick === "watch"));
   const title = await history.locator('.trk-grid-copy>strong').boundingBox();
   const edit = await history.locator('[data-trk-card-menu]').boundingBox();
   assert.ok(Math.abs(title.y + title.height/2 - edit.y - edit.height/2) < 2);
@@ -1732,28 +1731,52 @@ for (const width of [1440,390]) test(`Tracker playback banner shares the live ca
   assert.doesNotMatch(await page.locator('.trk-hero-heading').textContent(),/VisionQuest/);
 });
 
-test('Shared rating stars retain immediate saving in the dedicated rating dialog', async t => {
+test('Rating a title opens Quick add for this Tracker with the current rating', async t => {
   const {page} = await fixture(t,"flat-dark",{width:1440,touch:false});
   const item = {...rows[0],rating:7,date_field:"rated_at"};
-  const edits = [];
   await page.route("**/api/tracker/items?**", route => route.fulfill({json:{items:[item],total:1}}));
   await page.route("**/api/tracker/title?**", route => route.fulfill({json:{title:item,show:false,plays:[],ratings:[item],watchlist:[],collection:[],progress:[],attention:[],seasons:[]}}));
-  await page.route("**/api/tracker/edit", route => {
-    edits.push(route.request().postDataJSON());
-    return route.fulfill({json:{ok:true,batch:"rating"}});
-  });
+  await page.evaluate(() => { window.quickCalls = []; window.openManualWatchedModal = props => window.quickCalls.push(JSON.parse(JSON.stringify(props))); });
   await page.locator('.trk-tabs [data-trk-view="ratings"]').click();
   await page.locator('[data-trk-layout="grid"]').click();
   await page.locator('.trk-grid-copy strong').first().click();
   await page.locator('[data-trk-detail="rate"]').click();
-  const dialog = page.locator('.trk-sheet:visible');
-  assert.equal(await dialog.locator('[data-trk-rate-value]').textContent(),'7/10');
-  assert.equal(await dialog.locator('[data-trk-edit="rating"]').count(),0);
-  const saved = page.waitForResponse(response => response.url().endsWith('/api/tracker/edit'));
-  await dialog.locator('[data-trk-rate="8.5"]').click();
-  await saved;
-  assert.equal(edits.length,1);
-  assert.deepEqual(edits[0].changes,{rating:8.5});
+  const [call] = await page.evaluate(() => window.quickCalls);
+  assert.equal(call.mode, "rate");
+  assert.equal(call.quick, "rate");
+  assert.equal(call.rating, 7);
+  assert.equal(call.item.type, "movie");
+  assert.equal(call.tracker.instance, "default");
+  assert.equal(await page.locator('.trk-sheet:visible').count(), 0);
+});
+
+test('The Ratings list menu rates the exact title or episode through Quick add', async t => {
+  const {page} = await fixture(t,"flat-dark",{width:1440,touch:false});
+  const movieRating = {...rows[0],rating:7,date_field:"rated_at"};
+  const episodeRating = {...rows[1],key:"tmdb:500#s02e03",type:"episode",season:2,episode:3,series_title:"Show",rating:6,date_field:"rated_at"};
+  await page.route("**/api/tracker/items?**", route => route.fulfill({json:{items:[movieRating,episodeRating],total:2}}));
+  await page.route("**/api/tracker/title?**", route => {
+    const key = new URL(route.request().url()).searchParams.get("key");
+    const item = key === episodeRating.key ? episodeRating : movieRating;
+    return route.fulfill({json:{title:item,show:item === episodeRating,plays:[],ratings:[item],watchlist:[],collection:[],progress:[],attention:[],seasons:[]}});
+  });
+  await page.evaluate(() => { window.quickCalls = []; window.openManualWatchedModal = props => window.quickCalls.push(JSON.parse(JSON.stringify(props))); });
+  await page.locator('.trk-tabs [data-trk-view="ratings"]').click();
+  await page.locator('[data-trk-layout="grid"]').click();
+  const cards = page.locator('.trk-grid-card');
+  await cards.nth(0).locator('[data-trk-card-menu]').click();
+  await page.getByRole('menuitem',{name:'Rate',exact:true}).click();
+  await page.waitForFunction(() => window.quickCalls.length === 1);
+  await cards.nth(1).locator('[data-trk-card-menu]').click();
+  await page.getByRole('menuitem',{name:'Rate',exact:true}).click();
+  await page.waitForFunction(() => window.quickCalls.length === 2);
+  const [first, second] = await page.evaluate(() => window.quickCalls);
+  assert.equal(first.quick, "rate");
+  assert.equal(first.rating, 7);
+  assert.equal("season" in first, false);
+  assert.equal(second.quick, "rate");
+  assert.equal(second.season, 2);
+  assert.equal(second.episode, 3);
 });
 
 test('Mobile Tracker uses a sticky view bar, compact shelves and two-column cards', async t => {
@@ -1868,23 +1891,20 @@ for (const width of [390,320]) test(`Mobile Tracker toolbar stays in two rows at
 });
 
 
-for (const width of [1440,390]) test(`Recently watched menu opens the shared rating dialog at ${width}px`, async t => {
+for (const width of [1440,390]) test(`Recently watched menu opens Quick add to rate at ${width}px`, async t => {
   const {page,writes} = await fixture(t,'flat-dark',{width,touch:width<760});
+  await page.evaluate(() => { window.quickCalls = []; window.openManualWatchedModal = props => window.quickCalls.push(JSON.parse(JSON.stringify(props))); });
   const recent=page.locator('[data-trk-overview-open="recent:0"]');
   await recent.locator('[data-trk-card-menu]').click();
   await page.getByRole('menuitem',{name:'Rate',exact:true}).click();
-  const dialog=page.locator('.trk-sheet:visible');
-  await dialog.locator('[data-trk-rate-value]').waitFor();
-  assert.match(await dialog.innerText(),/Rate Movie 1/);
-  assert.equal(await dialog.locator('[data-trk-rate-value]').textContent(),'Not rated');
-  const saved=page.waitForResponse(response=>response.url().endsWith('/api/tracker/add'));
-  await dialog.locator('[data-trk-rate="8.5"]').click();
-  await saved;
-  assert.equal(writes.length,1);
-  assert.equal(writes[0].feature,'ratings');
-  assert.equal(writes[0].item.rating,8.5);
-  assert.equal(writes[0].item.title,'Movie 1');
-  assert.equal(writes[0].provider_instance,'default');
+  await page.waitForFunction(() => window.quickCalls.length > 0);
+  const [call] = await page.evaluate(() => window.quickCalls);
+  assert.equal(call.mode,'rate');
+  assert.equal(call.quick,'rate');
+  assert.equal(call.item.title,'Movie 1');
+  assert.equal('rating' in call,false);
+  assert.equal(call.tracker.instance,'default');
+  assert.equal(writes.length,0);
 });
 
 
@@ -1931,15 +1951,19 @@ test('Tracker Overview prioritizes live playback while Escape closes dialogs and
   });
   const banner=page.locator('.trk-hero-playback');
   await banner.waitFor();
+  await page.evaluate(() => { window.quickCalls = []; window.openManualWatchedModal = props => window.quickCalls.push(JSON.parse(JSON.stringify(props))); });
   const recent=page.locator('[data-trk-overview-open="recent:0"]');
   await recent.locator('[data-trk-card-menu]').click();
-  await page.getByRole('menuitem',{name:'Rate',exact:true}).click();
-  await page.locator('.trk-sheet:visible [data-trk-rate-value]').waitFor();
+  await page.getByRole('menuitem',{name:'Edit watch',exact:true}).click();
+  await page.locator('.trk-sheet:visible').waitFor();
   assert.equal(await banner.isVisible(),true);
   assert.match(await page.locator('.trk-hero-heading').textContent(),/Live movie/);
   await page.keyboard.press('Escape');
   await page.locator('.trk-sheet:visible').waitFor({state:'hidden'});
   assert.equal(await banner.isVisible(),true);
+  await recent.locator('[data-trk-card-menu]').click();
+  await page.getByRole('menuitem',{name:'Log a rewatch',exact:true}).click();
+  await page.waitForFunction(() => window.quickCalls.length > 0);
   await page.keyboard.press('Escape');
   assert.equal(await banner.isVisible(),true);
   await page.keyboard.press('Escape');

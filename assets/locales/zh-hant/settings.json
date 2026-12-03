@@ -440,6 +440,7 @@
     "saveFab": "儲存",
     "saved": "設定已儲存",
     "saveFailed": "儲存失敗",
+    "notLoaded": "設定仍在載入。請稍候再儲存。",
     "anime": {
       "state": {
         "updating": "更新中",
@@ -527,7 +528,8 @@
         "backgrounds": "背景",
         "backgroundSource": "背景來源",
         "connectFirst": "請先連線 fanart.tv。",
-        "modesNote": "「fanart.tv 優先」使用 fanart.tv 的圖片，並以 TMDb 作為備援。「TMDb 優先」只在 TMDb 沒有圖片時才使用 fanart.tv，這主要對標誌有幫助。標誌和背景會顯示在媒體詳細資料、正在播放卡片、媒體中心、儀表板小工具和追蹤器中。海報一律來自 TMDb。重新載入已開啟的頁面以查看變更。",
+        "compress": "壓縮圖片",
+        "compressHint": "將 fanart.tv 圖片儲存為較小的 WebP 檔案。原圖仍保留在快取中，因此關閉後無需重新下載。",
         "saveFailed": "fanart.tv 設定儲存失敗。",
         "tmdbFirstShort": "請先連線 TMDb 中繼資料。",
         "checkFailed": "fanart.tv 金鑰檢查失敗。",
@@ -2096,6 +2098,7 @@
       "previousPage": "上一頁",
       "nextPage": "下一頁",
       "closeReport": "關閉報告",
+      "exit": "退出",
       "closeReview": "關閉審查",
       "importCompleted": "匯入完成",
       "syncCompleted": "同步完成",
@@ -2975,7 +2978,7 @@
       "title": "進階排程",
       "intro": "設定定時步驟、快照和事件觸發。此計畫可以與標準排程同時執行。",
       "use": "使用進階計畫",
-      "ready": "進階計畫已就緒",
+      "notSetUp": "未設定",
       "timePlan": "時間計畫",
       "timePlanHint": "為目前的進階排程使用定時步驟。只能選擇已啟用的同步配對。",
       "addStep": "新增步驟",
@@ -3909,7 +3912,7 @@
       "advanced": "進階"
     },
     "title": "維護",
-    "breadcrumb": "導覽路徑",
+    "kicker": "系統保養",
     "subtitle": "修正常見問題並管理本機資料。",
     "noRuns": "尚無維護執行紀錄",
     "sectionsLabel": "維護區段",

@@ -324,7 +324,7 @@ for (const theme of ["original", "flat-dark", "flat-light"]) for (const width of
   });
 }
 
-test("Tracker metadata lookups preserve polling and saved watches restart it", async t => {
+test("Tracker keeps polling while Quick add is open and refreshes after a save", async t => {
   const browser = await chromium.launch({headless:true});
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -350,23 +350,18 @@ test("Tracker metadata lookups preserve polling and saved watches restart it", a
   await page.goto("https://tracker-metadata.test/");
   const main = page.locator('[data-trk-slot="main"]');
   await main.getByText("Movie version 1", {exact:true}).waitFor();
+  await page.evaluate(() => { window.quickCalls = []; window.openManualWatchedModal = props => window.quickCalls.push(props); });
   for (const save of [false, true]) {
-    await page.locator('[data-trk-action="log"]').first().click();
-    await page.locator("[data-trk-log-q]").fill("Picked");
-    const resolved = page.waitForResponse(response => new URL(response.url()).pathname === "/api/metadata/resolve");
-    await page.locator('[data-trk-log-pick="0"]').click();
-    await resolved;
-    if (save) await page.locator('[data-trk-form="log"] button[type="submit"]').click();
-    else {
-      await page.locator('[data-trk-form="log"] [data-trk-sheet="close"]').click();
-      version = 2;
-    }
+    await page.locator('[data-trk-action="quick-add"]').first().click();
+    version = save ? 3 : 2;
+    if (save) await page.evaluate(() => window.dispatchEvent(new CustomEvent("cw:manual-watched-saved", {detail:{results:[]}})));
     await main.getByText(`Movie version ${save ? 3 : 2}`, {exact:true}).waitFor();
   }
   version = 4;
   await main.getByText("Movie version 4", {exact:true}).waitFor();
-  assert.equal(resolves, 2);
-  assert.equal(writes, 1);
+  assert.equal(await page.evaluate(() => window.quickCalls.length), 2);
+  assert.equal(resolves, 0);
+  assert.equal(writes, 0);
   assert.deepEqual(errors, []);
 });
 

@@ -440,6 +440,7 @@
     "saveFab": "SAVE",
     "saved": "Settings saved",
     "saveFailed": "Save failed",
+    "notLoaded": "Settings are still loading. Wait a moment and save again.",
     "anime": {
       "state": {
         "updating": "Updating",
@@ -527,7 +528,8 @@
         "backgrounds": "Backgrounds",
         "backgroundSource": "Background source",
         "connectFirst": "Connect fanart.tv first.",
-        "modesNote": "fanart.tv first uses fanart.tv art and falls back to TMDb. TMDb first only uses fanart.tv when TMDb has nothing, which mostly helps logos. Logos and backgrounds show in media details, the Now Playing card, the Media Hub, dashboard widgets and the tracker. Posters always come from TMDb. Reload open pages to see a change.",
+        "compress": "Compress images",
+        "compressHint": "Saves fanart.tv images as smaller WebP files. The originals stay in the cache, so turning this off needs no new downloads.",
         "saveFailed": "fanart.tv settings save failed.",
         "tmdbFirstShort": "Connect TMDb Metadata first.",
         "checkFailed": "fanart.tv key check failed.",
@@ -2096,6 +2098,7 @@
       "previousPage": "Previous page",
       "nextPage": "Next page",
       "closeReport": "Close report",
+      "exit": "Exit",
       "closeReview": "Close review",
       "importCompleted": "Import completed",
       "syncCompleted": "Sync completed",
@@ -2975,7 +2978,7 @@
       "title": "Advanced Scheduler",
       "intro": "Set up timed steps, captures and event triggers. This plan can run alongside the standard schedule.",
       "use": "Use advanced plan",
-      "ready": "Advanced plan ready",
+      "notSetUp": "Not set up",
       "timePlan": "Time Plan",
       "timePlanHint": "Use timed steps for the current advanced schedule. Only enabled sync pairs are selectable.",
       "addStep": "Add step",
@@ -3909,7 +3912,7 @@
       "advanced": "Advanced"
     },
     "title": "Maintenance",
-    "breadcrumb": "Breadcrumb",
+    "kicker": "SYSTEM CARE",
     "subtitle": "Fix common issues and manage local data.",
     "noRuns": "No maintenance runs recorded yet",
     "sectionsLabel": "Maintenance sections",

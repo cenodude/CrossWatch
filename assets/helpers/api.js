@@ -20,11 +20,58 @@
     return VIEW_AS_WRITE_PATHS.some((base) => pathname === base || pathname.startsWith(`${base}/`));
   }
 
+  NS.afterStartup = (fn) => {
+    const run = () => setTimeout(() => (window.requestIdleCallback || ((cb) => setTimeout(cb, 0)))(() => fn(), { timeout: 3000 }), 2500);
+    if (document.readyState === "complete") run();
+    else window.addEventListener("load", run, { once: true });
+  };
+  NS.onSettingsRoute = () => String(location.hash || "").replace(/^#\/?/, "").split(/[/?]/)[0].toLowerCase() === "settings";
+
+  const SHARED_READS = new Set([
+    "/api/pairs", "/api/app-auth/status", "/api/app-auth/users", "/api/sync/topology/baseline", "/api/sync-user-labels", "/api/user-profiles",
+    "/api/config", "/api/config/meta", "/api/profile", "/api/provider-instances", "/api/scheduling/profiles", "/api/scheduling/status", "/api/dashboard/widgets",
+  ]);
+  const SHARED_READ_MS = 2000;
+  const sharedReads = new Map();
+
+  function sharedReadKey(resource, init){
+    if (init?.body || (resource && typeof resource !== "string" && !(resource instanceof URL))) return "";
+    try {
+      const url = new URL(String(resource), location.origin);
+      if (url.origin !== location.origin || !SHARED_READS.has(url.pathname)) return "";
+      for (const name of ["_ts", "ts", "cb"]) url.searchParams.delete(name);
+      url.searchParams.sort();
+      const headers = new Headers(init?.headers || {});
+      return `${url.pathname}${url.search}|${headers.get(VIEW_AS_HEADER) || ""}|${init?.credentials || "same-origin"}|${init?.cache || "default"}`;
+    } catch { return ""; }
+  }
+
+  function sharedRead(key, run, signal){
+    let entry = sharedReads.get(key);
+    if (!entry) {
+      entry = { promise: run().then((res) => {
+        if (!res.ok) sharedReads.delete(key);
+        else setTimeout(() => { if (sharedReads.get(key) === entry) sharedReads.delete(key); }, SHARED_READ_MS);
+        return res;
+      }, (err) => { sharedReads.delete(key); throw err; }) };
+      sharedReads.set(key, entry);
+    }
+    const copy = entry.promise.then((res) => res.clone());
+    if (!signal) return copy;
+    if (signal.aborted) return Promise.reject(signal.reason);
+    return new Promise((resolve, reject) => {
+      const stop = () => reject(signal.reason);
+      signal.addEventListener("abort", stop, { once: true });
+      copy.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+    });
+  }
+
   (function installManagedFetchGuard(){
     const original = window.fetch;
     if (typeof original !== "function" || original.__cwManagedGuard) return;
     window.fetch = Object.assign(async function(resource, init){
       const method = String(init?.method || resource?.method || "GET").toUpperCase();
+      if (method !== "GET" && method !== "HEAD") sharedReads.clear();
       if (isManagedUser() && (method === "GET" || method === "HEAD")) {
         try {
           const raw = typeof resource === "string" ? resource : String(resource?.url || "");
@@ -65,6 +112,11 @@
           }
         } catch {}
       }
+      const shared = method === "GET" ? sharedReadKey(resource, init) : "";
+      if (shared) {
+        const { signal, ...rest } = init || {};
+        return sharedRead(shared, () => original.call(window, resource, rest), signal);
+      }
       return original.call(this, resource, init);
     }, { __cwManagedGuard: true });
   })();
@@ -75,8 +127,15 @@
     return { signal: ac.signal, done: () => clearTimeout(timer) };
   }
 
+  async function settledAuthPending(){
+    if (authSetupPending() && window.__cwAuthBootstrapPromise && !window.__cwAuthBootstrapState) {
+      try { await window.__cwAuthBootstrapPromise; } catch {}
+    }
+    return authSetupPending();
+  }
+
   async function f(url, opt = {}, ms = 9000){
-    if (authSetupPending()) throw new Error("auth setup pending");
+    if (await settledAuthPending()) throw new Error("auth setup pending");
     const t = withTimeout(ms);
     try { return await fetch(url, { cache: 'no-store', ...opt, signal: t.signal }); }
     finally { t.done(); }

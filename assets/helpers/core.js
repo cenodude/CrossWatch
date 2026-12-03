@@ -1385,7 +1385,7 @@
     if (!script) {
       script = document.createElement("script");
       script.id = "scrobbler-js";
-      const version = encodeURIComponent(String(window.APP_VERSION || window.__CW_VERSION__ || ""));
+      const version = encodeURIComponent(String(window.__cwAssetVersions?.["/assets/js/scrobbler.js"] || window.APP_VERSION || window.__CW_VERSION__ || ""));
       script.src = `/assets/js/scrobbler.js${version ? `?v=${version}` : ""}`;
       script.defer = true;
       script.onload = start;

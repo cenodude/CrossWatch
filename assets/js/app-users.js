@@ -125,7 +125,10 @@
   w.cwAppUsersManager = { refresh };
   w.cwAppUsersRefresh = refresh;
   w.cwAppUsersSavePending = savePending;
-  d.addEventListener("DOMContentLoaded", () => { refresh(); });
+  d.addEventListener("DOMContentLoaded", () => {
+    if (w.CW?.afterStartup && !w.CW.onSettingsRoute?.()) w.CW.afterStartup(refresh);
+    else refresh();
+  });
   w.addEventListener("cw-user-profiles-changed", () => {
     refresh();
     setTimeout(() => refresh(), 160);

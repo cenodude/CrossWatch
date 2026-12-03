@@ -11,7 +11,7 @@
   document.head.appendChild(style);
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   let timer, controller, jumpToReviews = false;
-  const active = () => !document.hidden && !!document.getElementById("pairs_list");
+  const active = () => !document.hidden && !!document.getElementById("pairs_list")?.getClientRects().length;
 
   function roots() {
     const pairs = document.getElementById("pairs_list");
@@ -81,13 +81,15 @@
     } finally {
       if (controller === request) {
         controller = null;
-        if (!request.signal.aborted && active() && allowed) timer = setTimeout(refresh, 10000);
+        if (!request.signal.aborted && active() && allowed) timer = setTimeout(refresh, 30000);
       }
     }
   }
   window.addEventListener("cw:overview-profile-changed", () => { render([]); refresh({force: true}); });
-  document.addEventListener("tab-changed", refresh);
-  document.addEventListener("cw-settings-pane-changed", refresh);
+  window.addEventListener("sync-complete", () => refresh({force: true}));
+  const refreshSoon = () => setTimeout(() => refresh(), 50);
+  document.addEventListener("tab-changed", refreshSoon);
+  document.addEventListener("cw-settings-pane-changed", refreshSoon);
   document.addEventListener("visibilitychange", refresh);
   window.addEventListener("auth-changed", () => { render([]); refresh({force: true}); });
   window.addEventListener("cw:auth-state-changed", () => { render([]); refresh({force: true}); });

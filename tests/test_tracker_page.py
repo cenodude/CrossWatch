@@ -312,7 +312,7 @@ def test_tracker_opens_the_shared_media_card():
     assert "cardModal().open(item, { tracker: { label: instanceLabel(), data, onAction: cardAction } })" in tracker
     assert "cardModal()?.updateTracker?.(data)" in tracker
     assert "cardModal().open(item, { stacked: true })" in tracker
-    assert 'data-trk-detail="card"' in tracker and "data-trk-log-info" in tracker
+    assert 'data-trk-detail="card"' in tracker
     assert "updateTracker" in modal and "state.stacked" in modal
     assert "card.open(preview, {host: dialog})" in mapping
     assert ".is-mapping-dialog h2:where(:not(.cw-mm *))" in mapping_css

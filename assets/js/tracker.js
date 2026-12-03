@@ -118,6 +118,7 @@
   };
   const IMPORT_SEEN_KEY = "cw.tracker.import.seen";
   const STORE_KEY = "cw.tracker.view.v3";
+  const SIDE_KEY = "cw.tracker.side";
   const NARROW = "(max-width: 1320px)";
 
   const state = {
@@ -184,6 +185,7 @@
     fromLink: false,
     moving: false,
     migration: null,
+    sideOpen: (() => { try { return JSON.parse(localStorage.getItem(SIDE_KEY) || "{}")?.open !== false; } catch { return true; } })(),
   };
   const sheet = { el: null, mode: "", item: null, feature: "history", busy: false, error: "", keys: [], changes: [], changesTotal: 0, changesAll: 0, changeKind: "", changeQ: "", lastFocus: null, token: 0, log: null };
 
@@ -201,6 +203,7 @@
   const pageSize = () => mobile() ? state.mobilePageSize : state.pageSize;
   const overviewStep = kind => kind === "recent" ? state.overviewRecentStep : mobile() ? 3 : 4;
   const narrow = () => !!window.matchMedia?.(NARROW)?.matches;
+  const sideless = () => narrow() || (!state.sideOpen && state.view !== "overview");
   const listFeature = () => (state.view === "cleanup" ? state.cleanFeature : FEATURES.some((f) => f.id === state.view) ? state.view : "history");
   const se = (s, e) => `S${pad(s)}E${pad(e)}`;
   const inst = () => `provider_instance=${encodeURIComponent(state.instance)}`;
@@ -637,7 +640,7 @@
     const tools = state.root?.querySelector('.trk-secondary-actions');
     if (tools) {
       if (mobile()) navigation?.querySelector('.trk-others-menu')?.append(tools);
-      else state.root.querySelector('.trk-log-btn')?.before(tools);
+      else state.root.querySelector('.trk-side-toggle, .trk-log-btn')?.before(tools);
     }
     const list = navigation?.querySelector(".trk-tabs");
     if (!list?.clientWidth) return;
@@ -739,7 +742,7 @@
 
   function renderOverview(kinds = ["continue", "airing", "recent"]) {
     const data = state.overview;
-    if (!data) return emptyState(state.loading ? T("tracker.overview.loading") : T("tracker.overview.unavailable"), state.loading ? "space_dashboard" : "info", false, "", state.loading);
+    if (!data) return state.loading ? loadingState(T("tracker.overview.loading")) : emptyState(T("tracker.overview.unavailable"), "info");
     const playback = data.continue.length > 0;
     const sections = [["continue", T("profile.overview.continueWatching"), playback ? "progress" : "shows", playback ? T("dashboard.activity.playbackProgress") : T("tracker.overview.viewShows")], ["airing", T("profile.overview.airingSoon"), "", ""], ["recent", T("tracker.overview.recentlyWatched"), "history", T("tracker.overview.viewHistory")]];
     const reviewMonth = data.review_month || "";
@@ -1132,6 +1135,7 @@
           ${state.view === "history" ? `<button type="button" class="cw-filter-chip trk-icon-btn${state.byDay ? " active" : ""}" data-trk-action="by-day" aria-pressed="${state.byDay}" aria-label="${TH("tracker.layout.groupByDay")}" title="${TH("tracker.layout.byDay")}">${symbol("calendar_view_day", "cw-type-icon")}</button>` : ""}
           <div class="cw-type-filter trk-layout" role="group" aria-label="${TH("tracker.layout.label")}">${[['list', 'view_list', T("tracker.layout.list")], ['grid', 'grid_view', T("tracker.layout.grid")], ...(state.view === "collection" ? [['covers', 'photo_library', T("tracker.layout.covers")], ['shelf', 'shelves', T("tracker.layout.shelf")]] : [])].map(([value, glyph, label]) => `<button type="button" class="cw-filter-chip trk-icon-btn${(state.layouts[layoutView()] || "list") === value ? " active" : ""}" data-trk-layout="${value}" aria-pressed="${(state.layouts[layoutView()] || "list") === value}" aria-label="${label} view" title="${label} view">${symbol(glyph, "cw-type-icon")}</button>`).join("")}</div>
           <div class="trk-secondary-actions">${[['views','bookmarks',T("tracker.secondary.savedViews")],['changes','manage_history',T("tracker.secondary.changes")],['import','download',T("tracker.secondary.import")]].map(([action,glyph,label]) => `<button type="button" class="cw-btn trk-icon-btn" data-trk-action="${action}" title="${label}" aria-label="${label}">${icon(glyph)}<span class="trk-tool-label">${label}</span></button>`).join('')}</div>
+          <button type="button" class="cw-btn trk-icon-btn trk-side-toggle" data-trk-action="side" aria-pressed="${state.sideOpen}" title="${TH(state.sideOpen ? "profile.side.hide" : "profile.side.show")}" aria-label="${TH(state.sideOpen ? "profile.side.hide" : "profile.side.show")}">${icon(state.sideOpen ? "right_panel_close" : "right_panel_open")}</button>
           <button type="button" class="cw-btn primary trk-log-btn" data-trk-action="quick-add" aria-label="${TH("tracker.add.quickAdd")}">${icon("add_circle")}<span>${TH("tracker.add.quickAdd")}</span></button>
         </div>
       </div>${window.CW?.MobileUI?.mobile() ? '' : renderExtraFilters()}`;
@@ -1216,6 +1220,27 @@
     state.root.querySelector(".cw-root").appendChild(menu);
   }
 
+  const SKEL_LINES = `<span class="trk-skel-lines"><span class="cw-skel-line cw-skel-line--title"></span><span class="cw-skel-line cw-skel-line--meta"></span></span>`;
+
+  function loadingState(text) {
+    const layout = state.view === "overview" ? "grid" : state.layouts[layoutView()] || "list";
+    const status = `<span class="trk-skel-status">${esc(text)}</span>`;
+    if (layout !== "list") {
+      const card = `<article class="trk-grid-card trk-skel${layout === "covers" || layout === "shelf" ? " is-poster" : ""}" aria-hidden="true"><div class="trk-grid-art cw-skel-block"></div><div class="trk-grid-copy">${SKEL_LINES}</div></article>`;
+      return `<div class="trk-cover-grid trk-skeleton" role="status" aria-busy="true">${status}${card.repeat(mobile() ? 4 : 8)}</div>`;
+    }
+    const row = `<div class="trk-skel-row" aria-hidden="true"><span class="cw-skel-block trk-skel-thumb"></span>${SKEL_LINES}<span class="cw-skel-line trk-skel-date"></span></div>`;
+    return `<div class="cw-table-wrap cw-page-table trk-skeleton" role="status" aria-busy="true">${status}${row.repeat(8)}</div>`;
+  }
+
+  function listEmpty(text, symbolName) {
+    return state.loading ? loadingState(text) : emptyState(text, symbolName);
+  }
+
+  function titleSkeleton() {
+    return `<div class="trk-skeleton" role="status" aria-busy="true"><span class="trk-skel-status">${esc(T("common.status.loading"))}</span><div class="trk-detail-top trk-skel" aria-hidden="true"><span class="cw-skel-block trk-skel-poster"></span><span class="trk-skel-lines"><span class="cw-skel-line cw-skel-line--meta"></span><span class="cw-skel-line cw-skel-line--title"></span><span class="cw-skel-line cw-skel-line--meta"></span></span></div></div>`;
+  }
+
   function emptyState(text, symbolName = "table_rows", compact = false, extra = "", loading = false) {
     return `<div class="cw-page-empty${compact ? " is-compact" : ""}${loading ? " is-loading" : ""}" role="status"${loading ? ' aria-busy="true"' : ""}><span class="cw-page-empty-art" aria-hidden="true">${icon(symbolName)}</span><span class="cw-page-empty-text">${esc(text)}</span>${extra}</div>`;
   }
@@ -1269,7 +1294,7 @@
 
   function renderTimeline() {
     if (!state.items.length) {
-      return emptyState(state.loading ? T("tracker.empty.loadingHistory") : state.q || state.media || state.noteStatus || state.noteTag || state.duplicates ? T("tracker.empty.noPlays") : T("tracker.empty.nothingWatched"), "history", false, "", state.loading);
+      return listEmpty(state.loading ? T("tracker.empty.loadingHistory") : state.q || state.media || state.noteStatus || state.noteTag || state.duplicates ? T("tracker.empty.noPlays") : T("tracker.empty.nothingWatched"), "history");
     }
     const body = timelineGroups().map((day) => {
       const header = `<tr class="trk-day"><td colspan="4"><span>${esc(day.label)}</span><small>${esc(plural(day.plays, "play", "plays"))}</small></td></tr>`;
@@ -1324,7 +1349,7 @@
   }
 
   function renderShows() {
-    if (!state.shows.length) return emptyState(state.loading ? T("tracker.empty.loadingShows") : state.q || state.noteStatus || state.noteTag || state.hideDropped ? T("tracker.empty.noShows") : T("tracker.empty.noEpisodes"), "tv", false, "", state.loading);
+    if (!state.shows.length) return listEmpty(state.loading ? T("tracker.empty.loadingShows") : state.q || state.noteStatus || state.noteTag || state.hideDropped ? T("tracker.empty.noShows") : T("tracker.empty.noEpisodes"), "tv");
     const body = state.shows.map((show, index) => {
       const selected = state.ref?.show === show.key;
       const last = show.last_season != null ? se(show.last_season, show.last_episode) : "";
@@ -1342,7 +1367,7 @@
 
   function renderGroupedHistory() {
     const label = state.view === "movies" ? "movies" : "titles";
-    if (!state.items.length) return emptyState(state.loading ? T("tracker.empty.loadingNamed", { name: label }) : state.q || state.noteStatus || state.noteTag ? T("tracker.empty.noNamedMatch", { name: label }) : state.view === "movies" ? T("tracker.empty.noMovies") : T("tracker.empty.noWatches"), "movie", false, "", state.loading);
+    if (!state.items.length) return listEmpty(state.loading ? T("tracker.empty.loadingNamed", { name: label }) : state.q || state.noteStatus || state.noteTag ? T("tracker.empty.noNamedMatch", { name: label }) : state.view === "movies" ? T("tracker.empty.noMovies") : T("tracker.empty.noWatches"), "movie");
     const body = state.items.map((item, index) => {
       const selected = state.ref?.key === item.key && state.ref?.feature === "history";
       return `<tr class="trk-play${selected ? " is-selected" : ""}${state.picked.has(item.key) ? " is-picked" : ""}" data-trk-ref-key="${esc(item.key)}" tabindex="0" aria-selected="${selected}">
@@ -1363,7 +1388,7 @@
       const text = state.loading ? T("common.status.loading") : filtered
         ? T("tracker.empty.noTitles")
         : T("tracker.empty.titlesHint");
-      return emptyState(text, "bookmarks", false, "", state.loading);
+      return listEmpty(text, "bookmarks");
     }
     const allPicked = state.noteRows.every((n) => state.picked.has(n.key));
     const body = state.noteRows.map((n, index) => {
@@ -1575,7 +1600,7 @@
       const label = !recent && ["movies", "watched"].includes(state.view) ? T("tracker.actions.editLatestWatch") : feature === "history" ? T("tracker.actions.editWatch") : feature === "progress" ? T("profile.playback.edit") : feature === "ratings" ? T("tracker.actions.editRating") : T("tracker.actions.editItem");
       entries.push({icon:"edit", label, disabled, run:() => openSheet("edit", {item:row, feature})});
     }
-    if (feature !== "ratings") entries.push({icon:"star", label:T("tracker.actions.rate"), disabled, run:() => selectRef(ref, {action:"rate"})});
+    entries.push({icon:"star", label:T("tracker.actions.rate"), disabled, run:() => selectRef(ref, {action:"rate", ...(feature === "ratings" ? {watchItem:row} : {})})});
     if (!ref.show && !ref.note && feature === "history") entries.push({icon:"album", label:T("tracker.actions.addCollection"), disabled, run:() => addRowToCollection(row)});
     if (!ref.show && !ref.note && feature === "collection" && shelfRef(row)) entries.push({icon:"shelves", label:shelfMenuLabel(row), disabled, run:() => openMyShelf(row)});
     entries.push({icon:ref.feature === "history" ? "replay" : "check", label:ref.feature === "history" ? T("tracker.actions.logRewatch") : T("tracker.actions.logWatch"), attrs:' data-trk-watch-label', disabled, run:() => cardQuickAction(button, "log", row, ref)});
@@ -1655,7 +1680,7 @@
     const clean = state.view === "cleanup";
     if (!state.items.length) {
       const text = state.loading ? T("common.status.loading") : state.noteStatus || state.noteTag || (state.view === "history" && state.duplicates) ? T("tracker.empty.noRecordsFilters") : clean ? (state.healthFilter === "attention" ? T("tracker.empty.nothingAttention", { feature: f.label.toLowerCase() }) : T("tracker.empty.noRecordsFilter")) : state.q || state.media ? T("tracker.empty.noRecordsFilters") : T("tracker.empty.featureEmpty", { feature: f.label.toLowerCase() });
-      return emptyState(text, clean ? "verified" : f.icon, false, "", state.loading);
+      return listEmpty(text, clean ? "verified" : f.icon);
     }
     const allPicked = state.items.every((i) => state.picked.has(i.key));
     const body = state.items.map((item, index) => {
@@ -1950,15 +1975,118 @@
     }
   }
 
+  const SIDE_TTL_MS = 60000;
+  const SIDE_RETRY_MS = 15000;
+  const sideData = new Map();
+
+  function loadSide(feature) {
+    if (!state.instances.length) return { sources: null, changes: [], activity: [], pending: true };
+    const key = `${state.instance}|${feature}`;
+    const entry = sideData.get(key);
+    if (entry && (entry.pending || Date.now() - entry.time < SIDE_TTL_MS)) return entry;
+    const next = { sources: entry?.sources || null, changes: entry?.changes || [], activity: entry?.activity || [], pending: true, time: Date.now(), failed: true };
+    sideData.set(key, next);
+    const instance = state.instance;
+    getJSON(`/api/tracker/side?${new URLSearchParams({ provider_instance: instance, feature })}`).then((side) => {
+      next.sources = Array.isArray(side?.sources) ? side.sources : [];
+      next.changes = Array.isArray(side?.changes) ? side.changes : [];
+      if (!next.sources.some((row) => row.kind === "pair")) return { items: [] };
+      return getJSON(`/api/events/feed?${new URLSearchParams({ limit: "3", visibility: "all", feature, provider: "CROSSWATCH", instance })}`);
+    }).then((feed) => {
+      next.activity = Array.isArray(feed?.items) ? feed.items : [];
+      next.failed = false;
+    }).catch(() => {}).finally(() => {
+      next.pending = false;
+      next.time = next.failed ? Date.now() - SIDE_TTL_MS + SIDE_RETRY_MS : Date.now();
+      if (sideData.get(key) === next && !state.ref && state.instance === instance && listFeature() === feature) setSlot("title", renderTitle());
+    });
+    return next;
+  }
+
+  function sideSection(title, body, extra = "") {
+    return body ? `<section class="cw-side-section"><h3><span>${esc(title)}</span></h3>${body}${extra}</section>` : "";
+  }
+
+  function sideStats(feature) {
+    const types = state.typeCounts?.[feature] || {};
+    const cells = [
+      [T(`tracker.side.total.${feature}`), state.counts?.[feature]],
+      [T("common.media.movies"), types.movie],
+      [T(["history", "progress"].includes(feature) ? "common.media.episodes" : feature === "watchlist" ? "common.media.shows" : "tracker.side.tv"), types.show],
+    ];
+    return `<div class="trk-side-stats">${cells.map(([label, value]) => `<div><strong>${esc(num(value))}</strong><span>${esc(label)}</span></div>`).join("")}</div>`;
+  }
+
+  function sideSources(data) {
+    if (!data.sources) return !data.pending ? "" : `<ul class="cw-side-list" aria-hidden="true">${`<li class="trk-side-source trk-skel"><span class="cw-skel-block trk-skel-logo"></span><span class="cw-skel-line cw-skel-line--title"></span></li>`.repeat(2)}</ul>`;
+    if (!data.sources.length) return `<p class="cw-side-note">${TH("tracker.side.fedByNone")}</p>`;
+    return `<ul class="cw-side-list">${data.sources.map((row) => {
+      const logo = window.CW?.ProviderMeta?.logoPath?.(row.provider) || "";
+      const mark = logo ? `<img class="cw-side-logo" src="${esc(logo)}" alt="" loading="lazy">` : `<span class="cw-side-mark" aria-hidden="true">${esc(String(row.provider || "").slice(0, 2))}</span>`;
+      const name = `${providerName(row.provider)}${row.instance !== "default" ? ` · ${row.label || row.instance}` : ""}`;
+      return `<li class="trk-side-source"${row.pair_label ? ` title="${esc(row.pair_label)}"` : ""}>${mark}<span>${esc(name)}</span><small>${TH(row.kind === "import" ? "tracker.side.viaImport" : "tracker.side.viaSync")}</small></li>`;
+    }).join("")}</ul>`;
+  }
+
+  function sideAttention(feature) {
+    const count = Number(state.health?.[feature]?.attention || 0);
+    if (!count || state.view === "cleanup") return "";
+    return `<ul class="cw-side-list"><li><button type="button" class="cw-side-attention" data-trk-side-attention="${esc(feature)}">${icon(HEALTH[0].icon)}<span>${esc(HEALTH[0].label)}</span><b>${esc(num(count))}</b></button></li></ul>`;
+  }
+
+  function sideChange(c) {
+    const mark = c.action === "delete" ? "delete" : c.action === "undo" ? "undo" : c.action === "add" ? "add_circle" : c.action === "note" ? "edit_note" : "edit";
+    const undo = c.undoable ? `<button type="button" class="trk-icon" data-trk-side-undo="${esc(c.batch)}" title="${TH("tracker.changes.undo")}" aria-label="${TH("tracker.changes.undo")}">${icon("undo")}</button>` : "";
+    return `<li class="trk-change${c.undone ? " is-undone" : ""}"><span class="trk-change-icon">${icon(mark)}</span><span class="trk-change-copy"><span class="trk-change-text">${esc(changeText(c))}</span><small>${esc(agoText(c.at))}</small></span>${undo}</li>`;
+  }
+
+  function sideRoute(row) {
+    const text = String(row.summary || "").replace(/\s*\([^)]*\)\s*$/, "");
+    const at = text.search(/\s(?:->|→|⇄)\s/);
+    const start = at < 0 ? -1 : text.lastIndexOf(", ", at);
+    const route = at < 0 ? String(row.route || "") : text.slice(start < 0 ? 0 : start + 2);
+    return route.replace(/[A-Z][A-Z0-9_]+/g, (key) => providerName(key));
+  }
+
+  function sideEvent(row) {
+    const status = String(row.status || "").toLowerCase();
+    const severity = String(row.severity || "").toLowerCase();
+    const tone = severity === "error" || status === "failed" ? ["failed", "error", "is-bad"]
+      : severity === "warn" || severity === "warning" || status === "warning" ? ["attention", "warning", "is-warn"]
+      : status === "running" || status === "pending" ? ["inProgress", "sync", ""]
+      : ["completed", "check_circle", "is-ok"];
+    const route = sideRoute(row);
+    const when = Number(row.created_at) ? agoText(Number(row.created_at) * 1000) : "";
+    return `<li><button type="button" class="trk-side-event ${tone[2]}" data-trk-side-event="${esc(row.id ?? "")}" data-trk-side-domain="${esc(row.domain || "sync")}" title="${TH(`profile.activity.status.${tone[0]}`)}">${icon(tone[1])}<span><span>${esc(T("profile.activity.featureSync", { feature: featureOf(row.feature).label }))}</span>${route ? `<small>${esc(route)}</small>` : ""}</span><small>${esc(when)}</small></button></li>`;
+  }
+
+  function renderSide() {
+    const hint = `<p class="cw-side-hint">${icon("touch_app")}<span>${TH("tracker.detail.pickRow")}</span></p>`;
+    if (state.view === "titles") return hint;
+    const feature = listFeature();
+    const data = loadSide(feature);
+    const changes = data.changes.length ? `<ul class="trk-changes trk-side-changes">${data.changes.map(sideChange).join("")}</ul>` : "";
+    const activity = data.activity.length ? `<ul class="cw-side-list">${data.activity.map(sideEvent).join("")}</ul>` : "";
+    return `${hint}
+      ${sideSection(featureOf(feature).label, sideStats(feature))}
+      ${sideSection(T("tracker.side.fedBy"), sideSources(data))}
+      ${sideSection(T("profile.side.attention"), sideAttention(feature))}
+      ${sideSection(T("tracker.side.changes"), changes, `<button type="button" class="cw-btn cw-side-more" data-trk-action="changes">${TH("tracker.side.allChanges")}</button>`)}
+      ${sideSection(T("profile.overview.recentActivity"), activity)}`;
+  }
+
   function renderTitle() {
     updateHeroSelection();
     updateHeroBackdrop();
     updateHeroPlayback();
     if (!state.ref) {
       return `<div class="ins-row"><div class="ins-icon">${symbol("info")}</div><div class="ins-title">${TH("tracker.detail.titlePlaceholder")}</div></div>
-        <div class="trk-detail-empty">${symbol("touch_app")}<span>${TH("tracker.detail.pickRow")}</span></div>`;
+        <div class="trk-side">${renderSide()}</div>`;
     }
-    if (!state.title) return `<div class="trk-detail-empty">${symbol("hourglass_empty")}<span>${TH("common.status.loading")}</span></div>`;
+    if (!state.title) {
+      if (state.instances.length) void loadTitle();
+      return titleSkeleton();
+    }
     return titleBody(state.title);
   }
 
@@ -2050,29 +2178,15 @@
     cardModal().open(item, { tracker: { label: instanceLabel(), data, onAction: cardAction }, ...(view ? { view } : {}) });
   }
 
-  function manageSeason(season) {
-    const data = state.title;
-    if (!data?.show) return;
-    const head = headItem();
-    const focus = Number.isInteger(season) ? season : null;
-    openLog({
-      type: "show",
-      pick: { type: "show", tmdb: head.ids.tmdb, title: head.title, year: head.year, ids: head.ids },
-      watchlistKey: data.watchlist[0]?.key || "",
-      season: focus ?? 1,
-      episode: "1",
-      advanced: true,
-      action: null,
-      step: "action",
-      focusSeason: focus,
-      expanded: new Set(focus == null ? [] : [focus]),
-    });
+  function manageSeason(season = null) {
+    const item = titleItem();
+    if (item) trackerQuickAdd({ item, mode: "manage", action: "history", direct: true, start: "details", ...(Number.isInteger(season) ? { season } : {}) });
   }
 
   function cardAction(action, key) {
     if (action === "status") return quickStatus(key);
     const target = key && typeof key === "object" ? key : null;
-    if (action === "rate" && target) return openSheet("rate", { rateTarget: target });
+    if (action === "rate" && target) return openRate(target);
     if (action === "watch" && target) return logFromTitle(target);
     if (action === "watches" && target) return manageSeason(target.season);
     if (action === "edit") {
@@ -2263,6 +2377,7 @@
     return `
       <button type="button" class="cw-btn trk-back-to-titles" data-trk-detail="back">${icon("arrow_back")}<span>${TH("tracker.detail.backToTitles")}</span></button>
       <div class="trk-detail-top">
+        <button type="button" class="trk-icon trk-detail-close" data-trk-detail="close" title="${TH("common.actions.close")}" aria-label="${TH("common.actions.close")}">${icon("close")}</button>
         ${card ? `<button type="button" class="trk-poster is-link${url ? "" : " is-empty"}" data-trk-detail="card" title="${TH("tracker.detail.openDetails")}" aria-label="Open details for ${esc(head.title || "")}">` : `<div class="trk-poster${url ? "" : " is-empty"}">`}${url ? `<img src="${esc(url)}" alt="" loading="lazy" decoding="async">` : ""}<span class="trk-poster-fallback">${symbol(t.icon)}</span>${rating != null ? `<span class="cw-rating-score trk-cover-rating" aria-label="Your rating: ${esc(rating)} out of 10"><span>${esc(rating)}</span></span>` : ""}${card ? "</button>" : "</div>"}
         <div class="trk-detail-copy">
           <div class="trk-detail-meta"><span class="trk-detail-kind">${symbol(t.icon)}${esc(t.label)}</span></div>
@@ -2378,7 +2493,7 @@
       const media = window.matchMedia?.(NARROW);
       const fold = () => {
         filters.open = state.view === "overview" || !media?.matches;
-        if (!media?.matches && sheet.mode === 'title') closeSheet(false);
+        if (!media?.matches && sheet.mode === 'title' && state.sideOpen) closeSheet(false);
       };
       fold();
       media?.addEventListener?.("change", fold);
@@ -2468,6 +2583,7 @@
   function renderSlots(controls) {
     if (!state.root) return;
     state.root.classList.toggle("trk-overview-page", state.view === "overview");
+    state.root.classList.toggle("trk-side-hidden", !state.sideOpen);
     const overview = state.view === "overview";
     if (overview && state.overview?.scope !== overviewCacheKey()) state.overview = overviewCache.get(overviewCacheKey()) || null;
     state.root.querySelector('[data-trk-slot="filters"]').open = overview || !narrow();
@@ -2745,9 +2861,18 @@
     }
   }
 
-  async function loadTitle() {
+  let titleLoad = null;
+
+  function loadTitle() {
     const ref = state.ref;
-    if (!ref) return;
+    if (!ref) return Promise.resolve();
+    if (titleLoad?.ref === ref) return titleLoad.promise;
+    const promise = fetchTitle(ref).finally(() => { if (titleLoad?.promise === promise) titleLoad = null; });
+    titleLoad = { ref, promise };
+    return promise;
+  }
+
+  async function fetchTitle(ref) {
     const id = ++state.titleRequest;
     const params = ref.note
       ? `note=${encodeURIComponent(ref.note)}`
@@ -2812,15 +2937,16 @@
       tr.setAttribute("aria-selected", String(on));
     });
     setSlot("title", renderTitle());
-    if (narrow() && !openMedia && !action) openSheet('title');
+    if (sideless() && !openMedia && !action) openSheet('title');
     loadTitle().then(() => {
       if (action && state.ref === ref && state.title) {
         if (action === "log") logFromTitle(watchItem);
+        else if (action === "rate" && ["season", "episode"].includes(watchItem?.type)) openRate({type: watchItem.type, season: watchItem.season, ...(watchItem.type === "episode" ? {episode: watchItem.episode} : {})});
         else detailAction(action);
       }
       else if (openMedia && state.ref === ref) {
         if (canCard(state.title ? cardItem(state.title.title, state.title.show) : null)) openCard(view);
-        else if (narrow()) openSheet('title');
+        else if (sideless()) openSheet('title');
       }
     });
   }
@@ -2841,6 +2967,7 @@
 
   async function refresh() {
     window.CW?.ViewCache?.discard();
+    sideData.clear();
     stopOverview();
     const position = {view:state.view,instance:state.instance,top:state.scrollTop || 0};
     pickRequest += 1;
@@ -3305,12 +3432,6 @@
     return rows.find(row => row.type === target.type && Number(row.season) === Number(target.season) && (target.type === "season" || Number(row.episode) === Number(target.episode))) || null;
   }
 
-  function rateTargetName(target, title = "") {
-    if (!target) return title;
-    const part = target.type === "season" ? T("common.media.seasonN", { n: String(target.season) }) : `S${String(target.season).padStart(2, "0")}E${String(target.episode).padStart(2, "0")}`;
-    return title ? `${title} · ${part}` : part;
-  }
-
   function wireRatingPreview(dialog) {
     const group = dialog.querySelector(".trk-rates");
     if (!group) return;
@@ -3350,291 +3471,10 @@
     });
   }
 
-  async function loadCommunityRating(token) {
-    const target = rateTarget();
-    if (target) {
-      const score = Number(target.community?.score), votes = Number(target.community?.votes);
-      sheet.communityScore = Number.isFinite(score) && score > 0 && score <= 10 && votes > 0 ? { score, votes } : null;
-      sheet.communityRating = sheet.communityScore ? "" : T("tracker.rate.communityUnavailable");
-      const node = sheet.el?.querySelector("[data-trk-community]");
-      if (node) node.innerHTML = communityRatingHtml();
-      return;
-    }
-    const head = state.title?.title || {};
-    let text = T("tracker.rate.communityUnavailable");
-    let rating = null;
-    try {
-      const ids = { ...head.ids };
-      if (head.art?.tmdb) ids.tmdb = head.art.tmdb;
-      if (Object.keys(ids).length) {
-        const data = await getJSON("/api/metadata/resolve", { entity: state.title?.show ? "show" : "movie", ids });
-        const meta = data.result || {};
-        const votes = Number(meta.vote_count);
-        const score = Number(meta.detail?.vote_average ?? Number(meta.score) / 10);
-        if (Number.isFinite(score) && score >= 0 && score <= 10 && votes > 0) {
-          text = T("tracker.rate.community", { score: score.toLocaleString((window.CW?.I18n || window.__cwI18n)?.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }), count: votes });
-          rating = { score, votes };
-        }
-        else if (votes === 0) text = T("tracker.rate.noVotes");
-      }
-    } catch {}
-    if (sheet.mode !== "rate" || sheet.token !== token) return;
-    sheet.communityRating = text;
-    sheet.communityScore = rating;
-    const node = sheet.el?.querySelector("[data-trk-community]");
-    if (node) node.innerHTML = communityRatingHtml();
-  }
-
-  function communityRatingHtml() {
-    const rating = sheet.communityScore;
-    if (!rating) return `<span class="trk-note">${esc(sheet.communityRating || "Loading TMDB community rating...")}</span>`;
-    return `<div class="trk-community-ring" style="--rating-progress:${rating.score * 10}%" aria-hidden="true"><span><strong>${rating.score.toFixed(1)}</strong><small>/ 10</small></span></div><div class="trk-community-copy"><strong>TMDB community</strong><span class="trk-note">${esc(num(rating.votes))} votes</span><span class="trk-note">${TH("tracker.ui.averageRating", {score: rating.score.toFixed(1)})}</span></div>`;
-  }
-
   function ratingControl(current) {
     const pills = Array.from({ length: 20 }, (_, i) => (i + 1) / 2).map((n) => `<button type="button" class="trk-rate${Number.isInteger(n) ? " is-right" : ""}${n <= current ? " is-lit" : ""}" data-trk-rate="${n}" aria-label="Rate ${n} out of 10" aria-pressed="${current === n}"${sheet.busy ? " disabled" : ""}>${symbol("star")}</button>`).join("");
     return `<div class="trk-rate-summary"><strong data-trk-rate-value>${current != null ? `${current}/10` : T("tracker.rate.notRated")}</strong><span class="trk-note" data-trk-rate-label>${esc(ratingLabel(current))}</span></div>
         <div class="trk-rates" role="group" aria-label="${TH("common.labels.rating")}">${pills}</div>`;
-  }
-
-  function renderRate() {
-    const head = state.title?.title || {};
-    const current = ratingRow(state.title)?.rating ?? null;
-    return `
-      ${sheetHead(head, T("tracker.rate.head", { title: rateTargetName(rateTarget(), head.title || "") }), current != null ? T("tracker.rate.now", { value: String(current) }) : T("tracker.rate.notRatedYet"))}
-      <div class="trk-form">
-        ${ratingControl(current)}
-        <div class="trk-community" data-trk-community role="status">${communityRatingHtml()}</div>
-        ${addEffectHtml("ratings")}
-        ${sheet.error ? `<p class="trk-error" role="alert">${icon("error")}<span>${esc(sheet.error)}</span></p>` : ""}
-        <footer class="trk-sheet-foot">
-          ${current != null ? `<button type="button" class="cw-btn danger" data-trk-sheet="unrate"${sheet.busy ? " disabled" : ""}>${icon("star_half")}<span>${TH("tracker.rate.remove")}</span></button>` : ""}
-          <button type="button" class="cw-btn" data-trk-sheet="close">${TH("common.actions.close")}</button>
-        </footer>
-      </div>`;
-  }
-
-  function logCardItem(log, r) {
-    return r?.tmdb ? { type: log.type === "movie" ? "movie" : "show", title: r.title || "", year: r.year || "", ids: { tmdb: String(r.tmdb) } } : null;
-  }
-
-  function episodePlays(log, season, episode) {
-    return log.playIndex?.get(`${season}:${episode}`) || [];
-  }
-
-  function watchSeasonRows(log, season = log.season) {
-    return Array.from({length:log.seasons?.find(s => s.season === season)?.episodes || 0}, (_, i) => ({season, episode:i + 1, ...log.metadata.get(season)?.find(ep => Number(ep.episode) === i + 1)}));
-  }
-
-  function watchEligible(log, ep) {
-    const watched = episodePlays(log, ep.season, Number(ep.episode)).length > 0;
-    return log.action === "add" ? !watched : watched;
-  }
-
-  function watchSelection(log) {
-    if (!log.advanced) return Number(log.episode) > 0 ? [{season:log.season, episode:Number(log.episode)}] : [];
-    return Array.from(log.selected, key => { const [season, episode] = key.split(":").map(Number); return {season, episode}; }).filter(ep => watchEligible(log, ep)).sort((a, b) => a.season - b.season || a.episode - b.episode);
-  }
-
-  async function loadWatchSeason(log, season = log.season, repaint = true) {
-    if (!log.pick?.tmdb || log.metadata.has(season)) return;
-    const tmdb = log.pick.tmdb;
-    log.seasonRequests ||= new Map();
-    const key = `${tmdb}:${season}`;
-    if (!log.seasonRequests.has(key)) log.seasonRequests.set(key, getJSON(`/api/metadata/tmdb/season?tmdb=${encodeURIComponent(tmdb)}&season=${season}`));
-    try {
-      const data = await log.seasonRequests.get(key);
-      if (log.pick?.tmdb !== tmdb) return;
-      log.metadata.set(season, data.episodes || []);
-    } catch (err) {
-      if (!repaint) throw new Error(T("tracker.watchEditor.datesFailed"));
-    } finally {
-      log.seasonRequests.delete(key);
-      if (repaint && sheet.mode === "log" && sheet.log === log) renderSheet();
-    }
-  }
-
-  function watchEffects(log, episodes, action) {
-    return episodes.flatMap(ep => {
-      const plays = episodePlays(log, ep.season, ep.episode);
-      if (["add", "rewatch"].includes(action)) return [{...ep, before:null, after:ep.watched_at}];
-      return (log.scope === "all" ? plays : plays.slice(0, 1)).map(play => ({...ep, before:play.date,
-        after:action === "remove" ? null : new Date(Date.parse(ep.watched_at) + (log.scope === "all" ? Date.parse(play.date) - Date.parse(plays[0].date) : 0)).toISOString()}));
-    });
-  }
-
-  const WATCH_ACTIONS = [
-    ["add", T("tracker.watchEditor.markEpisodes"), T("tracker.watchEditor.markEpisodesHint"), "check"],
-    ["rewatch", T("tracker.actions.logRewatch"), T("tracker.watchEditor.rewatchHint"), "replay"],
-    ["dates", T("tracker.watchEditor.changeDates"), T("tracker.watchEditor.changeDatesHint"), "edit_calendar"],
-    ["remove", T("tracker.watchEditor.removeWatches"), T("tracker.watchEditor.removeHint"), "delete_outline"],
-  ];
-
-  function renderWatchSeasons(log) {
-    const selected = watchSelection(log).length;
-    const eligible = log.seasons.flatMap(s => watchSeasonRows(log, s.season)).filter(ep => watchEligible(log, ep));
-    const scope = ["dates", "remove"].includes(log.action) ? `<label class="trk-field"><span>${TH("tracker.watchEditor.forRewatches")}</span><select class="cw-select" data-trk-log-scope><option value="latest"${log.scope === "latest" ? " selected" : ""}>${TH("tracker.watchEditor.latestOnly")}</option><option value="all"${log.scope === "all" ? " selected" : ""}>${TH("tracker.watchEditor.allWatches")}</option></select>${log.action === "dates" && log.scope === "all" ? `<small>${TH("tracker.watchEditor.datesShift")}</small>` : ""}</label>` : "";
-    return `<div class="trk-watch-selection"><button type="button" class="cw-btn" data-trk-log-select="all">${eligible.length && eligible.every(ep => log.selected.has(`${ep.season}:${ep.episode}`)) ? TH("tracker.watchEditor.clearSelection") : TH("tracker.watchEditor.selectEligible")}</button><span>${TH("tracker.watchEditor.selectedCount", { count: selected })} <small>${TH("tracker.watchEditor.max200")}</small></span></div>
-      <div class="trk-watch-seasons">${log.seasons.map(s => {
-        const rows = watchSeasonRows(log, s.season), available = rows.filter(ep => watchEligible(log, ep));
-        const watched = rows.filter(ep => episodePlays(log, s.season, ep.episode).length).length;
-        const chosen = available.filter(ep => log.selected.has(`${s.season}:${ep.episode}`)).length;
-        const open = log.expanded?.has(s.season);
-        return `<section class="trk-watch-season"><div class="trk-watch-season-head"><button type="button" class="trk-watch-season-pick" data-trk-log-select="${s.season}" aria-pressed="${available.length && chosen === available.length ? "true" : "false"}"${available.length ? "" : " disabled"}>${icon(chosen ? chosen === available.length ? "check_box" : "indeterminate_check_box" : "check_box_outline_blank")}<span><b>${esc(s.name)}</b><small>${TH("tracker.watchEditor.seasonWatched", { watched, total: s.episodes })}${chosen ? ` &middot; ${TH("tracker.watchEditor.selectedCount", { count: chosen })}` : ""}</small></span></button><button type="button" class="trk-watch-season-expand" data-trk-log-expand="${s.season}" aria-expanded="${!!open}" aria-label="${TH(open ? "tracker.watchEditor.collapse" : "tracker.watchEditor.expand", { name: s.name })}">${icon(open ? "expand_less" : "expand_more")}</button></div>
-        ${open ? `<ul class="trk-watch-list">${rows.map(ep => {
-          const plays = episodePlays(log, s.season, ep.episode), key = `${s.season}:${ep.episode}`;
-          return `<li><label class="trk-watch-row"><input type="checkbox" class="cw-checkbox" data-trk-watch-pick="${key}"${log.selected.has(key) ? " checked" : ""}${watchEligible(log, ep) ? "" : " disabled"}><span><b>${esc(se(s.season, ep.episode))}${ep.name ? ` &middot; ${esc(ep.name)}` : ""}</b><small>${plays.length ? `Watched &middot; ${esc(whenText(plays[0].date))} &middot; ${plural(plays.length, "play", "plays")}` : TH("tracker.ui.unwatched")}</small></span></label></li>`;
-        }).join("")}</ul>` : ""}</section>`;
-      }).join("")}</div>${scope}`;
-  }
-
-  function renderWatchDates(log) {
-    const choices = [["today", T("tracker.watchEditor.now"), T("tracker.watchEditor.nowHint"), "schedule"], ["release", T("tracker.watchEditor.releaseDate"), T("tracker.watchEditor.releaseHint"), "event"], ["custom", T("tracker.watchEditor.customDate"), T("tracker.watchEditor.customHint"), "edit_calendar"], ["range", T("tracker.watchEditor.dateRange"), T("tracker.watchEditor.rangeHint"), "date_range"]];
-    const input = (attr, label, value) => `<label class="trk-field"><span>${label}</span><input type="datetime-local" step="1" class="cw-input cw-timestamp-input" ${attr} value="${esc(value)}" max="${esc(localInput(new Date().toISOString()))}"></label>`;
-    return `<div class="trk-watch-choices trk-watch-date-choices">${choices.map(([id, label, sub, glyph]) => `<button type="button" class="trk-watch-choice" data-trk-log-date-mode="${id}" aria-pressed="${log.whenMode === id}">${icon(glyph)}<span><b>${label}</b><small>${esc(sub)}</small></span>${icon(log.whenMode === id ? "check" : "")}</button>`).join("")}</div>
-      ${log.whenMode === "custom" ? input("data-trk-log-when", T("tracker.watchEditor.whenLabel"), log.when) : log.whenMode === "range" ? `<div class="trk-fields trk-watch-fields">${input("data-trk-log-when", T("tracker.log.from"), log.when)}${input("data-trk-log-end", T("tracker.log.to"), log.end)}</div><p class="trk-note">${TH("tracker.watchEditor.spreadNote")}</p>` : ""}
-      ${log.watchlistKey && ["add", "rewatch"].includes(log.action) ? `<label class="trk-check"><input type="checkbox" class="cw-checkbox" data-trk-log-unlist${log.unlist ? " checked" : ""}><span>${TH("tracker.detail.removeWatchlist")}</span></label>` : ""}`;
-  }
-
-  function renderWatchReview(log) {
-    const {episodes, action, effects} = log.review;
-    const before = new Set(log.plays.map(p => `${p.season}:${p.episode}`)).size;
-    const removed = action === "remove" ? episodes.filter(ep => log.scope === "all" || episodePlays(log, ep.season, ep.episode).length === 1).length : 0;
-    const after = before + (action === "add" ? episodes.length : 0) - removed;
-    return `<div class="trk-watch-review"><p>${TH("tracker.watchEditor.reviewSummary", { episodes: plural(episodes.length, "episode", "episodes"), watches: plural(effects.length, "watch", "watches") })}${["dates", "remove"].includes(action) ? ` &middot; ${TH(log.scope === "all" ? "tracker.watchEditor.allWatches" : "tracker.watchEditor.latestOnly")}` : ""}</p>
-      <dl class="trk-watch-totals" aria-label="${TH("tracker.watchEditor.watchedEpisodes")}"><div><dt>${TH("tracker.watchEditor.watchedNow")}</dt><dd>${before}</dd></div><div><dt>${TH("tracker.watchEditor.afterChange")}</dt><dd>${after}</dd></div><div><dt>${TH("tracker.watchEditor.difference")}</dt><dd>${after > before ? "+" : ""}${after - before}</dd></div></dl>
-      <details${effects.length <= 6 ? " open" : ""}><summary>${TH("tracker.watchEditor.affected")}<span>${effects.length}</span></summary><ul class="trk-watch-list">${effects.map(ep => `<li class="trk-watch-row"><b>${esc(se(ep.season, ep.episode))}</b><span>${ep.before ? `${esc(whenText(ep.before))} &rarr; ` : ""}${ep.after ? esc(whenText(ep.after)) : TH("tracker.ui.remove")}</span></li>`).join("")}</ul></details></div>`;
-  }
-
-  function renderGuidedWatch(log) {
-    const step = log.review ? "review" : log.step || "action";
-    const steps = [["action", T("tracker.watchEditor.stepAction")], ["episodes", T("tracker.watchEditor.stepEpisodes")], ...(log.action === "remove" ? [] : [["dates", T("tracker.watchEditor.stepDates")]]), ["review", T("tracker.watchEditor.stepReview")]];
-    const current = steps.findIndex(([id]) => id === step);
-    const watched = log.seasons?.flatMap(s => watchSeasonRows(log, s.season)).filter(ep => episodePlays(log, ep.season, ep.episode).length).length || 0;
-    const total = log.seasons?.reduce((sum, s) => sum + s.episodes, 0) || 0;
-    const heading = {action:T("tracker.watchEditor.headAction"), episodes:T("tracker.watchEditor.headEpisodes"), dates:T("tracker.watchEditor.headDates"), review:T("tracker.watchEditor.reviewChanges")}[step];
-    const actionName = WATCH_ACTIONS.find(([id]) => id === log.action)?.[1] || T("tracker.watchEditor.title");
-    const body = step === "action" ? `<div class="trk-watch-choices">${WATCH_ACTIONS.map(([id, label, sub, glyph]) => {
-      const count = id === "add" ? total - watched : watched;
-      return `<button type="button" class="trk-watch-choice" data-trk-log-operation="${id}" aria-pressed="${log.action === id}"${count ? "" : " disabled"}>${icon(glyph)}<span><b>${label}</b><small>${sub}</small></span><span class="trk-watch-choice-count">${count}<small>${count === 1 ? "episode" : "episodes"}</small></span>${icon(log.action === id ? "check" : "")}</button>`;
-    }).join("")}</div>` : step === "episodes" ? renderWatchSeasons(log) : step === "dates" ? renderWatchDates(log) : renderWatchReview(log);
-    const blocked = sheet.busy || !log.seasons?.length || (step === "action" && !log.action) || (step === "episodes" && (!watchSelection(log).length || watchSelection(log).length > 200));
-    return `<div class="trk-watch-editor">${sheetHead({...log.pick, art:{kind:"tv", tmdb:log.pick.tmdb}}, T("tracker.watchEditor.title"), log.pick.title)}
-      <ol class="trk-watch-steps" aria-label="${TH("tracker.watchEditor.steps")}">${steps.map(([id, label], index) => `<li${index === current ? ' aria-current="step"' : ""} class="${index < current ? "is-done" : ""}">${label}</li>`).join("")}</ol>
-      <form class="trk-form" data-trk-form="log" novalidate><div class="trk-watch-heading">${step !== "action" ? `<small>${esc(actionName)}</small>` : ""}<h3>${heading}</h3></div>${body}
-      ${sheet.error ? `<p class="trk-error" role="alert">${esc(sheet.error)}</p><button type="button" class="cw-btn" data-trk-log-reload>${TH("tracker.watchEditor.reload")}</button>` : ""}
-      <footer class="trk-sheet-foot trk-watch-foot"><button type="button" class="cw-btn" ${step === "action" ? "data-trk-log-advanced" : "data-trk-log-back"}>${step === "action" ? T("tracker.watchEditor.quickWatch") : T("common.actions.back")}</button><button type="button" class="cw-btn" data-trk-sheet="close">${TH("common.actions.cancel")}</button><button type="submit" class="cw-btn ${step === "review" && log.action === "remove" ? "danger" : "primary"}"${blocked ? " disabled" : ""}>${sheet.busy ? T("common.status.saving") : step === "review" ? log.action === "remove" ? T("tracker.watchEditor.removeWatches") : T("tracker.footer.saveChanges") : step === "dates" || step === "episodes" && log.action === "remove" ? T("tracker.watchEditor.reviewChanges") : T("common.paging.nextShort")}</button></footer></form></div>`;
-  }
-
-  function renderWatchEditor(log) {
-    if (!log.seasons) return `<p class="trk-note" role="status">${TH("tracker.watchEditor.loading")}</p>`;
-    const seasonOptions = log.seasons.map(s => {
-      const watched = new Set(log.plays.filter(p => Number(p.season) === s.season).map(p => p.episode)).size;
-      return `<option value="${s.season}"${s.season === log.season ? " selected" : ""}>${esc(s.name)} · ${watched}/${s.episodes} watched</option>`;
-    }).join("");
-    const season = `<label class="trk-field"><span>${TH("common.media.season")}</span><select class="cw-select" data-trk-log-season>${seasonOptions}</select></label>`;
-    const toggle = `<button type="button" class="cw-btn" data-trk-log-advanced aria-expanded="${log.advanced}">${icon(log.advanced ? "expand_less" : "tune")}<span>${log.advanced ? T("tracker.watchEditor.quickWatch") : T("tracker.ui.manageEpisodes")}</span></button>`;
-    const rows = watchSeasonRows(log);
-    if (!log.advanced) {
-      const plays = episodePlays(log, log.season, Number(log.episode));
-      return `<div class="trk-fields trk-watch-fields">${season}<label class="trk-field"><span>${TH("common.media.episode")}</span><select class="cw-select" data-trk-log-episode>${rows.map(ep => `<option value="${ep.episode}"${Number(log.episode) === Number(ep.episode) ? " selected" : ""}>${esc(se(log.season, ep.episode))}${ep.name ? ` · ${esc(ep.name)}` : ""}${episodePlays(log, log.season, Number(ep.episode)).length ? T("tracker.watchEditor.watchedSuffix") : ""}</option>`).join("")}</select></label></div><div class="trk-watch-tools">${toggle}<span class="trk-note">${plays.length ? TH("tracker.ui.watchedRewatch", {when: whenText(plays[0].date)}) : TH("tracker.ui.notWatched")}</span></div>`;
-    }
-  }
-
-  async function saveWatchEditor(log) {
-    if (log.advanced && !log.review) {
-      if (log.step === "action") {
-        if (!log.action) return;
-        log.step = "episodes";
-        renderSheet(true);
-        return;
-      }
-      if (log.step === "episodes" && log.action !== "remove") {
-        if (!watchSelection(log).length || watchSelection(log).length > 200) { sheet.error = T("tracker.watchEditor.range200"); renderSheet(); return; }
-        sheet.error = "";
-        log.step = "dates";
-        renderSheet(true);
-        return;
-      }
-    }
-    const episodes = watchSelection(log);
-    if (!episodes.length || episodes.length > 200) { sheet.error = T("tracker.watchEditor.range200"); renderSheet(); return; }
-    sheet.busy = true;
-    sheet.error = "";
-    renderSheet();
-    try {
-      if (!log.review) {
-        const action = log.advanced ? log.action : episodePlays(log, episodes[0].season, episodes[0].episode).length ? "rewatch" : "add";
-        const dated = action === "remove" ? episodes : await logWatchTimes(log, episodes);
-        if (sheet.log !== log || sheet.mode !== "log") return;
-        log.review = {action, episodes:dated, effects:watchEffects(log, dated, action)};
-        if (log.advanced) { sheet.busy = false; renderSheet(true); return; }
-      }
-      const data = await getJSON("/api/tracker/history/bulk", {provider_instance:state.instance, show:log.pick, revision:log.revision, action:log.review.action, scope:log.scope, episodes:log.review.episodes, remove_from_watchlist:log.unlist ? log.watchlistKey : ""});
-      await afterWrite(data, `${plural(data.count, "watch", "watches")} ${log.review.action === "remove" ? "removed" : "saved"}`);
-    } catch (err) {
-      if (sheet.log !== log || sheet.mode !== "log") return;
-      sheet.busy = false;
-      sheet.error = err?.code === "changed_since" ? T("tracker.watchEditor.changedWhileOpen") : err?.code === "duplicate_watch_times" || err?.code === "key_exists" ? T("tracker.watchEditor.timeTaken") : writeError(err);
-      if (!log.advanced) log.review = null;
-      renderSheet();
-    }
-  }
-
-  function renderLog() {
-    const log = sheet.log;
-    const picked = log.pick;
-    if (picked?.type === "show" && log.target === "history" && log.advanced) return renderGuidedWatch(log);
-    let body;
-    if (!picked) {
-      const results = log.results.map((r, i) => {
-        const pick = `<button type="button" class="trk-match" data-trk-log-pick="${i}"><span class="trk-match-poster">${r.poster_path ? `<img src="/art/tmdb/${log.type === "movie" ? "movie" : "tv"}/${esc(encodeURIComponent(r.tmdb))}?fallback=2&size=w92" alt="" loading="lazy">` : symbol(log.type === "movie" ? "movie" : "tv")}</span><span class="trk-match-copy"><b>${esc(r.title)}</b><small>${esc(r.year || "")}</small></span></button>`;
-        const info = canCard(logCardItem(log, r)) ? `<button type="button" class="trk-icon trk-match-info" data-trk-log-info="${i}" title="${TH("tracker.log.details")}" aria-label="Details for ${esc(r.title)}">${icon("info")}</button>` : "";
-        return `<div class="trk-match-wrap">${pick}${info}</div>`;
-      }).join("");
-      body = `
-        <div class="cw-type-filter" role="group" aria-label="${TH("tracker.log.kind")}">
-          <button type="button" class="cw-filter-chip${log.type === "movie" ? " active" : ""}" data-trk-log-type="movie" aria-pressed="${log.type === "movie"}">${symbol("movie", "cw-type-icon")}<span>${TH("common.media.movie")}</span></button>
-          <button type="button" class="cw-filter-chip${log.type === "show" ? " active" : ""}" data-trk-log-type="show" aria-pressed="${log.type === "show"}">${symbol("tv", "cw-type-icon")}<span>${TH("common.media.show")}</span></button>
-        </div>
-        <input type="search" class="cw-input" data-trk-log-q value="${esc(log.q)}" placeholder="${TH("tracker.log.searchPlaceholder")}" aria-label="${TH("tracker.log.search")}">
-        ${log.message ? `<p class="trk-note">${esc(log.message)}</p>` : ""}
-        ${results ? `<div class="trk-matches" role="list">${results}</div>` : ""}`;
-    } else {
-      const coverKind = picked.type === "movie" ? "movie" : "tv";
-      const coverId = picked.tmdb || picked.ids?.tmdb;
-      const coverUrl = coverId ? `/art/tmdb/${coverKind}/${encodeURIComponent(coverId)}?fallback=2&kind=poster&size=w154${window.CW?.ArtChoice?.param?.(coverKind, coverId) || ""}` : "";
-      const cover = `<span class="trk-match-poster" data-trk-log-cover="${coverKind}">${coverUrl ? `<img src="${esc(coverUrl)}" alt="" decoding="async">` : symbol(coverKind)}</span>`;
-      const targets = [["history", T("tracker.dates.watched"), "history"], ["watchlist", T("common.media.watchlist"), "bookmark"], ["collection", T("profile.tabs.collection"), "video_library"]]
-        .map(([id, label, ic]) => `<button type="button" class="cw-filter-chip${log.target === id ? " active" : ""}" data-trk-log-target="${id}" aria-pressed="${log.target === id}">${symbol(ic, "cw-type-icon")}<span>${esc(label)}</span></button>`).join("");
-      const showHistory = picked.type === "show" && log.target === "history";
-      const seasonSel = showHistory ? renderWatchEditor(log) : "";
-      const whenMode = log.whenMode || "today";
-      const dateOptions = [["today", T("tracker.watchEditor.now")], ["release", T("tracker.watchEditor.releaseDate")], ["custom", T("tracker.log.chooseDate")]];
-      if (showHistory && log.advanced) dateOptions.push(["range", T("tracker.watchEditor.dateRange")]);
-      const whenChoices = dateOptions.map(([id, label]) => `<button type="button" class="cw-filter-chip${whenMode === id ? " active" : ""}" data-trk-log-date-mode="${id}" aria-pressed="${whenMode === id}">${esc(label)}</button>`).join("");
-      const dateInput = (attr, label, value) => `<label class="trk-field"><span>${label}</span><input type="datetime-local" step="1" class="cw-input cw-timestamp-input" ${attr} value="${esc(value)}" max="${esc(localInput(new Date().toISOString()))}"></label>`;
-      const whenRow = log.target === "history" && !log.review && !(showHistory && log.advanced && log.action === "remove") ? `<div class="trk-field"><span>${TH("tracker.log.when")}</span><div class="cw-type-filter" role="group" aria-label="${TH("tracker.log.when")}">${whenChoices}</div>${whenMode === "custom" ? dateInput("data-trk-log-when", T("tracker.watchEditor.whenLabel"), log.when) : whenMode === "range" ? `<div class="trk-fields">${dateInput("data-trk-log-when", T("tracker.log.from"), log.when)}${dateInput("data-trk-log-end", T("tracker.log.to"), log.end)}</div><small>${TH("tracker.log.spreadNote")}</small>` : ""}</div>` : "";
-      const unlist = log.target === "history" && log.watchlistKey && !log.review && (!log.advanced || ["add", "rewatch"].includes(log.action)) ? `<label class="trk-check"><input type="checkbox" class="cw-checkbox" data-trk-log-unlist${log.unlist ? " checked" : ""}><span>${TH("tracker.detail.removeWatchlist")}</span></label>` : "";
-      body = `
-        <div class="trk-picked">${cover}<div><b>${esc(picked.title)}</b><small>${esc([picked.year, picked.type === "movie" ? T("common.media.movie") : T("common.media.show")].filter(Boolean).join(" · "))}</small></div>${log.fixed || log.review ? "" : `<button type="button" class="cw-btn" data-trk-log-repick>${icon("search")}<span>${TH("common.actions.change")}</span></button>`}</div>
-        ${log.review ? "" : `<div class="cw-type-filter" role="group" aria-label="${TH("tracker.log.addTo")}">${targets}</div>`}
-        ${seasonSel}
-        ${whenRow}
-        ${unlist}
-        ${addEffectHtml(log.target)}`;
-    }
-    return `
-      ${sheetHead("check_circle", log.review ? T("tracker.watchEditor.reviewChanges") : T("tracker.dates.watched"), picked ? "" : T("tracker.log.find"))}
-      <form class="trk-form" data-trk-form="log" novalidate>
-        ${body}
-        ${sheet.error ? `<p class="trk-error" role="alert">${icon("error")}<span>${esc(sheet.error)}</span></p>${picked?.type === "show" ? `<button type="button" class="cw-btn" data-trk-log-reload>${TH("tracker.watchEditor.reload")}</button>` : ""}` : ""}
-        <footer class="trk-sheet-foot">
-          <button type="button" class="cw-btn" data-trk-sheet="close">${TH("common.actions.cancel")}</button>
-          ${log.review ? `<button type="button" class="cw-btn" data-trk-log-back>${TH("common.actions.back")}</button>` : ""}
-          ${picked ? `<button type="submit" class="cw-btn${log.review && log.action === "remove" ? " danger" : " primary"}"${sheet.busy || (picked.type === "show" && log.target === "history" && (!log.seasons?.length || (!log.review && !watchSelection(log).length))) ? " disabled" : ""}>${icon(log.review && log.action === "remove" ? "delete" : "check")}<span>${log.target !== "history" ? TH("tracker.ui.addIt") : log.review ? log.action === "remove" ? T("tracker.watchEditor.removeWatches") : T("tracker.footer.saveChanges") : log.advanced && picked.type === "show" ? T("tracker.ui.reviewChanges") : T("tracker.ui.watched")}</span></button>` : ""}
-        </footer>
-      </form>`;
   }
 
   function changeText(change) {
@@ -4095,7 +3935,7 @@
   }
 
   function renderTitleSheet() {
-    return `${sheetHead('info', T('tracker.ui.titleDetails'), '')}<div class="trk-form trk-detail">${state.title ? titleBody(state.title) : `<div class="trk-detail-empty" role="status">${symbol("hourglass_empty")}<span>${TH("common.status.loading")}</span></div>`}</div>`;
+    return `${sheetHead('info', T('tracker.ui.titleDetails'), '')}<div class="trk-form trk-detail">${state.title ? titleBody(state.title) : titleSkeleton()}</div>`;
   }
 
   function renderSheet(focusFirst) {
@@ -4105,15 +3945,14 @@
     const scroll = dialog.scrollTop;
     const active = dialog.contains(document.activeElement) ? document.activeElement : null;
     const filterFocus = sheet.mode === 'filters' ? active?.dataset?.trkInput : '';
-    const logFocus = sheet.mode === "log" && !focusFirst && active ? Array.from(active.attributes).find(a => a.name.startsWith("data-trk-log-") || a.name === "data-trk-watch-pick") : null;
-    const keep = ["data-trk-log-q", "data-trk-note-tag", "data-trk-change-q"].find((name) => active?.hasAttribute?.(name));
+    const keep = ["data-trk-note-tag", "data-trk-change-q"].find((name) => active?.hasAttribute?.(name));
     const editValues = sheet.mode === "edit" && !focusFirst
       ? Array.from(dialog.querySelectorAll("[data-trk-edit], [data-trk-id]"), input => [input.hasAttribute("data-trk-edit") ? "data-trk-edit" : "data-trk-id", input.dataset.trkEdit || input.dataset.trkId, input.value])
       : [];
     const renderers = {
       instances: () => `${sheetHead('badge', T('tracker.ui.chooseTracker'), '')}<div class="trk-form trk-source-choices">${state.instances.map(instance => `<button type="button" class="cw-btn" data-trk-sheet-instance="${esc(instance.id)}" aria-pressed="${instance.id === state.instance}">${symbol('badge')}<span>${esc(instance.label)}</span>${instance.id === state.instance ? symbol('check', 'trk-source-check') : ''}</button>`).join('')}</div>`,
       filters: () => `${sheetHead('filter_list', T('tracker.ui.filters'), '')}<div class="trk-form">${renderExtraFilters()}<footer class="trk-sheet-foot"><button type="button" class="cw-btn primary" data-trk-sheet="close">${TH("common.status.done")}</button></footer></div>`,
-      edit: renderEdit, delete: renderDelete, rate: renderRate, log: renderLog, title: renderTitleSheet,
+      edit: renderEdit, delete: renderDelete, title: renderTitleSheet,
       views: renderSavedViews, "title-remove": renderTitleRemoval, automation: renderAutomation,
       origin: () => `${sheetHead("alt_route", T("editor.table.origin"), "Tracker")}<div class="trk-form"><div class="cw-origin-body" data-trk-origin>${TH("tracker.origin.lookingUp")}</div></div>`,
       changes: renderChanges, import: renderImport, notes: renderNotes, fields: renderFields, "title-edit": renderTitleEdit, "notes-bulk": renderNotesBulk,
@@ -4125,20 +3964,17 @@
     }
     dialog.scrollTop = focusFirst ? 0 : scroll;
     if (filterFocus) dialog.querySelector(`[data-trk-input="${CSS.escape(filterFocus)}"]`)?.focus({preventScroll:true});
-    if (sheet.mode === "rate" || (sheet.mode === "edit" && sheet.feature === "ratings")) wireRatingPreview(dialog);
+    if (sheet.mode === "edit" && sheet.feature === "ratings") wireRatingPreview(dialog);
     if (el.hidden) {
       el.hidden = false;
       document.documentElement.classList.add("cw-ia-sheet-open");
     }
-    const search = dialog.querySelector("[data-trk-log-q]");
     const kept = keep ? dialog.querySelector(`[${keep}]`) : null;
     if (kept && !kept.disabled) {
       kept.focus();
       kept.setSelectionRange?.(kept.value.length, kept.value.length);
-    } else if (logFocus) {
-      dialog.querySelector(`[${logFocus.name}="${CSS.escape(logFocus.value)}"]`)?.focus({preventScroll:true});
     } else if (focusFirst) {
-      (search || dialog).focus({ preventScroll: true });
+      dialog.focus({ preventScroll: true });
     }
     if (sheet.mode === "changes") watchMoreChanges(dialog);
     else changesObserver?.disconnect();
@@ -4157,20 +3993,18 @@
       sheet.detailScroll = sheet.el.querySelector('.trk-sheet').scrollTop;
     }
     Object.assign(sheet, { mode, item: null, statusTouched: false, feature: "history", busy: false, error: "", keys: [], rateTarget: null, token: sheet.token + 1 }, extra);
-    if (mode === "rate") { sheet.communityRating = ""; sheet.communityScore = null; }
     renderSheet(true);
     if (window.CW?.MobileUI?.mobile()) {
       if (!mobileSheetLayer) mobileSheetLayer = window.CW.MobileUI.layer(() => { mobileSheetLayer = null; mobileTitleLayer = null; closeSheet(false, true); });
       else if (sheet.returnToTitle && !mobileTitleLayer) mobileTitleLayer = window.CW.MobileUI.layer(() => { mobileTitleLayer = null; closeSheet(true, true); });
     }
-    if (mode === "rate") loadCommunityRating(sheet.token);
   }
 
   function closeSheet(returnToTitle = true, fromBack = false) {
     if (!fromBack && mobileSheetLayer) return (returnToTitle && mobileTitleLayer ? mobileTitleLayer : mobileSheetLayer).dismiss();
     clearTimeout(reviewTimer);
     if (!sheet.el || sheet.el.hidden) return;
-    if (returnToTitle && sheet.returnToTitle && state.ref && narrow()) {
+    if (returnToTitle && sheet.returnToTitle && state.ref && sideless()) {
       sheet.returnToTitle = false;
       openSheet('title');
       sheet.el.querySelector('.trk-sheet').scrollTop = sheet.detailScroll || 0;
@@ -4527,173 +4361,34 @@
     return { type: data?.show ? "show" : "movie", title: head.title, year: head.year, ids };
   }
 
-  function openLog(prefill) {
-    const log = { type: "movie", q: "", results: [], message: "", pick: null, fixed: false, target: "history", whenMode: "today", when: localInput(new Date().toISOString()), seasons: null, season: 1, episode: "", watchlistKey: "", unlist: true, searchToken: 0, advanced: false, action: "add", scope: "latest", selected: new Set(), plays: [], metadata: new Map(), review: null, end: localInput(new Date().toISOString()) };
-    if (prefill) Object.assign(log, prefill, { fixed: true });
-    openSheet("log", { log });
-    if (log.pick?.type === "show") loadSeasons(log);
+  function trackerQuickAdd(extra = {}) {
+    if (typeof window.openManualWatchedModal !== "function") return;
+    window.openManualWatchedModal({ ...extra, tracker: { instance: state.instance || "default", watchlistKey: state.title?.watchlist?.[0]?.key || "" } });
+  }
+
+  function titleItem() {
+    const head = headItem();
+    const tmdb = head?.ids?.tmdb;
+    return tmdb ? { type: state.title?.show || head.type === "show" ? "show" : "movie", tmdb: String(tmdb), title: head.title || "", year: head.year || "" } : null;
+  }
+
+  function openRate(target = null) {
+    const item = titleItem();
+    if (!item) return;
+    const current = ratingRow(state.title, target)?.rating;
+    const scope = target && item.type === "show" ? { season: Number(target.season), ...(target.type === "episode" ? { episode: Number(target.episode) } : {}) } : {};
+    trackerQuickAdd({ item, mode: "rate", action: "rating", direct: true, quick: "rate", ...(Number(current) > 0 ? { rating: Number(current) } : {}), ...scope });
   }
 
   function logFromTitle(item = null) {
-    const data = state.title;
-    if (!data) return;
-    const head = headItem();
-    const next = state.progress[head.ids.tmdb]?.next;
-    openLog({
-      type: head.type,
-      pick: { type: head.type, tmdb: head.ids.tmdb, title: head.title, year: head.year, ids: head.ids },
-      watchlistKey: data.watchlist[0]?.key || "",
-      season: item?.season ?? next?.season ?? 1,
-      episode: item?.episode ?? next?.episode ?? "",
-      rewatch: !data.show && data.plays.length > 0,
-    });
-  }
-
-  async function loadSeasons(log) {
-    if (!log.pick?.tmdb) {
-      log.seasons = [];
-      sheet.error = T("tracker.map.noTmdb");
-      renderSheet();
-      return;
-    }
-    try {
-      const tmdb = log.pick.tmdb;
-      const data = await getJSON(`/api/tracker/watch-editor?${inst()}&tmdb=${encodeURIComponent(tmdb)}`);
-      if (sheet.log !== log || log.pick?.tmdb !== tmdb) return;
-      log.plays = data.plays || [];
-      log.playIndex = new Map();
-      for (const play of log.plays) {
-        const key = `${play.season}:${play.episode}`;
-        if (!log.playIndex.has(key)) log.playIndex.set(key, []);
-        log.playIndex.get(key).push(play);
-      }
-      for (const plays of log.playIndex.values()) plays.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
-      if (log.advanced && log.action) log.step = "episodes";
-      log.revision = data.revision;
-      log.selected.clear();
-      log.review = null;
-      log.seasons = (data.seasons || []).filter((s) => s.episodes > 0);
-      if (!log.seasons.some((s) => s.season === log.season)) log.season = log.seasons.find((s) => s.season > 0)?.season ?? log.seasons[0]?.season ?? 1;
-      if (!Number(log.episode)) {
-        const next = log.seasons.filter(s => s.season > 0).flatMap(s => Array.from({length:s.episodes}, (_, i) => ({season:s.season, episode:i + 1}))).find(ep => !episodePlays(log, ep.season, ep.episode).length);
-        if (next) { log.season = next.season; log.episode = String(next.episode); }
-        else log.episode = "1";
-      }
-      loadWatchSeason(log);
-    } catch (err) {
-      log.seasons = [];
-      sheet.error = writeError(err);
-    }
-    if (sheet.mode === "log" && sheet.log === log) renderSheet();
-  }
-
-  let logSearchTimer = 0;
-
-  function searchLog() {
-    const log = sheet.log;
-    clearTimeout(logSearchTimer);
-    logSearchTimer = setTimeout(async () => {
-      const q = log.q.trim();
-      const token = ++log.searchToken;
-      if (q.length < 2) {
-        log.results = [];
-        log.message = "";
-        renderSheet();
-        return;
-      }
-      log.message = T("tracker.log.searching");
-      renderSheet();
-      try {
-        const data = await getJSON(`/api/metadata/search?q=${encodeURIComponent(q)}&typ=${log.type}&limit=8`);
-        if (token !== log.searchToken || sheet.log !== log) return;
-        log.results = Array.isArray(data.results) ? data.results : [];
-        log.message = log.results.length ? "" : T("tracker.log.noMatches");
-      } catch (err) {
-        if (token !== log.searchToken) return;
-        log.results = [];
-        log.message = err?.message === "TMDb key missing" ? T("tracker.log.needsKey") : T("tracker.log.searchFailed");
-      }
-      if (sheet.log === log) renderSheet();
-    }, 300);
-  }
-
-  async function pickLog(index) {
-    const log = sheet.log;
-    const r = log.results[index];
-    if (!r) return;
-    const tmdb = String(r.tmdb);
-    log.pick = { type: log.type, tmdb, title: r.title, year: r.year, ids: { tmdb } };
-    log.seasons = null;
-    log.metadata.clear();
-    log.selected.clear();
-    log.review = null;
-    log.episode = "";
-    renderSheet();
-    if (log.type === "show") loadSeasons(log);
-    try {
-      const data = await getJSON("/api/metadata/resolve", { entity: log.type, ids: { tmdb: r.tmdb } });
-      const ids = data?.result?.ids || {};
-      if (sheet.log === log && log.pick?.tmdb === tmdb) {
-        for (const name of ["imdb", "tvdb", "trakt"]) if (ids[name]) log.pick.ids[name] = String(ids[name]);
-      }
-    } catch {}
-  }
-
-  async function logWatchTimes(log, items) {
-    const mode = log.whenMode || "custom";
-    if (mode === "range") {
-      const start = Date.parse(log.when), end = Date.parse(log.end);
-      if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || end > Date.now()) throw new Error(T("tracker.log.badRange"));
-      return items.map((item, i) => ({...item, watched_at:new Date(start + (end - start) * i / Math.max(1, items.length - 1)).toISOString()}));
-    }
-    if (mode !== "release") {
-      const date = mode === "today" ? new Date() : new Date(log.when);
-      if (Number.isNaN(date.getTime()) || date.getTime() > Date.now()) throw new Error(T("tracker.log.badDate"));
-      return items.map(item => ({ ...item, watched_at: date.toISOString() }));
-    }
-    const pick = log.pick;
-    let dates;
-    if (pick.type === "show") {
-      for (const season of new Set(items.map(item => item.season))) await loadWatchSeason(log, season, false);
-      dates = items.map(item => log.metadata.get(item.season)?.find(ep => Number(ep.episode) === item.episode)?.air_date);
-    } else {
-      const data = await getJSON("/api/metadata/resolve", { entity: "movie", ids: pick.ids });
-      dates = [data.result?.detail?.release_date];
-    }
-    return items.map((item, i) => {
-      const date = String(dates[i] || "").slice(0, 10);
-      const stamp = `${date}T12:00:00Z`;
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(stamp))) throw new Error(T("tracker.log.noRelease"));
-      if (date > new Date().toISOString().slice(0, 10)) throw new Error(T("tracker.log.futureRelease"));
-      return { ...item, watched_at: new Date(Math.min(Date.parse(stamp), Date.now())).toISOString() };
-    });
-  }
-
-  async function saveLog() {
-    const log = sheet.log;
-    const p = log.pick;
-    if (!p) return;
-    if (log.target === "history" && p.type === "show") return saveWatchEditor(log);
-    let items = [{ type: p.type, title: p.title, year: p.year, ids: { ...p.ids } }];
-    sheet.busy = true;
-    sheet.error = "";
-    renderSheet();
-    try {
-      if (log.target === "history") items = await logWatchTimes(log, items);
-      const data = await getJSON("/api/tracker/add", {
-        feature: log.target,
-        provider_instance: state.instance,
-        items,
-        remove_from_watchlist: log.target === "history" && log.unlist ? log.watchlistKey : "",
-        ...(log.target === "history" && log.rewatch ? { rewatch: true } : {}),
-      });
-      const what = items.length > 1 ? plural(data.count, "episode", "episodes") : p.title;
-      await afterWrite(data, log.target === "history" ? T("tracker.toast.logged", { what }) : T("tracker.toast.addedTo", { what, target: T({ watchlist: "common.media.watchlist", collection: "profile.tabs.collection" }[log.target] || "profile.tabs.collection").toLowerCase() }));
-    } catch (err) {
-      sheet.busy = false;
-      sheet.error = writeError(err);
-      renderSheet();
-    }
+    if (!state.title) return;
+    const it = titleItem();
+    if (!it) return;
+    const next = state.progress[it.tmdb]?.next;
+    const season = Number(item?.season ?? next?.season ?? 1);
+    const episode = Number(item?.episode ?? next?.episode ?? 1);
+    const scope = it.type === "show" ? { season: Number.isInteger(season) && season >= 0 ? season : 1, episode: Number.isInteger(episode) && episode > 0 ? episode : 1 } : {};
+    trackerQuickAdd({ item: it, action: "history", direct: true, quick: "watch", ...scope });
   }
 
   async function quickLog(season, episode) {
@@ -4707,48 +4402,6 @@
       await afterWrite(data, T("tracker.toast.logged", { what: `${head.title} ${se(season, episode)}` }));
     } catch (err) {
       toast.show(writeError(err), { tone: "bad" });
-    }
-  }
-
-  function rateItem(target, value) {
-    const head = headItem();
-    if (!target) return { ...head, rating: value };
-    return { type: target.type, series_title: head.title, series_year: head.year, show_ids: { ...head.ids }, season: target.season, ...(target.type === "episode" ? { episode: target.episode } : {}), rating: value };
-  }
-
-  async function rate(value) {
-    const data = state.title;
-    if (!data) return;
-    const target = rateTarget();
-    if (target && !data.show) return;
-    sheet.busy = true;
-    sheet.error = "";
-    renderSheet();
-    try {
-      const existing = ratingRow(data, target);
-      const res = existing
-        ? await getJSON("/api/tracker/edit", { feature: "ratings", provider_instance: state.instance, key: existing.key, changes: { rating: value } })
-        : await getJSON("/api/tracker/add", { feature: "ratings", provider_instance: state.instance, item: rateItem(target, value) });
-      await afterWrite(res, T("tracker.toast.rated", { title: rateTargetName(target, data.title.title), value: String(value) }));
-    } catch (err) {
-      sheet.busy = false;
-      sheet.error = err?.code === "no_changes" ? T("tracker.rate.same") : writeError(err);
-      renderSheet();
-    }
-  }
-
-  async function unrate() {
-    const existing = ratingRow(state.title);
-    if (!existing) return;
-    sheet.busy = true;
-    renderSheet();
-    try {
-      const res = await getJSON("/api/tracker/delete", { feature: "ratings", provider_instance: state.instance, keys: [existing.key] });
-      await afterWrite(res, T("tracker.rate.removed"));
-    } catch (err) {
-      sheet.busy = false;
-      sheet.error = writeError(err);
-      renderSheet();
     }
   }
 
@@ -4869,7 +4522,12 @@
   function detailAction(action) {
     const data = state.title;
     if (!data) return;
-    if (action === "back") {
+    if (action === "close") {
+      const selected = state.root.querySelector(".trk-play.is-selected");
+      clearSelectedTitle();
+      selected?.focus({preventScroll: true});
+    }
+    else if (action === "back") {
       state.root.querySelector('[data-trk-slot="filters"]').open = false;
       const selected = state.root.querySelector(".trk-play.is-selected");
       selected?.scrollIntoView({block: "center"});
@@ -4878,7 +4536,7 @@
     else if (action === "card") openCard();
     else if (action === "remove") openTitleRemoval([data.note_key]);
     else if (action === "log") logFromTitle();
-    else if (action === "rate") openSheet("rate");
+    else if (action === "rate") openRate();
     else if (action === "list") toggleWatchlist();
     else if (action === "map") openMapping();
     else if (action === "origin") openOrigin();
@@ -5022,7 +4680,7 @@
       if (input) {
         input.value = rateBtn.dataset.trkRate;
         input.dispatchEvent(new Event("input", {bubbles:true}));
-      } else rate(Number(rateBtn.dataset.trkRate));
+      }
       return;
     }
     if (sheet.mode === "notes") {
@@ -5057,79 +4715,6 @@
       renderSheet();
       return;
     }
-    const log = sheet.log;
-    if (sheet.mode === "log" && log) {
-      if (sheet.busy) return;
-      if (event.target.closest("[data-trk-log-back]")) {
-        if (log.review) log.review = null;
-        else log.step = log.step === "dates" ? "episodes" : "action";
-        sheet.error = ""; renderSheet(true); return;
-      }
-      if (event.target.closest("[data-trk-log-reload]")) { sheet.error = ""; loadSeasons(log); return; }
-      if (event.target.closest("[data-trk-log-advanced]")) {
-        log.advanced = !log.advanced; log.review = null; log.step = "action"; log.action = null; log.expanded = new Set(); sheet.error = "";
-        if (!log.advanced && log.whenMode === "range") log.whenMode = "today";
-        renderSheet(); return;
-      }
-      const operation = event.target.closest("[data-trk-log-operation]");
-      if (operation) {
-        log.action = operation.dataset.trkLogOperation; log.selected.clear(); log.review = null; sheet.error = "";
-        if (log.focusSeason != null) watchSeasonRows(log, log.focusSeason).filter(ep => watchEligible(log, ep)).forEach(ep => log.selected.add(`${ep.season}:${ep.episode}`));
-        renderSheet(); return;
-      }
-      const select = event.target.closest("[data-trk-log-select]");
-      if (select) {
-        const eligible = (select.dataset.trkLogSelect === "all" ? log.seasons.flatMap(s => watchSeasonRows(log, s.season)) : watchSeasonRows(log, Number(select.dataset.trkLogSelect))).filter(ep => watchEligible(log, ep));
-        const all = eligible.every(ep => log.selected.has(`${ep.season}:${ep.episode}`));
-        eligible.forEach(ep => all ? log.selected.delete(`${ep.season}:${ep.episode}`) : log.selected.add(`${ep.season}:${ep.episode}`));
-        renderSheet(); return;
-      }
-      const expand = event.target.closest("[data-trk-log-expand]");
-      if (expand) {
-        const season = Number(expand.dataset.trkLogExpand);
-        log.expanded ||= new Set();
-        if (log.expanded.has(season)) log.expanded.delete(season);
-        else { log.expanded.add(season); loadWatchSeason(log, season); }
-        renderSheet(); return;
-      }
-      const type = event.target.closest("[data-trk-log-type]");
-      if (type) {
-        log.type = type.dataset.trkLogType;
-        log.results = [];
-        renderSheet();
-        searchLog();
-        return;
-      }
-      const info = event.target.closest("[data-trk-log-info]");
-      if (info) {
-        previewCard(logCardItem(log, log.results[Number(info.dataset.trkLogInfo)]));
-        return;
-      }
-      const pick = event.target.closest("[data-trk-log-pick]");
-      if (pick) {
-        pickLog(Number(pick.dataset.trkLogPick));
-        return;
-      }
-      const dateMode = event.target.closest("[data-trk-log-date-mode]");
-      if (dateMode) {
-        log.whenMode = dateMode.dataset.trkLogDateMode;
-        sheet.error = "";
-        renderSheet();
-        return;
-      }
-      const target = event.target.closest("[data-trk-log-target]");
-      if (target) {
-        log.review = null;
-        log.target = target.dataset.trkLogTarget;
-        renderSheet();
-        return;
-      }
-      if (event.target.closest("[data-trk-log-repick]")) {
-        log.pick = null;
-        renderSheet(true);
-        return;
-      }
-    }
     const action = event.target.closest("[data-trk-sheet]")?.dataset.trkSheet;
     if (!action) return;
     if (action === "close") closeSheet();
@@ -5141,7 +4726,6 @@
     else if (action === "enable-auto") enableTitleAutomation();
     else if (action === "complete") completeNote();
     else if (action === "delete") deleteKeys(sheet.keys, sheet.feature);
-    else if (action === "unrate") unrate();
     else if (action === "more-changes") loadChanges(true);
     else if (action === "fields") openFields();
     else if (action === "fields-back") openSheet("notes", { draft: sheet.draft });
@@ -5193,10 +4777,6 @@
     if (sheet.mode === "notes") noteInput(event.target);
     if (sheet.mode === "fields" && event.target.matches("input[data-trk-def]")) defInput(event.target, false);
     if (sheet.mode === "import" && event.target.matches('[data-trk-imp="name"]')) sheet.imp.name = event.target.value;
-    if (sheet.mode === "log" && event.target.matches("[data-trk-log-q]")) {
-      sheet.log.q = event.target.value;
-      searchLog();
-    }
   }
 
   function onSheetChange(event) {
@@ -5227,29 +4807,12 @@
       renderSheet();
       return;
     }
-    const log = sheet.log;
-    if (sheet.mode !== "log" || !log || sheet.busy) return;
-    if (event.target.matches("[data-trk-watch-pick]")) {
-      const key = event.target.dataset.trkWatchPick;
-      if (event.target.checked) log.selected.add(key); else log.selected.delete(key);
-      renderSheet();
-    } else if (event.target.matches("[data-trk-log-scope]")) { log.scope = event.target.value; renderSheet(); }
-    else if (event.target.matches("[data-trk-log-end]")) log.end = event.target.value;
-    else if (event.target.matches("[data-trk-log-season]")) {
-      log.season = Number(event.target.value);
-      log.episode = String(watchSeasonRows(log).find(ep => !episodePlays(log, ep.season, ep.episode).length)?.episode || 1);
-      loadWatchSeason(log);
-      renderSheet();
-    } else if (event.target.matches("[data-trk-log-episode]")) { log.episode = event.target.value; renderSheet(); }
-    else if (event.target.matches("[data-trk-log-when]")) log.when = event.target.value;
-    else if (event.target.matches("[data-trk-log-unlist]")) log.unlist = event.target.checked;
   }
 
   function onSheetSubmit(event) {
     event.preventDefault();
     if (sheet.busy) return;
     if (sheet.mode === "edit") saveEdit();
-    else if (sheet.mode === "log") saveLog();
     else if (sheet.mode === "import") startImport();
     else if (sheet.mode === "notes") saveNotes();
     else if (sheet.mode === "notes-bulk") saveNotesBulk();
@@ -5409,6 +4972,34 @@
       if (monthEntry) {openMonthlyReview(monthEntry,monthEntry.dataset.trkMonth || ""); return;}
       if (event.target.closest("[data-trk-pick],.trk-grid-select")) return;
       if (handlePanelClick(event)) return;
+      const sideUndo = event.target.closest("[data-trk-side-undo]");
+      if (sideUndo) {
+        sideUndo.disabled = true;
+        void undo(sideUndo.dataset.trkSideUndo).finally(() => { sideUndo.disabled = false; });
+        return;
+      }
+      const sideAttention = event.target.closest("[data-trk-side-attention]");
+      if (sideAttention) {
+        const feature = sideAttention.dataset.trkSideAttention;
+        if (!changeMobileView("cleanup")) {
+          state.view = "cleanup";
+          state.filtersOpen = false;
+          state.q = "";
+          state.media = "";
+        }
+        state.cleanFeature = feature;
+        state.healthFilter = "attention";
+        rememberView();
+        reload();
+        return;
+      }
+      const sideEvent = event.target.closest("[data-trk-side-event]");
+      if (sideEvent) {
+        const groupId = sideEvent.dataset.trkSideEvent;
+        if (/^\d+$/.test(groupId)) window.openEvents?.({ groupId, domain: sideEvent.dataset.trkSideDomain || "sync", visibility: "all", mode: "grouped" });
+        else window.openEvents?.();
+        return;
+      }
       const calendarAction = event.target.closest("[data-trk-calendar]");
       if (calendarAction) {
         const calendar = root.querySelector(".trk-calendar");
@@ -5463,8 +5054,10 @@
         const wanted = view.dataset.trkView === "history" && view.closest(".trk-navigation") ? preferredHistoryView() : view.dataset.trkView;
         if (wanted === state.view) return;
         if (changeMobileView(wanted)) return;
+        const fromHistory = historyView();
         state.view = wanted;
         if (wanted === "history") state.media = state.historyMedia;
+        else if (fromHistory && !historyView()) state.media = "";
         rememberView();
         state.filtersOpen = false;
         state.q = "";
@@ -5528,10 +5121,16 @@
       else if (action === "changes") {
         openSheet("changes", { changes: [], changesTotal: 0, changesAll: 0, changeKind: "", changeQ: "" });
         loadChanges(false);
-      } else if (action === "log") openLog();
-      else if (action === "quick-add" && typeof window.openManualWatchedModal === "function") {
+      } else if (action === "side") {
+        state.sideOpen = !state.sideOpen;
+        try { localStorage.setItem(SIDE_KEY, JSON.stringify({ open: state.sideOpen })); } catch {}
+        if (state.sideOpen && sheet.mode === "title" && !narrow()) closeSheet(false);
+        renderSlots(true);
+        state.root.querySelector('[data-trk-action="side"]')?.focus({preventScroll:true});
+      } else if (action === "log") trackerQuickAdd();
+      else if (action === "quick-add") {
         const feature = { history: "history", watchlist: "watchlist", ratings: "rating", collection: "collection" }[state.view];
-        window.openManualWatchedModal(feature ? { action: feature } : {});
+        trackerQuickAdd(feature ? { action: feature } : {});
       }
       else if (action === "views") openSheet("views", {views:readSavedViews()});
       else if (action === "import") openImport();
@@ -5721,11 +5320,6 @@
       const img = event.target;
       if (!(img instanceof HTMLImageElement)) return;
       if (img.closest(".trk-overview-art,.trk-calendar-release")) { img.hidden = true; return; }
-      const cover = img.closest("[data-trk-log-cover],.trk-watch-editor .cw-ia-sheet-poster");
-      if (cover) {
-        cover.innerHTML = symbol(cover.dataset.trkLogCover === "movie" ? "movie" : "tv");
-        return;
-      }
       if (img.closest(".trk-grid-art,.trk-list-art")) { img.remove(); return; }
       if (img.classList.contains("trk-episode-backdrop")) { img.remove(); return; }
       if (!img.closest(".trk-poster")) return;
