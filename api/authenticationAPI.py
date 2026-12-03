@@ -409,7 +409,6 @@ def register_auth(app, *, log_fn: Optional[Callable[[str, str], None]] = None, p
             base = ensure_provider_block(cfg, "crosswatch")
             if inst == "default" or not managed_request(request):
                 base["connected"] = True
-            base.setdefault("root_dir", "/config/.cw_provider")
             base.setdefault("retention_days", 30)
             base.setdefault("auto_snapshot", True)
             base.setdefault("max_snapshots", 14)

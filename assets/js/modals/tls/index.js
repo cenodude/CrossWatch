@@ -224,12 +224,12 @@ export default {
 
               <div class="field">
                 <label for="tls-certfile">${TH("modals.tls.certFile")}</label>
-                <input id="tls-certfile" type="text" placeholder="/config/tls/crosswatch.crt" />
+                <input id="tls-certfile" type="text" placeholder="tls/crosswatch.crt" />
               </div>
 
               <div class="field">
                 <label for="tls-keyfile">${TH("modals.tls.keyFile")}</label>
-                <input id="tls-keyfile" type="text" placeholder="/config/tls/crosswatch.key" />
+                <input id="tls-keyfile" type="text" placeholder="tls/crosswatch.key" />
               </div>
             </div>
 

@@ -108,14 +108,9 @@ class _TrackedConnection(sqlite3.Connection):
 
 
 def _config_base() -> Path:
-    try:
-        from ..config_base import CONFIG_BASE
+    from ..config_base import CONFIG_BASE
 
-        return Path(CONFIG_BASE())
-    except Exception:
-        if Path("/app").exists():
-            return Path("/config")
-        return Path(__file__).resolve().parents[2]
+    return Path(CONFIG_BASE())
 
 
 def crosswatch_db_path(base_path: str | os.PathLike[str] | None = None) -> Path:

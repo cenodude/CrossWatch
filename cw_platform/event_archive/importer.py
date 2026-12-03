@@ -18,11 +18,9 @@ _LOG = logging.getLogger("crosswatch.event_archive")
 
 
 def _config_base() -> Path:
-    try:
-        from ..config_base import CONFIG_BASE
-        return CONFIG_BASE()
-    except Exception:
-        return Path("/config")
+    from ..config_base import CONFIG_BASE
+
+    return CONFIG_BASE()
 
 
 def _read_json(p: Path) -> Any:

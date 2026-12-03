@@ -569,13 +569,14 @@ def test_entry_point_exposes_app_and_main() -> None:
     assert cw.app is not None
 
 
-def test_cli_home_uses_runtime_dir_in_the_container(monkeypatch: pytest.MonkeyPatch) -> None:
-    from cli._settings import cli_home
+def test_cli_home_follows_config_base(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from cli._settings import cli_home, config_dir
 
     monkeypatch.delenv("CW_CLI_HOME", raising=False)
-    monkeypatch.setenv("RUNTIME_DIR", "/config")
+    monkeypatch.setenv("CONFIG_BASE", str(tmp_path))
 
-    assert cli_home() == Path("/config/.cw_cli")
+    assert config_dir() == tmp_path
+    assert cli_home() == tmp_path / ".cw_cli"
 
 
 def test_cli_home_env_override_still_wins(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

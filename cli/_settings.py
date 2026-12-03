@@ -19,13 +19,7 @@ def cli_home() -> Path:
     raw = os.getenv("CW_CLI_HOME") or ""
     if raw.strip():
         return Path(raw.strip()).expanduser()
-    runtime = os.getenv("RUNTIME_DIR") or ""
-    if runtime.strip():
-        return Path(runtime.strip()).expanduser() / ".cw_cli"
-    config = Path("/config")
-    if config.is_dir():
-        return config / ".cw_cli"
-    return Path.home() / ".crosswatch"
+    return config_dir() / ".cw_cli"
 
 
 def settings_path() -> Path:
@@ -108,13 +102,9 @@ def update_settings(**changes: Any) -> dict[str, Any]:
 
 
 def config_dir() -> Path:
-    raw = os.getenv("CONFIG_BASE") or os.getenv("RUNTIME_DIR") or ""
-    if raw.strip():
-        return Path(raw.strip()).expanduser()
-    docker = Path("/config")
-    if docker.is_dir():
-        return docker
-    return Path(__file__).resolve().parent.parent
+    from cw_platform.config_base import CONFIG_BASE
+
+    return CONFIG_BASE()
 
 
 def _config_snapshot() -> dict[str, Any]:

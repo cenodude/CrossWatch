@@ -824,8 +824,8 @@ const MaintenancePage = {
         ]);
 
         if (request !== summaryRequestId || !root.isConnected) return;
-        const trackerRoot = tracker?.root || "/config/.cw_provider";
-        const cacheRoot = cache?.root || "/config/.cw_state";
+        const trackerRoot = tracker?.root || "-";
+        const cacheRoot = cache?.root || "-";
 
         $("#cxm-tracker-root", root).textContent = trackerRoot;
         $("#cxm-cache-root", root).textContent = cacheRoot;

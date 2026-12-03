@@ -579,7 +579,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
 
   function crosswatchSnapshotProfiles(cwSnapshots) {
     const profiles = Array.isArray(cwSnapshots?._profiles) ? cwSnapshots._profiles : [];
-    return profiles.length ? profiles : [{ id: "default", label: T("common.labels.default"), root_dir: "/config/.cw_provider" }];
+    return profiles.length ? profiles : [{ id: "default", label: T("common.labels.default") }];
   }
 
   function crosswatchSnapshotProfileId(cwSnapshots, preferred = "") {
@@ -895,7 +895,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     const cwSnapshots = _lastInsightsData?.crosswatch_snapshots || {};
     const profiles = crosswatchSnapshotProfiles(cwSnapshots);
     const inst = crosswatchSnapshotProfileId(cwSnapshots, profileId);
-    const profile = profiles.find(p => String(p.id || "default") === inst) || profiles[0] || { id: "default", label: T("common.labels.default"), root_dir: "/config/.cw_provider" };
+    const profile = profiles.find(p => String(p.id || "default") === inst) || profiles[0] || { id: "default", label: T("common.labels.default") };
     const info = crosswatchSnapshotProfileInfo(cwSnapshots, inst, feature);
     const selected = String(info?.selected || "latest");
     modal.dataset.providerInstance = inst;

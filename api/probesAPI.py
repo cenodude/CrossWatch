@@ -24,7 +24,7 @@ from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 
 from cw_platform.access_policy import filter_pairs_for_profile, filter_pairs_for_user, managed_profile_instances, profile_instances_map, request_user
-from cw_platform.config_base import load_config as _load_config
+from cw_platform.config_base import load_config as _load_config, tracker_root
 
 from cw_platform.provider_instances import get_instance_block, get_provider_block, list_instance_ids, normalize_instance_id, provider_key
 from providers.auth._auth_KODI import KodiAuthError, verify_connection as verify_kodi_connection
@@ -516,7 +516,7 @@ def _probe_key(provider_id: str, cfg: Mapping[str, Any]) -> str:
         inst = normalize_instance_id((hint or {}).get("instance"))
         connected = "1" if isinstance(c, Mapping) and c.get("connected") is True else "0"
         enabled = "0" if isinstance(c, Mapping) and c.get("enabled") is False else "1"
-        root = str((c.get("root_dir") if isinstance(c, Mapping) else "") or "/config/.cw_provider").strip()
+        root = str(tracker_root(c.get("root_dir") if isinstance(c, Mapping) else None))
         return f"crosswatch|inst:{inst}|connected:{connected}|enabled:{enabled}|root:{_secret_cache_tag(root)}"
 
     if p == "tautulli":
@@ -3063,7 +3063,7 @@ def register_probes(app: FastAPI, load_config_fn: Callable[[], dict[str, Any]]) 
             emby_ok, emby_reason, cfg_emby = _provider_tuple("EMBY")
             kodi_ok, kodi_reason, cfg_kodi = _provider_tuple("KODI")
             tmdb_ok, tmdb_reason, cfg_tmdb = _provider_tuple("TMDB")
-            crosswatch_ok, crosswatch_reason, cfg_crosswatch = _provider_tuple("CROSSWATCH")
+            crosswatch_ok, crosswatch_reason, _ = _provider_tuple("CROSSWATCH")
             mdbl_ok, mdbl_reason, cfg_mdbl = _provider_tuple("MDBLIST")
             publicmetadb_ok, publicmetadb_reason, cfg_publicmetadb = _provider_tuple("PUBLICMETADB")
             nuvio_ok, nuvio_reason, cfg_nuvio = _provider_tuple("NUVIO")
@@ -3211,14 +3211,12 @@ def register_probes(app: FastAPI, load_config_fn: Callable[[], dict[str, Any]]) 
                 }
             if "CROSSWATCH" in active_providers:
                 inst_map, inst_sum = _instances_payload("CROSSWATCH")
-                cw_block = (cfg_crosswatch.get("crosswatch") or {}) if isinstance(cfg_crosswatch.get("crosswatch"), Mapping) else {}
                 providers_out["CROSSWATCH"] = {
                     "connected": crosswatch_ok,
                     **({} if crosswatch_ok else {"reason": crosswatch_reason}),
                     "vip": True,
                     "vip_type": "crown",
                     "vip_text": "You've earned it",
-                    **({"root_dir": cw_block.get("root_dir")} if cw_block.get("root_dir") else {}),
                     "instances": inst_map,
                     "instances_summary": inst_sum,
                     "rep_instance": inst_sum.get("rep"),

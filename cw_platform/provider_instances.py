@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 import copy
 import re
@@ -385,11 +386,13 @@ def _safe_profile_dir_name(instance_id: Any) -> str:
     return safe or "default"
 
 
-def _crosswatch_profile_root_dir(base_block: Mapping[str, Any], instance_id: Any) -> str:
-    root = str(base_block.get("root_dir") or "/config/.cw_provider").strip() or "/config/.cw_provider"
-    inst = _safe_profile_dir_name(instance_id)
-    clean_root = root.rstrip("/").rstrip("\\")
-    return f"{clean_root}/{_CROSSWATCH_PROFILE_ROOT}/{inst}"
+def crosswatch_profile_root(base_block: Mapping[str, Any], instance_id: Any, instance_block: Mapping[str, Any] | None = None) -> Path:
+    from cw_platform.config_base import tracker_root
+
+    own = str((instance_block or {}).get("root_dir") or "").strip()
+    if own:
+        return tracker_root(own)
+    return tracker_root(base_block.get("root_dir")) / _CROSSWATCH_PROFILE_ROOT / _safe_profile_dir_name(instance_id)
 
 
 def _with_crosswatch_profile_defaults(
@@ -402,9 +405,8 @@ def _with_crosswatch_profile_defaults(
     if provider_key(provider_name) != "crosswatch" or normalize_instance_id(instance_id) == _DEFAULT_INSTANCE:
         return block
     out = dict(block or {})
-    inst_root = str((instance_block or {}).get("root_dir") or "").strip()
-    if not inst_root:
-        out["root_dir"] = _crosswatch_profile_root_dir(base_block, instance_id)
+    if not str((instance_block or {}).get("root_dir") or "").strip():
+        out["root_dir"] = str(crosswatch_profile_root(base_block, instance_id))
     out["connected"] = (instance_block or {}).get("connected") is True
     return out
 
@@ -546,10 +548,6 @@ def get_instance_block(
 def apply_instance_defaults(cfg: dict[str, Any], provider_name: str, instance_id: Any = None) -> dict[str, Any]:
     inst = normalize_instance_id(instance_id)
     block = get_instance_block(cfg, provider_name, inst, create=True)
-    if provider_key(provider_name) == "crosswatch" and inst != _DEFAULT_INSTANCE:
-        base = cfg.get(provider_key(provider_name))
-        base_block = base if isinstance(base, Mapping) else {}
-        block.setdefault("root_dir", _crosswatch_profile_root_dir(base_block, inst))
     if "label" in block:
         block["label"] = sanitize_instance_label(block.get("label"))
     return block

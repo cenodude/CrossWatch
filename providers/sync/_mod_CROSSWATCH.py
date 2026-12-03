@@ -244,17 +244,13 @@ def get_manifest() -> Mapping[str, Any]:
                 "ordered_endpoint_types": ["playlist"],
                 "unordered_endpoint_types": [],
             },
-            "snapshots": {
-                "root_dir_default": "/config/.cw_provider",
-                "managed_by": "CrossWatch",
-            },
         },
     }
 
 
 @dataclass
 class CROSSWATCHConfig:
-    root_dir: str = "/config/.cw_provider"
+    root_dir: str
     retention_days: int = 30
     auto_snapshot: bool = True
     max_snapshots: int = 14
