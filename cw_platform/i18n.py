@@ -3,6 +3,7 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import hashlib
 import html as html_lib
 import json
 import logging
@@ -275,16 +276,32 @@ def done_page(code: str, title_key: str) -> str:
     )
 
 
+def bundle_token(code: str) -> str:
+    code = clean_language(code)
+    paths = [_registry_path(), *catalog_paths(code)]
+
+    def build() -> str:
+        digest = hashlib.sha256()
+        for path in paths:
+            try:
+                digest.update(path.read_bytes())
+            except OSError:
+                digest.update(path.name.encode())
+        return digest.hexdigest()[:12]
+
+    return _cached(f"token:{code}", paths, build)
+
+
 def head_tags(code: str, version: str, *, signed_in: bool = False) -> str:
     code = clean_language(code)
     ver = html_lib.escape(str(version or ""), quote=True)
     failed = "(window.__cwLocaleFailed=window.__cwLocaleFailed||[]).push(this.dataset.cwLocale)"
     tags = [
         f'<script>window.__cwLanguage={{"code":"{code}","account":{"true" if signed_in else "false"}}};</script>',
-        f'<script src="/assets/locales/{DEFAULT_LANGUAGE}.js?v={ver}" data-cw-locale="{DEFAULT_LANGUAGE}" onerror="{failed}"></script>',
+        f'<script src="/assets/locales/{DEFAULT_LANGUAGE}.js?v={bundle_token(DEFAULT_LANGUAGE)}" data-cw-locale="{DEFAULT_LANGUAGE}" onerror="{failed}"></script>',
     ]
     if code != DEFAULT_LANGUAGE:
-        tags.append(f'<script src="/assets/locales/{code}.js?v={ver}" data-cw-locale="{code}" onerror="{failed}"></script>')
+        tags.append(f'<script src="/assets/locales/{code}.js?v={bundle_token(code)}" data-cw-locale="{code}" onerror="{failed}"></script>')
     tags.append(f'<script src="/assets/helpers/i18n.js?v={ver}"></script>')
     tags.append('<script>window.T=window.T||function(k){return String(k)};window.TH=window.TH||function(k){return String(k)};</script>')
     return "\n".join(tags)

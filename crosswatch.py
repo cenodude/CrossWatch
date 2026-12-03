@@ -1270,7 +1270,10 @@ async def cache_headers_for_api(request: Request, call_next):
         "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://image.tmdb.org https://www.themoviedb.org https://media.trakt.tv; connect-src 'self'; font-src 'self'; frame-src 'self' https://wiki.crosswatch.app https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
     )
 
-    if path.startswith("/api/"):
+    avatar_path = path.startswith("/api/profile/avatar") or (path.startswith("/api/user-profiles/") and path.endswith("/avatar"))
+    versioned_avatar = (request.method == "GET" and avatar_path and bool(request.query_params.get("ts"))
+                        and resp.status_code == 200 and str(resp.headers.get("cache-control") or "").startswith("private, max-age="))
+    if path.startswith("/api/") and not versioned_avatar:
         resp.headers["Cache-Control"] = "no-store"
         resp.headers["Pragma"] = "no-cache"
         resp.headers["Expires"] = "0"

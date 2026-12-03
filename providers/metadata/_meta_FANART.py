@@ -137,7 +137,9 @@ def art_prefs(cfg: Mapping[str, Any] | None) -> dict[str, bool]:
 
 def art_version(cfg: Mapping[str, Any] | None) -> str:
     parts = "".join(f"{name[0]}{_MODE_CODES[mode]}" for name, mode in art_modes(cfg).items() if mode in _MODE_CODES)
-    return f"f{parts}" if parts else "t"
+    if not parts:
+        return "t"
+    return f"f{parts}" if _block(cfg).get("compress") is False else f"f{parts}c"
 
 
 class FanartProvider:

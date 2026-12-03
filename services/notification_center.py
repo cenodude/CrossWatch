@@ -20,7 +20,7 @@ from cw_platform.provider_instances import provider_display_key
 
 PROFILE_SOURCES = {"sync-reviews", "month-reviews", "cw-wrapped"}
 ACTIVE_POLL = 3
-IDLE_POLL = 10
+IDLE_POLL = 30
 REVIEW_CHECK_SECONDS = 10
 
 _review_checked: dict[tuple[str, str, str, str, str], float] = {}

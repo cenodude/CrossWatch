@@ -3,7 +3,9 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import hashlib
 import html as html_lib
+import json
 from html.parser import HTMLParser
 import logging
 import re
@@ -806,6 +808,64 @@ def _asset_version_token() -> str:
     _ASSET_VERSION_CACHE["ts"] = now
     _ASSET_VERSION_CACHE["val"] = token
     return token
+
+
+_ASSET_REF_RE = re.compile(r"(/assets/[A-Za-z0-9_./-]+)\?v=__CW_VERSION__")
+_ASSET_FILE_TOKENS: dict[str, tuple[int, int, str]] = {}
+_ASSET_TOKENS: dict[str, dict[str, str]] = {}
+
+
+def _asset_tokens() -> dict[str, str]:
+    key = _asset_version_token()
+    cached = _ASSET_TOKENS.get(key)
+    if cached is not None:
+        return cached
+    root = Path(__file__).resolve().parent
+    out: dict[str, str] = {}
+    seen: set[str] = set()
+    for path in (root / "assets").rglob("*"):
+        try:
+            if not path.is_file():
+                continue
+            stat = path.stat()
+            name = str(path)
+            seen.add(name)
+            hit = _ASSET_FILE_TOKENS.get(name)
+            if hit and hit[0] == stat.st_mtime_ns and hit[1] == stat.st_size:
+                token = hit[2]
+            else:
+                token = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+                _ASSET_FILE_TOKENS[name] = (stat.st_mtime_ns, stat.st_size, token)
+        except OSError:
+            continue
+        out["/" + path.relative_to(root).as_posix()] = token
+    for name in [name for name in _ASSET_FILE_TOKENS if name not in seen]:
+        _ASSET_FILE_TOKENS.pop(name, None)
+    _ASSET_TOKENS.clear()
+    _ASSET_TOKENS[key] = out
+    return out
+
+
+_PAGE_MODULE_RE = re.compile(r'ensurePageModule\(\s*"[^"]+"\s*,\s*"(/assets/[A-Za-z0-9_./-]+\.js)"')
+
+
+def _lazy_asset_versions(tokens: dict[str, str]) -> dict[str, str]:
+    try:
+        core = (Path(__file__).resolve().parent / "assets" / "helpers" / "core.js").read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    wanted = {*_PAGE_MODULE_RE.findall(core), "/assets/js/scrobbler.js"}
+    return {rel: tokens[rel] for rel in sorted(wanted) if rel in tokens}
+
+
+def _with_asset_versions(html: str) -> str:
+    fallback = _asset_version_token()
+    tokens = _asset_tokens()
+    html = _ASSET_REF_RE.sub(lambda match: f"{match.group(1)}?v={tokens.get(match.group(1)) or fallback}", html)
+    if "__CW_ASSET_VERSIONS__" in html:
+        lazy = {} if re.search(r'<html[^>]*\sdata-cw-role="user"', html) else _lazy_asset_versions(tokens)
+        html = html.replace("__CW_ASSET_VERSIONS__", json.dumps(lazy, separators=(",", ":")))
+    return html.replace("__CW_VERSION__", fallback)
 
 
 def _get_index_html_static() -> str:
@@ -2271,7 +2331,14 @@ __CW_NAV_PROFILE_MENU__
         </section>
 
         <section class="cw-settings-pane cw-page-maintenance" data-pane="maintenance">
-          <div class="mt-page-head"><h3>[[t:settings.panes.maintenance.title]]</h3><p>[[t:settings.maintenance.intro]]</p></div>
+          <div class="cw-settings-pane-head cw-settings-hero cw-settings-hero-maintenance">
+            <div>
+              <div class="cw-settings-pane-kicker">[[t:settings.panes.maintenance.title]]</div>
+              <h3>[[t:settings.panes.maintenance.sub]]</h3>
+              <p>[[t:settings.maintenance.intro]]</p>
+            </div>
+            <span class="material-symbols-rounded cw-settings-hero-shape" aria-hidden="true">build</span>
+          </div>
           <div id="sec-troubleshoot" data-accordion="off">
             <section class="cw-page-panel mt-debug">
               <div><h4>[[t:settings.maintenance.debug.title]]</h4><p>[[t:settings.maintenance.debug.intro]]</p></div>
@@ -2315,7 +2382,7 @@ __CW_NAV_PROFILE_MENU__
 </div>
 
 
-<script>(()=>{const $=id=>document.getElementById(id),closeMenu=id=>{const m=$("cw-"+id+"-menu"),b=$("tab-"+id);m?.classList.add("hidden");b?.setAttribute("aria-expanded","false")},closeAll=()=>{closeMenu("settings");closeMenu("about");closeMenu("tools")},toggleMenu=(id,e)=>{e?.preventDefault?.();e?.stopPropagation?.();const m=$("cw-"+id+"-menu"),b=$("tab-"+id);if(!m||!b)return;const open=m.classList.contains("hidden");closeAll();m.classList.toggle("hidden",!open);b.setAttribute("aria-expanded",String(open))},setHelp=open=>{const o=$("cw-help-overlay");if(!o)return;if(open){const f=$("cw-help-frame");if(f&&!f.src)f.src="https://wiki.crosswatch.app";o.classList.remove("hidden");o.setAttribute("aria-hidden","false")}else{o.classList.add("hidden");o.setAttribute("aria-hidden","true")}},openSettings=pane=>{window.showTab?.("settings");setTimeout(()=>window.cwSettingsSelect?.(pane),0)};window.CW_CURRENT_VERSION="__CW_CURRENT_VERSION__";window.APP_VERSION="__CW_VERSION__";window["__CW_"+"VERSION__"]=window.APP_VERSION;window.cwOpenHelp=()=>setHelp(true);window.cwCloseHelp=()=>setHelp(false);window.openHelp=()=>window.location?.protocol==="https:"?window.cwOpenHelp?.():window.open("https://wiki.crosswatch.app","_blank","noopener,noreferrer");window.cwCloseAboutMenu=()=>closeMenu("about");window.cwCloseSettingsMenu=()=>closeMenu("settings");window.cwToggleAboutMenu=e=>toggleMenu("about",e);window.cwToggleSettingsMenu=e=>toggleMenu("settings",e);window.cwCloseToolsMenu=()=>closeMenu("tools");window.cwToggleToolsMenu=e=>toggleMenu("tools",e);window.cwToolsMenuSelect=r=>{closeMenu("tools");const f={events:"openEvents",logs:"openLogs",analyzer:"openAnalyzer",import_export:"openExporter",maintenance:"openMaintenance"}[r];return f&&typeof window[f]==="function"?window[f]():window.showTab?.(r)};window.cwAboutMenuSelect=w=>(closeMenu("about"),w==="about"?window.openAbout?.():w==="help"?window.openHelp?.():w==="assistant"?window.openAssistant?.():undefined);window.cwSettingsMenuSelect=w=>{closeMenu("settings");if(w==="overview")return openSettings("overview");if(w==="providers")return openSettings("providers");if(w==="scheduling")return openSettings("scheduling");if(w==="pairs"||w==="sync")return openSettings("sync");if(w==="scrobbler")return openSettings("scrobbler");if(w==="app")return openSettings("app");if(w==="maintenance")return openSettings("maintenance")};document.addEventListener("click",e=>{const o=$("cw-help-overlay"),c=$("cw-help-card"),aboutHost=$("tab-about-menu"),settingsHost=$("tab-settings-menu"),toolsHost=$("tab-tools-menu");if(o&&!o.classList.contains("hidden")&&c&&!c.contains(e.target))window.cwCloseHelp?.();if(aboutHost&&!aboutHost.contains(e.target))closeMenu("about");if(settingsHost&&!settingsHost.contains(e.target))closeMenu("settings");if(toolsHost&&!toolsHost.contains(e.target))closeMenu("tools")},true);document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;window.cwCloseHelp?.();closeAll()},true)})();</script>
+<script>(()=>{const $=id=>document.getElementById(id),closeMenu=id=>{const m=$("cw-"+id+"-menu"),b=$("tab-"+id);m?.classList.add("hidden");b?.setAttribute("aria-expanded","false")},closeAll=()=>{closeMenu("settings");closeMenu("about");closeMenu("tools")},toggleMenu=(id,e)=>{e?.preventDefault?.();e?.stopPropagation?.();const m=$("cw-"+id+"-menu"),b=$("tab-"+id);if(!m||!b)return;const open=m.classList.contains("hidden");closeAll();m.classList.toggle("hidden",!open);b.setAttribute("aria-expanded",String(open))},setHelp=open=>{const o=$("cw-help-overlay");if(!o)return;if(open){const f=$("cw-help-frame");if(f&&!f.src)f.src="https://wiki.crosswatch.app";o.classList.remove("hidden");o.setAttribute("aria-hidden","false")}else{o.classList.add("hidden");o.setAttribute("aria-hidden","true")}},openSettings=pane=>{window.showTab?.("settings");setTimeout(()=>window.cwSettingsSelect?.(pane),0)};window.CW_CURRENT_VERSION="__CW_CURRENT_VERSION__";window.APP_VERSION="__CW_VERSION__";window["__CW_"+"VERSION__"]=window.APP_VERSION;window.__cwAssetVersions=__CW_ASSET_VERSIONS__;window.cwOpenHelp=()=>setHelp(true);window.cwCloseHelp=()=>setHelp(false);window.openHelp=()=>window.location?.protocol==="https:"?window.cwOpenHelp?.():window.open("https://wiki.crosswatch.app","_blank","noopener,noreferrer");window.cwCloseAboutMenu=()=>closeMenu("about");window.cwCloseSettingsMenu=()=>closeMenu("settings");window.cwToggleAboutMenu=e=>toggleMenu("about",e);window.cwToggleSettingsMenu=e=>toggleMenu("settings",e);window.cwCloseToolsMenu=()=>closeMenu("tools");window.cwToggleToolsMenu=e=>toggleMenu("tools",e);window.cwToolsMenuSelect=r=>{closeMenu("tools");const f={events:"openEvents",logs:"openLogs",analyzer:"openAnalyzer",import_export:"openExporter",maintenance:"openMaintenance"}[r];return f&&typeof window[f]==="function"?window[f]():window.showTab?.(r)};window.cwAboutMenuSelect=w=>(closeMenu("about"),w==="about"?window.openAbout?.():w==="help"?window.openHelp?.():w==="assistant"?window.openAssistant?.():undefined);window.cwSettingsMenuSelect=w=>{closeMenu("settings");if(w==="overview")return openSettings("overview");if(w==="providers")return openSettings("providers");if(w==="scheduling")return openSettings("scheduling");if(w==="pairs"||w==="sync")return openSettings("sync");if(w==="scrobbler")return openSettings("scrobbler");if(w==="app")return openSettings("app");if(w==="maintenance")return openSettings("maintenance")};document.addEventListener("click",e=>{const o=$("cw-help-overlay"),c=$("cw-help-card"),aboutHost=$("tab-about-menu"),settingsHost=$("tab-settings-menu"),toolsHost=$("tab-tools-menu");if(o&&!o.classList.contains("hidden")&&c&&!c.contains(e.target))window.cwCloseHelp?.();if(aboutHost&&!aboutHost.contains(e.target))closeMenu("about");if(settingsHost&&!settingsHost.contains(e.target))closeMenu("settings");if(toolsHost&&!toolsHost.contains(e.target))closeMenu("tools")},true);document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;window.cwCloseHelp?.();closeAll()},true)})();</script>
 
 __CW_ASSET_BLOCK__
 
@@ -2514,9 +2581,9 @@ __CW_ASSET_BLOCK__
 </script>
 <script>(()=>{window.cwScrobblerJump=sectionId=>{window.cwSettingsSelect?.('scrobbler');let tries=0;const jump=()=>{const el=document.getElementById(sectionId);if(el){el.scrollIntoView({behavior:'smooth',block:'start'});return}if(++tries<40)setTimeout(jump,50)};setTimeout(jump,0)};window.cwUiSettingsJump=tab=>(window.cwSettingsSelect?.('app'),setTimeout(()=>{const t=String(tab||'').trim().toLowerCase();window.cwUiSettingsSelect?.(t)},0))})();</script>
 
-<script>(()=>{const origFetch=window.fetch;if(typeof origFetch!=='function'||origFetch.__cwAuthPendingWrapped)return;const pending=()=>window.cwIsAuthSetupPending?.()===true,allowPath=p=>p.startsWith('/api/app-auth/')||p==='/api/config/meta'||p.startsWith('/api/config/meta?')||p.startsWith('/assets/')||p==='/favicon.svg';const emptyJson=(body='{}')=>new Response(body,{status:200,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});window.fetch=Object.assign(async function(resource,init){try{if(!pending())return await origFetch(resource,init);const url=typeof resource==='string'?resource:String(resource?.url||'');const u=new URL(url,location.origin);if(u.origin!==location.origin||!u.pathname.startsWith('/api/')||allowPath(u.pathname)||allowPath(u.pathname+u.search))return await origFetch(resource,init);const method=String(init?.method||resource?.method||'GET').toUpperCase();if(method!=='GET'&&method!=='HEAD')return await origFetch(resource,init);if(u.pathname.startsWith('/api/config'))return emptyJson('{}');if(u.pathname.startsWith('/api/status'))return emptyJson('{"providers":{}}');if(u.pathname.startsWith('/api/pairs'))return emptyJson('[]');if(u.pathname.startsWith('/api/scheduling'))return emptyJson('{}');if(u.pathname.startsWith('/api/insights'))return emptyJson('{}');if(u.pathname.startsWith('/api/watch/'))return emptyJson('{}');if(u.pathname.startsWith('/api/webhooks/'))return emptyJson('{}');return emptyJson('{}')}catch(err){const method=String(init?.method||resource?.method||'GET').toUpperCase();if(method!=='GET'&&method!=='HEAD')throw err;return await origFetch(resource,init)}},{__cwAuthPendingWrapped:true})})();</script>
+<script>(()=>{const origFetch=window.fetch;if(typeof origFetch!=='function'||origFetch.__cwAuthPendingWrapped)return;const pending=()=>window.cwIsAuthSetupPending?.()===true,allowPath=p=>p.startsWith('/api/app-auth/')||p==='/api/config/meta'||p.startsWith('/api/config/meta?')||p.startsWith('/assets/')||p==='/favicon.svg';const emptyJson=(body='{}')=>new Response(body,{status:200,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});window.fetch=Object.assign(async function(resource,init){try{if(!pending())return await origFetch(resource,init);const url=typeof resource==='string'?resource:String(resource?.url||'');const u=new URL(url,location.origin);if(u.origin!==location.origin||!u.pathname.startsWith('/api/')||allowPath(u.pathname)||allowPath(u.pathname+u.search))return await origFetch(resource,init);const method=String(init?.method||resource?.method||'GET').toUpperCase();if(method!=='GET'&&method!=='HEAD')return await origFetch(resource,init);const boot=window.__cwAuthBootstrapPromise;if(boot&&!window.__cwAuthBootstrapState){try{await boot}catch{}if(!pending())return await origFetch(resource,init)}if(u.pathname.startsWith('/api/config'))return emptyJson('{}');if(u.pathname.startsWith('/api/status'))return emptyJson('{"providers":{}}');if(u.pathname.startsWith('/api/pairs'))return emptyJson('[]');if(u.pathname.startsWith('/api/scheduling'))return emptyJson('{}');if(u.pathname.startsWith('/api/insights'))return emptyJson('{}');if(u.pathname.startsWith('/api/watch/'))return emptyJson('{}');if(u.pathname.startsWith('/api/webhooks/'))return emptyJson('{}');return emptyJson('{}')}catch(err){const method=String(init?.method||resource?.method||'GET').toUpperCase();if(method!=='GET'&&method!=='HEAD')throw err;return await origFetch(resource,init)}},{__cwAuthPendingWrapped:true})})();</script>
 
-<script>(()=>{const $=id=>document.getElementById(id),fab=$('save-fab'),frost=$('save-frost'),page=$('page-settings'),tab=$('tab-settings'),noSave=new Set(['overview','providers','sync']),pane=()=>String(window.__cwSettingsPane||'overview').toLowerCase(),visible=()=>{if(!page||noSave.has(pane()))return false;const cs=getComputedStyle(page);return!page.classList.contains('hidden')&&cs.display!=='none'&&cs.visibility!=='hidden'},update=()=>{const on=visible();fab?.classList.toggle('hidden',!on);frost?.classList.toggle('hidden',!on)},watch=(el,attrs)=>el&&new MutationObserver(update).observe(el,{attributes:true,attributeFilter:attrs});document.addEventListener('DOMContentLoaded',()=>{watch(page,['class','style']);watch(tab,['class']);update()},{once:true});document.addEventListener('tab-changed',update);document.addEventListener('cw-settings-pane-changed',update);window.addEventListener('hashchange',update);document.querySelector('.tabs')?.addEventListener('click',update,true)})();</script>
+<script>(()=>{const $=id=>document.getElementById(id),fab=$('save-fab'),frost=$('save-frost'),page=$('page-settings'),tab=$('tab-settings'),noSave=new Set(['overview','providers','sync']),pane=()=>String(window.__cwSettingsPane||'overview').toLowerCase(),visible=()=>{if(!page||noSave.has(pane()))return false;const cs=getComputedStyle(page);return!page.classList.contains('hidden')&&cs.display!=='none'&&cs.visibility!=='hidden'},update=()=>{const on=visible();fab?.classList.toggle('hidden',!on);frost?.classList.toggle('hidden',!on)},watch=(el,attrs)=>el&&new MutationObserver(update).observe(el,{attributes:true,attributeFilter:attrs}),mark=e=>{const t=e.target;if(!e.isTrusted||!fab||!page?.contains(t)||t?.matches?.('input[type=search]'))return;fab.classList.add('has-changes')};document.addEventListener('DOMContentLoaded',()=>{watch(page,['class','style']);watch(tab,['class']);update()},{once:true});document.addEventListener('input',mark,true);document.addEventListener('change',mark,true);window.addEventListener('settings-changed',e=>{if(e.detail?.reason==='save')fab?.classList.remove('has-changes')});document.addEventListener('tab-changed',update);document.addEventListener('cw-settings-pane-changed',update);window.addEventListener('hashchange',update);document.querySelector('.tabs')?.addEventListener('click',update,true)})();</script>
 
 <script>(()=>{const install=()=>{const orig=window.saveSettings;if(typeof orig!=='function'||orig._wrapped)return;window.saveSettings=Object.assign(async function(btnOrEvent){const btn=btnOrEvent instanceof HTMLElement?btnOrEvent:document.getElementById('save-fab-btn');if(btn&&!btn.dataset.defaultHtml)btn.dataset.defaultHtml=btn.innerHTML;if(btn)btn.disabled=true;try{const ret=orig.apply(this,arguments);await(ret&&typeof ret.then==='function'?ret:Promise.resolve());window.invalidateConfigCache?.();window.manualRefreshStatus?.();const T=k=>window.CW.I18n.t(k),label=()=>{const s=document.createElement('span');s.className='btn-label';s.textContent=T('settings.saveFab');return s.outerHTML};if(btn){btn.textContent=T('settings.saved');setTimeout(()=>{btn.innerHTML=btn.dataset.defaultHtml||label();btn.disabled=false},1600)}return ret}catch(e){if(btn){btn.textContent=T('settings.saveFailed');setTimeout(()=>{btn.innerHTML=btn.dataset.defaultHtml||label();btn.disabled=false},2000)}throw e}},{_wrapped:true})};document.readyState==='complete'?install():window.addEventListener('load',install,{once:true})})();</script>
 </body></html>
@@ -2550,8 +2617,8 @@ def _seed_media_card_style(html: str, user: dict | None = None) -> str:
 def _localize_page(html: str, user: dict | None, language: str | None) -> str:
     lang = i18n.clean_language(language) if language else i18n.request_language(None, user)
     signed_in = isinstance(user, dict) and bool(user.get("username") or user.get("id"))
-    head = i18n.head_tags(lang, _asset_version_token(), signed_in=signed_in)
-    html = html.replace("__CW_I18N_HEAD__", head, 1).replace('<html lang="en"', f'<html lang="{lang}"', 1)
+    head = i18n.head_tags(lang, "__CW_VERSION__", signed_in=signed_in)
+    html = _with_asset_versions(html.replace("__CW_I18N_HEAD__", head, 1)).replace('<html lang="en"', f'<html lang="{lang}"', 1)
     html = html.replace("__CW_LANGUAGE_OPTIONS__", i18n.language_options_html(lang))
     html = html.replace("__CW_LANGUAGE_HINT__", "[[t:common.language.hintAccount]]" if signed_in else "[[t:common.language.hintBrowser]]")
     return i18n.localize_html(html, lang)
@@ -2581,8 +2648,7 @@ def get_index_html(include_admin: bool = True, user: dict | None = None, languag
         html = _seed_nav_profile_avatar(html, user)
     return _localize_page(
         _seed_media_card_style(html, user)
-        .replace("__CW_CURRENT_VERSION__", CURRENT_VERSION)
-        .replace("__CW_VERSION__", _asset_version_token()),
+        .replace("__CW_CURRENT_VERSION__", CURRENT_VERSION),
         user,
         language,
     )
@@ -3295,8 +3361,7 @@ __CW_I18N_HEAD__
 </html>"""
     return _localize_page(
         _seed_media_card_style(html, user)
-        .replace("__CW_CURRENT_VERSION__", CURRENT_VERSION)
-        .replace("__CW_VERSION__", _asset_version_token()),
+        .replace("__CW_CURRENT_VERSION__", CURRENT_VERSION),
         user,
         language,
     )

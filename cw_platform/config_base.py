@@ -819,7 +819,7 @@ DEFAULT_CFG: dict[str, Any] = {
     # --- Meta Providers ------------------------------------------------------
     
     "tmdb": {"api_key": ""},                            # Metadata resolver (TMDb)
-    "fanart": {"enabled": False, "api_key": "", "personal_api_key": "", "logos": "fanart", "backgrounds": "fanart"},  # Artwork (fanart.tv)
+    "fanart": {"enabled": False, "api_key": "", "personal_api_key": "", "logos": "fanart", "backgrounds": "fanart", "compress": True},  # Artwork (fanart.tv)
 
     # --- Sync / Orchestrator -------------------------------------------------
     "sync": {
