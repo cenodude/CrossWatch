@@ -462,7 +462,11 @@
       "ready": "准备同步",
       "upToDate": "全部都是最新的",
       "nextStartsHere": "你的下一次同步从这里开始。",
-      "preparing": "正在准备你已连接的服务。"
+      "preparing": "正在准备你已连接的服务。",
+      "unresolved_one": "{{count}} 项未解决",
+      "unresolved_other": "{{count}} 项未解决",
+      "unresolvedTip_one": "{{count}} 项无法写入目标。详情请查看同步日志。",
+      "unresolvedTip_other": "{{count}} 项无法写入目标。详情请查看同步日志。"
     },
     "banner": {
       "scheduler": "调度",
@@ -743,6 +747,7 @@
       "nextDays": "接下来几天",
       "upcoming30": "未来 30 天内即将播出的集数",
       "recentWatchlist": "最近加入待看清单",
+      "featureTitle": "突出显示 {{title}}",
       "recentActivity": "最近活动",
       "noProgress": "尚无最近的播放进度。",
       "watchlistTitles": "待看清单作品",

@@ -462,7 +462,11 @@
       "ready": "Ready to sync",
       "upToDate": "All up to date",
       "nextStartsHere": "Your next sync starts here.",
-      "preparing": "Preparing your connected services."
+      "preparing": "Preparing your connected services.",
+      "unresolved_one": "{{count}} unresolved",
+      "unresolved_other": "{{count}} unresolved",
+      "unresolvedTip_one": "{{count}} item could not be written to the destination. See the sync log for details.",
+      "unresolvedTip_other": "{{count}} items could not be written to the destination. See the sync log for details."
     },
     "banner": {
       "scheduler": "Scheduler",
@@ -743,6 +747,7 @@
       "nextDays": "Next days",
       "upcoming30": "Upcoming episodes over the next 30 days",
       "recentWatchlist": "Recently added to watchlist",
+      "featureTitle": "Feature {{title}}",
       "recentActivity": "Recent activity",
       "noProgress": "No recent progress yet.",
       "watchlistTitles": "Watchlist titles",

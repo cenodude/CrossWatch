@@ -9,6 +9,7 @@ from typing import Any
 
 from cw_platform.access_policy import pair_refs
 from cw_platform.provider_instances import DEFAULT_OVERVIEW_SCOPE, normalize_user_profile_id
+from cw_platform.orchestrator._guards import guard_matches_pair
 
 
 FEATURES = ("watchlist", "ratings", "history", "progress", "playlists", "collection")
@@ -167,4 +168,8 @@ def scoped_summary(summary: Mapping[str, Any], pairs: Sequence[Mapping[str, Any]
             out["current_pair"] = deepcopy(current)
     for field, total in (("added", "added_last"), ("removed", "removed_last"), ("updated", "updated_last")):
         out[total] = sum(lane[field] for lane in features.values())
+    visible = [pair for pair in pairs if scope == DEFAULT_OVERVIEW_SCOPE or normalize_user_profile_id(pair.get("profile_id")) == scope]
+    guards = [deepcopy(row) for row in (summary.get("guards") or [])
+              if isinstance(row, Mapping) and any(guard_matches_pair(row, pair) for pair in visible)]
+    out["guards"], out["guarded"] = guards, len(guards)
     return out

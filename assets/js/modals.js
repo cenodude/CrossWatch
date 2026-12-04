@@ -71,7 +71,7 @@ window.openLogs = async (props = {}) => {
 };
 window.openEvents = async (props = {}) => {
   const query = new URLSearchParams();
-  for (const [key, value] of Object.entries({ groupId: props.groupId || props.eventGroupId, runId: props.runId || props.run_id, domain: props.domain, visibility: props.visibility, mode: props.mode })) {
+  for (const [key, value] of Object.entries({ groupId: props.groupId || props.eventGroupId, runId: props.runId || props.run_id, domain: props.domain, visibility: props.visibility, mode: props.mode, eventType: props.eventType })) {
     if (value) query.set(key, String(value));
   }
   const previous = location.hash.split('?')[0] === '#events' ? new URLSearchParams(location.hash.split('?')[1] || '') : null;

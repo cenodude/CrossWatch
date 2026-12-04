@@ -843,7 +843,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
         return {"ok": True, "added": 0, "removed": 0, "unresolved": 0}
 
     if src_down:
-        emit("writes:skipped", src=src, dst=dst, feature=feature, reason="source_down")
+        emit("writes:skipped", src=src, dst=dst, feature=feature, reason="source_down", instance=src_inst)
         emit("feature:done", src=src, dst=dst, feature=feature)
         return {"ok": True, "added": 0, "removed": 0, "unresolved": 0}
 
@@ -1237,7 +1237,6 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     drop_guard = bool(sync_cfg.get("drop_guard", False))
     suspect_min_prev = int((cfg.get("runtime") or {}).get("suspect_min_prev", 20))
     suspect_ratio = float((cfg.get("runtime") or {}).get("suspect_shrink_ratio", 0.10))
-    suspect_debug = bool((cfg.get("runtime") or {}).get("suspect_debug", True))
 
     if drop_guard:
         prev_cp_src = prev_checkpoint(prev_state, src, feature, src_inst)
@@ -1247,8 +1246,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             provider=src, ops=src_ops,
             prev_idx=prev_src, cur_idx=src_cur, feature=feature,
             suspect_min_prev=suspect_min_prev, suspect_shrink_ratio=suspect_ratio,
-            suspect_debug=suspect_debug, emit=emit, emit_info=ctx.emit_info,
-            prev_cp=prev_cp_src, now_cp=now_cp_src,
+            emit=emit, emit_info=ctx.emit_info,
+            prev_cp=prev_cp_src, now_cp=now_cp_src, instance=src_inst,
         )
         if src_suspect:
             dbg("snapshot.guard", provider=src, feature=feature, reason=src_reason)
@@ -1260,8 +1259,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             provider=dst, ops=dst_ops,
             prev_idx=prev_dst, cur_idx=dst_cur, feature=feature,
             suspect_min_prev=suspect_min_prev, suspect_shrink_ratio=suspect_ratio,
-            suspect_debug=suspect_debug, emit=emit, emit_info=ctx.emit_info,
-            prev_cp=prev_cp_dst, now_cp=now_cp_dst,
+            emit=emit, emit_info=ctx.emit_info,
+            prev_cp=prev_cp_dst, now_cp=now_cp_dst, instance=dst_inst,
         )
         if dst_suspect:
             dbg("snapshot.guard", provider=dst, feature=feature, reason=dst_reason)
@@ -1809,7 +1808,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
         removes, baseline_size=len(dst_full),
         allow_mass_delete=bool(sync_cfg.get("allow_mass_delete", True)),
         suspect_ratio=suspect_ratio,
-        emit=emit, dbg=dbg, dst_name=dst, feature=feature,
+        emit=emit, dbg=dbg, dst_name=dst, feature=feature, dst_instance=dst_inst,
     )
 
     blocked_total = 0
@@ -2010,7 +2009,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     if updates and not cancelled:
         if dst_down:
             record_unresolved(dst, feature, updates, hint="provider_down:update", instance=dst_cfg.get("_cw_provider_instance"))
-            emit("writes:skipped", dst=dst, feature=feature, reason="provider_down", op="update", count=len(updates))
+            emit("writes:skipped", dst=dst, feature=feature, reason="provider_down", op="update", count=len(updates), instance=dst_inst)
             unresolved_new_total += len(updates)
         else:
             unresolved_before = set(load_unresolved_keys(dst, feature, cross_features=_cross_feature_unresolved(feature), instance=dst_cfg.get("_cw_provider_instance")) or [])
@@ -2065,7 +2064,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     if adds and not cancelled:
         if dst_down:
             record_unresolved(dst, feature, adds, hint="provider_down:add", instance=dst_cfg.get("_cw_provider_instance"))
-            emit("writes:skipped", dst=dst, feature=feature, reason="provider_down", op="add", count=len(adds))
+            emit("writes:skipped", dst=dst, feature=feature, reason="provider_down", op="add", count=len(adds), instance=dst_inst)
             unresolved_new_total += len(adds)
         else:
             unresolved_before = set(load_unresolved_keys(dst, feature, cross_features=_cross_feature_unresolved(feature), instance=dst_cfg.get("_cw_provider_instance")) or [])
@@ -2253,7 +2252,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                 "unresolved": len(rem_keys_attempted),
                 "errors": 0,
             }
-            emit("writes:skipped", dst=dst, feature=feature, reason="provider_down", op="remove", count=len(removes))
+            emit("writes:skipped", dst=dst, feature=feature, reason="provider_down", op="remove", count=len(removes), instance=dst_inst)
         else:
             rem_res = apply_remove(
                 dst_ops=dst_ops,

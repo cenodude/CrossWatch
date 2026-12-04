@@ -1398,7 +1398,15 @@
     return episodeOf(item) ? T("common.media.show") : T("common.media.movie");
   }
 
-  function watchlistFeature(item) {
+  const featureId = (item) => String(item?.key || tmdbId(item) || titleOf(item) || "");
+  const featurePick = () => { try { return window.localStorage?.getItem(profileCacheKey("feature")) || ""; } catch { return ""; } };
+
+  function featureFan(items) {
+    if (!items.length) return "";
+    return `<div class="cw-hub-feature-fan">${items.map((item) => `<button class="cw-hub-feature-pick" type="button" data-feature-pick="${esc(featureId(item))}" title="${esc(titleOf(item))}" aria-label="${esc(T("profile.overview.featureTitle", { title: titleOf(item) }))}"><img src="${esc(poster(item, "w185"))}" alt="" loading="lazy" draggable="false" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'"></button>`).join("")}</div>`;
+  }
+
+  function watchlistFeature(item, fan = []) {
     const key = storePosterItem(item);
     const title = titleOf(item);
     const meta = [yearOf(item), mediaKindLabel(item)].filter(Boolean).join(" · ");
@@ -1412,8 +1420,13 @@
         <h3>${esc(title)}</h3>
         <p class="cw-hub-feature-meta" data-feature-meta>${esc(meta)}</p>
         <p class="cw-hub-feature-overview" data-feature-overview hidden></p>
-        ${providers ? `<span class="cw-hub-providers">${providers}</span>` : ""}
-        <div class="cw-hub-feature-actions"><button class="cw-btn primary" type="button" data-profile-poster-key="${esc(key)}">${TH("dashboard.details.view")}</button></div>
+        <div class="cw-hub-feature-foot">
+          <div class="cw-hub-feature-foot-main">
+            ${providers ? `<span class="cw-hub-providers">${providers}</span>` : ""}
+            <div class="cw-hub-feature-actions"><button class="cw-btn primary" type="button" data-profile-poster-key="${esc(key)}">${TH("dashboard.details.view")}</button></div>
+          </div>
+          ${featureFan(fan)}
+        </div>
       </div>
     </article>`;
   }
@@ -1440,17 +1453,27 @@
     line.innerHTML = parts.join('<span class="cw-hub-feature-dot" aria-hidden="true">·</span>');
   }
 
-  function renderWatchlistFeature(host, item) {
+  function renderWatchlistFeature(host, items, swapped = false) {
     if (!host) return;
+    const list = (Array.isArray(items) ? items : []).filter(Boolean);
+    const pick = featurePick();
+    const item = (pick && list.find((entry) => featureId(entry) === pick)) || list[0] || null;
     if (!item) {
       delete host.dataset.featureSig;
       renderOverviewCards(host, [], () => "", T("profile.overview.noWatchlist"), "bookmark");
       return;
     }
-    const sig = JSON.stringify([item.key || tmdbId(item) || titleOf(item), poster(item, "w342"), heroBackdrop(item), progressProviders(item)]);
+    const fan = list.filter((entry) => entry !== item).slice(0, 3);
+    const sig = JSON.stringify([featureId(item), poster(item, "w342"), heroBackdrop(item), progressProviders(item), fan.map((entry) => [featureId(entry), poster(entry, "w185")])]);
     if (host.dataset.featureSig === sig && host.querySelector(".cw-hub-feature")) return;
     host.dataset.featureSig = sig;
-    host.innerHTML = watchlistFeature(item);
+    host.innerHTML = watchlistFeature(item, fan);
+    if (swapped) host.querySelector(".cw-hub-feature")?.classList.add("is-swapped");
+    host.querySelectorAll("[data-feature-pick]").forEach((button) => button.addEventListener("click", () => {
+      try { window.localStorage?.setItem(profileCacheKey("feature"), button.dataset.featurePick); } catch {}
+      renderWatchlistFeature(host, list, true);
+      host.querySelector(".cw-hub-feature-poster")?.focus({ preventScroll: true });
+    }));
     const id = tmdbId(item);
     if (!id) return;
     const show = mediaType(item) || isEpisodeItem(item);
@@ -1911,7 +1934,7 @@
       services: connectedServices(status),
     });
     if (payload.progress || payload.widgets) renderProgressItems(progressItems);
-    if (payload.wall) renderWatchlistFeature($("#profile-watchlist"), watchlistItems[0] || null);
+    if (payload.wall) renderWatchlistFeature($("#profile-watchlist"), watchlistItems);
   }
 
   async function loadOverview({force = false, reuse = false} = {}) {

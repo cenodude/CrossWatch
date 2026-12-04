@@ -96,7 +96,7 @@ def test_notices_are_bounded_and_do_not_export_raw_provider_errors():
     for n in range(500):
         collector.event(json.dumps(dict(event="feature:error", feature="history", dst=f"provider{n}",
                                         error="secret-token", traceback="secret-token")))
-    collector.event(dict(event="mass_delete:blocked", feature="watchlist"))
+    collector.event(dict(event="pair:skip", feature="watchlist"))
     assert len(collector.notices) == 100
     assert collector.notice_overflow == 401
     assert "secret-token" not in json.dumps(list(collector.notices.values()))

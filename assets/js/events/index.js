@@ -185,6 +185,7 @@ const BADGE = {
   tombstone_pruned: T("events.badge.tombstonePruned"),
   cloud_history_read: T("events.badge.cloudHistory"),
   plan_created: T("events.badge.syncPlan"),
+  guard_triggered: T("events.badge.guardTriggered"),
   provider_health: T("events.providerHealth"),
   sync_run_started: T("events.badge.syncStarted"),
   sync_run_finished: T("events.badge.syncFinished"),
@@ -246,6 +247,7 @@ const ICON = {
   tombstone_created: "delete",
   tombstone_pruned: "delete_sweep",
   plan_created: "description",
+  guard_triggered: "gpp_maybe",
   provider_health: "favorite",
   sync_run_started: "play_circle",
   sync_run_finished: "done_all",
@@ -288,7 +290,7 @@ const sevOf = (e) => {
   if (e.event_type === "write_failed") return "error";
   if (e.event_type === "write_succeeded") return isRating(e) ? "rating" : "ok";
   if (["blackbox_promoted", "blackbox_blocked"].includes(e.event_type)) return "error";
-  if (["unresolved_recorded", "api_rate_limit"].includes(e.event_type)) return "warn";
+  if (["unresolved_recorded", "api_rate_limit", "guard_triggered"].includes(e.event_type)) return "warn";
   if (["tombstone_created", "tombstone_pruned"].includes(e.event_type)) return "warn";
   if (["scrobble_completed", "rating_applied"].includes(e.event_type)) return "ok";
   if (["scrobble_failed", "rating_failed"].includes(e.event_type)) return "error";
@@ -312,6 +314,21 @@ const planLine = (e) => {
   return [T("events.planLabel"), route, what].filter(Boolean).join(" · ");
 };
 
+const guardOf = (e) => {
+  const d = detailOf(e);
+  return {...d, guard: e.reason_code || d.guard, src: e.source_provider, dst: e.destination_provider, feature: e.feature || d.feature};
+};
+const guardLine = (e) => window.CW?.SyncGuards?.text(guardOf(e)) || badgeOf(e);
+const guardRows = (e) => {
+  if (e.event_type !== "guard_triggered") return [];
+  const SG = window.CW?.SyncGuards;
+  const g = guardOf(e);
+  const titles = SG?.titles(g) || [];
+  const more = SG?.more(g) || "";
+  const list = titles.length ? `<ul class="ev-guard-titles">${titles.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>${more ? `<div>${esc(more)}</div>` : ""}` : "";
+  return [[T("events.k.guardSetting"), esc(SG?.setting(g) || "")], [T("events.k.guardTitles"), list]];
+};
+
 const titleLine = (e) => {
   switch (e.event_type) {
     case "write_succeeded":
@@ -331,6 +348,7 @@ const titleLine = (e) => {
     case "tombstone_pruned": return T("events.badge.tombstonePruned");
     case "cloud_history_read": return T("events.title.cloudHistory", {count: Number(detailOf(e).cloud_history_entries || 0)});
     case "plan_created": return planLine(e);
+    case "guard_triggered": return guardLine(e);
     case "provider_health": return `${T("events.providerHealth")} · ${(e.source_provider || "").toUpperCase()}`;
     case "sync_run_started": return T("events.title.syncRunStarted");
     case "sync_run_finished": return T("events.title.syncRunFinished");
@@ -358,7 +376,7 @@ const titleLine = (e) => {
 const EVENT_TYPES = [
   "", "write_succeeded", "write_attempted", "write_failed", "unresolved_recorded",
   "cloud_history_read",
-  "blackbox_promoted", "blackbox_blocked", "tombstone_created", "plan_created",
+  "blackbox_promoted", "blackbox_blocked", "tombstone_created", "plan_created", "guard_triggered",
   "provider_health", "sync_run_started", "sync_run_finished",
 ];
 const SCROBBLE_TYPES = ["", "scrobble_playback", "scrobble_started", "scrobble_completed", "scrobble_skipped", "scrobble_failed", "rating_applied", "rating_failed", "rating_skipped"];
@@ -570,6 +588,7 @@ export default {
     const initialDomain = String(props?.domain || "").trim().toLowerCase();
     const initialVisibility = String(props?.visibility || "").trim().toLowerCase();
     const initialMode = String(props?.mode || "").trim().toLowerCase();
+    const initialType = String(props?.eventType || "").trim().toLowerCase();
     const back = pageBackLink(props?.returnTo, location.href, 'events');
     let runFilter = String(props?.runId || props?.run_id || "").trim();
     let visibility = ["open", "acknowledged", "all"].includes(initialVisibility) ? initialVisibility : ls("cw.events.visibility", "all");
@@ -775,7 +794,7 @@ export default {
       ],
       onChange: (v) => { dateRange = v; lset("cw.events.range", v); syncRangeUI(); load(0); },
     });
-    const ddType = createDropdown({ label: T("events.allTypes"), items: typeItems(domain), onChange: () => load(0) });
+    const ddType = createDropdown({ label: T("events.allTypes"), items: typeItems(domain), value: typeItems(domain).some((i) => i.value === initialType) ? initialType : undefined, onChange: () => load(0) });
     const ddProvider = createDropdown({ label: T("events.anyProvider"), items: [{ value: "", label: T("events.anyProvider") }], onChange: () => load(0) });
     const ddOrigin = createDropdown({ label: T("events.anyOrigin"), items: [{ value: "", label: T("events.anyOrigin") }], onChange: () => load(0) });
     const ddFeature = createDropdown({ label: T("events.anyFeature"), items: [{ value: "", label: T("events.anyFeature") }, ...["history", "ratings", "watchlist", "progress", "collection"].map((f) => ({ value: f, label: FEATURE_LABEL[f] }))], onChange: () => load(0) });
@@ -2346,7 +2365,8 @@ export default {
         [T("events.k.run"), e.run_id ? `<span class="mono">${esc(e.run_id)}</span>` : ""],
         ...(e.event_type === "cloud_history_read" ? [[T("events.k.cloudIncluded"), esc(d.cloud_history_entries ?? 0)], [T("events.k.totalMerged"), esc(d.history_entries ?? 0)]] : []),
         ...(cloudResultsHTML(e) ? [[T("events.cloud.fallback"), cloudResultsHTML(e)]] : []),
-        [T("events.k.reason"), esc(e.reason || e.reason_code || "")],
+        ...guardRows(e),
+        [T("events.k.reason"), e.event_type === "guard_triggered" ? "" : esc(e.reason || e.reason_code || "")],
         [T("events.k.source"), e.source_file ? `<span class="mono">${esc(e.source_file)}</span>` : esc(e.source_kind || "")],
         [T("events.k.runTime"), runTime ? esc(runTime) : ""],
       ].filter(([, v]) => v !== "").map(([k, v]) => `<div class="k">${esc(k)}</div><div class="v">${v}</div>`).join("");

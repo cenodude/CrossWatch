@@ -208,6 +208,12 @@ class RunRecorder:
         self._sync_user = ""
         self._pair_stats: dict[tuple[str, str, str], dict[str, Any]] = {}
         self._hub_changes: set[tuple[str, str]] = set()
+        self._guards: dict[str, dict[str, Any]] = {}
+        self._config_pair_id = ""
+        self._config_scope = ""
+        self._ran: list[tuple[str, str, str]] = []
+        self._feature_key: tuple[str, str, str] = ("", "", "")
+        self._feature_failed = False
 
     def emit(self, event: str, **fields: Any):
         try:
@@ -318,10 +324,27 @@ class RunRecorder:
 
         if event == "run:pair":
             self._sync_user = str(f.get("sync_user") or "").strip()
+            self._config_pair_id = str(f.get("pair_id") or "")
+            self._config_scope = _scope_key(_norm_prov(f.get("src")), normalize_instance_id(f.get("src_instance")),
+                                            _norm_prov(f.get("dst")), normalize_instance_id(f.get("dst_instance")))
+            return
+
+        if event == "run:feature":
+            self._feature_key = (self._config_pair_id, self._config_scope, str(f.get("feature") or ""))
+            self._feature_failed = False
+            return
+
+        if event == "feature:unsupported":
+            self._feature_failed = True
+
+        if event == "feature:completed":
+            if self._config_pair_id and not self._feature_failed and self._feature_key not in self._ran:
+                self._ran.append(self._feature_key)
             return
 
         if event == "run:done":
             self._sync_user = ""
+            self._write_guards()
             self._add(event_type="sync_run_finished", operation="run", detail=dict(f))
             self._flush(force=True)
             if self._pair_stats:
@@ -331,7 +354,7 @@ class RunRecorder:
                 self._run_id,
                 status="cancelled" if f.get("cancelled") else "done",
                 pairs=int(f.get("pairs") or 0),
-                summary={k: f.get(k) for k in ("added", "removed", "updated", "unresolved", "blocked", "errors")},
+                summary={k: f.get(k) for k in ("added", "removed", "updated", "unresolved", "blocked", "errors", "guarded")},
                 conn=self._conn,
             )
             from services.hub_changes import mark_changed
@@ -403,6 +426,11 @@ class RunRecorder:
                             "updates": f.get(f"upd_to_{side}")},
                 )
             self._flush()
+            return
+
+        if event == "guard:triggered":
+            if f.get("id"):
+                self._guards[str(f["id"])] = {**f, "_sync_user": self._sync_user}
             return
 
         if event == "history:skipped":
@@ -702,7 +730,66 @@ class RunRecorder:
                 self._flush()
             return
 
+    def _write_guards(self) -> None:
+        guards, self._guards = list(self._guards.values()), {}
+        ran, self._ran = list(self._ran), []
+        state: dict[tuple[str, str, str], list[dict[str, Any]]] = {key: [] for key in ran}
+        user = self._sync_user
+        for f in guards:
+            self._sync_user = str(f.get("_sync_user") or "")
+            provider, pinst = _norm_prov(f.get("provider")), str(f.get("provider_instance") or "default").lower()
+            src, dst = _norm_prov(f.get("src")), _norm_prov(f.get("dst"))
+            si, di = str(f.get("src_instance") or "default").lower(), str(f.get("dst_instance") or "default").lower()
+            scope = _scope_key(src, si, dst, di)
+            pair_key = _pair_key(src, dst)
+            reading = f.get("guard") in ("drop_guard", "source_down")
+            wrong_side = (dst, di) if reading else (src, si)
+            right_side = (src, si) if reading else (dst, di)
+            if f.get("mode") == "two-way" and (provider, pinst) == wrong_side and (provider, pinst) != right_side:
+                src, dst, si, di = dst, src, di, si
+            detail = {k: f.get(k) for k in ("guard", "op", "count", "baseline", "limit", "prev_count", "cur_count", "mode",
+                                            "provider", "provider_instance", "pair_id", "target", "titles_omitted") if f.get(k) not in (None, "")}
+            detail["scope_key"] = scope
+            titles = [str(t) for t in _as_list(f.get("titles")) if str(t or "").strip()]
+            if titles:
+                fitted = _fit_titles({}, titles)
+                detail["titles"] = fitted.get("shows") or []
+                detail["titles_omitted"] = int(detail.get("titles_omitted") or 0) + int(fitted.get("shows_omitted") or 0)
+            self._add(
+                event_type="guard_triggered", operation=str(f.get("op") or "all"), severity="warn",
+                feature=str(f.get("feature") or "") or None, pair_key=pair_key,
+                source_provider=src or None, destination_provider=dst or None,
+                source_instance=si or None, destination_instance=di or None,
+                reason_code=str(f.get("guard") or ""), reason=str(f.get("guard") or ""), detail=detail,
+            )
+            if f.get("pair_id"):
+                state.setdefault((str(f["pair_id"]), scope, str(f.get("feature") or "")), []).append(
+                    {**detail, "feature": str(f.get("feature") or ""), "src": src, "dst": dst, "src_instance": si, "dst_instance": di})
+        self._sync_user = user
+        self._save_guard_state(state)
+
+    def _save_guard_state(self, state: Mapping[tuple[str, str, str], list[dict[str, Any]]]) -> None:
+        c = self._conn or get_conn()
+        if c is None or not state:
+            return
+        now = int(time.time())
+        try:
+            with c:
+                for (pair_id, scope, feature), rows in state.items():
+                    if rows:
+                        c.execute("INSERT OR REPLACE INTO pair_guard_state(pair_id,scope_key,feature,run_id,updated_at,guards) "
+                                  "VALUES(?,?,?,?,?,?)", (pair_id, scope, feature, self._run_id, now,
+                                                          json.dumps(rows, ensure_ascii=False, sort_keys=True)))
+                    else:
+                        c.execute("DELETE FROM pair_guard_state WHERE pair_id=? AND scope_key=? AND feature=?", (pair_id, scope, feature))
+        except Exception as exc:
+            _LOG.warning("event archive guard state write failed: %s", exc)
+
     def close(self) -> None:
+        try:
+            self._write_guards()
+        except Exception:
+            pass
         try:
             self._flush(force=True)
         except Exception:

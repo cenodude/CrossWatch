@@ -211,7 +211,7 @@ def save_report(base_path: str | Path | None, summary: Mapping[str, Any]) -> str
         )
         for table in ("sync_run_timeline", "sync_run_provider_counts", "sync_run_feature_lanes", "sync_run_spotlight_items"):
             conn.execute(f"DELETE FROM {table} WHERE run_id=?", (run_id,))
-        attribution = {key: summary[key] for key in ("pair_summaries", "pair_attribution_complete", "pair_scope_ids") if key in summary}
+        attribution = {key: summary[key] for key in ("pair_summaries", "pair_attribution_complete", "pair_scope_ids", "guarded", "guards") if key in summary}
         conn.execute("UPDATE sync_run_reports SET pair_summary_json=? WHERE run_id=?",
                      (json.dumps(attribution, separators=(",", ":")) if attribution else None, run_id))
         if timeline:
@@ -420,7 +420,7 @@ def list_reports(
         try:
             attribution = json.loads(row["pair_summary_json"] or "{}") if include_pair_summaries else {}
             if isinstance(attribution, dict):
-                report.update({key: attribution[key] for key in ("pair_summaries", "pair_attribution_complete", "pair_scope_ids") if key in attribution})
+                report.update({key: attribution[key] for key in ("pair_summaries", "pair_attribution_complete", "pair_scope_ids", "guarded", "guards") if key in attribution})
         except (TypeError, ValueError):
             pass
         out.append(report)

@@ -822,11 +822,11 @@ def coerce_suspect_snapshot(
     feature: str,
     suspect_min_prev: int,
     suspect_shrink_ratio: float,
-    suspect_debug: bool,
     emit: Callable[..., Any],
     emit_info: Callable[[str], Any],
     prev_cp: str | None,
     now_cp: str | None,
+    instance: str | None = None,
 ) -> tuple[dict[str, Any], bool, str]:
     sem = provider_index_semantics(ops, config or {}, feature)
     if str(sem).lower() != "present":
@@ -854,18 +854,18 @@ def coerce_suspect_snapshot(
 
     if no_progress:
         reason = "suspect:no-progress+shrunk"
-        if suspect_debug:
-            emit(
-                "snapshot:suspect",
-                provider=provider,
-                feature=feature,
-                prev_count=prev_count,
-                cur_count=cur_count,
-                shrink_limit=shrink_limit,
-                prev_checkpoint=prev_cp,
-                now_checkpoint=now_cp,
-                reason=reason,
-            )
+        emit(
+            "snapshot:suspect",
+            provider=provider,
+            instance=instance,
+            feature=feature,
+            prev_count=prev_count,
+            cur_count=cur_count,
+            shrink_limit=shrink_limit,
+            prev_checkpoint=prev_cp,
+            now_checkpoint=now_cp,
+            reason=reason,
+        )
         return dict(prev_idx), True, reason
 
     return dict(cur_idx), False, "progressed"

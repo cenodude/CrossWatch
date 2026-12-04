@@ -1330,6 +1330,8 @@ def run_mapping(
                 dbg=(lambda *a, **k: None),
                 dst_name=str(ctx["dst"]),
                 feature="playlists",
+                dst_instance=str(ctx.get("dst_inst") or "default"),
+                target=str(getattr(ctx.get("dst_resource"), "name", "") or ""),
             )
         except Exception:
             guarded = remove_items

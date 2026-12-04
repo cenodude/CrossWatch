@@ -15,6 +15,7 @@ import uuid
 from _logging import _redact_log_text
 from cw_platform.orchestrator import Orchestrator
 from cw_platform.orchestrator._interactive import InteractivePlan, fingerprint
+from cw_platform.orchestrator._guards import GUARD_EVENT, guard_record, upsert_guard
 from cw_platform.value_coercion import coerce_bool
 from cw_platform.interactive_reads import ReviewReads
 from .interactive_sync_store import ReviewStore
@@ -59,7 +60,7 @@ class Session:
                     counts=dict(self.store.counts) if self.store else dict(changes=0, conflicts=0, attention=0, selected=0),
                     features=list(self.store.features) if self.store else [], selection_version=self.selection_version,
                     completed_features=sorted(self.plan.completed_features), failed_features=sorted(self.plan.failed_features),
-                    notices=self.plan.notices[:100], status_mappings=self.plan.status_mappings,
+                    notices=self.plan.notices[:100], guards=self.plan.guards[:50], status_mappings=self.plan.status_mappings,
                     summary=self.summary, apply_review=self.apply_review, report=self.report)
 
     def close(self):
@@ -121,7 +122,12 @@ def build(session: Session, cfg: dict[str, Any], choices: dict[str, str], *, sto
             return
         name = str(event.get("event") or "")
         feature = str(event.get("feature") or "")
-        if name in {"history:cloud_read", "history:rewatch_reset_unavailable", "feature:error", "feature:unsupported", "pair:skip", "run:pair:skip", "playlist:mapping:error", "writes:skipped"} or "mass_delete" in name or "massdelete" in name:
+        if name == GUARD_EVENT:
+            upsert_guard(plan.guards, {key: value for key, value in event.items() if key != "event"})
+            return
+        if guard_record(name, event, {}) is not None:
+            return
+        if name in {"history:cloud_read", "history:rewatch_reset_unavailable", "feature:error", "feature:unsupported", "pair:skip", "run:pair:skip", "playlist:mapping:error", "writes:skipped"}:
             if name in PRIORITY_NOTICES and len(plan.notices) >= 100:
                 replace = next((i for i, notice in enumerate(plan.notices) if notice.get("event") not in PRIORITY_NOTICES), None)
                 if replace is not None:
@@ -144,7 +150,7 @@ def build(session: Session, cfg: dict[str, Any], choices: dict[str, str], *, sto
 
 
 def _empty_review(plan, summary):
-    return (bool(summary.get("ok")) and not plan.rows and not plan.conflicts and not plan.notices
+    return (bool(summary.get("ok")) and not plan.rows and not plan.conflicts and not plan.notices and not plan.guards
             and not any(summary.get(key) for key in ("cancelled", "errors", "unresolved", "blocked")))
 
 

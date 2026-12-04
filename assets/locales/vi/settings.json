@@ -2420,6 +2420,33 @@
       "provider": "Dịch vụ",
       "stay": "Các phần xem lại đang mở vẫn khả dụng trong một giờ không hoạt động, cho đến khi đóng, hoặc cho đến khi CrossWatch khởi động lại.",
       "unavailable": "Không có phần xem lại"
+    },
+    "guards": {
+      "title": "Bảo vệ đồng bộ",
+      "introReview": "Một cài đặt bảo vệ đã giữ lại thay đổi khi lập kế hoạch. Các thay đổi này không có trong bản xem xét này.",
+      "introReport": "Một cài đặt bảo vệ đã giữ lại thay đổi trong lần đồng bộ này. Không có gì được thay đổi cho các mục này.",
+      "metric": "Bảo vệ đã kích hoạt",
+      "pill_one": "{{count}} được bảo vệ",
+      "pill_other": "{{count}} được bảo vệ",
+      "pillTip": "Nhấp để mở các mục này trong Events.",
+      "openEvents": "Mở trong Events",
+      "titlesMore_one": "Và thêm {{count}} tiêu đề",
+      "titlesMore_other": "Và thêm {{count}} tiêu đề",
+      "route": "{{src}} đến {{dst}}",
+      "routeTwoWay": "{{src}} và {{dst}}",
+      "setting": {
+        "massDelete": "Cài đặt: Cho phép xóa hàng loạt.",
+        "dropGuard": "Cài đặt: Drop guard."
+      },
+      "message": {
+        "massDelete_one": "Bảo vệ xóa hàng loạt đã chặn {{count}} lần xóa khỏi {{provider}} {{feature}} ({{route}}). Giới hạn là {{limit}} trên {{baseline}} mục.",
+        "massDelete_other": "Bảo vệ xóa hàng loạt đã chặn {{count}} lần xóa khỏi {{provider}} {{feature}} ({{route}}). Giới hạn là {{limit}} trên {{baseline}} mục.",
+        "dropGuard": "Drop guard: danh sách {{provider}} {{feature}} giảm từ {{prev}} xuống {{cur}} mục ({{route}}). Danh sách trước đó đã được dùng nên không có gì bị xóa.",
+        "sourceDown": "{{provider}} không khả dụng nên {{feature}} đã bị bỏ qua ({{route}}).",
+        "targetDown_one": "{{provider}} không khả dụng nên {{count}} thay đổi {{feature}} được giữ lại cho lần đồng bộ sau ({{route}}).",
+        "targetDown_other": "{{provider}} không khả dụng nên {{count}} thay đổi {{feature}} được giữ lại cho lần đồng bộ sau ({{route}}).",
+        "unknown": "Một cài đặt bảo vệ đã giữ lại thay đổi ({{route}})."
+      }
     }
   },
   "scrobbler": {
@@ -4650,7 +4677,10 @@
     },
     "mapping": {
       "loadFailed": "Không thể tải ánh xạ."
-    }
+    },
+    "guardsTitle_one": "Một bảo vệ đã giữ lại thay đổi trong lần đồng bộ gần nhất",
+    "guardsTitle_other": "{{count}} bảo vệ đã giữ lại thay đổi trong lần đồng bộ gần nhất",
+    "guardsHint": "Lấy từ lần đồng bộ gần nhất của mỗi cặp. Chúng biến mất sau một lần đồng bộ không có bảo vệ nào được kích hoạt."
   },
   "assistant": {
     "modal": {

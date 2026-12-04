@@ -244,6 +244,9 @@ html[data-cw-theme="flat-light"] body.cw-profile-page #dashboard-widgets-card .c
 .cw-hub-feature-copy h3{color:var(--profile-text);font-size:24px;font-weight:600;line-height:1.25}
 .cw-hub-feature-meta{color:var(--profile-muted);font-size:14px}
 .cw-hub-feature-overview{color:var(--profile-text);font-size:14px;line-height:1.55;opacity:.86}
+.cw-hub-feature-pick{border:1px solid var(--cw-theme-border-strong);border-radius:8px;background:var(--cw-theme-surface-raised);box-shadow:0 8px 20px #0007;opacity:.8}
+.cw-hub-feature-pick:is(:hover,:focus-visible){opacity:1;box-shadow:0 14px 28px #0009}
+.cw-hub-feature-pick:focus-visible{outline:2px solid var(--cw-theme-accent);outline-offset:2px}
 .cw-profile-activity-row strong{color:var(--profile-text);font-size:14px;font-weight:600}
 .cw-profile-activity-chip{color:var(--profile-muted);font-size:11px;font-weight:400}
 .cw-profile-activity-provider{background:var(--cw-theme-surface-raised);border:1px solid var(--cw-theme-border);border-radius:7px;color:var(--profile-text)}

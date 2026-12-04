@@ -462,7 +462,11 @@
       "ready": "準備同步",
       "upToDate": "全部都是最新的",
       "nextStartsHere": "你的下一次同步從這裡開始。",
-      "preparing": "正在準備你已連線的服務。"
+      "preparing": "正在準備你已連線的服務。",
+      "unresolved_one": "{{count}} 項未解決",
+      "unresolved_other": "{{count}} 項未解決",
+      "unresolvedTip_one": "{{count}} 項無法寫入目標。詳情請查看同步日誌。",
+      "unresolvedTip_other": "{{count}} 項無法寫入目標。詳情請查看同步日誌。"
     },
     "banner": {
       "scheduler": "排程",
@@ -743,6 +747,7 @@
       "nextDays": "接下來幾天",
       "upcoming30": "未來 30 天內即將播出的集數",
       "recentWatchlist": "最近加入待看清單",
+      "featureTitle": "突出顯示 {{title}}",
       "recentActivity": "最近活動",
       "noProgress": "尚無最近的播放進度。",
       "watchlistTitles": "待看清單作品",

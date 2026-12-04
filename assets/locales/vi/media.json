@@ -1408,7 +1408,8 @@
       "plexLinked": "Đã liên kết Plex SSO",
       "plexUnlinked": "Đã hủy liên kết Plex SSO",
       "userAction": "Thao tác người dùng",
-      "ratingUpdated": "Đã cập nhật đánh giá"
+      "ratingUpdated": "Đã cập nhật đánh giá",
+      "guardTriggered": "Bảo vệ đã kích hoạt"
     },
     "status": {
       "completed": "Hoàn tất",
@@ -1769,7 +1770,9 @@
       "cloudIncluded": "Các mục lịch sử đám mây được bao gồm",
       "totalMerged": "Tổng số mục lịch sử đã gộp",
       "source": "Nguồn",
-      "runTime": "Thời gian chạy"
+      "runTime": "Thời gian chạy",
+      "guardSetting": "Cài đặt",
+      "guardTitles": "Tiêu đề bị ảnh hưởng"
     },
     "rawData": "Dữ liệu thô",
     "fullPayload": "Toàn bộ nội dung",

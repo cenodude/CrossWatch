@@ -2420,6 +2420,33 @@
       "provider": "Provider",
       "stay": "Open reviews stay available for one hour of inactivity, until closed, or until CrossWatch restarts.",
       "unavailable": "Reviews unavailable"
+    },
+    "guards": {
+      "title": "Sync protection",
+      "introReview": "A protection setting held back changes while planning. These changes are not in this review.",
+      "introReport": "A protection setting held back changes in this sync. Nothing was changed for these.",
+      "metric": "Guards triggered",
+      "pill_one": "{{count}} guarded",
+      "pill_other": "{{count}} guarded",
+      "pillTip": "Click to open these entries in Events.",
+      "openEvents": "Open in Events",
+      "titlesMore_one": "And {{count}} more title",
+      "titlesMore_other": "And {{count}} more titles",
+      "route": "{{src}} to {{dst}}",
+      "routeTwoWay": "{{src}} and {{dst}}",
+      "setting": {
+        "massDelete": "Setting: Allow mass delete.",
+        "dropGuard": "Setting: Drop guard."
+      },
+      "message": {
+        "massDelete_one": "Mass delete protection blocked {{count}} removal from {{provider}} {{feature}} ({{route}}). The limit is {{limit}} of {{baseline}} items.",
+        "massDelete_other": "Mass delete protection blocked {{count}} removals from {{provider}} {{feature}} ({{route}}). The limit is {{limit}} of {{baseline}} items.",
+        "dropGuard": "Drop guard: the {{provider}} {{feature}} list shrank from {{prev}} to {{cur}} items ({{route}}). The previous list was used, so nothing was removed.",
+        "sourceDown": "{{provider}} was not available, so {{feature}} was skipped ({{route}}).",
+        "targetDown_one": "{{provider}} was not available, so {{count}} {{feature}} change was kept for the next sync ({{route}}).",
+        "targetDown_other": "{{provider}} was not available, so {{count}} {{feature}} changes were kept for the next sync ({{route}}).",
+        "unknown": "A sync protection setting held back changes ({{route}})."
+      }
     }
   },
   "scrobbler": {
@@ -4650,7 +4677,10 @@
     },
     "mapping": {
       "loadFailed": "Could not load mapping."
-    }
+    },
+    "guardsTitle_one": "A guard held back changes in the last sync",
+    "guardsTitle_other": "{{count}} guards held back changes in the last sync",
+    "guardsHint": "Taken from the latest sync of each pair. They disappear after a sync where no guard is triggered."
   },
   "assistant": {
     "modal": {

@@ -1408,7 +1408,8 @@
       "plexLinked": "Plex SSO 已链接",
       "plexUnlinked": "Plex SSO 已取消链接",
       "userAction": "用户动作",
-      "ratingUpdated": "评分已更新"
+      "ratingUpdated": "评分已更新",
+      "guardTriggered": "已触发保护"
     },
     "status": {
       "completed": "已完成",
@@ -1769,7 +1770,9 @@
       "cloudIncluded": "包含的云端观看记录项目",
       "totalMerged": "合并后的观看记录项目总数",
       "source": "来源",
-      "runTime": "运行时间"
+      "runTime": "运行时间",
+      "guardSetting": "设置",
+      "guardTitles": "受影响的标题"
     },
     "rawData": "原始数据",
     "fullPayload": "完整内容",

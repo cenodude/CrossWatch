@@ -1128,9 +1128,15 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
         unresolved = _merge_unresolved_total()
         errors = _merge_total("errors")
         blocked = _merge_total("blocked")
-        for key, value in (("skipped", skipped), ("unresolved", unresolved), ("errors", errors), ("blocked", blocked)):
+        guards = [dict(row) for row in (result.get("guards") or []) if isinstance(row, Mapping)]
+        guarded = len(guards)
+        for key, value in (("skipped", skipped), ("unresolved", unresolved), ("errors", errors), ("blocked", blocked),
+                           ("guarded", guarded), ("guards", guards)):
             _summary_set(key, value)
-        extra = f", Total blocked: {blocked}"
+        extra = f", Total blocked: {blocked}, Total guarded: {guarded}"
+        for row in guards:
+            _sync_progress_ui(f"[!] Guard {row.get('guard')}: {row.get('src')} to {row.get('dst')} {row.get('feature')}, "
+                              f"provider {row.get('provider')}, {row.get('op')} held {row.get('count')}")
 
         _sync_progress_ui(
             f"[i] {'Cancelled' if was_cancelled else 'Done'}. Total added: {added}, Total removed: {removed}, Total updated: {updated}, "
@@ -1188,7 +1194,7 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
         if archived_run:
             try:
                 snap = _summary_snapshot()
-                outcome = "cancelled" if was_cancelled else "failed" if snap.get("exit_code") not in (0, "0") or snap.get("errors") else "issues" if snap.get("unresolved") or snap.get("blocked") else "completed"
+                outcome = "cancelled" if was_cancelled else "failed" if snap.get("exit_code") not in (0, "0") or snap.get("errors") else "issues" if snap.get("unresolved") or snap.get("blocked") or snap.get("guarded") else "completed"
                 archive().finish(archived_run, outcome)
             except Exception:
                 pass

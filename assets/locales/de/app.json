@@ -462,7 +462,11 @@
       "ready": "Bereit zum Abgleich",
       "upToDate": "Alles aktuell",
       "nextStartsHere": "Hier startet dein nächster Abgleich.",
-      "preparing": "Deine verbundenen Dienste werden vorbereitet."
+      "preparing": "Deine verbundenen Dienste werden vorbereitet.",
+      "unresolved_one": "{{count}} ungelöst",
+      "unresolved_other": "{{count}} ungelöst",
+      "unresolvedTip_one": "{{count}} Eintrag konnte nicht ins Ziel geschrieben werden. Details im Synchronisierungsprotokoll.",
+      "unresolvedTip_other": "{{count}} Einträge konnten nicht ins Ziel geschrieben werden. Details im Synchronisierungsprotokoll."
     },
     "banner": {
       "scheduler": "Zeitplaner",
@@ -743,6 +747,7 @@
       "nextDays": "Nächste Tage",
       "upcoming30": "Kommende Episoden in den nächsten 30 Tagen",
       "recentWatchlist": "Neu auf der Merkliste",
+      "featureTitle": "{{title}} hervorheben",
       "recentActivity": "Letzte Aktivität",
       "noProgress": "Noch kein letzter Fortschritt.",
       "watchlistTitles": "Titel auf der Merkliste",

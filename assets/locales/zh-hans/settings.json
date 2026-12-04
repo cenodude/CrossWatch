@@ -2420,6 +2420,33 @@
       "provider": "服务",
       "stay": "打开中的审查会保留到空闲一小时、被关闭或 CrossWatch 重新启动为止。",
       "unavailable": "无法获取审查"
+    },
+    "guards": {
+      "title": "同步保护",
+      "introReview": "规划时有保护设置拦下了更改。这些更改不在本次审核中。",
+      "introReport": "本次同步中有保护设置拦下了更改。这些内容没有被更改。",
+      "metric": "已触发的保护",
+      "pill_one": "{{count}} 项受保护",
+      "pill_other": "{{count}} 项受保护",
+      "pillTip": "点击在 Events 中打开这些记录。",
+      "openEvents": "在 Events 中打开",
+      "titlesMore_one": "还有 {{count}} 个标题",
+      "titlesMore_other": "还有 {{count}} 个标题",
+      "route": "{{src}} 到 {{dst}}",
+      "routeTwoWay": "{{src}} 和 {{dst}}",
+      "setting": {
+        "massDelete": "设置：允许批量删除。",
+        "dropGuard": "设置：Drop guard。"
+      },
+      "message": {
+        "massDelete_one": "批量删除保护拦下了从 {{provider}} {{feature}} 删除 {{count}} 项（{{route}}）。上限为 {{baseline}} 项中的 {{limit}} 项。",
+        "massDelete_other": "批量删除保护拦下了从 {{provider}} {{feature}} 删除 {{count}} 项（{{route}}）。上限为 {{baseline}} 项中的 {{limit}} 项。",
+        "dropGuard": "Drop guard：{{provider}} {{feature}} 列表从 {{prev}} 项减少到 {{cur}} 项（{{route}}）。已使用上一份列表，因此没有删除任何内容。",
+        "sourceDown": "{{provider}} 不可用，因此跳过了 {{feature}}（{{route}}）。",
+        "targetDown_one": "{{provider}} 不可用，因此 {{count}} 项 {{feature}} 更改保留到下次同步（{{route}}）。",
+        "targetDown_other": "{{provider}} 不可用，因此 {{count}} 项 {{feature}} 更改保留到下次同步（{{route}}）。",
+        "unknown": "有保护设置拦下了更改（{{route}}）。"
+      }
     }
   },
   "scrobbler": {
@@ -4650,7 +4677,10 @@
     },
     "mapping": {
       "loadFailed": "无法加载映射。"
-    }
+    },
+    "guardsTitle_one": "上次同步中有一项保护拦下了更改",
+    "guardsTitle_other": "上次同步中有 {{count}} 项保护拦下了更改",
+    "guardsHint": "来自每个同步对的最近一次同步。在没有触发保护的同步之后会消失。"
   },
   "assistant": {
     "modal": {

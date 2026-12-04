@@ -81,7 +81,7 @@ def _compute(conn: Any, since: int, until: int, bucket: int, row_filter: Callabl
             outcome = "active"
         elif "write_failed" in types or (row_filter is None and (run["errors"] or run["status"] in ("failed", "error"))):
             outcome = "failed"
-        elif types & {"unresolved_recorded", "blackbox_promoted", "blackbox_blocked"} or (row_filter is None and (run["unresolved"] or run["blocked"])):
+        elif types & {"unresolved_recorded", "blackbox_promoted", "blackbox_blocked", "guard_triggered"} or (row_filter is None and (run["unresolved"] or run["blocked"])):
             outcome = "warning"
         else:
             outcome = _outcome(run["status"])
@@ -157,7 +157,7 @@ def _compute(conn: Any, since: int, until: int, bucket: int, row_filter: Callabl
             if row["destination_provider"]:
                 per_route[(row["source_provider"], row["destination_provider"])].add(row["event_type"])
         for route, types in per_route.items():
-            status = "active" if run["finished_at"] is None else "failed" if "write_failed" in types else "warning" if types & {"unresolved_recorded", "blackbox_promoted", "blackbox_blocked"} else "completed"
+            status = "active" if run["finished_at"] is None else "failed" if "write_failed" in types else "warning" if types & {"unresolved_recorded", "blackbox_promoted", "blackbox_blocked", "guard_triggered"} else "completed"
             routes[route].append({"type": "sync", "outcome": status})
     route_rows = [{"source": src, "destination": dst, "volume": len(rows), "runs": sum(row["type"] == "sync" for row in rows),
                    "scrobbles": sum(row["type"] == "scrobble" for row in rows), "skipped": sum(row["outcome"] == "skipped" for row in rows), "success_rate": _success(rows)}

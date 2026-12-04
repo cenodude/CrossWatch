@@ -1408,7 +1408,8 @@
       "plexLinked": "Plex SSO linked",
       "plexUnlinked": "Plex SSO unlinked",
       "userAction": "User action",
-      "ratingUpdated": "Rating updated"
+      "ratingUpdated": "Rating updated",
+      "guardTriggered": "Guard triggered"
     },
     "status": {
       "completed": "Completed",
@@ -1769,7 +1770,9 @@
       "cloudIncluded": "Cloud history entries included",
       "totalMerged": "Total merged history entries",
       "source": "Source",
-      "runTime": "Run time"
+      "runTime": "Run time",
+      "guardSetting": "Setting",
+      "guardTitles": "Affected titles"
     },
     "rawData": "Raw data",
     "fullPayload": "Full payload",

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import threading
 import time
 from collections.abc import Iterable
@@ -204,6 +205,29 @@ def _run_plans(conn: Any, run_ids: list[str]) -> dict[str, list[dict[str, Any]]]
     return out
 
 
+def _run_guards(conn: Any, run_ids: list[str], scope: Scope) -> dict[str, int]:
+    out: dict[str, int] = {}
+    if not run_ids:
+        return out
+    rows = conn.execute(
+        f"SELECT run_id, detail FROM events WHERE run_id IN ({','.join('?' for _ in run_ids)}) "
+        "AND event_type='guard_triggered'",
+        run_ids,
+    ).fetchall()
+    for row in rows:
+        if not scope.unrestricted:
+            try:
+                detail = json.loads(row["detail"] or "{}")
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(detail, dict) or not (str(detail.get("pair_id") or "") in scope.pair_ids
+                                                    and str(detail.get("scope_key") or "") in scope.scope_keys):
+                continue
+        run_id = str(row["run_id"])
+        out[run_id] = out.get(run_id, 0) + 1
+    return out
+
+
 def day_runs(*, since: int, until: int, scope: Scope | None = None, limit: int = _MAX_RUNS, conn: Any = None) -> dict[str, Any]:
     until = int(until)
     since = int(min(since, until))
@@ -240,6 +264,7 @@ def day_runs(*, since: int, until: int, scope: Scope | None = None, limit: int =
         runs = [dict(row) for row in rows]
         pair_map = _run_pair_rows(c, [str(r["run_id"]) for r in runs], sc)
         plan_map = _run_plans(c, [str(r["run_id"]) for r in runs]) if sc.unrestricted else {}
+        guard_map = _run_guards(c, [str(r["run_id"]) for r in runs], sc)
     except Exception:
         return {"ok": False, "error": "internal_error", "range": {"since": since, "until": until}}
 
@@ -253,5 +278,6 @@ def day_runs(*, since: int, until: int, scope: Scope | None = None, limit: int =
         run["changes"] = run["added"] + run["removed"] + run["updated"]
         run["pair_rows"] = pair_map.get(str(run.get("run_id")), [])
         run["plans"] = plan_map.get(str(run.get("run_id")), [])
+        run["guarded"] = guard_map.get(str(run.get("run_id")), 0)
 
     return {"ok": True, "range": {"since": since, "until": until}, "runs": runs, "total": len(runs)}

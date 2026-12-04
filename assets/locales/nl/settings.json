@@ -2420,6 +2420,33 @@
       "provider": "Provider",
       "stay": "Open controles blijven beschikbaar tot een uur zonder activiteit, tot ze worden gesloten of tot CrossWatch herstart.",
       "unavailable": "Controles niet beschikbaar"
+    },
+    "guards": {
+      "title": "Synchronisatiebeveiliging",
+      "introReview": "Een beveiligingsinstelling hield wijzigingen tegen tijdens het plannen. Deze wijzigingen staan niet in dit overzicht.",
+      "introReport": "Een beveiligingsinstelling hield wijzigingen tegen in deze synchronisatie. Hiervoor is niets gewijzigd.",
+      "metric": "Beveiligingen geactiveerd",
+      "pill_one": "{{count}} beveiligd",
+      "pill_other": "{{count}} beveiligd",
+      "pillTip": "Klik om deze meldingen in Events te openen.",
+      "openEvents": "Openen in Events",
+      "titlesMore_one": "En nog {{count}} titel",
+      "titlesMore_other": "En nog {{count}} titels",
+      "route": "{{src}} naar {{dst}}",
+      "routeTwoWay": "{{src}} en {{dst}}",
+      "setting": {
+        "massDelete": "Instelling: Massaal verwijderen toestaan.",
+        "dropGuard": "Instelling: Drop guard."
+      },
+      "message": {
+        "massDelete_one": "Bescherming tegen massaal verwijderen blokkeerde {{count}} verwijdering uit {{provider}} {{feature}} ({{route}}). De limiet is {{limit}} van {{baseline}} items.",
+        "massDelete_other": "Bescherming tegen massaal verwijderen blokkeerde {{count}} verwijderingen uit {{provider}} {{feature}} ({{route}}). De limiet is {{limit}} van {{baseline}} items.",
+        "dropGuard": "Drop guard: de lijst {{provider}} {{feature}} kromp van {{prev}} naar {{cur}} items ({{route}}). De vorige lijst is gebruikt, dus er is niets verwijderd.",
+        "sourceDown": "{{provider}} was niet beschikbaar, dus {{feature}} is overgeslagen ({{route}}).",
+        "targetDown_one": "{{provider}} was niet beschikbaar, dus {{count}} wijziging voor {{feature}} is bewaard voor de volgende synchronisatie ({{route}}).",
+        "targetDown_other": "{{provider}} was niet beschikbaar, dus {{count}} wijzigingen voor {{feature}} zijn bewaard voor de volgende synchronisatie ({{route}}).",
+        "unknown": "Een beveiligingsinstelling hield wijzigingen tegen ({{route}})."
+      }
     }
   },
   "scrobbler": {
@@ -4650,7 +4677,10 @@
     },
     "mapping": {
       "loadFailed": "Koppeling kon niet worden geladen."
-    }
+    },
+    "guardsTitle_one": "Een beveiliging hield wijzigingen tegen in de laatste synchronisatie",
+    "guardsTitle_other": "{{count}} beveiligingen hielden wijzigingen tegen in de laatste synchronisatie",
+    "guardsHint": "Uit de laatste synchronisatie van elk paar. Ze verdwijnen na een synchronisatie waarin geen beveiliging is geactiveerd."
   },
   "assistant": {
     "modal": {

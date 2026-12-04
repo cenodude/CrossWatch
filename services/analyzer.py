@@ -21,6 +21,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from services.analyzer_mapping import MappingRequest, handle_mapping
 from services.analyzer_release import ReleaseRequest, block_ref, handle_release
+from services.analyzer_guards import last_run_guards
 
 from cw_platform.access_policy import filter_pairs_for_user, pair_ids_for_user, request_user
 from cw_platform.app_version import user_agent as http_user_agent
@@ -4795,9 +4796,15 @@ def _with_saved_mappings(rows: list[dict[str, Any]], pairs: str | None) -> list[
 def _analysis_with_saved_mappings(pairs: str | None, **kwargs: Any) -> dict[str, Any]:
     result = _cached_analysis(pairs, **kwargs)
     attention = result.get("attention") or {}
+    try:
+        guards = last_run_guards(_config_for_pairs(_cfg(), pairs).get("pairs") or [])
+    except Exception:
+        guards = []
     return {**result, "problems": _with_saved_mappings(result.get("problems") or [], pairs),
             "snapshot_gaps": _with_saved_mappings(result.get("snapshot_gaps") or [], pairs),
-            "attention": {**attention, "rows": _with_saved_mappings(attention.get("rows") or [], pairs)}}
+            "guards": guards,
+            "attention": {**attention, "rows": _with_saved_mappings(attention.get("rows") or [], pairs),
+                          "counts": {**(attention.get("counts") or {}), "guarded": len(guards)}}}
 
 
 def _build_state_page(
