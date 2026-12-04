@@ -4,6 +4,8 @@
 from __future__ import annotations
 from typing import Any
 
+from ._guards import guard_titles
+
 def maybe_block_mass_delete(
     rem_list: list[dict[str, Any]],
     baseline_size: int,
@@ -14,6 +16,8 @@ def maybe_block_mass_delete(
     dbg,
     dst_name: str,
     feature: str,
+    dst_instance: str | None = None,
+    target: str | None = None,
 ) -> list[dict[str, Any]]:
     try:
         if allow_mass_delete or not rem_list:
@@ -31,6 +35,9 @@ def maybe_block_mass_delete(
                     attempted=len(rem_list),
                     baseline=baseline_size,
                     threshold=threshold,
+                    titles=guard_titles(rem_list),
+                    instance=dst_instance,
+                    target=target,
                 )
             except Exception:
                 pass

@@ -71,7 +71,6 @@ class Orchestrator:
     snap_ttl_sec: int = field(init=False, default=0)
     suspect_min_prev: int = field(init=False, default=0)
     suspect_shrink_ratio: float = field(init=False, default=0.0)
-    suspect_debug: bool = field(init=False, default=False)
     apply_chunk_size: int = field(init=False, default=0)
     apply_chunk_pause_ms: int = field(init=False, default=0)
     apply_chunk_size_by_provider: dict[str, int] = field(init=False, default_factory=dict)
@@ -109,7 +108,6 @@ class Orchestrator:
         self.snap_ttl_sec = int(rt.get("snapshot_ttl_sec") or 0)
         self.suspect_min_prev = int(rt.get("suspect_min_prev", 20))
         self.suspect_shrink_ratio = float(rt.get("suspect_shrink_ratio", 0.10))
-        self.suspect_debug = bool(rt.get("suspect_debug", True))
         self.apply_chunk_size = int(rt.get("apply_chunk_size") or 0)
         self.apply_chunk_pause_ms = int(rt.get("apply_chunk_pause_ms") or 0)
         raw_map = rt.get("apply_chunk_size_by_provider") or rt.get("apply_chunk_sizes_by_provider") or rt.get("apply_chunk_sizes") or {}
@@ -336,7 +334,6 @@ class Orchestrator:
             feature=feature,
             suspect_min_prev=self.suspect_min_prev,
             suspect_shrink_ratio=self.suspect_shrink_ratio,
-            suspect_debug=self.suspect_debug,
             emit=self.emit,
             emit_info=self.emit_info,
             prev_cp=prev_cp,

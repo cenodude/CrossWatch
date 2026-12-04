@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import json
 import time
 from cw_platform.orchestrator._interactive import fingerprint
+from cw_platform.orchestrator._guards import GUARD_EVENT, guard_record, upsert_guard
 from cw_platform.matching_details import match_details
 from cw_platform.reason_labels import friendly_reason, reason_hint, reason_message
 
@@ -51,6 +52,7 @@ class SyncReport:
         self.accepted_unverified = {}
         self.cloud_results = {}
         self.status_mappings = {}
+        self.guards = []
         if store is not None:
             store.clear_report_issues()
 
@@ -129,6 +131,11 @@ class SyncReport:
         self.item_event(value)
         if name in ("feature:cancelled", "run:cancelled"):
             self.cancelled = True
+        if name == GUARD_EVENT:
+            upsert_guard(self.guards, {key: item for key, item in value.items() if key != "event"})
+            return
+        if guard_record(name, value, {}) is not None:
+            return
         reasons = {
             "feature:error": "A feature could not finish. Check Events for the provider error.",
             "feature:unsupported": "A provider does not support this feature or is unavailable.",
@@ -140,8 +147,6 @@ class SyncReport:
             "history:rewatch_reset_unavailable": "Trakt rewatch resets were skipped because Plex is not reading marked watched items.",
         }
         reason = reasons.get(name)
-        if "mass_delete" in name or "massdelete" in name:
-            reason = "Mass delete protection was triggered. Check Events for details."
         if not reason:
             return
         feature = str(value.get("feature") or "")[:32]
@@ -191,7 +196,7 @@ class SyncReport:
         requested = len(execution.selected)
         not_reached = len(execution.selected - execution.seen)
         cancelled = self.cancelled or bool((result or {}).get("cancelled"))
-        outcome = "cancelled" if cancelled else "incomplete" if result is None or not result.get("ok", True) else "attention" if not_reached or any(totals[k] for k in ("errors", "unresolved", "blocked")) or self.notices else "success"
+        outcome = "cancelled" if cancelled else "incomplete" if result is None or not result.get("ok", True) else "attention" if not_reached or any(totals[k] for k in ("errors", "unresolved", "blocked")) or self.notices or self.guards else "success"
         counts = session.store.counts if session.store else {}
         return dict(version=3, run_id="interactive-" + session.id, pair=dict(session.pair),
                     started_at=timestamp(self.started), finished_at=timestamp(time.time()),
@@ -206,6 +211,7 @@ class SyncReport:
                     reached_execution=requested - not_reached, not_reached=not_reached,
                     conflicts_reviewed=count(counts.get("conflicts")),
                     features=self.features, notices=list(self.notices.values()), notice_overflow=self.notice_overflow,
+                    guards=list(self.guards), guarded=len(self.guards),
                     issue_count=self.store.report_page(limit=1)["total"] if self.store is not None else 0,
                     issue_details_omitted=sum(self.detail_omitted.values()),
                     review_notices=session.plan.notices[:100],

@@ -462,7 +462,11 @@
       "ready": "Klaar om te synchroniseren",
       "upToDate": "Alles is bijgewerkt",
       "nextStartsHere": "Je volgende synchronisatie begint hier.",
-      "preparing": "Je gekoppelde diensten worden voorbereid."
+      "preparing": "Je gekoppelde diensten worden voorbereid.",
+      "unresolved_one": "{{count}} onopgelost",
+      "unresolved_other": "{{count}} onopgelost",
+      "unresolvedTip_one": "{{count}} item kon niet naar de bestemming worden geschreven. Zie het synchronisatielog voor details.",
+      "unresolvedTip_other": "{{count}} items konden niet naar de bestemming worden geschreven. Zie het synchronisatielog voor details."
     },
     "banner": {
       "scheduler": "Planner",
@@ -743,6 +747,7 @@
       "nextDays": "Volgende dagen",
       "upcoming30": "Nieuwe afleveringen in de komende 30 dagen",
       "recentWatchlist": "Recent toegevoegd aan watchlist",
+      "featureTitle": "{{title}} uitlichten",
       "recentActivity": "Recente activiteit",
       "noProgress": "Nog geen recente voortgang.",
       "watchlistTitles": "Titels op watchlist",

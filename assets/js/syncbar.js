@@ -117,6 +117,8 @@
       this._exitCode = null;
       this._hadError = false;
       this._unresolved = 0;
+      this._guards = [];
+      this._runId = "";
       this._finishedAt = 0;
       this._ageTimer = null;
       this.render();
@@ -177,6 +179,8 @@
         _exitCode: null,
         _hadError: false,
         _unresolved: 0,
+        _guards: [],
+        _runId: "",
         _finishedAt: 0
       });
       PhaseAgg.snap = { done: 0, total: 0, started: false, finished: false };
@@ -347,6 +351,9 @@
       this._runBusy = !!sum.run_busy;
       this._waiting = !!sum.waiting;
       if (Number.isFinite(unresolved) && unresolved >= 0) this._unresolved = unresolved;
+      if (Array.isArray(sum?.guards)) this._guards = sum.guards.filter((g) => g && typeof g === "object");
+      else if (!Number(sum?.guarded || 0)) this._guards = [];
+      if (sum?.run_id) this._runId = String(sum.run_id);
 
       const finishedAt = asEpochSec(sum?.finished_at);
       if (finishedAt) this._finishedAt = finishedAt;
@@ -455,10 +462,16 @@
       headSide.className = "sb-head-side";
       const note = document.createElement("div");
       note.className = "sb-note hide";
+      const guardNote = document.createElement("button");
+      guardNote.type = "button";
+      guardNote.className = "sb-note sb-guard-note hide";
+      guardNote.onclick = () => {
+        window.openEvents?.({ runId: this._runId, domain: "sync", mode: "raw", eventType: "guard_triggered", visibility: "all" });
+      };
       const badge = document.createElement("div");
       badge.className = "sb-badge";
       badge.textContent = T("dashboard.progress.idle");
-      headSide.append(note, badge);
+      headSide.append(guardNote, note, badge);
       head.append(headMain, headSide);
 
       const rail = document.createElement("div");
@@ -480,7 +493,7 @@
       mobile.className = "sb-mobile";
       mobile.innerHTML = '<div class="sb-mobile-hero"><div class="sb-mobile-ring" aria-hidden="true"><div class="sb-mobile-ring-core"><span class="sb-mobile-symbol material-symbols-rounded">sync</span><strong class="sb-mobile-percent"></strong></div></div><div class="sb-mobile-copy"><span class="sb-mobile-eyebrow">' + TH("dashboard.syncbar.eyebrow") + '</span><strong class="sb-mobile-title"></strong><p class="sb-mobile-detail"></p></div></div><div class="sb-mobile-timeline"><span data-step="start">' + TH("dashboard.progress.phase.start") + '</span><span data-step="discovering">' + TH("dashboard.syncbar.stepDiscover") + '</span><span data-step="syncing">' + TH("dashboard.syncbar.stepSync") + '</span><span data-step="done">' + TH("dashboard.progress.phase.done") + '</span></div>';
       host.append(mobile, head, rail, steps);
-      dom = { head, badge, phaseText, note, rail, fill, fly, steps, mobile };
+      dom = { head, badge, phaseText, note, guardNote, rail, fill, fly, steps, mobile };
       this._dom = dom;
       return dom;
     }
@@ -490,7 +503,7 @@
       if (!host) return;
       const dom = this._ensureDom();
       if (!dom) return;
-      const { badge, phaseText: phaseTextEl, note: noteEl, rail, fill, fly, steps } = dom;
+      const { badge, phaseText: phaseTextEl, note: noteEl, guardNote, rail, fill, fly, steps } = dom;
       fly.textContent = this._pairText || "";
 
       const allowDone = !!this._successExit0Seen;
@@ -559,8 +572,20 @@
       if (noteEl) {
         noteEl.classList.toggle("hide", !showNote);
         if (showNote) {
-          noteEl.textContent = `${unresolved} unresolved`;
-          noteEl.title = `${unresolved} item${unresolved === 1 ? "" : "s"} could not be written to the destination. See the sync log for details.`;
+          noteEl.textContent = T("dashboard.syncbar.unresolved", { count: unresolved });
+          noteEl.title = T("dashboard.syncbar.unresolvedTip", { count: unresolved });
+        }
+      }
+      const guards = Array.isArray(this._guards) ? this._guards : [];
+      const showGuards = guards.length > 0 && (hardDone || this._hadError);
+      if (guardNote) {
+        guardNote.classList.toggle("hide", !showGuards);
+        if (showGuards) {
+          const SG = window.CW?.SyncGuards;
+          const lines = SG ? guards.map((g) => [SG.text(g), SG.setting(g)].filter(Boolean).join(" ")) : [];
+          guardNote.textContent = T("sync.guards.pill", { count: guards.length });
+          guardNote.title = [...lines, T("sync.guards.pillTip")].join("\n");
+          guardNote.setAttribute("aria-label", guardNote.title);
         }
       }
 

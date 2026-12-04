@@ -1408,7 +1408,8 @@
       "plexLinked": "Plex SSO 已連結",
       "plexUnlinked": "Plex SSO 已取消連結",
       "userAction": "使用者動作",
-      "ratingUpdated": "評分已更新"
+      "ratingUpdated": "評分已更新",
+      "guardTriggered": "已觸發保護"
     },
     "status": {
       "completed": "已完成",
@@ -1769,7 +1770,9 @@
       "cloudIncluded": "包含的雲端觀看紀錄項目",
       "totalMerged": "合併後的觀看紀錄項目總數",
       "source": "來源",
-      "runTime": "執行時間"
+      "runTime": "執行時間",
+      "guardSetting": "設定",
+      "guardTitles": "受影響的標題"
     },
     "rawData": "原始資料",
     "fullPayload": "完整內容",

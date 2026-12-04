@@ -656,8 +656,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             provider=a, ops=aops, prev_idx=prevA, cur_idx=A_cur, feature=feature,
             suspect_min_prev=int((cfg.get("runtime") or {}).get("suspect_min_prev", 20)),
             suspect_shrink_ratio=float((cfg.get("runtime") or {}).get("suspect_shrink_ratio", 0.10)),
-            suspect_debug=bool((cfg.get("runtime") or {}).get("suspect_debug", True)),
-            emit=emit, emit_info=info, prev_cp=prev_cp_A, now_cp=now_cp_A,
+            emit=emit, emit_info=info, prev_cp=prev_cp_A, now_cp=now_cp_A, instance=src_inst,
         )
         if A_suspect:
             dbg("snapshot.guard", provider=a, feature=feature, reason=A_reason)
@@ -666,8 +665,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             provider=b, ops=bops, prev_idx=prevB, cur_idx=B_cur, feature=feature,
             suspect_min_prev=int((cfg.get("runtime") or {}).get("suspect_min_prev", 20)),
             suspect_shrink_ratio=float((cfg.get("runtime") or {}).get("suspect_shrink_ratio", 0.10)),
-            suspect_debug=bool((cfg.get("runtime") or {}).get("suspect_debug", True)),
-            emit=emit, emit_info=info, prev_cp=prev_cp_B, now_cp=now_cp_B,
+            emit=emit, emit_info=info, prev_cp=prev_cp_B, now_cp=now_cp_B, instance=dst_inst,
         )
         if B_suspect:
             dbg("snapshot.guard", provider=b, feature=feature, reason=B_reason)
@@ -2129,13 +2127,13 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         rem_from_A, baseline_size=len(A_eff),
         allow_mass_delete=allow_mass_delete,
         suspect_ratio=float((cfg.get("runtime") or {}).get("suspect_shrink_ratio", 0.10)),
-        emit=emit, dbg=dbg, dst_name=a, feature=feature,
+        emit=emit, dbg=dbg, dst_name=a, feature=feature, dst_instance=src_inst,
     )
     rem_from_B = _maybe_block_massdelete(
         rem_from_B, baseline_size=len(B_eff),
         allow_mass_delete=allow_mass_delete,
         suspect_ratio=float((cfg.get("runtime") or {}).get("suspect_shrink_ratio", 0.10)),
-        emit=emit, dbg=dbg, dst_name=b, feature=feature,
+        emit=emit, dbg=dbg, dst_name=b, feature=feature, dst_instance=dst_inst,
     )
 
     if a in {"ANILIST", "KITSU", "MYANIMELIST"} or b in {"ANILIST", "KITSU", "MYANIMELIST"}:
@@ -2309,7 +2307,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         if a_down:
             record_unresolved(a, feature, rem_from_A, hint="provider_down:remove", instance=a_cfg.get("_cw_provider_instance"))
             remove_unresolved_A = len(set(remA_keys))
-            emit("writes:skipped", dst=a, feature=feature, reason="provider_down", op="remove", count=len(rem_from_A))
+            emit("writes:skipped", dst=a, feature=feature, reason="provider_down", op="remove", count=len(rem_from_A), instance=src_inst)
         else:
             emit("two:apply:remove:A:start", dst=a, feature=feature, count=len(rem_from_A))
             resA_rem = apply_remove(
@@ -2356,7 +2354,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         if b_down:
             record_unresolved(b, feature, rem_from_B, hint="provider_down:remove", instance=b_cfg.get("_cw_provider_instance"))
             remove_unresolved_B = len(set(remB_keys))
-            emit("writes:skipped", dst=b, feature=feature, reason="provider_down", op="remove", count=len(rem_from_B))
+            emit("writes:skipped", dst=b, feature=feature, reason="provider_down", op="remove", count=len(rem_from_B), instance=dst_inst)
         else:
             emit("two:apply:remove:B:start", dst=b, feature=feature, count=len(rem_from_B))
             resB_rem = apply_remove(
@@ -2415,7 +2413,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     if upd_to_A and not cancelled:
         if a_down:
             record_unresolved(a, feature, upd_to_A, hint="provider_down:update", instance=a_cfg.get("_cw_provider_instance"))
-            emit("writes:skipped", dst=a, feature=feature, reason="provider_down", op="update", count=len(upd_to_A))
+            emit("writes:skipped", dst=a, feature=feature, reason="provider_down", op="update", count=len(upd_to_A), instance=src_inst)
             unresolved_new_A_total += len(upd_to_A)
         else:
             emit("two:apply:update:A:start", dst=a, feature=feature, count=len(upd_to_A))
@@ -2460,7 +2458,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     if upd_to_B and not cancelled:
         if b_down:
             record_unresolved(b, feature, upd_to_B, hint="provider_down:update", instance=b_cfg.get("_cw_provider_instance"))
-            emit("writes:skipped", dst=b, feature=feature, reason="provider_down", op="update", count=len(upd_to_B))
+            emit("writes:skipped", dst=b, feature=feature, reason="provider_down", op="update", count=len(upd_to_B), instance=dst_inst)
             unresolved_new_B_total += len(upd_to_B)
         else:
             emit("two:apply:update:B:start", dst=b, feature=feature, count=len(upd_to_B))
@@ -2505,7 +2503,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     if add_to_A and not cancelled:
         if a_down:
             record_unresolved(a, feature, add_to_A, hint="provider_down:add", instance=a_cfg.get("_cw_provider_instance"))
-            emit("writes:skipped", dst=a, feature=feature, reason="provider_down", op="add", count=len(add_to_A))
+            emit("writes:skipped", dst=a, feature=feature, reason="provider_down", op="add", count=len(add_to_A), instance=src_inst)
             unresolved_new_A_total += len(add_to_A)
         else:
             emit("two:apply:add:A:start", dst=a, feature=feature, count=len(add_to_A))
@@ -2648,7 +2646,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     if add_to_B and not cancelled:
         if b_down:
             record_unresolved(b, feature, add_to_B, hint="provider_down:add", instance=b_cfg.get("_cw_provider_instance"))
-            emit("writes:skipped", dst=b, feature=feature, reason="provider_down", op="add", count=len(add_to_B))
+            emit("writes:skipped", dst=b, feature=feature, reason="provider_down", op="add", count=len(add_to_B), instance=dst_inst)
             unresolved_new_B_total += len(add_to_B)
         else:
             emit("two:apply:add:B:start", dst=b, feature=feature, count=len(add_to_B))

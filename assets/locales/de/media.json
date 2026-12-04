@@ -1408,7 +1408,8 @@
       "plexLinked": "Plex-SSO verknüpft",
       "plexUnlinked": "Plex-SSO getrennt",
       "userAction": "Benutzeraktion",
-      "ratingUpdated": "Bewertung aktualisiert"
+      "ratingUpdated": "Bewertung aktualisiert",
+      "guardTriggered": "Schutz ausgelöst"
     },
     "status": {
       "completed": "Abgeschlossen",
@@ -1769,7 +1770,9 @@
       "cloudIncluded": "Einträge aus dem Cloud-Verlauf enthalten",
       "totalMerged": "Zusammengeführte Verlaufseinträge insgesamt",
       "source": "Quelle",
-      "runTime": "Laufzeit"
+      "runTime": "Laufzeit",
+      "guardSetting": "Einstellung",
+      "guardTitles": "Betroffene Titel"
     },
     "rawData": "Rohdaten",
     "fullPayload": "Vollständige Nutzdaten",

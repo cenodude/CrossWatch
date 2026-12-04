@@ -2420,6 +2420,33 @@
       "provider": "Anbieter",
       "stay": "Offene Prüfungen bleiben nach einer Stunde Inaktivität, bis sie geschlossen werden oder bis CrossWatch neu startet, verfügbar.",
       "unavailable": "Prüfungen nicht verfügbar"
+    },
+    "guards": {
+      "title": "Synchronisierungsschutz",
+      "introReview": "Eine Schutzeinstellung hat beim Planen Änderungen zurückgehalten. Diese Änderungen sind nicht in dieser Prüfung enthalten.",
+      "introReport": "Eine Schutzeinstellung hat in dieser Synchronisierung Änderungen zurückgehalten. Dafür wurde nichts geändert.",
+      "metric": "Ausgelöste Schutzregeln",
+      "pill_one": "{{count}} geschützt",
+      "pill_other": "{{count}} geschützt",
+      "pillTip": "Klicken, um diese Einträge in Events zu öffnen.",
+      "openEvents": "In Events öffnen",
+      "titlesMore_one": "Und {{count}} weiterer Titel",
+      "titlesMore_other": "Und {{count}} weitere Titel",
+      "route": "{{src}} nach {{dst}}",
+      "routeTwoWay": "{{src}} und {{dst}}",
+      "setting": {
+        "massDelete": "Einstellung: Massenlöschung erlauben.",
+        "dropGuard": "Einstellung: Drop guard."
+      },
+      "message": {
+        "massDelete_one": "Der Massenlöschschutz hat {{count}} Entfernung aus {{provider}} {{feature}} blockiert ({{route}}). Das Limit liegt bei {{limit}} von {{baseline}} Einträgen.",
+        "massDelete_other": "Der Massenlöschschutz hat {{count}} Entfernungen aus {{provider}} {{feature}} blockiert ({{route}}). Das Limit liegt bei {{limit}} von {{baseline}} Einträgen.",
+        "dropGuard": "Drop guard: Die Liste {{provider}} {{feature}} ist von {{prev}} auf {{cur}} Einträge geschrumpft ({{route}}). Die vorherige Liste wurde verwendet, daher wurde nichts entfernt.",
+        "sourceDown": "{{provider}} war nicht erreichbar, daher wurde {{feature}} übersprungen ({{route}}).",
+        "targetDown_one": "{{provider}} war nicht erreichbar, daher wurde {{count}} Änderung für {{feature}} für die nächste Synchronisierung aufbewahrt ({{route}}).",
+        "targetDown_other": "{{provider}} war nicht erreichbar, daher wurden {{count}} Änderungen für {{feature}} für die nächste Synchronisierung aufbewahrt ({{route}}).",
+        "unknown": "Eine Schutzeinstellung hat Änderungen zurückgehalten ({{route}})."
+      }
     }
   },
   "scrobbler": {
@@ -4650,7 +4677,10 @@
     },
     "mapping": {
       "loadFailed": "Zuordnung konnte nicht geladen werden."
-    }
+    },
+    "guardsTitle_one": "Eine Schutzregel hat in der letzten Synchronisierung Änderungen zurückgehalten",
+    "guardsTitle_other": "{{count}} Schutzregeln haben in der letzten Synchronisierung Änderungen zurückgehalten",
+    "guardsHint": "Aus der letzten Synchronisierung jedes Paars. Sie verschwinden nach einer Synchronisierung ohne ausgelöste Schutzregel."
   },
   "assistant": {
     "modal": {

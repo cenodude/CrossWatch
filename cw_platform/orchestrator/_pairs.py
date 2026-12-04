@@ -21,6 +21,7 @@ from ._pairs_utils import (
     supports_feature,
 )
 from ._pairs_metrics import ApiMetrics, persist_api_totals
+from ._guards import GuardCollector
 from ..provider_instances import (
     _config_key_for,
     build_pair_config_view,
@@ -510,6 +511,10 @@ def run_pairs(ctx) -> dict[str, Any]:
         except Exception:
             _event_rec = None
 
+    guards = GuardCollector(ctx.emit)
+    ctx.emit = guards.emit
+    emit = ctx.emit
+
     try:
         ttl_days = int(sync_cfg.get("tombstone_ttl_days", 30))
         if not preview:
@@ -762,6 +767,9 @@ def run_pairs(ctx) -> dict[str, Any]:
                             cancelled = True
                             break
 
+                        if errors_total == feature_errors_before and not (isinstance(res, Mapping) and res.get("ok") is False):
+                            emit("feature:completed", pair_id=str(pair.get("id") or ""), src=src, dst=dst, feature=feature)
+
                         if review is not None:
                             if errors_total > feature_errors_before or res.get("ok") is False:
                                 review.failed_features.add(feature)
@@ -802,7 +810,7 @@ def run_pairs(ctx) -> dict[str, Any]:
     if preview:
         ctx.emit = metrics._orig_emit
         return {"ok": not errors_total and not cancelled, "errors": errors_total,
-                "blocked": blocked_total, "cancelled": cancelled, "pairs": len(pairs)}
+                "blocked": blocked_total, "cancelled": cancelled, "pairs": len(pairs), **guards.summary()}
 
     if not cancelled and not replaying():
         _refresh_accounts_after_run(ctx, pairs)
@@ -853,6 +861,7 @@ def run_pairs(ctx) -> dict[str, Any]:
                     "unresolved": unresolved_total,
                     "blocked": blocked_total,
                     "errors": errors_total,
+                    "guarded": len(guards.records),
                 },
             }
         )
@@ -911,6 +920,7 @@ def run_pairs(ctx) -> dict[str, Any]:
         pairs=len(pairs),
         cancelled=cancelled,
         mode="v3",
+        guarded=len(guards.records),
     )
     if cancelled:
         emit("run:cancelled", pairs=len(pairs), added=added_total, removed=removed_total, updated=updated_total)
@@ -930,4 +940,5 @@ def run_pairs(ctx) -> dict[str, Any]:
         "errors": errors_total,
         "pairs": len(pairs),
         "cancelled": cancelled,
+        **guards.summary(),
     }

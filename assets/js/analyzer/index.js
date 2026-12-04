@@ -246,7 +246,7 @@ const Analyzer = {
       button.setAttribute("aria-expanded", String(button.getAttribute("aria-expanded") !== "true"));
     });
     let analysisController, systemController, pageController, detailController, searchTimer;
-    let pairs = [], problems = [], pending = [], system = [], exclusions = [], snapshotGaps = [];
+    let pairs = [], problems = [], pending = [], system = [], exclusions = [], snapshotGaps = [], guards = [];
     let PROFILE_LABELS = {}, activity = {}, status = {};
     let view = "missing", analysisState = "loading", systemState = "loading";
     let analysisError = "", systemError = "", checked = "", pageError = "";
@@ -378,6 +378,8 @@ const Analyzer = {
       const alerts = [];
       const gaps = groupSnapshotGaps(snapshotGaps);
       if (analysisState === "ready" && gaps.length) alerts.push(`<div class="an-notice" role="status">${icon("info")}<div><strong>${TH("analyzer.gapsTitle")}</strong><p>${TH("analyzer.gapsHint")}</p>${gaps.slice(0, 5).map(row => `<p class="an-route-note">${routeHTML(row)}<span>${gapNote(row)}</span></p>`).join("")}${gaps.length > 5 ? `<p>${TH("analyzer.moreGaps", {count: gaps.length - 5})}</p>` : ""}</div></div>`);
+      const SG = window.CW?.SyncGuards;
+      if (analysisState === "ready" && guards.length && SG) alerts.push(`<div class="an-notice an-warning" role="status">${icon("gpp_maybe")}<div><strong>${TH("analyzer.guardsTitle", {count: guards.length})}</strong><p>${TH("analyzer.guardsHint")}</p>${guards.map(g => `<p class="an-route-note"><span>${esc(rowPairName(g))}</span><span>${esc(SG.text(g))}${SG.setting(g) ? ` ${esc(SG.setting(g))}` : ""}</span></p>`).join("")}</div><button type="button" class="an-button" data-guard-events>${TH("sync.guards.openEvents")}</button></div>`);
       if (analysisState === "error") alerts.push(`<div class="an-notice an-error" role="alert">${icon("error")}<div><strong>${TH("analyzer.analysisFailed")}</strong><p>${esc(analysisError)}</p></div><button type="button" class="an-button" data-retry="analysis">${TH("analyzer.retry")}</button></div>`);
       if (systemState === "error") alerts.push(`<div class="an-notice an-error" role="alert">${icon("error")}<div><strong>${TH("analyzer.systemFailed")}</strong><p>${esc(systemError)} ${TH("analyzer.resultUnknown")}</p></div><button type="button" class="an-button" data-retry="system">${TH("analyzer.retry")}</button></div>`);
       if (errors || warnings) alerts.push(`<div class="an-notice ${errors ? "an-error" : "an-warning"}">${icon(errors ? "error" : "warning")}<div><strong>${TH(errors ? "analyzer.failuresAttention" : "analyzer.warningsAttention", {count: errors || warnings})}</strong><p>${errors && warnings ? `${TH("analyzer.alsoWarnings", {count: warnings})} ` : ""}${TH("analyzer.reviewDiagnostics")}</p></div><button type="button" class="an-button" data-open-system>${TH("analyzer.viewFindings")}</button></div>`);
@@ -594,6 +596,7 @@ const Analyzer = {
       pending = [];
       exclusions = [];
       snapshotGaps = [];
+      guards = [];
       missingIndex.clear();
       blockedIndex.clear();
       indexResultGroups();
@@ -623,6 +626,7 @@ const Analyzer = {
         pending = array(meta.attention?.rows).filter(row => row.unresolved).map(row => ({ ...row.item, ...row, key: row.key || array(row.keys)[0] }));
         exclusions = array(meta.pair_exclusions);
         snapshotGaps = array(meta.snapshot_gaps);
+        guards = array(meta.guards);
         missingIndex = new Map(problems.filter(p => p.type === "missing_peer").map(p => [identity(p), p]));
         blockedIndex = new Map(problems.filter(p => p.type === "blocked_manual").map(p => [identity(p), p]));
         indexResultGroups();
@@ -819,6 +823,7 @@ const Analyzer = {
       else if (button.hasAttribute("data-fix-numbering")) fixNumbering(currentRows[Number(button.dataset.fixNumbering)], Number(button.dataset.show), button);
       else if (button.dataset.view) changeView(button.dataset.view);
       else if (button.hasAttribute("data-open-system")) changeView("system");
+      else if (button.hasAttribute("data-guard-events")) window.openEvents?.({ domain: "sync", mode: "raw", eventType: "guard_triggered", visibility: "all" });
       else if (button.dataset.row != null) {
         listScroll = window.scrollY;
         detailIndex = Number(button.dataset.row);

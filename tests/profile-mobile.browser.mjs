@@ -942,6 +942,15 @@ for (const width of [390,1440,2250]) test(`Hub Overview keeps provider actions a
     await page.screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/hub-overview-${width}.png`,fullPage:true});
     await page.locator("#profile-activity").locator("..").screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/hub-activity-${width}.png`});
   }
+  const fan=page.locator('#profile-watchlist .cw-hub-feature-pick');
+  if(width>760) {
+    assert.equal(await fan.count(),3);
+    await fan.first().click();
+    assert.equal(await page.locator('#profile-watchlist .cw-hub-feature-copy h3').innerText(),'Movie 2');
+    assert.deepEqual(await fan.evaluateAll(nodes=>nodes.map(node=>node.title)),['Movie 1','Movie 3','Movie 4']);
+    assert.equal(await page.evaluate(()=>Object.keys(localStorage).filter(key=>key.endsWith('.feature.v2')).map(key=>localStorage.getItem(key)).join()),'movie:tmdb:2');
+    if(process.env.CW_PROFILE_SCREENSHOTS) await page.locator('#profile-watchlist').locator('..').screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/hub-feature-${width}.png`});
+  } else assert.equal(await fan.first().isVisible(),false);
   state.empty=true;
   await page.evaluate(()=>{localStorage.clear();sessionStorage.clear();});
   await page.reload();

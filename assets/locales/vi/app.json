@@ -462,7 +462,11 @@
       "ready": "Sẵn sàng đồng bộ",
       "upToDate": "Mọi thứ đã cập nhật",
       "nextStartsHere": "Lần đồng bộ tiếp theo bắt đầu từ đây.",
-      "preparing": "Đang chuẩn bị các dịch vụ đã kết nối."
+      "preparing": "Đang chuẩn bị các dịch vụ đã kết nối.",
+      "unresolved_one": "{{count}} chưa xử lý",
+      "unresolved_other": "{{count}} chưa xử lý",
+      "unresolvedTip_one": "{{count}} mục không thể ghi vào đích. Xem nhật ký đồng bộ để biết chi tiết.",
+      "unresolvedTip_other": "{{count}} mục không thể ghi vào đích. Xem nhật ký đồng bộ để biết chi tiết."
     },
     "banner": {
       "scheduler": "Lập lịch",
@@ -743,6 +747,7 @@
       "nextDays": "Những ngày tới",
       "upcoming30": "Các tập sắp phát sóng trong 30 ngày tới",
       "recentWatchlist": "Mới thêm vào danh sách xem",
+      "featureTitle": "Làm nổi bật {{title}}",
       "recentActivity": "Hoạt động gần đây",
       "noProgress": "Chưa có tiến độ gần đây.",
       "watchlistTitles": "Tựa trong danh sách xem",

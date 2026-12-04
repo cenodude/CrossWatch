@@ -1408,7 +1408,8 @@
       "plexLinked": "Plex SSO gekoppeld",
       "plexUnlinked": "Plex SSO ontkoppeld",
       "userAction": "Gebruikersactie",
-      "ratingUpdated": "Beoordeling bijgewerkt"
+      "ratingUpdated": "Beoordeling bijgewerkt",
+      "guardTriggered": "Beveiliging geactiveerd"
     },
     "status": {
       "completed": "Voltooid",
@@ -1769,7 +1770,9 @@
       "cloudIncluded": "Meegenomen items uit cloudgeschiedenis",
       "totalMerged": "Totaal samengevoegde geschiedenisitems",
       "source": "Bron",
-      "runTime": "Runtijd"
+      "runTime": "Runtijd",
+      "guardSetting": "Instelling",
+      "guardTitles": "Betrokken titels"
     },
     "rawData": "Ruwe gegevens",
     "fullPayload": "Volledige payload",
