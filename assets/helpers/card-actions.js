@@ -89,8 +89,13 @@
     menu.tabIndex = -1;
     if (mobile) menu.setAttribute("aria-modal", "true");
     menu.setAttribute("aria-label", anchor.getAttribute("aria-label") || T("common.cardActions.actions"));
-    const heading = mobile ? `<header class="cw-card-action-heading"><span class="cw-card-action-grip" aria-hidden="true"></span><h2>${esc(title)}</h2>${options.subtitle ? `<p>${esc(options.subtitle)}</p>` : ""}</header>` : "";
+    const heading = mobile ? `<header class="cw-card-action-heading"><span class="cw-card-action-grip" aria-hidden="true"></span><h2></h2>${options.subtitle ? "<p></p>" : ""}</header>` : "";
     menu.innerHTML = heading + `<div role="${mobile ? "menu" : "presentation"}" class="cw-card-action-items">` + entries.map((entry, index) => entry.section ? `<div class="cw-card-action-section" role="presentation">${entry.image ? `<img src="${esc(entry.image)}" alt="" aria-hidden="true">` : ""}<span>${esc(entry.section)}</span></div>` : `<button type="button" role="menuitem" data-card-command="${index}"${entry.attrs || ""}${entry.disabled ? " disabled" : ""}${entry.danger ? ' class="is-danger"' : ""}><span class="material-symbols-rounded" aria-hidden="true">${esc(entry.icon || "chevron_right")}</span><span>${esc(entry.label)}</span></button>`).join("") + "</div>";
+    if (mobile) {
+      menu.querySelector(".cw-card-action-heading h2").textContent = title;
+      const subtitle = menu.querySelector(".cw-card-action-heading p");
+      if (subtitle) subtitle.textContent = String(options.subtitle);
+    }
     let pendingAction = null, closed = false, historyPending = false;
     const marker = `card-actions-${Date.now()}-${Math.random()}`;
     const inert = [];
