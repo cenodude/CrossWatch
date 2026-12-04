@@ -101,6 +101,11 @@ def _mb(value: Any) -> str:
     return text[:-2] if text.endswith(".0") else text
 
 
+def _hub(tab: str, instance: Any = "", **params: str) -> str:
+    query = "&".join(f"{name}={quote(str(value), safe='')}" for name, value in (("tracker", instance), *params.items()) if value)
+    return f"/hub#{tab}{'?' + query if query else ''}"
+
+
 def _where(job: Mapping[str, Any]) -> str:
     inst = job.get("instance")
     return f" ({job.get('label') or inst})" if inst and inst != "default" else ""
@@ -213,7 +218,7 @@ def _storage_item(job: Mapping[str, Any]) -> dict[str, Any] | None:
     if not job.get("id"):
         return None
     where = _where(job)
-    base = {"id": f"storage:{job['id']}", "href": "/#tracker", "action": "Open tracker", "time": job.get("finished_at") or job.get("started_at")}
+    base = {"id": f"storage:{job['id']}", "href": _hub("overview", job.get("instance")), "action": "Open Hub", "time": job.get("finished_at") or job.get("started_at")}
     saved_bytes = _num(job.get("bytes_saved"))
     saved = f"{_mb(abs(saved_bytes))} MB {'more' if saved_bytes < 0 else 'less'} snapshot data"
     if job.get("state") == "completed":
@@ -245,7 +250,7 @@ def _check_item(job: Mapping[str, Any] | None) -> dict[str, Any] | None:
     busy = state == "running"
     attention = int(_num(job.get("attention")))
     where = _where(job)
-    title, detail, icon, href, action = "Metadata check", "", "fact_check", "/#tracker", "Open tracker"
+    title, detail, icon, href, action = "Metadata check", "", "fact_check", _hub("history", job.get("instance"), tool="cleanup"), "Open check"
     if busy:
         title += f" - running{where}"
         detail = f"{_count(job.get('done'))} of {_plural(job.get('total'), 'record', 'records')} checked."
@@ -255,14 +260,14 @@ def _check_item(job: Mapping[str, Any] | None) -> dict[str, Any] | None:
         detail = f"{_plural(attention, 'record needs', 'records need')} attention." if attention else "Every record matches TMDB."
         icon = "error_outline" if attention else "check_circle"
         if attention:
-            href, action = "/#tracker?attention=1", "Review"
+            action = "Review"
     elif state == "cancelled":
         title += f" - cancelled{where}"
         detail = "Stopped before the end. Results so far are kept."
         icon = "block"
     else:
         title += f" - stopped{where}"
-        detail = "CrossWatch restarted during the check. Run it again." if state == "interrupted" else _CHECK_ERRORS.get(_key(job.get("error")), "The check stopped. Run it again from the Tracker.")
+        detail = "CrossWatch restarted during the check. Run it again." if state == "interrupted" else _CHECK_ERRORS.get(_key(job.get("error")), "The check stopped. Run it again from the Hub.")
         icon = "error_outline"
     return {"id": job["id"], "revision": "running" if busy else f"{state}:{attention}", "title": title, "detail": detail, "icon": icon,
             "href": href, "action": action, "time": job.get("finished_at") or job.get("started_at"), "quiet": busy, "active": busy}
@@ -277,7 +282,7 @@ def _import_item(job: Mapping[str, Any] | None) -> dict[str, Any] | None:
         origin += f" ({job.get('source_instance_label') or source_inst})"
     inst = job.get("instance")
     into = f" into {job.get('label') or inst}" if inst and inst != "default" else ""
-    base = {"id": f"import:{job['id']}", "href": "/#tracker", "action": "Open tracker", "time": job.get("finished_at") or job.get("started_at")}
+    base = {"id": f"import:{job['id']}", "href": _hub("history", inst, tool="import"), "action": "Open import", "time": job.get("finished_at") or job.get("started_at")}
     state = job.get("state")
     if state == "running":
         if job.get("phase") == "writing" and job.get("total"):
@@ -295,7 +300,7 @@ def _import_item(job: Mapping[str, Any] | None) -> dict[str, Any] | None:
         return {**base, "revision": "cancelled", "icon": "block", "title": f"Import - stopped{into}",
                 "detail": f"{_plural(added, 'record was', 'records were')} added from {origin} before it stopped."}
     return {**base, "revision": state, "icon": "error_outline", "title": f"Import - did not finish{into}",
-            "detail": "CrossWatch restarted during the import. Run it again from the Tracker." if state == "interrupted" else "The import stopped with an error. See the sync log for details."}
+            "detail": "CrossWatch restarted during the import. Run it again from the Hub." if state == "interrupted" else "The import stopped with an error. See the sync log for details."}
 
 
 def _migration_item(move: Mapping[str, Any] | None) -> dict[str, Any] | None:
@@ -307,7 +312,7 @@ def _migration_item(move: Mapping[str, Any] | None) -> dict[str, Any] | None:
     def name(inst: Any) -> str:
         return f" {inst}" if inst and inst != "default" else ""
 
-    base = {"id": f"move:{move['id']}", "href": "/#tracker", "action": "Open tracker", "time": move.get("finished_at") or move.get("started_at")}
+    base = {"id": f"move:{move['id']}", "href": _hub("overview"), "action": "Open Hub", "time": move.get("finished_at") or move.get("started_at")}
     if move.get("state") == "running":
         many = f" · tracker {move.get('instance_index')} of {move.get('instance_count')}" if _num(move.get("instance_count") or 1) > 1 else ""
         size = f" ({_mb(move.get('bytes_done'))} of {_mb(move.get('bytes_total'))} MB)" if move.get("bytes_total") else ""
@@ -413,7 +418,7 @@ def review_item(row: Mapping[str, Any]) -> dict[str, Any]:
         "id": json.dumps([row["instance"], period], separators=(",", ":"), ensure_ascii=False),
         "revision": str(row.get("ready_revision") or period), "title": title, "detail": f"{row['label']} · {period[:4]}",
         "icon": "auto_awesome", "action": "View review",
-        "href": f"#tracker?instance={quote(str(row['instance']), safe='')}&{parameter}={quote(period, safe='')}",
+        "href": _hub("overview", row["instance"], **{parameter: period}),
         "time": row.get("ready_at"),
     }
 

@@ -51,8 +51,9 @@
     },
     "mobile": {
       "shortcutsTitle": "导航快捷方式",
-      "shortcutsHint": "{{fixed}}、更多和个人资料固定不变。请为此浏览器选择两个快捷方式。",
+      "shortcutsHint": "{{fixed}}、更多和个人资料固定不变。最多可为此浏览器添加两个快捷方式。",
       "shortcutLabel": "快捷方式 {{n}}",
+      "noShortcut": "无",
       "menu": "菜单",
       "label": "移动版导航",
       "home": "首页",
@@ -322,7 +323,6 @@
     },
     "pages": {
       "playlistsFailed": "播放列表加载失败。请刷新页面后再试一次。",
-      "trackerFailed": "追踪器加载失败。请刷新页面后再试一次。",
       "backupsFailed": "备份与还原加载失败。请刷新页面后再试一次。",
       "maintenanceLoading": "正在加载维护工具...",
       "maintenanceFailed": "维护工具加载失败。请刷新页面后再试一次。",
@@ -576,6 +576,19 @@
       "showingRange": "显示第 {{start}}–{{end}} 个，共 {{total}} 个",
       "filterOn": "依{{label}}筛选"
     },
+    "rows": {
+      "watched": "已看",
+      "scrobbled": "已播放记录上报",
+      "rated": "已评分",
+      "rating": "评分",
+      "on": "位于",
+      "progress": "播放进度",
+      "timeLeft": "剩余时间",
+      "showProgress_one": "已看 {{count}} 集 · 最近 {{episode}}",
+      "showProgress_other": "已看 {{count}} 集 · 最近 {{episode}}",
+      "episodesWatched_one": "已看 {{count}} 集",
+      "episodesWatched_other": "已看 {{count}} 集"
+    },
     "history": {
       "title": "观看记录",
       "search": "搜索已同步的观看记录...",
@@ -733,7 +746,11 @@
       "recentActivity": "最近活动",
       "noProgress": "尚无最近的播放进度。",
       "watchlistTitles": "待看清单作品",
-      "noWatchlist": "待看清单尚无项目。"
+      "noWatchlist": "待看清单尚无项目。",
+      "airedLeft_one": "还有 {{count}} 集已播出",
+      "airedLeft_other": "还有 {{count}} 集已播出",
+      "upNext": "接下来",
+      "watchedAgo": "{{time}}观看"
     },
     "collection": {
       "title": "收藏",
@@ -1051,7 +1068,6 @@
       "allResponding": "全部都有响应"
     },
     "filters": {
-      "title": "筛选与显示",
       "close": "关闭筛选",
       "removeNamed": "移除 {{name}} 筛选",
       "providersLoading": "服务加载中",
@@ -1458,7 +1474,6 @@
       "addHint": "账号、配对和选用的登录。",
       "unnamed": "未命名",
       "newProfile": "新的个人资料",
-      "loginOn": "登录",
       "sections": "个人资料区段",
       "steps": "步骤",
       "profileName": "个人资料名称",
@@ -1547,7 +1562,6 @@
         "linked": "已链接",
         "linkedTo": "已链接到 {{name}}",
         "viewAs": "以 {{name}} 身分查看",
-        "profiles": "个人资料",
         "deleteWithLogin": "删除个人资料和登录",
         "confirmDelete": "确认删除"
       }
@@ -1596,7 +1610,6 @@
       "pick": "选择一个标题，查看它保存在哪里",
       "accounts": "账号",
       "attention": "需要注意",
-      "missingCount": "缺少 {{count}}",
       "missingOn": "{{name}} 上缺少",
       "namesMore": "{{names}} 以及另外 {{count}} 个",
       "differences": "差异",
@@ -1627,7 +1640,19 @@
       "sortOldest": "最早优先",
       "sortLowestRated": "评分最低",
       "add": "添加",
-      "complete": "没有缺少"
+      "whereSaved": "保存位置"
+    },
+    "fixMatch": {
+      "saved_one": "已修正 {{count}} 条记录的匹配",
+      "saved_other": "已修正 {{count}} 条记录的匹配",
+      "notFound": "此账户没有该标题的记录。"
+    },
+    "accounts": {
+      "button": "选择账户",
+      "title": "显示的账户",
+      "intro": "选择 {{tab}} 包含哪些账户。同步和编辑器不受影响。",
+      "none": "还没有账户在这里有数据。",
+      "saved": "已保存。{{tab}} 现在显示所选账户。"
     }
   },
   "auth": {

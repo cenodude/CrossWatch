@@ -95,7 +95,7 @@ export const ACTIONS = {
   open_scrobbler: { label: T("assistant.modal.act.scrobbler"), icon: "sensors", run: () => goSettings("scrobbler") },
   open_scheduling: { label: T("assistant.modal.act.scheduling"), icon: "schedule", run: () => goSettings("scheduling") },
   open_backups: { label: T("assistant.modal.act.backups"), icon: "backup", run: () => window.showTab?.("backups") },
-  open_tracker: { label: T("assistant.modal.act.tracker"), icon: "fact_check", run: () => window.showTab?.("tracker") },
+  open_tracker: { label: T("assistant.modal.act.tracker"), icon: "fact_check", run: () => window.location.assign("/hub#overview") },
   open_playlists: { label: T("assistant.modal.act.playlists"), icon: "playlist_play", run: () => window.showTab?.("playlists") },
 };
 
@@ -440,7 +440,7 @@ function injectCss() {
   if (document.getElementById("cw-assistant-css")) return Promise.resolve();
   const link = document.createElement("link");
   const cssUrl = new URL("./styles.css", import.meta.url);
-  const version = new URL(import.meta.url).searchParams.get("v") || window.__CW_VERSION__;
+  const version = globalThis.window?.APP_VERSION || globalThis.window?.__CW_VERSION__ || new URL(import.meta.url).searchParams.get("v");
   if (version) cssUrl.searchParams.set("v", version);
   link.id = "cw-assistant-css";
   link.rel = "stylesheet";

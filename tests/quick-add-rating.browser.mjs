@@ -61,7 +61,7 @@ test("stars preview without saving, reset on exit, and submit the selected half 
   await page.locator('[data-rating="7.5"]').hover();
   assert.equal(await page.locator("[data-rating-value]").textContent(), "7.5/10");
   assert.equal(await page.locator(".cw-mw-star.is-lit").count(), 15);
-  await page.locator(".cw-mw-title").hover();
+  await page.locator(".cw-tool-titles h2").hover();
   assert.equal(await page.locator("[data-rating-value]").textContent(), "8/10");
   await page.locator('[data-rating="7.5"]').click();
   assert.equal(await page.locator('[data-rating="7.5"]').getAttribute("aria-pressed"), "true");
@@ -170,17 +170,25 @@ test("stars and suggestions fit the phone layout of the Hub", async t => {
   await page.locator(".cw-mw-flow[data-step=what]").waitFor();
 });
 
-test("the Next button keeps its colour on hover in every theme", async t => {
+test("the Next button stays a primary button on hover in every theme", async t => {
   const {page} = await fixture(t, [target("CROSSWATCH", half)]);
   const next = page.locator('[data-role="next"]');
   const colour = () => next.evaluate(node => getComputedStyle(node).backgroundColor);
+  const token = name => next.evaluate((node, value) => {
+    const probe = document.createElement("i");
+    probe.style.background = `var(${value})`;
+    node.parentElement.append(probe);
+    const result = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return result;
+  }, name);
   for (const theme of ["flat-dark", "flat-light"]) {
     await page.evaluate(value => document.documentElement.dataset.cwTheme = value, theme);
-    await page.locator(".cw-mw-title").hover();
+    await page.locator(".cw-tool-titles h2").hover();
     await page.waitForTimeout(250);
-    const rest = await colour();
+    assert.equal(await colour(), await token("--cw-page-primary-bg"), theme);
     await next.hover();
     await page.waitForTimeout(250);
-    assert.equal(await colour(), rest, theme);
+    assert.equal(await colour(), await token("--cw-page-primary-hover"), theme);
   }
 });

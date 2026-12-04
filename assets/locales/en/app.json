@@ -51,8 +51,9 @@
     },
     "mobile": {
       "shortcutsTitle": "Navigation shortcuts",
-      "shortcutsHint": "{{fixed}}, More and Profile stay fixed. Choose two shortcuts for this browser.",
+      "shortcutsHint": "{{fixed}}, More and Profile stay fixed. Add up to two shortcuts for this browser.",
       "shortcutLabel": "Shortcut {{n}}",
+      "noShortcut": "None",
       "menu": "Menu",
       "label": "Mobile navigation",
       "home": "Home",
@@ -322,7 +323,6 @@
     },
     "pages": {
       "playlistsFailed": "Playlists failed to load. Refresh the page and try again.",
-      "trackerFailed": "The tracker failed to load. Refresh the page and try again.",
       "backupsFailed": "Backup & Restore failed to load. Refresh the page and try again.",
       "maintenanceLoading": "Loading maintenance tools...",
       "maintenanceFailed": "Maintenance tools failed to load. Refresh the page and try again.",
@@ -576,6 +576,19 @@
       "showingRange": "Showing {{start}}–{{end}} of {{total}}",
       "filterOn": "Filter on {{label}}"
     },
+    "rows": {
+      "watched": "Watched",
+      "scrobbled": "Scrobbled",
+      "rated": "Rated",
+      "rating": "Rating",
+      "on": "On",
+      "progress": "Progress",
+      "timeLeft": "Time left",
+      "showProgress_one": "{{count}} episode watched · last {{episode}}",
+      "showProgress_other": "{{count}} episodes watched · last {{episode}}",
+      "episodesWatched_one": "{{count}} episode watched",
+      "episodesWatched_other": "{{count}} episodes watched"
+    },
     "history": {
       "title": "History",
       "search": "Search synced history...",
@@ -733,7 +746,11 @@
       "recentActivity": "Recent activity",
       "noProgress": "No recent progress yet.",
       "watchlistTitles": "Watchlist titles",
-      "noWatchlist": "No watchlist items yet."
+      "noWatchlist": "No watchlist items yet.",
+      "airedLeft_one": "{{count}} aired left",
+      "airedLeft_other": "{{count}} aired left",
+      "upNext": "Up next",
+      "watchedAgo": "Watched {{time}}"
     },
     "collection": {
       "title": "Collections",
@@ -1051,7 +1068,6 @@
       "allResponding": "All responding"
     },
     "filters": {
-      "title": "Filters and display",
       "close": "Close filters",
       "removeNamed": "Remove {{name}} filter",
       "providersLoading": "Providers loading",
@@ -1458,7 +1474,6 @@
       "addHint": "Accounts, pairs and an optional login.",
       "unnamed": "Unnamed",
       "newProfile": "New profile",
-      "loginOn": "Login",
       "sections": "Profile sections",
       "steps": "Steps",
       "profileName": "Profile name",
@@ -1547,7 +1562,6 @@
         "linked": "Linked",
         "linkedTo": "Linked to {{name}}",
         "viewAs": "View as {{name}}",
-        "profiles": "Profiles",
         "deleteWithLogin": "Delete profile and login",
         "confirmDelete": "Confirm delete"
       }
@@ -1596,7 +1610,6 @@
       "pick": "Select a title to see where it is saved",
       "accounts": "Accounts",
       "attention": "Needs attention",
-      "missingCount": "{{count}} missing",
       "missingOn": "Missing on {{name}}",
       "namesMore": "{{names}} and {{count}} more",
       "differences": "Differences",
@@ -1627,7 +1640,19 @@
       "sortOldest": "Oldest first",
       "sortLowestRated": "Lowest rated",
       "add": "Add",
-      "complete": "Nothing missing"
+      "whereSaved": "Where it's saved"
+    },
+    "fixMatch": {
+      "saved_one": "Fixed the match on {{count}} record",
+      "saved_other": "Fixed the match on {{count}} records",
+      "notFound": "This account has no record of this title."
+    },
+    "accounts": {
+      "button": "Choose accounts",
+      "title": "Accounts shown",
+      "intro": "Choose which accounts {{tab}} includes. Sync and the Editor are not affected.",
+      "none": "No account has data here yet.",
+      "saved": "Saved. {{tab}} now shows the chosen accounts."
     }
   },
   "auth": {

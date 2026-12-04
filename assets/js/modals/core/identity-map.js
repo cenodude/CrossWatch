@@ -5,6 +5,7 @@
 const I18N = () => globalThis.window?.CW?.I18n || globalThis.window?.__cwI18n;
 const T = (key, vars) => I18N()?.t?.(key, vars) ?? key;
 const TH = (key, vars) => I18N()?.html?.(key, vars) ?? key;
+const TR = (key, vars) => I18N()?.rich?.(key, vars) ?? key;
 const IDENTITY_PROVIDERS = new Set(["plex", "emby", "jellyfin", "silo", "tofa"]);
 const NAMES = { plex: "Plex", emby: "Emby", jellyfin: "Jellyfin", silo: "Silo", tofa: "Tofa" };
 
@@ -14,7 +15,7 @@ function ensureStyles() {
   const id = "cw-identity-map-css";
   if (document.getElementById(id)) return stylesReady || Promise.resolve();
   const cssUrl = new URL("./identity-map.css", import.meta.url);
-  const version = new URL(import.meta.url).searchParams.get("v") || window.__CW_VERSION__;
+  const version = globalThis.window?.APP_VERSION || globalThis.window?.__CW_VERSION__ || new URL(import.meta.url).searchParams.get("v");
   if (version) cssUrl.searchParams.set("v", version);
   const link = document.createElement("link");
   link.id = id;
@@ -146,8 +147,7 @@ export function createIdentityMap(host, opts = {}) {
     const missing = [];
     if (!state.src.length) missing.push(state.source);
     if (!state.dst.length) missing.push(state.target);
-    const names = missing.map((p) => `<strong>${esc(providerName(p))}</strong>`).join(` ${TH("pairs.identities.and")} `);
-    return `<div class="cw-idm-empty"><span class="material-symbols-rounded" aria-hidden="true">person_search</span><div><strong>${TH("pairs.identities.noneOn", {names: missing.map((p) => providerName(p)).join(` ${T("pairs.identities.or")} `)})}</strong><p>${TH("pairs.identities.openConnections1")} ${names}${TH("pairs.identities.openConnections2")} <strong>${TH("pairs.identities.title")}</strong>. ${TH("pairs.identities.openConnections3")}</p></div></div>`;
+    return `<div class="cw-idm-empty"><span class="material-symbols-rounded" aria-hidden="true">person_search</span><div><strong>${TH("pairs.identities.noneOn", {names: missing.map((p) => providerName(p)).join(` ${T("pairs.identities.or")} `)})}</strong><p>${TR("pairs.identities.openConnections", {providers: missing.map((p) => providerName(p)).join(` ${T("pairs.identities.and")} `), section: T("pairs.identities.title")})}</p></div></div>`;
   }
 
   function bodyHTML() {

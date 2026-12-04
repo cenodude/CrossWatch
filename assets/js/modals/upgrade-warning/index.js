@@ -7,7 +7,7 @@ const TH = (key, vars) => I18N()?.html?.(key, vars) ?? key;
 const TR = (key, vars) => I18N()?.rich?.(key, vars) ?? key;
 const NOTES_ENDPOINT = "/api/version/release-notes";
 const _cwV = (() => {
-  try { return new URL(import.meta.url).searchParams.get("v") || window.__CW_VERSION__ || Date.now(); }
+  try { return globalThis.window?.APP_VERSION || globalThis.window?.__CW_VERSION__ || new URL(import.meta.url).searchParams.get("v") || Date.now(); }
   catch { return window.__CW_VERSION__ || Date.now(); }
 })();
 

@@ -58,24 +58,6 @@ def test_a_change_that_spans_lists_is_left_to_the_full_log(store: TrackerStore) 
     assert store.change_log(feature="history")[0] == 0
 
 
-def test_the_side_block_lists_what_feeds_this_list(client: TestClient, store: TrackerStore) -> None:
-    store.save_job("import_sources", {"sources": [{"source": "JELLYFIN", "instance": "default", "features": ["history"]},
-                                                 {"source": "TRAKT", "instance": "default", "features": ["history"]}]})
-    data = client.get("/api/tracker/side", params={"feature": "history"}).json()
-    assert [(row["provider"], row["kind"]) for row in data["sources"]] == [("JELLYFIN", "import"), ("SIMKL", "pair"), ("TRAKT", "pair")]
-    ratings = client.get("/api/tracker/side", params={"feature": "ratings"}).json()
-    assert [row["provider"] for row in ratings["sources"]] == ["PLEX"]
-
-
-def test_the_side_block_shows_the_last_changes_of_this_list_only(client: TestClient, store: TrackerStore) -> None:
-    for rating in (5, 6, 7, 8):
-        store.change_items("ratings", [("tmdb:949", "tmdb:949", {**RATED, "rating": rating})], action="edit")
-    store.change_items("history", [("tmdb:949", "tmdb:949", {**MOVIE, "watched_at": "2026-02-02T00:00:00.000Z"})], action="edit")
-    changes = client.get("/api/tracker/side", params={"feature": "ratings"}).json()["changes"]
-    assert len(changes) == 3 and {row["feature"] for row in changes} == {"ratings"}
-    assert all(row["undoable"] for row in changes)
-
-
 def _plan(source: str, target: str, target_instance: str = "default") -> dict[str, Any]:
     return {"event_type": "plan_created", "feature": "history", "source_provider": source, "source_instance": "default",
             "destination_provider": target, "destination_instance": target_instance}

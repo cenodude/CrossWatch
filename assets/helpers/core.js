@@ -78,7 +78,7 @@
   const statusCacheKey = () => `${STATUS_CACHE_KEY}.${String(window.CW?.OverviewProfile?.id || "").trim() || "all"}`;
   const DETAILS_MAX_LINES = 300;
   const authSetupPending = () => window.cwIsAuthSetupPending?.() === true;
-  const ROUTE_TABS = new Set(["main", "snapshots", "capture_compare", "playlists", "tracker", "editor", "analyzer", "events", "logs", "import_export", "interactive_sync", "maintenance", "backups", "settings"]);
+  const ROUTE_TABS = new Set(["main", "snapshots", "capture_compare", "playlists", "editor", "analyzer", "events", "logs", "import_export", "interactive_sync", "maintenance", "backups", "settings"]);
   const SETTINGS_PANES = new Set(["overview", "providers", "sync", "scrobbler", "scheduling", "app", "maintenance"]);
   let routeSyncing = false;
 
@@ -104,7 +104,6 @@
     const perms = auth?.permissions || {};
     if (normalized === "main") return perms.dashboard !== false;
     if (normalized === "settings") return perms.write === true && !!document.getElementById("page-settings");
-    if (normalized === "tracker") return perms.write === true && !!document.getElementById("page-tracker");
     if (["snapshots", "capture_compare", "playlists", "editor", "analyzer", "events", "logs", "import_export", "interactive_sync"].includes(normalized)) return perms.write === true;
     return false;
   }
@@ -127,6 +126,21 @@
     return SETTINGS_PANES.has(pane) ? pane : "overview";
   }
 
+  function trackerHubUrl(hash = window.location?.hash) {
+    const raw = String(hash || "").replace(/^#\/?/, "");
+    if (routeSegment(raw.split("?")[0].split("/")[0]) !== "tracker") return "";
+    const query = new URLSearchParams(raw.includes("?") ? raw.slice(raw.indexOf("?") + 1) : "");
+    const views = { overview: "overview", history: "history", shows: "history", movies: "history", watched: "history", watchlist: "watchlist", ratings: "ratings", progress: "playback", collection: "collection" };
+    const out = new URLSearchParams();
+    if (query.get("instance")) out.set("tracker", query.get("instance"));
+    if (query.get("attention") === "1") out.set("tool", "cleanup");
+    for (const name of ["month", "year"]) if (query.get(name)) out.set(name, query.get(name));
+    const tab = out.has("tool") ? "history" : views[query.get("view")] || "overview";
+    return `/hub#${tab}${out.toString() ? `?${out}` : ""}`;
+  }
+
+  if (window.location?.pathname === "/" && trackerHubUrl()) window.location.replace(trackerHubUrl());
+
   function readRouteHash() {
     const raw = String(window.location?.hash || "").replace(/^#\/?/, "");
     if (!raw) return { tab: "main", pane: "overview" };
@@ -148,7 +162,6 @@
     if (tab === "capture_compare") return "#capture_compare" + (window.location.hash.startsWith("#capture_compare?") ? window.location.hash.slice(window.location.hash.indexOf("?")) : "");
     if (tab === "events") return "#events" + (window.location.hash.startsWith("#events?") ? window.location.hash.slice(window.location.hash.indexOf("?")) : "");
     if (tab === "maintenance") return "#maintenance" + (window.location.hash.startsWith("#maintenance?") ? window.location.hash.slice(window.location.hash.indexOf("?")) : "");
-    if (tab === "tracker") return "#tracker" + (window.location.hash.startsWith("#tracker?") ? window.location.hash.slice(window.location.hash.indexOf("?")) : "");
     if (tab === "main") return "";
     if (tab === "settings") {
       const settingsPane = normalizeSettingsPane(pane || window.__cwSettingsPane || "overview");
@@ -961,7 +974,7 @@
   }
 
   function setTabHeaderState(tab) {
-    ["main", "snapshots", "capture_compare", "playlists", "tracker", "editor", "analyzer", "events", "logs", "import_export", "maintenance", "backups", "settings"].forEach((name) => {
+    ["main", "snapshots", "capture_compare", "playlists", "editor", "analyzer", "events", "logs", "import_export", "maintenance", "backups", "settings"].forEach((name) => {
       byId(`tab-${name}`)?.classList.toggle("active", name === tab || (name === "snapshots" && tab === "capture_compare"));
     });
     byId("tab-tools")?.classList.toggle("active", ["events", "logs", "editor", "analyzer", "import_export", "maintenance", "backups"].includes(tab));
@@ -975,7 +988,6 @@
     byId("page-snapshots")?.classList.toggle("hidden", tab !== "snapshots");
     byId("page-capture_compare")?.classList.toggle("hidden", tab !== "capture_compare");
     byId("page-playlists")?.classList.toggle("hidden", tab !== "playlists");
-    byId("page-tracker")?.classList.toggle("hidden", tab !== "tracker");
     byId("page-editor")?.classList.toggle("hidden", tab !== "editor");
     byId("page-analyzer")?.classList.toggle("hidden", tab !== "analyzer");
     byId("page-maintenance")?.classList.toggle("hidden", tab !== "maintenance");
@@ -1019,6 +1031,7 @@
   }
 
   async function showTab(name) {
+    if (routeSegment(name) === "tracker") return void window.location.assign(trackerHubUrl("#tracker"));
     let tab = allowedRouteTab(name);
     const auth = window.CW?.AuthState?.read?.();
     const managed = auth ? auth.isManaged : document.documentElement.dataset.cwRole === "user";
@@ -1026,14 +1039,12 @@
       const perms = auth?.permissions || {};
       const dashboardAllowed = perms.dashboard !== false;
       const writeAllowed = perms.write === true;
-      if (!(tab === "main" && dashboardAllowed) && !(["snapshots", "capture_compare", "playlists", "editor", "analyzer", "events", "logs", "import_export"].includes(tab) && writeAllowed) && !(["settings", "tracker"].includes(tab) && writeAllowed && byId(`page-${tab}`))) tab = allowedRouteTab(tab);
+      if (!(tab === "main" && dashboardAllowed) && !(["snapshots", "capture_compare", "playlists", "editor", "analyzer", "events", "logs", "import_export"].includes(tab) && writeAllowed) && !(tab === "settings" && writeAllowed && byId(`page-${tab}`))) tab = allowedRouteTab(tab);
     }
     if (state.currentTab !== tab && window.CW?.MobileUI?.mobile()) await window.CW.MobileUI.beforeNavigate();
     writeRouteHash(tab);
 
     if (state.currentTab === tab && !(tab === "editor" && byId("page-editor")?.querySelector("[data-editor-load-error]"))) {
-      if (tab === "tracker" && window.location.hash.startsWith("#tracker?")) await window.TrackerPage?.mount?.(byId("page-tracker"));
-      else if (tab === "tracker") await window.TrackerPage?.resume?.();
       if (tab === "interactive_sync") window.InteractiveSync?.refresh?.();
       if (tab === "backups") await window.BackupsPage?.mount?.(byId("page-backups"));
       if (tab === "maintenance") await window.MaintenancePage?.mount?.(byId("page-maintenance"));
@@ -1104,21 +1115,6 @@
         }
       }
       if (!isCurrentNavigation()) return;
-      return;
-    }
-
-    if (tab === "tracker") {
-      try {
-        await ensurePageModule("tracker", "/assets/js/tracker.js", "TrackerPage");
-        if (!isCurrentNavigation()) return;
-        await window.TrackerPage?.mount?.(byId("page-tracker"));
-      } catch (e) {
-        console.warn("Tracker load failed:", e);
-        const root = byId("page-tracker");
-        if (root && !root.children.length) {
-          root.innerHTML = '<div class="cw-page-load-error">' + TH("dashboard.pages.trackerFailed") + '</div>';
-        }
-      }
       return;
     }
 
@@ -1244,7 +1240,7 @@
         root.innerHTML = `<div class="cw-root cw-editor-skeleton">
           <div class="cw-topline cw-page-hero cw-page-hero-editor" data-hero-icon="edit_note">
             <div class="cw-head-copy cw-page-hero-copy"><div class="cw-page-hero-kicker">${TH("navigation.pages.editorKicker")}</div><div class="cw-title-row"><div><div class="cw-title cw-page-hero-title">${TH("navigation.pages.editor")}</div><div class="cw-sub cw-page-hero-sub">${TH("library.editor.heroSub")}</div></div></div></div>
-            <div class="cw-editor-hero-summary cw-page-hero-actions"><div class="cw-editor-hero-seg"><strong role="status">${TH("library.editor.loading")}</strong><span>${TH("common.status.pleaseWait")}</span></div></div>
+            <div class="cw-hub-summary cw-page-hero-actions"><div class="cw-hub-summary-metrics"><div class="cw-hub-records-stat"><strong role="status">${TH("library.editor.loading")}</strong><span>${TH("common.status.pleaseWait")}</span></div></div></div>
           </div>
           <div class="cw-wrap" aria-hidden="true"><div class="cw-main">
             <div class="cw-controls cw-page-toolbar"><span class="cw-skeleton-bar cw-skeleton-search"></span><span class="cw-skeleton-bar cw-skeleton-action"></span><span class="cw-skeleton-bar cw-skeleton-action"></span></div>
@@ -1295,6 +1291,8 @@
   }
 
   window.addEventListener("hashchange", () => {
+    const hub = trackerHubUrl();
+    if (hub) return void window.location.replace(hub);
     const route = readRouteHash();
     const tab = allowedRouteTab(route.tab);
     routeSyncing = true;

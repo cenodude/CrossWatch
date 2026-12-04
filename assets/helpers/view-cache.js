@@ -37,8 +37,7 @@
   const paths = new Set([
     "/api/profile/collection", "/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist", "/api/profile/airing",
     "/api/insights", "/api/dashboard/widgets", "/api/state/wall",
-    "/api/tracker/summary", "/api/tracker/items", "/api/tracker/history/titles", "/api/tracker/months",
-    "/api/tracker/shows", "/api/tracker/overview", "/api/tracker/overview/shows", "/api/tracker/notes", "/api/tracker/stats",
+    "/api/tracker/summary", "/api/tracker/items", "/api/tracker/overview",
   ]);
   const supported = url => {
     const parsed = new URL(url, location.origin);

@@ -1997,8 +1997,7 @@
       "inProgressNoTotal": "Läuft; Summe noch nicht verfügbar",
       "origin": {
         "sync": "Synchronisierung",
-        "playlists": "Playlists",
-        "tracker": "Tracker"
+        "playlists": "Playlists"
       },
       "op": {
         "add": "Hinzufügen",
@@ -2309,7 +2308,6 @@
       "season": "Staffel",
       "part": "Teil",
       "advancedIds": "Erweitert · Manuelle IDs",
-      "kicker": "ZUORDNUNG",
       "close": "Schließen",
       "recoverIntro": "Wähle den richtigen Titel und prüfe deine Änderungen.",
       "fixIntro": "Finde den richtigen Titel, prüfe das Ergebnis und speichere dann.",
@@ -4700,7 +4698,7 @@
         "scrobbler": "Scrobbler öffnen",
         "scheduling": "Zeitplan öffnen",
         "backups": "Backup & Wiederherstellung öffnen",
-        "tracker": "Tracker öffnen",
+        "tracker": "Hub öffnen",
         "playlists": "Playlists öffnen"
       },
       "st": {
@@ -5176,9 +5174,7 @@
       "and": "und",
       "or": "oder",
       "noneOn": "Noch keine Identitäten auf {{names}}.",
-      "openConnections1": "Öffne «Verbindungen», wähle",
-      "openConnections2": " und wähle die Personen unter",
-      "openConnections3": "Komm dann hierher zurück, um sie zu verknüpfen.",
+      "openConnections": "Öffne «Verbindungen», wähle [[b]]{{providers}}[[/b]] und wähle die Personen unter [[b]]{{section}}[[/b]]. Komm dann hierher zurück, um sie zu verknüpfen.",
       "loading": "Identitäten werden geladen…",
       "syncing_one": "{{mapped}} von {{count}} Person wird abgeglichen",
       "syncing_other": "{{mapped}} von {{count}} Personen werden abgeglichen",

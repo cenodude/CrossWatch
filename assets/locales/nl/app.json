@@ -51,8 +51,9 @@
     },
     "mobile": {
       "shortcutsTitle": "Navigatiesnelkoppelingen",
-      "shortcutsHint": "{{fixed}}, Meer en Profiel blijven vast. Kies twee snelkoppelingen voor deze browser.",
+      "shortcutsHint": "{{fixed}}, Meer en Profiel blijven vast. Voeg maximaal twee snelkoppelingen toe voor deze browser.",
       "shortcutLabel": "Snelkoppeling {{n}}",
+      "noShortcut": "Geen",
       "menu": "Menu",
       "label": "Mobiele navigatie",
       "home": "Start",
@@ -322,7 +323,6 @@
     },
     "pages": {
       "playlistsFailed": "Afspeellijsten konden niet worden geladen. Vernieuw de pagina en probeer het opnieuw.",
-      "trackerFailed": "De tracker kon niet worden geladen. Vernieuw de pagina en probeer het opnieuw.",
       "backupsFailed": "Back-up en herstel kon niet worden geladen. Vernieuw de pagina en probeer het opnieuw.",
       "maintenanceLoading": "Onderhoudshulpmiddelen laden...",
       "maintenanceFailed": "Onderhoudshulpmiddelen konden niet worden geladen. Vernieuw de pagina en probeer het opnieuw.",
@@ -576,6 +576,19 @@
       "showingRange": "{{start}}–{{end}} van {{total}}",
       "filterOn": "Filteren op {{label}}"
     },
+    "rows": {
+      "watched": "Bekeken",
+      "scrobbled": "Gescrobbeld",
+      "rated": "Beoordeeld",
+      "rating": "Beoordeling",
+      "on": "Op",
+      "progress": "Voortgang",
+      "timeLeft": "Resterend",
+      "showProgress_one": "{{count}} aflevering bekeken · laatst {{episode}}",
+      "showProgress_other": "{{count}} afleveringen bekeken · laatst {{episode}}",
+      "episodesWatched_one": "{{count}} aflevering bekeken",
+      "episodesWatched_other": "{{count}} afleveringen bekeken"
+    },
     "history": {
       "title": "Geschiedenis",
       "search": "Gesynchroniseerde geschiedenis doorzoeken...",
@@ -733,7 +746,11 @@
       "recentActivity": "Recente activiteit",
       "noProgress": "Nog geen recente voortgang.",
       "watchlistTitles": "Titels op watchlist",
-      "noWatchlist": "Nog geen items op de watchlist."
+      "noWatchlist": "Nog geen items op de watchlist.",
+      "airedLeft_one": "nog {{count}} uitgezonden",
+      "airedLeft_other": "nog {{count}} uitgezonden",
+      "upNext": "Volgende",
+      "watchedAgo": "Gekeken {{time}}"
     },
     "collection": {
       "title": "Collecties",
@@ -1051,7 +1068,6 @@
       "allResponding": "Alle reageren"
     },
     "filters": {
-      "title": "Filters en weergave",
       "close": "Filters sluiten",
       "removeNamed": "Filter {{name}} verwijderen",
       "providersLoading": "Diensten laden",
@@ -1458,7 +1474,6 @@
       "addHint": "Accounts, paren en een optionele login.",
       "unnamed": "Zonder naam",
       "newProfile": "Nieuw profiel",
-      "loginOn": "Login",
       "sections": "Profielonderdelen",
       "steps": "Stappen",
       "profileName": "Profielnaam",
@@ -1547,7 +1562,6 @@
         "linked": "Gekoppeld",
         "linkedTo": "Gekoppeld aan {{name}}",
         "viewAs": "Bekijken als {{name}}",
-        "profiles": "Profielen",
         "deleteWithLogin": "Profiel en login verwijderen",
         "confirmDelete": "Verwijderen bevestigen"
       }
@@ -1596,7 +1610,6 @@
       "pick": "Selecteer een titel om te zien waar die is opgeslagen",
       "accounts": "Accounts",
       "attention": "Aandacht nodig",
-      "missingCount": "{{count}} ontbreken",
       "missingOn": "Ontbreekt op {{name}}",
       "namesMore": "{{names}} en nog {{count}}",
       "differences": "Verschillen",
@@ -1627,7 +1640,19 @@
       "sortOldest": "Oudste eerst",
       "sortLowestRated": "Laagst beoordeeld",
       "add": "Toevoegen",
-      "complete": "Niets ontbreekt"
+      "whereSaved": "Waar het staat"
+    },
+    "fixMatch": {
+      "saved_one": "Match gecorrigeerd op {{count}} record",
+      "saved_other": "Match gecorrigeerd op {{count}} records",
+      "notFound": "Dit account heeft geen record van deze titel."
+    },
+    "accounts": {
+      "button": "Accounts kiezen",
+      "title": "Getoonde accounts",
+      "intro": "Kies welke accounts {{tab}} meeneemt. Sync en de Editor veranderen niet.",
+      "none": "Nog geen account heeft hier gegevens.",
+      "saved": "Opgeslagen. {{tab}} toont nu de gekozen accounts."
     }
   },
   "auth": {

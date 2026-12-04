@@ -51,8 +51,9 @@
     },
     "mobile": {
       "shortcutsTitle": "導覽捷徑",
-      "shortcutsHint": "{{fixed}}、更多和個人檔案固定不變。請為此瀏覽器選擇兩個捷徑。",
+      "shortcutsHint": "{{fixed}}、更多和個人檔案固定不變。最多可為此瀏覽器新增兩個捷徑。",
       "shortcutLabel": "捷徑 {{n}}",
+      "noShortcut": "無",
       "menu": "選單",
       "label": "行動版導覽",
       "home": "首頁",
@@ -322,7 +323,6 @@
     },
     "pages": {
       "playlistsFailed": "播放清單載入失敗。請重新整理頁面後再試一次。",
-      "trackerFailed": "追蹤器載入失敗。請重新整理頁面後再試一次。",
       "backupsFailed": "備份與還原載入失敗。請重新整理頁面後再試一次。",
       "maintenanceLoading": "正在載入維護工具...",
       "maintenanceFailed": "維護工具載入失敗。請重新整理頁面後再試一次。",
@@ -576,6 +576,19 @@
       "showingRange": "顯示第 {{start}}–{{end}} 個，共 {{total}} 個",
       "filterOn": "依{{label}}篩選"
     },
+    "rows": {
+      "watched": "已看",
+      "scrobbled": "已播放紀錄回報",
+      "rated": "已評分",
+      "rating": "評分",
+      "on": "位於",
+      "progress": "播放進度",
+      "timeLeft": "剩餘時間",
+      "showProgress_one": "已看 {{count}} 集 · 最近 {{episode}}",
+      "showProgress_other": "已看 {{count}} 集 · 最近 {{episode}}",
+      "episodesWatched_one": "已看 {{count}} 集",
+      "episodesWatched_other": "已看 {{count}} 集"
+    },
     "history": {
       "title": "觀看紀錄",
       "search": "搜尋已同步的觀看紀錄...",
@@ -733,7 +746,11 @@
       "recentActivity": "最近活動",
       "noProgress": "尚無最近的播放進度。",
       "watchlistTitles": "待看清單作品",
-      "noWatchlist": "待看清單尚無項目。"
+      "noWatchlist": "待看清單尚無項目。",
+      "airedLeft_one": "還有 {{count}} 集已播出",
+      "airedLeft_other": "還有 {{count}} 集已播出",
+      "upNext": "接下來",
+      "watchedAgo": "{{time}}觀看"
     },
     "collection": {
       "title": "收藏",
@@ -1051,7 +1068,6 @@
       "allResponding": "全部都有回應"
     },
     "filters": {
-      "title": "篩選與顯示",
       "close": "關閉篩選",
       "removeNamed": "移除 {{name}} 篩選",
       "providersLoading": "服務載入中",
@@ -1458,7 +1474,6 @@
       "addHint": "帳號、配對和選用的登入。",
       "unnamed": "未命名",
       "newProfile": "新的個人檔案",
-      "loginOn": "登入",
       "sections": "個人檔案區段",
       "steps": "步驟",
       "profileName": "個人檔案名稱",
@@ -1547,7 +1562,6 @@
         "linked": "已連結",
         "linkedTo": "已連結到 {{name}}",
         "viewAs": "以 {{name}} 身分檢視",
-        "profiles": "個人檔案",
         "deleteWithLogin": "刪除個人檔案和登入",
         "confirmDelete": "確認刪除"
       }
@@ -1596,7 +1610,6 @@
       "pick": "選擇一個標題，查看它儲存在哪裡",
       "accounts": "帳號",
       "attention": "需要注意",
-      "missingCount": "缺少 {{count}}",
       "missingOn": "{{name}} 上缺少",
       "namesMore": "{{names}} 以及另外 {{count}} 個",
       "differences": "差異",
@@ -1627,7 +1640,19 @@
       "sortOldest": "最早優先",
       "sortLowestRated": "評分最低",
       "add": "新增",
-      "complete": "沒有缺少"
+      "whereSaved": "儲存位置"
+    },
+    "fixMatch": {
+      "saved_one": "已修正 {{count}} 筆紀錄的配對",
+      "saved_other": "已修正 {{count}} 筆紀錄的配對",
+      "notFound": "此帳戶沒有該標題的紀錄。"
+    },
+    "accounts": {
+      "button": "選擇帳戶",
+      "title": "顯示的帳戶",
+      "intro": "選擇 {{tab}} 包含哪些帳戶。同步和編輯器不受影響。",
+      "none": "還沒有帳戶在這裡有資料。",
+      "saved": "已儲存。{{tab}} 現在顯示所選帳戶。"
     }
   },
   "auth": {

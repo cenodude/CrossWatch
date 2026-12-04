@@ -94,14 +94,15 @@ test("origin popovers track their row when the Editor scrolls", async () => {
 });
 
 test("popover shows the chain from source title to anime entry", async () => {
-  const {pop, titled, actions, requests} = await openOrigin({
+  const {pop, requests} = await openOrigin({
     title:"Dragon Ball Z", mode:"anime", mapping_ready:true, anime:[{namespace:"anilist", id:"813", via:"direct", episodes:[]}],
     pairs:[{pair_id:"p1"}], links:[], links_total:0, sources_total:1,
     sources:[{pair_label:"Trakt → AniList", provider:"TRAKT", instance:"default", title:"Dragon Ball Z", year:1989,
       via:"mapping", link:{namespace:"tmdb", id:"12971", kind:"show", season:1}, season:1, count:39,
       first_episode:1, last_episode:39, anime:{namespace:"anilist", id:"813"}}],
   });
-  assert.equal(titled, "Where does this come from?");
+  assert.match(pop.textContent, /Where does this come from\?/);
+  assert.match(pop.textContent, /ANILIST · Default instance|AniList · Default instance/);
   assert.equal(requests[0].url, "/api/editor/origin");
   assert.deepEqual({...requests[0].body, original:undefined},
     {provider:"ANILIST", instance:"default", feature:"watchlist", key:"", pair_id:"", original:undefined});
@@ -111,7 +112,10 @@ test("popover shows the chain from source title to anime entry", async () => {
   assert.match(text, /TMDB 12971 S1 · E1-39 · 39 episodes/);
   assert.match(text, /Anime ID Mapping/);
   assert.match(text, /AniList #813/);
-  assert.deepEqual([...actions].map(a => a.label), ["Custom anime mappings", "Close"]);
+  const buttons = [];
+  const walk = node => { if (/(^| )cw-btn( |$)/.test(node.className || "")) buttons.push(node.textContent); (node.children || []).forEach(walk); };
+  walk(pop);
+  assert.deepEqual(buttons, ["Custom anime mappings"]);
 });
 
 test("popover explains when no source maps to the entry", async () => {
@@ -181,7 +185,10 @@ test("popover shows saved fixes on sources and on the row itself", async () => {
   assert.match(text, /TMDB 222 \(movie\)/);
   assert.match(text, /Same IDs/);
   assert.doesNotMatch(text, /AniList/);
-  assert.deepEqual([...actions].map(a => a.label), ["Edit mapping", "Close"]);
+  const buttons = [];
+  const walk = node => { if (/(^| )cw-btn( |$)/.test(node.className || "")) buttons.push(node.textContent); (node.children || []).forEach(walk); };
+  walk(pop);
+  assert.deepEqual(buttons, ["Edit mapping"]);
 });
 
 test("popover explains a manual add and an untraceable plain row", async () => {
@@ -202,7 +209,7 @@ test("popover says when the mapping search was cut off", async () => {
 });
 
 
-test("provider chips use brand logo, colour and the custom profile name", async () => {
+test("provider chips use brand logo, neutral colours and the custom profile name", async () => {
   const meta = {
     label:key => ({PLEX:"Plex", ANILIST:"AniList"})[key] || key,
     tone:key => ({PLEX:{solid:"#e5a000"}, ANILIST:{solid:"#02a9ff"}})[key],
@@ -222,7 +229,7 @@ test("provider chips use brand logo, colour and the custom profile name", async 
   assert.equal(chips.length, 2);
   assert.equal(chips[0].textContent, "AniListDefault instance");
   assert.equal(chips[1].textContent, "PlexLiving room · alice");
-  assert.equal(chips[1].style["--cw-origin-tone"], "#e5a000");
+  assert.equal(chips[1].style["--cw-origin-tone"], undefined);
   assert.equal(chips[1].children[0].src, "/assets/img/PLEX-log.svg");
 });
 

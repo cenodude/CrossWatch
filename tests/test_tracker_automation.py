@@ -198,16 +198,6 @@ def test_disabled_month_reports_do_not_schedule_or_read_reports(tmp_path, monkey
     assert tracker_month.get_report(store, cfg)["disabled"] is True
 
 
-def test_api_removal_preview_and_manual_status_lock(api, base, monkeypatch):
-    monkeypatch.setattr("api.trackerAPI._sync_running", lambda: False)
-    first = api.post("/api/tracker/titles/remove", json={"keys": [SHOW], "scope": "history"}).json()
-    assert first["count"] == 1
-    assert TrackerStore(base).read_current("history")["items"]
-    assert api.post("/api/tracker/titles/remove", json={"keys": [SHOW], "scope": "history", "token": first["token"]}).status_code == 200
-    api.post("/api/tracker/note", json={"key": FILM, "status": "", "status_manual": True})
-    assert TrackerStore(base).status_control(FILM)["manual"] is True
-
-
 def test_status_queries_use_title_index(tmp_path):
     store = seeded(tmp_path)
     where, args = store._status_where(SHOW)

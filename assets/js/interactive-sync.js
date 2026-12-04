@@ -9,7 +9,7 @@
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const ORIGINS = { settings: ["settings/sync", T("sync.review.origin.sync")], playlists: ["playlists", T("sync.review.origin.playlists")] };
   const origin = () => {
-    if (session?.tracker_import) return [session.report ? `tracker?instance=${encodeURIComponent(session.pair.target_instance || "default")}` : "tracker", T("sync.review.origin.tracker")];
+    if (session?.tracker_import) return [`tracker?view=history&instance=${encodeURIComponent(session.pair.target_instance || "default")}`, T("navigation.tabs.hub")];
     try { return ORIGINS[sessionStorage.getItem("cw.interactive_sync.origin")] || ORIGINS.settings; } catch { return ORIGINS.settings; }
   };
   const labels = { add: T("sync.review.op.add"), remove: T("sync.review.op.remove"), update: T("sync.review.op.update"), tag_dropped: T("sync.review.op.markDropped"), rewatch_reset: T("sync.review.op.markUnwatched"), hide_continue_watching: T("sync.review.op.hideContinue"), unresolved: T("sync.review.needsAttention"), blocked: T("sync.review.blocked"), conflict: T("sync.review.conflict"), skipped: T("sync.review.skipped"), not_in_library: T("sync.review.notInLibrary") };

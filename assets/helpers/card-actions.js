@@ -7,18 +7,22 @@
   const esc = value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
 
   let activeCardMenu = null;
+  let anchorPress = null;
+  let lastPlacement = null;
   const touchLayout = matchMedia('(max-width:760px), (pointer:coarse) and (max-height:600px)');
   let press = null, held = null, openingFromHold = false;
   const cancelPress = () => { clearTimeout(press?.timer); press = null; };
   const coverAction = target => {
-    if (!(target instanceof Element) || !target.closest('#page-tracker,.cw-profile-shell')) return null;
+    if (!(target instanceof Element) || !target.closest('.cw-profile-shell')) return null;
     if (target.closest('input,select,textarea,label,.cw-card-actions,[data-provider-overflow]')) return null;
-    const cover = target.closest('.trk-grid-art,.trk-overview-art,.cw-hist-art,.cw-collection-poster,.cw-cw-open');
+    const cover = target.closest('.cw-hist-art,.cw-collection-poster,.cw-cw-open');
     const card = cover?.closest('.trk-grid-card,.trk-overview-card,.cw-hist-card,.cw-collection-card,.cw-cw-card');
     const button = card?.querySelector('button.cw-card-actions');
     return button && !button.disabled && button.checkVisibility() ? {card,button,open:() => button.click()} : null;
   };
   document.addEventListener('pointerdown', event => {
+    const owner = activeCardMenu?.isConnected && activeCardMenu.matches(":popover-open") ? activeCardMenu.cwAnchor : null;
+    anchorPress = owner && event.target instanceof Node && owner.contains(event.target) ? {anchor:owner, at:performance.now()} : null;
     cancelPress();
     held = null;
     if (!event.isPrimary || !['touch','pen'].includes(event.pointerType) || event.button !== 0) return;
@@ -66,7 +70,14 @@
   window.addEventListener('resize', cancelPress);
 
   function open(anchor, entries, options = {}) {
-    activeCardMenu?.hidePopover();
+    const toggled = anchorPress?.anchor === anchor && performance.now() - anchorPress.at < 1000;
+    anchorPress = null;
+    const active = activeCardMenu?.isConnected && activeCardMenu.matches(":popover-open") ? activeCardMenu : null;
+    if (toggled || active?.cwAnchor === anchor) {
+      active?.hidePopover();
+      return null;
+    }
+    active?.hidePopover();
     const menu = document.createElement("div");
     const mobile = matchMedia("(max-width:760px), (pointer:coarse) and (max-height:600px)").matches;
     const card = anchor.closest(".trk-grid-card,.trk-overview-card,.cw-cw-card,[data-playback-key],[data-timeline-key],[data-collection-key]");
@@ -79,7 +90,7 @@
     if (mobile) menu.setAttribute("aria-modal", "true");
     menu.setAttribute("aria-label", anchor.getAttribute("aria-label") || T("common.cardActions.actions"));
     const heading = mobile ? `<header class="cw-card-action-heading"><span class="cw-card-action-grip" aria-hidden="true"></span><h2>${esc(title)}</h2>${options.subtitle ? `<p>${esc(options.subtitle)}</p>` : ""}</header>` : "";
-    menu.innerHTML = heading + `<div role="${mobile ? "menu" : "presentation"}" class="cw-card-action-items">` + entries.map((entry, index) => `<button type="button" role="menuitem" data-card-command="${index}"${entry.attrs || ""}${entry.disabled ? " disabled" : ""}${entry.danger ? ' class="is-danger"' : ""}><span class="material-symbols-rounded" aria-hidden="true">${esc(entry.icon || "chevron_right")}</span><span>${esc(entry.label)}</span></button>`).join("") + "</div>";
+    menu.innerHTML = heading + `<div role="${mobile ? "menu" : "presentation"}" class="cw-card-action-items">` + entries.map((entry, index) => entry.section ? `<div class="cw-card-action-section" role="presentation">${entry.image ? `<img src="${esc(entry.image)}" alt="" aria-hidden="true">` : ""}<span>${esc(entry.section)}</span></div>` : `<button type="button" role="menuitem" data-card-command="${index}"${entry.attrs || ""}${entry.disabled ? " disabled" : ""}${entry.danger ? ' class="is-danger"' : ""}><span class="material-symbols-rounded" aria-hidden="true">${esc(entry.icon || "chevron_right")}</span><span>${esc(entry.label)}</span></button>`).join("") + "</div>";
     let pendingAction = null, closed = false, historyPending = false;
     const marker = `card-actions-${Date.now()}-${Math.random()}`;
     const inert = [];
@@ -107,6 +118,7 @@
       menu.setAttribute("aria-label", title);
     }
     activeCardMenu = menu;
+    menu.cwAnchor = anchor;
     anchor.setAttribute("aria-expanded", "true");
     const dismiss = (event) => {
       if (event.target instanceof Node && menu.contains(event.target)) return;
@@ -121,6 +133,12 @@
     menu.addEventListener("beforetoggle", (event) => {
       if (event.newState !== "closed" || closed) return;
       closed = true;
+      if (activeCardMenu === menu) activeCardMenu = null;
+      if (!mobile) {
+        const box = menu.getBoundingClientRect();
+        lastPlacement = {anchor, at:performance.now(), above:box.bottom <= anchor.getBoundingClientRect().top + 1};
+      }
+      setTimeout(() => { if (!menu.matches(":popover-open")) cleanup(); }, 0);
       anchor.setAttribute("aria-expanded", "false");
       for (const node of inert) node.inert = false;
       anchor.focus({preventScroll:true});
@@ -133,13 +151,18 @@
         finish();
       }
     });
-    menu.addEventListener("toggle", () => {
-      if (menu.matches(":popover-open")) return;
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
       window.removeEventListener("resize", dismiss);
       document.removeEventListener('pointerdown', dismiss);
       anchor.setAttribute("aria-expanded", "false");
       if (activeCardMenu === menu) activeCardMenu = null;
       menu.remove();
+    };
+    menu.addEventListener("toggle", () => {
+      if (!menu.matches(":popover-open")) cleanup();
     });
     menu.addEventListener("click", (event) => {
       const button = event.target.closest("[data-card-command]");
@@ -185,8 +208,11 @@
     if (!mobile) {
       const rect = anchor.getBoundingClientRect();
       const bounds = menu.getBoundingClientRect();
+      const parent = lastPlacement?.anchor === anchor && performance.now() - lastPlacement.at < 1500 ? lastPlacement : null;
+      lastPlacement = null;
+      const above = parent ? parent.above && rect.top - bounds.height - 4 >= 8 : rect.bottom + bounds.height + 8 > innerHeight;
       menu.style.left = `${Math.max(8, Math.min(rect.right - bounds.width, innerWidth - bounds.width - 8))}px`;
-      menu.style.top = `${Math.max(8, rect.bottom + bounds.height + 8 <= innerHeight ? rect.bottom + 4 : rect.top - bounds.height - 4)}px`;
+      menu.style.top = `${Math.max(8, above ? rect.top - bounds.height - 4 : rect.bottom + 4)}px`;
     }
     (menu.querySelector("button:not(:disabled)") || menu).focus({ preventScroll: true });
     return menu;

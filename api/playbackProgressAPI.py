@@ -69,9 +69,14 @@ def api_playback_progress_items(
     tmdb: str = Query("", max_length=20),
     show_tmdb: str = Query("", max_length=20),
     progressive: bool = Query(False),
+    tracker_status: str = Query("", max_length=20),
+    tracker_tag: str = Query("", max_length=40),
+    tracker_instance: str = Query("", max_length=64),
 ) -> dict[str, Any]:
+    from services import hub_tracker
+
     service = get_service()
-    return service.items(
+    result = service.items(
         progressive=progressive,
         month=month,
         display_tz=display_tz,
@@ -90,7 +95,11 @@ def api_playback_progress_items(
         page_size=page_size,
         force_refresh=force_refresh,
         user_filter=_playback_user_filter(request, user_profile),
+        keep=hub_tracker.note_matcher(load_config() or {}, request, user_profile, tracker_status, tracker_tag, tracker_instance),
     )
+    if isinstance(result, dict) and isinstance(result.get("items"), list):
+        result["cw_tracker"] = hub_tracker.attach_notes(load_config() or {}, request, result["items"], user_profile, tracker_instance)
+    return result
 
 
 def _action_status(result: dict[str, Any]) -> int:

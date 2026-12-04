@@ -320,9 +320,9 @@ def test_bell_feeder_is_loaded_for_admins_and_managed_tracker_users():
     for scripts in (ui_frontend._APP_SCRIPTS, ui_frontend._USER_APP_SCRIPTS, ui_frontend._FULL_USER_APP_SCRIPTS):
         assert "notification-feed.js" in scripts and "tracker-notifications.js" not in scripts
     feeder = (REPO / "services" / "notification_center.py").read_text("utf-8")
-    assert "tracker_check_current" in feeder and '"/#tracker?attention=1"' in feeder
+    assert "tracker_check_current" in feeder and 'tool="cleanup"' in feeder
     core = (REPO / "assets" / "helpers" / "core.js").read_text("utf-8")
-    assert 'if (tab === "tracker") return "#tracker"' in core
+    assert "function trackerHubUrl(" in core and 'out.set("tool", "cleanup")' in core
 
 
 def test_run_cache_keeps_only_what_the_check_reads():

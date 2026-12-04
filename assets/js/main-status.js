@@ -41,7 +41,7 @@
       title:providerLabel(key),
       subtitle:pill.title.split("\n").filter(line => !line.startsWith("Provider:")).join("\n"),
     });
-    sheet.classList.add('cw-provider-info-sheet');
+    sheet?.classList.add('cw-provider-info-sheet');
   }
 
   function providerStatusInstance(data) {

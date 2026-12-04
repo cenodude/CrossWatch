@@ -140,10 +140,9 @@ function show(presence) {
   return api;
 }
 
-for (const tracker of [false, true]) test(`${tracker ? "Tracker" : "Media hub"} seasons show newest first without reversing next episodes`, () => {
+test("Media hub seasons show newest first without reversing next episodes", () => {
   const api = show({ synced: entry(1, epoch, [{ season: 1, episode: 2, epoch }]) });
   api.state.meta.detail.seasons = [1, 0, 3, 2].map(season => ({season, episode_count:2}));
-  if (tracker) api.state.tracker = {data:{plays:[{season:1, episode:2, date:new Date(epoch * 1000).toISOString()}]}};
   for (const season of [0, 2, 3]) api.state.seasons.set(String(season), {episodes:[]});
   assert.deepEqual([...api.seasonProgress().matchAll(/data-mm-season-toggle="(\d+)"/g)].map(match => Number(match[1])), [3, 2, 1]);
   api.state.overviewChosenSeason = 0;
@@ -151,8 +150,7 @@ for (const tracker of [false, true]) test(`${tracker ? "Tracker" : "Media hub"} 
   assert.deepEqual([...api.episodesTab().matchAll(/data-mm-season="(\d+)"/g)].map(match => Number(match[1])), [3, 2, 1, 0]);
   assert.equal(api.upNext().first.season, 2);
   assert.equal(api.upNext().first.episode, 1);
-  if (tracker) api.state.tracker.data.plays = [];
-  else api.state.presence = {};
+  api.state.presence = {};
   assert.equal(api.upNext().first.season, 1);
   assert.equal(api.upNext().first.episode, 1);
   assert.deepEqual(api.state.meta.detail.seasons.map(row => row.season), [1, 0, 3, 2]);
@@ -452,70 +450,6 @@ test("resume points group providers by episode and keep account actions and prog
   assert.equal((html.match(/data-mm-progress/g)||[]).length,1);
 });
 
-test("Tracker resume points and season previews only include the selected CrossWatch instance", () => {
-  const api=show({});
-  api.state.progress=[
-    {provider:"CROSSWATCH",label:"CrossWatch",instance:"family",instanceLabel:"Family",season:1,episode:2,pct:35},
-    {provider:"PUBLICMETADB",instance:"default",season:1,episode:2,pct:66},
-    {provider:"crosswatch",instance:"default",season:1,episode:2,pct:80},
-  ];
-  api.state.tracker={label:"Family",data:{provider_instance:"family",plays:[],progress:[]}};
-  const html=api.showResumePoints();
-  assert.match(html,/CrossWatch · Family/);
-  assert.doesNotMatch(html,/PUBLICMETADB/);
-  assert.match(html,/35%/);
-  assert.doesNotMatch(html,/66%|80%/);
-  assert.equal((html.match(/class="cw-mm-resume-episode"/g)||[]).length,1);
-  api.state.overviewSeason=1;
-  assert.match(api.seasonProgress(),/35% watched/);
-  api.state.progress=api.state.progress.slice(1);
-  assert.doesNotMatch(api.seasonProgress(),/66% watched|80% watched/);
-  assert.equal(api.showResumePoints(),"");
-  api.state.progress=[];
-  assert.equal(api.showResumePoints(),"");
-  assert.doesNotMatch(api.seasonProgress(),/In progress/);
-});
-
-test("Tracker movie progress only includes its default CrossWatch instance alongside local watch history", () => {
-  const api=modal({});
-  api.state.progress=[{provider:"PUBLICMETADB",instance:"default",pct:66},{provider:"crosswatch",instance:"default",pct:35},{provider:"CROSSWATCH",instance:"family",pct:80}];
-  api.state.tracker={data:{plays:[{date:"2026-11-13T12:00:00Z"}],progress:[]}};
-  assert.doesNotMatch(api.movieProgressBox(),/PUBLICMETADB|66%|80%/);
-  assert.match(api.movieProgressBox(),/35%/);
-  assert.match(api.movieProgressBox(),/Watched once/);
-});
-
-test("Tracker progress actions only target the selected CrossWatch instance", () => {
-  let menu;
-  const api = modal({}, "movie", {canWrite:()=>true,openMenu:options=>{menu=options;}});
-  api.state.tracker = {data:{provider_instance:"family"}};
-  api.state.progress = [
-    {rid:"cw",provider:"crosswatch",instance:"family",record:{can_remove_progress:true}},
-    {rid:"other-cw",provider:"crosswatch",instance:"default",record:{can_remove_progress:true}},
-    {rid:"plex",provider:"plex",instance:"family",record:{can_remove_progress:true}},
-  ];
-  api.openProgressActions({dataset:{iaPlay:"cw"}});
-  assert.equal(menu.progressRows.length, 1);
-  assert.equal(menu.progressRows[0].rid, "cw");
-  assert.equal(menu.progressRows[0].instance, "family");
-  assert.equal(menu.focusRow, "cw");
-});
-
-for (const type of ["movie", "show"]) for (const instance of [null, "default", "CW-P01"]) test(`Tracker ${type} progress requests are scoped to ${instance || "implicit default"}`, async () => {
-  const f = loadingModal(true);
-  const data = {provider_instance:instance,plays:[],ratings:[],watchlist:[],collection:[]};
-  const opening = f.api.open({type,tmdb:"1",title:"Example"},{tracker:{data}});
-  const progress = f.requests.find(request => request.url.includes("/playback_progress/items?"));
-  const query = new URL(progress.url, "http://localhost").searchParams;
-  assert.equal(query.get("provider"), "crosswatch");
-  assert.equal(query.get("instance_id"), instance || "default");
-  assert.equal(query.get(type === "movie" ? "tmdb" : "show_tmdb"), "1");
-  progress.resolve(response({items:[]}));
-  f.metas[0].resolve({});
-  f.requests.find(request => request !== progress).resolve(response({ok:true}));
-  await opening;
-});
-
 test("media cards outside the tracker keep progress from all providers", async () => {
   const f = loadingModal(true);
   const opening = f.api.open({type:"movie",tmdb:"1",title:"Example"});
@@ -533,31 +467,6 @@ test("media cards outside the tracker keep progress from all providers", async (
   await tick();
   assert.match(f.body.innerHTML,/35%/);
   assert.match(f.body.innerHTML,/66%/);
-});
-
-test("opened from the tracker the card shows that instance's plays and hands actions back", async () => {
-  const f=loadingModal();
-  const actions=[];
-  const plays=[{key:"tmdb:1",date:"2026-11-04T08:56:00Z"},{key:"tmdb:1@1",date:"2026-08-13T06:56:00Z"}];
-  const data={title:{art:{tmdb:"1"}},plays,ratings:[{rating:8}],watchlist:[],collection:[]};
-  const opening=f.api.open({type:"movie",tmdb:"1",title:"Example"},{tracker:{label:"Desk",data,onAction:(action,key)=>actions.push([action,key])}});
-  await tick();
-  assert.match(f.body.innerHTML,/<small class="cw-mm-muted">Desk<\/small>/);
-  assert.match(f.body.innerHTML,/Watched 2 times/);
-  assert.doesNotMatch(f.body.innerHTML,/Checking watch status/);
-  assert.match(f.body.innerHTML,/8\/10/);
-  const target=selector=>({closest:wanted=>wanted.split(",").some(part=>selector.includes(part.replace(/^\[|\]$/g,"").split("=")[0]))?{dataset:selector.includes("edit")?{mmTrkEdit:"tmdb:1"}:{mmTrk:"rate"}}:null});
-  f.extra.onClick({target:target("data-mm-trk")});
-  f.extra.onClick({target:target("data-mm-trk-edit")});
-  assert.deepEqual(actions,[["rate",""],["edit","tmdb:1"]]);
-  f.api.updateTracker({...data,plays:plays.slice(0,1)});
-  await tick();
-  assert.match(f.body.innerHTML,/Watched once/);
-  f.api.updateTracker({...data,title:{art:{tmdb:"2"}},plays:[]});
-  assert.match(f.body.innerHTML,/Watched once/);
-  f.metas[0].resolve({});
-  f.requests[0].resolve(response({ok:true}));
-  await opening;
 });
 
 test("background renders coalesce and queued updates cannot repaint a closed card", async () => {
@@ -580,15 +489,13 @@ test("background renders coalesce and queued updates cannot repaint a closed car
   assert.doesNotMatch(f.body.innerHTML,/Should not render/);
 });
 
-test("a stacked preview has no tracker box and no write actions", async () => {
+test("a stacked preview has no write actions", async () => {
   const f=loadingModal();
   const opening=f.api.open({type:"movie",tmdb:"1",title:"Example"},{stacked:true});
   assert.equal(f.extra.state.stacked,true);
-  assert.equal(f.extra.state.tracker,null);
   f.metas[0].resolve({});
   f.requests[0].resolve(response({ok:true}));
   await opening;
   assert.doesNotMatch(f.body.innerHTML,/In your tracker/);
   f.api.close();
-  assert.equal(f.extra.state.tracker,null);
 });

@@ -259,7 +259,7 @@ test("removing a rewatch picks single watches and says when an account clears ev
   next(root);
   assert.match(root.innerHTML, /Removes the watch of/);
   assert.match(root.innerHTML, /Removes every watch here/);
-  assert.match(root.innerHTML, /cw-mw-btn primary danger/);
+  assert.match(root.innerHTML, /cw-btn primary danger/);
   tap(root, "data-role", "send");
   await settle();
   assert.equal(removed.length, 1);
@@ -624,7 +624,7 @@ test("Rate opens on the score step with the saved half score and only rates", as
   const { root, posts } = await mountQuickAdd({ mode: "rate", action: "rating", item: movie, rating: 7.5 }, [account("TRAKT", rateTypes)], { held, memory: { actions: { history: true, rating: true }, date_mode: "release" } });
   await settle();
   assert.equal(step(root), "details");
-  assert.match(root.innerHTML, /cw-mw-title">Rate</);
+  assert.match(root.innerHTML, /<h2>Rate</);
   assert.match(root.innerHTML, /data-rating-value>7.5\/10</);
   assert.doesNotMatch(root.innerHTML, /data-date-mode/);
   const body = await rateSend(root, posts);
@@ -1022,10 +1022,10 @@ test("the checking message goes away once the title is loaded", async () => {
   next(root);
   next(root);
   await settle();
-  assert.match(root.innerHTML, /class="cw-mw-status error"[^>]*>Checking/);
+  assert.match(root.innerHTML, /cw-mw-status error"[^>]*>Checking/);
   release();
   await settle();
-  assert.doesNotMatch(root.innerHTML, /class="cw-mw-status error"/);
+  assert.doesNotMatch(root.innerHTML, /cw-mw-status error"/);
 });
 
 test("SIMKL keeps watched titles off the watchlist and says so", async () => {

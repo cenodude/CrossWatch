@@ -134,8 +134,8 @@
       <p class="cw-mm-art-note is-error" data-shelf-form-error hidden></p>
       <div class="cw-shelf-form-actions">
         <button type="button" class="cw-shelf-link is-danger" data-shelf-form-delete>${icon("delete")}${TH("library.shelfEditor.removeCopyBtn")}</button>
-        <button type="button" class="cw-mm-btn" data-shelf-cancel>${TH("library.shelfEditor.cancel")}</button>
-        <button type="submit" class="cw-mm-btn is-primary">${TH("library.shelfEditor.save")}</button>
+        <button type="button" class="cw-btn" data-shelf-cancel>${TH("library.shelfEditor.cancel")}</button>
+        <button type="submit" class="cw-btn primary">${TH("library.shelfEditor.save")}</button>
       </div>
     </form>`;
   }
@@ -192,7 +192,7 @@
       btn.setAttribute("aria-checked", on ? "true" : "false");
       btn.disabled = state.busy || state.loading || !state.canEdit || state.editing !== null;
     });
-    const foot = state.node.querySelector(".cw-mm-art-foot");
+    const foot = state.node.querySelector(".cw-shelf-foot");
     if (foot) foot.hidden = state.editing !== null;
     const remove = state.node.querySelector("[data-shelf-remove]");
     if (remove) {
@@ -442,15 +442,16 @@
     node.className = `cw-mm-art cw-shelf${host === document.body ? " is-floating" : ""}`;
     const statusBar = `<div class="cw-shelf-status" role="radiogroup" aria-label="${TH("library.shelfEditor.status")}">${Object.entries(statuses()).map(([key, label]) => `<button type="button" role="radio" aria-checked="false" data-shelf-status="${esc(key)}">${esc(label)}</button>`).join("")}</div>`;
     node.innerHTML = `<section class="cw-mm-art-panel cw-shelf-dialog" role="dialog" aria-modal="true" aria-labelledby="cw-shelf-title" tabindex="-1">
-        <header class="cw-mm-art-head">
-          <div><h3 id="cw-shelf-title">${TH("library.shelfEditor.title")}</h3><p>${esc(state.title)}</p></div>
+        <header class="cw-tool-head">
+          <span class="cw-tool-icon">${icon("shelves")}</span>
+          <span class="cw-tool-titles"><h2 id="cw-shelf-title">${TH("library.shelfEditor.title")}</h2><p>${esc(state.title)}</p></span>
           ${statusBar}
-          <button type="button" class="cw-mm-art-close" data-shelf-close aria-label="${TH("library.shelfEditor.close")}">${icon("close")}</button>
+          <button type="button" class="cw-tool-close" data-shelf-close aria-label="${TH("library.shelfEditor.close")}" title="${TH("library.shelfEditor.close")}">${icon("close")}</button>
         </header>
         <div class="cw-mm-art-body"></div>
-        <footer class="cw-mm-art-foot">
+        <footer class="cw-tool-foot cw-shelf-foot">
           <button type="button" class="cw-shelf-link is-danger" data-shelf-remove hidden>${TH("library.shelfEditor.removeFromShelf")}</button>
-          <button type="button" class="cw-mm-btn is-primary" data-shelf-close>${TH("library.shelfEditor.done")}</button>
+          <div class="cw-tool-foot-end"><button type="button" class="cw-btn primary" data-shelf-close>${TH("library.shelfEditor.done")}</button></div>
         </footer>
       </section>`;
     node.addEventListener("click", onClick);

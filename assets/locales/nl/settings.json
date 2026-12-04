@@ -1997,8 +1997,7 @@
       "inProgressNoTotal": "Bezig; totaal nog niet bekend",
       "origin": {
         "sync": "Synchronisatie",
-        "playlists": "Afspeellijsten",
-        "tracker": "Tracker"
+        "playlists": "Afspeellijsten"
       },
       "op": {
         "add": "Toevoegen",
@@ -2309,7 +2308,6 @@
       "season": "Seizoen",
       "part": "Deel",
       "advancedIds": "Geavanceerd · Handmatige ID's",
-      "kicker": "KOPPELING",
       "close": "Sluiten",
       "recoverIntro": "Kies de juiste titel en bekijk je wijzigingen.",
       "fixIntro": "Zoek de juiste titel, controleer het resultaat en sla op.",
@@ -4700,7 +4698,7 @@
         "scrobbler": "Scrobbler openen",
         "scheduling": "Planning openen",
         "backups": "Back-up en herstel openen",
-        "tracker": "Tracker openen",
+        "tracker": "Hub openen",
         "playlists": "Afspeellijsten openen"
       },
       "st": {
@@ -5176,9 +5174,7 @@
       "and": "en",
       "or": "of",
       "noneOn": "Nog geen identiteiten op {{names}}.",
-      "openConnections1": "Open Verbindingen, kies",
-      "openConnections2": " en kies de personen onder",
-      "openConnections3": "Kom daarna hier terug om ze te koppelen.",
+      "openConnections": "Open Verbindingen, kies [[b]]{{providers}}[[/b]] en kies de personen onder [[b]]{{section}}[[/b]]. Kom daarna hier terug om ze te koppelen.",
       "loading": "Identiteiten laden…",
       "syncing_one": "{{mapped}} van {{count}} persoon synchroniseert",
       "syncing_other": "{{mapped}} van {{count}} personen synchroniseren",

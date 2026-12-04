@@ -8,7 +8,7 @@ const TH = (key, vars) => I18N()?.html?.(key, vars) ?? key;
 import { esc } from "./graph.js";
 import { baselineCopy, clearBaselines, loadBaseline } from "./baseline.js";
 
-const stateVersion = new URL(import.meta.url).searchParams.get("v") || window.__CW_VERSION__ || "";
+const stateVersion = globalThis.window?.APP_VERSION || globalThis.window?.__CW_VERSION__ || new URL(import.meta.url).searchParams.get("v") || "";
 const { currentTopology } = await import(`./state.js?v=${encodeURIComponent(stateVersion)}`);
 
 const TR = (key, vars) => I18N()?.rich?.(key, vars) ?? key;

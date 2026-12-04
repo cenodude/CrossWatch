@@ -6,7 +6,6 @@ from __future__ import annotations
 import errno
 import json
 import logging
-import re
 import shutil
 import sqlite3
 import threading
@@ -19,7 +18,7 @@ from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from contextlib import closing, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
@@ -80,6 +79,7 @@ _UPSERT_ITEM = (
     + ", ".join(f"{n}=excluded.{n}" for n, _ in _ITEM_COLUMNS)
 )
 _SHOW_KINDS = ("show", "season", "episode")
+MEDIA_KINDS = {"series": "show", "season": "season", "episode": "episode", "anime": "anime"}
 _ITEM_NOTE_KEY = (
     "CASE WHEN items.kind IN ('episode', 'season') THEN 'show:' || coalesce(items.show_key, 'title:')"
     " WHEN items.kind IN ('show', 'anime') THEN 'show:' || CASE WHEN coalesce(items.tmdb, '') != '' THEN 'tmdb:' || items.tmdb"
@@ -472,6 +472,28 @@ def tracker_base_root(cfg: Mapping[str, Any], config_dir: Path | str) -> Path:
     node = cfg.get("crosswatch") if isinstance(cfg, Mapping) else {}
     raw = (node.get("root_dir") or node.get("root") or node.get("dir")) if isinstance(node, Mapping) else None
     return _resolve(raw, config_dir) or Path(config_dir) / ".cw_provider"
+
+
+def note_title_key(ident: Mapping[str, Any]) -> str:
+    if ident.get("show"):
+        return "show:" + (f"tmdb:{ident['tmdb']}" if ident.get("tmdb") else f"title:{str(ident.get('title') or '').lower()}")
+    for name in ("tmdb", "imdb"):
+        if ident.get(name):
+            return f"movie:{name}:{ident[name]}"
+    return f"movie:key:{ident.get('base') or ''}"
+
+
+def note_key_identity(key: str) -> dict[str, Any]:
+    kind, _, rest = key.partition(":")
+    name, _, value = rest.partition(":")
+    show = kind == "show"
+    return {
+        "show": show,
+        "tmdb": value if name == "tmdb" else "",
+        "imdb": value if name == "imdb" and not show else "",
+        "title": value if name == "title" else "",
+        "base": value if name == "key" and not show else "",
+    }
 
 
 def tracker_context(cfg: Mapping[str, Any], config_dir: Path | str, provider_instance: Any = None) -> tuple[str, Path]:
@@ -1428,6 +1450,12 @@ class TrackerStore(TrackerAutomation):
                 group = "movie" if kind == "movie" else "show" if kind in _SHOW_KINDS or kind == "anime" else ""
                 if feature in out and group:
                     out[str(feature)][group] += int(count)
+                exact = next((name for name, value in MEDIA_KINDS.items() if value == kind), "")
+                if feature in out and exact:
+                    out[str(feature)][exact] = out[str(feature)].get(exact, 0) + int(count)
+            out["history"]["shows"] = int(self._cached(conn, "show_count", (), lambda: conn.execute(
+                "SELECT COUNT(DISTINCT show_key) FROM items WHERE scope='' AND feature='history' AND show_key IS NOT NULL AND kind='episode'"
+            ).fetchone()[0]) or 0)
             movies = self.query("progress", media="movie", current_progress=True, limit=1)[0] if progress else 0
             out["progress"] = {"movie": movies, "show": max(0, progress - movies)}
         return out
@@ -1614,6 +1642,9 @@ class TrackerStore(TrackerAutomation):
             where.append("kind='movie'")
         elif media == "show":
             where.append(f"kind IN ({', '.join(repr(k) for k in _SHOW_KINDS)})")
+        elif media in MEDIA_KINDS:
+            where.append("kind=?")
+            args.append(MEDIA_KINDS[media])
         needle = text.strip().lower()
         if needle:
             where.append("instr(find, ?) > 0")
@@ -1978,29 +2009,6 @@ class TrackerStore(TrackerAutomation):
                 out.append((str(feature), str(key), value))
         return out
 
-    def title_show_imdbs(self, show_keys: Iterable[str] | None = None) -> dict[str, set[str]]:
-        found: dict[str, set[str]] = {}
-        with self._db() as conn:
-            if conn is None:
-                return found
-            try:
-                if show_keys is None:
-                    for key, imdb in conn.execute(f"SELECT DISTINCT show_key, json_extract(data, '$.show_ids.imdb') FROM items WHERE {self._TITLE_SHOWS}"):
-                        found.setdefault(key, set()).add(str(imdb or ""))
-                    return found
-                keys = [key for key in dict.fromkeys(show_keys) if key.startswith("title:")]
-                for offset in range(0, len(keys), 200):
-                    batch = keys[offset:offset + 200]
-                    marks = ",".join("?" for _ in batch)
-                    rows = conn.execute(
-                        f"SELECT DISTINCT show_key, json_extract(data, '$.show_ids.imdb') FROM items WHERE {self._TITLE_SHOWS} AND show_key IN ({marks})", batch,
-                    )
-                    for key, imdb in rows:
-                        found.setdefault(key, set()).add(str(imdb or ""))
-            except sqlite3.Error as exc:
-                raise TrackerUnreadable("history", [DB_NAME]) from exc
-        return found
-
     def watched_episodes(self, show_keys: Iterable[str]) -> dict[str, set[tuple[int, int]]]:
         keys = list(dict.fromkeys(show_keys))
         found: dict[str, set[tuple[int, int]]] = {}
@@ -2020,126 +2028,6 @@ class TrackerStore(TrackerAutomation):
             except sqlite3.Error as exc:
                 raise TrackerUnreadable("history", [DB_NAME]) from exc
         return found
-
-    def status_keys(self, status: str) -> set[str]:
-        with self._db() as conn:
-            if conn is None:
-                return set()
-            return {str(k) for (k,) in conn.execute("SELECT title_key FROM notes WHERE status=?", (status,)).fetchall()}
-
-    def show_summaries(
-        self, *, text: str = "", offset: int = 0, limit: int = 50, exclude: Iterable[str] = (), status: str = "", tag: str = "",
-        aliases: Mapping[str, str] | None = None,
-    ) -> tuple[int, list[dict[str, Any]]]:
-        skip = {str(k) for k in exclude}
-        merge = tuple(sorted((str(k), str(v)) for k, v in (aliases or {}).items() if k != v))
-        needle = text.strip().lower()
-        clause = "scope='' AND feature='history' AND show_key IS NOT NULL AND kind='episode'"
-        search = []
-        search_args: list[Any] = []
-        episode_match = re.search(r"(?<!\w)s(\d{1,3})(?:\s*e(\d{1,4}))?(?!\w)", needle)
-        title = needle
-        if episode_match:
-            search.append("season=?")
-            search_args.append(int(episode_match[1]))
-            if episode_match[2] is not None:
-                search.append("episode=?")
-                search_args.append(int(episode_match[2]))
-            title = " ".join((needle[:episode_match.start()] + " " + needle[episode_match.end():]).split())
-        if title:
-            search.append("instr(sort_title, ?) > 0")
-            search_args.append(title)
-        with self._db() as conn:
-            if conn is None:
-                return 0, []
-            try:
-                def compute() -> tuple[tuple[str, int, int, str, Any, Any], ...]:
-                    shows: dict[str, list[Any]] = {}
-                    rows = conn.execute(
-                        f"SELECT show_key, season, episode, when_at, sort_title FROM items WHERE {clause}"
-                        + (f" AND show_key IN (SELECT show_key FROM items WHERE {clause} AND {' AND '.join(search)})" if search else ""),
-                        search_args,
-                    ).fetchall()
-                    for show_key, season, episode, when, _ in rows:
-                        row = shows.get(show_key)
-                        if row is None:
-                            shows[show_key] = [{(season, episode)}, 1, when, season, episode]
-                            continue
-                        row[0].add((season, episode))
-                        row[1] += 1
-                        if when > row[2]:
-                            row[2:5] = [when, season, episode]
-                    for alias, target in merge:
-                        if alias in shows and target in shows:
-                            source, kept = shows.pop(alias), shows[target]
-                            kept[0] |= source[0]
-                            kept[1] += source[1]
-                            if source[2] > kept[2]:
-                                kept[2:5] = source[2:5]
-                    ordered = sorted(shows.items(), key=lambda kv: (kv[1][2], kv[0]), reverse=True)
-                    return tuple((k, len(v[0]), v[1], v[2], v[3], v[4]) for k, v in ordered)
-
-                summary = self._cached(conn, "shows", (needle, merge), compute)
-                note_where, note_args = self._note_filters(status=status, tag=tag, key="'show:' || show_key")
-                if note_where:
-                    matched = {str(key) for (key,) in conn.execute(
-                        f"SELECT DISTINCT show_key FROM items WHERE {clause} AND {' AND '.join(note_where)}", note_args
-                    ).fetchall()}
-                    summary = tuple(row for row in summary if row[0] in matched)
-                if skip:
-                    summary = tuple(row for row in summary if row[0] not in skip)
-                page = summary[max(0, int(offset)):max(0, int(offset)) + max(1, min(int(limit), 200))]
-                out = []
-                for show_key, episodes, plays, last, season, episode in page:
-                    head = conn.execute(
-                        f"SELECT data FROM items WHERE {clause} AND show_key=? ORDER BY when_at DESC LIMIT 1", (show_key,)
-                    ).fetchone()
-                    data = _safe_loads(head[0]) if head else None
-                    data = data if isinstance(data, Mapping) else {}
-                    show_ids = data.get("show_ids")
-                    out.append({
-                        "key": str(show_key), "title": data.get("series_title"), "year": data.get("series_year"),
-                        "episodes": int(episodes), "plays": int(plays), "last_watched": last or None,
-                        "last_season": season, "last_episode": episode,
-                        "show_ids": dict(show_ids) if isinstance(show_ids, Mapping) else {},
-                    })
-                return len(summary), out
-            except sqlite3.Error as exc:
-                raise TrackerUnreadable("history", [DB_NAME]) from exc
-
-    def history_stats(self, now: datetime | None = None) -> dict[str, Any]:
-        moment = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-        stamp = "%Y-%m-%dT%H:%M:%S"
-        week = (moment - timedelta(days=7)).strftime(stamp)
-        month = (moment - timedelta(days=30)).strftime(stamp)
-        year = f"{moment.year:04d}-01-01"
-        next_year = f"{moment.year + 1:04d}-01-01"
-        dated = "i.scope='' AND i.feature='history' AND i.when_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*'"
-        with self._db() as conn:
-            if conn is None:
-                return {"total": 0, "movies": 0, "episodes": 0, "week": 0, "month": 0, "year": 0, "minutes": 0, "timed": 0, "days": []}
-            try:
-                def compute() -> dict[str, Any]:
-                    total, movies, episodes, in_week, in_month, in_year, minutes, timed = conn.execute(
-                        "SELECT COUNT(*), COUNT(*) FILTER (WHERE i.kind='movie'), COUNT(*) FILTER (WHERE i.kind='episode'),"
-                        " COUNT(*) FILTER (WHERE i.when_at >= ?), COUNT(*) FILTER (WHERE i.when_at >= ?),"
-                        " COUNT(*) FILTER (WHERE i.when_at >= ? AND i.when_at < ?),"
-                        " coalesce(SUM(c.runtime), 0), COUNT(c.runtime)"
-                        " FROM items i LEFT JOIN checks c ON c.scope=i.scope AND c.feature=i.feature AND c.item_key=i.item_key"
-                        f" WHERE {dated}",
-                        (week, month, year, next_year),
-                    ).fetchone()
-                    days = [str(d) for (d,) in conn.execute(
-                        f"SELECT DISTINCT substr(i.when_at, 1, 10) AS d FROM items i WHERE {dated} ORDER BY d DESC"
-                    ).fetchall()]
-                    return {
-                        "total": int(total), "movies": int(movies), "episodes": int(episodes), "week": int(in_week),
-                        "month": int(in_month), "year": int(in_year), "minutes": int(minutes), "timed": int(timed), "days": days,
-                    }
-
-                return dict(self._cached(conn, "stats", (week[:16], month[:16], year), compute))
-            except sqlite3.Error as exc:
-                raise TrackerUnreadable("history", [DB_NAME]) from exc
 
     @staticmethod
     def _note_get(conn: sqlite3.Connection, key: str) -> dict[str, Any] | None:

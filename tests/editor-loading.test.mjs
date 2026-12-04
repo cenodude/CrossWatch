@@ -23,7 +23,7 @@ function routeContext() {
     }};
   const context=vm.createContext({window:{},document:{documentElement:{dataset:{}},dispatchEvent(){}},
     CustomEvent:class {}, console:{warn(){}}, state:{currentTab:"main",navSeq:0},
-    allowedRouteTab:value=>value, writeRouteHash(){}, setTabHeaderState(){},setPageVisibility(){},
+    allowedRouteTab:value=>value, routeSegment:value=>String(value || "").toLowerCase(), trackerHubUrl:()=>"/hub", writeRouteHash(){}, setTabHeaderState(){},setPageVisibility(){},
     byId:id=>id==="page-editor"?root:null,
     ensurePageModule(key){calls.push(key);if(key==="editor") return Promise.resolve();const wait=deferred();pending.push(wait);return wait.promise;},
   });

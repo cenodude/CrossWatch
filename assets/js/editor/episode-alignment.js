@@ -20,7 +20,7 @@ export async function openEpisodeAlignment(trigger, {pairId, showIds, onSaved} =
   const dialog = document.createElement("dialog");
   dialog.className = "eg-dialog cw-page-panel";
   dialog.setAttribute("aria-labelledby", "episode-alignment-title");
-  dialog.innerHTML = `<div class="eg-head"><div><h2 id="episode-alignment-title">${TH("editor.align.title")}</h2><p>${TH("editor.align.sub")}</p></div><button type="button" class="eg-close" data-close aria-label="${TH("editor.align.close")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button></div>
+  dialog.innerHTML = `<header class="cw-tool-head"><span class="cw-tool-icon"><span class="material-symbols-rounded" aria-hidden="true">compare</span></span><span class="cw-tool-titles"><h2 id="episode-alignment-title">${TH("editor.align.title")}</h2><p>${TH("editor.align.sub")}</p></span><button type="button" class="cw-tool-close" data-close aria-label="${TH("editor.align.close")}" title="${TH("editor.align.close")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button></header>
     <div class="eg-body"><p class="eg-status" role="status">${TH("editor.align.comparing")}</p><p class="eg-error" role="alert"></p><div data-review></div></div>
     <footer class="eg-footer"><div><button type="button" data-close>${TH("editor.align.cancel")}</button><button type="button" class="eg-primary" data-save disabled>${TH("editor.align.saveFixes")}</button></div></footer>`;
   document.body.append(dialog);

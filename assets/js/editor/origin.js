@@ -83,8 +83,6 @@ function profileText(provider, instance) {
 function providerChip(provider, instance) {
   const meta = providerMeta();
   const chip = el("span", "cw-origin-provider");
-  const tone = meta.tone?.(provider);
-  if (tone?.solid) chip.style.setProperty("--cw-origin-tone", tone.solid);
   const logo = meta.logLogoPath?.(provider) || meta.logoPath?.(provider) || "";
   if (logo) {
     const img = el("img", "cw-origin-provider-logo");
@@ -204,6 +202,40 @@ export function renderItemOrigin(body, data, state = {}) {
   if (animeMode && (data.links || []).length) body.append(renderLinks(data.links, data.links_total || data.links.length));
 }
 
+function symbol(name) {
+  const node = el("span", "material-symbols-rounded", name);
+  node.setAttribute("aria-hidden", "true");
+  return node;
+}
+
+function actionButton(text, kind, onClick) {
+  const btn = el("button", kind ? `cw-btn ${kind}` : "cw-btn", text);
+  btn.type = "button";
+  btn.onclick = onClick;
+  return btn;
+}
+
+function originHead(state, close) {
+  const head = el("div", "cw-tool-head");
+  const tile = el("span", "cw-tool-icon");
+  tile.append(symbol("alt_route"));
+  const titles = el("span", "cw-tool-titles");
+  const heading = el("h2", "", T("editor.table.origin"));
+  titles.append(heading);
+  if (state.snapshot) {
+    const meta = providerMeta();
+    titles.append(el("p", "", `${meta.label?.(state.snapshot) || label(state.snapshot)} · ${profileText(state.snapshot, state.instance || "default")}`));
+  }
+  const shut = el("button", "cw-tool-close");
+  shut.type = "button";
+  shut.title = T("editor.raw.close");
+  shut.setAttribute("aria-label", T("editor.raw.close"));
+  shut.append(symbol("close"));
+  shut.onclick = close;
+  head.append(tile, titles, shut);
+  return head;
+}
+
 export function openItemOrigin(row, anchor, ctx) {
   const current = openOrigins.get(anchor);
   if (current?.pop.isConnected) {
@@ -218,19 +250,24 @@ export function openItemOrigin(row, anchor, ctx) {
   ctx.openPopup(anchor, (pop, close) => {
     openOrigins.set(anchor, {pop, close});
     pop.classList.add("cw-origin-pop");
-    ctx.appendPopupTitle(pop, T("editor.table.origin"));
+    pop.append(originHead(state, close));
     const body = el("div", "cw-origin-body", T("editor.origin.looking"));
     pop.append(body);
     const finish = data => {
-      const actions = [];
-      if (ctx.canReplaceRow?.(row) && ctx.openMapping) {
-        actions.push({label: T("editor.table.editMapping"), kind: "primary", onClick: () => { close(); ctx.openMapping(row); }});
-      }
+      const buttons = [];
       if (data && (data.mode === "anime" || (data.anime || []).length)) {
-        actions.push({label: T("editor.origin.custom"), onClick: () => { close(); window.openAnimeOverridesModal?.(); }});
+        buttons.push(actionButton(T("editor.origin.custom"), "", () => { close(); window.openAnimeOverridesModal?.(); }));
       }
-      actions.push({label: T("editor.raw.close"), kind: "ghost", onClick: close});
-      ctx.appendPopupActions(pop, actions);
+      if (ctx.canReplaceRow?.(row) && ctx.openMapping) {
+        buttons.push(actionButton(T("editor.table.editMapping"), "primary", () => { close(); ctx.openMapping(row); }));
+      }
+      if (buttons.length) {
+        const foot = el("div", "cw-tool-foot");
+        const end = el("div", "cw-tool-foot-end");
+        end.append(...buttons);
+        foot.append(end);
+        pop.append(foot);
+      }
       ctx.positionPopup?.(pop, anchor);
     };
     ctx.fetchJSON("/api/editor/origin", {

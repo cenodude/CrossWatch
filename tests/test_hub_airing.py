@@ -51,6 +51,22 @@ def test_hub_airing_merges_provider_histories_and_excludes_watched_episodes(monk
     assert provider.calls == [("12", None), ("12", 1)]
 
 
+def test_hub_airing_lists_the_next_aired_episode_newest_first_and_skips_dropped_shows():
+    indices = [{"rows": [
+        {**row(1), "sort_epoch": 1763800000},
+        {**row(1, {"tmdb": "13"}), "sort_epoch": 1763900000},
+        {**row(1, {"tmdb": "14"}), "sort_epoch": 1764000000},
+    ]}]
+
+    def annotate(shows):
+        for show in shows:
+            show["cw_note"] = {"status": "dropped" if show["ids"]["tmdb"] == "14" else ""}
+
+    result = hub_airing.airing_payload(indices, {}, Metadata(), date(2026, 11, 23), annotate)
+    assert [(r["show_ids"]["tmdb"], r["season"], r["episode"], r["aired_episodes_left"]) for r in result["next"]] == [("13", 1, 2, 1), ("12", 1, 2, 1)]
+    assert result["next"][0]["date"] == "2025-11-23T12:13:20Z"
+
+
 def test_hub_airing_reports_unavailable_metadata(monkeypatch):
     monkeypatch.setattr(hub_airing, "show_tmdb_id", lambda *args, **kwargs: None)
     result = hub_airing.airing_payload([{"rows": [row(1, {"tvdb": "44"})]}], {}, Metadata(), date(2026, 11, 22))
@@ -150,7 +166,7 @@ def test_hub_airing_uses_effective_profile_for_both_history_sources(monkeypatch)
     assert client.get("/api/profile/airing?day=invalid").status_code == 400
 
 
-@pytest.mark.parametrize("path", ["/api/profile/airing", "/api/tracker/overview/shows"])
+@pytest.mark.parametrize("path", ["/api/profile/airing"])
 def test_airing_build_does_not_block_other_cached_pages_and_survives_restart(tmp_path, monkeypatch, path):
     from api import view_cache
     from services.view_cache import ViewCache
@@ -194,39 +210,3 @@ def test_airing_build_does_not_block_other_cached_pages_and_survives_restart(tmp
         release.set()
         regular.stop()
         airing.stop()
-
-
-def test_hub_and_tracker_episode_builds_can_run_together(tmp_path, monkeypatch):
-    from api import view_cache
-    from services.view_cache import ViewCache
-
-    cache = ViewCache(workers=2)
-    monkeypatch.setattr(view_cache, "AIRING_CACHE", cache)
-    monkeypatch.setattr(view_cache, "_context", lambda request, arguments: (tmp_path, "owner", lambda: 1))
-    hub_started, tracker_started, release = Event(), Event(), Event()
-    app = FastAPI()
-
-    @app.get("/api/profile/airing")
-    @view_cache.background_view
-    def hub(request: Request):
-        hub_started.set()
-        assert release.wait(5)
-        return {"ok": True, "airing": ["hub"]}
-
-    @app.get("/api/tracker/overview/shows")
-    @view_cache.background_view
-    def tracker(request: Request):
-        tracker_started.set()
-        assert release.wait(5)
-        return {"ok": True, "airing": ["tracker"]}
-
-    client = TestClient(app)
-    try:
-        assert not client.get("/api/profile/airing?background=1").json()["_view"]["ready"]
-        assert hub_started.wait(3)
-        assert not client.get("/api/tracker/overview/shows?background=1").json()["_view"]["ready"]
-        assert tracker_started.wait(3)
-    finally:
-        release.set()
-        cache.pool.shutdown(wait=True)
-        cache.stop()

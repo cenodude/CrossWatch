@@ -6,7 +6,7 @@ import { connectionLabel, esc, featureName, findingConnections, mergeGraphs, nod
 import { bindGraphViewport } from "../../topology/viewport.js";
 import { baselineCopy, saveBaseline } from "../../topology/baseline.js";
 
-const stateVersion = new URL(import.meta.url).searchParams.get("v") || window.__CW_VERSION__ || "";
+const stateVersion = globalThis.window?.APP_VERSION || globalThis.window?.__CW_VERSION__ || new URL(import.meta.url).searchParams.get("v") || "";
 const { currentTopology } = await import(`../../topology/state.js?v=${encodeURIComponent(stateVersion)}`);
 
 const I18N = () => globalThis.window?.CW?.I18n || globalThis.window?.__cwI18n;

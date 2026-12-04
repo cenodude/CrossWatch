@@ -28,7 +28,7 @@ def test_every_page_asset_carries_its_own_content_hash() -> None:
 
 def test_lazy_page_modules_are_listed_for_the_page_loader_only_for_admins() -> None:
     admin = json.loads(re.search(r"__cwAssetVersions=(\{.*?\});", ui_frontend.get_index_html()).group(1))
-    assert admin["/assets/js/tracker.js"] == _hash("/assets/js/tracker.js")
+    assert "/assets/js/tracker.js" not in admin
     assert admin["/assets/js/scrobbler.js"] == _hash("/assets/js/scrobbler.js")
     managed = re.search(r"__cwAssetVersions=(\{.*?\});", ui_frontend.get_index_html(include_admin=False)).group(1)
     assert managed == "{}"

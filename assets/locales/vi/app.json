@@ -51,8 +51,9 @@
     },
     "mobile": {
       "shortcutsTitle": "Lối tắt điều hướng",
-      "shortcutsHint": "{{fixed}}, Thêm và Hồ sơ luôn cố định. Chọn hai lối tắt cho trình duyệt này.",
+      "shortcutsHint": "{{fixed}}, Thêm và Hồ sơ luôn cố định. Thêm tối đa hai lối tắt cho trình duyệt này.",
       "shortcutLabel": "Lối tắt {{n}}",
+      "noShortcut": "Không có",
       "menu": "Trình đơn",
       "label": "Điều hướng di động",
       "home": "Trang chủ",
@@ -322,7 +323,6 @@
     },
     "pages": {
       "playlistsFailed": "Không thể tải danh sách phát. Hãy làm mới trang và thử lại.",
-      "trackerFailed": "Không thể tải Trình theo dõi. Hãy làm mới trang và thử lại.",
       "backupsFailed": "Không thể tải Sao lưu & khôi phục. Hãy làm mới trang và thử lại.",
       "maintenanceLoading": "Đang tải công cụ bảo trì...",
       "maintenanceFailed": "Không thể tải công cụ bảo trì. Hãy làm mới trang và thử lại.",
@@ -576,6 +576,19 @@
       "showingRange": "Hiển thị {{start}}–{{end}} trên {{total}}",
       "filterOn": "Lọc theo {{label}}"
     },
+    "rows": {
+      "watched": "Đã xem",
+      "scrobbled": "Đã ghi nhận lượt xem",
+      "rated": "Đã đánh giá",
+      "rating": "Đánh giá",
+      "on": "Trên",
+      "progress": "Tiến độ xem",
+      "timeLeft": "Còn lại",
+      "showProgress_one": "Đã xem {{count}} tập · gần nhất {{episode}}",
+      "showProgress_other": "Đã xem {{count}} tập · gần nhất {{episode}}",
+      "episodesWatched_one": "Đã xem {{count}} tập",
+      "episodesWatched_other": "Đã xem {{count}} tập"
+    },
     "history": {
       "title": "Lịch sử xem",
       "search": "Tìm trong lịch sử đã đồng bộ...",
@@ -733,7 +746,11 @@
       "recentActivity": "Hoạt động gần đây",
       "noProgress": "Chưa có tiến độ gần đây.",
       "watchlistTitles": "Tựa trong danh sách xem",
-      "noWatchlist": "Danh sách xem chưa có mục nào."
+      "noWatchlist": "Danh sách xem chưa có mục nào.",
+      "airedLeft_one": "còn {{count}} tập đã phát",
+      "airedLeft_other": "còn {{count}} tập đã phát",
+      "upNext": "Tiếp theo",
+      "watchedAgo": "Đã xem {{time}}"
     },
     "collection": {
       "title": "Bộ sưu tập",
@@ -1051,7 +1068,6 @@
       "allResponding": "Tất cả đều phản hồi"
     },
     "filters": {
-      "title": "Bộ lọc và hiển thị",
       "close": "Đóng bộ lọc",
       "removeNamed": "Gỡ bộ lọc {{name}}",
       "providersLoading": "Đang tải dịch vụ",
@@ -1458,7 +1474,6 @@
       "addHint": "Tài khoản, cặp và đăng nhập tùy chọn.",
       "unnamed": "Không có tên",
       "newProfile": "Hồ sơ mới",
-      "loginOn": "Đăng nhập",
       "sections": "Các phần hồ sơ",
       "steps": "Các bước",
       "profileName": "Tên hồ sơ",
@@ -1547,7 +1562,6 @@
         "linked": "Đã liên kết",
         "linkedTo": "Đã liên kết với {{name}}",
         "viewAs": "Xem với tư cách {{name}}",
-        "profiles": "Hồ sơ",
         "deleteWithLogin": "Xóa hồ sơ và đăng nhập",
         "confirmDelete": "Xác nhận xóa"
       }
@@ -1596,7 +1610,6 @@
       "pick": "Chọn một tựa để xem nó được lưu ở đâu",
       "accounts": "Tài khoản",
       "attention": "Cần chú ý",
-      "missingCount": "thiếu {{count}}",
       "missingOn": "Thiếu trên {{name}}",
       "namesMore": "{{names}} và {{count}} mục khác",
       "differences": "Khác biệt",
@@ -1627,7 +1640,19 @@
       "sortOldest": "Cũ nhất trước",
       "sortLowestRated": "Điểm thấp nhất",
       "add": "Thêm",
-      "complete": "Không thiếu gì"
+      "whereSaved": "Nơi đã lưu"
+    },
+    "fixMatch": {
+      "saved_one": "Đã sửa khớp cho {{count}} bản ghi",
+      "saved_other": "Đã sửa khớp cho {{count}} bản ghi",
+      "notFound": "Tài khoản này không có bản ghi của tựa này."
+    },
+    "accounts": {
+      "button": "Chọn tài khoản",
+      "title": "Tài khoản hiển thị",
+      "intro": "Chọn các tài khoản mà {{tab}} bao gồm. Đồng bộ và Trình chỉnh sửa không bị ảnh hưởng.",
+      "none": "Chưa có tài khoản nào có dữ liệu ở đây.",
+      "saved": "Đã lưu. {{tab}} hiện hiển thị các tài khoản đã chọn."
     }
   },
   "auth": {

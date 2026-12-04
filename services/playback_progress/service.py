@@ -11,7 +11,7 @@ import time
 from collections import Counter
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
-from typing import Any, Mapping, cast
+from typing import Any, Callable, Mapping, cast
 
 from _logging import log as BASE_LOG
 from cw_platform.config_base import load_config, save_config
@@ -1281,6 +1281,7 @@ class PlaybackProgressService:
         tmdb: str | None = None,
         show_tmdb: str | None = None,
         progressive: bool = False,
+        keep: Callable[[Mapping[str, Any]], bool] | None = None,
     ) -> dict[str, Any]:
         cfg = load_config()
         provider_filter = str(provider or "").strip().lower()
@@ -1390,6 +1391,8 @@ class PlaybackProgressService:
         wanted_show = str(show_tmdb or "").strip()
         if wanted_show:
             filtered = [item for item in filtered if _matches_show_tmdb(item, wanted_show)]
+        if keep is not None:
+            filtered = [item for item in filtered if keep(item)]
         if grouping:
             filtered = _group_records(filtered, scopes)
         sorted_items = self._sort(filtered, sort)

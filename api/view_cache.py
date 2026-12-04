@@ -18,7 +18,7 @@ _STABLE_VIEWS = frozenset({"/api/profile/history", "/api/profile/ratings", "/api
 _WATCHED_VIEWS = _STABLE_VIEWS | {"/api/profile/collection", "/api/dashboard/widgets", "/api/state/wall", "/api/insights"}
 _STABLE_MAX_AGE = 6 * 60 * 60
 _STABLE_FORMAT = 2
-_OPTIONAL_ARGUMENTS = frozenset({"missing", "sort"})
+_OPTIONAL_ARGUMENTS = frozenset({"missing", "sort", "tracker_status", "tracker_tag", "tracker_instance"})
 
 
 def _stamp(path: Path) -> tuple[int, int]:
@@ -43,7 +43,7 @@ def _context(request: Request, arguments: dict[str, Any]) -> Any:
     from api.appAuthAPI import effective_request_profile_id
     from cw_platform.config_base import CONFIG, load_config
     from cw_platform.provider_instances import instances_for_user_profile
-    from services import shelf_store
+    from services import hub_tracker, shelf_store
 
     ctx = profileAPI._profile_context(request)
     if isinstance(ctx, JSONResponse):
@@ -75,13 +75,14 @@ def _context(request: Request, arguments: dict[str, Any]) -> Any:
             source = lambda: (profileAPI.history_cache_version(cfg, "synced", profile), profileAPI.history_cache_version(cfg, "scrobble", profile))
         elif path == "/api/profile/collection":
             source = lambda: (profileAPI.collection_cache_fingerprint(), shelf(),
-                              profileAPI.history_cache_version(cfg, "synced", profile) if arguments.get("shelf") == "unwatched" else None)
+                              profileAPI.history_cache_version(cfg, "synced", profile) if arguments.get("shelf") == "unwatched" else None,
+                              hub_tracker.revision(cfg, request, arguments.get("user_profile", "")))
         elif path in {"/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist"}:
             kind = arguments.get("source", "synced") if path.endswith("/history") else path.rsplit("/", 1)[1]
 
             def history_source() -> Any:
                 version = profileAPI.history_cache_version(cfg, kind, profile)
-                return (_STABLE_FORMAT, version) if version else ""
+                return (_STABLE_FORMAT, version, hub_tracker.revision(cfg, request, arguments.get("user_profile", ""))) if version else ""
 
             source = history_source
         else:
@@ -154,7 +155,7 @@ def background_view(function):
         if "known_version" in build_kwargs:
             build_kwargs["known_version"] = ""
         path = request.url.path
-        cache = AIRING_CACHE if path in {"/api/profile/airing", "/api/tracker/overview/shows"} else CACHE
+        cache = AIRING_CACHE if path == "/api/profile/airing" else CACHE
 
         def reload():
             if _identity_moved(request):

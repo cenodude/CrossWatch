@@ -67,7 +67,7 @@ from api.dashboardAPI import _dashboard_widgets_version
 from api.watchlistAPI import _item_for_user_filter as _watchlist_item_for_user_filter
 from api.watchlistAPI import _load_watchlist_state, _tmdb_api_key, _watchlist_version
 from cw_platform.access_policy import clean_managed_permissions, managed_user_can_write, scope_state_to_instances
-from services import profile_history
+from services import hub_accounts, hub_tracker, profile_history, state_corrections
 from services.media_scope import MediaScope
 from services.dashboard_widgets import _tracker_feature_items
 from services.watchlist import build_watchlist
@@ -391,7 +391,7 @@ def _as_dict(value: Any) -> dict[str, Any]:
 def _collection_state(include_sync_users: bool = True) -> dict[str, Any]:
     try:
         state = StateStore(CONFIG_DIR).load_state_features({"collection"}, include_sync_users=include_sync_users) or {}
-        return state if isinstance(state, dict) else {}
+        return state_corrections.apply_corrections(state, {"collection"}) if isinstance(state, dict) else {}
     except Exception:
         from services.view_cache import STRICT_READ
         if STRICT_READ.get():
@@ -621,8 +621,9 @@ def _build_collection_index(
     if profile_id and not user_filter:
         user_filter = {"__NONE__": {"__NONE__"}}
     groups: dict[str, dict[str, Any]] = {}
+    excluded = hub_accounts.excluded(cfg, "collection")
     for prov, inst, items in _iter_collection_baselines(state):
-        if not _collection_source_allowed(user_filter, prov, inst):
+        if not _collection_source_allowed(user_filter, prov, inst) or (provider_display_key(prov), normalize_instance_id(inst)) in excluded:
             continue
         for raw_key, raw_item in items.items():
             if not isinstance(raw_item, dict):
@@ -684,7 +685,9 @@ def _collection_index(
 def collection_cache_fingerprint() -> tuple:
     from cw_platform.local_db import state as sqlite_state
 
-    stamp = sqlite_state.fingerprint(CONFIG_DIR, {"collection"})
+    from cw_platform.local_db import manual_policy as sqlite_manual_policy
+
+    stamp = (sqlite_state.fingerprint(CONFIG_DIR, {"collection"}), sqlite_manual_policy.fingerprint(CONFIG_DIR, {"collection"}))
     try:
         cfg_stamp = (Path(CONFIG_DIR) / "config.json").stat().st_mtime_ns
     except OSError:
@@ -880,6 +883,7 @@ def build_profile_collection_payload(
     watched: Any = None,
     shelf_filter: str = "",
     shelf_owner: str = "administrator",
+    keep: Any = None,
 ) -> dict[str, Any]:
     items, counts, provider_counts = _collection_index(state, cfg, profile_id, cache_key)
     shelf_mode = str(shelf or "synced").strip().lower()
@@ -898,6 +902,8 @@ def build_profile_collection_payload(
     wanted_provider = str(provider or "").strip().lower()
     if wanted_provider:
         items = [item for item in items if wanted_provider in {str(prov).lower() for prov in item.get("providers") or []}]
+    if keep is not None:
+        items = [item for item in items if keep(item)]
     needle = str(search or "").strip().lower()
     if needle:
         def _match(item: dict[str, Any]) -> bool:
@@ -1017,6 +1023,9 @@ def api_profile_collection(
     display_tz: str = Query("UTC", max_length=128),
     shelf: str = Query("synced", max_length=16),
     shelf_filter: str = Query("", max_length=80),
+    tracker_status: str = Query("", max_length=20),
+    tracker_tag: str = Query("", max_length=40),
+    tracker_instance: str = Query("", max_length=64),
     summary_only: bool = Query(False),
 ) -> JSONResponse:
     ctx = _profile_context(request)
@@ -1055,7 +1064,9 @@ def api_profile_collection(
         watched=watched,
         shelf_filter=shelf_filter,
         shelf_owner=_shelf_owner(ctx),
+        keep=hub_tracker.note_matcher(cfg, request, user_profile, tracker_status, tracker_tag, tracker_instance),
     )
+    payload["cw_tracker"] = hub_tracker.attach_notes(cfg, request, payload.get("items") or [], user_profile, tracker_instance)
     return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 
@@ -1209,11 +1220,11 @@ def _feature_state(feature: str, include_sync_users: bool = True) -> dict[str, A
 
 
 def _history_state() -> dict[str, Any]:
-    return _feature_state("history")
+    return state_corrections.apply_corrections(_feature_state("history"), {"history"})
 
 
 def _ratings_state() -> dict[str, Any]:
-    return _feature_state("ratings")
+    return state_corrections.apply_corrections(_feature_state("ratings"), {"ratings"})
 
 
 def _history_user_filter(cfg: dict[str, Any], profile_id: str) -> dict[str, Any]:
@@ -1224,7 +1235,7 @@ def _history_user_filter(cfg: dict[str, Any], profile_id: str) -> dict[str, Any]
 
 def _watchlist_items(cfg: dict[str, Any], user_filter: dict[str, Any]) -> list[dict[str, Any]]:
     try:
-        items = build_watchlist(scope_state_to_instances(MediaScope(cfg).state(_load_watchlist_state()), user_filter), tmdb_ok=bool(_tmdb_api_key(cfg))) or []
+        items = build_watchlist(scope_state_to_instances(MediaScope(cfg).state(state_corrections.apply_corrections(_load_watchlist_state(), {"watchlist"})), user_filter), tmdb_ok=bool(_tmdb_api_key(cfg))) or []
     except Exception:
         from services.view_cache import STRICT_READ
         if STRICT_READ.get():
@@ -1267,22 +1278,28 @@ def _profile_history_index(cfg: dict[str, Any], profile_id: str, source: str) ->
     media_scope = MediaScope(cfg)
     user_filter = _history_user_filter(cfg, profile_id)
     version = history_cache_version(cfg, wanted, profile_id)
-    if wanted == "watchlist":
-        state_source: Any = lambda: _watchlist_items(cfg, user_filter)
-    else:
-        state_source = lambda: media_scope.state(_ratings_state() if ratings else _history_state())
-    index = profile_history.cached_history_index(
-        (wanted, profile_id, version) if version else None,
-        lambda: profile_history.build_history_index(
+    feature = {"synced": "history", "ratings": "ratings", "watchlist": "watchlist"}.get(wanted, "")
+
+    def build() -> dict[str, Any]:
+        if wanted == "watchlist":
+            scoped = hub_accounts.scope(cfg, user_filter, feature)
+            state_source: Any = lambda: _watchlist_items(cfg, scoped)
+        else:
+            loaded = media_scope.state(_ratings_state() if ratings else _history_state())
+            scoped = hub_accounts.scope(cfg, user_filter, feature, loaded) if feature else user_filter
+            state_source = lambda: loaded
+        return profile_history.build_history_index(
             wanted,
             cfg=cfg,
             state=state_source,
             tracker_items=lambda: media_scope.tracker(
                 _tracker_feature_items("ratings" if ratings else "history"), "ratings" if ratings else "history"
             ),
-            user_filter=user_filter,
-        ),
-    )
+            user_filter=scoped,
+        )
+
+    excluded = hub_accounts.signature(cfg, feature) if feature else ()
+    index = profile_history.cached_history_index((wanted, profile_id, version, excluded) if version else None, build)
     return index, version
 
 
@@ -1498,6 +1515,7 @@ def build_profile_history_payload(
     page: int = 1,
     page_size: int = 48,
     include_keys: bool = False,
+    keep: Any = None,
 ) -> dict[str, Any]:
     wanted = profile_history.normalize_source(source)
     index, version = _profile_history_index(cfg, profile_id, wanted)
@@ -1515,6 +1533,7 @@ def build_profile_history_payload(
         page=page,
         page_size=page_size,
         include_keys=include_keys,
+        keep=keep,
     )
     _fill_history_tmdb(cfg, payload.get("items"))
     if wanted == "synced":
@@ -1553,9 +1572,116 @@ def _fill_history_tmdb(cfg: dict[str, Any], rows: Any) -> None:
         list(pool.map(fill, rows))
 
 
+def _hub_account_rows(cfg: dict[str, Any], profile_id: str, feature: str) -> list[dict[str, Any]]:
+    from cw_platform.provider_instances import list_instance_ids
+
+    state = {"history": _history_state, "ratings": _ratings_state, "watchlist": _load_watchlist_state, "collection": _collection_state}[feature]()
+    extra = [("CROSSWATCH", normalize_instance_id(inst)) for inst in list_instance_ids(cfg, "crosswatch")] if feature in ("history", "ratings") else []
+    user_filter = _history_user_filter(cfg, profile_id)
+    return hub_accounts.accounts(cfg, user_filter, feature, state, extra)
+
+
+@router.get("/hub-accounts")
+def api_profile_hub_accounts(request: Request, feature: str = Query("history"), user_profile: str = Query("")) -> JSONResponse:
+    ctx = _profile_context(request)
+    if isinstance(ctx, JSONResponse):
+        return ctx
+    cfg, _a, _uid, _raw, user, token = ctx
+    if feature not in hub_accounts.FEATURES:
+        return _json_error("invalid_request", 400)
+    profile_id = str(effective_user_profile_id(cfg, token, user_profile) or "").strip()
+    rows = _hub_account_rows(cfg, profile_id, feature)
+    return JSONResponse({"ok": True, "feature": feature, "accounts": rows, "can_edit": managed_user_can_write(user)}, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/hub-accounts")
+def api_profile_hub_accounts_save(request: Request, payload: dict[str, Any] = Body(...), user_profile: str = Query("")) -> JSONResponse:
+    if not _origin_allowed(request):
+        return _origin_blocked_response()
+    ctx = _profile_context(request)
+    if isinstance(ctx, JSONResponse):
+        return ctx
+    cfg, _a, _uid, _raw, user, token = ctx
+    if not managed_user_can_write(user):
+        return _json_error("profile_scope_denied", 403)
+    feature = str(payload.get("feature") or "")
+    wanted = payload.get("excluded")
+    if feature not in hub_accounts.FEATURES or not isinstance(wanted, list):
+        return _json_error("invalid_request", 400)
+    profile_id = str(effective_user_profile_id(cfg, token, user_profile) or "").strip()
+    visible = [(row["provider"], row["instance"]) for row in _hub_account_rows(cfg, profile_id, feature)]
+    user_filter = _history_user_filter(cfg, profile_id)
+    update_config(lambda current: hub_accounts.save(current, user_filter, feature, visible, wanted))
+    profile_history.clear_history_cache()
+    return JSONResponse({"ok": True, "feature": feature, "accounts": _hub_account_rows(load_config() or {}, profile_id, feature)})
+
+
+@router.post("/tracker-status")
+def api_profile_tracker_status(request: Request, payload: dict[str, Any] = Body(...)) -> Any:
+    from api.trackerAPI import tracker_notes_bulk
+    from cw_platform.provider_instances import normalize_instance_id
+
+    if not _origin_allowed(request):
+        return _origin_blocked_response()
+    ctx = _profile_context(request)
+    if isinstance(ctx, JSONResponse):
+        return ctx
+    cfg, _a, _uid, _raw, user, _token = ctx
+    if not managed_user_can_write(user):
+        return _json_error("profile_scope_denied", 403)
+    items = payload.get("items")
+    if not isinstance(items, list) or not items or len(items) > 5000:
+        return _json_error("invalid_request", 400)
+    instance = normalize_instance_id(payload.get("instance"))
+    targets = hub_tracker.note_targets(cfg, instance, items)
+    if not targets:
+        return _json_error("no_changes", 400)
+    return tracker_notes_bulk(request, {"provider_instance": instance, "keys": list(targets), "action": "status", "status": payload.get("status") or "", "defaults": targets})
+
+
+@router.post("/fix-match")
+def api_profile_fix_match(request: Request, payload: dict[str, Any] = Body(...)) -> JSONResponse:
+    from cw_platform.provider_instances import normalize_instance_id
+    from services import hub_fix_match
+
+    if not _origin_allowed(request):
+        return _origin_blocked_response()
+    ctx = _profile_context(request)
+    if isinstance(ctx, JSONResponse):
+        return ctx
+    cfg, _a, _uid, _raw, user, _token = ctx
+    if not managed_user_can_write(user):
+        return _json_error("profile_scope_denied", 403)
+    action = str(payload.get("action") or "")
+    provider = str(payload.get("provider") or "").strip().upper()
+    instance = normalize_instance_id(payload.get("instance"))
+    feature = str(payload.get("feature") or "").strip().lower()
+    original = payload.get("original")
+    if action not in ("locate", "save") or not provider or not isinstance(original, dict):
+        return _json_error("invalid_request", 400)
+    if action == "locate":
+        result = hub_fix_match.locate(cfg, request, provider, instance, feature, original)
+    else:
+        corrected = payload.get("item")
+        if not isinstance(corrected, dict):
+            return _json_error("invalid_request", 400)
+        result = hub_fix_match.save(cfg, request, provider, instance, feature, original, corrected)
+    if isinstance(result, JSONResponse):
+        return result
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/tracker-reviews")
+def api_profile_tracker_reviews(request: Request, user_profile: str = Query(""), tracker_instance: str = Query("", max_length=64)) -> JSONResponse:
+    ctx = _profile_context(request)
+    if isinstance(ctx, JSONResponse):
+        return ctx
+    return JSONResponse({"ok": True, **hub_tracker.reviews(ctx[0], request, user_profile, tracker_instance)}, headers={"Cache-Control": "no-store"})
+
+
 @router.get("/airing")
 @background_view
-def api_profile_airing(request: Request, day: str = Query("", max_length=10), user_profile: str = Query("")) -> JSONResponse:
+def api_profile_airing(request: Request, day: str = Query("", max_length=10), user_profile: str = Query(""), tracker_instance: str = Query("", max_length=64)) -> JSONResponse:
     from providers.metadata._meta_TMDB import TmdbProvider
     from services.hub_airing import airing_payload
 
@@ -1572,7 +1698,11 @@ def api_profile_airing(request: Request, day: str = Query("", max_length=10), us
     profile_id = str(effective_user_profile_id(cfg, token, user_profile) or "").strip()
     indices = [_profile_history_index(cfg, profile_id, source)[0] for source in ("synced", "scrobble")]
     provider = TmdbProvider(lambda: cfg, lambda _: None)
-    return JSONResponse(airing_payload(indices, cfg, provider, today), headers={"Cache-Control": "no-store"})
+
+    def annotate(shows: list[dict[str, Any]]) -> None:
+        hub_tracker.attach_notes(cfg, request, shows, user_profile, tracker_instance)
+
+    return JSONResponse(airing_payload(indices, cfg, provider, today, annotate), headers={"Cache-Control": "no-store"})
 
 
 @router.get("/history")
@@ -1592,6 +1722,9 @@ def api_profile_history(
     page_size: int = Query(48, ge=1, le=profile_history.PAGE_SIZE_MAX),
     user_profile: str = Query(""),
     include_keys: bool = Query(False),
+    tracker_status: str = Query("", max_length=20),
+    tracker_tag: str = Query("", max_length=40),
+    tracker_instance: str = Query("", max_length=64),
 ) -> JSONResponse:
     ctx = _profile_context(request)
     if isinstance(ctx, JSONResponse):
@@ -1613,7 +1746,9 @@ def api_profile_history(
         page=page,
         page_size=page_size,
         include_keys=include_keys,
+        keep=hub_tracker.note_matcher(cfg, request, user_profile, tracker_status, tracker_tag, tracker_instance),
     )
+    payload["cw_tracker"] = hub_tracker.attach_notes(cfg, request, payload.get("items") or [], user_profile, tracker_instance)
     return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 
@@ -1662,6 +1797,9 @@ def api_profile_watchlist(
     page_size: int = Query(48, ge=1, le=profile_history.PAGE_SIZE_MAX),
     include_keys: bool = Query(False),
     user_profile: str = Query(""),
+    tracker_status: str = Query("", max_length=20),
+    tracker_tag: str = Query("", max_length=40),
+    tracker_instance: str = Query("", max_length=64),
 ) -> JSONResponse:
     ctx = _profile_context(request)
     if isinstance(ctx, JSONResponse):
@@ -1685,7 +1823,9 @@ def api_profile_watchlist(
         page=page,
         page_size=page_size,
         include_keys=include_keys,
+        keep=hub_tracker.note_matcher(cfg, request, user_profile, tracker_status, tracker_tag, tracker_instance),
     )
+    payload["cw_tracker"] = hub_tracker.attach_notes(cfg, request, payload.get("items") or [], user_profile, tracker_instance)
     return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 
@@ -1706,6 +1846,9 @@ def api_profile_ratings(
     page_size: int = Query(48, ge=1, le=profile_history.PAGE_SIZE_MAX),
     user_profile: str = Query(""),
     include_keys: bool = Query(False),
+    tracker_status: str = Query("", max_length=20),
+    tracker_tag: str = Query("", max_length=40),
+    tracker_instance: str = Query("", max_length=64),
 ) -> JSONResponse:
     ctx = _profile_context(request)
     if isinstance(ctx, JSONResponse):
@@ -1728,7 +1871,9 @@ def api_profile_ratings(
         page=page,
         page_size=page_size,
         include_keys=include_keys,
+        keep=hub_tracker.note_matcher(cfg, request, user_profile, tracker_status, tracker_tag, tracker_instance),
     )
+    payload["cw_tracker"] = hub_tracker.attach_notes(cfg, request, payload.get("items") or [], user_profile, tracker_instance)
     return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 

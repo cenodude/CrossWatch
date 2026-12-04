@@ -1997,8 +1997,7 @@
       "inProgressNoTotal": "进行中；总数尚无法获取",
       "origin": {
         "sync": "同步",
-        "playlists": "播放列表",
-        "tracker": "追踪器"
+        "playlists": "播放列表"
       },
       "op": {
         "add": "添加",
@@ -2309,7 +2308,6 @@
       "season": "季",
       "part": "部分",
       "advancedIds": "高端 · 手动 ID",
-      "kicker": "映射",
       "close": "关闭",
       "recoverIntro": "选择正确的作品并查看你的变更。",
       "fixIntro": "找到正确的作品，检查结果，然后保存。",
@@ -4700,7 +4698,7 @@
         "scrobbler": "打开播放记录上报",
         "scheduling": "打开调度",
         "backups": "打开备份与还原",
-        "tracker": "打开追踪器",
+        "tracker": "打开 Hub",
         "playlists": "打开播放列表"
       },
       "st": {
@@ -5176,9 +5174,7 @@
       "and": "和",
       "or": "或",
       "noneOn": "{{names}} 上尚无身分。",
-      "openConnections1": "打开「连接」，选择",
-      "openConnections2": "，并在以下位置选择人员：",
-      "openConnections3": "然后回到这里链接他们。",
+      "openConnections": "打开「连接」，选择 [[b]]{{providers}}[[/b]]，并在 [[b]]{{section}}[[/b]] 中选择人员。然后回到这里链接他们。",
       "loading": "正在加载身分…",
       "syncing_one": "{{count}} 个人中有 {{mapped}} 个正在同步",
       "syncing_other": "{{count}} 个人中有 {{mapped}} 个正在同步",

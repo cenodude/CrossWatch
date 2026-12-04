@@ -1,5 +1,5 @@
 /* tests/mobile-pages.browser.mjs */
-/* CrossWatch - Phone workflows for Editor, Tracker, Events and Analyzer */
+/* CrossWatch - Phone workflows for Editor, Events and Analyzer */
 /* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 import './i18n-browser-setup.mjs';
@@ -21,7 +21,6 @@ async function fixture(t, kind, theme = "flat-dark", width = 390, options = {}) 
   const page = await browser.newPage({viewport:{width,height:844},hasTouch:width<800,isMobile:width<800});
   page.setDefaultTimeout(6000);
   const errors = [], requests = [];
-  if (kind === "tracker") await page.addInitScript(() => localStorage.setItem("cw.tracker.view.v3", JSON.stringify({view:"history",viewSelectedAt:Date.now(),byDay:false,layouts:{history:"list",collection:"list"}})));
   if (options.merged || options.kind) await page.addInitScript(({merged,kind}) => localStorage.setItem("cw-editor-ui", JSON.stringify({source:"state",snapshot:merged?"__all__":"CROSSWATCH",kind,advanced:false})), {merged:!!options.merged,kind:options.kind || "watchlist"});
   page.on("pageerror", error => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
@@ -45,13 +44,6 @@ async function fixture(t, kind, theme = "flat-dark", width = 390, options = {}) 
       if(path==="/api/editor") json={provider:"CROSSWATCH",provider_instance:"default",rating_scale:{values:[1,2,3,4,5,6,7,8,9,10],max:10,display_factor:1},items:Object.fromEntries(list.map(item=>[item.key,item])),manual_adds:options.editable?Object.fromEntries(list.map(item=>[item.key,item])):{},manual_blocks:[]};
       if(path==="/api/editor/merged") json={items:Object.fromEntries(list.map(item=>[item.key,item])),targets:["PLEX","TRAKT","SIMKL","MDBLIST","JELLYFIN","EMBY","TMDB","CROSSWATCH"].map(provider=>({provider,instance:"default",display:provider,can_send:true})),presence:Object.fromEntries(list.map(item=>[item.key,[[0,1],[1,1],[2,1]]]))};
       if(path==="/api/editor/send/options") json={providers:[]};
-      if(path==="/api/tracker/summary") json={provider_instance:"default",instances:[{id:"default",label:"Personal"}],counts:{history:list.length,watchlist:list.length,ratings:list.length,collection:list.length},health:{},notes:{total:list.length,statuses:{watching:1},tags:[]}};
-      if(path==="/api/tracker/show-progress") json={available:true,watched:4,total:10,next:{season:2,episode:5}};
-      if(path==="/api/tracker/stats") json={week:3,month:12,year:50,total:50,timed:50,minutes:5500,streak:2};
-      if(["/api/tracker/items","/api/tracker/notes","/api/tracker/shows"].includes(path)) json={items:list,total:list.length};
-      if(path==="/api/tracker/notes") json={notes:list.map(item=>({...item,status:"watching",updated:item.date,tags:["Weekend"]})),total:list.length};
-      if(path==="/api/tracker/shows") json={shows:list.map(item=>({...item,type:"show",status:"watching",last_watched:item.date,last_season:2,last_episode:4,progress:{watched:4,total:10,next:{season:2,episode:5}}})),total:list.length};
-      if(path==="/api/tracker/title") json={title:list.find(item=>item.key===url.searchParams.get("key"))||list[0],plays:list,ratings:[],watchlist:[],collection:[],progress:[],attention:[],notes:{}};
       if(path==="/api/analyzer/problems") json={problems:state.empty?[]:findings};
       if(path==="/api/analyzer/state") json={items:state.empty?[]:findings,total:list.length};
       if(path==="/api/analyzer/system") json={problems:[]};
@@ -61,13 +53,13 @@ async function fixture(t, kind, theme = "flat-dark", width = 390, options = {}) 
       return route.fulfill({json});
     }
     const attrs=theme==="original"?'class="cw-theme-original"':`data-cw-theme="${theme}" class="cw-theme-${theme==="flat-light"?"light":"dark"}"`;
-    const scripts=kind==="editor"?[...editorModules.map(name=>"editor/"+name),"editor.js"]:kind==="tracker"?["tracker.js"]:[];
-    const mount=kind==="analyzer"?`import('/assets/js/analyzer/index.js').then(()=>Analyzer.mount(document.querySelector('#page-analyzer')))` :kind==="events"?`import('/assets/js/events/index.js').then(m=>m.default.mount(document.querySelector('#page-events'),{mode:'raw'}))`:kind==="tracker"?`TrackerPage.mount(document.querySelector('#page-tracker'))`:"Promise.resolve()";
+    const scripts=kind==="editor"?[...editorModules.map(name=>"editor/"+name),"editor.js"]:[];
+    const mount=kind==="analyzer"?`import('/assets/js/analyzer/index.js').then(()=>Analyzer.mount(document.querySelector('#page-analyzer')))` :kind==="events"?`import('/assets/js/events/index.js').then(m=>m.default.mount(document.querySelector('#page-events'),{mode:'raw'}))`:"Promise.resolve()";
     return route.fulfill({contentType:"text/html",body:`<!doctype html><html ${attrs} data-tab="${kind}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${[...styles,theme==="original"?"themes/original-coverage":"themes/flat"].map(file=>`<link rel="stylesheet" href="/assets/${file}.css">`).join("")}</head><body><main id="layout"><section id="page-${kind}" class="tab-page cw-themed-page"></section></main><script>window.CW={AuthState:{read:()=>({isAdmin:true})}};</script><script src="/assets/helpers/provider-meta.js"></script><script src="/assets/helpers/selection-bar.js"></script><script src="/assets/helpers/mobile-experience.js"></script><script src="/assets/helpers/dialog-focus.js"></script>${scripts.map(file=>`<script src="/assets/js/${file}"></script>`).join("")}<script>window.ready=${mount};</script></body></html>`});
   });
   await page.goto("https://mobile-pages.test/");
   await page.evaluate(() => window.ready);
-  await page.locator({editor:"#cw-tbody tr",tracker:".trk-play",events:".ev-row",analyzer:".an-table tbody tr"}[kind]).first().waitFor();
+  await page.locator({editor:"#cw-tbody tr",events:".ev-row",analyzer:".an-table tbody tr"}[kind]).first().waitFor();
   await page.evaluate(() => document.fonts.ready);
   return {page,state,requests};
 }
@@ -79,11 +71,11 @@ async function screenshot(page, name) {
   await page.screenshot({path:`${process.env.CW_MOBILE_PAGES_SCREENSHOTS}/${name}.png`,fullPage:true});
 }
 
-for (const theme of ['original','flat-dark','flat-light']) for (const kind of ['events','analyzer','editor','tracker']) {
+for (const theme of ['original','flat-dark','flat-light']) for (const kind of ['events','analyzer','editor']) {
   test(`${theme} ${kind}: pagination stays on one row on phones`, async t => {
     const rows = Array.from({length:65}, (_, i) => ({...items[0],key:`movie:${i}`,title:`Movie ${i}`}));
-    const {page} = await fixture(t,kind,theme,360,['editor','tracker'].includes(kind)?{items:rows}:{});
-    const selector = {events:'.ev-pagenums',analyzer:'.an-pagination',editor:'#cw-pager',tracker:'.trk-pager-nav'}[kind];
+    const {page} = await fixture(t,kind,theme,360,kind==='editor'?{items:rows}:{});
+    const selector = {events:'.ev-pagenums',analyzer:'.an-pagination',editor:'#cw-pager'}[kind];
     const pager = page.locator(selector);
     await pager.waitFor();
     for (const width of [320,360,384,412,740]) {
@@ -156,34 +148,6 @@ for(const theme of ["original","flat-dark","flat-light"]) {
     assert.equal(await page.locator('.cw-editor-tools-toggle').isVisible(),false);
     assert.equal(await page.locator('#cw-advanced-toggle').isVisible(),true);
     assert.equal(await page.locator('#cw-add').isVisible(),true);
-  });
-
-  test(`${theme}: review narrow Tracker titles and attention rows`, async t => {
-    const {page} = await fixture(t, "tracker", theme, 320, {items:reviewItems});
-    const rows = page.locator(".trk-list tbody tr");
-    for (const row of await rows.all()) {
-      const title = await row.locator(".cw-merged-title").boundingBox();
-      const edit = await row.locator(".trk-row-edit").boundingBox();
-      assert.ok(title.width >= 150, JSON.stringify(title));
-      assert.ok(edit.y >= title.y + title.height, "Actions sit below the title on a narrow phone");
-    }
-    assert.match(await rows.nth(1).locator(".trk-list-meta").textContent(), /S02E04/);
-    assert.equal(await rows.nth(1).locator(".trk-health.is-attention").isVisible(), true);
-    assert.equal(await rows.nth(1).locator(".trk-rating").isVisible(), true);
-    await rows.first().locator("[data-trk-pick]").check();
-    await rows.nth(1).locator(".cw-merged-title").click();
-    await page.locator(".trk-sheet .trk-detail").waitFor();
-    await page.locator('.trk-sheet [data-trk-sheet="close"]').first().click();
-    const picked = await rows.first().evaluate(el => ({border:getComputedStyle(el).borderColor,shadow:getComputedStyle(el).boxShadow}));
-    const opened = await rows.nth(1).evaluate(el => ({border:getComputedStyle(el).borderColor,shadow:getComputedStyle(el).boxShadow}));
-    assert.notDeepEqual(picked, opened);
-    await noOverflow(page);
-    await screenshot(page, `${theme}-review-narrow-tracker`);
-    for (const width of [360,760,761]) {
-      await page.setViewportSize({width,height:844});
-      assert.equal(await rows.first().locator(".trk-list-art").isVisible(), width <= 760);
-      await noOverflow(page);
-    }
   });
 
   test(`${theme}: review Editor episode titles and cleared types`, async t => {
@@ -290,38 +254,8 @@ for(const theme of ["original","flat-dark","flat-light"]) {
     await noOverflow(page);
   });
 
-  test(`${theme}: mobile Tracker list metadata and artwork`, async t => {
-    const {page} = await fixture(t, "tracker", theme, 390);
-    await page.waitForFunction(() => document.querySelector(".trk-list-art img")?.naturalWidth > 0);
-    await page.waitForFunction(() => !document.querySelectorAll(".trk-list-art")[1].querySelector("img"));
-    const row = page.locator(".trk-list tbody tr").first();
-    const cover = await row.locator(".trk-list-art").boundingBox();
-    const title = await row.locator(".cw-merged-title").boundingBox();
-    assert.ok(title.x > cover.x + cover.width, "The cover sits beside the title");
-    assert.match(await row.locator(".trk-list-meta").textContent(), /Movie.*2014.*2026/);
-    await row.locator("[data-trk-pick]").check();
-    await screenshot(page, `${theme}-tracker-selected`);
-    for (const view of ["shows", "titles", "watchlist", "ratings", "progress", "collection"]) {
-      await page.locator(`.trk-tabs [data-trk-view="${view}"]`).click();
-      await page.waitForFunction(value => document.querySelector('.trk-tabs [aria-selected="true"]')?.dataset.trkView === value && document.querySelector('.trk-cover-grid,.trk-table'), view);
-      if (!await page.locator(".trk-table").isVisible()) await page.locator('[data-trk-layout="list"]').click();
-      await page.locator(".trk-list-art").first().waitFor();
-      await noOverflow(page);
-      await screenshot(page, `${theme}-tracker-${view}`);
-    }
-    await page.locator('.trk-tabs [data-trk-view="history"]').click();
-    await page.locator('[data-trk-action="by-day"]').click();
-    await page.locator(".trk-timeline .trk-list-art").first().waitFor();
-    await noOverflow(page);
-    await screenshot(page, `${theme}-tracker-timeline`);
-    await page.setViewportSize({width:1440,height:900});
-    assert.equal(await page.locator(".trk-list-art").first().isVisible(), false);
-    assert.equal(await page.locator(".trk-list-meta").first().isVisible(), false);
-    await noOverflow(page);
-  });
-
   for(const [width, height] of [[320,740],[390,844],[740,360]]) {
-    for(const kind of ["editor","tracker","events","analyzer"]) {
+    for(const kind of ["editor","events","analyzer"]) {
       test(`${theme} ${kind}: phone workflow at ${width}x${height}`,async t=>{
         const {page,state,requests}=await fixture(t,kind,theme,width);
         await page.setViewportSize({width, height});
@@ -352,30 +286,6 @@ for(const theme of ["original","flat-dark","flat-light"]) {
           state.empty=true;
           await page.locator('#cw-kind').selectOption('watchlist');
           await page.locator('#cw-empty').waitFor();
-        } else if(kind==="tracker") {
-          assert.equal(await page.locator('.trk-navigation').isVisible(),true);
-          assert.equal(await page.locator('.trk-tabs [data-trk-view="overview"]').count(),1);
-          assert.equal(await page.locator('.trk-tabs').isVisible(),true);
-          await page.locator('.trk-play .cw-merged-title').first().tap();
-          await page.locator('.trk-sheet').waitFor();
-          await page.locator('.trk-sheet .trk-detail').waitFor();
-          await noOverflow(page);
-          await screenshot(page,`${theme}-${kind}-${width}-dialog`);
-          await page.locator('.trk-sheet [data-trk-sheet="close"]').first().tap();
-          await page.locator('.trk-tabs [data-trk-view="collection"]').click();
-          await page.waitForFunction(()=>document.querySelector('.trk-tabs [aria-selected="true"]')?.dataset.trkView==='collection'&&document.querySelector('.trk-list'));
-          assert(requests.some(url=>url.startsWith('/api/tracker/items?')&&url.includes('feature=collection')));
-          await page.locator('[data-trk-layout="grid"]').tap();
-          await page.locator('.trk-cover-grid').waitFor();
-          await noOverflow(page);
-          await page.locator('[data-trk-layout="list"]').tap();
-          await page.locator('tbody [data-trk-pick]').first().check();
-          assert.equal(await page.locator('[data-trk-slot="selection-bar"]').isVisible(),true);
-          await noOverflow(page);
-          state.empty=true;
-          await page.locator('.trk-tabs [data-trk-view="watchlist"]').click();
-          await page.waitForFunction(()=>!document.querySelector('.trk-list tbody tr'));
-          assert.equal(await page.locator('.trk-tabs [aria-selected="true"]').getAttribute('data-trk-view'),'watchlist');
         } else if(kind==="events") {
           assert.equal(await page.locator('#ev-cat').isVisible(),false);
           assert.equal(await page.locator('#ev-mode').isVisible(),true);
@@ -455,22 +365,11 @@ for(const theme of ["original","flat-dark","flat-light"]) {
       });
     }
   }
-  for(const kind of ["editor","tracker","events","analyzer"]) {
+  for(const kind of ["editor","events","analyzer"]) {
     test(`${theme} ${kind}: desktop navigation stays available`,async t=>{
       const {page}=await fixture(t,kind,theme,1440);
       await noOverflow(page);
       if(kind==='editor') assert.equal(await page.locator('#cw-wide-btn').isVisible(),true);
-      if(kind==='tracker') {
-        assert.equal(await page.locator('#trk-mobile-view').isVisible(),false);
-        assert.equal(await page.locator('.trk-tabs').isVisible(),true);
-        const collection = page.locator('.trk-tabs [data-trk-view="collection"]');
-        if (await collection.isVisible()) await collection.click();
-        else {
-          await page.locator('.trk-others summary').click();
-          await page.locator('.trk-others [data-trk-view="collection"]').click();
-        }
-        assert.equal(await page.locator('.trk-tabs [aria-selected="true"]').getAttribute('data-trk-view'),'collection');
-      }
       if(kind==='analyzer') {
         assert.equal(await page.locator('#an-mobile-filters').isVisible(),false);
         assert.equal(await page.locator('#an-feature').isVisible(),true);
@@ -482,20 +381,16 @@ for(const theme of ["original","flat-dark","flat-light"]) {
   }
 }
 
-for (const theme of ["original", "flat-dark", "flat-light"]) for (const kind of ["editor", "tracker", "events", "analyzer"]) {
+for (const theme of ["original", "flat-dark", "flat-light"]) for (const kind of ["editor", "events", "analyzer"]) {
   test(`${theme} ${kind}: tablet portrait, landscape and desktop layouts`, async t => {
     const {page} = await fixture(t, kind, theme, 1194);
     for (const [width, height] of [[844,390],[932,430],[768,1024],[1024,768],[1194,834],[1366,1024],[1920,1080]]) {
       await page.setViewportSize({width, height});
       await screenshot(page, `audit-${theme}-${kind}-${width}x${height}`);
       await noOverflow(page);
-      if (["editor", "tracker"].includes(kind) && width <= 1320) {
+      if (kind === "editor" && width <= 1320) {
         const bounds = await page.locator(".cw-wrap").evaluate(el => ({wrap: el.getBoundingClientRect().width, main: el.querySelector(".cw-main").getBoundingClientRect().width}));
         assert.ok(Math.abs(bounds.wrap - bounds.main) <= 1, JSON.stringify({theme, kind, width, ...bounds}));
-      }
-      if (kind === "tracker") {
-        const rows = await page.locator(".trk-toolbar .trk-seg button").evaluateAll(buttons => buttons.map(el => el.getBoundingClientRect().top));
-        assert.ok(Math.max(...rows) - Math.min(...rows) <= 1, `${theme} ${width}: media filters wrap inside their group`);
       }
     }
   });
