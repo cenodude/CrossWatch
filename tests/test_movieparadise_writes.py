@@ -3,6 +3,8 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import copy
+import sys
 from typing import Any, cast
 
 import pytest
@@ -58,6 +60,7 @@ def api(monkeypatch: pytest.MonkeyPatch, tmp_path):
     from providers.sync.movieparadise import _common
 
     mp_http.reset()
+    mp_http.record_capabilities("user:1", {"limits": {"tier": "premium"}})
     _common._RUN_FEEDS.clear()
     writes: list[dict[str, Any]] = []
     answers: list[Any] = []
@@ -200,7 +203,7 @@ def test_history_add_sends_dates_and_leaves_unknown_dates_out(api) -> None:
 
 def test_history_remove_takes_every_play_rewatches_first(api) -> None:
     writes, answers = api
-    answers.append(_ok_all)
+    answers += [_ok_all, _ok_all]
     module = _module()
     index = module.build_index("history")
     movie = next(item for item in index.values() if item["type"] == "movie")
@@ -209,6 +212,25 @@ def test_history_remove_takes_every_play_rewatches_first(api) -> None:
     assert [row["id"] for row in writes[0]["json"]["items"]] == ["p:2", "p:1", "ea:5"]
     assert writes[0]["path"] == "/v1/sync/history/remove"
     assert result["count"] == 2
+    assert writes[1]["path"] == "/v1/sync/library/remove"
+    assert writes[1]["json"]["items"] == [{"type": "movie", "ref": "mp:778"}, {"type": "show", "ref": "mp:812345"}]
+
+
+def test_history_remove_keeps_titles_with_plays_or_own_data_left(api, monkeypatch: pytest.MonkeyPatch) -> None:
+    writes, answers = api
+    page = _feed_page()
+    page["items"][0]["state"]["library"]["rating"] = 8
+    monkeypatch.setattr(sys.modules[__name__], "_feed_page", lambda: copy.deepcopy(page))
+    answers.append(_ok_all)
+    module = _module(_cw_history_rewatches=True)
+    index = module.build_index("history")
+    first = next(item for item in index.values() if item.get("_movieparadise_play_id") == "p:1")
+    module.remove("history", [first])
+    module = _module()
+    movie = next(item for item in module.build_index("history").values() if item["type"] == "movie")
+    answers.append(_ok_all)
+    module.remove("history", [movie])
+    assert [w["path"] for w in writes] == ["/v1/sync/history/remove", "/v1/sync/history/remove"]
 
 
 def test_history_remove_in_rewatch_mode_takes_one_play(api) -> None:
@@ -264,3 +286,201 @@ def test_list_create_refusal_reads_plainly(api) -> None:
     answers.append(_Resp({"items": [{"index": 0, "status": "conflict", "reason": "list_limit"}], "complete": True}))
     with pytest.raises(RuntimeError, match="nine lists"):
         OPS.create_playlist({"movieparadise": {"access_token": "x", "user_id": "1"}}, "Tenth", instance="default")
+
+
+def _progress_page(**movie_state: Any) -> dict[str, Any]:
+    page = _feed_page()
+    page["items"][0]["state"].update(movie_state)
+    return page
+
+
+def test_resume_point_writes_position_and_pause_time(api, monkeypatch: pytest.MonkeyPatch) -> None:
+    writes, answers = api
+    page = _progress_page()
+    monkeypatch.setattr(sys.modules[__name__], "_feed_page", lambda: copy.deepcopy(page))
+    answers.append(_ok_all)
+    result = _module().add("progress", [
+        {"type": "movie", "title": "Arrival", "ids": {"tmdb": "329865"}, "progress_ms": 600000, "duration_ms": 6960000,
+         "progress_at": "2026-11-30T10:00:00Z"},
+        {"type": "episode", "show_ids": {"tmdb": "83867"}, "ids": {"tvdb": "2002"}, "season": 1, "episode": 2,
+         "progress_percent": 50, "duration_ms": 3000000, "progress_at": "2026-11-30T11:00:00Z"},
+    ])
+    rows = writes[0]["json"]["items"]
+    assert writes[0]["path"] == "/v1/sync/playback"
+    assert rows[0] == {"type": "movie", "ref": "tmdb:movie:329865", "position_ms": 600000, "paused_at": "2026-11-30T10:00:00Z"}
+    assert rows[1] == {"type": "episode", "ref": "tmdb:show:83867", "episode_ref": "tvdb:2002", "position_ms": 1500000,
+                       "paused_at": "2026-11-30T11:00:00Z"}
+    assert result["ok"] is True and result["count"] == 2
+
+
+def test_resume_point_runtime_comes_from_the_catalog(api, monkeypatch: pytest.MonkeyPatch) -> None:
+    writes, answers = api
+    answers += [_Resp({"media": {"type": "movie", "runtime": 116}}), _ok_all]
+    _module().add("progress", [{"type": "movie", "ids": {"tmdb": "1"}, "progress_percent": 25, "progress_at": "2026-11-30T10:00:00Z"}])
+    assert writes[0]["method"] == "GET" and writes[0]["path"] == "/v1/titles/tmdb:movie:1"
+    assert writes[1]["json"]["items"][0]["position_ms"] == 116 * 60000 // 4
+
+
+def test_resume_points_skip_what_movie_paradise_would_refuse(api, monkeypatch: pytest.MonkeyPatch) -> None:
+    writes, answers = api
+    point = {"id": "pb:778", "type": "movie", "position_ms": 3000000, "duration_ms": 6960000, "progress": 43,
+             "source": "plex", "event_at": "2026-11-30T12:00:00Z"}
+    page = _progress_page(playback=[point])
+    monkeypatch.setattr(sys.modules[__name__], "_feed_page", lambda: copy.deepcopy(page))
+    base = {"type": "movie", "ids": {"tmdb": "329865"}, "duration_ms": 6960000}
+    result = _module().add("progress", [
+        {**base, "progress_ms": 1000000, "progress_at": "2026-11-30T09:00:00Z"},
+        {**base, "progress_ms": 3000400, "progress_at": "2026-11-30T13:00:00Z"},
+    ])
+    assert writes == []
+    assert [row["reason"] for row in result["results"]] == ["movieparadise_newer_position", "progress_unchanged"]
+
+
+def test_resume_point_before_the_last_play_is_skipped(api) -> None:
+    writes, _ = api
+    result = _module().add("progress", [{"type": "movie", "ids": {"tmdb": "329865"}, "progress_ms": 60000, "duration_ms": 6960000,
+                                         "progress_at": "2026-02-01T21:00:00Z"}])
+    assert writes == [] and result["results"][0]["reason"] == "movieparadise_finished"
+
+
+def test_resume_point_refusals_are_skips_not_failures(api) -> None:
+    writes, answers = api
+    answers.append(_Resp({"items": [{"index": 0, "status": "conflict", "reason": "cleared"},
+                                    {"index": 1, "status": "invalid", "reason": "bad_field", "field": "paused_at"}], "complete": True}))
+    result = _module().add("progress", [
+        {"type": "movie", "ids": {"tmdb": "1"}, "progress_ms": 5, "duration_ms": 10, "progress_at": "2026-11-30T09:00:00Z"},
+        {"type": "movie", "ids": {"tmdb": "2"}, "progress_ms": 5, "duration_ms": 10, "progress_at": "2026-11-30T09:00:00Z"},
+    ])
+    assert [row["reason"] for row in result["results"]] == ["movieparadise_cleared"]
+    assert [row["reason"] for row in result["unresolved"]] == ["invalid_item"]
+    again = _module().add("progress", [
+        {"type": "movie", "ids": {"tmdb": "1"}, "progress_ms": 6, "duration_ms": 10, "progress_at": "2026-11-30T08:00:00Z"},
+    ])
+    assert len(writes) == 1 and again["results"][0]["reason"] == "movieparadise_cleared"
+    answers.append(_ok_all)
+    later = _module().add("progress", [
+        {"type": "movie", "ids": {"tmdb": "1"}, "progress_ms": 6, "duration_ms": 10, "progress_at": "2026-11-30T10:00:00Z"},
+    ])
+    assert len(writes) == 2 and later["count"] == 1
+
+
+def test_resume_point_removal_sends_the_read_position_and_pause_time(api, monkeypatch: pytest.MonkeyPatch) -> None:
+    writes, answers = api
+    point = {"id": "pb:778", "type": "movie", "position_ms": 3000000, "duration_ms": 6960000, "source": "plex",
+             "event_at": "2026-11-30T12:00:00Z"}
+    page = _progress_page(playback=[point])
+    monkeypatch.setattr(sys.modules[__name__], "_feed_page", lambda: copy.deepcopy(page))
+    answers.append(_ok_all)
+    result = _module().remove("progress", [{"type": "movie", "ids": {"imdb": "tt2543164"}},
+                                           {"type": "movie", "ids": {"tmdb": "1"}}])
+    assert writes[0]["path"] == "/v1/sync/playback/remove"
+    assert writes[0]["json"]["items"] == [{"type": "movie", "ref": "mp:778", "position_ms": 3000000, "paused_at": "2026-11-30T12:00:00Z"}]
+    assert result["count"] == 2
+
+
+def test_premium_refusal_reads_as_premium_required(api) -> None:
+    from providers.sync.movieparadise._common import MovieParadiseSyncError
+
+    _, answers = api
+    answers.append(MovieParadiseSyncError("premium_required", status=403))
+    result = _module().add("progress", [{"type": "movie", "ids": {"tmdb": "1"}, "progress_ms": 5, "duration_ms": 10,
+                                         "progress_at": "2026-11-30T09:00:00Z"}])
+    assert result["unresolved"][0]["reason"] == "movieparadise_premium_required"
+
+
+def test_show_status_write_sends_the_read_status(api) -> None:
+    from cw_platform.status_mapping import Status
+    from providers.sync.movieparadise._status import StatusAdapter
+
+    writes, answers = api
+    answers.append(_Resp({"items": [{"index": 0, "status": "ok", "status_before": "none", "title_status": "paused"}], "complete": True}))
+    adapter = StatusAdapter({"movieparadise": {"access_token": "x", "user_id": "1"}, "_cw_provider_instance": "default"})
+    record = adapter.read()["show:812345"]
+    adapter.write(record, Status.ON_HOLD)
+    assert writes[0]["path"] == "/v1/sync/status"
+    assert writes[0]["json"]["items"] == [{"type": "show", "ref": "mp:812345", "state_to": "paused", "if_current": {"status": "watching"}}]
+    answers.append(_Resp({"items": [{"index": 0, "status": "conflict", "reason": "state_changed"}], "complete": True}))
+    with pytest.raises(Exception) as exc:
+        adapter.write(record, Status.DROPPED)
+    assert getattr(exc.value, "reason", "") == "movieparadise_state_changed"
+    assert adapter.blockers(adapter.read()["movie:778"], Status.DROPPED)
+
+
+def test_dropped_tag_marks_tracked_shows_and_skips_the_rest(api) -> None:
+    from cw_platform.modules_registry import load_sync_ops
+
+    writes, answers = api
+    answers.append(_ok_all)
+    result = load_sync_ops("MOVIEPARADISE").tag_dropped_shows({"movieparadise": {"access_token": "x", "user_id": "1"}, "_cw_provider_instance": "default"}, [
+        {"type": "show", "ids": {"tvdb": "393189"}}, {"type": "show", "ids": {"tmdb": "83867"}}, {"type": "show", "ids": {"tmdb": "5"}},
+    ])
+    assert writes[0]["json"]["items"] == [{"type": "show", "ref": "mp:812345", "state_to": "dropped", "if_current": {"status": "watching"}}]
+    assert result == {"attempted": 1, "confirmed": 1, "skipped": 0, "not_found": 1, "errors": 0}
+
+
+def test_failed_library_cleanup_keeps_the_history_removal(api) -> None:
+    from providers.sync.movieparadise._common import MovieParadiseSyncError
+
+    writes, answers = api
+    answers += [_ok_all, MovieParadiseSyncError("request_rejected", status=500)]
+    module = _module()
+    movie = next(item for item in module.build_index("history").values() if item["type"] == "movie")
+    result = module.remove("history", [movie])
+    assert result["ok"] is True and result["count"] == 1 and writes[1]["path"] == "/v1/sync/library/remove"
+
+
+def test_skipped_percent_only_pause_does_not_look_up_the_runtime(api, monkeypatch: pytest.MonkeyPatch) -> None:
+    writes, answers = api
+    item = {"type": "movie", "ids": {"tmdb": "1"}, "progress_percent": 25, "progress_at": "2026-11-30T10:00:00Z"}
+    answers += [_Resp({"media": {"runtime": 100}}), _Resp({"items": [{"index": 0, "status": "conflict", "reason": "before_connect"}], "complete": True})]
+    _module().add("progress", [item])
+    again = _module().add("progress", [item])
+    assert len(writes) == 2 and again["results"][0]["reason"] == "movieparadise_before_connect"
+
+
+def test_free_accounts_send_no_resume_points(api) -> None:
+    from providers.sync.movieparadise._common import account_key
+
+    writes, _ = api
+    mp_http.record_capabilities(account_key(_module()), {"limits": {"tier": "free"}})
+    result = _module().add("progress", [{"type": "movie", "ids": {"tmdb": "1"}, "progress_ms": 5, "duration_ms": 10,
+                                         "progress_at": "2026-11-30T09:00:00Z"}])
+    assert writes == [] and result["unresolved"][0]["reason"] == "movieparadise_premium_required"
+
+
+def test_newest_of_two_points_for_one_title_is_kept(api, monkeypatch: pytest.MonkeyPatch) -> None:
+    points = [{"id": "pb:1", "type": "movie", "position_ms": 1000, "duration_ms": 10000, "event_at": "2026-11-30T09:00:00Z"},
+              {"id": "pb:2", "type": "movie", "position_ms": 6000, "duration_ms": 10000, "event_at": "2026-11-30T11:00:00Z"},
+              {"id": "pb:3", "type": "movie", "position_ms": 3000, "duration_ms": 10000, "event_at": "2026-11-30T10:00:00Z"}]
+    page = _progress_page(playback=points)
+    monkeypatch.setattr(sys.modules[__name__], "_feed_page", lambda: copy.deepcopy(page))
+    index = _module().build_index("progress")
+    assert [item["_movieparadise_point_id"] for item in index.values() if item["type"] == "movie"] == ["pb:2"]
+
+
+def test_unknown_tier_is_read_once_from_capabilities(api) -> None:
+    writes, answers = api
+    mp_http.reset()
+    answers.append(_Resp({"limits": {"tier": "free"}}))
+    item = {"type": "movie", "ids": {"tmdb": "1"}, "progress_ms": 5, "duration_ms": 10, "progress_at": "2026-11-30T09:00:00Z"}
+    first, second = _module().add("progress", [item]), _module().add("progress", [item])
+    assert [w["path"] for w in writes] == ["/v1/capabilities"]
+    assert first["unresolved"][0]["reason"] == second["unresolved"][0]["reason"] == "movieparadise_premium_required"
+
+
+def test_rate_limited_runtime_lookup_is_retried_later(api) -> None:
+    from providers.sync.movieparadise._common import MovieParadiseSyncError
+
+    _, answers = api
+    answers.append(MovieParadiseSyncError("rate_limited", status=429, detail="minute"))
+    result = _module().add("progress", [{"type": "movie", "ids": {"tmdb": "1"}, "progress_percent": 30, "progress_at": "2026-11-30T09:00:00Z"}])
+    assert result["unresolved"][0]["reason"] == "movieparadise_retry_later"
+
+
+def test_rewatch_pause_uses_the_real_runtime_for_finished(api) -> None:
+    writes, answers = api
+    answers += [_Resp({"media": {"runtime": 22}}), _ok_all]
+    result = _module().add("progress", [{"type": "movie", "ids": {"tmdb": "329865"}, "progress_percent": 30, "progress_at": "2026-02-01T21:00:00Z"}])
+    assert result["count"] == 1 and writes[1]["path"] == "/v1/sync/playback"
+    early = _module().add("progress", [{"type": "movie", "ids": {"tmdb": "329865"}, "progress_percent": 30, "progress_at": "2026-02-01T19:00:00Z"}])
+    assert len(writes) == 2 and early["results"][0]["reason"] == "movieparadise_finished"

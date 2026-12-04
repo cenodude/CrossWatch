@@ -584,21 +584,26 @@ def _profile_playback_panel() -> str:
         <button class="cw-selection-button is-danger" type="button" data-playback-bulk="remove_progress" title="[[t:profile.playback.removeTitle]]"><span class="material-symbols-rounded" aria-hidden="true">delete</span>[[t:common.actions.remove]]</button>
       </span>
     </div>
-    <dialog id="profile-playback-edit" class="cw-tl-dialog" aria-labelledby="profile-playback-edit-title">
-      <form method="dialog" class="cw-tl-dialog-body">
-        <div class="cw-tl-dialog-head">
-          <span class="material-symbols-rounded" aria-hidden="true">edit</span>
-          <span><strong id="profile-playback-edit-title">[[t:profile.playback.edit]]</strong><small id="profile-playback-edit-sub"></small></span>
+    <dialog id="profile-playback-edit" class="cw-hub-tool-dialog cw-play-edit-dialog" aria-labelledby="profile-playback-edit-title">
+      <form method="dialog" class="cw-tool">
+        <header class="cw-tool-head">
+          <span class="cw-tool-icon"><span class="material-symbols-rounded" aria-hidden="true">edit</span></span>
+          <span class="cw-tool-titles"><h2 id="profile-playback-edit-title" tabindex="-1">[[t:profile.playback.edit]]</h2><p id="profile-playback-edit-sub"></p></span>
+          <button class="cw-tool-close" type="button" data-playback-dialog-cancel aria-label="[[t:common.actions.close]]" title="[[t:common.actions.close]]"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+        </header>
+        <div class="cw-tool-body">
+          <div class="cw-play-edit">
+            <input id="profile-playback-edit-range" type="range" min="2" max="99" step="1" aria-label="[[t:profile.playback.title]]">
+            <span class="cw-play-edit-value"><input id="profile-playback-edit-value" type="number" min="2" max="99" step="0.01" aria-label="[[t:profile.playback.percent]]"><span>%</span></span>
+          </div>
+          <div id="profile-playback-edit-error" class="cw-tl-dialog-error" role="alert"></div>
         </div>
-        <div class="cw-play-edit">
-          <input id="profile-playback-edit-range" type="range" min="2" max="99" step="1" aria-label="[[t:profile.playback.title]]">
-          <span class="cw-play-edit-value"><input id="profile-playback-edit-value" type="number" min="2" max="99" step="0.01" aria-label="[[t:profile.playback.percent]]"><span>%</span></span>
-        </div>
-        <div id="profile-playback-edit-error" class="cw-tl-dialog-error" role="alert"></div>
-        <div class="cw-tl-dialog-actions">
-          <button class="cw-tl-ghost" type="button" data-playback-dialog-cancel>[[t:common.actions.cancel]]</button>
-          <button class="cw-tl-primary" type="submit">[[t:common.actions.apply]]</button>
-        </div>
+        <footer class="cw-tool-foot">
+          <div class="cw-tool-foot-end">
+            <button class="cw-btn" type="button" data-playback-dialog-cancel>[[t:common.actions.cancel]]</button>
+            <button class="cw-btn primary" type="submit">[[t:common.actions.apply]]</button>
+          </div>
+        </footer>
       </form>
     </dialog>
     <dialog id="profile-playback-providers" class="cw-hub-tool-dialog cw-page-playback-settings" aria-labelledby="profile-playback-providers-title">

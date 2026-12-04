@@ -14,8 +14,7 @@ from typing import Any
 
 from cw_platform.run_control import raise_if_cancelled
 
-WAIT_POLICIES = ("minute", "hour", "platform", "auth")
-DAY_POLICIES = ("full_reads", "write_items")
+DAY_POLICIES = ("write_items",)
 MAX_WAIT_BACKGROUND_S = 90.0
 MAX_WAIT_FOREGROUND_S = 10.0
 MAX_BLOCK_S = 86400.0
@@ -116,11 +115,11 @@ def before_request(key: str, *, background: bool = False) -> None:
     for policy in DAY_POLICIES:
         if policy in waits:
             raise LimitReached(policy, waits[policy])
-    wait = max((waits.get(policy, 0.0) for policy in WAIT_POLICIES), default=0.0)
-    if wait <= 0:
+    if not waits:
         return
+    policy = max(waits, key=lambda name: waits[name])
+    wait = waits[policy]
     if wait > cap:
-        policy = max(WAIT_POLICIES, key=lambda name: waits.get(name, 0.0))
         raise LimitReached(policy, wait)
     if wait > 5.0:
         _LOG.info("Movie Paradise rate limit reached, waiting %.0fs", wait)
@@ -132,8 +131,7 @@ def record_response(key: str, status: Any, headers: Any) -> None:
     code = _int(status) or 0
     observed: dict[str, Any] = {}
     for name, field in (("X-RateLimit-Limit", "minute_limit"), ("X-RateLimit-Remaining", "minute_remaining"),
-                        ("X-RateLimit-Reset", "minute_reset"), ("X-FullReads-Remaining", "full_reads_remaining"),
-                        ("X-Items-Remaining", "items_remaining"), ("X-Items-Pool-Remaining", "items_pool_remaining")):
+                        ("X-RateLimit-Reset", "minute_reset"), ("X-Items-Remaining", "items_remaining"), ("X-Items-Pool-Remaining", "items_pool_remaining")):
         value = _int(header(headers, name))
         if value is not None and value >= 0:
             observed[field] = value

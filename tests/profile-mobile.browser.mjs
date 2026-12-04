@@ -543,7 +543,7 @@ for(const width of [390,980,1440]) test(`Hub Progress keeps provider actions, fi
   await page.locator('.cw-card-action-menu [data-playback-action="update_progress"]').click();
   await page.locator('#profile-playback-edit[open]').waitFor();
   assert.match(await page.locator('#profile-playback-edit-sub').innerText(),/1 provider record/);
-  await page.locator('#profile-playback-edit [data-playback-dialog-cancel]').click();
+  await page.locator('#profile-playback-edit .cw-tool-foot [data-playback-dialog-cancel]').click();
   await panel.locator('[data-playback-select]:enabled').first().waitFor();
   await panel.locator('[data-playback-select]').first().check({force:true});
   assert.equal(await page.locator('#profile-playback-bulk').isVisible(),true);
@@ -868,7 +868,7 @@ for(const theme of ['original','flat-dark','flat-light']) {
             const dialog=await page.locator('#profile-playback-edit').boundingBox();
             assert.ok(dialog.x>=0&&dialog.x+dialog.width<=width&&dialog.y>=0&&dialog.y+dialog.height<=height+1,JSON.stringify(dialog));
             if(process.env.CW_PROFILE_SCREENSHOTS) await page.screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/${theme}-${width}-dialog.png`});
-            await page.locator('#profile-playback-edit [data-playback-dialog-cancel]').tap();
+            await page.locator('#profile-playback-edit .cw-tool-foot [data-playback-dialog-cancel]').tap();
           }
           const list=panel.locator('[data-timeline-view="list"],[data-playback-view="list"],[data-collection-view="list"]');
           if(await list.count()) {

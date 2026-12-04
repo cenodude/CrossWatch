@@ -35,6 +35,7 @@ ID_SOURCES = ("tmdb", "imdb", "tvdb")
 WRITE_BATCH_SIZE = 100
 FEED_PUBLISH_WAITS = 15
 FEED_PUBLISH_PAUSE_S = 1.0
+FEED_PUBLISH_MAX_PAUSE_S = 5.0
 PENDING_RETRY_MAX_S = 30.0
 PENDING_RETRIES = 2
 
@@ -68,16 +69,12 @@ def _wait_text(seconds: float) -> str:
 
 def limit_message(policy: str, retry_after: float, hold: Any = None) -> str:
     wait = _wait_text(retry_after)
-    if policy == "full_reads":
-        return "Movie Paradise daily read limit reached, resets at 00:00 UTC"
     if policy == "write_items":
         text = "Movie Paradise daily write limit reached, resets at 00:00 UTC"
         if hold:
             name = _HOLD_NAMES.get(str(hold), str(hold))
             text += f". The first-sync allowance is held back by Movie Paradise's own {name}; switch that off in Movie Paradise to use it"
         return text
-    if policy == "hour":
-        return f"Movie Paradise hourly request limit reached, sync can continue in {wait}"
     if policy == "platform":
         return f"Movie Paradise is busy, try again in {wait}"
     if policy == "auth":
@@ -267,7 +264,8 @@ def _read_feed(adapter: Any, store: dict[str, Any], progress: Any = None) -> dic
         params: dict[str, Any] = {"limit": FEED_PAGE_SIZE}
         if cursor:
             params["cursor"] = cursor
-        page = body_of(request(adapter, "GET", "/v1/sync/changes", params=params))
+        response = request(adapter, "GET", "/v1/sync/changes", params=params)
+        page = body_of(response)
         items = page.get("items") if isinstance(page, Mapping) else None
         next_cursor = page.get("next_cursor") if isinstance(page, Mapping) else None
         if not isinstance(items, list) or not isinstance(next_cursor, str) or not next_cursor:
@@ -289,7 +287,8 @@ def _read_feed(adapter: Any, store: dict[str, Any], progress: Any = None) -> dic
             log(PROVIDER, "feed", "warn", "feed_publication_pending", changes=applied, waited=idle)
             return store
         if idle:
-            _pause(FEED_PUBLISH_PAUSE_S)
+            wait = mp_http.retry_after_seconds(getattr(response, "headers", None))
+            _pause(min(wait, FEED_PUBLISH_MAX_PAUSE_S) if wait > 0 else FEED_PUBLISH_PAUSE_S)
 
 
 def _capture_run() -> str:

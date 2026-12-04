@@ -122,13 +122,13 @@ function traktResetsNeedVip(state){
   if(!trakt||trakt.vip!==false) return false;
   return pairInstanceForKind(state,"trakt")===String(trakt.rep_instance||"default");
 }
-const DROPPED_TAG_TARGETS=["trakt","mdblist","simkl","wetrakr","flicklist","crosswatch"],DROPPED_PROVIDERS=[...DROPPED_TAG_TARGETS,"movieparadise"];
+const DROPPED_PROVIDERS=["trakt","mdblist","simkl","wetrakr","flicklist","crosswatch","movieparadise"];
 function droppedProviders(state){return [...new Set([state?.src,state?.dst].map(p=>String(p||"").trim().toLowerCase()))].filter(p=>DROPPED_PROVIDERS.includes(p))}
 function droppedTagAllowed(state,key){
   const src=String(state?.src||"").trim().toLowerCase(), dst=String(state?.dst||"").trim().toLowerCase();
   if(src===dst) return false;
-  if(key===src) return DROPPED_TAG_TARGETS.includes(dst);
-  return key===dst&&isTwoWayMode(state)&&DROPPED_TAG_TARGETS.includes(src);
+  if(key===src) return DROPPED_PROVIDERS.includes(dst);
+  return key===dst&&isTwoWayMode(state)&&DROPPED_PROVIDERS.includes(src);
 }
 function droppedMode(state,key){
   const blk=(state?.pairProviders?.[key])||{};
