@@ -169,22 +169,25 @@ class MovieParadiseSink:
         self._sessions: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self._premium_refused: dict[str, float] = {}
 
-    def _post(self, config: Mapping[str, Any], body: Mapping[str, Any], key: str) -> tuple[int, str, bool, float]:
+    def _post(self, config: Mapping[str, Any], body: Mapping[str, Any], key: str) -> dict[str, Any]:
         with requests.Session() as session:
             response = auth.request_with_auth(session, "POST", SCROBBLE_URL, cfg=config, instance_id=self.instance_id,
                                               json=dict(body), headers={"Idempotency-Key": key}, timeout=15, max_retries=1)
-        processed = str(response.headers.get("X-MP-Event-Processed") or "").strip().lower() == "true"
-        return int(response.status_code), _problem(response), processed, mp_http.retry_after_seconds(response.headers)
+        return {"status": int(response.status_code), "code": _problem(response),
+                "processed": mp_http.header(response.headers, "X-MP-Event-Processed").lower() == "true",
+                "retry_after": mp_http.retry_after_seconds(response.headers),
+                "watch_status": mp_http.header(response.headers, "X-MP-Watch-Status").lower(),
+                "watch_reason": mp_http.header(response.headers, "X-MP-Watch-Reason")}
 
     def _deliver(self, config: Mapping[str, Any], body: Mapping[str, Any], key: str, *, final: bool) -> dict[str, Any]:
         attempts = PROCESSED_RETRIES + 1 if final else 1
-        status, code, processed, retry = 0, "", False, 0.0
+        answer: dict[str, Any] = {}
         for attempt in range(attempts):
-            status, code, processed, retry = self._post(config, body, key)
-            if status != 202 or processed or attempt == attempts - 1:
+            answer = self._post(config, body, key)
+            if answer["status"] != 202 or answer["processed"] or attempt == attempts - 1:
                 break
-            time.sleep(min(PROCESSED_WAIT_S, retry or PROCESSED_WAIT_S))
-        return {"status": status, "code": code, "processed": processed, "retry_after": retry}
+            time.sleep(min(PROCESSED_WAIT_S, answer["retry_after"] or PROCESSED_WAIT_S))
+        return answer
 
     def _player(self, event: ScrobbleEvent, source: str, source_instance: str) -> str:
         seed = json.dumps([source, source_instance, event.server_uuid or "", event.account or ""])
@@ -303,7 +306,15 @@ class MovieParadiseSink:
             if completed:
                 state.pop("session_id", None)
                 state.pop("pending", None)
-                note_play(self.name, account, state["tokens"])
+                if answer["watch_status"] != "not_recorded":
+                    note_play(self.name, account, state["tokens"])
+                if answer["watch_status"] in ("already", "not_recorded"):
+                    reason = "already_recorded" if answer["watch_status"] == "already" else answer["watch_reason"] or "not_recorded"
+                    self._archive(event, config, action, progress, "skipped", reason)
+                    if answer["watch_status"] == "already":
+                        self._auto_remove(event, config)
+                    _log(f"play not added by Movie Paradise ({reason}) media='{name}'")
+                    return {"ok": True, "log_status": "skipped", "reason": reason, "processed": answer["processed"]}
             self._archive(event, config, action, progress, "ok")
             if action == "stop":
                 try:

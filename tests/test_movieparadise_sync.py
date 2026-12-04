@@ -124,21 +124,19 @@ def test_minute_limit_waits_and_day_limit_stops(monkeypatch: pytest.MonkeyPatch)
 
 def test_long_wait_in_foreground_is_refused_not_slept(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mp_http, "_sleep", lambda *a: pytest.fail("should not sleep"))
-    mp_http.record_response("user:1", 429, {"Retry-After": "900", "X-RateLimit-Policy": "hour"})
+    mp_http.record_response("user:1", 429, {"Retry-After": "900", "X-RateLimit-Policy": "platform"})
     with pytest.raises(mp_http.LimitReached) as exc:
         mp_http.before_request("user:1", background=False)
-    assert exc.value.policy == "hour"
+    assert exc.value.policy == "platform"
 
 
 def test_quota_observations_are_kept_per_account() -> None:
     mp_http.record_response("user:1", 200, {"X-RateLimit-Limit": "120", "X-RateLimit-Remaining": "117", "X-RateLimit-Reset": "28",
                                             "X-Items-Remaining": "9900", "X-Items-Pool-Remaining": "100000", "X-Items-Pool-Hold": "trakt_sync"})
-    mp_http.record_response("user:1", 200, {"X-FullReads-Remaining": "49"})
     quota = mp_http.quota("user:1")
     assert quota["minute_remaining"] == 117
     assert quota["items_remaining"] == 9900
     assert quota["items_pool_hold"] == "trakt_sync"
-    assert quota["full_reads_remaining"] == 49
     assert mp_http.quota("user:2").get("minute_remaining") is None
 
 
@@ -301,7 +299,8 @@ def test_manifest_reads_and_writes() -> None:
     assert caps["history"]["rewatches"]["write"] is True
     assert caps["history"]["unknown_dates"]["write"] is True and caps["history"]["unknown_dates"]["rewatches"]["write"] is False
     assert caps["playlists"]["delete"] is False and caps["playlists"]["reorder"] is True
-    assert get_manifest()["features"]["progress"] is False
+    assert get_manifest()["features"]["progress"] is True
+    assert caps["progress"]["types"] == {"movies": True, "shows": False, "seasons": False, "episodes": True}
 
 
 def _status_change(media: dict[str, Any], status: str | None, **state: Any) -> dict[str, Any]:
@@ -336,26 +335,17 @@ def test_status_adapter_maps_every_movie_paradise_status(feed) -> None:
     assert rows["show:7"].observation.watchlisted is True
 
 
-def test_status_adapter_is_a_source_only() -> None:
-    from cw_platform.status_mapping import Status
+def test_status_adapter_writes_paused_and_dropped_for_shows_only() -> None:
     from providers.sync._status_mapping import provider_caps
-    from providers.sync.movieparadise import _common
-    from providers.sync.movieparadise._status import StatusAdapter
 
     caps = provider_caps("MOVIEPARADISE")
     assert caps["media"]["shows"]["readable"] == ["watching", "on_hold", "dropped", "completed"]
     assert caps["media"]["movies"]["readable"] == ["watching", "dropped", "completed"]
-    assert all(media["writable"] == [] for media in caps["media"].values())
-    adapter = StatusAdapter({})
-    record: Any = object()
-    assert adapter.blockers(record, Status.DROPPED)
-    with pytest.raises(_common.MovieParadiseSyncError):
-        adapter.write(record, Status.DROPPED)
+    assert caps["media"]["shows"]["writable"] == ["on_hold", "dropped"]
+    assert caps["media"]["movies"]["writable"] == []
 
 
 @pytest.mark.parametrize(("policy", "wait", "expected"), [
-    ("hour", 1380, "Movie Paradise hourly request limit reached, sync can continue in 23 min"),
-    ("full_reads", 40000, "Movie Paradise daily read limit reached, resets at 00:00 UTC"),
     ("write_items", 40000, "Movie Paradise daily write limit reached, resets at 00:00 UTC"),
     ("platform", 3, "Movie Paradise is busy, try again in 3s"),
 ])
@@ -433,11 +423,14 @@ def test_cleanup_reads_the_current_state_every_time(feed) -> None:
     assert len(calls) == 2 and calls[1]["params"]["cursor"] == "c1"
 
 
-def test_capture_keeps_plays_when_statuses_cannot_be_written(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_capture_leaves_up_to_date_shows_out(feed) -> None:
     from services import capture_statuses
 
-    monkeypatch.setattr("providers.sync.movieparadise._status.StatusAdapter.read", lambda self: pytest.fail("statuses were read"))
-    assert capture_statuses.capture_statuses({"movieparadise": {"access_token": "x"}}, "MOVIEPARADISE", "default") is None
+    pages, _ = feed
+    shows = [{**SHOW, "title": name, "ids": {**SHOW["ids"], "mp": mp, "tmdb": mp}} for name, mp in (("Paused", 1), ("Caught up", 2))]
+    pages += [_page([_status_change(shows[0], "paused"), _status_change(shows[1], "up_to_date")], "c1", True)]
+    out = capture_statuses.capture_statuses({"movieparadise": {"access_token": "x", "user_id": "1"}}, "MOVIEPARADISE", "default")
+    assert [row["item"]["title"] for row in out["items"]] == ["Paused"]
 
 
 def test_full_restore_puts_history_before_ratings() -> None:
@@ -472,7 +465,7 @@ def test_dropped_shows_are_read_for_ignore_and_tag_elsewhere(feed) -> None:
     dropped_movie = {**MOVIE, "ids": {**MOVIE["ids"], "mp": 779, "tmdb": 1}}
     pages += [_page([_title(SHOW, library=_library(status="dropped")), _title(dropped_movie, library=_library(status="dropped"))], "c1", True)]
     ops = load_sync_ops("MOVIEPARADISE")
-    assert reads_dropped(ops) and not tags_dropped(ops) and "movieparadise" in _DROPPED_SHOW_PROVIDERS
+    assert reads_dropped(ops) and tags_dropped(ops) and "movieparadise" in _DROPPED_SHOW_PROVIDERS
     tokens = MOVIEPARADISEModule({"movieparadise": {"access_token": "x", "user_id": "1"}}, instance_id="default").dropped_show_tokens()
     assert {"tmdb:83867", "tvdb:393189", "imdb:tt9253284"} <= tokens and "tmdb:1" not in tokens
     episode = {"type": "episode", "show_ids": {"tmdb": "83867"}, "ids": {"tmdb": "5"}, "season": 1, "episode": 1}
@@ -489,7 +482,7 @@ def test_dropped_shows_read_failure_drops_nothing(feed) -> None:
     assert MOVIEPARADISEModule({"movieparadise": {"access_token": "x", "user_id": "1"}}, instance_id="default").dropped_show_tokens() == set()
 
 
-def test_continue_watching_lists_resume_points_read_only(feed, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_continue_watching_lists_and_changes_resume_points(feed, monkeypatch: pytest.MonkeyPatch) -> None:
     from services.playback_progress.adapters.movieparadise import MovieParadisePlaybackAdapter
     from services.playback_progress.service import PlaybackProgressService
     from providers.sync._mod_MOVIEPARADISE import MOVIEPARADISEModule
@@ -507,10 +500,11 @@ def test_continue_watching_lists_resume_points_read_only(feed, monkeypatch: pyte
     ]
     pages += [_page([_title(MOVIE, playback=points), _title(SHOW, playback=episode_points)], "c1", True)]
     cfg = {"movieparadise": {"access_token": "x", "user_id": "1"}}
+    mp_http.record_capabilities(_common_key(cfg), {"limits": {"tier": "premium"}})
     adapter = MovieParadisePlaybackAdapter()
     caps = adapter.capabilities(cfg, instance_id="default", instance_label="Default")
     assert caps.read and caps.mark_watched and caps.bulk_mark_watched
-    assert not (caps.update_progress or caps.remove_progress or caps.bulk_remove_progress or caps.bulk_update_progress)
+    assert caps.update_progress and caps.remove_progress and caps.bulk_remove_progress and caps.bulk_update_progress
     listed = adapter.list_progress(cfg, instance_id="default", instance_label="Default")
     assert listed.ok
     rows = {row.remote_id: row for row in listed.items}
@@ -518,11 +512,42 @@ def test_continue_watching_lists_resume_points_read_only(feed, monkeypatch: pyte
     movie, episode = rows["pb:778"], rows["pb:812345:992"]
     assert (movie.media_type, movie.progress_percent, movie.duration_seconds, movie.remaining_seconds, movie.source_app) == ("movie", 40.0, 6960, 4176, "plex")
     assert (episode.media_type, episode.season, episode.episode, episode.series_title) == ("episode", 1, 3, "Andor")
-    assert all(row.can_mark_watched and not row.can_remove_progress and not row.can_update_progress for row in rows.values())
+    assert all(row.can_mark_watched and row.can_remove_progress and row.can_update_progress for row in rows.values())
     sent = []
     monkeypatch.setattr(MOVIEPARADISEModule, "add", lambda self, feature, items, dry_run=False: sent.append((feature, list(items)))
                         or {"ok": True, "count": 1, "confirmed_keys": ["k"]})
+    monkeypatch.setattr(MOVIEPARADISEModule, "remove", lambda self, feature, items, dry_run=False: sent.append((feature, list(items)))
+                        or {"ok": True, "count": 1, "confirmed_keys": ["k"]})
     done = adapter.mark_watched(cfg, movie.to_dict(), instance_id="default", instance_label="Default", watched_at="2026-11-29T10:00:00Z")
     assert done.ok and sent[0][0] == "history" and sent[0][1][0]["watched_at"] == "2026-11-29T10:00:00Z"
-    assert not adapter.remove_progress(cfg, movie.to_dict(), instance_id="default", instance_label="Default").ok
+    assert adapter.update_progress(cfg, movie.to_dict(), 50, instance_id="default", instance_label="Default").ok
+    assert sent[1][0] == "progress" and (sent[1][1][0]["progress_ms"], sent[1][1][0]["duration_ms"]) == (3480000, 6960000)
+    assert adapter.remove_progress(cfg, movie.to_dict(), instance_id="default", instance_label="Default").ok
+    monkeypatch.setattr(MOVIEPARADISEModule, "add", lambda self, feature, items, dry_run=False: {
+        "ok": True, "count": 0, "confirmed_keys": [], "results": [{"status": "skipped", "reason": "movieparadise_newer_position"}]})
+    refused = adapter.update_progress(cfg, movie.to_dict(), 70, instance_id="default", instance_label="Default")
+    assert not refused.ok and refused.reason == "movieparadise_newer_position" and "Newer" not in refused.message
+    assert sent[2][0] == "progress" and sent[2][1][0]["_movieparadise_paused_at"] == "2026-11-28T22:13:58Z"
+    mp_http.record_capabilities(_common_key(cfg), {"limits": {"tier": "free"}})
+    free = adapter.capabilities(cfg, instance_id="default", instance_label="Default")
+    assert free.read and free.mark_watched and not (free.update_progress or free.remove_progress)
     assert "movieparadise" in PlaybackProgressService().adapters
+
+
+def _common_key(cfg: dict[str, Any]) -> str:
+    from providers.sync._mod_MOVIEPARADISE import MOVIEPARADISEModule
+    from providers.sync.movieparadise._common import account_key
+
+    return account_key(MOVIEPARADISEModule(cfg, instance_id="default"))
+
+
+def test_empty_feed_page_waits_as_long_as_movie_paradise_asks(monkeypatch: pytest.MonkeyPatch, adapter, tmp_path) -> None:
+    from providers.sync.movieparadise import _common
+
+    answers = [_Resp(_page([], "c1", False), headers={"Retry-After": "2"}), _Resp(_page(FEED, "c2", True))]
+    paused: list[float] = []
+    monkeypatch.setattr(_common, "request", lambda *a, **k: answers.pop(0))
+    monkeypatch.setattr(_common, "feed_path", lambda adapter: tmp_path / "feed.json")
+    monkeypatch.setattr(_common, "_pause", paused.append)
+    _common.feed_snapshot(adapter)
+    assert paused == [2.0]

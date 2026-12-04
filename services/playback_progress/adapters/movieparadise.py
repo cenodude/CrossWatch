@@ -1,36 +1,19 @@
 # services/playback_progress/adapters/movieparadise.py
-# CrossWatch - Movie Paradise resume points from the change feed copy, read only with mark watched
+# CrossWatch - Movie Paradise resume points from the change feed copy with mark watched and Premium update or remove
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from typing import Any, Mapping
 
-from cw_platform.id_map import canonical_key
+from cw_platform.reason_catalog import outcome_text
 from providers.sync._mod_MOVIEPARADISE import OPS, MOVIEPARADISEModule
-from providers.sync.movieparadise._common import MovieParadiseSyncError, child_item, feed_snapshot, int_value, media_item, titles
+from providers.sync.movieparadise._common import MovieParadiseSyncError, feed_snapshot, int_value
+from providers.sync.movieparadise._progress import free_account, points_index
 from ..models import PlaybackActionResult, PlaybackCapabilities, PlaybackListResult, PlaybackRecord, utc_now_iso
 from .base import PlaybackProgressAdapter, public_failure
 
-READ_ONLY_MESSAGE = "Movie Paradise resume points can only be read. Finishing the title clears it."
-
-
-def _item(media: Mapping[str, Any], point: Mapping[str, Any]) -> dict[str, Any] | None:
-    kind = point.get("type")
-    if kind == "movie":
-        item = media_item(media)
-        return item if item["type"] == "movie" else None
-    episode = point.get("episode")
-    if kind != "episode" or not isinstance(episode, Mapping):
-        return None
-    return child_item(media, "episode", int_value(episode.get("season")), int_value(episode.get("number")), episode.get("ids"))
-
-
-def _percent(point: Mapping[str, Any]) -> float | None:
-    value = point.get("progress")
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 100:
-        return float(value)
-    position, duration = int_value(point.get("position_ms")), int_value(point.get("duration_ms"))
-    return round(position * 100 / duration, 1) if duration > 0 else None
+FREE_MESSAGE = "Movie Paradise only accepts resume point changes from Premium accounts. Finishing the title clears it."
+_PROGRESS_FIELDS = ("progress_ms", "duration_ms", "progress_percent", "progress_at", "_movieparadise_point_id", "_movieparadise_source")
 
 
 class MovieParadisePlaybackAdapter(PlaybackProgressAdapter):
@@ -41,43 +24,41 @@ class MovieParadisePlaybackAdapter(PlaybackProgressAdapter):
     def capabilities(self, config_view: Mapping[str, Any], *, instance_id: str, instance_label: str) -> PlaybackCapabilities:
         try:
             configured = OPS.is_configured({**config_view, "_cw_provider_instance": instance_id})
+            writable = configured and not free_account(MOVIEPARADISEModule(config_view, instance_id))
         except Exception:
-            configured = False
+            configured = writable = False
         return PlaybackCapabilities(
             provider=self.provider, provider_label=self.provider_label, instance_id=instance_id, instance_label=instance_label,
             configured=configured, read=configured, mark_watched=configured, bulk_mark_watched=configured,
+            update_progress=writable, remove_progress=writable, bulk_update_progress=writable, bulk_remove_progress=writable,
             supports_movies=configured, supports_episodes=configured,
             reason="" if configured else "Movie Paradise is not connected for this profile.")
 
     def list_progress(self, config_view: Mapping[str, Any], *, instance_id: str, instance_label: str,
                       force_refresh: bool = False) -> PlaybackListResult:
         try:
-            store = feed_snapshot(MOVIEPARADISEModule(config_view, instance_id))
+            module = MOVIEPARADISEModule(config_view, instance_id)
+            writable = not free_account(module)
             items = []
-            for media, state in titles(store):
-                for point in state.get("playback") or []:
-                    if not isinstance(point, Mapping):
-                        continue
-                    item = _item(media, point)
-                    percent = _percent(point)
-                    if item is None or percent is None or not 0 < percent < 100:
-                        continue
-                    duration = int_value(point.get("duration_ms")) / 1000 or None
-                    key = canonical_key(item)
-                    items.append(PlaybackRecord(
-                        provider=self.provider, provider_label=self.provider_label, instance_id=instance_id, instance_label=instance_label,
-                        remote_id=str(point.get("id") or key), canonical_key=key, media_type=item["type"],
-                        title=str(item.get("series_title") or item.get("title") or ""),
-                        episode_title=str(item.get("title") or "") if item["type"] == "episode" else "",
-                        series_title=str(item.get("series_title") or ""), season=item.get("season"), episode=item.get("episode"),
-                        year=item.get("year"), ids=dict(item.get("ids") or {}), progress_percent=percent,
-                        duration_seconds=round(duration) if duration else None,
-                        remaining_seconds=max(0, round(duration * (100 - percent) / 100)) if duration else None,
-                        progress_at=point.get("event_at"), updated_at=point.get("event_at"),
-                        source_app=str(point.get("source") or ""),
-                        can_mark_watched=True, can_update_progress=False, can_remove_progress=False,
-                        capability_messages=[READ_ONLY_MESSAGE],
-                        provider_metadata={"history_item": item, "show_ids": item.get("show_ids", {})}))
+            for key, item in points_index(feed_snapshot(module)).items():
+                duration = int_value(item.get("duration_ms"), 0) / 1000 or None
+                percent = float(item["progress_percent"])
+                media = {k: v for k, v in item.items() if k not in _PROGRESS_FIELDS}
+                items.append(PlaybackRecord(
+                    provider=self.provider, provider_label=self.provider_label, instance_id=instance_id, instance_label=instance_label,
+                    remote_id=str(item.get("_movieparadise_point_id") or key), canonical_key=key, media_type=item["type"],
+                    title=str(item.get("series_title") or item.get("title") or ""),
+                    episode_title=str(item.get("title") or "") if item["type"] == "episode" else "",
+                    series_title=str(item.get("series_title") or ""), season=item.get("season"), episode=item.get("episode"),
+                    year=item.get("year"), ids=dict(item.get("ids") or {}), progress_percent=percent,
+                    duration_seconds=round(duration) if duration else None,
+                    remaining_seconds=max(0, round(duration * (100 - percent) / 100)) if duration else None,
+                    progress_at=item.get("progress_at"), updated_at=item.get("progress_at"),
+                    source_app=str(item.get("_movieparadise_source") or ""),
+                    can_mark_watched=True, can_update_progress=writable, can_remove_progress=writable,
+                    capability_messages=[] if writable else [FREE_MESSAGE],
+                    provider_metadata={"history_item": media, "show_ids": item.get("show_ids", {}),
+                                       "duration_ms": int_value(item.get("duration_ms"), 0)}))
             return PlaybackListResult(ok=True, provider=self.provider, instance_id=instance_id, items=items, refreshed_at=utc_now_iso())
         except MovieParadiseSyncError as exc:
             return PlaybackListResult(ok=False, provider=self.provider, instance_id=instance_id, error_code=exc.reason,
@@ -85,32 +66,61 @@ class MovieParadisePlaybackAdapter(PlaybackProgressAdapter):
                                       remote_status=exc.status_code or None,
                                       retryable=exc.status_code in (429, 500, 502, 503, 504) or bool(exc.retry_after))
 
-    def mark_watched(self, config_view: Mapping[str, Any], record: Mapping[str, Any], *, instance_id: str,
-                     instance_label: str, watched_at: str | None = None) -> PlaybackActionResult:
+    def _apply(self, config_view: Mapping[str, Any], record: Mapping[str, Any], *, instance_id: str, operation: str,
+               progress_percent: float | None = None, watched_at: str | None = None) -> PlaybackActionResult:
         metadata = record.get("provider_metadata")
         source = metadata.get("history_item") if isinstance(metadata, Mapping) else None
         if not isinstance(source, Mapping):
-            return public_failure(provider=self.provider, instance_id=instance_id, operation="mark_watched",
+            return public_failure(provider=self.provider, instance_id=instance_id, operation=operation,
                                   error_code="missing_media", message="Missing Movie Paradise playback media.")
-        item = {**dict(source), "watched": True, "watched_at": watched_at or utc_now_iso()}
+        item = dict(source)
+        if operation == "update_progress":
+            if progress_percent is None or not 0 < progress_percent < 100:
+                return public_failure(provider=self.provider, instance_id=instance_id, operation=operation,
+                                      error_code="invalid_progress", message="A valid playback position is required.")
+            duration = int_value(metadata.get("duration_ms"), 0) if isinstance(metadata, Mapping) else 0
+            item.update(progress_percent=progress_percent, progress_at=utc_now_iso())
+            if duration > 0:
+                item.update(duration_ms=duration, progress_ms=round(duration * progress_percent / 100))
+        elif operation == "mark_watched":
+            item.update(watched=True, watched_at=watched_at or utc_now_iso())
         try:
-            result = MOVIEPARADISEModule(config_view, instance_id).add("history", [item])
+            module = MOVIEPARADISEModule(config_view, instance_id)
+            if operation == "remove_progress":
+                result = module.remove("progress", [item])
+            else:
+                result = module.add("progress" if operation == "update_progress" else "history", [item])
         except MovieParadiseSyncError as exc:
-            return public_failure(provider=self.provider, instance_id=instance_id, operation="mark_watched",
+            return public_failure(provider=self.provider, instance_id=instance_id, operation=operation,
                                   error_code=exc.reason, message=str(exc) or "Movie Paradise update failed.")
-        ok = bool(result.get("ok")) and bool(result.get("confirmed_keys"))
+        skipped = next((row for row in result.get("results", []) if row.get("status") == "skipped"), None)
+        reason = str(skipped.get("reason") or "") if skipped else ""
+        unchanged = reason == "progress_unchanged"
+        ok = bool(result.get("ok")) and (bool(result.get("confirmed_keys")) or unchanged)
+        failure = next(iter(result.get("unresolved") or []), {})
+        if skipped and not unchanged:
+            text = outcome_text(reason)
+            message = text[1] if text else "Movie Paradise kept its own resume point."
+        elif skipped:
+            message = "Playback update skipped."
+        else:
+            message = "Movie Paradise updated." if ok else str(failure.get("message") or "Movie Paradise update could not be verified.")
         return PlaybackActionResult(
-            ok=ok, provider=self.provider, instance_id=instance_id, operation="mark_watched",
+            ok=ok, provider=self.provider, instance_id=instance_id, operation=operation,
             remote_id=str(record.get("remote_id") or ""), canonical_key=str(record.get("canonical_key") or ""),
-            status="applied" if ok else "failed", message="Movie Paradise updated." if ok else "Movie Paradise update could not be verified.",
-            error_code="" if ok else "write_not_verified", history_result=result)
+            status="skipped" if skipped else "applied" if ok else "failed", reason=reason, message=message,
+            error_code="" if ok else reason or str(failure.get("reason") or "write_not_verified"),
+            history_result=result if operation == "mark_watched" else None)
 
-    def remove_progress(self, config_view: Mapping[str, Any], record: Mapping[str, Any], *, instance_id: str,
-                        instance_label: str) -> PlaybackActionResult:
-        return public_failure(provider=self.provider, instance_id=instance_id, operation="remove_progress",
-                              error_code="unsupported", message=READ_ONLY_MESSAGE)
+    def mark_watched(self, config_view: Mapping[str, Any], record: Mapping[str, Any], *, instance_id: str,
+                     instance_label: str, watched_at: str | None = None) -> PlaybackActionResult:
+        return self._apply(config_view, record, instance_id=instance_id, operation="mark_watched", watched_at=watched_at)
 
     def update_progress(self, config_view: Mapping[str, Any], record: Mapping[str, Any], progress_percent: float, *,
                         instance_id: str, instance_label: str) -> PlaybackActionResult:
-        return public_failure(provider=self.provider, instance_id=instance_id, operation="update_progress",
-                              error_code="unsupported", message=READ_ONLY_MESSAGE)
+        return self._apply(config_view, record, instance_id=instance_id, operation="update_progress",
+                           progress_percent=progress_percent)
+
+    def remove_progress(self, config_view: Mapping[str, Any], record: Mapping[str, Any], *, instance_id: str,
+                        instance_label: str) -> PlaybackActionResult:
+        return self._apply(config_view, record, instance_id=instance_id, operation="remove_progress")

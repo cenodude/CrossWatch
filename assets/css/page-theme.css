@@ -1417,7 +1417,7 @@ input.cw-timestamp-input::-webkit-datetime-edit-second-field{font-family:Arial,s
   body.cw-profile-page .cw-profile-panel .cw-tl-select{background:transparent;border:0;backdrop-filter:none;-webkit-backdrop-filter:none}
   body.cw-profile-page .cw-profile-panel .cw-tl-select::before{border:1px solid var(--cw-selection-control-border);border-radius:5px;background:var(--cw-selection-art-bg)}
   body.cw-profile-page .cw-profile-panel .cw-tl-select:has(input:checked)::before{border-color:var(--cw-selection-art-border);background:var(--cw-selection-art-checked-bg)}
-  body.cw-profile-page :is(.cw-hub-records-search input,.cw-set-input,.cw-tl-dialog input[type="number"]){font-size:16px}
+  body.cw-profile-page :is(.cw-hub-records-search input,.cw-set-input,.cw-play-edit-value input){font-size:16px}
 }
 
 #pairs_list .cw-page-pair-handle{border:1px solid color-mix(in srgb,var(--cw-theme-accent) 35%,var(--cw-theme-border));border-radius:11px;background:color-mix(in srgb,var(--cw-theme-accent) 18%,var(--cw-theme-surface));color:var(--cw-theme-text);font-family:inherit;font-size:14px;font-weight:800;line-height:1}
@@ -2436,6 +2436,9 @@ html[data-cw-theme="flat-light"] .cw-tool-head::after{opacity:.3}
 .cw-tool-card,.cw-tool-status,.cw-tool-day{border:1px solid var(--cw-theme-border);border-radius:14px;background:color-mix(in srgb,var(--cw-theme-surface-raised) 55%,transparent)}
 .cw-tool-card-icon{border-radius:11px;background:color-mix(in srgb,var(--cw-theme-accent) 14%,transparent);color:var(--cw-theme-accent)}
 .cw-tool-card-label{color:var(--cw-theme-text);font-size:14px;font-weight:600}
+.cw-play-edit input[type="range"]{accent-color:var(--cw-theme-accent)}
+.cw-play-edit-value{color:var(--cw-theme-muted);font-weight:600}
+.cw-play-edit-value input{border:1px solid var(--cw-theme-border-strong);border-radius:var(--cw-page-control-radius);background:var(--cw-theme-input);color:var(--cw-theme-text);color-scheme:var(--cw-page-input-scheme);font-weight:600}
 .cw-tool-select,.cw-tool-input,.cw-tool-search{border:1px solid var(--cw-theme-border-strong);border-radius:var(--cw-page-control-radius);background:var(--cw-theme-input);color:var(--cw-theme-text);color-scheme:var(--cw-page-input-scheme)}
 .cw-tool-search input{color:var(--cw-theme-text);outline:0}
 .cw-tool-search .material-symbols-rounded{color:var(--cw-theme-muted)}

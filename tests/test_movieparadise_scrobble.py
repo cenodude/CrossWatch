@@ -171,6 +171,22 @@ def test_completed_stop_waits_until_the_event_is_processed_with_the_same_key(liv
     assert len(live.completed) == 1
 
 
+@pytest.mark.parametrize(("status", "reason", "window"), [("already", "already_recorded", True), ("not_recorded", "too_short", False)])
+def test_stop_movie_paradise_did_not_record_is_logged_as_skipped(live, status, reason, window) -> None:
+    assert live.sink.send(event(progress=50))["ok"]
+    headers = {"X-MP-Event-Processed": "true", "X-MP-Watch-Status": status}
+    if status == "not_recorded":
+        headers["X-MP-Watch-Reason"] = "too_short"
+    live.answers.append(_Resp(headers=headers))
+    cleaned: list[Any] = []
+    live.sink._auto_remove = lambda *args: cleaned.append(args)
+    result = live.sink.send(event(action="stop", progress=96))
+    assert result["ok"] and result["log_status"] == "skipped" and result["reason"] == reason
+    assert bool(cleaned) is window
+    assert live.completed == [] and live.archived[-1]["status"] == "skipped" and live.archived[-1]["reason"] == reason
+    assert _play_window.recent_play(live.sink.name, mp_http.account_key(CFG["movieparadise"]), sink._tokens(event())) is window
+
+
 def test_pause_is_not_retried_when_still_processing(live) -> None:
     live.answers.append(_Resp(headers={}))
     result = live.sink.send(event(action="pause", progress=40))

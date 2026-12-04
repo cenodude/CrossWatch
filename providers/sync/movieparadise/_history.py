@@ -173,11 +173,59 @@ def _is_claimed(state: Mapping[str, Any], item: Mapping[str, Any]) -> bool:
     return False
 
 
+def _holds_more(state: Mapping[str, Any]) -> bool:
+    library = state.get("library")
+    entry: Mapping[str, Any] = library if isinstance(library, Mapping) else {}
+    if entry.get("rating") is not None or entry.get("favorite") is True or entry.get("status") in ("dropped", "paused"):
+        return True
+    if state.get("on_watchlist") is True or any(state.get(name) for name in ("season_ratings", "episode_ratings", "playback")):
+        return True
+    watched = state.get("watched")
+    for season in (watched.get("seasons") if isinstance(watched, Mapping) else None) or []:
+        if isinstance(season, Mapping) and any(isinstance(episode, Mapping) and episode.get("claimed") is True
+                                               for episode in season.get("episodes") or []):
+            return True
+    return False
+
+
+def _untrack_emptied(adapter: Any, states: Mapping[int, tuple[Mapping[str, Any], Mapping[str, Any]]],
+                     answers: Mapping[str, Mapping[str, Any]], play_rows: Mapping[str, tuple[int, str]]) -> None:
+    done: dict[int, set[str]] = {}
+    for row_key, (owner, play_id) in play_rows.items():
+        if answers.get(row_key, {}).get("status") in ("ok", "already"):
+            done.setdefault(owner, set()).add(play_id)
+    rows: list[tuple[str, dict[str, Any]]] = []
+    for owner, play_ids in done.items():
+        media, state = states[owner]
+        every = {str(play["id"]) for play in state.get("history") or [] if isinstance(play, Mapping) and play.get("id")}
+        if not every or not every <= play_ids or _holds_more(state):
+            continue
+        try:
+            rows.append((canonical_key(media_item(media)), target_payload(media_item(media), kinds=("movie", "show"))))
+        except MovieParadiseSyncError:
+            continue
+    if not rows:
+        return
+    current = {canonical_key(media_item(media)): state for media, state in titles(feed_snapshot(adapter))}
+    removed = set().union(*done.values())
+    rows = [(key, payload) for key, payload in rows if key not in current or not (
+        {str(play.get("id")) for play in current[key].get("history") or [] if isinstance(play, Mapping)} - removed
+        or _holds_more(current[key]))]
+    if not rows:
+        return
+    answers = post_items(adapter, "/v1/sync/library/remove", rows, "history")
+    kept = [key for key, answer in answers.items() if answer.get("status") not in ("ok", "already")]
+    log(PROVIDER, "history", "info", "library_untracked", removed=len(rows) - len(kept), kept=len(kept) or None)
+
+
 def _remove(adapter: Any, items: list[Mapping[str, Any]], *, dry_run: bool) -> dict[str, Any]:
     event_mode = bool(adapter.config.get("_cw_history_rewatches"))
-    lookup = _title_lookup(feed_snapshot(adapter))
+    store = feed_snapshot(adapter)
+    lookup = _title_lookup(store)
+    states = {id(state): (media, state) for media, state in titles(store)}
     rows: list[tuple[str, dict[str, Any]]] = []
     owners: dict[str, list[str]] = {}
+    play_rows: dict[str, tuple[int, str]] = {}
     confirmed: list[str] = []
     unresolved: list[dict[str, Any]] = []
     for item in items:
@@ -200,6 +248,8 @@ def _remove(adapter: Any, items: list[Mapping[str, Any]], *, dry_run: bool) -> d
             row_key = f"{key}\x00{play['id']}"
             owners[key].append(row_key)
             rows.append((row_key, {"id": str(play["id"])}))
+            if state is not None:
+                play_rows[row_key] = (id(state), str(play["id"]))
     if dry_run or not rows:
         return build_op_result(ok=not unresolved, count=len(owners) if dry_run else len(confirmed),
                                confirmed_keys=None if dry_run else confirmed, unresolved=unresolved,
@@ -214,6 +264,10 @@ def _remove(adapter: Any, items: list[Mapping[str, Any]], *, dry_run: bool) -> d
             unresolved.append(row)
         else:
             confirmed.append(key)
+    try:
+        _untrack_emptied(adapter, states, answers, play_rows)
+    except MovieParadiseSyncError as exc:
+        log(PROVIDER, "history", "warn", "library_untrack_failed", reason=exc.reason)
     log(PROVIDER, "history", "info", "remove_done", applied=len(confirmed), unresolved=len(unresolved))
     return build_op_result(ok=not unresolved, count=len(confirmed), confirmed_keys=confirmed,
                            unresolved=unresolved, unresolved_keys=[r["key"] for r in unresolved])

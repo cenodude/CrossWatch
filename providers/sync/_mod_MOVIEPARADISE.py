@@ -1,5 +1,5 @@
 # providers/sync/_mod_MOVIEPARADISE.py
-# CrossWatch - Movie Paradise watchlist, ratings, history, list and status sync module
+# CrossWatch - Movie Paradise watchlist, ratings, history, resume point, list and status sync module
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
@@ -16,14 +16,14 @@ from cw_platform.run_control import raise_if_cancelled
 from providers.auth import _auth_MOVIEPARADISE as auth
 from providers.sync._log import log
 from providers.sync._mod_common import build_op_result, build_session, make_snapshot_progress
-from providers.sync.movieparadise import _history, _playlists, _ratings, _watchlist
+from providers.sync.movieparadise import _history, _playlists, _progress, _ratings, _status, _watchlist
 from providers.sync.movieparadise._common import WRITE_BATCH_SIZE, MovieParadiseSyncError, body_of, feed_lock, request
 
-__VERSION__ = "0.2"
+__VERSION__ = "0.3"
 __all__ = ["get_manifest", "MOVIEPARADISEModule", "OPS"]
 
-_FEATURES = {"watchlist": True, "history": True, "ratings": True, "progress": False, "playlists": True}
-_FEATURE_MODULES = {"watchlist": _watchlist, "history": _history, "ratings": _ratings}
+_FEATURES = {"watchlist": True, "history": True, "ratings": True, "progress": True, "playlists": True}
+_FEATURE_MODULES = {"watchlist": _watchlist, "history": _history, "ratings": _ratings, "progress": _progress}
 _IDS = ["tmdb", "imdb", "tvdb"]
 _SHARED = {"read": True, "write": True, "upsert": True, "remove": True, "observed_deletes": True,
            "accepted_ids": _IDS, "provides_ids": _IDS, "batch_size": WRITE_BATCH_SIZE}
@@ -84,6 +84,8 @@ def get_manifest() -> Mapping[str, Any]:
                     "event_history": True, "rewatches": {"read": True, "write": True, "account_gate": False},
                     "unknown_dates": _UNKNOWN_DATES},
                 "ratings": {**_SHARED, "needs_library": True, "manual_scale": {"step": 0.5}, "step": 0.1, "types": {"movies": True, "shows": True, "seasons": True, "episodes": True}},
+                "progress": {**_SHARED, "types": {"movies": True, "shows": False, "seasons": False, "episodes": True},
+                    "requires_duration": False, "completion_policy": {"progress_write": {"mode": "none"}}},
                 "playlists": _PLAYLIST_CAPABILITIES}}
 
 
@@ -157,6 +159,10 @@ class MOVIEPARADISEModule:
             log("MOVIEPARADISE", "history", "warn", "dropped_load_failed", reason=exc.reason)
             return set()
 
+    def tag_dropped_shows(self, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+        with feed_lock(self):
+            return _status.tag_dropped_shows(self, list(items))
+
     def _write(self, feature: str, items: Iterable[Mapping[str, Any]], *, remove: bool, dry_run: bool) -> dict[str, Any]:
         module = _FEATURE_MODULES.get(feature)
         if module is None:
@@ -169,6 +175,8 @@ class MOVIEPARADISEModule:
             keys = [_item_key(self, feature, item) for item in sources]
             if exc.reason == "rate_limited":
                 reason = "movieparadise_waiting_daily_limit" if exc.detail == "write_items" else "movieparadise_retry_later"
+            elif exc.reason == "premium_required":
+                reason = "movieparadise_premium_required"
             else:
                 reason = "movieparadise_request_failed"
             return build_op_result(ok=False, unresolved_keys=keys, error=exc.reason, message=str(exc),
@@ -217,6 +225,9 @@ class _MOVIEPARADISEOPS:
 
     def dropped_show_tokens(self, cfg: Mapping[str, Any]) -> set[str]:
         return MOVIEPARADISEModule(cfg).dropped_show_tokens()
+
+    def tag_dropped_shows(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+        return MOVIEPARADISEModule(cfg).tag_dropped_shows(items)
 
     def list_playlist_resources(self, cfg: Mapping[str, Any], *, instance: str | None = None) -> list[Any]:
         return list(_playlists.list_resources(MOVIEPARADISEModule(cfg, instance_id=instance)))
