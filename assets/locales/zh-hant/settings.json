@@ -1997,8 +1997,7 @@
       "inProgressNoTotal": "進行中；總數尚無法取得",
       "origin": {
         "sync": "同步",
-        "playlists": "播放清單",
-        "tracker": "追蹤器"
+        "playlists": "播放清單"
       },
       "op": {
         "add": "新增",
@@ -2309,7 +2308,6 @@
       "season": "季",
       "part": "部分",
       "advancedIds": "進階 · 手動 ID",
-      "kicker": "對應",
       "close": "關閉",
       "recoverIntro": "選擇正確的作品並檢閱你的變更。",
       "fixIntro": "找到正確的作品，檢查結果，然後儲存。",
@@ -4700,7 +4698,7 @@
         "scrobbler": "開啟播放紀錄回報",
         "scheduling": "開啟排程",
         "backups": "開啟備份與還原",
-        "tracker": "開啟追蹤器",
+        "tracker": "打開 Hub",
         "playlists": "開啟播放清單"
       },
       "st": {
@@ -5176,9 +5174,7 @@
       "and": "和",
       "or": "或",
       "noneOn": "{{names}} 上尚無身分。",
-      "openConnections1": "開啟「連線」，選擇",
-      "openConnections2": "，並在以下位置選擇人員：",
-      "openConnections3": "然後回到這裡連結他們。",
+      "openConnections": "開啟「連線」，選擇 [[b]]{{providers}}[[/b]]，並在 [[b]]{{section}}[[/b]] 中選擇人員。然後回到這裡連結他們。",
       "loading": "正在載入身分…",
       "syncing_one": "{{count}} 個人中有 {{mapped}} 個正在同步",
       "syncing_other": "{{count}} 個人中有 {{mapped}} 個正在同步",

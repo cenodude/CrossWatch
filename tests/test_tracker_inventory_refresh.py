@@ -19,7 +19,7 @@ from cw_platform.provider_instances import build_provider_config_view
 from cw_platform import tracker_store
 from cw_platform.tracker_store import TrackerStore
 from services import editor_removal as removal
-from services import profile_history, tracker_inventory
+from services import tracker_inventory
 
 REF = {"provider": "CROSSWATCH", "instance": "default"}
 MOVIE = {"type": "movie", "title": "Heat", "year": 1995, "ids": {"tmdb": 949, "imdb": "tt0113277"}}
@@ -90,16 +90,6 @@ def test_tracker_delete_clears_the_saved_inventory(env, feature):
     settle(cfg)
     assert saved(feature) == {}
     assert editor._load_state_items(feature, "CROSSWATCH", "default") == {}
-
-
-def test_title_removal_clears_the_hub_watches(env):
-    cfg, root, client = env
-    send("history", {**MOVIE, **FIELDS["history"]})
-    preview = client.post("/api/tracker/titles/remove", json={"keys": ["movie:tmdb:949"], "scope": "history"}).json()
-    assert client.post("/api/tracker/titles/remove", json={"keys": ["movie:tmdb:949"], "scope": "history", "token": preview["token"]}).status_code == 200
-    settle(cfg)
-    state = database.load_state_features(editor._STATE_BASE, {"history"})
-    assert profile_history.title_play_summary(lambda: state, lambda: {}, {}, 949)["holders"] == []
 
 
 def test_one_sent_watch_is_saved_once(env):

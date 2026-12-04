@@ -15,9 +15,21 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
 const nf = new Intl.NumberFormat(I18N()?.locale);
 const fmt = (n) => nf.format(Math.round(Number(n || 0)));
 const DAY = 86400;
-const TZ = -new Date().getTimezoneOffset() * 60;
-const dayIndexOf = (sec) => Math.floor((Number(sec || 0) + TZ) / DAY);
+const clock = () => globalThis.window?.CW?.ProfileDateTime;
+const when = (date, options) => clock()?.format?.(date, options) ?? date.toLocaleString(LOC(), options);
+export const zoneOffset = (sec = Date.now() / 1000) => {
+  const date = new Date(Math.floor(Number(sec) || 0) * 1000);
+  try {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: clock()?.timeZone?.(), hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(date).map(({ type, value }) => [type, Number(value)]));
+    return Math.round((Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour % 24, parts.minute, parts.second) - date.getTime()) / 1000);
+  } catch {
+    return -date.getTimezoneOffset() * 60;
+  }
+};
+const TZ = zoneOffset();
+export const dayIndexOf = (sec) => Math.floor((Number(sec || 0) + TZ) / DAY);
 const dateOfIndex = (d) => new Date((d * DAY - TZ) * 1000);
+const calendarOf = (d) => new Date(d * DAY * 1000);
 const MONTHS = Array.from({ length: 12 }, (_, m) => new Date(2024, m, 15).toLocaleDateString(I18N()?.locale || "en", { month: "short" }));
 const WEEKDAYS = Array.from({ length: 7 }, (_, d) => new Date(2024, 0, 1 + d).toLocaleDateString(I18N()?.locale || "en", { weekday: "short" }));
 
@@ -124,7 +136,7 @@ const rowVia = (item) => {
   return [item.progress != null && item.progress !== "" ? `${item.progress}%` : "", n > 1 ? `${fmt(n)} sessions` : ""].filter(Boolean).join(" · ");
 };
 
-const sessionTime = (sec) => Number(sec || 0) ? new Date(Number(sec) * 1000).toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" }) : "";
+const sessionTime = (sec) => Number(sec || 0) ? when(new Date(Number(sec) * 1000), { hour: "2-digit", minute: "2-digit" }) : "";
 
 const sessionRowHTML = (s) => {
   const what = s.finished ? T("events.k.finished") : s.progress != null && s.progress !== "" ? T("events.titles.stoppedAt", {progress: `${s.progress}%`}) : T("events.badge.started");
@@ -151,8 +163,8 @@ export function sectionLabel(sec) {
   const today = dayIndexOf(Date.now() / 1000);
   if (d === today) return T("events.today");
   if (d === today - 1) return T("events.yesterday");
-  if (today - d < 7) return dateOfIndex(d).toLocaleDateString(LOC(), { weekday: "long" });
-  return dateOfIndex(d).toLocaleDateString(LOC(), { day: "numeric", month: "long", year: "numeric" });
+  if (today - d < 7) return when(dateOfIndex(d), { weekday: "long" });
+  return when(dateOfIndex(d), { day: "numeric", month: "long", year: "numeric" });
 }
 
 const rowTime = (sec) => {
@@ -160,8 +172,8 @@ const rowTime = (sec) => {
   if (!n) return "";
   const today = dayIndexOf(Date.now() / 1000);
   const d = new Date(n * 1000);
-  const time = d.toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" });
-  return today - dayIndexOf(n) < 7 ? time : `${d.toLocaleDateString(LOC(), { day: "numeric", month: "short" })} ${time}`;
+  const time = when(d, { hour: "2-digit", minute: "2-digit" });
+  return today - dayIndexOf(n) < 7 ? time : `${when(d, { day: "numeric", month: "short" })} ${time}`;
 };
 
 export function titleRowHTML(item, { tmdbOn = false, selected = false } = {}) {
@@ -199,7 +211,7 @@ export function titleRowsHTML(items, opts = {}) {
 
 const fullTime = (sec) => {
   const n = Number(sec || 0);
-  return n ? new Date(n * 1000).toLocaleString(LOC(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  return n ? when(new Date(n * 1000), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
 };
 
 const ID_LABELS = { tmdb: "TMDB", imdb: "IMDb", tvdb: "TVDB", show_tmdb: T("events.titles.showTmdb"), show_imdb: T("events.titles.showImdb"), show_tvdb: T("events.titles.showTvdb") };
@@ -237,7 +249,7 @@ export function renderTitleDetail(host, item, ctx) {
     : T("events.titles.fromBySync", {provider: providerLabel(item.source_provider)});
   const steps = [];
   if (item.source_provider) {
-    steps.push(`<li class="ev-pstep"><span class="ev-pdot src"><span class="material-symbols-rounded" aria-hidden="true">play_arrow</span></span><div><div class="ev-pline">${providerChipHTML(item.source_provider, item.source_instance)}<time>${esc(fullTime(item.first_event_at))}</time></div><p>${esc(sourceLine)}</p></div></li>`);
+    steps.push(`<li class="ev-pstep"><span class="ev-pdot src"><span class="material-symbols-rounded" aria-hidden="true">play_arrow</span></span><div><div class="ev-pline">${providerChipHTML(item.source_provider, item.source_instance)}<time>${item.domain === "scrobble" && item.first_event_at ? `${esc(T("events.badge.started"))} · ` : ""}${esc(fullTime(item.first_event_at))}</time></div><p>${esc(sourceLine)}</p></div></li>`);
   }
   for (const d of item.destinations || []) {
     const state = STATE_LABEL[d.state] ? d.state : "skip";
@@ -334,7 +346,7 @@ const RANGES = [{ value: "3m", label: T("events.range.3m"), days: 98, weeks: 14 
 const METRICS = [{ value: "changes", label: T("events.col.changes") }, { value: "runs", label: T("events.view.runs") }, { value: "failed", label: T("events.titles.failures") }];
 
 export const dayRange = (index) => ({ since: index * DAY - TZ, until: index * DAY - TZ + DAY - 1 });
-export const dayLabel = (index) => dateOfIndex(index).toLocaleDateString(LOC(), { weekday: "short", day: "numeric", month: "short" });
+export const dayLabel = (index) => when(dateOfIndex(index), { weekday: "short", day: "numeric", month: "short" });
 
 export function createActivityCard(host, { fetchJson, onPickDay, store }) {
   const get = (k, d) => store?.get?.(k, d) ?? d;
@@ -378,14 +390,14 @@ export function createActivityCard(host, { fetchJson, onPickDay, store }) {
       [fmt(totals.runs), T("events.view.runs")],
       [fmt(totals.changes), T("events.col.changes")],
       [fmt(totals.failed), T("events.titles.failedRuns"), totals.failed ? " bad" : ""],
-      [last != null ? dateOfIndex(last).toLocaleDateString(LOC(), { day: "numeric", month: "short" }) : "–", T("events.titles.lastActive")],
+      [last != null ? when(dateOfIndex(last), { day: "numeric", month: "short" }) : "–", T("events.titles.lastActive")],
     ].map(([v, k, cls = ""]) => `<div class="ev-tile${cls}"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join("");
   };
 
   const renderMap = () => {
     const cfg = RANGES.find((r) => r.value === range) || RANGES[2];
     const today = dayIndexOf(Date.now() / 1000);
-    const lastCol = today - ((dateOfIndex(today).getDay() + 6) % 7);
+    const lastCol = today - ((calendarOf(today).getUTCDay() + 6) % 7);
     const firstCol = lastCol - (cfg.weeks - 1) * 7;
     const [STEP, CELL] = narrow.matches ? [27, 23] : [17, 13];
     const PAD_L = 28, PAD_T = 16;
@@ -395,7 +407,7 @@ export function createActivityCard(host, { fetchJson, onPickDay, store }) {
     let lastMonth = -1;
     for (let w = 0; w < cfg.weeks; w += 1) {
       const col = firstCol + w * 7;
-      const month = dateOfIndex(col).getMonth();
+      const month = calendarOf(col).getUTCMonth();
       if (month !== lastMonth) { lastMonth = month; months.push(`<text class="ev-hm-ax" x="${PAD_L + w * STEP}" y="10">${MONTHS[month]}</text>`); }
       for (let d = 0; d < 7; d += 1) {
         const index = col + d;
@@ -417,7 +429,7 @@ export function createActivityCard(host, { fetchJson, onPickDay, store }) {
         tip.replaceChildren();
         const head = document.createElement("div");
         head.className = "ev-hm-tip-d";
-        head.textContent = dateOfIndex(index).toLocaleDateString(LOC(), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+        head.textContent = when(dateOfIndex(index), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
         const body = document.createElement("div");
         body.textContent = e?.runs ? `${T("events.count.run", {count: e.runs})} · ${T("events.titles.changes", {count: e.changes})}${e.failed ? ` · ${T("events.titles.failedCount", {count: e.failed})}` : ""}` : T("events.titles.noSyncRuns");
         tip.append(head, body);
@@ -499,7 +511,7 @@ export function createActivityCard(host, { fetchJson, onPickDay, store }) {
 
 const runTime = (epoch) => {
   const n = Number(epoch || 0);
-  return n ? new Date(n * 1000).toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" }) : "--:--";
+  return n ? when(new Date(n * 1000), { hour: "2-digit", minute: "2-digit" }) : "--:--";
 };
 const runDur = (s) => {
   const n = Number(s || 0);

@@ -1997,8 +1997,7 @@
       "inProgressNoTotal": "Đang thực hiện; chưa có tổng số",
       "origin": {
         "sync": "Đồng bộ",
-        "playlists": "Danh sách phát",
-        "tracker": "Trình theo dõi"
+        "playlists": "Danh sách phát"
       },
       "op": {
         "add": "Thêm",
@@ -2309,7 +2308,6 @@
       "season": "Mùa",
       "part": "Phần",
       "advancedIds": "Nâng cao · ID thủ công",
-      "kicker": "ÁNH XẠ",
       "close": "Đóng",
       "recoverIntro": "Chọn đúng tựa và xem lại thay đổi của bạn.",
       "fixIntro": "Tìm đúng tựa, kiểm tra kết quả, rồi lưu.",
@@ -4700,7 +4698,7 @@
         "scrobbler": "Mở ghi nhận lượt xem",
         "scheduling": "Mở lập lịch",
         "backups": "Mở Sao lưu & khôi phục",
-        "tracker": "Mở Trình theo dõi",
+        "tracker": "Mở Hub",
         "playlists": "Mở Danh sách phát"
       },
       "st": {
@@ -5176,9 +5174,7 @@
       "and": "và",
       "or": "hoặc",
       "noneOn": "Chưa có danh tính nào trên {{names}}.",
-      "openConnections1": "Mở Kết nối, chọn",
-      "openConnections2": ", và chọn người trong",
-      "openConnections3": "Rồi quay lại đây để liên kết họ.",
+      "openConnections": "Mở Kết nối, chọn [[b]]{{providers}}[[/b]], và chọn người trong [[b]]{{section}}[[/b]]. Rồi quay lại đây để liên kết họ.",
       "loading": "Đang tải danh tính…",
       "syncing_one": "{{mapped}}/{{count}} người đang đồng bộ",
       "syncing_other": "{{mapped}}/{{count}} người đang đồng bộ",

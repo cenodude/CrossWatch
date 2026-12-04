@@ -30,7 +30,6 @@ class AssetLinks(HTMLParser):
 @pytest.mark.parametrize("admin", [False, True])
 @pytest.mark.parametrize("page", ["main", "profile"])
 def test_installation_is_available_on_each_page(monkeypatch, admin, page):
-    monkeypatch.setattr(ui_frontend, "_managed_tracker_allowed", lambda user: False)
     user = {"is_admin": admin, "username": "test", "profile_id": "default"}
     markup = (
         ui_frontend.get_index_html(include_admin=admin, user=user)

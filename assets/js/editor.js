@@ -168,6 +168,7 @@
       if (PAGE_SIZE_OPTIONS.includes(Number(saved.pageSize))) state.desktopPageSize = Number(saved.pageSize);
       if (MOBILE_PAGE_SIZE_OPTIONS.includes(Number(saved.mobilePageSize))) state.mobilePageSize = Number(saved.mobilePageSize);
       if (typeof saved.wideView === "boolean") state.wideView = saved.wideView;
+      if (typeof saved.filtersOpen === "boolean") state.filtersOpen = saved.filtersOpen;
       if (typeof saved.advanced === "boolean") state.advanced = saved.advanced;
 
       if (saved.typeFilter && typeof saved.typeFilter === "object") {
@@ -195,7 +196,7 @@
   }
   restoreUIState();
 
-  host.innerHTML = `<div class="cw-root"><div class="cw-topline cw-page-hero cw-page-hero-editor" data-hero-icon="edit_note"><div class="cw-head-copy cw-page-hero-copy"><div class="cw-page-hero-kicker">${TH("editor.kicker")}</div><div class="cw-title-row"><div><div class="cw-title cw-page-hero-title">${TH("editor.title")}</div><div class="cw-sub cw-page-hero-sub">${TH("editor.subtitle")}</div></div></div></div><div class="cw-editor-hero-summary cw-page-hero-actions" id="cw-hero-summary" aria-label="${TH("editor.summaryLabel")}"><div class="cw-editor-hero-seg"><strong id="cw-pill-source">${TH("editor.hero.current")}</strong><span>${TH("editor.hero.source")}</span></div><div class="cw-editor-hero-seg"><strong id="cw-pill-kind">${TH("editor.kind.watchlist")}</strong><span>${TH("editor.hero.view")}</span></div><div class="cw-editor-hero-seg cw-editor-hero-count"><strong id="cw-pill-count">0</strong><span>${TH("editor.hero.rows")}</span></div><div class="cw-editor-hero-seg cw-editor-hero-sync"><span>${TH("editor.synced")}</span><strong id="cw-pill-sync">${TH("playlists.neverLower")}</strong></div><button id="cw-reload" class="cw-editor-refresh" type="button" title="${TH("editor.refresh")}" aria-label="${TH("editor.refresh")}"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button></div></div><div class="cw-wrap"><div class="cw-main"><div class="cw-controls cw-page-toolbar"><input id="cw-filter" class="cw-input" placeholder="${TH("editor.filterPlaceholder")}"><span class="cw-status-text" id="cw-status"></span><label class="cw-page-size-control" for="cw-page-size"><span>${TH("editor.rows")}</span><select id="cw-page-size" class="cw-select"><option value="50">50</option><option value="100">100</option><option value="150">150</option><option value="200">200</option></select></label><div class="cw-controls-spacer"></div><div class="cw-selection-bar" id="cw-bulk" role="group" aria-label="${TH("editor.selectedRows")}" hidden><span class="cw-selection-count" id="cw-bulk-count" aria-live="polite"></span><button id="cw-bulk-remove" class="cw-selection-button is-danger" type="button"></button><button id="cw-bulk-restore" class="cw-selection-button is-good" type="button"></button><button id="cw-bulk-clear" class="cw-selection-button" type="button">${TH("editor.clear")}</button></div><button id="cw-add" class="cw-btn" type="button">${TH("editor.addRow")}</button><button id="cw-save" class="cw-btn primary" type="button">${TH("editor.saveChanges")}</button></div><div class="cw-table-wrap cw-page-table" id="cw-table-wrap"><div class="cw-table-scroll"><table class="cw-table"><thead><tr><th style="width:34px"><input id="cw-select-page" class="cw-checkbox" type="checkbox" title="${TH("editor.selectPage")}"></th><th class="cw-action-head" style="width:46px"></th><th class="cw-col-key sortable" style="width:12%" data-sort="key">${TH("editor.col.key")}</th><th class="cw-col-type sortable" style="width:13%" data-sort="type">${TH("editor.col.type")}</th><th class="cw-col-title sortable" style="width:33%" data-sort="title">${TH("editor.col.title")}</th><th class="cw-col-year" style="width:84px">${TH("editor.col.year")}</th><th class="cw-col-id cw-col-id-a" style="width:12%" id="cw-col-id-a">TMDB</th><th class="cw-col-extra sortable" style="width:260px" data-sort="extra">${TH("editor.col.extra")}</th></tr></thead><tbody id="cw-tbody"></tbody></table></div></div><div class="cw-pager" id="cw-pager" style="display:none"><button id="cw-prev" class="cw-btn" type="button">${TH("editor.previous")}</button><span id="cw-page-info" class="cw-page-info"></span><button id="cw-next" class="cw-btn" type="button">${TH("editor.next")}</button></div><div class="cw-empty" id="cw-empty" role="status" style="display:none"><span class="material-symbols-rounded cw-empty-icon" aria-hidden="true">table_rows</span><div class="cw-empty-text">${TH("editor.emptyHint")}</div></div></div><aside class="cw-side"><div class="ins-card cw-page-panel"><div class="ins-row"><div class="ins-kv" style="width:100%"><label>${TH("editor.source")}</label><select id="cw-source" class="cw-select"><option value="state">${TH("editor.currentState")}</option></select><label>${TH("editor.list")}</label><select id="cw-kind" class="cw-select"><option value="watchlist">${TH("editor.kind.watchlist")}</option><option value="history">${TH("editor.kind.history")}</option><option value="ratings">${TH("editor.kind.ratings")}</option><option value="progress">${TH("editor.kind.progress")}</option></select><label id="cw-pair-label" style="display:none">${TH("editor.pair")}</label><select id="cw-pair" class="cw-select" style="display:none"></select><label id="cw-snapshot-label">${TH("editor.snapshot")}</label><select id="cw-snapshot" class="cw-select"><option value="">${TH("editor.latest")}</option></select><label id="cw-instance-label" style="display:none">${TH("editor.instance")}</label><select id="cw-instance" class="cw-select" style="display:none"><option value="default">${TH("editor.default")}</option></select><div id="cw-instance-shared" class="cw-shared-note" role="note" style="display:none"></div></div></div><div class="ins-row"><div class="ins-kv" style="width:100%"><div class="field-label">${TH("editor.types")}</div><div id="cw-type-filter" class="cw-type-filter"><button type="button" data-type="movie" class="cw-type-chip active">${TH("editor.type.movies")}</button><button type="button" data-type="show" class="cw-type-chip active">${TH("editor.type.shows")}</button><button type="button" data-type="anime" class="cw-type-chip active">${TH("editor.type.anime")}</button><button type="button" data-type="season" class="cw-type-chip active">${TH("editor.type.seasons")}</button><button type="button" data-type="episode" class="cw-type-chip active">${TH("editor.type.episodes")}</button><button type="button" id="cw-blocked-only" class="cw-type-chip">${TH("editor.blocked")}</button></div></div></div><div class="ins-row" id="cw-state-bulk" style="display:none"><details class="cw-collapse" id="cw-bulk-details" style="width:100%"><summary style="cursor:pointer;font-weight:700;user-select:none">${TH("editor.blockRules")}</summary><div style="display:flex;flex-direction:column;gap:8px;width:100%;margin-top:10px"><select id="cw-bulk-type" class="cw-select" style="width:100%"></select><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="cw-bulk-block-type" class="cw-btn danger" type="button" style="flex:1 1 0;min-width:120px">${TH("editor.blockAll")}</button><button id="cw-bulk-unblock-type" class="cw-btn" type="button" style="flex:1 1 0;min-width:120px">${TH("editor.unblockAll")}</button></div><div class="cw-status-text">${TH("editor.stateOnlyHint")}</div></div></details></div><div class="ins-row" id="cw-import-row" style="display:none"><details class="cw-collapse" id="cw-import-details" style="width:100%"><summary style="cursor:pointer;font-weight:700;user-select:none">${TH("editor.debug")}</summary><div style="display:flex;flex-direction:column;gap:10px;width:100%;margin-top:10px"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><select id="cw-import-provider" class="cw-select" style="flex:1;min-width:200px"></select><select id="cw-import-instance" class="cw-select" style="min-width:180px"></select><select id="cw-import-mode" class="cw-select" style="min-width:180px"><option value="replace">${TH("editor.replaceBaseline")}</option><option value="merge">${TH("editor.mergeKeep")}</option></select></div><div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center"><label id="cw-import-watchlist-wrap" style="display:flex;gap:6px;align-items:center;font-size:12px;width:auto;margin:0"><input id="cw-import-watchlist" class="cw-checkbox" type="checkbox" checked>${TH("editor.kind.watchlist")} </label><label id="cw-import-history-wrap" style="display:flex;gap:6px;align-items:center;font-size:12px;width:auto;margin:0"><input id="cw-import-history" class="cw-checkbox" type="checkbox" checked>${TH("editor.kind.history")} </label><label id="cw-import-ratings-wrap" style="display:flex;gap:6px;align-items:center;font-size:12px;width:auto;margin:0"><input id="cw-import-ratings" class="cw-checkbox" type="checkbox" checked>${TH("editor.kind.ratings")} </label><label id="cw-import-progress-wrap" style="display:flex;gap:6px;align-items:center;font-size:12px;width:auto;margin:0"><input id="cw-import-progress-cb" class="cw-checkbox" type="checkbox" checked>${TH("editor.kind.progress")} </label><span style="flex:1 1 auto"></span><button id="cw-import-run" class="cw-btn sm" type="button">${TH("editor.refreshBaseline")}</button></div><div id="cw-import-progress" style="display:none"><div class="cw-progress"><span></span></div><div class="cw-status-text" id="cw-import-progress-text" style="margin-top:6px"></div></div></div></details></div></div><div class="ins-card cw-page-panel"><div class="ins-row" style="align-items:center"><div class="ins-icon"><span class="material-symbol">insights</span></div><div class="ins-title" style="margin-right:auto">${TH("editor.pulse")}</div><span class="cw-tag" id="cw-tag-status"><span class="cw-tag-dot"></span><span id="cw-tag-label">${TH("editor.idle")}</span></span></div><div class="ins-row"><div class="ins-metrics"><div class="metric-row"><div class="metric"><span class="material-symbol">view_list</span><div><div class="m-val" id="cw-summary-total">0</div><div class="m-lbl">${TH("editor.totalRows")}</div></div></div><div class="metric"><span class="material-symbol">visibility</span><div><div class="m-val" id="cw-summary-visible">0</div><div class="m-lbl">${TH("editor.rowsVisible")}</div></div></div></div><div class="metric-divider"></div><div class="metric-row"><div class="metric"><span class="material-symbol">movie</span><div><div class="m-val" id="cw-summary-movies">0</div><div class="m-lbl">${TH("editor.type.movies")}</div></div></div><div class="metric"><span class="material-symbol">monitoring</span><div><div class="m-val" id="cw-summary-shows">0</div><div class="m-lbl">${TH("editor.type.shows")}</div></div></div><div class="metric"><span class="material-symbol">layers</span><div><div class="m-val" id="cw-summary-seasons">0</div><div class="m-lbl">${TH("editor.type.seasons")}</div></div></div><div class="metric"><span class="material-symbol">live_tv</span><div><div class="m-val" id="cw-summary-episodes">0</div><div class="m-lbl">${TH("editor.type.episodes")}</div></div></div></div><div class="metric-divider"></div><div class="metric-row"><div class="metric"><span class="material-symbol">description</span><div><div class="m-val" id="cw-summary-state-files">0</div><div class="m-lbl">${TH("editor.stateFiles")}</div></div></div><div class="metric"><span class="material-symbol">folder_copy</span><div><div class="m-val" id="cw-summary-snapshots">0</div><div class="m-lbl">${TH("editor.snapshots")}</div></div></div></div><div id="cw-state-hint" class="cw-state-hint" style="display:none"><strong>${TH("editor.noState")}</strong> ${TH("editor.noStateHint")}</div></div></div></div><div class="ins-card cw-page-panel" id="cw-backup-card"><div class="ins-row"><div class="ins-icon"><span class="material-symbol">backup</span></div><div class="ins-title">${TH("editor.archive")}</div></div><div class="ins-row"><div class="ins-kv" style="width:100%"><label>${TH("editor.exportImport")}</label><div class="cw-backup-actions"><button id="cw-download" class="cw-btn" type="button">${TH("editor.downloadZip")}</button><button id="cw-upload" class="cw-btn" type="button">${TH("editor.importFile")}</button><input id="cw-upload-input" type="file" accept=".zip,.json" style="display:none"></div></div></div></div><div class="ins-card cw-page-panel" id="cw-state-backup-card"><div class="ins-row"><div class="ins-icon"><span class="material-symbol">backup</span></div><div class="ins-title">${TH("editor.policyBackup")}</div></div><div class="ins-row"><div class="ins-kv" style="width:100%"><label>${TH("editor.exportImport")}</label><div class="cw-backup-actions"><button id="cw-state-download" class="cw-btn" type="button">${TH("editor.downloadJson")}</button><button id="cw-state-upload" class="cw-btn" type="button">${TH("editor.importFile")}</button><input id="cw-state-upload-input" type="file" accept=".json" style="display:none"></div></div></div></div></aside></div></div>`;
+  host.innerHTML = `<div class="cw-root"><div class="cw-topline cw-page-hero cw-page-hero-editor" data-hero-icon="edit_note"><div class="cw-head-copy cw-page-hero-copy"><div class="cw-page-hero-kicker">${TH("editor.kicker")}</div><div class="cw-title-row"><div><div class="cw-title cw-page-hero-title">${TH("editor.title")}</div><div class="cw-sub cw-page-hero-sub">${TH("editor.subtitle")}</div></div></div></div><div class="cw-hub-summary cw-page-hero-actions" id="cw-hero-summary" aria-label="${TH("editor.summaryLabel")}"><div class="cw-hub-summary-metrics"><div class="cw-hub-records-stat"><strong id="cw-pill-count">0</strong><span>${TH("editor.rows")}</span></div><div class="cw-hub-records-stat"><strong id="cw-pill-blocked">0</strong><span id="cw-pill-blocked-label">${TH("editor.blocked")}</span></div></div><div class="cw-hub-summary-tools"><span id="cw-pill-sync" role="status">${TH("editor.syncedAgo", {time: T("snapshots.notYet")})}</span><button id="cw-reload" class="cw-btn cw-editor-refresh" type="button" title="${TH("editor.refresh")}" aria-label="${TH("editor.refresh")}"><span class="material-symbols-rounded" aria-hidden="true">refresh</span><span>${TH("common.actions.refresh")}</span></button></div></div></div><div class="cw-wrap"><div class="cw-main"><div class="cw-controls cw-page-toolbar"><div class="cw-editor-search"><span class="material-symbols-rounded" aria-hidden="true">search</span><input id="cw-filter" class="cw-input" placeholder="${TH("editor.filterPlaceholder")}" aria-label="${TH("editor.filterPlaceholder")}"><button type="button" id="cw-filter-toggle" class="cw-editor-filter-toggle" aria-expanded="false" aria-controls="cw-type-bar" title="${TH("common.labels.filters")}" aria-label="${TH("common.labels.filters")}"><span class="material-symbols-rounded" aria-hidden="true">filter_list</span><span class="cw-editor-filter-count" hidden></span></button></div><span class="cw-status-text" id="cw-status"></span><label class="cw-page-size-control" for="cw-page-size"><span>${TH("editor.rows")}</span><select id="cw-page-size" class="cw-select"><option value="50">50</option><option value="100">100</option><option value="150">150</option><option value="200">200</option></select></label><div class="cw-controls-spacer"></div><div class="cw-selection-bar" id="cw-bulk" role="group" aria-label="${TH("editor.selectedRows")}" hidden><span class="cw-selection-count" id="cw-bulk-count" aria-live="polite"></span><button id="cw-bulk-remove" class="cw-selection-button is-danger" type="button"></button><button id="cw-bulk-restore" class="cw-selection-button is-good" type="button"></button><button id="cw-bulk-clear" class="cw-selection-button" type="button">${TH("editor.clear")}</button></div><button id="cw-add" class="cw-btn" type="button">${TH("editor.addRow")}</button><button id="cw-save" class="cw-btn primary" type="button">${TH("editor.saveChanges")}</button></div><div class="cw-table-wrap cw-page-table" id="cw-table-wrap"><div class="cw-table-scroll"><table class="cw-table"><thead><tr><th style="width:34px"><input id="cw-select-page" class="cw-checkbox" type="checkbox" title="${TH("editor.selectPage")}"></th><th class="cw-action-head" style="width:46px"></th><th class="cw-col-key sortable" style="width:12%" data-sort="key">${TH("editor.col.key")}</th><th class="cw-col-type sortable" style="width:13%" data-sort="type">${TH("editor.col.type")}</th><th class="cw-col-title sortable" style="width:33%" data-sort="title">${TH("editor.col.title")}</th><th class="cw-col-year" style="width:84px">${TH("editor.col.year")}</th><th class="cw-col-id cw-col-id-a" style="width:12%" id="cw-col-id-a">TMDB</th><th class="cw-col-extra sortable" style="width:260px" data-sort="extra">${TH("editor.col.extra")}</th></tr></thead><tbody id="cw-tbody"></tbody></table></div></div><div class="cw-pager" id="cw-pager" style="display:none"><button id="cw-prev" class="cw-btn" type="button">${TH("editor.previous")}</button><span id="cw-page-info" class="cw-page-info"></span><button id="cw-next" class="cw-btn" type="button">${TH("editor.next")}</button></div><div class="cw-empty" id="cw-empty" role="status" style="display:none"><span class="material-symbols-rounded cw-empty-icon" aria-hidden="true">table_rows</span><div class="cw-empty-text">${TH("editor.emptyHint")}</div></div></div><aside class="cw-side"><div class="ins-card cw-page-panel"><div class="ins-row"><div class="ins-kv" style="width:100%"><label>${TH("editor.source")}</label><select id="cw-source" class="cw-select"><option value="state">${TH("editor.currentState")}</option></select><label>${TH("editor.list")}</label><select id="cw-kind" class="cw-select"><option value="watchlist">${TH("editor.kind.watchlist")}</option><option value="history">${TH("editor.kind.history")}</option><option value="ratings">${TH("editor.kind.ratings")}</option><option value="progress">${TH("editor.kind.progress")}</option></select><label id="cw-pair-label" style="display:none">${TH("editor.pair")}</label><select id="cw-pair" class="cw-select" style="display:none"></select><label id="cw-snapshot-label">${TH("editor.snapshot")}</label><select id="cw-snapshot" class="cw-select"><option value="">${TH("editor.latest")}</option></select><label id="cw-instance-label" style="display:none">${TH("editor.instance")}</label><select id="cw-instance" class="cw-select" style="display:none"><option value="default">${TH("editor.default")}</option></select><div id="cw-instance-shared" class="cw-shared-note" role="note" style="display:none"></div></div></div><div class="ins-row"><div class="ins-kv" style="width:100%"><div class="field-label">${TH("editor.types")}</div><div id="cw-type-filter" class="cw-type-filter"><button type="button" data-type="movie" class="cw-type-chip active">${TH("editor.type.movies")}</button><button type="button" data-type="show" class="cw-type-chip active">${TH("editor.type.shows")}</button><button type="button" data-type="anime" class="cw-type-chip active">${TH("editor.type.anime")}</button><button type="button" data-type="season" class="cw-type-chip active">${TH("editor.type.seasons")}</button><button type="button" data-type="episode" class="cw-type-chip active">${TH("editor.type.episodes")}</button><button type="button" id="cw-blocked-only" class="cw-type-chip">${TH("editor.blocked")}</button></div></div></div><div class="ins-row" id="cw-state-bulk" style="display:none"><details class="cw-collapse" id="cw-bulk-details" style="width:100%"><summary style="cursor:pointer;font-weight:700;user-select:none">${TH("editor.blockRules")}</summary><div style="display:flex;flex-direction:column;gap:8px;width:100%;margin-top:10px"><select id="cw-bulk-type" class="cw-select" style="width:100%"></select><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="cw-bulk-block-type" class="cw-btn danger" type="button" style="flex:1 1 0;min-width:120px">${TH("editor.blockAll")}</button><button id="cw-bulk-unblock-type" class="cw-btn" type="button" style="flex:1 1 0;min-width:120px">${TH("editor.unblockAll")}</button></div><div class="cw-status-text">${TH("editor.stateOnlyHint")}</div></div></details></div><div class="ins-row" id="cw-import-row" style="display:none"><details class="cw-collapse" id="cw-import-details" style="width:100%"><summary style="cursor:pointer;font-weight:700;user-select:none">${TH("editor.debug")}</summary><div style="display:flex;flex-direction:column;gap:10px;width:100%;margin-top:10px"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><select id="cw-import-provider" class="cw-select" style="flex:1;min-width:200px"></select><select id="cw-import-instance" class="cw-select" style="min-width:180px"></select><select id="cw-import-mode" class="cw-select" style="min-width:180px"><option value="replace">${TH("editor.replaceBaseline")}</option><option value="merge">${TH("editor.mergeKeep")}</option></select></div><div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center"><label id="cw-import-watchlist-wrap" style="display:flex;gap:6px;align-items:center;font-size:12px;width:auto;margin:0"><input id="cw-import-watchlist" class="cw-checkbox" type="checkbox" checked>${TH("editor.kind.watchlist")} </label><label id="cw-import-history-wrap" style="display:flex;gap:6px;align-items:center;font-size:12px;width:auto;margin:0"><input id="cw-import-history" class="cw-checkbox" type="checkbox" checked>${TH("editor.kind.history")} </label><label id="cw-import-ratings-wrap" style="display:flex;gap:6px;align-items:center;font-size:12px;width:auto;margin:0"><input id="cw-import-ratings" class="cw-checkbox" type="checkbox" checked>${TH("editor.kind.ratings")} </label><label id="cw-import-progress-wrap" style="display:flex;gap:6px;align-items:center;font-size:12px;width:auto;margin:0"><input id="cw-import-progress-cb" class="cw-checkbox" type="checkbox" checked>${TH("editor.kind.progress")} </label><span style="flex:1 1 auto"></span><button id="cw-import-run" class="cw-btn sm" type="button">${TH("editor.refreshBaseline")}</button></div><div id="cw-import-progress" style="display:none"><div class="cw-progress"><span></span></div><div class="cw-status-text" id="cw-import-progress-text" style="margin-top:6px"></div></div></div></details></div></div><div class="ins-card cw-page-panel"><div class="ins-row" style="align-items:center"><div class="ins-icon"><span class="material-symbol">insights</span></div><div class="ins-title" style="margin-right:auto">${TH("editor.pulse")}</div><span class="cw-tag" id="cw-tag-status"><span class="cw-tag-dot"></span><span id="cw-tag-label">${TH("editor.idle")}</span></span></div><div class="ins-row"><div class="ins-metrics"><div class="metric-row"><div class="metric"><span class="material-symbol">movie</span><div><div class="m-val" id="cw-summary-movies">0</div><div class="m-lbl">${TH("editor.type.movies")}</div></div></div><div class="metric"><span class="material-symbol">monitoring</span><div><div class="m-val" id="cw-summary-shows">0</div><div class="m-lbl">${TH("editor.type.shows")}</div></div></div><div class="metric"><span class="material-symbol">layers</span><div><div class="m-val" id="cw-summary-seasons">0</div><div class="m-lbl">${TH("editor.type.seasons")}</div></div></div><div class="metric"><span class="material-symbol">live_tv</span><div><div class="m-val" id="cw-summary-episodes">0</div><div class="m-lbl">${TH("editor.type.episodes")}</div></div></div></div><div class="metric-divider"></div><div class="metric-row"><div class="metric"><span class="material-symbol">description</span><div><div class="m-val" id="cw-summary-state-files">0</div><div class="m-lbl">${TH("editor.stateFiles")}</div></div></div><div class="metric"><span class="material-symbol">folder_copy</span><div><div class="m-val" id="cw-summary-snapshots">0</div><div class="m-lbl">${TH("editor.snapshots")}</div></div></div></div><div id="cw-state-hint" class="cw-state-hint" style="display:none"><strong>${TH("editor.noState")}</strong> ${TH("editor.noStateHint")}</div></div></div></div><div class="ins-card cw-page-panel" id="cw-backup-card"><div class="ins-row"><div class="ins-icon"><span class="material-symbol">backup</span></div><div class="ins-title">${TH("editor.archive")}</div></div><div class="ins-row"><div class="ins-kv" style="width:100%"><label>${TH("editor.exportImport")}</label><div class="cw-backup-actions"><button id="cw-download" class="cw-btn" type="button">${TH("editor.downloadZip")}</button><button id="cw-upload" class="cw-btn" type="button">${TH("editor.importFile")}</button><input id="cw-upload-input" type="file" accept=".zip,.json" style="display:none"></div></div></div></div><div class="ins-card cw-page-panel" id="cw-state-backup-card"><div class="ins-row"><div class="ins-icon"><span class="material-symbol">backup</span></div><div class="ins-title">${TH("editor.policyBackup")}</div></div><div class="ins-row"><div class="ins-kv" style="width:100%"><label>${TH("editor.exportImport")}</label><div class="cw-backup-actions"><button id="cw-state-download" class="cw-btn" type="button">${TH("editor.downloadJson")}</button><button id="cw-state-upload" class="cw-btn" type="button">${TH("editor.importFile")}</button><input id="cw-state-upload-input" type="file" accept=".json" style="display:none"></div></div></div></div></aside></div></div>`;
 
   editorChrome.wireStaticLabels(host);
   editorChrome.prepareMobileFilters(host);
@@ -225,11 +226,11 @@
   const {
     sourceSel, kindSel, pairLabel, pairSel, snapLabel, snapSel, instanceLabel, instanceSel,
     filterInput, pageSizeSel, reloadBtn, addBtn, saveBtn, tbody, empty, statusEl, tag, tagLabel,
-    summaryVisible, summaryTotal, summaryMovies, summaryShows, summarySeasons, summaryEpisodes,
+    summaryMovies, summaryShows, summarySeasons, summaryEpisodes,
     summaryStateFiles, summarySnapshots, stateHint, pager, prevBtn, nextBtn, pageInfo,
     typeFilterWrap, backupCard, blockedOnlyBtn, downloadBtn, uploadBtn, uploadInput,
     stateBackupCard, stateDownloadBtn, stateUploadBtn, stateUploadInput,
-    pillSource, pillKind, pillCount, pillSync,
+    pillCount, pillBlocked, pillBlockedLabel, pillSync,
     importRow, importProviderSel, importInstanceSel, importWatchlistCb, importHistoryCb,
     importRatingsCb, importProgressCb, importCollectionCb, importModeSel, importRunBtn, importWatchlistWrap,
     importHistoryWrap, importRatingsWrap, importProgressFeatWrap, importCollectionWrap, importProgressWrap,
@@ -256,8 +257,6 @@
     statusEl: "cw-status",
     tag: "cw-tag-status",
     tagLabel: "cw-tag-label",
-    summaryVisible: "cw-summary-visible",
-    summaryTotal: "cw-summary-total",
     summaryMovies: "cw-summary-movies",
     summaryShows: "cw-summary-shows",
     summarySeasons: "cw-summary-seasons",
@@ -279,9 +278,9 @@
     stateDownloadBtn: "cw-state-download",
     stateUploadBtn: "cw-state-upload",
     stateUploadInput: "cw-state-upload-input",
-    pillSource: "cw-pill-source",
-    pillKind: "cw-pill-kind",
     pillCount: "cw-pill-count",
+    pillBlocked: "cw-pill-blocked",
+    pillBlockedLabel: "cw-pill-blocked-label",
     pillSync: "cw-pill-sync",
     importRow: "cw-import-row",
     importProviderSel: "cw-import-provider",
@@ -327,7 +326,7 @@
   wideBtn.type = "button";
   wideBtn.title = T("editor.wide");
   wideBtn.setAttribute("aria-label", T("editor.wide"));
-  wideBtn.innerHTML = `<span class="material-symbols-rounded" aria-hidden="true">fullscreen</span>`;
+  wideBtn.innerHTML = `<span class="material-symbols-rounded" aria-hidden="true">right_panel_open</span>`;
   columnsBtn.insertAdjacentElement("afterend", wideBtn);
 
   const bulkSendBtn = document.createElement("button");
@@ -351,7 +350,12 @@
   advancedBtn.className = "cw-btn cw-advanced-toggle";
   advancedBtn.type = "button";
   advancedBtn.innerHTML = `<span class="material-symbols-rounded" aria-hidden="true">tune</span><span>${TH("editor.advanced")}</span>`;
-  wideBtn.insertAdjacentElement("afterend", advancedBtn);
+  const viewGroup = document.createElement("div");
+  viewGroup.className = "cw-editor-viewgroup";
+  viewGroup.setAttribute("role", "group");
+  viewGroup.setAttribute("aria-label", T("editor.view"));
+  wideBtn.insertAdjacentElement("afterend", viewGroup);
+  viewGroup.append(columnsBtn, wideBtn, advancedBtn);
 
   const quickAddBtn = document.createElement("button");
   quickAddBtn.id = "cw-editor-quick-add";
@@ -442,7 +446,13 @@
   typeAllBtn.textContent = T("editor.all");
   if (typeFilterWrap) {
     const typeBar = document.createElement("div");
+    typeBar.id = "cw-type-bar";
     typeBar.className = "cw-type-bar";
+    typeBar.hidden = !state.filtersOpen;
+    const typeLabel = document.createElement("span");
+    typeLabel.className = "cw-type-bar-label";
+    typeLabel.textContent = T("editor.col.type");
+    typeBar.appendChild(typeLabel);
     typeBar.setAttribute("aria-label", T("editor.filterType"));
     const typeRow = typeFilterWrap.closest(".ins-row");
     host.querySelector(".cw-controls")?.appendChild(typeBar);
@@ -450,6 +460,11 @@
     typeFilterWrap.prepend(typeAllBtn);
     typeFilterWrap.querySelectorAll("button").forEach(btn => { btn.className = `cw-filter-chip${btn.classList.contains("cw-advanced-only") ? " cw-advanced-only" : ""}`; });
     typeBar.appendChild(typeFilterWrap);
+    host.querySelector("#cw-filter-toggle")?.addEventListener("click", () => {
+      state.filtersOpen = !state.filtersOpen;
+      persistUIState();
+      syncFilterToggle();
+    });
     typeRow?.remove();
   }
   if (bulkWrap) {
@@ -697,14 +712,12 @@
   }
 
   function syncHeaderPills(visible, total) {
-    const srcMap = { state: T("editor.hero.current"), playlist: T("editor.playlist") };
-    const kindMap = { watchlist: T("editor.kind.watchlist"), history: T("editor.kind.history"), ratings: T("editor.kind.ratings"), progress: T("editor.kind.progress"), collection: T("editor.collections"), playlist: T("editor.playlist") };
-    if (pillSource) pillSource.textContent = srcMap[state.source] || T("editor.source");
-    if (pillKind) pillKind.textContent = state.source === "playlist" ? T("editor.playlist") : (kindMap[state.kind] || T("editor.kindFallback"));
     const all = typeof total === "number" ? total : ((state.rows && state.rows.length) || 0);
     const vis = typeof visible === "number" ? visible : all;
     if (pillCount) pillCount.textContent = all ? (vis !== all ? `${vis}/${all}` : `${all}`) : "0";
-    if (pillSync) pillSync.textContent = fmtSyncTime(state.lastSyncAt);
+    if (pillBlocked) pillBlocked.textContent = String((state.rows || []).filter(row => row.deleted).length);
+    if (pillBlockedLabel) pillBlockedLabel.textContent = isPolicySource() ? T("editor.blocked") : T("editor.deleted");
+    if (pillSync) pillSync.textContent = T("editor.syncedAgo", {time: fmtSyncTime(state.lastSyncAt)});
   }
 
   function fmtSyncTime(value) {
@@ -789,7 +802,7 @@
 
   function syncAdvancedUI() {
     host.classList.toggle("cw-editor-simple", !state.advanced);
-    advancedBtn.innerHTML = `<span class="material-symbols-rounded" aria-hidden="true">${state.advanced ? "view_agenda" : "tune"}</span><span>${state.advanced ? TH("editor.simple") : T("editor.advanced")}</span>`;
+    advancedBtn.setAttribute("aria-pressed", String(!!state.advanced));
     advancedBtn.title = state.advanced ? T("editor.backSimple") : T("editor.showKeys");
   }
 
@@ -957,11 +970,10 @@
   function syncWideViewUI() {
     const active = !!state.wideView;
     host.classList.toggle("cw-editor-wide", active);
-    wideBtn.classList.toggle("active", active);
+    wideBtn.classList.toggle("active", !active);
+    wideBtn.setAttribute("aria-pressed", String(!active));
     wideBtn.title = active ? T("editor.exitWide") : T("editor.wide");
     wideBtn.setAttribute("aria-label", wideBtn.title);
-    const icon = wideBtn.querySelector(".material-symbols-rounded");
-    if (icon) icon.textContent = active ? "fullscreen_exit" : "fullscreen";
     applyColumnWidths();
   }
 
@@ -1082,6 +1094,20 @@
     typeAllBtn.setAttribute("aria-pressed", allOn && !state.blockedOnly ? "true" : "false");
     if (blockedOnlyBtn) blockedOnlyBtn.classList.toggle("active", !!state.blockedOnly);
     syncTypeChipVisibility();
+    syncFilterToggle(allOn);
+  }
+
+  function syncFilterToggle(allOn = allowedTypesForKind(state.kind).every(t => state.typeFilter[t] !== false)) {
+    const toggle = host.querySelector("#cw-filter-toggle");
+    const bar = host.querySelector("#cw-type-bar");
+    if (!toggle || !bar) return;
+    const count = (allOn ? 0 : 1) + (state.blockedOnly ? 1 : 0);
+    const badge = toggle.querySelector(".cw-editor-filter-count");
+    badge.textContent = count ? String(count) : "";
+    badge.hidden = !count;
+    bar.hidden = !state.filtersOpen;
+    toggle.setAttribute("aria-expanded", String(!!state.filtersOpen));
+    toggle.classList.toggle("active", !!state.filtersOpen || count > 0);
   }
 
   function syncTypeChipVisibility() {
@@ -1227,6 +1253,7 @@
         pageSize: state.desktopPageSize,
         mobilePageSize: state.mobilePageSize,
         wideView: state.wideView,
+        filtersOpen: !!state.filtersOpen,
         advanced: state.advanced,
         typeFilter: state.typeFilter,
         columnLayoutVersion: COLUMN_LAYOUT_VERSION,
@@ -1966,8 +1993,6 @@
       prevBtn,
       nextBtn,
       pageInfo,
-      summaryVisible,
-      summaryTotal,
       summaryMovies,
       summaryShows,
       summarySeasons,

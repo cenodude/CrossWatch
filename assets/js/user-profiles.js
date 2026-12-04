@@ -460,24 +460,6 @@
     return step.note;
   }
 
-  function renderPreview() {
-    const name = txt(modalDraft?.label);
-    const login = modalDraft?.login || {};
-    return `
-      <div class="cw-upw-preview">
-        ${avatar(name, "lg", draftAvatarUrl())}
-        <div class="cw-upw-preview-text">
-          <strong data-upw-name>${esc(name || T("profile.manager.newProfile"))}</strong>
-          <small>${esc(loginSummary())}</small>
-        </div>
-        <div class="cw-upw-preview-stats">
-          <span><b>${draftAccountCount()}</b>${TH("profile.manager.step.accounts")}</span>
-          <span><b>${draftResourceCount()}</b>${TH("profile.manager.step.resources")}</span>
-          <span class="${login.wanted ? "is-on" : ""}">${icon(login.wanted ? "lock_person" : "lock_open")}${login.wanted ? T("profile.manager.loginOn") : T("profile.manager.noLogin")}</span>
-        </div>
-      </div>`;
-  }
-
   function renderRailSteps() {
     const editing = !!modalProfile();
     const visited = modalDraft?.visited || 0;
@@ -497,11 +479,8 @@
   }
 
   function paneHead(title, lead) {
-    const steps = modalSteps();
-    const eyebrow = modalProfile() ? steps[wizardStep]?.label || "" : T("profile.manager.stepOf", {n: wizardStep + 1, total: steps.length});
     return `
       <div class="cw-upw-head">
-        <span class="cw-upw-eyebrow">${esc(eyebrow)}</span>
         <h2>${esc(title)}</h2>
         ${lead ? `<p>${esc(lead)}</p>` : ""}
       </div>`;
@@ -902,28 +881,27 @@
     const entering = active !== shownPaneKey;
     const steps = modalSteps();
     const progress = modalDone ? 100 : Math.round(((wizardStep + 1) / steps.length) * 100);
+    const name = txt(modalDraft?.label);
+    const sub = editing ? `<span data-upw-name>${esc(name || T("profile.manager.newProfile"))}</span> &middot; ${esc(loginSummary())}` : modalDone ? esc(name) : esc(T("profile.manager.stepOf", {n: wizardStep + 1, total: steps.length}));
     const body = modalDone
       ? `<section class="cw-upw-pane is-entering" data-step-pane="done">${renderDone()}</section>`
       : steps.map((step) => `<section class="cw-upw-pane${step.key === active && entering ? " is-entering" : ""}" data-step-pane="${esc(step.key)}" ${step.key === active ? "" : "hidden"}>${renderStepPane(step.key)}</section>`).join("");
     return `
       <div class="cw-upw-overlay${modalOpening ? " is-opening" : ""}">
         <div class="cw-upw${editing ? " is-editing" : ""}" role="dialog" aria-modal="true" aria-labelledby="cw-upw-title" data-upw-root data-modal-root>
-          <aside class="cw-upw-rail">
-            <div class="cw-upw-rail-head">
-              <span class="cw-upw-kicker">${icon("group")}${TH("profile.manager.ui.profiles")}</span>
-              <strong id="cw-upw-title">${editing ? T("profile.manager.editProfile") : T("profile.manager.newProfile")}</strong>
-            </div>
-            ${renderPreview()}
-            ${renderRailSteps()}
-          </aside>
-          <section class="cw-upw-main">
-            <div class="cw-upw-top">
-              <div class="cw-upw-progress" aria-hidden="true"><span style="width:${progress}%"></span></div>
-              <button type="button" class="cw-upw-close" data-action="close-modal" title="${TH("profile.manager.close")}" aria-label="${TH("profile.manager.close")}">${icon("close")}</button>
-            </div>
-            <div class="cw-upw-body" data-upw-body>${body}</div>
-            ${renderFooter(editing)}
-          </section>
+          <header class="cw-tool-head">
+            <span class="cw-tool-icon">${icon(editing ? "person_edit" : "person_add")}</span>
+            <span class="cw-tool-titles"><h2 id="cw-upw-title">${editing ? T("profile.manager.editProfile") : T("profile.manager.newProfile")}</h2>${sub ? `<p>${sub}</p>` : ""}</span>
+            <button type="button" class="cw-tool-close" data-action="close-modal" title="${TH("profile.manager.close")}" aria-label="${TH("profile.manager.close")}">${icon("close")}</button>
+          </header>
+          <div class="cw-upw-frame">
+            <aside class="cw-upw-rail">${renderRailSteps()}</aside>
+            <section class="cw-upw-main">
+              ${editing ? "" : `<div class="cw-upw-progress" aria-hidden="true"><span style="width:${progress}%"></span></div>`}
+              <div class="cw-upw-body" data-upw-body>${body}</div>
+              ${renderFooter(editing)}
+            </section>
+          </div>
         </div>
       </div>`;
   }
@@ -984,7 +962,7 @@
     const root = d.querySelector("[data-upw-root]");
     if (!root || !modalDraft) return;
     const name = txt(modalDraft.label);
-    root.querySelectorAll(".cw-upw-preview [data-upw-avatar]:not(.has-image), .cw-upw-name [data-upw-avatar]:not(.has-image)").forEach((node) => {
+    root.querySelectorAll(".cw-upw-name [data-upw-avatar]:not(.has-image)").forEach((node) => {
       node.style.setProperty("--h", String(hueFor(name)));
       node.innerHTML = initialsFor(name) ? esc(initialsFor(name)) : icon("person");
     });

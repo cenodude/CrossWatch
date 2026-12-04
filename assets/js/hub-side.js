@@ -28,16 +28,22 @@
   const selected = new Map();
   const versions = new Map();
   const seasonEpisodes = new Map();
-  const state = { open: readOpen(), tab: "", playsOpen: false, seasonsOpen: false, dwell: 0, seq: 0, html: "" };
+  const prefs = readPrefs();
+  const state = { open: prefs.open !== false, syncOpen: prefs.sync !== false, tab: "", playsOpen: false, seasonsOpen: false, dwell: 0, seq: 0, html: "" };
   let deps = null;
   let host = null;
 
-  function readOpen() {
-    try { return JSON.parse(window.localStorage?.getItem(PREFS_KEY) || "{}")?.open !== false; } catch { return true; }
+  function readPrefs() {
+    try {
+      const saved = JSON.parse(window.localStorage?.getItem(PREFS_KEY) || "{}");
+      return saved && typeof saved === "object" ? saved : {};
+    } catch {
+      return {};
+    }
   }
 
   function saveOpen() {
-    try { window.localStorage?.setItem(PREFS_KEY, JSON.stringify({ open: state.open })); } catch {}
+    try { window.localStorage?.setItem(PREFS_KEY, JSON.stringify({ open: state.open, sync: state.syncOpen })); } catch {}
   }
 
   const visible = () => !!host && tabs.has(state.tab) && state.open && wide.matches;
@@ -214,6 +220,15 @@
     return body ? `<section class="cw-side-section"><h3><span>${esc(title)}</span>${extra}</h3>${body}</section>` : "";
   }
 
+  function sub(title, body) {
+    return body ? `<div class="cw-side-sub"><h4>${esc(title)}</h4>${body}</div>` : "";
+  }
+
+  function syncBlock(body) {
+    if (!body) return "";
+    return `<details class="cw-side-section cw-side-sync" data-side-sync${state.syncOpen ? " open" : ""}><summary><h3><span>${TH("profile.side.whereSaved")}</span>${icon("expand_more")}</h3></summary><div class="cw-side-sync-body">${body}</div></details>`;
+  }
+
   function names(refs) {
     const list = refs.map(deps.accountName);
     return list.length > 3 ? T("profile.side.namesMore", { names: list.slice(0, 2).join(", "), count: list.length - 2 }) : list.join(", ");
@@ -263,22 +278,23 @@
 
   function cellHtml(now, data, ref, live, episodes) {
     const [mode, text] = cellState(now, data, ref, live, episodes);
-    if (mode === "none") return `<td class="cw-side-cell is-none"><span aria-hidden="true">–</span></td>`;
+    if (mode === "none") return "";
     const label = `${deps.accountName(ref)} · ${T(live.label)}: ${mode === "off" ? T("profile.side.notOn") : text || T("profile.side.on")}`;
-    const change = canChange(now, live);
-    const inner = mode === "off" ? icon(change ? "add" : "remove") : text ? `<b>${esc(text)}</b>` : icon("check");
-    return change
-      ? `<td class="cw-side-cell is-${mode}"><button type="button" data-side-cell="${esc(live.key)}" data-side-ref="${esc(refId(ref))}" title="${esc(label)}" aria-label="${esc(label)}" aria-haspopup="dialog">${inner}</button></td>`
-      : `<td class="cw-side-cell is-${mode}"><span title="${esc(label)}" aria-label="${esc(label)}" role="img">${inner}</span></td>`;
+    const chip = deps.chip({ provider: ref.provider, instance: ref.instance || "default" }, mode === "off" ? "missing" : "present", { rating: text || null, title: label });
+    return canChange(now, live)
+      ? `<button type="button" class="cw-side-chip-btn is-${mode}" data-side-cell="${esc(live.key)}" data-side-ref="${esc(refId(ref))}" title="${esc(label)}" aria-label="${esc(label)}" aria-haspopup="dialog">${chip}</button>`
+      : chip;
   }
 
   function accountTable(now, data, rows) {
     const shown = LIVES.filter((live) => data[live.key]?.present?.length || data[live.key]?.missing?.length);
     if (!shown.length) return "";
     const episodes = episodeCounts(data);
-    const head = shown.map((live) => `<th scope="col"><span title="${TH(live.label)}" aria-label="${TH(live.label)}" role="img">${icon(live.icon)}</span></th>`).join("");
-    const body = rows.map((ref) => `<tr><th scope="row"><span class="cw-side-name">${deps.providerIcon(ref.provider)}<span>${esc(deps.accountName(ref))}</span></span></th>${shown.map((live) => cellHtml(now, data, ref, live, episodes)).join("")}</tr>`).join("");
-    return section(T("profile.side.accounts"), `<table class="cw-side-table"><thead><tr><td></td>${head}</tr></thead><tbody>${body}</tbody></table>`);
+    const lines = shown.map((live) => {
+      const chips = rows.map((ref) => cellHtml(now, data, ref, live, episodes)).join("");
+      return chips ? `<div class="cw-side-feature"><span class="cw-side-feature-label">${icon(live.icon)}<span>${TH(live.label)}</span></span><span class="cw-hist-providers">${chips}</span></div>` : "";
+    }).join("");
+    return lines ? sub(T("profile.side.accounts"), `<div class="cw-side-features">${lines}</div>`) : "";
   }
 
   function differences(now, data) {
@@ -308,7 +324,7 @@
     if (list?.present?.length && list.missing?.length) add("bookmark", T("profile.side.notListedOn", { names: names(list.missing) }), T("profile.side.add"), "diff:watchlist");
     const writable = !!actions();
     const html = rows.map((row) => `<li class="cw-side-diff">${icon(row.symbol)}<span>${esc(row.text)}</span>${writable ? `<button type="button" class="cw-btn" data-side-act="${esc(row.act)}" data-side-from="diff" aria-haspopup="dialog">${esc(row.label)}</button>` : ""}</li>`).join("");
-    return section(T("profile.side.differences"), html ? `<ul class="cw-side-list">${html}</ul>` : "");
+    return sub(T("profile.side.differences"), html ? `<ul class="cw-side-list">${html}</ul>` : "");
   }
 
   const moreButton = (act, open, count) => (count > 0 ? `<button type="button" class="cw-btn cw-side-more" data-side-act="${act}" aria-expanded="${open}">${open ? TH("tracker.ui.showLess") : TH("profile.side.showMore", { count })}</button>` : "");
@@ -459,35 +475,47 @@
     const entry = entryFor(now.item);
     const data = entry?.data || null;
     const row = deps.rowHtml(state.tab, raw);
-    const ownRow = row && state.tab !== "playback" && (row.route || !isMovie(now.item) || !data);
     const rows = data ? accounts(data) : [];
+    const table = data && rows.length ? accountTable(now, data, rows) : "";
+    const ownRow = row && state.tab !== "playback" && (row.route || !isMovie(now.item) || !data || !table);
     const status = !now.item.tmdb ? T("profile.side.noMatch") : data ? "" : T(entry.failed ? "profile.media.syncUnavailable" : "common.status.loading");
     return `${headHtml(now, data)}${toolbar(now, data)}
       ${status ? `<p class="cw-side-note" role="status">${esc(status)}</p>` : ""}
       ${data ? episodeCards(now, data) : ""}
-      ${ownRow ? section(row.route ? T("profile.side.route") : T(raw.episode != null ? "common.media.episode" : raw.season != null ? "common.media.season" : "profile.side.thisItem"), `<div class="cw-side-row">${row.html}</div>`) : ""}
-      ${rows.length > 1 ? accountTable(now, data, rows) + differences(now, data) : ""}
-      ${data ? seasons(now, data) : ""}${resumePoints(now, entry)}${data ? watchList(now, entry) : ""}`;
+      ${data ? seasons(now, data) : ""}${resumePoints(now, entry)}${data ? watchList(now, entry) : ""}
+      ${syncBlock(`${ownRow ? sub(row.route ? T("profile.side.route") : T(raw.episode != null ? "common.media.episode" : raw.season != null ? "common.media.season" : "profile.side.thisItem"), `<div class="cw-side-row">${row.html}</div>`) : ""}${table}${rows.length > 1 ? differences(now, data) : ""}`)}`;
   }
 
-  function accountRow(row, model) {
-    const compared = row.missing != null && model.accounts.length > 1;
-    const missing = compared && Number(row.missing) > 0
-      ? `<button type="button" class="cw-side-chip" data-side-filter="missing" data-side-value="${esc(row.missingValue)}" aria-pressed="${!!row.missingActive}" title="${TH("profile.side.missingOn", { name: row.label })}">${TH("profile.side.missingCount", { count: num(row.missing) })}</button>`
-      : compared ? `<span class="cw-side-done" role="img" title="${TH("profile.side.complete")}" aria-label="${TH("profile.side.complete")}">${icon("check")}</span>` : "";
-    return `<li class="cw-side-account"><button type="button" data-side-filter="provider" data-side-value="${esc(row.value)}" aria-pressed="${!!row.active}">${deps.providerIcon(row.provider)}<span>${esc(row.label)}</span>${row.count != null ? `<b>${num(row.count)}</b>` : ""}</button>${missing}</li>`;
+  function toneStyle(provider) {
+    const rgb = String(window.CW?.ProviderMeta?.tone?.(provider)?.rgb || "").trim();
+    return /^\d{1,3},\s*\d{1,3},\s*\d{1,3}$/.test(rgb) ? ` style="--side-tone:rgb(${rgb})"` : "";
+  }
+
+  function accountRow(row) {
+    const [name, ...rest] = String(row.label || "").split(" · ");
+    const sub = rest.join(" · ");
+    return `<li class="cw-side-account"${toneStyle(row.provider)}><button type="button" class="cw-side-card" data-side-filter="provider" data-side-value="${esc(row.value)}" aria-pressed="${!!row.active}"><span class="cw-side-card-logo">${deps.providerIcon(row.provider)}</span><span class="cw-side-card-name"><span>${esc(name)}</span>${sub ? `<small>${esc(sub)}</small>` : ""}</span>${row.count != null ? `<b>${num(row.count)}</b>` : ""}</button></li>`;
+  }
+
+  function attentionRow(row) {
+    const inner = `<span class="cw-side-card-logo">${icon(row.icon)}</span><span class="cw-side-card-name"><span>${esc(row.label)}</span></span>`;
+    return row.filter
+      ? `<li class="cw-side-attention"><button type="button" class="cw-side-card" data-side-filter="${esc(row.filter)}" data-side-value="${esc(row.value)}" aria-pressed="${!!row.active}">${inner}<b>${num(row.count)}</b></button></li>`
+      : `<li class="cw-side-attention"><span class="cw-side-card">${inner}</span></li>`;
   }
 
   const feature = () => (visible() ? tabs.get(state.tab)?.feature?.() || "" : "");
 
   function overviewHtml() {
     const model = tabs.get(state.tab)?.model?.() || {};
-    const rows = (model.accounts || []).map((row) => accountRow(row, model)).join("");
-    const attention = (model.attention || []).filter((row) => !row.filter || Number(row.count) > 0).map((row) => (row.filter
-      ? `<li><button type="button" class="cw-side-attention" data-side-filter="${esc(row.filter)}" data-side-value="${esc(row.value)}" aria-pressed="${!!row.active}">${icon(row.icon)}<span>${esc(row.label)}</span><b>${num(row.count)}</b></button></li>`
-      : `<li><span class="cw-side-attention">${icon(row.icon)}<span>${esc(row.label)}</span></span></li>`)).join("");
+    const accounts = model.accounts || [];
+    const rows = accounts.map(accountRow).join("");
+    const missing = accounts.length > 1 ? accounts.filter((row) => row.missing != null && Number(row.missing) > 0).map((row) => ({ icon: "cloud_off", label: T("profile.side.missingOn", { name: row.label }), count: row.missing, filter: "missing", value: row.missingValue, active: row.missingActive })) : [];
+    const attention = [...(model.attention || []), ...missing].filter((row) => !row.filter || Number(row.count) > 0).map(attentionRow).join("");
     const activity = deps.activityHtml(feature());
-    return `<p class="cw-side-hint">${icon("touch_app")}<span>${TH("profile.side.pick")}</span></p>
+    const scope = feature();
+    const gear = scope && deps.canWrite() ? `<button type="button" class="cw-side-icon cw-side-accounts" data-hub-accounts="${esc(scope)}" title="${TH("profile.accounts.button")}" aria-label="${TH("profile.accounts.button")}">${icon("tune")}</button>` : "";
+    return `<p class="cw-side-hint">${icon("touch_app")}<span>${TH("profile.side.pick")}</span>${gear}</p>
       ${section(T("profile.side.accounts"), rows ? `<ul class="cw-side-list">${rows}</ul>` : "")}
       ${section(T("profile.side.attention"), attention ? `<ul class="cw-side-list">${attention}</ul>` : "")}
       ${section(T("profile.overview.recentActivity"), activity ? `<div class="cw-side-activity">${activity}</div>` : "")}`;
@@ -662,6 +690,11 @@
     host = document.getElementById("profile-side");
     if (!host) return;
     host.addEventListener("click", onClick);
+    host.addEventListener("toggle", (event) => {
+      if (!event.target?.matches?.("[data-side-sync]")) return;
+      state.syncOpen = event.target.open;
+      saveOpen();
+    }, true);
     document.addEventListener("click", (event) => {
       if (event.target?.closest?.("[data-hub-side-toggle]")) toggle();
     });

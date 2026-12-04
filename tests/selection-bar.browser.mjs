@@ -25,29 +25,21 @@ async function fixture(t, view, total = 75) {
     }
     if (url.pathname.startsWith("/api/")) {
       let json = {ok:true};
-      if (url.pathname === "/api/tracker/summary") json = {instances:[{id:"default",label:"Default"}],counts:{history:total},tmdb_key:true};
-      if (url.pathname === "/api/tracker/items") {
-        const offset = Number(url.searchParams.get("offset") || 0);
-        const limit = Number(url.searchParams.get("limit") || 50);
-        const filtered = rows.filter(row => row.title.toLowerCase().includes((url.searchParams.get("q") || "").toLowerCase()));
-        json = {items:filtered.slice(offset,offset+limit),total:filtered.length};
-      }
       if (url.pathname === "/api/editor/state/providers") json = {providers:["CROSSWATCH"]};
       if (url.pathname === "/api/editor") json = {ok:true,provider:"CROSSWATCH",provider_instance:"default",items:Object.fromEntries(rows.map(row=>[row.key,row])),manual_blocks:[],manual_adds:{}};
       if (url.pathname.includes("provider-instances")) json = {instances:[{id:"default",label:"Default"}]};
       if (url.pathname === "/api/editor/send/options") json = {providers:[]};
       return route.fulfill({json});
     }
-    const scripts = view === "editor" ? [...modules.map(name=>`editor/${name}`),"editor.js"] : ["tracker.js"];
+    const scripts = [...modules.map(name=>`editor/${name}`),"editor.js"];
     return route.fulfill({contentType:"text/html",body:`<!doctype html><html data-cw-theme="flat-dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
       ${["themes/tokens","css/base","crosswatch","css/layout","css/components","css/pages","css/page-theme","fonts/material-symbols-rounded","ui-shell","themes/flat","themes/original-coverage"].map(file=>`<link rel="stylesheet" href="/assets/${file}.css">`).join("")}
       </head><body><div id="layout"><section id="page-${view}" class="cw-themed-page"></section></div>
       <script src="/assets/helpers/selection-bar.js"></script>
-      ${scripts.map(file=>`<script src="/assets/js/${file}"></script>`).join("")}
-      ${view === "tracker" ? '<script>TrackerPage.mount(document.querySelector("#page-tracker"))</script>' : ""}</body></html>`});
+      ${scripts.map(file=>`<script src="/assets/js/${file}"></script>`).join("")}</body></html>`});
   });
   await page.goto(`https://selection.test/${view}`);
-  await page.locator(view === "editor" ? "#cw-tbody tr" : ".trk-play").first().waitFor();
+  await page.locator("#cw-tbody tr").first().waitFor();
   return {page,bar:page.locator(".cw-selection-bar")};
 }
 
@@ -86,56 +78,7 @@ test("Editor selects visible and filtered results and preserves block/unblock ac
   assert.equal(await bar.isVisible(),false);
 });
 
-test("Tracker selects results across pages, keeps filters, and uses the existing delete dialog", async t => {
-  const {page,bar} = await fixture(t,"tracker",275);
-  await page.locator('[data-trk-pick="0"]').check();
-  assert.equal(await bar.locator("strong").textContent(),"1");
-  assert.equal(await page.getByRole("group",{name:"Filter",exact:true}).isVisible(),true);
-  await bar.getByRole("button",{name:"Visible",exact:true}).click();
-  assert.equal(await bar.locator("strong").textContent(),"50");
-  await bar.getByRole("button",{name:"All results",exact:true}).click();
-  await page.waitForFunction(()=>document.querySelector(".cw-selection-count strong")?.textContent === "275");
-  await bar.getByRole("button",{name:"Delete",exact:true}).click();
-  assert.equal(await page.locator(".trk-sheet").isVisible(),true);
-  assert.match(await page.locator(".trk-sheet").textContent(),/275/);
-  await page.keyboard.press("Escape");
-  await bar.getByRole("button",{name:"Clear",exact:true}).click();
-  await bar.waitFor({state:"hidden"});
-  assert.equal(await bar.isVisible(),false);
-  await page.locator('[data-trk-pick="0"]').check();
-  await page.locator('[data-trk-view="ratings"]').click();
-  await bar.waitFor({state:"hidden"});
-  assert.equal(await bar.isVisible(),false);
-});
-
-test("Tracker explains the server bulk limit before selecting all", async t => {
-  const {page,bar} = await fixture(t,"tracker",1001);
-  await page.locator('[data-trk-pick="0"]').check();
-  const all = bar.getByRole("button",{name:"All results",exact:true});
-  assert.equal(await all.isDisabled(),true);
-  assert.match(await all.getAttribute("title"),/1000/);
-});
-
-test("clearing a pending Tracker selection prevents late results from restoring it", async t => {
-  const {page,bar} = await fixture(t,"tracker");
-  let release;
-  const pending = new Promise(resolve=>{release=resolve;});
-  await page.route("**/api/tracker/items?**",async route=>{
-    if (new URL(route.request().url()).searchParams.get("limit") === "200") await pending;
-    return route.fallback();
-  });
-  await page.locator('[data-trk-pick="0"]').check();
-  await bar.getByRole("button",{name:"All results",exact:true}).click();
-  assert.equal(await bar.getByRole("button",{name:"Selecting…",exact:true}).isDisabled(),true);
-  await bar.getByRole("button",{name:"Clear",exact:true}).click();
-  release();
-  await page.waitForTimeout(200);
-  await bar.waitFor({state:"hidden"});
-  assert.equal(await bar.isVisible(),false);
-  assert.equal(await page.locator('[data-trk-pick]:checked').count(),0);
-});
-
-for (const view of ["editor","tracker"]) {
+for (const view of ["editor"]) {
   test(`${view} selection bar fits all themes, stays visible on scroll, and clears the mobile navigation`, async t => {
     const {page,bar} = await fixture(t,view);
     await page.locator(view === "editor" ? "#cw-select-page" : '[data-trk-pick="0"]').check();
@@ -167,7 +110,7 @@ for (const view of ["editor","tracker"]) {
   });
 }
 
-for (const view of ["editor","tracker"]) {
+for (const view of ["editor"]) {
   test(`${view} motion handles clear and immediate reselection, and respects reduced motion`, async t => {
     const {page,bar} = await fixture(t,view);
     const pick = view === "editor" ? "#cw-select-page" : '[data-trk-pick="0"]';

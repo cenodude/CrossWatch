@@ -55,7 +55,7 @@ def test_managed_user_sees_and_edits_only_their_tracker(cfg):
     assert [i["id"] for i in summary["instances"]] == ["CW-P01"]
     assert api.get("/api/tracker/items?provider_instance=CW-P01").json()["items"][0]["title"] == "Heat ann"
 
-    for path in ("/api/tracker/items?provider_instance=CW-P02", "/api/tracker/items?provider_instance=default", "/api/tracker/stats?provider_instance=CW-P02"):
+    for path in ("/api/tracker/items?provider_instance=CW-P02", "/api/tracker/items?provider_instance=default"):
         res = api.get(path)
         assert (res.status_code, res.json()["detail"]) == (403, "profile_scope_denied"), path
     blocked = api.post("/api/tracker/delete", json={"feature": "history", "provider_instance": "CW-P02", "keys": ["tmdb:949"]})
@@ -72,7 +72,6 @@ def test_admin_still_sees_every_tracker(cfg):
 
 
 @pytest.mark.parametrize("path,payload", [
-    ("/api/tracker/titles/remove", {"keys": ["movie:tmdb:949"], "scope": "all"}),
     ("/api/tracker/automatic-status", {"action": "enable-title", "key": "movie:tmdb:949"}),
     ("/api/tracker/automatic-status", {"action": "review-start"}),
     ("/api/tracker/automatic-status", {"action": "apply", "items": [{"key": "movie:tmdb:949", "before": None, "after": "completed"}]}),
@@ -164,59 +163,31 @@ def test_tracker_api_is_open_to_managed_users_with_write_access(permissions, all
         assert crosswatch._non_admin_permission_allowed(user, path, method) is allowed
 
 
-def test_managed_shell_has_the_tracker_tab_only_with_an_assigned_instance(monkeypatch):
+def test_no_shell_has_a_tracker_page_any_more(monkeypatch):
     from cw_platform import config_base
 
     monkeypatch.setattr(config_base, "load_config", lambda: {})
-    monkeypatch.setattr(ui_frontend, "managed_profile_instances", lambda _cfg, user: ASSIGNED.get(str((user or {}).get("profile_id")), {}))
-    with_tracker = ui_frontend.get_index_html(include_admin=False, user=ANN)
-    assert 'id="tab-tracker"' in with_tracker and 'id="page-tracker"' in with_tracker
-    assert 'data-cw-perm-tracker="on"' in with_tracker
-    assert "notification-feed.js" in with_tracker and "month-bar.js" in with_tracker
-    assert with_tracker.index('id="tab-playlists"') < with_tracker.index('id="tab-tracker"') < with_tracker.index('id="tab-editor"')
-    assert 'data-cw-profile-menu-action="tracker"' in with_tracker
-    profile = ui_frontend.get_profile_html(ANN)
-    assert 'data-cw-profile-menu-action="tracker"' in profile
-    for route in ("main", "snapshots", "playlists", "tracker", "editor"):
-        assert profile.count(f'id="tab-{route}"') == 1
-    assert "location.href='/?main=1#tracker'" in profile
-
-    for user in ({**ANN, "profile_id": "bob"}, {**ANN, "permissions": {"write": False}}, None):
+    for user in (ANN, {**ANN, "profile_id": "bob"}, {**ANN, "permissions": {"write": False}}, None):
         html = ui_frontend.get_index_html(include_admin=False, user=user)
-        assert 'id="tab-tracker"' not in html and 'id="page-tracker"' not in html
-        assert 'data-cw-perm-tracker="off"' in html
+        assert 'id="tab-tracker"' not in html and 'id="page-tracker"' not in html and "data-cw-perm-tracker" not in html
         assert "notification-feed.js" in html and "month-bar.js" not in html
-        assert 'data-cw-profile-menu-action="tracker"' not in html
-        assert 'data-cw-profile-menu-action="tracker"' not in ui_frontend.get_profile_html(user)
         assert 'id="tab-tracker"' not in ui_frontend.get_profile_html(user)
+    admin = ui_frontend.get_index_html(include_admin=True, user={"is_admin": True, "username": "admin"})
+    assert 'id="tab-tracker"' not in admin and 'id="page-tracker"' not in admin
 
 
-def test_profile_header_loads_authorized_assistant_and_tracker_feeds(monkeypatch):
-    monkeypatch.setattr(ui_frontend, "_managed_tracker_allowed", lambda user: user.get("profile_id") == "allowed")
+def test_profile_header_loads_authorized_assistant_and_notification_feeds():
     admin = ui_frontend.get_profile_html({"is_admin": True, "username": "admin"})
-    for route in ("main", "snapshots", "playlists", "tracker", "editor"):
+    for route in ("main", "snapshots", "playlists", "editor"):
         assert admin.count(f'id="tab-{route}"') == 1
-    assert "location.href='/#tracker'" in admin
+    assert 'id="tab-tracker"' not in admin and "#tracker" not in admin
     assert "assistant-settings.js" in admin
     assert "ai-settings.css" in admin
     assert "notification-feed.js" in admin
-    for profile, allowed in (("allowed", True), ("denied", False)):
+    for profile in ("allowed", "denied"):
         html = ui_frontend.get_profile_html({"is_admin": False, "username": "user", "profile_id": profile})
         assert "notification-feed.js" in html and "tracker-notifications.js" not in html
         assert "assistant-settings.js" not in html
-
-
-def test_history_bulk_status_respects_tracker_access_and_write_permission(cfg):
-    payload = {"keys": ["tmdb:949"], "status": "completed", "provider_instance": "CW-P02"}
-    assert _client(ANN).post("/api/tracker/titles/status", json=payload).status_code == 403
-    readonly = {**ANN, "permissions": {"write": False}}
-    assert not crosswatch._non_admin_permission_allowed(readonly, "/api/tracker/titles/status", "POST")
-    payload["provider_instance"] = "CW-P01"
-    assert _client(ANN).post("/api/tracker/titles/status", json=payload).status_code == 200
-    note = TrackerStore(trackerAPI.tracker_context(cfg, trackerAPI.CONFIG, "CW-P01")[1]).note("movie:tmdb:949")
-    assert note is not None
-    assert note["status"] == "completed"
-    assert TrackerStore(trackerAPI.tracker_context(cfg, trackerAPI.CONFIG, "CW-P02")[1]).note("movie:tmdb:949") is None
 
 
 def test_managed_users_cannot_create_trackers_through_import_preview(cfg):

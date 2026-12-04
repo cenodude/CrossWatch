@@ -57,11 +57,29 @@
   ];
   const viewAsState = { id: "", label: "" };
   const viewingAs = () => !!viewAsState.id;
+  const TRACKER_PICK_KEY = "cw.hub.tracker-instance";
+  const TRACKER_PICK_PATHS = new Set([...DISPLAY_TIME_PATHS, "/api/profile/tracker-reviews", "/api/profile/airing"]);
+  const pickedTracker = () => { try { return window.localStorage?.getItem(TRACKER_PICK_KEY) || ""; } catch { return ""; } };
+  let hubLinkAction = (() => {
+    const raw = String(window.location?.hash || "");
+    const at = raw.indexOf("?");
+    if (at < 0) return null;
+    const query = new URLSearchParams(raw.slice(at + 1));
+    const action = { tool: query.get("tool") || "", month: query.get("month") || "", year: query.get("year") || "" };
+    const tracker = query.get("tracker") || "";
+    if (!tracker && !action.tool && !action.month && !action.year) return null;
+    if (tracker) { try { window.localStorage?.setItem(TRACKER_PICK_KEY, tracker); } catch {} }
+    for (const name of ["tracker", "tool", "month", "year"]) query.delete(name);
+    const rest = query.toString();
+    try { window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}${raw.slice(0, at)}${rest ? `?${rest}` : ""}`); } catch {}
+    return action.tool || action.month || action.year ? action : null;
+  })();
   const scopeUrl = (url) => {
     const text = String(url || "");
     const parsed = new URL(text, window.location.origin);
     if (parsed.origin !== window.location.origin) return text;
     if (DISPLAY_TIME_PATHS.has(parsed.pathname)) parsed.searchParams.set("display_tz", profileDateTime.timeZone());
+    if (TRACKER_PICK_PATHS.has(parsed.pathname) && pickedTracker() && !parsed.searchParams.has("tracker_instance")) parsed.searchParams.set("tracker_instance", pickedTracker());
     if (viewAsState.id && VIEW_AS_PATHS.some((path) => text.startsWith(path)) && !parsed.searchParams.has("user_profile")) parsed.searchParams.set("user_profile", viewAsState.id);
     return `${parsed.pathname}${parsed.search}`;
   };
@@ -651,6 +669,7 @@
   };
   const canWriteRecords = () => !viewingAs() && (document.documentElement?.dataset?.cwRole !== "user" || document.documentElement?.dataset?.cwPermWrite === "on");
   const RECORD_SELECTION_MAX = 1000;
+  const bulkSelections = new Map();
   const selectionFields = (item) => {
     const out = { key: String(item?.key || ""), aliases: Array.isArray(item?.aliases) ? item.aliases : [], present: Array.isArray(item?.present) ? item.present : [] };
     for (const field of ["id", "type", "title", "year", "season", "episode", "ids", "show_ids"]) {
@@ -662,7 +681,7 @@
   const skelLines = `<span class="cw-profile-skel-lines"><span class="cw-skel-line cw-skel-line--title"></span><span class="cw-skel-line cw-skel-line--meta"></span></span>`;
   const skelShapes = {
     progress: `<div class="cw-cw-card cw-dash-skeleton cw-dash-skeleton-row cw-profile-skel" aria-hidden="true"><span class="cw-cw-art cw-skel-block"></span>${skelLines}</div>`,
-    watchlist: `<div class="cw-hub-poster cw-dash-skeleton cw-profile-skel" aria-hidden="true"><span class="cw-hub-poster-art cw-skel-block"></span>${skelLines}</div>`,
+    watchlist: `<div class="cw-hub-feature cw-dash-skeleton cw-profile-skel" aria-hidden="true"><span class="cw-hub-feature-poster cw-skel-block"></span>${skelLines}</div>`,
     activity: `<div class="cw-profile-activity-row cw-dash-skeleton cw-dash-skeleton-row cw-profile-skel" aria-hidden="true">${skelLines}<small class="cw-skel-line cw-skel-line--meta"></small></div>`,
     collection: `<div class="cw-collection-skel cw-dash-skeleton cw-profile-skel" aria-hidden="true"><span class="cw-collection-skel-art cw-skel-block"></span>${skelLines}</div>`,
     collectionRow: `<div class="cw-collection-skel cw-collection-skel--row cw-dash-skeleton cw-profile-skel" aria-hidden="true"><span class="cw-collection-skel-art cw-skel-block"></span>${skelLines}</div>`,
@@ -671,7 +690,7 @@
   const skeleton = (kind, count) => Array.from({ length: count }, () => skelShapes[kind]).join("");
 
   function paintOverviewSkeletons() {
-    const hosts = [["#profile-progress", "progress", mobilePaging.matches ? 3 : 4], ["#profile-watchlist", "watchlist", 4], ["#profile-activity", "activity", 3]];
+    const hosts = [["#profile-progress", "progress", mobilePaging.matches ? 3 : 4], ["#profile-watchlist", "watchlist", 1], ["#profile-activity", "activity", 3]];
     for (const [sel, kind, count] of hosts) {
       const host = $(sel);
       if (host) host.innerHTML = skeleton(kind, count);
@@ -1309,6 +1328,7 @@
 
   let hubSeasons = {};
   let hubProgressItems = null;
+  let hubUpNext = [];
 
   function seasonProgressOf(item) {
     if (!isEpisodeItem(item)) return null;
@@ -1348,6 +1368,28 @@
     });
   }
 
+  function upNextCard(item) {
+    const tmdb = String(item.show_ids?.tmdb || item.art?.tmdb || "");
+    const code = `S${String(item.season).padStart(2, "0")}E${String(item.episode).padStart(2, "0")}`;
+    const key = storePosterItem({...item, type:"show", tmdb, ids:{tmdb}, episode_label:code, detail_view:{season:item.season, episode:item.episode}});
+    const art = tmdb ? `/art/tmdb/tv/${encodeURIComponent(tmdb)}?fallback=2&av=${encodeURIComponent(document.documentElement.dataset.cwArt || "t")}&size=w780&kind=${item.has_still ? `still&season=${encodeURIComponent(item.season)}&episode=${encodeURIComponent(item.episode)}` : "backdrop"}` : "/assets/img/placeholder_poster.svg?v=2";
+    const left = Number(item.aired_episodes_left);
+    const badge = Number.isInteger(left) && left > 0 ? T("profile.overview.airedLeft", { count: left }) : T("profile.overview.upNext");
+    const sub = [code, item.episode_title].filter(Boolean).join(" · ");
+    const watched = Date.parse(item.date || "");
+    const front = `<button class="cw-cw-open" type="button" aria-label="${esc([titleOf(item), sub, badge].join(", "))}">
+      <span class="cw-cw-art"><img src="${esc(art)}" alt="" draggable="false" loading="lazy" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'">
+        <span class="cw-cw-remaining">${esc(badge)}</span>
+        <span class="cw-cw-copy"><span class="cw-cw-title">${esc(titleOf(item))}</span><span class="cw-cw-sub">${esc(sub)}</span></span>
+      </span>
+      <span class="cw-cw-foot"><span></span><span>${esc(Number.isFinite(watched) ? T("profile.overview.watchedAgo", { time: relTime(watched) }) : "")}</span></span>
+    </button>`;
+    if (!item.season_progress?.episodes?.length) return `<article class="cw-cw-card is-up-next" data-profile-poster-key="${esc(key)}">${front}</article>`;
+    return window.CW.AiringCard.flip({key:`next:${tmdb}:${item.season}`, season:item.season, episode:item.episode, season_progress:item.season_progress}, {
+      front, className:"cw-cw-card is-up-next", attrs:`data-profile-poster-key="${esc(key)}"`, image:art, openAttributes:`data-profile-poster-key="${esc(key)}"`, title:titleOf(item),
+    });
+  }
+
   function mediaKindLabel(item) {
     const raw = String(item?.type || item?.media_type || "").toLowerCase();
     if (/episode/.test(raw) || item?.season || item?.episode) return T("common.media.episode");
@@ -1356,17 +1398,75 @@
     return episodeOf(item) ? T("common.media.show") : T("common.media.movie");
   }
 
-  function watchlistCard(item) {
+  function watchlistFeature(item) {
     const key = storePosterItem(item);
-    const meta = [yearOf(item), mediaKindLabel(item)].filter(Boolean).join(" \u00b7 ");
+    const title = titleOf(item);
+    const meta = [yearOf(item), mediaKindLabel(item)].filter(Boolean).join(" · ");
     const art = poster(item, "w342");
+    const bg = heroBackdrop(item);
     const providers = progressProviders(item).map(providerIconHtml).filter(Boolean).join("");
-    return `<button class="cw-hub-poster" type="button" data-profile-poster-key="${esc(key)}" aria-label="Show details for ${esc(titleOf(item))}">
-      <span class="cw-hub-poster-art"><img src="${esc(art)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'"></span>
-      <span class="cw-hub-poster-title">${esc(titleOf(item))}</span>
-      <span class="cw-hub-poster-meta">${esc(meta)}</span>
-      <span class="cw-hub-providers">${providers}</span>
-    </button>`;
+    return `<article class="cw-hub-feature">
+      ${bg ? `<img class="cw-hub-feature-bg" src="${esc(bg)}" alt="" aria-hidden="true" loading="lazy" onerror="this.remove()">` : ""}<span class="cw-hub-feature-shade" aria-hidden="true"></span>
+      <button class="cw-hub-feature-poster" type="button" data-profile-poster-key="${esc(key)}" aria-label="${esc(T("profile.hero.showDetails", { title }))}"><img src="${esc(art)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'"><span class="cw-hub-feature-score" data-feature-score aria-hidden="true" hidden><svg viewBox="0 0 36 36"><circle class="cw-hub-feature-score-track" cx="18" cy="18" r="15.9155"/><circle class="cw-hub-feature-score-value" cx="18" cy="18" r="15.9155"/></svg><b></b></span></button>
+      <div class="cw-hub-feature-copy">
+        <h3>${esc(title)}</h3>
+        <p class="cw-hub-feature-meta" data-feature-meta>${esc(meta)}</p>
+        <p class="cw-hub-feature-overview" data-feature-overview hidden></p>
+        ${providers ? `<span class="cw-hub-providers">${providers}</span>` : ""}
+        <div class="cw-hub-feature-actions"><button class="cw-btn primary" type="button" data-profile-poster-key="${esc(key)}">${TH("dashboard.details.view")}</button></div>
+      </div>
+    </article>`;
+  }
+
+  function featureFacts(host, item, meta, show) {
+    const score = Number(meta.detail?.vote_average) || (Number(meta.score) || 0) / 10;
+    const votes = Number(meta.vote_count || meta.detail?.vote_count) || 0;
+    const ring = host.querySelector("[data-feature-score]");
+    if (ring && score > 0) {
+      ring.style.setProperty("--score", String(Math.round(score * 10)));
+      ring.dataset.tone = score >= 7.5 ? "high" : score >= 6 ? "mid" : "low";
+      ring.querySelector("b").textContent = score.toFixed(1);
+      ring.hidden = false;
+    }
+    const line = host.querySelector("[data-feature-meta]");
+    if (!line) return;
+    const compact = new Intl.NumberFormat(window.__CW_LOCALE || undefined, { notation: "compact", maximumFractionDigits: 1 });
+    const runtime = Number(meta.runtime_minutes) || 0;
+    const parts = [yearOf(item) || meta.year, mediaKindLabel(item)].filter(Boolean).map((part) => esc(part));
+    if (score > 0) parts.push(`<span class="cw-hub-feature-rating" title="${esc(votes ? T("profile.media.tmdbScoreVotes", { votes }) : T("profile.media.tmdbScore"))}"><span class="material-symbols-rounded" aria-hidden="true">star</span>${esc(score.toFixed(1))}<small>TMDB</small></span>`);
+    if (votes) parts.push(esc(T("profile.media.votes", { votes: compact.format(votes) })));
+    if (!show && runtime) parts.push(esc(`${runtime} min`));
+    if (meta.certification) parts.push(`<span class="cw-hub-feature-cert">${esc(meta.certification)}</span>`);
+    line.innerHTML = parts.join('<span class="cw-hub-feature-dot" aria-hidden="true">·</span>');
+  }
+
+  function renderWatchlistFeature(host, item) {
+    if (!host) return;
+    if (!item) {
+      delete host.dataset.featureSig;
+      renderOverviewCards(host, [], () => "", T("profile.overview.noWatchlist"), "bookmark");
+      return;
+    }
+    const sig = JSON.stringify([item.key || tmdbId(item) || titleOf(item), poster(item, "w342"), heroBackdrop(item), progressProviders(item)]);
+    if (host.dataset.featureSig === sig && host.querySelector(".cw-hub-feature")) return;
+    host.dataset.featureSig = sig;
+    host.innerHTML = watchlistFeature(item);
+    const id = tmdbId(item);
+    if (!id) return;
+    const show = mediaType(item) || isEpisodeItem(item);
+    const descriptor = { ...item, type: show ? "show" : "movie", tmdb: id, ids: { ...objectOf(item.ids), tmdb: id } };
+    const put = (meta) => {
+      if (!meta || host.dataset.featureSig !== sig) return;
+      const text = String(meta.overview || meta.detail?.overview || "").trim();
+      const node = host.querySelector("[data-feature-overview]");
+      if (node && text) {
+        node.textContent = text;
+        node.hidden = false;
+      }
+      featureFacts(host, item, meta, show);
+    };
+    put(window.CW?.Meta?.peek?.(descriptor));
+    void window.CW?.Meta?.get?.(descriptor, "detail")?.then(put).catch(() => {});
   }
 
   const watchedEpoch = (item) => {
@@ -1387,7 +1487,7 @@
       if (current && modal?.canOpen?.(current)) {
         event?.preventDefault?.();
         event?.stopPropagation?.();
-        void modal.open(current, { view: current.detail_view });
+        void modal.open(current, { view: current.detail_view, cw: mediaTracker() });
         return;
       }
       const open = window.CW?.WatchlistPreview?.openPreviewDrawer || window.openPreviewDrawer;
@@ -1698,7 +1798,10 @@
 
   function renderProgressItems(progressItems) {
     hubProgressItems = progressItems;
-    renderOverviewCards($("#profile-progress"), progressItems.slice(0, mobilePaging.matches ? 3 : 4), progressCard, T("profile.overview.noProgress"), "play_circle");
+    const paused = new Set(progressItems.map((item) => String(tmdbId(item) || "")).filter(Boolean));
+    const upNext = hubUpNext.filter((row) => !paused.has(String(row.show_ids?.tmdb || ""))).map((row) => ({ ...row, cw_up_next: true }));
+    const items = [...progressItems, ...upNext].slice(0, mobilePaging.matches ? 3 : 4);
+    renderOverviewCards($("#profile-progress"), items, (item) => (item.cw_up_next ? upNextCard(item) : progressCard(item)), T("profile.overview.noProgress"), "play_circle");
   }
 
   let airingRequest = 0;
@@ -1712,10 +1815,12 @@
     const host = $("#profile-airing-days");
     if (!host) return;
     const seasons = data.seasons && typeof data.seasons === "object" ? data.seasons : {};
-    if (JSON.stringify(seasons) !== JSON.stringify(hubSeasons)) {
-      hubSeasons = seasons;
-      if (hubProgressItems) renderProgressItems(hubProgressItems);
-    }
+    const upNext = Array.isArray(data.next) ? data.next : [];
+    const seasonsChanged = JSON.stringify(seasons) !== JSON.stringify(hubSeasons);
+    const upNextChanged = JSON.stringify(upNext) !== JSON.stringify(hubUpNext);
+    hubSeasons = seasons;
+    hubUpNext = upNext;
+    if ((seasonsChanged || upNextChanged) && hubProgressItems) renderProgressItems(hubProgressItems);
     const signature = JSON.stringify([profileCacheKey("airing"), day, data.airing || [], data.metadata_available, data.unavailable]);
     if (signature === airingSignature) return;
     airingSignature = signature;
@@ -1784,6 +1889,7 @@
 
   function renderOverview(payload = {}) {
     overviewPayload = payload;
+    renderHubReviews();
     prunePosterItems();
     const widgets = payload.widgets || {};
     const wall = payload.wall || { items: [] };
@@ -1805,7 +1911,7 @@
       services: connectedServices(status),
     });
     if (payload.progress || payload.widgets) renderProgressItems(progressItems);
-    if (payload.wall) renderOverviewCards($("#profile-watchlist"), watchlistItems.slice(0, 4), watchlistCard, T("profile.overview.noWatchlist"), "bookmark");
+    if (payload.wall) renderWatchlistFeature($("#profile-watchlist"), watchlistItems[0] || null);
   }
 
   async function loadOverview({force = false, reuse = false} = {}) {
@@ -1901,9 +2007,21 @@
     }
   }
 
+  function rememberedFilters(prefs, types, sortSelect) {
+    const out = {
+      trackerStatus: typeof prefs.trackerStatus === "string" && /^[a-z_]{1,20}$/.test(prefs.trackerStatus) ? prefs.trackerStatus : "",
+      trackerTag: typeof prefs.trackerTag === "string" ? prefs.trackerTag.slice(0, 40) : "",
+    };
+    if (types.includes(prefs.type)) out.type = prefs.type;
+    if ([...(sortSelect?.options || [])].some((option) => option.value === prefs.sort)) out.sort = prefs.sort;
+    return out;
+  }
+
   const collectionPrefs = readCollectionPrefs();
 
   const collectionState = {
+    trackerStatus: "",
+    trackerTag: "",
     loaded: false,
     loading: false,
     page: 1,
@@ -1931,10 +2049,11 @@
   };
 
   setupResponsivePaging(collectionState, collectionPrefs);
+  bulkSelections.set("profile-collection-bulk", { entries: () => [...collectionState.selected.values()], reload: () => loadCollection({ quiet: true }) });
 
   function saveCollectionPrefs() {
     try {
-      window.localStorage?.setItem(COLLECTION_PREFS_KEY, JSON.stringify({ view: collectionState.view, pageSize: collectionState.desktopPageSize, mobilePageSize: collectionState.mobilePageSize, cols: collectionState.cols, timeline: collectionState.timeline, zoom: collectionState.zoom, shelf: collectionState.shelf, display: collectionState.display, statsOpen: collectionState.statsOpen }));
+      window.localStorage?.setItem(COLLECTION_PREFS_KEY, JSON.stringify({ type: collectionState.type, sort: collectionState.sort, trackerStatus: collectionState.trackerStatus, trackerTag: collectionState.trackerTag, view: collectionState.view, pageSize: collectionState.desktopPageSize, mobilePageSize: collectionState.mobilePageSize, cols: collectionState.cols, timeline: collectionState.timeline, zoom: collectionState.zoom, shelf: collectionState.shelf, display: collectionState.display, statsOpen: collectionState.statsOpen }));
     } catch {}
   }
 
@@ -2048,7 +2167,7 @@
       </span>
       <span class="cw-collection-info">
         <strong class="cw-collection-name">${esc(title)}</strong>
-        <span class="cw-collection-meta">${esc(meta)}</span>
+        ${trackerMetaLine(`<span class="cw-collection-meta">${esc(meta)}</span>`, item)}
       </span>`;
     const selectKey = String(item?.key || key);
     return `<article class="cw-collection-card cw-tl-card${collectionState.selected.has(selectKey) ? " is-selected" : ""}${shelfInfo?.status === "wishlist" ? " is-wishlist" : ""}" data-collection-key="${esc(selectKey)}">
@@ -2240,6 +2359,7 @@
         <strong>${esc(title)}</strong>
         ${stamp ? `<span class="cw-collection-pill">${esc(stamp)}</span>` : ""}
         ${collectionShelfPill(item)}
+        ${trackerBadges(item)}
       </span>
       <span class="cw-collection-cell cw-collection-cell--rel">${esc(release || "—")}</span>
       <span class="cw-collection-cell cw-collection-cell--genre">${esc(genres || "—")}</span>
@@ -2744,8 +2864,17 @@
     hubSide()?.listChanged("collection");
   }
 
+  function syncCollectionTrackerFilters() {
+    ensureTrackerFilters($("#profile-panel-collection"), "collection", { status: collectionState.trackerStatus, tag: collectionState.trackerTag }, (name, value) => {
+      if (name === "status") collectionState.trackerStatus = value;
+      else collectionState.trackerTag = value;
+      void loadCollection({ reset: true });
+    });
+  }
+
   function clearCollectionFilters() {
-    Object.assign(collectionState, { type: "all", provider: "", sort: "collected_at", shelf: "synced", shelfFilter: "" });
+    Object.assign(collectionState, { type: "all", provider: "", sort: "collected_at", shelf: "synced", shelfFilter: "", trackerStatus: "", trackerTag: "" });
+    syncCollectionTrackerFilters();
     collectionState.selected.clear();
     for (const [id, value] of [["provider", ""], ["sort", "collected_at"]]) {
       const select = $(`#profile-collection-${id}`);
@@ -2826,9 +2955,15 @@
       if (search) search.value = collectionState.search;
       const sort = $('#profile-collection-sort');
       if (sort) sort.value = collectionState.sort;
+    } else if (!collectionState.loaded) {
+      const sort = $('#profile-collection-sort');
+      Object.assign(collectionState, rememberedFilters(collectionPrefs, ["all", "movie", "show", "season", "episode"], sort));
+      if (sort) sort.value = collectionState.sort;
+      enhanceCollectionSortSelect();
     }
     if (reset) collectionState.page = 1;
     rememberMobileState('collection', collectionState, fields);
+    saveCollectionPrefs();
     const skeletonGrid = $("#profile-collection-grid");
     collectionState.loading = true;
     const params = new URLSearchParams({
@@ -2841,9 +2976,13 @@
     });
     if (collectionState.shelf !== "synced") params.set("shelf", collectionState.shelf);
     if (collectionState.shelf !== "synced" && collectionState.shelfFilter) params.set("shelf_filter", collectionState.shelfFilter);
+    if (collectionState.trackerStatus) params.set("tracker_status", collectionState.trackerStatus);
+    if (collectionState.trackerTag) params.set("tracker_tag", collectionState.trackerTag);
     if (month) params.set("month", month);
     const url = `/api/profile/collection?${params.toString()}`;
     const snapshot = listSnapshot(`${url}&layout=${collectionState.view}`, data => {
+      noteTracker(data);
+      syncCollectionTrackerFilters();
       collectionState.items = Array.isArray(data.items) ? data.items : [];
       collectionState.loaded = true;
       renderCollection(data);
@@ -3272,6 +3411,642 @@
     return `<img data-src="${esc(art)}" data-fallback="${esc(fallback)}" alt="" decoding="async" onerror="const f=this.dataset.fallback;this.dataset.fallback='';if(f){this.src=f}else{this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'}">`;
   }
 
+  function mediaRowPoster(item) {
+    return `<img data-src="${esc(poster(item, "w342"))}" alt="" decoding="async" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'">`;
+  }
+
+  function mediaRowBackdrop(item) {
+    const src = watchlistPreviewArt(item, "w300");
+    return src ? `<img class="cw-mrow-backdrop" data-src="${esc(src)}" alt="" decoding="async" aria-hidden="true" onerror="this.remove()">` : "";
+  }
+
+  const mediaRowLabel = (text) => `<span class="cw-mrow-label">${esc(text)}</span>`;
+
+  function mediaRowRating(score) {
+    return `<span class="cw-mrow-rating" title="${esc(T("tracker.detail.ratedOutOf", { value: String(score) }))}"><span class="material-symbols-rounded" aria-hidden="true">star</span><strong>${esc(score)}</strong><small>/10</small></span>`;
+  }
+
+  const shortGenres = (text) => String(text || "").split(", ").filter(Boolean).slice(0, 2).join(", ");
+
+  function mediaRowGenres(item) {
+    const meta = window.CW?.Meta?.peek?.(item);
+    return shortGenres(meta ? collectionGenreText(item, meta) : recallCollectionMeta(item)?.g || "");
+  }
+
+  function mediaRowMeta(item, extra = "") {
+    const type = mediaValue(item);
+    const base = [timelineKind({ type: type === "anime_episode" ? "episode" : type })[1], yearOf(item), extra].filter(Boolean).join(" · ");
+    const key = collectionMetaKey(item);
+    const text = [base, mediaRowGenres(item)].filter(Boolean).join(" · ");
+    return `<span class="cw-mrow-meta" data-mrow-base="${esc(base)}"${key ? ` data-mrow-meta="${esc(key)}"` : ""}>${esc(text)}</span>`;
+  }
+
+  function showGroupNote(item) {
+    const count = Number(item?.episodes_watched);
+    if (!(count > 0)) return "";
+    const season = item?.last_season;
+    const episode = item?.last_episode;
+    const last = season != null && episode != null ? `S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}` : "";
+    return last ? T("profile.rows.showProgress", { count, episode: last }) : T("profile.rows.episodesWatched", { count });
+  }
+
+  let cwTracker = null;
+  const noteTracker = (data) => {
+    if (data && typeof data === "object" && "cw_tracker" in data) cwTracker = data.cw_tracker && data.cw_tracker.instance ? data.cw_tracker : null;
+    syncTrackerTools();
+    if (cwTracker && hubLinkAction?.tool) {
+      const tool = hubLinkAction.tool;
+      hubLinkAction = hubLinkAction.month || hubLinkAction.year ? { ...hubLinkAction, tool: "" } : null;
+      if (["changes", "import", "cleanup", "duplicates", "automation"].includes(tool) && canWriteRecords()) void trackerTool(tool);
+    }
+  };
+
+  function syncTrackerTools() {
+    const show = !!cwTracker && canWriteRecords();
+    document.querySelectorAll("[data-hub-bulk-status]").forEach((bulk) => { bulk.hidden = !show; });
+    document.querySelectorAll(".cw-hub-records [data-hub-accounts]").forEach((gear) => { gear.hidden = !canWriteRecords(); });
+    const tools = show || !!(cwTracker && (cwTracker.month_review || cwTracker.wrapped));
+    const choices = cwTracker?.instances || [];
+    const end = document.querySelector("[data-hub-tabbar-end]");
+    if (!end) return;
+    const control = (key, wanted, cls) => {
+      let node = end.querySelector(`[data-hub-tracker-${key}]`);
+      if (!node && wanted) {
+        node = document.createElement("button");
+        node.type = "button";
+        node.className = cls;
+        node.setAttribute(`data-hub-tracker-${key}`, "");
+        node.setAttribute("aria-haspopup", "menu");
+        end.append(node);
+      }
+      if (node) node.hidden = !wanted;
+      return node;
+    };
+    const button = control("tools", tools, "cw-hub-cw-btn is-icon");
+    if (button) {
+      button.title = T("tracker.tools.label");
+      button.setAttribute("aria-label", button.title);
+      if (!button.firstChild) button.innerHTML = cwMark();
+    }
+    const pick = control("pick", choices.length > 1, "cw-hub-cw-btn");
+    if (!pick) return;
+    end.append(pick);
+    const label = choices.find((row) => row.id === cwTracker?.instance)?.label || cwTracker?.instance || "";
+    pick.title = `${T("tracker.instance.choose")}: ${label}`;
+    pick.setAttribute("aria-label", pick.title);
+    const html = `<span class="material-symbols-rounded" aria-hidden="true">inventory_2</span><span class="cw-hub-cw-name">${esc(label)}</span><span class="material-symbols-rounded cw-hub-cw-caret" aria-hidden="true">expand_more</span>`;
+    if (pick.innerHTML !== html) pick.innerHTML = html;
+  }
+
+  const HUB_ACCOUNT_TABS = { history: "profile.history.title", ratings: "profile.ratings.title", watchlist: "common.media.watchlist", collection: "profile.tabs.collection" };
+  let accountsFeature = "";
+
+  function accountsMarkup(rows) {
+    const groups = new Map();
+    rows.forEach((row) => {
+      const key = String(row.provider || "").toLowerCase();
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(row);
+    });
+    return [...groups.entries()].sort((a, b) => (visibleProviderLabel(a[0]) || a[0]).localeCompare(visibleProviderLabel(b[0]) || b[0])).map(([provider, list]) => {
+      const logo = providerLogLogo(provider);
+      const options = list.map((row) => `<label class="pf-option"><input type="checkbox" data-account="${esc(`${row.provider}:${row.instance}`)}"${row.included !== false ? " checked" : ""}><span>${esc(row.instance === "default" ? T("common.labels.default") : row.label || row.instance)}</span></label>`).join("");
+      return `<section class="pf-provider"><div class="pf-provider-head"><h4>${logo ? `<img src="${esc(logo)}" alt="" onerror="this.remove()">` : ""}${esc(visibleProviderLabel(provider) || provider.toUpperCase())}</h4></div><span class="pf-options">${options}</span></section>`;
+    }).join("") || `<div class="cw-tl-dialog-note">${TH("profile.accounts.none")}</div>`;
+  }
+
+  async function openAccounts(feature) {
+    const dialog = $("#profile-accounts-dialog");
+    const list = $("#profile-accounts-list");
+    if (!dialog || !list || !HUB_ACCOUNT_TABS[feature]) return;
+    accountsFeature = feature;
+    const tab = T(HUB_ACCOUNT_TABS[feature]);
+    $("#profile-accounts-intro").textContent = T("profile.accounts.intro", { tab });
+    $("#profile-accounts-error").textContent = "";
+    const submit = dialog.querySelector('[type="submit"]');
+    submit.disabled = true;
+    list.innerHTML = `<div class="cw-tl-dialog-note">${TH("common.status.loading")}</div>`;
+    if (!dialog.open && !window.CW?.MobileUI?.openDialog(dialog)) dialog.showModal();
+    $("#profile-accounts-title")?.focus({ preventScroll: true });
+    try {
+      const data = await api(`/api/profile/hub-accounts?${new URLSearchParams({ feature })}`);
+      if (!dialog.open || accountsFeature !== feature) return;
+      const rows = Array.isArray(data.accounts) ? data.accounts : [];
+      list.innerHTML = accountsMarkup(rows);
+      submit.disabled = !rows.length || data.can_edit === false;
+    } catch (error) {
+      list.innerHTML = `<div class="cw-tl-dialog-note">${esc(error?.message || T("common.status.failed"))}</div>`;
+    }
+  }
+
+  async function saveAccounts(event) {
+    event.preventDefault();
+    const dialog = $("#profile-accounts-dialog");
+    const feature = accountsFeature;
+    const excluded = [...dialog.querySelectorAll("input[data-account]")].filter((input) => !input.checked).map((input) => input.dataset.account);
+    try {
+      await post("/api/profile/hub-accounts", { feature, excluded });
+      dialog.close();
+      toast(T("profile.accounts.saved", { tab: T(HUB_ACCOUNT_TABS[feature]) }));
+      invalidateLists();
+      await refreshActiveHub();
+    } catch (error) {
+      $("#profile-accounts-error").textContent = error?.message || T("common.status.failed");
+    }
+  }
+
+  function wireAccounts() {
+    const dialog = $("#profile-accounts-dialog");
+    if (!dialog) return;
+    dialog.querySelector("form")?.addEventListener("submit", (event) => void saveAccounts(event));
+    dialog.addEventListener("click", (event) => {
+      if (event.target?.closest?.("[data-accounts-cancel]")) dialog.close();
+      if (event.target?.closest?.("[data-accounts-reset]")) dialog.querySelectorAll("input[data-account]").forEach((input) => { input.checked = true; });
+    });
+    document.addEventListener("click", (event) => {
+      const button = event.target?.closest?.("[data-hub-accounts]");
+      if (!button) return;
+      if (button.dataset.hubAccounts === "progress") return void document.getElementById("profile-playback-settings")?.click();
+      void openAccounts(button.dataset.hubAccounts);
+    });
+  }
+
+  async function bulkTrackerStatus(source, status) {
+    const items = source.entries();
+    if (!items.length || !cwTracker) return;
+    try {
+      const result = await post("/api/profile/tracker-status", { instance: cwTracker.instance, status, items });
+      toast(T("tracker.toast.updatedTitles", { titles: T("tracker.count.title", { count: Number(result.count) || 0 }) }));
+      invalidateLists();
+      await source.reload();
+    } catch (error) {
+      toast(error?.message || T("common.status.failed"), true);
+    }
+  }
+
+  document.addEventListener("click", (event) => {
+    const button = event.target?.closest?.("[data-hub-bulk-status]");
+    const source = button && bulkSelections.get(button.closest(".cw-selection-bar")?.id || "");
+    if (!source || !cwTracker) return;
+    openCardActions(button, [
+      ...TRACKER_STATUSES.map(([id, icon, key]) => ({ label: T(key), icon, run: () => void bulkTrackerStatus(source, id) })),
+      { label: T("tracker.filters.noStatus"), icon: "block", run: () => void bulkTrackerStatus(source, "") },
+    ], { title: T("tracker.selection.setStatusFor") });
+  });
+
+  async function refreshActiveHub() {
+    invalidateLists();
+    hubSide()?.refresh();
+    const tab = activeHubTab();
+    if (tab === "collection") return loadCollection({ quiet: true });
+    return tab === "playback" ? playbackPanel?.refresh() : ({ history: historyPanel, ratings: ratingsPanel, watchlist: watchlistPanel })[tab]?.refresh();
+  }
+
+  async function trackerTool(name) {
+    if (!cwTracker) return;
+    const version = encodeURIComponent(hubAssetVersion || window.APP_VERSION || "1");
+    try {
+      const tools = await import(`/assets/js/hub-tracker-tools.js?v=${version}`);
+      if (name === "changes") tools.openTrackerChanges({ instance: cwTracker.instance, onChanged: refreshActiveHub, toast });
+      if (name === "import") tools.openTrackerImport({ instance: cwTracker.instance, onChanged: refreshActiveHub, toast });
+      if (name === "duplicates") tools.openTrackerDuplicates({ instance: cwTracker.instance, onChanged: refreshActiveHub, toast });
+      if (name === "automation") tools.openTrackerAutomation({ instance: cwTracker.instance, onChanged: refreshActiveHub });
+      if (name === "cleanup") {
+        const ref = { provider: "CROSSWATCH", instance: cwTracker.instance };
+        const fixMatch = canWriteRecords() ? (feature, record, reload) => openFixMatch(feature, record, ref, async () => { await refreshActiveHub(); await reload(); }) : null;
+        tools.openTrackerCleanup({ instance: cwTracker.instance, onChanged: refreshActiveHub, toast, fixMatch });
+      }
+    } catch (error) {
+      toast(error?.message || T("common.status.failed"), true);
+    }
+  }
+
+  document.addEventListener("click", (event) => {
+    const button = event.target?.closest?.("[data-hub-tracker-tools]");
+    if (!button || !cwTracker) return;
+    const write = canWriteRecords();
+    openCardActions(button, [
+      ...(write ? [
+        { label: T("tracker.secondary.changes"), icon: "manage_history", run: () => void trackerTool("changes") },
+        { label: T("tracker.secondary.import"), icon: "download", run: () => void trackerTool("import") },
+        { label: T("tracker.health.title"), icon: "health_and_safety", run: () => void trackerTool("cleanup") },
+        { label: T("tracker.tools.duplicates"), icon: "content_copy", run: () => void trackerTool("duplicates") },
+        ...(cwTracker.automatic_status ? [{ label: T("tracker.automation.title"), icon: "autorenew", run: () => void trackerTool("automation") }] : []),
+      ] : []),
+      ...reviewEntries(button),
+    ], { title: T("tracker.tools.label") });
+  });
+
+  document.addEventListener("click", (event) => {
+    const button = event.target?.closest?.("[data-hub-tracker-pick]");
+    if (!button || !cwTracker) return;
+    openCardActions(button, (cwTracker.instances || []).map((row) => ({
+      label: row.label || row.id,
+      icon: row.id === cwTracker.instance ? "check" : "inventory_2",
+      run: () => {
+        if (row.id === cwTracker.instance) return;
+        try { window.localStorage?.setItem(TRACKER_PICK_KEY, row.id); } catch {}
+        invalidateLists();
+        window.location.reload();
+      },
+    })), { title: T("tracker.instance.choose") });
+  });
+  const TRACKER_STATUSES = [["watching", "play_circle", "tracker.statuses.watching"], ["planned", "schedule", "tracker.statuses.planned"], ["completed", "task_alt", "tracker.statuses.completed"], ["on_hold", "pause_circle", "tracker.statuses.onHold"], ["dropped", "do_not_disturb_on", "tracker.statuses.dropped"]];
+  const trackerStatus = (id) => TRACKER_STATUSES.find(([key]) => key === id) || null;
+
+  const CW_LOGO = "/assets/img/CROSSWATCH.svg";
+  const cwMark = () => `<img class="cw-cw-mark" src="${CW_LOGO}" alt="" aria-hidden="true">`;
+
+  function trackerBadges(item) {
+    const note = cwTracker ? item?.cw_note : null;
+    if (!note) return "";
+    const status = trackerStatus(note.status);
+    const data = `data-note-key="${esc(note.key)}" data-note-title="${esc(note.title || titleOf(item))}" data-note-year="${esc(note.year || "")}" data-note-status="${esc(note.status || "")}"`;
+    const icon = (kind, symbol, label, extra = "") => `<span class="cw-trk-icon material-symbols-rounded" data-trk-badge="${kind}" ${data}${extra} role="img" title="${esc(label)}" aria-label="${esc(label)}">${symbol}</span>`;
+    const badge = status ? icon("status", status[1], `${T("tracker.tools.brand")} · ${T(status[2])}`, ` data-status="${esc(status[0])}"`) : "";
+    const notes = note.notes ? icon("notes", "sticky_note_2", `${T("tracker.tools.brand")} · ${T("tracker.actions.myNotes")}`) : "";
+    return badge || notes ? `<span class="cw-trk-badges">${badge}${notes}</span>` : "";
+  }
+
+  function trackerMetaLine(metaHtml, item) {
+    const badges = trackerBadges(item);
+    return badges ? `<span class="cw-trk-line">${metaHtml}${badges}</span>` : metaHtml;
+  }
+
+  document.addEventListener("click", (event) => {
+    const badge = event.target?.closest?.("[data-trk-badge]");
+    if (!badge || !cwTracker) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const { noteKey, noteTitle, noteYear, noteStatus } = badge.dataset;
+    const item = { title: noteTitle, cw_note: { key: noteKey, title: noteTitle, year: Number(noteYear) || null, status: noteStatus || "" } };
+    if (badge.dataset.trkBadge === "notes") return void openTrackerNotes(item, refreshActiveHub);
+    if (!canWriteRecords()) return;
+    openCardActions(badge, [
+      ...TRACKER_STATUSES.map(([id, icon, key]) => ({ label: T(key), icon: noteStatus === id ? "check" : icon, run: () => void setTrackerStatus(item, id, refreshActiveHub) })),
+      ...(noteStatus ? [{ label: T("tracker.filters.noStatus"), icon: "block", run: () => void setTrackerStatus(item, "", refreshActiveHub) }] : []),
+    ], { title: noteTitle, subtitle: T("tracker.selection.setStatus") });
+  }, true);
+
+  async function setTrackerStatus(item, status, reload) {
+    const note = item?.cw_note;
+    if (!cwTracker || !note) return;
+    const name = note.title || titleOf(item);
+    try {
+      await post("/api/tracker/notes/bulk", { provider_instance: cwTracker.instance, keys: [note.key], action: "status", status, defaults: { [note.key]: { title: note.title, year: note.year } } });
+      note.status = status;
+      toast(status ? T("tracker.toast.markedStatus", { name, status: T(trackerStatus(status)[2]) }) : T("tracker.toast.clearedStatus", { name }));
+      invalidateLists();
+      await reload?.();
+    } catch (error) {
+      toast(error?.message || T("common.status.failed"), true);
+    }
+  }
+
+  function trackerEntries(item, anchor, reload) {
+    const note = cwTracker ? item?.cw_note : null;
+    if (!note || !canWriteRecords()) return [];
+    const statusMenu = () => window.setTimeout(() => openCardActions(anchor, [
+      ...TRACKER_STATUSES.map(([id, icon, key]) => ({ label: T(key), icon: note.status === id ? "check" : icon, run: () => void setTrackerStatus(item, id, reload) })),
+      ...(note.status ? [{ label: T("tracker.filters.noStatus"), icon: "block", run: () => void setTrackerStatus(item, "", reload) }] : []),
+    ], { title: note.title || titleOf(item), subtitle: T("tracker.selection.setStatus") }), 0);
+    return [
+      { section: T("tracker.tools.brand"), image: CW_LOGO },
+      { label: T("tracker.selection.setStatus"), icon: "flag", run: statusMenu },
+      { label: T("tracker.actions.myNotes"), icon: "sticky_note_2", run: () => void openTrackerNotes(item, reload) },
+    ];
+  }
+
+  const withTrackerEntries = (entries, item, anchor, reload) => {
+    const extra = trackerEntries(item, anchor, reload);
+    if (!extra.length) return entries;
+    const at = entries.findIndex((entry) => entry.danger);
+    entries.splice(at < 0 ? entries.length : at, 0, ...extra);
+    return entries;
+  };
+
+  let noteDialogState = null;
+
+  function noteFieldControl(field, value) {
+    const id = `profile-note-field-${field.id}`;
+    const attrs = `id="${esc(id)}" data-note-field="${esc(field.id)}"`;
+    if (field.type === "bool") return `<label class="cw-note-check is-wide"><input type="checkbox" ${attrs}${value ? " checked" : ""}><span>${esc(field.name)}</span></label>`;
+    const current = value ?? "";
+    const control = field.type === "choice"
+      ? `<select ${attrs}><option value=""></option>${(field.choices || []).map((choice) => `<option value="${esc(choice)}"${choice === current ? " selected" : ""}>${esc(choice)}</option>`).join("")}</select>`
+      : `<input ${attrs} type="${field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}"${field.type === "number" ? ' step="any"' : field.type === "date" ? "" : ' maxlength="500"'} value="${esc(current)}">`;
+    return `<label for="${esc(id)}"><span>${esc(field.name)}</span>${control}</label>`;
+  }
+
+  function noteDraft() {
+    const dialog = $("#profile-note-dialog");
+    const value = (name) => dialog?.querySelector(`[data-note-input="${name}"]`)?.value || "";
+    const fields = {};
+    dialog?.querySelectorAll("[data-note-field]").forEach((input) => { fields[input.dataset.noteField] = input.type === "checkbox" ? input.checked : input.value; });
+    return { status: value("status"), started: value("started"), finished: value("finished"), notes: value("notes"), tags: value("tags").split(",").map((tag) => tag.trim()).filter(Boolean), fields };
+  }
+
+  async function openTrackerNotes(item, reload, draft = null) {
+    const dialog = $("#profile-note-dialog");
+    const body = $("#profile-note-body");
+    const note = cwTracker ? item?.cw_note : null;
+    if (!dialog || !body || !note) return;
+    const instance = cwTracker.instance;
+    $("#profile-note-error").textContent = "";
+    $("#profile-note-title").textContent = note.title || titleOf(item);
+    body.textContent = T("common.status.loading");
+    noteDialogState = null;
+    resetNoteDelete(true);
+    if (!dialog.open && !window.CW?.MobileUI?.openDialog(dialog)) dialog.showModal();
+    $("#profile-note-title")?.focus({ preventScroll: true });
+    try {
+      const data = await api(`/api/tracker/note?${new URLSearchParams({ key: note.key, provider_instance: instance })}`);
+      const current = draft || data.note || {};
+      const fields = Array.isArray(data.fields) ? data.fields : [];
+      noteDialogState = { item, note, instance, reload, expected: data.note || null, fields };
+      resetNoteDelete(!data.note);
+      const statusOptions = [["", T("tracker.filters.noStatus")], ...TRACKER_STATUSES.map(([id, , key]) => [id, T(key)])]
+        .map(([id, label]) => `<option value="${esc(id)}"${(current.status || "") === id ? " selected" : ""}>${esc(label)}</option>`).join("");
+      body.innerHTML = `<label for="profile-note-status" class="is-wide"><span>${TH("tracker.ui.status")}</span><select id="profile-note-status" data-note-input="status">${statusOptions}</select></label>
+        <label for="profile-note-started"><span>${TH("tracker.notes.started")}</span><input id="profile-note-started" type="date" data-note-input="started" value="${esc(current.started || "")}"></label>
+        <label for="profile-note-finished"><span>${TH("tracker.notes.finished")}</span><input id="profile-note-finished" type="date" data-note-input="finished" value="${esc(current.finished || "")}"></label>
+        <label for="profile-note-text" class="is-wide"><span>${TH("tracker.notes.notes")}</span><textarea id="profile-note-text" data-note-input="notes" maxlength="10000" rows="5">${esc(current.notes || "")}</textarea></label>
+        <label for="profile-note-tags" class="is-wide"><span>${TH("tracker.notes.tags")}</span><input id="profile-note-tags" type="text" data-note-input="tags" maxlength="800" value="${esc((current.tags || []).join(", "))}"></label>
+        ${fields.map((field) => noteFieldControl(field, (current.fields || {})[field.id])).join("")}
+        <button type="button" class="cw-note-fields-link is-wide" data-note-fields><span class="material-symbols-rounded" aria-hidden="true">tune</span><span>${TH(fields.length ? "tracker.fields.manage" : "tracker.fields.addOwn")}</span></button>`;
+    } catch (error) {
+      body.textContent = error?.message || T("common.status.failed");
+    }
+  }
+
+  async function saveTrackerNotes(event) {
+    event.preventDefault();
+    const dialog = $("#profile-note-dialog");
+    const ctx = noteDialogState;
+    if (!dialog || !ctx) return;
+    const value = (name) => dialog.querySelector(`[data-note-input="${name}"]`)?.value || "";
+    const fields = {};
+    for (const field of ctx.fields) {
+      const input = dialog.querySelector(`[data-note-field="${CSS.escape(field.id)}"]`);
+      if (!input) continue;
+      fields[field.id] = field.type === "bool" ? input.checked : input.value;
+    }
+    const save = dialog.querySelector("[data-note-save]");
+    save.disabled = true;
+    try {
+      const status = value("status");
+      await post("/api/tracker/note", {
+        key: ctx.note.key,
+        provider_instance: ctx.instance,
+        title: ctx.note.title,
+        year: ctx.note.year,
+        status,
+        started: value("started"),
+        finished: value("finished"),
+        notes: value("notes"),
+        tags: value("tags").split(",").map((tag) => tag.trim()).filter(Boolean),
+        fields,
+        expected: ctx.expected,
+      });
+      ctx.note.status = status;
+      dialog.close();
+      toast(T("tracker.notes.saved", { title: ctx.note.title || titleOf(ctx.item) }));
+      invalidateLists();
+      await ctx.reload?.();
+    } catch (error) {
+      $("#profile-note-error").textContent = error?.message === "changed_since" ? T("tracker.notes.changedElsewhere") : error?.message || T("common.status.failed");
+    } finally {
+      save.disabled = false;
+    }
+  }
+
+  let noteDeleteTimer = 0;
+  function resetNoteDelete(hide) {
+    const button = $("#profile-note-dialog [data-note-delete]");
+    if (!button) return;
+    window.clearTimeout(noteDeleteTimer);
+    button.classList.remove("is-confirming");
+    button.lastElementChild.textContent = T("common.actions.delete");
+    if (hide !== undefined) button.hidden = !!hide;
+  }
+
+  async function deleteTrackerNotes() {
+    const dialog = $("#profile-note-dialog");
+    const ctx = noteDialogState;
+    const button = dialog?.querySelector("[data-note-delete]");
+    if (!ctx || !button) return;
+    if (!button.classList.contains("is-confirming")) {
+      button.classList.add("is-confirming");
+      button.lastElementChild.textContent = T("tracker.notes.confirmDelete");
+      noteDeleteTimer = window.setTimeout(() => resetNoteDelete(), 4000);
+      return;
+    }
+    resetNoteDelete();
+    button.disabled = true;
+    try {
+      await post("/api/tracker/note", { key: ctx.note.key, provider_instance: ctx.instance, title: ctx.note.title, year: ctx.note.year, status: "", started: "", finished: "", notes: "", tags: [], fields: {}, expected: ctx.expected });
+      ctx.note.status = "";
+      dialog.close();
+      toast(T("tracker.notes.deleted", { title: ctx.note.title || titleOf(ctx.item) }));
+      invalidateLists();
+      await ctx.reload?.();
+    } catch (error) {
+      $("#profile-note-error").textContent = error?.message === "changed_since" ? T("tracker.notes.changedElsewhere") : error?.message || T("common.status.failed");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  let hubReviews = null;
+  let hubReviewPage = null;
+  const reviewDismissKey = (yearly, instance) => {
+    const auth = window.CW?.AuthState?.read?.();
+    const view = window.CW?.OverviewProfile;
+    return `cw-${yearly ? "wrapped" : "month"}-dismissed:${JSON.stringify([auth?.user?.id || auth?.user?.username || auth?.role || "local", auth?.profileId || "", auth?.isAdmin ? view?.id || "" : "", instance])}`;
+  };
+  const dismissedReview = (yearly, instance) => {
+    try { return window.localStorage?.getItem(reviewDismissKey(yearly, instance)) || ""; } catch { return ""; }
+  };
+  const reviewMonthName = (key) => {
+    const [year, month] = String(key).split("-").map(Number);
+    return year && month ? timelineFormatter({ month: "long", year: "numeric", timeZone: "UTC" })(Date.UTC(year, month - 1, 1) / 1000) : key;
+  };
+  const reviewIcon = (name, cls = "") => `<span class="material-symbols-rounded${cls ? ` ${cls}` : ""}" aria-hidden="true">${esc(name)}</span>`;
+
+  async function loadHubReviews() {
+    if (!$("#profile-review")) return;
+    try {
+      hubReviews = await api("/api/profile/tracker-reviews", { viewCache: false });
+    } catch {
+      hubReviews = null;
+    }
+    renderHubReviews();
+    if (hubReviews?.instance && (hubLinkAction?.month || hubLinkAction?.year)) {
+      const { month, year } = hubLinkAction;
+      hubLinkAction = null;
+      if (year && /^\d{4}$/.test(year)) void openHubReview(true, year);
+      else if (/^\d{4}-\d{2}$/.test(month)) void openHubReview(false, month);
+    }
+  }
+
+  function renderHubReviews() {
+    const host = $("#profile-review");
+    if (!host) return;
+    const data = hubReviews || {};
+    const instance = String(data.instance || "");
+    const month = instance && /^\d{4}-\d{2}$/.test(data.review_month || "") && data.review_month > dismissedReview(false, instance) ? data.review_month : "";
+    const year = instance && /^\d{4}$/.test(data.wrapped?.year || "") && data.wrapped.year > dismissedReview(true, instance) ? data.wrapped.year : "";
+    let html = "";
+    if (year) {
+      const posters = (data.wrapped.posters || []).filter((url) => /^https:\/\/image\.tmdb\.org\/t\/p\//.test(url)).slice(0, 3);
+      html = `<div class="trk-wrapped-banner"><button type="button" class="trk-wrapped-entry" data-hub-wrapped="${esc(year)}"><span class="trk-wrapped-art" aria-hidden="true">${posters.map((url) => `<img src="${esc(url)}" alt="" loading="lazy" decoding="async">`).join("")}</span><span class="trk-wrapped-copy"><small>${TH("tracker.ui.presents")}</small><strong>${TH("tracker.ui.yourYear", { year })} <em>${TH("tracker.ui.wrapped")}</em></strong><span>${TH("tracker.ui.unwrapYear")} ${reviewIcon("arrow_forward")}</span></span>${reviewIcon("celebration", "trk-wrapped-spark")}</button><button type="button" class="trk-month-dismiss" data-hub-wrapped-dismiss="${esc(year)}" title="${TH("tracker.ui.dismissWrapped")}" aria-label="${TH("tracker.ui.dismissWrapped")}">${reviewIcon("close")}</button></div>`;
+    } else if (month) {
+      const recent = (overviewPayload?.widgets?.recent_history?.items || []).map((item) => poster(item, "w342")).filter((src) => src && !src.includes("placeholder")).slice(0, 3);
+      html = `<div class="trk-month-banner"><button type="button" class="trk-month-entry" data-hub-month="${esc(month)}"><span class="trk-month-decoration" aria-hidden="true"></span><span class="trk-month-entry-art" aria-hidden="true">${recent.map((src) => `<img src="${esc(src)}" alt="" loading="lazy" decoding="async">`).join("")}</span><span class="trk-month-entry-copy"><small>${cwMark()}${TH("tracker.ui.monthInReview")}</small><strong>${esc(reviewMonthName(month))}</strong><span>${TH("tracker.ui.exploreMonth")}${reviewIcon("arrow_forward")}</span></span>${reviewIcon("auto_awesome", "trk-month-entry-spark")}</button><button type="button" class="trk-month-dismiss" data-hub-month-dismiss="${esc(month)}" title="${TH("tracker.ui.dismissMonth")}" aria-label="${TH("tracker.ui.dismissMonth")}">${reviewIcon("close")}</button></div>`;
+    }
+    host.hidden = !html;
+    if (host.innerHTML !== html) host.innerHTML = html;
+    const banner = host.querySelector(".trk-month-banner");
+    if (banner) import("/assets/js/tracker-month-themes.js").then((module) => { if (banner.isConnected) module.paintTheme(banner, month, instance, true); }).catch(() => {});
+  }
+
+  function reviewEntries(anchor) {
+    const month = { label: T("tracker.month.open"), icon: "calendar_month", run: () => void openHubReview(false, "") };
+    const year = { label: T("tracker.wrapped.open"), icon: "celebration", run: () => void openHubReview(true, "") };
+    const choices = [cwTracker?.month_review ? month : null, cwTracker?.wrapped ? year : null].filter(Boolean);
+    if (choices.length < 2) return choices;
+    return [{ label: T("tracker.tools.reviews"), icon: "auto_awesome", run: () => window.setTimeout(() => openCardActions(anchor, choices, { title: T("tracker.tools.reviews") }), 0) }];
+  }
+
+  async function openHubReview(yearly, value, button) {
+    const root = $(".cw-profile-shell");
+    const instance = String(hubReviews?.instance || cwTracker?.instance || "");
+    if (!root || !instance) return;
+    if (button) button.disabled = true;
+    try {
+      await providerInstanceLabels.load();
+      const label = providerInstanceLabels.get("CROSSWATCH", instance);
+      const version = encodeURIComponent(hubAssetVersion || window.APP_VERSION || "1");
+      const openMedia = (row) => openMediaItem({ type: row?.type === "movie" ? "movie" : "show", tmdb: String(row?.ids?.tmdb || ""), title: row?.title || "", year: row?.year || "" });
+      const onClose = () => { hubReviewPage = null; };
+      hubReviewPage?.close(false);
+      if (yearly) {
+        const { openWrapped } = await import(`/assets/js/tracker-wrapped.js?v=${version}`);
+        hubReviewPage = openWrapped({ root, instance, label, year: value, openMedia, onClose });
+      } else {
+        const { openMonthReview } = await import(`/assets/js/tracker-month.js?v=${version}`);
+        hubReviewPage = openMonthReview({ root, instance, label, month: value, returnLabel: T("profile.tabs.overview"), openMedia, onClose });
+      }
+    } catch {
+      toast(T(yearly ? "tracker.wrapped.openFailed" : "tracker.month.openFailed"), true);
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  function wireHubReviews() {
+    const host = $("#profile-review");
+    if (!host) return;
+    host.addEventListener("click", (event) => {
+      const dismiss = event.target?.closest?.("[data-hub-month-dismiss],[data-hub-wrapped-dismiss]");
+      if (dismiss) {
+        const yearly = dismiss.hasAttribute("data-hub-wrapped-dismiss");
+        try { window.localStorage?.setItem(reviewDismissKey(yearly, hubReviews?.instance || ""), yearly ? dismiss.dataset.hubWrappedDismiss : dismiss.dataset.hubMonthDismiss); } catch {}
+        renderHubReviews();
+        return;
+      }
+      const entry = event.target?.closest?.("[data-hub-month],[data-hub-wrapped]");
+      if (entry) void openHubReview(entry.hasAttribute("data-hub-wrapped"), entry.dataset.hubWrapped || entry.dataset.hubMonth || "", entry);
+    });
+    window.addEventListener("storage", (event) => {
+      if (event.key === null || String(event.key || "").startsWith("cw-month-dismissed:") || String(event.key || "").startsWith("cw-wrapped-dismissed:")) renderHubReviews();
+    });
+    void loadHubReviews();
+  }
+
+  function ensureTrackerFilters(panelEl, key, values, onChange) {
+    if (!panelEl) return;
+    let status = panelEl.querySelector(`#profile-${key}-tracker-status`);
+    let tag = panelEl.querySelector(`#profile-${key}-tracker-tag`);
+    if (!status || !tag) {
+      const rows = panelEl.querySelector(".cw-play-filterpanel");
+      const controls = rows || panelEl.querySelector(".cw-hub-records-controls");
+      if (!controls) return;
+      const field = (name, label, aria) => {
+        const wrap = document.createElement("label");
+        wrap.className = rows ? "cw-play-filterrow" : "cw-hub-field";
+        wrap.dataset.trackerField = name;
+        wrap.hidden = true;
+        wrap.innerHTML = `<span>${cwMark()}${TH(label)}</span><select id="profile-${esc(key)}-tracker-${name}" aria-label="${TH(aria)}"></select>`;
+        wrap.querySelector("select").addEventListener("change", (event) => onChange(name, event.target.value));
+        return wrap;
+      };
+      const statusField = field("status", "tracker.filters.status", "tracker.filters.byStatus");
+      const tagField = field("tag", "tracker.filters.tag", "tracker.filters.byTag");
+      const foot = rows?.querySelector(".cw-play-filterfoot");
+      const last = rows ? null : [...controls.querySelectorAll(":scope > .cw-hub-field")].at(-1);
+      if (foot) foot.before(statusField, tagField);
+      else if (last) last.after(statusField, tagField);
+      else controls.prepend(statusField, tagField);
+      status = statusField.querySelector("select");
+      tag = tagField.querySelector("select");
+    }
+    const tags = [...(cwTracker?.tags || [])];
+    if (values.tag && !tags.includes(values.tag)) tags.push(values.tag);
+    const statusHtml = [["", T("tracker.filters.allStatuses")], ...TRACKER_STATUSES.map(([id, , label]) => [id, T(label)]), ["none", T("tracker.filters.noStatus")]]
+      .map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join("");
+    const tagHtml = [`<option value="">${TH("tracker.filters.everyTag")}</option>`, ...tags.map((name) => `<option value="${esc(name)}">${esc(name)}</option>`)].join("");
+    if (status.dataset.signature !== statusHtml) { status.innerHTML = statusHtml; status.dataset.signature = statusHtml; }
+    if (tag.dataset.signature !== tagHtml) { tag.innerHTML = tagHtml; tag.dataset.signature = tagHtml; }
+    status.value = values.status || "";
+    tag.value = values.tag || "";
+    status.closest("label").hidden = !cwTracker;
+    tag.closest("label").hidden = !cwTracker || (!tags.length && !values.tag);
+  }
+
+  function wireTrackerNotes() {
+    const dialog = $("#profile-note-dialog");
+    if (!dialog) return;
+    dialog.querySelector("form")?.addEventListener("submit", (event) => void saveTrackerNotes(event));
+    dialog.querySelectorAll("[data-note-cancel]").forEach((button) => button.addEventListener("click", () => dialog.close()));
+    dialog.querySelector("[data-note-delete]")?.addEventListener("click", () => void deleteTrackerNotes());
+    dialog.addEventListener("close", () => { noteDialogState = null; resetNoteDelete(); });
+    dialog.addEventListener("click", async (event) => {
+      const ctx = noteDialogState;
+      if (!event.target?.closest?.("[data-note-fields]") || !ctx) return;
+      const version = encodeURIComponent(hubAssetVersion || window.APP_VERSION || "1");
+      try {
+        const tools = await import(`/assets/js/hub-tracker-tools.js?v=${version}`);
+        tools.openTrackerFields({ instance: ctx.instance, fields: ctx.fields, toast, onSaved: () => openTrackerNotes(ctx.item, ctx.reload, noteDraft()) });
+      } catch (error) {
+        toast(error?.message || T("common.status.failed"), true);
+      }
+    });
+  }
+
+  async function hydrateRowMeta(host, items) {
+    const meta = window.CW?.Meta;
+    if (!host || typeof meta?.batch !== "function" || !items?.length || host.dataset.view !== "list") return;
+    const token = (host.__cwRowMeta = (host.__cwRowMeta || 0) + 1);
+    try {
+      await meta.batch(items, "row");
+    } catch {
+      return;
+    }
+    if (token !== host.__cwRowMeta) return;
+    const byKey = new Map(items.map((item) => [collectionMetaKey(item), item]).filter(([key]) => key));
+    host.querySelectorAll(".cw-mrow-meta[data-mrow-meta]").forEach((node) => {
+      const item = byKey.get(node.dataset.mrowMeta);
+      const found = item ? meta.peek(item) : null;
+      if (!found) return;
+      const genres = collectionGenreText(item, found);
+      rememberCollectionMeta(item, collectionIsoFmt(collectionReleaseIso(item, found)), genres);
+      const text = [node.dataset.mrowBase, shortGenres(genres)].filter(Boolean).join(" · ");
+      if (node.textContent !== text) node.textContent = text;
+    });
+    saveCollectionMetaCache();
+  }
+
   const timelineImages = accountPage ? null : (() => {
     const MAX_ACTIVE = 6;
     const queue = new Set();
@@ -3374,19 +4149,6 @@
     if (type === "show" || type === "tv") return [yearOf(item), T("common.media.show")].filter(Boolean).join(" · ");
     if (type === "anime") return [yearOf(item), T("common.media.anime")].filter(Boolean).join(" · ");
     return [yearOf(item), T("common.media.movie")].filter(Boolean).join(" · ");
-  }
-
-  const TIMELINE_ID_KEYS = ["tmdb", "imdb", "tvdb", "trakt", "simkl", "anilist", "mal"];
-
-  function timelineIds(item) {
-    const ids = item?.ids && typeof item.ids === "object" ? item.ids : {};
-    const chips = TIMELINE_ID_KEYS
-      .map((name) => [name, name === "tmdb" ? (ids.tmdb || item?.tmdb) : ids[name]])
-      .filter(([, value]) => value != null && value !== "" && typeof value !== "object")
-      .map(([name, value]) => `<span class="cw-tl-id"><b>${esc(name.toUpperCase())}</b>${esc(value)}</span>`)
-      .join("");
-    const key = item?.key ? `<span class="cw-tl-id cw-tl-id--key" title="${esc(item.key)}"><b>KEY</b>${esc(item.key)}</span>` : "";
-    return chips || key ? `<span class="cw-tl-ids">${chips}${key}</span>` : "";
   }
 
   const providerInstanceLabels = (() => {
@@ -3553,6 +4315,7 @@
     $("#profile-origin-sub").textContent = accountName(ref);
     body.textContent = T("editor.origin.looking");
     if (!dialog.open && !window.CW?.MobileUI?.openDialog(dialog)) dialog.showModal();
+    $("#profile-origin-title")?.focus({ preventScroll: true });
     try {
       const [{ renderItemOrigin }, res] = await Promise.all([
         import(`/assets/js/editor/origin.js${hubAssetVersion ? `?v=${encodeURIComponent(hubAssetVersion)}` : ""}`),
@@ -3576,10 +4339,62 @@
     window.setTimeout(() => openCardActions(anchor, refs.map((ref) => ({ label: accountName(ref), icon: "account_circle", run: () => void showOrigin(tab, item, ref) })), { title: T("editor.table.origin") }), 0);
   }
 
+  async function openFixMatch(kind, item, ref, reload) {
+    const feature = ORIGIN_FEATURES[kind];
+    const original = originItem(item);
+    const base = { provider: ref.provider, instance: ref.instance, feature, original };
+    try {
+      const found = await post("/api/profile/fix-match", { ...base, action: "locate" });
+      const reference = { provider: ref.provider, instance: ref.instance, pair_id: "", feature, key: found.key, original: found.item };
+      const request = (action, extra = {}, options = {}) => api("/api/editor/mapping", { ...options, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...reference, action, ...extra }) });
+      const version = encodeURIComponent(hubAssetVersion || window.APP_VERSION || "1");
+      if (!document.querySelector('link[href*="/assets/css/interactive-sync.css"]')) {
+        const style = document.createElement("link");
+        style.rel = "stylesheet";
+        style.href = `/assets/css/interactive-sync.css?v=${version}`;
+        document.head.append(style);
+      }
+      const { openMappingWorkspace } = await import(`/assets/js/interactive-sync-mapping.js?v=${version}`);
+      const context = await request("catalogs");
+      openMappingWorkspace({
+        rows: [context.row], total: 1, standalone: true, staged: true, direct: true,
+        scope: "shared", scopes: [{ id: "shared", label: T("editor.mapping.everySync") }],
+        mappingApi: {
+          catalogs: async () => context,
+          search: (_row, q, catalog, options) => request("search", { q, catalog }, options),
+          episodes: (edits, options) => request("episodes", { item: edits[0].item }, options),
+          parts: (_row, simklId, options) => request("parts", { simkl_id: simklId }, options),
+          save: async (edits) => {
+            const prepared = await request("prepare", { item: edits[0].item });
+            const result = await post("/api/profile/fix-match", { ...base, action: "save", item: prepared.item });
+            toast(T("profile.fixMatch.saved", { count: Number(result.count) || 1 }));
+            invalidateLists();
+            hubSide()?.refresh();
+            await reload?.();
+            return prepared;
+          },
+        },
+      });
+    } catch (error) {
+      toast(error?.message === "not_found" ? T("profile.fixMatch.notFound") : error?.message || T("common.status.failed"), true);
+    }
+  }
+
+  function fixMatchEntry(kind, item, anchor, reload) {
+    if (!ORIGIN_FEATURES[kind] || kind === "playback" || item?.episodes_watched != null || String(item?.key || "").startsWith("scrobble:") || !canWriteRecords()) return [];
+    const refs = itemAccounts(kind, item);
+    if (!refs.length) return [];
+    const run = () => {
+      if (refs.length === 1) return void openFixMatch(kind, item, refs[0], reload);
+      window.setTimeout(() => openCardActions(anchor, refs.map((ref) => ({ label: accountName(ref), icon: "account_circle", run: () => void openFixMatch(kind, item, ref, reload) })), { title: T("profile.media.fixMatch") }), 0);
+    };
+    return [{ label: T("profile.media.fixMatch"), icon: "compare_arrows", run }];
+  }
+
   const originEntry = (tab, item, anchor) => (originRefs(tab, item).length ? [{ label: T("editor.table.origin"), icon: "alt_route", run: () => openOrigin(tab, item, anchor) }] : []);
 
   let shelfEditorLoad = null;
-  const hubAssetVersion = (() => { try { return new URL(document.currentScript?.src || location.href).searchParams.get("v") || ""; } catch { return ""; } })();
+  const hubAssetVersion = String(window.APP_VERSION || "") || (() => { try { return new URL(document.currentScript?.src || location.href).searchParams.get("v") || ""; } catch { return ""; } })();
 
   async function openShelfEditor(media) {
     shelfEditorLoad ||= window.CW?.ShelfEditor ? Promise.resolve() : new Promise((resolve, reject) => {
@@ -3593,7 +4408,18 @@
     window.CW?.ShelfEditor?.open({ type: media.type === "movie" ? "movie" : "tv", id: media.tmdb, title: media.title, year: media.year || "", ids: { tmdb: media.tmdb }, canEdit: canWriteRecords() });
   }
 
-  function hubCardEntries(kind, item, card, { reload, manage = null, anchor = null } = {}) {
+  function hubCardEntries(kind, item, card, options = {}) {
+    const anchor = options.anchor || card?.querySelector(".cw-card-actions");
+    const entries = hubCardBaseEntries(kind, item, card, options);
+    const fix = anchor ? fixMatchEntry(kind, item, anchor, options.reload) : [];
+    if (fix.length) {
+      const at = entries.findIndex((entry) => entry.danger);
+      entries.splice(at < 0 ? entries.length : at, 0, ...fix);
+    }
+    return withTrackerEntries(entries, item, anchor, options.reload);
+  }
+
+  function hubCardBaseEntries(kind, item, card, { reload, manage = null, anchor = null } = {}) {
     const media = posterItems.get(card?.querySelector("[data-profile-poster-key]")?.dataset.profilePosterKey || "");
     const entries = [{ label: T("profile.cards.viewDetails"), icon: "info", run: () => openCardDetails(card) }];
     const actions = canWriteRecords() && window.CW?.ItemActions?.canWrite?.() ? window.CW.ItemActions : null;
@@ -3616,7 +4442,8 @@
     const fill = (options) => (missing.length ? [{ label: T("profile.cards.addMissing"), icon: "library_add", run: quick({ direct: true, accounts: missing, ...options }) }] : []);
     const origin = anchor ? originEntry(kind, item, anchor) : [];
     const remove = (removeKind, label, target = part) => ({ label: T(label), icon: "delete", danger: true, run: quick({ mode: "remove", removeKind }, target) });
-    if (kind === "history") entries.push(watch, rate, list, ...fill({ action: "history", sameEpoch: dated }), ...(media.type === "show" ? [{ label: T("profile.media.manageWatches"), icon: "history", run: quick({ action: "history", start: "details" }, title) }] : []), ...origin, remove("history", "profile.cards.removeWatches"));
+    if ((kind === "history" || kind === "scrobble") && item.episodes_watched != null) entries.push(list, { label: T("profile.media.manageWatches"), icon: "history", run: quick({ action: "history", start: "details" }, title) });
+    else if (kind === "history") entries.push(watch, rate, list, ...fill({ action: "history", sameEpoch: dated }), ...(media.type === "show" ? [{ label: T("profile.media.manageWatches"), icon: "history", run: quick({ action: "history", start: "details" }, title) }] : []), ...origin, remove("history", "profile.cards.removeWatches"));
     else if (kind === "ratings") entries.push(rate, watch, list, ...fill({ mode: "rate", rating }), ...origin, remove("rating", "profile.cards.removeRating"));
     else if (kind === "watchlist") entries.push(watch, rate, ...fill({ action: "watchlist" }), ...origin, remove("watchlist", "profile.cards.removeWatchlist", title));
     else if (kind === "collection") {
@@ -3650,6 +4477,8 @@
       sort: "recent",
       rating: "",
       search: "",
+      trackerStatus: "",
+      trackerTag: "",
       endpoints: [],
       stats: {},
       counts: {},
@@ -3667,19 +4496,21 @@
       removingLog: false,
     };
     setupResponsivePaging(state, prefs);
-    const STATE_FIELDS = ["source", "type", "provider", "coverage", "missing", "sort", "rating", "search", "page"];
+    const STATE_FIELDS = ["source", "type", "provider", "coverage", "missing", "sort", "rating", "search", "trackerStatus", "trackerTag", "page"];
     let scoresSignature = "";
     const meta = () => cfg.sources[state.source];
     const count = (value) => numberFmt.format(Number(value) || 0);
     const noun = (value) => T(`profile.nouns.${meta().noun}`, { count: Number(value) || 0 });
     const dated = () => state.sort === "recent" || state.sort === "oldest";
-    const selectable = () => !!cfg.selectable && canWriteRecords();
+    const showGroups = () => cfg.key === "history" && state.type === "show";
+    const selectable = () => !!cfg.selectable && canWriteRecords() && !showGroups();
     const selectionKey = (item) => String(item?.key || "");
     const selectionEntry = selectionFields;
+    bulkSelections.set(`profile-${cfg.key}-bulk`, { entries: () => [...state.selected.values()], reload: () => load({ quiet: true }) });
 
     function savePrefs() {
       try {
-        window.localStorage?.setItem(cfg.prefsKey, JSON.stringify({ source: state.source, view: state.view, pageSize: state.desktopPageSize, mobilePageSize: state.mobilePageSize, zoom: state.zoom, showScores: state.showScores, timeline: state.timeline }));
+        window.localStorage?.setItem(cfg.prefsKey, JSON.stringify({ source: state.source, type: state.type, sort: state.sort, trackerStatus: state.trackerStatus, trackerTag: state.trackerTag, view: state.view, pageSize: state.desktopPageSize, mobilePageSize: state.mobilePageSize, zoom: state.zoom, showScores: state.showScores, timeline: state.timeline }));
       } catch {}
     }
 
@@ -3734,15 +4565,6 @@
       return "";
     }
 
-    function pill(item) {
-      const mode = meta().mode;
-      if (mode === "ratings") {
-        return `<span class="cw-collection-pill cw-hist-rating-pill"><span class="material-symbols-rounded" aria-hidden="true">star</span>${esc(item?.rating ?? "—")}</span>`;
-      }
-      const [icon, label] = mode === "route" ? timelineMethod(item) : timelineKind(item);
-      return `<span class="cw-collection-pill cw-collection-pill--type"><span class="material-symbols-rounded" aria-hidden="true">${esc(icon)}</span>${esc(label)}</span>`;
-    }
-
     const watchDateFmt = timelineFormatter({ day: "numeric", month: "short", year: "numeric" });
 
     function rewatchPill(item, inline = false) {
@@ -3760,6 +4582,68 @@
       return `<label class="cw-tl-select" title="${TH("common.selection.select")}"><input type="checkbox" data-timeline-select-item="${esc(key)}"${checked} aria-label="${TH("common.selection.select")}"><span class="material-symbols-rounded" aria-hidden="true">check</span></label>`;
     }
 
+    const showProgress = new Map();
+    let progressQueue = [];
+    let progressActive = 0;
+    const showTmdb = (item) => (showGroups() && cwTracker && item?.type === "show" ? String(item.tmdb || item.ids?.tmdb || "") : "");
+    const progressKey = (tmdb) => `${cwTracker?.instance || ""}|${tmdb}`;
+    const progressOf = (item) => {
+      const tmdb = showTmdb(item);
+      const data = tmdb ? showProgress.get(progressKey(tmdb)) : null;
+      return data?.available && Number(data.total) > 0 ? data : null;
+    };
+    const progressCode = (pair) => `S${String(pair.season).padStart(2, "0")}E${String(pair.episode).padStart(2, "0")}`;
+
+    function progressNext(data) {
+      if (data.next) return `${T("tracker.ui.nextUp")} ${progressCode(data.next)}`;
+      if (data.completed) return T("tracker.statuses.completed");
+      if (data.next_air?.date) return T("tracker.ui.airs", { date: timelineFormatter({ day: "numeric", month: "short" })(Date.parse(data.next_air.date) / 1000) });
+      return T("tracker.list.upToDate");
+    }
+
+    function progressCell(data) {
+      const pct = Math.min(100, Math.round((Number(data.watched) / Number(data.total)) * 100));
+      return `${mediaRowLabel(T("tracker.ui.progress"))}<strong>${esc(numberFmt.format(Number(data.watched) || 0))}/${esc(numberFmt.format(Number(data.total) || 0))}</strong><span class="cw-play-meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="${TH("tracker.list.episodesWatched")}"><i style="width:${pct}%"></i></span>`;
+    }
+
+    function patchShowProgress(tmdb) {
+      const data = showProgress.get(progressKey(tmdb));
+      if (!data?.available || !(Number(data.total) > 0)) return;
+      const pct = Math.min(100, Math.round((Number(data.watched) / Number(data.total)) * 100));
+      q("list")?.querySelectorAll(`[data-show-tmdb="${CSS.escape(tmdb)}"]`).forEach((node) => {
+        const next = node.querySelector("[data-show-next]");
+        if (next) next.textContent = node.matches(".cw-hist-card") ? `${numberFmt.format(Number(data.watched) || 0)}/${numberFmt.format(Number(data.total) || 0)} · ${progressNext(data)}` : progressNext(data);
+        const cell = node.querySelector(":scope > .cw-hist-cell--type");
+        if (!cell) return;
+        cell.classList.add("cw-play-cell--progress");
+        cell.innerHTML = progressCell(data);
+        node.classList.add("has-progress");
+        node.style.setProperty("--cw-mrow-progress", `${pct}%`);
+      });
+    }
+
+    async function pumpShowProgress() {
+      const tmdb = progressQueue.shift();
+      if (!tmdb || !cwTracker) return;
+      progressActive += 1;
+      const key = progressKey(tmdb);
+      try {
+        showProgress.set(key, await api(`/api/tracker/show-progress?${new URLSearchParams({ provider_instance: cwTracker.instance, tmdb })}`, { viewCache: false }));
+      } catch {
+        showProgress.set(key, { available: false });
+      } finally {
+        progressActive -= 1;
+        patchShowProgress(tmdb);
+        if (progressQueue.length) void pumpShowProgress();
+      }
+    }
+
+    function queueShowProgress() {
+      const wanted = [...new Set(state.items.map(showTmdb).filter((tmdb) => tmdb && !showProgress.has(progressKey(tmdb))))];
+      progressQueue = wanted.concat(progressQueue.filter((tmdb) => !wanted.includes(tmdb)));
+      while (progressActive < 3 && progressQueue.length) void pumpShowProgress();
+    }
+
     function card(item, timeFmt) {
       const posterKey = storePosterItem(item);
       const epoch = epochOf(item?.sort_epoch);
@@ -3770,12 +4654,15 @@
           ${rewatchPill(item)}
           ${epoch ? `<span class="cw-hist-time">${esc(timeFmt(epoch))}</span>` : ""}
           ${code ? `<span class="cw-hist-episode">${esc(code)}</span>` : ""}`;
+      const tmdb = showTmdb(item);
+      const progress = progressOf(item);
       const info = `<strong class="cw-hist-name">${esc(title)}</strong>
-          <span class="cw-hist-meta">${esc(timelineSubtitle(item))}</span>
+          ${trackerMetaLine(`<span class="cw-hist-meta">${esc([timelineSubtitle(item), showGroupNote(item)].filter(Boolean).join(" · "))}</span>`, item)}
+          ${tmdb ? `<span class="cw-hist-meta cw-show-next" data-show-next>${progress ? esc(`${numberFmt.format(Number(progress.watched) || 0)}/${numberFmt.format(Number(progress.total) || 0)} · ${progressNext(progress)}`) : ""}</span>` : ""}
           ${detail(item)}`;
       const key = selectionKey(item);
       if (key) {
-        return `<article class="cw-hist-card cw-tl-card${state.selected.has(key) ? " is-selected" : ""}" data-timeline-key="${esc(key)}">
+        return `<article class="cw-hist-card cw-tl-card${state.selected.has(key) ? " is-selected" : ""}" data-timeline-key="${esc(key)}"${tmdb ? ` data-show-tmdb="${esc(tmdb)}"` : ""}>
           <button class="cw-hist-art cw-tl-open" type="button" data-profile-poster-key="${esc(posterKey)}" aria-label="Show details for ${esc(title)}">${art}</button>
           ${selectable() ? selectBox(key) : ""}
           <span class="cw-hist-info">${info}</span>
@@ -3787,28 +4674,40 @@
       </button>`;
     }
 
+    function whenLabel() {
+      const mode = meta().mode;
+      return T(mode === "ratings" ? "profile.rows.rated" : mode === "route" ? "profile.rows.scrobbled" : "profile.rows.watched");
+    }
+
     function row(item, timeFmt) {
       const posterKey = storePosterItem(item);
       const epoch = epochOf(item?.sort_epoch);
       const title = titleOf(item);
       const code = timelineCode(item);
       const key = selectionKey(item);
-      const titleCell = `${key && selectable() ? selectBox(key) : ""}<span class="cw-tl-title-stack"><span class="cw-tl-title-line"><strong>${esc(title)}</strong>${code ? `<span class="cw-collection-pill">${esc(code)}</span>` : ""}${rewatchPill(item, true)}</span>${cfg.showIds ? timelineIds(item) : ""}</span>`;
-      const cells = `<span class="cw-hist-cell cw-hist-cell--when"><strong>${esc(timeFmt(epoch) || "—")}</strong><small>${esc(relTime(epoch))}</small></span>
-        <span class="cw-hist-cell cw-hist-cell--type">${pill(item)}</span>
-        <span class="cw-hist-cell cw-hist-cell--where">${detail(item)}</span>`;
-      if (key) {
-        return `<article class="cw-hist-row cw-tl-row${state.selected.has(key) ? " is-selected" : ""}" data-timeline-key="${esc(key)}">
-          <button class="cw-hist-cell cw-hist-cell--art cw-tl-open" type="button" data-profile-poster-key="${esc(posterKey)}" aria-label="Show details for ${esc(title)}">${timelineArt(item)}</button>
+      const mode = meta().mode;
+      const score = mode === "ratings" ? item?.rating : item?.user_rating;
+      const note = showGroupNote(item);
+      const tmdb = showTmdb(item);
+      const progress = progressOf(item);
+      const pct = progress ? Math.min(100, Math.round((Number(progress.watched) / Number(progress.total)) * 100)) : 0;
+      const titleCell = `${key && selectable() ? selectBox(key) : ""}<span class="cw-tl-title-stack"><span class="cw-tl-title-line"><strong>${esc(title)}</strong>${code ? `<span class="cw-collection-pill">${esc(code)}</span>` : ""}${rewatchPill(item, true)}${trackerBadges(item)}</span>${mediaRowMeta(item, mode === "route" ? timelineMethod(item)[1] : "")}${note ? `<span class="cw-mrow-note">${esc(note)}</span>` : ""}${tmdb ? `<span class="cw-mrow-note cw-show-next" data-show-next>${progress ? esc(progressNext(progress)) : ""}</span>` : ""}</span>`;
+      const cells = `<span class="cw-hist-cell cw-hist-cell--when">${epoch ? `${mediaRowLabel(whenLabel())}<strong>${esc(timeFmt(epoch))}</strong><small>${esc(relTime(epoch))}</small>` : ""}</span>
+        <span class="cw-hist-cell cw-hist-cell--type${progress ? " cw-play-cell--progress" : ""}">${progress ? progressCell(progress) : score != null ? `${mediaRowLabel(T("profile.rows.rating"))}${mediaRowRating(score)}` : ""}</span>
+        <span class="cw-hist-cell cw-hist-cell--where">${mediaRowLabel(T("profile.rows.on"))}${detail(item)}</span>`;
+      const tag = key ? "article" : "button";
+      const attrs = key
+        ? `class="cw-hist-row cw-tl-row cw-mrow${progress ? " has-progress" : ""}${state.selected.has(key) ? " is-selected" : ""}" data-timeline-key="${esc(key)}"${tmdb ? ` data-show-tmdb="${esc(tmdb)}"` : ""}${progress ? ` style="--cw-mrow-progress:${pct}%"` : ""}`
+        : `class="cw-hist-row cw-mrow" type="button" data-profile-poster-key="${esc(posterKey)}" aria-label="Show details for ${esc(title)}"`;
+      const art = key
+        ? `<button class="cw-hist-cell cw-hist-cell--art cw-tl-open" type="button" data-profile-poster-key="${esc(posterKey)}" aria-label="Show details for ${esc(title)}">${mediaRowPoster(item)}</button>`
+        : `<span class="cw-hist-cell cw-hist-cell--art">${mediaRowPoster(item)}</span>`;
+      return `<${tag} ${attrs}>
+          ${mediaRowBackdrop(item)}
+          ${art}
           <span class="cw-hist-cell cw-hist-cell--title">${titleCell}</span>
           ${cells}
-        </article>`;
-      }
-      return `<button class="cw-hist-row" type="button" data-profile-poster-key="${esc(posterKey)}" aria-label="Show details for ${esc(title)}">
-        <span class="cw-hist-cell cw-hist-cell--art">${timelineArt(item)}</span>
-        <span class="cw-hist-cell cw-hist-cell--title">${titleCell}</span>
-        ${cells}
-      </button>`;
+        </${tag}>`;
     }
 
     function syncSelection() {
@@ -3916,6 +4815,8 @@
       });
       if (meta().scores && state.rating) params.set("rating", state.rating);
       if (meta().coverage && state.missing) params.set("missing", state.missing);
+      if (state.trackerStatus) params.set("tracker_status", state.trackerStatus);
+      if (state.trackerTag) params.set("tracker_tag", state.trackerTag);
       if (state.sort !== "recent") params.set("sort", state.sort);
       return params;
     }
@@ -3960,6 +4861,8 @@
       timelineImages.observe(host);
       refreshProviderStrips(host);
       syncSelection();
+      if (list) void hydrateRowMeta(host, state.items);
+      queueShowProgress();
     }
 
     const monthBar = createMonthBar({
@@ -4112,8 +5015,17 @@
       enhanceSortSelect();
     }
 
+    function syncTrackerFilters() {
+      ensureTrackerFilters(panel(), cfg.key, { status: state.trackerStatus, tag: state.trackerTag }, (name, value) => {
+        if (name === "status") state.trackerStatus = value;
+        else state.trackerTag = value;
+        void load({ reset: true });
+      });
+    }
+
     function clearFilters() {
-      Object.assign(state, { type: "all", provider: "", coverage: "all", missing: "", sort: "recent", rating: "" });
+      Object.assign(state, { type: "all", provider: "", coverage: "all", missing: "", sort: "recent", rating: "", trackerStatus: "", trackerTag: "" });
+      syncTrackerFilters();
       syncSelects();
       syncSourceUi();
       void load({ reset: true });
@@ -4243,12 +5155,15 @@
     async function load({ reset = false, month = "", scroll = false, quiet = false } = {}) {
       if (reset) state.page = 1;
       rememberMobileState(cfg.key, state, STATE_FIELDS);
+      savePrefs();
       const seq = ++state.seq;
       const host = q("list");
       const params = baseParams();
       if (month) params.set("month", month);
       const url = `${cfg.endpoint}?${params.toString()}`;
       const snapshot = listSnapshot(`${url}&layout=${state.view}&timeline=${state.timeline}`, data => {
+        noteTracker(data);
+        syncTrackerFilters();
         state.items = Array.isArray(data.items) ? data.items : [];
         state.total = Number(data.total || 0);
         state.endpoints = (Array.isArray(data.endpoints) ? data.endpoints : []).filter((ref) => ref?.provider && ref.count != null);
@@ -4324,6 +5239,9 @@
       if (!sourceKeys.includes(state.source)) state.source = sourceKeys[0];
       if (restored) {
         if (q('search')) q('search').value = state.search;
+        syncSelects();
+      } else if (!state.loaded) {
+        Object.assign(state, rememberedFilters(prefs, (meta().types || []).map(([key]) => key), q("sort")));
         syncSelects();
       }
       const wanted = fromHash ? sourceFromHash() : "";
@@ -4417,6 +5335,7 @@
         const refreshBtn = target?.closest?.("[data-timeline-refresh]");
         if (refreshBtn) {
           if (refreshBtn.disabled) return;
+          showProgress.clear();
           refreshBtn.disabled = true;
           refreshBtn.classList.add("is-spinning");
           void Promise.all([load({ reset: true }), new Promise((done) => setTimeout(done, 450))]).finally(() => {
@@ -4438,6 +5357,7 @@
         const typeBtn = target?.closest?.("[data-timeline-type]");
         if (typeBtn) {
           state.type = typeBtn.dataset.timelineType || "all";
+          if (showGroups()) state.selected.clear();
           void load({ reset: true });
           return;
         }
@@ -4520,7 +5440,7 @@
         noun: "play",
         search: T("profile.history.search"),
         empty: T("profile.history.empty"),
-        types: [["all", "apps", T("profile.types.all")], ["movie", "movie", T("common.media.movies")], ["episode", "play_circle", T("common.media.episodes")]],
+        types: [["all", "apps", T("profile.types.all")], ["movie", "movie", T("common.media.movies")], ["show", "tv", T("common.media.shows")], ["episode", "play_circle", T("common.media.episodes")]],
         tiles: (stats, tile, count) => [
           tile(T("profile.tiles.plays"), T("profile.nouns.title", { count: Number(stats.plays) || 0 }), count(stats.watches ?? stats.plays)),
           ...coverageTiles(stats, tile, count),
@@ -4536,7 +5456,7 @@
         noun: "scrobble",
         search: T("profile.scrobble.search"),
         empty: T("profile.scrobble.empty"),
-        types: [["all", "apps", T("profile.types.all")], ["movie", "movie", T("common.media.movies")], ["episode", "play_circle", T("common.media.episodes")]],
+        types: [["all", "apps", T("profile.types.all")], ["movie", "movie", T("common.media.movies")], ["show", "tv", T("common.media.shows")], ["episode", "play_circle", T("common.media.episodes")]],
         tiles: (stats, tile, count) => [
           tile(T("profile.history.sourceScrobbles"), T("profile.tiles.recordedLive"), count(stats.plays)),
           tile(T("common.media.movies"), T("dashboard.activity.scrobbled"), count(stats.movies)),
@@ -4583,7 +5503,6 @@
     prefsKey: "cw.profile.watchlist",
     aliases: {},
     selectable: true,
-    showIds: true,
     sources: {
       watchlist: {
         mode: "coverage",
@@ -4649,17 +5568,18 @@
       summary: {},
       accounts: [],
       selected: new Map(),
-      filters: { provider: "", type: "", progress: "", age: "", sort: "last_updated", search: "" },
+      filters: { provider: "", type: "", progress: "", age: "", sort: "last_updated", search: "", trackerStatus: "", trackerTag: "" },
       syncedAt: 0,
       failed: false,
     };
     setupResponsivePaging(state, prefs);
     const count = (value) => numberFmt.format(Number(value) || 0);
-    const selects = () => ({ provider: q("provider"), progress: q("progress"), age: q("age"), sort: q("sort") });
+    bulkSelections.set("profile-playback-bulk", { entries: () => [...state.selected.values()], reload: () => load({ background: true }) });
+    const selects = () => ({ provider: q("provider"), progress: q("progress"), age: q("age"), sort: q("sort"), trackerStatus: q("tracker-status"), trackerTag: q("tracker-tag") });
 
     function savePrefs() {
       try {
-        window.localStorage?.setItem("cw.profile.playback", JSON.stringify({ view: state.view, pageSize: state.desktopPageSize, mobilePageSize: state.mobilePageSize, timeline: state.timeline, zoom: state.zoom }));
+        window.localStorage?.setItem("cw.profile.playback", JSON.stringify({ type: state.filters.type, sort: state.filters.sort, trackerStatus: state.filters.trackerStatus, trackerTag: state.filters.trackerTag, view: state.view, pageSize: state.desktopPageSize, mobilePageSize: state.mobilePageSize, timeline: state.timeline, zoom: state.zoom }));
       } catch {}
     }
 
@@ -4799,7 +5719,7 @@
         ${selectBox(key)}
         <span class="cw-hist-info">
           <strong class="cw-hist-name">${esc(title)}</strong>
-          <span class="cw-play-meta"><span class="cw-hist-meta">${esc(subtitleFor(item))}</span>${rating}</span>
+          <span class="cw-play-meta"><span class="cw-hist-meta">${esc(subtitleFor(item))}</span>${rating}${trackerBadges(item)}</span>
           <span class="cw-play-progress"><strong>${pct == null ? TH("profile.playback.unknownWatched") : TH("profile.playback.percentWatched", { percent: `${Math.round(pct)}%` })}</strong><span>${esc(pausedLabel(item))}</span></span>
           <span class="cw-play-foot"><span class="cw-hist-providers">${providerChips(item)}</span>${actions(item, key)}</span>
         </span>
@@ -4811,12 +5731,14 @@
       const title = titleFor(item);
       const pct = progressOf(item);
       const code = codeFor(item);
-      return `<article class="cw-hist-row cw-play-row${state.selected.has(key) ? " is-selected" : ""}" data-playback-key="${esc(key)}">
-        <button class="cw-hist-cell cw-hist-cell--art cw-play-open" type="button" data-profile-poster-key="${esc(storePosterItem(item))}" aria-label="Show details for ${esc(title)}">${timelineArt(item)}</button>
-        <span class="cw-hist-cell cw-hist-cell--title">${selectBox(key)}<strong>${esc(title)}</strong>${code ? `<span class="cw-collection-pill">${esc(code)}</span>` : ""}</span>
-        <span class="cw-hist-cell cw-hist-cell--when"><strong>${esc(remainingOf(item) || "—")}</strong><small>${esc(pausedLabel(item))}</small></span>
-        <span class="cw-hist-cell cw-hist-cell--type cw-play-cell--progress"><span class="cw-play-meter"><i style="width:${pct ?? 0}%"></i></span><strong>${pct == null ? TH("common.status.unknown") : `${Math.round(pct)}%`}</strong></span>
-        <span class="cw-hist-cell cw-hist-cell--where"><span class="cw-play-foot"><span class="cw-hist-providers">${providerChips(item)}</span>${actions(item, key)}</span></span>
+      const width = Math.round(pct ?? 0);
+      return `<article class="cw-hist-row cw-play-row cw-mrow${pct != null ? " has-progress" : ""}${state.selected.has(key) ? " is-selected" : ""}" data-playback-key="${esc(key)}" style="--cw-mrow-progress:${width}%">
+        ${mediaRowBackdrop(item)}
+        <button class="cw-hist-cell cw-hist-cell--art cw-play-open" type="button" data-profile-poster-key="${esc(storePosterItem(item))}" aria-label="Show details for ${esc(title)}">${mediaRowPoster(item)}</button>
+        <span class="cw-hist-cell cw-hist-cell--title">${selectBox(key)}<span class="cw-tl-title-stack"><span class="cw-tl-title-line"><strong>${esc(title)}</strong>${code ? `<span class="cw-collection-pill">${esc(code)}</span>` : ""}${trackerBadges(item)}</span>${mediaRowMeta(item)}</span></span>
+        <span class="cw-hist-cell cw-hist-cell--when">${mediaRowLabel(T("profile.rows.timeLeft"))}<strong>${esc(remainingOf(item) || "—")}</strong><small>${esc(pausedLabel(item))}</small></span>
+        <span class="cw-hist-cell cw-hist-cell--type cw-play-cell--progress">${mediaRowLabel(T("profile.rows.progress"))}<strong>${pct == null ? TH("common.status.unknown") : `${width}%`}</strong><span class="cw-play-meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${width}" aria-label="${TH("profile.rows.progress")}"><i style="width:${width}%"></i></span></span>
+        <span class="cw-hist-cell cw-hist-cell--where">${mediaRowLabel(T("profile.rows.on"))}<span class="cw-play-foot"><span class="cw-hist-providers">${providerChips(item)}</span>${actions(item, key)}</span></span>
       </article>`;
     }
 
@@ -4869,6 +5791,7 @@
       timelineImages.observe(host);
       refreshProviderStrips(host);
       syncSelection();
+      if (list) void hydrateRowMeta(host, state.items);
     }
 
     function syncActionUI() {
@@ -5129,6 +6052,8 @@
       if (state.filters.type) params.set("media_type", state.filters.type);
       if (state.filters.age) params.set("age", state.filters.age);
       if (state.filters.search) params.set("search", state.filters.search);
+      if (state.filters.trackerStatus) params.set("tracker_status", state.filters.trackerStatus);
+      if (state.filters.trackerTag) params.set("tracker_tag", state.filters.trackerTag);
       params.set("sort", state.filters.sort || "last_updated");
       if (state.filters.progress) {
         const [min, max] = state.filters.progress.split(":");
@@ -5145,6 +6070,7 @@
     async function load({ force = false, scroll = false, month = "", background = false } = {}) {
       rememberMobileState('playback', state.filters, Object.keys(state.filters));
       rememberMobileState('playback-page', state, ['page']);
+      savePrefs();
       const revision = state.revision;
       clearTimeout(state.loadingTimer);
       const seq = ++state.seq;
@@ -5152,6 +6078,13 @@
       renderSync();
       const host = q("list");
       const snapshot = listSnapshot(`/api/playback_progress/items?${query({month})}&layout=${state.view}&timeline=${state.timeline}`, data => {
+        noteTracker(data);
+        ensureTrackerFilters(panel(), "playback", { status: state.filters.trackerStatus, tag: state.filters.trackerTag }, (name, value) => {
+          state.filters[name === "status" ? "trackerStatus" : "trackerTag"] = value;
+          syncFilterChrome();
+          state.page = 1;
+          void load();
+        });
         state.items = Array.isArray(data.items) ? data.items : [];
         if (Array.isArray(data.providers)) state.providers = data.providers;
         state.errors = Array.isArray(data.errors) ? data.errors : [];
@@ -5216,10 +6149,10 @@
       }
     }
 
-    const FILTER_DEFAULTS = { provider: "", progress: "", age: "", sort: "last_updated" };
+    const FILTER_DEFAULTS = { provider: "", progress: "", age: "", sort: "last_updated", trackerStatus: "", trackerTag: "" };
 
     function activeFilterCount() {
-      return Object.entries(FILTER_DEFAULTS).filter(([key, fallback]) => (state.filters[key] || "") !== fallback).length;
+      return Object.entries(FILTER_DEFAULTS).filter(([key, fallback]) => (cwTracker || !key.startsWith("tracker")) && (state.filters[key] || "") !== fallback).length;
     }
 
     function syncFilterChrome() {
@@ -5451,6 +6384,7 @@
       settingsProfiles = [];
       list.innerHTML = `<div class="cw-tl-dialog-note">${TH("profile.playback.loadingProfiles")}</div>`;
       if (!window.CW?.MobileUI?.openDialog(dialog)) dialog.showModal();
+      document.getElementById("profile-playback-providers-title")?.focus({ preventScroll: true });
       const data = await request("/api/playback_progress/settings");
       if (!dialog.open) return;
       if (data.ok === false) {
@@ -5537,6 +6471,11 @@
         for (const [key, control] of Object.entries({...selects(), search:q('search')})) if (control) control.value = state.filters[key];
         enhanceSelects();
         syncFilterChrome();
+      } else if (!state.loaded) {
+        Object.assign(state.filters, rememberedFilters(prefs, ["", "movie", "episode", "anime_episode"], q("sort")));
+        if (q("sort")) q("sort").value = state.filters.sort;
+        enhanceSelects();
+        syncFilterChrome();
       }
       renderSync();
       if (!state.busy && (!state.loaded || state.loadedRevision !== state.revision || state.loading.length || Date.now() - state.syncedAt >= HUB_REFRESH_MS)) void load({background:state.loaded});
@@ -5552,6 +6491,7 @@
         }
         entries.splice(entries.at(-1).danger ? entries.length - 1 : entries.length, 0, ...originEntry("playback", item, anchor));
       }
+      withTrackerEntries(entries, item, anchor, () => load({ background: true }));
       openCardActions(anchor, entries, {title:titleFor(item),subtitle:item.season != null && item.episode != null ? `S${String(item.season).padStart(2,"0")} · E${String(item.episode).padStart(2,"0")}` : ""});
     }
 
@@ -6249,10 +7189,19 @@
     });
   }
 
+  function mediaTracker() {
+    return cwTracker ? {
+      instance: cwTracker.instance,
+      canWrite: canWriteRecords(),
+      setStatus: (note, status) => setTrackerStatus({ cw_note: note, title: note.title }, status, refreshActiveHub),
+      editNotes: (note, done) => openTrackerNotes({ cw_note: note, title: note.title }, async () => { await refreshActiveHub(); await done(); }),
+    } : null;
+  }
+
   function openMediaItem(item, view = item?.detail_view) {
     const modal = window.CW?.ProfileMediaModal;
     if (item && modal?.canOpen?.(item)) {
-      void modal.open(item, { view });
+      void modal.open(item, { view, cw: mediaTracker() });
       return true;
     }
     const open = window.CW?.WatchlistPreview?.openPreviewDrawer || window.openPreviewDrawer;
@@ -6266,7 +7215,8 @@
   function wirePosterOverlay() {
     const openFromTarget = (target, event) => {
       if (target?.closest?.(".cw-card-actions,[data-collection-resize],[data-provider-overflow],[data-collection-actions]")) return false;
-      const btn = target?.closest?.("[data-profile-poster-key]");
+      const row = target?.closest?.(".cw-mrow");
+      const btn = target?.closest?.("[data-profile-poster-key]") || (row && !target.closest("button,a,input,label,select") ? row.querySelector("[data-profile-poster-key]") : null);
       if (!btn) return false;
       if (!hubSide()?.pick(btn) && !openMediaItem(posterItems.get(btn.dataset.profilePosterKey || ""))) return false;
       event?.preventDefault?.();
@@ -6445,6 +7395,7 @@
 
   function wireMobileRecordTools() {
     const narrow = window.matchMedia("(max-width:760px)");
+    const tabCountFmt = new Intl.NumberFormat((window.CW?.I18n || window.__cwI18n)?.locale || "en", { notation: "compact", maximumFractionDigits: 1 });
     const typeSelector = "[data-timeline-type],[data-playback-type],[data-collection-type]";
     document.querySelectorAll(".cw-hub-records.cw-profile-panel").forEach((panel) => {
       const toolbar = panel.querySelector(".cw-hub-records-toolbar");
@@ -6457,11 +7408,20 @@
       const source = document.createElement("select");
       source.setAttribute("aria-label", T("profile.filters.historySource"));
       source.dataset.cwNativeSelect = "true";
-      sources.forEach((button) => source.add(new Option(button.textContent.trim(), button.dataset.timelineSource)));
+      sources.forEach((button) => source.add(new Option(button.getAttribute("aria-label") || button.textContent.trim(), button.dataset.timelineSource)));
       if (sources.length) line.append(source);
       const total = document.createElement("span");
-      line.append(total);
       toolbar.before(line);
+      panel.addEventListener("click", (event) => {
+        if (!panel.querySelector(".has-selection")) return;
+        const item = event.target?.closest?.(".cw-hist-row,.cw-hist-card,.cw-collection-row,.cw-collection-card");
+        if (!item || event.target.closest("input,label,.cw-card-actions,[data-ia-chip],[data-provider-overflow],a")) return;
+        const box = item.querySelector(".cw-tl-select input");
+        if (!box) return;
+        event.preventDefault();
+        event.stopPropagation();
+        box.click();
+      }, true);
       const tools = panel.querySelector(".cw-hub-tools") || panel;
       const chips = document.createElement("div");
       chips.className = "cw-hub-mobile-active";
@@ -6472,7 +7432,7 @@
       trigger.className = "cw-hub-mobile-filter";
       trigger.setAttribute("aria-label", T("profile.filters.trigger"));
       trigger.setAttribute("aria-haspopup", "dialog");
-      trigger.innerHTML = '<span class="material-symbols-rounded" aria-hidden="true">tune</span><span hidden></span>';
+      trigger.innerHTML = '<span class="material-symbols-rounded" aria-hidden="true">filter_list</span><span hidden></span>';
       toolbar.append(trigger);
       const pop = document.createElement("div");
       pop.className = "cw-hub-filterpop";
@@ -6483,7 +7443,7 @@
       toolbar.after(pop);
       const tail = document.createElement("div");
       tail.className = "cw-hub-records-tail";
-      panel.querySelectorAll(".cw-hub-records-controls > .cw-hub-records-views, .cw-hub-records-controls > [data-timeline-refresh], .cw-hub-records-controls > [data-collection-refresh], .cw-hub-records-controls > [data-playback-open-settings], .cw-hub-records-controls > [data-playback-retry]").forEach((node) => tail.append(node));
+      panel.querySelectorAll(".cw-hub-records-controls > .cw-hub-records-views, .cw-hub-records-controls > [data-timeline-refresh], .cw-hub-records-controls > [data-collection-refresh], .cw-hub-records-controls > [data-playback-open-settings], .cw-hub-records-controls > [data-hub-accounts], .cw-hub-records-controls > [data-playback-retry]").forEach((node) => tail.append(node));
       const end = toolbar.querySelector(".cw-hub-records-end");
       if (end) end.before(tail);
       else toolbar.append(tail);
@@ -6510,7 +7470,7 @@
       dialog.id = `profile-${key}-mobile-tools`;
       dialog.setAttribute("aria-labelledby", `${dialog.id}-title`);
       trigger.setAttribute("aria-controls", dialog.id);
-      dialog.innerHTML = `<header><h2 id="${dialog.id}-title">${TH("profile.filters.title")}</h2><button type="button" aria-label="${TH("profile.filters.close")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button></header><div class="cw-hub-mobile-sheet-body"></div><footer><button type="button" class="cw-btn">${TH("common.status.done")}</button></footer>`;
+      dialog.innerHTML = `<header><span class="cw-hub-sheet-icon" aria-hidden="true"><span class="material-symbols-rounded">filter_list</span></span><h2 id="${dialog.id}-title">${TH("common.labels.filters")}</h2><button type="button" aria-label="${TH("profile.filters.close")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button></header><div class="cw-hub-mobile-sheet-body"></div><footer><button type="button" class="cw-btn" data-sheet-clear>${TH("tracker.filters.clear")}</button><button type="button" class="cw-btn primary" data-sheet-done>${TH("common.status.done")}</button></footer>`;
       panel.append(dialog);
       const body = dialog.querySelector(".cw-hub-mobile-sheet-body");
       const moved = [];
@@ -6519,10 +7479,15 @@
       let signature = "";
       const holder = () => (mode === "desktop" ? pop : body);
       const defaults = { coverage: "all", sort: { collection: "collected_at", playback: "last_updated" }[key] || "recent", shelf: "synced" };
+      const hiddenIn = (node, root) => {
+        for (let current = node; current && current !== root; current = current.parentElement) if (current.hidden) return true;
+        return false;
+      };
       const selectedFilters = () => {
         const entries = [];
-        holder().querySelectorAll("select").forEach((select) => {
-          if (select.closest("[hidden]")) return;
+        const root = holder();
+        root.querySelectorAll("select").forEach((select) => {
+          if (hiddenIn(select, root)) return;
           const field = select.id.replace(`profile-${key}-`, "");
           const fallback = defaults[field] || "";
           if (!select.value || select.value === fallback) return;
@@ -6540,13 +7505,26 @@
       };
       const sync = () => {
         if (!mode) return;
-        panel.querySelectorAll(".cw-hub-field:not([hidden]):has(> select[hidden])").forEach((field) => { field.hidden = true; });
-        panel.querySelectorAll(".cw-hub-field[hidden]:has(> select:not([hidden]))").forEach((field) => { field.hidden = false; });
+        panel.querySelectorAll(".cw-hub-field:not([hidden],[data-tracker-field]):has(> select[hidden])").forEach((field) => { field.hidden = true; });
+        panel.querySelectorAll(".cw-hub-field[hidden]:not([data-tracker-field]):has(> select:not([hidden]))").forEach((field) => { field.hidden = false; });
         if (dialog.open && !panel.classList.contains("active")) dialog.close();
         const stats = [...metrics?.querySelectorAll(".cw-hub-records-stat") || []];
         const stat = key === "collection" ? stats.at(-1) : stats[0];
         const text = stat ? `${stat.querySelector("strong")?.textContent || "0"} ${stat.querySelector("span")?.textContent.toLowerCase() || "items"}` : "";
         if (total.textContent !== text) total.textContent = text;
+        const tab = document.querySelector(`[data-profile-tab="${key}"]`);
+        const amount = Number(String(stat?.querySelector("strong")?.textContent || "").replace(/[^\d]/g, "")) || 0;
+        let tabCount = tab?.querySelector(".cw-tab-count");
+        if (tab && amount && !tabCount) {
+          tabCount = document.createElement("span");
+          tabCount.className = "cw-tab-count";
+          tab.append(tabCount);
+        }
+        if (tabCount) {
+          const value = amount ? tabCountFmt.format(amount) : "";
+          if (tabCount.textContent !== value) tabCount.textContent = value;
+          tabCount.hidden = !value;
+        }
         source.value = panel.dataset.source || sources[0]?.dataset.timelineSource || "";
         const coverage = holder().querySelector(".cw-hub-records-filters");
         if (coverage && coverage.hidden !== (panel.dataset.coverage !== "on")) coverage.hidden = panel.dataset.coverage !== "on";
@@ -6579,6 +7557,7 @@
           }
           chips.hidden = !chips.childElementCount;
           clearAll.disabled = !entries.length;
+          dialog.querySelector("[data-sheet-clear]").disabled = !entries.length;
           const badge = trigger.lastElementChild;
           badge.textContent = String(entries.length);
           badge.hidden = !entries.length;
@@ -6607,7 +7586,8 @@
         document.documentElement.classList.add("cw-hub-sheet-open");
       });
       dialog.querySelector("header button").addEventListener("click", close);
-      dialog.querySelector("footer button").addEventListener("click", close);
+      dialog.querySelector("[data-sheet-done]").addEventListener("click", close);
+      dialog.querySelector("[data-sheet-clear]").addEventListener("click", () => { recordTools.get(key)?.(); sync(); });
       dialog.addEventListener("close", () => {
         window.CW?.IconSelect?.closeAll?.();
         document.documentElement.classList.remove("cw-hub-sheet-open");
@@ -6617,7 +7597,7 @@
           const rect = dialog.getBoundingClientRect();
           if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) close();
         }
-        if (event.target.closest("[data-timeline-toggle],[data-playback-timeline],[data-collection-timeline],[data-timeline-view],[data-playback-view],[data-collection-view],[data-playback-open-settings]")) close();
+        if (event.target.closest("[data-timeline-toggle],[data-playback-timeline],[data-collection-timeline],[data-timeline-view],[data-playback-view],[data-collection-view],[data-playback-open-settings],[data-hub-accounts]")) close();
       });
       source.addEventListener("change", () => sources.find((button) => button.dataset.timelineSource === source.value)?.click());
       panel.addEventListener("change", sync);
@@ -6655,12 +7635,12 @@
         panel.classList.toggle("has-mobile-tools", enabled);
         panel.classList.toggle("has-desktop-tools", !enabled);
         if (enabled) {
-          trigger.firstElementChild.textContent = "tune";
+          trigger.firstElementChild.textContent = "filter_list";
           trigger.setAttribute("aria-label", T("profile.filters.trigger"));
           trigger.setAttribute("aria-haspopup", "dialog");
           trigger.setAttribute("aria-controls", dialog.id);
           trigger.removeAttribute("aria-expanded");
-          toolbar.append(trigger);
+          (panel.querySelector(".cw-hub-records-search") || toolbar).append(trigger);
           tools.after(chips);
           foot.remove();
           popActions.remove();
@@ -6764,6 +7744,7 @@
       },
       posterItem: (key) => posterItems.get(key) || null,
       rowHtml: sideRowHtml,
+      chip: (ref, role, options) => timelineProviderChip(ref, role, options),
       itemAccounts,
       relTime,
       dateTime: timelineFormatter({ day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }),
@@ -6796,6 +7777,9 @@
     wireHubSummary();
     wireHubPullRefresh();
     wirePosterOverlay();
+    wireTrackerNotes();
+    wireAccounts();
+    wireHubReviews();
     wireProfileActivity();
     void openUpgradeNotice();
     if (nowTimer) clearInterval(nowTimer);

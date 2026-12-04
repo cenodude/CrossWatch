@@ -318,6 +318,4 @@ def test_shelf_ui_is_wired() -> None:
     assert 'lazyScript("shelf-editor.js", "ShelfEditor")' in modal and "collectionSection()" in modal
     meta = english_source((ROOT / "assets/helpers/media-meta.js").read_text("utf-8"))
     assert "pill: shelfPill" in meta and "shelfBand" not in meta
-    tracker = english_source((ROOT / "assets/js/tracker.js").read_text("utf-8"))
-    assert "Add to collection" in tracker and 'data-trk-media="${name}"' not in tracker and "[data-trk-mi=\"format\"]" in tracker
     assert "CW ||= {}).ShelfEditor" in english_source((ROOT / "assets/js/shelf-editor.js").read_text("utf-8"))

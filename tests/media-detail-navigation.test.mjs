@@ -50,7 +50,7 @@ function harness({ presence = { ok: true }, actions, dataset = {} } = {}) {
       return json({ ok: true });
     },
   };
-  vm.runInNewContext(source.replace("  (window.CW ||= {}).ProfileMediaModal =", "  patchContent = (host, html) => { host.innerHTML = html; };\n  window.testNav = { state, onClick, go, step, updateTracker };\n  (window.CW ||= {}).ProfileMediaModal ="), context);
+  vm.runInNewContext(source.replace("  (window.CW ||= {}).ProfileMediaModal =", "  patchContent = (host, html) => { host.innerHTML = html; };\n  window.testNav = { state, onClick, go, step };\n  (window.CW ||= {}).ProfileMediaModal ="), context);
   const x = context.window.testNav;
   const click = async (attr, dataset = {}) => {
     const node = { dataset, disabled: false };
@@ -60,26 +60,6 @@ function harness({ presence = { ok: true }, actions, dataset = {} } = {}) {
     await tick();
   };
   return { api: context.window.CW.ProfileMediaModal, window: context.window, x, body, requests, click };
-}
-
-function trackerData(extra = {}) {
-  return {
-    provider_instance: "default",
-    title: { art: { tmdb: "95396" } },
-    plays: [
-      { key: "tmdb:95396#s01e02", season: 1, episode: 2, date: "2026-03-01T20:00:00Z" },
-      { key: "tmdb:95396#s01e02@1775070000", season: 1, episode: 2, date: "2026-04-01T20:00:00Z" },
-      { key: "tmdb:95396#s01e03", season: 1, episode: 3, date: "2026-03-02T20:00:00Z" },
-    ],
-    ratings: [
-      { key: "tmdb:95396#s01e02", type: "episode", season: 1, episode: 2, rating: 6 },
-      { key: "tmdb:95396#show", type: "show", rating: 8 },
-    ],
-    watchlist: [],
-    collection: [],
-    progress: [],
-    ...extra,
-  };
 }
 
 test("an episode item opens that episode instead of its show", async () => {
@@ -172,101 +152,6 @@ test("the episode view uses the show layout with the still, crew details and sea
   assert.ok(strip.includes('class="cw-mm-eplist"') && strip.includes('<button type="button" class="cw-mm-eprow'));
   assert.ok(!html.includes("cw-mm-season-episode"));
   assert.ok(html.split('class="cw-mm-episodes-pair"')[1].includes('data-mm-episode="1:1"'));
-});
-
-test("the season view shows the season poster, score and only that season's watches", async () => {
-  const tracker = { label: "Default", data: trackerData(), onAction() {} };
-  const f = harness();
-  await f.api.open(SHOW, { tracker, view: { season: 1 } });
-  await tick();
-
-  const html = f.body.innerHTML;
-  assert.ok(html.includes('href="https://www.themoviedb.org/tv/95396/season/1"'));
-  assert.ok(html.includes("2/3 watched"));
-  assert.ok(html.includes("data-mm-trk-delete=\"tmdb:95396#s01e03\""));
-  assert.ok(!html.includes('class="cw-mm-episodes-pair"'));
-  assert.ok(!html.includes('class="cw-mm-show-cover"'));
-});
-
-test("tracker ratings target the exact episode, season or title and never edit the show for an episode", async () => {
-  const calls = [];
-  const tracker = { label: "Default", data: trackerData(), onAction: (action, key) => calls.push([action, plain(key)]) };
-  const f = harness();
-  await f.api.open(SHOW, { tracker, view: { season: 1, episode: 2 } });
-  await tick();
-
-  assert.ok(tag(f.body.innerHTML, 'data-mm-rate="episode:1:2"').includes('title="Change rating (6/10)"'));
-  assert.doesNotMatch(f.body.innerHTML, /Change rating \(8\/10\)/);
-  assert.ok(f.body.innerHTML.split('class="cw-mm-trk-plays')[1].includes("<b>S1 E2</b>"));
-  await f.click("[data-mm-rate]", { mmRate: "episode:1:2" });
-  assert.deepEqual(calls.pop(), ["rate", { type: "episode", season: 1, episode: 2, community: { score: 8.1, votes: 40 } }]);
-
-  await f.click("[data-mm-crumb]", { mmCrumb: "season" });
-  assert.ok(tag(f.body.innerHTML, 'data-mm-rate="season:1"').includes('title="Rate"'));
-  await f.click("[data-mm-rate]", { mmRate: "season:1" });
-  assert.deepEqual(calls.pop(), ["rate", { type: "season", season: 1, community: null }]);
-
-  await f.click("[data-mm-crumb]", { mmCrumb: "title" });
-  assert.ok(!f.body.innerHTML.includes("data-mm-rate="));
-  assert.ok(tag(f.body.innerHTML, 'data-mm-trk="rate"').includes('aria-label="Change rating (8/10)"'));
-  await f.click("[data-mm-trk]", { mmTrk: "rate" });
-  assert.deepEqual(calls.pop(), ["rate", ""]);
-});
-
-test("the episode view lists only that episode's watches and hands single watch edits back by key", async () => {
-  const calls = [];
-  const tracker = { label: "Default", data: trackerData(), onAction: (action, key) => calls.push([action, plain(key)]) };
-  const f = harness();
-  await f.api.open(SHOW, { tracker, view: { season: 1, episode: 2 } });
-  await tick();
-
-  const watches = f.body.innerHTML.split('class="cw-mm-box cw-ep-watches"')[1];
-  assert.match(watches, /data-mm-trk-delete="tmdb:95396#s01e02"/);
-  assert.match(watches, /data-mm-trk-delete="tmdb:95396#s01e02@1775070000"/);
-  assert.match(watches, /data-mm-trk-edit="tmdb:95396#s01e02@1775070000"/);
-  assert.doesNotMatch(watches, /s01e03/);
-  assert.match(watches, /Add rewatch/);
-
-  await f.click("[data-mm-watch-add]", { mmWatchAdd: "1:2" });
-  assert.deepEqual(calls.pop(), ["watch", { season: 1, episode: 2 }]);
-  await f.click("[data-mm-trk-delete]", { mmTrkDelete: "tmdb:95396#s01e02@1775070000" });
-  assert.deepEqual(calls.pop(), ["delete", "tmdb:95396#s01e02@1775070000"]);
-  await f.click("[data-mm-trk-edit]", { mmTrkEdit: "tmdb:95396#s01e02" });
-  assert.deepEqual(calls.pop(), ["edit", "tmdb:95396#s01e02"]);
-
-  await f.click("[data-mm-crumb]", { mmCrumb: "season" });
-  await f.click("[data-mm-watch-manage]", { mmWatchManage: "season:1" });
-  assert.deepEqual(calls.pop(), ["watches", { season: 1 }]);
-});
-
-test("a saved tracker change refreshes the open episode", async () => {
-  const tracker = { label: "Default", data: trackerData(), onAction() {} };
-  const f = harness();
-  await f.api.open(SHOW, { tracker, view: { season: 1, episode: 2 } });
-  await tick();
-
-  f.x.updateTracker(trackerData({ ratings: [{ key: "tmdb:95396#s01e02", type: "episode", season: 1, episode: 2, rating: 9 }], plays: [] }));
-  await tick();
-
-  assert.match(f.body.innerHTML, /Change rating \(9\/10\)/);
-  assert.doesNotMatch(f.body.innerHTML.split('class="cw-mm-box cw-ep-watches"')[1], /data-mm-trk-delete/);
-});
-
-test("without write access rating and watch controls stay read only", async () => {
-  const calls = [];
-  const tracker = { label: "Default", data: trackerData(), onAction: (...args) => calls.push(args) };
-  const f = harness({ dataset: { cwViewAs: "1" } });
-  await f.api.open(SHOW, { tracker, view: { season: 1, episode: 2 } });
-  await tick();
-
-  assert.doesNotMatch(f.body.innerHTML, /data-mm-rate=|data-mm-watch-add|data-mm-trk-delete/);
-  assert.match(f.body.innerHTML, /Your rating/);
-  await f.click("[data-mm-rate]", { mmRate: "episode:1:2" });
-  await f.click("[data-mm-watch-add]", { mmWatchAdd: "1:2" });
-  assert.equal(calls.length, 0);
-  await f.click("[data-mm-crumb]", { mmCrumb: "title" });
-  assert.doesNotMatch(f.body.innerHTML, /data-mm-trk-delete|data-mm-trk-edit|data-mm-watch-manage/);
-  assert.match(f.body.innerHTML, /S1 E2/);
 });
 
 test("shared ratings send the exact episode or season to compatible destinations", async () => {
@@ -393,7 +278,7 @@ test("a cast member reached from a show can step forward again", async () => {
   await f.api.open(SHOW);
   await f.click("[data-mm-person]", { mmPerson: "12" });
   assert.equal(f.x.state.trail.at(-1).person, "12");
-  await f.x.go({ item: { type: "movie", tmdb: "949", title: "Heat" }, tracker: null, view: null });
+  await f.x.go({ item: { type: "movie", tmdb: "949", title: "Heat" }, view: null });
   await tick();
   await f.x.step(-1);
   await tick();
@@ -412,7 +297,7 @@ test("returning to a cast member restores the filmography scroll once it has ren
   await tick();
   f.body.scrollTop = 720;
 
-  await f.x.go({ item: { type: "movie", tmdb: "949", title: "Heat" }, tracker: null, view: null });
+  await f.x.go({ item: { type: "movie", tmdb: "949", title: "Heat" }, view: null });
   await tick();
   await f.x.step(-1);
   await tick();

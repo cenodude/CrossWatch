@@ -11,8 +11,7 @@ import {i18nHead, localeRoute} from './i18n-test-helper.mjs';
 
 const templates = JSON.parse(execFileSync('python', ['-c', `
 import json, ui_frontend as ui
-ui._managed_tracker_allowed = lambda user: bool((user or {}).get('tracker'))
-users = {'admin': {'is_admin': True, 'username': 'admin'}, 'reader': {'is_admin': False, 'username': 'reader', 'permissions': {'write': False, 'watchlist': False, 'playback': False}}, 'writer': {'is_admin': False, 'username': 'writer', 'tracker': True, 'permissions': {'write': True, 'watchlist': True, 'playback': True}}}
+users = {'admin': {'is_admin': True, 'username': 'admin'}, 'reader': {'is_admin': False, 'username': 'reader', 'permissions': {'write': False, 'watchlist': False, 'playback': False}}, 'writer': {'is_admin': False, 'username': 'writer', 'permissions': {'write': True, 'watchlist': True, 'playback': True}}}
 print(json.dumps({name: {'main': ui.get_index_html(include_admin=name == 'admin', user=user), 'profile': ui.get_profile_html(user), 'hub': ui.get_hub_html(user)} for name, user in users.items()}))
 `], {encoding:'utf8', maxBuffer:4*1024*1024}));
 let browser;
@@ -20,9 +19,10 @@ const assets = new Map();
 before(async () => { browser = await ({chromium, webkit})[process.env.CW_MENU_BROWSER || 'chromium'].launch({headless:true}); });
 after(async () => { await browser?.close(); });
 
-async function fixture(t, {shell='main', role='admin', theme='flat-dark', width=1440, height=900, avatar=''}={}) {
+async function fixture(t, {shell='main', role='admin', theme='flat-dark', width=1440, height=900, avatar='', shortcuts=null}={}) {
   const context = await browser.newContext({viewport:{width,height},hasTouch:width<=1024,isMobile:width<=760,reducedMotion:'reduce'});
   t.after(() => context.close());
+  if (shortcuts) await context.addInitScript(value => localStorage.setItem('cw.mobile.shortcuts.v1', value), shortcuts);
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   const errors = [], writes = [];
@@ -78,7 +78,7 @@ async function fixture(t, {shell='main', role='admin', theme='flat-dark', width=
 }
 
 test('Mobile Back unwinds settings and tools before closing More without leaving the page', async t => {
-  const {page} = await fixture(t,{width:390});
+  const {page} = await fixture(t,{width:390,shortcuts:'["snapshots","profile/overview"]'});
   const panel = page.locator('#cw-mobile-navigation');
   const start = page.url();
   await page.locator('#cw-mobile-more').click();
@@ -94,8 +94,8 @@ test('Mobile Back unwinds settings and tools before closing More without leaving
   assert.equal(await page.evaluate(() => history.state?.cwMobileLayer), undefined);
   await page.locator('#cw-mobile-more').click();
   await panel.locator('#tab-tools').click();
-  await page.locator('#cw-mobile-bottom-nav [data-mobile-route="tracker"]').click();
-  await page.waitForURL('**/#tracker');
+  await page.locator('#cw-mobile-bottom-nav [data-mobile-route="snapshots"]').click();
+  await page.waitForURL('**/#snapshots');
   assert.equal(await page.evaluate(() => history.state?.cwMobileLayer), undefined);
   await page.goBack();
   assert.equal(page.url(), start);
@@ -198,7 +198,7 @@ for (const theme of ['original','flat-dark','flat-light']) {
         if (width <= 760) {
           assert.equal(await toggle.isVisible(),false);
           const nav = page.locator('#cw-mobile-bottom-nav');
-          assert.equal(await nav.locator(':scope > a, :scope > button').count(),5);
+          assert.equal(await nav.locator(':scope > a, :scope > button').count(),4);
           for (const item of await nav.locator(':scope > a, :scope > button').all()) {
             assert.ok(await item.getAttribute('aria-label'));
             assert.ok((await item.boundingBox()).width >= 44);
@@ -258,28 +258,15 @@ for (const theme of ['original','flat-dark','flat-light']) {
   }
 }
 
-for (const shell of ['main','hub']) test(`${shell}: mobile page tabs stay below the More menu`, async t => {
+for (const shell of ['hub']) test(`${shell}: mobile page tabs stay below the More menu`, async t => {
   const {page} = await fixture(t,{shell,width:390,height:844});
   await page.evaluate(shell => {
-    let tabs = document.querySelector('.cw-profile-tabs');
-    if (shell === 'main') {
-      const tracker = document.getElementById('page-tracker');
-      tracker.hidden = false;
-      tracker.classList.remove('hidden');
-      tracker.style.display = 'block';
-      tracker.innerHTML = '<nav class="trk-navigation"><button type="button">Overview</button><button type="button">History</button></nav>';
-      const content = document.createElement('main');
-      content.style.cssText = 'padding-top:200px;min-height:1500px';
-      content.append(tracker);
-      document.querySelectorAll('body>main').forEach(node=>node.remove());
-      document.querySelector('body>header').after(content);
-      tabs = tracker.querySelector('.trk-navigation');
-    }
+    const tabs = document.querySelector('.cw-profile-tabs');
     tabs.scrollIntoView();
     window.scrollBy(0,-260);
   },shell);
   await page.locator('#cw-mobile-more').click();
-  const tabs = page.locator(shell === 'main' ? '#page-tracker .trk-navigation' : '.cw-profile-tabs');
+  const tabs = page.locator('.cw-profile-tabs');
   const covered = await page.locator('#cw-mobile-navigation .tab:visible').evaluateAll(nodes=>nodes.filter(node=>{
     const rect=node.getBoundingClientRect();
     return !node.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
@@ -387,17 +374,16 @@ for (const shell of ['main','profile']) {
       assert.equal(await page.locator('#cw-mobile-profile').getAttribute('href'),'/profile#account');
       for (const action of ['account','help','about','logout']) assert.equal(await page.locator(`[data-cw-profile-menu-action="${action}"]`).count(), 1);
       assert.equal(await page.locator('[data-cw-profile-menu-action="preferences"]').count(), 0);
-      assert.equal(await page.locator('#tab-tracker').count(), role === 'writer' ? 1 : 0);
+      assert.equal(await page.locator('#tab-tracker').count(), 0);
       assert.equal(await page.locator('#tab-profile').count(), 1);
       assert.equal(await page.locator('#tab-settings-menu').count(), 0);
-      if (role === 'writer' && shell === 'profile') assert.equal(await page.locator('#tab-tracker').getAttribute('onclick'), "location.href='/?main=1#tracker'");
     });
   }
 }
 
 for (const shell of ['main','profile']) test(`${shell}: primary order and desktop overflow`, async t => {
   const {page} = await fixture(t,{shell,width:1440});
-  assert.deepEqual(await page.locator('#cw-mobile-navigation > .tab, #cw-mobile-navigation > .cw-tabmenu:not(#cw-desktop-more) > .tab').evaluateAll(nodes=>nodes.map(node=>node.id)), ['tab-main','tab-tracker','tab-profile','tab-snapshots','tab-playlists','tab-tools','tab-settings']);
+  assert.deepEqual(await page.locator('#cw-mobile-navigation > .tab, #cw-mobile-navigation > .cw-tabmenu:not(#cw-desktop-more) > .tab').evaluateAll(nodes=>nodes.map(node=>node.id)), ['tab-main','tab-profile','tab-snapshots','tab-playlists','tab-tools','tab-settings']);
   assert.equal(await page.locator('#tab-about').count(),0);
   assert.equal(await page.locator('#tab-settings').getAttribute('aria-label'),'Settings');
   assert.equal(await page.locator('#tab-settings .cw-settings-icon').evaluate(node=>getComputedStyle(node).fontSize),'20px');

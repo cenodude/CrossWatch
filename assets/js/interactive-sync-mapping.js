@@ -146,9 +146,10 @@ export function openMappingWorkspace({rows, session = {}, json, post, onSaved, o
         <details class="is-map-advanced"><summary>${TH("sync.mapping.advancedIds")}</summary><div class="is-map-id-inputs">${idFields.map(key => `<label>${key.toUpperCase()}${input(key, ids[key] || "")}</label>`).join("")}</div></details>
       </div></article>`;
   };
-  dialog.innerHTML = `<header class="is-mapping-head"><div><div class="is-eyebrow">${TH("sync.mapping.kicker")}</div><h2>${recovery ? T("sync.mapping.recoverTitle") : T("sync.mapping.fixTitle")}</h2><p>${recovery ? T("sync.mapping.recoverIntro") : T("sync.mapping.fixIntro")}</p></div><button class="is-btn is-map-close" data-close aria-label="${TH("sync.mapping.close")}" title="${TH("sync.mapping.close")}">${icon("close")}</button></header>
+  dialog.innerHTML = `<header class="cw-tool-head"><span class="cw-tool-icon">${icon("link")}</span><span class="cw-tool-titles"><h2 tabindex="-1">${recovery ? T("sync.mapping.recoverTitle") : T("sync.mapping.fixTitle")}</h2><p>${recovery ? T("sync.mapping.recoverIntro") : T("sync.mapping.fixIntro")}</p></span><button type="button" class="cw-tool-close" data-close aria-label="${TH("sync.mapping.close")}" title="${TH("sync.mapping.close")}">${icon("close")}</button></header>
     <div class="is-mapping-body">
-    <div class="is-map-intro"><span>${TH(recovery ? "sync.mapping.titleCount" : "sync.mapping.itemCount", {count: rows.length})}${total > rows.length ? ` ${TH("sync.mapping.fromResults", {count: total})}` : ""}</span><details class="is-map-help" ${recovery ? "hidden" : ""}><summary aria-label="${TH("sync.mapping.aboutLabel")}" title="${TH("sync.mapping.aboutLabel")}">${icon("info")}<span>${TH("sync.mapping.about")}</span></summary><p>${TH("sync.mapping.aboutBody")} ${standalone ? T("sync.mapping.runAgain") : T("sync.mapping.updatesReview")}</p></details></div>
+    <div class="is-map-intro">${rows.length > 1 || total > rows.length ? `<span>${TH(recovery ? "sync.mapping.titleCount" : "sync.mapping.itemCount", {count: rows.length})}${total > rows.length ? ` ${TH("sync.mapping.fromResults", {count: total})}` : ""}</span>` : ""}</div>
+    ${recovery ? "" : `<details class="is-map-about"><summary aria-label="${TH("sync.mapping.aboutLabel")}">${icon("info")}<span>${TH("sync.mapping.about")}</span></summary><p>${TH("sync.mapping.aboutBody")} ${standalone ? T("sync.mapping.runAgain") : T("sync.mapping.updatesReview")}</p></details>`}
     ${recovery ? `<p>${TH("sync.mapping.recoveryIntro")}</p><p><strong>${TH("sync.mapping.trafficWarning")}</strong> ${TH("sync.mapping.trafficBody")}</p>` : ""}
     <section class="is-map-bulk" aria-label="${TH("sync.mapping.chooseTitle")}"><div class="is-map-search-heading"><h3>${recovery ? T("sync.mapping.chooseTitle") : `<span class="is-map-step">1</span>${TH("sync.mapping.findRight")}`}</h3><div class="is-map-actions"><button class="is-btn" data-suggest hidden>${icon("auto_fix_high")}${TH("sync.mapping.autoMatch")}</button><button class="is-btn" data-stop-search hidden>${TH("sync.mapping.stopSearch")}</button></div></div>
       ${canConvert ? `<label class="is-map-scope">${TH("sync.mapping.matchAs")}<select data-media-type><option value="${esc(first.item.type)}">${TH(first.item.type === "episode" ? "sync.mapping.episodeShow" : "sync.mapping.show")}</option><option value="movie">${TH("sync.mapping.movie")}</option></select><small>${TH("sync.mapping.convertHint")}</small></label>` : ""}
@@ -164,6 +165,7 @@ export function openMappingWorkspace({rows, session = {}, json, post, onSaved, o
     </div><footer class="is-map-save"><div><strong data-count>${TH("sync.mapping.noChanges")}</strong><p data-error role="alert"></p></div><button class="is-btn is-primary" data-save disabled>${TH(recovery ? "sync.mapping.saveChecked" : staged ? (direct ? "sync.mapping.saveFix" : "sync.mapping.useCorrection") : "sync.mapping.saveMappings")}</button></footer>`;
   document.body.append(dialog);
   window.CW?.MobileUI?.openDialog(dialog) || dialog.showModal();
+  dialog.querySelector(".cw-tool-titles h2")?.focus({preventScroll: true});
   const $ = selector => dialog.querySelector(selector);
   function refreshSearchSelects() {
     if (!recovery) return;
@@ -377,7 +379,11 @@ export function openMappingWorkspace({rows, session = {}, json, post, onSaved, o
         }
         const conflict = candidateConflict(row.item, match);
         button.title = [match.title, match.year, match.mapping_unavailable, conflict].filter(Boolean).join(" · ");
-        button.innerHTML = `${match.ids?.tmdb ? `<img class="is-map-candidate-art" src="/art/tmdb/${row.item.type === "movie" ? "movie" : "tv"}/${encodeURIComponent(match.ids.tmdb)}?fallback=2&size=w92${window.CW?.ArtChoice?.param?.(row.item.type, match.ids.tmdb) || ""}" alt="" loading="lazy">` : ""}<span class="is-map-candidate-copy"><strong>${esc(match.title)}</strong>${match.year ? `<span class="is-map-candidate-year">${esc(match.year)}</span>` : ""}</span>`;
+        if (match.ids?.tmdb) {
+          const artBase = `/art/tmdb/${row.item.type === "movie" ? "movie" : "tv"}/${encodeURIComponent(match.ids.tmdb)}?fallback=2`;
+          button.style?.setProperty?.("--is-map-bg", `url("${artBase}&kind=backdrop&size=w780"), url("${artBase}&size=w185${window.CW?.ArtChoice?.param?.(row.item.type, match.ids.tmdb) || ""}")`);
+        }
+        button.innerHTML = `${match.ids?.tmdb ? `<img class="is-map-candidate-art" src="/art/tmdb/${row.item.type === "movie" ? "movie" : "tv"}/${encodeURIComponent(match.ids.tmdb)}?fallback=2&size=w185${window.CW?.ArtChoice?.param?.(row.item.type, match.ids.tmdb) || ""}" alt="" loading="lazy">` : ""}<span class="is-map-candidate-copy"><strong>${esc(match.title)}</strong>${match.year ? `<span class="is-map-candidate-year">${esc(match.year)}</span>` : ""}</span>`;
         if (conflict) {
           const warning = document.createElement("span");
           warning.className = "is-map-candidate-warning";

@@ -82,9 +82,6 @@ def test_every_tracker_read_uses_an_index(store, traced):
     store.query("history", health="unchecked")
     store.months("history")
     store.months("history", media="movie", text="movie")
-    store.show_summaries()
-    store.show_summaries(text="show 4")
-    store.history_stats()
     store.counts()
     store.health_counts()
     store.attention_counts()
@@ -148,18 +145,6 @@ def test_list_order_filters_and_month_jump(store):
     assert store.months("history", media="show")[0] == {"month": "2025-12", "count": 5}
 
 
-def test_show_summaries_and_stats(store):
-    total, shows = store.show_summaries(limit=2)
-    assert total == 5
-    assert shows[0] == {"key": "tmdb:5", "title": "Show 5", "year": 2005, "episodes": 12, "plays": 12,
-                        "last_watched": "2025-12-05T20:00:00.000Z", "last_season": 1, "last_episode": 12,
-                        "show_ids": {"tmdb": "5"}}
-    assert store.show_summaries(text="show 2")[0] == 1
-    stats = store.history_stats()
-    assert (stats["total"], stats["movies"], stats["episodes"]) == (121, 61, 60)
-    assert stats["days"][0] == max(stats["days"])
-
-
 def test_related_finds_movies_by_id_and_event_keys_and_shows_by_title(store):
     movie = store.related(show=False, tmdb="", imdb="", base="tmdb:7")
     assert [(f, k) for f, k, _ in movie] == [("history", "tmdb:7"), ("history", "tmdb:7@1700000000")]
@@ -193,15 +178,13 @@ def test_sync_write_keeps_unchanged_rows_and_rewrites_only_changes(store):
 
 def test_cached_aggregates_follow_every_kind_of_write(store):
     assert store.counts()["history"] == 121
-    assert store.show_summaries()[0] == 5
     batch = store.change_items("history", [("tmdb:5#s01e01", None, None)], action="delete")
     assert store.counts()["history"] == 120
-    assert store.show_summaries(limit=5)[1][0]["episodes"] == 11
     store.undo(batch)
     assert store.counts()["history"] == 121
     store.write_state("history", {})
-    assert store.counts()["history"] == 0 and store.show_summaries() == (0, [])
-    assert store.months("history") == [] and store.history_stats()["total"] == 0
+    assert store.counts()["history"] == 0
+    assert store.months("history") == []
 
 
 def test_unchanged_sync_write_keeps_cached_aggregates(store, monkeypatch):
@@ -212,22 +195,20 @@ def test_unchanged_sync_write_keeps_cached_aggregates(store, monkeypatch):
         finally:
             conn.close()
 
-    store.show_summaries()
+    store.counts()
     before = rev()
     assert store.write_state("history", _history())
     assert rev() == before
     monkeypatch.setattr(store, "_bump", lambda conn: pytest.fail("unchanged data must not drop the cache"))
-    assert store.show_summaries()[0] == 5
+    assert store.counts()["history"] == 121
     monkeypatch.undo()
     store.prune_checks()
     assert rev() == before
 
 
-def test_check_runtime_feeds_watch_time_and_health(store):
+def test_check_results_feed_health(store):
     item = _history()["tmdb:1"]
     store.save_checks([("history", "tmdb:1", "ok", {"runtime": 120}, tracker_store._dumps(item))])
-    stats = store.history_stats()
-    assert (stats["minutes"], stats["timed"]) == (120, 1)
     assert store.health_counts()["history"]["ok"] == 1
 
 
@@ -252,8 +233,8 @@ def test_v3_database_upgrades_in_place(tmp_path):
     tracker_store._CACHE.clear()
     store = TrackerStore(tmp_path)
     assert store.query("history", media="show", limit=1)[0] == 60
-    assert store.show_summaries()[0] == 5
-    assert store.history_stats()["minutes"] == 95
+    assert store.counts()["history"] == 121
+    assert store.health_counts()["history"]["ok"] == 1
     conn = sqlite3.connect(str(db))
     try:
         assert conn.execute("PRAGMA user_version").fetchone()[0] == tracker_store.SCHEMA_VERSION

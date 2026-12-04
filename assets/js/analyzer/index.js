@@ -162,7 +162,7 @@ function injectAnalyzerCSS() {
   if (document.getElementById("cw-analyzer-page-css")) return Promise.resolve();
   const link = document.createElement("link");
   const url = new URL("./styles.css", import.meta.url);
-  const version = new URL(import.meta.url).searchParams.get("v") || window.__CW_VERSION__;
+  const version = globalThis.window?.APP_VERSION || globalThis.window?.__CW_VERSION__ || new URL(import.meta.url).searchParams.get("v");
   if (version) url.searchParams.set("v", version);
   link.id = "cw-analyzer-page-css";
   link.rel = "stylesheet";
@@ -221,7 +221,7 @@ const Analyzer = {
         <div class="an-results-heading"><div><h2 id="an-view-title"></h2><p id="an-view-description"></p></div><span id="an-checked" class="an-muted"></span></div>
         <div class="an-toolbar">
           <label class="an-search">${icon("search")}<input id="an-search" type="search" maxlength="300" aria-label="${TH("analyzer.searchLabel")}" placeholder="${TH("analyzer.searchPlaceholder")}"></label>
-          <button type="button" class="an-button an-mobile-filters" id="an-mobile-filters" aria-label="${TH("analyzer.filtersSorting")}" aria-expanded="false" aria-controls="an-filter-options">${icon("tune")}</button>
+          <button type="button" class="an-button an-mobile-filters" id="an-mobile-filters" aria-label="${TH("analyzer.filtersSorting")}" aria-expanded="false" aria-controls="an-filter-options">${icon("filter_list")}</button>
           <div id="an-filter-options" class="an-filter-options">
           <label class="an-filter">${TH("analyzer.feature")}<select id="an-feature"><option value="">${TH("analyzer.allFeatures")}</option>${FEATURES.map(f => `<option value="${f}">${human(f)}</option>`).join("")}</select></label>
           <label class="an-filter" id="an-severity-wrap" hidden>${TH("analyzer.severity")}<select id="an-severity"><option value="">${TH("analyzer.allSeverities")}</option><option value="error">${TH("analyzer.errors")}</option><option value="warn">${TH("analyzer.warnings")}</option><option value="info">${TH("analyzer.information")}</option></select></label>

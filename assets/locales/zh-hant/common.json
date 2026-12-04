@@ -159,9 +159,7 @@
     },
     "paging": {
       "previous": "上一頁",
-      "next": "下一頁",
-      "previousShort": "上一頁",
-      "nextShort": "下一頁"
+      "next": "下一頁"
     },
     "touchHelp": {
       "information": "資訊",

@@ -51,8 +51,9 @@
     },
     "mobile": {
       "shortcutsTitle": "Navigations-Kurzbefehle",
-      "shortcutsHint": "{{fixed}}, «Mehr» und «Profil» bleiben fest. Wähle zwei Kurzbefehle für diesen Browser.",
+      "shortcutsHint": "{{fixed}}, «Mehr» und «Profil» bleiben fest. Füge bis zu zwei Kurzbefehle für diesen Browser hinzu.",
       "shortcutLabel": "Kurzbefehl {{n}}",
+      "noShortcut": "Keiner",
       "menu": "Menü",
       "label": "Handy-Navigation",
       "home": "Start",
@@ -322,7 +323,6 @@
     },
     "pages": {
       "playlistsFailed": "Playlists konnten nicht geladen werden. Lade die Seite neu und versuche es erneut.",
-      "trackerFailed": "Der Tracker konnte nicht geladen werden. Lade die Seite neu und versuche es erneut.",
       "backupsFailed": "Backup & Wiederherstellung konnte nicht geladen werden. Lade die Seite neu und versuche es erneut.",
       "maintenanceLoading": "Lade Wartungswerkzeuge...",
       "maintenanceFailed": "Wartungswerkzeuge konnten nicht geladen werden. Lade die Seite neu und versuche es erneut.",
@@ -576,6 +576,19 @@
       "showingRange": "{{start}}–{{end}} von {{total}} angezeigt",
       "filterOn": "Nach {{label}} filtern"
     },
+    "rows": {
+      "watched": "Gesehen",
+      "scrobbled": "Gescrobbelt",
+      "rated": "Bewertet",
+      "rating": "Bewertung",
+      "on": "Auf",
+      "progress": "Fortschritt",
+      "timeLeft": "Verbleibend",
+      "showProgress_one": "{{count}} Episode gesehen · zuletzt {{episode}}",
+      "showProgress_other": "{{count}} Episoden gesehen · zuletzt {{episode}}",
+      "episodesWatched_one": "{{count}} Episode gesehen",
+      "episodesWatched_other": "{{count}} Episoden gesehen"
+    },
     "history": {
       "title": "Verlauf",
       "search": "Abgeglichenen Verlauf durchsuchen...",
@@ -733,7 +746,11 @@
       "recentActivity": "Letzte Aktivität",
       "noProgress": "Noch kein letzter Fortschritt.",
       "watchlistTitles": "Titel auf der Merkliste",
-      "noWatchlist": "Noch keine Watchlist-Elemente."
+      "noWatchlist": "Noch keine Watchlist-Elemente.",
+      "airedLeft_one": "noch {{count}} ausgestrahlt",
+      "airedLeft_other": "noch {{count}} ausgestrahlt",
+      "upNext": "Als Nächstes",
+      "watchedAgo": "Gesehen {{time}}"
     },
     "collection": {
       "title": "Sammlungen",
@@ -1051,7 +1068,6 @@
       "allResponding": "Alle antworten"
     },
     "filters": {
-      "title": "Filter und Anzeige",
       "close": "Filter schließen",
       "removeNamed": "Filter {{name}} entfernen",
       "providersLoading": "Anbieter werden geladen",
@@ -1458,7 +1474,6 @@
       "addHint": "Konten, Paare und ein optionales Login.",
       "unnamed": "Ohne Namen",
       "newProfile": "Neues Profil",
-      "loginOn": "Anmelden",
       "sections": "Profilbereiche",
       "steps": "Schritte",
       "profileName": "Profilname",
@@ -1547,7 +1562,6 @@
         "linked": "Verknüpft",
         "linkedTo": "Verknüpft mit {{name}}",
         "viewAs": "Als {{name}} ansehen",
-        "profiles": "Profile",
         "deleteWithLogin": "Profil und Login löschen",
         "confirmDelete": "Löschen bestätigen"
       }
@@ -1596,7 +1610,6 @@
       "pick": "Wähle einen Titel, um zu sehen, wo er gespeichert ist",
       "accounts": "Konten",
       "attention": "Benötigt Aufmerksamkeit",
-      "missingCount": "{{count}} fehlen",
       "missingOn": "Fehlt bei {{name}}",
       "namesMore": "{{names}} und {{count}} weitere",
       "differences": "Unterschiede",
@@ -1627,7 +1640,19 @@
       "sortOldest": "Älteste zuerst",
       "sortLowestRated": "Am niedrigsten bewertet",
       "add": "Hinzufügen",
-      "complete": "Nichts fehlt"
+      "whereSaved": "Wo es gespeichert ist"
+    },
+    "fixMatch": {
+      "saved_one": "Zuordnung für {{count}} Eintrag korrigiert",
+      "saved_other": "Zuordnung für {{count}} Einträge korrigiert",
+      "notFound": "Dieses Konto hat keinen Eintrag für diesen Titel."
+    },
+    "accounts": {
+      "button": "Konten wählen",
+      "title": "Angezeigte Konten",
+      "intro": "Wähle, welche Konten {{tab}} einbezieht. Sync und der Editor bleiben unverändert.",
+      "none": "Noch kein Konto hat hier Daten.",
+      "saved": "Gespeichert. {{tab}} zeigt jetzt die gewählten Konten."
     }
   },
   "auth": {

@@ -121,6 +121,7 @@
   }
 
   function readLayout() {
+    if (ON_PROFILE_PAGE) return normalizeLayout(null);
     try { return normalizeLayout(JSON.parse(localStorage.getItem(layoutKey) || localStorage.getItem(LAYOUT_KEY) || "null")); }
     catch { return normalizeLayout(null); }
   }
@@ -676,6 +677,7 @@
   function updateLayoutToolbar() {
     const card = $("#dashboard-widgets-card");
     if (!card) return;
+    if (ON_PROFILE_PAGE) return void card.querySelector(".cw-dashboard-layout-toolbar")?.remove();
     card.classList.toggle("is-customizing", customizeOpen);
     let bar = card.querySelector(".cw-dashboard-layout-toolbar");
     if (!bar) {
@@ -696,6 +698,7 @@
   }
 
   function updateMobilePicker(settings = lastSettings || {}) {
+    if (ON_PROFILE_PAGE) return;
     const picker = window.CW?.MobileSettings?.ensure({config:currentConfig});
     if (!picker || !$("#dashboard-widgets-card")) return;
     if (!picker.querySelector('.cw-mobile-dashboard-options')) {
@@ -1431,24 +1434,6 @@
       </${tag}>`;
   }
 
-  function profileWidgetCard(item, kind, index) {
-    const playlist = kind === "playlists";
-    const title = item?.label || item?.title || T("common.media.untitled");
-    const age = relTime(item?.sort_epoch || item?.captured_at || item?.watched_at || item?.ts);
-    const meta = playlist ? [item?.type || T("dashboard.widgets.syncType"), item?.status || "completed", item?.details, age] : [typeLabel(item), kind === "history" ? item?.year : "", kind === "scrobble" ? activityLabel(item) : "", kind === "progress" && Number.isFinite(Number(item?.progress)) ? `${Math.round(Number(item.progress))}% watched` : "", age];
-    const art = playlist ? "" : backdropPoster(item, null, "w300") || poster(item);
-    const route = kind === "scrobble" ? {html:sourceIcons(scrobbleRouteRows(item), 8, iconActions(kind)),route:scrobbleRouteIcons(item).route} : {html:sourceIcons(item?.sources, 3, iconActions(kind)),route:sourceRouteTitle(item?.sources)};
-    const tag = playlist ? "div" : "button";
-    return `<${tag} class="cw-hub-widget-row${playlist ? " cw-hub-widget-row--plain" : ""}"${playlist ? "" : ` type="button"${widgetItemAttrs(kind, index)}`}>
-      ${art ? `<img class="cw-hub-widget-art" src="${esc(art)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'">` : ""}
-      <span class="cw-hub-widget-copy">
-        <span class="cw-hub-widget-title"><strong>${esc(title)}</strong>${kind === "ratings" && item?.rating != null ? `<span class="cw-hub-widget-rating" aria-label="Rating ${esc(item.rating)}">${esc(item.rating)}<small>/10</small></span>` : ""}</span>
-        <span class="cw-hub-widget-meta">${esc(meta.filter(Boolean).join(" · "))}</span>
-        ${route.html ? `<span class="cw-hub-widget-providers cw-history-sources" aria-label="${esc(route.route || T("dashboard.widgets.providers"))}">${route.html}</span>` : ""}
-      </span>
-    </${tag}>`;
-  }
-
   function activityLabel(item) {
     const method = String(item?.method || "").toLowerCase();
     const event = String(item?.event || "").toLowerCase();
@@ -1511,7 +1496,7 @@
     const art = poster(item);
     const route = sourceRouteTitle(item?.sources);
     return `
-      <${tag} class="cw-history-widget-item cw-history-widget-item--stack cw-history-widget-item--progress"${hrefAttr}${widgetItemAttrs("progress", index)}>
+      <${tag} class="cw-history-widget-item cw-history-widget-item--stack cw-history-widget-item--progress"${hrefAttr}${art ? ` style="--cw-history-art:url(&quot;${esc(art)}&quot;)"` : ""}${widgetItemAttrs("progress", index)}>
         <span class="cw-history-thumb">
           <img src="${esc(art)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'">
           ${age ? `<span class="cw-rating-grid-age">${esc(age)}</span>` : ""}
@@ -1652,7 +1637,7 @@
     const art = poster(item);
     const route = sourceRouteTitle(item?.sources);
     return `
-      <${tag} class="cw-history-widget-item cw-history-widget-item--stack cw-history-widget-item--rating"${hrefAttr}${widgetItemAttrs("ratings", index)}>
+      <${tag} class="cw-history-widget-item cw-history-widget-item--stack cw-history-widget-item--rating"${hrefAttr}${art ? ` style="--cw-history-art:url(&quot;${esc(art)}&quot;)"` : ""}${widgetItemAttrs("ratings", index)}>
         <span class="cw-history-thumb">
           <img src="${esc(art)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'">
           ${ratedLabel ? `<span class="cw-rating-grid-age">${esc(ratedLabel)}</span>` : ""}
@@ -1847,8 +1832,7 @@
     def.host?.classList.toggle("cw-widget-view-media", view === "media");
     def.host?.classList.toggle("cw-widget-view-grid", view === "grid");
     const compact = profileGridLimitApplies(kind);
-    def.host?.classList.toggle("cw-hub-widget-list", compact);
-    const cardFn = compact ? (item, index) => profileWidgetCard(item, kind, index) : view === "media" && def.media ? def.media : view === "icon" ? def.icon : def.list;
+    const cardFn = compact ? def.list : view === "media" && def.media ? def.media : view === "icon" ? def.icon : def.list;
     renderPagedList(
       def.host,
       latestItems[kind] || [],

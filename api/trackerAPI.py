@@ -11,7 +11,7 @@ import threading
 import time
 import uuid
 from collections.abc import Mapping
-from concurrent.futures import Future, ThreadPoolExecutor, wait
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -27,8 +27,10 @@ from cw_platform.provider_instances import get_provider_block, list_instance_ids
 from cw_platform.tracker_automation import instance_options
 from cw_platform.tracker_history_identity import TYPE_ORIGINS, event_identities
 from cw_platform.tracker_store import (
-    ATTENTION_CODES,
     FEATURES,
+    MEDIA_KINDS,
+    note_key_identity,
+    note_title_key,
     NOTE_STATUSES,
     NOTES,
     ChangeBatch,
@@ -40,7 +42,6 @@ from cw_platform.tracker_store import (
 )
 from cw_platform.value_coercion import coerce_bool
 from services import tracker_check, tracker_import, tracker_migration, tracker_storage_maintenance
-from services.tracker_overview import overview_payload
 from services.tracker_month import available_month, available_wrapped, get_report as month_report
 
 router = APIRouter(prefix="/api/tracker", tags=["tracker"])
@@ -526,28 +527,6 @@ def _changed_fields(before: Any, after: Any) -> list[str]:
     return sorted(field for field in set(a) | set(b) if a.get(field) != b.get(field))
 
 
-def _title_key(ident: Mapping[str, Any]) -> str:
-    if ident.get("show"):
-        return "show:" + (f"tmdb:{ident['tmdb']}" if ident.get("tmdb") else f"title:{str(ident.get('title') or '').lower()}")
-    for name in ("tmdb", "imdb"):
-        if ident.get(name):
-            return f"movie:{name}:{ident[name]}"
-    return f"movie:key:{ident.get('base') or ''}"
-
-
-def _note_identity(key: str) -> dict[str, Any]:
-    kind, _, rest = key.partition(":")
-    name, _, value = rest.partition(":")
-    show = kind == "show"
-    return {
-        "show": show,
-        "tmdb": value if name == "tmdb" else "",
-        "imdb": value if name == "imdb" and not show else "",
-        "title": value if name == "title" else "",
-        "base": value if name == "key" and not show else "",
-    }
-
-
 def _note_row(key: str, note: Any) -> dict[str, Any]:
     data = note if isinstance(note, Mapping) else {}
     tmdb = _text(data.get("tmdb"))
@@ -667,7 +646,7 @@ def _clean_fields(raw: Any, current: list[dict[str, Any]]) -> list[dict[str, Any
 
 def _note_follow(key: str, before: Mapping[str, Any], new_key: str, after: Mapping[str, Any]) -> dict[str, Any] | None:
     old_ident, new_ident = _identity_of(before, key), _identity_of(after, new_key)
-    old, new = _title_key(old_ident), _title_key(new_ident)
+    old, new = note_title_key(old_ident), note_title_key(new_ident)
     if old == new:
         return None
     child = str(after.get("type") or "").lower() in ("episode", "season")
@@ -784,7 +763,7 @@ def tracker_items(
                 status=status,
                 duplicates=duplicates,
                 tag=tag,
-                media=media if media in ("movie", "show") else "",
+                media=media if media in ("movie", "show", *MEDIA_KINDS) else "",
                 sort=sort if sort in ("recent", "oldest", "title") else "recent",
                 offset=offset,
                 limit=limit,
@@ -795,7 +774,7 @@ def tracker_items(
                 current_progress=True,
             )
             checks = store.checks_for(feature, [key for key, _ in rows])
-            note_keys = {key: _title_key(_identity_of(item, key)) for key, item in rows}
+            note_keys = {key: note_title_key(_identity_of(item, key)) for key, item in rows}
             notes = store.notes_for(note_keys.values())
             ratings = {}
             if feature != "ratings":
@@ -821,77 +800,11 @@ def tracker_items(
     }
 
 
-@router.get("/history/titles", dependencies=_READY)
-@background_view
-def tracker_history_titles(
-    request: Request,
-    provider_instance: str | None = Query("default"),
-    q: str = Query("", max_length=200),
-    status: str = Query(""),
-    tag: str = Query("", max_length=40),
-    sort: str = Query("recent"),
-    media: str = Query(""),
-    offset: int = Query(0, ge=0),
-    limit: int = Query(60, ge=1, le=200),
-) -> Any:
-    if status and status not in (*NOTE_STATUSES, "none"):
-        return _error("invalid_status", 400)
-    if media not in ("", "movie", "show"):
-        return _error("invalid_media", 400)
-    _, inst, store = _store(provider_instance, request)
-    try:
-        with store.session():
-            total, rows = store.history_titles(text=q, status=status, tag=tag, sort=sort, media=media, offset=offset, limit=limit)
-            notes = store.notes_for(title_key for _, _, title_key, _ in rows)
-            items = []
-            for key, item, title_key, plays in rows:
-                row = _row(key, item, "history")
-                row["title_key"] = title_key
-                row["plays"] = plays
-                if title_key.startswith("show:"):
-                    row.update(type="show", title=row.get("series_title") or row.get("title"), year=row.get("series_year") or row.get("year"))
-                    row["ids"] = row.get("show_ids") or {}
-                    row["season"] = None
-                    row["episode"] = None
-                    row["episode_title"] = None
-                row["user_rating"] = _user_rating(store, row, key)
-                row["status"] = (notes.get(title_key) or {}).get("status")
-                items.append(row)
-    except TrackerUnreadable:
-        return _unreadable()
-    _fill_display_tmdb(items)
-    return {"ok": True, "provider_instance": inst, "total": total, "offset": offset, "items": items}
-
-
 def _month_end(month: str) -> str:
     if not month:
         return ""
     year, mon = (int(part) for part in month.split("-"))
     return f"{year + mon // 12:04d}-{mon % 12 + 1:02d}-01"
-
-
-@router.get("/months", dependencies=_READY)
-@background_view
-def tracker_months(
-    request: Request,
-    feature: str = Query("history"),
-    provider_instance: str | None = Query("default"),
-    q: str = Query("", max_length=200),
-    status: str = Query(""),
-    tag: str = Query("", max_length=40),
-    media: str = Query(""),
-    duplicates: bool = Query(False),
-) -> Any:
-    if status and status not in (*NOTE_STATUSES, "none"):
-        return _error("invalid_status", 400)
-    if feature not in FEATURES:
-        return _error("unknown_feature", 400)
-    _, inst, store = _store(provider_instance, request)
-    try:
-        months = store.months(feature, duplicates=duplicates, text=q, status=status, tag=tag, media=media if media in ("movie", "show") else "", current_progress=True)
-    except TrackerUnreadable:
-        return _unreadable()
-    return {"ok": True, "provider_instance": inst, "feature": feature, "months": months}
 
 
 @router.post("/edit", dependencies=_READY)
@@ -923,7 +836,7 @@ def tracker_edit(request: Request, payload: dict[str, Any] = Body(...)) -> Any:
             ident = _identity_of(updated, new_key)
             child = updated.get("type") in _CHILD_TYPES
             note_status = {
-                "key": _title_key(ident), "status": changes["status"],
+                "key": note_title_key(ident), "status": changes["status"],
                 "type": "show" if ident["show"] else "movie",
                 "title": updated.get("series_title") if child else updated.get("title"),
                 "year": updated.get("series_year") if child else updated.get("year"), "tmdb": ident.get("tmdb") or None,
@@ -1113,26 +1026,6 @@ def tracker_edit_title(request: Request, payload: dict[str, Any] = Body(...)) ->
     }
 
 
-@router.post("/titles/remove", dependencies=_READY)
-def tracker_titles_remove(request: Request, payload: dict[str, Any] = Body(...)) -> Any:
-    blocked = _write_guard()
-    if blocked is not None:
-        return blocked
-    keys = payload.get("keys")
-    if not isinstance(keys, list) or not keys or any(not isinstance(k, str) or not _NOTE_KEY.fullmatch(k) for k in keys):
-        return _error("invalid_ids", 400)
-    if payload.get("scope") not in {"history", "all"}:
-        return _error("unknown_feature", 400)
-    _, inst, store = _store(payload.get("provider_instance"), request)
-    try:
-        result = store.title_removal(keys, payload["scope"] == "all", expected=payload.get("token"))
-        return {"ok": True, "provider_instance": inst, **result}
-    except TrackerConflict as exc:
-        return _error(exc.code, 409)
-    except KeyError:
-        return _error("not_found", 404)
-
-
 @router.get("/automatic-status/review", dependencies=_READY)
 def tracker_automatic_review(request: Request, provider_instance: str | None = Query("default")) -> Any:
     _, inst, store = _store(provider_instance, request)
@@ -1259,42 +1152,6 @@ def tracker_changes(
         "ok": True, "provider_instance": inst, "total": total, "all": every, "offset": offset,
         "changes": [_change(b) for b in batches],
     }
-
-
-@router.get("/side", dependencies=_READY)
-def tracker_side(
-    request: Request,
-    provider_instance: str | None = Query("default"),
-    feature: str = Query("history", pattern=r"^(history|watchlist|ratings|progress|collection)$"),
-) -> Any:
-    from services.editor_origin import feeding_pairs
-
-    cfg, inst, store = _store(provider_instance, request)
-    try:
-        with store.session():
-            _, batches = store.change_log(limit=3, feature=feature)
-    except TrackerUnreadable:
-        return _unreadable()
-    user = request_user(request)
-    running = {**cfg, "pairs": [p for p in cfg.get("pairs") or [] if isinstance(p, Mapping) and coerce_bool(p.get("enabled", True), True)]}
-    sources: dict[tuple[str, str], dict[str, Any]] = {}
-    for pair in feeding_pairs(running, user, "CROSSWATCH", inst, feature):
-        ref = (str(pair["provider"]).upper(), normalize_instance_id(pair["instance"]))
-        if user_can_access_instance(cfg, user, *ref):
-            sources.setdefault(ref, {"kind": "pair", "pair_label": pair["pair_label"]})
-    try:
-        imports = tracker_import.origin_sources(cfg, inst, feature)
-    except Exception:
-        imports = []
-    for row in imports:
-        ref = (str(row["provider"]).upper(), normalize_instance_id(row["instance"]))
-        if user_can_access_instance(cfg, user, *ref):
-            sources.setdefault(ref, {"kind": "import", "pair_label": ""})
-    out = []
-    for (provider, instance), row in sorted(sources.items()):
-        label = sanitize_instance_label((get_provider_block(cfg, provider, instance) or {}).get("label"))
-        out.append({"provider": provider, "instance": instance, "label": label or instance, **row})
-    return {"ok": True, "provider_instance": inst, "feature": feature, "sources": out, "changes": [_change(b) for b in batches]}
 
 
 @router.get("/check", dependencies=_READY)
@@ -1481,7 +1338,6 @@ def tracker_import_preview(request: Request, payload: dict[str, Any] = Body(...)
         return {"ok": True, "provider_instance": inst, "session": session.public()}
 
 
-_ADD_FEATURES = ("history", "watchlist", "ratings", "collection")
 _MAX_ADD = 200
 
 
@@ -1507,141 +1363,6 @@ def _show_identity(show_key: str) -> dict[str, Any]:
 
 def _when(row: Mapping[str, Any]) -> str:
     return str(row.get("date") or "")
-
-
-@router.get("/title", dependencies=_READY)
-def tracker_title(
-    request: Request,
-    provider_instance: str | None = Query("default"),
-    feature: str = Query("history"),
-    key: str = Query("", max_length=600),
-    show: str = Query("", max_length=600),
-    note: str = Query("", max_length=600),
-) -> Any:
-    cfg, inst, store = _store(provider_instance, request)
-    if note and not _NOTE_KEY.match(note):
-        return _error("invalid_note_key", 400)
-    if not show and not note and feature not in FEATURES:
-        return _error("unknown_feature", 400)
-    try:
-        with store.session():
-            anchor: Mapping[str, Any] | None = None
-            if note:
-                ident = _note_identity(note)
-            elif show:
-                ident = _show_identity(show)
-            else:
-                found = store.item(feature, key)
-                if not isinstance(found, Mapping):
-                    return _error("not_found", 404)
-                anchor = found
-                ident = _identity_of(found, key)
-            related = store.related(**ident)
-            checks: dict[str, dict[str, Any]] = {}
-            for name in FEATURES:
-                keys = [k for f, k, _ in related if f == name]
-                if keys:
-                    checks[name] = store.checks_for(name, keys)
-            note_key = _title_key(ident)
-            saved = store.note(note_key)
-    except TrackerUnreadable:
-        return _unreadable()
-    if note and not related and saved is None:
-        return _error("not_found", 404)
-    head_source = anchor or next((data for _, _, data in related), {})
-    head = _row(key or show or note, head_source, feature)
-    if not head_source and saved is not None:
-        head.update({k: v for k, v in _note_row(note_key, saved).items() if k != "key"})
-    is_show = bool(ident["show"])
-    if is_show:
-        head.update(type="show", title=head.get("series_title") or head.get("title"), year=head.get("series_year") or head.get("year"))
-        if ident.get("tmdb"):
-            head["art"] = {"kind": "tv", "tmdb": ident["tmdb"]}
-            head["ids"] = {**head.get("show_ids", {}), "tmdb": ident["tmdb"]}
-        else:
-            head["ids"] = head.get("show_ids") or head.get("ids") or {}
-    if not head.get("art"):
-        _fill_display_tmdb([head])
-    complete = len(related) < 5000
-    if is_show:
-        try:
-            extra, capped = _same_show_rows(cfg, store, ident, head, {(f, k) for f, k, _ in related})
-            complete = complete and not capped
-            if extra:
-                with store.session():
-                    for name in FEATURES:
-                        keys = [k for f, k, _ in extra if f == name]
-                        if keys:
-                            checks.setdefault(name, {}).update(store.checks_for(name, keys))
-                related = [*related, *extra]
-        except TrackerUnreadable:
-            return _unreadable()
-    rows: dict[str, list[dict[str, Any]]] = {name: [] for name in FEATURES}
-    for name, item_key, data in related:
-        row = _row(item_key, data, name)
-        row["feature"] = name
-        row["status"] = saved.get("status") if saved else None
-        row["check"] = _check_row(checks.get(name, {}).get(item_key))
-        rows[name].append(row)
-    plays = sorted(rows["history"], key=_when, reverse=True)
-    seasons: dict[int, dict[int, str]] = {}
-    for row in plays:
-        if row.get("type") == "episode" and row.get("season") is not None and row.get("episode") is not None:
-            seasons.setdefault(int(row["season"]), {}).setdefault(int(row["episode"]), _when(row))
-    attention = [row for name in FEATURES for row in rows[name] if (row.get("check") or {}).get("code") in ATTENTION_CODES]
-    return {
-        "ok": True,
-        "provider_instance": inst,
-        "show": is_show,
-        "show_key": (f"tmdb:{ident['tmdb']}" if ident.get("tmdb") else f"title:{str(ident.get('title') or '').lower()}") if is_show else None,
-        "title": head,
-        "plays": plays,
-        "history_complete": complete,
-        "ratings": rows["ratings"],
-        "watchlist": rows["watchlist"],
-        "collection": rows["collection"],
-        "progress": rows["progress"],
-        "attention": attention,
-        "seasons": [{"season": s, "episodes": [{"episode": e, "watched_at": w} for e, w in sorted(eps.items())]} for s, eps in sorted(seasons.items())],
-        "note_key": note_key,
-        "status_control": store.status_control(note_key),
-        "note": _note_out(note_key, saved),
-    }
-
-
-@router.get("/shows", dependencies=_READY)
-@background_view
-def tracker_shows(
-    request: Request,
-    provider_instance: str | None = Query("default"),
-    q: str = Query("", max_length=200),
-    status: str = Query(""),
-    tag: str = Query("", max_length=40),
-    offset: int = Query(0, ge=0),
-    limit: int = Query(50, ge=1, le=200),
-    hide_dropped: bool = Query(False),
-) -> Any:
-    if status and status not in (*NOTE_STATUSES, "none"):
-        return _error("invalid_status", 400)
-    cfg, inst, store = _store(provider_instance, request)
-    try:
-        aliases = _title_aliases(cfg, store)
-        with store.session():
-            hidden = {k[5:] for k in store.status_keys("dropped") if k.startswith("show:")} if hide_dropped and not status else set()
-            hidden |= {alias for alias, target in aliases.items() if target in hidden}
-            total, shows = store.show_summaries(text=q, offset=offset, limit=limit, exclude=hidden, status=status, tag=tag, aliases=aliases)
-            notes = store.notes_for(f"show:{show['key']}" for show in shows)
-    except TrackerUnreadable:
-        return _unreadable()
-    for show in shows:
-        kind, _, value = show["key"].partition(":")
-        show["art"] = {"kind": "tv", "tmdb": value} if kind == "tmdb" and value else None
-        show["year"] = _int(show.get("year"))
-        saved = notes.get(f"show:{show['key']}")
-        show["status"] = saved.get("status") if saved else None
-        show["tags"] = saved.get("tags") if saved else []
-    _fill_show_art(shows)
-    return {"ok": True, "provider_instance": inst, "total": total, "offset": offset, "shows": shows}
 
 
 def _alias_recently_failed(imdb: Any) -> bool:
@@ -1674,36 +1395,6 @@ def _alias_lookup(cfg: Mapping[str, Any], imdb: str) -> Future | None:
             for done in [key for key, value in _ALIAS_INFLIGHT.items() if value.done()]:
                 _ALIAS_INFLIGHT.pop(done, None)
         return future
-
-
-def _title_aliases(cfg: Mapping[str, Any], store: TrackerStore, budget: float = 3.0) -> dict[str, str]:
-    from providers.scrobble._show_tmdb import tmdb_configured
-
-    if not tmdb_configured(cfg) or not store.has_title_shows():
-        return {}
-    single = [(key, imdb) for key, imdbs in store.title_show_imdbs().items() if len(imdbs) == 1 and (imdb := next(iter(imdbs)))]
-    futures = [(key, future) for key, imdb in single if (future := _alias_lookup(cfg, imdb)) is not None]
-    wait([future for _, future in futures], timeout=budget)
-    out = {}
-    for key, future in futures:
-        if future.done() and future.result():
-            out[key] = f"tmdb:{future.result()}"
-    slot = str(store.db_path)
-    with _ALIAS_LOCK:
-        known = {**_ALIAS_MAPS.get(slot, {}), **out}
-        if all(future.done() for _, future in futures):
-            _ALIAS_MAPS[slot] = known
-        return known
-
-
-def _fill_show_art(shows: list[dict[str, Any]]) -> None:
-    missing = [show for show in shows if show["art"] is None and not _alias_recently_failed(_map(show.get("show_ids")).get("imdb"))]
-    rows = [{"type": "show", "title": show.get("title"), "ids": dict(show.get("show_ids") or {}), "show_ids": {}, "art": None} for show in missing]
-    for show in shows:
-        show.pop("show_ids", None)
-    _fill_display_tmdb(rows)
-    for show, row in zip(missing, rows):
-        show["art"] = row["art"]
 
 
 def _user_rating(store: TrackerStore, item: Mapping[str, Any], key: str) -> Any:
@@ -1742,12 +1433,6 @@ def _overview_hero(store: TrackerStore, recent: list[dict[str, Any]], continuing
     return max(candidates, key=lambda row: str(row.get("date") or "")) if candidates else next(iter(recent), None)
 
 
-@router.get("/overview/revision", dependencies=_READY)
-def tracker_overview_revision(request: Request, provider_instance: str | None = Query("default")) -> Any:
-    cfg, inst, store = _store(provider_instance, request)
-    return {"ok": True, "provider_instance": inst, "revision": store.revision(), "review_month": available_month(store, cfg), "wrapped": available_wrapped(store, cfg)}
-
-
 @router.get("/overview/month", dependencies=_READY)
 def tracker_month_review(request: Request, provider_instance: str | None = Query("default"), month: str = Query("", max_length=7)) -> Any:
     cfg, inst, store = _store(provider_instance, request)
@@ -1781,21 +1466,21 @@ def tracker_overview(request: Request, provider_instance: str | None = Query("de
             history_total, history = store.query("history", limit=200)
             progress_total, progress = store.query("progress", limit=200, current_progress=True)
             identities = {key: _identity_of(item, key) for key, item in progress}
-            notes = store.notes_for(_title_key(ident) for ident in identities.values())
-            history_notes = store.notes_for(_title_key(_identity_of(item, key)) for key, item in history)
+            notes = store.notes_for(note_title_key(ident) for ident in identities.values())
+            history_notes = store.notes_for(note_title_key(_identity_of(item, key)) for key, item in history)
             previous = None
             for key, item in history:
                 ident = _identity_of(item, key)
-                group = _title_key(ident) if item.get("type") == "episode" else key
+                group = note_title_key(ident) if item.get("type") == "episode" else key
                 if group == previous:
                     recent[-1]["plays"] += 1
                     continue
                 previous = group
-                recent.append({**_row(key, item, "history"), "user_rating": _user_rating(store, item, key), "status": (history_notes.get(_title_key(ident)) or {}).get("status"), "ref": {"feature": "history", "key": key}, "plays": 1})
+                recent.append({**_row(key, item, "history"), "user_rating": _user_rating(store, item, key), "status": (history_notes.get(note_title_key(ident)) or {}).get("status"), "ref": {"feature": "history", "key": key}, "plays": 1})
             seen = set()
             for key, item in progress:
                 ident = identities[key]
-                group = _title_key(ident)
+                group = note_title_key(ident)
                 percent = item.get("progress_percent")
                 if type(percent) not in (int, float) or not 0 < percent < 100 or group in seen:
                     continue
@@ -1813,47 +1498,16 @@ def tracker_overview(request: Request, provider_instance: str | None = Query("de
             "history_more": history_total > 200, "progress_more": progress_total > 200, "metadata_available": bool(_tmdb_key(cfg)), "review_month": available_month(store, cfg), "wrapped": available_wrapped(store, cfg)}
 
 
-@router.get("/overview/shows", dependencies=_READY)
-@background_view
-def tracker_overview_shows(request: Request, provider_instance: str | None = Query("default"), day: str = Query("", max_length=10)) -> Any:
-    cfg, inst, store = _store(provider_instance, request)
-    try:
-        today = date.fromisoformat(day) if day else datetime.now(timezone.utc).date()
-    except ValueError:
-        return _error("invalid_date", 400)
-    if not _tmdb_key(cfg):
-        return {"ok": True, "provider_instance": inst, "continue": [], "airing": [], "done": True, "total": 0, "unavailable": 0, "metadata_available": False}
-    return {**overview_payload(store, _tmdb_provider(), today, cfg), "provider_instance": inst}
-
-
-@router.get("/notes", dependencies=_READY)
-@background_view
-def tracker_notes(
-    request: Request,
-    provider_instance: str | None = Query("default"),
-    status: str = Query(""),
-    tag: str = Query("", max_length=40),
-    q: str = Query("", max_length=200),
-    offset: int = Query(0, ge=0),
-    limit: int = Query(50, ge=1, le=200),
-) -> Any:
-    if status and status not in (*NOTE_STATUSES, "none"):
-        return _error("invalid_status", 400)
+@router.get("/note", dependencies=_READY)
+def tracker_note_get(request: Request, key: str = Query("", max_length=520), provider_instance: str | None = Query("default")) -> Any:
+    if not _NOTE_KEY.match(key):
+        return _error("invalid_note_key", 400)
     _, inst, store = _store(provider_instance, request)
     try:
-        with store.session():
-            total, rows = store.notes(status=status, tag=tag, text=q, offset=offset, limit=limit, personal_only=True)
-            summary = store.note_summary(personal_only=True)
+        note, fields = store.note(key), store.note_fields()
     except TrackerUnreadable:
         return _unreadable()
-    return {
-        "ok": True,
-        "provider_instance": inst,
-        "total": total,
-        "offset": offset,
-        "notes": [_note_out(key, note, updated) for key, note, updated in rows],
-        "summary": summary,
-    }
+    return JSONResponse({"ok": True, "provider_instance": inst, "key": key, "note": note, "fields": fields}, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/note", dependencies=_READY)
@@ -1864,7 +1518,7 @@ def tracker_note_save(request: Request, payload: dict[str, Any] = Body(...)) -> 
     if _pair_scoped():
         return _error("pair_scoped", 409)
     _, inst, store = _store(payload.get("provider_instance"), request)
-    ident = _note_identity(key)
+    ident = note_key_identity(key)
     try:
         current = store.note(key)
         clean = _clean_note(payload, store.note_fields())
@@ -1904,52 +1558,27 @@ def tracker_notes_bulk(request: Request, payload: dict[str, Any] = Body(...)) ->
     status = payload.get("status") if action == "status" else ""
     if not isinstance(status, str) or status not in ("", *NOTE_STATUSES):
         return _error("invalid_status", 400)
+    defaults: dict[str, dict[str, Any]] | None = None
+    if action == "status" and isinstance(payload.get("defaults"), Mapping):
+        defaults = {}
+        for key, value in payload["defaults"].items():
+            if key not in raw or not isinstance(value, Mapping):
+                continue
+            ident = note_key_identity(key)
+            year = _int(value.get("year"))
+            defaults[key] = {
+                "type": "show" if ident["show"] else "movie",
+                "title": " ".join(str(value.get("title") or ident["title"] or "").split())[:300],
+                "year": year if year and 1870 <= year <= 2100 else None,
+                "tmdb": ident["tmdb"] or None,
+            }
     _, inst, store = _store(payload.get("provider_instance"), request)
     try:
-        batch, count = store.change_notes(raw, status=status, remove=action == "remove", origin="manual")
+        batch, count = store.change_notes(raw, status=status, remove=action == "remove", defaults=defaults, origin="manual")
     except TrackerUnreadable:
         return _unreadable()
     except KeyError as exc:
         return _error("not_found", 404, key=str(exc.args[0]))
-    return {"ok": True, "provider_instance": inst, "batch": batch, "count": count}
-
-
-@router.post("/titles/status", dependencies=_READY)
-def tracker_titles_status(request: Request, payload: dict[str, Any] = Body(...)) -> Any:
-    if _pair_scoped():
-        return _error("pair_scoped", 409)
-    keys, status = payload.get("keys"), payload.get("status")
-    if not isinstance(keys, list) or not keys:
-        return _error("no_changes", 400)
-    if any(not isinstance(key, str) or not key or len(key) > 1024 for key in keys):
-        return _error("invalid_ids", 400)
-    if not isinstance(status, str) or status not in ("", *NOTE_STATUSES):
-        return _error("invalid_status", 400)
-    feature = payload.get("feature", "history")
-    shows = payload.get("view") == "shows"
-    if feature not in FEATURES or (shows and feature != "history"):
-        return _error("unknown_feature", 400)
-    _, inst, store = _store(payload.get("provider_instance"), request)
-    try:
-        with store.mutation(), store.session():
-            defaults: dict[str, dict[str, Any]] = {}
-            for key in dict.fromkeys(keys):
-                if shows:
-                    if not _NOTE_KEY.fullmatch(f"show:{key}"):
-                        return _error("invalid_note_key", 400)
-                    rows = store.related(**_show_identity(key), feature="history")
-                    item = rows[0][2] if rows else None
-                else:
-                    item = store.item(feature, key)
-                if not isinstance(item, Mapping):
-                    return _error("not_found", 404, key=key)
-                ident = _show_identity(key) if shows else _identity_of(item, key)
-                note_key = _title_key(ident)
-                defaults[note_key] = {"type": "show" if ident["show"] else "movie", "title": item.get("series_title") if item.get("type") in ("episode", "season") else item.get("title"),
-                                      "year": item.get("series_year") if item.get("type") in ("episode", "season") else item.get("year"), "tmdb": ident["tmdb"] or None}
-            batch, count = store.change_notes(defaults, status=status, defaults=defaults, origin="manual")
-    except TrackerUnreadable:
-        return _unreadable()
     return {"ok": True, "provider_instance": inst, "batch": batch, "count": count}
 
 
@@ -1987,22 +1616,6 @@ def _imdb_only_show_rows(cfg: Mapping[str, Any], store: TrackerStore, tmdb: str)
     if not imdb:
         return []
     return [(feature, key, data) for feature, key, data in store.title_show_rows(imdb) if not _text(_map(data.get("show_ids")).get("tmdb"))]
-
-
-def _same_show_rows(
-    cfg: Mapping[str, Any], store: TrackerStore, ident: Mapping[str, Any], head: dict[str, Any], seen: set[tuple[str, str]],
-) -> tuple[list[tuple[str, str, Any]], bool]:
-    if ident.get("tmdb"):
-        found = _imdb_only_show_rows(cfg, store, str(ident["tmdb"]))
-    else:
-        tmdb = _text(_map(head.get("art")).get("tmdb"))
-        title_key = f"title:{str(ident.get('title') or '').lower()}"
-        imdbs = store.title_show_imdbs([title_key]).get(title_key) or set()
-        if not tmdb or len(imdbs) != 1 or "" in imdbs:
-            return [], False
-        head["ids"] = {**head.get("ids", {}), "tmdb": tmdb}
-        found = store.related(show=True, tmdb=tmdb)
-    return [(name, key, data) for name, key, data in found if (name, key) not in seen], not ident.get("tmdb") and len(found) >= 5000
 
 
 def _season_counts(detail: Mapping[str, Any], *, specials: bool = False) -> list[tuple[int, int, str]]:
@@ -2057,37 +1670,6 @@ def tracker_show_progress(request: Request, provider_instance: str | None = Quer
     }
 
 
-@router.get("/seasons", dependencies=_READY)
-def tracker_seasons(request: Request, provider_instance: str | None = Query("default"), tmdb: str = Query("", max_length=20)) -> Any:
-    cfg, _, _ = _store(provider_instance, request)
-    if not _tmdb_key(cfg):
-        return _error("tmdb_key_missing", 400)
-    detail = _show_detail(cfg, tmdb.strip())
-    if detail is None:
-        return _error("not_found", 404)
-    return {"ok": True, "seasons": [{"season": s, "episodes": c, "name": n} for s, c, n in _season_counts(detail, specials=True)]}
-
-
-@router.get("/stats", dependencies=_READY)
-@background_view
-def tracker_stats(request: Request, provider_instance: str | None = Query("default")) -> Any:
-    _, inst, store = _store(provider_instance, request)
-    now = datetime.now(timezone.utc)
-    try:
-        out = store.history_stats(now)
-    except TrackerUnreadable:
-        return _unreadable()
-    days = set(out.pop("days"))
-    day = now.date()
-    if day.isoformat() not in days:
-        day -= timedelta(days=1)
-    streak = 0
-    while day.isoformat() in days:
-        streak += 1
-        day -= timedelta(days=1)
-    return {"ok": True, "provider_instance": inst, **out, "streak": streak}
-
-
 def _new_item(feature: str, raw: Mapping[str, Any]) -> dict[str, Any]:
     typ = str(raw.get("type") or "").lower()
     if typ not in ("movie", "show", "episode", "season"):
@@ -2138,63 +1720,6 @@ def _new_key(feature: str, item: Mapping[str, Any], event_mode: bool) -> str:
         return canonical_key(item)
     base = canonical_key(id_minimal(item))
     return f"{base}@{history_epoch_from_item(item)}" if event_mode else base
-
-
-@router.post("/add", dependencies=_READY)
-def tracker_add(request: Request, payload: dict[str, Any] = Body(...)) -> Any:
-    feature = str(payload.get("feature") or "")
-    blocked = _write_guard(feature)
-    if blocked is not None:
-        return blocked
-    if feature not in _ADD_FEATURES:
-        return _error("unknown_feature", 400)
-    listed = payload.get("items")
-    raw_items: list[Any] = listed if isinstance(listed, list) else [payload.get("item")]
-    rows = [raw for raw in raw_items if isinstance(raw, Mapping)]
-    if not rows or len(rows) != len(raw_items) or len(rows) > _MAX_ADD:
-        return _error("too_many" if len(rows) > _MAX_ADD else "no_changes", 400)
-    try:
-        items = [_new_item(feature, raw) for raw in rows]
-    except ValueError as exc:
-        return _error(str(exc), 400)
-    unlist = str(payload.get("remove_from_watchlist") or "")
-    rewatch = feature == "history" and payload.get("rewatch") is True
-    _, inst, store = _store(payload.get("provider_instance"), request)
-    try:
-        event_mode = feature == "history" and (rewatch or store.history_event_mode())
-        changes: list[tuple[str, str | None, str | None, Mapping[str, Any] | None]] = []
-        keys: list[str] = []
-        for item in items:
-            key = _new_key(feature, item, event_mode)
-            if not key or key.startswith("unknown:") or key in keys:
-                continue
-            current = store.item(feature, key)
-            if rewatch:
-                base = store.item(feature, key.split("@", 1)[0])
-                if isinstance(current, Mapping) or isinstance(base, Mapping) and history_epoch_from_item(base) == history_epoch_from_item(item):
-                    return _error("duplicate_watch_times", 409)
-            if isinstance(current, Mapping):
-                if feature == "history" and str(item["watched_at"]) > str(current.get("watched_at") or ""):
-                    changes.append((feature, key, key, {**current, "watched_at": item["watched_at"]}))
-                elif feature == "ratings" and current.get("rating") != item["rating"]:
-                    changes.append((feature, key, key, {**current, "rating": item["rating"], "rated_at": item["rated_at"]}))
-                else:
-                    continue
-            else:
-                changes.append((feature, None, key, item))
-            keys.append(key)
-        if unlist and isinstance(store.item("watchlist", unlist), Mapping):
-            changes.append(("watchlist", unlist, None, None))
-        if not changes:
-            return _error("already_there", 409)
-        batch = store.apply(changes, action="add")
-    except TrackerUnreadable:
-        return _unreadable()
-    except KeyError:
-        return _error("not_found", 404)
-    except TrackerConflict as exc:
-        return _error(exc.code, 409, key=exc.key)
-    return {"ok": True, "provider_instance": inst, "batch": batch, "count": len(keys), "key": keys[0] if keys else None}
 
 
 @router.get("/watch-editor", dependencies=_READY)

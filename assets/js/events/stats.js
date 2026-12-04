@@ -39,8 +39,8 @@ const fmtDelta = (d) => {
 };
 const tLabel = (epoch, bucket) => {
   const d = new Date(Number(epoch) * 1000);
-  if (bucket < 86400) return d.toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" });
-  return d.toLocaleDateString(LOC(), { month: "short", day: "numeric" });
+  const options = bucket < 86400 ? { hour: "2-digit", minute: "2-digit" } : { month: "short", day: "numeric" };
+  return window.CW?.ProfileDateTime?.format?.(d, options) ?? d.toLocaleString(LOC(), options);
 };
 
 let TIP;

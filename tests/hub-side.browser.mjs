@@ -135,7 +135,7 @@ for (const theme of ["original", "flat-dark", "flat-light"]) test(`${theme}: the
 test("the account list filters on an account and on what is missing there", async t => {
   const {page, panel, side, last, request} = await fixture(t);
   const filtered = request("/api/profile/history");
-  await side.getByRole("button", {name:"64 missing"}).click();
+  await side.getByRole("button", {name:/^Missing on SIMKL/}).click();
   await filtered;
   assert.equal(last("/api/profile/history").missing, "SIMKL:default");
   assert.equal(await page.locator("#profile-history-coverage").inputValue(), "missing:SIMKL:default");
@@ -501,10 +501,10 @@ test("every tab has the same small card menu and each choice opens Quick add on 
     return lastCall(page);
   };
   const expected = {
-    history:["View media details", "Log a rewatch", "Rate", "Add to watchlist", "Add to missing accounts", "Where does this come from?", "Remove watches"],
-    ratings:["View media details", "Rate", "Add watch", "Add to watchlist", "Add to missing accounts", "Remove rating"],
-    watchlist:["View media details", "Add watch", "Rate", "Add to missing accounts", "Where does this come from?", "Remove from watchlist"],
-    collection:["View media details", "Add watch", "Rate", "Add to watchlist", "Add to my shelf", "Add to other accounts", "Where does this come from?", "Remove from collection"],
+    history:["View media details", "Log a rewatch", "Rate", "Add to watchlist", "Add to missing accounts", "Where does this come from?", "Fix match", "Remove watches"],
+    ratings:["View media details", "Rate", "Add watch", "Add to watchlist", "Add to missing accounts", "Fix match", "Remove rating"],
+    watchlist:["View media details", "Add watch", "Rate", "Add to missing accounts", "Where does this come from?", "Fix match", "Remove from watchlist"],
+    collection:["View media details", "Add watch", "Rate", "Add to watchlist", "Add to my shelf", "Add to other accounts", "Where does this come from?", "Fix match", "Remove from collection"],
   };
   for (const [tab, labels] of Object.entries(expected)) {
     await page.locator(`[data-profile-tab="${tab}"]`).click();
@@ -569,7 +569,7 @@ test("the accounts show counts without bars and Progress only lists accounts wit
   const rows = async () => (await side.locator(".cw-side-account").allInnerTexts()).map(text => text.split("\n").map(part => part.trim()).filter(Boolean));
   await side.getByText("Accounts", {exact:true}).waitFor();
   assert.equal(await side.locator(".cw-side-account .cw-side-track").count(), 0);
-  assert.equal(await side.locator(".cw-side-done").count(), 1);
+  assert.deepEqual(await side.locator('.cw-side-attention [data-side-filter="missing"] .cw-side-card-name').allInnerTexts(), ["Missing on Plex", "Missing on SIMKL"]);
   assert.deepEqual((await rows()).map(row => row.slice(0, 2)), [["Plex", "1,200"], ["SIMKL", "1,702"], ["Trakt", "1,766"]]);
   await page.locator('[data-profile-tab="playback"]').click();
   await side.getByText("Almost done").waitFor();

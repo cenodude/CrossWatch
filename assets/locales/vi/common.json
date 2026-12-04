@@ -159,9 +159,7 @@
     },
     "paging": {
       "previous": "Trang trước",
-      "next": "Trang sau",
-      "previousShort": "Trước",
-      "nextShort": "Sau"
+      "next": "Trang sau"
     },
     "touchHelp": {
       "information": "Thông tin",

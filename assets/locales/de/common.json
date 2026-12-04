@@ -159,9 +159,7 @@
     },
     "paging": {
       "previous": "Vorherige Seite",
-      "next": "Nächste Seite",
-      "previousShort": "Zurück",
-      "nextShort": "Weiter"
+      "next": "Nächste Seite"
     },
     "touchHelp": {
       "information": "Information",

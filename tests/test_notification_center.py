@@ -73,7 +73,7 @@ def test_metadata_check_progress_attention_and_stops():
     assert center.tracker_items({"job": {**job, "done": 900}})[0]["revision"] == first["revision"]
     [attention] = center.tracker_items({"job": {"id": "c2", "instance": "CW-P01", "label": "Desk", "state": "completed", "attention": 12}})
     assert "needs attention (Desk)" in attention["title"] and "12 records need attention" in attention["detail"]
-    assert attention["href"] == "/#tracker?attention=1"
+    assert attention["href"] == "/hub#history?tracker=CW-P01&tool=cleanup"
     assert "Every record matches TMDB" in center.tracker_items({"job": {"id": "c3", "state": "completed", "attention": 0}})[0]["detail"]
     assert "rejected the API key" in center.tracker_items({"job": {"id": "c4", "state": "failed", "error": "tmdb_key_invalid"}})[0]["detail"]
     assert "restarted" in center.tracker_items({"job": {"id": "c4", "state": "interrupted"}})[0]["detail"]
@@ -142,7 +142,7 @@ def test_sync_reviews_and_ready_reviews():
     assert item["href"] == "/#interactive_sync?session=s%201"
     month = center.review_item({"kind": "month", "instance": "default", "period": "2026-10", "label": "Tracker", "ready_revision": "5"})
     assert month["title"] == "Your October review is ready" and month["detail"] == "Tracker · 2026"
-    assert month["href"] == "#tracker?instance=default&month=2026-10"
+    assert month["href"] == "/hub#overview?tracker=default&month=2026-10"
     assert json.loads(month["id"]) == ["default", "2026-10"]
     wrapped = center.review_item({"kind": "wrapped", "instance": "CW-P01", "period": "2026", "label": "Desk"})
     assert wrapped["title"] == "Your 2026 CrossWatch Wrapped is ready" and wrapped["href"].endswith("&year=2026")

@@ -591,4 +591,6 @@ def test_a_corrupt_sidecar_is_logged_and_kept_in_the_backup(tmp_path, caplog):
 def test_type_counts_count_anime_as_shows(tmp_path):
     store = TrackerStore(tmp_path)
     store.write_state("watchlist", {"tmdb:1": ITEM, "tmdb:2": {"type": "anime", "ids": {"tmdb": "2"}}, "tmdb:3": {"type": "show", "ids": {"tmdb": "3"}}})
-    assert store.type_counts(0)["watchlist"] == {"movie": 1, "show": 2}
+    assert store.type_counts(0)["watchlist"] == {"movie": 1, "show": 2, "anime": 1, "series": 1}
+    assert [row["ids"]["tmdb"] for _, row in store.query("watchlist", media="anime")[1]] == ["2"]
+    assert [row["ids"]["tmdb"] for _, row in store.query("watchlist", media="series")[1]] == ["3"]

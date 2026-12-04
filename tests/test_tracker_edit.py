@@ -94,8 +94,6 @@ def test_edit_episode_status_updates_show_and_detail_records(client, base):
     store = TrackerStore(base)
     assert store.note("show:tmdb:95396")["status"] == "on_hold"
     assert store.item("history", "tmdb:95396#s01e02") == EPISODE
-    detail = client.get("/api/tracker/title", params={"key": "tmdb:95396#s01e02"}).json()
-    assert detail["plays"][0]["status"] == "on_hold"
     store.undo(response.json()["batch"])
     assert store.note("show:tmdb:95396") is None
 
@@ -403,15 +401,6 @@ def test_tracker_writes_need_write_access_for_managed_users():
         assert not _non_admin_permission_allowed({"permissions": {"write": False}}, path, method)
 
 
-def test_tracker_page_wires_edit_delete_and_undo():
-    from pathlib import Path
-
-    js = (Path(__file__).resolve().parents[1] / "assets" / "js" / "tracker.js").read_text("utf-8")
-    for endpoint in ("/api/tracker/edit", "/api/tracker/delete", "/api/tracker/undo", "/api/tracker/changes", "/api/tracker/replace", "/api/editor/mapping"):
-        assert endpoint in js
-    assert '"cw-ia-sheet-wrap cw-page-item-actions trk-sheet-wrap"' in js
-
-
 def test_undo_notices_sync_changing_the_show_fields(base):
     store = TrackerStore(base)
     batch = store.change_items("history", [("tmdb:95396#s01e02", "tmdb:95396#s01e02", {**EPISODE, "series_title": "Edited"})], action="edit")
@@ -654,10 +643,3 @@ def test_half_star_rating_edit_roundtrip(client, base, rating):
     response = client.post("/api/tracker/edit", json={"feature": "ratings", "key": "tmdb:949", "changes": {"rating": rating}})
     assert response.status_code == 200, response.text
     assert _items(base, "ratings")["tmdb:949"]["rating"] == rating
-
-
-@pytest.mark.parametrize("rating", [0.5, 4.5, 9.5, 10])
-def test_half_star_rating_add_roundtrip(client, base, rating):
-    response = client.post("/api/tracker/add", json={"feature": "ratings", "item": {"type": "movie", "title": "New movie", "ids": {"tmdb": "12345"}, "rating": rating}})
-    assert response.status_code == 200, response.text
-    assert _items(base, "ratings")["tmdb:12345"]["rating"] == rating

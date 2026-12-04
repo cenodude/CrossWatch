@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 110" preserveAspectRatio="none">
+  <defs>
+    <filter id="soft" x="-60%" y="-200%" width="220%" height="500%"><feGaussianBlur stdDeviation="34 14"/></filter>
+    <filter id="edge" x="-20%" y="-100%" width="140%" height="300%"><feGaussianBlur stdDeviation="6 3"/></filter>
+    <linearGradient id="fill" x1="330" x2="760" y1="0" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".35" stop-color="#fff" stop-opacity=".2"/>
+      <stop offset=".75" stop-color="#fff" stop-opacity=".34"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".12"/>
+    </linearGradient>
+    <linearGradient id="line" x1="330" x2="760" y1="0" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".3" stop-color="#fff" stop-opacity=".5"/>
+      <stop offset=".7" stop-color="#fff" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".35"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="600" cy="80" rx="150" ry="26" fill="#fff" fill-opacity=".28" filter="url(#soft)"/>
+  <ellipse cx="700" cy="26" rx="90" ry="18" fill="#fff" fill-opacity=".22" filter="url(#soft)"/>
+  <path d="M330 104C410 102 470 62 540 62C610 62 640 96 690 92C725 89 745 46 760 20V110H330Z" fill="url(#fill)"/>
+  <path d="M330 104C410 102 470 62 540 62C610 62 640 96 690 92C725 89 745 46 760 20" fill="none" stroke="url(#line)" stroke-width="5" filter="url(#edge)"/>
+  <path d="M330 104C410 102 470 62 540 62C610 62 640 96 690 92C725 89 745 46 760 20" fill="none" stroke="url(#line)" stroke-width="1.4" vector-effect="non-scaling-stroke"/>
+</svg>

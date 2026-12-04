@@ -55,7 +55,7 @@
     const all = Array.isArray(data.options) ? data.options : [];
     const shown = rows.slice(0, state.shown);
     const grid = shown.map((row) => optionHtml(data, row, all.indexOf(row))).join("");
-    const more = rows.length > shown.length ? `<button type="button" class="cw-mm-btn cw-mm-art-more" data-art-more>Show more (${rows.length - shown.length})</button>` : "";
+    const more = rows.length > shown.length ? `<button type="button" class="cw-btn cw-mm-art-more" data-art-more>Show more (${rows.length - shown.length})</button>` : "";
     return `${notes}${missing}<div class="cw-mm-art-grid" data-kind="${esc(state.kind)}">${grid}</div>${more}`;
   }
 
@@ -191,18 +191,19 @@
     const node = document.createElement("div");
     node.className = "cw-mm-art";
     node.innerHTML = `<section class="cw-mm-art-panel" role="dialog" aria-modal="true" aria-labelledby="cw-mm-art-title" tabindex="-1">
-        <header class="cw-mm-art-head">
-          <div><h3 id="cw-mm-art-title">${TH("library.artwork.change")}</h3><p>${esc(state.title)}</p></div>
-          <button type="button" class="cw-mm-art-close" data-art-close aria-label="${TH("library.artwork.close")}">${icon("close")}</button>
+        <header class="cw-tool-head">
+          <span class="cw-tool-icon">${icon("imagesmode")}</span>
+          <span class="cw-tool-titles"><h2 id="cw-mm-art-title">${TH("library.artwork.change")}</h2><p>${esc(state.title)}</p></span>
+          <button type="button" class="cw-tool-close" data-art-close aria-label="${TH("library.artwork.close")}" title="${TH("library.artwork.close")}">${icon("close")}</button>
         </header>
         <div class="cw-mm-art-bar">
           <div class="cw-mm-art-kinds" role="tablist">${KINDS.map(([kind, label]) => `<button type="button" class="cw-mm-art-pill" role="tab" data-art-kind="${kind}"${kind === "disc" ? " hidden" : ""}>${label}</button>`).join("")}</div>
           <div class="cw-mm-art-sources" hidden>${[["all", T("library.artwork.all")], ["tmdb", "TMDb"], ["fanart", "fanart.tv"]].map(([source, label]) => `<button type="button" class="cw-mm-art-pill" data-art-source="${source}">${label}</button>`).join("")}</div>
         </div>
         <div class="cw-mm-art-body"></div>
-        <footer class="cw-mm-art-foot">
-          <small>${TH("library.artwork.everywhere")}</small>
-          <button type="button" class="cw-mm-btn" data-art-reset>${icon("restart_alt")}${TH("library.artwork.useAuto")}</button>
+        <footer class="cw-tool-foot">
+          <small class="cw-tool-foot-start cw-tool-foot-note">${TH("library.artwork.everywhere")}</small>
+          <div class="cw-tool-foot-end"><button type="button" class="cw-btn" data-art-reset>${icon("restart_alt")}${TH("library.artwork.useAuto")}</button></div>
         </footer>
       </section>`;
     node.addEventListener("click", onClick);

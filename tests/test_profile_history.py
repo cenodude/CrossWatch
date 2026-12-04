@@ -94,7 +94,7 @@ def test_synced_history_reports_where_each_play_lives() -> None:
     kusama = payload["items"][2]
     assert kusama["present"] == [{"provider": "TRAKT", "instance": "default"}]
     assert {ref["provider"] for ref in kusama["missing"]} == {"PLEX", "SIMKL"}
-    assert payload["counts"] == {"all": 3, "movie": 2, "episode": 1}
+    assert payload["counts"] == {"all": 3, "movie": 2, "episode": 1, "show": 1}
     assert payload["stats"] == {"plays": 3, "movies": 2, "episodes": 1, "endpoints": 3, "watches": 3, "full": 1, "partial": 2}
     assert payload["providers"] == [
         {"provider": "plex", "count": 1},
@@ -568,3 +568,36 @@ def test_ratings_endpoint_returns_every_result_for_selection(monkeypatch: pytest
     assert len(wanted) < every["total"]
 
     assert "selection" not in client.get("/api/profile/ratings").json()
+
+
+def _episode(show: dict[str, Any], season: int, number: int, watched_at: str, title: str = "Ted Lasso") -> dict[str, Any]:
+    return {"type": "episode", "title": title, "series_title": title, "season": season, "episode": number, "show_ids": show, "watched_at": watched_at}
+
+
+def test_synced_history_shows_one_row_per_show() -> None:
+    state = {"providers": {
+        "TRAKT": _history({
+            "tvdb:383203:1:1@1": _episode({"tmdb": 97546, "tvdb": 383203}, 1, 1, "2026-09-01T10:00:00Z"),
+            "tvdb:383203:1:2@1": _episode({"tmdb": 97546}, 1, 2, "2026-09-05T10:00:00Z"),
+            "tmdb:10@1": TURNING_POINT,
+        }),
+        "SIMKL": _history({
+            "tvdb:383203:1:3@1": _episode({"tvdb": 383203}, 1, 3, "2026-09-07T10:00:00Z"),
+            "tmdb:1399:1:1@1": _episode({"tmdb": 1399}, 1, 1, "2026-08-01T10:00:00Z", "Game of Thrones"),
+        }),
+    }}
+    index = profile_history.build_history_index("synced", state=state, tracker_items={})
+    payload = profile_history.build_history_payload(index, media_type="show", resolve_art=False, include_keys=True)
+
+    assert payload["counts"]["show"] == 2
+    assert payload["total"] == 2
+    lasso, thrones = payload["items"]
+    assert (lasso["title"], lasso["type"], lasso["episodes_watched"]) == ("Ted Lasso", "show", 3)
+    assert (lasso["last_season"], lasso["last_episode"]) == (1, 3)
+    assert lasso["ids"]["tvdb"] == 383203 and "season" not in lasso and "episode" not in lasso
+    assert {ref["provider"] for ref in lasso["present"]} == {"TRAKT", "SIMKL"}
+    assert thrones["episodes_watched"] == 1
+    assert payload["selection"] == [] and payload["selection_truncated"] is False
+    assert profile_history.build_history_payload(index, media_type="episode", resolve_art=False)["total"] == 4
+    assert [item["title"] for item in profile_history.build_history_payload(index, media_type="show", sort="title", resolve_art=False)["items"]] == ["Game of Thrones", "Ted Lasso"]
+    assert profile_history.build_history_payload(index, media_type="show", search="thrones", resolve_art=False)["total"] == 1

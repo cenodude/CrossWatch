@@ -35,7 +35,7 @@ async function fixture(t, theme = 'flat-dark', restricted = false, saved = null,
     if (path.startsWith('/api/')) return route.fulfill({json:{}});
     const attrs = theme === 'original' ? 'class="cw-theme-original"' : `data-cw-theme="${theme}" class="cw-theme-${theme === 'flat-light' ? 'light' : 'dark'}"`;
     return route.fulfill({contentType:'text/html',body:`<!doctype html><html ${attrs} data-tab="main" data-cw-role="${restricted || managedWrite ? 'user' : 'admin'}"><head><meta name="viewport" content="width=device-width,initial-scale=1">${[...styles,theme==='original'?'themes/original-coverage':'themes/flat'].map(path=>`<link rel="stylesheet" href="/assets/${path}.css">`).join('')}</head><body>
-      <header><nav class="tabs"><button id="tab-main" class="tab">Home</button>${restricted?'':'<button id="tab-tracker" class="tab">Tracker</button><button id="tab-snapshots" class="tab">Captures</button><button id="tab-playlists" class="tab">Playlists</button><button id="tab-editor" class="tab">Editor</button><div class="cw-tabmenu" id="tab-settings-menu"><button id="tab-settings" class="tab" aria-haspopup="menu" aria-expanded="false" onclick="document.getElementById(&quot;cw-settings-menu&quot;).classList.toggle(&quot;hidden&quot;)">Settings</button><div id="cw-settings-menu" class="cw-menu hidden"><button class="cw-menu-item" data-settings-pane="providers">Connections</button><button class="cw-menu-item" data-settings-pane="sync">Sync pairs</button><button class="cw-menu-item" data-settings-pane="scrobbler">Scrobbler</button><button class="cw-menu-item" data-settings-pane="app">UI and Security</button></div></div>'}<div class="cw-tabmenu" id="tab-about-menu"><button id="tab-about" class="tab">About</button></div>${profileAvailable ? '<a id="tab-profile" class="tab" href="/hub">Profile</a>' : ''}</nav></header>
+      <header><nav class="tabs"><button id="tab-main" class="tab">Home</button>${restricted?'':'<button id="tab-snapshots" class="tab">Captures</button><button id="tab-playlists" class="tab">Playlists</button><button id="tab-editor" class="tab">Editor</button><div class="cw-tabmenu" id="tab-settings-menu"><button id="tab-settings" class="tab" aria-haspopup="menu" aria-expanded="false" onclick="document.getElementById(&quot;cw-settings-menu&quot;).classList.toggle(&quot;hidden&quot;)">Settings</button><div id="cw-settings-menu" class="cw-menu hidden"><button class="cw-menu-item" data-settings-pane="providers">Connections</button><button class="cw-menu-item" data-settings-pane="sync">Sync pairs</button><button class="cw-menu-item" data-settings-pane="scrobbler">Scrobbler</button><button class="cw-menu-item" data-settings-pane="app">UI and Security</button></div></div>'}<div class="cw-tabmenu" id="tab-about-menu"><button id="tab-about" class="tab">About</button></div>${profileAvailable ? '<a id="tab-profile" class="tab" href="/hub">Profile</a>' : ''}</nav></header>
       <main id="layout"><section id="dashboard-widgets-card"></section><h1>Home</h1></main>
       <script>window.auth={isManaged:${restricted},permissions:{write:${!restricted}},preferences:{}};window._cfgCache={tmdb_configured:true,ui:{}};window.CW={AuthState:{read:()=>auth}};window.openManualWatchedModal=()=>{window.quickAddOpened=true};window.addEventListener('hashchange',()=>{document.documentElement.dataset.tab=location.hash.slice(1).split('/')[0]||'main';document.dispatchEvent(new Event('tab-changed'));});</script>
       <script src="/assets/helpers/mobile-experience.js"></script><script src="/assets/helpers/account-menu.js"></script><script src="/assets/helpers/mobile-settings.js"></script><script src="/assets/helpers/playing-card.js"></script><script src="/assets/js/playingcard.js"></script>
@@ -128,10 +128,10 @@ test('mobile push waits for its status and keeps changes busy until completion',
   assert.equal(await push.isChecked(),false);
 });
 
-test('Quick add is available on Home and stays hidden in Tracker and Media Hub',async t=>{
+test('Quick add is available on Home and stays hidden in Captures and Media Hub',async t=>{
   const {page}=await fixture(t);
   await page.locator('#cw-quick-add .cw-qa-fab').waitFor();
-  for(const tab of ['tracker','profile','main']) {
+  for(const tab of ['snapshots','profile','main']) {
     await page.evaluate(tab=>{
       document.documentElement.dataset.tab=tab;
       document.dispatchEvent(new Event('tab-changed'));
@@ -166,11 +166,11 @@ async function swipe(page, from = {x:290,y:300}, to = {x:90,y:300}, steps = 8, i
 }
 
 test('mobile swipes claim the first horizontal move and allow slower gestures', async t => {
-  const {page} = await fixture(t);
+  const {page} = await fixture(t, 'flat-dark', false, '["snapshots","profile/overview"]');
   await swipeSurface(page);
   await page.evaluate(() => { document.body.style.minHeight = '2400px'; });
   await swipe(page, {x:294,y:300}, {x:90,y:306}, 12);
-  await page.waitForURL('**/#tracker');
+  await page.waitForURL('**/#snapshots');
   const started = Date.now();
   await swipe(page, {x:90,y:300}, {x:294,y:306}, 40, 25);
   assert.ok(Date.now() - started > 900);
@@ -179,13 +179,13 @@ test('mobile swipes claim the first horizontal move and allow slower gestures', 
 });
 
 test('mobile swipes follow visible shortcuts and wrap in both directions without opening cards', async t => {
-  const {page} = await fixture(t);
+  const {page} = await fixture(t, 'flat-dark', false, '["snapshots","profile/overview"]');
   await swipeSurface(page);
   await page.locator('#swipe-card').tap();
   await page.waitForFunction(() => window.swipeCardClicks === 1);
   await page.evaluate(() => { window.swipeCardClicks = 0; });
   await swipe(page);
-  await page.waitForURL('**/#tracker');
+  await page.waitForURL('**/#snapshots');
   assert.equal(await page.evaluate(() => window.swipeCardClicks || 0), 0);
   await swipe(page);
   await page.waitForURL(url => url.pathname === '/hub');
@@ -200,7 +200,7 @@ test('mobile swipes follow visible shortcuts and wrap in both directions without
   await page.locator('#cw-mobile-bottom-nav').waitFor();
   await swipeSurface(page);
   await swipe(page, {x:90,y:300}, {x:290,y:300});
-  await page.waitForURL('**/#tracker');
+  await page.waitForURL('**/#snapshots');
   await page.locator('#cw-mobile-bottom-nav').waitFor();
   await swipeSurface(page);
   await swipe(page, {x:90,y:300}, {x:290,y:300});
@@ -208,7 +208,7 @@ test('mobile swipes follow visible shortcuts and wrap in both directions without
   await page.locator('#swipe-card').tap();
   await page.waitForFunction(() => window.swipeCardClicks === 1);
   await swipe(page);
-  await page.waitForURL('**/#tracker');
+  await page.waitForURL('**/#snapshots');
   assert.equal(await page.evaluate(() => window.swipeCardClicks || 0), 1);
 });
 
@@ -270,41 +270,46 @@ test('mobile swipes pick up shortcut changes and leave gestures to interactive c
   assert.equal(new URL(page.url()).hash, '#snapshots');
 });
 
-test('default mobile bar has two replaceable shortcuts and destination icons', async t => {
+test('default mobile bar has Main and Hub with an optional second shortcut', async t => {
   const {page} = await fixture(t);
   const routes = () => page.locator('#cw-mobile-bottom-nav a[data-mobile-route]').evaluateAll(nodes=>nodes.map(node=>node.dataset.mobileRoute));
-  assert.deepEqual(await routes(), ['main','tracker','profile/overview']);
-  assert.equal(await page.locator('#cw-mobile-bottom-nav > *').count(), 5);
+  assert.deepEqual(await routes(), ['main','profile/overview']);
+  assert.equal(await page.locator('#cw-mobile-bottom-nav > *').count(), 4);
   await openSettings(page);
-  assert.equal(await page.locator('#cw-mobile-shortcut-0').inputValue(), 'tracker');
-  assert.equal(await page.locator('#cw-mobile-shortcut-1').inputValue(), 'profile/overview');
-  for (const [route, icon] of Object.entries({main:'home',tracker:'inventory_2',snapshots:'photo_library',playlists:'queue_music',editor:'edit_note'})) {
+  assert.equal(await page.locator('#cw-mobile-shortcut-0').inputValue(), 'profile/overview');
+  assert.equal(await page.locator('#cw-mobile-shortcut-1').inputValue(), '');
+  assert.equal(await page.locator('#cw-mobile-shortcut-0 option[value=""]').count(), 0);
+  for (const [route, icon] of Object.entries({main:'home',snapshots:'photo_library',playlists:'queue_music',editor:'edit_note'})) {
     assert.equal(await page.locator(`#tab-${route} .cw-mobile-destination-icon`).textContent(), icon);
   }
-  await page.locator('#cw-mobile-shortcut-0').selectOption('snapshots');
+  await page.locator('#cw-mobile-shortcut-0').selectOption('playlists');
   await page.locator('#cw-mobile-shortcut-1').selectOption('editor');
-  assert.deepEqual(await routes(), ['main','snapshots','editor']);
+  assert.deepEqual(await routes(), ['main','playlists','editor']);
   await backToMenu(page);
-  assert.equal(await page.locator('#tab-tracker').isVisible(), true);
+  assert.equal(await page.locator('#tab-snapshots').isVisible(), true);
   assert.equal(await page.locator('#cw-mobile-navigation #tab-profile').isVisible(), true);
   await openSettings(page);
-  await page.locator('#cw-mobile-shortcut-1').selectOption('tracker');
-  assert.equal(await page.locator('#tab-tracker').isVisible(), false);
+  await page.locator('#cw-mobile-shortcut-1').selectOption('snapshots');
+  assert.equal(await page.locator('#tab-snapshots').isVisible(), false);
+  await page.locator('#cw-mobile-shortcut-1').selectOption('');
+  assert.deepEqual(await routes(), ['main','playlists']);
+  assert.equal(await page.locator('#cw-mobile-bottom-nav > *').count(), 4);
+  await page.locator('#cw-mobile-shortcut-1').selectOption('snapshots');
   await page.reload();
-  assert.deepEqual(await routes(), ['main','snapshots','tracker']);
-  await page.locator('#cw-mobile-bottom-nav [data-mobile-route="tracker"]').click();
-  await page.waitForURL('**/#tracker');
-  await page.waitForFunction(()=>document.querySelector('#cw-mobile-bottom-nav [data-mobile-route="tracker"]').getAttribute('aria-current')==='page');
+  assert.deepEqual(await routes(), ['main','playlists','snapshots']);
+  await page.locator('#cw-mobile-bottom-nav [data-mobile-route="snapshots"]').click();
+  await page.waitForURL('**/#snapshots');
+  await page.waitForFunction(()=>document.querySelector('#cw-mobile-bottom-nav [data-mobile-route="snapshots"]').getAttribute('aria-current')==='page');
 });
 
 for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: More menu has quiet surfaces, readable labels and keyboard focus`, async t => {
-  const {page} = await fixture(t,theme,false,'["tracker","settings/sync"]');
+  const {page} = await fixture(t,theme,false,'["snapshots","settings/sync"]');
   await page.locator('#cw-mobile-more').click();
   const menu = page.locator('#cw-mobile-navigation');
   const tile = menu.locator('#tab-profile');
   for (const width of [320,390,760]) {
     await page.setViewportSize({width,height:844});
-    assert.equal(await menu.locator('#tab-tracker').isVisible(),false);
+    assert.equal(await menu.locator('#tab-snapshots').isVisible(),false);
     assert.equal(await menu.locator('#tab-about').isVisible(),false);
     const style = await tile.evaluate(node=>{
       const s=getComputedStyle(node);
@@ -330,7 +335,7 @@ for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: More 
     await tile.evaluate(node=>node.blur());
     await mkdir('.tmp/mobile-preferences',{recursive:true});
     const bounds=await menu.boundingBox();
-    await page.screenshot({path:`.tmp/mobile-preferences/${theme}-tracker-more-${width}.png`,clip:{x:0,y:bounds.y,width,height:844-bounds.y}});
+    await page.screenshot({path:`.tmp/mobile-preferences/${theme}-captures-more-${width}.png`,clip:{x:0,y:bounds.y,width,height:844-bounds.y}});
   }
   await tile.click();
   await page.waitForURL(url => url.pathname === '/hub');
@@ -344,18 +349,18 @@ for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: More 
 });
 
 for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: shortcuts persist and mobile playing-card visibility stays separate`, async t => {
-  const {page,empty} = await fixture(t,theme,false,'["settings/providers","tracker"]');
+  const {page,empty} = await fixture(t,theme,false,'["settings/providers","snapshots"]');
   const routes = () => page.locator('#cw-mobile-bottom-nav a[data-mobile-route]').evaluateAll(nodes=>nodes.map(node=>node.dataset.mobileRoute));
-  assert.deepEqual(await routes(),['main','settings/providers','tracker']);
+  assert.deepEqual(await routes(),['main','settings/providers','snapshots']);
   await page.waitForFunction(()=>document.querySelector('#playing-detail').classList.contains('show'));
   await openSettings(page);
   assert.equal(await page.locator('#tab-main').isVisible(),false);
-  assert.equal(await page.locator('#tab-tracker').isVisible(),false);
+  assert.equal(await page.locator('#tab-snapshots').isVisible(),false);
   await backToMenu(page);
   assert.equal(await page.locator('#cw-mobile-navigation [data-mobile-route="settings/scrobbler"]').isVisible(),true);
   await openSettings(page);
   await page.locator('#cw-mobile-shortcut-0').selectOption('settings/scrobbler');
-  assert.deepEqual(await routes(),['main','settings/scrobbler','tracker']);
+  assert.deepEqual(await routes(),['main','settings/scrobbler','snapshots']);
   assert.equal(await page.locator('#cw-mobile-shortcut-1 option[value="settings/scrobbler"]').isDisabled(),true);
   await closeMenu(page);
   assert.equal(await page.locator('#cw-mobile-more').evaluate(node=>node===document.activeElement),true);
@@ -372,14 +377,14 @@ for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: short
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   }
   await page.reload();
-  assert.deepEqual(await routes(),['main','settings/scrobbler','tracker']);
+  assert.deepEqual(await routes(),['main','settings/scrobbler','snapshots']);
   assert.equal(await page.locator('#playing-detail').evaluate(el=>el.classList.contains('show')),false);
   await page.setViewportSize({width:1200,height:900});
   await page.waitForFunction(()=>document.querySelector('#playing-detail').classList.contains('show'));
-  assert.equal(await page.locator('#tab-tracker').isVisible(),true);
+  assert.equal(await page.locator('#tab-snapshots').isVisible(),true);
   await page.setViewportSize({width:390,height:844});
   await page.waitForFunction(()=>!document.querySelector('#playing-detail').classList.contains('show'));
-  await page.locator('#cw-mobile-bottom-nav [data-mobile-route="tracker"]').click();
+  await page.locator('#cw-mobile-bottom-nav [data-mobile-route="snapshots"]').click();
   await page.locator('.cw-qa-fab').waitFor({state:'hidden'});
   await page.locator('#cw-mobile-bottom-nav [data-mobile-route="main"]').click();
   await page.locator('.cw-qa-fab').waitFor({state:'visible'});
@@ -401,16 +406,16 @@ for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: short
 test('restricted accounts discard inaccessible shortcuts and cannot quick add', async t => {
   const {page}=await fixture(t,'flat-dark',true,'["settings/providers","settings/scrobbler"]');
   assert.deepEqual(await page.locator('#cw-mobile-bottom-nav a[data-mobile-route]').evaluateAll(nodes=>nodes.map(node=>node.dataset.mobileRoute)),['main','profile/overview']);
-  await page.evaluate(()=>{document.documentElement.dataset.tab='tracker';document.dispatchEvent(new Event('tab-changed'));});
+  await page.evaluate(()=>{document.documentElement.dataset.tab='snapshots';document.dispatchEvent(new Event('tab-changed'));});
   assert.equal(await page.locator('.cw-qa-fab').isVisible(),false);
   await openSettings(page);
   assert.equal(await page.locator('.cw-mobile-shortcuts').count(),0);
-  assert.equal(await page.locator('#cw-mobile-navigation #tab-tracker').count(),0);
+  assert.equal(await page.locator('#cw-mobile-navigation #tab-snapshots').count(),0);
 });
 
 test('invalid saved shortcuts recover to defaults', async t => {
   const {page}=await fixture(t,'flat-dark',false,'{broken');
-  assert.deepEqual(await page.locator('#cw-mobile-bottom-nav a[data-mobile-route]').evaluateAll(nodes=>nodes.map(node=>node.dataset.mobileRoute)),['main','tracker','profile/overview']);
+  assert.deepEqual(await page.locator('#cw-mobile-bottom-nav a[data-mobile-route]').evaluateAll(nodes=>nodes.map(node=>node.dataset.mobileRoute)),['main','profile/overview']);
 });
 
 test('More excludes fixed and pinned destinations while keeping unpinned settings accessible', async t => {
@@ -430,13 +435,13 @@ test('More excludes fixed and pinned destinations while keeping unpinned setting
   await page.reload();
   await page.locator('#cw-mobile-more').click();
   for (const id of ['tab-main','tab-snapshots','tab-about-menu']) assert.equal(await page.locator(`#${id}`).isVisible(),false);
-  assert.equal(await page.locator('#tab-tracker').isVisible(),true);
+  assert.equal(await page.locator('#tab-playlists').isVisible(),true);
   await page.setViewportSize({width:1200,height:900});
-  for (const id of ['tab-main','tab-tracker','tab-snapshots','tab-about-menu']) assert.equal(await page.locator(`#${id}`).isVisible(),true);
+  for (const id of ['tab-main','tab-playlists','tab-snapshots','tab-about-menu']) assert.equal(await page.locator(`#${id}`).isVisible(),true);
 });
 
 for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: My Media Hub pins Overview without adding slots`, async t => {
-  const {page} = await fixture(t,theme,false,'["tracker","settings/sync"]');
+  const {page} = await fixture(t,theme,false,'["snapshots","settings/sync"]');
   const pinned = page.locator('#cw-mobile-bottom-nav [data-mobile-route="profile/overview"]');
   const extra = page.locator('#cw-mobile-navigation #tab-profile');
   await openSettings(page);
@@ -494,8 +499,8 @@ for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: My Me
 
 for (const [saved, expected] of [
   ['["playlists","editor"]', ['playlists','editor']],
-  ['["profile/overview","profile/overview"]', ['profile/overview','tracker']],
-  ['["missing",null,17,{},"profile/overview"]', ['profile/overview','tracker']],
+  ['["profile/overview","profile/overview"]', ['profile/overview']],
+  ['["missing",null,17,{},"profile/overview"]', ['profile/overview']],
 ]) test(`saved shortcuts retain valid choices and remove duplicates: ${saved}`, async t => {
   const {page} = await fixture(t,'flat-dark',false,saved);
   assert.deepEqual(await page.locator('#cw-mobile-bottom-nav a[data-mobile-route]').evaluateAll(nodes=>nodes.map(node=>node.dataset.mobileRoute)), ['main',...expected]);
@@ -505,14 +510,14 @@ test('My Media Hub is unavailable when the profile destination is absent', async
   const {page} = await fixture(t,'flat-dark',false,'["profile/overview","editor"]',{profileAvailable:false});
   await openSettings(page);
   assert.equal(await page.locator('option[value="profile/overview"], [data-mobile-route="profile/overview"]').count(), 0);
-  assert.deepEqual(await page.locator('#cw-mobile-bottom-nav a[data-mobile-route]').evaluateAll(nodes=>nodes.map(node=>node.dataset.mobileRoute)), ['main','editor','tracker']);
+  assert.deepEqual(await page.locator('#cw-mobile-bottom-nav a[data-mobile-route]').evaluateAll(nodes=>nodes.map(node=>node.dataset.mobileRoute)), ['main','editor']);
 });
 
 test('managed writers retain permitted shortcuts and routes from the media hub', async t => {
-  const {page} = await fixture(t,'flat-dark',false,'["settings/providers","profile/overview"]',{managedWrite:true});
+  const {page} = await fixture(t,'flat-dark',false,'["settings/providers","snapshots","profile/overview"]',{managedWrite:true});
   await page.locator('#cw-mobile-bottom-nav [data-mobile-route="profile/overview"]').click();
   await page.waitForURL(url => url.pathname === '/hub');
   await openSettings(page);
-  assert.deepEqual(await page.locator('#cw-mobile-shortcut-0 option').evaluateAll(nodes=>nodes.map(node=>node.value)), ['tracker','snapshots','playlists','editor','profile/overview']);
-  for (const route of ['main','tracker']) assert.equal(await page.locator(`#cw-mobile-bottom-nav [data-mobile-route="${route}"]`).getAttribute('href'), `/?main=1#${route}`);
+  assert.deepEqual(await page.locator('#cw-mobile-shortcut-0 option').evaluateAll(nodes=>nodes.map(node=>node.value)), ['snapshots','playlists','editor','profile/overview']);
+  for (const route of ['main','snapshots']) assert.equal(await page.locator(`#cw-mobile-bottom-nav [data-mobile-route="${route}"]`).getAttribute('href'), `/?main=1#${route}`);
 });

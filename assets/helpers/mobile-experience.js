@@ -301,19 +301,17 @@
     let route = location.hash.slice(1) || 'main';
     let top = window.scrollY;
     const key = name => `page-position.${document.documentElement.dataset.cwProfileId || 'default'}.${name}`;
-    const save = () => { if (mobile.matches && !route.startsWith('tracker')) remember(key(route), top); };
+    const save = () => { if (mobile.matches) remember(key(route), top); };
     window.addEventListener('scroll', () => { top = window.scrollY; }, {passive:true});
     window.addEventListener('pagehide', save);
     window.addEventListener('hashchange', () => {
       save();
       route = location.hash.slice(1) || 'main';
       top = 0;
-      if (!route.startsWith('tracker')) {
-        const wanted = route;
-        restoreScroll(recall(key(route)) || 0, () => route === wanted);
-      }
+      const wanted = route;
+      restoreScroll(recall(key(route)) || 0, () => route === wanted);
     });
-    window.addEventListener('load', () => { if (!route.startsWith('tracker')) restoreScroll(recall(key(route)) || 0); }, {once:true});
+    window.addEventListener('load', () => restoreScroll(recall(key(route)) || 0), {once:true});
   }
   CW.MobileUI = {layer, overlay, beforeNavigate, openDialog, sheet, sectionPicker, ask, prompt:promptAction, notice, confirm:confirmAction, remember, recall, restoreScroll, feedback, mobile:() => mobile.matches};
 })();

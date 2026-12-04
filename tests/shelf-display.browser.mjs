@@ -24,21 +24,18 @@ async function fixture(t,view,theme,entries=items) {
   const errors = [];
   page.on("pageerror",error => errors.push(error.message));
   t.after(() => assert.deepEqual(errors,[]));
-  const start = frontend.indexOf(view === "hub" ? "<!DOCTYPE html>" : "<!doctype html>");
+  const start = frontend.indexOf("<!DOCTYPE html>");
   const html = await page.evaluate(({raw,theme,view}) => {
     const doc = new DOMParser().parseFromString(raw,"text/html");
     doc.querySelectorAll("script").forEach(node => node.remove());
     doc.documentElement.dataset.cwTheme = theme;
     doc.documentElement.dataset.cwArt = "fanart";
     doc.documentElement.dataset.cwRole = "admin";
-    doc.documentElement.dataset.tab = view === "hub" ? "profile" : "tracker";
+    doc.documentElement.dataset.tab = "profile";
     doc.documentElement.className = theme === "original" ? "cw-theme-original" : `cw-theme-${theme === "flat-light" ? "light" : "dark"}`;
     doc.querySelector(theme === "original" ? "#cw-theme-flat-css" : "#cw-theme-original-css")?.remove();
     doc.querySelector("#cw-main-loading")?.remove();
-    if (view === "tracker") {
-      doc.querySelector("#layout").classList.add("full");
-      for (const child of doc.querySelector("#layout").children) child.classList.toggle("hidden",child.id !== "page-tracker");
-    } else {
+    {
       doc.querySelectorAll(".cw-profile-panel").forEach(node => node.classList.toggle("active",node.id === "profile-panel-collection"));
       const shell = doc.createElement("main");
       shell.className = "cw-profile-shell";
@@ -73,16 +70,12 @@ async function fixture(t,view,theme,entries=items) {
       json = {ok:true,can_edit:true,entry:{status:item.shelf.status,copies:[{format:item.shelf.formats[0],packaging:item.shelf.packaging,store:"Collection",shelf:"Movie night"}]}};
     }
     if (path === "/api/profile/title") json = {ok:true,plays:[],collection:{present:[],missing:[]}};
-    if (path === "/api/tracker/summary") json = {provider_instance:"default",instances:[{id:"default",label:"Default"}],counts:{collection:list.length},notes:{total:0,statuses:{},tags:[]}};
-    if (path === "/api/tracker/items") json = {items:list,total:list.length};
-    if (path === "/api/tracker/title") json = {title:entries.find(item => item.key === url.searchParams.get("key")) || entries[0],plays:[],ratings:[],watchlist:[],collection:[],progress:[],attention:[],seasons:[]};
     return route.fulfill({json});
   });
-  await page.goto(`https://shelf.test/${view === "hub" ? "profile#collection" : "#tracker"}`);
+  await page.goto("https://shelf.test/profile#collection");
   await page.evaluate(() => {
     window.CW = {AuthState:{read:()=>({isAdmin:true,user:{id:"admin"},permissions:{write:true}})}};
     localStorage.setItem("cw.profile.collection",JSON.stringify({display:"shelf",shelf:"shelf"}));
-    localStorage.setItem("cw.tracker.view.v3",JSON.stringify({view:"collection",viewSelectedAt:Date.now(),layouts:{collection:"shelf"}}));
   });
   for (const file of ["helpers/media-meta","helpers/profile-datetime","helpers/card-actions","helpers/selection-bar","helpers/month-bar","helpers/icon-select","helpers/account-menu"]) await page.addScriptTag({url:`/assets/${file}.js`});
   await page.evaluate(async () => {
@@ -103,9 +96,6 @@ async function fixture(t,view,theme,entries=items) {
       api.wirePosterOverlay();
       api.paintCollectionItems();
     },entries);
-  } else {
-    await page.addScriptTag({url:"/assets/js/tracker.js"});
-    await page.evaluate(() => window.TrackerPage.mount(document.querySelector("#page-tracker")));
   }
   await page.locator(".cw-shelfv-item").first().waitFor();
   await page.evaluate(() => document.fonts.ready);
@@ -142,7 +132,7 @@ async function resize(page,width,height=1050) {
   await page.waitForFunction(() => !window.shelfFixture?.collectionState.loading);
 }
 
-for (const view of ["hub","tracker"]) for (const theme of ["original","flat-dark","flat-light"]) {
+for (const view of ["hub"]) for (const theme of ["original","flat-dark","flat-light"]) {
   test(`${view}: shelf and collection artwork in ${theme}`,async t => {
     const {page,controls} = await fixture(t,view,theme);
     assert.equal(await page.locator(".cw-shelfv-item").count(),formats.length);
@@ -188,7 +178,6 @@ for (const view of ["hub","tracker"]) for (const theme of ["original","flat-dark
     const caseArt = await button.locator(".cw-case-art").first().getAttribute("src");
     const discArt = await button.locator(".cw-shelf-disc img").first().getAttribute("src");
     await button.press("Enter");
-    if (view === "tracker") await page.locator('[data-trk-detail="card"]').first().click();
     try {await page.locator(".cw-mm-coll-art").waitFor();}
     catch (error) {
       t.diagnostic(JSON.stringify(await page.evaluate(() => ({url:location.href,open:window.CW?.ProfileMediaModal?.isOpen(),item:window.shelfModalState?.item,collection:window.shelfModalState?.collection,loading:window.shelfModalState?.loading,presence:window.shelfModalState?.presence,html:document.querySelector(".cw-mm-coll")?.outerHTML}))));
@@ -218,8 +207,7 @@ for (const view of ["hub","tracker"]) for (const theme of ["original","flat-dark
     }
     controls.empty = true;
     await page.evaluate(async view => {
-      if (view === "hub") await window.shelfFixture.loadCollection({reset:true});
-      else await window.TrackerPage.mount(document.querySelector("#page-tracker"));
+      await window.shelfFixture.loadCollection({reset:true});
     },view);
     assert.equal(await page.locator(".cw-shelfv-item").count(),0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
@@ -251,7 +239,7 @@ test("disc failure, artwork changes and reduced motion retain a usable shelf",as
   await page.locator(".cw-mm-coll-art .cw-case").waitFor();
 });
 
-for (const [view,count] of [["hub",120],["tracker",200]]) {
+for (const [view,count] of [["hub",120]]) {
   test(`${view}: large shelves defer artwork and avoid idle animation work`,async t => {
     const entries = Array.from({length:count},(_,index) => ({...items[0],key:`movie:${index + 1}`,tmdb:String(index + 1),ids:{tmdb:String(index + 1)},art:{kind:"movie",tmdb:String(index + 1)}}));
     const {page,requests} = await fixture(t,view,"original",entries);

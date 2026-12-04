@@ -113,7 +113,6 @@
     nav.setAttribute('aria-label', T("navigation.mobile.label"));
     const fixed = [['main', 'home', T("navigation.mobile.home")]];
     const choices = [];
-    if ($('tab-tracker')) choices.push(['tracker', 'inventory_2', T("navigation.tabs.tracker")]);
     if ($('tab-settings') && document.documentElement.dataset.cwRole !== 'user') {
       choices.push(['settings/providers', 'device_hub', T("navigation.settingsMenu.connections")], ['settings/sync', 'sync_alt', T("navigation.settingsMenu.pairs")], ['settings/scrobbler', 'sensors', T("navigation.settingsMenu.scrobbler")]);
     }
@@ -122,12 +121,13 @@
     }
     if ($('tab-profile')) choices.push(['profile/overview', 'bar_chart', T("navigation.tabs.hub")]);
     const storageKey = 'cw.mobile.shortcuts.v1';
-    const defaults = [...new Set(['tracker', 'profile/overview', ...choices.map(item => item[0])])].filter(route => choices.some(item => item[0] === route)).slice(0, 2);
+    const knownRoute = route => choices.some(item => item[0] === route);
+    const defaults = [knownRoute('profile/overview') ? 'profile/overview' : choices[0]?.[0] || '', ''];
     const readShortcuts = () => {
       let saved;
       try { saved = JSON.parse(localStorage.getItem(storageKey)); } catch {}
-      const valid = Array.isArray(saved) ? [...new Set(saved.filter(route => choices.some(item => item[0] === route)))].slice(0, 2) : [];
-      return [...valid, ...defaults.filter(route => !valid.includes(route))].slice(0, 2);
+      const valid = Array.isArray(saved) ? [...new Set(saved.filter(knownRoute))].slice(0, 2) : [];
+      return valid.length ? [valid[0], valid[1] || ''] : defaults.slice();
     };
     const shortcuts = readShortcuts();
     const routeBase = window.location.pathname === '/' ? '' : document.documentElement.dataset.cwRole === 'user' ? '/?main=1' : '/';
@@ -138,7 +138,7 @@
     const accountAvatar = $('cw-nav-profile-avatar');
     setAvatarNode($('cw-mobile-profile-avatar'), accountAvatar?.dataset.cwAvatarUrl || accountAvatar?.querySelector('img')?.getAttribute('src') || '');
     document.body.classList.add('cw-has-bottom-nav');
-    const icons = {'tab-main':'home','tab-snapshots':'photo_library','tab-playlists':'queue_music','tab-editor':'edit_note','tab-tracker':'inventory_2','tab-tools':'handyman','tab-settings':'tune','tab-profile':'bar_chart'};
+    const icons = {'tab-main':'home','tab-snapshots':'photo_library','tab-playlists':'queue_music','tab-editor':'edit_note','tab-tools':'handyman','tab-settings':'tune','tab-profile':'bar_chart'};
     document.querySelectorAll('#cw-mobile-navigation .tab').forEach(tab => {
       const icon = document.createElement('span');
       icon.className = 'material-symbols-rounded cw-mobile-destination-icon';
@@ -248,11 +248,10 @@
     navPanel.addEventListener('cw-mobile-menu-close', () => { submenuLayer = null; showView('main', false, true); });
     const renderContext = () => {
       const onHub = window.location.pathname === '/hub';
-      const onTracker = window.location.pathname === '/' && window.location.hash.slice(1).split('?')[0] === 'tracker';
-      const root = onHub ? document.querySelector('.cw-profile-tabs') : onTracker ? document.querySelector('#page-tracker .trk-navigation') : null;
-      const attributes = onHub ? ['data-profile-tab'] : ['data-trk-view', 'data-trk-month-open', 'data-trk-wrapped-open', 'data-trk-action'];
+      const root = onHub ? document.querySelector('.cw-profile-tabs') : null;
+      const attributes = ['data-profile-tab'];
       const seen = new Set();
-      const items = [...(root?.querySelectorAll(onHub ? '[data-profile-tab]' : '.trk-tabs [data-trk-view], .trk-others-menu > button, .trk-secondary-actions > button') || [])].map(source => {
+      const items = [...(root?.querySelectorAll('[data-profile-tab]') || [])].map(source => {
         const attribute = attributes.find(name => source.hasAttribute(name));
         if (!attribute) return null;
         const value = source.getAttribute(attribute);
@@ -268,13 +267,13 @@
         node.classList.toggle('active', active);
         if (active) node.setAttribute('aria-current', 'page');
         node.addEventListener('click', () => {
-          const currentRoot = document.querySelector(onHub ? '.cw-profile-tabs' : '#page-tracker .trk-navigation');
+          const currentRoot = document.querySelector('.cw-profile-tabs');
           const target = [...(currentRoot?.querySelectorAll(`[${attribute}]`) || [])].find(item => item.getAttribute(attribute) === value);
           if (!target || target.disabled || target.getAttribute('aria-disabled') === 'true') return;
           if ($('cw-mobile-more').getAttribute('aria-expanded') === 'true') $('cw-mobile-nav-toggle').click();
           target.click();
         });
-        return {node, secondary:onTracker && (!source.closest('.trk-tabs') || value === 'titles')};
+        return {node, secondary:false};
       }).filter(Boolean);
       const mainItems = items.filter(item => !item.secondary).map(item => item.node);
       const moreItems = items.filter(item => item.secondary).map(item => item.node);
@@ -290,7 +289,7 @@
       }
       contextual.replaceChildren(...mainItems);
       navPanel.classList.toggle('cw-mobile-context-open', items.length > 0);
-      contextTitle = items.length ? onHub ? T("navigation.tabs.hub") : T("navigation.tabs.tracker") : T("navigation.mobile.menu");
+      contextTitle = items.length ? T("navigation.tabs.hub") : T("navigation.mobile.menu");
       showView('main', false);
     };
     $('cw-mobile-nav-toggle').addEventListener('click', () => {
@@ -303,7 +302,7 @@
       $('cw-mobile-more').insertAdjacentHTML('beforebegin', items.map(item => link(item, '', true)).join(''));
       extra.innerHTML = choices.filter(item => !$(item[0] === 'profile/overview' ? 'tab-profile' : `tab-${item[0]}`) && !shortcuts.includes(item[0])).map(item => link(item, 'class="tab"')).join('');
       tools.replaceChildren(...toolItems().filter(item => !shortcuts.includes(item[0])).map(toolTile));
-      for (const route of ['main', 'tracker', 'snapshots', 'playlists', 'editor']) {
+      for (const route of ['main', 'snapshots', 'playlists', 'editor']) {
         $(`tab-${route}`)?.classList.toggle('cw-mobile-pinned', items.some(item => item[0] === route));
       }
       $('tab-profile')?.classList.toggle('cw-mobile-pinned', shortcuts.includes('profile/overview'));
@@ -317,17 +316,18 @@
       if (!picker || picker.querySelector('.cw-mobile-shortcuts') || choices.length < 2) return;
       const controls = document.createElement('div');
       controls.className = 'cw-mobile-shortcuts';
-      controls.innerHTML = `<h3>${TH("navigation.mobile.shortcutsTitle")}</h3><p>${TH("navigation.mobile.shortcutsHint", { fixed: fixed.map(item => item[2]).join(', ') })}</p>` + [0, 1].map(index => `<label for="cw-mobile-shortcut-${index}">${TH("navigation.mobile.shortcutLabel", { n: String(index + 1) })}</label><select id="cw-mobile-shortcut-${index}" data-cw-native-select="true">${choices.map(([route, , label]) => `<option value="${route}">${label}</option>`).join('')}</select>`).join('');
+      controls.innerHTML = `<h3>${TH("navigation.mobile.shortcutsTitle")}</h3><p>${TH("navigation.mobile.shortcutsHint", { fixed: fixed.map(item => item[2]).join(', ') })}</p>` + [0, 1].map(index => `<label for="cw-mobile-shortcut-${index}">${TH("navigation.mobile.shortcutLabel", { n: String(index + 1) })}</label><select id="cw-mobile-shortcut-${index}" data-cw-native-select="true">${index ? `<option value="">${TH("navigation.mobile.noShortcut")}</option>` : ''}${choices.map(([route, , label]) => `<option value="${route}">${label}</option>`).join('')}</select>`).join('');
       picker.querySelector('summary').after(controls);
       const selects = [...controls.querySelectorAll('select')];
       const sync = () => selects.forEach((select, index) => {
         select.value = shortcuts[index];
-        [...select.options].forEach(option => { option.disabled = option.value === shortcuts[1 - index]; });
+        [...select.options].forEach(option => { option.disabled = !!option.value && option.value === shortcuts[1 - index]; });
       });
       controls.addEventListener('change', event => {
         const index = selects.indexOf(event.target);
         if (index < 0) return;
-        if (shortcuts[1 - index] === event.target.value || !choices.some(item => item[0] === event.target.value)) return sync();
+        const value = event.target.value;
+        if (value ? shortcuts[1 - index] === value || !knownRoute(value) : !index) return sync();
         shortcuts[index] = event.target.value;
         try { localStorage.setItem(storageKey, JSON.stringify(shortcuts)); } catch {}
         sync();
@@ -346,7 +346,6 @@
     });
     nav.addEventListener('click', event => {
       if (event.target.closest('a, button')) mobileNavigationFeedback();
-      if (event.target.closest('[data-mobile-route="tracker"]') && window.location.pathname === '/' && window.location.hash === '#tracker') void window.TrackerPage?.resume?.();
       if (event.target.closest('a') && $('cw-mobile-more').getAttribute('aria-expanded') === 'true') $('cw-mobile-nav-toggle').click();
     });
     const update = () => {

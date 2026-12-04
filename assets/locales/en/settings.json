@@ -1997,8 +1997,7 @@
       "inProgressNoTotal": "In progress; total not yet available",
       "origin": {
         "sync": "Synchronization",
-        "playlists": "Playlists",
-        "tracker": "Tracker"
+        "playlists": "Playlists"
       },
       "op": {
         "add": "Add",
@@ -2309,7 +2308,6 @@
       "season": "Season",
       "part": "Part",
       "advancedIds": "Advanced · Manual IDs",
-      "kicker": "MAPPING",
       "close": "Close",
       "recoverIntro": "Choose the correct title and review your changes.",
       "fixIntro": "Find the right title, check the result, then save.",
@@ -4700,7 +4698,7 @@
         "scrobbler": "Open scrobbler",
         "scheduling": "Open scheduling",
         "backups": "Open Backup & Restore",
-        "tracker": "Open Tracker",
+        "tracker": "Open Hub",
         "playlists": "Open Playlists"
       },
       "st": {
@@ -5176,9 +5174,7 @@
       "and": "and",
       "or": "or",
       "noneOn": "No identities on {{names}} yet.",
-      "openConnections1": "Open Connections, choose",
-      "openConnections2": ", and pick the people under",
-      "openConnections3": "Then come back here to link them.",
+      "openConnections": "Open Connections, choose [[b]]{{providers}}[[/b]], and pick the people under [[b]]{{section}}[[/b]]. Then come back here to link them.",
       "loading": "Loading identities…",
       "syncing_one": "{{mapped}} of {{count}} person syncing",
       "syncing_other": "{{mapped}} of {{count}} people syncing",

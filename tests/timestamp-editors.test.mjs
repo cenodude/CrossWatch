@@ -80,44 +80,6 @@ for (const [method, field] of [["openHistoryEditor", "watched_at"], ["openCollec
   });
 }
 
-test("Tracker date edits preserve seconds and untouched timestamps", () => {
-  const source = read("../assets/js/tracker.js");
-  const fields = {};
-  const item = { date: "2026-11-03T02:32:25.123Z", title: "Heat", year: 1995 };
-  const form = {
-    querySelector: selector => fields[selector.match(/="(.*?)"/)[1]] ?? null,
-    querySelectorAll: () => [],
-  };
-  const context = vm.createContext({ sheet: { item, el: { querySelector: () => form } }, isChild: () => false, pad: n => String(n).padStart(2, "0") });
-  vm.runInContext(source.slice(source.indexOf("  function localInput("), source.indexOf("  function artUrl(")) + source.slice(source.indexOf("  function formChanges("), source.indexOf("  async function afterWrite(")), context);
-  for (const [key, value] of Object.entries({ date: vm.runInContext("localInput(sheet.item.date)", context), title: "Heat", year: "1995" })) fields[key] = { value };
-  assert.equal(JSON.stringify(vm.runInContext("formChanges()", context)), "{}");
-  fields.date.value = fields.date.value.replace("2026-11-03", "2026-11-04");
-  assert.equal(vm.runInContext("formChanges().date", context), "2026-11-04T02:32:25.000Z");
-  fields.date.value = fields.date.value.replace(/:25$/, ":00");
-  assert.equal(vm.runInContext("formChanges().date", context), "2026-11-04T02:32:00.000Z");
-  fields.date.value = vm.runInContext("localInput(sheet.item.date)", context).replace(/:25$/, ":00");
-  assert.equal(vm.runInContext("formChanges().date", context), "2026-11-03T02:32:00.000Z");
-  item.date = "2026-11-03T02:32:00.123Z";
-  fields.date.value = vm.runInContext("localInput(sheet.item.date)", context).slice(0, 16);
-  assert.equal(JSON.stringify(vm.runInContext("formChanges()", context)), "{}");
-});
-
-test("Editor and Tracker use the same local timestamp and preserve unchanged values", () => {
-  const app = editor();
-  const source = read("../assets/js/tracker.js");
-  const context = vm.createContext({ pad: n => String(n).padStart(2, "0") });
-  vm.runInContext(source.slice(source.indexOf("  function localInput("), source.indexOf("  function artUrl(")), context);
-  for (const stamp of ["2026-07-05T00:07:25Z", "2026-11-05T14:05:00Z", "2026-10-25T01:30:25.123Z"]) {
-    context.stamp = stamp;
-    const input = app.DateTime.localInput(stamp);
-    assert.equal(input, vm.runInContext("localInput(stamp)", context));
-    assert.equal(app.DateTime.dateTimeInputToIso(input, stamp), stamp);
-  }
-  assert.equal(app.DateTime.dateTimeInputToIso(""), null);
-  assert.equal(app.DateTime.dateTimeInputToIso("invalid"), null);
-});
-
 test("inline Editor dates open the picker and stage valid changes without a popup", () => {
   const app = editor();
   for (const [kind, field] of [["history", "watched_at"], ["collection", "collected_at"]]) {

@@ -3,7 +3,7 @@
 /* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 const viewURL = new URL('./index.js', import.meta.url);
-viewURL.searchParams.set('v', new URL(import.meta.url).searchParams.get('v') || window.APP_VERSION || '1');
+viewURL.searchParams.set('v', globalThis.window?.APP_VERSION || globalThis.window?.__CW_VERSION__ || new URL(import.meta.url).searchParams.get('v') || '1');
 const { default: EventsView } = await import(viewURL.href);
 
 export function readEventsRoute(hash = window.location.hash) {

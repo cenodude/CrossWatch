@@ -8,10 +8,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
-from api import trackerAPI
 from api.syncAPI import _normalize_pair_providers
 from cw_platform.tracker_store import TrackerStore
 from providers.sync._mod_CROSSWATCH import OPS
@@ -173,17 +170,3 @@ def test_import_start_only_tags_for_sources_that_know_dropped_shows(tmp_path, mo
         tracker_import._ACTIVE.clear()
     assert launched[0]["providers"] == {"simkl": {"history_dropped_mode": "tag"}}
     assert "providers" not in launched[1]
-
-
-def test_shows_view_can_hide_dropped_shows(root, monkeypatch):
-    TrackerStore(root).save_note("show:tmdb:95396", {"type": "show", "title": "Severance", "status": "dropped"})
-    monkeypatch.setattr(trackerAPI, "load_config", lambda: _cfg(root))
-    app = FastAPI()
-    app.include_router(trackerAPI.router)
-    api = TestClient(app)
-
-    every = api.get("/api/tracker/shows").json()
-    assert every["total"] == 2
-    assert next(s for s in every["shows"] if s["key"] == "tmdb:95396")["status"] == "dropped"
-    hidden = api.get("/api/tracker/shows?hide_dropped=true").json()
-    assert (hidden["total"], [s["key"] for s in hidden["shows"]]) == (1, ["tmdb:136315"])

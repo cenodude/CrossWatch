@@ -591,7 +591,7 @@ export default {
           </div>
           <div class="cw-mw-search">
             <input class="cw-mw-input" data-role="query" type="search" placeholder="${TH("library.quickAdd.searchTitle")}" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="search" enterkeyhint="search" value="${esc(state.query)}">
-            <button type="button" class="cw-mw-btn primary" data-role="search" aria-label="${TH("library.quickAdd.search")}"><span class="material-symbols-rounded">search</span></button>
+            <button type="button" class="cw-btn primary" data-role="search" aria-label="${TH("library.quickAdd.search")}"><span class="material-symbols-rounded">search</span></button>
           </div>
         </div>
         <div class="cw-mw-results">${resultsHtml()}</div>
@@ -1654,6 +1654,7 @@ export default {
     };
 
     const modeTitle = () => rowsMode() ? TH(state.rx.op === "remove" ? "editor.sendModal.removeRecords" : "editor.sendModal.sendRows") : state.mode === "rate" ? TH("profile.media.rate") : direct && !managing && !state.removing ? TH(state.actions.history ? "profile.cards.addWatch" : "library.quickAdd.title") : state.mode === "manage" ? TH("library.quickAdd.flow.manageTitle") : TH("library.quickAdd.title");
+    const modeSub = () => rowsMode() ? "" : state.mode === "rate" ? TH("library.quickAdd.ratingHint") : state.removing ? TH("library.quickAdd.flow.removeHint") : direct && !managing ? TH(state.actions.history ? "library.quickAdd.historyHint" : "library.quickAdd.subtitle") : state.mode === "manage" ? TH("library.quickAdd.flow.manageHint") : TH("library.quickAdd.subtitle");
     const modeIcon = () => rowsMode() ? (state.rx.op === "remove" ? "delete" : "send") : state.mode === "rate" ? "star" : state.mode === "manage" && (!direct || managing || state.removing) ? "history" : "add_circle";
 
     const render = (focusQuery = false) => {
@@ -1680,17 +1681,15 @@ export default {
       const last = quick === "watch" || (step !== "search" && step === steps[steps.length - 1]);
       const rxDone = (rowsMode() && !!state.rx.result) || (!!state.report && !state.retry?.size);
       const removingNow = state.removing || (rowsMode() && state.rx.op === "remove");
-      const primary = quick === "rate" ? `<button type="button" class="cw-mw-btn" data-role="close">${TH("library.quickAdd.close")}</button>` : rxDone ? `<button type="button" class="cw-mw-btn primary" data-role="close">${TH("library.quickAdd.flow.done")}</button>` : last
-        ? `<button type="button" class="cw-mw-btn primary${removingNow ? " danger" : ""}" data-role="send" ${err || state.saving || state.finished ? "disabled" : ""}>${quick === "watch" && !state.saving ? `<span class="material-symbols-rounded" aria-hidden="true">check</span>${TH("profile.media.watched")}` : esc(state.saving ? T("library.quickAdd.sending") : locked() && !state.finished ? T("library.quickAdd.flow.tryAgain") : removingNow ? T("library.quickAdd.flow.removeConfirm") : T("library.quickAdd.flow.confirm"))}</button>`
-        : step === "search" ? "" : `<button type="button" class="cw-mw-btn primary" data-role="next">${TH("library.quickAdd.flow.next")}</button>`;
+      const primary = quick === "rate" ? `<button type="button" class="cw-btn" data-role="close">${TH("library.quickAdd.close")}</button>` : rxDone ? `<button type="button" class="cw-btn primary" data-role="close">${TH("library.quickAdd.flow.done")}</button>` : last
+        ? `<button type="button" class="cw-btn primary${removingNow ? " danger" : ""}" data-role="send" ${err || state.saving || state.finished ? "disabled" : ""}>${quick === "watch" && !state.saving ? `<span class="material-symbols-rounded" aria-hidden="true">check</span>${TH("profile.media.watched")}` : esc(state.saving ? T("library.quickAdd.sending") : locked() && !state.finished ? T("library.quickAdd.flow.tryAgain") : removingNow ? T("library.quickAdd.flow.removeConfirm") : T("library.quickAdd.flow.confirm"))}</button>`
+        : step === "search" ? "" : `<button type="button" class="cw-btn primary" data-role="next">${TH("library.quickAdd.flow.next")}</button>`;
       root.innerHTML = `<div class="cw-mw cw-mw-compact cw-mw-flow" data-step="${step}">
-        <div class="cx-head">
-          <div class="cw-mw-head">
-            <span class="cw-mw-head-icon"><span class="material-symbols-rounded">${modeIcon()}</span></span>
-            <div><div class="cw-mw-title">${modeTitle()}</div></div>
-          </div>
-          <button type="button" class="cw-mw-close" data-role="close" aria-label="${TH("library.quickAdd.close")}"><span class="material-symbols-rounded">close</span></button>
-        </div>
+        <header class="cw-tool-head">
+          <span class="cw-tool-icon"><span class="material-symbols-rounded" aria-hidden="true">${modeIcon()}</span></span>
+          <span class="cw-tool-titles"><h2>${modeTitle()}</h2>${modeSub() ? `<p>${modeSub()}</p>` : ""}</span>
+          <button type="button" class="cw-tool-close" data-role="close" aria-label="${TH("library.quickAdd.close")}" title="${TH("library.quickAdd.close")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+        </header>
         <div class="cw-mw-body">
           <main class="cw-mw-main"><section class="cw-mw-stage"><div class="cw-mw-stage-shell">
             ${rowsMode() ? rxTitleBar() : state.selectedItem && step !== "search" ? titleBar() : ""}
@@ -1699,10 +1698,10 @@ export default {
             <div class="cw-mw-form">${quick === "rate" ? quickRateBody() : quick === "watch" ? quickWatchBody() : stepBody(step)}</div>
           </div></section></main>
         </div>
-        <footer class="cw-mw-foot">
-          <div class="cw-mw-status ${state.statusTone}">${esc(state.status || footHint(step))}</div>
-          <div class="cw-mw-foot-actions">
-            ${first || rxDone || locked() || state.saving ? "" : `<button type="button" class="cw-mw-btn" data-role="prev">${TH("library.quickAdd.flow.back")}</button>`}
+        <footer class="cw-tool-foot">
+          <div class="cw-tool-foot-start cw-mw-status ${state.statusTone}">${esc(state.status || footHint(step))}</div>
+          <div class="cw-tool-foot-end">
+            ${first || rxDone || locked() || state.saving ? "" : `<button type="button" class="cw-btn" data-role="prev">${TH("library.quickAdd.flow.back")}</button>`}
             ${primary}
           </div>
         </footer>
@@ -1729,7 +1728,7 @@ export default {
     const syncFooter = () => {
       const status = root.querySelector(".cw-mw-status");
       if (status) {
-        status.className = `cw-mw-status ${state.statusTone}`.trim();
+        status.className = `cw-tool-foot-start cw-mw-status ${state.statusTone}`.trim();
         status.textContent = state.status || footHint(state.step);
       }
     };

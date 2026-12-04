@@ -194,13 +194,13 @@ for(const width of [390,1440]) test(`Hub restores cached cards before profile an
   state.playing={type:'movie',title:'Live movie',ids:{tmdb:'3'},state:'playing',progress:35,duration:120};
   await page.reload({waitUntil:'domcontentloaded'});
   await page.locator('#profile-progress .cw-cw-card[data-profile-poster-key]').first().waitFor();
-  await page.locator('#profile-watchlist .cw-hub-poster[data-profile-poster-key]').first().waitFor();
+  await page.locator('#profile-watchlist .cw-hub-feature-poster[data-profile-poster-key]').first().waitFor();
   await page.locator('#profile-now-title').filter({hasText:'Live movie'}).waitFor();
   assert.ok(state.queries.some(query=>query.path==='/api/profile'));
   await page.evaluate(()=>{
     window.savedProgressCard=document.querySelector('#profile-progress .cw-cw-card[data-profile-poster-key]');
     window.savedProgressImage=window.savedProgressCard.querySelector('img');
-    window.savedWatchlistCard=document.querySelector('#profile-watchlist .cw-hub-poster[data-profile-poster-key]');
+    window.savedWatchlistCard=document.querySelector('#profile-watchlist .cw-hub-feature-poster[data-profile-poster-key]');
     window.cardReplacements=0;
     new MutationObserver(records=>{window.cardReplacements+=records.reduce((sum,record)=>sum+record.removedNodes.length,0);}).observe(document.querySelector('#profile-progress'),{childList:true});
   });
@@ -209,7 +209,7 @@ for(const width of [390,1440]) test(`Hub restores cached cards before profile an
   release();
   await refreshed;
   await page.waitForFunction(()=>document.querySelector('#profile-display-name').textContent==='Mobile preview');
-  assert.equal(await page.evaluate(()=>window.savedProgressCard===document.querySelector('#profile-progress .cw-cw-card[data-profile-poster-key]') && window.savedProgressImage===window.savedProgressCard.querySelector('img') && window.savedWatchlistCard===document.querySelector('#profile-watchlist .cw-hub-poster[data-profile-poster-key]') && window.cardReplacements===0),true);
+  assert.equal(await page.evaluate(()=>window.savedProgressCard===document.querySelector('#profile-progress .cw-cw-card[data-profile-poster-key]') && window.savedProgressImage===window.savedProgressCard.querySelector('img') && window.savedWatchlistCard===document.querySelector('#profile-watchlist .cw-hub-feature-poster[data-profile-poster-key]') && window.cardReplacements===0),true);
   assert.equal(await page.locator('#profile-now-title').textContent(),'Live movie');
 });
 
@@ -222,9 +222,9 @@ test('Hub renders fast sections while a provider request is pending',async t=>{
   t.after(()=>release());
   state.gates.set('/api/profile/collection',gate);
   await page.reload({waitUntil:'domcontentloaded'});
-  await page.locator('#profile-watchlist .cw-hub-poster[data-profile-poster-key]').first().waitFor();
+  await page.locator('#profile-watchlist .cw-hub-feature-poster[data-profile-poster-key]').first().waitFor();
   await page.locator('#profile-progress .cw-cw-card[data-profile-poster-key]').first().waitFor();
-  assert.equal(await page.locator('#profile-watchlist .cw-hub-poster[data-profile-poster-key]').count(),3);
+  assert.equal(await page.locator('#profile-watchlist .cw-hub-feature-poster[data-profile-poster-key]').count(),1);
   release();
 });
 
@@ -284,7 +284,7 @@ test('Hub does not display cached cards belonging to another account',async t=>{
   await page.locator('#profile-progress .cw-profile-skeleton,.cw-profile-panel.active').first().waitFor();
   await page.waitForFunction(()=>document.querySelector('.cw-profile-shell').dataset.username==='another-user');
   assert.equal(await page.locator('#profile-progress .cw-cw-card[data-profile-poster-key]').count(),0);
-  assert.equal(await page.locator('#profile-watchlist .cw-hub-poster[data-profile-poster-key]').count(),0);
+  assert.equal(await page.locator('#profile-watchlist .cw-hub-feature-poster[data-profile-poster-key]').count(),0);
   release();
   await page.locator('#profile-progress .cw-cw-card[data-profile-poster-key]').first().waitFor();
 });
@@ -509,20 +509,6 @@ for(const width of [1440,2250]) for(const count of [3,12]) test(`Hub media grids
     if(key==='collection') {
       assert.ok(size.width<=240,JSON.stringify({key,size}));
     } else {
-      const reference=await panel.locator('.cw-hist-day-body').first().evaluate(grid=>{
-        const tracker=document.createElement('div');
-        tracker.id='page-tracker';
-        tracker.style.cssText='position:absolute;visibility:hidden;padding:0;border:0';
-        tracker.innerHTML='<div class="trk-cover-grid"><article class="trk-grid-card"><div class="trk-grid-art"></div></article></div>';
-        tracker.firstElementChild.style.width=`${grid.getBoundingClientRect().width}px`;
-        document.body.append(tracker);
-        const {width,height}=tracker.querySelector('.trk-grid-art').getBoundingClientRect();
-        tracker.remove();
-        return {width,height};
-      });
-      const art=await card.locator('.cw-hist-art').boundingBox();
-      assert.ok(Math.abs(size.width-reference.width)<=2,JSON.stringify({key,size,reference}));
-      assert.ok(Math.abs(art.height-reference.height)<=2,JSON.stringify({key,art,reference}));
       assert.ok(await card.evaluate(el=>el.scrollWidth<=el.clientWidth+1),`${key} card overflows`);
     }
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
@@ -858,9 +844,9 @@ for(const theme of ['original','flat-dark','flat-light']) {
           const cover=await panel.locator('.cw-cw-art').first().boundingBox();
           const badge=await panel.locator('.cw-cw-providers .cw-profile-provider-badge').first().boundingBox();
           assert.ok(badge.width<=22&&badge.height<cover.height/4);
-          const poster=await panel.locator('.cw-hub-poster-art').first().boundingBox();
-          const title=await panel.locator('.cw-hub-poster-title').first().boundingBox();
-          assert.ok(poster.y+poster.height<=title.y);
+          const poster=await panel.locator('.cw-hub-feature-poster').first().boundingBox();
+          const title=await panel.locator('.cw-hub-feature-copy h3').first().boundingBox();
+          assert.ok(poster.x+poster.width<=title.x);
         }
         if(width<=760&&['collection','history','ratings','watchlist','playback'].includes(section)) {
           const select=panel.locator('.cw-tl-select').first();
@@ -906,7 +892,7 @@ for(const theme of ['original','flat-dark','flat-light']) {
 
 for (const width of [390,1440,2250]) test(`Hub Overview keeps provider actions and bounded previews at ${width}px`, async t => {
   const {page,state} = await fixture(t,'flat-dark',width,{count:12,activity:true});
-  await page.waitForFunction(()=>document.querySelectorAll('#profile-watchlist .cw-hub-poster').length===4);
+  await page.waitForFunction(()=>document.querySelectorAll('#profile-watchlist .cw-hub-feature').length===1);
   await page.waitForFunction(expected=>document.querySelectorAll('#profile-progress .cw-cw-card').length===expected,width<=760?3:4);
   assert.equal(await page.locator('#profile-activity .cw-profile-activity-row').count(),3);
   assert.equal(await page.locator('#profile-activity .cw-profile-activity-row>.material-symbols-rounded').count(),0);
@@ -921,32 +907,18 @@ for (const width of [390,1440,2250]) test(`Hub Overview keeps provider actions a
   assert.equal(await page.evaluate(()=>window.__activityEvent.groupId),'1');
   assert.equal(await page.locator('#profile-progress [role="progressbar"]').first().getAttribute('aria-valuenow'),'45');
   assert.equal(await page.locator('#profile-watchlist .cw-hub-providers').first().locator('[data-provider]').count(),2);
-  assert.match(await page.locator('.cw-hub-poster-art img').first().getAttribute('src'),/kind=poster/);
+  assert.match(await page.locator('.cw-hub-feature-poster img').first().getAttribute('src'),/kind=poster/);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   const progress=await page.locator('.cw-hub-continue').boundingBox();
   const watchlist=await page.locator('#profile-watchlist').boundingBox();
   assert.ok(watchlist.y>=progress.y+progress.height);
   if(width>760) {
-    const reference=await page.evaluate(()=>{
-      const tracker=document.createElement('div');
-      tracker.id='page-tracker';
-      tracker.style.cssText=`position:absolute;visibility:hidden;padding:0;border:0;width:${document.querySelector('#profile-progress').getBoundingClientRect().width}px`;
-      tracker.innerHTML='<div class="trk-overview-grid">'+Array.from({length:4},()=>'<article class="trk-overview-card"><div class="trk-overview-art"></div></article>').join('')+'</div>';
-      tracker.firstElementChild.style.width=`${document.querySelector('#profile-progress').getBoundingClientRect().width}px`;
-      document.body.append(tracker);
-      const {width,height}=tracker.querySelector('.trk-overview-art').getBoundingClientRect();
-      tracker.remove();
-      return {width,height};
-    });
-    const hubCard=await page.locator('.cw-cw-card').first().boundingBox();
-    assert.ok(Math.abs(hubCard.width-reference.width)<=2,JSON.stringify({hubCard,reference}));
-    assert.ok(Math.abs(hubCard.height-reference.height)<=2,JSON.stringify({hubCard,reference}));
     const activity=await page.locator('#profile-activity').boundingBox();
     assert.ok(Math.abs(watchlist.y-activity.y)<2);
     assert.ok(Math.abs(activity.height-watchlist.height)<2,JSON.stringify({activity,watchlist}));
   }
   await page.evaluate(()=>{window.CW.ProfileMediaModal={canOpen:()=>true,open:item=>window.__openedMedia=item};});
-  await page.locator('.cw-hub-poster').first().click();
+  await page.locator('.cw-hub-feature-poster').first().click();
   assert.equal(await page.evaluate(()=>window.__openedMedia.title),'Movie 1');
   await page.locator('.cw-cw-card').first().click();
   assert.equal(await page.evaluate(()=>window.__openedMedia.progress),45);
@@ -1248,7 +1220,7 @@ test('Mobile Hub uses compact shelves, sticky tabs and two-column progress', asy
   assert.ok(Math.abs(art.height - 135) < 3);
   const copy = await page.locator('.cw-cw-copy').first().boundingBox();
   assert.ok(copy.y >= art.y + art.height);
-  assert.ok(Math.abs((await page.locator('.cw-hub-poster').first().boundingBox()).width - 130) < 2);
+  assert.ok(Math.abs((await page.locator('.cw-hub-feature-poster').first().boundingBox()).width - 96) < 2);
   await mkdir('.tmp/mobile-implementation',{recursive:true});
   await page.screenshot({path:'.tmp/mobile-implementation/hub-overview.png'});
   await page.locator('[data-profile-tab="playback"]').click();

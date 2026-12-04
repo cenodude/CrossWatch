@@ -939,7 +939,7 @@ def get_art_file(
     meta_path = base.with_suffix(".json")
 
     cached_info = _read_json(meta_path) if meta_path.exists() else {}
-    if art_kind == "logo" and cached_info.get("missing") and time.time() - cached_info.get("ts", 0) < 86400:
+    if art_kind in {"logo", "backdrop"} and cached_info.get("missing") and time.time() - cached_info.get("ts", 0) < 86400:
         return str(_placeholder_poster()), "image/svg+xml"
     cached_art = None
     if cached_info.get("url") and not _tmdb_url_size_mismatch(cached_info.get("url"), safe_size):
@@ -982,7 +982,7 @@ def get_art_file(
 
     best = _pick_best_image(art, eff_locale, kind=art_kind)
     if not best:
-        if art_kind == "logo" and "logo" in (meta.get("images") or {}):
+        if art_kind in {"logo", "backdrop"} and art_kind in (meta.get("images") or {}):
             _write_json(meta_path, {"missing": True, "ts": int(time.time())})
         return str(_placeholder_poster()), "image/svg+xml"
 
@@ -1294,7 +1294,7 @@ def api_tmdb_art(
         if art_kind == "logo" and _is_placeholder_art(safe_path):
             return PlainTextResponse("Logo not available", status_code=404, headers={"Cache-Control": "public, max-age=3600"})
         if art_kind == "backdrop" and _is_placeholder_art(safe_path):
-            return PlainTextResponse("Backdrop not available", status_code=404, headers={"Cache-Control": "no-store"})
+            return PlainTextResponse("Backdrop not available", status_code=404, headers={"Cache-Control": "public, max-age=3600"})
         return _art_conditional(request, FileResponse(
             safe_path,
             media_type=mime,

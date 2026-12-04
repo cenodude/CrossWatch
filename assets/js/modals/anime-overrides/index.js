@@ -49,7 +49,7 @@ function injectCss() {
   existing?.remove();
   const link = document.createElement("link");
   const cssUrl = new URL("./styles.css", import.meta.url);
-  const version = new URL(import.meta.url).searchParams.get("v") || window.__CW_VERSION__;
+  const version = globalThis.window?.APP_VERSION || globalThis.window?.__CW_VERSION__ || new URL(import.meta.url).searchParams.get("v");
   if (version) cssUrl.searchParams.set("v", version);
   link.id = "cw-anime-overrides-css";
   link.rel = "stylesheet";

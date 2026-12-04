@@ -28,6 +28,10 @@ _KNOWN_TYPES = ("movie", "show", "season", "episode", "anime")
 _TYPE_ALIASES = {"tv": "show", "series": "show", "shows": "show"}
 _UNDATED_SOURCES = {"ratings", "watchlist"}
 _COVERAGE_SOURCES = {"synced", "ratings", "watchlist"}
+_GROUPED_SOURCES = {"synced", "scrobble"}
+_SHOW_PARTS = {"episode", "season", "show"}
+_SHOW_ID_KEYS = ("tmdb", "tvdb", "imdb", "trakt", "simkl")
+_SHOW_ROW_DROP = {"id", "key", "aliases", "season", "episode", "episode_label", "watch_count", "watch_epochs", "art_type", "tmdb", "event", "poster", "cover"}
 _SCROBBLE_KINDS = {"scrobble", "history_sync"}
 SORTS = ("recent", "oldest", "title", "rating_high", "rating_low")
 _DATED_SORTS = {"recent", "oldest"}
@@ -199,6 +203,89 @@ def _rating_rows(state: Any, tracker_items: Any, user_filter: Mapping[str, Any] 
     return list(rows.values())
 
 
+def _show_ids(row: Mapping[str, Any]) -> Mapping[str, Any]:
+    raw = row.get("ids")
+    ids: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
+    if row["_type"] == "show":
+        return ids
+    nested = ids.get("show_ids")
+    return nested if isinstance(nested, Mapping) else {}
+
+
+def _assign_shows(rows: list[dict[str, Any]]) -> int:
+    parent: dict[str, str] = {}
+
+    def find(token: str) -> str:
+        root = token
+        while parent[root] != root:
+            root = parent[root]
+        while parent[token] != root:
+            parent[token], token = root, parent[token]
+        return root
+
+    members: list[tuple[dict[str, Any], str]] = []
+    for row in rows:
+        if row["_type"] not in _SHOW_PARTS:
+            continue
+        ids = _show_ids(row)
+        tokens = [f"{key}:{str(ids[key]).strip().lower()}" for key in _SHOW_ID_KEYS if ids.get(key) not in (None, "", 0)]
+        if not tokens:
+            title = dw._norm_text(row.get("title"))
+            if not title:
+                continue
+            tokens = [f"title:{title}"]
+        for token in tokens:
+            parent.setdefault(token, token)
+        root = find(tokens[0])
+        for token in tokens[1:]:
+            other = find(token)
+            if other != root:
+                parent[other] = root
+        members.append((row, tokens[0]))
+    shows: set[str] = set()
+    for row, token in members:
+        row["_show"] = find(token)
+        shows.add(row["_show"])
+    return len(shows)
+
+
+def _show_row(lead: Mapping[str, Any]) -> dict[str, Any]:
+    row = {key: value for key, value in lead.items() if key not in _SHOW_ROW_DROP}
+    ids = dict(_show_ids(lead))
+    row.update({
+        "key": f"show:{lead['_show']}",
+        "type": "show",
+        "_type": "show",
+        "ids": ids,
+        "_endpoints": list(lead["_endpoints"]),
+        "_coverage_comparable": True,
+        "_mismatch": False,
+        "_episodes": set(),
+    })
+    if ids.get("tmdb"):
+        row["tmdb"] = ids["tmdb"]
+    if lead["_type"] == "episode":
+        row["last_season"] = lead.get("season")
+        row["last_episode"] = lead.get("episode")
+    return row
+
+
+def _show_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    groups: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        group = groups.get(row["_show"])
+        if group is None:
+            group = groups[row["_show"]] = _show_row(row)
+        if row["_type"] == "episode":
+            group["_episodes"].add((row.get("season"), row.get("episode")))
+        for endpoint in row["_endpoints"]:
+            if endpoint not in group["_endpoints"]:
+                group["_endpoints"].append(endpoint)
+    for group in groups.values():
+        group["episodes_watched"] = len(group.pop("_episodes"))
+    return list(groups.values())
+
+
 def build_history_index(
     source: Any,
     *,
@@ -277,6 +364,8 @@ def build_history_index(
             rating_total += rating
     if wanted == "ratings":
         counts["ratings"] = rating_counts
+    if wanted in _GROUPED_SOURCES:
+        counts["show"] = _assign_shows(rows)
     return {
         "source": wanted,
         "rows": rows,
@@ -403,6 +492,7 @@ def build_history_payload(
     resolve_art: bool = True,
     include_keys: bool = False,
     display_tz: str = "UTC",
+    keep: Callable[[Mapping[str, Any]], bool] | None = None,
 ) -> dict[str, Any]:
     source = normalize_source(index.get("source"))
     endpoints = [tuple(endpoint) for endpoint in index.get("endpoints") or []]
@@ -410,8 +500,11 @@ def build_history_payload(
     tz = display_timezone(display_tz)
     rows = list(index.get("rows") or [])
 
-    wanted_type = str(media_type or "all").strip().lower()
-    if wanted_type in _TYPES[source]:
+    wanted_type = _TYPE_ALIASES.get(str(media_type or "all").strip().lower(), str(media_type or "all").strip().lower())
+    grouped = source in _GROUPED_SOURCES and wanted_type == "show"
+    if grouped:
+        rows = [row for row in rows if row.get("_show")]
+    elif wanted_type in _TYPES[source]:
         rows = [row for row in rows if row["_type"] == wanted_type]
     wanted_provider, wanted_instance = _split_endpoint(provider)
     if wanted_provider:
@@ -434,6 +527,10 @@ def build_history_payload(
     needle = str(search or "").strip().lower()
     if needle:
         rows = [row for row in rows if needle in _search_text(row)]
+    if keep is not None:
+        rows = [row for row in rows if keep(row)]
+    if grouped:
+        rows = _show_rows(rows)
 
     if tz is not timezone.utc:
         rows = [
@@ -506,8 +603,8 @@ def build_history_payload(
         "months": [{"month": key, "count": month_counts[key]} for key in sorted(month_counts, reverse=True)],
     }
     if include_keys:
-        payload["selection"] = [selection_entry(row) for row in rows[:SELECTION_MAX] if row.get("key")]
-        payload["selection_truncated"] = total > SELECTION_MAX
+        payload["selection"] = [] if grouped else [selection_entry(row) for row in rows[:SELECTION_MAX] if row.get("key")]
+        payload["selection_truncated"] = not grouped and total > SELECTION_MAX
     return payload
 
 
