@@ -119,6 +119,9 @@
     publish: (instance, listId) => request(`${BASE}/published`, { method: "POST", body: JSON.stringify({ instance, list_id: listId }) }),
     publishKey: (id) => request(`${BASE}/published/${encodeURIComponent(id)}/key`, { method: "POST" }),
     unpublish: (id) => request(`${BASE}/published/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    exclusions: () => request(`${BASE}/exclusions`),
+    excludeAdd: (body) => request(`${BASE}/exclusions`, { method: "POST", body: JSON.stringify(body) }),
+    excludeRemove: (keys) => request(`${BASE}/exclusions/remove`, { method: "POST", body: JSON.stringify({ keys }) }),
   };
 
   const $ = (sel, root) => (root || document).querySelector(sel);
@@ -150,6 +153,7 @@
     endpoints: [],
     mappings: [],
     rulesets: [],
+    exclusions: [],
     overview: {},
     activity: [],
     advanced: (() => { try { return localStorage.getItem("cw.playlists.advanced") === "1"; } catch { return false; } })(),
@@ -316,6 +320,30 @@
     `;
   }
 
+  function instanceName(provider, instance) {
+    const id = String(instance || "default");
+    const label = String(window.CW?.ProviderMeta?.instanceLabel?.(provider, id) || "").trim();
+    if (id.toLowerCase() === "default" && (!label || label === T("connections.defaultInstance"))) return "";
+    return label || id;
+  }
+
+  function accountText(provider, instance, label) {
+    return [label || providerLabel(provider), instanceName(provider, instance)].filter(Boolean).join(" · ");
+  }
+
+  function instanceOptions(provider, list) {
+    return list.map((x) => ({ value: x, label: instanceName(provider, x) || T("connections.defaultInstance") }));
+  }
+
+  function accountOptionData(value, option) {
+    const provider = option?.dataset?.provider || "";
+    return provider ? window.CW?.ProfileSelect?.providerOption?.(provider, option) || {} : { label: option?.textContent || "" };
+  }
+
+  function enhanceAccountSelect(select) {
+    if (select) window.CW?.ProfileSelect?.enhanceProvider?.(select, { getOptionData: accountOptionData, sortAlphabetically: false });
+  }
+
   function instancesFor(provider) {
     return state.providers.filter((p) => p.configured && p.provider === String(provider || "").toUpperCase()).map((p) => p.instance || "default");
   }
@@ -413,6 +441,7 @@
 
   function endpointStatus(endpoint) {
     if (!endpoint.playlist_id) return `<span class="pl-state warn"><span class="material-symbols-rounded" aria-hidden="true">warning</span>${TH("playlists.status.incomplete")}</span>`;
+    if (endpoint.missing) return `<span class="pl-state warn"><span class="material-symbols-rounded" aria-hidden="true">warning</span>${TH("playlists.status.missing")}</span>`;
     return `<span class="pl-state ok"><span class="material-symbols-rounded" aria-hidden="true">check_circle</span>${TH("playlists.status.connected")}</span>`;
   }
 
@@ -495,7 +524,7 @@
   function listRef(ep, fallback) {
     if (!ep || !ep.provider) return `<div class="pl-muted">${esc(fallback || "-")}</div>`;
     const profile = String(ep.instance || "default");
-    const sub = [ep.provider_label || providerLabel(ep.provider), profile !== "default" ? profile : ""].filter(Boolean).join(" · ");
+    const sub = accountText(ep.provider, profile, ep.provider_label);
     return `<div class="pl-provider">${icon(ep.provider)}<div><div class="pl-main-text">${esc(ep.playlist_name || ep.playlist_id || ep.name || "-")}</div><div class="pl-muted">${esc(sub)}</div></div></div>`;
   }
 
@@ -521,8 +550,8 @@
       return `
         <tr>
           <td>${listRef(ep)}</td>
-          <td><span class="pl-pill type">${esc(listTypeLabel(ep))}</span>${ep.playlist_id ? "" : ` ${endpointStatus(ep)}`}</td>
-          <td><div class="pl-muted">${ep.item_count != null ? `${esc(ep.item_count)} items<br>` : ""}${refreshing ? T("playlists.refreshing") : ep.last_synced ? TH("playlists.checkedAt", {time: timeText(ep.last_synced)}) : T("playlists.notChecked")}</div></td>
+          <td><span class="pl-pill type">${esc(listTypeLabel(ep))}</span>${ep.playlist_id && !ep.missing ? "" : ` ${endpointStatus(ep)}`}</td>
+          <td><div class="pl-muted">${ep.item_count != null && !ep.missing ? `${esc(ep.item_count)} items<br>` : ""}${refreshing ? T("playlists.refreshing") : ep.last_synced ? TH("playlists.checkedAt", {time: timeText(ep.last_synced)}) : T("playlists.notChecked")}</div></td>
           <td>
             <div class="pl-actions">
               ${actionButton("endpoint-sync", ep.id, refreshing ? T("playlists.refreshRunning") : T("playlists.refreshList"), "refresh", "refresh", refreshing ? "running" : "", refreshing)}
@@ -658,6 +687,7 @@
             <div class="pl-section-head">
               <div><div class="pl-section-title">${simple ? T("playlists.listSyncs") : T("playlists.mappings")}</div><div class="pl-section-sub">${simple ? T("playlists.listSyncsHint") : T("playlists.mappingsHint")}</div></div>
               <div class="pl-section-actions">
+                <button class="pl-btn small" type="button" id="pl-exclusions-btn" data-action="exclusions-open">${exclusionsButtonLabel()}</button>
                 ${simple ? `<button class="pl-btn small" data-action="activity-all">${TH("playlists.history")}</button>` : ""}
                 ${simple
                   ? `<button class="pl-btn small accent" data-action="sync-wizard" ${state.loaded ? "" : "disabled"}><span class="material-symbols-rounded" aria-hidden="true">add</span>${TH("playlists.newSync")}</button>`
@@ -713,11 +743,11 @@
         <tr>
           <td>${endpointIdentity(ep)}</td>
           <td><div class="pl-provider">${icon(ep.provider)}<div><div class="pl-main-text">${esc(ep.provider_label || providerLabel(ep.provider))}</div><div class="pl-muted">${esc(ep.provider || "")}</div></div></div></td>
-          <td>${esc(ep.instance || "default")}</td>
+          <td>${esc(instanceName(ep.provider, ep.instance) || T("connections.defaultInstance"))}</td>
           <td><div class="pl-main-text">${esc(ep.playlist_name || ep.playlist_id || "-")}</div></td>
           <td><span class="pl-pill ${endpointIsDiscovery(ep) ? "run" : "type"}">${esc(titleize(playlistType))}</span></td>
           <td>${endpointStatus(ep)}</td>
-          <td><div class="pl-muted">${refreshing ? T("playlists.refreshing") : ep.last_synced ? TH("playlists.refreshedAt", {time: timeText(ep.last_synced)}) : T("playlists.notRefreshed")}${ep.item_count != null ? `<br>${esc(ep.item_count)} items` : ""}</div></td>
+          <td><div class="pl-muted">${refreshing ? T("playlists.refreshing") : ep.last_synced ? TH("playlists.refreshedAt", {time: timeText(ep.last_synced)}) : T("playlists.notRefreshed")}${ep.item_count != null && !ep.missing ? `<br>${esc(ep.item_count)} items` : ""}</div></td>
           <td>
             <div class="pl-actions">
               ${actionButton("endpoint-sync", ep.id, refreshing ? T("playlists.refreshRunning") : T("playlists.refreshEndpoint"), "refresh", "refresh", refreshing ? "running" : "", refreshing)}
@@ -757,7 +787,7 @@
       const deleteLabel = !row.can_delete ? T("playlists.published.cannotDelete") : used ? T("playlists.deleteListUsed", {count: used}) : T("playlists.deleteList");
       return `
         <tr>
-          <td><div class="pl-provider">${icon("CROSSWATCH")}<div><div class="pl-main-text">${esc(row.name || row.list_id)}</div><div class="pl-muted">${[row.item_count != null ? `${row.item_count} items` : "", row.instance && row.instance !== "default" ? row.instance : ""].filter(Boolean).map(esc).join(" · ")}</div></div></div></td>
+          <td><div class="pl-provider">${icon("CROSSWATCH")}<div><div class="pl-main-text">${esc(row.name || row.list_id)}</div><div class="pl-muted">${[row.item_count != null ? `${row.item_count} items` : "", instanceName("CROSSWATCH", row.instance)].filter(Boolean).map(esc).join(" · ")}</div></div></div></td>
           <td>${feed ? `<span class="pl-pill ok">${TH("playlists.published.isPublished")}</span>` : `<span class="pl-pill off">${TH("playlists.published.notPublished")}</span>`}</td>
           <td><div class="pl-muted">${read}</div></td>
           <td>
@@ -779,6 +809,98 @@
         </table>
       </div>
     `;
+  }
+
+  function exclusionIds(row) {
+    const links = [];
+    if (row.tmdb) links.push(`<a href="https://www.themoviedb.org/${row.type === "show" ? "tv" : "movie"}/${encodeURIComponent(row.tmdb)}" target="_blank" rel="noopener noreferrer">TMDB ${esc(row.tmdb)}</a>`);
+    if (row.imdb) links.push(`<a href="https://www.imdb.com/title/${encodeURIComponent(row.imdb)}/" target="_blank" rel="noopener noreferrer">IMDb ${esc(row.imdb)}</a>`);
+    return links.join(" · ");
+  }
+
+  function renderExclusions() {
+    const list = (state.exclusions || []).slice().sort((a, b) => Number(b.added_at || 0) - Number(a.added_at || 0));
+    if (!list.length) return emptyState(TH("playlists.exclusions.none"), TH("playlists.exclusions.noneHint"), "block");
+    const typeLabel = { movie: T("playlists.exclusions.movie"), show: T("playlists.exclusions.show") };
+    const rows = list.map((row) => `
+        <tr>
+          <td>${row.title ? `<strong>${esc(row.title)}</strong>${row.year ? ` <span class="pl-muted">${esc(row.year)}</span>` : ""}` : `<span class="pl-muted">${TH("playlists.exclusions.noTitle")}</span>`}</td>
+          <td>${esc(typeLabel[row.type] || "-")}</td>
+          <td>${exclusionIds(row)}</td>
+          <td><div class="pl-actions">${actionButton("exclude-remove", row.key, T("playlists.exclusions.remove"), "delete", "delete")}</div></td>
+        </tr>
+      `).join("");
+    return `
+      <div class="pl-table-wrap cw-page-table">
+        <table class="pl-exclusions-table">
+          <thead><tr><th>${TH("playlists.exclusions.colTitle")}</th><th>${TH("playlists.col.type")}</th><th>${TH("playlists.exclusions.colIds")}</th><th aria-label="${TH("playlists.col.actions")}">${TH("playlists.col.actions")}</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function exclusionsButtonLabel() {
+    const count = (state.exclusions || []).length;
+    return `${TH("playlists.exclusions.title")}${count ? ` · ${esc(count)}` : ""}`;
+  }
+
+  function updateExclusionsButton() {
+    const btn = $("#pl-exclusions-btn");
+    if (btn) btn.innerHTML = exclusionsButtonLabel();
+  }
+
+  function openExclusionsModal(trigger) {
+    const body = `
+              <div class="pl-exclude-add">
+                <div class="pl-field"><label for="pl-exclude-input">${TH("playlists.exclusions.inputLabel")}</label><input id="pl-exclude-input" type="text" autocomplete="off" spellcheck="false" placeholder="${TH("playlists.exclusions.placeholder")}"></div>
+                <div class="pl-field"><label for="pl-exclude-type">${TH("playlists.exclusions.typeLabel")}</label><select id="pl-exclude-type"><option value="movie">${TH("playlists.exclusions.movie")}</option><option value="show">${TH("playlists.exclusions.show")}</option></select></div>
+                <button class="pl-btn" type="button" data-action="exclude-add"><span class="material-symbols-rounded" aria-hidden="true">block</span>${TH("playlists.exclusions.add")}</button>
+              </div>
+              <div class="pl-exclusions-list">${renderExclusions()}</div>
+    `;
+    openModal({ icon: "block", title: T("playlists.exclusions.title"), description: T("playlists.exclusions.hint"), body, trigger, width: "880px", cancelText: T("playlists.close") });
+    const modal = state.modal && state.modal.modal;
+    setTimeout(() => $("#pl-exclude-input", modal)?.focus(), 0);
+  }
+
+  async function addExclusions(btn) {
+    const root = $("#page-playlists");
+    const input = $("#pl-exclude-input", root);
+    const text = input ? input.value.trim() : "";
+    if (!text) { input?.focus(); return; }
+    btn.disabled = true;
+    try {
+      const res = await API.excludeAdd({ text, type: val("#pl-exclude-type", root) || "movie" });
+      state.exclusions = res.exclusions || [];
+      const invalid = res.invalid || [];
+      if (input) input.value = invalid.join(" ");
+      refreshSection(root, "exclusions");
+      updateExclusionsButton();
+      if (state.modal) {
+        state.modal.initial = snapshot($(".pl-dialog-body", state.modal.modal));
+        state.modal.dirty = false;
+      }
+      window.cxToast?.(invalid.length ? T("playlists.exclusions.invalid", {count: invalid.length}) : T("playlists.exclusions.added", {count: Number(res.added || 0)}));
+    } catch (err) {
+      const full = err && err.data && err.data.error === "exclusions_full";
+      window.cxToast?.(full ? T("playlists.exclusions.full", {max: err.data.max}) : err && err.message ? err.message : T("playlists.exclusions.failed"));
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function removeExclusion(key, btn) {
+    btn.disabled = true;
+    try {
+      const res = await API.excludeRemove([key]);
+      state.exclusions = res.exclusions || [];
+      refreshSection($("#page-playlists"), "exclusions");
+      updateExclusionsButton();
+    } catch (err) {
+      window.cxToast?.(err && err.message ? err.message : T("playlists.exclusions.failed"));
+      btn.disabled = false;
+    }
   }
 
   async function reloadPublished() {
@@ -965,6 +1087,12 @@
   function wirePage(root) {
     if (!root.__plActionWired) {
       root.addEventListener("click", onPageClick);
+      root.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" || e.target.id !== "pl-exclude-input") return;
+        e.preventDefault();
+        const btn = $("[data-action='exclude-add']", root);
+        if (btn && !btn.disabled) addExclusions(btn);
+      });
       root.__plActionWired = true;
     }
   }
@@ -999,6 +1127,9 @@
       render($("#page-playlists"));
     }
     if (action.startsWith("publish-")) publishedAction(action, id, btn);
+    if (action === "exclusions-open") openExclusionsModal(btn);
+    if (action === "exclude-add") addExclusions(btn);
+    if (action === "exclude-remove") removeExclusion(id, btn);
   }
 
   function openConnections() {
@@ -1762,7 +1893,7 @@
           <div class="pl-form">
             <div class="pl-field full">
               <label for="pl-ep-instance">${TH("playlists.ep.providerInstance")} <span aria-hidden="true">*</span></label>
-              <select id="pl-ep-instance">${selectOptions(instances.map((x) => ({ value: x, label: x })), instance)}</select>
+              <select id="pl-ep-instance">${selectOptions(instanceOptions(provider, instances), instance)}</select>
             </div>
           </div>
         </section>
@@ -1892,7 +2023,7 @@
     addModalValidator(ctx, () => endpointManageMode(root) ? T("playlists.ep.saveOrCancel") : "");
     const updateInstances = () => {
       const list = instancesFor(providerSelect.value);
-      instanceSelect.innerHTML = selectOptions(list.map((x) => ({ value: x, label: x })), list.includes(instanceSelect.value) ? instanceSelect.value : (list[0] || "default"));
+      instanceSelect.innerHTML = selectOptions(instanceOptions(providerSelect.value, list), list.includes(instanceSelect.value) ? instanceSelect.value : (list[0] || "default"));
       window.CW?.ProfileSelect?.enhanceProfile?.(instanceSelect);
       syncProfileStep(list);
     };
@@ -2396,7 +2527,9 @@
       return;
     }
     const key = (a) => `${a.provider}|${a.instance}`;
-    const accountOptions = (list) => [...list].sort((a, b) => String(a.label).localeCompare(String(b.label), undefined, { sensitivity: "base", numeric: true }) || String(a.instance).localeCompare(String(b.instance), undefined, { sensitivity: "base", numeric: true })).map((a) => `<option value="${esc(key(a))}">${esc(a.label)}${a.instance !== "default" ? ` · ${esc(a.instance)}` : ""}</option>`).join("");
+    const accountOptions = (list) => list.map((a) => ({ a, text: accountText(a.provider, a.instance, a.label) }))
+      .sort((x, y) => x.text.localeCompare(y.text, undefined, { sensitivity: "base", numeric: true }))
+      .map(({ a, text }) => `<option value="${esc(key(a))}" data-provider="${esc(a.provider)}">${esc(text)}</option>`).join("");
     const cwAccounts = accounts.filter((a) => a.provider === "CROSSWATCH");
     const lists = new Map();
     const failed = new Set();
@@ -2455,6 +2588,7 @@
       onPrimary: (modalCtx) => saveSyncWizard(modalCtx, lists),
     });
     const root = ctx.modal;
+    ["#pl-wz-src-account", "#pl-wz-dst-account", "#pl-wz-cw-account"].forEach((id) => enhanceAccountSelect($(id, root)));
     const accountOf = (id) => accounts.find((a) => key(a) === val(id, root));
     const destination = () => (root.querySelector('input[name="pl-wz-dest"]:checked') || {}).value || "list";
     const sourceResource = () => (lists.get(val("#pl-wz-src-account", root)) || []).find((r) => String(r.id) === val("#pl-wz-src-list", root));
@@ -2483,7 +2617,7 @@
         }
       }
       if (val(accountId, root) !== cacheKey) return;
-      const broken = [val("#pl-wz-src-account", root), val("#pl-wz-dst-account", root)].filter((id) => failed.has(id)).map((id) => (accounts.find((a) => key(a) === id) || {}).label || id);
+      const broken = [val("#pl-wz-src-account", root), val("#pl-wz-dst-account", root)].filter((id) => failed.has(id)).map((id) => { const a = accounts.find((row) => key(row) === id); return a ? accountText(a.provider, a.instance, a.label) : id; });
       setModalError(broken.length ? T("playlists.wizard.loadListsFailed", {names: [...new Set(broken)].join(` ${T("playlists.and")} `)}) : "");
       if (failed.has(cacheKey)) {
         select.innerHTML = `<option value="">${TH("playlists.wizard.loadFailed")}</option>`;
@@ -3251,6 +3385,7 @@
       API.runSummary().catch(() => null),
     ]);
     state.published = await API.published().catch(() => ({ lists: [], formats: [] }));
+    state.exclusions = (await API.exclusions().catch(() => ({ exclusions: [] }))).exclusions || [];
     return { providers, endpoints, mappings, rulesets, overview, activity, runSummary };
   }
 
@@ -3287,6 +3422,7 @@
       mappings: ["#pl-mappings-overview .pl-section-body", renderMappings],
       activity: ["#pl-activity-overview .pl-section-body", renderActivity],
       published: ["#pl-published-lists .pl-section-body", renderPublished],
+      exclusions: [".pl-dialog .pl-exclusions-list", renderExclusions],
     };
     const spec = targets[key];
     if (!spec) return;
@@ -3314,7 +3450,8 @@
     const banners = $(".pl-banners", root);
     if (banners) banners.outerHTML = renderBanners();
     updateMappingActions(root);
-    [...sections, "published"].forEach((key) => refreshSection(root, key));
+    [...sections, "published", "exclusions"].forEach((key) => refreshSection(root, key));
+    updateExclusionsButton();
     refreshHero(root);
     scheduleSyncSummaryPoll(syncSummaryRunning() ? 1500 : 6000);
     window.scrollTo(scrollX, scrollY);

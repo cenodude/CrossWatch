@@ -116,18 +116,12 @@
         "ratings": "Latest ratings widget",
         "ratingsHelp": "Latest ratings widget: Shows or hides the Main screen latest ratings poster widget below Watchlist.",
         "ratingsHelpLabel": "Latest ratings widget setting help",
-        "progress": "Recent progress widget",
-        "progressHelp": "Recent Progress widget: Shows or hides the Main screen recent progress sync activity widget.",
-        "progressHelpLabel": "Recent Progress widget setting help",
         "history": "Recent history widget",
         "historyHelp": "Recent history widget: Shows or hides the Main screen media history widget below Watchlist.",
         "historyHelpLabel": "Recent history widget setting help",
         "scrobble": "Recent scrobble widget",
         "scrobbleHelp": "Recent Scrobble widget: Shows or hides the Main screen recent scrobble widget below Watchlist.",
-        "scrobbleHelpLabel": "Recent Scrobble widget setting help",
-        "playlists": "Recent playlists widget",
-        "playlistsHelp": "Recent Playlists widget: Shows or hides the Main screen recent playlist sync activity widget.",
-        "playlistsHelpLabel": "Recent Playlists widget setting help"
+        "scrobbleHelpLabel": "Recent Scrobble widget setting help"
       },
       "visibility": {
         "title": "Visibility",
@@ -2217,7 +2211,10 @@
       "readAllFailed": "Could not read all report items. Try downloading again.",
       "setupFirst": "Complete application setup before starting a review.",
       "chooseRun": "Choose Run on a sync pair to start a review.",
-      "providerWord": "Provider"
+      "providerWord": "Provider",
+      "exclude": "Exclude",
+      "excludeHint": "Never add {{title}} to any list",
+      "excludedToast": "{{title}} is now excluded from all list syncs"
     },
     "mapping": {
       "change": {

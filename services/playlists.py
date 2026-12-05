@@ -29,6 +29,7 @@ from cw_platform.provider_instances import (
     list_instance_ids,
     normalize_instance_id,
 )
+from cw_platform import playlist_exclusions as exclusions
 from cw_platform import playlists_runner as runner
 
 _MEMBERSHIP = {"add_only", "managed_only", "mirror"}
@@ -587,15 +588,19 @@ def provider_count_summary(cfg: Mapping[str, Any]) -> dict[str, Any]:
     return {"providers": counts, "providers_instances": inst_counts}
 
 
-def _endpoint_snapshot(cfg: Mapping[str, Any], provider: str, instance: str, playlist_id: str) -> Any:
+def _endpoint_snapshot(cfg: Mapping[str, Any], provider: str, instance: str, playlist_id: str) -> tuple[Any, bool]:
     ops = _providers().get(str(provider or "").upper())
     if not ops or not supports_playlists(ops) or not playlist_id:
-        return None
+        return None, False
     try:
         view = build_provider_config_view(cfg, provider, instance)
-        return ops.get_playlist_snapshot(view, playlist_id, instance=instance)
+        return ops.get_playlist_snapshot(view, playlist_id, instance=instance), False
+    except PlaylistAuthError:
+        return None, False
+    except PlaylistUnavailableError:
+        return None, True
     except Exception:
-        return None
+        return None, False
 
 
 def _resource_meta_from(res: PlaylistResource) -> dict[str, Any]:
@@ -646,13 +651,16 @@ def _refresh_endpoint_meta(cfg: dict[str, Any], endpoint_id: str) -> dict[str, A
             instance = normalize_instance_id(ep.get("instance"))
             playlist_id = str(ep.get("playlist_id") or "")
             meta = _resource_meta(cfg, provider, instance, playlist_id)
-            snap = _endpoint_snapshot(cfg, provider, instance, playlist_id)
+            snap, missing = _endpoint_snapshot(cfg, provider, instance, playlist_id)
             snap_res = getattr(snap, "resource", None) if snap is not None else None
             if not meta and isinstance(snap_res, PlaylistResource) and not (snap_res.extra or {}).get("unresolved"):
                 meta = _resource_meta_from(snap_res)
             ep.update(meta)
+            if missing:
+                ep["missing"] = True
             if snap is not None:
                 ep["item_count"] = len(snap.items)
+                ep.pop("missing", None)
             ep["last_synced"] = int(time.time())
             return dict(ep)
     return None
@@ -1332,6 +1340,116 @@ def delete_ruleset(cfg: dict[str, Any], ruleset_id: str) -> dict[str, Any]:
     return {"ok": True}
 
 
+_EXCLUSION_LOOKUPS = 20
+
+
+def list_exclusions(cfg: Mapping[str, Any]) -> dict[str, Any]:
+    rows = [{**entry, "key": exclusions.entry_key(entry)} for entry in exclusions.list_entries(cfg)]
+    return {"ok": True, "exclusions": rows, "max": exclusions.MAX_ENTRIES}
+
+
+def _lookup_exclusion_title(entry: dict[str, Any]) -> None:
+    try:
+        from services.dashboard_widgets import _metadata_manager
+
+        manager = _metadata_manager()
+    except Exception:
+        manager = None
+    if manager is None:
+        return
+    ids = {k: entry[k] for k in ("tmdb", "imdb") if entry.get(k)}
+    for entity in ([entry["type"]] if entry.get("type") else ["movie", "show"]):
+        try:
+            res = manager.resolve(entity=entity, ids=ids, need={"title": True, "year": True, "ids": True}) or {}
+        except Exception:
+            continue
+        title = str(res.get("title") or res.get("name") or "").strip()
+        if not title:
+            continue
+        entry["title"] = title[:200]
+        year = str(res.get("year") or "").strip()
+        if year.isdigit() and len(year) == 4:
+            entry["year"] = int(year)
+        kind = {"movie": "movie", "tv": "show", "show": "show"}.get(str(res.get("type") or "").strip().lower(), "")
+        if kind and not entry.get("type"):
+            entry["type"] = kind
+        raw_ids = res.get("ids")
+        res_ids: Mapping[str, Any] = raw_ids if isinstance(raw_ids, Mapping) else {}
+        tmdb = str(res_ids.get("tmdb") or "").strip()
+        if kind and kind == entry.get("type") and not entry.get("tmdb") and tmdb.isascii() and tmdb.isdigit() and 0 < len(tmdb) <= 12:
+            entry["tmdb"] = tmdb
+        return
+
+
+def _exclusion_candidates(payload: Mapping[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
+    parsed, invalid = exclusions.parse_text(str(payload.get("text") or ""), str(payload.get("type") or "movie"))
+    raw_items = payload.get("items")
+    for raw in raw_items if isinstance(raw_items, list) else []:
+        entry = exclusions.normalize_entry(raw) if isinstance(raw, Mapping) else None
+        if entry:
+            parsed.append(entry)
+        elif isinstance(raw, Mapping):
+            invalid.append(str(raw.get("title") or "?")[:80])
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for entry in parsed:
+        key = exclusions.entry_key(entry)
+        if key and key not in seen:
+            seen.add(key)
+            out.append(entry)
+    return out, invalid
+
+
+def add_exclusions(payload: Mapping[str, Any]) -> dict[str, Any]:
+    candidates, invalid = _exclusion_candidates(payload or {})
+    known = {exclusions.entry_key(e) for e in exclusions.list_entries(_load_config())}
+    lookups = 0
+    for entry in candidates:
+        if exclusions.entry_key(entry) in known or entry.get("title") or lookups >= _EXCLUSION_LOOKUPS:
+            continue
+        lookups += 1
+        _lookup_exclusion_title(entry)
+    now = int(time.time())
+
+    def mutate(cfg: dict[str, Any]) -> tuple[int, bool]:
+        current = exclusions.list_entries(cfg)
+        taken = exclusions.entry_tokens(current)
+        fresh: list[dict[str, Any]] = []
+        for entry in candidates:
+            tokens = exclusions.entry_tokens([entry])
+            if tokens and tokens.isdisjoint(taken):
+                taken |= tokens
+                fresh.append({**entry, "added_at": now})
+        if len(current) + len(fresh) > exclusions.MAX_ENTRIES:
+            return 0, True
+        if fresh:
+            runner.pl_root(cfg, create=True)["exclusions"] = current + fresh
+        return len(fresh), False
+
+    cfg, (added, full) = _update_config(mutate)
+    if full:
+        return {"ok": False, "error": "exclusions_full", "max": exclusions.MAX_ENTRIES}
+    res = list_exclusions(cfg)
+    res.update({"added": added, "invalid": invalid})
+    return res
+
+
+def remove_exclusions(keys: Any) -> dict[str, Any]:
+    drop = {str(k).strip().lower() for k in (keys if isinstance(keys, list) else [keys]) if str(k or "").strip()}
+
+    def mutate(cfg: dict[str, Any]) -> int:
+        current = exclusions.list_entries(cfg)
+        kept = [e for e in current if exclusions.entry_key(e) not in drop]
+        if len(kept) != len(current):
+            runner.pl_root(cfg, create=True)["exclusions"] = kept
+        return len(current) - len(kept)
+
+    cfg, removed = _update_config(mutate)
+    res = list_exclusions(cfg)
+    res["removed"] = removed
+    return res
+
+
 def validate_ruleset_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     ok, why, clean = validate_ruleset(dict(payload or {}), require_id=bool((payload or {}).get("id")))
     return {"ok": ok, "error": why, "ruleset": clean}
@@ -1472,3 +1590,15 @@ def _save(cfg: dict[str, Any]) -> None:
     from cw_platform.config_base import save_config
 
     save_config(cfg)
+
+
+def _load_config() -> dict[str, Any]:
+    from cw_platform.config_base import load_config
+
+    return load_config() or {}
+
+
+def _update_config(mutator: Any) -> tuple[dict[str, Any], Any]:
+    from cw_platform.config_base import update_config
+
+    return update_config(mutator)

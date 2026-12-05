@@ -116,18 +116,12 @@
         "ratings": "Widget «Neueste Bewertungen»",
         "ratingsHelp": "Widget «Neueste Bewertungen»: Zeigt oder verbirgt auf dem Startbildschirm das Poster-Widget mit den neuesten Bewertungen unter der Watchlist.",
         "ratingsHelpLabel": "Hilfe zum Widget «Neueste Bewertungen»",
-        "progress": "Widget «Letzter Fortschritt»",
-        "progressHelp": "Widget «Letzter Fortschritt»: Zeigt oder verbirgt auf dem Startbildschirm das Widget mit der letzten Fortschritts-Abgleich-Aktivität.",
-        "progressHelpLabel": "Hilfe zum Widget «Letzter Fortschritt»",
         "history": "Widget «Letzter Verlauf»",
         "historyHelp": "Widget «Letzter Verlauf»: Zeigt oder verbirgt auf dem Startbildschirm das Medienverlauf-Widget unter der Watchlist.",
         "historyHelpLabel": "Hilfe zum Widget «Letzter Verlauf»",
         "scrobble": "Widget «Letzte Scrobbles»",
         "scrobbleHelp": "Widget «Letzter Scrobble»: Zeigt oder verbirgt auf dem Startbildschirm das Widget mit dem letzten Scrobble unter der Watchlist.",
-        "scrobbleHelpLabel": "Hilfe zum Widget «Letzter Scrobble»",
-        "playlists": "Widget «Letzte Playlists»",
-        "playlistsHelp": "Widget «Letzte Playlists»: Zeigt oder verbirgt auf dem Startbildschirm das Widget mit der letzten Playlist-Abgleich-Aktivität.",
-        "playlistsHelpLabel": "Hilfe zum Widget «Letzte Playlists»"
+        "scrobbleHelpLabel": "Hilfe zum Widget «Letzter Scrobble»"
       },
       "visibility": {
         "title": "Sichtbarkeit",
@@ -2217,7 +2211,10 @@
       "readAllFailed": "Nicht alle Berichtseinträge konnten gelesen werden. Versuche den Download erneut.",
       "setupFirst": "Schließe die Einrichtung der Anwendung ab, bevor du eine Prüfung startest.",
       "chooseRun": "Wähle bei einem Sync-Paar «Ausführen», um eine Prüfung zu starten.",
-      "providerWord": "Anbieter"
+      "providerWord": "Anbieter",
+      "exclude": "Ausschließen",
+      "excludeHint": "{{title}} nie zu einer Liste hinzufügen",
+      "excludedToast": "{{title}} ist jetzt von allen Listen-Abgleichen ausgeschlossen"
     },
     "mapping": {
       "change": {

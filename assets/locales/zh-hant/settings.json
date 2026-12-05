@@ -116,18 +116,12 @@
         "ratings": "最新評分小工具",
         "ratingsHelp": "最新評分小工具：在主頁的待看清單下方顯示或隱藏最新評分海報小工具。",
         "ratingsHelpLabel": "最新評分小工具設定說明",
-        "progress": "最近播放進度小工具",
-        "progressHelp": "最近播放進度小工具：在主頁上顯示或隱藏最近的播放進度同步活動小工具。",
-        "progressHelpLabel": "最近播放進度小工具設定說明",
         "history": "最近觀看紀錄小工具",
         "historyHelp": "最近觀看紀錄小工具：在主頁的待看清單下方顯示或隱藏媒體觀看紀錄小工具。",
         "historyHelpLabel": "最近觀看紀錄小工具設定說明",
         "scrobble": "最近播放紀錄回報小工具",
         "scrobbleHelp": "最近播放紀錄回報小工具：在主頁的待看清單下方顯示或隱藏最近播放紀錄回報小工具。",
-        "scrobbleHelpLabel": "最近播放紀錄回報小工具設定說明",
-        "playlists": "最近播放清單小工具",
-        "playlistsHelp": "最近播放清單小工具：在主頁上顯示或隱藏最近的播放清單同步活動小工具。",
-        "playlistsHelpLabel": "最近播放清單小工具設定說明"
+        "scrobbleHelpLabel": "最近播放紀錄回報小工具設定說明"
       },
       "visibility": {
         "title": "顯示",
@@ -2217,7 +2211,10 @@
       "readAllFailed": "無法讀取所有報告項目。請再試一次下載。",
       "setupFirst": "開始審查前，請先完成應用程式設定。",
       "chooseRun": "在同步配對上選擇「執行」以開始審查。",
-      "providerWord": "服務"
+      "providerWord": "服務",
+      "exclude": "排除",
+      "excludeHint": "永不將 {{title}} 新增到任何清單",
+      "excludedToast": "{{title}} 現已從所有清單同步中排除"
     },
     "mapping": {
       "change": {

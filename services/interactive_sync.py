@@ -16,6 +16,7 @@ from _logging import _redact_log_text
 from cw_platform.orchestrator import Orchestrator
 from cw_platform.orchestrator._interactive import InteractivePlan, fingerprint
 from cw_platform.orchestrator._guards import GUARD_EVENT, guard_record, upsert_guard
+from cw_platform.playlist_exclusions import entry_key, list_entries
 from cw_platform.value_coercion import coerce_bool
 from cw_platform.interactive_reads import ReviewReads
 from .interactive_sync_store import ReviewStore
@@ -40,6 +41,7 @@ class Session:
     touched: float = field(default_factory=time.monotonic)
     plan: InteractivePlan = field(default_factory=InteractivePlan)
     config_hash: str = ""
+    review_hash: str = ""
     mapping_version: str = ""
     pair: dict[str, Any] = field(default_factory=dict)
     import_pair: dict[str, Any] | None = None
@@ -95,7 +97,15 @@ def mapping_version(cfg=None):
 
     dataset = paths(((cfg or {}).get("anime_mapping") or {}).get("release_tag", "v3"))["db"]
     stamp = dataset.stat().st_mtime_ns if dataset.exists() else 0
-    return fingerprint([load_policy(CONFIG_BASE()), load_overrides(), stamp])
+    excluded = sorted(entry_key(e) for e in list_entries(cfg or {}))
+    return fingerprint([load_policy(CONFIG_BASE()), load_overrides(), stamp, excluded])
+
+
+def review_hash(cfg: dict[str, Any]) -> str:
+    root = cfg.get("playlists") if isinstance(cfg, dict) else None
+    if not isinstance(root, dict) or "exclusions" not in root:
+        return fingerprint(cfg)
+    return fingerprint({**cfg, "playlists": {k: v for k, v in root.items() if k != "exclusions"}})
 
 
 def build(session: Session, cfg: dict[str, Any], choices: dict[str, str], *, store=None, selected=None, collecting=False) -> tuple[InteractivePlan, dict[str, Any]]:
@@ -163,7 +173,7 @@ def refresh(session: Session, cfg: dict[str, Any], choices: dict[str, str], *, r
         session.message = "No captured provider data is available. Refresh provider data first."
         session.progress.finish(session.status, session.message)
         return
-    if not reread and fingerprint(cfg) != session.config_hash:
+    if not reread and review_hash(cfg) != session.review_hash:
         session.status = "review"
         session.message = "Settings changed. Refresh provider data before recalculating this review."
         session.progress.finish(session.status, session.message)
@@ -206,6 +216,7 @@ def _finish_review(session, cfg, version, plan, summary, store, *, corrections=(
         session.plan = plan
         session.summary = summary
         session.config_hash = fingerprint(cfg)
+        session.review_hash = review_hash(cfg)
         session.mapping_version = version
         session.revision += 1
         session.selection_version += 1
@@ -256,7 +267,7 @@ def apply(session: Session, cfg: dict[str, Any], selected: set[str], confirm_dry
     session.apply_review = None
     session.report = None
     report = SyncReport(session.store, session.pair)
-    if fingerprint(cfg) != session.config_hash:
+    if review_hash(cfg) != session.review_hash:
         session.status = "review"
         _apply_needs_review(session, selected, "Settings changed. Refresh provider data first.")
         return
@@ -294,6 +305,7 @@ def apply(session: Session, cfg: dict[str, Any], selected: set[str], confirm_dry
         session.new_tracker = None
         cfg = session.config(cfg)
         session.config_hash = fingerprint(cfg)
+        session.review_hash = review_hash(cfg)
     execution = InteractivePlan(preview=False, selected=selected, choices=dict(plan.choices), planned_at=session.planned_at, record_rows=False, reads=session.reads,
                                 allowed_features=set(plan.completed_features), override_dry_run=confirm_dry_run)
     def progress(event):

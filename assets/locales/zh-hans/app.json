@@ -234,11 +234,6 @@
       "latestRatings": "最新评分",
       "refreshLatestRatings": "刷新最新评分",
       "refreshRecentScrobble": "刷新最近的播放记录上报",
-      "recentProgress": "最近播放进度",
-      "refreshRecentProgress": "刷新最近播放进度",
-      "recentPlaylists": "最近播放列表",
-      "refreshRecentPlaylists": "刷新最近播放列表",
-      "syncType": "同步",
       "switchCompact": "将 {{name}} 切换为精简模式",
       "switchHorizontal": "将 {{name}} 切换为水平模式",
       "switchPoster": "将 {{name}} 切换为海报查看",
@@ -249,8 +244,6 @@
       "sinks": "接收端：{{list}}",
       "noScrobbleRoute": "没有播放记录上报路由",
       "noScrobbleSinks": "没有播放记录上报接收端",
-      "percentProgress": "进度 {{percent}}",
-      "progressSync": "播放进度同步",
       "rated": "评分 {{value}}",
       "mobileHint": "选择要在此设备的移动版仪表板上显示的内容。桌面版设置会分开保存。",
       "mainHint": "媒体小组件位于「我的媒体中心」。主页专注于同步活动。",
@@ -261,10 +254,6 @@
         "ratingsCopy": "你的评分和分数会显示在这里。",
         "scrobbleTitle": "尚无播放记录上报",
         "scrobbleCopy": "来自你服务的最近播放记录上报会显示在这里。",
-        "progressTitle": "尚无播放进度同步",
-        "progressCopy": "续播位置的同步活动会显示在这里。",
-        "playlistsTitle": "尚无播放列表同步",
-        "playlistsCopy": "最近的播放列表同步活动会显示在这里。",
         "watchlistTitle": "待看清单尚无项目",
         "watchlistCopy": "已同步的待看清单作品会显示在这里。",
         "errorTitle": "无法加载此小组件",
@@ -298,21 +287,15 @@
         "watcher": "播放监控",
         "generic": "活动"
       },
-      "playlistActivity": "播放列表活动",
-      "playlistSync": "播放列表同步",
       "links": {
         "history": "打开已同步的观看记录",
         "scrobbles": "打开所有播放记录上报",
-        "ratings": "打开所有评分",
-        "progress": "查看所有播放进度",
-        "playlists": "查看所有播放列表"
+        "ratings": "打开所有评分"
       },
       "loadError": {
         "history": "无法加载最近观看记录。",
         "ratings": "无法加载最新评分。",
-        "scrobble": "无法加载最近的播放记录上报。",
-        "progress": "无法加载最近播放进度。",
-        "playlists": "无法加载最近播放列表。"
+        "scrobble": "无法加载最近的播放记录上报。"
       },
       "loadMoreFailed": "无法加载更多项目。",
       "shrink": "缩小 {{name}}",
@@ -755,7 +738,16 @@
       "airedLeft_one": "还有 {{count}} 集已播出",
       "airedLeft_other": "还有 {{count}} 集已播出",
       "upNext": "接下来",
-      "watchedAgo": "{{time}}观看"
+      "watchedAgo": "{{time}}观看",
+      "trendingTitle": "本周热门",
+      "trendingNote": "待看清单还是空的 · TMDB 热门",
+      "trendingMovies": "电影",
+      "trendingShows": "剧集",
+      "trendingType": "热门类型",
+      "showTrending": "显示热门作品",
+      "showActivity": "显示最近活动",
+      "addTitleWatchlist": "将 {{title}} 加入待看清单",
+      "trendingUnavailable": "暂时无法获取热门作品。"
     },
     "collection": {
       "title": "收藏",

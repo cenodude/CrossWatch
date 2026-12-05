@@ -2240,6 +2240,7 @@
       "failed": "失敗",
       "success": "成功",
       "incomplete": "未完成",
+      "missing": "找不到清單",
       "connected": "已連線",
       "warning": "警告"
     },
@@ -2379,6 +2380,28 @@
       "newKeyConfirm": "要建立新的存取金鑰嗎？在你貼上新網址之前，Kometa、Radarr、Sonarr 和 Kodi 都會停止讀取此清單。",
       "stopConfirm": "要停止發佈此清單嗎？網址將無法使用。",
       "updateFailed": "無法更新已發佈的清單。"
+    },
+    "exclusions": {
+      "title": "已排除的標題",
+      "hint": "清單同步永遠不會新增這些標題，已發佈的清單也會將其省略。管理自身項目的清單同步還會將它們從目標中移除。",
+      "inputLabel": "TMDB 或 IMDb ID 或連結",
+      "placeholder": "603、tt0133093 或 themoviedb.org 連結",
+      "typeLabel": "純數字表示",
+      "movie": "電影",
+      "show": "影集",
+      "add": "排除",
+      "none": "沒有已排除的標題",
+      "noneHint": "在上方貼上 TMDB 或 IMDb ID 或連結，以空格或逗號分隔。",
+      "noTitle": "標題未知",
+      "colTitle": "標題",
+      "colIds": "ID",
+      "remove": "從已排除的標題中移除",
+      "added_one": "已排除 {{count}} 個標題",
+      "added_other": "已排除 {{count}} 個標題",
+      "invalid_one": "{{count}} 個項目無法辨識，仍保留在輸入框中",
+      "invalid_other": "{{count}} 個項目無法辨識，仍保留在輸入框中",
+      "failed": "無法更新已排除的標題。",
+      "full": "已排除的標題清單已滿，最多可容納 {{max}} 個標題。"
     },
     "activity": {
       "title": "活動總覽",

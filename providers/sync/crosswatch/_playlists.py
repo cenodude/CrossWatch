@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from cw_platform.id_map import canonical_key, merge_ids
-from cw_platform.playlists import PLAYLIST_KIND_REGULAR, PlaylistItem, PlaylistResource, PlaylistSnapshot
+from cw_platform.playlists import PLAYLIST_KIND_REGULAR, PlaylistItem, PlaylistResource, PlaylistSnapshot, PlaylistUnavailableError
 
 from ._common import _capture_mode, make_logger, merge_tracker_identity, readonly, tracker_minimal, tracker_store
 
@@ -24,7 +24,7 @@ class CrossWatchPlaylistError(RuntimeError):
     pass
 
 
-class CrossWatchPlaylistNotFound(CrossWatchPlaylistError):
+class CrossWatchPlaylistNotFound(CrossWatchPlaylistError, PlaylistUnavailableError):
     pass
 
 

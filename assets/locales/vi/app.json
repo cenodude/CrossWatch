@@ -234,11 +234,6 @@
       "latestRatings": "Đánh giá mới nhất",
       "refreshLatestRatings": "Làm mới đánh giá mới nhất",
       "refreshRecentScrobble": "Làm mới ghi nhận lượt xem gần đây",
-      "recentProgress": "Tiến độ gần đây",
-      "refreshRecentProgress": "Làm mới tiến độ gần đây",
-      "recentPlaylists": "Danh sách phát gần đây",
-      "refreshRecentPlaylists": "Làm mới danh sách phát gần đây",
-      "syncType": "Đồng bộ",
       "switchCompact": "Chuyển {{name}} sang chế độ gọn",
       "switchHorizontal": "Chuyển {{name}} sang chế độ ngang",
       "switchPoster": "Chuyển {{name}} sang dạng áp phích",
@@ -249,8 +244,6 @@
       "sinks": "Đích nhận: {{list}}",
       "noScrobbleRoute": "Không có tuyến ghi nhận lượt xem",
       "noScrobbleSinks": "Không có đích nhận ghi nhận lượt xem",
-      "percentProgress": "Tiến độ {{percent}}",
-      "progressSync": "Đồng bộ tiến độ",
       "rated": "Đánh giá {{value}}",
       "mobileHint": "Chọn những gì hiển thị trên bảng điều khiển di động của thiết bị này. Cài đặt máy tính được giữ riêng.",
       "mainHint": "Tiện ích nội dung có trong Trung tâm nội dung của tôi. Trang chính tập trung vào hoạt động đồng bộ.",
@@ -261,10 +254,6 @@
         "ratingsCopy": "Đánh giá và điểm của bạn sẽ xuất hiện ở đây.",
         "scrobbleTitle": "Chưa có ghi nhận lượt xem",
         "scrobbleCopy": "Ghi nhận lượt xem gần đây từ các dịch vụ của bạn sẽ xuất hiện ở đây.",
-        "progressTitle": "Chưa có lần đồng bộ tiến độ",
-        "progressCopy": "Hoạt động đồng bộ vị trí xem tiếp sẽ xuất hiện ở đây.",
-        "playlistsTitle": "Chưa có lần đồng bộ danh sách phát",
-        "playlistsCopy": "Hoạt động đồng bộ danh sách phát gần đây sẽ xuất hiện ở đây.",
         "watchlistTitle": "Danh sách xem chưa có mục nào",
         "watchlistCopy": "Các tựa trong danh sách xem đã đồng bộ sẽ xuất hiện ở đây.",
         "errorTitle": "Không thể tải tiện ích này",
@@ -298,21 +287,15 @@
         "watcher": "Trình giám sát",
         "generic": "Hoạt động"
       },
-      "playlistActivity": "Hoạt động danh sách phát",
-      "playlistSync": "Đồng bộ danh sách phát",
       "links": {
         "history": "Mở lịch sử đã đồng bộ",
         "scrobbles": "Mở tất cả ghi nhận lượt xem",
-        "ratings": "Mở tất cả đánh giá",
-        "progress": "Xem tất cả tiến độ",
-        "playlists": "Xem tất cả danh sách phát"
+        "ratings": "Mở tất cả đánh giá"
       },
       "loadError": {
         "history": "Không thể tải lịch sử gần đây.",
         "ratings": "Không thể tải đánh giá mới nhất.",
-        "scrobble": "Không thể tải ghi nhận lượt xem gần đây.",
-        "progress": "Không thể tải tiến độ gần đây.",
-        "playlists": "Không thể tải danh sách phát gần đây."
+        "scrobble": "Không thể tải ghi nhận lượt xem gần đây."
       },
       "loadMoreFailed": "Không thể tải thêm mục.",
       "shrink": "Thu nhỏ {{name}}",
@@ -755,7 +738,16 @@
       "airedLeft_one": "còn {{count}} tập đã phát",
       "airedLeft_other": "còn {{count}} tập đã phát",
       "upNext": "Tiếp theo",
-      "watchedAgo": "Đã xem {{time}}"
+      "watchedAgo": "Đã xem {{time}}",
+      "trendingTitle": "Thịnh hành tuần này",
+      "trendingNote": "Chưa có mục nào trong danh sách xem · Thịnh hành trên TMDB",
+      "trendingMovies": "Phim lẻ",
+      "trendingShows": "Phim bộ",
+      "trendingType": "Loại thịnh hành",
+      "showTrending": "Hiện tựa thịnh hành",
+      "showActivity": "Hiện hoạt động gần đây",
+      "addTitleWatchlist": "Thêm {{title}} vào danh sách xem",
+      "trendingUnavailable": "Hiện không có tựa thịnh hành."
     },
     "collection": {
       "title": "Bộ sưu tập",

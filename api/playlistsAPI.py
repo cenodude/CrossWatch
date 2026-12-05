@@ -355,6 +355,29 @@ def api_playlist_ruleset_delete(ruleset_id: str = FPath(...), request: Request =
     return JSONResponse(res, status_code=(200 if res.get("ok") else 400))
 
 
+@router.get("/exclusions")
+def api_playlist_exclusions() -> JSONResponse:
+    return JSONResponse(svc.list_exclusions(load_config() or {}), headers={"Cache-Control": "no-store"})
+
+
+@router.post("/exclusions")
+def api_playlist_exclusions_add(payload: dict[str, Any] = Body(...), request: Request = cast(Request, None)) -> JSONResponse:
+    blocked = _ruleset_admin_required(request)
+    if blocked is not None:
+        return blocked
+    res = svc.add_exclusions(payload or {})
+    return JSONResponse(res, status_code=(200 if res.get("ok") else 400))
+
+
+@router.post("/exclusions/remove")
+def api_playlist_exclusions_remove(payload: dict[str, Any] = Body(...), request: Request = cast(Request, None)) -> JSONResponse:
+    blocked = _ruleset_admin_required(request)
+    if blocked is not None:
+        return blocked
+    res = svc.remove_exclusions((payload or {}).get("keys") or [])
+    return JSONResponse(res, status_code=(200 if res.get("ok") else 400))
+
+
 # Mapping profiles
 
 @router.get("/mappings")

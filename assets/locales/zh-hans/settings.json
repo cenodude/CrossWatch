@@ -116,18 +116,12 @@
         "ratings": "最新评分小组件",
         "ratingsHelp": "最新评分小组件：在主页的待看清单下方显示或隐藏最新评分海报小组件。",
         "ratingsHelpLabel": "最新评分小组件设置说明",
-        "progress": "最近播放进度小组件",
-        "progressHelp": "最近播放进度小组件：在主页上显示或隐藏最近的播放进度同步活动小组件。",
-        "progressHelpLabel": "最近播放进度小组件设置说明",
         "history": "最近观看记录小组件",
         "historyHelp": "最近观看记录小组件：在主页的待看清单下方显示或隐藏媒体观看记录小组件。",
         "historyHelpLabel": "最近观看记录小组件设置说明",
         "scrobble": "最近播放记录上报小组件",
         "scrobbleHelp": "最近播放记录上报小组件：在主页的待看清单下方显示或隐藏最近播放记录上报小组件。",
-        "scrobbleHelpLabel": "最近播放记录上报小组件设置说明",
-        "playlists": "最近播放列表小组件",
-        "playlistsHelp": "最近播放列表小组件：在主页上显示或隐藏最近的播放列表同步活动小组件。",
-        "playlistsHelpLabel": "最近播放列表小组件设置说明"
+        "scrobbleHelpLabel": "最近播放记录上报小组件设置说明"
       },
       "visibility": {
         "title": "显示",
@@ -2217,7 +2211,10 @@
       "readAllFailed": "无法读取所有报告项目。请再试一次下载。",
       "setupFirst": "开始审查前，请先完成应用程序设置。",
       "chooseRun": "在同步配对上选择「运行」以开始审查。",
-      "providerWord": "服务"
+      "providerWord": "服务",
+      "exclude": "排除",
+      "excludeHint": "永不将 {{title}} 添加到任何列表",
+      "excludedToast": "{{title}} 现已从所有列表同步中排除"
     },
     "mapping": {
       "change": {

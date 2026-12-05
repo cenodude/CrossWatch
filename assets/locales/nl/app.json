@@ -234,11 +234,6 @@
       "latestRatings": "Laatste beoordelingen",
       "refreshLatestRatings": "Laatste beoordelingen vernieuwen",
       "refreshRecentScrobble": "Recente scrobbles vernieuwen",
-      "recentProgress": "Recente voortgang",
-      "refreshRecentProgress": "Recente voortgang vernieuwen",
-      "recentPlaylists": "Recente afspeellijsten",
-      "refreshRecentPlaylists": "Recente afspeellijsten vernieuwen",
-      "syncType": "Sync",
       "switchCompact": "{{name}} omzetten naar compacte modus",
       "switchHorizontal": "{{name}} omzetten naar horizontale modus",
       "switchPoster": "{{name}} omzetten naar posterweergave",
@@ -249,8 +244,6 @@
       "sinks": "Bestemmingen: {{list}}",
       "noScrobbleRoute": "Geen scrobbleroute",
       "noScrobbleSinks": "Geen scrobblebestemmingen",
-      "percentProgress": "{{percent}} voortgang",
-      "progressSync": "Voortgangssync",
       "rated": "Beoordeeld {{value}}",
       "mobileHint": "Kies wat er op het mobiele dashboard van dit apparaat verschijnt. Instellingen voor desktop blijven apart.",
       "mainHint": "Mediawidgets zijn beschikbaar in Mijn mediahub. Start richt zich op syncactiviteit.",
@@ -261,10 +254,6 @@
         "ratingsCopy": "Je beoordelingen en scores verschijnen hier.",
         "scrobbleTitle": "Nog geen scrobbles",
         "scrobbleCopy": "Recente scrobbles van je diensten verschijnen hier.",
-        "progressTitle": "Nog geen voortgangssyncs",
-        "progressCopy": "Activiteit van hervatposities verschijnt hier.",
-        "playlistsTitle": "Nog geen afspeellijstsyncs",
-        "playlistsCopy": "Recente afspeellijstsyncs verschijnen hier.",
         "watchlistTitle": "Nog geen items op de watchlist",
         "watchlistCopy": "Gesynchroniseerde titels van de watchlist verschijnen hier.",
         "errorTitle": "Deze widget kon niet worden geladen",
@@ -298,21 +287,15 @@
         "watcher": "Watcher",
         "generic": "Activiteit"
       },
-      "playlistActivity": "Afspeellijstactiviteit",
-      "playlistSync": "Afspeellijstsync",
       "links": {
         "history": "Gesynchroniseerde geschiedenis openen",
         "scrobbles": "Alle scrobbles openen",
-        "ratings": "Alle beoordelingen openen",
-        "progress": "Alle voortgang bekijken",
-        "playlists": "Alle afspeellijsten bekijken"
+        "ratings": "Alle beoordelingen openen"
       },
       "loadError": {
         "history": "Recente geschiedenis kon niet worden geladen.",
         "ratings": "Laatste beoordelingen konden niet worden geladen.",
-        "scrobble": "Recente scrobbles konden niet worden geladen.",
-        "progress": "Recente voortgang kon niet worden geladen.",
-        "playlists": "Recente afspeellijsten konden niet worden geladen."
+        "scrobble": "Recente scrobbles konden niet worden geladen."
       },
       "loadMoreFailed": "Meer items laden mislukt.",
       "shrink": "{{name}} verkleinen",
@@ -755,7 +738,16 @@
       "airedLeft_one": "nog {{count}} uitgezonden",
       "airedLeft_other": "nog {{count}} uitgezonden",
       "upNext": "Volgende",
-      "watchedAgo": "Gekeken {{time}}"
+      "watchedAgo": "Gekeken {{time}}",
+      "trendingTitle": "Populair deze week",
+      "trendingNote": "Nog geen items op je watchlist · Populair op TMDB",
+      "trendingMovies": "Films",
+      "trendingShows": "Series",
+      "trendingType": "Soort populaire titels",
+      "showTrending": "Populaire titels tonen",
+      "showActivity": "Recente activiteit tonen",
+      "addTitleWatchlist": "{{title}} aan watchlist toevoegen",
+      "trendingUnavailable": "Populaire titels zijn nu niet beschikbaar."
     },
     "collection": {
       "title": "Collecties",

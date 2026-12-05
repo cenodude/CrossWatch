@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 
 from cw_platform.id_map import canonical_key
-from cw_platform.playlists import PlaylistItem, PlaylistResource, PlaylistSnapshot
+from cw_platform.playlists import PlaylistItem, PlaylistResource, PlaylistSnapshot, PlaylistUnavailableError
 from cw_platform import playlists_runner as R
 
 
@@ -200,7 +200,7 @@ def test_missing_target_playlist_fails(config_base):
     src = {"L1": {"name": "src", "items": [_movie(1)]}}
     dst = {"T1": {"name": "dst", "items": []}}
     provs = _providers(src, dst)
-    with pytest.raises(R.PlaylistRunError):
+    with pytest.raises(PlaylistUnavailableError):
         R.run_mapping(_cfg(), _mapping(dst_pl="NOPE"), providers=provs)
 
 

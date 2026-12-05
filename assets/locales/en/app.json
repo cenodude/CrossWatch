@@ -234,11 +234,6 @@
       "latestRatings": "Latest Ratings",
       "refreshLatestRatings": "Refresh latest ratings",
       "refreshRecentScrobble": "Refresh recent scrobble",
-      "recentProgress": "Recent Progress",
-      "refreshRecentProgress": "Refresh recent progress",
-      "recentPlaylists": "Recent Playlists",
-      "refreshRecentPlaylists": "Refresh recent playlists",
-      "syncType": "Sync",
       "switchCompact": "Switch {{name}} to compact mode",
       "switchHorizontal": "Switch {{name}} to horizontal mode",
       "switchPoster": "Switch {{name}} to poster view",
@@ -249,8 +244,6 @@
       "sinks": "Sinks: {{list}}",
       "noScrobbleRoute": "No scrobble route",
       "noScrobbleSinks": "No scrobble sinks",
-      "percentProgress": "{{percent}} progress",
-      "progressSync": "Progress sync",
       "rated": "Rated {{value}}",
       "mobileHint": "Choose what appears on this device's mobile dashboard. Desktop settings stay separate.",
       "mainHint": "Media widgets are available in My Media Hub. Main focuses on sync activity.",
@@ -261,10 +254,6 @@
         "ratingsCopy": "Your ratings and scores will appear here.",
         "scrobbleTitle": "No scrobbles yet",
         "scrobbleCopy": "Recent scrobbles from your providers will appear here.",
-        "progressTitle": "No progress syncs yet",
-        "progressCopy": "Resume position sync activity will appear here.",
-        "playlistsTitle": "No playlist syncs yet",
-        "playlistsCopy": "Recent playlist sync activity will appear here.",
         "watchlistTitle": "No watchlist items yet",
         "watchlistCopy": "Synced watchlist titles will appear here.",
         "errorTitle": "Could not load this widget",
@@ -298,21 +287,15 @@
         "watcher": "Watcher",
         "generic": "Activity"
       },
-      "playlistActivity": "Playlist activity",
-      "playlistSync": "Playlist sync",
       "links": {
         "history": "Open synced history",
         "scrobbles": "Open all scrobbles",
-        "ratings": "Open all ratings",
-        "progress": "View all progress",
-        "playlists": "View all playlists"
+        "ratings": "Open all ratings"
       },
       "loadError": {
         "history": "Recent history could not be loaded.",
         "ratings": "Latest ratings could not be loaded.",
-        "scrobble": "Recent scrobble could not be loaded.",
-        "progress": "Recent progress could not be loaded.",
-        "playlists": "Recent playlists could not be loaded."
+        "scrobble": "Recent scrobble could not be loaded."
       },
       "loadMoreFailed": "Could not load more items.",
       "shrink": "Shrink {{name}}",
@@ -755,7 +738,16 @@
       "airedLeft_one": "{{count}} aired left",
       "airedLeft_other": "{{count}} aired left",
       "upNext": "Up next",
-      "watchedAgo": "Watched {{time}}"
+      "watchedAgo": "Watched {{time}}",
+      "trendingTitle": "Trending this week",
+      "trendingNote": "No watchlist items yet · Trending on TMDB",
+      "trendingMovies": "Movies",
+      "trendingShows": "Shows",
+      "trendingType": "Trending type",
+      "showTrending": "Show trending titles",
+      "showActivity": "Show recent activity",
+      "addTitleWatchlist": "Add {{title}} to watchlist",
+      "trendingUnavailable": "Trending titles are not available right now."
     },
     "collection": {
       "title": "Collections",

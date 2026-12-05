@@ -2240,6 +2240,7 @@
       "failed": "Fehlgeschlagen",
       "success": "Erfolg",
       "incomplete": "Unvollständig",
+      "missing": "Liste nicht gefunden",
       "connected": "Verbunden",
       "warning": "Warnung"
     },
@@ -2379,6 +2380,28 @@
       "newKeyConfirm": "Neuen Zugriffsschlüssel erstellen? Kometa, Radarr, Sonarr und Kodi lesen diese Liste nicht mehr, bis du die neuen Adressen einfügst.",
       "stopConfirm": "Veröffentlichung dieser Liste beenden? Die Adressen funktionieren dann nicht mehr.",
       "updateFailed": "Die veröffentlichte Liste konnte nicht aktualisiert werden."
+    },
+    "exclusions": {
+      "title": "Ausgeschlossene Titel",
+      "hint": "Listen-Abgleiche fügen diese Titel nie hinzu und veröffentlichte Listen lassen sie weg. Ein Listen-Abgleich, der seine Einträge verwaltet, entfernt sie auch aus dem Ziel.",
+      "inputLabel": "TMDB- oder IMDb-IDs oder Links",
+      "placeholder": "603, tt0133093 oder ein themoviedb.org-Link",
+      "typeLabel": "Reine Nummern sind",
+      "movie": "Film",
+      "show": "Serie",
+      "add": "Ausschließen",
+      "none": "Keine ausgeschlossenen Titel",
+      "noneHint": "Füge oben TMDB- oder IMDb-IDs oder Links ein, getrennt durch Leerzeichen oder Kommas.",
+      "noTitle": "Titel unbekannt",
+      "colTitle": "Titel",
+      "colIds": "IDs",
+      "remove": "Aus den ausgeschlossenen Titeln entfernen",
+      "added_one": "{{count}} Titel ausgeschlossen",
+      "added_other": "{{count}} Titel ausgeschlossen",
+      "invalid_one": "{{count}} Eintrag wurde nicht erkannt und bleibt im Feld",
+      "invalid_other": "{{count}} Einträge wurden nicht erkannt und bleiben im Feld",
+      "failed": "Die ausgeschlossenen Titel konnten nicht aktualisiert werden.",
+      "full": "Die Liste der ausgeschlossenen Titel ist voll. Sie fasst höchstens {{max}} Titel."
     },
     "activity": {
       "title": "Aktivitätsübersicht",

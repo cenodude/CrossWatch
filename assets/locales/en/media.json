@@ -2240,6 +2240,7 @@
       "failed": "Failed",
       "success": "Success",
       "incomplete": "Incomplete",
+      "missing": "List not found",
       "connected": "Connected",
       "warning": "Warning"
     },
@@ -2379,6 +2380,28 @@
       "newKeyConfirm": "Create a new access key? Kometa, Radarr, Sonarr and Kodi stop reading this list until you paste the new addresses.",
       "stopConfirm": "Stop publishing this list? The addresses stop working.",
       "updateFailed": "Could not update the published list."
+    },
+    "exclusions": {
+      "title": "Excluded titles",
+      "hint": "List syncs never add these titles and published lists leave them out. A list sync that manages its items also removes them from the destination.",
+      "inputLabel": "TMDB or IMDb IDs or links",
+      "placeholder": "603, tt0133093 or a themoviedb.org link",
+      "typeLabel": "Plain numbers are",
+      "movie": "Movie",
+      "show": "Show",
+      "add": "Exclude",
+      "none": "No excluded titles",
+      "noneHint": "Paste TMDB or IMDb IDs or links above, separated by spaces or commas.",
+      "noTitle": "Title unknown",
+      "colTitle": "Title",
+      "colIds": "IDs",
+      "remove": "Remove from excluded titles",
+      "added_one": "{{count}} title excluded",
+      "added_other": "{{count}} titles excluded",
+      "invalid_one": "{{count}} entry was not recognised and is left in the box",
+      "invalid_other": "{{count}} entries were not recognised and are left in the box",
+      "failed": "Could not update the excluded titles.",
+      "full": "The excluded titles list is full. It holds at most {{max}} titles."
     },
     "activity": {
       "title": "Activity overview",

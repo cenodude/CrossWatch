@@ -2240,6 +2240,7 @@
       "failed": "Thất bại",
       "success": "Thành công",
       "incomplete": "Chưa hoàn tất",
+      "missing": "Không tìm thấy danh sách",
       "connected": "Đã kết nối",
       "warning": "Cảnh báo"
     },
@@ -2379,6 +2380,28 @@
       "newKeyConfirm": "Tạo khóa truy cập mới? Kometa, Radarr, Sonarr và Kodi sẽ ngừng đọc danh sách này cho đến khi bạn dán các địa chỉ mới.",
       "stopConfirm": "Ngừng xuất bản danh sách này? Các địa chỉ sẽ ngừng hoạt động.",
       "updateFailed": "Không thể cập nhật danh sách đã xuất bản."
+    },
+    "exclusions": {
+      "title": "Tiêu đề bị loại trừ",
+      "hint": "Đồng bộ danh sách không bao giờ thêm các tiêu đề này và danh sách đã xuất bản sẽ bỏ qua chúng. Đồng bộ danh sách quản lý mục của mình cũng xóa chúng khỏi đích.",
+      "inputLabel": "ID hoặc liên kết TMDB hay IMDb",
+      "placeholder": "603, tt0133093 hoặc liên kết themoviedb.org",
+      "typeLabel": "Số đơn thuần là",
+      "movie": "Phim",
+      "show": "Chương trình",
+      "add": "Loại trừ",
+      "none": "Không có tiêu đề bị loại trừ",
+      "noneHint": "Dán ID hoặc liên kết TMDB hay IMDb ở trên, phân tách bằng dấu cách hoặc dấu phẩy.",
+      "noTitle": "Không rõ tiêu đề",
+      "colTitle": "Tiêu đề",
+      "colIds": "ID",
+      "remove": "Xóa khỏi tiêu đề bị loại trừ",
+      "added_one": "Đã loại trừ {{count}} tiêu đề",
+      "added_other": "Đã loại trừ {{count}} tiêu đề",
+      "invalid_one": "{{count}} mục không được nhận dạng và vẫn nằm trong ô",
+      "invalid_other": "{{count}} mục không được nhận dạng và vẫn nằm trong ô",
+      "failed": "Không thể cập nhật tiêu đề bị loại trừ.",
+      "full": "Danh sách tiêu đề bị loại trừ đã đầy. Danh sách chứa tối đa {{max}} tiêu đề."
     },
     "activity": {
       "title": "Tổng quan hoạt động",
