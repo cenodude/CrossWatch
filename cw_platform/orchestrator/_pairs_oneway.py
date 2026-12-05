@@ -16,7 +16,7 @@ import os
 import re
 import datetime as _dt
 
-from ._progress_completion import fcfg_for_progress_target
+from ._progress_completion import fcfg_for_progress_target, resume_moved_keys, single_resume_per_show
 from ..run_control import cancel_requested
 from ..interactive_reads import read_once
 from ..matching_details import match_details
@@ -247,7 +247,7 @@ def select_baseline_keys(success_keys, result) -> list:
 from ..provider_instances import normalize_instance_id
 
 from ..collection_media import media_update as _collection_media_update
-from ..id_map import migrate_media_index, minimal as _minimal, canonical_key as _ck, merge_ids as _merge_ids, _norm_type, part_fragment as _part_fragment
+from ..id_map import migrate_media_index, minimal as _minimal, canonical_key as _ck, merge_ids as _merge_ids, episode_own_ids as _episode_own_ids, _norm_type, part_fragment as _part_fragment
 from ..history_events import has_history_watch, history_sync_key, minimal_history_item
 from ..anime_mapping.service import (
     anime_mapping_pair_feature_options as _anime_pair_feature_options,
@@ -535,16 +535,19 @@ def _enrich_index_payload(cur: dict[str, Any], prev: dict[str, Any], feature: st
 
         merged: dict[str, Any] = dict(pv)
 
+        sids_prev = pv.get("show_ids") if isinstance(pv.get("show_ids"), Mapping) else None
+        sids_cur = cv.get("show_ids") if isinstance(cv.get("show_ids"), Mapping) else None
+        sids = _merge_ids(sids_prev, sids_cur)
+
         # Merge IDs
         ids_prev = pv.get("ids") if isinstance(pv.get("ids"), Mapping) else None
         ids_cur = cv.get("ids") if isinstance(cv.get("ids"), Mapping) else None
+        if ids_prev and _norm_type(cv.get("type") or pv.get("type")) == "episode":
+            ids_prev = _episode_own_ids(ids_prev, sids)
         ids = _merge_ids(ids_prev, ids_cur)
         if ids:
             merged["ids"] = ids
 
-        sids_prev = pv.get("show_ids") if isinstance(pv.get("show_ids"), Mapping) else None
-        sids_cur = cv.get("show_ids") if isinstance(cv.get("show_ids"), Mapping) else None
-        sids = _merge_ids(sids_prev, sids_cur)
         if sids:
             merged["show_ids"] = sids
 
@@ -1483,7 +1486,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             dst_for_src = dict(dst_full or {})
 
         dst_progress_fcfg = fcfg_for_progress_target(fcfg, dst_ops)
-        adds, mirror_removes = diff_progress(src_idx, dst_for_src, fcfg=dst_progress_fcfg)
+        adds, mirror_removes = diff_progress(src_idx, dst_for_src, fcfg=dst_progress_fcfg, target_idx=dst_full)
         
         # Mirror-mode clears for progress:
         if (
@@ -1699,6 +1702,10 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                 observed.append(it)
             elif not _present(src_obs, src_obs_alias, it):
                 observed.append(it)
+
+        if observed and feature == "progress" and single_resume_per_show(src_ops):
+            moved = resume_moved_keys({str(i): it for i, it in enumerate(observed)}, [str(i) for i in range(len(observed))], src_obs)
+            observed = [it for i, it in enumerate(observed) if str(i) not in moved]
 
         if not observed:
             return observed_removes

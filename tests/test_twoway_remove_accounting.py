@@ -95,9 +95,9 @@ def _run(monkeypatch, *, count, n_items, remove_result):
     cleared: list[list[str]] = []
     monkeypatch.setattr(
         twoway, "record_unresolved",
-        lambda dst, feature, items, *, hint="": recorded.append({"hint": hint, "items": [dict(i) for i in items]}) or {"ok": True},
+        lambda dst, feature, items, *, hint="", **_k: recorded.append({"hint": hint, "items": [dict(i) for i in items]}) or {"ok": True},
     )
-    monkeypatch.setattr(twoway, "clear_unresolved", lambda dst, feature, keys: cleared.append(list(keys)) or {"ok": True})
+    monkeypatch.setattr(twoway, "clear_unresolved", lambda dst, feature, keys, **_k: cleared.append(list(keys)) or {"ok": True})
 
     items = {_key(n): _ep(n) for n in range(1, n_items + 1)}
     monkeypatch.setattr(twoway, "build_snapshots_for_feature", lambda **_k: {"TRAKT": dict(items), "SIMKL": {}})
@@ -195,7 +195,7 @@ def test_twoway_promoted_failed_add_still_counts_as_run_unresolved(monkeypatch):
     monkeypatch.setattr(twoway, "load_unresolved_keys", lambda *_a, **_k: {bad_key})
     monkeypatch.setattr(twoway, "record_attempts", lambda *_a, **_k: {"ok": True, "count": 1, "promoted": 1, "promoted_keys": [bad_key]})
     cleared: list[list[str]] = []
-    monkeypatch.setattr(twoway, "clear_unresolved", lambda _dst, _feature, keys: cleared.append(list(keys)) or {"ok": True})
+    monkeypatch.setattr(twoway, "clear_unresolved", lambda _dst, _feature, keys, **_k: cleared.append(list(keys)) or {"ok": True})
 
     class _MixedAddOps(_Ops):
         def add(self, _cfg, items, *, feature, dry_run=False):
