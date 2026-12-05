@@ -554,18 +554,18 @@ export default {
   async mount(root, props = {}) {
     view.context = props.context && typeof props.context === "object" ? {...props.context} : {};
     await injectCss();
-    root.closest(".cx-modal-shell")?.classList.add("cw-assistant-shell");
+    root.closest(".cx-modal-shell")?.classList.add("cw-assistant-shell", "cw-page-dialog");
     root.innerHTML = `
       <div class="cw-assistant">
-        <div class="cx-head as-head">
-          <span class="as-mark material-symbols-rounded" aria-hidden="true">auto_awesome</span>
-          <div class="as-titles">
+        <header class="cw-tool-head as-head">
+          <span class="cw-tool-icon" aria-hidden="true"><span class="material-symbols-rounded">auto_awesome</span></span>
+          <div class="cw-tool-titles">
             <h2>${TH("assistant.modal.title")}</h2>
             <p id="as-sub">${TH("assistant.modal.subtitle")}</p>
           </div>
-          <button class="as-icon" type="button" id="as-new" title="${TH("assistant.modal.newChat")}" aria-label="${TH("assistant.modal.newChat")}" hidden><span class="material-symbols-rounded" aria-hidden="true">edit_square</span></button>
-          <button class="as-icon" type="button" id="as-close" title="${TH("assistant.modal.close")}" aria-label="${TH("assistant.modal.close")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
-        </div>
+          <button class="cw-tool-close" type="button" id="as-new" title="${TH("assistant.modal.newChat")}" aria-label="${TH("assistant.modal.newChat")}" hidden><span class="material-symbols-rounded" aria-hidden="true">edit_square</span></button>
+          <button class="cw-tool-close" type="button" id="as-close" title="${TH("assistant.modal.close")}" aria-label="${TH("assistant.modal.close")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+        </header>
         <div class="as-scroll" id="as-scroll">
           <div class="as-notice" id="as-notice" hidden>
             <span class="material-symbols-rounded" aria-hidden="true">info</span>
@@ -578,7 +578,7 @@ export default {
               <div class="as-bar">
                 <label class="as-scope"><select id="as-scope" aria-label="${TH("assistant.modal.scopeLabel")}">${SCOPES.map(([value, label]) => `<option value="${value}"${value === view.scope ? " selected" : ""}>${label}</option>`).join("")}</select></label>
                 <span class="as-count" id="as-count">0/${MAX_QUESTION}</span>
-                <button class="as-send" type="submit" id="as-send" disabled><span class="material-symbols-rounded" aria-hidden="true">send</span><span>${TH("assistant.modal.send")}</span></button>
+                <button class="as-send" type="submit" id="as-send" title="${TH("assistant.modal.send")}" aria-label="${TH("assistant.modal.send")}" disabled><span class="material-symbols-rounded" aria-hidden="true">arrow_upward</span></button>
               </div>
             </form>
             <small class="as-looked" id="as-context" hidden></small>

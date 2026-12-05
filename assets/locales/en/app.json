@@ -682,7 +682,7 @@
         "intro": "Choose how media is displayed.",
         "mediaDetailsHint": "Choose the full or compact card on Main and Hub.",
         "themeHint": "Saved to your account, so it follows you to every device.",
-        "themeDefault": "App default"
+        "themeDefault": "Default"
       },
       "timezone": "Timezone",
       "timezoneHint": "Used for dates and day/month grouping.",

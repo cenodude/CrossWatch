@@ -661,6 +661,10 @@ for(const width of [390,1440]) test(`Hub History preserves filters, provider act
   await clickRecordControl(panel,'[data-timeline-toggle]');
   await page.locator('#profile-history-timeline .cw-hist-bars').waitFor();
   assert.equal(await page.locator('#profile-history-timeline [data-timeline-month-jump]').count(),2);
+  await panel.locator('.cw-hist-day-head').first().waitFor();
+  assert.equal(await panel.locator('.cw-hist-day-head').first().evaluate(el=>getComputedStyle(el).position),'sticky');
+  const chip=await panel.locator('.cw-hist-time').first().textContent();
+  assert.match(chip,/[A-Za-z]/,chip);
   const zoom=page.locator('#profile-history-timeline .cw-hist-zoom-level');
   const initialZoom=await zoom.textContent();
   await page.locator('#profile-history-timeline [data-timeline-zoom="1"]').click();

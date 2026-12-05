@@ -682,7 +682,7 @@
         "intro": "选择媒体的显示方式。",
         "mediaDetailsHint": "选择在主页和媒体中心显示完整或精简卡片。",
         "themeHint": "保存在你的账户中，在每台设备上都生效。",
-        "themeDefault": "应用默认"
+        "themeDefault": "默认"
       },
       "timezone": "时区",
       "timezoneHint": "用于日期以及按日／月分组。",
