@@ -79,6 +79,10 @@ class PlaylistNotFound(PlaylistError):
     pass
 
 
+class PlaylistGone(PlaylistNotFound, PlaylistUnavailableError):
+    pass
+
+
 class PlaylistItemsRequired(PlaylistError, PlaylistUserError):
     pass
 
@@ -341,7 +345,7 @@ def _find_playlist(srv: Any, playlist_id: Any) -> Any:
     for pl in _iter_video_playlists(srv):
         if str(getattr(pl, "title", "") or "") == want:
             return pl
-    raise PlaylistNotFound(f"plex playlist not found: {want}")
+    raise PlaylistGone(f"plex playlist not found: {want}")
 
 
 def _find_collection(srv: Any, collection_id: Any) -> tuple[Any, Any]:
@@ -359,7 +363,7 @@ def _find_collection(srv: Any, collection_id: Any) -> tuple[Any, Any]:
         title = str(getattr(coll, "title", "") or "")
         if want_key in {rk, key, title}:
             return section, coll
-    raise PlaylistNotFound(f"plex collection not found: {collection_id}")
+    raise PlaylistGone(f"plex collection not found: {collection_id}")
 
 
 def _obj_key(obj: Any) -> str:

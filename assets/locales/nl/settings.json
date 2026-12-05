@@ -116,18 +116,12 @@
         "ratings": "Widget laatste beoordelingen",
         "ratingsHelp": "Widget laatste beoordelingen: toont of verbergt de posterwidget met laatste beoordelingen onder de watchlist op het startscherm.",
         "ratingsHelpLabel": "Hulp bij instelling widget laatste beoordelingen",
-        "progress": "Widget recente voortgang",
-        "progressHelp": "Widget recente voortgang: toont of verbergt de widget met recente voortgangssyncs op het startscherm.",
-        "progressHelpLabel": "Hulp bij instelling widget recente voortgang",
         "history": "Widget recente geschiedenis",
         "historyHelp": "Widget recente geschiedenis: toont of verbergt de mediageschiedeniswidget onder de watchlist op het startscherm.",
         "historyHelpLabel": "Hulp bij instelling widget recente geschiedenis",
         "scrobble": "Widget recente scrobbles",
         "scrobbleHelp": "Widget recente scrobbles: toont of verbergt de widget met recente scrobbles onder de watchlist op het startscherm.",
-        "scrobbleHelpLabel": "Hulp bij instelling widget recente scrobbles",
-        "playlists": "Widget recente afspeellijsten",
-        "playlistsHelp": "Widget recente afspeellijsten: toont of verbergt de widget met recente afspeellijstsyncs op het startscherm.",
-        "playlistsHelpLabel": "Hulp bij instelling widget recente afspeellijsten"
+        "scrobbleHelpLabel": "Hulp bij instelling widget recente scrobbles"
       },
       "visibility": {
         "title": "Zichtbaarheid",
@@ -2217,7 +2211,10 @@
       "readAllFailed": "Niet alle rapportitems konden worden gelezen. Probeer opnieuw te downloaden.",
       "setupFirst": "Rond de installatie af voordat je een controle start.",
       "chooseRun": "Kies Uitvoeren bij een syncpaar om een controle te starten.",
-      "providerWord": "Provider"
+      "providerWord": "Provider",
+      "exclude": "Uitsluiten",
+      "excludeHint": "{{title}} nooit aan een lijst toevoegen",
+      "excludedToast": "{{title}} is nu uitgesloten van alle lijstsynchronisaties"
     },
     "mapping": {
       "change": {

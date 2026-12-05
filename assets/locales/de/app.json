@@ -234,11 +234,6 @@
       "latestRatings": "Neueste Bewertungen",
       "refreshLatestRatings": "Neueste Bewertungen aktualisieren",
       "refreshRecentScrobble": "Letzten Scrobble aktualisieren",
-      "recentProgress": "Letzter Fortschritt",
-      "refreshRecentProgress": "Letzten Fortschritt aktualisieren",
-      "recentPlaylists": "Letzte Playlists",
-      "refreshRecentPlaylists": "Letzte Playlists aktualisieren",
-      "syncType": "Abgleich",
       "switchCompact": "{{name}} kompakt anzeigen",
       "switchHorizontal": "{{name}} horizontal anzeigen",
       "switchPoster": "{{name}} als Poster anzeigen",
@@ -249,8 +244,6 @@
       "sinks": "Ziele: {{list}}",
       "noScrobbleRoute": "Keine Scrobble-Route",
       "noScrobbleSinks": "Keine Scrobble-Ziele",
-      "percentProgress": "{{percent}} Fortschritt",
-      "progressSync": "Fortschritts-Abgleich",
       "rated": "Bewertet {{value}}",
       "mobileHint": "Wähle, was auf der Handy-Startseite dieses Geräts erscheint. Die Einstellungen für den Desktop bleiben getrennt.",
       "mainHint": "Medien-Widgets gibt es in «Mein Medien-Hub». «Start» zeigt vor allem die Abgleich-Aktivität.",
@@ -261,10 +254,6 @@
         "ratingsCopy": "Deine Bewertungen und Wertungen erscheinen hier.",
         "scrobbleTitle": "Noch keine Scrobbles",
         "scrobbleCopy": "Die letzten Scrobbles deiner Anbieter erscheinen hier.",
-        "progressTitle": "Noch keine Fortschritts-Abgleiche",
-        "progressCopy": "Die Abgleich-Aktivität der Wiedergabepositionen erscheint hier.",
-        "playlistsTitle": "Noch keine Playlist-Abgleiche",
-        "playlistsCopy": "Die letzte Playlist-Abgleich-Aktivität erscheint hier.",
         "watchlistTitle": "Noch keine Watchlist-Elemente",
         "watchlistCopy": "Abgeglichene Watchlist-Titel erscheinen hier.",
         "errorTitle": "Dieses Widget konnte nicht geladen werden",
@@ -298,21 +287,15 @@
         "watcher": "Watcher",
         "generic": "Aktivität"
       },
-      "playlistActivity": "Playlist-Aktivität",
-      "playlistSync": "Playlist-Abgleich",
       "links": {
         "history": "Abgeglichenen Verlauf öffnen",
         "scrobbles": "Alle Scrobbles öffnen",
-        "ratings": "Alle Bewertungen öffnen",
-        "progress": "Gesamten Fortschritt anzeigen",
-        "playlists": "Alle Playlists anzeigen"
+        "ratings": "Alle Bewertungen öffnen"
       },
       "loadError": {
         "history": "Der letzte Verlauf konnte nicht geladen werden.",
         "ratings": "Neueste Bewertungen konnten nicht geladen werden.",
-        "scrobble": "Der letzte Scrobble konnte nicht geladen werden.",
-        "progress": "Der letzte Fortschritt konnte nicht geladen werden.",
-        "playlists": "Die letzten Playlists konnten nicht geladen werden."
+        "scrobble": "Der letzte Scrobble konnte nicht geladen werden."
       },
       "loadMoreFailed": "Weitere Elemente konnten nicht geladen werden.",
       "shrink": "{{name}} verkleinern",
@@ -755,7 +738,16 @@
       "airedLeft_one": "noch {{count}} ausgestrahlt",
       "airedLeft_other": "noch {{count}} ausgestrahlt",
       "upNext": "Als Nächstes",
-      "watchedAgo": "Gesehen {{time}}"
+      "watchedAgo": "Gesehen {{time}}",
+      "trendingTitle": "Diese Woche angesagt",
+      "trendingNote": "Noch nichts auf der Merkliste · Angesagt auf TMDB",
+      "trendingMovies": "Filme",
+      "trendingShows": "Serien",
+      "trendingType": "Art der angesagten Titel",
+      "showTrending": "Angesagte Titel anzeigen",
+      "showActivity": "Letzte Aktivität anzeigen",
+      "addTitleWatchlist": "{{title}} zur Merkliste hinzufügen",
+      "trendingUnavailable": "Angesagte Titel sind gerade nicht verfügbar."
     },
     "collection": {
       "title": "Sammlungen",

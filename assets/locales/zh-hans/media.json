@@ -2240,6 +2240,7 @@
       "failed": "失败",
       "success": "成功",
       "incomplete": "未完成",
+      "missing": "找不到列表",
       "connected": "已连接",
       "warning": "警告"
     },
@@ -2379,6 +2380,28 @@
       "newKeyConfirm": "要创建新的访问密钥吗？在你粘贴新网址之前，Kometa、Radarr、Sonarr 和 Kodi 都会停止读取此列表。",
       "stopConfirm": "要停止发布此列表吗？网址将无法使用。",
       "updateFailed": "无法更新已发布的列表。"
+    },
+    "exclusions": {
+      "title": "已排除的标题",
+      "hint": "列表同步永远不会添加这些标题，已发布的列表也会将其省略。管理自身项目的列表同步还会将它们从目标中移除。",
+      "inputLabel": "TMDB 或 IMDb ID 或链接",
+      "placeholder": "603、tt0133093 或 themoviedb.org 链接",
+      "typeLabel": "纯数字表示",
+      "movie": "电影",
+      "show": "剧集",
+      "add": "排除",
+      "none": "没有已排除的标题",
+      "noneHint": "在上方粘贴 TMDB 或 IMDb ID 或链接，用空格或逗号分隔。",
+      "noTitle": "标题未知",
+      "colTitle": "标题",
+      "colIds": "ID",
+      "remove": "从已排除的标题中移除",
+      "added_one": "已排除 {{count}} 个标题",
+      "added_other": "已排除 {{count}} 个标题",
+      "invalid_one": "{{count}} 个条目无法识别，仍保留在输入框中",
+      "invalid_other": "{{count}} 个条目无法识别，仍保留在输入框中",
+      "failed": "无法更新已排除的标题。",
+      "full": "已排除的标题列表已满，最多可容纳 {{max}} 个标题。"
     },
     "activity": {
       "title": "活动总览",

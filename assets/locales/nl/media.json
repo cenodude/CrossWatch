@@ -2240,6 +2240,7 @@
       "failed": "Mislukt",
       "success": "Geslaagd",
       "incomplete": "Onvolledig",
+      "missing": "Lijst niet gevonden",
       "connected": "Verbonden",
       "warning": "Waarschuwing"
     },
@@ -2379,6 +2380,28 @@
       "newKeyConfirm": "Nieuwe toegangssleutel maken? Kometa, Radarr, Sonarr en Kodi lezen deze lijst niet meer tot je de nieuwe adressen plakt.",
       "stopConfirm": "Stoppen met publiceren van deze lijst? De adressen werken dan niet meer.",
       "updateFailed": "De gepubliceerde lijst kon niet worden bijgewerkt."
+    },
+    "exclusions": {
+      "title": "Uitgesloten titels",
+      "hint": "Lijstsynchronisaties voegen deze titels nooit toe en gepubliceerde lijsten laten ze weg. Een lijstsynchronisatie die zijn items beheert, haalt ze ook uit de bestemming.",
+      "inputLabel": "TMDB- of IMDb-ID's of links",
+      "placeholder": "603, tt0133093 of een themoviedb.org-link",
+      "typeLabel": "Losse nummers zijn",
+      "movie": "Film",
+      "show": "Serie",
+      "add": "Uitsluiten",
+      "none": "Geen uitgesloten titels",
+      "noneHint": "Plak hierboven TMDB- of IMDb-ID's of links, gescheiden door spaties of komma's.",
+      "noTitle": "Titel onbekend",
+      "colTitle": "Titel",
+      "colIds": "ID's",
+      "remove": "Verwijderen uit uitgesloten titels",
+      "added_one": "{{count}} titel uitgesloten",
+      "added_other": "{{count}} titels uitgesloten",
+      "invalid_one": "{{count}} invoer werd niet herkend en staat nog in het vak",
+      "invalid_other": "{{count}} invoeren werden niet herkend en staan nog in het vak",
+      "failed": "De uitgesloten titels konden niet worden bijgewerkt.",
+      "full": "De lijst met uitgesloten titels is vol. Er passen maximaal {{max}} titels in."
     },
     "activity": {
       "title": "Activiteitenoverzicht",

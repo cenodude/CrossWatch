@@ -234,11 +234,6 @@
       "latestRatings": "最新評分",
       "refreshLatestRatings": "重新整理最新評分",
       "refreshRecentScrobble": "重新整理最近的播放紀錄回報",
-      "recentProgress": "最近播放進度",
-      "refreshRecentProgress": "重新整理最近播放進度",
-      "recentPlaylists": "最近播放清單",
-      "refreshRecentPlaylists": "重新整理最近播放清單",
-      "syncType": "同步",
       "switchCompact": "將 {{name}} 切換為精簡模式",
       "switchHorizontal": "將 {{name}} 切換為水平模式",
       "switchPoster": "將 {{name}} 切換為海報檢視",
@@ -249,8 +244,6 @@
       "sinks": "接收端：{{list}}",
       "noScrobbleRoute": "沒有播放紀錄回報路由",
       "noScrobbleSinks": "沒有播放紀錄回報接收端",
-      "percentProgress": "進度 {{percent}}",
-      "progressSync": "播放進度同步",
       "rated": "評分 {{value}}",
       "mobileHint": "選擇要在此裝置的行動版儀表板上顯示的內容。桌面版設定會分開保存。",
       "mainHint": "媒體小工具位於「我的媒體中心」。主頁專注於同步活動。",
@@ -261,10 +254,6 @@
         "ratingsCopy": "你的評分和分數會顯示在這裡。",
         "scrobbleTitle": "尚無播放紀錄回報",
         "scrobbleCopy": "來自你服務的最近播放紀錄回報會顯示在這裡。",
-        "progressTitle": "尚無播放進度同步",
-        "progressCopy": "續播位置的同步活動會顯示在這裡。",
-        "playlistsTitle": "尚無播放清單同步",
-        "playlistsCopy": "最近的播放清單同步活動會顯示在這裡。",
         "watchlistTitle": "待看清單尚無項目",
         "watchlistCopy": "已同步的待看清單作品會顯示在這裡。",
         "errorTitle": "無法載入此小工具",
@@ -298,21 +287,15 @@
         "watcher": "播放監控",
         "generic": "活動"
       },
-      "playlistActivity": "播放清單活動",
-      "playlistSync": "播放清單同步",
       "links": {
         "history": "開啟已同步的觀看紀錄",
         "scrobbles": "開啟所有播放紀錄回報",
-        "ratings": "開啟所有評分",
-        "progress": "檢視所有播放進度",
-        "playlists": "檢視所有播放清單"
+        "ratings": "開啟所有評分"
       },
       "loadError": {
         "history": "無法載入最近觀看紀錄。",
         "ratings": "無法載入最新評分。",
-        "scrobble": "無法載入最近的播放紀錄回報。",
-        "progress": "無法載入最近播放進度。",
-        "playlists": "無法載入最近播放清單。"
+        "scrobble": "無法載入最近的播放紀錄回報。"
       },
       "loadMoreFailed": "無法載入更多項目。",
       "shrink": "縮小 {{name}}",
@@ -755,7 +738,16 @@
       "airedLeft_one": "還有 {{count}} 集已播出",
       "airedLeft_other": "還有 {{count}} 集已播出",
       "upNext": "接下來",
-      "watchedAgo": "{{time}}觀看"
+      "watchedAgo": "{{time}}觀看",
+      "trendingTitle": "本週熱門",
+      "trendingNote": "待看清單還是空的 · TMDB 熱門",
+      "trendingMovies": "電影",
+      "trendingShows": "劇集",
+      "trendingType": "熱門類型",
+      "showTrending": "顯示熱門作品",
+      "showActivity": "顯示最近活動",
+      "addTitleWatchlist": "將 {{title}} 加入待看清單",
+      "trendingUnavailable": "暫時無法取得熱門作品。"
     },
     "collection": {
       "title": "收藏",

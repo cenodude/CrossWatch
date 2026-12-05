@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from cw_platform.config_base import CONFIG as CONFIG_DIR, _decrypt_secret, _encrypt_secret
+from cw_platform.playlist_exclusions import matcher as exclusion_matcher
 from cw_platform.playlists import supports_playlists
 from cw_platform.provider_instances import build_provider_config_view, list_instance_ids, normalize_instance_id
 
@@ -338,4 +339,6 @@ def list_items(cfg: Mapping[str, Any], feed: Mapping[str, Any]) -> list[dict[str
                                          instance=instance)
     except Exception:
         return None
-    return [dict(entry.item or {}) for entry in snap.items]
+    items = [dict(entry.item or {}) for entry in snap.items]
+    is_excluded = exclusion_matcher(cfg)
+    return [item for item in items if not is_excluded(item)] if is_excluded else items

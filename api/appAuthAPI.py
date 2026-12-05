@@ -741,6 +741,8 @@ def non_admin_api_allowed(path: Any, method: Any) -> bool:
         return m == "POST"
     if p == "/api/playlists/rulesets" or p.startswith("/api/playlists/rulesets/"):
         return m == "GET"
+    if p == "/api/playlists/exclusions" or p.startswith("/api/playlists/exclusions/"):
+        return m == "GET"
     if p in {"/api/run", "/api/run/cancel", "/api/run/summary", "/api/run/summary/file", "/api/run/summary/stream", "/api/run/unresolved"}:
         return m in {"GET", "POST"}
     if p == "/api/pairs" or p.startswith("/api/pairs/"):

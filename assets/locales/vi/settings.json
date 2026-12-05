@@ -116,18 +116,12 @@
         "ratings": "Tiện ích đánh giá mới nhất",
         "ratingsHelp": "Tiện ích đánh giá mới nhất: Hiện hoặc ẩn tiện ích áp phích đánh giá mới nhất bên dưới Danh sách xem trên Trang chính.",
         "ratingsHelpLabel": "Trợ giúp cài đặt tiện ích đánh giá mới nhất",
-        "progress": "Tiện ích tiến độ gần đây",
-        "progressHelp": "Tiện ích tiến độ gần đây: Hiện hoặc ẩn tiện ích hoạt động đồng bộ tiến độ gần đây trên Trang chính.",
-        "progressHelpLabel": "Trợ giúp cài đặt tiện ích tiến độ gần đây",
         "history": "Tiện ích lịch sử gần đây",
         "historyHelp": "Tiện ích lịch sử gần đây: Hiện hoặc ẩn tiện ích lịch sử nội dung bên dưới Danh sách xem trên Trang chính.",
         "historyHelpLabel": "Trợ giúp cài đặt tiện ích lịch sử gần đây",
         "scrobble": "Tiện ích ghi nhận lượt xem gần đây",
         "scrobbleHelp": "Tiện ích ghi nhận lượt xem gần đây: Hiện hoặc ẩn tiện ích ghi nhận lượt xem gần đây bên dưới Danh sách xem trên Trang chính.",
-        "scrobbleHelpLabel": "Trợ giúp cài đặt tiện ích ghi nhận lượt xem gần đây",
-        "playlists": "Tiện ích danh sách phát gần đây",
-        "playlistsHelp": "Tiện ích danh sách phát gần đây: Hiện hoặc ẩn tiện ích hoạt động đồng bộ danh sách phát gần đây trên Trang chính.",
-        "playlistsHelpLabel": "Trợ giúp cài đặt tiện ích danh sách phát gần đây"
+        "scrobbleHelpLabel": "Trợ giúp cài đặt tiện ích ghi nhận lượt xem gần đây"
       },
       "visibility": {
         "title": "Hiển thị",
@@ -2217,7 +2211,10 @@
       "readAllFailed": "Không thể đọc mọi mục báo cáo. Hãy thử tải lại.",
       "setupFirst": "Hãy hoàn tất thiết lập ứng dụng trước khi bắt đầu xem lại.",
       "chooseRun": "Chọn Chạy trên một cặp đồng bộ để bắt đầu xem lại.",
-      "providerWord": "Dịch vụ"
+      "providerWord": "Dịch vụ",
+      "exclude": "Loại trừ",
+      "excludeHint": "Không bao giờ thêm {{title}} vào danh sách nào",
+      "excludedToast": "{{title}} hiện bị loại trừ khỏi mọi đồng bộ danh sách"
     },
     "mapping": {
       "change": {
