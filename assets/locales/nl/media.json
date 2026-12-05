@@ -1641,6 +1641,7 @@
     "nextPage": "Volgende pagina",
     "selectPage": "Pagina selecteren",
     "markReviewed": "Als bekeken markeren",
+    "reviewIgnoresHint": "Meldt deze {{count}} items ook niet meer bij volgende syncs",
     "loading": "Laden…",
     "dragResize": "Sleep om de grootte te wijzigen",
     "backToEvents": "Terug naar gebeurtenissen",

@@ -10,6 +10,7 @@ import shutil
 
 from cw_platform.config_base import state_dir as cw_state_dir
 from ._scope import scope_safe
+from ._reviewed import reviewed_keys
 
 _DIR: str | None = None
 
@@ -24,7 +25,7 @@ _SUCCESS_VERSION = 2
 _BARE_TMDB_KEY = re.compile(r"tmdb:\d+", re.IGNORECASE)
 
 class PhantomGuard:
-    def __init__(self, src: str, dst: str, feature: str, ttl_days: int | None = None, enabled: bool = True):
+    def __init__(self, src: str, dst: str, feature: str, ttl_days: int | None = None, enabled: bool = True, instance: str | None = None):
         legacy_base = f"{feature.lower()}.{src.lower()}-{dst.lower()}"
         scope = scope_safe()
         base = f"{legacy_base}.{scope}"
@@ -46,6 +47,7 @@ class PhantomGuard:
                 pass
         self._ttl = int(ttl_days) if ttl_days else None
         self._enabled = bool(enabled)
+        self._dst, self._feature, self._instance = dst, feature, instance
     def _now(self) -> int: return int(time.time())
 
     def _read_keys(self, p: Path) -> set[str]:
@@ -138,17 +140,19 @@ class PhantomGuard:
                 state_store.blackbox_put(pair_key, k, reason="phantom-replan")
         except Exception:
             pass
-        emit(
-            "blocked.counts",
-            feature="*",
-            dst=pair_key.split("-")[-1],
-            pair=pair_key,
-            blocked_global_tomb=0,
-            blocked_pair_tomb=0,
-            blocked_unresolved=0,
-            blocked_blackbox=len(blocked),
-            blocked_total=len(blocked),
-        )
+        reported = len(blocked) - len(reviewed_keys(self._feature, self._dst, self._instance, {keyfn(it) for it in blocked}))
+        if reported > 0:
+            emit(
+                "blocked.counts",
+                feature="*",
+                dst=pair_key.split("-")[-1],
+                pair=pair_key,
+                blocked_global_tomb=0,
+                blocked_pair_tomb=0,
+                blocked_unresolved=0,
+                blocked_blackbox=reported,
+                blocked_total=reported,
+            )
         return keep, len(blocked)
 
     def record_success(self, successful_keys: Iterable[str]) -> None:

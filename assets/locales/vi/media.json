@@ -1641,6 +1641,7 @@
     "nextPage": "Trang sau",
     "selectPage": "Chọn trang",
     "markReviewed": "Đánh dấu đã xem xét",
+    "reviewIgnoresHint": "Đồng thời không báo lại {{count}} mục này ở các lần đồng bộ sau",
     "loading": "Đang tải…",
     "dragResize": "Kéo để đổi kích thước",
     "backToEvents": "Quay lại sự kiện",

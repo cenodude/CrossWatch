@@ -7,6 +7,7 @@ from collections.abc import Sequence, Mapping
 from typing import Any, Callable, cast
 from ._scope import provider_call
 from . import _unresolved as _unresolved_mod
+from ._reviewed import reviewed_keys
 from ..run_control import SyncCancelled, cancel_requested
 from ..interactive_reads import replaying
 from ..matching_details import match_details
@@ -339,14 +340,22 @@ def _normalize(
 
         unresolved_details: list[dict[str, Any]] = []
         reason_counts: dict[str, int] = {}
+        row_keys = {id(raw): [k for k in [str(raw.get("key") or ""), *_accounting_keys(_unwrap(raw)[0])] if k and k != "unknown:"]
+                    for raw in unresolved_list if isinstance(raw, Mapping) and isinstance(_unwrap(raw)[0], Mapping)}
+        known = reviewed_keys(feature, dst, instance, {k for keys in row_keys.values() for k in keys})
+        reviewed_total = 0
         for raw in unresolved_list:
             if not isinstance(raw, Mapping):
                 continue
             item_u, hint_u = _unwrap(raw)
             if not isinstance(item_u, Mapping):
                 continue
+            reviewed = bool(known) and any(k in known for k in row_keys.get(id(raw), []))
             reason_key = str(hint_u) if hint_u else "unknown"
-            reason_counts[reason_key] = reason_counts.get(reason_key, 0) + 1
+            if reviewed:
+                reviewed_total += 1
+            else:
+                reason_counts[reason_key] = reason_counts.get(reason_key, 0) + 1
             details = match_details(raw.get("match_details"))
             failure: dict[str, Any] = {"reason": str(hint_u or f"{tag}:provider_unresolved")}
             provider_hint = reason_hint(raw.get("hint"), hint_u)
@@ -357,7 +366,7 @@ def _normalize(
             for failure_key in [str(raw.get("key") or ""), *_accounting_keys(item_u)]:
                 if failure_key and failure_key != "unknown:":
                     failure_details[failure_key] = failure
-            if len(unresolved_details) >= _UNRESOLVED_EXAMPLE_CAP:
+            if reviewed or len(unresolved_details) >= _UNRESOLVED_EXAMPLE_CAP:
                 continue
             detail: dict[str, Any] = {}
             for field in ("type", "title", "name", "year", "season", "episode", "series_title", "show_title", "ids", "show_ids"):
@@ -374,19 +383,22 @@ def _normalize(
                 detail["match_details"] = details
             unresolved_details.append(detail)
 
-        _total = len(unresolved_list)
-        emit(
-            "apply:unresolved",
-            provider=dst,
-            destination_instance=instance,
-            feature=feature,
-            count=_total,
-            items=unresolved_details,
-            total=_total,
-            shown=len(unresolved_details),
-            omitted=max(0, _total - len(unresolved_details)),
-            reason_counts=reason_counts,
-        )
+        _total = len(unresolved_list) - reviewed_total
+        if reviewed_total:
+            emit("debug", msg="unresolved.reviewed", feature=feature, dst=dst, destination_instance=instance, count=reviewed_total)
+        if _total > 0:
+            emit(
+                "apply:unresolved",
+                provider=dst,
+                destination_instance=instance,
+                feature=feature,
+                count=_total,
+                items=unresolved_details,
+                total=_total,
+                shown=len(unresolved_details),
+                omitted=max(0, _total - len(unresolved_details)),
+                reason_counts=reason_counts,
+            )
 
         def _has_ids(x: Mapping[str, Any] | None) -> bool:
             _id_keys = ("tmdb", "imdb", "tvdb", "trakt", "slug")

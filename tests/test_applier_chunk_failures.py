@@ -398,3 +398,108 @@ def test_cancelled_writes_never_blackbox_unsent_items(monkeypatch, mode):
         assert "tmdb:5" not in ops.sent and "tmdb:6" not in ops.sent
 
     assert not _stored_keys(f"{target.lower()}_history.*blackbox.json")
+
+
+def _as_run(fn):
+    from cw_platform.orchestrator._reviewed import issue_run_id
+
+    def run(run_id):
+        token = issue_run_id.set(run_id)
+        try:
+            return fn(run_id)
+        finally:
+            issue_run_id.reset(token)
+    return run
+
+
+@pytest.mark.parametrize("mode", ["one-way", "two-way to B"])
+def test_reviewed_items_are_retried_but_no_longer_reported(monkeypatch, mode):
+    from cw_platform.orchestrator import _pairs_oneway as oneway, _pairs_twoway as twoway
+    from cw_platform.review_store import ReviewedIssueStore
+
+    _pair_runner(monkeypatch, mode, verify=False, real_blackbox=False)
+    reviews = ReviewedIssueStore()
+
+    @_as_run
+    def sync(run_id):
+        events: list[tuple[str, dict[str, Any]]] = []
+        ops = _HistoryOps(report={"tmdb:3"})
+        ctx = SimpleNamespace(
+            config={"sync": {"include_observed_deletes": False, "verify_after_write": False, "blackbox": {"enabled": False}}, "runtime": {}},
+            providers={"SRC": _HistoryOps(), "DEST": ops},
+            emit=lambda ev, **kw: events.append((ev, kw)), emit_info=lambda *_a, **_k: None, dbg=lambda *_a, **_k: None,
+            dry_run=False, snap_cache={}, snap_ttl_sec=0, state_store=_StateStore(), stats_manual_blocked=0, apply_chunk_pause_ms=0,
+        )
+        if mode == "one-way":
+            res = oneway.run_one_way_feature(ctx, "SRC", "DEST", feature="history", fcfg={}, health_map={})
+        else:
+            res = twoway._two_way_sync(ctx, "SRC", "DEST", feature="history", fcfg={}, health_map={})
+        return res, [ev for ev, _ in events], ops
+
+    res, events, _ = sync("r1")
+    assert res["unresolved"] == 1 and "apply:unresolved" in events
+    assert reviews.review_run("r1") == {"open": 0, "reviewed": 1}
+    res, events, ops = sync("r2")
+    assert "tmdb:3" in ops.sent
+    assert res["unresolved"] == 0
+    assert not {"apply:unresolved", "archive:item_failures"} & set(events)
+    reviews.unreview_run("r1")
+    res, events, _ = sync("r3")
+    assert res["unresolved"] == 1 and "apply:unresolved" in events
+
+
+@pytest.mark.parametrize("mode", ["one-way", "two-way to B"])
+def test_reviewed_manual_blocks_leave_the_logged_counts(monkeypatch, mode):
+    from cw_platform.orchestrator import _pairs_oneway as oneway, _pairs_twoway as twoway
+    from cw_platform.review_store import ReviewedIssueStore
+
+    _pair_runner(monkeypatch, mode, verify=False, real_blackbox=False)
+    module = oneway if mode == "one-way" else twoway
+    monkeypatch.setattr(module, "_manual_policy", lambda *_a, **_k: ([], {"tmdb:3"}))
+
+    @_as_run
+    def sync(run_id):
+        events: list[tuple[str, dict[str, Any]]] = []
+        ctx = SimpleNamespace(
+            config={"sync": {"include_observed_deletes": False, "verify_after_write": False, "blackbox": {"enabled": False}}, "runtime": {}},
+            providers={"SRC": _HistoryOps(), "DEST": _HistoryOps()},
+            emit=lambda ev, **kw: events.append((ev, kw)), emit_info=lambda *_a, **_k: None, dbg=lambda *_a, **_k: None,
+            dry_run=False, snap_cache={}, snap_ttl_sec=0, state_store=_StateStore(), stats_manual_blocked=0, apply_chunk_pause_ms=0,
+        )
+        if mode == "one-way":
+            res = oneway.run_one_way_feature(ctx, "SRC", "DEST", feature="history", fcfg={}, health_map={})
+        else:
+            res = twoway._two_way_sync(ctx, "SRC", "DEST", feature="history", fcfg={}, health_map={})
+        logged = sum(int(kw.get("blocked_items") or kw.get("blocked_manual") or 0) for ev, kw in events
+                     if ev == "debug" and kw.get("msg") in {"blocked.manual", "blocked.counts"})
+        return res["blocked"], logged
+
+    assert sync("r1") == (1, 1)
+    ReviewedIssueStore().review_run("r1")
+    assert sync("r2") == (0, 0)
+
+
+@pytest.mark.parametrize("mode", ["one-way", "two-way to B"])
+def test_reviewed_blocked_items_no_longer_count_as_blocked(monkeypatch, mode):
+    from cw_platform.orchestrator import _pairs_oneway as oneway, _pairs_twoway as twoway
+    from cw_platform.review_store import ReviewedIssueStore
+
+    _pair_runner(monkeypatch, mode, verify=False, real_blackbox=False)
+    module = oneway if mode == "one-way" else twoway
+    monkeypatch.setattr(module, "apply_blocklist", lambda _state, items, **_kw: [it for it in items if canonical_key(it) != "tmdb:3"])
+
+    @_as_run
+    def sync(run_id):
+        ctx = SimpleNamespace(
+            config={"sync": {"include_observed_deletes": False, "verify_after_write": False, "blackbox": {"enabled": False}}, "runtime": {}},
+            providers={"SRC": _HistoryOps(), "DEST": _HistoryOps()},
+            emit=lambda *_a, **_k: None, emit_info=lambda *_a, **_k: None, dbg=lambda *_a, **_k: None,
+            dry_run=False, snap_cache={}, snap_ttl_sec=0, state_store=_StateStore(), stats_manual_blocked=0, apply_chunk_pause_ms=0,
+        )
+        if mode == "one-way":
+            return oneway.run_one_way_feature(ctx, "SRC", "DEST", feature="history", fcfg={}, health_map={})
+        return twoway._two_way_sync(ctx, "SRC", "DEST", feature="history", fcfg={}, health_map={})
+
+    assert sync("r1")["blocked"] == 1
+    ReviewedIssueStore().review_run("r1")
+    assert sync("r2")["blocked"] == 0

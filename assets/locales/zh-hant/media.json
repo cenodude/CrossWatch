@@ -1641,6 +1641,7 @@
     "nextPage": "下一頁",
     "selectPage": "選取頁面",
     "markReviewed": "標記為已審查",
+    "reviewIgnoresHint": "之後的同步也不再回報這 {{count}} 個項目",
     "loading": "載入中…",
     "dragResize": "拖曳以調整大小",
     "backToEvents": "返回事件",

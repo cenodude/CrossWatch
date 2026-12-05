@@ -916,7 +916,8 @@ def acknowledge(title_id: Any, *, by: str | None = None, undo: bool = False, des
         c.execute("UPDATE event_titles SET dirty=1 WHERE id=?", (item["id"],))
     refresh_dirty(c)
     fresh = get_title(item["id"], related_limit=1, conn=c) or item
-    return {"ok": True, "id": item["id"], "acknowledged_at": fresh.get("acknowledged_at"), "attention": fresh.get("attention")}
+    return {"ok": True, "id": item["id"], "acknowledged_at": fresh.get("acknowledged_at"), "attention": fresh.get("attention"),
+            "group_ids": gids}
 
 
 def acknowledge_matching(
@@ -966,4 +967,4 @@ def acknowledge_matching(
             )
         mark_dirty_for_groups(c, ordered)
     refresh_dirty(c)
-    return {"ok": True, "titles": titles_hit, "groups": len(ordered)}
+    return {"ok": True, "titles": titles_hit, "groups": len(ordered), "group_ids": ordered}

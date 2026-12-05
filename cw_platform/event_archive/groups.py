@@ -10,7 +10,7 @@ import re
 import sqlite3
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from functools import wraps
 from typing import Any, Callable, ParamSpec, TypeVar
@@ -1573,6 +1573,25 @@ def _build_tree(c: sqlite3.Connection, *, order: str | None, limit: int, offset:
     lim = max(1, min(int(limit or 50), 500))
     off = max(0, int(offset or 0))
     return {"items": top[off:off + lim], "total": total, "limit": lim, "offset": off}
+
+
+def group_problem_items(group_ids: Iterable[int], *, conn: sqlite3.Connection | None = None) -> list[dict[str, Any]]:
+    c = conn or get_conn()
+    ids = sorted({int(gid) for gid in group_ids})
+    if c is None or not ids:
+        return []
+    rows: list[dict[str, Any]] = []
+    for start in range(0, len(ids), 500):
+        part = ids[start:start + 500]
+        cur = c.execute(
+            "SELECT DISTINCT group_id, feature, destination_provider, destination_instance, item_key, title, season, episode, reason_code "
+            f"FROM events WHERE group_id IN ({','.join('?' for _ in part)}) AND event_type IN {_PROBLEM_TYPES_SQL} "
+            "AND COALESCE(item_key,'')<>'' AND COALESCE(destination_provider,'')<>''",
+            part,
+        )
+        names = [d[0] for d in cur.description]
+        rows.extend(dict(zip(names, row)) for row in cur.fetchall())
+    return rows
 
 
 def acknowledge_group(group_id: Any, *, by: str | None = None, conn: sqlite3.Connection | None = None) -> dict[str, Any]:

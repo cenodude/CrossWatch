@@ -352,8 +352,8 @@ for(const theme of ["original","flat-dark","flat-light"]) {
           assert.equal(await page.locator('.an-list-column').isVisible(),true);
           assert.ok(Math.abs(await page.evaluate(()=>scrollY)-scroll)<3);
           assert.equal(await page.evaluate(()=>document.activeElement?.dataset.row),'1');
-          await page.locator('#an-mobile-view').selectOption('system');
-          assert.equal(await page.locator('#an-view-title').textContent(),'System health');
+          await page.locator('#an-mobile-view').selectOption('blocked');
+          assert.equal(await page.locator('#an-view-title').textContent(),'Blocked items');
           await page.locator('#an-mobile-view').selectOption('all');
           await page.locator('.an-item-button').first().waitFor();
           state.empty=true;

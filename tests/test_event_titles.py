@@ -267,7 +267,7 @@ def test_mark_all_reviewed_follows_filters_and_scope(conn):
     assert titles.list_titles(domain="sync", attention=True, conn=conn)["total"] == 3
     only_simkl = lambda row: row.get("destination_provider") in (None, "SIMKL")
     res = titles.acknowledge_matching(domain="sync", destination="mdblist", row_filter=only_simkl, by="user", conn=conn)
-    assert res == {"ok": True, "titles": 0, "groups": 0}
+    assert res == {"ok": True, "titles": 0, "groups": 0, "group_ids": []}
     res = titles.acknowledge_matching(domain="sync", destination="mdblist", by="admin", conn=conn)
     assert res["titles"] == 2
     left = titles.list_titles(domain="sync", attention=True, conn=conn)
