@@ -8,7 +8,7 @@ import time
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from cw_platform.id_map import canonical_key, minimal as id_minimal
+from cw_platform.id_map import canonical_key, coalesce_ids, minimal as id_minimal
 from cw_platform.interactive_reads import remember_resource, retained_read
 from cw_platform.playlists import (
     PLAYLIST_KIND_REGULAR,
@@ -137,12 +137,14 @@ def _media_from_row(row: Mapping[str, Any]) -> dict[str, Any] | None:
     inner_raw = row.get("item")
     inner: Mapping[str, Any] = inner_raw if isinstance(inner_raw, Mapping) else {}
     title = str(inner.get("title") or row.get("title") or "").strip()
+    inner_ids_raw = inner.get("ids")
+    inner_ids = coalesce_ids(inner_ids_raw) if isinstance(inner_ids_raw, Mapping) else {}
     if typ == "movie":
         if len(parts) != 3:
             raise FloppyPlaylistError("floppy_playlists_invalid_list_item")
-        out: dict[str, Any] = {"type": "movie", "ids": {"tmdb": media_id}}
+        out: dict[str, Any] = {"type": "movie", "ids": {**inner_ids, "tmdb": media_id}}
     elif len(parts) == 3:
-        out = {"type": "show", "ids": {"tmdb": media_id}}
+        out = {"type": "show", "ids": {**inner_ids, "tmdb": media_id}}
     elif len(parts) == 4 and parts[3].isdigit():
         out = {"type": "season", "show_ids": {"tmdb": media_id}, "season": int(parts[3]), "ids": {}}
     elif len(parts) == 5 and parts[3].isdigit() and parts[4].isdigit():

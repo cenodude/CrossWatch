@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from .config_base import CONFIG_BASE
-from .id_map import _norm_type, any_key_overlap, canonical_key, typed_keys_for_item
+from .id_map import _norm_type, any_key_overlap, canonical_key, ids_from, typed_keys_for_item, unified_keys_from_ids
 from .playlists import (
     BUILTIN_RULESETS,
     BUILTIN_TRAKT_FREE_ACCOUNT_RULESET_ID,
@@ -320,7 +321,7 @@ def _typed_baseline(baseline: set[str], items: Mapping[str, Any]) -> set[str]:
     for dst_key, item in items.items():
         if not isinstance(item, PlaylistItem):
             continue
-        for alias in _playlist_item_keys(item) & missing:
+        for alias in _kind_aliases(item) & missing:
             aliased.setdefault(alias, set()).add(dst_key)
     return (typed - set(aliased)) | {dst_key for keys in aliased.values() for dst_key in keys}
 
@@ -646,9 +647,138 @@ def _playlist_item_keys(item: PlaylistItem) -> set[str]:
         keys.update(typed_keys_for_item(media))
     except Exception:
         pass
-    if _norm_type(media.get("type")) == "episode":
+    typ = _norm_type(media.get("type"))
+    if typ == "episode":
         keys = {k if "#" in k or "|" in k else f"{k}#episode" for k in keys}
+    if typ in ("season", "episode") and isinstance(media.get("show_ids"), Mapping):
+        base = canonical_key(media)
+        frag = base[base.find("#"):] if "#" in base else ""
+        if frag.startswith(("#season:", "#s")):
+            keys.update(f"{key}{frag}".lower() for key in unified_keys_from_ids(ids_from({"ids": media.get("show_ids")})))
     return {k for k in keys if k}
+
+
+_SHARED_ID_KEYS = frozenset({"tmdb", "imdb", "tvdb", "trakt", "simkl", "mal", "anilist", "kitsu", "anidb"})
+
+
+def _key_groups(key: str) -> set[str]:
+    base, _, frag = key.partition("#")
+    if base.partition(":")[0] not in _SHARED_ID_KEYS:
+        return set()
+    if not frag:
+        return {"movie"} if base.startswith("tmdb:") else {"movie", "show"}
+    if frag == "show":
+        return {"show"}
+    if frag.startswith("part:"):
+        return {"movie"}
+    if frag.startswith("season:"):
+        return {"season"}
+    if frag == "episode" or re.fullmatch(r"s\d+e\d+", frag):
+        return {"episode"}
+    return set()
+
+
+def _item_group(item: PlaylistItem) -> str:
+    media = item.item if isinstance(item.item, Mapping) else {}
+    typ = _norm_type(media.get("type"))
+    return "show" if typ == "anime" else typ
+
+
+def _kind_aliases(item: PlaylistItem) -> set[str]:
+    group = _item_group(item)
+    return {a for a in _playlist_item_keys(item) if "|" not in a and group in _key_groups(a)}
+
+
+def _alias_owners(pairs: Iterable[tuple[str, PlaylistItem]]) -> dict[tuple[str, str], str | None]:
+    owners: dict[tuple[str, str], str | None] = {}
+    for key, item in pairs:
+        group = _item_group(item)
+        own = str(key).lower()
+        for alias in _kind_aliases(item) | ({own} if group in _key_groups(own) else set()):
+            owner = owners.get((group, alias), key)
+            owners[(group, alias)] = key if owner == key else None
+    return owners
+
+
+def _matching_key(item: PlaylistItem | None, owners: Mapping[tuple[str, str], str | None]) -> str | None:
+    if item is None:
+        return None
+    group = _item_group(item)
+    found = {owners[(group, a)] for a in _kind_aliases(item) if (group, a) in owners}
+    if len(found) != 1 or None in found:
+        return None
+    return next(iter(found))
+
+
+def _keys_in_target(keys: Sequence[str], src_by_key: Mapping[str, PlaylistItem], dst_by_key: Mapping[str, PlaylistItem]) -> list[str]:
+    owners: dict[tuple[str, str], str | None] | None = None
+    out: list[str] = []
+    produced_by: dict[str, str] = {}
+    for key in keys:
+        found = key
+        if key not in dst_by_key and key in src_by_key:
+            if owners is None:
+                owners = _alias_owners(dst_by_key.items())
+            found = _matching_key(src_by_key[key], owners) or key
+        if produced_by.setdefault(found, key) != key:
+            continue
+        out.append(found)
+    return out
+
+
+def _align_targets_to_source(agg: dict[str, Any], source_by_key: Mapping[str, PlaylistItem]) -> None:
+    owners = _alias_owners(source_by_key.items())
+    current_logical: dict[str, PlaylistItem] = agg["logical"]
+    current_physical: dict[str, list[dict[str, Any]]] = agg["physical"]
+    rename: dict[str, str] = {}
+    for key, item in current_logical.items():
+        if key in source_by_key:
+            continue
+        match = _matching_key(item, owners)
+        if match:
+            rename[key] = match
+    agg["renamed"] = rename
+    if not rename:
+        return
+    logical: dict[str, PlaylistItem] = {}
+    physical: dict[str, list[dict[str, Any]]] = {}
+    for key, item in current_logical.items():
+        logical.setdefault(rename.get(key, key), item)
+    for key, locs in current_physical.items():
+        physical.setdefault(rename.get(key, key), []).extend(locs)
+    listed = {str(row.get("key")) for row in agg["duplicates"]}
+    for key in set(rename.values()):
+        locs = physical.get(key) or []
+        if len(locs) > 1 and key not in listed:
+            agg["duplicates"].append({"key": key, "endpoints": [x["endpoint_id"] for x in locs]})
+    agg["logical"], agg["physical"] = logical, physical
+
+
+def _saved_key_translator(source_by_key: Mapping[str, PlaylistItem], physical: Mapping[str, list[dict[str, Any]]],
+                          saved: Mapping[str, Mapping[str, Any]]) -> Callable[[str], str]:
+    current = set(source_by_key) | set(physical)
+    pairs: list[tuple[str, PlaylistItem]] = list(source_by_key.items())
+    pairs.extend((key, loc["item"]) for key, locs in physical.items() for loc in locs if isinstance(loc.get("item"), PlaylistItem))
+    owners = _alias_owners(pairs)
+
+    def translate(key: str) -> str:
+        if key in current:
+            return key
+        alias = str(key).lower()
+        groups = _key_groups(alias)
+        row = saved.get(key)
+        item = row.get("item") if isinstance(row, Mapping) else None
+        typ = _norm_type(item.get("type")) if isinstance(item, Mapping) and item.get("type") else ""
+        if typ:
+            groups &= {"show" if typ == "anime" else typ}
+        elif "#" not in alias and not alias.startswith("imdb:"):
+            return key
+        found = {owners[(g, alias)] for g in groups if (g, alias) in owners}
+        if len(found) != 1 or None in found:
+            return key
+        return next(iter(found)) or key
+
+    return translate
 
 
 def _snapshot_key_union(items: Iterable[PlaylistItem]) -> set[str]:
@@ -761,6 +891,7 @@ def _plan_ruleset(
         if isinstance(tgt, Mapping) and tgt.get("pending_create") and not review_pending:
             _materialize_pending(providers, cfg, mapping, tgt, source_items, materialize=materialize)
     agg = _aggregate_targets(providers, cfg, targets, review_pending=review_pending)
+    _align_targets_to_source(agg, source_by_key)
     warnings: list[str] = list(agg.get("warnings") or [])
     if ruleset["direction"] == "bidirectional":
         _merge_warnings(warnings, source_snap.resource)
@@ -768,10 +899,14 @@ def _plan_ruleset(
     target_set = set(target_by_key)
     physical = agg["physical"]
     entry = _state_entry(mapping)
-    assignments = _assignment_map(entry)
+    saved_assignments = _assignment_map(entry)
+    translate = _saved_key_translator(source_by_key, physical, saved_assignments)
+    assignments: dict[str, dict[str, Any]] = {}
+    for saved_key, row in sorted(saved_assignments.items(), key=lambda kv: translate(kv[0]) != kv[0]):
+        assignments.setdefault(translate(saved_key), row)
     initialized = bool(entry.get("last_success"))
-    prev_source = {str(k) for k in ((entry.get("last_success") or {}).get("source_keys") or [])}
-    prev_target = {str(k) for k in ((entry.get("last_success") or {}).get("target_keys") or [])}
+    prev_source = {translate(str(k)) for k in ((entry.get("last_success") or {}).get("source_keys") or [])}
+    prev_target = {translate(str(k)) for k in ((entry.get("last_success") or {}).get("target_keys") or [])}
     managed = {k for k, v in assignments.items() if v.get("managed", True)}
     if not initialized:
         managed = set(source_set)
@@ -889,6 +1024,7 @@ def _plan_ruleset(
         "ruleset": ruleset,
         "state_entry": entry,
         "endpoint_ids": endpoint_ids,
+        "renamed": agg.get("renamed") or {},
     }
     return plan, ctx
 
@@ -994,7 +1130,7 @@ def build_plan(
 
     if order == ORDER_PRESERVE:
         projected = (dst_set | set(additions)) - set(removals)
-        target_order = [k for k in src_keys if k in projected]
+        target_order = [k for k in _keys_in_target(src_keys, src_by_key, dst_by_key) if k in projected]
         plan.target_order = target_order
         current_order = [k for k in dst_snap.ordered_keys() if k in projected]
         if not dst_resource.can_reorder:
@@ -1018,6 +1154,7 @@ def build_plan(
         "dst_set": dst_set,
         "src_set": src_set,
         "src_keys": src_keys,
+        "src_by_key": src_by_key,
         "dst_keys": dst_snap.ordered_keys(),
         "seeded_keys": {k for k in seeded_keys if k in dst_set},
         "pending_review": pending_review,
@@ -1194,6 +1331,7 @@ def _apply_ruleset_mapping(
         final_target_keys.update(keys)
     for keys in ctx["target_removals"].values():
         final_target_keys.difference_update(keys)
+    final_target_keys.update(raw for raw, key in ctx["renamed"].items() if key in final_target_keys)
     next_assignments: dict[str, dict[str, Any]] = {}
     for key in sorted(ctx["final_managed"]):
         eid = str(ctx["assignment_target"].get(key) or _first_physical_endpoint(ctx["physical"], key) or "")
@@ -1478,6 +1616,7 @@ def run_mapping(
                 dst_snap2 = dst_ops.get_playlist_snapshot(dst_cfg, dst_pl, instance=dst_inst)
                 present = set(dst_snap2.by_key().keys())
                 current_order = dst_snap2.ordered_keys()
+                plan.target_order = _keys_in_target(plan.target_order, ctx["src_by_key"], dst_snap2.by_key())
         except Exception:
             present = set()
             current_order = []
