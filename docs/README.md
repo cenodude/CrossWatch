@@ -12,8 +12,15 @@
       />CrossWatch<span class="brand-dot">.</span></a
     >
     <nav id="navigation" aria-label="Main navigation">
-      <a href="#product">Product</a><a href="#integrations">Integrations</a
+      <a href="#product">Features</a><a href="#integrations">Integrations</a
       ><a href="#docs">Documentation</a
+      ><a href="https://wiki.crosswatch.app/"
+        >Wiki
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M9 18H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3M14 14h6v6h-6z"
+          /></svg
+      ></a
       ><a href="https://github.com/cenodude/CrossWatch"
         >GitHub
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
