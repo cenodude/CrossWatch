@@ -77,6 +77,19 @@ def test_missing_backdrop_does_not_serve_poster_placeholder(artwork, tmp_path, m
     assert response.headers["cache-control"] == "public, max-age=3600"
 
 
+def test_art_without_tmdb_key_is_cached_briefly(monkeypatch):
+    monkeypatch.setattr(metaAPI, "load_config", lambda: {})
+    request = SimpleNamespace(headers={}, url=SimpleNamespace(path="/art/tmdb/movie/42"))
+    responses = [
+        metaAPI.api_tmdb_art(request, typ="movie", tmdb_id=42, size="w1280", kind="backdrop", locale="en-US", title=None, year=None),
+        metaAPI.api_tmdb_image(path="/abcd1234.jpg", size="w185"),
+    ]
+    for response in responses:
+        assert response.status_code == 404
+        assert response.body == b"TMDb key missing"
+        assert response.headers["cache-control"] == "private, max-age=600"
+
+
 def test_missing_backdrop_is_remembered_without_new_lookups(artwork, tmp_path, monkeypatch):
     artwork[0].clear()
     calls = []

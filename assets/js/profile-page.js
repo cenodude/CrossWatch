@@ -1399,33 +1399,67 @@
   }
 
   const featureId = (item) => String(item?.key || tmdbId(item) || titleOf(item) || "");
-  const featurePick = () => { try { return window.localStorage?.getItem(profileCacheKey("feature")) || ""; } catch { return ""; } };
+  const featureKey = (kind) => profileCacheKey(kind === "trending" ? "feature.trending" : "feature");
+  const featurePick = (kind) => { try { return window.localStorage?.getItem(featureKey(kind)) || ""; } catch { return ""; } };
+  const canQuickAdd = () => typeof window.openManualWatchedModal === "function" && !viewingAs() && (document.documentElement.dataset.cwRole !== "user" || document.documentElement.dataset.cwPermWrite === "on");
+  const trendingLoads = new Map();
+  let featureRequest = 0;
 
-  function featureFan(items) {
-    if (!items.length) return "";
-    return `<div class="cw-hub-feature-fan">${items.map((item) => `<button class="cw-hub-feature-pick" type="button" data-feature-pick="${esc(featureId(item))}" title="${esc(titleOf(item))}" aria-label="${esc(T("profile.overview.featureTitle", { title: titleOf(item) }))}"><img src="${esc(poster(item, "w185"))}" alt="" loading="lazy" draggable="false" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'"></button>`).join("")}</div>`;
+  const trendingItem = (row) => {
+    const type = row?.type === "movie" ? "movie" : "show";
+    const tmdb = String(row?.tmdb || "");
+    return { key: `trending:${type}:${tmdb}`, tmdb, ids: { tmdb }, type, title: String(row?.title || ""), year: row?.year || "", overview: String(row?.overview || ""), vote_average: Number(row?.vote_average) || 0 };
+  };
+
+  function loadTrending(type) {
+    if (!trendingLoads.has(type)) {
+      trendingLoads.set(type, api(`/api/metadata/trending?typ=${encodeURIComponent(type)}&limit=12`)
+        .then((res) => {
+          const rows = res?.ok && Array.isArray(res.results) ? res.results.map(trendingItem).filter((row) => row.tmdb && row.title) : [];
+          return rows.length ? rows : null;
+        })
+        .catch(() => null));
+    }
+    return trendingLoads.get(type);
   }
 
-  function watchlistFeature(item, fan = []) {
+  function addToWatchlist(item) {
+    if (!item?.tmdb || !canQuickAdd()) return;
+    void window.openManualWatchedModal({ action: "watchlist", item: { tmdb: String(item.tmdb), type: item.type === "movie" ? "movie" : "show", title: item.title || "", year: item.year || "" } });
+  }
+
+  function featureFan(items, selected = "") {
+    if (!items.length) return "";
+    return `<div class="cw-hub-feature-fan">${items.map((item) => `<button class="cw-hub-feature-pick" type="button" data-feature-pick="${esc(featureId(item))}"${selected ? ` aria-pressed="${featureId(item) === selected}"` : ""} title="${esc(titleOf(item))}" aria-label="${esc(T("profile.overview.featureTitle", { title: titleOf(item) }))}"><img src="${esc(poster(item, "w185"))}" alt="" loading="lazy" draggable="false" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'"></button>`).join("")}</div>`;
+  }
+
+  function watchlistFeature(item, fan = [], trending = false) {
     const key = storePosterItem(item);
     const title = titleOf(item);
     const meta = [yearOf(item), mediaKindLabel(item)].filter(Boolean).join(" · ");
     const art = poster(item, "w342");
     const bg = heroBackdrop(item);
-    const providers = progressProviders(item).map(providerIconHtml).filter(Boolean).join("");
-    return `<article class="cw-hub-feature">
+    const providers = trending ? "" : progressProviders(item).map(providerIconHtml).filter(Boolean).join("");
+    const details = (primary) => `<button class="cw-btn${primary ? " primary" : ""}" type="button" data-profile-poster-key="${esc(key)}">${TH("dashboard.details.view")}</button>`;
+    const actions = trending && canQuickAdd()
+      ? `<button class="cw-btn primary" type="button" data-trend-add="${esc(key)}"><span class="material-symbols-rounded" aria-hidden="true">bookmark_add</span>${TH("profile.media.addWatchlist")}</button>${details(false)}`
+      : details(true);
+    return `<article class="cw-hub-feature${trending ? " is-trending" : ""}">
       ${bg ? `<img class="cw-hub-feature-bg" src="${esc(bg)}" alt="" aria-hidden="true" loading="lazy" onerror="this.remove()">` : ""}<span class="cw-hub-feature-shade" aria-hidden="true"></span>
       <button class="cw-hub-feature-poster" type="button" data-profile-poster-key="${esc(key)}" aria-label="${esc(T("profile.hero.showDetails", { title }))}"><img src="${esc(art)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'"><span class="cw-hub-feature-score" data-feature-score aria-hidden="true" hidden><svg viewBox="0 0 36 36"><circle class="cw-hub-feature-score-track" cx="18" cy="18" r="15.9155"/><circle class="cw-hub-feature-score-value" cx="18" cy="18" r="15.9155"/></svg><b></b></span></button>
       <div class="cw-hub-feature-copy">
-        <h3>${esc(title)}</h3>
-        <p class="cw-hub-feature-meta" data-feature-meta>${esc(meta)}</p>
+        <div class="cw-hub-feature-head">
+          ${trending ? `<p class="cw-hub-feature-note"><span class="material-symbols-rounded" aria-hidden="true">trending_up</span>${TH("profile.overview.trendingNote")}</p>` : ""}
+          <h3>${esc(title)}</h3>
+          <p class="cw-hub-feature-meta" data-feature-meta>${esc(meta)}</p>
+        </div>
         <p class="cw-hub-feature-overview" data-feature-overview hidden></p>
         <div class="cw-hub-feature-foot">
           <div class="cw-hub-feature-foot-main">
             ${providers ? `<span class="cw-hub-providers">${providers}</span>` : ""}
-            <div class="cw-hub-feature-actions"><button class="cw-btn primary" type="button" data-profile-poster-key="${esc(key)}">${TH("dashboard.details.view")}</button></div>
+            <div class="cw-hub-feature-actions">${actions}</div>
           </div>
-          ${featureFan(fan)}
+          ${featureFan(fan, fan.includes(item) ? featureId(item) : "")}
         </div>
       </div>
     </article>`;
@@ -1453,25 +1487,19 @@
     line.innerHTML = parts.join('<span class="cw-hub-feature-dot" aria-hidden="true">·</span>');
   }
 
-  function renderWatchlistFeature(host, items, swapped = false) {
-    if (!host) return;
-    const list = (Array.isArray(items) ? items : []).filter(Boolean);
-    const pick = featurePick();
-    const item = (pick && list.find((entry) => featureId(entry) === pick)) || list[0] || null;
-    if (!item) {
-      delete host.dataset.featureSig;
-      renderOverviewCards(host, [], () => "", T("profile.overview.noWatchlist"), "bookmark");
-      return;
-    }
-    const fan = list.filter((entry) => entry !== item).slice(0, 3);
-    const sig = JSON.stringify([featureId(item), poster(item, "w342"), heroBackdrop(item), progressProviders(item), fan.map((entry) => [featureId(entry), poster(entry, "w185")])]);
+  function paintFeature(host, list, kind, swapped) {
+    const pick = featurePick(kind);
+    const item = (pick && list.find((entry) => featureId(entry) === pick)) || list[0];
+    const fan = mobilePaging.matches ? list.slice(0, 10) : list.filter((entry) => entry !== item).slice(0, 6);
+    const trending = kind === "trending";
+    const sig = JSON.stringify([kind, featureId(item), poster(item, "w342"), heroBackdrop(item), trending ? [] : progressProviders(item), fan.map((entry) => [featureId(entry), poster(entry, "w185")])]);
     if (host.dataset.featureSig === sig && host.querySelector(".cw-hub-feature")) return;
     host.dataset.featureSig = sig;
-    host.innerHTML = watchlistFeature(item, fan);
+    host.innerHTML = watchlistFeature(item, fan, trending);
     if (swapped) host.querySelector(".cw-hub-feature")?.classList.add("is-swapped");
     host.querySelectorAll("[data-feature-pick]").forEach((button) => button.addEventListener("click", () => {
-      try { window.localStorage?.setItem(profileCacheKey("feature"), button.dataset.featurePick); } catch {}
-      renderWatchlistFeature(host, list, true);
+      try { window.localStorage?.setItem(featureKey(kind), button.dataset.featurePick); } catch {}
+      paintFeature(host, list, kind, true);
       host.querySelector(".cw-hub-feature-poster")?.focus({ preventScroll: true });
     }));
     const id = tmdbId(item);
@@ -1491,6 +1519,173 @@
     put(window.CW?.Meta?.peek?.(descriptor));
     void window.CW?.Meta?.get?.(descriptor, "detail")?.then(put).catch(() => {});
   }
+
+  function renderWatchlistFeature(host, items, { empty = false } = {}) {
+    if (!host) return;
+    const list = (Array.isArray(items) ? items : []).filter(Boolean);
+    const token = String(++featureRequest);
+    host.dataset.featureToken = token;
+    if (list.length) return paintFeature(host, list, "watchlist", false);
+    if (!host.querySelector(".cw-hub-feature.is-trending") || !empty) {
+      delete host.dataset.featureSig;
+      renderOverviewCards(host, [], () => "", T("profile.overview.noWatchlist"), "bookmark");
+    }
+    if (!empty) return;
+    void loadTrending("movie").then((rows) => {
+      if (rows?.length && host.dataset.featureToken === token) paintFeature(host, rows.slice(0, 5), "trending", false);
+    });
+  }
+
+  const sideFaceKey = () => profileCacheKey("side.face");
+  const sideTypeKey = () => profileCacheKey("side.trending");
+  const storedValue = (key) => { try { return window.localStorage?.getItem(key) || ""; } catch { return ""; } };
+  const storeValue = (key, value) => { try { window.localStorage?.setItem(key, value); } catch {} };
+  const sideTrendType = () => storedValue(sideTypeKey()) === "show" ? "show" : "movie";
+
+  const trendSpot = new Map();
+  const warmedBackdrops = new Set();
+  let spotRows = [];
+
+  function warmBackdrop(item) {
+    const url = item ? heroBackdrop(item) : "";
+    if (!url || warmedBackdrops.has(url)) return;
+    warmedBackdrops.add(url);
+    const img = new Image();
+    img.decoding = "async";
+    img.src = url;
+  }
+
+  function warmNeighbours(index) {
+    const run = () => [index - 1, index + 1].forEach((at) => warmBackdrop(spotRows[at]));
+    if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(run, { timeout: 2000 });
+    else setTimeout(run, 400);
+  }
+
+  function spotHero(item, rank) {
+    const key = storePosterItem(item);
+    const title = titleOf(item);
+    const score = Number(item.vote_average) || 0;
+    const meta = [yearOf(item), mediaKindLabel(item)].filter(Boolean).map((part) => esc(part));
+    if (score > 0) meta.push(`<span class="cw-hub-feature-rating"><span class="material-symbols-rounded" aria-hidden="true">star</span>${esc(score.toFixed(1))}<small>TMDB</small></span>`);
+    const add = canQuickAdd() ? `<button class="cw-btn primary" type="button" data-trend-add="${esc(key)}"><span class="material-symbols-rounded" aria-hidden="true">bookmark_add</span>${TH("profile.media.addWatchlist")}</button>` : "";
+    return `<article class="cw-hub-spot-hero">
+      <span class="cw-hub-spot-rank" aria-hidden="true">${rank}</span>
+      <div class="cw-hub-spot-copy">
+        <h3>${esc(title)}</h3>
+        <p class="cw-hub-feature-meta">${meta.join('<span class="cw-hub-feature-dot" aria-hidden="true">·</span>')}</p>
+        ${item.overview ? `<p class="cw-hub-spot-overview">${esc(item.overview)}</p>` : ""}
+        <div class="cw-hub-spot-actions">${add}<button class="cw-btn${add ? "" : " primary"}" type="button" data-profile-poster-key="${esc(key)}">${TH("dashboard.details.view")}</button></div>
+      </div>
+    </article>`;
+  }
+
+  function spotArt(item) {
+    const bg = heroBackdrop(item);
+    return `<div class="cw-hub-spot-art" aria-hidden="true"><img class="cw-hub-spot-under" src="${esc(poster(item, "w185"))}" alt="" decoding="async" onerror="this.remove()">${bg ? `<img class="cw-hub-spot-bg" src="${esc(bg)}" alt="" decoding="async" fetchpriority="high" onload="this.classList.add('is-loaded')" onerror="this.remove()">` : ""}<span class="cw-hub-spot-shade"></span></div>`;
+  }
+
+  function spotRail(rows, selected) {
+    return `<div class="cw-hub-spot-rail">${rows.map((item, index) => `<button class="cw-hub-spot-pick" type="button" data-spot-pick="${index}" aria-pressed="${index === selected}" title="${esc(titleOf(item))}" aria-label="${esc(T("profile.overview.featureTitle", { title: titleOf(item) }))}"><img src="${esc(poster(item, "w185"))}" alt="" loading="lazy" draggable="false" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'"><span class="cw-hub-spot-num" aria-hidden="true">${index + 1}</span></button>`).join("")}</div>`;
+  }
+
+  function pickSpot(index) {
+    const host = $("#profile-trending");
+    const item = spotRows[index];
+    const hero = host?.querySelector(".cw-hub-spot-hero");
+    if (!item || !hero) return;
+    trendSpot.set(sideTrendType(), index);
+    hero.outerHTML = spotHero(item, index + 1);
+    const art = host.querySelector(".cw-hub-spot-art");
+    if (art) art.outerHTML = spotArt(item);
+    host.querySelector(".cw-hub-spot-hero")?.classList.add("is-swapped");
+    host.querySelectorAll("[data-spot-pick]").forEach((button) => button.setAttribute("aria-pressed", String(Number(button.dataset.spotPick) === index)));
+    warmNeighbours(index);
+  }
+
+  async function paintTrending() {
+    const card = $("#profile-side-flip");
+    const host = $("#profile-trending");
+    if (!card || !host) return;
+    const type = sideTrendType();
+    card.querySelectorAll("[data-trend-type]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.trendType === type)));
+    const rows = await loadTrending(type);
+    if (sideTrendType() !== type) return;
+    const list = (rows || []).slice(0, 10);
+    const sig = `${type}:${list.map((row) => row.tmdb).join(",")}:${canQuickAdd()}`;
+    if (host.dataset.trendSig === sig) return;
+    host.dataset.trendSig = sig;
+    spotRows = list;
+    if (!list.length) {
+      host.innerHTML = empty(T("profile.overview.trendingUnavailable"), "trending_up", true);
+      return;
+    }
+    const selected = Math.min(trendSpot.get(type) || 0, list.length - 1);
+    host.innerHTML = `${spotArt(list[selected])}<div class="cw-hub-spot">${spotHero(list[selected], selected + 1)}${spotRail(list, selected)}</div>`;
+    host.querySelector(".cw-hub-spot-rail")?.addEventListener("pointerover", (event) => {
+      const pick = event.target.closest?.("[data-spot-pick]");
+      if (pick) warmBackdrop(spotRows[Number(pick.dataset.spotPick)]);
+    });
+    host.querySelector(".cw-hub-spot-rail")?.addEventListener("focusin", (event) => {
+      const pick = event.target.closest?.("[data-spot-pick]");
+      if (pick) warmBackdrop(spotRows[Number(pick.dataset.spotPick)]);
+    });
+    warmNeighbours(selected);
+  }
+
+  function setSideFace(face, { animate = true, save = false, focus = false } = {}) {
+    const card = $("#profile-side-flip");
+    if (!card) return;
+    if (save) storeValue(sideFaceKey(), face);
+    const trending = face === "trending";
+    card.classList.toggle("is-instant", !animate);
+    card.dataset.face = trending ? "trending" : "activity";
+    const front = card.querySelector(".cw-hub-flip-front");
+    const back = card.querySelector(".cw-hub-flip-back");
+    front.inert = trending;
+    back.inert = !trending;
+    front.setAttribute("aria-hidden", String(trending));
+    back.setAttribute("aria-hidden", String(!trending));
+    if (trending) void paintTrending();
+    if (focus) (trending ? back : front).querySelector("[data-hub-flip]")?.focus({ preventScroll: true });
+  }
+
+  async function syncSideFlip(hasWatchlist) {
+    const card = $("#profile-side-flip");
+    if (!card) return;
+    const rows = hasWatchlist ? await loadTrending(sideTrendType()) : null;
+    const allowed = !!rows?.length;
+    card.querySelector('.cw-hub-flip-front [data-hub-flip]')?.toggleAttribute("hidden", !allowed);
+    const want = allowed ? (storedValue(sideFaceKey()) === "activity" ? "activity" : "trending") : "activity";
+    if (card.dataset.face !== want) setSideFace(want, { animate: false });
+  }
+
+  document.addEventListener("click", (event) => {
+    const add = event.target.closest?.("[data-trend-add]");
+    if (add) {
+      event.preventDefault();
+      event.stopPropagation();
+      addToWatchlist(posterItems.get(add.dataset.trendAdd));
+      return;
+    }
+    const flip = event.target.closest?.("#profile-side-flip [data-hub-flip]");
+    if (flip) {
+      event.preventDefault();
+      setSideFace(flip.dataset.hubFlip, { save: true, focus: true });
+      return;
+    }
+    const spot = event.target.closest?.("#profile-trending [data-spot-pick]");
+    if (spot) {
+      event.preventDefault();
+      pickSpot(Number(spot.dataset.spotPick));
+      return;
+    }
+    const type = event.target.closest?.("#profile-side-flip [data-trend-type]");
+    if (type) {
+      event.preventDefault();
+      storeValue(sideTypeKey(), type.dataset.trendType === "show" ? "show" : "movie");
+      void paintTrending();
+    }
+  });
 
   const watchedEpoch = (item) => {
     return epochOf(item?.ts || item?.sort_epoch || item?.last_watched_at || item?.watched_at || 0);
@@ -1920,8 +2115,7 @@
     const status = payload.status || null;
     const history = widgets?.recent_history?.items || [];
     const scrobble = widgets?.recent_scrobble?.items || [];
-    const widgetProgress = widgets?.recent_progress?.items || [];
-    const progressItems = Array.isArray(progress?.items) ? progress.items : widgetProgress;
+    const progressItems = Array.isArray(progress?.items) ? progress.items : [];
     hubOverviewMetrics = [];
     if (Number.isFinite(progress?.total)) hubOverviewMetrics.push([T("profile.overview.continueWatching"), progress.total]);
     if (Number.isFinite(wall?.total)) hubOverviewMetrics.push([T("profile.overview.watchlistTitles"), wall.total]);
@@ -1933,8 +2127,12 @@
     renderHeroChips({
       services: connectedServices(status),
     });
-    if (payload.progress || payload.widgets) renderProgressItems(progressItems);
-    if (payload.wall) renderWatchlistFeature($("#profile-watchlist"), watchlistItems);
+    if (payload.progress) renderProgressItems(progressItems);
+    if (payload.wall) {
+      const known = Number.isFinite(wall?.total) || watchlistItems.length > 0;
+      renderWatchlistFeature($("#profile-watchlist"), watchlistItems, { empty: known && !watchlistItems.length });
+      if (known) void syncSideFlip(watchlistItems.length > 0);
+    }
   }
 
   async function loadOverview({force = false, reuse = false} = {}) {
@@ -1960,11 +2158,10 @@
     };
     void refreshNowPlaying();
     const widgetParams = new URLSearchParams({
-      include: "history,ratings,scrobble,progress",
+      include: "history,ratings,scrobble",
       history_limit: mobilePaging.matches ? "3" : "8",
       ratings_limit: mobilePaging.matches ? "3" : "9",
       scrobble_limit: mobilePaging.matches ? "3" : "8",
-      progress_limit: mobilePaging.matches ? "3" : "8",
     });
     if (cached?.widgets?.version) widgetParams.set("known_version", cached.widgets.version);
 
@@ -1972,7 +2169,7 @@
       api(`/api/dashboard/widgets?${widgetParams.toString()}`).then(value => {
         if (!value?.not_modified) update("widgets", value);
       }),
-      api(`/api/state/wall?limit=${mobilePaging.matches ? 4 : 8}`).then(value => update("wall", value)),
+      api(`/api/state/wall?limit=${mobilePaging.matches ? 10 : 8}`).then(value => update("wall", value)),
       api("/api/status").then(value => update("status", value)),
       refreshOverviewProgress(current, update, force),
     ]);

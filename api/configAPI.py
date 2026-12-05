@@ -174,8 +174,6 @@ def _public_ui_config(raw: dict[str, Any]) -> dict[str, Any]:
         "show_recent_history_widget",
         "show_latest_ratings_widget",
         "show_recent_scrobble_widget",
-        "show_recent_progress_widget",
-        "show_recent_playlists_widget",
         "recent_activity_display",
         "recent_activity_limit",
     )

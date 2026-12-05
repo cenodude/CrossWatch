@@ -35,7 +35,7 @@ for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: mobil
   assert.equal(await page.locator('#tab-tools').isVisible(),true);
 });
 
-async function fixture(t,theme,width,{count=0,activity=false,history=false,hero=false,playback=false,library=false,liveRoutes=false}={}) {
+async function fixture(t,theme,width,{count=0,activity=false,history=false,hero=false,playback=false,library=false,liveRoutes=false,trending=false,emptyWall=false}={}) {
   const browser=await (process.env.CW_PROFILE_BROWSER === "webkit" ? webkit : chromium).launch({headless:true});
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width,height:844},hasTouch:width<=760,isMobile:width<=760,reducedMotion:'reduce'});
@@ -110,8 +110,10 @@ async function fixture(t,theme,width,{count=0,activity=false,history=false,hero=
         live_state:'playing', live_progress_percent:76,
         live_routes:['crosswatch','trakt','simkl'].map(destination=>({kind:'watcher',source:'plex',source_instance:'default',source_label:'Living room',destination,destination_instance:'default',destination_label:destination==='trakt'?'My Trakt':'Default'})),
       }));
-      if(path==='/api/dashboard/widgets') json={recent_history:{items:list},recent_scrobble:{items:list},recent_progress:{items:list},latest_ratings:{items:list}};
+      if(path==='/api/dashboard/widgets') json={recent_history:{items:list},recent_scrobble:{items:list},latest_ratings:{items:list}};
       if(path==='/api/state/wall') json={items:list};
+      if(trending && path==='/api/state/wall') json=emptyWall?{items:[],total:0}:{items:list,total:list.length};
+      if(trending && path==='/api/metadata/trending') { const show=url.searchParams.get('typ')==='show'; json={ok:true,results:Array.from({length:8},(_,index)=>({tmdb:(show?950:900)+index,type:show?'show':'movie',title:`${show?'Show':'Trend'} ${index+1}`,year:2026,vote_average:7.4}))}; }
       if(path==='/api/profile/title') json={item:items[0],title:items[0].title};
       if(path==='/api/profile/preferences') json={preferences:{}};
       if(activity && path==='/api/events/feed') json={items:state.empty?[]:Array.from({length:8},(_,index)=>({id:String(index+1),kind:'sync',title:'Sync run completed',feature:index%2?'history':'watchlist',summary:'Sync run completed successfully, Plex -> Trakt, SIMKL, CrossWatch (Watchlist)',created_at:Math.floor(Date.now()/1000)-60-index*3600,event_count:14,status:index===1?'warning':'completed'}))};
@@ -890,6 +892,48 @@ for(const theme of ['original','flat-dark','flat-light']) {
 }
 
 
+for (const width of [390,1440]) test(`Hub Overview flips between recent activity and trending at ${width}px`, async t => {
+  const {page}=await fixture(t,'flat-dark',width,{count:12,activity:true,trending:true});
+  const card=page.locator('#profile-side-flip');
+  await page.waitForFunction(()=>document.querySelector('#profile-side-flip')?.dataset.face==='trending');
+  await page.waitForFunction(()=>document.querySelectorAll('#profile-trending .cw-hub-spot-pick').length===8);
+  assert.equal(await page.locator('.cw-hub-flip-front').getAttribute('aria-hidden'),'true');
+  assert.equal(await page.locator('#profile-trending .cw-hub-spot-hero h3').textContent(),'Trend 1');
+  assert.equal(await page.locator('#profile-trending .cw-hub-spot-rank').textContent(),'1');
+  await page.locator('#profile-trending [data-spot-pick="2"]').click();
+  assert.equal(await page.locator('#profile-trending .cw-hub-spot-hero h3').textContent(),'Trend 3');
+  assert.equal(await page.locator('#profile-trending .cw-hub-spot-rank').textContent(),'3');
+  assert.equal(await page.locator('#profile-trending [data-spot-pick="2"]').getAttribute('aria-pressed'),'true');
+  assert.equal(await page.locator('#profile-trending [aria-pressed="true"]').count(),1);
+  if(process.env.CW_PROFILE_SCREENSHOTS) { await page.waitForTimeout(700); await page.locator('#profile-side-flip').screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/hub-trending-${width}.png`}); }
+  await page.locator('.cw-hub-flip-back [data-hub-flip]').click();
+  assert.equal(await card.getAttribute('data-face'),'activity');
+  assert.equal(await page.locator('.cw-hub-flip-back').getAttribute('aria-hidden'),'true');
+  await page.reload();
+  await page.waitForFunction(()=>document.querySelector('.cw-hub-flip-front [data-hub-flip]')?.hidden===false);
+  assert.equal(await card.getAttribute('data-face'),'activity');
+  await page.evaluate(()=>{window.openManualWatchedModal=props=>{window.__quickAdd=props;};});
+  await page.locator('.cw-hub-flip-front [data-hub-flip]').click();
+  assert.equal(await card.getAttribute('data-face'),'trending');
+  await page.locator('#profile-side-flip [data-trend-type="show"]').click();
+  await page.waitForFunction(()=>document.querySelector('#profile-trending .cw-hub-spot-hero h3')?.textContent==='Show 1');
+  assert.equal(await page.locator('#profile-side-flip [data-trend-type="show"]').getAttribute('aria-pressed'),'true');
+  await page.locator('#profile-trending .cw-hub-spot-hero [data-trend-add]').click();
+  assert.deepEqual(await page.evaluate(()=>window.__quickAdd),{action:'watchlist',item:{tmdb:'950',type:'show',title:'Show 1',year:'2026'}});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+});
+
+test('Hub Overview shows trending titles when the watchlist is empty', async t => {
+  const {page}=await fixture(t,'flat-dark',1440,{count:12,activity:true,trending:true,emptyWall:true});
+  await page.locator('#profile-watchlist .cw-hub-feature.is-trending').waitFor();
+  assert.equal(await page.locator('#profile-watchlist .cw-hub-feature-copy h3').innerText(),'Trend 1');
+  assert.equal(await page.locator('#profile-watchlist .cw-hub-feature-pick').count(),4);
+  assert.match(await page.locator('#profile-watchlist .cw-hub-feature-note').innerText(),/TMDB/);
+  assert.equal(await page.locator('#profile-side-flip').getAttribute('data-face'),'activity');
+  assert.equal(await page.locator('.cw-hub-flip-front [data-hub-flip]').isHidden(),true);
+  if(process.env.CW_PROFILE_SCREENSHOTS) await page.locator('.cw-hub-secondary').screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/hub-trending-empty.png`});
+});
+
 for (const width of [390,1440,2250]) test(`Hub Overview keeps provider actions and bounded previews at ${width}px`, async t => {
   const {page,state} = await fixture(t,'flat-dark',width,{count:12,activity:true});
   await page.waitForFunction(()=>document.querySelectorAll('#profile-watchlist .cw-hub-feature').length===1);
@@ -943,14 +987,27 @@ for (const width of [390,1440,2250]) test(`Hub Overview keeps provider actions a
     await page.locator("#profile-activity").locator("..").screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/hub-activity-${width}.png`});
   }
   const fan=page.locator('#profile-watchlist .cw-hub-feature-pick');
+  assert.equal((await page.locator('#profile-watchlist').evaluate(host=>[...host.parentElement.querySelectorAll('.cw-hub-section-head h2 :is(.cw-hub-title-full,.cw-hub-title-short)')].filter(node=>getComputedStyle(node).display!=='none').map(node=>node.textContent).join(''))).trim(),width>760?'Recently added to watchlist':'Watchlist');
   if(width>760) {
-    assert.equal(await fan.count(),3);
+    assert.equal(await fan.count(),6);
+    assert.equal(await fan.evaluateAll(nodes=>nodes.filter(node=>node.offsetParent).length),width>=2000?6:3);
     await fan.first().click();
     assert.equal(await page.locator('#profile-watchlist .cw-hub-feature-copy h3').innerText(),'Movie 2');
-    assert.deepEqual(await fan.evaluateAll(nodes=>nodes.map(node=>node.title)),['Movie 1','Movie 3','Movie 4']);
+    await page.waitForTimeout(600);
+    assert.equal(await page.locator('#profile-watchlist').evaluate(host=>{const head=host.parentElement.querySelector('.cw-hub-section-head h2');const box=head.getBoundingClientRect();return head.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2));}),true);
+    assert.deepEqual(await fan.evaluateAll(nodes=>nodes.map(node=>node.title)),['Movie 1','Movie 3','Movie 4','Movie 5','Movie 6','Movie 7']);
     assert.equal(await page.evaluate(()=>Object.keys(localStorage).filter(key=>key.endsWith('.feature.v2')).map(key=>localStorage.getItem(key)).join()),'movie:tmdb:2');
     if(process.env.CW_PROFILE_SCREENSHOTS) await page.locator('#profile-watchlist').locator('..').screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/hub-feature-${width}.png`});
-  } else assert.equal(await fan.first().isVisible(),false);
+  } else {
+    assert.equal(await fan.evaluateAll(nodes=>nodes.filter(node=>node.offsetParent).length),10);
+    assert.equal(await fan.first().getAttribute('aria-pressed'),'true');
+    assert.equal(await page.locator('#profile-watchlist .cw-hub-feature-fan').evaluate(rail=>rail.scrollWidth>rail.clientWidth),true);
+    await fan.nth(1).click();
+    assert.equal(await page.locator('#profile-watchlist .cw-hub-feature-copy h3').innerText(),'Movie 2');
+    assert.equal(await fan.nth(1).getAttribute('aria-pressed'),'true');
+    assert.equal(await page.locator('#profile-watchlist [aria-pressed="true"]').count(),1);
+    if(process.env.CW_PROFILE_SCREENSHOTS) await page.locator('#profile-watchlist').locator('..').screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/hub-feature-${width}.png`});
+  }
   state.empty=true;
   await page.evaluate(()=>{localStorage.clear();sessionStorage.clear();});
   await page.reload();

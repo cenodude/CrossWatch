@@ -73,7 +73,7 @@ async function open(t, kind, empty, theme = "flat-dark") {
     if (path === "/api/scheduling") json = {enabled: true, mode: "daily_time", daily_time: "03:30", advanced: {enabled: true, jobs: []}};
     if (path === "/api/scrobbler/overview") json = {routes: empty ? [] : [{id: "route", name: item.title, provider: "plex", enabled: true, targets: ["trakt"]}], webhooks: [], runtime: {}, settings: {}, summary: {}};
     if (path === "/api/pairs") json = empty ? [] : [pair];
-    if (path === "/api/dashboard/widgets") json = Object.fromEntries(["recent_history", "recent_scrobble", "recent_progress", "latest_ratings", "recent_playlists"].map(key => [key, {items}]));
+    if (path === "/api/dashboard/widgets") json = Object.fromEntries(["recent_history", "recent_scrobble", "latest_ratings"].map(key => [key, {items}]));
     if (path === "/api/state/wall") json = {items};
     if (path === "/api/snapshots/manifest") json = {providers: [{id: "PLEX", label: "Plex", configured: true, features: {history: true}, instances: [{id: "default", label: "Default", configured: true}]}]};
     if (path === "/api/snapshots/list") json = {snapshots: empty ? [] : [capture]};

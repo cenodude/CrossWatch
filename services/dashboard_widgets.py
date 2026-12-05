@@ -920,10 +920,6 @@ def _history_id_aliases(row: Mapping[str, Any], *, bucket: int) -> list[str]:
     return _media_id_aliases("history", row, bucket=bucket)
 
 
-def _progress_aliases(row: Mapping[str, Any]) -> list[str]:
-    return _media_id_aliases("progress", row)
-
-
 def _merged_row_ids(dst: Mapping[str, Any], src: Mapping[str, Any]) -> dict[str, Any]:
     dst_ids = _as_dict(dst.get("ids"))
     src_ids = _as_dict(src.get("ids"))
@@ -1551,135 +1547,12 @@ def _scrobble_summary(*, user_filter: Mapping[str, Any] | None = None) -> dict[s
     return {"total": total, "hours": round(minutes / 60.0, 1)}
 
 
-def _progress_epoch(item: Mapping[str, Any], raw_key: str = "") -> int:
-    for key in (
-        "progress_at",
-        "updated_at",
-        "last_updated",
-        "synced_at",
-        "captured_at",
-        "created_at",
-        "watched_at",
-    ):
-        epoch = _iso_epoch(item.get(key))
-        if epoch > 0:
-            return epoch
-    return _history_key_epoch(raw_key)
-
-
-def _progress_value(item: Mapping[str, Any]) -> float | None:
-    for key in ("progress_percent", "progress", "percent", "position_percent", "resume_percent"):
-        value = _as_float(item.get(key))
-        if value is not None:
-            return max(0.0, min(100.0, round(value, 1)))
-    progress_ms = _as_float(item.get("progress_ms") or item.get("viewOffset") or item.get("view_offset"))
-    duration_ms = _as_float(item.get("duration_ms") or item.get("duration"))
-    if progress_ms is not None and duration_ms and duration_ms > 0:
-        return max(0.0, min(100.0, round((progress_ms / duration_ms) * 100.0, 1)))
-    return None
-
-
-def _progress_row(raw_key: str, item: Mapping[str, Any], sources: list[dict[str, str]]) -> dict[str, Any] | None:
-    sort_epoch = _progress_epoch(item, raw_key)
-    if sort_epoch <= 0:
-        return None
-    ids = _ids(item)
-    return {
-        "id": str(raw_key or ""),
-        "key": _history_key(raw_key, item, ids),
-        "type": _media_type(item),
-        "art_type": _art_type(item),
-        "title": _title(item),
-        "series_title": _show_title(item),
-        "year": _year(item),
-        "season": _season_number(item),
-        "episode": _episode_number(item),
-        "episode_label": _episode_label(item),
-        "progress": _progress_value(item),
-        "sort_epoch": sort_epoch,
-        "ids": ids,
-        "tmdb": _tmdb_id(item, ids),
-        "sources": sources,
-    }
-
-
-def recent_progress_widget(
-    state: Mapping[str, Any] | None = None,
-    *,
-    limit: int = 8,
-    tracker_items: Mapping[str, Any] | None = None,
-    user_filter: Mapping[str, Any] | None = None,
-) -> dict[str, Any]:
-    rows: dict[str, dict[str, Any]] = {}
-    aliases: dict[str, str] = {}
-
-    def put(row: dict[str, Any]) -> None:
-        key = str(row.get("key") or row.get("id") or "")
-        if not key:
-            return
-        match_key = key
-        for alias in _progress_aliases(row):
-            if alias in aliases:
-                match_key = aliases[alias]
-                break
-        prev = rows.get(match_key)
-        rows[match_key] = _merge_media_row(prev, row, sort_key="sort_epoch") if prev else row
-        for alias in _progress_aliases(rows[match_key]):
-            aliases[alias] = match_key
-        for alias in _progress_aliases(row):
-            aliases.setdefault(alias, match_key)
-
-    for raw_key, raw_item in (tracker_items or {}).items():
-        item = raw_item if isinstance(raw_item, Mapping) else {}
-        row = _progress_row(str(raw_key), item, _sources_from_item(item))
-        if row:
-            if not _sources_match_user(row.get("sources"), user_filter):
-                continue
-            put(row)
-
-    providers = (state or {}).get("providers") if isinstance((state or {}).get("providers"), Mapping) else {}
-    provider_keys = sorted({str(p).upper() for p in providers.keys()}) if isinstance(providers, Mapping) else []
-    for provider in provider_keys:
-        for instance, block in _provider_blocks(state or {}, provider):
-            if not _endpoint_matches_user(provider, instance, user_filter):
-                continue
-            for raw_key, raw_item in _feature_items(block, "progress").items():
-                item = raw_item if isinstance(raw_item, Mapping) else {}
-                row = _progress_row(str(raw_key), item, [_provider_ref(provider, instance)])
-                if row:
-                    put(row)
-
-    items = sorted(rows.values(), key=lambda x: int(x.get("sort_epoch") or 0), reverse=True)
-    cap = max(1, min(int(limit or 8), 24))
-    selected = _resolve_missing_art_rows(items[:cap], size="w300", episode_still=True)
-    return {"ok": True, "items": selected, "total": len(items)}
-
-
-def recent_playlists_widget(*, limit: int = 8, user_filter: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    try:
-        from cw_platform.config_base import load_config
-        from services import playlists
-
-        rows = playlists.activity(load_config() or {}, limit=None)
-        if _normalize_user_filter(user_filter):
-            rows = [
-                row for row in rows
-                if isinstance(row, Mapping) and _sources_match_user(_sources_from_item(row, default_provider=""), user_filter)
-            ]
-    except Exception:
-        rows = []
-    cap = max(1, min(int(limit or 8), 24))
-    return {"ok": True, "items": rows[:cap], "total": len(rows)}
-
-
 def dashboard_widgets_payload(
     state: Mapping[str, Any],
     *,
     history_limit: int = 8,
     ratings_limit: int = 12,
     scrobble_limit: int = 8,
-    progress_limit: int = 8,
-    playlists_limit: int = 8,
     include: set[str] | None = None,
     user_filter: Mapping[str, Any] | None = None,
     media_scope: Any = None,
@@ -1688,8 +1561,6 @@ def dashboard_widgets_payload(
         "history",
         "ratings",
         "scrobble",
-        "progress",
-        "playlists",
     }
 
     def tracker(feature: str) -> dict[str, Any]:
@@ -1713,13 +1584,4 @@ def dashboard_widgets_payload(
             tracker_items=tracker("ratings"),
             user_filter=user_filter,
         )
-    if "progress" in requested:
-        payload["recent_progress"] = recent_progress_widget(
-            state,
-            limit=progress_limit,
-            tracker_items=tracker("progress"),
-            user_filter=user_filter,
-        )
-    if "playlists" in requested:
-        payload["recent_playlists"] = recent_playlists_widget(limit=playlists_limit, user_filter=user_filter)
     return payload

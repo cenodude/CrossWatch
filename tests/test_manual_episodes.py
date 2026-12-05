@@ -574,13 +574,13 @@ def test_trending_needs_a_tmdb_key_and_returns_search_shaped_rows(monkeypatch) -
 
     def fetch(url, params, timeout=20.0):
         seen.append(url)
-        return {"results": [{"id": 5, "name": "Ember Road", "first_air_date": "2026-03-01", "overview": "x", "poster_path": "/p.jpg"}, {"id": 6, "adult": True, "name": "Hidden"}, {"name": "No id"}]}
+        return {"results": [{"id": 5, "name": "Ember Road", "first_air_date": "2026-03-01", "overview": "x", "poster_path": "/p.jpg", "vote_average": 7.4}, {"id": 6, "adult": True, "name": "Hidden"}, {"name": "No id"}]}
 
     monkeypatch.setattr(metaAPI, "load_config", lambda: {"tmdb": {"api_key": "k"}})
     monkeypatch.setattr(metaAPI, "_tmdb_get_json", fetch)
     body = json.loads(bytes(metaAPI.api_metadata_trending(typ="show", limit=12).body))
     assert seen == ["https://api.themoviedb.org/3/trending/tv/week"]
-    assert body["results"] == [{"tmdb": 5, "type": "show", "title": "Ember Road", "year": 2026, "overview": "x", "poster_path": "/p.jpg"}]
+    assert body["results"] == [{"tmdb": 5, "type": "show", "title": "Ember Road", "year": 2026, "overview": "x", "poster_path": "/p.jpg", "vote_average": 7.4}]
 
 
 def test_a_score_is_only_checked_where_that_rating_type_is_sent(calls, monkeypatch) -> None:
