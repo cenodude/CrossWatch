@@ -143,8 +143,13 @@
   };
   const ruleLabel = (key) => key === "one_way" ? T("playlists.enums.oneWay") : key === "bidirectional" ? T("playlists.enums.bidirectional") : titleize(key);
   const titleize = (v) => String(v || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-  const timeText = (ts) => ts ? new Date(Number(ts) * 1000).toLocaleString(LOCALE()) : T("playlists.never");
-  const compactTime = (ts) => ts ? new Date(Number(ts) * 1000).toLocaleString(LOCALE()) : "-";
+  const CLOCK_FORMAT = { year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" };
+  const clockText = (ts) => {
+    const date = new Date(Number(ts) * 1000);
+    return window.CW?.ProfileDateTime?.format?.(date, CLOCK_FORMAT) ?? date.toLocaleString(LOCALE(), CLOCK_FORMAT);
+  };
+  const timeText = (ts) => ts ? clockText(ts) : T("playlists.never");
+  const compactTime = (ts) => ts ? clockText(ts) : "-";
   const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 
@@ -550,7 +555,7 @@
       return `
         <tr>
           <td>${listRef(ep)}</td>
-          <td><span class="pl-pill type">${esc(listTypeLabel(ep))}</span>${ep.playlist_id && !ep.missing ? "" : ` ${endpointStatus(ep)}`}</td>
+          <td><div class="pl-type-cell"><span class="pl-pill type">${esc(listTypeLabel(ep))}</span>${ep.playlist_id && !ep.missing ? "" : endpointStatus(ep)}</div></td>
           <td><div class="pl-muted">${ep.item_count != null && !ep.missing ? `${esc(ep.item_count)} items<br>` : ""}${refreshing ? T("playlists.refreshing") : ep.last_synced ? TH("playlists.checkedAt", {time: timeText(ep.last_synced)}) : T("playlists.notChecked")}</div></td>
           <td>
             <div class="pl-actions">

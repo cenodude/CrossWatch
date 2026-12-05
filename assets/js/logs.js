@@ -11,7 +11,7 @@ const TH = (key, vars) => I18N()?.html?.(key, vars) ?? key;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon = name => `<span class="material-symbols-rounded" aria-hidden="true">${name}</span>`;
 const channels = {sync:[T("logs.ch.sync"),'sync'],watcher:[T("logs.ch.watcher"),'sensors'],captures:[T("logs.ch.captures"),'photo_camera'],backups:[T("logs.ch.backups"),'backup'],audits:[T("logs.ch.audits"),'policy'],system:[T("logs.ch.system"),'terminal']};
-const stamp = ts => ts ? new Date(ts * 1000).toLocaleString(I18N()?.locale) : '';
+const stamp = ts => ts ? (window.CW?.I18n || window.__cwI18n)?.date?.(ts, { dateStyle: "short", timeStyle: "medium" }) : '';
 const statuses = {completed:[T("logs.st.completed"),'success'],complete:[T("logs.st.completed"),'success'],issues:[T("logs.st.issues"),'warning'],failed:[T("logs.st.failed"),'error'],error:[T("logs.st.error"),'error'],cancelled:[T("logs.st.cancelled"),'warning'],interrupted:[T("logs.st.interrupted"),'warning'],running:[T("logs.st.running"),'active'],live:[T("logs.st.live"),'active'],saved:[T("logs.st.saved"),'neutral']};
 export const logsBackLink = pageBackLink;
 export function highlight(text, query) {

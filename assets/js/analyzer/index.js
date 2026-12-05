@@ -390,7 +390,7 @@ const Analyzer = {
     function updateSnapshot() {
       const ids = $("#an-pair").value ? [$("#an-pair").value] : pairs.map(p => p.id);
       const times = ids.map(id => Number(activity[id] || 0) / 1000000).filter(Boolean);
-      $("#an-snapshot-time").textContent = times.length ? T("analyzer.lastSync", {time: new Date(Math.max(...times)).toLocaleString(I18N()?.locale)}) : T("analyzer.noSyncTime");
+      $("#an-snapshot-time").textContent = times.length ? T("analyzer.lastSync", {time: (window.CW?.I18n || window.__cwI18n)?.date?.(Math.max(...times))}) : T("analyzer.noSyncTime");
     }
     function renderView() {
       $("#an-view-title").textContent = VIEWS[view].title;
@@ -633,7 +633,7 @@ const Analyzer = {
         status = liveStatus || {};
         allTotal = Number(snapshot.total || 0);
         analysisState = "ready";
-        checked = new Date().toLocaleTimeString(I18N()?.locale || [], { hour: "2-digit", minute: "2-digit" });
+        checked = (window.CW?.I18n || window.__cwI18n)?.date?.(new Date(), { timeStyle: "short" });
         refreshResults();
       } catch (error) {
         if (controller.signal.aborted || lifetime.signal.aborted) return;

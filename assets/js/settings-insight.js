@@ -44,7 +44,7 @@
     const n = Number(v);
     if (Number.isFinite(n) && n <= 0) return '—';
     const dt = new Date(Number.isFinite(n) ? (n < 1e10 ? n * 1000 : n) : v);
-    return isNaN(+dt) ? '—' : dt.toLocaleString((w.CW?.I18n || w.__cwI18n)?.locale, { hour12: false });
+    return isNaN(+dt) ? '—' : (w.CW?.I18n || w.__cwI18n)?.date?.(dt);
   };
 
   function ensureCard() {
@@ -121,14 +121,13 @@
     const n = Number(v);
     if (Number.isFinite(n) && n <= 0) return T("settings.insight.notScheduled");
     const dt = new Date(Number.isFinite(n) ? (n < 1e10 ? n * 1000 : n) : v);
-    return isNaN(+dt) ? T("settings.insight.notScheduled") : dt.toLocaleString((w.CW?.I18n || w.__cwI18n)?.locale, {
+    return isNaN(+dt) ? T("settings.insight.notScheduled") : ((w.CW?.I18n || w.__cwI18n)?.date?.(dt, {
       day: '2-digit',
       month: 'short',
       year: 'numeric',
       hour: '2-digit',
-      minute: '2-digit',
-      hour12: false
-    }).replace(',', '');
+      minute: '2-digit'
+    }) || "").replace(',', '');
   }
 
   const plural = (n, one, many = `${one}s`) => `${Number(n || 0)} ${Number(n || 0) === 1 ? one : many}`;

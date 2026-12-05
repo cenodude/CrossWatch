@@ -331,7 +331,7 @@ function _plainLogText(value) {
 }
 
 function _logTimeNow() {
-  return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  return (window.CW?.I18n || window.__cwI18n)?.date?.(new Date(), { timeStyle: "medium" });
 }
 
 function _parseLogParts(raw, fallbackProvider = "") {
@@ -356,7 +356,7 @@ function _parseLogParts(raw, fallbackProvider = "") {
     const tokenLevel = levelName(token);
     const tokenTime = token.match(/\b(\d{2}:\d{2}:\d{2})(?:[.,]\d+)?\b/);
     const isoTime = /^\d{4}-\d{2}-\d{2}T/.test(token) ? new Date(token) : null;
-    if (isoTime && !Number.isNaN(isoTime.getTime())) time ||= isoTime.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+    if (isoTime && !Number.isNaN(isoTime.getTime())) time ||= (window.CW?.I18n || window.__cwI18n)?.date?.(isoTime, { timeStyle: "medium" });
     else if (tokenTime) time ||= tokenTime[1];
     else if (tokenLevel) level ||= tokenLevel;
     else if (known.has(token.toUpperCase()) || /^[A-Z][A-Z0-9_-]{1,20}$/.test(token)) provider ||= token.toUpperCase();

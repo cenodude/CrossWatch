@@ -990,7 +990,8 @@ for (const width of [390,1440,2250]) test(`Hub Overview keeps provider actions a
   assert.equal((await page.locator('#profile-watchlist').evaluate(host=>[...host.parentElement.querySelectorAll('.cw-hub-section-head h2 :is(.cw-hub-title-full,.cw-hub-title-short)')].filter(node=>getComputedStyle(node).display!=='none').map(node=>node.textContent).join(''))).trim(),width>760?'Recently added to watchlist':'Watchlist');
   if(width>760) {
     assert.equal(await fan.count(),6);
-    assert.equal(await fan.evaluateAll(nodes=>nodes.filter(node=>node.offsetParent).length),width>=2000?6:3);
+    assert.equal(await fan.evaluateAll(nodes=>nodes.filter(node=>node.offsetParent).length),width>=2000?6:4);
+    assert.equal(await page.locator('#profile-watchlist').evaluate(host=>{const fan=host.querySelector('.cw-hub-feature-fan').getBoundingClientRect();const main=host.querySelector('.cw-hub-feature-foot-main').getBoundingClientRect();const card=host.querySelector('.cw-hub-feature').getBoundingClientRect();return fan.left>=main.right&&fan.right<=card.right+1;}),true);
     await fan.first().click();
     assert.equal(await page.locator('#profile-watchlist .cw-hub-feature-copy h3').innerText(),'Movie 2');
     await page.waitForTimeout(600);

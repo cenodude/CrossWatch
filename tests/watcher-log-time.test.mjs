@@ -9,13 +9,15 @@ import './i18n-vm-setup.mjs';
 
 const source = readFileSync(new URL('../assets/helpers/details-log.js', import.meta.url), 'utf8');
 const parser = source.slice(source.indexOf('function _plainLogText('), source.indexOf('function _cwUnresEsc('));
-const context = vm.createContext({_watchLogKnownTags: () => ['PLEX-WATCH', 'SCROBBLE']});
+const clock = new Intl.DateTimeFormat('en-GB', {timeStyle: 'medium'});
+const window = {CW: {I18n: {date: (value, options) => clock.format(value)}}};
+const context = vm.createContext({window, _watchLogKnownTags: () => ['PLEX-WATCH', 'SCROBBLE']});
 vm.runInContext(parser, context);
 
 test('watcher replay uses the captured UTC timestamp converted to local time', () => {
   const stamp = '2026-09-09T21:49:02.000+00:00';
   const raw = `[${stamp}] [PLEX-WATCH] INFO event start episode p=18`;
-  const expected = new Date(stamp).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false});
+  const expected = clock.format(new Date(stamp));
   for (let i = 0; i < 2; i++) {
     const parsed = context._parseLogParts(raw, 'PLEX-WATCH');
     assert.equal(parsed.time, expected);

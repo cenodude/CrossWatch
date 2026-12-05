@@ -381,7 +381,7 @@ function when(at) {
   const age = Math.max(0, Date.now() - Number(at || 0)) / 1000;
   if (age < 60) return T("assistant.modal.justNow");
   if (age < 3600) return T("playlists.ago.minutes", {count: Math.floor(age / 60)});
-  return new Date(Number(at)).toLocaleTimeString((globalThis.window?.CW?.I18n || globalThis.window?.__cwI18n)?.locale, { hour: "2-digit", minute: "2-digit" });
+  return (globalThis.window?.CW?.I18n || globalThis.window?.__cwI18n)?.date?.(new Date(Number(at)), { timeStyle: "short" }) || new Date(Number(at)).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
 
 function failure(status) {

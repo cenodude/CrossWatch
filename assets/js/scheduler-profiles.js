@@ -53,7 +53,7 @@
   function runLine(row) {
     const parts = [];
     if (row.schedule?.enabled && row.next_run_iso) parts.push(T("scheduler.profiles.nextRun", {when: row.next_run_iso}));
-    if (row.last_run_at) parts.push(`${T("scheduler.profiles.lastRun", {when: new Date(row.last_run_at * 1000).toLocaleString((w.CW?.I18n || w.__cwI18n)?.locale)})}${row.last_run_ok === false ? ` (${T("scheduler.profiles.failed")})` : ""}`);
+    if (row.last_run_at) parts.push(`${T("scheduler.profiles.lastRun", {when: (w.CW?.I18n || w.__cwI18n)?.date?.(row.last_run_at)})}${row.last_run_ok === false ? ` (${T("scheduler.profiles.failed")})` : ""}`);
     return parts.join(" · ");
   }
 

@@ -28,7 +28,7 @@ function layout() {
 function date(value) {
   if (!value) return T("snapshots.compare.dateUnavailable");
   const parsed = new Date(String(value).replace(' ', 'T'));
-  return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleString(I18N()?.locale, {dateStyle:'medium', timeStyle:'short'});
+  return Number.isNaN(parsed.getTime()) ? String(value) : (window.CW?.I18n || window.__cwI18n)?.date?.(parsed);
 }
 function renderCaptures() {
   $('#cp-captures').innerHTML = ['a','b'].map((side, i) => {

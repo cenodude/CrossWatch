@@ -49,7 +49,7 @@
   const pageSize = 5;
   const shortNames = {application:T("backups.short.application"),trackers:T("backups.short.trackers"),captures:T("backups.short.captures")};
   const badges = values => el('div',{class:'br-badges'},values.map(value=>el('span',{class:'br-badge',text:value})));
-  const date = v => v ? new Date(typeof v === 'number' ? v*1000 : v).toLocaleString(LOCALE()) : T("backups.notYet");
+  const date = v => v ? (window.CW?.I18n || window.__cwI18n)?.date?.(new Date(typeof v === 'number' ? v*1000 : v)) : T("backups.notYet");
   const contents = b => Array.isArray(b.components) ? b.components.map(c=>names[c]||c).join(' + ') : legacy[b.scope] || T("backups.imported");
   function select(options,value,fn) { const n=el('select',{class:'cw-page-input br-input',on:{change:e=>fn(e.target.value)}},options.map(([v,label])=>el('option',{value:v,text:label}))); n.value=String(value); return n; }
   async function api(path,body) {
@@ -182,7 +182,7 @@
       const created=b.created_at||b.mtime,when=created?new Date(typeof created==='number'?created*1000:created):null;
       const labels=Array.isArray(b.components)?Object.keys(names).filter(key=>b.components.includes(key)).map(key=>shortNames[key]):[legacy[b.scope]||T("backups.imported")];
       slot.append(el('article',{class:'br-history-row'},[el('div',{class:'br-history-main'},[
-        el('div',{class:'br-backup-date'},[el('strong',{text:when?when.toLocaleDateString(LOCALE()):T("backups.unknownDate")}),text(when?when.toLocaleTimeString(LOCALE()||[],{hour:'2-digit',minute:'2-digit'}):'')]),
+        el('div',{class:'br-backup-date'},[el('strong',{text:when?(window.CW?.I18n || window.__cwI18n)?.date?.(when,{dateStyle:"medium"}):T("backups.unknownDate")}),text(when?(window.CW?.I18n || window.__cwI18n)?.date?.(when,{timeStyle:'short'}):'')]),
         el('div',{class:'br-backup-info'},[badges(labels),details]),
         button(T("backups.restore"),()=>{s.restore={path:b.path,password:'',validation:null,mode:'replace',instance:'',label:T("backups.recoveredTracker")};render();})])]));
     });

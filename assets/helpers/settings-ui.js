@@ -2142,16 +2142,9 @@ async function loadConfig() {
 
     {
       const theme = String(ui.theme || "flat-dark").trim().toLowerCase();
-      let storedTheme = "";
-      try {
-        const raw = localStorage.getItem("cw.ui.theme");
-        if (raw === "flat-light" || raw === "flat-dark" || raw === "original") storedTheme = raw;
-      } catch {}
-      const normalizedTheme = storedTheme || ((theme === "flat-light" || theme === "original") ? theme : "flat-dark");
-      _setSelectValue("ui_theme", normalizedTheme);
+      _setSelectValue("ui_theme", (theme === "flat-light" || theme === "original") ? theme : "flat-dark");
       _setSelectValue("ui_media_card", ui.media_card === "compact" ? "compact" : "full");
       window.CW?.ProfileMediaModal?.setStyle?.(ui.media_card);
-      try { window.CWTheme?.apply?.(normalizedTheme, { persist: true }); } catch {}
     }
 
     {

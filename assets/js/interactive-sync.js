@@ -149,7 +149,7 @@
     const determinate = p.percent != null && p.total > 0;
     const detailsOpen = host.querySelector(".is-progress-details")?.open;
     const recent = (p.recent || []).slice().reverse();
-    const clock = row => esc(new Date(row.at * 1000).toLocaleTimeString((window.CW?.I18n || window.__cwI18n)?.locale));
+    const clock = row => esc((window.CW?.I18n || window.__cwI18n)?.date?.(row.at, { timeStyle: "medium" }));
     return `<section class="is-run-progress" aria-label="${TH("sync.review.progressLabel")}">
       <div class="is-progress-top"><div><div class="is-eyebrow">${applying ? T("sync.review.applying") : T("sync.review.preparingCaps")}</div><h2>${esc(p.label || T("sync.review.checking"))}</h2></div><span class="is-live"><i></i><span data-progress-connection>${TH("sync.review.connected")}</span></span></div>
       <ol class="is-progress-stages">${stages.map(([key, label], i) => `<li class="${i === index ? "current" : i < index ? "finished" : ""}" ${i === index ? 'aria-current="step"' : ""}><span>${i < index ? '<span class="material-symbols-rounded" aria-hidden="true">check</span>' : i + 1}</span>${label}</li>`).join("")}</ol>
@@ -300,7 +300,7 @@
     const ts = row.previous_attempt?.ts;
     if (row.reason_origin !== "previous_attempt" || typeof ts !== "number") return "";
     const date = new Date(ts * 1000);
-    return Number.isFinite(date.getTime()) ? `<small>${TH("sync.review.previousAttempt", {time: date.toLocaleString((window.CW?.I18n || window.__cwI18n)?.locale)})}</small>` : "";
+    return Number.isFinite(date.getTime()) ? `<small>${TH("sync.review.previousAttempt", {time: (window.CW?.I18n || window.__cwI18n)?.date?.(date)})}</small>` : "";
   }
   function reasonDetailsHTML(row) {
     const message = row.explanation || row.reason || "";
@@ -339,7 +339,7 @@
     const changes = totals.added + totals.updated + totals.removed;
     const columns = [["added", T("sync.review.added")], ["updated", T("sync.review.updated")], ["removed", T("sync.review.removed")], ["skipped", T("sync.review.skipped")], ["unresolved", T("sync.review.unresolved")], ["blocked", T("sync.review.blocked")], ["errors", T("sync.review.errors")]];
     const cells = row => columns.map(([key]) => `<td>${row[key] == null ? "—" : number(row[key])}</td>`).join("");
-    const date = value => value ? esc(new Date(value).toLocaleString((window.CW?.I18n || window.__cwI18n)?.locale)) : "—";
+    const date = value => value ? esc((window.CW?.I18n || window.__cwI18n)?.date?.(new Date(value))) : "—";
     return `<section class="is-report" aria-label="${TH("sync.review.completionReport")}">
       <div class="is-report-outcome ${esc(report.outcome)}" role="status"><span class="material-symbols-rounded" aria-hidden="true">${icon}</span><div><h2>${heading}</h2><p>${description}</p></div><span class="is-report-duration">${duration(report.duration_seconds)}</span></div>
       <div class="is-metrics is-report-metrics">${columns.slice(0, 4).map(([key, label]) => `<div><strong>${number(totals[key])}</strong><span>${label}</span></div>`).join("")}</div>

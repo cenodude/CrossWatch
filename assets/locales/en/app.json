@@ -680,7 +680,9 @@
         "quickAdd": "Quick add button",
         "quickAddHint": "Show a shortcut to add something you watched by hand.",
         "intro": "Choose how media is displayed.",
-        "mediaDetailsHint": "Choose the full or compact card on Main and Hub."
+        "mediaDetailsHint": "Choose the full or compact card on Main and Hub.",
+        "themeHint": "Saved to your account, so it follows you to every device.",
+        "themeDefault": "App default"
       },
       "timezone": "Timezone",
       "timezoneHint": "Used for dates and day/month grouping.",

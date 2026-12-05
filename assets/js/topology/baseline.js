@@ -66,7 +66,7 @@ export async function saveBaseline(result, reset = false) {
 export function baselineCopy(result) {
   if (result.acknowledged) {
     const count = result.baseline.findings.filter(finding => !finding.informational).length;
-    return T("modals.topology.knownAccepted", {count, date: new Date(result.baseline.accepted_at).toLocaleString(I18N()?.locale)});
+    return T("modals.topology.knownAccepted", {count, date: (window.CW?.I18n || window.__cwI18n)?.date?.(new Date(result.baseline.accepted_at))});
   }
   return result.baseline ? T("modals.topology.differs") : "";
 }

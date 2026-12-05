@@ -1167,6 +1167,11 @@
       format.value = prefs.time_format || "auto";
       window.CW.IconSelect?.enhance?.(format, { className: "cw-plain-select" });
     }
+    const theme = $("#profile-pref-theme");
+    if (theme) {
+      theme.value = prefs.theme || "";
+      window.CW.IconSelect?.enhance?.(theme, { className: "cw-plain-select" });
+    }
   }
 
   function renderTwoFactor(enabled) {
@@ -7519,7 +7524,7 @@
 
   function wirePreferences() {
     $("#profile-timezone-search")?.addEventListener("input", () => renderTimezoneOptions());
-    const inputs = [$("#profile-pref-playing-card"), $("#profile-pref-quick-add"), $("#profile-pref-timezone"), $("#profile-pref-time-format"), $("#profile-media-card")].filter(Boolean);
+    const inputs = [$("#profile-pref-playing-card"), $("#profile-pref-quick-add"), $("#profile-pref-timezone"), $("#profile-pref-time-format"), $("#profile-media-card"), $("#profile-pref-theme")].filter(Boolean);
     for (const input of inputs) {
       const isTimezone = input.id === "profile-pref-timezone";
       input.addEventListener(isTimezone ? "blur" : "change", async () => {
@@ -7538,12 +7543,22 @@
                 timezone: $("#profile-pref-timezone")?.value || "auto",
                 time_format: $("#profile-pref-time-format")?.value || "auto",
                 media_card: $("#profile-media-card")?.value || "full",
+                theme: $("#profile-pref-theme") ? $("#profile-pref-theme").value : (profile?.preferences?.theme || ""),
               },
             }),
           });
           renderProfile(data);
           toast(T("profile.settings.saved"));
           if (input.id === "profile-pref-timezone" || input.id === "profile-pref-time-format") refreshTimeDisplays();
+          if (input.id === "profile-pref-theme") {
+            if (input.value) {
+              document.documentElement.dataset.cwUserTheme = input.value;
+              window.CWTheme?.apply?.(input.value, { persist: true });
+            } else {
+              delete document.documentElement.dataset.cwUserTheme;
+              void window.CWTheme?.sync?.({ force: true });
+            }
+          }
         } catch (e) {
           renderPreferences(profile);
           toast(e.message || T("profile.settings.saveFailed"), true);

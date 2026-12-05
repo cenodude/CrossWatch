@@ -341,12 +341,12 @@ const MaintenancePage = {
         status.hidden = !result;
         status.dataset.status = result?.status || "idle";
         const label = ({success:T("maintenance.status.completed"),issues:T("maintenance.status.issues"),error:T("maintenance.status.failed")})[result?.status];
-        status.textContent = result?.status === "running" ? T("maintenance.status.running") : label ? T("maintenance.lastRun", {label, time: new Date(result.at).toLocaleString(LOCALE())}) : "";
+        status.textContent = result?.status === "running" ? T("maintenance.status.running") : label ? T("maintenance.lastRun", {label, time: (window.CW?.I18n || window.__cwI18n)?.date?.(new Date(result.at))}) : "";
         row.disabled = operationBusy;
       }
       const last = entries[0];
-      $("#cxm-last-maintenance", root).textContent = last ? T("maintenance.lastMaintenance", {time: new Date(last.at).toLocaleString(LOCALE()), status: last.status === "success" ? T("maintenance.status.completed") : last.status === "issues" ? T("maintenance.status.issues") : T("maintenance.status.failed")}) : T("maintenance.noRuns");
-      $("#cxm-history-list", root).innerHTML = entries.length ? entries.map(entry => `<li><strong>${OPS_BY_KEY[entry.key].title}</strong><time datetime="${new Date(entry.at).toISOString()}">${new Date(entry.at).toLocaleString(LOCALE())}</time><span class="task-status" data-status="${entry.status}">${({success:T("maintenance.status.completed"),issues:T("maintenance.status.issues"),error:T("maintenance.status.failed")})[entry.status]}</span></li>`).join("") : '<li>' + TH("maintenance.historyNone") + '</li>';
+      $("#cxm-last-maintenance", root).textContent = last ? T("maintenance.lastMaintenance", {time: (window.CW?.I18n || window.__cwI18n)?.date?.(new Date(last.at)), status: last.status === "success" ? T("maintenance.status.completed") : last.status === "issues" ? T("maintenance.status.issues") : T("maintenance.status.failed")}) : T("maintenance.noRuns");
+      $("#cxm-history-list", root).innerHTML = entries.length ? entries.map(entry => `<li><strong>${OPS_BY_KEY[entry.key].title}</strong><time datetime="${new Date(entry.at).toISOString()}">${(window.CW?.I18n || window.__cwI18n)?.date?.(new Date(entry.at))}</time><span class="task-status" data-status="${entry.status}">${({success:T("maintenance.status.completed"),issues:T("maintenance.status.issues"),error:T("maintenance.status.failed")})[entry.status]}</span></li>`).join("") : '<li>' + TH("maintenance.historyNone") + '</li>';
     }
     function writeRoute() {
       if (!location.hash.startsWith("#maintenance")) return;
@@ -652,7 +652,7 @@ const MaintenancePage = {
         if (summary.freed_bytes > 0) details.push(T("maintenance.cleared", {size: formatBytes(summary.freed_bytes)}));
         if (!summary.removed_items && !summary.removed_files && !summary.freed_bytes) details.push(T("maintenance.nothingToRemove"));
       }
-      details.push(new Date().toLocaleTimeString(LOCALE() || [], { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
+      details.push((window.CW?.I18n || window.__cwI18n)?.date?.(new Date(), { timeStyle: "medium" }));
       return T("maintenance.completedReceipt", {label, details: details.join(" · ")});
     };
 
@@ -732,7 +732,7 @@ const MaintenancePage = {
       if (format === "datetime") {
         if (!value) return T("maintenance.never");
         const date = new Date(Number(value) * 1000);
-        return Number.isNaN(date.getTime()) ? T("maintenance.unknown") : date.toLocaleString(LOCALE());
+        return Number.isNaN(date.getTime()) ? T("maintenance.unknown") : (window.CW?.I18n || window.__cwI18n)?.date?.(date);
       }
       if (typeof value === "number") return new Intl.NumberFormat().format(value);
       return value ?? "-";
@@ -924,7 +924,7 @@ const MaintenancePage = {
           const entry = recordJobResult(job);
           if (entry && entry.status !== "success") {
             const outcome = job.state === "interrupted" ? "interrupted" : entry.status === "issues" ? "issues" : "failed";
-            setStatus(`${T(`maintenance.previous.${outcome}`, {title: OPS_BY_KEY[entry.key].title, time: new Date(entry.at).toLocaleString(LOCALE())})}${job.result?.error ? ` (${job.result.error})` : ""}`, "err");
+            setStatus(`${T(`maintenance.previous.${outcome}`, {title: OPS_BY_KEY[entry.key].title, time: (window.CW?.I18n || window.__cwI18n)?.date?.(new Date(entry.at))})}${job.result?.error ? ` (${job.result.error})` : ""}`, "err");
           }
           return;
         }
