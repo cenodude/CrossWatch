@@ -11,6 +11,8 @@ from cw_platform.collection_media import copies_differ, media_update
 from cw_platform.id_map import minimal
 from providers.sync._mod_WETRAKR import OPS
 from providers.sync.wetrakr import _collection as coll
+from providers.sync.wetrakr import _common as common
+from providers.sync.wetrakr._common import WeTrakrSyncError
 from test_wetrakr_sync import EPISODE, MOVIE, Response, env
 
 assert env
@@ -20,6 +22,13 @@ PAGE = {"X-Pagination-Page": "1", "X-Pagination-Page-Count": "1"}
 
 def _page(rows):
     return Response(rows, headers={**PAGE, "X-Pagination-Item-Count": str(len(rows))})
+
+
+def _paged(rows, params):
+    page, limit = int(params.get("page", 1)), int(params.get("limit", 500))
+    count = -(-len(rows) // limit)
+    return Response(rows[(page - 1) * limit:page * limit], headers={
+        "X-Pagination-Page": str(page), "X-Pagination-Page-Count": str(count), "X-Pagination-Item-Count": str(len(rows))})
 
 
 def _wt_copy(copy_id, *, key=None, media_type="bluray", resolution="hd_1080p", ownership="owned", **extra):
@@ -40,17 +49,32 @@ class Library:
         self.posts = []
         self.response = None
         self.status = 200
+        self.movie_delta = []
+        self.show_delta = []
+        self.counters = None
+        self.on_movies_page = None
         server.hook = self
 
     def __call__(self, method, path, kwargs):
         if not path.startswith("/sync/library"):
             return None
         if method == "GET":
+            params = kwargs.get("params") or {}
             if path == "/sync/library/movies":
-                assert kwargs["params"]["extended"] == "metadata"
-                return _page(copy.deepcopy(self.movies))
+                assert params["extended"] == "metadata" and params["ownership"] == "all"
+                if self.on_movies_page:
+                    self.on_movies_page(params["page"])
+                return _paged(copy.deepcopy(self.movie_delta if "from_date" in params else self.movies), params)
+            if path == "/sync/library/shows":
+                assert "from_date" in params and params["ownership"] == "all"
+                return _paged(copy.deepcopy(self.show_delta), params)
             if path == "/sync/library/episodes":
-                return _page(copy.deepcopy(self.episodes))
+                assert params["ownership"] == "all" and "from_date" not in params
+                rows = [row for row in self.episodes if "show_id" not in params or row["show"]["id"] == params["show_id"]]
+                return _paged(copy.deepcopy(rows), params)
+            if path == "/sync/library/counters":
+                shows = {row["show"]["id"] for row in self.episodes}
+                return Response(self.counters or {"movies": len(self.movies), "shows": len(shows), "episodes": len(self.episodes)})
         self.server.bump()
         self.posts.append((path, copy.deepcopy(kwargs["json"])))
         if self.status != 200:
@@ -474,3 +498,195 @@ def test_pair_option_reaches_wetrakr_config():
     assert out["wetrakr"]["collection"] == {"copy_details": True}
     assert "collection" not in cfg["wetrakr"]
     assert _config_with_pair_feature_options(cfg, {}, ("CROSSWATCH", "TRAKT"), "collection") is cfg
+
+
+def _numbered_movie(n, ownership="owned"):
+    return {**MOVIE, "id": 500 + n, "ids": {"tmdb": {"id": 9000 + n}},
+            "library": {"metadata": {"media_type": "dvd"}, "copies": [_wt_copy(700 + n, media_type="dvd", ownership=ownership)]}}
+
+
+def _numbered_episode(show_id, number, resolution="hd_1080p"):
+    show = {**EPISODE["show"], "id": show_id, "ids": {"tmdb": show_id}}
+    row = _episode_row(800 + show_id, metadata={"media_type": "digital", "resolution": resolution})
+    return {**row, "id": show_id * 100 + number, "ids": {"tmdb": show_id * 100 + number}, "number": number, "show": show}
+
+
+def _stamp_all(env, stamp, kinds=("movies", "shows", "episodes")):
+    env.server.activities["library"] = {"all": stamp, "last_updated_at": stamp}
+    for kind in kinds:
+        env.server.activities[kind] = {**env.server.activities[kind], "collected_at": stamp}
+
+
+def _paths(env, start):
+    out = []
+    for _m, path, call in env.server.calls[start:]:
+        if path.startswith("/sync/library"):
+            params = call.get("params") or {}
+            out.append(path.rsplit("/", 1)[1] + ("?from" if "from_date" in params else "") + ("?show" if "show_id" in params else ""))
+    return out
+
+
+def _movies(index):
+    return {item["ids"]["tmdb"]: item for item in index.values() if item["type"] == "movie"}
+
+
+def _episodes(index):
+    return [item for item in index.values() if item["type"] == "episode"]
+
+
+@pytest.fixture
+def big(env, lib, monkeypatch):
+    monkeypatch.setattr(coll, "READ_PAGE_SIZE", 2)
+    lib.movies = [_numbered_movie(n) for n in range(6)]
+    lib.episodes = [_numbered_episode(show, number) for show in (31, 32) for number in range(1, 5)]
+    _stamp_all(env, "2026-10-01T10:00:00Z")
+    env.adapter.build_index("collection")
+    return lib
+
+
+def test_full_read_asks_every_ownership_and_skips_titles_without_an_owned_copy(env, lib):
+    lib.movies = [_numbered_movie(1), _numbered_movie(2, ownership="wanted")]
+    assert list(_movies(env.adapter.build_index("collection"))) == ["9001"]
+
+
+def test_malformed_copy_list_still_fails_the_read(env, lib):
+    lib.movies = [{**_numbered_movie(1), "library": {"copies": [None]}}]
+    with pytest.raises(WeTrakrSyncError):
+        env.adapter.build_index("collection")
+
+
+def test_small_library_change_rereads_only_the_changed_section(env, lib):
+    lib.movies = [_numbered_movie(1)]
+    lib.episodes = [_numbered_episode(31, 1)]
+    _stamp_all(env, "2026-10-01T10:00:00Z")
+    env.adapter.build_index("collection")
+    lib.movies.append(_numbered_movie(2))
+    _stamp_all(env, "2026-10-02T10:00:00Z", kinds=("movies",))
+    start = len(env.server.calls)
+    assert len(_movies(env.adapter.build_index("collection"))) == 2
+    assert _paths(env, start) == ["movies"]
+
+
+def test_missing_show_stamps_reread_episodes_on_a_movie_change(env, lib):
+    lib.movies = [_numbered_movie(1)]
+    lib.episodes = [_numbered_episode(31, 1)]
+    _stamp_all(env, "2026-10-01T10:00:00Z", kinds=("movies",))
+    env.adapter.build_index("collection")
+    lib.episodes = [_numbered_episode(31, 1, resolution="uhd_4k")]
+    _stamp_all(env, "2026-10-02T10:00:00Z", kinds=("movies",))
+    start = len(env.server.calls)
+    index = env.adapter.build_index("collection")
+    assert _paths(env, start) == ["movies", "episodes"]
+    assert _episodes(index)[0]["media_info"]["resolution"] == "uhd_4k"
+
+
+def test_account_without_shows_checks_counters_instead_of_reading_episodes(env, lib):
+    lib.movies = [_numbered_movie(1)]
+    _stamp_all(env, "2026-10-01T10:00:00Z", kinds=("movies",))
+    env.adapter.build_index("collection")
+    lib.movies.append(_numbered_movie(2))
+    _stamp_all(env, "2026-10-02T10:00:00Z", kinds=("movies",))
+    start = len(env.server.calls)
+    env.adapter.build_index("collection")
+    assert _paths(env, start) == ["movies", "counters"]
+
+
+def test_movie_change_reads_the_movie_delta_and_checks_counters(env, big):
+    changed = _numbered_movie(0)
+    changed["library"]["copies"] = [_wt_copy(700, media_type="bluray")]
+    changed["library"]["metadata"] = {"media_type": "bluray"}
+    big.movie_delta = [changed, {**_numbered_movie(1), "library": {"status": "removed", "removed_at": "2026-10-02T10:00:00Z"}}]
+    big.movies = [changed] + big.movies[2:]
+    _stamp_all(env, "2026-10-02T10:00:00Z", kinds=("movies",))
+    start = len(env.server.calls)
+    index = env.adapter.build_index("collection")
+    assert _paths(env, start) == ["movies?from", "counters"]
+    from_date = next(call["params"]["from_date"] for _m, path, call in env.server.calls[start:] if path == "/sync/library/movies")
+    assert from_date == "2026-10-01T09:59:58Z"
+    movies = _movies(index)
+    assert set(movies) == {"9000", "9002", "9003", "9004", "9005"} and movies["9000"]["format"] == "bluray"
+    assert len(_episodes(index)) == 8
+    start = len(env.server.calls)
+    env.adapter.build_index("collection")
+    assert _paths(env, start) == []
+
+
+def test_show_change_rereads_only_that_show_and_drops_removed_shows(env, big):
+    big.episodes = [_numbered_episode(31, number, resolution="uhd_4k") for number in range(1, 5)]
+    big.show_delta = [{"id": 31, "type": "show", "library": {}}, {"id": 32, "type": "show", "library": {"status": "removed"}}]
+    _stamp_all(env, "2026-10-02T10:00:00Z", kinds=("shows", "episodes"))
+    start = len(env.server.calls)
+    index = env.adapter.build_index("collection")
+    assert _paths(env, start) == ["shows?from", "episodes?show", "episodes?show", "counters"]
+    assert len(_episodes(index)) == 4 and {item["media_info"]["resolution"] for item in _episodes(index)} == {"uhd_4k"}
+    start = len(env.server.calls)
+    env.adapter.build_index("collection")
+    assert _paths(env, start) == []
+
+
+def test_show_with_many_cached_pages_reads_all_episodes_instead(env, lib, monkeypatch):
+    monkeypatch.setattr(coll, "READ_PAGE_SIZE", 2)
+    lib.movies = [_numbered_movie(n) for n in range(6)]
+    lib.episodes = [_numbered_episode(31, number) for number in range(1, 7)] + [_numbered_episode(32, number) for number in (1, 2)]
+    _stamp_all(env, "2026-10-01T10:00:00Z")
+    env.adapter.build_index("collection")
+    lib.show_delta = [{"id": 31, "type": "show", "library": {}}]
+    _stamp_all(env, "2026-10-02T10:00:00Z", kinds=("shows", "episodes"))
+    start = len(env.server.calls)
+    env.adapter.build_index("collection")
+    assert _paths(env, start) == ["shows?from"] + ["episodes"] * 4
+
+
+def test_duplicate_episode_rows_fall_back_to_a_full_read(env, big):
+    big.episodes = big.episodes + [big.episodes[0]]
+    big.show_delta = [{"id": 31, "type": "show", "library": {}}]
+    _stamp_all(env, "2026-10-02T10:00:00Z", kinds=("shows", "episodes"))
+    start = len(env.server.calls)
+    env.adapter.build_index("collection")
+    assert _paths(env, start) == ["shows?from"] + ["episodes?show"] * 3 + ["movies"] * 3 + ["episodes"] * 5
+
+
+def test_delta_counts_mismatch_falls_back_to_a_full_read(env, big):
+    big.movies = big.movies[1:]
+    _stamp_all(env, "2026-10-02T10:00:00Z", kinds=("movies",))
+    start = len(env.server.calls)
+    assert len(_movies(env.adapter.build_index("collection"))) == 5
+    assert _paths(env, start) == ["movies?from", "counters"] + ["movies"] * 3 + ["episodes"] * 4
+
+
+def test_stamp_moving_back_reads_in_full(env, big):
+    _stamp_all(env, "2026-10-02T10:00:00Z", kinds=())
+    env.server.activities["movies"]["collected_at"] = "2026-09-01T10:00:00Z"
+    start = len(env.server.calls)
+    env.adapter.build_index("collection")
+    assert _paths(env, start) == ["movies"] * 3 + ["episodes"] * 4
+
+
+def test_change_during_a_multi_page_read_is_not_cached(env, lib, monkeypatch):
+    monkeypatch.setattr(coll, "READ_PAGE_SIZE", 2)
+    lib.movies = [_numbered_movie(n) for n in range(4)]
+    _stamp_all(env, "2026-10-01T10:00:00Z")
+
+    def moved(page):
+        if page == 2:
+            _stamp_all(env, "2026-10-01T11:00:00Z", kinds=("movies",))
+    lib.on_movies_page = moved
+    env.adapter.build_index("collection")
+    lib.on_movies_page = None
+    assert not coll.cache_path(env.adapter, coll.FEATURE).exists()
+    start = len(env.server.calls)
+    env.adapter.build_index("collection")
+    assert _paths(env, start) == ["movies", "movies", "episodes"]
+    start = len(env.server.calls)
+    env.adapter.build_index("collection")
+    assert _paths(env, start) == []
+
+
+def test_snapshot_from_the_old_layout_is_read_in_full(env, big):
+    path = coll.cache_path(env.adapter, coll.FEATURE)
+    data = coll._read(path)
+    data["sections"].pop("layout")
+    common._save(path, data["sections"])
+    start = len(env.server.calls)
+    env.adapter.build_index("collection")
+    assert _paths(env, start) == ["movies"] * 3 + ["episodes"] * 4

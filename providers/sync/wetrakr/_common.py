@@ -164,7 +164,8 @@ def body_of(response: Any) -> Any:
 
 
 def pages(adapter: Any, path: str, *, from_date: str | None = None,
-          on_page: Callable[[int], None] | None = None, extended: str | None = None) -> list[Mapping[str, Any]]:
+          on_page: Callable[[int], None] | None = None, extended: str | None = None,
+          limit: int | None = None, query: Mapping[str, Any] | None = None) -> list[Mapping[str, Any]]:
     out: list[Mapping[str, Any]] = []
     seen: set[str] = set()
     expected_total: int | None = None
@@ -173,7 +174,8 @@ def pages(adapter: Any, path: str, *, from_date: str | None = None,
     while True:
         page += 1
         raise_if_cancelled()
-        params: dict[str, Any] = {"page": page, "limit": DELTA_PAGE_SIZE if from_date is not None else READ_PAGE_SIZE}
+        params: dict[str, Any] = {**(query or {}), "page": page,
+                                  "limit": limit or (DELTA_PAGE_SIZE if from_date is not None else READ_PAGE_SIZE)}
         if from_date is not None:
             params["from_date"] = from_date
         if extended is not None:

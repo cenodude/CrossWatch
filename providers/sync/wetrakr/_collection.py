@@ -8,7 +8,7 @@ import json
 import os
 import re
 from collections.abc import Iterable, Mapping
-from datetime import timezone
+from datetime import timedelta, timezone
 from typing import Any
 
 from cw_platform.collection_media import (
@@ -25,7 +25,7 @@ from cw_platform.id_map import canonical_key
 from providers.sync._log import log
 from providers.sync._mod_common import build_op_result
 
-from ._common import WRITE_BATCH_SIZE, WeTrakrSyncError, _activities, _read, _stamp, body_of, cache_path, identifier, int_value, media_item, pages, request, write_lock
+from ._common import READ_PAGE_SIZE, WRITE_BATCH_SIZE, WeTrakrSyncError, _activities, _read, _stamp, body_of, cache_path, identifier, int_value, media_item, pages, request, write_lock
 
 FEATURE = "collection"
 KEY_PREFIX = "crosswatch:"
@@ -206,33 +206,187 @@ def _episodes(rows: Iterable[Mapping[str, Any]]) -> tuple[dict[str, dict[str, An
     return out, invalid
 
 
+LAYOUT = 2
+_KINDS = ("movies", "episodes")
+_READS = {"movies": ("/sync/library/movies", {"extended": "metadata", "ownership": "all"}),
+          "episodes": ("/sync/library/episodes", {"ownership": "all"}),
+          "shows": ("/sync/library/shows", {"ownership": "all"})}
+
+
 def _marker(activities: Mapping[str, Any]) -> dict[str, Any]:
     library = activities.get("library")
     return {"library": dict(library) if isinstance(library, Mapping) else None,
-            "movies": _mapping(activities.get("movies")).get("collected_at"),
-            "episodes": _mapping(activities.get("episodes")).get("collected_at")}
+            **{kind: _mapping(activities.get(kind)).get("collected_at") for kind in ("movies", "shows", "episodes")}}
+
+
+def _stamps(marker: Mapping[str, Any]) -> dict[str, Any]:
+    named = {f"library.{key}": value for key, value in _mapping(marker.get("library")).items()}
+    named.update({kind: marker.get(kind) for kind in ("movies", "shows", "episodes")})
+    return {key: _stamp(value) for key, value in named.items()}
 
 
 def _stamped(marker: Mapping[str, Any]) -> bool:
-    values = list(_mapping(marker.get("library")).values()) + [marker.get("movies"), marker.get("episodes")]
-    return any(_stamp(value) is not None for value in values)
+    return any(stamp is not None for stamp in _stamps(marker).values())
+
+
+def _read_kind(adapter: Any, kind: str, paged: list[bool], *, done: int = 0, since: str | None = None, **query: Any) -> list[Mapping[str, Any]]:
+    path, params = _READS[kind]
+    rows = pages(adapter, path, from_date=since, limit=READ_PAGE_SIZE, query={**params, **query},
+                 on_page=lambda count: _progress(adapter, done + count))
+    paged.append(len(rows) > READ_PAGE_SIZE)
+    return rows
+
+
+def _page_count(rows: list[Any]) -> int:
+    return max(1, -(-len(rows) // READ_PAGE_SIZE))
+
+
+def _media_id(row: Mapping[str, Any], *, show: bool = False) -> int:
+    value = int_value(_mapping(row.get("show")).get("id") if show else row.get("id"))
+    if value <= 0:
+        raise WeTrakrSyncError("invalid_delta_identity")
+    return value
+
+
+def _removed(row: Mapping[str, Any]) -> bool:
+    return _mapping(row.get("library")).get("status") == "removed"
+
+
+def _delta_ids(rows: Iterable[Mapping[str, Any]]) -> dict[int, Mapping[str, Any]]:
+    out: dict[int, Mapping[str, Any]] = {}
+    for row in rows:
+        media_id = _media_id(row)
+        if media_id in out:
+            raise WeTrakrSyncError("invalid_delta_identity")
+        out[media_id] = row
+    return out
+
+
+def _merge_movies(old: list[Mapping[str, Any]], changed: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    merged = _delta_ids(old)
+    for media_id, row in _delta_ids(changed).items():
+        if _removed(row):
+            merged.pop(media_id, None)
+        else:
+            merged[media_id] = row
+    return list(merged.values())
+
+
+def _episode_identity(row: Mapping[str, Any]) -> tuple[int, int]:
+    episode, copy_id = _media_id(row), int_value(_mapping(row.get("library")).get("copy_id"))
+    if copy_id <= 0:
+        raise WeTrakrSyncError("invalid_delta_identity")
+    return episode, copy_id
+
+
+def _merge_episodes(adapter: Any, old: list[Mapping[str, Any]], shows: list[Mapping[str, Any]], paged: list[bool], done: int) -> list[Mapping[str, Any]] | None:
+    touched = _delta_ids(shows)
+    changed = [media_id for media_id, row in touched.items() if not _removed(row)]
+    sizes: dict[int, int] = {}
+    for row in old:
+        show_id = _media_id(row, show=True)
+        sizes[show_id] = sizes.get(show_id, 0) + 1
+    if sum(max(1, -(-sizes.get(media_id, 0) // READ_PAGE_SIZE)) for media_id in changed) + 1 >= _page_count(old):
+        return None
+    out = [row for row in old if _media_id(row, show=True) not in touched]
+    for media_id in changed:
+        rows = _read_kind(adapter, "episodes", paged, done=done + len(out), show_id=media_id)
+        if any(_media_id(row, show=True) != media_id for row in rows):
+            raise WeTrakrSyncError("invalid_delta_identity")
+        out.extend(rows)
+    identities = [_episode_identity(row) for row in out]
+    if len(set(identities)) != len(identities):
+        raise WeTrakrSyncError("invalid_delta_identity")
+    return out
+
+
+def _counts_match(adapter: Any, rows: Mapping[str, list[Mapping[str, Any]]]) -> bool:
+    body = body_of(request(adapter, "GET", "/sync/library/counters"))
+    if not isinstance(body, Mapping):
+        return False
+    shows = {_media_id(row, show=True) for row in rows["episodes"]}
+    return (int_value(body.get("movies")) == len(rows["movies"]) and int_value(body.get("episodes")) == len(rows["episodes"])
+            and int_value(body.get("shows")) == len(shows))
+
+
+def _section(old: Mapping[str, Any], marker: Mapping[str, Any], keys: tuple[str, ...], rows: list[Any]) -> str:
+    before, after = [_stamp(old.get(key)) for key in keys], [_stamp(marker.get(key)) for key in keys]
+    if all(stamp is not None for stamp in before + after) and before == after:
+        return "skip"
+    if all(stamp is None for stamp in before + after) and not rows and all(old.get(key) is None and marker.get(key) is None for key in keys):
+        return "verify"
+    return "read"
+
+
+def _refresh(adapter: Any, cached: Mapping[str, list[Mapping[str, Any]]], old: Mapping[str, Any], marker: Mapping[str, Any],
+             paged: list[bool]) -> tuple[dict[str, list[Mapping[str, Any]]], str]:
+    before, after = _stamps(old), _stamps(marker)
+    known = [stamp for stamp in before.values() if stamp is not None]
+    if not known or any(stamp is not None and (after.get(key) is None or after[key] < stamp) for key, stamp in before.items()):
+        raise WeTrakrSyncError("activity_moved_back")
+    since = (max(known) - timedelta(seconds=2)).isoformat().replace("+00:00", "Z")
+    movies, episodes = list(cached["movies"]), list(cached["episodes"])
+    plan = {"movies": _section(old, marker, ("movies",), movies), "episodes": _section(old, marker, ("shows", "episodes"), episodes)}
+    if all(step != "read" for step in plan.values()):
+        plan = {kind: "read" for kind in plan}
+    verify = "verify" in plan.values()
+    if plan["movies"] == "read":
+        if _page_count(movies) > 2:
+            movies = _merge_movies(movies, _read_kind(adapter, "movies", paged, since=since))
+            verify = True
+        else:
+            movies = _read_kind(adapter, "movies", paged)
+    if plan["episodes"] == "read":
+        merged = None
+        if _page_count(episodes) > 3:
+            merged = _merge_episodes(adapter, episodes, _read_kind(adapter, "shows", paged, done=len(movies), since=since), paged, len(movies))
+        if merged is None:
+            episodes = _read_kind(adapter, "episodes", paged, done=len(movies))
+        else:
+            episodes, verify = merged, True
+    rows = {"movies": movies, "episodes": episodes}
+    if verify and not _counts_match(adapter, rows):
+        raise WeTrakrSyncError("delta_counts_mismatch")
+    return rows, "delta" if verify else "partial"
+
+
+def _full(adapter: Any, paged: list[bool]) -> dict[str, list[Mapping[str, Any]]]:
+    movies = _read_kind(adapter, "movies", paged)
+    return {"movies": movies, "episodes": _read_kind(adapter, "episodes", paged, done=len(movies))}
 
 
 def _library_rows(adapter: Any, *, force: bool) -> dict[str, list[Mapping[str, Any]]]:
     path = cache_path(adapter, FEATURE)
     cached = _read(path).get("sections", {})
     marker = _marker(_activities(adapter))
-    rows = cached.get("rows")
-    if (not force and _stamped(marker) and cached.get("marker") == marker and isinstance(rows, Mapping)
-            and all(isinstance(rows.get(kind), list) for kind in ("movies", "episodes"))):
+    rows, old = cached.get("rows"), cached.get("marker")
+    valid = (cached.get("layout") == LAYOUT and isinstance(old, Mapping) and isinstance(rows, Mapping)
+             and all(isinstance(rows.get(kind), list) and all(isinstance(row, Mapping) for row in rows[kind]) for kind in _KINDS))
+    paged: list[bool] = []
+    if force or not valid or not _stamped(marker):
+        result, strategy = _full(adapter, paged), "full"
+    elif old == marker:
         log("WETRAKR", FEATURE, "debug", "snapshot_cached")
-        return {kind: list(rows[kind]) for kind in ("movies", "episodes")}
-    movies = pages(adapter, "/sync/library/movies", extended="metadata", on_page=lambda count: _progress(adapter, count))
-    episodes = pages(adapter, "/sync/library/episodes", on_page=lambda count: _progress(adapter, len(movies) + count))
-    after = _marker(_activities(adapter, fresh=True))
-    if _stamped(after) and after == marker:
-        adapter._pending_snapshot = (path, {"marker": marker, "rows": {"movies": movies, "episodes": episodes}})
-    return {"movies": movies, "episodes": episodes}
+        return {kind: list(rows[kind]) for kind in _KINDS}
+    else:
+        try:
+            result, strategy = _refresh(adapter, rows, old, marker, paged)
+        except WeTrakrSyncError as exc:
+            if exc.status_code in (401, 403, 429) or exc.retry_after:
+                raise
+            log("WETRAKR", FEATURE, "info", "delta_full_refresh", reason=exc.reason)
+            paged.clear()
+            result, strategy = _full(adapter, paged), "full"
+    stable = _stamped(marker) and (not any(paged) or _marker(_activities(adapter, fresh=True)) == marker)
+    if stable:
+        adapter._pending_snapshot = (path, {"layout": LAYOUT, "marker": marker, "rows": result})
+    log("WETRAKR", FEATURE, "debug", "snapshot_refreshed", strategy=strategy, movies=len(result["movies"]), episodes=len(result["episodes"]))
+    return result
+
+
+def _has_owned_copy(row: Mapping[str, Any]) -> bool:
+    copies = _mapping(row.get("library")).get("copies")
+    return not isinstance(copies, list) or not copies or any(not isinstance(copy, Mapping) or _owned(copy) for copy in copies)
 
 
 def build_index(adapter: Any, *, force: bool = False) -> dict[str, dict[str, Any]]:
@@ -241,7 +395,7 @@ def build_index(adapter: Any, *, force: bool = False) -> dict[str, dict[str, Any
     out: dict[str, dict[str, Any]] = {}
     invalid = 0
     for row in rows["movies"]:
-        if _mapping(row.get("library")).get("status") == "removed":
+        if _removed(row) or not _has_owned_copy(row):
             continue
         try:
             item = _movie(row)
