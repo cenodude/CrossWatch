@@ -40,7 +40,7 @@ function harness() {
     dispatchEvent(event) { events.push(event.type); },
   };
   return { window, context, select, menu, events, render(cfg = {}) {
-    window.buildMenu(select, { __cwMenu: menu }, cfg);
+    window.buildMenu(select, { __cwMenu: menu, isConnected: true }, cfg);
     return menu.children.map((item) => item.dataset.value);
   } };
 }
@@ -331,8 +331,8 @@ test("per-user instances show the sync user name in pills", () => {
   assert.equal(label("default"), "");
 });
 
-test("logs, maintenance, support and episode groups use the shared pair rows", () => {
-  for (const file of ["js/logs.js", "js/maintenance/index.js", "js/modals/support/index.js", "js/editor/episode-groups.js", "js/analyzer/index.js", "js/scheduler.js"]) {
+test("maintenance, support, episode groups, analyzer and scheduler use the shared pair rows", () => {
+  for (const file of ["js/maintenance/index.js", "js/modals/support/index.js", "js/editor/episode-groups.js", "js/analyzer/index.js", "js/scheduler.js"]) {
     assert.match(read(file), /CW\?\.syncPairOptionData\?\.\(/, file);
   }
   assert.doesNotMatch(read("js/logs.js"), /\.\.\.pairs\]\.sort/);

@@ -274,7 +274,7 @@
         if (item.disabled) return;
         const dismissed = closeAll(null);
         if (dismissed) await dismissed;
-        if (!select.isConnected) return;
+        if (!wrap.isConnected) return;
         if (select.value !== data.value) {
           select.value = data.value;
           select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -383,11 +383,11 @@
         btn.setAttribute("aria-expanded", String(open));
         if (open) {
           live.add(wrap);
-          (select.closest('dialog') || d.body).appendChild(menu);
+          (wrap.closest('dialog') || d.body).appendChild(menu);
           positionMenu(wrap, btn, menu);
         }
         OPEN = open ? { wrap, btn, menu } : null;
-        if (OPEN && window.CW?.MobileUI?.mobile() && select.closest('dialog,[aria-modal="true"],.cw-page-mobile-surface')) {
+        if (OPEN && window.CW?.MobileUI?.mobile() && wrap.closest('dialog,[aria-modal="true"],.cw-page-mobile-surface')) {
           const current = OPEN;
           current.layer = window.CW.MobileUI.layer(() => {
             if (OPEN === current) closeAll(null);
