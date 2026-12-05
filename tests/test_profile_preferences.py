@@ -14,6 +14,17 @@ from tests.test_app_auth_api import _auth_cfg, _roundtrip_app_auth_root, _roundt
 from tests.test_profile_history import _synced_index
 
 
+def test_theme_preference_is_saved_per_account_and_seeded_on_the_page():
+    import ui_frontend
+
+    assert "theme" not in clean_user_preferences(None)
+    assert clean_user_preferences({"theme": "flat-light"})["theme"] == "flat-light"
+    assert "theme" not in clean_user_preferences({"theme": "neon"})
+    html = ui_frontend._seed_media_card_style('<html lang="en">', {"preferences": {"theme": "original"}})
+    assert 'data-cw-user-theme="original"' in html
+    assert "data-cw-user-theme" not in ui_frontend._seed_media_card_style('<html lang="en">', {"preferences": {}})
+
+
 def test_preferences_default_and_invalid_values():
     defaults = clean_user_preferences(None)
     assert defaults["timezone"] == defaults["time_format"] == "auto"

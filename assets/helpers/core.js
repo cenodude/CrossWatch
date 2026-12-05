@@ -859,7 +859,7 @@
     if (!iso) return "—";
     const date = new Date(iso);
     if (Number.isNaN(date.getTime())) return iso;
-    return date.toLocaleString((window.CW?.I18n || window.__cwI18n)?.locale, { hour12: false });
+    return (window.CW?.I18n || window.__cwI18n)?.date?.(date);
   }
 
   function computeRedirectURI() {

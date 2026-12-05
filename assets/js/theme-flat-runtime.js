@@ -116,7 +116,7 @@
     if (range) syncPairRangeFill(range.parentElement || document);
 
     const themeSelect = event.target?.closest?.("#ui_theme");
-    if (themeSelect) applyTheme(themeSelect.value, { persist: true });
+    if (themeSelect && !document.documentElement.dataset.cwUserTheme) applyTheme(themeSelect.value, { persist: true });
   }, true);
   window.addEventListener("settings-changed", () => {
     setTimeout(() => syncThemeFromConfig({ force: true }), 0);

@@ -354,9 +354,9 @@ test('opening maintenance shows dated history without replaying completed jobs o
   },at);
   await page.waitForFunction(()=>!document.querySelector('#cxm-cache-count').textContent.includes('not loaded'));
   assert.equal(await page.locator('#cxm-status').isHidden(),true);
-  const date=await page.evaluate(at=>new Date(at).toLocaleString(window.CW?.I18n?.locale),at);
+  const date=await page.evaluate(at=>window.CW.I18n.date(new Date(at)),at);
   assert.equal(await page.locator('[data-pane="quick"] [data-op="playing"] .task-status').textContent(),`Last run: Completed · ${date}`);
-  const checkDate=await page.evaluate(at=>new Date(at-1000).toLocaleString(window.CW?.I18n?.locale),at);
+  const checkDate=await page.evaluate(at=>window.CW.I18n.date(new Date(at-1000)),at);
   assert.equal(await page.locator('[data-pane="quick"] [data-op="database-health"] .task-status').textContent(),`Last run: Completed · ${checkDate}`);
   assert.equal(await page.locator('#cxm-last-maintenance').textContent(),`Last maintenance: ${date} · Completed`);
   assert.equal(requests.filter(r=>r.url.pathname==='/api/maintenance/jobs/current').length,1);

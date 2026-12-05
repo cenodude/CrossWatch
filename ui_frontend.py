@@ -946,7 +946,9 @@ __CW_I18N_HEAD__
 <script>
 (() => {
   try {
-    const raw = localStorage.getItem("cw.ui.theme") || "flat-dark";
+    const userTheme = document.documentElement.dataset.cwUserTheme || "";
+    if (userTheme) localStorage.setItem("cw.ui.theme", userTheme);
+    const raw = userTheme || localStorage.getItem("cw.ui.theme") || "flat-dark";
     const theme = raw === "flat-light" ? "flat-light" : raw === "original" ? "original" : "flat-dark";
     if (theme === "original") {
       delete document.documentElement.dataset.cwTheme;
@@ -2581,6 +2583,8 @@ def _seed_media_card_style(html: str, user: dict | None = None) -> str:
 
         prefs = clean_user_preferences(user.get("preferences"))
         clock = f' data-cw-timezone="{html_lib.escape(prefs["timezone"], quote=True)}" data-cw-time-format="{prefs["time_format"]}"'
+        if prefs.get("theme"):
+            clock += f' data-cw-user-theme="{prefs["theme"]}"'
     return html.replace('<html lang="en"', f'<html lang="en" data-cw-media-card="{style}" data-cw-art="{art_version(cfg)}" data-cw-art-ov="{html_lib.escape(chosen, quote=True)}"{clock}', 1)
 
 
@@ -2660,6 +2664,10 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
     settings_interface = f"""        <section id="settings-interface" class="cw-set-card" data-settings-section="interface" data-cw-autosave hidden>
           <div class="cw-set-head"><div><h2>[[t:profile.settings.display.title]]</h2><p>[[t:profile.settings.display.intro]]</p></div></div>
 {settings_interface_controls}          <div class="cw-set-row">
+            <label class="cw-set-copy" for="profile-pref-theme"><strong>[[t:settings.ui.appearance.theme]]</strong><small>[[t:profile.settings.display.themeHint]]</small></label>
+            <span class="cw-set-inline"><select id="profile-pref-theme" class="cw-set-input"><option value="">[[t:profile.settings.display.themeDefault]]</option><option value="flat-dark">[[t:settings.ui.appearance.flatDark]]</option><option value="flat-light">[[t:settings.ui.appearance.flatLight]]</option><option value="original">[[t:settings.ui.appearance.original]]</option></select></span>
+          </div>
+          <div class="cw-set-row">
             <label class="cw-set-copy" for="profile-media-card"><strong>[[t:settings.ui.appearance.mediaDetails]]</strong><small>[[t:profile.settings.display.mediaDetailsHint]]</small></label>
             <span class="cw-set-inline"><select id="profile-media-card" class="cw-set-input" data-cw-media-card><option value="full">[[t:settings.ui.appearance.mediaCardFull]]</option><option value="compact">[[t:settings.ui.appearance.mediaCardCompact]]</option></select></span>
           </div>
@@ -3135,7 +3143,9 @@ __CW_I18N_HEAD__
 <script>
 (() => {{
   try {{
-    const raw = localStorage.getItem("cw.ui.theme") || "flat-dark";
+    const userTheme = document.documentElement.dataset.cwUserTheme || "";
+    if (userTheme) localStorage.setItem("cw.ui.theme", userTheme);
+    const raw = userTheme || localStorage.getItem("cw.ui.theme") || "flat-dark";
     const theme = raw === "flat-light" ? "flat-light" : raw === "original" ? "original" : "flat-dark";
     if (theme === "original") delete document.documentElement.dataset.cwTheme;
     else document.documentElement.dataset.cwTheme = theme;

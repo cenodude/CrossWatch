@@ -111,7 +111,7 @@ const toast = (msg, ok = true) => {
     const m = String(stamp || "").match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
     if (!m) return "";
     const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
-    return d.toLocaleString(LOCALE());
+    return (window.CW?.I18n || window.__cwI18n)?.date?.(d);
   }
 
   function _findSnapByPath(path) {
@@ -287,8 +287,8 @@ function bundleKey(s) {
   function snapCreatedText(snap) {
     if (!snap) return "-";
     if (snap.stamp) return fmtTsFromStamp(snap.stamp) || "-";
-    if (snap.created_at) return new Date(String(snap.created_at)).toLocaleString(LOCALE());
-    if (snap.mtime) return new Date(Number(snap.mtime || 0) * 1000).toLocaleString(LOCALE());
+    if (snap.created_at) return (window.CW?.I18n || window.__cwI18n)?.date?.(new Date(String(snap.created_at)));
+    if (snap.mtime) return (window.CW?.I18n || window.__cwI18n)?.date?.(new Date(Number(snap.mtime || 0) * 1000));
     return "-";
   }
 
@@ -303,7 +303,7 @@ function bundleKey(s) {
       d = new Date(Number(snap.mtime || 0) * 1000);
     }
     if (!d || Number.isNaN(d.getTime())) return snapCreatedText(snap);
-    return d.toLocaleString(LOCALE(), {
+    return (window.CW?.I18n || window.__cwI18n)?.date?.(d, {
       ...(d.getFullYear() === new Date().getFullYear() ? {} : {year: "numeric"}),
       month: "short",
       day: "numeric",
@@ -1687,7 +1687,7 @@ function renderSelected() {
     const featStats = stats.features || null;
     const inst = String(s.instance || s.instance_id || s.profile || "default");
     const showInst = inst && String(inst).toLowerCase() !== "default";
-    const created = s.created_at ? new Date(String(s.created_at)).toLocaleString(LOCALE()) : "-";
+    const created = s.created_at ? (window.CW?.I18n || window.__cwI18n)?.date?.(new Date(String(s.created_at))) : "-";
     const selectedStats = (featStats ? Object.entries(featStats) : Object.entries(by))
       .slice(0, 4)
       .map(([k, v]) => `<div class="ss-selected-stat"><strong>${Number(v || 0)}</strong><span>${escapeHtml(String(k || ""))}</span></div>`)
@@ -1747,7 +1747,7 @@ function renderSelected() {
     const status = state.refreshBusy ? "refreshing" : state.lastRefreshFailed ? "failed" : "ready";
     wrap.dataset.state = status;
     time.textContent = fmtSyncTime(state.lastSyncAt);
-    time.title = state.lastSyncAt ? new Date(Number(state.lastSyncAt)).toLocaleString(LOCALE()) : "";
+    time.title = state.lastSyncAt ? (window.CW?.I18n || window.__cwI18n)?.date?.(new Date(Number(state.lastSyncAt))) : "";
     wrap.title = status === "failed" ? T("snapshots.latestFailed") : "";
     if (btn) btn.disabled = state.refreshBusy;
   }

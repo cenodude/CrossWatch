@@ -196,10 +196,10 @@ html.cw-theme-original #ops-card{--hub-service-good:#57b58a;--hub-service-bad:#e
     if (!v) return "-";
     const n=+v, dt=new Date(Number.isFinite(n)&&n>0?(n<1e10?n*1000:n):v);
     if (isNaN(+dt)) return "-";
-    const loc=(window.CW?.I18n || window.__cwI18n)?.locale||[], time=dt.toLocaleTimeString(loc,{hour:"2-digit",minute:"2-digit"}), now=new Date();
+    const loc=(window.CW?.I18n || window.__cwI18n)?.locale||[], time=(window.CW?.I18n || window.__cwI18n)?.date?.(dt,{timeStyle:"short"}), now=new Date();
     if (!day || dt.toDateString()===now.toDateString()) return time;
     const tom=new Date(now); tom.setDate(now.getDate()+1);
-    return dt.toDateString()===tom.toDateString()?T("dashboard.banner.tomorrowAt",{time}):`${dt.toLocaleDateString(loc,{weekday:"short"})} ${time}`;
+    return dt.toDateString()===tom.toDateString()?T("dashboard.banner.tomorrowAt",{time}):`${(window.CW?.I18n || window.__cwI18n)?.date?.(dt,{weekday:"short"})} ${time}`;
   }
 
   function runAge(date, now=Date.now()) {
@@ -222,7 +222,7 @@ html.cw-theme-original #ops-card{--hub-service-good:#57b58a;--hub-service-bad:#e
   }
 
   function lastSyncTip(state) {
-    const exact=state.date?.toLocaleString((window.CW?.I18n || window.__cwI18n)?.locale||[],{year:"numeric",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit",timeZoneName:"short"});
+    const exact=(state.date?(window.CW?.I18n || window.__cwI18n)?.date?.(state.date,{year:"numeric",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit",timeZoneName:"short"}):"");
     return `${state.label}: ${state.text}${exact?`\n${exact}`:""}`;
   }
 
@@ -385,7 +385,7 @@ html.cw-theme-original #ops-card{--hub-service-good:#57b58a;--hub-service-bad:#e
     time.textContent=state.text;
     if (date) {
       time.dateTime=date.toISOString();
-      time.title=date.toLocaleString();
+      time.title=(window.CW?.I18n || window.__cwI18n)?.date?.(date);
     } else {
       time.removeAttribute("datetime");
       time.removeAttribute("title");

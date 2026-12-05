@@ -11,7 +11,7 @@ const labels = {ready:T("importExport.plexRecovery.status.ready"),needs_review:T
 const selectable = row => ["ready","needs_review"].includes(row.status);
 const option = (value, label) => `<option value="${esc(value)}">${esc(label)}</option>`;
 const field = (id, title) => `<label class="ie-field" for="${id}"><span id="${id}-label">${title}</span><select id="${id}" data-cw-native-select="true"></select></label>`;
-const watchDate = value => value ? new Date(value).toLocaleString(I18N()?.locale) : T("importExport.plexRecovery.missingDate");
+const watchDate = value => value ? (window.CW?.I18n || window.__cwI18n)?.date?.(new Date(value)) : T("importExport.plexRecovery.missingDate");
 function watchDetails(row) {
   if (row.watch_count == null) return "";
   const counts = [T("importExport.plexRecovery.watches", {count: Number(row.watch_count) || 0}), T("importExport.plexRecovery.newCount", {count: Number(row.pending_watch_count) || 0})];

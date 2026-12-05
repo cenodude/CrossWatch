@@ -157,7 +157,7 @@
         "title": "Appearance and connection",
         "intro": "Choose your appearance, media details and browser connection.",
         "theme": "Theme",
-        "themeHelp": "Theme: Choose Flat dark, Flat light, or Original to use the classic CrossWatch styling.",
+        "themeHelp": "Theme: The default for everyone. Each person can choose their own theme in My account, Display.",
         "themeHelpLabel": "Theme setting help",
         "flatDark": "Flat dark",
         "flatLight": "Flat light",
