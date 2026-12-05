@@ -1469,6 +1469,49 @@
     }
   },
   {
+    "key": "provider-movieparadise",
+    "title": "Movie Paradise",
+    "category": "TRACKER",
+    "description": "Sync your Movie Paradise watchlist, ratings, history, progress and playlists, and send live playback to it with Watcher or webhooks.",
+    "tags": [
+      "Watchlist",
+      "Ratings",
+      "History",
+      "Progress",
+      "Playlists",
+      "Scrobbling"
+    ],
+    "highlights": [
+      [
+        "Connect with a device code",
+        "Approve CrossWatch in Movie Paradise. No API key or app registration needed."
+      ],
+      [
+        "Choose what to sync",
+        "Pick watchlist, ratings, history and progress in your pairs, and manage lists from Playlists."
+      ],
+      [
+        "Scrobble as you watch",
+        "Add Movie Paradise as a Watcher or webhook destination. Live scrobbling and resume point writes need Premium."
+      ]
+    ],
+    "route": "/crosswatch/settings/connections/trackers/movieparadise",
+    "related": [
+      "pairs",
+      "playlists",
+      "watcher"
+    ],
+    "shot": null,
+    "logo": "MOVIEPARADISE.png",
+    "aliases": [
+      "/crosswatch/settings/synchronization/trackers/movieparadise"
+    ],
+    "provider": {
+      "group": "tracker",
+      "category": "Tracker"
+    }
+  },
+  {
     "key": "provider-kodi",
     "title": "Kodi",
     "category": "MEDIA CLIENT",
