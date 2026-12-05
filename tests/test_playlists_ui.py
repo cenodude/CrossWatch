@@ -227,10 +227,9 @@ def test_endpoint_and_mapping_tables_use_compact_icon_actions():
     assert "async function syncEndpoint" in js
     assert '"endpoint-sync"' in js
     assert "await API.epSync(id)" in js
-    assert ".pl-action-btn.sync" in css
-    assert ".pl-action-btn.refresh" in css
-    assert ".pl-action-btn.edit" in css
-    assert ".pl-action-btn.delete" in css
+    theme = (REPO / "assets" / "css" / "page-theme.css").read_text(encoding="utf-8")
+    assert ".pl-action-btn.sync" not in css
+    assert "#page-playlists .pl-action-btn.delete:hover:not(:disabled)" in theme
     assert ".pl-icon-status.ok" in css
     assert ".pl-state.ok" in css
     assert '<select id="pl-map-targets">${selectOptions(endpointOpts, target)}</select>' in js
