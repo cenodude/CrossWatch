@@ -61,7 +61,6 @@ _STATE_RECENT_LIMIT = 400
 _COUNT_FEATURES = {
     "history": "recent_history",
     "ratings": "latest_ratings",
-    "progress": "recent_progress",
 }
 
 
@@ -159,7 +158,7 @@ def _dashboard_tracker_stamp(
     cfg: Mapping[str, Any],
     requested: set[str],
 ) -> list[tuple[str, int, int]]:
-    tracker_features = requested & {"history", "ratings", "progress"}
+    tracker_features = requested & {"history", "ratings"}
     if not tracker_features:
         return []
     try:
@@ -218,9 +217,7 @@ def dashboard_widgets(
     history_limit: int = Query(8, ge=1, le=24),
     ratings_limit: int = Query(12, ge=1, le=24),
     scrobble_limit: int = Query(8, ge=1, le=24),
-    progress_limit: int = Query(8, ge=1, le=24),
-    playlists_limit: int = Query(8, ge=1, le=24),
-    include: str = Query("history,ratings,scrobble,progress,playlists"),
+    include: str = Query("history,ratings,scrobble"),
     user_profile: str = Query("", alias="user_profile"),
     known_version: str = Query("", alias="known_version"),
 ) -> JSONResponse:
@@ -231,15 +228,13 @@ def dashboard_widgets(
         from cw_platform.provider_instances import instances_for_user_profile
 
         requested = {part.strip() for part in include.split(",") if part.strip()}
-        state_features = requested & {"history", "ratings", "progress"}
+        state_features = requested & {"history", "ratings"}
         cfg = load_config() or {}
         profile = effective_request_profile_id(cfg, request, user_profile)
         limits = {
             "history": history_limit,
             "ratings": ratings_limit,
             "scrobble": scrobble_limit,
-            "progress": progress_limit,
-            "playlists": playlists_limit,
         }
         version = _dashboard_widgets_version(
             CONFIG,
@@ -280,8 +275,6 @@ def dashboard_widgets(
                         history_limit=history_limit,
                         ratings_limit=ratings_limit,
                         scrobble_limit=scrobble_limit,
-                        progress_limit=progress_limit,
-                        playlists_limit=playlists_limit,
                         include=requested,
                         user_filter=user_filter,
                         media_scope=media_scope,

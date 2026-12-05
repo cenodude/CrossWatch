@@ -91,6 +91,35 @@ test("application Save preserves untouched scheduling fields when only Advanced 
   }
 });
 
+test("empty advanced rows keep their paused state after Save", async t => {
+  const {page, saved} = await fixture(t, 1400);
+  const toggles = [".sch-workflow-toggle input", '[id^="sched_cap_active_"]', '[id^="sched_evt_active_"]'].map(selector => page.locator(selector));
+  await persist(page);
+  assert.deepEqual([saved().advanced.workflows, saved().advanced.capture_jobs, saved().advanced.event_rules], [[], [], []]);
+  for (const toggle of toggles) await toggle.setChecked(false, {force: true});
+  await persist(page);
+  assert.deepEqual([saved().advanced.workflows, saved().advanced.capture_jobs, saved().advanced.event_rules].map(rows => rows.map(row => row.active)), [[false], [false], [false]]);
+  for (const toggle of toggles) assert.equal(await toggle.isChecked(), false);
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector(".sch-workflow-toggle input"));
+  for (const toggle of toggles) assert.equal(await toggle.isChecked(), false);
+});
+
+test("paused empty capture rows and workflow steps survive Save", async t => {
+  const {page, saved} = await fixture(t, 1400);
+  await page.locator("#btnAddCaptureJob").click();
+  const captures = page.locator('[id^="sched_cap_active_"]');
+  const step = page.locator(".sch-workflow-step input[type=checkbox]");
+  for (const toggle of await captures.all()) await toggle.setChecked(false, {force: true});
+  await step.setChecked(false, {force: true});
+  await persist(page);
+  assert.deepEqual(saved().advanced.capture_jobs.map(row => row.active), [false, false]);
+  assert.deepEqual(saved().advanced.workflows.map(w => w.steps.map(s => s.active)), [[false]]);
+  assert.equal(await captures.count(), 2);
+  for (const toggle of await captures.all()) assert.equal(await toggle.isChecked(), false);
+  assert.equal(await step.isChecked(), false);
+});
+
 for (const width of [390, 1400]) {
   for (const first of ["standard", "advanced"]) {
     test(`${width}px: enable ${first} first, save both and disable each separately`, async t => {

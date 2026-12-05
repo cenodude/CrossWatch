@@ -43,12 +43,12 @@ function save(serverCfg, elements) {
 }
 
 test("interface switches hydrate defaults without creating pending changes", () => {
-  assert.equal(ids.length, 10);
-  assert.equal(new Set(ids).size, 10);
+  assert.equal(ids.length, 8);
+  assert.equal(new Set(ids).size, 8);
   const elements = Object.fromEntries(ids.map(id => [id, {checked: false}]));
   hydrate({}, elements);
   for (const id of ids) {
-    assert.equal(elements[id].checked, !["ui_show_recent_progress_widget", "ui_show_recent_playlists_widget"].includes(id), id);
+    assert.equal(elements[id].checked, true, id);
   }
   assert.equal(save({}, elements).changed, false);
 });
@@ -69,7 +69,7 @@ for (const checked of [true, false]) {
 }
 
 test("unavailable switches leave stored preferences unchanged", () => {
-  const serverCfg = {ui: {show_recent_progress_widget: true, show_watchlist_preview: false}};
+  const serverCfg = {ui: {show_recent_scrobble_widget: false, show_watchlist_preview: false}};
   const result = save(serverCfg, {});
   assert.equal(result.changed, false);
   assert.deepEqual(result.cfg, serverCfg);

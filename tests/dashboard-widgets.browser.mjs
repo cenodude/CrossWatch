@@ -50,10 +50,10 @@ for(const [profile,width,theme='flat-dark'] of [[true,1440],[true,390],[false,14
     if(url.pathname.startsWith('/api/')) {
       queries.push({path:url.pathname,params:Object.fromEntries(url.searchParams)});
       let json={ok:true};
-      if(url.pathname==='/api/config') json={ui:{show_watchlist_preview:false,show_recent_progress_widget:true,show_recent_playlists_widget:true},pairs:[]};
+      if(url.pathname==='/api/config') json={ui:{show_watchlist_preview:false},pairs:[]};
       if(url.pathname==='/api/dashboard/widgets') {
         const items=state.empty?[]:Array.from({length:8},(_,i)=>({title:['The Institute','House of the Dragon','A Story of Derry'][i%3],tmdb:String(i+1),type:'episode',art_type:'tv',episode_label:'S02E01',year:2026,rating:8,progress:65,sort_epoch:1794568000,method:'watcher',source:{provider:'PLEX',instance:'default'},targets:[{provider:'TRAKT',instance:'default'}],sources:[{provider:'CROSSWATCH',instance:'default'}]}));
-        json={ok:true,...Object.fromEntries(['recent_history','latest_ratings','recent_scrobble','recent_progress','recent_playlists'].map(key=>[key,{items,total:items.length}]))};
+        json={ok:true,...Object.fromEntries(['recent_history','latest_ratings','recent_scrobble'].map(key=>[key,{items,total:items.length}]))};
       }
       return route.fulfill({json});
     }
@@ -87,7 +87,7 @@ for(const [profile,width,theme='flat-dark'] of [[true,1440],[true,390],[false,14
       assert.equal(refresh.width,count.height);
       assert.equal(await page.locator('#recent-history-refresh').evaluate(el=>getComputedStyle(el,'::after').top),'-8px');
     }
-    for(const id of ['recent-history-list','latest-ratings-grid','recent-scrobble-list','recent-progress-list','recent-playlists-list']) {
+    for(const id of ['recent-history-list','latest-ratings-grid','recent-scrobble-list']) {
       assert.equal(await page.locator(`#${id} > :not(.cw-hub-widget-more)`).count(),3,id);
       assert.equal(await page.locator(`#${id} .cw-hub-widget-more`).count(),1);
     }

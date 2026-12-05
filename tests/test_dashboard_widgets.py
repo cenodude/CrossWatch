@@ -974,7 +974,7 @@ def test_recent_history_widget_uses_nested_show_tmdb_for_episode_art(monkeypatch
     assert payload["items"][0]["poster"] == "/art/tmdb/tv/100?fallback=2&kind=still&season=3&episode=2&size=w300&artv=2"
 
 
-@pytest.mark.parametrize("feature", ["ratings", "history", "progress", "scrobble"])
+@pytest.mark.parametrize("feature", ["ratings", "history", "scrobble"])
 @pytest.mark.parametrize("resolved", [213375, None])
 def test_episode_art_resolves_parent_without_using_episode_ids_as_show_ids(monkeypatch, feature, resolved) -> None:
     from cw_platform import config_base
@@ -1017,7 +1017,7 @@ def test_episode_art_resolves_parent_without_using_episode_ids_as_show_ids(monke
         assert not row["poster"] and not row["cover"]
 
 
-@pytest.mark.parametrize("feature", ["ratings", "history", "progress", "scrobble"])
+@pytest.mark.parametrize("feature", ["ratings", "history", "scrobble"])
 @pytest.mark.parametrize("series_title", [None, "Behind the Attraction"])
 def test_episode_art_search_requires_known_series_title(monkeypatch, feature, series_title) -> None:
     from cw_platform import config_base
@@ -1542,130 +1542,6 @@ def test_recent_scrobble_widget_reports_scrobble_hours(monkeypatch) -> None:
     assert payload["scrobble_hours"] == 2.4
 
 
-def test_recent_progress_widget_uses_sync_state_not_live_provider_endpoints() -> None:
-    state = {
-        "providers": {
-            "PLEX": {
-                "progress": {
-                    "baseline": {
-                        "items": {
-                            "tmdb:550": {
-                                "type": "movie",
-                                "title": "Fight Club",
-                                "year": 1999,
-                                "ids": {"tmdb": 550},
-                                "progress_percent": 42.2,
-                                "progress_at": "2026-01-02T02:00:00Z",
-                            },
-                            "tmdb:40": {
-                                "type": "movie",
-                                "title": "Arrival",
-                                "year": 2016,
-                                "ids": {"tmdb": 40},
-                                "progress_ms": 900000,
-                                "duration_ms": 1800000,
-                                "updated_at": "2026-01-01T02:00:00Z",
-                            },
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    payload = dashboard_widgets.recent_progress_widget(state, limit=5, tracker_items={})
-
-    assert payload["ok"] is True
-    assert payload["total"] == 2
-    assert payload["items"][0]["title"] == "Fight Club"
-    assert payload["items"][0]["progress"] == 42.2
-    assert payload["items"][1]["progress"] == 50.0
-    assert payload["items"][0]["sources"] == [{"provider": "PLEX", "instance": "default"}]
-
-
-def test_recent_progress_widget_merges_movie_rows_with_cross_provider_ids() -> None:
-    state = {
-        "providers": {
-            "TRAKT": {
-                "progress": {
-                    "baseline": {
-                        "items": {
-                            "tmdb:1662317": {
-                                "type": "movie",
-                                "title": "The Crash",
-                                "year": 2026,
-                                "ids": {"tmdb": "1662317", "imdb": "tt40792117"},
-                                "progress_percent": 42.0,
-                                "progress_at": "2026-08-18T23:07:00Z",
-                            }
-                        }
-                    }
-                }
-            },
-            "STREMIO": {
-                "progress": {
-                    "baseline": {
-                        "items": {
-                            "imdb:tt40792117": {
-                                "type": "movie",
-                                "title": "The Crash",
-                                "ids": {"imdb": "tt40792117"},
-                                "progress_percent": 42.0,
-                                "progress_at": "2026-08-18T23:07:00Z",
-                            }
-                        }
-                    }
-                }
-            },
-        }
-    }
-
-    payload = dashboard_widgets.recent_progress_widget(state, limit=5, tracker_items={})
-
-    assert payload["total"] == 1
-    row = payload["items"][0]
-    assert row["ids"]["tmdb"] == "1662317"
-    assert row["ids"]["imdb"] == "tt40792117"
-    assert {source["provider"] for source in row["sources"]} == {"TRAKT", "STREMIO"}
-
-
-def test_recent_playlists_widget_uses_playlist_activity(monkeypatch) -> None:
-    from services import playlists
-
-    monkeypatch.setattr(
-        playlists,
-        "activity",
-        lambda _cfg, limit=25: [
-            {"ts": 1767225600, "type": "Run", "status": "completed", "label": "MAP-01", "details": "+2/-0"}
-        ][:limit],
-    )
-    monkeypatch.setattr("cw_platform.config_base.load_config", lambda: {})
-
-    payload = dashboard_widgets.recent_playlists_widget(limit=3)
-
-    assert payload == {
-        "ok": True,
-        "items": [{"ts": 1767225600, "type": "Run", "status": "completed", "label": "MAP-01", "details": "+2/-0"}],
-        "total": 1,
-    }
-
-
-def test_recent_playlists_widget_total_is_not_page_limited(monkeypatch) -> None:
-    from services import playlists
-
-    rows = [
-        {"ts": 1767225600 + idx, "type": "Run", "status": "completed", "label": f"MAP-{idx:02d}", "details": "+1/-0"}
-        for idx in range(10)
-    ]
-    monkeypatch.setattr(playlists, "activity", lambda _cfg, limit=25: rows if limit is None else rows[:limit])
-    monkeypatch.setattr("cw_platform.config_base.load_config", lambda: {})
-
-    payload = dashboard_widgets.recent_playlists_widget(limit=4)
-
-    assert len(payload["items"]) == 4
-    assert payload["total"] == 10
-
-
 def _many_movie_items(feature: str, count: int) -> dict:
     time_key = "rated_at" if feature == "ratings" else "watched_at"
     return {
@@ -1693,7 +1569,7 @@ def _many_movie_items(feature: str, count: int) -> dict:
 
 @pytest.mark.parametrize(
     ("feature", "widget", "per_row"),
-    [("history", "recent_history_widget", 2), ("ratings", "latest_ratings_widget", 3), ("progress", "recent_progress_widget", 2)],
+    [("history", "recent_history_widget", 2), ("ratings", "latest_ratings_widget", 3)],
 )
 def test_widgets_resolve_art_namespace_only_for_returned_rows(monkeypatch, feature, widget, per_row) -> None:
     monkeypatch.setattr(
@@ -1736,25 +1612,15 @@ def test_dashboard_widgets_payload_only_builds_included_widgets(monkeypatch) -> 
         "latest_ratings_widget",
         lambda *_args, **_kwargs: calls.append("ratings") or {"ok": True, "items": [], "total": 0},
     )
-    monkeypatch.setattr(
-        dashboard_widgets,
-        "recent_progress_widget",
-        lambda *_args, **_kwargs: calls.append("progress") or {"ok": True, "items": [], "total": 0},
-    )
-    monkeypatch.setattr(
-        dashboard_widgets,
-        "recent_playlists_widget",
-        lambda **_kwargs: calls.append("playlists") or {"ok": True, "items": [], "total": 0},
-    )
 
-    payload = dashboard_widgets.dashboard_widgets_payload({}, include={"ratings", "playlists"})
+    payload = dashboard_widgets.dashboard_widgets_payload({}, include={"ratings", "scrobble"})
 
     assert payload == {
         "ok": True,
+        "recent_scrobble": {"ok": True, "items": [], "total": 0},
         "latest_ratings": {"ok": True, "items": [], "total": 0},
-        "recent_playlists": {"ok": True, "items": [], "total": 0},
     }
-    assert calls == ["tracker:ratings", "ratings", "playlists"]
+    assert calls == ["scrobble", "tracker:ratings", "ratings"]
 
 
 def test_dashboard_widgets_api_reads_state_widgets_from_db(monkeypatch, tmp_path) -> None:
@@ -1777,27 +1643,19 @@ def test_dashboard_widgets_api_reads_state_widgets_from_db(monkeypatch, tmp_path
         items={"movie:tmdb:550": {"type": "movie", "title": "Fight Club", "ids": {"tmdb": 550}, "rating": 9, "rated_at": "2026-01-02T01:00:00Z"}},
         last_sync_epoch=1767225600,
     )
-    store.save_feature_baseline(
-        provider="TRAKT",
-        feature="progress",
-        items={"movie:tmdb:40": {"type": "movie", "title": "Arrival", "ids": {"tmdb": 40}, "progress_ms": 900000, "duration_ms": 1800000, "progress_at": "2026-01-03T01:00:00Z"}},
-        last_sync_epoch=1767225600,
-    )
 
     response = dashboardAPI.dashboard_widgets(
         history_limit=8,
         ratings_limit=12,
         scrobble_limit=8,
-        progress_limit=8,
-        playlists_limit=8,
-        include="history,ratings,progress",
+        include="history,ratings",
     )
     payload = _loads_body(response.body)
 
     assert payload["ok"] is True
     assert payload["recent_history"]["items"][0]["tmdb"] == "949"
     assert payload["latest_ratings"]["items"][0]["tmdb"] == "550"
-    assert payload["recent_progress"]["items"][0]["tmdb"] == "40"
+    assert "recent_progress" not in payload
 
 
 def test_dashboard_widgets_api_returns_not_modified_for_known_version(monkeypatch, tmp_path) -> None:
@@ -1811,8 +1669,6 @@ def test_dashboard_widgets_api_returns_not_modified_for_known_version(monkeypatc
         history_limit=8,
         ratings_limit=12,
         scrobble_limit=8,
-        progress_limit=8,
-        playlists_limit=8,
         include="history",
     )
     version = _loads_body(first.body)["version"]
@@ -1826,8 +1682,6 @@ def test_dashboard_widgets_api_returns_not_modified_for_known_version(monkeypatc
         history_limit=8,
         ratings_limit=12,
         scrobble_limit=8,
-        progress_limit=8,
-        playlists_limit=8,
         include="history",
         known_version=version,
     )
@@ -1848,8 +1702,6 @@ def test_dashboard_widgets_api_reuses_payload_for_same_version(monkeypatch, tmp_
         history_limit=8,
         ratings_limit=12,
         scrobble_limit=8,
-        progress_limit=8,
-        playlists_limit=8,
         include="history",
     )
     first_payload = _loads_body(first.body)
@@ -1864,8 +1716,6 @@ def test_dashboard_widgets_api_reuses_payload_for_same_version(monkeypatch, tmp_
         history_limit=8,
         ratings_limit=12,
         scrobble_limit=8,
-        progress_limit=8,
-        playlists_limit=8,
         include="history",
     )
 
@@ -1990,8 +1840,6 @@ def test_dashboard_widgets_api_version_tracks_crosswatch_tracker_files(monkeypat
         history_limit=8,
         ratings_limit=12,
         scrobble_limit=8,
-        progress_limit=8,
-        playlists_limit=8,
         include="history",
     )
     version = _loads_body(first.body)["version"]
@@ -2009,8 +1857,6 @@ def test_dashboard_widgets_api_version_tracks_crosswatch_tracker_files(monkeypat
         history_limit=8,
         ratings_limit=12,
         scrobble_limit=8,
-        progress_limit=8,
-        playlists_limit=8,
         include="history",
         known_version=version,
     )
@@ -2038,8 +1884,8 @@ def test_dashboard_widget_frontend_uses_cached_payload_version() -> None:
     assert 'return e === "timeout" || e?.name === "AbortError";' in js
     assert "if (isTimeoutError(e)) break;" in js
     assert "const WIDGET_LOADING_DELAY_MS = 700;" in js
-    assert 'const REFRESHABLE_WIDGETS = ["history", "ratings", "scrobble", "progress", "playlists"];' in js
-    assert "const latestTotals = { history: 0, ratings: 0, scrobble: 0, progress: 0, playlists: 0 };" in js
+    assert 'const REFRESHABLE_WIDGETS = ["history", "ratings", "scrobble"];' in js
+    assert "const latestTotals = { history: 0, ratings: 0, scrobble: 0 };" in js
     assert "block.scrobble_total" in js
     assert "block.library_total" in js
     assert "async function refreshDashboardWidgets({ forceConfig = false, force = false, preserve = true, kinds = null } = {})" in js
@@ -2082,7 +1928,7 @@ def test_dashboard_widget_frontend_uses_cached_payload_version() -> None:
     assert "if (kinds && kinds.length) markWidgetsDirty(250, { kinds });" in js
     assert "else markWidgetsDirty(250);" in js
     assert 'window.addEventListener("cw:scrobble-stopped", refreshForScrobbleStopped);' in js
-    assert 'markWidgetsDirty(0, { kinds: ["scrobble", "history", "progress"] });' in js
+    assert 'markWidgetsDirty(0, { kinds: ["scrobble", "history"] });' in js
     assert 'window.addEventListener("watchlist:refresh", () => markWidgetsDirty(250));' not in js
     assert "const readAnyCache = (key) =>" in profile_js
     assert 'widgetParams.set("known_version", cached.widgets.version)' in profile_js
@@ -2115,8 +1961,6 @@ def test_dashboard_widgets_api_reads_scrobble_from_activity_db(monkeypatch, tmp_
         history_limit=8,
         ratings_limit=12,
         scrobble_limit=8,
-        progress_limit=8,
-        playlists_limit=8,
         include="scrobble",
     )
     payload = _loads_body(response.body)

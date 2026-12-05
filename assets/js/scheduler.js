@@ -917,6 +917,15 @@ const ensureStdEnabledToggle = () => {
     if (!pairId) return T("scheduler.v.eventPair");
     return "";
   };
+  const eventRuleSettings = (rule) => {
+    const n = normalizeEventRule(rule);
+    return JSON.stringify([n.source, n.event, n.filters.media_type, n.filters.min_progress, n.guardrails, n.active]);
+  };
+  const isUntouchedEventRule = (rule) => {
+    const pairId = String(rule?.action?.pair_id || "").trim();
+    const routeId = String(rule?.filters?.route_id || "").trim();
+    return !pairId && !routeId && eventRuleSettings(rule) === eventRuleSettings(defaultEventRule());
+  };
   const serializableEventRules = () => {
     const out = [];
     const issues = [];
@@ -926,9 +935,7 @@ const ensureStdEnabledToggle = () => {
         issues.push(issue);
         return;
       }
-      const pairId = String(rule?.action?.pair_id || "").trim();
-      const routeId = String(rule?.filters?.route_id || "").trim();
-      if (!pairId && !routeId) return;
+      if (isUntouchedEventRule(rule)) return;
       out.push(rule);
     });
     return { rules: out, issues };
@@ -1417,6 +1424,11 @@ const ensureStdEnabledToggle = () => {
     const hasPair = steps.some((step) => String(step?.pair_id || "").trim());
     return !hasPair;
   };
+  const workflowSettings = (workflow) => {
+    const n = normalizeWorkflow(workflow);
+    return JSON.stringify([n.mode, n.every_n_hours, n.daily_time, n.custom_interval_minutes, n.active, n.steps.every((step) => step.active)]);
+  };
+  const isUntouchedWorkflow = (workflow) => isBlankWorkflow(workflow) && workflowSettings(workflow) === workflowSettings(defaultWorkflow());
   const workflowLabel = (workflow) => T("scheduler.workflowN", {n: String(Math.max(0, _workflows.indexOf(workflow)) + 1)});
   const workflowIssue = (workflow) => {
     if (isBlankWorkflow(workflow)) return "";
@@ -1431,14 +1443,14 @@ const ensureStdEnabledToggle = () => {
     const workflows = [];
     const issues = [];
     _workflows.forEach((workflow) => {
-      if (isBlankWorkflow(workflow)) return;
+      if (isUntouchedWorkflow(workflow)) return;
       const issue = workflowIssue(workflow);
       if (issue) {
         issues.push(issue);
         return;
       }
       const normalized = normalizeWorkflow(workflow);
-      normalized.steps = normalized.steps.filter((step) => step.pair_id);
+      normalized.steps = normalized.steps.filter((step) => step.pair_id || !step.active);
       workflows.push(normalized);
     });
     return { workflows, issues };
@@ -1516,6 +1528,9 @@ const ensureStdEnabledToggle = () => {
       && !autoDeleteOld
       && (!label || label === defaultLabel);
   };
+  const isUntouchedCaptureJob = (job) => isBlankCaptureJob(job)
+    && job?.active !== false
+    && !(Array.isArray(job?.days) && job.days.length);
   const captureJobLabel = (job) => {
     const index = Math.max(0, _captureJobs.indexOf(job)) + 1;
     return T("scheduler.captureN", {n: String(index)});
@@ -1551,17 +1566,12 @@ const ensureStdEnabledToggle = () => {
     const jobs = [];
     const issues = [];
     _captureJobs.forEach((job) => {
-      if (isBlankCaptureJob(job)) return;
+      if (isUntouchedCaptureJob(job)) return;
       const issue = captureJobIssue(job);
       if (issue) {
         issues.push(issue);
         return;
       }
-      const provider = String(job?.provider || "").trim().toUpperCase();
-      const feature = String(job?.feature || "").trim().toLowerCase();
-      const at = String(job?.at || "").trim();
-      const label = String(job?.label_template || "").trim();
-      if (!provider && !feature && !at && !label) return;
       jobs.push(normalizeCaptureJob(job));
     });
     return { jobs, issues };
@@ -2762,7 +2772,7 @@ const ensureStdEnabledToggle = () => {
     window.__cwCaptureSchedulerDraftJobs = (Array.isArray(items) ? items : [])
       .filter((row) => row && typeof row === "object")
       .map(normalizeCaptureJob)
-      .filter((row) => !isBlankCaptureJob(row));
+      .filter((row) => !isUntouchedCaptureJob(row));
   };
   const syncCaptureDraftJobs = () => {
     setCaptureDraftJobs(_captureJobs);
@@ -2771,8 +2781,8 @@ const ensureStdEnabledToggle = () => {
     const merged = [];
     [...(Array.isArray(baseJobs) ? baseJobs : []), ...(Array.isArray(draftJobs) ? draftJobs : [])].forEach((job) => {
       const next = normalizeCaptureJob(job);
-      if (isBlankCaptureJob(next)) return;
-      const existingIx = merged.findIndex((row) => sameCaptureJob(row, next) || row.id === next.id);
+      if (isUntouchedCaptureJob(next)) return;
+      const existingIx = merged.findIndex((row) => row.id === next.id || (!isBlankCaptureJob(next) && sameCaptureJob(row, next)));
       if (existingIx >= 0) merged[existingIx] = { ...merged[existingIx], ...next };
       else merged.push(next);
     });
@@ -2798,9 +2808,7 @@ const ensureStdEnabledToggle = () => {
       renderCaptureJobs();
       return true;
     }
-    const blankIx = _captureJobs.findIndex((row) => {
-      return isBlankCaptureJob(row);
-    });
+    const blankIx = _captureJobs.findIndex(isUntouchedCaptureJob);
     if (blankIx >= 0) _captureJobs.splice(blankIx, 1);
     _captureJobs.push(job);
     syncCaptureDraftJobs();

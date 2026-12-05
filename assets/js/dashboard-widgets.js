@@ -29,31 +29,25 @@
   const WIDGET_FETCH_TIMEOUT_MS = 60 * 1000;
   const WIDGET_FETCH_RETRY_DELAYS = [350, 900, 1800];
   const WIDGET_LOADING_DELAY_MS = 700;
-  const REFRESHABLE_WIDGETS = ["history", "ratings", "scrobble", "progress", "playlists"];
+  const REFRESHABLE_WIDGETS = ["history", "ratings", "scrobble"];
   const WIDGET_PAYLOAD_KEYS = {
     history: "recent_history",
     ratings: "latest_ratings",
     scrobble: "recent_scrobble",
-    progress: "recent_progress",
-    playlists: "recent_playlists",
   };
   const WIDGET_COUNT_CHIPS = {
     history: ["recent-history-count-chip", "item"],
     ratings: ["latest-ratings-count-chip", "rating"],
     scrobble: ["recent-scrobble-count-chip", "scrobble"],
-    progress: ["recent-progress-count-chip", "progress sync"],
-    playlists: ["recent-playlists-count-chip", "playlist sync"],
   };
-  const visibleCounts = { history: GRID_PAGE_STEP, ratings: RATING_PAGE_STEP, scrobble: GRID_PAGE_STEP, progress: GRID_PAGE_STEP, playlists: GRID_PAGE_STEP };
-  const latestItems = { history: [], ratings: [], scrobble: [], progress: [], playlists: [] };
-  const latestTotals = { history: 0, ratings: 0, scrobble: 0, progress: 0, playlists: 0 };
+  const visibleCounts = { history: GRID_PAGE_STEP, ratings: RATING_PAGE_STEP, scrobble: GRID_PAGE_STEP };
+  const latestItems = { history: [], ratings: [], scrobble: [] };
+  const latestTotals = { history: 0, ratings: 0, scrobble: 0 };
   const loadedWidgetKinds = new Set();
   const EMPTY_META = {
     history: { title: T("dashboard.widgets.empty.historyTitle"), copy: T("dashboard.widgets.empty.historyCopy") },
     ratings: { title: T("dashboard.widgets.empty.ratingsTitle"), copy: T("dashboard.widgets.empty.ratingsCopy") },
     scrobble: { title: T("dashboard.widgets.empty.scrobbleTitle"), copy: T("dashboard.widgets.empty.scrobbleCopy") },
-    progress: { title: T("dashboard.widgets.empty.progressTitle"), copy: T("dashboard.widgets.empty.progressCopy") },
-    playlists: { title: T("dashboard.widgets.empty.playlistsTitle"), copy: T("dashboard.widgets.empty.playlistsCopy") },
     watchlist: { title: T("dashboard.widgets.empty.watchlistTitle"), copy: T("dashboard.widgets.empty.watchlistCopy") },
     error: { title: T("dashboard.widgets.empty.errorTitle"), copy: T("dashboard.widgets.empty.errorCopy") },
   };
@@ -69,8 +63,6 @@
     { key: "history", id: "recent-history-widget", label: T("dashboard.widgets.recentHistory") },
     { key: "ratings", id: "latest-ratings-widget", label: T("dashboard.widgets.latestRatings") },
     { key: "scrobble", id: "recent-scrobble-widget", label: T("dashboard.widgets.recentScrobble") },
-    { key: "progress", id: "recent-progress-widget", label: T("dashboard.widgets.recentProgress") },
-    { key: "playlists", id: "recent-playlists-widget", label: T("dashboard.widgets.recentPlaylists") },
   ];
   const WIDGETS = ON_PROFILE_PAGE ? ALL_WIDGETS.filter((widget) => widget.key !== "watchlist") : ALL_WIDGETS;
   const WIDGET_KEYS = WIDGETS.map((widget) => widget.key);
@@ -79,8 +71,6 @@
     history: { order: 1, size: "small", span: 1, view: "grid", horizontalView: "media", hidden: false },
     ratings: { order: 2, size: "small", span: 1, view: "grid", horizontalView: "media", hidden: false },
     scrobble: { order: 3, size: "small", span: 1, view: "grid", horizontalView: "media", hidden: false },
-    playlists: { order: 4, size: "small", span: 1, view: "grid", horizontalView: "poster", hidden: false },
-    progress: { order: 5, size: "small", span: 1, view: "grid", horizontalView: "media", hidden: false },
   };
   let widgetLayout = readLayout();
   let customizeOpen = false;
@@ -293,7 +283,6 @@
 
   function widgetView(key) {
     if (effectiveSize(key) === "large") {
-      if (key === "playlists") return "icon";
       const horizontalView = widgetLayout[key]?.horizontalView || DEFAULT_LAYOUT[key]?.horizontalView || "media";
       return horizontalView === "poster" ? "icon" : "media";
     }
@@ -501,8 +490,6 @@
     const key = String(feature || "").trim().toLowerCase();
     if (["watch", "watched", "history"].includes(key)) return "history";
     if (["rating", "ratings"].includes(key)) return "ratings";
-    if (key === "progress") return "progress";
-    if (["playlist", "playlists"].includes(key)) return "playlists";
     return "";
   }
 
@@ -527,7 +514,7 @@
     window.clearTimeout(scrobbleStopRefreshTimer);
     scrobbleStopRefreshTimer = window.setTimeout(() => {
       scrobbleStopRefreshTimer = null;
-      markWidgetsDirty(0, { kinds: ["scrobble", "history", "progress"] });
+      markWidgetsDirty(0, { kinds: ["scrobble", "history"] });
     }, 1000);
   }
 
@@ -620,8 +607,6 @@
       history: typeof ui?.show_recent_history_widget === "boolean" ? !!ui.show_recent_history_widget : true,
       ratings: typeof ui?.show_latest_ratings_widget === "boolean" ? !!ui.show_latest_ratings_widget : true,
       scrobble: typeof ui?.show_recent_scrobble_widget === "boolean" ? !!ui.show_recent_scrobble_widget : true,
-      progress: typeof ui?.show_recent_progress_widget === "boolean" ? !!ui.show_recent_progress_widget : false,
-      playlists: typeof ui?.show_recent_playlists_widget === "boolean" ? !!ui.show_recent_playlists_widget : false,
     };
   }
 
@@ -708,7 +693,7 @@
           <h3>${TH("settings.ui.widgets.title")}</h3><p>${ON_PROFILE_PAGE ? TH("dashboard.widgets.mobileHint") : TH("dashboard.widgets.mainHint")}</p>
           <label><input type="checkbox" data-mobile-sync-results><span class="material-symbols-rounded cw-mobile-widget-icon" aria-hidden="true">sync_alt</span><span>${TH("dashboard.widgets.mobile.syncResults")}</span><small>${TH("dashboard.widgets.mobile.syncResultsHint")}</small></label>
           <label><input type="checkbox" data-mobile-provider-stats><span class="material-symbols-rounded cw-mobile-widget-icon" aria-hidden="true">bar_chart</span><span>${TH("dashboard.widgets.mobile.providerStats")}</span><small>${TH("dashboard.widgets.mobile.providerStatsHint")}</small></label>
-          ${WIDGETS.map(({ key, label }) => `<label><input type="checkbox" data-mobile-widget="${key}"><span class="material-symbols-rounded cw-mobile-widget-icon" aria-hidden="true">${({watchlist:"movie",history:"history",ratings:"star",scrobble:"sensors",progress:"play_circle",playlists:"queue_music"})[key]}</span><span>${esc(label)}</span><small></small></label>`).join("")}
+          ${WIDGETS.map(({ key, label }) => `<label><input type="checkbox" data-mobile-widget="${key}"><span class="material-symbols-rounded cw-mobile-widget-icon" aria-hidden="true">${({watchlist:"movie",history:"history",ratings:"star",scrobble:"sensors"})[key]}</span><span>${esc(label)}</span><small></small></label>`).join("")}
           <button type="button" class="cw-mobile-widget-reset">${TH("dashboard.widgets.mobile.reset")}</button>
 `;
       picker.appendChild(section);
@@ -954,19 +939,16 @@
         }
       }
       if (viewBtn && viewIcon) {
-        const hideViewToggle = size === "large" && widget.key === "playlists";
-        viewBtn.hidden = hideViewToggle;
-        if (!hideViewToggle) {
-          const view = widgetView(widget.key);
-          if (size === "large") {
-            viewIcon.textContent = view === "media" ? "view_module" : "view_carousel";
-            viewBtn.title = T(view === "media" ? "dashboard.widgets.switchPoster" : "dashboard.widgets.switchMediaCard", { name: widget.label });
-          } else {
-            viewIcon.textContent = view === "icon" ? "view_list" : "grid_view";
-            viewBtn.title = T(view === "icon" ? "dashboard.widgets.switchGrid" : "dashboard.widgets.switchPoster", { name: widget.label });
-          }
-          viewBtn.setAttribute("aria-label", viewBtn.title);
+        viewBtn.hidden = false;
+        const view = widgetView(widget.key);
+        if (size === "large") {
+          viewIcon.textContent = view === "media" ? "view_module" : "view_carousel";
+          viewBtn.title = T(view === "media" ? "dashboard.widgets.switchPoster" : "dashboard.widgets.switchMediaCard", { name: widget.label });
+        } else {
+          viewIcon.textContent = view === "icon" ? "view_list" : "grid_view";
+          viewBtn.title = T(view === "icon" ? "dashboard.widgets.switchGrid" : "dashboard.widgets.switchPoster", { name: widget.label });
         }
+        viewBtn.setAttribute("aria-label", viewBtn.title);
       }
       if (hideBtn && hideIcon) {
         const hidden = !!widgetLayout[widget.key]?.hidden;
@@ -1024,7 +1006,7 @@
     return labels.length > 1 ? T("dashboard.widgets.route", { route: labels.join(" -> ") }) : T("dashboard.widgets.source", { name: labels[0] });
   }
 
-  const actionKinds = new Set(["history", "ratings", "progress", "scrobble"]);
+  const actionKinds = new Set(["history", "ratings", "scrobble"]);
   const iconActions = (kind) => actionKinds.has(kind) && !!window.CW?.ItemActions?.canWrite?.();
   const iconActionAttrs = (on, provider, instance, label) => (on ? ` data-ia-ref="${esc(`${provider}:${instance}`)}" title="${esc(`${label}: add or remove`)}"` : "");
 
@@ -1310,7 +1292,7 @@
 
   async function openDetailCard(kind, index) {
     const item = latestItems[kind]?.[Number(index)];
-    if (!item || !["history", "ratings", "scrobble", "progress"].includes(kind)) return false;
+    if (!item || !["history", "ratings", "scrobble"].includes(kind)) return false;
     const key = `${kind}:${index}:${item?.key || item?.id || item?.tmdb || item?.title || ""}`;
     detailKey = key;
     renderDetailCard(item, null, true);
@@ -1330,10 +1312,6 @@
     const index = Number(link?.getAttribute("data-cw-widget-index") || -1);
     const item = latestItems[kind]?.[index];
     if (!actions?.canWrite?.() || !iconActions(kind) || !item) return false;
-    if (kind === "progress") {
-      void openProgressIcon(node, link, item, all);
-      return true;
-    }
     const feature = kind === "ratings" ? "ratings" : "history";
     const [provider, ...instance] = String(node.dataset.iaRef || "").split(":");
     const present = sourceRows(item.sources, 20).map((row) => ({ provider: row.provider, instance: row.instance, ...(feature === "ratings" && item.rating != null ? { rating: item.rating } : {}) }));
@@ -1353,49 +1331,8 @@
     return true;
   }
 
-  async function openProgressIcon(node, link, item, all) {
-    const actions = window.CW?.ItemActions;
-    const tmdb = String(artTmdbId(item) || "").trim();
-    if (!actions || !tmdb) return;
-    const episode = String(item?.type || "").toLowerCase() === "episode";
-    const params = new URLSearchParams({ page: "1", page_size: episode ? "250" : "50" });
-    params.set(episode ? "show_tmdb" : "tmdb", tmdb);
-    const profile = overviewProfileId();
-    if (profile) params.set("user_profile", profile);
-    let records = [];
-    try {
-      const res = await fetch(`/api/playback_progress/items?${params}`, { credentials: "same-origin", cache: "no-store" });
-      const data = await res.json().catch(() => null);
-      records = (Array.isArray(data?.items) ? data.items : [])
-        .flatMap((entry) => (Array.isArray(entry?.records) && entry.records.length ? entry.records : [entry]))
-        .filter((record) => (episode
-          ? Number(record?.season) === Number(item.season) && Number(record?.episode) === Number(item.episode)
-          : String(record?.media_type || "").toLowerCase() === "movie" && String(record?.ids?.tmdb || "") === tmdb));
-    } catch {
-      records = [];
-    }
-    if (!node.isConnected) return;
-    const rows = records.map((record, index) => {
-      const provider = String(record?.provider || "").toUpperCase();
-      const instance = String(record?.instance_id || "default");
-      const account = instance.toLowerCase() === "default" ? T("common.labels.default") : String(record?.instance_label || instance);
-      const name = `${providerLabel(provider)} · ${account}`;
-      return { rid: String(index), provider, instance, provider_label: name, label: episode && item.episode_label ? `${item.episode_label} on ${name}` : name, record };
-    });
-    const [provider, ...instance] = String(node.dataset.iaRef || "").split(":");
-    const focus = all ? null : rows.find((row) => row.provider === provider && row.instance === (instance.join(":") || "default"));
-    void actions.openMenu({
-      anchor: node,
-      feature: "progress",
-      item: { title: item.title, type: item.type },
-      progressRows: rows,
-      focusRow: focus ? focus.rid : null,
-      scope: () => [link],
-    });
-  }
-
   function openProfileWidgetPreview(kind, index) {
-    if (!["history", "ratings", "scrobble", "progress"].includes(kind)) return false;
+    if (!["history", "ratings", "scrobble"].includes(kind)) return false;
     const item = latestItems[kind]?.[Number(index)];
     const modal = window.CW?.ProfileMediaModal;
     if (item && modal?.canOpen?.(item)) {
@@ -1484,76 +1421,18 @@
       </${tag}>`;
   }
 
-  function progressCard(item, index = 0) {
-    const title = item?.title || T("common.media.untitled");
-    const progress = Number(item?.progress);
-    const progressLabel = Number.isFinite(progress) ? `${Math.round(progress)}%` : "";
-    const age = relTime(item?.sort_epoch);
-    const meta = [typeLabel(item), progressLabel ? T("dashboard.widgets.percentProgress", { percent: progressLabel }) : T("dashboard.widgets.progressSync"), age].filter(Boolean).join(" - ");
-    const href = tmdbLink(item);
-    const tag = href ? "a" : "div";
-    const hrefAttr = href ? ` href="${esc(href)}" target="_blank" rel="noopener"` : "";
-    const art = poster(item);
-    const route = sourceRouteTitle(item?.sources);
-    return `
-      <${tag} class="cw-history-widget-item cw-history-widget-item--stack cw-history-widget-item--progress"${hrefAttr}${art ? ` style="--cw-history-art:url(&quot;${esc(art)}&quot;)"` : ""}${widgetItemAttrs("progress", index)}>
-        <span class="cw-history-thumb">
-          <img src="${esc(art)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'">
-          ${age ? `<span class="cw-rating-grid-age">${esc(age)}</span>` : ""}
-          ${item?.episode_label ? `<span class="cw-history-episode">${esc(item.episode_label)}</span>` : ""}
-        </span>
-        <span class="cw-history-copy">
-          <strong>${esc(title)}</strong>
-          <span>${esc(meta || T("dashboard.widgets.progressSync"))}</span>
-        </span>
-        <span class="cw-history-sources" title="${esc(route)}" aria-label="${esc(route || T("dashboard.widgets.sources"))}">${sourceIcons(item?.sources, 3, iconActions("progress"))}</span>
-      </${tag}>`;
-  }
-
-  function playlistCard(item) {
-    const title = item?.label || item?.title || T("dashboard.widgets.playlistActivity");
-    const status = String(item?.status || "completed");
-    const meta = [item?.type || T("dashboard.widgets.syncType"), item?.details || "", relTime(item?.ts)].filter(Boolean).join(" - ");
-    return `
-      <div class="cw-history-widget-item cw-history-widget-item--plain cw-playlist-widget-item">
-        <span class="cw-history-thumb cw-history-thumb--icon">
-          <span class="material-symbols-rounded" aria-hidden="true">queue_music</span>
-        </span>
-        <span class="cw-history-copy">
-          <strong>${esc(title)}</strong>
-          <span>${esc(meta || T("dashboard.widgets.playlistSync"))}</span>
-        </span>
-        <span class="cw-dash-status-pill cw-dash-status-pill--${esc(status.toLowerCase())}">${esc(status)}</span>
-      </div>`;
-  }
-
-  function playlistPosterCard(item) {
-    const title = item?.label || item?.title || T("dashboard.widgets.playlistActivity");
-    const status = String(item?.status || "completed").toUpperCase();
-    const meta = [item?.type || T("dashboard.widgets.syncType"), relTime(item?.ts)].filter(Boolean).join(" - ");
-    return `
-      <div class="cw-rating-widget-card cw-widget-poster-card cw-widget-poster-card--playlist" title="${esc([title, meta].filter(Boolean).join(" | "))}">
-        <span class="cw-widget-poster-fallback material-symbols-rounded" aria-hidden="true">queue_music</span>
-        <span class="cw-widget-poster-chip">${esc(status)}</span>
-      </div>`;
-  }
-
   function mediaPosterCard(item, kind = "history", index = 0) {
     const title = item?.title || T("common.media.untitled");
     const href = tmdbLink(item);
     const tag = href ? "a" : "div";
     const hrefAttr = href ? ` href="${esc(href)}" target="_blank" rel="noopener"` : "";
     const rawType = String(item?.type || "").toLowerCase();
-    const progress = Number(item?.progress);
-    const progressLabel = Number.isFinite(progress) ? `${Math.round(progress)}%` : "";
     const age = relTime(item?.sort_epoch || item?.captured_at || item?.watched_at || 0);
-    const meta = kind === "progress"
-      ? [progressLabel ? T("dashboard.widgets.percentProgress", { percent: progressLabel }) : T("profile.playback.title"), age].filter(Boolean).join(" - ")
-      : kind === "scrobble"
-        ? [activityLabel(item), typeLabel(item), age].filter(Boolean).join(" - ")
-        : [typeLabel(item), age].filter(Boolean).join(" - ");
+    const meta = kind === "scrobble"
+      ? [activityLabel(item), typeLabel(item), age].filter(Boolean).join(" - ")
+      : [typeLabel(item), age].filter(Boolean).join(" - ");
     const route = kind === "scrobble" ? scrobbleRouteIcons(item, iconActions(kind)) : { html: sourceIcons(item?.sources, 3, iconActions(kind)), route: sourceRouteTitle(item?.sources) };
-    const corner = kind === "progress" && progressLabel ? progressLabel : age;
+    const corner = age;
     const episodeChip = rawType === "episode" && item?.episode_label ? String(item.episode_label) : "";
     return `
       <${tag} class="cw-rating-widget-card cw-widget-poster-card cw-widget-poster-card--${esc(kind)}"${hrefAttr}${widgetItemAttrs(kind, index)} title="${esc([title, meta].filter(Boolean).join(" | "))}">
@@ -1571,19 +1450,13 @@
     const hrefAttr = href ? ` href="${esc(href)}" target="_blank" rel="noopener"` : "";
     const rawType = String(item?.type || "").toLowerCase();
     const age = relTime(item?.sort_epoch || item?.captured_at || item?.watched_at || 0);
-    const progress = Number(item?.progress);
-    const progressLabel = Number.isFinite(progress) ? `${Math.round(progress)}%` : "";
     const meta = kind === "ratings"
       ? [typeLabel(item), item?.rating ? T("dashboard.widgets.rated", { value: String(item.rating) }) : "", age].filter(Boolean).join(" - ")
-      : kind === "progress"
-        ? [typeLabel(item), progressLabel ? T("dashboard.widgets.percentProgress", { percent: progressLabel }) : T("dashboard.widgets.progressSync"), age].filter(Boolean).join(" - ")
-        : kind === "scrobble"
-          ? [activityLabel(item), typeLabel(item), age].filter(Boolean).join(" - ")
-          : [typeLabel(item), item?.year || "", age].filter(Boolean).join(" - ");
+      : kind === "scrobble"
+        ? [activityLabel(item), typeLabel(item), age].filter(Boolean).join(" - ")
+        : [typeLabel(item), item?.year || "", age].filter(Boolean).join(" - ");
     const episodeLabel = rawType === "episode" && item?.episode_label ? String(item.episode_label) : "";
-    const chips = episodeLabel
-      ? [age, episodeLabel].filter(Boolean)
-      : [kind === "progress" && progressLabel ? progressLabel : age].filter(Boolean);
+    const chips = [age, episodeLabel].filter(Boolean);
     const art = backdropPoster(item, null, "w780") || poster(item, "w300") || coverPoster(item, "w342");
     const route = kind === "scrobble"
       ? { html: sourceIcons(scrobbleRouteRows(item), 3, iconActions(kind)), route: scrobbleRouteIcons(item).route }
@@ -1771,7 +1644,7 @@
   };
 
   function historyPageLink(kind) {
-    const link = HISTORY_PAGE_LINKS[kind] || (ON_PROFILE_PAGE ? {progress:{href:"/hub#playback",label:T("dashboard.widgets.links.progress")},playlists:{href:"/#playlists",label:T("dashboard.widgets.links.playlists")}}[kind] : null);
+    const link = HISTORY_PAGE_LINKS[kind];
     if (!link || !(ON_PROFILE_PAGE || document.getElementById("cw-nav-profile-link"))) return "";
     if (ON_PROFILE_PAGE) return `<a class="cw-hub-widget-more" href="${esc(link.href)}" aria-label="${esc(link.label)}">${TH("common.actions.viewAll")}<span aria-hidden="true"> →</span></a>`;
     return `<a class="cw-dash-see-more cw-dash-history-link" href="${esc(link.href)}">
@@ -1822,8 +1695,6 @@
       history: { host: $("#recent-history-list"), list: historyCard, icon: (item, index) => mediaPosterCard(item, "history", index), media: (item, index) => mediaLandscapeCard(item, "history", index) },
       ratings: { host: $("#latest-ratings-grid"), list: ratingListCard, icon: ratingCard, media: (item, index) => mediaLandscapeCard(item, "ratings", index) },
       scrobble: { host: $("#recent-scrobble-list"), list: activityCard, icon: (item, index) => mediaPosterCard(item, "scrobble", index), media: (item, index) => mediaLandscapeCard(item, "scrobble", index) },
-      progress: { host: $("#recent-progress-list"), list: progressCard, icon: (item, index) => mediaPosterCard(item, "progress", index), media: (item, index) => mediaLandscapeCard(item, "progress", index) },
-      playlists: { host: $("#recent-playlists-list"), list: playlistCard, icon: playlistPosterCard },
     };
     const def = defs[kind];
     if (!def) return;
@@ -1949,7 +1820,7 @@
     if (active.watchlist) {
       Promise.resolve(window.updatePreviewVisibility?.()).catch(() => null);
     }
-    if (!active.watchlist && !active.history && !active.ratings && !active.scrobble && !active.progress && !active.playlists) return true;
+    if (!active.watchlist && !active.history && !active.ratings && !active.scrobble) return true;
     if (!hasTmdbKeyInConfig(cfg)) {
       $("#placeholder-card")?.classList.add("hidden");
     }
@@ -1961,9 +1832,7 @@
     const historyHost = $("#recent-history-list");
     const ratingsHost = $("#latest-ratings-grid");
     const scrobbleHost = $("#recent-scrobble-list");
-    const progressHost = $("#recent-progress-list");
-    const playlistsHost = $("#recent-playlists-list");
-    const hosts = { history: historyHost, ratings: ratingsHost, scrobble: scrobbleHost, progress: progressHost, playlists: playlistsHost };
+    const hosts = { history: historyHost, ratings: ratingsHost, scrobble: scrobbleHost };
     const wantedKinds = normalizeRefreshKinds(kinds);
     const requestedKinds = REFRESHABLE_WIDGETS.filter((key) => active[key] && (!wantedKinds || wantedKinds.has(key)));
     if (!preserve) requestedKinds.forEach(resetVisibleCount);
@@ -1985,8 +1854,6 @@
         history_limit: String(widgetFetchLimit("history")),
         ratings_limit: String(widgetFetchLimit("ratings")),
         scrobble_limit: String(widgetFetchLimit("scrobble")),
-        progress_limit: String(widgetFetchLimit("progress")),
-        playlists_limit: String(widgetFetchLimit("playlists")),
       });
       const userProfile = overviewProfileId();
       if (userProfile) params.set("user_profile", userProfile);
@@ -2032,8 +1899,6 @@
       if (shouldShowWidgetError("history")) setWidgetLoadError(historyHost, T("dashboard.widgets.loadError.history"), preserve);
       if (shouldShowWidgetError("ratings")) setWidgetLoadError(ratingsHost, T("dashboard.widgets.loadError.ratings"), preserve);
       if (shouldShowWidgetError("scrobble")) setWidgetLoadError(scrobbleHost, T("dashboard.widgets.loadError.scrobble"), preserve);
-      if (shouldShowWidgetError("progress")) setWidgetLoadError(progressHost, T("dashboard.widgets.loadError.progress"), preserve);
-      if (shouldShowWidgetError("playlists")) setWidgetLoadError(playlistsHost, T("dashboard.widgets.loadError.playlists"), preserve);
       return false;
     }
   }
@@ -2116,8 +1981,6 @@
     $("#recent-history-refresh")?.addEventListener("click", (e) => refreshFromButton(e.currentTarget));
     $("#latest-ratings-refresh")?.addEventListener("click", (e) => refreshFromButton(e.currentTarget));
     $("#recent-scrobble-refresh")?.addEventListener("click", (e) => refreshFromButton(e.currentTarget));
-    $("#recent-progress-refresh")?.addEventListener("click", (e) => refreshFromButton(e.currentTarget));
-    $("#recent-playlists-refresh")?.addEventListener("click", (e) => refreshFromButton(e.currentTarget));
     document.addEventListener("dragover", (event) => updateDashboardDragScroll(event), true);
     document.addEventListener("drop", stopDashboardDragScroll, true);
     $("#dashboard-widgets-card")?.addEventListener("click", (event) => {
@@ -2159,7 +2022,6 @@
         } else if (action === "view") {
           const current = widgetView(key);
           if (effectiveSize(key) === "large") {
-            if (key === "playlists") return;
             patchLayout(key, { horizontalView: current === "media" ? "poster" : "media" });
           } else {
             patchLayout(key, { view: current === "icon" ? "grid" : "icon" });
@@ -2201,7 +2063,7 @@
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         const kind = String(itemLink.getAttribute("data-cw-widget-item") || "");
         const index = Number(itemLink.getAttribute("data-cw-widget-index") || -1);
-        if (["history", "ratings", "scrobble", "progress"].includes(kind) && Number.isInteger(index) && index >= 0) {
+        if (["history", "ratings", "scrobble"].includes(kind) && Number.isInteger(index) && index >= 0) {
           event.preventDefault();
           if (openProfileWidgetPreview(kind, index)) return;
           void openDetailCard(kind, index);
