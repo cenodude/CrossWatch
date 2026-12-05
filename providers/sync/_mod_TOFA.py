@@ -11,6 +11,7 @@ from typing import Any
 from cw_platform.provider_instances import normalize_instance_id
 from providers.auth._auth_TOFA import SYNC_KEY_INVALID, TofaError, is_configured as auth_is_configured, is_shared_user, provider_block
 from providers.sync._mod_common import build_op_result, build_session, dedup_keys
+from providers.sync._tmdb_lookup import restore_imdb
 from providers.sync.tofa import _collection as feat_collection
 from providers.sync.tofa import _history as feat_history
 from providers.sync.tofa import _playlists as feat_playlists
@@ -19,7 +20,7 @@ from providers.sync.tofa import _progress as feat_progress
 from providers.sync.tofa import _watchlist as feat_watchlist
 from providers.sync.tofa._common import REQUIRED_CAPABILITIES, TofaSyncError, capabilities, incremental_reads, label_tofa, shared_limiter, tofa_request
 
-__VERSION__ = "0.3"
+__VERSION__ = "0.4"
 __all__ = ["get_manifest", "TOFAModule", "OPS", "feat_collection", "feat_history", "feat_playlists", "feat_progress", "feat_watchlist"]
 
 if "ctx" not in globals():
@@ -239,7 +240,7 @@ class TOFAModule:
         mod = _FEATURE_MODULES.get(str(feature or "").strip().lower())
         if not mod:
             return {}
-        return mod.build_index(self)
+        return restore_imdb(mod.build_index(self))
 
     def add(self, feature: str, items: Iterable[Mapping[str, Any]], *, dry_run: bool = False) -> dict[str, Any]:
         mod = _FEATURE_MODULES.get(str(feature or "").strip().lower())

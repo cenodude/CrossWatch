@@ -9,6 +9,7 @@ from typing import Any, Iterable, Mapping
 
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 
+from .._tmdb_lookup import tmdb_resolver
 from ._common import (
     ScrobError,
     MEDIA_TYPE_MOVIE,
@@ -185,12 +186,13 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
     unresolved_keys: list[str] = []
     unresolved: list[dict[str, Any]] = []
     pending: list[tuple[str, dict[str, Any], Mapping[str, Any]]] = []
+    resolve = tmdb_resolver(adapter)
 
     for item in items or []:
         key = _key_of(item)
         if not key:
             continue
-        payload = _payload_for(item)
+        payload = _payload_for(item) or _payload_for(resolve(item))
         if payload is None:
             unresolved_keys.append(key)
             unresolved.append({"key": key, "status": "missing_supported_id_or_type", "reason": "missing_supported_id_or_type", "item": id_minimal(item)})

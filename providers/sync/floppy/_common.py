@@ -489,7 +489,7 @@ def resolved_tmdb_id_for_item(adapter: Any, item: Mapping[str, Any], *, episode_
         detail = provider.fetch(entity=entity, ids=lookup_ids, need={"poster": False, "backdrop": False, "ids": True})
     except Exception:
         return None
-    if not isinstance(detail, Mapping):
+    if not isinstance(detail, Mapping) or str(detail.get("type") or entity) != entity:
         return None
     detail_ids = detail.get("ids")
     if not isinstance(detail_ids, Mapping):

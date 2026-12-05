@@ -8,6 +8,7 @@ from typing import Any, Iterable, Mapping
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 
 from .._log import log as cw_log
+from .._tmdb_lookup import tmdb_resolver
 from ._common import as_int, paged_items, read_json, state_file, tmdb_id_for_item, write_json
 
 
@@ -223,11 +224,14 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
     unresolved: list[dict[str, Any]] = []
     ok = 0
 
-    for it in items_list:
+    resolve = tmdb_resolver(adapter)
+    for raw in items_list:
+        it = raw if _payload_for_item(raw)[0] is not None else resolve(raw)
         mini = id_minimal(it)
+        orig = id_minimal(raw)
         payload, hint = _payload_for_item(it)
         if payload is None:
-            unresolved.append({"item": mini, "hint": hint or "unsupported_progress_item"})
+            unresolved.append({"item": orig, "hint": hint or "unsupported_progress_item"})
             continue
 
         r = adapter.client.post("/api/external/resume", json=payload)
@@ -245,7 +249,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
             ok += 1
         else:
             _warn("write_failed", op="add", status=r.status_code, body=(r.text or "")[:200])
-            unresolved.append({"item": mini, "hint": f"http:{r.status_code}"})
+            unresolved.append({"item": orig, "hint": f"http:{r.status_code}"})
 
     _shadow_save(remote_ids)
     _info("write_done", op="add", applied=ok, unresolved=len(unresolved))

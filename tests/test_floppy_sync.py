@@ -2847,3 +2847,21 @@ def test_floppy_title_read_leaves_anime_numbering_to_the_full_read(monkeypatch: 
     monkeypatch.setattr(_history, "_episode_history", lambda *_a: pytest.fail("anime numbering must not be read per episode"))
     item = {"type": "episode", "show_ids": {"tmdb": "99"}, "season": 1, "episode": 5, **extra}
     assert _history.read_titles(AdapterStub({}), [item]) is None
+
+
+@pytest.mark.parametrize(("typ", "found_type", "expected"), [("show", "movie", None), ("movie", "tv", None), ("movie", "movie", "6435"), ("show", "tv", "6435")])
+def test_floppy_lookup_refuses_a_title_of_another_type(monkeypatch: Any, typ: str, found_type: str, expected: str | None) -> None:
+    from providers.metadata import _meta_TMDB
+    from providers.sync.floppy._common import resolved_tmdb_id_for_item
+
+    class FakeTmdb:
+        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+            pass
+
+        def fetch(self, **_kwargs: Any) -> dict[str, Any]:
+            return {"type": found_type, "ids": {"tmdb": "6435"}}
+
+    monkeypatch.setattr(_meta_TMDB, "TmdbProvider", FakeTmdb)
+    adapter = AdapterStub({}, {"floppy": {}, "tmdb": {"api_key": "k"}})
+
+    assert resolved_tmdb_id_for_item(adapter, {"type": typ, "ids": {"imdb": "tt0120791"}}) == expected

@@ -174,7 +174,7 @@ def episode_row(**over: Any) -> dict[str, Any]:
 def test_manifest_declares_supported_features_only():
     manifest = mod.get_manifest()
     assert manifest["name"] == "SCROB"
-    assert manifest["version"] == "1.3"
+    assert manifest["version"] == mod.__VERSION__
     assert manifest["bidirectional"] is True
     assert manifest["features"] == {"watchlist": True, "ratings": True, "history": True, "progress": True, "playlists": True, "collection": True}
 

@@ -591,15 +591,29 @@ def default_record(stremio_id: str, item_type: str, item: Mapping[str, Any] | No
     }
 
 
+def pick_record(rows: Iterable[Any], stremio_id: str, alternate_id: str | None) -> dict[str, Any] | None:
+    by_id = {record_id(row): row for row in rows or [] if isinstance(row, Mapping)}
+    found = by_id.get(stremio_id)
+    alternate = by_id.get(alternate_id) if alternate_id and alternate_id != stremio_id else None
+    if alternate is not None and not alternate.get("removed") and (found is None or found.get("removed")):
+        found = alternate
+    return copy.deepcopy(dict(found)) if found is not None else None
+
+
 def read_merge_write(
     adapter: Any,
     stremio_id: str,
     item_type: str,
     item: Mapping[str, Any],
     mutate: Callable[[dict[str, Any]], None],
+    alternate_id: str | None = None,
 ) -> dict[str, Any]:
-    rows = datastore_get(adapter, ids=[stremio_id], all_records=False)
-    record = copy.deepcopy(dict(rows[0])) if rows else default_record(stremio_id, item_type, item)
+    if alternate_id and alternate_id != stremio_id:
+        rows = datastore_get(adapter, ids=[stremio_id, alternate_id], all_records=False)
+        record = pick_record(rows, stremio_id, alternate_id) or default_record(stremio_id, item_type, item)
+    else:
+        rows = datastore_get(adapter, ids=[stremio_id], all_records=False)
+        record = copy.deepcopy(dict(rows[0])) if rows else default_record(stremio_id, item_type, item)
     state = record.get("state")
     if not isinstance(state, dict):
         record["state"] = {}

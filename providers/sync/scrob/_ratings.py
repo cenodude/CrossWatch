@@ -11,6 +11,7 @@ from cw_platform.run_control import raise_if_cancelled
 
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 
+from .._tmdb_lookup import tmdb_resolver
 from ._common import (
     ScrobError,
     MEDIA_TYPE_EPISODE,
@@ -228,12 +229,13 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
     unresolved: list[dict[str, Any]] = []
     planned = 0
     ok = True
+    resolve = tmdb_resolver(adapter)
 
     for item in items or []:
         key = _key_of(item)
         if not key:
             continue
-        payload = _write_payload(adapter, item)
+        payload = _write_payload(adapter, item if _payload_for(item) is not None else resolve(item))
         rating = _rating_int(item.get("rating"))
         if payload is None or rating is None:
             unresolved_keys.append(key)

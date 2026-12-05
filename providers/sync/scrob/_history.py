@@ -9,6 +9,7 @@ from cw_platform import manual_mode
 from cw_platform.history_dates import is_unknown_watch, unknown_watch
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 
+from .._tmdb_lookup import tmdb_resolver
 from ._common import (
     HISTORY_PAGE_MAX,
     WATCH_SOURCE,
@@ -269,10 +270,11 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
     unresolved: list[dict[str, Any]] = []
     planned = 0
     ok = True
+    resolve = tmdb_resolver(adapter)
 
     for item in items or []:
         key = _write_key(item)
-        payload = _payload_for(item)
+        payload = _payload_for(item) or _payload_for(resolve(item))
         if payload is None:
             if key:
                 unresolved_keys.append(key)

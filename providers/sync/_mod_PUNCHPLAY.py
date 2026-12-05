@@ -12,6 +12,7 @@ from cw_platform.app_version import user_agent as http_user_agent
 from cw_platform.provider_instances import normalize_instance_id
 from providers.auth._auth_PUNCHPLAY import ME_URL, is_configured as auth_is_configured
 from providers.sync._mod_common import SimpleRateLimiter, build_op_result, build_session, dedup_keys
+from providers.sync._tmdb_lookup import restore_imdb
 from providers.sync.punchplay import _collection as feat_collection
 from providers.sync.punchplay import _history as feat_history
 from providers.sync.punchplay import _playlists as feat_playlists
@@ -33,7 +34,7 @@ _UNKNOWN_DATES = {
     "multiple": {"read": True, "write": False},
 }
 
-__VERSION__ = "1.4"
+__VERSION__ = "1.5"
 _MANUAL_RATING_SCALE = {"step": 1}
 __all__ = ["get_manifest", "PUNCHPLAYModule", "OPS", "feat_collection", "feat_history", "feat_progress", "feat_ratings", "feat_watchlist"]
 
@@ -294,7 +295,7 @@ class PUNCHPLAYModule:
         mod = _FEATURE_MODULES.get(str(feature or "").strip().lower())
         if not mod:
             return {}
-        return mod.build_index(self, **kwargs)
+        return restore_imdb(mod.build_index(self, **kwargs))
 
     def add(self, feature: str, items: Iterable[Mapping[str, Any]], *, dry_run: bool = False) -> dict[str, Any]:
         mod = _FEATURE_MODULES.get(str(feature or "").strip().lower())
