@@ -40,6 +40,51 @@ def progress_caps_from_ops(ops: Any) -> Mapping[str, Any]:
     return progress if isinstance(progress, Mapping) else {}
 
 
+def single_resume_per_show(ops: Any) -> bool:
+    return progress_caps_from_ops(ops).get("single_resume_per_show") is True
+
+
+def _show_tokens(item: Any) -> set[str]:
+    if not isinstance(item, Mapping) or str(item.get("type") or "").strip().lower() != "episode":
+        return set()
+    show_ids = item.get("show_ids")
+    if not isinstance(show_ids, Mapping):
+        return set()
+    return {f"{k}:{str(v).strip().lower()}" for k, v in show_ids.items() if k in ("tmdb", "imdb", "tvdb") and str(v or "").strip()}
+
+
+def show_group_ids(items: list[Any]) -> list[int | None]:
+    parent: dict[int, int] = {}
+    owner: dict[str, int] = {}
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i, item in enumerate(items):
+        tokens = _show_tokens(item)
+        if not tokens:
+            continue
+        parent[i] = i
+        for token in tokens:
+            if token in owner:
+                parent[find(i)] = find(owner[token])
+            else:
+                owner[token] = i
+    return [find(i) if i in parent else None for i in range(len(items))]
+
+
+def resume_moved_keys(prev_idx: Mapping[str, Any], missing: Any, cur_idx: Mapping[str, Any]) -> set[str]:
+    current: set[str] = set()
+    for item in (cur_idx or {}).values():
+        current |= _show_tokens(item)
+    if not current:
+        return set()
+    return {str(k) for k in (missing or ()) if _show_tokens((prev_idx or {}).get(k)) & current}
+
+
 def progress_write_completion_policy(progress_caps: Mapping[str, Any] | None) -> dict[str, Any]:
     caps = progress_caps if isinstance(progress_caps, Mapping) else {}
     raw = caps.get("completion_policy")
@@ -82,6 +127,8 @@ def fcfg_for_progress_target(
 ) -> dict[str, Any]:
     out = dict(fcfg or {})
     caps = target_caps if isinstance(target_caps, Mapping) else progress_caps_from_ops(target_ops)
+    if caps.get("single_resume_per_show") is True:
+        out["target_single_resume_per_show"] = True
     policy = progress_write_completion_policy(caps)
     percent = _as_float(policy.get("percent"))
     if percent is None:

@@ -76,7 +76,7 @@ from ..provider_instances import normalize_instance_id
 from ._planner import diff_ratings, diff_progress, _pick_rating, _pick_rating_quantized, _quantize_rating
 from ._interactive import choose_conflict
 from ._episode_groups import HistoryGroups, note_identity_conflicts
-from ._progress_completion import fcfg_for_progress_target
+from ._progress_completion import fcfg_for_progress_target, resume_moved_keys, single_resume_per_show
 from ._specials import filter_specials_index, specials_excluded
 from ._scope import provider_call
 from ._pairs_oneway import filter_provider_adds
@@ -91,7 +91,7 @@ except Exception:
     def _rate_filter(idx: dict[str, Any], fcfg: Mapping[str, Any], allowed_types: set[str] | None = None) -> dict[str, Any]:
         return idx
 
-from ..id_map import migrate_media_index, minimal as _minimal, canonical_key as _ck, merge_ids as _merge_ids, _norm_type, part_fragment as _part_fragment
+from ..id_map import migrate_media_index, minimal as _minimal, canonical_key as _ck, merge_ids as _merge_ids, episode_own_ids as _episode_own_ids, _norm_type, part_fragment as _part_fragment
 from ..history_events import has_history_watch, history_sync_key, minimal_history_item
 from ..anime_mapping.service import (
     anime_mapping_pair_feature_options as _anime_pair_feature_options,
@@ -236,15 +236,18 @@ def _enrich_index_payload(cur: dict[str, Any], prev: dict[str, Any], feature: st
 
         merged: dict[str, Any] = dict(pv)
 
+        sids_prev = pv.get("show_ids") if isinstance(pv.get("show_ids"), Mapping) else None
+        sids_cur = cv.get("show_ids") if isinstance(cv.get("show_ids"), Mapping) else None
+        sids = _merge_ids(sids_prev, sids_cur)
+
         ids_prev = pv.get("ids") if isinstance(pv.get("ids"), Mapping) else None
         ids_cur = cv.get("ids") if isinstance(cv.get("ids"), Mapping) else None
+        if ids_prev and _norm_type(cv.get("type") or pv.get("type")) == "episode":
+            ids_prev = _episode_own_ids(ids_prev, sids)
         ids = _merge_ids(ids_prev, ids_cur)
         if ids:
             merged["ids"] = ids
 
-        sids_prev = pv.get("show_ids") if isinstance(pv.get("show_ids"), Mapping) else None
-        sids_cur = cv.get("show_ids") if isinstance(cv.get("show_ids"), Mapping) else None
-        sids = _merge_ids(sids_prev, sids_cur)
         if sids:
             merged["show_ids"] = sids
 
@@ -824,6 +827,11 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             obsA = {k for k in prevA.keys() if k not in (A_cur or {})}
         if include_obs_B and not B_suspect:
             obsB = {k for k in prevB.keys() if k not in (B_cur or {})}
+        if feature == "progress":
+            if single_resume_per_show(aops):
+                obsA -= resume_moved_keys(prevA, obsA, A_cur)
+            if single_resume_per_show(bops):
+                obsB -= resume_moved_keys(prevB, obsB, B_cur)
         if not (feature == "history" and history_event_mode):
             obsA -= _renamed_keys(prevA, A_cur, obsA)
             obsB -= _renamed_keys(prevB, B_cur, obsB)
@@ -1343,8 +1351,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
 
         fcfg_to_B = fcfg_for_progress_target(fcfg, bops)
         fcfg_to_A = fcfg_for_progress_target(fcfg, aops)
-        up_B, clr_B = diff_progress(A_eff, B_for_A, fcfg=fcfg_to_B, propagate_timestamp_updates=False)
-        up_A, clr_A = diff_progress(B_eff, A_for_B, fcfg=fcfg_to_A, propagate_timestamp_updates=False)
+        up_B, clr_B = diff_progress(A_eff, B_for_A, fcfg=fcfg_to_B, propagate_timestamp_updates=False, target_idx=B_eff)
+        up_A, clr_A = diff_progress(B_eff, A_for_B, fcfg=fcfg_to_A, propagate_timestamp_updates=False, target_idx=A_eff)
 
         # progress clears from missing items
         try:
@@ -1429,6 +1437,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                 other_eff: dict[str, Any],
                 other_alias: dict[str, str],
                 direction_fcfg: Mapping[str, Any],
+                single_slot: bool = False,
             ) -> list[dict[str, Any]]:
                 out: list[dict[str, Any]] = []
                 for ck0 in (missing or set()):
@@ -1455,6 +1464,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                     tgt = other_eff.get(ck0)
                     if not isinstance(tgt, Mapping):
                         tgt = _find_in_idx(other_eff, other_alias, pit)
+                    if single_slot and not isinstance(tgt, Mapping):
+                        continue
 
                     base = _minimal(tgt) if isinstance(tgt, Mapping) else _minimal(pit)
                     base["progress_ms"] = 0
@@ -1467,8 +1478,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                 # A missing => clear on B, B missing => clear on A
                 clr_B = list(clr_B or [])
                 clr_A = list(clr_A or [])
-                clr_B += _infer_clears(obsA, prevA, B_eff, B_alias_tmp, fcfg_to_B)
-                clr_A += _infer_clears(obsB, prevB, A_eff, A_alias_tmp, fcfg_to_A)
+                clr_B += _infer_clears(obsA, prevA, B_eff, B_alias_tmp, fcfg_to_B, single_resume_per_show(bops))
+                clr_A += _infer_clears(obsB, prevB, A_eff, A_alias_tmp, fcfg_to_A, single_resume_per_show(aops))
 
                 # Tomb-based shit:
                 tck: set[str] = set()

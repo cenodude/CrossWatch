@@ -7,7 +7,7 @@ import time
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Callable, TypeVar, AbstractSet
 
-from ..id_map import canonical_key, ID_KEYS, _norm_type
+from ..id_map import canonical_key, episode_own_ids, ID_KEYS, _norm_type
 from ._state_store import StateStore
 
 TItem = TypeVar("TItem", bound=Mapping[str, Any])
@@ -19,6 +19,9 @@ def media_tombstone_tokens(item: Mapping[str, Any], key: str | None = None) -> s
     tokens = {str(key or canonical_key(item))}
     ids = item.get("ids")
     if isinstance(ids, Mapping):
+        if typ == "episode":
+            show_ids = item.get("show_ids")
+            ids = episode_own_ids(ids, show_ids if isinstance(show_ids, Mapping) else None)
         suffix = "#episode" if typ == "episode" else ""
         tokens.update(f"{str(k).lower()}:{str(v).strip().lower()}{suffix}" for k, v in ids.items() if v not in (None, ""))
     if typ in ("movie", "show"):

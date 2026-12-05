@@ -394,6 +394,14 @@ def typed_keys_for_item(item: Mapping[str, Any]) -> set[str]:
     return {f"{key}#show" if key.startswith("tmdb:") and "#" not in key else key for key in keys}
 
 
+def episode_own_ids(ids: Mapping[str, Any] | None, show_ids: Mapping[str, Any] | None) -> dict[str, Any]:
+    show = {str(k).lower(): str(v).strip().lower() for k, v in (show_ids or {}).items() if v not in (None, "")}
+    return {
+        k: v for k, v in (ids or {}).items()
+        if v not in (None, "") and show.get(str(k).lower()) != str(v).strip().lower()
+    }
+
+
 def any_key_overlap(a: Iterable[str], b: Iterable[str]) -> bool:
     sa, sb = set(a or []), set(b or [])
     return bool(sa and sb and not sa.isdisjoint(sb))

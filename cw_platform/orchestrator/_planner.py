@@ -8,6 +8,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
 from ..id_map import minimal, ids_from, coalesce_ids, _norm_type, part_fragment
+from ._progress_completion import show_group_ids
 
 
 _STRONG_ID_KEYS: tuple[str, ...] = ("tmdb", "imdb", "tvdb", "trakt")
@@ -289,6 +290,7 @@ def diff_progress(
     *,
     fcfg: Mapping[str, Any] | None = None,
     propagate_timestamp_updates: bool = False,
+    target_idx: Mapping[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
 
     cfg = dict(fcfg or {})
@@ -408,6 +410,12 @@ def diff_progress(
 
     upserts: list[dict[str, Any]] = []
     clears: list[dict[str, Any]] = []
+    upsert_keys: list[str] = []
+    eligible: list[str] = []
+
+    def _upsert(key: str, it: Mapping[str, Any]) -> None:
+        upserts.append(_pack_progress(it))
+        upsert_keys.append(str(key))
 
     min_ms = max(0, min_seconds) * 1000
     delta_ms = max(0, delta_seconds) * 1000
@@ -427,6 +435,7 @@ def diff_progress(
         if _at_completion_cutoff(p, s_it):
             # Near completion: let history sync handle the played state.
             continue
+        eligible.append(str(k))
 
         d_it = dst_idx.get(k)
         d_ms = _progress_ms(d_it) if isinstance(d_it, Mapping) else None
@@ -434,20 +443,20 @@ def diff_progress(
 
         # If destination has no progress, always upsert.
         if d_ms is None and d_percent is None:
-            upserts.append(_pack_progress(s_it))
+            _upsert(k, s_it)
             continue
 
         if s_ms is None:
             if s_percent is None:
                 continue
             if d_percent is None or abs(float(s_percent) - float(d_percent)) >= 0.1:
-                upserts.append(_pack_progress(s_it))
+                _upsert(k, s_it)
             continue
 
         if d_ms is None:
             s_pct = _pct(s_ms, s_dur) or s_percent
             if s_pct is None or d_percent is None or abs(float(s_pct) - float(d_percent)) >= 0.1:
-                upserts.append(_pack_progress(s_it))
+                _upsert(k, s_it)
             continue
 
         if abs(s_ms - d_ms) < delta_ms:
@@ -458,7 +467,7 @@ def diff_progress(
 
         # If source is ahead by a meaningful margin, always upsert.
         if s_ms > d_ms and (s_ms - d_ms) >= delta_ms:
-            upserts.append(_pack_progress(s_it))
+            _upsert(k, s_it)
             continue
 
         # Avoid regressing progress unless the source is clearly newer.
@@ -469,7 +478,7 @@ def diff_progress(
 
                 if (not propagate_timestamp_updates) and s_ep == d_ep:
                     continue
-                upserts.append(_pack_progress(s_it))
+                _upsert(k, s_it)
                 continue
             # No timestamps: do not regress.
             continue
@@ -477,7 +486,7 @@ def diff_progress(
         if s_ep is not None and d_ep is not None and s_ep < d_ep:
             continue
 
-        upserts.append(_pack_progress(s_it))
+        _upsert(k, s_it)
 
     # Clears
     for k, s_it in (src_idx or {}).items():
@@ -500,4 +509,42 @@ def diff_progress(
         base["progress_ms"] = 0
         clears.append(base)
 
+    if cfg.get("target_single_resume_per_show") and upserts:
+        src_eps = [(k, src_idx[k]) for k in eligible if isinstance(src_idx.get(k), Mapping) and _norm_type(src_idx[k].get("type")) == "episode"]
+        held_idx = dst_idx if target_idx is None else target_idx
+        dst_eps = [(str(k), it) for k, it in (held_idx or {}).items() if isinstance(it, Mapping) and _norm_type(it.get("type")) == "episode"]
+        groups = show_group_ids([it for _, it in src_eps] + [it for _, it in dst_eps])
+        src_group = {k: g for (k, _), g in zip(src_eps, groups) if g is not None}
+        newest: dict[int, tuple[int, str]] = {}
+        for (k, it), g in zip(src_eps, groups):
+            if g is None:
+                continue
+            rank = (_progress_epoch(it) or 0, k)
+            if g not in newest or rank > newest[g]:
+                newest[g] = rank
+        held: dict[int, list[tuple[tuple[Any, Any], int]]] = {}
+        for (_k, it), g in zip(dst_eps, groups[len(src_eps):]):
+            if g is not None:
+                held.setdefault(g, []).append((_episode_coord(it), _progress_epoch(it) or 0))
+        kept: list[dict[str, Any]] = []
+        for k, packed in zip(upsert_keys, upserts):
+            g = src_group.get(k)
+            if g is None:
+                kept.append(packed)
+                continue
+            epoch, key = newest[g]
+            coord = _episode_coord(src_idx[k])
+            if key == k and all(epoch > d_epoch for d_coord, d_epoch in held.get(g, []) if d_coord != coord):
+                kept.append(packed)
+        upserts = kept
+
     return upserts, clears
+
+
+def _episode_coord(item: Mapping[str, Any]) -> tuple[Any, Any]:
+    def num(value: Any) -> Any:
+        try:
+            return int(str(value).strip())
+        except Exception:
+            return value
+    return num(item.get("season")), num(item.get("episode"))
