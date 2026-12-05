@@ -11,6 +11,7 @@ from typing import Any, Iterable, Mapping
 
 from cw_platform.id_map import canonical_key, ids_from, minimal as id_minimal
 
+from .._tmdb_lookup import tmdb_resolver
 from ._common import (
     ScrobError,
     MEDIA_TYPE_EPISODE,
@@ -461,14 +462,16 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
     seen_containers: set[str] = set()
     ok = True
     batch = [item for item in items or [] if isinstance(item, Mapping)]
-    batch_coverage = _episode_coverage(batch)
+    resolve = tmdb_resolver(adapter)
+    resolved = [item if _payload_for(item) is not None or not _key_of(item) else resolve(item) for item in batch]
+    batch_coverage = _episode_coverage(resolved)
     live_coverage: dict[int, set[int]] | None = None
     live_loaded = False
-    for item in batch:
+    for item, wanted in zip(batch, resolved):
         key = _key_of(item)
         if not key:
             continue
-        target = _container_target(item)
+        target = _container_target(wanted)
         if target is not None:
             if key in seen_containers:
                 continue
@@ -487,7 +490,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
                 skipped.append(key)
                 _dbg(FEATURE, "container_covered_by_episodes", key=key, show_tmdb=target[0], season=target[1])
                 continue
-        payload = _payload_for(item)
+        payload = _payload_for(wanted)
         if payload is None:
             unresolved_keys.append(key)
             unresolved.append({"key": key, "status": "missing_supported_id_or_type", "reason": "missing_supported_id_or_type", "item": id_minimal(item)})

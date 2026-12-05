@@ -312,7 +312,17 @@ def load_baseline(mapping: Mapping[str, Any]) -> set[str]:
 
 
 def _typed_baseline(baseline: set[str], items: Mapping[str, Any]) -> set[str]:
-    return {f"{key}#show" if key not in items and f"{key}#show" in items else key for key in baseline}
+    typed = {f"{key}#show" if key not in items and f"{key}#show" in items else key for key in baseline}
+    missing = {key for key in typed if key not in items}
+    if not missing:
+        return typed
+    aliased: dict[str, set[str]] = {}
+    for dst_key, item in items.items():
+        if not isinstance(item, PlaylistItem):
+            continue
+        for alias in _playlist_item_keys(item) & missing:
+            aliased.setdefault(alias, set()).add(dst_key)
+    return (typed - set(aliased)) | {dst_key for keys in aliased.values() for dst_key in keys}
 
 
 def save_baseline(mapping: Mapping[str, Any], managed: set[str], *, meta: Mapping[str, Any] | None = None) -> None:

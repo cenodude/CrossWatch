@@ -17,6 +17,7 @@ from providers.auth._auth_STREMIO import StremioAuthError
 from providers.sync._mod_common import build_op_result, unresolved_keys
 
 from ._common import (
+    pick_record,
     canonical_item_key,
     datastore_get,
     datastore_put,
@@ -420,7 +421,7 @@ def _image_url(detail: Mapping[str, Any], kind: str) -> str:
     return ""
 
 
-def _metadata_enriched(adapter: Any, item: Mapping[str, Any], typ: str) -> dict[str, Any]:
+def _metadata_enriched(adapter: Any, item: Mapping[str, Any], typ: str, *, write: bool = False) -> dict[str, Any]:
     out = dict(item)
     stremio_id = stremio_id_for_item(out)
     if imdb_id(stremio_id):
@@ -441,11 +442,12 @@ def _metadata_enriched(adapter: Any, item: Mapping[str, Any], typ: str) -> dict[
         lookup["year"] = str(out.get("year"))
     if not lookup:
         return out
+    entity = "tv" if typ in {"episode", "episodes"} else "movie"
     try:
-        detail = provider.fetch(entity="tv" if typ in {"episode", "episodes"} else "movie", ids=lookup, need={"poster": True, "backdrop": False, "ids": True})
+        detail = provider.fetch(entity=entity, ids=lookup, need={"poster": True, "backdrop": False, "ids": True})
     except Exception:
         return out
-    if not isinstance(detail, Mapping):
+    if not isinstance(detail, Mapping) or (write and str(detail.get("type") or entity) != entity):
         return out
     ids_raw = detail.get("ids")
     ids: Mapping[str, Any] = ids_raw if isinstance(ids_raw, Mapping) else {}
@@ -924,11 +926,13 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], watched: bool, *, d
     unresolved: list[dict[str, Any]] = []
     results: list[dict[str, Any]] = []
     grouped: dict[tuple[str, str], list[tuple[str, dict[str, Any], str]]] = {}
+    alternates: dict[str, str] = {}
     attempted = 0
     for item in [dict(x or {}) for x in items or [] if isinstance(x, Mapping)]:
         key = canonical_item_key(item)
         typ = str(item.get("type") or id_minimal(item).get("type") or "").strip().lower()
-        item = _metadata_enriched(adapter, item, typ)
+        legacy_id = stremio_write_id_for_item(item)
+        item = _metadata_enriched(adapter, item, typ, write=True)
         stremio_id = stremio_write_id_for_item(item)
         if not stremio_id or typ not in {"movie", "episode", "episodes"}:
             entry = _unresolved(item, "stremio_id_missing", key)
@@ -940,9 +944,11 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], watched: bool, *, d
             confirmed.append(key)
             results.append({"status": "dry_run", "item": id_minimal(item), "canonical_key": key})
             continue
+        if legacy_id and legacy_id != stremio_id:
+            alternates.setdefault(stremio_id, legacy_id)
         grouped.setdefault((stremio_id, "movie" if typ == "movie" else "series"), []).append((key, item, typ))
     if grouped and not dry_run:
-        ids = list(dict.fromkeys(stremio_id for stremio_id, _item_type in grouped))
+        ids = list(dict.fromkeys([stremio_id for stremio_id, _item_type in grouped] + list(alternates.values())))
         try:
             current = {record_id(row): copy.deepcopy(dict(row)) for row in datastore_get(adapter, ids=ids, all_records=False)}
         except StremioAuthError as exc:
@@ -952,10 +958,13 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], watched: bool, *, d
                     unresolved.append(entry)
                     results.append(entry)
             return build_op_result(ok=False, count=0, confirmed_keys=[], unresolved_keys=unresolved_keys(unresolved, canonical_item_key), unresolved=unresolved, results=results, attempted=attempted)
-        prepared: list[tuple[dict[str, Any], list[tuple[str, dict[str, Any]]]]] = []
+        selected: dict[str, tuple[dict[str, Any], str, list[tuple[str, dict[str, Any]]]]] = {}
         for (stremio_id, item_type), ops in grouped.items():
-            record = current.get(stremio_id) or default_record(stremio_id, item_type, ops[0][1])
-            applied: list[tuple[str, dict[str, Any]]] = []
+            found = pick_record(current.values(), stremio_id, alternates.get(stremio_id))
+            rid = record_id(found) if found else stremio_id
+            if rid not in selected:
+                selected[rid] = (found or default_record(stremio_id, item_type, ops[0][1]), item_type, [])
+            record, _record_type, applied = selected[rid]
             for key, item, typ in ops:
                 try:
                     reason = None
@@ -976,6 +985,8 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], watched: bool, *, d
                     results.append(entry)
                     continue
                 applied.append((key, item))
+        prepared: list[tuple[dict[str, Any], list[tuple[str, dict[str, Any]]]]] = []
+        for record, item_type, applied in selected.values():
             if applied:
                 if item_type == "series":
                     _apply_series_history_timestamp(record, [item for _key, item in applied], watched)

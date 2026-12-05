@@ -10,6 +10,7 @@ from .._pagination import PageGuard, page_numbers
 from cw_platform.collection_media import punchplay_format
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 
+from .._tmdb_lookup import tmdb_resolver
 from ._common import (
     PunchPlayError,
     URL_COLLECTION,
@@ -238,15 +239,16 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     confirmed: list[str] = []
     unresolved_keys: list[str] = []
     unresolved: list[dict[str, Any]] = []
+    resolve = tmdb_resolver(adapter)
     for item in items or []:
-        built = _payload_for(adapter, item)
+        built = _payload_for(adapter, item) or _payload_for(adapter, resolve(item))
         if built is None:
             key = _key_of(item)
             if key:
                 unresolved_keys.append(key)
             unresolved.append({"item": id_minimal(item), "status": "missing_tmdb_id_or_unsupported_type"})
             continue
-        payload, key = built
+        payload, key = built[0], _key_of(item)
         resp = punchplay_request(adapter, "POST", URL_COLLECTION_WRITE, json=payload)
         if 200 <= int(resp.status_code) < 300:
             confirmed.append(key)

@@ -119,7 +119,7 @@ def _image_url(detail: Mapping[str, Any], kind: str) -> str:
     return ""
 
 
-def _metadata_enriched(adapter: Any, item: Mapping[str, Any], typ: str) -> dict[str, Any]:
+def _metadata_enriched(adapter: Any, item: Mapping[str, Any], typ: str, *, write: bool = False) -> dict[str, Any]:
     out = dict(item)
     stremio_id = stremio_id_for_item(out)
     if stremio_id:
@@ -127,7 +127,7 @@ def _metadata_enriched(adapter: Any, item: Mapping[str, Any], typ: str) -> dict[
             out["poster"] = poster_url_from_item(out, stremio_id)
         ids_source = out.get("show_ids") if typ in {"episode", "episodes"} else out.get("ids")
         ids_map = ids_source if isinstance(ids_source, Mapping) else {}
-        if _duration_ms(out) and str(ids_map.get("tmdb") or "").strip():
+        if (imdb_id(stremio_id) or not write) and _duration_ms(out) and str(ids_map.get("tmdb") or "").strip():
             return out
     provider = tmdb_metadata_provider(adapter)
     if provider is None:
@@ -143,11 +143,12 @@ def _metadata_enriched(adapter: Any, item: Mapping[str, Any], typ: str) -> dict[
         lookup["year"] = str(out.get("year"))
     if not lookup:
         return out
+    entity = "tv" if typ in {"episode", "episodes"} else "movie"
     try:
-        detail = provider.fetch(entity="tv" if typ in {"episode", "episodes"} else "movie", ids=lookup, need={"poster": True, "backdrop": False, "ids": True, "runtime_minutes": True})
+        detail = provider.fetch(entity=entity, ids=lookup, need={"poster": True, "backdrop": False, "ids": True, "runtime_minutes": True})
     except Exception:
         return out
-    if not isinstance(detail, Mapping):
+    if not isinstance(detail, Mapping) or (write and str(detail.get("type") or entity) != entity):
         return out
     ids_raw = detail.get("ids")
     ids: Mapping[str, Any] = ids_raw if isinstance(ids_raw, Mapping) else {}
@@ -366,7 +367,8 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], clear: bool, *, dry
     for item in [dict(x or {}) for x in items or [] if isinstance(x, Mapping)]:
         key = canonical_item_key(item)
         typ = str(item.get("type") or id_minimal(item).get("type") or "").strip().lower()
-        item = _metadata_enriched(adapter, item, typ)
+        legacy_id = stremio_write_id_for_item(item)
+        item = _metadata_enriched(adapter, item, typ, write=True)
         stremio_id = stremio_write_id_for_item(item)
         if not stremio_id or typ not in {"movie", "episode", "episodes"}:
             entry = _unresolved(item, "stremio_id_missing", key)
@@ -384,7 +386,7 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], clear: bool, *, dry
                 if reason:
                     raise ValueError(reason)
 
-            read_merge_write(adapter, stremio_id, "movie" if typ == "movie" else "series", item, mutate)
+            read_merge_write(adapter, stremio_id, "movie" if typ == "movie" else "series", item, mutate, alternate_id=legacy_id)
         except ValueError as exc:
             entry = _unresolved(item, str(exc) or "stremio_progress_write_failed", key)
             unresolved.append(entry)

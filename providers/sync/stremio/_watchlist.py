@@ -11,6 +11,7 @@ from cw_platform.id_map import ids_from, merge_ids, minimal as id_minimal
 from providers.sync._mod_common import build_op_result, unresolved_keys
 
 from ._common import (
+    pick_record,
     canonical_item_key,
     datastore_get,
     datastore_put,
@@ -51,14 +52,14 @@ def _is_listed(record: Mapping[str, Any]) -> bool:
     return record.get("removed") is False and record.get("temp") is False
 
 
-def _metadata_enriched(adapter: Any, item: Mapping[str, Any], typ: str) -> dict[str, Any]:
+def _metadata_enriched(adapter: Any, item: Mapping[str, Any], typ: str, *, write: bool = False) -> dict[str, Any]:
     out = dict(item)
     stremio_id = stremio_id_for_item(out)
     ids = merge_ids(ids_from(out), imdb_ids_from_item(out))
     if stremio_id:
         if not str(out.get("poster") or out.get("poster_url") or "").strip():
             out["poster"] = poster_url_from_item(out, stremio_id)
-        if str(ids.get("tmdb") or "").strip():
+        if (imdb_id(stremio_id) or not write) and str(ids.get("tmdb") or "").strip():
             return out
     provider = tmdb_metadata_provider(adapter)
     if provider is None:
@@ -71,11 +72,12 @@ def _metadata_enriched(adapter: Any, item: Mapping[str, Any], typ: str) -> dict[
         lookup["year"] = str(out.get("year"))
     if not lookup:
         return out
+    entity = "tv" if typ in {"show", "series", "tv"} else "movie"
     try:
-        detail = provider.fetch(entity="tv" if typ in {"show", "series", "tv"} else "movie", ids=lookup, need={"poster": True, "backdrop": False, "ids": True})
+        detail = provider.fetch(entity=entity, ids=lookup, need={"poster": True, "backdrop": False, "ids": True})
     except Exception:
         return out
-    if not isinstance(detail, Mapping):
+    if not isinstance(detail, Mapping) or (write and str(detail.get("type") or entity) != entity):
         return out
     detail_ids = detail.get("ids")
     ids_map: Mapping[str, Any] = detail_ids if isinstance(detail_ids, Mapping) else {}
@@ -170,7 +172,8 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], listed: bool, *, dr
             unresolved.append(entry)
             results.append(entry)
             continue
-        item = _metadata_enriched(adapter, raw, typ)
+        legacy_id = stremio_write_id_for_item(raw)
+        item = _metadata_enriched(adapter, raw, typ, write=True)
         key = canonical_item_key(item)
         stremio_id = stremio_write_id_for_item(item)
         if not stremio_id or typ not in {"movie", "show", "series", "tv"}:
@@ -184,7 +187,11 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], listed: bool, *, dr
             results.append({"status": "dry_run", "item": id_minimal(item), "canonical_key": key})
             continue
         try:
-            rows = datastore_get(adapter, ids=[stremio_id], all_records=False)
+            if legacy_id and legacy_id != stremio_id:
+                found = pick_record(datastore_get(adapter, ids=[stremio_id, legacy_id], all_records=False), stremio_id, legacy_id)
+                rows = [found] if found else []
+            else:
+                rows = datastore_get(adapter, ids=[stremio_id], all_records=False)
             if not rows and not listed:
                 results.append({"status": "skipped", "reason": "already_absent", "item": id_minimal(item), "canonical_key": key})
                 continue

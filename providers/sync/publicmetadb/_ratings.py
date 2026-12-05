@@ -15,6 +15,7 @@ from cw_platform.id_map import canonical_key, minimal as id_minimal
 
 from .._log import log as cw_log
 from . import _common
+from .._tmdb_lookup import tmdb_resolver
 from ._common import as_int, cfg_section, media_type_for_item, read_json, state_file, tmdb_id_for_item, write_json
 
 
@@ -433,24 +434,27 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
     skipped_keys: list[str] = []
     ok = 0
 
-    for it in items_list:
+    resolve = tmdb_resolver(adapter)
+    for raw in items_list:
+        it = raw if _payload_for_item(adapter, raw)[1] is not None else resolve(raw)
         mini = id_minimal(it)
+        orig = id_minimal(raw)
         path, payload, label, hint = _payload_for_item(adapter, it)
         if payload is None or path is None:
-            unresolved.append({"item": mini, "hint": hint or "unsupported_rating_item"})
+            unresolved.append({"item": orig, "hint": hint or "unsupported_rating_item"})
             continue
         key = _item_key(mini, label=label)
         prior = remote_ids.get(key)
         prior_id = str(prior.get("id") or "").strip() if isinstance(prior, Mapping) else ""
         quota_bucket = "update" if prior_id else "submit"
         if not _quota_take(adapter, quota_bucket):
-            unresolved.append({"item": mini, "hint": f"publicmetadb_hourly_rating_{quota_bucket}_limit"})
+            unresolved.append({"item": orig, "hint": f"publicmetadb_hourly_rating_{quota_bucket}_limit"})
             continue
         if prior_id:
             old = cast(_ResponseLike, adapter.client.delete(f"{_rating_path(mini)}/{prior_id}"))
             if not (200 <= old.status_code < 300) and old.status_code != 404:
                 _warn("write_failed", op="replace_delete_old", status=old.status_code, body=(old.text or "")[:200])
-                unresolved.append({"item": mini, "hint": f"http:{old.status_code}:replace_delete_old"})
+                unresolved.append({"item": orig, "hint": f"http:{old.status_code}:replace_delete_old"})
                 continue
             remote_ids.pop(key, None)
         post = getattr(adapter.client, "post_once", None)
@@ -498,13 +502,13 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
                     mini.get("rating") if "rating" in mini else it.get("rating"),
                 )
                 remote_ids[key] = {"id": rid, "label": label or "Overall", "item": accepted}
-                skipped_keys.append(canonical_key(mini))
+                skipped_keys.append(canonical_key(orig))
             else:
                 _warn("write_failed", op="add_conflict", status=r.status_code, body=(r.text or "")[:200])
-                unresolved.append({"item": mini, "hint": "http:409"})
+                unresolved.append({"item": orig, "hint": "http:409"})
         else:
             _warn("write_failed", op="add", status=r.status_code, body=(r.text or "")[:200])
-            unresolved.append({"item": mini, "hint": f"http:{r.status_code}"})
+            unresolved.append({"item": orig, "hint": f"http:{r.status_code}"})
     if manual:
         _account_save(adapter, {**account, "items": remote_ids})
     else:

@@ -14,6 +14,7 @@ from cw_platform.id_map import canonical_key, minimal as id_minimal
 
 from ._log import log as cw_log
 from ._mod_common import HitSession, SimpleRateLimiter, build_session, parse_rate_limit, request_with_retries, safe_json
+from ._tmdb_lookup import restore_imdb
 from .publicmetadb import _history as feat_history
 from .publicmetadb import _playlists as feat_playlists
 from .publicmetadb import _progress as feat_progress
@@ -26,7 +27,7 @@ try:  # type: ignore[name-defined]
 except Exception:
     ctx = None  # type: ignore[assignment]
 
-__VERSION__ = "1.6"
+__VERSION__ = "1.7"
 _MANUAL_RATING_SCALE = {"step": 1}
 __all__ = ["get_manifest", "PUBLICMETADBModule", "OPS"]
 
@@ -375,7 +376,7 @@ class PUBLICMETADBModule:
             items = feat_progress.build_index(self)
         else:
             return {}
-        return enrich_index_metadata(self, items, feature=feature)
+        return restore_imdb(enrich_index_metadata(self, items, feature=feature))
 
     def add(self, feature: str, items: Iterable[Mapping[str, Any]], *, dry_run: bool = False) -> dict[str, Any]:
         lst = list(items or [])

@@ -5068,10 +5068,7 @@
         }
       }
       const grouped = groups.some((group) => group.epoch);
-      const fullFmt = timelineFormatter({ day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-      const shortFmt = timelineFormatter({ day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-      const thisYear = profileDateTime.dayKey(Date.now() / 1000).slice(0, 4);
-      const timeFmt = grouped ? (epoch) => (profileDateTime.dayKey(epoch).slice(0, 4) === thisYear ? shortFmt(epoch) : fullFmt(epoch)) : fullFmt;
+      const timeFmt = timelineFormatter({ day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
       const render = (item) => (list ? row(item, timeFmt) : card(item, timeFmt));
       if (!grouped) {
         host.innerHTML = `<section class="cw-hist-day"><div class="cw-hist-day-body">${state.items.map(render).join("")}</div></section>`;

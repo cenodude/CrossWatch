@@ -12,6 +12,7 @@ import requests
 
 from ._log import log as cw_log
 from ._mod_common import build_session
+from ._tmdb_lookup import restore_imdb
 from cw_platform.app_version import user_agent as http_user_agent
 from cw_platform.provider_instances import normalize_instance_id, resolve_provider_block
 from providers.auth._auth_SCROB import is_configured as auth_configured
@@ -22,7 +23,7 @@ try:  # type: ignore[name-defined]
 except Exception:
     ctx = None  # type: ignore[assignment]
 
-__VERSION__ = "1.4"
+__VERSION__ = "1.5"
 _MANUAL_RATING_SCALE = {"step": 1}
 _UNKNOWN_DATES = {
     "read": True, "write": True,
@@ -204,7 +205,7 @@ class SCROBModule:
         if mod is None:
             _log("info", "index_skipped", requested=str(feature), reason="disabled_or_missing")
             return {}
-        return mod.build_index(self)
+        return restore_imdb(mod.build_index(self))
 
     def add(self, feature: str, items: Iterable[Mapping[str, Any]], *, dry_run: bool = False) -> dict[str, Any]:
         mod = self._module(feature)

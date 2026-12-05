@@ -8,6 +8,7 @@ from typing import Any, Iterable, Mapping
 from cw_platform.run_control import raise_if_cancelled
 from .._pagination import PageGuard
 
+from .._tmdb_lookup import tmdb_resolver
 from ._common import (
     WATCHLIST_PAGE,
     TofaSyncError,
@@ -141,11 +142,14 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], *, on: bool) -> dic
     action = "add" if on else "remove"
     unresolved: list[dict[str, Any]] = []
     entries: list[tuple[str, dict[str, Any], Mapping[str, Any]]] = []
+    resolve = tmdb_resolver(adapter)
     for item in items or []:
         key = key_of(item)
         if not key:
             continue
         entry, reason = _entry(lib, item, on=on)
+        if reason == "missing_tmdb_id":
+            entry, reason = _entry(lib, resolve(item), on=on)
         if entry is None:
             _dbg(FEATURE, "item_unresolved_before_write", key=key, reason=reason)
             unresolved.append(unresolved_entry(key, reason, item))
