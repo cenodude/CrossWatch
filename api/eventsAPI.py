@@ -844,14 +844,78 @@ def events_group_acknowledge(group_id: int, payload: dict[str, Any] | None = Bod
     if not _event_row_allowed(load_config() or {}, request, _get_group(group_id)):
         return _scope_denied()
     by = str((payload or {}).get("by") or "").strip() or None
-    return _ok(_acknowledge_group(group_id, by=by))
+    result = _acknowledge_group(group_id, by=by)
+    if result.get("ok"):
+        _set_run_issues_reviewed(group_id, True)
+        _set_items_reviewed([group_id], True)
+    return _ok(result)
 
 
 @router.post("/groups/{group_id}/unacknowledge")
 def events_group_unacknowledge(group_id: int, request: Request = cast(Request, None)) -> JSONResponse:
     if not _event_row_allowed(load_config() or {}, request, _get_group(group_id)):
         return _scope_denied()
-    return _ok(_unacknowledge_group(group_id))
+    result = _unacknowledge_group(group_id)
+    if result.get("ok"):
+        _set_run_issues_reviewed(group_id, False)
+        _set_items_reviewed([group_id], False)
+    return _ok(result)
+
+
+def _group_run_id(group: dict[str, Any] | None) -> str:
+    if not group or str(group.get("operation") or "") != "run":
+        return ""
+    events = _group_events(group.get("id"), order="asc", limit=500, offset=0).get("items") or []
+    return str(next((e.get("run_id") for e in events if e.get("run_id")), "") or "")
+
+
+@router.get("/groups/{group_id}/run-issues")
+def events_group_run_issues(group_id: int, request: Request = cast(Request, None)) -> JSONResponse:
+    from cw_platform.review_store import ReviewedIssueStore
+    group = _get_group(group_id)
+    if not group:
+        return _ok({"ok": False}, status_code=404)
+    if not _event_row_allowed(load_config() or {}, request, group):
+        return _scope_denied()
+    return _ok({"ok": True, **ReviewedIssueStore().run_issues(_group_run_id(group))})
+
+
+def _set_run_issues_reviewed(group_id: int, reviewed: bool) -> None:
+    from cw_platform.review_store import ReviewedIssueStore
+    run_id = _group_run_id(_get_group(group_id))
+    if not run_id:
+        return
+    try:
+        if reviewed:
+            ReviewedIssueStore().review_run(run_id)
+        else:
+            ReviewedIssueStore().unreview_run(run_id)
+    except Exception:
+        _LOG.exception("run issue review update failed")
+
+
+def _set_items_reviewed(group_ids: list[int], reviewed: bool) -> None:
+    from cw_platform.event_archive.groups import group_problem_items
+    from cw_platform.orchestrator._reviewed import issue_title, item_signature
+    from cw_platform.review_store import ReviewedIssueStore
+    try:
+        rows = [{"signature": item_signature(row["feature"], row["destination_provider"], row["destination_instance"], row["item_key"]),
+                 "title": issue_title(row, str(row["item_key"])), "reason": str(row.get("reason_code") or "unresolved"),
+                 "source": f"group:{row['group_id']}"}
+                for row in group_problem_items(group_ids)]
+        if reviewed:
+            ReviewedIssueStore().review_items(rows)
+        else:
+            ReviewedIssueStore().unreview_items(row["signature"] for row in rows)
+    except Exception:
+        _LOG.exception("item review update failed")
+
+
+def _with_reviewed_items(result: dict[str, Any], reviewed: bool) -> dict[str, Any]:
+    group_ids = result.pop("group_ids", None) or []
+    if result.get("ok") and group_ids:
+        _set_items_reviewed(group_ids, reviewed)
+    return result
 
 
 _TITLE_DOMAINS = ("sync", "scrobble")
@@ -923,11 +987,11 @@ def events_titles_acknowledge_all(payload: dict[str, Any] | None = Body(None), r
 
     cfg = load_config() or {}
     row_filter = (lambda row: _event_row_allowed(cfg, request, row)) if _title_scoped(request) else None
-    return _ok(_titles.acknowledge_matching(
+    return _ok(_with_reviewed_items(_titles.acknowledge_matching(
         domain=dom, q=text("q"), outcome=text("outcome", 20), source=text("source", 40), destination=text("destination", 40),
         what=text("what", 20), run_id=text("run_id", 120), since=number("since"), until=number("until"),
         by=text("by", 80), row_filter=row_filter,
-    ))
+    ), True))
 
 
 @router.get("/titles/{title_id}")
@@ -947,7 +1011,7 @@ def _title_ack(title_id: int, request: Request | None, *, undo: bool, by: str | 
     visible = _title_visible(cfg, request, item) if item else None
     if not visible:
         return _scope_denied()
-    return _ok(_titles.acknowledge(title_id, by=by, undo=undo, destinations=visible.get("destinations") or []))
+    return _ok(_with_reviewed_items(_titles.acknowledge(title_id, by=by, undo=undo, destinations=visible.get("destinations") or []), not undo))
 
 
 @router.post("/titles/{title_id}/acknowledge")

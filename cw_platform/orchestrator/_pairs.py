@@ -37,7 +37,8 @@ from ._pairs_playlists import run_playlist_mappings
 from ..run_control import SyncCancelled, cancel_requested
 from ..value_coercion import coerce_bool
 from ..pair_scope import adopt_legacy_scope, pair_feature_scope, scope_move_pending
-from ..log_context import log_pair_id
+from ..log_context import log_pair_id, log_run_id
+from ._reviewed import issue_run_id
 from ..connection_status import identity as connection_identity, record_health
 from ..interactive_reads import read_once, replaying
 
@@ -484,6 +485,14 @@ def _pair_env(pair: Mapping[str, Any], *, i: int, src: str, dst: str, mode: str,
                 os.environ[k] = v
 
 def run_pairs(ctx) -> dict[str, Any]:
+    token = issue_run_id.set("")
+    try:
+        return _run_pairs_body(ctx)
+    finally:
+        issue_run_id.reset(token)
+
+
+def _run_pairs_body(ctx) -> dict[str, Any]:
     review = getattr(ctx, "interactive", None)
     preview = review is not None and review.preview
     for k in ("CW_PAIR_KEY", "CW_PAIR_SCOPE", "CW_SYNC_PAIR", "CW_PAIR"):
@@ -504,7 +513,8 @@ def run_pairs(ctx) -> dict[str, Any]:
         try:
             from ..event_archive import RunRecorder as _RunRecorder
             import time as _t
-            _rid = str(os.environ.get("CW_RUN_ID") or int(_t.time()))
+            _rid = str(log_run_id.get() or os.environ.get("CW_RUN_ID") or int(_t.time()))
+            issue_run_id.set(_rid)
             _event_rec = _RunRecorder(ctx.emit, run_id=_rid)
             ctx.emit = _event_rec.emit
             emit = ctx.emit

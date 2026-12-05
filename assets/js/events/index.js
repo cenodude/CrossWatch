@@ -2183,6 +2183,12 @@ export default {
       Q("#ev-copy-item", detailEl)?.addEventListener("click", (ev) => { const button = ev.currentTarget; window.cwCopyText?.(g.item_key || "").then((ok) => { if (ok) flashCopy(button); }); });
       Q("#ev-copy-run", detailEl)?.addEventListener("click", (ev) => { const button = ev.currentTarget; window.cwCopyText?.(runId).then((ok) => { if (ok) flashCopy(button); }); });
       Q("#ev-open-logs", detailEl)?.addEventListener("click", () => window.openLogs?.({runId, channel:"sync"}));
+      if (runId && g.operation === "run" && !g.acknowledged_at) {
+        fjson(`/api/events/groups/${encodeURIComponent(g.id)}/run-issues`).then((d) => {
+          const ack = Q("#ev-ack-detail", detailEl);
+          if (ack && d?.open) ack.title = T("events.reviewIgnoresHint", {count: d.open});
+        }).catch(() => {});
+      }
       const bindRelRows = (root = detailEl) => {
         root.querySelectorAll(".ev-rel").forEach((a) => a.addEventListener("click", () => a.dataset.gid && select(a.dataset.gid)));
       };

@@ -38,7 +38,10 @@ def load_feature_state(state_store: Any, feature: str) -> dict[str, Any]:
 def _emit_item_failures(emit, provider, feature, pair, keys, key2item, bb_res, instance: str | None = None, failure_details: Mapping[str, Any] | None = None) -> None:
     try:
         prom = set((bb_res or {}).get("promoted_keys") or [])
-        all_keys = [k for k in (keys or [])]
+        hidden = _reviewed_keys(feature, provider, instance, keys or [])
+        all_keys = [k for k in (keys or []) if k not in hidden]
+        if not all_keys:
+            return
         total = len(all_keys)
         unresolved_reasons = failure_details if failure_details is not None else load_unresolved_map(provider, feature, cross_features=False, instance=instance)
 
@@ -285,6 +288,7 @@ from ._chunking import effective_chunk_size
 from ._unresolved import load_unresolved_keys, load_unresolved_map, load_unresolved_pending, record_unresolved, clear_unresolved, clear_matched_history_retries, clear_library_skipped, is_remove_retry_reason
 from ._planner import diff, diff_ratings, diff_progress, _pick_rating, _pick_rated_at, _ts_epoch
 from ._phantoms import PhantomGuard
+from ._reviewed import account as _account_reviewed, reviewed_keys as _reviewed_keys
 from ._tombstones import clear_items_for_feature, media_tombstone_tokens
 
 
@@ -1819,9 +1823,19 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     )
 
     blocked_total = 0
+    review_blocked: dict[str, Any] = {}
+
+    def _note_blocked(before: list[Any], after: list[Any]) -> dict[str, Any]:
+        kept = {id(it) for it in after}
+        noted = {_sync_key(it): it for it in before if id(it) not in kept and isinstance(it, Mapping)}
+        for key, it in noted.items():
+            review_blocked.setdefault(key, it)
+        return noted
+
     pair_key = str(getattr(ctx.state_store, "pair_scope", None) or "-".join(sorted([src, dst]))).upper()
     if feature != "watchlist":
         before_blocklist = len(adds)
+        blocklist_input = list(adds)
         adds = apply_blocklist(
             ctx.state_store,
             adds,
@@ -1836,25 +1850,29 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             emit=emit,
         )
         blocked_total += max(0, before_blocklist - len(adds))
+        _note_blocked(blocklist_input, adds)
 
     manual_blocked = 0
     if manual_blocks:
         b_adds, b_upd, b_rem = len(adds), len(updates), len(removes)
+        manual_input = list(adds) + list(updates) + list(removes)
         adds = groups.unblocked(adds, manual_blocks)
         updates = _filter_manual_block(updates, manual_blocks)
         removes = _filter_manual_block(removes, manual_blocks)
         manual_blocked = (b_adds - len(adds)) + (b_upd - len(updates)) + (b_rem - len(removes))
+        manual_noted = _note_blocked(manual_input, list(adds) + list(updates) + list(removes))
+        manual_reported = max(0, manual_blocked - len(_reviewed_keys(feature, dst, dst_inst, manual_noted))) if manual_blocked else 0
 
-        if manual_blocked:
+        if manual_reported:
             ctx.emit(
                 "debug",
                 msg="blocked.manual",
                 feature=feature,
                 pair=f"{src}-{dst}",
-                blocked_items=int(manual_blocked),
+                blocked_items=int(manual_reported),
                 blocked_keys=int(len(manual_blocks)),
             )
-            ctx.stats_manual_blocked = int(getattr(ctx, "stats_manual_blocked", 0) or 0) + int(manual_blocked)
+            ctx.stats_manual_blocked = int(getattr(ctx, "stats_manual_blocked", 0) or 0) + int(manual_reported)
         blocked_total += int(manual_blocked)
 
     if unresolved_known:
@@ -1898,10 +1916,12 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     use_phantoms = bool(bb.get("enabled") and bb.get("block_adds", True))
     ttl_days = int(bb.get("cooldown_days") or 0) or None
 
-    guard = PhantomGuard(src, dst, feature, ttl_days=ttl_days, enabled=use_phantoms)
+    guard = PhantomGuard(src, dst, feature, ttl_days=ttl_days, enabled=use_phantoms, instance=dst_inst)
     if use_phantoms and adds:
+        phantom_input = list(adds)
         adds, _blocked = guard.filter_adds(adds, _sync_key, _sync_minimal, emit, ctx.state_store, pair_key)
         blocked_total += int(_blocked or 0)
+        _note_blocked(phantom_input, adds)
 
     review = getattr(ctx, "interactive", None)
     if review is not None:
@@ -1993,6 +2013,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
         "errors": 0,
     }
     unresolved_new_total = 0
+    review_unresolved: dict[str, Any] = {}
+    repeat_unresolved: set[str] = set()
     dry_run_flag = bool(ctx.dry_run or sync_cfg.get("dry_run", False))
     verify_after_write = bool(sync_cfg.get("verify_after_write", False))
     post_apply_add_res: dict[str, Any] | None = None
@@ -2051,6 +2073,10 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             prov_unresolved_set: set[str] = set(prov_unresolved_keys)
             new_unresolved = (unresolved_after - unresolved_before) | (prov_unresolved_set - unresolved_before)
             unresolved_new_total += len(new_unresolved)
+            update_items = {_sync_key(it): it for it in updates if isinstance(it, Mapping)}
+            reported_updates = (unresolved_after | prov_unresolved_set) & set(update_items)
+            review_unresolved.update({k: update_items.get(k) for k in new_unresolved | reported_updates})
+            repeat_unresolved.update(reported_updates - new_unresolved)
             updated_effective = int((upd_res or {}).get("confirmed", (upd_res or {}).get("count", 0)) or 0)
             if updated_effective and not dry_run_flag:
                 upd_map = {(_ck(_minimal(it)) or ""): _minimal(it) for it in updates}
@@ -2158,6 +2184,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                     pass
 
             unresolved_new_total += len(still_unresolved)
+            review_unresolved.update({k: key2item.get(k) for k in still_unresolved})
 
             _decision = compute_effective_add(
                 attempted_keys=attempted_keys,
@@ -2211,6 +2238,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                     record_success(dst, feature, success_keys, pair=pair_key, cfg=cfg, instance=dst_cfg.get("_cw_provider_instance"))
                     clear_unresolved(dst, feature, success_keys, instance=dst_cfg.get("_cw_provider_instance"))
                     unresolved_new_total = max(0, unresolved_new_total - len(set(success_keys) & set(still_unresolved)))
+                    for k in success_keys:
+                        review_unresolved.pop(k, None)
                     resolved_keys = [k for k in success_keys if k in unresolved_before]
                     if resolved_keys:
                         _emit_item_resolutions(emit, dst, feature, pair_key, resolved_keys, key2item, instance=dst_cfg.get("_cw_provider_instance"))
@@ -2290,6 +2319,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                 "unresolved": max(int((rem_res or {}).get("unresolved", 0)), len(rem_failed_keys)),
                 "errors": int((rem_res or {}).get("errors", 0)),
             }
+            review_unresolved.update({k: rem_key2item.get(k) for k in rem_failed_keys})
             if _rem_decision["ambiguous"]:
                 emit("debug", msg="remove.ambiguous_partial", feature=feature, dst=dst,
                      attempted=len(rem_keys_attempted),
@@ -2546,10 +2576,12 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
 
     emit("feature:done", src=src, dst=dst, feature=feature)
 
-    unresolved_total = (
+    unresolved_total = max(0, (
         int(unresolved_new_total)
         + int((res_remove or {}).get("unresolved", 0))
-    )
+    ) - _account_reviewed(feature, dst, dst_inst, review_unresolved, "unresolved",
+                                         uncounted=repeat_unresolved, dry_run=dry_run_flag))
+    blocked_total = max(0, int(blocked_total) - _account_reviewed(feature, dst, dst_inst, review_blocked, "blocked", dry_run=dry_run_flag))
 
     return {
         "ok": True,

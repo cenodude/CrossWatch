@@ -1641,6 +1641,7 @@
     "nextPage": "Next page",
     "selectPage": "Select page",
     "markReviewed": "Mark reviewed",
+    "reviewIgnoresHint": "Also stops reporting these {{count}} items on later syncs",
     "loading": "Loading…",
     "dragResize": "Drag to resize",
     "backToEvents": "Back to events",

@@ -1641,6 +1641,7 @@
     "nextPage": "下一页",
     "selectPage": "选取页面",
     "markReviewed": "标记为已审查",
+    "reviewIgnoresHint": "之后的同步也不再报告这 {{count}} 个项目",
     "loading": "加载中…",
     "dragResize": "拖动以调整大小",
     "backToEvents": "返回事件",

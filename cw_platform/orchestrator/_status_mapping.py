@@ -3,6 +3,8 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from dataclasses import asdict, replace
 from uuid import uuid4
@@ -10,6 +12,9 @@ from uuid import uuid4
 import requests
 
 from cw_platform.interactive_reads import read_once, use_review_reads
+from cw_platform.log_context import log_run_id
+from cw_platform.orchestrator._reviewed import issue_run_id
+from cw_platform.review_store import ReviewedIssueStore
 from cw_platform.provider_instances import build_provider_config_view, normalize_instance_id
 from cw_platform.run_control import raise_if_cancelled
 from cw_platform.status_mapping import (
@@ -45,6 +50,19 @@ def _read_status_for_plan(adapter):
 
 def _skipped_code(record):
     return record.raw.get("_cw_skipped") if isinstance(record.raw, dict) else None
+
+
+_NOTE_REASONS = frozenset({"status_conflict", "outside_opt_in_scope", "unsupported_status", "opt_in_disabled", "explicit_clear_not_supported"})
+
+
+def issue_signature(pair_id, reason, item=None):
+    item = item or {}
+    ids = sorted((str(key), str(value)) for key, value in (item.get("ids") or {}).items() if value not in (None, ""))
+    if ids or item.get("title"):
+        identity = ["status", pair_id or "", item.get("type") or "", item.get("title") or "", item.get("year") or "", ids]
+    else:
+        identity = ["status", pair_id or "", reason]
+    return hashlib.sha256(json.dumps(identity, default=str).encode()).hexdigest()
 
 
 def _status_included(config, record, direction):
@@ -224,16 +242,16 @@ def matched_records(left, right, *, allow_mapping=True):
             yield a, b
 
 
-def run_status_mappings(ctx, pairs, cfg, health_map, *, store=None, adapter_overrides=None):
+def run_status_mappings(ctx, pairs, cfg, health_map, *, store=None, adapter_overrides=None, reviews=None):
     store = store or StatusStore()
     pairs = list(pairs)
     endpoints = {endpoint for pair in pairs if not skip_reason(pair)
                  for endpoint in (pair_scope(pair).a, pair_scope(pair).b) if endpoint not in (adapter_overrides or {})}
     with store.exclusive_instances(endpoints):
-        return _run_status_mappings(ctx, pairs, cfg, health_map, store=store, adapter_overrides=adapter_overrides)
+        return _run_status_mappings(ctx, pairs, cfg, health_map, store=store, adapter_overrides=adapter_overrides, reviews=reviews or ReviewedIssueStore())
 
 
-def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_overrides=None):
+def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_overrides=None, reviews):
     review = getattr(ctx, "interactive", None)
     preview = review is not None and review.preview
     dry_run = bool(getattr(ctx, "dry_run", False) or (cfg.get("sync") or {}).get("dry_run") or (cfg.get("sync") or {}).get("enable_add") is False)
@@ -241,21 +259,39 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
     adapters, snapshots, proposals, claims = {}, {}, [], {}
     unidentified = {}
     summaries = {}
+    reviewed, issues = {}, {}
+    run_id = "" if preview or dry_run else issue_run_id.get() or log_run_id.get()
     planning_reads = _FreshReads(adapters)
 
-    def report(pair, reason, *, item=None, error=False):
-        totals["errors" if error else "unresolved"] += 1
-        summaries[pair.get("id")]["errors" if error else "unresolved"] += 1
-        ctx.emit("status_mapping:review", pair_id=pair.get("id"), feature="history", src=pair.get("source"), dst=pair.get("target"),
-                 reason=reason, title=(item or {}).get("title") or "")
-        if item:
+    def report(pair, reason, *, item=None, error=False, note=False, held=False):
+        pair_id = pair.get("id")
+        title = (item or {}).get("title") or ""
+        if not error and not note and not held:
+            signature = issue_signature(pair_id, reason, item)
+            if pair_id not in reviewed:
+                reviewed[pair_id] = reviews.reviewed_in(pair_id)
+            hit = signature in reviewed[pair_id]
+            issues.setdefault(pair_id, []).append({"signature": signature, "title": title, "reason": reason})
+            if hit:
+                summaries[pair_id]["reviewed"] += 1
+                ctx.emit("status_mapping:reviewed", pair_id=pair_id, feature="history", src=pair.get("source"), dst=pair.get("target"),
+                         reason=reason, title=title, level="debug")
+                return
+        if note:
+            summaries[pair_id]["notes"] += 1
+        else:
+            totals["errors" if error else "unresolved"] += 1
+            summaries[pair_id]["errors" if error else "unresolved"] += 1
+        ctx.emit("status_mapping:review", pair_id=pair_id, feature="history", src=pair.get("source"), dst=pair.get("target"),
+                 reason=reason, title=title, **({"kind": "note"} if note else {}))
+        if item and not note:
             ctx.emit("apply:unresolved", pair_id=pair.get("id"), feature="history", provider=pair.get("target"),
                      destination_instance=pair.get("target_instance") or "default", op="update", items=[{"item": item, "reason": reason}])
         if review is not None:
             if error:
                 review.failed_features.add("history")
                 review.completed_features.discard("history")
-            if not preview and review.on_result:
+            if not preview and not note and review.on_result:
                 review.on_result("history", pair.get("source"), pair.get("target"), pair.get("source_instance") or "default",
                                  pair.get("target_instance") or "default", "one-way", {"errors" if error else "unresolved": 1})
             notice = {"feature": "history", "provider": pair.get("target"), "reason": "Status mapping", "detail": reason + (" — " + item["title"] if item and item.get("title") else "")}
@@ -271,7 +307,8 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
             report_skipped(ctx, pair, reason)
             continue
         summary = summaries[pair.get("id")] = dict(state="checking", preview=preview, dry_run=dry_run,
-            matched=0, unmatched=0, proposed=0, unchanged=0, excluded=0, recovered=0, updated=0, unresolved=0, errors=0, not_selected=0)
+            matched=0, unmatched=0, proposed=0, unchanged=0, excluded=0, recovered=0, updated=0, unresolved=0, errors=0, not_selected=0,
+            notes=0, reviewed=0)
         publish_status(ctx, pair, "start", **summary)
         try:
             scope = pair_scope(pair)
@@ -327,15 +364,22 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
                 report(pair, f"{missing} status entries have no unique matching title on the other side. No status was written for those entries.")
             noted = {id(record): record for record in [*(r for side in ((left, right) if scope.two_way else (left,)) for r in side.values()),
                                                        *(r for match in matched for r in match)] if _skipped_code(record)}
+            guarded: set[int] = set()
+            for a, b in matched:
+                if id(a) in noted or id(b) in noted:
+                    item = ItemScope(scope, a.media, a.native_id, b.native_id)
+                    state = read_once(["status_baseline", store.key(item)], lambda item=item: store.get(item), scoped=False)
+                    if state.get("pending") or state.get("pending_conflict"):
+                        guarded.update((id(a), id(b)))
             for record in noted.values():
-                report(pair, f"Skipped ({_skipped_code(record)})", item=record.item)
+                report(pair, f"Skipped ({_skipped_code(record)})", item=record.item, held=id(record) in guarded)
             for a, b in matched:
                 if id(a) in noted or id(b) in noted:
                     continue
                 item = ItemScope(scope, a.media, a.native_id, b.native_id)
                 state = read_once(["status_baseline", store.key(item)], lambda item=item: store.get(item), scoped=False)
                 if state.get("pending_conflict"):
-                    report(pair, "Multiple previous status writes need review before this title can be changed.", item=a.item)
+                    report(pair, "Multiple previous status writes need review before this title can be changed.", item=a.item, held=True)
                     continue
                 baseline = store.baseline(item, state)
                 pending = state.get("pending") or {}
@@ -345,11 +389,11 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
                     current_b = planning_reads.record(scope.b, b)
                     raise_if_cancelled()
                     if current_a is None or current_b is None:
-                        report(pair, "The pending status write could not be read back. Refresh before retrying.", item=a.item)
+                        report(pair, "The pending status write could not be read back. Refresh before retrying.", item=a.item, held=True)
                         continue
                     code = _skipped_code(current_a) or _skipped_code(current_b)
                     if code:
-                        report(pair, f"Skipped ({code})", item=a.item)
+                        report(pair, f"Skipped ({code})", item=a.item, held=True)
                         continue
                     a, b = current_a, current_b
                 execution = {direction: ExecutionScope(True, True, frozenset(Status) - {Status.PLANNED}) for direction in Direction}
@@ -374,14 +418,14 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
                                                    before_b=decode_observation(pending["b"]), after_a=a.observation, after_b=b.observation)
                     if verified.baseline:
                         if not preview and not dry_run and not store.settle(verified.baseline, expected_state=state):
-                            report(pair, "Status state changed during verification. The newer operation was preserved; refresh before continuing.", item=a.item)
+                            report(pair, "Status state changed during verification. The newer operation was preserved; refresh before continuing.", item=a.item, held=True)
                         elif verified.outcome != "verified":
-                            report(pair, verified.reason.replace("_", " "), item=a.item)
+                            report(pair, verified.reason.replace("_", " "), item=a.item, held=True)
                         else:
                             summary["recovered"] += 1
                         continue
                     if review is None:
-                        report(pair, "A previous status write needs review. Refresh Interactive sync and select this status update to retry.", item=a.item)
+                        report(pair, "A previous status write needs review. Refresh Interactive sync and select this status update to retry.", item=a.item, held=True)
                         continue
                 decision = plan_status(config, item=item, a=a.observation, b=b.observation, capabilities=caps, execution=execution, checks=checks, baseline=baseline)
                 if decision.outcome == "conflict" and review is not None:
@@ -395,23 +439,25 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
                                                checks=checks, baseline=baseline, resolution=resolution)
                 if decision.outcome == "noop":
                     if pending:
-                        report(pair, "A previous status write changed other fields or returned an unexpected state. Review the provider before changing this mapping.", item=a.item)
+                        report(pair, "A previous status write changed other fields or returned an unexpected state. Review the provider before changing this mapping.", item=a.item, held=True)
                         continue
                     summary["unchanged"] += 1
                     if not preview and not dry_run and not state.get("pending"):
                         if not store.settle(verified_baseline(config, item, a.observation, b.observation), expected_state=state):
-                            report(pair, "Status state changed since planning. The newer operation was preserved; refresh before continuing.", item=a.item)
+                            report(pair, "Status state changed since planning. The newer operation was preserved; refresh before continuing.", item=a.item, held=True)
                     continue
                 if decision.outcome != "write":
+                    blockers = {text for check in checks.values() for text in check.blockers}
                     if pending and decision.reason == "caught_up":
-                        report(pair, "A previous status write could not be verified. Review the provider before retrying.", item=a.item)
+                        report(pair, "A previous status write could not be verified. Review the provider before retrying.", item=a.item, held=True)
                     elif decision.reason == "rewatch_state_preserved":
                         rewatching = scope.a if decision.direction == Direction.REVERSE else scope.b
-                        report(pair, f"Skipped, being rewatched on {rewatching.provider.upper()}, status left unchanged", item=a.item)
+                        report(pair, f"Skipped, being rewatched on {rewatching.provider.upper()}, status left unchanged", item=a.item, note=not pending, held=bool(pending))
                     elif decision.reason == "completed_destination_preserved" and not pending:
                         summary["excluded"] += 1
                     elif decision.reason not in {"excluded", "source_absent", "watchlist_managed", "caught_up"}:
-                        report(pair, decision.reason.replace("_", " "), item=a.item)
+                        report(pair, decision.reason.replace("_", " "), item=a.item, held=bool(pending),
+                               note=not pending and (decision.reason in _NOTE_REASONS or decision.reason in blockers))
                     else:
                         summary["excluded"] += 1
                     continue
@@ -444,11 +490,11 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
             and store.key(decode_item(pending.get("item") or asdict(item))) == store.key(item)
             and pending.get("a") == encode_observation(a.observation) and pending.get("b") == encode_observation(b.observation)
         ):
-            report(pair, "A different status operation is still pending for this title. Resolve the original operation before applying this change.", item=target.item)
+            report(pair, "A different status operation is still pending for this title. Resolve the original operation before applying this change.", item=target.item, held=True)
             continue
         owners = store.pending_targets().get((target_ep, item.media, target.native_id), set())
         if owners and (not pending or review is None or owners != {store.key(item)}):
-            report(pair, "A previous status write for this destination needs review before another pair can change it.", item=target.item)
+            report(pair, "A previous status write for this destination needs review before another pair can change it.", item=target.item, held=True)
             continue
         if len(claims[target_ep, item.media, target.native_id]) > 1:
             report(pair, "Other pairs propose a different status for this title.", item=target.item)
@@ -466,11 +512,11 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
             if not preview and not selected:
                 summaries[pair.get("id")]["not_selected"] += 1
             if pending and not preview and not dry_run and not selected:
-                report(pair, "The previous status write is still pending. Refresh Interactive sync to review its retry.", item=target.item)
+                report(pair, "The previous status write is still pending. Refresh Interactive sync to review its retry.", item=target.item, held=True)
             continue
         records = {(item.pair.a, item.media, a.native_id), (item.pair.b, item.media, b.native_id)}
         if records & touched_records:
-            report(pair, "Another status update for this title is still being verified in this run. It will be applied on the next run.", item=target.item)
+            report(pair, "Another status update for this title is still being verified in this run. It will be applied on the next run.", item=target.item, held=True)
             continue
         try:
             current_a = before_reads.record(item.pair.a, a)
@@ -478,13 +524,13 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
             current_b = before_reads.record(item.pair.b, b)
             raise_if_cancelled()
             if current_a is None or current_b is None or (current_a.observation, current_b.observation) != (a.observation, b.observation):
-                report(pair, "The title changed since planning. Refresh before applying its status.", item=target.item)
+                report(pair, "The title changed since planning. Refresh before applying its status.", item=target.item, held=True)
                 continue
             operation = pending or {"operation_id": uuid4().hex, "item": asdict(item), "direction": decision.direction, "desired": decision.desired, "mapping_fingerprint": config.fingerprint,
                                     "a": encode_observation(a.observation), "b": encode_observation(b.observation)}
             reserved_state = {**state, "pending": operation}
             if not store.reserve(item, reserved_state, expected_pending=pending or None):
-                report(pair, "A pending status operation now protects this title or destination. Refresh before applying its status.", item=target.item)
+                report(pair, "A pending status operation now protects this title or destination. Refresh before applying its status.", item=target.item, held=True)
                 continue
             with use_review_reads(None):
                 raise_if_cancelled()
@@ -506,10 +552,10 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
             verified = verify_status_write(write_config, item=write_item, decision=write_decision, before_a=a.observation, before_b=b.observation,
                                            after_a=after_a.observation, after_b=after_b.observation)
             if verified.baseline and not store.settle(verified.baseline, expected_state=reserved_state):
-                report(pair, "Status state changed during verification. The newer operation was preserved; refresh before continuing.", item=target.item)
+                report(pair, "Status state changed during verification. The newer operation was preserved; refresh before continuing.", item=target.item, held=True)
                 continue
             if verified.outcome != "verified":
-                report(pair, verified.reason.replace("_", " "), item=target.item)
+                report(pair, verified.reason.replace("_", " "), item=target.item, held=True)
             else:
                 totals["updated"] += 1
                 summaries[pair.get("id")]["updated"] += 1
@@ -525,5 +571,10 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
         if pair.get("id") in summaries:
             summary = summaries[pair.get("id")]
             summary["state"] = "attention" if summary["errors"] or summary["unresolved"] else "complete"
+            if run_id and issues.get(pair.get("id")):
+                try:
+                    reviews.record_issues(run_id, pair.get("id"), issues[pair.get("id")])
+                except Exception:
+                    pass
             publish_status(ctx, pair, "done", **summary)
     return totals

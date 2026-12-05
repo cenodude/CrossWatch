@@ -8,6 +8,7 @@ from typing import Any
 from ..history_events import history_sync_key
 from ..id_map import canonical_key, ID_KEYS, _norm_type
 from ._tombstones import keys_for_feature, filter_with, media_tombstone_tokens
+from ._reviewed import reviewed_keys
 
 try:
     from ._unresolved import load_unresolved_keys  # type: ignore
@@ -257,11 +258,18 @@ def apply_blocklist(
                     if id(it) in kept_ids:
                         continue
                     try:
-                        ck = canonical_key(it)
+                        viewing = feature_norm == "history" and isinstance(it, Mapping) and (it.get("_cw_rewatch_sync") is True or it.get("_cw_event_key"))
+                        ck = history_sync_key(it, event_mode=True) if viewing else canonical_key(it)
                     except Exception:
                         ck = ""
                     if ck:
                         blocked_items.append({"key": ck, "item": it})
+            aliases = {id(row): {row["key"], *([history_sync_key(row["item"], event_mode=True)] if feature_norm == "history" else [])}
+                       for row in blocked_items}
+            known = reviewed_keys(feature, dst, instance, {k for keys in aliases.values() for k in keys if k})
+            reviewed_rows = [row for row in blocked_items if known and aliases[id(row)] & known]
+            reviewed_ids = {id(row) for row in reviewed_rows}
+            blocked_items = [row for row in blocked_items if id(row) not in reviewed_ids]
             emit(
                 "debug",
                 msg="blocked.counts",
@@ -272,8 +280,8 @@ def apply_blocklist(
                 blocked_global_tomb=0,
                 blocked_pair_tomb=len(pair_tomb_eff),
                 blocked_unresolved=len(unresolved),
-                blocked_blackbox=input_count - len(kept_bb),
-                blocked_total=input_count - len(result_list),
+                blocked_blackbox=max(0, input_count - len(kept_bb) - len(reviewed_rows)),
+                blocked_total=max(0, input_count - len(result_list) - len(reviewed_rows)),
                 blackbox_items=blocked_items,
             )
         except Exception:

@@ -3824,7 +3824,7 @@ html[data-cw-theme=flat-light] .ev-date input::-webkit-calendar-picker-indicator
 .ev-ack,.ev-icon-btn{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
 .ev-ack{width:28px;height:28px}
 .ev-dhead{padding:16px;margin-bottom:16px}
-.ev-dhead-row{gap:8px}
+.ev-dhead-row{gap:8px;flex-wrap:wrap}
 .ev-dhead-spacer{flex:1}
 .ev-dtime{white-space:nowrap}
 .ev-icon-btn{width:28px;height:28px}
@@ -3875,7 +3875,7 @@ html[data-cw-theme=flat-light] .ev-date input::-webkit-calendar-picker-indicator
 .ev-toast[hidden]{display:none}
 .ev-toast-undo{cursor:pointer}
 .ev-dd-body::-webkit-scrollbar{width:10px;height:10px}
-.ev-hbtn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 11px;cursor:pointer}
+.ev-hbtn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 11px;cursor:pointer;white-space:nowrap;flex-shrink:0}
 .ev-scards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:9px;margin-top:12px}
 .ev-scard{padding:11px 12px;display:flex;flex-direction:column;gap:5px;min-width:0}
 .ev-scard-head{display:flex;align-items:center;gap:7px}

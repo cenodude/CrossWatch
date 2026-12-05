@@ -11,8 +11,10 @@ import pytest
 import requests
 
 from cw_platform.orchestrator import _status_mapping as runtime
+from cw_platform.log_context import log_run_id
 from cw_platform.orchestrator._interactive import InteractivePlan
 from cw_platform.status_mapping import Capabilities, Observation, ReadState, Status
+from cw_platform.review_store import ReviewedIssueStore
 from cw_platform.status_mapping_store import StatusStore
 from providers.sync._status_mapping import NativeStatusAdapter, Record, skipped
 
@@ -437,8 +439,10 @@ def test_two_way_initial_conflict_and_explicit_preference(sync_case):
     case = sync_case
     case.pair["mode"] = "two-way"
     case.pair["status_mapping"]["directions"]["b_to_a"] = {"shows": case.rules}
-    assert run(case)["unresolved"] == 1
+    assert run(case)["unresolved"] == 0
     assert not case.writes
+    assert [kwargs.get("kind") for name, kwargs in case.events if name == "status_mapping:review"] == ["note"]
+    assert next(kwargs for name, kwargs in case.events if name == "status_mapping:done")["notes"] == 1
     case.pair["status_mapping"]["conflict"] = "prefer_b"
     assert run(case)["updated"] == 1
     assert case.writes == [("a", "1", Status.WATCHING)]
@@ -1512,3 +1516,116 @@ def test_a_title_skipped_during_pending_recovery_never_reaches_blockers(sync_cas
     reviews = [kwargs["reason"] for name, kwargs in case.events[events_before:] if name == "status_mapping:review"]
     assert reviews == ["Skipped (b_status_invalid_show_state)"]
     assert result["errors"] == 0 and case.writes == []
+
+
+@pytest.mark.parametrize("guard", ["rewatching", "completed_blocker"])
+def test_preserved_destination_is_a_note_not_unresolved(sync_case, guard):
+    case = sync_case
+    if guard == "rewatching":
+        case.rows["b"]["1"] = replace(row(Status.DROPPED), observation=replace(row(Status.DROPPED).observation, rewatching=True))
+    else:
+        case.rows["a"]["1"] = row(Status.COMPLETED)
+    result = run(case)
+    assert result["unresolved"] == 0 and not case.writes
+    assert next(kwargs for name, kwargs in case.events if name == "status_mapping:done")["state"] == "complete"
+
+
+def test_reviewed_issue_stays_quiet_until_the_review_is_undone(sync_case):
+    case = sync_case
+    reviews = ReviewedIssueStore()
+    case.rows["b"]["1"] = skipped("1", "shows", {"type": "show", "ids": {"tmdb": "1"}, "title": "Title 1"}, "b_status_invalid_show_state")
+
+    def run_as(run_id):
+        token = log_run_id.set(run_id)
+        try:
+            return run(case)
+        finally:
+            log_run_id.reset(token)
+
+    assert run_as("r1")["unresolved"] == 1
+    assert reviews.run_issues("r1") == {"open": 1, "reviewed": 0}
+    assert reviews.review_run("r1") == {"open": 0, "reviewed": 1}
+    case.events.clear()
+    assert run_as("r2")["unresolved"] == 0
+    assert [name for name, _ in case.events if name in {"status_mapping:review", "status_mapping:reviewed", "apply:unresolved"}] == ["status_mapping:reviewed"]
+    assert next(kwargs for name, kwargs in case.events if name == "status_mapping:done")["reviewed"] == 1
+    case.rows["b"]["1"] = skipped("1", "shows", {"type": "show", "ids": {"tmdb": "1"}, "title": "Title 1"}, "b_status_duplicate_entry")
+    assert run_as("r3")["unresolved"] == 0
+    assert reviews.unreview_run("r2") == {"open": 1, "reviewed": 0}
+    assert run_as("r4")["unresolved"] == 1
+
+
+def test_reviewing_a_run_never_silences_a_pending_status_write(sync_case, monkeypatch):
+    case = sync_case
+    reviews = ReviewedIssueStore()
+
+    def failed(self, record, desired):
+        raise RuntimeError("timeout")
+
+    def run_as(run_id):
+        token = log_run_id.set(run_id)
+        try:
+            return run(case)
+        finally:
+            log_run_id.reset(token)
+
+    monkeypatch.setattr(case.adapter, "write", failed)
+    assert run_as("r1")["errors"] == 1
+    assert run_as("r2")["unresolved"] == 1
+    assert reviews.review_run("r2") == {"open": 0, "reviewed": 0}
+    assert run_as("r3")["unresolved"] == 1
+
+
+def test_reviewing_a_run_never_silences_a_skipped_title_with_a_pending_write(sync_case, monkeypatch):
+    case = sync_case
+    reviews = ReviewedIssueStore()
+
+    def failed(self, record, desired):
+        raise RuntimeError("timeout")
+
+    def run_as(run_id):
+        token = log_run_id.set(run_id)
+        try:
+            return run(case)
+        finally:
+            log_run_id.reset(token)
+
+    monkeypatch.setattr(case.adapter, "write", failed)
+    assert run_as("r1")["errors"] == 1
+    case.rows["b"]["1"] = skipped("1", "shows", {"type": "show", "ids": {"tmdb": "1"}, "title": "Title 1"}, "b_status_invalid_show_state")
+    assert run_as("r2")["unresolved"] == 1
+    assert reviews.review_run("r2") == {"open": 0, "reviewed": 0}
+    assert run_as("r3")["unresolved"] == 1
+
+
+def test_preview_does_not_record_issues(sync_case):
+    case = sync_case
+    case.ctx.dry_run = True
+    case.rows["b"]["1"] = skipped("1", "shows", {"type": "show", "ids": {"tmdb": "1"}, "title": "Title 1"}, "b_status_invalid_show_state")
+    token = log_run_id.set("dry")
+    try:
+        assert run(case)["unresolved"] == 1
+    finally:
+        log_run_id.reset(token)
+    assert ReviewedIssueStore().run_issues("dry") == {"open": 0, "reviewed": 0}
+
+
+def test_marking_a_run_reviewed_reviews_its_issues(sync_case, monkeypatch):
+    from api import eventsAPI
+    case = sync_case
+    reviews = ReviewedIssueStore()
+    case.rows["b"]["1"] = skipped("1", "shows", {"type": "show", "ids": {"tmdb": "1"}, "title": "Title 1"}, "b_status_invalid_show_state")
+    token = log_run_id.set("r1")
+    try:
+        run(case)
+    finally:
+        log_run_id.reset(token)
+    groups = {7: {"id": 7, "operation": "run"}, 8: {"id": 8, "operation": "item"}}
+    monkeypatch.setattr(eventsAPI, "_get_group", groups.get)
+    monkeypatch.setattr(eventsAPI, "_group_events", lambda gid, **_: {"items": [{"run_id": "r1"}]})
+    eventsAPI._set_run_issues_reviewed(8, True)
+    assert reviews.run_issues("r1") == {"open": 1, "reviewed": 0}
+    eventsAPI._set_run_issues_reviewed(7, True)
+    assert reviews.run_issues("r1") == {"open": 0, "reviewed": 1}
+    eventsAPI._set_run_issues_reviewed(7, False)
+    assert reviews.run_issues("r1") == {"open": 1, "reviewed": 0}

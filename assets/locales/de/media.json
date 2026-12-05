@@ -1641,6 +1641,7 @@
     "nextPage": "Nächste Seite",
     "selectPage": "Seite auswählen",
     "markReviewed": "Als geprüft markieren",
+    "reviewIgnoresHint": "Meldet diese {{count}} Einträge auch bei späteren Syncs nicht mehr",
     "loading": "Lädt…",
     "dragResize": "Ziehen zum Ändern der Größe",
     "backToEvents": "Zurück zu den Ereignissen",

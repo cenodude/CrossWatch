@@ -71,6 +71,13 @@ class InteractivePlan:
         from ._unresolved import load_unresolved_map
 
         unresolved = load_unresolved_map(provider, feature, cross_features=False, instance=instance if provider == source else None) if self.record_rows and self.preview and items else {}
+        hidden: set[int] = set()
+        if unresolved:
+            from ._reviewed import review_aliases, reviewed_keys
+            items = list(items)
+            aliases = {id(it): review_aliases(feature, it, canonical_key(it)) for it in items if canonical_key(it) in unresolved}
+            known = reviewed_keys(feature, provider, instance, {key for keys in aliases.values() for key in keys})
+            hidden = {ref for ref, keys in aliases.items() if keys & known}
         valid = self.valid is None or self.valid()
         kept = []
         total = len(items) if hasattr(items, "__len__") else None
@@ -90,7 +97,7 @@ class InteractivePlan:
             reason = "Provider unavailable" if down else ""
             if key == "unknown:":
                 reason = "Missing media identifier"
-            known = (unresolved or {}).get(key)
+            known = None if id(item) in hidden else (unresolved or {}).get(key)
             hint = str((known or {}).get("reason") or (known or {}).get("hint") or "") if isinstance(known, dict) else ""
             previous_hint = hint
             if "|title:" in key and not hint:

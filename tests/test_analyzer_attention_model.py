@@ -369,3 +369,15 @@ def test_unknown_provider_hint_is_retained_without_raw_display():
     result = A._unresolved_diagnostics({"reason": "write_failed", "hint": "new_provider_code"}, "KODI", "history")
     assert result["hint"] == "new_provider_code"
     assert result["hint_message"] == ""
+
+
+def test_reviewed_records_leave_pending_retries(config_base):
+    from cw_platform.orchestrator._reviewed import item_signature
+    from cw_platform.review_store import ReviewedIssueStore
+
+    store = ReviewedIssueStore()
+    store.record_issues("r1", "", [{"signature": item_signature("history", "SIMKL", "default", "tmdb:3"), "title": "Movie", "reason": "unresolved"}])
+    store.review_run("r1")
+    records = [{**_record("SIMKL", "history", key, [key]), "instance": None} for key in ("tmdb:3", "tmdb:4")]
+    kept, reviewed = A._without_reviewed(records)
+    assert [rec["key"] for rec in kept] == ["tmdb:4"] and reviewed == 1

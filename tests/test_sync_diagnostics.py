@@ -92,6 +92,45 @@ def test_previous_failure_survives_store_and_can_be_retried(monkeypatch, stored)
         store.cleanup()
 
 
+def test_reviewed_previous_failure_is_shown_as_a_normal_write(config_base, monkeypatch):
+    from cw_platform.orchestrator._reviewed import item_signature
+    from cw_platform.review_store import ReviewedIssueStore
+
+    item = {"type": "movie", "title": "Movie", "ids": {"tmdb": "123"}}
+    key = canonical_key(item)
+    monkeypatch.setattr(_unresolved, "load_unresolved_map", lambda *a, **kw: {key: {"reason": "not_found"}})
+    issues = ReviewedIssueStore()
+    issues.record_issues("r1", "", [{"signature": item_signature("history", "KODI", "home", key), "title": "Movie", "reason": "unresolved"}])
+    issues.review_run("r1")
+    store = ReviewStore()
+    try:
+        InteractivePlan(rows=store.rows).filter("history", "KODI", "home", "add", [item], source="KODI")
+        row = next(iter(store.rows.values()))
+        assert row["result"] == "add" and row["selectable"]
+        assert "reason_origin" not in row and not row["reason"]
+    finally:
+        store.cleanup()
+
+
+def test_reviewed_history_viewing_is_a_normal_write_but_other_viewings_are_not(config_base, monkeypatch):
+    from cw_platform.history_events import history_event_key
+    from cw_platform.orchestrator._reviewed import item_signature
+    from cw_platform.review_store import ReviewedIssueStore
+
+    first = {"type": "movie", "title": "Movie", "ids": {"tmdb": "123"}, "watched_at": "2026-01-03T20:00:00Z"}
+    second = {**first, "watched_at": "2026-02-03T20:00:00Z"}
+    monkeypatch.setattr(_unresolved, "load_unresolved_map", lambda *a, **kw: {canonical_key(first): {"reason": "not_found"}})
+    ReviewedIssueStore().review_items([{"signature": item_signature("history", "KODI", "home", history_event_key(first))}])
+    store = ReviewStore()
+    try:
+        InteractivePlan(rows=store.rows).filter("history", "KODI", "home", "add", [first, second], source="KODI")
+        rows = {row["item"]["watched_at"]: row for row in store.rows.values()}
+        assert "reason_origin" not in rows[first["watched_at"]]
+        assert rows[second["watched_at"]].get("reason_origin") == "previous_attempt"
+    finally:
+        store.cleanup()
+
+
 def test_provider_evidence_survives_persistence_and_authoritative_report(config_base, monkeypatch):
     monkeypatch.setattr(_unresolved, "STATE_DIR", config_base)
     movie = {"movieid": 1, "title": "Movie", "uniqueid": {"tmdb": "123", "imdb": "tt1234567"}}

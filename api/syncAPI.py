@@ -2758,6 +2758,8 @@ def _cw_state_dir() -> Path:
 def _purge_pair_state(pair_id: str, scopes: Sequence[str] = ()) -> dict[str, Any]:
     from cw_platform.status_mapping_store import StatusStore
     StatusStore().purge(pair_id)
+    from cw_platform.review_store import ReviewedIssueStore
+    ReviewedIssueStore().purge(pair_id)
     state_dir = _cw_state_dir()
     token = str(pair_id or '').strip()
     removed: list[str] = []

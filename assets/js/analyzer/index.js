@@ -9,7 +9,6 @@ const FEATURES = ["history", "watchlist", "ratings", "progress", "collection"];
 const VIEWS = {
   missing: { title: T("analyzer.views.missing"), icon: "compare_arrows", description: T("analyzer.views.missingHint") },
   pending: { title: T("analyzer.views.pending"), icon: "pending_actions", description: T("analyzer.views.pendingHint") },
-  system: { title: T("analyzer.views.system"), icon: "monitor_heart", description: T("analyzer.views.systemHint") },
   blocked: { title: T("analyzer.views.blocked"), icon: "block", description: T("analyzer.views.blockedHint") },
   all: { title: T("analyzer.views.all"), icon: "dataset", description: T("analyzer.views.allHint") }
 };
@@ -224,7 +223,6 @@ const Analyzer = {
           <button type="button" class="an-button an-mobile-filters" id="an-mobile-filters" aria-label="${TH("analyzer.filtersSorting")}" aria-expanded="false" aria-controls="an-filter-options">${icon("filter_list")}</button>
           <div id="an-filter-options" class="an-filter-options">
           <label class="an-filter">${TH("analyzer.feature")}<select id="an-feature"><option value="">${TH("analyzer.allFeatures")}</option>${FEATURES.map(f => `<option value="${f}">${human(f)}</option>`).join("")}</select></label>
-          <label class="an-filter" id="an-severity-wrap" hidden>${TH("analyzer.severity")}<select id="an-severity"><option value="">${TH("analyzer.allSeverities")}</option><option value="error">${TH("analyzer.errors")}</option><option value="warn">${TH("analyzer.warnings")}</option><option value="info">${TH("analyzer.information")}</option></select></label>
           <label class="an-filter">${TH("analyzer.sort")}<select id="an-sort"><option value="title">${TH("analyzer.titleAz")}</option><option value="title-desc">${TH("analyzer.titleZa")}</option><option value="provider">${TH("analyzer.provider")}</option><option value="feature">${TH("analyzer.feature")}</option></select></label>
           <button type="button" class="an-button an-clear" id="an-clear" hidden>${TH("analyzer.clearFilters")}</button>
           </div>
@@ -245,12 +243,12 @@ const Analyzer = {
       }
       button.setAttribute("aria-expanded", String(button.getAttribute("aria-expanded") !== "true"));
     });
-    let analysisController, systemController, pageController, detailController, searchTimer;
-    let pairs = [], problems = [], pending = [], system = [], exclusions = [], snapshotGaps = [], guards = [];
+    let analysisController, pageController, detailController, searchTimer;
+    let pairs = [], problems = [], pending = [], exclusions = [], snapshotGaps = [], guards = [], reviewedCount = 0;
     let PROFILE_LABELS = {}, activity = {}, status = {};
-    let view = "missing", analysisState = "loading", systemState = "loading";
-    let analysisError = "", systemError = "", checked = "", pageError = "";
-    let analysisStarted = Date.now(), systemStarted = Date.now();
+    let view = "missing", analysisState = "loading";
+    let analysisError = "", checked = "", pageError = "";
+    let analysisStarted = Date.now();
     let allTotal = null, selected = null;
     let listScroll = 0, detailIndex = 0;
     let detailLayer = null;
@@ -283,7 +281,6 @@ const Analyzer = {
       mappingController?.abort();
       mappingWorkspace?.destroy?.();
       analysisController?.abort();
-      systemController?.abort();
       pageController?.abort();
       detailController?.abort();
       clearTimeout(searchTimer);
@@ -340,24 +337,28 @@ const Analyzer = {
       return pair ? pairName(pair) : row.pair_id || "";
     };
     const filterResults = createResultFilter(providerName);
-    let groups = { missing: [], blocked: [], system: [], errors: 0, warnings: 0 };
+    let groups = { missing: [], blocked: [], findings: [], notices: [] };
     function indexResultGroups() {
-      const systemFindings = unique([...problems.filter(p => !["missing_peer", "blocked_manual", "cw_state_blackbox_active", "cw_state_unresolved_backlog"].includes(p.type)), ...system]);
+      const notice = p => String(p.type || "").startsWith("anime_mapping_");
       groups = {
         missing: [...missingIndex.values()],
         blocked: problems.filter(p => ["blocked_manual", "cw_state_blackbox_active"].includes(p.type)),
-        system: systemFindings,
-        errors: systemFindings.filter(p => severity(p) === "error").length,
-        warnings: systemFindings.filter(p => severity(p) === "warn").length
+        findings: unique(problems.filter(p => !notice(p) && !["missing_peer", "blocked_manual", "cw_state_blackbox_active", "cw_state_unresolved_backlog"].includes(p.type))),
+        notices: unique(problems.filter(notice))
       };
     }
     const sourceRows = () => view === "pending" ? pending : groups[view] || [];
-    const isDiagnostic = () => ["system", "blocked"].includes(view);
+    const isDiagnostic = () => view === "blocked";
+    const rowFor = ref => String(ref).startsWith("f") ? groups.findings[Number(String(ref).slice(1))] : currentRows[Number(ref)];
+    function findingCards() {
+      if (!["missing", "all"].includes(view) || analysisState !== "ready") return "";
+      const rows = filterResults(groups.findings, { query: $("#an-search").value, feature: $("#an-feature").value, level: "", sort: $("#an-sort").value, diagnostics: true });
+      return rows.length ? `<div class="an-findings">${rows.map(row => renderFinding(row, `f${groups.findings.indexOf(row)}`)).join("")}</div>` : "";
+    }
     function updateProgress() {
       const tasks = [];
       const elapsed = started => `${Math.floor((Date.now() - started) / 60000)}m ${Math.floor((Date.now() - started) / 1000) % 60}s`;
       if (analysisState === "loading") tasks.push(`${T("analyzer.checkingItems")} · ${elapsed(analysisStarted)}`);
-      if (systemState === "loading") tasks.push(`${T("analyzer.checkingSystem")} · ${elapsed(systemStarted)}`);
       $("#an-progress").hidden = !tasks.length;
       $("#an-progress").innerHTML = `${icon("progress_activity")}<span>${tasks.map(esc).join('<span class="an-progress-sep">/</span>')}</span>`;
       $("#an-run").disabled = !!tasks.length;
@@ -365,24 +366,20 @@ const Analyzer = {
     }
     const progressTimer = setInterval(updateProgress, 1000);
     function renderStatus() {
-      const findings = groups.system;
-      const { errors, warnings } = groups;
-      const counts = { missing: analysisState === "ready" ? missingIndex.size : null, pending: analysisState === "ready" ? pending.length : null, blocked: analysisState === "ready" ? groups.blocked.length : null, system: ["ready", "restricted"].includes(systemState) ? findings.length : null, all: allTotal };
+      const counts = { missing: analysisState === "ready" ? missingIndex.size : null, pending: analysisState === "ready" ? pending.length : null, blocked: analysisState === "ready" ? groups.blocked.length : null, all: allTotal };
       for (const [key, count] of Object.entries(counts)) {
         $(`[data-count="${key}"]`).textContent = count == null ? "—" : count.toLocaleString(I18N()?.locale);
         $(`[data-view="${key}"]`).setAttribute("aria-pressed", String(view === key));
         $(`#an-mobile-view option[value="${key}"]`).textContent = `${VIEWS[key].title}${count == null ? "" : ` (${count.toLocaleString(I18N()?.locale)})`}`;
       }
       $("#an-mobile-view").value = view;
-      $('[data-view="system"]').classList.toggle("has-errors", errors > 0 || systemState === "error");
       const alerts = [];
+      if (analysisState === "ready") alerts.push(...groups.notices.map(row => `<div class="an-notice an-warning" role="status">${icon("warning")}<div><strong>${TH("analyzer.animeMappingOff")}</strong><p>${esc(row.message || human(row.type))}</p></div></div>`));
       const gaps = groupSnapshotGaps(snapshotGaps);
       if (analysisState === "ready" && gaps.length) alerts.push(`<div class="an-notice" role="status">${icon("info")}<div><strong>${TH("analyzer.gapsTitle")}</strong><p>${TH("analyzer.gapsHint")}</p>${gaps.slice(0, 5).map(row => `<p class="an-route-note">${routeHTML(row)}<span>${gapNote(row)}</span></p>`).join("")}${gaps.length > 5 ? `<p>${TH("analyzer.moreGaps", {count: gaps.length - 5})}</p>` : ""}</div></div>`);
       const SG = window.CW?.SyncGuards;
       if (analysisState === "ready" && guards.length && SG) alerts.push(`<div class="an-notice an-warning" role="status">${icon("gpp_maybe")}<div><strong>${TH("analyzer.guardsTitle", {count: guards.length})}</strong><p>${TH("analyzer.guardsHint")}</p>${guards.map(g => `<p class="an-route-note"><span>${esc(rowPairName(g))}</span><span>${esc(SG.text(g))}${SG.setting(g) ? ` ${esc(SG.setting(g))}` : ""}</span></p>`).join("")}</div><button type="button" class="an-button" data-guard-events>${TH("sync.guards.openEvents")}</button></div>`);
       if (analysisState === "error") alerts.push(`<div class="an-notice an-error" role="alert">${icon("error")}<div><strong>${TH("analyzer.analysisFailed")}</strong><p>${esc(analysisError)}</p></div><button type="button" class="an-button" data-retry="analysis">${TH("analyzer.retry")}</button></div>`);
-      if (systemState === "error") alerts.push(`<div class="an-notice an-error" role="alert">${icon("error")}<div><strong>${TH("analyzer.systemFailed")}</strong><p>${esc(systemError)} ${TH("analyzer.resultUnknown")}</p></div><button type="button" class="an-button" data-retry="system">${TH("analyzer.retry")}</button></div>`);
-      if (errors || warnings) alerts.push(`<div class="an-notice ${errors ? "an-error" : "an-warning"}">${icon(errors ? "error" : "warning")}<div><strong>${TH(errors ? "analyzer.failuresAttention" : "analyzer.warningsAttention", {count: errors || warnings})}</strong><p>${errors && warnings ? `${TH("analyzer.alsoWarnings", {count: warnings})} ` : ""}${TH("analyzer.reviewDiagnostics")}</p></div><button type="button" class="an-button" data-open-system>${TH("analyzer.viewFindings")}</button></div>`);
       $("#an-alerts").innerHTML = alerts.join("");
       $("#an-checked").textContent = checked ? T("analyzer.analyzedAt", {time: checked}) : "";
       updateProgress();
@@ -394,10 +391,9 @@ const Analyzer = {
     }
     function renderView() {
       $("#an-view-title").textContent = VIEWS[view].title;
-      $("#an-view-description").textContent = VIEWS[view].description;
-      $("#an-severity-wrap").hidden = view !== "system";
+      $("#an-view-description").textContent = view === "pending" && reviewedCount ? `${VIEWS[view].description} ${T("analyzer.views.reviewedHidden", {count: reviewedCount})}` : VIEWS[view].description;
       $("#an-workspace").classList.toggle("an-diagnostics", isDiagnostic());
-      $("#an-clear").hidden = !($("#an-search").value || $("#an-feature").value || $("#an-severity").value);
+      $("#an-clear").hidden = !($("#an-search").value || $("#an-feature").value);
       const excluded = exclusions.reduce((sum, row) => sum + Number(row.excluded_total || 0), 0);
       $("#an-scope-notes").hidden = !excluded;
       $("#an-scope-notes").innerHTML = `<summary>${TH("analyzer.excludedSummary", {count: excluded})}</summary>${exclusions.map(row => `<p class="an-route-note">${routeHTML(row)}<span>${esc(human(row.feature))}: ${TH("analyzer.ex.excluded", {count: Number(row.excluded_total || 0)})}${row.excluded_types ? ` · ${TH("analyzer.ex.types")}: ${esc(Object.keys(row.excluded_types).join(", "))}` : ""}${row.excluded_libraries ? ` · ${TH("analyzer.ex.libraries")}: ${esc(Object.keys(row.excluded_libraries).join(", "))}` : ""}${row.excluded_anime_only ? ` · ${TH("analyzer.ex.animeOnly")}: ${Number(row.excluded_anime_only).toLocaleString(I18N()?.locale)}` : ""}${row.excluded_dropped ? ` · ${TH("analyzer.ex.dropped")}: ${Number(row.excluded_dropped).toLocaleString(I18N()?.locale)}` : ""}${row.excluded_rewatch_reset ? ` · ${TH("analyzer.ex.rewatchReset")}: ${Number(row.excluded_rewatch_reset).toLocaleString(I18N()?.locale)}` : ""}</span></p>`).join("")}`;
@@ -430,26 +426,27 @@ const Analyzer = {
         $("#an-list").innerHTML = emptyState(T("analyzer.resultsFailed"), pageError, "error") + '<button class="an-button an-list-retry" type="button" data-retry="page">' + TH("analyzer.retryPage") + '</button>';
         return;
       }
+      const cards = findingCards();
       if (!currentRows.length) {
         let title = T("analyzer.noMatching"), message = T("analyzer.tryAnother"), symbol = "search_off";
-        if (!$("#an-search").value && !$("#an-feature").value && !$("#an-severity").value) {
-          const loading = view === "system" ? systemState === "loading" : analysisState === "loading";
-          const failed = view === "system" ? systemState === "error" : analysisState === "error";
-          title = loading ? T("analyzer.inProgress") : failed ? T("analyzer.unavailable") : ({ missing: T("analyzer.empty.missing"), pending: T("analyzer.empty.pending"), blocked: T("analyzer.empty.blocked"), system: T("analyzer.empty.system"), all: T("analyzer.empty.all") })[view];
-          message = loading ? T("analyzer.resultsAppear") : failed ? T("analyzer.retryFailed") : view === "system" && systemState === "restricted" ? T("analyzer.adminOnly") : view === "missing" ? T("analyzer.noneMissing") : T("analyzer.nothing");
+        if (!$("#an-search").value && !$("#an-feature").value) {
+          const loading = analysisState === "loading";
+          const failed = analysisState === "error";
+          title = loading ? T("analyzer.inProgress") : failed ? T("analyzer.unavailable") : ({ missing: T("analyzer.empty.missing"), pending: T("analyzer.empty.pending"), blocked: T("analyzer.empty.blocked"), all: T("analyzer.empty.all") })[view];
+          message = loading ? T("analyzer.resultsAppear") : failed ? T("analyzer.retryFailed") : view === "missing" ? T("analyzer.noneMissing") : T("analyzer.nothing");
           symbol = loading ? "progress_activity" : failed ? "error" : "check_circle";
           if (!loading && !failed && view === "missing" && snapshotGaps.length) {
             title = T("analyzer.incomplete");
             message = T("analyzer.incompleteHint");
             symbol = "info";
           }
-          if (!loading && !failed && view !== "system" && !pairs.length) {
+          if (!loading && !failed && !pairs.length) {
             title = T("analyzer.noPairs");
             message = T("analyzer.noPairsHint");
             symbol = "compare_arrows";
           }
         }
-        $("#an-list").innerHTML = emptyState(title, message, symbol);
+        $("#an-list").innerHTML = cards + emptyState(title, message, symbol);
         return;
       }
       if (isDiagnostic()) {
@@ -457,7 +454,7 @@ const Analyzer = {
         return;
       }
       const editable = ["pending", "missing"].includes(view) && window.CW?.AuthState?.read?.().permissions?.write !== false;
-      $("#an-list").innerHTML = `<div class="an-table-scroll"><table class="an-table" role="table"><thead><tr><th scope="col">${TH("analyzer.item")}</th><th scope="col">${TH("analyzer.provider")}</th><th scope="col">${TH("analyzer.feature")}</th><th scope="col">${TH("analyzer.finding")}</th>${editable ? '<th scope="col" class="an-mapping-column" aria-label="' + TH("analyzer.editMapping") + '"></th>' : ''}</tr></thead><tbody>${currentRows.map((row, index) => {
+      $("#an-list").innerHTML = `${cards}<div class="an-table-scroll"><table class="an-table" role="table"><thead><tr><th scope="col">${TH("analyzer.item")}</th><th scope="col">${TH("analyzer.provider")}</th><th scope="col">${TH("analyzer.feature")}</th><th scope="col">${TH("analyzer.finding")}</th>${editable ? '<th scope="col" class="an-mapping-column" aria-label="' + TH("analyzer.editMapping") + '"></th>' : ''}</tr></thead><tbody>${currentRows.map((row, index) => {
         const mismatch = missingIndex.get(identity(row));
         const finding = view === "pending" ? retryLabel(row) : row.type === "missing_peer" || mismatch ? watchDifferenceLabel(mismatch || row, providerName) : episodeGroupLabel(row) || (blockedIndex.has(identity(row)) ? T("analyzer.blocked") : T("analyzer.noPresenceIssue"));
         return `<tr data-row="${index}" class="${selected === row ? "is-selected" : ""}"><td><button type="button" class="an-item-button" data-row="${index}" aria-pressed="${selected === row}"><strong>${esc(label(row))}</strong><span>${esc([human(row.item_type || row.item?.type || (row.type === "missing_peer" ? "" : row.type)), row.year || row.item?.year].filter(Boolean).join(" · "))}</span></button></td><td data-label="Provider">${esc(providerName(row.provider))}${rowPairName(row) ? `<span class="an-pair-label">${esc(rowPairName(row))}</span>` : ""}</td><td data-label="Feature"><span class="an-feature-badge">${esc(human(row.feature))}</span></td><td data-label="Finding"><span class="an-result-badge ${mismatch || row.type === "missing_peer" ? "an-warn-text" : ""}">${esc(finding)}</span>${reasonLabels(row) ? `<span class="an-pair-label">${esc(reasonLabels(row))}</span>` : ""}${savedMappingText(row) ? `<span class="an-pair-label">${esc(savedMappingText(row))}</span>` : ""}</td>${editable ? `<td class="an-mapping-column">${mappingRowActions(row, index)}${row.retry_blocked && row.key ? `<button type="button" class="an-icon-button" data-release="${index}" title="${TH("analyzer.releaseRetryBlock")}" aria-label="Release retry block for ${esc(label(row))}">${icon("lock_open")}</button>` : ''}</td>` : ''}</tr>`;
@@ -469,15 +466,15 @@ const Analyzer = {
       const context = [providerName(row.provider || row.source), row.feature && human(row.feature), row.category && human(row.category)].filter(Boolean).join(" · ");
       const detail = [rowPairName(row) && `Sync pair: ${rowPairName(row)}`, row.message && row.message !== title ? row.message : "", row.item_title, row.key && `Key: ${row.key}`, row.module && `Module: ${row.module}`, row.path && `Path: ${row.path}`, row.error, row.reason, row.count != null && `Items affected: ${row.count}`, row.source && row.target && `${row.source} → ${row.target}`, row.show_delta && `Shows: ${row.show_delta.source} at source / ${row.show_delta.target} at destination`, row.show_gap && `Source-only shows: ${row.show_gap.source_only}; destination-only shows: ${row.show_gap.target_only}`, row.missing?.length && `Missing IDs: ${row.missing.join(", ")}`, row.id_name && `ID field: ${row.id_name} (${row.id_value ?? ""})`, row.watermark_key && `Watermark: ${row.watermark_key}`, row.value != null && `Value: ${row.value}`].filter(Boolean);
       const items = affectedLabels(row);
-      return `<article class="an-finding an-severity-${sev}"><div class="an-finding-icon">${icon(sev === "error" ? "error" : sev === "warn" ? "warning" : "info")}</div><div class="an-finding-content"><div class="an-finding-top"><span class="an-severity-badge">${TH(sev === "error" ? "analyzer.sev.error" : sev === "warn" ? "analyzer.sev.warning" : "analyzer.sev.info")}</span><span>${esc(context)}</span></div><h3>${esc(title)}</h3>${detail.map(value => `<p>${esc(value)}</p>`).join("")}${items.length ? `<details class="an-affected"><summary>${Number(row.count) > items.length ? TH("analyzer.affectedOf", {shown: items.length, total: Number(row.count)}) : TH("analyzer.affected", {count: items.length})}</summary><ul>${items.slice(0, 25).map(value => `<li>${esc(value)}</li>`).join("")}</ul>${items.length > 25 ? `<button type="button" class="an-button" data-more="${index}" data-shown="25">${TH("analyzer.showMore")}</button>` : ""}</details>` : ""}${row.type === "history_episode_identity_conflict" && window.CW?.AuthState?.read?.().permissions?.write !== false ? array(row.shows).map((show, at) => `<button type="button" class="an-button" data-fix-numbering="${index}" data-show="${at}">${TH("analyzer.fixMatching")}${show.title ? ` · ${esc(show.title)}` : ""}</button>`).join("") : ""}${row.type === "blocked_manual" && row.block && window.CW?.AuthState?.read?.().permissions?.write !== false ? `<button type="button" class="an-button" data-release="${index}">${icon(row.block.mapping_key ? "link_off" : "lock_open")}<span>${TH(row.block.mapping_key ? "analyzer.removeMapping" : "analyzer.releaseBlock")}</span></button>` : ""}${sev === "error" || sev === "warn" ? aiAsk(`Explain this CrossWatch system health finding: ${title}.${context ? ` ${context}.` : ""}${detail.filter(Boolean).slice(0, 4).map(value => ` ${value}.`).join("")} Why is this happening and how do I fix it?`) : ""}<span class="an-finding-code">${esc(row.type)}</span></div></article>`;
+      return `<article class="an-finding an-severity-${sev}"><div class="an-finding-icon">${icon(sev === "error" ? "error" : sev === "warn" ? "warning" : "info")}</div><div class="an-finding-content"><div class="an-finding-top"><span class="an-severity-badge">${TH(sev === "error" ? "analyzer.sev.error" : sev === "warn" ? "analyzer.sev.warning" : "analyzer.sev.info")}</span><span>${esc(context)}</span></div><h3>${esc(title)}</h3>${detail.map(value => `<p>${esc(value)}</p>`).join("")}${items.length ? `<details class="an-affected"><summary>${Number(row.count) > items.length ? TH("analyzer.affectedOf", {shown: items.length, total: Number(row.count)}) : TH("analyzer.affected", {count: items.length})}</summary><ul>${items.slice(0, 25).map(value => `<li>${esc(value)}</li>`).join("")}</ul>${items.length > 25 ? `<button type="button" class="an-button" data-more="${index}" data-shown="25">${TH("analyzer.showMore")}</button>` : ""}</details>` : ""}${row.type === "history_episode_identity_conflict" && window.CW?.AuthState?.read?.().permissions?.write !== false ? array(row.shows).map((show, at) => `<button type="button" class="an-button" data-fix-numbering="${index}" data-show="${at}">${TH("analyzer.fixMatching")}${show.title ? ` · ${esc(show.title)}` : ""}</button>`).join("") : ""}${row.type === "blocked_manual" && row.block && window.CW?.AuthState?.read?.().permissions?.write !== false ? `<button type="button" class="an-button" data-release="${index}">${icon(row.block.mapping_key ? "link_off" : "lock_open")}<span>${TH(row.block.mapping_key ? "analyzer.removeMapping" : "analyzer.releaseBlock")}</span></button>` : ""}${sev === "error" || sev === "warn" ? aiAsk(`Explain this CrossWatch Analyzer finding: ${title}.${context ? ` ${context}.` : ""}${detail.filter(Boolean).slice(0, 4).map(value => ` ${value}.`).join("")} Why is this happening and how do I fix it?`) : ""}<span class="an-finding-code">${esc(row.type)}</span></div></article>`;
     }
     function filterRows() {
       return filterResults(sourceRows(), {
         query: $("#an-search").value,
         feature: $("#an-feature").value,
-        level: view === "system" ? $("#an-severity").value : "",
+        level: "",
         sort: $("#an-sort").value,
-        diagnostics: view === "system"
+        diagnostics: false
       });
     }
     function showLocalPage(start = 0) {
@@ -536,7 +533,7 @@ const Analyzer = {
       showLocalPage();
     }
     function redrawFilters() {
-      for (const selector of ["#an-severity", "#an-feature"]) window.CW?.IconSelect?.enhance?.($(selector), $(selector).__cwIconSelectCfg || { className: "cw-plain-select" });
+      window.CW?.IconSelect?.enhance?.($("#an-feature"), $("#an-feature").__cwIconSelectCfg || { className: "cw-plain-select" });
     }
     function changeView(next) {
       if (!VIEWS[next]) return;
@@ -544,7 +541,6 @@ const Analyzer = {
       detailController?.abort();
       view = next;
       selected = null;
-      $("#an-severity").value = "";
       $("#an-search").value = "";
       $("#an-feature").value = "";
       redrawFilters();
@@ -608,7 +604,7 @@ const Analyzer = {
       total = 0;
       pageLoading = false;
       pageError = "";
-      if (view === "system") refreshResults(); else renderList();
+      renderList();
       try {
         if (!pairs.length) {
           analysisState = "ready";
@@ -624,6 +620,7 @@ const Analyzer = {
         if (controller.signal.aborted || lifetime.signal.aborted) return;
         problems = array(meta.problems);
         pending = array(meta.attention?.rows).filter(row => row.unresolved).map(row => ({ ...row.item, ...row, key: row.key || array(row.keys)[0] }));
+        reviewedCount = Number(meta.attention?.counts?.reviewed || 0);
         exclusions = array(meta.pair_exclusions);
         snapshotGaps = array(meta.snapshot_gaps);
         guards = array(meta.guards);
@@ -643,30 +640,6 @@ const Analyzer = {
       } finally {
         if (!controller.signal.aborted && !lifetime.signal.aborted) renderStatus();
       }
-    }
-    async function analyzeSystem(refresh = false) {
-      systemController?.abort();
-      const controller = systemController = new AbortController();
-      systemState = "loading";
-      systemStarted = Date.now();
-      systemError = "";
-      system = [];
-      indexResultGroups();
-      renderStatus();
-      if (view === "system") refreshResults();
-      try {
-        const data = await requestJSON(`/api/analyzer/system${refresh ? "?refresh=true" : ""}`, controller.signal);
-        if (controller.signal.aborted || lifetime.signal.aborted) return;
-        system = array(data.problems);
-        systemState = data.available === false ? "restricted" : "ready";
-      } catch (error) {
-        if (controller.signal.aborted || lifetime.signal.aborted) return;
-        systemState = "error";
-        systemError = error.message;
-      }
-      indexResultGroups();
-      renderStatus();
-      if (view === "system") refreshResults();
     }
     async function fixNumbering(row, at, button) {
       const show = array(row?.shows)[at];
@@ -818,11 +791,10 @@ const Analyzer = {
       if (!button) return;
       if (button.hasAttribute("data-edit-mapping")) editMapping(currentRows[Number(button.dataset.editMapping)], button);
       else if (button.hasAttribute("data-release-saved")) releaseRow(savedRow, button);
-      else if (button.hasAttribute("data-release")) releaseRow(currentRows[Number(button.dataset.release)], button);
+      else if (button.hasAttribute("data-release")) releaseRow(rowFor(button.dataset.release), button);
       else if (button.hasAttribute("data-remove-mapping")) removeMapping(currentRows[Number(button.dataset.removeMapping)], button);
-      else if (button.hasAttribute("data-fix-numbering")) fixNumbering(currentRows[Number(button.dataset.fixNumbering)], Number(button.dataset.show), button);
+      else if (button.hasAttribute("data-fix-numbering")) fixNumbering(rowFor(button.dataset.fixNumbering), Number(button.dataset.show), button);
       else if (button.dataset.view) changeView(button.dataset.view);
-      else if (button.hasAttribute("data-open-system")) changeView("system");
       else if (button.hasAttribute("data-guard-events")) window.openEvents?.({ domain: "sync", mode: "raw", eventType: "guard_triggered", visibility: "all" });
       else if (button.dataset.row != null) {
         listScroll = window.scrollY;
@@ -838,10 +810,9 @@ const Analyzer = {
       } else if (button.dataset.page != null) {
         const start = Number(button.dataset.page);
         if (view === "all") loadPage(start); else showLocalPage(start);
-      } else if (button.dataset.retry === "system") analyzeSystem(true);
-      else if (button.dataset.retry === "analysis") pairs.length ? analyzeItems() : loadScope();
+      } else if (button.dataset.retry === "analysis") pairs.length ? analyzeItems() : loadScope();
       else if (button.dataset.retry === "page") loadPage(offset);
-      else if (button.id === "an-run") { pairs.length ? analyzeItems() : loadScope(); analyzeSystem(true); }
+      else if (button.id === "an-run") pairs.length ? analyzeItems() : loadScope();
       else if (button.id === "an-retry-detail" && selected) showDetail(selected);
       else if (button.id === "an-close-detail") {
         closeMobileDetail();
@@ -849,11 +820,10 @@ const Analyzer = {
       else if (button.id === "an-clear") {
         $("#an-search").value = "";
         $("#an-feature").value = "";
-        $("#an-severity").value = "";
         redrawFilters();
         refreshResults();
       } else if (button.dataset.more != null) {
-        const values = affectedLabels(currentRows[Number(button.dataset.more)]);
+        const values = affectedLabels(rowFor(button.dataset.more));
         const shown = Number(button.dataset.shown);
         button.previousElementSibling.insertAdjacentHTML("beforeend", values.slice(shown, shown + 50).map(value => `<li>${esc(value)}</li>`).join(""));
         button.dataset.shown = String(shown + 50);
@@ -872,7 +842,7 @@ const Analyzer = {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(refreshResults, 250);
     });
-    for (const selector of ["#an-feature", "#an-severity", "#an-sort"]) $(selector).addEventListener("change", refreshResults);
+    for (const selector of ["#an-feature", "#an-sort"]) $(selector).addEventListener("change", refreshResults);
     $("#an-page-size").addEventListener("change", () => { pageSize = Number($("#an-page-size").value); refreshResults(); });
     $("#an-pagination").addEventListener("change", event => {
       if (event.target.id !== "an-page-number") return;
@@ -880,7 +850,7 @@ const Analyzer = {
       if (view === "all") loadPage((page - 1) * pageSize); else showLocalPage((page - 1) * pageSize);
     });
     renderList();
-    await Promise.all([loadScope(), analyzeSystem()]);
+    await loadScope();
   },
   unmount() {
     mountGeneration += 1;
