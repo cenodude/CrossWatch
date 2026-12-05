@@ -13,11 +13,13 @@ const pending = [];
 let ready = true;
 let mode;
 const fetched = [];
-globalThis.window = {setTimeout, clearTimeout, __cwI18n: englishI18n()};
+let jobs = 0;
+globalThis.window = {setTimeout: (fn, ms) => setTimeout(fn, ms >= 60000 ? ms : 0), clearTimeout, __cwI18n: englishI18n()};
 globalThis.document = {getElementById: () => ({}), querySelector: () => null};
 globalThis.fetch = async url => {
   fetched.push(String(url));
   if (String(url).endsWith('/settings')) return {ok: true, json: async () => ({ok: true, ready, model: 'test-model', ...(mode ? {mode} : {})})};
+  if (String(url).endsWith('/jobs')) return {ok: true, json: async () => ({ok: true, job_id: `job-${++jobs}`})};
   return new Promise(resolve => pending.push(body => resolve({ok: body.ok !== false, json: async () => body})));
 };
 const modal = await import('../assets/js/modals/assistant/index.js');
@@ -403,19 +405,19 @@ test('only known actions become buttons', () => {
   assert.equal(opened, 1);
 });
 
-test('run sync asks first and never starts a second run', () => {
+test('run sync asks first and never starts a second run', async () => {
   const calls = [];
   window.runSync = () => calls.push('run');
   window.showTab = () => {};
   window.syncBar = {isRunning: () => true};
   window._cwShowToast = message => calls.push(`toast:${message}`);
   window.confirm = () => { calls.push('asked'); return true; };
-  ACTIONS.run_sync.run();
+  await ACTIONS.run_sync.run();
   window.syncBar = {isRunning: () => false};
   window.confirm = () => { calls.push('asked'); return false; };
-  ACTIONS.run_sync.run();
+  await ACTIONS.run_sync.run();
   window.confirm = () => { calls.push('asked'); return true; };
-  ACTIONS.run_sync.run();
+  await ACTIONS.run_sync.run();
   assert.deepEqual(calls, ['toast:A sync is already running', 'asked', 'asked', 'run']);
 });
 

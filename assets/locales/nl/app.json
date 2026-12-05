@@ -682,7 +682,7 @@
         "intro": "Kies hoe media wordt weergegeven.",
         "mediaDetailsHint": "Kies de volledige of compacte kaart op Start en Hub.",
         "themeHint": "Opgeslagen in je account, dus het volgt je op elk apparaat.",
-        "themeDefault": "Standaard van de app"
+        "themeDefault": "Standaard"
       },
       "timezone": "Tijdzone",
       "timezoneHint": "Gebruikt voor datums en groeperen per dag/maand.",
