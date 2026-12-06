@@ -952,7 +952,12 @@
     },
     "selection": {
       "firstResults": "De eerste {{count}} resultaten geselecteerd",
-      "selectAllFailed": "Niet alle resultaten konden worden geselecteerd"
+      "copyTo": "Kopiëren naar…",
+      "selectAllResults": "Alle {{count}} selecteren",
+      "selectFirst": "Eerste {{count}} selecteren",
+      "selectAllFailed": "Niet alle resultaten konden worden geselecteerd",
+      "markReviewed": "Als beoordeeld markeren",
+      "undoReview": "Beoordeling ongedaan maken"
     },
     "shelf": {
       "lentOut": "Uitgeleend",
@@ -978,7 +983,8 @@
       "on": "Bij {{name}}",
       "notOn": "Niet bij {{name}}",
       "playedOn": "Afgespeeld op {{name}}",
-      "sentTo": "Verstuurd naar {{name}}"
+      "sentTo": "Verstuurd naar {{name}}",
+      "reviewed": "Niet bij {{name}} · beoordeeld"
     },
     "coverage": {
       "onOne": "Bij 1 dienst",
@@ -1698,6 +1704,15 @@
       "periodMore": "+{{count}} meer",
       "periodEmpty": "Niets bekeken in deze periode",
       "periodOpenMonth": "{{month}} openen"
+    },
+    "review": {
+      "mark": "Ontbreken bij {{names}} als beoordeeld markeren",
+      "unmark": "Ontbreken bij {{names}} weer melden",
+      "filter": "Beoordeeld als ontbrekend",
+      "done_one": "{{count}} titel als beoordeeld gemarkeerd",
+      "done_other": "{{count}} titels als beoordeeld gemarkeerd",
+      "undone_one": "{{count}} titel weer als ontbrekend gemeld",
+      "undone_other": "{{count}} titels weer als ontbrekend gemeld"
     }
   },
   "auth": {

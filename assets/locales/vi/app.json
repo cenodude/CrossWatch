@@ -952,7 +952,12 @@
     },
     "selection": {
       "firstResults": "Đã chọn {{count}} kết quả đầu tiên",
-      "selectAllFailed": "Không thể chọn tất cả kết quả"
+      "copyTo": "Sao chép sang…",
+      "selectAllResults": "Chọn tất cả {{count}}",
+      "selectFirst": "Chọn {{count}} mục đầu",
+      "selectAllFailed": "Không thể chọn tất cả kết quả",
+      "markReviewed": "Đánh dấu đã xem xét",
+      "undoReview": "Hoàn tác xem xét"
     },
     "shelf": {
       "lentOut": "Đang cho mượn",
@@ -978,7 +983,8 @@
       "on": "Có trên {{name}}",
       "notOn": "Không có trên {{name}}",
       "playedOn": "Đã phát trên {{name}}",
-      "sentTo": "Đã gửi đến {{name}}"
+      "sentTo": "Đã gửi đến {{name}}",
+      "reviewed": "Không có trên {{name}} · đã xem xét"
     },
     "coverage": {
       "onOne": "Có trên 1 dịch vụ",
@@ -1698,6 +1704,15 @@
       "periodMore": "+{{count}} nữa",
       "periodEmpty": "Không xem gì trong khoảng thời gian này",
       "periodOpenMonth": "mở {{month}}"
+    },
+    "review": {
+      "mark": "Đánh dấu thiếu trên {{names}} là đã xem xét",
+      "unmark": "Báo lại thiếu trên {{names}}",
+      "filter": "Đã xem xét là thiếu",
+      "done_one": "Đã đánh dấu {{count}} tựa là đã xem xét",
+      "done_other": "Đã đánh dấu {{count}} tựa là đã xem xét",
+      "undone_one": "Đã báo lại {{count}} tựa là đang thiếu",
+      "undone_other": "Đã báo lại {{count}} tựa là đang thiếu"
     }
   },
   "auth": {

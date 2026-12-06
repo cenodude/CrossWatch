@@ -1267,7 +1267,7 @@ html[data-cw-theme="flat-light"] .cw-shelfv-base::after{background:linear-gradie
 #cw-auth-connection-overlay .cw-connection-locked-note{border:1px solid var(--cw-theme-border);border-radius:14px;background:var(--cw-theme-surface-raised);color:var(--cw-theme-muted)}
 button[data-ia-chip],button.cw-mm-provider[data-mm-episode]{font-family:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
 button[data-ia-chip]:hover,button[data-ia-chip].is-ia-open{border-color:var(--cw-theme-accent)}
-button[data-ia-chip].is-missing:hover img,button.cw-mm-provider[data-mm-episode].is-missing:hover img,button[data-ia-chip].is-missing:hover>span,button[data-ia-chip].is-missing.is-ia-open img{opacity:.85;filter:none}
+button[data-ia-chip]:is(.is-missing,.is-acknowledged):hover img,button.cw-mm-provider[data-mm-episode].is-missing:hover img,button[data-ia-chip]:is(.is-missing,.is-acknowledged):hover>span,button[data-ia-chip]:is(.is-missing,.is-acknowledged).is-ia-open img{opacity:.85;filter:none}
 button[data-ia-chip]:focus-visible,button.cw-mm-provider[data-mm-episode]:focus-visible{outline:2px solid var(--cw-theme-accent);outline-offset:2px}
 button.cw-mm-provider[data-ia-chip]:hover,button.cw-mm-provider[data-mm-episode]:hover,button.cw-mm-provider[data-ia-chip].is-ia-open{box-shadow:inset 0 0 0 1px var(--cw-theme-accent)}
 

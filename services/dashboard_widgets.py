@@ -1257,6 +1257,7 @@ def _latest_history_state_rows(
     *,
     user_filter: Mapping[str, Any] | None = None,
     window: int | None = None,
+    raw_keys: bool = False,
 ) -> list[dict[str, Any]]:
     rows: dict[str, dict[str, Any]] = {}
     entries: list[tuple[int, int, str, dict[str, Any], dict[str, str]]] = []
@@ -1278,11 +1279,15 @@ def _latest_history_state_rows(
         row = _history_state_row(raw_key, item, [ref])
         if not row:
             continue
+        if raw_keys:
+            row["_raw_keys"] = [str(raw_key)]
         key = str(row["key"])
         prev = rows.get(key)
         if not prev:
             rows[key] = row
             continue
+        if raw_keys:
+            prev["_raw_keys"] = row["_raw_keys"] = _union_raw_keys(prev, row)
         prev_sources = prev.setdefault("sources", [])
         for src in row.get("sources") or []:
             if src not in prev_sources:
@@ -1308,6 +1313,7 @@ def _latest_history_tracker_rows(
     *,
     user_filter: Mapping[str, Any] | None = None,
     window: int | None = None,
+    raw_keys: bool = False,
 ) -> list[dict[str, Any]]:
     entries: list[tuple[int, int, str, dict[str, Any], list[dict[str, str]]]] = []
     for ordinal, (raw_key, raw_item) in enumerate((items or {}).items()):
@@ -1326,11 +1332,18 @@ def _latest_history_tracker_rows(
         row = _history_state_row(raw_key, item, sources)
         if not row:
             continue
+        if raw_keys:
+            prev = rows.get(str(row["key"]))
+            row["_raw_keys"] = _union_raw_keys(prev, {"_raw_keys": [str(raw_key)]}) if prev else [str(raw_key)]
         rows[str(row["key"])] = row
     return sorted(rows.values(), key=lambda x: int(x.get("sort_epoch") or 0), reverse=True)
 
 
 _HISTORY_TRUSTED_ALIAS_PREFIXES = ("history|id|", "history|xalias|")
+
+
+def _union_raw_keys(*rows: Mapping[str, Any] | None) -> list[str]:
+    return list(dict.fromkeys(key for row in rows if row for key in row.get("_raw_keys") or []))
 
 
 def _history_identity_ids(row: Mapping[str, Any]) -> dict[str, str]:
@@ -1382,6 +1395,8 @@ def _merge_history_rows(
                 rows[match_key] = row
             else:
                 rows[match_key] = _merge_media_row(prev, row, sort_key="sort_epoch")
+                if prev.get("_raw_keys") or row.get("_raw_keys"):
+                    rows[match_key]["_raw_keys"] = _union_raw_keys(prev, row)
             epoch = int(row.get("sort_epoch") or row.get("watched_at") or 0)
             if epoch > 0:
                 epochs.setdefault(match_key, []).append(epoch)

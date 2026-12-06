@@ -354,7 +354,9 @@ def _profile_bulk_bar(bar_id: str, scope: str) -> str:
         f'      <button class="cw-selection-button" type="button" data-{scope}-select="none"><span class="material-symbols-rounded" aria-hidden="true">close</span>[[t:common.actions.clear]]</button>\n'
         '      <span class="cw-selection-actions">\n'
         '        <button class="cw-selection-button" type="button" data-hub-bulk-status hidden aria-haspopup="menu"><span class="material-symbols-rounded" aria-hidden="true">flag</span>[[t:tracker.selection.setStatus]]</button>\n'
-        f'        <button class="cw-selection-button is-danger" type="button" data-{scope}-remove><span class="material-symbols-rounded" aria-hidden="true">delete</span>[[t:common.actions.remove]]</button>\n'
+        f'        <button class="cw-selection-button" type="button" data-{scope}-copy hidden><span class="material-symbols-rounded" aria-hidden="true">content_copy</span>[[t:profile.selection.copyTo]]</button>\n'
+        + ('        <button class="cw-selection-button" type="button" data-timeline-review hidden><span class="material-symbols-rounded" aria-hidden="true">notifications_off</span><span data-review-label>[[t:profile.selection.markReviewed]]</span></button>\n' if scope == "timeline" else "")
+        + f'        <button class="cw-selection-button is-danger" type="button" data-{scope}-remove><span class="material-symbols-rounded" aria-hidden="true">delete</span>[[t:common.actions.remove]]</button>\n'
         '      </span>\n'
         '    </div>\n'
     )
@@ -2780,7 +2782,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
             ("synced", "profile.history.sourceSynced"),
             ("scrobble", "profile.history.sourceScrobbles"),
         ),
-        coverage=(("all", "profile.records.coverageAny"), ("partial", "profile.records.coveragePartial"), ("full", "profile.records.coverageFull")),
+        coverage=(("all", "profile.records.coverageAny"), ("partial", "profile.records.coveragePartial"), ("full", "profile.records.coverageFull"), ("acknowledged", "profile.review.filter")),
         bulk=True,
     )
     ratings_panel = _profile_timeline_panel(
@@ -2788,7 +2790,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
         title="profile.ratings.title",
         search="profile.ratings.search",
         sources=(("ratings", "profile.ratings.title"),),
-        coverage=(("all", "profile.records.coverageAny"), ("partial", "profile.records.coveragePartial"), ("full", "profile.records.coverageFull"), ("mismatch", "profile.records.coverageMismatch")),
+        coverage=(("all", "profile.records.coverageAny"), ("partial", "profile.records.coveragePartial"), ("full", "profile.records.coverageFull"), ("mismatch", "profile.records.coverageMismatch"), ("acknowledged", "profile.review.filter")),
         scores=True,
         bulk=True,
     )
@@ -2802,7 +2804,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
         title="common.media.watchlist",
         search="profile.watchlist.search",
         sources=(("watchlist", "common.media.watchlist"),),
-        coverage=(("all", "profile.records.coverageAny"), ("partial", "profile.records.coveragePartial"), ("full", "profile.records.coverageFull")),
+        coverage=(("all", "profile.records.coverageAny"), ("partial", "profile.records.coveragePartial"), ("full", "profile.records.coverageFull"), ("acknowledged", "profile.review.filter")),
         bulk=True,
         timeline=False,
     ) if watchlist_allowed else ""

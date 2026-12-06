@@ -367,6 +367,129 @@ test("hub rows removal opens on the accounts and checks the given accounts live"
   assert.deepEqual(sent[0].live_check, live);
 });
 
+const hubCopy = async ({ missing = "", rows = null, check = null, send = null } = {}) => {
+  const checks = [];
+  const sent = [];
+  const extra = (url, opts) => {
+    if (url.includes("/api/editor/send/providers")) return { providers: [account("TRAKT"), account("SIMKL"), account("MDBLIST"), account("PLEX")] };
+    if (url.endsWith("/api/editor/send/missing")) {
+      const body = JSON.parse(opts.body);
+      checks.push(body);
+      const target = body.providers[0];
+      return check ? check(target, body) : { ok: true, results: [{ ...target, ok: true, missing: body.items.map((_, index) => index), present: 0 }] };
+    }
+    if (url.endsWith("/api/editor/send")) {
+      const body = JSON.parse(opts.body);
+      sent.push(body);
+      if (send) return send(body, sent.length);
+      return { ok: true, results: [{ ...body.providers[0], ok: true, result: { confirmed: body.items.length } }] };
+    }
+    return null;
+  };
+  let pageRef = null;
+  const titles = rows || [{ title: "Glass Orchard", held: ["TRAKT", "MDBLIST"] }, { title: "Harbor Lights", held: ["MDBLIST"] }];
+  const ctx = rowsCtx({ state: { kind: "history" }, operation: "add", source: "hub", onlyMissing: true, dates: true,
+    preselect: missing ? [missing] : null,
+    missingCount: (row) => (row.provider === "PLEX" ? null : titles.filter((item) => !item.held.includes(row.provider)).length),
+    selectedRowsForSend: (op = "add") => (op === "add" ? titles : []),
+    rowToSendItem: (row) => ({ type: "movie", title: row.title, watched_at: "2026-03-11T20:00:00Z" }),
+    fetchJSON: async (url, opts) => {
+      while (!pageRef) await new Promise((resolve) => setTimeout(resolve, 0));
+      return (await pageRef.fetch(url, opts)).json();
+    } });
+  const mounted = await mountQuickAdd({ mode: "rows", rowsCtx: ctx }, [], { extra });
+  pageRef = mounted.page;
+  await settle();
+  return { r: mounted.root, checks, sent, saved: mounted.saved };
+};
+
+test("hub copy ticks only known accounts where titles are missing", async () => {
+  const { r, saved } = await hubCopy();
+  assert.equal(step(r), "where");
+  assert.match(r.innerHTML, /Copy to accounts/);
+  assert.match(r.innerHTML, /From the Hub/);
+  assert.match(r.innerHTML, /data-rx-ref="TRAKT:default" role="switch" aria-checked="true"/);
+  assert.match(r.innerHTML, /data-rx-ref="SIMKL:default" role="switch" aria-checked="true"/);
+  assert.match(r.innerHTML, /data-rx-ref="MDBLIST:default" role="switch" aria-checked="false" disabled/);
+  assert.match(r.innerHTML, /data-rx-ref="PLEX:default" role="switch" aria-checked="false">/);
+  assert.match(r.innerHTML, /2 missing here/);
+  assert.match(r.innerHTML, /Nothing missing here/);
+  assert.match(r.innerHTML, /data-rx-when="same" role="radio" aria-checked="true"/);
+  next(r);
+  assert.match(r.innerHTML, /Copies up to 1 missing title/);
+  assert.match(r.innerHTML, /Copies up to 2 missing titles/);
+  assert.match(r.innerHTML, /checked live first/);
+  assert.deepEqual(Object.keys(saved), []);
+});
+
+test("hub copy checks each account once and only sends what is missing there", async () => {
+  const { r, checks, sent } = await hubCopy({ check: (target, body) => ({ ok: true, results: [{ ...target, ok: true, missing: target.provider === "TRAKT" ? [1] : [0, 1], present: target.provider === "TRAKT" ? 1 : 0 }] }) });
+  next(r);
+  tap(r, "data-role", "send");
+  await settle(20);
+  assert.deepEqual(checks.map((body) => body.providers), [[{ provider: "TRAKT", instance: "default" }], [{ provider: "SIMKL", instance: "default" }]]);
+  assert.equal(checks[0].items.length, 2);
+  assert.deepEqual(sent.map((body) => [body.providers[0].provider, body.items.map((item) => item.title)]), [["TRAKT", ["Harbor Lights"]], ["SIMKL", ["Glass Orchard", "Harbor Lights"]]]);
+  assert.ok(sent.every((body) => body.operation === "add" && !("only_missing" in body)));
+  assert.deepEqual(sent[0].items[0].watched_at, "2026-03-11T20:00:00Z");
+  assert.match(r.innerHTML, /1 already there \(checked just now\)/);
+});
+
+test("hub copy skips one failed batch, carries on and never resends it", async () => {
+  const rows = Array.from({ length: 350 }, (_, index) => ({ title: `Title ${index}`, held: [] }));
+  const { r, sent } = await hubCopy({ missing: "SIMKL:default", rows, send: (body, count) => {
+    if (count === 2) throw new Error("gateway timeout");
+    return { ok: true, results: [{ ...body.providers[0], ok: true, result: { confirmed: body.items.length } }] };
+  } });
+  next(r);
+  tap(r, "data-role", "send");
+  await settle(40);
+  assert.deepEqual(sent.map((body) => [body.items.length, body.items[0].title]), [[100, "Title 0"], [100, "Title 100"], [100, "Title 200"], [50, "Title 300"]]);
+  assert.match(r.innerHTML, /250 sent/);
+  assert.match(r.innerHTML, /100 not confirmed\. Run the copy again to check them\./);
+  assert.doesNotMatch(r.innerHTML, /Stopped after/);
+});
+
+test("hub copy stops an account after two failed batches in a row", async () => {
+  const rows = Array.from({ length: 450 }, (_, index) => ({ title: `Title ${index}`, held: [] }));
+  const { r, sent } = await hubCopy({ missing: "SIMKL:default", rows, send: (body, count) => {
+    if (count === 2) return { ok: false, results: [{ ...body.providers[0], ok: false, error: "send_failed" }] };
+    if (count === 3) throw new Error("gateway timeout");
+    return { ok: true, results: [{ ...body.providers[0], ok: true, result: { confirmed: body.items.length } }] };
+  } });
+  next(r);
+  tap(r, "data-role", "send");
+  await settle(40);
+  assert.deepEqual(sent.map((body) => body.items[0].title), ["Title 0", "Title 100", "Title 200"]);
+  assert.match(r.innerHTML, /100 sent/);
+  assert.match(r.innerHTML, /200 not confirmed/);
+  assert.match(r.innerHTML, /Stopped after two failed batches in a row\. 150 not sent\./);
+});
+
+test("hub copy from a Missing on filter ticks only that account and can use one picked date", async () => {
+  const { r, sent } = await hubCopy({ missing: "SIMKL:default" });
+  assert.match(r.innerHTML, /data-rx-ref="SIMKL:default" role="switch" aria-checked="true"/);
+  assert.match(r.innerHTML, /data-rx-ref="TRAKT:default" role="switch" aria-checked="false"/);
+  tap(r, "data-rx-when", "custom");
+  next(r);
+  assert.equal(step(r), "where");
+  r.change({ target: { matches: (selector) => selector === '[data-role="rx-date"]', value: "2026-02-01" } });
+  next(r);
+  tap(r, "data-role", "send");
+  await settle(20);
+  assert.deepEqual(sent[0].items.map((item) => item.watched_at), ["2026-02-01T12:00:00Z", "2026-02-01T12:00:00Z"]);
+});
+
+test("hub copy never sends to an account whose live check failed", async () => {
+  const { r, sent } = await hubCopy({ missing: "SIMKL:default", check: (target) => ({ ok: false, results: [{ ...target, ok: false, error: "live_check_failed" }] }) });
+  next(r);
+  tap(r, "data-role", "send");
+  await settle(20);
+  assert.equal(sent.length, 0);
+  assert.doesNotMatch(r.innerHTML, /0 sent/);
+  assert.match(r.innerHTML, /could not be checked just now, so nothing was sent/);
+});
+
 test("Quick add does not report success for a rejected provider rating", async () => {
   const code = source.slice(source.indexOf("const fjson ="), source.indexOf("const loadActionMemory"));
   const request = vm.runInNewContext(code + "fjson", { fetch: async () => ({ ok: true, json: async () => ({ ok: false, results: [{ provider: "SIMKL", rating: { ok: false, error: "unsupported_rating" } }] }) }) });

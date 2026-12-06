@@ -491,6 +491,18 @@ def _current_records(ops, config, provider, instance, feature, wanted, *, same_a
     return current, full
 
 
+def present_on_account(cfg, feature, provider, instance, items):
+    ops = load_sync_ops(provider)
+    if not ops:
+        raise RuntimeError("Provider unavailable")
+    view = build_provider_config_view(cfg, provider, instance)
+    if feature == "history":
+        view = config_with_history_rewatches(view, False)
+    wanted = [(str(item.get("key") or ""), item) for item in items]
+    current, _ = _current_records(ops, view, provider, instance, feature, wanted, same_account=False)
+    return [bool(current.matches(key, item, same_account=False)) for key, item in wanted]
+
+
 def _read_remaining(ops, config, provider, instance, feature, rows, scope):
     left = _title_index(ops, config, provider, instance, feature, rows, fresh=True) if scope == "title" else None
     if left is not None:

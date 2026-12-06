@@ -1673,6 +1673,9 @@ def api_editor_history_notes(
     return {"ok": True, "provider": prov, "instance": inst, "keeps_one_play": keeps_one_play}
 
 
+SEND_MISSING_MAX = 1000
+
+
 def _normalize_send_item(raw: Any, feature: str, *, operation: str = "add") -> dict[str, Any] | None:
     if not isinstance(raw, Mapping):
         return None
@@ -1916,6 +1919,45 @@ def remember_sent_items(
         clear_unresolved_all_scopes(provider, feature, confirmed_keys)
     except Exception:
         pass
+
+
+@router.post("/send/missing")
+def api_editor_send_missing(payload: dict[str, Any] = Body(...), request: Request = cast(Request, None)) -> dict[str, Any]:
+    from services.editor_removal import present_on_account
+
+    feature = _normalize_kind(str(payload.get("kind") or "watchlist"))
+    raw_items = payload.get("items")
+    if not isinstance(raw_items, list) or not raw_items:
+        raise HTTPException(status_code=400, detail="No items selected")
+    if len(raw_items) > SEND_MISSING_MAX:
+        raise HTTPException(status_code=400, detail=f"Check at most {SEND_MISSING_MAX} items at once")
+    selected_targets = payload.get("providers") or []
+    if not isinstance(selected_targets, list) or not selected_targets:
+        raise HTTPException(status_code=400, detail="No target providers selected")
+    indexed = [(index, item) for index, item in ((index, _normalize_send_item(raw, feature)) for index, raw in enumerate(raw_items)) if item is not None]
+    cfg = load_config() or {}
+    allowed = {
+        (str(it.get("provider") or "").upper(), normalize_instance_id(it.get("instance") or "default"))
+        for it in _filter_targets_for_request(cfg, request, _editor_send_targets(cfg, feature))
+    }
+    results: list[dict[str, Any]] = []
+    for target_raw in selected_targets:
+        if not isinstance(target_raw, Mapping):
+            continue
+        provider = str(target_raw.get("provider") or "").strip().upper()
+        instance = normalize_instance_id(target_raw.get("instance") or "default")
+        if (provider, instance) not in allowed:
+            results.append({"provider": provider, "instance": instance, "ok": False, "error": "provider_not_allowed"})
+            continue
+        try:
+            flags = present_on_account(cfg, feature, provider, instance, [item for _, item in indexed])
+        except Exception:
+            _emit_editor_operation("live_check_failed", dst=provider, instance=instance, feature=feature, count=len(indexed))
+            results.append({"provider": provider, "instance": instance, "ok": False, "error": "live_check_failed"})
+            continue
+        missing = [index for (index, _), found in zip(indexed, flags) if not found]
+        results.append({"provider": provider, "instance": instance, "ok": True, "missing": missing, "present": len(indexed) - len(missing)})
+    return {"ok": bool(results) and all(row["ok"] for row in results), "kind": feature, "checked": len(indexed), "results": results}
 
 
 @router.post("/send")

@@ -475,3 +475,12 @@ test("removing from Quick add can be undone for watchlist and ratings, never for
   const history = await undo("history");
   assert.deepEqual([history.offered, history.sent], [false, []]);
 });
+
+test("the account menu leaves the account name out of the copy line", async () => {
+  const { actions, created } = load([{ providers: [paired] }, { providers: [paired] }]);
+  const item = { type: "movie", title: "Michael", ids: { tmdb: "1" } };
+  await actions.openMenu({ anchor: anchor(), feature: "history", item, epoch: 1700000000, focus: paired, refs: { present: [], missing: [paired] } });
+  const html = created.map((node) => node.innerHTML || "").join("");
+  assert.match(html, /<span>Copy the watch of Nov 14, 2023<\/span>/);
+  assert.doesNotMatch(html, / to TRAKT/);
+});

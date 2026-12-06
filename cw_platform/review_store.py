@@ -65,6 +65,13 @@ class ReviewedIssueStore:
                 return set()
         return found
 
+    def reviewed_signatures(self) -> set[str]:
+        conn = self._read()
+        if conn is None:
+            return set()
+        with closing(conn):
+            return {row[0] for row in conn.execute("SELECT signature FROM reviewed")}
+
     def reviewed_in(self, scope: str) -> set[str]:
         conn = self._read()
         if conn is None:
