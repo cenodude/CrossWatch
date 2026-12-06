@@ -11,7 +11,7 @@ const MODULES_ENDPOINT = "/api/modules/versions";
 const RELEASES_URL = "https://github.com/cenodude/CrossWatch/releases";
 const WIKI_URL = "https://wiki.crosswatch.app/";
 const COMMUNITY_URL = "https://github.com/cenodude/CrossWatch/discussions";
-const DISCORD_URL = "https://discord.gg/uA9vFUr9M";
+const DISCORD_URL = "https://discord.gg/ruEhDDMPr9";
 const SUPPORT_URL = "https://buymeacoffee.com/cenodude";
 const TTL = 60_000;
 

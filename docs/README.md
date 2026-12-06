@@ -28,7 +28,7 @@
             d="M9 18H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3M14 14h6v6h-6z"
           /></svg
       ></a>
-      <a href="https://discord.gg/c9cjzHGve">Discord</a>
+      <a href="https://discord.gg/ruEhDDMPr9">Discord</a>
     </nav>
     <div class="nav-actions">
       <button class="search-trigger" aria-label="Explore CrossWatch">
@@ -735,7 +735,7 @@
       ><a href="https://github.com/cenodude/CrossWatch">GitHub</a
       ><a href="https://github.com/cenodude/CrossWatch/releases/latest"
         >Changelog</a
-      ><a href="https://discord.gg/c9cjzHGve">Discord</a
+      ><a href="https://discord.gg/ruEhDDMPr9">Discord</a
       ><a href="https://www.reddit.com/r/CrossWatchApp/">Reddit</a>
     </div>
   </div>

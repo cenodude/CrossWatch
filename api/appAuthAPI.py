@@ -1496,7 +1496,7 @@ def _login_html(*, plex_sso_available: bool = False, oidc_available: bool = Fals
             </svg>
           </span>
         </a>
-        <a class="cw-help-link cw-discord-link" href="https://discord.gg/uA9vFUr9M" target="_blank" rel="noopener noreferrer">
+        <a class="cw-help-link cw-discord-link" href="https://discord.gg/ruEhDDMPr9" target="_blank" rel="noopener noreferrer">
           <span class="cw-help-copy">
             <span class="cw-help-kicker">{T("auth.login.community")}</span>
             <span class="cw-help-sub">{T("auth.login.communityHint")}</span>
