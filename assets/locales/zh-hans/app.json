@@ -952,7 +952,12 @@
     },
     "selection": {
       "firstResults": "已选取前 {{count}} 个结果",
-      "selectAllFailed": "无法选取所有结果"
+      "copyTo": "复制到…",
+      "selectAllResults": "全选 {{count}} 项",
+      "selectFirst": "选择前 {{count}} 项",
+      "selectAllFailed": "无法选取所有结果",
+      "markReviewed": "标记为已审阅",
+      "undoReview": "撤销审阅"
     },
     "shelf": {
       "lentOut": "已借出",
@@ -978,7 +983,8 @@
       "on": "在 {{name}} 上",
       "notOn": "不在 {{name}} 上",
       "playedOn": "在 {{name}} 上播放",
-      "sentTo": "已发送到 {{name}}"
+      "sentTo": "已发送到 {{name}}",
+      "reviewed": "不在 {{name}} · 已审阅"
     },
     "coverage": {
       "onOne": "在 1 个服务上",
@@ -1698,6 +1704,15 @@
       "periodMore": "另外 {{count}} 个",
       "periodEmpty": "此时间段内没有观看记录",
       "periodOpenMonth": "打开{{month}}"
+    },
+    "review": {
+      "mark": "将 {{names}} 上的缺失标记为已审阅",
+      "unmark": "重新提示 {{names}} 上的缺失",
+      "filter": "已审阅为缺失",
+      "done_one": "已将 {{count}} 个标题标记为已审阅",
+      "done_other": "已将 {{count}} 个标题标记为已审阅",
+      "undone_one": "已重新将 {{count}} 个标题提示为缺失",
+      "undone_other": "已重新将 {{count}} 个标题提示为缺失"
     }
   },
   "auth": {

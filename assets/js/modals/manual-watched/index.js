@@ -181,7 +181,7 @@ export default {
       mode: props?.mode === "rows" && props?.rowsCtx ? "rows" : props?.mode === "remove" ? "manage" : ["manage", "rate"].includes(props?.mode) ? props.mode : "add",
       canSearch: !props?.item?.tmdb && !(props?.mode === "rows" && props?.rowsCtx),
       step: props?.item?.tmdb && ["rate", "remove"].includes(props?.mode) ? "details" : props?.item?.tmdb || (props?.mode === "rows" && props?.rowsCtx) ? "what" : "search",
-      rx: { ctx: props?.rowsCtx || null, rows: {}, op: "", providers: [], selected: new Set(), previewId: "", emptyReason: "", loading: false, loadedFor: "", gen: 0, discover: false, error: "", result: null },
+      rx: { ctx: props?.rowsCtx || null, rows: {}, op: "", providers: [], selected: new Set(), previewId: "", emptyReason: "", loading: false, loadedFor: "", gen: 0, discover: false, error: "", result: null, when: "same", on: "" },
       picked: new Map(),
       epScores: new Map(),
       seasonScores: new Map(),
@@ -1083,8 +1083,10 @@ export default {
           rx.providers = (Array.isArray(data.providers) ? data.providers : []).filter((row) => !!row?.[cap]).filter(rxInScope).filter((row) => providerKey(row) !== rxSourceKey());
           let saved = [];
           try { saved = JSON.parse(localStorage.getItem(rxRemembered()) || "[]"); } catch {}
-          rx.selected = new Set(rx.ctx.preselect ? [rx.ctx.preselect] : Array.isArray(saved) ? saved.map(String) : []);
-          rx.selected = new Set([...rx.selected].filter((key) => rx.providers.some((row) => providerKey(row) === key)));
+          const asked = [].concat(rx.ctx.preselect || []).map(String).filter(Boolean);
+          const gaps = rx.ctx.missingCount ? rx.providers.filter((row) => Number(rx.ctx.missingCount(row)) > 0).map(providerKey) : [];
+          rx.selected = new Set(asked.length ? asked : rx.ctx.missingCount ? gaps : Array.isArray(saved) ? saved.map(String) : []);
+          rx.selected = new Set([...rx.selected].filter((key) => rx.providers.some((row) => providerKey(row) === key && !rxNothingMissing(row))));
           if (!rx.selected.size && rx.providers.length === 1) rx.selected.add(providerKey(rx.providers[0]));
           for (const row of rx.providers) if (rxRows().length && rxUnsupported(row).length === rxRows().length) rx.selected.delete(providerKey(row));
         }
@@ -1096,7 +1098,26 @@ export default {
       render();
     };
     const rxChosen = () => state.rx.providers.filter((row) => state.rx.selected.has(providerKey(row)));
-    const rxTitleBar = () => `<div class="cw-mw-top"><span class="cw-mw-opt-icon"><span class="material-symbols-rounded" aria-hidden="true">${RX_ICONS[rxKind()] || "send"}</span></span><div class="cw-mw-who"><b>${esc(T("editor.sendModal.selectedRows", {count: rxRows().length || rxRows("add").length || rxRows("remove").length, kind: rxKindLabel()}))}</b><small>${TH("library.quickAdd.flow.fromEditor")}</small></div></div>`;
+    const rxCopy = () => !!state.rx.ctx?.onlyMissing && state.rx.op === "add";
+    const rxMissing = (row) => {
+      const value = state.rx.ctx?.missingCount?.(row);
+      return value == null ? null : Number(value) || 0;
+    };
+    const rxNothingMissing = (row) => rxCopy() && rxMissing(row) === 0;
+    const rxDates = () => rxCopy() && rxKind() === "history" && !!state.rx.ctx?.dates;
+    const rxWhen = () => {
+      if (!rxDates()) return "";
+      const rx = state.rx;
+      const option = (name, label) => `<button type="button" class="${rx.when === name ? "on" : ""}" data-rx-when="${name}" role="radio" aria-checked="${rx.when === name}">${TH(label)}</button>`;
+      return `<div class="cw-mw-block"><div class="cw-mw-q-label">${TH("library.quickAdd.flow.copyWhen")}</div><div class="cw-mw-seg" role="radiogroup">${option("same", "library.actions.sameDate")}${option("today", "library.quickAdd.today")}${option("custom", "library.quickAdd.chooseDateBtn")}</div>${rx.when === "custom" ? `<input type="date" class="cw-mw-date" data-role="rx-date" max="${todayLocal()}" value="${esc(rx.on || "")}" aria-label="${TH("library.quickAdd.chooseDateBtn")}">` : ""}</div>`;
+    };
+    const rxItems = () => {
+      const items = rxRows().map(state.rx.ctx.rowToSendItem);
+      if (!rxDates() || state.rx.when === "same") return items;
+      const watched = state.rx.when === "custom" ? `${state.rx.on}T12:00:00Z` : new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+      return items.map((item) => ({ ...item, watched_at: watched }));
+    };
+    const rxTitleBar = () => `<div class="cw-mw-top"><span class="cw-mw-opt-icon"><span class="material-symbols-rounded" aria-hidden="true">${RX_ICONS[rxKind()] || "send"}</span></span><div class="cw-mw-who"><b>${esc(T("editor.sendModal.selectedRows", {count: rxRows().length || rxRows("add").length || rxRows("remove").length, kind: rxKindLabel()}))}</b><small>${TH(state.rx.ctx?.source === "hub" ? "library.quickAdd.flow.fromHub" : "library.quickAdd.flow.fromEditor")}</small></div></div>`;
     const rxWhat = () => [["add", "send", T("editor.sendModal.addTo"), T("library.quickAdd.flow.rxAddHint", {kind: rxKindLabel()}), rxRows("add").length], ["remove", "delete", T("editor.sendModal.removeFrom"), T("library.quickAdd.flow.rxRemoveHint", {kind: rxKindLabel()}), rxRows("remove").length]]
       .map(([op, icon, label, hint, count]) => `<button type="button" class="cw-mw-opt${op === "remove" ? " is-remove" : ""}${state.rx.op === op ? " on" : ""}" data-rx-op="${op}" aria-pressed="${state.rx.op === op}"${count ? "" : " disabled"}><span class="cw-mw-opt-icon"><span class="material-symbols-rounded" aria-hidden="true">${icon}</span></span><span class="cw-mw-opt-text"><b>${esc(label)}</b><small>${esc(hint)}</small></span><span class="cw-mw-opt-tick"><span class="material-symbols-rounded" aria-hidden="true">check</span></span></button>`).join("");
     const rxWhere = () => {
@@ -1109,13 +1130,15 @@ export default {
         const key = providerKey(row);
         const on = rx.selected.has(key);
         const unsupported = rxUnsupported(row).length;
-        const blocked = total && unsupported === total;
+        const missing = rxCopy() ? rxMissing(row) : null;
+        const blocked = total && unsupported === total || missing === 0;
         const instance = String(row.instance || "default");
-        const sub = [instance === "default" ? "" : row.instance_label || instance, rx.op === "remove" ? T("editor.sendModal.matched", {matched: Number(row.matched) || 0, total}) : "", unsupported ? T("editor.sendModal.ratingNote", {supported: total - unsupported, count: unsupported}) : "", rx.ctx.sendNotes?.[key] || ""].filter(Boolean).join(" · ");
+        const gap = missing == null ? "" : missing ? T("library.quickAdd.flow.missingHere", {count: missing}) : T("library.quickAdd.flow.nothingMissing");
+        const sub = [instance === "default" ? "" : row.instance_label || instance, gap, rx.op === "remove" ? T("editor.sendModal.matched", {matched: Number(row.matched) || 0, total}) : "", unsupported ? T("editor.sendModal.ratingNote", {supported: total - unsupported, count: unsupported}) : "", rx.ctx.sendNotes?.[key] || ""].filter(Boolean).join(" · ");
         return `<button type="button" class="cw-mw-acc${on ? " on" : ""}" data-rx-ref="${esc(key)}" role="switch" aria-checked="${on}"${blocked ? " disabled" : ""}><span class="cw-mw-acc-logo">${logoHtml(row.provider)}</span><span class="cw-mw-acc-text"><b>${esc(rxName(row))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span><span class="cw-mw-switch" aria-hidden="true"></span></button>`;
       }).join("");
       const plex = rxKind() === "history" && rx.op === "add" && [...rx.selected].some((key) => key.startsWith("PLEX:"));
-      return `<div class="cw-mw-box is-accounts">${rows}</div>${plex ? `<label class="cw-mw-check-line"><input type="checkbox" data-rx-discover${rx.discover ? " checked" : ""}><span><b>${TH("editor.sendModal.discover")}</b><small>${TH("editor.sendModal.discoverHelp")}</small></span></label>` : ""}`;
+      return `${rxWhen()}<div class="cw-mw-box is-accounts">${rows}</div>${plex ? `<label class="cw-mw-check-line"><input type="checkbox" data-rx-discover${rx.discover ? " checked" : ""}><span><b>${TH("editor.sendModal.discover")}</b><small>${TH("editor.sendModal.discoverHelp")}</small></span></label>` : ""}`;
     };
     const rxCheck = () => {
       const rx = state.rx;
@@ -1126,11 +1149,12 @@ export default {
         if (rx.op === "remove") lines.push({ cls: "is-remove", icon: "remove_circle", text: T("library.quickAdd.flow.rxRemoves", {count: Number(row.matched) || 0, kind: rxKindLabel()}) });
         else {
           const unsupported = rxUnsupported(row).length;
-          lines.push({ cls: "", icon: "check", text: T("library.quickAdd.flow.rxAdds", {count: total - unsupported, kind: rxKindLabel()}) });
+          if (rxCopy()) lines.push({ cls: "", icon: "check", text: T("library.quickAdd.flow.copyAdds", {count: Math.max(0, (rxMissing(row) ?? total) - unsupported)}) });
+          else lines.push({ cls: "", icon: "check", text: T("library.quickAdd.flow.rxAdds", {count: total - unsupported, kind: rxKindLabel()}) });
           if (unsupported) lines.push({ cls: "skip", icon: "remove", text: T("library.quickAdd.flow.rxSkipsScores", {count: unsupported}) });
         }
         return `<div class="cw-mw-sum"><span class="cw-mw-acc-logo">${logoHtml(row.provider)}</span><div class="cw-mw-sum-text"><b>${esc(rxName(row))}</b><ul>${lines.map((line) => `<li class="${line.cls}"><span class="material-symbols-rounded" aria-hidden="true">${line.icon}</span>${esc(line.text)}</li>`).join("")}</ul></div></div>`;
-      }).join("")}</div>`;
+      }).join("")}</div>${rxCopy() ? `<p class="cw-mw-muted">${TH("library.quickAdd.flow.copyChecks")}</p>` : ""}`;
     };
     const rxResult = (data) => {
       const removing = state.rx.op === "remove";
@@ -1138,12 +1162,15 @@ export default {
       const rows = (Array.isArray(data?.results) ? data.results : []).map((row) => {
         const result = row?.result || {};
         const lines = [
-          { ok: true, text: `${Number(result.confirmed || result.count || 0)} ${verb}` },
+          ...(["live_check_failed", "provider_not_allowed"].includes(row?.error) ? [] : [{ ok: true, text: `${Number(result.confirmed || result.count || 0)} ${verb}` }]),
+          ...(Number(result.already_present || 0) ? [{ ok: true, text: T("editor.sendModal.alreadyThere", {n: Number(result.already_present)}) }] : []),
+          ...(Number(row?.unconfirmed || 0) ? [{ ok: false, text: T("editor.sendModal.copyUnconfirmed", {n: Number(row.unconfirmed)}) }] : []),
+          ...(Number(row?.unsent || 0) ? [{ ok: false, text: T("editor.sendModal.copyStopped", {n: Number(row.unsent)}) }] : []),
           ...(Number(result.skipped || 0) ? [{ ok: false, text: T("editor.sendModal.nSkipped", {n: Number(result.skipped)}) }] : []),
           ...(Number(result.unresolved || 0) ? [{ ok: false, text: T("editor.sendModal.nUnresolved", {n: Number(result.unresolved)}) }] : []),
           ...(Number(result.errors || 0) ? [{ ok: false, text: T("editor.sendModal.nErrors", {n: Number(result.errors)}) }] : []),
           ...(removing && Number(result.still_watched || 0) ? [{ ok: false, text: T("editor.sendModal.stillWatched", {n: Number(result.still_watched)}) }] : []),
-          ...(row?.error === "unsupported_rating" ? [{ ok: false, text: T("editor.sendModal.unsupportedScores") }] : row?.error ? [{ ok: false, text: String(row.error) }] : []),
+          ...(row?.error === "unsupported_rating" ? [{ ok: false, text: T("editor.sendModal.unsupportedScores") }] : row?.error === "live_check_failed" ? [{ ok: false, text: T("editor.sendModal.liveCheckFailed") }] : row?.error === "provider_not_allowed" ? [{ ok: false, text: T("editor.sendModal.accountNotAllowed") }] : row?.error ? [{ ok: false, text: String(row.error) }] : []),
           ...(row.rejected || []).map((item) => ({ ok: false, text: `${item.title || T("editor.table.untitled")}: ${T("editor.sendModal.ratingUnsupported", {rating: String(item.rating)})}` })),
           ...(result.cloud_results || []).map((item) => ({ ok: true, text: `${item.title || item.key}: ${["dated", "present", "cached", "plex_discover_date_pending"].includes(item.outcome) ? T(`editor.sendModal.cloud.${item.outcome}`) : item.reason || item.outcome}` })),
         ];
@@ -1151,7 +1178,73 @@ export default {
       }).join("");
       return `<div class="cw-mw-box">${rows}</div>`;
     };
+    const COPY_BATCH = 100;
+    const rxCopySubmit = async () => {
+      const rx = state.rx;
+      const chosen = rxChosen();
+      if (!chosen.length || state.saving) return;
+      state.saving = true;
+      render();
+      const kind = rxKind();
+      const items = rxItems();
+      const post = (url, body) => rx.ctx.fetchJSON(rxScoped(url), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const results = [];
+      for (const row of chosen) {
+        const target = { provider: row.provider, instance: row.instance || "default" };
+        const name = rxName(row);
+        setStatus(T("library.quickAdd.flow.copyChecking", {name}));
+        let check = null;
+        try { check = (await post("/api/editor/send/missing", { kind, items, providers: [target] }))?.results?.[0] || null; } catch {}
+        if (!check?.ok) {
+          results.push({ ...target, ok: false, error: check?.error === "provider_not_allowed" ? "provider_not_allowed" : "live_check_failed" });
+          continue;
+        }
+        const todo = (Array.isArray(check.missing) ? check.missing : []).map((index) => items[index]).filter(Boolean);
+        const merged = { ...target, ok: true, unconfirmed: 0, unsent: 0, rejected: [], result: { confirmed: 0, skipped: 0, unresolved: 0, errors: 0, already_present: Number(check.present) || 0, cloud_results: [] } };
+        let failures = 0;
+        for (let at = 0; at < todo.length; at += COPY_BATCH) {
+          setStatus(T("library.quickAdd.flow.copyProgress", {name, done: at, total: todo.length}));
+          const batch = todo.slice(at, at + COPY_BATCH);
+          let part = null;
+          try {
+            const data = await post("/api/editor/send", { kind, operation: "add", providers: [target], items: batch,
+              plex_discover_fallback: kind === "history" && rx.discover === true });
+            part = (Array.isArray(data?.results) ? data.results : [])[0] || {};
+          } catch {
+            part = null;
+          }
+          if (part && part.error && !["unsupported_rating", "send_failed"].includes(part.error)) {
+            Object.assign(merged, { ok: false, error: part.error, unsent: todo.length - at });
+            break;
+          }
+          if (!part || part.error === "send_failed") {
+            failures += 1;
+            merged.ok = false;
+            merged.unconfirmed += batch.length;
+            if (failures >= 2) {
+              merged.unsent = todo.length - at - batch.length;
+              break;
+            }
+            continue;
+          }
+          failures = 0;
+          for (const field of ["confirmed", "skipped", "unresolved", "errors"]) merged.result[field] += Number(part.result?.[field] || 0);
+          merged.result.cloud_results.push(...(part.result?.cloud_results || []));
+          merged.rejected.push(...(part.rejected || []));
+          if (part.ok === false) merged.ok = false;
+        }
+        results.push(merged);
+      }
+      const data = { ok: results.length > 0 && results.every((row) => row.ok), results };
+      window.dispatchEvent(new CustomEvent("cw:editor-send-complete", { detail: data }));
+      if (data.ok) rx.ctx.clearSelection?.();
+      rx.result = data;
+      state.saving = false;
+      setStatus(T(data.ok ? "editor.sendModal.sendComplete" : "editor.sendModal.sendIssues"), data.ok ? "success" : "error");
+      await rx.ctx.loadState?.();
+    };
     const rxSubmit = async () => {
+      if (rxCopy()) return rxCopySubmit();
       const rx = state.rx;
       const targets = rxChosen().map((row) => ({ provider: row.provider, instance: row.instance || "default" }));
       if (!targets.length || state.saving) return;
@@ -1162,11 +1255,11 @@ export default {
         const data = await rx.ctx.fetchJSON(rxScoped("/api/editor/send"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ kind, operation: rx.op, providers: targets, items: rxRows().map(rx.ctx.rowToSendItem),
+          body: JSON.stringify({ kind, operation: rx.op, providers: targets, items: rx.op === "add" ? rxItems() : rxRows().map(rx.ctx.rowToSendItem),
             plex_discover_fallback: kind === "history" && rx.op === "add" && rx.discover === true,
             ...(rx.op === "remove" ? { confirmed: true, preview_id: rx.previewId, ...rxRemovalScope() } : {}) }),
         });
-        if (rx.op === "add" && !rx.ctx.preselect) {
+        if (rx.op === "add" && !rx.ctx.preselect && !rx.ctx.onlyMissing) {
           try { localStorage.setItem(rxRemembered(), JSON.stringify([...rx.selected])); } catch {}
         }
         const parts = [`${Number(data.confirmed || 0)} ${T(rx.op === "remove" ? "editor.sendModal.removed" : "editor.sendModal.sent")}`];
@@ -1213,6 +1306,7 @@ export default {
       if (rowsMode()) {
         if (step === "what") return state.rx.op ? "" : T("library.quickAdd.selectAction");
         if (state.rx.loading) return T("library.quickAdd.checking");
+        if (rxDates() && state.rx.when === "custom" && !state.rx.on) return T("library.quickAdd.chooseDate");
         return rxChosen().length ? "" : T("library.quickAdd.selectProvider");
       }
       if (state.redating) {
@@ -1653,7 +1747,7 @@ export default {
       return "";
     };
 
-    const modeTitle = () => rowsMode() ? TH(state.rx.op === "remove" ? "editor.sendModal.removeRecords" : "editor.sendModal.sendRows") : state.mode === "rate" ? TH("profile.media.rate") : direct && !managing && !state.removing ? TH(state.actions.history ? "profile.cards.addWatch" : "library.quickAdd.title") : state.mode === "manage" ? TH("library.quickAdd.flow.manageTitle") : TH("library.quickAdd.title");
+    const modeTitle = () => rowsMode() ? TH(state.rx.op === "remove" ? "editor.sendModal.removeRecords" : rxCopy() ? "library.quickAdd.flow.copyTitle" : "editor.sendModal.sendRows") : state.mode === "rate" ? TH("profile.media.rate") : direct && !managing && !state.removing ? TH(state.actions.history ? "profile.cards.addWatch" : "library.quickAdd.title") : state.mode === "manage" ? TH("library.quickAdd.flow.manageTitle") : TH("library.quickAdd.title");
     const modeSub = () => rowsMode() ? "" : state.mode === "rate" ? TH("library.quickAdd.ratingHint") : state.removing ? TH("library.quickAdd.flow.removeHint") : direct && !managing ? TH(state.actions.history ? "library.quickAdd.historyHint" : "library.quickAdd.subtitle") : state.mode === "manage" ? TH("library.quickAdd.flow.manageHint") : TH("library.quickAdd.subtitle");
     const modeIcon = () => rowsMode() ? (state.rx.op === "remove" ? "delete" : "send") : state.mode === "rate" ? "star" : state.mode === "manage" && (!direct || managing || state.removing) ? "history" : "add_circle";
 
@@ -2067,6 +2161,10 @@ export default {
         state.rx.discover = !!e.target.checked;
         return;
       }
+      if (e.target.matches('[data-role="rx-date"]')) {
+        state.rx.on = e.target.value || "";
+        return;
+      }
       if (e.target.matches("[data-quick-unlist]")) {
         state.unlist = !!e.target.checked;
         return;
@@ -2197,6 +2295,7 @@ export default {
       "[data-remove-watch]",
       "[data-rx-op]",
       "[data-rx-ref]",
+      "[data-rx-when]",
       "[data-remove-kind]",
       "[data-rm-play]",
       "[data-rm-ep]",
@@ -2278,6 +2377,12 @@ export default {
         state.rx.selected = new Set();
         state.rx.previewId = "";
         state.rx.loadedFor = "";
+        render();
+        return true;
+      }
+      const rxWhenPick = target.closest("[data-rx-when]");
+      if (rxWhenPick) {
+        state.rx.when = rxWhenPick.getAttribute("data-rx-when") || "same";
         render();
         return true;
       }

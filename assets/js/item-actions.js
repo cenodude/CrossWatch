@@ -693,7 +693,8 @@
       return out.length ? `<div class="cw-ia-list">${out.join("")}</div>` : "";
     }
 
-    function addLabel(target) {
+    function addLabel(target, here = false) {
+      if (ctx.feature === "history" && here) return when === "copy" ? T("library.actions.copyWatchHere", {date: fmtDate(ctx.epoch)}) : T("library.actions.markWatchedHere");
       if (ctx.feature === "history") return when === "copy" ? T("library.actions.copyWatch", {date: fmtDate(ctx.epoch), target}) : T("library.actions.markWatchedOn", {target});
       if (ctx.feature === "collection") return T("library.actions.addCollection", {target});
       return T("library.actions.addWatchlist", {target});
@@ -741,7 +742,7 @@
       } else {
         if (feature === "ratings") body.push(ratingStars());
         body.push(whenHtml());
-        if (feature !== "ratings") body.push(item("add-one", "add", addLabel(name), "accent", dateReady() ? "" : " disabled"));
+        if (feature !== "ratings") body.push(item("add-one", "add", addLabel(name, true), "accent", dateReady() ? "" : " disabled"));
       }
       if (unpaired) body.push(`<p class="cw-ia-note">${icon("info")}${esc(pairNote())}</p>`);
       return `${top}<div class="cw-ia-list">${body.join("")}</div>${links()}`;

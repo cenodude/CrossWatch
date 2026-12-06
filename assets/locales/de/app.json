@@ -952,7 +952,12 @@
     },
     "selection": {
       "firstResults": "Die ersten {{count}} Ergebnisse ausgewählt",
-      "selectAllFailed": "Nicht alle Ergebnisse konnten ausgewählt werden"
+      "copyTo": "Kopieren nach…",
+      "selectAllResults": "Alle {{count}} auswählen",
+      "selectFirst": "Erste {{count}} auswählen",
+      "selectAllFailed": "Nicht alle Ergebnisse konnten ausgewählt werden",
+      "markReviewed": "Als geprüft markieren",
+      "undoReview": "Prüfung aufheben"
     },
     "shelf": {
       "lentOut": "Ausgeliehen",
@@ -978,7 +983,8 @@
       "on": "Auf {{name}}",
       "notOn": "Nicht auf {{name}}",
       "playedOn": "Abgespielt auf {{name}}",
-      "sentTo": "Gesendet an {{name}}"
+      "sentTo": "Gesendet an {{name}}",
+      "reviewed": "Nicht auf {{name}} · geprüft"
     },
     "coverage": {
       "onOne": "Bei 1 Anbieter",
@@ -1698,6 +1704,15 @@
       "periodMore": "+{{count}} weitere",
       "periodEmpty": "In diesem Zeitraum nichts angesehen",
       "periodOpenMonth": "{{month}} öffnen"
+    },
+    "review": {
+      "mark": "Fehlen auf {{names}} als geprüft markieren",
+      "unmark": "Fehlen auf {{names}} wieder melden",
+      "filter": "Als fehlend geprüft",
+      "done_one": "{{count}} Titel als geprüft markiert",
+      "done_other": "{{count}} Titel als geprüft markiert",
+      "undone_one": "{{count}} Titel wieder als fehlend gemeldet",
+      "undone_other": "{{count}} Titel wieder als fehlend gemeldet"
     }
   },
   "auth": {

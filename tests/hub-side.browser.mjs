@@ -282,7 +282,7 @@ test("filters sit on one row, split when they need more room and hide empty type
     const pop = panel.locator(".cw-hub-filterpop");
     assert.equal(await pop.evaluate(node => node.classList.contains("is-split")), false, tab);
     assert.equal(await pop.getByRole("button", {name:/^Clear/}).count(), 0, tab);
-    assert.equal(await panel.locator(".cw-hub-filterfoot .cw-hub-filteractions>.cw-btn").count(), 1, tab);
+    assert.equal(await panel.locator(".cw-hub-filterfoot .cw-hub-filteractions>.cw-btn:not([hidden])").count(), 1, tab);
     assert.equal(await pop.locator(".cw-hub-records-chips strong").evaluateAll(nodes => nodes.some(node => node.textContent.trim() === "0")), false, tab);
   }
   await page.setViewportSize({width:1330, height:900});
@@ -501,9 +501,9 @@ test("every tab has the same small card menu and each choice opens Quick add on 
     return lastCall(page);
   };
   const expected = {
-    history:["View media details", "Log a rewatch", "Rate", "Add to watchlist", "Add to missing accounts", "Where does this come from?", "Fix match", "Remove watches"],
-    ratings:["View media details", "Rate", "Add watch", "Add to watchlist", "Add to missing accounts", "Fix match", "Remove rating"],
-    watchlist:["View media details", "Add watch", "Rate", "Add to missing accounts", "Where does this come from?", "Fix match", "Remove from watchlist"],
+    history:["View media details", "Log a rewatch", "Rate", "Add to watchlist", "Add to missing accounts", "Where does this come from?", "Fix match", "Mark missing on Plex as reviewed", "Remove watches"],
+    ratings:["View media details", "Rate", "Add watch", "Add to watchlist", "Add to missing accounts", "Fix match", "Mark missing on Plex as reviewed", "Remove rating"],
+    watchlist:["View media details", "Add watch", "Rate", "Add to missing accounts", "Where does this come from?", "Fix match", "Mark missing on Plex as reviewed", "Remove from watchlist"],
     collection:["View media details", "Add watch", "Rate", "Add to watchlist", "Add to my shelf", "Add to other accounts", "Where does this come from?", "Fix match", "Remove from collection"],
   };
   for (const [tab, labels] of Object.entries(expected)) {

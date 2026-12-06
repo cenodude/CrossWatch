@@ -3,16 +3,20 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude
 from __future__ import annotations
 
+import hashlib
+import json
 import threading
 import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone, tzinfo
+from functools import lru_cache
 from collections.abc import Callable, Mapping
 from typing import Any
 
 from cw_platform.anime_mapping.history_coords import NATIVE_ANIME_ID_KEYS
 from cw_platform.history_events import base_key_from_history_event, history_epoch_from_item, history_epoch_from_key, is_history_event_key
+from cw_platform.id_map import KEY_PRIORITY, _se_fragment, _show_id_from, canonical_key
 from cw_platform.profile_preferences import display_timezone
 
 from services import dashboard_widgets as dw
@@ -34,6 +38,7 @@ _SHOW_PARTS = {"episode", "season", "show"}
 _SHOW_ID_KEYS = ("tmdb", "tvdb", "imdb", "trakt", "simkl")
 _SHOW_ROW_DROP = {"id", "key", "aliases", "season", "episode", "episode_label", "watch_count", "watch_epochs", "art_type", "tmdb", "event", "poster", "cover"}
 _SCROBBLE_KINDS = {"scrobble", "history_sync"}
+COVERAGE_FEATURES = {"synced": "history", "ratings": "ratings", "watchlist": "watchlist"}
 SORTS = ("recent", "oldest", "title", "rating_high", "rating_low")
 _DATED_SORTS = {"recent", "oldest"}
 _ROW_FIELDS = (
@@ -135,8 +140,8 @@ def _watchlist_rows(items: Any) -> list[dict[str, Any]]:
 
 def _synced_rows(state: Any, tracker_items: Any, user_filter: Mapping[str, Any] | None) -> list[dict[str, Any]]:
     alias_map = dw._history_alias_representatives()
-    state_rows = dw._latest_history_state_rows(state or {}, user_filter=user_filter)
-    tracker_rows = dw._latest_history_tracker_rows(tracker_items or {}, user_filter=user_filter)
+    state_rows = dw._latest_history_state_rows(state or {}, user_filter=user_filter, raw_keys=True)
+    tracker_rows = dw._latest_history_tracker_rows(tracker_items or {}, user_filter=user_filter, raw_keys=True)
     return dw._merge_history_rows(state_rows, tracker_rows, alias_map=alias_map)
 
 
@@ -338,6 +343,8 @@ def build_history_index(
             row["_endpoints"] = _row_endpoints(raw)
             row["_mismatch"] = False
         row["_coverage_comparable"] = not (wanted == "synced" and row["_type"] in {"show", "season"})
+        if raw.get("_raw_keys"):
+            row["_raw_keys"] = raw["_raw_keys"]
         endpoints.update(row["_endpoints"])
         if wanted == "scrobble":
             minutes += dw._duration_minutes(raw)
@@ -345,6 +352,9 @@ def build_history_index(
     rows.sort(key=lambda row: row["sort_epoch"], reverse=True)
 
     ordered = sorted(endpoints)
+    for row in rows:
+        if "_raw_keys" in row and (not row["_coverage_comparable"] or len(row["_endpoints"]) >= len(ordered)):
+            del row["_raw_keys"]
     counts: dict[str, Any] = {"all": len(rows), **{typ: 0 for typ in _TYPES[wanted]}}
     provider_counts: dict[str, int] = {}
     endpoint_counts: dict[tuple[str, str], int] = {}
@@ -460,7 +470,183 @@ def _search_text(row: Mapping[str, Any]) -> str:
     return " ".join(str(part) for part in parts if part not in (None, "")).lower()
 
 
-def _public_row(row: Mapping[str, Any], source: str, endpoints: list[tuple[str, str]]) -> dict[str, Any]:
+_REVIEW_STATE: dict[str, tuple[tuple[str, int, int, bytes], str, frozenset[str]]] = {}
+
+
+def _review_file_stamp() -> tuple[str, int, int, bytes]:
+    from cw_platform.review_store import ReviewedIssueStore
+
+    path = ReviewedIssueStore().path
+    try:
+        stat = path.stat()
+        with path.open("rb") as handle:
+            counter = handle.read(28)[24:28]
+        return str(path), stat.st_mtime_ns, stat.st_size, counter
+    except OSError:
+        return str(path), 0, 0, b""
+
+
+def _revision(reviewed: frozenset[str]) -> str:
+    return hashlib.sha256(",".join(sorted(reviewed)).encode()).hexdigest() if reviewed else ""
+
+
+def reviewed_state() -> tuple[str, frozenset[str]]:
+    from cw_platform.review_store import ReviewedIssueStore
+
+    stamp = _review_file_stamp()
+    cached = _REVIEW_STATE.get("state")
+    if cached and cached[0] == stamp:
+        return cached[1], cached[2]
+    try:
+        reviewed = frozenset(ReviewedIssueStore().reviewed_signatures()) if stamp[1] else frozenset()
+    except Exception:
+        return (cached[1], cached[2]) if cached else ("", frozenset())
+    revision = _revision(reviewed)
+    _REVIEW_STATE["state"] = (stamp, revision, reviewed)
+    return revision, reviewed
+
+
+def review_revision() -> str:
+    return reviewed_state()[0]
+
+
+def _scalar_ids(value: Any) -> dict[str, str]:
+    if not isinstance(value, Mapping):
+        return {}
+    return {key: str(value[key]) for key in KEY_PRIORITY if value.get(key) not in (None, "", 0, False) and not isinstance(value[key], (Mapping, list))}
+
+
+def _key_epoch(key: str) -> int:
+    return history_epoch_from_key(key) or dw._history_key_epoch(key) or 0
+
+
+@lru_cache(maxsize=65536)
+def _show_token(key: str, value: str) -> str:
+    return _show_id_from({"show_ids": {key: value}}) or ""
+
+
+def review_keys(row: Mapping[str, Any], feature: str, *, latest: bool = False) -> set[str]:
+    typ = _row_type(row)
+    raw_ids = row.get("ids")
+    ids: Mapping[str, Any] = raw_ids if isinstance(raw_ids, Mapping) else {}
+    bases: set[str] = set()
+    if typ in {"episode", "season"}:
+        fragment = _se_fragment({"type": typ, "season": row.get("season"), "episode": row.get("episode")})
+        if fragment:
+            bases |= {f"{token}{fragment}".lower() for token in (_show_token(key, value) for key, value in _scalar_ids(ids.get("show_ids")).items()) if token}
+    else:
+        bases |= {canonical_key({"type": typ, "ids": {key: value}}) for key, value in _scalar_ids(ids).items()}
+    if feature != "history":
+        bases |= {str(value) for value in (row.get("id"), row.get("key"), *(row.get("aliases") or [])) if value}
+        return {base for base in bases if base and base != "unknown:"}
+    newest = dw._as_int(row.get("sort_epoch")) or 0
+    parts = [(key, base_key_from_history_event(key), _key_epoch(key))
+             for key in (str(value) for value in (row.get("_raw_keys") or [row.get("id")]) if value) if "@" in key]
+    current = [part for part in parts if abs(part[2] - newest) <= dw._HISTORY_BUCKET_SECONDS]
+    if latest:
+        parts = current
+    bases |= {base for _key, base, _epoch in current}
+    keys = {key for key, _base, _epoch in parts} | {key.lower() for key, _base, _epoch in parts}
+    keys |= {f"{base}@{epoch}" for _key, base, epoch in parts if epoch}
+    if newest > 0:
+        keys |= {f"{base}@{newest}" for base in bases if base and base != "unknown:"}
+    return keys
+
+
+def _row_gaps(row: Mapping[str, Any], endpoints: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    if not row.get("_coverage_comparable", True):
+        return []
+    return [endpoint for endpoint in endpoints if endpoint not in row["_endpoints"]]
+
+
+_SIGN_PREFIXES: dict[tuple[str, tuple[str, str]], Any] = {}
+
+
+def _sign_prefix(feature: str, endpoint: tuple[str, str]) -> Any:
+    from cw_platform.provider_instances import normalize_instance_id
+
+    prefix = _SIGN_PREFIXES.get((feature, endpoint))
+    if prefix is None:
+        identity = ["item", str(feature or "").lower(), str(endpoint[0] or "").upper(), normalize_instance_id(endpoint[1]).lower()]
+        prefix = _SIGN_PREFIXES[(feature, endpoint)] = hashlib.sha256((json.dumps(identity)[:-1] + ", ").encode())
+    return prefix
+
+
+def review_signatures(row: Mapping[str, Any], feature: str, endpoints: list[tuple[str, str]], *, latest: bool = False) -> dict[str, tuple[str, str]]:
+    encoded = [(json.dumps(key) + "]").encode() for key in review_keys(row, feature, latest=latest)]
+    out: dict[str, tuple[str, str]] = {}
+    for endpoint in endpoints:
+        prefix = _sign_prefix(feature, endpoint)
+        for data in encoded:
+            digest = prefix.copy()
+            digest.update(data)
+            out[digest.hexdigest()] = endpoint
+    return out
+
+
+def _row_acknowledged(row: Mapping[str, Any], feature: str, endpoints: list[tuple[str, str]], reviewed: frozenset[str]) -> frozenset[tuple[str, str]]:
+    gaps = _row_gaps(row, endpoints)
+    if not gaps or not row.get("key"):
+        return frozenset()
+    return frozenset(endpoint for signature, endpoint in review_signatures(row, feature, gaps, latest=True).items() if signature in reviewed)
+
+
+def acknowledged(index: Mapping[str, Any]) -> dict[str, frozenset[tuple[str, str]]]:
+    feature = COVERAGE_FEATURES.get(normalize_source(index.get("source")))
+    if not feature:
+        return {}
+    revision, reviewed = reviewed_state()
+    cached = index.get("_acknowledged")
+    if cached and cached[0] == revision:
+        return cached[1]
+    out: dict[str, frozenset[tuple[str, str]]] = {}
+    if reviewed:
+        endpoints = [tuple(endpoint) for endpoint in index.get("endpoints") or []]
+        for row in index.get("rows") or []:
+            hit = _row_acknowledged(row, feature, endpoints, reviewed)
+            if hit:
+                out[str(row["key"])] = hit
+    if isinstance(index, dict):
+        index["_acknowledged"] = (revision, out)
+    return out
+
+
+def refresh_acknowledged(index: dict[str, Any], keys: list[str], before: frozenset[str], changed: set[str], undo: bool) -> None:
+    feature = COVERAGE_FEATURES.get(normalize_source(index.get("source")))
+    revision, reviewed = reviewed_state()
+    if not feature or reviewed != (before - changed if undo else before | changed):
+        return
+    previous = _revision(before)
+    with _CACHE_LOCK:
+        others = [other for other in _INDEX_CACHE.values() if other is not index]
+    cached = index.get("_acknowledged")
+    if cached and cached[0] == previous:
+        out = dict(cached[1])
+        wanted = set(keys)
+        endpoints = [tuple(endpoint) for endpoint in index.get("endpoints") or []]
+        for row in index.get("rows") or []:
+            key = str(row.get("key") or "")
+            if key not in wanted:
+                continue
+            hit = _row_acknowledged(row, feature, endpoints, reviewed)
+            if hit:
+                out[key] = hit
+            else:
+                out.pop(key, None)
+        index["_acknowledged"] = (revision, out)
+    for other in others:
+        kept = other.get("_acknowledged")
+        if kept and kept[0] == previous and COVERAGE_FEATURES.get(normalize_source(other.get("source"))) != feature:
+            other["_acknowledged"] = (revision, kept[1])
+
+
+def _fully_acknowledged(row: Mapping[str, Any], ack: Mapping[str, frozenset[tuple[str, str]]], endpoint_total: int) -> bool:
+    seen = ack.get(str(row.get("key") or ""))
+    return bool(seen) and len(row["_endpoints"]) + len(seen) >= endpoint_total
+
+
+def _public_row(row: Mapping[str, Any], source: str, endpoints: list[tuple[str, str]],
+                ack: Mapping[str, frozenset[tuple[str, str]]] | None = None) -> dict[str, Any]:
     out = {key: value for key, value in row.items() if not key.startswith("_") and key != "art_reason"}
     if source in _COVERAGE_SOURCES:
         present = row["_endpoints"]
@@ -473,18 +659,21 @@ def _public_row(row: Mapping[str, Any], source: str, endpoints: list[tuple[str, 
             out["coverage_comparable"] = False
             out["missing"] = []
         else:
-            out["missing"] = [_ref(endpoint) for endpoint in endpoints if endpoint not in present]
+            seen = (ack or {}).get(str(row.get("key") or "")) or frozenset()
+            out["missing"] = [_ref(endpoint) for endpoint in endpoints if endpoint not in present and endpoint not in seen]
+            if seen:
+                out["acknowledged"] = [_ref(endpoint) for endpoint in endpoints if endpoint in seen]
     if source == "ratings":
         out["agree"] = not row["_mismatch"]
         out["rating_adjusted"] = bool(row.get("_rating_adjusted"))
     return out
 
 
-def _endpoint_summary(index: Mapping[str, Any], endpoint: tuple[str, str], source: str) -> dict[str, Any]:
+def _endpoint_summary(index: Mapping[str, Any], endpoint: tuple[str, str], source: str, acked: int = 0) -> dict[str, Any]:
     out: dict[str, Any] = {**_ref(endpoint), "count": int((index.get("endpoint_counts") or {}).get(endpoint) or 0)}
     if source in _COVERAGE_SOURCES:
         comparable = len(index.get("rows") or []) - int(index.get("not_comparable") or 0)
-        out["missing"] = max(0, comparable - int((index.get("endpoint_comparable") or {}).get(endpoint) or 0))
+        out["missing"] = max(0, comparable - int((index.get("endpoint_comparable") or {}).get(endpoint) or 0) - acked)
     return out
 
 
@@ -518,13 +707,19 @@ def _filter_rows(
             row for row in rows
             if any(endpoint[0] == wanted_provider and wanted_instance in {"", endpoint[1]} for endpoint in row["_endpoints"])
         ]
+    ack = acknowledged(index) if source in _COVERAGE_SOURCES else {}
     missing_endpoint = _split_endpoint(missing)
     if source in _COVERAGE_SOURCES and missing_endpoint in endpoints:
-        rows = [row for row in rows if row.get("_coverage_comparable", True) and missing_endpoint not in row["_endpoints"]]
+        rows = [row for row in rows if row.get("_coverage_comparable", True) and missing_endpoint not in row["_endpoints"]
+                and missing_endpoint not in ack.get(str(row.get("key") or ""), ())]
     wanted_coverage = str(coverage or "all").strip().lower()
-    if source in _COVERAGE_SOURCES and endpoint_total and wanted_coverage in {"partial", "full"}:
-        want_full = wanted_coverage == "full"
-        rows = [row for row in rows if row.get("_coverage_comparable", True) and (len(row["_endpoints"]) >= endpoint_total) is want_full]
+    if source in _COVERAGE_SOURCES and endpoint_total and wanted_coverage == "full":
+        rows = [row for row in rows if row.get("_coverage_comparable", True) and len(row["_endpoints"]) >= endpoint_total]
+    elif source in _COVERAGE_SOURCES and endpoint_total and wanted_coverage == "partial":
+        rows = [row for row in rows if row.get("_coverage_comparable", True) and len(row["_endpoints"]) < endpoint_total
+                and not _fully_acknowledged(row, ack, endpoint_total)]
+    elif source in _COVERAGE_SOURCES and wanted_coverage == "acknowledged":
+        rows = [row for row in rows if str(row.get("key") or "") in ack]
     elif source == "ratings" and wanted_coverage == "mismatch":
         rows = [row for row in rows if row["_mismatch"]]
     wanted_rating = dw._rating_value({"rating": rating}) if str(rating or "").strip() else None
@@ -608,10 +803,23 @@ def build_history_payload(
     }
     if source == "synced":
         stats["watches"] = int(index.get("watches") or plays)
+    ack = acknowledged(index) if source in _COVERAGE_SOURCES else {}
+    ack_counts: dict[tuple[str, str], int] = {}
     if source in _COVERAGE_SOURCES:
         stats["full"] = int(index.get("full") or 0)
         not_comparable = int(index.get("not_comparable") or 0)
-        stats["partial"] = max(0, plays - stats["full"] - not_comparable)
+        settled = 0
+        if ack:
+            for row in index.get("rows") or []:
+                seen = ack.get(str(row.get("key") or ""))
+                if not seen:
+                    continue
+                for endpoint in seen:
+                    ack_counts[endpoint] = ack_counts.get(endpoint, 0) + 1
+                settled += _fully_acknowledged(row, ack, endpoint_total)
+        stats["partial"] = max(0, plays - stats["full"] - not_comparable - settled)
+        if ack:
+            stats["acknowledged"] = len(ack)
         if not_comparable:
             stats["not_comparable"] = not_comparable
     if source == "ratings":
@@ -623,7 +831,7 @@ def build_history_payload(
     payload: dict[str, Any] = {
         "ok": True,
         "source": source,
-        "items": [_public_row(row, source, endpoints) for row in selected],
+        "items": [_public_row(row, source, endpoints, ack) for row in selected],
         "total": total,
         "page": current,
         "page_size": size,
@@ -632,7 +840,7 @@ def build_history_payload(
         "counts": counts,
         "stats": stats,
         "providers": [{"provider": key, "count": value} for key, value in sorted((index.get("provider_counts") or {}).items())],
-        "endpoints": [_endpoint_summary(index, endpoint, source) for endpoint in endpoints],
+        "endpoints": [_endpoint_summary(index, endpoint, source, ack_counts.get(endpoint, 0)) for endpoint in endpoints],
         "sort": order,
         "months": [{"month": key, "count": month_counts[key]} for key in sorted(month_counts, reverse=True)],
     }
@@ -1256,7 +1464,7 @@ def title_play_summary(
 
 
 SELECTION_MAX = 1000
-_SELECTION_FIELDS = ("id", "type", "title", "year", "season", "episode", "ids")
+_SELECTION_FIELDS = ("id", "type", "title", "year", "season", "episode", "ids", "sort_epoch", "rating")
 
 
 def selection_entry(row: Mapping[str, Any]) -> dict[str, Any]:

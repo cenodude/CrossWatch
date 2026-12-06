@@ -78,11 +78,12 @@ def _context(request: Request, arguments: dict[str, Any]) -> Any:
                               profileAPI.history_cache_version(cfg, "synced", profile) if arguments.get("shelf") == "unwatched" else None,
                               hub_tracker.revision(cfg, request, arguments.get("user_profile", "")))
         elif path in {"/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist"}:
+            from services import profile_history
             kind = arguments.get("source", "synced") if path.endswith("/history") else path.rsplit("/", 1)[1]
 
             def history_source() -> Any:
                 version = profileAPI.history_cache_version(cfg, kind, profile)
-                return (_STABLE_FORMAT, version, hub_tracker.revision(cfg, request, arguments.get("user_profile", ""))) if version else ""
+                return (_STABLE_FORMAT, version, hub_tracker.revision(cfg, request, arguments.get("user_profile", "")), profile_history.review_revision()) if version else ""
 
             source = history_source
         else:

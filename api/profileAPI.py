@@ -1827,6 +1827,66 @@ def api_profile_scrobbles_remove(request: Request, payload: dict[str, Any] = Bod
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
+@router.post("/history/acknowledge")
+def api_profile_history_acknowledge(request: Request, payload: dict[str, Any] = Body(...), user_profile: str = Query("")) -> JSONResponse:
+    import sqlite3
+
+    from cw_platform.orchestrator._reviewed import issue_title
+    from cw_platform.review_store import ReviewedIssueStore
+    from services.view_cache import CACHE
+
+    if not _origin_allowed(request):
+        return _origin_blocked_response()
+    ctx = _profile_context(request)
+    if isinstance(ctx, JSONResponse):
+        return ctx
+    cfg, _a, uid, _raw, user, token = ctx
+    if not managed_user_can_write(user):
+        return _json_error("profile_scope_denied", 403)
+    source = profile_history.normalize_source(payload.get("source"))
+    feature = profile_history.COVERAGE_FEATURES.get(source)
+    keys = payload.get("keys")
+    if not feature or not isinstance(keys, list) or not 1 <= len(keys) <= profile_history.SELECTION_MAX or any(not isinstance(key, str) or not key or len(key) > 512 for key in keys):
+        return _json_error("invalid_request", 400)
+    if source == "watchlist" and uid != ADMIN_USER_ID and not clean_managed_permissions(user.get("permissions")).get("watchlist"):
+        return _json_error("Watchlist access required", 403)
+    profile_id = str(effective_user_profile_id(cfg, token, user_profile) or "").strip()
+    index, _version = _profile_history_index(cfg, profile_id, source)
+    endpoints = [tuple(endpoint) for endpoint in index.get("endpoints") or []]
+    wanted = str(payload.get("endpoint") or "").strip()
+    if wanted:
+        provider, _sep, instance = wanted.partition(":")
+        endpoints = [endpoint for endpoint in endpoints if endpoint == (provider.upper(), instance or "default")]
+        if not endpoints:
+            return _json_error("invalid_request", 400)
+    undo = payload.get("undo") is True
+    lookup = set(keys)
+    rows = [row for row in index.get("rows") or [] if str(row.get("key") or "") in lookup]
+    signatures: list[dict[str, Any]] = []
+    changed: list[str] = []
+    for row in rows:
+        gaps = [endpoint for endpoint in endpoints if endpoint not in row["_endpoints"]] if row.get("_coverage_comparable", True) else []
+        if not gaps:
+            continue
+        changed.append(str(row.get("key") or ""))
+        title = issue_title(row, str(row.get("key") or ""))
+        signatures.extend({"signature": signature, "title": title, "reason": "hub_missing", "source": f"hub:{feature}"}
+                          for signature in profile_history.review_signatures(row, feature, gaps))
+    before = profile_history.reviewed_state()[1]
+    store = ReviewedIssueStore()
+    try:
+        if undo:
+            store.unreview_items(row["signature"] for row in signatures)
+        else:
+            store.review_items(signatures)
+    except (OSError, sqlite3.Error):
+        return _json_error("review_failed", 500)
+    if changed:
+        profile_history.refresh_acknowledged(index, changed, before, {row["signature"] for row in signatures}, undo)
+        CACHE.invalidate(Path(CONFIG_DIR))
+    return JSONResponse({"ok": True, "count": len(changed)}, headers={"Cache-Control": "no-store"})
+
+
 @router.get("/watchlist")
 @background_view
 def api_profile_watchlist(

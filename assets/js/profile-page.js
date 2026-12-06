@@ -671,9 +671,10 @@
   const canWriteRecords = () => !viewingAs() && (document.documentElement?.dataset?.cwRole !== "user" || document.documentElement?.dataset?.cwPermWrite === "on");
   const RECORD_SELECTION_MAX = 1000;
   const bulkSelections = new Map();
+  const recordSelectAll = new Map();
   const selectionFields = (item) => {
     const out = { key: String(item?.key || ""), aliases: Array.isArray(item?.aliases) ? item.aliases : [], present: Array.isArray(item?.present) ? item.present : [] };
-    for (const field of ["id", "type", "title", "year", "season", "episode", "ids", "show_ids"]) {
+    for (const field of ["id", "type", "title", "year", "season", "episode", "ids", "show_ids", "sort_epoch", "rating"]) {
       const value = item?.[field];
       if (value != null && value !== "") out[field] = value;
     }
@@ -2440,10 +2441,14 @@
     grid?.classList.toggle("has-selection", collectionState.selected.size > 0);
     if (!bar) return;
     bar.hidden = collectionState.selected.size === 0;
+    const copy = bar.querySelector("[data-collection-copy]");
+    if (copy) copy.hidden = collectionState.shelf !== "synced";
     const label = bar.querySelector("[data-collection-count]");
     if (label && collectionState.selected.size) label.textContent = numberFmt.format(collectionState.selected.size);
     window.CW?.SelectionBar?.update(bar, collectionState.selected.size);
   }
+
+  recordSelectAll.set("collection", { total: () => collectionState.total, ready: () => collectionSelectable() && collectionState.shelf === "synced" && collectionState.total > 0, searching: () => !!String(collectionState.search || "").trim(), run: () => selectCollection("all") });
 
   async function selectCollection(mode) {
     if (!collectionSelectable()) return;
@@ -2474,6 +2479,20 @@
       }
     }
     syncCollectionSelection();
+  }
+
+  function copyCollectionSelection() {
+    if (!collectionSelectable() || !collectionState.selected.size || collectionState.shelf !== "synced") return;
+    copyInQuickAdd({
+      kind: "collection",
+      entries: [...collectionState.selected.values()],
+      knows: (row) => collectionState.accounts.some((account) => String(account?.provider || "").toLowerCase() === String(row.provider || "").toLowerCase()),
+      clearSelection: () => {
+        collectionState.selected.clear();
+        syncCollectionSelection();
+      },
+      reload: () => loadCollection({ quiet: true }),
+    });
   }
 
   function removeCollectionSelection() {
@@ -3088,6 +3107,7 @@
     renderCollectionPager(data);
     collectionState.accounts = Array.isArray(data.providers) ? data.providers : [];
     hubSide()?.listChanged("collection");
+    $("#profile-panel-collection")?.dispatchEvent(new CustomEvent("cw:records-loaded"));
   }
 
   function syncCollectionTrackerFilters() {
@@ -3345,6 +3365,7 @@
         return;
       }
       if (event.target?.closest?.("[data-collection-remove]")) removeCollectionSelection();
+      if (event.target?.closest?.("[data-collection-copy]")) copyCollectionSelection();
     });
     collectionPanel?.addEventListener("change", (event) => {
       const box = event.target?.closest?.("[data-collection-select-item]");
@@ -3443,7 +3464,7 @@
 
   const TIMELINE_ZOOM_STEPS = accountPage ? [] : window.CW.MonthBar.ZOOM_STEPS;
   const TIMELINE_PAGE_SIZES = [24, 48, 96];
-  const TIMELINE_COVERAGE = ["partial", "full", "mismatch"];
+  const TIMELINE_COVERAGE = ["partial", "full", "mismatch", "acknowledged"];
 
   const timelineFormatter = (options) => {
     return (epoch) => (epoch ? profileDateTime.format(new Date(epoch * 1000), options) : "");
@@ -3555,7 +3576,7 @@
   function timelineChipTitle(ref, role, rating = null) {
     const name = visibleProviderLabel(ref.provider) || ref.provider;
     const label = String(ref.instance || "default").toLowerCase() === "default" ? name : `${name} (${ref.instance})`;
-    const verbs = { present: "profile.chips.on", missing: "profile.chips.notOn", source: "profile.chips.playedOn", sink: "profile.chips.sentTo" };
+    const verbs = { present: "profile.chips.on", missing: "profile.chips.notOn", acknowledged: "profile.chips.reviewed", source: "profile.chips.playedOn", sink: "profile.chips.sentTo" };
     return `${verbs[role] ? T(verbs[role], { name: label }) : label}${rating != null ? ` · ${rating}/10` : ""}`.trim();
   }
 
@@ -3616,7 +3637,7 @@
   }
 
   function timelineChipEntry(ref, role, options = {}) {
-    return { html: timelineProviderChip(ref, role, options), title: timelineChipTitle(ref, role, options.rating ?? null), missing: role === "missing" };
+    return { html: timelineProviderChip(ref, role, options), title: timelineChipTitle(ref, role, options.rating ?? null), missing: role === "missing" || role === "acknowledged" };
   }
 
   function timelineProviderChip(ref, role, options = {}) {
@@ -3637,15 +3658,17 @@
   function timelineCoverage(item, withRatings = false, action = false) {
     const present = timelineEndpoints(item?.present);
     const missing = timelineEndpoints(item?.missing);
-    const total = present.length + missing.length;
+    const reviewed = timelineEndpoints(item?.acknowledged);
+    const total = present.length + missing.length + reviewed.length;
     const comparable = item?.coverage_comparable !== false;
     const actionable = action && comparable;
-    const full = comparable && total > 0 && !missing.length;
+    const full = comparable && total > 0 && !missing.length && !reviewed.length;
     const conflict = withRatings && item?.agree === false;
     const adjusted = withRatings && !conflict && item?.rating_adjusted === true;
     const chips = providerChipStrip(present
       .map((ref) => timelineChipEntry(ref, "present", { action: actionable, ...(withRatings ? { rating: ref.rating } : {}) }))
-      .concat(missing.map((ref) => timelineChipEntry(ref, "missing", { action: actionable }))), "cw-hist-provider");
+      .concat(missing.map((ref) => timelineChipEntry(ref, "missing", { action: actionable })))
+      .concat(reviewed.map((ref) => timelineChipEntry(ref, "acknowledged", { action: actionable }))), "cw-hist-provider");
     const coverage = full
       ? (total === 1 ? T("profile.coverage.onOne") : T("profile.coverage.onEvery"))
       : T("profile.coverage.onOf", { count: present.length, total });
@@ -4547,6 +4570,41 @@
     } });
   }
 
+  function copyItemFor(kind) {
+    return (entry) => {
+      const { key, ...item } = removalItem(entry);
+      const epoch = Number(entry.sort_epoch) || 0;
+      if (kind === "history" && epoch > 0) item.watched_at = new Date(epoch * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+      if (kind === "ratings" && entry.rating != null && entry.rating !== "") item.rating = Number(entry.rating);
+      return item;
+    };
+  }
+
+  function copyInQuickAdd({ kind, entries, missing = "", knows = () => false, clearSelection, reload }) {
+    const items = entries.filter(removableEntry);
+    if (!items.length) return void toast(T("profile.remove.empty.nothingText"), true);
+    if (typeof window.openManualWatchedModal !== "function") return;
+    const held = (entry, row) => (entry.present || []).some((ref) => String(ref.provider || "").toUpperCase() === String(row.provider || "").toUpperCase() && String(ref.instance || "default") === String(row.instance || "default"));
+    void window.openManualWatchedModal({ mode: "rows", rowsCtx: {
+      state: { kind },
+      operation: "add",
+      source: "hub",
+      onlyMissing: true,
+      dates: kind === "history",
+      preselect: missing ? [missing] : null,
+      missingCount: (row) => (knows(row) ? items.filter((entry) => !held(entry, row)).length : null),
+      selectedRowsForSend: (operation = "add") => (operation === "add" ? items : []),
+      rowToSendItem: copyItemFor(kind),
+      fetchJSON: removalFetch,
+      clearSelection,
+      loadState: async () => {
+        invalidateLists();
+        hubSide()?.refresh();
+        await reload?.();
+      },
+    } });
+  }
+
   function createMonthBar(options) {
     const monthFmt = timelineFormatter({ month: "long", year: "numeric", timeZone: "UTC" });
     return window.CW.MonthBar.create({ ...options, monthLabel: (year, month) => monthFmt(Date.UTC(year, month - 1, 1) / 1000) });
@@ -4572,6 +4630,7 @@
     const chips = [
       ...timelineEndpoints(raw.present).map((ref) => timelineChipEntry(ref, "present", { action, rating: tab === "ratings" ? ref.rating : null })),
       ...timelineEndpoints(raw.missing).map((ref) => timelineChipEntry(ref, "missing", { action })),
+      ...timelineEndpoints(raw.acknowledged).map((ref) => timelineChipEntry(ref, "acknowledged", { action })),
     ];
     return chips.length ? { html: providerChipStrip(chips, "cw-hist-provider") } : null;
   }
@@ -4716,10 +4775,35 @@
     window.CW?.ShelfEditor?.open({ type: media.type === "movie" ? "movie" : "tv", id: media.tmdb, title: media.title, year: media.year || "", ids: { tmdb: media.tmdb }, canEdit: canWriteRecords() });
   }
 
+  const REVIEW_SOURCES = { history: "synced", ratings: "ratings", watchlist: "watchlist" };
+
+  async function reviewGaps({ kind, keys, endpoint = "", undo = false, reload }) {
+    try {
+      const result = await post("/api/profile/history/acknowledge", { source: REVIEW_SOURCES[kind], keys, ...(endpoint ? { endpoint } : {}), ...(undo ? { undo: true } : {}) });
+      toast(T(undo ? "profile.review.undone" : "profile.review.done", { count: Number(result.count) || 0 }));
+      invalidateLists();
+      hubSide()?.refresh();
+      await reload?.();
+    } catch (error) {
+      toast(error?.message || T("common.status.failed"), true);
+    }
+  }
+
+  function reviewEntries(kind, item, { reload, only = "" } = {}) {
+    if (!REVIEW_SOURCES[kind] || !item?.key || String(item.key).startsWith("scrobble:") || item.coverage_comparable === false || !canWriteRecords()) return [];
+    const missing = timelineEndpoints(item.missing).filter((ref) => !only || `${ref.provider}:${ref.instance}` === only);
+    const reviewed = timelineEndpoints(item.acknowledged);
+    const names = (refs) => refs.map(accountName).join(", ");
+    return [
+      ...(missing.length ? [{ label: T("profile.review.mark", { names: names(missing) }), icon: "notifications_off", run: () => void reviewGaps({ kind, keys: [item.key], endpoint: only, reload }) }] : []),
+      ...(reviewed.length ? [{ label: T("profile.review.unmark", { names: names(reviewed) }), icon: "notifications_active", run: () => void reviewGaps({ kind, keys: [item.key], undo: true, reload }) }] : []),
+    ];
+  }
+
   function hubCardEntries(kind, item, card, options = {}) {
     const anchor = options.anchor || card?.querySelector(".cw-card-actions");
     const entries = hubCardBaseEntries(kind, item, card, options);
-    const fix = anchor ? fixMatchEntry(kind, item, anchor, options.reload) : [];
+    const fix = [...(anchor ? fixMatchEntry(kind, item, anchor, options.reload) : []), ...reviewEntries(kind, item, options)];
     if (fix.length) {
       const at = entries.findIndex((entry) => entry.danger);
       entries.splice(at < 0 ? entries.length : at, 0, ...fix);
@@ -4815,6 +4899,8 @@
     const selectionKey = (item) => String(item?.key || "");
     const selectionEntry = selectionFields;
     bulkSelections.set(`profile-${cfg.key}-bulk`, { entries: () => [...state.selected.values()], reload: () => load({ quiet: true }) });
+    const copyable = () => selectable() && !!meta().coverage && !!meta().removeKind;
+    recordSelectAll.set(cfg.key, { total: () => state.total, ready: () => copyable() && state.total > 0, searching: () => !!state.search.trim(), run: () => selectResults("all") });
 
     function savePrefs() {
       try {
@@ -4847,7 +4933,7 @@
         anchor: node.hidden ? node.closest(".cw-provider-strip")?.querySelector("[data-provider-overflow]") || node : node,
         feature,
         item: entry,
-        refs: { present: timelineEndpoints(item.present), missing: timelineEndpoints(item.missing) },
+        refs: { present: timelineEndpoints(item.present), missing: timelineEndpoints([...(item.missing || []), ...(item.acknowledged || [])]) },
         focus: node.dataset.iaRef ? { provider, instance: instance.join(":") || "default" } : null,
         rating: item.rating,
         epoch: feature === "history" ? epochOf(item.sort_epoch) : 0,
@@ -5019,6 +5105,15 @@
       if (!bar) return;
       const remove = bar.querySelector("[data-timeline-remove]");
       if (remove) remove.disabled = state.removingLog;
+      const copy = bar.querySelector("[data-timeline-copy]");
+      if (copy) copy.hidden = !copyable();
+      const review = bar.querySelector("[data-timeline-review]");
+      if (review) {
+        const undo = state.coverage === "acknowledged";
+        review.hidden = !copyable() || !(undo || state.missing);
+        review.querySelector(".material-symbols-rounded").textContent = undo ? "notifications_active" : "notifications_off";
+        review.querySelector("[data-review-label]").textContent = T(undo ? "profile.selection.undoReview" : "profile.selection.markReviewed");
+      }
       if (!selectable()) {
         state.selected.clear();
         bar.hidden = true;
@@ -5081,6 +5176,36 @@
         state.removingLog = false;
         syncSelection();
       }
+    }
+
+    function reviewSelected() {
+      if (!copyable() || !state.selected.size || !(state.missing || state.coverage === "acknowledged")) return;
+      void reviewGaps({
+        kind: cfg.key,
+        keys: [...state.selected.keys()],
+        endpoint: state.missing,
+        undo: state.coverage === "acknowledged",
+        reload: () => {
+          state.selected.clear();
+          syncSelection();
+          return load({ quiet: true });
+        },
+      });
+    }
+
+    function copySelected() {
+      if (!copyable() || !state.selected.size) return;
+      copyInQuickAdd({
+        kind: meta().removeKind,
+        entries: [...state.selected.values()],
+        missing: state.missing,
+        knows: (row) => state.endpoints.some((ref) => String(ref.provider).toUpperCase() === String(row.provider || "").toUpperCase() && String(ref.instance || "default") === String(row.instance || "default")),
+        clearSelection: () => {
+          state.selected.clear();
+          syncSelection();
+        },
+        reload: () => load({ quiet: true }),
+      });
     }
 
     function removeSelected() {
@@ -5342,6 +5467,7 @@
         attention: [
           { icon: "compare_arrows", label: T("profile.records.coverageMismatch"), count: state.stats.mismatch, filter: "coverage", value: "mismatch", active: state.coverage === "mismatch" },
           ...(state.endpoints.length > 1 ? [{ icon: "sync_problem", label: T("profile.records.coveragePartial"), count: state.stats.partial, filter: "coverage", value: "partial", active: state.coverage === "partial" }] : []),
+          ...(state.stats.acknowledged > 0 || state.coverage === "acknowledged" ? [{ icon: "notifications_off", label: T("profile.review.filter"), count: state.stats.acknowledged || 0, filter: "coverage", value: "acknowledged", active: state.coverage === "acknowledged" }] : []),
           ...(errors.length ? [{ icon: "warning", label: errors[0].message || T("profile.refresh.savedData") }] : []),
         ],
       };
@@ -5475,6 +5601,7 @@
         state.months = Array.isArray(data.months) ? data.months : [];
         renderTimeline(state.months);
         hubSide()?.listChanged(cfg.key, String(data.version || ""), state.source);
+        panel()?.dispatchEvent(new CustomEvent("cw:records-loaded"));
       }, host);
       if (host && !quiet && !snapshot.restored) {
         timelineImages.release(host);
@@ -5580,7 +5707,7 @@
             return load({ quiet: true });
           };
           openCardActions(routeActions, [
-            ...hubCardEntries(state.source === "scrobble" ? "scrobble" : cfg.key, item, card, { reload, anchor: routeActions, manage: itemActions() ? () => openItemActions(routeActions, card) : null }),
+            ...hubCardEntries(state.source === "scrobble" ? "scrobble" : cfg.key, item, card, { reload, anchor: routeActions, only: state.missing, manage: itemActions() ? () => openItemActions(routeActions, card) : null }),
             ...(routeActions.hasAttribute("data-hub-route-actions") ? [{ label: T("profile.cards.openHistory"), icon: "history", run: () => setSource("synced") }] : []),
             ...(state.source === "scrobble" && selectable() && item?.id ? [{ label: T("profile.cards.deleteLog"), icon: "delete", danger: true, disabled:state.removingLog, run: () => void removeScrobbleLog([item]) }] : []),
           ], { title: titleOf(item), subtitle: timelineCode(item) });
@@ -5599,6 +5726,14 @@
         }
         if (target?.closest?.("[data-timeline-remove]")) {
           removeSelected();
+          return;
+        }
+        if (target?.closest?.("[data-timeline-copy]")) {
+          copySelected();
+          return;
+        }
+        if (target?.closest?.("[data-timeline-review]")) {
+          reviewSelected();
           return;
         }
         const sourceBtn = target?.closest?.("[data-timeline-source]");
@@ -7763,7 +7898,12 @@
       foot.append(chips);
       const popActions = document.createElement("div");
       popActions.className = "cw-hub-filteractions";
-      popActions.append(clearAll);
+      const selectAll = document.createElement("button");
+      selectAll.type = "button";
+      selectAll.className = "cw-btn cw-hub-select-all";
+      selectAll.hidden = true;
+      selectAll.addEventListener("click", () => { void recordSelectAll.get(key)?.run(); });
+      popActions.append(selectAll, clearAll);
       const layout = () => {
         if (pop.hidden || mode !== "desktop") return;
         pop.classList.remove("is-split");
@@ -7867,6 +8007,16 @@
           badge.textContent = String(entries.length);
           badge.hidden = !entries.length;
         }
+        const picker = recordSelectAll.get(key);
+        const pickable = !!picker?.ready() && (entries.length > 0 || picker.searching());
+        if (pickable) {
+          const label = picker.total() > RECORD_SELECTION_MAX ? T("profile.selection.selectFirst", { count: numberFmt.format(RECORD_SELECTION_MAX) }) : T("profile.selection.selectAllResults", { count: numberFmt.format(picker.total()) });
+          if (selectAll.textContent !== label) selectAll.textContent = label;
+        }
+        selectAll.hidden = !pickable;
+        if (mode === "mobile" && pickable && selectAll.parentElement !== chips) chips.append(selectAll);
+        else if (mode !== "mobile" && selectAll.parentElement !== popActions) popActions.prepend(selectAll);
+        if (pickable) chips.hidden = false;
         foot.hidden = chips.hidden;
         layout();
       };
@@ -7906,6 +8056,7 @@
       });
       source.addEventListener("change", () => sources.find((button) => button.dataset.timelineSource === source.value)?.click());
       panel.addEventListener("change", sync);
+      panel.addEventListener("cw:records-loaded", sync);
       const observer = new MutationObserver(sync);
       observer.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-pressed", "data-issues", "hidden"] });
       observer.observe(pop, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-pressed", "hidden"] });
@@ -8504,7 +8655,7 @@
         anchor: node.hidden ? node.closest(".cw-provider-strip")?.querySelector("[data-provider-overflow]") || node : node,
         feature: "history",
         item: { ...selectionFields(item), tmdb: item.tmdb },
-        refs: { present: timelineEndpoints(item.present), missing: timelineEndpoints(item.missing) },
+        refs: { present: timelineEndpoints(item.present), missing: timelineEndpoints([...(item.missing || []), ...(item.acknowledged || [])]) },
         focus: node.dataset.iaRef ? { provider, instance: instance.join(":") || "default" } : null,
         rating: item.rating,
         epoch: epochOf(item.sort_epoch),

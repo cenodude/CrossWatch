@@ -952,7 +952,12 @@
     },
     "selection": {
       "firstResults": "Selected the first {{count}} results",
-      "selectAllFailed": "Could not select all results"
+      "copyTo": "Copy to…",
+      "selectAllResults": "Select all {{count}}",
+      "selectFirst": "Select first {{count}}",
+      "selectAllFailed": "Could not select all results",
+      "markReviewed": "Mark reviewed",
+      "undoReview": "Undo review"
     },
     "shelf": {
       "lentOut": "Lent out",
@@ -978,7 +983,8 @@
       "on": "On {{name}}",
       "notOn": "Not on {{name}}",
       "playedOn": "Played on {{name}}",
-      "sentTo": "Sent to {{name}}"
+      "sentTo": "Sent to {{name}}",
+      "reviewed": "Not on {{name}} · reviewed"
     },
     "coverage": {
       "onOne": "On 1 provider",
@@ -1698,6 +1704,15 @@
       "periodMore": "+{{count}} more",
       "periodEmpty": "Nothing watched in this period",
       "periodOpenMonth": "open {{month}}"
+    },
+    "review": {
+      "mark": "Mark missing on {{names}} as reviewed",
+      "unmark": "Flag missing on {{names}} again",
+      "filter": "Reviewed as missing",
+      "done_one": "{{count}} title marked reviewed",
+      "done_other": "{{count}} titles marked reviewed",
+      "undone_one": "{{count}} title flagged as missing again",
+      "undone_other": "{{count}} titles flagged as missing again"
     }
   },
   "auth": {

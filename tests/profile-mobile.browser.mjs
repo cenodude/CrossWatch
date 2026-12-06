@@ -1658,6 +1658,87 @@ test('Hub tab returns keep fresh results without spinning or rechecking provider
 });
 
 
+for (const width of [390,1440]) test(`Hub history selects every filtered title and copies them with their own dates at ${width}px`, async t => {
+  const {page}=await fixture(t,'flat-dark',width,{history:true});
+  const records=items.map(item=>({...item,present:[{provider:'TRAKT',instance:'default'}],missing:[{provider:'SIMKL',instance:'default'}]}));
+  await page.route('**/api/profile/history?**',route=>{
+    const params=new URL(route.request().url()).searchParams;
+    return route.fulfill({json:{ok:true,source:'synced',items:records,total:records.length,page:1,page_size:48,counts:{all:records.length},stats:{plays:records.length,partial:records.length},providers:[],endpoints:[{provider:'TRAKT',instance:'default',count:records.length},{provider:'SIMKL',instance:'default',count:0}],months:[],selection:params.has('include_keys')?records.map(({key,type,title,year,ids,sort_epoch,present})=>({key,type,title,year,ids,sort_epoch,present})):undefined,_view:{ready:true,refreshing:false,version:1}}});
+  });
+  await page.evaluate(()=>{window.openManualWatchedModal=props=>{window.__quickAdd=props;};});
+  await page.locator('[data-profile-tab="history"]').click();
+  const panel=page.locator('#profile-panel-history');
+  await panel.locator('.cw-hist-card,.cw-hist-row').first().waitFor();
+  const selectAll=panel.locator('.cw-hub-select-all');
+  assert.equal(await selectAll.isVisible(),false);
+  const search=page.locator('#profile-history-search');
+  await search.fill('a',{force:true});
+  await search.dispatchEvent('change');
+  await selectAll.waitFor({state:'visible'});
+  await search.fill('',{force:true});
+  await search.dispatchEvent('change');
+  await selectAll.waitFor({state:'hidden'});
+  await page.locator('#profile-history-coverage').selectOption('partial',{force:true});
+  await selectAll.waitFor({state:'visible'});
+  assert.equal(await selectAll.textContent(),`Select all ${records.length}`);
+  await selectAll.click();
+  const bar=page.locator('#profile-history-bulk');
+  await bar.waitFor({state:'visible'});
+  assert.equal(await bar.locator('[data-timeline-count]').textContent(),String(records.length));
+  await bar.locator('[data-timeline-copy]').click();
+  const opened=await page.evaluate(()=>{
+    const ctx=window.__quickAdd.rowsCtx;
+    return {mode:window.__quickAdd.mode,kind:ctx.state.kind,operation:ctx.operation,onlyMissing:ctx.onlyMissing,dates:ctx.dates,
+      rows:ctx.selectedRowsForSend('add').length,item:ctx.rowToSendItem(ctx.selectedRowsForSend('add')[0]),
+      simkl:ctx.missingCount({provider:'SIMKL',instance:'default'}),trakt:ctx.missingCount({provider:'TRAKT',instance:'default'}),plex:ctx.missingCount({provider:'PLEX',instance:'default'})};
+  });
+  assert.deepEqual(opened,{mode:'rows',kind:'history',operation:'add',onlyMissing:true,dates:true,rows:records.length,
+    item:{type:'movie',title:records[0].title,year:2014,ids:{tmdb:'1'},watched_at:'2026-11-06T18:30:00Z'},simkl:records.length,trakt:0,plex:null});
+});
+
+for (const width of [390,1440]) test(`Hub marks missing titles reviewed and can undo it at ${width}px`, async t => {
+  const {page}=await fixture(t,'flat-dark',width,{history:true});
+  const trakt={provider:'TRAKT',instance:'default'}, simkl={provider:'SIMKL',instance:'default'};
+  const reviewed=new Set(), posts=[];
+  const record=item=>reviewed.has(item.key)?{...item,present:[trakt],missing:[],acknowledged:[simkl]}:{...item,present:[trakt],missing:[simkl]};
+  await page.route('**/api/profile/history?**',route=>{
+    const params=new URL(route.request().url()).searchParams;
+    const rows=items.map(record).filter(item=>params.get('coverage')==='acknowledged'?reviewed.has(item.key):params.get('missing')==='SIMKL:default'?!reviewed.has(item.key):true);
+    const open=items.length-reviewed.size;
+    return route.fulfill({json:{ok:true,source:'synced',items:rows,total:rows.length,page:1,page_size:48,counts:{all:items.length},stats:{plays:items.length,partial:open,...(reviewed.size?{acknowledged:reviewed.size}:{})},providers:[],endpoints:[{provider:'TRAKT',instance:'default',count:items.length,missing:0},{provider:'SIMKL',instance:'default',count:0,missing:open}],months:[],_view:{ready:true,refreshing:false,version:String(reviewed.size)}}});
+  });
+  await page.route('**/api/profile/history/acknowledge',route=>{
+    const payload=route.request().postDataJSON();
+    posts.push(payload);
+    payload.keys.forEach(key=>payload.undo?reviewed.delete(key):reviewed.add(key));
+    return route.fulfill({json:{ok:true,count:payload.keys.length}});
+  });
+  await page.locator('[data-profile-tab="history"]').click();
+  const panel=page.locator('#profile-panel-history');
+  await panel.locator('.cw-hist-card').first().waitFor();
+  await panel.locator('.cw-hist-card').first().locator('[data-hub-details]').click();
+  await page.getByRole('menuitem',{name:'Mark missing on SIMKL as reviewed',exact:true}).click();
+  await panel.locator('.cw-hist-card').first().locator('.cw-hist-provider.is-acknowledged').waitFor();
+  assert.deepEqual(posts[0],{source:'synced',keys:[items[0].key]});
+  await page.locator('#profile-history-coverage').selectOption('acknowledged',{force:true});
+  await page.waitForFunction(()=>document.querySelectorAll('#profile-history-list .cw-hist-card').length===1);
+  await panel.locator('.cw-tl-select').first().click();
+  const undo=page.locator('#profile-history-bulk [data-timeline-review]');
+  await undo.waitFor({state:'visible'});
+  assert.equal((await undo.textContent()).replace('notifications_active','').trim(),'Undo review');
+  await undo.click();
+  await page.waitForFunction(()=>document.querySelectorAll('#profile-history-list .cw-hist-card').length===0);
+  assert.deepEqual(posts[1],{source:'synced',keys:[items[0].key],undo:true});
+  await page.locator('#profile-history-coverage').selectOption('all',{force:true});
+  await page.waitForFunction(n=>document.querySelectorAll('#profile-history-list .cw-hist-card').length===n,items.length);
+  await panel.locator('.cw-tl-select').first().click();
+  await page.locator('#profile-history-bulk').waitFor({state:'visible'});
+  assert.equal(await undo.isVisible(),false);
+  await page.locator('#profile-history-coverage').selectOption('missing:SIMKL:default',{force:true});
+  await undo.waitFor({state:'visible'});
+  assert.equal((await undo.textContent()).replace('notifications_off','').trim(),'Mark reviewed');
+});
+
 for (const width of [390,1440]) test(`Hub scrobble cleanup deletes only selected log entries at ${width}px`, async t => {
   const {page,state}=await fixture(t,'flat-dark',width,{history:true});
   await page.addScriptTag({path:'assets/helpers/view-cache.js'});
