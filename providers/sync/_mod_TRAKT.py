@@ -112,7 +112,7 @@ try:  # type: ignore[name-defined]
 except Exception:
     ctx = None  # type: ignore[assignment]
 
-__VERSION__ = "2.4"
+__VERSION__ = "2.5"
 _MANUAL_RATING_SCALE = {"step": 1}
 __all__ = ["get_manifest", "TRAKTModule", "OPS"]
 

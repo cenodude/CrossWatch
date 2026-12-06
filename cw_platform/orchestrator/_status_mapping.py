@@ -289,8 +289,7 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
                      destination_instance=pair.get("target_instance") or "default", op="update", items=[{"item": item, "reason": reason}])
         if review is not None:
             if error:
-                review.failed_features.add("history")
-                review.completed_features.discard("history")
+                review.failed_features.add("status mapping")
             if not preview and not note and review.on_result:
                 review.on_result("history", pair.get("source"), pair.get("target"), pair.get("source_instance") or "default",
                                  pair.get("target_instance") or "default", "one-way", {"errors" if error else "unresolved": 1})
@@ -303,6 +302,8 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
         reason = skip_reason(pair)
         if not reason and review is not None and review.allowed_features is not None and "history" not in review.allowed_features:
             reason = "History is outside this Interactive Sync selection."
+        if not reason and review is not None and review.allowed_features is not None and "status mapping" in review.failed_features:
+            reason = "Status mapping failed while planning. Refresh the plan to retry."
         if reason:
             report_skipped(ctx, pair, reason)
             continue

@@ -926,6 +926,29 @@ def test_failed_read_never_writes_or_advances_baseline(sync_case, monkeypatch):
     assert not sync_case.writes and not sync_case.store.path.exists()
 
 
+def test_failed_read_in_a_review_keeps_history_ready(sync_case, monkeypatch):
+    def failed(self):
+        raise RuntimeError("incomplete")
+    monkeypatch.setattr(sync_case.adapter, "read", failed)
+    sync_case.ctx.interactive = InteractivePlan()
+    sync_case.ctx.interactive.completed_features.add("history")
+    run(sync_case)
+    assert sync_case.ctx.interactive.failed_features == {"status mapping"}
+    assert sync_case.ctx.interactive.completed_features == {"history"}
+    assert [notice["reason"] for notice in sync_case.ctx.interactive.notices] == ["Status mapping"]
+
+
+def test_status_mapping_that_failed_in_the_review_is_not_read_again_on_apply(sync_case, monkeypatch):
+    reads = []
+    def failed(self):
+        reads.append(1)
+        raise RuntimeError("incomplete")
+    monkeypatch.setattr(sync_case.adapter, "read", failed)
+    sync_case.ctx.interactive = InteractivePlan(preview=False, allowed_features={"history"}, failed_features={"status mapping"})
+    assert run(sync_case)["errors"] == 0
+    assert not reads and not sync_case.writes
+
+
 @pytest.mark.parametrize("error,shown", [
     (RuntimeError("scrob_status_ambiguous_watchlist"), "scrob_status_ambiguous_watchlist"),
     (RuntimeError("GET https://api.example/lists?apikey=secret failed"), "RuntimeError"),
@@ -1232,6 +1255,37 @@ def test_trakt_pagination_error_carries_status():
     with pytest.raises(TraktPaginationError) as caught:
         TraktPager("status", check_cancel=False).read(SimpleNamespace(status_code=502), 1)
     assert caught.value.status_code == 502 and runtime._transient_read_failure(caught.value)
+
+
+def _trakt_status_pages(pages):
+    calls = []
+
+    def get(_url, params):
+        calls.append(params["page"])
+        rows, items = pages[params["page"] - 1] if params["page"] <= len(pages) else ([], pages[-1][1])
+        headers = {"X-Pagination-Page": str(params["page"]), "X-Pagination-Page-Count": "2", "X-Pagination-Item-Count": str(items), "X-Pagination-Limit": "2"}
+        return SimpleNamespace(status_code=200, headers=headers, json=lambda: [{"id": n} for n in rows])
+    return SimpleNamespace(client=SimpleNamespace(get=get)), calls
+
+
+@pytest.mark.parametrize("pages,read,calls", [
+    ([([1, 2], 4), ([3], 3)], 3, [1, 2]),
+    ([([1, 2], 5), ([3, 4], 4)], 4, [1, 2, 3]),
+])
+def test_trakt_status_read_uses_the_count_from_the_last_page(pages, read, calls):
+    from providers.sync.trakt._status import read_pages
+
+    adapter, seen = _trakt_status_pages(pages)
+    assert len(read_pages(adapter, "/sync/history")) == read
+    assert seen == calls
+
+
+def test_trakt_status_read_still_fails_when_rows_are_missing():
+    from providers.sync.trakt._status import read_pages
+
+    adapter, _ = _trakt_status_pages([([1, 2], 4), ([3], 4)])
+    with pytest.raises(RuntimeError, match="trakt_status_incomplete_read"):
+        read_pages(adapter, "/sync/history")
 
 
 def test_unsafe_endpoint_is_not_shown(sync_case, monkeypatch):

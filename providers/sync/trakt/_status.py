@@ -44,7 +44,8 @@ def object_read(adapter, path, **kwargs):
 def read_pages(adapter, path, **params) -> list[Mapping[str, Any]]:
     pager = TraktPager("status")
     result: list[Mapping[str, Any]] = []
-    expected_pages = expected_items = 0
+    expected_pages = 0
+    counts: list[int] = []
     for page in page_numbers():
         response = adapter.client.get(BASE + path, params={**params, "page": page, "limit": 250})
         rows = pager.read(response, page)
@@ -59,10 +60,13 @@ def read_pages(adapter, path, **params) -> list[Mapping[str, Any]]:
         if actual != page or min(current) < 0:
             raise RuntimeError("trakt_status_snapshot_changed")
         expected_pages = max(expected_pages, current[0])
-        expected_items = max(expected_items, current[1])
+        if rows:
+            counts.append(current[1])
+        if len(set(counts[:-1])) > 1:
+            raise RuntimeError("trakt_status_snapshot_changed")
         result.extend(rows)
-        if not rows:
-            if page < expected_pages or len(result) != expected_items:
+        if not rows or pager.last(response, page, rows):
+            if page < expected_pages or len(result) != (counts[-1] if counts else current[1]):
                 raise RuntimeError("trakt_status_incomplete_read")
             return result
     raise RuntimeError("trakt_status_incomplete_read")

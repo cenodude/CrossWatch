@@ -156,12 +156,13 @@ def _item_from_row(row: Mapping[str, Any]) -> tuple[str | None, dict[str, Any] |
     return key, item, None
 
 
-def _progress_page(adapter: Any, media_type: str, page: int, limit: int, *, pager: TraktPager) -> list[Mapping[str, Any]]:
+def _progress_page(adapter: Any, media_type: str, page: int, limit: int, *, pager: TraktPager) -> tuple[list[Mapping[str, Any]], bool]:
     response = adapter.client.get(
         f"{adapter.client.BASE}/sync/playback/{media_type}",
         params={"extended": "full", "page": int(page), "limit": int(limit)},
     )
-    return pager.read(response, page)
+    rows = pager.read(response, page)
+    return rows, pager.last(response, page, rows)
 
 
 @retained_read
@@ -179,7 +180,7 @@ def build_index(adapter: Any, **_kwargs: Any) -> dict[str, dict[str, Any]]:
         page = 1
         pager = TraktPager("progress")
         while True:
-            rows = _progress_page(adapter, media_type, page, limit, pager=pager)
+            rows, last = _progress_page(adapter, media_type, page, limit, pager=pager)
             if not rows:
                 break
             rows_seen += len(rows)
@@ -194,6 +195,8 @@ def build_index(adapter: Any, **_kwargs: Any) -> dict[str, dict[str, Any]]:
                 selected, action = select_progress_record(out.get(key), item)
                 out[key] = selected
                 _dbg("item", canonical_key=key, media_type=item.get("type"), progress_ms=item.get("progress_ms"), duration_ms=item.get("duration_ms"), action=action)
+            if last:
+                break
             page += 1
     _info("index_done", count=len(out), rows=rows_seen, skipped=sum(skipped.values()), skipped_reasons=skipped)
     return out

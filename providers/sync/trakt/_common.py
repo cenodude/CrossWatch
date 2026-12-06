@@ -69,6 +69,16 @@ class TraktPager:
         self.seen.add(fingerprint)
         return rows
 
+    @staticmethod
+    def last(response: Any, page: int, rows: list[Any]) -> bool:
+        headers = {str(k).lower(): v for k, v in (getattr(response, "headers", None) or {}).items()}
+        try:
+            pages = int(headers["x-pagination-page-count"])
+            limit = int(headers["x-pagination-limit"])
+        except (KeyError, TypeError, ValueError):
+            return False
+        return 0 < len(rows) < limit and page >= pages
+
 
 # headers
 def _user_agent() -> str:

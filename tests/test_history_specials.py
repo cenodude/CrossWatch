@@ -880,7 +880,7 @@ def test_trakt_history_index_keeps_epoch_zero_watched_at(monkeypatch) -> None:
     saved: dict[str, object] = {}
 
     monkeypatch.setattr(trakt_history, "_load_cache_doc", lambda: {})
-    monkeypatch.setattr(trakt_history, "_save_cache_doc", lambda items, watched_at, validated_at=None: saved.update(items=items))
+    monkeypatch.setattr(trakt_history, "_save_cache_doc", lambda items, watched_at, validated_at=None, gap=None: saved.update(items=items))
     monkeypatch.setattr(trakt_history, "fetch_last_activities", lambda *a, **k: None)
     monkeypatch.setattr(trakt_history, "update_watermarks_from_last_activities", lambda *a, **k: None)
     monkeypatch.setattr(trakt_history, "_preflight_total", lambda *a, **k: None)
@@ -924,6 +924,9 @@ def test_trakt_unknown_date_play_reads_as_undated_watch(monkeypatch) -> None:
 
         def read(self, response, page, **_kwargs):
             return rows if page == 1 else []
+
+        def last(self, *_args):
+            return False
 
     monkeypatch.setattr(trakt_history, "TraktPager", Pager)
     monkeypatch.setattr(trakt_history, "request_with_retries", lambda *a, **k: None)
@@ -977,8 +980,8 @@ def test_trakt_unknown_watch_delta_falls_back_once(monkeypatch) -> None:
     doc = {"items": {f"tmdb:11@{trakt_history._as_epoch(old_stamp)}": dated}, "wm": {"watched_at": old_stamp}}
     calls = []
 
-    def save(items, watched_at, validated_at=None):
-        doc.update(items=dict(items), wm={"watched_at": watched_at}, validated_at=validated_at)
+    def save(items, watched_at, validated_at=None, gap=None):
+        doc.update(items=dict(items), wm={"watched_at": watched_at}, validated_at=validated_at, gap=gap)
 
     def fetch(_session, _headers, url, **kwargs):
         calls.append((url, kwargs.get("start_at")))
@@ -1001,6 +1004,37 @@ def test_trakt_unknown_watch_delta_falls_back_once(monkeypatch) -> None:
     assert len(calls) == 4
     assert all(start for _, start in calls[:2])
     assert all(start is None for _, start in calls[2:])
+
+
+def _trakt_gap_case(monkeypatch, doc, totals, rows):
+    stamp = "2026-10-12T23:00:00.000Z"
+    saved, fetched = {}, []
+    monkeypatch.setattr(trakt_history, "_load_cache_doc", lambda: doc)
+    monkeypatch.setattr(trakt_history, "_save_cache_doc", lambda items, watched_at, validated_at=None, gap=None: saved.update(items=dict(items), gap=gap))
+    monkeypatch.setattr(trakt_history, "_bust_index_cache", lambda **k: None)
+    monkeypatch.setattr(trakt_history, "fetch_last_activities", lambda *a, **k: {"movies": {"watched_at": stamp}})
+    monkeypatch.setattr(trakt_history, "update_watermarks_from_last_activities", lambda *a, **k: None)
+    monkeypatch.setattr(trakt_history, "headers_for_adapter", lambda *a, **k: {})
+    monkeypatch.setattr(trakt_history, "_preflight_total", lambda _s, _h, url, **k: totals[url == trakt_history.URL_HIST_MOV])
+    monkeypatch.setattr(trakt_history, "_fetch_history", lambda _s, _h, url, **k: fetched.append(url) or (rows if url == trakt_history.URL_HIST_MOV else []))
+    return stamp, saved, fetched
+
+
+def test_trakt_history_learns_rows_trakt_counts_but_never_sends(monkeypatch):
+    rows = [{"type": "movie", "ids": {"tmdb": str(n)}, "watched_at": "2026-10-12T23:00:00.000Z"} for n in (11, 22)]
+    _, saved, fetched = _trakt_gap_case(monkeypatch, {}, {True: 3, False: 2}, rows)
+    assert len(trakt_history.build_index(_trakt_adapter())) == 2
+    assert saved["gap"] == 3 and len(fetched) == 2
+
+
+@pytest.mark.parametrize("totals,refetched", [({True: 3, False: 2}, False), ({True: 4, False: 2}, True), ({True: 2, False: 2}, True)])
+def test_trakt_history_cache_matches_with_the_learned_gap(monkeypatch, totals, refetched):
+    stamp = "2026-10-12T23:00:00.000Z"
+    items = {f"tmdb:{n}@{trakt_history._as_epoch(stamp)}": {"type": "movie", "ids": {"tmdb": str(n)}, "watched_at": stamp} for n in (11, 22)}
+    _, saved, fetched = _trakt_gap_case(monkeypatch, {"items": items, "wm": {"watched_at": stamp}, "gap": 3}, totals, list(items.values()))
+    trakt_history.build_index(_trakt_adapter())
+    assert bool(fetched) is refetched
+    assert saved["gap"] == (totals[True] + totals[False] - 2 if refetched else 3)
 
 
 def test_trakt_unknown_history_collection_uses_collection_time(monkeypatch) -> None:
