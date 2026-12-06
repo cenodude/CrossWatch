@@ -100,7 +100,7 @@ export function mappingAppliesToRow(rule, row, pairId) {
     && [rule.key, rule.original_key].includes(row.key);
 }
 
-export function openMappingWorkspace({rows, session = {}, json, post, onSaved, onClose, total, mappingApi, standalone = false, scope = "pair", scopes = [{id:"pair", label:T("sync.mapping.scopePair")}, {id:"shared", label:T("sync.mapping.scopeShared")}], scopeNote = null, staged = false, direct = false, recovery = false, allowMovieConversion = false, onEpisodeGroup, pairId = session.pair_id, onRemoved}) {
+export function openMappingWorkspace({rows, session = {}, json, post, onSaved, onClose, total, mappingApi, standalone = false, scope = "pair", scopes = [{id:"pair", label:T("sync.mapping.scopePair")}, {id:"shared", label:T("sync.mapping.scopeShared")}], scopeNote = null, staged = false, direct = false, recovery = false, allowMovieConversion = false, onEpisodeGroup, pairId = session.pair_id, onRemoved, accounts = null}) {
   const api = mappingApi || {
     catalogs: row => json(`/api/interactive-sync/${session.id}/mapping-catalogs?${new URLSearchParams({revision:session.revision, row_id:row.id})}`),
     search: (row, q, catalog, options) => json(`/api/interactive-sync/${session.id}/mapping-search?${new URLSearchParams({revision:session.revision, row_id:row.id, q, catalog})}`, options),
@@ -148,6 +148,7 @@ export function openMappingWorkspace({rows, session = {}, json, post, onSaved, o
   };
   dialog.innerHTML = `<header class="cw-tool-head"><span class="cw-tool-icon">${icon("link")}</span><span class="cw-tool-titles"><h2 tabindex="-1">${recovery ? T("sync.mapping.recoverTitle") : T("sync.mapping.fixTitle")}</h2><p>${recovery ? T("sync.mapping.recoverIntro") : T("sync.mapping.fixIntro")}</p></span><button type="button" class="cw-tool-close" data-close aria-label="${TH("sync.mapping.close")}" title="${TH("sync.mapping.close")}">${icon("close")}</button></header>
     <div class="is-mapping-body">
+    ${accounts?.items?.length > 1 ? `<div class="is-map-accounts" role="radiogroup" aria-label="${TH("sync.mapping.fixOnAccount")}"><span>${TH("sync.mapping.fixOnAccount")}</span>${accounts.items.map(account => `<button type="button" class="is-map-account${account.id === accounts.active ? " on" : ""}" role="radio" aria-checked="${account.id === accounts.active}" data-account="${esc(account.id)}">${account.logo ? `<img src="${esc(account.logo)}" alt="">` : ""}<span>${esc(account.label)}</span></button>`).join("")}</div>` : ""}
     <div class="is-map-intro">${rows.length > 1 || total > rows.length ? `<span>${TH(recovery ? "sync.mapping.titleCount" : "sync.mapping.itemCount", {count: rows.length})}${total > rows.length ? ` ${TH("sync.mapping.fromResults", {count: total})}` : ""}</span>` : ""}</div>
     ${recovery ? "" : `<details class="is-map-about"><summary aria-label="${TH("sync.mapping.aboutLabel")}">${icon("info")}<span>${TH("sync.mapping.about")}</span></summary><p>${TH("sync.mapping.aboutBody")} ${standalone ? T("sync.mapping.runAgain") : T("sync.mapping.updatesReview")}</p></details>`}
     ${recovery ? `<p>${TH("sync.mapping.recoveryIntro")}</p><p><strong>${TH("sync.mapping.trafficWarning")}</strong> ${TH("sync.mapping.trafficBody")}</p>` : ""}
@@ -690,10 +691,17 @@ export function openMappingWorkspace({rows, session = {}, json, post, onSaved, o
     drafts.forEach(d => { d.checked = checked; });
     selectionChanged();
   };
-  async function close() {
-    if (saving || (searching && !background)) return;
-    if (drafts.some(d => d.dirty && JSON.stringify(d.item) !== d.persisted) && !(await (window.CW?.MobileUI?.ask || window.confirm)(T("sync.mapping.discard")))) return;
+  async function canLeave() {
+    if (saving || (searching && !background)) return false;
+    return !drafts.some(d => d.dirty && JSON.stringify(d.item) !== d.persisted) || !!(await (window.CW?.MobileUI?.ask || window.confirm)(T("sync.mapping.discard")));
+  }
+  async function leave() {
+    if (!(await canLeave())) return false;
     dismiss();
+    return true;
+  }
+  async function close() {
+    await leave();
   }
   function dismiss() {
     if (closed) return;
@@ -711,6 +719,21 @@ export function openMappingWorkspace({rows, session = {}, json, post, onSaved, o
   });
   dialog.addEventListener("cancel", event => { event.preventDefault(); close(); });
   $("[data-close]").onclick = close;
+  const accountButtons = [...dialog.querySelectorAll("[data-account]")];
+  accountButtons.forEach(button => button.onclick = async () => {
+    const id = button.getAttribute("data-account") || "";
+    if (id === accounts.active || accountButtons.some(other => other.disabled) || !(await canLeave())) return;
+    accountButtons.forEach(other => { other.disabled = true; });
+    const edits = JSON.stringify(drafts.map(d => d.item));
+    let open = null;
+    try { open = await accounts.pick(id); } catch {}
+    if (closed) return;
+    const changed = JSON.stringify(drafts.map(d => d.item)) !== edits;
+    if (typeof open !== "function" || saving || (changed && !(await canLeave()))) return void accountButtons.forEach(other => { other.disabled = false; });
+    if (closed) return;
+    dismiss();
+    open();
+  });
   if (single && pairId && onRemoved && first.source && first.key) {
     const section = document.createElement("div");
     section.className = "is-map-intro";

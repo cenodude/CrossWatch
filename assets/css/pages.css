@@ -4603,6 +4603,10 @@ button.cw-journal-cell{cursor:pointer}
 .cw-tool-row-copy small{display:inline-flex;align-items:center;flex-wrap:wrap;gap:5px;line-height:1.4}
 .cw-tool-row-copy small .material-symbols-rounded{font-size:15px}
 .cw-tool-row-actions{display:flex;flex-wrap:wrap;gap:8px;flex:0 0 auto}
+.cw-fix-pick-dialog{width:min(600px,calc(100vw - 32px))}
+.cw-page-menu .cw-menu-item[hidden]{display:none}
+.cw-fix-pick-dialog .cw-tool-rows{overflow:hidden}
+.cw-tool-row.cw-fix-pick{width:100%;font:inherit;text-align:left;cursor:pointer}
 .cw-tool-tag{display:inline-flex;align-items:center;gap:3px;margin-left:6px}
 .cw-tool-auto>details>summary{display:flex;align-items:center;gap:12px;padding:11px 14px;cursor:pointer;list-style:none}
 .cw-tool-auto>details>summary::-webkit-details-marker{display:none}

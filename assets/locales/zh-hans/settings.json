@@ -2308,6 +2308,7 @@
       "close": "关闭",
       "recoverIntro": "选择正确的作品并查看你的变更。",
       "fixIntro": "找到正确的作品，检查结果，然后保存。",
+      "fixOnAccount": "在此账户修正匹配",
       "about": "关于映射",
       "aboutLabel": "关于已保存的映射",
       "runAgain": "再次运行配对以使用你的修正重试。",

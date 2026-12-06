@@ -33,6 +33,8 @@
       "events": "Gebeurtenissen",
       "importExport": "Importeren / exporteren",
       "maintenance": "Onderhoudshulpmiddelen",
+      "fixMatch": "Een verkeerde match corrigeren",
+      "animeMappings": "Anime-koppelingen",
       "logs": "Logboeken",
       "editor": "Editor",
       "backups": "Back-up en herstel",
@@ -1658,7 +1660,13 @@
     "fixMatch": {
       "saved_one": "Match gecorrigeerd op {{count}} record",
       "saved_other": "Match gecorrigeerd op {{count}} records",
-      "notFound": "Dit account heeft geen record van deze titel."
+      "notFound": "Dit account heeft geen record van deze titel.",
+      "leftCopy": "De gecorrigeerde titel is uit deze kopie gehaald. Kopieer hem opnieuw vanuit de Hub.",
+      "pickIntro": "Zoek de titel met de verkeerde match en corrigeer die in het volgende scherm.",
+      "search": "Titels zoeken",
+      "typeToSearch": "Typ minstens 2 tekens om te zoeken.",
+      "noResults": "Geen titels gevonden.",
+      "searching": "Zoeken..."
     },
     "accounts": {
       "button": "Accounts kiezen",

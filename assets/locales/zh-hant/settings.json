@@ -2308,6 +2308,7 @@
       "close": "關閉",
       "recoverIntro": "選擇正確的作品並檢閱你的變更。",
       "fixIntro": "找到正確的作品，檢查結果，然後儲存。",
+      "fixOnAccount": "在此帳戶修正配對",
       "about": "關於對應",
       "aboutLabel": "關於已儲存的對應",
       "runAgain": "再次執行配對以使用你的修正重試。",

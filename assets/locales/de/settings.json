@@ -2308,6 +2308,7 @@
       "close": "Schließen",
       "recoverIntro": "Wähle den richtigen Titel und prüfe deine Änderungen.",
       "fixIntro": "Finde den richtigen Titel, prüfe das Ergebnis und speichere dann.",
+      "fixOnAccount": "Zuordnung korrigieren in",
       "about": "Über Zuordnungen",
       "aboutLabel": "Über gespeicherte Zuordnungen",
       "runAgain": "Führe das Paar erneut aus, um es mit deiner Korrektur zu versuchen.",

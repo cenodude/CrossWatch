@@ -154,7 +154,8 @@ html[data-cw-theme] .cw-mw.cw-mw-compact .cw-mw-media-toggle .cw-mw-chip.active 
 }
 .cw-mw-links { display:flex; align-items:center; gap:14px; margin-top:4px; }
 .cw-mw-links .cw-mw-link { display:inline-flex; align-items:center; gap:4px; }
-.cw-mw-link.is-remove-rating { display:inline-flex; align-items:center; gap:4px; justify-self:start; }
+.cw-mw-top .cw-mw-top-action { flex:0 0 auto; min-height:34px; padding:0 12px; font-size:13px; }
+.cw-mw-top .cw-mw-top-action .material-symbols-rounded { font-size:18px; }
 .cw-mw-grow { flex:1; }
 .cw-mw-block { display:grid; gap:8px; margin-top:6px; }
 .cw-mw-q-label { color:var(--mw-muted); font-size:13px; font-weight:500; }
@@ -307,3 +308,19 @@ html[data-cw-theme] .cw-mw.cw-mw-compact .cw-mw-media-toggle .cw-mw-chip.active 
 .cw-mw .cw-mw-rating-remove .material-symbols-rounded { font-size:22px; }
 .cw-mw-flow[data-step="search"] .cw-tool-foot:has(.cw-mw-status:empty) { display:none; }
 @media(max-width:640px) { .cw-mw-flow .cw-tool-foot { padding-bottom:calc(12px + env(safe-area-inset-bottom)); } .cw-mw-flow .cw-tool-foot-end { flex:1 1 100%; flex-wrap:nowrap; } .cw-mw-flow .cw-tool-foot-end>.cw-btn { flex:1; } }
+.cw-mw-review { display:grid; gap:12px; }
+.cw-mw-review > .cw-mw-muted { margin:0; }
+.cw-mw-review .cw-mw-box-tick.on { border-color:var(--mw-accent); background:var(--mw-accent); }
+.cw-mw-review .cw-mw-rm-text small { white-space:normal; }
+.cw-mw-rv-tabs { flex-wrap:wrap; gap:2px; }
+.cw-mw-rv-tabs button { min-width:max-content; padding:0 12px; white-space:nowrap; }
+.cw-mw-rv-tabs button:disabled { cursor:default; opacity:.5; }
+.cw-mw-rv-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; }
+.cw-mw.cw-mw-compact .cw-mw-rv-tools .cw-mw-input { flex:1 1 220px; width:auto; height:40px!important; border-radius:12px; }
+.cw-mw-rv-pager { display:flex; align-items:center; justify-content:center; gap:12px; color:var(--mw-muted); font-size:13px; font-variant-numeric:tabular-nums; }
+.cw-mw-rv-pager button { display:grid; place-items:center; width:34px; height:34px; padding:0; border:1px solid var(--mw-border); border-radius:50%; background:var(--mw-card); color:var(--mw-text); cursor:pointer; }
+.cw-mw-rv-pager button:disabled { cursor:default; opacity:.35; }
+.cw-mw-rv-pager .material-symbols-rounded { font-size:20px; }
+@media(max-width:700px) {
+  .cw-mw-rv-tabs button { flex:1 1 auto; }
+}

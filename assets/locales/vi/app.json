@@ -33,6 +33,8 @@
       "events": "Sự kiện",
       "importExport": "Nhập / Xuất",
       "maintenance": "Công cụ bảo trì",
+      "fixMatch": "Sửa một khớp sai",
+      "animeMappings": "Ánh xạ anime",
       "logs": "Nhật ký",
       "editor": "Trình chỉnh sửa",
       "backups": "Sao lưu & khôi phục",
@@ -1658,7 +1660,13 @@
     "fixMatch": {
       "saved_one": "Đã sửa khớp cho {{count}} bản ghi",
       "saved_other": "Đã sửa khớp cho {{count}} bản ghi",
-      "notFound": "Tài khoản này không có bản ghi của tựa này."
+      "notFound": "Tài khoản này không có bản ghi của tựa này.",
+      "leftCopy": "Tựa đã sửa đã bị bỏ khỏi lần sao chép này. Hãy sao chép lại từ Hub.",
+      "pickIntro": "Tìm tiêu đề bị khớp sai, rồi sửa nó ở màn hình tiếp theo.",
+      "search": "Tìm tiêu đề",
+      "typeToSearch": "Nhập ít nhất 2 ký tự để tìm.",
+      "noResults": "Không tìm thấy tiêu đề.",
+      "searching": "Đang tìm..."
     },
     "accounts": {
       "button": "Chọn tài khoản",

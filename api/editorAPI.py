@@ -1768,7 +1768,19 @@ def _items_confirmed_by_send(feature: Kind, items: list[dict[str, Any]], result:
     confirmed = int(result.get("confirmed", result.get("count", 0)) or 0)
     if confirmed <= 0:
         return []
-    return items[: min(confirmed, len(items))]
+    unresolved = {str(k) for k in result.get("unresolved_keys") or [] if k}
+    left = [item for item in items if not unresolved & _send_item_keys(feature, item)]
+    return left if confirmed >= len(left) else []
+
+
+def _send_item_keys(feature: Kind, item: Mapping[str, Any]) -> set[str]:
+    event = str(item.get("_cw_event_key") or "")
+    keys = {event, _editor_item_key(feature, event, item)}
+    try:
+        keys.add(canonical_key(item) or "")
+    except Exception:
+        pass
+    return {key for key in keys if key}
 
 
 def _merge_sent_items_into_state(
@@ -1923,9 +1935,11 @@ def remember_sent_items(
 
 @router.post("/send/missing")
 def api_editor_send_missing(payload: dict[str, Any] = Body(...), request: Request = cast(Request, None)) -> dict[str, Any]:
-    from services.editor_removal import present_on_account
+    from services.copy_review import cleaned_episode_ids, possible_duplicates
+    from services.editor_removal import presence_and_records, present_on_account
 
     feature = _normalize_kind(str(payload.get("kind") or "watchlist"))
+    review = payload.get("review") is True
     raw_items = payload.get("items")
     if not isinstance(raw_items, list) or not raw_items:
         raise HTTPException(status_code=400, detail="No items selected")
@@ -1935,6 +1949,9 @@ def api_editor_send_missing(payload: dict[str, Any] = Body(...), request: Reques
     if not isinstance(selected_targets, list) or not selected_targets:
         raise HTTPException(status_code=400, detail="No target providers selected")
     indexed = [(index, item) for index, item in ((index, _normalize_send_item(raw, feature)) for index, raw in enumerate(raw_items)) if item is not None]
+    valid = {index for index, _ in indexed}
+    invalid = [index for index in range(len(raw_items)) if index not in valid]
+    cleaned = cleaned_episode_ids([item for _, item in indexed]) if review else {}
     cfg = load_config() or {}
     allowed = {
         (str(it.get("provider") or "").upper(), normalize_instance_id(it.get("instance") or "default"))
@@ -1949,14 +1966,30 @@ def api_editor_send_missing(payload: dict[str, Any] = Body(...), request: Reques
         if (provider, instance) not in allowed:
             results.append({"provider": provider, "instance": instance, "ok": False, "error": "provider_not_allowed"})
             continue
+        items = [item for _, item in indexed]
         try:
-            flags = present_on_account(cfg, feature, provider, instance, [item for _, item in indexed])
+            if review:
+                flags, records = presence_and_records(cfg, feature, provider, instance, items)
+            else:
+                flags, records = present_on_account(cfg, feature, provider, instance, items), {}
         except Exception:
             _emit_editor_operation("live_check_failed", dst=provider, instance=instance, feature=feature, count=len(indexed))
             results.append({"provider": provider, "instance": instance, "ok": False, "error": "live_check_failed"})
             continue
         missing = [index for (index, _), found in zip(indexed, flags) if not found]
-        results.append({"provider": provider, "instance": instance, "ok": True, "missing": missing, "present": len(indexed) - len(missing)})
+        row: dict[str, Any] = {"provider": provider, "instance": instance, "ok": True, "missing": missing, "present": len(indexed) - len(missing)}
+        if review:
+            open_at = [at for at, found in enumerate(flags) if not found]
+            duplicates: dict[int, dict[str, Any]] = {}
+            if feature == "history":
+                try:
+                    duplicates = possible_duplicates(items, open_at, records)
+                except Exception:
+                    duplicates = {}
+            row["cleaned"] = {str(indexed[at][0]): keys for at, keys in cleaned.items() if not flags[at]}
+            row["duplicates"] = {str(indexed[at][0]): found for at, found in duplicates.items()}
+            row["invalid"] = invalid
+        results.append(row)
     return {"ok": bool(results) and all(row["ok"] for row in results), "kind": feature, "checked": len(indexed), "results": results}
 
 

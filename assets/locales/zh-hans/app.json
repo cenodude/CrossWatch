@@ -33,6 +33,8 @@
       "events": "事件",
       "importExport": "导入 / 导出",
       "maintenance": "维护工具",
+      "fixMatch": "修正错误的比对",
+      "animeMappings": "动画映射",
       "logs": "日志",
       "editor": "编辑器",
       "backups": "备份与还原",
@@ -1658,7 +1660,13 @@
     "fixMatch": {
       "saved_one": "已修正 {{count}} 条记录的匹配",
       "saved_other": "已修正 {{count}} 条记录的匹配",
-      "notFound": "此账户没有该标题的记录。"
+      "notFound": "此账户没有该标题的记录。",
+      "leftCopy": "已修正的标题已从本次复制中移除。请从 Hub 再次复制。",
+      "pickIntro": "找到比对错误的标题，然后在下一个画面中修正。",
+      "search": "搜索标题",
+      "typeToSearch": "至少输入 2 个字符进行搜索。",
+      "noResults": "未找到标题。",
+      "searching": "正在搜索..."
     },
     "accounts": {
       "button": "选择账户",

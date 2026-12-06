@@ -33,6 +33,8 @@
       "events": "Events",
       "importExport": "Import / Export",
       "maintenance": "Maintenance tools",
+      "fixMatch": "Fix a wrong match",
+      "animeMappings": "Anime mappings",
       "logs": "Logs",
       "editor": "Editor",
       "backups": "Backup & Restore",
@@ -1658,7 +1660,13 @@
     "fixMatch": {
       "saved_one": "Fixed the match on {{count}} record",
       "saved_other": "Fixed the match on {{count}} records",
-      "notFound": "This account has no record of this title."
+      "notFound": "This account has no record of this title.",
+      "leftCopy": "The fixed title was taken out of this copy. Copy it again from the Hub.",
+      "pickIntro": "Find the title with the wrong match, then fix it in the next screen.",
+      "search": "Search titles",
+      "typeToSearch": "Type at least 2 letters to search.",
+      "noResults": "No titles found.",
+      "searching": "Searching..."
     },
     "accounts": {
       "button": "Choose accounts",

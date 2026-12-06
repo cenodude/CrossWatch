@@ -1030,6 +1030,7 @@ function cwAnimeMappingRenderStatus(st = {}) {
   const updatedCompact = _cwFormatCompactUtc(updatedAt);
 
   _cwSetChecked("anime_mapping_enabled", enabled);
+  document.getElementById("tab-anime_mappings")?.toggleAttribute("hidden", !enabled);
   _cwSetChecked("anime_mapping_auto_update", autoUpdate);
   _cwSetText("anime_mapping_dataset", dataset);
   _cwSetStat("anime_mapping_generated", updatedCompact);

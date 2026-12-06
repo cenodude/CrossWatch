@@ -304,3 +304,10 @@ html:has(dialog.is-mapping-dialog[open]) { overflow: hidden; }
   .is-page .is-table.is-report-items td:nth-child(3) { grid-column: 2; grid-row: 1; align-self: start; }
   .is-page .is-table.is-report-items td:nth-child(2), .is-page .is-table.is-report-items td.is-report-reason { grid-column: 1 / -1; }
 }
+.is-map-accounts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0 4px; }
+.is-map-accounts > span { margin-right: 4px; color: var(--is-muted); font-size: 12px; }
+.is-map-account { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px 0 10px; border: 1px solid var(--is-line); border-radius: 999px; background: var(--is-card); color: var(--fg, #edf0f8); font: inherit; font-size: 13px; cursor: pointer; }
+.is-map-account img { width: 18px; height: 18px; object-fit: contain; }
+.is-map-account:hover:not(:disabled) { border-color: color-mix(in srgb, var(--is-accent) 45%, var(--is-line)); }
+.is-map-account.on { border-color: var(--is-accent); background: color-mix(in srgb, var(--is-accent) 12%, var(--is-card)); font-weight: 600; }
+.is-map-account:disabled { cursor: default; opacity: .6; }

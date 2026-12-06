@@ -308,9 +308,12 @@ def _profile_nav_tab(route: str, href: str, active: bool = False) -> str:
 _TOOLS_MENU_ITEMS: tuple[tuple[str, str, str, int], ...] = (
     ("events", "history", "navigation.pages.events", 0),
     ("logs", "receipt_long", "navigation.pages.logs", 0),
+    ("maintenance", "build", "navigation.pages.maintenance", 0),
     ("editor", "edit_note", "navigation.pages.editor", 1),
     ("analyzer", "monitoring", "navigation.pages.analyzer", 1),
     ("import_export", "import_export", "navigation.pages.importExport", 1),
+    ("fix_match", "link", "navigation.pages.fixMatch", 1),
+    ("anime_mappings", "rule_settings", "navigation.pages.animeMappings", 1),
     ("backups", "backup", "navigation.pages.backups", 2),
 )
 _TOOLS_MENU_GROUPS: tuple[tuple[str, str], ...] = (
@@ -320,18 +323,30 @@ _TOOLS_MENU_GROUPS: tuple[tuple[str, str], ...] = (
 )
 
 
+def _anime_mapping_enabled() -> bool:
+    try:
+        from cw_platform.config_base import load_config
+
+        block = (load_config() or {}).get("anime_mapping")
+        return isinstance(block, dict) and bool(block.get("enabled"))
+    except Exception:
+        return False
+
+
 def _tools_menu(*, maintenance: bool = True, href_prefix: str = "") -> str:
     items: list[str] = []
     group: int | None = None
+    anime = maintenance and _anime_mapping_enabled()
     for route, icon, label, item_group in _TOOLS_MENU_ITEMS:
-        if route == "backups" and not maintenance:
+        if route in {"backups", "maintenance", "anime_mappings"} and not maintenance:
             continue
+        hide = " hidden" if route == "anime_mappings" and not anime else ""
         if item_group != group:
             name, group_label = _TOOLS_MENU_GROUPS[item_group]
             items.append(f'<div class="cw-menu-label" role="presentation" data-menu-group="{name}">[[t:{group_label}]]</div>')
         group = item_group
         items.append(
-            f'<button id="tab-{route}" class="cw-menu-item" type="button" role="menuitem" onclick="window.cwToolsMenuSelect(\'{route}\')">'
+            f'<button id="tab-{route}" class="cw-menu-item" type="button" role="menuitem"{hide} onclick="window.cwToolsMenuSelect(\'{route}\')">'
             f'<span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">{icon}</span><span>[[t:{label}]]</span></button>'
         )
     prefix = f' data-href-prefix="{html_lib.escape(href_prefix, quote=True)}"' if href_prefix else ""
@@ -2363,7 +2378,7 @@ __CW_NAV_PROFILE_MENU__
 </div>
 
 
-<script>(()=>{const $=id=>document.getElementById(id),closeMenu=id=>{const m=$("cw-"+id+"-menu"),b=$("tab-"+id);m?.classList.add("hidden");b?.setAttribute("aria-expanded","false")},closeAll=()=>{closeMenu("settings");closeMenu("about");closeMenu("tools")},toggleMenu=(id,e)=>{e?.preventDefault?.();e?.stopPropagation?.();const m=$("cw-"+id+"-menu"),b=$("tab-"+id);if(!m||!b)return;const open=m.classList.contains("hidden");closeAll();m.classList.toggle("hidden",!open);b.setAttribute("aria-expanded",String(open))},setHelp=open=>{const o=$("cw-help-overlay");if(!o)return;if(open){const f=$("cw-help-frame");if(f&&!f.src)f.src="https://wiki.crosswatch.app";o.classList.remove("hidden");o.setAttribute("aria-hidden","false")}else{o.classList.add("hidden");o.setAttribute("aria-hidden","true")}},openSettings=pane=>{window.showTab?.("settings");setTimeout(()=>window.cwSettingsSelect?.(pane),0)};window.CW_CURRENT_VERSION="__CW_CURRENT_VERSION__";window.APP_VERSION="__CW_VERSION__";window["__CW_"+"VERSION__"]=window.APP_VERSION;window.__cwAssetVersions=__CW_ASSET_VERSIONS__;window.cwOpenHelp=()=>setHelp(true);window.cwCloseHelp=()=>setHelp(false);window.openHelp=()=>window.location?.protocol==="https:"?window.cwOpenHelp?.():window.open("https://wiki.crosswatch.app","_blank","noopener,noreferrer");window.cwCloseAboutMenu=()=>closeMenu("about");window.cwCloseSettingsMenu=()=>closeMenu("settings");window.cwToggleAboutMenu=e=>toggleMenu("about",e);window.cwToggleSettingsMenu=e=>toggleMenu("settings",e);window.cwCloseToolsMenu=()=>closeMenu("tools");window.cwToggleToolsMenu=e=>toggleMenu("tools",e);window.cwToolsMenuSelect=r=>{closeMenu("tools");const f={events:"openEvents",logs:"openLogs",analyzer:"openAnalyzer",import_export:"openExporter",maintenance:"openMaintenance"}[r];return f&&typeof window[f]==="function"?window[f]():window.showTab?.(r)};window.cwAboutMenuSelect=w=>(closeMenu("about"),w==="about"?window.openAbout?.():w==="help"?window.openHelp?.():w==="assistant"?window.openAssistant?.():undefined);window.cwSettingsMenuSelect=w=>{closeMenu("settings");if(w==="overview")return openSettings("overview");if(w==="providers")return openSettings("providers");if(w==="scheduling")return openSettings("scheduling");if(w==="pairs"||w==="sync")return openSettings("sync");if(w==="scrobbler")return openSettings("scrobbler");if(w==="app")return openSettings("app");if(w==="maintenance")return openSettings("maintenance")};document.addEventListener("click",e=>{const o=$("cw-help-overlay"),c=$("cw-help-card"),aboutHost=$("tab-about-menu"),settingsHost=$("tab-settings-menu"),toolsHost=$("tab-tools-menu");if(o&&!o.classList.contains("hidden")&&c&&!c.contains(e.target))window.cwCloseHelp?.();if(aboutHost&&!aboutHost.contains(e.target))closeMenu("about");if(settingsHost&&!settingsHost.contains(e.target))closeMenu("settings");if(toolsHost&&!toolsHost.contains(e.target))closeMenu("tools")},true);document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;window.cwCloseHelp?.();closeAll()},true)})();</script>
+<script>(()=>{const $=id=>document.getElementById(id),closeMenu=id=>{const m=$("cw-"+id+"-menu"),b=$("tab-"+id);m?.classList.add("hidden");b?.setAttribute("aria-expanded","false")},closeAll=()=>{closeMenu("settings");closeMenu("about");closeMenu("tools")},toggleMenu=(id,e)=>{e?.preventDefault?.();e?.stopPropagation?.();const m=$("cw-"+id+"-menu"),b=$("tab-"+id);if(!m||!b)return;const open=m.classList.contains("hidden");closeAll();m.classList.toggle("hidden",!open);b.setAttribute("aria-expanded",String(open))},setHelp=open=>{const o=$("cw-help-overlay");if(!o)return;if(open){const f=$("cw-help-frame");if(f&&!f.src)f.src="https://wiki.crosswatch.app";o.classList.remove("hidden");o.setAttribute("aria-hidden","false")}else{o.classList.add("hidden");o.setAttribute("aria-hidden","true")}},openSettings=pane=>{window.showTab?.("settings");setTimeout(()=>window.cwSettingsSelect?.(pane),0)};window.CW_CURRENT_VERSION="__CW_CURRENT_VERSION__";window.APP_VERSION="__CW_VERSION__";window["__CW_"+"VERSION__"]=window.APP_VERSION;window.__cwAssetVersions=__CW_ASSET_VERSIONS__;window.cwOpenHelp=()=>setHelp(true);window.cwCloseHelp=()=>setHelp(false);window.openHelp=()=>window.location?.protocol==="https:"?window.cwOpenHelp?.():window.open("https://wiki.crosswatch.app","_blank","noopener,noreferrer");window.cwCloseAboutMenu=()=>closeMenu("about");window.cwCloseSettingsMenu=()=>closeMenu("settings");window.cwToggleAboutMenu=e=>toggleMenu("about",e);window.cwToggleSettingsMenu=e=>toggleMenu("settings",e);window.cwCloseToolsMenu=()=>closeMenu("tools");window.cwToggleToolsMenu=e=>toggleMenu("tools",e);window.cwToolsMenuSelect=r=>{closeMenu("tools");const f={events:"openEvents",logs:"openLogs",analyzer:"openAnalyzer",import_export:"openExporter",maintenance:"openMaintenance",anime_mappings:"openAnimeOverridesModal",fix_match:"cwOpenFixMatchPicker"}[r];if(r==="fix_match"&&typeof window.cwOpenFixMatchPicker!=="function"){window.location.href="/hub?fix-match=1";return}return f&&typeof window[f]==="function"?window[f]():window.showTab?.(r)};window.cwAboutMenuSelect=w=>(closeMenu("about"),w==="about"?window.openAbout?.():w==="help"?window.openHelp?.():w==="assistant"?window.openAssistant?.():undefined);window.cwSettingsMenuSelect=w=>{closeMenu("settings");if(w==="overview")return openSettings("overview");if(w==="providers")return openSettings("providers");if(w==="scheduling")return openSettings("scheduling");if(w==="pairs"||w==="sync")return openSettings("sync");if(w==="scrobbler")return openSettings("scrobbler");if(w==="app")return openSettings("app");if(w==="maintenance")return openSettings("maintenance")};document.addEventListener("click",e=>{const o=$("cw-help-overlay"),c=$("cw-help-card"),aboutHost=$("tab-about-menu"),settingsHost=$("tab-settings-menu"),toolsHost=$("tab-tools-menu");if(o&&!o.classList.contains("hidden")&&c&&!c.contains(e.target))window.cwCloseHelp?.();if(aboutHost&&!aboutHost.contains(e.target))closeMenu("about");if(settingsHost&&!settingsHost.contains(e.target))closeMenu("settings");if(toolsHost&&!toolsHost.contains(e.target))closeMenu("tools")},true);document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;window.cwCloseHelp?.();closeAll()},true)})();</script>
 
 __CW_ASSET_BLOCK__
 
@@ -3337,8 +3352,10 @@ __CW_I18N_HEAD__
   window.cwSettingsMenuSelect = pane => {{ closeMenu("settings"); openSettings(pane); }};
   window.cwToggleToolsMenu = event => toggleMenu("tools", event);
   window.cwCloseToolsMenu = () => closeMenu("tools");
-  window.cwToolsMenuSelect = route => {{
+  window.cwToolsMenuSelect = async route => {{
     closeMenu("tools");
+    if (route === "fix_match") return window.cwOpenFixMatchPicker ? window.cwOpenFixMatchPicker() : window.location.assign("/hub?fix-match=1");
+    if (route === "anime_mappings" && await ensureModals()) return window.openAnimeOverridesModal?.();
     const prefix = $("cw-tools-menu")?.dataset.hrefPrefix || "/";
     window.location.href = `${{prefix}}#${{route}}`;
   }};
