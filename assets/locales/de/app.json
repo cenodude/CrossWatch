@@ -33,6 +33,8 @@
       "events": "Ereignisse",
       "importExport": "Import / Export",
       "maintenance": "Wartungswerkzeuge",
+      "fixMatch": "Falschen Treffer korrigieren",
+      "animeMappings": "Anime-Zuordnungen",
       "logs": "Protokolle",
       "editor": "Editor",
       "backups": "Sichern und Wiederherstellen",
@@ -1658,7 +1660,13 @@
     "fixMatch": {
       "saved_one": "Zuordnung für {{count}} Eintrag korrigiert",
       "saved_other": "Zuordnung für {{count}} Einträge korrigiert",
-      "notFound": "Dieses Konto hat keinen Eintrag für diesen Titel."
+      "notFound": "Dieses Konto hat keinen Eintrag für diesen Titel.",
+      "leftCopy": "Der korrigierte Titel wurde aus dieser Kopie entfernt. Kopiere ihn erneut aus dem Hub.",
+      "pickIntro": "Suche den Titel mit dem falschen Treffer und korrigiere ihn im nächsten Fenster.",
+      "search": "Titel suchen",
+      "typeToSearch": "Gib mindestens 2 Zeichen ein, um zu suchen.",
+      "noResults": "Keine Titel gefunden.",
+      "searching": "Suche..."
     },
     "accounts": {
       "button": "Konten wählen",

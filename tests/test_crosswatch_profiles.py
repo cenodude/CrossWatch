@@ -2007,7 +2007,7 @@ def test_profile_page_redirects_stale_app_hashes_to_the_app_shell() -> None:
     assert 'window.location.replace(`/?main=1${raw}`)' in js
 
 
-def test_tools_menu_groups_tool_pages_per_role() -> None:
+def test_tools_menu_groups_tool_pages_per_role(monkeypatch) -> None:
     import re
 
     import ui_frontend
@@ -2027,11 +2027,15 @@ def test_tools_menu_groups_tool_pages_per_role() -> None:
         user={"is_admin": False, "profile_id": ALICE_PROFILE_ID, "username": "pascal", "permissions": {"dashboard": True, "write": False}},
     )
 
-    assert tools(admin) == ["[activity]", "events", "logs", "[data]", "editor", "analyzer", "import_export", "[backup]", "backups"]
+    assert tools(admin) == ["[activity]", "events", "logs", "maintenance", "[data]", "editor", "analyzer", "import_export", "fix_match", "anime_mappings", "[backup]", "backups"]
+    monkeypatch.setattr(ui_frontend, "_anime_mapping_enabled", lambda: False)
+    assert re.search(r'id="tab-anime_mappings"[^>]* hidden ', ui_frontend._tools_menu())
+    monkeypatch.setattr(ui_frontend, "_anime_mapping_enabled", lambda: True)
+    assert not re.search(r'id="tab-anime_mappings"[^>]* hidden ', ui_frontend._tools_menu())
     assert 'id="page-backups"' in admin
     assert 'id="page-backups"' not in managed
     assert 'onclick="openBackupRestore()"' not in admin
-    assert tools(managed) == ["[activity]", "events", "logs", "[data]", "editor", "analyzer", "import_export"]
+    assert tools(managed) == ["[activity]", "events", "logs", "[data]", "editor", "analyzer", "import_export", "fix_match"]
     assert 'id="tab-tools"' not in read_only
     assert 'id="tab-editor" class="tab"' not in admin
     assert "data-href-prefix" not in admin

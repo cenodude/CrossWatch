@@ -2481,10 +2481,19 @@
     syncCollectionSelection();
   }
 
+  async function fetchCollectionSelection(search = collectionState.search) {
+    const params = new URLSearchParams({ type: collectionState.type, provider: collectionState.provider, search, sort: collectionState.sort, page: "1", page_size: "1", include_keys: "true" });
+    const data = await api(`/api/profile/collection?${params.toString()}`);
+    return (Array.isArray(data.selection) ? data.selection : []).map(selectionFields);
+  }
+
   function copyCollectionSelection() {
     if (!collectionSelectable() || !collectionState.selected.size || collectionState.shelf !== "synced") return;
     copyInQuickAdd({
       kind: "collection",
+      lookup: fetchCollectionSelection,
+      selected: collectionState.selected,
+      sync: syncCollectionSelection,
       entries: [...collectionState.selected.values()],
       knows: (row) => collectionState.accounts.some((account) => String(account?.provider || "").toLowerCase() === String(row.provider || "").toLowerCase()),
       clearSelection: () => {
@@ -3796,6 +3805,8 @@
     const show = !!cwTracker && canWriteRecords();
     document.querySelectorAll("[data-hub-bulk-status]").forEach((bulk) => { bulk.hidden = !show; });
     document.querySelectorAll(".cw-hub-records [data-hub-accounts]").forEach((gear) => { gear.hidden = !canWriteRecords(); });
+    const fixTool = document.getElementById("tab-fix_match");
+    if (fixTool) fixTool.hidden = !canWriteRecords();
     const tools = show || !!(cwTracker && (cwTracker.month_review || cwTracker.wrapped));
     const choices = cwTracker?.instances || [];
     const end = document.querySelector("[data-hub-tabbar-end]");
@@ -3944,7 +3955,7 @@
       if (name === "automation") tools.openTrackerAutomation({ instance: cwTracker.instance, onChanged: refreshActiveHub });
       if (name === "cleanup") {
         const ref = { provider: "CROSSWATCH", instance: cwTracker.instance };
-        const fixMatch = canWriteRecords() ? (feature, record, reload) => openFixMatch(feature, record, ref, async () => { await refreshActiveHub(); await reload(); }) : null;
+        const fixMatch = canWriteRecords() ? (feature, record, reload) => openFixMatch(feature, record, [ref], async () => { await refreshActiveHub(); await reload(); }) : null;
         tools.openTrackerCleanup({ instance: cwTracker.instance, onChanged: refreshActiveHub, toast, fixMatch });
       }
     } catch (error) {
@@ -4580,11 +4591,36 @@
     };
   }
 
-  function copyInQuickAdd({ kind, entries, missing = "", knows = () => false, clearSelection, reload }) {
-    const items = entries.filter(removableEntry);
+  const fixableEntry = (kind, item) => !!ORIGIN_FEATURES[kind] && kind !== "playback" && item?.episodes_watched == null && !String(item?.key || "").startsWith("scrobble:");
+  const fixTitles = (...rows) => [...new Set(rows.map((row) => String(row?.series_title || row?.show_title || row?.title || "").trim()).filter(Boolean))];
+
+  function refreshPicked(selected, rows, fixed = [], before = null) {
+    const fresh = new Map(rows.filter((entry) => entry?.key).map((entry) => [String(entry.key), entry]));
+    const fixedKeys = fixed.map((entry) => String(entry?.key || "")).filter((key) => selected.has(key));
+    const touched = [...selected.keys()].filter((key) => (before ? before.has(key) : fixedKeys.includes(key)));
+    const slot = (entry) => `${entry?.season ?? ""}:${entry?.episode ?? ""}`;
+    const open = new Set(touched.filter((key) => !fresh.has(key)).map((key) => slot(selected.get(key))));
+    touched.forEach((key) => (fresh.has(key) ? selected.set(key, fresh.get(key)) : selected.delete(key)));
+    if (before) for (const [key, entry] of fresh) if (!before.has(key) && !selected.has(key) && open.has(slot(entry))) { selected.set(key, entry); open.delete(slot(entry)); }
+    return { entries: [...selected.values()], lost: open.size > 0 };
+  }
+
+  function copyInQuickAdd({ kind, entries, missing = "", knows = () => false, clearSelection, reload, refresh = null, lookup = null, selected = null, sync = null }) {
+    let items = entries.filter(removableEntry);
     if (!items.length) return void toast(T("profile.remove.empty.nothingText"), true);
     if (typeof window.openManualWatchedModal !== "function") return;
     const held = (entry, row) => (entry.present || []).some((ref) => String(ref.provider || "").toUpperCase() === String(row.provider || "").toUpperCase() && String(ref.instance || "default") === String(row.instance || "default"));
+    let fix = null;
+    const search = async (titles) => (await Promise.all(titles.map((title) => lookup(title)))).flat();
+    const refreshRows = refresh ? async (fixed) => (items = (await refresh(fixed)).filter(removableEntry))
+      : lookup && selected ? async (fixed) => {
+        const current = fix;
+        fix = null;
+        const { entries: rows, lost } = refreshPicked(selected, await search(fixTitles(fixed[0], current?.corrected)), fixed, current?.before || null);
+        sync?.();
+        if (lost) toast(T("profile.fixMatch.leftCopy"), true);
+        return (items = rows.filter(removableEntry));
+      } : null;
     void window.openManualWatchedModal({ mode: "rows", rowsCtx: {
       state: { kind },
       operation: "add",
@@ -4597,6 +4633,18 @@
       rowToSendItem: copyItemFor(kind),
       fetchJSON: removalFetch,
       clearSelection,
+      fixMatch: ORIGIN_FEATURES[kind] && canWriteRecords() && refreshRows ? (entry, refs, done) => {
+        fix = null;
+        void openFixMatch(kind, entry, refs, async () => { await reload?.(); await done?.(); }, async (corrected) => {
+          fix = { corrected, before: null };
+          if (!lookup) return;
+          try {
+            fix.before = new Set((await search(fixTitles(entry, corrected))).map((row) => String(row?.key || "")));
+          } catch {}
+        });
+      } : null,
+      canFixMatch: (entry) => fixableEntry(kind, entry),
+      refreshRows,
       loadState: async () => {
         invalidateLists();
         hubSide()?.refresh();
@@ -4706,56 +4754,179 @@
     window.setTimeout(() => openCardActions(anchor, refs.map((ref) => ({ label: accountName(ref), icon: "account_circle", run: () => void showOrigin(tab, item, ref) })), { title: T("editor.table.origin") }), 0);
   }
 
-  async function openFixMatch(kind, item, ref, reload) {
-    const feature = ORIGIN_FEATURES[kind];
-    const original = originItem(item);
-    const base = { provider: ref.provider, instance: ref.instance, feature, original };
-    try {
-      const found = await post("/api/profile/fix-match", { ...base, action: "locate" });
-      const reference = { provider: ref.provider, instance: ref.instance, pair_id: "", feature, key: found.key, original: found.item };
-      const request = (action, extra = {}, options = {}) => api("/api/editor/mapping", { ...options, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...reference, action, ...extra }) });
-      const version = encodeURIComponent(hubAssetVersion || window.APP_VERSION || "1");
-      if (!document.querySelector('link[href*="/assets/css/interactive-sync.css"]')) {
-        const style = document.createElement("link");
-        style.rel = "stylesheet";
-        style.href = `/assets/css/interactive-sync.css?v=${version}`;
-        document.head.append(style);
+  const fixMatchError = (errors) => {
+    const other = errors.find((error) => error?.message !== "not_found");
+    toast(other ? other.message || T("common.status.failed") : T("profile.fixMatch.notFound"), true);
+  };
+
+  async function openFixMatch(kind, item, refs, reload, beforeSave = null) {
+    const errors = [];
+    for (const ref of refs) {
+      try {
+        return (await prepareFixMatch(kind, item, refs, reload, ref, beforeSave))();
+      } catch (error) {
+        errors.push(error);
       }
-      const { openMappingWorkspace } = await import(`/assets/js/interactive-sync-mapping.js?v=${version}`);
-      const context = await request("catalogs");
-      openMappingWorkspace({
-        rows: [context.row], total: 1, standalone: true, staged: true, direct: true,
-        scope: "shared", scopes: [{ id: "shared", label: T("editor.mapping.everySync") }],
-        mappingApi: {
-          catalogs: async () => context,
-          search: (_row, q, catalog, options) => request("search", { q, catalog }, options),
-          episodes: (edits, options) => request("episodes", { item: edits[0].item }, options),
-          parts: (_row, simklId, options) => request("parts", { simkl_id: simklId }, options),
-          save: async (edits) => {
-            const prepared = await request("prepare", { item: edits[0].item });
-            const result = await post("/api/profile/fix-match", { ...base, action: "save", item: prepared.item });
-            toast(T("profile.fixMatch.saved", { count: Number(result.count) || 1 }));
-            invalidateLists();
-            hubSide()?.refresh();
-            await reload?.();
-            return prepared;
-          },
-        },
-      });
-    } catch (error) {
-      toast(error?.message === "not_found" ? T("profile.fixMatch.notFound") : error?.message || T("common.status.failed"), true);
     }
+    if (errors.length) fixMatchError(errors);
   }
 
-  function fixMatchEntry(kind, item, anchor, reload) {
-    if (!ORIGIN_FEATURES[kind] || kind === "playback" || item?.episodes_watched != null || String(item?.key || "").startsWith("scrobble:") || !canWriteRecords()) return [];
+  async function prepareFixMatch(kind, item, refs, reload, ref, beforeSave = null) {
+    const feature = ORIGIN_FEATURES[kind];
+    const refKey = (row) => `${row.provider}:${row.instance || "default"}`;
+    const original = originItem(item);
+    const base = { provider: ref.provider, instance: ref.instance, feature, original };
+    const found = await post("/api/profile/fix-match", { ...base, action: "locate" });
+    const reference = { provider: ref.provider, instance: ref.instance, pair_id: "", feature, key: found.key, original: found.item };
+    const request = (action, extra = {}, options = {}) => api("/api/editor/mapping", { ...options, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...reference, action, ...extra }) });
+    const version = encodeURIComponent(hubAssetVersion || window.APP_VERSION || "1");
+    if (!document.querySelector('link[href*="/assets/css/interactive-sync.css"]')) {
+      const style = document.createElement("link");
+      style.rel = "stylesheet";
+      style.href = `/assets/css/interactive-sync.css?v=${version}`;
+      document.head.append(style);
+    }
+    const { openMappingWorkspace } = await import(`/assets/js/interactive-sync-mapping.js?v=${version}`);
+    const context = await request("catalogs");
+    return () => openMappingWorkspace({
+      rows: [context.row], total: 1, standalone: true, staged: true, direct: true, onSaved() {}, onClose() {},
+      accounts: {
+        active: refKey(ref),
+        items: refs.map((row) => ({ id: refKey(row), label: accountName(row), logo: providerLogo(row.provider) })),
+        pick: async (id) => {
+          const next = refs.find((row) => refKey(row) === id);
+          if (!next) return null;
+          try {
+            return await prepareFixMatch(kind, item, refs, reload, next, beforeSave);
+          } catch (error) {
+            fixMatchError([error]);
+            return null;
+          }
+        },
+      },
+      scope: "shared", scopes: [{ id: "shared", label: T("editor.mapping.everySync") }],
+      mappingApi: {
+        catalogs: async () => context,
+        search: (_row, q, catalog, options) => request("search", { q, catalog }, options),
+        episodes: (edits, options) => request("episodes", { item: edits[0].item }, options),
+        parts: (_row, simklId, options) => request("parts", { simkl_id: simklId }, options),
+        save: async (edits) => {
+          const prepared = await request("prepare", { item: edits[0].item });
+          await beforeSave?.(prepared.item);
+          const result = await post("/api/profile/fix-match", { ...base, action: "save", item: prepared.item });
+          toast(T("profile.fixMatch.saved", { count: Number(result.count) || 1 }));
+          invalidateLists();
+          hubSide()?.refresh();
+          await reload?.();
+          return prepared;
+        },
+      },
+    });
+  }
+
+  function fixMatchEntry(kind, item, reload) {
+    if (!fixableEntry(kind, item) || !canWriteRecords()) return [];
     const refs = itemAccounts(kind, item);
     if (!refs.length) return [];
-    const run = () => {
-      if (refs.length === 1) return void openFixMatch(kind, item, refs[0], reload);
-      window.setTimeout(() => openCardActions(anchor, refs.map((ref) => ({ label: accountName(ref), icon: "account_circle", run: () => void openFixMatch(kind, item, ref, reload) })), { title: T("profile.media.fixMatch") }), 0);
-    };
-    return [{ label: T("profile.media.fixMatch"), icon: "compare_arrows", run }];
+    return [{ label: T("profile.media.fixMatch"), icon: "compare_arrows", run: () => void openFixMatch(kind, item, refs, reload) }];
+  }
+
+  const FIX_PICK_KINDS = [["history", "history", "profile.history.title", "/api/profile/history"], ["watchlist", "bookmark", "common.media.watchlist", "/api/profile/watchlist"], ["ratings", "star", "profile.ratings.title", "/api/profile/ratings"]];
+  const fixPick = { kind: "history", query: "", rows: [], status: "idle", seq: 0, timer: 0 };
+
+  function fixPickRows() {
+    if (fixPick.status === "loading") return `<p class="cw-tool-meta">${TH("profile.fixMatch.searching")}</p>`;
+    if (fixPick.status === "failed") return `<p class="cw-tool-error">${TH("common.status.failed")}</p>`;
+    if (fixPick.query.trim().length < 2) return `<p class="cw-tool-meta">${TH("profile.fixMatch.typeToSearch")}</p>`;
+    if (!fixPick.rows.length) return `<p class="cw-tool-meta">${TH("profile.fixMatch.noResults")}</p>`;
+    return `<ul class="cw-tool-rows is-boxed">${fixPick.rows.map((row, at) => {
+      const type = String(row.type || row.media_type || "").toLowerCase();
+      const sub = [type === "episode" ? episodeOf(row) : yearOf(row), itemAccounts(fixPick.kind, row).map(accountName).join(", ")].filter(Boolean).join(" · ");
+      return `<li><button type="button" class="cw-tool-row cw-fix-pick" data-fix-pick="${at}"><span class="cw-tool-row-icon"><span class="material-symbols-rounded" aria-hidden="true">${type === "movie" ? "movie" : "tv"}</span></span><span class="cw-tool-row-copy"><b class="cw-tool-row-title">${esc(titleOf(row))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button></li>`;
+    }).join("")}</ul>`;
+  }
+
+  function renderFixPick(dialog) {
+    const chips = FIX_PICK_KINDS.map(([kind, iconName, label]) => `<button type="button" class="cw-tool-chip${fixPick.kind === kind ? " active" : ""}" data-fix-kind="${kind}" aria-pressed="${fixPick.kind === kind}"><span class="material-symbols-rounded" aria-hidden="true">${iconName}</span>${TH(label)}</button>`).join("");
+    const results = dialog.querySelector("[data-fix-results]");
+    if (results) {
+      dialog.querySelectorAll("[data-fix-kind]").forEach((chip) => {
+        const on = chip.dataset.fixKind === fixPick.kind;
+        chip.classList.toggle("active", on);
+        chip.setAttribute("aria-pressed", String(on));
+      });
+      results.innerHTML = fixPickRows();
+      return;
+    }
+    dialog.innerHTML = `<div class="cw-tool"><header class="cw-tool-head"><span class="cw-tool-icon"><span class="material-symbols-rounded" aria-hidden="true">link</span></span><span class="cw-tool-titles"><h2 id="profile-fix-pick-title" tabindex="-1">${TH("navigation.pages.fixMatch")}</h2><p>${TH("profile.fixMatch.pickIntro")}</p></span><button type="button" class="cw-tool-close" data-fix-close aria-label="${TH("common.actions.close")}" title="${TH("common.actions.close")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button></header><div class="cw-tool-body"><div class="cw-tool-chips">${chips}</div><label class="cw-tool-search"><span class="material-symbols-rounded" aria-hidden="true">search</span><input type="search" data-fix-query value="${esc(fixPick.query)}" placeholder="${TH("profile.fixMatch.search")}" aria-label="${TH("profile.fixMatch.search")}" autocomplete="off"></label><div data-fix-results aria-live="polite">${fixPickRows()}</div></div></div>`;
+  }
+
+  async function searchFixPick(dialog) {
+    const seq = ++fixPick.seq;
+    const query = fixPick.query.trim();
+    if (query.length < 2) {
+      Object.assign(fixPick, { rows: [], status: "idle" });
+      return renderFixPick(dialog);
+    }
+    fixPick.status = "loading";
+    renderFixPick(dialog);
+    const endpoint = FIX_PICK_KINDS.find(([kind]) => kind === fixPick.kind)?.[3];
+    try {
+      const params = new URLSearchParams({ search: query, page: "1", page_size: "30" });
+      const data = await api(`${endpoint}?${params.toString()}`);
+      if (seq !== fixPick.seq) return;
+      const rows = Array.isArray(data.items) ? data.items : [];
+      Object.assign(fixPick, { status: "done", rows: rows.filter((row) => fixableEntry(fixPick.kind, row) && itemAccounts(fixPick.kind, row).length) });
+    } catch {
+      if (seq !== fixPick.seq) return;
+      Object.assign(fixPick, { status: "failed", rows: [] });
+    }
+    renderFixPick(dialog);
+  }
+
+  function openFixMatchPicker() {
+    if (accountPage || !canWriteRecords()) return;
+    let dialog = document.getElementById("profile-fix-pick");
+    if (!dialog) {
+      dialog = document.createElement("dialog");
+      dialog.id = "profile-fix-pick";
+      dialog.className = "cw-hub-tool-dialog cw-fix-pick-dialog";
+      dialog.setAttribute("aria-labelledby", "profile-fix-pick-title");
+      document.body.append(dialog);
+      dialog.addEventListener("click", (event) => {
+        const target = event.target;
+        if (target === dialog || target.closest("[data-fix-close]")) return void dialog.close();
+        const chip = target.closest("[data-fix-kind]");
+        if (chip && chip.dataset.fixKind !== fixPick.kind) {
+          fixPick.kind = chip.dataset.fixKind;
+          return void searchFixPick(dialog);
+        }
+        const pick = target.closest("[data-fix-pick]");
+        const row = pick ? fixPick.rows[Number(pick.dataset.fixPick)] : null;
+        if (!row) return;
+        dialog.close();
+        void openFixMatch(fixPick.kind, row, itemAccounts(fixPick.kind, row), () => refreshActiveHub());
+      });
+      dialog.addEventListener("input", (event) => {
+        if (!event.target.matches("[data-fix-query]")) return;
+        fixPick.query = event.target.value || "";
+        clearTimeout(fixPick.timer);
+        fixPick.timer = window.setTimeout(() => void searchFixPick(dialog), 250);
+      });
+    }
+    renderFixPick(dialog);
+    if (!dialog.open && !window.CW?.MobileUI?.openDialog?.(dialog)) dialog.showModal();
+    dialog.querySelector("[data-fix-query]")?.focus();
+  }
+
+  if (!accountPage) {
+    window.cwOpenFixMatchPicker = openFixMatchPicker;
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("fix-match")) {
+      params.delete("fix-match");
+      window.history.replaceState(null, "", `${window.location.pathname}${params.size ? `?${params}` : ""}${window.location.hash}`);
+      window.setTimeout(openFixMatchPicker, 0);
+    }
   }
 
   const originEntry = (tab, item, anchor) => (originRefs(tab, item).length ? [{ label: T("editor.table.origin"), icon: "alt_route", run: () => openOrigin(tab, item, anchor) }] : []);
@@ -4803,7 +4974,7 @@
   function hubCardEntries(kind, item, card, options = {}) {
     const anchor = options.anchor || card?.querySelector(".cw-card-actions");
     const entries = hubCardBaseEntries(kind, item, card, options);
-    const fix = [...(anchor ? fixMatchEntry(kind, item, anchor, options.reload) : []), ...reviewEntries(kind, item, options)];
+    const fix = [...(anchor ? fixMatchEntry(kind, item, options.reload) : []), ...reviewEntries(kind, item, options)];
     if (fix.length) {
       const at = entries.findIndex((entry) => entry.danger);
       entries.splice(at < 0 ? entries.length : at, 0, ...fix);
@@ -5193,9 +5364,23 @@
       });
     }
 
-    function copySelected() {
+    async function fetchSelection(search = state.search) {
+      const params = baseParams();
+      params.set("search", search);
+      params.set("page", "1");
+      params.set("page_size", "1");
+      params.set("include_keys", "true");
+      const data = await api(`${cfg.endpoint}?${params.toString()}`);
+      return (Array.isArray(data.selection) ? data.selection : []).map(selectionEntry);
+    }
+
+    function copySelected(refresh = null) {
       if (!copyable() || !state.selected.size) return;
       copyInQuickAdd({
+        refresh,
+        lookup: refresh ? null : fetchSelection,
+        selected: state.selected,
+        sync: syncSelection,
         kind: meta().removeKind,
         entries: [...state.selected.values()],
         missing: state.missing,
@@ -5213,7 +5398,13 @@
       if (state.missing !== value) setCoverage(`missing:${value}`);
       state.selected.clear();
       await selectResults("all");
-      copySelected();
+      copySelected(async () => {
+        const entries = await fetchSelection();
+        state.selected.clear();
+        entries.forEach((entry) => { if (entry?.key) state.selected.set(String(entry.key), entry); });
+        syncSelection();
+        return [...state.selected.values()];
+      });
     }
 
     function removeSelected() {

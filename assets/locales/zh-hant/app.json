@@ -33,6 +33,8 @@
       "events": "事件",
       "importExport": "匯入 / 匯出",
       "maintenance": "維護工具",
+      "fixMatch": "修正錯誤的比對",
+      "animeMappings": "動畫對應",
       "logs": "日誌",
       "editor": "編輯器",
       "backups": "備份與還原",
@@ -1658,7 +1660,13 @@
     "fixMatch": {
       "saved_one": "已修正 {{count}} 筆紀錄的配對",
       "saved_other": "已修正 {{count}} 筆紀錄的配對",
-      "notFound": "此帳戶沒有該標題的紀錄。"
+      "notFound": "此帳戶沒有該標題的紀錄。",
+      "leftCopy": "已修正的標題已從本次複製中移除。請從 Hub 再次複製。",
+      "pickIntro": "找到比對錯誤的標題，然後在下一個畫面中修正。",
+      "search": "搜尋標題",
+      "typeToSearch": "至少輸入 2 個字元進行搜尋。",
+      "noResults": "找不到標題。",
+      "searching": "正在搜尋..."
     },
     "accounts": {
       "button": "選擇帳戶",

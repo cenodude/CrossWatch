@@ -1,0 +1,118 @@
+# tests/test_copy_review.py
+# CrossWatch - Hub copy review cleans wrong episode IDs and flags possible duplicate watches
+# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+from __future__ import annotations
+
+from typing import Any, cast
+
+import pytest
+
+from api import editorAPI
+from services import editor_removal
+from services.copy_review import cleaned_episode_ids, possible_duplicates
+
+MONSTER = {"imdb": "tt13207736", "tmdb": "113988", "tvdb": "389492"}
+ED_GEIN = {"tmdb": "286801"}
+BULK = "2025-10-03T08:00:00Z"
+
+
+def episode(season: int, number: int, ids: dict[str, str] | None = None, *, show: dict[str, str] = MONSTER,
+            title: str = "Monster", when: str = BULK, series: bool = False) -> dict[str, Any]:
+    out: dict[str, Any] = {"type": "episode", "season": season, "episode": number, "show_ids": dict(show), "watched_at": when}
+    out["series_title" if series else "title"] = title
+    if ids:
+        out["ids"] = dict(ids)
+    return out
+
+
+def test_an_imdb_episode_id_that_is_the_show_id_is_left_out() -> None:
+    item = episode(1, 8, {"imdb": "tt13207736", "tmdb": "113988", "tvdb": "389492"})
+    assert cleaned_episode_ids([item]) == {0: ["imdb"]}
+
+
+def test_show_ids_on_several_episodes_are_left_out() -> None:
+    items = [episode(1, 8, {"tmdb": "113988"}), episode(1, 9, {"tmdb": "113988"})]
+    assert cleaned_episode_ids(items) == {0: ["tmdb"], 1: ["tmdb"]}
+
+
+@pytest.mark.parametrize("other", [
+    episode(2, 7, {"tmdb": "225634"}),
+    {"type": "episode", "season": 2, "episode": 7, "ids": {"tmdb": "225634"}},
+])
+def test_the_same_episode_twice_keeps_its_ids(other: dict[str, Any]) -> None:
+    assert cleaned_episode_ids([episode(2, 7, {"tmdb": "225634"}), other]) == {}
+
+
+def test_episodes_of_two_shows_sharing_one_id_both_lose_it() -> None:
+    items = [episode(2, 7, {"tmdb": "225634"}), episode(1, 7, {"tmdb": "225634"}, show=ED_GEIN), {"type": "movie", "ids": {"tmdb": "225634"}}]
+    assert cleaned_episode_ids(items) == {0: ["tmdb"], 1: ["tmdb"]}
+
+
+def test_one_show_under_two_numberings_keeps_its_episode_ids() -> None:
+    frieren = {"tmdb": "209867"}
+    items = [episode(1, 13, {"tmdb": "4645101"}, show=frieren, title="Frieren"), episode(2, 1, {"tmdb": "4645101"}, show=frieren, title="Frieren")]
+    assert cleaned_episode_ids(items) == {}
+
+
+def test_one_episode_known_by_different_show_id_types_keeps_its_ids() -> None:
+    items = [episode(1, 1, {"tvdb": "3254641"}, show={"tmdb": "1399"}), episode(1, 1, {"tvdb": "3254641"}, show={"tvdb": "121361"})]
+    assert cleaned_episode_ids(items) == {}
+
+
+def test_a_split_show_with_a_non_latin_title_is_a_possible_duplicate() -> None:
+    held = {"tmdb:2#s03e01": episode(3, 1, show={"tmdb": "2"}, title="進撃の巨人 Season 3", series=True)}
+    items = [episode(1, 1, show={"tmdb": "1"}, title="進撃の巨人")]
+    assert possible_duplicates(items, [0], held) == {0: {"title": "進撃の巨人 Season 3", "season": 3, "episode": 1}}
+
+
+def test_the_same_watch_under_a_split_show_is_a_possible_duplicate() -> None:
+    held = {
+        "tmdb:286801#s01e03": episode(1, 3, show=ED_GEIN, title="Monster: The Ed Gein Story", series=True),
+        "tmdb:113988#s03e01": episode(3, 1, series=True),
+        "tmdb:113988#s02e08": episode(2, 8, series=True, when="2024-09-19T08:00:00Z"),
+    }
+    items = [episode(3, 3, {"tvdb": "11309536"}), episode(2, 9, when="2024-09-19T08:00:00Z"), episode(3, 1), episode(3, 3, when="2025-10-04T08:00:00Z")]
+    found = possible_duplicates(items, range(len(items)), held)
+    assert found == {0: {"title": "Monster: The Ed Gein Story", "season": 1, "episode": 3}}
+
+
+def test_the_same_watch_under_a_same_named_split_show_is_a_possible_duplicate() -> None:
+    held = {
+        "tmdb:1#s01e05": episode(1, 5, show={"tmdb": "1"}, title="Frieren", series=True),
+        "tvdb:9#s01e05": episode(1, 5, show={"tvdb": "9"}, title="Frieren", series=True),
+    }
+    items = [episode(2, 5, show={"tmdb": "2"}, title="Frieren"), episode(2, 5, show={"tmdb": "1"}, title="Frieren")]
+    assert possible_duplicates(items, range(len(items)), held) == {0: {"title": "Frieren", "season": 1, "episode": 5}}
+
+
+def test_review_reports_cleaned_ids_and_duplicates_only_for_missing_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    held = {
+        "tmdb:113988#s02e08": episode(2, 8, {"tmdb": "225634"}, series=True, when="2024-09-19T08:00:00Z"),
+        "tmdb:286801#s01e03": episode(1, 3, show=ED_GEIN, title="Monster: The Ed Gein Story", series=True),
+    }
+    items = [episode(2, 8, {"tmdb": "113988"}, when="2024-09-19T08:00:00Z"), episode(2, 7, {"tmdb": "113988"}), episode(3, 3), {"type": "episode"}]
+    monkeypatch.setattr(editorAPI, "load_config", lambda: {})
+    monkeypatch.setattr(editorAPI, "_editor_send_targets", lambda *_: [{"provider": "CROSSWATCH", "instance": "default"}])
+    monkeypatch.setattr(editorAPI, "_filter_targets_for_request", lambda _cfg, _request, targets: targets)
+    monkeypatch.setattr(editor_removal, "presence_and_records", lambda *_: ([True, False, False], held))
+    result = editorAPI.api_editor_send_missing({"kind": "history", "items": items, "providers": [{"provider": "CROSSWATCH"}], "review": True}, request=cast(Any, None))
+    assert result["results"] == [{
+        "provider": "CROSSWATCH", "instance": "default", "ok": True, "missing": [1, 2], "present": 1,
+        "cleaned": {"1": ["tmdb"]},
+        "duplicates": {"2": {"title": "Monster: The Ed Gein Story", "season": 1, "episode": 3}},
+        "invalid": [3],
+    }]
+
+
+MOVIES = [{"type": "movie", "title": title, "ids": {"tmdb": tmdb}} for title, tmdb in (("Arrival", "329865"), ("Dune", "438631"), ("Heat", "949"))]
+
+
+@pytest.mark.parametrize("result,kept", [
+    ({"confirmed": 3}, ["Arrival", "Dune", "Heat"]),
+    ({"confirmed": 5}, ["Arrival", "Dune", "Heat"]),
+    ({"confirmed": 2, "unresolved_keys": ["tmdb:438631"]}, ["Arrival", "Heat"]),
+    ({"confirmed": 2}, []),
+    ({"confirmed": 1, "unresolved_keys": ["tmdb:438631"]}, []),
+])
+def test_a_count_only_receipt_never_guesses_which_items_landed(result: dict[str, Any], kept: list[str]) -> None:
+    assert [item["title"] for item in editorAPI._items_confirmed_by_send("watchlist", MOVIES, result)] == kept

@@ -367,7 +367,7 @@ test("hub rows removal opens on the accounts and checks the given accounts live"
   assert.deepEqual(sent[0].live_check, live);
 });
 
-const hubCopy = async ({ missing = "", rows = null, check = null, send = null } = {}) => {
+const hubCopy = async ({ missing = "", rows = null, check = null, send = null, more = {} } = {}) => {
   const checks = [];
   const sent = [];
   const extra = (url, opts) => {
@@ -392,11 +392,11 @@ const hubCopy = async ({ missing = "", rows = null, check = null, send = null } 
     preselect: missing ? [missing] : null,
     missingCount: (row) => (row.provider === "PLEX" ? null : titles.filter((item) => !item.held.includes(row.provider)).length),
     selectedRowsForSend: (op = "add") => (op === "add" ? titles : []),
-    rowToSendItem: (row) => ({ type: "movie", title: row.title, watched_at: "2026-03-11T20:00:00Z" }),
+    rowToSendItem: (row) => row.item || ({ type: "movie", title: row.title, watched_at: "2026-03-11T20:00:00Z" }),
     fetchJSON: async (url, opts) => {
       while (!pageRef) await new Promise((resolve) => setTimeout(resolve, 0));
       return (await pageRef.fetch(url, opts)).json();
-    } });
+    }, ...more });
   const mounted = await mountQuickAdd({ mode: "rows", rowsCtx: ctx }, [], { extra });
   pageRef = mounted.page;
   await settle();
@@ -416,19 +416,27 @@ test("hub copy ticks only known accounts where titles are missing", async () => 
   assert.match(r.innerHTML, /Nothing missing here/);
   assert.match(r.innerHTML, /data-rx-when="same" role="radio" aria-checked="true"/);
   next(r);
-  assert.match(r.innerHTML, /Copies up to 1 missing title/);
-  assert.match(r.innerHTML, /Copies up to 2 missing titles/);
-  assert.match(r.innerHTML, /checked live first/);
+  await settle(20);
+  assert.match(r.innerHTML, /Check before copying/);
+  assert.match(r.innerHTML, /data-rv-acc="TRAKT:default" role="tab" aria-selected="true">Trakt · 2</);
+  assert.match(r.innerHTML, /data-rv-acc="SIMKL:default" role="tab" aria-selected="false">Simkl · 2</);
+  assert.match(r.innerHTML, /Missing here · 2/);
+  assert.match(r.innerHTML, /4 ticked to add/);
   assert.deepEqual(Object.keys(saved), []);
 });
 
+const heldBy = (held) => (target, body) => {
+  const missing = body.items.flatMap((item, index) => ((held[target.provider] || []).includes(item.title) ? [] : [index]));
+  return { ok: true, results: [{ ...target, ok: true, missing, present: body.items.length - missing.length }] };
+};
+
 test("hub copy checks each account once and only sends what is missing there", async () => {
-  const { r, checks, sent } = await hubCopy({ check: (target, body) => ({ ok: true, results: [{ ...target, ok: true, missing: target.provider === "TRAKT" ? [1] : [0, 1], present: target.provider === "TRAKT" ? 1 : 0 }] }) });
+  const { r, checks, sent } = await hubCopy({ check: heldBy({ TRAKT: ["Glass Orchard"] }) });
   next(r);
+  await settle(20);
   tap(r, "data-role", "send");
   await settle(20);
-  assert.deepEqual(checks.map((body) => body.providers), [[{ provider: "TRAKT", instance: "default" }], [{ provider: "SIMKL", instance: "default" }]]);
-  assert.equal(checks[0].items.length, 2);
+  assert.deepEqual(checks.map((body) => [body.providers[0].provider, body.review === true, body.items.length]), [["TRAKT", true, 2], ["SIMKL", true, 2], ["TRAKT", false, 1], ["SIMKL", false, 2]]);
   assert.deepEqual(sent.map((body) => [body.providers[0].provider, body.items.map((item) => item.title)]), [["TRAKT", ["Harbor Lights"]], ["SIMKL", ["Glass Orchard", "Harbor Lights"]]]);
   assert.ok(sent.every((body) => body.operation === "add" && !("only_missing" in body)));
   assert.deepEqual(sent[0].items[0].watched_at, "2026-03-11T20:00:00Z");
@@ -442,11 +450,12 @@ test("hub copy skips one failed batch, carries on and never resends it", async (
     return { ok: true, results: [{ ...body.providers[0], ok: true, result: { confirmed: body.items.length } }] };
   } });
   next(r);
+  await settle(20);
   tap(r, "data-role", "send");
   await settle(40);
   assert.deepEqual(sent.map((body) => [body.items.length, body.items[0].title]), [[100, "Title 0"], [100, "Title 100"], [100, "Title 200"], [50, "Title 300"]]);
   assert.match(r.innerHTML, /250 sent/);
-  assert.match(r.innerHTML, /100 not confirmed\. Run the copy again to check them\./);
+  assert.match(r.innerHTML, /100 not confirmed\. Check again leaves them unticked, so no watch is added twice\./);
   assert.doesNotMatch(r.innerHTML, /Stopped after/);
 });
 
@@ -458,6 +467,7 @@ test("hub copy stops an account after two failed batches in a row", async () => 
     return { ok: true, results: [{ ...body.providers[0], ok: true, result: { confirmed: body.items.length } }] };
   } });
   next(r);
+  await settle(20);
   tap(r, "data-role", "send");
   await settle(40);
   assert.deepEqual(sent.map((body) => body.items[0].title), ["Title 0", "Title 100", "Title 200"]);
@@ -475,6 +485,7 @@ test("hub copy from a Missing on filter ticks only that account and can use one 
   assert.equal(step(r), "where");
   r.change({ target: { matches: (selector) => selector === '[data-role="rx-date"]', value: "2026-02-01" } });
   next(r);
+  await settle(20);
   tap(r, "data-role", "send");
   await settle(20);
   assert.deepEqual(sent[0].items.map((item) => item.watched_at), ["2026-02-01T12:00:00Z", "2026-02-01T12:00:00Z"]);
@@ -483,11 +494,195 @@ test("hub copy from a Missing on filter ticks only that account and can use one 
 test("hub copy never sends to an account whose live check failed", async () => {
   const { r, sent } = await hubCopy({ missing: "SIMKL:default", check: (target) => ({ ok: false, results: [{ ...target, ok: false, error: "live_check_failed" }] }) });
   next(r);
+  await settle(20);
   tap(r, "data-role", "send");
   await settle(20);
   assert.equal(sent.length, 0);
   assert.doesNotMatch(r.innerHTML, /0 sent/);
   assert.match(r.innerHTML, /could not be checked just now, so nothing was sent/);
+});
+
+const monsterRows = () => [
+  { title: "Monster", type: "episode", season: 1, episode: 8, held: [], present: [{ provider: "SIMKL", instance: "default" }],
+    item: { type: "episode", title: "Monster", season: 1, episode: 8, ids: { tmdb: "113988", tvdb: "389492" }, show_ids: { tmdb: "113988", tvdb: "389492" }, watched_at: "2024-09-19T08:00:00Z" } },
+  { title: "Monster", type: "episode", season: 3, episode: 3, held: [], present: [{ provider: "SIMKL", instance: "default" }],
+    item: { type: "episode", title: "Monster", season: 3, episode: 3, show_ids: { tmdb: "113988" }, watched_at: "2025-10-03T08:00:00Z" } },
+  { title: "Arrival", type: "movie", held: [], item: { type: "movie", title: "Arrival", ids: { tmdb: "329865" }, watched_at: "2026-01-02T20:00:00Z" } },
+];
+const reviewed = (target, body) => {
+  if (!body.review) return heldBy({})(target, body);
+  return { ok: true, results: [{ ...target, ok: true, missing: [0, 1, 2], present: 0, cleaned: { 0: ["tmdb", "tvdb"] }, duplicates: { 1: { title: "Monster: The Ed Gein Story", season: 1, episode: 3 } } }] };
+};
+
+test("hub copy review shows what needs a look and leaves possible duplicates unticked", async () => {
+  const { r } = await hubCopy({ missing: "SIMKL:default", rows: monsterRows(), check: reviewed });
+  next(r);
+  await settle(20);
+  assert.match(r.innerHTML, /data-rv-filter="needs" role="tab" aria-selected="true">Needs a look · 2</);
+  assert.match(r.innerHTML, /Missing here · 3/);
+  assert.match(r.innerHTML, /To add: 2 · IDs cleaned: 1 · Possible duplicates: 1/);
+  assert.match(r.innerHTML, /<b>Monster<\/b><small>2 episodes · 2 need a look<\/small>/);
+  assert.doesNotMatch(r.innerHTML, /Arrival/);
+  tap(r, "data-rv-open", "s:113988:monster");
+  assert.match(r.innerHTML, /data-rv-item="0" aria-pressed="true">.*Wrong episode IDs left out: TMDb, TVDB/);
+  assert.match(r.innerHTML, /data-rv-item="1" aria-pressed="false">.*Maybe the same watch as Monster: The Ed Gein Story S01E03 on this account/);
+  tap(r, "data-rv-filter", "add");
+  assert.match(r.innerHTML, /Arrival/);
+});
+
+test("hub copy sends only ticked rows with the wrong ids left out", async () => {
+  const { r, sent } = await hubCopy({ missing: "SIMKL:default", rows: monsterRows(), check: reviewed });
+  next(r);
+  await settle(20);
+  tap(r, "data-role", "send");
+  await settle(20);
+  assert.deepEqual(sent[0].items.map((item) => [item.title, item.season ?? null, item.ids ?? null]), [["Monster", 1, null], ["Arrival", null, { tmdb: "329865" }]]);
+  assert.deepEqual(sent[0].items[0].show_ids, { tmdb: "113988", tvdb: "389492" });
+  assert.match(r.innerHTML, /1 possible duplicate left out/);
+  assert.doesNotMatch(r.innerHTML, /left out by you/);
+});
+
+test("hub copy review can untick everything and then refuses to send", async () => {
+  const { r, sent } = await hubCopy({ missing: "SIMKL:default", rows: monsterRows(), check: reviewed });
+  next(r);
+  await settle(20);
+  tap(r, "data-rv-filter", "add");
+  tap(r, "data-rv-all", "off");
+  assert.match(r.innerHTML, /To add: 0/);
+  assert.match(r.innerHTML, /data-role="send" disabled/);
+  tap(r, "data-rv-group", "i:2");
+  assert.match(r.innerHTML, /To add: 1/);
+  assert.equal(sent.length, 0);
+});
+
+test("hub copy review never ticks a row the server cannot send and does not call it already there", async () => {
+  const check = (target, body) => ({ ok: true, results: [{ ...target, ok: true, missing: body.review ? [0] : [0], present: 0, invalid: body.review ? [1] : undefined }] });
+  const { r, sent } = await hubCopy({ missing: "SIMKL:default", check });
+  next(r);
+  await settle(20);
+  assert.match(r.innerHTML, /Needs a look · 1/);
+  assert.match(r.innerHTML, /Already there · 0/);
+  assert.match(r.innerHTML, /Harbor Lights<\/b><small>[^<]*too little information to send/);
+  tap(r, "data-role", "send");
+  await settle(20);
+  assert.deepEqual(sent[0].items.map((item) => item.title), ["Glass Orchard"]);
+  assert.doesNotMatch(r.innerHTML, /left out by you/);
+  assert.match(r.innerHTML, /1 could not be sent/);
+});
+
+test("hub copy review keeps your ticks when it checks again after a fixed match", async () => {
+  let fixed = null;
+  const refreshed = [];
+  const rows = monsterRows();
+  const more = { fixMatch: (entry, refs, done) => { fixed = done; }, refreshRows: async (picked) => { refreshed.push(picked.map((row) => `${row.season}:${row.episode}`)); return rows; } };
+  const { r, checks } = await hubCopy({ missing: "SIMKL:default", rows, check: reviewed, more });
+  next(r);
+  await settle(20);
+  tap(r, "data-rv-filter", "add");
+  tap(r, "data-rv-group", "i:2");
+  tap(r, "data-rv-item", "1");
+  assert.match(r.innerHTML, /To add: 2/);
+  tap(r, "data-rv-fix", "s:113988:monster");
+  await fixed();
+  await settle(20);
+  assert.equal(JSON.stringify(refreshed), JSON.stringify([["1:8"]]));
+  assert.equal(checks.filter((body) => body.review).length, 2);
+  assert.match(r.innerHTML, /To add: 2/);
+  assert.match(r.innerHTML, /data-rv-filter="add" role="tab" aria-selected="true"/);
+  assert.match(r.innerHTML, /data-rv-group="i:2" aria-pressed="false"/);
+  rows.splice(0);
+  tap(r, "data-rv-filter", "needs");
+  await fixed();
+  await settle(20);
+  assert.match(r.innerHTML, /To add: 0/);
+  assert.doesNotMatch(r.innerHTML, /Monster|Arrival/);
+  assert.equal(checks.filter((body) => body.review).length, 2);
+});
+
+test("hub copy review that could not check an account offers to check again", async () => {
+  let fail = true;
+  const check = (target, body) => (fail ? { ok: false, results: [{ ...target, ok: false, error: "live_check_failed" }] } : heldBy({})(target, body));
+  const { r, checks } = await hubCopy({ missing: "SIMKL:default", check });
+  next(r);
+  await settle(20);
+  assert.match(r.innerHTML, /could not be checked just now/);
+  assert.match(r.innerHTML, /The accounts could not be checked\. Use Check again\./);
+  fail = false;
+  tap(r, "data-rx-recheck");
+  await settle(20);
+  assert.equal(checks.length, 2);
+  assert.match(r.innerHTML, /2 ticked to add/);
+});
+
+test("hub copy check again after a failed history copy never ticks what was already sent", async () => {
+  const { r, sent } = await hubCopy({ missing: "SIMKL:default", send: (body) => ({ ok: false, results: [{ ...body.providers[0], ok: false, error: "send_failed" }] }) });
+  next(r);
+  await settle(20);
+  tap(r, "data-role", "send");
+  await settle(20);
+  assert.equal(sent.length, 1);
+  assert.match(r.innerHTML, /2 not confirmed/);
+  tap(r, "data-rx-recheck");
+  await settle(20);
+  assert.match(r.innerHTML, /To add: 0/);
+  assert.match(r.innerHTML, /data-role="send" disabled/);
+});
+
+test("hub copy check again after a copy that was refused before sending ticks those rows again", async () => {
+  const { r, sent } = await hubCopy({ missing: "SIMKL:default", send: (body) => ({ ok: false, results: [{ ...body.providers[0], ok: false, error: "auth_failed" }] }) });
+  next(r);
+  await settle(20);
+  tap(r, "data-role", "send");
+  await settle(20);
+  assert.equal(sent.length, 1);
+  tap(r, "data-rx-recheck");
+  await settle(20);
+  assert.match(r.innerHTML, /To add: 2/);
+});
+
+test("hub copy review hides Fix match for rows the Hub cannot fix", async () => {
+  const more = { fixMatch: () => {}, refreshRows: async () => [], canFixMatch: (entry) => entry.season !== 1 };
+  const { r } = await hubCopy({ missing: "SIMKL:default", rows: monsterRows(), check: reviewed, more });
+  next(r);
+  await settle(20);
+  assert.doesNotMatch(r.innerHTML, /data-rv-fix=/);
+  const other = await hubCopy({ missing: "SIMKL:default", rows: monsterRows(), check: reviewed, more: { ...more, canFixMatch: () => true } });
+  next(other.r);
+  await settle(20);
+  assert.match(other.r.innerHTML, /data-rv-fix="s:113988:monster"/);
+});
+
+test("hub copy review cannot be changed while the copy is sending", async () => {
+  let release = null;
+  const send = (body) => new Promise((resolve) => { release = () => resolve({ ok: true, results: [{ ...body.providers[0], ok: true, result: { confirmed: body.items.length } }] }); });
+  const { r, sent } = await hubCopy({ missing: "SIMKL:default", send });
+  next(r);
+  await settle(20);
+  tap(r, "data-role", "send");
+  await settle(20);
+  tap(r, "data-rv-all", "off");
+  release();
+  await settle(20);
+  assert.deepEqual(sent.map((body) => body.items.length), [2]);
+  assert.match(r.innerHTML, /2 sent/);
+  assert.doesNotMatch(r.innerHTML, /left out by you/);
+});
+
+test("hub copy review pages long lists and searches titles", async () => {
+  const rows = Array.from({ length: 120 }, (_, index) => ({ title: `Title ${index}`, held: [] }));
+  const { r } = await hubCopy({ missing: "SIMKL:default", rows });
+  next(r);
+  await settle(20);
+  assert.match(r.innerHTML, /1–50 of 120/);
+  assert.equal((r.innerHTML.match(/data-rv-group=/g) || []).length, 50);
+  tap(r, "data-rv-page", "1");
+  assert.match(r.innerHTML, /51–100 of 120/);
+  assert.match(r.innerHTML, /Title 50/);
+  r.input({ isComposing: true, target: { matches: (selector) => selector === "[data-rv-search]", value: "title 11" } });
+  assert.match(r.innerHTML, /51–100 of 120/);
+  r.compositionend({ target: { matches: (selector) => selector === "[data-rv-search]", value: "title 11" } });
+  assert.equal((r.innerHTML.match(/data-rv-group=/g) || []).length, 11);
+  assert.doesNotMatch(r.innerHTML, /of 120/);
 });
 
 test("Quick add does not report success for a rejected provider rating", async () => {
@@ -1067,9 +1262,12 @@ test("Manage watches opens on the watches of a show or movie and can remove from
   const film = await open({ item: movie });
   assert.equal(step(film.root), "details");
   assert.match(film.root.innerHTML, /data-date-mode="today"/);
+  assert.match(film.root.innerHTML, /class="cw-mw-top"[\s\S]*data-remove-watch[\s\S]*cw-mw-progress/);
+  assert.match(whole.root.innerHTML, /class="cw-mw-top"[\s\S]*data-remove-watch[\s\S]*cw-mw-progress/);
   tap(film.root, "data-remove-watch");
   await settle();
   assert.equal(step(film.root), "details");
+  assert.doesNotMatch(film.root.innerHTML, /data-remove-watch/);
   assert.match(film.root.innerHTML, /class="on" data-remove-kind="history"|data-rm-play|cw-mw-eps-state/);
   const none = await open({ item: movie }, { held: { ok: true } });
   assert.doesNotMatch(none.root.innerHTML, /data-remove-watch/);

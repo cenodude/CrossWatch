@@ -2308,6 +2308,7 @@
       "close": "Close",
       "recoverIntro": "Choose the correct title and review your changes.",
       "fixIntro": "Find the right title, check the result, then save.",
+      "fixOnAccount": "Fix the match on",
       "about": "About mappings",
       "aboutLabel": "About saved mappings",
       "runAgain": "Run the pair again to retry with your correction.",

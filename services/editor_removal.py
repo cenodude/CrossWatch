@@ -491,7 +491,7 @@ def _current_records(ops, config, provider, instance, feature, wanted, *, same_a
     return current, full
 
 
-def present_on_account(cfg, feature, provider, instance, items):
+def presence_and_records(cfg, feature, provider, instance, items):
     ops = load_sync_ops(provider)
     if not ops:
         raise RuntimeError("Provider unavailable")
@@ -500,7 +500,11 @@ def present_on_account(cfg, feature, provider, instance, items):
         view = config_with_history_rewatches(view, False)
     wanted = [(str(item.get("key") or ""), item) for item in items]
     current, _ = _current_records(ops, view, provider, instance, feature, wanted, same_account=False)
-    return [bool(current.matches(key, item, same_account=False)) for key, item in wanted]
+    return [bool(current.matches(key, item, same_account=False)) for key, item in wanted], current.records
+
+
+def present_on_account(cfg, feature, provider, instance, items):
+    return presence_and_records(cfg, feature, provider, instance, items)[0]
 
 
 def _read_remaining(ops, config, provider, instance, feature, rows, scope):
