@@ -3093,7 +3093,11 @@
       "noGroup": "Do not create an episode group here.",
       "shifted": "Shifted episodes",
       "handled": "Handled by the episode group above.",
-      "lineUp": "The watched episodes of this show already line up between both providers."
+      "lineUp": "The watched episodes of this show already line up between both providers.",
+      "unverified": "Not every selected fix could be checked against TMDb. Check that {{target}} has the right episode numbers before saving.",
+      "tmdbSourceUntitled": "TMDb lists this episode as {{code}}, the same as {{source}}. {{target}} has it as {{other}}, so {{target}} is probably wrong: correct it there. Select only if {{target}} uses a different episode order on purpose.",
+      "tmdbSource": "TMDb lists “{{title}}” as {{code}}, the same as {{source}}. {{target}} has it as {{other}}, so {{target}} is probably wrong: correct it there. Select only if {{target}} uses a different episode order on purpose.",
+      "saveHint": "Saving makes sync treat the selected {{source}} episodes as the {{target}} numbers. Nothing is written to either provider now."
     },
     "groups": {
       "side": {

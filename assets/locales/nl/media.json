@@ -3093,7 +3093,11 @@
       "noGroup": "Maak hier geen afleveringsgroep aan.",
       "shifted": "Verschoven afleveringen",
       "handled": "Afgehandeld door de afleveringsgroep hierboven.",
-      "lineUp": "De bekeken afleveringen van deze serie lopen al gelijk tussen beide providers."
+      "lineUp": "De bekeken afleveringen van deze serie lopen al gelijk tussen beide providers.",
+      "unverified": "Niet elke gekozen correctie kon met TMDb worden gecontroleerd. Controleer vóór het opslaan of {{target}} de juiste afleveringsnummers heeft.",
+      "tmdbSourceUntitled": "TMDb kent deze aflevering als {{code}}, net als {{source}}. {{target}} heeft hem als {{other}}, dus {{target}} zit er waarschijnlijk naast: corrigeer het daar. Kies alleen als {{target}} bewust een andere afleveringsvolgorde gebruikt.",
+      "tmdbSource": "TMDb kent “{{title}}” als {{code}}, net als {{source}}. {{target}} heeft hem als {{other}}, dus {{target}} zit er waarschijnlijk naast: corrigeer het daar. Kies alleen als {{target}} bewust een andere afleveringsvolgorde gebruikt.",
+      "saveHint": "Bij opslaan behandelt de sync de gekozen {{source}}-afleveringen voortaan met de nummers van {{target}}. Er wordt nu niets naar een van beide providers geschreven."
     },
     "groups": {
       "side": {
