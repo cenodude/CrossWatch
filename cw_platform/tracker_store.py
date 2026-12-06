@@ -2467,14 +2467,42 @@ class TrackerStore(TrackerAutomation):
         out["counts"] = {"state_files": int(core), "snapshots": len(snapshots)}
         return out
 
-    def files(self, *, state: bool, snapshots: bool) -> list[Path]:
-        if not (state or snapshots):
+    def files(self, *, state: bool, snapshots: bool, notes: bool = False) -> list[Path]:
+        if not (state or snapshots or notes):
             return []
         return [p for p in (self.db_path, self.root / f"{DB_NAME}-wal") if p.is_file()]
 
-    def clear(self, *, state: bool, snapshots: bool) -> dict[str, list[str]]:
+    @staticmethod
+    def _clear_statuses(conn: sqlite3.Connection, now: int, *, synced: bool, personal: bool) -> tuple[set[str], set[str]]:
+        controls = {str(k): _safe_loads(d) for k, d in conn.execute("SELECT title_key, data FROM status_control").fetchall()}
+        keys = set(controls) | {str(k) for (k,) in conn.execute("SELECT title_key FROM notes").fetchall()}
+        touched: set[str] = set()
+        released: set[str] = set()
+        for key in sorted(keys):
+            control = controls.get(key)
+            from_sync = isinstance(control, Mapping) and not control.get("manual") and control.get("origin") in ("automatic", "sync")
+            drop_status = synced if from_sync else personal
+            if not (drop_status or personal):
+                continue
+            note = TrackerStore._note_get(conn, key)
+            if note is not None:
+                after = _note_norm({**note, **({"status": None} if drop_status else {}),
+                                    **({"started": None, "finished": None, "notes": None, "tags": [], "fields": {}} if personal else {})})
+                if not any(after.get(f) for f in ("status", "started", "finished", "notes", "tags", "fields")):
+                    after = None
+                if after != note:
+                    TrackerStore._note_put(conn, key, after, now)
+                    touched.add(key)
+            if drop_status and key in controls:
+                conn.execute("DELETE FROM status_control WHERE title_key=?", (key,))
+                touched.add(key)
+            if drop_status and not from_sync and key in touched:
+                released.add(key)
+        return touched, released
+
+    def clear(self, *, state: bool, snapshots: bool, notes: bool = False) -> dict[str, list[str]]:
         result: dict[str, list[str]] = {"state_files": [], "emptied_state_files": [], "snapshots": []}
-        with self._db(create=state) as conn:
+        with self._db(create=state or notes) as conn:
             if conn is None:
                 return result
             with self._write(conn):
@@ -2490,14 +2518,24 @@ class TrackerStore(TrackerAutomation):
                 if snapshots:
                     result["snapshots"] = [str(r[0]) for r in conn.execute("SELECT name FROM restore_points").fetchall()]
                     conn.execute("DELETE FROM restore_points")
+                if state or notes:
+                    touched, released = self._clear_statuses(conn, time.time_ns(), synced=state, personal=notes)
+                    if not state:
+                        conn.executemany("DELETE FROM changes WHERE feature IN (?, 'status_control') AND (old_key=? OR new_key=?)",
+                                         [(NOTES, key, key) for key in touched])
+                        conn.execute("DELETE FROM automatic_batches WHERE NOT EXISTS(SELECT 1 FROM changes WHERE changes.batch=automatic_batches.batch)")
+                        conn.executemany("INSERT INTO status_pending SELECT ?,hex(randomblob(16)),0 WHERE coalesce((SELECT value FROM meta WHERE key='automatic_status'),'1')='1'"
+                                         " ON CONFLICT(title_key) DO UPDATE SET version=excluded.version,due=0", [(key,) for key in released])
+                        self._request_status_catchup(conn)
+                    self._bump(conn)
                 if state:
+                    conn.execute("DELETE FROM status_pending")
+                    conn.execute("DELETE FROM meta WHERE key='status_catchup'")
                     conn.execute("DELETE FROM changes")
                     conn.execute("DELETE FROM automatic_batches")
                     conn.execute("DELETE FROM status_review")
                     conn.execute("DELETE FROM meta WHERE key='automatic_review'")
-                    conn.execute("DELETE FROM meta WHERE key='status_catchup'")
                     conn.execute("DELETE FROM checks")
-                    self._bump(conn)
             conn.execute("VACUUM")
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         return result

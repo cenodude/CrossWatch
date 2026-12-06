@@ -665,6 +665,7 @@ def test_crosswatch_tracker_clear_rejects_profile_path_input(tmp_path, monkeypat
         clear_state=True,
         clear_snapshots=True,
         provider_instance="../outside",
+        clear_notes=False,
     )
 
     assert result["ok"] is True
@@ -713,7 +714,7 @@ def test_tracker_clear_keeps_missing_state_empty_with_retained_snapshots(
     assert module._load_state(adapter)["items"]
     assert not TrackerStore(root).has_state(feature)
 
-    result = maintenanceAPI.crosswatch_tracker_clear(clear_state=True, clear_snapshots=False, provider_instance=instance)
+    result = maintenanceAPI.crosswatch_tracker_clear(clear_state=True, clear_snapshots=False, provider_instance=instance, clear_notes=False)
 
     assert result["ok"] is True
     assert f"{feature}.json" in result["removed"]["emptied_state_files"]
@@ -739,7 +740,7 @@ def test_tracker_clear_snapshots_only_preserves_current_state(tmp_path, monkeypa
     monkeypatch.setattr(maintenanceAPI, "clear_caches", lambda: None)
     monkeypatch.setattr(maintenanceAPI, "release_memory", lambda: None)
 
-    result = maintenanceAPI.crosswatch_tracker_clear(clear_state=False, clear_snapshots=True, provider_instance="default")
+    result = maintenanceAPI.crosswatch_tracker_clear(clear_state=False, clear_snapshots=True, provider_instance="default", clear_notes=False)
 
     assert result["ok"] is True
     store = TrackerStore(root)

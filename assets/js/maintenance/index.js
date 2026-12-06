@@ -286,6 +286,7 @@ const MaintenancePage = {
             <h3>${TH("maintenance.tracker.whatClear")}</h3>
             <label class="tracker-cleanup-choice"><input type="checkbox" id="cxm-cw-state"><span><strong>${TH("maintenance.tracker.lists")}</strong><small>${TH("maintenance.tracker.listsHint")}</small></span></label>
             <label class="tracker-cleanup-choice"><input type="checkbox" id="cxm-cw-snaps"><span><strong>${TH("maintenance.tracker.points")}</strong><small>${TH("maintenance.tracker.pointsHint")}</small></span></label>
+            <label class="tracker-cleanup-choice"><input type="checkbox" id="cxm-cw-notes"><span><strong>${TH("maintenance.tracker.notes")}</strong><small>${TH("maintenance.tracker.notesHint")}</small></span></label>
             <div class="tracker-cleanup-footer"><p id="cxm-cleanup-scope"></p><button type="button" class="primary" id="cxm-cw-review" disabled>${TH("maintenance.tracker.review")}</button></div>
             <div class="tracker-cleanup-review" id="cxm-cleanup-review" hidden><h3 id="cxm-cleanup-title"></h3><p id="cxm-cleanup-copy"></p><div class="task-panel-actions"><button type="button" id="cxm-cleanup-cancel">${TH("maintenance.cancel")}</button><button type="button" class="run-btn archive-clear" id="cxm-cw-clear" data-kind="tracker" data-label="${TH("maintenance.tracker.cleanupLabel")}" data-idle-label="${TH("maintenance.tracker.clearData")}">${icon("delete_sweep")}${TH("maintenance.tracker.clearData")}</button></div></div>
             <details class="tracker-backup"><summary>${TH("maintenance.tracker.backupImport")}</summary><p>${TH("maintenance.tracker.backupHint")}</p>${OPS_BY_KEY.tracker.sideActions}</details>
@@ -442,7 +443,7 @@ const MaintenancePage = {
     }
     function updateTrackerSelection() {
       $("#cxm-cleanup-review", root).hidden = true;
-      const chosen = $("#cxm-cw-state", root).checked || $("#cxm-cw-snaps", root).checked;
+      const chosen = $("#cxm-cw-state", root).checked || $("#cxm-cw-snaps", root).checked || $("#cxm-cw-notes", root).checked;
       $("#cxm-cw-review", root).disabled = operationBusy || !chosen || !trackerProfilesLoaded;
       $("#cxm-cleanup-scope", root).textContent = T(chosen ? "maintenance.tracker.appliesTo" : "maintenance.tracker.chooseIn", {name: $("#cxm-cw-profile", root).selectedOptions[0]?.textContent || T("maintenance.tracker.thisInstance")});
     }
@@ -454,13 +455,13 @@ const MaintenancePage = {
     $("#cxm-pair-reset", root).addEventListener("click", event => runOp("pair-state", event.currentTarget));
     $("#cxm-pair-select", root).addEventListener("change", renderPairFeatures);
     $("#cxm-pair-features", root).addEventListener("change", updatePairButton);
-    for (const id of ["#cxm-cw-state", "#cxm-cw-snaps"]) $(id, root).addEventListener("change", updateTrackerSelection);
+    for (const id of ["#cxm-cw-state", "#cxm-cw-snaps", "#cxm-cw-notes"]) $(id, root).addEventListener("change", updateTrackerSelection);
     $("#cxm-cw-review", root).addEventListener("click", () => {
       if (operationBusy || !trackerProfilesLoaded) return;
-      const selected = [$("#cxm-cw-state", root).checked ? T("maintenance.tracker.listsLower") : null, $("#cxm-cw-snaps", root).checked ? T("maintenance.tracker.pointsLower") : null].filter(Boolean);
+      const selected = [$("#cxm-cw-state", root).checked ? T("maintenance.tracker.listsLower") : null, $("#cxm-cw-snaps", root).checked ? T("maintenance.tracker.pointsLower") : null, $("#cxm-cw-notes", root).checked ? T("maintenance.tracker.notesLower") : null].filter(Boolean);
       if (!selected.length) return;
-      $("#cxm-cleanup-title", root).textContent = T("maintenance.tracker.clearConfirm", {what: selected.join(` ${T("maintenance.and")} `), name: $("#cxm-cw-profile", root).selectedOptions[0].textContent});
-      $("#cxm-cleanup-copy", root).textContent = $("#cxm-cw-snaps", root).checked ? T("maintenance.tracker.removeWithPoints") : T("maintenance.tracker.emptyLists");
+      $("#cxm-cleanup-title", root).textContent = T("maintenance.tracker.clearConfirm", {what: selected.length > 1 ? `${selected.slice(0, -1).join(", ")} ${T("maintenance.and")} ${selected.at(-1)}` : selected[0], name: $("#cxm-cw-profile", root).selectedOptions[0].textContent});
+      $("#cxm-cleanup-copy", root).textContent = $("#cxm-cw-snaps", root).checked ? T("maintenance.tracker.removeWithPoints") : $("#cxm-cw-state", root).checked ? T("maintenance.tracker.emptyLists") : T("maintenance.tracker.removeNotes");
       $("#cxm-cleanup-review", root).hidden = false;
       $("#cxm-cleanup-review", root).scrollIntoView({block:"nearest"});
       $("#cxm-cleanup-cancel", root).focus({preventScroll:true});
@@ -601,7 +602,7 @@ const MaintenancePage = {
     function setOperationBusy(busy) {
       if (operationBusy === busy) return;
       operationBusy = busy;
-      const controls = root.querySelectorAll(".run-btn, .archive-btn, .task-open, [data-section], #cxm-history-toggle, #cxm-history-close, #cxm-cw-profile, #cxm-cw-state, #cxm-cw-snaps, #cxm-cw-review, #cxm-cleanup-cancel, #cxm-tracker-retry, #cxm-task-back, #cxm-task-cancel, #cxm-pair-select, #cxm-pair-panel input");
+      const controls = root.querySelectorAll(".run-btn, .archive-btn, .task-open, [data-section], #cxm-history-toggle, #cxm-history-close, #cxm-cw-profile, #cxm-cw-state, #cxm-cw-snaps, #cxm-cw-notes, #cxm-cw-review, #cxm-cleanup-cancel, #cxm-tracker-retry, #cxm-task-back, #cxm-task-cancel, #cxm-pair-select, #cxm-pair-panel input");
       controls.forEach((control) => {
         if (busy) {
           control.dataset.cwWasDisabled = control.disabled ? "1" : "0";
@@ -1005,8 +1006,9 @@ const MaintenancePage = {
           const chkSnaps = $("#cxm-cw-snaps", root);
           const clearState = !!(chkState && chkState.checked);
           const clearSnaps = !!(chkSnaps && chkSnaps.checked);
+          const clearNotes = !!$("#cxm-cw-notes", root)?.checked;
 
-          if (!clearState && !clearSnaps) {
+          if (!clearState && !clearSnaps && !clearNotes) {
             setStatus(T("maintenance.selectTrackerOption"), "err");
             finishActionFeedback(btn, "error");
             return false;
@@ -1015,9 +1017,10 @@ const MaintenancePage = {
           res = await post("/api/maintenance/crosswatch-tracker/clear", {
             clear_state: clearState,
             clear_snapshots: clearSnaps,
+            clear_notes: clearNotes,
             provider_instance: trackerProfile(),
           });
-          trackerStateChanged = clearState;
+          trackerStateChanged = clearState || clearNotes;
         } else if (kind === "pair-state") {
           const pair = selectedPair();
           const features = [...root.querySelectorAll("#cxm-pair-features input:checked")].map(input => input.value);
@@ -1111,6 +1114,7 @@ const MaintenancePage = {
     root.querySelector("#cxm-cw-profile")?.addEventListener("change", async () => {
       $("#cxm-cw-state", root).checked = false;
       $("#cxm-cw-snaps", root).checked = false;
+      $("#cxm-cw-notes", root).checked = false;
       setStatus("");
       updateTrackerSelection();
       await refreshSummary();
