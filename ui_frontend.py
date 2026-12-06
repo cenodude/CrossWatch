@@ -348,16 +348,15 @@ def _tools_menu(*, maintenance: bool = True, href_prefix: str = "") -> str:
 def _profile_bulk_bar(bar_id: str, scope: str) -> str:
     return (
         f'    <div id="{bar_id}" class="cw-tl-bulk cw-selection-bar" role="group" aria-label="[[t:common.selection.label]]" hidden>\n'
-        f'      <span class="cw-selection-count" aria-live="polite"><span class="material-symbols-rounded" aria-hidden="true">check_box_outline_blank</span><strong data-{scope}-count>0</strong><span>[[t:common.selection.selected]]</span></span>\n'
-        f'      <button class="cw-selection-button" type="button" data-{scope}-select="visible"><span class="material-symbols-rounded" aria-hidden="true">visibility</span>[[t:common.selection.visible]]</button>\n'
-        f'      <button class="cw-selection-button" type="button" data-{scope}-select="all"><span class="material-symbols-rounded" aria-hidden="true">checklist</span>[[t:common.selection.allResults]]</button>\n'
-        f'      <button class="cw-selection-button" type="button" data-{scope}-select="none"><span class="material-symbols-rounded" aria-hidden="true">close</span>[[t:common.actions.clear]]</button>\n'
+        f'      <button class="cw-selection-pick" type="button" aria-haspopup="menu" aria-expanded="false"><span class="cw-selection-count" aria-live="polite"><span class="material-symbols-rounded" aria-hidden="true">check_box_outline_blank</span><strong data-{scope}-count>0</strong><span>[[t:common.selection.selected]]</span></span><span class="material-symbols-rounded cw-selection-caret" aria-hidden="true">expand_more</span></button>\n'
+        f'      <span class="cw-selection-picks" hidden><button class="cw-selection-button" type="button" data-{scope}-select="visible"><span class="material-symbols-rounded" aria-hidden="true">visibility</span>[[t:common.selection.visible]]</button><button class="cw-selection-button" type="button" data-{scope}-select="all"><span class="material-symbols-rounded" aria-hidden="true">checklist</span>[[t:common.selection.allResults]]</button></span>\n'
         '      <span class="cw-selection-actions">\n'
         '        <button class="cw-selection-button" type="button" data-hub-bulk-status hidden aria-haspopup="menu"><span class="material-symbols-rounded" aria-hidden="true">flag</span>[[t:tracker.selection.setStatus]]</button>\n'
         f'        <button class="cw-selection-button" type="button" data-{scope}-copy hidden><span class="material-symbols-rounded" aria-hidden="true">content_copy</span>[[t:profile.selection.copyTo]]</button>\n'
         + ('        <button class="cw-selection-button" type="button" data-timeline-review hidden><span class="material-symbols-rounded" aria-hidden="true">notifications_off</span><span data-review-label>[[t:profile.selection.markReviewed]]</span></button>\n' if scope == "timeline" else "")
         + f'        <button class="cw-selection-button is-danger" type="button" data-{scope}-remove><span class="material-symbols-rounded" aria-hidden="true">delete</span>[[t:common.actions.remove]]</button>\n'
         '      </span>\n'
+        f'      <button class="cw-selection-button cw-selection-clear" type="button" data-{scope}-select="none" title="[[t:common.actions.clear]]" aria-label="[[t:common.actions.clear]]"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>\n'
         '    </div>\n'
     )
 
@@ -583,16 +582,15 @@ def _profile_playback_panel() -> str:
       </div>
     </div>
     <div id="profile-playback-bulk" class="cw-tl-bulk cw-selection-bar" role="group" aria-label="[[t:common.selection.label]]" hidden>
-      <span class="cw-selection-count" aria-live="polite"><span class="material-symbols-rounded" aria-hidden="true">check_box_outline_blank</span><strong data-playback-count>0</strong><span>[[t:common.selection.selected]]</span></span>
-      <button class="cw-selection-button" type="button" data-playback-bulk-select="visible"><span class="material-symbols-rounded" aria-hidden="true">visibility</span>[[t:common.selection.visible]]</button>
-      <button class="cw-selection-button" type="button" data-playback-bulk-select="all"><span class="material-symbols-rounded" aria-hidden="true">checklist</span>[[t:common.selection.allResults]]</button>
-      <button class="cw-selection-button" type="button" data-playback-bulk-select="none"><span class="material-symbols-rounded" aria-hidden="true">close</span>[[t:common.actions.clear]]</button>
+      <button class="cw-selection-pick" type="button" aria-haspopup="menu" aria-expanded="false"><span class="cw-selection-count" aria-live="polite"><span class="material-symbols-rounded" aria-hidden="true">check_box_outline_blank</span><strong data-playback-count>0</strong><span>[[t:common.selection.selected]]</span></span><span class="material-symbols-rounded cw-selection-caret" aria-hidden="true">expand_more</span></button>
+      <span class="cw-selection-picks" hidden><button class="cw-selection-button" type="button" data-playback-bulk-select="visible"><span class="material-symbols-rounded" aria-hidden="true">visibility</span>[[t:common.selection.visible]]</button><button class="cw-selection-button" type="button" data-playback-bulk-select="all"><span class="material-symbols-rounded" aria-hidden="true">checklist</span>[[t:common.selection.allResults]]</button></span>
       <span class="cw-selection-actions">
         <button class="cw-selection-button" type="button" data-hub-bulk-status hidden aria-haspopup="menu"><span class="material-symbols-rounded" aria-hidden="true">flag</span>[[t:tracker.selection.setStatus]]</button>
         <button class="cw-selection-button" type="button" data-playback-bulk="update_progress" title="[[t:profile.playback.edit]]"><span class="material-symbols-rounded" aria-hidden="true">edit</span>[[t:profile.playback.edit]]</button>
         <button class="cw-selection-button is-good" type="button" data-playback-bulk="mark_watched" title="[[t:profile.playback.markWatchedTitle]]"><span class="material-symbols-rounded" aria-hidden="true">check_circle</span>[[t:profile.playback.markWatched]]</button>
         <button class="cw-selection-button is-danger" type="button" data-playback-bulk="remove_progress" title="[[t:profile.playback.removeTitle]]"><span class="material-symbols-rounded" aria-hidden="true">delete</span>[[t:common.actions.remove]]</button>
       </span>
+      <button class="cw-selection-button cw-selection-clear" type="button" data-playback-bulk-select="none" title="[[t:common.actions.clear]]" aria-label="[[t:common.actions.clear]]"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
     </div>
     <dialog id="profile-playback-edit" class="cw-hub-tool-dialog cw-play-edit-dialog" aria-labelledby="profile-playback-edit-title">
       <form method="dialog" class="cw-tool">

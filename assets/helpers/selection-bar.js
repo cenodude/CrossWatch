@@ -11,6 +11,20 @@
       animations.clear();
     }
   });
+  const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
+  const isIcon = node => node instanceof Element && node.classList.contains("material-symbols-rounded");
+  const labelOf = button => button.getAttribute("aria-label") || [...button.childNodes].filter(node => !isIcon(node)).map(node => node.textContent).join("").trim();
+  document.addEventListener("click", event => {
+    const pick = event.target instanceof Element ? event.target.closest(".cw-selection-pick") : null;
+    const bar = pick?.closest(".cw-selection-bar");
+    const options = [...(bar?.querySelectorAll(".cw-selection-picks button") || [])];
+    if (!options.length || !window.CW?.CardActions?.open) return;
+    const count = bar.querySelector(".cw-selection-count strong")?.textContent || "";
+    window.CW.CardActions.open(pick, [
+      {section: T("common.selection.select")},
+      ...options.map(button => ({label: labelOf(button), icon: button.querySelector(".material-symbols-rounded")?.textContent || "", disabled: button.disabled, run: () => button.click()})),
+    ], {title: `${count} ${T("common.selection.selected")}`.trim()});
+  });
   (window.CW ||= {}).SelectionBar = {
     update(bar, count) {
       if (!bar) return;

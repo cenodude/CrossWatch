@@ -476,14 +476,14 @@ function bundleKey(s) {
             <div id="ss-list" class="ss-list"></div>
             <div id="ss-list-footer" class="ss-row" style="justify-content:space-between;margin:10px 0 14px"></div>
             <div id="ss-bulk" class="ss-bulk cw-selection-bar" role="group" aria-label="${TH("snapshots.selectedLabel")}" hidden>
-              <span class="cw-selection-count" aria-live="polite"><span class="material-symbols-rounded" aria-hidden="true">check_box_outline_blank</span><strong data-ss-count>0</strong><span>selected</span></span>
-              <button class="cw-selection-button" type="button" data-ss-bulk="visible"><span class="material-symbols-rounded" aria-hidden="true">visibility</span>${TH("snapshots.visible")}</button>
-              <button class="cw-selection-button" type="button" data-ss-bulk="none"><span class="material-symbols-rounded" aria-hidden="true">close</span>${TH("snapshots.clear")}</button>
+              <button class="cw-selection-pick" type="button" aria-haspopup="menu" aria-expanded="false"><span class="cw-selection-count" aria-live="polite"><span class="material-symbols-rounded" aria-hidden="true">check_box_outline_blank</span><strong data-ss-count>0</strong><span>selected</span></span><span class="material-symbols-rounded cw-selection-caret" aria-hidden="true">expand_more</span></button>
+              <span class="cw-selection-picks" hidden><button class="cw-selection-button" type="button" data-ss-bulk="visible"><span class="material-symbols-rounded" aria-hidden="true">visibility</span>${TH("snapshots.visible")}</button></span>
               <span class="cw-selection-actions">
                 <button class="cw-selection-button" type="button" data-ss-bulk="compare" title="${TH("snapshots.compare.twoLabel")}"><span class="material-symbols-rounded" aria-hidden="true">compare_arrows</span>${TH("snapshots.compare.btn")}</button>
                 <button class="cw-selection-button" type="button" data-ss-bulk="export"><span class="material-symbols-rounded" aria-hidden="true">download</span>${TH("snapshots.export")}</button>
                 <button class="cw-selection-button is-danger" type="button" data-ss-bulk="delete"><span class="material-symbols-rounded" aria-hidden="true">delete</span>${TH("snapshots.bulkDelete")}</button>
               </span>
+              <button class="cw-selection-button cw-selection-clear" type="button" data-ss-bulk="none" title="${TH("snapshots.clear")}" aria-label="${TH("snapshots.clear")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
             </div>
           </div>
         </div>

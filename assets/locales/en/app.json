@@ -1623,6 +1623,7 @@
       "accounts": "Accounts",
       "attention": "Needs attention",
       "missingOn": "Missing on {{name}}",
+      "copyMissing": "Copy missing titles to {{name}}",
       "namesMore": "{{names}} and {{count}} more",
       "differences": "Differences",
       "notWatchedOn": "Not watched on {{names}}",

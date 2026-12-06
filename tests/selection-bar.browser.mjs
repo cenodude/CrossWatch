@@ -36,11 +36,17 @@ async function fixture(t, view, total = 75) {
       ${["themes/tokens","css/base","crosswatch","css/layout","css/components","css/pages","css/page-theme","fonts/material-symbols-rounded","ui-shell","themes/flat","themes/original-coverage"].map(file=>`<link rel="stylesheet" href="/assets/${file}.css">`).join("")}
       </head><body><div id="layout"><section id="page-${view}" class="cw-themed-page"></section></div>
       <script src="/assets/helpers/selection-bar.js"></script>
+      <script src="/assets/helpers/card-actions.js"></script>
       ${scripts.map(file=>`<script src="/assets/js/${file}"></script>`).join("")}</body></html>`});
   });
   await page.goto(`https://selection.test/${view}`);
   await page.locator("#cw-tbody tr").first().waitFor();
   return {page,bar:page.locator(".cw-selection-bar")};
+}
+
+async function pickAll(page, bar) {
+  await bar.locator(".cw-selection-pick").click();
+  await page.getByRole("menuitem",{name:"All results",exact:true}).click();
 }
 
 test("Editor selects visible and filtered results and preserves block/unblock actions", async t => {
@@ -50,7 +56,7 @@ test("Editor selects visible and filtered results and preserves block/unblock ac
   await page.locator("#cw-select-page").check();
   assert.equal(await bar.locator("strong").textContent(),"50");
   assert.equal(await bar.getByRole("button",{name:"Send",exact:true}).isVisible(),true);
-  await bar.getByRole("button",{name:"All results",exact:true}).click();
+  await pickAll(page,bar);
   assert.equal(await bar.locator("strong").textContent(),"75");
   await bar.getByRole("button",{name:"Clear",exact:true}).click();
   await bar.waitFor({state:"hidden"});
@@ -58,7 +64,7 @@ test("Editor selects visible and filtered results and preserves block/unblock ac
   await page.locator("#cw-filter").fill("Movie 00");
   await page.waitForTimeout(350);
   await page.locator("#cw-select-page").check();
-  await bar.getByRole("button",{name:"All results",exact:true}).click();
+  await pickAll(page,bar);
   assert.equal(await bar.locator("strong").textContent(),"9");
   await bar.getByRole("button",{name:"Block",exact:true}).click();
   await bar.waitFor({state:"hidden"});
@@ -117,14 +123,14 @@ for (const view of ["editor"]) {
     await page.locator(pick).check();
     await bar.evaluate(async el=>{await Promise.allSettled(el.getAnimations().map(animation=>animation.finished));});
     const countMotion = await bar.evaluate(el=>{
-      el.querySelectorAll("button")[1].click();
+      el.querySelector("#cw-bulk-all").click();
       return el.querySelector("strong").getAnimations().map(animation=>animation.effect.getTiming().duration);
     });
     if (view === "editor") assert.deepEqual(countMotion,[160]);
     else await page.waitForFunction(()=>document.querySelector(".cw-selection-count strong")?.textContent === "75");
     const exit = await bar.evaluate(el=>{
       getComputedStyle(el).opacity;
-      [...el.querySelectorAll("button")].find(button=>button.textContent.includes("Clear")).click();
+      el.querySelector(".cw-selection-clear").click();
       return {inert:el.inert,hidden:el.hidden,pointerEvents:getComputedStyle(el).pointerEvents,durations:el.getAnimations().map(animation=>animation.effect.getTiming().duration)};
     });
     assert.equal(exit.inert,true);
@@ -140,7 +146,7 @@ for (const view of ["editor"]) {
     assert.equal(await bar.isVisible(),false);
     await page.locator(pick).check();
     assert.equal(await bar.evaluate(el=>el.getAnimations({subtree:true}).length),0);
-    await bar.getByRole("button",{name:"All results",exact:true}).click();
+    await pickAll(page,bar);
     await page.waitForFunction(()=>document.querySelector(".cw-selection-count strong")?.textContent === "75");
     assert.equal(await bar.evaluate(el=>el.getAnimations({subtree:true}).length),0);
   });
