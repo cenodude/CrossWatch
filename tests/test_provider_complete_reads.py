@@ -44,6 +44,20 @@ def test_non_sync_pagination_ignores_sync_cancel_but_keeps_repeat_detection(acti
         TraktPager("history").read(response([]), 1)
 
 
+@pytest.mark.parametrize("rows,page,headers,last", [
+    (2, 2, {"X-Pagination-Page-Count": "2", "X-Pagination-Limit": "3"}, True),
+    (3, 2, {"X-Pagination-Page-Count": "2", "X-Pagination-Limit": "3"}, False),
+    (2, 1, {"X-Pagination-Page-Count": "2", "X-Pagination-Limit": "3"}, False),
+    (0, 2, {"X-Pagination-Page-Count": "2", "X-Pagination-Limit": "3"}, False),
+    (2, 2, {"X-Pagination-Page-Count": "2"}, False),
+    (2, 2, {}, False),
+])
+def test_trakt_paging_stops_only_on_a_short_reported_last_page(rows, page, headers, last):
+    from providers.sync.trakt._common import TraktPager
+
+    assert TraktPager.last(response([], headers), page, [{"id": n} for n in range(rows)]) is last
+
+
 def test_tracearr_user_picker_ignores_sync_cancel(monkeypatch, active_sync_cancel):
     from providers.auth import _auth_TRACEARR as module
 

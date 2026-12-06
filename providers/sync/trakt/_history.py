@@ -1136,7 +1136,12 @@ def _load_cache_doc() -> dict[str, Any]:
         return {}
 
 
-def _save_cache_doc(items: Mapping[str, Any], watched_at: str | None, validated_at: str | None = None) -> None:
+def _cache_gap(doc: Mapping[str, Any]) -> int:
+    gap = doc.get("gap")
+    return gap if type(gap) is int else 0
+
+
+def _save_cache_doc(items: Mapping[str, Any], watched_at: str | None, validated_at: str | None = None, gap: int | None = None) -> None:
     if _is_capture_mode() or _pair_scope() is None:
         return
     try:
@@ -1149,6 +1154,8 @@ def _save_cache_doc(items: Mapping[str, Any], watched_at: str | None, validated_
             "wm": {"watched_at": watched_at or ""},
             "validated_at": _now_iso() if validated_at is None else str(validated_at),
         }
+        if type(gap) is int:
+            doc["gap"] = gap
         tmp = cache_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=2, sort_keys=True), "utf-8")
         os.replace(tmp, cache_path)
@@ -1210,7 +1217,7 @@ def _cache_merge_from_source_items(adapter: Any, items: Iterable[Mapping[str, An
         if added:
             _dbg("cache_merged", cache="index", count=added, cache_count=len(cache_items))
 
-        _save_cache_doc(cache_items, wm or wm_prev, validated_at="")
+        _save_cache_doc(cache_items, wm or wm_prev, validated_at="", gap=doc.get("gap"))
     except Exception as e:
         _warn("cache_save_failed", cache="index", op="merge", error=str(e))
 
@@ -1255,7 +1262,7 @@ def _cache_remove_source_items(adapter: Any, items: Iterable[Mapping[str, Any]])
         if removed <= 0:
             return
 
-        _save_cache_doc(cache_items, wm_prev, validated_at="")
+        _save_cache_doc(cache_items, wm_prev, validated_at="", gap=doc.get("gap"))
     except Exception as e:
         _warn("cache_save_failed", cache="index", op="remove", error=str(e))
 
@@ -1279,6 +1286,7 @@ def _preflight_total(
     per_page: int,
     timeout: float,
     max_retries: int,
+    exact: bool = False,
 ) -> int | None:
     try:
         r = request_with_retries(
@@ -1293,7 +1301,7 @@ def _preflight_total(
         if r.status_code != 200:
             return None
         item_count = _hdr_int(r.headers, "X-Pagination-Item-Count")
-        if item_count is None:
+        if item_count is None and not exact:
             page_count = _hdr_int(r.headers, "X-Pagination-Page-Count")
             limit_hdr = _hdr_int(r.headers, "X-Pagination-Limit") or per_page
             if page_count is not None and limit_hdr:
@@ -1393,6 +1401,8 @@ def _fetch_history(
                 bump(added)
             except Exception:
                 pass
+        if pager.last(r, page, rows):
+            break
         page += 1
     return out
 
@@ -1519,6 +1529,7 @@ def build_index(adapter: Any, *, per_page: int = 250) -> dict[str, dict[str, Any
         if isinstance(item, dict) and item.get("watched_at"):
             _set_history_watch(item, item["watched_at"])
     cached_wm = str((doc.get("wm") or {}).get("watched_at") or "").strip()
+    gap = _cache_gap(doc)
 
     acts = fetch_last_activities(sess, headers, timeout=timeout, max_retries=retries)
     update_watermarks_from_last_activities(acts)
@@ -1538,13 +1549,13 @@ def build_index(adapter: Any, *, per_page: int = 250) -> dict[str, dict[str, Any
                 api_epi = _preflight_total(sess, headers, URL_HIST_EPI, per_page=cfg_per_page, timeout=timeout, max_retries=retries)
                 if api_mov is not None and api_epi is not None:
                     api_total = int(api_mov) + int(api_epi)
-                    if api_total != len(cached_items):
-                        _dbg("index_reconcile", reason="count_mismatch_on_cache_hit", strategy="full_fetch", api_total=api_total, cached=len(cached_items))
+                    if api_total != len(cached_items) + gap:
+                        _dbg("index_reconcile", reason="count_mismatch_on_cache_hit", strategy="full_fetch", api_total=api_total, cached=len(cached_items), gap=gap)
                         _bust_index_cache(reason="count_mismatch_on_cache_hit")
                         # fall through to full fetch
                     else:
                         # Count matches 
-                        _save_cache_doc(cached_items, cached_wm, validated_at=_now_iso())
+                        _save_cache_doc(cached_items, cached_wm, validated_at=_now_iso(), gap=gap)
                         _dbg("index_cache_hit", reason="activities_unchanged", source="cache", count=len(cached_items))
                         if prog:
                             try:
@@ -1557,7 +1568,7 @@ def build_index(adapter: Any, *, per_page: int = 250) -> dict[str, dict[str, Any
                         return cached_items
                 else:
                     # preflight failed
-                    _save_cache_doc(cached_items, cached_wm, validated_at=_now_iso())
+                    _save_cache_doc(cached_items, cached_wm, validated_at=_now_iso(), gap=gap)
                     _dbg("index_cache_hit", reason="activities_unchanged", source="cache", count=len(cached_items))
                     if prog:
                         try:
@@ -1653,8 +1664,8 @@ def build_index(adapter: Any, *, per_page: int = 250) -> dict[str, dict[str, Any
                 api_epi = _preflight_total(sess, headers, URL_HIST_EPI, per_page=cfg_per_page, timeout=timeout, max_retries=retries)
                 if api_mov is not None and api_epi is not None:
                     api_total = int(api_mov) + int(api_epi)
-                    if api_total != len(idx):
-                        _dbg("index_reconcile", reason="count_mismatch_after_delta", strategy="full_fetch", api_total=api_total, cached=len(idx))
+                    if api_total != len(idx) + gap:
+                        _dbg("index_reconcile", reason="count_mismatch_after_delta", strategy="full_fetch", api_total=api_total, cached=len(idx), gap=gap)
                         _bust_index_cache(reason="count_mismatch_after_delta")
                         count_ok = False
 
@@ -1665,7 +1676,7 @@ def build_index(adapter: Any, *, per_page: int = 250) -> dict[str, dict[str, Any
                         except Exception:
                             pass
                     _info("index_done", count=len(idx), source="cache_delta")
-                    _save_cache_doc(idx, remote_wm)
+                    _save_cache_doc(idx, remote_wm, gap=gap)
                     return idx
             except Exception as e:
                 _warn("index_reconcile", reason="cache_delta_failed", strategy="delta", error=str(e))
@@ -1681,22 +1692,8 @@ def build_index(adapter: Any, *, per_page: int = 250) -> dict[str, dict[str, Any
         _info("index_done", count=len(cached_items), source="cache")
         return cached_items
 
-    total_mov = _preflight_total(
-        sess,
-        headers,
-        URL_HIST_MOV,
-        per_page=cfg_per_page,
-        timeout=timeout,
-        max_retries=retries,
-    )
-    total_epi = _preflight_total(
-        sess,
-        headers,
-        URL_HIST_EPI,
-        per_page=cfg_per_page,
-        timeout=timeout,
-        max_retries=retries,
-    )
+    total_mov = _preflight_total(sess, headers, URL_HIST_MOV, per_page=cfg_per_page, timeout=timeout, max_retries=retries, exact=True)
+    total_epi = _preflight_total(sess, headers, URL_HIST_EPI, per_page=cfg_per_page, timeout=timeout, max_retries=retries, exact=True)
     announced_total: int | None = None
     if total_mov is not None and total_epi is not None:
         announced_total = int(total_mov) + int(total_epi)
@@ -1750,7 +1747,7 @@ def build_index(adapter: Any, *, per_page: int = 250) -> dict[str, dict[str, Any
             pass
     _dbg("index_fetch_counts", movies=len(movies), episodes=len(episodes), per_page=cfg_per_page, source="current")
     _info("index_done", count=len(idx), movies=len(movies), episodes=len(episodes), per_page=cfg_per_page, source="current")
-    _save_cache_doc(idx, remote_wm or cached_wm)
+    _save_cache_doc(idx, remote_wm or cached_wm, gap=announced_total - len(idx) if announced_total is not None else None)
     return idx
 
 
@@ -2447,7 +2444,7 @@ def _cache_remove_event_keys(event_keys: Iterable[str], history_ids: Iterable[in
                 removed += 1
         if removed <= 0:
             return
-        _save_cache_doc(cache_items, wm_prev, validated_at="")
+        _save_cache_doc(cache_items, wm_prev, validated_at="", gap=doc.get("gap"))
         _dbg("cache_remove_exact", removed=removed, keys=len(keys), history_ids=len(hids))
     except Exception as e:
         _warn("cache_save_failed", cache="index", op="remove_exact", error=str(e))

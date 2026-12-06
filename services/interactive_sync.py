@@ -116,7 +116,8 @@ def build(session: Session, cfg: dict[str, Any], choices: dict[str, str], *, sto
     if plan.allowed_features is not None:
         plan.failed_features = session.plan.failed_features - plan.allowed_features
         plan.notices = deepcopy([notice for notice in session.plan.notices
-                                if notice.get("feature") in plan.failed_features])
+                                if notice.get("feature") in plan.failed_features
+                                or notice.get("reason") == "Status mapping" and "status mapping" in plan.failed_features])
     plan.on_progress = session.progress.event
     if store is not None:
         plan.rows = store.rows
@@ -307,7 +308,7 @@ def apply(session: Session, cfg: dict[str, Any], selected: set[str], confirm_dry
         session.config_hash = fingerprint(cfg)
         session.review_hash = review_hash(cfg)
     execution = InteractivePlan(preview=False, selected=selected, choices=dict(plan.choices), planned_at=session.planned_at, record_rows=False, reads=session.reads,
-                                allowed_features=set(plan.completed_features), override_dry_run=confirm_dry_run)
+                                allowed_features=set(plan.completed_features), failed_features=set(plan.failed_features), override_dry_run=confirm_dry_run)
     def progress(event):
         session.progress.event(event)
         report.event(event)

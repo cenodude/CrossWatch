@@ -313,6 +313,8 @@ def _fetch_bucket(
                             m["rated_at"] = ra
                         out.append(m)
 
+                    if pager.last(r, page, rows):
+                        return out
                     break
 
                 if r.status_code in _RETRYABLE_STATUS and attempt < rr:

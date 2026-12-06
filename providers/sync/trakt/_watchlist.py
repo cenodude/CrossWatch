@@ -234,7 +234,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
                 continue
             m = normalize_watchlist_row(x)
             idx[key_of(m)] = m
-        if not rows:
+        if not rows or pager.last(r, page, rows):
             break
         page += 1
         r = request_with_retries(

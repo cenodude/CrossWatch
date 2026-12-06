@@ -91,6 +91,28 @@ def test_readers_fetch_older_items_beyond_initial_count_and_short_pages(monkeypa
     assert calls == [1, 2, 3]
 
 
+def _paged(sizes: list[int], pages: int, limit: int) -> list[Response]:
+    out, start = [], 1
+    for size in sizes:
+        out.append(Response([_row(n) for n in range(start, start + size)], headers={"X-Pagination-Page-Count": str(pages), "X-Pagination-Limit": str(limit)}))
+        start += size
+    return out
+
+
+@pytest.mark.parametrize("name", ("history", "watchlist", "ratings", "progress"))
+@pytest.mark.parametrize("sizes,pages,rows,calls", [
+    ([2, 1], 2, 3, [1, 2]),
+    ([2, 1, 1], 3, 4, [1, 2, 3]),
+    ([2, 2], 2, 4, [1, 2, 3]),
+    ([2, 2, 1], 1, 5, [1, 2, 3]),
+])
+def test_readers_stop_on_the_last_page_without_missing_rows(monkeypatch: Any, name: str, sizes: list[int], pages: int, rows: int, calls: list[int]) -> None:
+    fetch, seen, _ = _reader(monkeypatch, name, _paged(sizes, pages, 2))
+
+    assert len(fetch()) == rows
+    assert seen == calls
+
+
 @pytest.mark.parametrize("name", READERS)
 def test_readers_reject_repeated_pages_without_saving_partial_results(monkeypatch: Any, name: str) -> None:
     fetch, calls, saved = _reader(monkeypatch, name, [Response([_row(1), _row(2)]), Response([_row(2), _row(1)])])

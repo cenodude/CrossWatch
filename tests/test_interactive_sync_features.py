@@ -269,3 +269,26 @@ def test_failed_feature_does_not_block_completed_feature(config_base, monkeypatc
         assert {row["feature"] for row in session.report["features"]} == {"watchlist"}
     finally:
         session.close()
+
+
+def test_a_recheck_keeps_the_status_mapping_notice(monkeypatch):
+    from services import interactive_sync as svc
+
+    status = {"feature": "history", "provider": "CROSSWATCH", "reason": "Status mapping", "detail": "incomplete"}
+    other = {"event": "feature:error", "feature": "history", "reason": "History failed"}
+
+    class Run:
+        def __init__(self, *_a, **_k):
+            pass
+
+        def run(self, **_k):
+            return {"ok": True}
+
+    monkeypatch.setattr(svc, "Orchestrator", Run)
+    session = svc.Session(pair_id="p1", owner="local")
+    session.plan.completed_features = {"history"}
+    session.plan.failed_features = {"status mapping"}
+    session.plan.notices = [status, other]
+    plan, _ = svc.build(session, {}, {}, selected=set())
+    assert plan.failed_features == {"status mapping"}
+    assert plan.notices == [status]
