@@ -127,6 +127,7 @@ def register_ui_root(app: FastAPI) -> None:
         return HTMLResponse(get_index_html(include_admin=include_admin, user=user, language=i18n.request_language(request, user)), headers={"Cache-Control": "no-store"})
 
     @app.get("/hub", include_in_schema=False, tags=["ui"])
+    @app.get("/history", include_in_schema=False, tags=["ui"])
     @app.get("/profile", include_in_schema=False, tags=["ui"])
     def ui_profile(request: Request) -> Response:
         user = getattr(getattr(request, "state", None), "cw_user", None)
@@ -142,7 +143,8 @@ def register_ui_root(app: FastAPI) -> None:
         if not isinstance(user, dict):
             return RedirectResponse(url="/login", status_code=302)
         language = i18n.request_language(request, user)
-        return HTMLResponse(get_hub_html(user=user, language=language) if request.url.path == "/hub" else get_profile_html(user=user, language=language), headers={"Cache-Control": "no-store"})
+        pages = {"/hub": get_hub_html, "/history": get_history_html}
+        return HTMLResponse(pages.get(request.url.path, get_profile_html)(user=user, language=language), headers={"Cache-Control": "no-store"})
 
 
 _HELPER_SCRIPTS = (
@@ -311,6 +313,11 @@ _TOOLS_MENU_ITEMS: tuple[tuple[str, str, str, int], ...] = (
     ("import_export", "import_export", "navigation.pages.importExport", 1),
     ("backups", "backup", "navigation.pages.backups", 2),
 )
+_TOOLS_MENU_GROUPS: tuple[tuple[str, str], ...] = (
+    ("activity", "navigation.toolsMenu.activity"),
+    ("data", "navigation.toolsMenu.data"),
+    ("backup", "navigation.toolsMenu.backup"),
+)
 
 
 def _tools_menu(*, maintenance: bool = True, href_prefix: str = "") -> str:
@@ -319,8 +326,9 @@ def _tools_menu(*, maintenance: bool = True, href_prefix: str = "") -> str:
     for route, icon, label, item_group in _TOOLS_MENU_ITEMS:
         if route == "backups" and not maintenance:
             continue
-        if group is not None and item_group != group:
-            items.append('<div class="cw-menu-sep" role="separator" aria-hidden="true"></div>')
+        if item_group != group:
+            name, group_label = _TOOLS_MENU_GROUPS[item_group]
+            items.append(f'<div class="cw-menu-label" role="presentation" data-menu-group="{name}">[[t:{group_label}]]</div>')
         group = item_group
         items.append(
             f'<button id="tab-{route}" class="cw-menu-item" type="button" role="menuitem" onclick="window.cwToolsMenuSelect(\'{route}\')">'
@@ -331,7 +339,7 @@ def _tools_menu(*, maintenance: bool = True, href_prefix: str = "") -> str:
         '<div class="cw-tabmenu" id="tab-tools-menu">'
         '<button id="tab-tools" class="tab" type="button" aria-haspopup="menu" aria-expanded="false" onclick="window.cwToggleToolsMenu(event)">'
         '<span>[[t:navigation.tabs.tools]]</span><span class="tab-caret" aria-hidden="true"></span></button>'
-        f'<div class="cw-menu hidden" id="cw-tools-menu" role="menu" aria-labelledby="tab-tools"{prefix}>'
+        f'<div class="cw-menu cw-page-menu hidden" id="cw-tools-menu" role="menu" aria-labelledby="tab-tools"{prefix}>'
         + "".join(items)
         + "</div></div>"
     )
@@ -657,9 +665,10 @@ def _profile_menu_items(user: dict | None = None) -> str:
     user = user or {}
     name = html_lib.escape(str(user.get("display_name") or user.get("label") or user.get("username") or "")) or "[[t:navigation.account.profileFallback]]"
     username = html_lib.escape(str(user.get("username") or ""))
-    return f"""<div class="cw-account-identity"><strong>{name}</strong><span>@{username}</span></div>
+    return f"""<div class="cw-account-identity"><span id="cw-menu-profile-avatar" class="cw-account-avatar" aria-hidden="true">{_profile_avatar_inner(user)}</span><span class="cw-account-name"><strong>{name}</strong><span>@{username}</span></span></div>
         <div data-cw-account-panel="main">
           <button class="cw-menu-item" type="button" role="menuitem" data-cw-profile-menu-action="account"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">person</span><span>[[t:navigation.account.myProfile]]</span></button>
+          <button class="cw-menu-item" type="button" role="menuitem" data-cw-profile-menu-action="history"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">history</span><span>[[t:navigation.account.myHistory]]</span></button>
           <button class="cw-menu-item" type="button" role="menuitem" data-cw-account-view="help"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">help</span><span>[[t:navigation.account.helpAbout]]</span></button>
           <div class="cw-menu-sep" role="separator"></div>
           <button class="cw-menu-item danger" type="button" role="menuitem" data-cw-profile-menu-action="logout"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">logout</span><span>[[t:common.actions.logOut]]</span></button>
@@ -677,7 +686,7 @@ def _nav_profile_link(user: dict | None = None) -> str:
         __CW_NAV_PROFILE_AVATAR__
         <span class="tab-caret" aria-hidden="true"></span>
       </button>
-      <div class="cw-menu cw-profile-menu cw-page-account-menu hidden" id="cw-profile-menu" role="menu" aria-labelledby="cw-nav-profile-link">
+      <div class="cw-menu cw-page-menu cw-profile-menu cw-page-account-menu hidden" id="cw-profile-menu" role="menu" aria-labelledby="cw-nav-profile-link">
 __CW_NAV_PROFILE_ITEMS__
       </div>
     </div>""".replace("__CW_NAV_PROFILE_AVATAR__", _nav_profile_avatar(user)).replace("__CW_NAV_PROFILE_ITEMS__", _profile_menu_items(user))
@@ -1103,7 +1112,7 @@ html[data-cw-initial-tab="settings"] #page-settings{display:block!important}
         <span>[[t:navigation.tabs.settings]]</span>
         <span class="tab-caret" aria-hidden="true"></span>
       </button>
-      <div class="cw-menu hidden" id="cw-settings-menu" role="menu" aria-labelledby="tab-settings">
+      <div class="cw-menu cw-page-menu hidden" id="cw-settings-menu" role="menu" aria-labelledby="tab-settings">
         <button class="cw-menu-item active" data-settings-pane="overview" type="button" role="menuitem" aria-current="page" onclick="window.cwSettingsMenuSelect('overview')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">grid_view</span><span>[[t:navigation.settingsMenu.overview]]</span></button>
         <div class="cw-menu-sep" role="separator" aria-hidden="true"></div>
         <button class="cw-menu-item" data-settings-pane="providers" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect('providers')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">device_hub</span><span>[[t:navigation.settingsMenu.connections]]</span></button>
@@ -2635,7 +2644,54 @@ def get_hub_html(user: dict | None = None, language: str | None = None) -> str:
     return _get_user_page_html(user, hub=True, language=language)
 
 
-def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = None) -> str:
+def get_history_html(user: dict | None = None, language: str | None = None) -> str:
+    return _get_user_page_html(user, hub=True, language=language, history=True)
+
+
+def _history_page_content(view_as_banner: str) -> str:
+    types = "".join(
+        f'<button class="{"active" if value == "all" else ""}" type="button" data-my-history-type="{value}" aria-pressed="{"true" if value == "all" else "false"}"><span>[[t:{label}]]</span><strong data-my-history-count></strong></button>'
+        for value, label in (
+            ("all", "profile.types.all"),
+            ("movie", "common.media.movies"),
+            ("show", "common.media.shows"),
+            ("episode", "common.media.episodes"),
+            ("anime", "common.media.anime"),
+        )
+    )
+    return f"""{view_as_banner}
+  <section id="my-history" class="cw-my-history cw-hub-records cw-timeline-panel" data-source="synced" aria-labelledby="my-history-title">
+    <div class="cw-my-history-head">
+      <div class="cw-my-history-titles">
+        <div class="cw-my-history-title-row">
+          <h1 id="my-history-title">[[t:navigation.account.myHistory]]</h1>
+          <span id="my-history-updating" class="cw-my-history-updating" role="status" hidden><span class="cw-my-history-spinner" aria-hidden="true"></span><span>[[t:profile.journal.updating]]</span></span>
+        </div>
+        <p>[[t:profile.journal.intro]]</p>
+      </div>
+    </div>
+    <div class="cw-my-history-tools">
+      <div class="cw-my-history-types" role="group" aria-label="[[t:tracker.filters.type]]">{types}</div>
+      <label class="cw-hub-records-search cw-my-history-search">
+        <span class="material-symbols-rounded" aria-hidden="true">search</span>
+        <input id="my-history-search" type="search" placeholder="[[t:profile.journal.search]]" aria-label="[[t:profile.journal.search]]">
+      </label>
+    </div>
+    <div class="cw-my-history-body">
+      <div class="cw-journal">
+        <div class="cw-journal-feed">
+          <div id="my-history-feed" class="cw-journal-list" data-view="list" aria-live="polite"></div>
+          <div id="my-history-more" class="cw-my-history-more" aria-hidden="true"></div>
+        </div>
+        <aside id="my-history-rail" class="cw-journal-rail" aria-label="[[t:profile.journal.summary]]"></aside>
+      </div>
+    </div>
+    <button id="my-history-newest" class="cw-my-history-newest" type="button" hidden><span class="material-symbols-rounded" aria-hidden="true">arrow_upward</span><span data-my-history-top-label>[[t:profile.journal.backToTop]]</span></button>
+  </section>
+"""
+
+
+def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = None, history: bool = False) -> str:
     is_admin = bool(isinstance(user, dict) and user.get("is_admin"))
     shared_header_scripts = ""
     if is_admin:
@@ -2683,7 +2739,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
     settings_nav = (
         '<div class="cw-tabmenu" id="tab-settings-menu">'
         '<button id="tab-settings" class="tab" type="button" aria-haspopup="menu" aria-expanded="false" onclick="window.cwToggleSettingsMenu(event)"><span>[[t:navigation.tabs.settings]]</span><span class="tab-caret" aria-hidden="true"></span></button>'
-        '<div class="cw-menu hidden" id="cw-settings-menu" role="menu" aria-labelledby="tab-settings">'
+        '<div class="cw-menu cw-page-menu hidden" id="cw-settings-menu" role="menu" aria-labelledby="tab-settings">'
         '<button class="cw-menu-item active" data-settings-pane="overview" type="button" role="menuitem" aria-current="page" onclick="window.cwSettingsMenuSelect(\'overview\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">grid_view</span><span>[[t:navigation.settingsMenu.overview]]</span></button>'
         '<div class="cw-menu-sep" role="separator" aria-hidden="true"></div>'
         '<button class="cw-menu-item" data-settings-pane="providers" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect(\'providers\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">device_hub</span><span>[[t:navigation.settingsMenu.connections]]</span></button>'
@@ -2698,7 +2754,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
     if is_admin:
         nav_items.extend([
             _profile_nav_tab("main", "/"),
-            _profile_nav_tab("profile", "/hub", active=hub),
+            _profile_nav_tab("profile", "/hub", active=hub and not history),
             _profile_nav_tab("snapshots", "/#snapshots"),
             _profile_nav_tab("playlists", "/#playlists"),
             _tools_menu(href_prefix="/"),
@@ -2707,13 +2763,13 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
     elif write_nav:
         nav_items.extend([
             _profile_nav_tab("main", "/?main=1#main"),
-            _profile_nav_tab("profile", "/hub", active=hub),
+            _profile_nav_tab("profile", "/hub", active=hub and not history),
             _profile_nav_tab("snapshots", "/?main=1#snapshots"),
             _profile_nav_tab("playlists", "/?main=1#playlists"),
             _tools_menu(maintenance=False, href_prefix="/?main=1"),
         ])
     else:
-        nav_items.append(_profile_nav_tab("profile", "/hub", active=hub))
+        nav_items.append(_profile_nav_tab("profile", "/hub", active=hub and not history))
     nav_items.append(_nav_profile_link(user).strip())
     profile_nav = "\n    ".join(nav_items)
     history_panel = _profile_timeline_panel(
@@ -3106,8 +3162,10 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
     </div>
   </section>
 """
-    page_name = "hub" if hub else "profile"
-    page_title = "[[t:navigation.tabs.hub]]" if hub else "[[t:navigation.account.profileFallback]]"
+    if history:
+        page_content = _history_page_content(view_as_banner) + remove_dialog
+    page_name = "history" if history else "hub" if hub else "profile"
+    page_title = "[[t:navigation.account.myHistory]]" if history else "[[t:navigation.tabs.hub]]" if hub else "[[t:navigation.account.profileFallback]]"
     media_scripts = """<script src="/assets/helpers/selection-bar.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/card-actions.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/airing-card.js?v=__CW_VERSION__" defer></script>
@@ -3124,6 +3182,8 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
 <script src="/assets/js/profile-media-modal.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/js/hub-side.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/month-bar.js?v=__CW_VERSION__" defer></script>""" if hub else ""
+    if history:
+        media_scripts = media_scripts.replace('<script src="/assets/js/hub-side.js?v=__CW_VERSION__" defer></script>\n', "")
     html = f"""<!DOCTYPE html>
 <html lang="en" data-cw-role="{role}" data-cw-page="{page_name}" data-cw-perm-dashboard="{dashboard}" data-cw-perm-watchlist="{watchlist}" data-cw-perm-playback="{playback}" data-cw-perm-write="{write}" data-cw-profile-id="{profile_id}">
 <head>
@@ -3185,7 +3245,7 @@ __CW_I18N_HEAD__
 }})();
 </script>
 </head>
-<body class="cw-profile-page{' cw-account-page' if not hub else ''}">
+<body class="cw-profile-page{' cw-account-page' if not hub else ''}{' cw-history-page' if history else ''}">
 <header>
   <div class="brand" role="button" tabindex="0" title="[[t:navigation.brand.goHub]]" onclick="location.href='/hub'" onkeypress="if(event.key==='Enter'||event.key===' ')location.href='/hub'">
     <img class="logo" src="/assets/img/CROSSWATCH.svg?v=__CW_VERSION__" alt="CrossWatch">

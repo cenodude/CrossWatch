@@ -119,7 +119,7 @@
     for (const item of [['snapshots', 'photo_library', T("navigation.tabs.captures")], ['playlists', 'queue_music', T("navigation.tabs.playlists")], ['editor', 'edit_note', T("navigation.pages.editor")]]) {
       if ($(`tab-${item[0]}`)) choices.push(item);
     }
-    if ($('tab-profile')) choices.push(['profile/overview', 'bar_chart', T("navigation.tabs.hub")]);
+    if ($('tab-profile')) choices.push(['profile/overview', 'bar_chart', T("navigation.tabs.hub")], ['history', 'history', T("navigation.account.myHistory")]);
     const storageKey = 'cw.mobile.shortcuts.v1';
     const knownRoute = route => choices.some(item => item[0] === route);
     const defaults = [knownRoute('profile/overview') ? 'profile/overview' : choices[0]?.[0] || '', ''];
@@ -131,7 +131,7 @@
     };
     const shortcuts = readShortcuts();
     const routeBase = window.location.pathname === '/' ? '' : document.documentElement.dataset.cwRole === 'user' ? '/?main=1' : '/';
-    const link = ([route, icon, label], extra = '', iconOnly = false) => `<a href="${route === 'profile/overview' ? '/hub' : `${routeBase}#${route}`}" data-mobile-route="${route}" aria-label="${esc(label)}" ${extra}><span class="material-symbols-rounded" aria-hidden="true">${icon}</span>${iconOnly ? '' : `<span>${label}</span>`}</a>`;
+    const link = ([route, icon, label], extra = '', iconOnly = false) => `<a href="${route === 'profile/overview' ? '/hub' : route === 'history' ? '/history' : `${routeBase}#${route}`}" data-mobile-route="${route}" aria-label="${esc(label)}" ${extra}><span class="material-symbols-rounded" aria-hidden="true">${icon}</span>${iconOnly ? '' : `<span>${label}</span>`}</a>`;
     nav.innerHTML =
       '<button id="cw-mobile-more" type="button" aria-label="' + TH("navigation.mobile.more") + '" aria-controls="cw-mobile-navigation" aria-expanded="false"><span class="material-symbols-rounded" aria-hidden="true">menu</span></button><a id="cw-mobile-profile" href="/profile#account" aria-label="' + TH("navigation.account.profileFallback") + '"><span id="cw-mobile-profile-avatar" aria-hidden="true"></span></a>';
     document.body.appendChild(nav);
@@ -354,7 +354,7 @@
       hub?.classList.toggle('active', onHub);
       if (onHub) hub?.setAttribute('aria-current', 'page');
       else hub?.removeAttribute('aria-current');
-      const route = window.location.pathname === '/' ? window.location.hash.slice(1).split('?')[0] || 'main' : onHub ? 'profile/overview' : '';
+      const route = window.location.pathname === '/' ? window.location.hash.slice(1).split('?')[0] || 'main' : onHub ? 'profile/overview' : window.location.pathname === '/history' ? 'history' : '';
       const onProfile = window.location.pathname === '/profile';
       const profile = $('cw-mobile-profile');
       profile.classList.toggle('active', onProfile);
@@ -446,7 +446,10 @@
 
   function setAvatarNode(node, value) {
     if (!node) return;
-    if (node.id === 'cw-nav-profile-avatar' && !button()?.classList.contains('is-viewing-as')) setAvatarNode($('cw-mobile-profile-avatar'), value);
+    if (node.id === 'cw-nav-profile-avatar' && !button()?.classList.contains('is-viewing-as')) {
+      setAvatarNode($('cw-mobile-profile-avatar'), value);
+      setAvatarNode($('cw-menu-profile-avatar'), value);
+    }
     const url = normalizeAvatarUrl(value);
     const existing = node.querySelector("img")?.getAttribute("src") || "";
     const isNavAvatar = node.id === "cw-nav-profile-avatar";
@@ -510,7 +513,7 @@
 
   function markCurrentPage() {
     const onProfile = window.location.pathname === '/profile';
-    const current = onProfile ? 'account' : '';
+    const current = onProfile ? 'account' : window.location.pathname === '/history' ? 'history' : '';
     menu()?.querySelectorAll('[data-cw-profile-menu-action]').forEach(item => {
       if (item.dataset.cwProfileMenuAction === current) item.setAttribute('aria-current', 'page');
       else item.removeAttribute('aria-current');
@@ -589,6 +592,7 @@
       close();
       const value = String(action.dataset.cwProfileMenuAction || "");
       if (value === "account" || value === "preferences") openProfileTab(value);
+      else if (value === "history") window.location.href = "/history";
       else if (value === "help" || value === "about") void openHelpAbout(value);
       else if (value === "logout") void logout();
       return;
@@ -648,7 +652,7 @@
     host.id = 'cw-desktop-more';
     host.className = 'cw-tabmenu';
     host.hidden = true;
-    host.innerHTML = '<button id="cw-desktop-more-toggle" class="tab" type="button" aria-haspopup="menu" aria-controls="cw-desktop-more-menu" aria-expanded="false">' + TH("navigation.mobile.more") + '<span class="tab-caret" aria-hidden="true"></span></button><div id="cw-desktop-more-menu" class="cw-menu hidden" role="menu" aria-labelledby="cw-desktop-more-toggle"></div>';
+    host.innerHTML = '<button id="cw-desktop-more-toggle" class="tab" type="button" aria-haspopup="menu" aria-controls="cw-desktop-more-menu" aria-expanded="false">' + TH("navigation.mobile.more") + '<span class="tab-caret" aria-hidden="true"></span></button><div id="cw-desktop-more-menu" class="cw-menu cw-page-menu hidden" role="menu" aria-labelledby="cw-desktop-more-toggle"></div>';
     anchors[0].before(host);
     const toggle = host.firstElementChild, dropdown = host.lastElementChild;
     const close = () => {

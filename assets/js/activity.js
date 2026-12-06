@@ -142,13 +142,9 @@
     return "watcher";
   }
 
-  function metricHTML(media, progress, time) {
+  function metricHTML(media, time) {
     const parts = [];
     if (media) parts.push(`<span class="activity-metric media">${esc(media)}</span>`);
-    if (progress) {
-      const pct = Math.max(0, Math.min(100, Number(progress || 0)));
-      parts.push(`<span class="activity-metric progress"><span class="activity-progress-bar"><span style="width:${pct}%"></span></span>${pct}%</span>`);
-    }
     if (time) parts.push(`<span class="activity-metric time">${esc(time)}</span>`);
     return parts.join("");
   }
@@ -162,21 +158,22 @@
       ? `<picture><source media="(max-width:760px)" srcset="${esc(poster)}"><img src="/assets/img/placeholder_poster.svg?v=2" alt="" loading="lazy" decoding="async"></picture>`
       : `<span class="material-symbols-rounded" aria-hidden="true">${kind === "movie" ? "movie" : "tv"}</span>`;
     const episode = String(item?.media_type || "").toLowerCase() === "episode";
-    const detail = episode ? [item?.season != null ? T("common.media.seasonN", { n: String(item.season) }) : "", item?.episode != null ? T("common.media.episodeN", { n: String(item.episode) }) : ""].filter(Boolean).join(" \u00b7 ") : [item?.year, T("common.media.movie")].filter(Boolean).join(" \u00b7 ");
+    const season = item?.season === null || item?.season === undefined || item?.season === "" ? -1 : Number(item.season);
+    const number = Number(item?.episode || 0);
+    const code = episode && season >= 0 && number ? `S${String(season).padStart(2, "0")}E${String(number).padStart(2, "0")}` : "";
+    const method = methodOf(item) === "webhook" ? T("dashboard.widgets.activity.webhook") : T("dashboard.widgets.activity.watcher");
+    const detail = [method, episode ? code : item?.year || T("common.media.movie"), time].filter(Boolean).join(" · ");
     const targets = Array.isArray(item?.targets) && item.targets.length ? item.targets : [{target:item?.target,target_instance:item?.target_instance}];
-    const endpoint = (provider, instance) => `<span title="${esc(`${providerLabel(provider)} \u00b7 ${profileLabel(instance, provider)}`)}">${esc(providerLabel(provider))}</span>`;
-    const route = `${endpoint(item?.source, item?.source_instance)} <span aria-hidden="true">&#8594;</span> ${targets.filter(target => target?.target).map(target => endpoint(target.target, target.target_instance)).join(" \u00b7 ")}`;
-    const progress = Number(item?.progress);
-    const pct = Math.round(Math.max(0, Math.min(100, Number.isFinite(progress) ? progress : 0)));
-    const hasProgress = item?.progress != null && item.progress !== "" && Number.isFinite(progress);
+    const name = (provider, instance) => `${providerLabel(provider)} · ${profileLabel(instance, provider)}`;
+    const logo = (provider) => providerLogo(provider) ? `<img src="${esc(providerLogo(provider))}" alt="" aria-hidden="true">` : `<b aria-hidden="true">${esc(providerLabel(provider).slice(0, 2).toUpperCase())}</b>`;
+    const source = item?.source ? `<span class="activity-mobile-source" style="--activity-source-rgb:${esc(providerMeta().tone?.(item.source)?.rgb || "124,92,255")}" title="${esc(name(item.source, item.source_instance))}" aria-label="${esc(name(item.source, item.source_instance))}">${logo(item.source)}<span>${esc(providerMeta().shortLabel?.(item.source) || providerLabel(item.source))}</span></span>` : "";
+    const sinks = targets.filter((target) => target?.target).map((target) => `<span class="activity-mobile-sink" title="${esc(name(target.target, target.target_instance))}" aria-label="${esc(name(target.target, target.target_instance))}">${logo(target.target)}</span>`).join("");
     return `<div class="activity-mobile" data-recent-media="${index}" role="button" tabindex="0" aria-label="${TH("dashboard.activity.viewDetails", { title: item?.title || T("dashboard.activity.media") })}">
       <div class="activity-art">${thumbnail}</div>
       <div class="activity-mobile-copy">
         <div class="activity-mobile-title">${esc(item?.title || T("common.media.untitled"))}</div>
-        <div class="activity-mobile-detail"><span>${esc(detail)}</span><span>${esc(time)}</span></div>
-        ${hasProgress ? `<div class="activity-mobile-progress"><span role="progressbar" aria-label="${TH("dashboard.activity.playbackProgress")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></span><span>${pct}%</span></div>` : ""}
-        <div class="activity-mobile-route">${route}</div>
-        <div class="activity-mobile-method${status !== "ok" ? " is-error" : ""}">${methodOf(item) === "webhook" ? TH("dashboard.widgets.activity.webhook") : TH("dashboard.widgets.activity.watcher")}${status !== "ok" ? ` \u00b7 ${TH("dashboard.activity.failedScrobble")}` : ""}</div>
+        <div class="activity-mobile-detail">${esc(detail)}${status !== "ok" ? `<span class="is-error"> · ${TH("dashboard.activity.failedScrobble")}</span>` : ""}</div>
+        <div class="activity-mobile-route">${source}${sinks}</div>
       </div>
     </div>`;
   }
@@ -186,7 +183,6 @@
     const media = String(item?.media_type || "").toLowerCase();
     const cls = status === "ok" ? "ok" : "err";
     const time = rel(item?.captured_at || item?.watched_at);
-    const progress = Number(item?.progress || 0);
     return `
       <div class="activity-item ${cls}${recent ? " activity-mobile-row" : ""}">
         ${recent ? mobileRowHTML(item, status, time, index) : ""}
@@ -194,7 +190,7 @@
           <div class="activity-title">${esc(titleOf(item))}</div>
           <div class="activity-flow-line">
             ${routeHTML(item)}
-            <div class="activity-meta-line">${metricHTML(media, progress, time)}</div>
+            <div class="activity-meta-line">${metricHTML(media, time)}</div>
           </div>
         </div>
         <div class="activity-badges">

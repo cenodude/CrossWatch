@@ -293,6 +293,18 @@ def _first_text(row: dict[str, Any], events: list[dict[str, Any]], key: str) -> 
     return ""
 
 
+def _first_int(row: dict[str, Any], events: list[dict[str, Any]], key: str) -> int | None:
+    for source in (row, *events):
+        val = source.get(key)
+        if val is None or val == "":
+            continue
+        try:
+            return int(val)
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
 def _scrobble_summary_parts(summary: str) -> dict[str, str]:
     text = str(summary or "").strip()
     if not text:
@@ -397,6 +409,8 @@ def _feed_item(group: dict[str, Any], events: list[dict[str, Any]]) -> dict[str,
         "operation": operation,
         "feature": group.get("feature"),
         "media_type": media_type,
+        "season": _first_int(group, events, "season") if domain == "scrobble" else None,
+        "episode": _first_int(group, events, "episode") if domain == "scrobble" else None,
         "route": route,
         "source_kind": source_kind,
         "scrobble_action": scrobble_parts.get("action", ""),

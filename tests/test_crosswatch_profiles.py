@@ -2015,7 +2015,7 @@ def test_tools_menu_groups_tool_pages_per_role() -> None:
     def tools(html: str) -> list[str]:
         menu = re.search(r'id="cw-tools-menu"[^>]*>(.*?)</div></div>', html)
         assert menu
-        return ["|" if sep else route for route, sep in re.findall(r'id="tab-([a-z_]+)" class="cw-menu-item"|(cw-menu-sep)', menu.group(1))]
+        return [f"[{group}]" if group else route for route, group in re.findall(r'id="tab-([a-z_]+)" class="cw-menu-item"|data-menu-group="([a-z]+)"', menu.group(1))]
 
     admin = ui_frontend.get_index_html(include_admin=True, user={"is_admin": True, "username": "admin"})
     managed = ui_frontend.get_index_html(
@@ -2027,11 +2027,11 @@ def test_tools_menu_groups_tool_pages_per_role() -> None:
         user={"is_admin": False, "profile_id": ALICE_PROFILE_ID, "username": "pascal", "permissions": {"dashboard": True, "write": False}},
     )
 
-    assert tools(admin) == ["events", "logs", "|", "editor", "analyzer", "import_export", "|", "backups"]
+    assert tools(admin) == ["[activity]", "events", "logs", "[data]", "editor", "analyzer", "import_export", "[backup]", "backups"]
     assert 'id="page-backups"' in admin
     assert 'id="page-backups"' not in managed
     assert 'onclick="openBackupRestore()"' not in admin
-    assert tools(managed) == ["events", "logs", "|", "editor", "analyzer", "import_export"]
+    assert tools(managed) == ["[activity]", "events", "logs", "[data]", "editor", "analyzer", "import_export"]
     assert 'id="tab-tools"' not in read_only
     assert 'id="tab-editor" class="tab"' not in admin
     assert "data-href-prefix" not in admin

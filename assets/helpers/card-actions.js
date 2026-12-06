@@ -69,6 +69,23 @@
   window.addEventListener('blur', cancelPress);
   window.addEventListener('resize', cancelPress);
 
+  const sectionHTML = entry => `<div class="cw-card-action-section" role="presentation">${entry.image ? `<img src="${esc(entry.image)}" alt="" aria-hidden="true">` : ""}<span>${esc(entry.section)}</span></div>`;
+  const buttonHTML = (entry, index) => `<button type="button" role="menuitem" data-card-command="${index}"${entry.attrs || ""}${entry.disabled ? " disabled" : ""}${entry.danger ? ' class="is-danger"' : ""}><span class="material-symbols-rounded" aria-hidden="true">${esc(entry.icon || "chevron_right")}</span><span>${esc(entry.label)}</span></button>`;
+  function menuItems(entries) {
+    const blocks = [];
+    let current = null, danger = false;
+    entries.forEach((entry, index) => {
+      const startsDanger = !!entry.danger && !danger;
+      if (entry.section || startsDanger || !current) {
+        current = {label:entry.section || "", html:[]};
+        blocks.push(current);
+        danger ||= startsDanger;
+      }
+      current.html.push(entry.section ? sectionHTML(entry) : buttonHTML(entry, index));
+    });
+    return blocks.map(block => block.label ? `<div class="cw-card-action-group" role="group" aria-label="${esc(block.label)}">${block.html.join("")}</div>` : block.html.join("")).join('<div class="cw-card-action-sep" role="separator"></div>');
+  }
+
   function open(anchor, entries, options = {}) {
     const toggled = anchorPress?.anchor === anchor && performance.now() - anchorPress.at < 1000;
     anchorPress = null;
@@ -90,7 +107,7 @@
     if (mobile) menu.setAttribute("aria-modal", "true");
     menu.setAttribute("aria-label", anchor.getAttribute("aria-label") || T("common.cardActions.actions"));
     const heading = mobile ? `<header class="cw-card-action-heading"><span class="cw-card-action-grip" aria-hidden="true"></span><h2></h2>${options.subtitle ? "<p></p>" : ""}</header>` : "";
-    menu.innerHTML = heading + `<div role="${mobile ? "menu" : "presentation"}" class="cw-card-action-items">` + entries.map((entry, index) => entry.section ? `<div class="cw-card-action-section" role="presentation">${entry.image ? `<img src="${esc(entry.image)}" alt="" aria-hidden="true">` : ""}<span>${esc(entry.section)}</span></div>` : `<button type="button" role="menuitem" data-card-command="${index}"${entry.attrs || ""}${entry.disabled ? " disabled" : ""}${entry.danger ? ' class="is-danger"' : ""}><span class="material-symbols-rounded" aria-hidden="true">${esc(entry.icon || "chevron_right")}</span><span>${esc(entry.label)}</span></button>`).join("") + "</div>";
+    menu.innerHTML = heading + `<div role="${mobile ? "menu" : "presentation"}" class="cw-card-action-items">${menuItems(entries)}</div>`;
     if (mobile) {
       menu.querySelector(".cw-card-action-heading h2").textContent = title;
       const subtitle = menu.querySelector(".cw-card-action-heading p");
