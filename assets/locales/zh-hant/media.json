@@ -3093,7 +3093,11 @@
       "noGroup": "不要在這裡建立集數群組。",
       "shifted": "偏移的集數",
       "handled": "由上方的集數群組處理。",
-      "lineUp": "這部劇集已看的集數在兩個服務之間已經一致。"
+      "lineUp": "這部劇集已看的集數在兩個服務之間已經一致。",
+      "unverified": "並非每個所選修正都能與 TMDb 核對。儲存前請確認 {{target}} 的集數正確。",
+      "tmdbSourceUntitled": "TMDb 將這一集列為 {{code}}，與 {{source}} 相同。{{target}} 將其記為 {{other}}，因此很可能是 {{target}} 出錯：請在那裡更正。只有在 {{target}} 有意使用不同的集數順序時才選取。",
+      "tmdbSource": "TMDb 將「{{title}}」列為 {{code}}，與 {{source}} 相同。{{target}} 將其記為 {{other}}，因此很可能是 {{target}} 出錯：請在那裡更正。只有在 {{target}} 有意使用不同的集數順序時才選取。",
+      "saveHint": "儲存後，同步會依 {{target}} 的集數處理所選的 {{source}} 集。現在不會向任何一個服務寫入內容。"
     },
     "groups": {
       "side": {

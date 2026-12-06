@@ -66,11 +66,13 @@ export async function openEpisodeAlignment(trigger, {pairId, showIds, onSaved} =
     const corrections = proposal.corrections.length ? `<section class="eg-saved"><div class="eg-saved-head"><h3>${TH("editor.align.shifted")}</h3><span class="eg-muted">${TH("editor.align.selected", {count: chosen.corrections.length})}</span></div>${proposal.corrections.map(item => {
       const from = sides.source.get(item.key), covered = chosen.covered.has(item.key);
       const ticked = item.doubt ? confirmed.has(item.key) : !unchecked.has(item.key);
-      const detail = covered ? T("editor.align.handled") : item.reason ? `${item.reason} ${T("editor.align.sameOnly")}` : item.doubt
+      const detail = covered ? T("editor.align.handled") : item.wrong
+        ? T(from.title ? "editor.align.tmdbSource" : "editor.align.tmdbSourceUntitled", {title: from.title, code: code(from), source: name("source"), target: name("target"), other: code(item)})
+        : item.reason ? `${item.reason} ${T("editor.align.sameOnly")}` : item.doubt
         ? T("editor.align.titlesDiffer", {from: from.title, source: name("source"), to: matches.get(item.key)?.title || "", target: name("target")})
         : from.title;
       return `<label class="eg-scrobble"><input type="checkbox" data-correction="${esc(item.key)}" ${item.doubt ? "data-doubt" : ""} ${covered ? "disabled" : ticked ? "checked" : ""}><span><strong>${esc(name("source"))} ${esc(code(from))} → ${esc(name("target"))} ${esc(code(item))}${item.doubt ? ` · ${TH("editor.align.checkThis")}` : ""}</strong><small>${esc(detail)}</small></span></label>`;
-    }).join("")}</section>` : "";
+    }).join("")}${chosen.corrections.length ? `<p class="eg-hint">${esc(T("editor.align.saveHint", {source: name("source"), target: name("target")}))}</p>` : ""}${proposal.corrections.some(item => item.unverified && chosen.corrections.some(pick => pick.key === item.key)) ? `<p class="eg-hint">${esc(T("editor.align.unverified", {target: name("target")}))}</p>` : ""}</section>` : "";
     const all = `<details class="eg-help"><summary>${TH("editor.align.allWatched", {count: proposal.rows.length})}</summary><ul>${proposal.rows.map(row =>
       `<li>${esc(row.source ? `${code(row.source)} ${row.source.title}` : "—")} ↔ ${esc(row.target ? `${code(row.target)} ${row.target.title}` : "—")}${row.status === "same" ? "" : ` (${esc(row.status)})`}</li>`).join("")}</ul></details>`;
     $("[data-review]").innerHTML = `${checked ? `<p class="eg-hint">${TH("editor.align.checked", {what: checked})}</p>` : ""}${finding ? `<p class="eg-empty">${esc(finding)}</p>` : ""}${note && proposal.diagnosis !== "layout" ? `<p class="eg-hint">${esc(note)}</p>` : ""}${groups}${corrections}${groups || corrections || finding ? "" : '<p class="eg-empty">' + TH("editor.align.lineUp") + '</p>'}${all}`;

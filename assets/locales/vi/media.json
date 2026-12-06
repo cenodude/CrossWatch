@@ -3093,7 +3093,11 @@
       "noGroup": "Không tạo nhóm tập ở đây.",
       "shifted": "Tập bị lệch",
       "handled": "Được xử lý bởi nhóm tập ở trên.",
-      "lineUp": "Các tập đã xem của phim bộ này đã khớp giữa hai dịch vụ."
+      "lineUp": "Các tập đã xem của phim bộ này đã khớp giữa hai dịch vụ.",
+      "unverified": "Không phải mọi bản sửa đã chọn đều kiểm tra được với TMDb. Hãy kiểm tra {{target}} có đúng số tập trước khi lưu.",
+      "tmdbSourceUntitled": "TMDb ghi tập này là {{code}}, giống {{source}}. {{target}} lại ghi là {{other}}, nên có thể {{target}} sai: hãy sửa ở đó. Chỉ chọn nếu {{target}} cố ý dùng thứ tự tập khác.",
+      "tmdbSource": "TMDb ghi “{{title}}” là {{code}}, giống {{source}}. {{target}} lại ghi là {{other}}, nên có thể {{target}} sai: hãy sửa ở đó. Chỉ chọn nếu {{target}} cố ý dùng thứ tự tập khác.",
+      "saveHint": "Khi lưu, đồng bộ sẽ coi các tập {{source}} đã chọn theo số tập của {{target}}. Lúc này không có gì được ghi vào dịch vụ nào."
     },
     "groups": {
       "side": {

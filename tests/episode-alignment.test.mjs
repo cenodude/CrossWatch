@@ -75,3 +75,40 @@ test("the review renders the question, saves the confirmed fixes and refreshes i
     groups:[{name:"Friends S06E15", source:["s16", "s17"], target:["t16"]}], corrections:[{key:"s18", season:6, episode:17}]}]));
   assert.equal(saved, 1);
 });
+
+test("a fix that TMDb contradicts names the side to correct and is not saved by default", async () => {
+  const nodes = new Map();
+  const get = selector => nodes.get(selector) || nodes.set(selector, {textContent:"", innerHTML:"", disabled:false, onclick:null}).get(selector);
+  const dialog = {setAttribute() {}, querySelector:get, querySelectorAll:() => [get("[data-close]")], showModal() {}, remove() {}, addEventListener() {}};
+  const value = proposal();
+  value.groups = [];
+  value.corrections[1] = {...value.corrections[1], doubt:true, wrong:"target"};
+  value.corrections[0].unverified = true;
+  const context = vm.createContext({AbortController, window:{}, document:{createElement:() => dialog, body:{append() {}}},
+    fetch:async () => ({ok:true, json:async () => value})});
+  vm.runInContext(readFileSync(new URL("../assets/js/editor/episode-alignment.js", import.meta.url), "utf8").replaceAll("export ", ""), context);
+  await context.openEpisodeAlignment(null, {pairId:"p1", showIds:{tmdb:"1668"}});
+  const html = get("[data-review]").innerHTML;
+  assert.match(html, /TMDb lists “Student” as S06E18, the same as JELLYFIN\. TRAKT has it as S06E17, so TRAKT is probably wrong/);
+  assert.match(html, /Saving makes sync treat the selected JELLYFIN episodes as the TRAKT numbers/);
+  assert.match(html, /Not every selected fix could be checked against TMDb\. Check that TRAKT has the right episode numbers before saving\./);
+  assert.equal(get("[data-save]").textContent, "Save 1 fix");
+});
+
+test("a contradicted fix without a source title leaves the title out of the message", async () => {
+  const nodes = new Map();
+  const get = selector => nodes.get(selector) || nodes.set(selector, {textContent:"", innerHTML:"", disabled:false, onclick:null}).get(selector);
+  const dialog = {setAttribute() {}, querySelector:get, querySelectorAll:() => [get("[data-close]")], showModal() {}, remove() {}, addEventListener() {}};
+  const value = proposal();
+  value.groups = [];
+  value.rows[3].source.title = "";
+  value.corrections[1] = {...value.corrections[1], doubt:true, wrong:"target"};
+  const context = vm.createContext({AbortController, window:{}, document:{createElement:() => dialog, body:{append() {}}},
+    fetch:async () => ({ok:true, json:async () => value})});
+  vm.runInContext(readFileSync(new URL("../assets/js/editor/episode-alignment.js", import.meta.url), "utf8").replaceAll("export ", ""), context);
+  await context.openEpisodeAlignment(null, {pairId:"p1", showIds:{tmdb:"1668"}});
+  const html = get("[data-review]").innerHTML;
+  assert.match(html, /TMDb lists this episode as S06E18, the same as JELLYFIN\. TRAKT has it as S06E17/);
+  assert.doesNotMatch(html, /“”/);
+  assert.doesNotMatch(html, /could be checked against TMDb/);
+});

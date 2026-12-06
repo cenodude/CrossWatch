@@ -26,6 +26,7 @@ from cw_platform.provider_instances import normalize_instance_id
 NAMESPACES = ("tmdb", "tvdb", "imdb", "trakt", "simkl")
 LONG_RUNTIME = 1.6
 MAX_EXTRA_PARTS = 3
+MAX_CHECK_LOOKUPS = 5
 GENERIC_TITLE = (r"(?:episode|chapter|part|aflevering|folge|episodio|épisode)?"
                  r"(?:\d*|one|two|three|four|five|six|seven|eight|nine|ten)|s\d+e\d+")
 
@@ -189,6 +190,18 @@ def _follows_catalog(items, catalog, show_tmdb):
     return agreed
 
 
+def _tmdb_number(item, listed, show_tmdb):
+    own = str((item.get("ids") or {}).get("tmdb") or "")
+    return listed.get(own) if listed and own and own != str(show_tmdb) else None
+
+
+def _layout_number(item, layout, season):
+    entries = ((layout or {}).get("seasons") or {}).get(season) or []
+    ids = {(key, str(value)) for key, value in (item.get("ids") or {}).items() if value}
+    hits = {row["episode"] for row in entries if ids & {(key, str(value)) for key, value in (row.get("ids") or {}).items()}}
+    return next(iter(hits)) if len(hits) == 1 else None
+
+
 def _long(catalog, item):
     runtimes = [row.get("runtime") for row in catalog.values() if isinstance(row.get("runtime"), (int, float)) and row["runtime"] > 0]
     entry = catalog.get(_coords(item)[1]) or {}
@@ -231,7 +244,7 @@ def _side(key, item):
     return dict(key=key, season=season, episode=episode, title=str(item.get("title") or ""))
 
 
-def align(source, target, show_ids, *, tmdb_key="", fetch=tmdb_season, layouts=None):
+def align(source, target, show_ids, *, tmdb_key="", fetch=tmdb_season, layouts=None, orderless_target=False):
     views = [_show_episodes(source, show_ids), _show_episodes(target, show_ids)]
     listed = set()
     if layouts:
@@ -258,10 +271,9 @@ def align(source, target, show_ids, *, tmdb_key="", fetch=tmdb_season, layouts=N
                      for view, links, ids in ((views[0], forward, source_ids), (views[1], backward, target_ids))]
         catalog = None
         if metadata == "used" and any(unmatched):
-            catalog = fetch(tmdb_key, show_tmdb, season)
+            catalog = catalogs[season] = fetch(tmdb_key, show_tmdb, season)
             if catalog is None:
                 metadata = "unavailable"
-        catalogs[season] = catalog
         for split_index, (links, ids) in enumerate(((forward, source_ids), (backward, target_ids))):
             split, combined = views[split_index], views[1 - split_index]
             trusted = catalog if catalog and _follows_catalog(
@@ -332,6 +344,25 @@ def align(source, target, show_ids, *, tmdb_key="", fetch=tmdb_season, layouts=N
         if row["status"] == "moved":
             pair = (row["source"]["season"], row["target"]["season"])
             moved[pair] = moved.get(pair, 0) + 1
+    shifted = sorted({row["source"]["season"] for row in rows if row["status"] == "shifted"})[:40]
+    known = layouts or {}
+    shaped = [layout for layout in (known.get("source"), known.get("target"), *(known.get("extra") or []))
+              if layout and layout.get("provider") in ("TMDB", "FLICKLIST")]
+    numbers = {}
+    for layout in shaped:
+        for season in shifted:
+            for entry in (layout.get("seasons") or {}).get(season) or []:
+                if entry["ids"].get("tmdb"):
+                    numbers.setdefault(season, {})[entry["ids"]["tmdb"]] = entry["episode"]
+    lookups = MAX_CHECK_LOOKUPS if metadata == "used" else 0
+    for season in shifted:
+        if season in numbers:
+            continue
+        if lookups and season not in catalogs:
+            catalogs[season] = fetch(tmdb_key, show_tmdb, season)
+            lookups = lookups - 1 if catalogs[season] is not None else 0
+        if catalogs.get(season):
+            numbers[season] = {str(entry.get("id")): number for number, entry in catalogs[season].items()}
     corrections = []
     for row in rows:
         if row["status"] not in ("shifted", "moved"):
@@ -340,6 +371,14 @@ def align(source, target, show_ids, *, tmdb_key="", fetch=tmdb_season, layouts=N
         if row["status"] == "moved" and moved[(row["source"]["season"], row["target"]["season"])] < 2:
             entry.update(doubt=True, reason="Only one episode links these two seasons.")
         there = views[1][row["target"]["key"]]
+        if row["status"] == "shifted":
+            season, wanted = row["source"]["season"], row["target"]["episode"]
+            number = _tmdb_number(there, numbers.get(season), show_tmdb)
+            own = _layout_number(there, known.get("target"), season)
+            if number == row["source"]["episode"] and (own is None and orderless_target or own not in (None, wanted)):
+                entry.update(doubt=True, wrong="target")
+            elif wanted not in (number, own, _tmdb_number(views[0][entry["key"]], numbers.get(season), show_tmdb)):
+                entry["unverified"] = True
         if canonical_key({**views[0][entry["key"]], "season": entry["season"], "episode": entry["episode"]}) != canonical_key(there):
             entry["show_ids"] = {str(key): str(value) for key, value in (there.get("show_ids") or {}).items() if value}
         corrections.append(entry)
@@ -413,7 +452,7 @@ def propose(payload, request):
     cfg, pair, ends, views = _load(request, payload)
     layouts, sources = _lookups(cfg, ends, views, payload.show_ids)
     result = align(views[0], views[1], payload.show_ids, tmdb_key=str((cfg.get("tmdb") or {}).get("api_key") or "").strip(),
-                   layouts=layouts)
+                   layouts=layouts, orderless_target=ends[1][0] == "CROSSWATCH")
     return dict(ok=True, pair_id=payload.pair_id, source=dict(provider=ends[0][0], instance=ends[0][1]),
                 target=dict(provider=ends[1][0], instance=ends[1][1]), sources=sources, **result)
 

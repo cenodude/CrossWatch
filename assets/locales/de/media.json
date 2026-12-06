@@ -3093,7 +3093,11 @@
       "noGroup": "Erstelle hier keine Episodengruppe.",
       "shifted": "Verschobene Episoden",
       "handled": "Wird von der Episodengruppe oben behandelt.",
-      "lineUp": "Die gesehenen Episoden dieser Serie stimmen zwischen beiden Anbietern bereits überein."
+      "lineUp": "Die gesehenen Episoden dieser Serie stimmen zwischen beiden Anbietern bereits überein.",
+      "unverified": "Nicht jede gewählte Korrektur konnte mit TMDb abgeglichen werden. Prüfe vor dem Speichern, ob {{target}} die richtigen Episodennummern hat.",
+      "tmdbSourceUntitled": "TMDb führt diese Episode als {{code}}, genau wie {{source}}. {{target}} hat sie als {{other}}, also liegt {{target}} wahrscheinlich falsch: korrigiere es dort. Nur wählen, wenn {{target}} absichtlich eine andere Episodenreihenfolge verwendet.",
+      "tmdbSource": "TMDb führt „{{title}}“ als {{code}}, genau wie {{source}}. {{target}} hat sie als {{other}}, also liegt {{target}} wahrscheinlich falsch: korrigiere es dort. Nur wählen, wenn {{target}} absichtlich eine andere Episodenreihenfolge verwendet.",
+      "saveHint": "Beim Speichern behandelt die Synchronisierung die gewählten {{source}}-Episoden mit den Nummern von {{target}}. Jetzt wird an keinen der beiden Anbieter etwas geschrieben."
     },
     "groups": {
       "side": {

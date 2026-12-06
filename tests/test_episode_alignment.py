@@ -272,6 +272,153 @@ def test_a_missing_season_on_tmdb_is_not_reported_as_unreachable(monkeypatch, tm
     assert episode_alignment.tmdb_season("key", "1", 4) is None
 
 
+KINGSTOWN = {"tmdb": "97951"}
+SEASON_FOUR = {7: "My Way", 8: "Belleville", 9: "Teeth and Tissue"}
+ROTATED = {7: 9, 8: 7, 9: 8}
+
+
+def story_title(season, number):
+    return SEASON_FOUR[number] if season == 4 and number in SEASON_FOUR else f"Season {season} story {chr(64 + number)}"
+
+
+def episode_id(season, number):
+    return 6449000 + season * 100 + number
+
+
+def kingstown(placed, seasons=(4,), tmdb=True):
+    made = lambda season, number: dict(type="episode", title=story_title(season, number), series_title="Mayor of Kingstown",
+                                       show_ids=dict(KINGSTOWN), season=season, episode=placed.get(number, number),
+                                       ids={"tvdb": str(episode_id(season, number) + 5000000), **({"tmdb": str(episode_id(season, number))} if tmdb else {})},
+                                       watched_at="2026-01-01T12:00:00Z")
+    return index([made(season, number) for season in seasons for number in range(1, 10)])
+
+
+def tmdb_listing(calls, failing=()):
+    def fetch(key, show, season):
+        assert (key, show) == ("key", "97951")
+        calls.append(season)
+        if season in failing:
+            return None
+        return {number: dict(id=episode_id(season, number), name=story_title(season, number)) for number in range(1, 11)}
+    return fetch
+
+
+def verdicts(result):
+    return sorted((item["season"], item["episode"], item["doubt"], item.get("wrong"), item.get("unverified", False)) for item in result["corrections"])
+
+
+def test_fixes_that_would_move_episodes_away_from_tmdb_are_left_unselected_with_one_lookup():
+    calls = []
+    result = align(kingstown({}), kingstown(ROTATED), KINGSTOWN, tmdb_key="key", fetch=tmdb_listing(calls), orderless_target=True)
+    assert verdicts(result) == [(4, 7, True, "target", False), (4, 8, True, "target", False), (4, 9, True, "target", False)]
+    assert result["metadata"] == "used" and calls == [4]
+
+
+def test_a_target_without_its_own_episode_list_is_only_left_unchecked():
+    result = align(kingstown({}), kingstown(ROTATED), KINGSTOWN, tmdb_key="key", fetch=tmdb_listing([]))
+    assert verdicts(result) == [(4, number, False, None, True) for number in (7, 8, 9)]
+
+
+def test_fixes_towards_the_tmdb_numbers_stay_selected():
+    result = align(kingstown(ROTATED), kingstown({}), KINGSTOWN, tmdb_key="key", fetch=tmdb_listing([]))
+    assert verdicts(result) == [(4, 7, False, None, False), (4, 8, False, None, False), (4, 9, False, None, False)]
+
+
+@pytest.mark.parametrize("key, failing", [("", ()), ("key", (4,))])
+def test_without_tmdb_the_fixes_are_proposed_as_before(key, failing):
+    result = align(kingstown({}), kingstown(ROTATED), KINGSTOWN, tmdb_key=key, fetch=tmdb_listing([], failing))
+    assert verdicts(result) == [(4, 7, False, None, True), (4, 8, False, None, True), (4, 9, False, None, True)]
+
+
+def test_a_target_without_tmdb_episode_ids_is_never_blamed_even_when_titles_match_tmdb():
+    result = align(kingstown({}), kingstown(ROTATED, tmdb=False), KINGSTOWN, tmdb_key="key", fetch=tmdb_listing([]))
+    assert verdicts(result) == [(4, 7, False, None, True), (4, 8, False, None, True), (4, 9, False, None, True)]
+
+
+def catalog_layout(provider, placed=None, with_ids=True):
+    placed = placed or {}
+    entries = [dict(episode=placed.get(number, number), title=story_title(4, number), runtime=None,
+                    ids={"tmdb": str(episode_id(4, number))} if with_ids else {}) for number in range(1, 10)]
+    return dict(provider=provider, title="Mayor of Kingstown", counts={4: 10}, seasons={4: entries})
+
+
+def test_the_tmdb_season_already_loaded_for_the_dialog_is_reused():
+    calls = []
+    result = align(kingstown({}), kingstown(ROTATED), KINGSTOWN, tmdb_key="key", fetch=tmdb_listing(calls),
+                   layouts=dict(source=None, target=None, extra=[catalog_layout("TMDB")]), orderless_target=True)
+    assert verdicts(result) == [(4, number, True, "target", False) for number in (7, 8, 9)] and calls == []
+
+
+def test_only_seasons_missing_from_the_loaded_tmdb_layout_are_fetched():
+    calls = []
+    result = align(kingstown({}, seasons=(3, 4)), kingstown(ROTATED, seasons=(3, 4)), KINGSTOWN, tmdb_key="key",
+                   fetch=tmdb_listing(calls), layouts=dict(source=None, target=None, extra=[catalog_layout("TMDB")]),
+                   orderless_target=True)
+    assert calls == [3]
+    assert verdicts(result) == [(season, number, True, "target", False) for season in (3, 4) for number in (7, 8, 9)]
+
+
+def test_the_check_asks_tmdb_for_at_most_five_seasons():
+    calls = []
+    seasons = tuple(range(1, 9))
+    result = align(kingstown({}, seasons=seasons), kingstown(ROTATED, seasons=seasons), KINGSTOWN, tmdb_key="key",
+                   fetch=tmdb_listing(calls), orderless_target=True)
+    assert calls == [1, 2, 3, 4, 5]
+    assert sum(1 for item in result["corrections"] if item.get("wrong")) == 15
+    assert sum(1 for item in result["corrections"] if item.get("unverified")) == 9
+
+
+@pytest.mark.parametrize("with_ids, unchecked", [(True, False), (False, True)])
+def test_a_target_that_follows_its_own_catalogue_is_not_blamed(with_ids, unchecked):
+    result = align(kingstown({}), kingstown(ROTATED), KINGSTOWN, tmdb_key="key", fetch=tmdb_listing([]),
+                   layouts=dict(source=None, target=catalog_layout("SIMKL", ROTATED, with_ids), extra=[]))
+    assert verdicts(result) == [(4, number, False, None, unchecked) for number in (7, 8, 9)]
+
+
+def test_titles_filled_from_the_target_catalogue_never_prove_its_order():
+    target = kingstown(ROTATED)
+    for item in target.values():
+        item["title"] = f"Episode {item['episode']}"
+    layout = catalog_layout("TRAKT", ROTATED, with_ids=False)
+    result = align(kingstown({}), target, KINGSTOWN, tmdb_key="key", fetch=tmdb_listing([]),
+                   layouts=dict(source=None, target=layout, extra=[]))
+    assert verdicts(result) == [(4, number, False, None, True) for number in (7, 8, 9)]
+
+
+def test_a_source_tmdb_id_confirms_a_fix_when_the_target_has_none():
+    result = align(kingstown(ROTATED), kingstown({}, tmdb=False), KINGSTOWN, tmdb_key="key", fetch=tmdb_listing([]))
+    assert verdicts(result) == [(4, number, False, None, False) for number in (7, 8, 9)]
+
+
+def test_a_failed_season_lookup_only_leaves_that_season_unchecked():
+    calls = []
+    result = align(kingstown({}, seasons=(3, 4)), kingstown(ROTATED, seasons=(3, 4)), KINGSTOWN, tmdb_key="key",
+                   fetch=tmdb_listing(calls, failing=(4,)), orderless_target=True)
+    assert result["metadata"] == "used" and calls == [3, 4]
+    assert verdicts(result) == [(3, number, True, "target", False) for number in (7, 8, 9)] + [
+        (4, number, False, None, True) for number in (7, 8, 9)]
+
+
+def test_a_failed_lookup_keeps_the_seasons_that_were_already_loaded():
+    calls = []
+    source = kingstown({}, seasons=(3, 4))
+    extra = {**next(iter(source.values())), "season": 4, "episode": 10, "title": "Belly of the Beast", "ids": {"tmdb": str(episode_id(4, 10))}}
+    source[canonical_key(extra)] = extra
+    result = align(source, kingstown(ROTATED, seasons=(3, 4)), KINGSTOWN, tmdb_key="key",
+                   fetch=tmdb_listing(calls, failing=(3,)), orderless_target=True)
+    assert calls == [4, 3]
+    assert verdicts(result) == [(3, number, False, None, True) for number in (7, 8, 9)] + [
+        (4, number, True, "target", False) for number in (7, 8, 9)]
+
+
+def test_the_check_stops_asking_tmdb_after_the_first_failure():
+    calls = []
+    result = align(kingstown({}, seasons=(3, 4)), kingstown(ROTATED, seasons=(3, 4)), KINGSTOWN, tmdb_key="key",
+                   fetch=tmdb_listing(calls, failing=(3,)))
+    assert calls == [3] and result["metadata"] == "used"
+    assert all(item["unverified"] and not item.get("wrong") for item in result["corrections"])
+
+
 def test_a_long_run_of_unmatched_episodes_is_never_offered_as_one_combined_episode():
     source = index([row(number, 400 + number, NAMES.get(number, f"Extra {number}")) for number in range(13, 24)])
     shifted = {13: 413, 14: 419, 15: 420, 16: 421, 17: 422, 18: 423}
