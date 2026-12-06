@@ -1623,6 +1623,7 @@
       "accounts": "账号",
       "attention": "需要注意",
       "missingOn": "{{name}} 上缺少",
+      "copyMissing": "将缺少的内容复制到 {{name}}",
       "namesMore": "{{names}} 以及另外 {{count}} 个",
       "differences": "差异",
       "notWatchedOn": "{{names}} 上未观看",

@@ -1788,7 +1788,8 @@ for (const width of [390,1440]) test(`Hub scrobble cleanup deletes only selected
   await page.waitForFunction(()=>document.querySelectorAll('#profile-history-list .cw-hist-card').length===2);
   assert.deepEqual(deletes.at(-1),{ids:['event-0']});
   await panel.locator('.cw-tl-select').first().click();
-  await page.locator('#profile-history-bulk [data-timeline-select="all"]').click();
+  await page.locator('#profile-history-bulk .cw-selection-pick').click();
+  await page.getByRole('menuitem',{name:'All results',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('#profile-history-bulk [data-timeline-count]').textContent==='2');
   await confirmNext(() => page.getByRole('button',{name:'Delete selected scrobble log entries',exact:true}).click());
   await page.waitForFunction(()=>!document.querySelector('#profile-history-list .cw-hist-card'));

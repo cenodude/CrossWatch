@@ -499,8 +499,9 @@
 
   function attentionRow(row) {
     const inner = `<span class="cw-side-card-logo">${icon(row.icon)}</span><span class="cw-side-card-name"><span>${esc(row.label)}</span></span>`;
+    const tool = row.copy ? `<button type="button" class="cw-side-icon cw-side-row-tool" data-side-copy="${esc(row.value)}" title="${esc(row.copy)}" aria-label="${esc(row.copy)}">${icon("content_copy")}</button>` : "";
     return row.filter
-      ? `<li class="cw-side-attention"><button type="button" class="cw-side-card" data-side-filter="${esc(row.filter)}" data-side-value="${esc(row.value)}" aria-pressed="${!!row.active}">${inner}<b>${num(row.count)}</b></button></li>`
+      ? `<li class="cw-side-attention${tool ? " has-tool" : ""}"><button type="button" class="cw-side-card" data-side-filter="${esc(row.filter)}" data-side-value="${esc(row.value)}" aria-pressed="${!!row.active}">${inner}<b>${num(row.count)}</b></button>${tool}</li>`
       : `<li class="cw-side-attention"><span class="cw-side-card">${inner}</span></li>`;
   }
 
@@ -510,7 +511,9 @@
     const model = tabs.get(state.tab)?.model?.() || {};
     const accounts = model.accounts || [];
     const rows = accounts.map(accountRow).join("");
-    const missing = accounts.length > 1 ? accounts.filter((row) => row.missing != null && Number(row.missing) > 0).map((row) => ({ icon: "cloud_off", label: T("profile.side.missingOn", { name: row.label }), count: row.missing, filter: "missing", value: row.missingValue, active: row.missingActive })) : [];
+    const tab = tabs.get(state.tab);
+    const copy = !!tab?.canCopy?.() && deps.canWrite();
+    const missing = accounts.length > 1 ? accounts.filter((row) => row.missing != null && Number(row.missing) > 0).map((row) => ({ icon: "cloud_off", label: T("profile.side.missingOn", { name: row.label }), count: row.missing, filter: "missing", value: row.missingValue, active: row.missingActive, copy: copy ? T("profile.side.copyMissing", { name: row.label }) : "" })) : [];
     const attention = [...(model.attention || []), ...missing].filter((row) => !row.filter || Number(row.count) > 0).map(attentionRow).join("");
     const activity = deps.activityHtml(feature());
     const scope = feature();
@@ -524,7 +527,7 @@
   function focusSelector() {
     const node = document.activeElement;
     if (!host.contains(node)) return "";
-    return ["side-act", "side-from", "side-cell", "side-ref", "side-season", "side-play", "side-filter", "side-value"]
+    return ["side-act", "side-from", "side-cell", "side-ref", "side-season", "side-play", "side-filter", "side-value", "side-copy"]
       .filter((name) => node.hasAttribute(`data-${name}`))
       .map((name) => `[data-${name}="${CSS.escape(node.getAttribute(`data-${name}`))}"]`).join("");
   }
@@ -628,6 +631,11 @@
   function onClick(event) {
     const target = event.target;
     const handlers = tabs.get(state.tab);
+    const copy = target.closest("[data-side-copy]");
+    if (copy) {
+      handlers?.copyMissing?.(copy.dataset.sideCopy);
+      return;
+    }
     const filter = target.closest("[data-side-filter]");
     if (filter) {
       handlers?.filter?.(filter.dataset.sideFilter, filter.getAttribute("aria-pressed") === "true" ? "" : filter.dataset.sideValue);

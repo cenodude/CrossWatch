@@ -1623,6 +1623,7 @@
       "accounts": "Accounts",
       "attention": "Aandacht nodig",
       "missingOn": "Ontbreekt op {{name}}",
+      "copyMissing": "Ontbrekende titels kopiëren naar {{name}}",
       "namesMore": "{{names}} en nog {{count}}",
       "differences": "Verschillen",
       "notWatchedOn": "Niet bekeken op {{names}}",

@@ -1623,6 +1623,7 @@
       "accounts": "Konten",
       "attention": "Benötigt Aufmerksamkeit",
       "missingOn": "Fehlt bei {{name}}",
+      "copyMissing": "Fehlende Titel zu {{name}} kopieren",
       "namesMore": "{{names}} und {{count}} weitere",
       "differences": "Unterschiede",
       "notWatchedOn": "Nicht gesehen bei {{names}}",

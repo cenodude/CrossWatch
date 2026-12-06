@@ -829,16 +829,19 @@ body.cw-profile-page :is(.cw-tl-action,.cw-selection-button):is([data-action-res
 
 .cw-selection-bar{position:fixed;left:0;right:0;bottom:calc(20px + var(--cw-bottom-nav-height,env(safe-area-inset-bottom,0px)));z-index:60;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:0;width:max-content;max-width:calc(100% - 24px);max-height:40dvh;overflow:auto;box-sizing:border-box;margin:0 auto;padding:8px}
 .cw-selection-bar[hidden]{display:none;pointer-events:none}
-.cw-selection-count{display:inline-flex;align-items:center;gap:5px;min-height:40px;padding:0 16px;white-space:nowrap}
+.cw-selection-pick{display:inline-flex;align-items:center;gap:2px;min-height:40px;padding:0 10px 0 16px;white-space:nowrap}
+.cw-selection-count{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.cw-selection-caret{font-size:20px}
 .cw-selection-count .material-symbols-rounded{margin-right:4px;font-size:21px}
 .cw-selection-button{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 18px;white-space:nowrap}
 .cw-selection-button::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:1px}
 .cw-selection-button .material-symbols-rounded{font-size:21px}
 .cw-selection-actions{display:inline-flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:0}
+.cw-selection-clear{width:40px;padding:0}
 :is(#page-editor):has(.cw-selection-bar:not([hidden])) .cw-root{padding-bottom:calc(var(--cw-selection-height,64px) + 40px + var(--cw-bottom-nav-height,0px))}
 #page-editor:has(.cw-selection-bar:not([hidden])) .cw-change-bar{bottom:calc(var(--cw-selection-height,64px) + 36px + var(--cw-bottom-nav-height,0px))}
-@media(max-width:720px){.cw-selection-bar{width:calc(100% - 24px)}.cw-selection-count{flex:1 0 100%;justify-content:center}.cw-selection-button{min-height:44px;padding:0 12px}.cw-selection-actions{flex:1 0 100%;margin-top:4px;padding-top:4px}.cw-selection-count + .cw-selection-button::before,.cw-selection-actions > .cw-selection-button::before{display:none}}
-@media(max-height:500px) and (orientation:landscape){.cw-selection-bar{flex-wrap:nowrap;justify-content:flex-start;max-height:76px}.cw-selection-count,.cw-selection-button,.cw-selection-actions{flex:none}.cw-selection-actions{flex-wrap:nowrap;margin-top:0;padding-top:0}.cw-selection-button{min-height:44px}}
+@media(max-width:720px){.cw-selection-bar{width:calc(100% - 24px)}.cw-selection-pick{flex:1 1 0;justify-content:center;min-height:44px}.cw-selection-button{min-height:44px;padding:0 12px}.cw-selection-clear{width:44px;padding:0}.cw-selection-actions{order:1;flex:1 0 100%;margin-top:4px;padding-top:4px}.cw-selection-clear::before,.cw-selection-actions > .cw-selection-button::before{display:none}}
+@media(max-height:500px) and (orientation:landscape){.cw-selection-bar{flex-wrap:nowrap;justify-content:flex-start;max-height:76px}.cw-selection-pick,.cw-selection-button,.cw-selection-actions{flex:none}.cw-selection-actions{order:0;flex-wrap:nowrap;margin-top:0;padding-top:0}.cw-selection-button{min-height:44px}}
 #page-editor .cw-change-bar>.material-symbols-rounded{color:var(--cw-theme-warning,#e8bb69)}
 #page-editor .cw-change-copy{display:grid;gap:2px;margin-right:auto;min-width:0;font-size:13px}
 #page-editor .cw-change-copy span{color:var(--cw-fg-soft);font-size:12px}
@@ -1908,6 +1911,11 @@ body.cw-profile-page .cw-hub-tabbar>.cw-profile-tabs{flex:1 1 auto;min-width:0;m
 @media (prefers-reduced-motion:reduce){.cw-side-sync>summary .material-symbols-rounded{transition:none}}
 .cw-side-list{display:grid;gap:2px;margin:0;padding:0;list-style:none}
 .cw-side-list>li{min-width:0}
+.cw-side-list>li.has-tool{position:relative}
+.cw-side-row-tool{position:absolute;top:50%;right:2px;width:30px;height:30px;margin:0;translate:0 -50%;opacity:0;pointer-events:none}
+.cw-side-list>li.has-tool:is(:hover,:focus-within)>.cw-side-row-tool{opacity:1;pointer-events:auto}
+.cw-side-list>li.has-tool:is(:hover,:focus-within)>.cw-side-card::after{opacity:0}
+@media(hover:none){.cw-side-row-tool{opacity:1;pointer-events:auto}.cw-side-list>li.has-tool>.cw-side-card::after{opacity:0}}
 .cw-side-card{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:10px;width:100%;min-width:0;min-height:44px;padding:4px 8px 4px 4px;overflow:hidden;box-sizing:border-box;text-align:left}
 span.cw-side-card{grid-template-columns:auto minmax(0,1fr)}
 button.cw-side-card{cursor:pointer}

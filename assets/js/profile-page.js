@@ -5208,6 +5208,14 @@
       });
     }
 
+    async function copyMissing(value) {
+      if (!copyable() || !value) return;
+      if (state.missing !== value) setCoverage(`missing:${value}`);
+      state.selected.clear();
+      await selectResults("all");
+      copySelected();
+    }
+
     function removeSelected() {
       if (!selectable() || !state.selected.size) return;
       if (state.source === "scrobble") return void removeScrobbleLog([...state.selected.values()]);
@@ -5467,7 +5475,6 @@
         attention: [
           { icon: "compare_arrows", label: T("profile.records.coverageMismatch"), count: state.stats.mismatch, filter: "coverage", value: "mismatch", active: state.coverage === "mismatch" },
           ...(state.endpoints.length > 1 ? [{ icon: "sync_problem", label: T("profile.records.coveragePartial"), count: state.stats.partial, filter: "coverage", value: "partial", active: state.coverage === "partial" }] : []),
-          ...(state.stats.acknowledged > 0 || state.coverage === "acknowledged" ? [{ icon: "notifications_off", label: T("profile.review.filter"), count: state.stats.acknowledged || 0, filter: "coverage", value: "acknowledged", active: state.coverage === "acknowledged" }] : []),
           ...(errors.length ? [{ icon: "warning", label: errors[0].message || T("profile.refresh.savedData") }] : []),
         ],
       };
@@ -5689,6 +5696,8 @@
         item: (key) => state.items.find((row) => selectionKey(row) === key),
         model: sideModel,
         filter: sideFilter,
+        canCopy: copyable,
+        copyMissing: (value) => void copyMissing(value),
         reload: () => load({ quiet: true }),
         rowAction: (node, key) => openItemActions(node, [...(q("list")?.querySelectorAll("article[data-timeline-key]") || [])].find((card) => card.dataset.timelineKey === key)),
       });

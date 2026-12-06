@@ -471,7 +471,22 @@
     const actions = document.createElement("span");
     actions.className = "cw-selection-actions";
     actions.append(bulkSendBtn, bulkRemoveBtn, bulkRestoreBtn);
-    bulkWrap.replaceChildren(bulkCount, bulkVisibleBtn, bulkAllBtn, bulkClearBtn, actions);
+    const pick = document.createElement("button");
+    pick.className = "cw-selection-pick";
+    pick.type = "button";
+    pick.setAttribute("aria-haspopup", "menu");
+    pick.setAttribute("aria-expanded", "false");
+    const caret = document.createElement("span");
+    caret.className = "material-symbols-rounded cw-selection-caret";
+    caret.setAttribute("aria-hidden", "true");
+    caret.textContent = "expand_more";
+    pick.append(bulkCount, caret);
+    const picks = document.createElement("span");
+    picks.className = "cw-selection-picks";
+    picks.hidden = true;
+    picks.append(bulkVisibleBtn, bulkAllBtn);
+    bulkClearBtn.classList.add("cw-selection-clear");
+    bulkWrap.replaceChildren(pick, picks, actions, bulkClearBtn);
     host.querySelector(".cw-root")?.appendChild(bulkWrap);
     new ResizeObserver(() => host.style.setProperty("--cw-selection-height", `${bulkWrap.offsetHeight}px`)).observe(bulkWrap);
   }
@@ -1294,7 +1309,9 @@
       setAction(bulkRemoveBtn, "delete", T("editor.deleteAction"));
       setAction(bulkRestoreBtn, "restore_from_trash", T("editor.restore"));
     }
-    setAction(bulkClearBtn, "close", T("editor.clear"));
+    bulkClearBtn.innerHTML = `<span class="material-symbols-rounded" aria-hidden="true">close</span>`;
+    bulkClearBtn.title = T("editor.clear");
+    bulkClearBtn.setAttribute("aria-label", T("editor.clear"));
     bulkVisibleBtn.disabled = !state.pageRids?.length;
     bulkAllBtn.disabled = !applyFilter(state.rows || []).length;
   }
