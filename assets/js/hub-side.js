@@ -29,7 +29,7 @@
   const versions = new Map();
   const seasonEpisodes = new Map();
   const prefs = readPrefs();
-  const state = { open: prefs.open !== false, syncOpen: prefs.sync !== false, tab: "", playsOpen: false, seasonsOpen: false, dwell: 0, seq: 0, html: "" };
+  const state = { open: prefs.open !== false, syncOpen: prefs.sync !== false, closed: new Set(Array.isArray(prefs.closed) ? prefs.closed : []), tab: "", playsOpen: false, seasonsOpen: false, dwell: 0, seq: 0, html: "" };
   let deps = null;
   let host = null;
 
@@ -43,7 +43,7 @@
   }
 
   function saveOpen() {
-    try { window.localStorage?.setItem(PREFS_KEY, JSON.stringify({ open: state.open, sync: state.syncOpen })); } catch {}
+    try { window.localStorage?.setItem(PREFS_KEY, JSON.stringify({ open: state.open, sync: state.syncOpen, closed: [...state.closed] })); } catch {}
   }
 
   const visible = () => !!host && tabs.has(state.tab) && state.open && wide.matches;
@@ -218,6 +218,10 @@
 
   function section(title, body, extra = "") {
     return body ? `<section class="cw-side-section"><h3><span>${esc(title)}</span>${extra}</h3>${body}</section>` : "";
+  }
+
+  function foldable(id, title, body) {
+    return body ? `<details class="cw-side-section cw-side-sync" data-side-fold="${id}"${state.closed.has(id) ? "" : " open"}><summary><h3><span>${esc(title)}</span>${icon("expand_more")}</h3></summary><div class="cw-side-sync-body">${body}</div></details>` : "";
   }
 
   function sub(title, body) {
@@ -519,9 +523,9 @@
     const scope = feature();
     const gear = scope && deps.canWrite() ? `<button type="button" class="cw-side-icon cw-side-accounts" data-hub-accounts="${esc(scope)}" title="${TH("profile.accounts.button")}" aria-label="${TH("profile.accounts.button")}">${icon("tune")}</button>` : "";
     return `<p class="cw-side-hint">${icon("touch_app")}<span>${TH("profile.side.pick")}</span>${gear}</p>
-      ${section(T("profile.side.accounts"), rows ? `<ul class="cw-side-list">${rows}</ul>` : "")}
-      ${section(T("profile.side.attention"), attention ? `<ul class="cw-side-list">${attention}</ul>` : "")}
-      ${section(T("profile.overview.recentActivity"), activity ? `<div class="cw-side-activity">${activity}</div>` : "")}`;
+      ${foldable("accounts", T("profile.side.accounts"), rows ? `<ul class="cw-side-list">${rows}</ul>` : "")}
+      ${foldable("attention", T("profile.side.attention"), attention ? `<ul class="cw-side-list">${attention}</ul>` : "")}
+      ${foldable("activity", T("profile.overview.recentActivity"), activity ? `<div class="cw-side-activity">${activity}</div>` : "")}`;
   }
 
   function focusSelector() {
@@ -699,6 +703,11 @@
     if (!host) return;
     host.addEventListener("click", onClick);
     host.addEventListener("toggle", (event) => {
+      const fold = event.target?.dataset?.sideFold;
+      if (fold) {
+        if (event.target.open) state.closed.delete(fold); else state.closed.add(fold);
+        return saveOpen();
+      }
       if (!event.target?.matches?.("[data-side-sync]")) return;
       state.syncOpen = event.target.open;
       saveOpen();
