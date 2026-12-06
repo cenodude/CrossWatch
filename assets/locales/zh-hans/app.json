@@ -23,6 +23,11 @@
       "app": "界面与安全性",
       "maintenance": "维护"
     },
+    "toolsMenu": {
+      "activity": "活动",
+      "data": "数据",
+      "backup": "备份"
+    },
     "pages": {
       "analyzer": "分析器",
       "events": "事件",
@@ -45,6 +50,7 @@
     "account": {
       "profileFallback": "个人资料",
       "myProfile": "我的个人资料",
+      "myHistory": "我的观看记录",
       "helpAbout": "说明与关于",
       "aboutCrossWatch": "关于 CrossWatch",
       "openMenu": "打开个人资料菜单"
@@ -397,7 +403,6 @@
       "media": "媒体",
       "failedScrobble": "播放记录上报失败",
       "allLoaded": "已全部加载",
-      "playbackProgress": "播放进度",
       "loading": "正在加载播放记录上报...",
       "loadFailed": "无法加载最近的播放记录上报。",
       "dialog": "活动日志",
@@ -1599,6 +1604,8 @@
       "removingFrom_other": "正在从 {{n}} 个服务个人资料移除...",
       "watchedTimes_one": "已看 {{count}} 次",
       "watchedTimes_other": "已看 {{count}} 次",
+      "rewatchThisPlay": "本次",
+      "rewatchEarlier": "另有 {{count}} 次更早",
       "completed": "已完成",
       "failed": "失败"
     },
@@ -1652,6 +1659,45 @@
       "intro": "选择 {{tab}} 包含哪些账户。同步和编辑器不受影响。",
       "none": "还没有账户在这里有数据。",
       "saved": "已保存。{{tab}} 现在显示所选账户。"
+    },
+    "journal": {
+      "summary": "观看记录摘要",
+      "plays": "次播放",
+      "titles": "部作品",
+      "activeDays": "观看天数",
+      "currentStreak": "当前连续",
+      "longestStreak": "最长连续",
+      "bestDay": "最佳一天",
+      "movies": "电影",
+      "episodes": "剧集",
+      "days_one": "{{count}} 天",
+      "days_other": "{{count}} 天",
+      "unavailable": "摘要不可用",
+      "intro": "每次播放和重看，最新的在前。",
+      "search": "搜索观看记录",
+      "backToNewest": "回到最新",
+      "backToTop": "回到顶部",
+      "updating": "正在更新…",
+      "bingeCount_one": "{{count}} 集",
+      "bingeCount_other": "{{count}} 集",
+      "showEpisodes": "显示剧集",
+      "hideEpisodes": "隐藏剧集",
+      "milestoneFirst": "第一次观看",
+      "milestonePlays": "第 {{count}} 次观看",
+      "milestoneStreak": "新的最长连续 · {{days}}",
+      "milestoneFirstAnime": "第一部动画",
+      "period": "时间段",
+      "periodWeek": "周",
+      "periodMonth": "月",
+      "periodYear": "年",
+      "periodLastWeek": "最近 7 天",
+      "periodEarlier": "更早",
+      "periodLater": "更晚",
+      "periodSummary": "{{start}} 至 {{end}} 的播放",
+      "periodCompare": "上一时间段：{{plays}}",
+      "periodMore": "另外 {{count}} 个",
+      "periodEmpty": "此时间段内没有观看记录",
+      "periodOpenMonth": "打开{{month}}"
     }
   },
   "auth": {

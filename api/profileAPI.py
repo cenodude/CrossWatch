@@ -1752,6 +1752,52 @@ def api_profile_history(
     return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 
+@router.get("/history/journal")
+def api_profile_history_journal(
+    request: Request,
+    source: str = Query("synced"),
+    media_type: str = Query("all", alias="type"),
+    provider: str = Query(""),
+    coverage: str = Query("all"),
+    missing: str = Query("", max_length=160),
+    search: str = Query(""),
+    year: str = Query("", max_length=4),
+    period: str = Query("", max_length=8),
+    anchor: str = Query("", max_length=10),
+    display_tz: str = Query("UTC", max_length=128),
+    user_profile: str = Query(""),
+    tracker_status: str = Query("", max_length=20),
+    tracker_tag: str = Query("", max_length=40),
+    tracker_instance: str = Query("", max_length=64),
+) -> JSONResponse:
+    ctx = _profile_context(request)
+    if isinstance(ctx, JSONResponse):
+        return ctx
+    cfg, _a, _uid, _raw, _user, token = ctx
+    profile_id = str(effective_user_profile_id(cfg, token, user_profile) or "").strip()
+    wanted = profile_history.normalize_source(source)
+    if wanted not in {"synced", "scrobble"}:
+        return _json_error("invalid_request", 400)
+    index, version = _profile_history_index(cfg, profile_id, wanted)
+    payload = profile_history.build_history_journal(
+        index,
+        year=year,
+        media_type=media_type,
+        provider=provider,
+        coverage=coverage,
+        missing=missing,
+        search=search,
+        display_tz=display_tz,
+        keep=hub_tracker.note_matcher(cfg, request, user_profile, tracker_status, tracker_tag, tracker_instance),
+        period=period,
+        anchor=anchor,
+    )
+    if payload.get("period"):
+        _fill_history_tmdb(cfg, [item for bucket in payload["period"]["buckets"] for item in bucket["items"]])
+    payload["version"] = version
+    return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+
 @router.post("/history/scrobbles/remove")
 def api_profile_scrobbles_remove(request: Request, payload: dict[str, Any] = Body(...)) -> JSONResponse:
     if not _origin_allowed(request):

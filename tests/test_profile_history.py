@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -94,7 +95,7 @@ def test_synced_history_reports_where_each_play_lives() -> None:
     kusama = payload["items"][2]
     assert kusama["present"] == [{"provider": "TRAKT", "instance": "default"}]
     assert {ref["provider"] for ref in kusama["missing"]} == {"PLEX", "SIMKL"}
-    assert payload["counts"] == {"all": 3, "movie": 2, "episode": 1, "show": 1}
+    assert payload["counts"] == {"all": 3, "movie": 2, "episode": 1, "show": 1, "anime": 0}
     assert payload["stats"] == {"plays": 3, "movies": 2, "episodes": 1, "endpoints": 3, "watches": 3, "full": 1, "partial": 2}
     assert payload["providers"] == [
         {"provider": "plex", "count": 1},
@@ -102,6 +103,22 @@ def test_synced_history_reports_where_each_play_lives() -> None:
         {"provider": "trakt", "count": 2},
     ]
     assert payload["months"] == [{"month": "2026-09", "count": 2}, {"month": "2026-08", "count": 1}]
+
+
+def test_synced_history_filters_anime_by_native_anime_ids() -> None:
+    frieren = {"type": "episode", "series_title": "Frieren", "season": 1, "episode": 3,
+               "ids": {"tvdb": 900, "show_ids": {"mal": 52991, "tmdb": 209867}}, "show_ids": {"mal": 52991, "tmdb": 209867},
+               "watched_at": "2026-09-09T19:00:00Z"}
+    state = _state()
+    state["providers"]["SIMKL"]["history"]["baseline"]["items"]["mal:52991:1:3@2026-09-09T19:00:00Z"] = frieren
+    index = profile_history.build_history_index("synced", state=state, tracker_items={})
+    payload = profile_history.build_history_payload(index, media_type="anime", resolve_art=False)
+
+    assert payload["counts"]["anime"] == 1
+    assert [item["title"] for item in payload["items"]] == ["Frieren"]
+    journal = profile_history.build_history_journal(index, media_type="anime", today=date(2026, 9, 20))
+    assert journal["plays"] == 1
+    assert journal["days"] == {"2026-09-09": 1}
 
 
 def test_synced_history_counts_rewatches_once_per_viewing() -> None:
@@ -408,6 +425,7 @@ def test_profile_timeline_ui_is_registered() -> None:
     assert 'id="profile-ratings-scores"' in html
     assert 'value="mismatch"' in html
     assert 'data-cw-profile-menu-action="account"' in html
+    assert 'data-cw-profile-menu-action="history"' in html
     assert "/api/profile/history" in js
     assert "/api/profile/ratings" in js
     assert "historyPanel.wire();" in js
@@ -417,6 +435,108 @@ def test_profile_timeline_ui_is_registered() -> None:
     assert "/hub#history/synced" in widgets
     assert "/hub#history/scrobble" in widgets
     assert "/hub#ratings" in widgets
+
+
+def test_history_journal_summarises_the_year() -> None:
+    journal = profile_history.build_history_journal(_synced_index(), today=date(2026, 9, 14))
+
+    assert journal["year"] == 2026
+    assert journal["years"] == [{"year": 2026, "count": 3}]
+    assert (journal["plays"], journal["titles"], journal["movies"], journal["episodes"], journal["active_days"]) == (3, 3, 2, 1, 3)
+    assert journal["days"] == {"2026-09-13": 1, "2026-09-08": 1, "2026-08-01": 1}
+    assert journal["months"] == {"2026-09": 2, "2026-08": 1}
+    assert journal["best_day"] == {"day": "2026-09-13", "count": 1}
+    assert (journal["longest_streak"], journal["current_streak"]) == (1, 1)
+    assert "covers" not in journal and "month" not in journal and "clock" not in journal
+
+
+def test_history_journal_follows_filters_and_timezone() -> None:
+    index = _synced_index()
+
+    episodes = profile_history.build_history_journal(index, media_type="episode", today=date(2026, 9, 14))
+    assert (episodes["plays"], episodes["titles"], episodes["days"]) == (1, 1, {"2026-09-08": 1})
+
+    local = profile_history.build_history_journal(index, display_tz="Pacific/Auckland", today=date(2026, 9, 14))
+    assert local["days"] == {"2026-09-14": 1, "2026-09-09": 1, "2026-08-01": 1}
+    assert (local["best_day"]["day"], local["current_streak"]) == ("2026-09-14", 1)
+
+    old = profile_history.build_history_journal(index, year="2019", today=date(2030, 1, 1))
+    assert (old["year"], old["current_streak"]) == (2026, 0)
+
+
+def test_history_journal_counts_streaks_across_days() -> None:
+    days = ["2026-09-10", "2026-09-11", "2026-09-12", "2026-09-20", "2026-09-21"]
+    state = {"providers": {"TRAKT": _history({f"tmdb:{100 + n}": _movie(100 + n, f"Movie {n}", 2020, f"{day}T12:00:00Z") for n, day in enumerate(days)})}}
+    index = profile_history.build_history_index("synced", state=state, tracker_items={})
+
+    journal = profile_history.build_history_journal(index, today=date(2026, 9, 22))
+
+    assert (journal["longest_streak"], journal["current_streak"]) == (3, 2)
+    assert profile_history.build_history_journal(index, today=date(2026, 9, 23))["current_streak"] == 0
+
+
+def test_history_journal_marks_play_counts_record_streaks_and_first_anime() -> None:
+    start = date(2026, 1, 1).toordinal()
+    plays = {f"tmdb:{1000 + n}": _movie(1000 + n, f"Movie {n}", 2020, f"{date.fromordinal(start + n // 3).isoformat()}T{10 + n % 3:02d}:00:00Z") for n in range(250)}
+    anime = {"type": "episode", "series_title": "Frieren", "season": 1, "episode": 1, "ids": {"tvdb": 9, "show_ids": {"mal": 52991}},
+             "show_ids": {"mal": 52991}, "watched_at": "2026-01-02T22:00:00Z"}
+    state = {"providers": {"TRAKT": _history({**plays, "mal:52991:1:1@2026-01-02T22:00:00Z": anime})}}
+    index = profile_history.build_history_index("synced", state=state, tracker_items={})
+
+    milestones = profile_history.build_history_journal(index, today=date(2026, 4, 1))["milestones"]
+    kinds = {(entry["kind"], entry["count"]) for entry in milestones}
+    assert ("first", 1) in kinds and ("plays", 100) in kinds and ("plays", 250) in kinds
+    assert ("first_anime", 1) in kinds
+    assert ("streak", 84) in kinds and not any(kind == "streak" and count < 3 for kind, count in kinds)
+    assert next(entry for entry in milestones if entry["kind"] == "first_anime")["day"] == "2026-01-02"
+    assert [entry["day"] for entry in milestones] == sorted((entry["day"] for entry in milestones), reverse=True)
+    movies = profile_history.build_history_journal(index, media_type="movie", today=date(2026, 4, 1))["milestones"]
+    assert not any(entry["kind"] == "first_anime" for entry in movies)
+
+
+def test_history_period_defaults_to_the_last_seven_days() -> None:
+    journal = profile_history.build_history_journal(_synced_index(), period="week", resolve_art=False, today=date(2026, 9, 14))
+    period = journal["period"]
+
+    assert (period["kind"], period["start"], period["end"], period["anchor"]) == ("week", "2026-09-08", "2026-09-14", "2026-09-14")
+    assert [bucket["key"] for bucket in period["buckets"]] == [f"2026-09-{day:02d}" for day in range(8, 15)]
+    assert {bucket["key"]: bucket["count"] for bucket in period["buckets"] if bucket["count"]} == {"2026-09-08": 1, "2026-09-13": 1}
+    assert (period["plays"], period["previous_plays"], period["titles"], period["active_days"]) == (2, 0, 2, 2)
+    assert (period["previous"], period["next"]) == ("2026-09-07", None)
+    assert period["buckets"][5]["items"][0]["title"] == "Turning Point"
+    assert "period" not in profile_history.build_history_journal(_synced_index(), today=date(2026, 9, 14))
+
+
+def test_history_period_steps_through_months_and_years() -> None:
+    index = _synced_index()
+
+    month = profile_history.build_history_journal(index, period="month", anchor="2026-08-15", resolve_art=False, today=date(2026, 9, 14))["period"]
+    assert (month["anchor"], month["start"], month["end"], len(month["buckets"])) == ("2026-08-01", "2026-08-01", "2026-08-31", 31)
+    assert (month["plays"], month["previous"], month["next"]) == (1, None, "2026-09-01")
+
+    september = profile_history.build_history_journal(index, period="month", anchor="2026-09-01", resolve_art=False, today=date(2026, 9, 14))["period"]
+    assert (september["plays"], september["previous_plays"], september["previous"], september["next"]) == (2, 1, "2026-08-01", None)
+
+    year = profile_history.build_history_journal(index, period="year", anchor="2099-01-01", resolve_art=False, today=date(2026, 9, 14))["period"]
+    assert (year["anchor"], len(year["buckets"]), year["previous"], year["next"]) == ("2026-01-01", 12, None, None)
+    assert {bucket["key"]: bucket["count"] for bucket in year["buckets"] if bucket["count"]} == {"2026-08": 1, "2026-09": 2}
+    assert year["active_days"] == 3
+
+    week = profile_history.build_history_journal(index, period="week", anchor="2026-08-30", resolve_art=False, today=date(2026, 9, 14))["period"]
+    assert (week["previous"], week["next"]) == ("2026-08-23", "2026-09-06")
+
+
+def test_history_period_shows_six_newest_titles_per_bucket() -> None:
+    show = {"tmdb": 97546, "tvdb": 383203}
+    items = {f"tmdb:{200 + n}": _movie(200 + n, f"Movie {n}", 2020, f"2026-09-13T{10 + n:02d}:00:00Z") for n in range(7)}
+    items.update({f"tvdb:383203:1:{n}@1": _episode(show, 1, n, f"2026-09-13T2{n}:00:00Z") for n in range(1, 4)})
+    index = profile_history.build_history_index("synced", state={"providers": {"TRAKT": _history(items)}}, tracker_items={})
+
+    bucket = profile_history.build_history_journal(index, period="week", resolve_art=False, today=date(2026, 9, 14))["period"]["buckets"][5]
+
+    assert (bucket["count"], bucket["titles"], bucket["more"]) == (10, 8, 2)
+    assert [item["title"] for item in bucket["items"]][:3] == ["Ted Lasso", "Movie 6", "Movie 5"]
+    assert len(bucket["items"]) == 6 and bucket["items"][0]["plays"] == 3
 
 
 @pytest.mark.parametrize("provider", ["NUVIO", "MDBLIST", "TRAKT", "PLEX", "SIMKL", "WETRAKR"])

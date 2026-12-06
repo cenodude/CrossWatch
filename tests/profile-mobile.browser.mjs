@@ -10,7 +10,7 @@ import {chromium, webkit} from "playwright";
 
 const template = execFileSync("python", ["-c", "import ui_frontend; print(ui_frontend.get_hub_html({'is_admin':True,'username':'mobile','display_name':'Mobile preview'}))"], {encoding:"utf8",maxBuffer:1024*1024});
 const profileTemplate = execFileSync("python", ["-c", "import ui_frontend; print(ui_frontend.get_profile_html({'is_admin':True,'username':'mobile','display_name':'Mobile preview'}))"], {encoding:"utf8",maxBuffer:1024*1024});
-const items = ["The Grand Budapest Hotel", "A long episode title with plenty of words", "Arrival"].map((title,index)=>({key:`movie:tmdb:${index+1}`,type:"movie",title,year:2014,ids:{tmdb:String(index+1)},tmdb:String(index+1),sort_epoch:1793989800,watched_at:"2026-11-06T18:30:00Z",last_collected_at:1793989800,rating:8.5,watch_count:3,watch_epochs:[1793989800],providers:["PLEX","TRAKT"],sources_by_provider:{PLEX:["default"],TRAKT:["default"]},progress:45,can_update_progress:true,can_mark_watched:true,can_remove_progress:true,provider:"PLEX",provider_instance:"default",duration:120,remaining_minutes:66,media:{resolution:"4k",hdr:"dolby_vision",audio:"truehd"}}));
+const items = ["The Grand Budapest Hotel", "A long episode title with plenty of words", "Arrival"].map((title,index)=>({key:`movie:tmdb:${index+1}`,type:"movie",title,year:2014,ids:{tmdb:String(index+1)},tmdb:String(index+1),sort_epoch:1793989800,watched_at:"2026-11-06T18:30:00Z",last_collected_at:1793989800,rating:8.5,watch_count:3,watch_epochs:[1793989800,1791311400,1757185800],providers:["PLEX","TRAKT"],sources_by_provider:{PLEX:["default"],TRAKT:["default"]},progress:45,can_update_progress:true,can_mark_watched:true,can_remove_progress:true,provider:"PLEX",provider_instance:"default",duration:120,remaining_minutes:66,media:{resolution:"4k",hdr:"dolby_vision",audio:"truehd"}}));
 
 for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: mobile More opens the available Hub tabs`, async t => {
   const {page} = await fixture(t,theme,390);
@@ -116,7 +116,7 @@ async function fixture(t,theme,width,{count=0,activity=false,history=false,hero=
       if(trending && path==='/api/metadata/trending') { const show=url.searchParams.get('typ')==='show'; json={ok:true,results:Array.from({length:8},(_,index)=>({tmdb:(show?950:900)+index,type:show?'show':'movie',title:`${show?'Show':'Trend'} ${index+1}`,year:2026,vote_average:7.4}))}; }
       if(path==='/api/profile/title') json={item:items[0],title:items[0].title};
       if(path==='/api/profile/preferences') json={preferences:{}};
-      if(activity && path==='/api/events/feed') json={items:state.empty?[]:Array.from({length:8},(_,index)=>({id:String(index+1),kind:'sync',title:'Sync run completed',feature:index%2?'history':'watchlist',summary:'Sync run completed successfully, Plex -> Trakt, SIMKL, CrossWatch (Watchlist)',created_at:Math.floor(Date.now()/1000)-60-index*3600,event_count:14,status:index===1?'warning':'completed'}))};
+      if(activity && path==='/api/events/feed') json={items:state.empty?[]:Array.from({length:8},(_,index)=>({id:String(index+1),kind:'sync',title:'Sync run completed',feature:index%2?'history':'watchlist',summary:'Sync run completed successfully, Plex -> Trakt, SIMKL, CrossWatch (Watchlist)',created_at:Math.floor(Date.now()/1000)-60-index*3600,event_count:14,status:index===1?'warning':'completed'})).map((row,index)=>index===2?{...row,kind:'watcher',domain:'scrobble',feature:'',title:'The Institute',item_title:'The Institute',summary:'The Institute -> PLEX, 94%',scrobble_destination:'PLEX',progress:'94%',route:'TRAKT -> PLEX',media_type:'episode',season:1,episode:5,event_count:3}:row)};
       if(activity && path==='/api/scheduling/status') json=state.empty?{}:{running:true,effective:{enabled:true,mode:'every_n_hours'},next_run_at:Date.now()/1000+10800};
       if (count && ['/api/profile/collection','/api/profile/history','/api/profile/ratings','/api/profile/watchlist','/api/playback_progress/items'].includes(path)) {
         const page = Number(url.searchParams.get('page') || 1), size = Number(url.searchParams.get('page_size') || 48);
@@ -646,6 +646,16 @@ for(const width of [390,1440]) test(`Hub History preserves filters, provider act
   assert.equal(await page.locator('#profile-history-timeline').isVisible(),false);
   assert.equal(await panel.locator('.cw-hist-name').first().evaluate(el=>getComputedStyle(el).fontWeight),'500');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  const stamp=panel.locator('.cw-hist-card').first().locator('.cw-hist-time .cw-rewatch-stamp');
+  if(width<=760) await stamp.tap(); else await stamp.click();
+  const tip=page.locator('.cw-rewatch-tip');
+  await tip.waitFor();
+  assert.equal(await tip.locator('.cw-rewatch-tip-head strong').textContent(),'Watched 3 times');
+  assert.equal(await tip.locator('li').count(),3);
+  assert.equal(await page.evaluate(()=>window.__openedMedia),undefined);
+  if(process.env.CW_PROFILE_SCREENSHOTS) await page.screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/hub-rewatch-tip-${width}.png`});
+  await page.keyboard.press('Escape');
+  assert.equal(await tip.isHidden(),true);
   await panel.locator('[data-ia-chip]').first().click();
   assert.equal(await page.evaluate(()=>window.__providerAction.feature),'history');
   assert.equal(await page.evaluate(()=>window.__providerAction.refs.missing[0].provider),'TRAKT');
@@ -948,6 +958,11 @@ for (const width of [390,1440,2250]) test(`Hub Overview keeps provider actions a
   assert.match(await page.locator('#profile-activity .cw-profile-activity-row').nth(1).innerText(),/History sync.*Needs attention/s);
   assert.match(await page.locator('#profile-activity .cw-profile-activity-meta').first().innerText(),/Trakt.*SIMKL.*CrossWatch/s);
   assert.equal(await page.locator('#profile-activity .cw-profile-activity-schedule').count(),1);
+  const scrobbleRow=page.locator('#profile-activity .cw-profile-activity-row').nth(2);
+  assert.equal(await scrobbleRow.locator('strong').innerText(),'The Institute');
+  assert.match(await scrobbleRow.locator('.cw-profile-activity-meta').innerText(),/^S01E05\s+Trakt\s+chevron_right\s+Plex$/);
+  assert.equal(await scrobbleRow.locator('.cw-profile-activity-provider').count(),2);
+  assert.doesNotMatch(await scrobbleRow.innerText(),/94%/);
   assert.doesNotMatch(await page.locator('#profile-activity').innerText(),/every.n.hours|Scheduler running/);
   assert.equal(await page.locator('#profile-activity .cw-profile-activity-row').first().evaluate(el=>el.querySelector('small').getBoundingClientRect().right<el.querySelector('strong').getBoundingClientRect().left),true);
   await page.evaluate(()=>{window.openEvents=props=>{window.__activityEvent=props;};});

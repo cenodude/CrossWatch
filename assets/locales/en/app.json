@@ -23,6 +23,11 @@
       "app": "UI and Security",
       "maintenance": "Maintenance"
     },
+    "toolsMenu": {
+      "activity": "Activity",
+      "data": "Data",
+      "backup": "Backup"
+    },
     "pages": {
       "analyzer": "Analyzer",
       "events": "Events",
@@ -45,6 +50,7 @@
     "account": {
       "profileFallback": "Profile",
       "myProfile": "My profile",
+      "myHistory": "My history",
       "helpAbout": "Help & About",
       "aboutCrossWatch": "About CrossWatch",
       "openMenu": "Open profile menu"
@@ -397,7 +403,6 @@
       "media": "media",
       "failedScrobble": "Failed to scrobble",
       "allLoaded": "All loaded",
-      "playbackProgress": "Playback progress",
       "loading": "Loading scrobble...",
       "loadFailed": "Recent scrobble could not be loaded.",
       "dialog": "Activity Log",
@@ -1599,6 +1604,8 @@
       "removingFrom_other": "Removing from {{n}} provider profiles...",
       "watchedTimes_one": "Watched {{count}} time",
       "watchedTimes_other": "Watched {{count}} times",
+      "rewatchThisPlay": "this play",
+      "rewatchEarlier": "+{{count}} earlier",
       "completed": "Completed",
       "failed": "Failed"
     },
@@ -1652,6 +1659,45 @@
       "intro": "Choose which accounts {{tab}} includes. Sync and the Editor are not affected.",
       "none": "No account has data here yet.",
       "saved": "Saved. {{tab}} now shows the chosen accounts."
+    },
+    "journal": {
+      "summary": "History summary",
+      "plays": "plays",
+      "titles": "titles",
+      "activeDays": "days watched",
+      "currentStreak": "Current streak",
+      "longestStreak": "Longest streak",
+      "bestDay": "Best day",
+      "movies": "Movies",
+      "episodes": "Episodes",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "unavailable": "Summary unavailable",
+      "intro": "Every play and rewatch, newest first.",
+      "search": "Search your history",
+      "backToNewest": "Back to newest",
+      "backToTop": "Back to top",
+      "updating": "Updating…",
+      "bingeCount_one": "{{count}} episode",
+      "bingeCount_other": "{{count}} episodes",
+      "showEpisodes": "Show episodes",
+      "hideEpisodes": "Hide episodes",
+      "milestoneFirst": "First play",
+      "milestonePlays": "Play #{{count}}",
+      "milestoneStreak": "New longest streak · {{days}}",
+      "milestoneFirstAnime": "First anime",
+      "period": "Period",
+      "periodWeek": "Week",
+      "periodMonth": "Month",
+      "periodYear": "Year",
+      "periodLastWeek": "Last 7 days",
+      "periodEarlier": "Earlier",
+      "periodLater": "Later",
+      "periodSummary": "Plays from {{start}} to {{end}}",
+      "periodCompare": "Previous period: {{plays}}",
+      "periodMore": "+{{count}} more",
+      "periodEmpty": "Nothing watched in this period",
+      "periodOpenMonth": "open {{month}}"
     }
   },
   "auth": {

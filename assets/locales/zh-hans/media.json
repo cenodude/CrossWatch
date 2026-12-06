@@ -1669,7 +1669,7 @@
     "searchItems": "搜索标题、项目、原因、运行…",
     "tabs": {
       "sync": "同步",
-      "scrobble": "观看与评分",
+      "scrobble": "播放记录上报",
       "captures": "快照",
       "backups": "备份",
       "audits": "稽核",

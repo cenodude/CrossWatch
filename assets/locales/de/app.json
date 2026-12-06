@@ -23,6 +23,11 @@
       "app": "Oberfläche und Sicherheit",
       "maintenance": "Wartung"
     },
+    "toolsMenu": {
+      "activity": "Aktivität",
+      "data": "Daten",
+      "backup": "Sicherung"
+    },
     "pages": {
       "analyzer": "Analyse",
       "events": "Ereignisse",
@@ -45,6 +50,7 @@
     "account": {
       "profileFallback": "Profil",
       "myProfile": "Mein Profil",
+      "myHistory": "Mein Verlauf",
       "helpAbout": "Hilfe & Info",
       "aboutCrossWatch": "Über CrossWatch",
       "openMenu": "Profilmenü öffnen"
@@ -397,7 +403,6 @@
       "media": "Medien",
       "failedScrobble": "Scrobbeln fehlgeschlagen",
       "allLoaded": "Alles geladen",
-      "playbackProgress": "Wiedergabe-Fortschritt",
       "loading": "Lade Scrobbles...",
       "loadFailed": "Der letzte Scrobble konnte nicht geladen werden.",
       "dialog": "Aktivitätsprotokoll",
@@ -1599,6 +1604,8 @@
       "removingFrom_other": "Wird aus {{n}} Anbieter-Profilen entfernt…",
       "watchedTimes_one": "{{count}}-mal gesehen",
       "watchedTimes_other": "{{count}}-mal gesehen",
+      "rewatchThisPlay": "dieses Mal",
+      "rewatchEarlier": "+{{count}} frühere",
       "completed": "Abgeschlossen",
       "failed": "Fehlgeschlagen"
     },
@@ -1652,6 +1659,45 @@
       "intro": "Wähle, welche Konten {{tab}} einbezieht. Sync und der Editor bleiben unverändert.",
       "none": "Noch kein Konto hat hier Daten.",
       "saved": "Gespeichert. {{tab}} zeigt jetzt die gewählten Konten."
+    },
+    "journal": {
+      "summary": "Verlaufsübersicht",
+      "plays": "Wiedergaben",
+      "titles": "Titel",
+      "activeDays": "Tage geschaut",
+      "currentStreak": "Aktuelle Serie",
+      "longestStreak": "Längste Serie",
+      "bestDay": "Bester Tag",
+      "movies": "Filme",
+      "episodes": "Episoden",
+      "days_one": "{{count}} Tag",
+      "days_other": "{{count}} Tage",
+      "unavailable": "Übersicht nicht verfügbar",
+      "intro": "Jede Wiedergabe und Wiederholung, neueste zuerst.",
+      "search": "Verlauf durchsuchen",
+      "backToNewest": "Zurück zu den neuesten",
+      "backToTop": "Nach oben",
+      "updating": "Wird aktualisiert…",
+      "bingeCount_one": "{{count}} Folge",
+      "bingeCount_other": "{{count}} Folgen",
+      "showEpisodes": "Folgen anzeigen",
+      "hideEpisodes": "Folgen ausblenden",
+      "milestoneFirst": "Erste Wiedergabe",
+      "milestonePlays": "Wiedergabe #{{count}}",
+      "milestoneStreak": "Neue längste Serie · {{days}}",
+      "milestoneFirstAnime": "Erster Anime",
+      "period": "Zeitraum",
+      "periodWeek": "Woche",
+      "periodMonth": "Monat",
+      "periodYear": "Jahr",
+      "periodLastWeek": "Letzte 7 Tage",
+      "periodEarlier": "Früher",
+      "periodLater": "Später",
+      "periodSummary": "Wiedergaben vom {{start}} bis {{end}}",
+      "periodCompare": "Vorheriger Zeitraum: {{plays}}",
+      "periodMore": "+{{count}} weitere",
+      "periodEmpty": "In diesem Zeitraum nichts angesehen",
+      "periodOpenMonth": "{{month}} öffnen"
     }
   },
   "auth": {

@@ -23,6 +23,11 @@
       "app": "Interface en beveiliging",
       "maintenance": "Onderhoud"
     },
+    "toolsMenu": {
+      "activity": "Activiteit",
+      "data": "Gegevens",
+      "backup": "Back-up"
+    },
     "pages": {
       "analyzer": "Analyse",
       "events": "Gebeurtenissen",
@@ -45,6 +50,7 @@
     "account": {
       "profileFallback": "Profiel",
       "myProfile": "Mijn profiel",
+      "myHistory": "Mijn geschiedenis",
       "helpAbout": "Help en info",
       "aboutCrossWatch": "Over CrossWatch",
       "openMenu": "Profielmenu openen"
@@ -397,7 +403,6 @@
       "media": "media",
       "failedScrobble": "Scrobbelen mislukt",
       "allLoaded": "Alles geladen",
-      "playbackProgress": "Afspeelvoortgang",
       "loading": "Scrobbles laden...",
       "loadFailed": "Recente scrobbles konden niet worden geladen.",
       "dialog": "Activiteitenlogboek",
@@ -1599,6 +1604,8 @@
       "removingFrom_other": "Verwijderen uit {{n}} providerprofielen...",
       "watchedTimes_one": "{{count}} keer bekeken",
       "watchedTimes_other": "{{count}} keer bekeken",
+      "rewatchThisPlay": "deze keer",
+      "rewatchEarlier": "+{{count}} eerder",
       "completed": "Voltooid",
       "failed": "Mislukt"
     },
@@ -1652,6 +1659,45 @@
       "intro": "Kies welke accounts {{tab}} meeneemt. Sync en de Editor veranderen niet.",
       "none": "Nog geen account heeft hier gegevens.",
       "saved": "Opgeslagen. {{tab}} toont nu de gekozen accounts."
+    },
+    "journal": {
+      "summary": "Samenvatting geschiedenis",
+      "plays": "weergaven",
+      "titles": "titels",
+      "activeDays": "kijkdagen",
+      "currentStreak": "Huidige reeks",
+      "longestStreak": "Langste reeks",
+      "bestDay": "Beste dag",
+      "movies": "Films",
+      "episodes": "Afleveringen",
+      "days_one": "{{count}} dag",
+      "days_other": "{{count}} dagen",
+      "unavailable": "Samenvatting niet beschikbaar",
+      "intro": "Elke kijkbeurt en herhaling, nieuwste eerst.",
+      "search": "Zoek in je geschiedenis",
+      "backToNewest": "Terug naar nieuwste",
+      "backToTop": "Naar boven",
+      "updating": "Bijwerken…",
+      "bingeCount_one": "{{count}} aflevering",
+      "bingeCount_other": "{{count}} afleveringen",
+      "showEpisodes": "Afleveringen tonen",
+      "hideEpisodes": "Afleveringen verbergen",
+      "milestoneFirst": "Eerste weergave",
+      "milestonePlays": "Weergave #{{count}}",
+      "milestoneStreak": "Nieuwe langste reeks · {{days}}",
+      "milestoneFirstAnime": "Eerste anime",
+      "period": "Periode",
+      "periodWeek": "Week",
+      "periodMonth": "Maand",
+      "periodYear": "Jaar",
+      "periodLastWeek": "Afgelopen 7 dagen",
+      "periodEarlier": "Eerder",
+      "periodLater": "Later",
+      "periodSummary": "Weergaven van {{start}} tot {{end}}",
+      "periodCompare": "Vorige periode: {{plays}}",
+      "periodMore": "+{{count}} meer",
+      "periodEmpty": "Niets bekeken in deze periode",
+      "periodOpenMonth": "{{month}} openen"
     }
   },
   "auth": {

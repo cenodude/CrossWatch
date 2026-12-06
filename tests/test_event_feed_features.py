@@ -89,3 +89,14 @@ def test_scrobbles_have_their_own_feed_and_the_full_feed_is_unchanged(client: Te
     calls.clear()
     _items(client, "feature=unknown")
     assert len(calls) == 4
+
+
+def test_scrobble_feed_items_carry_the_episode_and_sync_items_do_not() -> None:
+    group = {"id": 5, "domain": "scrobble", "operation": "scrobble", "status": "completed", "summary": "The Institute -> MOVIEPARADISE, 94%", "last_event_at": 1}
+    events = [{"source_provider": "plex", "destination_provider": "movieparadise", "title": "The Institute", "media_type": "episode", "season": "1", "episode": 5}]
+    item = eventsAPI._feed_item(group, events)
+    assert (item["season"], item["episode"], item["route"]) == (1, 5, "PLEX -> MOVIEPARADISE")
+    movie = eventsAPI._feed_item(group, [{"source_provider": "plex", "destination_provider": "movieparadise", "title": "Arrival", "media_type": "movie"}])
+    assert (movie["season"], movie["episode"]) == (None, None)
+    sync = eventsAPI._feed_item({"id": 6, "domain": "sync", "operation": "run", "status": "completed", "last_event_at": 1}, [{"season": 2, "episode": 3}])
+    assert (sync["season"], sync["episode"]) == (None, None)

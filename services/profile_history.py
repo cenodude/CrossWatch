@@ -7,10 +7,11 @@ import threading
 import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone, tzinfo
+from datetime import date, datetime, timedelta, timezone, tzinfo
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from cw_platform.anime_mapping.history_coords import NATIVE_ANIME_ID_KEYS
 from cw_platform.history_events import base_key_from_history_event, history_epoch_from_item, history_epoch_from_key, is_history_event_key
 from cw_platform.profile_preferences import display_timezone
 
@@ -203,6 +204,16 @@ def _rating_rows(state: Any, tracker_items: Any, user_filter: Mapping[str, Any] 
     return list(rows.values())
 
 
+def _is_anime(row: Mapping[str, Any]) -> bool:
+    if row.get("_type") == "anime":
+        return True
+    raw = row.get("ids")
+    ids: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
+    nested = ids.get("show_ids")
+    show: Mapping[str, Any] = nested if isinstance(nested, Mapping) else {}
+    return any(ids.get(key) or show.get(key) for key in NATIVE_ANIME_ID_KEYS)
+
+
 def _show_ids(row: Mapping[str, Any]) -> Mapping[str, Any]:
     raw = row.get("ids")
     ids: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
@@ -366,6 +377,7 @@ def build_history_index(
         counts["ratings"] = rating_counts
     if wanted in _GROUPED_SOURCES:
         counts["show"] = _assign_shows(rows)
+        counts["anime"] = sum(1 for row in rows if _is_anime(row))
     return {
         "source": wanted,
         "rows": rows,
@@ -476,28 +488,20 @@ def _endpoint_summary(index: Mapping[str, Any], endpoint: tuple[str, str], sourc
     return out
 
 
-def build_history_payload(
+def _filter_rows(
     index: Mapping[str, Any],
     *,
     media_type: str = "all",
     provider: str = "",
     coverage: str = "all",
     missing: str = "",
-    sort: str = "",
     rating: Any = "",
     search: str = "",
-    month: str = "",
-    page: int = 1,
-    page_size: int = 48,
-    resolve_art: bool = True,
-    include_keys: bool = False,
-    display_tz: str = "UTC",
     keep: Callable[[Mapping[str, Any]], bool] | None = None,
-) -> dict[str, Any]:
+) -> tuple[list[dict[str, Any]], bool]:
     source = normalize_source(index.get("source"))
     endpoints = [tuple(endpoint) for endpoint in index.get("endpoints") or []]
     endpoint_total = len(endpoints)
-    tz = display_timezone(display_tz)
     rows = list(index.get("rows") or [])
 
     wanted_type = _TYPE_ALIASES.get(str(media_type or "all").strip().lower(), str(media_type or "all").strip().lower())
@@ -506,6 +510,8 @@ def build_history_payload(
         rows = [row for row in rows if row.get("_show")]
     elif wanted_type in _TYPES[source]:
         rows = [row for row in rows if row["_type"] == wanted_type]
+    elif wanted_type == "anime" and source in _GROUPED_SOURCES:
+        rows = [row for row in rows if _is_anime(row)]
     wanted_provider, wanted_instance = _split_endpoint(provider)
     if wanted_provider:
         rows = [
@@ -529,6 +535,34 @@ def build_history_payload(
         rows = [row for row in rows if needle in _search_text(row)]
     if keep is not None:
         rows = [row for row in rows if keep(row)]
+    return rows, grouped
+
+
+def build_history_payload(
+    index: Mapping[str, Any],
+    *,
+    media_type: str = "all",
+    provider: str = "",
+    coverage: str = "all",
+    missing: str = "",
+    sort: str = "",
+    rating: Any = "",
+    search: str = "",
+    month: str = "",
+    page: int = 1,
+    page_size: int = 48,
+    resolve_art: bool = True,
+    include_keys: bool = False,
+    display_tz: str = "UTC",
+    keep: Callable[[Mapping[str, Any]], bool] | None = None,
+) -> dict[str, Any]:
+    source = normalize_source(index.get("source"))
+    endpoints = [tuple(endpoint) for endpoint in index.get("endpoints") or []]
+    endpoint_total = len(endpoints)
+    tz = display_timezone(display_tz)
+    rows, grouped = _filter_rows(
+        index, media_type=media_type, provider=provider, coverage=coverage, missing=missing, rating=rating, search=search, keep=keep,
+    )
     if grouped:
         rows = _show_rows(rows)
 
@@ -605,6 +639,253 @@ def build_history_payload(
     if include_keys:
         payload["selection"] = [] if grouped else [selection_entry(row) for row in rows[:SELECTION_MAX] if row.get("key")]
         payload["selection_truncated"] = not grouped and total > SELECTION_MAX
+    return payload
+
+
+def _local_time(epoch: int, tz: tzinfo) -> datetime | None:
+    try:
+        return datetime.fromtimestamp(int(epoch), tz=tz)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _day_runs(days: list[date]) -> list[tuple[date, date]]:
+    runs: list[tuple[date, date]] = []
+    for day in days:
+        if runs and (day - runs[-1][1]).days == 1:
+            runs[-1] = (runs[-1][0], day)
+        else:
+            runs.append((day, day))
+    return runs
+
+
+def _play_milestone(number: int) -> bool:
+    return number in (100, 250) or (number >= 500 and number % 500 == 0)
+
+
+def _journal_milestones(dated: list[tuple[str, dict[str, Any], datetime]], runs: list[tuple[date, date]], with_anime: bool) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    first_anime = with_anime
+    for number, (day, row, _when) in enumerate(reversed(dated), start=1):
+        key = str(row.get("key") or "")
+        if number == 1:
+            out.append({"day": day, "kind": "first", "count": 1, "key": key})
+        elif _play_milestone(number):
+            out.append({"day": day, "kind": "plays", "count": number, "key": key})
+        if first_anime and _is_anime(row):
+            out.append({"day": day, "kind": "first_anime", "count": 1, "key": key})
+            first_anime = False
+    record = 0
+    for start, end in runs:
+        length = (end - start).days + 1
+        if length >= 3 and length > record:
+            out.append({"day": end.isoformat(), "kind": "streak", "count": length, "key": ""})
+        record = max(record, length)
+    return sorted(out, key=lambda entry: entry["day"], reverse=True)
+
+
+PERIODS = ("week", "month", "year")
+PERIOD_COVERS = 6
+
+
+def normalize_period(value: Any) -> str:
+    wanted = str(value or "").strip().lower()
+    return wanted if wanted in PERIODS else "week"
+
+
+def _period_anchor(value: Any, now: date) -> date:
+    try:
+        anchor = date.fromisoformat(str(value or "").strip()[:10])
+    except ValueError:
+        return now
+    return min(anchor, now)
+
+
+def _month_start(day: date, shift: int = 0) -> date:
+    index = day.year * 12 + day.month - 1 + shift
+    return date(index // 12, index % 12 + 1, 1)
+
+
+def _period_bounds(period: str, anchor: date) -> tuple[date, date, date]:
+    if period == "year":
+        start = date(anchor.year, 1, 1)
+        return start, date(anchor.year, 12, 31), start
+    if period == "month":
+        start = _month_start(anchor)
+        return start, _month_start(anchor, 1) - timedelta(days=1), start
+    return anchor - timedelta(days=6), anchor, anchor
+
+
+def _period_shift(period: str, anchor: date, step: int) -> date:
+    if period == "year":
+        return date(anchor.year + step, 1, 1)
+    if period == "month":
+        return _month_start(anchor, step)
+    return anchor + timedelta(days=7 * step)
+
+
+def _period_buckets(period: str, start: date, end: date) -> list[str]:
+    if period == "year":
+        return [f"{start.year}-{month:02d}" for month in range(1, 13)]
+    return [(start + timedelta(days=offset)).isoformat() for offset in range((end - start).days + 1)]
+
+
+def _title_identity(row: Mapping[str, Any], fallback: str) -> str:
+    return str(row.get("_show") or row.get("key") or row.get("title") or fallback)
+
+
+def _history_period(
+    dated: list[tuple[str, dict[str, Any], datetime]],
+    *,
+    source: str,
+    endpoints: list[tuple[str, str]],
+    period: Any,
+    anchor: Any,
+    now: date,
+    resolve_art: bool,
+) -> dict[str, Any]:
+    kind = normalize_period(period)
+    start, end, at = _period_bounds(kind, _period_anchor(anchor, now))
+    first, last = start.isoformat(), end.isoformat()
+    before_start, before_end, _before = _period_bounds(kind, _period_shift(kind, at, -1))
+    previous_first, previous_last = before_start.isoformat(), before_end.isoformat()
+    width = 7 if kind == "year" else 10
+    entries: dict[str, list[tuple[int, str, dict[str, Any]]]] = {key: [] for key in _period_buckets(kind, start, end)}
+    earliest = ""
+    previous_plays = 0
+    for day, row, when in dated:
+        if not earliest or day < earliest:
+            earliest = day
+        if previous_first <= day <= previous_last:
+            previous_plays += 1
+        if first <= day <= last:
+            entries[day[:width]].append((int(when.timestamp()), day, row))
+
+    titles: set[str] = set()
+    active: set[str] = set()
+    buckets: list[dict[str, Any]] = []
+    covers: list[dict[str, Any]] = []
+    for key, bucket in entries.items():
+        bucket.sort(key=lambda entry: entry[0], reverse=True)
+        picks: dict[str, list[Any]] = {}
+        for _epoch, day, row in bucket:
+            identity = _title_identity(row, key)
+            titles.add(identity)
+            active.add(day)
+            if identity in picks:
+                picks[identity][1] += 1
+            else:
+                picks[identity] = [row, 1]
+        shown = list(picks.values())[:PERIOD_COVERS]
+        covers.extend(row for row, _count in shown)
+        buckets.append({"key": key, "count": len(bucket), "titles": len(picks), "more": max(0, len(picks) - len(shown)), "items": shown})
+
+    if resolve_art and covers:
+        dw._resolve_missing_art_rows(list({id(row): row for row in covers}.values()), size="w342")
+    for bucket in buckets:
+        bucket["items"] = [{**_public_row(row, source, endpoints), "plays": count} for row, count in bucket["items"]]
+
+    return {
+        "kind": kind,
+        "anchor": at.isoformat(),
+        "start": first,
+        "end": last,
+        "today": now.isoformat(),
+        "previous": _period_shift(kind, at, -1).isoformat() if earliest and earliest < first else None,
+        "next": min(_period_shift(kind, at, 1), now).isoformat() if end < now else None,
+        "plays": sum(bucket["count"] for bucket in buckets),
+        "previous_plays": previous_plays,
+        "titles": len(titles),
+        "active_days": len(active),
+        "buckets": buckets,
+    }
+
+
+def build_history_journal(
+    index: Mapping[str, Any],
+    *,
+    year: Any = "",
+    media_type: str = "all",
+    provider: str = "",
+    coverage: str = "all",
+    missing: str = "",
+    search: str = "",
+    display_tz: str = "UTC",
+    keep: Callable[[Mapping[str, Any]], bool] | None = None,
+    today: date | None = None,
+    period: Any = "",
+    anchor: Any = "",
+    resolve_art: bool = True,
+) -> dict[str, Any]:
+    source = normalize_source(index.get("source"))
+    tz = display_timezone(display_tz)
+    rows, _grouped = _filter_rows(
+        index, media_type=media_type, provider=provider, coverage=coverage, missing=missing, search=search, keep=keep,
+    )
+    dated: list[tuple[str, dict[str, Any], datetime]] = []
+    year_counts: dict[str, int] = {}
+    for row in rows:
+        epoch = int(row.get("sort_epoch") or 0)
+        when = _local_time(epoch, tz) if epoch > 0 else None
+        if when is None:
+            continue
+        day = when.strftime("%Y-%m-%d")
+        dated.append((day, row, when))
+        year_counts[day[:4]] = year_counts.get(day[:4], 0) + 1
+    now = today or datetime.now(tz).date()
+    years = sorted(year_counts, reverse=True)
+    wanted = str(year or "").strip()
+    if period and not wanted:
+        wanted = str(_period_anchor(anchor, now).year)
+    if wanted not in year_counts:
+        wanted = str(now.year) if str(now.year) in year_counts or not years else years[0]
+
+    days: dict[str, int] = {}
+    months: dict[str, int] = {}
+    titles: set[str] = set()
+    movies = 0
+    episodes = 0
+    for day, row, _when in dated:
+        if not day.startswith(wanted):
+            continue
+        days[day] = days.get(day, 0) + 1
+        months[day[:7]] = months.get(day[:7], 0) + 1
+        if row["_type"] == "movie":
+            movies += 1
+        elif row["_type"] == "episode":
+            episodes += 1
+        titles.add(str(row.get("_show") or row.get("key") or row.get("title") or day))
+
+    best = max(days.items(), key=lambda entry: (entry[1], entry[0])) if days else None
+    year_runs = _day_runs(sorted(date.fromisoformat(day) for day in days))
+    all_runs = _day_runs(sorted({date.fromisoformat(day) for day, _row, _when in dated}))
+    current = 0
+    if all_runs and (now - all_runs[-1][1]).days <= 1:
+        current = (all_runs[-1][1] - all_runs[-1][0]).days + 1
+    wanted_type = str(media_type or "all").strip().lower()
+
+    payload: dict[str, Any] = {
+        "ok": True,
+        "source": source,
+        "year": int(wanted),
+        "years": [{"year": int(key), "count": year_counts[key]} for key in years],
+        "plays": sum(days.values()),
+        "titles": len(titles),
+        "movies": movies,
+        "episodes": episodes,
+        "active_days": len(days),
+        "best_day": {"day": best[0], "count": best[1]} if best else None,
+        "longest_streak": max(((end - start).days + 1 for start, end in year_runs), default=0),
+        "current_streak": current,
+        "days": days,
+        "months": months,
+        "milestones": _journal_milestones(dated, all_runs, wanted_type in {"", "all"}),
+    }
+    if period:
+        endpoints = [tuple(endpoint) for endpoint in index.get("endpoints") or []]
+        payload["period"] = _history_period(
+            dated, source=source, endpoints=endpoints, period=period, anchor=anchor, now=now, resolve_art=resolve_art,
+        )
     return payload
 
 

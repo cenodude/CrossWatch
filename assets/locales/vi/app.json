@@ -23,6 +23,11 @@
       "app": "Giao diện và bảo mật",
       "maintenance": "Bảo trì"
     },
+    "toolsMenu": {
+      "activity": "Hoạt động",
+      "data": "Dữ liệu",
+      "backup": "Sao lưu"
+    },
     "pages": {
       "analyzer": "Bộ phân tích",
       "events": "Sự kiện",
@@ -45,6 +50,7 @@
     "account": {
       "profileFallback": "Hồ sơ",
       "myProfile": "Hồ sơ của tôi",
+      "myHistory": "Lịch sử của tôi",
       "helpAbout": "Trợ giúp & giới thiệu",
       "aboutCrossWatch": "Giới thiệu CrossWatch",
       "openMenu": "Mở trình đơn hồ sơ"
@@ -397,7 +403,6 @@
       "media": "nội dung",
       "failedScrobble": "Ghi nhận lượt xem thất bại",
       "allLoaded": "Đã tải hết",
-      "playbackProgress": "Tiến độ phát",
       "loading": "Đang tải ghi nhận lượt xem...",
       "loadFailed": "Không thể tải ghi nhận lượt xem gần đây.",
       "dialog": "Nhật ký hoạt động",
@@ -1599,6 +1604,8 @@
       "removingFrom_other": "Đang gỡ khỏi {{n}} hồ sơ dịch vụ...",
       "watchedTimes_one": "Đã xem {{count}} lần",
       "watchedTimes_other": "Đã xem {{count}} lần",
+      "rewatchThisPlay": "lần này",
+      "rewatchEarlier": "+{{count}} lần trước",
       "completed": "Hoàn tất",
       "failed": "Thất bại"
     },
@@ -1652,6 +1659,45 @@
       "intro": "Chọn các tài khoản mà {{tab}} bao gồm. Đồng bộ và Trình chỉnh sửa không bị ảnh hưởng.",
       "none": "Chưa có tài khoản nào có dữ liệu ở đây.",
       "saved": "Đã lưu. {{tab}} hiện hiển thị các tài khoản đã chọn."
+    },
+    "journal": {
+      "summary": "Tóm tắt lịch sử",
+      "plays": "lượt phát",
+      "titles": "tựa",
+      "activeDays": "ngày đã xem",
+      "currentStreak": "Chuỗi hiện tại",
+      "longestStreak": "Chuỗi dài nhất",
+      "bestDay": "Ngày xem nhiều nhất",
+      "movies": "Phim",
+      "episodes": "Tập",
+      "days_one": "{{count}} ngày",
+      "days_other": "{{count}} ngày",
+      "unavailable": "Không có tóm tắt",
+      "intro": "Mọi lượt xem và xem lại, mới nhất trước.",
+      "search": "Tìm trong lịch sử",
+      "backToNewest": "Về mới nhất",
+      "backToTop": "Lên đầu trang",
+      "updating": "Đang cập nhật…",
+      "bingeCount_one": "{{count}} tập",
+      "bingeCount_other": "{{count}} tập",
+      "showEpisodes": "Hiện các tập",
+      "hideEpisodes": "Ẩn các tập",
+      "milestoneFirst": "Lượt xem đầu tiên",
+      "milestonePlays": "Lượt xem thứ {{count}}",
+      "milestoneStreak": "Chuỗi dài nhất mới · {{days}}",
+      "milestoneFirstAnime": "Anime đầu tiên",
+      "period": "Khoảng thời gian",
+      "periodWeek": "Tuần",
+      "periodMonth": "Tháng",
+      "periodYear": "Năm",
+      "periodLastWeek": "7 ngày qua",
+      "periodEarlier": "Trước đó",
+      "periodLater": "Sau đó",
+      "periodSummary": "Lượt phát từ {{start}} đến {{end}}",
+      "periodCompare": "Kỳ trước: {{plays}}",
+      "periodMore": "+{{count}} nữa",
+      "periodEmpty": "Không xem gì trong khoảng thời gian này",
+      "periodOpenMonth": "mở {{month}}"
     }
   },
   "auth": {
