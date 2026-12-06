@@ -1,6 +1,8 @@
 # tests/test_episode_alignment.py
 # CrossWatch - Episode numbering alignment proposals and combined save
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+from typing import Any
+
 import pytest
 
 from cw_platform.id_map import canonical_key
@@ -18,7 +20,7 @@ def row(number, tvdb, title, **ids):
                 ids={"tvdb": str(tvdb), **ids}, watched_at=f"2026-10-{number:02d}T12:00:00Z")
 
 
-def index(rows):
+def index(rows) -> dict[str, dict[str, Any]]:
     return {canonical_key(item): item for item in rows}
 
 
@@ -186,7 +188,7 @@ def test_seasons_kept_as_separate_shows_are_reported_as_a_layout_difference():
 STORY = ["Bloodbath", "Strong Kitty", "Whack Job!", "Forty Whacks", "The Maid", "Inquest", "Verdict", "Carnival"]
 
 
-def story():
+def story() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     watched = lambda show, season, number, ids, title: dict(type="episode", title=title, series_title="Monster",
         show_ids={"tmdb": "299939", **show}, season=season, episode=number, ids=ids, watched_at="2026-10-01T12:00:00Z")
     source = index([watched({}, 1, number, {"tmdb": str(7000 + number), "tvdb": str(5000 + number)}, "") for number in range(1, 9)])
