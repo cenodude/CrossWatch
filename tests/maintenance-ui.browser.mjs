@@ -216,11 +216,16 @@ test('Tracker cleanup requires review, resets on instance change and locks write
   await page.locator('#cxm-cw-profile option[value="family"]').waitFor({state:'attached'});
   assert.equal(await page.locator('#cxm-cw-review').isDisabled(),true);
   await page.locator('#cxm-cw-state').check();
+  await page.locator('#cxm-cw-notes').check();
   await page.locator('#cxm-cw-review').click();
   assert.equal(requests.some(r=>r.method==='POST'),false);
   await page.locator('#cxm-cw-profile').selectOption('family',{force:true});
   assert.equal(await page.locator('#cxm-cw-state').isChecked(),false);
+  assert.equal(await page.locator('#cxm-cw-notes').isChecked(),false);
   assert.equal(await page.locator('#cxm-cleanup-review').isHidden(),true);
+  await page.locator('#cxm-cw-notes').check();
+  await page.locator('#cxm-cw-review').click();
+  assert.match(await page.locator('#cxm-cleanup-copy').textContent(),/Notes and manual statuses will be deleted/);
   await page.locator('#cxm-cw-snaps').check();
   await page.locator('#cxm-cw-review').click();
   assert.match(await page.locator('#cxm-cleanup-title').textContent(),/Family/);
@@ -230,7 +235,7 @@ test('Tracker cleanup requires review, resets on instance change and locks write
   release();
   await page.locator('#cxm-archive-status.ok').waitFor();
   const write=requests.find(r=>r.method==='POST');
-  assert.deepEqual(write.body,{clear_state:false,clear_snapshots:true,provider_instance:'family'});
+  assert.deepEqual(write.body,{clear_state:false,clear_snapshots:true,clear_notes:true,provider_instance:'family'});
   assert.equal(await page.locator('#cxm-cleanup-review').isHidden(),true);
 });
 

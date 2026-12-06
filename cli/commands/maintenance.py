@@ -499,6 +499,7 @@ def maintenance_tracker(
     instance: str = typer.Option("default", "--instance", "-i", help="Provider instance id."),
     clear: bool = typer.Option(False, "--clear", help="Clear the tracker state."),
     snapshots: bool = typer.Option(False, "--snapshots", help="With --clear, also drop its snapshots."),
+    notes: bool = typer.Option(False, "--notes", help="With --clear, also delete notes and manual statuses."),
     yes: bool = typer.Option(False, "--yes", "-y", help="Do not ask for confirmation."),
 ) -> None:
     """Show or clear the CrossWatch tracker."""
@@ -509,7 +510,7 @@ def maintenance_tracker(
     state.require_service("Clearing the tracker")
     if not yes and not typer.confirm(f"Clear tracker state for {instance}?", default=False):
         raise CLIError("Cancelled", exit_code=0)
-    body = {"clear_state": True, "clear_snapshots": bool(snapshots), "provider_instance": instance}
+    body = {"clear_state": True, "clear_snapshots": bool(snapshots), "clear_notes": bool(notes), "provider_instance": instance}
     result = as_dict(state.post("/api/maintenance/crosswatch-tracker/clear", json_body=body))
     if result.get("ok") is False:
         raise CLIError(error_text(result, "Clear rejected"))

@@ -1378,15 +1378,16 @@ def crosswatch_tracker_clear(
     clear_state: bool = Body(True),
     clear_snapshots: bool = Body(False),
     provider_instance: str | None = Body("default"),
+    clear_notes: bool = Body(False),
 ) -> dict[str, Any]:
     _, CONFIG_DIR, *_ = _cw()
     inst, root = _cw_tracker_context(CONFIG_DIR, provider_instance)
     store = TrackerStore(root)
     before = store.inventory()
-    before_usage = _paths_usage(store.files(state=clear_state, snapshots=clear_snapshots))
-    removed = store.clear(state=clear_state, snapshots=clear_snapshots)
+    before_usage = _paths_usage(store.files(state=clear_state, snapshots=clear_snapshots, notes=clear_notes))
+    removed = store.clear(state=clear_state, snapshots=clear_snapshots, notes=clear_notes)
     after = store.inventory()
-    after_usage = _paths_usage(store.files(state=clear_state, snapshots=clear_snapshots))
+    after_usage = _paths_usage(store.files(state=clear_state, snapshots=clear_snapshots, notes=clear_notes))
     clear_caches()
     release_memory()
 

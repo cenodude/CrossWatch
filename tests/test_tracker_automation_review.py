@@ -542,3 +542,37 @@ def test_one_review_includes_all_legacy_watching_movies_without_enabling_titles(
     assert store.review_status()["processed"] == 40
     assert all(store.note(f"movie:tmdb:{n}")["status"] == "completed" for n in range(1, 41))
     assert not store.pending_statuses()
+
+
+def _status_titles(root):
+    store = TrackerStore(root)
+    assert store.write_state("history", movies(120))
+    store.evaluate_status("movie:tmdb:1")
+    note = lambda n, **extra: {"type": "movie", "title": f"Movie {n}", **extra}
+    store.save_note("movie:tmdb:2", note(2, status="completed"), origin="sync")
+    store.save_note("movie:tmdb:3", note(3, status="dropped"), origin="manual")
+    store.save_note("movie:tmdb:4", note(4, status="completed", notes="Loved it"), origin="sync")
+    store.save_note("movie:tmdb:5", note(5, status="planned"))
+    return store
+
+
+@pytest.mark.parametrize("state,notes,expected", [
+    (True, False, {1: None, 2: None, 3: ("dropped", None), 4: (None, "Loved it"), 5: ("planned", None)}),
+    (False, True, {1: ("completed", None), 2: ("completed", None), 3: None, 4: ("completed", None), 5: None}),
+    (True, True, {n: None for n in range(1, 6)}),
+])
+def test_tracker_cleanup_clears_statuses_by_origin(tmp_path, state, notes, expected):
+    store = _status_titles(tmp_path)
+    assert store.note("movie:tmdb:1")["status"] == "completed"
+    store.clear(state=state, snapshots=False, notes=notes)
+    got = {n: (lambda v: v and (v["status"], v["notes"]))(store.note(f"movie:tmdb:{n}")) for n in range(1, 6)}
+    assert got == expected
+    pending = {key for key, _ in store.pending_statuses(500)}
+    assert bool(pending) is not state
+    assert store.status_control("movie:tmdb:3")["manual"] is not notes
+    with sqlite3.connect(store.db_path) as conn:
+        left = {key for (key,) in conn.execute("SELECT DISTINCT old_key FROM changes WHERE feature IN ('notes', 'status_control')")}
+    assert left == (set() if state else {"movie:tmdb:1", "movie:tmdb:2"})
+    if not state:
+        assert {"movie:tmdb:3", "movie:tmdb:5"} <= pending
+        assert store.evaluate_status("movie:tmdb:3")["after"] == "completed"
