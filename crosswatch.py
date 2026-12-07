@@ -525,7 +525,7 @@ def _apply_monitor_view(request: Request, user: dict, path: str) -> bool:
 def _unsafe_api_origin_blocked(cfg: dict, request: Request, token: str | None) -> bool:
     method = str(getattr(request, "method", "") or "").upper()
     path = request.url.path or "/"
-    if method not in {"POST", "PUT", "PATCH", "DELETE"}:
+    if method not in {"POST", "PUT", "PATCH", "DELETE"} and not (method == "GET" and "server" in request.query_params):
         return False
     if not path.startswith("/api/") or path.startswith("/api/app-auth/"):
         return False

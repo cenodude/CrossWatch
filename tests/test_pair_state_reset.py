@@ -145,6 +145,24 @@ def test_deleting_pair_purges_its_state(config_base, monkeypatch):
     assert len(keys) == 2 and all(scopes[("p2", key.split(":", 1)[0])].upper() in key for key in keys)
 
 
+@pytest.mark.parametrize("pair_id", ["shelf", ".json", "p2", "simkl", "missing"])
+def test_deleting_unknown_pair_leaves_state_untouched(config_base, monkeypatch, pair_id):
+    cfg = config()
+    cfg["pairs"] = [cfg["pairs"][0]]
+    state_dir, _ = seed(config_base, config())
+    (state_dir / "shelf").mkdir()
+    (state_dir / "shelf" / "admin.json").write_text("{}", encoding="utf-8")
+    before = sorted(p.relative_to(state_dir).as_posix() for p in state_dir.rglob("*"))
+    saved = []
+    monkeypatch.setattr(syncAPI, "_env", lambda: (lambda: cfg, saved.append))
+    monkeypatch.setattr(syncAPI, "_cw_state_dir", lambda: state_dir)
+
+    result = syncAPI.api_pairs_delete(pair_id, True, None)
+
+    assert result["ok"] and result["deleted"] == 0 and not saved
+    assert sorted(p.relative_to(state_dir).as_posix() for p in state_dir.rglob("*")) == before
+
+
 def test_deleting_pair_drops_inventory_no_other_pair_covers(config_base, monkeypatch):
     from cw_platform import config_base as cb
 
