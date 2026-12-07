@@ -161,6 +161,38 @@ def test_wall_endpoint_filters_by_user_profile(monkeypatch):
     assert data["items"][0]["sources_by_provider"] == {"mdblist": ["MDBLIST-P01"], "plex": ["PLEX-P02"]}
 
 
+def test_wall_endpoint_applies_hub_accounts_only_for_the_hub(monkeypatch):
+    app = FastAPI()
+    wallAPI.register_wall(app)
+    wallAPI._WALL_CACHE.clear()
+    cfg = {"tmdb": {"api_key": "tmdb-key"}, "hub": {"excluded": {"watchlist": ["PLEX:default"]}}}
+
+    monkeypatch.setattr(wallAPI, "load_config", lambda: cfg)
+    monkeypatch.setattr(wallAPI, "_load_state", lambda: {"last_sync_epoch": 123})
+    monkeypatch.setattr(wallAPI.sqlite_state, "fingerprint", lambda *_args, **_kwargs: ("state", 1))
+    monkeypatch.setattr(wallAPI.sqlite_manual_policy, "fingerprint", lambda *_args, **_kwargs: ("manual", 1))
+    monkeypatch.setattr(wallAPI.sqlite_watchlist_hide, "fingerprint", lambda *_args, **_kwargs: ("hidden", 1))
+    monkeypatch.setattr(wallAPI, "config_path", lambda: "config.json")
+    monkeypatch.setattr(
+        wallAPI,
+        "build_watchlist",
+        lambda _state, tmdb_ok: [
+            {"key": "plex", "status": "plex_only", "sources": ["plex"], "sources_by_provider": {"plex": ["default"]}},
+            {"key": "both", "status": "both", "sources": ["plex", "trakt"], "sources_by_provider": {"plex": ["default"], "trakt": ["default"]}},
+        ],
+    )
+
+    endpoint = next(cast(APIRoute, route).endpoint for route in app.routes if getattr(route, "path", "") == "/api/state/wall")
+    main = endpoint(both_only=False, active_only=False, limit=20)
+    hub = endpoint(both_only=False, active_only=False, limit=20, hub=True)
+
+    assert [item["key"] for item in main["items"]] == ["plex", "both"]
+    assert hub["total"] == 1
+    assert hub["items"][0]["key"] == "both"
+    assert hub["items"][0]["sources_by_provider"] == {"trakt": ["default"]}
+    assert hub["version"] != main["version"]
+
+
 def test_wall_endpoint_reads_db_watchlist(monkeypatch, tmp_path):
     app = FastAPI()
     wallAPI.register_wall(app)

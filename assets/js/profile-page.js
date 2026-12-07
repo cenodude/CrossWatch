@@ -2176,7 +2176,7 @@
       api(`/api/dashboard/widgets?${widgetParams.toString()}`).then(value => {
         if (!value?.not_modified) update("widgets", value);
       }),
-      api(`/api/state/wall?limit=${mobilePaging.matches ? 10 : 8}`).then(value => update("wall", value)),
+      api(`/api/state/wall?limit=${mobilePaging.matches ? 10 : 8}&hub=1`).then(value => update("wall", value)),
       api("/api/status").then(value => update("status", value)),
       refreshOverviewProgress(current, update, force),
     ]);

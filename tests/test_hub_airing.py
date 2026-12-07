@@ -65,6 +65,43 @@ def test_hub_airing_lists_the_next_aired_episode_newest_first_and_skips_dropped_
     result = hub_airing.airing_payload(indices, {}, Metadata(), date(2026, 11, 23), annotate)
     assert [(r["show_ids"]["tmdb"], r["season"], r["episode"], r["aired_episodes_left"]) for r in result["next"]] == [("13", 1, 2, 1), ("12", 1, 2, 1)]
     assert result["next"][0]["date"] == "2025-11-23T12:13:20Z"
+    assert sorted({r["show_ids"]["tmdb"] for r in result["airing"]}) == ["12", "13"]
+    assert "14:1" in result["seasons"]
+
+
+def test_hub_airing_hides_shows_dropped_on_a_provider():
+    indices = [{"rows": [row(1), row(1, {"tmdb": "13", "imdb": "tt0013"})]}]
+    result = hub_airing.airing_payload(indices, {}, Metadata(), date(2026, 11, 23), dropped_tokens={"imdb:tt0013"})
+    assert {r["show_ids"]["tmdb"] for r in result["airing"]} == {"12"}
+    assert [r["show_ids"]["tmdb"] for r in result["next"]] == ["12"]
+    assert "13:1" in result["seasons"]
+
+
+def test_hub_airing_matches_provider_drops_on_any_history_row_of_the_show():
+    indices = [{"rows": [row(1), row(1, {"tmdb": "13"})]}, {"rows": [row(1, {"tmdb": "13", "simkl": "77"}), row(1, {"tmdb": "14", "tvdb": "88"})]}]
+    result = hub_airing.airing_payload(indices, {}, Metadata(), date(2026, 11, 23), dropped_tokens={"simkl:77", "tvdb:88"})
+    assert {r["show_ids"]["tmdb"] for r in result["airing"]} == {"12"}
+    assert [r["show_ids"]["tmdb"] for r in result["next"]] == ["12"]
+
+
+def test_pair_dropped_tokens_only_reads_history_pairs_the_profile_can_see(tmp_path):
+    from cw_platform.local_db import pair_skips
+    from cw_platform.pair_scope import pair_feature_scope
+
+    pairs = [
+        {"id": "mine", "source": "TRAKT", "target": "PLEX", "features": {"history": {"enable": True}}},
+        {"id": "other", "source": "SIMKL", "source_instance": "work", "target": "PLEX", "features": {"history": {"enable": True}}},
+        {"id": "off", "source": "TRAKT", "target": "PLEX", "enabled": False, "features": {"history": {"enable": True}}},
+        {"id": "ratings", "source": "TRAKT", "target": "PLEX", "features": {"history": {"enable": False}}},
+    ]
+    cfg = {"pairs": pairs}
+    sources = {"mine": ("TRAKT", "default"), "other": ("SIMKL", "work"), "off": ("TRAKT", "default"), "ratings": ("TRAKT", "default")}
+    for index, pair in enumerate(pairs, 1):
+        state = {"endpoints": [list(sources[pair["id"]]), ["PLEX", "default"]], "dropped": [f"tmdb:{pair['id']}"], "resets": {}}
+        pair_skips.save(tmp_path, pair_feature_scope(cfg, pair, "history", index), "history", state)
+    assert hub_airing.pair_dropped_tokens(cfg, tmp_path, {"TRAKT": ["default"], "PLEX": ["default"]}) == {"tmdb:mine"}
+    assert hub_airing.pair_dropped_tokens(cfg, tmp_path, {}) == {"tmdb:mine", "tmdb:other"}
+    assert hub_airing.pair_dropped_tokens(cfg, tmp_path, {"__NONE__": ["__NONE__"]}) == set()
 
 
 def test_hub_airing_reports_unavailable_metadata(monkeypatch):

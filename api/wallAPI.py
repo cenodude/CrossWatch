@@ -205,15 +205,20 @@ def register_wall(app: FastAPI) -> None:
         limit: int = Query(0, ge=0, le=100, description="Optional item limit"),
         user_profile: str = Query("", description="Optional user profile id to scope provider instances"),
         known_version: str = Query("", description="Client cache version to avoid rebuilding unchanged wall data"),
+        hub: bool = Query(False, description="Apply the Hub Watchlist accounts setting"),
     ) -> dict[str, Any]:
         from api.appAuthAPI import effective_request_profile_id
 
+        from services import hub_accounts
         from services.media_scope import MediaScope
 
+        hub = hub is True
         cfg = load_config() or {}
         media_scope = MediaScope(cfg)
         profile = effective_request_profile_id(cfg, request, user_profile)
         key = _cache_key(both_only=both_only, active_only=active_only, limit=limit, user_profile=profile) + (media_scope.fingerprint(),)
+        if hub:
+            key += ("hub", hub_accounts.signature(cfg, "watchlist"))
         version = _cache_version(key)
         if known_version and str(known_version).strip() == version:
             return {"ok": True, "not_modified": True, "version": version}
@@ -226,6 +231,8 @@ def register_wall(app: FastAPI) -> None:
         user_filter = instances_for_user_profile(cfg, profile) if scoped else {}
         if scoped and not user_filter:
             user_filter = {"__NONE__": ["__NONE__"]}
+        if hub:
+            user_filter = hub_accounts.scope(cfg, user_filter, "watchlist")
         st = media_scope.state(_load_state())
 
         items = build_watchlist(scope_state_to_instances(st, user_filter), tmdb_ok=bool(api_key)) or []

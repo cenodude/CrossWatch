@@ -1690,7 +1690,7 @@ def api_profile_tracker_reviews(request: Request, user_profile: str = Query(""),
 @background_view
 def api_profile_airing(request: Request, day: str = Query("", max_length=10), user_profile: str = Query(""), tracker_instance: str = Query("", max_length=64)) -> JSONResponse:
     from providers.metadata._meta_TMDB import TmdbProvider
-    from services.hub_airing import airing_payload
+    from services.hub_airing import airing_payload, pair_dropped_tokens
 
     ctx = _profile_context(request)
     if isinstance(ctx, JSONResponse):
@@ -1709,7 +1709,8 @@ def api_profile_airing(request: Request, day: str = Query("", max_length=10), us
     def annotate(shows: list[dict[str, Any]]) -> None:
         hub_tracker.attach_notes(cfg, request, shows, user_profile, tracker_instance)
 
-    return JSONResponse(airing_payload(indices, cfg, provider, today, annotate), headers={"Cache-Control": "no-store"})
+    dropped = pair_dropped_tokens(cfg, CONFIG_DIR, hub_accounts.scope(cfg, _history_user_filter(cfg, profile_id), "history"))
+    return JSONResponse(airing_payload(indices, cfg, provider, today, annotate, dropped), headers={"Cache-Control": "no-store"})
 
 
 @router.get("/history")
