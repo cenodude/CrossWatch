@@ -161,6 +161,7 @@
         "themeHelpLabel": "Theme setting help",
         "flatDark": "Flat dark",
         "flatLight": "Flat light",
+        "auto": "Auto (follows system)",
         "original": "Original",
         "mediaDetails": "Media details",
         "mediaCardFull": "Full media card",

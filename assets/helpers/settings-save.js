@@ -685,7 +685,7 @@ async function saveSettings() {
       media_card: serverCfg?.ui?.media_card === "compact" ? "compact" : "full",
       theme: (() => {
         const theme = _cwNorm(serverCfg?.ui?.theme).toLowerCase();
-        return theme === "flat-light" || theme === "original" ? theme : "flat-dark";
+        return theme === "flat-light" || theme === "original" || theme === "auto" ? theme : "flat-dark";
       })(),
       protocol: _cwNorm(serverCfg?.ui?.protocol).toLowerCase() === "https" ? "https" : "http"
     };
@@ -713,7 +713,7 @@ async function saveSettings() {
     const themeEl = _cwEl("ui_theme");
     if (themeEl) {
       const rawTheme = _cwNorm(themeEl.value).toLowerCase();
-      const nextTheme = rawTheme === "flat-light" || rawTheme === "original" ? rawTheme : "flat-dark";
+      const nextTheme = rawTheme === "flat-light" || rawTheme === "original" || rawTheme === "auto" ? rawTheme : "flat-dark";
       if (nextTheme !== prevUi.theme) {
         ensureObj(cfg, "ui").theme = nextTheme;
         try { window.CWTheme?.apply?.(nextTheme, { persist: true }); } catch {}

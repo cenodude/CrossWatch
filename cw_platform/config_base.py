@@ -993,7 +993,7 @@ DEFAULT_CFG: dict[str, Any] = {
 
     # --- User Interface ------------------------------------------------------
     "ui": {
-        "theme": "flat-dark",                           # "flat-dark" | "flat-light" | "original"
+        "theme": "flat-dark",                           # "flat-dark" | "flat-light" | "auto" | "original"
         "show_watchlist_preview": True,                 # Show Watchlist Preview card on Main tab
         "show_playingcard": True,                       # Show Now Playing card on Main tab
         "show_recent_activity": True,                   # Show Recent Scrobble card on Main tab
@@ -2464,7 +2464,7 @@ def _normalize_ui(cfg: dict[str, Any]) -> None:
     ui = _ensure_dict(cfg, "ui")
 
     theme = str(ui.get("theme", "flat-dark") or "flat-dark").strip().lower()
-    if theme not in {"flat-dark", "flat-light", "original"}:
+    if theme not in {"flat-dark", "flat-light", "auto", "original"}:
         theme = "flat-dark"
     ui["theme"] = theme
 

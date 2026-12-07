@@ -2143,7 +2143,7 @@ async function loadConfig() {
 
     {
       const theme = String(ui.theme || "flat-dark").trim().toLowerCase();
-      _setSelectValue("ui_theme", (theme === "flat-light" || theme === "original") ? theme : "flat-dark");
+      _setSelectValue("ui_theme", (theme === "flat-light" || theme === "original" || theme === "auto") ? theme : "flat-dark");
       _setSelectValue("ui_media_card", ui.media_card === "compact" ? "compact" : "full");
       window.CW?.ProfileMediaModal?.setStyle?.(ui.media_card);
     }

@@ -39,7 +39,7 @@ def clean_user_preferences(raw: Any) -> dict[str, Any]:
     time_format = str(src.get("time_format") or "auto")
     return {
         **({"media_card": src["media_card"]} if src.get("media_card") in ("full", "compact") else {}),
-        **({"theme": src["theme"]} if src.get("theme") in ("flat-dark", "flat-light", "original") else {}),
+        **({"theme": src["theme"]} if src.get("theme") in ("flat-dark", "flat-light", "auto", "original") else {}),
         "playing_card": src.get("playing_card") is not False,
         "quick_add": src.get("quick_add") is not False,
         "timezone": clean_timezone(src.get("timezone")),

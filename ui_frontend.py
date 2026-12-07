@@ -973,7 +973,8 @@ __CW_I18N_HEAD__
     const userTheme = document.documentElement.dataset.cwUserTheme || "";
     if (userTheme) localStorage.setItem("cw.ui.theme", userTheme);
     const raw = userTheme || localStorage.getItem("cw.ui.theme") || "flat-dark";
-    const theme = raw === "flat-light" ? "flat-light" : raw === "original" ? "original" : "flat-dark";
+    const pick = raw === "auto" ? (window.matchMedia?.("(prefers-color-scheme: light)").matches ? "flat-light" : "flat-dark") : raw;
+    const theme = pick === "flat-light" ? "flat-light" : pick === "original" ? "original" : "flat-dark";
     if (theme === "original") {
       delete document.documentElement.dataset.cwTheme;
     } else {
@@ -1801,6 +1802,7 @@ __CW_NAV_PROFILE_MENU__
                           <select id="ui_theme" name="ui_theme">
                             <option value="flat-dark">[[t:settings.ui.appearance.flatDark]]</option>
                             <option value="flat-light">[[t:settings.ui.appearance.flatLight]]</option>
+                            <option value="auto">[[t:settings.ui.appearance.auto]]</option>
                             <option value="original">[[t:settings.ui.appearance.original]]</option>
                           </select>
                         </div>
@@ -2736,7 +2738,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
           <div class="cw-set-head"><div><h2>[[t:profile.settings.display.title]]</h2><p>[[t:profile.settings.display.intro]]</p></div></div>
 {settings_interface_controls}          <div class="cw-set-row">
             <label class="cw-set-copy" for="profile-pref-theme"><strong>[[t:settings.ui.appearance.theme]]</strong><small>[[t:profile.settings.display.themeHint]]</small></label>
-            <span class="cw-set-inline"><select id="profile-pref-theme" class="cw-set-input"><option value="">[[t:profile.settings.display.themeDefault]]</option><option value="flat-dark">[[t:settings.ui.appearance.flatDark]]</option><option value="flat-light">[[t:settings.ui.appearance.flatLight]]</option><option value="original">[[t:settings.ui.appearance.original]]</option></select></span>
+            <span class="cw-set-inline"><select id="profile-pref-theme" class="cw-set-input"><option value="">[[t:profile.settings.display.themeDefault]]</option><option value="flat-dark">[[t:settings.ui.appearance.flatDark]]</option><option value="flat-light">[[t:settings.ui.appearance.flatLight]]</option><option value="auto">[[t:settings.ui.appearance.auto]]</option><option value="original">[[t:settings.ui.appearance.original]]</option></select></span>
           </div>
           <div class="cw-set-row">
             <label class="cw-set-copy" for="profile-media-card"><strong>[[t:settings.ui.appearance.mediaDetails]]</strong><small>[[t:profile.settings.display.mediaDetailsHint]]</small></label>
@@ -3221,7 +3223,8 @@ __CW_I18N_HEAD__
     const userTheme = document.documentElement.dataset.cwUserTheme || "";
     if (userTheme) localStorage.setItem("cw.ui.theme", userTheme);
     const raw = userTheme || localStorage.getItem("cw.ui.theme") || "flat-dark";
-    const theme = raw === "flat-light" ? "flat-light" : raw === "original" ? "original" : "flat-dark";
+    const pick = raw === "auto" ? (window.matchMedia?.("(prefers-color-scheme: light)").matches ? "flat-light" : "flat-dark") : raw;
+    const theme = pick === "flat-light" ? "flat-light" : pick === "original" ? "original" : "flat-dark";
     if (theme === "original") delete document.documentElement.dataset.cwTheme;
     else document.documentElement.dataset.cwTheme = theme;
     document.documentElement.classList.toggle("cw-theme-light", theme === "flat-light");

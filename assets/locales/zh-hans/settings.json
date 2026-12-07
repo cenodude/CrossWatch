@@ -161,6 +161,7 @@
         "themeHelpLabel": "主题设置说明",
         "flatDark": "扁平深色",
         "flatLight": "扁平浅色",
+        "auto": "自动（跟随系统）",
         "original": "原始",
         "mediaDetails": "媒体详细信息",
         "mediaCardFull": "完整媒体卡片",

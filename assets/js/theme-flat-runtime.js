@@ -9,14 +9,22 @@
 
   function normalizeTheme(value) {
     const raw = String(value || "").trim().toLowerCase();
-    if (raw === "flat-light" || raw === "original") return raw;
+    if (raw === "flat-light" || raw === "original" || raw === "auto") return raw;
     return "flat-dark";
+  }
+
+  const lightScheme = window.matchMedia?.("(prefers-color-scheme: light)") || null;
+  let choice = "";
+
+  function resolveTheme(value) {
+    if (value !== "auto") return value;
+    return lightScheme?.matches ? "flat-light" : "flat-dark";
   }
 
   function storedTheme() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw === "flat-light" || raw === "flat-dark" || raw === "original") return raw;
+      if (raw === "flat-light" || raw === "flat-dark" || raw === "original" || raw === "auto") return raw;
     } catch {}
     return "";
   }
@@ -44,7 +52,8 @@
   }
 
   function applyTheme(value, opts = {}) {
-    const theme = normalizeTheme(value);
+    choice = normalizeTheme(value);
+    const theme = resolveTheme(choice);
     const root = document.documentElement;
     if (theme === "original") delete root.dataset.cwTheme;
     else root.dataset.cwTheme = theme;
@@ -56,9 +65,9 @@
     setThemeColor(theme);
 
     if (opts.persist) {
-      try { localStorage.setItem(STORAGE_KEY, theme); } catch {}
+      try { localStorage.setItem(STORAGE_KEY, choice); } catch {}
     }
-    return theme;
+    return choice;
   }
 
   function themeFromConfig(cfg) {
@@ -99,6 +108,7 @@
     || (document.documentElement.classList.contains("cw-theme-original") ? "original" : "flat-dark");
   applyTheme(initialTheme);
   syncThemeFromConfig();
+  lightScheme?.addEventListener?.("change", () => { if (choice === "auto") applyTheme("auto"); });
 
   window.CWTheme = Object.assign(window.CWTheme || {}, {
     apply: applyTheme,
