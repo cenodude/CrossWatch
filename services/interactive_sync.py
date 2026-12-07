@@ -318,8 +318,8 @@ def apply(session: Session, cfg: dict[str, Any], selected: set[str], confirm_dry
     execution.valid = lambda: mapping_version(cfg) == session.mapping_version
     execution.config_hash = fingerprint(cfg)
     try:
-        overrides = {"import_pair": session.import_pair, "source": "tracker-import"} if session.import_pair is not None else {"pair_id": session.pair_id}
-        syncAPI._run_pairs_thread_entry("interactive-" + session.id, overrides, interactive=execution)
+        overrides = {"source": "tracker-import"} if session.import_pair is not None else {"pair_id": session.pair_id}
+        syncAPI._run_pairs_thread_entry("interactive-" + session.id, overrides, interactive=execution, import_pair=session.import_pair)
     finally:
         with LOCK:
             if session.reads is not None:

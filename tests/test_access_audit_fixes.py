@@ -155,6 +155,90 @@ def test_run_sync_allows_own_pair_and_pins_server_side_scope(monkeypatch) -> Non
     assert "pair_scope" not in overrides
 
 
+def test_run_sync_drops_internal_keys_from_managed_requests(monkeypatch) -> None:
+    from api import syncAPI as sync_api
+
+    cfg = _pairs_cfg()
+    started: list[dict[str, Any]] = []
+
+    monkeypatch.setattr(sync_api, "_env", lambda: (lambda: cfg, lambda *_: None))
+    monkeypatch.setattr(sync_api, "_is_sync_running", lambda: False)
+
+    class _Thread:
+        def __init__(self, *_a: Any, **kw: Any) -> None:
+            started.append(dict(kw.get("kwargs", {}).get("overrides") or {}))
+
+        def start(self) -> None:
+            pass
+
+    monkeypatch.setattr(sync_api.threading, "Thread", _Thread)
+
+    req = _request("/api/run", method="POST")
+    req.scope["state"]["cw_user"] = _managed_user()
+    foreign = {"id": "mine", "enabled": True, "source": "TRAKT", "source_instance": "default", "target": "PLEX",
+               "target_instance": "default", "mode": "two-way", "features": {"watchlist": {"enable": True, "add": True}}}
+
+    res = sync_api.api_run_sync(payload={"import_pair": foreign, "source": "scheduler", "scheduler_mode": "standard",
+                                         "job_id": "job", "workflow_id": "wf", "profile_id": FOREIGN_PROFILE}, request=req)
+
+    assert res.get("ok") is True
+    assert started == [{"pair_scope_ids": ["mine"]}]
+
+
+def test_run_sync_keeps_cli_source_for_managed_requests(monkeypatch) -> None:
+    from api import syncAPI as sync_api
+
+    cfg = _pairs_cfg()
+    started: list[dict[str, Any]] = []
+
+    monkeypatch.setattr(sync_api, "_env", lambda: (lambda: cfg, lambda *_: None))
+    monkeypatch.setattr(sync_api, "_is_sync_running", lambda: False)
+
+    class _Thread:
+        def __init__(self, *_a: Any, **kw: Any) -> None:
+            started.append(dict(kw.get("kwargs", {}).get("overrides") or {}))
+
+        def start(self) -> None:
+            pass
+
+    monkeypatch.setattr(sync_api.threading, "Thread", _Thread)
+
+    req = _request("/api/run", method="POST")
+    req.scope["state"]["cw_user"] = _managed_user()
+
+    assert sync_api.api_run_sync(payload={"source": "cli", "pair_id": "mine"}, request=req).get("ok") is True
+    assert started == [{"source": "cli", "pair_id": "mine", "pair_scope_ids": ["mine"]}]
+
+
+def test_run_thread_takes_import_pair_only_as_an_argument() -> None:
+    from api import syncAPI as sync_api
+    import inspect
+
+    assert 'overrides.get("import_pair")' not in inspect.getsource(sync_api._run_pairs_thread)
+    assert "import_pair" in inspect.signature(sync_api._run_pairs_thread_entry).parameters
+
+
+@pytest.mark.parametrize(("scope", "allowed"), [(["mine"], True), (["mine", "theirs"], False), (["theirs"], False)])
+def test_cancel_sync_only_for_runs_inside_the_managed_profile(monkeypatch, scope: list[str], allowed: bool) -> None:
+    from api import syncAPI as sync_api
+
+    cfg = _pairs_cfg()
+    cancelled: list[bool] = []
+
+    monkeypatch.setattr(sync_api, "_env", lambda: (lambda: cfg, lambda *_: None))
+    monkeypatch.setattr(sync_api, "_is_sync_running", lambda: True)
+    monkeypatch.setattr(sync_api, "_summary_snapshot", lambda: {"pair_scope_ids": scope})
+    monkeypatch.setattr(sync_api, "_request_run_cancel", lambda: cancelled.append(True) or {})
+
+    req = _request("/api/run/cancel", method="POST")
+    req.scope["state"]["cw_user"] = _managed_user()
+
+    res = sync_api.api_cancel_sync(request=req)
+
+    assert cancelled == ([True] if allowed else [])
+    assert (getattr(res, "status_code", 200) == 403) is not allowed
+
+
 def test_run_pairs_thread_passes_pair_scope_without_narrowing_config() -> None:
     from api import syncAPI as sync_api
     import inspect
