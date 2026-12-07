@@ -39,7 +39,7 @@ const ABOUT_CSS = `
 .about-head{display:flex;align-items:center;padding:18px 70px 18px 24px}
 .about-actions{display:flex;align-items:center;justify-content:flex-start;gap:8px;flex-wrap:wrap}
 .chip,.about-link{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:34px;padding:7px 12px;border:1px solid var(--border);border-radius:10px;background:var(--panel);color:var(--text);text-decoration:none;white-space:nowrap;font-size:12px;line-height:1.2;font-weight:700}
-.chip{border-radius:999px}
+.chip{border-radius:8px}
 .chip .material-symbols-rounded,.about-link .material-symbols-rounded{font-size:17px}
 .chip.accent{border-color:rgba(124,92,255,.35);background:var(--cw-about-accent-bg,#2a2640);color:var(--cw-about-accent-fg,#d0c4ff)}
 .chip.subtle{color:var(--muted)}

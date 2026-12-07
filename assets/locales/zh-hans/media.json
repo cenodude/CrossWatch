@@ -273,7 +273,7 @@
         "summary": "将添加：{{add}} · 已清理 ID：{{cleaned}} · 可能重复：{{duplicates}}",
         "search": "搜索标题",
         "tickAll": "全选",
-        "untickAll": "全不选",
+        "untickAll": "清除选取",
         "episodes_one": "{{count}} 集",
         "episodes_other": "{{count}} 集",
         "needLook_one": "{{count}} 项需要查看",
@@ -300,6 +300,7 @@
         "duplicatesLeftOut_one": "已略过 {{count}} 个可能重复的项目",
         "duplicatesLeftOut_other": "已略过 {{count}} 个可能重复的项目",
         "checkFailed": "无法检查这些账户。请使用“重新检查”。",
+        "issueHas": "{{name}} 已有此项",
         "unconfirmed_one": "{{count}} 项未确认。重新检查会保持未勾选，避免重复添加观看记录。",
         "unconfirmed_other": "{{count}} 项未确认。重新检查会保持未勾选，避免重复添加观看记录。",
         "checkAgain": "重新检查"
@@ -2929,7 +2930,19 @@
       "importFailed": "无法导入映射、屏蔽和集数组。",
       "selectScope": "请为此屏蔽选择来源、实例和功能。",
       "deleted": "映射已删除。未来的同步会使用剩余的规则。",
-      "blocksHint": "屏蔽会将项目排除在未来的同步之外。新的屏蔽会套用到使用所选服务实例的所有配对。属于修正的屏蔽会随该映射一起管理。"
+      "blocksHint": "屏蔽会将项目排除在未来的同步之外。新的屏蔽会套用到使用所选服务实例的所有配对。属于修正的屏蔽会随该映射一起管理。",
+      "selectPage": "选择本页全部",
+      "selectRow": "选择 {{name}}",
+      "picked": "已选择 {{count}} 项",
+      "pickAll": "选择全部 {{count}} 个匹配项",
+      "clearPicks": "清除选取",
+      "deleteSelected": "删除所选",
+      "unblockSelected": "解除屏蔽所选",
+      "deleteManyConfirm": "要删除 {{count}} 个已保存的映射吗？原始条目的自动屏蔽也会被移除。",
+      "unblockManyConfirm": "要解除屏蔽 {{count}} 个条目吗？它们可以再次参与以后的同步。",
+      "deletedMany": "已删除 {{count}} 个映射。以后的同步将使用其余规则。",
+      "unblockedMany": "已解除屏蔽 {{count}} 个条目。",
+      "bulkSkipped": "已跳过 {{count}} 项，因为它们已更改或属于某个映射。"
     },
     "raw": {
       "tracker": "追踪器状态",

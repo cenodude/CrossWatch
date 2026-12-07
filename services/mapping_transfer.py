@@ -171,33 +171,57 @@ def rule_node(policy, rule):
     return feature_node(scoped, rule.provider, rule.instance, rule.feature)
 
 
+def remove_rule(policy, rule: RuleIdentity) -> None:
+    node = rule_node(policy, rule)
+    blocks = node.get("blocks") or []
+    if rule.entry_type == "block":
+        if rule.key.lower() in correction_block_keys(node):
+            if not (deliberate_record(node, rule.key) or {}).pop("blocked", False):
+                raise HTTPException(409, "This block belongs to a correction. Delete that mapping instead.")
+            return
+        if not any(key.lower() == rule.key.lower() for key in blocks):
+            raise HTTPException(404, "Block no longer exists")
+        node["blocks"] = [key for key in blocks if key.lower() != rule.key.lower()]
+        return
+    items = (node.get("adds") or {}).get("items") or {}
+    if rule.key not in items:
+        raise HTTPException(404, "Mapping no longer exists")
+    automatic = correction_block_keys(node)
+    del items[rule.key]
+    (node.get("mappings") or {}).pop(rule.key, None)
+    removed = automatic - correction_block_keys(node)
+    node["blocks"] = [key for key in blocks if key.lower() not in removed]
+
+
 def delete_rule(request, rule: RuleIdentity):
     from api import editorAPI as api
     authorize_rules(request, [rule])
+    manual_policy.update_policy(api._STATE_BASE, lambda policy: remove_rule(policy, rule))
+    return {"ok": True}
+
+
+class RuleBatch(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    rules: list[RuleIdentity] = Field(min_length=1, max_length=MAX_RECORDS)
+
+
+def delete_rules(request, payload: RuleBatch):
+    from api import editorAPI as api
+    scopes = {(rule.provider, rule.instance, rule.pair_id, rule.feature): rule for rule in payload.rules}
+    authorize_rules(request, list(scopes.values()))
+    result = {"deleted": 0, "skipped": 0}
 
     def apply(policy):
-        node = rule_node(policy, rule)
-        blocks = node.get("blocks") or []
-        if rule.entry_type == "block":
-            if rule.key.lower() in correction_block_keys(node):
-                if not (deliberate_record(node, rule.key) or {}).pop("blocked", False):
-                    raise HTTPException(409, "This block belongs to a correction. Delete that mapping instead.")
-                return
-            if not any(key.lower() == rule.key.lower() for key in blocks):
-                raise HTTPException(404, "Block no longer exists")
-            node["blocks"] = [key for key in blocks if key.lower() != rule.key.lower()]
-            return
-        items = (node.get("adds") or {}).get("items") or {}
-        if rule.key not in items:
-            raise HTTPException(404, "Mapping no longer exists")
-        automatic = correction_block_keys(node)
-        del items[rule.key]
-        (node.get("mappings") or {}).pop(rule.key, None)
-        removed = automatic - correction_block_keys(node)
-        node["blocks"] = [key for key in blocks if key.lower() not in removed]
+        result.update(deleted=0, skipped=0)
+        for rule in payload.rules:
+            try:
+                remove_rule(policy, rule)
+                result["deleted"] += 1
+            except HTTPException:
+                result["skipped"] += 1
 
     manual_policy.update_policy(api._STATE_BASE, apply)
-    return {"ok": True}
+    return {"ok": True, **result}
 
 
 def export_rules(request, *, provider="", instance="", feature="", pair_id="", user_profile=""):

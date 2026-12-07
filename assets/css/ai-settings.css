@@ -108,7 +108,7 @@ html:not([data-cw-assistant="on"]) [data-ai-analyze] {
   overflow: hidden;
   padding: 5px 11px;
   border: 1px solid var(--cw-ai-border);
-  border-radius: 999px;
+  border-radius: 8px;
   color: var(--cw-ai-muted);
   font-size: 12px;
   font-weight: 700;
@@ -234,7 +234,7 @@ html:not([data-cw-assistant="on"]) [data-ai-analyze] {
   margin: 0;
   padding: 0 12px;
   border: 1px solid var(--cw-ai-border);
-  border-radius: 999px;
+  border-radius: 8px;
   background: transparent;
   color: var(--cw-ai-muted);
   font: inherit;

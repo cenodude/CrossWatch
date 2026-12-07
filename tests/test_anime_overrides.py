@@ -461,3 +461,12 @@ def test_top_rule_wins_among_rules_for_the_same_target(overgeared: dict[str, Any
     ov.upsert_override(_overgeared_rule("anilist", "999"))
 
     assert anilist_target(overgeared, _episode({"tmdb": "324502"}, 1, 3)) == (212888, 3)
+
+
+def test_delete_many_removes_only_the_selected_rules(config_base: Path) -> None:
+    a = ov.upsert_override(_rule(match_id="1"))
+    b = ov.upsert_override(_rule(match_id="2"))
+    ov.upsert_override(_rule(match_id="3"))
+    assert ov.delete_overrides([a["id"], b["id"], "nope"]) == 2
+    assert [r["match_id"] for r in ov.load_overrides()] == ["3"]
+    assert ov.delete_overrides([]) == 0

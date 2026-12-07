@@ -273,7 +273,7 @@
         "summary": "Hinzufügen: {{add}} · IDs bereinigt: {{cleaned}} · Mögliche Duplikate: {{duplicates}}",
         "search": "Titel suchen",
         "tickAll": "Alle auswählen",
-        "untickAll": "Alle abwählen",
+        "untickAll": "Auswahl aufheben",
         "episodes_one": "{{count}} Episode",
         "episodes_other": "{{count}} Episoden",
         "needLook_one": "{{count}} zu prüfen",
@@ -300,6 +300,7 @@
         "duplicatesLeftOut_one": "{{count}} mögliches Duplikat ausgelassen",
         "duplicatesLeftOut_other": "{{count}} mögliche Duplikate ausgelassen",
         "checkFailed": "Die Konten konnten nicht geprüft werden. Nutze Erneut prüfen.",
+        "issueHas": "{{name}} hat das bereits",
         "unconfirmed_one": "{{count}} nicht bestätigt. Erneut prüfen lässt es abgewählt, damit keine Wiedergabe doppelt hinzugefügt wird.",
         "unconfirmed_other": "{{count}} nicht bestätigt. Erneut prüfen lässt sie abgewählt, damit keine Wiedergabe doppelt hinzugefügt wird.",
         "checkAgain": "Erneut prüfen"
@@ -2929,7 +2930,19 @@
       "importFailed": "Zuordnungen, Sperren und Episodengruppen konnten nicht importiert werden.",
       "selectScope": "Wähle Quelle, Instanz und Funktion für diese Sperre.",
       "deleted": "Zuordnung gelöscht. Künftige Abgleiche nutzen die übrigen Regeln.",
-      "blocksHint": "Sperren schließen Elemente von künftigen Abgleichen aus. Neue Sperren gelten für alle Paare mit der gewählten Anbieter-Instanz. Sperren, die zu einer Korrektur gehören, werden mit dieser Zuordnung verwaltet."
+      "blocksHint": "Sperren schließen Elemente von künftigen Abgleichen aus. Neue Sperren gelten für alle Paare mit der gewählten Anbieter-Instanz. Sperren, die zu einer Korrektur gehören, werden mit dieser Zuordnung verwaltet.",
+      "selectPage": "Alle auf dieser Seite auswählen",
+      "selectRow": "{{name}} auswählen",
+      "picked": "{{count}} ausgewählt",
+      "pickAll": "Alle {{count}} Treffer auswählen",
+      "clearPicks": "Auswahl aufheben",
+      "deleteSelected": "Auswahl löschen",
+      "unblockSelected": "Auswahl freigeben",
+      "deleteManyConfirm": "{{count}} gespeicherte Zuordnungen löschen? Die automatischen Sperren der Originaleinträge werden ebenfalls entfernt.",
+      "unblockManyConfirm": "{{count}} Einträge freigeben? Sie können wieder an künftigen Syncs teilnehmen.",
+      "deletedMany": "{{count}} Zuordnungen gelöscht. Künftige Syncs verwenden die übrigen Regeln.",
+      "unblockedMany": "{{count}} Einträge freigegeben.",
+      "bulkSkipped": "{{count}} übersprungen, weil sie sich geändert haben oder zu einer Zuordnung gehören."
     },
     "raw": {
       "tracker": "Tracker-Zustand",

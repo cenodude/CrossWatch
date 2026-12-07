@@ -21,6 +21,7 @@ from cw_platform.anime_mapping.overrides import (
     TARGET_NAMESPACES,
     OverrideError,
     delete_override,
+    delete_overrides,
     export_payload,
     import_overrides,
     load_overrides,
@@ -474,3 +475,22 @@ def api_anime_mapping_overrides_delete(rule_id: str = PathParam(...)) -> JSONRes
         return JSONResponse({"ok": False, "error": "not_found", "message": "That rule no longer exists."}, status_code=404)
     log("override_deleted", level="debug", module="ANIME_MAPPING", extra={"rule": rule_id})
     return JSONResponse({"ok": True, "overrides": load_overrides(), "stats": override_stats()})
+
+
+@router.post("/overrides/delete")
+def api_anime_mapping_overrides_delete_many(payload: dict[str, Any] | None = Body(default=None)) -> JSONResponse:
+    ids = (payload or {}).get("ids")
+    if not isinstance(ids, list) or not ids or len(ids) > 10000:
+        return JSONResponse({"ok": False, "error": "invalid", "message": "Select one or more rules."}, status_code=400)
+    try:
+        removed = delete_overrides(ids)
+    except Exception as e:
+        log(
+            "overrides_delete_failed",
+            level="error",
+            module="ANIME_MAPPING",
+            extra={"error_type": e.__class__.__name__, "error": str(e)},
+        )
+        return JSONResponse({"ok": False, "error": e.__class__.__name__, "message": _client_error_message("override delete")}, status_code=500)
+    log("overrides_deleted", level="debug", module="ANIME_MAPPING", extra={"count": removed})
+    return JSONResponse({"ok": True, "removed": removed, "overrides": load_overrides(), "stats": override_stats()})

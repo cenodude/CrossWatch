@@ -161,3 +161,17 @@ def test_blocks_list_respects_pair_and_profile_access(editor_client, monkeypatch
     monkeypatch.setattr(api, "user_can_access_instance", lambda *args: False)
     data = client.get("/api/editor/mappings?entry_type=block").json()
     assert data["total"] == 0 and data["sources"] == []
+
+
+def test_select_all_matching_returns_every_rule_and_deletes_them_in_one_save(editor_client):
+    client, api, cfg = editor_client
+    keys = [f"imdb:tt000000{n}" for n in range(1, 4)]
+    for key in keys:
+        assert client.post("/api/editor/mapping-block", json=rule(key, pair_id="")).status_code == 200
+    params = dict(entry_type="block", provider="SRC", instance="default", feature="watchlist", limit=1)
+    picked = client.get("/api/editor/mappings", params={**params, "rules_only": "true"}).json()
+    assert picked["total"] == 3 and sorted(row["key"] for row in picked["rules"]) == keys
+    gone = {**picked["rules"][0], "key": "imdb:tt0000009"}
+    result = client.post("/api/editor/mappings/delete-many", json={"rules": [*picked["rules"], gone]}).json()
+    assert (result["deleted"], result["skipped"]) == (3, 1)
+    assert client.get("/api/editor/mappings", params=params).json()["total"] == 0

@@ -182,10 +182,10 @@ html[data-cw-theme] .cw-mw.cw-mw-compact .cw-mw-media-toggle .cw-mw-chip.active 
 .cw-mw-eps-note { display:flex; align-items:center; gap:8px; padding:10px 12px; border-radius:12px; background:color-mix(in srgb,var(--mw-accent) 10%,transparent); color:var(--mw-text); font-size:13px; line-height:1.4; }
 .cw-mw-eps-note .material-symbols-rounded { color:var(--mw-accent); font-size:18px; }
 .cw-mw-seasons { display:flex; gap:8px; overflow-x:auto; padding-bottom:2px; scrollbar-width:thin; }
-.cw-mw-season { display:inline-flex; flex:0 0 auto; align-items:center; gap:8px; height:34px; padding:0 6px 0 12px; border:1px solid var(--mw-border); border-radius:999px; background:transparent; color:var(--mw-muted); font:inherit; font-size:13px; font-weight:500; cursor:pointer; }
+.cw-mw-season { display:inline-flex; flex:0 0 auto; align-items:center; gap:8px; height:34px; padding:0 6px 0 12px; border:1px solid var(--mw-border); border-radius:8px; background:transparent; color:var(--mw-muted); font:inherit; font-size:13px; font-weight:500; cursor:pointer; }
 .cw-mw-season:hover { color:var(--mw-text); }
 .cw-mw-season.active { border-color:color-mix(in srgb,var(--mw-accent) 55%,var(--mw-border)); background:color-mix(in srgb,var(--mw-accent) 14%,transparent); color:var(--mw-text); }
-.cw-mw-season em { min-width:24px; padding:2px 8px; border-radius:999px; background:color-mix(in srgb,var(--mw-text) 8%,transparent); font-size:11px; font-style:normal; font-weight:700; text-align:center; }
+.cw-mw-season em { min-width:24px; padding:2px 8px; border-radius:6px; background:color-mix(in srgb,var(--mw-text) 8%,transparent); font-size:11px; font-style:normal; font-weight:700; text-align:center; }
 .cw-mw-season.has-picks em { background:var(--mw-accent); color:#fff; }
 .cw-mw-eps-season-head { display:flex; align-items:center; gap:10px; }
 .cw-mw-eps-season-head b { color:var(--mw-text); font-size:14px; font-weight:600; }
@@ -208,7 +208,7 @@ html[data-cw-theme] .cw-mw.cw-mw-compact .cw-mw-media-toggle .cw-mw-chip.active 
 .cw-mw-eps-extra label { display:inline-flex; align-items:center; gap:6px; }
 .cw-mw-eps-extra input { width:64px; height:34px; padding:0 10px; border:1px solid var(--mw-border); border-radius:10px; background:var(--mw-card); color:var(--mw-text); font:inherit; font-size:13px; }
 .cw-mw-eps-tags { display:flex; flex-wrap:wrap; gap:6px; }
-.cw-mw-eps-tag { display:inline-flex; align-items:center; gap:4px; height:28px; padding:0 6px 0 10px; border:1px solid var(--mw-border); border-radius:999px; background:transparent; color:var(--mw-text); font:inherit; font-size:12px; font-weight:500; cursor:pointer; }
+.cw-mw-eps-tag { display:inline-flex; align-items:center; gap:4px; height:28px; padding:0 6px 0 10px; border:1px solid var(--mw-border); border-radius:6px; background:transparent; color:var(--mw-text); font:inherit; font-size:12px; font-weight:500; cursor:pointer; }
 .cw-mw-eps-tag .material-symbols-rounded { color:var(--mw-muted); font-size:16px; }
 .cw-mw-eps-state { padding:18px; border:1px dashed var(--mw-border); border-radius:12px; color:var(--mw-muted); font-size:13px; text-align:center; }
 .cw-mw-ep-chips { display:inline-flex; align-items:center; gap:4px; margin-right:10px; }
@@ -282,7 +282,7 @@ html[data-cw-theme] .cw-mw.cw-mw-compact .cw-mw-media-toggle .cw-mw-chip.active 
 .cw-mw-pick .cw-mw-poster img { width:100%; height:100%; object-fit:cover; }
 .cw-mw-pick::after { content:""; position:absolute; inset:auto 0 0; height:58%; background:linear-gradient(180deg,transparent,rgba(0,0,0,.82)); pointer-events:none; }
 .cw-mw-pick-title { position:absolute; inset:auto 8px 8px; z-index:1; display:-webkit-box; overflow:hidden; font-size:12px; font-weight:600; line-height:1.25; text-shadow:0 1px 2px rgba(0,0,0,.6); -webkit-line-clamp:2; line-clamp:2; -webkit-box-orient:vertical; }
-.cw-mw-pick-year { position:absolute; top:6px; left:6px; z-index:1; padding:1px 7px; border-radius:999px; background:rgba(0,0,0,.62); color:#fff; font-size:11px; font-weight:600; }
+.cw-mw-pick-year { position:absolute; top:6px; left:6px; z-index:1; padding:1px 7px; border-radius:6px; background:rgba(0,0,0,.62); color:#fff; font-size:11px; font-weight:600; }
 .cw-mw-pick:hover,.cw-mw-pick:focus-visible { border-color:var(--mw-accent); transform:translateY(-2px); }
 .cw-mw-picks-state { padding:24px 0; color:var(--mw-muted); font-size:13px; text-align:center; }
 @media (pointer:coarse) { .cw-mw-picks-nav { display:none; } }

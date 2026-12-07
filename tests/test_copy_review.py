@@ -62,7 +62,7 @@ def test_one_episode_known_by_different_show_id_types_keeps_its_ids() -> None:
 def test_a_split_show_with_a_non_latin_title_is_a_possible_duplicate() -> None:
     held = {"tmdb:2#s03e01": episode(3, 1, show={"tmdb": "2"}, title="進撃の巨人 Season 3", series=True)}
     items = [episode(1, 1, show={"tmdb": "1"}, title="進撃の巨人")]
-    assert possible_duplicates(items, [0], held) == {0: {"title": "進撃の巨人 Season 3", "season": 3, "episode": 1}}
+    assert possible_duplicates(items, [0], held) == {0: {"title": "進撃の巨人 Season 3", "season": 3, "episode": 1, "show_ids": {"tmdb": "2"}}}
 
 
 def test_the_same_watch_under_a_split_show_is_a_possible_duplicate() -> None:
@@ -73,7 +73,8 @@ def test_the_same_watch_under_a_split_show_is_a_possible_duplicate() -> None:
     }
     items = [episode(3, 3, {"tvdb": "11309536"}), episode(2, 9, when="2024-09-19T08:00:00Z"), episode(3, 1), episode(3, 3, when="2025-10-04T08:00:00Z")]
     found = possible_duplicates(items, range(len(items)), held)
-    assert found == {0: {"title": "Monster: The Ed Gein Story", "season": 1, "episode": 3}}
+    assert {index: (row["title"], row["season"], row["episode"]) for index, row in found.items()} == {0: ("Monster: The Ed Gein Story", 1, 3)}
+    assert found[0]["show_ids"] == ED_GEIN
 
 
 def test_the_same_watch_under_a_same_named_split_show_is_a_possible_duplicate() -> None:
@@ -82,7 +83,7 @@ def test_the_same_watch_under_a_same_named_split_show_is_a_possible_duplicate() 
         "tvdb:9#s01e05": episode(1, 5, show={"tvdb": "9"}, title="Frieren", series=True),
     }
     items = [episode(2, 5, show={"tmdb": "2"}, title="Frieren"), episode(2, 5, show={"tmdb": "1"}, title="Frieren")]
-    assert possible_duplicates(items, range(len(items)), held) == {0: {"title": "Frieren", "season": 1, "episode": 5}}
+    assert {index: (row["title"], row["season"], row["episode"]) for index, row in possible_duplicates(items, range(len(items)), held).items()} == {0: ("Frieren", 1, 5)}
 
 
 def test_review_reports_cleaned_ids_and_duplicates_only_for_missing_rows(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -99,7 +100,7 @@ def test_review_reports_cleaned_ids_and_duplicates_only_for_missing_rows(monkeyp
     assert result["results"] == [{
         "provider": "CROSSWATCH", "instance": "default", "ok": True, "missing": [1, 2], "present": 1,
         "cleaned": {"1": ["tmdb"]},
-        "duplicates": {"2": {"title": "Monster: The Ed Gein Story", "season": 1, "episode": 3}},
+        "duplicates": {"2": {"title": "Monster: The Ed Gein Story", "season": 1, "episode": 3, "show_ids": ED_GEIN}},
         "invalid": [3],
     }]
 

@@ -28,7 +28,7 @@
 .cw-idm .cw-idm-select{flex:1 1 auto;width:100%;min-width:0;height:36px;padding:0 10px;border-radius:10px;border:1px solid var(--idm-line-strong);background:var(--cw-theme-input);color:var(--cw-theme-text);font:inherit;font-size:14px}
 .cw-idm .cw-idm-select:focus-visible{outline:2px solid var(--cw-theme-accent);outline-offset:1px}
 .cw-idm-status{display:flex;justify-content:flex-end;min-width:0}
-.cw-idm-chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:4px 9px;border-radius:999px;border:1px solid var(--idm-line);background:transparent;color:var(--cw-theme-muted);font:inherit;font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cw-idm-chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:4px 9px;border-radius:8px;border:1px solid var(--idm-line);background:transparent;color:var(--cw-theme-muted);font:inherit;font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cw-idm-chip .material-symbols-rounded{font-size:15px}
 .cw-idm-chip.is-on{color:var(--cw-theme-good);border-color:color-mix(in srgb,var(--cw-theme-good) 40%,transparent);background:color-mix(in srgb,var(--cw-theme-good) 10%,transparent)}
 .cw-idm-chip.is-suggest{cursor:pointer;color:var(--cw-theme-accent);border-color:color-mix(in srgb,var(--cw-theme-accent) 45%,transparent);background:color-mix(in srgb,var(--cw-theme-accent) 10%,transparent)}

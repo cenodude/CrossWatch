@@ -136,6 +136,7 @@ def possible_duplicates(items: Sequence[Mapping[str, Any]], indices: Iterable[in
         for row, title in held.get((when, coord[1], name.split(" ", 1)[0]), ()):
             if _split_of(item, name, row, title):
                 other = _coord(row) or (0, 0)
-                out[index] = {"title": _series(row, fallback=False), "season": other[0], "episode": other[1]}
+                out[index] = {"title": _series(row, fallback=False), "season": other[0], "episode": other[1],
+                              **{field: dict(row[field]) for field in ("ids", "show_ids") if isinstance(row.get(field), Mapping)}}
                 break
     return out

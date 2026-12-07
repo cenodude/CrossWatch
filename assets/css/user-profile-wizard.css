@@ -66,7 +66,7 @@ html.cw-upw-lock{overflow:hidden}
 .cw-upw-overlay .cw-upw-input.is-xl{height:44px;font-size:16px;font-weight:500}
 .cw-upw-ideas{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .cw-upw-ideas>span{margin-right:2px;color:var(--upw-muted);font-size:12px}
-.cw-upw-chip{min-height:28px;margin:0;padding:0 11px;border:1px solid var(--upw-border-strong);border-radius:999px;background:var(--upw-control);color:var(--upw-text);font:inherit;font-size:12px;font-weight:500;cursor:pointer}
+.cw-upw-chip{min-height:28px;margin:0;padding:0 11px;border:1px solid var(--upw-border-strong);border-radius:8px;background:var(--upw-control);color:var(--upw-text);font:inherit;font-size:12px;font-weight:500;cursor:pointer}
 .cw-upw-chip:hover{background:var(--upw-hover)}
 .cw-upw-explain{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .cw-upw-explain>div{display:grid;gap:4px;align-content:start;padding:14px;border:1px solid var(--upw-border);border-radius:var(--upw-radius);background:var(--upw-raised)}
@@ -84,7 +84,7 @@ html.cw-upw-lock{overflow:hidden}
 .cw-upw-logo{display:inline-grid;place-items:center;flex:0 0 auto;width:28px;height:28px;overflow:hidden;border:1px solid var(--upw-border);border-radius:8px;background:var(--upw-input)}
 .cw-upw-logo img{display:block;max-width:20px;max-height:20px;object-fit:contain}
 .cw-upw-logo.is-text{color:var(--upw-text);font-size:11px;font-weight:600}
-.cw-upw-badge{flex:0 0 auto;padding:2px 8px;border:1px solid var(--upw-border);border-radius:999px;color:var(--upw-muted);font-size:11px;font-weight:500;white-space:nowrap}
+.cw-upw-badge{flex:0 0 auto;padding:2px 8px;border:1px solid var(--upw-border);border-radius:6px;color:var(--upw-muted);font-size:11px;font-weight:500;white-space:nowrap}
 .cw-upw-badge.is-on{border-color:var(--upw-selected-border);color:var(--upw-text)}
 .cw-upw-tiles{display:grid;gap:6px}
 .cw-upw-overlay .cw-upw-check{position:absolute!important;top:0!important;left:0!important;width:1px!important;height:1px!important;min-width:0!important;min-height:0!important;margin:0!important;padding:0!important;overflow:hidden!important;border:0!important;background:none!important;box-shadow:none!important;opacity:0!important;clip-path:inset(50%)!important;-webkit-appearance:none!important;appearance:none!important;pointer-events:none}
@@ -100,7 +100,7 @@ html.cw-upw-lock{overflow:hidden}
 .cw-upw-tick{display:grid;place-items:center;width:22px;height:22px;border:1px solid var(--upw-border-strong);border-radius:50%;color:transparent}
 .cw-upw-tick .material-symbols-rounded{font-size:15px}
 .cw-upw-tile.is-selected .cw-upw-tick{border-color:var(--upw-accent);background:var(--upw-accent);color:#fff}
-.cw-upw-tag{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-height:22px;padding:0 8px;overflow:hidden;border:1px solid var(--upw-border);border-radius:999px;color:var(--upw-muted);font-size:11px;font-weight:500;text-overflow:ellipsis;white-space:nowrap}
+.cw-upw-tag{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-height:22px;padding:0 8px;overflow:hidden;border:1px solid var(--upw-border);border-radius:6px;color:var(--upw-muted);font-size:11px;font-weight:500;text-overflow:ellipsis;white-space:nowrap}
 .cw-upw-tag .material-symbols-rounded{font-size:14px}
 .cw-upw-tag.is-good{border-color:color-mix(in srgb,var(--upw-good) 40%,transparent);background:var(--upw-good-tint);color:var(--upw-good)}
 .cw-upw-tag.is-lock{color:var(--upw-text)}

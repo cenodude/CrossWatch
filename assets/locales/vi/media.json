@@ -273,7 +273,7 @@
         "summary": "Sẽ thêm: {{add}} · ID đã làm sạch: {{cleaned}} · Có thể trùng: {{duplicates}}",
         "search": "Tìm tiêu đề",
         "tickAll": "Chọn tất cả",
-        "untickAll": "Bỏ chọn tất cả",
+        "untickAll": "Bỏ chọn",
         "episodes_one": "{{count}} tập",
         "episodes_other": "{{count}} tập",
         "needLook_one": "{{count}} cần xem lại",
@@ -300,6 +300,7 @@
         "duplicatesLeftOut_one": "Đã bỏ qua {{count}} mục có thể trùng",
         "duplicatesLeftOut_other": "Đã bỏ qua {{count}} mục có thể trùng",
         "checkFailed": "Không thể kiểm tra các tài khoản. Hãy dùng Kiểm tra lại.",
+        "issueHas": "{{name}} đã có mục này",
         "unconfirmed_one": "{{count}} mục chưa được xác nhận. Kiểm tra lại sẽ để trống mục này để không thêm lượt xem hai lần.",
         "unconfirmed_other": "{{count}} mục chưa được xác nhận. Kiểm tra lại sẽ để trống các mục này để không thêm lượt xem hai lần.",
         "checkAgain": "Kiểm tra lại"
@@ -2929,7 +2930,19 @@
       "importFailed": "Không thể nhập ánh xạ, chặn và nhóm tập.",
       "selectScope": "Chọn nguồn, kết nối và tính năng cho lệnh chặn này.",
       "deleted": "Đã xóa ánh xạ. Các lần đồng bộ sau sẽ dùng các quy tắc còn lại.",
-      "blocksHint": "Lệnh chặn loại trừ mục khỏi các lần đồng bộ sau. Lệnh chặn mới áp dụng cho mọi cặp dùng kết nối dịch vụ đã chọn. Các lệnh chặn thuộc về một bản sửa được quản lý cùng ánh xạ đó."
+      "blocksHint": "Lệnh chặn loại trừ mục khỏi các lần đồng bộ sau. Lệnh chặn mới áp dụng cho mọi cặp dùng kết nối dịch vụ đã chọn. Các lệnh chặn thuộc về một bản sửa được quản lý cùng ánh xạ đó.",
+      "selectPage": "Chọn tất cả trên trang này",
+      "selectRow": "Chọn {{name}}",
+      "picked": "Đã chọn {{count}}",
+      "pickAll": "Chọn tất cả {{count}} mục khớp",
+      "clearPicks": "Bỏ chọn",
+      "deleteSelected": "Xóa mục đã chọn",
+      "unblockSelected": "Bỏ chặn mục đã chọn",
+      "deleteManyConfirm": "Xóa {{count}} ánh xạ đã lưu? Các chặn tự động của mục gốc cũng sẽ bị xóa.",
+      "unblockManyConfirm": "Bỏ chặn {{count}} mục? Chúng có thể tham gia các lần đồng bộ sau.",
+      "deletedMany": "Đã xóa {{count}} ánh xạ. Các lần đồng bộ sau sẽ dùng các quy tắc còn lại.",
+      "unblockedMany": "Đã bỏ chặn {{count}} mục.",
+      "bulkSkipped": "Bỏ qua {{count}} mục vì đã thay đổi hoặc thuộc về một ánh xạ."
     },
     "raw": {
       "tracker": "Trạng thái Trình theo dõi",

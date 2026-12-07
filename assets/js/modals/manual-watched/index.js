@@ -1159,11 +1159,24 @@ export default {
         return `<div class="cw-mw-sum"><span class="cw-mw-acc-logo">${logoHtml(row.provider)}</span><div class="cw-mw-sum-text"><b>${esc(rxName(row))}</b><ul>${lines.map((line) => `<li class="${line.cls}"><span class="material-symbols-rounded" aria-hidden="true">${line.icon}</span>${esc(line.text)}</li>`).join("")}</ul></div></div>`;
       }).join("")}</div>`;
     };
+    const rxIssueTitle = (issue) => {
+      const base = issue.series_title || issue.show_title || issue.title || T("editor.table.untitled");
+      if (issue.season != null && issue.episode != null) return `${base} ${epCode(issue.season, issue.episode)}`;
+      return issue.year ? `${base} (${issue.year})` : base;
+    };
+    const rxIssueText = (issue, name) => {
+      const reason = String(issue.reason || "").toLowerCase();
+      if (issue.status === "skipped") return T("library.quickAdd.review.issueHas", {name});
+      if (issue.status === "excluded") return T(reason === "unknown_watch_date_unsupported" ? "library.actions.err.unknownDate" : reason === "unknown_rewatch_unsupported" ? "library.actions.err.unknownRewatch" : "library.actions.err.notUpdated", {name});
+      return T(reason.includes("not_found") ? "library.actions.err.notFound" : "library.actions.err.noMatch", {name});
+    };
     const rxResult = (data) => {
       const removing = state.rx.op === "remove";
       const verb = T(removing ? "editor.sendModal.removed" : "editor.sendModal.sent");
       const rows = (Array.isArray(data?.results) ? data.results : []).map((row) => {
         const result = row?.result || {};
+        const issues = Array.isArray(row?.issues) ? row.issues : [];
+        const named = (...kinds) => issues.filter((issue) => kinds.includes(issue.status)).length;
         const lines = [
           ...(["live_check_failed", "provider_not_allowed"].includes(row?.error) ? [] : [{ ok: true, text: `${Number(result.confirmed || result.count || 0)} ${verb}` }]),
           ...(Number(result.already_present || 0) ? [{ ok: true, text: T("editor.sendModal.alreadyThere", {n: Number(result.already_present)}) }] : []),
@@ -1172,12 +1185,13 @@ export default {
           ...(Number(row?.not_sent || 0) ? [{ ok: false, text: T("library.quickAdd.review.notSent", {count: Number(row.not_sent)}) }] : []),
           ...(Number(row?.unconfirmed || 0) ? [{ ok: false, text: rxCopy() && rxKind() === "history" ? T("library.quickAdd.review.unconfirmed", {count: Number(row.unconfirmed)}) : T("editor.sendModal.copyUnconfirmed", {n: Number(row.unconfirmed)}) }] : []),
           ...(Number(row?.unsent || 0) ? [{ ok: false, text: T("editor.sendModal.copyStopped", {n: Number(row.unsent)}) }] : []),
-          ...(Number(result.skipped || 0) ? [{ ok: false, text: T("editor.sendModal.nSkipped", {n: Number(result.skipped)}) }] : []),
-          ...(Number(result.unresolved || 0) ? [{ ok: false, text: T("editor.sendModal.nUnresolved", {n: Number(result.unresolved)}) }] : []),
+          ...(Number(result.skipped || 0) > named("skipped", "excluded") ? [{ ok: false, text: T("editor.sendModal.nSkipped", {n: Number(result.skipped)}) }] : []),
+          ...(Number(result.unresolved || 0) > named("unresolved") ? [{ ok: false, text: T("editor.sendModal.nUnresolved", {n: Number(result.unresolved)}) }] : []),
           ...(Number(result.errors || 0) ? [{ ok: false, text: T("editor.sendModal.nErrors", {n: Number(result.errors)}) }] : []),
           ...(removing && Number(result.still_watched || 0) ? [{ ok: false, text: T("editor.sendModal.stillWatched", {n: Number(result.still_watched)}) }] : []),
           ...(row?.error === "unsupported_rating" ? [{ ok: false, text: T("editor.sendModal.unsupportedScores") }] : row?.error === "live_check_failed" ? [{ ok: false, text: T("editor.sendModal.liveCheckFailed") }] : row?.error === "provider_not_allowed" ? [{ ok: false, text: T("editor.sendModal.accountNotAllowed") }] : row?.error ? [{ ok: false, text: String(row.error) }] : []),
           ...(row.rejected || []).map((item) => ({ ok: false, text: `${item.title || T("editor.table.untitled")}: ${T("editor.sendModal.ratingUnsupported", {rating: String(item.rating)})}` })),
+          ...issues.map((issue) => ({ ok: false, text: `${rxIssueTitle(issue)}: ${rxIssueText(issue, rxName(row))}` })),
           ...(result.cloud_results || []).map((item) => ({ ok: true, text: `${item.title || item.key}: ${["dated", "present", "cached", "plex_discover_date_pending"].includes(item.outcome) ? T(`editor.sendModal.cloud.${item.outcome}`) : item.reason || item.outcome}` })),
         ];
         return `<div class="cw-mw-sum"><span class="cw-mw-acc-logo">${logoHtml(row.provider)}</span><div class="cw-mw-sum-text"><b>${esc(rxName(row))}</b><ul>${lines.map((line) => `<li class="${line.ok && !line.icon ? "" : "skip"}"><span class="material-symbols-rounded" aria-hidden="true">${line.icon || (line.ok ? "check" : "error")}</span>${esc(line.text)}</li>`).join("")}</ul></div></div>`;
@@ -1262,8 +1276,7 @@ export default {
         ? `<button type="button" class="cw-mw-rm" data-rv-group="${gk}" aria-pressed="${on === picks.length}">${rvTick(on > 0, on > 0 && on < picks.length)}${text}</button>`
         : `<div class="cw-mw-rm is-static">${text}</div>`;
       const fixEntry = rvFixEntry(acc, group);
-      const refs = Array.isArray(fixEntry?.present) ? fixEntry.present : [];
-      const fix = state.rx.ctx?.fixMatch && refs.length && flagged && (state.rx.ctx.canFixMatch?.(fixEntry) ?? true)
+      const fix = state.rx.ctx?.fixMatch && tickable && (state.rx.ctx.canFixMatch?.(fixEntry) ?? true)
         ? `<button type="button" class="cw-mw-rm-open" data-rv-fix="${gk}" title="${TH("profile.media.fixMatch")}" aria-label="${TH("profile.media.fixMatch")}"><span class="material-symbols-rounded" aria-hidden="true">compare_arrows</span></button>`
         : "";
       const open = episodes && rv.open.has(group.key);
@@ -1342,14 +1355,19 @@ export default {
     const rvFix = (group) => {
       const rx = state.rx;
       const acc = rvAcc();
-      const entry = rvFixEntry(acc, group);
-      const refs = Array.isArray(entry?.present) ? entry.present : [];
-      if (!refs.length) return;
+      const own = rvFixEntry(acc, group);
+      const target = acc?.row ? { provider: acc.row.provider, instance: acc.row.instance || "default" } : null;
+      const dupAt = acc ? group.members.find((index) => acc.duplicates[index]) : undefined;
+      const dup = dupAt === undefined ? null : acc.duplicates[dupAt];
+      const entry = dup ? { type: "episode", title: dup.title, series_title: dup.title, season: dup.season, episode: dup.episode, ids: dup.ids || {}, show_ids: dup.show_ids || {} } : own;
+      const present = (Array.isArray(own?.present) ? own.present : []).filter((ref) => !target || providerKey(ref) !== providerKey(target));
+      const refs = [...(target ? [target] : []), ...(dup ? [] : present)];
+      if (!entry || !refs.length) return;
       rx.ctx.fixMatch?.(entry, refs, async () => {
         if (state.saving || rx.result) return;
         const choices = rvChoices();
         try {
-          const fresh = await rx.ctx.refreshRows?.([entry]);
+          const fresh = await rx.ctx.refreshRows?.([own || entry]);
           if (Array.isArray(fresh)) rx.rows.add = fresh;
         } catch {}
         if (state.saving || rx.result) return;
@@ -1443,7 +1461,7 @@ export default {
         const todo = todoAt.map((index) => items[index]);
         const sentKeys = new Set();
         rv.sent.set(providerKey(row), sentKeys);
-        const merged = { ...target, ok: true, unconfirmed: 0, unsent: 0, left_out: leftOut, duplicates_left: duplicatesLeft, not_sent: notSent, rejected: [], result: { confirmed: 0, skipped: 0, unresolved: 0, errors: 0, already_present: reviewed + (Number(check.present) || 0), cloud_results: [] } };
+        const merged = { ...target, ok: true, unconfirmed: 0, unsent: 0, left_out: leftOut, duplicates_left: duplicatesLeft, not_sent: notSent, rejected: [], issues: [], result: { confirmed: 0, skipped: 0, unresolved: 0, errors: 0, already_present: reviewed + (Number(check.present) || 0), cloud_results: [] } };
         let failures = 0;
         for (let at = 0; at < todo.length; at += COPY_BATCH) {
           setStatus(T("library.quickAdd.flow.copyProgress", {name, done: at, total: todo.length}));
@@ -1475,6 +1493,7 @@ export default {
           for (const field of ["confirmed", "skipped", "unresolved", "errors"]) merged.result[field] += Number(part.result?.[field] || 0);
           merged.result.cloud_results.push(...(part.result?.cloud_results || []));
           merged.rejected.push(...(part.rejected || []));
+          merged.issues.push(...(Array.isArray(part.issues) ? part.issues : []));
           if (part.ok === false) merged.ok = false;
         }
         results.push(merged);
@@ -3026,7 +3045,7 @@ export default {
       state.rx.op = asked && rxRows(asked).length ? asked : rxRows("add").length ? "add" : rxRows("remove").length ? "remove" : "";
       if (asked && state.rx.op === asked) {
         state.step = "where";
-        void rxLoad();
+        void rxLoad().then(() => { if (state.rx.ctx?.skipWhere && state.step === "where" && rxChosen().length) goStep(1); });
       }
       render();
       return;

@@ -1,6 +1,8 @@
 # tests/test_hub_fix_match.py
 # CrossWatch - Fix the match of a Hub title on one account
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+from typing import Any
+
 import pytest
 from fastapi import HTTPException
 
@@ -54,7 +56,8 @@ def test_event_plays_keep_one_correction_per_play(saved, monkeypatch):
     events = {"tmdb:1@1767384000": FIRST, "tmdb:1@1772654400": SECOND}
     monkeypatch.setattr(hub_fix_match, "_provider_items", lambda *_args: dict(events))
     corrected = {"type": "movie", "title": "Arrival", "year": 2016, "ids": {"tmdb": "329865"}}
-    assert hub_fix_match.save({}, None, "PLEX", "default", "history", HUB_ROW, corrected)["count"] == 2
+    result = hub_fix_match.save({}, None, "PLEX", "default", "history", HUB_ROW, corrected)
+    assert isinstance(result, dict) and result["count"] == 2
     (edits, _kwargs), = saved
     adds = edits[0][2]
     assert len(adds) == 2 and all("@" in key for key in adds)
@@ -73,6 +76,39 @@ def test_crosswatch_records_are_fixed_in_the_tracker_database(tmp_path, monkeypa
     assert found["count"] == 2
     corrected = {"type": "movie", "title": "Arrival", "year": 2016, "ids": {"tmdb": "329865"}}
     result = hub_fix_match.save({}, None, "CROSSWATCH", "default", "history", HUB_ROW, corrected)
-    assert result["ok"] is True and result["count"] == 2
-    items = TrackerStore(root).read_state("history").raw["items"]
+    assert isinstance(result, dict) and result["ok"] is True and result["count"] == 2
+    state = TrackerStore(root).read_state("history")
+    assert state is not None
+    items = state.raw["items"]
     assert sorted(str((item.get("ids") or {}).get("tmdb")) for item in items.values()) == ["329865", "329865", "949"]
+
+
+def test_hub_fix_searches_the_own_catalog_of_the_account(monkeypatch):
+    from services import editor_mapping, interactive_sync_catalogs
+
+    cfg = {"simkl": {"access_token": "t", "client_id": "c"}, "tmdb": {"api_key": "k"}}
+    monkeypatch.setattr(editorAPI, "load_config", lambda: cfg)
+    monkeypatch.setattr(editorAPI, "_require_instance_scope", lambda *_args: None)
+    monkeypatch.setattr(editor_mapping, "request_user", lambda _request: None)
+    monkeypatch.setattr(editor_mapping, "require_mapping_pair", lambda *_args: None)
+    monkeypatch.setattr(interactive_sync_catalogs, "provider_block", lambda config, provider, _instance: dict(config.get(provider.lower()) or {}))
+    def ask(provider: str) -> Any:
+        return editor_mapping.handle_mapping(editor_mapping.MappingRequest(provider=provider, feature="history", key="k", original=HUB_ROW, action="catalogs"), None)
+    assert [row["id"] for row in ask("SIMKL")["catalogs"]] == ["destination", "tmdb"]
+    assert [row["id"] for row in ask("CROSSWATCH")["catalogs"]] == ["tmdb"]
+
+
+def test_a_fix_can_be_saved_for_one_sync_pair_only(saved, monkeypatch):
+    from services import editor_mapping
+
+    pairs = [{"id": "p1", "source": "TRAKT", "target": "PLEX", "features": {"history": {}}}, {"id": "p2", "source": "TRAKT", "target": "SIMKL", "features": {"history": {}}}]
+    cfg = {"pairs": pairs}
+    monkeypatch.setattr(editor_mapping, "request_user", lambda _request: None)
+    monkeypatch.setattr(editor_mapping, "user_can_access_pair", lambda *_args: True)
+    found = hub_fix_match.locate(cfg, None, "PLEX", "default", "history", HUB_ROW)
+    assert [(pair["id"], pair["source"]["provider"], pair["target"]["provider"]) for pair in found["pairs"]] == [("p1", "TRAKT", "PLEX")]
+    corrected = {"type": "movie", "title": "Arrival", "year": 2016, "ids": {"tmdb": "329865"}}
+    hub_fix_match.save(cfg, None, "PLEX", "default", "history", HUB_ROW, corrected, "p1")
+    assert saved[-1][1]["pair_id"] == "p1"
+    with pytest.raises(HTTPException):
+        hub_fix_match.save(cfg, None, "PLEX", "default", "history", HUB_ROW, corrected, "p2")

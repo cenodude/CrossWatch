@@ -60,7 +60,7 @@
 .is-progress-details summary { display: flex; align-items: center; gap: 12px; padding: 12px 14px; list-style: none; cursor: pointer; }
 .is-progress-details summary::-webkit-details-marker { display: none; }
 .is-progress-details summary:hover { background: color-mix(in srgb, var(--is-accent) 8%, transparent); }
-.is-latest-label { flex-shrink: 0; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--is-accent) 18%, transparent); color: var(--is-accent); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.is-latest-label { flex-shrink: 0; padding: 2px 8px; border-radius: 8px; background: color-mix(in srgb, var(--is-accent) 18%, transparent); color: var(--is-accent); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .is-latest-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .is-latest-toggle { display: inline-flex; flex-shrink: 0; align-items: center; gap: 4px; color: var(--is-muted); font-size: 12px; }
 .is-latest-toggle .material-symbols-rounded { transition: transform .15s; }
@@ -176,16 +176,12 @@ html:has(dialog.is-mapping-dialog[open]) { overflow: hidden; }
 .is-map-row-tools strong { margin-right: auto; }
 .is-mapping-dialog .is-map-row-tools h3 { margin: 0 auto 0 0; font-size: 15px; }
 .is-map-row-tools h3 + strong:not([hidden]) { margin-left: 12px; }
-.is-map-about { margin: 14px 0 16px; padding: 12px 14px; border: 1px solid var(--is-line); border-radius: 8px; background: var(--is-card); }
-.is-map-about summary > span:not(.material-symbols-rounded) { flex: 1; min-width: 0; }
-.is-map-about summary > .material-symbols-rounded { font-size: 18px; color: var(--is-muted); }
-.is-map-about p { margin: 10px 0 0; color: var(--is-muted); font-size: 13px; line-height: 1.5; }
 .is-map-numbering { margin-bottom: 16px; padding: 12px 14px; border: 1px solid var(--is-line); border-radius: 8px; background: var(--is-card); }
-.is-map-numbering summary, .is-map-advanced summary, .is-map-about summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; list-style: none; cursor: pointer; color: var(--fg, #edf0f8); font-size: 13px; }
-.is-map-numbering summary::-webkit-details-marker, .is-map-advanced summary::-webkit-details-marker, .is-map-about summary::-webkit-details-marker { display: none; }
-.is-map-numbering summary::after, .is-map-advanced summary::after, .is-map-about summary::after { content: "expand_more"; font-family: "Material Symbols Rounded"; font-size: 20px; font-weight: 400; line-height: 1; color: var(--is-muted); transition: transform .15s; }
-.is-map-numbering[open] summary::after, .is-map-advanced[open] summary::after, .is-map-about[open] summary::after { transform: rotate(180deg); }
-.is-map-numbering summary:hover, .is-map-advanced summary:hover, .is-map-about summary:hover { color: var(--is-accent); }
+.is-map-numbering summary, .is-map-advanced summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; list-style: none; cursor: pointer; color: var(--fg, #edf0f8); font-size: 13px; }
+.is-map-numbering summary::-webkit-details-marker, .is-map-advanced summary::-webkit-details-marker { display: none; }
+.is-map-numbering summary::after, .is-map-advanced summary::after { content: "expand_more"; font-family: "Material Symbols Rounded"; font-size: 20px; font-weight: 400; line-height: 1; color: var(--is-muted); transition: transform .15s; }
+.is-map-numbering[open] summary::after, .is-map-advanced[open] summary::after { transform: rotate(180deg); }
+.is-map-numbering summary:hover, .is-map-advanced summary:hover { color: var(--is-accent); }
 .is-map-numbering-fields { margin-top: 14px; }
 .is-map-numbering-fields label { width: 160px; }
 .is-map-review { display: grid; gap: 10px; }
@@ -306,8 +302,8 @@ html:has(dialog.is-mapping-dialog[open]) { overflow: hidden; }
 }
 .is-map-accounts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0 4px; }
 .is-map-accounts > span { margin-right: 4px; color: var(--is-muted); font-size: 12px; }
-.is-map-account { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px 0 10px; border: 1px solid var(--is-line); border-radius: 999px; background: var(--is-card); color: var(--fg, #edf0f8); font: inherit; font-size: 13px; cursor: pointer; }
+.is-map-account { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px 0 10px; border: 1px solid var(--is-line); border-radius: 8px; background: var(--is-card); color: var(--fg, #edf0f8); font: inherit; font-size: 13px; cursor: pointer; }
 .is-map-account img { width: 18px; height: 18px; object-fit: contain; }
 .is-map-account:hover:not(:disabled) { border-color: color-mix(in srgb, var(--is-accent) 45%, var(--is-line)); }
-.is-map-account.on { border-color: var(--is-accent); background: color-mix(in srgb, var(--is-accent) 12%, var(--is-card)); font-weight: 600; }
+.is-map-account.on { border-color: color-mix(in srgb, var(--is-accent) 45%, var(--is-line)); background: color-mix(in srgb, var(--fg, #edf0f8) 6%, var(--is-card)); font-weight: 600; }
 .is-map-account:disabled { cursor: default; opacity: .6; }
