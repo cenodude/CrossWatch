@@ -3,16 +3,60 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import date, datetime, timezone
+from pathlib import Path
 from typing import Any
 
+from cw_platform.local_db import pair_skips
+from cw_platform.orchestrator._dropped import show_level_tokens
+from cw_platform.pair_scope import pair_feature_scope
+from cw_platform.provider_instances import normalize_instance_id, provider_display_key
 from providers.scrobble._show_tmdb import show_tmdb_id
 from services.episode_overview import episode_payload, map_episodes
 
 
+def _syncs_history(pair: Any) -> bool:
+    if not isinstance(pair, Mapping) or pair.get("enabled") is False:
+        return False
+    features = pair.get("features")
+    if isinstance(features, (list, tuple)):
+        return "history" in {str(name).lower() for name in features}
+    if isinstance(features, Mapping):
+        value = features.get("history")
+        return value is True or (isinstance(value, Mapping) and bool(value.get("enable") or value.get("enabled")))
+    return True
+
+
+def _account(provider: Any, instance: Any) -> tuple[str, str]:
+    return provider_display_key(provider), normalize_instance_id(instance)
+
+
+def pair_dropped_tokens(cfg: Mapping[str, Any], base: str | Path, accounts: Mapping[str, Any] | None) -> set[str]:
+    allowed = None if not accounts else {
+        _account(provider, instance) for provider, instances in accounts.items()
+        for instance in (instances if isinstance(instances, (list, tuple, set)) else [instances])
+    }
+    try:
+        scopes = [pair_feature_scope(cfg, pair, "history", index) for index, pair in enumerate(cfg.get("pairs") or [], 1) if _syncs_history(pair)]
+        rows = pair_skips.load(base, scopes)
+    except Exception:
+        return set()
+    tokens: set[str] = set()
+    for (_scope, feature), state in rows.items():
+        endpoints = state.get("endpoints")
+        if feature != "history" or not isinstance(endpoints, list):
+            continue
+        ends = {_account(end[0], end[1]) for end in endpoints if isinstance(end, (list, tuple)) and len(end) >= 2}
+        if not ends or (allowed is not None and not ends <= allowed):
+            continue
+        tokens.update(str(token) for token in state.get("dropped") or [] if str(token or "").strip())
+    return tokens
+
+
 def airing_payload(indices: list[dict[str, Any]], cfg: dict[str, Any], provider: Any, today: date,
-                   annotate: Callable[[list[dict[str, Any]]], Any] | None = None) -> dict[str, Any]:
+                   annotate: Callable[[list[dict[str, Any]]], Any] | None = None, dropped_tokens: Iterable[str] = ()) -> dict[str, Any]:
+    tokens = set(dropped_tokens)
     candidates: dict[tuple, dict[str, Any]] = {}
     for index in indices:
         for row in index.get("rows", []):
@@ -27,7 +71,9 @@ def airing_payload(indices: list[dict[str, Any]], cfg: dict[str, Any], provider:
             identity = tuple((key, str(show_ids[key])) for key in ("tmdb", "tvdb", "imdb") if show_ids.get(key))
             if not identity:
                 continue
-            show = candidates.setdefault(identity, {"ids": show_ids, "title": row.get("title"), "year": row.get("year"), "watched": set(), "epoch": 0})
+            show = candidates.setdefault(identity, {"ids": show_ids, "title": row.get("title"), "year": row.get("year"), "watched": set(), "epoch": 0, "dropped": False})
+            if tokens and not show["dropped"] and show_level_tokens({"ids": show_ids}) & tokens:
+                show["dropped"] = True
             show["epoch"] = max(show["epoch"], int(row.get("sort_epoch") or 0))
             season, episode = row.get("season"), row.get("episode")
             if type(season) is int and type(episode) is int:
@@ -49,18 +95,20 @@ def airing_payload(indices: list[dict[str, Any]], cfg: dict[str, Any], provider:
         if not tmdb.isascii() or not tmdb.isdecimal() or int(tmdb) <= 0:
             unavailable += 1
             continue
+        dropped_here = show["dropped"] or bool(tokens and show_level_tokens({"ids": show["ids"]}) & tokens)
         if tmdb in shows:
             shows[tmdb]["watched"].update(show["watched"])
             shows[tmdb]["epoch"] = max(shows[tmdb]["epoch"], show["epoch"])
+            shows[tmdb]["dropped"] = shows[tmdb]["dropped"] or dropped_here
         else:
-            shows[tmdb] = {**show, "key": f"tmdb:{tmdb}", "type": "show"}
+            shows[tmdb] = {**show, "key": f"tmdb:{tmdb}", "type": "show", "dropped": dropped_here}
     if annotate is not None and shows:
         annotate(list(shows.values()))
     dropped: set[str] = set()
     for tmdb, show in shows.items():
         status = str((show.get("cw_note") or {}).get("status") or "")
         show["status"] = status or None
-        if status == "dropped":
+        if status == "dropped" or show["dropped"]:
             dropped.add(tmdb)
         if show["epoch"]:
             show["last_watched"] = datetime.fromtimestamp(show["epoch"], timezone.utc).isoformat().replace("+00:00", "Z")
@@ -70,6 +118,7 @@ def airing_payload(indices: list[dict[str, Any]], cfg: dict[str, Any], provider:
         f"{row['show_ids']['tmdb']}:{row['season']}": row["season_progress"]
         for row in upcoming + result["airing"] if row.get("season_progress")
     }
+    result["airing"] = [row for row in result["airing"] if row["show_ids"]["tmdb"] not in dropped]
     result["next"] = sorted((row for row in upcoming if row["show_ids"]["tmdb"] not in dropped), key=lambda row: str(row.get("date") or ""), reverse=True)[:12]
     result["unavailable"] += unavailable
     return result
