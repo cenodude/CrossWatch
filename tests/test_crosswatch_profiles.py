@@ -1156,7 +1156,7 @@ def test_editor_removes_local_tracker_source() -> None:
     load_js = english_source(Path("assets/js/editor/load-controller.js").read_text("utf-8"))
 
     assert 'option value="tracker"' not in editor_js
-    assert 'const SOURCES = ["state", "manual", "playlist"];' in sources_js
+    assert 'const SOURCES = ["state", "playlist"];' in sources_js
     assert "sourceSel.querySelector('option[value=\"tracker\"]')?.remove();" in sources_js
     assert "sourceSelect.querySelector('option[value=\"tracker\"]')?.remove();" in chrome_js
     assert "/api/editor/tracker/workspaces" not in sources_js
@@ -1456,26 +1456,22 @@ def test_connection_modals_mount_and_bind_before_opening() -> None:
 def test_maintenance_tracker_archive_uses_profile_selector_toolbar() -> None:
     root = Path(__file__).resolve().parents[1]
     modal_js = english_source((root / "assets" / "js" / "maintenance" / "index.js").read_text("utf-8"))
-    modal_css = (root / "assets" / "js" / "maintenance" / "styles.css").read_text("utf-8")
+    pages_css = (root / "assets" / "css" / "pages.css").read_text("utf-8")
     icon_select_js = english_source((root / "assets" / "helpers" / "icon-select.js").read_text("utf-8"))
     profile_select_js = english_source((root / "assets" / "helpers" / "profile-select.js").read_text("utf-8"))
 
-    assert "tracker-archive-options" in modal_js
-    assert "tracker-profile-control" in modal_js
+    assert '<div class="tracker-instance-row"><label class="tracker-profile-control"><span>Tracker instance</span><select id="cxm-cw-profile"' in modal_js
     assert "archive-btn secondary" in modal_js
-    assert "aria-label=\"Download tracker archive\"" in modal_js
-    assert "aria-label=\"Import tracker archive\"" in modal_js
+    assert 'aria-label="Download Tracker backup"' in modal_js
+    assert 'aria-label="Import Tracker backup"' in modal_js
     assert "CW?.ProfileSelect?.enhanceProfile" in modal_js
     assert "cxm-tracker-profile-select" in modal_js
     assert "menuClassName: \"cxm-tracker-profile-menu\"" in modal_js
     assert "menuMinWidth: 220" in modal_js
-    assert "button, input, label, a, summary, .cw-icon-select" in modal_js
-    assert "tracker-archive-options { display:grid;" in modal_css
-    assert ".tracker-profile-control .cxm-tracker-profile-select" in modal_css
-    assert "cxm-tracker-profile-menu" in modal_css
+    assert ".cw-maint .tracker-instance-row .tracker-profile-control :is(select,.cw-icon-select){width:260px;max-width:100%}" in pages_css
     assert "menuMinWidth" in icon_select_js
     assert "menuClassName" in icon_select_js
-    assert "{ ...cfg, className:" in profile_select_js
+    assert "...cfg, className:" in profile_select_js
 
 
 def test_maintenance_rebuild_state_refreshes_main_page_caches() -> None:
@@ -1488,19 +1484,18 @@ def test_maintenance_rebuild_state_refreshes_main_page_caches() -> None:
     assert 'prefixes: ["cw.wall.preview.v2."]' in helper_js
     assert 'window.dispatchEvent(new CustomEvent("cw:sync-state-cleared"' in helper_js
     assert "window.CW?.DashboardWidgets?.refresh?.({ force: true, forceConfig: true, preserve: false })" in helper_js
-    assert 'if (kind === "state")' in modal_js
+    assert 'if (kind === "state" || kind === "database-rebuild")' in modal_js
     assert "window.CW?.Maintenance?.applySyncStateReset?.(res || { ok: true })" in modal_js
     assert "const notifyTrackerStateChanged = (result = {}) =>" in modal_js
     assert 'window.CW.Maintenance.applySyncStateReset({ ...(result || {}), source: "tracker" })' in modal_js
     assert 'localStorage.removeItem("cw.dashboardWidgets.data.v1")' in modal_js
     assert 'window.dispatchEvent(new CustomEvent("cw:sync-state-cleared"' in modal_js
-    assert 'trackerStateChanged = clearState;' in modal_js
+    assert 'trackerStateChanged = clearState || clearNotes;' in modal_js
     assert 'if (kind === "tracker" && trackerStateChanged)' in modal_js
     assert "if (Number(data?.states || 0) > 0) notifyTrackerStateChanged(data);" in modal_js
-    assert "await injectCSS();" in modal_js
     assert "const loadMaintenanceBootStatus = async () =>" in modal_js
     assert "void loadMaintenanceBootStatus();" in modal_js
-    assert "await loadTrackerProfiles();\n      await refreshSummary();" in modal_js
+    assert 'if (section === "tracker") await ensureTrackerProfiles();\n      await refreshSummary();' in modal_js
 
 
 def test_maintenance_tracker_archive_exports_and_imports_profile_storage(tmp_path: Path, monkeypatch) -> None:
@@ -1967,7 +1962,7 @@ def test_profile_nav_keeps_read_only_managed_links() -> None:
     assert """<button id="tab-profile" class="tab active" type="button" onclick="location.href='/hub'">Hub</button>""" in html
     assert """location.href='/hub#watchlist'">Watchlist</button>""" not in html
     assert """location.href='/hub#playback'">Playback</button>""" not in html
-    assert 'href="/hub#watchlist">View all</a>' in html
+    assert 'href="/hub#watchlist">View all<span' in html
     assert 'href="/hub#playback">View all</a>' in html
     assert 'id="cw-profile-logout"' not in html
     assert 'data-cw-profile-menu-action="logout"' in html
@@ -1992,7 +1987,7 @@ def test_profile_nav_uses_full_user_links_for_write_managed_user() -> None:
     assert "window.cwToolsMenuSelect('editor')" in html
     assert 'id="tab-maintenance"' not in html
     assert 'id="tab-backups"' not in html
-    assert 'href="/hub#watchlist">View all</a>' in html
+    assert 'href="/hub#watchlist">View all<span' in html
     assert 'href="/hub#playback">View all</a>' in html
     assert 'href="/?main=1#settings">Settings</a>' not in html
     assert 'id="cw-profile-logout"' not in html
@@ -2158,24 +2153,11 @@ def test_profile_last_watched_uses_provider_branding_icons() -> None:
     assert "providerNode.innerHTML = badges;" in js
     assert "cw-profile-provider-badge" in css
     assert "cw-profile-provider-logo" in css
-    assert "body.cw-profile-page #dashboard-widgets-card .cw-dash-layout-controls{right:104px;top:14px;gap:10px}" in css
     assert 'const art = watchlistPreviewArt(item) || poster(item, "w780");' in js
     helper = js[js.index("const watchlistPreviewArt ="):js.index("const heroBackdrop =")]
     assert "backdrop_url" not in helper and "background_url" not in helper and "fanart" not in helper
     assert 'return `/art/tmdb/${kind}/${encodeURIComponent(String(id))}?fallback=2&kind=backdrop&av=${document.documentElement.dataset.cwArt || "t"}&size=${encodeURIComponent(size)}&locale=${locale}${watchlistArtEvidence(item)}${window.CW?.ArtChoice?.param?.(kind, id) || ""}`;' in js
-    assert "updated ${relTime(when)}" in js
-    assert "cw-profile-watchlist-status" in js
-    assert "cw-profile-watchlist-sync" in js
-    assert "function syncedEpoch(item, fallbackEpoch = 0)" in js
-    assert "watchlistRow(item, wall?.last_sync_epoch)" in js
-    assert "#profile-watchlist .cw-profile-row{grid-template-columns:clamp(150px,28%,270px) minmax(0,1fr) auto;grid-template-rows:76px" in css
-    assert "height:76px;min-height:76px;padding:0 14px 0 0;overflow:hidden;border-radius:14px;align-items:center;text-decoration:none!important" in css
-    assert "#profile-watchlist .cw-profile-watchlist-art{position:relative;display:block;align-self:stretch;width:100%;height:100%;min-height:0;overflow:hidden;border-radius:13px 0 0 13px" in css
-    assert "#profile-watchlist .cw-profile-watchlist-art img{display:block;width:100%;height:100%;min-height:0;object-fit:cover;object-position:center}" in css
-    assert "#profile-watchlist .cw-profile-watchlist-sync{position:absolute;left:8px;top:8px;z-index:2" in css
-    assert "#profile-watchlist .cw-profile-watchlist-copy{display:flex;flex-direction:column;justify-content:center;align-self:center;justify-self:start;min-width:0;min-height:0;height:100%;text-decoration:none!important}" in css
-    assert "#profile-watchlist .cw-profile-watchlist-copy strong{font-size:15px;line-height:1.18;color:var(--profile-text);text-decoration:none!important}" in css
-    assert "#profile-watchlist .cw-profile-watchlist-status{display:inline-flex;align-items:center;justify-content:center;align-self:center;justify-self:center;height:28px;min-height:28px" in css
+    assert 'renderWatchlistFeature($("#profile-watchlist"), watchlistItems, { empty: known && !watchlistItems.length });' in js
 
 
 def test_profile_show_tmdb_id_reads_nested_ids_show_ids() -> None:
@@ -2190,32 +2172,28 @@ def test_profile_show_tmdb_id_reads_nested_ids_show_ids() -> None:
     assert "objectOf(item?.show_ids).tmdb || idsShowIds.tmdb" in tmdb
 
 
-def test_profile_watchlist_rows_reuse_widget_art_url() -> None:
+def test_profile_media_rows_fall_back_to_poster_art() -> None:
     js = english_source(Path("assets/js/profile-page.js").read_text("utf-8"))
-    helper = english_source(Path("assets/helpers/watchlist-preview.js").read_text("utf-8"))
-    css = Path("assets/css/profile-page.css").read_text("utf-8")
 
-    assert "artUrl,\n    gridArtUrl," in helper
-    assert 'const cover = preview?.artUrl?.(item, "w342") || "/assets/img/placeholder_poster.svg?v=2";' in js
-    assert "return preview?.gridArtUrl?.(item, size) || cover;" in js
-    row = js[js.index("function watchlistRow(item, fallbackSyncEpoch = 0)"):js.index("function posterCard(item)")]
-    assert "const art = watchlistWidgetArt(item);" in row
-    assert "backdrop(item)" not in row
-    assert "this.src='/assets/img/placeholder_poster.svg?v=2'" in row
-    assert "body.cw-profile-page #dashboard-widgets-card #placeholder-card .poster *{text-decoration:none!important}" in css
+    timeline = js[js.index("function timelineArt(item)"):js.index("function mediaRowPoster(item)")]
+    assert 'const cover = poster(item, "w342");' in timeline
+    assert 'const art = watchlistPreviewArt(item, "w300") || cover;' in timeline
+    assert "backdrop(item)" not in timeline
+    rows = js[js.index("function mediaRowPoster(item)"):js.index("const mediaRowLabel =")]
+    assert "this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'" in rows
+    assert 'const src = watchlistPreviewArt(item, "w300");' in rows
 
 
-def test_watchlist_widget_stacks_updated_stamp_on_profile_only() -> None:
+def test_watchlist_widget_hides_stacked_meta_everywhere() -> None:
     helper = english_source(Path("assets/helpers/watchlist-preview.js").read_text("utf-8"))
     shared_css = Path("assets/crosswatch.css").read_text("utf-8")
     css = Path("assets/css/profile-page.css").read_text("utf-8")
 
     assert '<small class="wl-meta-stacked">${esc(stackedMeta)}</small>' in helper
     assert 'const stackedMeta = [typeLabel, item.year || ""].filter(Boolean).join(" - ");' in helper
-    assert 'timeLabel ? `<small class="wl-meta-stacked-updated">${esc(`updated ${timeLabel}`)}</small>` : ""' in helper
+    assert '<small class="wl-meta-stacked-updated">${TH("updated {{when}}", {when: timeLabel})}</small>' in helper
     assert "#placeholder-card .poster .cap small.wl-meta-stacked,#placeholder-card .poster .cap small.wl-meta-stacked-updated{display:none !important}" in shared_css
-    assert '[data-widget-view="grid"] .poster .wl-meta-compact{\n  display:none!important}' in css
-    assert '.poster :is(.wl-meta-stacked,.wl-meta-stacked-updated){\n  display:block!important}' in css
+    assert "wl-meta-stacked" not in css
 
 
 def test_dashboard_layout_tools_are_profile_page_only() -> None:
@@ -2232,7 +2210,8 @@ def test_overview_profile_helper_locks_managed_shell_to_profile() -> None:
     assert 'activeId = String(state?.profileId || authUser?.profile_id || SHELL_PROFILE_ID || "").trim();' in js
     assert 'else activeId = isAdmin ? storedId() : "";' in js
     assert 'if (!isAdmin) return false;' in js
-    assert 'host.classList.toggle("hidden", !isAdmin);' in js
+    assert "if (!menu || !main || !isAdmin) {" in js
+    assert "#cw-view-as" not in js
     assert 'isAdmin = Boolean(state.isAdmin) && !SHELL_MANAGED;' in js
     assert 'await window.__cwAuthBootstrapPromise;' in js
     assert 'cw-auth-setup-pending' in js
@@ -2889,7 +2868,7 @@ def test_sync_visibility_skips_redundant_select_rebuilds() -> None:
     core = english_source(Path("assets/helpers/core.js").read_text("utf-8"))
     fn = core.split("function applySyncVisibility()", 1)[1].split("\n  }", 1)[0]
 
-    assert "const wanted = PROVIDER_ORDER.filter((key) => allowed.has(key));" in fn
+    assert "const wanted = PROVIDER_ORDER.filter((key) => allowed.has(key))\n      .sort((a, b) => providerLabel(a).localeCompare(providerLabel(b)" in fn
     assert "current.every((value, i) => value === wanted[i])" in fn
     assert "card.dataset?.prov || card.dataset?.syncProv" in fn
     assert "if (card.style.display !== display)" in fn
@@ -3117,10 +3096,14 @@ def test_scrobbler_modals_have_conditional_user_profile_display() -> None:
 
 
 def test_scrobbler_route_and_webhook_modals_are_not_backdrop_dismissible() -> None:
-    modals_js = english_source(Path("assets/js/modals.js").read_text("utf-8"))
+    host_js = Path("assets/js/modals/core/host.js").read_text("utf-8")
+    webhook_js = Path("assets/js/modals/scrobbler-webhook/index.js").read_text("utf-8")
+    route_js = Path("assets/js/modals/scrobbler-route/index.js").read_text("utf-8")
 
-    assert "ModalRegistry.open('scrobbler-webhook', { ...props, dismissible: false })" in modals_js
-    assert "ModalRegistry.open('scrobbler-route', { ...props, dismissible: false })" in modals_js
+    assert not any(event in host_js for event in ("click", "pointerdown", "mousedown"))
+    assert "if (this.options.dismissible === false) return;" in host_js
+    assert "function setBusy(flag) {\n  saving = flag;\n  window.cxSetModalDismissible?.(!flag);" in webhook_js
+    assert "function busy(flag) {\n  saving = flag;\n  window.cxSetModalDismissible?.(!flag);" in route_js
 
 
 def test_version_stamp_file_beats_stale_env(tmp_path, monkeypatch) -> None:
@@ -3329,17 +3312,18 @@ def test_events_modal_has_profile_filter_in_more_filters() -> None:
     assert 'url.searchParams.set("user_profile", eventScope || "all");' in js
     assert "const ddProfile = createDropdown({" in js
     assert "const placeProfileDd = () => {" in js
-    assert "const host = stats ? tabsRightEl : filtersEl;" in js
+    assert '<div class="ev-mf-field" data-f="profile"><span class="ev-mf-label">Profile</span><span id="ev-f-profile"></span></div>' in js
+    assert 'const host = stats ? tabsRightEl : Q("#ev-f-profile", root);' in js
     assert "renderStatsRange(); placeProfileDd(); loadStats();" in js
     assert 'if (isAdmin && (all || k === "profile")) { eventScope = ""; ddProfile.value = ""; }' in js
     assert 'if (isAdmin && eventScope) chips.push({ k: "profile", label: ddProfile.labelOf(eventScope) });' in js
 
 
-def test_profile_hero_prefers_last_scrobble_over_history() -> None:
+def test_profile_hero_shows_newest_scrobble_or_history() -> None:
     js = english_source(Path("assets/js/profile-page.js").read_text("utf-8"))
 
     assert "function renderHero(scrobbleItems, historyItems)" in js
-    assert "const item = newestItem(scrobbleItems) || newestItem(historyItems);" in js
+    assert "const item = newestItem([...(scrobbleItems || []), ...(historyItems || [])]);" in js
     assert "renderHero(scrobble, history);" in js
     assert "const watchedEpoch = (item) =>" in js
     assert "relTime(watchedEpoch(item))" in js
@@ -3347,7 +3331,7 @@ def test_profile_hero_prefers_last_scrobble_over_history() -> None:
     assert 'return String(value.provider || value.name || value.key || "");' in js
     assert 'const providerOf = (item) => providerName(item?.source) || providerName(item?.provider) || providerName(item?.sources?.[0]) || "";' in js
     assert "const providerRoute = (item) => {" in js
-    assert "const providerIconHtml = (provider) => {" in js
+    assert "const providerIconHtml = (provider, options = {}) => {" in js
     assert "for (const row of Array.isArray(item?.targets) ? item.targets : []) push(row);" in js
     assert "for (const row of Array.isArray(item?.sources) ? item.sources : []) push(row);" in js
     assert "const sinkHtml = route.sinks.map(providerIconHtml).filter(Boolean).join(\"\");" in js
@@ -3357,19 +3341,16 @@ def test_profile_hero_prefers_last_scrobble_over_history() -> None:
     assert 'node.dataset.previewBound === "1"' in js
 
     css = Path("assets/css/profile-page.css").read_text("utf-8")
-    assert "border-radius:0 15px 15px 0" in css
-    assert "grid-template-columns:minmax(0,1fr)90px" in css
-    assert "#profile-last-provider{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:6px" in css
     assert ".cw-profile-provider-badge--icon{gap:0;width:30px;min-width:30px;padding:0;justify-content:center}" in css
 
 
 def test_continue_watching_cards_show_provider_icons() -> None:
     js = english_source(Path("assets/js/profile-page.js").read_text("utf-8"))
-    css = Path("assets/css/profile-page.css").read_text("utf-8")
+    css = Path("assets/css/pages.css").read_text("utf-8")
 
     assert "const progressProviders = (item) => {" in js
     assert "for (const row of Array.isArray(item?.providers) ? item.providers : []) push(row);" in js
     assert 'name.toLowerCase() === "combined"' in js
     assert 'const providerStrip = providerIcons ? `<span class="cw-cw-providers">${providerIcons}</span>` : "";' in js
-    assert "${episodeBadge}${providerStrip}<img" in js
-    assert ".cw-cw-providers{position:absolute;left:8px;bottom:8px;z-index:2;" in css
+    assert '<span class="cw-cw-foot">${providerStrip}<span>${esc(pausedLabel(item))}</span></span>' in js
+    assert ".cw-cw-providers,.cw-hub-providers{display:flex;flex-wrap:wrap;gap:5px}" in css

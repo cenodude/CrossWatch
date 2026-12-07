@@ -362,6 +362,24 @@ def test_state_feature_read_helpers_load_only_requested_features(tmp_path) -> No
     assert watchlist["last_sync_epoch"] == 300
 
 
+def test_scoped_feature_read_loads_one_provider_instance(tmp_path) -> None:
+    store = StateStore(tmp_path)
+    for provider, instance, key in (("TRAKT", "default", "movie:1"), ("SIMKL", "default", "movie:2"),
+                                    ("SIMKL", "anime", "show:3"), ("SIMKL", "alice~1", "movie:4")):
+        store.save_feature_baseline(provider=provider, instance=instance, feature="history",
+                                    items={key: {"title": key, "watched_at": "2026-01-01T00:00:00Z"}})
+
+    def items(scope):
+        return {provider: {inst: set(node["history"]["baseline"]["items"])
+                           for inst, node in [("default", data), *(data.get("instances") or {}).items()] if "history" in node}
+                for provider, data in store.load_state_features({"history"}, scope=scope)["providers"].items()}
+
+    assert items(("simkl", "anime")) == {"SIMKL": {"anime": {"show:3"}}}
+    assert items(("SIMKL", "")) == {"SIMKL": {"default": {"movie:2"}}}
+    assert items(("SIMKL", "alice~1")) == {}
+    assert items(("PLEX", "default")) == {}
+
+
 def test_state_database_preserves_collection_media_info(tmp_path) -> None:
     item = {
         "type": "movie",
