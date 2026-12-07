@@ -26,7 +26,7 @@ TOOLS = {
         }},
     ),
     "list_saved_mappings": (
-        "Read the Editor Mappings & blocks overview. Lists saved corrections or blocked items, with media IDs, "
+        "Read the Title mappings overview. Lists saved corrections or blocked items, with media IDs, "
         "source account, feature and shared or pair-specific scope. Call once for each entry_type to see both. "
         "Results are paginated; total is the number matching the filters, not just this page.",
         {"type": "object", "properties": {
@@ -73,7 +73,8 @@ def run(name: str, request: Request, args: dict[str, Any]) -> Any:
             return "offset and limit must be integers."
         filters = {key: str(args.get(key) or "")[:256] for key in ("q", "provider", "instance", "feature", "pair_id")}
         try:
-            result = api_saved_mappings(request, **filters, entry_type=entry_type, offset=offset, limit=limit, user_profile="")
+            result = api_saved_mappings(request, q=filters["q"], provider=filters["provider"], instance=filters["instance"], feature=filters["feature"],
+                                        pair_id=filters["pair_id"], entry_type=entry_type, offset=offset, limit=limit, user_profile="")
         except HTTPException as exc:
             return str(exc.detail)
         return result

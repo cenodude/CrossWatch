@@ -1657,7 +1657,7 @@ def api_profile_fix_match(request: Request, payload: dict[str, Any] = Body(...))
     instance = normalize_instance_id(payload.get("instance"))
     feature = str(payload.get("feature") or "").strip().lower()
     original = payload.get("original")
-    if action not in ("locate", "save") or not provider or not isinstance(original, dict):
+    if action not in ("locate", "save", "save_target") or not provider or not isinstance(original, dict):
         return _json_error("invalid_request", 400)
     if action == "locate":
         result = hub_fix_match.locate(cfg, request, provider, instance, feature, original)
@@ -1665,7 +1665,14 @@ def api_profile_fix_match(request: Request, payload: dict[str, Any] = Body(...))
         corrected = payload.get("item")
         if not isinstance(corrected, dict):
             return _json_error("invalid_request", 400)
-        result = hub_fix_match.save(cfg, request, provider, instance, feature, original, corrected, str(payload.get("pair_id") or "")[:256])
+        if action == "save_target":
+            more = payload.get("more")
+            extra = more if isinstance(more, list) else []
+            changes = [(original, corrected)] + [(row["original"], row["item"]) for row in extra[:500]
+                                                 if isinstance(row, dict) and isinstance(row.get("original"), dict) and isinstance(row.get("item"), dict)]
+            result = hub_fix_match.save_for_target(cfg, request, provider, instance, feature, changes)
+        else:
+            result = hub_fix_match.save(cfg, request, provider, instance, feature, original, corrected, str(payload.get("pair_id") or "")[:256])
     if isinstance(result, JSONResponse):
         return result
     return JSONResponse(result, headers={"Cache-Control": "no-store"})

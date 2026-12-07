@@ -101,7 +101,7 @@ class AnalyzerEpisodeGroups:
             except Exception as exc:
                 self.problems.append(dict(type="history_episode_group_invalid", severity="error", pair_id=pair_id,
                     feature="history", source=src, target=dst,
-                    message=f"Episode groups could not be evaluated: {exc}. Review Editor → Mappings & blocks → Episode groups."))
+                    message=f"Episode groups could not be evaluated: {exc}. Review Tools → Title mappings → Episode groups."))
                 continue
             seen = [{token for item in index.values() if watched(item) for token in tokens(item)} for index in indexes]
             for group in groups.groups:

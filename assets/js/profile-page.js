@@ -4621,6 +4621,8 @@
         if (lost) toast(T("profile.fixMatch.leftCopy"), true);
         return (items = rows.filter(removableEntry));
       } : null;
+    const sendItem = copyItemFor(kind);
+    const picks = new Map();
     void window.openManualWatchedModal({ mode: "rows", rowsCtx: {
       state: { kind },
       operation: "add",
@@ -4631,9 +4633,19 @@
       skipWhere: straight && !!missing,
       missingCount: (row) => (knows(row) ? items.filter((entry) => !held(entry, row)).length : null),
       selectedRowsForSend: (operation = "add") => (operation === "add" ? items : []),
-      rowToSendItem: copyItemFor(kind),
+      rowToSendItem: (entry, target = null) => {
+        const sent = sendItem(entry);
+        const fixed = target?.provider ? picks.get(`${target.provider}:${target.instance || "default"}|${String(entry?.key || "")}`) : null;
+        if (!fixed || !sent) return sent;
+        const out = { ...sent };
+        for (const field of ["type", "title", "year", "series_title", "show_title", "season", "episode", "ids", "show_ids"]) if (fixed[field] != null) out[field] = fixed[field];
+        return out;
+      },
       fetchJSON: removalFetch,
       clearSelection,
+      fixMissing: ORIGIN_FEATURES[kind] && canWriteRecords() ? (entry, target, done, siblings = []) => {
+        void openTargetFix(kind, entry, target, async () => { await reload?.(); await done?.(); }, (fixes) => fixes.forEach(([row, picked]) => picks.set(`${target.provider}:${target.instance || "default"}|${String(row?.key || "")}`, picked)), siblings);
+      } : null,
       fixMatch: ORIGIN_FEATURES[kind] && canWriteRecords() && refreshRows ? (entry, refs, done) => {
         fix = null;
         void openFixMatch(kind, entry, refs, async () => { await reload?.(); await done?.(); }, async (corrected) => {
@@ -4772,12 +4784,20 @@
     if (errors.length) fixMatchError(errors);
   }
 
-  async function prepareFixMatch(kind, item, refs, reload, ref, beforeSave = null) {
+  async function openTargetFix(kind, item, target, reload, picked, siblings = []) {
+    try {
+      return (await prepareFixMatch(kind, item, [target], reload, target, null, picked, siblings))();
+    } catch (error) {
+      fixMatchError([error]);
+    }
+  }
+
+  async function prepareFixMatch(kind, item, refs, reload, ref, beforeSave = null, picked = null, siblings = []) {
     const feature = ORIGIN_FEATURES[kind];
     const refKey = (row) => `${row.provider}:${row.instance || "default"}`;
     const original = originItem(item);
     const base = { provider: ref.provider, instance: ref.instance, feature, original };
-    const found = await post("/api/profile/fix-match", { ...base, action: "locate" });
+    const found = picked ? { key: String(item?.key || "hub").slice(0, 1024), item: original, pairs: [] } : await post("/api/profile/fix-match", { ...base, action: "locate" });
     const reference = { provider: ref.provider, instance: ref.instance, pair_id: "", feature, key: found.key, original: found.item };
     const request = (action, extra = {}, options = {}) => api("/api/editor/mapping", { ...options, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...reference, action, ...extra }) });
     const version = encodeURIComponent(hubAssetVersion || window.APP_VERSION || "1");
@@ -4794,7 +4814,7 @@
       const pair = pairs.find((row) => row.id === id);
       return pair ? pair.name || `${accountName(pair.source)} → ${accountName(pair.target)}` : "";
     };
-    const scopes = [{ id: "shared", label: T("editor.mapping.everySync") }, ...pairs.map((pair) => ({ id: pair.id, label: T("profile.fixMatch.onlyPair", { pair: pairName(pair.id) }) }))];
+    const scopes = picked ? [{ id: "shared", label: T("profile.fixMatch.targetScope", { name: accountName(ref) }) }] : [{ id: "shared", label: T("editor.mapping.everySync") }, ...pairs.map((pair) => ({ id: pair.id, label: T("profile.fixMatch.onlyPair", { pair: pairName(pair.id) }) }))];
     return () => openMappingWorkspace({
       rows: [context.row], total: 1, standalone: true, staged: true, direct: true, onSaved() {}, onClose() {},
       accounts: {
@@ -4812,7 +4832,7 @@
         },
       },
       scope: "shared", scopes,
-      scopeNote: (value) => (value === "shared" ? T("profile.fixMatch.noteShared", { name: accountName(ref) }) : T("profile.fixMatch.notePair", { pair: pairName(value) })),
+      scopeNote: (value) => (picked ? [T("profile.fixMatch.noteTarget", { name: accountName(ref) }), siblings.length ? T("profile.fixMatch.alsoEpisodes", { count: siblings.length }) : ""].filter(Boolean).join(" ") : value === "shared" ? T("profile.fixMatch.noteShared", { name: accountName(ref) }) : T("profile.fixMatch.notePair", { pair: pairName(value) })),
       mappingApi: {
         catalogs: async () => context,
         search: (_row, q, catalog, options) => request("search", { q, catalog }, options),
@@ -4820,6 +4840,21 @@
         parts: (_row, simklId, options) => request("parts", { simkl_id: simklId }, options),
         save: async (edits, scope) => {
           const prepared = await request("prepare", { item: edits[0].item });
+          if (picked) {
+            const edit = edits[0].item;
+            const shift = (field) => Number(edit[field]) - Number(original[field]);
+            const grouped = edit.type === "episode" && original.type === "episode" && edit.show_ids && Object.keys(edit.show_ids).length && shift("season") === 0 && Number.isFinite(shift("episode"));
+            const showLevel = Object.fromEntries(Object.entries(edit).filter(([field]) => !["title", "ids"].includes(field)));
+            const more = grouped ? siblings.filter((row) => !shift("episode") || Number(row.season) === Number(original.season))
+              .map((row) => ({ row, original: originItem(row), item: { ...showLevel, ids: {}, season: Number(row.season), episode: Number(row.episode) + shift("episode") } }))
+              .filter(({ item: next }) => Number.isInteger(next.season) && next.season >= 0 && Number.isInteger(next.episode) && next.episode >= 1) : [];
+            const result = await post("/api/profile/fix-match", { ...base, action: "save_target", item: prepared.item, more: more.map(({ original: from, item: to }) => ({ original: from, item: to })) });
+            const saved = Array.isArray(result.pairs) ? result.pairs : [];
+            picked([[item, prepared.item], ...more.map(({ row, item: to }) => [row, to])]);
+            toast(saved.length ? T("profile.fixMatch.savedTarget", { pairs: saved.join(", ") }) : T("profile.fixMatch.savedCopyOnly", { name: accountName(ref) }));
+            await reload?.();
+            return prepared;
+          }
           await beforeSave?.(prepared.item);
           const result = await post("/api/profile/fix-match", { ...base, action: "save", item: prepared.item, pair_id: scope && scope !== "shared" ? scope : "" });
           toast(T("profile.fixMatch.saved", { count: Number(result.count) || 1 }));

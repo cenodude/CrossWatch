@@ -395,8 +395,8 @@ test('only known actions become buttons', () => {
   assert.equal(actionButtons(['nope']), '');
   assert.equal(actionButtons(undefined), '');
   assert.deepEqual(Object.keys(ACTIONS).sort(), ['open_analyzer', 'open_anime_overrides', 'open_backups', 'open_connections', 'open_events', 'open_logs', 'open_mappings', 'open_pairs', 'open_playlists', 'open_scheduling', 'open_scrobbler', 'open_tracker', 'run_sync']);
-  assert.match(actionButtons(['open_mappings']), /Mappings &amp; blocks/);
-  assert.equal(lookedAt(['list_saved_mappings']), 'Looked at: mappings and blocks');
+  assert.match(actionButtons(['open_mappings']), /Title mappings/);
+  assert.equal(lookedAt(['list_saved_mappings']), 'Looked at: title mappings');
   assert.match(actionButtons(['open_anime_overrides']), /Anime ID custom mappings/);
   assert.equal(lookedAt(['list_anime_overrides']), 'Looked at: custom anime mappings');
   let opened = 0;

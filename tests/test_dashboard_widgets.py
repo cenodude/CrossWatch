@@ -584,6 +584,7 @@ def _alias_sandbox(monkeypatch, tmp_path, pairs):
     sandbox.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(analyzer, "CWS_DIR", sandbox)
     monkeypatch.setattr(config_base, "load_config", lambda: {"pairs": pairs})
+    monkeypatch.setattr(dashboard_widgets, "_pair_rule_aliases", lambda _cfg: {})
     return sandbox
 
 
@@ -622,6 +623,25 @@ def test_history_alias_representatives_rejects_foreign_scope(monkeypatch, tmp_pa
     })
 
     assert dashboard_widgets._history_alias_representatives() == {}
+
+
+def test_pair_rules_link_the_original_play_to_its_corrected_title_in_the_hub(monkeypatch) -> None:
+    from cw_platform.local_db import manual_policy
+
+    rule = {"tmdb:113988#s04e01@1767229200": {"original_key": "tmdb:999#s01e01@1767229200", "origin": "hub"}}
+    policy = {"pairs": {
+        "p1": {"providers": {"TRAKT": {"history": {"mappings": rule}}}},
+        "gone": {"providers": {"TRAKT": {"history": {"mappings": {"tmdb:5#s01e01@1": {"original_key": "tmdb:6#s01e01@1"}}}}}},
+    }}
+    monkeypatch.setattr(manual_policy, "load_policy", lambda _base: policy)
+
+    reps = dashboard_widgets._pair_rule_aliases({"pairs": [{"id": "p1"}]})
+
+    assert reps == {"TRAKT:default|tmdb:999#s01e01": "tmdb:113988#s04e01", "tmdb:113988#s04e01": "tmdb:113988#s04e01"}
+    trakt = {"id": "tmdb:999#s01e01@1767229200", "sources": [{"provider": "TRAKT", "instance": "default"}]}
+    plex = {"id": "tmdb:999#s01e01@1767229200", "sources": [{"provider": "PLEX", "instance": "default"}]}
+    assert "history|xalias|tmdb:113988#s04e01" in dashboard_widgets._history_aliases(trakt, reps)
+    assert not any(alias.startswith("history|xalias|") for alias in dashboard_widgets._history_aliases(plex, reps))
 
 
 def test_recent_history_widget_resolves_missing_art_from_metadata(monkeypatch) -> None:

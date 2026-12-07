@@ -662,10 +662,12 @@ test("hub copy review hides Fix match for rows the Hub cannot fix", async () => 
   assert.match(other.r.innerHTML, /data-rv-fix="s:113988:monster"/);
 });
 
-test("hub copy review fixes a possible duplicate on the account it copies to", async () => {
+test("hub copy review fixes duplicates and missing titles on the account it copies to", async () => {
   const opened = [];
+  const missed = [];
   const check = (target, body) => (body.review ? { ok: true, results: [{ ...target, ok: true, missing: [0, 1, 2], present: 0, duplicates: { 1: { title: "Monster", season: 3, episode: 3, show_ids: { simkl: "77" } } } }] } : heldBy({})(target, body));
-  const more = { fixMatch: (entry, refs) => opened.push([entry.title, entry.season, entry.episode, entry.show_ids?.simkl, refs.map((ref) => ref.provider).join(",")]), refreshRows: async () => [] };
+  const more = { fixMatch: (entry, refs) => opened.push([entry.title, entry.season, entry.episode, entry.show_ids?.simkl, refs.map((ref) => ref.provider).join(",")]),
+    fixMissing: (entry, target, _done, siblings) => missed.push([entry.title, target.provider, siblings.length]), refreshRows: async () => [] };
   const { r } = await hubCopy({ missing: "SIMKL:default", rows: monsterRows(), check, more });
   next(r);
   await settle(20);
@@ -673,7 +675,20 @@ test("hub copy review fixes a possible duplicate on the account it copies to", a
   assert.match(r.innerHTML, /data-rv-fix="i:2"/);
   tap(r, "data-rv-fix", "s:113988:monster");
   tap(r, "data-rv-fix", "i:2");
-  assert.equal(JSON.stringify(opened), JSON.stringify([["Monster", 3, 3, "77", "SIMKL"], ["Arrival", null, null, null, "SIMKL"]]));
+  assert.equal(JSON.stringify(opened), JSON.stringify([["Monster", 3, 3, "77", "SIMKL"]]));
+  assert.equal(JSON.stringify(missed), JSON.stringify([["Arrival", "SIMKL", 0]]));
+});
+
+test("hub copy review fixes a whole show at once on the account it copies to", async () => {
+  const missed = [];
+  const check = (target, body) => (body.review ? { ok: true, results: [{ ...target, ok: true, missing: [0, 1, 2], present: 0 }] } : heldBy({})(target, body));
+  const more = { fixMatch: () => {}, fixMissing: (entry, target, _done, siblings) => missed.push([entry.season, entry.episode, target.provider, siblings.map((row) => `${row.season}:${row.episode}`).join(",")]), refreshRows: async () => [] };
+  const { r } = await hubCopy({ missing: "SIMKL:default", rows: monsterRows(), check, more });
+  next(r);
+  await settle(20);
+  tap(r, "data-rv-filter", "add");
+  tap(r, "data-rv-fix", "s:113988:monster");
+  assert.equal(JSON.stringify(missed), JSON.stringify([[1, 8, "SIMKL", "3:3"]]));
 });
 
 test("hub copy result names each title that was not added and why", async () => {
@@ -904,6 +919,38 @@ test("an episode can have its own watch date and the rest follow the shared one"
   assert.deepEqual(body.episodes.map((row) => [row.episode, row.date_mode, row.watched_on]), [
     [1, undefined, undefined], [2, "custom", "2024-05-06"], [3, "none", null], [4, "release", null], [5, undefined, undefined], [6, undefined, undefined],
   ]);
+});
+
+test("a chosen date can carry an exact time down to the second", async () => {
+  const { root, posts } = await details([account("TRAKT")]);
+  const exact = (text) => new Date(text).toISOString().replace(/\.\d{3}Z$/, "Z");
+  tap(root, "data-date-mode", "custom");
+  assert.match(root.innerHTML, /data-role="custom-time"/);
+  typeDate(root, "custom-date", "2024-03-05");
+  typeDate(root, "custom-time", "08:15");
+  tap(root, "data-ep-when", "1:2");
+  tap(root, "data-ep-when-mode", "custom");
+  typeDate(root, "ep-date", "2024-05-06", "1:2");
+  typeDate(root, "ep-time", "21:45:10", "1:2");
+  next(root);
+  next(root);
+  assert.equal(/Marks E02 watched on ([^<]*)</.exec(root.innerHTML)?.[1], "May 6, 2024, 9:45:10 PM");
+  const body = await sent(root, posts);
+  assert.equal(body.watched_on, "2024-03-05");
+  assert.equal(body.watched_at, exact("2024-03-05T08:15:00"));
+  assert.deepEqual(body.episodes.filter((row) => row.watched_at).map((row) => [row.episode, row.watched_on, row.watched_at]), [[2, "2024-05-06", exact("2024-05-06T21:45:10")]]);
+});
+
+test("a chosen time in the future blocks the next step", async () => {
+  const { root } = await details([account("TRAKT")]);
+  const later = new Date(Date.now() + 2 * 86400000);
+  const day = `${later.getFullYear()}-${String(later.getMonth() + 1).padStart(2, "0")}-${String(later.getDate()).padStart(2, "0")}`;
+  tap(root, "data-date-mode", "custom");
+  typeDate(root, "custom-date", day);
+  typeDate(root, "custom-time", "10:00:00");
+  next(root);
+  assert.equal(step(root), "details");
+  assert.match(root.innerHTML, /not in the future/);
 });
 
 test("a date range is spread only over episodes without their own date and can be undone", async () => {

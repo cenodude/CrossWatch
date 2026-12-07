@@ -314,7 +314,7 @@ def mapping_row(session, row_id):
     if not row or row["operation"] not in ("add", "update") or row["feature"] == "playlists" or row["item"].get("_cw_status_mapping"):
         raise HTTPException(400, "This change cannot be remapped")
     if row["item"].get("_cw_episode_group"):
-        raise HTTPException(409, "Edit this episode group under Editor → Mappings & blocks → Episode groups.")
+        raise HTTPException(409, "Edit this episode group under Tools → Title mappings → Episode groups.")
     return row
 
 

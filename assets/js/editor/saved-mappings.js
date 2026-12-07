@@ -210,7 +210,7 @@ export function open(trigger, editor) {
       total = data.total;
       currentRows = data.items;
       const showOriginal = data.items.some(row => row.original && Object.keys(row.original).length);
-      $(".sm-results").innerHTML = entryType === "block" ? (data.items.length ? blockedRows(data.items) : '<div class="sm-empty">' + TH("editor.saved.noBlocked") + '</div>') : data.items.length ? `<table class="sm-mappings-table"><thead><tr>${pickHead()}${showOriginal ? '<th class="sm-original-column">' + TH("editor.saved.original") + '</th>' : ""}<th>${TH("editor.saved.correction")}</th><th>${TH("editor.saved.appliesTo")}</th></tr></thead><tbody>${data.items.map((row,index)=>`<tr>${pickCell(index, row.corrected.title || row.corrected.series_title || row.key)}${showOriginal ? `<td>${itemDetails(row.original,row.original_key)}</td>` : ""}<td>${itemDetails(row.corrected,row.key)}</td><td><div class="sm-scope"><strong>${esc(row.scope_label || T("editor.saved.allPairs"))}</strong><span class="sm-scope-meta">${esc(row.provider)} · ${esc(row.instance === "default" ? T("editor.saved.default") : row.instance)} · ${esc(row.feature)}</span><div class="sm-saved-meta"><small>${row.origin === "interactive_sync" ? T("editor.saved.inInteractive") : row.origin === "editor" ? T("editor.saved.inEditor") : row.origin === "analyzer" ? T("editor.saved.inAnalyzer") : T("editor.saved.override")}</small>${row.saved_at ? `<small>${esc((window.CW?.I18n || window.__cwI18n)?.date?.(row.saved_at))}</small>` : ""}${row.excluded ? `<span class="sm-block-label" title="${TH("editor.saved.excludedHint")}">${icon("block")}${TH("editor.saved.blocked")}</span>` : ""}</div><div class="sm-row-actions">${editor ? `<button type="button" class="sm-edit" data-edit-mapping="${index}" title="${TH("editor.saved.editMapping")}" aria-label="${TH("editor.saved.editLabel", {name: row.corrected.title || row.corrected.series_title || row.key})}">${icon("edit")}</button>` : ""}<button type="button" class="sm-delete" data-delete-mapping="${index}" title="${TH("editor.saved.deleteMapping")}" aria-label="${TH("editor.saved.deleteLabel", {name: row.corrected.title || row.corrected.series_title || row.key})}">${icon("delete")}</button></div></div></td></tr>`).join("")}</tbody></table>` : '<div class="sm-empty">' + TH("editor.saved.noMappings") + '<p>' + TH("editor.saved.noMappingsHint") + '</p></div>';
+      $(".sm-results").innerHTML = entryType === "block" ? (data.items.length ? blockedRows(data.items) : '<div class="sm-empty">' + TH("editor.saved.noBlocked") + '</div>') : data.items.length ? `<table class="sm-mappings-table"><thead><tr>${pickHead()}${showOriginal ? '<th class="sm-original-column">' + TH("editor.saved.original") + '</th>' : ""}<th>${TH("editor.saved.correction")}</th><th>${TH("editor.saved.appliesTo")}</th></tr></thead><tbody>${data.items.map((row,index)=>`<tr>${pickCell(index, row.corrected.title || row.corrected.series_title || row.key)}${showOriginal ? `<td>${itemDetails(row.original,row.original_key)}</td>` : ""}<td>${itemDetails(row.corrected,row.key)}</td><td><div class="sm-scope"><strong>${esc(row.scope_label || T("editor.saved.allPairs"))}</strong><span class="sm-scope-meta">${esc(row.provider)} · ${esc(row.instance === "default" ? T("editor.saved.default") : row.instance)} · ${esc(row.feature)}</span><div class="sm-saved-meta"><small>${row.origin === "interactive_sync" ? T("editor.saved.inInteractive") : row.origin === "editor" ? T("editor.saved.inEditor") : row.origin === "analyzer" ? T("editor.saved.inAnalyzer") : row.origin === "hub" ? T("editor.saved.inHub") : T("editor.saved.override")}</small>${row.saved_at ? `<small>${esc((window.CW?.I18n || window.__cwI18n)?.date?.(row.saved_at))}</small>` : ""}${row.excluded ? `<span class="sm-block-label" title="${TH("editor.saved.excludedHint")}">${icon("block")}${TH("editor.saved.blocked")}</span>` : ""}</div><div class="sm-row-actions">${editor ? `<button type="button" class="sm-edit" data-edit-mapping="${index}" title="${TH("editor.saved.editMapping")}" aria-label="${TH("editor.saved.editLabel", {name: row.corrected.title || row.corrected.series_title || row.key})}">${icon("edit")}</button>` : ""}<button type="button" class="sm-delete" data-delete-mapping="${index}" title="${TH("editor.saved.deleteMapping")}" aria-label="${TH("editor.saved.deleteLabel", {name: row.corrected.title || row.corrected.series_title || row.key})}">${icon("delete")}</button></div></div></td></tr>`).join("")}</tbody></table>` : '<div class="sm-empty">' + TH("editor.saved.noMappings") + '<p>' + TH("editor.saved.noMappingsHint") + '</p></div>';
       if (data.items.length) resizeMappingColumns($(".sm-results table"), columnWidths);
       const nounKey = entryType === "block" ? "editor.saved.rangeBlocked" : "editor.saved.rangeCorrections";
       $("[data-count]").textContent = T(nounKey, {start: total ? offset+1 : 0, end: Math.min(offset+50,total), count: total});
@@ -306,6 +306,20 @@ export function open(trigger, editor) {
   groupsButton.type = "button";
   groupsButton.textContent = T("editor.saved.episodeGroups");
   $(".sm-transfer").prepend(groupsButton);
+  const addButton = document.createElement("button");
+  addButton.type = "button";
+  addButton.innerHTML = icon("add") + TH("editor.saved.addMapping");
+  $(".sm-transfer").prepend(addButton);
+  addButton.onclick = () => {
+    if (editing) return;
+    if (editor?.state?.hasChanges || editor?.state?.saving || editor?.state?.loading || editor?.state?.mappingEditing) {
+      $(".sm-edit-error").textContent = T("editor.saved.saveFirst");
+      return;
+    }
+    root.close();
+    if (window.cwOpenFixMatchPicker) window.cwOpenFixMatchPicker();
+    else window.location.assign("/hub?fix-match=1");
+  };
   groupsButton.onclick = async () => {
     if (editing) return;
     if (editor?.state?.hasChanges || editor?.state?.saving || editor?.state?.loading || editor?.state?.mappingEditing) {
@@ -313,7 +327,7 @@ export function open(trigger, editor) {
       return;
     }
     const {openEpisodeGroups} = await import(`/assets/js/editor/episode-groups.js?v=${encodeURIComponent(window.APP_VERSION || "1")}`);
-    await openEpisodeGroups(groupsButton, {pairId:"",
+    await openEpisodeGroups(groupsButton, {pairId:"", backTo:"editor.groups.backToRules",
       onSaved:() => { if (editor && !editor.state.hasChanges) editor.loadState(); }});
   };
   $("[data-import]").onclick = () => $("[data-import-file]").click();
@@ -404,6 +418,7 @@ export function open(trigger, editor) {
     picked.clear();
     for (const tab of root.querySelectorAll("[data-view]")) tab.setAttribute("aria-pressed", String(tab === button));
     $(".sm-add-block").hidden = entryType !== "block";
+    addButton.hidden = entryType !== "mapping";
     $(".sm-note").textContent = entryType === "block"
       ? T("editor.saved.blocksHint")
       : mappingNote;

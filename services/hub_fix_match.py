@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from fastapi import HTTPException
@@ -39,14 +39,14 @@ def _provider_items(provider: str, instance: str, feature: str) -> dict[str, Any
     return dict(items) if isinstance(items, Mapping) else {}
 
 
-def records(provider: str, instance: str, feature: str, original: Mapping[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+def records(provider: str, instance: str, feature: str, original: Mapping[str, Any], items: Mapping[str, Any] | None = None) -> list[tuple[str, dict[str, Any]]]:
     wanted = _plain_keys(original)
     if not wanted:
         return []
     kind = _group_kind(original)
     return [
         (str(key), dict(item))
-        for key, item in _provider_items(provider, instance, feature).items()
+        for key, item in (_provider_items(provider, instance, feature) if items is None else items).items()
         if isinstance(item, Mapping) and _group_kind(item) == kind and wanted & _plain_keys(item)
     ]
 
@@ -123,23 +123,12 @@ def _pairs(cfg: Mapping[str, Any], request: Any, provider: str, instance: str, f
             for pair in mapping_pairs(dict(cfg), request, provider, instance, feature)]
 
 
-def save(cfg: Mapping[str, Any], request: Any, provider: str, instance: str, feature: str, original: Mapping[str, Any], corrected: Mapping[str, Any], pair_id: str = "") -> dict[str, Any] | JSONResponse:
-    from api.editorAPI import _editor_item_key, _save_policy_manual_batch
+def _corrections(provider: str, instance: str, feature: str, original: Mapping[str, Any], corrected: Mapping[str, Any], items: Mapping[str, Any] | None = None) -> tuple[dict[str, Any], list[str], dict[str, Any], int]:
+    from api.editorAPI import _editor_item_key
     from api.interactiveSyncAPI import prepare_mapping
-    from services.editor_mapping import require_mapping_pair
     from services.saved_mappings import mapping_details
 
-    _check(cfg, request, provider, instance, feature)
-    if pair_id and provider != "CROSSWATCH":
-        require_mapping_pair(dict(cfg), request, pair_id, provider, instance, feature)
-    else:
-        pair_id = ""
-    if provider == "CROSSWATCH":
-        found = tracker_records(request, instance, feature, original)
-        if not found:
-            raise HTTPException(404, "not_found")
-        return _tracker_save(request, instance, feature, found, corrected)
-    found = records(provider, instance, feature, original)
+    found = records(provider, instance, feature, original, items)
     if not found:
         raise HTTPException(404, "not_found")
     adds: dict[str, Any] = {}
@@ -154,5 +143,61 @@ def save(cfg: Mapping[str, Any], request: Any, provider: str, instance: str, fea
         adds[new_key] = new_item
         blocks.extend(block for block in new_blocks if block not in blocks)
         mappings[new_key] = dict(original_key=key, original=mapping_details(item), saved_at=now, origin="hub")
+    return adds, blocks, mappings, len(found)
+
+
+def save(cfg: Mapping[str, Any], request: Any, provider: str, instance: str, feature: str, original: Mapping[str, Any], corrected: Mapping[str, Any], pair_id: str = "") -> dict[str, Any] | JSONResponse:
+    from api.editorAPI import _save_policy_manual_batch
+    from services.editor_mapping import require_mapping_pair
+
+    _check(cfg, request, provider, instance, feature)
+    if pair_id and provider != "CROSSWATCH":
+        require_mapping_pair(dict(cfg), request, pair_id, provider, instance, feature)
+    else:
+        pair_id = ""
+    if provider == "CROSSWATCH":
+        found = tracker_records(request, instance, feature, original)
+        if not found:
+            raise HTTPException(404, "not_found")
+        return _tracker_save(request, instance, feature, found, corrected)
+    adds, blocks, mappings, count = _corrections(provider, instance, feature, original, corrected)
     _save_policy_manual_batch([(feature, provider, adds, blocks, instance)], mappings={(feature, provider, instance): mappings}, pair_id=pair_id)
-    return {"ok": True, "count": len(found), "applied": True}
+    return {"ok": True, "count": count, "applied": True}
+
+
+def save_for_target(cfg: Mapping[str, Any], request: Any, provider: str, instance: str, feature: str, changes: Sequence[tuple[Mapping[str, Any], Mapping[str, Any]]]) -> dict[str, Any]:
+    from api.editorAPI import _save_policy_manual_batch
+    from services.editor_mapping import mapping_pairs
+
+    _check(cfg, request, provider, instance, feature)
+    here = (provider, instance)
+    saved: list[str] = []
+    loaded: dict[tuple[str, str], dict[str, Any]] = {}
+    for pair in mapping_pairs(dict(cfg), request, provider, instance, feature):
+        if pair.get("enabled") is False:
+            continue
+        source = (str(pair.get("source") or "").upper(), normalize_instance_id(pair.get("source_instance")))
+        target = (str(pair.get("target") or "").upper(), normalize_instance_id(pair.get("target_instance")))
+        two_way = "two" in str(pair.get("mode") or "").lower()
+        other = source if target == here else target if two_way and source == here else None
+        if not other or other == here or other[0] == "CROSSWATCH":
+            continue
+        if other not in loaded:
+            loaded[other] = _provider_items(other[0], other[1], feature)
+        adds: dict[str, Any] = {}
+        blocks: list[str] = []
+        mappings: dict[str, Any] = {}
+        for original, corrected in changes:
+            try:
+                more_adds, more_blocks, more_mappings, _count = _corrections(other[0], other[1], feature, original, corrected, loaded[other])
+            except HTTPException as error:
+                if error.status_code in (400, 404):
+                    continue
+                raise
+            adds.update(more_adds)
+            blocks.extend(block for block in more_blocks if block not in blocks)
+            mappings.update(more_mappings)
+        if adds:
+            _save_policy_manual_batch([(feature, other[0], adds, blocks, other[1])], mappings={(feature, other[0], other[1]): mappings}, pair_id=str(pair["id"]))
+            saved.append(str(pair.get("name") or f"{source[0]} → {target[0]}"))
+    return {"ok": True, "pairs": saved}

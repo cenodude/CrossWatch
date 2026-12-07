@@ -23,8 +23,8 @@ test("mapping imports accept legacy files and version 3 groups", async () => {
 test("unsupported formats and invalid group containers fail before confirmation", async () => {
   for (const data of [bundle(4), {...bundle(3), records:{}}, {...bundle(3), episode_groups:{}},
     {...bundle(3), episode_groups:null}, {...bundle(2), episode_groups:[{}]}, {records:[]}]) {
-    await assert.rejects(readMappingFile(file(data)), /Mappings & blocks/);
+    await assert.rejects(readMappingFile(file(data)), /Title mappings/);
   }
-  await assert.rejects(readMappingFile(new Blob(["invalid json"])), /valid Mappings & blocks/);
+  await assert.rejects(readMappingFile(new Blob(["invalid json"])), /valid Title mappings/);
   await assert.rejects(readMappingFile({size:20 * 1024 * 1024 + 1}), /20 MB/);
 });

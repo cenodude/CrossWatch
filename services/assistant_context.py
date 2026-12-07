@@ -61,7 +61,7 @@ def references(request, name, args, output):
         return [{"kind": "event", "label": f"Item event group {row['id']}", "group_id": row["id"]}
                 for row in output.get("events", {}).get("items", [])[:3] if isinstance(row.get("id"), int)]
     if name == "list_saved_mappings":
-        return [{"kind": "mappings", "label": "Open mappings and blocks"}]
+        return [{"kind": "mappings", "label": "Open title mappings"}]
     if name == "list_anime_overrides":
         return [{"kind": "anime", "label": "Open custom anime mappings"}]
     if name == "get_analyzer_problems":
