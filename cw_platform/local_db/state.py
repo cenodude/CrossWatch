@@ -602,6 +602,7 @@ def load_state_features(
     *,
     recent_limit: int | None = None,
     include_sync_users: bool = False,
+    scope: tuple[str, str] | None = None,
 ) -> dict[str, Any]:
     wanted = sorted({str(feature or "").strip().lower() for feature in features or [] if str(feature or "").strip()})
     if not wanted:
@@ -618,6 +619,9 @@ def load_state_features(
             f"SELECT * FROM provider_feature_state WHERE feature IN ({placeholders}) ORDER BY provider, instance, feature",
             wanted,
         ).fetchall(), include_sync_users)
+        if scope is not None:
+            provider, instance = str(scope[0] or "").upper(), normalize_instance_id(scope[1])
+            rows = [row for row in rows if str(row["provider"]).upper() == provider and str(row["instance"] or "default") == instance]
         return _build_state_from_feature_rows(conn, rows, recent_limit=recent_limit)
 
 

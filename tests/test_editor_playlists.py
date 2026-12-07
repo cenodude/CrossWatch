@@ -415,7 +415,7 @@ def test_editor_send_collection_preserves_collected_at(monkeypatch) -> None:
     assert merged["items"][0]["collected_at"] == "2026-01-01T00:00:00Z"
 
 
-def test_editor_datetime_fields_use_utc() -> None:
+def test_editor_datetime_fields_use_the_shared_local_picker() -> None:
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
@@ -430,10 +430,12 @@ def test_editor_datetime_fields_use_utc() -> None:
     assert "editorExtraEditors.openHistoryEditor" in js
     assert "editorExtraEditors.openProgressEditor" in js
     assert "editorExtraEditors.openRatingEditor" in js
-    assert "d.getUTCFullYear()" in datetime_js
-    assert "d.getUTCHours()" in datetime_js
-    assert "new Date(Date.UTC(y, m - 1, dDay, hh, mm, 0))" in datetime_js
-    assert "Times are shown and saved in UTC." in datetime_js
+    assert 'input.type = "datetime-local";' in datetime_js
+    assert "${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T" in datetime_js
+    assert "if (original && localInput(value) === localInput(original)) return original;" in datetime_js
+    assert "date.toISOString()" in datetime_js
+    assert "getUTC" not in datetime_js
+    assert "dt.dateTimeInputToIso(dateInput.value, row.raw.watched_at)" in extra_js
     assert "function openHistoryEditor(row, anchor, displayEl, ctx = {})" in extra_js
     assert "function openProgressEditor(row, anchor, displayEl, ctx = {})" in extra_js
     assert "function updateExtraDisplay(row, el, ctx = {})" in extra_js

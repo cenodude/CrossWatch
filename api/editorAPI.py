@@ -255,9 +255,12 @@ def _provider_instance_label(cfg: Mapping[str, Any], provider: str, instance: An
     friendly = sanitize_instance_label(block.get("label") if isinstance(block, Mapping) else "")
     return friendly or ("Default" if inst == "default" else inst)
 
-def _load_current_state_features(features: set[str] | list[str] | tuple[str, ...]) -> dict[str, Any]:
+def _load_current_state_features(
+    features: set[str] | list[str] | tuple[str, ...],
+    scope: tuple[str, str] | None = None,
+) -> dict[str, Any]:
     try:
-        raw = StateStore(_STATE_BASE).load_state_features(features)
+        raw = StateStore(_STATE_BASE).load_state_features(features, scope=scope)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to read state: {e}")
     return raw if isinstance(raw, dict) else {}
@@ -1060,11 +1063,12 @@ def api_editor_get_state(
     from services.episode_groups import editor_badges, editor_group_index
     cfg = load_config() or {}
     if src in ("state", "current"):
-        raw_state = _load_current_state_features({k})
         raw_policy = _load_policy()
-        providers = _union_providers(raw_state, raw_policy)
-        providers = _filter_provider_names_for_request(cfg, request, providers)
-        chosen = (provider or "").strip() or (providers[0] if providers else "")
+        chosen = (provider or "").strip()
+        raw_state = None if chosen else _load_current_state_features({k})
+        if raw_state is not None:
+            providers = _filter_provider_names_for_request(cfg, request, _union_providers(raw_state, raw_policy))
+            chosen = providers[0] if providers else ""
         if not chosen:
             return {
                 "kind": k,
@@ -1087,6 +1091,8 @@ def api_editor_get_state(
             from cw_platform.pair_scope import pair_feature_scope
             from cw_platform.local_db import state as sqlite_state
             raw_state = sqlite_state.load_pair_state(_STATE_BASE, pair_feature_scope(cfg, pair, k, cfg["pairs"].index(pair) + 1), {k})
+        elif raw_state is None:
+            raw_state = _load_current_state_features({k}, (chosen, inst))
         items = _load_state_items(k, chosen, inst, raw_state=raw_state)
         inherited: dict[str, Any] = {}
         if pair_id:
@@ -1147,11 +1153,12 @@ def api_editor_get_state(
                 editor_group_index(cfg, request, raw_policy, k, pair_id), [(chosen, inst)]),
         }
     if src in ("manual", "manual-overrides", "policy", "overrides"):
-        raw_state = _load_current_state_features({k})
         raw_policy = _load_policy()
-        providers = _union_providers(raw_state, raw_policy)
-        providers = _filter_provider_names_for_request(cfg, request, providers)
-        chosen = (provider or "").strip() or (providers[0] if providers else "")
+        chosen = (provider or "").strip()
+        raw_state = None if chosen else _load_current_state_features({k})
+        if raw_state is not None:
+            providers = _filter_provider_names_for_request(cfg, request, _union_providers(raw_state, raw_policy))
+            chosen = providers[0] if providers else ""
         if not chosen:
             return {
                 "kind": k,
@@ -1169,6 +1176,8 @@ def api_editor_get_state(
         inst = _instance_for_request(cfg, request, chosen, provider_instance)
         _require_instance_scope(cfg, request, chosen, inst)
         pair = require_mapping_pair(cfg, request, pair_id, chosen, inst, k)
+        if raw_state is None:
+            raw_state = _load_current_state_features({k}, (chosen, inst))
         pol_adds, pol_blocks = _load_policy_manual(k, chosen, inst, raw_policy=raw_policy, pair_id=pair_id)
         if not pair_id and not pol_adds and not pol_blocks and raw_state:
             pol_adds, pol_blocks = _load_state_manual(k, chosen, inst, raw_state=raw_state)
@@ -1836,7 +1845,7 @@ def _merge_sent_items_into_state(
         return
     store = _state_store()
     inst = normalize_instance_id(instance)
-    state = store.load_state_features({feature}) or {}
+    state = store.load_state_features({feature}, scope=(provider, inst)) or {}
     current = dict(_load_state_items(feature, provider, inst, raw_state=state))
     if replace_bases:
         current = {k: v for k, v in current.items() if base_key_from_history_event(k) not in replace_bases}
