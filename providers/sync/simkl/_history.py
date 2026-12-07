@@ -733,6 +733,52 @@ def _anime_type_from_row(row: Mapping[str, Any], show: Any, base: Mapping[str, A
     return None
 
 
+def _single_episode_anime_movie(
+    row: Mapping[str, Any],
+    show: Any,
+    anime_type: str | None,
+    show_ids: Mapping[str, Any],
+    title: str | None,
+    year: Any,
+) -> dict[str, Any] | None:
+    if not anime_type or anime_type == "movie" or _int_or_none(row.get("total_episodes_count")) != 1:
+        return None
+    raw_ids = show.get("ids") if isinstance(show, Mapping) else None
+    tmdb_movie = _scalar_id(raw_ids.get("tmdbm")) if isinstance(raw_ids, Mapping) else ""
+    if not tmdb_movie:
+        return None
+    watched_at = ""
+    best_ts: int | None = None
+    for season in row.get("seasons") or []:
+        if not isinstance(season, Mapping):
+            continue
+        for episode in season.get("episodes") or []:
+            if not isinstance(episode, Mapping):
+                continue
+            wa = str(episode.get("watched_at") or episode.get("last_watched_at") or "").strip()
+            ts = _as_epoch(wa)
+            if ts is not None and (best_ts is None or ts > best_ts):
+                best_ts = ts
+                watched_at = wa
+    watched_at = watched_at or str(row.get("last_watched_at") or row.get("watched_at") or "").strip()
+    if _as_epoch(watched_at) is None:
+        return None
+    ids = {key: show_ids[key] for key in ("simkl", "imdb", "mal", "anilist") if show_ids.get(key)}
+    ids["tmdb"] = tmdb_movie
+    item: dict[str, Any] = {
+        "type": "movie",
+        "title": title,
+        "year": year,
+        "ids": ids,
+        "simkl_bucket": "anime",
+        "anime_type": anime_type,
+        "watched": True,
+        "watched_at": watched_at,
+    }
+    _copy_rewatch_fields(item, row)
+    return item
+
+
 def _show_ids_overlap(left: Mapping[str, Any], right: Mapping[str, Any]) -> bool:
     for key in ("tmdb", "imdb", "tvdb", "trakt", "simkl"):
         lv = left.get(key)
@@ -1343,6 +1389,21 @@ def _parse_rows(
                     if limit and added >= limit:
                         return out, thaw, latest_ts_movies, latest_ts_shows, latest_ts_anime, movies_cnt, eps_cnt
                 continue
+            single_movie = _single_episode_anime_movie(row, show, anime_type, show_ids, show_title or series_name, show_year)
+            single_ts = _as_epoch(single_movie["watched_at"]) if single_movie else None
+            if single_movie and single_ts is not None:
+                bucket_key = simkl_key_of(single_movie)
+                event_key = f"{bucket_key}@{single_ts}"
+                if event_key not in out:
+                    scope = _history_scope(single_movie, event_key=event_key)
+                    if scope:
+                        single_movie["_cw_scope"] = scope
+                    out[event_key] = single_movie
+                    thaw.add(bucket_key)
+                    added += 1
+                    latest_ts_anime = max(latest_ts_anime or 0, single_ts)
+                    if limit and added >= limit:
+                        return out, thaw, latest_ts_movies, latest_ts_shows, latest_ts_anime, movies_cnt, eps_cnt
         row_native_aliases: dict[tuple[int, int], dict[str, Any]] = {}
         row_tvdb_coords: set[tuple[int, int]] = set()
         if row_kind == "anime":
@@ -3476,7 +3537,8 @@ def _edit_dates_auth_ok(adapter: Any) -> bool:
     from providers.auth._auth_SIMKL import auth_version
 
     raw = getattr(adapter, "raw_cfg", None)
-    block = raw.get("simkl") if isinstance(raw, Mapping) and isinstance(raw.get("simkl"), Mapping) else {}
+    block = raw.get("simkl") if isinstance(raw, Mapping) else None
+    block = block if isinstance(block, Mapping) else {}
     token = str(getattr(getattr(adapter, "cfg", None), "access_token", "") or block.get("access_token") or "")
     return auth_version({**block, "access_token": token}) >= 2
 
@@ -3531,7 +3593,7 @@ def _ids_overlap(left: Any, right: Any) -> bool:
 
 
 def _edit_dates_numbers(node: Mapping[str, Any]) -> set[tuple[int | None, int | None]]:
-    out = {(1, _int_or_none(ep.get("number"))) for ep in node.get("episodes") or [] if isinstance(ep, Mapping)}
+    out: set[tuple[int | None, int | None]] = {(1, _int_or_none(ep.get("number"))) for ep in node.get("episodes") or [] if isinstance(ep, Mapping)}
     for season in node.get("seasons") or []:
         if isinstance(season, Mapping):
             s_num = _int_or_none(season.get("number"))
@@ -3540,7 +3602,8 @@ def _edit_dates_numbers(node: Mapping[str, Any]) -> set[tuple[int | None, int | 
 
 
 def _edit_dates_failures(payload: Mapping[str, Any], entries: list[tuple[str, dict[str, Any], Mapping[str, Any]]]) -> dict[int, str]:
-    not_found = payload.get("not_found") if isinstance(payload.get("not_found"), Mapping) else {}
+    not_found = payload.get("not_found")
+    not_found = not_found if isinstance(not_found, Mapping) else {}
     titles = [row for field in ("movies", "shows", "anime") for row in (not_found.get(field) or []) if isinstance(row, Mapping)]
     episodes = [row for row in (not_found.get("episodes") or []) if isinstance(row, Mapping)]
     errors = [row for row in (payload.get("errors") or []) if isinstance(row, Mapping)]
@@ -3553,7 +3616,8 @@ def _edit_dates_failures(payload: Mapping[str, Any], entries: list[tuple[str, di
         if any(_ids_overlap(ids, row.get("ids")) and numbers & _edit_dates_numbers(row) for row in episodes):
             failed[index] = "simkl_edit_dates_not_watched"
         for row in errors:
-            request = row.get("request") if isinstance(row.get("request"), Mapping) else {}
+            request = row.get("request")
+            request = request if isinstance(request, Mapping) else {}
             if not _ids_overlap(ids, request.get("ids")):
                 continue
             if _int_or_none(request.get("rewatch_id")) != _int_or_none(entry.get("rewatch_id")):
@@ -3561,7 +3625,8 @@ def _edit_dates_failures(payload: Mapping[str, Any], entries: list[tuple[str, di
             asked = _edit_dates_numbers(request)
             if asked and not numbers & asked:
                 continue
-            error = row.get("error") if isinstance(row.get("error"), Mapping) else {}
+            error = row.get("error")
+            error = error if isinstance(error, Mapping) else {}
             failed[index] = f"simkl_edit_dates_{error.get('code') or 'error'}"
     return failed
 

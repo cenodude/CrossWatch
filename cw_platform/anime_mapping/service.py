@@ -210,6 +210,9 @@ def _anime_only_keep(svc: "AnimeMappingService", row: Mapping[str, Any], history
     mapping_enabled = bool((svc.cfg.get("anime_mapping") or {}).get("enabled", False))
     if target in {"kitsu", "myanimelist"} and media_type not in ({"movie", "episode"} if history else {"movie", "show"}):
         return False
+    anime_type = str(row.get("anime_type") or "movie").strip().lower()
+    if target in {"kitsu", "myanimelist"} and history and media_type == "movie" and anime_type != "movie":
+        return False
     if not history or media_type not in ("episode", "season"):
         ids = ids_from(row)
         if (history and target == "anilist") or (target in {"kitsu", "myanimelist"} and mapping_enabled):
