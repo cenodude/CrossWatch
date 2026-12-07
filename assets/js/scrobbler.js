@@ -62,9 +62,17 @@
     }, 1400);
   }
 
-  function providerLogo(provider) {
+  function providerLogo(provider, tip = false) {
     const src = logo(provider);
-    return `<span class="sc2-logo brand-${esc(provider)}">${src ? `<img src="${esc(src)}" alt="">` : `<span>${esc(label(provider).slice(0, 1))}</span>`}</span>`;
+    const name = esc(label(provider));
+    return `<span class="sc2-logo brand-${esc(provider)}"${tip ? ` role="img" aria-label="${name}" title="${name}"` : ""}>${src ? `<img src="${esc(src)}" alt="">` : `<span>${esc(label(provider).slice(0, 1))}</span>`}</span>`;
+  }
+
+  function providerLogos(list) {
+    const names = [...new Set(list || [])];
+    if (!names.length) return `<strong>${TH("scrobbler.page.none")}</strong>`;
+    if (names.length === 1) return `<strong class="sc2-runtime-logos">${providerLogo(names[0])}<span>${esc(label(names[0]))}</span></strong>`;
+    return `<strong class="sc2-runtime-logos">${names.map((name) => providerLogo(name, true)).join("")}</strong>`;
   }
 
   function fieldHelp(text) {
@@ -258,8 +266,8 @@
           <article class="sc2-runtime-tile is-groups"><span class="material-symbols-rounded">alt_route</span><div><small>${TH("scrobbler.page.runningRoutes")}</small><strong>${esc(runningRoutes)}</strong></div></article>
           <article class="sc2-runtime-tile is-routes"><span class="material-symbols-rounded">route</span><div><small>${TH("scrobbler.page.routesLabel")}</small><strong>${esc((r.running_route_count || 0) + " / " + (r.configured_route_count || 0))}</strong></div></article>
           <button type="button" class="sc2-runtime-tile is-autostart sc2-tile-toggle ${r.autostart ? "is-on" : "is-off"}" data-autostart="${r.autostart ? "1" : "0"}" title="${esc(r.autostart ? T("scrobbler.page.disableAutostart") : T("scrobbler.page.enableAutostart"))}" aria-pressed="${r.autostart ? "true" : "false"}"><span class="material-symbols-rounded">power_settings_new</span><div><small>${TH("scrobbler.page.autostart")}</small><strong>${esc(r.autostart ? T("scrobbler.page.on") : T("scrobbler.page.off"))}</strong></div><small class="sc2-tile-hint">${TH("scrobbler.page.toggleHint")}</small></button>
-          <article class="sc2-runtime-tile is-sources"><span class="material-symbols-rounded">dns</span><div><small>${TH("scrobbler.page.sources")}</small><strong>${esc((r.active_source_providers || []).map(label).join(", ") || T("scrobbler.page.none"))}</strong></div></article>
-          <article class="sc2-runtime-tile is-sinks"><span class="material-symbols-rounded">database</span><div><small>${TH("scrobbler.page.sinks")}</small><strong>${esc((r.active_sinks || []).map(label).join(", ") || T("scrobbler.page.none"))}</strong></div></article>
+          <article class="sc2-runtime-tile is-sources"><span class="material-symbols-rounded">dns</span><div><small>${TH("scrobbler.page.sources")}</small>${providerLogos(r.active_source_providers)}</div></article>
+          <article class="sc2-runtime-tile is-sinks"><span class="material-symbols-rounded">database</span><div><small>${TH("scrobbler.page.sinks")}</small>${providerLogos(r.active_sinks)}</div></article>
           <article class="sc2-runtime-tile ${r.error ? "is-error" : "is-clean"}"><span class="material-symbols-rounded">${r.error ? "warning" : "check_circle"}</span><div><small>${TH("scrobbler.page.runtimeError")}</small><strong>${esc(r.error || T("scrobbler.page.none"))}</strong></div></article>
         </div>
         <div class="sc2-runtime-actions">

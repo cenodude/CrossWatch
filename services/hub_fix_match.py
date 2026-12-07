@@ -109,15 +109,31 @@ def locate(cfg: Mapping[str, Any], request: Any, provider: str, instance: str, f
         raise HTTPException(404, "not_found")
     found.sort(key=lambda row: str(row[1].get("watched_at") or ""), reverse=True)
     key, item = found[0]
-    return {"ok": True, "key": key, "item": item, "count": len(found)}
+    return {"ok": True, "key": key, "item": item, "count": len(found), "pairs": _pairs(cfg, request, provider, instance, feature)}
 
 
-def save(cfg: Mapping[str, Any], request: Any, provider: str, instance: str, feature: str, original: Mapping[str, Any], corrected: Mapping[str, Any]) -> dict[str, Any] | JSONResponse:
+def _pairs(cfg: Mapping[str, Any], request: Any, provider: str, instance: str, feature: str) -> list[dict[str, Any]]:
+    from services.editor_mapping import mapping_pairs
+
+    if provider == "CROSSWATCH":
+        return []
+    return [{"id": str(pair["id"]), "name": str(pair.get("name") or ""),
+             "source": {"provider": str(pair.get("source") or "").upper(), "instance": normalize_instance_id(pair.get("source_instance"))},
+             "target": {"provider": str(pair.get("target") or "").upper(), "instance": normalize_instance_id(pair.get("target_instance"))}}
+            for pair in mapping_pairs(dict(cfg), request, provider, instance, feature)]
+
+
+def save(cfg: Mapping[str, Any], request: Any, provider: str, instance: str, feature: str, original: Mapping[str, Any], corrected: Mapping[str, Any], pair_id: str = "") -> dict[str, Any] | JSONResponse:
     from api.editorAPI import _editor_item_key, _save_policy_manual_batch
     from api.interactiveSyncAPI import prepare_mapping
+    from services.editor_mapping import require_mapping_pair
     from services.saved_mappings import mapping_details
 
     _check(cfg, request, provider, instance, feature)
+    if pair_id and provider != "CROSSWATCH":
+        require_mapping_pair(dict(cfg), request, pair_id, provider, instance, feature)
+    else:
+        pair_id = ""
     if provider == "CROSSWATCH":
         found = tracker_records(request, instance, feature, original)
         if not found:
@@ -138,5 +154,5 @@ def save(cfg: Mapping[str, Any], request: Any, provider: str, instance: str, fea
         adds[new_key] = new_item
         blocks.extend(block for block in new_blocks if block not in blocks)
         mappings[new_key] = dict(original_key=key, original=mapping_details(item), saved_at=now, origin="hub")
-    _save_policy_manual_batch([(feature, provider, adds, blocks, instance)], mappings={(feature, provider, instance): mappings}, pair_id="")
+    _save_policy_manual_batch([(feature, provider, adds, blocks, instance)], mappings={(feature, provider, instance): mappings}, pair_id=pair_id)
     return {"ok": True, "count": len(found), "applied": True}

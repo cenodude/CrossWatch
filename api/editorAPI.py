@@ -43,7 +43,7 @@ from cw_platform.provider_instances import (
 from services import playlists as playlist_svc
 from services.editor_mapping import MappingRequest as EditorMappingRequest, BlockRequest
 from services.editor_origin import OriginRequest
-from services.mapping_transfer import RuleIdentity
+from services.mapping_transfer import RuleBatch, RuleIdentity
 from services.episode_groups import GroupRequest
 from services.episode_alignment import AlignmentRequest, ApplyRequest
 
@@ -108,7 +108,7 @@ def api_saved_mappings(request: Request, q: str = Query(default="", max_length=2
                        provider: str = "", instance: str = "", feature: str = "",
                        pair_id: str = "", entry_type: Literal["mapping", "block"] = "mapping",
                        offset: int = Query(default=0, ge=0), limit: int = Query(default=50, ge=1, le=100),
-                       user_profile: str = Query(default="", max_length=64)):
+                       user_profile: str = Query(default="", max_length=64), rules_only: bool = False):
     from cw_platform.access_policy import profile_instances_map, profile_allows_instance, user_can_access_pair
     from cw_platform.provider_instances import normalize_overview_scope
     from services.saved_mappings import saved_corrections, saved_blocks
@@ -137,6 +137,9 @@ def api_saved_mappings(request: Request, q: str = Query(default="", max_length=2
             and (not instance or row["instance"] == instance) and (not feature or row["feature"] == feature)
             and (not query or query in json.dumps(row, ensure_ascii=False).casefold())]
     rows.sort(key=lambda row: (-(row["saved_at"] or 0), row["provider"], row["instance"], row["feature"], row["key"]))
+    if rules_only:
+        return dict(ok=True, total=len(rows), rules=[dict(provider=row["provider"], instance=row["instance"], pair_id=row["pair_id"],
+                                                          feature=row["feature"], key=row["key"], entry_type=entry_type) for row in rows])
     page = rows[offset:offset + limit]
     if entry_type == "block":
         from services.saved_mappings import mapping_details
@@ -158,6 +161,12 @@ def api_saved_mappings(request: Request, q: str = Query(default="", max_length=2
 def api_delete_mapping(payload: RuleIdentity, request: Request):
     from services.mapping_transfer import delete_rule
     return delete_rule(request, payload)
+
+
+@router.post("/mappings/delete-many")
+def api_delete_mappings(payload: RuleBatch, request: Request):
+    from services.mapping_transfer import delete_rules
+    return delete_rules(request, payload)
 
 
 @router.get("/mappings/export")
@@ -1783,6 +1792,38 @@ def _send_item_keys(feature: Kind, item: Mapping[str, Any]) -> set[str]:
     return {key for key in keys if key}
 
 
+SEND_ISSUES_MAX = 50
+
+
+def _send_issue(item: Mapping[str, Any], status: str, reason: str = "") -> dict[str, Any]:
+    out: dict[str, Any] = {"status": status, "reason": reason}
+    for field in ("type", "title", "year", "season", "episode", "series_title", "show_title"):
+        if item.get(field) not in (None, ""):
+            out[field] = item.get(field)
+    return out
+
+
+def _send_issues(feature: Kind, items: list[dict[str, Any]], result: Mapping[str, Any], excluded: list[tuple[Any, Any]]) -> list[dict[str, Any]]:
+    raw_details = result.get("failure_details")
+    details: Mapping[str, Any] = raw_details if isinstance(raw_details, Mapping) else {}
+    unresolved = {str(k) for k in result.get("unresolved_keys") or [] if k}
+    skipped = {str(k) for k in result.get("skipped_keys") or [] if k}
+    issues = [_send_issue(item, "excluded", str(reason or "")) for item, reason in excluded if isinstance(item, Mapping)]
+    if not (details or unresolved or skipped):
+        return issues[:SEND_ISSUES_MAX]
+    for item in items:
+        if len(issues) >= SEND_ISSUES_MAX:
+            break
+        keys = _send_item_keys(feature, item)
+        failure = next((details[key] for key in keys if isinstance(details.get(key), Mapping)), None)
+        if failure is not None or keys & unresolved:
+            failure = failure or {}
+            issues.append(_send_issue(item, "unresolved", str(failure.get("hint") or failure.get("reason") or "")))
+        elif keys & skipped:
+            issues.append(_send_issue(item, "skipped"))
+    return issues
+
+
 def _merge_sent_items_into_state(
     provider: str,
     instance: str,
@@ -2060,7 +2101,8 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
         if not eligible_items:
             results.append({"provider": provider, "instance": instance, "ok": True,
                             "result": {"attempted": 0, "confirmed": 0, "skipped": len(unknown_skipped)},
-                            "excluded": [{"item": item, "reason": reason} for item, reason in unknown_skipped]})
+                            "excluded": [{"item": item, "reason": reason} for item, reason in unknown_skipped],
+                            "issues": _send_issues(feature, [], {}, list(unknown_skipped))})
             totals["skipped"] += len(unknown_skipped)
             continue
 
@@ -2117,6 +2159,9 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
         entry = {"provider": provider, "instance": instance, "ok": bool(res.get("ok", True)), "result": res}
         if unknown_skipped:
             entry["excluded"] = [{"item": item, "reason": reason} for item, reason in unknown_skipped]
+        issues = _send_issues(feature, send_items, res, list(unknown_skipped))
+        if issues:
+            entry["issues"] = issues
         if rejected:
             entry.update(error="unsupported_rating", rejected=rejected, rating_scale=rating_scale(provider, cfg_view))
         results.append(entry)

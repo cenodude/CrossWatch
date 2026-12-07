@@ -273,7 +273,7 @@
         "summary": "將新增：{{add}} · 已清理 ID：{{cleaned}} · 可能重複：{{duplicates}}",
         "search": "搜尋標題",
         "tickAll": "全選",
-        "untickAll": "全不選",
+        "untickAll": "清除選取",
         "episodes_one": "{{count}} 集",
         "episodes_other": "{{count}} 集",
         "needLook_one": "{{count}} 項需要查看",
@@ -300,6 +300,7 @@
         "duplicatesLeftOut_one": "已略過 {{count}} 個可能重複的項目",
         "duplicatesLeftOut_other": "已略過 {{count}} 個可能重複的項目",
         "checkFailed": "無法檢查這些帳戶。請使用「重新檢查」。",
+        "issueHas": "{{name}} 已有此項",
         "unconfirmed_one": "{{count}} 項未確認。重新檢查會保持未勾選，避免重複新增觀看紀錄。",
         "unconfirmed_other": "{{count}} 項未確認。重新檢查會保持未勾選，避免重複新增觀看紀錄。",
         "checkAgain": "重新檢查"
@@ -2929,7 +2930,19 @@
       "importFailed": "無法匯入對應、封鎖和集數群組。",
       "selectScope": "請為此封鎖選擇來源、執行個體和功能。",
       "deleted": "對應已刪除。未來的同步會使用剩餘的規則。",
-      "blocksHint": "封鎖會將項目排除在未來的同步之外。新的封鎖會套用到使用所選服務執行個體的所有配對。屬於修正的封鎖會隨該對應一起管理。"
+      "blocksHint": "封鎖會將項目排除在未來的同步之外。新的封鎖會套用到使用所選服務執行個體的所有配對。屬於修正的封鎖會隨該對應一起管理。",
+      "selectPage": "選擇本頁全部",
+      "selectRow": "選擇 {{name}}",
+      "picked": "已選擇 {{count}} 項",
+      "pickAll": "選擇全部 {{count}} 個符合項目",
+      "clearPicks": "清除選取",
+      "deleteSelected": "刪除所選",
+      "unblockSelected": "解除封鎖所選",
+      "deleteManyConfirm": "要刪除 {{count}} 個已儲存的對應嗎？原始項目的自動封鎖也會一併移除。",
+      "unblockManyConfirm": "要解除封鎖 {{count}} 個項目嗎？它們可以再次參與之後的同步。",
+      "deletedMany": "已刪除 {{count}} 個對應。之後的同步將使用其餘規則。",
+      "unblockedMany": "已解除封鎖 {{count}} 個項目。",
+      "bulkSkipped": "已略過 {{count}} 項，因為它們已變更或屬於某個對應。"
     },
     "raw": {
       "tracker": "追蹤器狀態",

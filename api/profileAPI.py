@@ -1665,7 +1665,7 @@ def api_profile_fix_match(request: Request, payload: dict[str, Any] = Body(...))
         corrected = payload.get("item")
         if not isinstance(corrected, dict):
             return _json_error("invalid_request", 400)
-        result = hub_fix_match.save(cfg, request, provider, instance, feature, original, corrected)
+        result = hub_fix_match.save(cfg, request, provider, instance, feature, original, corrected, str(payload.get("pair_id") or "")[:256])
     if isinstance(result, JSONResponse):
         return result
     return JSONResponse(result, headers={"Cache-Control": "no-store"})

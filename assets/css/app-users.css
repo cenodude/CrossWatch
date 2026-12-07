@@ -243,7 +243,7 @@
   padding: 0 10px;
   overflow: hidden;
   border: 1px solid rgba(132, 160, 255, .24);
-  border-radius: 999px;
+  border-radius: 8px;
   background: rgba(102, 128, 255, .13);
   color: var(--fg, #cbd7ff);
   font-size: 12px;

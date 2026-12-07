@@ -270,6 +270,18 @@ def delete_override(rule_id: Any) -> bool:
     return True
 
 
+def delete_overrides(rule_ids: Any) -> int:
+    wanted = {_text(rule_id, 64) for rule_id in rule_ids or [] if _text(rule_id, 64)}
+    if not wanted:
+        return 0
+    with _LOCK:
+        rows = load_overrides()
+        kept = [r for r in rows if r.get("id") not in wanted]
+        if len(kept) < len(rows):
+            save_overrides(kept)
+    return len(rows) - len(kept)
+
+
 def export_payload() -> dict[str, Any]:
     return {"overrides": load_overrides(), "updated_at": int(time.time())}
 

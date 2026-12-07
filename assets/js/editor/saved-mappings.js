@@ -70,17 +70,20 @@ function itemDetails(item, key, blocked = false) {
   return `<div class="sm-item-heading">${blocked ? `<span class="sm-block-icon" role="img" aria-label="${TH("editor.saved.blocked")}" title="${TH("editor.saved.blockedItem")}">${icon("block")}</span>` : ""}<strong>${esc(title)}</strong><span class="sm-muted">${esc([item.year, coordinates, item.type].filter(Boolean).join(" · "))}</span></div><div class="sm-ids">${Object.entries(ids).filter(([,value])=>value).map(([name,value])=>`<span>${esc(name.toUpperCase())}: ${esc(value)}</span>`).join("")}</div>${key ? `<small class="sm-key">${esc(key)}</small>` : ""}`;
 }
 
+const pickHead = () => `<th class="sm-pick"><input type="checkbox" data-pick-page aria-label="${TH("editor.saved.selectPage")}"></th>`;
+const pickCell = (index, name) => `<td class="sm-pick"><input type="checkbox" data-pick="${index}" aria-label="${TH("editor.saved.selectRow", {name})}"></td>`;
+
 function blockedRows(rows) {
-  return `<table class="sm-blocks-table"><thead><tr><th>${TH("editor.saved.blockedItem")}</th><th>${TH("editor.saved.appliesTo")}</th><th>${TH("editor.saved.action")}</th></tr></thead><tbody>${rows.map((row,index) => `<tr><td>${row.corrected ? itemDetails(row.corrected,row.key,true) : `<div class="sm-item-heading"><span class="sm-block-icon" role="img" aria-label="${TH("editor.saved.blocked")}" title="${TH("editor.saved.blockedItem")}">${icon("block")}</span><strong>${esc(row.key)}</strong></div><small>${TH("editor.saved.noSaved")}</small>`}</td><td><div class="sm-scope"><strong>${esc(row.scope_label || T("editor.saved.allPairs"))}</strong><span class="sm-scope-meta">${esc(row.provider)} · ${esc(row.instance === "default" ? T("editor.saved.default") : row.instance)} · ${esc(row.feature)}</span></div></td><td><button type="button" data-unblock="${index}">${icon("lock_open")}${TH("editor.saved.unblock")}</button></td></tr>`).join("")}</tbody></table>`;
+  return `<table class="sm-blocks-table"><thead><tr>${pickHead()}<th>${TH("editor.saved.blockedItem")}</th><th>${TH("editor.saved.appliesTo")}</th><th>${TH("editor.saved.action")}</th></tr></thead><tbody>${rows.map((row,index) => `<tr>${pickCell(index, row.corrected?.title || row.corrected?.series_title || row.key)}<td>${row.corrected ? itemDetails(row.corrected,row.key,true) : `<div class="sm-item-heading"><span class="sm-block-icon" role="img" aria-label="${TH("editor.saved.blocked")}" title="${TH("editor.saved.blockedItem")}">${icon("block")}</span><strong>${esc(row.key)}</strong></div><small>${TH("editor.saved.noSaved")}</small>`}</td><td><div class="sm-scope"><strong>${esc(row.scope_label || T("editor.saved.allPairs"))}</strong><span class="sm-scope-meta">${esc(row.provider)} · ${esc(row.instance === "default" ? T("editor.saved.default") : row.instance)} · ${esc(row.feature)}</span></div></td><td><button type="button" data-unblock="${index}">${icon("lock_open")}${TH("editor.saved.unblock")}</button></td></tr>`).join("")}</tbody></table>`;
 }
 
 export function resizeMappingColumns(table, savedWidths = new Map()) {
   if (!table) return;
-  const headers = [...table.querySelectorAll("thead th")];
+  const headers = [...table.querySelectorAll("thead th:not(.sm-pick)")];
   if (headers.length < 2) return;
   const key = headers.map(header => header.textContent).join("|");
   const initial = headers.map(header => header.getBoundingClientRect().width);
-  const total = initial.reduce((sum, width) => sum + width, 0);
+  const total = table.getBoundingClientRect().width;
   if (!total) return;
   let widths = savedWidths.get(key) || initial.map(width => width / total * 100);
   const apply = () => {
@@ -142,15 +145,42 @@ export function open(trigger, editor) {
     <div class="sm-filters"><label>${TH("editor.saved.search")}<input type="search" placeholder="${TH("editor.saved.searchPlaceholder")}" data-search></label><label>${TH("editor.saved.source")}<select data-source aria-label="${TH("editor.saved.source")}" data-cw-sort="alphabetical"><option value="">${TH("editor.saved.allSources")}</option></select></label><label>${TH("editor.saved.feature")}<select data-feature aria-label="${TH("editor.saved.feature")}"><option value="">${TH("editor.saved.allFeatures")}</option>${["watchlist","history","ratings","progress","collection"].map(f=>`<option value="${f}">${f[0].toUpperCase()+f.slice(1)}</option>`).join("")}</select></label><button type="button" data-refresh>${icon("refresh")}${TH("editor.saved.refresh")}</button></div>
     <p class="sm-note">${TH("editor.saved.note")}</p>
     <form class="sm-add-block" hidden><label>${TH("editor.saved.itemKey")}<input data-block-key required maxlength="1024" placeholder="${TH("editor.saved.keyPlaceholder")}"></label><button type="submit">${icon("block")}${TH("editor.saved.blockItem")}</button><small>${TH("editor.saved.blockHint")}</small></form>
-    <p class="sm-edit-error" role="alert"></p><p class="sm-action-status" role="status"></p><div class="sm-results" aria-live="polite"></div><footer><span data-count></span><div><button type="button" data-prev>${TH("editor.saved.previous")}</button><button type="button" data-next>${TH("editor.saved.next")}</button></div></footer>`;
+    <p class="sm-edit-error" role="alert"></p><p class="sm-action-status" role="status"></p><div class="sm-bulk" hidden><span data-picked></span><button type="button" data-pick-all></button><button type="button" data-pick-clear>${TH("editor.saved.clearPicks")}</button><button type="button" data-bulk></button></div><div class="sm-results" aria-live="polite"></div><footer><span data-count></span><div><button type="button" data-prev>${TH("editor.saved.previous")}</button><button type="button" data-next>${TH("editor.saved.next")}</button></div></footer>`;
   document.body.append(root);
   const $ = selector => root.querySelector(selector);
   let offset = 0, total = 0, controller, timer, editing = false, afterClose;
   let entryType = "mapping";
   const mappingNote = $(".sm-note").textContent;
   let currentRows = [];
+  const picked = new Map();
   const columnWidths = new Map();
   const scope = () => String(window.CW?.OverviewProfile?.id || "");
+
+  function filterParams(extra) {
+    const params = new URLSearchParams({q:$("[data-search]").value,feature:$("[data-feature]").value,user_profile:scope(),entry_type:entryType,...extra});
+    if ($("[data-source]").value) {
+      const [provider,instance] = JSON.parse($("[data-source]").value);
+      params.set("provider",provider); params.set("instance",instance);
+    }
+    return params;
+  }
+  const pickId = row => JSON.stringify(ruleIdentity(row));
+  function syncPicks() {
+    const boxes = [...root.querySelectorAll("[data-pick]")];
+    boxes.forEach(box => { box.checked = picked.has(pickId(currentRows[Number(box.dataset.pick)])); });
+    const page = root.querySelector("[data-pick-page]");
+    if (page) {
+      const on = boxes.filter(box => box.checked).length;
+      page.checked = !!on && on === boxes.length;
+      page.indeterminate = !!on && on < boxes.length;
+    }
+    $(".sm-bulk").hidden = !picked.size;
+    $("[data-picked]").textContent = T("editor.saved.picked", {count: String(picked.size)});
+    $("[data-pick-all]").hidden = picked.size >= total;
+    $("[data-pick-all]").textContent = T("editor.saved.pickAll", {count: String(total)});
+    $("[data-bulk]").innerHTML = entryType === "block" ? icon("lock_open") + TH("editor.saved.unblockSelected") : icon("delete") + TH("editor.saved.deleteSelected");
+  }
+  const clearPicks = () => { picked.clear(); syncPicks(); };
 
   async function load() {
     controller?.abort();
@@ -160,12 +190,7 @@ export function open(trigger, editor) {
     $("[data-count]").textContent = "";
     await window.CW?.OverviewProfile?.ready;
     if (request.signal.aborted || !root.open) return;
-    const params = new URLSearchParams({q:$("[data-search]").value,feature:$("[data-feature]").value,offset:String(offset),limit:"50",user_profile:scope()});
-    params.set("entry_type", entryType);
-    if ($("[data-source]").value) {
-      const [provider,instance] = JSON.parse($("[data-source]").value);
-      params.set("provider",provider); params.set("instance",instance);
-    }
+    const params = filterParams({offset:String(offset),limit:"50"});
     try {
       const response = await fetch(`/api/editor/mappings?${params}`, {credentials:"same-origin",cache:"no-store",signal:request.signal});
       if (response.status === 404) throw new Error(T("editor.saved.notAvailable"));
@@ -185,18 +210,19 @@ export function open(trigger, editor) {
       total = data.total;
       currentRows = data.items;
       const showOriginal = data.items.some(row => row.original && Object.keys(row.original).length);
-      $(".sm-results").innerHTML = entryType === "block" ? (data.items.length ? blockedRows(data.items) : '<div class="sm-empty">' + TH("editor.saved.noBlocked") + '</div>') : data.items.length ? `<table class="sm-mappings-table"><thead><tr>${showOriginal ? '<th class="sm-original-column">' + TH("editor.saved.original") + '</th>' : ""}<th>${TH("editor.saved.correction")}</th><th>${TH("editor.saved.appliesTo")}</th></tr></thead><tbody>${data.items.map((row,index)=>`<tr>${showOriginal ? `<td>${itemDetails(row.original,row.original_key)}</td>` : ""}<td>${itemDetails(row.corrected,row.key)}</td><td><div class="sm-scope"><strong>${esc(row.scope_label || T("editor.saved.allPairs"))}</strong><span class="sm-scope-meta">${esc(row.provider)} · ${esc(row.instance === "default" ? T("editor.saved.default") : row.instance)} · ${esc(row.feature)}</span><div class="sm-saved-meta"><small>${row.origin === "interactive_sync" ? T("editor.saved.inInteractive") : row.origin === "editor" ? T("editor.saved.inEditor") : row.origin === "analyzer" ? T("editor.saved.inAnalyzer") : T("editor.saved.override")}</small>${row.saved_at ? `<small>${esc((window.CW?.I18n || window.__cwI18n)?.date?.(row.saved_at))}</small>` : ""}${row.excluded ? `<span class="sm-block-label" title="${TH("editor.saved.excludedHint")}">${icon("block")}${TH("editor.saved.blocked")}</span>` : ""}</div><div class="sm-row-actions">${editor ? `<button type="button" class="sm-edit" data-edit-mapping="${index}" title="${TH("editor.saved.editMapping")}" aria-label="${TH("editor.saved.editLabel", {name: row.corrected.title || row.corrected.series_title || row.key})}">${icon("edit")}</button>` : ""}<button type="button" class="sm-delete" data-delete-mapping="${index}" title="${TH("editor.saved.deleteMapping")}" aria-label="${TH("editor.saved.deleteLabel", {name: row.corrected.title || row.corrected.series_title || row.key})}">${icon("delete")}</button></div></div></td></tr>`).join("")}</tbody></table>` : '<div class="sm-empty">' + TH("editor.saved.noMappings") + '<p>' + TH("editor.saved.noMappingsHint") + '</p></div>';
+      $(".sm-results").innerHTML = entryType === "block" ? (data.items.length ? blockedRows(data.items) : '<div class="sm-empty">' + TH("editor.saved.noBlocked") + '</div>') : data.items.length ? `<table class="sm-mappings-table"><thead><tr>${pickHead()}${showOriginal ? '<th class="sm-original-column">' + TH("editor.saved.original") + '</th>' : ""}<th>${TH("editor.saved.correction")}</th><th>${TH("editor.saved.appliesTo")}</th></tr></thead><tbody>${data.items.map((row,index)=>`<tr>${pickCell(index, row.corrected.title || row.corrected.series_title || row.key)}${showOriginal ? `<td>${itemDetails(row.original,row.original_key)}</td>` : ""}<td>${itemDetails(row.corrected,row.key)}</td><td><div class="sm-scope"><strong>${esc(row.scope_label || T("editor.saved.allPairs"))}</strong><span class="sm-scope-meta">${esc(row.provider)} · ${esc(row.instance === "default" ? T("editor.saved.default") : row.instance)} · ${esc(row.feature)}</span><div class="sm-saved-meta"><small>${row.origin === "interactive_sync" ? T("editor.saved.inInteractive") : row.origin === "editor" ? T("editor.saved.inEditor") : row.origin === "analyzer" ? T("editor.saved.inAnalyzer") : T("editor.saved.override")}</small>${row.saved_at ? `<small>${esc((window.CW?.I18n || window.__cwI18n)?.date?.(row.saved_at))}</small>` : ""}${row.excluded ? `<span class="sm-block-label" title="${TH("editor.saved.excludedHint")}">${icon("block")}${TH("editor.saved.blocked")}</span>` : ""}</div><div class="sm-row-actions">${editor ? `<button type="button" class="sm-edit" data-edit-mapping="${index}" title="${TH("editor.saved.editMapping")}" aria-label="${TH("editor.saved.editLabel", {name: row.corrected.title || row.corrected.series_title || row.key})}">${icon("edit")}</button>` : ""}<button type="button" class="sm-delete" data-delete-mapping="${index}" title="${TH("editor.saved.deleteMapping")}" aria-label="${TH("editor.saved.deleteLabel", {name: row.corrected.title || row.corrected.series_title || row.key})}">${icon("delete")}</button></div></div></td></tr>`).join("")}</tbody></table>` : '<div class="sm-empty">' + TH("editor.saved.noMappings") + '<p>' + TH("editor.saved.noMappingsHint") + '</p></div>';
       if (data.items.length) resizeMappingColumns($(".sm-results table"), columnWidths);
       const nounKey = entryType === "block" ? "editor.saved.rangeBlocked" : "editor.saved.rangeCorrections";
       $("[data-count]").textContent = T(nounKey, {start: total ? offset+1 : 0, end: Math.min(offset+50,total), count: total});
       $("[data-prev]").disabled = offset === 0;
       $("[data-next]").disabled = offset+50 >= total;
+      syncPicks();
       window.CW?.IconSelect?.enhancePlain(root);
     } catch(error) {
       if (!request.signal.aborted) $(".sm-results").innerHTML = `<p class="sm-empty" role="alert">${esc(error.message)}</p>`;
     }
   }
-  const resetScope = () => { if (editing) root.close(); else { offset=0; $("[data-source]").value=""; load(); } };
+  const resetScope = () => { if (editing) root.close(); else { offset=0; picked.clear(); $("[data-source]").value=""; load(); } };
   const closeOnNavigation = () => root.close();
   window.addEventListener("cw:overview-profile-changed", resetScope);
   window.addEventListener("auth-changed", closeOnNavigation);
@@ -235,6 +261,7 @@ export function open(trigger, editor) {
         if (editor && !editor.state.hasChanges) await editor.loadState();
         $("[data-block-key]").value = "";
         offset = 0;
+        picked.clear();
       }
     } catch (error) { if (root.open) $(".sm-edit-error").textContent = error.message; }
     finally {
@@ -312,6 +339,31 @@ export function open(trigger, editor) {
     const [provider,instance] = JSON.parse(source);
     changeBlock({provider, instance, feature, key:$("[data-block-key]").value, pair_id:""}, true);
   };
+  $(".sm-results").addEventListener("change", event => {
+    const box = event.target.closest("[data-pick],[data-pick-page]");
+    if (!box || editing) return;
+    const rows = box.matches("[data-pick-page]") ? currentRows : [currentRows[Number(box.dataset.pick)]];
+    for (const row of rows) if (row) box.checked ? picked.set(pickId(row), ruleIdentity(row)) : picked.delete(pickId(row));
+    syncPicks();
+  });
+  $("[data-pick-clear]").onclick = clearPicks;
+  $("[data-pick-all]").onclick = () => runAction(async () => {
+    const response = await fetch(`/api/editor/mappings?${filterParams({rules_only:"true"})}`, {credentials:"same-origin",cache:"no-store"});
+    const data = await response.json();
+    if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : T("editor.saved.updateFailed"));
+    for (const rule of data.rules) picked.set(JSON.stringify(rule), rule);
+    return "";
+  }, {mutates:false});
+  $("[data-bulk]").onclick = async () => {
+    if (editing || !picked.size) return;
+    const count = String(picked.size), block = entryType === "block";
+    if (!(await (window.CW?.MobileUI?.ask || window.confirm)(T(block ? "editor.saved.unblockManyConfirm" : "editor.saved.deleteManyConfirm", {count})))) return;
+    await runAction(async () => {
+      const result = await postRule("mappings/delete-many", {rules:[...picked.values()]});
+      const done = T(block ? "editor.saved.unblockedMany" : "editor.saved.deletedMany", {count: String(result.deleted)});
+      return result.skipped ? `${done} ${T("editor.saved.bulkSkipped", {count: String(result.skipped)})}` : done;
+    });
+  };
   $(".sm-results").addEventListener("click", async event => {
     const remove = event.target.closest("[data-delete-mapping]");
     if (remove && !editing) {
@@ -349,6 +401,7 @@ export function open(trigger, editor) {
     if (editing) return;
     entryType = button.dataset.view;
     offset = 0;
+    picked.clear();
     for (const tab of root.querySelectorAll("[data-view]")) tab.setAttribute("aria-pressed", String(tab === button));
     $(".sm-add-block").hidden = entryType !== "block";
     $(".sm-note").textContent = entryType === "block"
@@ -357,8 +410,8 @@ export function open(trigger, editor) {
     $(".sm-edit-error").textContent = $(".sm-action-status").textContent = "";
     load();
   };
-  $("[data-search]").oninput = () => { offset=0; clearTimeout(timer); timer=setTimeout(load,200); };
-  for(const field of ["[data-source]","[data-feature]"]) $(field).onchange = () => {offset=0; load();};
+  $("[data-search]").oninput = () => { offset=0; picked.clear(); clearTimeout(timer); timer=setTimeout(load,200); };
+  for(const field of ["[data-source]","[data-feature]"]) $(field).onchange = () => {offset=0; picked.clear(); load();};
   $("[data-prev]").onclick = () => {offset=Math.max(0,offset-50);load();};
   $("[data-next]").onclick = () => {offset+=50;load();};
   window.CW?.MobileUI?.openDialog(root) || root.showModal();

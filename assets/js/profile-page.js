@@ -4605,7 +4605,7 @@
     return { entries: [...selected.values()], lost: open.size > 0 };
   }
 
-  function copyInQuickAdd({ kind, entries, missing = "", knows = () => false, clearSelection, reload, refresh = null, lookup = null, selected = null, sync = null }) {
+  function copyInQuickAdd({ kind, entries, missing = "", straight = false, knows = () => false, clearSelection, reload, refresh = null, lookup = null, selected = null, sync = null }) {
     let items = entries.filter(removableEntry);
     if (!items.length) return void toast(T("profile.remove.empty.nothingText"), true);
     if (typeof window.openManualWatchedModal !== "function") return;
@@ -4628,6 +4628,7 @@
       onlyMissing: true,
       dates: kind === "history",
       preselect: missing ? [missing] : null,
+      skipWhere: straight && !!missing,
       missingCount: (row) => (knows(row) ? items.filter((entry) => !held(entry, row)).length : null),
       selectedRowsForSend: (operation = "add") => (operation === "add" ? items : []),
       rowToSendItem: copyItemFor(kind),
@@ -4788,6 +4789,12 @@
     }
     const { openMappingWorkspace } = await import(`/assets/js/interactive-sync-mapping.js?v=${version}`);
     const context = await request("catalogs");
+    const pairs = Array.isArray(found.pairs) ? found.pairs : [];
+    const pairName = (id) => {
+      const pair = pairs.find((row) => row.id === id);
+      return pair ? pair.name || `${accountName(pair.source)} → ${accountName(pair.target)}` : "";
+    };
+    const scopes = [{ id: "shared", label: T("editor.mapping.everySync") }, ...pairs.map((pair) => ({ id: pair.id, label: T("profile.fixMatch.onlyPair", { pair: pairName(pair.id) }) }))];
     return () => openMappingWorkspace({
       rows: [context.row], total: 1, standalone: true, staged: true, direct: true, onSaved() {}, onClose() {},
       accounts: {
@@ -4804,16 +4811,17 @@
           }
         },
       },
-      scope: "shared", scopes: [{ id: "shared", label: T("editor.mapping.everySync") }],
+      scope: "shared", scopes,
+      scopeNote: (value) => (value === "shared" ? T("profile.fixMatch.noteShared", { name: accountName(ref) }) : T("profile.fixMatch.notePair", { pair: pairName(value) })),
       mappingApi: {
         catalogs: async () => context,
         search: (_row, q, catalog, options) => request("search", { q, catalog }, options),
         episodes: (edits, options) => request("episodes", { item: edits[0].item }, options),
         parts: (_row, simklId, options) => request("parts", { simkl_id: simklId }, options),
-        save: async (edits) => {
+        save: async (edits, scope) => {
           const prepared = await request("prepare", { item: edits[0].item });
           await beforeSave?.(prepared.item);
-          const result = await post("/api/profile/fix-match", { ...base, action: "save", item: prepared.item });
+          const result = await post("/api/profile/fix-match", { ...base, action: "save", item: prepared.item, pair_id: scope && scope !== "shared" ? scope : "" });
           toast(T("profile.fixMatch.saved", { count: Number(result.count) || 1 }));
           invalidateLists();
           hubSide()?.refresh();
@@ -5374,7 +5382,7 @@
       return (Array.isArray(data.selection) ? data.selection : []).map(selectionEntry);
     }
 
-    function copySelected(refresh = null) {
+    function copySelected(refresh = null, straight = false) {
       if (!copyable() || !state.selected.size) return;
       copyInQuickAdd({
         refresh,
@@ -5384,6 +5392,7 @@
         kind: meta().removeKind,
         entries: [...state.selected.values()],
         missing: state.missing,
+        straight,
         knows: (row) => state.endpoints.some((ref) => String(ref.provider).toUpperCase() === String(row.provider || "").toUpperCase() && String(ref.instance || "default") === String(row.instance || "default")),
         clearSelection: () => {
           state.selected.clear();
@@ -5404,7 +5413,7 @@
         entries.forEach((entry) => { if (entry?.key) state.selected.set(String(entry.key), entry); });
         syncSelection();
         return [...state.selected.values()];
-      });
+      }, true);
     }
 
     function removeSelected() {

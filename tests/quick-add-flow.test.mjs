@@ -491,6 +491,16 @@ test("hub copy from a Missing on filter ticks only that account and can use one 
   assert.deepEqual(sent[0].items.map((item) => item.watched_at), ["2026-02-01T12:00:00Z", "2026-02-01T12:00:00Z"]);
 });
 
+test("hub copy from a Missing on button opens on the check and Back still offers the date", async () => {
+  const { r, checks } = await hubCopy({ missing: "SIMKL:default", more: { skipWhere: true } });
+  await settle(20);
+  assert.equal(step(r), "check");
+  assert.deepEqual(checks.map((body) => body.providers[0].provider), ["SIMKL"]);
+  tap(r, "data-role", "prev");
+  assert.equal(step(r), "where");
+  assert.match(r.innerHTML, /data-rx-when="same"/);
+});
+
 test("hub copy never sends to an account whose live check failed", async () => {
   const { r, sent } = await hubCopy({ missing: "SIMKL:default", check: (target) => ({ ok: false, results: [{ ...target, ok: false, error: "live_check_failed" }] }) });
   next(r);
@@ -650,6 +660,35 @@ test("hub copy review hides Fix match for rows the Hub cannot fix", async () => 
   next(other.r);
   await settle(20);
   assert.match(other.r.innerHTML, /data-rv-fix="s:113988:monster"/);
+});
+
+test("hub copy review fixes a possible duplicate on the account it copies to", async () => {
+  const opened = [];
+  const check = (target, body) => (body.review ? { ok: true, results: [{ ...target, ok: true, missing: [0, 1, 2], present: 0, duplicates: { 1: { title: "Monster", season: 3, episode: 3, show_ids: { simkl: "77" } } } }] } : heldBy({})(target, body));
+  const more = { fixMatch: (entry, refs) => opened.push([entry.title, entry.season, entry.episode, entry.show_ids?.simkl, refs.map((ref) => ref.provider).join(",")]), refreshRows: async () => [] };
+  const { r } = await hubCopy({ missing: "SIMKL:default", rows: monsterRows(), check, more });
+  next(r);
+  await settle(20);
+  tap(r, "data-rv-filter", "add");
+  assert.match(r.innerHTML, /data-rv-fix="i:2"/);
+  tap(r, "data-rv-fix", "s:113988:monster");
+  tap(r, "data-rv-fix", "i:2");
+  assert.equal(JSON.stringify(opened), JSON.stringify([["Monster", 3, 3, "77", "SIMKL"], ["Arrival", null, null, null, "SIMKL"]]));
+});
+
+test("hub copy result names each title that was not added and why", async () => {
+  const send = (body) => ({ ok: true, results: [{ ...body.providers[0], ok: true, result: { confirmed: 1, skipped: 1, unresolved: 1 }, issues: [
+    { status: "skipped", type: "episode", series_title: "Monster", season: 1, episode: 8 },
+    { status: "unresolved", reason: "not_found", type: "movie", title: "Arrival", year: 2016 },
+  ] }] });
+  const { r } = await hubCopy({ missing: "SIMKL:default", rows: monsterRows(), check: heldBy({}), send });
+  next(r);
+  await settle(20);
+  tap(r, "data-role", "send");
+  await settle(20);
+  assert.match(r.innerHTML, /Monster S01E08: SIMKL already has this/);
+  assert.match(r.innerHTML, /Arrival \(2016\): SIMKL did not find this title/);
+  assert.doesNotMatch(r.innerHTML, /1 skipped|1 unresolved/);
 });
 
 test("hub copy review cannot be changed while the copy is sending", async () => {

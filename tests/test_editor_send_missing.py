@@ -81,3 +81,14 @@ def test_presence_is_read_live_from_the_account_and_ignores_server_local_ids(mon
     flags = editor_removal.present_on_account({}, "watchlist", "ONLYMISSINGTEST", "default", [dict(ARRIVAL), dict(DUNE), {"type": "movie", "title": "Other", "ids": {"plex": "77"}}])
     assert flags == [True, False, False]
     assert reads == ["watchlist"]
+
+
+def test_send_names_each_row_that_was_not_added() -> None:
+    found = {"type": "episode", "title": "Monster", "season": 1, "episode": 1, "ids": {"tmdb": "1"}, "show_ids": {"tmdb": "9"}, "watched_at": "2025-10-03T10:00:00Z"}
+    lost = {"type": "movie", "title": "Arrival", "year": 2016, "ids": {"tmdb": "2"}, "watched_at": "2025-10-03T10:00:00Z"}
+    done = {"type": "movie", "title": "Heat", "year": 1995, "ids": {"tmdb": "3"}, "watched_at": "2025-10-03T10:00:00Z"}
+    key = lambda item: sorted(editorAPI._send_item_keys("history", item))[0]
+    result = {"skipped_keys": [key(found)], "unresolved_keys": [key(lost)], "failure_details": {key(lost): {"reason": "provider_unresolved", "hint": "not_found"}}}
+    issues = editorAPI._send_issues("history", [found, lost, done], result, [({"type": "movie", "title": "Undated"}, "unknown_watch_date_unsupported")])
+    assert [(row["title"], row["status"], row["reason"]) for row in issues] == [("Undated", "excluded", "unknown_watch_date_unsupported"), ("Monster", "skipped", ""), ("Arrival", "unresolved", "not_found")]
+    assert editorAPI._send_issues("history", [found], {}, []) == []

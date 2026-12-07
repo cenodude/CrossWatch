@@ -100,7 +100,7 @@ def update_block(payload, request):
 def handle_mapping(payload, request):
     from api.editorAPI import load_config, _require_instance_scope
     from api.interactiveSyncAPI import prepare_mapping
-    from services.interactive_sync_catalogs import search_catalogs
+    from services.interactive_sync_catalogs import configured, provider_block, search_catalogs
     from services.interactive_sync_mapping import search_candidates
     from services.interactive_sync_episodes import metadata_key, suggest_episodes
 
@@ -117,7 +117,7 @@ def handle_mapping(payload, request):
         destination, target_instance = str(pair[side]).upper(), normalize_instance_id(pair.get(f"{side}_instance"))
     row: dict[str, Any] = dict(id="editor-item", key=payload.key, item=payload.original, feature=payload.feature,
                source=provider, source_instance=instance, provider=destination, instance=target_instance,
-               operation="add", metadata_only=not bool(pair))
+               operation="add", metadata_only=not pair and not (provider != "CROSSWATCH" and configured(provider, provider_block(cfg, provider, instance))))
     if payload.search_type:
         if provider != "CROSSWATCH" or pair or payload.feature != "history" or payload.original.get("type") not in ("episode", "show"):
             raise HTTPException(400, "Media type changes are only available for individual Tracker history records")
