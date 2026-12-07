@@ -20,6 +20,7 @@ _STATES = {"start": "running", "pause": "paused", "stop": "stopped"}
 UNWRITTEN_SKIPS = frozenset({
     "not_mapped", "not_anime_or_no_mapping", "anime_mapping_unavailable", "missing_media_identity",
     "media_not_found", "unsupported_media_type", "anime_media_type_mismatch", "episode_out_of_range",
+    "unknown_on_simkl", "missing_external_ids", "premium_required",
 })
 
 

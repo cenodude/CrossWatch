@@ -153,7 +153,7 @@ def test_position_is_sent_or_worked_out_from_the_duration(live) -> None:
 def test_premium_required_is_remembered_for_an_hour(live) -> None:
     live.answers.append(_Resp(403, {"code": "premium_required"}))
     assert live.sink.send(event())["error"] == "premium_required"
-    assert live.sink.send(event(session_key="other"))["error"] == "premium_required"
+    assert live.sink.send(event(session_key="other")) == {"ok": True, "skipped": True, "reason": "premium_required", "retryable": False}
     assert len(live.calls) == 1
     assert live.archived[-1]["reason"] == "premium_required"
     for account in live.sink._premium_refused:

@@ -156,7 +156,7 @@ def send_grouped(ev, cfg, send):
             if str(watch.get("route_sink") or "").lower() == "anilist":
                 accepted.add("not_newer")
             if skipped and result.get("reason") not in accepted:
-                return {"ok": False, "error": result.get("reason") or "episode_group_delivery_skipped", "retryable": True}
+                return {"ok": False, "error": result.get("reason") or "episode_group_delivery_skipped", "retryable": result.get("retryable", True)}
             if result.get("ok") is not True:
                 return {"ok": False, "error": "episode_group_delivery_unconfirmed", "retryable": True}
             sent.add(i)

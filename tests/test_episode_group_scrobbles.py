@@ -312,6 +312,17 @@ def test_confirmed_existing_destination_is_not_retried(setup, reason):
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize("retryable", [True, False])
+def test_skipped_destination_part_keeps_sink_retry_choice(setup, retryable):
+    cfg, _ = setup
+    skip = {"ok": True, "skipped": True, "reason": "unknown_on_simkl"}
+    if not retryable:
+        skip["retryable"] = False
+    send_grouped(event(), cfg, lambda ev: skip)
+    result = send_grouped(event(3), cfg, lambda ev: skip)
+    assert result == {"ok": False, "error": "unknown_on_simkl", "retryable": retryable}
+
+
 def test_history_unwatched_hold_prevents_scrobble_readdition(config_base, setup):
     from cw_platform.local_db import episode_groups as storage
     from cw_platform.pair_scope import pair_feature_scope

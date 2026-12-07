@@ -711,6 +711,15 @@ class Dispatcher:
             self._filter_log_state.discard((ev.server_uuid, ev.session_key))
         return True
 
+    def _remember_failed_ids(self, sk: str, ev: ScrobbleEvent) -> None:
+        self._failed_ids[sk] = dict(ev.ids)
+        self._failed_ids.move_to_end(sk)
+        if len(self._failed_ids) > 1024:
+            expired, _ = self._failed_ids.popitem(last=False)
+            self._last_action.pop(expired, None)
+            self._last_progress.pop(expired, None)
+            self._debounce.pop(f"{expired}|pause", None)
+
     def _should_send(self, ev: ScrobbleEvent, cfg: dict[str, Any], sk: str) -> bool:
         last_a = self._last_action.get(sk)
         last_p = self._last_progress.get(sk, -1)
@@ -901,13 +910,7 @@ class Dispatcher:
 
                         record_playback(ev, cfg, delivery="failed", reason=str(result.get("error") or "unknown"))
                         failed = True
-                        self._failed_ids[sk] = dict(ev.ids)
-                        self._failed_ids.move_to_end(sk)
-                        if len(self._failed_ids) > 1024:
-                            expired, _ = self._failed_ids.popitem(last=False)
-                            self._last_action.pop(expired, None)
-                            self._last_progress.pop(expired, None)
-                            self._debounce.pop(f"{expired}|pause", None)
+                        self._remember_failed_ids(sk, ev)
                         if result.get("retryable", not result.get("skipped")):
                             self._failed_sink(sk, pending[1] if newer and pending else ev)
                         elif newer:
@@ -922,7 +925,15 @@ class Dispatcher:
                                  f"user={mask_account(ev.account)} sess={ev.session_key} "
                                  f"reason={result.get('error') or 'unknown'}", "ERROR")
                         continue
-                    self._failed_ids.pop(sk, None)
+                    if isinstance(result, dict) and result.get("skipped") and result.get("retryable") is False:
+                        from cw_platform.event_archive.playback_recorder import UNWRITTEN_SKIPS
+
+                        if str(result.get("reason") or "").strip().lower() in UNWRITTEN_SKIPS:
+                            self._remember_failed_ids(sk, ev)
+                        else:
+                            self._failed_ids.pop(sk, None)
+                    else:
+                        self._failed_ids.pop(sk, None)
                     if isinstance(result, dict) and result.get("ignored") is True:
                         self._last_action.pop(sk, None)
                         self._last_progress.pop(sk, None)

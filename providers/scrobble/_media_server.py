@@ -198,12 +198,12 @@ class MediaServerSink:
                 raise ValueError
         except (ValueError, TypeError):
             return {"ok": False, "skipped": True, "error": "invalid_event"}
-        item = event_item(event)
-        if not item.get("ids") and not item.get("show_ids"):
-            return {"ok": False, "skipped": True, "error": "missing_external_ids"}
         from providers.webhooks.config import sink_configured
         if not sink_configured(cfg, self.name, self._instance_id):
             return {"ok": False, "skipped": True, "error": "not_configured"}
+        item = event_item(event)
+        if not item.get("ids") and not item.get("show_ids"):
+            return {"ok": True, "skipped": True, "reason": "missing_external_ids", "retryable": False}
         view = scrobble_sink_config(cfg, self.name, self._instance_id)
         policy = ((watch.get("route_options") or {}).get("scrobble") or {})
         defaults = ((cfg.get("scrobble") or {}).get("trakt") or {})

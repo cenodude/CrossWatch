@@ -206,7 +206,7 @@ class MovieParadiseSink:
         account = mp_http.account_key(block, self.instance_id)
         refused_at = self._premium_refused.get(account, 0.0)
         if refused_at and time.time() - refused_at < PREMIUM_CACHE_S:
-            return {"ok": False, "error": "premium_required", "retryable": False}
+            return {"ok": True, "skipped": True, "reason": "premium_required", "retryable": False}
         try:
             media = media_payload(event)
         except ValueError as exc:
