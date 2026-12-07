@@ -265,6 +265,8 @@ def _manual_episodes(value: Any) -> list[dict[str, Any]]:
         if raw.get("date_mode") not in (None, ""):
             row["date_mode"] = str(raw["date_mode"]).strip().lower()
             row["watched_on"] = _parse_manual_date(raw.get("watched_on"))
+            if row["date_mode"] == "custom" and raw.get("watched_at"):
+                row["watched_at"] = _manual_exact_time(raw.get("watched_at"))[0] or ""
         out.append(row)
     out.sort(key=lambda row: (row["season"], row["episode"]))
     return out
@@ -273,6 +275,8 @@ def _manual_episodes(value: Any) -> list[dict[str, Any]]:
 def _manual_episode_date_ok(row: dict[str, Any]) -> bool:
     mode = row.get("date_mode")
     if mode == "custom":
+        if "watched_at" in row:
+            return bool(row["watched_at"])
         return bool(row.get("watched_on") and _not_future(_iso_noon_utc(row["watched_on"])))
     if mode == "release":
         return bool(row["air_date"])
@@ -280,6 +284,8 @@ def _manual_episode_date_ok(row: dict[str, Any]) -> bool:
 
 
 def _manual_episode_time(row: dict[str, Any], now: str) -> str:
+    if row["date_mode"] == "custom" and row.get("watched_at"):
+        return str(row["watched_at"])
     picked = {"custom": row.get("watched_on"), "release": row.get("air_date")}.get(row["date_mode"])
     return (_not_future(_iso_noon_utc(picked)) if picked else None) or now
 
@@ -819,7 +825,7 @@ def _manual_watched(payload: dict[str, Any], request: Request) -> JSONResponse:
         return JSONResponse({"ok": False, "error": "undated_needs_episodes"}, status_code=400)
     if undated:
         watched_at, dt_error = _manual_watched_at(cfg, media_type, tmdb_id, "today", None)
-    elif date_mode == "same":
+    elif date_mode == "same" or (date_mode == "custom" and payload.get("watched_at")):
         watched_at, dt_error = _manual_exact_time(payload.get("watched_at"))
     elif date_mode == "range":
         range_times = _manual_range_times(payload.get("watched_on"), payload.get("watched_until"), max(1, len(shared_rows))) if episodes else None

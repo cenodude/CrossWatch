@@ -112,3 +112,23 @@ def test_a_fix_can_be_saved_for_one_sync_pair_only(saved, monkeypatch):
     assert saved[-1][1]["pair_id"] == "p1"
     with pytest.raises(HTTPException):
         hub_fix_match.save(cfg, None, "PLEX", "default", "history", HUB_ROW, corrected, "p2")
+
+
+def test_a_fix_for_missing_titles_is_saved_in_one_go_on_each_sync_that_sends_to_the_account(saved, monkeypatch):
+    from services import editor_mapping
+
+    pairs = [{"id": "p1", "source": "TRAKT", "target": "SIMKL", "features": {"history": {}}},
+             {"id": "p2", "source": "TRAKT", "target": "PLEX", "features": {"history": {}}},
+             {"id": "p3", "source": "SIMKL", "target": "MDBLIST", "features": {"history": {}}},
+             {"id": "p4", "source": "CROSSWATCH", "target": "SIMKL", "features": {"history": {}}}]
+    monkeypatch.setattr(editor_mapping, "request_user", lambda _request: None)
+    monkeypatch.setattr(editor_mapping, "user_can_access_pair", lambda *_args: True)
+    heat = {"type": "movie", "title": "Heat", "year": 1995, "ids": {"tmdb": "949"}}
+    changes = [(HUB_ROW, {"type": "movie", "title": "Arrival", "year": 2016, "ids": {"tmdb": "329865"}}),
+               (heat, {"type": "movie", "title": "Heat", "year": 1995, "ids": {"tmdb": "950"}}),
+               (heat, {"type": "movie", "title": "Heat", "ids": {"bogus": "1"}})]
+    result = hub_fix_match.save_for_target({"pairs": pairs}, None, "SIMKL", "default", "history", changes)
+    assert result["pairs"] == ["TRAKT → SIMKL"]
+    (edits, kwargs), = saved
+    assert (edits[0][1], kwargs["pair_id"]) == ("TRAKT", "p1")
+    assert sorted(edits[0][2]) == ["tmdb:329865", "tmdb:950"]

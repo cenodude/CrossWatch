@@ -190,7 +190,7 @@ async def api_import_mappings(request: Request, file: UploadFile = File(...)):
     try:
         bundle = RuleBundle.model_validate_json(content)
     except ValidationError:
-        raise HTTPException(400, "Invalid mapping file. Use a Mappings & blocks JSON export (version 1, 2 or 3).") from None
+        raise HTTPException(400, "Invalid mapping file. Use a Title mappings JSON export (version 1, 2 or 3).") from None
     return import_rules(request, bundle)
 
 

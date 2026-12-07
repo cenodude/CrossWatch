@@ -37,7 +37,7 @@ const TOOL_LABELS = {
   search_sync_items: "stored sync items",
   explain_sync_item: "item sync evidence",
   list_anime_overrides: "custom anime mappings",
-  list_saved_mappings: "mappings and blocks",
+  list_saved_mappings: "title mappings",
   get_health: "health",
   get_last_sync: "last sync",
   list_pairs: "sync pairs",

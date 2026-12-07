@@ -1183,6 +1183,34 @@ def _history_state_row(raw_key: str, item: Mapping[str, Any], sources: list[dict
     }
 
 
+def _pair_rule_aliases(cfg: Mapping[str, Any]) -> dict[str, str]:
+    try:
+        from cw_platform.config_base import CONFIG
+        from cw_platform.local_db import manual_policy
+
+        policy = manual_policy.load_policy(CONFIG)
+    except Exception:
+        return {}
+    live = {str(pair.get("id")) for pair in cfg.get("pairs") or [] if isinstance(pair, Mapping) and pair.get("id") and pair.get("enabled") is not False}
+    out: dict[str, str] = {}
+    for pair_id, scoped in (policy.get("pairs") or {}).items():
+        if str(pair_id) not in live or not isinstance(scoped, Mapping):
+            continue
+        for provider, node in (scoped.get("providers") or {}).items():
+            if not isinstance(node, Mapping):
+                continue
+            nodes = [("default", node), *[(name, value) for name, value in (node.get("instances") or {}).items() if isinstance(value, Mapping)]]
+            for instance, feature_node in ((name, item.get("history")) for name, item in nodes):
+                records = feature_node.get("mappings") if isinstance(feature_node, Mapping) else None
+                for key, record in (records.items() if isinstance(records, Mapping) else ()):
+                    src = str((record or {}).get("original_key") or "").split("@", 1)[0] if isinstance(record, Mapping) else ""
+                    dest = str(key or "").split("@", 1)[0]
+                    if src and dest and src != dest:
+                        out.setdefault(f"{str(provider).upper()}:{normalize_instance_id(instance)}|{src}", dest)
+                        out[dest] = dest
+    return out
+
+
 def _history_alias_representatives() -> dict[str, str]:
     try:
         import json
@@ -1191,16 +1219,20 @@ def _history_alias_representatives() -> dict[str, str]:
         from services.analyzer import CWS_DIR, _alias_destination_key, _expected_alias_scopes
     except Exception:
         return {}
-    if not CWS_DIR.exists() or not CWS_DIR.is_dir():
-        return {}
     try:
-        expected = _expected_alias_scopes(load_config() or {})
+        cfg = load_config() or {}
     except Exception:
         return {}
+    out: dict[str, str] = _pair_rule_aliases(cfg)
+    if not CWS_DIR.exists() or not CWS_DIR.is_dir():
+        return out
+    try:
+        expected = _expected_alias_scopes(cfg)
+    except Exception:
+        return out
     if not expected:
-        return {}
+        return out
 
-    out: dict[str, str] = {}
     for path in sorted(CWS_DIR.glob("*history.pair_alias*.json")):
         try:
             doc = json.loads(path.read_text("utf-8"))
@@ -1226,7 +1258,10 @@ def _history_alias_representatives() -> dict[str, str]:
 
 
 def _history_aliases(row: Mapping[str, Any], alias_map: Mapping[str, str] | None = None) -> list[str]:
-    rep = (alias_map or {}).get(str(row.get("id") or "").split("@", 1)[0])
+    base = str(row.get("id") or "").split("@", 1)[0]
+    mapping = alias_map or {}
+    rep = mapping.get(base) or next((mapping[scoped] for src in row.get("sources") or [] if isinstance(src, Mapping)
+                                     and (scoped := f"{str(src.get('provider') or '').upper()}:{normalize_instance_id(src.get('instance'))}|{base}") in mapping), None)
     title = _norm_text(row.get("title"))
     typ = str(row.get("type") or "").strip().lower() or "movie"
     bucket = _time_bucket(row.get("sort_epoch") or row.get("watched_at"))

@@ -152,9 +152,9 @@ test("the account list filters on an account and on what is missing there", asyn
   assert.equal(await panel.locator(".cw-hist-card").count(), items.length);
 });
 
-test("the copy icon on a Missing on row selects what is missing there and opens Copy to for that account", async t => {
+test("the fix icon on a Missing on row selects what is missing there and opens Copy to for that account", async t => {
   const {page, side, state} = await fixture(t);
-  const tool = side.getByRole("button", {name:"Copy missing titles to SIMKL", exact:true});
+  const tool = side.getByRole("button", {name:"Fix missing titles on SIMKL", exact:true});
   assert.equal(await tool.evaluate(node => getComputedStyle(node).opacity), "0");
   await side.locator("li.has-tool").filter({hasText:"Missing on SIMKL"}).hover();
   await tool.click();
@@ -165,6 +165,24 @@ test("the copy icon on a Missing on row selects what is missing there and opens 
   assert.equal(await page.locator("#profile-history-coverage").inputValue(), "missing:SIMKL:default");
   const sent = await page.evaluate(() => { const ctx = window.calls.find(call => call.mode === "rows").rowsCtx; return {preselect:ctx.preselect, count:ctx.selectedRowsForSend().length}; });
   assert.deepEqual(sent, {preselect:["SIMKL:default"], count:items.length});
+});
+
+test("an active Missing on row keeps its close mark next to the fix icon", async t => {
+  const {side} = await fixture(t);
+  const row = side.locator("li.has-tool").filter({hasText:"Missing on SIMKL"});
+  await row.locator(".cw-side-card").click();
+  await row.hover();
+  const gap = await row.evaluate(li => {
+    const card = li.querySelector(".cw-side-card");
+    const mark = getComputedStyle(card, "::after");
+    const tool = li.querySelector(".cw-side-row-tool").getBoundingClientRect();
+    const end = card.getBoundingClientRect().right - parseFloat(getComputedStyle(card).paddingRight);
+    return {pressed: card.getAttribute("aria-pressed"), mark: mark.content, opacity: mark.opacity, clear: tool.left - end};
+  });
+  assert.equal(gap.pressed, "true");
+  assert.equal(gap.mark, '"close"');
+  assert.equal(gap.opacity, "1");
+  assert.ok(gap.clear >= 0, `fix icon overlaps the close mark by ${-gap.clear}px`);
 });
 
 test("sorting and clearing filters each ask for the list once", async t => {

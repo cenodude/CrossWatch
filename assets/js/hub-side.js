@@ -503,7 +503,7 @@
 
   function attentionRow(row) {
     const inner = `<span class="cw-side-card-logo">${icon(row.icon)}</span><span class="cw-side-card-name"><span>${esc(row.label)}</span></span>`;
-    const tool = row.copy ? `<button type="button" class="cw-side-icon cw-side-row-tool" data-side-copy="${esc(row.value)}" title="${esc(row.copy)}" aria-label="${esc(row.copy)}">${icon("content_copy")}</button>` : "";
+    const tool = row.copy ? `<button type="button" class="cw-side-icon cw-side-row-tool" data-side-copy="${esc(row.value)}" title="${esc(row.copy)}" aria-label="${esc(row.copy)}">${icon("build")}</button>` : "";
     return row.filter
       ? `<li class="cw-side-attention${tool ? " has-tool" : ""}"><button type="button" class="cw-side-card" data-side-filter="${esc(row.filter)}" data-side-value="${esc(row.value)}" aria-pressed="${!!row.active}">${inner}<b>${num(row.count)}</b></button>${tool}</li>`
       : `<li class="cw-side-attention"><span class="cw-side-card">${inner}</span></li>`;

@@ -79,7 +79,7 @@ def mapping_row(payload, request):
         source = an._prov_token(row["source"], row["source_instance"])
         target = an._prov_token(row["provider"], row["instance"])
         if context.groups().contains(source, target, row["item"]):
-            raise HTTPException(409, "This episode belongs to an episode group. Edit it in Editor → Mappings & blocks → Episode groups.")
+            raise HTTPException(409, "This episode belongs to an episode group. Edit it in Tools → Title mappings → Episode groups.")
     if row["item"].get("type") not in {"movie", "show", "anime", "season", "episode"}:
         raise HTTPException(400, "This item cannot be mapped")
     version = hashlib.sha256(json.dumps(row, sort_keys=True, default=str).encode()).hexdigest()

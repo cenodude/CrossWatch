@@ -168,6 +168,7 @@ export default {
       dateMode: "today",
       watchedOn: todayLocal(),
       watchedUntil: todayLocal(),
+      watchedTime: "",
       actions: { history: true, watchlist: false, rating: false, collection: false },
       rating: props?.mode === "rate" && Number(props?.rating) > 0 ? Number(props.rating) : 8,
       rated: false,
@@ -182,7 +183,7 @@ export default {
       mode: props?.mode === "rows" && props?.rowsCtx ? "rows" : props?.mode === "remove" ? "manage" : ["manage", "rate"].includes(props?.mode) ? props.mode : "add",
       canSearch: !props?.item?.tmdb && !(props?.mode === "rows" && props?.rowsCtx),
       step: props?.item?.tmdb && ["rate", "remove"].includes(props?.mode) ? "details" : props?.item?.tmdb || (props?.mode === "rows" && props?.rowsCtx) ? "what" : "search",
-      rx: { ctx: props?.rowsCtx || null, rows: {}, op: "", providers: [], selected: new Set(), previewId: "", emptyReason: "", loading: false, loadedFor: "", gen: 0, discover: false, error: "", result: null, when: "same", on: "",
+      rx: { ctx: props?.rowsCtx || null, rows: {}, op: "", providers: [], selected: new Set(), previewId: "", emptyReason: "", loading: false, loadedFor: "", gen: 0, discover: false, error: "", result: null, when: "same", on: "", at: "",
         review: { gen: 0, loading: false, stamp: "", items: [], accounts: new Map(), active: "", filter: "", page: 0, query: "", open: new Set(), sent: new Map() } },
       picked: new Map(),
       epScores: new Map(),
@@ -436,6 +437,7 @@ export default {
       const day = new Date(sameEpoch * 1000);
       state.dateMode = "custom";
       state.watchedOn = `${day.getFullYear()}-${pad2(day.getMonth() + 1)}-${pad2(day.getDate())}`;
+      state.watchedTime = `${pad2(day.getHours())}:${pad2(day.getMinutes())}:${pad2(day.getSeconds())}`;
     };
     const canSame = () => !!state.actions.history && singleKey() !== null && datedPlays().length > 0;
     const dateModeNow = () => state.dateMode === "range" && !pickingEpisodes() ? "custom" : state.dateMode === "none" && !canUndated() ? "today" : state.dateMode === "same" && !canSame() ? "today" : state.dateMode;
@@ -472,29 +474,40 @@ export default {
     const sharedDateRows = () => pickedRows().filter((row) => !epDateMode(epKey(row.season, row.episode)));
     const usesSharedDate = () => dated() && (!!state.actions.collection || !pickingEpisodes() || !state.picked.size || sharedDateRows().length > 0);
     const niceDate = (value) => value ? I18N()?.date?.(`${value}T12:00:00Z`, { dateStyle: "medium", timeZone: "UTC" }) || value : "";
+    const exactStamp = (day, time) => {
+      if (!day || !time) return "";
+      const at = new Date(`${day}T${time.length === 5 ? `${time}:00` : time}`);
+      return Number.isFinite(at.getTime()) ? at.toISOString().replace(/\.\d{3}Z$/, "Z") : "";
+    };
+    const futureAt = (day, time) => { const stamp = exactStamp(day, time); return !!stamp && Date.parse(stamp) > Date.now(); };
+    const niceWhen = (day, time) => { const stamp = exactStamp(day, time); return stamp ? I18N()?.date?.(stamp, { dateStyle: "medium", timeStyle: "medium" }) || `${day} ${time}` : niceDate(day); };
+    const whenInputs = (dateRole, timeRole, day, time, extra = "", max = "") => `<div class="cw-mw-range"><label><span>${TH("library.quickAdd.dateOn")}</span><input type="date" class="cw-mw-date" data-role="${dateRole}"${extra}${max ? ` max="${max}"` : ""} value="${esc(day || "")}"></label><label><span>${TH("library.quickAdd.timeAt")}</span><input type="time" step="1" class="cw-mw-date" data-role="${timeRole}"${extra} value="${esc(time || "")}"></label></div>`;
     const dateError = () => {
       const mode = dateModeNow();
       if (usesSharedDate()) {
         if (["custom", "range"].includes(mode) && !state.watchedOn) return T("library.quickAdd.chooseDate");
+        if (mode === "custom" && futureAt(state.watchedOn, state.watchedTime)) return T("tracker.log.badDate");
         if (mode === "range" && !state.watchedUntil) return T("library.quickAdd.chooseDate");
         if (mode === "range" && state.watchedUntil < state.watchedOn) return T("library.quickAdd.rangeOrder");
       }
       const blank = pickedRows().find((row) => epDateMode(epKey(row.season, row.episode)) === "custom" && !epDate(epKey(row.season, row.episode)).on);
-      return blank ? `${epCode(blank.season, blank.episode)}: ${T("library.quickAdd.chooseDate")}` : "";
+      if (blank) return `${epCode(blank.season, blank.episode)}: ${T("library.quickAdd.chooseDate")}`;
+      const ahead = pickedRows().find((row) => epDateMode(epKey(row.season, row.episode)) === "custom" && futureAt(epDate(epKey(row.season, row.episode)).on, epDate(epKey(row.season, row.episode)).at));
+      return ahead ? `${epCode(ahead.season, ahead.episode)}: ${T("tracker.log.badDate")}` : "";
     };
-    const dateLabel = (mode, on, airDate) => {
+    const dateLabel = (mode, on, airDate, at = "") => {
       if (mode === "none") return T("library.quickAdd.flow.noDate");
       if (mode === "release") return niceDate(airDate) || T("library.quickAdd.releaseDate");
-      if (mode === "custom") return niceDate(on) || T("library.quickAdd.chooseDateBtn");
+      if (mode === "custom") return niceWhen(on, at) || T("library.quickAdd.chooseDateBtn");
       if (mode === "range") return T("library.quickAdd.dateRange");
       if (mode === "same") return playWhen(datedPlays()[state.samePlay]);
       return T("library.quickAdd.today");
     };
-    const sharedDateLabel = () => dateLabel(dateModeNow(), state.watchedOn, "");
+    const sharedDateLabel = () => dateLabel(dateModeNow(), state.watchedOn, "", state.watchedTime);
     const epDateLabel = (key, airDate, plan) => {
       const mode = epDateMode(key);
-      if (mode) return dateLabel(mode, state.epDates.get(key).on, airDate);
-      return dateModeNow() === "range" ? niceDate(plan.get(key)) || T("library.quickAdd.dateRange") : dateLabel(dateModeNow(), state.watchedOn, airDate);
+      if (mode) return dateLabel(mode, state.epDates.get(key).on, airDate, state.epDates.get(key).at);
+      return dateModeNow() === "range" ? niceDate(plan.get(key)) || T("library.quickAdd.dateRange") : dateLabel(dateModeNow(), state.watchedOn, airDate, state.watchedTime);
     };
     const rangePlan = () => {
       if (dateModeNow() !== "range" || !state.watchedOn || !state.watchedUntil || state.watchedUntil < state.watchedOn) return new Map();
@@ -715,7 +728,7 @@ export default {
       const option = (name, label) => `<button type="button" class="${mode === name ? "on" : ""}" data-ep-when-mode="${name}" aria-pressed="${mode === name}">${TH(label)}</button>`;
       return `<div class="cw-mw-ep-scorepick">
         <div class="cw-mw-seg">${option("today", "library.quickAdd.today")}${airDate ? option("release", "library.quickAdd.releaseDate") : ""}${option("custom", "library.quickAdd.chooseDateBtn")}${canUndated() ? option("none", "library.quickAdd.flow.noDate") : ""}</div>
-        ${mode === "custom" ? `<input type="date" class="cw-mw-date" data-role="ep-date" data-key="${key}" value="${esc(state.epDates.get(key).on || "")}" aria-label="${TH("library.quickAdd.chooseDateBtn")}">` : ""}
+        ${mode === "custom" ? whenInputs("ep-date", "ep-time", state.epDates.get(key).on, state.epDates.get(key).at, ` data-key="${key}"`) : ""}
         ${mode ? `<button type="button" class="cw-mw-link" data-ep-when-reset="${key}">${TH("library.quickAdd.flow.useSharedDate", {date: sharedDateLabel()})}</button>` : ""}
       </div>`;
     };
@@ -1112,12 +1125,12 @@ export default {
       if (!rxDates()) return "";
       const rx = state.rx;
       const option = (name, label) => `<button type="button" class="${rx.when === name ? "on" : ""}" data-rx-when="${name}" role="radio" aria-checked="${rx.when === name}">${TH(label)}</button>`;
-      return `<div class="cw-mw-block"><div class="cw-mw-q-label">${TH("library.quickAdd.flow.copyWhen")}</div><div class="cw-mw-seg" role="radiogroup">${option("same", "library.actions.sameDate")}${option("today", "library.quickAdd.today")}${option("custom", "library.quickAdd.chooseDateBtn")}</div>${rx.when === "custom" ? `<input type="date" class="cw-mw-date" data-role="rx-date" max="${todayLocal()}" value="${esc(rx.on || "")}" aria-label="${TH("library.quickAdd.chooseDateBtn")}">` : ""}</div>`;
+      return `<div class="cw-mw-block"><div class="cw-mw-q-label">${TH("library.quickAdd.flow.copyWhen")}</div><div class="cw-mw-seg" role="radiogroup">${option("same", "library.actions.sameDate")}${option("today", "library.quickAdd.today")}${option("custom", "library.quickAdd.chooseDateBtn")}</div>${rx.when === "custom" ? whenInputs("rx-date", "rx-time", rx.on, rx.at, "", todayLocal()) : ""}</div>`;
     };
-    const rxItems = () => {
-      const items = rxRows().map(state.rx.ctx.rowToSendItem);
+    const rxItems = (target = null) => {
+      const items = rxRows().map((row) => state.rx.ctx.rowToSendItem(row, target));
       if (!rxDates() || state.rx.when === "same") return items;
-      const watched = state.rx.when === "custom" ? `${state.rx.on}T12:00:00Z` : new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+      const watched = state.rx.when === "custom" ? exactStamp(state.rx.on, state.rx.at) || `${state.rx.on}T12:00:00Z` : new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
       return items.map((item) => ({ ...item, watched_at: watched }));
     };
     const rxTitleBar = () => `<div class="cw-mw-top"><span class="cw-mw-opt-icon"><span class="material-symbols-rounded" aria-hidden="true">${RX_ICONS[rxKind()] || "send"}</span></span><div class="cw-mw-who"><b>${esc(T("editor.sendModal.selectedRows", {count: rxRows().length || rxRows("add").length || rxRows("remove").length, kind: rxKindLabel()}))}</b><small>${TH(state.rx.ctx?.source === "hub" ? "library.quickAdd.flow.fromHub" : "library.quickAdd.flow.fromEditor")}</small></div></div>`;
@@ -1201,7 +1214,7 @@ export default {
     };
     const RV_PAGE = 50;
     const RV_ID_LABELS = { tmdb: "TMDb", imdb: "IMDb", tvdb: "TVDB", trakt: "Trakt" };
-    const rvStamp = () => JSON.stringify([rxChosen().map(providerKey), rxDates() ? [state.rx.when, state.rx.on] : null, rxRows().length]);
+    const rvStamp = () => JSON.stringify([rxChosen().map(providerKey), rxDates() ? [state.rx.when, state.rx.on, state.rx.at] : null, rxRows().length]);
     const rvPost = (url, body) => state.rx.ctx.fetchJSON(rxScoped(url), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const rvAcc = () => state.rx.review.accounts.get(state.rx.review.active) || null;
     const rvClean = (item, drop) => {
@@ -1333,8 +1346,9 @@ export default {
       for (const [at, row] of chosen.entries()) {
         setStatus(T("library.quickAdd.review.checking", {name: rxName(row), n: at + 1, total: chosen.length}));
         let res = null;
+        const items = rxItems({ provider: row.provider, instance: row.instance || "default" });
         try {
-          res = rv.items.length ? (await rvPost("/api/editor/send/missing", { kind, items: rv.items, providers: [{ provider: row.provider, instance: row.instance || "default" }], review: true }))?.results?.[0] || null : { ok: true, missing: [], present: 0 };
+          res = items.length ? (await rvPost("/api/editor/send/missing", { kind, items, providers: [{ provider: row.provider, instance: row.instance || "default" }], review: true }))?.results?.[0] || null : { ok: true, missing: [], present: 0 };
         } catch {}
         if (gen !== rv.gen) return;
         const blocked = new Map(rxUnsupported(row).map((item) => [rxRows().indexOf(item), "library.quickAdd.review.scale"]));
@@ -1343,7 +1357,7 @@ export default {
         const duplicates = res?.ok && res.duplicates && typeof res.duplicates === "object" ? res.duplicates : {};
         const chose = choices.get(providerKey(row)) || new Map();
         rv.accounts.set(providerKey(row), {
-          row, ok: !!res?.ok, error: res?.ok ? "" : res?.error === "provider_not_allowed" ? "provider_not_allowed" : "live_check_failed",
+          row, items, ok: !!res?.ok, error: res?.ok ? "" : res?.error === "provider_not_allowed" ? "provider_not_allowed" : "live_check_failed",
           missing: new Set(missing), cleaned: res?.ok && res.cleaned && typeof res.cleaned === "object" ? res.cleaned : {}, duplicates, blocked,
           picked: new Set(missing.filter((index) => !blocked.has(index) && (chose.get(rvRowKey(index)) ?? !duplicates[index]))),
         });
@@ -1360,8 +1374,16 @@ export default {
       const dupAt = acc ? group.members.find((index) => acc.duplicates[index]) : undefined;
       const dup = dupAt === undefined ? null : acc.duplicates[dupAt];
       const entry = dup ? { type: "episode", title: dup.title, series_title: dup.title, season: dup.season, episode: dup.episode, ids: dup.ids || {}, show_ids: dup.show_ids || {} } : own;
-      const present = (Array.isArray(own?.present) ? own.present : []).filter((ref) => !target || providerKey(ref) !== providerKey(target));
-      const refs = [...(target ? [target] : []), ...(dup ? [] : present)];
+      if (!dup && target && own && rx.ctx.fixMissing) {
+        const siblings = group.members.filter((index) => acc.missing.has(index) && !acc.duplicates[index]).map((index) => rxRows()[index]).filter((row) => row && row !== own);
+        return rx.ctx.fixMissing(own, target, async () => {
+          if (state.saving || rx.result) return;
+          const choices = rvChoices();
+          rx.review.stamp = "";
+          if (state.step === "check") void rxReview(choices);
+        }, siblings);
+      }
+      const refs = target ? [target] : [];
       if (!entry || !refs.length) return;
       rx.ctx.fixMatch?.(entry, refs, async () => {
         if (state.saving || rx.result) return;
@@ -1428,7 +1450,6 @@ export default {
       const rv = rx.review;
       const post = rvPost;
       const results = [];
-      const reviewItems = rv.items;
       const plan = new Map([...rv.accounts].map(([key, acc]) => [key, { ...acc, picked: new Set(acc.picked) }]));
       rv.sent = new Map();
       for (const row of chosen) {
@@ -1445,6 +1466,7 @@ export default {
         const duplicatesLeft = unpicked.length - leftOut;
         const notSent = [...acc.missing].filter((index) => acc.blocked.has(index)).length;
         const reviewed = rxRows().length - acc.missing.size;
+        const reviewItems = acc.items || rv.items;
         const items = picked.map((index) => (acc.cleaned[index] ? rvClean(reviewItems[index], acc.cleaned[index]) : reviewItems[index]));
         if (!items.length) {
           results.push({ ...target, ok: true, left_out: leftOut, duplicates_left: duplicatesLeft, not_sent: notSent, result: { confirmed: 0, already_present: reviewed } });
@@ -1570,6 +1592,7 @@ export default {
         if (step === "what") return state.rx.op ? "" : T("library.quickAdd.selectAction");
         if (state.rx.loading) return T("library.quickAdd.checking");
         if (rxDates() && state.rx.when === "custom" && !state.rx.on) return T("library.quickAdd.chooseDate");
+        if (rxDates() && state.rx.when === "custom" && futureAt(state.rx.on, state.rx.at)) return T("tracker.log.badDate");
         if (!rxChosen().length) return T("library.quickAdd.selectProvider");
         if (step === "check" && rxCopy() && !state.rx.result) {
           if (state.rx.review.loading || state.rx.review.stamp !== rvStamp()) return T("library.quickAdd.checking");
@@ -1660,7 +1683,7 @@ export default {
         ${canSame() ? `<button type="button" class="${dateModeNow() === "same" ? "on" : ""}" data-date-mode="same" role="radio" aria-checked="${dateModeNow() === "same"}">${TH("library.quickAdd.flow.sameAsWatch")}</button>` : ""}
       </div>
       ${dateModeNow() === "same" ? `<select class="cw-mw-date" data-role="same-play" aria-label="${TH("library.quickAdd.flow.sameAsWatch")}">${datedPlays().map((play, index) => `<option value="${index}"${index === state.samePlay ? " selected" : ""}>${esc(playWhen(play))}</option>`).join("")}</select>` : ""}
-      ${dateModeNow() === "custom" ? `<input type="date" class="cw-mw-date" data-role="custom-date" value="${esc(state.watchedOn || "")}">` : ""}
+      ${dateModeNow() === "custom" ? whenInputs("custom-date", "custom-time", state.watchedOn, state.watchedTime) : ""}
       ${dateModeNow() === "range" ? `<div class="cw-mw-range">
         <label><span>${TH("library.quickAdd.rangeFrom")}</span><input type="date" class="cw-mw-date" data-role="custom-date" value="${esc(state.watchedOn || "")}"></label>
         <label><span>${TH("library.quickAdd.rangeTo")}</span><input type="date" class="cw-mw-date" data-role="range-end" value="${esc(state.watchedUntil || "")}"></label>
@@ -1668,9 +1691,9 @@ export default {
 
     const ratingField = () => !state.actions.rating ? "" : `<div class="cw-mw-block"><div class="cw-mw-q-label">${TH("library.quickAdd.flow.score")}</div>${ratingChoices(state.mode === "rate" && canRemove() && heldRefs("rating").length ? removeRatingIcon("data-remove-rating") : "")}${ratesEpisodes() && !oneScore() ? `<p class="cw-mw-muted">${TH("library.quickAdd.flow.scoreHint")}</p>` : ""}</div>`;
 
-    const whenText = (mode = dateModeNow(), on = state.watchedOn) => {
+    const whenText = (mode = dateModeNow(), on = state.watchedOn, at = state.watchedTime) => {
       if (mode === "release") return T("library.quickAdd.flow.whenRelease");
-      if (mode === "custom") return T("library.quickAdd.flow.whenDate", {date: niceDate(on)});
+      if (mode === "custom") return T("library.quickAdd.flow.whenDate", {date: niceWhen(on, at)});
       if (mode === "range") return T("library.quickAdd.flow.whenRange", {from: niceDate(state.watchedOn), to: niceDate(state.watchedUntil)});
       if (mode === "none") return T("library.quickAdd.flow.whenNone");
       if (mode === "same") return T("library.quickAdd.flow.whenDate", {date: playWhen(datedPlays()[state.samePlay])});
@@ -1683,7 +1706,7 @@ export default {
       const groups = new Map();
       rows.forEach((row) => {
         const key = epKey(row.season, row.episode);
-        const text = whenText(rowMode(row), epDateMode(key) ? state.epDates.get(key).on : state.watchedOn);
+        const text = whenText(rowMode(row), epDateMode(key) ? state.epDates.get(key).on : state.watchedOn, epDateMode(key) ? state.epDates.get(key).at : state.watchedTime);
         groups.set(text, [...(groups.get(text) || []), row]);
       });
       return [...groups];
@@ -1826,7 +1849,7 @@ export default {
     const redateDateError = () => {
       const mode = redateMode();
       const today = todayLocal();
-      if (mode === "custom") return !state.watchedOn ? T("library.quickAdd.chooseDate") : state.watchedOn > today ? T("tracker.log.badDate") : "";
+      if (mode === "custom") return !state.watchedOn ? T("library.quickAdd.chooseDate") : state.watchedOn > today || futureAt(state.watchedOn, state.watchedTime) ? T("tracker.log.badDate") : "";
       if (mode === "range") {
         if (!state.watchedOn || !state.watchedUntil) return T("library.quickAdd.chooseDate");
         if (state.watchedUntil < state.watchedOn) return T("library.quickAdd.rangeOrder");
@@ -1856,7 +1879,7 @@ export default {
       const scope = (name, label) => `<button type="button" class="${state.redate.scope === name ? "on" : ""}" data-redate-scope="${name}" role="radio" aria-checked="${state.redate.scope === name}">${TH(label)}</button>`;
       const several = redatePicked().some((row) => row.epochs.length > 1);
       return `<div class="cw-mw-block"><div class="cw-mw-seg" role="radiogroup">${option("today", "library.quickAdd.today")}${option("release", "library.quickAdd.releaseDate")}${option("custom", "library.quickAdd.chooseDateBtn")}${state.redate.picked.size > 1 ? option("range", "library.quickAdd.dateRange") : ""}</div>
-        ${mode === "custom" ? `<input type="date" class="cw-mw-date" data-role="custom-date" max="${todayLocal()}" value="${esc(state.watchedOn || "")}">` : ""}
+        ${mode === "custom" ? whenInputs("custom-date", "custom-time", state.watchedOn, state.watchedTime, "", todayLocal()) : ""}
         ${mode === "range" ? `<div class="cw-mw-range"><label><span>${TH("library.quickAdd.rangeFrom")}</span><input type="date" class="cw-mw-date" data-role="custom-date" max="${todayLocal()}" value="${esc(state.watchedOn || "")}"></label><label><span>${TH("library.quickAdd.rangeTo")}</span><input type="date" class="cw-mw-date" data-role="range-end" max="${todayLocal()}" value="${esc(state.watchedUntil || "")}"></label></div><p class="cw-mw-muted">${TH("library.quickAdd.rangeNote")}</p>` : ""}</div>
         ${several ? `<div class="cw-mw-block"><div class="cw-mw-q-label">${TH("tracker.watchEditor.forRewatches")}</div><div class="cw-mw-seg" role="radiogroup">${scope("latest", "tracker.watchEditor.latestOnly")}${scope("all", "tracker.watchEditor.allWatches")}</div>${state.redate.scope === "all" ? `<p class="cw-mw-muted">${TH("tracker.watchEditor.datesShift")}</p>` : ""}</div>` : ""}`;
     };
@@ -1872,7 +1895,7 @@ export default {
         const now = nowIso();
         return rows.map((row) => ({ season: row.season, episode: row.episode, watched_at: now }));
       }
-      if (mode === "custom") return rows.map((row) => ({ season: row.season, episode: row.episode, watched_at: dayStamp(state.watchedOn) }));
+      if (mode === "custom") return rows.map((row) => ({ season: row.season, episode: row.episode, watched_at: exactStamp(state.watchedOn, state.watchedTime) || dayStamp(state.watchedOn) }));
       if (mode === "range") {
         const begin = Date.parse(`${state.watchedOn}T12:00:00Z`), end = Math.min(Date.parse(`${state.watchedUntil}T12:00:00Z`), Date.now());
         return rows.map((row, index) => ({ season: row.season, episode: row.episode, watched_at: new Date(Math.min(begin + (end - begin) * index / Math.max(1, rows.length - 1), Date.now())).toISOString().replace(/\.\d{3}Z$/, "Z") }));
@@ -2292,7 +2315,7 @@ export default {
         date_mode: dated() ? dateModeNow() : "today",
         watched_on: dated() && ["custom", "range"].includes(dateModeNow()) ? state.watchedOn : null,
         watched_until: dated() && dateModeNow() === "range" ? state.watchedUntil : undefined,
-        watched_at: dated() && dateModeNow() === "same" ? new Date(Number(datedPlays()[state.samePlay]?.epoch || 0) * 1000).toISOString().replace(/\.\d{3}Z$/, "Z") : undefined,
+        watched_at: dated() && dateModeNow() === "same" ? new Date(Number(datedPlays()[state.samePlay]?.epoch || 0) * 1000).toISOString().replace(/\.\d{3}Z$/, "Z") : dated() && dateModeNow() === "custom" ? exactStamp(state.watchedOn, state.watchedTime) || undefined : undefined,
         actions: {
           history: !!state.actions.history,
           watchlist: !!state.actions.watchlist,
@@ -2305,7 +2328,7 @@ export default {
         episodes: pickingEpisodes() && state.actions.history ? pickedRows().map((row) => {
           const key = epKey(row.season, row.episode);
           const mode = epDateMode(key);
-          return { season: row.season, episode: row.episode, air_date: row.air_date || null, ...(mode ? { date_mode: mode, watched_on: mode === "custom" ? state.epDates.get(key).on : null } : {}) };
+          return { season: row.season, episode: row.episode, air_date: row.air_date || null, ...(mode ? { date_mode: mode, watched_on: mode === "custom" ? state.epDates.get(key).on : null, watched_at: mode === "custom" ? exactStamp(state.epDates.get(key).on, state.epDates.get(key).at) || undefined : undefined } : {}) };
         }) : undefined,
         episode_source: pickingEpisodes() && state.actions.history ? state.listSource : undefined,
         rewatch,
@@ -2400,11 +2423,19 @@ export default {
       } else if (e.target.matches("[data-role=custom-date]")) {
         state.watchedOn = e.target.value || "";
         syncDates();
+      } else if (e.target.matches("[data-role=custom-time]")) {
+        state.watchedTime = e.target.value || "";
+        syncDates();
       } else if (e.target.matches("[data-role=range-end]")) {
         state.watchedUntil = e.target.value || "";
         syncDates();
       } else if (e.target.matches("[data-role=ep-date]")) {
-        state.epDates.set(e.target.getAttribute("data-key") || state.dateFor, { mode: "custom", on: e.target.value || "" });
+        const key = e.target.getAttribute("data-key") || state.dateFor;
+        state.epDates.set(key, { ...state.epDates.get(key), mode: "custom", on: e.target.value || "" });
+        syncDates();
+      } else if (e.target.matches("[data-role=ep-time]")) {
+        const key = e.target.getAttribute("data-key") || state.dateFor;
+        state.epDates.set(key, { ...state.epDates.get(key), mode: "custom", at: e.target.value || "" });
         syncDates();
       } else if (e.target.matches("[data-role=extra-season]")) {
         state.extraSeason = e.target.value || "";
@@ -2452,6 +2483,10 @@ export default {
       }
       if (e.target.matches('[data-role="rx-date"]')) {
         state.rx.on = e.target.value || "";
+        return;
+      }
+      if (e.target.matches('[data-role="rx-time"]')) {
+        state.rx.at = e.target.value || "";
         return;
       }
       if (e.target.matches("[data-quick-unlist]")) {
@@ -2921,7 +2956,7 @@ export default {
       const whenMode = target.closest("[data-ep-when-mode]");
       if (whenMode) {
         const mode = whenMode.getAttribute("data-ep-when-mode") || "today";
-        state.epDates.set(state.dateFor, { mode, on: state.epDates.get(state.dateFor)?.on || state.watchedOn || todayLocal() });
+        state.epDates.set(state.dateFor, { ...state.epDates.get(state.dateFor), mode, on: state.epDates.get(state.dateFor)?.on || state.watchedOn || todayLocal() });
         if (mode !== "custom") state.dateFor = "";
         render();
         return true;

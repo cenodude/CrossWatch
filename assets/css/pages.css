@@ -1914,8 +1914,9 @@ body.cw-profile-page .cw-hub-tabbar>.cw-profile-tabs{flex:1 1 auto;min-width:0;m
 .cw-side-list>li.has-tool{position:relative}
 .cw-side-row-tool{position:absolute;top:50%;right:2px;width:30px;height:30px;margin:0;translate:0 -50%;opacity:0;pointer-events:none}
 .cw-side-list>li.has-tool:is(:hover,:focus-within)>.cw-side-row-tool{opacity:1;pointer-events:auto}
-.cw-side-list>li.has-tool:is(:hover,:focus-within)>.cw-side-card::after{opacity:0}
-@media(hover:none){.cw-side-row-tool{opacity:1;pointer-events:auto}.cw-side-list>li.has-tool>.cw-side-card::after{opacity:0}}
+.cw-side-list>li.has-tool>.cw-side-card[aria-pressed="true"]{padding-right:38px}
+.cw-side-list>li.has-tool:is(:hover,:focus-within)>.cw-side-card:not([aria-pressed="true"])::after{opacity:0}
+@media(hover:none){.cw-side-row-tool{opacity:1;pointer-events:auto}.cw-side-list>li.has-tool>.cw-side-card:not([aria-pressed="true"])::after{opacity:0}}
 .cw-side-card{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:10px;width:100%;min-width:0;min-height:44px;padding:4px 8px 4px 4px;overflow:hidden;box-sizing:border-box;text-align:left}
 span.cw-side-card{grid-template-columns:auto minmax(0,1fr)}
 button.cw-side-card{cursor:pointer}

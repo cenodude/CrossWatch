@@ -153,6 +153,18 @@ def test_manual_episodes_are_cleaned_sorted_and_unique() -> None:
     ]
 
 
+def test_an_own_date_with_a_time_keeps_that_exact_moment() -> None:
+    rows = manualAPI._manual_episodes([
+        {"season": 1, "episode": 1, "date_mode": "custom", "watched_on": "2024-05-06", "watched_at": "2024-05-06T19:45:10Z"},
+        {"season": 1, "episode": 2, "date_mode": "custom", "watched_on": "2024-05-06"},
+        {"season": 1, "episode": 3, "date_mode": "custom", "watched_on": "2999-01-01", "watched_at": "2999-01-01T10:00:00Z"},
+    ])
+
+    assert [manualAPI._manual_episode_date_ok(row) for row in rows] == [True, True, False]
+    assert manualAPI._manual_episode_time(rows[0], "now") == "2024-05-06T19:45:10Z"
+    assert manualAPI._manual_episode_time(rows[1], "now") == "2024-05-06T12:00:00Z"
+
+
 def test_simkl_episode_rows_group_seasons_and_keep_specials_last() -> None:
     rows = manualAPI._simkl_episode_rows([
         {"type": "episode", "season": 1, "episode": 2, "title": "Encounter at Farpoint (2)", "date": "1987-09-28T20:00:00-05:00"},

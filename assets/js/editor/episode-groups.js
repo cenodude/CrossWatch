@@ -24,12 +24,12 @@ export function episodeGroupAction(row, pairId, onSaved) {
     instance:row.source_instance || "default", returnToMapping:true, onSaved});
 }
 
-export async function openEpisodeGroups(trigger, {pairId = "", groupId = "", original, provider, instance = "default", onSaved, returnToMapping = false} = {}) {
+export async function openEpisodeGroups(trigger, {pairId = "", groupId = "", original, provider, instance = "default", onSaved, returnToMapping = false, backTo = ""} = {}) {
   const dialog = document.createElement("dialog");
   dialog.className = "eg-dialog cw-page-panel";
   dialog.setAttribute("aria-labelledby", "episode-groups-title");
   dialog.innerHTML = `<header class="cw-tool-head"><span class="cw-tool-icon"><span class="material-symbols-rounded" aria-hidden="true">format_list_numbered</span></span><span class="cw-tool-titles"><h2 id="episode-groups-title">${TH("editor.groups.title")}</h2><p>${TH("editor.groups.sub")}</p></span><button type="button" class="cw-tool-close" data-close aria-label="${TH("editor.groups.close")}" title="${TH("editor.groups.close")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button></header>
-    <div class="eg-body">${returnToMapping ? '<button type="button" class="eg-back" data-back><span class="material-symbols-rounded" aria-hidden="true">arrow_back</span>' + TH("editor.groups.back") + '</button>' : ""}<div class="eg-toolbar"><label class="eg-field">${TH("editor.groups.pair")}<select data-pair aria-label="${TH("editor.groups.pair")}"></select></label><button type="button" data-align title="${TH("editor.groups.compareTitle")}"><span class="material-symbols-rounded" aria-hidden="true">compare</span>${TH("editor.groups.check")}</button><button type="button" data-new><span class="material-symbols-rounded" aria-hidden="true">add</span>${TH("editor.groups.new")}</button></div>
+    <div class="eg-body">${returnToMapping || backTo ? '<button type="button" class="eg-back" data-back><span class="material-symbols-rounded" aria-hidden="true">arrow_back</span>' + TH(backTo || "editor.groups.back") + '</button>' : ""}<div class="eg-toolbar"><label class="eg-field">${TH("editor.groups.pair")}<select data-pair aria-label="${TH("editor.groups.pair")}"></select></label><button type="button" data-align title="${TH("editor.groups.compareTitle")}"><span class="material-symbols-rounded" aria-hidden="true">compare</span>${TH("editor.groups.check")}</button><button type="button" data-new><span class="material-symbols-rounded" aria-hidden="true">add</span>${TH("editor.groups.new")}</button></div>
     <form id="episode-group-form" data-form><label class="eg-field">${TH("editor.groups.name")}<input data-name required maxlength="200" placeholder="${TH("editor.groups.namePlaceholder")}"></label>
     <div class="eg-sides">${["source","target"].map(side => `<section class="eg-provider" data-side="${side}" aria-label="${TH(`editor.groups.side.${side}.episodes`)}"><div class="eg-provider-head"><span class="eg-provider-logo" data-logo aria-hidden="true"></span><div><strong data-endpoint></strong><span class="eg-muted" data-instance></span></div></div><div class="eg-identity"><label class="eg-field">${TH("editor.groups.idType")}<select data-namespace aria-label="${TH(`editor.groups.side.${side}.idType`)}">${namespaces.map(ns=>`<option value="${ns}">${ns.toUpperCase()}</option>`).join("")}</select></label><label class="eg-field">${TH("editor.groups.showId")}<input data-show-id required maxlength="128" placeholder="${TH("editor.groups.showIdPlaceholder")}" aria-label="${TH(`editor.groups.side.${side}.showId`)}"></label></div><label class="eg-field">${TH("editor.groups.episodes")}<input data-episodes required placeholder="${side === "source" ? "S04E23, S04E24" : "S04E23"}" aria-label="${TH(`editor.groups.side.${side}.episodes`)}"></label></section>`).join('<span class="material-symbols-rounded eg-link" aria-hidden="true">compare_arrows</span>')}</div>
     <p class="eg-hint">${TH("editor.groups.hint")}</p>
@@ -162,7 +162,7 @@ export async function openEpisodeGroups(trigger, {pairId = "", groupId = "", ori
   };
   const close = () => { if (!busy) dialog.close(); };
   $("[data-close]").onclick = close;
-  if (returnToMapping) $("[data-back]").onclick = close;
+  if (returnToMapping || backTo) $("[data-back]").onclick = close;
   dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
   const navigation = () => { controller.abort(); dialog.close(); };
   for (const name of ["cw:overview-profile-changed", "auth-changed", "cw:auth-state-changed"]) window.addEventListener(name, navigation);
