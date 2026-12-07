@@ -1057,8 +1057,8 @@ def register_auth(app, *, log_fn: Optional[Callable[[str, str], None]] = None, p
     def jf_libraries(instance: str | None = Query(None), server: str | None = Query(None), verify_ssl: bool | None = Query(None)):
         cfg = load_config()
         inst = normalize_instance_id(instance)
-        _apply_media_overrides(cfg, "jellyfin", inst, server, verify_ssl)
         jf_ensure_whitelist_defaults(cfg, instance_id=inst)
+        _apply_media_overrides(cfg, "jellyfin", inst, server, verify_ssl)
         return {
             "libraries": jf_fetch_libraries_from_cfg(cfg, instance_id=inst),
             "instance": inst,
@@ -1453,8 +1453,8 @@ def register_auth(app, *, log_fn: Optional[Callable[[str, str], None]] = None, p
     def api_kodi_libraries(instance: str | None = Query(None), server: str | None = Query(None), verify_ssl: bool | None = Query(None)) -> dict[str, Any]:
         inst = normalize_instance_id(instance)
         cfg = load_config()
-        _apply_media_overrides(cfg, "kodi", inst, server, verify_ssl)
         kodi_ensure_whitelist_defaults(cfg, instance_id=inst)
+        _apply_media_overrides(cfg, "kodi", inst, server, verify_ssl)
         return {"libraries": kodi_fetch_libraries_from_cfg(cfg, instance_id=inst), "instance": inst}
 
     _KODI_SETUP_FEATURES = {
@@ -1834,11 +1834,11 @@ def register_auth(app, *, log_fn: Optional[Callable[[str, str], None]] = None, p
     def emby_libraries(instance: str | None = Query(None), server: str | None = Query(None), verify_ssl: bool | None = Query(None)) -> dict[str, Any]:
         inst = normalize_instance_id(instance)
         cfg = load_config()
-        _apply_media_overrides(cfg, "emby", inst, server, verify_ssl)
         try:
             emby_ensure_whitelist_defaults(cfg, instance_id=inst)
         except TypeError:
             emby_ensure_whitelist_defaults()
+        _apply_media_overrides(cfg, "emby", inst, server, verify_ssl)
         try:
             libs = emby_fetch_libraries_from_cfg(cfg, instance_id=inst)  # type: ignore[arg-type]
         except TypeError:

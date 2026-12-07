@@ -2839,9 +2839,9 @@ def api_pairs_delete(pair_id: str, purge_state: bool = True, request: Request = 
         deleted = before - len(arr)
         if deleted:
             save_config(cfg)
-        if purge_state:
+        if purge_state and deleted and pair is not None:
             try:
-                cleaned = _purge_pair_state(pair_id, scopes if deleted else ())
+                cleaned = _purge_pair_state(pair_id, scopes)
                 state["removed"].extend(cleaned.get("removed") or [])
                 state["errors"].extend(cleaned.get("errors") or [])
             except Exception as exc:
