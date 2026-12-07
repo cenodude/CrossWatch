@@ -252,6 +252,8 @@ def test_media_server_guards(media_server, case):
         http.rows["10"].pop("UserData")
     result = cls().send(ev, cfg)
     assert not result["ok"] or result.get("skipped")
+    if case == "missing_ids":
+        assert result == {"ok": True, "skipped": True, "reason": "missing_external_ids", "retryable": False}
     assert not any(c[0] == "POST" for c in http.calls)
 
 

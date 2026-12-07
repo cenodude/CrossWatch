@@ -100,6 +100,7 @@ def test_unknown_item_stops_after_one_alternate_for_six_hours(api, monkeypatch, 
     count = len(api["calls"])
     result = instance.send(event(session="second-session"), cfg)
     assert result["reason"] == "unknown_on_simkl"
+    assert result["ok"] is True and result["skipped"] is True and result["retryable"] is False
     assert len(api["calls"]) == count
     now = sink.time.time()
     monkeypatch.setattr(sink.time, "time", lambda: now + 6 * 3600 + 1)

@@ -68,6 +68,35 @@ def test_new_ids_allow_retry_after_a_previous_resolution_miss(setup):
     assert len(calls) == 2
 
 
+@pytest.mark.parametrize("reason", ["unknown_on_simkl", "missing_external_ids", "premium_required"])
+def test_new_ids_allow_retry_after_an_unwritten_skip(setup, reason):
+    cfg, _ = setup
+    calls = []
+    class Sink:
+        def send(self, event, cfg=None) -> Any:
+            calls.append(event)
+            if event.ids.get("imdb"):
+                return {"ok": True}
+            return {"ok": True, "skipped": True, "reason": reason, "retryable": False}
+    dispatcher = Dispatcher([Sink()], cfg_provider=lambda: cfg)
+    assert dispatcher.dispatch(event())
+    assert dispatcher.dispatch(event(ids={"tmdb": "10", "imdb": "tt1234567"}))
+    assert len(calls) == 2 and not dispatcher._failed_ids
+
+
+def test_other_non_retryable_skips_keep_session_dedup(setup):
+    cfg, _ = setup
+    calls = []
+    class Sink:
+        def send(self, event, cfg=None) -> Any:
+            calls.append(event)
+            return {"ok": True, "skipped": True, "reason": "duplicate_stop", "retryable": False}
+    dispatcher = Dispatcher([Sink()], cfg_provider=lambda: cfg)
+    dispatcher.dispatch(event())
+    dispatcher.dispatch(event(ids={"tmdb": "10", "imdb": "tt1234567"}))
+    assert len(calls) == 1
+
+
 @pytest.mark.parametrize("changes", [{"account": "other"}, {"server_uuid": "other"}, {"number": 2},
                                       {"raw": {"NowPlayingItem": {"Id": "other-movie"}}}])
 def test_session_dedup_keeps_accounts_servers_and_items_separate(setup, changes):

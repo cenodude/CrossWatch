@@ -678,7 +678,7 @@ class SimklSink(ScrobbleSink):
         unknown_until = self._unknown.get(mk, 0.0)
         if unknown_until > time.time():
             _log(f"skip action={action} media='{name}' reason=unknown_on_simkl", "DEBUG")
-            return {"ok": False, "skipped": True, "reason": "unknown_on_simkl"}
+            return {"ok": True, "skipped": True, "reason": "unknown_on_simkl", "retryable": False}
         if unknown_until:
             self._unknown.pop(mk, None)
 
