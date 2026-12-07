@@ -146,7 +146,7 @@ You can also use **webhooks** from Plex, Emby and Jellyfin. Anime ID mapping is 
 
 ### Kodi
 
-The [CrossWatch for Kodi add-on](https://github.com/crosswatch-app/kodi-addon) reports playback and household viewers. It also supports ratings directly in the add-on. Set up a Watcher route per viewer and they each get their own history, even when sharing a Kodi profile.
+The [CrossWatch for Kodi add-on](https://github.com/crosswatch-app/kodi-addon) reports playback and household viewers, and supports ratings directly in the add-on. Set up a Watcher route per viewer and they each get their own history, even when sharing a Kodi profile. With library sync it also keeps Kodi's library in step with each viewer's services, both ways: watched state, ratings and resume points. See the [add-on's library sync guide](https://crosswatch-app.github.io/kodi-addon/library-sync/).
 
 ## Mappings
 
