@@ -1827,6 +1827,8 @@
         "linkAgain": "Link again",
         "sentConfirm": "Sent to Kodi. Confirm on the TV to finish.",
         "sendsAddress": "Sends the address and a one-time code to the Kodi of this instance. You only confirm on the TV.",
+        "localAddress": "This address only works on the CrossWatch machine. Enter an address Kodi can reach, such as http://192.168.1.10:8787.",
+        "localAddressSent": "If nothing appears on the TV, Kodi may not reach this address. Link again with an address Kodi can reach, such as http://192.168.1.10:8787.",
         "addonConnected": "Add-on connected",
         "kodiAddonConnected": "Kodi add-on connected",
         "add": "Add",

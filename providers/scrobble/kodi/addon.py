@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import json
 import math
 import secrets
@@ -15,6 +16,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 try:
     from _logging import log as BASE_LOG
@@ -30,7 +32,7 @@ from providers.scrobble.currently_watching import update_from_payload as _cw_upd
 from providers.scrobble.routes import build_route_cfg_by_id, progress_step, route_profile_accepts
 from providers.scrobble.scrobble import ScrobbleEvent, mask_account
 from providers.scrobble.sources import source_enabled
-from providers.sync.kodi._common import EXTERNAL_ID_KEYS, is_placeholder_id, path_scope_status, strip_path_userinfo
+from providers.sync.kodi._common import EXTERNAL_ID_KEYS, configured_block, is_placeholder_id, path_scope_status, strip_path_userinfo
 
 ADDON_FRESH_SECONDS = 900.0
 TOKEN_PREFIX = "kodiwatcher:"
@@ -192,6 +194,32 @@ def clean_base_url(value: Any) -> str:
     if any(ch.isspace() or ch in "?#," for ch in base):
         return ""
     return base
+
+
+def local_only_address(value: Any) -> bool:
+    raw = _text(value, 400)
+    if not raw:
+        return False
+    if "://" not in raw:
+        raw = f"http://{raw}"
+    try:
+        host = str(urlsplit(raw).hostname or "").strip().lower()
+    except ValueError:
+        return False
+    if not host:
+        return False
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_loopback or ip.is_unspecified
+
+
+def kodi_remote(cfg: Mapping[str, Any] | None, instance_id: Any) -> bool:
+    server = str(configured_block(cfg, instance_id).get("server") or "").strip()
+    return bool(server) and not local_only_address(server)
 
 
 def plain_endpoint(base_url: Any) -> str:
@@ -431,6 +459,8 @@ def status(cfg: Mapping[str, Any] | None, instance_id: Any, base_url: Any = "", 
         "enabled": enabled,
         "url": endpoint_url(base_url, instance_token(cfg, inst)) if enabled else "",
         "address": clean_base_url(base_url),
+        "address_local": local_only_address(clean_base_url(base_url)),
+        "kodi_remote": kodi_remote(cfg, inst),
         "pair_code": active_pair_code(inst, now=current)[0] if enabled else "",
         "pair_expires_in": active_pair_code(inst, now=current)[1] if enabled else 0,
         "mode": mode,

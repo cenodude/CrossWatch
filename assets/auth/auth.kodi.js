@@ -215,6 +215,7 @@
               <span class="muted">${TH("connections.auth.kodi.enterAddress")} <strong id="kodi_addon_address_text"></strong> ${TH("connections.auth.kodi.andCode")}</span>
               <span class="muted" id="kodi_addon_code_note"></span>
             </div>
+            <div class="muted" id="kodi_addon_address_warn" style="margin-top:6px" hidden></div>
           </div>
 
           <details id="kodi_addon_manual" hidden>
@@ -241,6 +242,7 @@
   let addonPollUntil = 0;
   let addonLinkUntil = 0;
   let addonRpc = false;
+  let addonLocal = "";
   let syncFor = "";
   let syncBusy = false;
 
@@ -357,6 +359,7 @@
     el("kodi_addon_pair")?.addEventListener("click", () => { void pairAddon(); });
     el("kodi_addon_cancel")?.addEventListener("click", () => { void updateAddon({ enabled: false }, T("connections.auth.kodi.pairingCancelled")); });
     el("kodi_addon_link")?.addEventListener("click", () => { void linkAddon(); });
+    el("kodi_addon_address")?.addEventListener("input", renderLinkNote);
     el("kodi_addon_copy")?.addEventListener("click", () => {
       void Shared.copyText(el("kodi_addon_url")?.value || "", el("kodi_addon_copy"), { copiedText: T("connections.auth.copied"), emptyMessage: T("connections.auth.stremio.noUrl") });
     });
@@ -366,6 +369,17 @@
     el("kodi_addon_disable")?.addEventListener("click", () => {
       if (window.confirm(T("connections.auth.kodi.confirmOff"))) void updateAddon({ enabled: false }, T("connections.auth.kodi.turnedOff"));
     });
+  }
+
+  function renderLinkNote() {
+    const linkNote = el("kodi_addon_link_note");
+    if (!linkNote) return;
+    const value = txt(el("kodi_addon_address")?.value || "");
+    linkNote.textContent = Date.now() < addonLinkUntil
+      ? T("connections.auth.kodi.sentConfirm")
+      : addonLocal && (!value || value === addonLocal)
+        ? T("connections.auth.kodi.localAddress")
+        : T("connections.auth.kodi.sendsAddress");
   }
 
   function renderAddon(data) {
@@ -409,12 +423,10 @@
     el("kodi_addon_codecard").hidden = !code;
     el("kodi_addon_cancel").hidden = paired;
     if (paired && addonPaired === false) addonLinkUntil = 0;
-    const linking = Date.now() < addonLinkUntil;
     el("kodi_addon_link_row").hidden = !rpc;
     el("kodi_addon_link").textContent = paired ? T("connections.auth.kodi.linkAgain") : T("connections.auth.kodi.linkAddon");
-    el("kodi_addon_link_note").textContent = linking
-      ? T("connections.auth.kodi.sentConfirm")
-      : T("connections.auth.kodi.sendsAddress");
+    const localAddress = !!data.address_local;
+    addonLocal = localAddress && data.kodi_remote ? txt(data.address) : "";
     el("kodi_addon_manual").hidden = !open;
     el("kodi_addon_disable_row").hidden = !paired;
     el("kodi_addon_url").value = open ? txt(data.url) : "";
@@ -422,8 +434,12 @@
     el("kodi_addon_code").textContent = code || "------";
     el("kodi_addon_code_note").textContent = code ? T("connections.auth.kodi.waitingAddon", {n: Math.max(1, Math.ceil(left / 60))}) : "";
     el("kodi_addon_address_text").textContent = txt(data.address);
+    const addressWarn = el("kodi_addon_address_warn");
+    addressWarn.hidden = !localAddress || (rpc && !data.kodi_remote);
+    addressWarn.textContent = addressWarn.hidden ? "" : T("connections.auth.kodi.localAddress");
     const address = el("kodi_addon_address");
     if (address && !txt(address.value) && document.activeElement !== address) address.value = txt(data.address);
+    renderLinkNote();
 
     if (paired) {
       const seen = addonAge(data.age_seconds);
@@ -576,7 +592,7 @@
         cache: "no-store",
       });
       if (!r.ok || !r.data || r.data.ok === false) throw new Error(txt(r.data?.error) || T("connections.auth.kodi.reachFailed"));
-      note(T("connections.auth.kodi.sent"));
+      note(r.data.warning === "local_address" ? `${T("connections.auth.kodi.sent")} ${T("connections.auth.kodi.localAddressSent")}` : T("connections.auth.kodi.sent"));
       addonLinkUntil = Date.now() + 120000;
       watchAddon(120);
       await loadAddon();

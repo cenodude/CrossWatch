@@ -1827,6 +1827,8 @@
         "linkAgain": "Erneut verknüpfen",
         "sentConfirm": "An Kodi gesendet. Bestätige am Fernseher, um abzuschließen.",
         "sendsAddress": "Sendet die Adresse und einen Einmal-Code an das Kodi dieser Instanz. Du bestätigst nur noch am Fernseher.",
+        "localAddress": "Diese Adresse funktioniert nur auf dem CrossWatch-Rechner. Gib eine Adresse ein, die Kodi erreichen kann, z. B. http://192.168.1.10:8787.",
+        "localAddressSent": "Erscheint nichts am Fernseher, kann Kodi diese Adresse vielleicht nicht erreichen. Verknüpfe erneut mit einer Adresse, die Kodi erreichen kann, z. B. http://192.168.1.10:8787.",
         "addonConnected": "Add-on verbunden",
         "kodiAddonConnected": "Kodi-Add-on verbunden",
         "add": "Hinzufügen",
