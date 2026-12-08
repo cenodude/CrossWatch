@@ -285,6 +285,7 @@
         "scale": "Điểm này không được hỗ trợ ở đây",
         "invalid": "Dòng này thiếu thông tin để gửi",
         "unsupportedType": "Tài khoản này không hỗ trợ",
+        "unsupportedCount": "Không hỗ trợ ở đây: {{count}}",
         "duplicate": "Có thể là cùng lượt xem với {{title}} trên tài khoản này",
         "cleaned": "Đã bỏ ID tập sai: {{ids}}",
         "showEpisodes": "Hiện các tập",

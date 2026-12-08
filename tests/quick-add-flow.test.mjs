@@ -679,6 +679,17 @@ test("hub copy review fixes duplicates and missing titles on the account it copi
   assert.equal(JSON.stringify(missed), JSON.stringify([["Arrival", "SIMKL", 0]]));
 });
 
+test("hub copy review says which titles the account cannot take and offers no fix for them", async () => {
+  const check = (target, body) => (body.review ? { ok: true, results: [{ ...target, ok: true, missing: [0, 1, 2], present: 0, unsupported: [0, 1] }] } : heldBy({})(target, body));
+  const more = { fixMatch: () => {}, fixMissing: () => {}, refreshRows: async () => [] };
+  const { r } = await hubCopy({ missing: "SIMKL:default", rows: monsterRows(), check, more });
+  next(r);
+  await settle(20);
+  assert.match(r.innerHTML, /<b>Monster<\/b><small>2 episodes · Not supported on this account<\/small>/);
+  assert.match(r.innerHTML, /To add: 1 · IDs cleaned: 0 · Possible duplicates: 0 · Not supported here: 2/);
+  assert.doesNotMatch(r.innerHTML, /data-rv-fix="s:113988:monster"/);
+});
+
 test("hub copy review fixes a whole show at once on the account it copies to", async () => {
   const missed = [];
   const check = (target, body) => (body.review ? { ok: true, results: [{ ...target, ok: true, missing: [0, 1, 2], present: 0 }] } : heldBy({})(target, body));

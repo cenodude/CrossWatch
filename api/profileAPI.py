@@ -1873,7 +1873,7 @@ def api_profile_history_acknowledge(request: Request, payload: dict[str, Any] = 
     signatures: list[dict[str, Any]] = []
     changed: list[str] = []
     for row in rows:
-        gaps = [endpoint for endpoint in endpoints if endpoint not in row["_endpoints"]] if row.get("_coverage_comparable", True) else []
+        gaps = profile_history._row_gaps(row, endpoints)
         if not gaps:
             continue
         changed.append(str(row.get("key") or ""))

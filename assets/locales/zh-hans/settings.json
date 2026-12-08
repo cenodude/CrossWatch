@@ -139,7 +139,7 @@
         "quickAddMobileHelp": "移动版快速添加：在移动布局上显示或隐藏精简的快速添加控件。",
         "quickAddMobileHelpLabel": "移动版快速添加设置说明",
         "scrobbleDisplay": "最近播放记录上报显示",
-        "scrobbleDisplayHelp": "最近播放记录上报显示：选择固定的列数，或显示过去 24、48 或 72 小时内的项目，最多 5 列。",
+        "scrobbleDisplayHelp": "最近播放记录上报显示：选择固定的列数，或显示过去 24、48 或 72 小时内的项目，最多 5 列。也用于主页上的最近的播放记录上报和最新评分小组件。",
         "scrobbleDisplayHelpLabel": "最近播放记录上报显示设置说明",
         "syncsDisplay": "最近同步显示",
         "syncsDisplayHelp": "最近同步显示：选择固定的列数，或显示过去 24、48 或 72 小时内的运行，最多 5 列。",

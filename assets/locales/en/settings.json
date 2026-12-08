@@ -139,7 +139,7 @@
         "quickAddMobileHelp": "Mobile quick add: Shows or hides the compact quick-add control on mobile layouts.",
         "quickAddMobileHelpLabel": "Mobile quick add setting help",
         "scrobbleDisplay": "Recent scrobble display",
-        "scrobbleDisplayHelp": "Recent Scrobble display: Choose a fixed number of rows, or show items from the last 24, 48, or 72 hours with a maximum of 5 rows.",
+        "scrobbleDisplayHelp": "Recent Scrobble display: Choose a fixed number of rows, or show items from the last 24, 48, or 72 hours with a maximum of 5 rows. Also used by the Recent Scrobble and Latest Ratings widgets on the main page.",
         "scrobbleDisplayHelpLabel": "Recent Scrobble display setting help",
         "syncsDisplay": "Recent syncs display",
         "syncsDisplayHelp": "Recent syncs display: Choose a fixed number of rows, or show runs from the last 24, 48, or 72 hours with a maximum of 5 rows.",

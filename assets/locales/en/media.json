@@ -285,6 +285,7 @@
         "scale": "This score is not supported here",
         "invalid": "This row has too little information to send",
         "unsupportedType": "Not supported on this account",
+        "unsupportedCount": "Not supported here: {{count}}",
         "duplicate": "Maybe the same watch as {{title}} on this account",
         "cleaned": "Wrong episode IDs left out: {{ids}}",
         "showEpisodes": "Show episodes",

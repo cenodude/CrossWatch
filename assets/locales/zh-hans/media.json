@@ -285,6 +285,7 @@
         "scale": "此处不支持该评分",
         "invalid": "此行信息不足，无法发送",
         "unsupportedType": "此账户不支持",
+        "unsupportedCount": "此处不支持：{{count}}",
         "duplicate": "可能与此账户中的 {{title}} 是同一次观看",
         "cleaned": "已省略错误的剧集 ID：{{ids}}",
         "showEpisodes": "显示剧集",

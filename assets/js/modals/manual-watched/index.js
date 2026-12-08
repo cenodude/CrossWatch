@@ -1271,6 +1271,8 @@ export default {
       const on = acc.picked.has(index);
       return `<button type="button" class="cw-mw-rm" data-rv-item="${index}" aria-pressed="${on}">${rvTick(on)}${text}</button>`;
     };
+    const RV_UNSUPPORTED = "library.quickAdd.review.unsupportedType";
+    const rvUnsupported = (acc, index) => acc.missing.has(index) && acc.blocked.get(index) === RV_UNSUPPORTED;
     const rvFixEntry = (acc, group) => rxRows()[group.members.find((at) => acc && rvFlagged(acc, at)) ?? group.members[0]];
     const rvGroupHtml = (acc, group, tickable) => {
       const rv = state.rx.review;
@@ -1280,17 +1282,18 @@ export default {
       const picks = tickable ? group.members.filter((index) => rvTickable(acc, index)) : [];
       const on = picks.filter((index) => acc.picked.has(index)).length;
       const flagged = group.members.filter((index) => rvFlagged(acc, index)).length;
+      const unsupported = flagged > 0 && group.members.every((index) => !rvFlagged(acc, index) || rvUnsupported(acc, index));
       const gk = esc(group.key);
       const title = episodes ? rvTitle(entry) || T("editor.table.untitled") : `${entry.title || T("editor.table.untitled")}${entry.year ? ` (${entry.year})` : ""}`;
       const sub = (episodes
-        ? [T("library.quickAdd.review.episodes", {count: group.members.length}), flagged ? T("library.quickAdd.review.needLook", {count: flagged}) : ""]
+        ? [T("library.quickAdd.review.episodes", {count: group.members.length}), flagged ? (unsupported ? T(RV_UNSUPPORTED) : T("library.quickAdd.review.needLook", {count: flagged})) : ""]
         : [rvWhenOf(first), ...rvNotes(acc, first)]).filter(Boolean).join(" · ");
       const text = `<span class="cw-mw-rm-text"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span>`;
       const head = picks.length
         ? `<button type="button" class="cw-mw-rm" data-rv-group="${gk}" aria-pressed="${on === picks.length}">${rvTick(on > 0, on > 0 && on < picks.length)}${text}</button>`
         : `<div class="cw-mw-rm is-static">${text}</div>`;
       const fixEntry = rvFixEntry(acc, group);
-      const fix = state.rx.ctx?.fixMatch && tickable && (state.rx.ctx.canFixMatch?.(fixEntry) ?? true)
+      const fix = state.rx.ctx?.fixMatch && tickable && !unsupported && (state.rx.ctx.canFixMatch?.(fixEntry) ?? true)
         ? `<button type="button" class="cw-mw-rm-open" data-rv-fix="${gk}" title="${TH("profile.media.fixMatch")}" aria-label="${TH("profile.media.fixMatch")}"><span class="material-symbols-rounded" aria-hidden="true">compare_arrows</span></button>`
         : "";
       const open = episodes && rv.open.has(group.key);
@@ -1318,7 +1321,8 @@ export default {
       const filter = rvFilter(acc);
       const chip = (name, label) => `<button type="button" class="${filter === name ? "on" : ""}" data-rv-filter="${name}" role="tab" aria-selected="${filter === name}">${esc(T(label, {count: counts[name]}))}</button>`;
       const filters = `<div class="cw-mw-seg cw-mw-rv-tabs" role="tablist">${chip("needs", "library.quickAdd.review.filterNeeds")}${chip("add", "library.quickAdd.review.filterAdd")}${chip("there", "library.quickAdd.review.filterThere")}</div>`;
-      const summary = `<p class="cw-mw-muted">${esc(T("library.quickAdd.review.summary", {add: acc.picked.size, cleaned: Object.keys(acc.cleaned).length, duplicates: Object.keys(acc.duplicates).length}))}</p>`;
+      const unsupported = [...acc.missing].filter((index) => rvUnsupported(acc, index)).length;
+      const summary = `<p class="cw-mw-muted">${esc([T("library.quickAdd.review.summary", {add: acc.picked.size, cleaned: Object.keys(acc.cleaned).length, duplicates: Object.keys(acc.duplicates).length}), unsupported ? T("library.quickAdd.review.unsupportedCount", {count: unsupported}) : ""].filter(Boolean).join(" · "))}</p>`;
       const tickable = filter !== "there";
       const groups = rvGroups(acc, filter);
       const pages = Math.max(1, Math.ceil(groups.length / RV_PAGE));
