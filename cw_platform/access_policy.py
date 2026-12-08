@@ -20,6 +20,7 @@ MONITOR_GET_PATHS = frozenset(
         "/api/run/summary",
         "/api/run/unresolved",
         "/api/pairs",
+        "/api/pairs/last-runs",
         "/api/snapshots/list",
         "/api/events/status",
         "/api/events/statistics",

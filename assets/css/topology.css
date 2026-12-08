@@ -22,8 +22,7 @@ html[data-cw-theme="flat-dark"] #sec-sync{--cw-sync-surface:var(--cw-theme-surfa
 #sec-sync #pairs_list .pair-card{background:var(--cw-sync-card)!important;border-color:var(--cw-sync-border)!important;border-radius:18px;box-shadow:inset 0 1px 0 rgba(255,255,255,.025)!important;transition:border-color .15s,background .15s}
 #sec-sync #pairs_list .pair-card:hover{border-color:color-mix(in srgb,var(--cw-theme-accent) 38%,var(--cw-sync-border))!important}
 #sec-sync #pairs_list .pair-card::before{display:none}
-#sec-sync #pairs_list .pair-pill{background:var(--cw-sync-surface)!important;border-color:var(--cw-sync-border)!important;border-radius:12px}
-#sec-sync #pairs_list .pair-pill.src,#sec-sync #pairs_list .pair-pill.dst{min-height:42px;height:auto;padding:8px 16px}
+#sec-sync #pairs_list .pair-pill.src,#sec-sync #pairs_list .pair-pill.dst{min-height:42px;height:auto;padding:0 4px}
 #sec-sync #pairs_list .pair-pill-text{display:flex;flex-direction:column;gap:3px;min-width:0;text-align:left;line-height:1.25}
 #sec-sync #pairs_list .pair-pill-text>span,#sec-sync #pairs_list .pair-instance-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #sec-sync #pairs_list .pair-instance-name{display:block;font-size:10px;font-weight:500;color:var(--cw-theme-muted)!important;letter-spacing:0;text-transform:none}

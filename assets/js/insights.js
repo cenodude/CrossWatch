@@ -279,7 +279,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     const items = els.map(el => ({ el, tile: el.closest?.("#stat-providers .tile") })).filter(item => item.tile);
     items.forEach(item => item.el.style.setProperty("--ins-font-scale", "1"));
     items.forEach(item => { item.tw = item.tile.getBoundingClientRect().width; item.nw = item.el.getBoundingClientRect().width; });
-    items.forEach(item => { if (item.tw && item.nw) item.el.style.setProperty("--ins-font-scale", String(Math.min(1, item.tw * .78 / item.nw).toFixed(3))); });
+    items.forEach(item => { if (item.tw && item.nw) item.el.style.setProperty("--ins-font-scale", String(Math.min(1, item.tw * (item.tile.parentElement?.classList.contains("is-compact") ? .66 : .78) / item.nw).toFixed(3))); });
   }
   function fitProviderMSEs(els) {
     const width = node => node.scrollWidth || node.getBoundingClientRect().width;
@@ -295,14 +295,15 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
       item.mw = width(item.row);
       item.ok = !!(item.tw && item.mw);
     }
-    const wrapped = items.filter(item => item.ok && item.digits.length > 2 && item.mw > item.tw - 8);
+    const wrapped = items.filter(item => item.ok && item.digits.length > 2 && item.mw > item.tw - 8 && !item.tile.parentElement?.classList.contains("is-compact"));
     wrapped.forEach(item => item.el.classList.add("is-wrap"));
     wrapped.forEach(item => { item.mw = width(item.row); });
     for (const item of items) {
       if (!item.ok) continue;
       const maxDigits = item.digits.length ? Math.max(...item.digits) : 0, totalDigits = item.digits.reduce((a, n) => a + n, 0);
       let minScale = .84;
-      if (item.el.classList.contains("is-wrap")) minScale = .96;
+      if (item.tile.parentElement?.classList.contains("is-compact")) minScale = .7;
+      else if (item.el.classList.contains("is-wrap")) minScale = .96;
       else if (maxDigits <= 1 && totalDigits <= 3) minScale = .97;
       else if (maxDigits <= 2 && totalDigits <= 5) minScale = .93;
       else if (maxDigits <= 3 && totalDigits <= 8) minScale = .89;
@@ -478,6 +479,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
 
     host.hidden = false;
     host.style.setProperty("--prov-cols", Math.max(1, Math.min(keys.length, 4)));
+    host.classList.toggle("is-compact", keys.length > 8);
     const seen = new Set();
 
     for (const key of keys) {

@@ -124,3 +124,38 @@ def test_quiet_runs_list_their_pairs(tmp_path):
                              "dst_provider": "TRAKT", "dst_instance": "trakt-p01"}]
     assert day_runs(since=0, until=2000, scope=Scope(unrestricted=False, pair_ids=["p1"]), conn=c)["runs"] == []
     c.close()
+
+
+def test_every_pair_that_ran_gets_a_last_run(tmp_path):
+    from cw_platform.event_archive.db import connect
+    from cw_platform.event_archive.recorder import RunRecorder
+    from cw_platform.event_archive.run_scope import pair_last_runs
+
+    c = connect(tmp_path / "events.db")
+    rec = RunRecorder(lambda *a, **k: None, run_id="r1", conn=c)
+    rec.emit("run:start", mode="sync")
+    rec.emit("run:pair", pair_id="p1", src="PLEX", dst="TRAKT")
+    rec.emit("run:feature", pair_id="p1", feature="history")
+    rec._bump_pair_stats(src="PLEX", dst="TRAKT", added=1200, removed=2)
+    rec.emit("run:pair", pair_id="p2", src="PLEX", dst="SIMKL")
+    rec.emit("run:pair", pair_id="p3", src="TRAKT", dst="SIMKL")
+    rec.emit("feature:error", src="TRAKT", dst="SIMKL", feature="ratings", error="boom")
+    rec.emit("pair:skip", pair_id="p5", src="PLEX", dst="EMBY", reason="same_provider_instance")
+    rec.emit("run:pair", pair_id="p6", src="PLEX", dst="TRAKT")
+    rec.emit("pair:skip", pair_id="p6", src="PLEX", dst="TRAKT", reason="provider_down")
+    rec.emit("run:done", pairs=3)
+    runs = pair_last_runs(["p1", "p2", "p3", "p4"], conn=c)
+    assert runs["p1"]["added"] == 1200 and runs["p1"]["removed"] == 2 and runs["p1"]["status"] == "ok"
+    assert runs["p2"]["added"] == 0 and runs["p2"]["status"] == "ok" and runs["p2"]["finished_at"] > 0
+    assert runs["p3"]["status"] == "failed" and runs["p3"]["errors"] == 1
+    assert "p4" not in runs and "p5" not in pair_last_runs(["p5"], conn=c)
+    assert pair_last_runs(["p6"], conn=c)["p6"]["status"] == "failed"
+    rec2 = RunRecorder(lambda *a, **k: None, run_id="r2", conn=c)
+    rec2.emit("run:pair", pair_id="p2", src="PLEX", dst="SIMKL")
+    rec2.emit("run:pair", pair_id="p1", src="PLEX", dst="TRAKT")
+    rec2.emit("run:done", pairs=2, cancelled=True)
+    runs = pair_last_runs(["p1", "p2", "p3"], conn=c)
+    assert runs["p1"]["status"] == "cancelled" and runs["p1"]["added"] == 0
+    assert runs["p2"]["status"] == "ok"
+    assert runs["p3"]["status"] == "failed"
+    c.close()

@@ -1254,7 +1254,17 @@
       "saveFailedLong": "Die Reihenfolge der Paare konnte nicht gespeichert werden. Die vorherige ist wiederhergestellt. Versuche es erneut.",
       "cancelled": "Umsortieren abgebrochen.",
       "source": "Quelle",
-      "target": "Ziel"
+      "target": "Ziel",
+      "lastRun": "Letzter Lauf",
+      "neverRun": "Noch nie gelaufen",
+      "lastRunToday": "Heute {{time}}",
+      "lastRunYesterday": "Gestern {{time}}",
+      "runAdded": "+{{n}} hinzugefügt",
+      "runRemoved": "−{{n}} entfernt",
+      "runUpdated": "{{n}} aktualisiert",
+      "runFailed": "Fehlgeschlagen · Protokolle ansehen",
+      "runCancelled": "Abgebrochen",
+      "runNoChanges": "Keine Änderungen"
     },
     "auth": {
       "usage": {

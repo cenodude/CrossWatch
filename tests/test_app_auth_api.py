@@ -1125,6 +1125,8 @@ def test_non_admin_permissions_gate_feature_reads() -> None:
     assert crosswatch._non_admin_permission_allowed(user, "/api/watch/currently_watching") is True
     assert crosswatch._non_admin_permission_allowed(user, "/api/status") is True
     assert crosswatch._non_admin_permission_allowed(user, "/api/pairs") is True
+    assert crosswatch._non_admin_permission_allowed(user, "/api/pairs/last-runs") is True
+    assert crosswatch._non_admin_permission_allowed({"permissions": {"dashboard": False, "pairs": False}}, "/api/pairs/last-runs") is False
     assert crosswatch._non_admin_permission_allowed(user, "/api/playback_progress/items") is True
     assert crosswatch._non_admin_permission_allowed(user, "/api/metadata/bulk", "POST") is True
     assert crosswatch._non_admin_permission_allowed(user, "/api/watchlist") is False

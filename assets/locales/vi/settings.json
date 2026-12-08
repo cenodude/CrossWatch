@@ -1254,7 +1254,17 @@
       "saveFailedLong": "Không thể lưu thứ tự cặp. Thứ tự trước đó đã được khôi phục. Vui lòng thử lại.",
       "cancelled": "Đã hủy sắp xếp lại.",
       "source": "Nguồn",
-      "target": "Đích"
+      "target": "Đích",
+      "lastRun": "Lần chạy gần nhất",
+      "neverRun": "Chưa từng chạy",
+      "lastRunToday": "Hôm nay {{time}}",
+      "lastRunYesterday": "Hôm qua {{time}}",
+      "runAdded": "+{{n}} đã thêm",
+      "runRemoved": "−{{n}} đã xóa",
+      "runUpdated": "{{n}} đã cập nhật",
+      "runFailed": "Thất bại · xem nhật ký",
+      "runCancelled": "Đã hủy",
+      "runNoChanges": "Không có thay đổi"
     },
     "auth": {
       "usage": {

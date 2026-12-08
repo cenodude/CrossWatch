@@ -494,7 +494,7 @@ def _non_admin_permission_allowed(user: dict, path: str, method: str = "GET") ->
         return write
     if path == "/api/logs/watcher":
         return False
-    if path == "/api/pairs":
+    if path in {"/api/pairs", "/api/pairs/last-runs"}:
         return bool(perms.get("dashboard") or perms.get("pairs"))
     if path.startswith("/api/pairs/") or path.startswith("/api/run"):
         return write

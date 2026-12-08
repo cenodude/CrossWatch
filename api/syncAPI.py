@@ -2554,6 +2554,19 @@ def api_pairs_list(request: Request = cast(Request, None)) -> JSONResponse:
             pass
         return JSONResponse({"ok": False, "error": _public_error("pairs_list_failed")}, status_code=500)
 
+
+@router.get("/pairs/last-runs")
+def api_pairs_last_runs(request: Request = cast(Request, None)) -> JSONResponse:
+    from cw_platform.event_archive import pair_last_runs
+
+    load_config, _ = _env()
+    try:
+        cfg = load_config()
+        ids = [str(p.get("id") or "") for p in filter_pairs_for_user(cfg, _request_user(request), _cfg_pairs(cfg)) if isinstance(p, dict)]
+    except Exception:
+        return JSONResponse({"ok": False, "error": _public_error("pairs_list_failed")}, status_code=500)
+    return JSONResponse({"pairs": pair_last_runs(ids)})
+
 def _default_pair_library_only(item: dict[str, Any]) -> None:
     from cw_platform import library_presence
     from cw_platform.modules_registry import load_sync_ops
