@@ -173,12 +173,12 @@ def _is_claimed(state: Mapping[str, Any], item: Mapping[str, Any]) -> bool:
     return False
 
 
-def _holds_more(state: Mapping[str, Any]) -> bool:
+def _holds_more(state: Mapping[str, Any], *, watchlist: bool = True) -> bool:
     library = state.get("library")
     entry: Mapping[str, Any] = library if isinstance(library, Mapping) else {}
     if entry.get("rating") is not None or entry.get("favorite") is True or entry.get("status") in ("dropped", "paused"):
         return True
-    if state.get("on_watchlist") is True or any(state.get(name) for name in ("season_ratings", "episode_ratings", "playback")):
+    if (watchlist and state.get("on_watchlist") is True) or any(state.get(name) for name in ("season_ratings", "episode_ratings", "playback")):
         return True
     watched = state.get("watched")
     for season in (watched.get("seasons") if isinstance(watched, Mapping) else None) or []:
@@ -210,7 +210,7 @@ def _untrack_emptied(adapter: Any, states: Mapping[int, tuple[Mapping[str, Any],
     removed = set().union(*done.values())
     rows = [(key, payload) for key, payload in rows if key not in current or not (
         {str(play.get("id")) for play in current[key].get("history") or [] if isinstance(play, Mapping)} - removed
-        or _holds_more(current[key]))]
+        or _holds_more(current[key], watchlist=False))]
     if not rows:
         return
     answers = post_items(adapter, "/v1/sync/library/remove", rows, "history")

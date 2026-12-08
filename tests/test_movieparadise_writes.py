@@ -233,6 +233,33 @@ def test_history_remove_keeps_titles_with_plays_or_own_data_left(api, monkeypatc
     assert [w["path"] for w in writes] == ["/v1/sync/history/remove", "/v1/sync/history/remove"]
 
 
+def test_history_remove_untracks_titles_movie_paradise_put_back_on_the_watchlist(api, monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.movieparadise import _common
+
+    writes, answers = api
+    page = _feed_page()
+    page["items"][1]["state"]["on_watchlist"] = True
+    monkeypatch.setattr(sys.modules[__name__], "_feed_page", lambda: copy.deepcopy(page))
+    fake = _common.request
+    recomputed = {"seq": 9, "entity": "title", "op": "upsert", "media_id": 778, "media": MOVIE,
+                  "state": _state(library={"status": "to_watch", "favorite": False, "rating": None}, on_watchlist=True)}
+
+    def request(adapter: Any, method: str, path: str, **kwargs: Any) -> Any:
+        if method == "GET" and kwargs.get("params", {}).get("cursor") and writes:
+            return _Resp({"items": [recomputed], "next_cursor": "c3", "caught_up": True, "as_of": "x"})
+        return fake(adapter, method, path, **kwargs)
+
+    monkeypatch.setattr(_common, "request", request)
+    answers += [_ok_all, _ok_all]
+    module = _module()
+    index = module.build_index("history")
+    movie = next(item for item in index.values() if item["type"] == "movie")
+    episode = next(item for item in index.values() if item["type"] == "episode")
+    module.remove("history", [movie, episode])
+    assert [w["path"] for w in writes] == ["/v1/sync/history/remove", "/v1/sync/library/remove"]
+    assert writes[1]["json"]["items"] == [{"type": "movie", "ref": "mp:778"}]
+
+
 def test_history_remove_in_rewatch_mode_takes_one_play(api) -> None:
     writes, answers = api
     answers.append(_ok_all)

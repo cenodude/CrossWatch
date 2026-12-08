@@ -232,6 +232,26 @@ test("selecting titles uses the title cache and never reloads the list", async t
   assert.equal((await calls(page)).length, 2);
 });
 
+test("escape clears the selected title and the ticked titles, but not while a menu is open", async t => {
+  const {page, panel, side} = await fixture(t);
+  await card(panel, 1).click();
+  await side.getByText("2 plays", {exact:false}).waitFor();
+  await panel.locator("[data-timeline-select-item]").nth(2).check({force:true});
+  await panel.locator("[data-timeline-select-item]").nth(3).check({force:true});
+  const bar = page.locator("#profile-history-bulk");
+  await bar.waitFor({state:"visible"});
+  await panel.locator(".cw-hist-card").nth(4).locator(".cw-card-actions").click();
+  await page.locator(":popover-open").waitFor();
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector(":popover-open"));
+  assert.equal(await panel.locator(".is-side-selected").count(), 1);
+  assert.equal(await bar.isVisible(), true);
+  await page.keyboard.press("Escape");
+  await bar.waitFor({state:"hidden"});
+  assert.equal(await panel.locator(".is-side-selected").count(), 0);
+  assert.equal(await panel.locator("[data-timeline-select-item][aria-pressed=\"true\"], [data-timeline-select-item]:checked").count(), 0);
+});
+
 test("quick clicks only load the last title", async t => {
   const {page, panel, side, state, count} = await fixture(t);
   for (const index of [1, 2, 3, 4]) await card(panel, index).click({noWaitAfter:true, delay:0});

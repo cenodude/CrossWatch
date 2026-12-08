@@ -325,10 +325,7 @@ test("editor rows removal previews first and sends the preview id", async () => 
   assert.match(r.innerHTML, /cw-mw-opt is-remove on" data-rx-op="remove"/);
   next(r);
   await settle();
-  assert.match(r.innerHTML, /2 of 3 selected/);
-  assert.match(r.innerHTML, /data-rx-ref="TRAKT:default" role="switch" aria-checked="false"/);
-  tap(r, "data-rx-ref", "TRAKT:default");
-  next(r);
+  assert.equal(step(r), "check");
   assert.match(r.innerHTML, /Removes 2 matching Watchlist rows/);
   tap(r, "data-role", "send");
   await settle();
@@ -337,7 +334,26 @@ test("editor rows removal previews first and sends the preview id", async () => 
   assert.equal(sent[0].pair_id, "pair-1");
 });
 
-test("hub rows removal opens on the accounts and checks the given accounts live", async () => {
+test("rows removal starts with every matching account on", async () => {
+  const extra = (url) => {
+    if (url.includes("/api/editor/send/preview")) return { ok: true, preview_id: "pv3", providers: [{ ...account("TRAKT"), matched: 2, count: 2 }, { ...account("SIMKL"), matched: 1, count: 1 }, { ...account("MDBLIST"), matched: 0, count: 0 }] };
+    return null;
+  };
+  let pageRef = null;
+  const ctx = rowsCtx({ fetchJSON: async (url, opts) => (await pageRef.fetch(url, opts)).json(), selectedRowsForSend: (op) => (op === "remove" ? editorRows : []) });
+  const mounted = await mountQuickAdd({ mode: "rows", rowsCtx: ctx }, [], { extra });
+  pageRef = mounted.page;
+  const r = mounted.root;
+  next(r);
+  await settle();
+  assert.equal(step(r), "where");
+  assert.match(r.innerHTML, /2 of 3 selected/);
+  assert.match(r.innerHTML, /data-rx-ref="TRAKT:default" role="switch" aria-checked="true"/);
+  assert.match(r.innerHTML, /data-rx-ref="SIMKL:default" role="switch" aria-checked="true"/);
+  assert.match(r.innerHTML, /data-rx-ref="MDBLIST:default" role="switch" aria-checked="false"/);
+});
+
+test("hub rows removal with one account goes straight to the check and checks it live", async () => {
   const previews = [];
   const sent = [];
   const extra = (url, opts) => {
@@ -356,10 +372,8 @@ test("hub rows removal opens on the accounts and checks the given accounts live"
   pageRef = mounted.page;
   await settle();
   const r = mounted.root;
-  assert.equal(step(r), "where");
+  assert.equal(step(r), "check");
   assert.deepEqual(previews[0].live_check, live);
-  tap(r, "data-rx-ref", "TRAKT:default");
-  next(r);
   tap(r, "data-role", "send");
   await settle();
   assert.equal(sent[0].operation, "remove");
@@ -889,11 +903,9 @@ test("a failed editor removal asks for a fresh preview", async () => {
   const r = mounted.root;
   next(r);
   await settle();
-  tap(r, "data-rx-ref", "TRAKT:default");
-  next(r);
   tap(r, "data-role", "send");
   await settle();
-  assert.equal(step(r), "where");
+  assert.equal(step(r), "check");
   assert.equal(previews, 2);
 });
 
