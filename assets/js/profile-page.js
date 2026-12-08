@@ -201,7 +201,7 @@
     const age = minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : minutes < 1440 ? `${Math.floor(minutes / 60)}h ago` : `${Math.floor(minutes / 1440)}d ago`;
     const oldData = busy && checked && Date.now() - checked >= HUB_OLD_DATA_MS;
     freshness.textContent = oldData ? T("profile.refresh.savedUpdating", { age }) : checked ? T("profile.refresh.lastChecked", { age }) : busy ? T("profile.refresh.checking") : T("profile.hero.notChecked");
-    freshness.title = checked ? T(tab === "playback" ? "profile.refresh.providersChecked" : "profile.refresh.savedChecked", { time: new Date(checked).toLocaleString((window.CW?.I18n || window.__cwI18n)?.locale) }) : "";
+    freshness.title = checked ? T(tab === "playback" ? "profile.refresh.providersChecked" : "profile.refresh.savedChecked", { time: profileDateTime.format(new Date(checked), { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" }) }) : "";
     freshness.dataset.stale = String(!!checked && Date.now() - checked >= HUB_REFRESH_MS);
     const button = $("#profile-hub-refresh");
     button.classList.toggle("is-spinning", busy);
@@ -1388,6 +1388,11 @@
       format.value = prefs.time_format || "auto";
       window.CW.IconSelect?.enhance?.(format, { className: "cw-plain-select" });
     }
+    const dateFormat = $("#profile-pref-date-format");
+    if (dateFormat) {
+      dateFormat.value = prefs.date_format || "auto";
+      window.CW.IconSelect?.enhance?.(dateFormat, { className: "cw-plain-select" });
+    }
     const theme = $("#profile-pref-theme");
     if (theme) {
       theme.value = prefs.theme || "";
@@ -2296,7 +2301,7 @@
         const episode = `S${String(row.season).padStart(2, "0")} · E${String(row.episode).padStart(2, "0")}`;
         const label = offset === 0 ? T("common.time.today") : row.episode === 1 ? T("profile.airing.premiere") : offset === 1 ? T("common.time.tomorrow") : T("profile.airing.inDays", { count: offset });
         const key = storePosterItem({...row, type:"show", tmdb, ids:{tmdb}, episode_label:episode});
-        return window.CW.AiringCard.render(row, {image, dateHtml:time, label, openAttributes:`data-profile-poster-key="${esc(key)}"`, ariaLabel:`${date.toLocaleDateString((window.CW?.I18n || window.__cwI18n)?.locale)}: ${row.title}, ${episode}`});
+        return window.CW.AiringCard.render(row, {image, dateHtml:time, label, openAttributes:`data-profile-poster-key="${esc(key)}"`, ariaLabel:`${profileDateTime.format(new Date(`${iso}T00:00:00Z`), { timeZone: "UTC", day: "numeric", month: "numeric", year: "numeric" })}: ${row.title}, ${episode}`});
       }).join("");
       return `<div class="trk-calendar-day${rows.length ? " has-releases" : ""}${offset === 0 ? " is-today" : ""}" data-calendar-date="${iso}" style="--calendar-releases:${Math.max(1, counts.reduce((sum, n) => sum + n, 0))};--calendar-empty-days:${counts.filter(n => !n).length}">${cards || time + (offset === 0 ? `<span class="trk-calendar-today">${TH("common.time.today")}</span>` : "")}</div>`;
     }).join("");
@@ -2754,7 +2759,7 @@
     const parsed = Date.parse(raw.length <= 10 ? raw + "T00:00:00Z" : raw);
     if (!Number.isFinite(parsed)) return "";
     try {
-      return new Intl.DateTimeFormat((window.CW?.I18n || window.__cwI18n)?.locale || window.__CW_LOCALE || navigator.language || undefined, { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(new Date(parsed));
+      return profileDateTime.format(new Date(parsed), { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
     } catch {
       return "";
     }
@@ -6650,7 +6655,7 @@
     function paint() {
       const host = q("list");
       if (!host) return;
-      const signature = JSON.stringify([state.items, state.view, state.timeline, state.filters.sort, profileDateTime.timeZone(), profile?.preferences?.time_format, state.items.length ? "" : emptyMessage()]);
+      const signature = JSON.stringify([state.items, state.view, state.timeline, state.filters.sort, profileDateTime.timeZone(), profile?.preferences?.time_format, profile?.preferences?.date_format, state.items.length ? "" : emptyMessage()]);
       if (playbackPaint?.signature === signature && playbackPaint.node === host.firstChild) { syncSelection(); return; }
       timelineImages.release(host);
       const list = state.view === "list";
@@ -8195,7 +8200,7 @@
 
   function wirePreferences() {
     $("#profile-timezone-search")?.addEventListener("input", () => renderTimezoneOptions());
-    const inputs = [$("#profile-pref-playing-card"), $("#profile-pref-quick-add"), $("#profile-pref-timezone"), $("#profile-pref-time-format"), $("#profile-media-card"), $("#profile-pref-theme")].filter(Boolean);
+    const inputs = [$("#profile-pref-playing-card"), $("#profile-pref-quick-add"), $("#profile-pref-timezone"), $("#profile-pref-time-format"), $("#profile-pref-date-format"), $("#profile-media-card"), $("#profile-pref-theme")].filter(Boolean);
     for (const input of inputs) {
       const isTimezone = input.id === "profile-pref-timezone";
       input.addEventListener(isTimezone ? "blur" : "change", async () => {
@@ -8213,6 +8218,7 @@
                 quick_add: $("#profile-pref-quick-add")?.checked ?? profile?.preferences?.quick_add ?? true,
                 timezone: $("#profile-pref-timezone")?.value || "auto",
                 time_format: $("#profile-pref-time-format")?.value || "auto",
+                date_format: $("#profile-pref-date-format")?.value || profile?.preferences?.date_format || "auto",
                 media_card: $("#profile-media-card")?.value || "full",
                 theme: $("#profile-pref-theme") ? $("#profile-pref-theme").value : (profile?.preferences?.theme || ""),
               },
@@ -8220,7 +8226,7 @@
           });
           renderProfile(data);
           toast(T("profile.settings.saved"));
-          if (input.id === "profile-pref-timezone" || input.id === "profile-pref-time-format") refreshTimeDisplays();
+          if (["profile-pref-timezone", "profile-pref-time-format", "profile-pref-date-format"].includes(input.id)) refreshTimeDisplays();
           if (input.id === "profile-pref-theme") {
             if (input.value) {
               document.documentElement.dataset.cwUserTheme = input.value;

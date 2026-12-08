@@ -84,8 +84,10 @@
 
   function when(ts) {
     const value = Number(ts || 0);
-    if (value <= 0) return T("assistant.mcp.never");
-    return new Date(value * 1000).toLocaleDateString((w.CW?.I18n || w.__cwI18n)?.locale, { day: "numeric", month: "short", year: "numeric" });
+    if (!(value > 0)) return T("assistant.mcp.never");
+    const date = new Date(value * 1000);
+    const options = { day: "numeric", month: "short", year: "numeric" };
+    return w.CW?.ProfileDateTime?.format?.(date, options) ?? date.toLocaleDateString((w.CW?.I18n || w.__cwI18n)?.locale, options);
   }
 
   function stateText() {

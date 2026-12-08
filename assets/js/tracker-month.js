@@ -12,6 +12,7 @@ const LOCALE = () => (window.CW?.I18n || window.__cwI18n)?.locale;
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const paths = {back:"m15 18-6-6 6-6",next:"m9 18 6-6-6-6",play:"m9 5 11 7-11 7Z",close:"m6 6 12 12M6 18 18 6",spark:"m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z",clock:"M12 8v5l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0",movie:"M3 5h18v15H3ZM3 9h18M8 5l3 4m4-4 3 4",tv:"M3 5h18v13H3Zm5 17h8",arrow:"M4 12h16m-6-6 6 6-6 6"};
 const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name] || paths.spark}"/></svg>`;
+const fmtDay = (date, options) => window.CW?.ProfileDateTime?.format?.(date, options) ?? date.toLocaleDateString(LOCALE(), options);
 const fmtMonth = month => new Date(`${month}-02T12:00:00`).toLocaleDateString(LOCALE(),{month:"long"});
 const duration = minutes => minutes ? `${Math.floor(minutes / 60) ? `${T("tracker.wrapped.hours", {value: Math.floor(minutes / 60)})} ` : ""}${minutes % 60 ? T("tracker.month.minutesShort", {value: minutes % 60}) : ""}`.trim() : "—";
 const count = (n, word) => TH(`tracker.count.${word}`, {count: Number(n) || 0});
@@ -84,7 +85,7 @@ export function openMonthReview({root, instance, label, openMedia, onClose, mont
   window.addEventListener("cw:month-theme-changed",restyle);
   window.addEventListener("storage",restyle);
   const api = active = {close};
-  const dayName = day => new Date(`${month}-${String(day).padStart(2,"0")}T12:00:00`).toLocaleDateString(LOCALE(),{month:"long",day:"numeric"});
+  const dayName = day => fmtDay(new Date(`${month}-${String(day).padStart(2,"0")}T12:00:00Z`),{month:"long",day:"numeric",timeZone:"UTC"});
 
   function close(restore = true) {
     if (!response || response.pending || response.stale || response.error === "review_timeout") notifications.leave(instance,month,trackerLabel,profile.scope);
@@ -144,7 +145,7 @@ export function openMonthReview({root, instance, label, openMedia, onClose, mont
   function bookends() {
     return `<section class="mr-bookends mr-section" aria-label="${TH("tracker.month.bookends")}">${[[report.first,TH("tracker.wrapped.openingScene"),TH("tracker.month.firstWatch")],[report.last,TH("tracker.wrapped.closingScene"),TH(report.current ? "tracker.month.latestWatch" : "tracker.month.lastWatch")]].map(([event,heading,label])=>{
       const row = report.titles.find(t=>t.key === event?.title_key); if (!row) return "";
-      const date = new Date(`${event.date.slice(0,10)}T12:00:00Z`).toLocaleDateString(LOCALE(),{month:"short",day:"numeric",timeZone:"UTC"});
+      const date = fmtDay(new Date(`${event.date.slice(0,10)}T12:00:00Z`),{month:"short",day:"numeric",timeZone:"UTC"});
       return `<button type="button" class="mr-bookend" data-mr-title="${esc(row.key)}">${art(row)}<span class="mr-bookend-top"><span class="mr-eyebrow">${heading}</span>${icon("arrow")}</span><span class="mr-bookend-copy"><small>${label} · ${esc(date)}${event.episode ? ` · S${event.season} E${event.episode}` : ""}</small><strong>${esc(row.title)}</strong></span></button>`;
     }).join("")}</section>`;
   }

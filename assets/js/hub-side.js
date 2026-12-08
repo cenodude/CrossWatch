@@ -406,7 +406,9 @@
       if (!ep) return "";
       const air = airDay(ep.air_date);
       const future = !!air && air.getTime() > Date.now();
-      const day = air ? air.toLocaleDateString((window.CW?.I18n || window.__cwI18n)?.locale, { year: "numeric", month: "short", day: "numeric" }) : "";
+      const airOptions = { timeZone: "UTC", year: "numeric", month: "short", day: "numeric" };
+      const airUtc = air ? new Date(Date.UTC(air.getFullYear(), air.getMonth(), air.getDate())) : null;
+      const day = airUtc ? (window.CW?.ProfileDateTime?.format?.(airUtc, airOptions) ?? airUtc.toLocaleDateString((window.CW?.I18n || window.__cwI18n)?.locale, airOptions)) : "";
       const label = TH(index ? "tracker.detail.nextEpisode" : future ? "tracker.detail.upcomingEpisode" : next.started ? "profile.overview.continueWatching" : "tracker.detail.startWatching");
       const facts = [day ? (future ? T("tracker.detail.airs", { date: day }) : day) : "", Number(ep.runtime) > 0 ? T("tracker.detail.runtime", { count: Number(ep.runtime) }) : ""].filter(Boolean).join(" · ");
       const art = `/art/tmdb/tv/${encodeURIComponent(now.item.tmdb)}?fallback=2&kind=still&season=${encodeURIComponent(pos.season)}&episode=${encodeURIComponent(pos.episode)}&size=w300`;

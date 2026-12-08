@@ -28,7 +28,9 @@
     const parts = String(value || "").split("-").map(Number);
     if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return "";
     try {
-      return new Date(parts[0], parts[1] - 1, parts[2]).toLocaleDateString(window.__CW_LOCALE || undefined, { day: "numeric", month: "short", year: "numeric" });
+      const date = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+      const options = { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" };
+      return window.CW?.ProfileDateTime?.format?.(date, options) ?? date.toLocaleDateString(window.__CW_LOCALE || undefined, options);
     } catch {
       return value;
     }

@@ -2609,7 +2609,7 @@ def _seed_media_card_style(html: str, user: dict | None = None) -> str:
         from cw_platform.profile_preferences import clean_user_preferences
 
         prefs = clean_user_preferences(user.get("preferences"))
-        clock = f' data-cw-timezone="{html_lib.escape(prefs["timezone"], quote=True)}" data-cw-time-format="{prefs["time_format"]}"'
+        clock = f' data-cw-timezone="{html_lib.escape(prefs["timezone"], quote=True)}" data-cw-time-format="{prefs["time_format"]}" data-cw-date-format="{prefs["date_format"]}"'
         if prefs.get("theme"):
             clock += f' data-cw-user-theme="{prefs["theme"]}"'
     return html.replace('<html lang="en"', f'<html lang="en" data-cw-media-card="{style}" data-cw-art="{art_version(cfg)}" data-cw-art-ov="{html_lib.escape(chosen, quote=True)}"{clock}', 1)
@@ -3118,6 +3118,10 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
           <div class="cw-set-row">
             <label class="cw-set-copy" for="profile-pref-time-format"><strong>[[t:profile.settings.timeFormat]]</strong><small>[[t:profile.settings.timeFormatHint]]</small></label>
             <span class="cw-set-inline"><select id="profile-pref-time-format" class="cw-set-input"><option value="auto">[[t:profile.settings.autoBrowser]]</option><option value="12h">[[t:profile.settings.time12]]</option><option value="24h">[[t:profile.settings.time24]]</option></select></span>
+          </div>
+          <div class="cw-set-row">
+            <label class="cw-set-copy" for="profile-pref-date-format"><strong>[[t:profile.settings.dateFormat]]</strong><small>[[t:profile.settings.dateFormatHint]]</small></label>
+            <span class="cw-set-inline"><select id="profile-pref-date-format" class="cw-set-input"><option value="auto">[[t:profile.settings.autoBrowser]]</option><option value="dmy">[[t:profile.settings.dateDmy]]</option><option value="mdy">[[t:profile.settings.dateMdy]]</option><option value="ymd">[[t:profile.settings.dateYmd]]</option></select></span>
           </div>
         </section>
         <section id="settings-security" class="cw-set-card" data-settings-section="security" hidden>
