@@ -1415,6 +1415,7 @@ def register_auth(app, *, log_fn: Optional[Callable[[str, str], None]] = None, p
         base = kodi_addon.clean_base_url(given) if given else str(_kodi_addon_status(request, cfg, inst).get("address") or "")
         if not base:
             return JSONResponse({"ok": False, "error": "Enter the CrossWatch address as http(s)://host:port", "instance": inst}, 400)
+        local = kodi_addon.local_only_address(base) and not kodi_addon.local_only_address(kcfg.server)
 
         def failed(exc: KodiAuthError, missing: str) -> JSONResponse:
             reason = str(getattr(exc, "reason", "") or "link_failed")
@@ -1447,7 +1448,16 @@ def register_auth(app, *, log_fn: Optional[Callable[[str, str], None]] = None, p
             )
         except KodiAuthError as exc:
             return failed(exc, "Kodi could not start the CrossWatch add-on.")
-        return {"ok": True, "instance": inst, "address": base}
+        if not local:
+            return {"ok": True, "instance": inst, "address": base}
+        _safe_log(log_fn, "KODI", f"[KODI:{inst}] add-on link sent a local-only address")
+        return {
+            "ok": True,
+            "instance": inst,
+            "address": base,
+            "warning": "local_address",
+            "message": "This address only works on the CrossWatch machine. If Kodi runs on another device, link again with an address Kodi can reach, such as http://192.168.1.10:8787",
+        }
 
     @app.get("/api/kodi/libraries", tags=["media providers"])
     def api_kodi_libraries(instance: str | None = Query(None), server: str | None = Query(None), verify_ssl: bool | None = Query(None)) -> dict[str, Any]:

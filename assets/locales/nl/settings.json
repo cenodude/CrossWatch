@@ -1827,6 +1827,8 @@
         "linkAgain": "Opnieuw koppelen",
         "sentConfirm": "Naar Kodi gestuurd. Bevestig op de tv om af te ronden.",
         "sendsAddress": "Stuurt het adres en een eenmalige code naar de Kodi van deze instantie. Je bevestigt alleen op de tv.",
+        "localAddress": "Dit adres werkt alleen op de machine van CrossWatch. Vul een adres in dat Kodi kan bereiken, zoals http://192.168.1.10:8787.",
+        "localAddressSent": "Verschijnt er niets op de tv, dan kan Kodi dit adres misschien niet bereiken. Koppel opnieuw met een adres dat Kodi kan bereiken, zoals http://192.168.1.10:8787.",
         "addonConnected": "Add-on verbonden",
         "kodiAddonConnected": "Kodi-add-on verbonden",
         "add": "Toevoegen",

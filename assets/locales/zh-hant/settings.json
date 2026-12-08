@@ -1827,6 +1827,8 @@
         "linkAgain": "重新連結",
         "sentConfirm": "已傳送到 Kodi。請在電視上確認以完成。",
         "sendsAddress": "將位址和一次性代碼傳送到此執行個體的 Kodi。你只需要在電視上確認。",
+        "localAddress": "此位址僅在執行 CrossWatch 的機器上有效。請輸入 Kodi 可以連線的位址，例如 http://192.168.1.10:8787。",
+        "localAddressSent": "如果電視上沒有任何顯示，Kodi 可能無法連線到此位址。請使用 Kodi 可以連線的位址重新連結，例如 http://192.168.1.10:8787。",
         "addonConnected": "附加元件已連線",
         "kodiAddonConnected": "Kodi 附加元件已連線",
         "add": "新增",

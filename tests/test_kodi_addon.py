@@ -655,6 +655,52 @@ def test_link_api_needs_jsonrpc_and_an_installed_addon(monkeypatch) -> None:
     assert _auth_client(monkeypatch, fresh).post("/api/kodi/addon/link", json={}).status_code == 502
 
 
+def test_local_only_address_detects_loopback_hosts() -> None:
+    for value in ("http://127.0.0.1:8787", "http://localhost:8787", "https://LOCALHOST", "http://[::1]:8787", "http://0.0.0.0:8787", "http://cw.localhost", "127.0.0.2:8080"):
+        assert addon.local_only_address(value) is True, value
+    for value in ("", "http://192.168.1.10:8787", "https://cw.example.com", "http://kodi.local:8080", "http://localhost.example.com", "not a url"):
+        assert addon.local_only_address(value) is False, value
+
+
+def test_link_api_warns_about_a_local_address_for_a_remote_kodi(monkeypatch) -> None:
+    pushed: list[Any] = []
+
+    def rpc(_server: str, method: str, **kwargs: Any) -> Any:
+        if method == "Addons.GetAddonDetails":
+            return {"addon": {"addonid": "service.crosswatch", "enabled": True}}
+        pushed.append(kwargs.get("params"))
+        return "OK"
+
+    monkeypatch.setattr("providers.sync.kodi._common.jsonrpc_call", rpc)
+    remote: dict[str, Any] = {"kodi": {"server": "http://192.168.1.20:8080", "connection_verified": True}}
+    local = TestClient(_auth_client(monkeypatch, remote).app, base_url="http://127.0.0.1:8787")
+
+    status = local.get("/api/kodi/addon").json()
+    assert status["address_local"] is True and status["kodi_remote"] is True
+    derived = local.post("/api/kodi/addon/link", json={})
+    assert derived.status_code == 200 and derived.json()["warning"] == "local_address"
+    assert pushed[-1]["params"][1] == "url=http://127.0.0.1:8787/webhook/kodiwatcher"
+    typed = local.post("/api/kodi/addon/link", json={"address": "http://localhost:8787"})
+    assert typed.status_code == 200 and typed.json()["warning"] == "local_address"
+
+    lan = local.post("/api/kodi/addon/link", json={"address": "http://192.168.1.10:8787"})
+    assert lan.status_code == 200 and "warning" not in lan.json()
+
+    same: dict[str, Any] = {"kodi": {"server": "http://127.0.0.1:8080", "connection_verified": True}}
+    same_box = TestClient(_auth_client(monkeypatch, same).app, base_url="http://localhost:8787")
+    assert same_box.get("/api/kodi/addon").json()["kodi_remote"] is False
+    plain = same_box.post("/api/kodi/addon/link", json={})
+    assert plain.status_code == 200 and "warning" not in plain.json()
+    assert len(pushed) == 4
+
+
+def test_status_flags_a_local_address_without_jsonrpc(monkeypatch) -> None:
+    client = _auth_client(monkeypatch, {"kodi": {}})
+    assert client.get("/api/kodi/addon").json()["address_local"] is False
+    local = TestClient(client.app, base_url="http://localhost:8787").get("/api/kodi/addon").json()
+    assert local["address_local"] is True and local["kodi_remote"] is False
+
+
 def test_route_source_accepts_addon_only_instance() -> None:
     from api.scrobblerManagementAPI import _scrobble_source_connected
 

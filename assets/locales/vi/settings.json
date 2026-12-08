@@ -1827,6 +1827,8 @@
         "linkAgain": "Liên kết lại",
         "sentConfirm": "Đã gửi đến Kodi. Xác nhận trên TV để hoàn tất.",
         "sendsAddress": "Gửi địa chỉ và mã dùng một lần đến Kodi của kết nối này. Bạn chỉ cần xác nhận trên TV.",
+        "localAddress": "Địa chỉ này chỉ hoạt động trên máy chạy CrossWatch. Hãy nhập địa chỉ mà Kodi có thể truy cập, ví dụ http://192.168.1.10:8787.",
+        "localAddressSent": "Nếu TV không hiện gì, có thể Kodi không truy cập được địa chỉ này. Hãy liên kết lại bằng địa chỉ mà Kodi có thể truy cập, ví dụ http://192.168.1.10:8787.",
         "addonConnected": "Tiện ích bổ sung đã kết nối",
         "kodiAddonConnected": "Đã kết nối tiện ích bổ sung Kodi",
         "add": "Thêm",
