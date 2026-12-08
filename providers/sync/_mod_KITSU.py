@@ -23,7 +23,7 @@ _UNKNOWN_DATES = {
     "multiple": {"read": False, "write": False},
 }
 
-__VERSION__ = "1.1"
+__VERSION__ = "1.2"
 _MANUAL_RATING_SCALE = {"step": 1}
 __all__ = ["get_manifest", "KITSUModule", "OPS"]
 _FEATURES = {"watchlist": _watchlist, "ratings": _ratings, "history": _history}
@@ -203,16 +203,30 @@ class KitsuClient:
         if self._entry_cache is not None:
             self._entry_cache[ident] = row
 
-    def delete(self, entry: dict[str, Any]) -> None:
-        cache = self._entry_cache
-        cached_ids = [ident for ident, row in (cache or {}).items() if row and row.get("id") == entry["id"]]
-        if cache is not None:
-            for ident in cached_ids:
-                cache.pop(ident, None)
-        self.request("DELETE", f"/library-entries/{entry['id']}")
+    def _forget_entries(self, entry_ids: list[str]) -> None:
         if self._entry_cache is not None:
-            for ident in cached_ids:
-                self._entry_cache[ident] = None
+            for ident, row in list(self._entry_cache.items()):
+                if row and str(row.get("id")) in entry_ids:
+                    self._entry_cache.pop(ident, None)
+
+    def bulk_delete(self, entry_ids: Any) -> None:
+        ids = list(dict.fromkeys(str(x).strip() for x in entry_ids if str(x or "").strip()))
+        if not ids:
+            return
+        self._forget_entries(ids)
+        self.request("DELETE", "/library-entries/_bulk", params={"filter[id]": ",".join(ids)})
+
+    def bulk_status(self, entry_ids: Any, status: str) -> None:
+        ids = list(dict.fromkeys(str(x).strip() for x in entry_ids if str(x or "").strip()))
+        if not ids:
+            return
+        self._forget_entries(ids)
+        saved = self.request("PATCH", "/library-entries/_bulk", params={"filter[id]": ",".join(ids)},
+                             json={"data": {"attributes": {"status": status}}})
+        rows = saved.get("data")
+        done = {str(row.get("id")) for row in rows if isinstance(row, dict) and (row.get("attributes") or {}).get("status") == status} if isinstance(rows, list) else set()
+        if not set(ids) <= done:
+            raise RuntimeError("Kitsu did not confirm the library update")
 
 
 class KITSUModule:

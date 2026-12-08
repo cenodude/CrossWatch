@@ -1833,6 +1833,21 @@ def clear_provider_features(
             max_passes = 6 if feat in {"history", "collection"} else 1
             prev_count: int | None = None
 
+            cleared_all = False
+            clear_all_error = ""
+            clear_all = getattr(adapter, "clear_all", None)
+            if cur and callable(clear_all):
+                try:
+                    with _capture_mode_env(pid=pid, instance=inst, feat=feat):
+                        cleared_all = bool(clear_all(feat))
+                except Exception as e:
+                    clear_all_error = str(e) or type(e).__name__
+                if cleared_all:
+                    current = _load_current_items(feat)
+                    seen_keys.update(current)
+                    cur = list(current.values())
+                    removed = len(seen_keys) - len(cur)
+
             while cur and passes < max_passes:
                 passes += 1
                 _capture_progress_update(
@@ -1913,7 +1928,10 @@ def clear_provider_features(
                 "unresolved": unresolved,
                 "unresolved_count": len(unresolved),
                 "errors": errors,
+                "cleared_all": cleared_all,
             }
+            if clear_all_error:
+                done["results"][feat]["clear_all_error"] = clear_all_error
             _capture_progress_update(
                 progress_id,
                 stage="feature_done",

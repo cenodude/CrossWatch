@@ -144,9 +144,10 @@ def episode_items(cfg: Mapping[str, Any], ident: str, count: int, title: str) ->
     return out
 
 
-def apply_items(adapter: Any, feature: str, items: Any, writer: Any) -> dict[str, Any]:
+def apply_items(adapter: Any, feature: str, items: Any, writer: Any, flush: Any = None) -> dict[str, Any]:
     confirmed, unresolved = [], []
     resolved = []
+    written = []
 
     def failed(item: Any, exc: Exception) -> None:
         reason = str(exc) if isinstance(exc, ValueError) else f"request_failed:{type(exc).__name__}"
@@ -166,11 +167,17 @@ def apply_items(adapter: Any, feature: str, items: Any, writer: Any) -> dict[str
             for item, ident, episode in resolved:
                 try:
                     writer(adapter, item, ident, episode)
-                    key = canonical_key(item)
-                    if key and key not in confirmed:
-                        confirmed.append(key)
+                    written.append(item)
                 except Exception as exc:
                     failed(item, exc)
+            flush_failed = flush() if flush is not None else []
+        rejected = {id(item) for item, _ in flush_failed}
+        for item, exc in flush_failed:
+            failed(item, exc)
+        for item in written:
+            key = canonical_key(item)
+            if id(item) not in rejected and key and key not in confirmed:
+                confirmed.append(key)
     except Exception as exc:
         for item, _, _ in resolved:
             failed(item, exc)

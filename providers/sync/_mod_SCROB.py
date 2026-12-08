@@ -23,7 +23,7 @@ try:  # type: ignore[name-defined]
 except Exception:
     ctx = None  # type: ignore[assignment]
 
-__VERSION__ = "1.5"
+__VERSION__ = "1.6"
 _MANUAL_RATING_SCALE = {"step": 1}
 _UNKNOWN_DATES = {
     "read": True, "write": True,
@@ -218,6 +218,20 @@ class SCROBModule:
         if mod is None:
             return {"ok": True, "count": 0, "confirmed_keys": [], "unresolved_keys": [], "unresolved": [], "reason": "disabled_or_missing"}
         return mod.remove(self, items, dry_run=dry_run)
+
+    def clear_all(self, feature: str) -> bool:
+        from .scrob._common import PATH_COLLECTION_ALL, PATH_HISTORY, PATH_RATINGS_ALL, error_of, ok_status, scrob_request
+
+        key = str(feature or "").strip().lower()
+        path = {"history": PATH_HISTORY, "ratings": PATH_RATINGS_ALL, "collection": PATH_COLLECTION_ALL}.get(key)
+        if not path:
+            return False
+        resp = scrob_request(self, "DELETE", path)
+        if ok_status(resp):
+            cw_log("SCROB", key, "info", "clear_all_done")
+            return True
+        cw_log("SCROB", key, "warn", "clear_all_failed", status=int(resp.status_code), error=error_of(resp))
+        return False
 
 
 class _SCROBOPS:

@@ -434,12 +434,36 @@ def test_history_add_reports_http_failures():
     assert "TMDB Media not found" in result["unresolved"][0]["error"]
 
 
-def test_history_remove_deletes_a_single_play_by_event_id():
-    adapter = FakeAdapter({("DELETE", "history/event/11"): ResponseStub(200, {"status": "ok"})})
-    item = {"type": "movie", "ids": {"tmdb": "550"}, "watched_at": "2026-08-01T20:00:00Z", "_scrob_history_id": "11"}
-    result = _history.remove(adapter, [item])
-    assert result["ok"] and len(result["confirmed_keys"]) == 1
-    assert adapter.calls[0]["path"] == "history/event/11"
+def test_history_remove_deletes_plays_in_bulk(monkeypatch):
+    monkeypatch.setattr(_history, "BULK_DELETE_MAX", 2)
+    adapter = FakeAdapter()
+    items = [{"type": "movie", "ids": {"tmdb": str(tmdb)}, "watched_at": f"2026-08-0{n}T20:00:00Z", "_scrob_history_id": str(n)}
+             for n, tmdb in ((1, 550), (2, 603), (3, 680))]
+    result = _history.remove(adapter, items)
+    assert result["ok"] and len(result["confirmed_keys"]) == 3
+    assert [(call["method"], call["path"], call["json"]) for call in adapter.calls] == [
+        ("POST", "history/events/delete", {"ids": [1, 2]}),
+        ("POST", "history/events/delete", {"ids": [3]}),
+    ]
+
+
+def test_history_remove_retries_a_failed_bulk_delete_per_play():
+    adapter = FakeAdapter({("POST", "history/events/delete"): ResponseStub(503, {"detail": "unavailable"}),
+                           ("DELETE", "history/event/12"): ResponseStub(500, {"detail": "broken"})})
+    items = [{"type": "movie", "ids": {"tmdb": str(tmdb)}, "watched_at": f"2026-08-0{n}T20:00:00Z", "_scrob_history_id": str(n)}
+             for n, tmdb in ((11, 550), (12, 603))]
+    result = _history.remove(adapter, items)
+    assert [call["path"] for call in adapter.calls] == ["history/events/delete", "history/event/11", "history/event/12"]
+    assert len(result["confirmed_keys"]) == 1
+    assert not result["ok"] and result["unresolved"][0]["status"] == "broken"
+
+
+@pytest.mark.parametrize("raw", ["abc", "0"])
+def test_history_remove_never_widens_an_invalid_play_id_to_the_whole_title(raw):
+    adapter = FakeAdapter()
+    result = _history.remove(adapter, [{"type": "movie", "ids": {"tmdb": "550"}, "_scrob_history_id": raw}])
+    assert not result["ok"] and result["unresolved"][0]["status"] == "invalid_history_id"
+    assert not adapter.calls
 
 
 def test_history_remove_falls_back_to_item_delete():
@@ -484,10 +508,26 @@ def test_episode_rating_without_its_own_id_uses_the_scrob_episode():
     assert writes[1]["params"] == {"media_id": 2080, "media_type": "episode"}
 
 
-def test_history_remove_treats_404_as_done():
-    adapter = FakeAdapter({("DELETE", "history/event/11"): ResponseStub(404, {"detail": "gone"})})
+def test_history_remove_falls_back_per_play_on_an_older_scrob_and_treats_404_as_done():
+    adapter = FakeAdapter({("POST", "history/events/delete"): ResponseStub(404, {"detail": "Not Found"}),
+                           ("DELETE", "history/event/11"): ResponseStub(404, {"detail": "gone"})})
     result = _history.remove(adapter, [{"type": "movie", "ids": {"tmdb": "550"}, "_scrob_history_id": "11"}])
     assert result["ok"] and len(result["confirmed_keys"]) == 1
+    assert [call["path"] for call in adapter.calls] == ["history/events/delete", "history/event/11"]
+
+
+@pytest.mark.parametrize("feature,path,status,cleared", [
+    ("history", "history", 200, True),
+    ("ratings", "ratings/all", 200, True),
+    ("collection", "media/collect/all", 200, True),
+    ("collection", "media/collect/all", 401, False),
+    ("watchlist", None, 200, False),
+    ("progress", None, 200, False),
+])
+def test_clear_all_uses_the_scrob_clear_routes(feature, path, status, cleared):
+    adapter = FakeAdapter({("DELETE", path): ResponseStub(status, {"status": "ok"})})
+    assert mod.SCROBModule.clear_all(adapter, feature) is cleared
+    assert [(call["method"], call["path"]) for call in adapter.calls] == ([("DELETE", path)] if path else [])
 
 
 def test_history_dry_run_writes_nothing():

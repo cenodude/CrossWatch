@@ -206,3 +206,71 @@ def test_history_batch_writes_a_shared_series_record_once_with_every_episode(mon
     assert adapter.client.puts == ["tmdb:91997"]
     assert len(res["confirmed_keys"]) == 2
     assert adapter.client.records["tmdb:91997"]["state"]["episodes"] == [1, 2]
+
+
+class CountingClient(FakeClient):
+    def __init__(self, records: list[dict[str, Any]], fail_ids: set[str] | None = None):
+        super().__init__(records)
+        self.calls: list[tuple[str, int]] = []
+        self.fail_ids = fail_ids or set()
+
+    def request_json(self, path: str, payload: dict[str, Any] | None = None, **kwargs: Any) -> dict[str, Any]:
+        rows = (payload or {}).get("ids" if path == "datastoreGet" else "changes") or []
+        self.calls.append((path, len(rows)))
+        if path == "datastorePut" and any(str(row["_id"]) in self.fail_ids for row in rows):
+            raise RuntimeError("put failed")
+        return super().request_json(path, payload, **kwargs)
+
+
+def movies(*imdb: str) -> list[dict[str, Any]]:
+    return [{"type": "movie", "title": rid, "ids": {"tmdb": str(n), "imdb": rid}} for n, rid in enumerate(imdb, start=1)]
+
+
+def test_watchlist_writes_many_titles_in_one_read_and_one_write(monkeypatch):
+    use(monkeypatch, Provider())
+    adapter = FakeAdapter()
+    adapter.client = CountingClient([record("tt0000002", removed=True)])
+    res = _watchlist.add(adapter, movies("tt0000001", "tt0000002", "tt0000003"))
+    assert adapter.client.calls == [("datastoreGet", 3), ("datastorePut", 3)]
+    assert len(res["confirmed_keys"]) == 3
+    assert all(adapter.client.records[rid]["removed"] is False for rid in ("tt0000001", "tt0000002", "tt0000003"))
+
+
+def test_watchlist_remove_skips_absent_titles_and_writes_the_rest_at_once(monkeypatch):
+    use(monkeypatch, Provider())
+    adapter = FakeAdapter()
+    adapter.client = CountingClient([record("tt0000001"), record("tt0000002")])
+    res = _watchlist.remove(adapter, movies("tt0000001", "tt0000002", "tt0000003"))
+    assert adapter.client.calls == [("datastoreGet", 3), ("datastorePut", 2)]
+    assert [row["status"] for row in res["results"]] == ["skipped", "applied", "applied"]
+    assert adapter.client.records["tt0000001"]["removed"] is True and "tt0000003" not in adapter.client.records
+
+
+def test_watchlist_retries_a_failed_batch_one_title_at_a_time(monkeypatch):
+    use(monkeypatch, Provider())
+    adapter = FakeAdapter()
+    adapter.client = CountingClient([], fail_ids={"tt0000002"})
+    res = _watchlist.add(adapter, movies("tt0000001", "tt0000002", "tt0000003"))
+    assert adapter.client.calls == [("datastoreGet", 3), ("datastorePut", 3), ("datastorePut", 1), ("datastorePut", 1), ("datastorePut", 1)]
+    assert res["ok"] is False and len(res["confirmed_keys"]) == 2
+    assert res["unresolved"][0]["reason"] == "stremio_watchlist_write_failed"
+
+
+def test_watchlist_reads_and_writes_in_chunks_and_a_failed_read_only_fails_its_chunk(monkeypatch):
+    use(monkeypatch, Provider())
+    monkeypatch.setattr(_watchlist, "WRITE_CHUNK", 2)
+    adapter = FakeAdapter()
+    adapter.client = CountingClient([])
+    original = adapter.client.request_json
+
+    def request_json(path, payload=None, **kwargs):
+        if path == "datastoreGet" and "tt0000003" in (payload or {}).get("ids", []):
+            adapter.client.calls.append((path, len(payload["ids"])))
+            raise RuntimeError("read failed")
+        return original(path, payload, **kwargs)
+
+    adapter.client.request_json = request_json
+    res = _watchlist.add(adapter, movies("tt0000001", "tt0000002", "tt0000003", "tt0000004", "tt0000005"))
+    assert adapter.client.calls == [("datastoreGet", 2), ("datastorePut", 2), ("datastoreGet", 2), ("datastoreGet", 1), ("datastorePut", 1)]
+    assert len(res["confirmed_keys"]) == 3
+    assert [row["reason"] for row in res["unresolved"]] == ["stremio_watchlist_write_failed"] * 2
