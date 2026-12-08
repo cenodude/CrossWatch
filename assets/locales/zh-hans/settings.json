@@ -2574,6 +2574,13 @@
       "watched": "已看门槛（%）",
       "global": "全局",
       "watchedHint": "此路由将项目算作已看的进度百分比。",
+      "watchPolicy": {
+        "fixed": "{{provider}} 在 {{min}}% 及以上算作已观看，因此此路由不能设得更低。",
+        "follows": "{{provider}} 使用此阈值。",
+        "followsFrom": "{{provider}} 从 {{min}}% 起使用此阈值。",
+        "recommended": "推荐：{{percent}}%。",
+        "below": "{{value}}% 低于该值，因此使用 {{min}}%。"
+      },
       "finalStop": "最终停止信任（%）",
       "finalStopHint": "达到或超过此进度时，此路由会信任最终的停止事件。",
       "progressStep": "进度步进（%）",

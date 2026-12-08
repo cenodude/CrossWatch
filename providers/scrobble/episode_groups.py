@@ -18,6 +18,7 @@ from cw_platform.mapping_policy import effective_policy, feature_node
 from cw_platform.pair_scope import pair_feature_scope
 from cw_platform.provider_instances import normalize_instance_id
 from cw_platform.scrobble_ack import delivery_receipt
+from providers.scrobble._watched_gate import scrobble_watch_policy
 from providers.scrobble.anime_mapping import _event_item
 
 _LOCKS = [threading.RLock() for _ in range(64)]
@@ -80,11 +81,7 @@ def _completed(ev, cfg):
     if sink in {"plex", "jellyfin", "emby", "kodi", "silo", "tofa"}:
         threshold = ((watch.get("route_options") or {}).get("scrobble") or {}).get("watched_at", threshold)
     progress, threshold = float(ev.progress), float(threshold)
-    minimum = 0
-    if sink in ("wetrakr", "movieparadise"):
-        minimum = 80
-    elif sink == "simkl":
-        minimum = 50
+    minimum = scrobble_watch_policy(sink)["minimum"] or 0
     return ev.action == "stop" and math.isfinite(progress) and math.isfinite(threshold) and progress >= max(minimum, min(100, threshold))
 
 

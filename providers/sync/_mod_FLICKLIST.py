@@ -131,6 +131,9 @@ def get_manifest() -> Mapping[str, Any]:
                 "accepted_ids": list(_ACCEPTED_IDS),
                 "provides_ids": ["fldb", "tmdb", "imdb", "tvdb", "anilist"],
                 "requires_duration": False,
+                "completion_policy": {
+                    "stop_scrobble": {"marks_watched_percent": 90, "comparison": "gte", "recommended_percent": 90},
+                },
             },
             "playlists": {
                 "read": True,

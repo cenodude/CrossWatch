@@ -195,6 +195,29 @@ def test_stop_below_watched_threshold_is_sent_as_pause_and_not_recorded(sink, mo
     assert activity == []
 
 
+def test_stop_below_bingebase_minimum_stays_a_stop_and_is_not_recorded(sink, monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.scrobble.bingebase import sink as sink_mod
+
+    s, calls = sink
+    activity: list[dict[str, Any]] = []
+    monkeypatch.setattr(sink_mod, "record_scrobble_event", lambda ev, **kwargs: activity.append(kwargs))
+
+    for progress in (10, 49, 50):
+        s.send(Event(action="stop", progress=progress))
+
+    assert [call["json"]["Event"] for call in calls] == ["playback.stop", "playback.stop", "playback.pause"]
+    assert activity == []
+
+
+def test_resolve_stop_action_provider_minimum() -> None:
+    from providers.scrobble._watched_gate import resolve_stop_action
+
+    assert resolve_stop_action(40, 90) == "pause"
+    assert resolve_stop_action(40, 90, 50) == "stop"
+    assert resolve_stop_action(70, 90, 50) == "pause"
+    assert resolve_stop_action(95, 90, 50) == "stop"
+
+
 def test_webhook_dispatch_reaches_bingebase(monkeypatch: pytest.MonkeyPatch) -> None:
     from providers.scrobble.bingebase import sink as sink_mod
     from providers.webhooks.dispatch import dispatch_scrobble

@@ -2574,6 +2574,13 @@
       "watched": "Drempel voor bekeken (%)",
       "global": "Globaal",
       "watchedHint": "Voortgangspercentage waarop een item voor deze route als bekeken telt.",
+      "watchPolicy": {
+        "fixed": "{{provider}} telt {{min}}% en hoger als bekeken, dus lager kan deze route niet.",
+        "follows": "{{provider}} volgt deze drempel.",
+        "followsFrom": "{{provider}} volgt deze drempel vanaf {{min}}%.",
+        "recommended": "Aanbevolen: {{percent}}%.",
+        "below": "{{value}}% ligt daaronder, dus {{min}}% wordt gebruikt."
+      },
       "finalStop": "Vertrouwen bij laatste stop (%)",
       "finalStopHint": "Vanaf deze voortgang wordt een laatste stopgebeurtenis voor deze route vertrouwd.",
       "progressStep": "Voortgangsstap (%)",

@@ -2574,6 +2574,13 @@
       "watched": "已看門檻（%）",
       "global": "全域",
       "watchedHint": "此路由將項目算作已看的進度百分比。",
+      "watchPolicy": {
+        "fixed": "{{provider}} 在 {{min}}% 及以上算作已觀看，因此此路由不能設得更低。",
+        "follows": "{{provider}} 使用此閾值。",
+        "followsFrom": "{{provider}} 從 {{min}}% 起使用此閾值。",
+        "recommended": "建議：{{percent}}%。",
+        "below": "{{value}}% 低於該值，因此使用 {{min}}%。"
+      },
       "finalStop": "最終停止信任（%）",
       "finalStopHint": "達到或超過此進度時，此路由會信任最終的停止事件。",
       "progressStep": "進度步進（%）",

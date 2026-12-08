@@ -2574,6 +2574,13 @@
       "watched": "Ngưỡng đã xem (%)",
       "global": "Toàn cục",
       "watchedHint": "Phần trăm tiến độ để tính một mục là đã xem cho tuyến này.",
+      "watchPolicy": {
+        "fixed": "{{provider}} tính là đã xem từ {{min}}% trở lên, nên tuyến này không thể đặt thấp hơn.",
+        "follows": "{{provider}} dùng ngưỡng này.",
+        "followsFrom": "{{provider}} dùng ngưỡng này từ {{min}}%.",
+        "recommended": "Khuyến nghị: {{percent}}%.",
+        "below": "{{value}}% thấp hơn mức đó, nên dùng {{min}}%."
+      },
       "finalStop": "Tin cậy lần dừng cuối (%)",
       "finalStopHint": "Từ mức tiến độ này trở lên, sự kiện dừng cuối được tin cậy cho tuyến này.",
       "progressStep": "Bước tiến độ (%)",

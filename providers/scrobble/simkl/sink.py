@@ -27,7 +27,7 @@ except Exception:
     BASE_LOG = None
 
 from providers.scrobble._auto_remove_watchlist import remove_across_providers_by_ids as _rm_across
-from providers.scrobble._watched_gate import resolve_stop_action
+from providers.scrobble._watched_gate import resolve_stop_action, scrobble_watch_policy
 from providers.scrobble.simkl import rewatches
 from providers.scrobble.routes import progress_step
 try:
@@ -53,7 +53,6 @@ except ImportError:
 SIMKL_API = "https://api.simkl.com"
 _MAX_REPRESENTATIONS = 2
 _UNKNOWN_TTL = 6 * 3600.0
-_MIN_PROGRESS_FLOOR = 50.0
 APP_AGENT = http_user_agent("Watcher", override_env="CW_SIMKL_UA")
 _AR_TTL = 60
 
@@ -192,7 +191,7 @@ def _watched_at(cfg: dict[str, Any]) -> float:
 
 
 def _simkl_watched_at(cfg: dict[str, Any]) -> float:
-    return max(_MIN_PROGRESS_FLOOR, min(100.0, _watched_at(cfg)))
+    return max(scrobble_watch_policy("simkl")["minimum"], min(100.0, _watched_at(cfg)))
 
 
 def _regress_tolerance_percent(cfg: dict[str, Any]) -> int:

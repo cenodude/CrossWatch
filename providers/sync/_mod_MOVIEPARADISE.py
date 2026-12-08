@@ -85,7 +85,8 @@ def get_manifest() -> Mapping[str, Any]:
                     "unknown_dates": _UNKNOWN_DATES},
                 "ratings": {**_SHARED, "needs_library": True, "manual_scale": {"step": 0.5}, "step": 0.1, "types": {"movies": True, "shows": True, "seasons": True, "episodes": True}},
                 "progress": {**_SHARED, "types": {"movies": True, "shows": False, "seasons": False, "episodes": True},
-                    "requires_duration": False, "completion_policy": {"progress_write": {"mode": "none"}}},
+                    "requires_duration": False, "completion_policy": {"progress_write": {"mode": "none"},
+                        "stop_scrobble": {"marks_watched_percent": 90, "comparison": "gte", "recommended_percent": 90}}},
                 "playlists": _PLAYLIST_CAPABILITIES}}
 
 

@@ -507,6 +507,22 @@ def test_episode_scrobble_uses_show_identity(monkeypatch: pytest.MonkeyPatch) ->
     }
 
 
+def test_stop_between_flicklist_minimum_and_user_threshold_is_sent_as_pause(monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.scrobble.flicklist import sink as sink_mod
+    from providers.scrobble.flicklist.sink import FlickListSink
+
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(sink_mod, "flicklist_request", lambda adapter, method, url, **kwargs: calls.append({"url": url}) or _Resp(200, {}))
+    monkeypatch.setattr(sink_mod, "record_watch", lambda *args, **kwargs: None)
+    monkeypatch.setattr(sink_mod, "record_scrobble_event", lambda *args, **kwargs: None)
+    cfg = {**CFG, "scrobble": {"flicklist": {"watched_at": 95}}}
+
+    for progress in (40, 92, 96):
+        FlickListSink(cfg_provider=lambda: dict(cfg)).send(Event(action="stop", progress=progress))
+
+    assert [call["url"].rsplit("/", 1)[-1] for call in calls] == ["stop", "pause", "stop"]
+
+
 def test_episode_scrobble_without_show_identity_is_not_sent(monkeypatch: pytest.MonkeyPatch) -> None:
     from providers.scrobble.flicklist import sink as sink_mod
     from providers.scrobble.flicklist.sink import FlickListSink

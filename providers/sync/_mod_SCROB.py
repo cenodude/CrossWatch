@@ -78,6 +78,9 @@ CAPABILITIES: dict[str, Any] = {
         "required_duration": True,
         "write_window_percent": {"min": 5, "max": 90},
         "notes": "Scrob only keeps continue-watching state between 5% and 90%.",
+        "completion_policy": {
+            "stop_scrobble": {"marks_watched_percent": 90, "comparison": "gte", "follows_threshold_from": 0, "recommended_percent": 90},
+        },
     },
     "collection": {
         "types": {"movies": True, "shows": True, "seasons": True, "episodes": True},

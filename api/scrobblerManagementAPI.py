@@ -28,6 +28,7 @@ from providers.scrobble.routes import (
     route_needs_account_filter,
     same_scrobble_endpoint,
 )
+from providers.scrobble._watched_gate import scrobble_watch_policy
 from providers.scrobble.plex.ratings_sync import RATING_SINKS
 from providers.scrobble.sources import legacy_mode_for_sources, scrobble_sources
 from providers.webhooks.config import (
@@ -616,6 +617,13 @@ def _summary(cfg: dict[str, Any], request: Request, webhooks: list[dict[str, Any
     }
 
 
+def _watch_policy(sink: str) -> dict[str, float | bool]:
+    policy = scrobble_watch_policy(sink)
+    if policy["recommended"] is None:
+        return {}
+    return {"minimum": policy["minimum"] or 0, "recommended": policy["recommended"], "follows": policy["provider_min"] is None}
+
+
 def build_overview(cfg: dict[str, Any], request: Request) -> dict[str, Any]:
     cfg = cfg if isinstance(cfg, dict) else {}
     sc0 = cfg.get("scrobble")
@@ -655,6 +663,7 @@ def build_overview(cfg: dict[str, Any], request: Request) -> dict[str, Any]:
             "pause_debounce_seconds": watch.get("pause_debounce_seconds"),
             "suppress_start_at": watch.get("suppress_start_at"),
         },
+        "watch_policies": {sink: policy for sink in sorted(ROUTE_SINKS) if (policy := _watch_policy(sink))},
         "webhook_defaults": {
             "pause_debounce_seconds": wh.get("pause_debounce_seconds"),
             "suppress_start_at": wh.get("suppress_start_at"),
@@ -820,6 +829,10 @@ def _validate_route(cfg: Mapping[str, Any], route: dict[str, Any]) -> dict[str, 
     _require_sink_profile(cfg, sink, str(normalized.get("sink_instance") or "default"))
     normalized["filters"] = _normalize_filters(normalized.get("filters"), provider, "filters")
     normalized["options"] = normalize_route_options(normalized.get("options"))
+    route_policy = normalized["options"].get("scrobble")
+    minimum = scrobble_watch_policy(sink)["minimum"] or 0
+    if isinstance(route_policy, dict) and route_policy.get("watched_at", 100) < minimum:
+        route_policy["watched_at"] = minimum
     if not sync_user_endpoints_supported(provider, normalized.get("provider_instance"), sink, normalized.get("sink_instance")):
         normalized.pop("match_users", None)
         normalized.pop("user_matches", None)

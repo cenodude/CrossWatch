@@ -240,3 +240,18 @@ def test_scrob_sink_prepares_a_supplied_route_config(monkeypatch):
     target.send(_event(), cfg=cfg)
 
     assert seen[0] == "https://target.test"
+
+
+def test_mdblist_stop_below_provider_minimum_stays_a_stop(monkeypatch):
+    from providers.scrobble.mdblist import sink as mdb_sink
+
+    paths: list[str] = []
+    sink = mdb_sink.MDBListSink()
+    monkeypatch.setattr(sink, "_send_http", lambda path, body, api_key, cfg: paths.append(path) or {"ok": True, "resp": {}})
+    monkeypatch.setattr(mdb_sink, "record_watch", lambda *a, **kw: None, raising=False)
+    cfg = {"mdblist": {"api_key": "key"}, "scrobble": {"mdblist": {"watched_at": 95}}}
+
+    for n, progress in enumerate((40, 85, 96)):
+        sink.send(_event(action="stop", progress=progress, session_key=f"s{n}", ids={"tmdb": str(600 + n)}), cfg)
+
+    assert paths == ["/scrobble/stop", "/scrobble/pause", "/scrobble/stop"]

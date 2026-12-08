@@ -259,6 +259,18 @@ def test_route_threshold_and_restart_follow_shared_policy(live):
     assert len(live.server.history) == 2
 
 
+@pytest.mark.parametrize("watched_at,sent", [(40, 50), (70, 70), (96, 96), (85.5, 86)])
+def test_min_progress_follows_threshold_on_start_and_stop(live, watched_at, sent):
+    cfg = {**live.view, "scrobble": {"trakt": {"watched_at": watched_at}}}
+    live.sink.send(event(progress=10), cfg)
+    live.sink.send(event(action="pause", progress=30), cfg)
+    live.sink.send(event(action="stop", progress=60), cfg)
+    calls = [(path, args.get("params")) for method, path, args in live.server.calls if method == "POST"]
+    assert calls[0] == ("/scrobble/start", {"min_progress": sent})
+    assert calls[1] == ("/scrobble/pause", None)
+    assert calls[2] == (("/scrobble/stop", {"min_progress": sent}) if 60 >= sent else ("/scrobble/pause", None))
+
+
 def test_dispatcher_retries_transient_failure_without_losing_event(live, monkeypatch):
     from providers.scrobble.scrobble import Dispatcher
     original = sink.request

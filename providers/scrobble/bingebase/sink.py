@@ -13,7 +13,7 @@ from cw_platform.app_version import user_agent as http_user_agent
 from cw_platform.config_base import load_config
 from cw_platform.event_archive import record_watch
 from cw_platform.provider_instances import normalize_instance_id, resolve_provider_block
-from providers.scrobble._watched_gate import resolve_stop_action
+from providers.scrobble._watched_gate import resolve_stop_action, scrobble_watch_policy
 from services.activity import record_scrobble_event
 
 try:
@@ -36,6 +36,7 @@ except ImportError:
 
 APP_AGENT = http_user_agent("BingeBaseWebhook", override_env="CW_BINGEBASE_UA")
 DEFAULT_WATCHED_AT = 90.0
+STOP_SCROBBLE = {"marks_watched_percent": 50, "comparison": "gte", "recommended_percent": 90}
 ACTION_EVENT = {
     "start": "playback.start",
     "pause": "playback.pause",
@@ -351,9 +352,9 @@ class BingeBaseSink(ScrobbleSink):
             headers["Authorization"] = f"Bearer {api_key}"
 
         raw_action = str(getattr(event, "action", "") or "").strip().lower()
-        progress = _progress(getattr(event, "progress", 0.0))
-        watched_at = _watched_at(cfgd)
-        action = resolve_stop_action(progress, watched_at) if raw_action == "stop" else raw_action
+        progress = round(_progress(getattr(event, "progress", 0.0)), 1)
+        watched_at = max(scrobble_watch_policy("bingebase")["minimum"], _watched_at(cfgd))
+        action = resolve_stop_action(progress, watched_at, scrobble_watch_policy("bingebase")["provider_min"]) if raw_action == "stop" else raw_action
         if raw_action == "stop" and action == "pause":
             _log(f"BINGEBASE: hold stop below watched_at ({progress:.0f}% < {watched_at:.0f}%)", "DEBUG")
 

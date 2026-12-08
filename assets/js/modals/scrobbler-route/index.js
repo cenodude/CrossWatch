@@ -521,6 +521,29 @@ function routeWatchedThreshold() {
   return Number.isFinite(Number(global)) && global !== null && global !== "" ? Number(global) : 90;
 }
 
+function watchPolicyNote() {
+  const sink = String(draft?.sink || "").toLowerCase();
+  const policy = props.overview?.watch_policies?.[sink];
+  if (!policy) return "";
+  const min = Number(policy.minimum) || 0;
+  const provider = label(sink);
+  const value = routeWatchedThreshold();
+  const low = value < min;
+  const parts = [
+    policy.follows
+      ? (min > 0 ? T("scrobbler.routeModal.watchPolicy.followsFrom", {provider, min: String(min)}) : T("scrobbler.routeModal.watchPolicy.follows", {provider}))
+      : T("scrobbler.routeModal.watchPolicy.fixed", {provider, min: String(min)}),
+    T("scrobbler.routeModal.watchPolicy.recommended", {percent: String(policy.recommended)}),
+  ];
+  if (low) parts.push(T("scrobbler.routeModal.watchPolicy.below", {value: String(value), min: String(min)}));
+  return `<div class="scrm-note ${low ? "is-warn" : ""}" id="scr-watch-policy"><span class="material-symbols-rounded">${low ? "warning" : "info"}</span><span>${esc(parts.join(" "))}</span></div>`;
+}
+
+function paintWatchPolicy() {
+  const host = root?.querySelector("#scr-watch-policy");
+  if (host) host.outerHTML = watchPolicyNote();
+}
+
 function paintTofaRule() {
   const host = root?.querySelector("#scr-tofa-rule");
   const data = tofaRule.data;
@@ -649,7 +672,7 @@ function optionsPanel(r) {
       </div>
       <div class="scrm-fields three">
         ${field(T("scrobbler.routeModal.autoRemove"), `<select class="input" id="scr-auto"><option value="inherit" ${r.options.auto_remove_watchlist === "inherit" ? "selected" : ""}>${TH("scrobbler.routeModal.inherit")}</option><option value="on" ${r.options.auto_remove_watchlist === "on" ? "selected" : ""}>${TH("scrobbler.routeModal.on")}</option><option value="off" ${r.options.auto_remove_watchlist === "off" ? "selected" : ""}>${TH("scrobbler.routeModal.off")}</option></select>`, "", T("scrobbler.routeModal.autoRemoveHint"))}
-        ${field(T("scrobbler.routeModal.watched"), `<input class="input" id="scr-watched" type="number" min="0" max="100" value="${esc(r.options.scrobble?.watched_at ?? "")}" placeholder="${TH("scrobbler.routeModal.global")}">`, "", T("scrobbler.routeModal.watchedHint"))}
+        ${field(T("scrobbler.routeModal.watched"), `<input class="input" id="scr-watched" type="number" min="${esc(props.overview?.watch_policies?.[String(r.sink || "").toLowerCase()]?.minimum ?? 0)}" max="100" value="${esc(r.options.scrobble?.watched_at ?? "")}" placeholder="${TH("scrobbler.routeModal.global")}">`, "", T("scrobbler.routeModal.watchedHint"))}
         ${field(T("scrobbler.routeModal.finalStop"), `<input class="input" id="scr-force" type="number" min="0" max="100" value="${esc(r.options.scrobble?.force_stop_at ?? "")}" placeholder="${TH("scrobbler.routeModal.global")}">`, "", T("scrobbler.routeModal.finalStopHint"))}
         ${field(T("scrobbler.routeModal.progressStep"), `<input class="input" id="scr-progress-step" type="number" min="15" max="50" value="${esc(r.options.scrobble?.progress_step ?? "")}" placeholder="${TH("scrobbler.routeModal.global")}">`, "", T("scrobbler.routeModal.progressStepHint"))}
         ${field(T("scrobbler.routeModal.pauseDebounce"), `<input class="input" id="scr-watch-pause" type="number" min="0" max="3600" value="${esc(r.options.watch?.pause_debounce_seconds ?? "")}" placeholder="${TH("scrobbler.routeModal.global")}">`, "", T("scrobbler.routeModal.pauseDebounceHint"))}
@@ -657,6 +680,7 @@ function optionsPanel(r) {
         ${["emby", "jellyfin", "kodi", "scrob", "silo"].includes(r.provider) ? field(T("scrobbler.routeModal.poll"), `<input class="input" id="scr-watch-poll" type="number" min="5" max="60" value="${esc(r.options.watch?.poll_seconds ?? "")}" placeholder="10">`, "", T("scrobbler.routeModal.pollHint")) : ""}
         ${["emby", "jellyfin", "kodi", "scrob", "silo"].includes(r.provider) ? field(T("scrobbler.routeModal.idlePoll"), `<input class="input" id="scr-watch-idle-poll" type="number" min="5" max="120" value="${esc(r.options.watch?.idle_poll_seconds ?? "")}" placeholder="30">`, "", T("scrobbler.routeModal.idlePollHint")) : ""}
       </div>
+      ${watchPolicyNote()}
       ${r.provider === "tofa" ? `<div class="scrm-note" id="scr-tofa-rule"><span class="material-symbols-rounded">sync</span><span>${TH("scrobbler.routeModal.tofa.reading")}</span></div>` : ""}
       ${unresolvedFallback}
       ${pkcSupport}
@@ -801,6 +825,7 @@ function render(errors = []) {
   enableSelectedUnavailableRatingTargets();
   mountDestinationTable();
   mountIdentityMap(r);
+  paintWatchPolicy();
   void mountTofaRule();
 }
 
@@ -1097,6 +1122,7 @@ export async function mount(shell, incoming = {}) {
   };
   changeHandler = (e) => {
     if (e.target.id === "scr-watched") paintTofaRule();
+    if (e.target.id === "scr-watched") paintWatchPolicy();
     if (["scr-provider", "scr-sink"].includes(e.target.id)) {
       const keepTab = currentActiveTab();
       const beforeKey = destinationKey(ensureDraft().sink, ensureDraft().sink_instance);
