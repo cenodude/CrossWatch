@@ -774,10 +774,11 @@ def _dedupe_unresolved_for_display(items: Sequence[Any]) -> list[dict[str, Any]]
 def _emit_unresolved_details(total_unresolved: int | None = None) -> None:
     with SUMMARY_LOCK:
         items = list(SUMMARY.get("unresolved_items") or [])
-    if not items:
+        started = SUMMARY.get("raw_started_ts")
+    if not items and started:
         try:
             from cw_platform.orchestrator._unresolved import load_unresolved_items
-            items = load_unresolved_items()
+            items = load_unresolved_items(since=int(float(started)))
         except Exception:
             items = []
     if not items:
