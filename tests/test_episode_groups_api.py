@@ -161,6 +161,7 @@ def test_merged_editor_badges_require_presence_on_a_group_endpoint(client, monke
     api._save_state_items("history", "DST", {"unmapped_part": watched(3)})
     monkeypatch.setattr(api, "_editor_send_targets", lambda *a: [])
     monkeypatch.setattr(api, "_always_listed_providers", lambda: [])
+    monkeypatch.setattr(api, "_provider_configured", lambda *_a: True)
     data = client.get("/api/editor/merged", params=dict(kind="history")).json()
     assert len(data["items"]) == 2
     assert len(data["episode_groups"]) == 1

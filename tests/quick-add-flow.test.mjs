@@ -295,7 +295,7 @@ test("editor rows can be added to accounts in the same flow", async () => {
   const mounted = await mountQuickAdd({ mode: "rows", rowsCtx: rowsCtx({ fetchJSON: async (url, opts) => (await pageRef.fetch(url, opts)).json() }) }, [], { extra });
   pageRef = mounted.page;
   const r = mounted.root;
-  assert.match(r.innerHTML, /Send selected rows/);
+  assert.match(r.innerHTML, /Copy selected rows/);
   assert.match(r.innerHTML, /3 selected Watchlist rows/);
   assert.match(r.innerHTML, /cw-mw-opt on" data-rx-op="add"/);
   next(r);
@@ -707,6 +707,7 @@ test("hub copy result names each title that was not added and why", async () => 
   const send = (body) => ({ ok: true, results: [{ ...body.providers[0], ok: true, result: { confirmed: 1, skipped: 1, unresolved: 1 }, issues: [
     { status: "skipped", type: "episode", series_title: "Monster", season: 1, episode: 8 },
     { status: "unresolved", reason: "not_found", type: "movie", title: "Arrival", year: 2016 },
+    { status: "unresolved", reason: "unsupported_type", type: "season", series_title: "Monster", season: 2 },
   ] }] });
   const { r } = await hubCopy({ missing: "SIMKL:default", rows: monsterRows(), check: heldBy({}), send });
   next(r);
@@ -715,6 +716,7 @@ test("hub copy result names each title that was not added and why", async () => 
   await settle(20);
   assert.match(r.innerHTML, /Monster S01E08: SIMKL already has this/);
   assert.match(r.innerHTML, /Arrival \(2016\): SIMKL did not find this title/);
+  assert.match(r.innerHTML, /: SIMKL does not support this type/);
   assert.doesNotMatch(r.innerHTML, /1 skipped|1 unresolved/);
 });
 

@@ -86,3 +86,21 @@ def test_scope_is_one_profile_and_defaults_to_default_instances(monkeypatch) -> 
     assert (profile, instances, chooser) == ("", None, True)
     assert editor_merged._in_scope(instances, "TRAKT", "default")
     assert not editor_merged._in_scope(instances, "TRAKT", "p2")
+
+
+def test_merged_view_leaves_out_state_from_providers_that_are_no_longer_configured(monkeypatch) -> None:
+    from api import editorAPI as api
+
+    movie = {"type": "movie", "title": "Heat", "ids": {"imdb": "tt0113277"}}
+    state = {"providers": {name: {"watchlist": {"baseline": {"items": {"imdb:tt0113277": movie}}}} for name in ("PLEX", "SCROB")}}
+    monkeypatch.setattr(api, "load_config", lambda: {})
+    monkeypatch.setattr(api, "_load_current_state_features", lambda features: state)
+    monkeypatch.setattr(api, "_load_policy", lambda: {})
+    monkeypatch.setattr(api, "_editor_send_targets", lambda cfg, feature: [])
+    monkeypatch.setattr(api, "_provider_configured", lambda cfg, name: name == "PLEX")
+    monkeypatch.setattr(editor_merged, "_scope", lambda cfg, request: ("", None, False))
+
+    view = editor_merged.merged_view("watchlist")
+
+    assert [target["provider"] for target in view["targets"]] == ["PLEX"]
+

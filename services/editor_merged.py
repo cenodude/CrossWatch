@@ -184,7 +184,7 @@ def merged_view(kind: str, request: Any = None) -> dict[str, Any]:
 
     names = [str(name or "").strip().upper() for name in api._union_providers(raw_state, raw_policy)]
     names.extend(name.upper() for name in api._always_listed_providers())
-    for provider in dict.fromkeys(name for name in names if name):
+    for provider in dict.fromkeys(name for name in names if name and api._provider_configured(cfg, name)):
         scoped = ["default"] if instances is None else list(instances.get(provider) or [])
         scoped.extend(instance for name, instance in sorted(linked) if name == provider)
         for instance in scoped:

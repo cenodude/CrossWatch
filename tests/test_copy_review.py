@@ -117,3 +117,57 @@ MOVIES = [{"type": "movie", "title": title, "ids": {"tmdb": tmdb}} for title, tm
 ])
 def test_a_count_only_receipt_never_guesses_which_items_landed(result: dict[str, Any], kept: list[str]) -> None:
     assert [item["title"] for item in editorAPI._items_confirmed_by_send("watchlist", MOVIES, result)] == kept
+
+
+class _SimklRatingsOps:
+    def capabilities(self) -> dict[str, Any]:
+        return {"ratings": {"types": {"movies": True, "shows": True, "seasons": False, "episodes": False}}}
+
+
+RATED = [
+    {"type": "episode", "title": "The Institute", "season": 2, "episode": 2, "show_ids": {"tmdb": "1"}, "rating": 8},
+    {"type": "season", "title": "The Handmaid's Tale", "season": 1, "show_ids": {"tmdb": "2"}, "rating": 7},
+    {"type": "show", "title": "The Witcher", "ids": {"tmdb": "3"}, "rating": 9},
+]
+
+
+def _simkl_target(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(editorAPI, "load_config", lambda: {})
+    monkeypatch.setattr(editorAPI, "_editor_send_targets", lambda *_: [{"provider": "SIMKL", "instance": "default"}])
+    monkeypatch.setattr(editorAPI, "_filter_targets_for_request", lambda _cfg, _request, targets: targets)
+    monkeypatch.setattr(editorAPI, "load_sync_ops", lambda _: _SimklRatingsOps())
+
+
+def test_review_marks_ratings_the_account_cannot_take(monkeypatch: pytest.MonkeyPatch) -> None:
+    _simkl_target(monkeypatch)
+    monkeypatch.setattr(editor_removal, "presence_and_records", lambda *_: ([False, False, False], {}))
+    result = editorAPI.api_editor_send_missing({"kind": "ratings", "items": RATED, "providers": [{"provider": "SIMKL"}], "review": True}, request=cast(Any, None))
+    assert result["results"][0]["unsupported"] == [0, 1]
+
+
+def test_copy_leaves_out_ratings_the_account_cannot_take_and_says_why(monkeypatch: pytest.MonkeyPatch) -> None:
+    writes: list[dict[str, Any]] = []
+    _simkl_target(monkeypatch)
+    monkeypatch.setattr(editorAPI, "build_provider_config_view", lambda *_: {})
+    monkeypatch.setattr(editorAPI, "remember_sent_items", lambda *_, **__: None)
+    monkeypatch.setattr("services.editor_removal.forget_live_reads", lambda *_: None)
+
+    def apply(**kwargs: Any) -> dict[str, Any]:
+        writes.extend(kwargs["items"])
+        return {"ok": True, "confirmed": len(kwargs["items"])}
+
+    monkeypatch.setattr(editorAPI, "apply_add", apply)
+    result = editorAPI.api_editor_send({"kind": "ratings", "items": RATED, "providers": [{"provider": "SIMKL"}]}, request=cast(Any, None))
+    assert [item["title"] for item in writes] == ["The Witcher"]
+    assert [(issue["title"], issue["status"], issue["reason"]) for issue in result["results"][0]["issues"]] == [
+        ("The Institute", "excluded", "unsupported_type"), ("The Handmaid's Tale", "excluded", "unsupported_type")]
+
+
+def test_a_refused_score_still_names_the_ratings_left_out_for_their_type(monkeypatch: pytest.MonkeyPatch) -> None:
+    _simkl_target(monkeypatch)
+    monkeypatch.setattr(editorAPI, "build_provider_config_view", lambda *_: {})
+    items = [RATED[0], {"type": "movie", "title": "Arrival", "ids": {"tmdb": "4"}, "rating": 7.5}]
+    result = editorAPI.api_editor_send({"kind": "ratings", "items": items, "providers": [{"provider": "SIMKL"}]}, request=cast(Any, None))
+    row = result["results"][0]
+    assert row["error"] == "unsupported_rating"
+    assert [(issue["title"], issue["reason"]) for issue in row["issues"]] == [("The Institute", "unsupported_type")]
