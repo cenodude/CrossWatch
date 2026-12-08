@@ -300,8 +300,8 @@
     const columns = hasRem ? [rows.filter((it) => it.__kind !== "rem"), rows.filter((it) => it.__kind === "rem")] : [rows.filter((it) => it.__kind !== "rem")];
     const mkCol = (items) => !items.length ? `<div class="muted small">${TH("dashboard.spots.noItems")}</div>` : items.map((it) => {
       const [cls, text, icon] = meta[it.__kind] || meta.add;
-      const d = stampOf(it) ? new Date(stampOf(it)).toLocaleDateString() : "";
-      return `<div class="ux-sec-row"><span class="tag ${cls}"><i class="${icon}"></i> ${text}</span><span class="ux-title">${esc(titleOf(it))}</span>${d ? `<span class="ux-date">${d}</span>` : ""}</div>`;
+      const d = stampOf(it) ? (window.CW?.ProfileDateTime?.format?.(new Date(stampOf(it)), { day: "numeric", month: "numeric", year: "numeric" }) ?? new Date(stampOf(it)).toLocaleDateString()) : "";
+      return `<div class="ux-sec-row"><span class="tag ${cls}"><i class="${icon}"></i> ${text}</span><span class="ux-title">${esc(titleOf(it))}</span>${d ? `<span class="ux-date">${esc(d)}</span>` : ""}</div>`;
     }).join("");
     modal.querySelector(".ux-spots-title").textContent = `${label} - last 25`;
     body.classList.toggle("single", !hasRem);

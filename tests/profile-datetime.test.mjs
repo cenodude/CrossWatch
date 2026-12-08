@@ -10,8 +10,8 @@ import './i18n-vm-setup.mjs';
 const source = readFileSync(new URL("../assets/helpers/profile-datetime.js", import.meta.url), "utf8");
 const pageSource = readFileSync(new URL("../assets/js/profile-page.js", import.meta.url), "utf8");
 const options = { hour: "2-digit", minute: "2-digit" };
-function helper(language = "en-US", dataset = null) {
-  const context = { window: dataset ? { document: { documentElement: { dataset } } } : {}, navigator: { language }, Intl };
+function helper(language = "en-US", dataset = null, uiLocale = null) {
+  const context = { window: { ...(dataset ? { document: { documentElement: { dataset } } } : {}), ...(uiLocale ? { CW: { I18n: { locale: uiLocale } } } : {}) }, navigator: { language }, Intl };
   vm.runInNewContext(source, context);
   return context.window.CW.ProfileDateTime;
 }
@@ -68,6 +68,46 @@ test("date-only labels can retain their calendar date and invalid zones fall bac
   assert.equal(api.timeZone(), new Intl.DateTimeFormat().resolvedOptions().timeZone);
 });
 
+test("date format reorders day, month and year without changing month names or times", () => {
+  const api = helper();
+  const date = new Date("2026-12-08T18:30:00Z");
+  const short = { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" };
+  const numeric = { timeZone: "UTC", day: "numeric", month: "numeric", year: "numeric" };
+  api.configure({ timezone: "UTC", time_format: "24h", date_format: "auto" });
+  assert.equal(api.format(date, short), "Dec 8, 2026");
+  api.configure({ timezone: "UTC", time_format: "24h", date_format: "dmy" });
+  assert.equal(api.format(date, short), "8 Dec 2026");
+  assert.equal(api.format(date, numeric), "8/12/2026");
+  assert.equal(api.format(date, { ...short, hour: "2-digit", minute: "2-digit" }), "8 Dec 2026, 18:30");
+  assert.equal(api.format(date, { timeZone: "UTC", day: "numeric", month: "short" }), "8 Dec");
+  assert.equal(api.format(date, { timeZone: "UTC", month: "long", year: "numeric" }), "December 2026");
+  api.configure({ timezone: "UTC", date_format: "ymd" });
+  assert.equal(api.format(date, numeric), "2026-12-08");
+  assert.equal(api.format(date, short), "2026 Dec 8");
+  api.configure({ timezone: "UTC", date_format: "mdy" });
+  assert.equal(api.format(date, numeric), "12/8/2026");
+  assert.equal(api.dayKey(Date.parse("2026-12-08T18:30:00Z") / 1000), "2026-12-08");
+});
+
+test("date format keeps the UI language and leaves matching orders untouched", () => {
+  const api = helper("de-DE", null, "de-DE");
+  const date = new Date("2026-12-08T18:30:00Z");
+  const short = { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" };
+  api.configure({ timezone: "UTC", date_format: "dmy" });
+  assert.equal(api.format(date, short), new Intl.DateTimeFormat("de-DE", short).format(date));
+  api.configure({ timezone: "UTC", date_format: "mdy" });
+  assert.equal(api.format(date, short), "Dez. 8, 2026");
+  const chinese = helper("zh-CN", null, "zh-CN");
+  chinese.configure({ timezone: "UTC", date_format: "dmy" });
+  assert.equal(chinese.format(date, short), "8/12/2026");
+  assert.equal(chinese.format(date, { timeZone: "UTC", dateStyle: "full" }), "8/12/2026 星期二");
+});
+
+test("pages without the profile view use the date format the server put on the page", () => {
+  const api = helper("en-US", { cwTimezone: "UTC", cwDateFormat: "dmy" });
+  assert.equal(api.format(new Date("2026-12-08T00:00:00Z"), { timeZone: "UTC", day: "2-digit", month: "2-digit", year: "numeric" }), "08/12/2026");
+});
+
 test("timezone search ignores case and underscores while retaining the saved selection", () => {
   const zone = { value: "UTC", innerHTML: "" };
   const search = { value: "new york" };
@@ -101,7 +141,7 @@ test("timezone search ignores case and underscores while retaining the saved sel
 });
 
 function preferenceForm({ fail = false } = {}) {
-  const elements = Object.fromEntries(["playing-card", "quick-add", "timezone", "time-format"].map((key) => {
+  const elements = Object.fromEntries(["playing-card", "quick-add", "timezone", "time-format", "date-format"].map((key) => {
     const id = `profile-pref-${key}`;
     return [`#${id}`, { id, checked: true, value: "auto", disabled: false, handlers: {}, addEventListener(event, handler) { this.handlers[event] = handler; } }];
   }));
@@ -179,4 +219,10 @@ test("other preferences still save on change", async () => {
   assert.equal(form.requests[1].preferences.time_format, "24h");
   assert.equal(form.refreshes, 1);
   assert.equal(form.reloads, 0);
+  const dateFormat = form.elements["#profile-pref-date-format"];
+  dateFormat.value = "dmy";
+  await dateFormat.handlers.change();
+  assert.equal(form.requests[2].preferences.date_format, "dmy");
+  assert.equal(form.requests[2].preferences.time_format, "24h");
+  assert.equal(form.refreshes, 2);
 });

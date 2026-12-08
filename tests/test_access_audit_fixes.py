@@ -887,13 +887,13 @@ def test_user_shapes_expose_created_at_and_preferences() -> None:
 
     managed = _public_user("a" * 32, {"username": "Pascal", "created_at": 1770000000, "preferences": {"quick_add": False}})
     assert managed["created_at"] == 1770000000
-    assert managed["preferences"] == {"playing_card": True, "quick_add": False, "timezone": "auto", "time_format": "auto", "language": "en"}
+    assert managed["preferences"] == {"playing_card": True, "quick_add": False, "timezone": "auto", "time_format": "auto", "date_format": "auto", "language": "en"}
 
     admin = _admin_identity({"username": "admin", "created_at": 1760000000})
     assert admin["created_at"] == 1760000000
-    assert admin["preferences"] == {"playing_card": True, "quick_add": True, "timezone": "auto", "time_format": "auto", "language": "en"}
+    assert admin["preferences"] == {"playing_card": True, "quick_add": True, "timezone": "auto", "time_format": "auto", "date_format": "auto", "language": "en"}
 
-    assert clean_user_preferences(None) == {"playing_card": True, "quick_add": True, "timezone": "auto", "time_format": "auto", "language": "en"}
+    assert clean_user_preferences(None) == {"playing_card": True, "quick_add": True, "timezone": "auto", "time_format": "auto", "date_format": "auto", "language": "en"}
 
 
 def test_managed_user_creation_stamps_created_at() -> None:
@@ -1202,6 +1202,7 @@ def test_settings_interface_limits_read_only_users_to_display_preferences() -> N
     assert 'data-settings-nav="interface"' in ro
     assert 'id="profile-pref-timezone"' in ro
     assert 'id="profile-pref-time-format"' in ro
+    assert 'id="profile-pref-date-format"' in ro
     assert 'id="profile-pref-playing-card"' not in ro
     assert ro.count("<section") == ro.count("</section>")
 

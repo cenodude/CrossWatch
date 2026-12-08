@@ -3,7 +3,8 @@
 /* Copyright (c) 2025-2026 CrossWatch / Cenodude */
 (function () {
   const seeded = window.document?.documentElement?.dataset || {};
-  let preferences = { timezone: seeded.cwTimezone || "auto", time_format: seeded.cwTimeFormat || "auto" };
+  let preferences = { timezone: seeded.cwTimezone || "auto", time_format: seeded.cwTimeFormat || "auto", date_format: seeded.cwDateFormat || "auto" };
+  const dateOrders = { dmy: ["day", "month", "year"], mdy: ["month", "day", "year"], ymd: ["year", "month", "day"] };
   let resolvedZone = "";
   const cache = new Map();
   const locale = () => (window.CW?.I18n || window.__cwI18n)?.locale || navigator.language || window.__CW_LOCALE || undefined;
@@ -17,12 +18,7 @@
     }
     return resolvedZone;
   };
-  const formatter = (options = {}, language = locale()) => {
-    const settings = { timeZone: timeZone(), ...options };
-    if (settings.hour || settings.timeStyle) {
-      if (preferences.time_format === "12h") settings.hour12 = true;
-      if (preferences.time_format === "24h") settings.hourCycle = "h23";
-    }
+  const native = (settings, language) => {
     const key = JSON.stringify([language, settings]);
     if (!cache.has(key)) {
       try {
@@ -33,9 +29,54 @@
     }
     return cache.get(key);
   };
+  const reorder = (parts, order) => {
+    const at = (type) => parts.findIndex((part) => part.type === type);
+    if (at("day") < 0 || at("month") < 0) return parts;
+    const present = order.filter((type) => at(type) >= 0);
+    const natural = [...present].sort((a, b) => at(a) - at(b));
+    if (natural.join() === present.join()) return parts;
+    const positions = present.map(at);
+    const start = Math.min(...positions);
+    let end = Math.max(...positions);
+    const after = parts[end + 1];
+    const suffix = after?.type === "literal" && /^[^\s,]/.test(after.value) ? after.value.replace(/^\S+/, "") : null;
+    const numeric = /^\d+$/.test(parts[at("month")].value);
+    const iso = numeric && order[0] === "year";
+    const separator = numeric ? (iso ? "-" : "/") : " ";
+    const segment = [];
+    present.forEach((type, index) => {
+      if (index) segment.push({ type: "literal", value: !numeric && order[0] === "month" && type === "year" ? ", " : separator });
+      const value = parts[at(type)].value;
+      segment.push({ type, value: iso && type !== "year" ? value.padStart(2, "0") : value });
+    });
+    if (suffix !== null) {
+      end += 1;
+      const spacer = suffix || (parts[end + 1] ? " " : "");
+      if (spacer) segment.push({ type: "literal", value: spacer });
+    }
+    return [...parts.slice(0, start), ...segment, ...parts.slice(end + 1)];
+  };
+  const ordered = (base, order) => ({
+    formatToParts: (date) => reorder(base.formatToParts(date), order),
+    format: (date) => reorder(base.formatToParts(date), order).map((part) => part.value).join(""),
+    resolvedOptions: () => base.resolvedOptions(),
+  });
+  const formatter = (options = {}, language = locale()) => {
+    const settings = { timeZone: timeZone(), ...options };
+    if (settings.hour || settings.timeStyle) {
+      if (preferences.time_format === "12h") settings.hour12 = true;
+      if (preferences.time_format === "24h") settings.hourCycle = "h23";
+    }
+    const base = native(settings, language);
+    const order = dateOrders[preferences.date_format];
+    if (!order || !(settings.day || settings.dateStyle)) return base;
+    const key = JSON.stringify([preferences.date_format, language, settings]);
+    if (!cache.has(key)) cache.set(key, ordered(base, order));
+    return cache.get(key);
+  };
   const dayKey = (epoch) => {
     if (!epoch) return "";
-    const parts = formatter({ year: "numeric", month: "2-digit", day: "2-digit" }, "en-US").formatToParts(new Date(epoch * 1000));
+    const parts = native({ timeZone: timeZone(), year: "numeric", month: "2-digit", day: "2-digit" }, "en-US").formatToParts(new Date(epoch * 1000));
     const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
     return `${values.year}-${values.month}-${values.day}`;
   };
