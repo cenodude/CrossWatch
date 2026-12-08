@@ -910,6 +910,23 @@
       "nextSync": "Next sync {{time}}",
       "nextSyncDue": "Next sync due",
       "waitingNextRun": "Waiting for the next run",
+      "played": "Played",
+      "playingValue": "Playing {{progress}}%",
+      "playedValue": "Played {{progress}}%",
+      "watchedValue": "Watched {{progress}}%",
+      "nothingYet": "Nothing synced or watched yet",
+      "change": {
+        "watched": "Watched",
+        "unwatched": "Unwatched",
+        "rated": "Rated {{rating}}",
+        "rating": "Rating",
+        "ratingRemoved": "Rating removed",
+        "watchlist": "Added to watchlist",
+        "watchlistRemoved": "Removed from watchlist",
+        "collection": "Added to collection",
+        "collectionRemoved": "Removed from collection",
+        "progress": "Progress"
+      },
       "status": {
         "failed": "Failed",
         "inProgress": "In progress",

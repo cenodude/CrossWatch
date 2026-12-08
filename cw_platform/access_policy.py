@@ -27,6 +27,7 @@ MONITOR_GET_PATHS = frozenset(
         "/api/events/calendar/day",
         "/api/events/recent",
         "/api/events/feed",
+        "/api/events/titles",
         "/api/events/search",
         "/api/events/groups",
         "/api/events/tree",

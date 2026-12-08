@@ -129,15 +129,11 @@ export default {
 
     root.innerHTML = `
       <div class="cw-provider-cleanup cw-page-maint-content">
-        <div class="mt-head">
-          <div class="cc-head-left">
-            <div>
-              <h2 class="cc-title">${TH("modals.cleanup.title")}</h2>
-              <div class="cc-sub">${TH("modals.cleanup.sub")}</div>
-            </div>
-          </div>
-          <button type="button" class="cw-page-button mt-button cc-close" id="ccc-close" title="${TH("modals.cleanup.close")}" aria-label="${TH("modals.cleanup.close")}">${TH("modals.cleanup.close")}</button>
-        </div>
+        <header class="cw-tool-head">
+          <span class="cw-tool-icon"><span class="material-symbols-rounded" aria-hidden="true">cleaning_services</span></span>
+          <span class="cw-tool-titles"><h2>${TH("modals.cleanup.title")}</h2><p>${TH("modals.cleanup.sub")}</p></span>
+          <button type="button" class="cw-tool-close" id="ccc-close" title="${TH("modals.cleanup.close")}" aria-label="${TH("modals.cleanup.close")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+        </header>
         <div class="mt-body cc-body cw-scrollbars">
           <section class="cw-page-panel cc-target-card">
             <div class="cc-card-head">

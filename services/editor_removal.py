@@ -262,8 +262,8 @@ def _add_live_records(cfg, feature, selected, targets, entry, *, same_account=Tr
         LOG.warning("Editor removal could not read %s %s from %s", feature, instance, provider, exc_info=True)
 
 
-def _live_checks(payload):
-    rows = payload.get("live_check")
+def _live_checks(payload, field="live_check"):
+    rows = payload.get(field)
     out = []
     for row in rows if isinstance(rows, list) else []:
         if not isinstance(row, Mapping):
@@ -285,6 +285,11 @@ def _plan(payload, request):
     targets = {}
     missing_baselines = set()
     found_pair = not pair_id
+    focus = set(_live_checks(payload, "only"))
+
+    def wanted(identity):
+        return not focus or identity in focus
+
     # Reuse labels and configured-instance filtering from Send. The baseline,
     # rather than provider discovery or the global inventory, grants eligibility,
     # unless the caller asks for a live check of specific accounts or the account
@@ -299,9 +304,13 @@ def _plan(payload, request):
         if feature not in (pair.get("features") or {}) and feature not in _feature_list_for_pair(pair):
             continue
         found_pair = True
+        sides = [side for side in ("source", "target")
+                 if wanted((str(pair.get(side) or "").upper(), normalize_instance_id(pair.get(f"{side}_instance"))))]
+        if not sides:
+            continue
         scope = pair_feature_scope(cfg, pair, feature, index)
         state = sqlite_state.load_pair_state(api._STATE_BASE, scope, {feature})
-        for side in ("source", "target"):
+        for side in sides:
             provider = str(pair.get(side) or "").upper()
             instance = normalize_instance_id(pair.get(f"{side}_instance"))
             identity = (provider, instance)
@@ -350,19 +359,19 @@ def _plan(payload, request):
     if not found_pair:
         raise HTTPException(404, "Sync pair not found for this feature")
     tracker = (source, source_instance)
-    if source == "CROSSWATCH" and tracker in available and user_can_access_instance(cfg, user, *tracker):
+    if source == "CROSSWATCH" and tracker in available and wanted(tracker) and user_can_access_instance(cfg, user, *tracker):
         _add_live_records(cfg, feature, selected, targets, available[tracker])
     for identity in _live_checks(payload):
         if identity == tracker and source == "CROSSWATCH":
             continue
-        if identity not in available or not user_can_access_instance(cfg, user, *identity):
+        if identity not in available or not wanted(identity) or not user_can_access_instance(cfg, user, *identity):
             continue
         if len(targets.get(identity, {}).get("rows", ())) >= len(selected):
             continue
         _add_live_records(cfg, feature, selected, targets, available[identity], same_account=identity == tracker)
     checked = set(_live_checks(payload)) | ({tracker} if source == "CROSSWATCH" else set())
     for identity in sorted(available) if not pair_id else ():
-        if identity[0] != "CROSSWATCH" or identity in checked or not user_can_access_instance(cfg, user, *identity):
+        if identity[0] != "CROSSWATCH" or identity in checked or not wanted(identity) or not user_can_access_instance(cfg, user, *identity):
             continue
         if len(targets.get(identity, {}).get("rows", ())) >= len(selected):
             continue

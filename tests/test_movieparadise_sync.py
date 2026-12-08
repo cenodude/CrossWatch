@@ -498,7 +498,13 @@ def test_continue_watching_lists_and_changes_resume_points(feed, monkeypatch: py
          "position_ms": 900000, "duration_ms": 3000000, "progress": 30, "source": "jellyfin", "event_at": "2026-11-28T22:15:00Z"},
         {"id": "pb:812345", "type": "show", "position_ms": 1, "duration_ms": 2, "progress": 50, "source": "api", "event_at": "2026-11-28T22:16:00Z"},
     ]
-    pages += [_page([_title(MOVIE, playback=points), _title(SHOW, playback=episode_points)], "c1", True)]
+    from collections import OrderedDict
+    from providers.sync.movieparadise import _progress
+
+    monkeypatch.setattr(_progress, "_EPISODE_NAMES", OrderedDict())
+    monkeypatch.setattr(_progress, "_EPISODE_NAMES_PAUSE", {"until": 0.0})
+    pages += [_page([_title(MOVIE, playback=points), _title(SHOW, playback=episode_points)], "c1", True),
+              {"items": [{"season": 1, "number": 2, "name": "That Would Be Me"}, {"season": 1, "number": 3, "name": "Reckoning"}]}]
     cfg = {"movieparadise": {"access_token": "x", "user_id": "1"}}
     mp_http.record_capabilities(_common_key(cfg), {"limits": {"tier": "premium"}})
     adapter = MovieParadisePlaybackAdapter()
@@ -512,6 +518,8 @@ def test_continue_watching_lists_and_changes_resume_points(feed, monkeypatch: py
     movie, episode = rows["pb:778"], rows["pb:812345:992"]
     assert (movie.media_type, movie.progress_percent, movie.duration_seconds, movie.remaining_seconds, movie.source_app) == ("movie", 40.0, 6960, 4176, "plex")
     assert (episode.media_type, episode.season, episode.episode, episode.series_title) == ("episode", 1, 3, "Andor")
+    assert (movie.episode_title, episode.episode_title) == ("", "Reckoning")
+    assert [call["path"] for call in feed[1]][-1] == "/v1/titles/mp:812345/episodes"
     assert all(row.can_mark_watched and row.can_remove_progress and row.can_update_progress for row in rows.values())
     sent = []
     monkeypatch.setattr(MOVIEPARADISEModule, "add", lambda self, feature, items, dry_run=False: sent.append((feature, list(items)))
@@ -532,6 +540,29 @@ def test_continue_watching_lists_and_changes_resume_points(feed, monkeypatch: py
     free = adapter.capabilities(cfg, instance_id="default", instance_label="Default")
     assert free.read and free.mark_watched and not (free.update_progress or free.remove_progress)
     assert "movieparadise" in PlaybackProgressService().adapters
+
+
+def test_episode_names_are_cached_per_season_and_failures_leave_the_title_empty(feed, adapter, monkeypatch: pytest.MonkeyPatch) -> None:
+    from collections import OrderedDict
+    from providers.sync.movieparadise import _progress
+    from providers.sync.movieparadise._common import MovieParadiseSyncError
+
+    monkeypatch.setattr(_progress, "_EPISODE_NAMES", OrderedDict())
+    monkeypatch.setattr(_progress, "_EPISODE_NAMES_PAUSE", {"until": 0.0})
+    pages, calls = feed
+    item = {"type": "episode", "show_ids": {"tmdb": 83867}, "season": 2, "episode": 5}
+    pages.append(MovieParadiseSyncError("unavailable", status=503))
+    assert _progress.episode_name(adapter, item) == ""
+    assert _progress.episode_name(adapter, {**item, "episode": 6}) == ""
+    assert _progress.episode_name(adapter, {**item, "season": 3}) == ""
+    assert len(calls) == 1
+    monkeypatch.setattr(_progress, "_EPISODE_NAMES", OrderedDict())
+    monkeypatch.setattr(_progress, "_EPISODE_NAMES_PAUSE", {"until": 0.0})
+    pages.append({"items": [{"season": 2, "number": 5, "name": "The Scraper"}]})
+    assert _progress.episode_name(adapter, item) == "The Scraper"
+    assert _progress.episode_name(adapter, {**item, "episode": 6}) == ""
+    assert len(calls) == 2 and calls[-1]["params"] == {"season": 2}
+    assert _progress.episode_name(adapter, {"type": "movie", "ids": {"tmdb": 1}}) == ""
 
 
 def _common_key(cfg: dict[str, Any]) -> str:

@@ -910,6 +910,23 @@
       "nextSync": "Volgende synchronisatie {{time}}",
       "nextSyncDue": "Volgende synchronisatie staat gepland",
       "waitingNextRun": "Wachten op de volgende ronde",
+      "played": "Afgespeeld",
+      "playingValue": "Speelt {{progress}}%",
+      "playedValue": "Afgespeeld {{progress}}%",
+      "watchedValue": "Bekeken {{progress}}%",
+      "nothingYet": "Nog niets gesynchroniseerd of bekeken",
+      "change": {
+        "watched": "Bekeken",
+        "unwatched": "Niet bekeken",
+        "rated": "Beoordeeld met {{rating}}",
+        "rating": "Beoordeling",
+        "ratingRemoved": "Beoordeling verwijderd",
+        "watchlist": "Toegevoegd aan watchlist",
+        "watchlistRemoved": "Verwijderd uit watchlist",
+        "collection": "Toegevoegd aan collectie",
+        "collectionRemoved": "Verwijderd uit collectie",
+        "progress": "Voortgang"
+      },
       "status": {
         "failed": "Mislukt",
         "inProgress": "Bezig",

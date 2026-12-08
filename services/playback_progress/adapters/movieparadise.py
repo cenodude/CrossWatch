@@ -8,7 +8,7 @@ from typing import Any, Mapping
 from cw_platform.reason_catalog import outcome_text
 from providers.sync._mod_MOVIEPARADISE import OPS, MOVIEPARADISEModule
 from providers.sync.movieparadise._common import MovieParadiseSyncError, feed_snapshot, int_value
-from providers.sync.movieparadise._progress import free_account, points_index
+from providers.sync.movieparadise._progress import episode_name, free_account, points_index
 from ..models import PlaybackActionResult, PlaybackCapabilities, PlaybackListResult, PlaybackRecord, utc_now_iso
 from .base import PlaybackProgressAdapter, public_failure
 
@@ -48,7 +48,7 @@ class MovieParadisePlaybackAdapter(PlaybackProgressAdapter):
                     provider=self.provider, provider_label=self.provider_label, instance_id=instance_id, instance_label=instance_label,
                     remote_id=str(item.get("_movieparadise_point_id") or key), canonical_key=key, media_type=item["type"],
                     title=str(item.get("series_title") or item.get("title") or ""),
-                    episode_title=str(item.get("title") or "") if item["type"] == "episode" else "",
+                    episode_title=episode_name(module, item),
                     series_title=str(item.get("series_title") or ""), season=item.get("season"), episode=item.get("episode"),
                     year=item.get("year"), ids=dict(item.get("ids") or {}), progress_percent=percent,
                     duration_seconds=round(duration) if duration else None,

@@ -169,7 +169,8 @@
       const direct = await directRemove(feature, ref, items, name);
       if (direct) return direct;
       const live_check = [cleanRef(ref)];
-      const preview = await request("/api/editor/send/preview", { kind: feature, items, live_check }, 60000);
+      const only = live_check;
+      const preview = await request("/api/editor/send/preview", { kind: feature, items, live_check, only }, 60000);
       const target = (Array.isArray(preview?.providers) ? preview.providers : []).find((row) => refKey(row) === refKey(ref));
       if (!target) {
         return {
@@ -187,6 +188,7 @@
         providers: [cleanRef(ref)],
         items,
         live_check,
+        only,
       });
       const row = (Array.isArray(data?.results) ? data.results : [])[0] || {};
       const result = row.result || {};

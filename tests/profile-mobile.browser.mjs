@@ -35,7 +35,7 @@ for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: mobil
   assert.equal(await page.locator('#tab-tools').isVisible(),true);
 });
 
-async function fixture(t,theme,width,{count=0,activity=false,history=false,hero=false,playback=false,library=false,liveRoutes=false,trending=false,emptyWall=false}={}) {
+async function fixture(t,theme,width,{count=0,activity=false,history=false,hero=false,playback=false,library=false,liveRoutes=false,trending=false,emptyWall=false,playing=null}={}) {
   const browser=await (process.env.CW_PROFILE_BROWSER === "webkit" ? webkit : chromium).launch({headless:true});
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width,height:844},hasTouch:width<=760,isMobile:width<=760,reducedMotion:'reduce'});
@@ -43,7 +43,7 @@ async function fixture(t,theme,width,{count=0,activity=false,history=false,hero=
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
   t.after(()=>assert.deepEqual(errors,[]));
-  const state={empty:false,queries:[],playing:null,watchGate:null,gates:new Map(),username:'mobile'};
+  const state={empty:false,queries:[],playing,watchGate:null,gates:new Map(),username:'mobile'};
   if(hero) await page.clock.install();
   const fixtureItems = count ? Array.from({length:count},(_,index)=>({...items[index % items.length],key:`movie:tmdb:${index+1}`,title:`Movie ${index+1}`,tmdb:String(index+1),ids:{tmdb:String(index+1)}})) : items;
   const render=source=>page.evaluate(({source,theme,hero,activity})=>{
@@ -117,6 +117,7 @@ async function fixture(t,theme,width,{count=0,activity=false,history=false,hero=
       if(path==='/api/profile/title') json={item:items[0],title:items[0].title};
       if(path==='/api/profile/preferences') json={preferences:{}};
       if(activity && path==='/api/events/feed') json={items:state.empty?[]:Array.from({length:8},(_,index)=>({id:String(index+1),kind:'sync',title:'Sync run completed',feature:index%2?'history':'watchlist',summary:'Sync run completed successfully, Plex -> Trakt, SIMKL, CrossWatch (Watchlist)',created_at:Math.floor(Date.now()/1000)-60-index*3600,event_count:14,status:index===1?'warning':'completed'})).map((row,index)=>index===2?{...row,kind:'watcher',domain:'scrobble',feature:'',title:'The Institute',item_title:'The Institute',summary:'The Institute -> PLEX, 94%',scrobble_destination:'PLEX',progress:'94%',route:'TRAKT -> PLEX',media_type:'episode',season:1,episode:5,event_count:3}:row)};
+      if(activity && path==='/api/events/titles') { const now=Math.floor(Date.now()/1000), limit=Number(url.searchParams.get('limit')||50); json={items:state.empty?[]:url.searchParams.get('domain')==='scrobble'?[{id:90,domain:'scrobble',title:'The Institute',ident:'the institute|1|5',media_type:'episode',season:1,episode:5,ids:{show_tmdb:'1001'},source_provider:'PLEX',status:'running',progress:'62',last_event_at:now-30,kinds:['scrobble:watch'],destinations:[{provider:'TRAKT',instance:'default',state:'pending',group_id:7}]}]:Array.from({length:12},(_,index)=>({id:index+1,domain:'sync',run_id:`run-${index}`,title:index===1?'The Institute':`Synced ${index+1}`,ident:index===1?'the institute|1|5':`synced ${index+1}`,media_type:index===1?'episode':'movie',season:index===1?1:null,episode:index===1?5:null,year:2026,ids:{tmdb:String(700+index)},source_provider:'TRAKT',status:index===2?'failed':'completed',last_event_at:now-120-index*600-(state.activityShift||0),kinds:[index%2?'history:add':'watchlist:add'],destinations:[{provider:'SIMKL',instance:'default',state:'ok'},{provider:'CROSSWATCH',instance:'default',state:index===2?'fail':'ok'}]})).slice(0,limit)}; }
       if(activity && path==='/api/scheduling/status') json=state.empty?{}:{running:true,effective:{enabled:true,mode:'every_n_hours'},next_run_at:Date.now()/1000+10800};
       if (count && ['/api/profile/collection','/api/profile/history','/api/profile/ratings','/api/profile/watchlist','/api/playback_progress/items'].includes(path)) {
         const page = Number(url.searchParams.get('page') || 1), size = Number(url.searchParams.get('page_size') || 48);
@@ -923,6 +924,9 @@ for (const width of [390,1440]) test(`Hub Overview flips between recent activity
   await page.locator('.cw-hub-flip-back [data-hub-flip]').click();
   assert.equal(await card.getAttribute('data-face'),'activity');
   assert.equal(await page.locator('.cw-hub-flip-back').getAttribute('aria-hidden'),'true');
+  await page.waitForFunction(()=>document.querySelectorAll('#profile-activity .cw-hub-act-row').length===5);
+  assert.match(await page.locator('#profile-activity .cw-hub-act-row').first().innerText(),/The Institute.*Played 62%/s);
+  assert.equal(await page.locator('#profile-activity .is-live').count(),0);
   await page.reload();
   await page.waitForFunction(()=>document.querySelector('.cw-hub-flip-front [data-hub-flip]')?.hidden===false);
   assert.equal(await card.getAttribute('data-face'),'activity');
@@ -949,25 +953,37 @@ test('Hub Overview shows trending titles when the watchlist is empty', async t =
 });
 
 for (const width of [390,1440,2250]) test(`Hub Overview keeps provider actions and bounded previews at ${width}px`, async t => {
-  const {page,state} = await fixture(t,'flat-dark',width,{count:12,activity:true});
+  const {page,state} = await fixture(t,'flat-dark',width,{count:12,activity:true,playing:{type:'episode',title:'The Institute',series_title:'The Institute',season:1,episode:5,state:'playing',progress:62,duration:58}});
   await page.waitForFunction(()=>document.querySelectorAll('#profile-watchlist .cw-hub-feature').length===1);
   await page.waitForFunction(expected=>document.querySelectorAll('#profile-progress .cw-cw-card').length===expected,width<=760?3:4);
-  assert.equal(await page.locator('#profile-activity .cw-profile-activity-row').count(),3);
-  assert.equal(await page.locator('#profile-activity .cw-profile-activity-row>.material-symbols-rounded').count(),0);
-  assert.equal(await page.locator('#profile-activity .cw-profile-activity-row strong').first().innerText(),'Watchlist sync');
-  assert.match(await page.locator('#profile-activity .cw-profile-activity-row').nth(1).innerText(),/History sync.*Needs attention/s);
-  assert.match(await page.locator('#profile-activity .cw-profile-activity-meta').first().innerText(),/Trakt.*SIMKL.*CrossWatch/s);
+  await page.waitForFunction(()=>document.querySelectorAll('#profile-activity .cw-hub-spot-pick').length===10);
+  const activityRows=page.locator('#profile-activity .cw-hub-act-row');
+  assert.equal(await activityRows.count(),5);
+  assert.match(await activityRows.first().innerText(),/The Institute.*S01E05.*Playing 62%/s);
+  assert.match(await activityRows.first().getAttribute('class'),/is-live/);
+  assert.equal(await page.locator('#profile-activity .cw-hub-act-bar').getAttribute('aria-valuenow'),'62');
+  assert.match(await activityRows.nth(2).innerText(),/The Institute.*S01E05.*Watched/s);
+  assert.equal(await activityRows.nth(3).locator('.cw-hub-act-logo i.is-fail').count(),1);
+  assert.match(await page.locator('#profile-activity .cw-hub-spot-pick').first().getAttribute('class'),/is-live/);
+  assert.equal(await page.locator('#profile-activity .cw-hub-spot-art').getAttribute('data-activity-art'),'the institute|1|5');
+  assert.equal(await page.locator('#profile-activity .cw-hub-spot-rank').count(),0);
   assert.equal(await page.locator('#profile-activity .cw-profile-activity-schedule').count(),1);
-  const scrobbleRow=page.locator('#profile-activity .cw-profile-activity-row').nth(2);
-  assert.equal(await scrobbleRow.locator('strong').innerText(),'The Institute');
-  assert.match(await scrobbleRow.locator('.cw-profile-activity-meta').innerText(),/^S01E05\s+Trakt\s+chevron_right\s+Plex$/);
-  assert.equal(await scrobbleRow.locator('.cw-profile-activity-provider').count(),2);
-  assert.doesNotMatch(await scrobbleRow.innerText(),/94%/);
   assert.doesNotMatch(await page.locator('#profile-activity').innerText(),/every.n.hours|Scheduler running/);
-  assert.equal(await page.locator('#profile-activity .cw-profile-activity-row').first().evaluate(el=>el.querySelector('small').getBoundingClientRect().right<el.querySelector('strong').getBoundingClientRect().left),true);
+  await activityRows.nth(3).hover();
+  assert.equal(await page.locator('#profile-activity .cw-hub-spot-art').getAttribute('data-activity-art'),'synced 3');
+  assert.match(await page.locator('#profile-activity .cw-hub-spot-pick[data-activity-key="synced 3"]').getAttribute('class'),/is-lit/);
+  await page.mouse.move(0,0);
+  assert.equal(await page.locator('#profile-activity .cw-hub-spot-art').getAttribute('data-activity-art'),'the institute|1|5');
+  await activityRows.nth(3).focus();
+  const before=await activityRows.nth(3).locator('.cw-hub-act-time').innerText();
+  state.activityShift=7200;
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('cw:overview-profile-changed')));
+  await page.waitForFunction(text=>document.querySelectorAll('#profile-activity .cw-hub-act-time')[3]?.innerText!==text,before);
+  assert.equal(await page.evaluate(()=>document.activeElement?.dataset.activityLine),'3');
+  assert.equal(await page.locator('#profile-activity .cw-hub-spot-art').getAttribute('data-activity-art'),'synced 3');
   await page.evaluate(()=>{window.openEvents=props=>{window.__activityEvent=props;};});
-  await page.locator('#profile-activity .cw-profile-activity-row').first().click();
-  assert.equal(await page.evaluate(()=>window.__activityEvent.groupId),'1');
+  await activityRows.nth(3).click();
+  assert.deepEqual(await page.evaluate(()=>window.__activityEvent),{domain:'sync',visibility:'all',runId:'run-2'});
   assert.equal(await page.locator('#profile-progress [role="progressbar"]').first().getAttribute('aria-valuenow'),'45');
   assert.equal(await page.locator('#profile-watchlist .cw-hub-providers').first().locator('[data-provider]').count(),2);
   assert.match(await page.locator('.cw-hub-feature-poster img').first().getAttribute('src'),/kind=poster/);
@@ -986,7 +1002,7 @@ for (const width of [390,1440,2250]) test(`Hub Overview keeps provider actions a
   await page.locator('.cw-cw-card').first().click();
   assert.equal(await page.evaluate(()=>window.__openedMedia.progress),45);
   assert.equal(await page.locator('.cw-cw-title').first().evaluate(el=>getComputedStyle(el).fontWeight),'500');
-  assert.equal(await page.locator('.cw-profile-activity-row strong').first().evaluate(el=>getComputedStyle(el).fontWeight),'600');
+  assert.equal(await page.locator('#profile-activity .cw-hub-act-what strong').first().evaluate(el=>getComputedStyle(el).fontWeight),'600');
   const avatar=page.getByRole('link',{name:'Open user settings'});
   assert.equal(await avatar.getAttribute('href'),'/profile');
   await avatar.click();
@@ -1033,7 +1049,8 @@ for (const width of [390,1440,2250]) test(`Hub Overview keeps provider actions a
   await page.reload();
   await page.locator('#profile-watchlist .cw-page-empty').waitFor();
   assert.equal(await page.locator('#profile-progress .cw-cw-card').count(),0);
-  assert.equal(await page.locator('#profile-activity .cw-profile-activity-row').count(),0);
+  await page.locator('#profile-activity .cw-page-empty').waitFor();
+  assert.equal(await page.locator('#profile-activity .cw-hub-spot-pick').count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
 });
 
@@ -1370,7 +1387,7 @@ test('Hub direct history navigation loads only the selected list and hero previe
   await page.locator('#profile-panel-history .cw-hist-card').first().waitFor();
   await page.waitForFunction(()=>document.querySelector('#profile-display-name').textContent==='Mobile preview');
   const paths=state.queries.map(query=>query.path);
-  for(const path of ['/api/state/wall','/api/playback_progress/items','/api/insights','/api/profile/collection','/api/events/feed']) assert.equal(paths.includes(path),false,path);
+  for(const path of ['/api/state/wall','/api/playback_progress/items','/api/insights','/api/profile/collection','/api/events/feed','/api/events/titles']) assert.equal(paths.includes(path),false,path);
   assert.ok(state.queries.some(query=>query.path==='/api/dashboard/widgets' && query.params.include==='history,scrobble'));
 });
 

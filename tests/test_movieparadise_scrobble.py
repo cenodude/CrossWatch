@@ -104,21 +104,33 @@ def test_play_pause_resume_and_completed_stop_share_one_session(live, episode) -
     assert bodies(live)[-1]["action"] == "start" and bodies(live)[-1]["sessionId"] != sent[0]["sessionId"]
 
 
-@pytest.mark.parametrize("progress,watched_at", [(40, 90), (85, 90), (95, 96)])
-def test_stop_below_the_watched_threshold_pauses_and_keeps_the_resume_point(live, progress, watched_at) -> None:
+@pytest.mark.parametrize("progress,watched_at,action", [(40, 90, "stop"), (85, 90, "stop"), (89, 95, "stop"), (92, 95, "pause"), (95, 96, "pause")])
+def test_stop_below_the_watched_threshold_keeps_the_resume_point(live, progress, watched_at, action) -> None:
     cfg = {**CFG, "scrobble": {"trakt": {"watched_at": watched_at}}}
     assert live.sink.send(event(progress=30), cfg)["ok"]
     result = live.sink.send(event(action="stop", progress=progress), cfg)
-    assert result["action"] == "pause" and result["completed"] is False
-    assert "completed" not in bodies(live)[-1]
+    assert result["action"] == action and result["completed"] is False
+    assert bodies(live)[-1]["action"] == action and "completed" not in bodies(live)[-1]
     assert not live.completed and not live.removed
     assert [row["action"] for row in live.archived] == ["start"]
 
 
+def test_plain_stop_ends_the_session(live) -> None:
+    assert live.sink.send(event(progress=30))["ok"]
+    assert live.sink.send(event(action="stop", progress=40))["action"] == "stop"
+    first = bodies(live)[-1]["sessionId"]
+    sent = len(bodies(live))
+    assert live.sink.send(event(action="stop", progress=41))["reason"] == "already_stopped"
+    assert len(bodies(live)) == sent
+    assert live.sink.send(event(progress=40))["ok"]
+    assert bodies(live)[-1]["action"] == "start" and bodies(live)[-1]["sessionId"] != first
+
+
 def test_jump_to_the_end_is_not_a_watch_unless_the_source_says_so(live) -> None:
     assert live.sink.send(event(progress=10))["ok"]
-    assert live.sink.send(event(action="stop", progress=100))["action"] == "pause"
-    assert bodies(live)[-1]["progress"] == 10
+    result = live.sink.send(event(action="stop", progress=100))
+    assert result["action"] == "stop" and result["completed"] is False
+    assert bodies(live)[-1]["progress"] == 10 and "completed" not in bodies(live)[-1]
     result = live.sink.send(event(action="stop", progress=100, raw={"_cw_preserve_stop": True}))
     assert result["action"] == "stop" and result["completed"] is True
     assert len(live.completed) == 1

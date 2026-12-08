@@ -54,7 +54,7 @@
   const VIEW_AS_PATHS = [
     "/api/profile/collection", "/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist", "/api/profile/title", "/api/profile/airing",
     "/api/playback_progress/", "/api/watch/currently_watching", "/api/state/wall", "/api/insights", "/api/status",
-    "/api/dashboard/widgets", "/api/events/feed",
+    "/api/dashboard/widgets", "/api/events/feed", "/api/events/titles",
   ];
   const viewAsState = { id: "", label: "" };
   const viewingAs = () => !!viewAsState.id;
@@ -684,7 +684,7 @@
   const skelShapes = {
     progress: `<div class="cw-cw-card cw-dash-skeleton cw-dash-skeleton-row cw-profile-skel" aria-hidden="true"><span class="cw-cw-art cw-skel-block"></span>${skelLines}</div>`,
     watchlist: `<div class="cw-hub-feature cw-dash-skeleton cw-profile-skel" aria-hidden="true"><span class="cw-hub-feature-poster cw-skel-block"></span>${skelLines}</div>`,
-    activity: `<div class="cw-profile-activity-row cw-dash-skeleton cw-dash-skeleton-row cw-profile-skel" aria-hidden="true">${skelLines}<small class="cw-skel-line cw-skel-line--meta"></small></div>`,
+    activity: `<div class="cw-hub-act-skel cw-dash-skeleton cw-profile-skel" aria-hidden="true">${skelLines}<span class="cw-hub-act-skel-rail">${Array.from({ length: 5 }, () => `<span class="cw-skel-block"></span>`).join("")}</span></div>`,
     collection: `<div class="cw-collection-skel cw-dash-skeleton cw-profile-skel" aria-hidden="true"><span class="cw-collection-skel-art cw-skel-block"></span>${skelLines}</div>`,
     collectionRow: `<div class="cw-collection-skel cw-collection-skel--row cw-dash-skeleton cw-profile-skel" aria-hidden="true"><span class="cw-collection-skel-art cw-skel-block"></span>${skelLines}</div>`,
     historyCard: `<div class="cw-hist-skel cw-dash-skeleton cw-profile-skel" aria-hidden="true"><span class="cw-hist-skel-art cw-skel-block"></span>${skelLines}</div>`,
@@ -692,14 +692,15 @@
   const skeleton = (kind, count) => Array.from({ length: count }, () => skelShapes[kind]).join("");
 
   function paintOverviewSkeletons() {
-    const hosts = [["#profile-progress", "progress", mobilePaging.matches ? 3 : 4], ["#profile-watchlist", "watchlist", 1], ["#profile-activity", "activity", 3]];
+    const hosts = [["#profile-progress", "progress", mobilePaging.matches ? 3 : 4], ["#profile-watchlist", "watchlist", 1], ["#profile-activity", "activity", 1]];
     for (const [sel, kind, count] of hosts) {
       const host = $(sel);
-      if (host) host.innerHTML = skeleton(kind, count);
+      if (!host) continue;
+      delete host.dataset.activitySig;
+      host.innerHTML = skeleton(kind, count);
     }
   }
 
-  const ACTIVITY_LIMIT = 3;
   const activityLabel = (row) => {
     const kind = String(row?.kind || "").toLowerCase();
     if (kind === "scheduler") return T("profile.activity.kind.scheduler");
@@ -883,35 +884,210 @@
     ]);
   };
 
+  const ACTIVITY_SPOT_LIMIT = 10;
+  const ACTIVITY_TIMELINE_LIMIT = 5;
+  const activitySpot = { payload: null, rows: [], lines: [], shown: null, fallback: false, now: null };
+  const DEST_RANK = { fail: 3, pending: 2, ok: 1 };
+  const DEST_STATUS = { ok: ["completed", "check"], fail: ["failed", "close"], pending: ["inProgress", "schedule"], skip: ["skipped", "remove"] };
+  const CHANGE_KEYS = {
+    "history:add": "watched", "history:remove": "unwatched", "ratings:remove": "ratingRemoved",
+    "watchlist:add": "watchlist", "watchlist:remove": "watchlistRemoved",
+    "collection:add": "collection", "collection:remove": "collectionRemoved",
+    "progress:add": "progress", "progress:update": "progress",
+  };
+
+  const activityAt = (row) => Number(row?.last_event_at || 0);
+  const sameMedia = (a, b) => titleOf(a).toLowerCase() === titleOf(b).toLowerCase() && String(a?.season ?? "") === String(b?.season ?? "") && String(a?.episode ?? "") === String(b?.episode ?? "");
+  const isPlayingNow = (row) => row?.domain === "scrobble" && ["running", "paused"].includes(String(row?.status || "")) && !!activitySpot.now && sameMedia(row, activitySpot.now);
+  const activityKey = (row) => String(row?.ident || row?.item_key || `${titleOf(row)}|${row?.season ?? ""}|${row?.episode ?? ""}`).toLowerCase();
+  const shortAgo = (ts) => relTime(ts).replace(/\s*ago$/, "");
+
+  function activityData(payload) {
+    const titles = [...(payload?.sync || []), ...(payload?.plays || [])].filter((row) => row?.title).sort((a, b) => activityAt(b) - activityAt(a));
+    const byKey = new Map();
+    for (const row of titles) {
+      const key = activityKey(row);
+      if (!byKey.has(key)) byKey.set(key, { key, item: row, plays: row.domain === "scrobble" });
+    }
+    activitySpot.fallback = !titles.length;
+    if (titles.length) {
+      return { rows: [...byKey.values()].slice(0, ACTIVITY_SPOT_LIMIT), lines: titles.slice(0, ACTIVITY_TIMELINE_LIMIT).map((row) => ({ key: activityKey(row), row })) };
+    }
+    const history = (overviewPayload?.widgets?.recent_history?.items || []).slice(0, ACTIVITY_SPOT_LIMIT)
+      .map((item, index) => ({ key: `history:${index}:${titleOf(item)}`, item, history: true }));
+    return { rows: history, lines: history.slice(0, ACTIVITY_TIMELINE_LIMIT).map((entry) => ({ key: entry.key, history: entry.item })) };
+  }
+
+  const activityChange = (row) => {
+    const first = (Array.isArray(row?.kinds) ? row.kinds : [])[0] || "";
+    if (first.startsWith("ratings:") && first !== "ratings:remove") {
+      return row?.rating != null && row.rating !== "" ? T("profile.activity.change.rated", { rating: String(row.rating) }) : T("profile.activity.change.rating");
+    }
+    return CHANGE_KEYS[first] ? T(`profile.activity.change.${CHANGE_KEYS[first]}`) : "";
+  };
+
+  const activityLogo = (provider, state = "") => {
+    const label = visibleProviderLabel(provider);
+    if (!label) return "";
+    const logo = providerLogLogo(providerKey(provider));
+    const status = DEST_STATUS[state];
+    const tip = status ? `${label} · ${T(`profile.activity.status.${status[0]}`)}` : label;
+    const mark = logo ? `<img src="${esc(logo)}" alt="" loading="lazy" onerror="this.onerror=null;this.hidden=true;this.nextElementSibling.hidden=false"><b hidden>${esc(label.slice(0, 2))}</b>` : `<b>${esc(label.slice(0, 2))}</b>`;
+    return `<span class="cw-hub-act-logo" title="${esc(tip)}" aria-label="${esc(tip)}">${mark}${status ? `<i class="is-${state}" aria-hidden="true"><span class="material-symbols-rounded">${status[1]}</span></i>` : ""}</span>`;
+  };
+
+  const activityRoute = (source, dests) => {
+    const from = activityLogo(source);
+    const to = dests.map((dest) => activityLogo(dest.provider, dest.state)).join("");
+    if (!from && !to) return "";
+    const arrow = from && to ? `<span class="material-symbols-rounded cw-hub-act-arrow" aria-hidden="true">arrow_forward</span>` : "";
+    return `<span class="cw-hub-act-route">${from ? `<span class="cw-hub-act-src">${from}${arrow}</span>` : ""}${to}</span>`;
+  };
+
+  const activityDests = (row) => {
+    const byProvider = new Map();
+    for (const dest of Array.isArray(row?.destinations) ? row.destinations : []) {
+      const key = `${dest?.provider}|${dest?.instance || "default"}`;
+      const current = byProvider.get(key);
+      if (!current || (DEST_RANK[dest?.state] || 0) > (DEST_RANK[current.state] || 0)) byProvider.set(key, dest);
+    }
+    return [...byProvider.values()].map((dest) => ({ provider: dest?.provider, state: DEST_RANK[dest?.state] ? dest.state : "skip" }));
+  };
+
+  const activityStatus = (row) => {
+    if (row.domain !== "scrobble") return activityChange(row);
+    const pct = Number.parseFloat(row.progress);
+    const progress = Number.isFinite(pct) ? Math.max(0, Math.min(100, Math.round(pct))) : null;
+    if (progress == null) return T("profile.activity.played");
+    if (isPlayingNow(row)) return T("profile.activity.playingValue", { progress });
+    return T(progress >= 80 ? "profile.activity.watchedValue" : "profile.activity.playedValue", { progress });
+  };
+
+  function activityLineHtml(line, index) {
+    if (line.history) {
+      const item = line.history;
+      const meta = esc([episodeOf(item) || yearOf(item), T("profile.activity.change.watched")].filter(Boolean).join(" · "));
+      return `<li><button class="cw-hub-act-row" type="button" data-activity-key="${esc(line.key)}" data-activity-line="${index}">
+        <span class="cw-hub-act-time">${esc(shortAgo(watchedEpoch(item)))}</span>
+        <span class="cw-hub-act-node"><span class="material-symbols-rounded" aria-hidden="true">history</span></span>
+        <span class="cw-hub-act-what"><strong>${esc(titleOf(item))}</strong><small>${meta}</small></span>
+        ${activityRoute(providerOf(item), [])}
+      </button></li>`;
+    }
+    const row = line.row;
+    const live = isPlayingNow(row);
+    const play = row.domain === "scrobble";
+    const pct = Number.parseFloat(row.progress);
+    const meta = esc([episodeOf(row) || yearOf(row), activityStatus(row)].filter(Boolean).join(" · "));
+    const bar = live && Number.isFinite(pct) ? `<span class="cw-hub-act-bar" role="progressbar" aria-label="${TH("profile.playback.watchProgress")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><i style="width:${Math.max(0, Math.min(100, Math.round(pct)))}%"></i></span>` : "";
+    return `<li><button class="cw-hub-act-row${live ? " is-live" : ""}" type="button" data-activity-key="${esc(line.key)}" data-activity-line="${index}">
+      <span class="cw-hub-act-time">${esc(shortAgo(activityAt(row)))}</span>
+      <span class="cw-hub-act-node"><span class="material-symbols-rounded" aria-hidden="true">${play ? "play_arrow" : "sync"}</span></span>
+      <span class="cw-hub-act-what"><strong>${esc(titleOf(row))}</strong><small>${meta}</small>${bar}</span>
+      ${activityRoute(row.source_provider, activityDests(row))}
+    </button></li>`;
+  }
+
+  const activityRail = (rows, fresh, lines) => `<div class="cw-hub-spot-rail">${rows.map((entry) => {
+    const icon = entry.history ? "history" : entry.plays ? "play_arrow" : "sync";
+    const live = lines.some((line) => line.key === entry.key && line.row && isPlayingNow(line.row));
+    const title = titleOf(entry.item);
+    return `<button class="cw-hub-spot-pick${live ? " is-live" : ""}${fresh.has(entry.key) ? " is-new" : ""}" type="button" data-activity-key="${esc(entry.key)}" data-profile-poster-key="${esc(storePosterItem(entry.item))}" title="${esc(title)}" aria-label="${esc(T("profile.hero.showDetails", { title }))}"><img src="${esc(poster(entry.item, "w342"))}" alt="" loading="lazy" draggable="false" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'"><span class="cw-hub-act-pick-icon material-symbols-rounded" aria-hidden="true">${icon}</span></button>`;
+  }).join("")}</div>`;
+
+  function paintActivity() {
+    const host = $("#profile-activity");
+    const payload = activitySpot.payload;
+    if (!host || !payload) return;
+    const { rows, lines } = activityData(payload);
+    const footer = schedulerActivityHtml(payload.scheduler) || "";
+    const linesHtml = lines.map(activityLineHtml).join("");
+    const sig = JSON.stringify([rows.map((entry) => entry.key), linesHtml, footer]);
+    if (host.dataset.activitySig === sig) return;
+    host.dataset.activitySig = sig;
+    activitySpot.rows = rows;
+    activitySpot.lines = lines;
+    if (!rows.length) {
+      activitySpot.shown = new Set();
+      host.innerHTML = empty(T("profile.activity.nothingYet"), "history", true) + footer;
+      return;
+    }
+    const fresh = new Set(activitySpot.shown ? rows.map((entry) => entry.key).filter((key) => !activitySpot.shown.has(key)) : []);
+    activitySpot.shown = new Set(rows.map((entry) => entry.key));
+    const lit = host.querySelector(".is-lit")?.dataset.activityKey || "";
+    const focused = host.contains(document.activeElement) ? document.activeElement.closest("[data-activity-key]") : null;
+    const focusLine = focused?.dataset.activityLine;
+    const focusKey = focused?.dataset.activityKey;
+    host.innerHTML = `${activityArt(rows[0])}<div class="cw-hub-act"><ol class="cw-hub-act-list">${linesHtml}</ol>${activityRail(rows, fresh, lines)}</div>${footer}`;
+    if (lit) focusActivity(lit);
+    if (!focused) return;
+    const target = [...host.querySelectorAll("[data-activity-key]")].find((node) => focusLine != null ? node.dataset.activityLine === focusLine : node.dataset.activityKey === focusKey && node.dataset.activityLine == null);
+    target?.focus({ preventScroll: true });
+  }
+
+  const activityArt = (entry) => spotArt(entry.item).replace('class="cw-hub-spot-art"', `class="cw-hub-spot-art" data-activity-art="${esc(entry.key)}"`);
+
+  function focusActivity(key) {
+    const host = $("#profile-activity");
+    if (!host || !activitySpot.rows.length) return;
+    const entry = activitySpot.rows.find((row) => row.key === key) || activitySpot.rows[0];
+    host.querySelectorAll("[data-activity-key]").forEach((node) => node.classList.toggle("is-lit", !!key && node.dataset.activityKey === key));
+    const art = host.querySelector(".cw-hub-spot-art");
+    if (art && art.dataset.activityArt !== entry.key) art.outerHTML = activityArt(entry);
+  }
+
+  function openActivityLine(index) {
+    const history = activitySpot.lines[index]?.history;
+    if (history) {
+      openMediaItem(overlayItem(history));
+      return;
+    }
+    const line = activitySpot.lines[index]?.row;
+    if (!line || !window.openEvents) return;
+    if (line.domain === "scrobble") {
+      const groupId = (line.destinations || []).map((dest) => dest?.group_id).find((id) => id != null);
+      window.openEvents({ domain: "scrobble", visibility: "all", ...(groupId != null ? { groupId: String(groupId), mode: "grouped" } : {}) });
+    } else {
+      window.openEvents({ domain: "sync", visibility: "all", ...(line.run_id ? { runId: String(line.run_id) } : {}) });
+    }
+  }
+
   async function loadProfileActivity({ preserve = false } = {}) {
     const host = $("#profile-activity");
     if (!host) return;
     await waitForOverviewProfile();
-    const cacheKey = profileCacheKey(mobilePaging.matches ? "activity.mobile" : "activity");
+    const cacheKey = profileCacheKey("activity.titles");
     const cached = readCache(cacheKey);
-    const render = payload => {
-      const rows = (payload.items || []).slice().sort((a, b) => Number(b?.created_at || 0) - Number(a?.created_at || 0));
-      const html = (rows.length ? rows.slice(0, ACTIVITY_LIMIT).map(profileActivityRow).join("") : empty(T("profile.activity.none"), "history", true)) + (schedulerActivityHtml(payload.scheduler) || "");
-      if (host.innerHTML !== html) host.innerHTML = html;
-    };
-    if (cached) render(cached);
-    else if (!preserve || !host.children.length) host.innerHTML = skeleton("activity", 4);
-    const params = new URLSearchParams({ limit: String(ACTIVITY_LIMIT), visibility: "all" });
+    if (cached) {
+      activitySpot.payload = cached;
+      paintActivity();
+    } else if (!preserve || !host.children.length) {
+      Object.assign(activitySpot, { payload: null, rows: [], lines: [] });
+      delete host.dataset.activitySig;
+      host.innerHTML = skeleton("activity", 1);
+    }
     const userProfile = String(window.CW?.OverviewProfile?.id || "").trim();
-    if (userProfile) params.set("user_profile", userProfile);
-
+    const titles = (domain) => {
+      const params = new URLSearchParams({ domain, limit: String(ACTIVITY_SPOT_LIMIT) });
+      if (userProfile) params.set("user_profile", userProfile);
+      return api(`/api/events/titles?${params.toString()}`);
+    };
     const includeSchedulerStatus = window.CW?.OverviewProfile?.isAdmin !== false;
-    const [feedRes, schedulerRes] = await Promise.allSettled([
-      api(`/api/events/feed?${params.toString()}`),
+    const [syncRes, playRes, schedulerRes] = await Promise.allSettled([
+      titles("sync"),
+      titles("scrobble"),
       includeSchedulerStatus ? api("/api/scheduling/status") : Promise.resolve(null),
     ]);
-    if (cacheKey !== profileCacheKey(mobilePaging.matches ? "activity.mobile" : "activity")) return;
+    if (cacheKey !== profileCacheKey("activity.titles")) return;
+    const pick = (res, field) => res.status === "fulfilled" ? res.value?.items || [] : cached?.[field] || [];
     const next = {
-      items: feedRes.status === "fulfilled" ? feedRes.value?.items || [] : cached?.items || [],
+      sync: pick(syncRes, "sync"),
+      plays: pick(playRes, "plays"),
       scheduler: schedulerRes.status === "fulfilled" ? schedulerRes.value : cached?.scheduler,
     };
-    render(next);
-    if (feedRes.status === "fulfilled") writeCache(cacheKey, next);
+    activitySpot.payload = next;
+    paintActivity();
+    if (syncRes.status === "fulfilled" && playRes.status === "fulfilled") writeCache(cacheKey, next);
   }
 
   function openActivityRow(event) {
@@ -956,11 +1132,32 @@
     $("#profile-activity-view-all")?.addEventListener("click", () => {
       if (window.openEvents) window.openEvents();
     });
-    $("#profile-activity")?.addEventListener("click", openActivityRow);
+    const activityHost = $("#profile-activity");
+    activityHost?.addEventListener("click", (event) => {
+      const row = event.target.closest?.("[data-activity-line]");
+      if (!row) return;
+      event.preventDefault();
+      openActivityLine(Number(row.dataset.activityLine));
+    });
+    activityHost?.addEventListener("pointerover", (event) => {
+      const node = event.target.closest?.("[data-activity-key]");
+      if (node) focusActivity(node.dataset.activityKey);
+    });
+    activityHost?.addEventListener("focusin", (event) => {
+      const node = event.target.closest?.("[data-activity-key]");
+      if (node) focusActivity(node.dataset.activityKey);
+    });
+    activityHost?.addEventListener("pointerleave", () => focusActivity(""));
+    activityHost?.addEventListener("focusout", (event) => {
+      if (!activityHost.contains(event.relatedTarget)) focusActivity("");
+    });
     window.addEventListener("cw:overview-profile-changed", () => {
+      activitySpot.shown = null;
       loadProfileActivity().catch(() => {
         const host = $("#profile-activity");
-        if (host) host.innerHTML = empty(T("profile.activity.loadFailed"), "error", true);
+        if (!host) return;
+        delete host.dataset.activitySig;
+        host.innerHTML = empty(T("profile.activity.loadFailed"), "error", true);
       });
     });
   }
@@ -1883,6 +2080,8 @@
 
   function renderNowPlaying(payload) {
     nowPlayingPayload = payload;
+    activitySpot.now = nowPlayingItem(payload);
+    paintActivity();
     const hero = $("#profile-hero");
     const layer = $("#profile-hero-now");
     const panel = $("#profile-now");
@@ -2114,6 +2313,7 @@
 
   function renderOverview(payload = {}) {
     overviewPayload = payload;
+    if (activitySpot.fallback) paintActivity();
     renderHubReviews();
     prunePosterItems();
     const widgets = payload.widgets || {};
