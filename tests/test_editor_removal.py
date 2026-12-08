@@ -897,6 +897,27 @@ def test_live_check_reads_once_before_and_once_after_the_removal(setup):
     assert list(ops.live[("default", "ratings")]) == ["tmdb:2"]
 
 
+def test_only_plans_the_chosen_account_with_the_same_result(setup, monkeypatch):
+    s = setup
+    for pair_id, instance in (("p1", "default"), ("p2", "second")):
+        s.seed(pair_id, "PLEX", "default", "history", {"tmdb:1": movie()})
+        s.seed(pair_id, "TRAKT", instance, "history", {"tmdb:1": movie(), "tmdb:2": movie(2)})
+    payload = dict(kind="history", items=[movie()])
+    chosen = {"provider": "TRAKT", "instance": "second"}
+    full = api.api_editor_remove_preview(payload, request=None)
+    loaded = []
+    load = database.load_pair_state
+    monkeypatch.setattr(removal.sqlite_state, "load_pair_state", lambda base, scope, features=None: loaded.append(scope) or load(base, scope, features))
+    focused = api.api_editor_remove_preview({**payload, "only": [chosen]}, request=None)
+    assert focused["providers"] == [row for row in full["providers"] if (row["provider"], row["instance"]) == ("TRAKT", "second")]
+    assert loaded == [s.scopes[("p2", "history")]]
+    result = s.execute({**payload, "only": [chosen]}, providers=[chosen])
+    assert result["confirmed"] == 1
+    assert list(s.ops["TRAKT"].live[("second", "history")]) == ["tmdb:2"]
+    assert list(s.ops["TRAKT"].live[("default", "history")]) == ["tmdb:1", "tmdb:2"]
+    assert list(s.ops["PLEX"].live[("default", "history")]) == ["tmdb:1"]
+
+
 def test_a_new_add_clears_the_shared_read(setup, monkeypatch):
     ops = setup.ops["MDBLIST"]
     ops.live[("default", "ratings")] = {"tmdb:2": movie(2, rating=7)}

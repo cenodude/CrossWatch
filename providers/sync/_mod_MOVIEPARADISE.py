@@ -19,7 +19,7 @@ from providers.sync._mod_common import build_op_result, build_session, make_snap
 from providers.sync.movieparadise import _history, _playlists, _progress, _ratings, _status, _watchlist
 from providers.sync.movieparadise._common import WRITE_BATCH_SIZE, MovieParadiseSyncError, body_of, feed_lock, request
 
-__VERSION__ = "0.3"
+__VERSION__ = "0.4"
 __all__ = ["get_manifest", "MOVIEPARADISEModule", "OPS"]
 
 _FEATURES = {"watchlist": True, "history": True, "ratings": True, "progress": True, "playlists": True}

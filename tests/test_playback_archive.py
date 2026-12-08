@@ -214,17 +214,59 @@ def test_confirmed_completion_outranks_a_skipped_delivery(archive):
     assert list_groups(domain="scrobble", conn=c)["items"][0]["status"] == "completed"
 
 
-@pytest.mark.parametrize("action,delivery,expected", [("stop", "succeeded", True), ("pause", "succeeded", True), ("start", "succeeded", False), ("stop", "failed", False)])
-def test_successful_playback_marks_only_route_instances_stale(archive, monkeypatch, action, delivery, expected):
+def _stale_calls(monkeypatch):
     from types import SimpleNamespace
     import services.playback_progress
 
-    c, cfg, clock = archive
     calls = []
     monkeypatch.setattr(services.playback_progress, "get_service", lambda: SimpleNamespace(mark_stale=lambda *args: calls.append(args)))
+    return calls
+
+
+@pytest.mark.parametrize("action,expected", [("stop", True), ("pause", True), ("start", False)])
+def test_paused_or_stopped_playback_marks_only_route_instances_stale(archive, monkeypatch, action, expected):
+    c, cfg, clock = archive
+    calls = _stale_calls(monkeypatch)
     cfg["scrobble"]["watch"]["route_sink_instance"] = "family"
-    playback_recorder.record_playback(event(action), cfg, delivery=delivery)
+    playback_recorder.mark_progress_stale(event(action), cfg)
     assert calls == ([("jellyfin", "default"), ("trakt", "family")] if expected else [])
+
+
+def test_delivery_status_alone_does_not_mark_progress_stale(archive, monkeypatch):
+    c, cfg, clock = archive
+    calls = _stale_calls(monkeypatch)
+    playback_recorder.record_playback(event("stop"), cfg, delivery="succeeded")
+    assert calls == []
+
+
+@pytest.mark.parametrize("sink,result,expected", [
+    ("movieparadise", {"ok": True}, [("jellyfin", "default"), ("movieparadise", "default")]),
+    ("movieparadise", {"ok": True, "skipped": True, "reason": "debounced"}, []),
+    ("movieparadise", {"ok": False, "error": "offline", "retryable": False}, []),
+    ("anilist", {"ok": True}, [("jellyfin", "default")]),
+])
+def test_dispatcher_marks_continue_watching_stale_after_a_delivered_pause(archive, monkeypatch, sink, result, expected):
+    c, cfg, clock = archive
+    calls = _stale_calls(monkeypatch)
+    cfg["scrobble"]["watch"]["route_sink"] = sink
+
+    class Sink:
+        def send(self, ev, cfg=None):
+            return dict(result)
+
+    Dispatcher([Sink()], cfg_provider=lambda: cfg).dispatch(event("pause"))
+    assert calls == expected
+
+
+def test_webhook_marks_continue_watching_stale_only_for_delivered_sinks(archive, monkeypatch):
+    from types import SimpleNamespace
+    from providers.webhooks import dispatch
+
+    calls = _stale_calls(monkeypatch)
+    cfg = {"plex": {"server_url": "http://plex", "pms_token": "token"}, "scrobble": {"webhook": {"sinks": ["crosswatch", "plex"]}}}
+    monkeypatch.setattr(dispatch, "_make_sink", lambda name, *a: SimpleNamespace(send=lambda *a, **kw: {"ok": name == "crosswatch", "error": "offline"}))
+    dispatch.dispatch_scrobble("jellyfin", "/scrobble/stop", media_type="movie", ids={"tmdb": "42"}, progress=40, cfg=cfg)
+    assert calls == [("jellyfin", "default"), ("crosswatch", "default")]
 
 
 def test_completed_watch_marks_crosswatch_route_stale(archive, monkeypatch):

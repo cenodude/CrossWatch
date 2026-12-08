@@ -910,6 +910,23 @@
       "nextSync": "下次同步 {{time}}",
       "nextSyncDue": "下次同步即將到期",
       "waitingNextRun": "等待下一次執行",
+      "played": "已播放",
+      "playingValue": "正在播放 {{progress}}%",
+      "playedValue": "已播放 {{progress}}%",
+      "watchedValue": "已觀看 {{progress}}%",
+      "nothingYet": "尚未同步或觀看任何內容",
+      "change": {
+        "watched": "已觀看",
+        "unwatched": "未觀看",
+        "rated": "評分 {{rating}}",
+        "rating": "評分",
+        "ratingRemoved": "已移除評分",
+        "watchlist": "已加入待看清單",
+        "watchlistRemoved": "已從待看清單移除",
+        "collection": "已加入收藏",
+        "collectionRemoved": "已從收藏移除",
+        "progress": "進度"
+      },
       "status": {
         "failed": "失敗",
         "inProgress": "進行中",

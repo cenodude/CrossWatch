@@ -72,3 +72,14 @@ def test_analyzer_rekey_keeps_episode_coordinates():
     item = {"type": "episode", "ids": {"tmdb": "121"}}
     index = {"tmdb:99#s01e02": item}
     assert _rekey(index, "tmdb:99#s01e02", item) == "tmdb:121#s01e02"
+
+
+def test_analyzer_rekey_keeps_history_event_suffix():
+    movie = {"type": "movie", "ids": {"tmdb": "1100988"}}
+    index = {"tmdb:1@1754780700": movie, "tmdb:1100988": {"type": "movie"}}
+    assert _rekey(index, "tmdb:1@1754780700", movie) == "tmdb:1100988@1754780700"
+    assert set(index) == {"tmdb:1100988", "tmdb:1100988@1754780700"}
+    show = {"type": "show", "ids": {"tmdb": "121"}}
+    assert _rekey({}, "imdb:tt0056751@1754780700", show) == "tmdb:121#show@1754780700"
+    episode = {"type": "episode", "ids": {"tmdb": "121"}}
+    assert _rekey({}, "tmdb:99#s01e02@1754780700", episode) == "tmdb:121#s01e02@1754780700"

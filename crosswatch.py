@@ -482,7 +482,7 @@ def _non_admin_permission_allowed(user: dict, path: str, method: str = "GET") ->
         return bool(perms.get("dashboard"))
     if path.startswith("/api/dashboard/") or path.startswith("/api/state/wall") or path.startswith("/api/activity/") or path == "/api/watch/currently_watching":
         return bool(perms.get("dashboard"))
-    if path == "/api/events/feed":
+    if path in {"/api/events/feed", "/api/events/titles"}:
         return bool(perms.get("dashboard"))
     if path == "/api/status":
         return bool(perms.get("dashboard"))

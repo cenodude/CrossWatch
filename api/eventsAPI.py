@@ -967,18 +967,33 @@ def events_titles(
     order: str = Query("newest"),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    user_profile: str = Query("", max_length=120),
     request: Request = cast(Request, None),
 ) -> JSONResponse:
     dom = str(domain or "sync").strip().lower()
     if dom not in _TITLE_DOMAINS:
         return _ok({"ok": False, "error": "bad_domain"}, status_code=400)
     cfg = load_config() or {}
-    row_filter = (lambda row: _event_row_allowed(cfg, request, row)) if _title_scoped(request) else None
+    profile = _effective_profile_from_request(request, user_profile) if user_profile.strip() else ""
+    profile_filter = _profile_filter(cfg, profile) if profile else {}
+    if profile and not profile_filter:
+        return _ok({"ok": True, "items": [], "total": 0, "attention_total": 0, "limit": limit, "offset": offset, "preparing": False})
+    scoped = _title_scoped(request)
+    row_filter = (
+        lambda row: (not scoped or _event_row_allowed(cfg, request, row))
+        and (not profile_filter or _row_matches_profile_filter(row, profile_filter))
+    ) if scoped or profile_filter else None
     payload = _titles.list_titles(
         domain=dom, q=q, outcome=outcome, review=review, attention=attention, source=source,
         destination=destination, what=what, run_id=run_id, pair=pair, since=since, until=until, order=order,
         limit=limit, offset=offset, row_filter=row_filter,
     )
+    if profile_filter:
+        for item in payload.get("items") or []:
+            item["destinations"] = [
+                dest for dest in item.get("destinations") or []
+                if _row_matches_profile_filter({"provider": dest.get("provider"), "instance": dest.get("instance")}, profile_filter)
+            ]
     return _ok({"ok": True, **payload})
 
 

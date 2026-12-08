@@ -102,17 +102,11 @@ export default {
 
     root.innerHTML = `
       <div class="cw-support cw-page-maint-content">
-        <div class="mt-head">
-          <div class="sup-head-left">
-            <div>
-              <h2 class="sup-title">${TH("modals.support.title")}</h2>
-              <div class="sup-sub">${TH("modals.support.sub")}</div>
-            </div>
-          </div>
-          <button type="button" class="cw-page-button mt-button sup-close" id="sup-close" aria-label="${TH("modals.support.close")}">
-            ${TH("modals.support.close")}
-          </button>
-        </div>
+        <header class="cw-tool-head">
+          <span class="cw-tool-icon"><span class="material-symbols-rounded" aria-hidden="true">support</span></span>
+          <span class="cw-tool-titles"><h2>${TH("modals.support.title")}</h2><p>${TH("modals.support.sub")}</p></span>
+          <button type="button" class="cw-tool-close" id="sup-close" title="${TH("modals.support.close")}" aria-label="${TH("modals.support.close")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+        </header>
 
         <div class="mt-body sup-body cw-scrollbars">
           <div class="sup-stats" id="sup-stats" aria-live="polite"></div>

@@ -910,6 +910,23 @@
       "nextSync": "Lần đồng bộ tiếp theo {{time}}",
       "nextSyncDue": "Sắp đến lần đồng bộ tiếp theo",
       "waitingNextRun": "Đang chờ lần chạy tiếp theo",
+      "played": "Đã phát",
+      "playingValue": "Đang phát {{progress}}%",
+      "playedValue": "Đã phát {{progress}}%",
+      "watchedValue": "Đã xem {{progress}}%",
+      "nothingYet": "Chưa có gì được đồng bộ hoặc xem",
+      "change": {
+        "watched": "Đã xem",
+        "unwatched": "Chưa xem",
+        "rated": "Đã đánh giá {{rating}}",
+        "rating": "Đánh giá",
+        "ratingRemoved": "Đã xóa đánh giá",
+        "watchlist": "Đã thêm vào danh sách xem",
+        "watchlistRemoved": "Đã xóa khỏi danh sách xem",
+        "collection": "Đã thêm vào bộ sưu tập",
+        "collectionRemoved": "Đã xóa khỏi bộ sưu tập",
+        "progress": "Tiến độ"
+      },
       "status": {
         "failed": "Thất bại",
         "inProgress": "Đang thực hiện",

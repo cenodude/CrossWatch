@@ -886,6 +886,7 @@ class Dispatcher:
                     continue
                 self._inflight.add(id(s))
             delivered = False
+            refresh = False
             try:
                 log_delivery = bool(getattr(s, "log_delivery", True))
                 try:
@@ -944,6 +945,7 @@ class Dispatcher:
                         self._retry_after.pop(sk, None)
                         self._pending.pop(sk, None)
                     sent = True
+                    refresh = not (isinstance(result, dict) and result.get("skipped"))
                     skipped = isinstance(result, dict) and (bool(result.get("skipped")) or result.get("log_status") == "skipped")
                     if skipped and str((ev.raw or {}).get("_cw_playback_action") or ev.action) == "stop":
                         from cw_platform.event_archive.playback_recorder import UNWRITTEN_SKIPS, record_playback
@@ -967,6 +969,10 @@ class Dispatcher:
                             f"user={mask_account(ev.account)} p={ev.progress} sess={ev.session_key}"
                             + (f" reason={reason}{details}" if reason else ""),
                         )
+                if refresh:
+                    from cw_platform.event_archive.playback_recorder import mark_progress_stale
+
+                    mark_progress_stale(ev, cfg)
             finally:
                 with self._dispatch_lock:
                     self._inflight.discard(id(s))

@@ -38,6 +38,7 @@ PROCESSED_RETRIES = 2
 PROCESSED_WAIT_S = 2.0
 MAX_DURATION_MS = 86_400_000
 PLAY_TAIL_PROGRESS = 80
+MP_WATCHED_MIN = 90
 RETRYABLE_CODES = {"rate_limited", "busy", "in_progress", "unavailable"}
 
 
@@ -245,6 +246,10 @@ class MovieParadiseSink:
                         and previous_progress < _setting(config, "stop_pause_threshold", 85) and progress - previous_progress >= 30):
                     requested = "pause"
                     progress = previous_progress
+                if requested == "pause" and progress < MP_WATCHED_MIN:
+                    requested = "end"
+                if requested == "end" and state.get("action") == "stop":
+                    return {"ok": True, "skipped": True, "reason": "already_stopped"}
             recent = recent_play(self.name, account, state["tokens"])
             if recent and requested == "stop":
                 return self._end_repeat(event, config, state, media, source, source_instance, progress)
@@ -266,7 +271,7 @@ class MovieParadiseSink:
                 action = "pause"
             else:
                 action = "stop"
-            completed = action == "stop"
+            completed = requested == "stop"
             session_id = state.setdefault("session_id", f"cw-{uuid.uuid4().hex}")
             body: dict[str, Any] = {"action": action, "occurredAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
                                     "playerId": self._player(event, source, source_instance), "sessionId": session_id, **media,
@@ -303,8 +308,9 @@ class MovieParadiseSink:
                 _log(f"{action} for {name} refused: status={status} code={code or '-'}", "WARN")
                 return {"ok": False, "error": code or f"http_{status}", "retryable": retryable, "retry_after": answer["retry_after"]}
             state.update(action=action, progress=progress, sent_at=now, completed=completed)
-            if completed:
+            if action == "stop":
                 state.pop("session_id", None)
+            if completed:
                 state.pop("pending", None)
                 if answer["watch_status"] != "not_recorded":
                     note_play(self.name, account, state["tokens"])
@@ -315,8 +321,9 @@ class MovieParadiseSink:
                         self._auto_remove(event, config)
                     _log(f"play not added by Movie Paradise ({reason}) media='{name}'")
                     return {"ok": True, "log_status": "skipped", "reason": reason, "processed": answer["processed"]}
-            self._archive(event, config, action, progress, "ok")
-            if action == "stop":
+            if completed or action != "stop":
+                self._archive(event, config, action, progress, "ok")
+            if completed:
                 try:
                     record_scrobble_event(event, source=source, source_instance=source_instance, target="movieparadise",
                                           target_instance=self.instance_id, progress=progress)

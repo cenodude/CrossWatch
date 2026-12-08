@@ -910,6 +910,23 @@
       "nextSync": "Nächster Abgleich {{time}}",
       "nextSyncDue": "Nächster Abgleich fällig",
       "waitingNextRun": "Warte auf den nächsten Lauf",
+      "played": "Abgespielt",
+      "playingValue": "Läuft {{progress}}%",
+      "playedValue": "Abgespielt {{progress}}%",
+      "watchedValue": "Gesehen {{progress}}%",
+      "nothingYet": "Noch nichts synchronisiert oder angesehen",
+      "change": {
+        "watched": "Gesehen",
+        "unwatched": "Ungesehen",
+        "rated": "Bewertet mit {{rating}}",
+        "rating": "Bewertung",
+        "ratingRemoved": "Bewertung entfernt",
+        "watchlist": "Zur Merkliste hinzugefügt",
+        "watchlistRemoved": "Von der Merkliste entfernt",
+        "collection": "Zur Sammlung hinzugefügt",
+        "collectionRemoved": "Aus der Sammlung entfernt",
+        "progress": "Fortschritt"
+      },
       "status": {
         "failed": "Fehlgeschlagen",
         "inProgress": "Läuft",

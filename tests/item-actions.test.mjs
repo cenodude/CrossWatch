@@ -102,6 +102,8 @@ test("media servers fall back to the preview and live match", async () => {
   assert.deepEqual(calls.map((call) => call.url), ["/api/editor/send", "/api/editor/send/preview", "/api/editor/send"]);
   assert.equal(calls[2].body.preview_id, "abc");
   assert.equal(calls[2].body.direct, undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[1].body.only)), [ref]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[2].body.only)), [ref]);
 });
 
 test("watchlist removal goes through the same send path as the other features", async () => {

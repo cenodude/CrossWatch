@@ -36,16 +36,24 @@ def archive_event(ev: Any) -> Any:
     return SimpleNamespace(**{**vars(ev), **item}) if isinstance(item, dict) else ev
 
 
+def mark_progress_stale(ev: Any, cfg: dict[str, Any]) -> None:
+    try:
+        if str((ev.raw or {}).get("_cw_playback_action") or ev.action) not in {"pause", "stop"}:
+            return
+        from services.playback_progress import get_service
+        from services.playback_progress.service import PHASE1_PROVIDERS
+
+        watch = (cfg.get("scrobble") or {}).get("watch") or {}
+        for side in ("provider", "sink"):
+            provider = str(watch.get(f"route_{side}") or "").strip().lower()
+            if provider in PHASE1_PROVIDERS:
+                get_service().mark_stale(provider, watch.get(f"route_{side}_instance") or "default")
+    except Exception:
+        _LOG.debug("continue watching refresh mark failed", exc_info=True)
+
+
 def record_playback(ev: Any, cfg: dict[str, Any], *, delivery: str | None = None, reason: str | None = None) -> None:
     try:
-        if delivery == "succeeded" and str((ev.raw or {}).get("_cw_playback_action") or ev.action) in {"pause", "stop"}:
-            from services.playback_progress import get_service
-
-            watch = (cfg.get("scrobble") or {}).get("watch") or {}
-            for side in ("provider", "sink"):
-                provider = watch.get(f"route_{side}")
-                if provider:
-                    get_service().mark_stale(provider, watch.get(f"route_{side}_instance") or "default")
         _record(archive_event(ev), cfg, delivery=delivery, reason=reason)
     except Exception:
         _LOG.debug("playback archive update failed", exc_info=True)

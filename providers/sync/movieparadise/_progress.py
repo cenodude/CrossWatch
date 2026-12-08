@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
+from collections import OrderedDict
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
@@ -30,6 +32,12 @@ POSITION_TOLERANCE_MS = 1000
 REFUSAL_MEMORY = 5000
 SKIP_REASONS = ("finished", "newer_position", "dropped", "cleared", "before_connect")
 REMEMBERED = ("finished", "newer_position", "cleared", "before_connect")
+EPISODE_NAME_TTL_S = 12 * 3600
+EPISODE_NAME_SEASONS = 256
+EPISODE_NAME_RETRY_S = 300
+_EPISODE_NAMES: OrderedDict[tuple[str, int], tuple[float, dict[int, str]]] = OrderedDict()
+_EPISODE_NAMES_LOCK = threading.Lock()
+_EPISODE_NAMES_PAUSE = {"until": 0.0}
 
 
 def point_item(media: Mapping[str, Any], point: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -138,6 +146,40 @@ def _runtime_ms(adapter: Any, item: Mapping[str, Any]) -> int:
             raise
         log(PROVIDER, "progress", "debug", "runtime_lookup_failed", reason=exc.reason)
         return 0
+
+
+def episode_name(adapter: Any, item: Mapping[str, Any]) -> str:
+    if item.get("type") != "episode":
+        return ""
+    try:
+        ref = title_ref(item.get("show_ids"), "show", item.get("_movieparadise_media_id"))
+    except MovieParadiseSyncError:
+        return ""
+    key = (ref, int_value(item.get("season")))
+    now = time.time()
+    with _EPISODE_NAMES_LOCK:
+        hit = _EPISODE_NAMES.get(key)
+        paused = now < _EPISODE_NAMES_PAUSE["until"]
+    if hit is None or now - hit[0] > EPISODE_NAME_TTL_S:
+        if paused:
+            return ""
+        try:
+            body = body_of(_common.request(adapter, "GET", f"/v1/titles/{quote(ref, safe=':')}/episodes", params={"season": key[1]}))
+            rows = body.get("items") if isinstance(body, Mapping) else None
+            names = {int_value(row.get("number")): str(row.get("name") or "").strip() for row in rows or [] if isinstance(row, Mapping)}
+            hit = (now, names)
+        except MovieParadiseSyncError as exc:
+            log(PROVIDER, "progress", "debug", "episode_names_failed", reason=exc.reason)
+            hit = (now - EPISODE_NAME_TTL_S + EPISODE_NAME_RETRY_S, {})
+            if exc.reason in ("rate_limited", "request_failed") or exc.status_code in (429, 503):
+                with _EPISODE_NAMES_LOCK:
+                    _EPISODE_NAMES_PAUSE["until"] = now + EPISODE_NAME_RETRY_S
+        with _EPISODE_NAMES_LOCK:
+            _EPISODE_NAMES[key] = hit
+            _EPISODE_NAMES.move_to_end(key)
+            while len(_EPISODE_NAMES) > EPISODE_NAME_SEASONS:
+                _EPISODE_NAMES.popitem(last=False)
+    return hit[1].get(int_value(item.get("episode")), "")
 
 
 def _percent(item: Mapping[str, Any]) -> float | None:

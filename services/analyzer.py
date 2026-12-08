@@ -4156,7 +4156,7 @@ def _problems(
                 )
         if ":" in k:
             ns, kid = k.split(":", 1)
-            base = kid.split("#", 1)[0].strip()
+            base = kid.split("@", 1)[0].split("#", 1)[0].strip()
             cmp_src = _id_view_for_item(it, ids) if "#" in kid else dict(ids)
             val = str((cmp_src.get(ns) or ids.get(ns) or "")).strip()
             if base and val and base != val:
@@ -4254,9 +4254,10 @@ def _rekey(b: dict[str, Any], old_key: str, it: dict[str, Any]) -> str:
     base = str(base).strip()
     if not base:
         return old_key
+    head, at, event = old_key.partition("@")
     suffix = ""
-    if "#" in old_key:
-        suffix = old_key.split("#", 1)[1]
+    if "#" in head:
+        suffix = head.split("#", 1)[1]
     if suffix == "show" and ns != "tmdb":
         suffix = ""
     elif not suffix and ns == "tmdb" and _norm_type(it.get("type")) in ("show", "anime"):
@@ -4264,6 +4265,8 @@ def _rekey(b: dict[str, Any], old_key: str, it: dict[str, Any]) -> str:
     new_key = f"{ns}:{base}"
     if suffix:
         new_key += f"#{suffix}"
+    if at:
+        new_key += f"@{event}"
     if new_key == old_key:
         return old_key
     if new_key in b:
@@ -4421,7 +4424,7 @@ def _apply_fix(s: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
     elif t in ("missing_ids", "missing_peer"):
         if ":" in key:
             nsb, kid = key.split(":", 1)
-            base = kid.split("#", 1)[0].strip()
+            base = kid.split("@", 1)[0].split("#", 1)[0].strip()
             if base:
                 ids.setdefault(nsb, base)
         peer = _peer_ids(s, it)

@@ -373,6 +373,10 @@ def dispatch_scrobble(
                     pass
         if target.get("ok") is False and not target.get("skipped"):
             record_playback(ev, route_cfg, delivery="failed", reason=str(target.get("error") or "unknown"))
+        elif target.get("ok") and not target.get("skipped"):
+            from cw_platform.event_archive.playback_recorder import mark_progress_stale
+
+            mark_progress_stale(ev, route_cfg)
         targets.append(target)
     ok = not targets or any(bool(t.get("ok")) for t in targets)
     if any(not bool(t.get("ok")) and not bool(t.get("skipped")) for t in targets):
