@@ -18,6 +18,7 @@ from ._common import (
     ScrobError,
     PATH_HISTORY,
     PATH_HISTORY_EVENT,
+    PATH_HISTORY_EVENTS_DELETE,
     PATH_HISTORY_ITEM,
     PATH_HISTORY_ITEM_EVENTS,
     as_int,
@@ -45,6 +46,7 @@ from ._common import (
 )
 
 FEATURE = "history"
+BULK_DELETE_MAX = 1000
 
 HISTORY_ID_FIELD = "_scrob_history_id"
 MEDIA_ID_FIELD = "_scrob_media_id"
@@ -347,12 +349,21 @@ def _delete_item(adapter: Any, item: Mapping[str, Any]) -> tuple[bool, str]:
     return False, error_of(resp) or f"http:{code}"
 
 
+def _delete_events_bulk(adapter: Any, event_ids: list[int]) -> tuple[bool, str]:
+    resp = scrob_request(adapter, "POST", PATH_HISTORY_EVENTS_DELETE, json={"ids": event_ids})
+    if ok_status(resp):
+        return True, ""
+    code = int(resp.status_code)
+    return False, "unsupported" if code in (404, 405) else (error_of(resp) or f"http:{code}")
+
+
 def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = False) -> dict[str, Any]:
     confirmed: list[str] = []
     unresolved_keys: list[str] = []
     unresolved: list[dict[str, Any]] = []
     ok = True
 
+    pending: list[tuple[str, Mapping[str, Any], str, int | None]] = []
     for item in items or []:
         key = _write_key(item)
         if not key:
@@ -360,10 +371,28 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = 
         if dry_run:
             confirmed.append(key)
             continue
+        raw_id = str(item.get(HISTORY_ID_FIELD) or "").strip()
+        pending.append((key, item, raw_id, positive_int(raw_id) if raw_id else None))
 
-        event_id = str(item.get(HISTORY_ID_FIELD) or "").strip()
-        if event_id:
-            done, reason = _delete_event(adapter, event_id)
+    bulk_done: set[int] = set()
+    event_ids = list(dict.fromkeys(event_id for _key, _item, _raw, event_id in pending if event_id))
+    for start in range(0, len(event_ids), BULK_DELETE_MAX):
+        chunk = event_ids[start:start + BULK_DELETE_MAX]
+        done, reason = _delete_events_bulk(adapter, chunk)
+        if done:
+            bulk_done.update(chunk)
+            continue
+        _warn(FEATURE, "history_bulk_delete_failed", events=len(chunk), reason=reason)
+        if reason == "unsupported":
+            break
+
+    for key, item, raw_id, event_id in pending:
+        if event_id and event_id in bulk_done:
+            done, reason = True, ""
+        elif event_id:
+            done, reason = _delete_event(adapter, str(event_id))
+        elif raw_id:
+            done, reason = False, "invalid_history_id"
         else:
             done, reason = _delete_item(adapter, item)
 

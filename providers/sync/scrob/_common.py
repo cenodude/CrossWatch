@@ -26,6 +26,9 @@ from providers.auth._auth_SCROB import (
 
 PATH_HISTORY = "history"
 PATH_HISTORY_EVENT = "history/event/{event_id}"
+PATH_HISTORY_EVENTS_DELETE = "history/events/delete"
+PATH_RATINGS_ALL = "ratings/all"
+PATH_COLLECTION_ALL = "media/collect/all"
 PATH_HISTORY_ITEM = "history/item"
 PATH_HISTORY_ITEM_EVENTS = "history/item-events"
 PATH_NOW_PLAYING = "history/now-playing"
@@ -513,6 +516,9 @@ __all__ = [
     "ScrobError",
     "PATH_HISTORY",
     "PATH_HISTORY_EVENT",
+    "PATH_HISTORY_EVENTS_DELETE",
+    "PATH_RATINGS_ALL",
+    "PATH_COLLECTION_ALL",
     "PATH_HISTORY_ITEM",
     "PATH_HISTORY_ITEM_EVENTS",
     "PATH_NOW_PLAYING",

@@ -3,7 +3,6 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude
 from __future__ import annotations
 
-import copy
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -26,6 +25,7 @@ from ._common import (
     poster_url_from_item,
     read_drop_summary,
     read_progress,
+    record_id,
     record_read_drop,
     reset_read_drop_report,
     stremio_id_for_item,
@@ -33,6 +33,8 @@ from ._common import (
     tmdb_metadata_provider,
 )
 from providers.sync._log import log as cw_log
+
+WRITE_CHUNK = 200
 
 
 def _image_url(detail: Mapping[str, Any], kind: str) -> str:
@@ -164,6 +166,13 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], listed: bool, *, dr
     unresolved: list[dict[str, Any]] = []
     results: list[dict[str, Any]] = []
     attempted = 0
+    planned: list[tuple[str, dict[str, Any], str, str, str | None]] = []
+
+    def failed(key: str, item: Mapping[str, Any]) -> None:
+        entry = {"status": "failed", "reason": "stremio_watchlist_write_failed", "item": id_minimal(item), "key": key, "canonical_key": key}
+        unresolved.append(entry)
+        results.append(entry)
+
     for raw in [dict(x or {}) for x in items or [] if isinstance(x, Mapping)]:
         typ = str(id_minimal(raw).get("type") or raw.get("type") or "").strip().lower()
         raw_key = canonical_item_key(raw)
@@ -186,25 +195,51 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], listed: bool, *, dr
             confirmed.append(key)
             results.append({"status": "dry_run", "item": id_minimal(item), "canonical_key": key})
             continue
+        planned.append((key, item, typ, stremio_id, legacy_id if legacy_id and legacy_id != stremio_id else None))
+
+    for start in range(0, len(planned), WRITE_CHUNK):
+        batch = planned[start:start + WRITE_CHUNK]
+        ids = list(dict.fromkeys([row[3] for row in batch] + [row[4] for row in batch if row[4]]))
         try:
-            if legacy_id and legacy_id != stremio_id:
-                found = pick_record(datastore_get(adapter, ids=[stremio_id, legacy_id], all_records=False), stremio_id, legacy_id)
-                rows = [found] if found else []
-            else:
-                rows = datastore_get(adapter, ids=[stremio_id], all_records=False)
-            if not rows and not listed:
+            current = datastore_get(adapter, ids=ids, all_records=False)
+        except Exception:
+            for key, item, *_rest in batch:
+                failed(key, item)
+            continue
+
+        selected: dict[str, tuple[dict[str, Any], list[tuple[str, dict[str, Any]]]]] = {}
+        for key, item, typ, stremio_id, legacy_id in batch:
+            found = pick_record(current, stremio_id, legacy_id)
+            if found is None and not listed:
                 results.append({"status": "skipped", "reason": "already_absent", "item": id_minimal(item), "canonical_key": key})
                 continue
-            record = copy.deepcopy(dict(rows[0])) if rows else default_record(stremio_id, "movie" if typ == "movie" else "series", item)
-            if not isinstance(record.get("state"), dict):
-                record["state"] = {}
+            rid = record_id(found) if found else stremio_id
+            if rid not in selected:
+                record = found or default_record(stremio_id, "movie" if typ == "movie" else "series", item)
+                if not isinstance(record.get("state"), dict):
+                    record["state"] = {}
+                selected[rid] = (record, [])
+            record, applied = selected[rid]
             _apply_membership(record, item, listed)
-            datastore_put(adapter, [record])
-        except Exception:
-            entry = {"status": "failed", "reason": "stremio_watchlist_write_failed", "item": id_minimal(item), "key": key, "canonical_key": key}
-            unresolved.append(entry)
-            results.append(entry)
-            continue
-        confirmed.append(key)
-        results.append({"status": "applied", "item": id_minimal(item), "canonical_key": key})
+            applied.append((key, item))
+
+        written = list(selected.values())
+        if written:
+            try:
+                datastore_put(adapter, [record for record, _ops in written])
+            except Exception:
+                retried = []
+                for record, ops in written:
+                    try:
+                        datastore_put(adapter, [record])
+                    except Exception:
+                        for key, item in ops:
+                            failed(key, item)
+                        continue
+                    retried.append((record, ops))
+                written = retried
+        for _record, ops in written:
+            for key, item in ops:
+                confirmed.append(key)
+                results.append({"status": "applied", "item": id_minimal(item), "canonical_key": key})
     return build_op_result(ok=not unresolved, count=len(confirmed), confirmed_keys=confirmed, unresolved_keys=unresolved_keys(unresolved, canonical_item_key), unresolved=unresolved, results=results, attempted=attempted)

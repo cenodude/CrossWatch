@@ -63,8 +63,13 @@ class Library:
         self.writes.append((ident, dict(attributes)))
         self.rows.setdefault(ident, {"id": ident, "attributes": {"progress": 0, "updatedAt": "2026-10-07T00:00:00Z"}})["attributes"].update(attributes)
 
-    def delete(self, entry):
-        del self.rows[entry["id"]]
+    def bulk_delete(self, entry_ids):
+        for entry_id in entry_ids:
+            del self.rows[entry_id]
+
+    def bulk_status(self, entry_ids, status):
+        for entry_id in entry_ids:
+            self.rows[entry_id]["attributes"]["status"] = status
 
     def entries(self):
         return [(entry, self.media_rows[ident]) for ident, entry in self.rows.items()]
@@ -209,7 +214,7 @@ def test_registry_and_capabilities():
     assert set(state_read_features(ops)) == {"watchlist", "ratings", "history"}
     assert ops.features()["progress"] is False
     assert ops.capabilities()["history"]["remove"] is True
-    assert module.get_manifest()["version"] == "1.0"
+    assert module.get_manifest()["version"] == "1.2"
 
 
 @pytest.mark.parametrize("verbose", [False, True])
@@ -478,7 +483,9 @@ def test_title_batches_use_one_lookup_and_keep_cache_current(mapping, monkeypatc
             ids = kwargs["params"]["filter[animeId]"].split(",")
             return {"data": [copy.deepcopy(entries[i]) for i in ids if i in entries]}
         if method == "DELETE":
-            del entries[path.rsplit("/", 1)[1]]
+            assert path == "/library-entries/_bulk"
+            for entry_id in kwargs["params"]["filter[id]"].split(","):
+                del entries[entry_id]
             return {}
         payload = kwargs["json"]["data"]
         ident = payload["id"] if method == "PATCH" else payload["relationships"]["anime"]["data"]["id"]
@@ -506,7 +513,7 @@ def test_title_batches_use_one_lookup_and_keep_cache_current(mapping, monkeypatc
     assert sum(method == "GET" for method, _, _ in calls) == 1
     if feature == "watchlist":
         assert not entries
-        assert sum(method == "DELETE" for method, _, _ in calls) == 100
+        assert sum(method == "DELETE" for method, _, _ in calls) == 1
     else:
         assert all(row["attributes"]["ratingTwenty"] is None for row in entries.values())
     assert client._entry_cache is None
@@ -563,7 +570,7 @@ def test_batch_lookup_bounds_filters_and_rechecks_failed_writes(monkeypatch):
         assert client.lookup("1")["attributes"]["progress"] == 5
         assert filters[-1] == ["1"]
         with pytest.raises(RuntimeError):
-            client.delete(client.lookup("1"))
+            client.bulk_delete([client.lookup("1")["id"]])
         assert client.lookup("1") is not None
         assert filters[-2:] == [["1"], ["1"]]
     assert client._entry_cache is None
@@ -646,7 +653,7 @@ def test_capture_and_sync_api_discover_kitsu(mapping, monkeypatch, config_base):
     monkeypatch.setattr("cw_platform.config_base.load_config", lambda: mapping)
     providers = json.loads(api_sync_providers().body)
     provider = next(row for row in providers if row["name"] == "KITSU")
-    assert provider["version"] == "1.0" and provider["configured"]
+    assert provider["version"] == "1.2" and provider["configured"]
     assert provider["features"]["history"] and not provider["features"]["progress"]
     monkeypatch.setattr(snapshots, "CONFIG", config_base)
     monkeypatch.setattr(module.KITSUModule, "build_index", lambda self, feature: {canonical_key(movie()): movie()})
@@ -1127,3 +1134,64 @@ def test_watchlist_takes_back_its_own_removal_of_a_rated_entry(adapter):
     with manual_mode.manual("KITSU"):
         assert _watchlist.add(adapter, [movie()])["confirmed_keys"]
     assert adapter.client.rows["2"]["attributes"]["status"] == "planned"
+
+
+def test_watchlist_remove_sends_one_bulk_status_and_one_bulk_delete(monkeypatch):
+    client = module.KitsuClient({}, "default")
+    client._user = {"id": "7"}
+    calls = []
+    entries = {str(i): {"id": f"e{i}", "type": "libraryEntries",
+                        "attributes": {"status": "planned", "notes": "kept" if i % 2 else ""},
+                        "relationships": {"anime": {"data": {"type": "anime", "id": str(i)}}}} for i in range(1, 5)}
+
+    def request(method, path, **kwargs):
+        calls.append((method, path, kwargs.get("params", {}).get("filter[id]"), kwargs.get("json")))
+        if method == "GET":
+            ids = kwargs["params"]["filter[animeId]"].split(",")
+            return {"data": [copy.deepcopy(entries[i]) for i in ids if i in entries]}
+        ids = kwargs["params"]["filter[id]"].split(",")
+        return {"data": [{"id": i, "attributes": {"status": "on_hold"}} for i in ids]} if method == "PATCH" else {}
+
+    monkeypatch.setattr(client, "request", request)
+    items = [{"type": "show", "ids": {"kitsu": str(i)}} for i in range(1, 5)]
+    result = _watchlist.remove(SimpleNamespace(raw_cfg={}, client=client), items)
+    assert len(result["confirmed_keys"]) == 4 and not result["unresolved"]
+    assert [call[:3] for call in calls[1:]] == [("PATCH", "/library-entries/_bulk", "e1,e3"), ("DELETE", "/library-entries/_bulk", "e2,e4")]
+    assert calls[1][3] == {"data": {"attributes": {"status": "on_hold"}}}
+
+
+def test_watchlist_remove_marks_only_the_failed_bulk_chunk(monkeypatch):
+    client = module.KitsuClient({}, "default")
+    client._user = {"id": "7"}
+    entries = {str(i): {"id": f"e{i}", "type": "libraryEntries", "attributes": {"status": "planned"},
+                        "relationships": {"anime": {"data": {"type": "anime", "id": str(i)}}}} for i in range(1, 4)}
+
+    def request(method, path, **kwargs):
+        if method == "GET":
+            ids = kwargs["params"]["filter[animeId]"].split(",")
+            return {"data": [copy.deepcopy(entries[i]) for i in ids if i in entries]}
+        if "e3" in kwargs["params"]["filter[id]"]:
+            raise module.KitsuHTTPError("Kitsu HTTP 500", 500)
+        return {}
+
+    monkeypatch.setattr(client, "request", request)
+    monkeypatch.setattr(_watchlist, "BULK_MAX", 2)
+    items = [{"type": "show", "ids": {"kitsu": str(i)}} for i in range(1, 4)]
+    result = _watchlist.remove(SimpleNamespace(raw_cfg={}, client=client), items)
+    assert result["confirmed_keys"] == [canonical_key(item) for item in items[:2]]
+    assert result["unresolved_keys"] == [canonical_key(items[2])]
+
+
+@pytest.mark.parametrize("ids", [[], ["", None, "  "]])
+def test_bulk_calls_never_send_an_empty_id_filter(monkeypatch, ids):
+    client = module.KitsuClient({}, "default")
+    monkeypatch.setattr(client, "request", lambda *args, **kwargs: pytest.fail("empty bulk filter sent"))
+    client.bulk_delete(ids)
+    client.bulk_status(ids, "on_hold")
+
+
+def test_bulk_status_must_confirm_every_entry(monkeypatch):
+    client = module.KitsuClient({}, "default")
+    monkeypatch.setattr(client, "request", lambda *args, **kwargs: {"data": [{"id": "e1", "attributes": {"status": "on_hold"}}]})
+    with pytest.raises(RuntimeError):
+        client.bulk_status(["e1", "e2"], "on_hold")

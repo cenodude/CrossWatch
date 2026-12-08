@@ -291,6 +291,50 @@ def test_tools_clear(tmp_path: Path, monkeypatch) -> None:
     assert ops.current_by_feature["watchlist"] == {}
 
 
+@pytest.mark.parametrize("cleared,returns,removed_items", [
+    ({"one", "two"}, True, []),
+    ({"one"}, True, ["two"]),
+    (set(), False, ["one", "two"]),
+    (None, False, ["one", "two"]),
+])
+def test_tools_clear_tries_the_provider_clear_all_first(tmp_path: Path, monkeypatch, cleared, returns, removed_items) -> None:
+    import services.snapshots as snapshots
+
+    class ClearAllAdapter:
+        def __init__(self, ops):
+            self.ops = ops
+            self.removed: list[str] = []
+
+        def build_index(self, feature):
+            return self.ops.build_index({}, feature=feature)
+
+        def remove(self, feature, items, *, dry_run=False):
+            self.removed += [item["id"] for item in items]
+            return self.ops.remove({}, items, feature=feature, dry_run=dry_run)
+
+        def clear_all(self, feature):
+            if cleared is None:
+                raise RuntimeError("offline")
+            for key in cleared:
+                self.ops.current_by_feature[feature].pop(key, None)
+            return returns
+
+    ops = MutableSyncOps({"ratings": {key: {"id": key, "type": "movie"} for key in ("one", "two")}})
+    adapter = ClearAllAdapter(ops)
+    ops._adapter = lambda _cfg: adapter
+    _patch_ops(monkeypatch, snapshots, tmp_path, ops)
+
+    result = snapshots.clear_provider_features("PLEX", ["ratings"], cfg={"version": "test"})
+
+    assert result["ok"] is True
+    assert result["results"]["ratings"]["removed"] == 2
+    assert result["results"]["ratings"]["remaining"] == 0
+    assert adapter.removed == removed_items
+    assert ops.current_by_feature["ratings"] == {}
+    assert result["results"]["ratings"]["cleared_all"] is bool(returns)
+    assert result["results"]["ratings"].get("clear_all_error") == ("offline" if cleared is None else None)
+
+
 def test_tools_clear_collection(tmp_path: Path, monkeypatch) -> None:
     import services.snapshots as snapshots
 
