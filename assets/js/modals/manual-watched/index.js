@@ -1180,8 +1180,8 @@ export default {
     const rxIssueText = (issue, name) => {
       const reason = String(issue.reason || "").toLowerCase();
       if (issue.status === "skipped") return T("library.quickAdd.review.issueHas", {name});
-      if (issue.status === "excluded") return T(reason === "unknown_watch_date_unsupported" ? "library.actions.err.unknownDate" : reason === "unknown_rewatch_unsupported" ? "library.actions.err.unknownRewatch" : "library.actions.err.notUpdated", {name});
-      return T(reason.includes("not_found") ? "library.actions.err.notFound" : "library.actions.err.noMatch", {name});
+      if (issue.status === "excluded") return T(reason === "unknown_watch_date_unsupported" ? "library.actions.err.unknownDate" : reason === "unknown_rewatch_unsupported" ? "library.actions.err.unknownRewatch" : reason === "unsupported_type" ? "library.actions.err.unsupportedType" : "library.actions.err.notUpdated", {name});
+      return T(reason === "unsupported_type" ? "library.actions.err.unsupportedType" : reason.includes("not_found") ? "library.actions.err.notFound" : "library.actions.err.noMatch", {name});
     };
     const rxResult = (data) => {
       const removing = state.rx.op === "remove";
@@ -1354,6 +1354,7 @@ export default {
         if (gen !== rv.gen) return;
         const blocked = new Map(rxUnsupported(row).map((item) => [rxRows().indexOf(item), "library.quickAdd.review.scale"]));
         if (res?.ok && Array.isArray(res.invalid)) res.invalid.map(Number).forEach((index) => blocked.set(index, "library.quickAdd.review.invalid"));
+        if (res?.ok && Array.isArray(res.unsupported)) res.unsupported.map(Number).forEach((index) => blocked.set(index, "library.quickAdd.review.unsupportedType"));
         const missing = res?.ok ? [...new Set([...(Array.isArray(res.missing) ? res.missing : []), ...(Array.isArray(res.invalid) ? res.invalid : [])].map(Number))] : [];
         const duplicates = res?.ok && res.duplicates && typeof res.duplicates === "object" ? res.duplicates : {};
         const chose = choices.get(providerKey(row)) || new Map();

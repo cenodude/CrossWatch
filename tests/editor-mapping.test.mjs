@@ -143,7 +143,7 @@ test("merged rows keep a working mapping action beside Send", () => {
   const attached = node => node === button || node.children.some(attached);
   assert.equal(attached(tr), true);
   const actions = elements.find(el => el.className === "cw-action-buttons");
-  assert.equal(actions.children[0].title, "Send to or remove from providers");
+  assert.equal(actions.children[0].title, "Copy to or remove from providers");
   assert.equal(actions.children[1], button);
   assert.match(button.innerHTML, /compare_arrows/);
   const title = elements.find(el => el.className === "cw-title-row");

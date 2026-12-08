@@ -25,6 +25,7 @@ from cw_platform.history_dates import adapter_flag, feature_flag, is_unknown_wat
 from cw_platform.orchestrator._applier import apply_add
 from cw_platform.orchestrator._blackbox import clear_keys as clear_blackbox_keys
 from cw_platform.orchestrator._history_rewatches import config_with_history_rewatches, history_rewatch_supported
+from cw_platform.orchestrator._pairs_utils import _DECLARED_TYPE_ALIASES, declared_types_for
 from cw_platform.orchestrator._unresolved import clear_unresolved_all_scopes
 from cw_platform.orchestrator._snapshots import module_checkpoint
 from cw_platform.orchestrator._state_store import StateStore
@@ -609,28 +610,32 @@ def _policy_stats(pol: dict[str, Any]) -> dict[str, int]:
                     acount += len(items)
     return {"providers": pcount, "blocks": bcount, "adds": acount}
 
+def _provider_configured(cfg: Mapping[str, Any], name: str) -> bool:
+    try:
+        ops = load_sync_ops(name)
+    except Exception:
+        return False
+    if not ops or not hasattr(ops, "is_configured"):
+        return False
+    try:
+        instances = list_instance_ids(cfg, name) or ["default"]
+    except Exception:
+        instances = ["default"]
+    for inst in instances:
+        try:
+            if ops.is_configured(build_provider_config_view(cfg, name, inst)):
+                return True
+        except Exception:
+            continue
+    return False
+
+
 def _always_listed_providers() -> list[str]:
-    out: list[str] = []
     try:
         cfg = load_config() or {}
     except Exception:
-        return out
-    for name in ("CROSSWATCH",):
-        ops = load_sync_ops(name)
-        if not ops or not hasattr(ops, "is_configured"):
-            continue
-        try:
-            instances = list_instance_ids(cfg, name) or ["default"]
-        except Exception:
-            instances = ["default"]
-        for inst in instances:
-            try:
-                if ops.is_configured(build_provider_config_view(cfg, name, inst)):
-                    out.append(name)
-                    break
-            except Exception:
-                continue
-    return out
+        return []
+    return [name for name in ("CROSSWATCH",) if _provider_configured(cfg, name)]
 
 
 def _state_providers(raw: dict[str, Any]) -> list[str]:
@@ -1007,6 +1012,7 @@ def api_editor_state_providers(request: Request = cast(Request, None)) -> dict[s
         if name.lower() not in known:
             providers.append(name)
             known.add(name.lower())
+    providers = [name for name in providers if _provider_configured(cfg, str(name).strip().upper())]
     providers = _filter_provider_names_for_request(cfg, request, providers)
     return {"providers": providers}
 
@@ -1067,7 +1073,7 @@ def api_editor_get_state(
         chosen = (provider or "").strip()
         raw_state = None if chosen else _load_current_state_features({k})
         if raw_state is not None:
-            providers = _filter_provider_names_for_request(cfg, request, _union_providers(raw_state, raw_policy))
+            providers = _filter_provider_names_for_request(cfg, request, [name for name in _union_providers(raw_state, raw_policy) if _provider_configured(cfg, str(name).strip().upper())])
             chosen = providers[0] if providers else ""
         if not chosen:
             return {
@@ -1157,7 +1163,7 @@ def api_editor_get_state(
         chosen = (provider or "").strip()
         raw_state = None if chosen else _load_current_state_features({k})
         if raw_state is not None:
-            providers = _filter_provider_names_for_request(cfg, request, _union_providers(raw_state, raw_policy))
+            providers = _filter_provider_names_for_request(cfg, request, [name for name in _union_providers(raw_state, raw_policy) if _provider_configured(cfg, str(name).strip().upper())])
             chosen = providers[0] if providers else ""
         if not chosen:
             return {
@@ -1804,6 +1810,18 @@ def _send_item_keys(feature: Kind, item: Mapping[str, Any]) -> set[str]:
 SEND_ISSUES_MAX = 50
 
 
+def _unsupported_type_items(feature: Kind, ops: Any, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    allowed = declared_types_for(ops, "ratings") if feature == "ratings" and ops else None
+    if allowed is None:
+        return []
+    out: list[dict[str, Any]] = []
+    for item in items:
+        kind = str(item.get("type") or "").strip().lower()
+        if _DECLARED_TYPE_ALIASES.get(kind, kind) not in allowed:
+            out.append(item)
+    return out
+
+
 def _send_issue(item: Mapping[str, Any], status: str, reason: str = "") -> dict[str, Any]:
     out: dict[str, Any] = {"status": status, "reason": reason}
     for field in ("type", "title", "year", "season", "episode", "series_title", "show_title"):
@@ -2039,6 +2057,9 @@ def api_editor_send_missing(payload: dict[str, Any] = Body(...), request: Reques
             row["cleaned"] = {str(indexed[at][0]): keys for at, keys in cleaned.items() if not flags[at]}
             row["duplicates"] = {str(indexed[at][0]): found for at, found in duplicates.items()}
             row["invalid"] = invalid
+            if feature == "ratings":
+                wrong = {id(item) for item in _unsupported_type_items(feature, load_sync_ops(provider), items)}
+                row["unsupported"] = [index for index, item in indexed if id(item) in wrong]
         results.append(row)
     return {"ok": bool(results) and all(row["ok"] for row in results), "kind": feature, "checked": len(indexed), "results": results}
 
@@ -2107,6 +2128,11 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
 
         eligible_items, unknown_skipped = split_unknown_dates(feature, ops, items, event_mode=rewatch,
             emit=_emit, provider=provider, instance=instance)
+        wrong_type = _unsupported_type_items(feature, ops, eligible_items)
+        if wrong_type:
+            wrong_ids = {id(item) for item in wrong_type}
+            eligible_items = [item for item in eligible_items if id(item) not in wrong_ids]
+            unknown_skipped = [*unknown_skipped, *((item, "unsupported_type") for item in wrong_type)]
         if not eligible_items:
             results.append({"provider": provider, "instance": instance, "ok": True,
                             "result": {"attempted": 0, "confirmed": 0, "skipped": len(unknown_skipped)},
@@ -2116,12 +2142,14 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
             continue
 
         cfg_view = build_provider_config_view(cfg, provider, instance)
-        rejected = [item for item in items if not rating_supported(provider, item.get("rating"), cfg_view)] if feature == "ratings" else []
-        if len(rejected) == len(items):
+        rejected = [item for item in eligible_items if not rating_supported(provider, item.get("rating"), cfg_view)] if feature == "ratings" else []
+        if len(rejected) == len(eligible_items):
             results.append({"provider": provider, "instance": instance, "ok": False, "error": "unsupported_rating",
                             "rating_scale": rating_scale(provider, cfg_view), "rejected": rejected,
-                            "result": {"errors": len(rejected), "confirmed": 0}})
+                            "result": {"errors": len(rejected), "confirmed": 0, "skipped": len(unknown_skipped)},
+                            **({"issues": _send_issues(feature, [], {}, list(unknown_skipped))} if unknown_skipped else {})})
             totals["errors"] += len(rejected)
+            totals["skipped"] += len(unknown_skipped)
             continue
         if rewatch:
             if not history_rewatch_supported(provider, ops, "write"):
@@ -2131,7 +2159,7 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
             cfg_view = config_with_history_rewatches(cfg_view, True)
         send_items = [_rewatch_send_item(item) for item in eligible_items] if rewatch else eligible_items
         if rejected:
-            send_items = [item for item in items if rating_supported(provider, item.get("rating"), cfg_view)]
+            send_items = [item for item in eligible_items if rating_supported(provider, item.get("rating"), cfg_view)]
         if provider == "PLEX" and feature == "history":
             from copy import deepcopy
 

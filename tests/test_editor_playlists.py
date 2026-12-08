@@ -701,6 +701,11 @@ def test_editor_uses_page_scroll_for_table() -> None:
     assert ".cw-col-resize" in css
 
 
+def _configured_plex_and_mdblist(monkeypatch: pytest.MonkeyPatch, editor: Any) -> None:
+    real = editor._provider_configured
+    monkeypatch.setattr(editor, "_provider_configured", lambda cfg, name: name in {"PLEX", "MDBLIST"} or real(cfg, name))
+
+
 def test_connected_crosswatch_is_always_listed_even_without_synced_state(monkeypatch: pytest.MonkeyPatch) -> None:
     import api.editorAPI as editor
 
@@ -713,6 +718,7 @@ def test_connected_crosswatch_is_always_listed_even_without_synced_state(monkeyp
 
     monkeypatch.setattr(editor, "StateStore", Store)
     monkeypatch.setattr(editor, "_load_policy", lambda: {})
+    _configured_plex_and_mdblist(monkeypatch, editor)
     monkeypatch.setattr(editor, "load_config", lambda: {"crosswatch": {"connected": True, "enabled": True}})
 
     assert editor.api_editor_state_providers()["providers"] == ["MDBLIST", "PLEX", "CROSSWATCH"]
@@ -730,6 +736,7 @@ def test_disconnected_crosswatch_is_not_listed(monkeypatch: pytest.MonkeyPatch) 
 
     monkeypatch.setattr(editor, "StateStore", Store)
     monkeypatch.setattr(editor, "_load_policy", lambda: {})
+    _configured_plex_and_mdblist(monkeypatch, editor)
     monkeypatch.setattr(editor, "load_config", lambda: {"crosswatch": {"connected": False, "enabled": True}})
 
     assert editor.api_editor_state_providers()["providers"] == ["PLEX"]
@@ -747,6 +754,7 @@ def test_crosswatch_already_in_state_is_not_duplicated(monkeypatch: pytest.Monke
 
     monkeypatch.setattr(editor, "StateStore", Store)
     monkeypatch.setattr(editor, "_load_policy", lambda: {})
+    _configured_plex_and_mdblist(monkeypatch, editor)
     monkeypatch.setattr(editor, "load_config", lambda: {"crosswatch": {"connected": True, "enabled": True}})
 
     assert editor.api_editor_state_providers()["providers"] == ["CROSSWATCH", "PLEX"]
@@ -798,3 +806,21 @@ def test_other_providers_never_read_the_crosswatch_tracker(monkeypatch: pytest.M
     monkeypatch.setattr(editor, "load_sync_ops", boom)
 
     assert editor._load_state_items("history", "PLEX", "default", raw_state={}) == {}
+
+
+def test_state_providers_leave_out_providers_that_are_no_longer_configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    import api.editorAPI as editor
+
+    class Store:
+        def __init__(self, base: object) -> None:
+            self.base = base
+
+        def provider_names(self) -> list[str]:
+            return ["JELLYFIN", "PLEX", "SCROB"]
+
+    monkeypatch.setattr(editor, "StateStore", Store)
+    monkeypatch.setattr(editor, "_load_policy", lambda: {"providers": {"simkl": {}}})
+    _configured_plex_and_mdblist(monkeypatch, editor)
+    monkeypatch.setattr(editor, "load_config", lambda: {})
+
+    assert editor.api_editor_state_providers()["providers"] == ["PLEX"]
