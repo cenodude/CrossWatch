@@ -253,7 +253,14 @@ def load_unresolved_map(
     return out
 
 
-def load_unresolved_items(dst: str | None = None) -> list[dict[str, Any]]:
+def _hint_ts(hint: Any) -> float:
+    try:
+        return float(hint.get("ts") or 0) if isinstance(hint, Mapping) else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def load_unresolved_items(dst: str | None = None, *, since: float | None = None) -> list[dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     if not _state_dir().exists():
         return []
@@ -290,6 +297,8 @@ def load_unresolved_items(dst: str | None = None) -> list[dict[str, Any]]:
             if not ck or ck in out:
                 continue
             hint = hints.get(ck) if isinstance(hints, dict) else None
+            if since is not None and _hint_ts(hint) < since:
+                continue
             reason = str(hint.get("reason") or "").strip() if isinstance(hint, Mapping) else ""
             rec: dict[str, Any] = {"key": ck, "reason": reason, "feature": feature}
             provider_hint = reason_hint(hint.get("hint"), reason) if isinstance(hint, Mapping) else ""
