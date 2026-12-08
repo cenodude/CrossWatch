@@ -95,6 +95,40 @@ def test_show_progress_without_a_key_stays_quiet(client):
     assert client.get("/api/tracker/show-progress", params={"tmdb": "95396"}).json() == {"ok": True, "available": False}
 
 
+def _aired_detail(last, upcoming):
+    return {"status": "Returning Series",
+            "seasons": [{"season_number": 1, "episode_count": 9, "name": "Season 1"},
+                        {"season_number": 2, "episode_count": 10, "name": "Season 2"},
+                        {"season_number": 3, "episode_count": 6, "name": "Season 3"}],
+            "last_episode_to_air": last, "next_episode_to_air": upcoming}
+
+
+@pytest.mark.parametrize(("last", "upcoming", "total", "seasons"), [
+    ({"season_number": 2, "episode_number": 3}, {"season_number": 2, "episode_number": 4, "air_date": "2099-01-01"}, 12, [(1, 9), (2, 3)]),
+    ({"season_number": 2, "episode_number": 3}, {"season_number": 2, "episode_number": 4, "air_date": "2020-01-01"}, 13, [(1, 9), (2, 4)]),
+    ({"season_number": 2, "episode_number": 10}, None, 19, [(1, 9), (2, 10)]),
+    (None, None, 0, []),
+])
+def test_show_progress_counts_only_aired_episodes(client, monkeypatch, last, upcoming, total, seasons):
+    monkeypatch.setattr(trackerAPI, "_show_detail", lambda *_: _aired_detail(last, upcoming))
+    data = client.get("/api/tracker/show-progress", params={"tmdb": "95396"}).json()
+    assert data["total"] == total
+    assert [(row["season"], row["episodes"]) for row in data["seasons"]] == seasons
+    assert data["watched"] == (3 if total else 0)
+
+
+@pytest.mark.parametrize(("air_date", "nxt", "next_air"), [
+    ("2020-01-01", {"season": 2, "episode": 2}, None),
+    ("2099-01-01", None, {"season": 2, "episode": 2, "date": "2099-01-01"}),
+])
+def test_show_progress_next_up_once_the_next_episode_aired(client, monkeypatch, air_date, nxt, next_air):
+    upcoming = {"season_number": 2, "episode_number": 2, "air_date": air_date}
+    monkeypatch.setattr(trackerAPI, "_show_detail", lambda *_: _aired_detail({"season_number": 2, "episode_number": 1}, upcoming))
+    data = client.get("/api/tracker/show-progress", params={"tmdb": "95396"}).json()
+    assert data["next"] == nxt
+    assert data["next_air"] == next_air
+
+
 def test_summary_lists_where_an_add_spreads(client):
     client.cfg["pairs"] = [{"source": "CROSSWATCH", "target": "TRAKT", "features": {"history": {"enable": True, "add": True}}}]
     effects = client.get("/api/tracker/summary").json()["delete_effects"]

@@ -1289,8 +1289,10 @@
       main = `<div class="cw-mm-box"><h4>${TH("profile.media.watchProgressTitle")} <small>${TH("profile.media.episodesWatched", {count: watchedEpisodes().length})}</small></h4>${empty(state.loading ? T("profile.media.loadingEpisodeDetails") : T("profile.media.noEpisodeInfo"))}</div>`;
     } else {
       const total = Number(detail.number_of_episodes) || 0;
-      const watched = matchedEpisodes().filter(row => Number(row.season) > 0).length;
-      const pct = total ? Math.min(100, Math.round((watched / total) * 100)) : 0;
+      const sizes = airedSizes();
+      const aired = airedThrough(detail) ? [...sizes.entries()].reduce((sum, [season, count]) => sum + (season > 0 ? count : 0), 0) : total;
+      const watched = matchedEpisodes().filter(row => Number(row.season) > 0 && Number(row.episode) <= (sizes.get(Number(row.season)) || 0)).length;
+      const pct = aired ? Math.min(100, Math.round((watched / aired) * 100)) : 0;
       const next = upNext();
       const first = next.first ? episodeSlot(next.label, next.first) : "";
       let second = next.second ? episodeSlot(T("profile.media.nextEpisode"), next.second) : "";
@@ -1301,7 +1303,7 @@
       const pair = `${first}${second}`;
       const seasonCount = Number(detail.number_of_seasons) || seasonList().length;
       const summary = [total ? plural(total, "episode") : "", seasonCount ? plural(seasonCount, "season") : ""].filter(Boolean).join(" · ");
-      main = `<div class="cw-mm-box"><div class="cw-mm-watch-summary"><div><h4>${TH("profile.media.watchProgressTitle")}</h4>${summary ? `<p>${esc(summary)}</p>` : ""}</div><div class="cw-mm-watch-stats"><strong>${total ? TH("profile.media.ofWatched", {watched: numberFmt.format(watched), total: numberFmt.format(total)}) : TH("profile.media.episodesWatched", {count: watched})}</strong>${total ? `<div class="cw-mm-watch-meter" role="progressbar" aria-label="${TH("profile.media.episodesWatchedLabel")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-valuetext="${TH("profile.media.watchedOutOf", {count: watched, total: numberFmt.format(total)})}"><span><i style="width:${pct}%"></i></span><small>${pct}%</small></div>` : ""}</div></div>
+      main = `<div class="cw-mm-box"><div class="cw-mm-watch-summary"><div><h4>${TH("profile.media.watchProgressTitle")}</h4>${summary ? `<p>${esc(summary)}</p>` : ""}</div><div class="cw-mm-watch-stats"><strong>${aired ? TH("profile.media.ofWatched", {watched: numberFmt.format(watched), total: numberFmt.format(aired)}) : TH("profile.media.episodesWatched", {count: watched})}</strong>${aired ? `<div class="cw-mm-watch-meter" role="progressbar" aria-label="${TH("profile.media.episodesWatchedLabel")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-valuetext="${TH("profile.media.watchedOutOf", {count: watched, total: numberFmt.format(aired)})}"><span><i style="width:${pct}%"></i></span><small>${pct}%</small></div>` : ""}</div></div>
         ${unmatchedEpisodes().length ? `<p class="cw-mm-muted">${TH("profile.media.unmatched", {count: unmatchedEpisodes().length})}</p>` : pair ? `<div class="cw-mm-episodes-pair">${pair}</div>` : empty(T("profile.media.noEpisodeInfo"))}${seasonProgress()}${showResumePoints()}</div>`;
     }
     return `<div class="cw-mm-grid-2">${main}<div class="cw-mm-stack"><div class="cw-mm-box">${watchBar({ type: "title" })}${watchHistory(state.presence?.plays)}</div>${cwBox()}
@@ -1381,11 +1383,14 @@
   const initialsOf = (name) => String(name || "?").split(/\s+/).map((part) => part[0] || "").join("").slice(0, 2).toUpperCase();
 
   function seasonProgress() {
-    const seasons = seasonList({ specials: true, newestFirst: true });
+    const sizes = airedSizes();
+    const seasons = seasonList({ specials: true, newestFirst: true })
+      .map((row) => ({ ...row, episode_count: sizes.get(Number(row.season)) || 0 }))
+      .filter((row) => row.episode_count > 0);
     if (!watchReady() || !seasons.length) return "";
     const counts = new Map();
     for (const row of matchedEpisodes()) {
-      counts.set(Number(row.season), (counts.get(Number(row.season)) || 0) + 1);
+      if (Number(row.episode) <= (sizes.get(Number(row.season)) || 0)) counts.set(Number(row.season), (counts.get(Number(row.season)) || 0) + 1);
     }
     const watchedEpisodes = watchedMap();
     const progress = state.progress || [];
@@ -1458,6 +1463,28 @@
     const regular = seasons.filter((row) => Number(row.season) > 0);
     if (!regular.length) return seasons;
     return specials ? [...regular, ...seasons.filter((row) => Number(row.season) === 0)] : regular;
+  }
+
+  function airedThrough(detail) {
+    if (!detail || !("last_episode_to_air" in detail)) return null;
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const upcoming = detail.next_episode_to_air;
+    const day = String(upcoming?.air_date || "").slice(0, 10);
+    const found = [detail.last_episode_to_air, day && day <= today ? upcoming : null]
+      .filter((row) => row && row.season_number != null && row.episode_number != null)
+      .map((row) => [Number(row.season_number), Number(row.episode_number)]);
+    const regular = found.filter(([season]) => season > 0).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    return regular.length ? regular[regular.length - 1] : found.length ? null : [0, 0];
+  }
+
+  function airedSizes() {
+    const limit = airedThrough(state.meta?.detail);
+    return new Map(seasonList({ specials: true }).map((row) => {
+      const season = Number(row.season);
+      const count = Number(row.episode_count) || 0;
+      return [season, !limit || season < limit[0] ? count : season === limit[0] ? Math.min(count, limit[1]) : 0];
+    }));
   }
 
   async function loadSeason(number) {
