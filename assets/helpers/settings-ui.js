@@ -126,6 +126,8 @@ function cwUiSettingsHubInit() {
     "ui_show_recent_history_widget",
     "ui_show_latest_ratings_widget",
     "ui_show_recent_scrobble_widget",
+    "ui_recent_history_display",
+    "ui_latest_ratings_display",
     "ui_recent_activity_display",
     "ui_recent_syncs_display",
     "ui_show_quick_add_desktop",
@@ -2138,6 +2140,8 @@ async function loadConfig() {
       return `count:${limit}`;
     };
 
+    _setSelectValue("ui_recent_history_display", normalizeDisplay(ui.recent_history_display, 3));
+    _setSelectValue("ui_latest_ratings_display", normalizeDisplay(ui.latest_ratings_display, 3));
     _setSelectValue("ui_recent_activity_display", normalizeDisplay(ui.recent_activity_display, Number(ui.recent_activity_limit)));
     _setSelectValue("ui_recent_syncs_display", normalizeDisplay(ui.recent_syncs_display, Number(ui.recent_syncs_limit)));
 

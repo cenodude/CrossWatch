@@ -887,13 +887,13 @@ def test_user_shapes_expose_created_at_and_preferences() -> None:
 
     managed = _public_user("a" * 32, {"username": "Pascal", "created_at": 1770000000, "preferences": {"quick_add": False}})
     assert managed["created_at"] == 1770000000
-    assert managed["preferences"] == {"playing_card": True, "quick_add": False, "timezone": "auto", "time_format": "auto", "date_format": "auto", "language": "en"}
+    assert managed["preferences"] == {"playing_card": True, "quick_add": False, "timezone": "auto", "time_format": "auto", "date_format": "auto", "language": "en", "history_display": "auto", "ratings_display": "auto", "scrobble_display": "auto"}
 
     admin = _admin_identity({"username": "admin", "created_at": 1760000000})
     assert admin["created_at"] == 1760000000
-    assert admin["preferences"] == {"playing_card": True, "quick_add": True, "timezone": "auto", "time_format": "auto", "date_format": "auto", "language": "en"}
+    assert admin["preferences"] == {"playing_card": True, "quick_add": True, "timezone": "auto", "time_format": "auto", "date_format": "auto", "language": "en", "history_display": "auto", "ratings_display": "auto", "scrobble_display": "auto"}
 
-    assert clean_user_preferences(None) == {"playing_card": True, "quick_add": True, "timezone": "auto", "time_format": "auto", "date_format": "auto", "language": "en"}
+    assert clean_user_preferences(None) == {"playing_card": True, "quick_add": True, "timezone": "auto", "time_format": "auto", "date_format": "auto", "language": "en", "history_display": "auto", "ratings_display": "auto", "scrobble_display": "auto"}
 
 
 def test_managed_user_creation_stamps_created_at() -> None:

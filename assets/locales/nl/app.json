@@ -691,6 +691,10 @@
         "quickAdd": "Knop Snel toevoegen",
         "quickAddHint": "Toon een snelkoppeling om iets wat je hebt gekeken handmatig toe te voegen.",
         "intro": "Kies hoe media wordt weergegeven.",
+        "historyRows": "Recente geschiedenis",
+        "ratingsRows": "Laatste beoordelingen",
+        "scrobbleRows": "Recent gescrobbeld",
+        "widgetRowsHint": "Hoeveel items deze widget op Start toont. Standaard volgt de app-instellingen.",
         "mediaDetailsHint": "Kies de volledige of compacte kaart op Start en Hub.",
         "themeHint": "Opgeslagen in je account, dus het volgt je op elk apparaat.",
         "themeDefault": "Standaard"

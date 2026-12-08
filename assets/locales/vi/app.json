@@ -691,6 +691,10 @@
         "quickAdd": "Nút thêm nhanh",
         "quickAddHint": "Hiển thị lối tắt để tự thêm nội dung bạn đã xem.",
         "intro": "Chọn cách hiển thị nội dung.",
+        "historyRows": "Lịch sử gần đây",
+        "ratingsRows": "Đánh giá mới nhất",
+        "scrobbleRows": "Ghi nhận lượt xem gần đây",
+        "widgetRowsHint": "Số mục tiện ích này hiển thị trên Trang chính. Mặc định theo cài đặt ứng dụng.",
         "mediaDetailsHint": "Chọn thẻ đầy đủ hoặc thẻ gọn trên Trang chính và Trung tâm.",
         "themeHint": "Lưu vào tài khoản của bạn, nên áp dụng trên mọi thiết bị.",
         "themeDefault": "Mặc định"
