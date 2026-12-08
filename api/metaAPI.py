@@ -765,7 +765,7 @@ def get_meta(
     )
     cached = None
     expired = False
-    live = entity == "show" and bool(eff_need.get("seasons"))
+    live = entity == "show" and bool(eff_need.get("seasons") or eff_need.get("series_info"))
     if _meta_cache_enabled():
         cached = _read_meta_cache(entity, tmdb_id, eff_locale or "en-US")
         expired = bool(cached) and time.time() - float(cached.get("fetched_at") or 0) > _META_CACHE_MAX_AGE

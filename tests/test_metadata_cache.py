@@ -154,3 +154,20 @@ def test_expired_item_metadata_stays_available_when_tmdb_is_down(tmp_path, monke
     result = metaAPI.get_meta("unused", "movie", "777", tmp_path, need={"title": True}, locale="en-US")
     assert result["title"] == "Old title"
     assert calls == ["provider"]
+
+
+@pytest.mark.parametrize(("need", "expected", "calls"), [
+    ({"title": True, "series_info": True}, "New show", ["provider"]),
+    ({"title": True}, "Old show", []),
+])
+def test_show_series_info_skips_the_saved_metadata_copy(tmp_path, monkeypatch, need, expected, calls) -> None:
+    seen: list[str] = []
+    monkeypatch.setattr(metaAPI, "_env", lambda: (None, tmp_path.parent, lambda: {}))
+    monkeypatch.setattr(metaAPI, "_meta_cache_dir", lambda: tmp_path)
+    monkeypatch.setattr(metaAPI, "_meta_cache_enabled", lambda: True)
+    monkeypatch.setattr(metaAPI, "_resolve_entity", lambda entity, *a, **k: entity)
+    monkeypatch.setattr(metaAPI, "_provider_meta", lambda *a: seen.append("provider") or {"title": "New show", "detail": {"status": "Returning Series", "number_of_seasons": 3, "number_of_episodes": 12, "next_episode_to_air": None}})
+    write_metadata_cache(tmp_path, "show", "888", "en-US", {"title": "Old show", "detail": {"status": "Returning Series", "number_of_seasons": 3, "number_of_episodes": 6, "next_episode_to_air": None}})
+    result = metaAPI.get_meta("unused", "show", "888", tmp_path, need=need, locale="en-US")
+    assert result["title"] == expected
+    assert seen == calls
