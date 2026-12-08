@@ -15,6 +15,8 @@
       "tools": "工具"
     },
     "settingsMenu": {
+      "configuration": "配置",
+      "system": "系统",
       "overview": "设置总览",
       "connections": "连接",
       "pairs": "同步配对",
@@ -24,9 +26,10 @@
       "maintenance": "维护"
     },
     "toolsMenu": {
-      "activity": "活动",
-      "data": "数据",
-      "backup": "备份"
+      "monitoring": "监控",
+      "dataManagement": "数据管理",
+      "matching": "比对",
+      "system": "系统"
     },
     "pages": {
       "analyzer": "分析器",

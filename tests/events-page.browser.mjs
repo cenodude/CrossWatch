@@ -519,7 +519,9 @@ test('sync titles, activity days, runs and filters in the search bar', async t =
   });
   await page.waitForFunction(() => document.querySelector('#ev-count').textContent === '2 titles');
   assert.deepEqual(await page.locator('#ev-mode .ev-seg-btn').evaluateAll(n => n.map(b => b.dataset.v)), ['titles', 'runs', 'raw']);
-  assert.equal(await page.locator('.ev-trow .ev-dchip.fail').count(), 1);
+  assert.equal(await page.locator('.ev-trow .ev-tlogo i.is-fail').count(), 1);
+  assert.match(await page.locator('.ev-trow .ev-tlogo:has(i.is-fail)').getAttribute('title'), /MDBList.*Failed.*HTTP 429/i);
+  assert.equal(await page.locator('.ev-trow .ev-tlogo[data-role="source"] i').count(), 0);
   await page.locator('#ev-detail .ev-path').waitFor();
   assert.match(await page.locator('#ev-detail .ev-path').innerText(), /Failed.*HTTP 429/s);
 

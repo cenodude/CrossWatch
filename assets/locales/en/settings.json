@@ -669,7 +669,6 @@
       "status": {
         "connected": "Connected",
         "needsSetup": "Needs setup",
-        "partial": "Partial {{done}}/{{total}}",
         "ready": "Ready",
         "missing": "Missing",
         "active": "Active",
@@ -684,10 +683,8 @@
       "providersConnected_other": "{{count}} providers connected",
       "noProviders": "No providers connected",
       "manage": "Manage",
-      "metaPartial": "{{done}} of {{total}} metadata providers configured",
       "tmdbReady": "TMDb configured and ready",
       "configureTmdb": "Configure TMDb for matching and enrichment",
-      "partialReady": "{{done}} of {{total}} ready",
       "tmdbConfigured": "TMDb configured",
       "metaNeeded": "Metadata provider needed",
       "syncPairsActive_one": "{{count}} sync pair active",

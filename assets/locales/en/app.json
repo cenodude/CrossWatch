@@ -15,6 +15,8 @@
       "tools": "Tools"
     },
     "settingsMenu": {
+      "configuration": "Configuration",
+      "system": "System",
       "overview": "Settings overview",
       "connections": "Connections",
       "pairs": "Sync pairs",
@@ -24,9 +26,10 @@
       "maintenance": "Maintenance"
     },
     "toolsMenu": {
-      "activity": "Activity",
-      "data": "Data",
-      "backup": "Backup"
+      "monitoring": "Monitoring",
+      "dataManagement": "Data management",
+      "matching": "Matching",
+      "system": "System"
     },
     "pages": {
       "analyzer": "Analyzer",

@@ -122,6 +122,20 @@ export function bindCovers(root) {
   });
 }
 
+const placeName = (provider, instance) => [providerLabel(provider), instanceName(provider, instance)].filter(Boolean).join(" · ");
+const logoTileHTML = (provider, tip, state = "", extra = "") => {
+  const logo = meta().logoPath?.(provider) || "";
+  const mark = logo ? `<img src="${esc(logo)}" alt="" loading="lazy">` : `<b>${esc(providerLabel(provider).slice(0, 2))}</b>`;
+  const badge = state ? `<i class="is-${state}" aria-hidden="true"><span class="material-symbols-rounded">${STATE_ICON[state]}</span></i>` : "";
+  return `<span class="ev-tlogo"${extra} role="img" title="${esc(tip)}" aria-label="${esc(tip)}">${mark}${badge}</span>`;
+};
+
+export function destTileHTML(d) {
+  const state = STATE_LABEL[d.state] ? d.state : "skip";
+  const tip = [placeName(d.provider, d.instance), STATE_LABEL[state], FEATURE_LABEL[d.feature] || d.feature || "", d.reason_label || d.reason || d.reason_code || ""].filter(Boolean).join(" · ");
+  return logoTileHTML(d.provider, tip, state);
+}
+
 export function destChipHTML(d) {
   const state = STATE_LABEL[d.state] ? d.state : "skip";
   const reason = d.reason_label || d.reason || d.reason_code || "";
@@ -177,7 +191,7 @@ const rowTime = (sec) => {
 };
 
 export function titleRowHTML(item, { tmdbOn = false, selected = false } = {}) {
-  const dests = (item.destinations || []).map(destChipHTML).join("");
+  const dests = (item.destinations || []).map(destTileHTML).join("");
   const name = titleText(item);
   const attention = Number(item.attention) === 1;
   return `
@@ -190,7 +204,7 @@ export function titleRowHTML(item, { tmdbOn = false, selected = false } = {}) {
           <time class="ev-ttime">${esc(rowTime(item.last_event_at))}</time>
         </span>
         <span class="ev-tsub">${esc([subText(item), whatOf(item), rowVia(item)].filter(Boolean).join(" · "))}</span>
-        <span class="ev-troute">${item.source_provider ? `${providerChipHTML(item.source_provider, item.source_instance, ' data-role="source"')}<span class="material-symbols-rounded ev-tarrow" aria-hidden="true">arrow_forward</span>` : ""}<span class="ev-tdests">${dests || `<span class="ev-tnone">${TH("events.titles.noDestination")}</span>`}</span></span>
+        <span class="ev-troute">${item.source_provider ? `${logoTileHTML(item.source_provider, placeName(item.source_provider, item.source_instance), "", ' data-role="source"')}<span class="material-symbols-rounded ev-tarrow" aria-hidden="true">arrow_forward</span>` : ""}<span class="ev-tdests">${dests || `<span class="ev-tnone">${TH("events.titles.noDestination")}</span>`}</span></span>
       </span>
     </div>`;
 }

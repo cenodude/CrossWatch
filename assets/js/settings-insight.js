@@ -141,7 +141,7 @@
     const pairTotal = Number(data?.pairs?.total ?? data?.pairs?.count ?? 0);
     const pairActive = Number(data?.pairs?.enabled ?? data?.pairs?.active ?? data?.pairs?.count ?? 0);
     const pairDisabled = Number(data?.pairs?.disabled ?? Math.max(0, pairTotal - pairActive));
-    const metaReady = !!data?.meta?.configured;
+    const metaReady = !!data?.meta?.tmdb;
     const scrob = data?.scrob || {};
     const sched = data?.sched || {};
     const lastEpoch = Math.max(0, Math.floor(Number(data?.last_sync_at || 0))) || 0;

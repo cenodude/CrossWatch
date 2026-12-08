@@ -669,7 +669,6 @@
       "status": {
         "connected": "已連線",
         "needsSetup": "需要設定",
-        "partial": "部分 {{done}}/{{total}}",
         "ready": "就緒",
         "missing": "缺少",
         "active": "使用中",
@@ -684,10 +683,8 @@
       "providersConnected_other": "已連線 {{count}} 個服務",
       "noProviders": "未連線任何服務",
       "manage": "管理",
-      "metaPartial": "已設定 {{total}} 個中繼資料服務中的 {{done}} 個",
       "tmdbReady": "TMDb 已設定並就緒",
       "configureTmdb": "設定 TMDb 以進行比對和資料補充",
-      "partialReady": "{{total}} 個中有 {{done}} 個已就緒",
       "tmdbConfigured": "TMDb 已設定",
       "metaNeeded": "需要中繼資料服務",
       "syncPairsActive_one": "{{count}} 個同步配對使用中",

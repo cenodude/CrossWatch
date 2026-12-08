@@ -2022,7 +2022,7 @@ def test_tools_menu_groups_tool_pages_per_role(monkeypatch) -> None:
         user={"is_admin": False, "profile_id": ALICE_PROFILE_ID, "username": "pascal", "permissions": {"dashboard": True, "write": False}},
     )
 
-    assert tools(admin) == ["[activity]", "events", "logs", "maintenance", "[data]", "editor", "analyzer", "import_export", "fix_match", "title_mappings", "anime_mappings", "[backup]", "backups"]
+    assert tools(admin) == ["[monitoring]", "events", "logs", "analyzer", "[data]", "editor", "import_export", "[matching]", "fix_match", "title_mappings", "anime_mappings", "[system]", "maintenance", "backups"]
     monkeypatch.setattr(ui_frontend, "_anime_mapping_enabled", lambda: False)
     assert re.search(r'id="tab-anime_mappings"[^>]* hidden ', ui_frontend._tools_menu())
     monkeypatch.setattr(ui_frontend, "_anime_mapping_enabled", lambda: True)
@@ -2030,7 +2030,7 @@ def test_tools_menu_groups_tool_pages_per_role(monkeypatch) -> None:
     assert 'id="page-backups"' in admin
     assert 'id="page-backups"' not in managed
     assert 'onclick="openBackupRestore()"' not in admin
-    assert tools(managed) == ["[activity]", "events", "logs", "[data]", "editor", "analyzer", "import_export", "fix_match", "title_mappings"]
+    assert tools(managed) == ["[monitoring]", "events", "logs", "analyzer", "[data]", "editor", "import_export", "[matching]", "fix_match", "title_mappings"]
     assert 'id="tab-tools"' not in read_only
     assert 'id="tab-editor" class="tab"' not in admin
     assert "data-href-prefix" not in admin

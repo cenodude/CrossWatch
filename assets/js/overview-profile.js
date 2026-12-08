@@ -234,7 +234,7 @@
       sep.dataset.cwNavViewAsSep = "1";
       main.prepend(entry, sep);
     }
-    entry.innerHTML = `<span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">visibility</span><span>${TH("profile.menu.viewAs")}</span><span class="cw-menu-view-as-value">${esc(current.label)}</span><span class="material-symbols-rounded cw-menu-view-as-chevron" aria-hidden="true">chevron_right</span>`;
+    entry.innerHTML = `<span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">visibility</span><span class="cw-menu-view-as-text"><small>${TH("profile.menu.viewAs")}</small><strong class="cw-menu-view-as-value">${esc(current.label)}</strong></span><span class="material-symbols-rounded cw-menu-view-as-chevron" aria-hidden="true">unfold_more</span>`;
     entry.setAttribute("aria-label", T("profile.menu.viewAsName", {name: current.label}));
     if (!panel) {
       panel = document.createElement("div");

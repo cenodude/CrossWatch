@@ -311,7 +311,7 @@ def _settings_metadata_summary(cfg: dict[str, Any]) -> dict[str, Any]:
     if has_tmdb and not any("tmdb" in _txt(p.get("id") or p.get("name")).lower() for p in providers):
         configured += 1
     detected = len(providers) or (1 if has_tmdb else 0)
-    return {"detected": detected, "configured": configured or (1 if has_tmdb and not providers else 0)}
+    return {"detected": detected, "configured": configured or (1 if has_tmdb and not providers else 0), "tmdb": has_tmdb}
 
 
 def _settings_scheduling_summary(cfg: dict[str, Any]) -> dict[str, Any]:
