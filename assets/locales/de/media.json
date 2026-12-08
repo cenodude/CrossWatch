@@ -285,6 +285,7 @@
         "scale": "Diese Bewertung wird hier nicht unterstützt",
         "invalid": "Diese Zeile hat zu wenige Angaben zum Senden",
         "unsupportedType": "Auf diesem Konto nicht unterstützt",
+        "unsupportedCount": "Hier nicht unterstützt: {{count}}",
         "duplicate": "Vielleicht derselbe Eintrag wie {{title}} in diesem Konto",
         "cleaned": "Falsche Episoden-IDs weggelassen: {{ids}}",
         "showEpisodes": "Episoden anzeigen",

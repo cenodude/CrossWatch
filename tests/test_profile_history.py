@@ -328,6 +328,23 @@ def test_ratings_keep_each_provider_score_and_flag_conflicts() -> None:
     assert payload["months"] == [{"month": "2026-09", "count": 1}, {"month": "2026-08", "count": 1}]
 
 
+def test_ratings_an_account_cannot_take_are_not_missing_there() -> None:
+    episode = {**TED_LASSO, "rating": 8, "rated_at": "2026-09-09T20:00:00Z"}
+    state = {"providers": {
+        "SIMKL": _ratings({"tmdb:949": HEAT}),
+        "TRAKT": _ratings({"tmdb:949": HEAT, "tvdb:383203:4:4": episode}),
+    }}
+    index = profile_history.build_history_index("ratings", state=state, tracker_items={}, user_filter={})
+    payload = profile_history.build_history_payload(index, resolve_art=False)
+    lasso = next(item for item in payload["items"] if item["title"] == "Ted Lasso")
+
+    assert lasso["missing"] == []
+    assert {row["provider"]: row["missing"] for row in payload["endpoints"]} == {"SIMKL": 0, "TRAKT": 0}
+    assert payload["stats"]["full"] == 2
+    assert profile_history.build_history_payload(index, resolve_art=False, missing="SIMKL:default")["items"] == []
+    assert profile_history.build_history_payload(index, resolve_art=False, coverage="partial")["items"] == []
+
+
 def test_ratings_filter_by_score_and_conflict() -> None:
     index = _ratings_index()
 

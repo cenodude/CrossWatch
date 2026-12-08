@@ -139,7 +139,7 @@
         "quickAddMobileHelp": "Snel toevoegen op mobiel: toont of verbergt de compacte knop voor snel toevoegen in mobiele weergaven.",
         "quickAddMobileHelpLabel": "Hulp bij instelling snel toevoegen op mobiel",
         "scrobbleDisplay": "Weergave recente scrobbles",
-        "scrobbleDisplayHelp": "Weergave recente scrobbles: kies een vast aantal rijen, of toon items van de laatste 24, 48 of 72 uur met een maximum van 5.",
+        "scrobbleDisplayHelp": "Weergave recente scrobbles: kies een vast aantal rijen, of toon items van de laatste 24, 48 of 72 uur met een maximum van 5. Geldt ook voor de widgets Recent gescrobbeld en Laatste beoordelingen op de hoofdpagina.",
         "scrobbleDisplayHelpLabel": "Hulp bij instelling weergave recente scrobbles",
         "syncsDisplay": "Weergave recente syncs",
         "syncsDisplayHelp": "Weergave recente syncs: kies een vast aantal rijen, of toon rondes van de laatste 24, 48 of 72 uur met een maximum van 5.",

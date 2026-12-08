@@ -285,6 +285,7 @@
         "scale": "Deze score wordt hier niet ondersteund",
         "invalid": "Deze rij heeft te weinig gegevens om te versturen",
         "unsupportedType": "Niet ondersteund op dit account",
+        "unsupportedCount": "Hier niet ondersteund: {{count}}",
         "duplicate": "Mogelijk dezelfde kijkbeurt als {{title}} op dit account",
         "cleaned": "Foute aflevering-ID's weggelaten: {{ids}}",
         "showEpisodes": "Afleveringen tonen",

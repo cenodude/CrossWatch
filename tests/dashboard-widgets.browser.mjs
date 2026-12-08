@@ -50,7 +50,7 @@ for(const [profile,width,theme='flat-dark'] of [[true,1440],[true,390],[false,14
     if(url.pathname.startsWith('/api/')) {
       queries.push({path:url.pathname,params:Object.fromEntries(url.searchParams)});
       let json={ok:true};
-      if(url.pathname==='/api/config') json={ui:{show_watchlist_preview:false},pairs:[]};
+      if(url.pathname==='/api/config') json={ui:{show_watchlist_preview:false,recent_activity_display:'count:5'},pairs:[]};
       if(url.pathname==='/api/dashboard/widgets') {
         const items=state.empty?[]:Array.from({length:8},(_,i)=>({title:['The Institute','House of the Dragon','A Story of Derry'][i%3],tmdb:String(i+1),type:'episode',art_type:'tv',episode_label:'S02E01',year:2026,rating:8,progress:65,sort_epoch:1794568000,method:'watcher',source:{provider:'PLEX',instance:'default'},targets:[{provider:'TRAKT',instance:'default'}],sources:[{provider:'CROSSWATCH',instance:'default'}]}));
         json={ok:true,...Object.fromEntries(['recent_history','latest_ratings','recent_scrobble'].map(key=>[key,{items,total:items.length}]))};
@@ -104,8 +104,9 @@ for(const [profile,width,theme='flat-dark'] of [[true,1440],[true,390],[false,14
     assert.equal(await page.locator('.cw-dashboard-layout-toolbar').count(),0);
   } else {
     assert.equal(await page.locator('#recent-history-list .cw-history-widget-item').count(),3);
-    assert.equal(await page.locator('#latest-ratings-grid .cw-rating-grid-score').count(),3);
-    assert.ok(queries.filter(q=>q.path==='/api/dashboard/widgets').every(q=>Number(q.params.history_limit)<=3 && Number(q.params.ratings_limit)<=3 && Number(q.params.scrobble_limit)<=3));
+    assert.equal(await page.locator('#latest-ratings-grid .cw-rating-grid-score').count(),5);
+    assert.equal(await page.locator('#recent-scrobble-list [data-cw-widget-item]').count(),5);
+    assert.ok(queries.filter(q=>q.path==='/api/dashboard/widgets').every(q=>Number(q.params.history_limit)<=3 && Number(q.params.ratings_limit)<=5 && Number(q.params.scrobble_limit)<=5));
   }
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   if(process.env.CW_WIDGET_SCREENSHOTS){

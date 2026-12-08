@@ -139,7 +139,7 @@
         "quickAddMobileHelp": "Schnell hinzufügen am Handy: Zeigt oder verbirgt die kompakte Schnell-hinzufügen-Steuerung in der Handy-Ansicht.",
         "quickAddMobileHelpLabel": "Hilfe zu «Schnell hinzufügen am Handy»",
         "scrobbleDisplay": "Anzeige der letzten Scrobbles",
-        "scrobbleDisplayHelp": "Anzeige «Letzte Scrobbles»: Wähle eine feste Anzahl Zeilen oder zeige Elemente der letzten 24, 48 oder 72 Stunden mit höchstens 5 Zeilen.",
+        "scrobbleDisplayHelp": "Anzeige «Letzte Scrobbles»: Wähle eine feste Anzahl Zeilen oder zeige Elemente der letzten 24, 48 oder 72 Stunden mit höchstens 5 Zeilen. Gilt auch für die Widgets «Letzter Scrobble» und «Neueste Bewertungen» auf der Startseite.",
         "scrobbleDisplayHelpLabel": "Hilfe zur Anzeige «Letzte Scrobbles»",
         "syncsDisplay": "Anzeige «Letzte Abgleiche»",
         "syncsDisplayHelp": "Anzeige «Letzte Abgleiche»: Wähle eine feste Anzahl Zeilen oder zeige Läufe der letzten 24, 48 oder 72 Stunden mit höchstens 5 Zeilen.",

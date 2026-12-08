@@ -116,6 +116,29 @@ def _ref(endpoint: tuple[str, str]) -> dict[str, str]:
     return {"provider": endpoint[0], "instance": endpoint[1]}
 
 
+def _unfit_endpoints(source: str, endpoints: list[tuple[str, str]]) -> dict[str, tuple[tuple[str, str], ...]]:
+    if source != "ratings" or not endpoints:
+        return {}
+    from cw_platform.modules_registry import load_sync_ops
+    from cw_platform.orchestrator._pairs_utils import _DECLARED_TYPE_ALIASES, declared_types_for
+
+    allowed: dict[str, set[str] | None] = {}
+    for provider in {endpoint[0] for endpoint in endpoints}:
+        try:
+            allowed[provider] = declared_types_for(load_sync_ops(str(provider).upper()), "ratings")
+        except Exception:
+            allowed[provider] = None
+    out: dict[str, tuple[tuple[str, str], ...]] = {}
+    for typ in _KNOWN_TYPES:
+        kind = _DECLARED_TYPE_ALIASES.get(typ, typ)
+        out[typ] = tuple(endpoint for endpoint in endpoints if allowed.get(endpoint[0]) is not None and kind not in allowed[endpoint[0]])
+    return out
+
+
+def _settled(row: Mapping[str, Any]) -> int:
+    return len(row["_endpoints"]) + len(row.get("_skip") or ())
+
+
 def _row_type(row: Mapping[str, Any]) -> str:
     typ = str(row.get("type") or "").strip().lower()
     typ = _TYPE_ALIASES.get(typ, typ)
@@ -352,13 +375,18 @@ def build_history_index(
     rows.sort(key=lambda row: row["sort_epoch"], reverse=True)
 
     ordered = sorted(endpoints)
+    unfit = _unfit_endpoints(wanted, ordered)
     for row in rows:
-        if "_raw_keys" in row and (not row["_coverage_comparable"] or len(row["_endpoints"]) >= len(ordered)):
+        skip = tuple(endpoint for endpoint in unfit.get(row["_type"], ()) if endpoint not in row["_endpoints"])
+        if skip:
+            row["_skip"] = skip
+        if "_raw_keys" in row and (not row["_coverage_comparable"] or _settled(row) >= len(ordered)):
             del row["_raw_keys"]
     counts: dict[str, Any] = {"all": len(rows), **{typ: 0 for typ in _TYPES[wanted]}}
     provider_counts: dict[str, int] = {}
     endpoint_counts: dict[tuple[str, str], int] = {}
     endpoint_comparable: dict[tuple[str, str], int] = {}
+    endpoint_skipped: dict[tuple[str, str], int] = {}
     rating_counts = {format(value / 2, "g"): 0 for value in range(1, 21)}
     rating_total = 0
     full = 0
@@ -375,7 +403,10 @@ def build_history_index(
             endpoint_counts[endpoint] = endpoint_counts.get(endpoint, 0) + 1
             if row["_coverage_comparable"]:
                 endpoint_comparable[endpoint] = endpoint_comparable.get(endpoint, 0) + 1
-        if row["_coverage_comparable"] and ordered and len(row["_endpoints"]) >= len(ordered):
+        if row["_coverage_comparable"]:
+            for endpoint in row.get("_skip") or ():
+                endpoint_skipped[endpoint] = endpoint_skipped.get(endpoint, 0) + 1
+        if row["_coverage_comparable"] and ordered and _settled(row) >= len(ordered):
             full += 1
         if row["_mismatch"]:
             mismatch += 1
@@ -396,6 +427,7 @@ def build_history_index(
         "provider_counts": provider_counts,
         "endpoint_counts": endpoint_counts,
         "endpoint_comparable": endpoint_comparable,
+        "endpoint_skipped": endpoint_skipped,
         "full": full,
         "not_comparable": sum(not row["_coverage_comparable"] for row in rows),
         "mismatch": mismatch,
@@ -556,7 +588,8 @@ def review_keys(row: Mapping[str, Any], feature: str, *, latest: bool = False) -
 def _row_gaps(row: Mapping[str, Any], endpoints: list[tuple[str, str]]) -> list[tuple[str, str]]:
     if not row.get("_coverage_comparable", True):
         return []
-    return [endpoint for endpoint in endpoints if endpoint not in row["_endpoints"]]
+    skip = row.get("_skip") or ()
+    return [endpoint for endpoint in endpoints if endpoint not in row["_endpoints"] and endpoint not in skip]
 
 
 _SIGN_PREFIXES: dict[tuple[str, tuple[str, str]], Any] = {}
@@ -642,7 +675,7 @@ def refresh_acknowledged(index: dict[str, Any], keys: list[str], before: frozens
 
 def _fully_acknowledged(row: Mapping[str, Any], ack: Mapping[str, frozenset[tuple[str, str]]], endpoint_total: int) -> bool:
     seen = ack.get(str(row.get("key") or ""))
-    return bool(seen) and len(row["_endpoints"]) + len(seen) >= endpoint_total
+    return bool(seen) and _settled(row) + len(seen) >= endpoint_total
 
 
 def _public_row(row: Mapping[str, Any], source: str, endpoints: list[tuple[str, str]],
@@ -660,7 +693,8 @@ def _public_row(row: Mapping[str, Any], source: str, endpoints: list[tuple[str, 
             out["missing"] = []
         else:
             seen = (ack or {}).get(str(row.get("key") or "")) or frozenset()
-            out["missing"] = [_ref(endpoint) for endpoint in endpoints if endpoint not in present and endpoint not in seen]
+            skip = row.get("_skip") or ()
+            out["missing"] = [_ref(endpoint) for endpoint in endpoints if endpoint not in present and endpoint not in seen and endpoint not in skip]
             if seen:
                 out["acknowledged"] = [_ref(endpoint) for endpoint in endpoints if endpoint in seen]
     if source == "ratings":
@@ -673,7 +707,8 @@ def _endpoint_summary(index: Mapping[str, Any], endpoint: tuple[str, str], sourc
     out: dict[str, Any] = {**_ref(endpoint), "count": int((index.get("endpoint_counts") or {}).get(endpoint) or 0)}
     if source in _COVERAGE_SOURCES:
         comparable = len(index.get("rows") or []) - int(index.get("not_comparable") or 0)
-        out["missing"] = max(0, comparable - int((index.get("endpoint_comparable") or {}).get(endpoint) or 0) - acked)
+        skipped = int((index.get("endpoint_skipped") or {}).get(endpoint) or 0)
+        out["missing"] = max(0, comparable - int((index.get("endpoint_comparable") or {}).get(endpoint) or 0) - skipped - acked)
     return out
 
 
@@ -711,12 +746,12 @@ def _filter_rows(
     missing_endpoint = _split_endpoint(missing)
     if source in _COVERAGE_SOURCES and missing_endpoint in endpoints:
         rows = [row for row in rows if row.get("_coverage_comparable", True) and missing_endpoint not in row["_endpoints"]
-                and missing_endpoint not in ack.get(str(row.get("key") or ""), ())]
+                and missing_endpoint not in (row.get("_skip") or ()) and missing_endpoint not in ack.get(str(row.get("key") or ""), ())]
     wanted_coverage = str(coverage or "all").strip().lower()
     if source in _COVERAGE_SOURCES and endpoint_total and wanted_coverage == "full":
-        rows = [row for row in rows if row.get("_coverage_comparable", True) and len(row["_endpoints"]) >= endpoint_total]
+        rows = [row for row in rows if row.get("_coverage_comparable", True) and _settled(row) >= endpoint_total]
     elif source in _COVERAGE_SOURCES and endpoint_total and wanted_coverage == "partial":
-        rows = [row for row in rows if row.get("_coverage_comparable", True) and len(row["_endpoints"]) < endpoint_total
+        rows = [row for row in rows if row.get("_coverage_comparable", True) and _settled(row) < endpoint_total
                 and not _fully_acknowledged(row, ack, endpoint_total)]
     elif source in _COVERAGE_SOURCES and wanted_coverage == "acknowledged":
         rows = [row for row in rows if str(row.get("key") or "") in ack]
@@ -1288,7 +1323,8 @@ def title_presence(index: dict[str, Any], media: str, tmdb: Any, imdb: Any = "")
         out["agree"] = not latest.get("_mismatch")
         out["rating_adjusted"] = bool(latest.get("_rating_adjusted"))
         out["present"] = _rated_refs(latest)
-        out["missing"] = [_ref(endpoint) for endpoint in endpoints if endpoint not in latest_endpoints]
+        latest_skip = latest.get("_skip") or ()
+        out["missing"] = [_ref(endpoint) for endpoint in endpoints if endpoint not in latest_endpoints and endpoint not in latest_skip]
         if latest.get("key"):
             out["entry"] = selection_entry(latest)
         else:
