@@ -1601,10 +1601,14 @@ def _show_detail(cfg: Mapping[str, Any], tmdb: str) -> Mapping[str, Any] | None:
     if not _tmdb_key(cfg) or not tmdb.isdecimal():
         return None
     try:
-        found = _tmdb_provider().lookup("show", tmdb, max_age=7 * 86_400, timeout=10, max_retries=1)
+        provider = _tmdb_provider()
+        try:
+            found = provider.lookup("show", tmdb, timeout=10, max_retries=1)
+        except Exception:
+            found = provider.peek_show(tmdb)
     except Exception:
         return None
-    return found.data if isinstance(found.data, Mapping) else None
+    return found.data if found is not None and isinstance(found.data, Mapping) else None
 
 
 def _imdb_only_show_rows(cfg: Mapping[str, Any], store: TrackerStore, tmdb: str) -> list[tuple[str, str, Any]]:
@@ -1664,13 +1668,16 @@ def tracker_show_progress(request: Request, provider_instance: str | None = Quer
         related = store.related(show=True, tmdb=tmdb.strip()) + _imdb_only_show_rows(cfg, store, tmdb.strip())
     except TrackerUnreadable:
         return _unreadable()
-    limit = _aired_through(detail)
-    counts = {season: aired for season, count, _ in _season_counts(detail) if (aired := _aired_count(season, count, limit))}
     watched = {
         (int(data["season"]), int(data["episode"]))
         for name, _, data in related
         if name == "history" and _int(data.get("season")) and _int(data.get("episode"))
     }
+    sizes = {season: count for season, count, _ in _season_counts(detail)}
+    limit = _aired_through(detail)
+    if limit is not None:
+        limit = max([limit, *(pair for pair in watched if pair[1] <= sizes.get(pair[0], 0))])
+    counts = {season: aired for season, count in sizes.items() if (aired := _aired_count(season, count, limit))}
     seen = {pair for pair in watched if pair[1] <= counts.get(pair[0], 0)}
     upcoming = _map(detail.get("next_episode_to_air"))
     if "" < str(upcoming.get("air_date") or "")[:10] <= date.today().isoformat():

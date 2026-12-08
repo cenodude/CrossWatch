@@ -107,7 +107,7 @@ def _aired_detail(last, upcoming):
     ({"season_number": 2, "episode_number": 3}, {"season_number": 2, "episode_number": 4, "air_date": "2099-01-01"}, 12, [(1, 9), (2, 3)]),
     ({"season_number": 2, "episode_number": 3}, {"season_number": 2, "episode_number": 4, "air_date": "2020-01-01"}, 13, [(1, 9), (2, 4)]),
     ({"season_number": 2, "episode_number": 10}, None, 19, [(1, 9), (2, 10)]),
-    (None, None, 0, []),
+    (None, None, 10, [(1, 9), (2, 1)]),
 ])
 def test_show_progress_counts_only_aired_episodes(client, monkeypatch, last, upcoming, total, seasons):
     monkeypatch.setattr(trackerAPI, "_show_detail", lambda *_: _aired_detail(last, upcoming))
@@ -115,6 +115,31 @@ def test_show_progress_counts_only_aired_episodes(client, monkeypatch, last, upc
     assert data["total"] == total
     assert [(row["season"], row["episodes"]) for row in data["seasons"]] == seasons
     assert data["watched"] == (3 if total else 0)
+
+
+def test_show_progress_counts_watched_episodes_past_stale_last_aired(client, base, monkeypatch):
+    rows = {"tmdb:95396#s01e01": _ep(1, 1, 0.1), "tmdb:95396#s01e02": _ep(1, 2, 0.05)}
+    rows.update({f"tmdb:95396#s02e0{n}": _ep(2, n, 1) for n in range(1, 6)})
+    rows["tmdb:95396#s09e01"] = _ep(9, 1, 1)
+    TrackerStore(base).write_state("history", rows)
+    monkeypatch.setattr(trackerAPI, "_show_detail", lambda *_: _aired_detail({"season_number": 2, "episode_number": 1}, None))
+    data = client.get("/api/tracker/show-progress", params={"tmdb": "95396"}).json()
+    assert [(row["season"], row["episodes"]) for row in data["seasons"]] == [(1, 9), (2, 5)]
+    assert data["watched"] == 7
+
+
+@pytest.mark.parametrize(("cached", "available"), [(True, True), (False, False)])
+def test_show_progress_uses_the_cached_show_when_tmdb_fails(client, monkeypatch, cached, available):
+    class DownTmdb(FakeTmdb):
+        def lookup(self, kind, tmdb, **_):
+            raise ConnectionError("down")
+
+        def peek_show(self, tmdb):
+            return FakeTmdb.lookup(self, "show", tmdb) if cached else None
+
+    monkeypatch.setattr(trackerAPI, "_tmdb_provider", lambda: DownTmdb())
+    data = client.get("/api/tracker/show-progress", params={"tmdb": "95396"}).json()
+    assert data["available"] is available
 
 
 @pytest.mark.parametrize(("air_date", "nxt", "next_air"), [

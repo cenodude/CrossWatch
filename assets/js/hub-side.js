@@ -417,7 +417,7 @@
     return cards ? `<div class="trk-episode-previews">${cards}</div>` : "";
   }
 
-  function airedThrough(detail) {
+  function airedThrough(detail, watched = []) {
     if (!detail || !("last_episode_to_air" in detail)) return null;
     const now = new Date();
     const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -426,8 +426,11 @@
     const found = [detail.last_episode_to_air, day && day <= today ? upcoming : null]
       .filter((row) => row && row.season_number != null && row.episode_number != null)
       .map((row) => [Number(row.season_number), Number(row.episode_number)]);
-    const regular = found.filter(([season]) => season > 0).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    return regular.length ? regular[regular.length - 1] : found.length ? null : [0, 0];
+    const regular = found.filter(([season]) => season > 0);
+    if (found.length && !regular.length) return null;
+    const seen = watched.map((row) => [Number(row.season), Number(row.episode)]).filter(([season, episode]) => season > 0 && episode > 0);
+    const all = [...regular, ...seen].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    return all.length ? all[all.length - 1] : [0, 0];
   }
 
   function airedCount(season, count, limit) {
@@ -437,7 +440,8 @@
 
   function seasons(now, data) {
     if (isMovie(now.item)) return "";
-    const limit = airedThrough(now.meta?.detail);
+    const full = new Map(seasonRows(now).map((row) => [Number(row.season), Number(row.episode_count)]));
+    const limit = airedThrough(now.meta?.detail, watchedEpisodes(data).filter((row) => Number(row.episode) <= (full.get(Number(row.season)) || 0)));
     const list = seasonRows(now)
       .map((row) => ({ ...row, episode_count: airedCount(Number(row.season), Number(row.episode_count), limit) }))
       .filter((row) => row.episode_count > 0)
