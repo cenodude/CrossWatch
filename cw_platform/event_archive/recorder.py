@@ -18,7 +18,7 @@ from cw_platform.reason_labels import reason_hint, reason_message
 from cw_platform.history_events import history_sync_key
 
 from .db import get_conn
-from .run_scope import pair_id_from_scope, record_run_pairs, scope_key as _scope_key
+from .run_scope import pair_id_from_scope, record_pair_last_runs, record_run_pairs, scope_key as _scope_key
 
 _LOG = logging.getLogger("crosswatch.event_archive")
 DETAIL_TITLE_BUDGET = 3800
@@ -212,6 +212,7 @@ class RunRecorder:
         self._config_pair_id = ""
         self._config_scope = ""
         self._ran: list[tuple[str, str, str]] = []
+        self._pair_runs: dict[str, dict[str, int]] = {}
         self._feature_key: tuple[str, str, str] = ("", "", "")
         self._feature_failed = False
 
@@ -281,6 +282,10 @@ class RunRecorder:
                 "dst_instance": (self._di or "default").lower(),
                 "added": 0, "removed": 0, "updated": 0, "errors": 0,
             }
+        last = self._pair_runs.get(self._config_pair_id)
+        if last is not None:
+            for name, value in (("added", added), ("removed", removed), ("updated", updated), ("errors", errors)):
+                last[name] += int(value)
         entry["added"] += int(added)
         entry["removed"] += int(removed)
         entry["updated"] += int(updated)
@@ -327,7 +332,14 @@ class RunRecorder:
             self._config_pair_id = str(f.get("pair_id") or "")
             self._config_scope = _scope_key(_norm_prov(f.get("src")), normalize_instance_id(f.get("src_instance")),
                                             _norm_prov(f.get("dst")), normalize_instance_id(f.get("dst_instance")))
+            if self._config_pair_id:
+                self._pair_runs.setdefault(self._config_pair_id, {"added": 0, "removed": 0, "updated": 0, "errors": 0})
             return
+
+        if event in ("feature:error", "pair:skip"):
+            failed_pair = str(f.get("pair_id") or self._config_pair_id) if event == "pair:skip" else self._config_pair_id
+            if failed_pair in self._pair_runs:
+                self._pair_runs[failed_pair]["errors"] += 1
 
         if event == "run:feature":
             self._feature_key = (self._config_pair_id, self._config_scope, str(f.get("feature") or ""))
@@ -350,6 +362,11 @@ class RunRecorder:
             if self._pair_stats:
                 record_run_pairs(self._run_id, list(self._pair_stats.values()), conn=self._conn)
                 self._pair_stats = {}
+            if self._pair_runs:
+                if f.get("cancelled") and self._config_pair_id in self._pair_runs:
+                    self._pair_runs[self._config_pair_id]["cancelled"] = 1
+                record_pair_last_runs(self._run_id, self._pair_runs, conn=self._conn)
+                self._pair_runs = {}
             record_run_finished(
                 self._run_id,
                 status="cancelled" if f.get("cancelled") else "done",

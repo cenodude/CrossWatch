@@ -1254,7 +1254,17 @@
       "saveFailedLong": "无法保存配对顺序。已还原你先前的顺序。请再试一次。",
       "cancelled": "重新排序已取消。",
       "source": "来源",
-      "target": "目标"
+      "target": "目标",
+      "lastRun": "上次运行",
+      "neverRun": "从未运行",
+      "lastRunToday": "今天 {{time}}",
+      "lastRunYesterday": "昨天 {{time}}",
+      "runAdded": "+{{n}} 已添加",
+      "runRemoved": "−{{n}} 已移除",
+      "runUpdated": "{{n}} 已更新",
+      "runFailed": "失败 · 查看日志",
+      "runCancelled": "已取消",
+      "runNoChanges": "无更改"
     },
     "auth": {
       "usage": {

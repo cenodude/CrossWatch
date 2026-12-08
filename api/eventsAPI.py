@@ -974,7 +974,8 @@ def events_titles(
     if dom not in _TITLE_DOMAINS:
         return _ok({"ok": False, "error": "bad_domain"}, status_code=400)
     cfg = load_config() or {}
-    profile = _effective_profile_from_request(request, user_profile) if user_profile.strip() else ""
+    requested = user_profile.strip()
+    profile = _effective_profile_from_request(request, requested) if requested and requested.lower() != "all" else ""
     profile_filter = _profile_filter(cfg, profile) if profile else {}
     if profile and not profile_filter:
         return _ok({"ok": True, "items": [], "total": 0, "attention_total": 0, "limit": limit, "offset": offset, "preparing": False})

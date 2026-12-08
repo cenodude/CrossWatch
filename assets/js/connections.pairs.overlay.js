@@ -9,6 +9,7 @@
   let _reorderBusy = false;
   const _resettingPairs = new Set();
   const _pairMenuHosts = new WeakSet();
+  const _lastRuns = { pairs: {}, at: 0, busy: false };
 
   const key = (s) => String(s || "").trim().toUpperCase();
   const brandKey = (k) => key(k).toLowerCase().replace(/[^a-z0-9]/g, "") || "x";
@@ -375,6 +376,56 @@
     return lines.join("\n");
   }
 
+  function refreshLastRuns(force = false) {
+    if (_lastRuns.busy || (!force && Date.now() - _lastRuns.at < 60000)) return;
+    _lastRuns.busy = true;
+    fetch("/api/pairs/last-runs", { cache: "no-store", credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data || typeof data.pairs !== "object") return;
+        _lastRuns.pairs = data.pairs || {};
+        _lastRuns.loaded = true;
+      })
+      .catch(() => {})
+      .finally(() => {
+        _lastRuns.at = Date.now();
+        _lastRuns.busy = false;
+        if (_lastRuns.loaded) renderPairsOverlay();
+      });
+  }
+
+  function lastRunWhen(ts) {
+    const i18n = window.CW?.I18n || window.__cwI18n;
+    const when = new Date(Number(ts) * 1000);
+    const fmt = (options) => i18n?.date?.(when, options) || when.toLocaleString(undefined, options);
+    const zoned = window.CW?.ProfileDateTime?.dayKey;
+    const dayKey = (sec) => zoned ? zoned(sec) : new Date(sec * 1000).toDateString();
+    const now = Date.now() / 1000;
+    const day = dayKey(Number(ts));
+    const time = fmt({ timeStyle: "short" });
+    if (day === dayKey(now)) return T("connections.pairs.lastRunToday", { time });
+    if (day === dayKey(now - 86400)) return T("connections.pairs.lastRunYesterday", { time });
+    return fmt({ day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  }
+
+  function lastRunHtml(pr) {
+    if (!_lastRuns.loaded) return '<span class="pair-last-run"></span>';
+    const run = _lastRuns.pairs[String(pr.id || "")];
+    const label = `<span class="pair-last-k">${TH("connections.pairs.lastRun")}</span>`;
+    if (!run) return `<span class="pair-last-run">${label}<span class="pair-last-v"><i class="is-never" aria-hidden="true"></i>${TH("connections.pairs.neverRun")}</span></span>`;
+    const i18n = window.CW?.I18n || window.__cwI18n;
+    const n = (value) => new Intl.NumberFormat(i18n?.locale || undefined, { notation: "compact", maximumFractionDigits: 1 }).format(Number(value) || 0);
+    const status = ["failed", "cancelled"].includes(run.status) ? run.status : "ok";
+    const parts = [
+      run.added ? `<span class="is-add">${TH("connections.pairs.runAdded", { n: n(run.added) })}</span>` : "",
+      run.removed ? `<span class="is-remove">${TH("connections.pairs.runRemoved", { n: n(run.removed) })}</span>` : "",
+      run.updated ? `<span>${TH("connections.pairs.runUpdated", { n: n(run.updated) })}</span>` : "",
+    ].filter(Boolean);
+    const detail = status === "failed" ? TH("connections.pairs.runFailed") : status === "cancelled" ? TH("connections.pairs.runCancelled") : parts.length ? parts.join(" · ") : TH("connections.pairs.runNoChanges");
+    const full = i18n?.date?.(Number(run.finished_at), { dateStyle: "full", timeStyle: "short" }) || "";
+    return `<span class="pair-last-run" data-tip="${esc(full)}">${label}<span class="pair-last-v"><i class="is-${status}" aria-hidden="true"></i>${esc(lastRunWhen(run.finished_at))}</span><span class="pair-last-s">${detail}</span></span>`;
+  }
+
   function pairWhoBadge(pr) {
     const icons = (pairProfileLabel(pr) ? PERSON_ICON : "") + (pr?.match_users ? PEOPLE_ICON : "");
     return icons ? `<span class="pair-people" aria-hidden="true">${icons}</span>` : "";
@@ -416,7 +467,8 @@
       const detail = providerMeta()?.instanceLabel?.(provider, instance) || (instance === "default" ? T("editor.groups.defaultInstance") : instance);
       const named = detail !== T("editor.groups.defaultInstance");
       const tip = `${T(role === "src" ? "connections.pairs.source" : "connections.pairs.target")}: ${name}${named ? ` (${detail})` : ""}`;
-      return `<span class="pair-pill ${role}" data-tip="${esc(tip)}"><span class="pair-pill-text"><span>${esc(name)}</span>${named ? `<small class="pair-instance-name">${esc(detail)}</small>` : ""}</span><span class="prov-watermark" aria-hidden="true" style="--wm:url('${esc(logo)}')"></span></span>`;
+      const mark = logo ? `<img class="pair-logo" src="${esc(logo)}" alt="" loading="lazy" onerror="this.hidden=true">` : "";
+      return `<span class="pair-pill cw-page-pair-provider ${role}" data-tip="${esc(tip)}">${mark}<span class="pair-pill-text"><span>${esc(name)}</span>${named ? `<small class="pair-instance-name">${esc(detail)}</small>` : ""}</span></span>`;
     };
 
     const renderPairCard = (pr, displayIndex) => {
@@ -438,14 +490,14 @@
         <div class="pair-card brand-${brandKey(src)} dst-${brandKey(dst)} ${enabled ? "" : "pair-disabled"}" data-id="${pr.id || ""}" data-source="${src}" data-target="${dst}" data-mode="${modeLabel}" style="--src-solid:${srcTone.solid};--src-rgb:${srcTone.rgb};--dst-solid:${dstTone.solid};--dst-rgb:${dstTone.rgb};--accent:${srcTone.solid};--accent-rgb:${srcTone.rgb}">
           <div class="pair-row">
             <div class="pair-left">
-              <button type="button" class="ord-badge cw-page-pair-handle" data-tip="${TH("connections.pairs.dragTip")}" aria-label="${TH("connections.pairs.reorder", {n: displayIndex, source: providerLabel(src), target: providerLabel(dst)})}"><span class="pair-order">${displayIndex}</span></button>
+              <button type="button" class="ord-badge cw-page-pair-handle" data-tip="${TH("connections.pairs.dragTip")}" aria-label="${TH("connections.pairs.reorder", {n: displayIndex, source: providerLabel(src), target: providerLabel(dst)})}"><span class="pair-order">${displayIndex}</span>${people}</button>
               ${pill(src, srcInst, "src")}
               <span class="cw-page-pair-direction" role="img" tabindex="0" aria-label="${directionTip}" data-pair-who data-tip="${directionTip}"><svg viewBox="0 0 40 24" aria-hidden="true"><path d="${directionPath}"/></svg></span>
               ${pill(dst, dstInst, "dst")}
             </div>
             <div class="pair-actions">
               <div class="pair-feature-summary">
-              ${people ? `<span data-pair-who data-tip="${directionTip}">${people}</span>` : ""}
+              ${lastRunHtml(pr)}
               <div class="feat-beads cw-page-pair-features" role="group" aria-label="${TH("connections.pairs.features")}">
                 ${bead("wl", TH("connections.features.watchlist"), f.watchlist)}
                 ${bead("rt", TH("connections.features.ratings"), f.ratings)}
@@ -496,6 +548,7 @@
       _renderedPairs.set(board, html);
     }
     refreshIdentityTips(board, pairs);
+    refreshLastRuns();
     installTooltip(host);
     installPairReorder(host, board);
     installPairMenus(host);
@@ -735,6 +788,7 @@
     if (button && !button.disabled) location.hash = `interactive_sync?pair=${encodeURIComponent(button.dataset.interactivePair)}`;
   });
   window.addEventListener("cx:pairs:changed", () => { renderOrEnhance(true); });
+  window.addEventListener("sync-complete", () => refreshLastRuns(true));
 
   window.addEventListener("resize", () => {
     document.querySelectorAll("#pairs_list .pair-overflow:popover-open").forEach(menu => menu.hidePopover());

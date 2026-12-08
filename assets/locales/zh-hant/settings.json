@@ -1254,7 +1254,17 @@
       "saveFailedLong": "無法儲存配對順序。已還原你先前的順序。請再試一次。",
       "cancelled": "重新排序已取消。",
       "source": "來源",
-      "target": "目標"
+      "target": "目標",
+      "lastRun": "上次執行",
+      "neverRun": "從未執行",
+      "lastRunToday": "今天 {{time}}",
+      "lastRunYesterday": "昨天 {{time}}",
+      "runAdded": "+{{n}} 已新增",
+      "runRemoved": "−{{n}} 已移除",
+      "runUpdated": "{{n}} 已更新",
+      "runFailed": "失敗 · 查看日誌",
+      "runCancelled": "已取消",
+      "runNoChanges": "無變更"
     },
     "auth": {
       "usage": {

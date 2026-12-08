@@ -136,6 +136,19 @@ CREATE TABLE IF NOT EXISTS pair_guard_state (
 ) WITHOUT ROWID
 """
 
+_CREATE_PAIR_LAST_RUN = """
+CREATE TABLE IF NOT EXISTS pair_last_run (
+    pair_id      TEXT PRIMARY KEY,
+    run_id       TEXT NOT NULL,
+    finished_at  INTEGER NOT NULL,
+    status       TEXT NOT NULL,
+    added        INTEGER NOT NULL DEFAULT 0,
+    removed      INTEGER NOT NULL DEFAULT 0,
+    updated      INTEGER NOT NULL DEFAULT 0,
+    errors       INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID
+"""
+
 _CREATE_RUN_ISSUE_COUNTS = """
 CREATE TABLE IF NOT EXISTS run_issue_counts (
     run_id   TEXT NOT NULL,
@@ -259,7 +272,7 @@ _EXTRA_INDEXES = (
 
 def _create_tables(conn: sqlite3.Connection) -> None:
     for stmt in (_CREATE_SYNC_RUNS, _CREATE_EVENTS, _CREATE_EVENT_GROUPS, _CREATE_EVENT_IMPORTS, _CREATE_RUN_PAIRS,
-                 _CREATE_RUN_ISSUE_COUNTS, _CREATE_EVENT_TITLES, _CREATE_PAIR_GUARD_STATE):
+                 _CREATE_RUN_ISSUE_COUNTS, _CREATE_EVENT_TITLES, _CREATE_PAIR_GUARD_STATE, _CREATE_PAIR_LAST_RUN):
         conn.execute(stmt)
 
 

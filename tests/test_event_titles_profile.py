@@ -38,6 +38,12 @@ def test_titles_without_a_profile_stay_unfiltered(client: TestClient, seen: dict
     assert seen["row_filter"] is None
 
 
+def test_titles_for_all_profiles_stay_unfiltered(client: TestClient, seen: dict[str, Any]) -> None:
+    seen["destinations"] = [{"provider": "TRAKT", "instance": "default"}]
+    assert client.get("/api/events/titles?domain=sync&user_profile=all").json()["items"] == [{"id": 1, "destinations": [{"provider": "TRAKT", "instance": "default"}]}]
+    assert seen["row_filter"] is None
+
+
 def test_titles_only_list_destinations_of_the_viewed_profile(client: TestClient, seen: dict[str, Any]) -> None:
     seen["destinations"] = [{"provider": "PLEX", "instance": "home"}, {"provider": "TRAKT", "instance": "default"}]
     items = client.get("/api/events/titles?domain=sync&user_profile=family").json()["items"]

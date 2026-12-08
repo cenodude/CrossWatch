@@ -33,6 +33,11 @@ async function open(t, {theme = "original", width = 1024, height = 768, touch = 
       requests.push({path, body: route.request().postDataJSON()});
       return route.fulfill({json: {ok: true}});
     }
+    if (path === "/api/pairs/last-runs") {
+      const now = Math.floor(Date.now() / 1000);
+      return route.fulfill({json: {pairs: {"pair-0": {finished_at: now - 120, status: "ok", added: 1234, removed: 2, updated: 0, errors: 0},
+        "pair-2": {finished_at: now - 3 * 86400, status: "failed", added: 0, removed: 0, updated: 0, errors: 1}}}});
+    }
     if (path === "/api/pairs") return route.fulfill({json: savedPairs});
     if (path.startsWith("/api/")) return route.fulfill({json: {}});
     const attributes = theme === "original" ? 'class="cw-theme-original"' : `data-cw-theme="${theme}"`;
@@ -56,6 +61,13 @@ for (const theme of ["original", "flat-dark", "flat-light"]) {
     const direction = page.getByRole("img", {name: "Two-way: WETRAKR and FLOPPY", exact: true}).first();
     assert.equal(await page.getByRole("img", {name: "One-way: WETRAKR to SCROB", exact: true}).count(), 4);
     assert.equal(await page.locator(".pair-pill.mode,.pair-mobile-mode,.pair-left>.arrow").count(), 0);
+    await page.waitForFunction(() => document.querySelector(".pair-last-v"));
+    const lastRuns = page.locator(".pair-last-run");
+    assert.match(await lastRuns.nth(0).innerText(), /Last run\s*Today .+\s*\+1\.2K added · −2 removed/i);
+    assert.match(await lastRuns.nth(1).innerText(), /Never run/);
+    assert.match(await lastRuns.nth(2).innerText(), /Failed · see logs/);
+    assert.equal(await lastRuns.nth(2).locator(".is-failed").count(), 1);
+    assert.equal(await page.locator(".prov-watermark").count(), 0);
     assert.equal(await direction.locator("svg").count(), 1);
     await direction.focus();
     await page.waitForFunction(() => document.querySelector(".cx-tip.on")?.textContent === "Two-way: WETRAKR and FLOPPY");

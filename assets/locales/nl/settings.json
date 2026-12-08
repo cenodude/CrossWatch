@@ -1254,7 +1254,17 @@
       "saveFailedLong": "De paarvolgorde kon niet worden opgeslagen. Je vorige volgorde is hersteld. Probeer het opnieuw.",
       "cancelled": "Verplaatsen geannuleerd.",
       "source": "Bron",
-      "target": "Doel"
+      "target": "Doel",
+      "lastRun": "Laatste run",
+      "neverRun": "Nog nooit gedraaid",
+      "lastRunToday": "Vandaag {{time}}",
+      "lastRunYesterday": "Gisteren {{time}}",
+      "runAdded": "+{{n}} toegevoegd",
+      "runRemoved": "−{{n}} verwijderd",
+      "runUpdated": "{{n}} bijgewerkt",
+      "runFailed": "Mislukt · bekijk logs",
+      "runCancelled": "Geannuleerd",
+      "runNoChanges": "Geen wijzigingen"
     },
     "auth": {
       "usage": {

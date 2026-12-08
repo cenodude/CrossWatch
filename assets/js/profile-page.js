@@ -886,6 +886,7 @@
 
   const ACTIVITY_SPOT_LIMIT = 10;
   const ACTIVITY_TIMELINE_LIMIT = 5;
+  const ACTIVITY_FETCH_LIMIT = 30;
   const activitySpot = { payload: null, rows: [], lines: [], shown: null, fallback: false, now: null };
   const DEST_RANK = { fail: 3, pending: 2, ok: 1 };
   const DEST_STATUS = { ok: ["completed", "check"], fail: ["failed", "close"], pending: ["inProgress", "schedule"], skip: ["skipped", "remove"] };
@@ -901,21 +902,31 @@
   const isPlayingNow = (row) => row?.domain === "scrobble" && ["running", "paused"].includes(String(row?.status || "")) && !!activitySpot.now && sameMedia(row, activitySpot.now);
   const activityKey = (row) => String(row?.ident || row?.item_key || `${titleOf(row)}|${row?.season ?? ""}|${row?.episode ?? ""}`).toLowerCase();
   const shortAgo = (ts) => relTime(ts).replace(/\s*ago$/, "");
+  const activityShow = (entry) => episodeOf(entry.item) ? `show|${titleOf(entry.item).toLowerCase()}` : entry.key;
+  const activityRailRows = (rows) => {
+    const seen = new Set();
+    return rows.filter((entry) => !seen.has(entry.show) && seen.add(entry.show));
+  };
 
   function activityData(payload) {
     const titles = [...(payload?.sync || []), ...(payload?.plays || [])].filter((row) => row?.title).sort((a, b) => activityAt(b) - activityAt(a));
     const byKey = new Map();
     for (const row of titles) {
       const key = activityKey(row);
-      if (!byKey.has(key)) byKey.set(key, { key, item: row, plays: row.domain === "scrobble" });
+      if (!byKey.has(key)) {
+        const entry = { key, item: row, plays: row.domain === "scrobble" };
+        byKey.set(key, Object.assign(entry, { show: activityShow(entry) }));
+      }
     }
     activitySpot.fallback = !titles.length;
     if (titles.length) {
-      return { rows: [...byKey.values()].slice(0, ACTIVITY_SPOT_LIMIT), lines: titles.slice(0, ACTIVITY_TIMELINE_LIMIT).map((row) => ({ key: activityKey(row), row })) };
+      const rows = [...byKey.values()];
+      return { rows, rail: activityRailRows(rows).slice(0, ACTIVITY_SPOT_LIMIT), lines: titles.slice(0, ACTIVITY_TIMELINE_LIMIT).map((row) => ({ key: activityKey(row), row })) };
     }
-    const history = (overviewPayload?.widgets?.recent_history?.items || []).slice(0, ACTIVITY_SPOT_LIMIT)
-      .map((item, index) => ({ key: `history:${index}:${titleOf(item)}`, item, history: true }));
-    return { rows: history, lines: history.slice(0, ACTIVITY_TIMELINE_LIMIT).map((entry) => ({ key: entry.key, history: entry.item })) };
+    const history = (overviewPayload?.widgets?.recent_history?.items || [])
+      .map((item, index) => ({ key: `history:${index}:${titleOf(item)}`, item, history: true }))
+      .map((entry) => Object.assign(entry, { show: activityShow(entry) }));
+    return { rows: history, rail: activityRailRows(history).slice(0, ACTIVITY_SPOT_LIMIT), lines: history.slice(0, ACTIVITY_TIMELINE_LIMIT).map((entry) => ({ key: entry.key, history: entry.item })) };
   }
 
   const activityChange = (row) => {
@@ -990,50 +1001,61 @@
 
   const activityRail = (rows, fresh, lines) => `<div class="cw-hub-spot-rail">${rows.map((entry) => {
     const icon = entry.history ? "history" : entry.plays ? "play_arrow" : "sync";
-    const live = lines.some((line) => line.key === entry.key && line.row && isPlayingNow(line.row));
+    const live = lines.some((line) => line.row && isPlayingNow(line.row) && activitySpot.rows.find((row) => row.key === line.key)?.show === entry.show);
     const title = titleOf(entry.item);
-    return `<button class="cw-hub-spot-pick${live ? " is-live" : ""}${fresh.has(entry.key) ? " is-new" : ""}" type="button" data-activity-key="${esc(entry.key)}" data-profile-poster-key="${esc(storePosterItem(entry.item))}" title="${esc(title)}" aria-label="${esc(T("profile.hero.showDetails", { title }))}"><img src="${esc(poster(entry.item, "w342"))}" alt="" loading="lazy" draggable="false" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'"><span class="cw-hub-act-pick-icon material-symbols-rounded" aria-hidden="true">${icon}</span></button>`;
+    return `<button class="cw-hub-spot-pick${live ? " is-live" : ""}${fresh.has(entry.show) ? " is-new" : ""}" type="button" data-activity-key="${esc(entry.key)}" data-activity-show="${esc(entry.show)}" data-profile-poster-key="${esc(storePosterItem(entry.item))}" title="${esc(title)}" aria-label="${esc(T("profile.hero.showDetails", { title }))}"><img src="${esc(poster(entry.item, "w342"))}" alt="" loading="lazy" draggable="false" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'"><span class="cw-hub-act-pick-icon material-symbols-rounded" aria-hidden="true">${icon}</span></button>`;
   }).join("")}</div>`;
 
   function paintActivity() {
     const host = $("#profile-activity");
     const payload = activitySpot.payload;
     if (!host || !payload) return;
-    const { rows, lines } = activityData(payload);
+    const { rows, rail, lines } = activityData(payload);
     const footer = schedulerActivityHtml(payload.scheduler) || "";
     const linesHtml = lines.map(activityLineHtml).join("");
-    const sig = JSON.stringify([rows.map((entry) => entry.key), linesHtml, footer]);
+    const sig = JSON.stringify([rail.map((entry) => entry.key), linesHtml, footer]);
     if (host.dataset.activitySig === sig) return;
     host.dataset.activitySig = sig;
     activitySpot.rows = rows;
     activitySpot.lines = lines;
-    if (!rows.length) {
+    if (!rail.length) {
       activitySpot.shown = new Set();
       host.innerHTML = empty(T("profile.activity.nothingYet"), "history", true) + footer;
       return;
     }
-    const fresh = new Set(activitySpot.shown ? rows.map((entry) => entry.key).filter((key) => !activitySpot.shown.has(key)) : []);
-    activitySpot.shown = new Set(rows.map((entry) => entry.key));
-    const lit = host.querySelector(".is-lit")?.dataset.activityKey || "";
+    const fresh = new Set(activitySpot.shown ? rail.map((entry) => entry.show).filter((show) => !activitySpot.shown.has(show)) : []);
+    activitySpot.shown = new Set(rail.map((entry) => entry.show));
+    const litNode = host.querySelector(".is-lit");
+    const lit = litNode ? [litNode.dataset.activityKey, !!litNode.dataset.activityShow] : null;
     const focused = host.contains(document.activeElement) ? document.activeElement.closest("[data-activity-key]") : null;
     const focusLine = focused?.dataset.activityLine;
     const focusKey = focused?.dataset.activityKey;
-    host.innerHTML = `${activityArt(rows[0])}<div class="cw-hub-act"><ol class="cw-hub-act-list">${linesHtml}</ol>${activityRail(rows, fresh, lines)}</div>${footer}`;
-    if (lit) focusActivity(lit);
+    host.innerHTML = `${activityArt(rows[0])}<div class="cw-hub-act"><ol class="cw-hub-act-list">${linesHtml}</ol>${activityRail(rail, fresh, lines)}</div>${footer}`;
+    if (lit) focusActivity(...lit);
     if (!focused) return;
     const target = [...host.querySelectorAll("[data-activity-key]")].find((node) => focusLine != null ? node.dataset.activityLine === focusLine : node.dataset.activityKey === focusKey && node.dataset.activityLine == null);
     target?.focus({ preventScroll: true });
   }
 
-  const activityArt = (entry) => spotArt(entry.item).replace('class="cw-hub-spot-art"', `class="cw-hub-spot-art" data-activity-art="${esc(entry.key)}"`);
+  const activityArt = (entry) => spotArt(entry.item).replace('class="cw-hub-spot-art"', `class="cw-hub-spot-art cw-hub-act-art" data-activity-art="${esc(entry.key)}"`);
 
-  function focusActivity(key) {
+  function focusActivity(key, wholeShow = false) {
     const host = $("#profile-activity");
     if (!host || !activitySpot.rows.length) return;
     const entry = activitySpot.rows.find((row) => row.key === key) || activitySpot.rows[0];
-    host.querySelectorAll("[data-activity-key]").forEach((node) => node.classList.toggle("is-lit", !!key && node.dataset.activityKey === key));
-    const art = host.querySelector(".cw-hub-spot-art");
-    if (art && art.dataset.activityArt !== entry.key) art.outerHTML = activityArt(entry);
+    const showOf = (nodeKey) => activitySpot.rows.find((row) => row.key === nodeKey)?.show;
+    host.querySelectorAll("[data-activity-key]").forEach((node) => {
+      const match = node.dataset.activityKey === key || ((wholeShow || !!node.dataset.activityShow) && showOf(node.dataset.activityKey) === entry.show);
+      node.classList.toggle("is-lit", !!key && match);
+    });
+    const art = host.querySelector(".cw-hub-act-art:not(.is-leaving)");
+    if (!art || art.dataset.activityArt === entry.key) return;
+    host.querySelector(".cw-hub-act-art").insertAdjacentHTML("beforebegin", activityArt(entry));
+    host.querySelectorAll(".cw-hub-act-art:not(.is-leaving)").forEach((node, index) => {
+      if (!index) return;
+      node.classList.add("is-leaving");
+      setTimeout(() => node.remove(), 600);
+    });
   }
 
   function openActivityLine(index) {
@@ -1068,7 +1090,7 @@
     }
     const userProfile = String(window.CW?.OverviewProfile?.id || "").trim();
     const titles = (domain) => {
-      const params = new URLSearchParams({ domain, limit: String(ACTIVITY_SPOT_LIMIT) });
+      const params = new URLSearchParams({ domain, limit: String(ACTIVITY_FETCH_LIMIT) });
       if (userProfile) params.set("user_profile", userProfile);
       return api(`/api/events/titles?${params.toString()}`);
     };
@@ -1141,11 +1163,11 @@
     });
     activityHost?.addEventListener("pointerover", (event) => {
       const node = event.target.closest?.("[data-activity-key]");
-      if (node) focusActivity(node.dataset.activityKey);
+      if (node) focusActivity(node.dataset.activityKey, !!node.dataset.activityShow);
     });
     activityHost?.addEventListener("focusin", (event) => {
       const node = event.target.closest?.("[data-activity-key]");
-      if (node) focusActivity(node.dataset.activityKey);
+      if (node) focusActivity(node.dataset.activityKey, !!node.dataset.activityShow);
     });
     activityHost?.addEventListener("pointerleave", () => focusActivity(""));
     activityHost?.addEventListener("focusout", (event) => {

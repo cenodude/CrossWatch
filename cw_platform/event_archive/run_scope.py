@@ -80,6 +80,50 @@ def record_run_pairs(
         return 0
 
 
+def record_pair_last_runs(
+    run_id: str,
+    pairs: Mapping[str, Mapping[str, Any]],
+    *,
+    finished_at: int | None = None,
+    conn: sqlite3.Connection | None = None,
+) -> int:
+    when = int(finished_at or time.time())
+    prepared = [
+        (str(pid), str(run_id), when, "failed" if int(row.get("errors") or 0) else "cancelled" if row.get("cancelled") else "ok",
+         int(row.get("added") or 0), int(row.get("removed") or 0), int(row.get("updated") or 0), int(row.get("errors") or 0))
+        for pid, row in (pairs or {}).items() if pid
+    ]
+    if not prepared:
+        return 0
+    c = conn or get_conn()
+    if c is None:
+        return 0
+    try:
+        with c:
+            c.executemany("INSERT OR REPLACE INTO pair_last_run (pair_id, run_id, finished_at, status, added, removed, updated, errors) "
+                          "VALUES (?,?,?,?,?,?,?,?)", prepared)
+        return len(prepared)
+    except Exception as exc:
+        _LOG.warning("pair last run write failed: %s", exc)
+        return 0
+
+
+def pair_last_runs(pair_ids: Iterable[str], conn: sqlite3.Connection | None = None) -> dict[str, dict[str, Any]]:
+    ids = [str(pid) for pid in pair_ids if pid]
+    if not ids:
+        return {}
+    c = conn or get_conn()
+    if c is None:
+        return {}
+    try:
+        rows = c.execute(
+            f"SELECT pair_id, finished_at, status, added, removed, updated, errors FROM pair_last_run "
+            f"WHERE pair_id IN ({','.join('?' for _ in ids)})", ids).fetchall()
+    except Exception:
+        return {}
+    return {str(row["pair_id"]): {k: row[k] for k in ("finished_at", "status", "added", "removed", "updated", "errors")} for row in rows}
+
+
 def _detail_counts(raw: Any) -> tuple[int, int, int, int]:
     if isinstance(raw, Mapping):
         data: Mapping[str, Any] = raw

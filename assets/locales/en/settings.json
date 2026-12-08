@@ -1254,7 +1254,17 @@
       "saveFailedLong": "Couldn't save the pair order. Your previous order is restored. Please try again.",
       "cancelled": "Reordering cancelled.",
       "source": "Source",
-      "target": "Target"
+      "target": "Target",
+      "lastRun": "Last run",
+      "neverRun": "Never run",
+      "lastRunToday": "Today {{time}}",
+      "lastRunYesterday": "Yesterday {{time}}",
+      "runAdded": "+{{n}} added",
+      "runRemoved": "−{{n}} removed",
+      "runUpdated": "{{n}} updated",
+      "runFailed": "Failed · see logs",
+      "runCancelled": "Cancelled",
+      "runNoChanges": "No changes"
     },
     "auth": {
       "usage": {
