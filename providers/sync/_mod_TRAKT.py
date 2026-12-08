@@ -221,7 +221,7 @@ def get_manifest() -> Mapping[str, Any]:
                 "remove": True,
                 "completion_policy": {
                     "progress_write": {"mode": "none"},
-                    "stop_scrobble": {"marks_watched_percent": 80, "comparison": "above"},
+                    "stop_scrobble": {"marks_watched_percent": 80, "comparison": "gte", "recommended_percent": 90},
                 },
             },
             "collection": {
@@ -812,7 +812,7 @@ class _TraktOPS:
                 "remove": True,
                 "completion_policy": {
                     "progress_write": {"mode": "none"},
-                    "stop_scrobble": {"marks_watched_percent": 80, "comparison": "above"},
+                    "stop_scrobble": {"marks_watched_percent": 80, "comparison": "gte", "recommended_percent": 90},
                 },
             },
             "collection": {

@@ -24,7 +24,7 @@ except Exception:
     BASE_LOG = None
 
 from providers.scrobble._auto_remove_watchlist import remove_across_providers_by_ids as _rm_across
-from providers.scrobble._watched_gate import resolve_stop_action
+from providers.scrobble._watched_gate import resolve_stop_action, scrobble_watch_policy
 from providers.scrobble.routes import progress_step
 try:
     from providers.scrobble.scrobble import ScrobbleSink, ScrobbleEvent, mask_account as _mask_account  # type: ignore
@@ -686,7 +686,7 @@ class MDBListSink(ScrobbleSink):
 
         thr = _stop_pause_threshold(cfg)
         last_sess = p_sess
-        watched_at = _watched_at(cfg)
+        watched_at = max(scrobble_watch_policy("mdblist")["minimum"], _watched_at(cfg))
         suppress_at = float(_watch_suppress_start_at(cfg))
 
         if action == "start" and p_send >= suppress_at:
@@ -702,7 +702,7 @@ class MDBListSink(ScrobbleSink):
                 action = "pause"
                 p_send = last_sess
             else:
-                action = resolve_stop_action(p_send, watched_at)
+                action = resolve_stop_action(p_send, watched_at, scrobble_watch_policy("mdblist")["provider_min"])
                 if action == "pause":
                     _log(f"Hold STOP→PAUSE below watched_at ({p_send:.0f}% < {watched_at:.0f}%)", "DEBUG")
 

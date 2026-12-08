@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import math
 import threading
 import time
 from collections import OrderedDict
@@ -17,7 +18,7 @@ from cw_platform.event_archive import record_watch
 from cw_platform.provider_instances import normalize_instance_id
 from providers.auth import _auth_WETRAKR as auth
 from providers.scrobble._auto_remove_watchlist import remove_across_providers_by_ids
-from providers.scrobble._watched_gate import resolve_stop_action
+from providers.scrobble._watched_gate import resolve_stop_action, scrobble_watch_policy
 from providers.scrobble.scrobble import ScrobbleEvent, mask_account
 from providers.sync._mod_WETRAKR import WETRAKRModule
 from providers.sync.wetrakr._common import WeTrakrSyncError, account_key, body_of, identity_tokens, int_value, request, resolve_child, write_lock
@@ -60,6 +61,10 @@ def _setting(cfg: Mapping[str, Any], key: str, default: float, *, watch: bool = 
     value = (sc.get("watch" if watch else "trakt") or {}).get(key, default)
     parsed = number(value)
     return parsed if parsed is not None else default
+
+
+def _min_progress(cfg: Mapping[str, Any]) -> int:
+    return math.ceil(max(scrobble_watch_policy("wetrakr")["minimum"], min(100.0, _setting(cfg, "watched_at", 90))))
 
 
 def _item(event: ScrobbleEvent) -> dict[str, Any]:
@@ -153,7 +158,7 @@ class WeTrakrSink:
                 return {"ok": True, "skipped": True, "reason": "session_completed"}
             action = event.action
             if action == "stop":
-                action = resolve_stop_action(progress, max(80, _setting(config, "watched_at", 90)))
+                action = resolve_stop_action(progress, _min_progress(config))
                 previous = state.get("progress")
                 if (not event.raw.get("_cw_preserve_stop") and not event.raw.get("_cw_seek")
                         and progress >= 98 and previous is not None and previous < _setting(config, "stop_pause_threshold", 85)
@@ -183,7 +188,8 @@ class WeTrakrSink:
                 description = ",".join(f"{source}:{value}" for source, value in ids.items())
                 _log(f"intent path={path} ids={description} p={body['progress']}", "DEBUG")
                 posted = True
-                http_response = request(adapter, "POST", path, json=body)
+                params = {"min_progress": _min_progress(config)} if action in ("start", "stop") else None
+                http_response = request(adapter, "POST", path, json=body, params=params)
                 response = body_of(http_response)
                 returned_action = response.get("action", action) if isinstance(response, Mapping) else action
                 _log(f"send path={path} status={http_response.status_code} action={returned_action}", "DEBUG")

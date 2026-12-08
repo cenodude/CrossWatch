@@ -22,7 +22,7 @@ from cw_platform.provider_instances import normalize_instance_id
 from providers.auth import _auth_MOVIEPARADISE as auth
 from providers.scrobble._auto_remove_watchlist import remove_across_providers_by_ids
 from providers.scrobble._play_window import account_lock, note_play, recent_play
-from providers.scrobble._watched_gate import resolve_stop_action
+from providers.scrobble._watched_gate import resolve_stop_action, scrobble_watch_policy
 from providers.scrobble.routes import REWATCH_WINDOW_HOURS, progress_step
 from providers.scrobble.scrobble import ScrobbleEvent, mask_account
 from services.activity import record_scrobble_event
@@ -38,7 +38,6 @@ PROCESSED_RETRIES = 2
 PROCESSED_WAIT_S = 2.0
 MAX_DURATION_MS = 86_400_000
 PLAY_TAIL_PROGRESS = 80
-MP_WATCHED_MIN = 90
 RETRYABLE_CODES = {"rate_limited", "busy", "in_progress", "unavailable"}
 
 
@@ -239,14 +238,15 @@ class MovieParadiseSink:
                 return {"ok": True, "skipped": True, "reason": "session_completed"}
             requested = event.action
             if requested == "stop":
-                requested = resolve_stop_action(progress, max(80, _setting(config, "watched_at", 90)))
+                policy = scrobble_watch_policy(self.name)
+                requested = resolve_stop_action(progress, max(policy["minimum"], _setting(config, "watched_at", 90)))
                 previous_progress = state.get("progress")
                 if (not event.raw.get("_cw_preserve_stop") and not event.raw.get("_cw_seek")
                         and progress >= 98 and previous_progress is not None
                         and previous_progress < _setting(config, "stop_pause_threshold", 85) and progress - previous_progress >= 30):
                     requested = "pause"
                     progress = previous_progress
-                if requested == "pause" and progress < MP_WATCHED_MIN:
+                if requested == "pause" and progress < (policy["provider_min"] or 0):
                     requested = "end"
                 if requested == "end" and state.get("action") == "stop":
                     return {"ok": True, "skipped": True, "reason": "already_stopped"}

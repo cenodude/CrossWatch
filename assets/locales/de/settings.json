@@ -2574,6 +2574,13 @@
       "watched": "Gesehen-Schwelle (%)",
       "global": "Global",
       "watchedHint": "Fortschritt in Prozent, ab dem ein Element für diese Route als gesehen gilt.",
+      "watchPolicy": {
+        "fixed": "{{provider}} zählt ab {{min}}% als gesehen, daher kann diese Route nicht niedriger sein.",
+        "follows": "{{provider}} übernimmt diese Schwelle.",
+        "followsFrom": "{{provider}} übernimmt diese Schwelle ab {{min}}%.",
+        "recommended": "Empfohlen: {{percent}}%.",
+        "below": "{{value}}% liegt darunter, daher wird {{min}}% verwendet."
+      },
       "finalStop": "Vertrauen bei Endstopp (%)",
       "finalStopHint": "Ab diesem Fortschritt wird einem letzten Stopp-Ereignis für diese Route vertraut.",
       "progressStep": "Fortschrittsschritt (%)",

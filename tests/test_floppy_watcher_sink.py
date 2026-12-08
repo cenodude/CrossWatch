@@ -288,6 +288,20 @@ def test_completion_honours_the_configured_watched_threshold() -> None:
     # no duration -> fall back to the reported percentage
     assert s._completed(1, None, 85.0, 80.0) is True
     assert s._completed(1, None, 85.0, 90.0) is False
+    assert s._completed(None, None, 95.0, 90.0) is True
+    assert s._completed(None, None, 85.0, 90.0) is False
+
+
+def test_percent_only_events_send_progress_percent_and_completed() -> None:
+    from providers.scrobble.floppy import sink as s
+    from providers.scrobble.scrobble import ScrobbleEvent
+
+    ev = ScrobbleEvent(action="stop", media_type="movie", ids={"tmdb": "550"}, title="Fight Club", year=1999, season=None,
+                       number=None, progress=95, account="viewer", server_uuid="srv", session_key="sess", raw={})
+    stop = s._payload(ev, 90.0)
+    assert stop["progress_percent"] == 95 and stop["completed"] is True and "position_seconds" not in stop
+    pause = s._payload(ScrobbleEvent(**{**ev.__dict__, "action": "pause", "progress": 40}), 90.0)
+    assert pause["progress_percent"] == 40 and "completed" not in pause
 
 
 def test_watched_threshold_reads_provider_then_trakt_then_default() -> None:

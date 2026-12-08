@@ -341,7 +341,7 @@ def get_manifest() -> Mapping[str, Any]:
                 "remove": True,
                 "completion_policy": {
                     "progress_write": {"mode": "none"},
-                    "stop_scrobble": {"marks_watched_percent": 80, "comparison": "gte"},
+                    "stop_scrobble": {"marks_watched_percent": 80, "comparison": "gte", "follows_threshold_from": 50, "recommended_percent": 90},
                 },
             },
             "playlists": dict(_PLAYLIST_CAPABILITIES),
@@ -913,7 +913,7 @@ class _SIMKLOPS:
                 "remove": True,
                 "completion_policy": {
                     "progress_write": {"mode": "none"},
-                    "stop_scrobble": {"marks_watched_percent": 80, "comparison": "gte"},
+                    "stop_scrobble": {"marks_watched_percent": 80, "comparison": "gte", "follows_threshold_from": 50, "recommended_percent": 90},
                 },
             },
             "playlists": dict(_PLAYLIST_CAPABILITIES),

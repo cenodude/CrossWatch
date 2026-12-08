@@ -228,17 +228,31 @@ def test_wetrakr_group_waits_for_confirmed_stop(config_base, setup, live, monkey
     assert len(writes) == 1 and writes[0][0] == "/scrobble/stop" and writes[0][1]["progress"] == 100
 
 
-@pytest.mark.parametrize("provider", ["wetrakr", "movieparadise", "simkl"])
+@pytest.mark.parametrize("provider", ["movieparadise"])
 def test_group_respects_provider_minimum_completion(config_base, setup, provider):
     cfg = target(config_base, setup, provider)
     cfg["scrobble"]["trakt"]["watched_at"] = 50
     cfg["scrobble"]["watch"]["route_options"] = {"watch": {"simkl_rewatches": True}}
     calls = []
     send = lambda ev: calls.append(ev) or {"ok": True}
-    assert send_grouped(event(progress=79), cfg, send)["reason"] == "episode_group_completion_only"
+    assert send_grouped(event(progress=89), cfg, send)["reason"] == "episode_group_completion_only"
     send_grouped(event(3), cfg, send)
     assert not calls
-    assert send_grouped(event(progress=80), cfg, send)["ok"]
+    assert send_grouped(event(progress=90), cfg, send)["ok"]
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("provider", ["simkl", "wetrakr"])
+def test_group_follows_min_progress_floor(config_base, setup, provider):
+    cfg = target(config_base, setup, provider)
+    cfg["scrobble"]["trakt"]["watched_at"] = 40
+    cfg["scrobble"]["watch"]["route_options"] = {"watch": {"simkl_rewatches": True}}
+    calls = []
+    send = lambda ev: calls.append(ev) or {"ok": True}
+    assert send_grouped(event(progress=49), cfg, send)["reason"] == "episode_group_completion_only"
+    send_grouped(event(3), cfg, send)
+    assert not calls
+    assert send_grouped(event(progress=50), cfg, send)["ok"]
     assert len(calls) == 1
 
 

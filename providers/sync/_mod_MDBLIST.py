@@ -303,7 +303,7 @@ def get_manifest() -> Mapping[str, Any]:
                 "remove": True,
                 "completion_policy": {
                     "progress_write": {"mode": "none"},
-                    "stop_scrobble": {"marks_watched_percent": 80, "comparison": "gte"},
+                    "stop_scrobble": {"marks_watched_percent": 80, "comparison": "gte", "recommended_percent": 80},
                 },
             },
             "collection": {
@@ -955,7 +955,7 @@ class _MDBLISTOPS:
                 "remove": True,
                 "completion_policy": {
                     "progress_write": {"mode": "none"},
-                    "stop_scrobble": {"marks_watched_percent": 80, "comparison": "gte"},
+                    "stop_scrobble": {"marks_watched_percent": 80, "comparison": "gte", "recommended_percent": 80},
                 },
             },
             "collection": {

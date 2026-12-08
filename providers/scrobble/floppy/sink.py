@@ -126,10 +126,10 @@ def _position_ms(raw: Any, progress: float, duration_ms: int | None) -> int | No
     return max(0, min(value, duration_ms)) if duration_ms else max(0, value)
 
 
-def _completed(position_ms: int | None, duration_ms: int | None, progress: float, watched_at: float = DEFAULT_WATCHED_AT) -> bool | None:
-    if position_ms is None:
-        return None
+def _completed(position_ms: int | None, duration_ms: int | None, progress: float, watched_at: float = DEFAULT_WATCHED_AT) -> bool:
     threshold = max(0.0, min(100.0, float(watched_at)))
+    if position_ms is None:
+        return progress >= threshold
     if duration_ms and duration_ms > 0:
         position = max(0.0, position_ms / 1000.0)
         duration = max(1.0, duration_ms / 1000.0)
@@ -191,12 +191,13 @@ def _payload(ev: ScrobbleEvent, watched_at: float = DEFAULT_WATCHED_AT) -> dict[
         body["duration_seconds"] = max(1, round(duration / 1000.0))
     if position is not None:
         body["position_seconds"] = max(0, round(position / 1000.0))
+    else:
+        body["progress_percent"] = round(progress, 2)
     if body["action"] == "stop":
         complete = _completed(position, duration, progress, watched_at)
         if (ev.raw or {}).get("_cw_episode_group") and progress >= watched_at:
             complete = True
-        if complete is not None:
-            body["completed"] = complete
+        body["completed"] = complete
         body["played_at"] = utc_now_iso()
     return {k: v for k, v in body.items() if v not in (None, "", {}, [])}
 

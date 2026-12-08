@@ -2574,6 +2574,13 @@
       "watched": "Watched threshold (%)",
       "global": "Global",
       "watchedHint": "Progress percentage that counts an item as watched for this route.",
+      "watchPolicy": {
+        "fixed": "{{provider}} counts {{min}}% and up as watched, so this route cannot go lower.",
+        "follows": "{{provider}} uses this threshold as sent.",
+        "followsFrom": "{{provider}} uses this threshold from {{min}}%.",
+        "recommended": "Recommended: {{percent}}%.",
+        "below": "{{value}}% is below that, so {{min}}% is used."
+      },
       "finalStop": "Final-stop trust (%)",
       "finalStopHint": "At or above this progress, a final stop event is trusted for this route.",
       "progressStep": "Progress step (%)",
