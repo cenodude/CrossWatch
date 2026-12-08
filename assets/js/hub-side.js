@@ -716,6 +716,21 @@
     show(state.tab);
   }
 
+  const OVERLAYS = 'dialog[open], :popover-open, #cw-media-modal:not([hidden]), [aria-haspopup][aria-expanded="true"], [data-timeline-filters-toggle][aria-expanded="true"], [data-playback-filters-toggle][aria-expanded="true"]';
+
+  function onEscape(event) {
+    if (event.key !== "Escape" || event.defaultPrevented || event.repeat) return;
+    if (event.target?.closest?.("input, textarea, select, [contenteditable]")) return;
+    if (document.body.dataset.cxModalOpen || document.querySelector(OVERLAYS)) return;
+    const panel = document.querySelector(".cw-profile-panel.active");
+    if (!panel?.getClientRects().length) return;
+    const bars = [...document.querySelectorAll(".cw-selection-bar:not([inert]):not([hidden]) .cw-selection-clear")].filter((button) => button.getClientRects().length);
+    const focused = !!current();
+    if (!bars.length && !focused) return;
+    bars.forEach((button) => button.click());
+    if (focused) clear();
+  }
+
   function reset() {
     titles.clear();
     versions.clear();
@@ -743,6 +758,7 @@
     document.addEventListener("click", (event) => {
       if (event.target?.closest?.("[data-hub-side-toggle]")) toggle();
     });
+    window.addEventListener("keydown", onEscape, true);
     wide.addEventListener("change", () => show(state.tab));
     const header = document.querySelector("body > header");
     const place = () => {

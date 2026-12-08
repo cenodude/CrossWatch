@@ -1094,7 +1094,7 @@ export default {
           rx.providers = (Array.isArray(data.providers) ? data.providers : []).filter(rxInScope);
           rx.previewId = data.preview_id || "";
           rx.emptyReason = data.empty_reason || "";
-          rx.selected = new Set();
+          rx.selected = new Set(rx.providers.filter((row) => Number(row.matched) > 0).map(providerKey));
         } else {
           rx.providers = (Array.isArray(data.providers) ? data.providers : []).filter((row) => !!row?.[cap]).filter(rxInScope).filter((row) => providerKey(row) !== rxSourceKey());
           let saved = [];
@@ -1111,7 +1111,12 @@ export default {
         rx.error = String(err?.message || T("editor.sendModal.loadFailed"));
       }
       rx.loading = false;
+      if (state.step === "where" && rxSoleRemoval()) state.step = "check";
       render();
+    };
+    const rxSoleRemoval = () => {
+      const rx = state.rx;
+      return rx.op === "remove" && rx.loadedFor === "remove" && !rx.loading && !rx.error && rx.providers.filter((row) => Number(row.matched) > 0).length === 1;
     };
     const rxChosen = () => state.rx.providers.filter((row) => state.rx.selected.has(providerKey(row)));
     const rxCopy = () => !!state.rx.ctx?.onlyMissing && state.rx.op === "add";
@@ -1588,7 +1593,7 @@ export default {
       rows.forEach((row) => groups.set(row.rating, [...(groups.get(row.rating) || []), row]));
       return [...groups].map(([value, list]) => `${codeList(list)} ${ratingLabel(value)}`).join(", ");
     };
-    const flowSteps = () => rowsMode() ? ["what", "where", "check"]
+    const flowSteps = () => rowsMode() ? ["what", ...(rxSoleRemoval() ? [] : ["where"]), "check"]
       : state.redating ? [...(state.canSearch ? ["search"] : []), "what", "details", "when", "check"]
       : [...(state.canSearch ? ["search"] : []), "what", ...(state.removing || needsDetails() ? ["details"] : []), ...((state.removing && rmOnlyOne()) || tracker ? [] : ["where"]), ...(tracker && !state.removing ? [] : ["check"])];
     const visibleSteps = () => flowSteps().filter((step) => step !== "search");
