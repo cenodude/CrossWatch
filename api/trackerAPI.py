@@ -1630,6 +1630,30 @@ def _season_counts(detail: Mapping[str, Any], *, specials: bool = False) -> list
     return sorted(out)
 
 
+def _aired_through(detail: Mapping[str, Any]) -> tuple[int, int] | None:
+    if "last_episode_to_air" not in detail:
+        return None
+    today = date.today().isoformat()
+    found = []
+    for key in ("last_episode_to_air", "next_episode_to_air"):
+        row = _map(detail.get(key))
+        if key == "next_episode_to_air" and not ("" < str(row.get("air_date") or "")[:10] <= today):
+            continue
+        season, episode = _int(row.get("season_number")), _int(row.get("episode_number"))
+        if season is not None and episode is not None:
+            found.append((season, episode))
+    regular = [pair for pair in found if pair[0] > 0]
+    if regular:
+        return max(regular)
+    return None if found else (0, 0)
+
+
+def _aired_count(season: int, count: int, limit: tuple[int, int] | None) -> int:
+    if limit is None or season < limit[0]:
+        return count
+    return min(count, limit[1]) if season == limit[0] else 0
+
+
 @router.get("/show-progress", dependencies=_READY)
 def tracker_show_progress(request: Request, provider_instance: str | None = Query("default"), tmdb: str = Query("", max_length=20)) -> Any:
     cfg, inst, store = _store(provider_instance, request)
@@ -1640,7 +1664,8 @@ def tracker_show_progress(request: Request, provider_instance: str | None = Quer
         related = store.related(show=True, tmdb=tmdb.strip()) + _imdb_only_show_rows(cfg, store, tmdb.strip())
     except TrackerUnreadable:
         return _unreadable()
-    counts = {season: count for season, count, _ in _season_counts(detail)}
+    limit = _aired_through(detail)
+    counts = {season: aired for season, count, _ in _season_counts(detail) if (aired := _aired_count(season, count, limit))}
     watched = {
         (int(data["season"]), int(data["episode"]))
         for name, _, data in related
@@ -1648,6 +1673,8 @@ def tracker_show_progress(request: Request, provider_instance: str | None = Quer
     }
     seen = {pair for pair in watched if pair[1] <= counts.get(pair[0], 0)}
     upcoming = _map(detail.get("next_episode_to_air"))
+    if "" < str(upcoming.get("air_date") or "")[:10] <= date.today().isoformat():
+        upcoming = {}
     upcoming_pair = (_int(upcoming.get("season_number")), _int(upcoming.get("episode_number"))) if upcoming else None
     order = [(season, episode) for season in sorted(counts) for episode in range(1, counts[season] + 1)]
     latest = max(seen) if seen else None
