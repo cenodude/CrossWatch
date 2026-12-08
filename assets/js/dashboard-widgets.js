@@ -298,9 +298,14 @@
     return effectiveSpan(key) === 2 ? step * 2 : step;
   }
 
-  function recentDisplay() {
+  const DISPLAY_KEYS = { history: ["history_display", "recent_history_display"], ratings: ["ratings_display", "latest_ratings_display"], scrobble: ["scrobble_display", "recent_activity_display"] };
+
+  function recentDisplay(key) {
+    const [prefKey, uiKey] = DISPLAY_KEYS[key];
     const ui = currentConfig?.ui || currentConfig?.user_interface || {};
-    const raw = String(ui.recent_activity_display || "").trim().toLowerCase();
+    const prefs = window.CW?.AuthState?.read?.()?.preferences || {};
+    const own = String(prefs[prefKey] || "").trim().toLowerCase();
+    const raw = own && own !== "auto" ? own : String(ui[uiKey] || "").trim().toLowerCase();
     const count = /^count:(3|4|5)$/.exec(raw);
     if (count) return { limit: Number(count[1]), since: 0 };
     const hours = /^hours:(24|48|72)$/.exec(raw);
@@ -308,14 +313,20 @@
     return { limit: 3, since: 0 };
   }
 
+  function ownDisplaySignature() {
+    const prefs = window.CW?.AuthState?.read?.()?.preferences || {};
+    return Object.values(DISPLAY_KEYS).map(([prefKey]) => String(prefs[prefKey] || "auto")).join("|");
+  }
+
+  let ownDisplay = ownDisplaySignature();
+
   function followsRecentDisplay(key) {
-    return !ON_PROFILE_PAGE && (key === "ratings" || key === "scrobble");
+    return !ON_PROFILE_PAGE && Object.hasOwn(DISPLAY_KEYS, key);
   }
 
   function fixedItemLimit(key) {
     if (profileGridLimitApplies(key)) return 3;
-    if (followsRecentDisplay(key)) return recentDisplay().limit;
-    return !ON_PROFILE_PAGE && REFRESHABLE_WIDGETS.includes(key) ? 3 : 0;
+    return followsRecentDisplay(key) ? recentDisplay(key).limit : 0;
   }
 
   function profileGridLimitApplies(key) {
@@ -1725,7 +1736,7 @@
     def.host?.classList.toggle("cw-widget-view-grid", view === "grid");
     const compact = profileGridLimitApplies(kind);
     const cardFn = compact ? def.list : view === "media" && def.media ? def.media : view === "icon" ? def.icon : def.list;
-    const since = followsRecentDisplay(kind) ? recentDisplay().since : 0;
+    const since = followsRecentDisplay(kind) ? recentDisplay(kind).since : 0;
     const items = latestItems[kind] || [];
     renderPagedList(
       def.host,
@@ -2095,7 +2106,13 @@
       }
     });
     document.addEventListener("cw-mobile-navigation-ready", () => updateMobilePicker());
-    window.addEventListener('cw:auth-state-changed', () => updateMobilePicker());
+    window.addEventListener('cw:auth-state-changed', () => {
+      updateMobilePicker();
+      const next = ownDisplaySignature();
+      if (next === ownDisplay) return;
+      ownDisplay = next;
+      if (!ON_PROFILE_PAGE) markWidgetsDirty(0, { preserve: hasLoaded });
+    });
     window.addEventListener('storage', event => { if (event.key === 'cw.mobile.playingCard' || event.key === null) updateMobilePicker(); });
     document.addEventListener('config-saved', () => updateMobilePicker());
     document.addEventListener("tab-changed", (event) => {

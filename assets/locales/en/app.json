@@ -691,6 +691,10 @@
         "quickAdd": "Quick add button",
         "quickAddHint": "Show a shortcut to add something you watched by hand.",
         "intro": "Choose how media is displayed.",
+        "historyRows": "Recent history",
+        "ratingsRows": "Latest ratings",
+        "scrobbleRows": "Recent scrobble",
+        "widgetRowsHint": "How many items this widget shows on Main. Default follows the app settings.",
         "mediaDetailsHint": "Choose the full or compact card on Main and Hub.",
         "themeHint": "Saved to your account, so it follows you to every device.",
         "themeDefault": "Default"

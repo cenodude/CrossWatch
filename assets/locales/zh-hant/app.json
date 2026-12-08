@@ -691,6 +691,10 @@
         "quickAdd": "快速新增按鈕",
         "quickAddHint": "顯示一個捷徑，用來手動新增你看過的內容。",
         "intro": "選擇媒體的顯示方式。",
+        "historyRows": "最近觀看紀錄",
+        "ratingsRows": "最新評分",
+        "scrobbleRows": "最近的播放紀錄回報",
+        "widgetRowsHint": "此小工具在主頁顯示的項目數。預設跟隨應用程式設定。",
         "mediaDetailsHint": "選擇在主頁和媒體中心顯示完整或精簡卡片。",
         "themeHint": "儲存在你的帳戶中，在每台裝置上都生效。",
         "themeDefault": "預設"

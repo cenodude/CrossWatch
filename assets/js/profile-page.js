@@ -1364,6 +1364,8 @@
     }
   }
 
+  const WIDGET_DISPLAY_PREFS = [["profile-pref-history-display", "history_display"], ["profile-pref-ratings-display", "ratings_display"], ["profile-pref-scrobble-display", "scrobble_display"]];
+
   function renderPreferences(user) {
     const prefs = user?.preferences || {};
     window.CW?.ProfileMediaModal?.setStyle?.(prefs.media_card);
@@ -1397,6 +1399,12 @@
     if (theme) {
       theme.value = prefs.theme || "";
       window.CW.IconSelect?.enhance?.(theme, { className: "cw-plain-select" });
+    }
+    for (const [id, key] of WIDGET_DISPLAY_PREFS) {
+      const select = $(`#${id}`);
+      if (!select) continue;
+      select.value = prefs[key] || "auto";
+      window.CW.IconSelect?.enhance?.(select, { className: "cw-plain-select" });
     }
   }
 
@@ -8200,7 +8208,7 @@
 
   function wirePreferences() {
     $("#profile-timezone-search")?.addEventListener("input", () => renderTimezoneOptions());
-    const inputs = [$("#profile-pref-playing-card"), $("#profile-pref-quick-add"), $("#profile-pref-timezone"), $("#profile-pref-time-format"), $("#profile-pref-date-format"), $("#profile-media-card"), $("#profile-pref-theme")].filter(Boolean);
+    const inputs = [$("#profile-pref-playing-card"), $("#profile-pref-quick-add"), $("#profile-pref-timezone"), $("#profile-pref-time-format"), $("#profile-pref-date-format"), $("#profile-media-card"), $("#profile-pref-theme"), ...WIDGET_DISPLAY_PREFS.map(([id]) => $(`#${id}`))].filter(Boolean);
     for (const input of inputs) {
       const isTimezone = input.id === "profile-pref-timezone";
       input.addEventListener(isTimezone ? "blur" : "change", async () => {
@@ -8221,6 +8229,7 @@
                 date_format: $("#profile-pref-date-format")?.value || profile?.preferences?.date_format || "auto",
                 media_card: $("#profile-media-card")?.value || "full",
                 theme: $("#profile-pref-theme") ? $("#profile-pref-theme").value : (profile?.preferences?.theme || ""),
+                ...Object.fromEntries(WIDGET_DISPLAY_PREFS.map(([id, key]) => [key, $(`#${id}`)?.value || profile?.preferences?.[key] || "auto"])),
               },
             }),
           });

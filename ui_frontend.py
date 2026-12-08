@@ -1759,6 +1759,34 @@ __CW_NAV_PROFILE_MENU__
                         <div class="cw-page-settings-column">
                           <div class="cw-page-settings-row">
                             <div class="cw-field-label-row">
+                              <label class="cw-page-settings-label" for="ui_recent_history_display">[[t:settings.ui.visibility.historyDisplay]]</label>
+                              <button type="button" class="cw-field-help material-symbols-rounded" title="[[t:settings.ui.visibility.historyDisplayHelp]]" aria-label="[[t:settings.ui.visibility.historyDisplayHelpLabel]]">help</button>
+                            </div>
+                            <select id="ui_recent_history_display" name="ui_recent_history_display">
+                              <option value="count:3">[[t:settings.ui.recent.last3]]</option>
+                              <option value="count:4">[[t:settings.ui.recent.last4]]</option>
+                              <option value="count:5">[[t:settings.ui.recent.last5]]</option>
+                              <option value="hours:24">[[t:settings.ui.recent.hours24]]</option>
+                              <option value="hours:48">[[t:settings.ui.recent.hours48]]</option>
+                              <option value="hours:72">[[t:settings.ui.recent.hours72]]</option>
+                            </select>
+                          </div>
+                          <div class="cw-page-settings-row">
+                            <div class="cw-field-label-row">
+                              <label class="cw-page-settings-label" for="ui_latest_ratings_display">[[t:settings.ui.visibility.ratingsDisplay]]</label>
+                              <button type="button" class="cw-field-help material-symbols-rounded" title="[[t:settings.ui.visibility.ratingsDisplayHelp]]" aria-label="[[t:settings.ui.visibility.ratingsDisplayHelpLabel]]">help</button>
+                            </div>
+                            <select id="ui_latest_ratings_display" name="ui_latest_ratings_display">
+                              <option value="count:3">[[t:settings.ui.recent.last3]]</option>
+                              <option value="count:4">[[t:settings.ui.recent.last4]]</option>
+                              <option value="count:5">[[t:settings.ui.recent.last5]]</option>
+                              <option value="hours:24">[[t:settings.ui.recent.hours24]]</option>
+                              <option value="hours:48">[[t:settings.ui.recent.hours48]]</option>
+                              <option value="hours:72">[[t:settings.ui.recent.hours72]]</option>
+                            </select>
+                          </div>
+                          <div class="cw-page-settings-row">
+                            <div class="cw-field-label-row">
                               <label class="cw-page-settings-label" for="ui_recent_activity_display">[[t:settings.ui.visibility.scrobbleDisplay]]</label>
                               <button type="button" class="cw-field-help material-symbols-rounded" title="[[t:settings.ui.visibility.scrobbleDisplayHelp]]" aria-label="[[t:settings.ui.visibility.scrobbleDisplayHelpLabel]]">help</button>
                             </div>
@@ -2746,6 +2774,18 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
           <div class="cw-set-row">
             <label class="cw-set-copy" for="profile-media-card"><strong>[[t:settings.ui.appearance.mediaDetails]]</strong><small>[[t:profile.settings.display.mediaDetailsHint]]</small></label>
             <span class="cw-set-inline"><select id="profile-media-card" class="cw-set-input" data-cw-media-card><option value="full">[[t:settings.ui.appearance.mediaCardFull]]</option><option value="compact">[[t:settings.ui.appearance.mediaCardCompact]]</option></select></span>
+          </div>
+          <div class="cw-set-row">
+            <label class="cw-set-copy" for="profile-pref-history-display"><strong>[[t:profile.settings.display.historyRows]]</strong><small>[[t:profile.settings.display.widgetRowsHint]]</small></label>
+            <span class="cw-set-inline"><select id="profile-pref-history-display" class="cw-set-input"><option value="auto">[[t:profile.settings.display.themeDefault]]</option><option value="count:3">[[t:settings.ui.recent.last3]]</option><option value="count:4">[[t:settings.ui.recent.last4]]</option><option value="count:5">[[t:settings.ui.recent.last5]]</option><option value="hours:24">[[t:settings.ui.recent.hours24]]</option><option value="hours:48">[[t:settings.ui.recent.hours48]]</option><option value="hours:72">[[t:settings.ui.recent.hours72]]</option></select></span>
+          </div>
+          <div class="cw-set-row">
+            <label class="cw-set-copy" for="profile-pref-ratings-display"><strong>[[t:profile.settings.display.ratingsRows]]</strong><small>[[t:profile.settings.display.widgetRowsHint]]</small></label>
+            <span class="cw-set-inline"><select id="profile-pref-ratings-display" class="cw-set-input"><option value="auto">[[t:profile.settings.display.themeDefault]]</option><option value="count:3">[[t:settings.ui.recent.last3]]</option><option value="count:4">[[t:settings.ui.recent.last4]]</option><option value="count:5">[[t:settings.ui.recent.last5]]</option><option value="hours:24">[[t:settings.ui.recent.hours24]]</option><option value="hours:48">[[t:settings.ui.recent.hours48]]</option><option value="hours:72">[[t:settings.ui.recent.hours72]]</option></select></span>
+          </div>
+          <div class="cw-set-row">
+            <label class="cw-set-copy" for="profile-pref-scrobble-display"><strong>[[t:profile.settings.display.scrobbleRows]]</strong><small>[[t:profile.settings.display.widgetRowsHint]]</small></label>
+            <span class="cw-set-inline"><select id="profile-pref-scrobble-display" class="cw-set-input"><option value="auto">[[t:profile.settings.display.themeDefault]]</option><option value="count:3">[[t:settings.ui.recent.last3]]</option><option value="count:4">[[t:settings.ui.recent.last4]]</option><option value="count:5">[[t:settings.ui.recent.last5]]</option><option value="hours:24">[[t:settings.ui.recent.hours24]]</option><option value="hours:48">[[t:settings.ui.recent.hours48]]</option><option value="hours:72">[[t:settings.ui.recent.hours72]]</option></select></span>
           </div>
         </section>"""
     dashboard = "on" if perms.get("dashboard") else "off"

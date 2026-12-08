@@ -163,7 +163,8 @@ function preferenceForm({ fail = false } = {}) {
     window: { location: { reload() { reloads += 1; } } },
   };
   vm.createContext(context);
-  vm.runInContext(pageSource.slice(pageSource.indexOf("  function wirePreferences()"), pageSource.indexOf("  let nowTimer =")) + "\nwirePreferences();", context);
+  const displayPrefs = pageSource.slice(pageSource.indexOf("  const WIDGET_DISPLAY_PREFS ="), pageSource.indexOf("  function renderPreferences("));
+  vm.runInContext(displayPrefs + pageSource.slice(pageSource.indexOf("  function wirePreferences()"), pageSource.indexOf("  let nowTimer =")) + "\nwirePreferences();", context);
   return { elements, requests, get reloads() { return reloads; }, get refreshes() { return refreshes; } };
 }
 

@@ -20,7 +20,7 @@ const hydrateEnd = uiSource.indexOf("\n  })();", hydrateStart) + "\n  })();".len
 const baselineStart = saveSource.indexOf("    const prevUi = {");
 const baselineEnd = saveSource.indexOf("\n    };", baselineStart) + "\n    };".length;
 const saveStart = saveSource.indexOf('    [["ui_show_watchlist_preview"');
-const saveEnd = saveSource.indexOf('    [["ui_recent_activity_display"', saveStart);
+const saveEnd = saveSource.indexOf('    [["ui_recent_history_display"', saveStart);
 
 function hydrate(cfg, elements) {
   vm.runInNewContext(uiSource.slice(helperStart, helperEnd) + uiSource.slice(hydrateStart, hydrateEnd), {

@@ -1000,6 +1000,8 @@ DEFAULT_CFG: dict[str, Any] = {
         "show_recent_history_widget": True,             # Show Recent History widget on Main tab
         "show_latest_ratings_widget": True,             # Show Latest Ratings widget on Main tab
         "show_recent_scrobble_widget": True,            # Show Recent Scrobble widget on Main tab
+        "recent_history_display": "count:3",            # "count:3|4|5" | "hours:24|48|72"
+        "latest_ratings_display": "count:3",            # "count:3|4|5" | "hours:24|48|72"
         "recent_activity_display": "count:3",           # "count:3|4|5" | "hours:24|48|72"
         "recent_activity_limit": 3,                     # Recent Scrobble rows on Main tab
         "recent_syncs_display": "count:3",              # "count:3|4|5" | "hours:24|48|72"
@@ -2487,8 +2489,8 @@ def _normalize_ui(cfg: dict[str, Any]) -> None:
         ui[name] = max(3, min(n, 5))
         return int(ui[name])
 
-    def _ui_display(display_name: str, limit_name: str) -> None:
-        legacy_limit = _ui_limit(limit_name)
+    def _ui_display(display_name: str, limit_name: str | None = None) -> None:
+        legacy_limit = _ui_limit(limit_name) if limit_name else 3
         raw = str(ui.get(display_name) or "").strip().lower()
         mode, _, value = raw.partition(":")
         if mode == "count":
@@ -2498,7 +2500,8 @@ def _normalize_ui(cfg: dict[str, Any]) -> None:
                 n = legacy_limit
             n = max(3, min(n, 5))
             ui[display_name] = f"count:{n}"
-            ui[limit_name] = n
+            if limit_name:
+                ui[limit_name] = n
             return
         if mode == "hours":
             try:
@@ -2508,10 +2511,13 @@ def _normalize_ui(cfg: dict[str, Any]) -> None:
             if n not in {24, 48, 72}:
                 n = 24
             ui[display_name] = f"hours:{n}"
-            ui[limit_name] = 5
+            if limit_name:
+                ui[limit_name] = 5
             return
         ui[display_name] = f"count:{legacy_limit}"
 
+    _ui_display("recent_history_display")
+    _ui_display("latest_ratings_display")
     _ui_display("recent_activity_display", "recent_activity_limit")
     _ui_display("recent_syncs_display", "recent_syncs_limit")
 

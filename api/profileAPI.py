@@ -60,7 +60,7 @@ from cw_platform.collection_media import combine_media
 from cw_platform.config_base import CONFIG as CONFIG_DIR, load_config, update_config
 from cw_platform.id_map import canonical_key
 from cw_platform.orchestrator._state_store import StateStore
-from cw_platform.profile_preferences import display_timezone
+from cw_platform.profile_preferences import WIDGET_DISPLAY_KEYS, display_timezone
 from cw_platform.user_profile_avatars import profile_avatar_url
 from cw_platform.provider_instances import instances_for_user_profile, list_user_profiles, normalize_instance_id, provider_display_key
 from api.dashboardAPI import _dashboard_widgets_version
@@ -2010,7 +2010,7 @@ def api_profile_update(request: Request, payload: dict[str, Any] = Body(default_
             incoming = (payload or {}).get("preferences")
             merged = dict(current)
             if isinstance(incoming, dict):
-                for key in ("playing_card", "quick_add", "timezone", "time_format", "date_format", "media_card", "language", "theme"):
+                for key in ("playing_card", "quick_add", "timezone", "time_format", "date_format", "media_card", "language", "theme", *WIDGET_DISPLAY_KEYS):
                     if key in incoming:
                         merged[key] = bool(incoming[key]) if key in {"playing_card", "quick_add"} else incoming[key]
             raw["preferences"] = clean_user_preferences(merged)

@@ -691,6 +691,10 @@
         "quickAdd": "Schaltfläche «Schnell hinzufügen»",
         "quickAddHint": "Eine Abkürzung anzeigen, um etwas Gesehenes von Hand hinzuzufügen.",
         "intro": "Wähle, wie Medien angezeigt werden.",
+        "historyRows": "Letzter Verlauf",
+        "ratingsRows": "Neueste Bewertungen",
+        "scrobbleRows": "Letzter Scrobble",
+        "widgetRowsHint": "Wie viele Elemente dieses Widget auf Start zeigt. Standard folgt den App-Einstellungen.",
         "mediaDetailsHint": "Wähle die volle oder kompakte Karte für Start und Hub.",
         "themeHint": "In deinem Konto gespeichert, damit es dir auf jedes Gerät folgt.",
         "themeDefault": "Standard"

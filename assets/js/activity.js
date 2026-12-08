@@ -209,7 +209,8 @@
   function recentDisplay() {
     const cfg = window._cfgCache;
     const ui = cfg && typeof cfg.ui === "object" ? cfg.ui : {};
-    const raw = String(ui.recent_activity_display || "").trim().toLowerCase();
+    const own = String(window.CW?.AuthState?.read?.()?.preferences?.scrobble_display || "").trim().toLowerCase();
+    const raw = own && own !== "auto" ? own : String(ui.recent_activity_display || "").trim().toLowerCase();
     const countMatch = /^count:(3|4|5)$/.exec(raw);
     if (countMatch) return { mode: "count", limit: Number(countMatch[1]), hours: 0, since: 0 };
     const hoursMatch = /^hours:(24|48|72)$/.exec(raw);
