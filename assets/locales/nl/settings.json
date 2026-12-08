@@ -669,7 +669,6 @@
       "status": {
         "connected": "Verbonden",
         "needsSetup": "Moet worden ingesteld",
-        "partial": "Deels {{done}}/{{total}}",
         "ready": "Klaar",
         "missing": "Ontbreekt",
         "active": "Actief",
@@ -684,10 +683,8 @@
       "providersConnected_other": "{{count}} providers verbonden",
       "noProviders": "Geen providers verbonden",
       "manage": "Beheren",
-      "metaPartial": "{{done}} van {{total}} metadataproviders ingesteld",
       "tmdbReady": "TMDb ingesteld en klaar",
       "configureTmdb": "Stel TMDb in voor koppelen en aanvullen",
-      "partialReady": "{{done}} van {{total}} klaar",
       "tmdbConfigured": "TMDb ingesteld",
       "metaNeeded": "Metadataprovider nodig",
       "syncPairsActive_one": "{{count}} syncpaar actief",

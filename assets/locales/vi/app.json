@@ -15,6 +15,8 @@
       "tools": "Công cụ"
     },
     "settingsMenu": {
+      "configuration": "Cấu hình",
+      "system": "Hệ thống",
       "overview": "Tổng quan cài đặt",
       "connections": "Kết nối",
       "pairs": "Cặp đồng bộ",
@@ -24,9 +26,10 @@
       "maintenance": "Bảo trì"
     },
     "toolsMenu": {
-      "activity": "Hoạt động",
-      "data": "Dữ liệu",
-      "backup": "Sao lưu"
+      "monitoring": "Giám sát",
+      "dataManagement": "Quản lý dữ liệu",
+      "matching": "Khớp",
+      "system": "Hệ thống"
     },
     "pages": {
       "analyzer": "Bộ phân tích",

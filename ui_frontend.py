@@ -308,19 +308,20 @@ def _profile_nav_tab(route: str, href: str, active: bool = False) -> str:
 _TOOLS_MENU_ITEMS: tuple[tuple[str, str, str, int], ...] = (
     ("events", "history", "navigation.pages.events", 0),
     ("logs", "receipt_long", "navigation.pages.logs", 0),
-    ("maintenance", "build", "navigation.pages.maintenance", 0),
+    ("analyzer", "monitoring", "navigation.pages.analyzer", 0),
     ("editor", "edit_note", "navigation.pages.editor", 1),
-    ("analyzer", "monitoring", "navigation.pages.analyzer", 1),
     ("import_export", "import_export", "navigation.pages.importExport", 1),
-    ("fix_match", "link", "navigation.pages.fixMatch", 1),
-    ("title_mappings", "compare_arrows", "navigation.pages.titleMappings", 1),
-    ("anime_mappings", "rule_settings", "navigation.pages.animeMappings", 1),
-    ("backups", "backup", "navigation.pages.backups", 2),
+    ("fix_match", "link", "navigation.pages.fixMatch", 2),
+    ("title_mappings", "compare_arrows", "navigation.pages.titleMappings", 2),
+    ("anime_mappings", "rule_settings", "navigation.pages.animeMappings", 2),
+    ("maintenance", "build", "navigation.pages.maintenance", 3),
+    ("backups", "backup", "navigation.pages.backups", 3),
 )
 _TOOLS_MENU_GROUPS: tuple[tuple[str, str], ...] = (
-    ("activity", "navigation.toolsMenu.activity"),
-    ("data", "navigation.toolsMenu.data"),
-    ("backup", "navigation.toolsMenu.backup"),
+    ("monitoring", "navigation.toolsMenu.monitoring"),
+    ("data", "navigation.toolsMenu.dataManagement"),
+    ("matching", "navigation.toolsMenu.matching"),
+    ("system", "navigation.toolsMenu.system"),
 )
 
 
@@ -344,6 +345,8 @@ def _tools_menu(*, maintenance: bool = True, href_prefix: str = "") -> str:
         hide = " hidden" if route == "anime_mappings" and not anime else ""
         if item_group != group:
             name, group_label = _TOOLS_MENU_GROUPS[item_group]
+            if group is not None:
+                items.append('<div class="cw-menu-sep" role="separator" aria-hidden="true"></div>')
             items.append(f'<div class="cw-menu-label" role="presentation" data-menu-group="{name}">[[t:{group_label}]]</div>')
         group = item_group
         items.append(
@@ -1130,13 +1133,13 @@ html[data-cw-initial-tab="settings"] #page-settings{display:block!important}
         <span class="tab-caret" aria-hidden="true"></span>
       </button>
       <div class="cw-menu cw-page-menu hidden" id="cw-settings-menu" role="menu" aria-labelledby="tab-settings">
-        <button class="cw-menu-item active" data-settings-pane="overview" type="button" role="menuitem" aria-current="page" onclick="window.cwSettingsMenuSelect('overview')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">grid_view</span><span>[[t:navigation.settingsMenu.overview]]</span></button>
+        <button class="cw-menu-item cw-menu-overview active" data-settings-pane="overview" type="button" role="menuitem" aria-current="page" onclick="window.cwSettingsMenuSelect('overview')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">grid_view</span><span>[[t:navigation.settingsMenu.overview]]</span><span class="material-symbols-rounded cw-menu-chevron" aria-hidden="true">chevron_right</span></button>
         <div class="cw-menu-sep" role="separator" aria-hidden="true"></div>
-        <button class="cw-menu-item" data-settings-pane="providers" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect('providers')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">device_hub</span><span>[[t:navigation.settingsMenu.connections]]</span></button>
+        <div class="cw-menu-label" role="presentation">[[t:navigation.settingsMenu.configuration]]</div><button class="cw-menu-item" data-settings-pane="providers" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect('providers')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">device_hub</span><span>[[t:navigation.settingsMenu.connections]]</span></button>
         <button class="cw-menu-item" data-settings-pane="sync" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect('pairs')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">sync_alt</span><span>[[t:navigation.settingsMenu.pairs]]</span></button>
         <button class="cw-menu-item" data-settings-pane="scrobbler" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect('scrobbler')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">sensors</span><span>[[t:navigation.settingsMenu.scrobbler]]</span></button>
         <button class="cw-menu-item" data-settings-pane="scheduling" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect('scheduling')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">schedule</span><span>[[t:navigation.settingsMenu.scheduling]]</span></button>
-        <button class="cw-menu-item" data-settings-pane="app" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect('app')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">security</span><span>[[t:navigation.settingsMenu.app]]</span></button>
+        <div class="cw-menu-sep" role="separator" aria-hidden="true"></div><div class="cw-menu-label" role="presentation">[[t:navigation.settingsMenu.system]]</div><button class="cw-menu-item" data-settings-pane="app" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect('app')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">security</span><span>[[t:navigation.settingsMenu.app]]</span></button>
         <button class="cw-menu-item" data-settings-pane="maintenance" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect('maintenance')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">build</span><span>[[t:navigation.settingsMenu.maintenance]]</span></button>
       </div>
     </div>
@@ -2471,15 +2474,14 @@ __CW_ASSET_BLOCK__
     const pairTotal = Number(data?.pairs?.total ?? data?.pairs?.count ?? 0);
     const pairActive = Number(data?.pairs?.enabled ?? data?.pairs?.active ?? data?.pairs?.count ?? 0);
     const pairDisabled = Number(data?.pairs?.disabled ?? Math.max(0, pairTotal - pairActive));
-    const metaConfigured = Number(data?.meta?.configured || 0);
-    const metaDetected = Number(data?.meta?.detected || 0);
+    const tmdbReady = !!data?.meta?.tmdb;
     const scheduleOn = !!data?.sched?.enabled;
     const scrobOn = !!data?.scrob?.enabled;
     const automationOn = scheduleOn || scrobOn;
 
     const steps = {
       auth: authCount > 0,
-      meta: metaConfigured > 0,
+      meta: tmdbReady,
       sync: pairActive > 0,
       scheduling: scheduleOn || scrobOn
     };
@@ -2539,10 +2541,10 @@ __CW_ASSET_BLOCK__
     });
 
     setStep("meta", {
-      tone: steps.meta ? (metaDetected > metaConfigured ? "partial" : "ready") : "missing",
-      status: steps.meta ? (metaDetected > metaConfigured ? T("settings.overviewLive.status.partial", { done: metaConfigured, total: Math.max(metaDetected, metaConfigured) }) : T("settings.overviewLive.status.ready")) : T("settings.overviewLive.status.missing"),
-      copy: steps.meta ? (metaDetected > metaConfigured ? T("settings.overviewLive.metaPartial", { done: metaConfigured, total: Math.max(metaDetected, metaConfigured) }) : T("settings.overviewLive.tmdbReady")) : T("settings.overviewLive.configureTmdb"),
-      detail: steps.meta ? (metaDetected > metaConfigured ? T("settings.overviewLive.partialReady", { done: metaConfigured, total: Math.max(metaDetected, metaConfigured) }) : T("settings.overviewLive.tmdbConfigured")) : T("settings.overviewLive.metaNeeded"),
+      tone: steps.meta ? "ready" : "missing",
+      status: steps.meta ? T("settings.overviewLive.status.ready") : T("settings.overviewLive.status.missing"),
+      copy: steps.meta ? T("settings.overviewLive.tmdbReady") : T("settings.overviewLive.configureTmdb"),
+      detail: steps.meta ? T("settings.overviewLive.tmdbConfigured") : T("settings.overviewLive.metaNeeded"),
       link: T("settings.overviewLive.manage"),
       done: steps.meta,
       active: next === "meta"
@@ -2758,13 +2760,13 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
         '<div class="cw-tabmenu" id="tab-settings-menu">'
         '<button id="tab-settings" class="tab" type="button" aria-haspopup="menu" aria-expanded="false" onclick="window.cwToggleSettingsMenu(event)"><span>[[t:navigation.tabs.settings]]</span><span class="tab-caret" aria-hidden="true"></span></button>'
         '<div class="cw-menu cw-page-menu hidden" id="cw-settings-menu" role="menu" aria-labelledby="tab-settings">'
-        '<button class="cw-menu-item active" data-settings-pane="overview" type="button" role="menuitem" aria-current="page" onclick="window.cwSettingsMenuSelect(\'overview\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">grid_view</span><span>[[t:navigation.settingsMenu.overview]]</span></button>'
+        '<button class="cw-menu-item cw-menu-overview active" data-settings-pane="overview" type="button" role="menuitem" aria-current="page" onclick="window.cwSettingsMenuSelect(\'overview\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">grid_view</span><span>[[t:navigation.settingsMenu.overview]]</span><span class="material-symbols-rounded cw-menu-chevron" aria-hidden="true">chevron_right</span></button>'
         '<div class="cw-menu-sep" role="separator" aria-hidden="true"></div>'
-        '<button class="cw-menu-item" data-settings-pane="providers" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect(\'providers\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">device_hub</span><span>[[t:navigation.settingsMenu.connections]]</span></button>'
+        '<div class="cw-menu-label" role="presentation">[[t:navigation.settingsMenu.configuration]]</div><button class="cw-menu-item" data-settings-pane="providers" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect(\'providers\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">device_hub</span><span>[[t:navigation.settingsMenu.connections]]</span></button>'
         '<button class="cw-menu-item" data-settings-pane="sync" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect(\'pairs\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">sync_alt</span><span>[[t:navigation.settingsMenu.pairs]]</span></button>'
         '<button class="cw-menu-item" data-settings-pane="scrobbler" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect(\'scrobbler\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">sensors</span><span>[[t:navigation.settingsMenu.scrobbler]]</span></button>'
         '<button class="cw-menu-item" data-settings-pane="scheduling" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect(\'scheduling\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">schedule</span><span>[[t:navigation.settingsMenu.scheduling]]</span></button>'
-        '<button class="cw-menu-item" data-settings-pane="app" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect(\'app\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">security</span><span>[[t:navigation.settingsMenu.app]]</span></button>'
+        '<div class="cw-menu-sep" role="separator" aria-hidden="true"></div><div class="cw-menu-label" role="presentation">[[t:navigation.settingsMenu.system]]</div><button class="cw-menu-item" data-settings-pane="app" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect(\'app\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">security</span><span>[[t:navigation.settingsMenu.app]]</span></button>'
         '<button class="cw-menu-item" data-settings-pane="maintenance" type="button" role="menuitem" onclick="window.cwSettingsMenuSelect(\'maintenance\')"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">build</span><span>[[t:navigation.settingsMenu.maintenance]]</span></button>'
         '</div></div>'
     )

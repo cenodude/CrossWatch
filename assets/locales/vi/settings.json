@@ -669,7 +669,6 @@
       "status": {
         "connected": "Đã kết nối",
         "needsSetup": "Cần thiết lập",
-        "partial": "Một phần {{done}}/{{total}}",
         "ready": "Sẵn sàng",
         "missing": "Thiếu",
         "active": "Đang hoạt động",
@@ -684,10 +683,8 @@
       "providersConnected_other": "{{count}} dịch vụ đã kết nối",
       "noProviders": "Chưa kết nối dịch vụ nào",
       "manage": "Quản lý",
-      "metaPartial": "Đã cấu hình {{done}}/{{total}} dịch vụ siêu dữ liệu",
       "tmdbReady": "TMDb đã cấu hình và sẵn sàng",
       "configureTmdb": "Cấu hình TMDb để khớp và bổ sung dữ liệu",
-      "partialReady": "{{done}}/{{total}} đã sẵn sàng",
       "tmdbConfigured": "TMDb đã cấu hình",
       "metaNeeded": "Cần dịch vụ siêu dữ liệu",
       "syncPairsActive_one": "{{count}} cặp đồng bộ đang hoạt động",

@@ -326,7 +326,7 @@ for (const shell of ['main','profile']) {
     assert.deepEqual(await page.evaluate(() => window.navigationBuzzes), [30]);
     assert.equal(await menu.locator('#cw-tools-menu').isVisible(),false);
     assert.equal(await menu.locator('#tab-settings').isVisible(),false);
-    assert.deepEqual(await menu.locator('.cw-mobile-tool-destinations .tab').evaluateAll(nodes=>nodes.filter(node=>node.getClientRects().length).map(node=>node.dataset.mobileRoute || 'back')), ['events','logs','editor','analyzer','import_export','backups']);
+    assert.deepEqual(await menu.locator('.cw-mobile-tool-destinations .tab').evaluateAll(nodes=>nodes.filter(node=>node.getClientRects().length).map(node=>node.dataset.mobileRoute || 'back')), ['events','logs','analyzer','editor','import_export','fix_match','title_mappings','anime_mappings','maintenance','backups']);
     const backups=menu.locator('[data-mobile-route="backups"]');
     assert.equal(await backups.innerText().then(value=>value.includes('Backup & Restore')),true);
     assert.equal(await backups.evaluate(node=>node.scrollWidth<=node.clientWidth),true);

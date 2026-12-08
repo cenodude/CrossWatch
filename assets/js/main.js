@@ -474,11 +474,6 @@
       }
       lastCounts[feat.key] = total;
 
-      const watermark = Object.assign(document.createElement("div"), { className: "lane-watermark" });
-      watermark.setAttribute("aria-hidden", "true");
-      watermark.innerHTML = `<span class="material-symbols-rounded">${feat.icon}</span>`;
-      lane.appendChild(watermark);
-
       const chipState = laneState(feat.key);
       const header = Object.assign(document.createElement("div"), { className: "lane-h" });
       header.innerHTML = `<div class="lane-ico"><span class="material-symbols-rounded material-symbol" aria-hidden="true">${feat.icon}</span></div><div class="lane-title">${feat.label}</div><div class="lane-badges">${enabled && total ? `<span class="delta"><b>${fmtDelta(added, removed, updated)}</b></span>` : ""}<span class="chip ${chipState}">${TH(!enabled ? "dashboard.main.disabled" : chipState === "err" ? "dashboard.main.failed" : chipState === "ok" ? "dashboard.main.synced" : chipState === "run" ? "dashboard.main.running" : "dashboard.main.skipped")}</span></div>`;

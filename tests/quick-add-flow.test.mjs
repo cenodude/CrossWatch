@@ -691,6 +691,18 @@ test("hub copy review fixes a whole show at once on the account it copies to", a
   assert.equal(JSON.stringify(missed), JSON.stringify([[1, 8, "SIMKL", "3:3"]]));
 });
 
+test("hub copy review groups episodes stored under an episode code with their show", async () => {
+  const rows = monsterRows();
+  rows[1] = { ...rows[1], title: "S03E03", series_title: "Monster" };
+  const check = (target, body) => (body.review ? { ok: true, results: [{ ...target, ok: true, missing: [0, 1, 2], present: 0 }] } : heldBy({})(target, body));
+  const { r } = await hubCopy({ missing: "SIMKL:default", rows, check });
+  next(r);
+  await settle(20);
+  tap(r, "data-rv-filter", "add");
+  assert.equal((r.innerHTML.match(/data-rv-group="s:/g) || []).length, 1);
+  assert.doesNotMatch(r.innerHTML, /<b>S03E03<\/b><small>/);
+});
+
 test("hub copy result names each title that was not added and why", async () => {
   const send = (body) => ({ ok: true, results: [{ ...body.providers[0], ok: true, result: { confirmed: 1, skipped: 1, unresolved: 1 }, issues: [
     { status: "skipped", type: "episode", series_title: "Monster", season: 1, episode: 8 },

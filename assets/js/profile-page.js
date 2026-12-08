@@ -866,7 +866,7 @@
         <span class="cw-profile-activity-copy">
           <span class="cw-profile-activity-top">
             <strong>${esc(activityTitle(row))}</strong>
-            ${status ? `<span class="cw-profile-activity-status${statusCode === "completed" ? " is-completed" : ""}"><span class="material-symbols-rounded" aria-hidden="true">${statusIcon}</span>${esc(status)}</span>` : ""}
+            ${status && statusCode !== "completed" ? `<span class="cw-profile-activity-status" role="img" aria-label="${esc(status)}" title="${esc(status)}"><span class="material-symbols-rounded" aria-hidden="true">${statusIcon}</span></span>` : ""}
           </span>
           <span class="cw-profile-activity-meta">${detail}</span>
         </span>
@@ -5071,7 +5071,7 @@
             const edit = edits[0].item;
             const shift = (field) => Number(edit[field]) - Number(original[field]);
             const grouped = edit.type === "episode" && original.type === "episode" && edit.show_ids && Object.keys(edit.show_ids).length && shift("season") === 0 && Number.isFinite(shift("episode"));
-            const showLevel = Object.fromEntries(Object.entries(edit).filter(([field]) => !["title", "ids"].includes(field)));
+            const showLevel = Object.fromEntries(Object.entries(edit).filter(([field]) => field !== "ids"));
             const more = grouped ? siblings.filter((row) => !shift("episode") || Number(row.season) === Number(original.season))
               .map((row) => ({ row, original: originItem(row), item: { ...showLevel, ids: {}, season: Number(row.season), episode: Number(row.episode) + shift("episode") } }))
               .filter(({ item: next }) => Number.isInteger(next.season) && next.season >= 0 && Number.isInteger(next.episode) && next.episode >= 1) : [];

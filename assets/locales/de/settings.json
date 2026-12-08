@@ -669,7 +669,6 @@
       "status": {
         "connected": "Verbunden",
         "needsSetup": "Muss eingerichtet werden",
-        "partial": "Teilweise {{done}}/{{total}}",
         "ready": "Bereit",
         "missing": "Fehlt",
         "active": "Aktiv",
@@ -684,10 +683,8 @@
       "providersConnected_other": "{{count}} Anbieter verbunden",
       "noProviders": "Keine Anbieter verbunden",
       "manage": "Verwalten",
-      "metaPartial": "{{done}} von {{total}} Metadaten-Anbietern eingerichtet",
       "tmdbReady": "TMDb eingerichtet und bereit",
       "configureTmdb": "TMDb für Zuordnung und Ergänzung einrichten",
-      "partialReady": "{{done}} von {{total}} bereit",
       "tmdbConfigured": "TMDb eingerichtet",
       "metaNeeded": "Metadaten nicht bereit",
       "syncPairsActive_one": "{{count}} Sync-Paar aktiv",

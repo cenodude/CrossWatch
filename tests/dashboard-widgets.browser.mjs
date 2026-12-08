@@ -103,9 +103,9 @@ for(const [profile,width,theme='flat-dark'] of [[true,1440],[true,390],[false,14
     assert.ok(queries.filter(q=>q.path==='/api/dashboard/widgets').every(q=>Number(q.params.history_limit)<=3));
     assert.equal(await page.locator('.cw-dashboard-layout-toolbar').count(),0);
   } else {
-    assert.equal(await page.locator('#recent-history-list .cw-history-widget-item').count(),6);
-    assert.equal(await page.locator('#latest-ratings-grid .cw-rating-grid-score').count(),8);
-    assert.ok(queries.some(q=>Number(q.params.history_limit)===6));
+    assert.equal(await page.locator('#recent-history-list .cw-history-widget-item').count(),3);
+    assert.equal(await page.locator('#latest-ratings-grid .cw-rating-grid-score').count(),3);
+    assert.ok(queries.filter(q=>q.path==='/api/dashboard/widgets').every(q=>Number(q.params.history_limit)<=3 && Number(q.params.ratings_limit)<=3 && Number(q.params.scrobble_limit)<=3));
   }
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   if(process.env.CW_WIDGET_SCREENSHOTS){

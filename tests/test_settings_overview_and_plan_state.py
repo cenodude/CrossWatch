@@ -74,3 +74,10 @@ def test_advanced_plan_off_is_visible():
     assert '$("#schAdv")?.classList.toggle("is-plan-off", !_advEnabled);' in js
     assert '"Not running, advanced plan is off"' in js
     assert "#schAdv.is-plan-off .sch-adv-section{opacity:.55" in js
+
+def test_metadata_is_ready_once_tmdb_is_set_whatever_the_optional_providers(monkeypatch):
+    from api import insightAPI, metaAPI
+
+    monkeypatch.setattr(metaAPI, "metadata_providers_manifests", lambda: [{"id": "tmdb", "ready": None}, {"id": "fanart", "ready": None}])
+    assert insightAPI._settings_metadata_summary({"tmdb": {"api_key": "key"}})["tmdb"] is True
+    assert insightAPI._settings_metadata_summary({"fanart": {"api_key": "key"}})["tmdb"] is False

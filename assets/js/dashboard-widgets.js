@@ -291,10 +291,14 @@
   }
 
   function widgetPageStep(key) {
-    if (profileGridLimitApplies(key)) return 3;
+    if (threeItemLimit(key)) return 3;
     if (effectiveSize(key) === "large") return widgetView(key) === "media" ? MEDIA_PAGE_STEP : (key === "ratings" ? RATING_PAGE_STEP : PAGE_STEP);
     const step = widgetView(key) === "grid" ? GRID_PAGE_STEP : (key === "ratings" ? RATING_PAGE_STEP : PAGE_STEP);
     return effectiveSpan(key) === 2 ? step * 2 : step;
+  }
+
+  function threeItemLimit(key) {
+    return profileGridLimitApplies(key) || (!ON_PROFILE_PAGE && REFRESHABLE_WIDGETS.includes(key));
   }
 
   function profileGridLimitApplies(key) {
@@ -302,7 +306,7 @@
   }
 
   function widgetMaxItems(key) {
-    return profileGridLimitApplies(key) ? 3 : MAX_WIDGET_ITEMS;
+    return threeItemLimit(key) ? 3 : MAX_WIDGET_ITEMS;
   }
 
   function widgetTotal(key) {

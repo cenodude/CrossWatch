@@ -1229,16 +1229,17 @@ export default {
     const rvFilter = (acc) => state.rx.review.filter || (acc && [...acc.missing].some((index) => rvFlagged(acc, index)) ? "needs" : "add");
     const rvNorm = (text) => String(text || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
     const rvEpisode = (entry) => String(entry?.type || "").toLowerCase() === "episode";
+    const rvTitle = (entry) => (rvEpisode(entry) ? entry.series_title || entry.show_title || entry.title : entry.title) || "";
     const rvGroupKey = (entry, index) => {
       if (!rvEpisode(entry)) return `i:${index}`;
       const ids = state.rx.review.items[index]?.show_ids || {};
-      return `s:${ids.tmdb || ids.tvdb || ids.imdb || ids.trakt || ids.simkl || ""}:${rvNorm(entry.title)}`;
+      return `s:${ids.tmdb || ids.tvdb || ids.imdb || ids.trakt || ids.simkl || ""}:${rvNorm(rvTitle(entry))}`;
     };
     const rvGroups = (acc, filter) => {
       const query = rvNorm(state.rx.review.query);
       const groups = new Map();
       rxRows().forEach((entry, index) => {
-        if (!rvIn(acc, index, filter) || (query && !rvNorm(entry.title).includes(query))) return;
+        if (!rvIn(acc, index, filter) || (query && !rvNorm(rvTitle(entry)).includes(query))) return;
         const key = rvGroupKey(entry, index);
         if (!groups.has(key)) groups.set(key, { key, entry, members: [] });
         groups.get(key).members.push(index);
@@ -1280,7 +1281,7 @@ export default {
       const on = picks.filter((index) => acc.picked.has(index)).length;
       const flagged = group.members.filter((index) => rvFlagged(acc, index)).length;
       const gk = esc(group.key);
-      const title = episodes ? entry.title || T("editor.table.untitled") : `${entry.title || T("editor.table.untitled")}${entry.year ? ` (${entry.year})` : ""}`;
+      const title = episodes ? rvTitle(entry) || T("editor.table.untitled") : `${entry.title || T("editor.table.untitled")}${entry.year ? ` (${entry.year})` : ""}`;
       const sub = (episodes
         ? [T("library.quickAdd.review.episodes", {count: group.members.length}), flagged ? T("library.quickAdd.review.needLook", {count: flagged}) : ""]
         : [rvWhenOf(first), ...rvNotes(acc, first)]).filter(Boolean).join(" · ");
