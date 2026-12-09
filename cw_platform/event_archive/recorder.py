@@ -464,6 +464,19 @@ class RunRecorder:
             self._flush()
             return
 
+        if event == "status_mapping:skipped":
+            item = _as_map(f.get("item"))
+            src, dst = _norm_prov(f.get("src")), _norm_prov(f.get("dst"))
+            reason = str(f.get("reason") or "")
+            self._add(event_type="write_skipped", operation="update", severity="info", feature="history",
+                      pair_key=_pair_key(src, dst) if src and dst else None,
+                      source_provider=src or None, destination_provider=dst or None,
+                      source_instance=str(f.get("src_instance") or "default"), destination_instance=str(f.get("dst_instance") or "default"),
+                      item_key=history_sync_key(item) or None, reason=reason,
+                      detail={"pair_id": str(f.get("pair_id") or ""), "status_mapping": True}, **_item_fields(item))
+            self._flush()
+            return
+
         if event == "apply:unresolved":
             src, si, dst, di = self._destination_route(f.get("provider"), f.get("destination_instance"))
             for it in (f.get("items") or []):

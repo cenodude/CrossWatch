@@ -31,7 +31,7 @@ from .config_base import tracker_root
 
 FEATURES: tuple[str, ...] = ("watchlist", "history", "ratings", "progress", "collection")
 DB_NAME = "tracker.db"
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 NOTES = "notes"
 NOTE_STATUSES: tuple[str, ...] = ("watching", "planned", "completed", "on_hold", "dropped")
 _NOTES_FILE = "notes.json"
@@ -346,6 +346,19 @@ def _columns(key: str, data: Any) -> tuple[Any, ...]:
     )
 
 
+def _item_note_key(key: str, data: Any) -> str:
+    kind, _, show_key, _, _, _, _, tmdb, imdb = _columns(key, data)
+    if kind in ("episode", "season"):
+        return f"show:{show_key if show_key is not None else 'title:'}"
+    if kind in ("show", "anime"):
+        return f"show:tmdb:{tmdb}" if tmdb else f"show:title:{str(_map_of(data).get('title') or '').lower()}"
+    if tmdb:
+        return f"movie:tmdb:{tmdb}"
+    if imdb:
+        return f"movie:imdb:{imdb}"
+    return f"movie:key:{key.split('@', 1)[0]}"
+
+
 def _map_of(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
@@ -618,6 +631,7 @@ class TrackerStore(TrackerAutomation):
             conn.execute(statement)
         conn.execute("INSERT OR IGNORE INTO automatic_batches SELECT batch,batch FROM changes WHERE feature='status_control' AND action='note' AND json_extract(after,'$.origin')='automatic' AND json_extract(after,'$.reason') IS NOT NULL")
         conn.execute("INSERT OR IGNORE INTO history_revisions VALUES('', hex(randomblob(16)))")
+        TrackerStore._clean_orphan_notes(conn)
         for event, refs in (("INSERT", ("NEW",)), ("DELETE", ("OLD",)), ("UPDATE", ("OLD", "NEW"))):
             statements = []
             for ref in refs:
@@ -645,6 +659,36 @@ class TrackerStore(TrackerAutomation):
                         source = f"SELECT substr(i.when_at,1,10), hex(randomblob(16)) FROM items i WHERE {scope} AND {ref}.runtime IS NOT NULL AND i.scope='' AND i.feature='history' AND i.item_key={ref}.item_key AND i.kind IN ('movie','episode')"
                     statements.append("INSERT INTO history_revisions(day,revision) " + source + " ON CONFLICT(day) DO UPDATE SET revision=excluded.revision;")
                 conn.execute(f"CREATE TRIGGER IF NOT EXISTS history_revision_{table}_{event.lower()} AFTER {event} ON {table}{condition} BEGIN {' '.join(statements)} END")
+
+    @staticmethod
+    def _clean_orphan_notes(conn: sqlite3.Connection) -> None:
+        if conn.execute("SELECT 1 FROM meta WHERE key='orphan_notes_cleaned'").fetchone():
+            return
+        conn.execute("INSERT INTO meta(key, value) VALUES('orphan_notes_cleaned', '1')")
+        notes = {str(key): int(updated or 0) for key, updated in conn.execute("SELECT title_key, updated_ns FROM notes").fetchall()}
+        if not notes:
+            return
+        kept = {str(key) for (key,) in conn.execute(f"SELECT DISTINCT {_ITEM_NOTE_KEY} FROM items WHERE scope=''").fetchall()}
+        rowless = {key: updated for key, updated in notes.items() if key not in kept}
+        if not rowless:
+            return
+        deleted: dict[str, int] = {}
+        for key, before, created in conn.execute(
+            "SELECT old_key, before, created_ns FROM changes WHERE scope='' AND action='delete' AND new_key IS NULL AND before IS NOT NULL"
+            f" AND feature IN ({', '.join('?' for _ in FEATURES)})", FEATURES,
+        ).fetchall():
+            note_key = _item_note_key(str(key), _safe_loads(before))
+            if note_key in rowless and int(created) > deleted.get(note_key, 0):
+                deleted[note_key] = int(created)
+        gone = [key for key, updated in rowless.items() if deleted.get(key, 0) > updated]
+        if not gone:
+            return
+        batch, now = uuid.uuid4().hex, time.time_ns()
+        for key in gone:
+            before = TrackerStore._note_get(conn, key)
+            TrackerStore._note_put(conn, key, None, now)
+            TrackerStore._note_change(conn, batch, key, None, before, None, now)
+        TrackerStore._bump(conn)
 
     def _cached(self, conn: sqlite3.Connection, name: str, args: tuple[Any, ...], compute: Callable[[], Any]) -> Any:
         rev = _rev(conn)
@@ -1207,6 +1251,9 @@ class TrackerStore(TrackerAutomation):
                     self._put_state(conn, self._scope, feature, dict(items or {}), ts=int(ts or time.time()), changed=changed)
                     if changed:
                         recorded = self._record_changes(conn, batch, feature, log, changed)
+                    if recorded and log == "delete":
+                        self._drop_orphan_notes(conn, batch, [_item_note_key(key, _safe_loads(before)) for key, before, after in changed or []
+                                                              if after is None and before is not None], time.time_ns())
                     self._guard_write(conn, after=True)
             if recorded and batches is not None:
                 batches[batch_key] = batch
@@ -1834,10 +1881,12 @@ class TrackerStore(TrackerAutomation):
         expected: Mapping[str, Any] | None = None,
         follow: Mapping[str, Any] | None = None,
         note_status: Mapping[str, Any] | None = None,
+        drop_orphan_notes: bool = False,
     ) -> str | None:
         if feature not in FEATURES:
             raise ValueError(f"Unsupported kind: {feature!r}")
-        return self.apply([(feature, key, new_key, data) for key, new_key, data in changes], action=action, expected=expected, follow=follow, note_status=note_status)
+        return self.apply([(feature, key, new_key, data) for key, new_key, data in changes], action=action, expected=expected, follow=follow,
+                          note_status=note_status, drop_orphan_notes=drop_orphan_notes)
 
     def apply(
         self,
@@ -1849,9 +1898,11 @@ class TrackerStore(TrackerAutomation):
         note_status: Mapping[str, Any] | None = None,
         note_changes: Mapping[str, Any] | None = None,
         control_changes: Mapping[str, Any] | None = None,
+        drop_orphan_notes: bool = False,
         _conn: sqlite3.Connection | None = None,
     ) -> str | None:
         rows = list(changes)
+        removed: list[str] = []
         if not rows and not note_changes and not control_changes:
             raise ValueError("no_changes")
         if any(feature not in FEATURES for feature, *_ in rows):
@@ -1881,6 +1932,8 @@ class TrackerStore(TrackerAutomation):
                         continue
                     if key:
                         conn.execute("DELETE FROM items WHERE scope='' AND feature=? AND item_key=?", (feature, key))
+                        if target is None:
+                            removed.append(_item_note_key(key, _loads(before)))
                     if target and data is not None:
                         conn.execute(_UPSERT_ITEM, ("", feature, target, after, *_columns(target, data)))
                     conn.execute(
@@ -1890,6 +1943,8 @@ class TrackerStore(TrackerAutomation):
                     )
                     self._forget_checks(conn, feature, [key, target])
                     changed_features.add(feature)
+                if drop_orphan_notes:
+                    self._drop_orphan_notes(conn, batch, removed, now)
                 if follow:
                     self._follow_note(conn, follow, batch, now)
                 if note_status is not None:
@@ -2072,6 +2127,29 @@ class TrackerStore(TrackerAutomation):
                 None if after is None else _dumps(after), now, _change_find(before, after),
             ),
         )
+
+    def _drop_orphan_notes(self, conn: sqlite3.Connection, batch: str, keys: Iterable[str], now: int) -> None:
+        wanted = list(dict.fromkeys(key for key in keys if key))
+        noted: list[str] = []
+        for start in range(0, len(wanted), 500):
+            chunk = wanted[start:start + 500]
+            noted += [str(key) for (key,) in conn.execute(
+                f"SELECT title_key FROM notes WHERE title_key IN ({', '.join('?' for _ in chunk)})", chunk).fetchall()]
+        if not noted:
+            return
+        left: set[str] = set()
+        for start in range(0, len(noted), 500):
+            chunk = noted[start:start + 500]
+            left |= {str(key) for (key,) in conn.execute(
+                f"SELECT DISTINCT {_ITEM_NOTE_KEY} FROM items WHERE scope='' AND {_ITEM_NOTE_KEY} IN ({', '.join('?' for _ in chunk)})",
+                chunk).fetchall()}
+        gone = [key for key in noted if key not in left]
+        for key in gone:
+            before = self._note_get(conn, key)
+            self._note_put(conn, key, None, now)
+            self._note_change(conn, batch, key, None, before, None, now)
+        if gone:
+            self._bump(conn)
 
     def note(self, key: str) -> dict[str, Any] | None:
         with self._db() as conn:

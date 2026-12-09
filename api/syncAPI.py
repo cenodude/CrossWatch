@@ -584,7 +584,7 @@ def _slim_sync_log_obj(obj: Any) -> dict[str, Any] | None:
     ev = str(obj.get("event") or "")
     if ev == "ui:spotlight":
         return {}
-    if ev == "apply:unresolved":
+    if ev in ("apply:unresolved", "status_mapping:skipped"):
         return {}
     if ev in ("archive:item_failures", "archive:item_successes"):
         return {}

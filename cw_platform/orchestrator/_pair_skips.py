@@ -1,29 +1,44 @@
 # cw_platform/orchestrator/_pair_skips.py
-# Items a pair leaves out on purpose: dropped shows in Ignore mode and watches before a rewatch reset.
+# Items a pair leaves out on purpose: dropped shows in Ignore mode, watches before a rewatch reset and provider skips.
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
+from ..id_map import canonical_key
 from ..local_db import pair_skips as store
+from ..provider_instances import normalize_instance_id
 from ._dropped import matches_dropped_show
 from ._history_resets import ResetPlan, reset_before
 
 Endpoint = tuple[str, str]
 
 
+def endpoint_token(provider: Any, instance: Any = None) -> str:
+    name = str(provider or "").strip().upper()
+    inst = normalize_instance_id(instance)
+    return name if inst == "default" else f"{name}@{inst}"
+
+
 def skip_state(endpoints: tuple[Endpoint, Endpoint], *, dropped: Iterable[str] = (),
-               resets: Mapping[str, int] | None = None) -> dict[str, Any]:
+               resets: Mapping[str, int] | None = None,
+               skipped: Mapping[Endpoint, Iterable[str]] | None = None) -> dict[str, Any]:
     tokens = sorted({str(token) for token in dropped if str(token or "").strip()})
     dates = {str(token): int(when) for token, when in (resets or {}).items() if token and when is not None}
-    if not tokens and not dates:
+    keys = {endpoint_token(*endpoint): sorted({str(key) for key in found if str(key or "").strip()})
+            for endpoint, found in (skipped or {}).items()}
+    keys = {token: found for token, found in keys.items() if token and found}
+    if not tokens and not dates and not keys:
         return {}
-    return {
+    state: dict[str, Any] = {
         "endpoints": [[str(provider).upper(), str(instance or "default")] for provider, instance in endpoints],
         "dropped": tokens,
         "resets": dates,
     }
+    if keys:
+        state["skipped"] = keys
+    return state
 
 
 def record_pair_skips(
@@ -33,19 +48,20 @@ def record_pair_skips(
     *,
     dropped: Iterable[str] = (),
     reset_plan: ResetPlan | None = None,
+    skipped: Mapping[Endpoint, Iterable[str]] | None = None,
     emit: Callable[..., Any],
 ) -> None:
     scope = getattr(state_store, "pair_scope", None)
     if not scope:
         return
-    state = skip_state(endpoints, dropped=dropped, resets=reset_plan.reset_at if reset_plan else None)
+    state = skip_state(endpoints, dropped=dropped, resets=reset_plan.reset_at if reset_plan else None, skipped=skipped)
     try:
         store.save(state_store.base_path, scope, str(feature or "").lower(), state)
     except Exception as exc:
         emit("debug", msg="pair_skips.save_failed", feature=feature, error=str(exc)[:200])
 
 
-Rule = tuple[set[str], dict[str, int]]
+Rule = tuple[set[str], dict[str, int], dict[str, set[str]]]
 Route = tuple[str, str]
 
 
@@ -59,17 +75,30 @@ def _rule(state: Mapping[str, Any] | None) -> Rule | None:
             resets[str(show)] = int(when)
         except (TypeError, ValueError):
             continue
-    return (dropped, resets) if dropped or resets else None
+    raw = state.get("skipped")
+    skipped = {str(token): {str(key) for key in keys if key} for token, keys in raw.items()
+               if isinstance(keys, list)} if isinstance(raw, Mapping) else {}
+    skipped = {token: keys for token, keys in skipped.items() if keys}
+    return (dropped, resets, skipped) if dropped or resets or skipped else None
 
 
-def _rule_reason(rule: Rule | None, item: Mapping[str, Any]) -> str:
+def _item_key(item: Mapping[str, Any]) -> str:
+    try:
+        return str(item.get("_key") or canonical_key(item) or "")
+    except Exception:
+        return ""
+
+
+def _rule_reason(rule: Rule | None, item: Mapping[str, Any], dst: str = "") -> str:
     if rule is None:
         return ""
-    dropped, resets = rule
+    dropped, resets, skipped = rule
     if dropped and matches_dropped_show(item, dropped):
         return "dropped"
     if reset_before(resets, item):
         return "rewatch_reset"
+    if skipped.get(dst) and _item_key(item) in skipped[dst]:
+        return "provider_skipped"
     return ""
 
 
@@ -88,7 +117,7 @@ class PairSkips:
         rules = self.routes.get((str(feature or "").lower(), src, dst))
         if not rules or not isinstance(item, Mapping):
             return ""
-        reasons = [_rule_reason(rule, item) for rule in rules]
+        reasons = [_rule_reason(rule, item, dst) for rule in rules]
         return reasons[0] if all(reasons) else ""
 
     def skipped(self, feature: str, src: str, dst: str, item: Mapping[str, Any]) -> bool:

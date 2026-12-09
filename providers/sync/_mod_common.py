@@ -18,6 +18,7 @@ import requests
 
 from ._log import log as cw_log
 from cw_platform.run_control import raise_if_cancelled
+from cw_platform.interactive_reads import replaying
 
 __VERSION__ = "0.2.1"
 MAX_RETRY_AFTER_SLEEP_S = 60.0
@@ -116,6 +117,22 @@ def build_op_result(
         if value is not None:
             res[key] = value
     return res
+
+
+def with_skipped_keys(result: dict[str, Any], *, dry_run: bool = False) -> dict[str, Any]:
+    rows = result.get("results") or []
+    taken = {*(result.get("unresolved_keys") or []), *(result.get("confirmed_keys") or [])}
+    skipped = [key for key in dedup_keys(
+        row.get("canonical_key") or row.get("key")
+        for row in rows
+        if isinstance(row, Mapping) and str(row.get("status") or "") == "skipped"
+    ) if key not in taken]
+    if dry_run or result.get("dry_run") or not skipped:
+        return result
+    result["skipped_keys"] = dedup_keys([*(result.get("skipped_keys") or []), *skipped])
+    if not isinstance(result.get("presence_confirmed_keys"), list):
+        result["presence_confirmed_keys"] = [] if replaying() else list(result.get("confirmed_keys") or [])
+    return result
 
 EmitFn = Callable[[str, Mapping[str, Any]], None]
 FeatureLabelFn = Callable[[str, str, Mapping[str, Any]], str]

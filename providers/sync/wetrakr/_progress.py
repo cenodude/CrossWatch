@@ -13,7 +13,7 @@ from typing import Any
 from cw_platform.app_version import app_version
 from cw_platform.run_control import raise_if_cancelled
 from providers.sync._log import log
-from providers.sync._mod_common import build_op_result
+from providers.sync._mod_common import build_op_result, with_skipped_keys
 from providers.sync._progress_policy import as_epoch, decide_progress_write
 from ._common import WeTrakrSyncError, _activities, add_index_item, body_of, identifier, int_value, item_key, matching, media_item, playing_rows, request, write_lock
 
@@ -188,7 +188,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
             replace_retained(build_index, current)
             result = build_op_result(ok=not unresolved, count=len(confirmed), confirmed_keys=confirmed,
                                      unresolved=unresolved, unresolved_keys=[row["key"] for row in unresolved], results=results, skipped=len(results))
-            return accepted_result(result, confirmed)
+            return with_skipped_keys(accepted_result(result, confirmed))
         if attempted:
             try:
                 after = adapter.build_index("progress")
@@ -203,8 +203,8 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
             except WeTrakrSyncError:
                 unresolved.extend({"key": key, "reason": "verification_failed"} for key in attempted)
     log("WETRAKR", "progress", "info", "write_done", op="add", ok=not unresolved, applied=len(confirmed), unresolved=len(unresolved), skipped=len(results))
-    return build_op_result(ok=not unresolved, count=len(confirmed), confirmed_keys=confirmed,
-                           unresolved=unresolved, unresolved_keys=[row["key"] for row in unresolved], results=results, skipped=len(results))
+    return with_skipped_keys(build_op_result(ok=not unresolved, count=len(confirmed), confirmed_keys=confirmed,
+                           unresolved=unresolved, unresolved_keys=[row["key"] for row in unresolved], results=results, skipped=len(results)))
 
 
 def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = False) -> dict[str, Any]:
