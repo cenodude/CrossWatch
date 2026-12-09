@@ -1949,6 +1949,7 @@
         "unresolved": "thông báo xem lại",
         "errors": "lỗi"
       },
+      "mapExcludedHint": "Cố ý không thay đổi, ví dụ vì đích đã ghi nhận là đã hoàn thành, hoặc tựa đã bị loại trừ hay không còn ở nguồn.",
       "hideNotices": "Ẩn thông báo",
       "showNotices_one": "Hiện {{count}} thông báo",
       "showNotices_other": "Hiện {{count}} thông báo",

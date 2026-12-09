@@ -1949,6 +1949,7 @@
         "unresolved": "review notices",
         "errors": "errors"
       },
+      "mapExcludedHint": "Not changed on purpose, for example because the destination already has it as completed, or the title is excluded or no longer on the source.",
       "hideNotices": "Hide notices",
       "showNotices_one": "Show {{count}} notice",
       "showNotices_other": "Show {{count}} notices",

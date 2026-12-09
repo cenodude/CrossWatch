@@ -1949,6 +1949,7 @@
         "unresolved": "审查通知",
         "errors": "错误"
       },
+      "mapExcludedHint": "有意未更改，例如目标已标记为已完成，或该标题已被排除或已不在来源中。",
       "hideNotices": "隐藏通知",
       "showNotices_one": "显示 {{count}} 则通知",
       "showNotices_other": "显示 {{count}} 则通知",

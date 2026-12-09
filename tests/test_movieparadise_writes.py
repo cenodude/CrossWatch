@@ -508,10 +508,22 @@ def test_failed_library_cleanup_keeps_the_history_removal(api) -> None:
 def test_skipped_percent_only_pause_does_not_look_up_the_runtime(api, monkeypatch: pytest.MonkeyPatch) -> None:
     writes, answers = api
     item = {"type": "movie", "ids": {"tmdb": "1"}, "progress_percent": 25, "progress_at": "2026-11-30T10:00:00Z"}
-    answers += [_Resp({"media": {"runtime": 100}}), _Resp({"items": [{"index": 0, "status": "conflict", "reason": "before_connect"}], "complete": True})]
+    answers += [_Resp({"media": {"runtime": 100}}), _Resp({"items": [{"index": 0, "status": "conflict", "reason": "cleared"}], "complete": True})]
     _module().add("progress", [item])
     again = _module().add("progress", [item])
-    assert len(writes) == 2 and again["results"][0]["reason"] == "movieparadise_before_connect"
+    assert len(writes) == 2 and again["results"][0]["reason"] == "movieparadise_cleared"
+
+
+def test_old_before_connect_refusals_are_sent_again(api) -> None:
+    from providers.sync.movieparadise import _progress
+
+    writes, answers = api
+    item = {"type": "movie", "ids": {"tmdb": "1"}, "progress_percent": 25, "progress_at": "2026-11-30T10:00:00Z"}
+    answers += [_Resp({"media": {"runtime": 100}}), _Resp({"items": [{"index": 0, "status": "ok"}], "complete": True})]
+    adapter = _module()
+    _progress._memory_path(adapter).write_text('{"tmdb:1": [1796000000.0, "before_connect"]}', encoding="utf-8")
+    result = adapter.add("progress", [item])
+    assert writes[-1]["path"] == "/v1/sync/playback" and result["ok"] is True and not result.get("skipped_keys")
 
 
 def test_free_accounts_send_no_resume_points(api) -> None:
