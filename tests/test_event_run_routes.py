@@ -3,7 +3,7 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
-from cw_platform.event_archive.groups import _summarize
+from cw_platform.event_archive.groups import _summarize, run_route_endpoints
 
 
 def _plan(src, dst, si="default", di="default", feature="watchlist"):
@@ -159,3 +159,20 @@ def test_every_pair_that_ran_gets_a_last_run(tmp_path):
     assert runs["p2"]["status"] == "ok"
     assert runs["p3"]["status"] == "failed"
     c.close()
+
+
+def test_route_endpoints_keep_providers_and_instances():
+    routes = run_route_endpoints([_plan("PLEX", "TRAKT", si="home"), _plan("PLEX", "SIMKL", si="home"),
+                                  _plan("SIMKL", "TRAKT", di="P01"), _plan("TRAKT", "SIMKL", si="P01")])
+    assert routes == [
+        {"source": {"provider": "PLEX", "instance": "home"},
+         "destinations": [{"provider": "TRAKT", "instance": "default"}, {"provider": "SIMKL", "instance": "default"}],
+         "more": 0, "both": False},
+        {"source": {"provider": "SIMKL", "instance": "default"},
+         "destinations": [{"provider": "TRAKT", "instance": "P01"}], "more": 0, "both": True},
+    ]
+
+
+def test_route_endpoints_count_hidden_destinations():
+    routes = run_route_endpoints([_plan("CROSSWATCH", dst) for dst in ("PLEX", "TRAKT", "SIMKL", "EMBY")])
+    assert len(routes[0]["destinations"]) == 3 and routes[0]["more"] == 1

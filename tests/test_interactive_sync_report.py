@@ -66,6 +66,29 @@ def test_two_way_results_preserve_direction_and_instances():
     assert row["destinations"][1] == dict(provider="TRAKT", instance="other", added=7, updated=4, removed=5, skipped=4, errors=1, unresolved=2)
 
 
+def test_status_writes_join_the_history_row_of_their_destination():
+    collector = SyncReport()
+    collector.record("history", "CROSSWATCH", "MOVIEPARADISE", "default", "default", "one-way", {"added": 19, "removed": 6})
+    collector.record("watchlist", "CROSSWATCH", "MOVIEPARADISE", "default", "default", "one-way", {})
+    for _ in range(29):
+        collector.record("history", "CROSSWATCH", "MOVIEPARADISE", "default", "default", "one-way", {"updated": 1})
+    collector.record("history", "MOVIEPARADISE", "CROSSWATCH", "default", "default", "one-way", {"updated": 1})
+    assert [row["feature"] for row in collector.features] == ["history", "watchlist"]
+    row = collector.features[0]
+    assert (row["added"], row["updated"], row["removed"]) == (19, 30, 6)
+    assert [(dest["provider"], dest["updated"]) for dest in row["destinations"]] == [("MOVIEPARADISE", 29), ("CROSSWATCH", 1)]
+    assert row["destinations"][0]["added"] == 19
+
+
+def test_two_way_status_write_joins_the_matching_side():
+    collector = SyncReport()
+    collector.record("history", "PLEX", "TRAKT", "home", "other", "two-way", dict(adds_to_A=1, adds_to_B=2))
+    collector.record("history", "TRAKT", "PLEX", "other", "home", "one-way", {"updated": 1})
+    row = collector.features[0]
+    assert len(collector.features) == 1 and row["updated"] == 1
+    assert row["destinations"][0] == dict(provider="PLEX", instance="home", added=1, updated=1, removed=0, skipped=0, errors=0, unresolved=0, blocked=0)
+
+
 def test_playlist_results_do_not_invent_destination_or_item_receipts():
     collector = SyncReport()
     collector.record("playlists", "PLEX", "TRAKT", "default", "other", "two-way",

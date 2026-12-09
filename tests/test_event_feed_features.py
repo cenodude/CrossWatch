@@ -65,6 +65,9 @@ def test_only_runs_with_the_feature_are_returned_with_their_own_routes(client: T
     watchlist = _items(client, "feature=watchlist")
     assert [item["id"] for item in watchlist] == [1, 2]
     assert "PLEX ⇄ TRAKT (Watchlist)" in watchlist[0]["summary"]
+    assert watchlist[0]["routes"] == [{"source": {"provider": "PLEX", "instance": "default"},
+                                       "destinations": [{"provider": "TRAKT", "instance": "default"}], "more": 0, "both": True}]
+    assert ratings[1]["routes"][0]["source"] == {"provider": "PLEX", "instance": "home"}
     assert _items(client, "feature=collection") == []
 
 

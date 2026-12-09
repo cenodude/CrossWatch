@@ -201,6 +201,51 @@ def test_history_add_sends_dates_and_leaves_unknown_dates_out(api) -> None:
     assert result["count"] == 2
 
 
+def _merged_copy() -> dict[str, Any]:
+    return {"type": "movie", "title": "Arrival", "ids": {"tmdb": "329865"}, "watched": True, "watched_at": "2026-01-01T20:05:00Z"}
+
+
+def _merge_copy_into_first_play(api) -> None:
+    _, answers = api
+    answers.append(_Resp({"items": [{"index": 0, "status": "already", "play_id": "p:1"}], "complete": True}))
+    _module(_cw_history_rewatches=True).add("history", [_merged_copy()])
+
+
+def test_history_copy_merged_into_a_nearby_play_is_present_on_the_next_plan(api) -> None:
+    from cw_platform.history_events import history_sync_key
+    from cw_platform.orchestrator._history_rewatches import history_event_diff
+
+    _merge_copy_into_first_play(api)
+    index = _module(_cw_history_rewatches=True).build_index("history")
+    movies = {key: item for key, item in index.items() if item["type"] == "movie"}
+    assert sorted(item["watched_at"] for item in movies.values()) == [
+        "2026-01-01T20:00:00Z", "2026-01-01T20:05:00Z", "2026-02-01T20:00:00Z"]
+    source = [{"type": "movie", "title": "Arrival", "ids": {"tmdb": "329865"}, "watched": True, "watched_at": stamp}
+              for stamp in ("2026-01-01T20:00:00Z", "2026-02-01T20:00:00Z")] + [_merged_copy()]
+    tokens = lambda item: {f"tmdb:{(item.get('ids') or {}).get('tmdb')}"}
+    adds, removes = history_event_diff({history_sync_key(item, event_mode=True): item for item in source}, movies, tokens)
+    assert adds == [] and removes == []
+
+
+def test_history_merged_copy_removal_keeps_the_real_play(api) -> None:
+    writes, _ = api
+    _merge_copy_into_first_play(api)
+    module = _module(_cw_history_rewatches=True)
+    alias = next(item for item in module.build_index("history").values() if item.get("watched_at") == "2026-01-01T20:05:00Z")
+    result = module.remove("history", [alias])
+    assert result["count"] == 1
+    assert [w["path"] for w in writes] == ["/v1/sync/history"]
+    stamps = [item["watched_at"] for item in _module(_cw_history_rewatches=True).build_index("history").values() if item["type"] == "movie"]
+    assert sorted(stamps) == ["2026-01-01T20:00:00Z", "2026-02-01T20:00:00Z"]
+
+
+def test_history_merged_copy_is_not_remembered_without_rewatches(api, tmp_path) -> None:
+    _, answers = api
+    answers.append(_Resp({"items": [{"index": 0, "status": "already", "play_id": "p:1"}], "complete": True}))
+    _module().add("history", [_merged_copy()])
+    assert not (tmp_path / "feed.merged.json").exists()
+
+
 def test_history_remove_takes_every_play_rewatches_first(api) -> None:
     writes, answers = api
     answers += [_ok_all, _ok_all]

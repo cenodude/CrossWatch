@@ -184,7 +184,22 @@ class SyncReport:
                 totals[key] += count(result.get(f"{key}_to_A")) + count(result.get(f"{key}_to_B"))
         elif feature != "playlists":
             destinations.append(dict(provider=dst, instance=dst_instance, **totals))
-        self.features.append(dict(feature=feature, **totals, manual_excluded=manual_excluded, destinations=destinations))
+        existing = next((row for row in self.features if row["feature"] == feature), None)
+        if existing is None:
+            self.features.append(dict(feature=feature, **totals, manual_excluded=manual_excluded, destinations=destinations))
+            return
+        for key in COUNTERS:
+            existing[key] += totals[key]
+        existing["manual_excluded"] += manual_excluded
+        for row in destinations:
+            same = next((known for known in existing["destinations"]
+                         if (known["provider"], known["instance"]) == (row["provider"], row["instance"])), None)
+            if same is None:
+                existing["destinations"].append(row)
+                continue
+            for key, value in row.items():
+                if key not in ("provider", "instance"):
+                    same[key] = same.get(key, 0) + value
 
     def finish(self, session, execution, result):
         totals = {key: count(result.get(key)) if result is not None else sum(row[key] for row in self.features) for key in COUNTERS}

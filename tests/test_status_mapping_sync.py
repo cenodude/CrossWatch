@@ -106,6 +106,25 @@ def test_unmatched_status_notices_follow_enabled_direction_rules(sync_case, reve
     assert len(notices) == int(included)
 
 
+@pytest.mark.parametrize("preview", [True, False])
+def test_unmatched_statuses_for_titles_this_sync_adds_say_they_wait(sync_case, preview):
+    case = sync_case
+    case.rows["a"]["2"] = row(Status.DROPPED, "2")
+    case.rows["a"]["3"] = row(Status.DROPPED, "3")
+    plan = InteractivePlan()
+    episode = {"type": "episode", "title": "S01E01", "season": 1, "episode": 1, "show_ids": {"tmdb": "2"}, "watched_at": "2026-01-01T20:00:00Z"}
+    if not preview:
+        plan.filter("history", "B", "default", "add", [episode])
+        plan = InteractivePlan(preview=False, selected=set(plan.rows))
+    plan.filter("history", "B", "default", "add", [episode])
+    plan.filter("history", "A", "default", "add", [{**episode, "show_ids": {"tmdb": "3"}}])
+    case.ctx.interactive = plan
+    run(case)
+    details = [notice["detail"] for notice in plan.notices]
+    assert any(detail.startswith("1 status entries wait for titles this sync adds.") for detail in details)
+    assert any(detail.startswith("1 status entries have no unique matching title") for detail in details)
+
+
 def test_completed_destination_is_preserved_without_a_repeated_notice(sync_case):
     case = sync_case
     case.rows["b"]["1"] = row(Status.COMPLETED)

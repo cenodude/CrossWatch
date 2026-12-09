@@ -3,7 +3,11 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import json
+import time
 from collections.abc import Iterable, Mapping
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from cw_platform.history_dates import unknown_watch
@@ -13,11 +17,57 @@ from cw_platform.interactive_reads import retained_read
 from providers.sync._log import log
 from providers.sync._mod_common import build_op_result
 
+from . import _common
 from ._common import (
-    PROVIDER, MovieParadiseSyncError, child_item, collect_payloads, feed_snapshot, int_value, item_reason, media_ids,
-    media_item, post_items, target_payload, titles, write_result,
+    PROVIDER, MovieParadiseSyncError, child_item, collect_payloads, feed_lock, feed_snapshot, int_value, item_reason,
+    media_ids, media_item, post_items, target_payload, titles, write_result,
 )
 from ._common import watched_at as watched_stamp
+
+MERGE_MEMORY = 5000
+
+
+def _merged_path(adapter: Any) -> Path:
+    return _common.feed_path(adapter).with_suffix(".merged.json")
+
+
+def _merged(adapter: Any) -> dict[str, float]:
+    try:
+        data = json.loads(_merged_path(adapter).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {key: float(value) for key, value in data.items()
+            if isinstance(key, str) and "@" in key and isinstance(value, (int, float)) and not isinstance(value, bool)}
+
+
+def _merge_token(play_id: Any, epoch: int) -> str:
+    return f"{play_id}@{epoch}"
+
+
+def _update_merged(adapter: Any, add: Iterable[str] = (), drop: Iterable[str] = ()) -> None:
+    add, drop = set(add), set(drop)
+    if not add and not drop:
+        return
+    with feed_lock(adapter):
+        memory = _merged(adapter)
+        now = time.time()
+        memory.update({token: now for token in add})
+        for token in drop:
+            memory.pop(token, None)
+        kept = sorted(memory.items(), key=lambda pair: pair[1])[-MERGE_MEMORY:]
+        _common._save_store(_merged_path(adapter), dict(kept))
+
+
+def _merged_answers(rows: list[tuple[str, dict[str, Any]]], answers: Mapping[str, Mapping[str, Any]]) -> set[str]:
+    out: set[str] = set()
+    for key, payload in rows:
+        answer = answers.get(key) or {}
+        epoch = history_epoch_from_value(payload.get("watched_at"))
+        if answer.get("status") == "already" and answer.get("play_id") and epoch is not None:
+            out.add(_merge_token(answer["play_id"], int(epoch)))
+    return out
 
 
 def _dated(item: dict[str, Any], watched_at: Any) -> dict[str, Any]:
@@ -87,6 +137,7 @@ def _add(out: dict[str, dict[str, Any]], item: dict[str, Any], event_mode: bool)
 def build_index(adapter: Any, *, force: bool = False) -> dict[str, dict[str, Any]]:
     event_mode = bool(adapter.config.get("_cw_history_rewatches"))
     out: dict[str, dict[str, Any]] = {}
+    by_play: dict[str, dict[str, Any]] = {}
     for media, state in titles(feed_snapshot(adapter, force=force)):
         for play in state.get("history") or []:
             if not isinstance(play, Mapping):
@@ -94,10 +145,22 @@ def build_index(adapter: Any, *, force: bool = False) -> dict[str, dict[str, Any
             item = _dated(_play_item(media, play), play.get("watched_at"))
             if play.get("id"):
                 item["_movieparadise_play_id"] = str(play["id"])
+                by_play[str(play["id"])] = item
             _add(out, item, event_mode)
         for item in _claimed(media, state):
             _add(out, unknown_watch(item), event_mode)
-    log(PROVIDER, "history", "info", "index_done", count=len(out), rewatches=event_mode)
+    merged = 0
+    for token in _merged(adapter) if event_mode else ():
+        play_id, _, stamp = token.rpartition("@")
+        base = by_play.get(play_id)
+        if base is None or not stamp.isdigit() or history_epoch_from_value(base.get("watched_at")) == int(stamp):
+            continue
+        alias = dict(base)
+        alias.pop("_cw_event_key", None)
+        alias["watched_at"] = datetime.fromtimestamp(int(stamp), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        _add(out, alias, event_mode)
+        merged += 1
+    log(PROVIDER, "history", "info", "index_done", count=len(out), rewatches=event_mode, merged=merged or None)
     return out
 
 
@@ -228,6 +291,8 @@ def _remove(adapter: Any, items: list[Mapping[str, Any]], *, dry_run: bool) -> d
     play_rows: dict[str, tuple[int, str]] = {}
     confirmed: list[str] = []
     unresolved: list[dict[str, Any]] = []
+    merged = _merged(adapter) if event_mode else {}
+    forget: set[str] = set()
     for item in items:
         key = _key(adapter, item)
         if item.get("type") not in ("movie", "episode"):
@@ -237,6 +302,12 @@ def _remove(adapter: Any, items: list[Mapping[str, Any]], *, dry_run: bool) -> d
         plays = _plays_for(state, item) if state is not None else []
         if event_mode and item.get("_movieparadise_play_id"):
             plays = [play for play in plays if str(play.get("id")) == str(item["_movieparadise_play_id"])]
+            epoch = history_epoch_from_value(item.get("watched_at"))
+            token = _merge_token(item["_movieparadise_play_id"], int(epoch)) if epoch is not None else ""
+            if token in merged and plays and history_epoch_from_value(plays[0].get("watched_at")) != epoch:
+                forget.add(token)
+                confirmed.append(key)
+                continue
         if not plays:
             if state is not None and item.get("type") == "episode" and _is_claimed(state, item):
                 unresolved.append({"key": key, "reason": "movieparadise_claimed"})
@@ -250,8 +321,10 @@ def _remove(adapter: Any, items: list[Mapping[str, Any]], *, dry_run: bool) -> d
             rows.append((row_key, {"id": str(play["id"])}))
             if state is not None:
                 play_rows[row_key] = (id(state), str(play["id"]))
+    if not dry_run:
+        _update_merged(adapter, drop=forget)
     if dry_run or not rows:
-        return build_op_result(ok=not unresolved, count=len(owners) if dry_run else len(confirmed),
+        return build_op_result(ok=not unresolved, count=len(owners) + len(forget) if dry_run else len(confirmed),
                                confirmed_keys=None if dry_run else confirmed, unresolved=unresolved,
                                unresolved_keys=[r["key"] for r in unresolved], dry_run=dry_run or None)
     answers = post_items(adapter, "/v1/sync/history/remove", rows, "history")
@@ -278,7 +351,10 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
     if dry_run or not rows:
         return build_op_result(ok=not unresolved, count=len(rows) if dry_run else 0, unresolved=unresolved,
                                unresolved_keys=[r["key"] for r in unresolved], dry_run=dry_run or None)
-    confirmed, unresolved = write_result("history", post_items(adapter, "/v1/sync/history", rows, "history"), unresolved, op="add")
+    answers = post_items(adapter, "/v1/sync/history", rows, "history")
+    if adapter.config.get("_cw_history_rewatches"):
+        _update_merged(adapter, add=_merged_answers(rows, answers))
+    confirmed, unresolved = write_result("history", answers, unresolved, op="add")
     return build_op_result(ok=not unresolved, count=len(confirmed), confirmed_keys=confirmed,
                            unresolved=unresolved, unresolved_keys=[r["key"] for r in unresolved])
 

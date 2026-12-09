@@ -388,6 +388,48 @@ def _run_routes(plan_events: list[dict[str, Any]]) -> str:
     return f"{shown} +{more} more" if more > 0 else shown
 
 
+def _instance_id(v: Any) -> str:
+    try:
+        from ..provider_instances import normalize_instance_id
+        return normalize_instance_id(v)
+    except Exception:
+        return str(v or "").strip() or "default"
+
+
+def run_route_endpoints(plan_events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    seen: dict[frozenset[tuple[str, str]], dict[str, Any]] = {}
+    for e in plan_events:
+        si, di = e.get("source_instance"), e.get("destination_instance")
+        if str(_detail(e).get("sync_user") or "").strip():
+            si, di = _parent_instance(si), _parent_instance(di)
+        a = (_P(e.get("source_provider")), _instance_id(si))
+        b = (_P(e.get("destination_provider")), _instance_id(di))
+        if not a[0] or not b[0]:
+            continue
+        key = frozenset((a, b))
+        if key in seen:
+            if seen[key]["a"] == b and seen[key]["b"] == a:
+                seen[key]["both"] = True
+            continue
+        seen[key] = {"a": a, "b": b, "both": False}
+    routes: dict[Any, dict[str, Any]] = {}
+    for row in seen.values():
+        a, b = row["a"], row["b"]
+        if row["both"]:
+            routes[(a, b, True)] = {"source": a, "destinations": [b], "both": True}
+        else:
+            routes.setdefault((a, False), {"source": a, "destinations": [], "both": False})["destinations"].append(b)
+    return [
+        {
+            "source": {"provider": route["source"][0], "instance": route["source"][1]},
+            "destinations": [{"provider": p, "instance": i} for p, i in route["destinations"][:_ROUTES_SHOWN]],
+            "more": max(0, len(route["destinations"]) - _ROUTES_SHOWN),
+            "both": route["both"],
+        }
+        for route in list(routes.values())[:_ROUTES_SHOWN]
+    ]
+
+
 def _summarize(status: str, events: list[dict[str, Any]], feature: str, dst: str, norm_op: str, reason_code: str, feat_issues: dict[str, int] | None = None) -> str:
     verb = _VERB.get(norm_op, norm_op or "update")
     past = _PAST.get(norm_op, "updated")
