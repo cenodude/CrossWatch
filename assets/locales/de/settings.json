@@ -1949,6 +1949,7 @@
         "unresolved": "Prüfhinweise",
         "errors": "Fehler"
       },
+      "mapExcludedHint": "Absichtlich nicht geändert, zum Beispiel weil das Ziel den Titel bereits als abgeschlossen führt oder der Titel ausgeschlossen ist oder in der Quelle fehlt.",
       "hideNotices": "Hinweise ausblenden",
       "showNotices_one": "{{count}} Hinweis anzeigen",
       "showNotices_other": "{{count}} Hinweise anzeigen",

@@ -1949,6 +1949,7 @@
         "unresolved": "meldingen om te bekijken",
         "errors": "fouten"
       },
+      "mapExcludedHint": "Bewust niet gewijzigd, bijvoorbeeld omdat de bestemming het al als voltooid heeft, of omdat de titel is uitgesloten of niet meer bij de bron staat.",
       "hideNotices": "Meldingen verbergen",
       "showNotices_one": "{{count}} melding tonen",
       "showNotices_other": "{{count}} meldingen tonen",
