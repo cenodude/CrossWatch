@@ -1889,14 +1889,18 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             emit("debug", msg="anime_mapping.anime_only_filtered", feature=feature, dst=dst, skipped=anime_only_skipped)
 
     library_skipped: list[tuple[Any, str]] = []
-    if adds and not dst_down and _library_presence.requested(feature, fcfg) and _library_presence.supported(dst_ops, feature):
-        known_alias = _alias_index(dst_full) if feature == "progress" else {}
-        adds, library_skipped, presence_error = _library_presence.split_absent(
-            dst_ops, dst_cfg, feature, adds, call=provider_call,
-            known=(lambda it: _present(dst_full, known_alias, it)) if feature == "progress" else None,
-        )
-        emit("debug", msg="library_only.filtered", feature=feature, dst=dst,
-             kept=len(adds), skipped=len(library_skipped), error=presence_error or None)
+    library_absent: dict[tuple[str, str], list[str] | None] = {}
+    if _library_presence.requested(feature, fcfg) and _library_presence.supported(dst_ops, feature):
+        library_absent[(dst, dst_inst)] = None if dst_down else []
+        if adds and not dst_down:
+            known_alias = _alias_index(dst_full) if feature == "progress" else {}
+            adds, library_skipped, presence_error = _library_presence.split_absent(
+                dst_ops, dst_cfg, feature, adds, call=provider_call,
+                known=(lambda it: _present(dst_full, known_alias, it)) if feature == "progress" else None,
+            )
+            emit("debug", msg="library_only.filtered", feature=feature, dst=dst,
+                 kept=len(adds), skipped=len(library_skipped), error=presence_error or None)
+            library_absent[(dst, dst_inst)] = None if presence_error else _library_presence.absent_tokens(library_skipped)
 
     adds = filter_provider_adds(dst_ops, dst_cfg, feature, adds)
 
@@ -2468,7 +2472,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     if not (cancelled or dry_run_flag) and getattr(ctx, "write_state_json", True):
         record_pair_skips(ctx.state_store, feature, ((src, src_inst), (dst, dst_inst)),
                           dropped=(set() if src_tags_dropped else set(src_dropped_tokens)) | set(dst_dropped_tokens),
-                          reset_plan=reset_plan, skipped={(dst, dst_inst): skipped_absent} if feature == "progress" else None, emit=emit)
+                          reset_plan=reset_plan, skipped={(dst, dst_inst): skipped_absent} if feature == "progress" else None,
+                          absent=library_absent, emit=emit)
 
     if (not cancelled) and getattr(ctx, "write_state_json", True):
         try:

@@ -1711,7 +1711,9 @@
       "title": "Accounts shown",
       "intro": "Choose which accounts {{tab}} includes. Sync and the Editor are not affected.",
       "none": "No account has data here yet.",
-      "saved": "Saved. {{tab}} now shows the chosen accounts."
+      "saved": "Saved. {{tab}} now shows the chosen accounts.",
+      "syncMissing": "Missing counts",
+      "syncMissingHelp": "Only count titles a sync pair can add here"
     },
     "journal": {
       "summary": "History summary",

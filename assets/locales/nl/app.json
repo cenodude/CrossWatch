@@ -1711,7 +1711,9 @@
       "title": "Getoonde accounts",
       "intro": "Kies welke accounts {{tab}} meeneemt. Sync en de Editor veranderen niet.",
       "none": "Nog geen account heeft hier gegevens.",
-      "saved": "Opgeslagen. {{tab}} toont nu de gekozen accounts."
+      "saved": "Opgeslagen. {{tab}} toont nu de gekozen accounts.",
+      "syncMissing": "Ontbrekende titels",
+      "syncMissingHelp": "Tel alleen titels die een syncpaar hier kan toevoegen"
     },
     "journal": {
       "summary": "Samenvatting geschiedenis",

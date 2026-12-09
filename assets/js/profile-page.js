@@ -4123,7 +4123,7 @@
   const HUB_ACCOUNT_TABS = { history: "profile.history.title", ratings: "profile.ratings.title", watchlist: "common.media.watchlist", collection: "profile.tabs.collection" };
   let accountsFeature = "";
 
-  function accountsMarkup(rows) {
+  function accountsMarkup(rows, attr = "account", checked = (row) => row.included !== false, preset = () => true) {
     const groups = new Map();
     rows.forEach((row) => {
       const key = String(row.provider || "").toLowerCase();
@@ -4132,7 +4132,7 @@
     });
     return [...groups.entries()].sort((a, b) => (visibleProviderLabel(a[0]) || a[0]).localeCompare(visibleProviderLabel(b[0]) || b[0])).map(([provider, list]) => {
       const logo = providerLogLogo(provider);
-      const options = list.map((row) => `<label class="pf-option"><input type="checkbox" data-account="${esc(`${row.provider}:${row.instance}`)}"${row.included !== false ? " checked" : ""}><span>${esc(row.instance === "default" ? T("common.labels.default") : row.label || row.instance)}</span></label>`).join("");
+      const options = list.map((row) => `<label class="pf-option"><input type="checkbox" data-${attr}="${esc(`${row.provider}:${row.instance}`)}" data-default="${preset(row) ? "1" : "0"}"${checked(row) ? " checked" : ""}><span>${esc(row.instance === "default" ? T("common.labels.default") : row.label || row.instance)}</span></label>`).join("");
       return `<section class="pf-provider"><div class="pf-provider-head"><h4>${logo ? `<img src="${esc(logo)}" alt="" onerror="this.remove()">` : ""}${esc(visibleProviderLabel(provider) || provider.toUpperCase())}</h4></div><span class="pf-options">${options}</span></section>`;
     }).join("") || `<div class="cw-tl-dialog-note">${TH("profile.accounts.none")}</div>`;
   }
@@ -4146,8 +4146,14 @@
     $("#profile-accounts-intro").textContent = T("profile.accounts.intro", { tab });
     $("#profile-accounts-error").textContent = "";
     const submit = dialog.querySelector('[type="submit"]');
+    const missingSection = $("#profile-accounts-missing-section");
+    const missingList = $("#profile-accounts-missing");
     submit.disabled = true;
     list.innerHTML = `<div class="cw-tl-dialog-note">${TH("common.status.loading")}</div>`;
+    if (missingSection && missingList) {
+      missingSection.hidden = true;
+      missingList.innerHTML = "";
+    }
     if (!dialog.open && !window.CW?.MobileUI?.openDialog(dialog)) dialog.showModal();
     $("#profile-accounts-title")?.focus({ preventScroll: true });
     try {
@@ -4155,6 +4161,11 @@
       if (!dialog.open || accountsFeature !== feature) return;
       const rows = Array.isArray(data.accounts) ? data.accounts : [];
       list.innerHTML = accountsMarkup(rows);
+      const counted = rows.filter((row) => typeof row.sync_missing === "boolean");
+      if (missingSection && missingList && rows.length > 1 && counted.length) {
+        missingList.innerHTML = accountsMarkup(counted, "sync-missing", (row) => row.sync_missing, (row) => !!row.sync_missing_default);
+        missingSection.hidden = false;
+      }
       submit.disabled = !rows.length || data.can_edit === false;
     } catch (error) {
       list.innerHTML = `<div class="cw-tl-dialog-note">${esc(error?.message || T("common.status.failed"))}</div>`;
@@ -4166,8 +4177,12 @@
     const dialog = $("#profile-accounts-dialog");
     const feature = accountsFeature;
     const excluded = [...dialog.querySelectorAll("input[data-account]")].filter((input) => !input.checked).map((input) => input.dataset.account);
+    const body = { feature, excluded };
+    if ($("#profile-accounts-missing-section")?.hidden === false) {
+      body.sync_missing = [...dialog.querySelectorAll("input[data-sync-missing]")].filter((input) => input.checked).map((input) => input.dataset.syncMissing);
+    }
     try {
-      await post("/api/profile/hub-accounts", { feature, excluded });
+      await post("/api/profile/hub-accounts", body);
       dialog.close();
       toast(T("profile.accounts.saved", { tab: T(HUB_ACCOUNT_TABS[feature]) }));
       invalidateLists();
@@ -4183,7 +4198,7 @@
     dialog.querySelector("form")?.addEventListener("submit", (event) => void saveAccounts(event));
     dialog.addEventListener("click", (event) => {
       if (event.target?.closest?.("[data-accounts-cancel]")) dialog.close();
-      if (event.target?.closest?.("[data-accounts-reset]")) dialog.querySelectorAll("input[data-account]").forEach((input) => { input.checked = true; });
+      if (event.target?.closest?.("[data-accounts-reset]")) dialog.querySelectorAll("input[data-account], input[data-sync-missing]").forEach((input) => { input.checked = input.dataset.default !== "0"; });
     });
     document.addEventListener("click", (event) => {
       const button = event.target?.closest?.("[data-hub-accounts]");
@@ -5920,7 +5935,7 @@
       const select = q("coverage");
       if (!select) return;
       coverageOptions ??= select.innerHTML;
-      const rows = state.endpoints.length > 1 ? state.endpoints.filter((ref) => ref.missing != null) : [];
+      const rows = state.endpoints.length > 1 ? state.endpoints.filter((ref) => ref.missing != null && (Number(ref.missing) > 0 || endpointRef(ref) === state.missing)) : [];
       if (state.missing && !rows.some((ref) => endpointRef(ref) === state.missing)) state.missing = "";
       const html = coverageOptions + rows.map((ref) => `<option value="${esc(`missing:${endpointRef(ref)}`)}" data-provider="${esc(ref.provider)}">${esc(T("profile.side.missingOn", { name: accountName(ref) }))} (${esc(count(ref.missing))})</option>`).join("");
       if (select.dataset.signature !== html) {

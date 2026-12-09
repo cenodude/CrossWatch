@@ -67,7 +67,7 @@ from api.dashboardAPI import _dashboard_widgets_version
 from api.watchlistAPI import _item_for_user_filter as _watchlist_item_for_user_filter
 from api.watchlistAPI import _load_watchlist_state, _tmdb_api_key, _watchlist_version
 from cw_platform.access_policy import clean_managed_permissions, managed_user_can_write, scope_state_to_instances
-from services import hub_accounts, hub_tracker, profile_history, state_corrections
+from services import hub_accounts, hub_missing, hub_tracker, profile_history, state_corrections
 from services.media_scope import MediaScope
 from services.dashboard_widgets import _tracker_feature_items
 from services.watchlist import build_watchlist
@@ -1296,10 +1296,12 @@ def _profile_history_index(cfg: dict[str, Any], profile_id: str, source: str) ->
                 _tracker_feature_items("ratings" if ratings else "history"), "ratings" if ratings else "history"
             ),
             user_filter=scoped,
+            limited=lambda endpoints: hub_missing.rules(cfg, feature, endpoints, CONFIG_DIR),
         )
 
     excluded = hub_accounts.signature(cfg, feature) if feature else ()
-    index = profile_history.cached_history_index((wanted, profile_id, version, excluded) if version else None, build)
+    missing = hub_missing.signature(cfg, feature, CONFIG_DIR)
+    index = profile_history.cached_history_index((wanted, profile_id, version, excluded, missing) if version else None, build)
     return index, version
 
 
@@ -1578,7 +1580,12 @@ def _hub_account_rows(cfg: dict[str, Any], profile_id: str, feature: str) -> lis
     state = {"history": _history_state, "ratings": _ratings_state, "watchlist": _load_watchlist_state, "collection": _collection_state}[feature]()
     extra = [("CROSSWATCH", normalize_instance_id(inst)) for inst in list_instance_ids(cfg, "crosswatch")] if feature in ("history", "ratings") else []
     user_filter = _history_user_filter(cfg, profile_id)
-    return hub_accounts.accounts(cfg, user_filter, feature, state, extra)
+    rows = hub_accounts.accounts(cfg, user_filter, feature, state, extra)
+    if feature in hub_missing.FEATURES:
+        for row in rows:
+            row["sync_missing"] = hub_missing.enabled(cfg, feature, row["provider"], row["instance"])
+            row["sync_missing_default"] = hub_missing.default(row["provider"])
+    return rows
 
 
 @router.get("/hub-accounts")
@@ -1606,12 +1613,19 @@ def api_profile_hub_accounts_save(request: Request, payload: dict[str, Any] = Bo
         return _json_error("profile_scope_denied", 403)
     feature = str(payload.get("feature") or "")
     wanted = payload.get("excluded")
-    if feature not in hub_accounts.FEATURES or not isinstance(wanted, list):
+    sync_missing = payload.get("sync_missing")
+    if feature not in hub_accounts.FEATURES or not isinstance(wanted, list) or not isinstance(sync_missing, (list, type(None))):
         return _json_error("invalid_request", 400)
     profile_id = str(effective_user_profile_id(cfg, token, user_profile) or "").strip()
     visible = [(row["provider"], row["instance"]) for row in _hub_account_rows(cfg, profile_id, feature)]
     user_filter = _history_user_filter(cfg, profile_id)
-    update_config(lambda current: hub_accounts.save(current, user_filter, feature, visible, wanted))
+
+    def save(current: dict[str, Any]) -> None:
+        hub_accounts.save(current, user_filter, feature, visible, wanted)
+        if sync_missing is not None:
+            hub_missing.save(current, feature, visible, sync_missing)
+
+    update_config(save)
     profile_history.clear_history_cache()
     return JSONResponse({"ok": True, "feature": feature, "accounts": _hub_account_rows(load_config() or {}, profile_id, feature)})
 

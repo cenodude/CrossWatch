@@ -1711,7 +1711,9 @@
       "title": "Angezeigte Konten",
       "intro": "Wähle, welche Konten {{tab}} einbezieht. Sync und der Editor bleiben unverändert.",
       "none": "Noch kein Konto hat hier Daten.",
-      "saved": "Gespeichert. {{tab}} zeigt jetzt die gewählten Konten."
+      "saved": "Gespeichert. {{tab}} zeigt jetzt die gewählten Konten.",
+      "syncMissing": "Fehlende Titel",
+      "syncMissingHelp": "Nur Titel zählen, die ein Sync-Paar hier hinzufügen kann"
     },
     "journal": {
       "summary": "Verlaufsübersicht",

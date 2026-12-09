@@ -17,6 +17,7 @@ from typing import Any
 from cw_platform.anime_mapping.history_coords import NATIVE_ANIME_ID_KEYS
 from cw_platform.history_events import base_key_from_history_event, history_epoch_from_item, history_epoch_from_key, is_history_event_key
 from cw_platform.id_map import KEY_PRIORITY, _se_fragment, _show_id_from, canonical_key
+from cw_platform.library_presence import title_tokens
 from cw_platform.profile_preferences import display_timezone
 
 from services import dashboard_widgets as dw
@@ -131,8 +132,44 @@ def _unfit_endpoints(source: str, endpoints: list[tuple[str, str]]) -> dict[str,
     out: dict[str, tuple[tuple[str, str], ...]] = {}
     for typ in _KNOWN_TYPES:
         kind = _DECLARED_TYPE_ALIASES.get(typ, typ)
-        out[typ] = tuple(endpoint for endpoint in endpoints if allowed.get(endpoint[0]) is not None and kind not in allowed[endpoint[0]])
+        out[typ] = tuple(endpoint for endpoint in endpoints if (types := allowed.get(endpoint[0])) is not None and kind not in types)
     return out
+
+
+def _limits(
+    limited: Callable[[list[tuple[str, str]]], Mapping[tuple[str, str], frozenset[str] | None]] | None,
+    endpoints: list[tuple[str, str]],
+) -> dict[tuple[str, str], frozenset[str] | None]:
+    if limited is None or not endpoints:
+        return {}
+    try:
+        found = limited(endpoints) or {}
+    except Exception:
+        return {}
+    known = set(endpoints)
+    return {endpoint: absent for endpoint, absent in found.items() if endpoint in known}
+
+
+def _limited_skip(row: Mapping[str, Any], limits: Mapping[tuple[str, str], frozenset[str] | None],
+                  skip: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:
+    tokens: set[str] | None = None
+    out: list[tuple[str, str]] = []
+    for endpoint, absent in limits.items():
+        if endpoint in row["_endpoints"] or endpoint in skip:
+            continue
+        if absent is None:
+            out.append(endpoint)
+            continue
+        if tokens is None:
+            tokens = set(title_tokens({"type": row["_type"], "ids": row.get("ids"), "season": row.get("season"), "episode": row.get("episode")}))
+        if not tokens.isdisjoint(absent):
+            out.append(endpoint)
+    return tuple(out)
+
+
+def _shown_skip(row: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
+    quiet = row.get("_quiet") or ()
+    return tuple(endpoint for endpoint in row.get("_skip") or () if endpoint not in quiet)
 
 
 def _settled(row: Mapping[str, Any]) -> int:
@@ -332,6 +369,7 @@ def build_history_index(
     tracker_items: Any = None,
     user_filter: Mapping[str, Any] | None = None,
     cfg: Mapping[str, Any] | None = None,
+    limited: Callable[[list[tuple[str, str]]], Mapping[tuple[str, str], frozenset[str] | None]] | None = None,
 ) -> dict[str, Any]:
     from cw_platform.rating_scales import rating_comparator
 
@@ -376,11 +414,15 @@ def build_history_index(
 
     ordered = sorted(endpoints)
     unfit = _unfit_endpoints(wanted, ordered)
+    limits = _limits(limited, ordered) if wanted in _COVERAGE_SOURCES else {}
     for row in rows:
         skip = tuple(endpoint for endpoint in unfit.get(row["_type"], ()) if endpoint not in row["_endpoints"])
-        if skip:
-            row["_skip"] = skip
-        if "_raw_keys" in row and (not row["_coverage_comparable"] or _settled(row) >= len(ordered)):
+        quiet = _limited_skip(row, limits, skip) if limits else ()
+        if quiet:
+            row["_quiet"] = quiet
+        if skip or quiet:
+            row["_skip"] = skip + quiet
+        if "_raw_keys" in row and (not row["_coverage_comparable"] or _settled(row) - len(quiet) >= len(ordered)):
             del row["_raw_keys"]
     counts: dict[str, Any] = {"all": len(rows), **{typ: 0 for typ in _TYPES[wanted]}}
     provider_counts: dict[str, int] = {}
@@ -693,7 +735,7 @@ def _public_row(row: Mapping[str, Any], source: str, endpoints: list[tuple[str, 
             out["missing"] = []
         else:
             seen = (ack or {}).get(str(row.get("key") or "")) or frozenset()
-            skip = row.get("_skip") or ()
+            skip = _shown_skip(row)
             out["missing"] = [_ref(endpoint) for endpoint in endpoints if endpoint not in present and endpoint not in seen and endpoint not in skip]
             if seen:
                 out["acknowledged"] = [_ref(endpoint) for endpoint in endpoints if endpoint in seen]
@@ -1323,7 +1365,7 @@ def title_presence(index: dict[str, Any], media: str, tmdb: Any, imdb: Any = "")
         out["agree"] = not latest.get("_mismatch")
         out["rating_adjusted"] = bool(latest.get("_rating_adjusted"))
         out["present"] = _rated_refs(latest)
-        latest_skip = latest.get("_skip") or ()
+        latest_skip = _shown_skip(latest)
         out["missing"] = [_ref(endpoint) for endpoint in endpoints if endpoint not in latest_endpoints and endpoint not in latest_skip]
         if latest.get("key"):
             out["entry"] = selection_entry(latest)
