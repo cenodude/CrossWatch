@@ -238,14 +238,32 @@ def _history_add_tokens(review, endpoint):
     return out
 
 
-def matched_records(left, right, *, allow_mapping=True):
+def _ids_conflict(a, b, allow_mapping):
+    a_ids, b_ids = _identity_ids(a, allow_mapping), _identity_ids(b, allow_mapping)
+    shared = set(a_ids) & set(b_ids)
+    return any(str(a_ids[key]) != str(b_ids[key]) for key in shared if key in {"anilist", "mal", "kitsu", "anidb", "tmdb", "imdb", "tvdb", "simkl", "wetrakr", "trakt"})
+
+
+def _token_index(records, allow_mapping):
     index = {}
-    for ident, record in right.items():
+    for ident, record in records.items():
         for token in _tokens(record, allow_mapping):
             index.setdefault(token, set()).add(ident)
+    return index
+
+
+def _candidates(record, others, index, allow_mapping):
+    hits = set().union(*(index.get(token, set()) for token in _tokens(record, allow_mapping)))
+    if len(hits) > 1:
+        hits = {hit for hit in hits if not _ids_conflict(record, others[hit], allow_mapping)}
+    return hits
+
+
+def matched_records(left, right, *, allow_mapping=True):
+    index = _token_index(right, allow_mapping)
     candidates = {}
     for ident, record in left.items():
-        hits = set().union(*(index.get(token, set()) for token in _tokens(record, allow_mapping)))
+        hits = _candidates(record, right, index, allow_mapping)
         if len(hits) == 1:
             candidates[ident] = next(iter(hits))
     counts = {}
@@ -253,9 +271,7 @@ def matched_records(left, right, *, allow_mapping=True):
         counts[ident] = counts.get(ident, 0) + 1
     for a_id, b_id in candidates.items():
         a, b = left[a_id], right[b_id]
-        a_ids, b_ids = _identity_ids(a, allow_mapping), _identity_ids(b, allow_mapping)
-        shared = set(a_ids) & set(b_ids)
-        if counts[b_id] == 1 and not any(str(a_ids[key]) != str(b_ids[key]) for key in shared if key in {"anilist", "mal", "kitsu", "anidb", "tmdb", "imdb", "tvdb", "simkl", "wetrakr", "trakt"}):
+        if counts[b_id] == 1 and not _ids_conflict(a, b, allow_mapping):
             yield a, b
 
 
@@ -301,15 +317,19 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
             summaries[pair_id]["errors" if error else "unresolved"] += 1
         ctx.emit("status_mapping:review", pair_id=pair_id, feature="history", src=pair.get("source"), dst=pair.get("target"),
                  reason=reason, title=title, **({"kind": "note"} if note else {}))
-        if item and not note:
+        if item and error:
             ctx.emit("apply:unresolved", pair_id=pair.get("id"), feature="history", provider=pair.get("target"),
                      destination_instance=pair.get("target_instance") or "default", op="update", items=[{"item": item, "reason": reason}])
+        elif item and not note:
+            ctx.emit("status_mapping:skipped", pair_id=pair_id, feature="history", src=pair.get("source"), dst=pair.get("target"),
+                     src_instance=pair.get("source_instance") or "default", dst_instance=pair.get("target_instance") or "default",
+                     reason=reason, item=item)
         if review is not None:
             if error:
                 review.failed_features.add("status mapping")
-            if not preview and not note and review.on_result:
+            if not preview and error and review.on_result:
                 review.on_result("history", pair.get("source"), pair.get("target"), pair.get("source_instance") or "default",
-                                 pair.get("target_instance") or "default", "one-way", {"errors" if error else "unresolved": 1})
+                                 pair.get("target_instance") or "default", "one-way", {"errors": 1})
             notice = {"feature": "history", "provider": pair.get("target"), "reason": "Status mapping", "detail": reason + (" — " + item["title"] if item and item.get("title") else "")}
             if notice not in review.notices:
                 review.notices.append(notice)
@@ -381,12 +401,24 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
             publish_status(ctx, pair, "read", **summary)
             if missing:
                 adding = {endpoint: _history_add_tokens(review, endpoint) for endpoint in dict.fromkeys((scope.a, scope.b))}
-                waiting = sum(1 for record, direction in unmatched
-                              if _tokens(record, allow_mapping) & adding[scope.b if direction == Direction.FORWARD else scope.a])
+                sides = {Direction.FORWARD: (scope.b, right), Direction.REVERSE: (scope.a, left)}
+                indexes = {}
+                waiting, unclear = 0, []
+                for record, direction in unmatched:
+                    endpoint, others = sides[direction]
+                    if _tokens(record, allow_mapping) & adding[endpoint]:
+                        waiting += 1
+                        continue
+                    if endpoint not in indexes:
+                        indexes[endpoint] = _token_index(others, allow_mapping)
+                    if adapters[endpoint].creates_missing or _candidates(record, others, indexes[endpoint], allow_mapping):
+                        unclear.append(record)
                 if waiting:
                     report(pair, f"{waiting} status entries wait for titles this sync adds. They are proposed on the next sync.")
-                if missing - waiting:
-                    report(pair, f"{missing - waiting} status entries have no unique matching title on the other side. No status was written for those entries.")
+                if unclear:
+                    names = [str(record.item.get("title") or record.native_id) for record in unclear[:3]]
+                    more = f" and {len(unclear) - 3} more" if len(unclear) > 3 else ""
+                    report(pair, f"{len(unclear)} status entries have no unique matching title on the other side ({', '.join(names)}{more}). No status was written for those entries.")
             noted = {id(record): record for record in [*(r for side in ((left, right) if scope.two_way else (left,)) for r in side.values()),
                                                        *(r for match in matched for r in match)] if _skipped_code(record)}
             guarded: set[int] = set()
@@ -595,7 +627,7 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
     for pair in pairs:
         if pair.get("id") in summaries:
             summary = summaries[pair.get("id")]
-            summary["state"] = "attention" if summary["errors"] or summary["unresolved"] else "complete"
+            summary["state"] = "attention" if summary["errors"] else "complete"
             if run_id and issues.get(pair.get("id")):
                 try:
                     reviews.record_issues(run_id, pair.get("id"), issues[pair.get("id")])

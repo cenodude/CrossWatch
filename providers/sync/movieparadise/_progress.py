@@ -17,7 +17,7 @@ from cw_platform import movieparadise_http as mp_http
 from cw_platform.id_map import canonical_key
 from cw_platform.interactive_reads import retained_read
 from providers.sync._log import log
-from providers.sync._mod_common import build_op_result
+from providers.sync._mod_common import build_op_result, with_skipped_keys
 from providers.sync._progress_policy import as_epoch
 
 from ._common import (
@@ -356,13 +356,13 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
         payload.update(position_ms=position, paused_at=_iso(stamps[key]))
         rows.append((key, payload))
     if dry_run or not rows:
-        return build_op_result(ok=not unresolved, count=len(rows) if dry_run else 0, unresolved=unresolved,
+        return with_skipped_keys(build_op_result(ok=not unresolved, count=len(rows) if dry_run else 0, unresolved=unresolved,
                                unresolved_keys=[row["key"] for row in unresolved], results=results,
-                               skipped=len(results), dry_run=dry_run or None)
+                               skipped=len(results), dry_run=dry_run or None), dry_run=dry_run)
     confirmed: list[str] = []
     refused = _answer_rows(post_items(adapter, "/v1/sync/playback", rows, "progress"), confirmed, unresolved, results)
     _remember(adapter, {key: (stamps[key], reason) for key, reason in refused.items() if reason in REMEMBERED})
-    return _result("add", confirmed, unresolved, results)
+    return with_skipped_keys(_result("add", confirmed, unresolved, results))
 
 
 def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = False) -> dict[str, Any]:

@@ -2094,6 +2094,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                     _bust_snapshot(dst)
             cancelled = bool((upd_res or {}).get("cancelled")) or bool(cancel_requested())
 
+    skipped_absent: set[str] = set()
     if adds and not cancelled:
         if dst_down:
             record_unresolved(dst, feature, adds, hint="provider_down:add", instance=dst_cfg.get("_cw_provider_instance"))
@@ -2262,6 +2263,10 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                     if feature == "history" and not history_event_mode:
                         dst_canonical[dk] = item
                 _bust_snapshot(dst)
+            if feature == "progress" and skipped_keys_set:
+                dst_alias_skip = _alias_index(dst_full)
+                skipped_absent = {k for k in skipped_keys_set if k not in dst_full
+                                  and not (k in key2item and _find_in_idx(dst_full, dst_alias_skip, key2item[k]))}
             post_apply_add_res = add_res
             cancelled = bool((add_res or {}).get("cancelled")) or bool(cancel_requested())
 
@@ -2456,7 +2461,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     if not (cancelled or dry_run_flag) and getattr(ctx, "write_state_json", True):
         record_pair_skips(ctx.state_store, feature, ((src, src_inst), (dst, dst_inst)),
                           dropped=(set() if src_tags_dropped else set(src_dropped_tokens)) | set(dst_dropped_tokens),
-                          reset_plan=reset_plan, emit=emit)
+                          reset_plan=reset_plan, skipped={(dst, dst_inst): skipped_absent} if feature == "progress" else None, emit=emit)
 
     if (not cancelled) and getattr(ctx, "write_state_json", True):
         try:

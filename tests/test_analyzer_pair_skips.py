@@ -1,5 +1,5 @@
 # tests/test_analyzer_pair_skips.py
-# CrossWatch - Analyzer leaves out items a pair skips on purpose: dropped shows and watches before a rewatch reset
+# CrossWatch - Analyzer leaves out items a pair skips on purpose: dropped shows, watches before a rewatch reset and provider skips
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 import services.analyzer as A
+from cw_platform.id_map import canonical_key
 from cw_platform.local_db import pair_skips as store
 from cw_platform.orchestrator._pair_skips import PairSkips, skip_state
 from cw_platform.pair_scope import pair_feature_scope
@@ -56,6 +57,42 @@ def test_pair_skips_need_every_pair_on_a_route_to_agree():
     assert mixed.reason("history", "TRAKT", "PLEX", pre) == ""
     assert reverse.reason("history", "TRAKT", "PLEX", pre) == "rewatch_reset"
     assert reverse.reason("history", "PLEX", "TRAKT", pre) == ""
+
+
+def test_provider_skips_only_match_their_destination():
+    state = skip_state((("KODI", "default"), ("TRAKT", "home")), skipped={("TRAKT", "home"): {"tmdb:5"}, ("KODI", "default"): set()})
+    assert state["skipped"] == {"TRAKT@home": ["tmdb:5"]}
+    skips = PairSkips([("progress", [("KODI", "TRAKT@home"), ("TRAKT@home", "KODI")], state)])
+    item = {"type": "movie", "title": "Movie 5", "ids": {"tmdb": "5"}}
+
+    assert skips.reason("progress", "KODI", "TRAKT@home", item) == "provider_skipped"
+    assert skips.reason("progress", "KODI", "TRAKT@home", {**item, "ids": {"tmdb": "6"}}) == ""
+    assert skips.reason("progress", "TRAKT@home", "KODI", item) == ""
+    assert skips.reason("history", "KODI", "TRAKT@home", item) == ""
+    assert skip_state((("KODI", "default"), ("TRAKT", "default")), skipped={("TRAKT", "default"): set()}) == {}
+
+
+def test_analyzer_does_not_flag_items_the_provider_skipped(config_base):
+    pair = {"id": "p1", "enabled": True, "source": "CROSSWATCH", "target": "MOVIEPARADISE", "mode": "one-way",
+            "features": {"progress": {"enable": True, "add": True}}}
+    cfg: dict[str, Any] = {"sync": {}, "runtime": {}, "pairs": [pair]}
+    refused = {"type": "episode", "title": "S06E02", "season": 6, "episode": 2, "show_ids": {"tmdb": "69478"}, "ids": {},
+               "progress_at": "2026-10-17T22:08:35Z", "progress_percent": 20}
+    other = {**refused, "episode": 3, "title": "S06E03"}
+    keys = [canonical_key(refused), canonical_key(other)]
+    state = {"providers": {"CROSSWATCH": {"progress": {"baseline": {"items": dict(zip(keys, (refused, other)))}}},
+                           "MOVIEPARADISE": {"progress": {"baseline": {"items": {}}}}}}
+    store.save(config_base, pair_feature_scope(cfg, pair, "progress", 1), "progress",
+               skip_state((("CROSSWATCH", "default"), ("MOVIEPARADISE", "default")), skipped={("MOVIEPARADISE", "default"): [keys[0]]}))
+
+    ctx = A._analysis_context(state, cfg)
+
+    assert A._missing_targets(ctx, "CROSSWATCH", "progress", keys[0], refused) == []
+    assert A._missing_targets(ctx, "CROSSWATCH", "progress", keys[1], other) == ["MOVIEPARADISE"]
+    [row] = A._pair_exclusions(state, ctx=ctx)
+    assert row["excluded_provider_skipped"] == 1 and row["excluded_total"] == 1
+    problems = A._problems(state, None, cfg=cfg, ctx=ctx, include_system=False, include_hints=False)
+    assert [p["key"] for p in problems if p["type"] == "missing_peer"] == [keys[1]]
 
 
 def test_another_pair_without_the_option_keeps_its_mismatches(config_base, monkeypatch):

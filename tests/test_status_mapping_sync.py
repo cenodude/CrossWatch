@@ -19,8 +19,8 @@ from cw_platform.status_mapping_store import StatusStore
 from providers.sync._status_mapping import NativeStatusAdapter, Record, skipped
 
 
-def row(status, ident="1", *, note="unchanged"):
-    return Record(ident, "shows", {"type": "show", "ids": {"tmdb": ident}, "title": "Title " + ident},
+def row(status, ident="1", *, note="unchanged", ids=None, title=None):
+    return Record(ident, "shows", {"type": "show", "ids": ids or {"tmdb": ident}, "title": title or "Title " + ident},
                   Observation(ReadState.PRESENT, status, status.value, note, False, False), {})
 
 
@@ -67,7 +67,7 @@ def test_unmatched_titles_without_a_status_are_not_reported(sync_case, native, c
     read = next(kwargs for name, kwargs in case.events if name == "status_mapping:read")
     reviews = [kwargs["reason"] for name, kwargs in case.events if name == "status_mapping:review" and "no unique matching" in kwargs["reason"]]
     assert read["unmatched"] == int(counted)
-    assert len(reviews) == int(counted)
+    assert not reviews
 
 
 def test_status_writes_share_one_preflight_and_one_readback_per_side(sync_case, monkeypatch):
@@ -98,6 +98,9 @@ def test_unmatched_status_notices_follow_enabled_direction_rules(sync_case, reve
     direction = "b_to_a" if reverse else "a_to_b"
     case.pair["status_mapping"]["directions"][direction]["shows"]["watching"]["include"] = included
     case.rows["b" if reverse else "a"]["2"] = row(Status.WATCHING, "2")
+    for ident, tvdb in (("x", "5"), ("y", "6")):
+        case.rows["a" if reverse else "b"][ident] = Record(ident, "shows", {"type": "show", "ids": {"tmdb": "2", "tvdb": tvdb}, "title": ident},
+                                                           Observation(ReadState.ABSENT), {})
     case.ctx.interactive = InteractivePlan()
     run(case)
     read = next(value for event, value in case.events if event == "status_mapping:read")
@@ -122,7 +125,53 @@ def test_unmatched_statuses_for_titles_this_sync_adds_say_they_wait(sync_case, p
     run(case)
     details = [notice["detail"] for notice in plan.notices]
     assert any(detail.startswith("1 status entries wait for titles this sync adds.") for detail in details)
-    assert any(detail.startswith("1 status entries have no unique matching title") for detail in details)
+    assert not any("no unique matching title" in detail for detail in details)
+
+
+def test_titles_the_destination_lacks_and_cannot_create_are_counted_without_a_notice(sync_case):
+    case = sync_case
+    case.rows["a"]["2"] = row(Status.DROPPED, "2")
+    case.ctx.interactive = InteractivePlan()
+    run(case)
+    read = next(value for event, value in case.events if event == "status_mapping:read")
+    assert read["unmatched"] == 1
+    assert not case.ctx.interactive.notices
+
+
+def test_ambiguous_titles_are_named_in_the_notice(sync_case):
+    case = sync_case
+    case.rows["a"]["2"] = row(Status.DROPPED, "2", title="Fargo")
+    for ident, tvdb in (("x", "5"), ("y", "6")):
+        case.rows["b"][ident] = row(Status.WATCHING, ident, ids={"tmdb": "2", "tvdb": tvdb})
+    case.ctx.interactive = InteractivePlan()
+    run(case)
+    details = [notice["detail"] for notice in case.ctx.interactive.notices]
+    assert details == ["1 status entries have no unique matching title on the other side (Fargo). No status was written for those entries."]
+
+
+def test_status_notices_are_information_and_do_not_mark_the_run_for_review(sync_case):
+    case = sync_case
+    case.rows["a"]["2"] = row(Status.DROPPED, "2", title="Fargo")
+    for ident, tvdb in (("x", "5"), ("y", "6")):
+        case.rows["b"][ident] = row(Status.WATCHING, ident, ids={"tmdb": "2", "tvdb": tvdb})
+    results = []
+    case.ctx.interactive = InteractivePlan(preview=False, on_result=lambda *args: results.append(args))
+    run(case)
+    summary = case.events[-1][1]
+    assert summary["unresolved"] == 1 and summary["state"] == "complete"
+    assert case.ctx.interactive.notices and not results
+
+
+def test_shared_anthology_tvdb_id_matches_the_title_with_the_same_tmdb_id(sync_case):
+    case = sync_case
+    case.rows["a"] = {"dahmer": row(Status.COMPLETED, "dahmer", ids={"tmdb": "113988", "tvdb": "389492", "imdb": "tt13207736"}, title="Monster")}
+    case.rows["b"] = {"1225214": row(Status.WATCHING, "1225214", ids={"tmdb": "113988", "tvdb": "389492"}),
+                      "1329541": row(Status.WATCHING, "1329541", ids={"tmdb": "299939", "tvdb": "389492"})}
+    case.ctx.interactive = InteractivePlan()
+    run(case)
+    read = next(value for event, value in case.events if event == "status_mapping:read")
+    assert read["matched"] == 1 and read["unmatched"] == 0
+    assert not any("no unique matching" in notice["detail"] for notice in case.ctx.interactive.notices)
 
 
 def test_completed_destination_is_preserved_without_a_repeated_notice(sync_case):
@@ -568,6 +617,37 @@ def test_conflicting_pairs_block_both_writes(sync_case):
     other["status_mapping"]["directions"]["a_to_b"]["shows"]["dropped"]["target"] = "on_hold"
     assert run(case, [case.pair, other])["unresolved"] == 2
     assert not case.writes
+    assert [name for name, _ in case.events if name == "apply:unresolved"] == []
+    assert any(name == "status_mapping:review" and "Other pairs propose" in value["reason"] for name, value in case.events)
+
+
+def test_status_mapping_skips_reach_events_as_info(sync_case, tmp_path):
+    import json
+    from cw_platform.event_archive import groups
+    from cw_platform.event_archive.db import connect
+    from cw_platform.event_archive.recorder import RunRecorder
+
+    case = sync_case
+    other = deepcopy(case.pair)
+    other["id"] = "other"
+    other["status_mapping"]["directions"]["a_to_b"]["shows"]["dropped"]["target"] = "on_hold"
+    run(case, [case.pair, other])
+    skipped = [value for name, value in case.events if name == "status_mapping:skipped"]
+    assert [(value["pair_id"], value["src"], value["dst"], value["item"]["title"]) for value in skipped] == [("test", "A", "B", "Title 1"), ("other", "A", "B", "Title 1")]
+    conn = connect(tmp_path / "events.db")
+    try:
+        recorder = RunRecorder(lambda *a, **k: None, run_id="status-test", conn=conn)
+        recorder.emit("feature:start", src="PLEX", dst="TRAKT", feature="progress")
+        recorder.emit("status_mapping:skipped", **skipped[0])
+        recorder.close()
+        rows = conn.execute("SELECT event_type, severity, feature, operation, source_provider, destination_provider, pair_key, title, reason_code, reason, detail FROM events"
+                            " WHERE event_type='write_skipped'").fetchall()
+        reason = "Other pairs propose a different status for this title."
+        assert [tuple(row)[:10] for row in rows] == [("write_skipped", "info", "history", "update", "A", "B", "A-B", "Title 1", None, reason)]
+        assert json.loads(rows[0][10])["status_mapping"] is True
+        assert groups._with_reason_labels([dict(zip(("reason_code", "reason"), tuple(rows[0])[8:10]))])[0]["reason_label"] == reason
+    finally:
+        conn.close()
 
 
 def test_failed_write_stays_pending_and_is_not_retried_automatically(sync_case, monkeypatch):
@@ -577,7 +657,10 @@ def test_failed_write_stays_pending_and_is_not_retried_automatically(sync_case, 
         raise RuntimeError("timeout")
     monkeypatch.setattr(case.adapter, "write", failed)
     assert run(case)["errors"] == 1
+    assert [value["items"][0]["reason"] for name, value in case.events if name == "apply:unresolved"] == ["Status update could not be verified (RuntimeError). Review before retrying."]
+    case.events.clear()
     assert run(case)["unresolved"] == 1
+    assert [name for name, _ in case.events if name == "apply:unresolved"] == []
     assert len(case.writes) == 1
 
 

@@ -1101,7 +1101,7 @@ def tracker_delete(request: Request, payload: dict[str, Any] = Body(...)) -> Any
         return _error("no_changes", 400)
     _, inst, store = _store(payload.get("provider_instance"), request)
     try:
-        batch = store.change_items(feature, [(key, None, None) for key in keys], action="delete")
+        batch = store.change_items(feature, [(key, None, None) for key in keys], action="delete", drop_orphan_notes=True)
     except TrackerUnreadable:
         return _unreadable()
     except KeyError as exc:
@@ -1842,7 +1842,8 @@ def tracker_history_bulk(request: Request, payload: dict[str, Any] = Body(...)) 
             unlist = str(payload.get("remove_from_watchlist") or "") if action in {"add", "rewatch"} else ""
             if unlist and isinstance(store.item("watchlist", unlist), Mapping):
                 changes.append(("watchlist", unlist, None, None))
-            batch = store.apply(changes, action="delete" if action == "remove" else "edit" if action == "dates" else "add", expected=expected)
+            batch = store.apply(changes, action="delete" if action == "remove" else "edit" if action == "dates" else "add", expected=expected,
+                                drop_orphan_notes=action == "remove")
     except ValueError as exc:
         return _error(str(exc), 400)
     except TrackerUnreadable:

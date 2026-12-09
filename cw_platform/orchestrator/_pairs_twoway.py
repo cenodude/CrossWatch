@@ -2552,6 +2552,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                  result=resB_upd)
             cancelled = bool((resB_upd or {}).get("cancelled")) or bool(cancel_requested())
 
+    skipped_absent_A: set[str] = set()
+    skipped_absent_B: set[str] = set()
     if add_to_A and not cancelled:
         if a_down:
             record_unresolved(a, feature, add_to_A, hint="provider_down:add", instance=a_cfg.get("_cw_provider_instance"))
@@ -2687,6 +2689,10 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                 for dk, item in baseline_writes_A:
                     A_eff[dk] = item
                 _bust_snapshot(a)
+            if feature == "progress" and skipped_keys_A:
+                alias_skip_A = _alias_index(A_eff)
+                skipped_absent_A = {k for k in skipped_keys_A if k not in A_eff
+                                    and not (k in k2i_A and _find_in_idx(A_eff, alias_skip_A, k2i_A[k]))}
             post_apply_A_res = resA_add
             emit("two:apply:add:A:done", dst=a, feature=feature,
                  count=_confirmed(resA_add),
@@ -2833,6 +2839,10 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                 for dk, item in baseline_writes_B:
                     B_eff[dk] = item
                 _bust_snapshot(b)
+            if feature == "progress" and skipped_keys_B:
+                alias_skip_B = _alias_index(B_eff)
+                skipped_absent_B = {k for k in skipped_keys_B if k not in B_eff
+                                    and not (k in k2i_B and _find_in_idx(B_eff, alias_skip_B, k2i_B[k]))}
             post_apply_B_res = resB_add
             emit("two:apply:add:B:done", dst=b, feature=feature,
                  count=_confirmed(resB_add),
@@ -2920,7 +2930,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                               emit=emit, review=review, src_inst=reset_src_inst, dst_inst=reset_dst_inst)
     if not (cancelled or dry_run_flag) and getattr(ctx, "write_state_json", True):
         record_pair_skips(ctx.state_store, feature, ((a, src_inst), (b, dst_inst)),
-                          dropped=set(dropped_A) | set(dropped_B), reset_plan=reset_plan, emit=emit)
+                          dropped=set(dropped_A) | set(dropped_B), reset_plan=reset_plan,
+                          skipped={(a, src_inst): skipped_absent_A, (b, dst_inst): skipped_absent_B} if feature == "progress" else None, emit=emit)
 
     try:
         if cancelled:

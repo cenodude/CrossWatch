@@ -12,6 +12,7 @@ from typing import Any
 
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 from providers.sync._log import log as cw_log
+from providers.sync._mod_common import with_skipped_keys
 from providers.sync._progress_policy import decide_progress_write, progress_materially_equal, select_progress_record
 
 from ._common import TraktPager, _fix_imdb
@@ -398,7 +399,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
         accepted = [key for key, _item, _body in pending if key not in failed_keys]
         current.update(written_items)
         replace_retained(build_index, current)
-        return accepted_result(_result(not unresolved, len(accepted), len(pending), accepted, unresolved, results, skipped), accepted)
+        return with_skipped_keys(accepted_result(_result(not unresolved, len(accepted), len(pending), accepted, unresolved, results, skipped), accepted))
 
     after = build_index(adapter) if pending and not failed else current
     confirmed: list[str] = []
@@ -416,7 +417,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
 
     ok = len(unresolved) == 0
     _info("write_done", op="add", ok=ok, attempted=len(pending), confirmed=len(confirmed), skipped=skipped, unresolved=len(unresolved))
-    return _result(ok, len(confirmed), len(pending), confirmed, unresolved, results, skipped)
+    return with_skipped_keys(_result(ok, len(confirmed), len(pending), confirmed, unresolved, results, skipped))
 
 
 def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = False) -> dict[str, Any]:

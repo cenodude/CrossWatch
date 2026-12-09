@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from ..path_matching import pair_enabled
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from typing import Any
 from contextlib import contextmanager
 import copy
@@ -214,7 +214,7 @@ def _collect_health_for_run(ctx, pairs: list[Mapping[str, Any]]) -> dict[str, An
     health_map: dict[str, Any] = {}
 
     @contextmanager
-    def _health_env(provider: str, instance_id: str):
+    def _health_env(provider: str, instance_id: str) -> Generator[None, None, None]:
         suffix = f"{str(provider).upper()}#{normalize_instance_id(instance_id)}"
         key = f"health:{suffix}"
         new = {
@@ -450,7 +450,7 @@ def _pair_scope_key(pair: Mapping[str, Any], *, i: int, src: str, dst: str, mode
 
 
 @contextmanager
-def _pair_env(pair: Mapping[str, Any], *, i: int, src: str, dst: str, mode: str, feature: str, scope: str | None = None) -> Iterator[None]:
+def _pair_env(pair: Mapping[str, Any], *, i: int, src: str, dst: str, mode: str, feature: str, scope: str | None = None) -> Generator[None, None, None]:
     key = scope or _pair_scope_key(pair, i=i, src=src, dst=dst, mode=mode)
     src_inst = normalize_instance_id(pair.get("source_instance"))
     dst_inst = normalize_instance_id(pair.get("target_instance"))
@@ -810,7 +810,6 @@ def _run_pairs_body(ctx) -> dict[str, Any]:
                     report_skipped(ctx, pair, skip_reason(pair) or "History did not complete successfully. Status mapping was not run.")
             status_result = run_status_mappings(ctx, status_pairs, cfg, health_map)
             updated_total += status_result["updated"]
-            unresolved_total += status_result["unresolved"]
             errors_total += status_result["errors"]
         except SyncCancelled:
             cancelled = True

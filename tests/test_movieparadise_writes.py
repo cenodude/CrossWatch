@@ -406,6 +406,7 @@ def test_resume_points_skip_what_movie_paradise_would_refuse(api, monkeypatch: p
     ])
     assert writes == []
     assert [row["reason"] for row in result["results"]] == ["movieparadise_newer_position", "progress_unchanged"]
+    assert result["skipped_keys"] == ["tmdb:329865"] and result["presence_confirmed_keys"] == []
 
 
 def test_resume_point_before_the_last_play_is_skipped(api) -> None:
@@ -425,6 +426,7 @@ def test_resume_point_refusals_are_skips_not_failures(api) -> None:
     ])
     assert [row["reason"] for row in result["results"]] == ["movieparadise_cleared"]
     assert [row["reason"] for row in result["unresolved"]] == ["invalid_item"]
+    assert result["skipped_keys"] == ["tmdb:1"] and result["unresolved_keys"] == ["tmdb:2"]
     again = _module().add("progress", [
         {"type": "movie", "ids": {"tmdb": "1"}, "progress_ms": 6, "duration_ms": 10, "progress_at": "2026-11-30T08:00:00Z"},
     ])
@@ -483,7 +485,9 @@ def test_dropped_tag_marks_tracked_shows_and_skips_the_rest(api) -> None:
 
     writes, answers = api
     answers.append(_ok_all)
-    result = load_sync_ops("MOVIEPARADISE").tag_dropped_shows({"movieparadise": {"access_token": "x", "user_id": "1"}, "_cw_provider_instance": "default"}, [
+    ops = load_sync_ops("MOVIEPARADISE")
+    assert ops is not None
+    result = ops.tag_dropped_shows({"movieparadise": {"access_token": "x", "user_id": "1"}, "_cw_provider_instance": "default"}, [
         {"type": "show", "ids": {"tvdb": "393189"}}, {"type": "show", "ids": {"tmdb": "83867"}}, {"type": "show", "ids": {"tmdb": "5"}},
     ])
     assert writes[0]["json"]["items"] == [{"type": "show", "ref": "mp:812345", "state_to": "dropped", "if_current": {"status": "watching"}}]

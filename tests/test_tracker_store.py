@@ -11,7 +11,7 @@ import pytest
 
 from api import maintenanceAPI
 from cw_platform import tracker_store
-from cw_platform.tracker_store import TrackerStore, TrackerUnreadable, tracker_context
+from cw_platform.tracker_store import TrackerStore, TrackerUnreadable, record_changes, tracker_context
 
 ITEM = {"type": "movie", "ids": {"tmdb": "1"}, "watched_at": "2026-09-19T12:00:00Z"}
 
@@ -594,3 +594,100 @@ def test_type_counts_count_anime_as_shows(tmp_path):
     assert store.type_counts(0)["watchlist"] == {"movie": 1, "show": 2, "anime": 1, "series": 1}
     assert [row["ids"]["tmdb"] for _, row in store.query("watchlist", media="anime")[1]] == ["2"]
     assert [row["ids"]["tmdb"] for _, row in store.query("watchlist", media="series")[1]] == ["3"]
+
+
+def _episode(number, ts):
+    return {"type": "episode", "series_title": "Tiny World", "season": 2, "episode": number,
+            "show_ids": {"tmdb": "108303"}, "watched_at": ts}
+
+
+def _note(store, key):
+    note = store.note(key)
+    assert note is not None
+    return note
+
+
+def _seed_show(store):
+    plays = {f"tmdb:108303#s02e0{n}@{1644273960 + n}": _episode(n, f"2022-02-0{n}T00:00:00Z") for n in (1, 2)}
+    store.apply([("history", None, key, data) for key, data in plays.items()], action="add")
+    store.save_note("show:tmdb:108303", {"type": "show", "title": "Tiny World", "status": "dropped", "tags": ["nature"]})
+    store.save_note("show:tmdb:223300", {"type": "show", "title": "The Abandons", "status": "dropped"})
+    return list(plays)
+
+
+def test_deleting_the_last_rows_of_a_title_removes_its_status_and_undo_brings_it_back(tmp_path):
+    store = TrackerStore(tmp_path)
+    keys = _seed_show(store)
+    store.change_items("history", [(keys[0], None, None)], action="delete", drop_orphan_notes=True)
+    assert _note(store, "show:tmdb:108303")["status"] == "dropped"
+    batch = store.change_items("history", [(keys[1], None, None)], action="delete", drop_orphan_notes=True)
+    assert store.note("show:tmdb:108303") is None
+    assert _note(store, "show:tmdb:223300")["status"] == "dropped"
+    assert batch
+    store.undo(batch)
+    assert _note(store, "show:tmdb:108303")["tags"] == ["nature"]
+    assert keys[1] in store.read_current("history")["items"]
+
+
+def test_status_stays_while_the_title_has_other_rows_or_the_delete_is_not_from_the_user(tmp_path):
+    store = TrackerStore(tmp_path)
+    keys = _seed_show(store)
+    store.apply([("watchlist", None, "tmdb:108303", {"type": "show", "title": "Tiny World", "ids": {"tmdb": "108303"}})], action="add")
+    store.change_items("history", [(key, None, None) for key in keys], action="delete", drop_orphan_notes=True)
+    assert _note(store, "show:tmdb:108303")["status"] == "dropped"
+    store.change_items("watchlist", [("tmdb:108303", None, None)], action="delete")
+    assert _note(store, "show:tmdb:108303")["status"] == "dropped"
+
+
+def test_user_removals_through_state_writes_remove_the_status_but_sync_writes_do_not(tmp_path):
+    store = TrackerStore(tmp_path)
+    keys = _seed_show(store)
+    items = dict(store.read_current("history")["items"])
+    store.write_state("history", {k: v for k, v in items.items() if k != keys[0]}, log="delete")
+    store.write_state("history", {}, log="delete")
+    assert _note(store, "show:tmdb:108303")["status"] == "dropped"
+    store.write_state("history", items, log="add")
+    with record_changes():
+        store.write_state("history", {}, log="delete")
+    assert store.note("show:tmdb:108303") is None
+
+
+def test_item_note_keys_match_the_database_title_keys(tmp_path):
+    store = TrackerStore(tmp_path)
+    rows = {
+        ("history", "tmdb:108303#s02e01@1"): _episode(1, "2022-02-01T00:00:00Z"),
+        ("history", "tmdb:5@1"): {"type": "movie", "title": "Heat", "ids": {"tmdb": "5"}, "watched_at": "2022-02-01T00:00:00Z"},
+        ("watchlist", "imdb:tt1"): {"type": "movie", "title": "Only Imdb", "ids": {"imdb": "tt1"}},
+        ("watchlist", "tmdb:9"): {"type": "show", "title": "Severance", "ids": {"tmdb": "9"}},
+        ("watchlist", "title:x"): {"type": "show", "title": "No Ids"},
+    }
+    store.apply([(feature, None, key, data) for (feature, key), data in rows.items()], action="add")
+    with sqlite3.connect(store.db_path) as conn:
+        conn.create_function("cw_lower", 1, lambda value: str(value or "").lower())
+        found = dict(conn.execute(f"SELECT item_key, {tracker_store._ITEM_NOTE_KEY} FROM items WHERE scope=''").fetchall())
+    assert {key: tracker_store._item_note_key(key, data) for (_, key), data in rows.items()} == found
+
+
+def test_upgrade_removes_statuses_left_behind_by_earlier_user_deletes_only(tmp_path):
+    store = TrackerStore(tmp_path)
+    keys = _seed_show(store)
+    store.change_items("history", [(key, None, None) for key in keys], action="delete")
+    store.apply([("history", None, "tmdb:7#s01e01@1", {"type": "episode", "series_title": "Kept", "season": 1, "episode": 1,
+                                                       "show_ids": {"tmdb": "7"}, "watched_at": "2022-02-01T00:00:00Z"})], action="add")
+    store.change_items("history", [("tmdb:7#s01e01@1", None, None)], action="delete")
+    store.save_note("show:tmdb:7", {"type": "show", "title": "Kept", "status": "dropped"})
+    assert _note(store, "show:tmdb:108303")["status"] == "dropped"
+    with sqlite3.connect(store.db_path) as conn:
+        conn.execute("DELETE FROM meta WHERE key='orphan_notes_cleaned'")
+        conn.execute(f"PRAGMA user_version={tracker_store.SCHEMA_VERSION - 1}")
+    upgraded = TrackerStore(tmp_path)
+    assert upgraded.note("show:tmdb:108303") is None
+    assert _note(upgraded, "show:tmdb:223300")["status"] == "dropped"
+    assert _note(upgraded, "show:tmdb:7")["status"] == "dropped"
+    with sqlite3.connect(store.db_path) as conn:
+        batch = conn.execute("SELECT batch FROM changes WHERE feature='notes' AND old_key='show:tmdb:108303' AND new_key IS NULL").fetchone()[0]
+    upgraded.undo(batch)
+    assert _note(upgraded, "show:tmdb:108303")["status"] == "dropped"
+    with sqlite3.connect(store.db_path) as conn:
+        conn.execute(f"PRAGMA user_version={tracker_store.SCHEMA_VERSION - 1}")
+    assert _note(TrackerStore(tmp_path), "show:tmdb:108303")["status"] == "dropped"

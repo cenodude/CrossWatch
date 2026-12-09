@@ -230,7 +230,6 @@ html:has(dialog.is-mapping-dialog[open]) { overflow: hidden; }
 .is-report h2 { font-size: 19px; margin: 0 0 8px; letter-spacing: -.02em; }
 .is-report p { color: var(--is-muted); font-size: 13px; line-height: 1.7; margin: 0; }
 .is-report-duration { margin-left: auto; white-space: nowrap; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.is-report .is-report-metrics { margin-bottom: 14px; }
 .is-report-distribution { display: flex; height: 7px; gap: 3px; overflow: hidden; border-radius: 6px; }
 .is-report .added { background: var(--is-good); }
 .is-report .updated { background: var(--is-accent); }
@@ -266,11 +265,48 @@ html:has(dialog.is-mapping-dialog[open]) { overflow: hidden; }
 .is-report-footer { gap: 24px; }
 .is-report-footer strong { font-size: 14px; }
 .is-report-footer small { display: block; margin-top: 7px; color: var(--is-muted); font-size: 12px; }
+.is-page .cw-hub-act-route { display: inline-flex; align-items: center; gap: 6px; }
+.is-page .cw-hub-act-arrow { color: var(--is-muted); font-size: 16px; }
+.is-page .cw-hub-act-logo b { color: var(--fg, #edf0f8); }
+.is-report-changes { list-style: none; margin: 14px 0; padding: 0; border: 1px solid var(--is-line); border-radius: 13px; background: var(--is-surface); }
+.is-report-changes li { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-bottom: 1px solid var(--is-line); }
+.is-report-changes li:last-child { border-bottom: 0; }
+.is-report-changes li > .cw-hub-act-route { flex: none; }
+.is-report-changes li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.is-report-changes strong { font-size: 14px; font-weight: 600; }
+.is-report-changes small { color: var(--is-muted); font-size: 12px; overflow-wrap: anywhere; }
+.is-change-counts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 14px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.is-report p.is-report-clear { display: flex; align-items: center; gap: 10px; margin: 14px 0; padding: 14px 18px; border: 1px solid var(--is-line); border-radius: 12px; background: var(--is-surface); color: var(--fg, #edf0f8); font-size: 14px; }
+.is-report-clear .material-symbols-rounded { color: var(--is-good); }
+.is-report-attention .is-smap { margin: 14px 0 0; }
+.is-smap-row { margin-top: 12px; }
+.is-smap-row + .is-smap-row { padding-top: 12px; border-top: 1px solid var(--is-line); }
+.is-smap-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.is-smap-state { color: var(--is-muted); font-size: 12px; }
+.is-smap-row > p { margin: 8px 0 0; }
+.is-smap-counts { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-top: 12px; }
+.is-smap-count { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border: 1px solid transparent; border-radius: 10px; background: color-mix(in srgb, var(--fg, #edf0f8) 4%, transparent); color: inherit; font: inherit; text-align: left; }
+button.is-smap-count { border-color: var(--is-line); cursor: pointer; }
+button.is-smap-count:hover { border-color: var(--is-accent); }
+.is-smap-count strong { color: var(--fg, #edf0f8); font-size: 18px; font-variant-numeric: tabular-nums; }
+.is-smap-count span { display: block; color: var(--is-muted); font-size: 12px; }
+.is-smap-count span::first-letter { text-transform: uppercase; }
+.is-report-details { margin: 30px 0; border: 1px solid var(--is-line); border-radius: 13px; background: var(--is-surface); }
+.is-report-details > summary { display: flex; align-items: center; gap: 12px; min-height: 44px; box-sizing: border-box; padding: 14px 20px; cursor: pointer; list-style: none; }
+.is-report-details > summary::-webkit-details-marker { display: none; }
+.is-report-details > summary > .material-symbols-rounded { color: var(--is-muted); transition: transform .15s; }
+.is-report-details[open] > summary > .material-symbols-rounded { transform: rotate(90deg); }
+.is-report-details > summary strong { display: block; font-size: 14px; }
+.is-report-details > summary small { display: block; margin-top: 3px; color: var(--is-muted); font-size: 12px; }
+.is-report-details-body { padding: 0 20px 4px; }
+.is-report-details-body > .is-report-facts { margin-top: 4px; }
+.is-report-destination > span { display: inline-flex; align-items: center; gap: 10px; }
 @media (max-width: 800px) { .is-report-facts, .is-report-checks { grid-template-columns: repeat(2, minmax(0, 1fr)); } .is-report-outcome { flex-wrap: wrap; padding: 20px; } .is-report-duration { margin-left: 56px; } .is-report-footer { align-items: flex-start; flex-direction: column; } }
 @keyframes is-spin { to { transform: rotate(360deg); } }
 .is-page .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 @media (prefers-reduced-motion: reduce) { .is-working > span { animation: none; } }
 @media (max-width: 800px) { .is-header { align-items: flex-start; flex-direction: column; gap: 16px; } .is-toolbar { flex-wrap: wrap; } .is-search { flex-basis: 100%; } .is-toolbar label:not(.is-search) { flex: 1; } .is-metrics > div { padding: 16px; } .is-footer { bottom: 8px; padding: 15px; } .is-footer small { max-width: 220px; } .is-table { min-width: 740px; } }
+@media (max-width: 480px) { .is-report-footer .is-footer-actions { flex-direction: column-reverse; align-items: stretch; } .is-report-footer .is-footer-actions > .is-btn { min-height: 44px; font-size: 14px; } .is-report-changes li { flex-wrap: wrap; padding: 12px 14px; } .is-change-counts { width: 100%; justify-content: flex-start; padding-left: 40px; } .is-report-details > summary, .is-report-details-body { padding-inline: 14px; } }
 @media (max-width: 480px) { .is-footer-actions { width: 100%; } .is-footer-actions > .is-btn { flex: 1; padding-inline: 10px; font-size: 12px; } .is-footer { align-items: stretch; flex-direction: column; gap: 12px; } .is-footer small { max-width: none; } .is-route { padding: 14px; gap: 10px; } .is-route-mode { display: none; } .is-page { padding: 12px 0 24px; } }
 
 .is-map-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
