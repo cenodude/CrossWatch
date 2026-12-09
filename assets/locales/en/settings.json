@@ -1589,7 +1589,7 @@
       "simkl": {
         "pinFailed": "Could not start SIMKL PIN: {{error}}",
         "pin": "Connected using PIN",
-        "old": "Old SIMKL login - reconnect before end of March 2027",
+        "oldStopped": "Old SIMKL login stopped working - reconnect SIMKL",
         "uriCopied": "Redirect URI copied",
         "opening": "Opening simkl.com/pin — enter this code there and approve CrossWatch.",
         "open": "Open simkl.com/pin and enter this code to approve CrossWatch.",

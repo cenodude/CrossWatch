@@ -22,9 +22,13 @@ PROFILE_SOURCES = {"sync-reviews", "month-reviews", "cw-wrapped"}
 ACTIVE_POLL = 3
 IDLE_POLL = 30
 REVIEW_CHECK_SECONDS = 10
+CONNECTION_CHECK_SECONDS = 60
+CONNECTION_SKIP_HINTS = ("missing", "not configured", "not verified", "daily", "limit", "quota", "cancelled")
 
 _review_checked: dict[tuple[str, str, str, str, str], float] = {}
 _review_lock = threading.Lock()
+_connection_cache: dict[str, tuple[int, float, list[dict[str, Any]]]] = {}
+_connection_lock = threading.Lock()
 
 
 @dataclass
@@ -534,11 +538,98 @@ def _reviews(ctx: Context, kind: str) -> list[dict[str, Any]]:
     return out
 
 
+def connection_problem(reason: Any) -> str:
+    from services.health_alerts import auth_lost_reason
+
+    text = str(reason or "").strip().lower()
+    if any(hint in text for hint in CONNECTION_SKIP_HINTS):
+        return ""
+    return "auth" if auth_lost_reason(text) else "down"
+
+
+def connection_item(row: Mapping[str, Any]) -> dict[str, Any]:
+    auth = row["kind"] == "auth"
+    label = str(row.get("label") or row["provider"])
+    return {
+        "id": f"{row['provider']}:{row['instance']}", "revision": f"{row['kind']}:{row['tag']}",
+        "title": f"{label} - sign-in failed" if auth else f"{label} - cannot connect",
+        "detail": "Reconnect it under Settings > Providers. This clears once the sign-in works again." if auth
+        else "CrossWatch could not reach it. This clears when the next check succeeds.",
+        "icon": "key_off" if auth else "cloud_off", "action": "Reconnect" if auth else "Open providers",
+        "href": "/#settings/providers", "time": row.get("since") or None,
+    }
+
+
+def _connection_state(name: str, cfg: Mapping[str, Any], instance: str) -> dict[str, Any] | None:
+    from api.probesAPI import _cfg_view_for
+    from cw_platform import connection_status
+    from cw_platform.provider_instances import build_provider_config_view
+    from cw_platform.simkl_http import token_key
+
+    views = [build_provider_config_view(cfg, name, instance), _cfg_view_for(cfg, name.upper(), instance)]
+    block = _map(views[1].get(name))
+    data: dict[str, Any] = {}
+    for view in views:
+        found = connection_status.peek(name, view)
+        if float(found.get("checked_at") or 0) >= float(data.get("checked_at") or 0):
+            data = found
+    failed = data.get("connected") is False
+    since = int(_num(data.get("failed_since") or data.get("checked_at"))) if failed else 0
+    token = str(block.get("access_token") or "").strip()
+    if block.get("auth_error") == "reconnect_required" or block.get("reauth_required") is True:
+        return {"kind": "auth", "tag": "reconnect:" + token_key(block.get("refresh_token") or token), "since": since}
+    if name == "simkl":
+        from cw_platform.simkl_http import last_outcome
+
+        if token and last_outcome(token) is False:
+            return {"kind": "auth", "tag": token_key(token), "since": since}
+    kind = connection_problem(data.get("reason")) if failed else ""
+    return {"kind": kind, "tag": str(since), "since": since} if kind else None
+
+
+def connection_rows(cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
+    from cw_platform.provider_usage import provider_label
+    from services.health_alerts import used_provider_instances
+
+    rows: list[dict[str, Any]] = []
+    for provider, instance in used_provider_instances(dict(cfg)):
+        name = provider.lower()
+        if name == "crosswatch":
+            continue
+        try:
+            state = _connection_state(name, cfg, instance)
+        except Exception:
+            continue
+        if state:
+            rows.append({**state, "provider": name, "instance": instance, "label": provider_label(name, instance)})
+    return rows
+
+
+def _connections(ctx: Context) -> list[dict[str, Any]]:
+    from cw_platform import connection_status
+    from cw_platform.access_policy import profile_allows_instance
+
+    revision, now = connection_status.revision(), time.time()
+    with _connection_lock:
+        cached = _connection_cache.get("rows")
+    if cached and cached[0] == revision and now - cached[1] < CONNECTION_CHECK_SECONDS:
+        rows = cached[2]
+    else:
+        rows = connection_rows(ctx.cfg)
+        with _connection_lock:
+            _connection_cache["rows"] = (revision, now, rows)
+    if not ctx.admin:
+        allowed = managed_profile_instances(ctx.cfg, ctx.user)
+        rows = [row for row in rows if profile_allows_instance(allowed, row["provider"], row["instance"])]
+    return [connection_item(row) for row in rows]
+
+
 SOURCES: tuple[tuple[str, Callable[[Context], list[dict[str, Any]]], str], ...] = (
     ("sync-reviews", _sync_reviews, "Could not load sync reviews."),
     ("month-reviews", lambda ctx: _reviews(ctx, "month"), ""),
     ("cw-wrapped", lambda ctx: _reviews(ctx, "wrapped"), ""),
     ("plex-recovery", _plex_recovery, "Could not load Plex recovery."),
+    ("connections", _connections, ""),
     ("tracker-check", _tracker, "Could not refresh the tracker status."),
     ("maintenance", _maintenance, "Could not refresh maintenance status."),
     ("database", _database, ""),

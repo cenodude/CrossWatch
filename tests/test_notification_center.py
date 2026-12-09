@@ -224,3 +224,108 @@ def test_a_review_left_while_away_is_still_checked_before_it_expires(monkeypatch
     [item] = center._reviews(_ctx(), "month")
     assert item["title"] == "Your October review is ready"
     assert [row["period"] for row in store.review_waits("alice", "home")] == ["2026-10"]
+
+
+def _connections_env(monkeypatch, tmp_path):
+    from cw_platform import connection_status, simkl_http
+
+    monkeypatch.setattr(connection_status, "_root", lambda: tmp_path / "connections")
+    monkeypatch.setattr(center, "_connection_cache", {})
+    monkeypatch.setattr(simkl_http, "token_key", lambda token: f"key-{token}" if token else "")
+    monkeypatch.setattr(simkl_http, "last_outcome", lambda token: None)
+    return connection_status
+
+
+def test_connection_status_remembers_when_a_failure_started(monkeypatch, tmp_path):
+    connections = _connections_env(monkeypatch, tmp_path)
+    cfg = {"plex": {"account_token": "a"}}
+    clock = [1000.0]
+    monkeypatch.setattr(connections.time, "time", lambda: clock[0])
+    before = connections.revision()
+    connections.update("plex", cfg, connected=False, reason="Plex: network error/timeout", checked_at=clock[0])
+    assert connections.read("plex", cfg)["failed_since"] == 1000.0 and connections.revision() > before
+    clock[0] = 2000.0
+    connections.update("plex", cfg, connected=False, reason="Plex: network error/timeout", checked_at=clock[0])
+    assert connections.read("plex", cfg)["failed_since"] == 1000.0
+    connections.update("plex", cfg, connected=True, reason="", checked_at=clock[0])
+    assert "failed_since" not in connections.read("plex", cfg)
+    clock[0] = 3000.0
+    connections.update("plex", cfg, connected=False, reason="unauthorized", checked_at=clock[0])
+    assert connections.read("plex", cfg)["failed_since"] == 3000.0
+
+
+def test_connection_items_follow_the_stored_status(monkeypatch, tmp_path):
+    import time
+
+    connections = _connections_env(monkeypatch, tmp_path)
+    cfg = {"plex": {"account_token": "a"}, "trakt": {"access_token": "t"},
+           "pairs": [{"id": "p1", "source": "PLEX", "target": "TRAKT", "enabled": True}]}
+    assert center._connections(_ctx(cfg=cfg)) == []
+    connections.update("plex", cfg, connected=False, reason="Plex: network error/timeout", checked_at=time.time())
+    [down] = center._connections(_ctx(cfg=cfg))
+    assert down["id"] == "plex:default" and down["title"].endswith(" - cannot connect")
+    assert down["icon"] == "cloud_off" and down["href"] == "/#settings/providers" and down["time"]
+    connections.update("trakt", cfg, connected=False, reason="TRAKT: unauthorized (token expired/revoked)", checked_at=time.time())
+    items = {item["id"]: item for item in center._connections(_ctx(cfg=cfg))}
+    assert items["trakt:default"]["title"].endswith(" - sign-in failed") and items["trakt:default"]["action"] == "Reconnect"
+    connections.update("plex", cfg, connected=True, reason="", checked_at=time.time())
+    assert [item["id"] for item in center._connections(_ctx(cfg=cfg))] == ["trakt:default"]
+    connections.update("trakt", cfg, connected=False, reason="Daily API limit reached.", checked_at=time.time())
+    assert center._connections(_ctx(cfg=cfg)) == []
+
+
+def test_a_new_outage_gets_a_new_revision(monkeypatch, tmp_path):
+    connections = _connections_env(monkeypatch, tmp_path)
+    cfg = {"plex": {"account_token": "a"}, "pairs": [{"id": "p1", "source": "PLEX", "target": "TRAKT"}]}
+    clock = [1000.0]
+    monkeypatch.setattr(connections.time, "time", lambda: clock[0])
+    connections.update("plex", cfg, connected=False, reason="Plex: service error (503)", checked_at=clock[0])
+    first = center._connections(_ctx(cfg=cfg))[0]["revision"]
+    clock[0] = 1100.0
+    connections.update("plex", cfg, connected=True, reason="", checked_at=clock[0])
+    assert center._connections(_ctx(cfg=cfg)) == []
+    clock[0] = 1200.0
+    connections.update("plex", cfg, connected=False, reason="Plex: service error (503)", checked_at=clock[0])
+    assert center._connections(_ctx(cfg=cfg))[0]["revision"] != first
+
+
+def test_reconnect_flags_and_simkl_401s_show_without_a_probe(monkeypatch, tmp_path):
+    from cw_platform import simkl_http
+
+    _connections_env(monkeypatch, tmp_path)
+    cfg = {"simkl": {"client_id": "c", "access_token": "old"}, "trakt": {"access_token": "t", "auth_error": "reconnect_required"},
+           "pairs": [{"id": "p1", "source": "SIMKL", "target": "TRAKT"}]}
+    monkeypatch.setattr(simkl_http, "last_outcome", lambda token: False if token == "old" else None)
+    items = {item["id"]: item for item in center._connections(_ctx(cfg=cfg))}
+    assert items["simkl:default"]["revision"] == "auth:key-old"
+    assert items["trakt:default"]["revision"] == "auth:reconnect:key-t"
+    cfg["simkl"]["access_token"] = "new"
+    cfg["trakt"].pop("auth_error")
+    monkeypatch.setattr(center, "_connection_cache", {})
+    assert center._connections(_ctx(cfg=cfg)) == []
+
+
+def test_the_bell_never_waits_for_a_running_probe(monkeypatch, tmp_path):
+    import threading
+    import time
+
+    connections = _connections_env(monkeypatch, tmp_path)
+    cfg = {"plex": {"account_token": "a"}, "pairs": [{"id": "p1", "source": "PLEX", "target": "TRAKT"}]}
+    connections.update("plex", cfg, connected=False, reason="Plex: service error (503)", checked_at=time.time())
+    held, release = threading.Event(), threading.Event()
+
+    def probe():
+        with connections.lock_for("plex", cfg):
+            held.set()
+            release.wait(5)
+
+    worker = threading.Thread(target=probe)
+    worker.start()
+    try:
+        assert held.wait(2)
+        started = time.monotonic()
+        assert [item["id"] for item in center._connections(_ctx(cfg=cfg))] == ["plex:default"]
+        assert time.monotonic() - started < 2
+    finally:
+        release.set()
+        worker.join(5)

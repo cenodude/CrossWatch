@@ -2216,7 +2216,7 @@ async function loadConfig() {
   setRaw("plex_home_pin", val(cfg.plex?.home_pin));
 
   
-  setRaw("simkl_client_id",     val(cfg.simkl?.client_id));
+  setRaw("simkl_client_id",     String(cfg.simkl?.auth_method || "").toLowerCase() === "pin" ? "" : val(cfg.simkl?.client_id));
   setRaw("simkl_client_secret", val(cfg.simkl?.client_secret));
 
   

@@ -1589,7 +1589,7 @@
       "simkl": {
         "pinFailed": "Không thể bắt đầu PIN SIMKL: {{error}}",
         "pin": "Đã kết nối bằng PIN",
-        "old": "Đăng nhập SIMKL cũ - hãy kết nối lại trước cuối tháng 3 năm 2027",
+        "oldStopped": "Đăng nhập SIMKL cũ đã ngừng hoạt động - hãy kết nối lại SIMKL",
         "uriCopied": "Đã sao chép URI chuyển hướng",
         "opening": "Đang mở simkl.com/pin — hãy nhập mã này ở đó và phê duyệt CrossWatch.",
         "open": "Mở simkl.com/pin và nhập mã này để phê duyệt CrossWatch.",

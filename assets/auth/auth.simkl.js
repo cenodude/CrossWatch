@@ -90,7 +90,8 @@
       const base = (cfg.simkl && typeof cfg.simkl === "object") ? cfg.simkl : {};
       const blk = profile ? profile.cfgBlock(cfg, false) : ((inst === "default") ? base : (base.instances && base.instances[inst]) || {});
       const isDefault = (inst === "default");
-      _setVal("simkl_client_id", _str(blk.client_id || (isDefault ? base.client_id : "")));
+      const ownClientId = (b) => (b && String(b.auth_method || "").toLowerCase() !== "pin" ? _str(b.client_id) : "");
+      _setVal("simkl_client_id", ownClientId(blk) || (isDefault ? ownClientId(base) : ""));
       _setVal("simkl_client_secret", _str(blk.client_secret || (isDefault ? base.client_secret : "")));
       const tok = _str(blk.access_token || (isDefault ? (cfg?.auth?.simkl?.access_token || "") : ""));
       const method = activeSimklMethod(blk);
@@ -98,8 +99,8 @@
       try { setSimklSuccess(!!tok, tok ? (method === "pin" ? T("connections.auth.simkl.pin") : T("connections.auth.connected")) : ""); } catch {}
       if (tok) {
         const legacy = Number(blk.auth_version || 0) < 2 && !tok.startsWith("simkl_at_");
-        if (String(blk.auth_error || "") === "reconnect_required") setSimklBanner("warn", T("connections.auth.gen.loginExpired", {provider: "SIMKL"}));
-        else if (legacy) setSimklBanner("warn", T("connections.auth.simkl.old"));
+        if (legacy) setSimklBanner("warn", T("connections.auth.simkl.oldStopped"));
+        else if (String(blk.auth_error || "") === "reconnect_required") setSimklBanner("warn", T("connections.auth.gen.loginExpired", {provider: "SIMKL"}));
       }
       if (tok && !simklPinPoller?.isRunning()) { try { smqcStop(); } catch (_) {} }
       try { updateSimklButtonState(); } catch {}

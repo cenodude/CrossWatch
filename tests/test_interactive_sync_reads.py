@@ -556,7 +556,7 @@ def test_mdblist_refresh_keeps_fingerprint_and_reconnect_changes_it(monkeypatch)
     assert config_fingerprint(store) != before
 
 
-def test_simkl_device_and_pin_logins_mark_a_new_connection(config_base, monkeypatch):
+def test_simkl_device_logins_mark_a_new_connection(config_base, monkeypatch):
     from itertools import count
     from cw_platform.orchestrator._interactive import config_fingerprint
     from providers.auth import _auth_SIMKL as simkl
@@ -571,16 +571,6 @@ def test_simkl_device_and_pin_logins_mark_a_new_connection(config_base, monkeypa
     cfg["simkl"]["_pending_pin"] = {"device_code": "d", "expires_at": 0}
     assert simkl.PROVIDER.pin_poll(cfg)["status"] == "authorized"
     assert config_fingerprint(cfg) != first
-
-    response = Mock(status_code=200)
-    response.json.return_value = {"result": "OK", "access_token": "p1"}
-    monkeypatch.setattr(simkl, "paced_request", lambda *a, **k: response)
-    cfg["simkl"]["_pending_pin"] = {"user_code": "U", "expires_at": 0}
-    assert simkl.PROVIDER.pin_poll(cfg)["status"] == "authorized"
-    legacy = config_fingerprint(cfg)
-    cfg["simkl"]["_pending_pin"] = {"user_code": "U", "expires_at": 0}
-    assert simkl.PROVIDER.pin_poll(cfg)["status"] == "authorized"
-    assert config_fingerprint(cfg) != legacy
 
 
 def test_nuvio_login_marks_a_new_connection(monkeypatch):
