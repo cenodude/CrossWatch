@@ -1084,7 +1084,11 @@ def test_ping_lists_the_people_with_a_route_on_this_kodi() -> None:
     disps = {rid: FakeDispatcher() for rid in ("R1", "R2", "R3", "R4")}
     out = addon.handle(make_app(cfg, disps), cfg, "default", {"event": "ping", "viewers": ["Anna B.", "tom", "nan"]})
 
-    assert out["people"] == [{"id": "p-anna", "name": "Anna B."}, {"id": "p-tom", "name": "Tom"}]
+    assert out["people"] == [
+        {"id": "p-anna", "name": "Anna B.", "source": "profile"},
+        {"id": "whitelist:nan", "name": "nan", "source": "whitelist"},
+        {"id": "p-tom", "name": "Tom", "source": "profile"},
+    ]
     assert [(r["id"], r["viewers"]) for r in out["routes"]] == [("R1", ["tom"]), ("R2", ["Anna B."]), ("R3", ["nan"]), ("R4", ["Anna B.", "tom", "nan"])]
 
     none = addon.handle(SimpleNamespace(state=SimpleNamespace(watch_groups={})), cfg, "default", {"event": "ping", "viewers": []})
@@ -1361,5 +1365,31 @@ def test_people_leaves_out_a_profile_whose_routes_all_have_a_whitelist() -> None
     disps = {rid: FakeDispatcher() for rid in ("R1", "R2", "R3")}
     out = addon.handle(make_app(cfg, disps), cfg, "default", {"event": "ping", "viewers": ["Tom", "grandpa"]})
 
-    assert out["people"] == [{"id": "p-anna", "name": "Anna B."}]
+    assert [row["id"] for row in out["people"]] == ["p-anna", "whitelist:grandpa", "whitelist:nan"]
     assert [(r["id"], r["viewers"]) for r in out["routes"]] == [("R1", ["grandpa"]), ("R2", []), ("R3", [])]
+
+
+def test_people_lists_whitelist_names_once_and_skips_profile_names_and_ids() -> None:
+    cfg = profile_cfg([
+        profile_route("R1", "p-anna"),
+        route("R2", "default", [" Owner ", "anna b", "id:12", "UUID:abc", ""]),
+        route("R3", "all"),
+        route("R4", "all", ["owner"]),
+    ])
+    cfg["scrobble"]["watch"]["routes"][2]["filters"]["username_whitelist"] = "Kid"
+    disps = {rid: FakeDispatcher() for rid in ("R1", "R2", "R3", "R4")}
+    out = addon.handle(make_app(cfg, disps), cfg, "default", {"event": "ping", "viewers": []})
+
+    assert out["people"] == [
+        {"id": "p-anna", "name": "Anna B.", "source": "profile"},
+        {"id": "whitelist:kid", "name": "Kid", "source": "whitelist"},
+        {"id": "whitelist:owner", "name": "Owner", "source": "whitelist"},
+    ]
+
+
+def test_people_skips_whitelist_names_of_a_disabled_route() -> None:
+    cfg = profile_cfg([route("R1", "default", ["Owner"])])
+    cfg["scrobble"]["watch"]["routes"][0]["enabled"] = False
+    out = addon.handle(make_app(cfg, {"R1": FakeDispatcher()}), cfg, "default", {"event": "ping", "viewers": []})
+
+    assert out["people"] == []
