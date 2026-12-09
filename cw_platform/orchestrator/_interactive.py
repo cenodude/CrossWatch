@@ -147,7 +147,7 @@ class InteractivePlan:
             report()
         return kept
 
-    def excluded(self, feature, provider, instance, operation, entries, *, result=NOT_IN_LIBRARY, source="", source_instance="default", before=None, scope="", down=False, destination_label=""):
+    def excluded(self, feature, provider, instance, operation, entries, *, result=NOT_IN_LIBRARY, source="", source_instance="default", before=None, scope="", down=False, destination_label="", labelled=False):
         if not self.record_rows or not entries:
             return
         for item, reason in entries:
@@ -156,10 +156,13 @@ class InteractivePlan:
                            item=item, before=(before or {}).get(key), scope=scope,
                            source=source, source_instance=source_instance, destination_label=destination_label)
             rid = fingerprint(payload)
-            self.rows[rid] = dict(deepcopy(payload) if self.copy_rows else payload,
-                                  id=rid, key=key, result=result, reason_code=reason,
-                                  reason=reason_message(reason, provider=provider, feature=feature) or reason,
-                                  selectable=False)
+            row = dict(deepcopy(payload) if self.copy_rows else payload,
+                       id=rid, key=key, result=result, reason_code=reason,
+                       reason=reason_message(reason, provider=provider, feature=feature) or reason,
+                       selectable=False)
+            if labelled:
+                row.update(explanation=row["reason"], reason=reason, reason_label=friendly_reason(reason))
+            self.rows[rid] = row
 
     def retain_deferred(self, feature, provider, instance, current, previous, key_fn=canonical_key):
         retained = False

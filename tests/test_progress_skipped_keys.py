@@ -32,6 +32,7 @@ def test_skipped_rows_become_skipped_keys_and_stay_out_of_presence() -> None:
     )
     out = _mod_common.with_skipped_keys(result)
     assert out["skipped_keys"] == ["movie:tmdb:2", "movie:tmdb:4"]
+    assert out["skipped_reasons"] == {"movie:tmdb:2": "progress_unchanged", "movie:tmdb:4": "newer_position"}
     assert out["presence_confirmed_keys"] == ["movie:tmdb:1"]
 
 
@@ -181,8 +182,82 @@ def test_skips_missing_on_the_destination_are_kept_for_the_analyzer(monkeypatch:
     assert sorted(canonical_key(item) for item in trakt.added) == ["imdb:tt7", "tmdb:5", "tmdb:6"]
     [(feature, skipped)] = recorded
     assert feature == "progress"
-    assert skipped[("TRAKT", "default")] == {"tmdb:5"}
+    assert skipped[("TRAKT", "default")] == {"tmdb:5": ("2026-07-28T21:00:00Z|3000000", "progress_unchanged")}
     assert all(not keys for endpoint, keys in skipped.items() if endpoint != ("TRAKT", "default"))
+
+
+def test_skip_state_keeps_pause_marks_and_holds_only_unchanged_pauses(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cw_platform.orchestrator import _pair_skips
+
+    item = _movie("5", progress_ms=3000, progress_at="2026-11-21T17:43:44Z")
+    mark = _pair_skips.progress_mark(item)
+    state = _pair_skips.skip_state((("KODI", "default"), ("MOVIEPARADISE", "default")),
+                                   skipped={("MOVIEPARADISE", "default"): {"tmdb:5": (mark, "movieparadise_cleared")}})
+    assert state["skipped"] == {"MOVIEPARADISE": ["tmdb:5"]}
+    assert state["skipped_marks"] == {"MOVIEPARADISE": {"tmdb:5": [mark, "movieparadise_cleared"]}}
+    monkeypatch.setattr(_pair_skips.store, "load", lambda _base, scopes: {(scope, "progress"): state for scope in scopes})
+    previous = _pair_skips.previous_skips(SimpleNamespace(pair_scope="pair-1", base_path="x"), "progress", ("MOVIEPARADISE", "default"))
+    assert previous == {"tmdb:5": (mark, "movieparadise_cleared")}
+    assert _pair_skips.previous_skips(SimpleNamespace(pair_scope="pair-1", base_path="x"), "progress", ("TRAKT", "default")) == {}
+    newer = {**item, "progress_at": "2026-12-10T08:00:00Z"}
+    dropped = _movie("7", progress_ms=3000, progress_at="2026-11-21T17:43:44Z")
+    previous = {**previous, "tmdb:7": (_pair_skips.progress_mark(dropped), "movieparadise_dropped")}
+    kept, held = _pair_skips.hold_previous_skips([item, newer, _movie("6"), dropped], previous, canonical_key)
+    assert [canonical_key(row) for row in kept] == ["tmdb:5", "tmdb:6", "tmdb:7"] and kept[0] is newer
+    assert held == {"tmdb:5": (item, (mark, "movieparadise_cleared"))}
+
+
+@pytest.mark.parametrize("mode", ["one-way", "two-way"])
+def test_interactive_review_shows_previous_provider_skips_as_skipped(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    from cw_platform.orchestrator import _pair_skips, _pairs_oneway as oneway, _pairs_twoway as twoway, _unresolved
+    from cw_platform.orchestrator._interactive import InteractivePlan
+
+    module = oneway if mode == "one-way" else twoway
+    for name, val in _ENGINE_HOOKS:
+        if hasattr(module, name):
+            monkeypatch.setattr(module, name, val)
+    monkeypatch.setattr(_unresolved, "load_unresolved_map", lambda *_args, **_kwargs: {})
+    recorded: list[Any] = []
+    monkeypatch.setattr(module, "record_pair_skips", lambda _store, feature, endpoints, **kwargs: recorded.append(kwargs.get("skipped")))
+    held = _movie("5", year=2020, progress_ms=3_000_000, duration_ms=6_000_000, progress_at="2026-11-21T17:43:44Z")
+    paused_again = _movie("8", year=2020, progress_ms=1_000_000, duration_ms=6_000_000, progress_at="2026-12-10T08:00:00Z")
+    previous = {"tmdb:5": (_pair_skips.progress_mark(held), "movieparadise_cleared"),
+                "tmdb:8": ("2026-11-01T08:00:00Z|500000", "movieparadise_cleared")}
+    monkeypatch.setattr(module, "previous_skips", lambda _store, _feature, endpoint: previous if endpoint == ("TRAKT", "default") else {})
+    monkeypatch.setattr(module, "build_snapshots_for_feature", lambda **_kwargs: {
+        "KODI": {canonical_key(held): held, canonical_key(paused_again): paused_again}, "TRAKT": {}})
+    trakt = _SkippingOps()
+
+    def run(plan: InteractivePlan, dry_run: bool) -> None:
+        ctx = SimpleNamespace(
+            config={"sync": {"include_observed_deletes": False, "blackbox": {"enabled": False}}, "runtime": {}},
+            providers={"KODI": _SkippingOps(), "TRAKT": trakt}, emit=lambda *_args, **_kwargs: None,
+            emit_info=lambda *_args, **_kwargs: None, dbg=lambda *_args, **_kwargs: None, dry_run=dry_run,
+            snap_cache={}, snap_ttl_sec=0, state_store=_StateStore(), stats_manual_blocked=0, apply_chunk_pause_ms=0,
+            interactive=plan)
+        if mode == "one-way":
+            oneway.run_one_way_feature(ctx, "KODI", "TRAKT", feature="progress", fcfg={}, health_map={})
+        else:
+            twoway._two_way_sync(ctx, "KODI", "TRAKT", feature="progress", fcfg={}, health_map={})
+
+    preview = InteractivePlan(preview=True)
+    run(preview, True)
+    rows = {row["key"]: row for row in preview.rows.values()}
+    assert rows["tmdb:5"]["result"] == "skipped" and rows["tmdb:5"]["selectable"] is False
+    assert rows["tmdb:5"]["reason_code"] == rows["tmdb:5"]["reason"] == "movieparadise_cleared"
+    assert rows["tmdb:5"]["reason_label"] == "Resume point removed in Movie Paradise"
+    assert rows["tmdb:5"]["explanation"].startswith("This resume point was removed in Movie Paradise")
+    assert rows["tmdb:8"]["result"] == "add" and rows["tmdb:8"]["selectable"] is True
+    assert trakt.added == []
+
+    recorded.clear()
+    run(InteractivePlan(preview=False, selected={rows["tmdb:8"]["id"]}), False)
+    assert [canonical_key(item) for item in trakt.added] == ["tmdb:8"]
+    [skipped] = recorded
+    assert skipped[("TRAKT", "default")] == {
+        "tmdb:5": previous["tmdb:5"],
+        "tmdb:8": ("2026-12-10T08:00:00Z|1000000", "progress_unchanged"),
+    }
 
 
 def test_two_way_progress_counts_reported_skips_as_handled(monkeypatch: pytest.MonkeyPatch) -> None:

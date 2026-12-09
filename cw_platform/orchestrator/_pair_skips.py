@@ -13,6 +13,9 @@ from ._dropped import matches_dropped_show
 from ._history_resets import ResetPlan, reset_before
 
 Endpoint = tuple[str, str]
+Skip = tuple[str, str]
+_PROGRESS_TIMES = ("progress_at", "progressAt", "last_played", "lastViewedAt", "updated_at")
+_FIXED_REASONS = frozenset({"movieparadise_cleared", "movieparadise_before_connect"})
 
 
 def endpoint_token(provider: Any, instance: Any = None) -> str:
@@ -21,14 +24,29 @@ def endpoint_token(provider: Any, instance: Any = None) -> str:
     return name if inst == "default" else f"{name}@{inst}"
 
 
+def progress_mark(item: Mapping[str, Any]) -> str:
+    when = next((str(item[name]) for name in _PROGRESS_TIMES if item.get(name)), "")
+    amount = next((str(item[name]) for name in ("progress_ms", "progress_percent") if item.get(name) is not None), "")
+    return f"{when}|{amount}"
+
+
+def _marks(found: Any) -> dict[str, list[str]]:
+    if not isinstance(found, Mapping):
+        return {}
+    return {str(key): [str(value[0]), str(value[1] or "")] for key, value in found.items()
+            if str(key or "").strip() and isinstance(value, (list, tuple)) and len(value) == 2}
+
+
 def skip_state(endpoints: tuple[Endpoint, Endpoint], *, dropped: Iterable[str] = (),
                resets: Mapping[str, int] | None = None,
-               skipped: Mapping[Endpoint, Iterable[str]] | None = None) -> dict[str, Any]:
+               skipped: Mapping[Endpoint, Iterable[str] | Mapping[str, Skip]] | None = None) -> dict[str, Any]:
     tokens = sorted({str(token) for token in dropped if str(token or "").strip()})
     dates = {str(token): int(when) for token, when in (resets or {}).items() if token and when is not None}
     keys = {endpoint_token(*endpoint): sorted({str(key) for key in found if str(key or "").strip()})
             for endpoint, found in (skipped or {}).items()}
     keys = {token: found for token, found in keys.items() if token and found}
+    marks = {endpoint_token(*endpoint): _marks(found) for endpoint, found in (skipped or {}).items()}
+    marks = {token: found for token, found in marks.items() if token in keys and found}
     if not tokens and not dates and not keys:
         return {}
     state: dict[str, Any] = {
@@ -38,7 +56,35 @@ def skip_state(endpoints: tuple[Endpoint, Endpoint], *, dropped: Iterable[str] =
     }
     if keys:
         state["skipped"] = keys
+    if marks:
+        state["skipped_marks"] = marks
     return state
+
+
+def previous_skips(state_store: Any, feature: str, endpoint: Endpoint) -> dict[str, Skip]:
+    scope = getattr(state_store, "pair_scope", None)
+    if not scope:
+        return {}
+    try:
+        state = store.load(state_store.base_path, {str(scope)}).get((str(scope), str(feature or "").lower()))
+    except Exception:
+        return {}
+    found = _marks(((state or {}).get("skipped_marks") or {}).get(endpoint_token(*endpoint)))
+    return {key: (value[0], value[1]) for key, value in found.items()}
+
+
+def hold_previous_skips(items: Iterable[Mapping[str, Any]], previous: Mapping[str, Skip],
+                        key: Callable[[Mapping[str, Any]], Any]) -> tuple[list[Any], dict[str, tuple[Any, Skip]]]:
+    kept: list[Any] = []
+    held: dict[str, tuple[Any, Skip]] = {}
+    for item in items:
+        k = str(key(item) or "")
+        hit = previous.get(k) if k else None
+        if hit and hit[1] in _FIXED_REASONS and hit[0] == progress_mark(item):
+            held[k] = (item, hit)
+        else:
+            kept.append(item)
+    return kept, held
 
 
 def record_pair_skips(
@@ -48,7 +94,7 @@ def record_pair_skips(
     *,
     dropped: Iterable[str] = (),
     reset_plan: ResetPlan | None = None,
-    skipped: Mapping[Endpoint, Iterable[str]] | None = None,
+    skipped: Mapping[Endpoint, Iterable[str] | Mapping[str, Skip]] | None = None,
     emit: Callable[..., Any],
 ) -> None:
     scope = getattr(state_store, "pair_scope", None)
