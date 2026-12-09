@@ -61,6 +61,7 @@
   const TRACKER_PICK_KEY = "cw.hub.tracker-instance";
   const TRACKER_PICK_PATHS = new Set([...DISPLAY_TIME_PATHS, "/api/profile/tracker-reviews", "/api/profile/airing"]);
   const pickedTracker = () => { try { return window.localStorage?.getItem(TRACKER_PICK_KEY) || ""; } catch { return ""; } };
+  let hubLinkSearch = null;
   let hubLinkAction = (() => {
     const raw = String(window.location?.hash || "");
     const at = raw.indexOf("?");
@@ -68,13 +69,33 @@
     const query = new URLSearchParams(raw.slice(at + 1));
     const action = { tool: query.get("tool") || "", month: query.get("month") || "", year: query.get("year") || "" };
     const tracker = query.get("tracker") || "";
-    if (!tracker && !action.tool && !action.month && !action.year) return null;
+    const search = String(query.get("q") || "").trim().slice(0, 200);
+    if (!tracker && !search && !action.tool && !action.month && !action.year) return null;
     if (tracker) { try { window.localStorage?.setItem(TRACKER_PICK_KEY, tracker); } catch {} }
-    for (const name of ["tracker", "tool", "month", "year"]) query.delete(name);
+    if (search) hubLinkSearch = { tab: raw.slice(0, at).replace(/^#\/?/, "").split("/")[0].toLowerCase(), search, type: query.get("type") || "" };
+    for (const name of ["tracker", "tool", "month", "year", "q", ...(search ? ["type"] : [])]) query.delete(name);
     const rest = query.toString();
     try { window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}${raw.slice(0, at)}${rest ? `?${rest}` : ""}`); } catch {}
     return action.tool || action.month || action.year ? action : null;
   })();
+  const takeHubSearch = (tab, types = []) => {
+    if (!hubLinkSearch || hubLinkSearch.tab !== tab || hubLinkSearch.taken) return { search: "", type: "" };
+    hubLinkSearch.taken = true;
+    return { search: hubLinkSearch.search, type: types.includes(hubLinkSearch.type) ? hubLinkSearch.type : "" };
+  };
+  const holdPrefs = (seeded, saved) => Object.fromEntries(Object.keys(seeded).filter((key) => seeded[key] !== saved[key]).map((key) => [key, [seeded[key], saved[key]]]));
+  const heldPrefs = (values, held) => {
+    if (!held) return values;
+    const out = { ...values };
+    for (const [key, [seeded, saved]] of Object.entries(held)) if (out[key] === seeded) out[key] = saved;
+    return out;
+  };
+  const pickHubSearch = (tab, panel) => {
+    if (!hubLinkSearch?.taken || hubLinkSearch.tab !== tab) return;
+    hubLinkSearch = null;
+    const cards = [...(panel?.querySelectorAll("article[data-timeline-key],article[data-playback-key],article[data-collection-key]") || [])];
+    if (cards.length === 1) hubSide()?.pick?.(cards[0]);
+  };
   const scopeUrl = (url) => {
     const text = String(url || "");
     const parsed = new URL(text, window.location.origin);
@@ -287,6 +308,7 @@
   function wireHubSummary() {
     window.addEventListener("cw:item-changed", queueHubChange);
     window.addEventListener("cw:manual-watched-saved", queueHubChange);
+    window.addEventListener("cw:editor-send-complete", queueHubChange);
     document.querySelectorAll('[id^="profile-"][id$="-metrics"]').forEach(host => {
       if (host.id === "profile-hub-metrics") return;
       host.hidden = true;
@@ -2515,7 +2537,7 @@
 
   function saveCollectionPrefs() {
     try {
-      window.localStorage?.setItem(COLLECTION_PREFS_KEY, JSON.stringify({ type: collectionState.type, sort: collectionState.sort, trackerStatus: collectionState.trackerStatus, trackerTag: collectionState.trackerTag, view: collectionState.view, pageSize: collectionState.desktopPageSize, mobilePageSize: collectionState.mobilePageSize, cols: collectionState.cols, timeline: collectionState.timeline, zoom: collectionState.zoom, shelf: collectionState.shelf, display: collectionState.display, statsOpen: collectionState.statsOpen }));
+      window.localStorage?.setItem(COLLECTION_PREFS_KEY, JSON.stringify(heldPrefs({ type: collectionState.type, sort: collectionState.sort, trackerStatus: collectionState.trackerStatus, trackerTag: collectionState.trackerTag, view: collectionState.view, pageSize: collectionState.desktopPageSize, mobilePageSize: collectionState.mobilePageSize, cols: collectionState.cols, timeline: collectionState.timeline, zoom: collectionState.zoom, shelf: collectionState.shelf, display: collectionState.display, statsOpen: collectionState.statsOpen }, collectionState.linkHeld)));
     } catch {}
   }
 
@@ -3351,6 +3373,7 @@
     renderCollectionPager(data);
     collectionState.accounts = Array.isArray(data.providers) ? data.providers : [];
     hubSide()?.listChanged("collection");
+    if (collectionState.search) pickHubSearch("collection", $("#profile-panel-collection"));
     $("#profile-panel-collection")?.dispatchEvent(new CustomEvent("cw:records-loaded"));
   }
 
@@ -3450,6 +3473,16 @@
       Object.assign(collectionState, rememberedFilters(collectionPrefs, ["all", "movie", "show", "season", "episode"], sort));
       if (sort) sort.value = collectionState.sort;
       enhanceCollectionSortSelect();
+    }
+    const seeded = takeHubSearch("collection").search;
+    if (seeded) {
+      const cleared = { type: "all", trackerStatus: "", trackerTag: "" };
+      collectionState.linkHeld = holdPrefs(cleared, { type: collectionPrefs.type, trackerStatus: collectionPrefs.trackerStatus, trackerTag: collectionPrefs.trackerTag });
+      Object.assign(collectionState, { ...cleared, provider: "", search: seeded });
+      const search = $('#profile-collection-search');
+      if (search) search.value = seeded;
+      reset = true;
+      quiet = false;
     }
     if (reset) collectionState.page = 1;
     rememberMobileState('collection', collectionState, fields);
@@ -5353,7 +5386,7 @@
 
     function savePrefs() {
       try {
-        window.localStorage?.setItem(cfg.prefsKey, JSON.stringify({ source: state.source, type: state.type, sort: state.sort, trackerStatus: state.trackerStatus, trackerTag: state.trackerTag, view: state.view, pageSize: state.desktopPageSize, mobilePageSize: state.mobilePageSize, zoom: state.zoom, showScores: state.showScores, timeline: state.timeline }));
+        window.localStorage?.setItem(cfg.prefsKey, JSON.stringify(heldPrefs({ source: state.source, type: state.type, sort: state.sort, trackerStatus: state.trackerStatus, trackerTag: state.trackerTag, view: state.view, pageSize: state.desktopPageSize, mobilePageSize: state.mobilePageSize, zoom: state.zoom, showScores: state.showScores, timeline: state.timeline }, state.linkHeld)));
       } catch {}
     }
 
@@ -6078,6 +6111,7 @@
         state.months = Array.isArray(data.months) ? data.months : [];
         renderTimeline(state.months);
         hubSide()?.listChanged(cfg.key, String(data.version || ""), state.source);
+        if (state.search) pickHubSearch(cfg.key, panel());
         panel()?.dispatchEvent(new CustomEvent("cw:records-loaded"));
       }, host);
       if (host && !quiet && !snapshot.restored) {
@@ -6144,12 +6178,21 @@
         syncSelects();
       }
       const wanted = fromHash ? sourceFromHash() : "";
+      const link = takeHubSearch(cfg.key, (cfg.sources[wanted || state.source]?.types || []).map(([key]) => key));
+      const seeded = link.search;
+      if (seeded) {
+        const cleared = { source: wanted || state.source, type: link.type || "all", trackerStatus: "", trackerTag: "" };
+        state.linkHeld = holdPrefs(cleared, { source: prefs.source, type: prefs.type, trackerStatus: prefs.trackerStatus, trackerTag: prefs.trackerTag });
+        Object.assign(state, { type: cleared.type, provider: "", coverage: "all", missing: "", rating: "", trackerStatus: "", trackerTag: "", search: seeded, page: 1 });
+        if (q("search")) q("search").value = seeded;
+        syncSelects();
+      }
       if (wanted && wanted !== state.source) {
         setSource(wanted);
       } else {
         syncSourceUi();
         writeHash();
-        if (!state.loaded) void load({ reset: !restored });
+        if (!state.loaded || seeded) void load({ reset: !restored || !!seeded });
         else void load({quiet:true});
       }
     }
@@ -6488,7 +6531,7 @@
 
     function savePrefs() {
       try {
-        window.localStorage?.setItem("cw.profile.playback", JSON.stringify({ type: state.filters.type, sort: state.filters.sort, trackerStatus: state.filters.trackerStatus, trackerTag: state.filters.trackerTag, view: state.view, pageSize: state.desktopPageSize, mobilePageSize: state.mobilePageSize, timeline: state.timeline, zoom: state.zoom }));
+        window.localStorage?.setItem("cw.profile.playback", JSON.stringify(heldPrefs({ type: state.filters.type, sort: state.filters.sort, trackerStatus: state.filters.trackerStatus, trackerTag: state.filters.trackerTag, view: state.view, pageSize: state.desktopPageSize, mobilePageSize: state.mobilePageSize, timeline: state.timeline, zoom: state.zoom }, state.linkHeld)));
       } catch {}
     }
 
@@ -7018,6 +7061,7 @@
         renderTimeline();
         renderSync();
         hubSide()?.listChanged("playback");
+        if (state.filters.search && !state.loading.length) pickHubSearch("playback", host);
       }, host);
       if (host && !state.loaded && !snapshot.restored) {
         timelineImages.release(host);
@@ -7386,8 +7430,17 @@
         enhanceSelects();
         syncFilterChrome();
       }
+      const seeded = takeHubSearch("playback").search;
+      if (seeded) {
+        state.linkHeld = holdPrefs({ type: "", trackerStatus: "", trackerTag: "" }, { type: prefs.type, trackerStatus: prefs.trackerStatus, trackerTag: prefs.trackerTag });
+        Object.assign(state.filters, { ...FILTER_DEFAULTS, type: "", sort: state.filters.sort, search: seeded });
+        for (const [key, control] of Object.entries({...selects(), search:q('search')})) if (control) control.value = state.filters[key];
+        enhanceSelects();
+        syncFilterChrome();
+        state.page = 1;
+      }
       renderSync();
-      if (!state.busy && (!state.loaded || state.loadedRevision !== state.revision || state.loading.length || Date.now() - state.syncedAt >= HUB_REFRESH_MS)) void load({background:state.loaded});
+      if (!state.busy && (seeded || !state.loaded || state.loadedRevision !== state.revision || state.loading.length || Date.now() - state.syncedAt >= HUB_REFRESH_MS)) void load({background:state.loaded});
       if (!state.clock) state.clock = window.setInterval(renderSync, 30000);
     }
 

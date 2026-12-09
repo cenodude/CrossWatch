@@ -34,7 +34,7 @@ async function fixture(t, theme, editable = false, {width = 1500, count = 0} = {
     if(path.startsWith("/api/")) {
       let json={ok:true};
       if(path==="/api/editor/state/providers") json={providers:["CROSSWATCH"]};
-      if(path==="/api/editor") json={provider:"CROSSWATCH",provider_instance:"default",items:data.empty?{}:items,manual_adds:editable&&!data.empty?items:{},manual_blocks:[]};
+      if(path==="/api/editor") json={provider:"CROSSWATCH",provider_instance:"default",items:data.empty?{}:data.items||items,manual_adds:editable&&!data.empty?items:{},manual_blocks:[]};
       if(path.includes("provider-instances")) json={instances:[{id:"default",label:"Personal"}]};
       if(path==="/api/editor/send/options") json={providers:[]};
       return route.fulfill({json});
@@ -149,4 +149,25 @@ test("Editor keeps separate mobile page limits and desktop preferences", async t
   const saved = await page.evaluate(()=>JSON.parse(localStorage.getItem('cw-editor-ui')));
   assert.equal(saved.pageSize,50);
   assert.equal(saved.mobilePageSize,10);
+});
+
+test("the columns button stays neutral, closes on a second click and leaves watch groups in place", async t => {
+  const {page, data} = await fixture(t, "flat-dark");
+  data.items = {"tmdb:862@1735725600":{type:"movie",title:"Toy Story",ids:{tmdb:"862"},watched_at:"2025-01-01T10:00:00Z"},"tmdb:862@1740823200":{type:"movie",title:"Toy Story",ids:{tmdb:"862"},watched_at:"2025-03-01T10:00:00Z"}};
+  await page.evaluate(() => localStorage.setItem("cw-editor-ui", JSON.stringify({...JSON.parse(localStorage.getItem("cw-editor-ui")), kind:"history"})));
+  await page.reload();
+  const group = page.locator("#cw-tbody tr.cw-row-viewing-group");
+  await group.waitFor();
+  const order = () => group.evaluate(tr => [...tr.children].map(td => td.className || td.firstElementChild?.className || ""));
+  const before = await order();
+  assert.equal(before[0], "cw-row-select");
+  const button = page.locator("#cw-columns-btn");
+  assert.equal(await button.evaluate(node => node.classList.contains("active")), false);
+  for (let round = 0; round < 3; round += 1) {
+    await button.click();
+    await page.locator(".cw-columns-pop").waitFor();
+    assert.deepEqual(await order(), before);
+    await button.click();
+    assert.equal(await page.locator(".cw-columns-pop").count(), 0);
+  }
 });

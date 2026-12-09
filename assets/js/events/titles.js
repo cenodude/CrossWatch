@@ -123,12 +123,20 @@ export function bindCovers(root) {
 }
 
 const placeName = (provider, instance) => [providerLabel(provider), instanceName(provider, instance)].filter(Boolean).join(" · ");
-const logoTileHTML = (provider, tip, state = "", extra = "") => {
+export const logoTileHTML = (provider, tip, state = "", extra = "") => {
   const logo = meta().logoPath?.(provider) || "";
   const mark = logo ? `<img src="${esc(logo)}" alt="" loading="lazy">` : `<b>${esc(providerLabel(provider).slice(0, 2))}</b>`;
   const badge = state ? `<i class="is-${state}" aria-hidden="true"><span class="material-symbols-rounded">${STATE_ICON[state]}</span></i>` : "";
   return `<span class="ev-tlogo"${extra} role="img" title="${esc(tip)}" aria-label="${esc(tip)}">${mark}${badge}</span>`;
 };
+
+export function routeTilesHTML(source, dests = [], { arrow = "arrow_forward", lead = "" } = {}) {
+  const src = source?.provider ? logoTileHTML(source.provider, source.tip || placeName(source.provider, source.instance), "", ' data-role="source"') : "";
+  const tiles = dests.filter((d) => d?.provider).map((d) => logoTileHTML(d.provider, d.tip || placeName(d.provider, d.instance), d.state || "")).join("");
+  if (!src && !tiles) return lead;
+  const sep = src && tiles ? `<span class="material-symbols-rounded ev-tarrow" aria-hidden="true">${arrow}</span>` : "";
+  return `<span class="ev-troute">${lead}${src}${sep}${tiles ? `<span class="ev-tdests">${tiles}</span>` : ""}</span>`;
+}
 
 export function destTileHTML(d) {
   const state = STATE_LABEL[d.state] ? d.state : "skip";
@@ -554,7 +562,7 @@ const runRoutes = (run) => {
   return [...routes.values()].filter((e) => e.parts.length);
 };
 
-const routeLineHTML = (route) => `<span class="ev-rpair"><span class="ev-rroute">${providerChipHTML(route.src, route.srcInst)}<span class="material-symbols-rounded ev-tarrow" aria-hidden="true">arrow_forward</span>${providerChipHTML(route.dst, route.dstInst)}</span><span class="ev-rsum">${route.parts.map((p) => `<span${p.bad ? ` class="bad"` : ""}>${esc(p.text)}</span>`).join("")}</span></span>`;
+const routeLineHTML = (route) => `<span class="ev-rpair">${routeTilesHTML({ provider: route.src, instance: route.srcInst }, [{ provider: route.dst, instance: route.dstInst }])}<span class="ev-rsum">${route.parts.map((p) => `<span${p.bad ? ` class="bad"` : ""}>${esc(p.text)}</span>`).join("")}</span></span>`;
 
 const RUN_TITLE_LIMIT = 10;
 
@@ -600,8 +608,9 @@ export function runGroups(runs) {
   return out.sort((x, y) => (!x.key) - (!y.key) || y.lastActive - x.lastActive || y.last - x.last);
 }
 
-const groupRouteHTML = (group) => group.key
-  ? `<span class="ev-rroute">${providerChipHTML(group.src, group.srcInst)}<span class="material-symbols-rounded ev-tarrow" aria-hidden="true">${group.dirs.size > 1 ? "sync_alt" : "arrow_forward"}</span>${providerChipHTML(group.dst, group.dstInst)}</span>`
+const groupRouteHTML = (group, tiles = false) => group.key
+  ? tiles ? routeTilesHTML({ provider: group.src, instance: group.srcInst }, [{ provider: group.dst, instance: group.dstInst }], { arrow: group.dirs.size > 1 ? "sync_alt" : "arrow_forward" })
+  : `<span class="ev-rroute">${providerChipHTML(group.src, group.srcInst)}<span class="material-symbols-rounded ev-tarrow" aria-hidden="true">${group.dirs.size > 1 ? "sync_alt" : "arrow_forward"}</span>${providerChipHTML(group.dst, group.dstInst)}</span>`
   : `<span class="ev-rwhat">${TH("events.titles.otherRuns")}</span>`;
 
 const entryParts = (group, entry) => {
@@ -640,7 +649,7 @@ export function runRowsHTML(runs, { selected = "", selectedPair = "", open = new
         <span class="ev-rquiet-act">${shown ? T("events.titles.hide") : T("events.titles.show")}</span>
       </button>` : "";
     return `<div class="ev-rgroup">
-      <div class="ev-rghead" data-run="${esc(group.runs[0].run.run_id)}" data-pair="${esc(group.key)}" tabindex="0" role="button">${groupRouteHTML(group)}<span class="ev-rgmeta">${esc(meta)}</span></div>
+      <div class="ev-rghead" data-run="${esc(group.runs[0].run.run_id)}" data-pair="${esc(group.key)}" tabindex="0" role="button">${groupRouteHTML(group, true)}<span class="ev-rgmeta">${esc(meta)}</span></div>
       ${active.map((e) => childRowHTML(group, e, selected, selectedPair)).join("")}
       ${quietLine}
       ${shown ? `<div class="ev-rquiet-list">${quiet.map((e) => childRowHTML(group, e, selected, selectedPair)).join("")}</div>` : ""}

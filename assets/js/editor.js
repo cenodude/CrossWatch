@@ -1004,6 +1004,7 @@
         td.dataset.column = column;
         cells[column] = td;
       });
+      if (!Object.keys(cells).length) return;
       const frag = document.createDocumentFragment();
       if (selectCell) frag.appendChild(selectCell);
       if (actionCell && actionCell !== selectCell) frag.appendChild(actionCell);
@@ -1153,10 +1154,8 @@
       state.sortDir = "asc";
     }
     const hiddenCount = COLUMN_KEYS.filter(k => !isRequiredColumn(k) && state.columnVisibility[k] === false).length;
-    const customVisibility = COLUMN_KEYS.some(k => state.columnVisibility[k] !== DEFAULT_COLUMN_VISIBILITY[k]);
     const customOrder = orderedColumns().join("|") !== DEFAULT_COLUMN_ORDER.join("|");
     const customWidths = COLUMN_KEYS.some(k => columnWidth(k) !== DEFAULT_COLUMN_WIDTHS[k]);
-    columnsBtn.classList.toggle("active", customVisibility || customOrder || customWidths);
     columnsBtn.title = hiddenCount > 0 ? T("editor.cols.hidden", {count: hiddenCount}) : customOrder || customWidths ? T("editor.cols.custom") : T("editor.columns");
     COLUMN_KEYS.forEach(k => {
       if (isRequiredColumn(k)) state.columnVisibility[k] = true;
@@ -1736,6 +1735,10 @@
   }
 
   function openColumnPopup(anchor) {
+    if (activePopup?.node?.classList?.contains("cw-columns-pop")) {
+      closePopup();
+      return;
+    }
     openPopup(anchor, pop => {
       pop.classList.add("cw-columns-pop");
       renderColumnPopupContents(pop);

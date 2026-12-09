@@ -2,6 +2,8 @@
 /* CrossWatch - Events statistics dashboard */
 /* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
+import {routeTilesHTML} from './titles.js';
+
 const I18N = () => globalThis.window?.CW?.I18n || globalThis.window?.__cwI18n;
 const T = (key, vars) => I18N()?.t?.(key, vars) ?? key;
 const TH = (key, vars) => I18N()?.html?.(key, vars) ?? key;
@@ -189,7 +191,7 @@ export default function createStatsView(host, { fetchJson }) {
     const routes = (d.routes || []).map((r) => {
       const kind = T("events.stats.routeKind", {runs: Number(r.runs || 0), deliveries: Number(r.scrobbles || 0), skipped: Number(r.skipped || 0)});
       const pct = r.success_rate == null ? 0 : r.success_rate;
-      return `<tr><td class="stat-rt-route" title="${esc(kind)}">${esc(r.source || "?")} → ${esc(r.destination || "?")}</td>
+      return `<tr><td class="stat-rt-route" title="${esc(kind)}">${routeTilesHTML(r.source ? { provider: r.source } : null, r.destination ? [{ provider: r.destination }] : []) || "?"}</td>
       <td class="stat-rt-num">${fmtNum(r.volume)}</td>
       <td class="stat-rt-bar"><span class="stat-bar"><span class="stat-bar-fill" style="width:${Math.max(2, pct).toFixed(0)}%"></span></span><span class="stat-rt-pct">${fmtPct(r.success_rate)}</span></td></tr>`;
     }).join("") || `<tr><td colspan="3" class="stat-empty-cell">${TH("events.stats.noRoutes")}</td></tr>`;

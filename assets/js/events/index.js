@@ -4,7 +4,7 @@
 
 import {pageBackLink, returnFromEvents} from '../page-return.js';
 import {playbackDetail, playbackTimeline, playbackUpdatedAt} from './playback-timeline.js';
-import {bindCovers, createActivityCard, dayIndexOf, dayLabel, dayRange, renderRunDetail, renderTitleDetail, runRowsHTML, titleRowsHTML, zoneOffset} from './titles.js';
+import {bindCovers, createActivityCard, dayIndexOf, dayLabel, dayRange, renderRunDetail, renderTitleDetail, routeTilesHTML, runRowsHTML, titleRowsHTML, zoneOffset} from './titles.js';
 
 const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
 const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -156,12 +156,36 @@ async function loadProfileLabels(isCurrent = () => true) {
   }
 }
 
-const routeOf = (e) => {
-  const a = instLabel(e.source_provider, e.source_instance);
-  const b = instLabel(e.destination_provider, e.destination_instance);
-  if (a && b) return `${a} → ${b}`;
-  return b || a || "";
+const GROUP_STATE = {
+  completed: "ok", rated: "ok", resolved: "ok",
+  failed: "fail", unresolved: "fail", warning: "fail",
+  blackboxed: "skip", skipped: "skip", informational: "skip",
+  running: "pending", paused: "pending", stopped: "pending", pending: "pending",
 };
+const SAME_HINTS = ["already", "duplicate", "present", "exists", "unchanged"];
+const groupDestState = (d) => {
+  const state = GROUP_STATE[String(d.status || "").toLowerCase()] || "skip";
+  const reason = String(d.reason_code || "").toLowerCase();
+  return state === "skip" && SAME_HINTS.some((h) => reason.includes(h)) ? "same" : state;
+};
+
+const sourceTile = (e) => e.source_provider ? { provider: e.source_provider, tip: instLabel(e.source_provider, e.source_instance) } : null;
+
+const groupRouteHTML = (g) => routeTilesHTML(sourceTile(g), (g.destinations || [g]).filter((d) => d.destination_provider).map((d) => ({
+  provider: d.destination_provider,
+  state: groupDestState(d),
+  tip: [instLabel(d.destination_provider, d.destination_instance), statusLabel(d.status, d.domain || g.domain), FEATURE_LABEL[d.feature] || d.feature || "", reasonLabel(d.reason_code, d.reason_label)].filter(Boolean).join(" · "),
+})));
+
+const EVENT_STATE = {
+  write_succeeded: "ok", write_failed: "fail", scrobble_completed: "ok", scrobble_failed: "fail",
+  rating_applied: "ok", rating_failed: "fail", rating_skipped: "skip",
+};
+const eventRouteHTML = (e, lead = "") => routeTilesHTML(sourceTile(e), e.destination_provider ? [{
+  provider: e.destination_provider,
+  state: EVENT_STATE[e.event_type] || "",
+  tip: [instLabel(e.destination_provider, e.destination_instance), EVENT_STATE[e.event_type] ? badgeOf(e) : "", reasonLabel(e.reason_code, e.reason_label)].filter(Boolean).join(" · "),
+}] : [], { lead });
 
 const titleOf = (e) => {
   let t = e.title || e.item_key || "";
@@ -307,11 +331,10 @@ const sevOf = (e) => {
 
 const planLine = (e) => {
   const d = detailOf(e);
-  const route = [e.source_provider, e.destination_provider].filter(Boolean).map((p) => String(p).toUpperCase()).join(" → ");
   const parts = [["add", d.adds], ["remove", d.removes], ["update", d.updates]].filter(([, n]) => Number(n) > 0).map(([w, n]) => T(`events.plan.${w}`, {count: Number(n)}));
   const known = [d.adds, d.removes, d.updates].some((n) => n != null);
   const what = parts.length ? parts.join(", ") : known ? T("events.plan.nothing") : "";
-  return [T("events.planLabel"), route, what].filter(Boolean).join(" · ");
+  return [T("events.planLabel"), what].filter(Boolean).join(" · ");
 };
 
 const guardOf = (e) => {
@@ -1225,11 +1248,8 @@ export default {
     const groupRowHTML = (g, opts = {}) => {
       const sv = groupSev(g);
       const feat = FEATURE_LABEL[g.feature] || g.feature || "";
-      const route = routeOf(g);
       const count = `${g.event_count || 1} event${g.event_count === 1 ? "" : "s"}`;
-      const destinations = g.destinations || [g];
-      const deliveryRoute = destinations.length > 1 ? `${instLabel(g.source_provider, g.source_instance)} → ${destinations.map(d => instLabel(d.destination_provider, d.destination_instance)).join(", ")}` : route;
-      const meta = [deliveryRoute, count].filter(Boolean).join(" · ");
+      const routeTiles = groupRouteHTML(g);
       const item = titleOf(g);
       const s = g.summary || "";
       let headline, detail;
@@ -1251,8 +1271,8 @@ export default {
         <span class="ev-ic ${sv}"><span class="material-symbols-rounded" aria-hidden="true">${groupIcon(g)}</span></span>
         <span class="ev-line">
           <span class="ev-primary"><span class="ev-ptext">${esc(headline)}</span></span>
-          <span class="ev-summary">${esc(g.domain === "scrobble" ? activitySummary(g) : detail || statusLabel(g.status, g.domain))}</span>
-          <span class="ev-meta"><span class="material-symbols-rounded ev-meta-ic" aria-hidden="true">format_list_bulleted</span>${withProviderLogos(meta)}</span>
+          <span class="ev-summary">${esc([g.domain === "scrobble" ? activitySummary(g) : detail || statusLabel(g.status, g.domain), count].filter(Boolean).join(" · "))}</span>
+          ${routeTiles}
         </span>
         <span class="ev-row-end"><time class="ev-time">${esc(TS(g.last_event_at))}</time><span class="ev-badge ${sv}">${esc(statusLabel(g.status, g.domain))}</span></span>
         <span class="ev-rowact">
@@ -1264,8 +1284,6 @@ export default {
     const eventRowHTML = (e) => {
       const sv = sevOf(e);
       const feat = FEATURE_LABEL[e.feature] || e.feature || "";
-      const route = routeOf(e);
-      const meta = [feat, route].filter(Boolean).join(" · ");
       const item = titleOf(e);
       return `
       <div class="ev-row${e.acknowledged_at ? " acked" : ""}" data-id="${e.id}">
@@ -1273,7 +1291,7 @@ export default {
         <span class="ev-ic ${sv}"><span class="material-symbols-rounded" aria-hidden="true">${iconOf(e)}</span></span>
         <span class="ev-line">
           <span class="ev-primary"><span class="ev-badge ${sv}">${esc(badgeOf(e))}</span><span class="ev-ptext">${esc(titleLine(e))}</span></span>
-          <span class="ev-meta">${withProviderLogos(meta)}</span>
+          ${eventRouteHTML(e, feat ? `<span class="ev-meta">${esc(feat)}</span>` : "")}
           ${item ? `<span class="ev-item">${esc(item)}</span>` : ""}
         </span>
         <span class="ev-time">${esc(TS(e.created_at))}</span>
@@ -1993,7 +2011,7 @@ export default {
       const summaryCards =
         ((isProblem || reason || g.reason_label) ? scard(isProblem ? "error" : "check_circle", isProblem ? "error" : "ok", T("events.f.outcome"),
           `<span>${esc(reasonLabel(reason, g.reason_label) || statusLabel(g.status, g.domain))}</span>`, isProblem ? [esc(problemSub)] : []) : "") +
-        ((g.source_provider || g.destination_provider) ? scard("swap_horiz", "info", T("events.k.route"), esc(routeShort), cx.pairMode ? [esc(modeTxt)] : [],
+        ((g.source_provider || g.destination_provider) ? scard("swap_horiz", "info", T("events.k.route"), eventRouteHTML(g) || "–", cx.pairMode ? [esc(modeTxt)] : [],
           g.feature ? `<span class="ev-badge info">${esc(feat)}</span>` : "") : "") +
         ((g.item_key || item) ? scard("inventory_2", "info", T("events.k.item"), esc(item || g.item_key),
           g.item_key && item ? [`<span class="mono">${esc(g.item_key)}</span>`] : []) : "");
@@ -2043,7 +2061,7 @@ export default {
         `<div class="ev-dsec"><h5>${TH("events.k.route")}</h5>${kvGrid([
           [T("events.f.feature"), esc(feat)],
           [T("events.k.operation"), esc(g.operation || "–")],
-          [T("events.k.route"), esc(routeShort)],
+          [T("events.k.route"), eventRouteHTML(g) || "–"],
           [T("events.f.origin"), esc(origin)],
           [T("events.destination"), esc(dest)],
           [T("events.f.pair"), esc(pairFull)],
@@ -2364,7 +2382,7 @@ export default {
       const kv = [
         [T("events.f.feature"), esc(FEATURE_LABEL[e.feature] || e.feature || "")],
         [T("events.k.operation"), esc(e.operation || "")],
-        [T("events.k.route"), routeShort === "–" ? "" : esc(routeShort)],
+        [T("events.k.route"), eventRouteHTML(e)],
         [T("events.f.origin"), origin ? `${esc(origin)}${conf ? ` ${conf}` : ""}` : ""],
         [T("events.destination"), esc(dest)],
         [T("events.f.pair"), pairLabel === "–" ? "" : esc(pairLabel)],
