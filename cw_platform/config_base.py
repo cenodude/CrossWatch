@@ -3236,6 +3236,33 @@ _ROTATING_TOKEN_FIELDS: tuple[str, ...] = (
 )
 _TOKEN_LINEAGE_KEY = "_rotated_refresh_tokens"
 _TOKEN_LINEAGE_MAX = 8
+_ROTATING_EXTRA_FIELDS: dict[str, tuple[str, ...]] = {
+    "flicklist": ("token", "stored_at"),
+}
+_ROTATING_HASH_FIELDS: tuple[str, ...] = ("reauth_required", "auth_method", "scopes")
+_AUTH_COMPLETED_KEY = "auth_completed_at"
+
+
+def _without_keys(block: dict[str, Any], keys: frozenset[str]) -> dict[str, Any]:
+    out = {k: v for k, v in block.items() if k not in keys and not str(k).startswith("_pending")}
+    out["_cw_connected"] = any(str(block.get(key) or "").strip() for key in ("access_token", "token", "refresh_token"))
+    for nested in ("instances", "sync_users"):
+        children = out.get(nested)
+        if isinstance(children, dict):
+            out[nested] = {name: _without_keys(child, keys) if isinstance(child, dict) else child for name, child in children.items()}
+    return out
+
+
+def without_rotating_auth(cfg: Any) -> Any:
+    if not isinstance(cfg, dict):
+        return cfg
+    out = {k: v for k, v in cfg.items() if k != "app_auth"}
+    for provider, expiry_key in _ROTATING_TOKEN_EXPIRY.items():
+        root = out.get(provider)
+        if isinstance(root, dict):
+            keys = frozenset((*_ROTATING_TOKEN_FIELDS, *_ROTATING_HASH_FIELDS, expiry_key, _TOKEN_LINEAGE_KEY, *_ROTATING_EXTRA_FIELDS.get(provider, ())))
+            out[provider] = _without_keys(root, keys)
+    return out
 
 
 def _log_config_debug(msg: str) -> None:
@@ -3282,7 +3309,7 @@ def _keep_newer_token(new: dict[str, Any], old: dict[str, Any], expiry_key: str)
             new[_TOKEN_LINEAGE_KEY] = history
         return False
     if _token_digest(new_rt) in old_lineage:
-        for key in (*_ROTATING_TOKEN_FIELDS, expiry_key, _TOKEN_LINEAGE_KEY):
+        for key in (*_ROTATING_TOKEN_FIELDS, expiry_key, _TOKEN_LINEAGE_KEY, _AUTH_COMPLETED_KEY):
             if key in old:
                 new[key] = copy.deepcopy(old[key])
             else:

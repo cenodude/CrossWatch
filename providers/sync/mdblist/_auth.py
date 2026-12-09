@@ -336,6 +336,7 @@ def poll_device_code(
             "token_type": str(tok.get("token_type") or "Bearer").strip() or "Bearer",
             "scope": str(tok.get("scope") or SCOPE).strip() or SCOPE,
             "expires_at": now() + int(tok.get("expires_in") or 0),
+            "auth_completed_at": str(time.time_ns()),
         }
     )
     block.pop("_pending_device", None)

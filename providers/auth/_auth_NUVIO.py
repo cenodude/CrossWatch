@@ -675,6 +675,7 @@ class NuvioClient:
         block["access_token"] = tokens["access_token"]
         block["refresh_token"] = tokens["refresh_token"]
         block["expires_at"] = tokens["expires_at"]
+        block["auth_completed_at"] = str(time.time_ns())
         block.pop("_pending_tv_login", None)
         block.pop("_pending_tv_caller", None)
         save_config(cfg)

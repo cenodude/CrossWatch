@@ -186,3 +186,14 @@ def test_saved_stale_copy_never_wipes_a_later_login(monkeypatch, tmp_path) -> No
     cb.save_config(login)
     cb.save_config(inflight)
     assert cb.load_config()["silo"]["refresh_token"] == "rt-new"
+
+
+def test_stale_snapshot_cannot_write_back_an_older_connection_stamp() -> None:
+    lineage = [cb._token_digest("rt-1")]
+    disk = {"trakt": {"refresh_token": "rt-2", "auth_completed_at": "2", cb._TOKEN_LINEAGE_KEY: lineage}}
+    incoming = {"trakt": {"refresh_token": "rt-1", "auth_completed_at": "1"}}
+
+    data, kept = _rotate(disk, incoming)
+
+    assert kept == ["trakt:default"]
+    assert data["trakt"]["auth_completed_at"] == "2"
