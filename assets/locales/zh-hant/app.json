@@ -1752,7 +1752,8 @@
       "periodCompare": "上一時間段：{{plays}}",
       "periodMore": "另外 {{count}} 個",
       "periodEmpty": "此時間段內沒有觀看紀錄",
-      "periodOpenMonth": "開啟{{month}}"
+      "periodOpenMonth": "開啟{{month}}",
+      "posterView": "海報檢視"
     },
     "review": {
       "mark": "將 {{names}} 上的缺少標記為已審閱",

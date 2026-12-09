@@ -480,3 +480,56 @@ for (const width of [1440, 390]) test(`My history shows a back to top pill and a
   state.hold = null;
   await page.locator('#my-history-updating').waitFor({state:'hidden'});
 });
+
+test('My history shows ratings on posters and switches to a poster view per month', async (t) => {
+  const remakes = [1972, 2002].map((year, index) => ({key:`movie:solaris:${year}`, type:'movie', title:'Solaris', year, ids:{}, sort_epoch:now - 2 * 3600 - index * 60, watch_count:1, watch_epochs:[now - 2 * 3600 - index * 60], present:[{provider:'PLEX', instance:'default'}], missing:[]}));
+  const rated = [...remakes, ...plays.map((item, index) => item.title === 'Arrival' ? {...item, tmdb:'329865', ...(index === 1 ? {user_rating:8} : {})} : item)];
+  const {page} = await fixture(t, 'flat-dark', 1440, rated);
+  const row = page.locator('#my-history-feed [data-timeline-key="movie:tmdb:2"]');
+  assert.equal(await row.locator('.cw-hist-cell--art .cw-journal-score').textContent(), '8');
+  assert.match(await row.locator('.cw-hist-cell--art').getAttribute('aria-label'), /Arrival · Rated 8\/10$/);
+  assert.equal((await row.locator('.cw-hist-cell--type').textContent()).trim(), '');
+  assert.equal(await page.locator('[data-my-history-view="list"]').getAttribute('aria-pressed'), 'true');
+  await page.locator('[data-my-history-view="posters"]').click();
+  await page.locator('#my-history-feed .cw-journal-poster').first().waitFor();
+  assert.equal(await page.locator('#my-history-feed .cw-hist-row').count(), 0);
+  assert.equal(await page.locator('[data-my-history-view="posters"]').getAttribute('aria-pressed'), 'true');
+  const month = dayOf(now).slice(0, 7);
+  const loaded = rated.slice(0, 48).filter((item) => dayOf(item.sort_epoch).slice(0, 7) === month);
+  const unique = new Set(loaded.map((item) => item.series_title ? `show:${item.show_ids.tmdb}` : `movie:${item.tmdb || `${item.title}|${item.year}`}`));
+  const first = page.locator(`.cw-journal-month[data-journal-section="${month}"]`);
+  assert.equal(await first.locator('.cw-journal-poster').count(), unique.size);
+  assert.equal(await first.locator('.cw-journal-poster[aria-label^="Solaris"]').count(), 2);
+  const arrival = first.locator('.cw-journal-poster[aria-label^="Arrival"]');
+  assert.equal(await arrival.count(), 1);
+  assert.equal(await arrival.locator('.cw-journal-score').textContent(), '8');
+  assert.match(await arrival.getAttribute('aria-label'), /Rated 8\/10$/);
+  const arrivalPlays = loaded.filter((item) => item.title === 'Arrival').length;
+  if (arrivalPlays > 1) assert.equal(await arrival.locator('.cw-journal-poster-count').textContent(), `${arrivalPlays}×`);
+  await page.evaluate(() => { window.CW.ProfileMediaModal = {canOpen:() => true, open:async (item) => { window.__opened = item; }}; });
+  await first.locator('.cw-journal-poster[aria-label^="The Institute"]').click();
+  const opened = await page.evaluate(() => window.__opened);
+  const institute = loaded.find((item) => item.series_title === 'The Institute');
+  assert.equal(opened.type, 'show');
+  assert.equal(opened.title, 'The Institute');
+  assert.equal(String(opened.tmdb), String(institute.show_ids.tmdb));
+  assert.equal(opened.detail_view, null);
+  assert.equal(await page.evaluate(() => localStorage.getItem('cw.history.view')), 'posters');
+  await page.locator('[data-my-history-view="list"]').click();
+  await page.locator('#my-history-feed .cw-hist-row').first().waitFor();
+  assert.equal(await page.locator('#my-history-feed .cw-journal-poster').count(), 0);
+  assert.equal(await page.locator('#my-history-feed .cw-journal-score').count(), 1);
+});
+
+test('Phones keep the history view switch on the search row', async (t) => {
+  for (const width of [390, 1000]) {
+    const {page} = await fixture(t, 'flat-light', width);
+    const search = await page.locator('.cw-my-history-search').boundingBox();
+    const views = await page.locator('.cw-my-history-views').boundingBox();
+    const types = await page.locator('.cw-my-history-types').boundingBox();
+    assert.ok(Math.abs((search.y + search.height / 2) - (views.y + views.height / 2)) < 2, `width ${width}`);
+    assert.ok(views.x > search.x + search.width, `width ${width}`);
+    assert.ok(views.x + views.width <= width, `width ${width}`);
+    assert.ok(types.y >= search.y + search.height, `width ${width}`);
+  }
+});

@@ -1752,7 +1752,8 @@
       "periodCompare": "上一时间段：{{plays}}",
       "periodMore": "另外 {{count}} 个",
       "periodEmpty": "此时间段内没有观看记录",
-      "periodOpenMonth": "打开{{month}}"
+      "periodOpenMonth": "打开{{month}}",
+      "posterView": "海报视图"
     },
     "review": {
       "mark": "将 {{names}} 上的缺失标记为已审阅",

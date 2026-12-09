@@ -2724,6 +2724,10 @@ def _history_page_content(view_as_banner: str) -> str:
         <span class="material-symbols-rounded" aria-hidden="true">search</span>
         <input id="my-history-search" type="search" placeholder="[[t:profile.journal.search]]" aria-label="[[t:profile.journal.search]]">
       </label>
+      <div class="cw-hub-records-views cw-my-history-views" role="group" aria-label="[[t:profile.records.viewMode]]">
+        <button class="active" type="button" data-my-history-view="list" title="[[t:profile.records.listView]]" aria-label="[[t:profile.records.listView]]" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">view_list</span></button>
+        <button type="button" data-my-history-view="posters" title="[[t:profile.journal.posterView]]" aria-label="[[t:profile.journal.posterView]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">grid_view</span></button>
+      </div>
     </div>
     <div class="cw-my-history-body">
       <div class="cw-journal">

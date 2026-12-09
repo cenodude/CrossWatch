@@ -1752,7 +1752,8 @@
       "periodCompare": "Kỳ trước: {{plays}}",
       "periodMore": "+{{count}} nữa",
       "periodEmpty": "Không xem gì trong khoảng thời gian này",
-      "periodOpenMonth": "mở {{month}}"
+      "periodOpenMonth": "mở {{month}}",
+      "posterView": "Chế độ áp phích"
     },
     "review": {
       "mark": "Đánh dấu thiếu trên {{names}} là đã xem xét",

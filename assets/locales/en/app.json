@@ -1752,7 +1752,8 @@
       "periodCompare": "Previous period: {{plays}}",
       "periodMore": "+{{count}} more",
       "periodEmpty": "Nothing watched in this period",
-      "periodOpenMonth": "open {{month}}"
+      "periodOpenMonth": "open {{month}}",
+      "posterView": "Poster view"
     },
     "review": {
       "mark": "Mark missing on {{names}} as reviewed",
