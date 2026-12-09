@@ -1813,6 +1813,7 @@
   const sideTypeKey = () => profileCacheKey("side.trending");
   const storedValue = (key) => { try { return window.localStorage?.getItem(key) || ""; } catch { return ""; } };
   const storeValue = (key, value) => { try { window.localStorage?.setItem(key, value); } catch {} };
+  const HISTORY_VIEW_KEY = "cw.history.view";
   const sideTrendType = () => storedValue(sideTypeKey()) === "show" ? "show" : "movie";
 
   const trendSpot = new Map();
@@ -8729,7 +8730,7 @@
     const newest = $("#my-history-newest");
     const updating = $("#my-history-updating");
     const journalRoot = $("#my-history .cw-journal");
-    const state = { type: "all", search: "", jumped: false, busy: 0, busyTimer: 0, page: 0, pageCount: 1, items: new Map(), months: {}, seq: 0, loading: false, period: "week", anchor: "", journal: null, journalSeq: 0, journalCache: new Map(), peekKey: null, periodTouch: false, lastDay: "", lastMonth: "", lastGroup: null, groups: new WeakMap(), dayItems: new Map(), milestones: new Map() };
+    const state = { type: "all", search: "", jumped: false, busy: 0, busyTimer: 0, page: 0, pageCount: 1, items: new Map(), months: {}, seq: 0, loading: false, period: "week", anchor: "", journal: null, journalSeq: 0, journalCache: new Map(), peekKey: null, periodTouch: false, lastDay: "", lastMonth: "", lastGroup: null, groups: new WeakMap(), dayItems: new Map(), milestones: new Map(), view: storedValue(HISTORY_VIEW_KEY) === "posters" ? "posters" : "list", tiles: new Map() };
     const timeFmt = timelineFormatter({ day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
     const clockFmt = timelineFormatter({ hour: "2-digit", minute: "2-digit" });
     const calendarDate = (day) => new Date(`${day}T12:00:00Z`);
@@ -8741,6 +8742,8 @@
     const rowItem = (node) => state.items.get(node?.closest?.("[data-timeline-key]")?.dataset.timelineKey || "");
     const refKey = (ref) => `${String(ref.provider || "").toUpperCase()}:${ref.instance || "default"}`;
     const today = () => profileDateTime.dayKey(Math.floor(Date.now() / 1000));
+    const ratedText = (score) => score == null ? "" : T("tracker.detail.ratedOutOf", { value: String(score) });
+    const scoreBadge = (score) => score == null ? "" : `<span class="cw-journal-score" title="${esc(ratedText(score))}" aria-hidden="true">${esc(score)}</span>`;
 
     function row(item, index, nested = false) {
       const posterKey = storePosterItem(item);
@@ -8753,10 +8756,10 @@
       const actionable = canWriteRecords() && !!window.CW?.ItemActions && String(item?.type || "") !== "show";
       return `<article class="cw-hist-row cw-tl-row cw-mrow${!nested && index >= 8 ? " is-deferred" : ""}" data-timeline-key="${esc(key)}" style="--cw-journal-i:${Math.min(index, 8)}">
           ${mediaRowBackdrop(item)}
-          <button class="cw-hist-cell cw-hist-cell--art cw-tl-open" type="button" data-profile-poster-key="${esc(posterKey)}" aria-label="Show details for ${esc(title)}">${mediaRowPoster(item)}</button>
+          <button class="cw-hist-cell cw-hist-cell--art cw-tl-open" type="button" data-profile-poster-key="${esc(posterKey)}" aria-label="${esc([`Show details for ${title}`, ratedText(score)].filter(Boolean).join(" · "))}">${mediaRowPoster(item)}${scoreBadge(score)}</button>
           <span class="cw-hist-cell cw-hist-cell--title"><span class="cw-tl-title-stack"><span class="cw-tl-title-line"><strong>${esc(title)}</strong>${code ? `<span class="cw-collection-pill">${esc(code)}</span>` : ""}${trackerBadges(item)}</span>${mediaRowMeta(item)}${note ? `<span class="cw-mrow-note">${esc(note)}</span>` : ""}</span></span>
           <span class="cw-hist-cell cw-hist-cell--when">${epoch ? `${mediaRowLabel(T("profile.rows.watched"))}<strong>${rewatchStamp(item)}${esc(timeFmt(epoch))}</strong><small>${esc(relTime(epoch))}</small>` : ""}</span>
-          <span class="cw-hist-cell cw-hist-cell--type">${score != null ? `${mediaRowLabel(T("profile.rows.rating"))}${mediaRowRating(score)}` : ""}</span>
+          <span class="cw-hist-cell cw-hist-cell--type"></span>
           <span class="cw-hist-cell cw-hist-cell--where">${mediaRowLabel(T("profile.rows.on"))}${timelineCoverage(item, false, actionable)}</span>
         </article>`;
     }
@@ -8844,7 +8847,84 @@
       }).join(""));
     }
 
+    function tileKey(item) {
+      const type = String(item?.type || "");
+      if (type === "episode" || type === "season") return `show:${showTmdbId(item) || item.series_title || titleOf(item)}`;
+      return `${type}:${item?.tmdb || `${titleOf(item)}|${yearOf(item) || ""}`}`;
+    }
+
+    function tileTarget(lead) {
+      const type = String(lead?.type || "");
+      const tmdb = showTmdbId(lead);
+      if ((type !== "episode" && type !== "season") || !tmdb) return lead;
+      const ids = { ...objectOf(objectOf(lead.ids).show_ids), ...objectOf(lead.show_ids), tmdb };
+      return { ...lead, type: "show", title: titleOf(lead), tmdb, ids, season: undefined, episode: undefined, episode_label: "", detail_view: null };
+    }
+
+    function paintTile(entry) {
+      const lead = entry.items[0];
+      const title = titleOf(lead);
+      const count = entry.items.length;
+      const score = entry.items.find((item) => item?.user_rating != null)?.user_rating;
+      const label = count > 1 ? `${title} · ${plays(count)}` : title;
+      timelineImages.release(entry.node);
+      entry.node.dataset.profilePosterKey = storePosterItem(tileTarget(lead));
+      entry.node.setAttribute("aria-label", [label, ratedText(score)].filter(Boolean).join(" · "));
+      entry.node.title = label;
+      entry.node.innerHTML = `${mediaRowPoster(lead)}${scoreBadge(score)}${count > 1 ? `<span class="cw-journal-poster-count">${esc(numberFmt.format(count))}×</span>` : ""}`;
+    }
+
+    function appendPosters(items) {
+      const touched = new Set();
+      items.forEach((item) => {
+        const key = String(item?.key || "");
+        if (!key || state.items.has(key)) return;
+        state.items.set(key, item);
+        const epoch = epochOf(item?.sort_epoch);
+        const day = epoch ? timelineDayKey(epoch) : "";
+        const month = day.slice(0, 7);
+        if (!feed.lastElementChild || state.lastMonth !== month) {
+          const section = monthNode(month);
+          section.insertAdjacentHTML("beforeend", `<div class="cw-journal-posters"></div>`);
+          feed.append(section);
+          state.lastMonth = month;
+        }
+        state.lastDay = day;
+        const id = `${month}|${tileKey(item)}`;
+        let entry = state.tiles.get(id);
+        if (!entry) {
+          const node = document.createElement("button");
+          node.type = "button";
+          node.className = "cw-journal-poster";
+          feed.lastElementChild.querySelector(".cw-journal-posters").append(node);
+          entry = { node, items: [] };
+          state.tiles.set(id, entry);
+        }
+        entry.items.push(item);
+        touched.add(entry);
+      });
+      touched.forEach(paintTile);
+      timelineImages.observe(feed);
+    }
+
+    function setView(view) {
+      document.querySelectorAll("[data-my-history-view]").forEach((node) => {
+        const on = node.dataset.myHistoryView === view;
+        node.classList.toggle("active", on);
+        node.setAttribute("aria-pressed", String(on));
+      });
+      feed.dataset.view = view;
+      if (view === state.view) return;
+      state.view = view;
+      storeValue(HISTORY_VIEW_KEY, view);
+      const items = [...state.items.values()];
+      if (!items.length) return;
+      clearFeed();
+      append(items);
+    }
+
     function append(items) {
+      if (state.view === "posters") return appendPosters(items);
       const groups = new Set();
       const touched = new Set();
       items.forEach((item) => {
@@ -8968,6 +9048,7 @@
     function clearFeed() {
       state.items.clear();
       state.dayItems.clear();
+      state.tiles.clear();
       state.lastDay = "";
       state.lastMonth = "";
       state.lastGroup = null;
@@ -9019,7 +9100,7 @@
     }
 
     async function jumpTo(day) {
-      const find = () => feed.querySelector(`[data-journal-day="${CSS.escape(day)}"]`);
+      const find = () => feed.querySelector(state.view === "posters" ? `[data-journal-section="${CSS.escape(day.slice(0, 7))}"]` : `[data-journal-day="${CSS.escape(day)}"]`);
       let node = find();
       if (!node) {
         await reload({ month: day.slice(0, 7) });
@@ -9302,6 +9383,8 @@
         });
         refilter();
       }));
+      setView(state.view);
+      document.querySelectorAll("[data-my-history-view]").forEach((button) => button.addEventListener("click", () => setView(button.dataset.myHistoryView === "posters" ? "posters" : "list")));
       newest.addEventListener("click", () => {
         if (state.jumped) void reload();
         window.scrollTo({ top: 0, behavior: reduced() ? "auto" : "smooth" });

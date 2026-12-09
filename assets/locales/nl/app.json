@@ -1752,7 +1752,8 @@
       "periodCompare": "Vorige periode: {{plays}}",
       "periodMore": "+{{count}} meer",
       "periodEmpty": "Niets bekeken in deze periode",
-      "periodOpenMonth": "{{month}} openen"
+      "periodOpenMonth": "{{month}} openen",
+      "posterView": "Posterweergave"
     },
     "review": {
       "mark": "Ontbreken bij {{names}} als beoordeeld markeren",

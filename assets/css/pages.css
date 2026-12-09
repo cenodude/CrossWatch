@@ -4450,6 +4450,12 @@ body.cw-has-bottom-nav .cw-my-history-newest{bottom:calc(84px + env(safe-area-in
 .cw-journal-group.is-open .cw-journal-binge-toggle .material-symbols-rounded{transform:rotate(180deg)}
 .cw-journal-milestone{display:inline-flex;align-items:center;align-self:flex-start;gap:6px;padding:4px 10px 4px 8px;font-size:12.5px;line-height:1.3}
 .cw-journal-milestone .material-symbols-rounded{font-size:16px}
+.cw-journal-posters{display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:6px;padding:4px 0 8px}
+.cw-journal-poster{position:relative;display:block;width:100%;aspect-ratio:2/3;margin:0;padding:0;overflow:hidden;cursor:pointer}
+.cw-journal-poster img{display:block;width:100%;height:100%;object-fit:cover}
+.cw-journal-score{position:absolute;top:0;right:0;z-index:2;display:flex;align-items:flex-start;justify-content:flex-end;width:30px;height:30px;padding:3px 4px 0 0;box-sizing:border-box;clip-path:polygon(0 0,100% 0,100% 100%);font-size:11px;line-height:1;font-variant-numeric:tabular-nums;pointer-events:none}
+.cw-hist-cell--art .cw-journal-score{width:26px;height:26px;font-size:10px}
+.cw-journal-poster-count{position:absolute;left:5px;bottom:5px;z-index:2;padding:2px 6px;font-size:11px;line-height:1.4;font-variant-numeric:tabular-nums;pointer-events:none}
 .cw-journal-rail{position:sticky;top:var(--cw-journal-rail-top,76px);display:flex;flex-direction:column;gap:14px;min-width:0}
 .cw-journal-card{padding:16px;box-sizing:border-box}
 .cw-journal-card.is-loading p{margin:0;font-size:13px}
@@ -4536,7 +4542,8 @@ button.cw-journal-cell{cursor:pointer}
   .cw-journal-facts li>:is(span,button){gap:8px;padding:6px 10px}
 }
 @media (max-width:1240px){
-  .cw-hub-records .cw-my-history-search{flex:1 1 100%;order:-1;margin-left:0}
+  .cw-hub-records .cw-my-history-search{flex:1 1 calc(100% - 104px);min-width:0;order:-1;margin-left:0}
+  .cw-hub-records .cw-my-history-views{order:-1}
 }
 @media (max-width:760px){
   .cw-journal-month-head{top:var(--cw-mobile-header-height,56px)}
@@ -4547,7 +4554,7 @@ button.cw-journal-cell{cursor:pointer}
   .cw-journal-binge-items{margin-left:12px;padding-left:10px}
   .cw-my-history{gap:14px;margin-top:14px}
   .cw-my-history-titles h1{font-size:26px}
-  .cw-hub-records .cw-my-history-search{flex:1 1 100%;order:-1;height:44px;margin-left:0}
+  .cw-hub-records .cw-my-history-search{flex:1 1 calc(100% - 104px);min-width:0;order:-1;height:44px;margin-left:0}
   .cw-my-history-types{align-self:stretch;justify-content:space-between;gap:0}
   .cw-my-history-types button{flex:1 0 auto;justify-content:center;gap:4px;height:34px;padding:0 6px;font-size:13px}
   .cw-my-history-types strong{font-size:11px}

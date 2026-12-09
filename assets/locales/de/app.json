@@ -1752,7 +1752,8 @@
       "periodCompare": "Vorheriger Zeitraum: {{plays}}",
       "periodMore": "+{{count}} weitere",
       "periodEmpty": "In diesem Zeitraum nichts angesehen",
-      "periodOpenMonth": "{{month}} öffnen"
+      "periodOpenMonth": "{{month}} öffnen",
+      "posterView": "Posteransicht"
     },
     "review": {
       "mark": "Fehlen auf {{names}} als geprüft markieren",
