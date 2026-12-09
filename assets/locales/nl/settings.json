@@ -1872,6 +1872,8 @@
       "keyTitle": "Sla de wijzigingen op om een nieuwe kijksyncsleutel te maken",
       "keyRevoked": "Sleutel ingetrokken",
       "pinSaved": "Pincode opgeslagen",
+      "pinNeeded": "Pincode nodig",
+      "pinNeededTitle": "Voer de profielpincode in en sla de wijzigingen op",
       "profilePin": "Profielpincode",
       "pinIfNeeded": "Pincode indien nodig",
       "search": "Personen zoeken",

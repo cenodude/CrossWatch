@@ -32,7 +32,8 @@
   const EMPTY_PROVIDER_RETRY_MS = 300;
   const SAFE_NAME_CHARS = " _.'-&()";
   const SIMKL_PLAYLIST_WARNING = T("playlists.simklWarning");
-  const PRIVACY_LABELS = { public: T("playlists.privacy.public"), private: T("playlists.privacy.private"), unlisted: T("playlists.privacy.unlisted"), friends: T("playlists.privacy.friends"), friends_only: T("playlists.privacy.friendsOnly"), friends_of_friends: T("playlists.privacy.friendsOfFriends"), plex: T("playlists.privacy.plex"), link: T("playlists.privacy.link") };
+  const PRIVACY_LABELS = { public: T("playlists.privacy.public"), private: T("playlists.privacy.private"), unlisted: T("playlists.privacy.unlisted"), friends: T("playlists.privacy.friends"), friends_only: T("playlists.privacy.friendsOnly"), friends_of_friends: T("playlists.privacy.friendsOfFriends"), plex: T("playlists.privacy.plex"), link: T("playlists.privacy.link"), personal: T("playlists.privacy.personal"), server: T("playlists.privacy.server") };
+  const PRIVACY_FIELD_LABELS = { saved_as: T("playlists.ep.savedAs") };
   const CREATE_TYPE_LABELS = { movie: T("playlists.type.movies"), show: T("playlists.type.shows"), anime: T("playlists.type.anime") };
   const RULESET_PRESETS = {
     direct: {
@@ -247,7 +248,7 @@
     const types = Array.isArray(raw.endpoint_types) ? raw.endpoint_types.map((t) => String(t || "").toLowerCase()) : [];
     if (types.length && endpointType && !types.includes(String(endpointType).toLowerCase())) return null;
     const def = String(raw.default || "").toLowerCase();
-    return { values, default: values.includes(def) ? def : values[0] };
+    return { values, default: values.includes(def) ? def : values[0], label: String(raw.label || "") };
   }
 
   function fillPrivacySelect(select, provider, endpointType) {
@@ -258,6 +259,8 @@
       return null;
     }
     const current = select.value;
+    const field = select.id ? document.querySelector(`label[for="${select.id}"]`) : null;
+    if (field) field.textContent = PRIVACY_FIELD_LABELS[opts.label] || T("playlists.ep.privacy");
     select.innerHTML = selectOptions(opts.values.map((v) => ({ value: v, label: PRIVACY_LABELS[v] || titleize(v) })), opts.values.includes(current) ? current : opts.default);
     window.CW?.IconSelect?.enhance?.(select, { className: "cw-plain-select" });
     return opts;
@@ -1500,7 +1503,7 @@
     const endpointType = String(resource.discovery ? "discovery" : ((resource.extra && resource.extra.endpoint_type) || resource.endpoint_type || resource.playlist_type || resource.kind || "playlist")).toLowerCase();
     const kind = String(resource.kind || "").toLowerCase();
     const mediaTypes = Array.isArray(resource.media_types) ? resource.media_types : [];
-    const raw = [kind || endpointType, endpointType, ...mediaTypes, resource.discovery || !resource.writable ? "read-only" : "", resource.smart ? "smart" : ""].filter(Boolean);
+    const raw = [kind || endpointType, endpointType, resource.extra && resource.extra.server ? "server" : "", ...mediaTypes, resource.discovery || !resource.writable ? "read-only" : "", resource.smart ? "smart" : ""].filter(Boolean);
     const seen = new Set();
     const map = {
       playlist: ["queue_music", T("playlists.listType.playlist")],
@@ -1512,6 +1515,7 @@
       public_list: ["public", T("playlists.listType.public")],
       collaboration: ["group", T("playlists.listType.shared")],
       collection: ["collections_bookmark", T("playlists.listType.collection")],
+      server: ["dns", T("playlists.privacy.server")],
       cloud_list: ["cloud", T("playlists.cloudList")],
       movie: ["movie", T("playlists.type.movies")],
       movies: ["movie", T("playlists.type.movies")],

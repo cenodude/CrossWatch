@@ -1872,6 +1872,8 @@
       "keyTitle": "Save changes to create a new watch sync key",
       "keyRevoked": "Key revoked",
       "pinSaved": "PIN saved",
+      "pinNeeded": "PIN needed",
+      "pinNeededTitle": "Enter the profile PIN and save changes",
       "profilePin": "Profile PIN",
       "pinIfNeeded": "PIN if needed",
       "search": "Search people",

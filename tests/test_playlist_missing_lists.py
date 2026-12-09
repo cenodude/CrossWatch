@@ -3,7 +3,7 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
-from cw_platform.playlists import PlaylistAuthError, PlaylistUnavailableError
+from cw_platform.playlists import PlaylistAuthError, PlaylistPermissionError, PlaylistUnavailableError
 from providers.sync.crosswatch._playlists import CrossWatchPlaylistNotFound
 from providers.sync.plex._playlists import PlaylistGone, PlaylistNotFound
 from services import playlists as svc
@@ -43,7 +43,7 @@ def test_refresh_does_not_call_a_list_missing_when_the_read_just_failed(config_b
     cfg = _cfg()
     _e1, e2 = _seed_endpoints(cfg)
     plex = fake_providers["PLEX"]
-    for exc in (RuntimeError("timeout"), PlaylistAuthError("reconnect")):
+    for exc in (RuntimeError("timeout"), PlaylistAuthError("reconnect"), PlaylistPermissionError("admin only")):
         plex.get_playlist_snapshot = _raise(exc)
         assert "missing" not in svc.sync_endpoint(cfg, e2)["endpoint"]
 

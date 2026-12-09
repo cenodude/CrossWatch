@@ -21,7 +21,7 @@ from providers.sync.silo import _ratings as feat_ratings
 from providers.sync.silo import _watchlist as feat_watchlist
 from providers.sync.silo._common import label_silo, problem_of, shared_limiter, silo_request
 
-__VERSION__ = "0.4"
+__VERSION__ = "0.5"
 _MANUAL_RATING_SCALE = {"step": 1}
 __all__ = ["get_manifest", "SILOModule", "OPS", "feat_collection", "feat_history", "feat_playlists", "feat_progress", "feat_ratings", "feat_watchlist"]
 
@@ -56,6 +56,7 @@ _PLAYLIST_CAPABILITIES: dict[str, Any] = {
     "media_types": ["movie", "show"],
     "endpoint_types": ["collection", "favorites"],
     "unordered_endpoint_types": ["favorites"],
+    "create_privacy": {"values": ["personal", "server"], "default": "personal", "endpoint_types": ["collection"], "label": "saved_as"},
 }
 
 
@@ -324,8 +325,10 @@ class _SILOOPS:
         return feat_playlists.get_snapshot(self._playlist_adapter(cfg, instance), playlist_id)
 
     def create_playlist(self, cfg: Mapping[str, Any], name: str, *, media_type: str | None = None,
-                        items: Iterable[Mapping[str, Any]] | None = None, instance: str | None = None, dry_run: bool = False):
-        return feat_playlists.create(self._playlist_adapter(cfg, instance), name, media_type=media_type, items=list(items or []), dry_run=dry_run)
+                        items: Iterable[Mapping[str, Any]] | None = None, privacy: str | None = None, instance: str | None = None,
+                        dry_run: bool = False):
+        return feat_playlists.create(self._playlist_adapter(cfg, instance), name, media_type=media_type, items=list(items or []),
+                                     privacy=privacy, dry_run=dry_run)
 
     def rename_playlist(self, cfg: Mapping[str, Any], playlist_id: str, name: str, *, instance: str | None = None, dry_run: bool = False):
         return feat_playlists.rename(self._playlist_adapter(cfg, instance), playlist_id, name, dry_run=dry_run)

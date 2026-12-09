@@ -2245,6 +2245,8 @@
     },
     "simklWarning": "SIMKL 狀態分類不是真正的播放清單。變更可能會移動或移除你 SIMKL 媒體庫中的項目。請謹慎使用。SIMKL 自訂清單需要 SIMKL PRO 或 VIP。",
     "privacy": {
+      "personal": "個人",
+      "server": "伺服器（所有使用者）",
       "public": "公開",
       "private": "私人",
       "unlisted": "不公開列出",
@@ -2568,6 +2570,7 @@
       "newListType": "新清單類型",
       "collectionsHint": "收藏會在媒體庫中將作品分組，播放清單則保留自己的順序。",
       "privacy": "隱私",
+      "savedAs": "儲存為",
       "createPlaylist": "建立播放清單",
       "playlistName": "播放清單名稱",
       "saveChanges": "儲存變更",

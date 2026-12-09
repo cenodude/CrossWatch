@@ -395,6 +395,57 @@ def test_disconnect_logs_out_and_clears_session(monkeypatch: pytest.MonkeyPatch)
     assert session.calls[0]["url"] == f"{SERVER}/api/v2/auth/logout"
 
 
+def _household_users() -> dict[str, Any]:
+    return {
+        "p-kid": {"profile_id": "p-kid", "profile_name": "Kid", "username": "Kid", "user": "Kid", "profile_has_pin": True,
+                  "profile_token": "kid-token", "profile_token_expires_at": 4_000_000_000},
+        "p-guest": {"profile_id": "p-guest", "profile_name": "Guest", "username": "Guest", "user": "Guest", "profile_has_pin": False, "profile_token": ""},
+        "p-other": {"profile_id": "p-other", "username": "Other", "account_user_id": "2", "access_token": "acc-a1", "refresh_token": "acc-r1"},
+    }
+
+
+def _assert_pins_expired(users: dict[str, Any]) -> None:
+    kid, guest, other = users["p-kid"], users["p-guest"], users["p-other"]
+    assert kid["profile_token"] == "" and kid["profile_token_expires_at"] == 0 and kid["auth_error"] == "profile_pin_required"
+    assert guest["profile_token"] == "" and "auth_error" not in guest
+    assert other.get("auth_error") != "profile_pin_required"
+
+
+def test_disconnect_expires_household_profile_pins(monkeypatch: pytest.MonkeyPatch) -> None:
+    from api import providerInstancesAPI as api
+    from providers.auth import _auth_SILO as silo
+
+    cfg = _connected()
+    cfg["silo"]["sync_users"] = _household_users()
+    _store(monkeypatch, cfg)
+    monkeypatch.setattr(silo.threading, "Thread", lambda **kw: SimpleNamespace(start=lambda: None))
+
+    silo.SiloClient(cfg, session=FakeSession()).disconnect(cfg)
+
+    _assert_pins_expired(cfg["silo"]["sync_users"])
+    assert cfg["silo"]["sync_users"]["p-other"]["auth_error"] == "reconnect_required"
+    rows = {r["key"]: r for r in api._sync_user_rows(cfg, "silo", "default")}
+    assert rows["p-kid"]["needs_pin"] is True and rows["p-kid"]["has_pin"] is False
+    assert rows["p-guest"]["needs_pin"] is False
+
+
+def test_new_login_expires_household_profile_pins(monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.auth import _auth_SILO as silo
+
+    cfg = _pending_cfg()
+    cfg["silo"]["sync_users"] = _household_users()
+    _store(monkeypatch, cfg)
+    session = FakeSession([
+        ResponseStub(200, {"status": "approved", "tokens": {"access_token": "a2", "refresh_token": "r2", "expires_in": 3600, "user": {"id": "1"}}}),
+        ResponseStub(200, {"items": [{"id": "p-1", "name": "Alice", "is_primary": True, "has_pin": False}, {"id": "p-kid", "name": "Kid", "has_pin": True}]}),
+    ])
+
+    assert silo.SiloClient(cfg, session=session).poll_device_login(cfg)["ok"] is True
+
+    _assert_pins_expired(cfg["silo"]["sync_users"])
+    assert cfg["silo"]["sync_users"]["p-other"]["access_token"] == "acc-a1"
+
+
 def test_disconnect_unreachable_server_preserves_later_connection(monkeypatch: pytest.MonkeyPatch) -> None:
     from providers.auth import _auth_SILO as silo
 

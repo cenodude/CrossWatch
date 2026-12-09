@@ -2245,6 +2245,8 @@
     },
     "simklWarning": "SIMKL status buckets are not true playlists. Changes may move or remove items from your SIMKL library. Use with caution. SIMKL custom lists need SIMKL PRO or VIP.",
     "privacy": {
+      "personal": "Personal",
+      "server": "Server (all users)",
       "public": "Public",
       "private": "Private",
       "unlisted": "Unlisted",
@@ -2568,6 +2570,7 @@
       "newListType": "New list type",
       "collectionsHint": "Collections group titles in the library, playlists keep their own order.",
       "privacy": "Privacy",
+      "savedAs": "Save as",
       "createPlaylist": "Create playlist",
       "playlistName": "Playlist name",
       "saveChanges": "Save changes",

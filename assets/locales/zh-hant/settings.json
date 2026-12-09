@@ -1872,6 +1872,8 @@
       "keyTitle": "儲存變更以建立新的觀看同步金鑰",
       "keyRevoked": "金鑰已撤銷",
       "pinSaved": "PIN 已儲存",
+      "pinNeeded": "需要 PIN",
+      "pinNeededTitle": "輸入個人檔案 PIN 並儲存變更",
       "profilePin": "個人檔案 PIN",
       "pinIfNeeded": "如有需要請輸入 PIN",
       "search": "搜尋人員",
