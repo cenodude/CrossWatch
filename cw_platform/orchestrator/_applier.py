@@ -30,7 +30,7 @@ _PASSTHROUGH_KEY_LISTS = (
     "removed_destination_keys",
 )
 
-_PASSTHROUGH_KEY_MAPS = ("confirmed_destinations", "cloud_outcomes", "failure_details")
+_PASSTHROUGH_KEY_MAPS = ("confirmed_destinations", "cloud_outcomes", "failure_details", "skipped_reasons")
 
 def _retry(fn: Callable[[], Any], *, attempts: int = 3, base_sleep: float = 0.5, on_retry: Callable[[int, Exception], None] | None = None) -> Any:
     from providers.sync._mod_common import single_write_active

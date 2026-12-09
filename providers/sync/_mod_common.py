@@ -130,6 +130,12 @@ def with_skipped_keys(result: dict[str, Any], *, dry_run: bool = False) -> dict[
     if dry_run or result.get("dry_run") or not skipped:
         return result
     result["skipped_keys"] = dedup_keys([*(result.get("skipped_keys") or []), *skipped])
+    skipped_set = set(skipped)
+    reasons = {str(row.get("canonical_key") or row.get("key")): str(row["reason"]) for row in rows
+               if isinstance(row, Mapping) and str(row.get("status") or "") == "skipped" and row.get("reason")
+               and (row.get("canonical_key") or row.get("key")) in skipped_set}
+    if reasons:
+        result["skipped_reasons"] = {**(result.get("skipped_reasons") or {}), **reasons}
     if not isinstance(result.get("presence_confirmed_keys"), list):
         result["presence_confirmed_keys"] = [] if replaying() else list(result.get("confirmed_keys") or [])
     return result

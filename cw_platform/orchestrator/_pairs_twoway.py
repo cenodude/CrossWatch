@@ -144,7 +144,7 @@ from ._history_rewatches import (
 )
 from ._history_copies import config_with_history_copies, copy_gap_adds, history_copies_requested, take_copy_gaps
 from ._history_resets import apply_reset_unwatches, load_reset_plan, preview_reset_unwatches
-from ._pair_skips import record_pair_skips
+from ._pair_skips import hold_previous_skips, previous_skips, progress_mark, record_pair_skips
 from ..history_dates import split_unknown_dates
 from ._continue_watching import requested as continue_watching_requested, sync_removals as sync_continue_watching_removals
 from ._pairs_utils import (
@@ -2245,12 +2245,22 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                 pass
 
     review = getattr(ctx, "interactive", None)
+    held_A: dict[str, Any] = {}
+    held_B: dict[str, Any] = {}
     if review is not None:
         review.discover_notice(feature, a, src_inst, a_cfg)
         review.discover_notice(feature, b, dst_inst, b_cfg)
         planned_A, planned_B = list(add_to_A), list(add_to_B)
         args_A = dict(source=b, source_instance=dst_inst, before=A_eff, down=a_down)
         args_B = dict(source=a, source_instance=src_inst, before=B_eff, down=b_down)
+        if feature == "progress":
+            def held_key(it: Mapping[str, Any]) -> str:
+                return _sync_key(_sync_minimal(it))
+            add_to_A, held_A = hold_previous_skips(add_to_A, previous_skips(ctx.state_store, feature, (a, src_inst)), held_key) if add_to_A else (add_to_A, {})
+            add_to_B, held_B = hold_previous_skips(add_to_B, previous_skips(ctx.state_store, feature, (b, dst_inst)), held_key) if add_to_B else (add_to_B, {})
+            for provider, instance, args, held in ((a, src_inst, args_A, held_A), (b, dst_inst, args_B, held_B)):
+                review.excluded(feature, provider, instance, "add", [(item, reason) for item, (_, reason) in held.values()],
+                                result="skipped", labelled=True, **args)
         review.excluded(feature, a, src_inst, "add", library_skipped_A, **args_A)
         review.excluded(feature, b, dst_inst, "add", library_skipped_B, **args_B)
         for provider, instance, args, groups_skipped in (
@@ -2552,8 +2562,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                  result=resB_upd)
             cancelled = bool((resB_upd or {}).get("cancelled")) or bool(cancel_requested())
 
-    skipped_absent_A: set[str] = set()
-    skipped_absent_B: set[str] = set()
+    skipped_absent_A: dict[str, tuple[str, str]] = {k: hit for k, (_, hit) in held_A.items()}
+    skipped_absent_B: dict[str, tuple[str, str]] = {k: hit for k, (_, hit) in held_B.items()}
     if add_to_A and not cancelled:
         if a_down:
             record_unresolved(a, feature, add_to_A, hint="provider_down:add", instance=a_cfg.get("_cw_provider_instance"))
@@ -2691,8 +2701,10 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                 _bust_snapshot(a)
             if feature == "progress" and skipped_keys_A:
                 alias_skip_A = _alias_index(A_eff)
-                skipped_absent_A = {k for k in skipped_keys_A if k not in A_eff
-                                    and not (k in k2i_A and _find_in_idx(A_eff, alias_skip_A, k2i_A[k]))}
+                sent_A = {_sync_key(_sync_minimal(it)): it for it in add_to_A}
+                reasons_A = (resA_add or {}).get("skipped_reasons") or {}
+                skipped_absent_A.update({k: (progress_mark(sent_A.get(k) or {}), str(reasons_A.get(k) or "")) for k in skipped_keys_A
+                                         if k not in A_eff and not (k in k2i_A and _find_in_idx(A_eff, alias_skip_A, k2i_A[k]))})
             post_apply_A_res = resA_add
             emit("two:apply:add:A:done", dst=a, feature=feature,
                  count=_confirmed(resA_add),
@@ -2841,8 +2853,10 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                 _bust_snapshot(b)
             if feature == "progress" and skipped_keys_B:
                 alias_skip_B = _alias_index(B_eff)
-                skipped_absent_B = {k for k in skipped_keys_B if k not in B_eff
-                                    and not (k in k2i_B and _find_in_idx(B_eff, alias_skip_B, k2i_B[k]))}
+                sent_B = {_sync_key(_sync_minimal(it)): it for it in add_to_B}
+                reasons_B = (resB_add or {}).get("skipped_reasons") or {}
+                skipped_absent_B.update({k: (progress_mark(sent_B.get(k) or {}), str(reasons_B.get(k) or "")) for k in skipped_keys_B
+                                         if k not in B_eff and not (k in k2i_B and _find_in_idx(B_eff, alias_skip_B, k2i_B[k]))})
             post_apply_B_res = resB_add
             emit("two:apply:add:B:done", dst=b, feature=feature,
                  count=_confirmed(resB_add),
