@@ -2865,3 +2865,34 @@ def test_floppy_lookup_refuses_a_title_of_another_type(monkeypatch: Any, typ: st
     adapter = AdapterStub({}, {"floppy": {}, "tmdb": {"api_key": "k"}})
 
     assert resolved_tmdb_id_for_item(adapter, {"type": typ, "ids": {"imdb": "tt0120791"}}) == expected
+
+
+def test_floppy_watchlist_remove_never_uses_shifting_list_positions() -> None:
+    from providers.sync.floppy import _watchlist
+
+    adapter = AdapterStub({
+        ("GET", "lists"): {"results": [{"id": 7, "name": "Watchlist"}], "count": 1},
+        ("DELETE", "media/movie/tmdb/11/lists/7"): ResponseStub(204, None),
+        ("DELETE", "media/movie/tmdb/12/lists/7"): ResponseStub(204, None),
+    })
+    res = _watchlist.remove(adapter, [{"type": "movie", "ids": {"tmdb": "11"}, "_floppy_list_item_id": 1},
+                                      {"type": "movie", "ids": {"tmdb": "12"}, "_floppy_list_item_id": 2}])
+
+    assert res["count"] == 2
+    assert [(c["method"], c["path"]) for c in adapter.client.session.calls] == [
+        ("GET", "lists"), ("DELETE", "media/movie/tmdb/11/lists/7"), ("DELETE", "media/movie/tmdb/12/lists/7")]
+
+
+@pytest.mark.parametrize("code", [
+    "floppy_episode_coord_missing:FLOPPY episode coordinate not found: tmdb:1 S1E2", "floppy_collection_not_api_copy",
+    "floppy_collection_entry_unlinked", "floppy_watchlist_write_failed",
+    "floppy_status_missing_consumption", "floppy_status_duplicate_consumption", "floppy_status_duplicate_child",
+    "floppy_status_incomplete_lists", "floppy_status_invalid_playback", "floppy_status_missing_identity",
+    "floppy_status_invalid_lists", "floppy_status_invalid_item", "floppy_status_snapshot_changed",
+    "floppy_status_transition_blocked", "floppy_status_write_rejected",
+])
+def test_floppy_reasons_have_readable_text(code: str) -> None:
+    from cw_platform.reason_labels import friendly_reason, reason_message
+
+    assert friendly_reason(code) != code
+    assert reason_message(code, provider="FLOPPY")

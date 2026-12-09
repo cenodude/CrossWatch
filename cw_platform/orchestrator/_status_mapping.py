@@ -16,6 +16,7 @@ from cw_platform.log_context import log_run_id
 from cw_platform.orchestrator._reviewed import issue_run_id
 from cw_platform.review_store import ReviewedIssueStore
 from cw_platform.provider_instances import build_provider_config_view, normalize_instance_id
+from cw_platform.reason_catalog import outcome_text
 from cw_platform.run_control import raise_if_cancelled
 from cw_platform.status_mapping import (
     ConflictPolicy, Decision, Direction, Endpoint, ExecutionScope, ItemScope, PairScope, ReadState, Status, TransitionCheck,
@@ -50,6 +51,11 @@ def _read_status_for_plan(adapter):
 
 def _skipped_code(record):
     return record.raw.get("_cw_skipped") if isinstance(record.raw, dict) else None
+
+
+def _explanation(code, prefix):
+    outcome = outcome_text(str(code or ""))
+    return prefix + outcome[1] if outcome else ""
 
 
 _NOTE_REASONS = frozenset({"status_conflict", "outside_opt_in_scope", "unsupported_status", "opt_in_disabled", "explicit_clear_not_supported"})
@@ -351,7 +357,7 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
                         covered.update(_tokens(candidate, allow_mapping))
             for endpoint in dict.fromkeys((scope.a, scope.b)):
                 if unidentified.get(endpoint):
-                    report(pair, f"{len(unidentified[endpoint])} {endpoint.provider.upper()} status entries without a usable ID were skipped ({unidentified[endpoint][0]}).")
+                    report(pair, f"{len(unidentified[endpoint])} {endpoint.provider.upper()} status entries without a usable ID were skipped ({unidentified[endpoint][0]}).{_explanation(unidentified[endpoint][0], ' ')}")
             matched = list(matched_records(left, right, allow_mapping=allow_mapping))
             paired = {id(record) for match in matched for record in match}
             source_sides = ((left, Direction.FORWARD), (right, Direction.REVERSE)) if scope.two_way else ((left, Direction.FORWARD),)
@@ -373,7 +379,7 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
                     if state.get("pending") or state.get("pending_conflict"):
                         guarded.update((id(a), id(b)))
             for record in noted.values():
-                report(pair, f"Skipped ({_skipped_code(record)})", item=record.item, held=id(record) in guarded)
+                report(pair, f"Skipped ({_skipped_code(record)}){_explanation(_skipped_code(record), ': ')}", item=record.item, held=id(record) in guarded)
             for a, b in matched:
                 if id(a) in noted or id(b) in noted:
                     continue
@@ -476,7 +482,7 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
                 continue
             reason = code if re.fullmatch(r"[a-z]{2,20}_status(?:_[a-z]{2,20}){1,5}(?:_http_\d{3})?", code) else type(exc).__name__
             detail = _failure_detail(exc)
-            report(pair, f"Status read or planning failed ({reason}{'; ' + detail if detail else ''}). Refresh before retrying.", error=True)
+            report(pair, f"Status read or planning failed ({reason}{'; ' + detail if detail else ''}). Refresh before retrying.{_explanation(reason, ' ')}", error=True)
 
     before_reads = _FreshReads(adapters)
     written = []

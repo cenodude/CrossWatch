@@ -111,7 +111,6 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = 
     unresolved_rows: list[dict[str, Any]] = []
     results: list[dict[str, Any]] = []
     lid = None if dry_run else _list_id(adapter)
-    current = {} if dry_run or not lid else _list_items(adapter, lid)
     for raw in [dict(x or {}) for x in items or [] if isinstance(x, Mapping)]:
         key = canonical_item_key(raw)
         item = tmdb_enriched_item(adapter, raw)
@@ -133,12 +132,8 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = 
             results.append({"status": "skipped", "reason": "already_absent", "item": id_minimal(item), "canonical_key": key})
             continue
         try:
-            list_item_id = item.get("_floppy_list_item_id") or current.get(key, {}).get("_floppy_list_item_id")
-            if list_item_id:
-                api_delete(adapter, f"lists/{lid}/items/{list_item_id}")
-            else:
-                bucket = write_bucket(adapter, tmdb_id, item) if typ == "tv" else ""
-                api_delete(adapter, f"media/{typ}/tmdb/{tmdb_id}/lists/{lid}", params=bucket_params(bucket))
+            bucket = write_bucket(adapter, tmdb_id, item) if typ == "tv" else ""
+            api_delete(adapter, f"media/{typ}/tmdb/{tmdb_id}/lists/{lid}", params=bucket_params(bucket))
         except Exception:
             entry = unresolved(item, "floppy_watchlist_remove_failed")
             unresolved_rows.append(entry)
