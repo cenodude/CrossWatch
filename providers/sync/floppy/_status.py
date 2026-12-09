@@ -24,10 +24,25 @@ def identity(row):
 
 
 def personal(row, *, omit_status=False):
-    excluded = {"item", "image", "backdrop", "title", "next_episode", "show", "max_progress", "episodes_left", "total_episodes_left"}
+    excluded = {"item", "image", "backdrop", "title", "next_episode", "show", "max_progress", "episodes_left", "total_episodes_left", "updated_at"}
     if omit_status:
         excluded |= {"status"}
     return {key: value for key, value in row.items() if key not in excluded}
+
+
+def title_state(row, media, *, omit_status=False):
+    state = personal(row, omit_status=omit_status)
+    if media == "shows":
+        for key in ("start_date", "end_date", "progressed_at"):
+            state.pop(key, None)
+    return state
+
+
+def season_state(row):
+    state = personal(row)
+    if str(state.get("status")) == "2":
+        state["status"] = 1
+    return state
 
 
 def consumption_id(row):
@@ -51,7 +66,7 @@ class StatusAdapter(NativeStatusAdapter):
                     for media in ("movies", "shows")}
     effects = {
         "watching": "Show updates require an existing active season and preserve season overrides. Only TMDb movie/TV entries with one unambiguous consumption are supported.",
-        "on_hold": "Updates the selected consumption only; preserves dates, notes, ratings, plays and custom Watchlist membership.",
+        "on_hold": "Updates the selected consumption; Floppy also pauses a show's in-progress seasons. Preserves dates, notes, ratings, plays and custom Watchlist membership.",
         "dropped": "Skipped when dropping a show would also drop an active season.",
         "completed": "Completed can create watches and change dates, so it is unavailable.",
     }
@@ -126,9 +141,10 @@ class StatusAdapter(NativeStatusAdapter):
             seasons = children[key]["season"]
             native = str(row.get("status"))
             protected = {
-                "entry": personal(row, omit_status=True),
-                "history": sorted(digest(personal(entry, omit_status=single)) for entry in history),
-                "children": {kind: sorted(digest(personal(entry)) for entry in children[key][kind]) for kind in ("season", "episode")},
+                "entry": title_state(row, media, omit_status=True),
+                "history": sorted(digest(title_state(entry, media, omit_status=single)) for entry in history),
+                "children": {kind: sorted(digest(season_state(entry) if kind == "season" else personal(entry)) for entry in children[key][kind])
+                             for kind in ("season", "episode")},
                 "playback": sorted(digest(entry) for entry in playback[key]),
             }
             repeat = any(rewatching(entry) for entry in [row, *history, *seasons])

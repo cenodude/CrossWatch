@@ -246,3 +246,40 @@ def test_one_bad_title_is_skipped_and_the_rest_is_read(server):
     assert list(skipped.values()) == ["floppy_status_incomplete_lists"]
     assert any(row.observation.state.value == "present" for key, row in rows.items() if key not in skipped)
     assert not server.writes
+
+
+def test_show_pause_cascade_and_update_stamps_are_expected_write_effects(server):
+    server.rows["media/season"] = [entry("tv/tmdb/2/1", 50, 1), entry("tv/tmdb/2/2", 51, 3)]
+    for row in [*server.rows["media/tv"], *server.rows["media/season"], *server.rows["media/episode"]]:
+        row["updated_at"] = "old"
+    server.change(20, start_date="created")
+    before = server.adapter.read()["tv/tmdb/2"]
+    def cascade(method, path, kwargs):
+        if method == "PATCH":
+            server.change(50, status=2, updated_at="new")
+            server.change(20, updated_at="new", start_date=None)
+    server.hook = cascade
+    server.adapter.write(before, Status.ON_HOLD)
+    after = server.adapter.read()["tv/tmdb/2"]
+    assert after.observation.status == Status.ON_HOLD
+    assert after.observation.protected_token == before.observation.protected_token
+    server.change(51, status=4)
+    assert server.adapter.read()["tv/tmdb/2"].observation.protected_token != before.observation.protected_token
+
+
+def test_pair_review_explains_floppy_skip_codes(server, config_base, tmp_path):
+    server.rows["media/movie"][0].pop("lists")
+    tracker = TrackerStore(tmp_path / "tracker")
+    tracker.save_note("movie:tmdb:1", {"type": "movie", "tmdb": "1", "status": "on_hold"})
+    cfg = {"crosswatch": {"root_dir": str(tmp_path / "tracker")}, "floppy": {}}
+    pair = {"id": "floppy-pair", "source": "CROSSWATCH", "target": "FLOPPY", "mode": "one-way",
+            "features": {"history": {"enable": True, "use_source_status": True}},
+            "status_mapping": {"version": 1, "a": {"provider": "crosswatch", "instance": "default"},
+                "b": {"provider": "floppy", "instance": "default"}, "conflict": "prefer_a",
+                "directions": {"a_to_b": {"movies": {"on_hold": {"include": True, "target": "on_hold"}}}}}}
+    events = []
+    ctx = SimpleNamespace(interactive=None, dry_run=False, emit=lambda name, **kwargs: events.append((name, kwargs)))
+    run_status_mappings(ctx, [pair], cfg, {}, store=StatusStore(tmp_path / "status.sqlite3"))
+    reasons = [kwargs["reason"] for name, kwargs in events if name == "status_mapping:review"]
+    assert any(reason.startswith("Skipped (floppy_status_incomplete_lists): Floppy did not report which lists") for reason in reasons)
+    assert not server.writes

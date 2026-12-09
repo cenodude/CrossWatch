@@ -276,6 +276,25 @@ OUTCOMES.update({
 
 ALIASES["simkl_write_response_unconfirmed:edit_dates"] = "simkl_edit_dates_unconfirmed"
 
+OUTCOMES.update({
+    "floppy_episode_coord_missing": ("Episode not in Floppy", "Floppy has no such season or episode for this show in its TMDb numbering, so the watch was not written. Check the episode numbering or add a mapping in the Analyzer."),
+    "floppy_collection_not_api_copy": ("Copy added outside CrossWatch", "Floppy only lets CrossWatch remove collection copies that CrossWatch created. This copy was added in Floppy or by an import, so remove it in Floppy."),
+    "floppy_collection_entry_unlinked": ("Copy not linked to CrossWatch", "Floppy still lists this title in the collection, but the copy is not linked to CrossWatch, for example an older copy CrossWatch updated. Remove it in Floppy."),
+    "floppy_status_missing_consumption": ("Floppy entry incomplete", "Floppy returned this title without the entry ID CrossWatch needs to change its status safely, so the status was left unchanged."),
+    "floppy_status_duplicate_consumption": ("Several Floppy entries for one title", "This title has more than one entry in Floppy, so CrossWatch cannot tell which status to change. The status was left unchanged. Remove the extra entry in Floppy."),
+    "floppy_status_duplicate_child": ("Duplicate season or episode in Floppy", "A season or episode of this show appears more than once in Floppy, so the show's status was left unchanged."),
+    "floppy_status_incomplete_lists": ("Floppy list membership unknown", "Floppy did not report which lists this title is on, so CrossWatch cannot tell whether it is on your watchlist. The status was left unchanged."),
+    "floppy_status_invalid_playback": ("Floppy playback entry skipped", "A Floppy playback entry is not a movie or episode, so it was left out of status mapping."),
+    "floppy_status_missing_identity": ("Floppy entry without IDs", "Floppy returned an entry without usable IDs, so it was left out of status mapping."),
+    "floppy_status_invalid_lists": ("Floppy lists unreadable", "Floppy returned a list without an ID or name, so the status read stopped. Check your lists in Floppy, then sync again."),
+    "floppy_status_invalid_item": ("Floppy entry unreadable", "Floppy returned an entry without its media details, so the status read stopped. It is tried again on the next sync."),
+    "floppy_status_snapshot_changed": ("Floppy changed during the read", "Floppy changed while CrossWatch was reading it, so nothing was written. It is tried again on the next sync."),
+    "floppy_status_transition_blocked": ("Status change not safe in Floppy", "Floppy's current state for this title does not allow this status change safely, so nothing was written."),
+    "floppy_status_write_rejected": ("Floppy did not confirm the status", "Floppy did not return the new status for this entry. It is tried again on the next sync."),
+})
+
+ALIASES["floppy_watchlist_write_failed"] = "add_failed"
+
 for _op in ("add", "remove", "update"):
     for _prefix in ("", "two:"):
         ALIASES[f"{_prefix}apply:{_op}:failed"] = "apply_failed"
@@ -300,10 +319,11 @@ HTTP_OUTCOMES = {
 
 def outcome_text(code: str) -> tuple[str, str] | None:
     floppy = re.fullmatch(r"floppy_http_([45][0-9]{2})(?::.*)?", code, flags=re.DOTALL)
+    floppy_detail = re.fullmatch(r"(floppy_[a-z0-9_]+):.*", code, flags=re.DOTALL)
     if floppy:
         code = f"http_{floppy[1]}"
-    elif code.startswith("floppy_error:"):
-        code = "floppy_error"
+    elif floppy_detail:
+        code = floppy_detail[1]
     outcome = OUTCOMES.get(ALIASES.get(code, code))
     if outcome:
         return outcome
