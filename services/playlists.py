@@ -15,6 +15,7 @@ from cw_platform.playlists import (
     PlaylistResource,
     PlaylistAuthError,
     PlaylistLinkError,
+    PlaylistPermissionError,
     PlaylistPlanError,
     PlaylistReadOnlyError,
     PlaylistUnavailableError,
@@ -190,6 +191,8 @@ def _unavailable_error(exc: PlaylistUnavailableError, subject: str) -> dict[str,
         return {"ok": False, "error": f"{subject} needs a paid plan on this provider"}
     if isinstance(exc, PlaylistAuthError):
         return {"ok": False, "error": f"{subject} cannot be read until you reconnect this provider"}
+    if isinstance(exc, PlaylistPermissionError):
+        return {"ok": False, "error": f"{subject} needs an admin connection on this provider"}
     return {"ok": False, "error": f"{subject} is private, deleted or no longer shared with you"}
 
 
@@ -253,6 +256,8 @@ def create_provider_playlist(
     try:
         view = build_provider_config_view(cfg, name, inst)
         resource = ops.create_playlist(view, create_name, media_type=endpoint_type, instance=inst, **create_kwargs)
+    except PlaylistPermissionError as e:
+        return _unavailable_error(e, "Creating this list")
     except Exception as e:
         return _internal_playlist_error("create", e, provider=name, instance=inst, media_type=endpoint_type)
     if isinstance(resource, PlaylistResource):
@@ -595,7 +600,7 @@ def _endpoint_snapshot(cfg: Mapping[str, Any], provider: str, instance: str, pla
     try:
         view = build_provider_config_view(cfg, provider, instance)
         return ops.get_playlist_snapshot(view, playlist_id, instance=instance), False
-    except PlaylistAuthError:
+    except (PlaylistAuthError, PlaylistPermissionError):
         return None, False
     except PlaylistUnavailableError:
         return None, True
@@ -805,6 +810,8 @@ def upsert_endpoint(cfg: dict[str, Any], payload: Mapping[str, Any]) -> dict[str
             res = ops.create_playlist(view, create_name, media_type=media_type, instance=clean["instance"], **create_kwargs)
             clean["playlist_id"] = res.id
             clean["playlist_name"] = clean["playlist_name"] or res.name
+        except PlaylistPermissionError as e:
+            return _unavailable_error(e, "Creating this list")
         except Exception as e:
             return _internal_playlist_error(
                 "create",

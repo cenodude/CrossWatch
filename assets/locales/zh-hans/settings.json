@@ -1872,6 +1872,8 @@
       "keyTitle": "保存变更以创建新的观看同步密钥",
       "keyRevoked": "密钥已撤销",
       "pinSaved": "PIN 已保存",
+      "pinNeeded": "需要 PIN",
+      "pinNeededTitle": "输入个人资料 PIN 并保存更改",
       "profilePin": "个人资料 PIN",
       "pinIfNeeded": "如有需要请输入 PIN",
       "search": "搜索人员",

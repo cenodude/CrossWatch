@@ -7,13 +7,22 @@ from typing import Any, Mapping, Sequence
 from urllib.parse import quote
 
 from cw_platform.id_map import canonical_key, minimal as id_minimal
-from cw_platform.playlists import PLAYLIST_KIND_REGULAR, PLAYLIST_KIND_SMART, PlaylistItem, PlaylistResource, PlaylistSnapshot
+from cw_platform.playlists import (
+    PLAYLIST_KIND_REGULAR,
+    PLAYLIST_KIND_SMART,
+    PlaylistItem,
+    PlaylistPermissionError,
+    PlaylistResource,
+    PlaylistSnapshot,
+    PlaylistUnavailableError,
+)
 
 from ._common import (
     SiloSyncError,
     cfg_section,
     has_more_pages,
     library,
+    list_libraries,
     minimal_for,
     pages,
     problem_of,
@@ -29,14 +38,31 @@ PROVIDER = "SILO"
 MEDIA_TYPES = ("movie", "show")
 FAVORITES_ID = "favorites"
 COLLECTION_PREFIX = "collection:"
+SERVER_PREFIX = "server:"
+SCOPE_PERSONAL = "personal"
+SCOPE_SERVER = "server"
+ADMIN_ROLES = ("admin", "owner")
+SERVER_LIBRARY_TYPES = ("movies", "series")
 
 
 class SiloPlaylistError(RuntimeError):
     pass
 
 
+class SiloServerCollectionsDenied(SiloPlaylistError, PlaylistPermissionError):
+    pass
+
+
+class SiloCollectionNotFound(SiloPlaylistError, PlaylistUnavailableError):
+    pass
+
+
 def _instance(adapter: Any) -> str:
     return str(getattr(adapter, "instance_id", "") or "default")
+
+
+def is_admin(adapter: Any) -> bool:
+    return str(cfg_section(adapter).get("role") or "").strip().lower() in ADMIN_ROLES
 
 
 def _favorites_resource(adapter: Any, count: int | None = None) -> PlaylistResource:
@@ -66,19 +92,66 @@ def _collection_resource(adapter: Any, row: Mapping[str, Any]) -> PlaylistResour
         can_reorder=writable,
         media_types=MEDIA_TYPES,
         extra={"endpoint_type": "collection", "raw_id": raw, "item_count": row.get("item_count"), "shared": not own,
-               "collection_type": str(row.get("collection_type") or "manual")},
+               "collection_type": str(row.get("collection_type") or "manual"), "privacy": SCOPE_PERSONAL},
     )
 
 
-def _raw_collection_id(playlist_id: Any) -> str:
+def _server_resource(adapter: Any, row: Mapping[str, Any]) -> PlaylistResource | None:
+    raw = str(row.get("id") or "").strip()
+    if not raw:
+        return None
+    manual = str(row.get("collection_type") or "manual") == "manual"
+    writable = manual and not str(row.get("source_url") or "").strip()
+    libs = row.get("library_ids")
+    return PlaylistResource(
+        provider=PROVIDER,
+        id=f"{SERVER_PREFIX}{raw}",
+        name=str(row.get("title") or row.get("name") or raw).strip(),
+        instance=_instance(adapter),
+        kind=PLAYLIST_KIND_REGULAR if manual else PLAYLIST_KIND_SMART,
+        can_read=True,
+        can_add=writable,
+        can_remove=writable,
+        can_reorder=writable,
+        media_types=MEDIA_TYPES,
+        extra={"endpoint_type": "collection", "raw_id": raw, "item_count": row.get("item_count"), "shared": False, "server": True,
+               "collection_type": str(row.get("collection_type") or "manual"), "privacy": SCOPE_SERVER,
+               "library_ids": [str(x) for x in libs if x is not None and str(x).strip()] if isinstance(libs, list) else [],
+               "visibility": str(row.get("visibility") or "")},
+    )
+
+
+def _ref(playlist_id: Any) -> tuple[str, str]:
     pid = str(playlist_id or "").strip()
-    if pid.startswith(COLLECTION_PREFIX):
-        return pid[len(COLLECTION_PREFIX):]
+    for prefix, kind in ((COLLECTION_PREFIX, SCOPE_PERSONAL), (SERVER_PREFIX, SCOPE_SERVER)):
+        if pid.startswith(prefix) and pid[len(prefix):]:
+            return kind, pid[len(prefix):]
     raise SiloPlaylistError("unknown silo playlist id")
 
 
-def _collections(adapter: Any) -> list[dict[str, Any]]:
-    resp = silo_request(adapter, "GET", "/collections")
+def _raw_collection_id(playlist_id: Any) -> str:
+    return _ref(playlist_id)[1]
+
+
+def _base_path(playlist_id: Any) -> str:
+    kind, raw = _ref(playlist_id)
+    root = "/admin/collections" if kind == SCOPE_SERVER else "/collections"
+    return f"{root}/{quote(raw, safe='')}"
+
+
+def _denied(resp: Any) -> bool:
+    return getattr(resp, "status_code", None) == 403 and problem_of(resp) != "profile_verification_required"
+
+
+def _outside_libraries(resp: Any) -> bool:
+    body = safe_json(resp) if getattr(resp, "status_code", None) == 404 else None
+    return isinstance(body, Mapping) and "collection libraries" in str(body.get("detail") or "").lower()
+
+
+def _collection_rows(adapter: Any, path: str) -> list[dict[str, Any]]:
+    resp = silo_request(adapter, "GET", path)
+    if _denied(resp) and path.startswith("/admin/"):
+        raise SiloServerCollectionsDenied("silo server collections need an admin connection")
     if resp.status_code != 200:
         raise SiloSyncError(f"silo_playlists_http_{resp.status_code}")
     data = safe_json(resp)
@@ -89,9 +162,34 @@ def _collections(adapter: Any) -> list[dict[str, Any]]:
     return [dict(r) for r in data["items"] if isinstance(r, Mapping)]
 
 
+def _collections(adapter: Any) -> list[dict[str, Any]]:
+    return _collection_rows(adapter, "/collections")
+
+
+def _server_collections(adapter: Any) -> list[PlaylistResource]:
+    if not is_admin(adapter):
+        return []
+    try:
+        rows = _collection_rows(adapter, "/admin/collections")
+    except SiloServerCollectionsDenied:
+        _warn(FEATURE, "server_collections_denied")
+        return []
+    except Exception as exc:
+        _warn(FEATURE, "server_collections_unavailable", reason=type(exc).__name__)
+        return []
+    return [res for res in (_server_resource(adapter, row) for row in rows) if res]
+
+
+def _group(resource: PlaylistResource) -> int:
+    if resource.extra.get("server"):
+        return 1
+    return 2 if resource.extra.get("shared") else 0
+
+
 def list_resources(adapter: Any) -> list[PlaylistResource]:
     out = [res for res in (_collection_resource(adapter, row) for row in _collections(adapter)) if res]
-    out.sort(key=lambda r: (bool(r.extra.get("shared")), r.name.lower(), r.id))
+    out.extend(_server_collections(adapter))
+    out.sort(key=lambda r: (_group(r), r.name.lower(), r.id))
     out.insert(0, _favorites_resource(adapter))
     _info(FEATURE, "list_resources_done", count=len(out))
     return out
@@ -100,13 +198,16 @@ def list_resources(adapter: Any) -> list[PlaylistResource]:
 def _resource(adapter: Any, playlist_id: Any) -> PlaylistResource:
     if str(playlist_id or "").strip() == FAVORITES_ID:
         return _favorites_resource(adapter)
-    raw = _raw_collection_id(playlist_id)
-    resp = silo_request(adapter, "GET", f"/collections/{quote(raw, safe='')}")
+    kind, _raw = _ref(playlist_id)
+    resp = silo_request(adapter, "GET", _base_path(playlist_id))
     if resp.status_code == 404:
-        raise SiloPlaylistError("silo collection not found")
+        raise SiloCollectionNotFound("silo collection not found")
+    if kind == SCOPE_SERVER and _denied(resp):
+        raise SiloServerCollectionsDenied("silo server collections need an admin connection")
     if resp.status_code != 200:
         raise SiloSyncError(f"silo_playlists_http_{resp.status_code}")
-    res = _collection_resource(adapter, safe_json(resp) or {})
+    build = _server_resource if kind == SCOPE_SERVER else _collection_resource
+    res = build(adapter, safe_json(resp) or {})
     if res is None:
         raise SiloPlaylistError("silo collection not found")
     return res
@@ -116,8 +217,7 @@ def _member_ids(adapter: Any, playlist_id: Any) -> list[str]:
     if str(playlist_id or "").strip() == FAVORITES_ID:
         rows = pages(adapter, "/favorites", feature=FEATURE) or []
         return [str(r.get("content_id") or "") for r in rows if r.get("content_id")]
-    raw = _raw_collection_id(playlist_id)
-    rows = pages(adapter, f"/collections/{quote(raw, safe='')}/items", feature=FEATURE) or []
+    rows = pages(adapter, f"{_base_path(playlist_id)}/items", feature=FEATURE) or []
     rows.sort(key=lambda r: int(r.get("position") or 0))
     return [str(r.get("media_item_id") or "") for r in rows if r.get("media_item_id")]
 
@@ -141,21 +241,59 @@ def _writable(resource: PlaylistResource) -> None:
         raise SiloPlaylistError("silo collection is read-only")
 
 
+def _scope(privacy: Any) -> str:
+    value = str(privacy or "").strip().lower() or SCOPE_PERSONAL
+    if value not in (SCOPE_PERSONAL, SCOPE_SERVER):
+        raise ValueError("silo collection scope must be personal or server")
+    return value
+
+
+def _server_library_ids(adapter: Any) -> list[str]:
+    ids = [row["key"] for row in list_libraries(adapter) if row["type"].lower() in SERVER_LIBRARY_TYPES]
+    if not ids:
+        raise SiloPlaylistError("silo has no movie or series library for a server collection")
+    return ids
+
+
+def _create_server(adapter: Any, name: str) -> PlaylistResource:
+    if not is_admin(adapter):
+        raise SiloServerCollectionsDenied("silo server collections need an admin connection")
+    body = {"title": name, "collection_type": "manual", "library_ids": _server_library_ids(adapter)}
+    resp = silo_request(adapter, "POST", "/admin/collections", json_body=body)
+    if _denied(resp):
+        raise SiloServerCollectionsDenied("silo server collections need an admin connection")
+    if resp.status_code not in (200, 201):
+        raise SiloPlaylistError(f"silo create server collection failed: {resp.status_code} {problem_of(resp)}")
+    res = _server_resource(adapter, safe_json(resp) or {})
+    if res is None:
+        raise SiloPlaylistError("silo create server collection returned no id")
+    return res
+
+
 def create(adapter: Any, name: str, *, media_type: str | None = None, items: Sequence[Mapping[str, Any]] | None = None,
-           dry_run: bool = False) -> PlaylistResource:
+           privacy: str | None = None, dry_run: bool = False) -> PlaylistResource:
     nm = str(name or "").strip()
     if not nm:
         raise ValueError("playlist name required")
+    scope = _scope(privacy)
     if dry_run:
+        if scope == SCOPE_SERVER and not is_admin(adapter):
+            raise SiloServerCollectionsDenied("silo server collections need an admin connection")
+        extra: dict[str, Any] = {"endpoint_type": "collection", "privacy": scope}
+        if scope == SCOPE_SERVER:
+            extra["server"] = True
         return PlaylistResource(provider=PROVIDER, id="", name=nm, instance=_instance(adapter), can_add=True, can_remove=True,
-                                can_reorder=True, media_types=MEDIA_TYPES, extra={"endpoint_type": "collection"})
-    resp = silo_request(adapter, "POST", "/collections", json_body={"name": nm, "collection_type": "manual"})
-    if resp.status_code not in (200, 201):
-        raise SiloPlaylistError(f"silo create collection failed: {resp.status_code} {problem_of(resp)}")
-    res = _collection_resource(adapter, safe_json(resp) or {})
-    if res is None:
-        raise SiloPlaylistError("silo create collection returned no id")
-    _info(FEATURE, "create_done", list_id=res.id, name=res.name)
+                                can_reorder=True, media_types=MEDIA_TYPES, extra=extra)
+    if scope == SCOPE_SERVER:
+        res = _create_server(adapter, nm)
+    else:
+        resp = silo_request(adapter, "POST", "/collections", json_body={"name": nm, "collection_type": "manual"})
+        if resp.status_code not in (200, 201):
+            raise SiloPlaylistError(f"silo create collection failed: {resp.status_code} {problem_of(resp)}")
+        res = _collection_resource(adapter, safe_json(resp) or {})
+        if res is None:
+            raise SiloPlaylistError("silo create collection returned no id")
+    _info(FEATURE, "create_done", list_id=res.id, name=res.name, scope=scope)
     if items:
         add(adapter, res.id, items)
     return res
@@ -177,15 +315,17 @@ def rename(adapter: Any, playlist_id: Any, name: str, *, dry_run: bool = False) 
         raise ValueError("playlist name required")
     resource = _resource(adapter, playlist_id)
     _writable(resource)
-    raw = _raw_collection_id(playlist_id)
+    kind, _raw = _ref(playlist_id)
     if dry_run:
         return PlaylistResource(provider=PROVIDER, id=resource.id, name=nm, instance=resource.instance, can_add=True, can_remove=True,
                                 can_reorder=True, media_types=MEDIA_TYPES, extra=dict(resource.extra))
-    path = f"/collections/{quote(raw, safe='')}"
-    resp = silo_request(adapter, "PATCH", path, json_body={"name": nm}, headers={"If-Match": _etag(adapter, path)})
+    path = _base_path(playlist_id)
+    body = {"title": nm} if kind == SCOPE_SERVER else {"name": nm}
+    resp = silo_request(adapter, "PATCH", path, json_body=body, headers={"If-Match": _etag(adapter, path)})
     if resp.status_code != 200:
         raise SiloPlaylistError(f"silo rename collection failed: {resp.status_code} {problem_of(resp)}")
-    res = _collection_resource(adapter, safe_json(resp) or {})
+    build = _server_resource if kind == SCOPE_SERVER else _collection_resource
+    res = build(adapter, safe_json(resp) or {})
     if res is None:
         raise SiloPlaylistError("silo rename returned no collection")
     _info(FEATURE, "rename_done", list_id=res.id, name=res.name)
@@ -199,7 +339,7 @@ def delete(adapter: Any, playlist_id: Any, *, dry_run: bool = False) -> dict[str
         raise SiloPlaylistError("silo favorites cannot be deleted")
     if dry_run:
         return {"ok": True, "dry_run": True}
-    path = f"/collections/{quote(_raw_collection_id(playlist_id), safe='')}"
+    path = _base_path(playlist_id)
     resp = silo_request(adapter, "DELETE", path, headers={"If-Match": _etag(adapter, path)})
     if resp.status_code not in (200, 204):
         raise SiloPlaylistError(f"silo delete collection failed: {resp.status_code} {problem_of(resp)}")
@@ -246,15 +386,15 @@ def add(adapter: Any, playlist_id: Any, items: Sequence[Mapping[str, Any]]) -> d
         if favorites:
             resp = silo_request(adapter, "PUT", f"/favorites/{quote(cid, safe='')}")
         else:
-            raw = _raw_collection_id(playlist_id)
-            resp = silo_request(adapter, "PUT", f"/collections/{quote(raw, safe='')}/items/{quote(cid, safe='')}", json_body={"position": position})
+            resp = silo_request(adapter, "PUT", f"{_base_path(playlist_id)}/items/{quote(cid, safe='')}", json_body={"position": position})
         if resp.status_code in (200, 204):
             confirmed.append(key)
             current.add(cid)
             position += 1
         else:
             _warn(FEATURE, "write_failed", op="add", status=resp.status_code, problem=problem_of(resp) or None)
-            unresolved.append({"item": {"key": key}, "hint": f"http_{resp.status_code}"})
+            hint = "not_in_collection_libraries" if resource.extra.get("server") and _outside_libraries(resp) else f"http_{resp.status_code}"
+            unresolved.append({"item": {"key": key}, "hint": hint})
     _info(FEATURE, "write_done", op="add", list_id=resource.id, applied=len(confirmed), unresolved=len(unresolved))
     return {"ok": True, "count": len(confirmed), "unresolved": unresolved, "confirmed_keys": confirmed}
 
@@ -281,8 +421,7 @@ def remove(adapter: Any, playlist_id: Any, items: Sequence[Mapping[str, Any]]) -
         if favorites:
             resp = silo_request(adapter, "DELETE", f"/favorites/{quote(cid, safe='')}")
         else:
-            raw_id = _raw_collection_id(playlist_id)
-            resp = silo_request(adapter, "DELETE", f"/collections/{quote(raw_id, safe='')}/items/{quote(cid, safe='')}")
+            resp = silo_request(adapter, "DELETE", f"{_base_path(playlist_id)}/items/{quote(cid, safe='')}")
         if resp.status_code in (200, 204, 404):
             confirmed.append(key)
         else:
@@ -304,7 +443,7 @@ def reorder(adapter: Any, playlist_id: Any, ordered_keys: Sequence[str]) -> dict
     ordered = wanted + rest
     if ordered == members:
         return {"ok": True, "count": 0, "reordered": 0}
-    path = f"/collections/{quote(_raw_collection_id(playlist_id), safe='')}/items/order"
+    path = f"{_base_path(playlist_id)}/items/order"
     resp = silo_request(adapter, "PUT", path, json_body={"ordered_ids": ordered}, headers={"If-Match": _etag(adapter, path)})
     if resp.status_code != 200:
         raise SiloPlaylistError(f"silo reorder collection failed: {resp.status_code} {problem_of(resp)}")

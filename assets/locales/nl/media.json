@@ -2245,6 +2245,8 @@
     },
     "simklWarning": "SIMKL-statuslijsten zijn geen echte afspeellijsten. Wijzigingen kunnen items in je SIMKL-bibliotheek verplaatsen of verwijderen. Wees voorzichtig. Eigen SIMKL-lijsten vereisen SIMKL PRO of VIP.",
     "privacy": {
+      "personal": "Persoonlijk",
+      "server": "Server (alle gebruikers)",
       "public": "Openbaar",
       "private": "Privé",
       "unlisted": "Niet vermeld",
@@ -2568,6 +2570,7 @@
       "newListType": "Soort nieuwe lijst",
       "collectionsHint": "Collecties groeperen titels in de bibliotheek, afspeellijsten houden hun eigen volgorde.",
       "privacy": "Privacy",
+      "savedAs": "Opslaan als",
       "createPlaylist": "Afspeellijst maken",
       "playlistName": "Naam afspeellijst",
       "saveChanges": "Wijzigingen opslaan",

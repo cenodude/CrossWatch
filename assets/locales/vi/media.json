@@ -2245,6 +2245,8 @@
     },
     "simklWarning": "Nhóm trạng thái SIMKL không phải danh sách phát thật. Thay đổi có thể di chuyển hoặc gỡ mục khỏi thư viện SIMKL của bạn. Hãy dùng cẩn thận. Danh sách tùy chỉnh SIMKL cần SIMKL PRO hoặc VIP.",
     "privacy": {
+      "personal": "Cá nhân",
+      "server": "Máy chủ (tất cả người dùng)",
       "public": "Công khai",
       "private": "Riêng tư",
       "unlisted": "Không công khai",
@@ -2568,6 +2570,7 @@
       "newListType": "Loại danh sách mới",
       "collectionsHint": "Bộ sưu tập nhóm các tựa trong thư viện, danh sách phát giữ thứ tự riêng.",
       "privacy": "Quyền riêng tư",
+      "savedAs": "Lưu dưới dạng",
       "createPlaylist": "Tạo danh sách phát",
       "playlistName": "Tên danh sách phát",
       "saveChanges": "Lưu thay đổi",

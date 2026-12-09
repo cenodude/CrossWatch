@@ -1872,6 +1872,8 @@
       "keyTitle": "Änderungen speichern, um einen neuen Watch-Sync-Schlüssel zu erstellen",
       "keyRevoked": "Schlüssel widerrufen",
       "pinSaved": "PIN gespeichert",
+      "pinNeeded": "PIN erforderlich",
+      "pinNeededTitle": "Profil-PIN eingeben und Änderungen speichern",
       "profilePin": "Profil-PIN",
       "pinIfNeeded": "PIN falls nötig",
       "search": "Personen suchen",

@@ -2245,6 +2245,8 @@
     },
     "simklWarning": "Die Status-Gruppen von SIMKL sind keine echten Playlists. Änderungen können Einträge in deiner SIMKL-Bibliothek verschieben oder entfernen. Mit Vorsicht verwenden. Eigene SIMKL-Listen brauchen SIMKL PRO oder VIP.",
     "privacy": {
+      "personal": "Persönlich",
+      "server": "Server (alle Benutzer)",
       "public": "Öffentlich",
       "private": "Privat",
       "unlisted": "Nicht gelistet",
@@ -2568,6 +2570,7 @@
       "newListType": "Neuer Listentyp",
       "collectionsHint": "Sammlungen gruppieren Titel in der Mediathek, Playlists behalten ihre eigene Reihenfolge.",
       "privacy": "Sichtbarkeit",
+      "savedAs": "Speichern als",
       "createPlaylist": "Playlist erstellen",
       "playlistName": "Name der Playlist",
       "saveChanges": "Änderungen speichern",

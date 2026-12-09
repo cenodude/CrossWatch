@@ -98,6 +98,10 @@
         ? `<span class="cw-su-tag is-missing" title="${TH("connections.su.sessionTitle")}">${TH("connections.su.sessionEnded")}</span>`
         : `<span class="cw-su-tag is-missing" title="${TH("connections.su.keyTitle")}">${TH("connections.su.keyRevoked")}</span>`
       : "";
+    const pinLost = state.saved.find((s) => s.key === u.key)?.needs_pin === true;
+    const pinTag = pinLost && u.home && !u.missing
+      ? `<span class="cw-su-tag is-missing" title="${TH("connections.su.pinNeededTitle")}">${TH("connections.su.pinNeeded")}</span>`
+      : "";
     const pin = (state.provider === "plex" || state.provider === "silo" || state.provider === "tofa") && u.home
       ? `<input type="password" class="cw-su-pin" inputmode="numeric" maxlength="8" autocomplete="off" data-pin="${esc(u.key)}" placeholder="${savedPin ? T("connections.su.pinSaved") : (state.provider === "silo" || state.provider === "tofa") ? T("connections.su.profilePin") : T("connections.su.pinIfNeeded")}" ${on ? "" : "hidden"} data-lpignore="true" data-1p-ignore="true" data-bwignore="true">`
       : "";
@@ -108,7 +112,7 @@
     return `
       <label class="cw-wl-row cw-su-row ${on ? "is-on" : ""}" for="${id}" data-row="${esc(u.key)}" data-search="${esc(u.username.toLowerCase())}">
         <span class="cw-wl-ic cw-su-avatar" aria-hidden="true">${initial}</span>
-        <span class="cw-su-copy"><span class="cw-wl-name">${esc(u.username || u.key)}</span>${tag}${keyTag}${usage}</span>
+        <span class="cw-su-copy"><span class="cw-wl-name">${esc(u.username || u.key)}</span>${tag}${keyTag}${pinTag}${usage}</span>
         ${pin}
         <span class="cw-wl-check cw-wl-scr"><input type="checkbox" id="${id}" data-key="${esc(u.key)}" data-name="${esc(u.username)}" ${on ? "checked" : ""} ${u.disabled && !on ? "disabled" : ""}><span class="cw-wl-box"></span></span>
       </label>`;

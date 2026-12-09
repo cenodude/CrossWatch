@@ -1872,6 +1872,8 @@
       "keyTitle": "Lưu thay đổi để tạo khóa đồng bộ xem mới",
       "keyRevoked": "Đã thu hồi khóa",
       "pinSaved": "Đã lưu PIN",
+      "pinNeeded": "Cần PIN",
+      "pinNeededTitle": "Nhập PIN hồ sơ và lưu thay đổi",
       "profilePin": "PIN hồ sơ",
       "pinIfNeeded": "PIN nếu cần",
       "search": "Tìm người",

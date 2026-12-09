@@ -33,7 +33,7 @@ try:
 except ImportError:
     _real_log = None
 
-__VERSION__ = "0.2"
+__VERSION__ = "0.3"
 API_PREFIX = "/api/v2"
 DEVICE_NAME = "CrossWatch"
 DEVICE_PLATFORM = "CrossWatch"
@@ -203,6 +203,17 @@ def detach_account_sessions(parent: MutableMapping[str, Any]) -> list[str]:
             tokens.append(token)
         entry.update({"access_token": "", "refresh_token": "", "expires_at": 0, "auth_error": "reconnect_required"})
     return tokens
+
+
+def expire_profile_pins(parent: MutableMapping[str, Any]) -> int:
+    users = parent.get("sync_users")
+    count = 0
+    for entry in (users.values() if isinstance(users, dict) else []):
+        if not isinstance(entry, dict) or is_account_entry(entry) or not entry.get("profile_has_pin"):
+            continue
+        entry.update({"profile_token": "", "profile_token_expires_at": 0, "auth_error": "profile_pin_required"})
+        count += 1
+    return count
 
 
 def needs_profile_pin(block: Mapping[str, Any] | None) -> bool:
@@ -577,6 +588,8 @@ class SiloClient:
         tokens = data.get("tokens")
         if status == "approved" and isinstance(tokens, Mapping):
             block.update({"profile_id": "", "profile_name": "", "profile_token": "", "profile_has_pin": False, "profile_token_expires_at": 0})
+            if expire_profile_pins(block):
+                log(f"SILO: new login, profile PINs need to be entered again (instance={self.instance_id})", level="WARN")
             _apply_tokens(block, tokens)
             block.pop("_pending_device", None)
             block["auth_error"] = ""
@@ -989,6 +1002,7 @@ class SiloClient:
         remote = deepcopy(block)
         clear_oauth(block)
         remote["_account_tokens"] = detach_account_sessions(block)
+        expire_profile_pins(block)
         save_config(cfg)
         if normalize_server_url(remote.get("server_url")):
             try:
