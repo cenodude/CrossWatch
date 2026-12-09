@@ -115,6 +115,72 @@ def test_settings_change_requires_explicit_refresh(config_base, monkeypatch):
         session.close()
 
 
+def _rotate_tokens(cfg):
+    mp = cfg["movieparadise"]
+    mp.update(access_token="a2", refresh_token="r2", expires_at=mp["expires_at"] + 900, _rotated_refresh_tokens=["d1"])
+    mp.pop("auth_error", None)
+    cfg["trakt"]["instances"]["P02"].update(access_token="t2", refresh_token="tr2", expires_at=200)
+    cfg["simkl"].update(token_expires_at=300, scopes="public")
+    cfg["silo"]["sync_users"]["u1"].update(access_token="s2", expires_at=400, auth_method="device_code")
+    cfg["flicklist"].update(access_token="f2", token="f2", stored_at=500, expires_at=600)
+    cfg["app_auth"]["sessions"].append({"id": "phone", "expires_at": 700})
+    cfg["app_auth"]["last_login_at"] = 800
+    cfg["kitsu"].update(access_token="ka2", refresh_token="kr2", reauth_required=False)
+    cfg["trakt"]["instances"]["P02"]["_pending_device"] = {"device_code": "d", "expires_at": 900}
+    cfg["simkl"]["_pending_pin"] = {"user_code": "U", "interval": 10}
+
+
+def _with_tokens(cfg):
+    cfg["movieparadise"] = {"access_token": "a1", "refresh_token": "r1", "expires_at": 100, "auth_error": "reconnect_required"}
+    cfg["trakt"] = {"instances": {"P02": {"access_token": "t1", "refresh_token": "tr1", "expires_at": 100}}}
+    cfg["simkl"] = {"access_token": "k1", "token_expires_at": 100}
+    cfg["silo"] = {"sync_users": {"u1": {"access_token": "s1", "expires_at": 100}}}
+    cfg["flicklist"] = {"access_token": "f1", "token": "f1", "stored_at": 100, "expires_at": 100}
+    cfg["app_auth"] = {"sessions": [], "last_login_at": 100}
+    cfg["kitsu"] = {"access_token": "", "refresh_token": "kr1"}
+    return cfg
+
+
+def test_token_refresh_during_review_does_not_block_apply(config_base, monkeypatch):
+    cfg, src, dst = feature_setup(config_base, monkeypatch, "watchlist", [feature_item("watchlist", 1)], [])
+    _with_tokens(cfg)
+    monkeypatch.setattr(syncAPI, "_env", lambda: (lambda: deepcopy(cfg), lambda *_: None))
+    session = svc.Session(pair_id="p1", owner="local")
+    try:
+        svc.refresh(session, cfg, {})
+        assert len(session.plan.rows) == 1
+        _rotate_tokens(cfg)
+        svc.apply(session, cfg, set(session.plan.rows))
+        assert session.status == "complete", session.message
+        assert len(dst.add_calls) == 1
+    finally:
+        session.close()
+
+
+def test_config_fingerprint_ignores_only_rotating_auth():
+    from cw_platform.orchestrator._interactive import config_fingerprint
+
+    cfg = _with_tokens({"sync": {"dry_run": False}, "pairs": [{"id": "p1"}]})
+    base = config_fingerprint(deepcopy(cfg))
+    rotated = deepcopy(cfg)
+    _rotate_tokens(rotated)
+    assert config_fingerprint(rotated) == base
+    for change in (
+        lambda c: c["movieparadise"].update(watchlist={"enable": False}),
+        lambda c: c["trakt"]["instances"]["P02"].update(history={"enable": False}),
+        lambda c: c["silo"]["sync_users"]["u1"].update(profile_id="kids"),
+        lambda c: c["simkl"].update(expires_at=1),
+        lambda c: c.setdefault("plex", {}).update(access_token="p2"),
+        lambda c: c["sync"].update(dry_run=True),
+        lambda c: c["movieparadise"].update(access_token="", refresh_token=""),
+        lambda c: c["trakt"]["instances"]["P02"].update(access_token="", refresh_token=""),
+    ):
+        changed = deepcopy(cfg)
+        change(changed)
+        assert config_fingerprint(changed) != base
+    assert cfg == _with_tokens({"sync": {"dry_run": False}, "pairs": [{"id": "p1"}]})
+
+
 def test_playlist_observations_are_separate_for_provider_instances():
     from types import SimpleNamespace
     from cw_platform.interactive_reads import retained_read
@@ -423,3 +489,119 @@ def test_successful_writes_without_adapter_receipts_are_reported_as_unverified(o
         assert sum(report.accepted_unverified.values()) == int(interactive and not dry_run)
     finally:
         reads.close()
+
+
+def _token_response(access, refresh):
+    response = Mock(status_code=200, text="", headers={})
+    response.json.return_value = {"access_token": access, "refresh_token": refresh, "expires_in": 900}
+    return response
+
+
+def test_trakt_refresh_keeps_fingerprint_and_reconnect_changes_it(monkeypatch):
+    from itertools import count
+    from cw_platform.orchestrator._interactive import config_fingerprint
+    from providers.auth import _auth_TRAKT as trakt
+
+    stamps = count(1)
+    monkeypatch.setattr(trakt.time, "time_ns", lambda: next(stamps))
+    post = Mock()
+    monkeypatch.setattr(trakt.requests, "post", post)
+    monkeypatch.setattr(trakt, "_save_config", Mock(return_value=True))
+    monkeypatch.delenv(trakt.CLIENT_ID_ENV, raising=False)
+    cfg = {"trakt": {}, "pairs": [{"id": "p1"}]}
+
+    def connect(access, refresh):
+        post.return_value = Mock(status_code=200, text="", headers={}, json=Mock(return_value={"user_code": "C", "device_code": "d"}))
+        assert trakt.PROVIDER.start(cfg, method="pin")["ok"]
+        post.return_value = _token_response(access, refresh)
+        assert trakt.PROVIDER.finish(cfg)["ok"]
+
+    connect("a1", "r1")
+    before = config_fingerprint(cfg)
+    cfg["trakt"]["expires_at"] = 1
+    post.return_value = _token_response("a2", "r2")
+    assert trakt.PROVIDER.refresh(cfg)["ok"]
+    assert cfg["trakt"]["access_token"] == "a2"
+    assert config_fingerprint(cfg) == before
+    connect("b1", "rb1")
+    assert config_fingerprint(cfg) != before
+
+
+def test_mdblist_refresh_keeps_fingerprint_and_reconnect_changes_it(monkeypatch):
+    from itertools import count
+    from cw_platform.orchestrator._interactive import config_fingerprint
+    from providers.sync.mdblist import _auth as mdblist
+
+    stamps = count(1)
+    monkeypatch.setattr(mdblist.time, "time_ns", lambda: next(stamps))
+    store = {"mdblist": {}, "pairs": [{"id": "p1"}]}
+    post = Mock()
+    monkeypatch.setattr(mdblist.requests, "post", post)
+    monkeypatch.setattr(mdblist, "_load_full_cfg", lambda: deepcopy(store))
+    monkeypatch.setattr(mdblist, "_save_full_cfg", lambda cfg: (store.clear(), store.update(deepcopy(cfg))))
+
+    def connect(access, refresh):
+        cfg = deepcopy(store)
+        cfg["mdblist"]["_pending_device"] = {"device_code": "d", "expires_at": 0}
+        post.return_value = _token_response(access, refresh)
+        assert mdblist.poll_device_code(cfg)["ok"]
+
+    connect("a1", "r1")
+    before = config_fingerprint(store)
+    post.return_value = _token_response("a2", "r2")
+    assert mdblist.refresh_token(deepcopy(store))["ok"]
+    assert store["mdblist"]["access_token"] == "a2"
+    assert config_fingerprint(store) == before
+    connect("b1", "rb1")
+    assert config_fingerprint(store) != before
+
+
+def test_simkl_device_and_pin_logins_mark_a_new_connection(config_base, monkeypatch):
+    from itertools import count
+    from cw_platform.orchestrator._interactive import config_fingerprint
+    from providers.auth import _auth_SIMKL as simkl
+
+    stamps = count(1)
+    monkeypatch.setattr(simkl.time, "time_ns", lambda: next(stamps))
+    monkeypatch.setattr(simkl, "save_config", lambda cfg: None)
+    monkeypatch.setattr(simkl, "_post_form", lambda *a, **k: (200, {"access_token": "d1", "refresh_token": "dr1", "expires_in": 900}))
+    cfg = {"simkl": {"_pending_pin": {"device_code": "d", "expires_at": 0}}, "pairs": [{"id": "p1"}]}
+    assert simkl.PROVIDER.pin_poll(cfg)["status"] == "authorized"
+    first = config_fingerprint(cfg)
+    cfg["simkl"]["_pending_pin"] = {"device_code": "d", "expires_at": 0}
+    assert simkl.PROVIDER.pin_poll(cfg)["status"] == "authorized"
+    assert config_fingerprint(cfg) != first
+
+    response = Mock(status_code=200)
+    response.json.return_value = {"result": "OK", "access_token": "p1"}
+    monkeypatch.setattr(simkl, "paced_request", lambda *a, **k: response)
+    cfg["simkl"]["_pending_pin"] = {"user_code": "U", "expires_at": 0}
+    assert simkl.PROVIDER.pin_poll(cfg)["status"] == "authorized"
+    legacy = config_fingerprint(cfg)
+    cfg["simkl"]["_pending_pin"] = {"user_code": "U", "expires_at": 0}
+    assert simkl.PROVIDER.pin_poll(cfg)["status"] == "authorized"
+    assert config_fingerprint(cfg) != legacy
+
+
+def test_nuvio_login_marks_a_new_connection(monkeypatch):
+    from itertools import count
+    from cw_platform.orchestrator._interactive import config_fingerprint
+    from providers.auth import _auth_NUVIO as nuvio
+
+    stamps = count(1)
+    monkeypatch.setattr(nuvio.time, "time_ns", lambda: next(stamps))
+    monkeypatch.setattr(nuvio, "save_config", lambda cfg: None)
+    cfg = {"nuvio": {}, "pairs": [{"id": "p1"}]}
+    client = nuvio.NuvioClient(cfg)
+    monkeypatch.setattr(client, "pull_profiles", lambda *a, **k: [{"profile_id": 1, "name": "Main"}])
+
+    def login(access):
+        cfg["nuvio"]["_pending_tv_login"] = {"code": "c", "device_nonce": "n", "caller_access_token": "x"}
+        monkeypatch.setattr(client, "_post_json", lambda *a, **k: (200, {"access_token": access, "refresh_token": access + "r", "expires_in": 900}))
+        assert client.exchange_tv_login_session(cfg)["ok"]
+
+    login("a1")
+    first = config_fingerprint(cfg)
+    login("b1")
+    assert cfg["nuvio"]["profile_id"] == 1
+    assert config_fingerprint(cfg) != first

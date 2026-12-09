@@ -11,6 +11,7 @@ import time
 from typing import Any
 from collections.abc import Callable, MutableMapping
 
+from ..config_base import without_rotating_auth
 from ..id_map import canonical_key
 from ..library_presence import REASON as NOT_IN_LIBRARY
 from ..reason_labels import friendly_reason, reason_hint, reason_message
@@ -19,6 +20,10 @@ from ..matching_details import match_details
 
 def fingerprint(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, default=str, separators=(",", ":")).encode()).hexdigest()
+
+
+def config_fingerprint(cfg: Any) -> str:
+    return fingerprint(without_rotating_auth(cfg))
 
 
 @dataclass

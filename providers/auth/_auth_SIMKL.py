@@ -587,6 +587,7 @@ class SimklAuth(AuthProvider):
         blk["api_key"] = cid
         blk["auth_method"] = "pin"
         blk["auth_version"] = 1
+        blk["auth_completed_at"] = str(time.time_ns())
         for k in ("refresh_token", "token_expires_at", "auth_error"):
             blk.pop(k, None)
         blk.pop("_pending_pin", None)
@@ -678,6 +679,7 @@ class SimklAuth(AuthProvider):
             return {"ok": False, "status": f"http:{status}"}
 
         _store_tokens(blk, data, cid, "pin")
+        blk["auth_completed_at"] = str(time.time_ns())
         blk.pop("auth_error", None)
         blk.pop("_pending_pin", None)
         save_config(cfgd)

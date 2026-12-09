@@ -496,6 +496,7 @@ class _TraktProvider:
                 "expires_at": _now() + int(tok.get("expires_in", 0) or 0),
                 "client_id": cid,
                 "auth_method": mode,
+                "auth_completed_at": str(time.time_ns()),
             }
         )
         if mode == METHOD_PIN:

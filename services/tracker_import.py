@@ -196,11 +196,11 @@ def preview_config(cfg: dict[str, Any], tracker: dict[str, Any]) -> dict[str, An
 def create_preview_tracker(tracker: dict[str, Any], pair: dict[str, Any], expected_hash: str) -> dict[str, Any]:
     from api.providerInstancesAPI import _create_instance, _invalidate_provider_cache, _next_profile_id
     from cw_platform.config_base import update_config
-    from cw_platform.orchestrator._interactive import fingerprint
+    from cw_platform.orchestrator._interactive import config_fingerprint
 
     def create(cfg):
         draft = preview_config(cfg, tracker)
-        if fingerprint({**draft, "pairs": [pair]}) != expected_hash:
+        if config_fingerprint({**draft, "pairs": [pair]}) != expected_hash:
             raise ValueError("Settings changed. Refresh the import review before applying.")
         instances = cfg.setdefault("crosswatch", {}).setdefault("instances", {})
         if _next_profile_id(TARGET, instances, cfg) != tracker["id"] or crosswatch_profile_root(cfg["crosswatch"], tracker["id"], tracker["block"]).exists():

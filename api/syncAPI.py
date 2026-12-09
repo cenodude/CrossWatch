@@ -954,9 +954,9 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
         if import_pair:
             cfg = {**cfg, "pairs": [dict(import_pair)]}
         if interactive is not None:
-            from cw_platform.orchestrator._interactive import fingerprint
+            from cw_platform.orchestrator._interactive import config_fingerprint
 
-            if fingerprint(cfg) != interactive.config_hash:
+            if config_fingerprint(cfg) != interactive.config_hash:
                 return
             if not interactive.preview and interactive.override_dry_run:
                 cfg = {**cfg, "sync": {**(cfg.get("sync") or {}), "dry_run": False}}

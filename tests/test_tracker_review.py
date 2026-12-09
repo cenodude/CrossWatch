@@ -282,10 +282,10 @@ def test_closing_or_failing_a_new_tracker_preview_leaves_config_unchanged(cfg, f
 
 
 def test_competing_tracker_creation_cannot_redirect_a_pending_import(pending_import):
-    from cw_platform.orchestrator._interactive import fingerprint
+    from cw_platform.orchestrator._interactive import config_fingerprint
 
     cfg, session, pending, writes = pending_import
-    expected = fingerprint(session.config(cfg))
+    expected = config_fingerprint(session.config(cfg))
     cfg["crosswatch"]["instances"] = {pending["id"]: {"connected": True, "label": "Other Tracker"}}
     before = deepcopy(cfg)
     with pytest.raises(ValueError, match="now in use"):
@@ -294,10 +294,10 @@ def test_competing_tracker_creation_cannot_redirect_a_pending_import(pending_imp
 
 
 def test_new_tracker_apply_rechecks_config_atomically_before_creating(pending_import, monkeypatch):
-    from cw_platform.orchestrator._interactive import fingerprint
+    from cw_platform.orchestrator._interactive import config_fingerprint
 
     cfg, session, pending, writes = pending_import
-    expected = fingerprint(session.config(cfg))
+    expected = config_fingerprint(session.config(cfg))
     cfg["runtime"]["debug"] = True
     with pytest.raises(ValueError, match="Settings changed"):
         tracker_import.create_preview_tracker(pending, session.import_pair, expected)
