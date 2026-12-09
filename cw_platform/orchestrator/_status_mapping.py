@@ -227,6 +227,17 @@ def _tokens(record, allow_mapping=True):
     return {(record.media, k, v) for k, v in values.items()}
 
 
+def _history_add_tokens(review, endpoint):
+    items = (getattr(review, "history_adds", None) or {}).get((endpoint.provider.upper(), endpoint.instance or "default")) or []
+    out = set()
+    for item in items:
+        kind = str(item.get("type") or "")
+        media = "movies" if kind == "movie" else "shows"
+        ids = item.get("ids") if kind in ("movie", "show") else item.get("show_ids")
+        out.update((media, key, str(value)) for key, value in (ids or {}).items() if value not in (None, ""))
+    return out
+
+
 def matched_records(left, right, *, allow_mapping=True):
     index = {}
     for ident, record in right.items():
@@ -361,14 +372,21 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
             matched = list(matched_records(left, right, allow_mapping=allow_mapping))
             paired = {id(record) for match in matched for record in match}
             source_sides = ((left, Direction.FORWARD), (right, Direction.REVERSE)) if scope.two_way else ((left, Direction.FORWARD),)
-            missing = sum(1 for side, direction in source_sides for record in side.values()
-                          if id(record) not in paired and record.observation.state != ReadState.ABSENT and not _skipped_code(record)
-                          and _status_included(config, record, direction)
-                          and not (record.observation.state == ReadState.UNKNOWN and record.observation.native_status in UNTRACKED_STATES))
+            unmatched = [(record, direction) for side, direction in source_sides for record in side.values()
+                         if id(record) not in paired and record.observation.state != ReadState.ABSENT and not _skipped_code(record)
+                         and _status_included(config, record, direction)
+                         and not (record.observation.state == ReadState.UNKNOWN and record.observation.native_status in UNTRACKED_STATES)]
+            missing = len(unmatched)
             summary.update(source_count=len(snapshots[scope.a]), destination_count=len(snapshots[scope.b]), matched=len(matched), unmatched=missing)
             publish_status(ctx, pair, "read", **summary)
             if missing:
-                report(pair, f"{missing} status entries have no unique matching title on the other side. No status was written for those entries.")
+                adding = {endpoint: _history_add_tokens(review, endpoint) for endpoint in dict.fromkeys((scope.a, scope.b))}
+                waiting = sum(1 for record, direction in unmatched
+                              if _tokens(record, allow_mapping) & adding[scope.b if direction == Direction.FORWARD else scope.a])
+                if waiting:
+                    report(pair, f"{waiting} status entries wait for titles this sync adds. They are proposed on the next sync.")
+                if missing - waiting:
+                    report(pair, f"{missing - waiting} status entries have no unique matching title on the other side. No status was written for those entries.")
             noted = {id(record): record for record in [*(r for side in ((left, right) if scope.two_way else (left,)) for r in side.values()),
                                                        *(r for match in matched for r in match)] if _skipped_code(record)}
             guarded: set[int] = set()

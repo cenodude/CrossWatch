@@ -43,7 +43,7 @@ from cw_platform.event_archive import (
     invalidate_calendar as _invalidate_calendar,
     purge as _purge_events,
 )
-from cw_platform.event_archive.groups import _UNRESOLVED_TYPES_SQL, _run_feature_issues, _run_routes, run_problem_items as _run_problem_items
+from cw_platform.event_archive.groups import _UNRESOLVED_TYPES_SQL, _run_feature_issues, _run_routes, run_problem_items as _run_problem_items, run_route_endpoints
 from cw_platform.event_archive import titles as _titles
 from cw_platform.access_policy import filter_pairs_for_profile, filter_pairs_for_user, pair_refs, request_is_monitor, request_user, user_can_access_instance
 from cw_platform.config_base import load_config
@@ -576,6 +576,9 @@ def _feature_run_item(group: dict[str, Any], events: list[dict[str, Any]], plans
         if issues and (feature not in issues or endpoint is not None and not _endpoint_has_issues(conn, run_id, feature, endpoint)):
             item.update(status="completed", severity="success")
     item.update(feature=feature, summary=f"{item['title']}, {routes} ({feature.title()})" if routes else summary)
+    endpoints = run_route_endpoints(plans)
+    if endpoints:
+        item["routes"] = endpoints
     return item
 
 

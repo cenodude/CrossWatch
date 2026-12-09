@@ -2243,6 +2243,7 @@ body.cw-profile-page :is(.cw-hist-day,.cw-collection-day)>.cw-hist-day-head{posi
 .cw-profile-activity-provider img{display:block;width:14px;height:14px;object-fit:contain}
 .cw-profile-activity-provider span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .cw-profile-activity-route-arrow{flex:0 0 auto;line-height:1}
+.cw-profile-activity-route{display:inline-flex;flex-wrap:nowrap;align-items:center;gap:6px;min-width:0}
 .cw-profile-activity-row small{grid-column:1;grid-row:1;align-self:stretch;display:flex;align-items:center;padding-right:10px;line-height:1.4;white-space:nowrap}
 .cw-profile-activity-count{grid-column:3;grid-row:1;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;padding:6px 8px}
 .cw-profile-activity-status{display:inline-flex;align-items:center;line-height:1}

@@ -1360,6 +1360,12 @@
     raw.ids = ids;
     raw.key = String(row.key || "").trim();
     raw.type = row.type || raw.type || null;
+    const showIds = raw.show_ids && typeof raw.show_ids === "object" ? raw.show_ids : {};
+    if (["episode", "season"].includes(String(raw.type || "").toLowerCase()) && Object.keys(showIds).length) {
+      const own = Object.fromEntries(Object.entries(ids)
+        .filter(([source, value]) => value != null && value !== "" && String(showIds[source] ?? "") !== String(value)));
+      if (Object.keys(own).length) raw.ids = own; else delete raw.ids;
+    }
     raw.title = row.title || raw.title || raw.series_title || null;
     const y = String(row.year || "").trim();
     if (y) {

@@ -791,7 +791,18 @@
     const more = segment.more ? `<span>+${segment.more}</span>` : "";
     return `${activityProviderChip(segment.src) || esc(segment.src)}${arrow}${dests}${more}`;
   };
+  const routeTilesHtml = (route) => {
+    const source = route?.source || {};
+    const from = activityLogo(source.provider, "", source.instance);
+    const to = (Array.isArray(route?.destinations) ? route.destinations : []).map((dest) => activityLogo(dest?.provider, "", dest?.instance)).join("");
+    if (!from || !to) return "";
+    const arrow = `<span class="material-symbols-rounded cw-profile-activity-route-arrow" aria-hidden="true">${route.both ? "sync_alt" : "arrow_forward"}</span>`;
+    const more = Number(route.more || 0) > 0 ? `<span>+${Number(route.more)}</span>` : "";
+    return `<span class="cw-profile-activity-route">${from}${arrow}${to}${more}</span>`;
+  };
   const syncActivityBits = (row) => {
+    const tiles = (Array.isArray(row?.routes) ? row.routes : []).map(routeTilesHtml).filter(Boolean);
+    if (tiles.length) return tiles.map((html) => ({ html }));
     const parts = [];
     const route = String(row?.route || "").trim();
     const summary = String(row?.summary || row?.meta || "").trim();
@@ -959,12 +970,13 @@
     return CHANGE_KEYS[first] ? T(`profile.activity.change.${CHANGE_KEYS[first]}`) : "";
   };
 
-  const activityLogo = (provider, state = "") => {
+  const activityLogo = (provider, state = "", instance = "default") => {
     const label = visibleProviderLabel(provider);
     if (!label) return "";
     const logo = providerLogLogo(providerKey(provider));
     const status = DEST_STATUS[state];
-    const tip = status ? `${label} · ${T(`profile.activity.status.${status[0]}`)}` : label;
+    const name = accountName({ provider, instance: instance || "default" });
+    const tip = status ? `${name} · ${T(`profile.activity.status.${status[0]}`)}` : name;
     const mark = logo ? `<img src="${esc(logo)}" alt="" loading="lazy" onerror="this.onerror=null;this.hidden=true;this.nextElementSibling.hidden=false"><b hidden>${esc(label.slice(0, 2))}</b>` : `<b>${esc(label.slice(0, 2))}</b>`;
     return `<span class="cw-hub-act-logo" title="${esc(tip)}" aria-label="${esc(tip)}">${mark}${status ? `<i class="is-${state}" aria-hidden="true"><span class="material-symbols-rounded">${status[1]}</span></i>` : ""}</span>`;
   };
@@ -4852,6 +4864,9 @@
   function copyItemFor(kind) {
     return (entry) => {
       const { key, ...item } = removalItem(entry);
+      if (["episode", "season"].includes(String(item.type || "").toLowerCase())) {
+        for (const field of ["series_title", "series_year"]) if (entry[field] != null && entry[field] !== "") item[field] = entry[field];
+      }
       const epoch = Number(entry.sort_epoch) || 0;
       if (kind === "history" && epoch > 0) item.watched_at = new Date(epoch * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
       if (kind === "ratings" && entry.rating != null && entry.rating !== "") item.rating = Number(entry.rating);
@@ -4907,6 +4922,14 @@
         if (!fixed || !sent) return sent;
         const out = { ...sent };
         for (const field of ["type", "title", "year", "series_title", "show_title", "season", "episode", "ids", "show_ids"]) if (fixed[field] != null) out[field] = fixed[field];
+        if (["episode", "season"].includes(String(out.type || "").toLowerCase())) {
+          const showIds = fixed.show_ids && typeof fixed.show_ids === "object" ? fixed.show_ids : {};
+          const own = Object.fromEntries(Object.entries(fixed.ids && typeof fixed.ids === "object" ? fixed.ids : {})
+            .filter(([source, value]) => value != null && value !== "" && String(showIds[source] ?? "") !== String(value)));
+          if (Object.keys(own).length) out.ids = own; else delete out.ids;
+          const named = fixed.series_title || fixed.show_title || sent.series_title;
+          if (named) out.series_title = named;
+        }
         return out;
       },
       fetchJSON: removalFetch,

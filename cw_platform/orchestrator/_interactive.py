@@ -52,6 +52,7 @@ class InteractivePlan:
     completed_features: set[str] = field(default_factory=set)
     failed_features: set[str] = field(default_factory=set)
     override_dry_run: bool = False
+    history_adds: dict[tuple[str, str], list[Any]] = field(default_factory=dict)
 
     def discover_notice(self, feature, provider, instance, cfg):
         if feature != "history" or provider != "PLEX" or ((cfg.get("plex") or {}).get("history") or {}).get("discover_fallback") is not True:
@@ -133,6 +134,8 @@ class InteractivePlan:
                 self.rows[rid] = row
             if valid and not reason and rid in self.selected:
                 self.seen.add(rid)
+            if feature == "history" and operation == "add" and not reason and (self.preview or (rid in self.selected and valid)):
+                self.history_adds.setdefault((str(provider).upper(), str(instance or "default")), []).append(item)
             if not self.preview and rid in self.selected and not reason and valid:
                 kept.append(item)
             elif not self.preview and operation == "remove":
