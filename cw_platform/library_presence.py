@@ -82,6 +82,34 @@ def without_ids(item: Any, *, native_keys: Iterable[str] = (), has_ids: Callable
     return not usable(ids) and not usable(item.get("show_ids"))
 
 
+def _number(value: Any) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def title_tokens(item: Any) -> list[str]:
+    if not isinstance(item, Mapping):
+        return []
+    raw_ids = item.get("ids")
+    ids: Mapping[str, Any] = raw_ids if isinstance(raw_ids, Mapping) else {}
+    kind = str(item.get("type") or "").strip().lower()
+    if kind == "season" or is_episode(item):
+        show = item.get("show_ids") if isinstance(item.get("show_ids"), Mapping) else ids.get("show_ids")
+        season, episode = _number(item.get("season")), _number(item.get("episode"))
+        if season is None or (kind != "season" and episode is None):
+            return []
+        label, suffix = ("season", f"|s{season}") if kind == "season" else ("episode", f"|s{season}|e{episode}")
+        return [f"{label}|{key}:{value.lower()}{suffix}" for key, value in external_ids(show).items()]
+    label = "movie" if kind == "movie" else "show"
+    return [f"{label}|{key}:{value.lower()}" for key, value in external_ids(ids).items()]
+
+
+def absent_tokens(skipped: Iterable[tuple[Any, str]]) -> list[str]:
+    return sorted({token for item, _reason in skipped for token in title_tokens(item)})
+
+
 def requested(feature: Any, fcfg: Any) -> bool:
     return str(feature or "").strip().lower() in FEATURES and bool((fcfg or {}).get(OPTION))
 

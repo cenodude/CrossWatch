@@ -1711,7 +1711,9 @@
       "title": "Tài khoản hiển thị",
       "intro": "Chọn các tài khoản mà {{tab}} bao gồm. Đồng bộ và Trình chỉnh sửa không bị ảnh hưởng.",
       "none": "Chưa có tài khoản nào có dữ liệu ở đây.",
-      "saved": "Đã lưu. {{tab}} hiện hiển thị các tài khoản đã chọn."
+      "saved": "Đã lưu. {{tab}} hiện hiển thị các tài khoản đã chọn.",
+      "syncMissing": "Tiêu đề còn thiếu",
+      "syncMissingHelp": "Chỉ đếm các tiêu đề mà một cặp đồng bộ có thể thêm vào đây"
     },
     "journal": {
       "summary": "Tóm tắt lịch sử",

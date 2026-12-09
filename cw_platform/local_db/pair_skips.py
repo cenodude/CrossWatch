@@ -25,6 +25,23 @@ def save(base: str | Path, scope: str, feature: str, state: Mapping[str, Any] | 
                      (scope, feature, json.dumps(dict(state), sort_keys=True), time.time_ns()))
 
 
+def stamp(base: str | Path, scopes: Iterable[str]) -> tuple[int, int]:
+    wanted = sorted({str(scope) for scope in scopes if scope})
+    conn = get_conn(base) if wanted else None
+    if conn is None:
+        return 0, 0
+    count = latest = 0
+    for start in range(0, len(wanted), 500):
+        part = wanted[start:start + 500]
+        row = conn.execute(
+            "SELECT COUNT(*),MAX(updated_at) FROM pair_analyzer_skips WHERE pair_scope IN ("
+            + ",".join("?" for _ in part) + ")", part,
+        ).fetchone()
+        count += int((row or (0, 0))[0] or 0)
+        latest = max(latest, int((row or (0, 0))[1] or 0))
+    return count, latest
+
+
 def load(base: str | Path, scopes: Iterable[str]) -> dict[tuple[str, str], dict[str, Any]]:
     wanted = sorted({str(scope) for scope in scopes if scope})
     if not wanted:
