@@ -1589,7 +1589,7 @@
       "simkl": {
         "pinFailed": "SIMKL-pincode kon niet starten: {{error}}",
         "pin": "Verbonden met pincode",
-        "old": "Oude SIMKL-aanmelding - verbind opnieuw vóór eind maart 2027",
+        "oldStopped": "Oude SIMKL-aanmelding werkt niet meer - verbind SIMKL opnieuw",
         "uriCopied": "Omleidings-URI gekopieerd",
         "opening": "simkl.com/pin openen — voer daar deze code in en keur CrossWatch goed.",
         "open": "Open simkl.com/pin en voer deze code in om CrossWatch goed te keuren.",

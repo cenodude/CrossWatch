@@ -1589,7 +1589,7 @@
       "simkl": {
         "pinFailed": "无法开始 SIMKL PIN：{{error}}",
         "pin": "已使用 PIN 连接",
-        "old": "旧的 SIMKL 登录 - 请在 2027 年 3 月底前重新连接",
+        "oldStopped": "旧的 SIMKL 登录已失效 - 请重新连接 SIMKL",
         "uriCopied": "已拷贝重新导向 URI",
         "opening": "正在打开 simkl.com/pin — 在那里输入此代码并批准 CrossWatch。",
         "open": "打开 simkl.com/pin 并输入此代码以批准 CrossWatch。",

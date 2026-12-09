@@ -176,7 +176,7 @@ def test_explicit_refresh_only_fetches_settings_once(monkeypatch):
         return 200, b'{"account":{"type":"pro"}}'
 
     monkeypatch.setattr(probes, "_simkl_settings_post", settings)
-    cfg = {"simkl": {"client_id": "client", "access_token": "token"}}
+    cfg = {"simkl": {"client_id": "client", "access_token": "token", "auth_version": 2}}
     assert probes._probe_simkl_detail(cfg, max_age_sec=0)[0] is True
     assert probes.simkl_user_info(cfg, max_age_sec=0)["account_type"] == "pro"
     assert len(calls) == 1
@@ -194,7 +194,7 @@ def test_reconnect_verifies_once_then_returns_to_local_status(monkeypatch):
         return 200, b'{"account":{"type":"pro"}}'
 
     monkeypatch.setattr(probes, "_simkl_settings_post", settings)
-    cfg = {"simkl": {"client_id": "client", "access_token": "token"}}
+    cfg = {"simkl": {"client_id": "client", "access_token": "token", "auth_version": 2}}
     probes.invalidate_provider_caches("simkl")
     assert probes._probe_simkl_detail(cfg)[0] is True
     assert probes._probe_simkl_detail(cfg)[0] is True
@@ -252,7 +252,7 @@ def test_scrobble_daily_limit_does_not_enter_retry_loop(monkeypatch):
         return response(429, {"error": "user_limit_exceeded"})
 
     monkeypatch.setattr(sink.requests, "post", post)
-    cfg = {"simkl": {"client_id": "client", "access_token": "token"}}
+    cfg = {"simkl": {"client_id": "client", "access_token": "token", "auth_version": 2}}
     result = sink.SimklSink()._send_http("/scrobble/start", {}, cfg)
     assert result["retryable"] is False
     assert result["status"] == 429
@@ -272,7 +272,7 @@ def test_sync_refreshes_the_persistent_account_cache(monkeypatch):
         return result
 
     monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", send)
-    adapter = sync.SIMKLModule({"simkl": {"client_id": "client", "access_token": "token"}})
+    adapter = sync.SIMKLModule({"simkl": {"client_id": "client", "access_token": "token", "auth_version": 2}})
     adapter.client.session._rate_limiter = None
     adapter.health()
     assert calls == ["https://api.simkl.com/sync/activities", "https://api.simkl.com/users/settings"]
@@ -303,7 +303,7 @@ def test_unchanged_sync_uses_one_activity_call_with_warm_caches(monkeypatch):
     monkeypatch.setattr(_watchlist, "normalize_flat_watermarks", lambda: None)
     monkeypatch.setattr(_progress, "_shadow_load", lambda: ({}, time.time() - 3600))
     monkeypatch.setattr(_progress, "get_watermark", lambda _: stamp)
-    adapter = sync.SIMKLModule({"simkl": {"client_id": "client", "access_token": "token"}})
+    adapter = sync.SIMKLModule({"simkl": {"client_id": "client", "access_token": "token", "auth_version": 2}})
     adapter.client.session._rate_limiter = None
     adapter.health()
     assert _watchlist._build_index_live(adapter) == {}
@@ -432,7 +432,7 @@ def test_end_of_sync_refresh_updates_warm_settings_and_quota(monkeypatch):
     from api import probesAPI as probes
     from providers.sync import _mod_SIMKL as simkl
 
-    cfg = {"simkl": {"client_id": "client", "access_token": "token"}}
+    cfg = {"simkl": {"client_id": "client", "access_token": "token", "auth_version": 2}}
     key = http.token_key("token")
     _common.account_settings_store(key, {"account": {"type": "free"}})
     probes.STATUS_CACHE.update(ts=time.time(), data={"old": True})

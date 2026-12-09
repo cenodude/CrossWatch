@@ -21,7 +21,7 @@ from ._cleanup import cleanup_remote
 from ._auth_base import AuthManifest, AuthProvider, AuthStatus
 from cw_platform.config_base import load_config, save_config
 from cw_platform.provider_instances import ensure_instance_block, ensure_provider_block, normalize_instance_id
-from providers.sync.simkl._common import simkl_api_params, simkl_user_agent
+from providers.sync.simkl._common import simkl_user_agent
 
 try:
     from _logging import log as _real_log
@@ -37,7 +37,6 @@ def log(msg: str, level: str = "INFO", module: str = "AUTH", **_: Any) -> None:
     except Exception:
         pass
 
-SIMKL_PIN = "https://api.simkl.com/oauth/pin"
 PIN_VERIFY_URL = "https://simkl.com/pin"
 OAUTH2_AUTHORIZE = "https://simkl.com/oauth2/authorize"
 OAUTH2_DEVICE = "https://api.simkl.com/oauth2/device"
@@ -46,13 +45,9 @@ OAUTH2_REVOKE = "https://api.simkl.com/oauth2/revoke"
 OAUTH2_ISSUER = "https://simkl.com"
 OAUTH2_SCOPE = "media:read media:write"
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
-# Baked CrossWatch app id used for the PIN flow (public identifier; env-overridable),
-# mirroring how MDBList bakes its device-code client id in code.
-DEFAULT_PIN_CLIENT_ID = "d9b210c448f28757294ce491a834a7591aabdd7b01f678031a07574fe6a4fb47"
-PIN_CLIENT_ID_ENV = "CROSSWATCH_SIMKL_CLIENT_ID"
+RETIRED_PIN_CLIENT_IDS = frozenset({"d9b210c448f28757294ce491a834a7591aabdd7b01f678031a07574fe6a4fb47"})
 DEFAULT_DEVICE_CLIENT_ID = "a984232a78f1a5a690b12afdd94de142d08f7bf87550b84860748a8e86396c2d"
 DEVICE_CLIENT_ID_ENV = "CROSSWATCH_SIMKL_DEVICE_CLIENT_ID"
-V1_SUNSET = "2027-03-31"
 REFRESH_MARGIN_S = 24 * 3600
 USE_REFRESH_MARGIN_S = 48 * 3600
 TOKEN_KEYS = (
@@ -68,14 +63,10 @@ TOKEN_KEYS = (
 )
 UA = http_user_agent(override_env="CW_SIMKL_UA")
 HTTP_TIMEOUT = 15
-__VERSION__ = "3.0.0"
+__VERSION__ = "3.1.0"
 
 _REFRESH_LOCKS: dict[str, threading.Lock] = {}
 _REFRESH_LOCKS_GUARD = threading.Lock()
-
-
-def app_pin_client_id() -> str:
-    return str(os.environ.get(PIN_CLIENT_ID_ENV) or DEFAULT_PIN_CLIENT_ID).strip()
 
 
 def app_device_client_id() -> str:
@@ -83,7 +74,7 @@ def app_device_client_id() -> str:
 
 
 def baked_client_ids() -> set[str]:
-    return {cid for cid in (app_pin_client_id(), app_device_client_id()) if cid}
+    return {cid for cid in (app_device_client_id(), *RETIRED_PIN_CLIENT_IDS) if cid}
 
 
 def auth_version(block: Mapping[str, Any] | None) -> int:
@@ -98,6 +89,10 @@ def auth_version(block: Mapping[str, Any] | None) -> int:
     if declared >= 2 or token.startswith("simkl_at_"):
         return 2
     return 1
+
+
+def retired_login(block: Mapping[str, Any] | None) -> bool:
+    return auth_version(block) == 1
 
 
 def token_expires_at(block: Mapping[str, Any] | None) -> int:
@@ -278,7 +273,7 @@ def refresh_all(margin_s: int = REFRESH_MARGIN_S) -> dict[str, str]:
         blk = _lookup_block(cfg, inst)
         if str(blk.get("auth_error") or "") == "reconnect_required":
             continue
-        if needs_refresh(blk, margin_s):
+        if retired_login(blk) or needs_refresh(blk, margin_s):
             res = PROVIDER.refresh(None, instance_id=inst, margin_s=margin_s)
             out[inst] = str(res.get("status") or "")
     return out
@@ -432,6 +427,7 @@ class SimklAuth(AuthProvider):
             raise RuntimeError(f"SIMKL code exchange failed: {err}")
 
         _store_tokens(target, tok, client_id, "oauth")
+        target.pop("auth_error", None)
         log("SIMKL: tokens stored", level="SUCCESS", module="AUTH", extra={"instance": inst})
         return self.get_status(cfg, inst)
 
@@ -447,8 +443,12 @@ class SimklAuth(AuthProvider):
             cfgd: dict[str, Any] = load_config() or {}
             blk = ensure_instance_block(cfgd, "simkl", inst)
             version = auth_version(blk)
-            if version == 1:
-                return {"ok": True, "status": "legacy", "instance": inst}
+            if retired_login(blk):
+                if blk.get("auth_error") != "reconnect_required":
+                    blk["auth_error"] = "reconnect_required"
+                    save_config(cfgd)
+                    log("SIMKL: old V1 login retired, reconnect required", level="WARN", module="AUTH", extra={"instance": inst})
+                return {"ok": False, "status": "reconnect_required", "instance": inst}
             if version == 0:
                 return {"ok": False, "status": "not_connected", "instance": inst}
             if margin_s and not needs_refresh(blk, margin_s):
@@ -490,110 +490,22 @@ class SimklAuth(AuthProvider):
             log("SIMKL: refresh ok", level="SUCCESS", module="AUTH", extra={"instance": inst})
             return {"ok": True, "status": "ok", "expires_at": token_expires_at(blk), "instance": inst}
 
-    # PIN flow (https://api.simkl.org/api-reference/pin)
     def pin_start(self, cfg: MutableMapping[str, Any], *, instance_id: str | None = None) -> dict[str, Any]:
-        if app_device_client_id():
-            return self._device_start(cfg, instance_id=instance_id)
-        inst = normalize_instance_id(instance_id)
-        cfgd: dict[str, Any] = cfg if isinstance(cfg, dict) else dict(cfg)
-        blk = ensure_instance_block(cfgd, "simkl", inst)
-        cid = app_pin_client_id()
-        if not cid:
-            return {"ok": False, "error": "missing_client_id"}
-
-        try:
-            r = paced_request(requests.get, "GET",
-                SIMKL_PIN,
-                params=simkl_api_params(cid),
-                headers={"Accept": "application/json", "User-Agent": simkl_user_agent()},
-                timeout=HTTP_TIMEOUT,
-            )
-        except requests.RequestException as e:
-            return {"ok": False, "error": "network_error", "detail": str(e)}
-        if r.status_code >= 400:
-            return {"ok": False, "error": "http_error", "status": int(r.status_code), "body": (r.text or "")[:400]}
-        try:
-            data: dict[str, Any] = r.json() or {}
-        except ValueError:
-            return {"ok": False, "error": "invalid_json", "body": (r.text or "")[:400]}
-        if str(data.get("result") or "").upper() != "OK":
-            return {"ok": False, "error": "pin_request_failed", "body": str(data)[:200]}
-
-        user_code = str(data.get("user_code") or "").strip()
-        if not user_code:
-            return {"ok": False, "error": "invalid_response"}
-        verification_url = str(data.get("verification_url") or data.get("verification_uri") or PIN_VERIFY_URL).strip() or PIN_VERIFY_URL
-        interval = int(data.get("interval") or 5)
-        expires_in = int(data.get("expires_in") or 900)
-
-        blk["_pending_pin"] = {
-            "user_code": user_code,
-            "verification_url": verification_url,
-            "interval": interval,
-            "expires_at": int(time.time()) + expires_in,
-            "created_at": int(time.time()),
-        }
-        save_config(cfgd)
-        log("SIMKL: PIN issued", level="INFO", module="AUTH", extra={"instance": inst})
-        return {
-            "ok": True,
-            "user_code": user_code,
-            "verification_url": verification_url,
-            "interval": interval,
-            "expires_in": expires_in,
-        }
+        return self._device_start(cfg, instance_id=instance_id)
 
     def pin_poll(self, cfg: MutableMapping[str, Any], *, instance_id: str | None = None) -> dict[str, Any]:
         inst = normalize_instance_id(instance_id)
         cfgd: dict[str, Any] = cfg if isinstance(cfg, dict) else dict(cfg)
         blk = ensure_instance_block(cfgd, "simkl", inst)
-        cid = app_pin_client_id()
         pend_raw = blk.get("_pending_pin")
         pend: dict[str, Any] = dict(pend_raw) if isinstance(pend_raw, Mapping) else {}
         if str(pend.get("device_code") or "").strip():
             return self._device_poll(cfgd, blk, pend, inst)
-        user_code = str((pend or {}).get("user_code") or "").strip()
-        if not user_code:
+        if not pend:
             return {"ok": False, "status": "no_pin"}
-        if int((pend or {}).get("expires_at") or 0) and time.time() >= int((pend or {}).get("expires_at") or 0):
-            blk.pop("_pending_pin", None)
-            save_config(cfgd)
-            return {"ok": False, "status": "expired"}
-
-        try:
-            r = paced_request(requests.get, "GET",
-                f"{SIMKL_PIN}/{user_code}",
-                params=simkl_api_params(cid),
-                headers={"Accept": "application/json", "User-Agent": simkl_user_agent()},
-                timeout=HTTP_TIMEOUT,
-            )
-        except requests.RequestException as e:
-            return {"ok": False, "status": "network_error", "error": str(e)}
-        if r.status_code >= 400:
-            return {"ok": False, "status": f"http:{r.status_code}"}
-        try:
-            data: dict[str, Any] = r.json() or {}
-        except ValueError:
-            return {"ok": False, "status": "bad_json"}
-
-        if str(data.get("result") or "").upper() != "OK":
-            return {"ok": True, "status": "pending"}
-        token = str(data.get("access_token") or "").strip()
-        if not token:
-            return {"ok": True, "status": "pending"}
-
-        blk["access_token"] = token
-        blk["client_id"] = cid
-        blk["api_key"] = cid
-        blk["auth_method"] = "pin"
-        blk["auth_version"] = 1
-        blk["auth_completed_at"] = str(time.time_ns())
-        for k in ("refresh_token", "token_expires_at", "auth_error"):
-            blk.pop(k, None)
         blk.pop("_pending_pin", None)
         save_config(cfgd)
-        log("SIMKL: PIN token stored", level="SUCCESS", module="AUTH", extra={"instance": inst})
-        return {"ok": True, "status": "authorized", "auth_method": "pin"}
+        return {"ok": False, "status": "expired"}
 
     def _device_start(self, cfg: MutableMapping[str, Any], *, instance_id: str | None = None) -> dict[str, Any]:
         inst = normalize_instance_id(instance_id)

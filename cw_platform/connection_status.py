@@ -21,6 +21,7 @@ from cw_platform.provider_instances import provider_key
 _GUARD = threading.Lock()
 _LOCKS: dict[str, Any] = {}
 _BOOT_ID = secrets.token_hex(16)
+_REVISION = [0]
 _FIELDS = (
     "account_token", "access_token", "token", "api_key", "api_token", "key", "auth_key", "authKey",
     "client_id", "session_id", "server", "server_url", "base_url", "url", "root_dir",
@@ -89,18 +90,28 @@ def _write(path: Path, data: Mapping[str, Any]) -> None:
 
 def read(provider: str, cfg: Mapping[str, Any]) -> dict[str, Any]:
     with lock_for(provider, cfg):
-        data = _read(_root() / f"{identity(provider, cfg)}.json")
-        invalidated = _read(_root() / f"{_name(provider)}.invalidated.json").get("ts", 0)
-        if float(data.get("checked_at") or 0) < float(invalidated):
-            return {}
-        return data
+        return peek(provider, cfg)
+
+
+def peek(provider: str, cfg: Mapping[str, Any]) -> dict[str, Any]:
+    data = _read(_root() / f"{identity(provider, cfg)}.json")
+    invalidated = _read(_root() / f"{_name(provider)}.invalidated.json").get("ts", 0)
+    if float(data.get("checked_at") or 0) < float(invalidated):
+        return {}
+    return data
 
 
 def update(provider: str, cfg: Mapping[str, Any], **fields: Any) -> None:
     with lock_for(provider, cfg):
         path = _root() / f"{identity(provider, cfg)}.json"
         data = _read(path)
+        was_failed = data.get("connected") is False
         data.update(fields)
+        if fields.get("connected") is False:
+            if not was_failed or not data.get("failed_since"):
+                data["failed_since"] = time.time()
+        elif "connected" in fields:
+            data.pop("failed_since", None)
         if "checked_at" in fields:
             data["boot_id"] = _BOOT_ID
         _write(path, data)
@@ -111,7 +122,13 @@ def checked_this_boot(data: Mapping[str, Any]) -> bool:
     return data.get("boot_id") == _BOOT_ID
 
 
+def revision() -> int:
+    return _REVISION[0]
+
+
 def bust_status() -> None:
+    with _GUARD:
+        _REVISION[0] += 1
     probes = sys.modules.get("api.probesAPI")
     if probes is not None:
         probes.STATUS_CACHE["ts"] = 0.0

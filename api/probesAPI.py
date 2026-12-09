@@ -934,6 +934,8 @@ def _simkl_local_verdict(s: Mapping[str, Any]) -> tuple[bool, str]:
         return False, "SIMKL: missing client_id"
     if not tok:
         return False, "SIMKL: missing access token"
+    if SIMKL_AUTH is not None and SIMKL_AUTH.retired_login(s):
+        return False, "SIMKL: old login stopped working, reconnect SIMKL"
     if str(s.get("auth_error") or "") == "reconnect_required" or last_outcome(tok) is False:
         return False, "SIMKL: login expired, reconnect SIMKL"
     if SIMKL_AUTH is not None and SIMKL_AUTH.auth_version(s) == 2:
@@ -952,7 +954,8 @@ def _probe_simkl_detail(cfg: dict[str, Any], max_age_sec: int = PROBE_TTL) -> tu
         cached = _SIMKL_SETTINGS_CACHE.get(key)
         startup = not connection_status.checked_this_boot(connection_status.read("simkl", cfg))
         verify = startup or max_age_sec <= 0 or (_SIMKL_VERIFY_AFTER > 0 and (not cached or cached[0] < _SIMKL_VERIFY_AFTER))
-        if not verify or not (s.get("access_token") and (s.get("client_id") or s.get("api_key"))):
+        retired = SIMKL_AUTH is not None and SIMKL_AUTH.retired_login(s)
+        if retired or not verify or not (s.get("access_token") and (s.get("client_id") or s.get("api_key"))):
             return _simkl_local_verdict(s)
         code, _ = _simkl_settings(cfg, max_age_sec=0)
         ok = code == 200
