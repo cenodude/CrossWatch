@@ -23,7 +23,7 @@ try:
 except Exception:
     BASE_LOG = None
 
-from cw_platform.account_match import media_account_allowed
+from cw_platform.account_match import exact_media_account_name, media_account_allowed, media_account_names_match, normalize_media_account_name
 from cw_platform.app_version import app_version
 from cw_platform.config_base import CONFIG
 from cw_platform.provider_instances import get_provider_block, normalize_instance_id
@@ -687,22 +687,40 @@ def _route_rows(cfg: dict[str, Any], group: Any, viewers: list[str]) -> list[dic
     return rows
 
 
+def _whitelist_names(whitelist: Any) -> list[str]:
+    names: list[str] = []
+    for entry in whitelist if isinstance(whitelist, list) else [whitelist]:
+        name = _text(entry, 80)
+        if name and not name.lower().startswith(("id:", "uuid:")):
+            names.append(name)
+    return names
+
+
 def _route_people(cfg: dict[str, Any], group: Any) -> list[dict[str, str]]:
     from cw_platform.access_policy import profile_label_for_id
 
     people: dict[str, str] = {}
+    listed: list[str] = []
     for runner in list(getattr(group, "routes", None) or []):
         route_cfg = build_route_cfg_by_id(cfg, str(getattr(runner, "route_id", "") or ""))
         watch = _watch_block(route_cfg)
         if not isinstance(route_cfg, dict) or not watch.get("route_enabled", True):
             continue
-        if _dict(watch.get("filters")).get("username_whitelist"):
+        whitelist = _dict(watch.get("filters")).get("username_whitelist")
+        if whitelist:
+            listed.extend(_whitelist_names(whitelist))
             continue
         profile_id = _text(watch.get("route_profile_id"), 64)
         name = _text(profile_label_for_id(route_cfg, profile_id), 80) if profile_id else ""
         if profile_id and name:
             people[profile_id] = name
-    return [{"id": pid, "name": name} for pid, name in sorted(people.items(), key=lambda row: (row[1].lower(), row[0]))]
+    rows = [{"id": pid, "name": name, "source": "profile"} for pid, name in people.items()]
+    for name in listed:
+        if any(media_account_names_match(name, row["name"]) for row in rows):
+            continue
+        key = normalize_media_account_name(name) or exact_media_account_name(name)
+        rows.append({"id": f"whitelist:{key}", "name": name, "source": "whitelist"})
+    return sorted(rows, key=lambda row: (row["name"].lower(), row["id"]))
 
 
 def _clear_card(event: ScrobbleEvent, instance_id: str) -> None:
