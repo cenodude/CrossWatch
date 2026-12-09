@@ -382,7 +382,9 @@ test('activity workspace keeps destination results, bulk review and large histor
   assert.ok(requests.some(row => row.activities === 'true'));
   assert.equal(await page.locator('.ev-delivery').count(), 3, await page.locator('#ev-detail').innerText());
   assert.equal(await page.locator('#ev-list .ev-row').count(), 10);
-  assert.match(await page.locator('#ev-list .ev-row').first().innerText(), /CROSSWATCH.*TRAKT.*SIMKL/s);
+  const routeTiles = page.locator('#ev-list .ev-row').first().locator('.ev-troute .ev-tlogo');
+  assert.match((await routeTiles.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')))).join(' | '), /CROSSWATCH.*TRAKT.*SIMKL/s);
+  assert.equal(await page.locator('#ev-list .ev-row').first().locator('.ev-troute [data-role="source"]').count(), 1);
   await page.locator('.ev-delivery summary').filter({hasText: 'SIMKL'}).click();
   assert.match(await page.locator('.ev-delivery[open]').innerText(), /Episode ratings are not supported/);
   await page.locator('#ev-detail .ev-tab[data-tab="raw"]').click();

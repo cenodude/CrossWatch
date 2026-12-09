@@ -103,6 +103,14 @@ function claim(dialog) {
   return () => dialog.cwToolRun === run;
 }
 
+function paint(dialog, tool, html) {
+  const keep = dialog.open && dialog.dataset.tool === tool ? dialog.querySelector(".cw-tool-body")?.scrollTop || 0 : 0;
+  dialog.dataset.tool = tool;
+  dialog.innerHTML = html;
+  const body = dialog.querySelector(".cw-tool-body");
+  if (body && keep) body.scrollTop = keep;
+}
+
 function openDialog(dialog) {
   if (!dialog.open && !window.CW?.MobileUI?.openDialog?.(dialog)) dialog.showModal();
   dialog.querySelector(".cw-tool-titles h2")?.focus({ preventScroll: true });
@@ -159,12 +167,12 @@ export function openTrackerChanges({ instance, onChanged, toast }) {
     const sub = state.all ? T("tracker.changes.countDays", { changes: T("tracker.count.change", { count: state.all }) }) : T("tracker.changes.subtitle");
     const chips = KINDS.map(([id, glyph, label]) => chip(`data-tool-kind="${id}"`, state.kind === id, glyph || "apps", TH(label))).join("");
     const focused = document.activeElement?.matches?.("[data-tool-q]");
-    dialog.innerHTML = `<div class="cw-tool">${head("manage_history", TH("tracker.secondary.changes"), esc(sub))}<div class="cw-tool-body">
+    paint(dialog, "changes", `<div class="cw-tool">${head("manage_history", TH("tracker.secondary.changes"), esc(sub))}<div class="cw-tool-body">
       <label class="cw-tool-search">${icon("search")}<input type="search" data-tool-q value="${esc(state.q)}" placeholder="${TH("tracker.changes.searchPlaceholder")}" aria-label="${TH("tracker.changes.search")}" autocomplete="off"></label>
       <div class="cw-tool-chips" role="group" aria-label="${TH("tracker.changes.kind")}">${chips}</div>
       ${note("info", TH("tracker.changes.groupHint"))}${count}${errorLine(state.error)}
       <div class="cw-tool-list">${list || empty}${more}</div>
-    </div></div>`;
+    </div></div>`);
     if (focused) {
       const input = dialog.querySelector("[data-tool-q]");
       input?.focus();
@@ -330,7 +338,7 @@ export function openTrackerImport({ instance, onChanged, toast }) {
     const running = imp.job?.state === "running";
     const start = !imp.job && imp.sources.length && fileLink ? `<span class="cw-tool-foot-note">${TH("tracker.import.haveFile")} <a href="${esc(fileLink)}">${TH("tracker.import.importFile")}</a></span>` : "";
     const end = `${running ? `<button type="button" class="cw-btn" data-imp-stop${imp.job.cancel_requested ? " disabled" : ""}>${icon("stop_circle")}<span>${TH("tracker.import.stop")}</span></button>` : ""}<button type="button" class="cw-btn" data-tool-close>${TH(imp.job ? "common.actions.close" : "common.actions.cancel")}</button>${imp.sources.length && !imp.job ? `<button type="submit" class="cw-btn primary"${ready ? "" : " disabled"}>${icon(imp.review ? "fact_check" : "download")}<span>${TH(imp.review ? "tracker.ui.reviewImport" : "tracker.ui.startImport")}</span></button>` : ""}`;
-    dialog.innerHTML = `<form class="cw-tool" novalidate>${head("download", TH("tracker.secondary.import"), TH("tracker.import.subtitle"))}<div class="cw-tool-body">${body}${errorLine(imp.error)}</div>${foot(start, end)}</form>`;
+    paint(dialog, "import", `<form class="cw-tool" novalidate>${head("download", TH("tracker.secondary.import"), TH("tracker.import.subtitle"))}<div class="cw-tool-body">${body}${errorLine(imp.error)}</div>${foot(start, end)}</form>`);
   };
 
   const watch = () => {
@@ -506,13 +514,13 @@ export function openTrackerCleanup({ instance, onChanged, toast, fixMatch }) {
       : blank("search_off", TH("tracker.empty.noRecordsFilter"));
     const list = state.rows.length ? `<ul class="cw-tool-rows is-boxed">${state.rows.map(recordRow).join("")}</ul>` : "";
     const more = state.rows.length < state.total ? `<div class="cw-tool-more"><button type="button" class="cw-btn" data-clean-more${state.loading ? " disabled" : ""}>${icon("expand_more")}<span>${TH(state.loading ? "common.status.loading" : "tracker.overview.showMore")}</span></button></div>` : "";
-    dialog.innerHTML = `<div class="cw-tool">${head("health_and_safety", TH("tracker.health.title"), TH("tracker.health.note"))}<div class="cw-tool-body">
+    paint(dialog, "health", `<div class="cw-tool">${head("health_and_safety", TH("tracker.health.title"), TH("tracker.health.note"))}<div class="cw-tool-body">
       ${top}
       <select class="cw-tool-select" data-clean-feature aria-label="${TH("tracker.filters.cleanList")}">${features}</select>
       <div class="cw-tool-chips" role="group" aria-label="${TH("tracker.health.title")}">${chips}</div>
       ${errorLine(state.error)}
       <div class="cw-tool-list">${list || empty}${more}</div>
-    </div></div>`;
+    </div></div>`);
   };
 
   const loadSummary = async () => {
@@ -522,14 +530,16 @@ export function openTrackerCleanup({ instance, onChanged, toast, fixMatch }) {
     state.tmdbKey = data.tmdb_key !== false;
   };
 
-  const load = async (append = false) => {
+  const load = async (append = false, keep = false) => {
     const seq = ++state.seq;
     state.loading = true;
     state.error = "";
-    if (!append) { state.rows = []; state.total = 0; }
+    const shown = state.rows.length;
+    if (!append && !keep) { state.rows = []; state.total = 0; }
     render();
     try {
-      const params = new URLSearchParams({ feature: state.feature, provider_instance: instance, health: state.health, sort: "title", offset: String(append ? state.rows.length : 0), limit: "40" });
+      const limit = keep && !append ? Math.min(200, Math.max(40, shown)) : 40;
+      const params = new URLSearchParams({ feature: state.feature, provider_instance: instance, health: state.health, sort: "title", offset: String(append ? state.rows.length : 0), limit: String(limit) });
       const data = await request(`/api/tracker/items?${params}`);
       if (seq !== state.seq) return;
       const rows = Array.isArray(data.items) ? data.items : [];
@@ -544,7 +554,7 @@ export function openTrackerCleanup({ instance, onChanged, toast, fixMatch }) {
 
   const reload = async () => {
     try { await loadSummary(); } catch {}
-    await load(false);
+    await load(false, true);
   };
 
   const watch = () => {
@@ -656,10 +666,10 @@ export function openTrackerDuplicates({ instance, onChanged, toast }) {
     </section>`).join("");
     const empty = blank(state.loading ? "hourglass_empty" : "task_alt", TH(state.loading ? "common.status.loading" : "tracker.tools.noDuplicates"));
     const more = state.rows.length < state.total ? `<div class="cw-tool-more"><button type="button" class="cw-btn" data-dupe-more${state.loading ? " disabled" : ""}>${icon("expand_more")}<span>${TH(state.loading ? "common.status.loading" : "tracker.overview.showMore")}</span></button></div>` : "";
-    dialog.innerHTML = `<div class="cw-tool">${head("content_copy", TH("tracker.tools.duplicates"), TH("tracker.filters.duplicatesHint"))}<div class="cw-tool-body">
+    paint(dialog, "duplicates", `<div class="cw-tool">${head("content_copy", TH("tracker.tools.duplicates"), TH("tracker.filters.duplicatesHint"))}<div class="cw-tool-body">
       ${errorLine(state.error)}
       <div class="cw-tool-list">${list || (state.rows.length < state.total ? "" : empty)}${more}</div>
-    </div></div>`;
+    </div></div>`);
   };
 
   const load = async (append = false) => {
@@ -742,12 +752,12 @@ export function openTrackerAutomation({ instance, onChanged }) {
       ? `<button type="button" class="cw-btn" data-auto-stop${state.busy ? " disabled" : ""}>${icon("stop_circle")}<span>${TH("tracker.automation.stop")}</span></button>`
       : `<button type="button" class="cw-btn primary" data-auto-start${state.busy || loading ? " disabled" : ""}>${icon("autorenew")}<span>${TH(job.state === "complete" || job.state === "cancelled" ? "tracker.automation.again" : "tracker.automation.start")}</span></button>`;
     const glyph = running ? "autorenew" : job.state === "complete" ? "task_alt" : job.state === "cancelled" ? "block" : "info";
-    dialog.innerHTML = `<div class="cw-tool">${head("autorenew", TH("tracker.automation.title"), TH("tracker.automation.update"))}<div class="cw-tool-body">
+    paint(dialog, "automation", `<div class="cw-tool">${head("autorenew", TH("tracker.automation.title"), TH("tracker.automation.update"))}<div class="cw-tool-body">
       ${note("format_list_bulleted", TH(running ? "tracker.automation.closeHint" : "tracker.automation.explain"))}
       ${status(glyph, esc(heading), esc(loading ? T("common.status.loading") : message), bar)}
       ${job.state === "complete" ? note("undo", TH("tracker.automation.saved")) : ""}
       ${errorLine(state.error)}
-    </div>${foot("", `<button type="button" class="cw-btn" data-tool-close>${TH("common.actions.close")}</button>${action}`)}</div>`;
+    </div>${foot("", `<button type="button" class="cw-btn" data-tool-close>${TH("common.actions.close")}</button>${action}`)}</div>`);
   };
 
   const load = async () => {
@@ -816,12 +826,12 @@ export function openTrackerFields({ instance, fields, toast, onSaved }) {
       </div>
       <button type="button" class="cw-tool-close" data-def-remove="${index}" title="${TH("tracker.fields.remove")}" aria-label="${TH("tracker.fields.remove")}">${icon("delete")}</button>
     </div>`).join("");
-    dialog.innerHTML = `<form class="cw-tool" novalidate>${head("tune", TH("tracker.fields.yourFields"), TH("tracker.fields.subtitle"))}<div class="cw-tool-body">
+    paint(dialog, "fields", `<form class="cw-tool" novalidate>${head("tune", TH("tracker.fields.yourFields"), TH("tracker.fields.subtitle"))}<div class="cw-tool-body">
       ${rows || blank("tune", TH("tracker.fields.none"))}
       ${state.defs.length < 20 ? `<div class="cw-tool-more is-start"><button type="button" class="cw-btn" data-def-add>${icon("add")}<span>${TH("tracker.fields.add")}</span></button></div>` : ""}
       ${note("warning", TH("tracker.fields.warning"))}
       ${errorLine(state.error)}
-    </div>${foot("", `<button type="button" class="cw-btn" data-tool-close>${TH("common.actions.cancel")}</button><button type="submit" class="cw-btn primary"${state.busy ? " disabled" : ""}>${icon("save")}<span>${TH("tracker.fields.save")}</span></button>`)}</form>`;
+    </div>${foot("", `<button type="button" class="cw-btn" data-tool-close>${TH("common.actions.cancel")}</button><button type="submit" class="cw-btn primary"${state.busy ? " disabled" : ""}>${icon("save")}<span>${TH("tracker.fields.save")}</span></button>`)}</form>`);
   };
 
   const save = async () => {

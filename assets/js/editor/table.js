@@ -147,6 +147,19 @@
     return source;
   }
 
+  const HUB_TABS = {history: "history/synced", watchlist: "watchlist", ratings: "ratings", progress: "playback", collection: "collection"};
+
+  function hubLink(row, state) {
+    const tab = HUB_TABS[state.kind];
+    const raw = row.raw || {};
+    const title = String(raw.series_title || raw.show_title || row.title || "").trim();
+    if (!tab || !title) return "";
+    const kind = String(raw.type || row.type || "").toLowerCase();
+    const shows = state.kind === "history" && (kind === "episode" || kind === "season") ? "&type=show" : "";
+    const tracker = state.snapshot === "CROSSWATCH" && state.instance ? `&tracker=${encodeURIComponent(state.instance)}` : "";
+    return `/hub#${tab}?q=${encodeURIComponent(title)}${shows}${tracker}`;
+  }
+
   function createRowElement(row, ctx = {}) {
     const state = ctx.state || {};
     const anilistMode = !!ctx.anilistMode;
@@ -379,6 +392,18 @@
       originBtn.setAttribute("aria-label", originBtn.title);
       originBtn.onclick = () => call(ctx, "openItemOrigin", row, originBtn);
       titleRow.appendChild(originBtn);
+    }
+    const hubHref = blockMode ? hubLink(row, state) : "";
+    if (hubHref) {
+      const hubBtn = document.createElement("a");
+      hubBtn.className = "cw-title-search-btn cw-btn-hub";
+      hubBtn.href = hubHref;
+      hubBtn.target = "_blank";
+      hubBtn.rel = "noopener";
+      hubBtn.innerHTML = '<span class="material-symbol" aria-hidden="true">bar_chart</span>';
+      hubBtn.title = T("editor.table.openInHub");
+      hubBtn.setAttribute("aria-label", hubBtn.title);
+      titleRow.appendChild(hubBtn);
     }
     const cloudLabel = cloudHistoryLabel([row], state.kind);
     if (cloudLabel) titleCell.appendChild(cloudLabel);
