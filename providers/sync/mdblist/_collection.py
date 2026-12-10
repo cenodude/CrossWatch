@@ -803,7 +803,7 @@ def _write(adapter: Any, op: str, items: Iterable[Mapping[str, Any]]) -> dict[st
                     time.sleep(max(0.0, delay_ms / 1000.0))
                     break
 
-                if r.status_code in (429, 503):
+                if r.status_code == 503:
                     _warn(
                         "rate_limit",
                         op=op,

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import threading
 import time
@@ -12,6 +13,7 @@ from typing import Any
 
 import requests
 
+from cw_platform import manual_mode
 from cw_platform.app_version import user_agent as http_user_agent
 from cw_platform.config_base import load_config, save_config
 from cw_platform.provider_instances import ensure_instance_block, get_provider_block, normalize_instance_id
@@ -27,6 +29,10 @@ REFRESH_SKEW_SEC = 300
 UA = http_user_agent("MDBListAuth", override_env="CW_MDBLIST_UA")
 _QUOTA_LOCK = threading.Lock()
 _QUOTA_SEEN: dict[str, dict[str, Any]] = {}
+_DAILY_BLOCKS: dict[str, float] = {}
+WINDOW_WAIT_MAX_S = 300.0
+WINDOW_WAIT_DEFAULT_S = 60.0
+WINDOW_WAIT_MANUAL_S = 15.0
 
 
 def _quota_key(block: Mapping[str, Any]) -> str:
@@ -60,6 +66,73 @@ def record_quota(block: Mapping[str, Any], headers: Mapping[str, Any], *, starte
     from cw_platform.connection_status import bust_status
 
     bust_status()
+
+
+def _limit_log(level: str, msg: str, **fields: Any) -> None:
+    from providers.sync._log import log as cw_log
+
+    cw_log("MDBLIST", "rate_limit", level, msg, **fields)
+
+
+def _header_float(response: Any, name: str) -> float | None:
+    headers = getattr(response, "headers", None) or {}
+    value = next((v for k, v in headers.items() if str(k).lower() == name), None)
+    try:
+        number = float(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return number if number >= 0 else None
+
+
+def daily_limit_hit(response: Any) -> bool:
+    if int(getattr(response, "status_code", 0) or 0) != 429:
+        return False
+    try:
+        data = response.json()
+    except Exception:
+        data = None
+    text = (str(data.get("error") or "") if isinstance(data, Mapping) else str(getattr(response, "text", "") or "")).lower()
+    if "daily" in text:
+        return True
+    return "rate limit" not in text and _header_float(response, "x-ratelimit-reset") is not None
+
+
+def _next_utc_midnight(now: float) -> float:
+    return (now // 86400 + 1) * 86400 + 5
+
+
+def _block_daily(key: str, response: Any) -> float:
+    now = time.time()
+    reset = _header_float(response, "x-ratelimit-reset")
+    wait = _header_float(response, "retry-after")
+    until = reset if reset and reset > now else now + wait if wait else _next_utc_midnight(now)
+    if key:
+        with _QUOTA_LOCK:
+            _DAILY_BLOCKS[key] = max(until, _DAILY_BLOCKS.get(key, 0.0))
+    return until
+
+
+def daily_blocked_until(key: str) -> float:
+    if not key:
+        return 0.0
+    with _QUOTA_LOCK:
+        until = _DAILY_BLOCKS.get(key, 0.0)
+        if until and until <= time.time():
+            _DAILY_BLOCKS.pop(key, None)
+            return 0.0
+        return until
+
+
+def _daily_limited_response(url: str, until: float) -> requests.Response:
+    response = requests.Response()
+    response.status_code = 429
+    response.url = url
+    response.encoding = "utf-8"
+    response.headers["Retry-After"] = str(max(1, int(until - time.time())))
+    response.headers["X-RateLimit-Remaining"] = "0"
+    response.headers["X-RateLimit-Reset"] = str(int(until))
+    response._content = json.dumps({"error": "Daily API limit exceeded!"}).encode("utf-8")
+    return response
 
 
 def latest_quota(block: Mapping[str, Any]) -> dict[str, Any]:
@@ -479,18 +552,37 @@ def request_with_auth(
     request_func: Any = None,
     **kwargs: Any,
 ) -> requests.Response:
-    from providers.sync._mod_common import request_with_retries
+    from providers.sync._mod_common import _sleep_cancellable, request_with_retries
 
     call = request_func or request_with_retries
+    retry_kwargs: dict[str, Any] = {"retry_on": (500, 502, 503, 504)} if call is request_with_retries else {}
+    attempts = max(1, int(max_retries))
 
     def send(req_kwargs: dict[str, Any]) -> requests.Response:
-        started_at = time.monotonic()
-        response = call(session, method, url, timeout=timeout, max_retries=max_retries, **req_kwargs)
         block = {
             "api_key": (req_kwargs.get("params") or {}).get("apikey"),
             "access_token": str((req_kwargs.get("headers") or {}).get("Authorization") or "").removeprefix("Bearer "),
         }
-        record_quota(block, getattr(response, "headers", None) or {}, started_at=started_at)
+        key = _quota_key(block)
+        for attempt in range(attempts):
+            until = daily_blocked_until(key)
+            if until:
+                return _daily_limited_response(url, until)
+            started_at = time.monotonic()
+            response = call(session, method, url, timeout=timeout, max_retries=max_retries, **retry_kwargs, **req_kwargs)
+            record_quota(block, getattr(response, "headers", None) or {}, started_at=started_at)
+            if getattr(response, "status_code", None) != 429:
+                return response
+            if daily_limit_hit(response):
+                until = _block_daily(key, response)
+                _limit_log("error", "daily_limit_exceeded", method=method, url=url.split("?", 1)[0], resets_at=int(until))
+                return response
+            wait = min(_header_float(response, "retry-after") or WINDOW_WAIT_DEFAULT_S, WINDOW_WAIT_MAX_S)
+            if attempt >= attempts - 1 or (manual_mode.current() is not None and wait > WINDOW_WAIT_MANUAL_S):
+                _limit_log("warn", "window_limit_exceeded", method=method, url=url.split("?", 1)[0], retry_after_s=wait, retried=attempt)
+                return response
+            _limit_log("warn", "window_limit_wait", method=method, url=url.split("?", 1)[0], wait_s=wait, attempt=attempt + 1)
+            _sleep_cancellable(wait)
         return response
 
     req_kwargs = merge_auth_kwargs(cfg, instance_id=instance_id, kwargs=kwargs)

@@ -588,6 +588,20 @@ def _clear_kept_plays(cfg, provider, instance, feature, removed):
     if not _supports_viewings(provider, ops):
         return
     view = config_with_history_rewatches(build_provider_config_view(cfg, provider, instance), True)
+    clear = getattr(ops, "clear_titles", None)
+    if callable(clear):
+        try:
+            with manual_mode.manual(provider, instance, feature), _capture_mode_env(pid=provider, instance=instance, feat=feature):
+                forget_live_reads(provider, instance, feature)
+                cleared = clear(view, [dict(item) for _, item in removed], feature=feature)
+        except Exception:
+            LOG.warning("Editor removal could not clear titles on %s/%s", provider, instance, exc_info=True)
+            cleared = None
+        if isinstance(cleared, Mapping):
+            left = {index for index in cleared.get("unhandled") or [] if isinstance(index, int)}
+            removed = [pair for index, pair in enumerate(removed) if index in left]
+            if not removed:
+                return
     wanted = set().union(*(_tokens(key, item) for key, item in removed))
 
     def tokens(key, row):

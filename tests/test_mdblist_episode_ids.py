@@ -5,11 +5,12 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from cw_platform.history_events import history_sync_key
-from providers.sync.mdblist import _common, _history as history
+from providers.sync.mdblist import _common, _history as history, _ratings as ratings
 
 
 WATCHED = "2025-01-01T12:00:00Z"
@@ -46,7 +47,7 @@ def echo(ids, season=2, number=6, added=True):
 
 
 def adapter(*, rewatches):
-    cfg = {"mdblist": {"auth_method": "api_key", "api_key": "k", "history_write_delay_ms": 0}}
+    cfg: dict[str, Any] = {"mdblist": {"auth_method": "api_key", "api_key": "k", "history_write_delay_ms": 0}}
     if rewatches:
         cfg["_cw_history_rewatches"] = True
     return SimpleNamespace(
@@ -190,3 +191,42 @@ def test_error_rows_are_unresolved(remote):
     assert applied == 0
     assert [entry["hint"] for entry in unresolved] == ["mdblist_error"]
     assert unresolved[0]["item"]["episode"] == 32
+
+
+def rated(ids, show_ids=None):
+    item = episode(ids, show_ids, season=2, number=6)
+    item.pop("watched_at")
+    item["rating"] = 8
+    return item
+
+
+def nested_episode(body):
+    return body["shows_nested"][0]["seasons"][0]["episodes"][0]
+
+
+def test_nested_rating_episode_carries_own_ids():
+    body, _accepted = ratings._bucketize([rated(KAI_S2E6)])
+
+    assert body["shows_nested"][0]["ids"] == KAI_SHOW
+    assert nested_episode(body) == {"number": 6, "ids": KAI_S2E6, "rating": 8.0}
+
+
+def test_unrate_nested_episode_carries_own_ids():
+    body, _accepted = ratings._bucketize([rated(KAI_S2E6)], unrate=True)
+
+    assert nested_episode(body) == {"number": 6, "ids": KAI_S2E6}
+
+
+@pytest.mark.parametrize(
+    ("ids", "show_ids"),
+    [
+        (KAI_SHOW, None),
+        ({"tvdb": 1280931}, {"tmdb": 61709}),
+        ({"imdb": "tt1544685"}, None),
+    ],
+    ids=["show_ids_copied", "show_tvdb_unknown", "imdb_only"],
+)
+def test_nested_rating_episode_without_usable_own_ids_stays_numbers_only(ids, show_ids):
+    body, _accepted = ratings._bucketize([rated(ids, show_ids)])
+
+    assert nested_episode(body) == {"number": 6, "rating": 8.0}

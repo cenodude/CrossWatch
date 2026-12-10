@@ -9,6 +9,8 @@ from typing import Any
 
 import pytest
 
+NO_REQUEST: Any = None
+
 
 class _Resp:
     def __init__(self, status_code: int = 200, payload: Any = None) -> None:
@@ -21,7 +23,7 @@ class _Resp:
         return self._payload
 
 
-def _event(**kw: Any) -> SimpleNamespace:
+def _event(**kw: Any) -> Any:
     base = {
         "action": "start", "media_type": "movie", "ids": {"tmdb": "550", "imdb": "tt0137523"}, "title": "Fight Club",
         "year": 1999, "season": None, "number": None, "progress": 10.0, "account": "viewer", "server_uuid": "srv-1",
@@ -57,7 +59,7 @@ def test_bingebase_reports_and_logs_delivery_outcome(monkeypatch, status, ok):
     sink = sink_mod.BingeBaseSink(cfg_provider=lambda: {"bingebase": {"webhook_url": "https://bingebase.test/hook"}})
     monkeypatch.setattr(sink.session, "post", lambda url, **kw: _Resp(status))
 
-    result = sink.send(_event())
+    result = sink.send(_event()) or {}
 
     assert result["ok"] is ok
     assert len(recorded) == 1
@@ -188,7 +190,7 @@ def test_export_requires_a_provider():
     from services import export
 
     with pytest.raises(HTTPException) as exc:
-        export._export_file("", "all", "watchlist", "letterboxd", "movie", True, True, "", "", None)
+        export._export_file("", "all", "watchlist", "letterboxd", "movie", True, True, "", "", NO_REQUEST)
 
     assert exc.value.status_code == 400
 
@@ -203,7 +205,7 @@ def test_trakt_queued_delivery_keeps_the_selected_account(monkeypatch):
     target = trakt_sink.TraktSink(instance_id="T2")
     monkeypatch.setattr(target, "_enqueue", jobs.append)
     cfg = {"trakt": {"client_id": "cid", "access_token": "default-token", "instances": {"T2": {"access_token": "t2-token"}}}}
-    ev = ScrobbleEvent(action="start", media_type="movie", ids={"tmdb": 550}, title="Fight Club", year=1999, season=None,
+    ev = ScrobbleEvent(action="start", media_type="movie", ids={"tmdb": "550"}, title="Fight Club", year=1999, season=None,
                        number=None, progress=10, account="viewer", server_uuid="srv", session_key="sess-t2", raw={})
 
     target.send(ev, cfg)
@@ -219,7 +221,7 @@ def test_mdblist_scrobble_to_a_missing_account_is_not_sent():
 
     cfg = {"mdblist": {"api_key": "default-key", "instances": {"M2": {"api_key": "m2-key"}}}}
 
-    result = MDBListSink(instance_id="M3").send(_event(), cfg)
+    result = MDBListSink(instance_id="M3").send(_event(), cfg) or {}
 
     assert result["reason"] == "not_configured"
 
@@ -227,7 +229,7 @@ def test_mdblist_scrobble_to_a_missing_account_is_not_sent():
 def test_scrob_sink_prepares_a_supplied_route_config(monkeypatch):
     from providers.scrobble.scrob import sink as scrob_sink
 
-    seen: list[str] = []
+    seen: list[Any] = []
     target = scrob_sink.ScrobSink(instance_id="default")
     original_block = target._block
     monkeypatch.setattr(target, "_block", lambda cfg: seen.append(original_block(cfg).get("server_url")) or original_block(cfg))
@@ -242,7 +244,7 @@ def test_scrob_sink_prepares_a_supplied_route_config(monkeypatch):
     assert seen[0] == "https://target.test"
 
 
-def test_mdblist_stop_below_provider_minimum_stays_a_stop(monkeypatch):
+def test_mdblist_stop_below_threshold_is_held_as_pause(monkeypatch):
     from providers.scrobble.mdblist import sink as mdb_sink
 
     paths: list[str] = []
@@ -254,4 +256,4 @@ def test_mdblist_stop_below_provider_minimum_stays_a_stop(monkeypatch):
     for n, progress in enumerate((40, 85, 96)):
         sink.send(_event(action="stop", progress=progress, session_key=f"s{n}", ids={"tmdb": str(600 + n)}), cfg)
 
-    assert paths == ["/scrobble/stop", "/scrobble/pause", "/scrobble/stop"]
+    assert paths == ["/scrobble/pause", "/scrobble/pause", "/scrobble/stop"]

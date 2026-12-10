@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 import json
+import math
 import time
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,7 @@ except Exception:
 from providers.scrobble._auto_remove_watchlist import remove_across_providers_by_ids as _rm_across
 from providers.scrobble._watched_gate import resolve_stop_action, scrobble_watch_policy
 from providers.scrobble.routes import progress_step
+from providers.sync.mdblist._auth import daily_limit_hit
 try:
     from providers.scrobble.scrobble import ScrobbleSink, ScrobbleEvent, mask_account as _mask_account  # type: ignore
 except ImportError:
@@ -149,6 +151,11 @@ def _watched_at(cfg: dict[str, Any]) -> float:
         return float(src)
     except Exception:
         return 90.0
+
+
+def _min_progress(cfg: dict[str, Any]) -> int:
+    watched_at = max(scrobble_watch_policy("mdblist")["minimum"], _watched_at(cfg))
+    return max(50, min(100, math.ceil(watched_at)))
 
 
 def _regress_tolerance_percent(cfg: dict[str, Any]) -> int:
@@ -551,7 +558,7 @@ class MDBListSink(ScrobbleSink):
             cfg=cfg,
             instance_id=self._instance_id,
             headers=headers,
-            params={"apikey": api_key},
+            params={"apikey": api_key, "min_progress": _min_progress(cfg)},
             json=body,
             timeout=_timeout(cfg),
             max_retries=1,
@@ -583,6 +590,8 @@ class MDBListSink(ScrobbleSink):
                 return {"ok": False, "status": 401, "error": "invalid_api_key"}
 
             if r.status_code == 429:
+                if daily_limit_hit(r):
+                    return {"ok": False, "status": 429, "error": "daily_limit"}
                 ra = r.headers.get("Retry-After")
                 try:
                     wait_s = max(0.5, float(ra)) if ra else 2.0

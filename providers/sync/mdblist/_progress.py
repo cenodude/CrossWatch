@@ -247,7 +247,7 @@ def _movie_body(item: Mapping[str, Any], progress_percent: float) -> tuple[dict[
     return {"movie": {"ids": ids}, "progress": progress_percent, "app_version": _app_version()}, None
 
 
-def _own_episode_ids(ids: Any, show_ids: Any, *, require_show: bool) -> dict[str, int]:
+def own_episode_ids(ids: Any, show_ids: Any, *, require_show: bool) -> dict[str, int]:
     out: dict[str, int] = {}
     for key in ("tmdb", "tvdb"):
         value = _positive_int(ids.get(key)) if isinstance(ids, Mapping) else None
@@ -266,13 +266,13 @@ def _find_target(index: Mapping[str, Any], key: str, item: Mapping[str, Any]) ->
         return key, target
     if str(item.get("type") or "").strip().lower() != "episode":
         return key, None
-    wanted = _own_episode_ids(item.get("ids"), item.get("show_ids"), require_show=False)
+    wanted = own_episode_ids(item.get("ids"), item.get("show_ids"), require_show=False)
     if not wanted:
         return key, None
     for other_key, other in index.items():
         if not isinstance(other, Mapping) or str(other.get("type") or "").strip().lower() != "episode":
             continue
-        have = _own_episode_ids(other.get("ids"), other.get("show_ids"), require_show=False)
+        have = own_episode_ids(other.get("ids"), other.get("show_ids"), require_show=False)
         if any(have.get(k) == v for k, v in wanted.items()):
             return str(other_key), other
     return key, None
@@ -287,7 +287,7 @@ def _episode_body(item: Mapping[str, Any], progress_percent: float) -> tuple[dic
     if season is None or season < 0 or episode is None:
         return None, "mdblist_episode_number_missing"
     episode_obj: dict[str, Any] = {"number": episode}
-    own_ids = _own_episode_ids(item.get("ids"), item.get("show_ids"), require_show=True)
+    own_ids = own_episode_ids(item.get("ids"), item.get("show_ids"), require_show=True)
     if own_ids:
         episode_obj["ids"] = own_ids
     return {
@@ -411,7 +411,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
     failed_keys: set[str] = set()
     written_items: dict[str, dict[str, Any]] = {}
     for key, item, body in pending:
-        response = _request(adapter, "POST", "/scrobble/pause", params={"apikey": adapter.cfg.api_key}, json=body)
+        response = _request(adapter, "POST", "/scrobble/pause", params={"apikey": adapter.cfg.api_key, "min_progress": 100}, json=body)
         status = int(getattr(response, "status_code", 0) or 0)
         if status != 200:
             failed = True

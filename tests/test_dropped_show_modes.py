@@ -344,14 +344,14 @@ def test_mdblist_counts_item_errors_in_a_200_response():
     assert res["errors"] == 1
 
 
-def test_mdblist_dropped_reader_follows_total_without_has_more(monkeypatch, tmp_path):
+def test_mdblist_dropped_reader_follows_cursors(monkeypatch, tmp_path):
     import providers.sync._mod_MDBLIST as mdblist_mod
 
     pages = [
-        {"shows": [{"show": {"ids": {"tmdb": n}}} for n in range(1, 1001)], "pagination": {"total": 1001, "limit": 1000, "offset": 0}},
-        {"shows": [{"show": {"ids": {"tmdb": 1001}}}], "pagination": {"total": 1001, "limit": 1000, "offset": 1000}},
+        {"shows": [{"show": {"ids": {"tmdb": n}}} for n in range(1, 1001)], "pagination": {"has_more": True, "next_cursor": "c2"}},
+        {"shows": [{"show": {"ids": {"tmdb": 1001}}}], "pagination": {"has_more": False, "next_cursor": None}},
     ]
-    offsets: list[int] = []
+    seen: list[Mapping[str, Any]] = []
 
     class _Client:
         BASE = "https://api.mdblist.com"
@@ -360,16 +360,43 @@ def test_mdblist_dropped_reader_follows_total_without_has_more(monkeypatch, tmp_
             return {}
 
         def get(self, _url: str, *, params: Mapping[str, Any]) -> _Resp:
-            offsets.append(int(params["offset"]))
-            return _Resp(pages[len(offsets) - 1])
+            seen.append(dict(params))
+            return _Resp(pages[len(seen) - 1])
 
     monkeypatch.setattr(mdblist_mod, "_dropped_cache_path", lambda: tmp_path / "mdblist_dropped.index.json")
     adapter = SimpleNamespace(client=_Client(), cfg=SimpleNamespace(api_key="k"))
 
     tokens = MDBLISTModule.dropped_show_tokens(cast(MDBLISTModule, adapter))
 
-    assert offsets == [0, 1000]
+    assert [params.get("cursor") for params in seen] == [None, "c2"]
+    assert all("offset" not in params and params["limit"] == 1000 for params in seen)
     assert "tmdb:1001" in tokens
+
+
+def test_mdblist_dropped_reader_leaves_on_hold_shows_out(monkeypatch, tmp_path):
+    import providers.sync._mod_MDBLIST as mdblist_mod
+
+    seen: list[Mapping[str, Any]] = []
+
+    class _Client:
+        BASE = "https://api.mdblist.com"
+
+        def last_activities(self) -> Mapping[str, Any]:
+            return {"dropped_at": "2026-12-11T10:00:00Z"}
+
+        def get(self, _url: str, *, params: Mapping[str, Any]) -> _Resp:
+            seen.append(dict(params))
+            return _Resp({"shows": [{"show": {"ids": {"tmdb": 5}}, "on_hold": False}], "pagination": {"has_more": False}})
+
+    cache = tmp_path / "mdblist_dropped.index.json"
+    cache.write_text(json.dumps({"version": 2, "updated_at": "2026-12-11T10:00:00Z", "tokens": ["tmdb:9"]}), encoding="utf-8")
+    monkeypatch.setattr(mdblist_mod, "_dropped_cache_path", lambda: cache)
+    adapter = SimpleNamespace(client=_Client(), cfg=SimpleNamespace(api_key="k"))
+
+    tokens = MDBLISTModule.dropped_show_tokens(cast(MDBLISTModule, adapter))
+
+    assert [params["status"] for params in seen] == ["dropped"]
+    assert "tmdb:5" in tokens and "tmdb:9" not in tokens
 
 
 def test_simkl_activities_force_bypasses_the_short_memo(monkeypatch):

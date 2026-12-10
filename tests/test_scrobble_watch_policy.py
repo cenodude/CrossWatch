@@ -10,7 +10,7 @@ from providers.scrobble._watched_gate import scrobble_watch_policy
 
 @pytest.mark.parametrize("sink,minimum,recommended,provider_min", [
     ("trakt", 80, 90, 80),
-    ("mdblist", 80, 80, 80),
+    ("mdblist", 50, 90, None),
     ("flicklist", 90, 90, 90),
     ("movieparadise", 90, 90, 90),
     ("bingebase", 50, 90, 50),
@@ -34,11 +34,11 @@ def test_route_threshold_below_tracker_minimum_is_raised_on_save(monkeypatch):
 
     monkeypatch.setattr(api, "_require_source_profile", lambda *a, **k: None)
     monkeypatch.setattr(api, "_require_sink_profile", lambda *a, **k: None)
-    low = api._validate_route({}, {"provider": "plex", "sink": "mdblist", "options": {"scrobble": {"watched_at": 60}}})
+    low = api._validate_route({}, {"provider": "plex", "sink": "mdblist", "options": {"scrobble": {"watched_at": 40}}})
     high = api._validate_route({}, {"provider": "plex", "sink": "mdblist", "options": {"scrobble": {"watched_at": 95}}})
     free = api._validate_route({}, {"provider": "plex", "sink": "anilist", "options": {"scrobble": {"watched_at": 60}}})
 
-    assert low["options"]["scrobble"]["watched_at"] == 80
+    assert low["options"]["scrobble"]["watched_at"] == 50
     assert high["options"]["scrobble"]["watched_at"] == 95
     assert free["options"]["scrobble"]["watched_at"] == 60
 
@@ -46,6 +46,6 @@ def test_route_threshold_below_tracker_minimum_is_raised_on_save(monkeypatch):
 def test_overview_lists_policies_for_route_sinks():
     from api.scrobblerManagementAPI import _watch_policy
 
-    assert _watch_policy("mdblist") == {"minimum": 80, "recommended": 80, "follows": False}
+    assert _watch_policy("mdblist") == {"minimum": 50, "recommended": 90, "follows": True}
     assert _watch_policy("simkl") == {"minimum": 50, "recommended": 90, "follows": True}
     assert _watch_policy("anilist") == {}

@@ -44,6 +44,7 @@ from ._common import (
     update_watermark_if_new,
     START_OF_TIME_ISO,
 )
+from ._progress import own_episode_ids
 
 
 BASE = "https://api.mdblist.com"
@@ -1049,6 +1050,9 @@ def _bucketize(
             seasons_list2.append(sp2)
 
         ep: dict[str, Any] = {"number": e}
+        own_ids = own_episode_ids(item.get("ids"), item.get("show_ids"), require_show=True)
+        if own_ids:
+            ep["ids"] = own_ids
         if not unrate and rating is not None:
             ep["rating"] = rating
             if rated_at:
@@ -1193,7 +1197,7 @@ def _write(
                     time.sleep(max(0.0, delay_ms / 1000.0))
                     break
 
-                if r.status_code in (429, 503):
+                if r.status_code == 503:
                     _warn(
                         "rate_limit",
                         op="remove" if unrate else "add",

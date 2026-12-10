@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib
 import json
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -14,6 +15,10 @@ from providers.sync import _mod_MDBLIST as mdblist
 
 
 WHEN = "2026-09-01T12:00:00Z"
+
+
+def journal_module(client: Any) -> Any:
+    return SimpleNamespace(client=client)
 
 
 def response(data, headers=None, status=200):
@@ -282,7 +287,7 @@ def journal_client(responses):
             raise result
         return result
 
-    client = SimpleNamespace(cfg=SimpleNamespace(api_key="test-key"), BASE="https://api.mdblist.com", get=get)
+    client: Any = SimpleNamespace(cfg=SimpleNamespace(api_key="test-key"), BASE="https://api.mdblist.com", get=get)
     client.journal_page = lambda **kw: mdblist.MDBLISTClient.journal_page(client, **kw)
     return client, calls
 
@@ -293,11 +298,32 @@ def test_journal_headers_and_category_filter_keep_paging():
                  {"X-Next-Cursor": "next", "X-Has-More": "true"}),
         response({"journal": [{"category": "rated", "action_at": WHEN}], "pagination": {"has_more": False}}),
     ])
-    result = mdblist.MDBLISTModule.fetch_journal(SimpleNamespace(client=client), since=WHEN, limit=5000, category="rated")
+    result = mdblist.MDBLISTModule.fetch_journal(journal_module(client), since=WHEN, limit=5000, category="rated")
     assert len(result["rows"]) == 1
     assert result["rows"][0]["category"] == "rated"
-    assert calls == [{"apikey": "test-key", "limit": 1000, "since": WHEN},
-                     {"apikey": "test-key", "limit": 1000, "cursor": "next"}]
+    assert calls == [{"apikey": "test-key", "limit": 1000, "statuses": "partial", "since": WHEN},
+                     {"apikey": "test-key", "limit": 1000, "statuses": "partial", "cursor": "next"}]
+
+
+def test_journal_partial_show_and_season_keep_their_watched_episodes():
+    from providers.sync.mdblist import _history
+
+    show = {"tmdb": 288673}
+    cached = {
+        f"tmdb:288673#s01e0{n}": {"type": "episode", "ids": dict(show), "show_ids": dict(show), "season": 1, "episode": n,
+                                  "watched_at": WHEN}
+        for n in (1, 2, 3)
+    }
+    rows = [
+        {"category": "watched", "item_type": "episode", "status": "removed", "ids": show, "season": 1, "episode": 3, "action_at": WHEN},
+        {"category": "watched", "item_type": "show", "status": "partial", "ids": show, "action_at": WHEN},
+        {"category": "watched", "item_type": "season", "status": "partial", "ids": show, "season": 1, "action_at": WHEN},
+    ]
+
+    merged, stats, _latest = _history._apply_journal_rows(cached, rows)
+
+    assert sorted(merged) == ["tmdb:288673#s01e01", "tmdb:288673#s01e02"]
+    assert stats["removed"] == 1
 
 
 @pytest.mark.parametrize("failure", ["http", "network", "invalid_json", "missing_rows", "missing_cursor", "repeated_cursor"])
@@ -317,14 +343,14 @@ def test_incomplete_journal_never_returns_partial_rows(monkeypatch, failure):
         bad = response({"journal": [], "pagination": {"next_cursor": "next"}})
     client, calls = journal_client([first, bad])
     with pytest.raises(MDBListFetchError):
-        mdblist.MDBLISTModule.fetch_journal(SimpleNamespace(client=client), since=WHEN)
+        mdblist.MDBLISTModule.fetch_journal(journal_module(client), since=WHEN)
     assert len(calls) == 2
 
 
 @pytest.mark.parametrize("status", [200, 409])
 def test_expired_journal_requests_full_sync(status):
     client, _ = journal_client([response({"requires_full_sync": True, "reason": "sync_window_expired"}, status=status)])
-    assert mdblist.MDBLISTModule.fetch_journal(SimpleNamespace(client=client), since=WHEN) == {
+    assert mdblist.MDBLISTModule.fetch_journal(journal_module(client), since=WHEN) == {
         "rows": [], "requires_full_sync": True,
     }
 
@@ -346,7 +372,7 @@ def test_feature_does_not_commit_partial_journal(monkeypatch, tmp_path, feature,
                                    "item_type": "movie", "ids": {"tmdb": 99}, "action_at": newer}],
                       "pagination": {"next_cursor": "next"}})
     client, _ = journal_client([response({"requires_full_sync": True})] if expired else [first, response({}, status=503)])
-    adapter.fetch_journal = lambda **kw: mdblist.MDBLISTModule.fetch_journal(SimpleNamespace(client=client), **kw)
+    adapter.fetch_journal = lambda **kw: mdblist.MDBLISTModule.fetch_journal(journal_module(client), **kw)
     reads = []
 
     def request(*a, **kw):
