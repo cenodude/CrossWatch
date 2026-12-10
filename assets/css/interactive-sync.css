@@ -21,7 +21,7 @@
 .is-page button:disabled { opacity: var(--cw-disabled-opacity, .4); cursor: not-allowed; }
 .is-small { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
 .is-route { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; border: 1px solid var(--is-line); background: var(--is-surface); padding: 18px 22px; border-radius: 13px; }
-.is-route > .material-symbols-rounded { color: var(--is-accent); }
+.is-route > .cw-route-arrow { color: var(--is-muted); }
 .is-route-mode { margin-left: auto; color: var(--is-muted); font-size: 12px; }
 .is-route .cw-sync-pair-route { gap: 8px; }
 .is-route .cw-sync-provider { font-size: 14px; }

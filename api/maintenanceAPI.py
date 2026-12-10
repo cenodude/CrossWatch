@@ -39,7 +39,7 @@ from cw_platform.local_db.sync_reports import (
     report_count as sync_report_count,
 )
 from cw_platform.orchestrator._state_store import StateStore
-from cw_platform.provider_instances import normalize_instance_id
+from cw_platform.provider_instances import instance_display_label, normalize_instance_id
 from cw_platform.tracker_store import FEATURES as TRACKER_FEATURES, TrackerStore, tracker_context
 
 _LOG = logging.getLogger("crosswatch.api.maintenance")
@@ -642,9 +642,8 @@ def maintenance_action_status(action: str) -> dict[str, Any]:
         largest = inv.get("largest") if isinstance(inv.get("largest"), dict) else None
         largest_label = "None"
         if largest:
-            inst = str(largest.get("instance") or "default")
-            suffix = "" if inst == "default" else f" ({inst})"
-            largest_label = f"{largest.get('provider')} {largest.get('feature')}{suffix}"
+            inst = instance_display_label(_load_config_for_state_prune(CONFIG_DIR) or {}, str(largest.get("provider") or ""), largest.get("instance"))
+            largest_label = f"{largest.get('provider')} · {inst} {largest.get('feature')}" if inst else f"{largest.get('provider')} {largest.get('feature')}"
         metrics = [
             _metric("File size", usage["bytes"], "bytes"),
             _metric("Providers", inv.get("providers", 0)),

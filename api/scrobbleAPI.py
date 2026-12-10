@@ -19,7 +19,7 @@ from urllib.parse import parse_qs
 from cw_platform.account_match import media_account_allowed
 from cw_platform.access_policy import managed_profile_id, media_account_allowlist_for_profile, request_user
 from cw_platform.config_base import load_config, save_config
-from cw_platform.provider_instances import build_provider_config_view, instances_for_user_profile, list_instance_ids, normalize_instance_id
+from cw_platform.provider_instances import build_provider_config_view, instances_for_user_profile, list_instance_ids, normalize_instance_id, place_display_label
 from cw_platform.provider_usage import webhook_source_enabled
 from providers.webhooks.config import apply_webhook_settings, media_source_connected, webhook_sinks
 from providers.scrobble.routes import build_route_cfg_by_id, normalize_route_options, normalize_routes
@@ -358,15 +358,15 @@ def _resolve_plexwatcher_target(request: Request) -> tuple[str, dict[str, Any], 
     raise WebhookAuthError("plex", "invalid_webhook_token")
 
 
-def _event_trigger_route_label(route: dict[str, Any]) -> str:
+def _event_trigger_route_label(cfg: Mapping[str, Any], route: dict[str, Any]) -> str:
     prov = str((route or {}).get("provider") or "").strip().lower()
     prov_inst = str((route or {}).get("provider_instance") or "default").strip() or "default"
     sink = str((route or {}).get("sink") or "").strip().lower()
     sink_inst = str((route or {}).get("sink_instance") or "default").strip() or "default"
     prov_name = prov.capitalize() if prov else "Watcher"
     sink_name = sink.upper() if sink else "Sink"
-    prov_part = f"{prov_name} ({prov_inst})" if prov_inst != "default" else prov_name
-    sink_part = f"{sink_name} ({sink_inst})" if sink_inst != "default" else sink_name
+    prov_part = place_display_label(cfg, prov, prov_name, prov_inst)
+    sink_part = place_display_label(cfg, sink, sink_name, sink_inst)
     return f"{prov_part} -> {sink_part}"
 
 
@@ -397,7 +397,7 @@ def api_scrobble_event_routes() -> dict[str, Any]:
                 "sink": sink,
                 "sink_instance": str(raw.get("sink_instance") or "default").strip() or "default",
             }
-            route["label"] = _event_trigger_route_label(route)
+            route["label"] = _event_trigger_route_label(cfg, route)
             watcher_routes.append(route)
 
     webhook_routes: list[dict[str, Any]] = []

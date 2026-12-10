@@ -1214,7 +1214,12 @@
       "sourceSelected": "已選擇來源",
       "targetSelected": "已選擇目標",
       "features": "支援的功能",
-      "onlySource": "此服務只能用作來源"
+      "onlySource": "此服務只能用作來源",
+      "newPair": "新增配對",
+      "newPairHint": "選擇來源和目標。",
+      "chooseSource": "選擇來源",
+      "chooseTarget": "選擇目標",
+      "changeSource": "變更來源"
     },
     "pairs": {
       "edit": "編輯",
@@ -2814,6 +2819,21 @@
     }
   },
   "scheduler": {
+    "lastRunDone": "已完成",
+    "lastRunSkipped": "已略過 · 另一個同步正在執行",
+    "mobile": {
+      "everyDay": "每天",
+      "noTime": "未設定時間",
+      "every": "每 {{interval}}",
+      "dailyAt": "每天 {{time}}",
+      "steps_one": "{{count}} 個步驟",
+      "steps_other": "{{count}} 個步驟",
+      "afterStep": "在{{step}}之後",
+      "moveUp": "上移步驟",
+      "moveDown": "下移步驟",
+      "removeHint": "儲存後將被移除。",
+      "triggerN": "事件觸發器 {{n}}"
+    },
     "help": {
       "stdEnabled": "使用標準計畫：\n開啟標準的計時器排程。\n標準和進階計畫可以同時執行。每次只會執行一個。當兩者同時到期時，標準計畫會略過該次已由進階計畫開始的配對。",
       "stdFrequency": "頻率：\n選擇標準計畫的執行頻率。\n可使用每小時、每 N 小時、每天固定時間或自訂間隔。",

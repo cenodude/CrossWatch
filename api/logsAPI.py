@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from cw_platform.access_policy import request_user, pair_refs, user_can_access_instance, requested_view_as_profile, profile_instances_map, profile_allows_instance
 from cw_platform.config_base import load_config
+from cw_platform.provider_instances import place_display_label
 from services.log_archive import archive, MIN_STORAGE_MB, MAX_STORAGE_MB
 
 router = APIRouter(prefix='/api/logs/archive', tags=['logging'])
@@ -75,7 +76,7 @@ def sessions(request: Request, channel: LogChannel = 'sync', run_id: str = Query
     for index, (key, pair) in enumerate(choices.items(), 1):
         (src, src_inst), (dst, dst_inst) = pair_refs(pair)
         arrow = '↔' if 'two' in str(pair.get('mode') or '') else '→'
-        label = f"{pair.get('name') or f'Pair {index}'} · {src} · {src_inst} {arrow} {dst} · {dst_inst}"
+        label = f"{pair.get('name') or f'Pair {index}'} · {place_display_label(cfg, src, src, src_inst)} {arrow} {place_display_label(cfg, dst, dst, dst_inst)}"
         pairs.append(dict(id=key, label=label, order=index, source=src, source_instance=src_inst, target=dst,
                           target_instance=dst_inst, mode=pair.get('mode') or 'one-way', features=pair.get('features') or {}))
     latest = next((item['run_id'] for item in store.sessions('sync', pair_id=pair_id) if item['run_id'] and allowed(request, item)), '')

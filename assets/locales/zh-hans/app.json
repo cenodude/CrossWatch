@@ -1712,8 +1712,8 @@
       "intro": "选择 {{tab}} 包含哪些账户。同步和编辑器不受影响。",
       "none": "还没有账户在这里有数据。",
       "saved": "已保存。{{tab}} 现在显示所选账户。",
-      "syncMissing": "缺少的标题",
-      "syncMissingHelp": "只统计同步配对能添加到这里的标题"
+      "countMissing": "缺少的标题",
+      "countMissingHelp": "统计所有缺少的标题，包括同步配对无法添加的标题"
     },
     "journal": {
       "summary": "观看记录摘要",
@@ -1758,6 +1758,8 @@
     "review": {
       "mark": "将 {{names}} 上的缺失标记为已审阅",
       "unmark": "重新提示 {{names}} 上的缺失",
+      "markShort": "将缺失标记为已审阅",
+      "unmarkShort": "重新提示缺失",
       "filter": "已审阅为缺失",
       "done_one": "已将 {{count}} 个标题标记为已审阅",
       "done_other": "已将 {{count}} 个标题标记为已审阅",

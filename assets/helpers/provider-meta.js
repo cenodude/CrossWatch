@@ -64,8 +64,19 @@
     const id = String(instance || "default").trim() || "default";
     const keys = key === "tmdb" ? ["tmdb_sync", "tmdb"] : key === "crosswatch" ? ["crosswatch", "cw"] : [key];
     const block = keys.map(name => config[name]).find(value => value && typeof value === "object");
+    if (id.includes("~")) {
+      const [parent, ...rest] = id.split("~");
+      const user = rest.join("~");
+      const owner = parent.toLowerCase() === "default" ? block : block?.instances?.[parent];
+      const name = String(owner?.sync_users?.[user]?.username || "").trim() || user;
+      return parent.toLowerCase() === "default" ? name : `${instanceLabel(provider, parent, config)} · ${name}`;
+    }
     const entry = id.toLowerCase() === "default" ? block : block?.instances?.[id];
     return String(entry?.label || "").trim() || (id.toLowerCase() === "default" ? T("connections.defaultInstance") : id);
+  }
+  function placeLabel(provider, instance, config){
+    const id = String(instance || "default").trim() || "default";
+    return id.toLowerCase() === "default" ? label(provider) : `${label(provider)} · ${instanceLabel(provider, id, config)}`;
   }
   function shortLabel(v){ const info = get(v); return info?.shortLabel || info?.label || keyOf(v) || "?"; }
   function aliases(v){ const info = get(v); return Array.isArray(info?.aliases) && info.aliases.length ? info.aliases.slice() : [keyOf(v)].filter(Boolean); }
@@ -159,7 +170,7 @@
   }
   (window.CW ||= {});
   window.CW.ProviderMeta = {
-    providers, order: Object.freeze(order.filter((key) => !isHidden(key))), get, isHidden, normalizeToken, keyOf, matchKey, label, instanceLabel, shortLabel, aliases, aliasesMap, badgeId, sectionId, authGroupId,
+    providers, order: Object.freeze(order.filter((key) => !isHidden(key))), get, isHidden, normalizeToken, keyOf, matchKey, label, instanceLabel, placeLabel, shortLabel, aliases, aliasesMap, badgeId, sectionId, authGroupId,
     statusLegacy, tone, statusProviders, authProviders, watchlistProviders, scrobblerSinks, syncSurfaceProvider, assetPath, logoPath, logLogoPath, brandInfo, logoHtml,
     logLogoHtml, mdblistAccountDetails, dailyQuotaDetails, movieParadiseQuotaDetails, logo: logoPath, logLogo: logLogoPath,
     labels: Object.fromEntries(order.map((key) => [key, label(key)])),

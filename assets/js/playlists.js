@@ -597,7 +597,7 @@
       return `
         <tr class="${running ? "is-running" : ""}">
           <td>${listRef(src, m.source_endpoint)}</td>
-          <td class="pl-sync-arrow"><span class="material-symbols-rounded" aria-hidden="true">${directionFor(m) === T("playlists.enums.bidirectional") ? "sync_alt" : "east"}</span></td>
+          <td class="pl-sync-arrow"><span class="cw-route-arrow${directionFor(m) === T("playlists.enums.bidirectional") ? " is-two" : ""}" aria-hidden="true"></span></td>
           <td>${targets.length ? `<div class="pl-endpoint-stack">${targets.map((t) => listRef(t)).join("")}</div>` : mappingTargetRefs(m)}</td>
           <td><div class="pl-main-text">${esc(mode[0])}</div><div class="pl-muted">${esc(mode[1])}</div></td>
           <td><div class="pl-result-cell">${result}<div class="pl-muted">${running ? T("playlists.runningNow") : compactTime(res && res.finished_at)}</div></div></td>
@@ -1002,7 +1002,7 @@
         <tr class="${running ? "is-running" : ""}">
           <td>${endpointIdentity({ name: m.name || m.id, id: m.id, provider: (src && src.provider) || "" }, m.id)}</td>
           <td>${endpointRef(src, m.source_endpoint)}</td>
-          <td><span class="pl-pill dir">${esc(directionFor(m))}<span class="material-symbols-rounded" aria-hidden="true">east</span></span></td>
+          <td><span class="pl-pill dir">${esc(directionFor(m))}<span class="cw-route-arrow${directionFor(m) === T("playlists.enums.bidirectional") ? " is-two" : ""}" aria-hidden="true"></span></span></td>
           <td>${mappingTargetRefs(m)}</td>
           <td><span class="pl-pill">${esc(rule ? rule.name : T("playlists.enums.direct"))}</span></td>
           <td>${syncPairIndicator(m.assigned_pair)}</td>
@@ -2788,7 +2788,7 @@
       trigger,
       body: `
         <div class="pl-form pl-wizard">
-          <div class="pl-wizard-pair">${listRef(src, mapping.source_endpoint)}<span class="material-symbols-rounded" aria-hidden="true">east</span>${targets.map((t) => listRef(t)).join("") || mappingTargetRefs(mapping)}</div>
+          <div class="pl-wizard-pair">${listRef(src, mapping.source_endpoint)}<span class="cw-route-arrow" aria-hidden="true"></span>${targets.map((t) => listRef(t)).join("") || mappingTargetRefs(mapping)}</div>
           <div class="pl-wizard-choice" role="radiogroup" aria-label="${TH("playlists.map.syncMode")}">
             ${SYNC_MODES.map(([value, label, hint]) => `<label><input type="radio" id="pl-se-mode-${value}" name="pl-se-mode" value="${value}" ${value === current ? "checked" : ""} ${discovery && value !== "mirror" ? "disabled" : ""}><span><b>${esc(label)}</b><small>${esc(hint)}</small></span></label>`).join("")}
           </div>

@@ -557,9 +557,9 @@ test("every tab has the same small card menu and each choice opens Quick add on 
     return lastCall(page);
   };
   const expected = {
-    history:["View media details", "Log a rewatch", "Rate", "Add to watchlist", "Add to missing accounts", "Where does this come from?", "Fix match", "Mark missing on Plex as reviewed", "Remove watches"],
-    ratings:["View media details", "Rate", "Add watch", "Add to watchlist", "Add to missing accounts", "Fix match", "Mark missing on Plex as reviewed", "Remove rating"],
-    watchlist:["View media details", "Add watch", "Rate", "Add to missing accounts", "Where does this come from?", "Fix match", "Mark missing on Plex as reviewed", "Remove from watchlist"],
+    history:["View media details", "Log a rewatch", "Rate", "Add to watchlist", "Add to missing accounts", "Where does this come from?", "Fix match", "Mark missing as reviewed", "Remove watches"],
+    ratings:["View media details", "Rate", "Add watch", "Add to watchlist", "Add to missing accounts", "Fix match", "Mark missing as reviewed", "Remove rating"],
+    watchlist:["View media details", "Add watch", "Rate", "Add to missing accounts", "Where does this come from?", "Fix match", "Mark missing as reviewed", "Remove from watchlist"],
     collection:["View media details", "Add watch", "Rate", "Add to watchlist", "Add to my shelf", "Add to other accounts", "Where does this come from?", "Fix match", "Remove from collection"],
   };
   for (const [tab, labels] of Object.entries(expected)) {
@@ -572,6 +572,11 @@ test("every tab has the same small card menu and each choice opens Quick add on 
     assert.equal(count("/api/profile/title"), before);
   }
   await page.locator('[data-profile-tab="history"]').click();
+  await open("history", 1);
+  const reviewed = menu.getByRole("menuitem", {name:"Mark missing on Plex as reviewed", exact:true});
+  assert.equal(await reviewed.locator(".cw-card-action-logos img").count(), 1);
+  assert.equal(await reviewed.locator(".cw-card-action-logos img").getAttribute("title"), "Plex");
+  await page.keyboard.press("Escape");
   const movie = {item:"You Can See Everything", mode:"manage"};
   assert.deepEqual(await choose("history", 1, "Log a rewatch"), {quick:"history", action:"history", ...movie, direct:true, itemAccounts:[ref("TRAKT"), ref("SIMKL")]});
   assert.deepEqual(await choose("history", 1, "Rate"), {quick:"rating", action:"rating", ...movie, mode:"rate", itemAccounts:[ref("TRAKT"), ref("SIMKL")]});

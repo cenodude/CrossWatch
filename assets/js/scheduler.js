@@ -42,8 +42,8 @@
 #sec-scheduling .cw-subpanel[data-sub="basic"] .field:first-child{grid-column:1 / -1}
 #sec-scheduling .cw-subpanel[data-sub="basic"] .field>.muted{margin:0!important;font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--sch-fg-soft)}
 #sec-scheduling .cw-subpanel[data-sub="basic"] .field>.muted .th-help{display:inline-flex;align-items:center;gap:8px;line-height:1.15;vertical-align:middle}
-#sec-scheduling .cw-subpanel[data-sub="basic"] .sch-help{position:relative;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;min-width:30px;padding:0;border-radius:999px;border:1px solid var(--sch-border);background:var(--sch-card-bg);color:var(--sch-fg-soft);cursor:help;box-shadow:none;vertical-align:middle}
-#sec-scheduling .cw-subpanel[data-sub="basic"] .sch-help::before{content:"help";font-family:"Material Symbols Rounded","Material Symbols Outlined","Segoe UI Symbol",sans-serif;font-size:22px;line-height:1}
+#sec-scheduling .cw-subpanel[data-sub="basic"] .sch-help{position:relative;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;min-width:24px;padding:0;border-radius:999px;border:0;background:transparent;color:var(--sch-fg-soft);cursor:help;box-shadow:none;vertical-align:middle}
+#sec-scheduling .cw-subpanel[data-sub="basic"] .sch-help::before{content:"help";font-family:"Material Symbols Rounded","Material Symbols Outlined","Segoe UI Symbol",sans-serif;font-size:20px;line-height:1}
 #sec-scheduling .cw-subpanel[data-sub="basic"] .sch-help:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(124,92,255,.18)}
 #sec-scheduling .cw-subpanel[data-sub="basic"] .auth-card-notes{margin-top:0;color:var(--sch-fg-soft);font-size:12px;line-height:1.45}
 #sec-scheduling .cw-subpanel[data-sub="basic"] select,#sec-scheduling .cw-subpanel[data-sub="basic"] input[type=time],#sec-scheduling .cw-subpanel[data-sub="basic"] input[type=number],.sch-adv select,.sch-adv input[type=time],.sch-adv input[type=number],.sch-adv input[type=text],.sch-adv input[type=url]{width:100%;min-height:46px;padding:0 14px;border:1px solid var(--sch-border);border-radius:12px;background:var(--sch-input-bg);color:var(--sch-fg);box-shadow:none;transition:border-color .14s ease,background .14s ease,box-shadow .14s ease}
@@ -67,12 +67,12 @@
 .sch-adv-section-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .sch-adv-section-title{font-size:12px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:var(--sch-fg)}
 .sch-adv-section-copy{max-width:70ch;font-size:12px;line-height:1.45;color:var(--sch-fg-soft)}
-.sch-adv-section-copy.sch-workflow-intro{max-width:none;white-space:nowrap}
+.sch-adv-section-copy.sch-workflow-intro{max-width:none}
 .sch-adv table{position:relative;z-index:1;width:100%;border-collapse:separate;border-spacing:0 10px;margin-top:0;table-layout:fixed}
 .sch-adv thead th{padding:0 10px 6px;text-align:left;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--sch-fg-soft);border-bottom:none}
 .sch-adv .th-help{display:inline-flex;align-items:center;gap:8px;line-height:1.15;vertical-align:middle}
-.sch-adv .sch-help{position:relative;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;min-width:30px;padding:0;border-radius:999px;border:1px solid var(--sch-border);background:var(--sch-card-bg);color:var(--sch-fg-soft);cursor:help;box-shadow:none;vertical-align:middle}
-.sch-adv .sch-help::before{content:"help";font-family:"Material Symbols Rounded","Material Symbols Outlined","Segoe UI Symbol",sans-serif;font-size:22px;line-height:1}
+.sch-adv .sch-help{position:relative;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;min-width:24px;padding:0;border-radius:999px;border:0;background:transparent;color:var(--sch-fg-soft);cursor:help;box-shadow:none;vertical-align:middle}
+.sch-adv .sch-help::before{content:"help";font-family:"Material Symbols Rounded","Material Symbols Outlined","Segoe UI Symbol",sans-serif;font-size:20px;line-height:1}
 .sch-adv .sch-help:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(124,92,255,.18)}
 .sch-adv tbody tr{background:var(--sch-card-bg);box-shadow:none}
 .sch-adv tbody td{position:relative;overflow:visible;padding:12px 10px;vertical-align:middle;border-top:1px solid var(--sch-border-soft);border-bottom:1px solid var(--sch-border-soft)}
@@ -145,8 +145,9 @@
 .sch-workflow-grip .material-symbols-rounded{font-size:22px;line-height:1}
 .sch-workflow-step-index{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:999px;border:1px solid var(--sch-border);background:var(--sch-card-bg-soft);color:var(--sch-fg);font-size:12px;font-weight:900}
 .sch-workflow-step .cw-icon-select,.sch-workflow-step select{width:100%!important;min-width:0!important}
-.sch-workflow-step input[id^="sched_workflow_active_"]{appearance:none;-webkit-appearance:none;display:inline-grid;place-items:center;width:30px;height:30px;border-radius:9px;background:#7c5cff;border:1px solid rgba(154,125,255,.70);box-shadow:none}
-.sch-workflow-step input[id^="sched_workflow_active_"]:checked::after{content:"";width:12px;height:6px;border:3px solid #fff;border-top:0;border-right:0;transform:rotate(-45deg) translate(1px,-1px)}
+.sch-workflow-step input[id^="sched_workflow_active_"]{appearance:none;-webkit-appearance:none;display:inline-grid;place-items:center;width:16px;height:16px;margin:0;border-radius:5px;background:var(--sch-input-bg);border:1px solid var(--sch-border);box-shadow:none}
+.sch-workflow-step input[id^="sched_workflow_active_"]:checked{background:#7c5cff;border-color:rgba(154,125,255,.70)}
+.sch-workflow-step input[id^="sched_workflow_active_"]:checked::after{content:"";width:8px;height:4px;border:2px solid #fff;border-top:0;border-right:0;transform:rotate(-45deg) translate(1px,-1px)}
 .sch-workflow-card>div:last-child{margin-top:0}
 .sch-workflow-card .sch-adv-actions{margin-top:4px}
 .sch-adv .event-filter-stack{width:100%}
@@ -164,14 +165,12 @@
 .sch-adv tbody .btn.ghost{min-width:38px;padding:0 12px}
 .sch-adv td[data-label="Remove"]{width:52px;min-width:52px;text-align:left;padding-left:2px;padding-right:12px}
 .sch-adv td[data-label="Remove"] .sch-remove-btn{margin-left:-2px}
-.sch-adv .btn.ghost.sch-remove-btn{display:inline-flex;align-items:center;justify-content:center;width:26px;min-width:26px;height:26px;min-height:26px;padding:0;border-radius:50%;aspect-ratio:1 / 1;border:1px solid rgba(255,92,92,.32);background:rgba(255,72,72,.14);color:#ffb3b3;box-shadow:none}
-.sch-adv .btn.ghost.sch-remove-btn:hover{border-color:rgba(255,112,112,.48);background:rgba(255,72,72,.22);color:#ffd7d7}
+.sch-adv .btn.ghost.sch-remove-btn{display:inline-flex;align-items:center;justify-content:center;width:26px;min-width:26px;height:26px;min-height:26px;padding:0;border-radius:50%;aspect-ratio:1 / 1;border:1px solid transparent;background:transparent;color:#ff8a8a;box-shadow:none}
+.sch-adv .btn.ghost.sch-remove-btn:hover{border-color:transparent;background:rgba(255,72,72,.14);color:#ffb3b3}
 .sch-adv .btn.ghost.sch-remove-btn .material-symbols-rounded{font-size:14px;line-height:1;font-variation-settings:"FILL" 0,"wght" 400,"GRAD" 0,"opsz" 20}
 .sch-adv.adv-disabled{opacity:.55;filter:saturate(.75)}
 .sch-std-toggle{margin-top:0}
 html[data-cw-theme="flat-light"] #sec-scheduling{--sch-shell-bg:#ffffff;--sch-card-bg:#ffffff;--sch-card-bg-soft:#eef2f7;--sch-input-bg:#ffffff;--sch-border:rgba(21,31,48,.14);--sch-border-soft:rgba(21,31,48,.12);--sch-shadow:none;--sch-fg:#172033;--sch-fg-soft:#667085}
-html[data-cw-theme="flat-light"] #sec-scheduling .cw-subpanel[data-sub="basic"] .sch-help,
-html[data-cw-theme="flat-light"] .sch-adv .sch-help,
 html[data-cw-theme="flat-light"] .sch-adv .capture-detail-card,
 html[data-cw-theme="flat-light"] .sch-adv .btn.ghost.capture-adv-toggle,
 html[data-cw-theme="flat-light"] .sch-adv-actions .status.inline,
@@ -193,6 +192,14 @@ html[data-cw-theme="flat-light"] .sch-adv .btn:hover,
 html[data-cw-theme="flat-light"] .sch-adv .btn.ghost:hover{
   background:#eef2f7;
   border-color:rgba(21,31,48,.20);
+}
+html[data-cw-theme="flat-light"] .sch-adv .btn.ghost.sch-remove-btn{
+  border-color:transparent;
+  background:transparent;
+  color:#d92d20;
+}
+html[data-cw-theme="flat-light"] #schAdv .btn.sch-m-remove{
+  color:#d92d20;
 }
 html[data-cw-theme="flat-light"] .sch-adv .chipdays label:has(input:checked){
   color:#172033;
@@ -287,7 +294,7 @@ html[data-cw-theme="flat-light"] .sch-adv .chipdays label:has(input:checked){
 html[data-cw-theme="flat-light"] #sec-scheduling .sch-card-icon{background:#eef2ff;border-color:rgba(65,92,160,.22);color:#3157c8}
 @media (max-width:1180px){.sch-adv .stack.two{grid-template-columns:1fr}}
 @media (max-width:980px){#sec-scheduling .sch-std-head{grid-template-columns:1fr;padding-bottom:4px}#sec-scheduling .sch-std-head .cx-toggle{justify-self:start}#sec-scheduling .sch-std-inline{grid-template-columns:1fr}.sch-adv .cw-panel-head{grid-template-columns:1fr}.sch-adv .cw-panel-head .cx-toggle{justify-self:start}}
-@media (max-width:760px){#schAdv button{min-width:44px;min-height:44px}.sch-adv td[data-label="Days"]{min-width:0}.sch-adv .chipdays{display:grid;width:100%;grid-template-columns:repeat(2,minmax(0,1fr))}.sch-adv .chipdays label{width:100%;min-height:44px}.sch-adv *{min-width:0;box-sizing:border-box}.sch-adv :is(.sch-adv-section,.sch-workflow-card){margin-inline:0!important;padding:12px}.sch-adv :is(.sch-adv-section-head,.sch-plan-summary){flex-wrap:wrap}.sch-adv :is(.cw-panel-head,.sch-adv-section,.sch-workflow-card,.sch-workflow-steps,.sch-card-head-copy){grid-template-columns:minmax(0,1fr)}.sch-adv :is(input,select,.cw-icon-select){max-width:100%}.sch-adv .sch-workflow-step{grid-template-columns:24px minmax(0,1fr) auto auto}.sch-adv .sch-workflow-step .cw-icon-select{grid-column:1/-1}.sch-adv .sch-adv-section-copy{overflow-wrap:anywhere}#sec-scheduling .sch-std-title{font-size:22px}#sec-scheduling .sch-std-wizard{padding:0 16px 16px}.sch-adv .cw-panel-head{padding:16px}.sch-adv-head-title{font-size:22px}.sch-adv .cw-panel-head .cx-toggle{margin-top:10px}.sch-workflow-top{grid-template-columns:1fr}.sch-workflow-actions{justify-content:flex-start}.sch-workflow-controls{justify-content:flex-start}.sch-workflow-controls select,.sch-workflow-controls input{width:100%!important}.sch-workflow-step{grid-template-columns:24px 30px minmax(0,1fr) auto auto;width:auto}}
+@media (max-width:760px){#schAdv button:not(.sch-remove-btn):not(.sch-help){min-width:44px;min-height:44px}#schAdv .btn.ghost.sch-remove-btn{width:32px;min-width:32px;height:32px;min-height:32px}.sch-adv td[data-label="Days"]{min-width:0}.sch-adv .chipdays{display:grid;width:100%;grid-template-columns:repeat(2,minmax(0,1fr))}.sch-adv .chipdays label{width:100%;min-height:44px}.sch-adv *{min-width:0;box-sizing:border-box}.sch-adv :is(.sch-adv-section,.sch-workflow-card){margin-inline:0!important;padding:12px}.sch-adv :is(.sch-adv-section-head,.sch-plan-summary){flex-wrap:wrap}.sch-adv :is(.cw-panel-head,.sch-adv-section,.sch-workflow-card,.sch-workflow-steps,.sch-card-head-copy){grid-template-columns:minmax(0,1fr)}.sch-adv :is(input,select,.cw-icon-select){max-width:100%}.sch-adv .sch-workflow-step{grid-template-columns:24px minmax(0,1fr) auto auto}.sch-adv .sch-workflow-step .cw-icon-select{grid-column:1/-1}.sch-adv .sch-adv-section-copy{overflow-wrap:anywhere}#sec-scheduling .sch-std-title{font-size:22px}#sec-scheduling .sch-std-wizard{padding:0 16px 16px}.sch-adv .cw-panel-head{padding:16px}.sch-adv-head-title{font-size:22px}.sch-adv .cw-panel-head .cx-toggle{margin-top:10px}.sch-workflow-top{grid-template-columns:1fr}.sch-workflow-actions{justify-content:flex-start}.sch-workflow-controls{justify-content:flex-start}.sch-workflow-controls select,.sch-workflow-controls input{width:100%!important}.sch-workflow-step{grid-template-columns:24px 30px minmax(0,1fr) auto auto;width:auto}}
 .sch-webhooks .sch-adv-head-copy p{max-width:none}
 .sch-adv .sch-event-cell-head{display:none;align-items:center;min-height:24px}
 .sch-adv .sch-event-cell-head .sch-help{width:22px;height:22px;min-width:22px}
@@ -348,6 +355,74 @@ html[data-cw-theme="flat-light"] #sec-scheduling .sch-card-icon{background:#eef2
 @media (max-width:1180px){.sch-hook-services{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:900px){.sch-hook-more .stack.three{grid-template-columns:1fr}}
 @media (max-width:620px){.sch-hook-services{grid-template-columns:1fr}.sch-hook-event{grid-template-columns:auto minmax(0,1fr)}.sch-hook-event>.cx-toggle,.sch-hook-event>.sch-hook-always{grid-column:2;justify-self:start}}
+.sch-workflow-move{display:none}
+.sch-m-list,#schMobileSheetHost{display:contents}
+.sch-m-list:empty{display:none}
+.sch-last-run{display:flex;align-items:center;flex-wrap:wrap;gap:4px 7px;min-width:0;margin-top:6px;font-size:12px;line-height:1.35;color:var(--sch-fg-soft)}
+.sch-last-run-k{font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase}
+.sch-last-run i,.sch-m-run i{flex:0 0 auto;width:7px;height:7px;border-radius:999px;background:var(--cw-theme-good,#6ee49b)}
+.sch-m-run i{transform:translateY(-1px)}
+.sch-last-run.is-failed i,.sch-m-run.is-failed i{background:var(--cw-theme-danger,#ff6b6b)}
+.sch-last-run.is-cancelled i,.sch-m-run.is-cancelled i{background:var(--cw-theme-warning,#f2a949)}
+.sch-last-run.is-skipped i,.sch-m-run.is-skipped i{background:var(--cw-theme-muted,#8a94a8)}
+.sch-last-run-v{min-width:0;overflow-wrap:anywhere}
+.sch-workflow-step>.sch-last-run{grid-column:3/-1;margin-top:0}
+.sch-m-run{display:flex;align-items:baseline;gap:6px;font-size:12px;line-height:1.35;overflow-wrap:anywhere;color:var(--sch-fg-soft)}
+@media (max-width:760px){
+.sch-adv .sch-adv-section>table,.sch-adv #schWorkflowsBody{display:none}
+.sch-adv .sch-m-list{display:grid;border:1px solid var(--sch-border-soft);border-radius:14px;background:var(--sch-card-bg);overflow:hidden}
+.sch-adv .sch-m-list:empty{display:none}
+.sch-m-row{display:grid;grid-template-columns:minmax(0,1fr) auto 28px;align-items:center;gap:6px;padding-right:6px;border-top:1px solid var(--sch-border-soft)}
+.sch-m-row:first-child{border-top:0}
+#schAdv .sch-m-open{display:flex;align-items:center;gap:12px;min-width:0;min-height:64px;margin:0;padding:10px 4px 10px 14px;border:0;border-radius:0;background:transparent;color:var(--sch-fg);font:inherit;text-align:left;cursor:pointer}
+.sch-m-logos{display:inline-flex;align-items:center;gap:4px;flex:0 0 auto}
+.sch-m-logos img{width:22px;height:22px;object-fit:contain;border-radius:6px}
+.sch-m-copy{display:grid;gap:3px;min-width:0}
+.sch-m-title{font-size:14px;font-weight:800;line-height:1.3;overflow-wrap:anywhere;color:var(--sch-fg)}
+.sch-m-meta{font-size:12px;line-height:1.35;overflow-wrap:anywhere;color:var(--sch-fg-soft)}
+.sch-m-row.is-off :is(.sch-m-logos,.sch-m-copy){opacity:.55}
+.sch-m-toggle{margin:0}
+.sch-m-chevron{font-size:22px;line-height:1;color:var(--sch-fg-soft);cursor:pointer}
+.sch-adv .sch-adv-actions .btn{flex:1 1 100%}
+.sch-adv .sch-adv-actions .status.inline{margin-left:0;justify-content:flex-start;white-space:normal;max-width:100%}
+.sch-m-sheet{display:grid;gap:18px;min-width:0}
+.sch-m-fields{display:grid;gap:16px;min-width:0}
+.sch-m-field{display:grid;gap:6px;min-width:0}
+.sch-adv .sch-m-sheet .sch-event-cell-head{display:flex}
+.sch-adv .sch-m-sheet .sch-help,.sch-adv .sch-m-sheet .sch-m-field>.stack>.subnote{display:none}
+.sch-adv .sch-m-sheet .control-align>.subnote{display:none}
+.sch-adv .sch-m-sheet :is(select,input[type=time],input[type=number],input[type=text],.cw-icon-select){width:100%!important;min-width:0!important;max-width:100%}
+.sch-adv .sch-m-sheet .stack.two,.sch-adv .sch-m-sheet .capture-provider-stack{grid-template-columns:minmax(0,1fr)}
+.sch-adv .sch-m-sheet .stack.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.sch-adv .sch-m-sheet .chipdays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;width:100%}
+.sch-adv .sch-m-sheet .chipdays label{width:auto;min-width:0;min-height:44px;padding:0 2px;font-size:11px}
+.sch-adv .sch-m-sheet .checkline{min-height:44px}
+.sch-adv .sch-m-sheet .sch-workflow-card{padding:0;border:0;background:transparent}
+.sch-adv .sch-m-sheet .sch-workflow-top{grid-template-columns:minmax(0,1fr)}
+.sch-adv .sch-m-sheet .sch-workflow-top>div:first-child,.sch-adv .sch-m-sheet .sch-workflow-actions>.sch-remove-btn,.sch-adv .sch-m-sheet .sch-workflow-toggle{display:none}
+.sch-adv .sch-m-sheet .sch-workflow-actions{display:block}
+.sch-adv .sch-m-sheet .sch-workflow-controls{flex-wrap:wrap}
+.sch-adv .sch-m-sheet .sch-workflow-controls::before{top:21px}
+.sch-adv .sch-m-sheet .sch-workflow-controls>:first-child{flex:1 1 100%}
+.sch-adv .sch-m-sheet .sch-workflow-controls .cw-icon-select,.sch-adv .sch-m-sheet .sch-workflow-controls select{width:100%!important}
+.sch-adv .sch-m-sheet .sch-workflow-controls .sch-workflow-number{flex:1 1 auto;width:auto!important}
+.sch-adv .sch-m-sheet .sch-workflow-steps{gap:10px}
+.sch-adv .sch-m-sheet .sch-workflow-step{grid-template-columns:30px minmax(0,1fr) repeat(4,auto);gap:6px;width:auto;padding:10px}
+.sch-adv .sch-m-sheet .sch-workflow-grip{display:none}
+.sch-adv .sch-m-sheet .sch-workflow-step-index{grid-row:1;grid-column:1}
+.sch-adv .sch-m-sheet .sch-workflow-step .cw-icon-select,.sch-adv .sch-m-sheet .sch-workflow-step>select{grid-row:2;grid-column:1/-1}
+.sch-adv .sch-m-sheet .sch-workflow-move{display:inline-flex;grid-row:1;align-items:center;justify-content:center;width:44px;padding:0;border-color:transparent;background:transparent}
+.sch-adv .sch-m-sheet .sch-workflow-move.is-up{grid-column:3}
+.sch-adv .sch-m-sheet .sch-workflow-move.is-down{grid-column:4}
+.sch-adv .sch-m-sheet .sch-workflow-move:disabled{opacity:.35}
+.sch-adv .sch-m-sheet .sch-workflow-move .material-symbols-rounded{font-size:20px;line-height:1}
+.sch-adv .sch-m-sheet .sch-workflow-step input[id^="sched_workflow_active_"]{grid-row:1;grid-column:5;justify-self:center;width:24px;height:24px}
+.sch-adv .sch-m-sheet .sch-workflow-step .sch-remove-btn{grid-row:1;grid-column:6}
+.sch-adv .sch-m-sheet .sch-workflow-step>.sch-last-run{grid-row:3;grid-column:1/-1}
+.sch-adv .sch-m-sheet .sch-workflow-card .sch-adv-actions .btn{flex:1 1 100%}
+#schAdv .btn.sch-m-remove{width:100%;min-height:48px;border-color:rgba(255,92,92,.32);background:transparent;color:#ff8a8a}
+#schAdv .btn.sch-m-remove:hover{border-color:rgba(255,112,112,.48);background:rgba(255,72,72,.12)}
+}
 ` }));
 
   // state
@@ -372,6 +447,7 @@ html[data-cw-theme="flat-light"] #sec-scheduling .sch-card-icon{background:#eef2
   let _webhooksSaved = null;
   let _captureProviders = [];
   let _eventRoutes = { watcher: [], webhook: [] }, _eventRouteError = "";
+  let _itemRuns = {};
   const DAY = Array.from({ length: 7 }, (_, d) => new Date(2024, 0, 1 + d).toLocaleDateString((window.CW?.I18n || window.__cwI18n)?.locale || "en", { weekday: "short" }));
   const EVENT_SOURCE_OPTIONS = [["watcher", T("scheduler.trigger.watcher")], ["webhook", T("scheduler.trigger.webhook")]];
   const EVENT_NAME_OPTIONS = [["start", T("scheduler.trigger.start")], ["pause", T("scheduler.trigger.pause")], ["stop", T("scheduler.trigger.stop")]];
@@ -1590,6 +1666,52 @@ const ensureStdEnabledToggle = () => {
       && daysA === daysB;
   };
 
+  const runWhen = (ts) => {
+    const i18n = window.CW?.I18n || window.__cwI18n;
+    const when = new Date(Number(ts) * 1000);
+    const fmt = (options) => i18n?.date?.(when, options) || when.toLocaleString(undefined, options);
+    const zoned = window.CW?.ProfileDateTime?.dayKey;
+    const dayKey = (sec) => zoned ? zoned(sec) : new Date(sec * 1000).toDateString();
+    const now = Date.now() / 1000;
+    const day = dayKey(Number(ts));
+    const time = fmt({ timeStyle: "short" });
+    if (day === dayKey(now)) return T("connections.pairs.lastRunToday", { time });
+    if (day === dayKey(now - 86400)) return T("connections.pairs.lastRunYesterday", { time });
+    return fmt({ day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  };
+  const runDuration = (value) => {
+    const sec = Number(value);
+    if (!Number.isFinite(sec) || sec < 0) return "";
+    if (sec < 60) return `${sec < 10 ? sec.toFixed(1) : Math.round(sec)}s`;
+    if (sec < 3600) return `${Math.floor(sec / 60)}m ${Math.round(sec % 60)}s`;
+    return `${Math.floor(sec / 3600)}h ${Math.round((sec % 3600) / 60)}m`;
+  };
+  const lastRunInfo = (key, sync = true) => {
+    const run = _itemRuns[key];
+    if (!run || !Number(run.at)) return null;
+    const i18n = window.CW?.I18n || window.__cwI18n;
+    const n = (value) => new Intl.NumberFormat(i18n?.locale || undefined, { notation: "compact", maximumFractionDigits: 1 }).format(Number(value) || 0);
+    const status = ["failed", "cancelled", "skipped"].includes(run.status) ? run.status : "ok";
+    const counts = [
+      run.added ? T("connections.pairs.runAdded", { n: n(run.added) }) : "",
+      run.removed ? T("connections.pairs.runRemoved", { n: n(run.removed) }) : "",
+      run.updated ? T("connections.pairs.runUpdated", { n: n(run.updated) }) : "",
+    ].filter(Boolean);
+    const detail = status === "failed" ? T("connections.pairs.runFailed") : status === "cancelled" ? T("connections.pairs.runCancelled") : status === "skipped" ? T("scheduler.lastRunSkipped") : !sync ? T("scheduler.lastRunDone") : counts.length ? counts.join(" · ") : T("connections.pairs.runNoChanges");
+    const text = [runWhen(run.at), detail, runDuration(run.duration_sec)].filter(Boolean).join(" · ");
+    return { status, text, full: `${T("connections.pairs.lastRun")} · ${text}` };
+  };
+  const lastRunNode = (key, sync = true) => {
+    const info = lastRunInfo(key, sync);
+    if (!info) return null;
+    const node = el("div", `sch-last-run is-${info.status}`);
+    const dot = el("i");
+    dot.setAttribute("aria-hidden", "true");
+    node.append(Object.assign(el("span", "sch-last-run-k"), { textContent: T("connections.pairs.lastRun") }), dot, Object.assign(el("span", "sch-last-run-v"), { textContent: info.text }));
+    return node;
+  };
+  const withLastRun = (key, sync, ...nodes) => [...nodes, lastRunNode(key, sync)].filter(Boolean);
+
   const workflowStepRow = (workflow, step) => {
     const row = el("div", "sch-workflow-step");
     if (step.active !== false && step.pair_id && !isEnabled(step.pair_id)) row.classList.add("row-disabled");
@@ -1634,6 +1756,23 @@ const ensureStdEnabledToggle = () => {
     const del = Object.assign(el("button"), { className: "btn ghost sch-remove-btn", type: "button", ariaLabel: T("scheduler.removeWorkflowStep") });
     del.innerHTML = `<span class="material-symbols-rounded" aria-hidden="true">close</span>`;
     del.onclick = () => { workflow.steps = workflow.steps.filter((item) => item !== step); renderWorkflows(); };
+    const position = workflow.steps.indexOf(step);
+    const moveButton = (delta, icon, label) => {
+      const button = Object.assign(el("button", `btn ghost sch-workflow-move ${delta < 0 ? "is-up" : "is-down"}`), { type: "button", title: label });
+      button.setAttribute("aria-label", label);
+      button.disabled = position + delta < 0 || position + delta >= workflow.steps.length;
+      button.append(Object.assign(el("span", "material-symbols-rounded"), { textContent: icon }));
+      button.querySelector("span").setAttribute("aria-hidden", "true");
+      button.onclick = () => {
+        const from = workflow.steps.indexOf(step);
+        const to = from + delta;
+        if (from < 0 || to < 0 || to >= workflow.steps.length) return;
+        workflow.steps.splice(from, 1);
+        workflow.steps.splice(to, 0, step);
+        renderWorkflows();
+      };
+      return button;
+    };
     row.append(
       grip,
       index,
@@ -1641,8 +1780,11 @@ const ensureStdEnabledToggle = () => {
         const data = pairOptionData(value, stepsUsingPair(workflow, step, value));
         return data ? { ...data, disabled: !!option?.disabled } : null;
       }),
+      moveButton(-1, "arrow_upward", T("scheduler.mobile.moveUp")),
+      moveButton(1, "arrow_downward", T("scheduler.mobile.moveDown")),
       active,
-      del
+      del,
+      ...withLastRun(`step:${workflow.id}:${step.id}`, true)
     );
     return row;
   };
@@ -1702,7 +1844,8 @@ const ensureStdEnabledToggle = () => {
         Object.assign(el("div", "sch-adv-section-title"), { textContent: workflowLabel(workflow) }),
         Object.assign(el("span", workflow.active === false ? "sch-workflow-state-pill is-paused" : "sch-workflow-state-pill"), { textContent: workflow.active === false ? T("scheduler.paused") : T("scheduler.active") })
       ),
-      Object.assign(el("div", "sch-adv-section-copy"), { textContent: T("scheduler.workflowHint") })
+      Object.assign(el("div", "sch-adv-section-copy"), { textContent: T("scheduler.workflowHint") }),
+      ...withLastRun(`workflow:${workflow.id}`, true)
     );
     head.append(title, stackWrap("sch-workflow-actions", controls, activeWrap, del));
     const body = el("div", "sch-workflow-steps");
@@ -1774,10 +1917,10 @@ const ensureStdEnabledToggle = () => {
 
     const tdDays = tdCell("Days", wrap);
     tr.append(
-      tdCell("Sync pair", enhanceIconSelect(sel, (value, option) => {
+      tdCell("Sync pair", ...withLastRun(`job:${j.id}`, true, enhanceIconSelect(sel, (value, option) => {
         const data = pairOptionData(value);
         return data ? { ...data, disabled: !!option?.disabled } : null;
-      })),
+      }))),
       tdCell("Time", t),
       tdDays,
       tdCell("After", sa),
@@ -1931,13 +2074,13 @@ const ensureStdEnabledToggle = () => {
     };
 
     tr.append(
-      tdCell("Provider", stackWrap("stack two capture-provider-stack",
+      tdCell("Provider", ...withLastRun(`capture:${job.id}`, false, stackWrap("stack two capture-provider-stack",
         fieldMini(T("scheduler.provider"), enhanceIconSelect(providerSel, (value) => {
           const meta = captureProviderById(value);
           return meta ? { label: meta.label || meta.id, icons: [iconMeta(String(meta.id || "").toLowerCase())].filter(Boolean) } : null;
         })),
         fieldMini(T("scheduler.profile"), instanceSel)
-      )),
+      ))),
       tdCell("Feature", alignedField(featureSel)),
       tdCell("Time", alignedField(timeInput)),
       tdCell("Days", daysWrap),
@@ -2049,7 +2192,8 @@ const ensureStdEnabledToggle = () => {
         enhanceIconSelect(pairSel, (value, option) => {
           const data = pairOptionData(value);
           return data ? { ...data, disabled: !!option?.disabled } : null;
-        })
+        }),
+        ...withLastRun(`rule:${r.id}`, true)
       )),
       eventCell("Guardrails", "guardrails", stackWrap(
         "stack",
@@ -2065,6 +2209,209 @@ const ensureStdEnabledToggle = () => {
     );
     return tr;
   };
+
+  const MOBILE_QUERY = matchMedia("(max-width:760px)");
+  const mobileView = () => MOBILE_QUERY.matches && typeof window.CW?.MobileUI?.sheet === "function";
+  let _mobileSheet = null;
+  const mobileItems = (kind) => kind === "job" ? _jobs : kind === "workflow" ? _workflows : kind === "capture" ? _captureJobs : _eventRules;
+  const setMobileItems = (kind, items) => {
+    if (kind === "job") _jobs = items;
+    else if (kind === "workflow") _workflows = items;
+    else if (kind === "capture") { _captureJobs = items; syncCaptureDraftJobs(); }
+    else _eventRules = items;
+  };
+  const renderKind = (kind) => kind === "job" ? renderJobs() : kind === "workflow" ? renderWorkflows() : kind === "capture" ? renderCaptureJobs() : renderEventRules();
+  const isUntouchedItem = (kind, item) => kind === "job" ? isBlankJob(item) : kind === "workflow" ? isUntouchedWorkflow(item) : kind === "capture" ? isUntouchedCaptureJob(item) : isUntouchedEventRule(item);
+  const mobileDays = (days) => {
+    const list = (Array.isArray(days) ? days : []).filter((day) => day >= 1 && day <= 7);
+    return !list.length || list.length === 7 ? T("scheduler.mobile.everyDay") : list.map((day) => DAY[day - 1]).join(", ");
+  };
+  const mobileSide = (provider, instance, name = providerLabel(provider)) => {
+    const inst = String(instance || "default").trim() || "default";
+    return inst.toLowerCase() === "default" ? name : `${name} · ${providerMeta().instanceLabel?.(provider, inst) || inst}`;
+  };
+  const mobilePair = (pairId) => _pairs.find((pair) => String(pair.id) === String(pairId || "")) || null;
+  const mobilePairTitle = (pairId) => {
+    const pair = mobilePair(pairId);
+    if (!pair) return T("scheduler.selectPair");
+    const arrow = pair.mode.toLowerCase() === "two-way" ? "↔" : "→";
+    return `${mobileSide(pair.source, pair.source_instance)} ${arrow} ${mobileSide(pair.target, pair.target_instance)}`;
+  };
+  const mobilePairIcons = (pairId) => {
+    const pair = mobilePair(pairId);
+    return pair ? [iconMeta(pair.source), iconMeta(pair.target)] : [];
+  };
+  const workflowScheduleText = (workflow) => {
+    if (workflow.mode === "every_n_hours") return T("scheduler.mobile.every", {interval: T("scheduler.count.hours", {count: Math.max(1, parseInt(workflow.every_n_hours || 1, 10) || 1)})});
+    if (workflow.mode === "daily_time") return T("scheduler.mobile.dailyAt", {time: workflow.daily_time || "03:30"});
+    if (workflow.mode === "custom_interval") return T("scheduler.mobile.every", {interval: describeMinutes(workflow.custom_interval_minutes || 60)});
+    return T("scheduler.mode.hourly");
+  };
+  const eventRuleLabel = (rule) => T("scheduler.mobile.triggerN", {n: String(Math.max(0, _eventRules.indexOf(rule)) + 1)});
+  const mobileSummary = (kind, item) => {
+    if (kind === "job") {
+      const after = item.after ? _jobs.find((job) => String(job.id) === String(item.after)) : null;
+      return {
+        title: mobilePairTitle(item.pair_id),
+        icons: mobilePairIcons(item.pair_id),
+        meta: [item.at || T("scheduler.mobile.noTime"), mobileDays(item.days), after ? T("scheduler.mobile.afterStep", {step: jobLabel(after)}) : ""].filter(Boolean).join(" · "),
+        label: jobLabel(item),
+        remove: T("scheduler.removeStep")
+      };
+    }
+    if (kind === "workflow") {
+      const steps = (Array.isArray(item.steps) ? item.steps : []).filter((step) => String(step?.pair_id || "").trim());
+      return {
+        title: workflowLabel(item),
+        icons: [],
+        meta: [workflowScheduleText(item), T("scheduler.mobile.steps", {count: steps.length})].join(" · "),
+        label: workflowLabel(item),
+        remove: T("scheduler.removeWorkflow")
+      };
+    }
+    if (kind === "capture") {
+      const provider = captureProviderById(item.provider);
+      const feature = captureFeatureOptions(item.provider || "", item.feature || "").find(([value]) => value && value === item.feature);
+      const name = provider ? mobileSide(provider.id, item.instance, provider.label || provider.id) : T("scheduler.selectProvider");
+      return {
+        title: feature ? `${name} · ${feature[1]}` : name,
+        icons: provider ? [iconMeta(String(provider.id || "").toLowerCase())] : [],
+        meta: [item.at || T("scheduler.mobile.noTime"), mobileDays(item.days)].join(" · "),
+        label: captureJobLabel(item),
+        remove: T("scheduler.removeCapture")
+      };
+    }
+    const route = findEventRoute(item.source, item.filters?.route_id || "");
+    const eventName = EVENT_NAME_OPTIONS.find(([value]) => value === item.event)?.[1] || "";
+    return {
+      title: mobilePairTitle(item.action?.pair_id),
+      icons: mobilePairIcons(item.action?.pair_id),
+      meta: [eventSourceLabel(item.source), eventName, route ? String(route.label || route.id) : ""].filter(Boolean).join(" · "),
+      label: eventRuleLabel(item),
+      remove: T("scheduler.removeTrigger")
+    };
+  };
+  const mobileRunKey = (kind, item) => `${kind === "event" ? "rule" : kind}:${item.id}`;
+  const mobileItemRow = (kind, item) => {
+    const info = mobileSummary(kind, item);
+    const run = lastRunInfo(mobileRunKey(kind, item), kind !== "capture");
+    const row = el("div", "sch-m-row");
+    row.classList.toggle("is-off", item.active === false);
+    const open = Object.assign(el("button", "sch-m-open"), { type: "button" });
+    const icons = info.icons.filter(Boolean);
+    if (icons.length) {
+      const logos = el("span", "sch-m-logos");
+      icons.forEach((icon) => {
+        const img = Object.assign(el("img"), { src: icon.src, alt: "", loading: "lazy" });
+        logos.appendChild(img);
+      });
+      open.appendChild(logos);
+    }
+    const copy = el("span", "sch-m-copy");
+    copy.append(Object.assign(el("span", "sch-m-title"), { textContent: info.title }));
+    if (info.meta) copy.append(Object.assign(el("span", "sch-m-meta"), { textContent: info.meta }));
+    if (run) {
+      const line = el("span", `sch-m-run is-${run.status}`);
+      const dot = el("i");
+      dot.setAttribute("aria-hidden", "true");
+      line.append(dot, Object.assign(el("span"), { textContent: run.full }));
+      copy.append(line);
+    }
+    open.appendChild(copy);
+    open.onclick = () => openMobileSheet(kind, item);
+    const toggle = el("label", "cx-toggle sch-m-toggle");
+    const input = Object.assign(el("input"), { type: "checkbox", checked: item.active !== false });
+    input.setAttribute("aria-label", `${info.label}: ${T("scheduler.active")}`);
+    input.onchange = () => {
+      item.active = !!input.checked;
+      renderKind(kind);
+    };
+    const ui = el("span", "cx-toggle-ui");
+    ui.setAttribute("aria-hidden", "true");
+    toggle.append(input, ui);
+    const chevron = Object.assign(el("span", "material-symbols-rounded sch-m-chevron"), { textContent: "chevron_right" });
+    chevron.setAttribute("aria-hidden", "true");
+    chevron.onclick = () => openMobileSheet(kind, item);
+    row.append(open, toggle, chevron);
+    return row;
+  };
+  const renderMobileList = (kind) => {
+    const list = $(`[data-sch-mobile-list="${kind}"]`);
+    if (!list) return;
+    if (!mobileView()) {
+      list.replaceChildren();
+      return;
+    }
+    list.replaceChildren(...mobileItems(kind).filter((item) => !isUntouchedItem(kind, item)).map((item) => mobileItemRow(kind, item)));
+  };
+  const mobileEditorFields = (kind, item) => {
+    const built = kind === "job" ? jobRow(item) : kind === "capture" ? captureJobRow(item) : eventRuleRow(item);
+    const rows = built instanceof DocumentFragment ? [...built.children] : [built];
+    const fields = el("div", "sch-m-fields");
+    rows.flatMap((row) => [...row.children]).forEach((cell) => {
+      const label = cell.dataset.label || "";
+      if (["Active", "Remove", "Actions"].includes(label)) return;
+      if (!label) {
+        const grid = cell.querySelector(".capture-detail-grid");
+        if (grid) fields.append(...grid.children);
+        return;
+      }
+      const field = el("div", "sch-m-field");
+      if (!cell.querySelector(".sch-event-cell-head, .field-mini:not(.control-align)")) {
+        field.append(Object.assign(el("div", "subnote"), { textContent: cell.dataset.caption || label }));
+      }
+      field.append(...cell.childNodes);
+      fields.append(field);
+    });
+    return fields;
+  };
+  const fillMobileSheet = () => {
+    const state = _mobileSheet;
+    if (!state) return;
+    const { kind, item, panel } = state;
+    const dialog = panel.closest("dialog");
+    const scroll = dialog ? dialog.scrollTop : 0;
+    const info = mobileSummary(kind, item);
+    const remove = Object.assign(el("button", "btn sch-m-remove"), { type: "button", textContent: info.remove });
+    remove.onclick = async () => {
+      const confirmed = await window.CW.MobileUI.confirm({ title: info.remove, message: T("scheduler.mobile.removeHint"), confirmLabel: info.remove });
+      if (!confirmed) return;
+      setMobileItems(kind, mobileItems(kind).filter((entry) => entry !== item));
+      panel.closest("dialog")?.close();
+    };
+    panel.replaceChildren(kind === "workflow" ? workflowBlock(item) : mobileEditorFields(kind, item), remove);
+    if (dialog) dialog.scrollTop = scroll;
+  };
+  const openMobileSheet = (kind, item) => {
+    const host = $("#schMobileSheetHost");
+    if (!host || !mobileView() || _mobileSheet) return;
+    const panel = el("div", "sch-m-sheet");
+    host.appendChild(panel);
+    _mobileSheet = { kind, item, panel };
+    fillMobileSheet();
+    window.CW.MobileUI.sheet(panel, {
+      title: mobileSummary(kind, item).label,
+      onClose: () => {
+        if (_mobileSheet?.panel === panel) _mobileSheet = null;
+        panel.remove();
+        if (mobileItems(kind).includes(item) && isUntouchedItem(kind, item)) setMobileItems(kind, mobileItems(kind).filter((entry) => entry !== item));
+        renderKind(kind);
+      }
+    });
+  };
+  const addMobileItem = (kind, item) => {
+    setMobileItems(kind, [...mobileItems(kind), item]);
+    renderKind(kind);
+    if (mobileView()) openMobileSheet(kind, item);
+  };
+  MOBILE_QUERY.addEventListener("change", () => {
+    if (!$("#schAdv") || _loading) return;
+    if (!MOBILE_QUERY.matches) _mobileSheet?.panel.closest("dialog")?.close();
+    renderJobs();
+    renderWorkflows();
+    renderCaptureJobs();
+    renderEventRules();
+  });
 
   // mount UI
   const ensureUI = () => {
@@ -2112,6 +2459,7 @@ const ensureStdEnabledToggle = () => {
       <div class="sch-adv-section-copy">${TH("scheduler.adv.timePlanHint")}</div>
     </div>
   </div>
+  <div class="sch-m-list" data-sch-mobile-list="job"></div>
   <table>
     <thead><tr>
       <th style="width:32%"><span class="th-help">${TH("scheduler.syncPair")}<button type="button" class="sch-help" aria-label="${TH("scheduler.helpLabel.syncPair")}" title="${TH("scheduler.helpLabel.syncPair")}" data-help-key="time_pair"></button></span></th>
@@ -2137,6 +2485,7 @@ const ensureStdEnabledToggle = () => {
       <div class="sch-adv-section-copy sch-workflow-intro">${TH("scheduler.adv.workflowsHint")}</div>
     </div>
   </div>
+  <div class="sch-m-list" data-sch-mobile-list="workflow"></div>
   <div id="schWorkflowsBody"></div>
   <div class="sch-adv-actions">
     <button class="btn" id="btnAddWorkflow">${TH("scheduler.adv.addWorkflow")}</button>
@@ -2152,6 +2501,7 @@ const ensureStdEnabledToggle = () => {
       <div class="sch-adv-section-copy">${TH("scheduler.adv.capturesHint")}</div>
     </div>
   </div>
+  <div class="sch-m-list" data-sch-mobile-list="capture"></div>
   <table>
     <thead><tr>
       <th style="width:37%"><span class="th-help">${TH("scheduler.provider")}<button type="button" class="sch-help" aria-label="${TH("scheduler.helpLabel.provider")}" title="${TH("scheduler.helpLabel.provider")}" data-help-key="capture_target"></button></span></th>
@@ -2176,6 +2526,7 @@ const ensureStdEnabledToggle = () => {
       <div class="sch-adv-section-copy">${TH("scheduler.adv.eventsHint")}</div>
     </div>
   </div>
+  <div class="sch-m-list" data-sch-mobile-list="event"></div>
   <table class="sch-event-table">
     <thead><tr>
       <th style="width:25%"><span class="th-help">${TH("scheduler.source")}<button type="button" class="sch-help" aria-label="${TH("scheduler.helpLabel.source")}" title="${TH("scheduler.helpLabel.source")}" data-help-key="source"></button></span></th>
@@ -2193,7 +2544,7 @@ const ensureStdEnabledToggle = () => {
     <div class="status inline" id="schEventStatus"></div>
   </div>
 </section>
-
+<div id="schMobileSheetHost"></div>
 `;
     host.appendChild(adv);
     const hooks = Object.assign(el("div", "sch-adv sch-webhooks"), { id: "schWebhooks" });
@@ -2370,14 +2721,14 @@ const ensureStdEnabledToggle = () => {
       });
     });
 
-    $("#btnAddStep").onclick = () => { _jobs.push(defaultJob()); renderJobs(); };
+    $("#btnAddStep").onclick = () => addMobileItem("job", defaultJob());
     $("#btnAutoFromPairs").onclick = () => {
       const eps = _pairs.filter(p => p.enabled);
       _jobs = eps.map(p => ({ id: genId(), pair_id: p.id, at: null, days: [], after: null, active: true }));
       if (!_jobs.length) _jobs.push(defaultJob());
       renderJobs();
     };
-    $("#btnAddWorkflow").onclick = () => { _workflows.push(defaultWorkflow()); renderWorkflows(); };
+    $("#btnAddWorkflow").onclick = () => addMobileItem("workflow", defaultWorkflow());
     $("#btnWorkflowFromPairs").onclick = () => {
       const eps = _pairs.filter(p => p.enabled);
       const workflow = defaultWorkflow();
@@ -2386,8 +2737,8 @@ const ensureStdEnabledToggle = () => {
       _workflows.push(workflow);
       renderWorkflows();
     };
-    $("#btnAddCaptureJob").onclick = () => { _captureJobs.push(defaultCaptureJob()); renderCaptureJobs(); };
-    $("#btnAddEventRule").onclick = () => { _eventRules.push(defaultEventRule()); renderEventRules(); };
+    $("#btnAddCaptureJob").onclick = () => addMobileItem("capture", defaultCaptureJob());
+    $("#btnAddEventRule").onclick = () => addMobileItem("event", defaultEventRule());
     $("#btnWebhookTest").onclick = sendWebhookTest;
     $("#schAdvEnabled").onchange = () => {
       _advEnabled = !!$("#schAdvEnabled").checked;
@@ -2490,9 +2841,12 @@ const ensureStdEnabledToggle = () => {
   const renderJobs = () => {
     const tbody = $("#schJobsBody"); if (!tbody) return;
     tbody.innerHTML = "";
-    if (!_jobs.length) _jobs.push(defaultJob());
+    const mobile = mobileView();
+    if (!_jobs.length && !mobile) _jobs.push(defaultJob());
     _jobs.forEach(j => j._blocked = j.active !== false && j.pair_id && !isEnabled(j.pair_id));
-    _jobs.forEach(j => tbody.appendChild(jobRow(j)));
+    if (!mobile) _jobs.forEach(j => tbody.appendChild(jobRow(j)));
+    renderMobileList("job");
+    if (_mobileSheet?.kind === "job") fillMobileSheet();
     updateAdvancedStatus();
     try { window.cwSchedSettingsHubUpdate?.(); } catch {}
   };
@@ -2500,8 +2854,11 @@ const ensureStdEnabledToggle = () => {
   const renderWorkflows = () => {
     const body = $("#schWorkflowsBody"); if (!body) return;
     body.innerHTML = "";
-    if (!_workflows.length) _workflows.push(defaultWorkflow());
-    _workflows.forEach((workflow) => body.appendChild(workflowBlock(workflow)));
+    const mobile = mobileView();
+    if (!_workflows.length && !mobile) _workflows.push(defaultWorkflow());
+    if (!mobile) _workflows.forEach((workflow) => body.appendChild(workflowBlock(workflow)));
+    renderMobileList("workflow");
+    if (_mobileSheet?.kind === "workflow") fillMobileSheet();
     updateAdvancedStatus();
     try { window.cwSchedSettingsHubUpdate?.(); } catch {}
   };
@@ -2509,9 +2866,12 @@ const ensureStdEnabledToggle = () => {
   const renderCaptureJobs = () => {
     const tbody = $("#schCaptureJobsBody"); if (!tbody) return;
     tbody.innerHTML = "";
-    if (!_captureJobs.length) _captureJobs.push(defaultCaptureJob());
+    const mobile = mobileView();
+    if (!_captureJobs.length && !mobile) _captureJobs.push(defaultCaptureJob());
     syncCaptureDraftJobs();
-    _captureJobs.forEach((job) => tbody.appendChild(captureJobRow(job)));
+    if (!mobile) _captureJobs.forEach((job) => tbody.appendChild(captureJobRow(job)));
+    renderMobileList("capture");
+    if (_mobileSheet?.kind === "capture") fillMobileSheet();
     updateAdvancedStatus();
     try { window.cwSchedSettingsHubUpdate?.(); } catch {}
   };
@@ -2519,13 +2879,16 @@ const ensureStdEnabledToggle = () => {
   const renderEventRules = () => {
     const tbody = $("#schEventRulesBody"); if (!tbody) return;
     tbody.innerHTML = "";
-    if (!_eventRules.length) _eventRules.push(defaultEventRule());
+    const mobile = mobileView();
+    if (!_eventRules.length && !mobile) _eventRules.push(defaultEventRule());
     _eventRules.forEach(syncRuleRoute);
     _eventRules.forEach(r => {
       r._blocked = r.active !== false && r.action?.pair_id && !isEnabled(r.action.pair_id);
       r._route_blocked = r.active !== false && !!r.action?.pair_id && !findEventRoute(r.source, r.filters?.route_id || "");
     });
-    _eventRules.forEach(r => tbody.appendChild(eventRuleRow(r)));
+    if (!mobile) _eventRules.forEach(r => tbody.appendChild(eventRuleRow(r)));
+    renderMobileList("event");
+    if (_mobileSheet?.kind === "event") fillMobileSheet();
     const addBtn = $("#btnAddEventRule");
     if (addBtn) {
       addBtn.disabled = !eventSourceReady("watcher") && !eventSourceReady("webhook");
@@ -2549,8 +2912,11 @@ const ensureStdEnabledToggle = () => {
       await fetchCaptureProviders();
       await fetchEventRoutes();
 
+      const runsReq = fetch(`/api/scheduling/status?t=${Date.now()}`, { cache: "no-store" }).then(r => r.ok ? r.json() : null).catch(() => null);
       let saved = {};
       try { saved = await fetch(`/api/scheduling?t=${Date.now()}`, { cache: "no-store" }).then(r => r.json()); } catch {}
+      const runs = (await runsReq)?.items;
+      _itemRuns = runs && typeof runs === "object" ? runs : {};
 
       setBooleanSelect($("#schEnabled"), !!saved.enabled);
       ensureStdEnabledToggle();

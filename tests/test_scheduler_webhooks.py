@@ -614,6 +614,10 @@ def test_scheduled_sync_thread_dispatches_start_and_success_webhooks(monkeypatch
         return True
 
     monkeypatch.setattr(sync, "notify_scheduler_webhook", fake_notify)
+    import services.scheduling as scheduling
+
+    records: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    monkeypatch.setattr(scheduling, "record_scheduler_item_run", lambda context, **kwargs: records.append((dict(context), kwargs)))
 
     sync._run_pairs_thread(
         "run-123",
@@ -632,6 +636,11 @@ def test_scheduled_sync_thread_dispatches_start_and_success_webhooks(monkeypatch
     assert calls[0][1]["pair_id"] == "plex-trakt"
     assert calls[1][2]["exit_code"] == 0
     assert calls[1][2]["added_last"] == 2
+    assert len(records) == 1
+    assert records[0][0]["job_id"] == "job-1"
+    assert records[0][1]["status"] == "ok"
+    assert records[0][1]["counts"] == {"added": 2, "removed": 0, "updated": 0}
+    assert records[0][1]["duration_sec"] is not None
 
 
 @pytest.mark.parametrize(

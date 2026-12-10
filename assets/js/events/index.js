@@ -4,7 +4,7 @@
 
 import {pageBackLink, returnFromEvents} from '../page-return.js';
 import {playbackDetail, playbackTimeline, playbackUpdatedAt} from './playback-timeline.js';
-import {bindCovers, createActivityCard, dayIndexOf, dayLabel, dayRange, renderRunDetail, renderTitleDetail, routeTilesHTML, runRowsHTML, titleRowsHTML, zoneOffset} from './titles.js';
+import {bindCovers, createActivityCard, dayIndexOf, dayLabel, dayRange, instanceName, renderRunDetail, renderTitleDetail, routeTilesHTML, runRowsHTML, setInstanceLabels, titleRowsHTML, zoneOffset} from './titles.js';
 
 const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
 const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -115,15 +115,8 @@ const provShort = (src, dst) => {
 const instLabel = (prov, inst) => {
   const p = String(prov || "").toUpperCase();
   if (!p) return "";
-  const i = String(inst || "").trim();
-  if (!i || i.toLowerCase() === "default") return T("events.instDefault", {provider: p});
-  const user = SYNC_USER_LABELS[p] && SYNC_USER_LABELS[p][i];
-  if (user !== undefined && i.includes("~")) {
-    const parent = i.split("~")[0];
-    return `${instLabel(p, parent)} · ${user || i.split("~").slice(1).join("~")}`;
-  }
-  const label = (PROFILE_LABELS[p] && PROFILE_LABELS[p][i]) || i;
-  return `${p} ${label}`;
+  const name = instanceName(p, inst);
+  return name ? `${p} ${name}` : T("events.instDefault", {provider: p});
 };
 
 let PROFILE_LABELS = {};
@@ -154,6 +147,7 @@ async function loadProfileLabels(isCurrent = () => true) {
   } catch {
     if (isCurrent()) SYNC_USER_LABELS = {};
   }
+  if (isCurrent()) setInstanceLabels(PROFILE_LABELS, SYNC_USER_LABELS);
 }
 
 const GROUP_STATE = {
@@ -169,10 +163,11 @@ const groupDestState = (d) => {
   return state === "skip" && SAME_HINTS.some((h) => reason.includes(h)) ? "same" : state;
 };
 
-const sourceTile = (e) => e.source_provider ? { provider: e.source_provider, tip: instLabel(e.source_provider, e.source_instance) } : null;
+const sourceTile = (e) => e.source_provider ? { provider: e.source_provider, instance: e.source_instance, tip: instLabel(e.source_provider, e.source_instance) } : null;
 
 const groupRouteHTML = (g) => routeTilesHTML(sourceTile(g), (g.destinations || [g]).filter((d) => d.destination_provider).map((d) => ({
   provider: d.destination_provider,
+  instance: d.destination_instance,
   state: groupDestState(d),
   tip: [instLabel(d.destination_provider, d.destination_instance), statusLabel(d.status, d.domain || g.domain), FEATURE_LABEL[d.feature] || d.feature || "", reasonLabel(d.reason_code, d.reason_label)].filter(Boolean).join(" · "),
 })));
@@ -183,6 +178,7 @@ const EVENT_STATE = {
 };
 const eventRouteHTML = (e, lead = "") => routeTilesHTML(sourceTile(e), e.destination_provider ? [{
   provider: e.destination_provider,
+  instance: e.destination_instance,
   state: EVENT_STATE[e.event_type] || "",
   tip: [instLabel(e.destination_provider, e.destination_instance), EVENT_STATE[e.event_type] ? badgeOf(e) : "", reasonLabel(e.reason_code, e.reason_label)].filter(Boolean).join(" · "),
 }] : [], { lead });
@@ -604,6 +600,7 @@ export default {
     await cssReady;
     if (generation !== mountGeneration) return;
     PROFILE_LABELS = {};
+    setInstanceLabels(PROFILE_LABELS, SYNC_USER_LABELS);
 
     const ls = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
     const lset = (k, v) => { try { localStorage.setItem(k, v); } catch {} };

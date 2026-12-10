@@ -42,22 +42,22 @@ def test_title_tokens_use_external_ids_per_title():
 
 
 def test_media_servers_count_only_what_sync_can_add_by_default():
-    assert hub_missing.enabled({}, "history", "PLEX", "default")
-    assert hub_missing.enabled({}, "ratings", "kodi", "living")
-    assert not hub_missing.enabled({}, "history", "TRAKT", "default")
-    assert not hub_missing.enabled({}, "collection", "PLEX", "default")
+    assert not hub_missing.counts_all({}, "history", "PLEX", "default")
+    assert not hub_missing.counts_all({}, "ratings", "kodi", "living")
+    assert hub_missing.counts_all({}, "history", "TRAKT", "default")
+    assert hub_missing.counts_all({}, "collection", "PLEX", "default")
 
     cfg: dict[str, Any] = {}
-    hub_missing.save(cfg, "history", [("PLEX", "default"), ("TRAKT", "default")], ["TRAKT:default"])
-    assert cfg["hub"]["sync_missing"] == {"history": {"PLEX:default": False, "TRAKT:default": True}}
-    assert not hub_missing.enabled(cfg, "history", "PLEX", "default")
-    assert hub_missing.enabled(cfg, "history", "TRAKT", "default")
-    assert hub_missing.enabled(cfg, "ratings", "PLEX", "default")
+    hub_missing.save(cfg, "history", [("PLEX", "default"), ("TRAKT", "default")], ["PLEX:default"])
+    assert cfg["hub"]["count_missing"] == {"history": {"PLEX:default": True, "TRAKT:default": False}}
+    assert hub_missing.counts_all(cfg, "history", "PLEX", "default")
+    assert not hub_missing.counts_all(cfg, "history", "TRAKT", "default")
+    assert not hub_missing.counts_all(cfg, "ratings", "PLEX", "default")
 
-    hub_missing.save(cfg, "history", [("PLEX", "default")], ["PLEX:default"])
-    assert cfg["hub"]["sync_missing"] == {"history": {"TRAKT:default": True}}
-    hub_missing.save(cfg, "history", [("TRAKT", "default")], [])
-    assert "history" not in cfg["hub"]["sync_missing"]
+    hub_missing.save(cfg, "history", [("PLEX", "default")], [])
+    assert cfg["hub"]["count_missing"] == {"history": {"TRAKT:default": False}}
+    hub_missing.save(cfg, "history", [("TRAKT", "default")], ["TRAKT:default"])
+    assert "history" not in cfg["hub"]["count_missing"]
 
 
 def _state() -> dict[str, Any]:
@@ -113,7 +113,7 @@ def _rules(cfg: dict[str, Any], config_base) -> dict[tuple[str, str], Any]:
 @pytest.mark.parametrize("mode", ["one-way", "two-way"])
 def test_sync_records_titles_not_in_the_library_for_the_hub(config_base, monkeypatch, mode):
     cfg, _src, dst = history_setup(config_base, monkeypatch, [movie(1), movie(2)], [], mode=mode, options={lp.OPTION: True})
-    cfg["hub"] = {"sync_missing": {"history": {"DST:default": True, "SRC:default": True}}}
+    cfg["hub"] = {"count_missing": {"history": {"DST:default": False, "SRC:default": False}}}
     enable_presence(dst, {canonical_key(movie(2))})
     Orchestrator(cfg).run(dry_run=False, pair_scope_ids=["p1"])
 
@@ -127,7 +127,7 @@ def test_sync_records_titles_not_in_the_library_for_the_hub(config_base, monkeyp
 
 def test_failed_check_keeps_the_last_list_and_a_clean_check_clears_it(config_base, monkeypatch):
     cfg, _src, dst = history_setup(config_base, monkeypatch, [movie(1), movie(2)], [], options={lp.OPTION: True})
-    cfg["hub"] = {"sync_missing": {"history": {"DST:default": True}}}
+    cfg["hub"] = {"count_missing": {"history": {"DST:default": False}}}
     enable_presence(dst, {canonical_key(movie(2))})
     Orchestrator(cfg).run(dry_run=False, pair_scope_ids=["p1"])
     expected = frozenset(lp.title_tokens(movie(2)))

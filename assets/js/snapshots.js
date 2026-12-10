@@ -810,7 +810,7 @@ function bundleKey(s) {
     const provider = $("#ss-capture-provider", page);
     if (provider) provider.textContent = String(data.provider || "-").toUpperCase();
     const instance = $("#ss-capture-instance", page);
-    if (instance) instance.textContent = String(data.instance || "default");
+    if (instance) instance.textContent = window.CW?.ProviderMeta?.instanceLabel?.(data.provider, data.instance) || String(data.instance || "default");
     const feature = $("#ss-capture-feature", page);
     if (feature) feature.textContent = captureFeatureLabel(currentFeature);
     const items = $("#ss-capture-items", page);

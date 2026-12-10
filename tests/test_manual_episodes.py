@@ -287,7 +287,7 @@ def test_quick_add_targets_use_the_custom_account_name(monkeypatch) -> None:
     monkeypatch.setattr(editor, "_provider_instance_label", lambda cfg, provider, instance: "Living room" if instance == "P01" else "Default")
     rows = {row["instance"]: row for row in manualAPI._manual_history_targets({})}
     assert rows["P01"]["instance_label"] == "Living room"
-    assert rows["P01"]["display"] == "Trakt (Living room)"
+    assert rows["P01"]["display"] == "Trakt · Living room"
     assert rows["default"]["display"] == "Trakt"
 
 

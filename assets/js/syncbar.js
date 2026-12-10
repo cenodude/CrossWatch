@@ -219,7 +219,7 @@
       const dst = (d.dst || d.b || d.provider_dst || d.target || d.dst_name || "").toString().trim().toUpperCase();
       const feat = (d.feature || d.lane || d.kind || "").toString().trim().toLowerCase();
       const parts = [];
-      const endpoint = (provider, instance) => provider + (instance && instance !== "default" ? ` (${instance})` : "");
+      const endpoint = (provider, instance) => provider + (instance && instance !== "default" ? ` · ${window.CW?.ProviderMeta?.instanceLabel?.(provider, instance) || instance}` : "");
       if (src || dst) parts.push([endpoint(src, d.src_instance), endpoint(dst, d.dst_instance)].filter(Boolean).join(d.mode === "two-way" || d.a ? " <-> " : " -> "));
       if (feat) parts.push(feat);
       return { src, dst, feat, text: parts.join(" - ") };

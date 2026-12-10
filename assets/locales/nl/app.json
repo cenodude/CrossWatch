@@ -1712,8 +1712,8 @@
       "intro": "Kies welke accounts {{tab}} meeneemt. Sync en de Editor veranderen niet.",
       "none": "Nog geen account heeft hier gegevens.",
       "saved": "Opgeslagen. {{tab}} toont nu de gekozen accounts.",
-      "syncMissing": "Ontbrekende titels",
-      "syncMissingHelp": "Tel alleen titels die een syncpaar hier kan toevoegen"
+      "countMissing": "Ontbrekende titels",
+      "countMissingHelp": "Tel elke ontbrekende titel, ook als geen syncpaar die kan toevoegen"
     },
     "journal": {
       "summary": "Samenvatting geschiedenis",
@@ -1758,6 +1758,8 @@
     "review": {
       "mark": "Ontbreken bij {{names}} als beoordeeld markeren",
       "unmark": "Ontbreken bij {{names}} weer melden",
+      "markShort": "Ontbreken als beoordeeld markeren",
+      "unmarkShort": "Ontbreken weer melden",
       "filter": "Beoordeeld als ontbrekend",
       "done_one": "{{count}} titel als beoordeeld gemarkeerd",
       "done_other": "{{count}} titels als beoordeeld gemarkeerd",

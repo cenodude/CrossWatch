@@ -1583,8 +1583,8 @@ def _hub_account_rows(cfg: dict[str, Any], profile_id: str, feature: str) -> lis
     rows = hub_accounts.accounts(cfg, user_filter, feature, state, extra)
     if feature in hub_missing.FEATURES:
         for row in rows:
-            row["sync_missing"] = hub_missing.enabled(cfg, feature, row["provider"], row["instance"])
-            row["sync_missing_default"] = hub_missing.default(row["provider"])
+            row["count_missing"] = hub_missing.counts_all(cfg, feature, row["provider"], row["instance"])
+            row["count_missing_default"] = hub_missing.default(row["provider"])
     return rows
 
 
@@ -1613,8 +1613,8 @@ def api_profile_hub_accounts_save(request: Request, payload: dict[str, Any] = Bo
         return _json_error("profile_scope_denied", 403)
     feature = str(payload.get("feature") or "")
     wanted = payload.get("excluded")
-    sync_missing = payload.get("sync_missing")
-    if feature not in hub_accounts.FEATURES or not isinstance(wanted, list) or not isinstance(sync_missing, (list, type(None))):
+    count_missing = payload.get("count_missing")
+    if feature not in hub_accounts.FEATURES or not isinstance(wanted, list) or not isinstance(count_missing, (list, type(None))):
         return _json_error("invalid_request", 400)
     profile_id = str(effective_user_profile_id(cfg, token, user_profile) or "").strip()
     visible = [(row["provider"], row["instance"]) for row in _hub_account_rows(cfg, profile_id, feature)]
@@ -1622,8 +1622,8 @@ def api_profile_hub_accounts_save(request: Request, payload: dict[str, Any] = Bo
 
     def save(current: dict[str, Any]) -> None:
         hub_accounts.save(current, user_filter, feature, visible, wanted)
-        if sync_missing is not None:
-            hub_missing.save(current, feature, visible, sync_missing)
+        if count_missing is not None:
+            hub_missing.save(current, feature, visible, count_missing)
 
     update_config(save)
     profile_history.clear_history_cache()

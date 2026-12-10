@@ -124,7 +124,7 @@
     return `
       <div class="activity-route">
         ${endpointHTML(item, "source")}
-        <span class="activity-route-arrow" aria-hidden="true"></span>
+        <span class="cw-route-arrow activity-route-arrow" aria-hidden="true"></span>
         <span class="activity-targets">${targets.map(targetEndpointHTML).join("")}</span>
       </div>
     `;
