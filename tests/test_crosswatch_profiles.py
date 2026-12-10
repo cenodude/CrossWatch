@@ -1818,7 +1818,7 @@ def test_editor_import_provider_options_include_instance_labels() -> None:
 
     assert "_provider_instance_label" in editor_api
     assert '"instance_label": instance_label' in editor_api
-    assert '"display": label if instance == "default" else f"{label} ({instance_label})"' in editor_api
+    assert '"display": label if instance == "default" else f"{label} · {instance_label}"' in editor_api
     assert '"instances": [' in editor_api
     assert '"label": _provider_instance_label(cfg, name, inst)' in editor_api
     assert 'typeof x === "object"' in editor_importers
@@ -2599,7 +2599,7 @@ def test_insights_crosswatch_snapshots_include_profiles(tmp_path: Path, monkeypa
     snapshots = TestClient(app).get("/api/insights?limit_samples=0&history=0").json()["crosswatch_snapshots"]
 
     profile_rows = {row["id"]: row for row in snapshots["_profiles"]}
-    assert profile_rows["CW-P01"]["label"] == "CW-P01 - Desk"
+    assert profile_rows["CW-P01"]["label"] == "Desk"
     assert "root_dir" not in profile_rows["CW-P01"]
     assert snapshots["ratings"]["actual"] == "20260101T000000Z-ratings.json"
     assert snapshots["_by_profile"]["CW-P01"]["ratings"]["actual"] == "20260202T000000Z-ratings.json"

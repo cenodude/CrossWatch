@@ -588,7 +588,7 @@
             return `
               <label class="cw-upw-route${isOn ? " is-selected" : ""}${owner ? " is-locked" : ""}" data-resource-option>
                 <input class="cw-upw-check" type="checkbox" data-resource-key="${esc(key)}" value="${esc(row.id)}" ${isOn ? "checked" : ""} ${owner ? "disabled" : ""}>
-                <span class="cw-upw-route-flow">${refs[0] ? routeEnd(refs[0]) : ""}<span class="cw-upw-route-arrow">${icon("arrow_forward")}</span>${refs[1] ? routeEnd(refs[1]) : ""}</span>
+                <span class="cw-upw-route-flow">${refs[0] ? routeEnd(refs[0]) : ""}<span class="cw-upw-route-arrow" aria-hidden="true"><span class="cw-route-arrow"></span></span>${refs[1] ? routeEnd(refs[1]) : ""}</span>
                 <span class="cw-upw-route-meta">${meta}${features.map((feature) => `<em>${esc(feature)}</em>`).join("")}</span>
                 <span class="cw-upw-switch" aria-hidden="true"></span>
               </label>`;

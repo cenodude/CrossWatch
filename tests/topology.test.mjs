@@ -419,16 +419,18 @@ test("separate pairs on the same edge retain their numbers when features are mer
   } finally { window.cx = previous; }
 });
 
-test("zoom keeps its center, supports zooming out and clamps panning to the graph", () => {
+test("zoom keeps its center, supports zooming out and pans until the graph edge reaches the middle", () => {
   const fit = graphViewBox(800, 400, 1);
   assert.deepEqual([fit.x, fit.y, fit.width, fit.height], [0, 0, 800, 400]);
+  const moved = graphViewBox(800, 400, 1, { x: .75, y: .25 });
+  assert.deepEqual([moved.x, moved.y], [200, -100]);
   const enlarged = graphViewBox(800, 400, 2);
   assert.deepEqual([enlarged.x, enlarged.y, enlarged.width, enlarged.height], [200, 100, 400, 200]);
   const edge = graphViewBox(800, 400, 2, { x: 100, y: -100 });
-  assert.equal(edge.x + edge.width, 800);
-  assert.equal(edge.y, 0);
+  assert.equal(edge.x + edge.width / 2, 800);
+  assert.equal(edge.y + edge.height / 2, 0);
   const zoomedOut = graphViewBox(800, 400, .5, edge.center);
-  assert.deepEqual([zoomedOut.x, zoomedOut.y, zoomedOut.width, zoomedOut.height], [-400, -200, 1600, 800]);
+  assert.deepEqual([zoomedOut.x, zoomedOut.y, zoomedOut.width, zoomedOut.height], [0, -400, 1600, 800]);
   assert.equal(graphViewBox(800, 400, 10).scale, 2.5);
   assert.equal(graphViewBox(800, 400, .1).scale, .5);
 });

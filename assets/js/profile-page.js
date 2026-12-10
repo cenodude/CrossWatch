@@ -786,7 +786,7 @@
     }).filter(Boolean);
   };
   const routeSegmentHtml = (segment) => {
-    const arrow = `<span class="material-symbols-rounded cw-profile-activity-route-arrow" aria-hidden="true">${segment.both ? "sync_alt" : "chevron_right"}</span>`;
+    const arrow = `<span class="cw-route-arrow${segment.both ? " is-two" : ""} cw-profile-activity-route-arrow" aria-hidden="true"></span>`;
     const dests = segment.dests.map((dest) => activityProviderChip(dest) || `<span>${esc(dest)}</span>`).join("");
     const more = segment.more ? `<span>+${segment.more}</span>` : "";
     return `${activityProviderChip(segment.src) || esc(segment.src)}${arrow}${dests}${more}`;
@@ -796,7 +796,7 @@
     const from = activityLogo(source.provider, "", source.instance);
     const to = (Array.isArray(route?.destinations) ? route.destinations : []).map((dest) => activityLogo(dest?.provider, "", dest?.instance)).join("");
     if (!from || !to) return "";
-    const arrow = `<span class="material-symbols-rounded cw-profile-activity-route-arrow" aria-hidden="true">${route.both ? "sync_alt" : "arrow_forward"}</span>`;
+    const arrow = `<span class="cw-route-arrow${route.both ? " is-two" : ""} cw-profile-activity-route-arrow" aria-hidden="true"></span>`;
     const more = Number(route.more || 0) > 0 ? `<span>+${Number(route.more)}</span>` : "";
     return `<span class="cw-profile-activity-route">${from}${arrow}${to}${more}</span>`;
   };
@@ -843,7 +843,7 @@
     if (parts.length < 2 || parts.some((part) => !activityProviderKey(part))) return "";
     const nodes = parts.map(activityProviderChip).filter(Boolean);
     if (nodes.length < 2) return "";
-    return nodes.map((node, index) => `${index ? `<span class="material-symbols-rounded cw-profile-activity-route-arrow" aria-hidden="true">chevron_right</span>` : ""}${node}`).join("");
+    return nodes.map((node, index) => `${index ? `<span class="cw-route-arrow cw-profile-activity-route-arrow" aria-hidden="true"></span>` : ""}${node}`).join("");
   };
   const activityChipHtml = (bit) => {
     if (bit && typeof bit === "object") return `<span class="cw-profile-activity-chip">${bit.html}</span>`;
@@ -985,7 +985,7 @@
     const from = activityLogo(source);
     const to = dests.map((dest) => activityLogo(dest.provider, dest.state)).join("");
     if (!from && !to) return "";
-    const arrow = from && to ? `<span class="material-symbols-rounded cw-hub-act-arrow" aria-hidden="true">arrow_forward</span>` : "";
+    const arrow = from && to ? `<span class="cw-route-arrow cw-hub-act-arrow" aria-hidden="true"></span>` : "";
     return `<span class="cw-hub-act-route">${from ? `<span class="cw-hub-act-src">${from}${arrow}</span>` : ""}${to}</span>`;
   };
 
@@ -2126,7 +2126,7 @@
     const sourceHtml = providerIconHtml(route.source);
     const sinkHtml = route.sinks.map(providerIconHtml).filter(Boolean).join("");
     const sep = sourceHtml && sinkHtml && route.routed
-      ? `<span class="cw-profile-provider-sep material-symbols-rounded" aria-hidden="true">chevron_right</span>`
+      ? `<span class="cw-route-arrow cw-profile-provider-sep" aria-hidden="true"></span>`
       : "";
     const badges = `${sourceHtml}${sep}${sinkHtml}`;
     const providerNode = $("#profile-now-provider");
@@ -3865,7 +3865,7 @@
 
   function timelineChipTitle(ref, role, rating = null) {
     const name = visibleProviderLabel(ref.provider) || ref.provider;
-    const label = String(ref.instance || "default").toLowerCase() === "default" ? name : `${name} (${ref.instance})`;
+    const label = String(ref.instance || "default").toLowerCase() === "default" ? name : `${name} · ${window.CW?.ProviderMeta?.instanceLabel?.(ref.provider, ref.instance) || ref.instance}`;
     const verbs = { present: "profile.chips.on", missing: "profile.chips.notOn", acknowledged: "profile.chips.reviewed", source: "profile.chips.playedOn", sink: "profile.chips.sentTo" };
     return `${verbs[role] ? T(verbs[role], { name: label }) : label}${rating != null ? ` · ${rating}/10` : ""}`.trim();
   }
@@ -3989,7 +3989,7 @@
     const sinks = timelineEndpoints(item?.targets).filter((ref) => `${ref.provider}:${ref.instance}` !== sourceKey);
     const from = source ? timelineProviderChip(source, "source") : "";
     const to = sinks.length
-      ? `<span class="material-symbols-rounded cw-hist-route-arrow" aria-hidden="true">arrow_forward</span><span class="cw-hist-providers">${providerChipStrip(sinks.map((ref) => timelineChipEntry(ref, "sink")), "cw-hist-provider")}</span>`
+      ? `<span class="cw-route-arrow cw-hist-route-arrow" aria-hidden="true"></span><span class="cw-hist-providers">${providerChipStrip(sinks.map((ref) => timelineChipEntry(ref, "sink")), "cw-hist-provider")}</span>`
       : "";
     const label = sinks.length ? T("profile.scrobble.sentTo", { count: sinks.length }) : T("profile.scrobble.notSent");
     return `<span class="cw-hist-route${sinks.length ? "" : " is-unsent"}">${from}${to}${cardActionsButton("data-hub-route-actions", `${label}. Scrobble actions`)}</span>`;
@@ -4123,6 +4123,8 @@
 
   const HUB_ACCOUNT_TABS = { history: "profile.history.title", ratings: "profile.ratings.title", watchlist: "common.media.watchlist", collection: "profile.tabs.collection" };
   let accountsFeature = "";
+  let accountsCounts = null;
+  const accountKey = (row) => `${row.provider}:${row.instance}`;
 
   function accountsMarkup(rows, attr = "account", checked = (row) => row.included !== false, preset = () => true) {
     const groups = new Map();
@@ -4138,6 +4140,23 @@
     }).join("") || `<div class="cw-tl-dialog-note">${TH("profile.accounts.none")}</div>`;
   }
 
+  function readAccountCounts() {
+    if (!accountsCounts) return;
+    document.querySelectorAll("#profile-accounts-missing input[data-count-missing]").forEach((input) => accountsCounts.values.set(input.dataset.countMissing, input.checked));
+  }
+
+  function renderAccountCounts() {
+    const dialog = $("#profile-accounts-dialog");
+    const section = $("#profile-accounts-missing-section");
+    const list = $("#profile-accounts-missing");
+    if (!dialog || !section || !list) return;
+    readAccountCounts();
+    const shown = new Set([...dialog.querySelectorAll("input[data-account]")].filter((input) => input.checked).map((input) => input.dataset.account));
+    const rows = accountsCounts ? accountsCounts.rows.filter((row) => shown.has(accountKey(row))) : [];
+    section.hidden = rows.length < 2;
+    list.innerHTML = rows.length < 2 ? "" : accountsMarkup(rows, "count-missing", (row) => accountsCounts.values.get(accountKey(row)), (row) => !!row.count_missing_default);
+  }
+
   async function openAccounts(feature) {
     const dialog = $("#profile-accounts-dialog");
     const list = $("#profile-accounts-list");
@@ -4151,6 +4170,7 @@
     const missingList = $("#profile-accounts-missing");
     submit.disabled = true;
     list.innerHTML = `<div class="cw-tl-dialog-note">${TH("common.status.loading")}</div>`;
+    accountsCounts = null;
     if (missingSection && missingList) {
       missingSection.hidden = true;
       missingList.innerHTML = "";
@@ -4162,11 +4182,9 @@
       if (!dialog.open || accountsFeature !== feature) return;
       const rows = Array.isArray(data.accounts) ? data.accounts : [];
       list.innerHTML = accountsMarkup(rows);
-      const counted = rows.filter((row) => typeof row.sync_missing === "boolean");
-      if (missingSection && missingList && rows.length > 1 && counted.length) {
-        missingList.innerHTML = accountsMarkup(counted, "sync-missing", (row) => row.sync_missing, (row) => !!row.sync_missing_default);
-        missingSection.hidden = false;
-      }
+      const counted = rows.filter((row) => typeof row.count_missing === "boolean");
+      accountsCounts = counted.length ? { rows: counted, values: new Map(counted.map((row) => [accountKey(row), row.count_missing])) } : null;
+      renderAccountCounts();
       submit.disabled = !rows.length || data.can_edit === false;
     } catch (error) {
       list.innerHTML = `<div class="cw-tl-dialog-note">${esc(error?.message || T("common.status.failed"))}</div>`;
@@ -4179,8 +4197,9 @@
     const feature = accountsFeature;
     const excluded = [...dialog.querySelectorAll("input[data-account]")].filter((input) => !input.checked).map((input) => input.dataset.account);
     const body = { feature, excluded };
-    if ($("#profile-accounts-missing-section")?.hidden === false) {
-      body.sync_missing = [...dialog.querySelectorAll("input[data-sync-missing]")].filter((input) => input.checked).map((input) => input.dataset.syncMissing);
+    if (accountsCounts) {
+      readAccountCounts();
+      body.count_missing = [...accountsCounts.values].filter(([, on]) => on).map(([key]) => key);
     }
     try {
       await post("/api/profile/hub-accounts", body);
@@ -4199,7 +4218,14 @@
     dialog.querySelector("form")?.addEventListener("submit", (event) => void saveAccounts(event));
     dialog.addEventListener("click", (event) => {
       if (event.target?.closest?.("[data-accounts-cancel]")) dialog.close();
-      if (event.target?.closest?.("[data-accounts-reset]")) dialog.querySelectorAll("input[data-account], input[data-sync-missing]").forEach((input) => { input.checked = input.dataset.default !== "0"; });
+      if (!event.target?.closest?.("[data-accounts-reset]")) return;
+      dialog.querySelectorAll("input[data-account]").forEach((input) => { input.checked = input.dataset.default !== "0"; });
+      accountsCounts?.rows.forEach((row) => accountsCounts.values.set(accountKey(row), !!row.count_missing_default));
+      $("#profile-accounts-missing").innerHTML = "";
+      renderAccountCounts();
+    });
+    dialog.addEventListener("change", (event) => {
+      if (event.target?.matches?.("input[data-account]")) renderAccountCounts();
     });
     document.addEventListener("click", (event) => {
       const button = event.target?.closest?.("[data-hub-accounts]");
@@ -4991,7 +5017,7 @@
     if (String(raw.key || "").startsWith("scrobble:")) {
       const source = timelineEndpoints([raw.source])[0] || null;
       const sinks = timelineEndpoints(raw.targets).filter((ref) => !source || `${ref.provider}:${ref.instance}` !== `${source.provider}:${source.instance}`);
-      const arrow = `<span class="material-symbols-rounded cw-hist-route-arrow" aria-hidden="true">arrow_forward</span>`;
+      const arrow = `<span class="cw-route-arrow cw-hist-route-arrow" aria-hidden="true"></span>`;
       const to = sinks.length ? `${arrow}${providerChipStrip(sinks.map((ref) => timelineChipEntry(ref, "sink")), "cw-hist-provider")}` : `<span>${TH("profile.scrobble.notSent")}</span>`;
       return { route: true, html: `${source ? timelineProviderChip(source, "source") : ""}${to}` };
     }
@@ -5317,9 +5343,10 @@
     const missing = timelineEndpoints(item.missing).filter((ref) => !only || `${ref.provider}:${ref.instance}` === only);
     const reviewed = timelineEndpoints(item.acknowledged);
     const names = (refs) => refs.map(accountName).join(", ");
+    const logos = (refs) => refs.map((ref) => ({ src: providerLogo(ref.provider), name: accountName(ref) }));
     return [
-      ...(missing.length ? [{ label: T("profile.review.mark", { names: names(missing) }), icon: "notifications_off", run: () => void reviewGaps({ kind, keys: [item.key], endpoint: only, reload }) }] : []),
-      ...(reviewed.length ? [{ label: T("profile.review.unmark", { names: names(reviewed) }), icon: "notifications_active", run: () => void reviewGaps({ kind, keys: [item.key], undo: true, reload }) }] : []),
+      ...(missing.length ? [{ label: T("profile.review.markShort"), ariaLabel: T("profile.review.mark", { names: names(missing) }), logos: logos(missing), icon: "notifications_off", run: () => void reviewGaps({ kind, keys: [item.key], endpoint: only, reload }) }] : []),
+      ...(reviewed.length ? [{ label: T("profile.review.unmarkShort"), ariaLabel: T("profile.review.unmark", { names: names(reviewed) }), logos: logos(reviewed), icon: "notifications_active", run: () => void reviewGaps({ kind, keys: [item.key], undo: true, reload }) }] : []),
     ];
   }
 

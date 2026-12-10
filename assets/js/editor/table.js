@@ -110,7 +110,7 @@
       const sides = ["source", "target"].map(side => {
         const value = group[side];
         const codes = value.episodes.map(item => `S${String(item.season).padStart(2, "0")}E${String(item.episode).padStart(2, "0")}`).join(", ");
-        return `${value.provider} (${value.instance}): ${codes}`;
+        return `${window.CW?.ProviderMeta?.placeLabel?.(value.provider, value.instance) || value.provider}: ${codes}`;
       });
       badge.title = [group.name, group.pair_name, ...sides, T(group.scrobble ? "editor.table.scrobblesOn" : "editor.table.scrobblesOff")].join("\n");
       badge.setAttribute("aria-label", T("editor.table.groupLabel", {title: badge.title}));

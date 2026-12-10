@@ -1712,8 +1712,8 @@
       "intro": "Choose which accounts {{tab}} includes. Sync and the Editor are not affected.",
       "none": "No account has data here yet.",
       "saved": "Saved. {{tab}} now shows the chosen accounts.",
-      "syncMissing": "Missing counts",
-      "syncMissingHelp": "Only count titles a sync pair can add here"
+      "countMissing": "Missing counts",
+      "countMissingHelp": "Count every missing title, even ones no sync pair can add"
     },
     "journal": {
       "summary": "History summary",
@@ -1758,6 +1758,8 @@
     "review": {
       "mark": "Mark missing on {{names}} as reviewed",
       "unmark": "Flag missing on {{names}} again",
+      "markShort": "Mark missing as reviewed",
+      "unmarkShort": "Flag missing again",
       "filter": "Reviewed as missing",
       "done_one": "{{count}} title marked reviewed",
       "done_other": "{{count}} titles marked reviewed",

@@ -95,7 +95,7 @@
     const instance = String(ref?.instance || "default");
     const name = window.CW?.ProviderMeta?.label?.(provider) || provider;
     const logo = window.CW?.ProviderMeta?.logoPath?.(provider) || "";
-    const title = `${name}${instance !== "default" ? ` · ${instance}` : ""}${missing ? " · missing" : ""}`;
+    const title = `${window.CW?.ProviderMeta?.placeLabel?.(provider, instance) || name}${missing ? " · missing" : ""}`;
     const mark = missing ? "" : ref?.rating != null ? `<em>${esc(ref.rating)}</em>` : `<span class="cw-mm-provider-mark material-symbols-rounded" aria-hidden="true">check</span>`;
     return { provider, instance, title, inner: `${logo ? `<img src="${esc(logo)}" alt="" loading="lazy">` : `<b>${esc(name.slice(0, 2))}</b>`}${mark}` };
   }

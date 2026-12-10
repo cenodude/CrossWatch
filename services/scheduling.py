@@ -748,6 +748,103 @@ def _topo_order(jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+_ITEM_RUNS_LOCK = threading.Lock()
+_ITEM_RUN_STATUSES = ("ok", "failed", "cancelled", "skipped")
+_ITEM_RUN_LIMIT = 500
+
+
+def _item_run_keys(context: dict[str, Any]) -> tuple[str, str]:
+    if str(context.get("source") or "").strip().lower() not in ("scheduler", "scheduler_event"):
+        return "", ""
+    mode = str(context.get("scheduler_mode") or "").strip().lower()
+
+    def value(name: str) -> str:
+        return str(context.get(name) or "").strip()
+
+    if mode == "advanced" and value("job_id"):
+        return f"job:{value('job_id')}", ""
+    if mode == "advanced_workflow" and value("workflow_id") and value("workflow_step_id"):
+        return f"step:{value('workflow_id')}:{value('workflow_step_id')}", f"workflow:{value('workflow_id')}"
+    if mode == "advanced_capture" and value("capture_job_id"):
+        return f"capture:{value('capture_job_id')}", ""
+    if mode == "advanced_backup" and value("backup_job_id"):
+        return f"backup:{value('backup_job_id')}", ""
+    if mode == "event" and value("scheduler_rule_id"):
+        return f"rule:{value('scheduler_rule_id')}", ""
+    return "", ""
+
+
+def scheduler_item_runs() -> dict[str, dict[str, Any]]:
+    try:
+        conn = get_conn()
+        if conn is None:
+            return {}
+        row = conn.execute("SELECT value_text FROM local_meta WHERE key='scheduler_item_runs'").fetchone()
+        saved = json.loads(row["value_text"]) if row is not None else {}
+    except Exception:
+        return {}
+    if not isinstance(saved, dict):
+        return {}
+    return {str(key): value for key, value in saved.items() if isinstance(value, dict)}
+
+
+def record_scheduler_item_run(
+    context: dict[str, Any] | None,
+    *,
+    status: str,
+    duration_sec: Any = None,
+    counts: dict[str, Any] | None = None,
+) -> None:
+    key, parent = _item_run_keys(dict(context or {}))
+    if not key:
+        return
+    status = status if status in _ITEM_RUN_STATUSES else "failed"
+    finished = _now_ts()
+    tallies = {name: _as_int((counts or {}).get(name), 0, minimum=0) for name in ("added", "removed", "updated")}
+    record: dict[str, Any] = {"at": finished, "status": status, **tallies}
+    try:
+        if duration_sec is not None:
+            record["duration_sec"] = round(max(0.0, float(duration_sec)), 1)
+    except (TypeError, ValueError):
+        pass
+    with _ITEM_RUNS_LOCK:
+        runs = scheduler_item_runs()
+        runs[key] = record
+        if parent:
+            try:
+                started = round(float((context or {}).get("workflow_started_at") or 0), 3)
+            except (TypeError, ValueError):
+                started = 0.0
+            previous = runs.get(parent) or {}
+            same_run = started > 0 and previous.get("started_at") == started
+            whole: dict[str, Any] = {
+                "at": finished,
+                "started_at": started,
+                "status": previous.get("status") if same_run and previous.get("status") != "ok" else status,
+            }
+            for name, count in tallies.items():
+                whole[name] = count + (_as_int(previous.get(name), 0, minimum=0) if same_run else 0)
+            if started > 0:
+                whole["duration_sec"] = round(max(0.0, time.time() - started), 1)
+            elif "duration_sec" in record:
+                whole["duration_sec"] = record["duration_sec"]
+            runs[parent] = whole
+        if len(runs) > _ITEM_RUN_LIMIT:
+            runs = dict(sorted(runs.items(), key=lambda item: _as_int(item[1].get("at"), 0), reverse=True)[:_ITEM_RUN_LIMIT])
+        try:
+            conn = get_conn()
+            if conn is None:
+                return
+            with conn:
+                conn.execute(
+                    "INSERT INTO local_meta(key,value_text,value_type,updated_at) VALUES('scheduler_item_runs',?,'text',?) "
+                    "ON CONFLICT(key) DO UPDATE SET value_text=excluded.value_text,updated_at=excluded.updated_at",
+                    (json.dumps(runs, separators=(",", ":")), time.time_ns()),
+                )
+        except Exception:
+            pass
+
+
 class SyncScheduler:
     def __init__(
         self,
@@ -1040,6 +1137,7 @@ class SyncScheduler:
             row.update({"enabled": schedule["enabled"], "next_run_at": next_ts, "next_run_iso": _format_display_datetime(next_ts, cfg) if next_ts else ""})
             profiles[pid] = row
         st["profiles"] = profiles
+        st["items"] = scheduler_item_runs()
         return st
 
     def _event_match(self, rule: dict[str, Any], event: dict[str, Any]) -> bool:
@@ -1248,6 +1346,8 @@ class SyncScheduler:
                 self._log(f"event rule {rule.get('id')} run failed: {e}", level="ERROR")
                 err = "event_rule_failed"
                 ok = False
+            if not ok:
+                self._record_start_failure(sync_payload)
 
             with self._lock:
                 self._status["last_run_ok"] = ok
@@ -1282,6 +1382,13 @@ class SyncScheduler:
             return bool(self.run_sync_fn(payload))
         except TypeError:
             return bool(self.run_sync_fn())
+
+    def _record_start_failure(self, payload: dict[str, Any]) -> None:
+        try:
+            busy = bool(self.is_sync_running_fn())
+        except Exception:
+            busy = False
+        record_scheduler_item_run(payload, status="skipped" if busy else "failed")
 
     def _notify_sync_start_rejected(self, payload: dict[str, Any], reason: str) -> None:
         summary = {
@@ -1534,6 +1641,7 @@ class SyncScheduler:
                 ok_all = False
                 self._log(f"advanced: job {j['id']} failed", level="ERROR")
                 self._notify_sync_start_rejected(payload, "advanced job failed")
+                self._record_start_failure(payload)
             else:
                 self._log(f"advanced: job {j['id']} ok", level="INFO")
                 if overlap_pairs is not None and _now_ts() >= standard_due_at:
@@ -1563,6 +1671,7 @@ class SyncScheduler:
                 break
 
             workflow_ok = True
+            workflow_started_at = round(time.time(), 3)
             steps = list(workflow.get("steps") or [])
             for step in steps:
                 if self._stop.is_set():
@@ -1588,6 +1697,7 @@ class SyncScheduler:
                     "scheduler_mode": "advanced_workflow",
                     "workflow_id": workflow["id"],
                     "workflow_step_id": step["id"],
+                    "workflow_started_at": workflow_started_at,
                     "pair_id": step["pair_id"],
                 }
 
@@ -1598,6 +1708,7 @@ class SyncScheduler:
                     workflow_ok = False
                     self._log(f"advanced workflow: step {step['id']} failed", level="ERROR")
                     self._notify_sync_start_rejected(payload, "advanced workflow step failed")
+                    self._record_start_failure(payload)
                 else:
                     self._log(f"advanced workflow: step {step['id']} ok", level="INFO")
                     if overlap_pairs is not None and _now_ts() >= standard_due_at:
@@ -1652,7 +1763,9 @@ class SyncScheduler:
                 f"advanced capture: running job {j['id']} for {j['provider']}:{j['feature']}",
                 level="INFO",
             )
+            started = time.monotonic()
             ok = self._run_sync(payload)
+            record_scheduler_item_run(payload, status="ok" if ok else "failed", duration_sec=time.monotonic() - started)
             if not ok:
                 ok_all = False
                 self._log(f"advanced capture: job {j['id']} failed", level="ERROR")
@@ -1722,7 +1835,9 @@ class SyncScheduler:
                 f"advanced backup: running job {j['id']} for {j['scope']}",
                 level="INFO",
             )
+            started = time.monotonic()
             ok = self._run_sync(payload)
+            record_scheduler_item_run(payload, status="ok" if ok else "failed", duration_sec=None if j.get("managed") else time.monotonic() - started)
             if not ok:
                 ok_all = False
                 self._log(f"advanced backup: job {j['id']} failed", level="ERROR")

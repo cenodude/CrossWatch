@@ -39,7 +39,7 @@ def proposal_config(monkeypatch: pytest.MonkeyPatch):
 @pytest.mark.parametrize("action,args,title,params", [
     ("run_pair", {"pair_id": "p1"}, "Run sync: PLEX → TRAKT", {"pair_id": "p1"}),
     ("create_capture", {"provider": "trakt", "feature": "HISTORY"}, "Create capture: Trakt history", {"provider": "TRAKT", "instance": "default", "feature": "history"}),
-    ("create_capture", {"provider": "TRAKT", "feature": "history", "instance": "other"}, "Create capture: Trakt history (other)", {"provider": "TRAKT", "instance": "other", "feature": "history"}),
+    ("create_capture", {"provider": "TRAKT", "feature": "history", "instance": "other"}, "Create capture: Trakt · other history", {"provider": "TRAKT", "instance": "other", "feature": "history"}),
     ("refresh_anime_mapping", {}, "Update anime mapping", {}),
     ("test_connections", {}, "Test all connections", {}),
 ])

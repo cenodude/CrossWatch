@@ -383,6 +383,93 @@ function bundleKey(s) {
     setSub("scheduled", overview.scheduledJobs ? T("snapshots.queuedDrafted") : T("snapshots.noQueued"));
   }
 
+  const MOBILE_QUERY = matchMedia("(max-width:760px)");
+  const mobileView = () => MOBILE_QUERY.matches && typeof window.CW?.MobileUI?.sheet === "function";
+  let mobileSheet = null;
+
+  function closeMobileSheet() {
+    mobileSheet?.close();
+  }
+
+  function openMobileSheet(panel, title, trigger, onClose) {
+    if (!panel || !mobileView() || mobileSheet) return null;
+    const dialog = window.CW.MobileUI.sheet(panel, {
+      title,
+      trigger,
+      onClose: () => {
+        if (mobileSheet === dialog) mobileSheet = null;
+        onClose?.();
+      },
+    });
+    mobileSheet = dialog;
+    return dialog;
+  }
+
+  function onMobileBar(kind, trigger) {
+    const page = document.getElementById("page-snapshots");
+    if (!page) return;
+    if (kind === "create") openMobileSheet($(".ss-card.ss-accent", page), T("snapshots.create.title"), trigger);
+    if (kind === "filters") openMobileSheet($(".ss-toolbar .ss-filterbar", page), T("snapshots.filters"), trigger);
+    if (kind === "tools") openMobileSheet($('.ss-card[data-coll="tools"]', page), T("snapshots.tools.title"), trigger);
+  }
+
+  function captureSheetAction(source, onPick) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `cw-btn ss-m-action${source.classList.contains("danger") ? " is-danger" : ""}`;
+    btn.disabled = source.disabled;
+    const glyph = document.createElement("span");
+    glyph.className = "material-symbols-rounded";
+    glyph.setAttribute("aria-hidden", "true");
+    glyph.textContent = source.querySelector(".material-symbols-rounded")?.textContent || "chevron_right";
+    const label = document.createElement("span");
+    label.textContent = source.querySelector(".ss-tool-title")?.textContent || source.textContent.trim();
+    btn.append(glyph, label);
+    btn.addEventListener("click", () => onPick(source));
+    return btn;
+  }
+
+  function openCaptureSheet(trigger) {
+    const page = document.getElementById("page-snapshots");
+    const card = page && $('.ss-card[data-coll="restore"]', page);
+    const snap = state.selectedSnap;
+    if (!card || !snap || !mobileView() || mobileSheet) return;
+    const parent = card.parentElement;
+    const wrap = document.createElement("div");
+    wrap.className = "ss-m-capture";
+    parent.insertBefore(wrap, card);
+    wrap.append(card);
+    const picks = Array.isArray(state.diffPick) ? state.diffPick.filter(Boolean) : [];
+    if (!picks.length || (picks.length === 1 && picks[0] === state.selectedPath)) {
+      const actions = document.createElement("div");
+      actions.className = "ss-m-actions";
+      ["#ss-export-selected", "#ss-delete"].forEach((sel) => {
+        const source = $(sel, page);
+        if (!source) return;
+        actions.append(captureSheetAction(source, (src) => {
+          closeMobileSheet();
+          setTimeout(() => { if (!src.disabled) src.click(); }, 0);
+        }));
+      });
+      wrap.append(actions);
+    }
+    const feature = String(snap.feature || "").toLowerCase();
+    const title = `${_providerMetaById(snap.provider)?.label || String(snap.provider || "").toUpperCase()} · ${feature === "all" ? T("snapshots.allFeatures") : feature}`;
+    openMobileSheet(wrap, title, trigger, () => {
+      wrap.before(card);
+      wrap.remove();
+    });
+  }
+
+  async function openCaptureOnMobile(path, trigger) {
+    if (state.selectedPath !== path) await selectSnapshot(path);
+    if (state.selectedPath === path) openCaptureSheet(trigger);
+  }
+
+  MOBILE_QUERY.addEventListener("change", () => {
+    if (!MOBILE_QUERY.matches) closeMobileSheet();
+  });
+
   function render() {
     const page = document.getElementById("page-snapshots");
     if (!page) return;
@@ -392,6 +479,7 @@ function bundleKey(s) {
     const latest = overview.latest;
     const latestMain = latest ? snapCreatedMinuteText(latest) : "-";
     const latestSub = latest ? `${String(latest.provider || "-").toUpperCase()} / ${String(latest.feature || "-").toLowerCase()}` : T("snapshots.none");
+    page.classList.toggle("ss-mobile-ui", typeof window.CW?.MobileUI?.sheet === "function");
     page.innerHTML = `
       <div class="ss-top cw-page-hero cw-page-hero-captures" data-hero-icon="database">
         <div class="ss-top-copy cw-page-hero-copy">
@@ -412,6 +500,11 @@ function bundleKey(s) {
         ${summaryCard("layers", T("snapshots.stats.fullSets"), overview.fullSets, T("snapshots.stats.complete"), "full-sets")}
         ${summaryCard("calendar_month", T("snapshots.stats.latest"), latestMain, latestSub, "latest")}
         ${summaryCard("schedule", T("snapshots.stats.scheduled"), overview.scheduledJobs, overview.scheduledJobs ? T("snapshots.queuedDrafted") : T("snapshots.noQueued"), "scheduled")}
+      </div>
+      <div class="ss-m-bar">
+        <button type="button" class="cw-btn primary" data-ss-m="create"><span class="material-symbols-rounded" aria-hidden="true">add</span><span>${TH("snapshots.create.title")}</span></button>
+        <button type="button" class="cw-btn" data-ss-m="filters"><span class="material-symbols-rounded" aria-hidden="true">filter_list</span><span>${TH("snapshots.filters")}</span><span class="ss-m-count"></span></button>
+        <button type="button" class="cw-btn" data-ss-m="tools"><span class="material-symbols-rounded" aria-hidden="true">build</span><span>${TH("snapshots.tools.title")}</span></button>
       </div>
       <div class="ss-wrap">
         <div class="ss-col">
@@ -628,6 +721,10 @@ function bundleKey(s) {
       renderList();
     });
 
+    $(".ss-m-bar", page)?.addEventListener("click", (ev) => {
+      const btn = ev.target?.closest?.("[data-ss-m]");
+      if (btn && !btn.disabled) onMobileBar(btn.dataset.ssM, btn);
+    });
     $("#ss-restore", page)?.addEventListener("click", () => onRestore());
     $("#ss-delete", page)?.addEventListener("click", () => onDeleteSelected());
     $("#ss-export-selected", page)?.addEventListener("click", () => onExportSelected());
@@ -810,7 +907,7 @@ function bundleKey(s) {
     const provider = $("#ss-capture-provider", page);
     if (provider) provider.textContent = String(data.provider || "-").toUpperCase();
     const instance = $("#ss-capture-instance", page);
-    if (instance) instance.textContent = String(data.instance || "default");
+    if (instance) instance.textContent = window.CW?.ProviderMeta?.instanceLabel?.(data.provider, data.instance) || String(data.instance || "default");
     const feature = $("#ss-capture-feature", page);
     if (feature) feature.textContent = captureFeatureLabel(currentFeature);
     const items = $("#ss-capture-items", page);
@@ -1470,6 +1567,12 @@ repopDiffSelects();
       clearBtn.disabled = !hasProvider && !hasFeature && !hasKind;
       clearBtn.classList.toggle("active", hasProvider || hasFeature || hasKind);
     }
+    const active = [hasProvider, hasFeature, hasKind].filter(Boolean).length;
+    const mobileFilters = $('[data-ss-m="filters"]', page);
+    if (mobileFilters) {
+      mobileFilters.classList.toggle("active", active > 0);
+      $(".ss-m-count", mobileFilters).textContent = active ? String(active) : "";
+    }
   }
 
   function renderList() {
@@ -1600,6 +1703,8 @@ repopDiffSelects();
       const abTag = ixPick === 0 ? "A" : (ixPick === 1 ? "B" : "");
       const extra = isBundle && childCount ? `<button class="ss-mini" data-act="toggle">${TH(exp ? "snapshots.hideN" : "snapshots.showN", {n: childCount})}</button>` : "";
       const label = s.label ? _uiCaptureLabel(s.label) : "-";
+      const instance = String(snapInstance(s) || "");
+      const mobileMeta = [snapTypeLabel(s), s.label ? String(label).slice(0, 60) : "", instance && instance.toLowerCase() !== "default" ? instance : ""].filter(Boolean).join(" · ");
 
       const item = document.createElement("tr");
       item.className = `${child ? "child " : ""}${state.selectedPath === path ? "active " : ""}${checked ? "checked" : ""}`;
@@ -1612,6 +1717,7 @@ repopDiffSelects();
         <td data-label="${TH("snapshots.col.label")}" class="ss-col-label ${s.label ? "" : "ss-row-muted"}">${escapeHtml(String(label).slice(0, 60))}</td>
         <td data-label="${TH("snapshots.col.created")}" class="ss-col-created">${escapeHtml(snapCreatedText(s))}</td>
         <td data-label="${TH("snapshots.col.profile")}" class="ss-col-profile">${escapeHtml(snapInstance(s))}</td>
+        <td class="ss-col-m"><span>${escapeHtml(mobileMeta)}</span><span>${escapeHtml(snapCreatedText(s))}</span></td>
         <td class="ss-col-menu"><span class="material-symbols-rounded">chevron_right</span></td>
       `;
 
@@ -1638,6 +1744,10 @@ repopDiffSelects();
       });
       item.addEventListener("click", () => {
         if (state.captureBusy) return;
+        if (mobileView()) {
+          void openCaptureOnMobile(path, item);
+          return;
+        }
         if (path && state.selectedPath === path) {
           state.selectedPath = "";
           state.selectedSnap = null;
@@ -1859,6 +1969,7 @@ function renderSelected() {
 
     if (!provider) return toast(T("snapshots.pickProvider"), false);
     if (!feature) return toast(T("snapshots.pickFeature"), false);
+    closeMobileSheet();
     const progressId = newCaptureProgressId();
     state.captureProgressId = progressId;
     state.captureBusy = true;

@@ -852,8 +852,7 @@ export default {
     const accName = (ref) => {
       const row = state.providers.find((item) => providerKey(item) === providerKey(ref));
       if (row) return targetName(row);
-      const instance = String(ref.instance || "default");
-      return `${PM?.label?.(ref.provider) || ref.provider}${instance === "default" ? "" : ` (${instance})`}`;
+      return PM?.placeLabel?.(ref.provider, ref.instance) || PM?.label?.(ref.provider) || ref.provider;
     };
     const rmTarget = (feature, ref) => allowedRow(ref) ? (state.rmTargets[feature] || []).find((row) => providerKey(row) === providerKey(ref)) || null : null;
     const playWhen = (play) => Number(play?.epoch) ? (I18N()?.date?.(Number(play.epoch) * 1000) || "") : T("library.quickAdd.flow.noDate");

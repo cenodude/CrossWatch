@@ -391,7 +391,7 @@ test("schedule pills show the provider icon with the profile name", () => {
   const html = vm.runInContext("syncProfileRouteHTML(pair)", context);
   assert.match(html, /title="PLEX · Default"/);
   assert.match(html, /alt="PLEX"/);
-  assert.match(html, /↔/);
+  assert.match(html, /class="cw-route-arrow is-two cw-sync-menu-arrow"/);
   assert.doesNotMatch(vm.runInContext("syncPairRouteHTML(pair)", context), />PLEX</);
 });
 

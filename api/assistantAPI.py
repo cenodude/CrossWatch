@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 
 from _logging import log
 from cw_platform.config_base import load_config, update_config
+from cw_platform.provider_instances import place_display_label
 from services import assistant
 
 __all__ = ["router"]
@@ -127,9 +128,7 @@ def _proposal(action: str, args: dict[str, Any]) -> dict[str, Any] | str:
             options = "; ".join(f"{text(row.get('id')).upper()}/{inst}/{feat}" for row, inst, feat in valid)
             return "Choose a configured capture target. Valid provider/instance/feature combinations: " + (options or "none")
         params = {"provider": provider, "instance": instance, "feature": feature}
-        title = f"Create capture: {text(match.get('label') or provider)} {feature}"
-        if instance != "default":
-            title += f" ({instance})"
+        title = f"Create capture: {place_display_label(cfg, provider, text(match.get('label') or provider), instance)} {feature}"
     elif action == "create_backup":
         from services.backup_manager import settings as backup_settings
 

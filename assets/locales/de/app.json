@@ -1712,8 +1712,8 @@
       "intro": "Wähle, welche Konten {{tab}} einbezieht. Sync und der Editor bleiben unverändert.",
       "none": "Noch kein Konto hat hier Daten.",
       "saved": "Gespeichert. {{tab}} zeigt jetzt die gewählten Konten.",
-      "syncMissing": "Fehlende Titel",
-      "syncMissingHelp": "Nur Titel zählen, die ein Sync-Paar hier hinzufügen kann"
+      "countMissing": "Fehlende Titel",
+      "countMissingHelp": "Jeden fehlenden Titel zählen, auch wenn kein Sync-Paar ihn hinzufügen kann"
     },
     "journal": {
       "summary": "Verlaufsübersicht",
@@ -1758,6 +1758,8 @@
     "review": {
       "mark": "Fehlen auf {{names}} als geprüft markieren",
       "unmark": "Fehlen auf {{names}} wieder melden",
+      "markShort": "Fehlen als geprüft markieren",
+      "unmarkShort": "Fehlen wieder melden",
       "filter": "Als fehlend geprüft",
       "done_one": "{{count}} Titel als geprüft markiert",
       "done_other": "{{count}} Titel als geprüft markiert",

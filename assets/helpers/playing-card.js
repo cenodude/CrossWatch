@@ -80,8 +80,8 @@
           </div>
         </div>
         <div class="pc-routes"><div class="pc-route-list"></div><button class="pc-route-toggle" type="button" aria-expanded="false" aria-haspopup="dialog"></button></div>
-        <button class="pc-mobile-toggle" type="button" aria-expanded="false"><span class="pc-mobile-title"></span></button>
-        <div class="pc-summary"><div class="pc-heading"></div><div class="pc-meta"></div><div class="pc-mobile-rating"><span class="material-symbols-rounded" aria-hidden="true">star</span><span class="pc-mobile-score"></span></div></div>
+        <button class="pc-mobile-toggle" type="button" aria-expanded="false"><span class="pc-mobile-title"></span><img class="pc-mobile-logo" alt="" decoding="async" hidden></button>
+        <div class="pc-summary"><div class="pc-show-title"><span class="pc-show-title-text"></span><img class="pc-show-logo" alt="" decoding="async" hidden></div><div class="pc-heading"></div><div class="pc-meta"></div><div class="pc-mobile-rating"><span class="material-symbols-rounded" aria-hidden="true">star</span><span class="pc-mobile-score"></span></div></div>
         <div class="pc-genres"></div>
         <div class="pc-overview-wrap"><div class="pc-overview"></div><button class="pc-overview-more" type="button" aria-expanded="false" hidden>${TH("library.card.more")}</button></div>
         <div class="pc-stats-bottom">
@@ -575,12 +575,27 @@
       els.next.disabled = total <= 1;
     };
 
+    function setTitleLogo(text, logo, title, url) {
+      text.textContent = title;
+      logo.alt = title;
+      if ((logo.dataset.src || "") === url) return;
+      logo.dataset.src = url;
+      logo.onload = logo.onerror = null;
+      logo.hidden = true;
+      text.hidden = false;
+      if (!url) { logo.removeAttribute("src"); return; }
+      logo.onload = () => { if (logo.dataset.src === url) { logo.hidden = false; text.hidden = true; } };
+      logo.onerror = () => { if (logo.dataset.src === url) { logo.hidden = true; text.hidden = false; } };
+      logo.src = url;
+    }
+
     function render(model) {
       if (!model) return;
       openMedia = typeof model.onOpen === "function" ? model.onOpen : null;
       els.title.textContent = !cinematic && model.year ? `${model.title} ${model.year}` : (model.title || "");
       if (cinematic) {
-        q(".pc-mobile-title").textContent = model.title || T("library.card.nowPlaying");
+        setTitleLogo(q(".pc-mobile-title"), q(".pc-mobile-logo"), model.title || T("library.card.nowPlaying"), model.logo || "");
+        setTitleLogo(q(".pc-show-title-text"), q(".pc-show-logo"), model.title || "", model.logo || "");
         q(".pc-heading").textContent = model.heading || "";
         setRoutes(model.routes, model.key || model.title, model.selectedRouteId);
       }

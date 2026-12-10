@@ -535,7 +535,7 @@ def _manual_history_targets(cfg: dict[str, Any], user: Any = None) -> list[dict[
                 "instance": instance,
                 "label": label,
                 "instance_label": instance_label,
-                "display": label if instance == "default" else f"{label} ({instance_label})",
+                "display": label if instance == "default" else f"{label} · {instance_label}",
                 "history_enabled": history_ok,
                 "ratings_enabled": ratings_ok,
                 "rating_scale": rating_scale(provider, cfg_view) if ratings_ok else None,

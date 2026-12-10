@@ -77,6 +77,12 @@
       "removeAllFrom": "Gỡ mọi lượt xem của tựa này khỏi {{target}}",
       "removeCollection": "Gỡ khỏi bộ sưu tập {{target}}",
       "removeWatchlist": "Gỡ khỏi danh sách xem {{target}}",
+      "addCollectionHere": "Thêm vào bộ sưu tập",
+      "addWatchlistHere": "Thêm vào danh sách xem",
+      "removeRatingHere": "Gỡ đánh giá",
+      "removeAllHere": "Gỡ mọi lượt xem của tựa này",
+      "removeCollectionHere": "Gỡ khỏi bộ sưu tập",
+      "removeWatchlistHere": "Gỡ khỏi danh sách xem",
       "sameDate": "Cùng ngày",
       "noDates": "Tài khoản này không lưu được ngày xem.",
       "sameDateHint": "Cùng ngày với lượt xem hiện có, {{date}}",
@@ -2072,7 +2078,9 @@
       "warning_one": "{{count}} cảnh báo",
       "warning_other": "{{count}} cảnh báo",
       "target_one": "{{count}} đích",
-      "target_other": "{{count}} đích"
+      "target_other": "{{count}} đích",
+      "item_one": "{{count}} mục",
+      "item_other": "{{count}} mục"
     },
     "checkedAt": "Đã kiểm tra {{time}}",
     "refreshedAt": "Đã làm mới {{time}}",

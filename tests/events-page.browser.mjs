@@ -40,7 +40,7 @@ for (const theme of ['original', 'flat-dark', 'flat-light']) test(`earlier activ
     await page.locator('#ev-detail').evaluate((el, width) => { el.style.width = `${width}px`; }, width);
     const measurements = await page.locator('[data-pane="earlier"] .ev-erow').evaluateAll(rows => rows.map(row => {
       const main = row.querySelector('.ev-erow-main').getBoundingClientRect(), time = row.querySelector('time').getBoundingClientRect(), dests = row.querySelector('.ev-tdests').getBoundingClientRect(), bounds = row.getBoundingClientRect();
-      return {separate: dests.top >= Math.max(main.bottom, time.bottom), textFits: main.right <= time.left, contained: [...row.querySelectorAll('.ev-dchip')].every(chip => { const box = chip.getBoundingClientRect(); return box.left >= bounds.left && box.right <= bounds.right; })};
+      return {separate: dests.top >= Math.max(main.bottom, time.bottom), textFits: main.right <= time.left, contained: [...row.querySelectorAll('.ev-tdests > *')].every(chip => { const box = chip.getBoundingClientRect(); return box.left >= bounds.left && box.right <= bounds.right; })};
     }));
     assert.ok(measurements.every(row => row.separate && row.textFits && row.contained), JSON.stringify({viewport, width, measurements}));
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

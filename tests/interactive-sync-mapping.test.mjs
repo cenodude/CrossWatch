@@ -578,7 +578,7 @@ test("completion report distinguishes cloud outcomes and escapes titles", () => 
   report.pair = {source:"PLEX", target:"TRAKT", mode:"two-way"};
   report.features = [{feature:"progress", added:2, updated:0, removed:0, skipped:0, destinations:[]}];
   vm.runInContext("globalThis.html = reportHTML();", context);
-  assert.match(context.html, /<ul class="is-report-changes"><li><span class="cw-hub-act-route"><span class="cw-hub-act-logo" role="img" title="PLEX"[^]*sync_alt<\/span><span class="cw-hub-act-logo" role="img" title="TRAKT"/);
+  assert.match(context.html, /<ul class="is-report-changes"><li><span class="cw-hub-act-route"><span class="cw-hub-act-logo" role="img" title="PLEX"[^]*<span class="cw-route-arrow is-two cw-hub-act-arrow" aria-hidden="true"><\/span><span class="cw-hub-act-logo" role="img" title="TRAKT"/);
   assert.match(context.html, /<strong>Progress<\/strong><small>Between PLEX and TRAKT<\/small><\/div><span class="is-change-counts"><span>2 added<\/span><\/span><\/li>/);
   assert.doesNotMatch(context.html, /<small>To /);
 });
@@ -701,11 +701,11 @@ test("review rows name instances, keep episode lines short and point the route t
   assert.match(html, /<small>tmdb:213375#s01e02<\/small>/);
   assert.match(html, /<small>1999 · tmdb:603<\/small>/);
   assert.doesNotMatch(html, /episode|movie 1999/);
-  assert.match(html, /class="is-route"><span class="material-symbols-rounded" aria-hidden="true">arrow_forward<\/span>/);
+  assert.match(html, /class="is-route"><strong>[^<]*<\/strong><span class="cw-route-arrow" aria-hidden="true"><\/span>/);
   assert.deepEqual([...context.named], ["PLEX · Living room", "PLEX · user P02"]);
   context.session.pair.mode = "two-way";
   vm.runInContext("render();", context);
-  assert.match(context.host.innerHTML, /class="is-route"><span class="material-symbols-rounded" aria-hidden="true">sync_alt<\/span>/);
+  assert.match(context.host.innerHTML, /class="is-route"><strong>[^<]*<\/strong><span class="cw-route-arrow is-two" aria-hidden="true"><\/span>/);
   vm.runInContext("globalThis.tile = statusMappingHTML([{src:'TRAKT',dst:'SIMKL',state:'complete',matched:5,excluded:2}]);", context);
   assert.match(context.tile, /title="Not changed on purpose[^"]*"><strong>2<\/strong><span>left as is<\/span>/);
   vm.runInContext("globalThis.checking = statusMappingHTML([{src:'TRAKT',dst:'SIMKL',state:'checking',matched:0}]);", context);

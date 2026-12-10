@@ -125,7 +125,7 @@ def test_targets_use_pair_baselines_and_friendly_instances_without_live_reads(se
     assert set(targets) == {("PLEX", "default"), ("TRAKT", "default"), ("TRAKT", "second")}
     assert targets[("PLEX", "default")]["count"] == 1
     assert targets[("TRAKT", "second")]["instance_label"] == "Family"
-    assert targets[("TRAKT", "second")]["display"] == "Trakt (Family)"
+    assert targets[("TRAKT", "second")]["display"] == "Trakt · Family"
     scoped = api.api_editor_remove_preview({**payload, "pair_id": "p1"}, request=None)
     assert all(p["instance"] == "default" for p in scoped["providers"])
 

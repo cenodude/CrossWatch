@@ -3,6 +3,7 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta
 
 import pytest
@@ -105,3 +106,68 @@ def test_storage_failure_does_not_fail_scheduled_run(scheduler_config, monkeypat
     monkeypatch.setattr(scheduling, "get_conn", unavailable)
     assert worker.trigger_payload()
     assert worker.status()["last_run_ok"] is True
+
+
+@pytest.mark.parametrize("ok", [True, False])
+def test_item_runs_are_kept_per_scheduled_item(scheduler_config, ok):
+    cfg = scheduler_config
+    cfg["scheduling"]["advanced"].update({
+        "jobs": [{"id": "job", "pair_id": "pair", "at": "08:00"}],
+        "workflows": [{"id": "workflow", "mode": "daily_time", "daily_time": "08:00", "steps": [{"id": "step", "pair_id": "pair"}]}],
+        "capture_jobs": [{"id": "capture", "provider": "TRAKT", "feature": "history", "at": "08:00"}],
+        "backup_jobs": [{"id": "backup", "at": "08:00"}],
+    })
+    payloads = []
+    worker = scheduling.SyncScheduler(lambda: cfg, lambda _cfg: None, lambda payload=None: payloads.append(payload) or ok)
+    worker._adv_run_due(cfg["scheduling"], None)
+    items = worker.status()["items"]
+    status = "ok" if ok else "failed"
+    assert items["capture:capture"]["status"] == items["backup:backup"]["status"] == status
+    assert items["capture:capture"]["at"] == scheduling._now_ts()
+    assert "duration_sec" in items["capture:capture"] and "duration_sec" in items["backup:backup"]
+    sync_keys = {"job:job", "step:workflow:step", "workflow:workflow"}
+    if ok:
+        assert not sync_keys & set(items)
+    else:
+        assert {key: items[key]["status"] for key in sync_keys} == dict.fromkeys(sync_keys, "failed")
+    assert next(p for p in payloads if p.get("scheduler_mode") == "advanced_workflow")["workflow_started_at"] > 0
+    close_conn()
+    assert scheduler(cfg).status()["items"] == items
+
+
+def test_workflow_total_adds_up_steps_of_the_same_run(scheduler_config):
+    base = {"source": "scheduler", "scheduler_mode": "advanced_workflow", "workflow_id": "wf", "workflow_started_at": time.time() - 30}
+    scheduling.record_scheduler_item_run({**base, "workflow_step_id": "a"}, status="ok", duration_sec=12, counts={"added": 2})
+    scheduling.record_scheduler_item_run({**base, "workflow_step_id": "b"}, status="failed", duration_sec=5, counts={"removed": 1})
+    scheduling.record_scheduler_item_run({**base, "workflow_step_id": "c"}, status="ok", duration_sec=5, counts={"updated": 4})
+    runs = scheduling.scheduler_item_runs()
+    assert runs["step:wf:a"] == {"at": scheduling._now_ts(), "status": "ok", "added": 2, "removed": 0, "updated": 0, "duration_sec": 12.0}
+    whole = runs["workflow:wf"]
+    assert (whole["status"], whole["added"], whole["removed"], whole["updated"]) == ("failed", 2, 1, 4)
+    assert 30 <= whole["duration_sec"] < 60
+    scheduling.record_scheduler_item_run({**base, "workflow_started_at": time.time(), "workflow_step_id": "a"}, status="ok", counts={"added": 1})
+    whole = scheduling.scheduler_item_runs()["workflow:wf"]
+    assert (whole["status"], whole["added"], whole["removed"], whole["updated"]) == ("ok", 1, 0, 0)
+
+
+@pytest.mark.parametrize("busy,status", [(True, "skipped"), (False, "failed")])
+def test_start_lost_to_another_sync_is_kept_as_skipped(scheduler_config, busy, status):
+    cfg = scheduler_config
+    cfg["scheduling"]["advanced"]["jobs"] = [{"id": "job", "pair_id": "pair", "at": "08:00"}]
+    started = []
+    worker = scheduling.SyncScheduler(
+        lambda: cfg, lambda _cfg: None, lambda _payload=None: started.append(1) and False,
+        is_sync_running_fn=lambda: busy and bool(started),
+    )
+    worker._adv_run_due(cfg["scheduling"], None)
+    assert worker.status()["items"]["job:job"]["status"] == status
+
+
+@pytest.mark.parametrize("context", [
+    {"source": "ui", "scheduler_mode": "advanced", "job_id": "job"},
+    {"source": "scheduler", "scheduler_mode": "standard"},
+    {"source": "scheduler", "scheduler_mode": "advanced"},
+])
+def test_item_runs_skip_runs_without_a_scheduled_item(scheduler_config, context):
+    scheduling.record_scheduler_item_run(context, status="ok")
+    assert scheduling.scheduler_item_runs() == {}

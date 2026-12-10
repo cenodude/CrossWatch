@@ -547,6 +547,162 @@
     return modes[String(mapping.membership || "managed_only")] || modes.managed_only;
   }
 
+  const MOBILE_QUERY = matchMedia("(max-width:760px)");
+  let mobileSheet = null;
+
+  function listName(ep) {
+    return (ep && (ep.playlist_name || ep.playlist_id || ep.name)) || "-";
+  }
+
+  function mobileRun(tone, text) {
+    return text ? `<span class="pl-m-run is-${esc(tone)}"><i aria-hidden="true"></i><span>${esc(text)}</span></span>` : "";
+  }
+
+  function mobileRow({ kind, id, providers = [], title, titleText, meta = "", run = "", extra = "", toggle = null, off = false }) {
+    const logos = [...new Set(providers.filter(Boolean))].slice(0, 2);
+    const body = `${logos.length ? `<span class="pl-m-logos">${logos.map((p) => icon(p)).join("")}</span>` : ""}<span class="pl-m-copy"><span class="pl-m-title">${title}</span>${meta ? `<span class="pl-m-meta">${esc(meta)}</span>` : ""}${run}${extra}</span>`;
+    if (!kind) return `<div class="pl-m-row is-static">${body}</div>`;
+    const switcher = toggle ? `<label class="cx-toggle pl-m-toggle"><input type="checkbox" data-m-toggle="${esc(id)}" aria-label="${esc(toggle.label)}" ${toggle.on ? "checked" : ""}><span class="cx-toggle-ui" aria-hidden="true"></span></label>` : "";
+    return `<div class="pl-m-row${off ? " is-off" : ""}"><button type="button" class="pl-m-open" data-m-open="${esc(kind)}" data-id="${esc(id)}" data-m-title="${esc(titleText)}">${body}</button>${switcher}<span class="material-symbols-rounded pl-m-chevron" data-m-open="${esc(kind)}" data-id="${esc(id)}" aria-hidden="true">chevron_right</span></div>`;
+  }
+
+  function mobileList(rows) {
+    if (typeof window.CW?.MobileUI?.sheet !== "function") return "";
+    return `<div class="pl-m-list">${rows.join("")}</div>`;
+  }
+
+  function resultRun(res, running, enabled = true) {
+    if (running) return mobileRun("run", T("playlists.runningNow"));
+    if (!enabled) return mobileRun("off", T("playlists.paused"));
+    if (!res) return mobileRun("off", T("playlists.status.noRuns"));
+    const when = res.finished_at ? ` · ${agoText(res.finished_at)}` : "";
+    const unresolved = Number(res.unresolved_count || res.unresolved || 0);
+    const warnings = Array.isArray(res.warnings) ? res.warnings.length : 0;
+    const warning = unresolved > 0 ? T("playlists.count.unresolved", {count: unresolved}) : warnings ? T("playlists.count.warning", {count: warnings}) : "";
+    if (res.capacity_error || Number(res.errors || res.error_count || 0) > 0 || (res.ok === false && !warning)) return mobileRun("err", `${T("playlists.status.failed")}${when}`);
+    if (warning) return mobileRun("warn", `${warning}${when}`);
+    return mobileRun("ok", `${T("playlists.status.success")}${when}`);
+  }
+
+  function activityRun(row) {
+    const status = String(row.status || "").toLowerCase();
+    const tone = status === "error" || status === "failed" ? "err" : status === "warning" || parseActivityCounts(row).unresolved > 0 ? "warn" : status === "queued" || status === "running" ? "run" : "ok";
+    return mobileRun(tone, tone === "warn" ? T("playlists.status.warning") : titleize(row.status || (tone === "err" ? "error" : "completed")));
+  }
+
+  function endpointMobileRow(ep, advanced) {
+    const refreshing = state.runningEndpoints.has(String(ep.id || ""));
+    const name = advanced ? (ep.name || listName(ep)) : listName(ep);
+    const meta = [...new Set([accountText(ep.provider, ep.instance, ep.provider_label), advanced && ep.name ? listName(ep) : "", listTypeLabel(ep)].filter((part) => part && part !== "-"))].join(" · ");
+    const checked = ep.last_synced ? T(advanced ? "playlists.refreshedAt" : "playlists.checkedAt", {time: agoText(ep.last_synced)}) : T(advanced ? "playlists.notRefreshed" : "playlists.notChecked");
+    const run = refreshing ? mobileRun("run", T("playlists.refreshing"))
+      : !ep.playlist_id ? mobileRun("warn", T("playlists.status.incomplete"))
+      : ep.missing ? mobileRun("warn", T("playlists.status.missing"))
+      : mobileRun("ok", [ep.item_count != null ? T("playlists.count.item", {count: ep.item_count}) : "", checked].filter(Boolean).join(" · "));
+    return mobileRow({ kind: "endpoint", id: ep.id, providers: [ep.provider], title: esc(name), titleText: name, meta, run });
+  }
+
+  function mappingMobileRow(m, advanced) {
+    const src = endpointById(m.source_endpoint) || m.source || {};
+    const ids = m.target_endpoints || [];
+    const found = ids.map((id) => endpointById(id)).filter(Boolean);
+    const targets = found.length ? found : (Array.isArray(m.targets) && m.targets.length ? m.targets : (m.target ? [m.target] : []));
+    const two = directionFor(m) === T("playlists.enums.bidirectional");
+    const from = listName(src);
+    const to = targets.map(listName).join(", ") || "-";
+    const rule = m.ruleset || rulesetById(m.ruleset_id || "");
+    const meta = advanced ? [m.name || m.id, rule ? rule.name : T("playlists.enums.direct")].filter(Boolean).join(" · ") : syncModeLabel(m)[0];
+    return mobileRow({
+      kind: "mapping",
+      id: m.id,
+      providers: [src.provider, ...targets.map((t) => t.provider)],
+      title: `${esc(from)} <span class="cw-route-arrow${two ? " is-two" : ""}" aria-hidden="true"></span> ${esc(to)}`,
+      titleText: `${from} ${two ? "↔" : "→"} ${to}`,
+      meta,
+      run: resultRun(m.last_result || null, mappingIsRunning(m), !!m.enabled),
+      toggle: { on: !!m.enabled, label: m.enabled ? T("playlists.pauseSync") : T("playlists.resumeSync") },
+      off: !m.enabled,
+    });
+  }
+
+  function openMobileSheet(trigger) {
+    if (!MOBILE_QUERY.matches || typeof window.CW?.MobileUI?.sheet !== "function" || mobileSheet) return;
+    const section = trigger.closest(".pl-section");
+    const row = trigger.closest(".pl-m-row");
+    const open = row && $(".pl-m-open", row);
+    if (!section || !open) return;
+    const id = open.dataset.id || "";
+    const sources = $$(".pl-table-wrap .pl-actions [data-action]", section).filter((btn) => (btn.dataset.id || "") === id);
+    if (!sources.length) return;
+    const panel = document.createElement("div");
+    panel.className = "pl-m-sheet";
+    const head = document.createElement("div");
+    head.className = "pl-m-sheet-head";
+    head.append(...[...open.childNodes].map((node) => node.cloneNode(true)));
+    $(".pl-m-title", head)?.remove();
+    const actions = document.createElement("div");
+    actions.className = "pl-m-actions";
+    let chosen = null;
+    sources.forEach((src, index) => {
+      const label = src.classList.contains("pl-action-btn") ? (src.getAttribute("aria-label") || src.title || "") : [...src.childNodes].filter((node) => !node.classList?.contains("material-symbols-rounded")).map((node) => node.textContent).join("").trim();
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `cw-btn pl-m-action${src.classList.contains("delete") || src.dataset.action.endsWith("delete") ? " is-danger" : ""}${index === 0 && src.classList.contains("pl-btn") ? " is-primary" : ""}`;
+      btn.disabled = src.disabled;
+      const glyph = document.createElement("span");
+      glyph.className = "material-symbols-rounded";
+      glyph.setAttribute("aria-hidden", "true");
+      glyph.textContent = $(".material-symbols-rounded", src)?.textContent || "chevron_right";
+      const text = document.createElement("span");
+      text.className = "pl-m-action-label";
+      text.textContent = label;
+      btn.append(glyph, text);
+      if (src.disabled && src.title && src.title !== label) {
+        const hint = document.createElement("small");
+        hint.textContent = src.title;
+        text.append(hint);
+      }
+      btn.addEventListener("click", () => {
+        chosen = { action: src.dataset.action, id: src.dataset.id || "", section: section.id };
+        panel.closest("dialog")?.close();
+      });
+      actions.append(btn);
+    });
+    panel.append(head, actions);
+    document.body.append(panel);
+    mobileSheet = panel;
+    window.CW.MobileUI.sheet(panel, {
+      title: open.dataset.mTitle || "",
+      trigger: open,
+      onClose: () => {
+        if (mobileSheet === panel) mobileSheet = null;
+        panel.remove();
+        if (!chosen) return;
+        const pick = chosen;
+        setTimeout(async () => {
+          await window.CW.MobileUI.beforeNavigate?.();
+          const target = $$(`#${pick.section} .pl-table-wrap .pl-actions [data-action="${pick.action}"]`).find((btn) => (btn.dataset.id || "") === pick.id);
+          if (target && !target.disabled) target.click();
+        }, 0);
+      },
+    });
+  }
+
+  function onMobileToggle(input) {
+    const id = input.dataset.mToggle || "";
+    const target = $$(`#pl-mappings-overview .pl-table-wrap [data-action="mapping-toggle"]`).find((btn) => (btn.dataset.id || "") === id);
+    if (!target || target.disabled) {
+      input.checked = !input.checked;
+      return;
+    }
+    input.disabled = true;
+    target.click();
+  }
+
+  MOBILE_QUERY.addEventListener("change", () => {
+    if (!MOBILE_QUERY.matches) mobileSheet?.closest("dialog")?.close();
+  });
+
   function renderListsSimple() {
     if (state.loading && !state.loaded) return renderSkeleton(T("playlists.loadingLists"));
     if (!state.endpoints.length) {
@@ -559,7 +715,7 @@
         <tr>
           <td>${listRef(ep)}</td>
           <td><div class="pl-type-cell"><span class="pl-pill type">${esc(listTypeLabel(ep))}</span>${ep.playlist_id && !ep.missing ? "" : endpointStatus(ep)}</div></td>
-          <td><div class="pl-muted">${ep.item_count != null && !ep.missing ? `${esc(ep.item_count)} items<br>` : ""}${refreshing ? T("playlists.refreshing") : ep.last_synced ? TH("playlists.checkedAt", {time: timeText(ep.last_synced)}) : T("playlists.notChecked")}</div></td>
+          <td><div class="pl-muted">${ep.item_count != null && !ep.missing ? `${esc(T("playlists.count.item", {count: ep.item_count}))}<br>` : ""}${refreshing ? T("playlists.refreshing") : ep.last_synced ? TH("playlists.checkedAt", {time: timeText(ep.last_synced)}) : T("playlists.notChecked")}</div></td>
           <td>
             <div class="pl-actions">
               ${actionButton("endpoint-sync", ep.id, refreshing ? T("playlists.refreshRunning") : T("playlists.refreshList"), "refresh", "refresh", refreshing ? "running" : "", refreshing)}
@@ -571,6 +727,7 @@
       `;
     }).join("");
     return `
+      ${mobileList(state.endpoints.map((ep) => endpointMobileRow(ep, false)))}
       <div class="pl-table-wrap cw-page-table">
         <table class="pl-lists-table">
           <thead><tr><th>${TH("playlists.col.list")}</th><th>${TH("playlists.col.type")}</th><th>${TH("playlists.col.contents")}</th><th aria-label="${TH("playlists.col.actions")}">${TH("playlists.col.actions")}</th></tr></thead>
@@ -597,7 +754,7 @@
       return `
         <tr class="${running ? "is-running" : ""}">
           <td>${listRef(src, m.source_endpoint)}</td>
-          <td class="pl-sync-arrow"><span class="material-symbols-rounded" aria-hidden="true">${directionFor(m) === T("playlists.enums.bidirectional") ? "sync_alt" : "east"}</span></td>
+          <td class="pl-sync-arrow"><span class="cw-route-arrow${directionFor(m) === T("playlists.enums.bidirectional") ? " is-two" : ""}" aria-hidden="true"></span></td>
           <td>${targets.length ? `<div class="pl-endpoint-stack">${targets.map((t) => listRef(t)).join("")}</div>` : mappingTargetRefs(m)}</td>
           <td><div class="pl-main-text">${esc(mode[0])}</div><div class="pl-muted">${esc(mode[1])}</div></td>
           <td><div class="pl-result-cell">${result}<div class="pl-muted">${running ? T("playlists.runningNow") : compactTime(res && res.finished_at)}</div></div></td>
@@ -613,6 +770,7 @@
       `;
     }).join("");
     return `
+      ${mobileList(state.mappings.map((m) => mappingMobileRow(m, false)))}
       <div class="pl-table-wrap cw-page-table">
         <table class="pl-syncs-table">
           <thead><tr><th>${TH("playlists.col.from")}</th><th aria-hidden="true"></th><th>${TH("playlists.col.to")}</th><th>${TH("playlists.col.how")}</th><th>${TH("playlists.col.lastResult")}</th><th aria-label="${TH("playlists.col.actions")}">${TH("playlists.col.actions")}</th></tr></thead>
@@ -755,7 +913,7 @@
           <td><div class="pl-main-text">${esc(ep.playlist_name || ep.playlist_id || "-")}</div></td>
           <td><span class="pl-pill ${endpointIsDiscovery(ep) ? "run" : "type"}">${esc(titleize(playlistType))}</span></td>
           <td>${endpointStatus(ep)}</td>
-          <td><div class="pl-muted">${refreshing ? T("playlists.refreshing") : ep.last_synced ? TH("playlists.refreshedAt", {time: timeText(ep.last_synced)}) : T("playlists.notRefreshed")}${ep.item_count != null && !ep.missing ? `<br>${esc(ep.item_count)} items` : ""}</div></td>
+          <td><div class="pl-muted">${refreshing ? T("playlists.refreshing") : ep.last_synced ? TH("playlists.refreshedAt", {time: timeText(ep.last_synced)}) : T("playlists.notRefreshed")}${ep.item_count != null && !ep.missing ? `<br>${esc(T("playlists.count.item", {count: ep.item_count}))}` : ""}</div></td>
           <td>
             <div class="pl-actions">
               ${actionButton("endpoint-sync", ep.id, refreshing ? T("playlists.refreshRunning") : T("playlists.refreshEndpoint"), "refresh", "refresh", refreshing ? "running" : "", refreshing)}
@@ -767,6 +925,7 @@
       `;
     }).join("");
     return `
+      ${mobileList(state.endpoints.map((ep) => endpointMobileRow(ep, true)))}
       <div class="pl-table-wrap cw-page-table">
         <table class="pl-endpoints-table">
           <thead><tr><th>${TH("playlists.col.endpoint")}</th><th>${TH("playlists.col.provider")}</th><th>${TH("playlists.col.instance")}</th><th>${TH("playlists.col.selectedPlaylist")}</th><th>${TH("playlists.col.type")}</th><th>${TH("playlists.col.status")}</th><th>${TH("playlists.col.lastRefresh")}</th><th aria-label="${TH("playlists.col.actions")}">${TH("playlists.col.actions")}</th></tr></thead>
@@ -795,7 +954,7 @@
       const deleteLabel = !row.can_delete ? T("playlists.published.cannotDelete") : used ? T("playlists.deleteListUsed", {count: used}) : T("playlists.deleteList");
       return `
         <tr>
-          <td><div class="pl-provider">${icon("CROSSWATCH")}<div><div class="pl-main-text">${esc(row.name || row.list_id)}</div><div class="pl-muted">${[row.item_count != null ? `${row.item_count} items` : "", instanceName("CROSSWATCH", row.instance)].filter(Boolean).map(esc).join(" · ")}</div></div></div></td>
+          <td><div class="pl-provider">${icon("CROSSWATCH")}<div><div class="pl-main-text">${esc(row.name || row.list_id)}</div><div class="pl-muted">${[row.item_count != null ? T("playlists.count.item", {count: row.item_count}) : "", instanceName("CROSSWATCH", row.instance)].filter(Boolean).map(esc).join(" · ")}</div></div></div></td>
           <td>${feed ? `<span class="pl-pill ok">${TH("playlists.published.isPublished")}</span>` : `<span class="pl-pill off">${TH("playlists.published.notPublished")}</span>`}</td>
           <td><div class="pl-muted">${read}</div></td>
           <td>
@@ -809,7 +968,17 @@
         </tr>
       `;
     }).join("");
+    const mobile = lists.map((row) => {
+      const feed = row.feed;
+      const meta = [row.item_count != null ? T("playlists.count.item", {count: row.item_count}) : "", instanceName("CROSSWATCH", row.instance)].filter(Boolean).join(" · ");
+      const run = feed
+        ? mobileRun("ok", `${T("playlists.published.isPublished")} · ${feed.last_fetch_at ? agoText(feed.last_fetch_at) : T("playlists.published.notRead")}`)
+        : mobileRun("off", T("playlists.published.notPublished"));
+      const name = row.name || row.list_id;
+      return mobileRow({ kind: "published", id: `${row.instance}|${row.list_id}`, providers: ["CROSSWATCH"], title: esc(name), titleText: name, meta, run });
+    });
     return `
+      ${mobileList(mobile)}
       <div class="pl-table-wrap cw-page-table">
         <table class="pl-published-table">
           <thead><tr><th>${TH("playlists.published.cwList")}</th><th>${TH("playlists.col.status")}</th><th>${TH("playlists.col.lastRead")}</th><th aria-label="${TH("playlists.col.actions")}">${TH("playlists.col.actions")}</th></tr></thead>
@@ -1002,7 +1171,7 @@
         <tr class="${running ? "is-running" : ""}">
           <td>${endpointIdentity({ name: m.name || m.id, id: m.id, provider: (src && src.provider) || "" }, m.id)}</td>
           <td>${endpointRef(src, m.source_endpoint)}</td>
-          <td><span class="pl-pill dir">${esc(directionFor(m))}<span class="material-symbols-rounded" aria-hidden="true">east</span></span></td>
+          <td><span class="pl-pill dir">${esc(directionFor(m))}<span class="cw-route-arrow${directionFor(m) === T("playlists.enums.bidirectional") ? " is-two" : ""}" aria-hidden="true"></span></span></td>
           <td>${mappingTargetRefs(m)}</td>
           <td><span class="pl-pill">${esc(rule ? rule.name : T("playlists.enums.direct"))}</span></td>
           <td>${syncPairIndicator(m.assigned_pair)}</td>
@@ -1020,6 +1189,7 @@
       `;
     }).join("");
     return `
+      ${mobileList(state.mappings.map((m) => mappingMobileRow(m, true)))}
       <div class="pl-table-wrap cw-page-table">
         <table class="pl-mappings-table">
           <thead><tr><th>${TH("playlists.col.mapping")}</th><th>${TH("playlists.col.source")}</th><th>${TH("playlists.col.direction")}</th><th>${TH("playlists.col.destination")}</th><th>${TH("playlists.col.ruleset")}</th><th>${TH("playlists.col.syncPair")}</th><th>${TH("playlists.col.status")}</th><th>${TH("playlists.col.result")}</th><th aria-label="${TH("playlists.col.actions")}">${TH("playlists.col.actions")}</th></tr></thead>
@@ -1034,7 +1204,9 @@
     const entries = state.activity || [];
     const stats = activityStats(entries);
     const latest = entries.filter((row) => String(row.type || "").toLowerCase() === "run").slice(0, 8);
+    const mobile = latest.map((row) => mobileRow({ title: esc(row.label || "-"), meta: agoText(row.ts), run: activityRun(row), extra: activityChangeSummary(row) }));
     const table = latest.length ? `
+      ${mobileList(mobile)}
       <div class="pl-table-wrap cw-page-table">
         <table class="pl-activity-table">
           <thead><tr><th>${TH("playlists.col.time")}</th><th>${TH("playlists.col.mapping")}</th><th>${TH("playlists.col.result")}</th><th>${TH("playlists.col.changes")}</th><th>${TH("playlists.col.status")}</th></tr></thead>
@@ -1106,6 +1278,15 @@
   }
 
   function onPageClick(e) {
+    if (e.target.matches?.("input[data-m-toggle]")) {
+      onMobileToggle(e.target);
+      return;
+    }
+    const mobileOpen = e.target.closest("[data-m-open]");
+    if (mobileOpen) {
+      openMobileSheet(mobileOpen);
+      return;
+    }
     const btn = e.target.closest("[data-action]");
     if (!btn) return;
     const action = btn.dataset.action;
@@ -1152,7 +1333,7 @@
     const modal = document.createElement("div");
     modal.className = "pl-modal";
     modal.innerHTML = `
-      <div class="pl-dialog" role="dialog" aria-modal="true" aria-labelledby="pl-dialog-title" style="--modal-width:${esc(opts.width || "880px")}">
+      <div class="pl-dialog cw-page-mobile-surface" role="dialog" aria-modal="true" aria-labelledby="pl-dialog-title" style="--modal-width:${esc(opts.width || "880px")}">
         <header class="cw-tool-head">
           <span class="cw-tool-icon"><span class="material-symbols-rounded" aria-hidden="true">${esc(opts.icon || "queue_music")}</span></span>
           <span class="cw-tool-titles"><h2 id="pl-dialog-title" tabindex="-1">${esc(opts.title || "")}</h2>${opts.description ? `<p>${esc(opts.description)}</p>` : ""}</span>
@@ -1174,6 +1355,7 @@
     document.body.classList.add("cx-modal-open");
     const ctx = { modal, opts, dirty: false, saving: false, initial: "" };
     state.modal = ctx;
+    ctx.layer = window.CW?.MobileUI?.overlay?.(modal, () => { void closeModal(false); }, () => { void closeModal(true); }) || null;
     window.CW?.DialogFocus?.activate(modal.querySelector('.pl-dialog'), () => closeModal(false));
     const formRoot = $(".pl-dialog-body", modal);
     ctx.initial = snapshot(formRoot);
@@ -1234,6 +1416,7 @@
     ctx.modal.remove();
     document.body.classList.remove("cx-modal-open");
     state.modal = null;
+    void ctx.layer?.dismiss();
     await dismissed;
     if (!state.modal && ctx.opts && ctx.opts.trigger && typeof ctx.opts.trigger.focus === "function") ctx.opts.trigger.focus();
     if (!force && ctx.opts && ctx.opts.onCancel) ctx.opts.onCancel();
@@ -1573,7 +1756,7 @@
           <span class="pl-resource-check material-symbols-rounded" aria-hidden="true">${controlIcon}</span>
           <span class="pl-resource-type material-symbols-rounded" aria-hidden="true">${esc(resourceIconName(r))}</span>
           <span class="pl-resource-main">
-            <span class="pl-resource-name">${esc(r.name || r.id || "-")}${r.extra && r.extra.item_count != null ? ` <span class="pl-muted">· ${esc(r.extra.item_count)} items</span>` : ""}</span>
+            <span class="pl-resource-name">${esc(r.name || r.id || "-")}${r.extra && r.extra.item_count != null ? ` <span class="pl-muted">· ${esc(T("playlists.count.item", {count: r.extra.item_count}))}</span>` : ""}</span>
           </span>
           <span class="pl-resource-badges" aria-label="${TH("playlists.playlistProperties")}">
             ${badges.map((badge) => `<span class="pl-resource-badge material-symbols-rounded" title="${esc(badge.title)}" aria-label="${esc(badge.title)}" data-kind="${esc(badge.key)}">${esc(badge.icon)}</span>`).join("")}
@@ -2788,7 +2971,7 @@
       trigger,
       body: `
         <div class="pl-form pl-wizard">
-          <div class="pl-wizard-pair">${listRef(src, mapping.source_endpoint)}<span class="material-symbols-rounded" aria-hidden="true">east</span>${targets.map((t) => listRef(t)).join("") || mappingTargetRefs(mapping)}</div>
+          <div class="pl-wizard-pair">${listRef(src, mapping.source_endpoint)}<span class="cw-route-arrow" aria-hidden="true"></span>${targets.map((t) => listRef(t)).join("") || mappingTargetRefs(mapping)}</div>
           <div class="pl-wizard-choice" role="radiogroup" aria-label="${TH("playlists.map.syncMode")}">
             ${SYNC_MODES.map(([value, label, hint]) => `<label><input type="radio" id="pl-se-mode-${value}" name="pl-se-mode" value="${value}" ${value === current ? "checked" : ""} ${discovery && value !== "mirror" ? "disabled" : ""}><span><b>${esc(label)}</b><small>${esc(hint)}</small></span></label>`).join("")}
           </div>
@@ -3362,7 +3545,9 @@
   }
 
   function openActivityModal(trigger) {
+    const mobile = state.activity.map((row) => mobileRow({ title: esc(row.label || "-"), meta: [agoText(row.ts), row.type || ""].filter(Boolean).join(" · "), run: activityRun(row), extra: row.details ? `<span class="pl-m-meta">${esc(row.details)}</span>` : "" }));
     const body = state.activity.length ? `
+      ${mobileList(mobile)}
       <div class="pl-table-wrap cw-page-table">
         <table>
           <thead><tr><th>${TH("playlists.col.time")}</th><th>${TH("playlists.col.type")}</th><th>${TH("playlists.col.mapping")}</th><th>${TH("playlists.col.details")}</th><th>${TH("playlists.col.status")}</th></tr></thead>
