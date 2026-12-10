@@ -148,13 +148,17 @@ class InteractivePlan:
         return kept
 
     def excluded(self, feature, provider, instance, operation, entries, *, result=NOT_IN_LIBRARY, source="", source_instance="default", before=None, scope="", down=False, destination_label="", labelled=False):
-        if not self.record_rows or not entries:
+        if not entries or not self.record_rows and (self.preview or operation != "remove"):
             return
         for item, reason in entries:
             key = canonical_key(item)
             payload = dict(feature=feature, provider=provider, instance=instance, operation=operation,
                            item=item, before=(before or {}).get(key), scope=scope,
                            source=source, source_instance=source_instance, destination_label=destination_label)
+            if not self.preview and operation == "remove":
+                self.deferred_removes.append(dict(payload, held=True))
+            if not self.record_rows:
+                continue
             rid = fingerprint(payload)
             row = dict(deepcopy(payload) if self.copy_rows else payload,
                        id=rid, key=key, result=result, reason_code=reason,
@@ -172,7 +176,7 @@ class InteractivePlan:
             key = key_fn(row["item"])
             if key in previous and key not in current:
                 current[key] = deepcopy(previous[key])
-                retained = True
+                retained = retained or not row.get("held")
         return retained
 
 

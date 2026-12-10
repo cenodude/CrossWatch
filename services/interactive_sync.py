@@ -161,7 +161,7 @@ def build(session: Session, cfg: dict[str, Any], choices: dict[str, str], *, sto
 
 
 def _empty_review(plan, summary):
-    return (bool(summary.get("ok")) and not plan.rows and not plan.conflicts and not plan.notices and not plan.guards
+    return (bool(summary.get("ok")) and not plan.rows.has_open() and not plan.conflicts and not plan.notices and not plan.guards
             and not any(summary.get(key) for key in ("cancelled", "errors", "unresolved", "blocked")))
 
 
