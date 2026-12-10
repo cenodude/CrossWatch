@@ -1502,7 +1502,7 @@ export default {
           let part = null;
           try {
             const data = await post("/api/editor/send", { kind, operation: "add", providers: [target], items: batch,
-              plex_discover_fallback: kind === "history" && rx.discover === true });
+              plex_discover_fallback: kind === "history" && rx.discover === true, source: rx.ctx?.source === "hub" ? "hub" : "editor" });
             part = (Array.isArray(data?.results) ? data.results : [])[0] || {};
           } catch {
             part = null;
@@ -1553,6 +1553,7 @@ export default {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ kind, operation: rx.op, providers: targets, items: rx.op === "add" ? rxItems() : rxRows().map(rx.ctx.rowToSendItem),
             plex_discover_fallback: kind === "history" && rx.op === "add" && rx.discover === true,
+            ...(rx.op === "add" ? { source: rx.ctx?.source === "hub" ? "hub" : "editor" } : {}),
             ...(rx.op === "remove" ? { confirmed: true, preview_id: rx.previewId, ...rxRemovalScope() } : {}) }),
         });
         if (rx.op === "add" && !rx.ctx.preselect && !rx.ctx.onlyMissing) {

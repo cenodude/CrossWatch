@@ -629,6 +629,23 @@ def test_deleting_the_last_rows_of_a_title_removes_its_status_and_undo_brings_it
     assert keys[1] in store.read_current("history")["items"]
 
 
+def test_deleting_the_last_rows_of_a_title_clears_its_status_control_and_undo_restores_it(tmp_path):
+    store = TrackerStore(tmp_path)
+    keys = _seed_show(store)
+    key = "show:tmdb:108303"
+    store.change_notes([key], status="watching", origin="manual")
+    with store._db() as conn:
+        conn.execute("INSERT OR IGNORE INTO status_pending VALUES(?,'v1',0)", (key,))
+        conn.commit()
+    batch = store.change_items("history", [(k, None, None) for k in keys], action="delete", drop_orphan_notes=True)
+    assert store.note(key) is None
+    assert store.status_control(key) == {"origin": "automatic", "manual": False}
+    with store._db() as conn:
+        assert conn.execute("SELECT 1 FROM status_pending WHERE title_key=?", (key,)).fetchone() is None
+    store.undo(batch)
+    assert _note(store, key)["status"] == "watching"
+    assert store.status_control(key) == {"origin": "manual", "manual": True}
+
 def test_status_stays_while_the_title_has_other_rows_or_the_delete_is_not_from_the_user(tmp_path):
     store = TrackerStore(tmp_path)
     keys = _seed_show(store)

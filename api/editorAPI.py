@@ -2090,6 +2090,10 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
         items.append(item)
     if not items:
         raise HTTPException(status_code=400, detail=f"No selected rows can be sent as {feature}")
+    if payload.get("source") in ("hub", "editor"):
+        from cw_platform.show_titles import fill_missing_show_titles
+
+        items = fill_missing_show_titles(items)
 
     selected_targets = payload.get("providers") or []
     if not isinstance(selected_targets, list) or not selected_targets:

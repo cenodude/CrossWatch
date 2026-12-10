@@ -2148,6 +2148,8 @@ class TrackerStore(TrackerAutomation):
             before = self._note_get(conn, key)
             self._note_put(conn, key, None, now)
             self._note_change(conn, batch, key, None, before, None, now)
+            self._control_change(conn, batch, key, None, now)
+            conn.execute("DELETE FROM status_pending WHERE title_key=?", (key,))
         if gone:
             self._bump(conn)
 
