@@ -14,6 +14,8 @@ import weakref
 
 from cw_platform.library_presence import REASON as NOT_IN_LIBRARY
 
+INFO_RESULTS = ("skipped", NOT_IN_LIBRARY)
+
 
 class ReviewRows(MutableMapping):
     def __init__(self, store, kind):
@@ -44,6 +46,13 @@ class ReviewRows(MutableMapping):
     def __len__(self):
         with self.store.lock:
             return self.store.db.execute("SELECT COUNT(*) FROM review WHERE kind=?", (self.kind,)).fetchone()[0]
+
+    def has_open(self):
+        marks = ",".join("?" * len(INFO_RESULTS))
+        with self.store.lock:
+            return bool(self.store.db.execute(
+                f"SELECT EXISTS(SELECT 1 FROM review WHERE kind=? AND result NOT IN ({marks}))",
+                (self.kind, *INFO_RESULTS)).fetchone()[0])
 
 
 class ReviewStore:
