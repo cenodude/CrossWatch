@@ -36,6 +36,7 @@ MIGRATION_OVERRIDE_KEYS: tuple[str, ...] = (
     "mdblist.history_write_delay_ms",
     "mdblist.history_max_backoff_ms",
     "mdblist.history_since",
+    "mdblist.collection_batch_size",
 
     # AniList
     "anilist.rate_limit.post_per_sec",

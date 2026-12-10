@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import json
 import sys
 import threading
+from typing import Any
 
 import pytest
 from fastapi import HTTPException
@@ -18,12 +19,14 @@ from cw_platform.pair_scope import pair_feature_scope
 from cw_platform.tracker_store import TrackerStore
 from services import editor_removal as removal
 
+NO_REQUEST: Any = None
 
-def movie(number=1, **extra):
+
+def movie(number=1, **extra) -> dict[str, Any]:
     return dict(type="movie", title=f"Movie {number}", ids={"tmdb": str(number)}, **extra)
 
 
-def episode(number, **extra):
+def episode(number, **extra) -> dict[str, Any]:
     return dict(type="episode", title=f"Episode {number}", show_ids={"tmdb": "99"},
                 ids={"tmdb": "99"}, season=1, episode=number, **extra)
 
@@ -101,11 +104,11 @@ def setup(config_base, monkeypatch):
         ops[provider].live[(instance, feature)] = deepcopy(items)
 
     def execute(payload, providers=None, **extra):
-        preview = api.api_editor_remove_preview(payload, request=None)
+        preview = api.api_editor_remove_preview(payload, request=NO_REQUEST)
         chosen = providers if providers is not None else [
             {k: p[k] for k in ("provider", "instance")} for p in preview["providers"]]
         return api.api_editor_send({**payload, "operation": "remove", "confirmed": True,
-                                    "preview_id": preview["preview_id"], "providers": chosen, **extra}, request=None)
+                                    "preview_id": preview["preview_id"], "providers": chosen, **extra}, request=NO_REQUEST)
 
     return SimpleNamespace(cfg=cfg, ops=ops, seed=seed, execute=execute, root=config_base, scopes=scopes)
 
@@ -120,20 +123,20 @@ def test_targets_use_pair_baselines_and_friendly_instances_without_live_reads(se
     for ops in s.ops.values():
         ops.build_index = lambda *a, **k: pytest.fail("Preview must be local")
     payload = dict(kind="history", items=[movie(), movie(2)], source_provider="PLEX")
-    preview = api.api_editor_remove_preview(payload, request=None)
+    preview = api.api_editor_remove_preview(payload, request=NO_REQUEST)
     targets = {(p["provider"], p["instance"]): p for p in preview["providers"]}
     assert set(targets) == {("PLEX", "default"), ("TRAKT", "default"), ("TRAKT", "second")}
     assert targets[("PLEX", "default")]["count"] == 1
     assert targets[("TRAKT", "second")]["instance_label"] == "Family"
     assert targets[("TRAKT", "second")]["display"] == "Trakt · Family"
-    scoped = api.api_editor_remove_preview({**payload, "pair_id": "p1"}, request=None)
+    scoped = api.api_editor_remove_preview({**payload, "pair_id": "p1"}, request=NO_REQUEST)
     assert all(p["instance"] == "default" for p in scoped["providers"])
 
 
 def test_shared_state_without_pair_baselines_reports_missing_sync_evidence(setup):
     for provider in ("PLEX", "TRAKT", "MDBLIST"):
         database.save_feature_baseline(setup.root, provider=provider, feature="watchlist", items={"tmdb:1": movie()})
-    preview = api.api_editor_remove_preview(dict(kind="watchlist", items=[movie()]), request=None)
+    preview = api.api_editor_remove_preview(dict(kind="watchlist", items=[movie()]), request=NO_REQUEST)
     assert not preview["providers"]
     assert preview["empty_reason"] == "pair_baseline_unavailable"
     assert preview["missing_baselines"] > 0
@@ -142,7 +145,7 @@ def test_shared_state_without_pair_baselines_reports_missing_sync_evidence(setup
 def test_empty_saved_pair_is_distinct_from_a_missing_baseline(setup):
     setup.seed("p1", "PLEX", "default", "watchlist", {})
     setup.seed("p1", "TRAKT", "default", "watchlist", {})
-    preview = api.api_editor_remove_preview(dict(kind="watchlist", pair_id="p1", items=[movie()]), request=None)
+    preview = api.api_editor_remove_preview(dict(kind="watchlist", pair_id="p1", items=[movie()]), request=NO_REQUEST)
     assert not preview["providers"]
     assert preview["empty_reason"] == "no_matching_records"
     assert preview["missing_baselines"] == 0
@@ -154,7 +157,7 @@ def test_targets_use_the_orchestrators_feature_selection_defaults(setup, selecto
     pair.pop("features")
     pair["feature"] = selector
     setup.seed("p1", "TRAKT", "default", "watchlist", {"tmdb:1": movie()})
-    preview = api.api_editor_remove_preview(dict(kind="watchlist", pair_id="p1", items=[movie()]), request=None)
+    preview = api.api_editor_remove_preview(dict(kind="watchlist", pair_id="p1", items=[movie()]), request=NO_REQUEST)
     assert [p["provider"] for p in preview["providers"]] == ["TRAKT"]
 
 
@@ -187,7 +190,8 @@ def test_floppy_history_removal_reuses_adapter_and_preserves_remaining_watches(s
     from test_floppy_sync import AdapterStub, ResponseStub
     s = setup
     s.cfg["pairs"][0]["target"] = "FLOPPY"
-    ops = s.ops["FLOPPY"] = Ops("FLOPPY")
+    ops: Any = Ops("FLOPPY")
+    s.ops["FLOPPY"] = ops
     ops.capabilities = OPS.capabilities
     latest = {**item, "watched_at": "2026-09-02T12:00:00Z", "_floppy_consumption_id": "42"}
     earlier_id = "42" if item["type"] == "movie" else "41"
@@ -225,7 +229,7 @@ def test_floppy_history_removal_reuses_adapter_and_preserves_remaining_watches(s
         return _history.remove(adapter, items, dry_run=dry_run)
     monkeypatch.setattr(ops, "remove", remove)
     payload = dict(kind="history", items=[item], source_provider="FLOPPY")
-    preview = api.api_editor_remove_preview(payload, request=None)
+    preview = api.api_editor_remove_preview(payload, request=NO_REQUEST)
     assert [p["provider"] for p in preview["providers"]] == ["FLOPPY"]
     result = s.execute(payload)
     success = outcome in {"cleared", "still_watched"}
@@ -308,7 +312,7 @@ def test_dated_history_selection_never_clears_a_status_only_title(setup, item, e
     dated = {**item, "watched_at": "2026-09-01T12:00:00Z", "_trakt_history_id": "101"}
     s.seed("p1", "TRAKT", "default", "history", {canonical_key(item): dated, "tmdb:2": movie(2)})
     selected = {**dated, event_field: history_event_key(dated)}
-    preview = api.api_editor_remove_preview(dict(kind="history", items=[selected, selected], source_provider="TRAKT"), request=None)
+    preview = api.api_editor_remove_preview(dict(kind="history", items=[selected, selected], source_provider="TRAKT"), request=NO_REQUEST)
     assert preview["selected"] == 1
     assert not preview["providers"]
 
@@ -327,7 +331,7 @@ def test_selected_viewing_removes_only_that_watch(setup, offset):
     s = setup
     first, second, baseline = _viewing_setup(s)
     selected = {**first, "watched_at": f"2026-09-01T12:00:{offset}Z", "key": history_event_key(first)}
-    preview = api.api_editor_remove_preview(dict(kind="history", items=[selected], source_provider="TRAKT"), request=None)
+    preview = api.api_editor_remove_preview(dict(kind="history", items=[selected], source_provider="TRAKT"), request=NO_REQUEST)
     assert [(p["provider"], p["count"], p["viewings"]) for p in preview["providers"]] == [("TRAKT", 1, 1)]
     result = s.execute(dict(kind="history", items=[selected], source_provider="TRAKT"))
     assert result["confirmed"] == 1
@@ -383,6 +387,23 @@ def test_unwatching_a_whole_show_clears_the_plays_of_its_episodes(setup, monkeyp
     monkeypatch.setattr(removal, "apply_remove", lambda **kw: sent.extend(row["_trakt_history_id"] for row in kw["items"]) or {"ok": True})
     removal._clear_kept_plays({}, "MDBLIST", "default", "history", [("tmdb:900#show", {"type": "show", "ids": ids})])
     assert sorted(sent) == ["201", "202"]
+
+
+@pytest.mark.parametrize("unhandled,expected", [([], []), ([1], ["102"]), (None, ["101", "102"])])
+def test_unwatching_clears_titles_server_side_before_reading_plays(setup, monkeypatch, unhandled, expected):
+    rows = [movie(n, watched_at="2026-09-01T12:00:00Z", _trakt_history_id=f"10{n}") for n in (1, 2)]
+    live = {history_event_key(row): {**row, "_cw_event_key": history_event_key(row)} for row in rows}
+    cleared, sent = [], []
+    ops = load_sync_ops("MDBLIST")
+    monkeypatch.setattr(removal, "_supports_viewings", lambda *a: True)
+    monkeypatch.setattr(removal, "load_sync_ops", load_sync_ops)
+    monkeypatch.setattr(ops, "clear_titles", lambda cfg, items, *, feature: cleared.append([i["ids"]["tmdb"] for i in items]) or (
+        None if unhandled is None else {"ok": not unhandled, "unhandled": unhandled}), raising=False)
+    monkeypatch.setattr(removal, "_read_viewings", lambda *a, **k: live)
+    monkeypatch.setattr(removal, "apply_remove", lambda **kw: sent.extend(row["_trakt_history_id"] for row in kw["items"]) or {"ok": True})
+    removal._clear_kept_plays({}, "MDBLIST", "default", "history", [("tmdb:1", movie()), ("tmdb:2", movie(2))])
+    assert cleared == [["1", "2"]]
+    assert sorted(sent) == expected
 
 
 @pytest.mark.parametrize("provider,result,removed", [
@@ -545,9 +566,9 @@ def _state_reader(s, monkeypatch, *, state, full):
 
 def _remove_with_live_check(item):
     base = dict(kind="history", items=[item], live_check=[{"provider": "MDBLIST", "instance": "default"}])
-    preview = api.api_editor_remove_preview(base, request=None)
+    preview = api.api_editor_remove_preview(base, request=NO_REQUEST)
     return api.api_editor_send({**base, "operation": "remove", "confirmed": True, "preview_id": preview["preview_id"],
-                                "providers": [{"provider": "MDBLIST", "instance": "default"}]}, request=None)
+                                "providers": [{"provider": "MDBLIST", "instance": "default"}]}, request=NO_REQUEST)
 
 
 def test_removing_a_watch_reads_only_the_watched_state_and_only_twice(setup, monkeypatch):
@@ -582,8 +603,8 @@ def test_removing_from_one_instance_leaves_the_other_instance_alone(setup, monke
     removal._live_index(ops, {"instance": "default"}, "TRAKT", "default", "history")
     second = {"provider": "TRAKT", "instance": "second"}
     base = dict(kind="history", items=[movie()], live_check=[second])
-    preview = api.api_editor_remove_preview(base, request=None)
-    result = api.api_editor_send({**base, "operation": "remove", "confirmed": True, "preview_id": preview["preview_id"], "providers": [second]}, request=None)
+    preview = api.api_editor_remove_preview(base, request=NO_REQUEST)
+    result = api.api_editor_send({**base, "operation": "remove", "confirmed": True, "preview_id": preview["preview_id"], "providers": [second]}, request=NO_REQUEST)
     assert result["removed"] == 1
     assert ops.live[("second", "history")] == {} and list(ops.live[("default", "history")]) == ["tmdb:1"]
     assert {instance for instance, _ in reads[1:]} == {"second"} and all(state for _, state in reads)
@@ -628,7 +649,7 @@ def test_selected_viewing_skips_providers_without_rewatch_writes(setup):
     s = setup
     first, _, _ = _viewing_setup(s, provider="PLEX")
     selected = {**first, "key": history_event_key(first)}
-    preview = api.api_editor_remove_preview(dict(kind="history", items=[selected], source_provider="PLEX"), request=None)
+    preview = api.api_editor_remove_preview(dict(kind="history", items=[selected], source_provider="PLEX"), request=NO_REQUEST)
     assert not preview["providers"]
 
 
@@ -653,7 +674,7 @@ def test_rewatch_baseline_offers_the_title_and_clears_every_watch(setup):
     s.seed("p1", "TRAKT", "default", "history", baseline)
     s.ops["TRAKT"].live[("default", "history")] = {"tmdb:1": second}
     database.save_feature_baseline(s.root, provider="TRAKT", feature="history", items=deepcopy(baseline))
-    preview = api.api_editor_remove_preview(dict(kind="history", items=[movie()]), request=None)
+    preview = api.api_editor_remove_preview(dict(kind="history", items=[movie()]), request=NO_REQUEST)
     assert [(p["provider"], p["count"]) for p in preview["providers"]] == [("TRAKT", 1)]
     result = s.execute(dict(kind="history", items=[movie()]))
     assert result["confirmed"] == 1
@@ -664,17 +685,17 @@ def test_server_rechecks_scope_confirmation_and_preview(setup):
     s = setup
     s.seed("p1", "TRAKT", "default", "history", {"tmdb:1": movie()})
     payload = dict(kind="history", items=[movie()])
-    preview = api.api_editor_remove_preview(payload, request=None)
+    preview = api.api_editor_remove_preview(payload, request=NO_REQUEST)
     base = {**payload, "operation": "remove", "providers": [{"provider": "TRAKT", "instance": "default"}],
             "preview_id": preview["preview_id"]}
     with pytest.raises(HTTPException) as exc:
-        api.api_editor_send(base, request=None)
+        api.api_editor_send(base, request=NO_REQUEST)
     assert exc.value.status_code == 400
     with pytest.raises(HTTPException):
-        api.api_editor_send({**base, "confirmed": True, "providers": [{"provider": "MDBLIST"}]}, request=None)
+        api.api_editor_send({**base, "confirmed": True, "providers": [{"provider": "MDBLIST"}]}, request=NO_REQUEST)
     s.seed("p1", "TRAKT", "default", "history", {})
     with pytest.raises(HTTPException) as exc:
-        api.api_editor_send({**base, "confirmed": True}, request=None)
+        api.api_editor_send({**base, "confirmed": True}, request=NO_REQUEST)
     assert exc.value.status_code == 409
     assert not s.ops["TRAKT"].calls
 
@@ -704,10 +725,10 @@ def test_provider_read_failure_is_reported_without_removing_or_pruning(setup):
 def test_unauthorized_pairs_and_read_only_users_cannot_preview(setup, monkeypatch):
     setup.seed("p1", "TRAKT", "default", "history", {"tmdb:1": movie()})
     monkeypatch.setattr(removal, "user_can_access_pair", lambda *args: False)
-    assert not api.api_editor_remove_preview(dict(kind="history", items=[movie()]), request=None)["providers"]
+    assert not api.api_editor_remove_preview(dict(kind="history", items=[movie()]), request=NO_REQUEST)["providers"]
     monkeypatch.setattr(removal, "request_user", lambda request: {"permissions": {"write": False}})
     with pytest.raises(HTTPException) as exc:
-        api.api_editor_remove_preview(dict(kind="history", items=[movie()]), request=None)
+        api.api_editor_remove_preview(dict(kind="history", items=[movie()]), request=NO_REQUEST)
     assert exc.value.status_code == 403
 
 
@@ -824,7 +845,7 @@ def test_episode_siblings_with_mixed_show_id_namespaces_never_match(setup):
     first.update(ids={"tmdb": "1399"}, show_ids={"tvdb": "121361"})
     sibling = {**first, "episode": 2, "_trakt_history_id": "2"}
     setup.seed("p1", "TRAKT", "default", "history", {canonical_key(sibling): sibling})
-    preview = api.api_editor_remove_preview(dict(kind="history", items=[{**first, "key": canonical_key(first)}]), request=None)
+    preview = api.api_editor_remove_preview(dict(kind="history", items=[{**first, "key": canonical_key(first)}]), request=NO_REQUEST)
     assert not preview["providers"]
 
 
@@ -846,7 +867,7 @@ def _tracker_only(s, rows):
 def test_viewed_tracker_offers_rows_that_no_pair_has_synced_yet(setup):
     ops = _tracker_only(setup, {"tmdb:1": movie(), "tmdb:2": movie(2)})
     payload = dict(kind="history", items=[movie()], source_provider="CROSSWATCH")
-    preview = api.api_editor_remove_preview(payload, request=None)
+    preview = api.api_editor_remove_preview(payload, request=NO_REQUEST)
     assert [(p["provider"], p["count"]) for p in preview["providers"]] == [("CROSSWATCH", 1)]
     result = setup.execute(payload)
     assert result["confirmed"] == 1
@@ -862,7 +883,7 @@ def test_large_history_removal_keeps_provider_batches_and_unselected_rows(setup,
         setup.seed("p1", provider, "default", "history", rows)
         ops = setup.ops[provider]
     payload = dict(kind="history", items=list(rows.values())[:-1], source_provider=provider)
-    preview = api.api_editor_remove_preview(payload, request=None)
+    preview = api.api_editor_remove_preview(payload, request=NO_REQUEST)
     assert preview["selected"] == 1301
     assert preview["providers"][0]["count"] == 1301
     result = setup.execute(payload)
@@ -875,9 +896,9 @@ def test_large_history_removal_keeps_provider_batches_and_unselected_rows(setup,
 def test_live_check_removes_a_remote_record_added_after_the_last_sync(setup):
     setup.ops["MDBLIST"].live[("default", "history")] = {"tmdb:1": movie(), "tmdb:2": movie(2)}
     payload = dict(kind="history", items=[movie()])
-    assert not api.api_editor_remove_preview(payload, request=None)["providers"]
+    assert not api.api_editor_remove_preview(payload, request=NO_REQUEST)["providers"]
     payload["live_check"] = [{"provider": "MDBLIST", "instance": "default"}]
-    preview = api.api_editor_remove_preview(payload, request=None)
+    preview = api.api_editor_remove_preview(payload, request=NO_REQUEST)
     assert [(p["provider"], p["count"]) for p in preview["providers"]] == [("MDBLIST", 1)]
     result = setup.execute(payload)
     assert result["confirmed"] == 1
@@ -904,11 +925,11 @@ def test_only_plans_the_chosen_account_with_the_same_result(setup, monkeypatch):
         s.seed(pair_id, "TRAKT", instance, "history", {"tmdb:1": movie(), "tmdb:2": movie(2)})
     payload = dict(kind="history", items=[movie()])
     chosen = {"provider": "TRAKT", "instance": "second"}
-    full = api.api_editor_remove_preview(payload, request=None)
+    full = api.api_editor_remove_preview(payload, request=NO_REQUEST)
     loaded = []
     load = database.load_pair_state
     monkeypatch.setattr(removal.sqlite_state, "load_pair_state", lambda base, scope, features=None: loaded.append(scope) or load(base, scope, features))
-    focused = api.api_editor_remove_preview({**payload, "only": [chosen]}, request=None)
+    focused = api.api_editor_remove_preview({**payload, "only": [chosen]}, request=NO_REQUEST)
     assert focused["providers"] == [row for row in full["providers"] if (row["provider"], row["instance"]) == ("TRAKT", "second")]
     assert loaded == [s.scopes[("p2", "history")]]
     result = s.execute({**payload, "only": [chosen]}, providers=[chosen])
@@ -922,10 +943,10 @@ def test_a_new_add_clears_the_shared_read(setup, monkeypatch):
     ops = setup.ops["MDBLIST"]
     ops.live[("default", "ratings")] = {"tmdb:2": movie(2, rating=7)}
     payload = dict(kind="ratings", items=[movie()], live_check=[{"provider": "MDBLIST", "instance": "default"}])
-    assert not api.api_editor_remove_preview(payload, request=None)["providers"]
+    assert not api.api_editor_remove_preview(payload, request=NO_REQUEST)["providers"]
     ops.live[("default", "ratings")]["tmdb:1"] = movie(rating=8)
     removal.forget_live_reads("MDBLIST", "default", "ratings")
-    assert [p["provider"] for p in api.api_editor_remove_preview(payload, request=None)["providers"]] == ["MDBLIST"]
+    assert [p["provider"] for p in api.api_editor_remove_preview(payload, request=NO_REQUEST)["providers"]] == ["MDBLIST"]
 
 
 def test_direct_removal_writes_by_id_without_reading_and_prunes_local_state(setup):
@@ -934,7 +955,7 @@ def test_direct_removal_writes_by_id_without_reading_and_prunes_local_state(setu
     database.save_feature_baseline(setup.root, provider="MDBLIST", feature="ratings", items={"tmdb:1": movie(rating=8), "tmdb:2": movie(2, rating=7)})
     ops.build_index = lambda *a, **k: pytest.fail("Direct removal must not read the provider")
     result = api.api_editor_send(dict(kind="ratings", operation="remove", direct=True, items=[movie()],
-                                      providers=[{"provider": "MDBLIST", "instance": "default"}]), request=None)
+                                      providers=[{"provider": "MDBLIST", "instance": "default"}]), request=NO_REQUEST)
     assert result["results"][0]["ok"] is True and result["removed"] == 1
     assert list(ops.live[("default", "ratings")]) == ["tmdb:2"]
     stored = api._load_state_items("ratings", "MDBLIST", "default", raw_state=api._state_store().load_state_features({"ratings"}))
@@ -946,7 +967,7 @@ def test_direct_removal_reports_a_title_the_provider_did_not_find(setup):
     ops.live[("default", "ratings")] = {"tmdb:2": movie(2, rating=7)}
     ops.fail = {"tmdb:1"}
     result = api.api_editor_send(dict(kind="ratings", operation="remove", direct=True, items=[movie()],
-                                      providers=[{"provider": "MDBLIST", "instance": "default"}]), request=None)
+                                      providers=[{"provider": "MDBLIST", "instance": "default"}]), request=NO_REQUEST)
     row = result["results"][0]
     assert row["ok"] is False and row["result"]["unresolved"] == 1
 
@@ -955,12 +976,12 @@ def test_direct_removal_reports_a_title_the_provider_did_not_find(setup):
 def test_direct_removal_asks_for_a_live_match_when_ids_are_not_enough(setup, provider, item):
     payload = dict(kind="history", operation="remove", direct=True, items=[dict(item, key=item.pop("_cw_event_key", ""))],
                    providers=[{"provider": provider, "instance": "default"}])
-    assert api.api_editor_send(payload, request=None)["results"][0]["error"] == "needs_live_match"
+    assert api.api_editor_send(payload, request=NO_REQUEST)["results"][0]["error"] == "needs_live_match"
 
 
 def test_live_check_reports_a_missing_record_instead_of_asking_for_a_sync(setup):
     payload = dict(kind="history", items=[movie()], live_check=[{"provider": "MDBLIST", "instance": "default"}])
-    preview = api.api_editor_remove_preview(payload, request=None)
+    preview = api.api_editor_remove_preview(payload, request=NO_REQUEST)
     assert not preview["providers"]
     assert preview["empty_reason"] == "no_matching_records"
 
@@ -970,14 +991,14 @@ def test_live_check_never_matches_server_local_ids_from_another_account(setup):
     setup.ops["TRAKT"].live[("second", "history")] = {"plex:123": dict(local)}
     payload = dict(kind="history", items=[local], source_provider="PLEX",
                    live_check=[{"provider": "TRAKT", "instance": "second"}])
-    assert not api.api_editor_remove_preview(payload, request=None)["providers"]
+    assert not api.api_editor_remove_preview(payload, request=NO_REQUEST)["providers"]
 
 
 @pytest.mark.parametrize("source", ["", "PLEX"])
 def test_tracker_rows_are_offered_from_other_views(setup, source):
     ops = _tracker_only(setup, {"tmdb:1": movie(), "tmdb:2": movie(2)})
     payload = dict(kind="history", items=[movie()], source_provider=source)
-    preview = api.api_editor_remove_preview(payload, request=None)
+    preview = api.api_editor_remove_preview(payload, request=NO_REQUEST)
     assert [(p["provider"], p["count"]) for p in preview["providers"]] == [("CROSSWATCH", 1)]
     assert setup.execute(payload)["confirmed"] == 1
     assert list(ops.live[("default", "history")]) == ["tmdb:2"]
@@ -985,14 +1006,14 @@ def test_tracker_rows_are_offered_from_other_views(setup, source):
 
 def test_tracker_rows_stay_out_of_a_single_pair_removal(setup):
     _tracker_only(setup, {"tmdb:1": movie()})
-    preview = api.api_editor_remove_preview(dict(kind="history", items=[movie()], pair_id="p1"), request=None)
+    preview = api.api_editor_remove_preview(dict(kind="history", items=[movie()], pair_id="p1"), request=NO_REQUEST)
     assert not preview["providers"]
 
 
 def test_tracker_rows_never_match_server_local_ids_from_another_view(setup):
     local = dict(type="movie", title="Local", ids={"plex": "123"})
     _tracker_only(setup, {"plex:123": dict(local)})
-    preview = api.api_editor_remove_preview(dict(kind="history", items=[{**local, "key": "plex:123"}], source_provider="PLEX"), request=None)
+    preview = api.api_editor_remove_preview(dict(kind="history", items=[{**local, "key": "plex:123"}], source_provider="PLEX"), request=NO_REQUEST)
     assert not preview["providers"]
 
 
@@ -1000,7 +1021,7 @@ def test_tracker_row_already_in_a_baseline_is_counted_once(setup):
     _tracker_only(setup, {})
     setup.cfg["pairs"][0]["target"] = "CROSSWATCH"
     setup.seed("p1", "CROSSWATCH", "default", "history", {"tmdb:1": movie()})
-    preview = api.api_editor_remove_preview(dict(kind="history", items=[movie()], source_provider="CROSSWATCH"), request=None)
+    preview = api.api_editor_remove_preview(dict(kind="history", items=[movie()], source_provider="CROSSWATCH"), request=NO_REQUEST)
     assert [(p["provider"], p["count"], p["matched"]) for p in preview["providers"]] == [("CROSSWATCH", 1, 1)]
 
 
@@ -1011,7 +1032,7 @@ def test_unreadable_tracker_falls_back_to_baselines(setup):
     setup.seed("p1", "PLEX", "default", "history", {"tmdb:2": movie(2)})
     ops.build_index = lambda *a, **k: (_ for _ in ()).throw(OSError("unreadable"))
     payload = dict(kind="history", items=[movie(), movie(2)], source_provider="CROSSWATCH")
-    preview = api.api_editor_remove_preview(payload, request=None)
+    preview = api.api_editor_remove_preview(payload, request=NO_REQUEST)
     targets = {p["provider"]: (p["count"], p["matched"]) for p in preview["providers"]}
     assert targets == {"CROSSWATCH": (1, 1), "PLEX": (1, 1)}
 
@@ -1021,7 +1042,7 @@ def test_viewed_tracker_removes_one_unsynced_watch_and_keeps_the_other(setup):
     second = movie(watched_at="2026-09-02T12:00:00Z")
     ops = _tracker_only(setup, {history_event_key(v): v for v in (first, second)})
     payload = dict(kind="history", items=[{**first, "key": history_event_key(first)}], source_provider="CROSSWATCH")
-    preview = api.api_editor_remove_preview(payload, request=None)
+    preview = api.api_editor_remove_preview(payload, request=NO_REQUEST)
     assert [(p["provider"], p["count"], p["viewings"]) for p in preview["providers"]] == [("CROSSWATCH", 1, 1)]
     result = setup.execute(payload)
     assert result["confirmed"] == 1
@@ -1097,8 +1118,8 @@ def test_server_local_ids_cannot_match_across_instances(setup):
     item = dict(type="movie", title="Local identity", ids={"plex": "123"})
     s.seed("p1", "PLEX", "default", "history", {"plex:123": item})
     payload = dict(kind="history", items=[{**item, "key": "plex:123"}], source_provider="PLEX")
-    assert api.api_editor_remove_preview(payload, request=None)["providers"]
-    assert not api.api_editor_remove_preview({**payload, "source_instance": "second"}, request=None)["providers"]
+    assert api.api_editor_remove_preview(payload, request=NO_REQUEST)["providers"]
+    assert not api.api_editor_remove_preview({**payload, "source_instance": "second"}, request=NO_REQUEST)["providers"]
 
 
 @pytest.mark.parametrize("removals_enabled", [True, False])
@@ -1118,7 +1139,7 @@ def test_next_sync_observes_manual_removal_using_existing_pair_rules(config_base
         for item in items:
             src.index.pop(canonical_key(item))
         return {"ok": True, "count": len(items)}
-    src.remove = remove
+    monkeypatch.setattr(src, "remove", remove)
     key = canonical_key(selected)
     result = removal._remove_target(cfg, "history", dict(provider="SRC", instance="default", records={key: selected}), dry_run=False)
     assert result["confirmed"] == 1
@@ -1134,7 +1155,7 @@ def test_next_sync_observes_manual_removal_using_existing_pair_rules(config_base
 
 def _rewatch_caps(write):
     def capabilities():
-        caps = {feature: {"remove": True} for feature in removal.FEATURES}
+        caps: dict[str, dict[str, Any]] = {feature: {"remove": True} for feature in removal.FEATURES}
         caps["history"]["rewatches"] = {"read": True, "write": write, "account_gate": "pro_vip" if write else False}
         caps["history"]["unknown_dates"] = {"read": True, "write": True, "rewatches": {"read": True, "write": False}}
         return caps
@@ -1147,7 +1168,7 @@ def test_item_targets_follow_sync_pairs_capabilities_and_media_type(setup, monke
     s.cfg["pairs"].append({"id": "p3", "source": "MDBLIST", "target": "PLEX", "features": {"watchlist": {}}})
 
     def read_only():
-        caps = {feature: {"remove": True} for feature in removal.FEATURES}
+        caps: dict[str, dict[str, Any]] = {feature: {"remove": True} for feature in removal.FEATURES}
         caps["history"].update(write=False)
         caps["watchlist"].update(types={"movies": True, "shows": False})
         return caps
@@ -1214,8 +1235,8 @@ def test_item_targets_report_when_no_pair_has_the_feature(setup, monkeypatch):
     s = setup
     _ratings_pair_only(s, monkeypatch)
     monkeypatch.setattr(api, "load_config", lambda: s.cfg)
-    assert api.api_editor_item_targets(kind="ratings", media_type="movie", anime=False, user_profile="", request=None)["has_pair"] is True
-    assert api.api_editor_item_targets(kind="collection", media_type="movie", anime=False, user_profile="", request=None)["has_pair"] is False
+    assert api.api_editor_item_targets(kind="ratings", media_type="movie", anime=False, user_profile="", request=NO_REQUEST)["has_pair"] is True
+    assert api.api_editor_item_targets(kind="collection", media_type="movie", anime=False, user_profile="", request=NO_REQUEST)["has_pair"] is False
 
 
 def test_item_targets_keep_anime_only_providers_for_anime(setup, monkeypatch):
@@ -1246,10 +1267,10 @@ def test_send_targets_report_rewatch_support_for_history_only(setup, monkeypatch
     s.ops["TRAKT"].capabilities = _rewatch_caps(True)
     s.ops["PLEX"].capabilities = _rewatch_caps(False)
     monkeypatch.setattr(api, "build_provider_config_view", lambda cfg, provider, instance: dict(provider=provider, instance=instance))
-    rows = {row["provider"]: row for row in api.api_editor_send_providers(kind="history", request=None)["providers"]}
+    rows = {row["provider"]: row for row in api.api_editor_send_providers(kind="history", request=NO_REQUEST)["providers"]}
     assert rows["TRAKT"]["rewatch_write"] is True and rows["TRAKT"]["rewatch_gate"] == "pro_vip"
     assert rows["PLEX"]["rewatch_write"] is False and rows["PLEX"]["rewatch_gate"] == ""
-    watchlist = api.api_editor_send_providers(kind="watchlist", request=None)["providers"]
+    watchlist = api.api_editor_send_providers(kind="watchlist", request=NO_REQUEST)["providers"]
     assert all("rewatch_write" not in row for row in watchlist)
 
 
@@ -1263,13 +1284,13 @@ def test_rewatch_send_skips_single_play_providers_and_flags_the_rest(setup, monk
     monkeypatch.setattr(api, "_merge_sent_items_into_state", lambda *a, **k: None)
     payload = dict(kind="history", items=[movie(watched_at="2026-11-01T12:00:00Z")],
                    providers=[{"provider": "PLEX", "instance": "default"}, {"provider": "TRAKT", "instance": "default"}])
-    result = api.api_editor_send({**payload, "rewatch": True}, request=None)
+    result = api.api_editor_send({**payload, "rewatch": True}, request=NO_REQUEST)
     rows = {row["provider"]: row for row in result["results"]}
     assert rows["PLEX"]["error"] == "rewatch_not_supported" and rows["PLEX"]["ok"] is False
     assert rows["TRAKT"]["ok"] is True
     assert seen == [("TRAKT", {"provider": "TRAKT", "instance": "default", "_cw_history_rewatches": True})]
     seen.clear()
-    api.api_editor_send(payload, request=None)
+    api.api_editor_send(payload, request=NO_REQUEST)
     assert [name for name, _ in seen] == ["PLEX", "TRAKT"]
     assert not any(cfg.get("_cw_history_rewatches") for _, cfg in seen)
 
@@ -1287,7 +1308,7 @@ def test_rewatch_sends_event_identities_and_merges_event_receipts(setup, monkeyp
     monkeypatch.setattr(api, "apply_add", fake_add)
     monkeypatch.setattr(api, "_merge_sent_items_into_state", lambda provider, instance, feature, items: merged.extend(items))
     api.api_editor_send(dict(kind="history", rewatch=True, items=[movie(watched_at="2026-11-01T12:00:00Z")],
-                             providers=[{"provider": "MDBLIST", "instance": "default"}]), request=None)
+                             providers=[{"provider": "MDBLIST", "instance": "default"}]), request=NO_REQUEST)
     assert sent[0]["_cw_event_key"] == history_event_key(movie(watched_at="2026-11-01T12:00:00Z"))
     assert sent[0]["_cw_rewatch_sync"] is True
     assert len(merged) == 1 and merged[0]["_cw_event_key"] == sent[0]["_cw_event_key"]
@@ -1318,7 +1339,7 @@ def test_collapsed_trakt_receipt_replaces_the_titles_stored_watches(setup, monke
     monkeypatch.setattr(api, "apply_add", lambda **kw: {"ok": True, "confirmed": 1, "confirmed_keys": ["tmdb:1"]})
     newer, older = movie(watched_at="2026-11-01T12:00:00Z"), movie(watched_at="2026-10-01T12:00:00Z")
     api.api_editor_send(dict(kind="history", rewatch=True, items=[newer, older],
-                             providers=[{"provider": "TRAKT", "instance": "default"}]), request=None)
+                             providers=[{"provider": "TRAKT", "instance": "default"}]), request=NO_REQUEST)
     stored = api._load_state_items("history", "TRAKT", "default", raw_state=api._state_store().load_state_features({"history"}))
     title_rows = {k: v for k, v in stored.items() if k.startswith("tmdb:1") and not k.startswith("tmdb:1@1777842600")}
     assert len(title_rows) == 1
@@ -1332,7 +1353,7 @@ def test_undated_rewatch_is_refused_instead_of_using_event_mode(setup, monkeypat
     monkeypatch.setattr(api, "build_provider_config_view", lambda cfg, provider, instance: dict(provider=provider, instance=instance))
     monkeypatch.setattr(api, "apply_add", lambda **kw: pytest.fail("Undated rewatches must not be written"))
     result = api.api_editor_send(dict(kind="history", rewatch=True, items=[movie(watched=True, _cw_watched_state=True)],
-                                      providers=[{"provider": "TRAKT", "instance": "default"}]), request=None)
+                                      providers=[{"provider": "TRAKT", "instance": "default"}]), request=NO_REQUEST)
     assert result["results"][0]["excluded"][0]["reason"] == "unknown_rewatch_unsupported"
 
 
@@ -1345,12 +1366,12 @@ def test_undated_history_only_goes_to_providers_that_store_unknown_dates(setup, 
     monkeypatch.setattr(api, "_merge_sent_items_into_state", lambda *a, **k: None)
     item = movie(watched=True, _cw_watched_state=True)
     result = api.api_editor_send(dict(kind="history", items=[item], providers=[
-        {"provider": "PLEX", "instance": "default"}, {"provider": "TRAKT", "instance": "default"}]), request=None)
+        {"provider": "PLEX", "instance": "default"}, {"provider": "TRAKT", "instance": "default"}]), request=NO_REQUEST)
     rows = {row["provider"]: row for row in result["results"]}
     assert rows["PLEX"]["excluded"][0]["reason"] == "unknown_watch_date_unsupported"
     assert [name for name, _ in seen] == ["TRAKT"]
     assert "watched_at" not in seen[0][1][0] and seen[0][1][0]["_cw_watched_state"] is True
-    rows = {row["provider"]: row for row in api.api_editor_send_providers(kind="history", request=None)["providers"]}
+    rows = {row["provider"]: row for row in api.api_editor_send_providers(kind="history", request=NO_REQUEST)["providers"]}
     assert rows["TRAKT"]["undated_write"] is True and rows["PLEX"]["undated_write"] is False
     assert api._normalize_send_item(movie(_cw_watched_state=True), "history") is None
 
@@ -1358,10 +1379,10 @@ def test_undated_history_only_goes_to_providers_that_store_unknown_dates(setup, 
 def test_history_notes_report_trakt_single_play_setting(setup, monkeypatch):
     monkeypatch.setattr(api, "build_provider_config_view", lambda cfg, provider, instance: dict(provider=provider, instance=instance))
     monkeypatch.setattr(api, "_trakt_keeps_one_play", lambda view: view["instance"] == "default")
-    assert api.api_editor_history_notes(provider="trakt", instance="default", request=None)["keeps_one_play"] is True
-    assert api.api_editor_history_notes(provider="PLEX", instance="default", request=None)["keeps_one_play"] is None
+    assert api.api_editor_history_notes(provider="trakt", instance="default", request=NO_REQUEST)["keeps_one_play"] is True
+    assert api.api_editor_history_notes(provider="PLEX", instance="default", request=NO_REQUEST)["keeps_one_play"] is None
     with pytest.raises(HTTPException):
-        api.api_editor_history_notes(provider="NOPE", instance="default", request=None)
+        api.api_editor_history_notes(provider="NOPE", instance="default", request=NO_REQUEST)
 
 
 @pytest.mark.parametrize("feature,flagged", [("history", True), ("watchlist", False)])
@@ -1387,7 +1408,7 @@ def test_mixed_history_send_skips_only_unknown_rows(setup, monkeypatch):
     monkeypatch.setattr(api, "apply_add", lambda **kw: seen.extend(kw["items"]) or {"ok": True, "attempted": 1, "confirmed": 1})
     monkeypatch.setattr(api, "_merge_sent_items_into_state", lambda *a, **k: None)
     result = api.api_editor_send(dict(kind="history", items=[movie(watched=True, _cw_watched_state=True),
-        movie(2, watched_at="2025-06-15T12:00:00Z")], providers=[{"provider": "PLEX", "instance": "default"}]), request=None)
+        movie(2, watched_at="2025-06-15T12:00:00Z")], providers=[{"provider": "PLEX", "instance": "default"}]), request=NO_REQUEST)
     assert [row["ids"]["tmdb"] for row in seen] == ["2"]
     assert result["confirmed"] == 1 and result["skipped"] == 1
     assert result["results"][0]["excluded"][0]["reason"] == "unknown_watch_date_unsupported"
@@ -1457,7 +1478,7 @@ def test_a_large_selection_reads_everything(setup, monkeypatch):
 
 @pytest.mark.parametrize("provider", ["TRAKT", "SCROB", "FLOPPY", "WETRAKR", "PLEX", "JELLYFIN", "EMBY", "MDBLIST", "SILO"])
 def test_title_reads_for_other_features_are_left_to_the_full_read(provider):
-    ops = load_sync_ops(provider)
+    ops: Any = load_sync_ops(provider)
     for feature in ("watchlist", "ratings", "collection"):
         assert ops.read_titles({}, [movie()], feature=feature) is None
 
@@ -1483,7 +1504,7 @@ def test_a_shared_title_read_never_answers_for_another_title_or_after_a_write(se
     ops = setup.ops["MDBLIST"]
     ops.live[("default", "history")] = {"tmdb:1": movie(), "tmdb:2": movie(2)}
     reads = _title_reader(ops, monkeypatch)
-    read = lambda item, **kw: removal._title_index(ops, {"instance": "default"}, "MDBLIST", "default", "history", [item], **kw)
+    read = lambda item, **kw: removal._title_index(ops, {"instance": "default"}, "MDBLIST", "default", "history", [item], **kw) or {}
     assert list(read(movie())) == ["tmdb:1"] and list(read(movie())) == ["tmdb:1"]
     assert reads == ["title"]
     assert list(read(movie(2))) == ["tmdb:2"]

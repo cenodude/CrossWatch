@@ -1,10 +1,11 @@
 # providers/sync/mdblist/_status.py
-# CrossWatch - MDBList dropped-show mappings with preserved account state.
+# CrossWatch - MDBList dropped and on-hold show mappings with preserved account state.
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping
+from typing import Any
 
 from cw_platform.status_mapping import Capabilities, Status
 from providers.sync._status_mapping import NativeStatusAdapter, Record, digest, observation, skipped
@@ -89,13 +90,14 @@ def failures(value):
 
 class StatusAdapter(NativeStatusAdapter):
     capabilities = {
-        "shows": Capabilities(frozenset({Status.PLANNED, Status.WATCHING, Status.COMPLETED, Status.DROPPED}),
-                              frozenset({Status.WATCHING, Status.DROPPED})),
+        "shows": Capabilities(frozenset({Status.PLANNED, Status.WATCHING, Status.COMPLETED, Status.ON_HOLD, Status.DROPPED}),
+                              frozenset({Status.WATCHING, Status.ON_HOLD, Status.DROPPED})),
         "movies": Capabilities(frozenset({Status.PLANNED, Status.COMPLETED}), frozenset()),
     }
     effects = {
         "dropped": "Sets MDBList's Dropped flag on an existing partly watched show. No watches or Watchlist entries are created.",
-        "watching": "Restores a Dropped show with verified incomplete progress. Dropped seasons and completed titles are preserved.",
+        "on_hold": "Puts an existing partly watched show On Hold in MDBList. No watches or Watchlist entries are created.",
+        "watching": "Restores a Dropped or On Hold show with verified incomplete progress. Dropped seasons and completed titles are preserved.",
         "completed": "Read from explicit completed state. Caught-up returning shows are not Completed. Completion writes are unavailable.",
     }
     statuses = {status.value: status for status in Status}
@@ -123,7 +125,7 @@ class StatusAdapter(NativeStatusAdapter):
         playback = response.json()
         if not isinstance(playback, list) or any(not isinstance(row, Mapping) for row in playback):
             raise RuntimeError("mdblist_status_invalid_playback")
-        titles, listed, hidden, season_hidden = {}, set(), set(), set()
+        titles, listed, hidden, season_hidden, held = {}, set(), set(), set(), set()
         bad = {}
         for rows, membership in ((watched, None), (plays, None), (watchlist, listed), (dropped, hidden), (seasons, season_hidden)):
             for bucket, row in rows:
@@ -136,6 +138,8 @@ class StatusAdapter(NativeStatusAdapter):
                     if membership is not season_hidden and key in membership:
                         bad[key] = "mdblist_status_duplicate_title"
                     membership.add(key)
+                    if membership is hidden and row.get("on_hold") is True:
+                        held.add(key)
         counts = Counter()
         play_ids = set()
         for bucket, row in plays:
@@ -168,14 +172,14 @@ class StatusAdapter(NativeStatusAdapter):
                 continue
             aired, watched_count = state.get("total_episodes_aired"), state.get("watched_episode_count")
             partial = (show and type(aired) is int and type(watched_count) is int and 0 < watched_count < aired
-                       and state.get("inprogress") is True and state.get("has_unwatched_aired") is True
-                       and state.get("completed") is not True)
+                       and state.get("inprogress") is True and state.get("completed") is not True
+                       and (state.get("has_unwatched_aired") is True or (key in hidden and state.get("has_unwatched_aired") is None)))
             completed = state.get("completed") is True if show else state["watched"]
             caught_up = (show and state["watched"] and type(aired) is int and type(watched_count) is int and watched_count >= aired
                          and state.get("has_unwatched_aired") is not True and state.get("completed") is not True)
             untracked = not state["watched"] and not counts[key]
             native = ("planned" if key in listed else "dropped_seasons" if key in season_hidden else
-                      "completed" if completed else "dropped" if key in hidden else
+                      "completed" if completed else "on_hold" if key in held else "dropped" if key in hidden else
                       "watching" if partial and state["watched"] and counts[key] else
                       "caught_up" if caught_up else "untracked" if untracked else "unknown")
             obs = observation(native, self.statuses, {**protected, "state": state}, watchlisted=key in listed)
@@ -206,18 +210,21 @@ class StatusAdapter(NativeStatusAdapter):
             return ("This title has playback in progress; its status is left unchanged.",)
         if not record.raw.get("partial") or not record.raw.get("has_history"):
             return ("This transition requires existing, verified incomplete watched progress.",)
-        if desired == Status.WATCHING and record.observation.status != Status.DROPPED:
-            return ("Watching can only restore an existing Dropped show.",)
+        if desired == Status.WATCHING and record.observation.status not in (Status.DROPPED, Status.ON_HOLD):
+            return ("Watching can only restore an existing Dropped or On Hold show.",)
         return super().blockers(record, desired)
 
     def write(self, record, desired):
         if desired not in self.capabilities[record.media].writable or self.blockers(record, desired):
             raise RuntimeError("mdblist_status_transition_blocked")
-        path = "/sync/dropped" + ("/remove" if desired == Status.WATCHING else "")
-        response = self.adapter().client.post(BASE + path, json={"shows": [{"ids": {"tmdb": int(record.item["ids"]["tmdb"])}}]}, max_retries=0)
+        path = {Status.WATCHING: "/sync/dropped/remove", Status.ON_HOLD: "/sync/onhold"}.get(desired, "/sync/dropped")
+        show: dict[str, Any] = {"ids": {"tmdb": int(record.item["ids"]["tmdb"])}}
+        if desired == Status.DROPPED:
+            show["on_hold"] = False
+        response = self.adapter().client.post(BASE + path, json={"shows": [show]}, max_retries=0)
         response.raise_for_status()
         body = response.json()
-        expected = "deleted" if desired == Status.WATCHING else "updated"
-        if (not isinstance(body, Mapping) or not isinstance(body.get(expected), Mapping)
+        expected = ("removed", "deleted") if desired == Status.WATCHING else ("updated",)
+        if (not isinstance(body, Mapping) or not any(isinstance(body.get(key), Mapping) for key in expected)
                 or any(failures(body.get(k)) for k in ("errors", "error", "not_found"))):
             raise RuntimeError("mdblist_status_write_rejected")

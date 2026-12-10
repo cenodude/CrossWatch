@@ -8,8 +8,6 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Mapping
 
-from ._pagination import PageGuard, page_numbers
-
 from cw_platform.app_version import user_agent as http_user_agent
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 from cw_platform.run_control import cancel_requested
@@ -146,7 +144,7 @@ try:  # type: ignore[name-defined]
 except Exception:
     ctx = None  # type: ignore[assignment]
 
-__VERSION__ = "2.5"
+__VERSION__ = "2.6"
 _MANUAL_RATING_SCALE = {"step": 0.5, "min": 1}
 __all__ = ["get_manifest", "MDBLISTModule", "OPS"]
 
@@ -303,7 +301,7 @@ def get_manifest() -> Mapping[str, Any]:
                 "remove": True,
                 "completion_policy": {
                     "progress_write": {"mode": "none"},
-                    "stop_scrobble": {"marks_watched_percent": 80, "comparison": "gte", "recommended_percent": 80},
+                    "stop_scrobble": {"marks_watched_percent": 80, "comparison": "gte", "follows_threshold_from": 50, "recommended_percent": 90},
                 },
             },
             "collection": {
@@ -431,7 +429,7 @@ class MDBLISTClient:
         cursor: str | None = None,
         limit: int = 100,
     ) -> Mapping[str, Any]:
-        params: dict[str, Any] = {"apikey": self.cfg.api_key, "limit": max(1, min(int(limit or 100), 1000))}
+        params: dict[str, Any] = {"apikey": self.cfg.api_key, "limit": max(1, min(int(limit or 100), 1000)), "statuses": "partial"}
         if cursor:
             params["cursor"] = str(cursor)
         elif since:
@@ -705,36 +703,32 @@ class MDBLISTModule:
         raw_cached_tokens = cached.get("tokens") if isinstance(cached, Mapping) else None
         cached_tokens = raw_cached_tokens if isinstance(raw_cached_tokens, list) else []
         cache_version = int(cached.get("version") or 0) if isinstance(cached, Mapping) else 0
-        if cache_version >= 2 and remote_ts and str(cached.get("updated_at") or "").strip() == remote_ts:
+        if cache_version >= 3 and remote_ts and str(cached.get("updated_at") or "").strip() == remote_ts:
             return {str(x) for x in cached_tokens if str(x).strip()}
-        if cache_version >= 2 and not remote_ts and cached_tokens:
+        if cache_version >= 3 and not remote_ts and cached_tokens:
             return {str(x) for x in cached_tokens if str(x).strip()}
 
         tokens: set[str] = set()
-        offset = 0
-        limit = 1000
-        guard = PageGuard(RuntimeError, "mdblist_dropped_repeated_page")
-        for _ in page_numbers():
+        pager = CursorPager(1000)
+        while True:
             try:
                 r = self.client.get(
                     f"{self.client.BASE}/sync/dropped",
-                    params={"apikey": self.cfg.api_key, "offset": offset, "limit": limit},
+                    params={"apikey": self.cfg.api_key, **pager.params(), "status": "dropped"},
                 )
             except Exception as e:
-                _warn("dropped_fetch_failed", offset=offset, error=str(e))
+                _warn("dropped_fetch_failed", page=pager.pages, error=str(e))
                 raise
 
             if not (200 <= r.status_code < 300):
-                _warn("dropped_fetch_http", offset=offset, status=r.status_code)
+                _warn("dropped_fetch_http", page=pager.pages, status=r.status_code)
                 raise RuntimeError(f"mdblist_dropped_http_{r.status_code}")
 
             data = r.json() if (r.text or "").strip() else {}
             raw_rows = data.get("shows") if isinstance(data, Mapping) else None
             if not isinstance(raw_rows, list):
                 raise RuntimeError("mdblist_dropped_invalid_page")
-            rows = raw_rows
-            guard.check(rows)
-            for row in rows:
+            for row in raw_rows:
                 if not isinstance(row, Mapping):
                     continue
                 show = row.get("show") if isinstance(row.get("show"), Mapping) else row
@@ -752,27 +746,13 @@ class MDBLISTModule:
                     }
                 )
                 tokens.update(_show_identity_tokens(item))
-
-            raw_pag = data.get("pagination") if isinstance(data, Mapping) else None
-            pag = raw_pag if isinstance(raw_pag, Mapping) else {}
-            has_more = bool(pag.get("has_more")) if isinstance(pag, Mapping) else False
-            raw_total = pag.get("total")
-            try:
-                total = int(raw_total) if raw_total is not None else -1
-            except (TypeError, ValueError):
-                total = -1
-            if total >= 0 and offset + len(rows) < total:
-                has_more = True
-            if not rows and has_more:
-                raise RuntimeError("mdblist_dropped_incomplete_page")
-            if not has_more:
+            if not pager.advance(data, r):
                 break
-            offset += len(rows)
 
         mdblist_write_json(
             cache_path,
             {
-                "version": 2,
+                "version": 3,
                 "updated_at": remote_ts,
                 "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                 "tokens": sorted(tokens),
@@ -905,6 +885,16 @@ class MDBLISTModule:
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
+    def clear_all(self, feature: str) -> bool:
+        if str(feature or "").strip().lower() != "history" or not self._is_enabled("history") or not feat_history:
+            return False
+        return bool(feat_history.clear_all(self))
+
+    def clear_titles(self, feature: str, items: Iterable[Mapping[str, Any]]) -> dict[str, Any] | None:
+        if str(feature or "").strip().lower() != "history" or not self._is_enabled("history") or not feat_history:
+            return None
+        return feat_history.clear_titles(self, items)
+
 
 class _MDBLISTOPS:
     def name(self) -> str:
@@ -955,7 +945,7 @@ class _MDBLISTOPS:
                 "remove": True,
                 "completion_policy": {
                     "progress_write": {"mode": "none"},
-                    "stop_scrobble": {"marks_watched_percent": 80, "comparison": "gte", "recommended_percent": 80},
+                    "stop_scrobble": {"marks_watched_percent": 80, "comparison": "gte", "follows_threshold_from": 50, "recommended_percent": 90},
                 },
             },
             "collection": {
@@ -1087,6 +1077,9 @@ class _MDBLISTOPS:
     def read_titles(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str) -> Mapping[str, dict[str, Any]] | None:
         mod = _FEATURES.get("history")
         return mod.read_titles(self._adapter(cfg), items) if feature == "history" and mod else None
+
+    def clear_titles(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str) -> dict[str, Any] | None:
+        return self._adapter(cfg).clear_titles(feature, items)
 
     def destination_comparison_view(
         self,

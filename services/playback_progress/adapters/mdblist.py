@@ -458,7 +458,7 @@ class MDBListPlaybackAdapter(PlaybackProgressAdapter):
             mod = _module(config_view, instance_id)
             response = mod.client.post(
                 f"{mod.client.BASE}/scrobble/pause",
-                params={"apikey": mod.cfg.api_key},
+                params={"apikey": mod.cfg.api_key, "min_progress": 100},
                 json=body,
             )
             if response.status_code in {200, 201, 202}:

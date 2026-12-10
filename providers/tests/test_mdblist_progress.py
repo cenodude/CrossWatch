@@ -22,14 +22,16 @@ class FakeClient:
         self.rows = list(rows or [])
         self.calls: list[tuple[str, str, dict[str, Any] | None]] = []
         self.next_id = 1000
+        self.params: list[dict[str, Any]] = []
 
     def get(self, url: str, **kwargs: Any) -> Response:
         self.calls.append(("GET", url, kwargs.get("params")))
         return Response(200, list(self.rows))
 
-    def post(self, url: str, json: Mapping[str, Any], **_: Any) -> Response:
+    def post(self, url: str, json: Mapping[str, Any], params: Mapping[str, Any] | None = None, **_: Any) -> Response:
         body = dict(json)
         self.calls.append(("POST", url, body))
+        self.params.append(dict(params or {}))
         if url.endswith("/scrobble/pause"):
             self.next_id += 1
             if "movie" in body:
@@ -217,3 +219,29 @@ def test_interactive_writes_reuse_initial_inventory(monkeypatch):
         assert not adapter.client.rows
     finally:
         reads.close()
+
+
+def test_add_keeps_resume_point_above_80_and_stays_in_sync() -> None:
+    from providers.sync.mdblist import _progress
+
+    adapter = FakeAdapter([])
+    item = {
+        "type": "movie",
+        "ids": {"imdb": "tt0137523", "tmdb": "550"},
+        "progress_ms": 510_000,
+        "duration_ms": 600_000,
+        "progress_at": "2026-07-25T11:00:00Z",
+    }
+
+    result = _progress.add(adapter, [item])
+
+    assert result["ok"] is True
+    assert result["confirmed_keys"] == ["tmdb:550"]
+    assert adapter.client.params[-1]["min_progress"] == 100
+    assert adapter.client.rows[0]["progress"] == 85.0
+
+    again = _progress.add(adapter, [item])
+
+    assert again["ok"] is True
+    assert again["skipped"] == 1
+    assert len([call for call in adapter.client.calls if call[0] == "POST"]) == 1

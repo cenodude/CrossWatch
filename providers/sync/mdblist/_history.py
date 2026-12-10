@@ -8,7 +8,7 @@ import hashlib
 import re
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence, TypeGuard
 
@@ -59,10 +59,12 @@ URL_LIST = f"{BASE}/sync/watched"
 URL_UPSERT = f"{BASE}/sync/watched"
 URL_REMOVE = f"{BASE}/sync/watched/remove"
 URL_REMOVE_PLAYS = f"{BASE}/sync/watched/plays/remove"
+URL_CLEAR_HISTORY = f"{BASE}/sync/watched/history/clear"
 URL_ITEM_HISTORY = f"{BASE}/sync/history/{{kind}}/tmdb/{{tmdb}}"
 
 PLAY_REPORT_MAX_ITEMS = 100
 PLAY_MERGE_WINDOW_SECONDS = 12 * 60 * 60
+RECENT_PLAYS_WINDOW = timedelta(days=1)
 EPISODE_ID_KEYS = ("tmdb", "tvdb")
 
 IMDB_RE = re.compile(r'^tt\d+$')
@@ -543,6 +545,13 @@ def _save_cache(items: Mapping[str, Any], *, complete: bool = False) -> None:
         version = 1 if complete or not _cache_is_stale() else 0
         doc = {"version": version, "generated_at": _now_iso(), "items": dict(items)}
         write_json(_cache_path(), doc)
+    except Exception as e:
+        _warn("cache_save_failed", error=str(e))
+
+
+def _mark_cache_stale() -> None:
+    try:
+        write_json(_cache_path(), {"version": 0, "generated_at": _now_iso(), "items": {}})
     except Exception as e:
         _warn("cache_save_failed", error=str(e))
 
@@ -2330,7 +2339,7 @@ def _write(
                     time.sleep(max(0.0, delay_ms / 1000.0))
                     break
 
-                if r.status_code == 429 or (r.status_code == 503 and not once):
+                if r.status_code == 503 and not once:
                     _warn(
                         "rate_limit",
                         op="remove" if unwatch else "add",
@@ -2467,3 +2476,159 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> Any:
 
 def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> Any:
     return _write(adapter, items, unwatch=True)
+
+
+def _clear_rows(adapter: Any, *, plays: bool, since: str | None = None) -> dict[str, list[Mapping[str, Any]]]:
+    pager = CursorPager(1000)
+    rows: dict[str, list[Mapping[str, Any]]] = {"movies": [], "shows": [], "episodes": []}
+    while True:
+        params: dict[str, Any] = {**pager.params(), **({"plays": "all"} if plays else {}), **({"since": since} if since else {})}
+        r = mdblist_request(adapter, "GET", URL_LIST, params=params, timeout=adapter.cfg.timeout, max_retries=adapter.cfg.max_retries)
+        if r.status_code != 200:
+            raise MDBListFetchError(f"history clear read failed: http:{r.status_code}")
+        data = r.json()
+        require_page(data, "history")
+        for bucket in rows:
+            rows[bucket].extend(row for row in data.get(bucket) or [] if isinstance(row, Mapping))
+        if not pager.advance(data, r):
+            return rows
+
+
+def _clear_post(adapter: Any, url: str, payload: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    r = mdblist_request(adapter, "POST", url, json=dict(payload), timeout=adapter.cfg.timeout, max_retries=adapter.cfg.max_retries)
+    if r.status_code not in (200, 201, 204):
+        _warn("clear_failed", url=url, status=r.status_code, body=(r.text or "")[:160])
+        return None
+    try:
+        data = r.json() if (r.text or "").strip() else {}
+    except Exception:
+        data = {}
+    return data if isinstance(data, Mapping) else {}
+
+
+def _clear_tmdb(row: Mapping[str, Any], kind: str) -> int | None:
+    node = row.get(kind) if isinstance(row.get(kind), Mapping) else row
+    return _id_value((node or {}).get("ids"), "tmdb")
+
+
+def clear_all(adapter: Any) -> bool:
+    if not has_auth(_cfg(adapter)):
+        return False
+    chunk = max(1, min(_cfg_int(_cfg(adapter), "history_chunk_size", 500), 1000))
+    play_rows = _clear_rows(adapter, plays=True)
+    play_ids = list(dict.fromkeys(pid for row in play_rows["movies"] + play_rows["episodes"] if (pid := _play_id(row))))
+    removed: set[int] = set()
+    for part in _chunk(play_ids, chunk):
+        data = _clear_post(adapter, URL_REMOVE_PLAYS, {"play_ids": part})
+        if data is None:
+            return False
+        removed.update(int(x) for x in data.get("removed") or part if str(x).isdigit())
+
+    def _left() -> tuple[dict[str, list[Mapping[str, Any]]], list[Mapping[str, Any]]]:
+        watched_rows = _clear_rows(adapter, plays=False)
+        plays_now = _clear_rows(adapter, plays=True)
+        return watched_rows, [row for row in plays_now["movies"] + plays_now["episodes"] if _play_id(row) not in removed]
+
+    watched, leftover = _left()
+    fixups = 0
+    if any(watched.values()) or leftover:
+        for bucket, kind, size in (("movies", "movie", chunk), ("shows", "show", min(chunk, SHOW_BATCH_LIMIT))):
+            refs = [{"ids": {"tmdb": tmdb}} for tmdb in dict.fromkeys(_clear_tmdb(row, kind) for row in watched[bucket]) if tmdb]
+            for part in _chunk(refs, size):
+                if _clear_post(adapter, URL_REMOVE, {bucket: part}) is None:
+                    return False
+                fixups += 1
+        scopes = {("movie", _clear_tmdb(row, "movie")) for row in leftover if "movie" in row}
+        scopes |= {("show", _clear_tmdb(row.get("episode") or row, "show")) for row in leftover if "movie" not in row}
+        for mediatype, tmdb in sorted(scope for scope in scopes if scope[1]):
+            if _clear_post(adapter, URL_CLEAR_HISTORY, {"mediatype": mediatype, "provider": "tmdb", "id": tmdb}) is None:
+                return False
+            fixups += 1
+        watched, leftover = _left()
+    remaining = sum(len(v) for v in watched.values()) + len(leftover)
+    if remaining:
+        _mark_cache_stale()
+    else:
+        _save_cache({}, complete=True)
+        if _rewatches_enabled(adapter):
+            _save_acknowledged(adapter, set())
+    _info("clear_all_done", ok=remaining == 0, plays=len(play_ids), removed=len(removed), fixups=fixups, remaining=remaining)
+    return remaining == 0
+
+
+def _clear_scope(item: Mapping[str, Any]) -> tuple[str, int, int | None] | None:
+    kind = _type_norm(item.get("type"))
+    ids, show_ids = item.get("ids"), item.get("show_ids")
+    if kind in ("movie", "show"):
+        tmdb = _id_value(ids, "tmdb")
+        return (kind, tmdb, None) if tmdb else None
+    if kind == "episode":
+        tmdb = _own_episode_ids(ids, show_ids, require_show=True).get("tmdb")
+        return ("episode", tmdb, None) if tmdb else None
+    if kind == "season":
+        tmdb = _id_value(show_ids, "tmdb")
+        season = _as_int(item.get("season") if item.get("season") is not None else item.get("number"))
+        return ("season", tmdb, season) if tmdb and season is not None else None
+    return None
+
+
+def _play_scopes(row: Mapping[str, Any]) -> set[tuple[str, int, int | None]]:
+    if isinstance(row.get("movie"), Mapping):
+        tmdb = _clear_tmdb(row, "movie")
+        return {("movie", tmdb, None)} if tmdb else set()
+    raw_episode = row.get("episode")
+    episode: Mapping[str, Any] = raw_episode if isinstance(raw_episode, Mapping) else {}
+    out: set[tuple[str, int, int | None]] = set()
+    if tmdb := _id_value(episode.get("ids"), "tmdb"):
+        out.add(("episode", tmdb, None))
+    if show := _clear_tmdb(episode, "show"):
+        out.add(("show", show, None))
+        if (season := _as_int(episode.get("season"))) is not None:
+            out.add(("season", show, season))
+    return out
+
+
+def clear_titles(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    items_list = [dict(item) for item in items or [] if isinstance(item, Mapping)]
+    if not has_auth(_cfg(adapter)):
+        return {"ok": False, "cleared": 0, "fresh": 0, "unhandled": list(range(len(items_list)))}
+    scopes: dict[tuple[str, int, int | None], list[int]] = {}
+    unhandled: list[int] = []
+    for index, item in enumerate(items_list):
+        scope = _clear_scope(item)
+        if scope is None:
+            unhandled.append(index)
+        else:
+            scopes.setdefault(scope, []).append(index)
+    cleared = 0
+    done: set[tuple[str, int, int | None]] = set()
+    for scope, indexes in scopes.items():
+        mediatype, tmdb, season = scope
+        payload: dict[str, Any] = {"mediatype": mediatype, "provider": "tmdb", "id": tmdb}
+        if season is not None:
+            payload["season"] = season
+        data = _clear_post(adapter, URL_CLEAR_HISTORY, payload)
+        if data is None:
+            unhandled.extend(indexes)
+            continue
+        done.add(scope)
+        cleared += _as_int(data.get("removed_count")) or 0
+    fresh: list[int] = []
+    if done:
+        since = (datetime.now(timezone.utc) - RECENT_PLAYS_WINDOW).strftime("%Y-%m-%dT%H:%M:%SZ")
+        try:
+            recent = _clear_rows(adapter, plays=True, since=since)
+        except MDBListFetchError:
+            recent = None
+        if recent is None:
+            unhandled.extend(i for scope in done for i in scopes[scope])
+        else:
+            fresh = list(dict.fromkeys(
+                pid for row in recent["movies"] + recent["episodes"]
+                if _play_scopes(row) & done and (pid := _play_id(row))
+            ))
+            if fresh and _clear_post(adapter, URL_REMOVE_PLAYS, {"play_ids": fresh}) is None:
+                unhandled.extend(i for scope in done for i in scopes[scope])
+    unhandled = sorted(set(unhandled))
+    _info("clear_titles_done", ok=not unhandled, titles=len(scopes), cleared=cleared, fresh=len(fresh), unhandled=len(unhandled))
+    return {"ok": not unhandled, "cleared": cleared, "fresh": len(fresh), "unhandled": unhandled}

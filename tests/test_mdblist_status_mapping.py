@@ -70,12 +70,15 @@ def server(monkeypatch):
             return response({"type": path.split("/")[3], "provider": "tmdb", "not_found": [],
                              "items": [state.native[i] for i in kwargs["json"]["ids"]]})
         state.writes.append((path, deepcopy(kwargs)))
-        ident = kwargs["json"]["shows"][0]["ids"]["tmdb"]
+        entry = kwargs["json"]["shows"][0]
+        ident = entry["ids"]["tmdb"]
         if not state.ignore_write:
+            held = [r.get("on_hold") for _, r in state.rows["/sync/dropped"] if r["show"]["ids"]["tmdb"] == ident]
             state.rows["/sync/dropped"] = [(b, r) for b, r in state.rows["/sync/dropped"] if r["show"]["ids"]["tmdb"] != ident]
             if not path.endswith("/remove"):
-                state.rows["/sync/dropped"].append(("shows", {"show": show(ident), "dropped_at": "new"}))
-        return response({"deleted" if path.endswith("/remove") else "updated": {"shows": 1}, "not_found": {"shows": []}})
+                on_hold = path == "/sync/onhold" or (entry.get("on_hold") is not False and any(held))
+                state.rows["/sync/dropped"].append(("shows", {"show": show(ident), "dropped_at": "new", "on_hold": on_hold}))
+        return response({"removed" if path.endswith("/remove") else "updated": {"shows": 1}, "not_found": {"shows": []}})
 
     state.client = SimpleNamespace(get=get, post=post)
     monkeypatch.setattr(_status.StatusAdapter, "adapter", lambda self: SimpleNamespace(client=state.client))
@@ -117,8 +120,41 @@ def test_drop_restore_preserves_history_dates_ratings_collection_and_progress(se
     assert dropped.observation.protected_token == before.observation.protected_token
     server.adapter.write(dropped, Status.WATCHING)
     assert server.adapter.read()["show:1"].observation == before.observation
-    assert server.writes == [("/sync/dropped", {"json": {"shows": [{"ids": {"tmdb": 1}}]}, "max_retries": 0}),
+    assert server.writes == [("/sync/dropped", {"json": {"shows": [{"ids": {"tmdb": 1}, "on_hold": False}]}, "max_retries": 0}),
                              ("/sync/dropped/remove", {"json": {"shows": [{"ids": {"tmdb": 1}}]}, "max_retries": 0})]
+
+
+def test_on_hold_reads_writes_and_restores_without_touching_history(server):
+    before = server.adapter.read()["show:1"]
+    server.adapter.write(before, Status.ON_HOLD)
+    held = server.adapter.read()["show:1"]
+    assert held.observation.status == Status.ON_HOLD
+    assert held.observation.protected_token == before.observation.protected_token
+    server.adapter.write(held, Status.DROPPED)
+    assert server.adapter.read()["show:1"].observation.status == Status.DROPPED
+    server.adapter.write(server.adapter.read()["show:1"], Status.ON_HOLD)
+    server.adapter.write(server.adapter.read()["show:1"], Status.WATCHING)
+    assert server.adapter.read()["show:1"].observation == before.observation
+    assert [path for path, _ in server.writes] == ["/sync/onhold", "/sync/dropped", "/sync/onhold", "/sync/dropped/remove"]
+    assert server.writes[1][1]["json"]["shows"][0]["on_hold"] is False
+
+
+@pytest.mark.parametrize("on_hold", [True, False])
+def test_held_or_dropped_show_without_unwatched_flag_can_be_restored(server, on_hold):
+    server.rows["/sync/dropped"] = [("shows", {"show": show(1), "on_hold": on_hold})]
+    server.native[1]["has_unwatched_aired"] = None
+    row = server.adapter.read()["show:1"]
+    assert row.raw["partial"] is True
+    assert server.adapter.blockers(row, Status.WATCHING) == ()
+    server.rows["/sync/dropped"] = []
+    assert server.adapter.read()["show:1"].raw["partial"] is False
+
+
+def test_dropped_row_flagged_on_hold_reads_as_on_hold(server):
+    server.rows["/sync/dropped"] = [("shows", {"show": show(1), "on_hold": True})]
+    assert server.adapter.read()["show:1"].observation.status == Status.ON_HOLD
+    server.rows["/sync/dropped"] = [("shows", {"show": show(1), "on_hold": False})]
+    assert server.adapter.read()["show:1"].observation.status == Status.DROPPED
 
 
 def test_repeated_plays_do_not_block_a_status_write(server):
@@ -195,11 +231,12 @@ def test_item_errors_reject_success_counters(server, error):
         server.adapter.write(row, Status.DROPPED)
 
 
-def test_capabilities_no_completion_hold_or_movie_writes():
+def test_capabilities_no_completion_or_movie_writes():
     caps = provider_caps("MDBLIST")["media"]
-    assert caps["shows"]["writable"] == ["watching", "dropped"]
+    assert caps["shows"]["writable"] == ["watching", "on_hold", "dropped"]
     assert caps["movies"]["writable"] == []
     assert caps["shows"]["defaults"]["dropped"]["include"] is True
+    assert caps["shows"]["defaults"]["on_hold"]["include"] is True
     assert caps["shows"]["defaults"]["watching"]["include"] is False
 
 
@@ -279,7 +316,7 @@ def test_runtime_verifies_readback_and_keeps_uncertain_writes_pending(server, co
     if mode == "two-way":
         server.rows["/sync/dropped"] = []
         assert run_status_mappings(ctx, [pair], cfg, {}, store=store)["updated"] == 1
-        assert tracker.note("show:tmdb:1")["status"] == "watching"
+        assert (tracker.note("show:tmdb:1") or {})["status"] == "watching"
         assert len(server.writes) == 1
 
 

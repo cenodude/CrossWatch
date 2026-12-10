@@ -6,16 +6,20 @@ from __future__ import annotations
 import json
 import time
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import requests
 
 from providers.sync.mdblist import _auth as auth
 
+NO_SESSION: Any = None
+
 
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch, config_base):
     monkeypatch.setattr(auth, "_QUOTA_SEEN", {})
+    monkeypatch.setattr(auth, "_DAILY_BLOCKS", {})
 
     def unexpected(*args, **kwargs):
         raise AssertionError("Unexpected network request")
@@ -36,7 +40,7 @@ def test_requests_capture_quota_without_extra_calls(block, status, remaining):
         return response
 
     cfg = {"mdblist": {"api_key": "default", "instances": {"P01": block}}}
-    result = auth.request_with_auth(None, "POST", f"{auth.API_BASE}/sync/history", cfg=cfg, instance_id="P01", request_func=send)
+    result = auth.request_with_auth(NO_SESSION, "POST", f"{auth.API_BASE}/sync/history", cfg=cfg, instance_id="P01", request_func=send)
     assert result is response
     assert len(calls) == 1
     quota = auth.latest_quota(block)
@@ -74,7 +78,7 @@ def test_auth_retry_records_quota_for_the_rotated_token(monkeypatch):
         calls.append(token)
         return SimpleNamespace(status_code=401 if token == "Bearer old" else 200, headers={"X-RateLimit-Remaining": "42"})
 
-    result = auth.request_with_auth(None, "GET", f"{auth.API_BASE}/user", cfg={"mdblist": old}, request_func=send)
+    result = auth.request_with_auth(NO_SESSION, "GET", f"{auth.API_BASE}/user", cfg={"mdblist": old}, request_func=send)
     assert result.status_code == 200
     assert calls == ["Bearer old", "Bearer new"]
     assert auth.latest_quota(new)["daily_remaining"] == 42
@@ -117,7 +121,7 @@ def test_normal_activity_updates_cached_status_without_reprobing(monkeypatch, bo
     assert len(calls) == 1
     clock[0] += 10
     remaining[0] = 99
-    auth.request_with_auth(None, "GET", f"{auth.API_BASE}/sync/last_activities", cfg=cfg)
+    auth.request_with_auth(NO_SESSION, "GET", f"{auth.API_BASE}/sync/last_activities", cfg=cfg)
     updated = client.get("/api/status").json()["providers"]["MDBLIST"]
     assert updated["daily_remaining"] == 99
     assert updated["username"] == "tester"
