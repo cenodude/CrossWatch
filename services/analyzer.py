@@ -44,6 +44,7 @@ from cw_platform.config_base import CONFIG as CONFIG_DIR, load_config
 from cw_platform.orchestrator._history_rewatches import history_event_matches, history_timestamp_tolerance_seconds
 from cw_platform.orchestrator._unresolved import is_remove_retry
 from cw_platform.orchestrator._pair_skips import PairSkips, load_pair_skips
+from cw_platform.local_db import state as sqlite_state
 from cw_platform.local_db.legacy_files import DB_MANAGED_ARTIFACTS
 from cw_platform.memory_release import register_cache
 from cw_platform.modules_registry import get_sync_module_path_by_name, sync_provider_names, load_sync_ops
@@ -65,6 +66,7 @@ _ANALYSIS_CACHE_LOCK = threading.Lock()
 _ANALYSIS_CACHE: dict[tuple[Any, ...], dict[str, Any]] = {}
 _STATE_CACHE_LOCK = threading.Lock()
 _STATE_CACHE: dict[tuple[Any, ...], tuple[Any, ...]] = {}
+_STATE_CACHE_MAX = 8
 _SCOPED_ROWS_CACHE_LOCK = threading.Lock()
 _SCOPED_ROWS_CACHE: dict[tuple[Any, ...], tuple[list[dict[str, Any]], dict[str, dict[str, int]]]] = {}
 _SYSTEM_CACHE_LOCK = threading.Lock()
@@ -4507,10 +4509,17 @@ def _load_analysis_state(pairs_raw: str | None) -> tuple[dict[str, Any], _Analys
     signature = _state_signature(pairs_raw)
     with _STATE_CACHE_LOCK:
         cached = _STATE_CACHE.get(signature)
-    if cached is not None:
-        state, context, allowed, selected_cfg = cached
-        return state, context, allowed, selected_cfg, {"state_load": 0.0, "index_build": 0.0}
+    if cached is None:
+        with _sig_lock(("state", *signature)):
+            with _STATE_CACHE_LOCK:
+                cached = _STATE_CACHE.get(signature)
+            if cached is None:
+                return _build_analysis_state(pairs_raw, signature)
+    state, context, allowed, selected_cfg = cached
+    return state, context, allowed, selected_cfg, {"state_load": 0.0, "index_build": 0.0}
 
+
+def _build_analysis_state(pairs_raw: str | None, signature: tuple[Any, ...]) -> tuple[dict[str, Any], _AnalysisContext, set[str] | None, dict[str, Any], dict[str, float]]:
     t0 = time.perf_counter()
     handles = _load_state_handles(pairs_raw, _ANALYZER_FEATURES)
     state = _merge_states(handles, _ANALYZER_FEATURES)
@@ -4524,7 +4533,10 @@ def _load_analysis_state(pairs_raw: str | None) -> tuple[dict[str, Any], _Analys
         allowed.update(str(handle["safe"]) for handle in handles if handle.get("safe"))
     entry = (state, context, allowed, selected_cfg)
     with _STATE_CACHE_LOCK:
-        _STATE_CACHE.clear()
+        for key in [key for key in _STATE_CACHE if key[2:] != signature[2:]]:
+            del _STATE_CACHE[key]
+        if len(_STATE_CACHE) >= _STATE_CACHE_MAX:
+            _STATE_CACHE.clear()
         _STATE_CACHE[signature] = entry
     return state, context, allowed, selected_cfg, {"state_load": round((t1 - t0) * 1000, 1), "index_build": round((t2 - t1) * 1000, 1)}
 
@@ -4922,10 +4934,21 @@ def api_pair_activity(request: Request = cast(Request, None)) -> dict[str, Any]:
         pid = str(pair.get("id") or "").strip()
         if not pid:
             continue
-        handles = _load_state_handles(pid, _ANALYZER_FEATURES)
-        mtime = max((int((handle["state"].get("last_sync_epoch") or 0) * 1_000_000_000) for handle in handles), default=0)
-        out.append({"id": pid, "last_run_ns": mtime})
+        out.append({"id": pid, "last_run_ns": _pair_last_run_ns(cfg, pid)})
     return {"pairs": out}
+
+
+def _pair_last_run_ns(cfg: Mapping[str, Any], pid: str) -> int:
+    selected = set(_analysis_pair_ids(pid))
+    wanted = _feature_set(_ANALYZER_FEATURES)
+    last = 0
+    for index, pair in enumerate(cfg.get("pairs") or [], 1):
+        if not isinstance(pair, Mapping) or _pair_id(pair) not in selected:
+            continue
+        for feature in wanted:
+            updated = sqlite_state.pair_state_updated_at(CONFIG_DIR, pair_feature_scope(cfg, pair, feature, index), (feature,))
+            last = max(last, int((updated / 1_000_000_000 or 0) * 1_000_000_000))
+    return last
 
 
 @router.get("/analyzer/detail")

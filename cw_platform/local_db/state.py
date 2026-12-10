@@ -876,6 +876,21 @@ def load_pair_state(base_path: str | Path, pair_scope: str, features: Iterable[s
         return state
 
 
+def pair_state_updated_at(base_path: str | Path, pair_scope: str, features: Iterable[str]) -> int:
+    wanted = sorted(set(features))
+    if not wanted:
+        return 0
+    with _LOCK:
+        conn = get_conn(base_path)
+        if conn is None:
+            raise RuntimeError("Pair state database is unavailable")
+        row = conn.execute(
+            "SELECT MAX(updated_at) FROM pair_feature_state WHERE pair_scope=? AND feature IN (" + ",".join("?" for _ in wanted) + ")",
+            [pair_scope, *wanted],
+        ).fetchone()
+    return int(row[0] or 0) if row else 0
+
+
 def save_pair_blocks(base_path: str | Path, pair_scope: str, blocks: Mapping[tuple[str, str, str], Mapping[str, Any]], *, last_sync_epoch: Any = None) -> None:
     if not pair_scope:
         raise ValueError("Pair scope is required")

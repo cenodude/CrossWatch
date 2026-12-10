@@ -713,7 +713,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     const revision = _scopeRevision, profile = overviewProfileId();
     try {
       const profileParam = overviewProfileId() ? `&user_profile=${encodeURIComponent(overviewProfileId())}` : "";
-      const data = await fetchJSON(`/api/insights?limit_samples=60&history=60${profileParam}${force ? `&t=${Date.now()}` : ""}`);
+      const data = await fetchJSON(`/api/insights?limit_samples=60&history=60&include_events=0${profileParam}${force ? `&t=${Date.now()}` : ""}`);
       if (revision !== _scopeRevision || profile !== overviewProfileId()) return;
       await renderFromData(data, false, force);
       if (revision === _scopeRevision) _lastFullInsightsAt = Date.now();
@@ -760,7 +760,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     const parsed = new URL(event.detail.url, location.origin);
     if (parsed.pathname !== "/api/insights" || (parsed.searchParams.get("user_profile") || "") !== (overviewProfileId() || "")) return;
     if (!$("#stats-card")?.getClientRects().length) return;
-    void renderFromData(event.detail.data, parsed.searchParams.get("include_events") === "0", false);
+    void renderFromData(event.detail.data, parsed.searchParams.get("history") === "0", false);
   });
   w.addEventListener("cw:view-status", event => {
     if (!event.detail.url.startsWith("/api/insights") || !$("#stats-card")?.getClientRects().length) return;

@@ -22,6 +22,9 @@ _GUARD = threading.Lock()
 _LOCKS: dict[str, Any] = {}
 _BOOT_ID = secrets.token_hex(16)
 _REVISION = [0]
+_PRUNE_AGE = 7 * 24 * 60 * 60
+_PRUNE_EVERY = 6 * 60 * 60
+_LAST_PRUNE = [0.0]
 _FIELDS = (
     "account_token", "access_token", "token", "api_key", "api_token", "key", "auth_key", "authKey",
     "client_id", "session_id", "server", "server_url", "base_url", "url", "root_dir",
@@ -116,6 +119,36 @@ def update(provider: str, cfg: Mapping[str, Any], **fields: Any) -> None:
             data["boot_id"] = _BOOT_ID
         _write(path, data)
     bust_status()
+    now = time.time()
+    with _GUARD:
+        due = now - _LAST_PRUNE[0] >= _PRUNE_EVERY
+        if due:
+            _LAST_PRUNE[0] = now
+    if due:
+        prune(now)
+
+
+def prune(now: float | None = None) -> int:
+    now = time.time() if now is None else now
+    removed = 0
+    try:
+        entries = list(os.scandir(_root()))
+    except OSError:
+        return 0
+    for entry in entries:
+        name = entry.name
+        if name.endswith(".invalidated.json") or not name.endswith((".json", ".tmp")):
+            continue
+        try:
+            if not entry.is_file() or now - entry.stat().st_mtime <= _PRUNE_AGE:
+                continue
+            if name.endswith(".json") and _read(Path(entry.path)).get("connected") is False:
+                continue
+            os.unlink(entry.path)
+            removed += 1
+        except OSError:
+            continue
+    return removed
 
 
 def checked_this_boot(data: Mapping[str, Any]) -> bool:

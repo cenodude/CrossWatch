@@ -9,6 +9,7 @@ import copy
 import hashlib
 import json
 import threading
+import time
 import traceback
 from collections import OrderedDict
 from pathlib import Path
@@ -113,6 +114,8 @@ def clear_dashboard_payload_cache() -> None:
         for event in _PAYLOAD_INFLIGHT.values():
             event.set()
         _PAYLOAD_INFLIGHT.clear()
+    with _WARM_LOCK:
+        _WARM_REQUESTS.clear()
 
 
 def _dashboard_alias_stamp(requested: set[str]) -> list[tuple[str, int, int]]:
@@ -210,6 +213,158 @@ def _dashboard_widgets_version(
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
 
 
+_WARM_REQUESTS: "OrderedDict[tuple[str, str, int, int, int], float]" = OrderedDict()
+_WARM_LOCK = threading.Lock()
+_WARM_STATE = {"running": False, "again": False}
+_WARM_MAX = 4
+_WARM_RETENTION_SECONDS = 24 * 60 * 60
+_WARM_DELAY_SECONDS = 3.0
+
+
+def _widgets_version(cfg: Mapping[str, Any], requested: set[str], profile: str, limits: dict[str, int]) -> str:
+    from cw_platform.config_base import CONFIG
+
+    return _dashboard_widgets_version(
+        CONFIG,
+        cfg=cfg,
+        requested=requested,
+        state_features=requested & {"history", "ratings"},
+        profile=profile,
+        limits=limits,
+    )
+
+
+def _widgets_payload(
+    cfg: Mapping[str, Any],
+    version: str,
+    requested: set[str],
+    profile: str,
+    limits: dict[str, int],
+) -> dict[str, Any]:
+    from cw_platform.config_base import CONFIG
+    from cw_platform.orchestrator._state_store import StateStore
+    from cw_platform.provider_instances import instances_for_user_profile
+
+    state_features = requested & {"history", "ratings"}
+    scoped = bool(profile)
+    payload = _cached_widgets_payload(version)
+    if payload is not None:
+        return payload
+    build_event, build_owner = _begin_widgets_build(version)
+    try:
+        if not build_owner:
+            build_event.wait(timeout=_PAYLOAD_BUILD_WAIT_SECONDS)
+            payload = _cached_widgets_payload(version)
+        if payload is None:
+            media_scope = MediaScope(cfg)
+            scoped_features = {feature for feature in state_features if media_scope.active({feature})}
+            user_filter = instances_for_user_profile(cfg, profile) if scoped else {}
+            if scoped and not user_filter:
+                user_filter = {"__NONE__": ["__NONE__"]}
+            state = (
+                StateStore(CONFIG).load_state_features(
+                    state_features,
+                    recent_limit=None if scoped_features else _STATE_RECENT_LIMIT,
+                    include_sync_users=True,
+                )
+                if state_features
+                else {}
+            )
+            state = media_scope.state(state)
+            payload = dashboard_widgets_payload(
+                state,
+                history_limit=limits["history"],
+                ratings_limit=limits["ratings"],
+                scrobble_limit=limits["scrobble"],
+                include=requested,
+                user_filter=user_filter,
+                media_scope=media_scope,
+                config=cfg,
+            )
+            totals = _feature_library_totals(CONFIG, requested - scoped_features, user_filter)
+            totals.update(media_scope.totals(state, scoped_features, user_filter))
+            for feature, total in totals.items():
+                block = payload.get(_COUNT_FEATURES[feature])
+                if isinstance(block, dict):
+                    block["library_total"] = total
+            _store_widgets_payload(version, payload)
+    finally:
+        if build_owner:
+            _finish_widgets_build(version)
+    return payload
+
+
+def _remember_widgets_request(requested: set[str], profile: str, limits: dict[str, int]) -> None:
+    key = (",".join(sorted(requested)), profile, limits["history"], limits["ratings"], limits["scrobble"])
+    with _WARM_LOCK:
+        _WARM_REQUESTS[key] = time.time()
+        _WARM_REQUESTS.move_to_end(key)
+        while len(_WARM_REQUESTS) > _WARM_MAX:
+            _WARM_REQUESTS.popitem(last=False)
+
+
+def _sync_running() -> bool:
+    try:
+        from api.syncAPI import _is_sync_running
+
+        return bool(_is_sync_running())
+    except Exception:
+        return False
+
+
+def _warm_pass() -> None:
+    from cw_platform.config_base import load_config
+
+    cutoff = time.time() - _WARM_RETENTION_SECONDS
+    with _WARM_LOCK:
+        for key in [key for key, seen in _WARM_REQUESTS.items() if seen < cutoff]:
+            _WARM_REQUESTS.pop(key, None)
+        wanted = list(_WARM_REQUESTS)
+    for include, profile, history_limit, ratings_limit, scrobble_limit in wanted:
+        if _sync_running():
+            return
+        try:
+            cfg = load_config() or {}
+            requested = {part for part in include.split(",") if part}
+            limits = {"history": history_limit, "ratings": ratings_limit, "scrobble": scrobble_limit}
+            _widgets_payload(cfg, _widgets_version(cfg, requested, profile, limits), requested, profile, limits)
+        except Exception as exc:
+            try:
+                if LOG is not None:
+                    LOG.debug("dashboard widgets warm failed", extra={"error": f"{type(exc).__name__}: {exc}"})
+            except Exception:
+                pass
+
+
+def _warm_loop() -> None:
+    while True:
+        time.sleep(_WARM_DELAY_SECONDS)
+        with _WARM_LOCK:
+            _WARM_STATE["again"] = False
+        try:
+            _warm_pass()
+        finally:
+            with _WARM_LOCK:
+                if not _WARM_STATE["again"]:
+                    _WARM_STATE["running"] = False
+                    return
+
+
+def warm_dashboard_widgets() -> None:
+    with _WARM_LOCK:
+        if not _WARM_REQUESTS:
+            return
+        if _WARM_STATE["running"]:
+            _WARM_STATE["again"] = True
+            return
+        _WARM_STATE["running"] = True
+    try:
+        threading.Thread(target=_warm_loop, name="dashboard-warm", daemon=True).start()
+    except Exception:
+        with _WARM_LOCK:
+            _WARM_STATE["running"] = False
+
+
 @router.get("/widgets")
 @background_view
 def dashboard_widgets(
@@ -222,76 +377,25 @@ def dashboard_widgets(
     known_version: str = Query("", alias="known_version"),
 ) -> JSONResponse:
     try:
-        from cw_platform.config_base import CONFIG, load_config
-        from cw_platform.orchestrator._state_store import StateStore
+        from cw_platform.config_base import load_config
         from api.appAuthAPI import effective_request_profile_id
-        from cw_platform.provider_instances import instances_for_user_profile
 
         requested = {part.strip() for part in include.split(",") if part.strip()}
-        state_features = requested & {"history", "ratings"}
         cfg = load_config() or {}
-        profile = effective_request_profile_id(cfg, request, user_profile)
+        profile = str(effective_request_profile_id(cfg, request, user_profile) or "").strip()
         limits = {
             "history": history_limit,
             "ratings": ratings_limit,
             "scrobble": scrobble_limit,
         }
-        version = _dashboard_widgets_version(
-            CONFIG,
-            cfg=cfg,
-            requested=requested,
-            state_features=state_features,
-            profile=str(profile or "").strip(),
-            limits=limits,
-        )
+        version = _widgets_version(cfg, requested, profile, limits)
+        _remember_widgets_request(requested, profile, limits)
         if known_version and str(known_version).strip() == version:
             return JSONResponse({"ok": True, "not_modified": True, "version": version}, headers={"Cache-Control": "no-store"})
-        scoped = bool(str(profile or "").strip())
-        payload = _cached_widgets_payload(version)
-        if payload is None:
-            build_event, build_owner = _begin_widgets_build(version)
-            try:
-                if not build_owner:
-                    build_event.wait(timeout=_PAYLOAD_BUILD_WAIT_SECONDS)
-                    payload = _cached_widgets_payload(version)
-                if payload is None:
-                    media_scope = MediaScope(cfg)
-                    scoped_features = {feature for feature in state_features if media_scope.active({feature})}
-                    user_filter = instances_for_user_profile(cfg, profile) if scoped else {}
-                    if scoped and not user_filter:
-                        user_filter = {"__NONE__": ["__NONE__"]}
-                    state = (
-                        StateStore(CONFIG).load_state_features(
-                            state_features,
-                            recent_limit=None if scoped_features else _STATE_RECENT_LIMIT,
-                            include_sync_users=True,
-                        )
-                        if state_features
-                        else {}
-                    )
-                    state = media_scope.state(state)
-                    payload = dashboard_widgets_payload(
-                        state,
-                        history_limit=history_limit,
-                        ratings_limit=ratings_limit,
-                        scrobble_limit=scrobble_limit,
-                        include=requested,
-                        user_filter=user_filter,
-                        media_scope=media_scope,
-                    )
-                    totals = _feature_library_totals(CONFIG, requested - scoped_features, user_filter)
-                    totals.update(media_scope.totals(state, scoped_features, user_filter))
-                    for feature, total in totals.items():
-                        block = payload.get(_COUNT_FEATURES[feature])
-                        if isinstance(block, dict):
-                            block["library_total"] = total
-                    _store_widgets_payload(version, payload)
-            finally:
-                if build_owner:
-                    _finish_widgets_build(version)
+        payload = _widgets_payload(cfg, version, requested, profile, limits)
         payload["version"] = version
-        if scoped:
-            payload["user_profile"] = str(profile or "").strip()
+        if profile:
+            payload["user_profile"] = profile
         return JSONResponse(payload, headers={"Cache-Control": "no-store"})
     except Exception as exc:
         try:

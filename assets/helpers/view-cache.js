@@ -47,7 +47,7 @@
   const abort = () => Object.assign(new Error("Cancelled"), {name:"AbortError"});
   const retryKey = url => {
     const parsed = new URL(url, location.origin);
-    for (const name of ["background", "retry_view", "known_version", "t"]) parsed.searchParams.delete(name);
+    for (const name of ["background", "retry_view", "known_version", "view_version", "t"]) parsed.searchParams.delete(name);
     parsed.searchParams.sort();
     return parsed.pathname + parsed.search;
   };
@@ -59,7 +59,7 @@
     parsed.searchParams.delete("t");
     const key = parsed.pathname + parsed.search;
     const snapshotKey = JSON.stringify([cacheScope, retryKey(url)]);
-    const group = parsed.pathname + (parsed.searchParams.has("summary_only") ? ":summary" : "") + (parsed.pathname === "/api/insights" ? `:${parsed.searchParams.get("include_events") || "1"}` : "") + (parsed.pathname === "/api/dashboard/widgets" ? `:${parsed.searchParams.get("view") || "overview"}` : "") + (watch ? "" : `:once:${parsed.search}`);
+    const group = parsed.pathname + (parsed.searchParams.has("summary_only") ? ":summary" : "") + (parsed.pathname === "/api/insights" ? `:${parsed.searchParams.get("history") || ""}` : "") + (parsed.pathname === "/api/dashboard/widgets" ? `:${parsed.searchParams.get("view") || "overview"}` : "") + (watch ? "" : `:once:${parsed.search}`);
     const session = {url, signal, active, busy:false};
     sessions.get(group)?.dispose?.();
     sessions.get(group)?.cancel?.();
@@ -72,6 +72,7 @@
     let retry = retries.delete(retryKey(parsed)) || refresh;
     const scope = generation;
     let previous = "";
+    let known = "";
     let delivered = false;
     let ready = false;
     let recovering = false;
@@ -110,18 +111,32 @@
       });
       if (!usable() || !active()) throw abort();
       const slow = setTimeout(() => { if (usable()) { session.busy = true; updateRefresh(); } }, SLOW_REQUEST_MS);
-      dropSnapshot(snapshotKey);
+      const check = delivered && !retry && !recovering && !trackRevision ? known : "";
+      if (!check) dropSnapshot(snapshotKey);
       const snapshotVersion = snapshotGeneration;
       let data;
       try {
-        data = await fetcher(key + (retry ? "&retry_view=1" : ""));
+        data = await fetcher(key + (retry ? "&retry_view=1" : "") + (check ? `&view_version=${encodeURIComponent(check)}` : ""));
       } finally {
         clearTimeout(slow);
       }
       retry = false;
       if (!usable()) throw abort();
       const meta = data?._view;
-      dropSnapshot(snapshotKey);
+      const unchanged = !!(check && data?.not_modified && meta?.version === check);
+      if (data?.not_modified && !unchanged) {
+        recovering = true;
+        cancelRefresh();
+        schedule(2000);
+        return data;
+      }
+      if (unchanged) {
+        const saved = snapshots.get(snapshotKey);
+        if (saved && snapshotVersion === snapshotGeneration) saved.time = Date.now();
+      } else {
+        dropSnapshot(snapshotKey);
+        if (meta?.ready) known = meta.version || "";
+      }
       if (maxAge > 0 && snapshotVersion === snapshotGeneration && data?.ok !== false && !data?.not_modified && meta?.ready && !meta.refreshing && !meta.error) {
         const body = JSON.stringify(data);
         if (body.length <= 1024 * 1024) {
@@ -138,7 +153,7 @@
       if (meta.error) recovering = true;
       if (meta.ready) {
         const version = trackRevision ? `${meta.version}:${meta.revision || ""}` : meta.version;
-        if (delivered && (previous !== version || recovering && !meta.error)) announce("cw:view-updated", url, data);
+        if (delivered && !unchanged && (previous !== version || recovering && !meta.error)) announce("cw:view-updated", url, data);
         previous = version;
         recovering = !!meta.error;
       }
@@ -164,6 +179,7 @@
         const data = JSON.parse(saved.body);
         ready = !!data._view?.ready;
         previous = trackRevision ? `${data._view?.version}:${data._view?.revision || ""}` : data._view?.version;
+        known = data._view?.version || "";
         delivered = true;
         announce("cw:view-status", url, data._view || {});
         schedule(Math.max(1, Math.min(interval, maxAge) - age));
