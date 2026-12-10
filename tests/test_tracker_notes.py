@@ -40,10 +40,11 @@ def _save(api, key, **fields):
 
 @pytest.mark.parametrize("feature", ["history", "watchlist", "ratings", "progress", "collection"])
 def test_item_status_labels_use_movie_and_parent_show_notes(api, base, feature):
+    resume = {"progress_at": "2026-06-01T00:00:00.000Z", "progress_percent": 40} if feature == "progress" else {}
     TrackerStore(base).write_state(feature, {
-        "tmdb:949": {**MOVIE, "rating": 8},
-        "tmdb:95396#s01e02": EPISODE,
-        "tmdb:1": WRONG,
+        "tmdb:949": {**MOVIE, "rating": 8, **resume},
+        "tmdb:95396#s01e02": {**EPISODE, **resume},
+        "tmdb:1": {**WRONG, **resume},
     })
     assert _save(api, "movie:tmdb:949", status="completed").status_code == 200
     assert _save(api, "show:tmdb:95396", status="dropped").status_code == 200

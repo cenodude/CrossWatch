@@ -4882,6 +4882,8 @@
       const { key, ...item } = removalItem(entry);
       if (["episode", "season"].includes(String(item.type || "").toLowerCase())) {
         for (const field of ["series_title", "series_year"]) if (entry[field] != null && entry[field] !== "") item[field] = entry[field];
+        const show = String(entry.title || "").trim();
+        if (kind !== "collection" && !item.series_title && show && !/^S\d+(E\d+)?$/i.test(show)) item.series_title = show;
       }
       const epoch = Number(entry.sort_epoch) || 0;
       if (kind === "history" && epoch > 0) item.watched_at = new Date(epoch * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");

@@ -1656,6 +1656,7 @@ def api_profile_tracker_status(request: Request, payload: dict[str, Any] = Body(
 @router.post("/fix-match")
 def api_profile_fix_match(request: Request, payload: dict[str, Any] = Body(...)) -> JSONResponse:
     from cw_platform.provider_instances import normalize_instance_id
+    from cw_platform.show_titles import fill_missing_show_titles
     from services import hub_fix_match
 
     if not _origin_allowed(request):
@@ -1684,8 +1685,11 @@ def api_profile_fix_match(request: Request, payload: dict[str, Any] = Body(...))
             extra = more if isinstance(more, list) else []
             changes = [(original, corrected)] + [(row["original"], row["item"]) for row in extra[:500]
                                                  if isinstance(row, dict) and isinstance(row.get("original"), dict) and isinstance(row.get("item"), dict)]
+            filled = fill_missing_show_titles([item for _, item in changes], [before for before, _ in changes])
+            changes = [(before, item) for (before, _), item in zip(changes, filled)]
             result = hub_fix_match.save_for_target(cfg, request, provider, instance, feature, changes)
         else:
+            corrected = fill_missing_show_titles([corrected], [original])[0]
             result = hub_fix_match.save(cfg, request, provider, instance, feature, original, corrected, str(payload.get("pair_id") or "")[:256])
     if isinstance(result, JSONResponse):
         return result
