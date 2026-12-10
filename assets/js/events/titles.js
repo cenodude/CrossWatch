@@ -41,9 +41,19 @@ const ORIGIN_FEATURES = ["history", "watchlist", "ratings", "progress", "collect
 const meta = () => window.CW?.ProviderMeta || {};
 export const providerLabel = (p) => meta().label?.(p) || String(p || "").toUpperCase();
 
+let INSTANCE_LABELS = { profiles: {}, users: {} };
+export const setInstanceLabels = (profiles, users) => { INSTANCE_LABELS = { profiles: profiles || {}, users: users || {} }; };
+
 export function instanceName(provider, instance) {
+  const p = String(provider || "").toUpperCase();
   const id = String(instance || "default").trim() || "default";
   if (id.toLowerCase() === "default") return "";
+  if (id.includes("~")) {
+    const [parent, ...rest] = id.split("~");
+    return [instanceName(p, parent), INSTANCE_LABELS.users[p]?.[id] || rest.join("~")].filter(Boolean).join(" · ");
+  }
+  const own = INSTANCE_LABELS.profiles[p]?.[id];
+  if (own && own !== id) return own;
   try { return meta().instanceLabel?.(provider, id) || id; } catch { return id; }
 }
 
@@ -123,33 +133,26 @@ export function bindCovers(root) {
 }
 
 const placeName = (provider, instance) => [providerLabel(provider), instanceName(provider, instance)].filter(Boolean).join(" · ");
-export const logoTileHTML = (provider, tip, state = "", extra = "") => {
+export const logoTileHTML = (provider, tip, state = "", extra = "", inst = "") => {
   const logo = meta().logoPath?.(provider) || "";
   const mark = logo ? `<img src="${esc(logo)}" alt="" loading="lazy">` : `<b>${esc(providerLabel(provider).slice(0, 2))}</b>`;
   const badge = state ? `<i class="is-${state}" aria-hidden="true"><span class="material-symbols-rounded">${STATE_ICON[state]}</span></i>` : "";
-  return `<span class="ev-tlogo"${extra} role="img" title="${esc(tip)}" aria-label="${esc(tip)}">${mark}${badge}</span>`;
+  const tile = `<span class="ev-tlogo"${extra} role="img" title="${esc(tip)}" aria-label="${esc(tip)}">${mark}${badge}</span>`;
+  return inst ? `<span class="ev-tplace">${tile}<span class="ev-tinst" title="${esc(tip)}" aria-hidden="true">${esc(inst)}</span></span>` : tile;
 };
 
-export function routeTilesHTML(source, dests = [], { arrow = "arrow_forward", lead = "" } = {}) {
-  const src = source?.provider ? logoTileHTML(source.provider, source.tip || placeName(source.provider, source.instance), "", ' data-role="source"') : "";
-  const tiles = dests.filter((d) => d?.provider).map((d) => logoTileHTML(d.provider, d.tip || placeName(d.provider, d.instance), d.state || "")).join("");
+export function routeTilesHTML(source, dests = [], { twoWay = false, lead = "" } = {}) {
+  const src = source?.provider ? logoTileHTML(source.provider, source.tip || placeName(source.provider, source.instance), "", ' data-role="source"', instanceName(source.provider, source.instance)) : "";
+  const tiles = dests.filter((d) => d?.provider).map((d) => logoTileHTML(d.provider, d.tip || placeName(d.provider, d.instance), d.state || "", "", instanceName(d.provider, d.instance))).join("");
   if (!src && !tiles) return lead;
-  const sep = src && tiles ? `<span class="material-symbols-rounded ev-tarrow" aria-hidden="true">${arrow}</span>` : "";
+  const sep = src && tiles ? `<span class="cw-route-arrow${twoWay ? " is-two" : ""} ev-tarrow" aria-hidden="true"></span>` : "";
   return `<span class="ev-troute">${lead}${src}${sep}${tiles ? `<span class="ev-tdests">${tiles}</span>` : ""}</span>`;
 }
 
 export function destTileHTML(d) {
   const state = STATE_LABEL[d.state] ? d.state : "skip";
   const tip = [placeName(d.provider, d.instance), STATE_LABEL[state], FEATURE_LABEL[d.feature] || d.feature || "", d.reason_label || d.reason || d.reason_code || ""].filter(Boolean).join(" · ");
-  return logoTileHTML(d.provider, tip, state);
-}
-
-export function destChipHTML(d) {
-  const state = STATE_LABEL[d.state] ? d.state : "skip";
-  const reason = d.reason_label || d.reason || d.reason_code || "";
-  const feature = FEATURE_LABEL[d.feature] || d.feature || "";
-  const tip = [STATE_LABEL[state], feature, reason].filter(Boolean).join(" · ");
-  return `<span class="ev-dchip ${state}" title="${esc(tip)}"><span class="material-symbols-rounded" aria-hidden="true">${STATE_ICON[state]}</span>${providerChipHTML(d.provider, d.instance)}<span class="ev-sr">${esc(STATE_LABEL[state])}</span></span>`;
+  return logoTileHTML(d.provider, tip, state, "", instanceName(d.provider, d.instance));
 }
 
 const rowVia = (item) => {
@@ -212,7 +215,7 @@ export function titleRowHTML(item, { tmdbOn = false, selected = false } = {}) {
           <time class="ev-ttime">${esc(rowTime(item.last_event_at))}</time>
         </span>
         <span class="ev-tsub">${esc([subText(item), whatOf(item), rowVia(item)].filter(Boolean).join(" · "))}</span>
-        <span class="ev-troute">${item.source_provider ? `${logoTileHTML(item.source_provider, placeName(item.source_provider, item.source_instance), "", ' data-role="source"')}<span class="material-symbols-rounded ev-tarrow" aria-hidden="true">arrow_forward</span>` : ""}<span class="ev-tdests">${dests || `<span class="ev-tnone">${TH("events.titles.noDestination")}</span>`}</span></span>
+        <span class="ev-troute">${item.source_provider ? `${logoTileHTML(item.source_provider, placeName(item.source_provider, item.source_instance), "", ' data-role="source"', instanceName(item.source_provider, item.source_instance))}<span class="cw-route-arrow ev-tarrow" aria-hidden="true"></span>` : ""}<span class="ev-tdests">${dests || `<span class="ev-tnone">${TH("events.titles.noDestination")}</span>`}</span></span>
       </span>
     </div>`;
 }
@@ -280,14 +283,14 @@ export function renderTitleDetail(host, item, ctx) {
     steps.push(`<li class="ev-pstep"><span class="ev-pdot ${state}"><span class="material-symbols-rounded" aria-hidden="true">${STATE_ICON[state]}</span></span><div><div class="ev-pline">${providerChipHTML(d.provider, d.instance)}<time>${esc(fullTime(d.at))}</time></div><p${state === "fail" ? ` class="ev-pfail"` : ""}>${esc([STATE_LABEL[state], feature, reason].filter(Boolean).join(" · "))}</p>${d.state !== "ok" && d.reason_message ? `<p class="ev-pwhy">${esc(d.reason_message)}</p>` : ""}</div></li>`);
   }
   for (const r of later) {
-    steps.push(`<li class="ev-pstep"><span class="ev-pdot next"><span class="material-symbols-rounded" aria-hidden="true">east</span></span><div><button type="button" class="ev-plink" data-tid="${esc(r.id)}"><span>${esc(`${r.domain === "scrobble" ? T("events.titles.laterScrobble") : T("events.titles.laterSync")}: ${whatOf(r)}`)}</span><time>${esc(fullTime(r.last_event_at))}</time></button><div class="ev-tdests">${(r.destinations || []).map(destChipHTML).join("")}</div></div></li>`);
+    steps.push(`<li class="ev-pstep"><span class="ev-pdot next"><span class="material-symbols-rounded" aria-hidden="true">east</span></span><div><button type="button" class="ev-plink" data-tid="${esc(r.id)}"><span>${esc(`${r.domain === "scrobble" ? T("events.titles.laterScrobble") : T("events.titles.laterSync")}: ${whatOf(r)}`)}</span><time>${esc(fullTime(r.last_event_at))}</time></button><div class="ev-tdests">${(r.destinations || []).map(destTileHTML).join("")}</div></div></li>`);
   }
   const originDests = (item.destinations || []).filter((d) => d.provider);
   const originHTML = originDests.length
     ? originDests.map((d, i) => `<details class="ev-origin" data-i="${i}"${i === 0 ? " open" : ""}><summary>${providerChipHTML(d.provider, d.instance)}<span class="ev-origin-feat">${esc(FEATURE_LABEL[d.feature] || d.feature || "")}</span></summary><div class="ev-origin-body cw-origin-body">${TH("events.titles.lookingUp")}</div></details>`).join("")
     : `<div class="ev-empty ev-empty-inline">${TH("events.titles.noExplain")}</div>`;
   const earlierHTML = related.length
-    ? related.map((r) => `<button type="button" class="ev-erow" data-tid="${esc(r.id)}"><span class="ev-erow-main"><span>${esc(whatOf(r))}</span><span class="ev-erow-sub">${esc(viaOf(r))}</span></span><span class="ev-tdests">${(r.destinations || []).map(destChipHTML).join("")}</span><time>${esc(fullTime(r.last_event_at))}</time></button>`).join("")
+    ? related.map((r) => `<button type="button" class="ev-erow" data-tid="${esc(r.id)}"><span class="ev-erow-main"><span>${esc(whatOf(r))}</span><span class="ev-erow-sub">${esc(viaOf(r))}</span></span><span class="ev-tdests">${(r.destinations || []).map(destTileHTML).join("")}</span><time>${esc(fullTime(r.last_event_at))}</time></button>`).join("")
     : `<div class="ev-empty ev-empty-inline">${TH("events.titles.nothingEarlier")}</div>`;
   const tabBtn = (name, label, count) => `<button class="ev-tab${tab === name ? " on" : ""}" data-tab="${name}" type="button" role="tab" aria-selected="${tab === name}">${esc(label)}${count != null ? ` <span class="ev-h4-note">${esc(count)}</span>` : ""}</button>`;
   host.innerHTML = `
@@ -566,7 +569,7 @@ const routeLineHTML = (route) => `<span class="ev-rpair">${routeTilesHTML({ prov
 
 const RUN_TITLE_LIMIT = 10;
 
-const runTitleHTML = (item, tmdbOn) => `<button type="button" class="ev-rtitle" data-tid="${esc(item.id)}">${coverHTML(item, tmdbOn)}<span class="ev-rtitle-main"><span class="ev-rtitle-name">${esc(titleText(item))}</span><span class="ev-tsub">${esc([subText(item), whatOf(item)].filter(Boolean).join(" · "))}</span><span class="ev-tdests">${(item.destinations || []).map(destChipHTML).join("")}</span></span></button>`;
+const runTitleHTML = (item, tmdbOn) => `<button type="button" class="ev-rtitle" data-tid="${esc(item.id)}">${coverHTML(item, tmdbOn)}<span class="ev-rtitle-main"><span class="ev-rtitle-name">${esc(titleText(item))}</span><span class="ev-tsub">${esc([subText(item), whatOf(item)].filter(Boolean).join(" · "))}</span><span class="ev-tdests">${(item.destinations || []).map(destTileHTML).join("")}</span></span></button>`;
 
 const endpointKey = (provider, instance) => `${String(provider || "").toUpperCase()}|${String(instance || "default").toLowerCase()}`;
 
@@ -609,8 +612,8 @@ export function runGroups(runs) {
 }
 
 const groupRouteHTML = (group, tiles = false) => group.key
-  ? tiles ? routeTilesHTML({ provider: group.src, instance: group.srcInst }, [{ provider: group.dst, instance: group.dstInst }], { arrow: group.dirs.size > 1 ? "sync_alt" : "arrow_forward" })
-  : `<span class="ev-rroute">${providerChipHTML(group.src, group.srcInst)}<span class="material-symbols-rounded ev-tarrow" aria-hidden="true">${group.dirs.size > 1 ? "sync_alt" : "arrow_forward"}</span>${providerChipHTML(group.dst, group.dstInst)}</span>`
+  ? tiles ? routeTilesHTML({ provider: group.src, instance: group.srcInst }, [{ provider: group.dst, instance: group.dstInst }], { twoWay: group.dirs.size > 1 })
+  : `<span class="ev-rroute">${providerChipHTML(group.src, group.srcInst)}<span class="cw-route-arrow${group.dirs.size > 1 ? " is-two" : ""} ev-tarrow" aria-hidden="true"></span>${providerChipHTML(group.dst, group.dstInst)}</span>`
   : `<span class="ev-rwhat">${TH("events.titles.otherRuns")}</span>`;
 
 const entryParts = (group, entry) => {

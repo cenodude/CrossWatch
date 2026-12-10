@@ -394,7 +394,7 @@ def _profile_origin_dialog() -> str:
   <dialog id="profile-accounts-dialog" class="cw-hub-tool-dialog cw-page-playback-settings" aria-labelledby="profile-accounts-title">
     <form method="dialog" class="cw-page-preferences">
       <header class="cw-tool-head"><span class="cw-tool-icon"><span class="material-symbols-rounded" aria-hidden="true">manage_accounts</span></span><span class="cw-tool-titles"><h2 id="profile-accounts-title" tabindex="-1">[[t:profile.accounts.title]]</h2><p id="profile-accounts-intro">[[t:profile.accounts.intro]]</p></span><button class="cw-tool-close" type="button" data-accounts-cancel aria-label="[[t:common.actions.close]]" title="[[t:common.actions.close]]"><span class="material-symbols-rounded" aria-hidden="true">close</span></button></header>
-      <div class="pf-body"><section class="pf-section"><h3>[[t:profile.playback.settings.included]]</h3><div id="profile-accounts-list" class="pf-provider-list"></div></section><section id="profile-accounts-missing-section" class="pf-section" hidden><h3>[[t:profile.accounts.syncMissing]]<span>[[t:profile.accounts.syncMissingHelp]]</span></h3><div id="profile-accounts-missing" class="pf-provider-list"></div></section></div>
+      <div class="pf-body"><section class="pf-section"><h3>[[t:profile.playback.settings.included]]</h3><div id="profile-accounts-list" class="pf-provider-list"></div></section><section id="profile-accounts-missing-section" class="pf-section" hidden><h3>[[t:profile.accounts.countMissing]]<span>[[t:profile.accounts.countMissingHelp]]</span></h3><div id="profile-accounts-missing" class="pf-provider-list"></div></section></div>
       <footer class="pf-footer"><div id="profile-accounts-error" class="pf-error" role="alert"></div><button class="cw-btn pf-reset" type="button" data-accounts-reset>[[t:common.actions.resetDefaults]]</button><div class="pf-actions"><button class="cw-btn" type="button" data-accounts-cancel>[[t:common.actions.cancel]]</button><button class="cw-btn primary" type="submit">[[t:common.actions.apply]]</button></div></footer>
     </form>
   </dialog>
@@ -2381,18 +2381,19 @@ __CW_NAV_PROFILE_MENU__
             </section>
             <div class="cw-page-panel mt-tool-list" aria-label="[[t:settings.maintenance.actions]]">
               <button class="mt-tool" type="button" onclick="openMaintenance()">
-                <span><strong>[[t:navigation.pages.maintenance]]</strong><small>[[t:settings.maintenance.toolsCopy]]</small></span><span class="mt-open" aria-hidden="true">[[t:common.actions.open]]</span>
+                <span class="mt-tool-icon material-symbols-rounded" aria-hidden="true">build</span><span class="mt-tool-copy"><strong>[[t:navigation.pages.maintenance]]</strong><small>[[t:settings.maintenance.toolsCopy]]</small></span><span class="mt-open material-symbols-rounded" aria-hidden="true">chevron_right</span>
               </button>
               <button class="mt-tool" type="button" onclick="openProviderCleanupModal()">
-                <span><strong>[[t:settings.maintenance.cleanup]]</strong><small>[[t:settings.maintenance.cleanupCopy]]</small></span><span class="mt-open" aria-hidden="true">[[t:common.actions.open]]</span>
+                <span class="mt-tool-icon material-symbols-rounded" aria-hidden="true">cleaning_services</span><span class="mt-tool-copy"><strong>[[t:settings.maintenance.cleanup]]</strong><small>[[t:settings.maintenance.cleanupCopy]]</small></span><span class="mt-open material-symbols-rounded" aria-hidden="true">chevron_right</span>
               </button>
               <button class="mt-tool" type="button" onclick="openSupportModal()">
-                <span><strong>[[t:settings.maintenance.support]]</strong><small>[[t:settings.maintenance.supportCopy]]</small></span><span class="mt-open" aria-hidden="true">[[t:common.actions.open]]</span>
+                <span class="mt-tool-icon material-symbols-rounded" aria-hidden="true">support</span><span class="mt-tool-copy"><strong>[[t:settings.maintenance.support]]</strong><small>[[t:settings.maintenance.supportCopy]]</small></span><span class="mt-open material-symbols-rounded" aria-hidden="true">chevron_right</span>
               </button>
-            </div>
-            <div class="mt-restart">
-              <div><h4>[[t:settings.maintenance.restart]]</h4><p>[[t:settings.maintenance.restartCopy]]</p></div>
-              <button class="cw-page-button mt-button mt-danger" type="button" onclick="restartCrossWatch()">[[t:common.actions.restart]]</button>
+              <div class="mt-restart">
+                <span class="mt-tool-icon material-symbols-rounded" aria-hidden="true">restart_alt</span>
+                <div class="mt-tool-copy"><h4>[[t:settings.maintenance.restart]]</h4><p>[[t:settings.maintenance.restartCopy]]</p></div>
+                <button class="cw-page-button mt-button mt-danger" type="button" onclick="restartCrossWatch()">[[t:common.actions.restart]]</button>
+              </div>
             </div>
             <div id="tb_msg" class="msg ok hidden">[[t:common.status.done]]</div>
           </div>

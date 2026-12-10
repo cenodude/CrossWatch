@@ -140,6 +140,71 @@
     return routeFilterSummary(settings[key] || {}, linkedSummary(settings.match_users?.[sink] === true, settings.user_matches?.[sink]));
   }
 
+  function dataAttrs(attrs) {
+    return Object.entries(attrs).map(([k, v]) => ` data-${k}="${esc(v)}"`).join("");
+  }
+
+  function mobileRow(o) {
+    const attrs = dataAttrs(o.data);
+    const warn = o.warn ? `<span class="sc2-m-warn"><span class="material-symbols-rounded" aria-hidden="true">warning</span><span>${esc(o.warn)}</span></span>` : "";
+    return `
+      <article class="sc2-m-row ${o.on ? "is-on" : "is-off"}" data-action="${o.action}"${attrs}>
+        <span class="sc2-m-logos">${providerLogo(o.source)}${providerLogo(o.sink)}</span>
+        <span class="sc2-m-copy"><strong>${esc(`${label(o.source)} → ${label(o.sink)}`)}</strong><small><i class="sc2-m-dot is-${esc(o.dot)}"></i><span>${esc(o.meta.filter(Boolean).join(" · "))}</span></small>${warn}</span>
+        <label class="cx-toggle sc2-m-switch" title="${esc(o.toggleLabel)}"><input type="checkbox" data-m-toggle="${o.kind}"${attrs}${o.on ? " checked" : ""} aria-label="${esc(o.toggleLabel)}"><span class="cx-toggle-ui"></span></label>
+        <button type="button" class="sc2-m-chev" data-action="${o.action}"${attrs} title="${esc(o.editLabel)}" aria-label="${esc(o.editLabel)}"><span class="material-symbols-rounded" aria-hidden="true">chevron_right</span></button>
+      </article>`;
+  }
+
+  function mobileAddRow(action, title, hint) {
+    return `
+      <button type="button" class="sc2-m-row sc2-m-add" data-action="${action}">
+        <span class="sc2-m-logos"><span class="sc2-logo sc2-add-logo"><span class="material-symbols-rounded" aria-hidden="true">add</span></span></span>
+        <span class="sc2-m-copy"><strong>${title}</strong><small><span>${hint}</span></small></span>
+        <span class="material-symbols-rounded sc2-m-chev" aria-hidden="true">arrow_forward</span>
+      </button>`;
+  }
+
+  function isDefaultInstance(v) {
+    return String(v || "default") === "default";
+  }
+
+  function mobileRouteRow(r) {
+    const instances = isDefaultInstance(r.provider_instance) && isDefaultInstance(r.sink_instance) ? "" : `${instanceName(r.provider_instance, r.source_label)} → ${instanceName(r.sink_instance, r.sink_label)}`;
+    return mobileRow({
+      kind: "route",
+      action: "edit-route",
+      data: { route: r.id },
+      on: !!r.enabled,
+      dot: r.enabled ? (r.runtime?.running ? "ok" : "idle") : "off",
+      source: r.provider,
+      sink: r.sink,
+      meta: [r.id || T("scrobbler.page.route"), instances, r.user_profile_label, routeFilterSummary(r.filters, linkedSummary(r.match_users === true, r.user_matches), r.match_users === true)],
+      warn: r.needs_account_filter ? T("scrobbler.page.noAccountFilter") : "",
+      toggleLabel: r.enabled ? T("scrobbler.page.disableRoute") : T("scrobbler.page.enableRoute"),
+      editLabel: T("scrobbler.page.editRoute"),
+    });
+  }
+
+  function mobileWebhookRow(x) {
+    const [text, kind] = webhookState(x);
+    const profile = isDefaultInstance(x.provider_instance) && !x.profile_label ? "" : webhookProfileName(x);
+    const sinkInstance = isDefaultInstance(x.sink_instance) ? "" : instanceName(x.sink_instance, x.sink_profile_label);
+    return mobileRow({
+      kind: "webhook",
+      action: "edit-webhook",
+      data: { provider: x.provider, instance: x.provider_instance, sink: x.sink },
+      on: !!x.enabled,
+      dot: kind,
+      source: x.provider,
+      sink: x.sink,
+      meta: [text, profile, sinkInstance, x.user_profile_label, webhookFilterSummary(x)],
+      warn: "",
+      toggleLabel: x.enabled ? T("scrobbler.page.disableWebhooks") : T("scrobbler.page.enableWebhooks"),
+      editLabel: T("scrobbler.page.editWebhook"),
+    });
+  }
+
   function renderHeader(o) {
     return `
       <div class="cw-settings-pane-head cw-settings-hero cw-settings-hero-scrobbler sc2-pane-head">
@@ -210,6 +275,7 @@
             <span class="material-symbols-rounded sc2-route-add-arrow">arrow_forward</span>
           </button>
         </div>
+        <div class="sc2-m-list">${rows.map(mobileWebhookRow).join("")}${mobileAddRow("add-webhook", TH("scrobbler.page.addWebhook"), TH("scrobbler.page.addWebhookHint"))}</div>
       </section>
     `;
   }
@@ -250,6 +316,7 @@
             <span class="material-symbols-rounded sc2-route-add-arrow">arrow_forward</span>
           </button>
         </div>
+        <div class="sc2-m-list">${rows.map(mobileRouteRow).join("")}${mobileAddRow("add-route", TH("scrobbler.page.addRoute"), TH("scrobbler.page.addRouteHint"))}</div>
       </section>
     `;
   }
@@ -575,6 +642,18 @@
     if (state.bound === state.root) return;
     state.bound = state.root;
     state.root.addEventListener("change", async (e) => {
+      const mt = e.target.closest("[data-m-toggle]");
+      if (mt) {
+        const isRoute = mt.getAttribute("data-m-toggle") === "route";
+        const item = isRoute ? findRoute(mt.dataset.route) : findWebhook(mt.dataset.provider, mt.dataset.instance, mt.dataset.sink);
+        try {
+          if (isRoute) await routeToggle(item, mt);
+          else await webhookToggle(item, mt);
+        } finally {
+          if (mt.isConnected) mt.checked = !!item?.enabled;
+        }
+        return;
+      }
       const num = e.target.closest("[data-setting-num]");
       if (!num || num.value === "") return;
       await saveSettings({ [num.getAttribute("data-setting-num")]: Number(num.value) });
@@ -642,6 +721,7 @@
         }
         return;
       }
+      if (e.target.closest(".sc2-m-switch")) return;
       const btn = e.target.closest("[data-action]");
       if (!btn) return;
       const action = btn.getAttribute("data-action");

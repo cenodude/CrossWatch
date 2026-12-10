@@ -58,7 +58,7 @@
   function refLabel(ref, list = []) {
     const row = list.find((entry) => refKey(entry) === refKey(ref));
     if (row?.display) return row.display;
-    return ref.instance && ref.instance !== "default" ? `${providerName(ref.provider)} (${ref.instance})` : providerName(ref.provider);
+    return window.CW?.ProviderMeta?.placeLabel?.(ref.provider, ref.instance) || providerName(ref.provider);
   }
 
   function scalarIds(raw) {
@@ -112,6 +112,11 @@
 
   const isoFromEpoch = (epoch) => new Date(Number(epoch) * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
   const noonIso = (date) => `${String(date).slice(0, 10)}T12:00:00Z`;
+  const exactIso = (date, time) => {
+    if (!date || !time) return "";
+    const at = new Date(`${String(date).slice(0, 10)}T${time.length === 5 ? `${time}:00` : time}`);
+    return Number.isFinite(at.getTime()) ? at.toISOString().replace(/\.\d{3}Z$/, "Z") : "";
+  };
   const fmtDate = (epoch) => {
     const date = new Date(Number(epoch) * 1000);
     const format = window.CW?.ProfileDateTime?.format;
@@ -505,6 +510,7 @@
     let lastFocus = null;
     let when = "now";
     let customDate = "";
+    let customTime = "";
 
     const isNarrow = () => !!window.matchMedia?.("(max-width: 560px)")?.matches;
     const writable = (ref) => list.some((row) => refKey(row) === refKey(ref));
@@ -557,7 +563,12 @@
         el.querySelector(`[data-ia-score="${next}"]`)?.focus();
       });
       el.addEventListener("change", (event) => {
-        if (!event.target?.matches?.("[data-ia-act=date]")) return;
+        if (!event.target?.matches?.("[data-ia-act=date],[data-ia-act=time]")) return;
+        if (event.target.matches("[data-ia-act=time]")) {
+          customTime = String(event.target.value || "");
+          el.querySelectorAll("[data-ia-act=add-one],[data-ia-act=add-all]").forEach((button) => { button.disabled = !dateReady(); });
+          return;
+        }
         customDate = String(event.target.value || "");
         render();
       });
@@ -698,18 +709,18 @@
     function addLabel(target, here = false) {
       if (ctx.feature === "history" && here) return when === "copy" ? T("library.actions.copyWatchHere", {date: fmtDate(ctx.epoch)}) : T("library.actions.markWatchedHere");
       if (ctx.feature === "history") return when === "copy" ? T("library.actions.copyWatch", {date: fmtDate(ctx.epoch), target}) : T("library.actions.markWatchedOn", {target});
-      if (ctx.feature === "collection") return T("library.actions.addCollection", {target});
-      return T("library.actions.addWatchlist", {target});
+      if (ctx.feature === "collection") return here ? T("library.actions.addCollectionHere") : T("library.actions.addCollection", {target});
+      return here ? T("library.actions.addWatchlistHere") : T("library.actions.addWatchlist", {target});
     }
 
-    function removeLabel(target) {
-      if (ctx.feature === "ratings") return T("library.actions.removeRating", {target});
-      if (ctx.feature === "history") return T("library.actions.removeAllFrom", {target});
-      if (ctx.feature === "collection") return T("library.actions.removeCollection", {target});
-      return T("library.actions.removeWatchlist", {target});
+    function removeLabel() {
+      if (ctx.feature === "ratings") return T("library.actions.removeRatingHere");
+      if (ctx.feature === "history") return T("library.actions.removeAllHere");
+      if (ctx.feature === "collection") return T("library.actions.removeCollectionHere");
+      return T("library.actions.removeWatchlistHere");
     }
 
-    const dateReady = () => ctx.feature !== "history" || when !== "custom" || /^\d{4}-\d{2}-\d{2}$/.test(customDate);
+    const dateReady = () => ctx.feature !== "history" || when !== "custom" || (/^\d{4}-\d{2}-\d{2}$/.test(customDate) && !(Date.parse(exactIso(customDate, customTime)) > Date.now()));
 
     function whenHtml() {
       if (ctx.feature !== "history") return "";
@@ -720,7 +731,7 @@
       const options = [...(ctx.epoch ? [["copy", T("library.actions.sameDate"), T("library.actions.sameDateHint", {date: fmtDate(ctx.epoch)})]] : []), ["now", T("library.actions.now"), T("library.actions.watchedNow")],
         ...(ctx.releaseDate ? [["release", T("library.actions.release"), T("library.actions.onReleaseDate", {date: ctx.releaseDate})]] : []), ["custom", T("library.actions.pickDate"), T("library.actions.pickWatchDate")]];
       const segs = options.map(([value, label, title]) => `<button type="button" role="radio" aria-checked="${when === value}" class="cw-ia-seg${when === value ? " is-on" : ""}" data-ia-act="when" data-ia-when="${value}" title="${esc(title)}">${esc(label)}</button>`).join("");
-      const date = when === "custom" ? `<label class="cw-ia-date"><span>${TH("library.actions.watchedOn")}</span><input type="date" data-ia-act="date" value="${esc(customDate)}" max="${esc(new Date().toISOString().slice(0, 10))}"></label>` : "";
+      const date = when === "custom" ? `<div class="cw-ia-datetime"><label class="cw-ia-date"><span>${TH("library.actions.watchedOn")}</span><input type="date" data-ia-act="date" value="${esc(customDate)}" max="${esc(new Date().toISOString().slice(0, 10))}"></label><label class="cw-ia-date"><span>${TH("library.quickAdd.timeAt")}</span><input type="time" step="1" data-ia-act="time" value="${esc(customTime)}"></label></div>` : "";
       return `<div class="cw-ia-when"><div class="cw-ia-segs" role="radiogroup" aria-label="${TH("library.actions.whenWatched")}">${segs}</div>${date}</div>`;
     }
 
@@ -733,6 +744,7 @@
       const top = head("", `${name} · ${accountName(focus, list)}`, sub, focus.provider);
       const body = [];
       const unpaired = list.some((row) => refKey(row) === refKey(focus) && row.in_pair === false);
+      const undated = feature === "history" && list.find((row) => refKey(row) === refKey(focus))?.dated_write === false;
       if (!writable(focus)) {
         body.push(`<p class="cw-ia-note">${icon("lock")}${esc(hiddenReason(focus) || T("library.actions.notYours"))}</p>`);
       } else if (present) {
@@ -740,11 +752,13 @@
           body.push(ratingStars());
         }
         const armed = isArmed("one");
-        body.push(item("remove-one", armed ? "warning" : "delete", armed ? T("library.actions.clickRemoveAll") : removeLabel(name), "danger"));
+        body.push(item("remove-one", armed ? "warning" : "delete", armed ? T("library.actions.clickRemoveAll") : removeLabel(), "danger"));
       } else {
         if (feature === "ratings") body.push(ratingStars());
-        body.push(whenHtml());
-        if (feature !== "ratings") body.push(item("add-one", "add", addLabel(name, true), "accent", dateReady() ? "" : " disabled"));
+        if (!undated) {
+          body.push(whenHtml());
+          if (feature !== "ratings") body.push(item("add-one", "add", addLabel(name, true), "accent", dateReady() ? "" : " disabled"));
+        }
       }
       if (unpaired) body.push(`<p class="cw-ia-note">${icon("info")}${esc(pairNote())}</p>`);
       return `${top}<div class="cw-ia-list">${body.join("")}</div>${links()}`;
@@ -924,7 +938,7 @@
       }
       const addOptions = () => {
         if (current.feature === "history") {
-          const watched = when === "copy" ? isoFromEpoch(current.epoch) : when === "release" ? noonIso(current.releaseDate) : when === "custom" ? noonIso(customDate) : new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+          const watched = when === "copy" ? isoFromEpoch(current.epoch) : when === "release" ? noonIso(current.releaseDate) : when === "custom" ? exactIso(customDate, customTime) || noonIso(customDate) : new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
           return { fields: { watched_at: watched } };
         }
         if (current.feature === "collection") return { fields: { collected_at: new Date().toISOString() } };
@@ -994,6 +1008,7 @@
       lastFocus = options.anchor;
       when = options.feature === "history" && Number(options.epoch) ? "copy" : "now";
       customDate = "";
+      customTime = "";
       armedUntil = 0;
       armedRow = "";
       score = ratingOf(ctx, ctx.focus || {}) || ratingOf({ rating: options.rating }, {}) || 8;

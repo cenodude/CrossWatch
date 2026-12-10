@@ -2054,7 +2054,7 @@ def register_insights(app: FastAPI) -> None:
                     if inst == "default":
                         return "Default"
                     label = sanitize_instance_label(block.get("label") if isinstance(block, dict) else "")
-                    return f"{inst} - {label}" if label else inst
+                    return label or inst
 
                 def _profile_snapshot_info(inst: str, block: dict[str, Any]) -> dict[str, Any]:
                     selected: dict[str, str] = {

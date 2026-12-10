@@ -70,7 +70,9 @@
   window.addEventListener('resize', cancelPress);
 
   const sectionHTML = entry => `<div class="cw-card-action-section" role="presentation">${entry.image ? `<img src="${esc(entry.image)}" alt="" aria-hidden="true">` : ""}<span>${esc(entry.section)}</span></div>`;
-  const buttonHTML = (entry, index) => `<button type="button" role="menuitem" data-card-command="${index}"${entry.attrs || ""}${entry.disabled ? " disabled" : ""}${entry.danger ? ' class="is-danger"' : ""}><span class="material-symbols-rounded" aria-hidden="true">${esc(entry.icon || "chevron_right")}</span><span>${esc(entry.label)}</span></button>`;
+  const logoHTML = (logo) => logo.src ? `<img src="${esc(logo.src)}" alt="" title="${esc(logo.name || "")}">` : `<i title="${esc(logo.name || "")}" data-initials="${esc(String(logo.name || "").slice(0, 2))}"></i>`;
+  const logosHTML = (logos) => Array.isArray(logos) && logos.length ? `<span class="cw-card-action-logos" aria-hidden="true">${logos.map(logoHTML).join("")}</span>` : "";
+  const buttonHTML = (entry, index) => `<button type="button" role="menuitem" data-card-command="${index}"${entry.attrs || ""}${entry.disabled ? " disabled" : ""}${entry.danger ? ' class="is-danger"' : ""}${entry.ariaLabel ? ` aria-label="${esc(entry.ariaLabel)}"` : ""}><span class="material-symbols-rounded" aria-hidden="true">${esc(entry.icon || "chevron_right")}</span><span>${esc(entry.label)}</span>${logosHTML(entry.logos)}</button>`;
   function menuItems(entries) {
     const blocks = [];
     let current = null, danger = false;

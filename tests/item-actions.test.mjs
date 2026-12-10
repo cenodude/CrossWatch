@@ -15,6 +15,7 @@ function load(responses, dataset = {}) {
   const element = () => ({ setAttribute() {}, addEventListener() {}, appendChild() {}, querySelector: () => null, querySelectorAll: () => [], classList: { add() {}, remove() {}, toggle() {} }, dataset: {}, style: {} });
   const clicks = [];
   const keydowns = [];
+  const changes = [];
   const created = [];
   const context = {
     window: { CW: {}, setTimeout, clearTimeout },
@@ -30,6 +31,7 @@ function load(responses, dataset = {}) {
         node.addEventListener = (type, handler) => {
           if (type === "click") clicks.push(handler);
           if (type === "keydown") keydowns.push(handler);
+          if (type === "change") changes.push(handler);
         };
         created.push(node);
         return node;
@@ -50,7 +52,7 @@ function load(responses, dataset = {}) {
   context.window.addEventListener = () => {};
   vm.runInNewContext(source.replace("  (window.CW ||= {}).ItemActions =", "  window.testActions = { identity, sendAdd, editorRemove, removeTask, progressTask };\n  (window.CW ||= {}).ItemActions ="), context);
   context.CSS = { escape: String };
-  return { context, api: context.window.testActions, actions: context.window.CW.ItemActions, calls, created, clicks, keydowns, focused };
+  return { context, api: context.window.testActions, actions: context.window.CW.ItemActions, calls, created, clicks, keydowns, changes, focused };
 }
 
 test("identity keeps typed ids and drops nested objects", () => {
@@ -204,8 +206,26 @@ test("a title added once can be removed and says it is not in a pair", async () 
   const { actions, created } = load([{ providers: [paired], hidden: [], others: [unpaired], has_pair: true }]);
   await actions.openMenu({ anchor: anchor(), feature: "ratings", item: { title: "Michael", type: "movie" }, focus: unpaired, refs: { present: [{ ...unpaired, rating: 8 }], missing: [] } });
   const html = created[0].innerHTML;
-  assert.match(html, /Remove rating on/);
+  assert.match(html, /<span>Remove rating<\/span>/);
   assert.match(html, /Not in a sync pair for ratings</);
+});
+
+test("one account menu leaves out the account name and hides Mark watched where dates cannot be stored", async () => {
+  const plex = { provider: "PLEX", instance: "default", in_pair: true, dated_write: false };
+  const trakt = { ...paired, dated_write: true };
+  let { actions, created } = load([{ providers: [plex, trakt], hidden: [], others: [], has_pair: true }]);
+  await actions.openMenu({ anchor: anchor(), feature: "history", item: { title: "Michael", type: "movie" }, focus: plex, refs: { present: [], missing: [plex] } });
+  let html = created[0].innerHTML;
+  assert.doesNotMatch(html, /data-ia-act="add-one"|cannot store a watch date|data-ia-act="when"/);
+  ({ actions, created } = load([{ providers: [plex, trakt], hidden: [], others: [], has_pair: true }]));
+  await actions.openMenu({ anchor: anchor(), feature: "history", item: { title: "Michael", type: "movie" }, focus: trakt, refs: { present: [], missing: [trakt] } });
+  html = created[0].innerHTML;
+  assert.match(html, /data-ia-act="add-one"/);
+  ({ actions, created } = load([{ providers: [plex], hidden: [], others: [], has_pair: true }]));
+  await actions.openMenu({ anchor: anchor(), feature: "history", item: { title: "Michael", type: "movie" }, focus: plex, refs: { present: [plex], missing: [] } });
+  html = created[0].innerHTML;
+  assert.match(html, /<span>Remove all watches for this title<\/span>/);
+  assert.doesNotMatch(html, /title from/);
 });
 
 test("write access follows the role and view-as mode", () => {
@@ -485,4 +505,18 @@ test("the account menu leaves the account name out of the copy line", async () =
   const html = created.map((node) => node.innerHTML || "").join("");
   assert.match(html, /<span>Copy the watch of Nov 14, 2023<\/span>/);
   assert.doesNotMatch(html, / to TRAKT/);
+});
+
+test("a picked watch date takes an optional time with seconds", async () => {
+  const trakt = { ...paired, dated_write: true };
+  const { actions, calls, created, clicks, changes } = load([{ providers: [trakt], hidden: [], others: [], has_pair: true }, { results: [{ ok: true, result: { confirmed: 1 } }] }]);
+  await actions.openMenu({ anchor: anchor(), feature: "history", item: { title: "Michael", type: "movie", ids: { tmdb: "1" } }, focus: trakt, refs: { present: [], missing: [trakt] } });
+  clicks[0]({ target: { closest: () => ({ dataset: { iaAct: "when", iaWhen: "custom" } }) } });
+  assert.match(created[0].innerHTML, /<input type="time" step="1" data-ia-act="time" value="">/);
+  const input = (act, value) => ({ target: { value, matches: (selector) => selector.includes(`data-ia-act=${act}`) } });
+  changes[0](input("date", "2026-03-04"));
+  changes[0](input("time", "21:15:42"));
+  clicks[0]({ target: { closest: () => ({ dataset: { iaAct: "add-one" } }) } });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(calls[1].body.items[0].watched_at, new Date("2026-03-04T21:15:42").toISOString().replace(/\.\d{3}Z$/, "Z"));
 });

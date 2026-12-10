@@ -1214,7 +1214,12 @@
       "sourceSelected": "Bron gekozen",
       "targetSelected": "Doel gekozen",
       "features": "Ondersteunde functies",
-      "onlySource": "Deze provider kan alleen als bron worden gebruikt"
+      "onlySource": "Deze provider kan alleen als bron worden gebruikt",
+      "newPair": "Nieuw paar",
+      "newPairHint": "Kies een bron en een doel.",
+      "chooseSource": "Kies bron",
+      "chooseTarget": "Kies doel",
+      "changeSource": "Bron wijzigen"
     },
     "pairs": {
       "edit": "Bewerken",
@@ -2814,6 +2819,21 @@
     }
   },
   "scheduler": {
+    "lastRunDone": "Voltooid",
+    "lastRunSkipped": "Overgeslagen · er liep al een andere sync",
+    "mobile": {
+      "everyDay": "Elke dag",
+      "noTime": "Geen tijd ingesteld",
+      "every": "Elke {{interval}}",
+      "dailyAt": "Dagelijks om {{time}}",
+      "steps_one": "{{count}} stap",
+      "steps_other": "{{count}} stappen",
+      "afterStep": "Na {{step}}",
+      "moveUp": "Stap omhoog",
+      "moveDown": "Stap omlaag",
+      "removeHint": "Het wordt verwijderd zodra je opslaat.",
+      "triggerN": "Gebeurtenistrigger {{n}}"
+    },
     "help": {
       "stdEnabled": "Standaardplan gebruiken:\nZet de standaardplanner op basis van een timer aan.\nStandaard- en geavanceerde plannen kunnen samen draaien. Runs worden één voor één uitgevoerd. Als beide aan de beurt zijn, slaat het standaardplan paren over die het geavanceerde plan voor die run al heeft gestart.",
       "stdFrequency": "Frequentie:\nKies hoe vaak het standaardplan draait.\nGebruik Elk uur, Elke N uur, Dagelijks op een vast tijdstip of een Aangepast interval.",

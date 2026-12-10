@@ -65,7 +65,7 @@ export async function openEpisodeGroups(trigger, {pairId = "", groupId = "", ori
       const episode = group?.[side]?.episodes?.[0];
       const ids = episode?.show_ids || {};
       section.querySelector("[data-endpoint]").textContent = window.CW?.ProviderMeta?.label?.(endpoint?.provider) || endpoint?.provider || side;
-      section.querySelector("[data-instance]").textContent = endpoint?.instance === "default" ? T("editor.groups.defaultInstance") : endpoint?.instance || "";
+      section.querySelector("[data-instance]").textContent = endpoint?.instance === "default" ? T("editor.groups.defaultInstance") : endpoint?.instance ? window.CW?.ProviderMeta?.instanceLabel?.(endpoint.provider, endpoint.instance) || endpoint.instance : "";
       const logo = section.querySelector("[data-logo]");
       logo.replaceChildren();
       const src = endpoint && window.CW?.ProviderMeta?.logoPath?.(endpoint.provider);

@@ -1538,8 +1538,8 @@
   function syncPairRouteHTML(pair) {
     const source = syncProfilePillHTML(pair?.source, pair?.source_instance);
     if (!pair?.target) return source;
-    const arrow = String(pair.mode || "").trim().toLowerCase() === "two-way" ? "↔" : "→";
-    return `${source}<span class="cw-sync-menu-arrow" aria-hidden="true">${arrow}</span>${syncProfilePillHTML(pair.target, pair.target_instance)}`;
+    const two = String(pair.mode || "").trim().toLowerCase() === "two-way";
+    return `${source}<span class="cw-route-arrow${two ? " is-two" : ""} cw-sync-menu-arrow" aria-hidden="true"></span>${syncProfilePillHTML(pair.target, pair.target_instance)}`;
   }
 
   function syncProfileRouteHTML(pair) {

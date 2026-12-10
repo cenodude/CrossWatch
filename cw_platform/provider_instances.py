@@ -127,6 +127,24 @@ def sanitize_instance_label(v: Any, *, max_len: int = 12) -> str:
     return s[:max(0, int(max_len or 0))]
 
 
+def instance_display_label(cfg: Mapping[str, Any], provider_name: str, instance_id: Any = None) -> str:
+    inst = normalize_instance_id(instance_id)
+    if inst == _DEFAULT_INSTANCE:
+        return ""
+    block = get_instance_block(cfg, provider_name, inst) if isinstance(cfg, Mapping) else {}
+    ref = split_sync_user_id(inst)
+    if ref is not None:
+        name = str(block.get("username") or "").strip() or ref[1]
+        parent = instance_display_label(cfg, provider_name, ref[0])
+        return f"{parent} · {name}" if parent else name
+    return sanitize_instance_label(block.get("label")) or inst
+
+
+def place_display_label(cfg: Mapping[str, Any], provider_name: str, provider_label: str, instance_id: Any = None) -> str:
+    inst = instance_display_label(cfg, provider_name, instance_id)
+    return f"{provider_label} · {inst}" if inst else provider_label
+
+
 def sanitize_user_profile_label(v: Any, *, max_len: int = 40) -> str:
     s = str(v or "").strip()
     s = " ".join(s.split())

@@ -1712,8 +1712,8 @@
       "intro": "選擇 {{tab}} 包含哪些帳戶。同步和編輯器不受影響。",
       "none": "還沒有帳戶在這裡有資料。",
       "saved": "已儲存。{{tab}} 現在顯示所選帳戶。",
-      "syncMissing": "缺少的標題",
-      "syncMissingHelp": "只統計同步配對能新增到這裡的標題"
+      "countMissing": "缺少的標題",
+      "countMissingHelp": "統計所有缺少的標題，包括同步配對無法新增的標題"
     },
     "journal": {
       "summary": "觀看紀錄摘要",
@@ -1758,6 +1758,8 @@
     "review": {
       "mark": "將 {{names}} 上的缺少標記為已審閱",
       "unmark": "重新提示 {{names}} 上的缺少",
+      "markShort": "將缺少標記為已審閱",
+      "unmarkShort": "重新提示缺少",
       "filter": "已審閱為缺少",
       "done_one": "已將 {{count}} 個標題標記為已審閱",
       "done_other": "已將 {{count}} 個標題標記為已審閱",

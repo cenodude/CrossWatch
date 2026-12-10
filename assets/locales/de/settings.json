@@ -1214,7 +1214,12 @@
       "sourceSelected": "Quelle ausgewählt",
       "targetSelected": "Ziel ausgewählt",
       "features": "Unterstützte Funktionen",
-      "onlySource": "Dieser Anbieter kann nur als Quelle dienen"
+      "onlySource": "Dieser Anbieter kann nur als Quelle dienen",
+      "newPair": "Neues Paar",
+      "newPairHint": "Quelle und Ziel auswählen.",
+      "chooseSource": "Quelle wählen",
+      "chooseTarget": "Ziel wählen",
+      "changeSource": "Quelle ändern"
     },
     "pairs": {
       "edit": "Bearbeiten",
@@ -2814,6 +2819,21 @@
     }
   },
   "scheduler": {
+    "lastRunDone": "Abgeschlossen",
+    "lastRunSkipped": "Übersprungen · eine andere Synchronisierung lief",
+    "mobile": {
+      "everyDay": "Jeden Tag",
+      "noTime": "Keine Uhrzeit festgelegt",
+      "every": "Alle {{interval}}",
+      "dailyAt": "Täglich um {{time}}",
+      "steps_one": "{{count}} Schritt",
+      "steps_other": "{{count}} Schritte",
+      "afterStep": "Nach {{step}}",
+      "moveUp": "Schritt nach oben",
+      "moveDown": "Schritt nach unten",
+      "removeHint": "Es wird beim Speichern entfernt.",
+      "triggerN": "Ereignisauslöser {{n}}"
+    },
     "help": {
       "stdEnabled": "Standardplan verwenden:\nSchaltet den zeitgesteuerten Standard-Zeitplaner ein.\nStandard- und erweiterter Plan können zusammen laufen. Läufe werden nacheinander ausgeführt. Sind beide fällig, überspringt der Standardplan Paare, die der erweiterte Plan für diesen Lauf schon gestartet hat.",
       "stdFrequency": "Häufigkeit:\nWähle, wie oft der Standardplan läuft.\nJede Stunde, alle N Stunden, täglich zu einer festen Zeit oder ein eigenes Intervall.",

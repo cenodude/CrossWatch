@@ -31,7 +31,7 @@ for (const theme of ['original','flat-dark','flat-light']) {
         return route.fulfill({json:{result:{ok:true,added:0,removed:0,title_statuses:{updated:1},message:'Restore complete: 0 added, 0 removed. Title statuses: 1 restored.'}}});
       }
       if (path.startsWith('/api/')) return route.fulfill({json:{}});
-      return route.fulfill({contentType:'text/html',body:`<!doctype html><html data-cw-theme="${theme}"><head><meta name="viewport" content="width=device-width, initial-scale=1">${['themes/tokens','css/base','crosswatch','css/layout','css/components','css/pages','css/page-theme','fonts/material-symbols-rounded','ui-shell','themes/flat','themes/original-coverage'].map(file=>`<link rel="stylesheet" href="/assets/${file}.css">`).join('')}</head><body><div id="page-snapshots"></div><script>window.CW={};</script><script src="/assets/js/snapshots.js"></script></body></html>`});
+      return route.fulfill({contentType:'text/html',body:`<!doctype html><html data-cw-theme="${theme}"><head><meta name="viewport" content="width=device-width, initial-scale=1">${['themes/tokens','css/base','crosswatch','css/layout','css/components','css/pages','css/page-theme','fonts/material-symbols-rounded','ui-shell','themes/flat','themes/original-coverage'].map(file=>`<link rel="stylesheet" href="/assets/${file}.css">`).join('')}</head><body><div id="page-snapshots"></div><script>window.CW={};</script><script src="/assets/helpers/mobile-experience.js"></script><script src="/assets/js/snapshots.js"></script></body></html>`});
     });
     await page.goto('https://capture-status.test/');
     await page.locator('#ss-list tr[data-path="history.json"]').click();
@@ -43,10 +43,14 @@ for (const theme of ['original','flat-dark','flat-light']) {
     assert.equal(writes.length,1);
     await page.locator('#ss-capture-ack').click();
     await page.setViewportSize({width:390,height:844});
-    await page.locator('#ss-restore-statuses').scrollIntoViewIfNeeded();
+    await page.locator('#ss-list tr[data-path="history.json"]').click();
+    await page.locator('dialog.cw-page-panel-sheet #ss-restore-statuses:not(.hidden)').waitFor();
     const bounds=await page.locator('#ss-restore-statuses').boundingBox();
     assert.ok(bounds.x>=0 && bounds.x+bounds.width<=391);
+    await page.locator('dialog.cw-page-panel-sheet > button').click();
+    await page.locator('dialog.cw-page-panel-sheet').waitFor({state:'detached'});
     await page.locator('#ss-list tr[data-path="legacy.json"]').click();
+    await page.locator('dialog.cw-page-panel-sheet [data-restore-mode="merge"]').waitFor();
     await page.waitForFunction(()=>document.querySelector('#ss-restore-statuses')?.classList.contains('hidden'));
     assert.match(await page.locator('[data-restore-mode="merge"]').innerText(), /Only add items/);
     assert.deepEqual(errors,[]);

@@ -77,6 +77,12 @@
       "removeAllFrom": "Alle Sichtungen dieses Titels aus {{target}} entfernen",
       "removeCollection": "Aus der {{target}}-Sammlung entfernen",
       "removeWatchlist": "Von der {{target}}-Merkliste entfernen",
+      "addCollectionHere": "Zur Sammlung hinzufügen",
+      "addWatchlistHere": "Zur Merkliste hinzufügen",
+      "removeRatingHere": "Bewertung entfernen",
+      "removeAllHere": "Alle Sichtungen dieses Titels entfernen",
+      "removeCollectionHere": "Aus der Sammlung entfernen",
+      "removeWatchlistHere": "Von der Merkliste entfernen",
       "sameDate": "Gleiches Datum",
       "noDates": "Dieses Konto kann kein Wiedergabedatum speichern.",
       "sameDateHint": "Gleiches Datum wie die vorhandene Wiedergabe, {{date}}",
@@ -2072,7 +2078,9 @@
       "warning_one": "{{count}} Warnung",
       "warning_other": "{{count}} Warnungen",
       "target_one": "{{count}} Ziel",
-      "target_other": "{{count}} Ziele"
+      "target_other": "{{count}} Ziele",
+      "item_one": "{{count}} Eintrag",
+      "item_other": "{{count}} Elemente"
     },
     "checkedAt": "{{time}} geprüft",
     "refreshedAt": "{{time}} aktualisiert",

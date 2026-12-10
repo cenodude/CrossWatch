@@ -19,12 +19,12 @@ def _ref(provider: Any, instance: Any) -> Endpoint:
 
 
 def default(provider: Any) -> bool:
-    return provider_display_key(provider) in SERVERS
+    return provider_display_key(provider) not in SERVERS
 
 
 def _choices(cfg: Mapping[str, Any], feature: str) -> dict[Endpoint, bool]:
     hub = cfg.get("hub")
-    table = hub.get("sync_missing") if isinstance(hub, Mapping) else None
+    table = hub.get("count_missing") if isinstance(hub, Mapping) else None
     raw = table.get(feature) if isinstance(table, Mapping) else None
     out: dict[Endpoint, bool] = {}
     for value, on in raw.items() if isinstance(raw, Mapping) else ():
@@ -34,9 +34,9 @@ def _choices(cfg: Mapping[str, Any], feature: str) -> dict[Endpoint, bool]:
     return out
 
 
-def enabled(cfg: Mapping[str, Any], feature: str, provider: Any, instance: Any) -> bool:
+def counts_all(cfg: Mapping[str, Any], feature: str, provider: Any, instance: Any) -> bool:
     if feature not in FEATURES:
-        return False
+        return True
     return _choices(cfg, feature).get(_ref(provider, instance), default(provider))
 
 
@@ -57,9 +57,9 @@ def save(cfg: dict[str, Any], feature: str, visible: Iterable[tuple[str, str]], 
     hub = cfg.setdefault("hub", {})
     if not isinstance(hub, dict):
         hub = cfg["hub"] = {}
-    table = hub.setdefault("sync_missing", {})
+    table = hub.setdefault("count_missing", {})
     if not isinstance(table, dict):
-        table = hub["sync_missing"] = {}
+        table = hub["count_missing"] = {}
     if choices:
         table[feature] = {f"{provider}:{instance}": value for (provider, instance), value in sorted(choices.items())}
     else:
@@ -104,8 +104,8 @@ def signature(cfg: Mapping[str, Any], feature: str, base: str | Path) -> tuple[A
 
 
 def rules(cfg: Mapping[str, Any], feature: str, endpoints: Iterable[Endpoint], base: str | Path) -> dict[Endpoint, frozenset[str] | None]:
-    on = [_ref(provider, instance) for provider, instance in endpoints if enabled(cfg, feature, provider, instance)]
-    if not on:
+    limited = [_ref(provider, instance) for provider, instance in endpoints if not counts_all(cfg, feature, provider, instance)]
+    if not limited:
         return {}
     from cw_platform.orchestrator._pair_skips import endpoint_token, load_library_absent
 
@@ -114,13 +114,13 @@ def rules(cfg: Mapping[str, Any], feature: str, endpoints: Iterable[Endpoint], b
     except Exception:
         return {}
     written = {endpoint for _, ends in routes for endpoint in ends}
-    scopes = [(scope, feature) for scope, ends in routes if any(endpoint in on for endpoint in ends)]
+    scopes = [(scope, feature) for scope, ends in routes if any(endpoint in limited for endpoint in ends)]
     try:
         absent = load_library_absent(base, scopes) if scopes else {}
     except Exception:
         absent = {}
     out: dict[Endpoint, frozenset[str] | None] = {}
-    for endpoint in on:
+    for endpoint in limited:
         if endpoint not in written:
             out[endpoint] = None
         elif absent.get(endpoint_token(*endpoint)):

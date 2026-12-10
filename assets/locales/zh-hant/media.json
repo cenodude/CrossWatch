@@ -77,6 +77,12 @@
       "removeAllFrom": "從 {{target}} 移除此作品的所有觀看紀錄",
       "removeCollection": "從 {{target}} 收藏移除",
       "removeWatchlist": "從 {{target}} 待看清單移除",
+      "addCollectionHere": "加入收藏",
+      "addWatchlistHere": "加入待看清單",
+      "removeRatingHere": "移除評分",
+      "removeAllHere": "移除此作品的所有觀看紀錄",
+      "removeCollectionHere": "從收藏移除",
+      "removeWatchlistHere": "從待看清單移除",
       "sameDate": "相同日期",
       "noDates": "此帳戶無法儲存觀看日期。",
       "sameDateHint": "與現有觀看紀錄相同的日期，{{date}}",
@@ -2072,7 +2078,9 @@
       "warning_one": "{{count}} 個警告",
       "warning_other": "{{count}} 個警告",
       "target_one": "{{count}} 個目標",
-      "target_other": "{{count}} 個目標"
+      "target_other": "{{count}} 個目標",
+      "item_one": "{{count}} 個項目",
+      "item_other": "{{count}} 個項目"
     },
     "checkedAt": "{{time}}檢查",
     "refreshedAt": "{{time}}已重新整理",

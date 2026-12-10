@@ -69,6 +69,10 @@
     return t + y;
   };
 
+  const buildLogoUrl = (p, id) => id
+    ? `/art/tmdb/${artTypeOf(p)}/${encodeURIComponent(String(id))}?kind=logo&av=${document.documentElement.dataset.cwArt || "t"}&size=w500${window.CW?.ArtChoice?.param?.(artTypeOf(p), id) || ""}`
+    : "";
+
   const buildArtUrl = (p) => {
     const id = tmdbIdOf(p);
     if (!id) return p?.cover || "/assets/img/placeholder_poster.svg?v=2";
@@ -453,6 +457,7 @@
       chips,
       overview,
       poster: buildArtUrl(p),
+      logo: buildLogoUrl(p, mediaItem.tmdb),
       onOpen: mediaItem.tmdb ? () => {
         const modal = window.CW?.ProfileMediaModal;
         if (modal?.canOpen?.(mediaItem)) {

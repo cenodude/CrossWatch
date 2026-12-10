@@ -1214,7 +1214,12 @@
       "sourceSelected": "Source selected",
       "targetSelected": "Target selected",
       "features": "Supported features",
-      "onlySource": "This provider can only be used as a source"
+      "onlySource": "This provider can only be used as a source",
+      "newPair": "New pair",
+      "newPairHint": "Choose a source and a target.",
+      "chooseSource": "Choose source",
+      "chooseTarget": "Choose target",
+      "changeSource": "Change source"
     },
     "pairs": {
       "edit": "Edit",
@@ -2814,6 +2819,21 @@
     }
   },
   "scheduler": {
+    "lastRunDone": "Completed",
+    "lastRunSkipped": "Skipped · another sync was running",
+    "mobile": {
+      "everyDay": "Every day",
+      "noTime": "No time set",
+      "every": "Every {{interval}}",
+      "dailyAt": "Daily at {{time}}",
+      "steps_one": "{{count}} step",
+      "steps_other": "{{count}} steps",
+      "afterStep": "After {{step}}",
+      "moveUp": "Move step up",
+      "moveDown": "Move step down",
+      "removeHint": "It is removed when you save.",
+      "triggerN": "Event trigger {{n}}"
+    },
     "help": {
       "stdEnabled": "Use standard plan:\nTurn on the standard timer-based scheduler.\nStandard and advanced plans can run together. Runs execute one at a time. When both are due, standard skips pairs already started by advanced for that run.",
       "stdFrequency": "Frequency:\nChoose how often the standard plan runs.\nUse Every hour, Every N hours, Daily at a fixed time, or a Custom interval.",

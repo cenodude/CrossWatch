@@ -1214,7 +1214,12 @@
       "sourceSelected": "已选择来源",
       "targetSelected": "已选择目标",
       "features": "支持的功能",
-      "onlySource": "此服务只能用作来源"
+      "onlySource": "此服务只能用作来源",
+      "newPair": "新建配对",
+      "newPairHint": "选择来源和目标。",
+      "chooseSource": "选择来源",
+      "chooseTarget": "选择目标",
+      "changeSource": "更改来源"
     },
     "pairs": {
       "edit": "编辑",
@@ -2814,6 +2819,21 @@
     }
   },
   "scheduler": {
+    "lastRunDone": "已完成",
+    "lastRunSkipped": "已跳过 · 另一个同步正在运行",
+    "mobile": {
+      "everyDay": "每天",
+      "noTime": "未设置时间",
+      "every": "每 {{interval}}",
+      "dailyAt": "每天 {{time}}",
+      "steps_one": "{{count}} 个步骤",
+      "steps_other": "{{count}} 个步骤",
+      "afterStep": "在{{step}}之后",
+      "moveUp": "上移步骤",
+      "moveDown": "下移步骤",
+      "removeHint": "保存后将被移除。",
+      "triggerN": "事件触发器 {{n}}"
+    },
     "help": {
       "stdEnabled": "使用标准计划：\n打开标准的计时器调度。\n标准和高端计划可以同时运行。每次只会运行一个。当两者同时到期时，标准计划会略过该次已由高端计划开始的配对。",
       "stdFrequency": "频率：\n选择标准计划的运行频率。\n可使用每小时、每 N 小时、每天固定时间或自订间隔。",

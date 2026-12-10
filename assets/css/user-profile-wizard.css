@@ -120,7 +120,7 @@ html.cw-upw-lock{overflow:hidden}
 .cw-upw-end strong{color:var(--upw-text);font-size:13px;font-weight:500}
 .cw-upw-end small{color:var(--upw-muted);font-size:11.5px}
 .cw-upw-route-arrow{display:grid;place-items:center;flex:0 0 auto;color:var(--upw-muted)}
-.cw-upw-route-arrow .material-symbols-rounded{font-size:16px}
+.cw-upw-route-arrow .cw-route-arrow{font-size:16px}
 .cw-upw-route-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
 .cw-upw-route-meta em{padding:1px 7px;border:1px solid var(--upw-border);border-radius:6px;color:var(--upw-muted);font-size:11px;font-style:normal;font-weight:500}
 .cw-upw-switch,.cw-upw-toggle-track{position:relative;flex:0 0 auto;width:40px;height:24px;border:1px solid var(--upw-border-strong);border-radius:999px;background:var(--upw-input);transition:background .2s ease,border-color .2s ease}

@@ -1214,7 +1214,12 @@
       "sourceSelected": "Đã chọn nguồn",
       "targetSelected": "Đã chọn đích",
       "features": "Tính năng được hỗ trợ",
-      "onlySource": "Dịch vụ này chỉ có thể dùng làm nguồn"
+      "onlySource": "Dịch vụ này chỉ có thể dùng làm nguồn",
+      "newPair": "Cặp mới",
+      "newPairHint": "Chọn nguồn và đích.",
+      "chooseSource": "Chọn nguồn",
+      "chooseTarget": "Chọn đích",
+      "changeSource": "Đổi nguồn"
     },
     "pairs": {
       "edit": "Sửa",
@@ -2814,6 +2819,21 @@
     }
   },
   "scheduler": {
+    "lastRunDone": "Hoàn tất",
+    "lastRunSkipped": "Đã bỏ qua · đang có lần đồng bộ khác chạy",
+    "mobile": {
+      "everyDay": "Mỗi ngày",
+      "noTime": "Chưa đặt giờ",
+      "every": "Mỗi {{interval}}",
+      "dailyAt": "Hằng ngày lúc {{time}}",
+      "steps_one": "{{count}} bước",
+      "steps_other": "{{count}} bước",
+      "afterStep": "Sau {{step}}",
+      "moveUp": "Chuyển bước lên",
+      "moveDown": "Chuyển bước xuống",
+      "removeHint": "Mục này sẽ bị gỡ khi bạn lưu.",
+      "triggerN": "Trình kích hoạt sự kiện {{n}}"
+    },
     "help": {
       "stdEnabled": "Dùng kế hoạch tiêu chuẩn:\nBật bộ lập lịch tiêu chuẩn theo hẹn giờ.\nKế hoạch tiêu chuẩn và nâng cao có thể chạy cùng nhau. Mỗi lần chỉ chạy một. Khi cả hai đến hạn, kế hoạch tiêu chuẩn bỏ qua các cặp đã được kế hoạch nâng cao chạy trong lần đó.",
       "stdFrequency": "Tần suất:\nChọn tần suất chạy kế hoạch tiêu chuẩn.\nDùng Mỗi giờ, Mỗi N giờ, Hằng ngày vào giờ cố định, hoặc Khoảng tùy chỉnh.",
