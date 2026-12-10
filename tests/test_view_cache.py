@@ -7,6 +7,7 @@ import json
 import copy
 import threading
 from pathlib import Path
+from typing import Any, Callable
 
 import pytest
 from fastapi import FastAPI, Request
@@ -296,13 +297,13 @@ def test_reload_rejects_managed_user_moved_to_another_profile(monkeypatch):
     profile = ["kids"]
     monkeypatch.setattr(config_base, "load_config", lambda: {})
     monkeypatch.setattr(appAuthAPI, "current_user", lambda cfg, token: {"is_admin": False, "profile_id": profile[0]} if token == "session" else None)
-    request = SimpleNamespace(state=SimpleNamespace(cw_user={"is_admin": False, "profile_id": "kids"}), cookies={appAuthAPI.COOKIE_NAME: "session"}, headers={})
+    request: Any = SimpleNamespace(state=SimpleNamespace(cw_user={"is_admin": False, "profile_id": "kids"}), cookies={appAuthAPI.COOKIE_NAME: "session"}, headers={})
     assert not view_cache._identity_moved(request)
     profile[0] = "adults"
     assert view_cache._identity_moved(request)
     request.cookies = {}
     assert view_cache._identity_moved(request)
-    admin = SimpleNamespace(state=SimpleNamespace(cw_user={"is_admin": True}), cookies={}, headers={})
+    admin: Any = SimpleNamespace(state=SimpleNamespace(cw_user={"is_admin": True}), cookies={}, headers={})
     assert not view_cache._identity_moved(admin)
 
 
@@ -313,7 +314,7 @@ def test_watched_view_reloads_context_after_config_change(tmp_path, cache, fast_
     def superseded():
         raise ViewSuperseded("view_scope_changed")
 
-    current = [superseded]
+    current: list[Callable[[], Any]] = [superseded]
     revision = lambda: current[0]()
     reloads = []
 
@@ -966,3 +967,51 @@ def test_open_pages_rebuild_before_background_and_latest_request_first(tmp_path,
         release.set()
     _idle(cache)
     assert order == ["first", "second", "watched"]
+
+
+def test_known_version_skips_the_cached_body(tmp_path, cache):
+    cache.get(tmp_path, "alice", "insights", lambda: 1, lambda: {"ok": True, "items": ["big"]})
+    _idle(cache)
+    full = _data(cache.get(tmp_path, "alice", "insights", lambda: 1, lambda: {}))
+    version = full["_view"]["version"]
+
+    same = _data(cache.get(tmp_path, "alice", "insights", lambda: 1, lambda: {}, known=version))
+    assert same["not_modified"] is True and "items" not in same
+    assert same["_view"]["ready"] is True and same["_view"]["version"] == version
+
+    other = _data(cache.get(tmp_path, "alice", "insights", lambda: 1, lambda: {}, known="older"))
+    assert other["items"] == ["big"] and "not_modified" not in other
+    cold = _data(cache.get(tmp_path, "bob", "insights", lambda: 1, lambda: {"items": []}, known=version))
+    assert cold["_view"]["ready"] is False and "not_modified" not in cold
+    _idle(cache)
+
+
+def test_changed_view_ignores_known_version(tmp_path, cache):
+    cache.get(tmp_path, "alice", "insights", lambda: 1, lambda: {"items": ["old"]})
+    _idle(cache)
+    version = _data(cache.get(tmp_path, "alice", "insights", lambda: 1, lambda: {}))["_view"]["version"]
+    _expire_check(cache)
+    cache.get(tmp_path, "alice", "insights", lambda: 2, lambda: {"items": ["new"]}, known=version)
+    _idle(cache)
+    fresh = _data(cache.get(tmp_path, "alice", "insights", lambda: 2, lambda: {}, known=version))
+    assert fresh["items"] == ["new"] and fresh["_view"]["version"] != version
+
+
+def test_background_route_passes_view_version_outside_the_cache_key(tmp_path, cache, monkeypatch):
+    from api import view_cache
+
+    seen = []
+    monkeypatch.setattr(view_cache, "_context", lambda request, arguments: (tmp_path, "alice", lambda: 1))
+
+    class Recorder:
+        def get(self, base, scope, query, revision, build, **options):
+            seen.append((query, options["known"]))
+            return JSONResponse({"ok": True})
+
+    monkeypatch.setattr(view_cache, "CACHE", Recorder())
+    app = FastAPI()
+    app.add_api_route("/api/insights", view_cache.background_view(_endpoint), methods=["GET"])
+    client = TestClient(app)
+    client.get("/api/insights?background=1")
+    client.get("/api/insights?background=1&view_version=abc")
+    assert seen[0] == (seen[1][0], "") and seen[1][1] == "abc"

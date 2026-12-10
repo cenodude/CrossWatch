@@ -366,3 +366,36 @@ test("Fresh view reads survive tab switches without another request or spinner",
   await page.evaluate(async () => { CW.ViewCache.discard(); await openTab("history"); });
   assert.equal(await page.evaluate(() => reads.length), 7);
 });
+
+test("Unchanged polls skip the payload and keep the snapshot", async t => {
+  const browser = await chromium.launch({headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route("https://unchanged.test/", route => route.fulfill({contentType:"text/html", body:"<main></main>"}));
+  await page.goto("https://unchanged.test/");
+  await page.clock.install();
+  await page.addScriptTag({path:"assets/helpers/view-cache.js"});
+  await page.evaluate(async () => {
+    window.reads = [];
+    window.updates = [];
+    window.version = "1";
+    addEventListener("cw:view-updated", event => updates.push(event.detail.data.items));
+    window.openView = () => CW.ViewCache.read("/api/insights?limit_samples=60", async url => {
+      reads.push(url);
+      const meta = {ready:true, refreshing:false, version, revision:version};
+      return new URL(url, location.origin).searchParams.get("view_version") === version ? {ok:true, not_modified:true, _view:meta} : {ok:true, items:[version], _view:meta};
+    }, {interval:1000, maxAge:300000, cacheScope:"alice"});
+    window.initial = await openView();
+  });
+  assert.deepEqual(await page.evaluate(() => initial.items), ["1"]);
+  await page.clock.runFor(2001);
+  assert.deepEqual(await page.evaluate(() => reads.slice(1).map(url => new URL(url, location.origin).searchParams.get("view_version"))), ["1", "1"]);
+  assert.deepEqual(await page.evaluate(() => updates), []);
+  const before = await page.evaluate(() => reads.length);
+  assert.deepEqual(await page.evaluate(async () => (await openView()).items), ["1"]);
+  assert.equal(await page.evaluate(() => reads.length), before);
+  await page.evaluate(() => { version = "2"; });
+  await page.clock.runFor(300001);
+  assert.deepEqual(await page.evaluate(() => updates), [["2"]]);
+  assert.equal(await page.evaluate(() => reads.some(url => url.includes("view_version=2"))), true);
+});

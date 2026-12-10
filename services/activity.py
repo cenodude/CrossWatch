@@ -327,6 +327,13 @@ def record_scrobble_event(
             "ids": getattr(ev, "ids", None) or {},
         }
     )
+    if result is not None:
+        try:
+            from api.dashboardAPI import warm_dashboard_widgets
+
+            warm_dashboard_widgets()
+        except Exception:
+            pass
     try:
         from cw_platform.event_archive.playback_recorder import archive_event
 

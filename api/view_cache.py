@@ -165,7 +165,8 @@ def background_view(function):
             return None if isinstance(fresh, JSONResponse) else fresh
 
         return cache.get(base, scope, query, revision, lambda: function(*args, **build_kwargs), retry=request.query_params.get("retry_view") == "1",
-                         max_age=_STABLE_MAX_AGE if path in _STABLE_VIEWS else None, reload=reload, watch=_watchable(path, arguments))
+                         max_age=_STABLE_MAX_AGE if path in _STABLE_VIEWS else None, reload=reload, watch=_watchable(path, arguments),
+                         known=str(request.query_params.get("view_version") or "").strip())
 
     setattr(wrapped, "__signature__", signature)
     return wrapped

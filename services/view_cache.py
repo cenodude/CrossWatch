@@ -88,7 +88,7 @@ class ViewCache:
                 job["done"].set_result(None)
 
     def get(self, base: Path, scope: Any, query: Any, revision: Callable[[], Any], build: Callable[[], Any], *, retry: bool = False,
-            max_age: float | None = None, reload: Callable[[], Any] | None = None, watch: bool = False) -> JSONResponse:
+            max_age: float | None = None, reload: Callable[[], Any] | None = None, watch: bool = False, known: str = "") -> JSONResponse:
         key = digest((str(Path(base).resolve()), scope, query))
         max_age = max_age or _RECHECK
         directory = Path(base) / ".cw_cache" / "views"
@@ -137,7 +137,10 @@ class ViewCache:
             if entry and key in self.entries:
                 self.entries.move_to_end(key)
             self._trim()
-            payload: dict[str, Any] = json.loads(entry["body"]) if entry else {"ok": True}
+            if entry and known and known == entry["version"]:
+                payload: dict[str, Any] = {"ok": True, "not_modified": True}
+            else:
+                payload = json.loads(entry["body"]) if entry else {"ok": True}
             payload["_view"] = {
                 "ready": entry is not None,
                 "refreshing": pending,

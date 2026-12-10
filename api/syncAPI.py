@@ -821,6 +821,12 @@ def _run_pairs_thread_entry(run_id: str, overrides: dict | None = None, *, inter
     finally:
         clear_caches()
         release_memory()
+        try:
+            from api.dashboardAPI import warm_dashboard_widgets
+
+            warm_dashboard_widgets()
+        except Exception:
+            pass
 
 def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive: Any = None,
                       import_pair: Mapping[str, Any] | None = None) -> None:
@@ -3400,6 +3406,18 @@ def api_run_summary_file(request: Request = cast(Request, None)) -> Response:
 
 _SSE_HEARTBEAT_SEC = 15.0
 _SSE_HEARTBEAT_COMMENT = ": keep-alive\n\n"
+_SUMMARY_STREAM_IDLE_SEC = 2.0
+
+
+def _summary_stream_signal() -> tuple[int, bool] | None:
+    import sys
+    try:
+        module = sys.modules.get("crosswatch") or sys.modules.get("__main__")
+        if module is None or getattr(module, "LOG_BUFFERS", None) is not _rt()[0]:
+            return None
+        return int(module.LOG_NEXT_SEQ.get("SYNC") or 0), _is_sync_running()
+    except Exception:
+        return None
 
 
 @router.get("/run/summary/stream")
@@ -3483,6 +3501,9 @@ async def api_run_summary_stream(request: Request) -> StreamingResponse:
         last_key = None
         last_hydrate_sig = None
         last_emit = time.monotonic()
+        last_signal = None
+        last_build = 0.0
+        busy = True
         LOG_BUFFERS = _rt()[0]
         try:
             initial_buf = LOG_BUFFERS.get("SYNC") or []
@@ -3523,33 +3544,37 @@ async def api_run_summary_stream(request: Request) -> StreamingResponse:
             except Exception:
                 pass
 
-            snap = await asyncio.to_thread(snapshot_for_view, buf_len != last_hydrate_sig)
-            last_hydrate_sig = buf_len
-            key = (
-                snap.get("waiting"),
-                snap.get("run_busy"),
-                snap.get("run_id"),
-                snap.get("details_available"),
-                snap.get("running"),
-                json.dumps(snap.get("current_pair"), sort_keys=True),
-                snap.get("exit_code"),
-                snap.get("cancel_requested"),
-                snap.get("cancelled"),
-                _provider_counts_key(snap.get("provider_counts") or snap.get("provider_counts_post")),
-                snap.get("result"),
-                snap.get("duration_sec"),
-                (snap.get("timeline", {}) or {}).get("done"),
-                (snap.get("timeline", {}) or {}).get("pre"),
-                (snap.get("timeline", {}) or {}).get("post"),
-                _phase_key(snap.get("_phase")),
-                _lane_key(snap.get("features")),
-                _enabled_key(snap.get("enabled")),
-            )
+            signal = _summary_stream_signal()
+            if busy or signal is None or signal[1] or signal != last_signal or time.monotonic() - last_build >= _SUMMARY_STREAM_IDLE_SEC:
+                last_signal, last_build = signal, time.monotonic()
+                snap = await asyncio.to_thread(snapshot_for_view, buf_len != last_hydrate_sig)
+                last_hydrate_sig = buf_len
+                busy = bool(snap.get("running") or snap.get("run_busy") or snap.get("waiting"))
+                key = (
+                    snap.get("waiting"),
+                    snap.get("run_busy"),
+                    snap.get("run_id"),
+                    snap.get("details_available"),
+                    snap.get("running"),
+                    json.dumps(snap.get("current_pair"), sort_keys=True),
+                    snap.get("exit_code"),
+                    snap.get("cancel_requested"),
+                    snap.get("cancelled"),
+                    _provider_counts_key(snap.get("provider_counts") or snap.get("provider_counts_post")),
+                    snap.get("result"),
+                    snap.get("duration_sec"),
+                    (snap.get("timeline", {}) or {}).get("done"),
+                    (snap.get("timeline", {}) or {}).get("pre"),
+                    (snap.get("timeline", {}) or {}).get("post"),
+                    _phase_key(snap.get("_phase")),
+                    _lane_key(snap.get("features")),
+                    _enabled_key(snap.get("enabled")),
+                )
 
-            if key != last_key:
-                last_key = key
-                yield f"data: {json.dumps(snap, separators=(',',':'))}\n\n"
-                emitted = True
+                if key != last_key:
+                    last_key = key
+                    yield f"data: {json.dumps(snap, separators=(',',':'))}\n\n"
+                    emitted = True
 
             now = time.monotonic()
             if emitted:

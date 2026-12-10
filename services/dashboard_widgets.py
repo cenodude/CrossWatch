@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
 from datetime import datetime, timezone
 import heapq
 import re
@@ -21,6 +22,7 @@ except Exception:  # pragma: no cover
 
 
 _DEFAULT_INSTANCE = "default"
+_BUILD_CONFIG: ContextVar[Mapping[str, Any] | None] = ContextVar("dashboard_widgets_config", default=None)
 _HISTORY_BUCKET_SECONDS = 300
 _METADATA_MANAGER: Any | None = None
 _METADATA_MANAGER_FAILED = False
@@ -462,12 +464,20 @@ def _poster_url(item: Mapping[str, Any], *, size: str = "w342", episode_still: b
     return f"/art/tmdb/{kind}/{tmdb}?fallback=2&size={size}{_art_choice(kind, tmdb)}"
 
 
+def _config() -> Mapping[str, Any]:
+    config = _BUILD_CONFIG.get()
+    if config is not None:
+        return config
+    from cw_platform.config_base import load_config
+
+    return load_config() or {}
+
+
 def _art_version() -> str:
     try:
-        from cw_platform.config_base import load_config
         from providers.metadata._meta_FANART import art_version
 
-        return art_version(load_config() or {})
+        return art_version(_config())
     except Exception:
         return "t"
 
@@ -550,10 +560,9 @@ def _resolve_show_art_ids(row: dict[str, Any]) -> None:
     ids = _ids(row)
     show_ids = dict(ids.get("show_ids") or {})
     try:
-        from cw_platform.config_base import load_config
         from providers.scrobble._show_tmdb import show_tmdb_id
 
-        tmdb = show_tmdb_id(load_config() or {}, show_ids, ids if typ == "episode" else {})
+        tmdb = show_tmdb_id(_config(), show_ids, ids if typ == "episode" else {})
     except Exception:
         return
     if tmdb:
@@ -622,9 +631,8 @@ def _anime_art_ids(row: Mapping[str, Any], ids: Mapping[str, Any]) -> dict[str, 
         return {}
     try:
         from cw_platform.anime_mapping import artwork_ids
-        from cw_platform.config_base import load_config
 
-        return artwork_ids(load_config() or {}, ids, media_type=_art_type(row))
+        return artwork_ids(_config(), ids, media_type=_art_type(row))
     except Exception:
         return {}
 
@@ -739,8 +747,17 @@ def _resolve_missing_art_rows(
     pending = sum(1 for row in rows if _needs_metadata_lookup(row))
     if pending > 1:
         _metadata_manager()
+        config = _BUILD_CONFIG.get()
+
+        def _resolve_in_build(row: dict[str, Any]) -> None:
+            token = _BUILD_CONFIG.set(config)
+            try:
+                _resolve_row(row)
+            finally:
+                _BUILD_CONFIG.reset(token)
+
         with ThreadPoolExecutor(max_workers=min(_ART_RESOLVE_WORKERS, pending)) as pool:
-            list(pool.map(_resolve_row, rows))
+            list(pool.map(_resolve_in_build, rows))
         return rows
 
     for row in rows:
@@ -1215,12 +1232,11 @@ def _history_alias_representatives() -> dict[str, str]:
     try:
         import json
 
-        from cw_platform.config_base import load_config
         from services.analyzer import CWS_DIR, _alias_destination_key, _expected_alias_scopes
     except Exception:
         return {}
     try:
-        cfg = load_config() or {}
+        cfg = _config()
     except Exception:
         return {}
     out: dict[str, str] = _pair_rule_aliases(cfg)
@@ -1468,12 +1484,10 @@ def _plex_history_identity_aliases(item: Mapping[str, Any]) -> list[str]:
 def _complete_plex_history_sources(
     rows: list[dict[str, Any]], state: Mapping[str, Any], user_filter: Mapping[str, Any] | None,
 ) -> None:
-    from cw_platform.config_base import load_config
-
     if not any(source.get("provider") == "PLEX" for row in rows for source in row.get("sources") or []):
         return
     try:
-        cfg = load_config() or {}
+        cfg = _config()
     except Exception:
         return
     partners: dict[str, set[str]] = {}
@@ -1606,6 +1620,7 @@ def dashboard_widgets_payload(
     include: set[str] | None = None,
     user_filter: Mapping[str, Any] | None = None,
     media_scope: Any = None,
+    config: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     requested = {str(key).strip().lower() for key in include} if include is not None else {
         "history",
@@ -1617,21 +1632,26 @@ def dashboard_widgets_payload(
         items = _tracker_feature_items(feature)
         return media_scope.tracker(items, feature) if media_scope else items
 
-    payload: dict[str, Any] = {"ok": True}
-    if "history" in requested:
-        payload["recent_history"] = recent_history_widget(
-            state,
-            limit=history_limit,
-            tracker_items=tracker("history"),
-            user_filter=user_filter,
-        )
-    if "scrobble" in requested:
-        payload["recent_scrobble"] = recent_scrobble_widget(limit=scrobble_limit, user_filter=user_filter)
-    if "ratings" in requested:
-        payload["latest_ratings"] = latest_ratings_widget(
-            state,
-            limit=ratings_limit,
-            tracker_items=tracker("ratings"),
-            user_filter=user_filter,
-        )
-    return payload
+    token = _BUILD_CONFIG.set(config) if config is not None else None
+    try:
+        payload: dict[str, Any] = {"ok": True}
+        if "history" in requested:
+            payload["recent_history"] = recent_history_widget(
+                state,
+                limit=history_limit,
+                tracker_items=tracker("history"),
+                user_filter=user_filter,
+            )
+        if "scrobble" in requested:
+            payload["recent_scrobble"] = recent_scrobble_widget(limit=scrobble_limit, user_filter=user_filter)
+        if "ratings" in requested:
+            payload["latest_ratings"] = latest_ratings_widget(
+                state,
+                limit=ratings_limit,
+                tracker_items=tracker("ratings"),
+                user_filter=user_filter,
+            )
+        return payload
+    finally:
+        if token is not None:
+            _BUILD_CONFIG.reset(token)
