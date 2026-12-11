@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 from cw_platform.account_match import exact_media_account_name
 from cw_platform.provider_instances import (
+    crosswatch_profile_root,
     get_instance_block,
     get_provider_block,
     is_sync_user_instance,
@@ -481,13 +482,25 @@ def find_route(cfg: dict[str, Any], route_id: str | None) -> dict[str, Any] | No
     return None
 
 
+def _view_instances(base: dict[str, Any], provider: str, instance_id: str) -> Any:
+    instances = base.get("instances")
+    if provider != "crosswatch" or not isinstance(instances, dict) or normalize_instance_id(instance_id) == DEFAULT_INSTANCE_ID:
+        return instances
+    out: dict[str, Any] = {}
+    for name, block in instances.items():
+        if isinstance(block, dict) and not str(block.get("root_dir") or "").strip():
+            block = {**block, "root_dir": str(crosswatch_profile_root(base, name))}
+        out[name] = block
+    return out
+
+
 def _provider_view(cfg: dict[str, Any], provider: str, instance_id: str) -> dict[str, Any]:
     try:
         merged = get_provider_block(cfg, provider, instance_id)
         if merged:
             base = cfg.get(provider) if isinstance(cfg.get(provider), dict) else {}
             if isinstance(base, dict) and "instances" in base:
-                merged["instances"] = base.get("instances")
+                merged["instances"] = _view_instances(base, provider, instance_id)
             return merged
     except Exception:
         pass
@@ -499,7 +512,7 @@ def _provider_view(cfg: dict[str, Any], provider: str, instance_id: str) -> dict
             inst = insts.get(instance_id) if isinstance(insts.get(instance_id), dict) else {}
     merged = _deep_merge(base, inst)
     if isinstance(base, dict) and "instances" in base:
-        merged["instances"] = base.get("instances")
+        merged["instances"] = _view_instances(base, provider, instance_id)
     return merged
 
 
