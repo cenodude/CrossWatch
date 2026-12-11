@@ -1724,8 +1724,8 @@ def api_profile_airing(request: Request, day: str = Query("", max_length=10), us
     indices = [_profile_history_index(cfg, profile_id, source)[0] for source in ("synced", "scrobble")]
     provider = TmdbProvider(lambda: cfg, lambda _: None)
 
-    def annotate(shows: list[dict[str, Any]]) -> None:
-        hub_tracker.attach_notes(cfg, request, shows, user_profile, tracker_instance)
+    def annotate(shows: list[dict[str, Any]]) -> dict[str, Any] | None:
+        return hub_tracker.attach_notes(cfg, request, shows, user_profile, tracker_instance)
 
     dropped = pair_dropped_tokens(cfg, CONFIG_DIR, hub_accounts.scope(cfg, _history_user_filter(cfg, profile_id), "history"))
     return JSONResponse(airing_payload(indices, cfg, provider, today, annotate, dropped), headers={"Cache-Control": "no-store"})

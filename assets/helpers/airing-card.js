@@ -34,7 +34,7 @@
   function render(row, {image = "", dateHtml, label, openAttributes, ariaLabel, title = row.title}) {
     const art = image ? `<img src="${esc(image)}" alt="" loading="lazy" decoding="async">` : "";
     return `<article class="trk-calendar-release cw-airing-card" ${attributes(row)}>
-      <div class="cw-airing-turn"><button type="button" class="cw-airing-face cw-airing-front" data-airing-flip aria-expanded="false" aria-label="${TH("library.airing.showStatus", {label: ariaLabel})}">${art}<span class="trk-calendar-date">${dateHtml}<span class="trk-calendar-label">${esc(label)}</span></span><span class="cw-airing-hint">${icon("flip")}</span><span class="trk-calendar-copy"><strong>${esc(title)}</strong><span>${esc([`S${pad(row.season)} · E${pad(row.episode)}`, row.episode_title].filter(Boolean).join(" · "))}</span></span></button>
+      <div class="cw-airing-turn"><button type="button" class="cw-airing-face cw-airing-front" data-airing-flip aria-expanded="false" aria-label="${TH("library.airing.showStatus", {label: ariaLabel})}">${art}<span class="trk-calendar-date">${dateHtml}<span class="trk-calendar-label">${esc(label)}</span><span class="cw-airing-hint">${icon("flip")}</span></span><span class="trk-calendar-copy"><strong>${esc(title)}</strong><span>${esc([`S${pad(row.season)} · E${pad(row.episode)}`, row.episode_title].filter(Boolean).join(" · "))}</span></span></button>
       ${back(row, {image, openAttributes, title})}</div></article>`;
   }
 

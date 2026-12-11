@@ -425,14 +425,14 @@
     },
     "syncbar": {
       "write": {
-        "add": "Đang thêm vào {{target}}",
-        "update": "Đang cập nhật {{target}}",
-        "remove": "Đang gỡ khỏi {{target}}",
-        "generic": "Đang ghi vào {{target}}"
+        "add": "Đang thêm",
+        "update": "Đang cập nhật",
+        "remove": "Đang xóa",
+        "generic": "Đang ghi"
       },
-      "underMinute": "còn chưa đến một phút",
-      "minutesLeft_one": "còn khoảng {{count}} phút",
-      "minutesLeft_other": "còn khoảng {{count}} phút",
+      "underMinute": "<1 phút còn lại",
+      "minutesLeft_one": "~{{count}} phút còn lại",
+      "minutesLeft_other": "~{{count}} phút còn lại",
       "progressOf": "{{done}} / {{total}}",
       "eyebrow": "LẦN ĐỒNG BỘ CỦA BẠN",
       "stepDiscover": "Khám phá",
@@ -447,20 +447,24 @@
         "starting": "Đang bắt đầu",
         "idle": "Rảnh"
       },
-      "failedCode": "Đồng bộ thất bại (mã {{code}})",
-      "completed": "Hoàn tất thành công",
-      "wrappingUp": "Đang hoàn tất các tác vụ cuối",
+      "failedCode": "Thất bại (mã {{code}})",
+      "completed": "Xong",
+      "wrappingUp": "Đang hoàn tất",
       "reading": "Đang đọc {{target}}",
-      "applying": "Đang áp dụng thay đổi cho các tính năng đã bật",
-      "scanning": "Đang quét trạng thái hiện tại trước khi áp dụng thay đổi",
+      "applying": "Đang áp dụng thay đổi",
+      "scanning": "Đang kiểm tra thay đổi",
       "ready": "Sẵn sàng đồng bộ",
       "upToDate": "Mọi thứ đã cập nhật",
-      "nextStartsHere": "Lần đồng bộ tiếp theo bắt đầu từ đây.",
-      "preparing": "Đang chuẩn bị các dịch vụ đã kết nối.",
+      "nextStartsHere": "Không có gì đang chạy",
+      "pairLabel": "Cặp {{n}}: {{pair}}",
+      "preparing": "Đang chuẩn bị…",
       "unresolved_one": "{{count}} chưa xử lý",
       "unresolved_other": "{{count}} chưa xử lý",
       "unresolvedTip_one": "{{count}} mục không thể ghi vào đích. Xem nhật ký đồng bộ để biết chi tiết.",
-      "unresolvedTip_other": "{{count}} mục không thể ghi vào đích. Xem nhật ký đồng bộ để biết chi tiết."
+      "unresolvedTip_other": "{{count}} mục không thể ghi vào đích. Xem nhật ký đồng bộ để biết chi tiết.",
+      "waitingStart": "Đang chờ bắt đầu",
+      "queued": "Đang xếp hàng",
+      "failed": "Thất bại"
     },
     "banner": {
       "scheduler": "Lập lịch",
@@ -675,13 +679,40 @@
       "requestFailedDot": "Yêu cầu thất bại.",
       "loadFailed": "Không thể tải tiến độ phát.",
       "actionFailed": "Thao tác thất bại",
+      "result": {
+        "updated": "Đã cập nhật tiến độ",
+        "marked": "Đã đánh dấu đã xem",
+        "removed": "Đã xóa điểm tiếp tục",
+        "providers_one": "{{count}} nhà cung cấp",
+        "providers_other": "{{count}} nhà cung cấp",
+        "partial": "Hoàn tất ở {{done}}/{{total}} nhà cung cấp"
+      },
       "actionUnknown": "Không thể hoàn tất thao tác. Hãy làm mới để kiểm tra kết quả.",
       "noProviders": "Không tìm thấy dịch vụ phát nào đã kết nối.",
       "loadingProfiles": "Đang tải hồ sơ dịch vụ...",
       "settingsLoadFailed": "Không thể tải cài đặt phát.",
       "timeoutRange": "Dùng thời gian chờ từ 3 đến 60 giây.",
       "settingsSaveFailed": "Không thể lưu cài đặt.",
-      "settingsSaved": "Đã lưu cài đặt phát"
+      "settingsSaved": "Đã lưu cài đặt phát",
+      "shelfView": "Xem dạng kệ",
+      "groups": {
+        "live": "Đang phát",
+        "liveHint": "Đang phát trực tiếp trên một trình phát",
+        "almost": "Sắp xong",
+        "almostHint": "Còn 10 phút hoặc ít hơn",
+        "progress": "Đang xem",
+        "progressHint": "Tạm dừng trong 30 ngày qua",
+        "forgotten": "Bị quên",
+        "forgottenHint": "Tạm dừng hơn 30 ngày trước"
+      },
+      "markAll": "Đánh dấu tất cả đã xem",
+      "clearAll": "Xóa mọi điểm tiếp tục",
+      "positionsDiffer": "Vị trí lệch nhau {{gap}}",
+      "alignLatest": "Dùng vị trí mới nhất ở mọi nơi",
+      "alignConfirm_one": "Đặt {{count}} điểm tiếp tục khác về {{position}} từ {{name}}?",
+      "alignConfirm_other": "Đặt {{count}} điểm tiếp tục khác về {{position}} từ {{name}}?",
+      "resumeAt": "{{name}} · {{position}}",
+      "seekHint": "Nhấn hoặc kéo để đổi tiến độ"
     },
     "settings": {
       "display": {
@@ -980,7 +1011,8 @@
       "removeRating": "Xóa đánh giá",
       "removeWatchlist": "Xóa khỏi danh sách xem",
       "removeCollection": "Xóa khỏi bộ sưu tập",
-      "addOther": "Thêm vào tài khoản khác"
+      "addOther": "Thêm vào tài khoản khác",
+      "showDetailsFor": "Xem chi tiết {{title}}"
     },
     "selection": {
       "firstResults": "Đã chọn {{count}} kết quả đầu tiên",
@@ -1765,6 +1797,96 @@
       "done_other": "Đã đánh dấu {{count}} tựa là đã xem xét",
       "undone_one": "Đã báo lại {{count}} tựa là đang thiếu",
       "undone_other": "Đã báo lại {{count}} tựa là đang thiếu"
+    },
+    "upNext": {
+      "title": "Tiếp theo",
+      "search": "Tìm phim bộ...",
+      "runway": "Xem theo bộ",
+      "deck": "Xem dạng thẻ",
+      "sort": {
+        "recent": "Thứ tự Tiếp theo",
+        "finish": "Sắp xem xong",
+        "behind": "Còn nhiều nhất",
+        "aired": "Mới phát sóng"
+      },
+      "planner": {
+        "eyebrow": "Tối nay",
+        "title": "Bạn có bao nhiêu thời gian?",
+        "budget": "Thời gian có",
+        "lineup": "Các tập vừa đủ",
+        "shuffle": "Trộn",
+        "openFirst": "Mở tập đầu tiên",
+        "summary_one": "{{count}} tập · {{used}} trên {{budget}}",
+        "summary_other": "{{count}} tập · {{used}} trên {{budget}}",
+        "nothing": "Không có gì trong Tiếp theo vừa {{budget}}",
+        "free": "Còn trống {{time}}"
+      },
+      "budget": {
+        "m45": "45 phút",
+        "h1": "1 giờ",
+        "h2": "2 giờ",
+        "h3": "3 giờ",
+        "weekend": "Cuối tuần"
+      },
+      "groups": {
+        "new": "Mới kể từ lần xem trước",
+        "newHint": "Phát sóng sau tập bạn xem gần nhất",
+        "going": "Xem tiếp",
+        "goingHint": "Đã xem trong 6 tháng qua",
+        "stalled": "Bị bỏ dở",
+        "stalledHint": "Không xem gì trong 6 tháng trở lên",
+        "hold": "Tạm dừng",
+        "holdHint": "Phim bạn đã tạm dừng",
+        "all": "Tất cả phim bộ",
+        "allHint": "Mọi chương trình cùng tập tiếp theo"
+      },
+      "badgeNew_one": "{{count}} mới",
+      "badgeNew_other": "{{count}} mới",
+      "seasonOf": "Mùa {{season}} · {{watched}}/{{total}}",
+      "season": "Mùa {{season}}",
+      "leftTime_one": "còn {{count}} · {{time}}",
+      "leftTime_other": "còn {{count}} · {{time}}",
+      "left_one": "còn {{count}}",
+      "left_other": "còn {{count}}",
+      "markWatched": "Đánh dấu {{code}} đã xem",
+      "openEpisode": "Xem chi tiết {{title}} {{code}}",
+      "upNextCode": "Tiếp theo · {{code}}",
+      "minutes_one": "{{count}} phút",
+      "minutes_other": "{{count}} phút",
+      "strip": "Đã xem {{watched}}/{{total}} tập",
+      "hold": "Tạm dừng",
+      "drop": "Bỏ",
+      "backToWatching": "Xem lại",
+      "empty": "Chưa có gì tiếp theo. Phim bạn đang xem sẽ hiện ở đây cùng tập tiếp theo.",
+      "noMatches": "Không có phim nào khớp bộ lọc.",
+      "loadFailed": "Không tải được Tiếp theo.",
+      "metrics": {
+        "shows": "Phim bộ",
+        "new": "Có tập mới",
+        "episodes": "Tập còn lại",
+        "time": "Thời gian để bắt kịp"
+      },
+      "updating": "Đang cập nhật",
+      "stalled": {
+        "stoppedAt": "Dừng ở {{code}} · {{time}}",
+        "nextIs": "Tiếp theo: {{title}}",
+        "watched": "Đã xem {{percent}}%",
+        "watchedShort": "đã xem",
+        "toFinish_one": "Còn {{count}} tập · khoảng {{time}}",
+        "toFinish_other": "Còn {{count}} tập · khoảng {{time}}",
+        "episodesLeft_one": "Còn {{count}} tập",
+        "episodesLeft_other": "Còn {{count}} tập",
+        "newSeason": "Mùa {{season}} đã phát sóng sau khi bạn dừng xem",
+        "newSeasons_one": "{{count}} mùa mới đã phát sóng sau khi bạn dừng xem",
+        "newSeasons_other": "{{count}} mùa mới đã phát sóng sau khi bạn dừng xem",
+        "newEpisodes": "{{code}} đã phát sóng sau khi bạn dừng xem",
+        "ended": "Đã kết thúc",
+        "returning": "Sẽ tiếp tục"
+      },
+      "series": {
+        "episodesOf_one": "{{watched}}/{{total}} tập",
+        "episodesOf_other": "{{watched}}/{{total}} tập"
+      }
     }
   },
   "auth": {

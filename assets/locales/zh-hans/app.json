@@ -425,14 +425,14 @@
     },
     "syncbar": {
       "write": {
-        "add": "正在添加到 {{target}}",
-        "update": "正在更新 {{target}}",
-        "remove": "正在从 {{target}} 移除",
-        "generic": "正在写入 {{target}}"
+        "add": "正在添加",
+        "update": "正在更新",
+        "remove": "正在移除",
+        "generic": "正在写入"
       },
-      "underMinute": "剩不到一分钟",
-      "minutesLeft_one": "约剩 {{count}} 分钟",
-      "minutesLeft_other": "约剩 {{count}} 分钟",
+      "underMinute": "剩余不到 1 分钟",
+      "minutesLeft_one": "剩余约 {{count}} 分钟",
+      "minutesLeft_other": "剩余约 {{count}} 分钟",
       "progressOf": "{{done}} / {{total}}",
       "eyebrow": "你的同步",
       "stepDiscover": "探索",
@@ -447,20 +447,24 @@
         "starting": "正在开始",
         "idle": "空闲"
       },
-      "failedCode": "同步失败（代码 {{code}}）",
-      "completed": "已成功完成",
-      "wrappingUp": "正在完成最后的工作",
+      "failedCode": "失败（代码 {{code}}）",
+      "completed": "完成",
+      "wrappingUp": "正在收尾",
       "reading": "正在读取 {{target}}",
-      "applying": "正在将变更套用到已启用的功能",
-      "scanning": "套用变更前正在扫描目前状态",
+      "applying": "正在应用变更",
+      "scanning": "正在检查变更",
       "ready": "准备同步",
       "upToDate": "全部都是最新的",
-      "nextStartsHere": "你的下一次同步从这里开始。",
-      "preparing": "正在准备你已连接的服务。",
+      "nextStartsHere": "没有正在运行的同步",
+      "pairLabel": "第 {{n}} 组：{{pair}}",
+      "preparing": "正在准备…",
       "unresolved_one": "{{count}} 项未解决",
       "unresolved_other": "{{count}} 项未解决",
       "unresolvedTip_one": "{{count}} 项无法写入目标。详情请查看同步日志。",
-      "unresolvedTip_other": "{{count}} 项无法写入目标。详情请查看同步日志。"
+      "unresolvedTip_other": "{{count}} 项无法写入目标。详情请查看同步日志。",
+      "waitingStart": "等待开始",
+      "queued": "排队中",
+      "failed": "失败"
     },
     "banner": {
       "scheduler": "调度",
@@ -675,13 +679,40 @@
       "requestFailedDot": "请求失败。",
       "loadFailed": "无法加载播放进度。",
       "actionFailed": "动作失败",
+      "result": {
+        "updated": "进度已更新",
+        "marked": "已标记为已看",
+        "removed": "已移除续播点",
+        "providers_one": "{{count}} 个提供方",
+        "providers_other": "{{count}} 个提供方",
+        "partial": "已在 {{done}}/{{total}} 个提供方完成"
+      },
       "actionUnknown": "无法完成此动作。请刷新以查看结果。",
       "noProviders": "找不到已连接的播放服务。",
       "loadingProfiles": "正在加载服务个人资料...",
       "settingsLoadFailed": "无法加载播放设置。",
       "timeoutRange": "请使用 3 到 60 秒之间的超时时间。",
       "settingsSaveFailed": "无法保存设置。",
-      "settingsSaved": "播放设置已保存"
+      "settingsSaved": "播放设置已保存",
+      "shelfView": "书架视图",
+      "groups": {
+        "live": "正在播放",
+        "liveHint": "正在某个播放器上播放",
+        "almost": "快看完了",
+        "almostHint": "剩余 10 分钟或更少",
+        "progress": "观看中",
+        "progressHint": "过去 30 天内暂停",
+        "forgotten": "被遗忘",
+        "forgottenHint": "30 多天前暂停"
+      },
+      "markAll": "全部标记为已看",
+      "clearAll": "清除所有续播点",
+      "positionsDiffer": "位置相差 {{gap}}",
+      "alignLatest": "全部使用最新位置",
+      "alignConfirm_one": "将其他 {{count}} 个续播点设为 {{name}} 的 {{position}}？",
+      "alignConfirm_other": "将其他 {{count}} 个续播点设为 {{name}} 的 {{position}}？",
+      "resumeAt": "{{name}} · {{position}}",
+      "seekHint": "点击或拖动以更改进度"
     },
     "settings": {
       "display": {
@@ -980,7 +1011,8 @@
       "removeRating": "移除评分",
       "removeWatchlist": "从待看列表移除",
       "removeCollection": "从收藏移除",
-      "addOther": "添加到其他账号"
+      "addOther": "添加到其他账号",
+      "showDetailsFor": "显示 {{title}} 的详情"
     },
     "selection": {
       "firstResults": "已选取前 {{count}} 个结果",
@@ -1765,6 +1797,96 @@
       "done_other": "已将 {{count}} 个标题标记为已审阅",
       "undone_one": "已重新将 {{count}} 个标题提示为缺失",
       "undone_other": "已重新将 {{count}} 个标题提示为缺失"
+    },
+    "upNext": {
+      "title": "接下来",
+      "search": "搜索剧集...",
+      "runway": "剧集视图",
+      "deck": "卡片视图",
+      "sort": {
+        "recent": "接下来顺序",
+        "finish": "即将看完",
+        "behind": "剩余最多",
+        "aired": "最近播出"
+      },
+      "planner": {
+        "eyebrow": "今晚片单",
+        "title": "你有多少时间？",
+        "budget": "可用时间",
+        "lineup": "放得下的剧集",
+        "shuffle": "随机",
+        "openFirst": "打开第一集",
+        "summary_one": "{{count}} 集 · {{used}} / {{budget}}",
+        "summary_other": "{{count}} 集 · {{used}} / {{budget}}",
+        "nothing": "接下来中没有能在 {{budget}} 内看完的内容",
+        "free": "剩余 {{time}}"
+      },
+      "budget": {
+        "m45": "45 分钟",
+        "h1": "1 小时",
+        "h2": "2 小时",
+        "h3": "3 小时",
+        "weekend": "周末"
+      },
+      "groups": {
+        "new": "上次观看后的新剧集",
+        "newHint": "在你最近一集之后播出",
+        "going": "继续追",
+        "goingHint": "过去 6 个月内看过",
+        "stalled": "已搁置",
+        "stalledHint": "6 个月或更久未观看",
+        "hold": "暂停中",
+        "holdHint": "你暂停追的剧集",
+        "all": "所有剧集",
+        "allHint": "每部剧及其下一集"
+      },
+      "badgeNew_one": "{{count}} 集新",
+      "badgeNew_other": "{{count}} 集新",
+      "seasonOf": "第 {{season}} 季 · {{watched}}/{{total}}",
+      "season": "第 {{season}} 季",
+      "leftTime_one": "剩 {{count}} 集 · {{time}}",
+      "leftTime_other": "剩 {{count}} 集 · {{time}}",
+      "left_one": "剩 {{count}} 集",
+      "left_other": "剩 {{count}} 集",
+      "markWatched": "将 {{code}} 标记为已看",
+      "openEpisode": "显示 {{title}} {{code}} 的详情",
+      "upNextCode": "接下来 · {{code}}",
+      "minutes_one": "{{count}} 分钟",
+      "minutes_other": "{{count}} 分钟",
+      "strip": "已看 {{watched}}/{{total}} 集",
+      "hold": "暂停",
+      "drop": "弃剧",
+      "backToWatching": "恢复追剧",
+      "empty": "暂无接下来的内容。你在看的剧集会和下一集一起显示在这里。",
+      "noMatches": "没有符合筛选条件的剧集。",
+      "loadFailed": "无法加载接下来。",
+      "metrics": {
+        "shows": "剧集",
+        "new": "有新剧集",
+        "episodes": "待看集数",
+        "time": "追上所需时间"
+      },
+      "updating": "正在更新",
+      "stalled": {
+        "stoppedAt": "停在 {{code}} · {{time}}",
+        "nextIs": "下一集：{{title}}",
+        "watched": "已看 {{percent}}%",
+        "watchedShort": "已看",
+        "toFinish_one": "还剩 {{count}} 集 · 约 {{time}}",
+        "toFinish_other": "还剩 {{count}} 集 · 约 {{time}}",
+        "episodesLeft_one": "还剩 {{count}} 集",
+        "episodesLeft_other": "还剩 {{count}} 集",
+        "newSeason": "你停看后第 {{season}} 季已播出",
+        "newSeasons_one": "你停看后已播出 {{count}} 季新剧",
+        "newSeasons_other": "你停看后已播出 {{count}} 季新剧",
+        "newEpisodes": "你停看后 {{code}} 已播出",
+        "ended": "已完结",
+        "returning": "将回归"
+      },
+      "series": {
+        "episodesOf_one": "已看 {{watched}}/{{total}} 集",
+        "episodesOf_other": "已看 {{watched}}/{{total}} 集"
+      }
     }
   },
   "auth": {

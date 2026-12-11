@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from api import trackerAPI
 from cw_platform.tracker_store import TrackerStore
-from services.episode_overview import show_overview
+from services.episode_overview import _series_progress, show_overview
 from providers.metadata import _meta_TMDB as tmdb
 
 
@@ -238,6 +238,47 @@ def test_episode_dates_cover_the_whole_window_and_new_seasons():
     future = show_overview(show, {(1, 1), (1, 2), (1, 3)}, meta, DAY)
     assert not future["continue"]
     assert not any(row["season"] == 1 and row["episode"] == 3 for row in future["airing"])
+
+
+class Announced(Metadata):
+    def __init__(self, last=(2, 4)):
+        super().__init__()
+        self.last = last
+
+    def lookup(self, kind, tmdb, *, season=None, **kwargs):
+        self.calls.append((tmdb, season, kwargs))
+        if season is None:
+            return SimpleNamespace(data={"name": "Show", "status": "Returning Series", "seasons": [
+                {"season_number": 1, "episode_count": 4, "air_date": "2025-01-01"},
+                {"season_number": 2, "episode_count": 8, "air_date": "2026-10-01"},
+                {"season_number": 3, "episode_count": 6, "air_date": "2027-05-01"},
+            ], "last_episode_to_air": {"season_number": self.last[0], "episode_number": self.last[1], "air_date": "2026-11-05"},
+                "next_episode_to_air": {"season_number": 2, "episode_number": self.last[1] + 1, "air_date": "2026-11-20"}})
+        count = {1: 4, 2: 8, 3: 6}[season]
+        return SimpleNamespace(data={"episodes": [{"episode_number": number, "name": f"Episode {number}", "runtime": 30,
+            "air_date": "2025-01-01" if season == 1 else (DAY - timedelta(days=10 - number)).isoformat() if season == 2 and number <= self.last[1] else "2027-05-01"} for number in range(1, count + 1)]})
+
+
+def test_series_progress_counts_only_aired_episodes_and_hides_announced_seasons():
+    watched = {(1, n) for n in range(1, 5)} | {(2, 1), (2, 2)}
+    series = show_overview({"key": "tmdb:1", "title": "Show"}, watched, Announced(), DAY)["continue"][0]["series"]
+    assert (series["total"], series["aired"], series["watched"], series["left"], series["minutes_left"]) == (18, 8, 6, 2, 60)
+    assert [(row["season"], row["aired"], row["marks"]) for row in series["seasons"]] == [(1, 4, "wwww"), (2, 4, "wwaauuuu"), (3, 0, "uuuuuu")]
+    assert (series["status"], series["new_seasons"]) == ("returning", [])
+    stopped = show_overview({"key": "tmdb:1", "title": "Show", "last_watched": "2026-09-15T20:00:00Z"}, watched, Announced(), DAY)["continue"][0]["series"]
+    assert stopped["new_seasons"] == [2]
+    caught_up = show_overview({"key": "tmdb:1", "title": "Show"}, watched | {(2, 3), (2, 4)}, Announced(), DAY)
+    assert not caught_up["continue"]
+
+
+def test_series_progress_trusts_watched_episodes_over_a_stale_last_aired():
+    stale = {"last_episode_to_air": {"season_number": 2, "episode_number": 2, "air_date": "2026-11-01"}}
+    watched = {(1, n) for n in range(1, 5)} | {(2, n) for n in range(1, 6)}
+    caught_up = _series_progress(stale, {1: 4, 2: 8}, watched, DAY, [], [])
+    with_next = _series_progress(stale, {1: 4, 2: 8}, watched, DAY, [30], [(2, 6)])
+    assert (caught_up["aired"], caught_up["watched"], caught_up["left"]) == (9, 9, 0)
+    assert (with_next["aired"], with_next["left"], with_next["minutes_left"]) == (10, 1, 30)
+    assert _series_progress({}, {1: 4, 2: 8}, watched, DAY, [], [])["aired"] == 12
 
 
 @pytest.mark.parametrize("path", ["/overview"])

@@ -25,7 +25,7 @@ async function open(t, theme, viewport = {width: 1100, height: 260}) {
   await page.route("https://bar.test/**", async route => {
     const url = new URL(route.request().url());
     if (url.pathname.startsWith("/assets/")) {
-      const contentType = url.pathname.endsWith(".css") ? "text/css" : "text/javascript";
+      const contentType = `${url.pathname.endsWith(".css") ? "text/css" : "text/javascript"}; charset=utf-8`;
       return route.fulfill({contentType, body: await readFile(new URL(".." + url.pathname, import.meta.url), "utf8")});
     }
     const links = [...SHARED, THEMES[theme].sheet].map(name => `<link rel="stylesheet" href="/assets/${name}">`).join("");
@@ -61,22 +61,52 @@ for (const theme of Object.keys(THEMES)) {
   });
 }
 
+for (const theme of Object.keys(THEMES)) {
+  test(`${theme}: the pair label never covers the status text`, async t => {
+    const page = await open(t, theme);
+    for (const summary of [{running: true, timeline: {start: true}}, {running: true, timeline: {start: true, pre: true}}]) {
+      const box = await page.evaluate(value => {
+        window.bar._pctMemo = 0;
+        window.bar._phaseMemo = 0;
+        window.bar.fromSummary(value);
+        const range = document.createRange();
+        range.selectNodeContents(document.querySelector(".sb-phase-text"));
+        const fly = document.querySelector(".sb-fly");
+        return {fly: fly.getBoundingClientRect().left, hidden: fly.classList.contains("hide"), text: range.getBoundingClientRect().right};
+      }, summary);
+      assert.ok(box.hidden || box.fly >= box.text, `label covers the status text: ${box.fly} < ${box.text}`);
+    }
+  });
+}
+
 test("the page does not scroll sideways on a phone", async t => {
   const page = await open(t, "flat-dark", {width: 390, height: 420});
   await layoutAt(page, 0.8);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
-  assert.match(await page.locator(".sb-mobile-detail").textContent(), /Adding to SCROB history/);
+  assert.match(await page.locator(".sb-mobile-detail").textContent(), /^Adding · /);
   assert.match(await page.locator(".sb-mobile-percent").textContent(), /91%/);
-  assert.match(await page.locator(".sb-mobile-pair").textContent(), /STREMIO -> SCROB/);
+  assert.match(await page.locator(".sb-mobile-pair").getAttribute("aria-label"), /STREMIO -> SCROB/);
 });
 
 test("opening a scheduled run mid-sync shows the current pair without log events", async t => {
   const page = await open(t, "flat-light", {width: 320, height: 640});
   await page.evaluate(() => window.bar.fromSummary({running: true, current_pair: {src: "TRAKT", dst: "TRAKT", src_instance: "Home", dst_instance: "Family", mode: "two-way", feature: "history"}}));
-  assert.equal(await page.locator(".sb-mobile-pair").textContent(), "TRAKT (Home) <-> TRAKT (Family) - history");
+  assert.equal(await page.locator(".sb-mobile-pair").getAttribute("aria-label"), "TRAKT · Home <-> TRAKT · Family - history");
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await page.evaluate(() => window.bar.fromSummary({running: true, current_pair: {src: "PLEX", dst: "SIMKL", feature: "ratings"}}));
-  assert.equal(await page.locator(".sb-mobile-pair").textContent(), "PLEX -> SIMKL - ratings");
+  assert.equal(await page.locator(".sb-mobile-pair").getAttribute("aria-label"), "PLEX -> SIMKL - ratings");
   await page.evaluate(() => window.bar.success());
   assert.equal(await page.locator(".sb-mobile-pair").textContent(), "");
+});
+
+test("the pair label starts with the number from the pairs list", async t => {
+  const page = await open(t, "flat-dark");
+  await page.evaluate(() => {
+    window.CW = {...(window.CW || {}), pairNumber: id => (id === "pair-b" ? 2 : 0)};
+    window.bar.fromSummary({running: true, current_pair: {pair_id: "pair-b", src: "PLEX", dst: "SIMKL", feature: "ratings"}});
+  });
+  assert.equal(await page.locator(".sb-fly .sb-pair-num").textContent(), "2");
+  assert.equal(await page.locator(".sb-fly").getAttribute("aria-label"), "Pair 2: PLEX -> SIMKL - ratings");
+  await page.evaluate(() => window.bar.fromSummary({running: true, current_pair: {pair_id: "unknown", src: "PLEX", dst: "TRAKT", feature: "history"}}));
+  assert.equal(await page.locator(".sb-fly .sb-pair-num").count(), 0);
 });

@@ -144,7 +144,7 @@ for(const width of [390,1440]) test(`Hub list cache restores pages and keeps unc
   const {page,state}=await fixture(t,'flat-dark',width,{history:true,library:true,playback:true});
   for(const tab of ['history','watchlist','ratings','collection','playback']) {
     await page.locator(`[data-profile-tab="${tab}"]`).click();
-    const card=page.locator(`#profile-panel-${tab} .cw-hist-card, #profile-panel-${tab} .cw-collection-card, #profile-panel-${tab} .cw-play-card`).first();
+    const card=page.locator(`#profile-panel-${tab} .cw-hist-card, #profile-panel-${tab} .cw-collection-card, #profile-panel-${tab} :is(.cw-play-card,.cw-tape)`).first();
     await card.waitFor();
     await page.waitForFunction(()=>JSON.parse(sessionStorage.getItem('cw.hub.lists.v1')||'[]').length>0);
     await page.evaluate(()=>{
@@ -352,7 +352,7 @@ test('Hub mobile tools keep filters accessible without crowding the media lists'
     await page.locator(`[data-profile-tab="${key}"]`).click();
     const panel=page.locator(`#profile-panel-${key}`);
     const sheet=panel.locator('.cw-hub-mobile-sheet');
-    await panel.locator('.cw-hist-card,.cw-play-card,.cw-collection-card').first().waitFor();
+    await panel.locator('.cw-hist-card,:is(.cw-play-card,.cw-tape),.cw-collection-card').first().waitFor();
     assert.equal(await panel.locator('.cw-hub-records-head').isVisible(),false);
     assert.equal(await panel.locator('.cw-hub-records-controls').isVisible(),false);
     assert.match(await panel.locator('.cw-hub-mobile-summary').innerText(),/3/);
@@ -528,7 +528,7 @@ for(const width of [390,980,1440]) test(`Hub Progress keeps provider actions, fi
   if(width<=760) await page.locator('[data-profile-tab="playback"]').click();
   else await page.locator('[data-profile-tab="playback"]').click();
   const panel=page.locator('#profile-panel-playback');
-  await panel.locator('.cw-play-card').first().waitFor();
+  await panel.locator(':is(.cw-play-card,.cw-tape)').first().waitFor();
   assert.equal(await panel.locator('.cw-collection-tile').count(),0);
   assert.equal(await panel.locator('.cw-hub-records-stat').count(),4);
   assert.equal(await page.locator('#profile-playback-timeline').isVisible(),false);
@@ -1422,7 +1422,7 @@ test('Hub Progress keeps cached providers available and reserves warnings for fa
   phase='offline';
   await page.waitForFunction(()=>document.querySelector('#profile-playback-sync').dataset.state==='failed');
   assert.equal(await page.locator('#profile-hub-refresh').evaluate(node=>node.classList.contains('is-spinning')),false);
-  assert.equal(await page.locator('#profile-playback-list .cw-play-card').count(),items.length);
+  assert.equal(await page.locator('#profile-playback-list :is(.cw-play-card,.cw-tape)').count(),items.length);
   phase='failed';
   await page.locator('#profile-hub-refresh').click();
   await page.locator('#profile-playback-errors').getByText(/Timed out/).waitFor();
@@ -1497,10 +1497,10 @@ test('Hub summary checks visible Progress every five minutes and supports immedi
     await route.fulfill({json:{items,total:items.length,summary:{total:items.length,stale:1},providers:[],loading:[],errors:[],checked_at:await page.evaluate(()=>Date.now()/1000)}});
   });
   await page.locator('[data-profile-tab="playback"]').click();
-  await page.locator('#profile-panel-playback.active .cw-play-card').first().waitFor();
+  await page.locator('#profile-panel-playback.active :is(.cw-play-card,.cw-tape)').first().waitFor();
   await page.locator('#profile-hub-freshness').getByText('Last checked just now',{exact:true}).waitFor();
   assert.equal(queries.length,1);
-  await page.evaluate(()=>window.retainedProgressCard=document.querySelector('#profile-playback-list .cw-play-card'));
+  await page.evaluate(()=>window.retainedProgressCard=document.querySelector('#profile-playback-list :is(.cw-play-card,.cw-tape)'));
   await page.clock.fastForward(60000);
   assert.equal(queries.length,1);
   await page.clock.fastForward(239000);
@@ -1514,7 +1514,7 @@ test('Hub summary checks visible Progress every five minutes and supports immedi
   await page.waitForFunction(()=>!document.querySelector('#profile-hub-refresh').disabled);
   assert.equal(queries.length,3);
   assert.equal(queries[2].force_refresh,'true');
-  assert.equal(await page.evaluate(()=>window.retainedProgressCard===document.querySelector('#profile-playback-list .cw-play-card')),true);
+  assert.equal(await page.evaluate(()=>window.retainedProgressCard===document.querySelector('#profile-playback-list :is(.cw-play-card,.cw-tape)')),true);
   await page.evaluate(()=>{Object.defineProperty(document,'hidden',{value:true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));});
   await page.clock.fastForward(330000);
   assert.equal(queries.length,3);
@@ -1537,7 +1537,7 @@ for(const theme of ['original','flat-dark','flat-light']) test(`${theme}: Mobile
     assert.equal(await page.locator('#profile-hub-summary').isVisible(),false,tab);
   }
   await page.locator('[data-profile-tab="playback"]').click();
-  await page.locator('#profile-panel-playback.active .cw-play-card').first().waitFor();
+  await page.locator('#profile-panel-playback.active :is(.cw-play-card,.cw-tape)').first().waitFor();
   assert.equal(await page.locator('#profile-hero').isVisible(),true);
   const before=state.queries.filter(query=>query.path==='/api/playback_progress/items').length;
   await pullHub(page,{dy:35});
@@ -1561,7 +1561,7 @@ for(const theme of ['original','flat-dark','flat-light']) test(`${theme}: Mobile
 for (const tab of ['playback', 'watchlist']) test(`Hub refreshes ${tab} on local changes without forcing provider reads`, async t => {
   const {page,state}=await fixture(t,'flat-dark',1440,{hero:true,library:true});
   await page.locator('[data-profile-tab="'+tab+'"]').click();
-  await page.locator('#profile-panel-'+tab+' .cw-play-card, #profile-panel-'+tab+' .cw-hist-card').first().waitFor();
+  await page.locator('#profile-panel-'+tab+' :is(.cw-play-card,.cw-tape), #profile-panel-'+tab+' .cw-hist-card').first().waitFor();
   const path=tab==='playback'?'/api/playback_progress/items':'/api/profile/watchlist';
   const reads=()=>state.queries.filter(query=>query.path===path);
   const before=reads().length;
@@ -1600,7 +1600,7 @@ for (const tab of ['playback', 'watchlist']) test(`Hub refreshes ${tab} on local
 test('Hub rechecks inactive Progress after a known change without fetching it in the background', async t => {
   const {page,state}=await fixture(t,'flat-dark',1440,{hero:true,library:true});
   await page.locator('[data-profile-tab="playback"]').click();
-  await page.locator('#profile-panel-playback .cw-play-card').first().waitFor();
+  await page.locator('#profile-panel-playback :is(.cw-play-card,.cw-tape)').first().waitFor();
   await page.locator('[data-profile-tab="watchlist"]').click();
   await page.locator('#profile-panel-watchlist .cw-hist-card').first().waitFor();
   const reads=()=>state.queries.filter(query=>query.path==='/api/playback_progress/items');

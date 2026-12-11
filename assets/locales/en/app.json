@@ -425,14 +425,14 @@
     },
     "syncbar": {
       "write": {
-        "add": "Adding to {{target}}",
-        "update": "Updating {{target}}",
-        "remove": "Removing from {{target}}",
-        "generic": "Writing to {{target}}"
+        "add": "Adding",
+        "update": "Updating",
+        "remove": "Removing",
+        "generic": "Writing"
       },
-      "underMinute": "under a minute left",
-      "minutesLeft_one": "about {{count}} min left",
-      "minutesLeft_other": "about {{count}} min left",
+      "underMinute": "<1 min left",
+      "minutesLeft_one": "~{{count}} min left",
+      "minutesLeft_other": "~{{count}} min left",
       "progressOf": "{{done}} of {{total}}",
       "eyebrow": "YOUR SYNC",
       "stepDiscover": "Discover",
@@ -447,20 +447,24 @@
         "starting": "Starting",
         "idle": "Idle"
       },
-      "failedCode": "Sync failed (code {{code}})",
-      "completed": "Completed successfully",
-      "wrappingUp": "Wrapping up final tasks",
+      "failedCode": "Failed (code {{code}})",
+      "completed": "Done",
+      "wrappingUp": "Finishing up",
       "reading": "Reading {{target}}",
-      "applying": "Applying changes across enabled features",
-      "scanning": "Scanning current state before applying changes",
+      "applying": "Applying changes",
+      "scanning": "Checking what changed",
       "ready": "Ready to sync",
       "upToDate": "All up to date",
-      "nextStartsHere": "Your next sync starts here.",
-      "preparing": "Preparing your connected services.",
+      "nextStartsHere": "Nothing running",
+      "pairLabel": "Pair {{n}}: {{pair}}",
+      "preparing": "Preparing…",
       "unresolved_one": "{{count}} unresolved",
       "unresolved_other": "{{count}} unresolved",
       "unresolvedTip_one": "{{count}} item could not be written to the destination. See the sync log for details.",
-      "unresolvedTip_other": "{{count}} items could not be written to the destination. See the sync log for details."
+      "unresolvedTip_other": "{{count}} items could not be written to the destination. See the sync log for details.",
+      "waitingStart": "Waiting to start",
+      "queued": "In queue",
+      "failed": "Failed"
     },
     "banner": {
       "scheduler": "Scheduler",
@@ -675,13 +679,40 @@
       "requestFailedDot": "Request failed.",
       "loadFailed": "Playback could not be loaded.",
       "actionFailed": "Action failed",
+      "result": {
+        "updated": "Progress updated",
+        "marked": "Marked as watched",
+        "removed": "Resume point removed",
+        "providers_one": "{{count}} provider",
+        "providers_other": "{{count}} providers",
+        "partial": "Done on {{done}} of {{total}} providers"
+      },
       "actionUnknown": "Could not complete the action. Refresh to check its result.",
       "noProviders": "No connected playback providers were found.",
       "loadingProfiles": "Loading provider profiles...",
       "settingsLoadFailed": "Playback settings could not be loaded.",
       "timeoutRange": "Use a timeout between 3 and 60 seconds.",
       "settingsSaveFailed": "Settings could not be saved.",
-      "settingsSaved": "Playback settings saved"
+      "settingsSaved": "Playback settings saved",
+      "shelfView": "Shelf view",
+      "groups": {
+        "live": "Playing now",
+        "liveHint": "Live on a player right now",
+        "almost": "Almost done",
+        "almostHint": "10 minutes or less to go",
+        "progress": "In progress",
+        "progressHint": "Paused in the last 30 days",
+        "forgotten": "Forgotten",
+        "forgottenHint": "Paused more than 30 days ago"
+      },
+      "markAll": "Mark all watched",
+      "clearAll": "Clear all resume points",
+      "positionsDiffer": "Positions differ by {{gap}}",
+      "alignLatest": "Use latest everywhere",
+      "alignConfirm_one": "Set {{count}} other resume point to {{position}} from {{name}}?",
+      "alignConfirm_other": "Set {{count}} other resume points to {{position}} from {{name}}?",
+      "resumeAt": "{{name}} · {{position}}",
+      "seekHint": "Click or drag to change progress"
     },
     "settings": {
       "display": {
@@ -980,7 +1011,8 @@
       "removeRating": "Remove rating",
       "removeWatchlist": "Remove from watchlist",
       "removeCollection": "Remove from collection",
-      "addOther": "Add to other accounts"
+      "addOther": "Add to other accounts",
+      "showDetailsFor": "Show details for {{title}}"
     },
     "selection": {
       "firstResults": "Selected the first {{count}} results",
@@ -1765,6 +1797,96 @@
       "done_other": "{{count}} titles marked reviewed",
       "undone_one": "{{count}} title flagged as missing again",
       "undone_other": "{{count}} titles flagged as missing again"
+    },
+    "upNext": {
+      "title": "Up Next",
+      "search": "Search shows...",
+      "runway": "Series view",
+      "deck": "Card view",
+      "sort": {
+        "recent": "Up Next order",
+        "finish": "Closest to finish",
+        "behind": "Most to watch",
+        "aired": "Recently aired"
+      },
+      "planner": {
+        "eyebrow": "Tonight's lineup",
+        "title": "How much time do you have?",
+        "budget": "Time budget",
+        "lineup": "Episodes that fit",
+        "shuffle": "Shuffle",
+        "openFirst": "Open first episode",
+        "summary_one": "{{count}} episode · {{used}} of {{budget}}",
+        "summary_other": "{{count}} episodes · {{used}} of {{budget}}",
+        "nothing": "Nothing in Up Next fits in {{budget}}",
+        "free": "{{time}} free"
+      },
+      "budget": {
+        "m45": "45 min",
+        "h1": "1 hour",
+        "h2": "2 hours",
+        "h3": "3 hours",
+        "weekend": "Weekend"
+      },
+      "groups": {
+        "new": "New since you last watched",
+        "newHint": "Aired after your last episode",
+        "going": "Keep going",
+        "goingHint": "Watched in the last 6 months",
+        "stalled": "Stalled",
+        "stalledHint": "Nothing watched for 6 months or more",
+        "hold": "On hold",
+        "holdHint": "Shows you put on hold",
+        "all": "All shows",
+        "allHint": "Every show with its next episode"
+      },
+      "badgeNew_one": "{{count}} new",
+      "badgeNew_other": "{{count}} new",
+      "seasonOf": "Season {{season}} · {{watched}} of {{total}}",
+      "season": "Season {{season}}",
+      "leftTime_one": "{{count}} left · {{time}}",
+      "leftTime_other": "{{count}} left · {{time}}",
+      "left_one": "{{count}} left",
+      "left_other": "{{count}} left",
+      "markWatched": "Mark {{code}} watched",
+      "openEpisode": "Show details for {{title}} {{code}}",
+      "upNextCode": "Up next · {{code}}",
+      "minutes_one": "{{count}} min",
+      "minutes_other": "{{count}} min",
+      "strip": "{{watched}} of {{total}} episodes watched",
+      "hold": "Put on hold",
+      "drop": "Drop",
+      "backToWatching": "Back to watching",
+      "empty": "Nothing up next yet. Shows you watch appear here with their next episode.",
+      "noMatches": "No shows match these filters.",
+      "loadFailed": "Up Next could not be loaded.",
+      "metrics": {
+        "shows": "Shows",
+        "new": "With new episodes",
+        "episodes": "Episodes to go",
+        "time": "Time to catch up"
+      },
+      "updating": "Updating",
+      "stalled": {
+        "stoppedAt": "Stopped at {{code}} · {{time}}",
+        "nextIs": "Next: {{title}}",
+        "watched": "{{percent}}% watched",
+        "watchedShort": "watched",
+        "toFinish_one": "{{count}} episode left · about {{time}}",
+        "toFinish_other": "{{count}} episodes left · about {{time}}",
+        "episodesLeft_one": "{{count}} episode left",
+        "episodesLeft_other": "{{count}} episodes left",
+        "newSeason": "Season {{season}} aired after you stopped",
+        "newSeasons_one": "{{count}} new season aired after you stopped",
+        "newSeasons_other": "{{count}} new seasons aired after you stopped",
+        "newEpisodes": "{{code}} aired after you stopped",
+        "ended": "Ended",
+        "returning": "Returning"
+      },
+      "series": {
+        "episodesOf_one": "{{watched}} of {{total}} episode",
+        "episodesOf_other": "{{watched}} of {{total}} episodes"
+      }
     }
   },
   "auth": {

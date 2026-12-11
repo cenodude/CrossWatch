@@ -12,6 +12,57 @@
   const REPLAY_BURST_MS = 500;
   const ETA_MIN_SECONDS = 10;
   const FLY_BADGE_GAP = 12;
+  const FEAT_ICONS = { watchlist: "movie", ratings: "star", history: "play_arrow", progress: "timelapse", playlists: "queue_music", collection: "inventory_2" };
+  const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+  const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ESCAPES[char]);
+  const instanceLabel = (provider, instance) => {
+    const id = String(instance || "default").trim() || "default";
+    const shared = window.CW?.syncInstanceLabel;
+    if (shared) return shared(provider, id) || "";
+    return id.toLowerCase() === "default" ? "" : window.CW?.ProviderMeta?.instanceLabel?.(provider, id) || id;
+  };
+  const endpointHTML = (provider, instance) => {
+    const brand = window.CW?.ProviderMeta?.brandInfo?.(provider) || {};
+    const name = brand.label || provider;
+    const inst = instanceLabel(provider, instance);
+    const mark = brand.icon ? `<img src="${esc(brand.icon)}" width="16" height="16" alt="">` : `<b>${esc(name)}</b>`;
+    const tone = brand.tone?.solid ? ` style="--sync-brand:${esc(brand.tone.solid)}"` : "";
+    return `<span class="sb-pair-end"${tone}>${mark}${inst ? `<span>${esc(inst)}</span>` : ""}</span>`;
+  };
+  const pairHTML = (pair, number) => {
+    if (!pair) return "";
+    const ends = [pair.src && endpointHTML(pair.src, pair.srcInstance), pair.dst && endpointHTML(pair.dst, pair.dstInstance)].filter(Boolean);
+    const route = ends.length ? `<span class="sb-pair-route">${ends.join(`<span class="cw-route-arrow${pair.two ? " is-two" : ""}" aria-hidden="true"></span>`)}</span>` : "";
+    const label = pair.feat ? window.CW?.FeatureMeta?.label?.(pair.feat) || pair.feat : "";
+    const feat = pair.feat ? `<span class="sb-pair-feat" data-feat="${esc(pair.feat)}"><span class="material-symbols-rounded" aria-hidden="true">${FEAT_ICONS[pair.feat] || "sync"}</span>${esc(label)}</span>` : "";
+    return `${number ? `<span class="sb-pair-num" aria-hidden="true">${number}</span>` : ""}${route}${feat}`;
+  };
+  const textBox = (node) => {
+    if (!node?.textContent) return null;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const text = range.getBoundingClientRect();
+    const box = node.getBoundingClientRect();
+    return { left: text.left, right: Math.min(text.right, box.right), top: box.top, bottom: box.bottom };
+  };
+  const flyCenter = (want, half, width, blocked) => {
+    const fits = (center) => center >= half && center <= width - half && blocked.every(([from, to]) => center + half <= from || center - half >= to);
+    const options = [Math.max(half, Math.min(width - half, want)), ...blocked.flatMap(([from, to]) => [from - half, to + half])].filter(fits);
+    return options.length ? options.reduce((best, center) => (Math.abs(center - want) < Math.abs(best - want) ? center : best)) : null;
+  };
+  const paintPair = (node, pair, text) => {
+    const number = text && pair?.pairId ? window.CW?.pairNumber?.(pair.pairId) || 0 : 0;
+    const signature = `${number}|${text}`;
+    if (node.dataset.pair === signature) return;
+    node.dataset.pair = signature;
+    node.innerHTML = text ? pairHTML(pair, number) : "";
+    if (text) node.setAttribute("aria-label", number ? T("dashboard.syncbar.pairLabel", { n: number, pair: text }) : text);
+    else node.removeAttribute("aria-label");
+    node.classList.remove("is-swap");
+    if (!text) return;
+    void node.offsetWidth;
+    node.classList.add("is-swap");
+  };
   const WRITE_VERBS = { add: "dashboard.syncbar.write.add", update: "dashboard.syncbar.write.update", remove: "dashboard.syncbar.write.remove" };
   const writeOp = (d) => (String(d.event || "").match(/^apply:(add|update|remove):/) || [])[1] || "";
   const writeState = (d, prev) => {
@@ -36,11 +87,11 @@
     return remaining < 60 ? T("dashboard.syncbar.underMinute") : T("dashboard.syncbar.minutesLeft", { count: Math.round(remaining / 60) });
   };
   const readLabel = (d) => [
-    [d.provider || d.dst, d.feature].filter(Boolean).join(" "),
+    window.CW?.ProviderMeta?.label?.(d.provider || d.dst) || d.provider || d.dst || "",
     +d.total > 0 ? T("dashboard.syncbar.progressOf", { done: +d.done || 0, total: +d.total }) : ""
   ].filter(Boolean).join(" · ");
   const writeLabel = (w) => [
-    T(WRITE_VERBS[w.op] || "dashboard.syncbar.write.generic", { target: [w.dst, w.feature].filter(Boolean).join(" ") }).trim(),
+    T(WRITE_VERBS[w.op] || "dashboard.syncbar.write.generic"),
     w.total ? T("dashboard.syncbar.progressOf", { done: w.done, total: w.total }) : "",
     timeLeft(w)
   ].filter(Boolean).join(" · ");
@@ -214,7 +265,7 @@
     }
 
     _pairData(d) {
-      if (!d) return { src: "", dst: "", feat: "", text: "" };
+      if (!d) return { src: "", dst: "", feat: "", text: "", srcInstance: "", dstInstance: "", two: false, pairId: "" };
       const src = (d.src || d.a || d.provider_src || d.source || d.src_name || "").toString().trim().toUpperCase();
       const dst = (d.dst || d.b || d.provider_dst || d.target || d.dst_name || "").toString().trim().toUpperCase();
       const feat = (d.feature || d.lane || d.kind || "").toString().trim().toLowerCase();
@@ -222,7 +273,7 @@
       const endpoint = (provider, instance) => provider + (instance && instance !== "default" ? ` · ${window.CW?.ProviderMeta?.instanceLabel?.(provider, instance) || instance}` : "");
       if (src || dst) parts.push([endpoint(src, d.src_instance), endpoint(dst, d.dst_instance)].filter(Boolean).join(d.mode === "two-way" || d.a ? " <-> " : " -> "));
       if (feat) parts.push(feat);
-      return { src, dst, feat, text: parts.join(" - ") };
+      return { src, dst, feat, text: parts.join(" - "), srcInstance: d.src_instance || "", dstInstance: d.dst_instance || "", two: d.mode === "two-way" || !!d.a, pairId: String(d.pair_id || "") };
     }
 
     _pairString(d) {
@@ -233,6 +284,7 @@
       if (!this._streamArmed) return;
       const pair = this._pairData(d);
       if (pair.text && (pair.src || !this._pairMeta?.src)) {
+        if (!pair.pairId && this._pairMeta?.pairId && pair.src === this._pairMeta.src && pair.dst === this._pairMeta.dst) pair.pairId = this._pairMeta.pairId;
         this._pairMeta = pair;
         this._pairText = pair.text;
       }
@@ -480,6 +532,7 @@
       fill.className = "sb-fill";
       const fly = document.createElement("div");
       fly.className = "sb-fly hide";
+      fly.setAttribute("role", "img");
       const steps = document.createElement("div");
       steps.className = "sb-steps";
       [[T("dashboard.progress.phase.start"), "start"], [T("dashboard.progress.phase.discovering"), "discovering"], [T("dashboard.progress.phase.syncing"), "syncing"], [T("dashboard.progress.phase.done"), "done"]].forEach(([txt, key]) => {
@@ -493,7 +546,7 @@
       mobile.className = "sb-mobile";
       mobile.innerHTML = '<div class="sb-mobile-hero"><div class="sb-mobile-ring" aria-hidden="true"><div class="sb-mobile-ring-core"><span class="sb-mobile-symbol material-symbols-rounded">sync</span><strong class="sb-mobile-percent"></strong></div></div><div class="sb-mobile-copy"><span class="sb-mobile-eyebrow">' + TH("dashboard.syncbar.eyebrow") + '</span><strong class="sb-mobile-title"></strong><p class="sb-mobile-detail"></p></div></div><div class="sb-mobile-timeline"><span data-step="start">' + TH("dashboard.progress.phase.start") + '</span><span data-step="discovering">' + TH("dashboard.syncbar.stepDiscover") + '</span><span data-step="syncing">' + TH("dashboard.syncbar.stepSync") + '</span><span data-step="done">' + TH("dashboard.progress.phase.done") + '</span></div>';
       host.append(mobile, head, rail, steps);
-      dom = { head, badge, phaseText, note, guardNote, rail, fill, fly, steps, mobile };
+      dom = { head, label, badge, phaseText, note, guardNote, rail, fill, fly, steps, mobile };
       this._dom = dom;
       return dom;
     }
@@ -503,8 +556,8 @@
       if (!host) return;
       const dom = this._ensureDom();
       if (!dom) return;
-      const { badge, phaseText: phaseTextEl, note: noteEl, guardNote, rail, fill, fly, steps } = dom;
-      fly.textContent = this._pairText || "";
+      const { label, badge, phaseText: phaseTextEl, note: noteEl, guardNote, rail, fill, fly, steps } = dom;
+      paintPair(fly, this._pairMeta, this._pairText || "");
 
       const allowDone = !!this._successExit0Seen;
       const logicalDone = (PhaseAgg.snap.finished && (PhaseAgg.apply.finished || PhaseAgg.apply.total === 0));
@@ -536,15 +589,15 @@
       const settled = hardDone || this._hadError;
       const doneAge = settled && this._finishedAt ? (window.relTimeFromEpoch?.(this._finishedAt) || "") : "";
       const phaseLabel = (this._hadError
-        ? (this._exitCode != null ? T("dashboard.syncbar.failedCode", { code: String(this._exitCode) }) : T("dashboard.insights.syncFailed"))
+        ? (this._exitCode != null ? T("dashboard.syncbar.failedCode", { code: String(this._exitCode) }) : T("dashboard.syncbar.failed"))
         : hardDone ? T("dashboard.syncbar.completed")
-        : this._waiting ? T("dashboard.sync.waitingPairs")
+        : this._waiting ? T("dashboard.syncbar.queued")
         : this._pendingDone ? T("dashboard.syncbar.wrappingUp")
         : this._writing ? writeLabel(this._writing)
         : this._reading ? T("dashboard.syncbar.reading", { target: this._reading })
         : this.timeline.post ? T("dashboard.syncbar.applying")
         : this.timeline.pre ? T("dashboard.syncbar.scanning")
-        : T("dashboard.progress.waiting")) + (doneAge ? ` · ${doneAge}` : "");
+        : T("dashboard.syncbar.waitingStart")) + (doneAge ? ` · ${doneAge}` : "");
       this._trackAge(!!doneAge);
 
       badge.textContent = statusText;
@@ -561,9 +614,10 @@
       if (!mobilePair) {
         mobilePair = document.createElement("p");
         mobilePair.className = "sb-mobile-pair";
+        mobilePair.setAttribute("role", "img");
         mobile.querySelector(".sb-mobile-detail").before(mobilePair);
       }
-      mobilePair.textContent = isRunning && !hardDone && !this._hadError ? this._pairText : "";
+      paintPair(mobilePair, this._pairMeta, isRunning && !hardDone && !this._hadError ? this._pairText || "" : "");
       mobile.querySelector(".sb-mobile-percent").textContent = isRunning && !this._hadError && !hardDone ? `${this._pctMemo}%` : "";
       mobile.querySelector(".sb-mobile-symbol").textContent = this._hadError ? "priority_high" : hardDone ? "check" : "sync";
 
@@ -607,11 +661,15 @@
         step.classList.toggle("current", key === currentStep);
       }
 
-      const railW = rail.clientWidth || host.clientWidth || 1;
-      const flyHalf = (fly.offsetWidth || 0) / 2;
-      const flyMax = railW - (badge.offsetWidth || 0) - FLY_BADGE_GAP - flyHalf;
-      fly.style.left = Math.max(flyHalf, Math.min(flyMax, railW * this._pctMemo / 100)) + "px";
-      fly.classList.toggle("hide", !(isRunning && this._pairText));
+      const railBox = rail.getBoundingClientRect();
+      const flyBox = fly.getBoundingClientRect();
+      const railW = railBox.width || rail.clientWidth || 1;
+      const blocked = [textBox(label), textBox(phaseTextEl), ...[guardNote, noteEl, badge].map((node) => (node && !node.classList.contains("hide") ? node.getBoundingClientRect() : null))]
+        .filter((box) => box && box.right > box.left && box.bottom > flyBox.top && box.top < flyBox.bottom)
+        .map((box) => [box.left - railBox.left - FLY_BADGE_GAP, box.right - railBox.left + FLY_BADGE_GAP]);
+      const center = flyCenter(railW * this._pctMemo / 100, flyBox.width / 2, railW, blocked);
+      if (center != null) fly.style.left = center + "px";
+      fly.classList.toggle("hide", !(isRunning && this._pairText) || center == null);
     }
   }
 
