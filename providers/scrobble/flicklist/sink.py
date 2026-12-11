@@ -12,7 +12,9 @@ from cw_platform.event_archive import record_watch
 from cw_platform.local_db.ttl_dedupe import once_per_ttl
 from cw_platform.provider_instances import normalize_instance_id, resolve_provider_block
 from providers.scrobble._auto_remove_watchlist import remove_across_providers_by_ids as _rm_across
+from providers.scrobble._play_window import note_play, play_tokens, recent_play
 from providers.scrobble._watched_gate import resolve_stop_action, scrobble_watch_policy
+from providers.scrobble.routes import REWATCH_WINDOW_HOURS
 from providers.sync.flicklist._common import URL_SCROBBLE, error_of, flicklist_request
 from services.activity import record_scrobble_event
 
@@ -242,6 +244,11 @@ class FlickListSink(ScrobbleSink):
         watched = action == "stop" and resolve_stop_action(progress_pct, watched_at) == "stop"
         if action == "stop":
             action = resolve_stop_action(progress_pct, watched_at, scrobble_watch_policy("flicklist")["provider_min"])
+        if watched and recent_play("flicklist", self.instance_id, play_tokens(event)):
+            src, src_inst = _route_source(cfg)
+            self._archive(event, "stop", src, src_inst, progress_pct, status="skipped", reason="rewatch_window")
+            _log(f"FLICKLIST: play skipped, another one within {REWATCH_WINDOW_HOURS}h media={media_type}", "INFO")
+            return {"ok": True, "log_status": "skipped", "reason": "rewatch_window", "rewatch_window_hours": REWATCH_WINDOW_HOURS}
         self._post(cfg, event, action, payload, progress_pct, watched=watched, media_type=media_type)
 
     def _post(self, cfg: Mapping[str, Any], event: Any, action: str, payload: Mapping[str, Any], progress_pct: float, *, watched: bool, media_type: str) -> None:
@@ -269,6 +276,7 @@ class FlickListSink(ScrobbleSink):
             self._archive(event, action, src, src_inst, progress_pct)
 
         if action == "stop" and watched:
+            note_play("flicklist", self.instance_id, play_tokens(event))
             try:
                 record_scrobble_event(
                     event,

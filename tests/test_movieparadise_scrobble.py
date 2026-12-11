@@ -196,7 +196,7 @@ def test_stop_movie_paradise_did_not_record_is_logged_as_skipped(live, status, r
     assert result["ok"] and result["log_status"] == "skipped" and result["reason"] == reason
     assert bool(cleaned) is window
     assert live.completed == [] and live.archived[-1]["status"] == "skipped" and live.archived[-1]["reason"] == reason
-    assert _play_window.recent_play(live.sink.name, mp_http.account_key(CFG["movieparadise"]), sink._tokens(event())) is window
+    assert _play_window.recent_play(live.sink.name, mp_http.account_key(CFG["movieparadise"]), _play_window.play_tokens(event())) is window
 
 
 def test_pause_is_not_retried_when_still_processing(live) -> None:

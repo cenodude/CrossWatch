@@ -15,6 +15,8 @@ from cw_platform.local_db.ttl_dedupe import once_per_ttl
 from cw_platform.provider_instances import build_provider_config_view, normalize_instance_id
 from providers.auth._auth_FLOPPY import FloppyAuthError, FloppyClient, is_configured
 from providers.scrobble._auto_remove_watchlist import remove_across_providers_by_ids as _rm_across
+from providers.scrobble._play_window import note_play, play_tokens, recent_play
+from providers.scrobble.routes import REWATCH_WINDOW_HOURS
 from providers.scrobble.scrobble import ScrobbleEvent, ScrobbleSink, mask_account
 from providers.sync.floppy._common import api_post
 from services.activity import record_scrobble_event
@@ -323,6 +325,11 @@ class FloppySink(ScrobbleSink):
             return {"ok": False, "error": "completion_unconfirmed", "retryable": False}
         if is_complete_stop and not (ev.raw or {}).get("_cw_episode_group") and session_state == "completed":
             return {"ok": True, "log_status": "skipped", "reason": "session_completed"}
+        if is_complete_stop and session_state != "pending" and recent_play("floppy", self._instance_id, play_tokens(ev)):
+            src, src_inst = _route_source(cfgd)
+            record_watch(ev, action="stop", source_provider=src, source_instance=src_inst, destination_provider="floppy", destination_instance=self._instance_id, status="skipped", progress=progress, reason="rewatch_window")
+            _log(f"play skipped, another one within {REWATCH_WINDOW_HOURS}h media='{ev.title or '?'}'", "INFO")
+            return {"ok": True, "log_status": "skipped", "reason": "rewatch_window", "rewatch_window_hours": REWATCH_WINDOW_HOURS}
         request: dict[str, Any] = {"json": body}
         if is_complete_stop:
             if session_state == "pending":
@@ -356,6 +363,7 @@ class FloppySink(ScrobbleSink):
         record_watch(ev, action=action, source_provider=src, source_instance=src_inst, destination_provider="floppy", destination_instance=self._instance_id, progress=progress)
         if action == "stop" and body.get("completed") is True:
             self._mark_session(complete_key, "completed")
+            note_play("floppy", self._instance_id, play_tokens(ev))
             _auto_remove_across(ev, cfgd, scope=f"floppy:{self._instance_id}")
             try:
                 record_scrobble_event(ev, source=src, source_instance=src_inst, target="floppy", target_instance=self._instance_id, progress=progress)

@@ -301,7 +301,7 @@ def test_explicit_history_block_holds_scrobble_group(config_base, setup):
     assert result["reason"] == "episode_group_blocked"
 
 
-@pytest.mark.parametrize("reason", ["destination_already_watched", "session_completed"])
+@pytest.mark.parametrize("reason", ["destination_already_watched", "session_completed", "rewatch_window"])
 def test_confirmed_existing_destination_is_not_retried(setup, reason):
     cfg, _ = setup
     calls = []

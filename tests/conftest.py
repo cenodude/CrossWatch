@@ -45,6 +45,14 @@ def _isolated_plex_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 @pytest.fixture(autouse=True)
+def _isolated_play_window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from cw_platform.local_db import db as local_db
+    from providers.scrobble import _play_window
+
+    monkeypatch.setattr(_play_window, "get_conn", lambda base=None: local_db.get_conn(tmp_path))
+
+
+@pytest.fixture(autouse=True)
 def _isolated_tmdb_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from providers.metadata import _meta_TMDB
 

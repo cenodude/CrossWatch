@@ -25,7 +25,9 @@ except Exception:
     BASE_LOG = None
 
 from providers.scrobble._auto_remove_watchlist import remove_across_providers_by_ids as _rm_across
+from providers.scrobble._play_window import note_play, play_tokens, recent_play
 from providers.scrobble._watched_gate import resolve_stop_action
+from providers.scrobble.routes import REWATCH_WINDOW_HOURS
 
 try:
     from providers.scrobble.scrobble import ScrobbleEvent, ScrobbleSink, mask_account  # type: ignore
@@ -315,6 +317,13 @@ class PunchPlaySink(ScrobbleSink):
         now = time.time()
         scope = _session_scope(event, self.instance_id)
         action, session_id, before = self._resolve_action(scope, raw_action, now)
+        if raw_action == "pause" and action == "stop" and 0 < watched_at <= progress_pct:
+            return {"ok": True, "log_status": "skipped", "reason": "completion_held"}
+        if action == "stop" and watched and recent_play("punchplay", self.instance_id, play_tokens(event)):
+            src, src_inst = _route_source(cfg)
+            self._archive(event, "stop", src, src_inst, progress_pct, status="skipped", reason="rewatch_window")
+            _log(f"PUNCHPLAY: play skipped, another one within {REWATCH_WINDOW_HOURS}h media={title!r}", "INFO")
+            return {"ok": True, "log_status": "skipped", "reason": "rewatch_window", "rewatch_window_hours": REWATCH_WINDOW_HOURS}
 
         payload: dict[str, Any] = dict(ids_payload)
         payload["media_type"] = media_type
@@ -407,6 +416,7 @@ class PunchPlaySink(ScrobbleSink):
             self._archive(event, action, src, src_inst, progress_pct)
 
         if action == "stop" and watched:
+            note_play("punchplay", self.instance_id, play_tokens(event))
             try:
                 record_scrobble_event(
                     event,

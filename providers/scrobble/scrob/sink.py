@@ -24,8 +24,9 @@ except Exception:
     BASE_LOG = None
 
 from providers.scrobble._auto_remove_watchlist import remove_across_providers_by_ids as _rm_across
+from providers.scrobble._play_window import note_play, play_tokens, recent_play
 from providers.scrobble._watched_gate import resolve_stop_action
-from providers.scrobble.routes import scrobble_sink_config
+from providers.scrobble.routes import REWATCH_WINDOW_HOURS, scrobble_sink_config
 
 try:
     from providers.scrobble.scrobble import ScrobbleEvent, ScrobbleSink, mask_account  # type: ignore
@@ -55,6 +56,7 @@ from providers.sync.scrob._common import (
 
 APP_AGENT = http_user_agent("Watcher", override_env="CW_SCROB_UA")
 DEFAULT_WATCHED_AT = 90.0
+SCROB_MARKS_WATCHED_AT = 90.0
 SESSION_TTL_SEC = 6 * 3600
 SESSION_PREFIX = "crosswatch"
 _AR_TTL = 60
@@ -339,6 +341,13 @@ class ScrobSink(ScrobbleSink):
         now = time.time()
         scope = _session_scope(event, self.instance_id)
         action, session_id, before = self._resolve_action(scope, raw_action, now)
+        if raw_action == "pause" and action == "stop" and progress_pct >= min(watched_at or SCROB_MARKS_WATCHED_AT, SCROB_MARKS_WATCHED_AT):
+            return {"ok": True, "log_status": "skipped", "reason": "completion_held"}
+        if action == "stop" and watched and recent_play("scrob", self.instance_id, play_tokens(event)):
+            src, src_inst = _route_source(cfg)
+            self._archive(event, "stop", src, src_inst, progress_pct, status="skipped", reason="rewatch_window")
+            _log(f"SCROB: play skipped, another one within {REWATCH_WINDOW_HOURS}h media={str(getattr(event, 'title', '') or '')!r}", "INFO")
+            return {"ok": True, "log_status": "skipped", "reason": "rewatch_window", "rewatch_window_hours": REWATCH_WINDOW_HOURS}
 
         duration_ms = as_int(getattr(event, "duration_ms", None))
         position_ms = as_int(getattr(event, "position_ms", None))
@@ -416,6 +425,7 @@ class ScrobSink(ScrobbleSink):
             self._archive(event, action, src, src_inst, progress_pct)
 
         if action == "stop" and watched:
+            note_play("scrob", self.instance_id, play_tokens(event))
             try:
                 record_scrobble_event(
                     event,

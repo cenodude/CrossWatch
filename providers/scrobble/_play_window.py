@@ -7,6 +7,7 @@ import json
 import threading
 import time
 from collections.abc import Iterable
+from typing import Any
 
 from cw_platform.local_db.db import get_conn
 from providers.scrobble.routes import REWATCH_WINDOW_HOURS
@@ -20,6 +21,22 @@ _LOCKS_GUARD = threading.Lock()
 def account_lock(sink: str, account: str) -> threading.RLock:
     with _LOCKS_GUARD:
         return _LOCKS.setdefault(json.dumps([sink, account]), threading.RLock())
+
+
+def _clean(value: Any) -> str:
+    text = str(value or "").strip()
+    return text if text and text not in ("0", "None") else ""
+
+
+def play_tokens(event: Any) -> set[str]:
+    ids = getattr(event, "ids", None) or {}
+    if getattr(event, "media_type", None) == "episode":
+        if getattr(event, "season", None) is None or getattr(event, "number", None) is None:
+            return set()
+        suffix = f":s{event.season}e{event.number}"
+        return ({f"show:{k[:-5]}:{_clean(v)}{suffix}" for k, v in ids.items() if k.endswith("_show") and _clean(v)}
+                | {f"episode:{k}:{_clean(v)}{suffix}" for k, v in ids.items() if k in ("tmdb", "tvdb") and _clean(v)})
+    return {f"movie:{k}:{_clean(v)}" for k, v in ids.items() if k in ("tmdb", "imdb", "tvdb") and _clean(v)}
 
 
 def _namespace(sink: str) -> str:

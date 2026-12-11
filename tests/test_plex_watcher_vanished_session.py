@@ -333,6 +333,103 @@ def test_reused_session_for_other_item_keeps_its_stop(monkeypatch: pytest.Monkey
     assert stops[1].ids.get("imdb") == "tt50000"
 
 
+def test_session_opened_at_the_end_and_closed_is_not_a_watch(monkeypatch: pytest.MonkeyPatch) -> None:
+    service, sink, clock, _ = _service(monkeypatch)
+    for delay, alert in (
+        (0, _psn("25", "paused", 5_970_000)),
+        (1050, _psn("25", "stopped", 5_940_000)),
+    ):
+        clock[0] += delay
+        service._handle_alert(alert)
+
+    assert _stops(sink) == []
+    assert [(event.action, (event.raw or {}).get("_cw_playback_action")) for event in sink.events] == [("pause", None), ("pause", "stop")]
+
+
+def test_session_opened_buffering_and_paused_at_the_end_is_not_a_watch(monkeypatch: pytest.MonkeyPatch) -> None:
+    service, sink, clock, _ = _service(monkeypatch)
+    for delay, alert in (
+        (0, _psn("31", "buffering", 5_970_000)),
+        (2, _psn("31", "paused", 5_970_000)),
+        (1050, _psn("31", "stopped", 5_940_000)),
+    ):
+        clock[0] += delay
+        service._handle_alert(alert)
+
+    assert _stops(sink) == []
+
+
+def test_session_first_seen_playing_at_the_end_is_a_watch(monkeypatch: pytest.MonkeyPatch) -> None:
+    service, sink, clock, _ = _service(monkeypatch)
+    for delay, alert in (
+        (0, _psn("32", "playing", 5_970_000)),
+        (20, _psn("32", "stopped", 5_990_000)),
+    ):
+        clock[0] += delay
+        service._handle_alert(alert)
+
+    assert len(_stops(sink)) == 1
+
+
+def test_watch_whose_stop_reports_an_earlier_position_keeps_the_stop(monkeypatch: pytest.MonkeyPatch) -> None:
+    service, sink, clock, _ = _service(monkeypatch)
+    for delay, alert in (
+        (0, _psn("33", "playing", 3_000_000)),
+        (2900, _psn("33", "playing", 5_970_000)),
+        (5, _psn("33", "stopped", 5_940_000)),
+    ):
+        clock[0] += delay
+        service._handle_alert(alert)
+
+    assert len(_stops(sink)) == 1
+
+
+def test_long_pause_at_the_end_of_a_watch_keeps_the_stop(monkeypatch: pytest.MonkeyPatch) -> None:
+    service, sink, clock, _ = _service(monkeypatch)
+    for delay, alert in (
+        (0, _psn("27", "playing", 5_520_000)),
+        (10, _psn("27", "playing", 5_700_000)),
+        (10, _psn("27", "paused", 5_940_000)),
+        (600, _psn("27", "playing", 5_970_000)),
+        (10, _psn("27", "stopped", 5_970_000)),
+    ):
+        clock[0] += delay
+        service._handle_alert(alert)
+
+    assert len(_stops(sink)) == 1
+
+
+def test_session_opened_at_the_end_that_plays_from_earlier_is_a_watch(monkeypatch: pytest.MonkeyPatch) -> None:
+    service, sink, clock, _ = _service(monkeypatch)
+    for delay, alert in (
+        (0, _psn("26", "playing", 5_970_000)),
+        (5, _psn("26", "playing", 3_000_000)),
+        (2700, _psn("26", "playing", 5_820_000)),
+        (120, _psn("26", "stopped", 5_940_000)),
+    ):
+        clock[0] += delay
+        service._handle_alert(alert)
+
+    assert len(_stops(sink)) == 1
+
+
+def test_resumed_watch_with_a_low_start_suppression_is_a_watch(monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.scrobble.plex import watch
+
+    service, sink, clock, _ = _service(monkeypatch)
+    monkeypatch.setattr(watch, "_watch_suppress_start_at", lambda cfg: 85)
+    for delay, alert in (
+        (0, _psn("29", "paused", 5_220_000)),
+        (5, _psn("29", "playing", 5_220_000)),
+        (600, _psn("29", "playing", 5_820_000)),
+        (120, _psn("29", "stopped", 5_940_000)),
+    ):
+        clock[0] += delay
+        service._handle_alert(alert)
+
+    assert len(_stops(sink)) == 1
+
+
 def test_same_item_on_other_device_at_lower_progress_keeps_completion(monkeypatch: pytest.MonkeyPatch) -> None:
     service, sink, clock, _ = _service(monkeypatch)
     _skip_credits(service, clock)
