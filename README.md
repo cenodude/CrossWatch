@@ -43,9 +43,6 @@ Set up multiple Watcher routes for your servers and users, and sync pairs betwee
   <a href="https://discord.gg/ruEhDDMPr9" style="margin: 0 6px;">
     <img alt="Discord" src="https://img.shields.io/badge/Discord-Join%20chat-5865F2?style=for-the-badge&logo=discord&logoColor=white">
   </a>
-  <a href="https://hosted.weblate.org/engage/crosswatch/" style="margin: 0 6px;">
-    <img alt="Translation status" src="https://img.shields.io/weblate/progress/crosswatch?server=https%3A%2F%2Fhosted.weblate.org&style=for-the-badge&logo=weblate&logoColor=white&label=Translated">
-  </a>
 </p>
 
 <img width="1672" height="941" alt="CrossWatch web UI overview" src="https://github.com/user-attachments/assets/06355278-8cdc-4a13-95ae-89f924fd0975" />
@@ -209,16 +206,6 @@ docker run --rm \
 ```
 
 The command exits with `0` on success and `1` if the sync reports errors or cancellation. Add `--fail-on-unresolved` if you also want unmatched items to fail the job.
-
-## Translations
-
-CrossWatch is translated on [Hosted Weblate](https://hosted.weblate.org/engage/crosswatch/).
-English is the source language. Translations are synced to `assets/locales/<language>/` automatically.
-Please translate on Weblate instead of editing the locale files directly, so your work isn't overwritten.
-
-<a href="https://hosted.weblate.org/engage/crosswatch/">
-  <img src="https://hosted.weblate.org/widget/crosswatch/multi-auto.svg" alt="Translation status per language">
-</a>
 
 ## Help and feedback
 
