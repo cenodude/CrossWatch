@@ -11,7 +11,9 @@ const source = readFileSync(new URL('../assets/js/syncbar.js', import.meta.url),
 
 const element = () => ({
   className: '', textContent: '', innerHTML: '', dataset: {}, style: {setProperty() {}}, children: [], clientWidth: 400,
-  classList: {toggle() {}},
+  classList: {toggle() {}, add() {}, remove() {}, contains: () => false},
+  setAttribute() {}, removeAttribute() {},
+  getBoundingClientRect: () => ({left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0}),
   append(...nodes) { this.children.push(...nodes); },
   appendChild(node) { this.children.push(node); },
   contains: () => true,
@@ -23,7 +25,7 @@ function createBar() {
   let now = 1000000;
   const OriginalDate = Date;
   class FakeDate extends OriginalDate { static now() { return now; } }
-  const context = vm.createContext({window: {}, document: {createElement: element, getElementById: element}, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, Date: FakeDate});
+  const context = vm.createContext({window: {}, document: {createElement: element, getElementById: element, createRange: () => ({selectNodeContents() {}, getBoundingClientRect: () => ({left: 0, right: 0, top: 0, bottom: 0})})}, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, Date: FakeDate});
   vm.runInContext(source, context);
   const bar = new context.window.SyncBar({el: element()});
   bar.markInit();
@@ -38,10 +40,10 @@ function createBar() {
 test('the bar shows the server progress during writes', () => {
   const bar = createBar();
   bar.snapStart({event: 'snapshot:start', provider: 'STREMIO', feature: 'history'});
-  assert.equal(bar.text(), 'Reading STREMIO history');
+  assert.equal(bar.text(), 'Reading STREMIO');
   bar.applyStart({event: 'apply:add:start', dst: 'SCROB', feature: 'history', count: 1554});
   assert.equal(bar.width(), 67);
-  assert.equal(bar.text(), "Adding to SCROB history · 0 of 1,554");
+  assert.equal(bar.text(), "Adding · 0 of 1,554");
   const widths = [0.25, 0.5, 0.75, 1].map(progress => { bar.server(progress); return bar.width(); });
   assert.deepEqual(widths, [75, 82, 90, 97]);
 });
@@ -50,7 +52,7 @@ test('the bar works from summaries alone when the log is hidden', () => {
   const bar = createBar();
   bar.fromSummary({running: true, timeline: {start: true, pre: true, post: true}, _phase: {apply: {total: 100, done: 50, progress: 0.5, final: false}}});
   assert.equal(bar.width(), 82);
-  assert.equal(bar.text(), 'Applying changes across enabled features');
+  assert.equal(bar.text(), 'Applying changes');
   assert.equal(bar._dom.badge.textContent, 'Syncing');
 });
 
@@ -58,7 +60,7 @@ test('a queued profile shows waiting without borrowing another pairs progress', 
   const bar = createBar();
   bar.fromSummary({run_id:'queued',running:true,run_busy:true,waiting:true,timeline:{start:true},_phase:{apply:{total:1,done:0,progress:0}}});
   assert.equal(bar._dom.badge.textContent, 'Waiting');
-  assert.equal(bar.text(), 'Waiting for your sync pairs');
+  assert.equal(bar.text(), 'In queue');
   assert.equal(bar.width(), 0);
   assert.equal(bar.isWaiting(), true);
   bar.fromSummary({run_id:'queued',running:true,run_busy:true,waiting:false,timeline:{start:true,pre:true,post:true},_phase:{apply:{total:10,done:5,progress:0.5}}});
@@ -96,7 +98,7 @@ test('slow reads show how far the lookups are', () => {
   const bar = createBar();
   bar.snapStart({event: 'snapshot:start', provider: 'STREMIO', feature: 'history'});
   bar.snap({event: 'snapshot:progress', dst: 'STREMIO', feature: 'history', done: 120, total: 384});
-  assert.equal(bar.text(), 'Reading STREMIO history · 120 of 384');
+  assert.equal(bar.text(), 'Reading STREMIO · 120 of 384');
   assert.equal(bar.width(), 42);
 });
 
@@ -108,7 +110,7 @@ test('time left starts after ten seconds and uses the observed write speed', () 
   assert.doesNotMatch(bar.text(), /left/);
   bar.advance(195);
   bar.applyProg({event: 'apply:add:progress', dst: 'SCROB', feature: 'history', done: 400, total: 1000});
-  assert.match(bar.text(), /about 5 min left$/);
+  assert.match(bar.text(), /~5 min left$/);
 });
 
 test('reloading mid-run replays progress without inventing a fast write speed', () => {
@@ -117,7 +119,7 @@ test('reloading mid-run replays progress without inventing a fast write speed', 
   for (const done of [100, 200, 300, 400]) bar.applyProg({event: 'apply:add:progress', dst: 'SCROB', feature: 'history', done, total: 1000});
   bar.advance(100);
   bar.applyProg({event: 'apply:add:progress', dst: 'SCROB', feature: 'history', done: 440, total: 1000});
-  assert.match(bar.text(), /about 23 min left$/);
+  assert.match(bar.text(), /~23 min left$/);
 });
 
 test('later events keep the full pair label', () => {
@@ -130,11 +132,11 @@ test('the status returns to reading for the next feature', () => {
   const bar = createBar();
   bar.applyStart({event: 'apply:add:start', dst: 'SCROB', feature: 'history', count: 10});
   bar.applyDone({event: 'apply:add:done', dst: 'SCROB', feature: 'history', count: 10});
-  assert.equal(bar.text(), 'Applying changes across enabled features');
+  assert.equal(bar.text(), 'Applying changes');
   bar.snapStart({event: 'snapshot:start', provider: 'SCROB', feature: 'ratings'});
-  assert.equal(bar.text(), 'Reading SCROB ratings');
+  assert.equal(bar.text(), 'Reading SCROB');
   bar.setPair({src: 'STREMIO', dst: 'SCROB', feature: 'ratings'});
-  assert.equal(bar.text(), 'Applying changes across enabled features');
+  assert.equal(bar.text(), 'Applying changes');
 });
 
 test('a run that stops mid-write leaves no stale activity', () => {
@@ -145,7 +147,7 @@ test('a run that stops mid-write leaves no stale activity', () => {
     stop(bar);
     assert.equal(bar._writing, null);
     assert.equal(bar._reading, '');
-    assert.doesNotMatch(bar.text(), /Adding to|Reading/);
+    assert.doesNotMatch(bar.text(), /Adding|Reading/);
   }
 });
 

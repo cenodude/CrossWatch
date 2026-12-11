@@ -98,6 +98,7 @@ def show_overview(show: dict[str, Any], watched: set[tuple[int, int]], provider:
             wanted.add(int(row["season_number"]))
             airing.add(int(row["season_number"]))
     aired_left: dict[int, int] = {}
+    runtimes: list[int] = []
     for season in sorted(wanted):
         try:
             cached = provider.lookup("show", tmdb, season=season, timeout=5, max_retries=0)
@@ -122,6 +123,8 @@ def show_overview(show: dict[str, Any], watched: set[tuple[int, int]], provider:
                 air_date = None
             status = "watched" if (season, number) in watched else "unknown" if air_date is None else "unwatched" if air_date <= today else "upcoming"
             runtime = ep.get("runtime")
+            if type(runtime) is int and runtime > 0:
+                runtimes.append(runtime)
             season_progress["episodes"].append({"episode": number, "title": ep.get("name") or "", "status": status,
                 "air_date": air_date.isoformat() if air_date else None, "runtime": runtime if type(runtime) is int and runtime > 0 else None})
         season_progress["episodes"].sort(key=lambda ep: ep["episode"])
@@ -157,4 +160,61 @@ def show_overview(show: dict[str, Any], watched: set[tuple[int, int]], provider:
         for row in result["continue"]:
             if remaining > 0:
                 row["aired_episodes_left"] = remaining
+    if result["continue"]:
+        series = _series_progress(detail, seasons, watched, today, runtimes, [(row["season"], row["episode"]) for row in result["continue"]], str(show.get("last_watched") or "")[:10])
+        for row in result["continue"]:
+            row["series"] = series
     return result
+
+
+_MARKS_LIMIT = 400
+
+
+def _aired_limit(detail: dict[str, Any], seasons: dict[int, int], watched: set[tuple[int, int]], today: date, floor: list[tuple[int, int]]) -> tuple[int, int] | None:
+    if "last_episode_to_air" not in detail:
+        return None
+    best = max(floor, default=(0, 0))
+    for key in ("last_episode_to_air", "next_episode_to_air"):
+        row = detail.get(key) or {}
+        season, number = row.get("season_number"), row.get("episode_number")
+        aired = str(row.get("air_date") or "")
+        if type(season) is int and type(number) is int and season > 0 and (key == "last_episode_to_air" or (aired and aired <= today.isoformat())):
+            best = max(best, (season, number))
+    return max(best, max((pair for pair in watched if 0 < pair[1] <= seasons.get(pair[0], 0)), default=(0, 0)))
+
+
+def _runtime(detail: dict[str, Any], runtimes: list[int]) -> int | None:
+    if runtimes:
+        return round(sum(runtimes) / len(runtimes))
+    for value in detail.get("episode_run_time") or []:
+        if type(value) is int and value > 0:
+            return value
+    value = (detail.get("last_episode_to_air") or {}).get("runtime")
+    return value if type(value) is int and value > 0 else None
+
+
+def _series_progress(detail: dict[str, Any], seasons: dict[int, int], watched: set[tuple[int, int]], today: date,
+                     runtimes: list[int], floor: list[tuple[int, int]], since: str = "") -> dict[str, Any]:
+    limit = _aired_limit(detail, seasons, watched, today, floor)
+    total = sum(seasons.values())
+    rows: list[dict[str, Any]] = []
+    aired_total = watched_total = left = 0
+    for season in sorted(seasons):
+        count = seasons[season]
+        aired = count if limit is None or season < limit[0] else min(limit[1], count) if season == limit[0] else 0
+        seen = sum(1 for number in range(1, count + 1) if (season, number) in watched)
+        aired_total += aired
+        watched_total += seen
+        left += sum(1 for number in range(1, aired + 1) if (season, number) not in watched)
+        entry: dict[str, Any] = {"season": season, "total": count, "aired": aired, "watched": seen}
+        if total <= _MARKS_LIMIT:
+            entry["marks"] = "".join("w" if (season, number) in watched else "a" if number <= aired else "u" for number in range(1, count + 1))
+        rows.append(entry)
+    runtime = _runtime(detail, runtimes)
+    state = str(detail.get("status") or "").casefold()
+    status = "ended" if state in {"ended", "canceled", "cancelled"} else "returning" if state else None
+    premiered = sorted({int(row["season_number"]) for row in detail.get("seasons") or []
+                        if type(row.get("season_number")) is int and row["season_number"] > 0
+                        and since < str(row.get("air_date") or "") <= today.isoformat()}) if since else []
+    return {"total": total, "aired": aired_total, "watched": watched_total, "left": left, "runtime": runtime,
+            "minutes_left": left * runtime if runtime else None, "status": status, "new_seasons": premiered, "seasons": rows}

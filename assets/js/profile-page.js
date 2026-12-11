@@ -114,7 +114,7 @@
 
   function cachedViewHost(url) {
     const parsed = new URL(url, location.origin);
-    if (parsed.pathname === "/api/profile/airing") return document.querySelector("#profile-panel-overview.active #profile-airing");
+    if (parsed.pathname === "/api/profile/airing") return document.querySelector("#profile-panel-overview.active #profile-airing, #profile-panel-upnext.active #profile-upnext-list");
     if (parsed.pathname === "/api/dashboard/widgets" && parsed.searchParams.get("view") === "hero") {
       return document.querySelector("#profile-panel-overview.active") ? null : document.querySelector("#profile-hero");
     }
@@ -130,7 +130,8 @@
   let hubForced = false;
   let hubForceQueued = false;
   let hubManualTab = "";
-  const HUB_SLOW_REQUEST_MS = 400;
+  let hubManualUntil = 0;
+  let hubManualTimer = 0;
   const hubLastAttempts = new Map();
   let hubEventPending = false;
   let hubChangeTimer = 0;
@@ -146,7 +147,8 @@
     let tab;
     if (path === "/api/playback_progress/items") tab = activeHubTab() === "playback" ? "playback" : "overview";
     else if (path.startsWith("/api/profile/") && ["collection", "history", "ratings", "watchlist"].includes(path.split("/").pop()) && !parsed.searchParams.has("summary_only")) tab = path.split("/").pop();
-    else if (["/api/dashboard/widgets", "/api/state/wall", "/api/insights", "/api/profile/airing"].includes(path) && parsed.searchParams.get("view") !== "hero") tab = "overview";
+    else if (path === "/api/profile/airing") tab = activeHubTab() === "upnext" ? "upnext" : "overview";
+    else if (["/api/dashboard/widgets", "/api/state/wall", "/api/insights"].includes(path) && parsed.searchParams.get("view") !== "hero") tab = "overview";
     if (!tab) return null;
     const key = `${profileCacheKey("summary")}:${tab}:${path}`;
     let entry = hubSources.get(key);
@@ -155,10 +157,6 @@
       hubSources.set(key, entry);
     }
     entry.url = url;
-    if (!entry.pending) {
-      entry.pendingSince = Date.now();
-      window.setTimeout(renderHubSummary, HUB_SLOW_REQUEST_MS + 50);
-    }
     entry.pending++;
     renderHubSummary();
     return entry;
@@ -206,9 +204,11 @@
       }
     }
     const entries = activeHubSources();
-    const manual = hubManualTab === tab && entries.some(entry => entry.checking || entry.pending);
+    const manual = hubManualTab === tab && entries.some(entry => entry.checking || entry.pending || entry.refreshing);
     if (hubManualTab && !manual && !hubRefreshing) hubManualTab = "";
-    const busy = (hubRefreshing && hubForced) || manual || entries.some(entry => entry.refreshing || (entry.pending && (!entry.checked || Date.now() - entry.pendingSince >= HUB_SLOW_REQUEST_MS)));
+    const updating = entries.some(entry => entry.refreshing || entry.pending);
+    const spinning = Date.now() < hubManualUntil;
+    const busy = spinning || (hubRefreshing && hubForced) || manual || entries.some(entry => !entry.checked && (entry.refreshing || entry.pending));
     const pull = $(".cw-hub-pull-refresh");
     if (pull?.dataset.refreshing) {
       pull.classList.toggle("is-spinning", busy);
@@ -220,7 +220,7 @@
     const freshness = $("#profile-hub-freshness");
     const minutes = checked ? Math.floor(Math.max(0, Date.now() - checked) / 60000) : 0;
     const age = minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : minutes < 1440 ? `${Math.floor(minutes / 60)}h ago` : `${Math.floor(minutes / 1440)}d ago`;
-    const oldData = busy && checked && Date.now() - checked >= HUB_OLD_DATA_MS;
+    const oldData = updating && checked && Date.now() - checked >= HUB_OLD_DATA_MS;
     freshness.textContent = oldData ? T("profile.refresh.savedUpdating", { age }) : checked ? T("profile.refresh.lastChecked", { age }) : busy ? T("profile.refresh.checking") : T("profile.hero.notChecked");
     freshness.title = checked ? T(tab === "playback" ? "profile.refresh.providersChecked" : "profile.refresh.savedChecked", { time: profileDateTime.format(new Date(checked), { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" }) }) : "";
     freshness.dataset.stale = String(!!checked && Date.now() - checked >= HUB_REFRESH_MS);
@@ -250,6 +250,7 @@
       if (force) {
         hubForced = true;
         hubManualTab = activeHubTab();
+        hubManualUntil = Date.now() + 900;
         hubForceQueued = true;
         renderHubSummary();
       }
@@ -258,7 +259,12 @@
     const tab = activeHubTab();
     hubRefreshing = true;
     hubForced = force;
-    if (force) hubManualTab = tab;
+    if (force) {
+      hubManualTab = tab;
+      hubManualUntil = Date.now() + 900;
+      clearTimeout(hubManualTimer);
+      hubManualTimer = setTimeout(renderHubSummary, 920);
+    }
     hubEventPending = false;
     hubLastAttempts.set(`${profileCacheKey("summary")}:${tab}`, Date.now());
     if (force || changed) {
@@ -270,6 +276,7 @@
       if (tab === "overview") await Promise.allSettled([loadOverview({force}), loadProfileActivity({preserve:true})]);
       else if (tab === "collection") await loadCollection({quiet:true});
       else if (tab === "playback") await playbackPanel.refresh(force);
+      else if (tab === "upnext") await upNextPanel.refresh(force);
       else await ({history:historyPanel, ratings:ratingsPanel, watchlist:watchlistPanel})[tab]?.refresh();
     } finally {
       hubRefreshing = false;
@@ -660,14 +667,29 @@
     for (const [name, seconds] of units) if (delta >= seconds) return `${Math.floor(delta / seconds)}${name} ago`;
     return `${delta}s ago`;
   };
-  const toast = (message, error = false) => {
+  const TOAST_ICONS = { ok: "check_circle", bad: "error", warn: "warning", info: "info" };
+  const toast = (message, error = false, { detail = "", tone = "" } = {}) => {
     const el = $("#profile-toast");
     if (!el) return;
-    el.textContent = message;
-    el.classList.toggle("error", !!error);
-    el.classList.remove("hidden");
+    const kind = TOAST_ICONS[tone] ? tone : error ? "bad" : "ok";
+    const ms = kind === "bad" || kind === "warn" ? 7000 : 3600;
+    el.dataset.tone = kind;
+    el.style.setProperty("--toast-ms", `${ms}ms`);
+    el.innerHTML = `<span class="cw-profile-toast-icon" aria-hidden="true"><span class="material-symbols-rounded">${TOAST_ICONS[kind]}</span></span><span class="cw-profile-toast-copy"><span class="cw-profile-toast-text">${esc(message)}</span>${detail ? `<span class="cw-profile-toast-detail">${esc(detail)}</span>` : ""}</span><button type="button" class="cw-profile-toast-close" aria-label="${TH("library.actions.dismiss")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button><span class="cw-profile-toast-bar" aria-hidden="true"></span>`;
+    el.classList.toggle("error", kind === "bad");
+    el.classList.remove("hidden", "is-in");
+    void el.offsetWidth;
+    el.classList.add("is-in");
     clearTimeout(el.__timer);
-    el.__timer = setTimeout(() => el.classList.add("hidden"), 3200);
+    el.__timer = setTimeout(() => el.classList.add("hidden"), ms);
+    if (!el.__bound) {
+      el.__bound = true;
+      el.addEventListener("click", (event) => {
+        if (!event.target?.closest?.(".cw-profile-toast-close")) return;
+        clearTimeout(el.__timer);
+        el.classList.add("hidden");
+      });
+    }
   };
   const empty = (text, symbolName = "inbox", compact = false) => `<div class="cw-page-empty${compact ? " is-compact" : ""}" role="status"><span class="cw-page-empty-art" aria-hidden="true"><span class="material-symbols-rounded">${esc(symbolName)}</span></span><span class="cw-page-empty-text">${esc(text)}</span></div>`;
   const EMPTY_ICONS = { history: "history", synced: "history", scrobble: "sensors", ratings: "star", watchlist: "bookmark" };
@@ -1611,6 +1633,64 @@
     return progress?.episodes?.length ? progress : null;
   }
 
+  function overviewCardLogo(id, show) {
+    if (!id) return "";
+    const kind = show ? "tv" : "movie";
+    const url = `/art/tmdb/${kind}/${encodeURIComponent(id)}?kind=logo&av=${encodeURIComponent(document.documentElement.dataset.cwArt || "t")}&size=w500${window.CW?.ArtChoice?.param?.(kind, id) || ""}`;
+    return `<span class="cw-cw-logo"><img src="${esc(url)}" alt="" draggable="false" loading="lazy" decoding="async" onerror="this.remove()"></span>`;
+  }
+
+  const clearLogoFits = new Map();
+  function clearLogoFit(img) {
+    const src = img.currentSrc || img.src;
+    if (clearLogoFits.has(src)) return clearLogoFits.get(src);
+    let fit = null;
+    try {
+      const w = Math.min(160, img.naturalWidth);
+      const h = Math.max(1, Math.round(img.naturalHeight * w / img.naturalWidth));
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d", {willReadFrequently:true});
+      ctx.drawImage(img, 0, 0, w, h);
+      const data = ctx.getImageData(0, 0, w, h).data;
+      let x0 = w, y0 = h, x1 = -1, y1 = -1, ink = 0, dark = 0;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          const a = data[i + 3];
+          if (a < 24) continue;
+          x0 = Math.min(x0, x);
+          x1 = Math.max(x1, x);
+          y0 = Math.min(y0, y);
+          y1 = Math.max(y1, y);
+          ink += a;
+          if (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2] < 77) dark += a;
+        }
+      }
+      if (x1 >= x0 && y1 >= y0) fit = {x:x0 / w, y:y0 / h, width:(x1 + 1 - x0) / w, height:(y1 + 1 - y0) / h, ratio:(x1 + 1 - x0) / (y1 + 1 - y0), dark:dark / ink > 0.4};
+    } catch {}
+    clearLogoFits.set(src, fit);
+    return fit;
+  }
+
+  function fitClearLogo(img) {
+    const fit = img.naturalWidth && img.naturalHeight ? clearLogoFit(img) : null;
+    if (!fit) return;
+    const width = Math.min(5.6, Math.min(1, Math.sqrt(2.4 / fit.ratio)) * fit.ratio);
+    const full = width / fit.ratio / fit.height;
+    img.style.setProperty("--logo-w", (full * img.naturalWidth / img.naturalHeight).toFixed(4));
+    img.style.setProperty("--logo-c", fit.width.toFixed(4));
+    img.style.setProperty("--logo-x", fit.x.toFixed(4));
+    img.style.setProperty("--logo-b", (1 - fit.y - fit.height).toFixed(4));
+    img.classList.add("is-fit");
+    img.classList.toggle("is-dark", fit.dark);
+  }
+
+  document.addEventListener("load", event => {
+    if (event.target instanceof HTMLImageElement && event.target.matches(".cw-cw-logo img,.cw-un-logo img")) fitClearLogo(event.target);
+  }, true);
+
   function progressCard(item) {
     const key = storePosterItem(item);
     const pct = progressOf(item) ?? 0;
@@ -1626,7 +1706,7 @@
     const front = `<button class="cw-cw-open" type="button" aria-label="Show details for ${esc(titleOf(item))}">
       <span class="cw-cw-art"><img src="${esc(art)}" alt="" draggable="false" loading="lazy" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'">
         ${remainingLabel ? `<span class="cw-cw-remaining">${esc(remainingLabel)}</span>` : ""}
-        <span class="cw-cw-copy"><span class="cw-cw-title">${esc(titleOf(item))}</span><span class="cw-cw-sub">${esc(sub)}</span></span>
+        <span class="cw-cw-copy">${overviewCardLogo(tmdbId(item), mediaType(item) || isEpisodeItem(item))}<span class="cw-cw-title">${esc(titleOf(item))}</span><span class="cw-cw-sub">${esc(sub)}</span></span>
       </span>
       <span class="cw-cw-foot">${providerStrip}<span>${esc(pausedLabel(item))}</span></span>
       <span class="cw-cw-track" role="progressbar" aria-label="${TH("profile.playback.watchProgress")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><i style="width:${pct}%"></i></span>
@@ -1653,12 +1733,13 @@
     const front = `<button class="cw-cw-open" type="button" aria-label="${esc([titleOf(item), sub, badge].join(", "))}">
       <span class="cw-cw-art"><img src="${esc(art)}" alt="" draggable="false" loading="lazy" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'">
         <span class="cw-cw-remaining">${esc(badge)}</span>
-        <span class="cw-cw-copy"><span class="cw-cw-title">${esc(titleOf(item))}</span><span class="cw-cw-sub">${esc(sub)}</span></span>
+        <span class="cw-cw-copy">${overviewCardLogo(tmdb, true)}<span class="cw-cw-title">${esc(titleOf(item))}</span><span class="cw-cw-sub">${esc(sub)}</span></span>
       </span>
       <span class="cw-cw-foot"><span></span><span>${esc(Number.isFinite(watched) ? T("profile.overview.watchedAgo", { time: relTime(watched) }) : "")}</span></span>
     </button>`;
-    if (!item.season_progress?.episodes?.length) return `<article class="cw-cw-card is-up-next" data-profile-poster-key="${esc(key)}">${front}</article>`;
-    return window.CW.AiringCard.flip({key:`next:${tmdb}:${item.season}`, season:item.season, episode:item.episode, season_progress:item.season_progress}, {
+    const seasonProgress = item.season_progress?.episodes?.length ? item.season_progress : hubSeasons[`${tmdb}:${item.season}`];
+    if (!seasonProgress?.episodes?.length) return `<article class="cw-cw-card is-up-next" data-profile-poster-key="${esc(key)}">${front}</article>`;
+    return window.CW.AiringCard.flip({key:`next:${tmdb}:${item.season}`, season:item.season, episode:item.episode, season_progress:seasonProgress}, {
       front, className:"cw-cw-card is-up-next", attrs:`data-profile-poster-key="${esc(key)}"`, image:art, openAttributes:`data-profile-poster-key="${esc(key)}"`, title:titleOf(item),
     });
   }
@@ -2292,10 +2373,21 @@
 
   function renderProgressItems(progressItems) {
     hubProgressItems = progressItems;
+    const limit = mobilePaging.matches ? 3 : 4;
     const paused = new Set(progressItems.map((item) => String(tmdbId(item) || "")).filter(Boolean));
-    const upNext = hubUpNext.filter((row) => !paused.has(String(row.show_ids?.tmdb || ""))).map((row) => ({ ...row, cw_up_next: true }));
-    const items = [...progressItems, ...upNext].slice(0, mobilePaging.matches ? 3 : 4);
-    renderOverviewCards($("#profile-progress"), items, (item) => (item.cw_up_next ? upNextCard(item) : progressCard(item)), T("profile.overview.noProgress"), "play_circle");
+    const day = (value) => String(value || "").slice(0, 10);
+    const upNext = hubUpNext
+      .filter((row) => !paused.has(String(row.show_ids?.tmdb || "")) && row.cw_note?.status !== "on_hold")
+      .map((row, index) => ({ row, index, fresh: !!day(row.date) && !!row.air_date && day(row.air_date) > day(row.date) }))
+      .sort((a, b) => Number(b.fresh) - Number(a.fresh) || a.index - b.index)
+      .slice(0, limit)
+      .map(({ row }) => row);
+    const progressHost = $("#profile-progress");
+    const upNextHost = $("#profile-upnext-row");
+    progressHost?.closest(".cw-hub-section")?.toggleAttribute("hidden", !progressItems.length && upNext.length > 0);
+    upNextHost?.closest(".cw-hub-section")?.toggleAttribute("hidden", !upNext.length);
+    if (progressHost) renderOverviewCards(progressHost, progressItems.slice(0, limit), progressCard, T("profile.overview.noProgress"), "play_circle");
+    if (upNextHost) renderOverviewCards(upNextHost, upNext, upNextCard, "", "queue_play_next");
   }
 
   let airingRequest = 0;
@@ -3903,14 +3995,87 @@
     while (shown < chips.length && available >= widths[shown] + gap) available -= widths[shown++] + gap;
     chips.forEach((chip, index) => { chip.hidden = index >= shown; });
     more.textContent = `+${chips.length - shown}`;
-    more.setAttribute("aria-label", `${chips.length - shown} more providers`);
-    more.title = chips.slice(shown).map((chip) => chip.title || chip.getAttribute("aria-label") || T("common.labels.provider")).join("\n");
+    const hidden = chips.slice(shown);
+    const labelOf = (chip) => chip.title || chip.getAttribute("aria-label") || T("common.labels.provider");
+    if (!hidden.some((chip) => chip.matches("button"))) {
+      more.removeAttribute("title");
+      more.removeAttribute("aria-haspopup");
+      more.setAttribute("aria-label", hidden.map(labelOf).join(", "));
+      more.onpointerenter = (event) => { if (event.pointerType === "mouse") providerPop.show(more, hidden); };
+      more.onpointerleave = (event) => { if (event.pointerType === "mouse") providerPop.hide(more); };
+      more.onfocus = () => providerPop.show(more, hidden);
+      more.onblur = () => providerPop.hide(more);
+      more.onclick = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.pointerType === "touch" || event.pointerType === "pen") providerPop.toggle(more, hidden);
+        else providerPop.show(more, hidden);
+      };
+      return;
+    }
+    more.onpointerenter = more.onpointerleave = more.onfocus = more.onblur = null;
+    more.setAttribute("aria-haspopup", "menu");
+    more.setAttribute("aria-label", `${hidden.length} more providers`);
+    more.title = hidden.map(labelOf).join("\n");
     more.onclick = (event) => {
       event.preventDefault();
       event.stopPropagation();
-      openCardActions(more, chips.slice(shown).map((chip) => ({ label: chip.title || chip.getAttribute("aria-label") || T("common.labels.provider"), icon: "account_circle", run: () => { if (chip.matches("button")) chip.click(); } })));
+      openCardActions(more, hidden.map((chip) => ({ label: labelOf(chip), icon: "account_circle", run: () => { if (chip.matches("button")) chip.click(); } })));
     };
   }
+
+  const providerPop = (() => {
+    let node = null;
+    let owner = null;
+    const close = () => {
+      if (!node || !owner) return;
+      node.classList.remove("is-open");
+      owner.setAttribute("aria-expanded", "false");
+      owner = null;
+    };
+    const ensure = () => {
+      if (node) return node;
+      node = document.createElement("div");
+      node.id = "cw-provider-pop";
+      node.className = "cw-provider-pop";
+      node.setAttribute("role", "tooltip");
+      document.body.append(node);
+      window.addEventListener("scroll", close, { passive: true, capture: true });
+      window.addEventListener("resize", close);
+      document.addEventListener("pointerdown", (event) => { if (owner && !owner.contains(event.target)) close(); }, true);
+      document.addEventListener("keydown", (event) => { if (event.key === "Escape") close(); });
+      return node;
+    };
+    function show(anchor, chips) {
+      const pop = ensure();
+      pop.replaceChildren(...chips.map((chip) => {
+        const item = document.createElement("span");
+        item.className = "cw-provider-pop-item";
+        const mark = chip.cloneNode(true);
+        mark.hidden = false;
+        mark.removeAttribute("title");
+        mark.setAttribute("aria-hidden", "true");
+        item.append(mark);
+        if (chip.dataset.chipInstance) {
+          const text = document.createElement("span");
+          text.textContent = chip.dataset.chipInstance;
+          item.append(text);
+        }
+        return item;
+      }));
+      owner = anchor;
+      anchor.setAttribute("aria-expanded", "true");
+      anchor.setAttribute("aria-describedby", pop.id);
+      pop.style.left = "0px";
+      pop.style.top = "0px";
+      pop.classList.add("is-open");
+      const at = anchor.getBoundingClientRect();
+      const box = pop.getBoundingClientRect();
+      pop.style.top = `${at.top - box.height - 8 >= 8 ? at.top - box.height - 8 : at.bottom + 8}px`;
+      pop.style.left = `${Math.max(8, Math.min(at.left + at.width / 2 - box.width / 2, window.innerWidth - box.width - 8))}px`;
+    }
+    return { show, hide: (anchor) => { if (owner === anchor) close(); }, toggle: (anchor, chips) => (owner === anchor ? close() : show(anchor, chips)) };
+  })();
 
   function refreshProviderStrips(host) {
     providerStripObserver ||= new ResizeObserver((entries) => entries.forEach(({ target }) => fitProviderStrip(target)));
@@ -3937,12 +4102,14 @@
     const logo = providerLogo(ref.provider);
     const mark = logo ? `<img src="${esc(logo)}" alt="" loading="lazy">` : `<span>${esc(name.slice(0, 2))}</span>`;
     const value = rating != null ? `<b>${esc(rating)}</b>` : "";
+    const instance = String(ref.instance || "default");
+    const instanceAttr = instance.toLowerCase() === "default" ? "" : ` data-chip-instance="${esc(window.CW?.ProviderMeta?.instanceLabel?.(ref.provider, instance) || instance)}"`;
     const cls = ["cw-hist-provider", `is-${role}`, value ? "has-value" : "", options.differs ? "is-differs" : ""].filter(Boolean).join(" ");
     if (options.action) {
       const play = options.play != null ? ` data-ia-play="${esc(options.play)}"` : "";
-      return `<button type="button" class="${esc(cls)}" data-ia-chip data-ia-ref="${esc(`${ref.provider}:${ref.instance}`)}"${play} title="${esc(title)}" aria-label="${esc(title)}" aria-haspopup="dialog">${mark}${value}</button>`;
+      return `<button type="button" class="${esc(cls)}" data-ia-chip data-ia-ref="${esc(`${ref.provider}:${ref.instance}`)}"${play}${instanceAttr} title="${esc(title)}" aria-label="${esc(title)}" aria-haspopup="dialog">${mark}${value}</button>`;
     }
-    return `<span class="${esc(cls)}" title="${esc(title)}" aria-label="${esc(title)}">${mark}${value}</span>`;
+    return `<span class="${esc(cls)}"${instanceAttr} title="${esc(title)}" aria-label="${esc(title)}">${mark}${value}</span>`;
   }
 
   function timelineCoverage(item, withRatings = false, action = false) {
@@ -4007,7 +4174,7 @@
     node.dataset.recordPhase = current;
     node.dataset.recordPhaseAction = current ? action : "";
     node.setAttribute("aria-busy", String(current === "working"));
-    const host = node.matches(".cw-hist-card, .cw-collection-card") ? node.querySelector(".cw-hist-art, .cw-collection-poster") : null;
+    const host = node.matches(".cw-hist-card, .cw-collection-card, .cw-tape") ? node.querySelector(".cw-hist-art, .cw-collection-poster, .cw-tape-art") : null;
     let overlay = host?.querySelector(":scope > .cw-record-pending");
     if (!current) {
       overlay?.remove();
@@ -5820,9 +5987,18 @@
       return params;
     }
 
+    let itemsPaint = null;
     function paintItems() {
       const host = q("list");
       if (!host) return;
+      const signature = JSON.stringify([state.items, state.view, state.timeline, dated(), state.source, meta().mode, selectable(), whenLabel(), profileDateTime.timeZone(), profile?.preferences?.time_format, profile?.preferences?.date_format]);
+      if (state.items.length && itemsPaint?.signature === signature && itemsPaint.node === host.firstChild) {
+        refreshProviderStrips(host);
+        syncSelection();
+        queueShowProgress();
+        return;
+      }
+      itemsPaint = null;
       timelineImages.release(host);
       const list = state.view === "list";
       host.dataset.view = list ? "list" : "grid";
@@ -5857,6 +6033,7 @@
           <div class="cw-hist-day-body">${group.items.map(render).join("")}</div>
         </section>`).join("");
       }
+      itemsPaint = {signature, node:host.firstChild};
       timelineImages.observe(host);
       refreshProviderStrips(host);
       syncSelection();
@@ -6575,7 +6752,7 @@
       page: 1,
       pageCount: 1,
       pageSize: PAGE_SIZES.includes(Number(prefs.pageSize)) ? Number(prefs.pageSize) : 48,
-      view: prefs.view === "list" ? "list" : "grid",
+      view: prefs.viewV === 2 && ["list", "grid", "shelf"].includes(prefs.view) ? prefs.view : "shelf",
       timeline: prefs.timeline === true,
       zoom: Number.isInteger(prefs.zoom) ? prefs.zoom : 0,
       months: [],
@@ -6599,7 +6776,7 @@
 
     function savePrefs() {
       try {
-        window.localStorage?.setItem("cw.profile.playback", JSON.stringify(heldPrefs({ type: state.filters.type, sort: state.filters.sort, trackerStatus: state.filters.trackerStatus, trackerTag: state.filters.trackerTag, view: state.view, pageSize: state.desktopPageSize, mobilePageSize: state.mobilePageSize, timeline: state.timeline, zoom: state.zoom }, state.linkHeld)));
+        window.localStorage?.setItem("cw.profile.playback", JSON.stringify(heldPrefs({ type: state.filters.type, sort: state.filters.sort, trackerStatus: state.filters.trackerStatus, trackerTag: state.filters.trackerTag, view: state.view, viewV: 2, pageSize: state.desktopPageSize, mobilePageSize: state.mobilePageSize, timeline: state.timeline, zoom: state.zoom }, state.linkHeld)));
       } catch {}
     }
 
@@ -6682,11 +6859,11 @@
       const present = new Set(rows.map((row) => `${row.provider}:${row.instance}`));
       const entries = rows.map((row) => timelineChipEntry(
         { provider: row.provider, instance: row.instance },
-        "source",
+        "present",
         { action: canAct() && !!window.CW?.ItemActions, play: row.rid, title: `${row.provider_label}: resume point` },
       ));
       for (const ref of liveRouteProviders(item)) {
-        if (!present.has(`${ref.provider}:${ref.instance}`)) entries.push(timelineChipEntry(ref, "source", { title: ref.title }));
+        if (!present.has(`${ref.provider}:${ref.instance}`)) entries.push(timelineChipEntry(ref, "sink", { title: ref.title }));
       }
       return providerChipStrip(entries, "cw-hist-provider");
     };
@@ -6762,6 +6939,150 @@
       </article>`;
     }
 
+    const clockOf = (seconds) => {
+      const total = Math.max(0, Math.round(Number(seconds) || 0));
+      const hours = Math.floor(total / 3600);
+      const minutes = Math.floor((total % 3600) / 60);
+      return hours ? `${hours}:${timelinePad(minutes)}:${timelinePad(total % 60)}` : `${minutes}:${timelinePad(total % 60)}`;
+    };
+    const recordEpoch = (record) => epochOf(record?.updated_at || record?.progress_at);
+
+    function positions(item) {
+      return recordsOf(item).map((record) => {
+        const pct = Number(record?.progress_percent);
+        if (record?.progress_percent == null || !Number.isFinite(pct)) return null;
+        const length = Number(record?.duration_seconds || item?.duration_seconds);
+        const at = Math.max(0, Math.min(100, pct));
+        return { record, ref: { provider: String(record.provider || "").toUpperCase(), instance: String(record.instance_id || "default") }, pct: at, seconds: Number.isFinite(length) && length > 0 ? (length * at) / 100 : null };
+      }).filter(Boolean);
+    }
+
+    const stampOf = (entry) => (entry ? (entry.seconds != null ? clockOf(entry.seconds) : `${Math.round(entry.pct)}%`) : "");
+
+    function conflictOf(item) {
+      const list = positions(item);
+      if (list.length < 2) return null;
+      const latest = list.reduce((best, entry) => (recordEpoch(entry.record) > recordEpoch(best.record) ? entry : best), list[0]);
+      let minutes = 0;
+      let percent = 0;
+      for (const entry of list) {
+        if (entry === latest) continue;
+        if (entry.seconds != null && latest.seconds != null) minutes = Math.max(minutes, Math.abs(entry.seconds - latest.seconds) / 60);
+        else percent = Math.max(percent, Math.abs(entry.pct - latest.pct));
+      }
+      if (minutes < 2 && percent < 3) return null;
+      const targets = list.filter((entry) => entry !== latest && entry.record?.can_update_progress && latest.pct >= 2 && latest.pct < Number(entry.record.editable_progress_max_exclusive || 100) && Math.abs(entry.pct - latest.pct) >= 0.5);
+      const gap = minutes >= 2 ? T("profile.upNext.minutes", { count: Math.round(minutes) }) : `${Math.round(percent)}%`;
+      return { latest, targets, gap };
+    }
+
+    function tapeArt(item) {
+      const show = isEpisodeItem(item) ? showTmdbId(item) : "";
+      const cover = poster(item, "w342");
+      const art = show && item?.season != null && item?.episode != null
+        ? `/art/tmdb/tv/${encodeURIComponent(show)}?fallback=2&av=${encodeURIComponent(document.documentElement.dataset.cwArt || "t")}&size=w780&kind=still&season=${encodeURIComponent(item.season)}&episode=${encodeURIComponent(item.episode)}`
+        : watchlistPreviewArt(item, "w780") || cover;
+      const fallback = art === cover ? "" : cover;
+      return `<img data-src="${esc(art)}" data-fallback="${esc(fallback)}" alt="" decoding="async" onerror="const f=this.dataset.fallback;this.dataset.fallback='';if(f){this.src=f}else{this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'}">`;
+    }
+
+    function shelfGroup(item) {
+      const live = liveState(item);
+      if (live === "playing" || live === "buffering") return "live";
+      const pct = progressOf(item);
+      const left = Number(item?.remaining_seconds);
+      if ((Number.isFinite(left) && left > 0 && left <= 600) || (pct != null && pct >= 90)) return "almost";
+      const epoch = pausedEpoch(item);
+      if (epoch && Date.now() / 1000 - epoch > 30 * 86400) return "forgotten";
+      return "progress";
+    }
+
+    function tape(item, index) {
+      const key = keyOf(item);
+      const title = titleFor(item);
+      const code = codeFor(item);
+      const list = positions(item);
+      const pct = progressOf(item);
+      const top = list.length ? Math.max(...list.map((entry) => entry.pct)) : pct ?? 0;
+      const lead = list.reduce((best, entry) => (!best || recordEpoch(entry.record) > recordEpoch(best.record) ? entry : best), null);
+      const live = liveState(item);
+      const conflict = conflictOf(item);
+      const remaining = remainingOf(item);
+      const sub = [code, item?.media_type === "movie" ? item?.year : item?.episode_title, pausedLabel(item)].map((part) => String(part ?? "").trim()).filter((part, at, parts) => part && parts.indexOf(part) === at).join(" · ");
+      const clusters = [];
+      for (const entry of [...list].sort((a, b) => a.pct - b.pct)) {
+        const last = clusters[clusters.length - 1];
+        if (last && entry.pct - last[last.length - 1].pct < 5) last.push(entry);
+        else clusters.push([entry]);
+      }
+      const pins = clusters.map((group, order) => {
+        const head = group.reduce((best, entry) => (recordEpoch(entry.record) > recordEpoch(best.record) ? entry : best), group[0]);
+        const logo = providerLogo(head.ref.provider);
+        const label = group.map((entry) => T("profile.playback.resumeAt", { name: accountName(entry.ref), position: stampOf(entry) })).join(", ");
+        const mark = group.length > 1 ? `<b>${esc(numberFmt.format(group.length))}</b>` : logo ? `<img src="${esc(logo)}" alt="" loading="lazy">` : `<b>${esc(head.ref.provider.slice(0, 2))}</b>`;
+        return `<span class="cw-tape-pin${group.length > 1 ? " is-group" : ""}" style="--at:${head.pct}%;--o:${order}" title="${esc(label)}" role="img" aria-label="${esc(label)}">${mark}</span>`;
+      }).join("");
+      const rail = `<span class="cw-tape-rail"><i style="width:${top}%"></i></span>${pins}`;
+      const track = canAct() && item.can_update_progress
+        ? `<button type="button" class="cw-tape-track" data-playback-seek="${esc(key)}" title="${TH("profile.playback.seekHint")}" aria-label="${esc(`${T("profile.playback.edit")}: ${title}`)}">${rail}</button>`
+        : `<span class="cw-tape-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(top)}" aria-label="${TH("profile.rows.progress")}">${rail}</span>`;
+      const liveBadge = live === "playing" || live === "buffering"
+        ? `<span class="cw-hist-badge cw-play-live"><span class="cw-play-live-dot" aria-hidden="true"></span>${live === "playing" ? TH("profile.playback.playingNow") : TH("profile.playback.buffering")}</span>`
+        : "";
+      const buttons = [
+        conflict && conflict.targets.length && canAct() ? `<button type="button" class="cw-btn cw-tape-align" data-playback-align="${esc(key)}"><span class="material-symbols-rounded" aria-hidden="true">sync</span><span>${TH("profile.playback.alignLatest")}</span></button>` : "",
+        canAct() && item.can_mark_watched ? `<button type="button" class="cw-btn cw-tape-done" data-playback-quick="${esc(key)}" aria-label="${esc(`${T("profile.playback.markWatchedTitle")}: ${title}`)}"><span class="material-symbols-rounded" aria-hidden="true">check_circle</span><span>${TH("profile.playback.markWatchedTitle")}</span></button>` : "",
+        actions(item, key),
+      ].join("");
+      return `<article class="cw-tape${state.selected.has(key) ? " is-selected" : ""}" data-playback-key="${esc(key)}" style="--i:${index}">
+        <button class="cw-tape-art cw-play-open" type="button" data-profile-poster-key="${esc(storePosterItem(item))}" aria-label="${esc(T("profile.cards.showDetailsFor", { title }))}">
+          ${tapeArt(item)}
+          ${liveBadge}
+          ${lead ? `<span class="cw-tape-stamp">${esc(stampOf(lead))}</span>` : ""}
+        </button>
+        ${selectBox(key)}
+        <div class="cw-tape-body">
+          <div class="cw-tape-head">
+            <span class="cw-tape-titles"><strong class="cw-tape-title">${esc(title)}</strong><span class="cw-tape-sub">${esc(sub)}${trackerBadges(item)}</span></span>
+            ${remaining ? `<span class="cw-tape-left">${esc(remaining)}</span>` : ""}
+          </div>
+          ${track}
+          <div class="cw-tape-foot">
+            <span class="cw-hist-providers">${providerChips(item)}</span>
+            ${conflict ? `<span class="cw-tape-conflict"><span class="material-symbols-rounded" aria-hidden="true">call_split</span>${esc(T("profile.playback.positionsDiffer", { gap: conflict.gap }))}</span>` : ""}
+            <span class="cw-tape-actions">${buttons}</span>
+          </div>
+        </div>
+      </article>`;
+    }
+
+    function shelf() {
+      const groups = { live: [], almost: [], progress: [], forgotten: [] };
+      state.items.forEach((item) => groups[shelfGroup(item)].push(item));
+      const icons = { live: "play_circle", almost: "flag", progress: "pause_circle", forgotten: "hourglass_bottom" };
+      let index = 0;
+      return Object.entries(groups).filter(([, items]) => items.length).map(([group, items]) => {
+        const bulk = group === "forgotten" && canAct()
+          ? `<span class="cw-tape-group-actions">${items.some((item) => item.can_mark_watched) ? `<button type="button" class="cw-btn" data-playback-group="${group}" data-playback-group-action="mark_watched"><span class="material-symbols-rounded" aria-hidden="true">done_all</span><span>${TH("profile.playback.markAll")}</span></button>` : ""}${items.some((item) => item.can_remove_progress) ? `<button type="button" class="cw-btn" data-playback-group="${group}" data-playback-group-action="remove_progress"><span class="material-symbols-rounded" aria-hidden="true">delete_sweep</span><span>${TH("profile.playback.clearAll")}</span></button>` : ""}</span>`
+          : "";
+        return `<section class="cw-tape-group" data-shelf-group="${group}">
+          <div class="cw-tape-group-head"><span class="cw-tape-group-title"><span class="material-symbols-rounded" aria-hidden="true">${icons[group]}</span><h3>${TH(`profile.playback.groups.${group}`)}</h3><span class="cw-un-count">${esc(count(items.length))}</span></span><span class="cw-tape-group-hint">${TH(`profile.playback.groups.${group}Hint`)}</span>${bulk}</div>
+          <div class="cw-tape-list">${items.map((item) => tape(item, index++)).join("")}</div>
+        </section>`;
+      }).join("");
+    }
+
+    async function alignLatest(item) {
+      const conflict = conflictOf(item);
+      if (!conflict?.targets.length || state.pendingAction) return;
+      const title = T("profile.playback.alignConfirm", { count: conflict.targets.length, name: accountName(conflict.latest.ref), position: stampOf(conflict.latest) });
+      const confirmed = window.CW?.MobileUI?.mobile()
+        ? await window.CW.MobileUI.confirm({ title, message: "", confirmLabel: T("profile.playback.alignLatest") })
+        : window.confirm(title);
+      if (!confirmed) return;
+      await runAction("update_progress", [item], { percent: Math.round(conflict.latest.pct * 100) / 100, only: conflict.targets.map((entry) => entry.record) });
+    }
+
     function emptyMessage() {
       const configured = state.providers.filter((p) => p.configured && p.read);
       if (!configured.length) return T("profile.playback.emptyConnect");
@@ -6778,7 +7099,8 @@
       if (playbackPaint?.signature === signature && playbackPaint.node === host.firstChild) { syncSelection(); return; }
       timelineImages.release(host);
       const list = state.view === "list";
-      host.dataset.view = list ? "list" : "grid";
+      const first = !playbackPaint;
+      host.dataset.view = state.view;
       if (!state.items.length) {
         host.innerHTML = empty(emptyMessage(), "play_circle");
         playbackPaint = {signature, node:host.firstChild};
@@ -6786,7 +7108,13 @@
         return;
       }
       const render = (item) => (list ? row(item) : card(item));
-      if (!state.timeline || state.filters.sort !== "last_updated") {
+      if (state.view === "shelf") {
+        host.innerHTML = shelf();
+        if (first) {
+          host.classList.add("is-entering");
+          window.setTimeout(() => host.classList.remove("is-entering"), 1400);
+        }
+      } else if (!state.timeline || state.filters.sort !== "last_updated") {
         host.innerHTML = `<section class="cw-hist-day"><div class="cw-hist-day-body">${state.items.map(render).join("")}</div></section>`;
       } else {
         const dayFmt = timelineFormatter({ weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -7134,7 +7462,7 @@
       if (host && !state.loaded && !snapshot.restored) {
         timelineImages.release(host);
         host.dataset.view = state.view;
-        host.innerHTML = `<div class="cw-hist-day-body">${state.view === "list" ? skeleton("collectionRow", 6) : skeleton("historyCard", 8)}</div>`;
+        host.innerHTML = `<div class="cw-hist-day-body">${state.view === "grid" ? skeleton("historyCard", 8) : skeleton("collectionRow", 6)}</div>`;
       }
       if (!background) host?.setAttribute("aria-busy", "true");
       const data = await request(`/api/playback_progress/items?${query({ force, month })}&progressive=true`);
@@ -7282,9 +7610,9 @@
       });
     }
 
-    async function runAction(action, items, { confirmFirst = false } = {}) {
+    async function runAction(action, items, { confirmFirst = false, initial = null, percent = null, only = null } = {}) {
       if (!canAct() || !items.length || state.pendingAction) return;
-      const payloads = actionPayloads(items, action);
+      const payloads = actionPayloads(items, action).filter((payload) => !only || only.includes(payload.record));
       if (!payloads.length) {
         toast(`${actionTitle(action)} is not supported for ${items.length === 1 ? "this record" : "the selected records"}.`, true);
         return;
@@ -7300,10 +7628,12 @@
       syncActionUI();
       try {
         let progressPercent = null;
-        if (action === "update_progress") {
+        if (action === "update_progress" && percent != null) {
+          progressPercent = percent;
+        } else if (action === "update_progress") {
           const records = payloads.map((payload) => payload.record);
           const max = editableMax(records);
-          progressPercent = await askProgress(averageProgress(records, max), payloads.length, max);
+          progressPercent = await askProgress(initial ?? averageProgress(records, max), payloads.length, max);
           if (progressPercent == null) return;
         } else if (confirmFirst) {
           const skipped = items.flatMap(recordsOf).length - payloads.length;
@@ -7337,7 +7667,12 @@
           const done = Number(res.successful) || 0;
           succeeded = done > 0;
           showActionResult(action, items, payloads, Array.isArray(res.results) ? res.results : payloads.map(() => ({ ok: done === payloads.length })), confirmFirst);
-          toast(`${count(done)} done · ${count(res.failed)} failed · ${count(res.unsupported)} unsupported`, !succeeded);
+          const results = Array.isArray(res.results) ? res.results : [];
+          const problems = payloads.flatMap((payload, index) => results[index] && !results[index].ok ? [`${accountName({ provider: payload.provider, instance: payload.instance_id || "default" })}: ${results[index].message || T("profile.playback.actionFailed")}`] : []);
+          const title = T({ update_progress: "profile.playback.result.updated", mark_watched: "profile.playback.result.marked", remove_progress: "profile.playback.result.removed" }[action]);
+          if (!succeeded) toast(T("profile.playback.actionFailed"), true, { detail: problems.slice(0, 3).join(" · ") });
+          else if (done < payloads.length) toast(title, false, { tone: "warn", detail: [T("profile.playback.result.partial", { done, total: payloads.length }), ...problems.slice(0, 3)].join(" · ") });
+          else toast(title, false, { detail: T("profile.playback.result.providers", { count: done }) });
         }
         if (!succeeded) return;
         await new Promise((resolve) => setTimeout(resolve, 750));
@@ -7556,8 +7891,91 @@
       document.addEventListener("keydown", (event) => {
         if (event.key === "Escape") toggleFilters(false);
       });
+      let seekDrag = null;
+      let seekClickUntil = 0;
+      const seekPercent = (drag, clientX) => Math.max(2, Math.min(drag.top, Math.round(((clientX - drag.rect.left) / drag.rect.width) * 100)));
+      const seekPreview = (drag) => {
+        drag.track.style.setProperty("--seek", `${drag.pct}%`);
+        drag.label.textContent = `${drag.pct}%`;
+      };
+      const seekEnd = (apply) => {
+        const drag = seekDrag;
+        if (!drag) return;
+        seekDrag = null;
+        seekClickUntil = Date.now() + 400;
+        const clear = () => {
+          drag.track.classList.remove("is-seeking");
+          drag.track.style.removeProperty("--seek");
+          drag.handle.remove();
+        };
+        if (apply) void runAction("update_progress", [drag.item], { percent: drag.pct }).finally(clear);
+        else clear();
+      };
+      host.addEventListener("pointerdown", (event) => {
+        const seek = event.target?.closest?.("[data-playback-seek]");
+        if (!seek || event.button !== 0 || seekDrag || state.pendingAction) return;
+        const item = state.items.find((entry) => keyOf(entry) === seek.dataset.playbackSeek);
+        const records = item ? actionPayloads([item], "update_progress").map((payload) => payload.record) : [];
+        const rect = seek.getBoundingClientRect();
+        if (!records.length || !rect.width) return;
+        event.preventDefault();
+        const handle = document.createElement("span");
+        handle.className = "cw-tape-seek";
+        handle.setAttribute("aria-hidden", "true");
+        handle.append(document.createElement("b"));
+        seek.append(handle);
+        seekDrag = { track: seek, item, rect, top: sliderMax(editableMax(records)), handle, label: handle.firstChild, pointer: event.pointerId, pct: 0 };
+        seekDrag.pct = seekPercent(seekDrag, event.clientX);
+        seek.classList.add("is-seeking");
+        seek.setPointerCapture?.(event.pointerId);
+        seekPreview(seekDrag);
+      });
+      host.addEventListener("pointermove", (event) => {
+        if (!seekDrag || event.pointerId !== seekDrag.pointer) return;
+        seekDrag.pct = seekPercent(seekDrag, event.clientX);
+        seekPreview(seekDrag);
+      });
+      host.addEventListener("pointerup", (event) => {
+        if (seekDrag && event.pointerId === seekDrag.pointer) seekEnd(true);
+      });
+      host.addEventListener("pointercancel", () => seekEnd(false));
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") seekEnd(false);
+      });
       host.addEventListener("click", (event) => {
         const target = event.target;
+        const find = (key) => state.items.find((entry) => keyOf(entry) === key);
+        const quick = target?.closest?.("[data-playback-quick]");
+        if (quick) {
+          event.preventDefault();
+          const item = find(quick.dataset.playbackQuick);
+          if (item) void runAction("mark_watched", [item]);
+          return;
+        }
+        const align = target?.closest?.("[data-playback-align]");
+        if (align) {
+          event.preventDefault();
+          const item = find(align.dataset.playbackAlign);
+          if (item) void alignLatest(item);
+          return;
+        }
+        const seek = target?.closest?.("[data-playback-seek]");
+        if (seek) {
+          event.preventDefault();
+          if (Date.now() < seekClickUntil) return;
+          const item = find(seek.dataset.playbackSeek);
+          const rect = seek.getBoundingClientRect();
+          const initial = event.detail && rect.width ? Math.round(((event.clientX - rect.left) / rect.width) * 100) : null;
+          if (item) void runAction("update_progress", [item], { initial });
+          return;
+        }
+        const group = target?.closest?.("[data-playback-group-action]");
+        if (group) {
+          event.preventDefault();
+          const items = state.items.filter((item) => shelfGroup(item) === group.dataset.playbackGroup);
+          if (items.length) void runAction(group.dataset.playbackGroupAction, items, { confirmFirst: true });
+          return;
+        }
         const menuButton = target?.closest?.("[data-playback-menu]");
         if (menuButton) {
           event.preventDefault();
@@ -7639,7 +8057,7 @@
         }
         const viewBtn = target?.closest?.("[data-playback-view]");
         if (viewBtn) {
-          const next = viewBtn.dataset.playbackView === "list" ? "list" : "grid";
+          const next = ["list", "shelf"].includes(viewBtn.dataset.playbackView) ? viewBtn.dataset.playbackView : "grid";
           if (next === state.view) return;
           state.view = next;
           savePrefs();
@@ -7701,6 +8119,663 @@
     return { open, wire, refresh: (force = false) => load({force, background:!force}), invalidate: () => { state.loaded = false; state.revision++; } };
   })();
 
+  const upNextPanel = accountPage ? null : (() => {
+    const DAY = 86400;
+    const STALLED_DAYS = 180;
+    const BUDGETS = [[45, "profile.upNext.budget.m45"], [60, "profile.upNext.budget.h1"], [120, "profile.upNext.budget.h2"], [180, "profile.upNext.budget.h3"], [480, "profile.upNext.budget.weekend"]];
+    const SORTS = ["recent", "finish", "behind", "aired", "title"];
+    const STRIP_LIMIT = 60;
+    const q = (suffix) => $(`#profile-upnext-${suffix}`);
+    const panel = () => $("#profile-panel-upnext");
+    const prefs = (() => {
+      try {
+        const raw = JSON.parse(window.localStorage?.getItem("cw.profile.upnext") || "{}");
+        return raw && typeof raw === "object" ? raw : {};
+      } catch {
+        return {};
+      }
+    })();
+    const state = {
+      loaded: false,
+      seq: 0,
+      data: null,
+      view: prefs.view === "runway" ? "runway" : "deck",
+      sort: SORTS.includes(prefs.sort) ? prefs.sort : "recent",
+      budget: BUDGETS.some(([minutes]) => minutes === prefs.budget) ? prefs.budget : 120,
+      account: "",
+      search: "",
+      shuffle: 0,
+      advanced: new Map(),
+      painted: false,
+      lineupKeys: [],
+      openedAt: 0,
+    };
+    const av = () => encodeURIComponent(document.documentElement.dataset.cwArt || "t");
+    const code = (season, episode) => `S${timelinePad(season)}E${timelinePad(episode)}`;
+    const duration = (minutes) => {
+      const value = Math.max(0, Math.round(Number(minutes) || 0));
+      return value >= 60 ? `${Math.floor(value / 60)}h ${timelinePad(value % 60)}m` : `${value}m`;
+    };
+    const dayOf = (value) => String(value || "").slice(0, 10);
+    const epochAt = (value) => {
+      const parsed = Date.parse(String(value || ""));
+      return Number.isFinite(parsed) ? Math.floor(parsed / 1000) : 0;
+    };
+    const tmdbOf = (row) => String(row?.show_ids?.tmdb || row?.art?.tmdb || "");
+    const refKey = (ref) => `${String(ref?.provider || "").toUpperCase()}:${String(ref?.instance || "default")}`;
+    const savePrefs = () => {
+      try { window.localStorage?.setItem("cw.profile.upnext", JSON.stringify({ view: state.view, sort: state.sort, budget: state.budget })); } catch {}
+    };
+    const stillUrl = (tmdb, season, episode, hasStill) => `/art/tmdb/tv/${encodeURIComponent(tmdb)}?fallback=2&av=${av()}&size=w780&kind=${hasStill ? `still&season=${encodeURIComponent(season)}&episode=${encodeURIComponent(episode)}` : `backdrop${window.CW?.ArtChoice?.param?.("tv", tmdb) || ""}`}`;
+    const logoUrl = (tmdb) => `/art/tmdb/tv/${encodeURIComponent(tmdb)}?kind=logo&av=${av()}&size=w500${window.CW?.ArtChoice?.param?.("tv", tmdb) || ""}`;
+    const posterUrl = (tmdb) => `/art/tmdb/tv/${encodeURIComponent(tmdb)}?fallback=2&kind=poster&size=w185${window.CW?.ArtChoice?.param?.("tv", tmdb) || ""}`;
+
+    function seasonEpisodes(row, season) {
+      const progress = state.data?.seasons?.[`${tmdbOf(row)}:${season}`];
+      return Array.isArray(progress?.episodes) ? progress.episodes : [];
+    }
+
+    function seriesSeason(row, season) {
+      return (row.series?.seasons || []).find((entry) => Number(entry.season) === Number(season)) || null;
+    }
+
+    function shownRow(raw) {
+      const tmdb = tmdbOf(raw);
+      const done = state.advanced.get(tmdb);
+      if (!done) return raw;
+      if (raw.season > done.season || (raw.season === done.season && raw.episode > done.episode)) {
+        state.advanced.delete(tmdb);
+        return raw;
+      }
+      const marked = (entry) => entry.season === done.season && entry.marks ? { ...entry, marks: entry.marks.split("").map((mark, index) => (index + 1 <= done.episode && mark !== "u" ? "w" : mark)).join(""), watched: Math.max(entry.watched, done.episode) } : entry;
+      const series = raw.series ? { ...raw.series, seasons: raw.series.seasons.map(marked), watched: raw.series.watched + 1, left: Math.max(0, raw.series.left - 1) } : raw.series;
+      if (series?.runtime) series.minutes_left = series.left * series.runtime;
+      const following = seasonEpisodes(raw, done.season).find((entry) => entry.episode > done.episode && entry.status !== "upcoming" && entry.status !== "unknown");
+      if (!following) return { ...raw, series, cw_advancing: true };
+      return { ...raw, series, episode: following.episode, episode_title: following.title || "", air_date: following.air_date || raw.air_date, has_still: true, date: new Date().toISOString(), cw_advanced: true };
+    }
+
+    function rows() {
+      const list = Array.isArray(state.data?.next) ? state.data.next.map(shownRow) : [];
+      const needle = state.search.trim().toLowerCase();
+      return list.filter((row) => (!needle || String(row.title || "").toLowerCase().includes(needle))
+        && (!state.account || (row.accounts || []).some((ref) => refKey(ref) === state.account)));
+    }
+
+    function runtimeOf(row) {
+      const entry = seasonEpisodes(row, row.season).find((ep) => ep.episode === row.episode);
+      return Number(entry?.runtime) || Number(row.series?.runtime) || 0;
+    }
+
+    function groupOf(row) {
+      if (row.cw_note?.status === "on_hold") return "hold";
+      const last = epochAt(row.date);
+      if (last && Date.now() / 1000 - last > STALLED_DAYS * DAY) return "stalled";
+      if (last && row.air_date && dayOf(row.air_date) > dayOf(row.date)) return "new";
+      return "going";
+    }
+
+    function newCount(row) {
+      const last = dayOf(row.date);
+      if (!last) return 0;
+      return seasonEpisodes(row, row.season).filter((ep) => ep.episode >= row.episode && ep.status === "unwatched" && dayOf(ep.air_date) > last).length || (groupOf(row) === "new" ? 1 : 0);
+    }
+
+    function sorted(list) {
+      const out = [...list];
+      const left = (row) => (Number.isFinite(Number(row.series?.left)) ? Number(row.series.left) : Number(row.aired_episodes_left) || 0);
+      if (state.sort === "finish") out.sort((a, b) => (left(a) || 1e9) - (left(b) || 1e9));
+      else if (state.sort === "behind") out.sort((a, b) => left(b) - left(a));
+      else if (state.sort === "aired") out.sort((a, b) => String(b.air_date || "").localeCompare(String(a.air_date || "")));
+      else if (state.sort === "title") out.sort((a, b) => String(a.title || "").localeCompare(String(b.title || "")));
+      return out;
+    }
+
+    function marksOf(row, season) {
+      const entry = seriesSeason(row, season);
+      if (entry?.marks) return entry.marks.replace(/u+$/, "");
+      const episodes = seasonEpisodes(row, season);
+      if (!episodes.length) return "";
+      return episodes.map((ep) => (ep.status === "watched" ? "w" : ep.status === "unwatched" ? "a" : "u")).join("").replace(/u+$/, "");
+    }
+
+    function ticks(marks, nextEpisode) {
+      return marks.split("").map((mark, index) => `<i class="${index + 1 === nextEpisode && mark !== "w" ? "is-n" : `is-${mark}`}" style="--t:${index}"></i>`).join("");
+    }
+
+    function chips(row) {
+      const refs = timelineEndpoints(row.accounts || []);
+      if (!refs.length) return "";
+      return `<span class="cw-hist-providers cw-un-providers">${refs.map((ref) => timelineProviderChip(ref, "present")).join("")}</span>`;
+    }
+
+    function lastLine(row) {
+      const epoch = epochAt(row.date);
+      if (!epoch) return "";
+      return T("profile.overview.watchedAgo", { time: relTime(epoch) });
+    }
+
+    function leftLine(row) {
+      const left = Number(row.series?.left);
+      if (!Number.isFinite(left) || left <= 0) return "";
+      const minutes = Number(row.series?.minutes_left);
+      return minutes > 0 ? T("profile.upNext.leftTime", { count: left, time: duration(minutes) }) : T("profile.upNext.left", { count: left });
+    }
+
+    function posterKey(row) {
+      const tmdb = tmdbOf(row);
+      const label = code(row.season, row.episode);
+      return storePosterItem({ ...row, type: "show", tmdb, ids: { tmdb }, episode_label: label, detail_view: { season: row.season, episode: row.episode } });
+    }
+
+    function badgeOf(row, group) {
+      if (row.cw_advancing) return T("profile.upNext.updating");
+      const fresh = group === "new" ? newCount(row) : 0;
+      if (fresh) return T("profile.upNext.badgeNew", { count: fresh });
+      const left = Number(row.aired_episodes_left);
+      return Number.isInteger(left) && left > 0 ? T("profile.overview.airedLeft", { count: left }) : T("profile.overview.upNext");
+    }
+
+    function watchButton(row) {
+      if (!canWriteRecords() || row.cw_advancing) return "";
+      const label = T("profile.upNext.markWatched", { code: code(row.season, row.episode) });
+      return `<button type="button" class="cw-un-check" data-upnext-watch="${esc(tmdbOf(row))}" title="${esc(label)}" aria-label="${esc(`${label}: ${row.title || ""}`)}"><span class="material-symbols-rounded" aria-hidden="true">check</span></button>`;
+    }
+
+    function card(row, group, index) {
+      const tmdb = tmdbOf(row);
+      const minutes = runtimeOf(row);
+      const season = seriesSeason(row, row.season);
+      const marks = marksOf(row, row.season);
+      const strip = marks && marks.length <= STRIP_LIMIT ? `<span class="cw-un-strip" role="img" aria-label="${esc(T("profile.upNext.strip", { watched: season?.watched ?? marks.split("w").length - 1, total: marks.length }))}">${ticks(marks, row.episode)}</span>` : "";
+      const seasonLine = season ? T("profile.upNext.seasonOf", { season: row.season, watched: season.watched, total: Number.isFinite(Number(season.aired)) ? season.aired : season.total }) : T("profile.upNext.season", { season: row.season });
+      const title = row.title || T("common.media.untitled");
+      const classes = ["cw-un-card", row.cw_advanced ? "is-advanced" : "", row.cw_advancing ? "is-advancing" : ""].filter(Boolean).join(" ");
+      return `<article class="${classes}" data-upnext-key="${esc(tmdb)}" data-upnext-group="${esc(group)}" style="--i:${index}">
+        <button class="cw-un-art" type="button" data-profile-poster-key="${esc(posterKey(row))}" aria-label="${esc(T("profile.upNext.openEpisode", { title, code: code(row.season, row.episode) }))}">
+          <img class="cw-un-still" data-src="${esc(stillUrl(tmdb, row.season, row.episode, row.has_still))}" alt="" decoding="async" onerror="this.onerror=null;this.remove()">
+          <span class="cw-un-badge">${esc(badgeOf(row, group))}</span>
+          ${minutes ? `<span class="cw-un-runtime">${esc(T("profile.upNext.minutes", { count: minutes }))}</span>` : ""}
+          <span class="cw-un-copy"><span class="cw-un-logo"><img data-src="${esc(logoUrl(tmdb))}" alt="" decoding="async" onload="this.closest('.cw-un-art').classList.add('has-logo')" onerror="this.remove()"><strong>${esc(title)}</strong></span><span class="cw-un-code">${esc(T("profile.upNext.upNextCode", { code: code(row.season, row.episode) }))}</span><span class="cw-un-episode">${esc(row.episode_title || code(row.season, row.episode))}</span></span>
+        </button>
+        <div class="cw-un-body">
+          <div class="cw-un-meta"><span>${esc(seasonLine)}</span><span>${esc(leftLine(row))}</span></div>
+          ${strip}
+          <span class="cw-un-last">${esc(lastLine(row))}</span>
+          <div class="cw-un-foot">
+            ${chips(row)}
+            <span class="cw-un-actions">${cardActionsButton(`data-upnext-menu="${esc(tmdb)}"`, T("profile.cards.actionsFor", { title }))}${watchButton(row)}</span>
+          </div>
+        </div>
+      </article>`;
+    }
+
+    function statusButtons(row) {
+      if (!cwTracker || !row.cw_note || !canWriteRecords()) return "";
+      const button = (status, icon, label) => `<button type="button" class="cw-btn" data-upnext-status="${esc(status)}" data-upnext-key="${esc(tmdbOf(row))}"><span class="material-symbols-rounded" aria-hidden="true">${icon}</span><span>${TH(label)}</span></button>`;
+      return row.cw_note.status === "on_hold"
+        ? button("watching", "play_circle", "profile.upNext.backToWatching")
+        : `${button("on_hold", "pause_circle", "profile.upNext.hold")}${button("dropped", "do_not_disturb_on", "profile.upNext.drop")}`;
+    }
+
+    function seriesRow(row, group, index) {
+      const tmdb = tmdbOf(row);
+      const title = row.title || T("common.media.untitled");
+      const series = row.series || {};
+      const aired = Number(series.aired);
+      const epoch = epochAt(row.date);
+      const facts = [
+        aired > 0 ? T("profile.upNext.series.episodesOf", { count: aired, watched: numberFmt.format(Number(series.watched) || 0), total: numberFmt.format(aired) }) : "",
+        epoch ? T("profile.overview.watchedAgo", { time: relTime(epoch) }) : "",
+      ].filter(Boolean).join(" · ");
+      const minutes = runtimeOf(row);
+      const label = [T("profile.upNext.upNextCode", { code: code(row.season, row.episode) }), minutes ? T("profile.upNext.minutes", { count: minutes }) : ""].filter(Boolean).join(" · ");
+      const key = posterKey(row);
+      const open = esc(T("profile.upNext.openEpisode", { title, code: code(row.season, row.episode) }));
+      const classes = ["cw-un-srow", row.cw_advanced ? "is-advanced" : "", row.cw_advancing ? "is-advancing" : ""].filter(Boolean).join(" ");
+      return `<article class="${classes}" data-upnext-key="${esc(tmdb)}" data-upnext-group="${esc(group)}" style="--i:${index}">
+        <button class="cw-un-srow-poster" type="button" data-profile-poster-key="${esc(key)}" aria-label="${open}"><img data-src="${esc(posterUrl(tmdb))}" alt="" decoding="async" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'"></button>
+        <div class="cw-un-srow-body">
+          <div class="cw-un-srow-top"><h4 class="cw-un-srow-title">${esc(title)}${row.year ? ` <span>${esc(row.year)}</span>` : ""}</h4>${chips(row)}</div>
+          ${facts ? `<p class="cw-un-srow-facts">${esc(facts)}</p>` : ""}
+          ${stallTrack(row, true)}
+        </div>
+        <div class="cw-un-srow-next">
+          <button class="cw-un-srow-still" type="button" data-profile-poster-key="${esc(key)}" aria-label="${open}"><img data-src="${esc(stillUrl(tmdb, row.season, row.episode, row.has_still))}" alt="" decoding="async" onerror="this.remove()"></button>
+          <span class="cw-un-srow-ep"><small>${esc(label)}</small><strong>${esc(row.episode_title || code(row.season, row.episode))}</strong></span>
+          <span class="cw-un-actions">${group === "hold" ? statusButtons(row) : ""}${cardActionsButton(`data-upnext-menu="${esc(tmdb)}"`, T("profile.cards.actionsFor", { title }))}${watchButton(row)}</span>
+        </div>
+      </article>`;
+    }
+
+    function stallTag(row) {
+      const series = row.series || {};
+      const seasons = (Array.isArray(series.new_seasons) ? series.new_seasons : []).map(Number).filter(Number.isFinite);
+      if (seasons.length === 1) return ["is-new", "fiber_new", T("profile.upNext.stalled.newSeason", { season: seasons[0] })];
+      if (seasons.length > 1) return ["is-new", "fiber_new", T("profile.upNext.stalled.newSeasons", { count: seasons.length })];
+      if (row.air_date && dayOf(row.date) && dayOf(row.air_date) > dayOf(row.date)) return ["is-new", "fiber_new", T("profile.upNext.stalled.newEpisodes", { code: code(row.season, row.episode) })];
+      if (series.status === "ended") return ["is-ended", "flag", T("profile.upNext.stalled.ended")];
+      if (series.status === "returning") return ["is-returning", "autorenew", T("profile.upNext.stalled.returning")];
+      return null;
+    }
+
+    function stallTrack(row, inline = false) {
+      const series = row.series || {};
+      const aired = Number(series.aired);
+      const left = Number(series.left);
+      const pct = aired > 0 ? Math.max(0, Math.min(100, Math.round((Number(series.watched) / aired) * 100))) : null;
+      const minutes = Number(series.minutes_left);
+      const remaining = Number.isFinite(left) && left > 0
+        ? (minutes > 0 ? T("profile.upNext.stalled.toFinish", { count: left, time: duration(minutes) }) : T("profile.upNext.stalled.episodesLeft", { count: left }))
+        : "";
+      const tag = stallTag(row);
+      const chip = tag ? `<span class="cw-un-tag ${tag[0]}"><span class="material-symbols-rounded" aria-hidden="true">${tag[1]}</span>${esc(tag[2])}</span>` : "";
+      const bar = pct == null ? "" : `<span class="cw-un-stall-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="${esc(T("profile.upNext.stalled.watched", { percent: pct }))}" style="--p:${pct}%"><i></i><b></b></span>`;
+      return `<span class="cw-un-stall">
+          <span class="cw-un-stall-head">${pct == null ? "" : `<span class="cw-un-stall-pct"><strong>${esc(numberFmt.format(pct))}%</strong> ${TH("profile.upNext.stalled.watchedShort")}</span>`}${chip}${inline && remaining ? `<span class="cw-un-stall-left">${esc(remaining)}</span>` : ""}</span>
+          ${bar}
+          ${remaining && !inline ? `<span class="cw-un-stall-foot">${esc(remaining)}</span>` : ""}
+        </span>`;
+    }
+
+    function stalledRow(row, index) {
+      const tmdb = tmdbOf(row);
+      const title = row.title || T("common.media.untitled");
+      const epoch = epochAt(row.date);
+      const stopped = epoch ? T("profile.upNext.stalled.stoppedAt", { code: code(row.season, row.episode), time: relTime(epoch) }) : code(row.season, row.episode);
+      return `<article class="cw-un-row is-compact is-stalled" data-upnext-key="${esc(tmdb)}" data-upnext-group="stalled" style="--i:${index}">
+        <button class="cw-un-poster" type="button" data-profile-poster-key="${esc(posterKey(row))}" aria-label="${esc(T("profile.upNext.openEpisode", { title, code: code(row.season, row.episode) }))}"><img data-src="${esc(posterUrl(tmdb))}" alt="" decoding="async" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'"></button>
+        <span class="cw-un-row-copy">
+          <strong>${esc(title)}</strong>
+          <span class="cw-un-row-next">${esc(stopped)}</span>
+          ${row.episode_title ? `<span class="cw-un-row-last">${esc(T("profile.upNext.stalled.nextIs", { title: row.episode_title }))}</span>` : ""}
+        </span>
+        <span class="cw-un-row-track">${stallTrack(row)}</span>
+        <span class="cw-un-actions">${statusButtons(row)}${cardActionsButton(`data-upnext-menu="${esc(tmdb)}"`, T("profile.cards.actionsFor", { title }))}${watchButton(row)}</span>
+      </article>`;
+    }
+
+    function section(group, list, body, open = true) {
+      if (!list.length) return "";
+      const head = `<span class="cw-un-group-title"><span class="material-symbols-rounded" aria-hidden="true">${{ new: "fiber_new", going: "play_circle", stalled: "hourglass_bottom", hold: "pause_circle", all: "queue_play_next" }[group]}</span><h3>${TH(`profile.upNext.groups.${group}`)}</h3><span class="cw-un-count">${esc(numberFmt.format(list.length))}</span></span><span class="cw-un-group-hint">${TH(`profile.upNext.groups.${group}Hint`)}</span>`;
+      if (group === "hold") return `<details class="cw-un-group" data-upnext-section="${group}"${open ? " open" : ""}><summary class="cw-un-group-head">${head}</summary>${body}</details>`;
+      return `<section class="cw-un-group" data-upnext-section="${group}"><div class="cw-un-group-head">${head}</div>${body}</section>`;
+    }
+
+    function queue(groups) {
+      const shows = [...groups.new, ...groups.going];
+      if (state.shuffle) {
+        let seed = state.shuffle;
+        const rand = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+        for (let index = shows.length - 1; index > 0; index--) {
+          const swap = Math.floor(rand() * (index + 1));
+          [shows[index], shows[swap]] = [shows[swap], shows[index]];
+        }
+      }
+      const lanes = shows.map((row) => {
+        const fallback = Number(row.series?.runtime) || runtimeOf(row) || 0;
+        const episodes = seasonEpisodes(row, row.season).filter((ep) => ep.episode >= row.episode && ep.status === "unwatched" || ep.episode === row.episode);
+        const list = (episodes.length ? episodes : [{ episode: row.episode, title: row.episode_title, runtime: runtimeOf(row) }])
+          .map((ep) => ({ row, season: row.season, episode: ep.episode, title: ep.episode === row.episode ? row.episode_title : ep.title, minutes: Number(ep.runtime) || fallback, still: ep.episode === row.episode ? row.has_still : true }))
+          .filter((ep) => ep.minutes > 0);
+        return { list, blocked: false };
+      });
+      const picked = [];
+      let used = 0;
+      for (let round = 0; round < 12; round++) {
+        let added = false;
+        for (const lane of lanes) {
+          if (lane.blocked || !lane.list[round]) continue;
+          const ep = lane.list[round];
+          if (used + ep.minutes > state.budget) {
+            lane.blocked = true;
+            continue;
+          }
+          used += ep.minutes;
+          picked.push(ep);
+          added = true;
+        }
+        if (!added) break;
+      }
+      return { picked, used };
+    }
+
+    function renderPlanner(groups) {
+      const host = q("planner");
+      if (!host) return;
+      const show = state.view === "deck" && (groups.new.length + groups.going.length) > 0;
+      host.hidden = !show;
+      if (!show) return;
+      const budgets = q("budgets");
+      const buttons = BUDGETS.map(([minutes, key]) => `<button type="button" data-upnext-budget="${minutes}" aria-pressed="${minutes === state.budget}" class="${minutes === state.budget ? "active" : ""}">${TH(key)}</button>`).join("");
+      if (budgets && budgets.dataset.signature !== `${state.budget}`) {
+        budgets.innerHTML = buttons;
+        budgets.dataset.signature = `${state.budget}`;
+      }
+      const { picked, used } = queue(groups);
+      const lineup = q("lineup");
+      if (lineup) {
+        const free = Math.max(0, state.budget - used);
+        const existing = new Map([...lineup.children].map((node) => [node.dataset.lineupKey, node]));
+        const keep = new Set();
+        picked.forEach((ep, index) => {
+          const tmdb = tmdbOf(ep.row);
+          const key = `${tmdb}:${ep.season}:${ep.episode}`;
+          let node = existing.get(key);
+          if (!node) {
+            node = document.createElement("li");
+            node.dataset.lineupKey = key;
+            node.className = "cw-un-block is-new";
+            const label = code(ep.season, ep.episode);
+            const openKey = storePosterItem({ ...ep.row, type: "show", tmdb, ids: { tmdb }, episode_label: label, detail_view: { season: ep.season, episode: ep.episode } });
+            node.innerHTML = `<button type="button" data-profile-poster-key="${esc(openKey)}" aria-label="${esc(T("profile.upNext.openEpisode", { title: ep.row.title || "", code: label }))}"><img src="${esc(stillUrl(tmdb, ep.season, ep.episode, ep.still))}" alt="" loading="lazy" decoding="async" onerror="this.remove()"><span class="cw-un-block-copy"><small>${esc(`${label} · ${T("profile.upNext.minutes", { count: ep.minutes })}`)}</small><strong>${esc(ep.row.title || "")}</strong><span>${esc(ep.title || "")}</span></span></button>`;
+            window.setTimeout(() => node.classList.remove("is-new"), 30);
+          }
+          node.style.flexGrow = String(ep.minutes);
+          node.style.setProperty("--i", String(index));
+          node.dataset.minutes = String(ep.minutes);
+          keep.add(node);
+          lineup.insertBefore(node, lineup.children[index] || null);
+        });
+        let freeNode = lineup.querySelector(".cw-un-free");
+        if (!freeNode) {
+          freeNode = document.createElement("li");
+          freeNode.className = "cw-un-free";
+          freeNode.setAttribute("aria-hidden", "true");
+        }
+        freeNode.style.flexGrow = String(free || 0.0001);
+        freeNode.textContent = free > 0 ? T("profile.upNext.planner.free", { time: duration(free) }) : "";
+        freeNode.hidden = free <= 0;
+        keep.add(freeNode);
+        lineup.append(freeNode);
+        for (const node of [...lineup.children]) {
+          if (keep.has(node)) continue;
+          if (node.classList.contains("is-leaving")) continue;
+          node.classList.add("is-leaving");
+          posterItems.delete(node.querySelector("[data-profile-poster-key]")?.dataset.profilePosterKey || "");
+          window.setTimeout(() => node.remove(), 320);
+        }
+        state.lineupKeys = picked.map((ep) => lineup.querySelector(`[data-lineup-key="${CSS.escape(`${tmdbOf(ep.row)}:${ep.season}:${ep.episode}`)}"] [data-profile-poster-key]`)?.dataset.profilePosterKey || "");
+      }
+      const summary = q("lineup-summary");
+      if (summary) summary.textContent = picked.length ? T("profile.upNext.planner.summary", { count: picked.length, used: duration(used), budget: duration(state.budget) }) : T("profile.upNext.planner.nothing", { budget: duration(state.budget) });
+      panel()?.querySelectorAll("[data-upnext-first],[data-upnext-shuffle]").forEach((button) => { button.disabled = !picked.length; });
+    }
+
+    function renderMetrics(list) {
+      const host = q("metrics");
+      if (!host) return;
+      const episodes = list.reduce((sum, row) => sum + (Number(row.series?.left) || 0), 0);
+      const minutes = list.reduce((sum, row) => sum + (Number(row.series?.minutes_left) || 0), 0);
+      const fresh = list.filter((row) => groupOf(row) === "new").length;
+      const tile = (value, label) => `<span class="cw-hub-records-stat"><strong>${esc(value)}</strong><span>${esc(label)}</span></span>`;
+      const html = [
+        tile(numberFmt.format(list.length), T("profile.upNext.metrics.shows")),
+        tile(numberFmt.format(fresh), T("profile.upNext.metrics.new")),
+        tile(numberFmt.format(episodes), T("profile.upNext.metrics.episodes")),
+        tile(minutes ? duration(minutes) : "—", T("profile.upNext.metrics.time")),
+      ].join("");
+      if (host.innerHTML !== html) host.innerHTML = html;
+      renderHubSummary();
+    }
+
+    function renderAccounts() {
+      const select = q("account");
+      if (!select) return;
+      const counts = new Map();
+      for (const row of state.data?.next || []) for (const ref of timelineEndpoints(row.accounts || [])) counts.set(refKey(ref), { ref, count: (counts.get(refKey(ref))?.count || 0) + 1 });
+      const options = [`<option value="">${TH("profile.records.allProviders")}</option>`].concat([...counts.values()]
+        .sort((a, b) => accountName(a.ref).localeCompare(accountName(b.ref)))
+        .map(({ ref }) => `<option value="${esc(refKey(ref))}" data-provider="${esc(ref.provider)}" data-label="${esc(accountName(ref))}">${esc(accountName(ref))}</option>`)).join("");
+      if (select.dataset.signature !== options) {
+        select.innerHTML = options;
+        select.dataset.signature = options;
+      }
+      if (![...select.options].some((option) => option.value === state.account)) state.account = "";
+      select.value = state.account;
+      enhanceCollectionProviderSelect(select);
+    }
+
+    function paint({ enter = false } = {}) {
+      const host = q("list");
+      if (!host) return;
+      const data = state.data;
+      host.dataset.view = state.view;
+      const list = rows();
+      renderMetrics(list);
+      const groups = { new: [], going: [], stalled: [], hold: [] };
+      for (const row of sorted(list)) groups[groupOf(row)].push(row);
+      renderPlanner(groups);
+      timelineImages.release(host);
+      for (const node of host.querySelectorAll("[data-profile-poster-key]")) posterItems.delete(node.dataset.profilePosterKey);
+      if (!list.length) {
+        const message = data?.metadata_available === false ? T("profile.airing.needsTmdb") : state.search || state.account ? T("profile.upNext.noMatches") : T("profile.upNext.empty");
+        host.innerHTML = empty(message, "queue_play_next");
+        return;
+      }
+      let index = 0;
+      const next = () => index++;
+      const seriesGrid = (rows, group) => `<div class="cw-un-series">${rows.map((row) => seriesRow(row, group || groupOf(row), next())).join("")}</div>`;
+      const html = state.view === "runway"
+        ? section("all", [...groups.new, ...groups.going, ...groups.stalled], seriesGrid([...groups.new, ...groups.going, ...groups.stalled]))
+          + section("hold", groups.hold, seriesGrid(groups.hold, "hold"), false)
+        : section("new", groups.new, `<div class="cw-un-cards">${groups.new.map((row) => card(row, "new", next())).join("")}</div>`)
+          + section("going", groups.going, `<div class="cw-un-cards">${groups.going.map((row) => card(row, "going", next())).join("")}</div>`)
+          + section("stalled", groups.stalled, `<div class="cw-un-rows">${groups.stalled.map((row) => stalledRow(row, next())).join("")}</div>`)
+          + section("hold", groups.hold, seriesGrid(groups.hold, "hold"), false);
+      host.classList.toggle("is-entering", enter);
+      host.innerHTML = html;
+      if (enter) window.setTimeout(() => host.classList.remove("is-entering"), 1400);
+      timelineImages.observe(host);
+      refreshProviderStrips(host);
+      state.painted = true;
+    }
+
+    function syncViewButtons() {
+      panel()?.querySelectorAll("[data-upnext-view]").forEach((button) => {
+        const active = button.dataset.upnextView === state.view;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", String(active));
+      });
+    }
+
+    function enhanceSelects() {
+      if (typeof window.CW?.IconSelect?.enhance !== "function") return;
+      const select = q("sort");
+      if (!select) return;
+      const icons = { recent: "schedule", finish: "flag", behind: "trending_up", aired: "new_releases", title: "sort_by_alpha" };
+      window.CW.IconSelect.enhance(select, {
+        className: "cw-profile-collection-select",
+        menuClassName: "cw-profile-collection-menu",
+        menuMinWidth: 220,
+        getOptionData: (value, option) => ({ label: option?.textContent?.trim() || T("common.labels.sort"), icons: [{ symbol: icons[value] || "sort" }] }),
+      });
+    }
+
+    async function load({ force = false } = {}) {
+      const seq = ++state.seq;
+      const day = airingDay();
+      const key = profileCacheKey(`airing.${day}`);
+      const host = q("list");
+      if (!state.loaded) {
+        const cached = readCache(key, SNAPSHOT_RETENTION_MS);
+        if (cached) {
+          state.data = cached;
+          state.loaded = true;
+          noteTracker(cached);
+          renderAccounts();
+          paint({ enter: true });
+        } else if (host) {
+          host.dataset.view = state.view;
+          host.innerHTML = `<div class="cw-un-cards">${skeleton("historyCard", 6)}</div>`;
+        }
+      }
+      if (force) window.CW?.ViewCache?.retry(`/api/profile/airing?day=${day}`);
+      try {
+        const data = await api(`/api/profile/airing?day=${day}`);
+        if (seq !== state.seq) return;
+        const first = !state.painted;
+        const changed = JSON.stringify([data?.next, data?.seasons, data?.metadata_available]) !== JSON.stringify([state.data?.next, state.data?.seasons, state.data?.metadata_available]);
+        state.data = data;
+        state.loaded = true;
+        noteTracker(data);
+        if (data?.ok) writeCache(key, data);
+        renderAccounts();
+        if (changed || first) paint({ enter: first });
+      } catch (error) {
+        if (error?.name === "AbortError" || seq !== state.seq) return;
+        if (!state.data && host) host.innerHTML = empty(T("profile.upNext.loadFailed"), "error");
+      }
+    }
+
+    function rowFor(tmdb) {
+      return rows().find((row) => tmdbOf(row) === tmdb) || null;
+    }
+
+    function episodePart(row) {
+      const tmdb = tmdbOf(row);
+      return { type: "episode", title: row.title || "", year: row.year || "", ids: { tmdb }, tmdb, season: Number(row.season), episode: Number(row.episode), show_ids: { tmdb } };
+    }
+
+    function markWatched(tmdb) {
+      const row = rowFor(tmdb);
+      const actions = canWriteRecords() && window.CW?.ItemActions?.canWrite?.() ? window.CW.ItemActions : null;
+      if (!row || !actions?.openHistory) return;
+      const watched = { season: Number(row.season), episode: Number(row.episode) };
+      void actions.openHistory({
+        item: episodePart(row),
+        itemAccounts: timelineEndpoints(row.accounts || []),
+        action: "history",
+        direct: true,
+        onChanged: () => {
+          state.advanced.set(tmdb, watched);
+          const node = q("list")?.querySelector(`[data-upnext-key="${CSS.escape(tmdb)}"]`);
+          node?.classList.add("is-done");
+          window.setTimeout(() => paint(), window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 420);
+          invalidateLists();
+          window.setTimeout(() => void load({ force: true }), 1500);
+        },
+      });
+    }
+
+    function openMenu(anchor, tmdb) {
+      const row = rowFor(tmdb);
+      if (!row) return;
+      const card = anchor.closest("[data-upnext-key]");
+      const entries = [{ label: T("profile.cards.viewDetails"), icon: "info", run: () => openCardDetails(card) }];
+      const actions = canWriteRecords() && window.CW?.ItemActions?.canWrite?.() ? window.CW.ItemActions : null;
+      const reload = () => { invalidateLists(); return load({ force: true }); };
+      if (actions?.openHistory) {
+        if (!row.cw_advancing) entries.push({ label: T("profile.upNext.markWatched", { code: code(row.season, row.episode) }), icon: "check_circle", run: () => markWatched(tmdb) });
+        const show = { type: "show", title: row.title || "", year: row.year || "", ids: { tmdb }, tmdb };
+        entries.push({ label: T("profile.media.manageWatches"), icon: "history", run: () => void actions.openHistory({ item: show, itemAccounts: timelineEndpoints(row.accounts || []), action: "history", start: "details", onChanged: reload }) });
+        entries.push({ label: T("profile.side.addWatchlist"), icon: "bookmark_add", run: () => void actions.openHistory({ item: show, itemAccounts: timelineEndpoints(row.accounts || []), action: "watchlist", direct: true, onChanged: reload }) });
+      }
+      withTrackerEntries(entries, row, anchor, reload);
+      openCardActions(anchor, entries, { title: row.title || "", subtitle: code(row.season, row.episode) });
+    }
+
+    function clearAll() {
+      state.search = "";
+      state.account = "";
+      state.sort = "recent";
+      if (q("search")) q("search").value = "";
+      if (q("sort")) q("sort").value = "recent";
+      if (q("account")) q("account").value = "";
+      enhanceSelects();
+      renderAccounts();
+      savePrefs();
+      paint();
+    }
+
+    function wire() {
+      const host = panel();
+      if (!host) return;
+      recordTools.set("upnext", clearAll);
+      if (q("sort")) q("sort").value = state.sort;
+      enhanceSelects();
+      syncViewButtons();
+      let searchTimer = 0;
+      q("search")?.addEventListener("input", (event) => {
+        clearTimeout(searchTimer);
+        const value = event.target?.value || "";
+        searchTimer = window.setTimeout(() => {
+          state.search = value;
+          paint();
+        }, 160);
+      });
+      q("sort")?.addEventListener("change", (event) => {
+        state.sort = SORTS.includes(event.target?.value) ? event.target.value : "recent";
+        savePrefs();
+        paint();
+      });
+      q("account")?.addEventListener("change", (event) => {
+        state.account = event.target?.value || "";
+        paint();
+      });
+      host.addEventListener("click", (event) => {
+        const target = event.target;
+        const view = target?.closest?.("[data-upnext-view]");
+        if (view) {
+          const next = view.dataset.upnextView === "runway" ? "runway" : "deck";
+          if (next === state.view) return;
+          state.view = next;
+          savePrefs();
+          syncViewButtons();
+          paint({ enter: true });
+          return;
+        }
+        const budget = target?.closest?.("[data-upnext-budget]");
+        if (budget) {
+          state.budget = Number(budget.dataset.upnextBudget) || 120;
+          savePrefs();
+          paint();
+          return;
+        }
+        if (target?.closest?.("[data-upnext-shuffle]")) {
+          state.shuffle = Math.floor(Math.random() * 233279) + 1;
+          paint();
+          return;
+        }
+        if (target?.closest?.("[data-upnext-first]")) {
+          const key = state.lineupKeys.find(Boolean);
+          if (key) openMediaItem(posterItems.get(key));
+          return;
+        }
+        const watch = target?.closest?.("[data-upnext-watch]");
+        if (watch) {
+          event.preventDefault();
+          event.stopPropagation();
+          markWatched(watch.dataset.upnextWatch);
+          return;
+        }
+        const menu = target?.closest?.("[data-upnext-menu]");
+        if (menu) {
+          event.preventDefault();
+          event.stopPropagation();
+          openMenu(menu, menu.dataset.upnextMenu);
+          return;
+        }
+        const status = target?.closest?.("[data-upnext-status]");
+        if (status) {
+          event.preventDefault();
+          event.stopPropagation();
+          const row = rowFor(status.dataset.upnextKey);
+          if (row) void setTrackerStatus(row, status.dataset.upnextStatus, () => { invalidateLists(); return load({ force: true }); });
+        }
+      });
+    }
+
+    function open() {
+      if (!state.loaded || Date.now() - state.openedAt >= HUB_REFRESH_MS || !state.painted) {
+        state.openedAt = Date.now();
+        void load();
+      }
+    }
+
+    return { open, wire, refresh: (force = false) => load({ force }) };
+  })();
+
   function connectedServices(status) {
     const providers = status?.providers;
     if (!providers || typeof providers !== "object") return 0;
@@ -7743,7 +8818,7 @@
     const tabFromHash = () => {
       const raw = profileRouteSegment(String(window.location?.hash || "").replace(/^#\/?/, "").split("?")[0].split("/")[0]);
       const key = raw === "security" || raw === "preferences" ? "account" : raw;
-      return ["overview", "collection", "history", "ratings", "playback", "watchlist", "account"].includes(key) ? key : "";
+      return ["overview", "upnext", "collection", "history", "ratings", "playback", "watchlist", "account"].includes(key) ? key : "";
     };
     const selectTab = (key, opts = {}) => {
       if (key === "account" && viewingAs()) return false;
@@ -7780,6 +8855,7 @@
       if (key === "history") historyPanel.open(opts);
       if (key === "ratings") ratingsPanel.open(opts);
       if (key === "playback") playbackPanel.open(opts);
+      if (key === "upnext") upNextPanel.open();
       if (key === "watchlist") watchlistPanel.open(opts);
       return true;
     };
@@ -8456,8 +9532,8 @@
       toolbar.before(line);
       panel.addEventListener("click", (event) => {
         if (!panel.querySelector(".has-selection")) return;
-        const item = event.target?.closest?.(".cw-hist-row,.cw-hist-card,.cw-collection-row,.cw-collection-card");
-        if (!item || event.target.closest("input,label,.cw-card-actions,[data-ia-chip],[data-provider-overflow],a")) return;
+        const item = event.target?.closest?.(".cw-hist-row,.cw-hist-card,.cw-collection-row,.cw-collection-card,.cw-tape");
+        if (!item || event.target.closest("input,label,.cw-card-actions,[data-ia-chip],[data-provider-overflow],a,.cw-btn,[data-playback-seek]")) return;
         const box = item.querySelector(".cw-tl-select input");
         if (!box) return;
         event.preventDefault();
@@ -9530,6 +10606,7 @@
       const host = cachedViewHost(url);
       if (!host) return;
       if (host.id === "profile-airing") return void loadAiring();
+      if (host.id === "profile-upnext-list") return void upNextPanel.refresh();
       if (host.id === "profile-hero") return void loadHeroPreview({quiet:true}).catch(() => {});
       if (host.id === "profile-panel-overview") return void loadOverview().catch(() => {});
       if (parsed.pathname.endsWith("/collection")) return void loadCollection({quiet:true});
@@ -9540,7 +10617,7 @@
       const {url, data} = event.detail;
       const host = cachedViewHost(url);
       if (host?.id === "profile-hero") return;
-      window.CW?.ViewCache?.status(host, data, host?.id === "profile-airing" ? "upcoming episodes" : "items", () => { window.CW.ViewCache.retry(url); refreshView(url); }, new URL(url, location.origin).pathname);
+      window.CW?.ViewCache?.status(host, data, host?.id === "profile-airing" || host?.id === "profile-upnext-list" ? "upcoming episodes" : "items", () => { window.CW.ViewCache.retry(url); refreshView(url); }, new URL(url, location.origin).pathname);
     });
     window.addEventListener("cw:view-updated", event => refreshView(event.detail.url));
     await resolveViewAs();
@@ -9576,6 +10653,7 @@
     historyPanel.wire();
     ratingsPanel.wire();
     playbackPanel.wire();
+    upNextPanel.wire();
     watchlistPanel.wire();
     wireHubQuickAdd();
     wireTabs();

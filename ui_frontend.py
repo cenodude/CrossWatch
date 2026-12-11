@@ -512,10 +512,64 @@ def _profile_timeline_panel(
 {bulk_block}  </section>"""
 
 
+def _profile_upnext_panel() -> str:
+    return """  <section id="profile-panel-upnext" class="cw-profile-panel cw-upnext-panel cw-hub-records cw-page-panel" data-source="upnext">
+    <div class="cw-hub-records-head">
+      <h2>[[t:profile.upNext.title]]</h2>
+      <div class="cw-hub-records-tiles" id="profile-upnext-metrics"></div>
+    </div>
+    <div class="cw-hub-tools">
+    <div class="cw-hub-records-toolbar">
+      <label class="cw-hub-records-search">
+        <span class="material-symbols-rounded" aria-hidden="true">search</span>
+        <input id="profile-upnext-search" type="search" placeholder="[[t:profile.upNext.search]]">
+      </label>
+      <div class="cw-hub-records-controls">
+        <div class="cw-hub-field"><span>[[t:common.labels.provider]]</span>
+          <select id="profile-upnext-account" aria-label="[[t:profile.records.providerFilter]]"><option value="">[[t:profile.records.allProviders]]</option></select>
+        </div>
+        <div class="cw-hub-field"><span>[[t:common.labels.sort]]</span>
+          <select id="profile-upnext-sort" aria-label="[[t:common.labels.sort]]">
+            <option value="recent">[[t:profile.upNext.sort.recent]]</option>
+            <option value="finish">[[t:profile.upNext.sort.finish]]</option>
+            <option value="behind">[[t:profile.upNext.sort.behind]]</option>
+            <option value="aired">[[t:profile.upNext.sort.aired]]</option>
+            <option value="title">[[t:profile.playback.sort.title]]</option>
+          </select>
+        </div>
+        <div class="cw-hub-records-views" role="group" aria-label="[[t:profile.records.viewMode]]">
+          <button type="button" data-upnext-view="runway" title="[[t:profile.upNext.runway]]" aria-label="[[t:profile.upNext.runway]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">view_list</span></button>
+          <button class="active" type="button" data-upnext-view="deck" title="[[t:profile.upNext.deck]]" aria-label="[[t:profile.upNext.deck]]" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">grid_view</span></button>
+        </div>
+      </div>
+    </div>
+    </div>
+    <section id="profile-upnext-planner" class="cw-un-planner" aria-labelledby="profile-upnext-planner-title" hidden>
+      <div class="cw-un-planner-head">
+        <div class="cw-un-planner-copy">
+          <span class="cw-un-eyebrow">[[t:profile.upNext.planner.eyebrow]]</span>
+          <h3 id="profile-upnext-planner-title">[[t:profile.upNext.planner.title]]</h3>
+        </div>
+        <div class="cw-un-budgets" id="profile-upnext-budgets" role="group" aria-label="[[t:profile.upNext.planner.budget]]"></div>
+      </div>
+      <ol class="cw-un-lineup" id="profile-upnext-lineup" aria-label="[[t:profile.upNext.planner.lineup]]"></ol>
+      <div class="cw-un-planner-foot">
+        <span id="profile-upnext-lineup-summary" aria-live="polite"></span>
+        <div class="cw-un-planner-actions">
+          <button type="button" class="cw-btn" data-upnext-shuffle><span class="material-symbols-rounded" aria-hidden="true">shuffle</span><span>[[t:profile.upNext.planner.shuffle]]</span></button>
+          <button type="button" class="cw-btn primary" data-upnext-first><span class="material-symbols-rounded" aria-hidden="true">info</span><span>[[t:profile.upNext.planner.openFirst]]</span></button>
+        </div>
+      </div>
+    </section>
+    <div id="profile-upnext-list" class="cw-un-list" aria-live="polite"></div>
+  </section>
+"""
+
+
 def _profile_playback_panel() -> str:
     return """  <section id="profile-panel-playback" class="cw-profile-panel cw-timeline-panel cw-playback-panel cw-hub-records cw-page-panel" data-source="playback">
     <div class="cw-hub-records-head">
-      <h2>[[t:profile.playback.title]]</h2>
+      <h2>[[t:profile.overview.continueWatching]]</h2>
       <div class="cw-hub-records-tiles" id="profile-playback-metrics"></div>
     </div>
     <div class="cw-hub-progress-summary">
@@ -575,8 +629,9 @@ def _profile_playback_panel() -> str:
         </div>
         <div class="cw-hub-records-views" role="group" aria-label="[[t:profile.records.viewMode]]">
           <button class="cw-view-timeline" type="button" data-playback-timeline title="[[t:profile.records.showTimeline]]" aria-label="[[t:profile.records.showTimeline]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">timeline</span></button>
+          <button class="active" type="button" data-playback-view="shelf" title="[[t:profile.playback.shelfView]]" aria-label="[[t:profile.playback.shelfView]]" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">view_agenda</span></button>
           <button type="button" data-playback-view="list" title="[[t:profile.records.listView]]" aria-label="[[t:profile.records.listView]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">view_list</span></button>
-          <button class="active" type="button" data-playback-view="grid" title="[[t:profile.records.gridView]]" aria-label="[[t:profile.records.gridView]]" aria-pressed="true"><span class="material-symbols-rounded" aria-hidden="true">grid_view</span></button>
+          <button type="button" data-playback-view="grid" title="[[t:profile.records.gridView]]" aria-label="[[t:profile.records.gridView]]" aria-pressed="false"><span class="material-symbols-rounded" aria-hidden="true">grid_view</span></button>
         </div>
         <button id="profile-playback-settings" class="cw-hub-filter-toggle cw-play-toolbtn" type="button" data-playback-open-settings hidden title="[[t:profile.playback.chooseProviders]]" aria-label="[[t:profile.playback.chooseProviders]]"><span class="material-symbols-rounded" aria-hidden="true">tune</span></button>
         <button id="profile-playback-refresh" class="cw-hub-filter-toggle cw-play-toolbtn" type="button" data-playback-retry title="[[t:profile.playback.refresh]]" aria-label="[[t:profile.playback.refresh]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button>
@@ -2858,8 +2913,9 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
         bulk=True,
     )
     playback_allowed = bool(perms.get("playback"))
-    playback_tab = '    <button id="profile-tab-playback" type="button" data-profile-tab="playback"><span class="material-symbols-rounded" aria-hidden="true">play_circle</span><span data-tab-label>[[t:profile.playback.title]]</span></button>' if playback_allowed else ""
+    playback_tab = '    <button id="profile-tab-playback" type="button" data-profile-tab="playback"><span class="material-symbols-rounded" aria-hidden="true">play_circle</span><span data-tab-label>[[t:profile.overview.continueWatching]]</span></button>' if playback_allowed else ""
     playback_panel = _profile_playback_panel() if playback_allowed else ""
+    upnext_panel = _profile_upnext_panel()
     watchlist_allowed = bool(perms.get("watchlist"))
     watchlist_tab = '    <button id="profile-tab-watchlist" type="button" data-profile-tab="watchlist"><span class="material-symbols-rounded" aria-hidden="true">bookmark</span><span data-tab-label>[[t:common.media.watchlist]]</span></button>' if watchlist_allowed else ""
     watchlist_panel = _profile_timeline_panel(
@@ -2938,10 +2994,11 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
   <div class="cw-hub-tabbar">
   <div class="cw-profile-tabs" role="tablist" aria-label="[[t:profile.tabs.label]]">
     <button id="profile-tab-overview" class="active" type="button" data-profile-tab="overview"><span class="material-symbols-rounded" aria-hidden="true">space_dashboard</span><span data-tab-label>[[t:profile.tabs.overview]]</span></button>
+    <button id="profile-tab-upnext" type="button" data-profile-tab="upnext"><span class="material-symbols-rounded" aria-hidden="true">queue_play_next</span><span data-tab-label>[[t:profile.upNext.title]]</span></button>
+{playback_tab}
 {watchlist_tab}
     <button id="profile-tab-history" type="button" data-profile-tab="history"><span class="material-symbols-rounded" aria-hidden="true">history</span><span data-tab-label>[[t:profile.history.title]]</span></button>
     <button id="profile-tab-ratings" type="button" data-profile-tab="ratings"><span class="material-symbols-rounded" aria-hidden="true">star</span><span data-tab-label>[[t:profile.ratings.title]]</span></button>
-{playback_tab}
     <button id="profile-tab-collection" type="button" data-profile-tab="collection"><span class="material-symbols-rounded" aria-hidden="true">video_library</span><span data-tab-label>[[t:profile.tabs.collection]]</span></button>
   </div>
   <div class="cw-hub-tabbar-end" data-hub-tabbar-end></div>
@@ -2953,6 +3010,10 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
     <article class="cw-hub-section cw-hub-continue">
       <div class="cw-hub-section-head"><h2>[[t:profile.overview.continueWatching]]</h2><a href="{playback_href}">[[t:common.actions.viewAll]]</a></div>
       <div id="profile-progress"></div>
+    </article>
+    <article class="cw-hub-section cw-hub-continue cw-hub-upnext-row" hidden>
+      <div class="cw-hub-section-head"><h2>[[t:profile.overview.upNext]]</h2><a href="/hub#upnext">[[t:common.actions.viewAll]]</a></div>
+      <div id="profile-upnext-row"></div>
     </article>
     <article id="profile-airing" class="cw-hub-section" aria-labelledby="profile-airing-title">
       <div class="cw-hub-section-head"><h2 id="profile-airing-title">[[t:profile.overview.airingSoon]]</h2><div class="trk-calendar-actions">
@@ -3091,6 +3152,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
       </div>
     </div>
 {collection_bulk}  </section>
+{upnext_panel}
 {history_panel}
 {ratings_panel}
 {playback_panel}

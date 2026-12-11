@@ -425,14 +425,14 @@
     },
     "syncbar": {
       "write": {
-        "add": "Toevoegen aan {{target}}",
-        "update": "{{target}} bijwerken",
-        "remove": "Verwijderen uit {{target}}",
-        "generic": "Schrijven naar {{target}}"
+        "add": "Toevoegen",
+        "update": "Bijwerken",
+        "remove": "Verwijderen",
+        "generic": "Schrijven"
       },
-      "underMinute": "nog minder dan een minuut",
-      "minutesLeft_one": "nog ongeveer {{count}} min",
-      "minutesLeft_other": "nog ongeveer {{count}} min",
+      "underMinute": "<1 min resterend",
+      "minutesLeft_one": "~{{count}} min resterend",
+      "minutesLeft_other": "~{{count}} min resterend",
       "progressOf": "{{done}} van {{total}}",
       "eyebrow": "JE SYNC",
       "stepDiscover": "Verkennen",
@@ -447,20 +447,24 @@
         "starting": "Starten",
         "idle": "Inactief"
       },
-      "failedCode": "Synchronisatie mislukt (code {{code}})",
-      "completed": "Voltooid",
-      "wrappingUp": "Laatste taken afronden",
+      "failedCode": "Mislukt (code {{code}})",
+      "completed": "Klaar",
+      "wrappingUp": "Bezig met afronden",
       "reading": "{{target}} lezen",
-      "applying": "Wijzigingen toepassen op ingeschakelde functies",
-      "scanning": "Huidige status scannen voordat wijzigingen worden toegepast",
+      "applying": "Wijzigingen toepassen",
+      "scanning": "Controleren wat er veranderd is",
       "ready": "Klaar om te synchroniseren",
       "upToDate": "Alles is bijgewerkt",
-      "nextStartsHere": "Je volgende synchronisatie begint hier.",
-      "preparing": "Je gekoppelde diensten worden voorbereid.",
+      "nextStartsHere": "Er loopt niets",
+      "pairLabel": "Paar {{n}}: {{pair}}",
+      "preparing": "Voorbereiden…",
       "unresolved_one": "{{count}} onopgelost",
       "unresolved_other": "{{count}} onopgelost",
       "unresolvedTip_one": "{{count}} item kon niet naar de bestemming worden geschreven. Zie het synchronisatielog voor details.",
-      "unresolvedTip_other": "{{count}} items konden niet naar de bestemming worden geschreven. Zie het synchronisatielog voor details."
+      "unresolvedTip_other": "{{count}} items konden niet naar de bestemming worden geschreven. Zie het synchronisatielog voor details.",
+      "waitingStart": "Wacht op start",
+      "queued": "In de wachtrij",
+      "failed": "Mislukt"
     },
     "banner": {
       "scheduler": "Planner",
@@ -675,13 +679,40 @@
       "requestFailedDot": "Verzoek mislukt.",
       "loadFailed": "Afspeelgegevens konden niet worden geladen.",
       "actionFailed": "Actie mislukt",
+      "result": {
+        "updated": "Voortgang bijgewerkt",
+        "marked": "Gemarkeerd als bekeken",
+        "removed": "Hervatpunt verwijderd",
+        "providers_one": "{{count}} provider",
+        "providers_other": "{{count}} providers",
+        "partial": "Gelukt bij {{done}} van {{total}} providers"
+      },
       "actionUnknown": "De actie kon niet worden voltooid. Vernieuw om het resultaat te controleren.",
       "noProviders": "Er zijn geen gekoppelde afspeeldiensten gevonden.",
       "loadingProfiles": "Dienstprofielen laden...",
       "settingsLoadFailed": "Voortgangsinstellingen konden niet worden geladen.",
       "timeoutRange": "Gebruik een time-out tussen 3 en 60 seconden.",
       "settingsSaveFailed": "Instellingen konden niet worden opgeslagen.",
-      "settingsSaved": "Voortgangsinstellingen opgeslagen"
+      "settingsSaved": "Voortgangsinstellingen opgeslagen",
+      "shelfView": "Plankweergave",
+      "groups": {
+        "live": "Speelt nu",
+        "liveHint": "Nu live op een speler",
+        "almost": "Bijna klaar",
+        "almostHint": "Nog 10 minuten of minder",
+        "progress": "Bezig",
+        "progressHint": "Gepauzeerd in de laatste 30 dagen",
+        "forgotten": "Vergeten",
+        "forgottenHint": "Meer dan 30 dagen geleden gepauzeerd"
+      },
+      "markAll": "Alles als bekeken markeren",
+      "clearAll": "Alle hervatpunten wissen",
+      "positionsDiffer": "Posities verschillen {{gap}}",
+      "alignLatest": "Overal de nieuwste gebruiken",
+      "alignConfirm_one": "{{count}} ander hervatpunt op {{position}} van {{name}} zetten?",
+      "alignConfirm_other": "{{count}} andere hervatpunten op {{position}} van {{name}} zetten?",
+      "resumeAt": "{{name}} · {{position}}",
+      "seekHint": "Klik of sleep om de voortgang te wijzigen"
     },
     "settings": {
       "display": {
@@ -980,7 +1011,8 @@
       "removeRating": "Beoordeling verwijderen",
       "removeWatchlist": "Verwijderen van watchlist",
       "removeCollection": "Verwijderen uit collectie",
-      "addOther": "Toevoegen aan andere accounts"
+      "addOther": "Toevoegen aan andere accounts",
+      "showDetailsFor": "Details tonen voor {{title}}"
     },
     "selection": {
       "firstResults": "De eerste {{count}} resultaten geselecteerd",
@@ -1765,6 +1797,96 @@
       "done_other": "{{count}} titels als beoordeeld gemarkeerd",
       "undone_one": "{{count}} titel weer als ontbrekend gemeld",
       "undone_other": "{{count}} titels weer als ontbrekend gemeld"
+    },
+    "upNext": {
+      "title": "Volgende",
+      "search": "Series zoeken...",
+      "runway": "Serieweergave",
+      "deck": "Kaartweergave",
+      "sort": {
+        "recent": "Volgorde van Volgende",
+        "finish": "Bijna uitgekeken",
+        "behind": "Meeste nog te kijken",
+        "aired": "Recent uitgezonden"
+      },
+      "planner": {
+        "eyebrow": "Vanavond",
+        "title": "Hoeveel tijd heb je?",
+        "budget": "Beschikbare tijd",
+        "lineup": "Afleveringen die passen",
+        "shuffle": "Husselen",
+        "openFirst": "Eerste aflevering openen",
+        "summary_one": "{{count}} aflevering · {{used}} van {{budget}}",
+        "summary_other": "{{count}} afleveringen · {{used}} van {{budget}}",
+        "nothing": "Niets uit Volgende past in {{budget}}",
+        "free": "{{time}} over"
+      },
+      "budget": {
+        "m45": "45 min",
+        "h1": "1 uur",
+        "h2": "2 uur",
+        "h3": "3 uur",
+        "weekend": "Weekend"
+      },
+      "groups": {
+        "new": "Nieuw sinds je laatst keek",
+        "newHint": "Uitgezonden na je laatste aflevering",
+        "going": "Verder kijken",
+        "goingHint": "Bekeken in de laatste 6 maanden",
+        "stalled": "Stilgevallen",
+        "stalledHint": "Al 6 maanden of langer niets bekeken",
+        "hold": "In de wacht",
+        "holdHint": "Series die je in de wacht hebt gezet",
+        "all": "Alle series",
+        "allHint": "Elke serie met de volgende aflevering"
+      },
+      "badgeNew_one": "{{count}} nieuw",
+      "badgeNew_other": "{{count}} nieuw",
+      "seasonOf": "Seizoen {{season}} · {{watched}} van {{total}}",
+      "season": "Seizoen {{season}}",
+      "leftTime_one": "nog {{count}} · {{time}}",
+      "leftTime_other": "nog {{count}} · {{time}}",
+      "left_one": "nog {{count}}",
+      "left_other": "nog {{count}}",
+      "markWatched": "{{code}} als bekeken markeren",
+      "openEpisode": "Details tonen voor {{title}} {{code}}",
+      "upNextCode": "Volgende · {{code}}",
+      "minutes_one": "{{count}} min",
+      "minutes_other": "{{count}} min",
+      "strip": "{{watched}} van {{total}} afleveringen bekeken",
+      "hold": "In de wacht zetten",
+      "drop": "Stoppen",
+      "backToWatching": "Weer kijken",
+      "empty": "Nog niets bij Volgende. Series die je kijkt verschijnen hier met hun volgende aflevering.",
+      "noMatches": "Geen series voor deze filters.",
+      "loadFailed": "Volgende kon niet worden geladen.",
+      "metrics": {
+        "shows": "Series",
+        "new": "Met nieuwe afleveringen",
+        "episodes": "Nog te kijken",
+        "time": "Tijd om bij te komen"
+      },
+      "updating": "Bijwerken",
+      "stalled": {
+        "stoppedAt": "Gestopt bij {{code}} · {{time}}",
+        "nextIs": "Volgende: {{title}}",
+        "watched": "{{percent}}% gezien",
+        "watchedShort": "gezien",
+        "toFinish_one": "Nog {{count}} aflevering · ongeveer {{time}}",
+        "toFinish_other": "Nog {{count}} afleveringen · ongeveer {{time}}",
+        "episodesLeft_one": "Nog {{count}} aflevering",
+        "episodesLeft_other": "Nog {{count}} afleveringen",
+        "newSeason": "Seizoen {{season}} kwam uit nadat je stopte",
+        "newSeasons_one": "{{count}} nieuw seizoen uit nadat je stopte",
+        "newSeasons_other": "{{count}} nieuwe seizoenen uit nadat je stopte",
+        "newEpisodes": "{{code}} kwam uit nadat je stopte",
+        "ended": "Afgelopen",
+        "returning": "Loopt nog"
+      },
+      "series": {
+        "episodesOf_one": "{{watched}} van {{total}} aflevering",
+        "episodesOf_other": "{{watched}} van {{total}} afleveringen"
+      }
     }
   },
   "auth": {

@@ -417,3 +417,23 @@ for (const shell of ['main','profile']) test(`${shell}: Help and About use local
     assert.equal(await page.locator('#cw-profile-menu').isVisible(),false);
   }
 });
+
+test('mobile Settings opens as its own view without the other destinations', async t => {
+  const {page} = await fixture(t,{shell:'main',width:390,height:844});
+  await page.evaluate(() => {
+    const settings = document.getElementById('cw-settings-menu');
+    window.cwToggleSettingsMenu = () => settings.classList.toggle('hidden');
+    window.cwCloseSettingsMenu = () => settings.classList.add('hidden');
+  });
+  await page.locator('#cw-mobile-more').click();
+  const menu=page.locator('#cw-mobile-navigation');
+  await menu.locator('#tab-settings').click();
+  assert.equal(await menu.locator('#cw-settings-menu').isVisible(),true);
+  assert.equal(await menu.locator('#tab-tools').isVisible(),false);
+  assert.equal(await menu.locator('#tab-settings').isVisible(),false);
+  assert.equal(await menu.locator('.cw-mobile-sheet-heading strong').textContent(),'Settings');
+  await menu.locator('.cw-mobile-sheet-back').click();
+  assert.equal(await menu.locator('#cw-settings-menu').isVisible(),false);
+  assert.equal(await menu.locator('#tab-tools').isVisible(),true);
+  assert.equal(await menu.locator('#tab-settings').isVisible(),true);
+});

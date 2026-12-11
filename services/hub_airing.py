@@ -71,10 +71,13 @@ def airing_payload(indices: list[dict[str, Any]], cfg: dict[str, Any], provider:
             identity = tuple((key, str(show_ids[key])) for key in ("tmdb", "tvdb", "imdb") if show_ids.get(key))
             if not identity:
                 continue
-            show = candidates.setdefault(identity, {"ids": show_ids, "title": row.get("title"), "year": row.get("year"), "watched": set(), "epoch": 0, "dropped": False})
+            show = candidates.setdefault(identity, {"ids": show_ids, "title": row.get("title"), "year": row.get("year"), "watched": set(), "epoch": 0, "dropped": False, "accounts": {}})
             if tokens and not show["dropped"] and show_level_tokens({"ids": show_ids}) & tokens:
                 show["dropped"] = True
-            show["epoch"] = max(show["epoch"], int(row.get("sort_epoch") or 0))
+            epoch = int(row.get("sort_epoch") or 0)
+            for end in _endpoints(row.get("_endpoints")):
+                show["accounts"][end] = max(show["accounts"].get(end, 0), epoch)
+            show["epoch"] = max(show["epoch"], epoch)
             season, episode = row.get("season"), row.get("episode")
             if type(season) is int and type(episode) is int:
                 show["watched"].add((season, episode))
@@ -97,13 +100,15 @@ def airing_payload(indices: list[dict[str, Any]], cfg: dict[str, Any], provider:
             continue
         dropped_here = show["dropped"] or bool(tokens and show_level_tokens({"ids": show["ids"]}) & tokens)
         if tmdb in shows:
-            shows[tmdb]["watched"].update(show["watched"])
-            shows[tmdb]["epoch"] = max(shows[tmdb]["epoch"], show["epoch"])
-            shows[tmdb]["dropped"] = shows[tmdb]["dropped"] or dropped_here
+            known = shows[tmdb]
+            known["watched"].update(show["watched"])
+            known["epoch"] = max(known["epoch"], show["epoch"])
+            known["dropped"] = known["dropped"] or dropped_here
+            for end, epoch in show["accounts"].items():
+                known["accounts"][end] = max(known["accounts"].get(end, 0), epoch)
         else:
             shows[tmdb] = {**show, "key": f"tmdb:{tmdb}", "type": "show", "dropped": dropped_here}
-    if annotate is not None and shows:
-        annotate(list(shows.values()))
+    tracker = annotate(list(shows.values())) if annotate is not None and shows else None
     dropped: set[str] = set()
     for tmdb, show in shows.items():
         status = str((show.get("cw_note") or {}).get("status") or "")
@@ -119,6 +124,28 @@ def airing_payload(indices: list[dict[str, Any]], cfg: dict[str, Any], provider:
         for row in upcoming + result["airing"] if row.get("season_progress")
     }
     result["airing"] = [row for row in result["airing"] if row["show_ids"]["tmdb"] not in dropped]
-    result["next"] = sorted((row for row in upcoming if row["show_ids"]["tmdb"] not in dropped), key=lambda row: str(row.get("date") or ""), reverse=True)[:12]
+    result["next"] = [_next_row(row, shows.get(row["show_ids"]["tmdb"]) or {}) for row in sorted(
+        (row for row in upcoming if row["show_ids"]["tmdb"] not in dropped), key=lambda row: str(row.get("date") or ""), reverse=True)]
     result["unavailable"] += unavailable
+    if isinstance(tracker, Mapping):
+        result["cw_tracker"] = dict(tracker)
     return result
+
+
+def _endpoints(raw: Any) -> tuple[tuple[str, str], ...]:
+    out: list[tuple[str, str]] = []
+    for end in raw if isinstance(raw, (list, tuple)) else ():
+        if isinstance(end, (list, tuple)) and len(end) >= 2 and str(end[0] or "").strip():
+            ref = (str(end[0]).strip().upper(), str(end[1] or "default").strip() or "default")
+            if ref not in out:
+                out.append(ref)
+    return tuple(out)
+
+
+def _next_row(row: dict[str, Any], show: Mapping[str, Any]) -> dict[str, Any]:
+    out = {key: value for key, value in row.items() if key != "season_progress"}
+    accounts = show.get("accounts") or {}
+    out["accounts"] = [{"provider": provider, "instance": instance} for (provider, instance), _epoch in sorted(accounts.items(), key=lambda entry: (-entry[1], entry[0]))]
+    if show.get("cw_note"):
+        out["cw_note"] = show["cw_note"]
+    return out

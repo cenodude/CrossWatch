@@ -166,6 +166,13 @@
       const control = event.target.closest('a[href], button, summary');
       if (control && !control.matches(':disabled, [aria-disabled="true"]')) mobileNavigationFeedback();
       const opener = event.target.closest('#tab-tools');
+      if (event.target.closest('#tab-settings')) {
+        event.preventDefault();
+        event.stopPropagation();
+        window.cwToggleSettingsMenu?.();
+        showView('settingsmenu');
+        return;
+      }
       const settings = event.target.closest('#cw-mobile-widgets > summary');
       if (settings) {
         event.preventDefault();
@@ -232,13 +239,15 @@
       }
       navPanel.dataset.mobileView = view;
       navPanel.classList.toggle('cw-mobile-tools-open', view === 'tools');
-      heading.querySelector('strong').textContent = ({more:T("navigation.mobile.more"),tools:T("navigation.tabs.tools"),settings:T("navigation.mobile.settings")})[view] || contextTitle;
+      navPanel.classList.toggle('cw-mobile-settings-menu-open', view === 'settingsmenu');
+      if (previousView === 'settingsmenu' && view !== 'settingsmenu') window.cwCloseSettingsMenu?.();
+      heading.querySelector('strong').textContent = ({more:T("navigation.mobile.more"),tools:T("navigation.tabs.tools"),settings:T("navigation.mobile.settings"),settingsmenu:T("navigation.tabs.settings")})[view] || contextTitle;
       heading.querySelector('.cw-mobile-sheet-back').hidden = view === 'main';
       const picker = $('cw-mobile-widgets');
       if (picker) picker.open = view === 'settings';
       navPanel.scrollTop = 0;
       if (focus) {
-        const target = previousView === 'settings' ? picker?.querySelector('summary') : view === 'main' ? previousView === 'tools' ? $('tab-tools') : contextual.querySelector('[aria-haspopup]') : heading.querySelector('.cw-mobile-sheet-back');
+        const target = previousView === 'settings' ? picker?.querySelector('summary') : view === 'main' ? previousView === 'tools' ? $('tab-tools') : previousView === 'settingsmenu' ? $('tab-settings') : contextual.querySelector('[aria-haspopup]') : heading.querySelector('.cw-mobile-sheet-back');
         const visible = node => node?.getClientRects().length && !node.disabled;
         (visible(target) ? target : [...navPanel.querySelectorAll('button, a[href], summary')].find(visible))?.focus();
       }
@@ -246,6 +255,10 @@
     heading.querySelector('.cw-mobile-sheet-back').addEventListener('click', () => showView(navPanel.dataset.mobileView === 'settings' ? settingsReturn : 'main'));
     heading.querySelector('.cw-mobile-sheet-close').addEventListener('click', () => $('cw-mobile-nav-toggle').click());
     navPanel.addEventListener('cw-mobile-menu-close', () => { submenuLayer = null; showView('main', false, true); });
+    const settingsMenu = $('cw-settings-menu');
+    if (settingsMenu) new MutationObserver(() => {
+      if (settingsMenu.classList.contains('hidden') && navPanel.dataset.mobileView === 'settingsmenu') showView('main');
+    }).observe(settingsMenu, { attributes: true, attributeFilter: ['class'] });
     const renderContext = () => {
       const onHub = window.location.pathname === '/hub';
       const root = onHub ? document.querySelector('.cw-profile-tabs') : null;

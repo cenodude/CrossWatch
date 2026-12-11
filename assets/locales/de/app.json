@@ -425,14 +425,14 @@
     },
     "syncbar": {
       "write": {
-        "add": "Wird zu {{target}} hinzugefügt",
-        "update": "{{target}} wird aktualisiert",
-        "remove": "Wird aus {{target}} entfernt",
-        "generic": "Wird nach {{target}} geschrieben"
+        "add": "Hinzufügen",
+        "update": "Aktualisieren",
+        "remove": "Entfernen",
+        "generic": "Schreiben"
       },
-      "underMinute": "noch weniger als eine Minute",
-      "minutesLeft_one": "noch etwa {{count}} Min.",
-      "minutesLeft_other": "noch etwa {{count}} Min.",
+      "underMinute": "<1 Min. übrig",
+      "minutesLeft_one": "~{{count}} Min. übrig",
+      "minutesLeft_other": "~{{count}} Min. übrig",
       "progressOf": "{{done}} von {{total}}",
       "eyebrow": "DEIN ABGLEICH",
       "stepDiscover": "Entdecken",
@@ -447,20 +447,24 @@
         "starting": "Startet",
         "idle": "Untätig"
       },
-      "failedCode": "Abgleich fehlgeschlagen (Code {{code}})",
-      "completed": "Erfolgreich abgeschlossen",
-      "wrappingUp": "Schließe letzte Aufgaben ab",
+      "failedCode": "Fehlgeschlagen (Code {{code}})",
+      "completed": "Fertig",
+      "wrappingUp": "Wird abgeschlossen",
       "reading": "{{target}} wird gelesen",
-      "applying": "Änderungen werden in allen aktiven Funktionen übernommen",
-      "scanning": "Prüfe den aktuellen Zustand, bevor Änderungen übernommen werden",
+      "applying": "Änderungen werden übernommen",
+      "scanning": "Prüft Änderungen",
       "ready": "Bereit zum Abgleich",
       "upToDate": "Alles aktuell",
-      "nextStartsHere": "Hier startet dein nächster Abgleich.",
-      "preparing": "Deine verbundenen Dienste werden vorbereitet.",
+      "nextStartsHere": "Nichts läuft",
+      "pairLabel": "Paar {{n}}: {{pair}}",
+      "preparing": "Wird vorbereitet…",
       "unresolved_one": "{{count}} ungelöst",
       "unresolved_other": "{{count}} ungelöst",
       "unresolvedTip_one": "{{count}} Eintrag konnte nicht ins Ziel geschrieben werden. Details im Synchronisierungsprotokoll.",
-      "unresolvedTip_other": "{{count}} Einträge konnten nicht ins Ziel geschrieben werden. Details im Synchronisierungsprotokoll."
+      "unresolvedTip_other": "{{count}} Einträge konnten nicht ins Ziel geschrieben werden. Details im Synchronisierungsprotokoll.",
+      "waitingStart": "Wartet auf Start",
+      "queued": "In Warteschlange",
+      "failed": "Fehlgeschlagen"
     },
     "banner": {
       "scheduler": "Zeitplaner",
@@ -675,13 +679,40 @@
       "requestFailedDot": "Anfrage fehlgeschlagen.",
       "loadFailed": "Wiedergabe konnte nicht geladen werden.",
       "actionFailed": "Aktion fehlgeschlagen",
+      "result": {
+        "updated": "Fortschritt aktualisiert",
+        "marked": "Als gesehen markiert",
+        "removed": "Fortsetzungspunkt entfernt",
+        "providers_one": "{{count}} Anbieter",
+        "providers_other": "{{count}} Anbieter",
+        "partial": "Bei {{done}} von {{total}} Anbietern erledigt"
+      },
       "actionUnknown": "Die Aktion konnte nicht abgeschlossen werden. Lade neu, um das Ergebnis zu prüfen.",
       "noProviders": "Keine verbundenen Wiedergabe-Anbieter gefunden.",
       "loadingProfiles": "Lade Anbieterprofile...",
       "settingsLoadFailed": "Wiedergabe-Einstellungen konnten nicht geladen werden.",
       "timeoutRange": "Nutze ein Zeitlimit zwischen 3 und 60 Sekunden.",
       "settingsSaveFailed": "Die Einstellungen konnten nicht gespeichert werden.",
-      "settingsSaved": "Wiedergabe-Einstellungen gespeichert"
+      "settingsSaved": "Wiedergabe-Einstellungen gespeichert",
+      "shelfView": "Regalansicht",
+      "groups": {
+        "live": "Läuft gerade",
+        "liveHint": "Gerade live auf einem Player",
+        "almost": "Fast fertig",
+        "almostHint": "Noch 10 Minuten oder weniger",
+        "progress": "Angefangen",
+        "progressHint": "In den letzten 30 Tagen pausiert",
+        "forgotten": "Vergessen",
+        "forgottenHint": "Vor mehr als 30 Tagen pausiert"
+      },
+      "markAll": "Alle als gesehen markieren",
+      "clearAll": "Alle Fortsetzungspunkte löschen",
+      "positionsDiffer": "Positionen weichen um {{gap}} ab",
+      "alignLatest": "Überall die neueste nutzen",
+      "alignConfirm_one": "{{count}} weiteren Fortsetzungspunkt auf {{position}} von {{name}} setzen?",
+      "alignConfirm_other": "{{count}} weitere Fortsetzungspunkte auf {{position}} von {{name}} setzen?",
+      "resumeAt": "{{name}} · {{position}}",
+      "seekHint": "Klicken oder ziehen, um den Fortschritt zu ändern"
     },
     "settings": {
       "display": {
@@ -980,7 +1011,8 @@
       "removeRating": "Bewertung entfernen",
       "removeWatchlist": "Von der Watchlist entfernen",
       "removeCollection": "Aus der Sammlung entfernen",
-      "addOther": "Zu anderen Konten hinzufügen"
+      "addOther": "Zu anderen Konten hinzufügen",
+      "showDetailsFor": "Details zu {{title}} anzeigen"
     },
     "selection": {
       "firstResults": "Die ersten {{count}} Ergebnisse ausgewählt",
@@ -1765,6 +1797,96 @@
       "done_other": "{{count}} Titel als geprüft markiert",
       "undone_one": "{{count}} Titel wieder als fehlend gemeldet",
       "undone_other": "{{count}} Titel wieder als fehlend gemeldet"
+    },
+    "upNext": {
+      "title": "Als Nächstes",
+      "search": "Serien suchen...",
+      "runway": "Serienansicht",
+      "deck": "Kartenansicht",
+      "sort": {
+        "recent": "Reihenfolge Als Nächstes",
+        "finish": "Fast fertig",
+        "behind": "Am meisten offen",
+        "aired": "Zuletzt ausgestrahlt"
+      },
+      "planner": {
+        "eyebrow": "Heute Abend",
+        "title": "Wie viel Zeit hast du?",
+        "budget": "Verfügbare Zeit",
+        "lineup": "Passende Folgen",
+        "shuffle": "Mischen",
+        "openFirst": "Erste Folge öffnen",
+        "summary_one": "{{count}} Folge · {{used}} von {{budget}}",
+        "summary_other": "{{count}} Folgen · {{used}} von {{budget}}",
+        "nothing": "Nichts aus Als Nächstes passt in {{budget}}",
+        "free": "{{time}} frei"
+      },
+      "budget": {
+        "m45": "45 Min.",
+        "h1": "1 Stunde",
+        "h2": "2 Stunden",
+        "h3": "3 Stunden",
+        "weekend": "Wochenende"
+      },
+      "groups": {
+        "new": "Neu seit dem letzten Mal",
+        "newHint": "Nach deiner letzten Folge ausgestrahlt",
+        "going": "Weiterschauen",
+        "goingHint": "In den letzten 6 Monaten gesehen",
+        "stalled": "Liegen geblieben",
+        "stalledHint": "Seit 6 Monaten oder länger nichts gesehen",
+        "hold": "Pausiert",
+        "holdHint": "Serien, die du pausiert hast",
+        "all": "Alle Serien",
+        "allHint": "Jede Serie mit ihrer nächsten Folge"
+      },
+      "badgeNew_one": "{{count}} neu",
+      "badgeNew_other": "{{count}} neu",
+      "seasonOf": "Staffel {{season}} · {{watched}} von {{total}}",
+      "season": "Staffel {{season}}",
+      "leftTime_one": "noch {{count}} · {{time}}",
+      "leftTime_other": "noch {{count}} · {{time}}",
+      "left_one": "noch {{count}}",
+      "left_other": "noch {{count}}",
+      "markWatched": "{{code}} als gesehen markieren",
+      "openEpisode": "Details zu {{title}} {{code}} anzeigen",
+      "upNextCode": "Als Nächstes · {{code}}",
+      "minutes_one": "{{count}} Min.",
+      "minutes_other": "{{count}} Min.",
+      "strip": "{{watched}} von {{total}} Folgen gesehen",
+      "hold": "Pausieren",
+      "drop": "Abbrechen",
+      "backToWatching": "Wieder schauen",
+      "empty": "Noch nichts als Nächstes. Serien, die du schaust, erscheinen hier mit ihrer nächsten Folge.",
+      "noMatches": "Keine Serien für diese Filter.",
+      "loadFailed": "Als Nächstes konnte nicht geladen werden.",
+      "metrics": {
+        "shows": "Serien",
+        "new": "Mit neuen Folgen",
+        "episodes": "Offene Folgen",
+        "time": "Zeit zum Aufholen"
+      },
+      "updating": "Wird aktualisiert",
+      "stalled": {
+        "stoppedAt": "Gestoppt bei {{code}} · {{time}}",
+        "nextIs": "Als Nächstes: {{title}}",
+        "watched": "{{percent}} % gesehen",
+        "watchedShort": "gesehen",
+        "toFinish_one": "Noch {{count}} Folge · etwa {{time}}",
+        "toFinish_other": "Noch {{count}} Folgen · etwa {{time}}",
+        "episodesLeft_one": "Noch {{count}} Folge",
+        "episodesLeft_other": "Noch {{count}} Folgen",
+        "newSeason": "Staffel {{season}} erschien, nachdem du aufgehört hast",
+        "newSeasons_one": "{{count}} neue Staffel erschien, nachdem du aufgehört hast",
+        "newSeasons_other": "{{count}} neue Staffeln erschienen, nachdem du aufgehört hast",
+        "newEpisodes": "{{code}} erschien, nachdem du aufgehört hast",
+        "ended": "Beendet",
+        "returning": "Wird fortgesetzt"
+      },
+      "series": {
+        "episodesOf_one": "{{watched}} von {{total}} Folge",
+        "episodesOf_other": "{{watched}} von {{total}} Folgen"
+      }
     }
   },
   "auth": {
