@@ -209,7 +209,7 @@ def _json_save(path: str, data: Mapping[str, Any]) -> None:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         tmp = f"{path}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2, sort_keys=True)
+            json.dump(data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
         os.replace(tmp, path)
     except Exception:
         pass

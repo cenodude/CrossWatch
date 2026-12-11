@@ -41,6 +41,13 @@ def bust_snapshot_cache(snap_cache: Any, provider: str, feature: str) -> None:
         snap_cache.pop(key, None)
 
 
+def drop_scope_snapshots(snap_cache: Any, scope: str) -> None:
+    if not isinstance(snap_cache, dict) or not scope:
+        return
+    for key in [k for k in list(snap_cache.keys()) if isinstance(k, tuple) and k and k[0] == scope]:
+        snap_cache.pop(key, None)
+
+
 def canonicalize_index(idx_raw: Any, *, feature: str) -> "SnapIndex":
     canon: SnapIndex = {}
     if isinstance(idx_raw, list):

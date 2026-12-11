@@ -141,7 +141,7 @@ def _write_json(path: Path, data: Mapping[str, Any]) -> None:
     try:
         _state_dir().mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(f"{path.name}.tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True), "utf-8")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":"), sort_keys=True), "utf-8")
         os.replace(tmp, path)
     except Exception:
         pass

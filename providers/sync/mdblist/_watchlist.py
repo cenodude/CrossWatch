@@ -197,7 +197,7 @@ def _save_unresolved(data: Mapping[str, Any]) -> None:
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_name(f"{p.name}.tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True), "utf-8")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":"), sort_keys=True), "utf-8")
         os.replace(tmp, p)
     except Exception as e:
         _warn("cache_save_failed", cache="unresolved", op="save", error=str(e))

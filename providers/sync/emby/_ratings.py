@@ -51,7 +51,7 @@ def _meta_save(meta: Mapping[str, Mapping[str, Any]]) -> None:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         tmp = f"{path}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(meta, f, ensure_ascii=False, indent=2, sort_keys=True)
+            json.dump(meta, f, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
         os.replace(tmp, path)
     except Exception:
         pass
@@ -95,7 +95,7 @@ def _flush() -> None:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             tmp = f"{path}.tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(_UNRES_CACHE.get(path) or {}, f, ensure_ascii=False, indent=2, sort_keys=True)
+                json.dump(_UNRES_CACHE.get(path) or {}, f, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
             os.replace(tmp, path)
         except Exception:
             pass

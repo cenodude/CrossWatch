@@ -17,6 +17,8 @@ EVENT_KEY_RE = re.compile(r"^(?P<base>.+?)@(?P<event>(?:\d{7,}(?:~.+)?|id:.+))$"
 def _event_part_ok(event: str) -> bool:
     if event.startswith("id:"):
         return len(event) > 3
+    if event.isdigit():
+        return len(event) >= 7
     end = 0
     size = len(event)
     while end < size and event[end].isdigit():
@@ -66,6 +68,7 @@ EVENT_META_FIELDS = (
     "_cw_event_key",
     "_cw_rewatch_sync",
 )
+_EVENT_META_RANK = {name: rank for rank, name in enumerate(EVENT_META_FIELDS)}
 
 
 def has_history_watch(item: Any) -> bool:
@@ -179,9 +182,19 @@ def history_sync_key(item: Mapping[str, Any], fallback_key: Any = None, *, event
 
 def minimal_history_item(item: Mapping[str, Any], fallback_key: Any = None, *, event_mode: bool = False) -> dict[str, Any]:
     out = id_minimal(item)
-    for field in EVENT_META_FIELDS:
-        if field in item and item.get(field) not in (None, ""):
-            out[field] = item.get(field)
+    if type(item) is dict and len(item) < 40:
+        known = [_EVENT_META_RANK[name] for name in item if name in _EVENT_META_RANK]
+        if len(known) > 1:
+            known.sort()
+        for rank in known:
+            field = EVENT_META_FIELDS[rank]
+            value = item[field]
+            if value not in (None, ""):
+                out[field] = value
+    else:
+        for field in EVENT_META_FIELDS:
+            if field in item and item.get(field) not in (None, ""):
+                out[field] = item.get(field)
     if not event_mode:
         out.pop("_cw_event_key", None)
         out.pop("_cw_rewatch_sync", None)

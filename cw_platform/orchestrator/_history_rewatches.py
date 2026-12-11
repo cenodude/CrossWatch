@@ -118,16 +118,43 @@ def collapse_history_latest(idx: Mapping[str, Any]) -> dict[str, dict[str, Any]]
     return out
 
 
-def filter_history_events(idx: Mapping[str, Any], *, event_mode: bool) -> dict[str, dict[str, Any]]:
+def filter_history_events(
+    idx: Mapping[str, Any],
+    *,
+    event_mode: bool,
+    reuse: bool = False,
+    shared: dict[tuple[int, str], tuple[Mapping[str, Any], dict[str, Any]]] | None = None,
+    canon: dict[str, dict[str, Any]] | None = None,
+    like: Mapping[str, Any] | None = None,
+) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     for key, value in (idx or {}).items():
         if not isinstance(value, Mapping):
             continue
         if not has_history_watch(value):
             continue
-        item = minimal_history_item(value, key, event_mode=event_mode)
+        token = (id(value), str(key))
+        known = shared.get(token) if shared is not None else None
+        if known is not None and known[0] is value:
+            item = known[1]
+        else:
+            item = minimal_history_item(value, key, event_mode=event_mode)
+            if reuse and isinstance(value, dict) and item == value:
+                item = value
+            if shared is not None:
+                shared[token] = (value, item)
         sync_key = history_sync_key(item, key, event_mode=event_mode)
         if sync_key:
+            if like is not None:
+                stored = like.get(sync_key)
+                if stored is not None and stored is not item and stored == item:
+                    item = stored
+            if canon is not None:
+                known = canon.get(sync_key)
+                if known is not None and known == item:
+                    item = known
+                else:
+                    canon[sync_key] = item
             out[sync_key] = item
     return out
 
@@ -140,7 +167,7 @@ def _history_type(item: Mapping[str, Any]) -> str:
 def _history_records(
     idx: Mapping[str, Any],
     typed_tokens: Callable[[Mapping[str, Any]], set[str]],
-) -> dict[str, tuple[int, str, set[str], str]]:
+) -> dict[str, tuple[int, str, tuple[str, ...], str]]:
     out = {}
     for key, item in idx.items():
         if not isinstance(item, Mapping):
@@ -152,7 +179,7 @@ def _history_records(
             continue
         typ = _history_type(item)
         event_key = history_event_key(item, key)
-        tokens = {f"{typ}|{token}" for token in typed_tokens(item)}
+        tokens = tuple({f"{typ}|{token}" for token in typed_tokens(item)})
         out[key] = (epoch, event_key, tokens, typ)
     return out
 
@@ -167,17 +194,19 @@ class HistoryEventIndex:
     ) -> None:
         self.typed_tokens = typed_tokens
         self.tolerance = max(0, int(tolerance_seconds))
-        self.targets = _history_records(dst_idx, typed_tokens)
-        self.sparse = {event_key for _, event_key, tokens, _ in self.targets.values()
+        records: dict[str, Any] = _history_records(dst_idx, typed_tokens)
+        self.sparse = {event_key for _, event_key, tokens, _ in records.values()
                        if not tokens and is_history_event_key(event_key)}
         self.by_event: dict[str, list[str]] = {}
         self.postings: dict[str, list[tuple[int, str]]] = {}
-        for key, (epoch, event_key, tokens, typ) in self.targets.items():
+        for key, (epoch, event_key, tokens, typ) in records.items():
+            records[key] = (epoch, event_key, typ)
             self.by_event.setdefault(event_key, []).append(key)
             if event_key in self.sparse:
-                tokens.add(f"{typ}|event:{event_key}")
+                tokens = (*tokens, f"{typ}|event:{event_key}")
             for token in tokens:
                 self.postings.setdefault(token, []).append((epoch, key))
+        self.targets: dict[str, tuple[int, str, str]] = records
         for rows in self.postings.values():
             rows.sort()
 
@@ -190,7 +219,7 @@ class HistoryEventIndex:
         extra: dict[str, list[tuple[int, str]]] = {}
         for event_key in src_sparse - self.sparse:
             for key in self.by_event.get(event_key, ()):
-                epoch, _, _, typ = targets[key]
+                epoch, _, typ = targets[key]
                 extra.setdefault(f"{typ}|event:{event_key}", []).append((epoch, key))
         for token, rows in extra.items():
             rows.extend(self.postings.get(token, ()))
@@ -200,7 +229,7 @@ class HistoryEventIndex:
         reverse: dict[str, dict[str, tuple[int, int]]] = {}
         for key, (epoch, event_key, tokens, typ) in sources.items():
             if event_key in self.sparse or event_key in src_sparse:
-                tokens.add(f"{typ}|event:{event_key}")
+                tokens = (*tokens, f"{typ}|event:{event_key}")
             peers = {}
             for token in tokens:
                 rows = extra.get(token) or self.postings.get(token, [])

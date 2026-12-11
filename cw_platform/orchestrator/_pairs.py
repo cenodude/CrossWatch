@@ -39,6 +39,7 @@ from ..value_coercion import coerce_bool
 from ..pair_scope import adopt_legacy_scope, pair_feature_scope, scope_move_pending
 from ..log_context import log_pair_id, log_run_id
 from ._reviewed import issue_run_id
+from ._snapshots import drop_scope_snapshots
 from ..connection_status import identity as connection_identity, record_health
 from ..interactive_reads import read_once, replaying
 
@@ -802,6 +803,7 @@ def _run_pairs_body(ctx) -> dict[str, Any]:
                 finally:
                     ctx.config = prev_cfg
                     ctx.state_store = prev_store
+                    drop_scope_snapshots(getattr(ctx, "snap_cache", None), scope)
     if not cancelled:
         from ._status_mapping import report_skipped, run_status_mappings, skip_reason
         try:

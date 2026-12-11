@@ -84,7 +84,7 @@ def _account_save(adapter: Any, doc: Mapping[str, Any]) -> None:
     tmp = path.with_name(f"{path.name}.tmp")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(json.dumps(dict(doc), ensure_ascii=False, indent=2, sort_keys=True), "utf-8")
+        tmp.write_text(json.dumps(dict(doc), ensure_ascii=False, separators=(",", ":"), sort_keys=True), "utf-8")
         tmp.replace(path)
     except OSError as e:
         _warn("account_state_write_failed", error=type(e).__name__)

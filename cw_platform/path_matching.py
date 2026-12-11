@@ -138,4 +138,6 @@ class PathAliases:
                 self.allowed.update(path_keys(item) & path_keys(other))
 
     def tokens(self, item: Mapping[str, Any]) -> set[str]:
+        if not self.allowed:
+            return set()
         return path_keys(item) & self.allowed

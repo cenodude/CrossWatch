@@ -110,11 +110,81 @@ def _norm_type(t: Any) -> str:
     return x or "movie"
 
 
+_MINIMAL_FIELDS: tuple[str, ...] = (
+    "watched",
+    "watched_at",
+    "rating",
+    "rated_at",
+    "season",
+    "episode",
+    "series_title",
+    "progress_ms",
+    "progress_percent",
+    "duration_ms",
+    "progress_at",
+    "progress_at_source",
+    "collected_at",
+    "format",
+    "media_info",
+    "copies",
+    "media_paths",
+)
+_MINIMAL_ID_FIELDS: tuple[str, ...] = (
+    "_trakt_history_id",
+    "trakt_history_id",
+    "history_id",
+    "provider_event_id",
+    "_publicmetadb_history_id",
+    "_simkl_history_id",
+    "_simkl_rewatch_id",
+    "rewatch_id",
+    "is_rewatch",
+    "rewatch_status",
+    "simkl_bucket",
+    "anime_type",
+    "watch_status",
+    "_cw_watched_state",
+    "_simkl_episode_number",
+    "_cw_episode_order",
+    "_floppy_consumption_id",
+    "consumption_id",
+    "_history_id",
+    "_floppy_list_item_id",
+    "_scrob_history_id",
+    "_scrob_media_id",
+    "_scrob_list_id",
+    "_scrob_list_item_id",
+    "_flicklist_fldb",
+    "_flicklist_history_id",
+    "_wetrakr_history_id",
+    "_wetrakr_watched_at_unknown",
+    "_movieparadise_media_id",
+    "_movieparadise_play_id",
+    "_flicklist_playback_id",
+    "_flicklist_list_id",
+    "_stremio_record_id",
+    "_stremio_record_namespace",
+    "_stremio_drop_reason",
+    "_stremio_watched_at_fallback",
+    "_stremio_watched_at_source",
+    "_floppy_season",
+    "_floppy_episode",
+    "_floppy_tmdb_id",
+    "_cw_event_key",
+    "_cw_rewatch_sync",
+    "_cw_anime_map",
+    "_cw_anime_aliases",
+)
+_MINIMAL_NAMES = _MINIMAL_FIELDS + _MINIMAL_ID_FIELDS
+_MINIMAL_RANK = {name: rank for rank, name in enumerate(_MINIMAL_NAMES)}
+_ID_RANK = {name: rank for rank, name in enumerate(ID_KEYS)}
 _NUMERIC_ID_KEYS = frozenset({"tmdb", "tvdb", "trakt", "simkl", "mal", "anilist", "kitsu", "anidb", "plex", "jellyfin", "emby"})
 
 
 def _normalize_id(key: str, val: Any) -> str | None:
-    if isinstance(val, (Mapping, list, tuple, set)):
+    if val is None:
+        return None
+    if type(val) is not str and isinstance(val, (Mapping, list, tuple, set)):
         return None
     k = (key or "").lower().strip()
     s = _norm_str(val)
@@ -202,7 +272,21 @@ def coalesce_ids(*many: Mapping[str, Any]) -> dict[str, str]:
     for ids in many:
         if not ids:
             continue
-        if type(ids) is not dict and not isinstance(ids, Mapping):
+        if type(ids) is dict:
+            if len(ids) < 8:
+                ranks = [_ID_RANK[k] for k in ids if k in _ID_RANK]
+                if len(ranks) > 1:
+                    ranks.sort()
+                for rank in ranks:
+                    k = ID_KEYS[rank]
+                    v = ids[k]
+                    if v is None or v == "":
+                        continue
+                    n = _normalize_id(k, v)
+                    if n:
+                        out[k] = n
+                continue
+        elif not isinstance(ids, Mapping):
             continue
         for k in ID_KEYS:
             v = ids.get(k)
@@ -214,15 +298,34 @@ def coalesce_ids(*many: Mapping[str, Any]) -> dict[str, str]:
     return out
 
 
+def _in_id_order(ids: dict[str, str]) -> dict[str, str]:
+    if len(ids) < 2:
+        return ids
+    last = -1
+    for k in ids:
+        rank = _ID_RANK[k]
+        if rank < last:
+            return {k: ids[k] for k in ID_KEYS if k in ids}
+        last = rank
+    return ids
+
+
 def ids_from(item: Mapping[str, Any]) -> dict[str, str]:
     base = item.get("ids")
     if type(base) is not dict and not isinstance(base, Mapping):
         base = {}
     top: dict[str, Any] = {}
-    for k in ID_KEYS:
-        v = item.get(k)
-        if v is not None:
-            top[k] = v
+    if type(item) is dict and len(item) < 16:
+        for name in item:
+            if name in _ID_RANK:
+                v = item[name]
+                if v is not None:
+                    top[ID_KEYS[_ID_RANK[name]]] = v
+    else:
+        for k in ID_KEYS:
+            v = item.get(k)
+            if v is not None:
+                top[k] = v
     guid_val = item.get("guid") or base.get("guid")
     from_guid = ids_from_guid(str(guid_val)) if guid_val else {}
     return coalesce_ids(top, base, from_guid)
@@ -234,7 +337,11 @@ def merge_ids(old: Mapping[str, Any] | None, new: Mapping[str, Any] | None) -> d
     new = dict(new or {})
 
     for k in KEY_PRIORITY:
-        v = _normalize_id(k, old.get(k)) or _normalize_id(k, new.get(k))
+        ov = old.get(k)
+        v = _normalize_id(k, ov) if ov is not None else None
+        if not v:
+            nv = new.get(k)
+            v = _normalize_id(k, nv) if nv is not None else None
         if v:
             out[k] = v
 
@@ -414,82 +521,38 @@ def minimal(item: Mapping[str, Any]) -> dict[str, Any]:
         "type": typ,
         "title": item.get("title"),
         "year": item.get("year"),
-        "ids": {k: ids[k] for k in ID_KEYS if k in ids},
+        "ids": _in_id_order(ids),
     }
-    for opt in (
-        "watched",
-        "watched_at",
-        "rating",
-        "rated_at",
-        "season",
-        "episode",
-        "series_title",
-        "progress_ms",
-        "progress_percent",
-        "duration_ms",
-        "progress_at",
-        "progress_at_source",
-        "collected_at",
-        "format",
-        "media_info",
-        "copies",
-        "media_paths",
-    ):
-        if opt in item:
-            out[opt] = item.get(opt)
+    known: list[int] | None = None
+    if type(item) is dict and len(item) < 40:
+        known = [_MINIMAL_RANK[name] for name in item if name in _MINIMAL_RANK]
+        if len(known) > 1:
+            known.sort()
+        for rank in known:
+            if rank >= len(_MINIMAL_FIELDS):
+                break
+            name = _MINIMAL_NAMES[rank]
+            out[name] = item[name]
+    else:
+        for opt in _MINIMAL_FIELDS:
+            if opt in item:
+                out[opt] = item.get(opt)
     part = movie_part(item)
     if part:
         out["part"] = part
 
-    # Preserve provider-specific raw history ids
-    for opt in (
-        "_trakt_history_id",
-        "trakt_history_id",
-        "history_id",
-        "provider_event_id",
-        "_publicmetadb_history_id",
-        "_simkl_history_id",
-        "_simkl_rewatch_id",
-        "rewatch_id",
-        "is_rewatch",
-        "rewatch_status",
-        "simkl_bucket",
-        "anime_type",
-        "watch_status",
-        "_cw_watched_state",
-        "_simkl_episode_number",
-        "_cw_episode_order",
-        "_floppy_consumption_id",
-        "consumption_id",
-        "_history_id",
-        "_floppy_list_item_id",
-        "_scrob_history_id",
-        "_scrob_media_id",
-        "_scrob_list_id",
-        "_scrob_list_item_id",
-        "_flicklist_fldb",
-        "_flicklist_history_id",
-        "_wetrakr_history_id",
-        "_wetrakr_watched_at_unknown",
-        "_movieparadise_media_id",
-        "_movieparadise_play_id",
-        "_flicklist_playback_id",
-        "_flicklist_list_id",
-        "_stremio_record_id",
-        "_stremio_record_namespace",
-        "_stremio_drop_reason",
-        "_stremio_watched_at_fallback",
-        "_stremio_watched_at_source",
-        "_floppy_season",
-        "_floppy_episode",
-        "_floppy_tmdb_id",
-        "_cw_event_key",
-        "_cw_rewatch_sync",
-        "_cw_anime_map",
-        "_cw_anime_aliases",
-    ):
-        if opt in item and item.get(opt) not in (None, ""):
-            out[opt] = item.get(opt)
+    if known is not None:
+        for rank in known:
+            if rank < len(_MINIMAL_FIELDS):
+                continue
+            name = _MINIMAL_NAMES[rank]
+            value = item[name]
+            if value not in (None, ""):
+                out[name] = value
+    else:
+        for opt in _MINIMAL_ID_FIELDS:
+            if opt in item and item.get(opt) not in (None, ""):
+                out[opt] = item.get(opt)
 
     abs_raw = item.get("_trakt_number_abs")
     if isinstance(abs_raw, (int, str)) and str(abs_raw).strip():
@@ -512,7 +575,7 @@ def minimal(item: Mapping[str, Any]) -> dict[str, Any]:
         if sids_raw:
             sids = coalesce_ids(sids_raw)
             if sids:
-                out["show_ids"] = {k: sids[k] for k in ID_KEYS if k in sids}
+                out["show_ids"] = _in_id_order(sids)
     return out
 
 

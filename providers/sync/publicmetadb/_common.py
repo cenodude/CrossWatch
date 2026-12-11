@@ -71,13 +71,13 @@ def read_json(path: Path) -> dict[str, Any]:
         return {}
 
 
-def write_json(path: Path, data: Mapping[str, Any], *, indent: int | None = 2, sort_keys: bool = True) -> None:
+def write_json(path: Path, data: Mapping[str, Any], *, indent: int | None = None, sort_keys: bool = True) -> None:
     if _is_capture_mode():
         return
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(f"{path.name}.tmp")
-        tmp.write_text(json.dumps(dict(data), ensure_ascii=False, indent=indent, sort_keys=sort_keys), "utf-8")
+        tmp.write_text(json.dumps(dict(data), ensure_ascii=False, indent=indent, separators=(",", ":") if indent is None else None, sort_keys=sort_keys), "utf-8")
         os.replace(tmp, path)
     except Exception as e:
         cw_log("PUBLICMETADB", "state", "warn", "state_write_failed", path=str(path), error=str(e))

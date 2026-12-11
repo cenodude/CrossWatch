@@ -130,9 +130,9 @@ def write_json(
     path: Path,
     data: Mapping[str, Any],
     *,
-    indent: int = 2,
+    indent: int | None = None,
     sort_keys: bool = True,
-    separators: tuple[str, str] | None = None,
+    separators: tuple[str, str] | None = (",", ":"),
 ) -> None:
     if _is_capture_mode() or _pair_scope() is None:
         return
