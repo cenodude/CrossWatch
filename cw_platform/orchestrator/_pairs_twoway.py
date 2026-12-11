@@ -220,6 +220,8 @@ def _enrich_index_payload(cur: dict[str, Any], prev: dict[str, Any], feature: st
             return None
 
     def _pick_newest(a: Any, b: Any) -> Any:
+        if type(a) is str and type(b) is str and a == b:
+            return a
         ae = _iso_to_epoch(a)
         be = _iso_to_epoch(b)
         if be is None:
@@ -585,26 +587,13 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     cancelled = bool(cancel_requested())
 
 
-    prev_state_cache = getattr(ctx, "_stable_prev_state_by_feature", None)
-    if not isinstance(prev_state_cache, dict):
-        prev_state_cache = {}
-        try:
-            setattr(ctx, "_stable_prev_state_by_feature", prev_state_cache)
-        except Exception:
-            pass
-    state_key = (getattr(ctx.state_store, "pair_scope", None), feature)
-    prev_state = prev_state_cache.get(state_key)
-    if not prev_state:
-        prev_state = load_feature_state(ctx.state_store, feature)
-        try:
-            prev_state_cache[state_key] = prev_state
-        except Exception:
-            pass
+    prev_state = load_feature_state(ctx.state_store, feature)
 
     manual_adds_A, manual_blocks_A = _manual_policy(prev_state, a, feature, src_inst)
     manual_adds_B, manual_blocks_B = _manual_policy(prev_state, b, feature, dst_inst)
 
     prev_provs = (prev_state.get("providers") or {})
+    loaded_baselines: list[dict[str, Any]] = []
 
     def _prev_items(pmap: Mapping[str, Any], prov: str, inst: str, feat: str) -> dict[str, Any]:
         try:
@@ -642,6 +631,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             if not isinstance(base, Mapping):
                 return {}
             items = base.get("items") or {}
+            if isinstance(base, dict):
+                loaded_baselines.append(base)
             return migrate_media_index(items)
         except Exception:
             return {}
@@ -782,17 +773,32 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             A_eff = _comparison_view(aops, a_cfg, feature, A_eff, side=a, dbg=dbg)
             B_eff = _comparison_view(bops, b_cfg, feature, B_eff, side=b, dbg=dbg)
 
-    A_server_history = {k: v for k, v in A_eff.items() if not v.get("_plex_cloud_history")}
-    B_server_history = {k: v for k, v in B_eff.items() if not v.get("_plex_cloud_history")}
-    A_cloud_history = {k: v for k, v in A_eff.items() if v.get("_plex_cloud_history") is True}
-    B_cloud_history = {k: v for k, v in B_eff.items() if v.get("_plex_cloud_history") is True}
+    def _reads_cloud_history(provider: str, view: Mapping[str, Any]) -> bool:
+        return feature == "history" and provider == "PLEX" and ((view.get("plex") or {}).get("history") or {}).get("read_cloud_history") is True
+
+    A_server_history: dict[str, Any] = {}
+    B_server_history: dict[str, Any] = {}
+    A_cloud_history: dict[str, Any] = {}
+    B_cloud_history: dict[str, Any] = {}
+    if _reads_cloud_history(a, a_cfg):
+        A_server_history = {k: v for k, v in A_eff.items() if not v.get("_plex_cloud_history")}
+        A_cloud_history = {k: v for k, v in A_eff.items() if v.get("_plex_cloud_history") is True}
+    if _reads_cloud_history(b, b_cfg):
+        B_server_history = {k: v for k, v in B_eff.items() if not v.get("_plex_cloud_history")}
+        B_cloud_history = {k: v for k, v in B_eff.items() if v.get("_plex_cloud_history") is True}
     if feature == "history":
-        A_cur = filter_history_events(A_cur, event_mode=history_event_mode)
-        B_cur = filter_history_events(B_cur, event_mode=history_event_mode)
-        prevA = filter_history_events(prevA, event_mode=history_event_mode)
-        prevB = filter_history_events(prevB, event_mode=history_event_mode)
-        A_eff = filter_history_events(A_eff, event_mode=history_event_mode)
-        B_eff = filter_history_events(B_eff, event_mode=history_event_mode)
+        filtered: dict[tuple[int, str], tuple[Mapping[str, Any], dict[str, Any]]] = {}
+        same_A: dict[str, dict[str, Any]] = {}
+        same_B: dict[str, dict[str, Any]] = {}
+        prevA = filter_history_events(prevA, event_mode=history_event_mode, reuse=True)
+        prevB = filter_history_events(prevB, event_mode=history_event_mode, reuse=True)
+        A_cur = filter_history_events(A_cur, event_mode=history_event_mode, shared=filtered, canon=same_A, like=prevA)
+        B_cur = filter_history_events(B_cur, event_mode=history_event_mode, shared=filtered, canon=same_B, like=prevB)
+        A_eff = filter_history_events(A_eff, event_mode=history_event_mode, shared=filtered, canon=same_A, like=prevA)
+        B_eff = filter_history_events(B_eff, event_mode=history_event_mode, shared=filtered, canon=same_B, like=prevB)
+        filtered.clear()
+        same_A.clear()
+        same_B.clear()
         if not history_event_mode:
             A_cur = collapse_history_latest(A_cur)
             B_cur = collapse_history_latest(B_cur)
@@ -800,6 +806,9 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             prevB = collapse_history_latest(prevB)
             A_eff = collapse_history_latest(A_eff)
             B_eff = collapse_history_latest(B_eff)
+        for loaded in loaded_baselines:
+            loaded["items"] = {}
+    loaded_baselines.clear()
 
     groups = HistoryGroups(ctx, feature, [(a, src_inst), (b, dst_inst)], [A_eff, B_eff], reverse=True,
                            fcfg=fcfg, blocks=[manual_blocks_A, manual_blocks_B],
@@ -1708,8 +1717,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     else:
         # Strip synthetic entries (no watched_at) from both sides before planning
         if feature == "history" and history_event_mode:
-            A_eff = filter_history_events(A_eff, event_mode=True)
-            B_eff = filter_history_events(B_eff, event_mode=True)
+            A_eff = filter_history_events(A_eff, event_mode=True, reuse=True)
+            B_eff = filter_history_events(B_eff, event_mode=True, reuse=True)
             A_alias = _alias_index(A_eff)
             B_alias = _alias_index(B_eff)
             missing_for_B, missing_for_A, history_matches = compare_history_events(
@@ -2989,7 +2998,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                 mv = _sync_minimal(v, str(k))
                 if inst != "default":
                     mv["_cw_instance"] = inst
-                kept[str(k)] = mv
+                kept[str(k)] = v if isinstance(v, dict) and mv == v else mv
 
             pf["baseline"] = {"items": kept}
 

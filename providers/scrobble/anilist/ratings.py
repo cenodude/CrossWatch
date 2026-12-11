@@ -64,7 +64,7 @@ def _write_records(data: Mapping[str, Any]) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(f"{path.name}.tmp")
-        tmp.write_text(json.dumps(dict(data), ensure_ascii=False, indent=2, sort_keys=True), "utf-8")
+        tmp.write_text(json.dumps(dict(data), ensure_ascii=False, separators=(",", ":"), sort_keys=True), "utf-8")
         os.replace(tmp, path)
     except Exception as exc:
         _log(f"show score record not saved: {exc}", "WARNING")

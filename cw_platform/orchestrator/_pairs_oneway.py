@@ -522,6 +522,8 @@ def _enrich_index_payload(cur: dict[str, Any], prev: dict[str, Any], feature: st
             return None
 
     def _pick_newest(a: Any, b: Any) -> Any:
+        if type(a) is str and type(b) is str and a == b:
+            return a
         ae = _iso_to_epoch(a)
         be = _iso_to_epoch(b)
         if be is None:
@@ -594,6 +596,8 @@ def _hydrate_missing_fields(cur: dict[str, Any], donor: dict[str, Any], feature:
             return None
 
     def _pick_newest(a: Any, b: Any) -> Any:
+        if type(a) is str and type(b) is str and a == b:
+            return a
         ae = _iso_to_epoch(a)
         be = _iso_to_epoch(b)
         if be is None:
@@ -1197,6 +1201,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     prev_state = load_feature_state(ctx.state_store, feature)
     manual_adds, manual_blocks = _manual_policy(prev_state, src, feature, src_inst)
     prev_provs = (prev_state.get("providers") or {})
+    loaded_baselines: list[dict[str, Any]] = []
 
     def _prev_items(pmap: Mapping[str, Any], prov: str, inst: str, feat: str) -> dict[str, Any]:
         try:
@@ -1234,6 +1239,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             if not isinstance(base, Mapping):
                 return {}
             items = base.get("items") or {}
+            if isinstance(base, dict):
+                loaded_baselines.append(base)
             return migrate_media_index(items)
         except Exception:
             return {}
@@ -1374,16 +1381,21 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             dbg("anime_mapping.rekeyed", feature=feature, src=src, dst=dst, src_items=len(src_idx), dst_items=len(dst_full))
 
     if feature == "history":
-        src_idx = filter_history_events(src_idx, event_mode=history_event_mode)
-        dst_full = filter_history_events(dst_full, event_mode=history_event_mode)
         if history_event_mode:
-            prev_src = filter_history_events(prev_src, event_mode=True)
-            prev_dst = filter_history_events(prev_dst, event_mode=True)
+            prev_src = filter_history_events(prev_src, event_mode=True, reuse=True)
+            prev_dst = filter_history_events(prev_dst, event_mode=True, reuse=True)
+            src_idx = filter_history_events(src_idx, event_mode=True, like=prev_src)
+            dst_full = filter_history_events(dst_full, event_mode=True, like=prev_dst)
         else:
+            src_idx = filter_history_events(src_idx, event_mode=False)
+            dst_full = filter_history_events(dst_full, event_mode=False)
             src_idx = collapse_history_latest(src_idx)
             dst_full = collapse_history_latest(dst_full)
             prev_src = collapse_history_latest(prev_src)
             prev_dst = collapse_history_latest(prev_dst)
+        for loaded in loaded_baselines:
+            loaded["items"] = {}
+    loaded_baselines.clear()
 
     groups = HistoryGroups(ctx, feature, [(src, src_inst), (dst, dst_inst)], [src_idx, dst_full],
                            fcfg=fcfg, blocks=[manual_blocks, set()],
@@ -1522,8 +1534,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
 
         # Strip synthetic entries (no watched_at) from src before planning
         if feature == "history" and history_event_mode:
-            src_idx = filter_history_events(src_idx, event_mode=True)
-            dst_full = filter_history_events(dst_full, event_mode=True)
+            src_idx = filter_history_events(src_idx, event_mode=True, reuse=True)
+            dst_full = filter_history_events(dst_full, event_mode=True, reuse=True)
             adds, mirror_removes, history_matches = compare_history_events(
                 src_idx,
                 dst_full,
@@ -1706,6 +1718,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                 observed.append(it)
             elif not _present(src_obs, src_obs_alias, it):
                 observed.append(it)
+        history_event_indexes.pop(id(src_obs), None)
 
         if observed and feature == "progress" and single_resume_per_show(src_ops):
             moved = resume_moved_keys({str(i): it for i, it in enumerate(observed)}, [str(i) for i in range(len(observed))], src_obs)
@@ -2505,7 +2518,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                     mv = _sync_minimal(v, str(k))
                     if inst != "default":
                         mv["_cw_instance"] = inst
-                    kept[str(k)] = mv
+                    kept[str(k)] = v if isinstance(v, dict) and mv == v else mv
 
                 pf["baseline"] = {"items": kept}
 

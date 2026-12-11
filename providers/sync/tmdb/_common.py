@@ -92,7 +92,7 @@ def read_json(path: Path) -> dict[str, Any]:
         return {}
 
 
-def write_json(path: Path, data: Mapping[str, Any], *, indent: int | None = 2, sort_keys: bool = True) -> None:
+def write_json(path: Path, data: Mapping[str, Any], *, indent: int | None = None, sort_keys: bool = True) -> None:
     if _is_capture_mode() or _pair_scope() is None:
         return
     try:
@@ -301,7 +301,7 @@ def external_ids(adapter: Any, tmdb_id: int, *, media_type: str, feature: str) -
 
     memo[mkey] = dict(out)
     disk[mkey] = dict(out)
-    write_json(cache_path, disk, indent=2)
+    write_json(cache_path, disk)
     return out
 
 

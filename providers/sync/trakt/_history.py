@@ -400,7 +400,7 @@ def _alias_save() -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(path.suffix + ".tmp")
         tmp.write_text(
-            json.dumps({"scope": _ALIAS_STATE.get("scope") or _alias_scope(), "items": _ALIAS_STATE.get("items") or {}}, ensure_ascii=False, indent=2),
+            json.dumps({"scope": _ALIAS_STATE.get("scope") or _alias_scope(), "items": _ALIAS_STATE.get("items") or {}}, ensure_ascii=False, separators=(",", ":")),
             encoding="utf-8",
         )
         tmp.replace(path)
@@ -1157,7 +1157,7 @@ def _save_cache_doc(items: Mapping[str, Any], watched_at: str | None, validated_
         if type(gap) is int:
             doc["gap"] = gap
         tmp = cache_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=2, sort_keys=True), "utf-8")
+        tmp.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":"), sort_keys=True), "utf-8")
         os.replace(tmp, cache_path)
     except Exception as e:
         _warn("cache_save_failed", cache="index", path=str(_cache_path()), error=str(e))

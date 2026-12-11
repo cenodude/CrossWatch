@@ -9,7 +9,7 @@ import re
 import sqlite3
 import threading
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -74,6 +74,36 @@ _BASELINE_ITEM_UPDATE_SQL = (
     + ",".join(f"{column}=?" for column in _BASELINE_ITEM_UPDATE_COLUMNS)
     + " WHERE provider_state_id=? AND item_key=?"
 )
+_POOLED_ITEM_COLUMNS = frozenset({
+    "media_type", "title", "year", "series_title", "progress_at_source", "simkl_bucket", "anime_type", "cw_instance",
+})
+_NO_IDS: tuple[None, ...] = (None,) * len(ID_KEYS)
+_SIMPLE_ITEM_COLUMNS = (
+    ("media_type", "type"),
+    ("title", "title"),
+    ("year", "year"),
+    ("season", "season"),
+    ("episode", "episode"),
+    ("series_title", "series_title"),
+    ("watched_at", "watched_at"),
+    ("collected_at", "collected_at"),
+    ("rated_at", "rated_at"),
+    ("progress_at", "progress_at"),
+    ("progress_at_source", "progress_at_source"),
+    ("history_id", "history_id"),
+    ("trakt_history_id", "_trakt_history_id"),
+    ("simkl_bucket", "simkl_bucket"),
+    ("anime_type", "anime_type"),
+    ("simkl_episode_number", "_simkl_episode_number"),
+    ("floppy_consumption_id", "_floppy_consumption_id"),
+    ("floppy_list_item_id", "_floppy_list_item_id"),
+    ("floppy_season", "_floppy_season"),
+    ("floppy_episode", "_floppy_episode"),
+    ("trakt_number_abs", "_trakt_number_abs"),
+    ("cw_instance", "_cw_instance"),
+    ("provider_item_id", "provider_item_id"),
+    ("provider_event_id", "provider_event_id"),
+)
 _PFS_INSERT_SQL = (
     "INSERT INTO provider_feature_state(provider,instance,feature,mode,checkpoint_text,"
     "checkpoint_int,checkpoint_real,checkpoint_type,updated_at) VALUES(?,?,?,?,?,?,?,?,?)"
@@ -85,12 +115,20 @@ def _now() -> int:
 
 
 def _s(value: Any) -> str | None:
+    if value is None:
+        return None
+    if type(value) is str:
+        return value or None
     if value in (None, ""):
         return None
     return str(value)
 
 
 def _i(value: Any) -> int | None:
+    if value is None:
+        return None
+    if type(value) is int:
+        return value
     if value in (None, ""):
         return None
     try:
@@ -100,6 +138,8 @@ def _i(value: Any) -> int | None:
 
 
 def _f(value: Any) -> float | None:
+    if value is None:
+        return None
     if value in (None, ""):
         return None
     try:
@@ -193,8 +233,8 @@ def _item_to_row(provider_state_id: int, key: str, item: Mapping[str, Any], ts: 
     raw_show_ids = item.get("show_ids")
     show_ids: Mapping[str, Any] = raw_show_ids if isinstance(raw_show_ids, Mapping) else {}
     watched_at = _s(item.get("watched_at")) or _iso_from_event_key(key)
-    id_values = [_s(ids.get(k)) for k in ID_KEYS]
-    show_id_values = [_s(show_ids.get(k)) for k in ID_KEYS]
+    id_values = [_s(ids.get(k)) for k in ID_KEYS] if ids else _NO_IDS
+    show_id_values = [_s(show_ids.get(k)) for k in ID_KEYS] if show_ids else _NO_IDS
     return (
         provider_state_id,
         str(key),
@@ -239,36 +279,91 @@ def _item_to_row(provider_state_id: int, key: str, item: Mapping[str, Any], ts: 
     )
 
 
-def _row_to_item(row: sqlite3.Row) -> dict[str, Any]:
+def _item_reader(columns: Sequence[str]) -> Callable[[sqlite3.Row, dict[Any, Any]], dict[str, Any]]:
+    at = {name: position for position, name in enumerate(columns)}
+    simple = tuple((at[col], key, col in _POOLED_ITEM_COLUMNS) for col, key in _SIMPLE_ITEM_COLUMNS)
+    id_at = tuple((key, at[f"ids_{key}"]) for key in ID_KEYS)
+    show_id_at = tuple((key, at[f"show_ids_{key}"]) for key in ID_KEYS)
+    path_at, media_at, cloud_at = at["path_metadata_json"], at["media_json"], at["plex_cloud_history"]
+    watched_at, rating_at, marked_at = at["watched"], at["rating"], at["cw_marked"]
+    progress_ms_at, progress_percent_at, duration_at = at["progress_ms"], at["progress_percent"], at["duration_ms"]
+
+    def read(row: sqlite3.Row, pool: dict[Any, Any]) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for position, key, pooled in simple:
+            value = row[position]
+            if value is not None and value != "":
+                out[key] = pool.setdefault(value, value) if pooled else value
+        value = row[path_at]
+        if value:
+            try:
+                metadata = json.loads(value)
+                if isinstance(metadata, dict):
+                    for key in ("media_paths", "part"):
+                        if key in metadata:
+                            out[key] = metadata[key]
+            except (TypeError, ValueError):
+                pass
+        value = row[media_at]
+        if value:
+            try:
+                media = json.loads(value)
+                if isinstance(media, dict):
+                    for key in ("format", "media_info"):
+                        if media.get(key):
+                            out[key] = media[key]
+            except (TypeError, ValueError):
+                pass
+        if row[cloud_at] == 1:
+            out["_plex_cloud_history"] = True
+        value = row[watched_at]
+        if value is not None:
+            out["watched"] = bool(value)
+        value = row[rating_at]
+        if value is not None:
+            out["rating"] = value
+        value = row[progress_ms_at]
+        if value is not None:
+            out["progress_ms"] = value
+        value = row[progress_percent_at]
+        if value is not None:
+            out["progress_percent"] = value
+        value = row[duration_at]
+        if value is not None:
+            out["duration_ms"] = value
+        value = row[marked_at]
+        if value is not None:
+            out["_cw_marked"] = bool(value)
+        ids: dict[str, Any] = {}
+        for key, position in id_at:
+            value = row[position]
+            if value is not None and value != "":
+                ids[key] = value
+        show_ids: dict[str, Any] = {}
+        for key, position in show_id_at:
+            value = row[position]
+            if value is not None and value != "":
+                show_ids[key] = pool.setdefault(value, value)
+        if ids:
+            out["ids"] = ids
+        if show_ids:
+            out["show_ids"] = show_ids
+        if "type" not in out:
+            out["type"] = "movie"
+        if "ids" not in out:
+            out["ids"] = {}
+        return out
+
+    return read
+
+
+def _row_to_item(row: sqlite3.Row, pool: dict[Any, Any] | None = None) -> dict[str, Any]:
     out: dict[str, Any] = {}
-    for col, key in (
-        ("media_type", "type"),
-        ("title", "title"),
-        ("year", "year"),
-        ("season", "season"),
-        ("episode", "episode"),
-        ("series_title", "series_title"),
-        ("watched_at", "watched_at"),
-        ("collected_at", "collected_at"),
-        ("rated_at", "rated_at"),
-        ("progress_at", "progress_at"),
-        ("progress_at_source", "progress_at_source"),
-        ("history_id", "history_id"),
-        ("trakt_history_id", "_trakt_history_id"),
-        ("simkl_bucket", "simkl_bucket"),
-        ("anime_type", "anime_type"),
-        ("simkl_episode_number", "_simkl_episode_number"),
-        ("floppy_consumption_id", "_floppy_consumption_id"),
-        ("floppy_list_item_id", "_floppy_list_item_id"),
-        ("floppy_season", "_floppy_season"),
-        ("floppy_episode", "_floppy_episode"),
-        ("trakt_number_abs", "_trakt_number_abs"),
-        ("cw_instance", "_cw_instance"),
-        ("provider_item_id", "provider_item_id"),
-        ("provider_event_id", "provider_event_id"),
-    ):
+    for col, key in _SIMPLE_ITEM_COLUMNS:
         value = row[col]
         if value not in (None, ""):
+            if pool is not None and col in _POOLED_ITEM_COLUMNS:
+                value = pool.setdefault(value, value)
             out[key] = value
     if row["path_metadata_json"]:
         try:
@@ -304,6 +399,8 @@ def _row_to_item(row: sqlite3.Row) -> dict[str, Any]:
         out["_cw_marked"] = bool(row["cw_marked"])
     ids = {k: row[f"ids_{k}"] for k in ID_KEYS if row[f"ids_{k}"] not in (None, "")}
     show_ids = {k: row[f"show_ids_{k}"] for k in ID_KEYS if row[f"show_ids_{k}"] not in (None, "")}
+    if pool is not None:
+        show_ids = {k: pool.setdefault(v, v) for k, v in show_ids.items()}
     if ids:
         out["ids"] = ids
     if show_ids:
@@ -368,17 +465,92 @@ def _stored_item_compare_map(conn: sqlite3.Connection, provider_state_id: int, *
     rows = conn.execute(
         f"SELECT {columns} FROM {'pair_baseline_items' if pair else 'baseline_items'} WHERE provider_state_id=?",
         (provider_state_id,),
-    ).fetchall()
+    )
     return {str(row["item_key"]): tuple(row) for row in rows}
 
 
-def _incoming_item_row_map(rows: list[tuple[Any, ...]]) -> dict[str, tuple[Any, ...]]:
-    out: dict[str, tuple[Any, ...]] = {}
+def _incoming_items(items: Mapping[Any, Any]) -> tuple[list[str], Mapping[str, Any]]:
+    if all(isinstance(key, str) for key in items):
+        source: Mapping[str, Any] = items
+    else:
+        source = {str(key): value for key, value in items.items() if isinstance(value, Mapping)}
+    keys = sorted(key for key, value in source.items() if key and isinstance(value, Mapping))
+    return keys, source
+
+
+def _stored_item_rows(conn: sqlite3.Connection, provider_state_id: int, *, pair: bool = False) -> Iterator[tuple[str, tuple[Any, ...]]]:
+    columns = ",".join(_BASELINE_ITEM_COMPARE_COLUMNS)
+    rows = conn.execute(
+        f"SELECT {columns} FROM {'pair_baseline_items' if pair else 'baseline_items'} "
+        "WHERE provider_state_id=? ORDER BY item_key, id",
+        (provider_state_id,),
+    )
+    pending: tuple[str, tuple[Any, ...]] | None = None
     for row in rows:
-        key = str(row[1])
-        if key:
-            out[key] = row
-    return out
+        values = tuple(row)
+        key = str(values[0])
+        if pending is not None and pending[0] != key:
+            yield pending
+        pending = (key, values)
+    if pending is not None:
+        yield pending
+
+
+def _diff_item_rows(
+    conn: sqlite3.Connection,
+    provider_state_id: int,
+    keys: list[str],
+    source: Mapping[str, Any],
+    ts: int,
+    *,
+    pair: bool = False,
+) -> tuple[list[str], list[tuple[Any, ...]], list[tuple[Any, ...]]] | None:
+    delete_keys: list[str] = []
+    insert_rows: list[tuple[Any, ...]] = []
+    update_rows: list[tuple[Any, ...]] = []
+    position = 0
+    total = len(keys)
+    previous = ""
+    for key, stored in _stored_item_rows(conn, provider_state_id, pair=pair):
+        if key < previous:
+            return None
+        previous = key
+        while position < total and keys[position] < key:
+            insert_rows.append(_item_to_row(0, keys[position], source[keys[position]], ts))
+            position += 1
+        if position < total and keys[position] == key:
+            row = _item_to_row(0, key, source[key], ts)
+            if stored != row[1:-1]:
+                update_rows.append(row)
+            position += 1
+        else:
+            delete_keys.append(key)
+    while position < total:
+        insert_rows.append(_item_to_row(0, keys[position], source[keys[position]], ts))
+        position += 1
+    return delete_keys, insert_rows, update_rows
+
+
+def _diff_item_rows_by_map(
+    conn: sqlite3.Connection,
+    provider_state_id: int,
+    keys: list[str],
+    source: Mapping[str, Any],
+    ts: int,
+    *,
+    pair: bool = False,
+) -> tuple[list[str], list[tuple[Any, ...]], list[tuple[Any, ...]]]:
+    existing = _stored_item_compare_map(conn, provider_state_id, pair=pair)
+    incoming = set(keys)
+    delete_keys = sorted(set(existing) - incoming)
+    insert_rows = [_item_to_row(0, key, source[key], ts) for key in keys if key not in existing]
+    update_rows = []
+    for key in keys:
+        if key in existing:
+            row = _item_to_row(0, key, source[key], ts)
+            if existing[key] != row[1:-1]:
+                update_rows.append(row)
+    return delete_keys, insert_rows, update_rows
 
 
 def _replace_feature(
@@ -400,11 +572,6 @@ def _replace_feature(
     if not provider or not feature:
         return False
     items = _baseline_items(block)
-    rows = [
-        _item_to_row(0, str(k), v, ts)
-        for k, v in items.items()
-        if isinstance(v, Mapping)
-    ]
     mode = _feature_mode(items)
     checkpoint = _scalar_parts(block.get("checkpoint"))
     pfs = conn.execute(
@@ -423,11 +590,10 @@ def _replace_feature(
         if pfs_id_raw is None:
             return False
         pfs_id = int(pfs_id_raw)
-        if rows:
-            conn.executemany(
-                sql(_BASELINE_ITEM_INSERT_SQL),
-                [(pfs_id, *row[1:-1], ts) for row in rows],
-            )
+        conn.executemany(
+            sql(_BASELINE_ITEM_INSERT_SQL),
+            ((pfs_id, *_item_to_row(0, str(k), v, ts)[1:-1], ts) for k, v in items.items() if isinstance(v, Mapping)),
+        )
         return True
 
     pfs_id = int(pfs["id"])
@@ -438,18 +604,12 @@ def _replace_feature(
         pfs["checkpoint_type"],
     )
     metadata_changed = str(pfs["mode"] or "") != mode or current_checkpoint != checkpoint
-    existing = _stored_item_compare_map(conn, pfs_id, pair=pair_scope is not None)
-    incoming_rows = _incoming_item_row_map(rows)
-    incoming_compare = {key: tuple(row[1:-1]) for key, row in incoming_rows.items()}
-    existing_keys = set(existing)
-    incoming_keys = set(incoming_rows)
-    delete_keys = sorted(existing_keys - incoming_keys)
-    insert_rows = [incoming_rows[key] for key in sorted(incoming_keys - existing_keys)]
-    update_rows = [
-        incoming_rows[key]
-        for key in sorted(existing_keys & incoming_keys)
-        if existing[key] != incoming_compare[key]
-    ]
+    keys, source = _incoming_items(items)
+    diff = _diff_item_rows(conn, pfs_id, keys, source, ts, pair=pair_scope is not None)
+    if diff is None:
+        diff = _diff_item_rows_by_map(conn, pfs_id, keys, source, ts, pair=pair_scope is not None)
+    delete_keys, insert_rows, update_rows = diff
+    del diff
     if not (metadata_changed or delete_keys or insert_rows or update_rows):
         return False
 
@@ -532,6 +692,7 @@ def _build_state_from_feature_rows(
     table = "pair_baseline_items" if pair else "baseline_items"
     providers: dict[str, Any] = {}
     wall: list[dict[str, Any]] = []
+    pool: dict[Any, Any] = {}
     for pfs in rows:
         pnode = providers.setdefault(str(pfs["provider"]).upper(), {})
         target = pnode
@@ -555,8 +716,9 @@ def _build_state_from_feature_rows(
                 f"SELECT * FROM {table} WHERE provider_state_id=? ORDER BY item_key",
                 (int(pfs["id"]),),
             )
+        read = _item_reader([column[0] for column in items.description])
         for row in items:
-            item = _row_to_item(row)
+            item = read(row, pool)
             feat_node["baseline"]["items"][str(row["item_key"])] = item
             if feature == "watchlist":
                 wall.append(item)
