@@ -149,7 +149,7 @@ def send_grouped(ev, cfg, send):
             if result.get("ok") is False:
                 return result
             skipped = result.get("skipped") or result.get("log_status") == "skipped"
-            accepted = {"duplicate", "already_completed", "already_watched", "destination_already_watched", "session_completed"}
+            accepted = {"duplicate", "already_completed", "already_watched", "destination_already_watched", "session_completed", "rewatch_window"}
             if str(watch.get("route_sink") or "").lower() == "anilist":
                 accepted.add("not_newer")
             if skipped and result.get("reason") not in accepted:

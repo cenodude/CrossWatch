@@ -34,7 +34,8 @@ from services.activity import record_scrobble_event
 from cw_platform.event_archive import record_watch
 from cw_platform.event_archive.playback_recorder import record_playback
 from providers.scrobble._auto_remove_watchlist import remove_across_providers_by_ids as _rm_across
-from providers.scrobble.routes import progress_step
+from providers.scrobble._play_window import note_play, play_tokens, recent_play
+from providers.scrobble.routes import REWATCH_WINDOW_HOURS, progress_step
 try:
     from api.watchlistAPI import remove_across_providers_by_ids as _rm_across_api
 except ImportError:
@@ -799,6 +800,8 @@ class TraktSink(ScrobbleSink):
             res = self._send_http(path, body, cfg)
             if res.get("ok"):
                 record_playback(ev, cfg, delivery="succeeded")
+                if watched:
+                    note_play("trakt", self._instance_id, play_tokens(ev))
                 if res.get("duplicate"):
                     _log(f"send path={path} status=409 duplicate", "DEBUG")
                     self._a_sess[(sk, mk)] = action
@@ -855,6 +858,8 @@ class TraktSink(ScrobbleSink):
                 res = self._send_http(path, body, cfg)
                 if res.get("ok"):
                     record_playback(ev, cfg, delivery="succeeded")
+                    if watched:
+                        note_play("trakt", self._instance_id, play_tokens(ev))
                     if res.get("duplicate"):
                         _log(f"send path={path} status=409 duplicate", "DEBUG")
                         self._a_sess[(sk, mk)] = action
@@ -936,6 +941,9 @@ class TraktSink(ScrobbleSink):
         mk = self._mkey(ev)
         p_now = _clamp(ev.progress)
         decision = _trakt_decision(ev.action, p_now, cfg)
+        repeat = decision.record_watched and recent_play("trakt", self._instance_id, play_tokens(ev))
+        if repeat:
+            decision = _TraktDecision(None, decision.progress, False, False, held=True)
         self._update_session_state(ev, cfg, decision)
 
         p_glob = float(self._p_glob.get(mk, -1))
@@ -949,6 +957,10 @@ class TraktSink(ScrobbleSink):
 
         if decision.path is None:
             self._a_sess[(sk, mk)] = ev.action
+            if repeat:
+                self._note_watch(ev, "stop", cfg, decision.progress, status="skipped", reason="rewatch_window")
+                _log(f"play skipped, another one within {REWATCH_WINDOW_HOURS}h media='{_media_name(ev)}'", "INFO")
+                return {"ok": True, "log_status": "skipped", "reason": "rewatch_window", "rewatch_window_hours": REWATCH_WINDOW_HOURS}
             reason = "completion_held" if decision.held else "no_progress" if ev.action in ("pause", "stop") else "invalid_action"
             return {"ok": True, "log_status": "skipped", "reason": reason}
 

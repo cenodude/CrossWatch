@@ -33,6 +33,11 @@ def _isolate_floppy_dedupe(monkeypatch):
     return seen
 
 
+@pytest.fixture()
+def _outside_play_window(monkeypatch):
+    monkeypatch.setattr(floppy_sink, "recent_play", lambda *a, **k: False)
+
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -352,7 +357,7 @@ def test_completed_stop_is_deduped_per_sink_instance(monkeypatch, _isolate_flopp
     assert len(calls) == 1
 
 
-def test_replayed_session_after_restart_sends_completed_stop(monkeypatch, _isolate_floppy_dedupe) -> None:
+def test_replayed_session_after_restart_sends_completed_stop(monkeypatch, _isolate_floppy_dedupe, _outside_play_window) -> None:
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(floppy_sink, "api_post", lambda adapter, path, **kw: calls.append(kw["json"]) or {})
     monkeypatch.setattr(floppy_sink, "record_watch", lambda *a, **k: None)
@@ -366,6 +371,54 @@ def test_replayed_session_after_restart_sends_completed_stop(monkeypatch, _isola
     assert [(c["action"], c["completed"]) for c in calls] == [("stop", True), ("stop", True)]
 
 
+def test_replayed_session_after_restart_within_the_window_is_skipped(monkeypatch, _isolate_floppy_dedupe) -> None:
+    sink, calls = _completion_sink(monkeypatch)
+
+    sink.send(_episode(progress=98.0))
+
+    assert FloppySink(cfg_provider=_cfg).send(_episode(progress=98.0)) == {
+        "ok": True, "log_status": "skipped", "reason": "rewatch_window", "rewatch_window_hours": 12}
+    assert len(calls) == 1
+
+
+def test_new_session_inside_the_window_adds_no_play(monkeypatch, _isolate_floppy_dedupe) -> None:
+    sink, calls = _completion_sink(monkeypatch)
+    archived: list[dict[str, Any]] = []
+    monkeypatch.setattr(floppy_sink, "record_watch", lambda *a, **k: archived.append(k))
+    later = ScrobbleEvent(**{**_episode(progress=99.0).__dict__, "session_key": "session-3"})
+
+    sink.send(_episode(progress=98.0))
+
+    assert sink.send(later)["reason"] == "rewatch_window"
+    assert len(calls) == 1
+    assert (archived[-1]["status"], archived[-1]["reason"]) == ("skipped", "rewatch_window")
+
+
+def test_new_session_after_the_window_adds_a_play(monkeypatch, _isolate_floppy_dedupe) -> None:
+    from providers.scrobble import _play_window
+    from types import SimpleNamespace
+
+    sink, calls = _completion_sink(monkeypatch)
+    real = _play_window.time.time
+    later = ScrobbleEvent(**{**_episode(progress=99.0).__dict__, "session_key": "session-3"})
+
+    sink.send(_episode(progress=98.0))
+    monkeypatch.setattr(_play_window, "time", SimpleNamespace(time=lambda: real() + 12 * 3600 + 1, time_ns=_play_window.time.time_ns))
+
+    assert sink.send(later) is None
+    assert len(calls) == 2
+
+
+def test_failed_completion_does_not_open_the_window(monkeypatch) -> None:
+    sink, calls = _keyed_sink(monkeypatch, [floppy_sink.FloppyAuthError("bad", reason="http_422", status_code=422)])
+    later = ScrobbleEvent(**{**_episode(progress=99.0).__dict__, "session_key": "session-3"})
+
+    assert sink.send(_episode(progress=98.0))["retryable"] is False
+
+    assert sink.send(later) is None
+    assert len(calls) == 2
+
+
 def _completion_sink(monkeypatch) -> tuple[FloppySink, list[dict[str, Any]]]:
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(floppy_sink, "api_post", lambda adapter, path, **kw: calls.append(kw["json"]) or {})
@@ -375,7 +428,7 @@ def _completion_sink(monkeypatch) -> tuple[FloppySink, list[dict[str, Any]]]:
     return FloppySink(cfg_provider=_cfg), calls
 
 
-def test_restart_from_beginning_on_reused_session_completes_again(monkeypatch, _isolate_floppy_dedupe) -> None:
+def test_restart_from_beginning_on_reused_session_completes_again(monkeypatch, _isolate_floppy_dedupe, _outside_play_window) -> None:
     sink, calls = _completion_sink(monkeypatch)
 
     sink.send(_episode(progress=98.0))
@@ -395,7 +448,7 @@ def test_resume_near_end_keeps_session_completed(monkeypatch, _isolate_floppy_de
     assert [c["action"] for c in calls] == ["stop", "start"]
 
 
-def test_session_completion_expires(monkeypatch, _isolate_floppy_dedupe) -> None:
+def test_session_completion_expires(monkeypatch, _isolate_floppy_dedupe, _outside_play_window) -> None:
     sink, calls = _completion_sink(monkeypatch)
     now = [1_000_000.0]
     monkeypatch.setattr(floppy_sink.time, "time", lambda: now[0])
@@ -416,7 +469,7 @@ def test_session_completion_is_bounded(monkeypatch, _isolate_floppy_dedupe) -> N
     assert len(sink._completed) == floppy_sink._COMPLETE_MAX
 
 
-def test_session_completion_is_scoped_to_server(monkeypatch, _isolate_floppy_dedupe) -> None:
+def test_session_completion_is_scoped_to_server(monkeypatch, _isolate_floppy_dedupe, _outside_play_window) -> None:
     sink, calls = _completion_sink(monkeypatch)
 
     sink.send(_episode(progress=98.0))
@@ -550,7 +603,7 @@ def test_rejected_completion_is_rebuilt_on_the_next_stop(monkeypatch, error) -> 
     assert second["json"]["played_at"] == "2026-11-21T12:05:00Z"
 
 
-def test_each_viewing_gets_its_own_key(monkeypatch) -> None:
+def test_each_viewing_gets_its_own_key(monkeypatch, _outside_play_window) -> None:
     sink, requests = _keyed_sink(monkeypatch, [])
 
     sink.send(_episode(progress=98.0))
@@ -562,7 +615,7 @@ def test_each_viewing_gets_its_own_key(monkeypatch) -> None:
     assert keys[0] and keys[2] and keys[0] != keys[2]
 
 
-def test_completed_grouped_resend_gets_a_new_key(monkeypatch) -> None:
+def test_completed_grouped_resend_gets_a_new_key(monkeypatch, _outside_play_window) -> None:
     sink, requests = _keyed_sink(monkeypatch, [])
     grouped = ScrobbleEvent(**{**_episode(progress=99.5).__dict__, "raw": {"duration": 3000000, "_cw_episode_group": {"id": "g"}}})
 

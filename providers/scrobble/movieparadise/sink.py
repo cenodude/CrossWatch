@@ -21,7 +21,7 @@ from cw_platform.event_archive import record_watch
 from cw_platform.provider_instances import normalize_instance_id
 from providers.auth import _auth_MOVIEPARADISE as auth
 from providers.scrobble._auto_remove_watchlist import remove_across_providers_by_ids
-from providers.scrobble._play_window import account_lock, note_play, recent_play
+from providers.scrobble._play_window import account_lock, note_play, play_tokens, recent_play
 from providers.scrobble._watched_gate import resolve_stop_action, scrobble_watch_policy
 from providers.scrobble.routes import REWATCH_WINDOW_HOURS, progress_step
 from providers.scrobble.scrobble import ScrobbleEvent, mask_account
@@ -142,15 +142,6 @@ def _timing(event: ScrobbleEvent, progress: float) -> dict[str, Any]:
     return {"positionMs": min(duration, round(position)), "durationMs": duration}
 
 
-def _tokens(event: ScrobbleEvent) -> set[str]:
-    ids = event.ids or {}
-    if event.media_type == "episode":
-        suffix = f":s{event.season}e{event.number}"
-        return ({f"show:{k[:-5]}:{_clean(v)}{suffix}" for k, v in ids.items() if k.endswith("_show") and _clean(v)}
-                | {f"episode:{k}:{_clean(v)}{suffix}" for k, v in ids.items() if k in ("tmdb", "tvdb") and _clean(v)})
-    return {f"movie:{k}:{_clean(v)}" for k, v in ids.items() if k in ("tmdb", "imdb", "tvdb") and _clean(v)}
-
-
 def _problem(response: Any) -> str:
     try:
         body = response.json()
@@ -216,7 +207,7 @@ class MovieParadiseSink:
         source = str(watch.get("route_provider") or "watcher")
         source_instance = str(watch.get("route_provider_instance") or "default")
         scope = json.dumps([account, source, source_instance, event.server_uuid, event.account, event.session_key])
-        tokens = _tokens(event)
+        tokens = play_tokens(event)
         key = scope + json.dumps(media, sort_keys=True)
         name = _media_name(event)
         user = mask_account(event.account)
