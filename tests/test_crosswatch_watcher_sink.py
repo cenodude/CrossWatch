@@ -12,7 +12,7 @@ import providers.scrobble.crosswatch.sink as crosswatch_sink
 import providers.scrobble.watch_manager as watch_manager
 from providers.scrobble.crosswatch.sink import CrossWatchSink
 from providers.scrobble.routes import build_route_cfg, normalize_route
-from providers.scrobble.scrobble import ScrobbleEvent
+from providers.scrobble.scrobble import ScrobbleAction, ScrobbleEvent
 from tests.i18n_source import english_source
 
 
@@ -36,7 +36,7 @@ class _FakeCrossWatchOps:
         return {"ok": True, "count": len(self.removed[-1]["items"])}
 
 
-def _episode_event(action: str = "start", progress: float = 12.0) -> ScrobbleEvent:
+def _episode_event(action: ScrobbleAction = "start", progress: float = 12.0) -> ScrobbleEvent:
     return ScrobbleEvent(
         action=action,
         media_type="episode",
@@ -72,6 +72,47 @@ def test_watcher_routes_accept_crosswatch_profile_sink(tmp_path: Path) -> None:
 
     assert route["sink"] == "crosswatch"
     assert view["crosswatch"]["root_dir"].replace("\\", "/").endswith("/cw_provider/profiles/CW-P01")
+
+
+@pytest.mark.parametrize(
+    ("sink", "rating_targets"),
+    [("crosswatch", []), ("crosswatch", ["crosswatch"]), ("trakt", ["crosswatch"])],
+)
+def test_watcher_route_keeps_one_tracker_profile_root(monkeypatch, tmp_path: Path, sink: str, rating_targets: list[str]) -> None:
+    import copy
+
+    import providers.scrobble.plex.ratings_sync as ratings_sync
+
+    root = tmp_path / "cw_provider"
+    own = tmp_path / "own"
+    cfg = {
+        "plex": {"account_token": "source-token"},
+        "trakt": {"instances": {"CW-P01": {"access_token": "token"}}},
+        "crosswatch": {"root_dir": str(root), "instances": {
+            "CW-P01": {"label": "Desk", "connected": True},
+            "CW-P02": {"label": "Kids"},
+            "CW-P03": {"root_dir": str(own)},
+        }},
+    }
+    before = copy.deepcopy(cfg)
+    route = normalize_route(
+        {"id": "R1", "provider": "plex", "sink": sink, "sink_instance": "CW-P01",
+         "options": {"ratings": {"mode": "custom", "targets": rating_targets}}},
+        "R1",
+    )
+    view = build_route_cfg(cfg, route)
+    ops = _FakeCrossWatchOps()
+    monkeypatch.setattr(ratings_sync, "_ops", lambda *_args, **_kwargs: ops)
+
+    def profile_root(name: str) -> Path:
+        return Path(CrossWatchSink(instance_id=name)._config_view(view)["crosswatch"]["root_dir"])
+
+    assert cfg == before
+    assert profile_root("CW-P01") == root / "profiles" / "CW-P01"
+    assert profile_root("CW-P02") == root / "profiles" / "CW-P02"
+    assert profile_root("CW-P03") == own
+    assert ratings_sync.send_rating("crosswatch", view, "CW-P01", {"type": "movie", "ids": {"tmdb": "949"}}, 8.0)["ok"]
+    assert Path(ops.added[0]["root"]) == root / "profiles" / "CW-P01"
 
 
 def test_watch_manager_can_create_crosswatch_sink() -> None:
@@ -110,7 +151,7 @@ def test_crosswatch_watcher_sink_writes_progress_and_history(monkeypatch, tmp_pa
     assert len(ops.added) == 1
     sink.send(_episode_event("pause", 30.0))
     sink.send(_episode_event("stop", 92.0))
-    assert sink.send(_episode_event("stop", 92.0))["reason"] == "session_completed"
+    assert (sink.send(_episode_event("stop", 92.0)) or {})["reason"] == "session_completed"
 
     expected_root = str(root / "profiles" / "CW-P01").replace("\\", "/")
 
