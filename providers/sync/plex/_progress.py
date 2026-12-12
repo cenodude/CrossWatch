@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from .._path_matching import path_fallback
 from cw_platform.interactive_reads import replaying
+from cw_platform.played_writes import note_write
 
 import os
 import time
@@ -200,6 +201,7 @@ def _timeline_progress(adapter: Any, srv: Any, rating_key: str, progress_ms: int
     post = getattr(session, "post", None)
     if not callable(post):
         raise RuntimeError("plex_timeline_post_unavailable")
+    note_write("plex", getattr(srv, "machineIdentifier", ""), rating_key)
     srv.query(
         "/:/timeline",
         method=post,
