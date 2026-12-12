@@ -309,7 +309,7 @@ for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: More 
   const tile = menu.locator('#tab-profile');
   for (const width of [320,390,760]) {
     await page.setViewportSize({width,height:844});
-    assert.equal(await menu.locator('#tab-snapshots').isVisible(),false);
+    assert.equal(await menu.locator('#tab-snapshots').isVisible(),true);
     assert.equal(await menu.locator('#tab-about').isVisible(),false);
     const style = await tile.evaluate(node=>{
       const s=getComputedStyle(node);
@@ -325,8 +325,8 @@ for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: More 
       const background=`rgb(${[...context.getImageData(0,0,1,1).data].slice(0,3).join(',')})`;
       return {border:s.borderTopWidth,radius:s.borderTopLeftRadius,textContrast:contrast(s.color,background)};
     });
-    assert.equal(style.border,'0px');
-    assert.equal(style.radius,'0px');
+    assert.equal(style.border,'1px');
+    assert.equal(style.radius,'16px');
     assert.ok(style.textContrast>=7,JSON.stringify(style));
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     await page.keyboard.press('Tab');
@@ -357,7 +357,8 @@ for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: short
   assert.equal(await page.locator('#tab-main').isVisible(),false);
   assert.equal(await page.locator('#tab-snapshots').isVisible(),false);
   await backToMenu(page);
-  assert.equal(await page.locator('#cw-mobile-navigation [data-mobile-route="settings/scrobbler"]').isVisible(),true);
+  assert.equal(await page.locator('#cw-mobile-navigation [data-mobile-route^="settings/"]').count(),0);
+  assert.equal(await page.locator('#cw-mobile-navigation #tab-settings').isVisible(),true);
   await openSettings(page);
   await page.locator('#cw-mobile-shortcut-0').selectOption('settings/scrobbler');
   assert.deepEqual(await routes(),['main','settings/scrobbler','snapshots']);
@@ -418,24 +419,19 @@ test('invalid saved shortcuts recover to defaults', async t => {
   assert.deepEqual(await page.locator('#cw-mobile-bottom-nav a[data-mobile-route]').evaluateAll(nodes=>nodes.map(node=>node.dataset.mobileRoute)),['main','profile/overview']);
 });
 
-test('More excludes fixed and pinned destinations while keeping unpinned settings accessible', async t => {
-  const {page} = await fixture(t,'flat-dark',false,'["settings/providers","settings/sync"]');
+test('More lists every destination whatever the pinned shortcuts are', async t => {
+  const {page} = await fixture(t,'flat-dark',false,'["settings/providers","snapshots"]');
   await page.locator('#cw-mobile-more').click();
-  assert.equal(await page.locator('#cw-mobile-navigation [data-mobile-route="settings/scrobbler"]').isVisible(),true);
-  for (const pane of ['providers','sync']) assert.equal(await page.locator(`#cw-mobile-navigation [data-mobile-route="settings/${pane}"]`).count(),0);
-  await openSettings(page);
-  await page.locator('#cw-mobile-shortcut-0').selectOption('snapshots');
-  await page.locator('#cw-mobile-shortcut-1').selectOption('settings/scrobbler');
-  await backToMenu(page);
-  assert.equal(await page.locator('#tab-snapshots').isVisible(),false);
-  assert.equal(await page.locator('#cw-mobile-navigation [data-mobile-route="settings/providers"]').isVisible(),true);
-  assert.equal(await page.locator('#cw-mobile-navigation [data-mobile-route="settings/scrobbler"]').count(),0);
-  assert.equal(await page.locator('#cw-mobile-navigation [data-mobile-route="settings/sync"]').isVisible(),true);
+  for (const id of ['tab-main','tab-profile','tab-snapshots','tab-playlists','tab-settings']) assert.equal(await page.locator(`#${id}`).isVisible(),true,id);
+  assert.equal(await page.locator('#cw-mobile-navigation [data-mobile-route^="settings/"]').count(),0);
   assert.equal(await page.locator('#tab-about-menu').isVisible(),false);
-  await page.reload();
-  await page.locator('#cw-mobile-more').click();
-  for (const id of ['tab-main','tab-snapshots','tab-about-menu']) assert.equal(await page.locator(`#${id}`).isVisible(),false);
-  assert.equal(await page.locator('#tab-playlists').isVisible(),true);
+  await page.locator('#tab-settings').click();
+  for (const pane of ['providers','sync','scrobbler']) assert.equal(await page.locator(`#cw-mobile-navigation .cw-mobile-settings-destinations [data-settings-pane="${pane}"]`).isVisible(),true,pane);
+  await backToMenu(page);
+  await openSettings(page);
+  await page.locator('#cw-mobile-shortcut-0').selectOption('playlists');
+  await backToMenu(page);
+  for (const id of ['tab-main','tab-snapshots','tab-playlists']) assert.equal(await page.locator(`#${id}`).isVisible(),true,id);
   await page.setViewportSize({width:1200,height:900});
   for (const id of ['tab-main','tab-playlists','tab-snapshots','tab-about-menu']) assert.equal(await page.locator(`#${id}`).isVisible(),true);
 });

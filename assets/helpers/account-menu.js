@@ -131,36 +131,64 @@
     };
     const shortcuts = readShortcuts();
     const routeBase = window.location.pathname === '/' ? '' : document.documentElement.dataset.cwRole === 'user' ? '/?main=1' : '/';
-    const link = ([route, icon, label], extra = '', iconOnly = false) => `<a href="${route === 'profile/overview' ? '/hub' : route === 'history' ? '/history' : `${routeBase}#${route}`}" data-mobile-route="${route}" aria-label="${esc(label)}" ${extra}><span class="material-symbols-rounded" aria-hidden="true">${icon}</span>${iconOnly ? '' : `<span>${label}</span>`}</a>`;
+    const link = ([route, icon, label]) => `<a href="${route === 'profile/overview' ? '/hub' : route === 'history' ? '/history' : `${routeBase}#${route}`}" data-mobile-route="${route}" aria-label="${esc(label)}"><span class="material-symbols-rounded" aria-hidden="true">${icon}</span></a>`;
     nav.innerHTML =
       '<button id="cw-mobile-more" type="button" aria-label="' + TH("navigation.mobile.more") + '" aria-controls="cw-mobile-navigation" aria-expanded="false"><span class="material-symbols-rounded" aria-hidden="true">menu</span></button><a id="cw-mobile-profile" href="/profile#account" aria-label="' + TH("navigation.account.profileFallback") + '"><span id="cw-mobile-profile-avatar" aria-hidden="true"></span></a>';
     document.body.appendChild(nav);
     const accountAvatar = $('cw-nav-profile-avatar');
     setAvatarNode($('cw-mobile-profile-avatar'), accountAvatar?.dataset.cwAvatarUrl || accountAvatar?.querySelector('img')?.getAttribute('src') || '');
     document.body.classList.add('cw-has-bottom-nav');
-    const icons = {'tab-main':'home','tab-snapshots':'photo_library','tab-playlists':'queue_music','tab-editor':'edit_note','tab-tools':'handyman','tab-settings':'tune','tab-profile':'bar_chart'};
+    const icons = {'tab-main':'home','tab-snapshots':'photo_library','tab-playlists':'queue_music','tab-editor':'edit_note','tab-tools':'handyman','tab-settings':'settings','tab-profile':'bar_chart'};
+    const chevron = () => {
+      const mark = document.createElement('span');
+      mark.className = 'material-symbols-rounded cw-mobile-row-chevron';
+      mark.setAttribute('aria-hidden', 'true');
+      mark.textContent = 'chevron_right';
+      return mark;
+    };
+    const hint = () => {
+      const node = document.createElement('small');
+      node.className = 'cw-mobile-row-hint';
+      return node;
+    };
     document.querySelectorAll('#cw-mobile-navigation .tab').forEach(tab => {
       const icon = document.createElement('span');
       icon.className = 'material-symbols-rounded cw-mobile-destination-icon';
       icon.setAttribute('aria-hidden', 'true');
       icon.textContent = icons[tab.id] || 'info';
       tab.prepend(icon);
+      if (tab.id === 'tab-tools' || tab.id === 'tab-settings') {
+        [...tab.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim()).forEach(node => {
+          const label = document.createElement('span');
+          label.textContent = node.textContent.trim();
+          node.replaceWith(label);
+        });
+        tab.classList.add('cw-mobile-card');
+        tab.dataset.mobileMark = icon.textContent;
+        tab.append(hint(), chevron());
+      }
     });
-    const extra = document.createElement('div');
-    extra.className = 'cw-mobile-extra-destinations';
-    $('cw-mobile-navigation').prepend(extra);
     const openMediaHub = event => {
       if (window.location.pathname === '/hub' && event.target.closest('[data-mobile-route="profile/overview"]')) event.preventDefault();
     };
-    extra.addEventListener('click', openMediaHub);
+    const navPanel = $('cw-mobile-navigation');
+    const contextual = document.createElement('div');
+    contextual.className = 'cw-mobile-context-destinations';
+    navPanel.prepend(contextual);
+    const pagesLabel = document.createElement('div');
+    pagesLabel.className = 'cw-mobile-menu-label cw-mobile-pages-label';
+    pagesLabel.textContent = T("navigation.mobile.pages");
+    navPanel.querySelector(':scope > .tab')?.before(pagesLabel);
     const tools = document.createElement('div');
     tools.className = 'cw-mobile-extra-destinations cw-mobile-tool-destinations';
     $('tab-tools-menu')?.before(tools);
-    const navPanel = $('cw-mobile-navigation');
-    const showTools = (open) => {
-      window.cwCloseToolsMenu?.();
-      showView(open ? 'tools' : 'main');
-    };
+    const settingsList = document.createElement('div');
+    settingsList.className = 'cw-mobile-extra-destinations cw-mobile-settings-destinations';
+    $('tab-settings-menu')?.before(settingsList);
+    const groupGap = document.createElement('div');
+    groupGap.className = 'cw-mobile-group-gap';
+    groupGap.setAttribute('aria-hidden', 'true');
+    (tools.nextElementSibling ? tools : settingsList.nextElementSibling ? settingsList : null)?.before(groupGap);
     navPanel.addEventListener('click', event => {
       if (!navPanel.classList.contains('cw-page-mobile-navigation')) return;
       const control = event.target.closest('a[href], button, summary');
@@ -169,7 +197,7 @@
       if (event.target.closest('#tab-settings')) {
         event.preventDefault();
         event.stopPropagation();
-        window.cwToggleSettingsMenu?.();
+        renderSettings();
         showView('settingsmenu');
         return;
       }
@@ -184,44 +212,128 @@
       if (!opener) return;
       event.preventDefault();
       event.stopPropagation();
-      showTools(!!opener);
+      window.cwCloseToolsMenu?.();
+      renderTools();
+      showView('tools');
     }, true);
-    const toolItems = () => [...document.querySelectorAll('#cw-tools-menu .cw-menu-item[id^="tab-"]')]
-      .map(item => [
-        item.id.slice(4),
-        item.querySelector('.cw-menu-icon')?.textContent.trim() || 'build',
-        item.querySelector('span:not(.cw-menu-icon)')?.textContent.trim() || item.id.slice(4),
-      ])
-      .filter(([route]) => /^[a-z_]+$/.test(route));
+    const menuText = item => item.querySelector('span:not(.material-symbols-rounded)')?.textContent.trim() || '';
+    const menuIcon = item => item.querySelector('.cw-menu-icon')?.textContent.trim() || 'chevron_right';
+    const sectionLabel = text => {
+      const node = document.createElement('div');
+      node.className = 'cw-mobile-menu-label';
+      node.textContent = text;
+      return node;
+    };
     const tileNode = (tag, icon, label) => {
       const node = document.createElement(tag);
       node.className = 'tab';
       const mark = document.createElement('span');
-      mark.className = 'material-symbols-rounded';
+      mark.className = 'material-symbols-rounded cw-mobile-destination-icon';
       mark.setAttribute('aria-hidden', 'true');
       mark.textContent = icon;
       const text = document.createElement('span');
       text.textContent = label;
-      node.append(mark, text);
+      node.append(mark, text, chevron());
       return node;
     };
-    const toolTile = ([route, icon, label]) => {
-      const node = tileNode('a', icon, label);
+    const layoutFor = count => count >= 6 ? 'grid' : count === 2 || count === 4 ? 'tiles' : 'list';
+    const section = (label, nodes) => {
+      const node = document.createElement('section');
+      node.className = 'cw-mobile-section';
+      const group = document.createElement('div');
+      group.className = 'cw-mobile-group';
+      group.dataset.layout = layoutFor(nodes.filter(item => !item.hidden).length);
+      group.append(...nodes);
+      if (label) node.append(sectionLabel(label));
+      node.append(group);
+      node.hidden = !nodes.some(item => !item.hidden);
+      return node;
+    };
+    const menuRows = (source, row) => {
+      const groups = [{label:'', nodes:[]}];
+      for (const item of source?.children || []) {
+        if (item.classList.contains('cw-menu-label')) groups.push({label:item.textContent.trim(), nodes:[]});
+        if (!item.classList.contains('cw-menu-item')) continue;
+        const node = row(item);
+        if (!node) continue;
+        node.hidden = item.hidden;
+        groups[groups.length - 1].nodes.push(node);
+      }
+      return groups.filter(group => group.nodes.length).map(group => section(group.label, group.nodes));
+    };
+    const listText = nodes => [...nodes].map(node => node.textContent.trim()).filter(Boolean).slice(0, 3).join(' \u00b7 ');
+    const renderHints = () => {
+      const toolsHint = $('tab-tools')?.querySelector('.cw-mobile-row-hint');
+      if (toolsHint) toolsHint.textContent = listText($('cw-tools-menu')?.querySelectorAll('.cw-menu-item:not([hidden])>span:not(.material-symbols-rounded)') || []);
+      const settingsHint = $('tab-settings')?.querySelector('.cw-mobile-row-hint');
+      if (settingsHint) settingsHint.textContent = listText($('cw-settings-menu')?.querySelectorAll('.cw-menu-item:not([hidden],[data-settings-pane="overview"])>span:not(.material-symbols-rounded)') || []);
+      const summary = $('cw-mobile-widgets')?.querySelector('summary');
+      if (!summary) return;
+      summary.classList.add('cw-mobile-card');
+      summary.dataset.mobileMark = 'tune';
+      let summaryHint = summary.querySelector('.cw-mobile-row-hint');
+      if (!summaryHint) {
+        summaryHint = hint();
+        summary.querySelector('.cw-mobile-row-chevron')?.before(summaryHint);
+      }
+      summaryHint.textContent = listText([...summary.parentElement.querySelectorAll('h3')].filter(node => !node.closest('[hidden]')));
+    };
+    const renderPages = () => {
+      const pages = [...navPanel.querySelectorAll(':scope > .tab')].filter(tab => !tab.hidden && getComputedStyle(tab).display !== 'none');
+      navPanel.querySelectorAll(':scope > .tab').forEach(tab => tab.classList.remove('cw-mobile-tile', 'cw-mobile-tile-wide'));
+      pages.forEach((tab, index) => tab.classList.add('cw-mobile-tile', ...(pages.length % 2 && index === pages.length - 1 ? ['cw-mobile-tile-wide'] : [])));
+      pagesLabel.hidden = !pages.length;
+    };
+    const renderContext = () => {
+      const root = window.location.pathname === '/hub' ? document.querySelector('.cw-profile-tabs') : null;
+      const seen = new Set();
+      const nodes = [...(root?.querySelectorAll('[data-profile-tab]') || [])].flatMap(source => {
+        const value = source.dataset.profileTab;
+        const label = source.querySelector('[data-tab-label]')?.textContent.trim() || source.textContent.trim();
+        if (!value || !label || seen.has(value) || source.hidden) return [];
+        seen.add(value);
+        const node = tileNode('button', source.querySelector('.material-symbols-rounded')?.textContent.trim() || 'view_list', label);
+        node.type = 'button';
+        node.dataset.profileTabTarget = value;
+        node.disabled = source.disabled || source.getAttribute('aria-disabled') === 'true';
+        const active = source.classList.contains('active') || source.getAttribute('aria-selected') === 'true';
+        node.classList.toggle('active', active);
+        if (active) node.setAttribute('aria-current', 'page');
+        node.addEventListener('click', () => {
+          const target = [...(document.querySelector('.cw-profile-tabs')?.querySelectorAll('[data-profile-tab]') || [])].find(item => item.dataset.profileTab === value);
+          if (!target || target.disabled) return;
+          if ($('cw-mobile-nav-toggle').getAttribute('aria-expanded') === 'true') $('cw-mobile-nav-toggle').click();
+          target.click();
+        });
+        return [node];
+      });
+      contextual.replaceChildren(...(nodes.length ? [section(T("navigation.tabs.hub"), nodes)] : []));
+    };
+    const renderMain = () => {
+      renderContext();
+      renderPages();
+      renderHints();
+    };
+    const renderTools = () => tools.replaceChildren(...menuRows($('cw-tools-menu'), item => {
+      const route = item.id.slice(4);
+      if (!item.id.startsWith('tab-') || !/^[a-z_]+$/.test(route)) return null;
+      const node = tileNode('a', menuIcon(item), menuText(item) || route);
       node.href = `${routeBase}#${route}`;
       node.dataset.mobileRoute = route;
       return node;
-    };
-    const contextual = document.createElement('div');
-    contextual.className = 'cw-mobile-context-destinations';
-    navPanel.prepend(contextual);
-    const secondary = document.createElement('div');
-    secondary.className = 'cw-mobile-secondary-destinations';
-    navPanel.appendChild(secondary);
+    }));
+    const renderSettings = () => settingsList.replaceChildren(...menuRows($('cw-settings-menu'), item => {
+      const node = tileNode('button', menuIcon(item), menuText(item));
+      node.type = 'button';
+      node.dataset.settingsPane = item.dataset.settingsPane || '';
+      if ($('tab-settings')?.classList.contains('active') && item.getAttribute('aria-current') === 'page') node.setAttribute('aria-current', 'page');
+      node.addEventListener('click', () => item.click());
+      return node;
+    }));
     const heading = document.createElement('div');
     heading.className = 'cw-mobile-sheet-heading';
     heading.innerHTML = '<button type="button" class="cw-mobile-sheet-back" aria-label="' + TH("common.actions.back") + '"><span class="material-symbols-rounded" aria-hidden="true">chevron_left</span></button><strong></strong><button type="button" class="cw-mobile-sheet-close" aria-label="' + TH("navigation.mobile.closeMenu") + '"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>';
     navPanel.prepend(heading);
-    let contextTitle = T("navigation.mobile.menu");
     let settingsReturn = 'main';
     let submenuLayer = null;
     function showView(view, focus = true, fromBack = false) {
@@ -239,15 +351,13 @@
       }
       navPanel.dataset.mobileView = view;
       navPanel.classList.toggle('cw-mobile-tools-open', view === 'tools');
-      navPanel.classList.toggle('cw-mobile-settings-menu-open', view === 'settingsmenu');
-      if (previousView === 'settingsmenu' && view !== 'settingsmenu') window.cwCloseSettingsMenu?.();
-      heading.querySelector('strong').textContent = ({more:T("navigation.mobile.more"),tools:T("navigation.tabs.tools"),settings:T("navigation.mobile.settings"),settingsmenu:T("navigation.tabs.settings")})[view] || contextTitle;
+      heading.querySelector('strong').textContent = ({tools:T("navigation.tabs.tools"),settings:T("navigation.mobile.settings"),settingsmenu:T("navigation.tabs.settings")})[view] || T("navigation.mobile.menu");
       heading.querySelector('.cw-mobile-sheet-back').hidden = view === 'main';
       const picker = $('cw-mobile-widgets');
       if (picker) picker.open = view === 'settings';
       navPanel.scrollTop = 0;
       if (focus) {
-        const target = previousView === 'settings' ? picker?.querySelector('summary') : view === 'main' ? previousView === 'tools' ? $('tab-tools') : previousView === 'settingsmenu' ? $('tab-settings') : contextual.querySelector('[aria-haspopup]') : heading.querySelector('.cw-mobile-sheet-back');
+        const target = previousView === 'settings' ? picker?.querySelector('summary') : view === 'main' ? previousView === 'tools' ? $('tab-tools') : previousView === 'settingsmenu' ? $('tab-settings') : null : heading.querySelector('.cw-mobile-sheet-back');
         const visible = node => node?.getClientRects().length && !node.disabled;
         (visible(target) ? target : [...navPanel.querySelectorAll('button, a[href], summary')].find(visible))?.focus();
       }
@@ -255,73 +365,16 @@
     heading.querySelector('.cw-mobile-sheet-back').addEventListener('click', () => showView(navPanel.dataset.mobileView === 'settings' ? settingsReturn : 'main'));
     heading.querySelector('.cw-mobile-sheet-close').addEventListener('click', () => $('cw-mobile-nav-toggle').click());
     navPanel.addEventListener('cw-mobile-menu-close', () => { submenuLayer = null; showView('main', false, true); });
-    const settingsMenu = $('cw-settings-menu');
-    if (settingsMenu) new MutationObserver(() => {
-      if (settingsMenu.classList.contains('hidden') && navPanel.dataset.mobileView === 'settingsmenu') showView('main');
-    }).observe(settingsMenu, { attributes: true, attributeFilter: ['class'] });
-    const renderContext = () => {
-      const onHub = window.location.pathname === '/hub';
-      const root = onHub ? document.querySelector('.cw-profile-tabs') : null;
-      const attributes = ['data-profile-tab'];
-      const seen = new Set();
-      const items = [...(root?.querySelectorAll('[data-profile-tab]') || [])].map(source => {
-        const attribute = attributes.find(name => source.hasAttribute(name));
-        if (!attribute) return null;
-        const value = source.getAttribute(attribute);
-        const key = `${attribute}:${value}`;
-        if (seen.has(key)) return null;
-        seen.add(key);
-        const label = source.querySelector('[data-tab-label], span:not(.material-symbols-rounded):not(.material-symbol)')?.textContent.trim();
-        if (!label) return null;
-        const node = tileNode('button', source.querySelector('.material-symbols-rounded, .material-symbol')?.textContent.trim() || 'view_list', label);
-        node.type = 'button';
-        node.disabled = source.disabled || source.getAttribute('aria-disabled') === 'true';
-        const active = source.classList.contains('active') || source.getAttribute('aria-current') === 'page';
-        node.classList.toggle('active', active);
-        if (active) node.setAttribute('aria-current', 'page');
-        node.addEventListener('click', () => {
-          const currentRoot = document.querySelector('.cw-profile-tabs');
-          const target = [...(currentRoot?.querySelectorAll(`[${attribute}]`) || [])].find(item => item.getAttribute(attribute) === value);
-          if (!target || target.disabled || target.getAttribute('aria-disabled') === 'true') return;
-          if ($('cw-mobile-more').getAttribute('aria-expanded') === 'true') $('cw-mobile-nav-toggle').click();
-          target.click();
-        });
-        return {node, secondary:false};
-      }).filter(Boolean);
-      const mainItems = items.filter(item => !item.secondary).map(item => item.node);
-      const moreItems = items.filter(item => item.secondary).map(item => item.node);
-      secondary.replaceChildren(...moreItems);
-      if (moreItems.length) {
-        const more = tileNode('button', 'more_horiz', T("navigation.mobile.more"));
-        more.type = 'button';
-        more.setAttribute('aria-haspopup', 'menu');
-        more.classList.add('cw-mobile-context-more');
-        more.insertAdjacentHTML('beforeend', '<span class="material-symbols-rounded cw-mobile-row-chevron" aria-hidden="true">chevron_right</span>');
-        more.addEventListener('click', () => showView('more'));
-        mainItems.push(more);
-      }
-      contextual.replaceChildren(...mainItems);
-      navPanel.classList.toggle('cw-mobile-context-open', items.length > 0);
-      contextTitle = items.length ? T("navigation.tabs.hub") : T("navigation.mobile.menu");
-      showView('main', false);
-    };
     $('cw-mobile-nav-toggle').addEventListener('click', () => {
-      if ($('cw-mobile-nav-toggle').getAttribute('aria-expanded') === 'true') renderContext();
+      if ($('cw-mobile-nav-toggle').getAttribute('aria-expanded') !== 'true') return;
+      renderMain();
+      showView('main', false);
     });
     nav.addEventListener('click', openMediaHub);
     const renderShortcuts = () => {
       const items = [...fixed, ...shortcuts.map(route => choices.find(item => item[0] === route)).filter(Boolean)];
       nav.querySelectorAll('a[data-mobile-route]').forEach(node => node.remove());
-      $('cw-mobile-more').insertAdjacentHTML('beforebegin', items.map(item => link(item, '', true)).join(''));
-      extra.innerHTML = choices.filter(item => !$(item[0] === 'profile/overview' ? 'tab-profile' : `tab-${item[0]}`) && !shortcuts.includes(item[0])).map(item => link(item, 'class="tab"')).join('');
-      tools.replaceChildren(...toolItems().filter(item => !shortcuts.includes(item[0])).map(toolTile));
-      for (const route of ['main', 'snapshots', 'playlists', 'editor']) {
-        $(`tab-${route}`)?.classList.toggle('cw-mobile-pinned', items.some(item => item[0] === route));
-      }
-      $('tab-profile')?.classList.toggle('cw-mobile-pinned', shortcuts.includes('profile/overview'));
-      document.querySelectorAll('#cw-mobile-navigation [data-settings-pane]').forEach(item => {
-        item.classList.toggle('cw-mobile-pinned', shortcuts.includes(`settings/${item.dataset.settingsPane}`));
-      });
+      $('cw-mobile-more').insertAdjacentHTML('beforebegin', items.map(link).join(''));
       update();
     };
     const installShortcuts = () => {
@@ -389,8 +442,12 @@
     document.addEventListener('cw-settings-pane-changed', scheduleUpdate);
     const profileTabs = document.querySelector('.cw-profile-tabs');
     if (profileTabs) new MutationObserver(scheduleUpdate).observe(profileTabs, {subtree:true, attributes:true, attributeFilter:['class']});
+    renderTools();
+    renderSettings();
+    renderMain();
     renderShortcuts();
     installShortcuts();
+    showView('main', false);
     initMobileSwipeNavigation(nav);
   }
 

@@ -11,7 +11,7 @@ const source = readFileSync(new URL("../assets/js/profile-media-modal.js", impor
 
 function modal(presence = null, type = "movie", ItemActions = undefined) {
   const context = {
-    window: { CW: { ItemActions, ProfileDateTime: { format: (date) => date.toISOString().slice(0, 10) } } },
+    window: { CW: { ItemActions, ProfileDateTime: { format: (date) => date.toISOString().slice(0, 10), html: (date) => date.toISOString().slice(0, 10) } } },
     navigator: { language: "en-US" },
     document: { documentElement: { dataset: {} } },
   };
@@ -255,7 +255,7 @@ function loadingModal(playback = false) {
   const metas = [], requests = [], body = {innerHTML:"",scrollTop:0,querySelector:()=>null}, panel = {innerHTML:"",contains:()=>false};
   const root = {hidden:true,classList:{toggle(){}},addEventListener(){},querySelector:selector => selector === ".cw-mm-body" ? body : selector === ".cw-mm-panel" ? panel : selector === "[data-mm-status-picker][open]" ? null : {style:{},focus(){}},querySelectorAll:()=>[]};
   const context = {
-    window:{addEventListener(){},requestAnimationFrame:callback=>queueMicrotask(callback),CW:{Meta:{get:() => {const d=deferred();metas.push(d);return d.promise;}},ProfileDateTime:{format:date=>date.toISOString()}}},
+    window:{addEventListener(){},requestAnimationFrame:callback=>queueMicrotask(callback),CW:{Meta:{get:() => {const d=deferred();metas.push(d);return d.promise;}},ProfileDateTime:{format:date=>date.toISOString(),html:date=>date.toISOString()}}},
     navigator:{language:"en-US"},
     document:{createElement:()=>root,body:{appendChild(){}},addEventListener(){},documentElement:{dataset:{cwPermPlayback:playback ? "on" : "off"},classList:{add(){},remove(){}}}},
     fetch:url=>{const d=deferred();requests.push({url,...d});return d.promise;},

@@ -80,8 +80,18 @@
     const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
     return `${values.year}-${values.month}-${values.day}`;
   };
+  const escape = (value) => String(value).replace(/[&<>"]/g, (mark) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[mark]));
+  const html = (date, options = {}) => {
+    const parts = formatter({ ...options, second: "2-digit" }).formatToParts(date);
+    const at = parts.findIndex((part) => part.type === "second");
+    if (at < 0) return escape(parts.map((part) => part.value).join(""));
+    const from = parts[at - 1]?.type === "literal" ? at - 1 : at;
+    const text = (list) => escape(list.map((part) => part.value).join(""));
+    return `${text(parts.slice(0, from))}<span class="cw-time-sec">${text(parts.slice(from, at + 1))}</span>${text(parts.slice(at + 1))}`;
+  };
   window.CW = window.CW || {};
   window.CW.ProfileDateTime = {
+    html,
     configure(value) { preferences = value || {}; resolvedZone = ""; cache.clear(); },
     timeZone,
     formatter,

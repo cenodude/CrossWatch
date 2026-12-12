@@ -17,6 +17,7 @@ const fmt = (n) => nf.format(Math.round(Number(n || 0)));
 const DAY = 86400;
 const clock = () => globalThis.window?.CW?.ProfileDateTime;
 const when = (date, options) => clock()?.format?.(date, options) ?? date.toLocaleString(LOC(), options);
+const whenHtml = (date, options) => clock()?.html?.(date, options) ?? esc(when(date, { ...options, second: "2-digit" }));
 export const zoneOffset = (sec = Date.now() / 1000) => {
   const date = new Date(Math.floor(Number(sec) || 0) * 1000);
   try {
@@ -161,13 +162,13 @@ const rowVia = (item) => {
   return [item.progress != null && item.progress !== "" ? `${item.progress}%` : "", n > 1 ? `${fmt(n)} sessions` : ""].filter(Boolean).join(" · ");
 };
 
-const sessionTime = (sec) => Number(sec || 0) ? when(new Date(Number(sec) * 1000), { hour: "2-digit", minute: "2-digit" }) : "";
+const sessionTime = (sec) => Number(sec || 0) ? whenHtml(new Date(Number(sec) * 1000), { hour: "2-digit", minute: "2-digit" }) : "";
 
 const sessionRowHTML = (s) => {
   const what = s.finished ? T("events.k.finished") : s.progress != null && s.progress !== "" ? T("events.titles.stoppedAt", {progress: `${s.progress}%`}) : T("events.badge.started");
   const start = sessionTime(s.started_at);
   const end = sessionTime(s.last_at);
-  return `<div class="ev-erow ev-srow"><span class="ev-erow-main"><span>${esc(what)}</span><span class="ev-erow-sub">${esc(start === end ? start : `${start} – ${end}`)}</span></span></div>`;
+  return `<div class="ev-erow ev-srow"><span class="ev-erow-main"><span>${esc(what)}</span><span class="ev-erow-sub">${start === end ? start : `${start} – ${end}`}</span></span></div>`;
 };
 
 export function titleText(item) {
@@ -197,8 +198,8 @@ const rowTime = (sec) => {
   if (!n) return "";
   const today = dayIndexOf(Date.now() / 1000);
   const d = new Date(n * 1000);
-  const time = when(d, { hour: "2-digit", minute: "2-digit" });
-  return today - dayIndexOf(n) < 7 ? time : `${when(d, { day: "numeric", month: "short" })} ${time}`;
+  const time = whenHtml(d, { hour: "2-digit", minute: "2-digit" });
+  return today - dayIndexOf(n) < 7 ? time : `${esc(when(d, { day: "numeric", month: "short" }))} ${time}`;
 };
 
 export function titleRowHTML(item, { tmdbOn = false, selected = false } = {}) {
@@ -212,7 +213,7 @@ export function titleRowHTML(item, { tmdbOn = false, selected = false } = {}) {
         <span class="ev-ttop">
           ${attention ? `<span class="ev-tattn" title="${TH("events.quick.attention")}"></span>` : ""}
           <span class="ev-ttitle">${esc(name)}</span>
-          <time class="ev-ttime">${esc(rowTime(item.last_event_at))}</time>
+          <time class="ev-ttime">${rowTime(item.last_event_at)}</time>
         </span>
         <span class="ev-tsub">${esc([subText(item), whatOf(item), rowVia(item)].filter(Boolean).join(" · "))}</span>
         <span class="ev-troute">${item.source_provider ? `${logoTileHTML(item.source_provider, placeName(item.source_provider, item.source_instance), "", ' data-role="source"', instanceName(item.source_provider, item.source_instance))}<span class="cw-route-arrow ev-tarrow" aria-hidden="true"></span>` : ""}<span class="ev-tdests">${dests || `<span class="ev-tnone">${TH("events.titles.noDestination")}</span>`}</span></span>
@@ -236,7 +237,7 @@ export function titleRowsHTML(items, opts = {}) {
 
 const fullTime = (sec) => {
   const n = Number(sec || 0);
-  return n ? when(new Date(n * 1000), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  return n ? whenHtml(new Date(n * 1000), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
 };
 
 const ID_LABELS = { tmdb: "TMDB", imdb: "IMDb", tvdb: "TVDB", show_tmdb: T("events.titles.showTmdb"), show_imdb: T("events.titles.showImdb"), show_tvdb: T("events.titles.showTvdb") };
@@ -274,23 +275,23 @@ export function renderTitleDetail(host, item, ctx) {
     : T("events.titles.fromBySync", {provider: providerLabel(item.source_provider)});
   const steps = [];
   if (item.source_provider) {
-    steps.push(`<li class="ev-pstep"><span class="ev-pdot src"><span class="material-symbols-rounded" aria-hidden="true">play_arrow</span></span><div><div class="ev-pline">${providerChipHTML(item.source_provider, item.source_instance)}<time>${item.domain === "scrobble" && item.first_event_at ? `${esc(T("events.badge.started"))} · ` : ""}${esc(fullTime(item.first_event_at))}</time></div><p>${esc(sourceLine)}</p></div></li>`);
+    steps.push(`<li class="ev-pstep"><span class="ev-pdot src"><span class="material-symbols-rounded" aria-hidden="true">play_arrow</span></span><div><div class="ev-pline">${providerChipHTML(item.source_provider, item.source_instance)}<time>${item.domain === "scrobble" && item.first_event_at ? `${esc(T("events.badge.started"))} · ` : ""}${fullTime(item.first_event_at)}</time></div><p>${esc(sourceLine)}</p></div></li>`);
   }
   for (const d of item.destinations || []) {
     const state = STATE_LABEL[d.state] ? d.state : "skip";
     const reason = d.state === "ok" ? "" : (d.reason_label || d.reason || d.reason_code || "");
     const feature = FEATURE_LABEL[d.feature] || d.feature || "";
-    steps.push(`<li class="ev-pstep"><span class="ev-pdot ${state}"><span class="material-symbols-rounded" aria-hidden="true">${STATE_ICON[state]}</span></span><div><div class="ev-pline">${providerChipHTML(d.provider, d.instance)}<time>${esc(fullTime(d.at))}</time></div><p${state === "fail" ? ` class="ev-pfail"` : ""}>${esc([STATE_LABEL[state], feature, reason].filter(Boolean).join(" · "))}</p>${d.state !== "ok" && d.reason_message ? `<p class="ev-pwhy">${esc(d.reason_message)}</p>` : ""}</div></li>`);
+    steps.push(`<li class="ev-pstep"><span class="ev-pdot ${state}"><span class="material-symbols-rounded" aria-hidden="true">${STATE_ICON[state]}</span></span><div><div class="ev-pline">${providerChipHTML(d.provider, d.instance)}<time>${fullTime(d.at)}</time></div><p${state === "fail" ? ` class="ev-pfail"` : ""}>${esc([STATE_LABEL[state], feature, reason].filter(Boolean).join(" · "))}</p>${d.state !== "ok" && d.reason_message ? `<p class="ev-pwhy">${esc(d.reason_message)}</p>` : ""}</div></li>`);
   }
   for (const r of later) {
-    steps.push(`<li class="ev-pstep"><span class="ev-pdot next"><span class="material-symbols-rounded" aria-hidden="true">east</span></span><div><button type="button" class="ev-plink" data-tid="${esc(r.id)}"><span>${esc(`${r.domain === "scrobble" ? T("events.titles.laterScrobble") : T("events.titles.laterSync")}: ${whatOf(r)}`)}</span><time>${esc(fullTime(r.last_event_at))}</time></button><div class="ev-tdests">${(r.destinations || []).map(destTileHTML).join("")}</div></div></li>`);
+    steps.push(`<li class="ev-pstep"><span class="ev-pdot next"><span class="material-symbols-rounded" aria-hidden="true">east</span></span><div><button type="button" class="ev-plink" data-tid="${esc(r.id)}"><span>${esc(`${r.domain === "scrobble" ? T("events.titles.laterScrobble") : T("events.titles.laterSync")}: ${whatOf(r)}`)}</span><time>${fullTime(r.last_event_at)}</time></button><div class="ev-tdests">${(r.destinations || []).map(destTileHTML).join("")}</div></div></li>`);
   }
   const originDests = (item.destinations || []).filter((d) => d.provider);
   const originHTML = originDests.length
     ? originDests.map((d, i) => `<details class="ev-origin" data-i="${i}"${i === 0 ? " open" : ""}><summary>${providerChipHTML(d.provider, d.instance)}<span class="ev-origin-feat">${esc(FEATURE_LABEL[d.feature] || d.feature || "")}</span></summary><div class="ev-origin-body cw-origin-body">${TH("events.titles.lookingUp")}</div></details>`).join("")
     : `<div class="ev-empty ev-empty-inline">${TH("events.titles.noExplain")}</div>`;
   const earlierHTML = related.length
-    ? related.map((r) => `<button type="button" class="ev-erow" data-tid="${esc(r.id)}"><span class="ev-erow-main"><span>${esc(whatOf(r))}</span><span class="ev-erow-sub">${esc(viaOf(r))}</span></span><span class="ev-tdests">${(r.destinations || []).map(destTileHTML).join("")}</span><time>${esc(fullTime(r.last_event_at))}</time></button>`).join("")
+    ? related.map((r) => `<button type="button" class="ev-erow" data-tid="${esc(r.id)}"><span class="ev-erow-main"><span>${esc(whatOf(r))}</span><span class="ev-erow-sub">${esc(viaOf(r))}</span></span><span class="ev-tdests">${(r.destinations || []).map(destTileHTML).join("")}</span><time>${fullTime(r.last_event_at)}</time></button>`).join("")
     : `<div class="ev-empty ev-empty-inline">${TH("events.titles.nothingEarlier")}</div>`;
   const tabBtn = (name, label, count) => `<button class="ev-tab${tab === name ? " on" : ""}" data-tab="${name}" type="button" role="tab" aria-selected="${tab === name}">${esc(label)}${count != null ? ` <span class="ev-h4-note">${esc(count)}</span>` : ""}</button>`;
   host.innerHTML = `
@@ -536,7 +537,7 @@ export function createActivityCard(host, { fetchJson, onPickDay, store }) {
 
 const runTime = (epoch) => {
   const n = Number(epoch || 0);
-  return n ? when(new Date(n * 1000), { hour: "2-digit", minute: "2-digit" }) : "--:--";
+  return n ? whenHtml(new Date(n * 1000), { hour: "2-digit", minute: "2-digit" }) : "--:--";
 };
 const runDur = (s) => {
   const n = Number(s || 0);
@@ -630,7 +631,7 @@ const childRowHTML = (group, entry, selected, selectedPair) => {
     : esc(entry.errors ? T("events.titles.failedCount", {count: entry.errors}) : entry.changes ? T("events.titles.changes", {count: entry.changes}) : run.status === "running" ? T("events.running") : T("events.changes.none"));
   return `<div class="ev-rrow ev-rchild${String(selected) === String(run.run_id) && (!selectedPair || selectedPair === group.key) ? " sel" : ""}" data-run="${esc(run.run_id)}" data-pair="${esc(group.key)}" tabindex="0" role="button">
       <span class="ev-rbranch" aria-hidden="true"></span>
-      <span class="ev-rtime">${esc(runTime(run.started_at))}</span>
+      <span class="ev-rtime">${runTime(run.started_at)}</span>
       <span class="ev-rdot ${status}" aria-hidden="true"></span>
       <span class="ev-rmain"><span class="ev-rsum${entry.active ? " on" : ""}">${what}${run.dry_run ? `<span>dry run</span>` : ""}</span></span>
       <span class="ev-rdur">${esc(runDur(run.duration))}</span>
@@ -676,7 +677,7 @@ export function renderRunDetail(host, run, ctx) {
   const status = scopedRun.errors ? "error" : run.status === "running" ? "info" : "ok";
   host.innerHTML = `
     <div class="ev-dhead">
-      <div class="ev-dhead-row"><span class="ev-badge ${status}">${esc(scopedRun.errors ? T("events.titles.hadFailures") : run.status === "running" ? T("events.running") : T("events.k.finished"))}</span><span class="ev-dhead-spacer"></span><span class="ev-dtime">${esc(fullTime(run.started_at))}</span></div>
+      <div class="ev-dhead-row"><span class="ev-badge ${status}">${esc(scopedRun.errors ? T("events.titles.hadFailures") : run.status === "running" ? T("events.running") : T("events.k.finished"))}</span><span class="ev-dhead-spacer"></span><span class="ev-dtime">${fullTime(run.started_at)}</span></div>
       <div class="ev-dtitle ev-rdtitle">${lead ? groupRouteHTML(lead) : T("events.titles.syncRun")}${!pair && groups.length > 1 ? `<span class="ev-rdmore">${esc(T("events.titles.more", {count: groups.length - 1}))}</span>` : ""}</div>
       <p class="ev-outcome">${esc(outcome.charAt(0).toUpperCase() + outcome.slice(1))}</p>
       ${groups.length > 1 ? `<div class="ev-path-acts" role="group" aria-label="${TH("events.titles.pairsInRun")}"><button type="button" class="ev-tbtn" data-run-pair="" aria-pressed="${!pair}">${TH("events.titles.allPairs")}</button>${groups.map(g => `<button type="button" class="ev-tbtn" data-run-pair="${esc(g.key)}" aria-pressed="${g === pair}">${groupRouteHTML(g)}</button>`).join("")}</div>` : ""}

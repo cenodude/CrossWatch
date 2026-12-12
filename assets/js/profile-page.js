@@ -3851,8 +3851,9 @@
   const timelineFormatter = (options) => {
     return (epoch) => (epoch ? profileDateTime.format(new Date(epoch * 1000), options) : "");
   };
+  const timelineHtml = (options) => (epoch) => (epoch ? profileDateTime.html(new Date(epoch * 1000), options) : "");
 
-  const rewatchFmt = timelineFormatter({ day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const rewatchFmt = timelineHtml({ day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
   const REWATCH_TIP_MAX = 10;
   const rewatchTip = { node: null, anchor: null, pinned: false };
 
@@ -3868,7 +3869,7 @@
     const current = Number(anchor.dataset.rewatchCurrent) || 0;
     const rows = epochs.slice(0, REWATCH_TIP_MAX).map((epoch, index) => {
       const here = current > 0 && Math.abs(epoch - current) < 60;
-      return `<li${here ? ' class="is-current"' : ""}><b>${esc(numberFmt.format(epochs.length - index))}</b><span>${esc(rewatchFmt(epoch))}</span><small>${esc(here ? T("profile.page.rewatchThisPlay") : relTime(epoch))}</small></li>`;
+      return `<li${here ? ' class="is-current"' : ""}><b>${esc(numberFmt.format(epochs.length - index))}</b><span>${rewatchFmt(epoch)}</span><small>${esc(here ? T("profile.page.rewatchThisPlay") : relTime(epoch))}</small></li>`;
     }).join("");
     const more = epochs.length > REWATCH_TIP_MAX ? `<p>${esc(T("profile.page.rewatchEarlier", { count: epochs.length - REWATCH_TIP_MAX }))}</p>` : "";
     return `<div class="cw-rewatch-tip-head"><span class="material-symbols-rounded" aria-hidden="true">replay</span><strong>${esc(T("profile.page.watchedTimes", { count: epochs.length }))}</strong></div><ol>${rows}</ol>${more}`;
@@ -5750,7 +5751,7 @@
       const code = timelineCode(item);
       const art = `${timelineArt(item)}
           ${badge(item)}
-          ${epoch ? `<span class="cw-hist-time">${rewatchStamp(item)}${esc(timeFmt(epoch))}</span>` : ""}
+          ${epoch ? `<span class="cw-hist-time">${rewatchStamp(item)}${timeFmt(epoch)}</span>` : ""}
           ${code ? `<span class="cw-hist-episode">${esc(code)}</span>` : ""}`;
       const tmdb = showTmdb(item);
       const progress = progressOf(item);
@@ -5790,7 +5791,7 @@
       const progress = progressOf(item);
       const pct = progress ? Math.min(100, Math.round((Number(progress.watched) / Number(progress.total)) * 100)) : 0;
       const titleCell = `${key && selectable() ? selectBox(key) : ""}<span class="cw-tl-title-stack"><span class="cw-tl-title-line"><strong>${esc(title)}</strong>${code ? `<span class="cw-collection-pill">${esc(code)}</span>` : ""}${trackerBadges(item)}</span>${mediaRowMeta(item, mode === "route" ? timelineMethod(item)[1] : "")}${note ? `<span class="cw-mrow-note">${esc(note)}</span>` : ""}${tmdb ? `<span class="cw-mrow-note cw-show-next" data-show-next>${progress ? esc(progressNext(progress)) : ""}</span>` : ""}</span>`;
-      const cells = `<span class="cw-hist-cell cw-hist-cell--when">${epoch ? `${mediaRowLabel(whenLabel())}<strong>${rewatchStamp(item)}${esc(timeFmt(epoch))}</strong><small>${esc(relTime(epoch))}</small>` : ""}</span>
+      const cells = `<span class="cw-hist-cell cw-hist-cell--when">${epoch ? `${mediaRowLabel(whenLabel())}<strong>${rewatchStamp(item)}${timeFmt(epoch)}</strong><small>${esc(relTime(epoch))}</small>` : ""}</span>
         <span class="cw-hist-cell cw-hist-cell--type${progress ? " cw-play-cell--progress" : ""}">${progress ? progressCell(progress) : score != null ? `${mediaRowLabel(T("profile.rows.rating"))}${mediaRowRating(score)}` : ""}</span>
         <span class="cw-hist-cell cw-hist-cell--where">${mediaRowLabel(T("profile.rows.on"))}${detail(item)}</span>`;
       const tag = key ? "article" : "button";
@@ -6018,7 +6019,7 @@
         }
       }
       const grouped = groups.some((group) => group.epoch);
-      const timeFmt = timelineFormatter({ day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+      const timeFmt = timelineHtml({ day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
       const render = (item) => (list ? row(item, timeFmt) : card(item, timeFmt));
       if (!grouped) {
         host.innerHTML = `<section class="cw-hist-day"><div class="cw-hist-day-body">${state.items.map(render).join("")}</div></section>`;
@@ -9836,7 +9837,7 @@
     const updating = $("#my-history-updating");
     const journalRoot = $("#my-history .cw-journal");
     const state = { type: "all", search: "", jumped: false, busy: 0, busyTimer: 0, page: 0, pageCount: 1, items: new Map(), months: {}, seq: 0, loading: false, period: "week", anchor: "", journal: null, journalSeq: 0, journalCache: new Map(), peekKey: null, periodTouch: false, lastDay: "", lastMonth: "", lastGroup: null, groups: new WeakMap(), dayItems: new Map(), milestones: new Map(), view: storedValue(HISTORY_VIEW_KEY) === "posters" ? "posters" : "list", tiles: new Map() };
-    const timeFmt = timelineFormatter({ day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    const timeFmt = timelineHtml({ day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
     const clockFmt = timelineFormatter({ hour: "2-digit", minute: "2-digit" });
     const calendarDate = (day) => new Date(`${day}T12:00:00Z`);
     const dayLabel = (day, options) => profileDateTime.format(calendarDate(day), { timeZone: "UTC", ...options });
@@ -9863,7 +9864,7 @@
           ${mediaRowBackdrop(item)}
           <button class="cw-hist-cell cw-hist-cell--art cw-tl-open" type="button" data-profile-poster-key="${esc(posterKey)}" aria-label="${esc([`Show details for ${title}`, ratedText(score)].filter(Boolean).join(" · "))}">${mediaRowPoster(item)}${scoreBadge(score)}</button>
           <span class="cw-hist-cell cw-hist-cell--title"><span class="cw-tl-title-stack"><span class="cw-tl-title-line"><strong>${esc(title)}</strong>${code ? `<span class="cw-collection-pill">${esc(code)}</span>` : ""}${trackerBadges(item)}</span>${mediaRowMeta(item)}${note ? `<span class="cw-mrow-note">${esc(note)}</span>` : ""}</span></span>
-          <span class="cw-hist-cell cw-hist-cell--when">${epoch ? `${mediaRowLabel(T("profile.rows.watched"))}<strong>${rewatchStamp(item)}${esc(timeFmt(epoch))}</strong><small>${esc(relTime(epoch))}</small>` : ""}</span>
+          <span class="cw-hist-cell cw-hist-cell--when">${epoch ? `${mediaRowLabel(T("profile.rows.watched"))}<strong>${rewatchStamp(item)}${timeFmt(epoch)}</strong><small>${esc(relTime(epoch))}</small>` : ""}</span>
           <span class="cw-hist-cell cw-hist-cell--type"></span>
           <span class="cw-hist-cell cw-hist-cell--where">${mediaRowLabel(T("profile.rows.on"))}${timelineCoverage(item, false, actionable)}</span>
         </article>`;
@@ -9902,7 +9903,7 @@
           ${mediaRowBackdrop(lead)}
           <button class="cw-hist-cell cw-hist-cell--art cw-tl-open cw-journal-stack" type="button" data-profile-poster-key="${esc(posterKey)}" aria-label="Show details for ${esc(title)}">${mediaRowPoster(lead)}</button>
           <span class="cw-hist-cell cw-hist-cell--title"><span class="cw-tl-title-stack"><span class="cw-tl-title-line"><strong>${esc(title)}</strong>${range ? `<span class="cw-collection-pill">${esc(range)}</span>` : ""}</span><span class="cw-mrow-meta">${esc([T("profile.journal.bingeCount", { count: items.length }), span].filter(Boolean).join(" · "))}</span></span></span>
-          <span class="cw-hist-cell cw-hist-cell--when">${mediaRowLabel(T("profile.rows.watched"))}<strong>${esc(timeFmt(latest))}</strong><small>${esc(relTime(latest))}</small></span>
+          <span class="cw-hist-cell cw-hist-cell--when">${mediaRowLabel(T("profile.rows.watched"))}<strong>${timeFmt(latest)}</strong><small>${esc(relTime(latest))}</small></span>
           <span class="cw-hist-cell cw-hist-cell--type"></span>
           <span class="cw-hist-cell cw-hist-cell--where">${mediaRowLabel(T("profile.rows.on"))}<span class="cw-hist-coverage"><span class="cw-hist-providers">${bingeCoverage(items)}</span><button type="button" class="cw-card-actions cw-journal-binge-toggle" data-binge-toggle aria-expanded="${group.open}" aria-label="${esc(toggle)}" title="${esc(toggle)}">${icon("expand_more")}</button></span></span>
         </article>
@@ -10638,7 +10639,7 @@
       chip: (ref, role, options) => timelineProviderChip(ref, role, options),
       itemAccounts,
       relTime,
-      dateTime: timelineFormatter({ day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }),
+      dateTimeHtml: timelineHtml({ day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }),
       openDetails: openMediaItem,
       selected: setHeroPick,
       originRefs,

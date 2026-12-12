@@ -15,7 +15,7 @@
       picker = document.createElement("details");
       picker.id = "cw-mobile-widgets";
       picker.className = "cw-mobile-widgets";
-      picker.innerHTML = `<summary><span class="material-symbols-rounded" aria-hidden="true">tune</span><span>${TH("common.mobileSettings.title")}</span><span class="material-symbols-rounded cw-mobile-settings-chevron" aria-hidden="true">chevron_right</span></summary>
+      picker.innerHTML = `<summary><span class="material-symbols-rounded cw-mobile-destination-icon" aria-hidden="true">tune</span><span>${TH("common.mobileSettings.title")}</span><span class="material-symbols-rounded cw-mobile-row-chevron" aria-hidden="true">chevron_right</span></summary>
         <div class="cw-mobile-widget-options">
           <h3>${TH("common.mobileSettings.visibility")}</h3>
           <label><input type="checkbox" data-mobile-playing-card><span class="material-symbols-rounded cw-mobile-widget-icon" aria-hidden="true">play_circle</span><span>${TH("common.mobileSettings.playingCard")}</span><small>${TH("common.mobileSettings.showOnDevice")}</small></label>
