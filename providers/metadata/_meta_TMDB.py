@@ -747,25 +747,43 @@ class TmdbProvider:
 
         return {"resolved_type": requested, "status": "unresolved", "reason": "inconclusive"}
 
-    def _images(self, tmdb_id: str, kind: str, lang: str, need: Mapping[str, bool]) -> dict[str, list[dict[str, Any]]]:
+    def _images(
+        self,
+        tmdb_id: str,
+        kind: str,
+        lang: str,
+        need: Mapping[str, bool],
+        original_lang: str = "",
+    ) -> dict[str, list[dict[str, Any]]]:
         want_poster = bool(need.get("poster"))
         want_back = bool(need.get("backdrop"))
         want_logo = bool(need.get("logo"))
         if not (want_poster or want_back or want_logo):
             return {}
 
-        include = f"{lang[:2]},{lang},null" if lang else "en,null"
+        base_langs = [lang[:2], lang, "null"] if lang else ["en", "null"]
+        logo_langs = [*base_langs, "en"]
+        orig = str(original_lang or "").strip().lower()
+        poster_langs = [*base_langs, "en", *([orig] if orig else [])]
+        include_langs = list(base_langs)
         if want_logo:
-            include = ",".join(dict.fromkeys([*include.split(","), "en"]))
+            include_langs += logo_langs
+        if want_poster:
+            include_langs += poster_langs
+        include = ",".join(dict.fromkeys(include_langs))
         base = "https://api.themoviedb.org/3"
         if kind == "movie":
             imgs = self._get(f"{base}/movie/{tmdb_id}/images", {"include_image_language": include})
         else:
             imgs = self._get(f"{base}/tv/{tmdb_id}/images", {"include_image_language": include})
 
+        def _allowed(rows: list[dict[str, Any]], langs: list[str]) -> list[dict[str, Any]]:
+            codes = {x.lower() for x in langs}
+            return [p for p in rows if str(p.get("iso_639_1") or "null").lower() in codes]
+
         posters = imgs.get("posters") or []
-        backs = imgs.get("backdrops") or []
-        logos = imgs.get("logos") or []
+        backs = _allowed(imgs.get("backdrops") or [], logo_langs if want_logo else base_langs)
+        logos = _allowed(imgs.get("logos") or [], logo_langs)
 
         out: dict[str, list[dict[str, Any]]] = {}
         if want_poster:
@@ -1093,9 +1111,9 @@ class TmdbProvider:
             if need.get(flag)
         ]
 
-        def _get_details(k: str) -> dict[str, Any]:
-            params: dict[str, Any] = {"language": lang}
-            if appends:
+        def _get_details(k: str, language: str = lang, with_appends: bool = True) -> dict[str, Any]:
+            params: dict[str, Any] = {"language": language}
+            if appends and with_appends:
                 params["append_to_response"] = ",".join(appends)
             if fresh and strict:
                 return self._get(f"{base}/{k}/{tmdb_id}", params, fresh=True)
@@ -1147,13 +1165,39 @@ class TmdbProvider:
             else None
         )
 
+        title_key, original_title_key = ("title", "original_title") if kind == "movie" else ("name", "original_name")
+        original_lang = str(det.get("original_language") or "").strip().lower()
+        locale_lang = lang.split("-", 1)[0].strip().lower()
+        chinese = {"zh", "cn"}
+        title_untranslated = (
+            locale_lang != "en"
+            and bool(original_lang)
+            and original_lang != "en"
+            and original_lang != locale_lang
+            and not (original_lang in chinese and locale_lang in chinese)
+            and bool(det.get(title_key))
+            and det.get(title_key) == det.get(original_title_key)
+        )
+        overview_missing = bool(need.get("overview")) and not str(det.get("overview") or "").strip()
+        fallback_det: dict[str, Any] = {}
+        if lang.lower() != "en-us" and (title_untranslated or overview_missing):
+            try:
+                fallback_det = _get_details(kind, "en-US", False) or {}
+            except Exception as e:
+                self._log_exc("TMDb English fallback fetch failed", e)
+
+        def _text(key: str) -> Any:
+            return det.get(key) or fallback_det.get(key) or None
+
+        fallback_title = fallback_det.get(title_key) if title_untranslated else None
+
         if kind == "movie":
-            title_out = det.get("title") or det.get("original_title")
+            title_out = fallback_title or det.get("title") or det.get("original_title")
             year = self._safe_int_year(det.get("release_date"))
             runtime = det.get("runtime")
             runtime_minutes = runtime if isinstance(runtime, int) and runtime > 0 else None
-            overview = det.get("overview") if need.get("overview") else None
-            tagline = det.get("tagline") if need.get("tagline") else None
+            overview = _text("overview") if need.get("overview") else None
+            tagline = _text("tagline") if need.get("tagline") else None
             genres = (
                 [g["name"] for g in (det.get("genres") or []) if isinstance(g, dict) and g.get("name")]
                 if need.get("genres")
@@ -1163,13 +1207,13 @@ class TmdbProvider:
             score = round(float(vote_avg) * 10) if isinstance(vote_avg, (int, float)) else None
             detail: dict[str, Any] = {"release_date": det.get("release_date"), "vote_average": det.get("vote_average"), "belongs_to_collection": det.get("belongs_to_collection")}
         else:
-            title_out = det.get("name") or det.get("original_name")
+            title_out = fallback_title or det.get("name") or det.get("original_name")
             year = self._safe_int_year(det.get("first_air_date"))
             run_list = det.get("episode_run_time") or []
             ep_runtime = next((x for x in run_list if isinstance(x, int) and x > 0), None)
             runtime_minutes = ep_runtime
-            overview = det.get("overview") if need.get("overview") else None
-            tagline = det.get("tagline") if need.get("tagline") else None
+            overview = _text("overview") if need.get("overview") else None
+            tagline = _text("tagline") if need.get("tagline") else None
             genres = (
                 [g["name"] for g in (det.get("genres") or []) if isinstance(g, dict) and g.get("name")]
                 if need.get("genres")
@@ -1191,7 +1235,7 @@ class TmdbProvider:
 
         images: dict[str, list[dict[str, Any]]] = {}
         try:
-            images = self._images(tmdb_id, kind, lang, need)
+            images = self._images(tmdb_id, kind, lang, need, original_lang)
         except Exception as e:
             self._log_exc("TMDb images fetch failed", e)
 
