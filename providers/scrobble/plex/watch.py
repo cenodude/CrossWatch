@@ -929,6 +929,13 @@ class WatchService:
             self._play_state.pop(next(iter(self._play_state)))
         return state[1], state[2]
 
+    def _crosswatch_progress_write(self, ev: ScrobbleEvent, rating_key: Any, server_uuid: Any) -> bool:
+        state = self._play_state.get(str(ev.session_key or ""))
+        if state is not None and state[2]:
+            return False
+        now = time.time()
+        return written_by_crosswatch("plex", server_uuid or ev.server_uuid, rating_key, now, now)
+
     def _remember_closed(self, sk: str, ev: ScrobbleEvent) -> None:
         self._vanished_closed.pop(sk, None)
         self._vanished_closed[sk] = ev
@@ -2088,6 +2095,9 @@ class WatchService:
             seen_rk = self._find_rating_key(ev.raw or {})
             if seen_rk:
                 self._marks.note_session(str(seen_rk), time.time())
+            if ev.action == "stop" and seen_rk and self._crosswatch_progress_write(ev, seen_rk, server_uuid):
+                self._dbg(f"drop stop for CrossWatch progress write rk={seen_rk} sess={ev.session_key}")
+                return
             fingerprint = self._playback_fingerprint(ev.raw or {}, ev.session_key)
             if ev.account:
                 fingerprint["account"] = str(ev.account).strip()
