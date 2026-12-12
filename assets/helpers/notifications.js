@@ -102,19 +102,22 @@
     style.href = `/assets/css/notifications.css?v=${encodeURIComponent(window.APP_VERSION || "1")}`;
     document.head.append(style);
   }
-  const bell = document.createElement("button");
-  bell.id = "cw-notifications-button";
-  bell.type = "button";
-  bell.setAttribute("aria-label", T("common.notifications.title"));
-  bell.setAttribute("aria-haspopup", "dialog");
-  bell.setAttribute("aria-expanded", "false");
-  bell.setAttribute("aria-controls", "cw-notifications-panel");
-  bell.innerHTML = '<svg class="cw-notifications-bell" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M9 17a3 3 0 0 0 6 0"/></svg><span class="cw-notifications-count" hidden aria-hidden="true"></span>';
-  if (!style.sheet) {
-    bell.style.visibility = "hidden";
-    style.addEventListener("load", () => { bell.style.visibility = ""; }, { once: true });
+  const rendered = document.getElementById("cw-notifications-button");
+  const bell = rendered || document.createElement("button");
+  if (!rendered) {
+    bell.id = "cw-notifications-button";
+    bell.type = "button";
+    bell.setAttribute("aria-label", T("common.notifications.title"));
+    bell.setAttribute("aria-haspopup", "dialog");
+    bell.setAttribute("aria-expanded", "false");
+    bell.setAttribute("aria-controls", "cw-notifications-panel");
+    bell.innerHTML = '<svg class="cw-notifications-bell" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M9 17a3 3 0 0 0 6 0"/></svg><span class="cw-notifications-count" hidden aria-hidden="true"></span>';
+    if (!style.sheet) {
+      bell.style.visibility = "hidden";
+      style.addEventListener("load", () => { bell.style.visibility = ""; }, { once: true });
+    }
+    account.before(bell);
   }
-  account.before(bell);
   const panel = document.createElement("section");
   panel.id = "cw-notifications-panel";
   panel.hidden = true;

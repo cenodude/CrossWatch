@@ -1959,7 +1959,7 @@ def test_profile_nav_keeps_read_only_managed_links() -> None:
         user={"is_admin": False, "profile_id": ALICE_PROFILE_ID, "username": "pascal", "permissions": {"dashboard": True, "watchlist": True, "playback": True, "write": False}},
     )
 
-    assert """<button id="tab-profile" class="tab active" type="button" onclick="location.href='/hub'">Hub</button>""" in html
+    assert """<button id="tab-profile" class="tab active" type="button" onclick="location.href='/hub'"><span class="material-symbols-rounded cw-mobile-destination-icon" aria-hidden="true">bar_chart</span>Hub</button>""" in html
     assert """location.href='/hub#watchlist'">Watchlist</button>""" not in html
     assert """location.href='/hub#playback'">Playback</button>""" not in html
     assert 'href="/hub#watchlist">View all<span' in html
@@ -1977,12 +1977,12 @@ def test_profile_nav_uses_full_user_links_for_write_managed_user() -> None:
         user={"is_admin": False, "profile_id": ALICE_PROFILE_ID, "username": "pascal", "permissions": {"dashboard": True, "watchlist": True, "playback": True, "write": True}},
     )
 
-    assert """<button id="tab-main" class="tab" type="button" onclick="location.href='/?main=1#main'">Main</button>""" in html
+    assert """<button id="tab-main" class="tab" type="button" onclick="location.href='/?main=1#main'"><span class="material-symbols-rounded cw-mobile-destination-icon" aria-hidden="true">home</span>Main</button>""" in html
     assert """location.href='/hub#watchlist'">Watchlist</button>""" not in html
     assert """location.href='/hub#playback'">Playback</button>""" not in html
-    assert """<button id="tab-snapshots" class="tab" type="button" onclick="location.href='/?main=1#snapshots'">Captures</button>""" in html
-    assert """<button id="tab-playlists" class="tab" type="button" onclick="location.href='/?main=1#playlists'">Playlists</button>""" in html
-    assert 'id="tab-tools" class="tab"' in html
+    assert """<button id="tab-snapshots" class="tab" type="button" onclick="location.href='/?main=1#snapshots'"><span class="material-symbols-rounded cw-mobile-destination-icon" aria-hidden="true">photo_library</span>Captures</button>""" in html
+    assert """<button id="tab-playlists" class="tab" type="button" onclick="location.href='/?main=1#playlists'"><span class="material-symbols-rounded cw-mobile-destination-icon" aria-hidden="true">queue_music</span>Playlists</button>""" in html
+    assert 'id="tab-tools" class="tab cw-mobile-card"' in html
     assert 'id="cw-tools-menu" role="menu" aria-labelledby="tab-tools" data-href-prefix="/?main=1"' in html
     assert "window.cwToolsMenuSelect('editor')" in html
     assert 'id="tab-maintenance"' not in html
@@ -2046,15 +2046,15 @@ def test_profile_page_supports_admin_account() -> None:
     assert 'data-cw-role="admin"' in html
     assert 'data-cw-profile-id=""' in html
     assert 'id="profile-role" class="cw-profile-role" hidden>Administrator</span>' in html
-    assert """<button id="tab-main" class="tab" type="button" onclick="location.href='/'">Main</button>""" in html
+    assert """<button id="tab-main" class="tab" type="button" onclick="location.href='/'"><span class="material-symbols-rounded cw-mobile-destination-icon" aria-hidden="true">home</span>Main</button>""" in html
     assert """location.href='/hub#watchlist'">Watchlist</button>""" not in html
     assert """location.href='/hub#playback'">Playback</button>""" not in html
-    assert """<button id="tab-snapshots" class="tab" type="button" onclick="location.href='/#snapshots'">Captures</button>""" in html
-    assert """<button id="tab-playlists" class="tab" type="button" onclick="location.href='/#playlists'">Playlists</button>""" in html
-    assert 'id="tab-tools" class="tab"' in html
+    assert """<button id="tab-snapshots" class="tab" type="button" onclick="location.href='/#snapshots'"><span class="material-symbols-rounded cw-mobile-destination-icon" aria-hidden="true">photo_library</span>Captures</button>""" in html
+    assert """<button id="tab-playlists" class="tab" type="button" onclick="location.href='/#playlists'"><span class="material-symbols-rounded cw-mobile-destination-icon" aria-hidden="true">queue_music</span>Playlists</button>""" in html
+    assert 'id="tab-tools" class="tab cw-mobile-card"' in html
     assert 'id="cw-tools-menu" role="menu" aria-labelledby="tab-tools" data-href-prefix="/"' in html
     assert "window.cwToolsMenuSelect('backups')" in html
-    assert 'id="tab-settings" class="tab"' in html
+    assert 'id="tab-settings" class="tab cw-mobile-card"' in html
     assert '<span>Settings</span><span class="tab-caret"' in html
     assert 'id="tab-about" class="tab"' not in html
     assert 'data-cw-account-view="help"' in html

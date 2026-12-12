@@ -19,24 +19,30 @@
 
   function initMobileNavigation() {
     const nav = document.querySelector('header > nav.tabs');
-    if (!nav || $('cw-mobile-nav-toggle')) return;
+    if (!nav) return;
     const header = nav.parentElement;
-    const panel = document.createElement('div');
-    panel.id = 'cw-mobile-navigation';
-    panel.className = 'cw-mobile-navigation';
-    const destinations = nav.querySelectorAll(':scope > .tab, :scope > .cw-tabmenu');
-    nav.insertBefore(panel, nav.firstChild);
-    destinations.forEach(destination => panel.appendChild(destination));
-    const toggle = document.createElement('button');
-    toggle.id = 'cw-mobile-nav-toggle';
-    toggle.className = 'cw-mobile-nav-toggle';
-    toggle.type = 'button';
-    toggle.setAttribute('aria-label', T("navigation.mobile.menu"));
-    toggle.innerHTML = '<span class="material-symbols-rounded" aria-hidden="true">menu</span><span>' + TH("navigation.mobile.menu") + '</span>';
+    let panel = $('cw-mobile-navigation');
+    if (!panel) {
+      panel = document.createElement('div');
+      panel.id = 'cw-mobile-navigation';
+      panel.className = 'cw-mobile-navigation';
+      const destinations = nav.querySelectorAll(':scope > .tab, :scope > .cw-tabmenu');
+      nav.insertBefore(panel, nav.firstChild);
+      destinations.forEach(destination => panel.appendChild(destination));
+    }
+    let toggle = $('cw-mobile-nav-toggle');
+    if (!toggle) {
+      toggle = document.createElement('button');
+      toggle.id = 'cw-mobile-nav-toggle';
+      toggle.className = 'cw-mobile-nav-toggle';
+      toggle.type = 'button';
+      toggle.setAttribute('aria-label', T("navigation.mobile.menu"));
+      toggle.innerHTML = '<span class="material-symbols-rounded" aria-hidden="true">menu</span><span>' + TH("navigation.mobile.menu") + '</span>';
+      toggle.setAttribute('aria-controls', panel.id);
+      toggle.setAttribute('aria-expanded', 'false');
+      header.insertBefore(toggle, nav);
+    }
     nav.id ||= 'cw-primary-navigation';
-    toggle.setAttribute('aria-controls', panel.id);
-    toggle.setAttribute('aria-expanded', 'false');
-    header.insertBefore(toggle, nav);
     const focusToggle = () => {
       const more = $('cw-mobile-more');
       (more?.getClientRects().length ? more : toggle).focus();
@@ -151,13 +157,16 @@
       node.className = 'cw-mobile-row-hint';
       return node;
     };
-    document.querySelectorAll('#cw-mobile-navigation .tab').forEach(tab => {
-      const icon = document.createElement('span');
-      icon.className = 'material-symbols-rounded cw-mobile-destination-icon';
-      icon.setAttribute('aria-hidden', 'true');
-      icon.textContent = icons[tab.id] || 'info';
-      tab.prepend(icon);
-      if (tab.id === 'tab-tools' || tab.id === 'tab-settings') {
+    document.querySelectorAll('#cw-mobile-navigation .tab:not(#cw-desktop-more-toggle)').forEach(tab => {
+      let icon = tab.querySelector(':scope > .cw-mobile-destination-icon');
+      if (!icon) {
+        icon = document.createElement('span');
+        icon.className = 'material-symbols-rounded cw-mobile-destination-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.textContent = icons[tab.id] || 'info';
+        tab.prepend(icon);
+      }
+      if ((tab.id === 'tab-tools' || tab.id === 'tab-settings') && !tab.classList.contains('cw-mobile-card')) {
         [...tab.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim()).forEach(node => {
           const label = document.createElement('span');
           label.textContent = node.textContent.trim();
@@ -718,12 +727,15 @@
       node.before(anchor);
       return anchor;
     });
-    const host = document.createElement('div');
-    host.id = 'cw-desktop-more';
-    host.className = 'cw-tabmenu';
-    host.hidden = true;
-    host.innerHTML = '<button id="cw-desktop-more-toggle" class="tab" type="button" aria-haspopup="menu" aria-controls="cw-desktop-more-menu" aria-expanded="false">' + TH("navigation.mobile.more") + '<span class="tab-caret" aria-hidden="true"></span></button><div id="cw-desktop-more-menu" class="cw-menu cw-page-menu hidden" role="menu" aria-labelledby="cw-desktop-more-toggle"></div>';
-    anchors[0].before(host);
+    let host = $('cw-desktop-more');
+    if (!host) {
+      host = document.createElement('div');
+      host.id = 'cw-desktop-more';
+      host.className = 'cw-tabmenu';
+      host.hidden = true;
+      host.innerHTML = '<button id="cw-desktop-more-toggle" class="tab" type="button" aria-haspopup="menu" aria-controls="cw-desktop-more-menu" aria-expanded="false">' + TH("navigation.mobile.more") + '<span class="tab-caret" aria-hidden="true"></span></button><div id="cw-desktop-more-menu" class="cw-menu cw-page-menu hidden" role="menu" aria-labelledby="cw-desktop-more-toggle"></div>';
+      anchors[0].before(host);
+    }
     const toggle = host.firstElementChild, dropdown = host.lastElementChild;
     const close = () => {
       dropdown.classList.add('hidden');
