@@ -3,13 +3,18 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import json
 import os
+import re
+import threading
 import time
 import uuid
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any, Iterator, Mapping
 
 from _logging import log as _cw_log
+from cw_platform.config_base import CONFIG_BASE
 from cw_platform.playlists import (
     BUILTIN_RULESETS,
     PlaylistResource,
@@ -510,10 +515,14 @@ def creatable_endpoint_types(ops: Any) -> list[str]:
 
 def list_endpoints(cfg: Mapping[str, Any]) -> list[dict[str, Any]]:
     provs = _providers()
+    previews = _endpoint_previews()
     out: list[dict[str, Any]] = []
     for ep in runner.list_endpoints(cfg):
         ep = dict(ep)
         ep["provider_label"] = _label_for(provs.get(str(ep.get("provider") or "").upper()), str(ep.get("provider") or ""))
+        preview = previews.get(str(ep.get("id") or ""))
+        if isinstance(preview, Mapping) and not ep.get("missing") and all(str(preview.get(k) or "") == v for k, v in _endpoint_source(ep).items()):
+            ep["preview"] = list(preview.get("items") or [])
         out.append(ep)
     return out
 
@@ -624,8 +633,20 @@ def _resource_meta_from(res: PlaylistResource) -> dict[str, Any]:
         "destructive_remove": bool(extra.get("destructive_remove")),
         "remove_warning": str(extra.get("remove_warning") or "").strip(),
         "warnings": [str(w) for w in (extra.get("warnings") or []) if str(w).strip()],
+        "privacy": _meta_privacy(extra),
     }
     return {k: v for k, v in out.items() if v not in ("", [], None)}
+
+
+def _meta_privacy(extra: Mapping[str, Any]) -> str:
+    privacy = str(extra.get("privacy") or "").strip().lower()
+    if privacy:
+        return privacy
+    if isinstance(extra.get("private"), bool):
+        return "private" if extra["private"] else "public"
+    if str(extra.get("endpoint_type") or "").strip().lower() == "public_list":
+        return "public"
+    return ""
 
 
 def _resource_meta(cfg: Mapping[str, Any], provider: str, instance: str, playlist_id: str, *, by_name: bool = False) -> dict[str, Any]:
@@ -663,12 +684,141 @@ def _refresh_endpoint_meta(cfg: dict[str, Any], endpoint_id: str) -> dict[str, A
             ep.update(meta)
             if missing:
                 ep["missing"] = True
+                _drop_items_cache(endpoint_id)
             if snap is not None:
                 ep["item_count"] = len(snap.items)
                 ep.pop("missing", None)
+                _write_items_cache(ep, snap)
             ep["last_synced"] = int(time.time())
             return dict(ep)
     return None
+
+
+_ITEM_FIELDS = ("type", "title", "year", "ids", "season", "episode", "show_ids", "series_title", "part")
+_PREVIEW_IDS = ("tmdb", "imdb", "tvdb")
+_PREVIEW_SIZE = 8
+_ITEMS_LOCK = threading.Lock()
+
+
+def _items_dir() -> Path:
+    return Path(CONFIG_BASE()) / ".cw_state" / "playlist_items"
+
+
+def _items_path(endpoint_id: Any) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9_-]", "_", str(endpoint_id or ""))[:64] or "_"
+    return _items_dir() / f"{safe}.json"
+
+
+def _previews_path() -> Path:
+    return _items_dir() / "previews.json"
+
+
+def _write_json_atomic(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), "utf-8")
+    tmp.replace(path)
+
+
+def _read_json_file(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text("utf-8"))
+    except Exception:
+        return None
+
+
+def _item_row(it: Any) -> dict[str, Any]:
+    item = it.item if isinstance(getattr(it, "item", None), Mapping) else {}
+    row = {k: item[k] for k in _ITEM_FIELDS if item.get(k) not in (None, "", {}, [])}
+    if getattr(it, "key", ""):
+        row["key"] = it.key
+    return row
+
+
+def _preview_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    out = {k: row[k] for k in ("type", "title", "year") if k in row}
+    field = "show_ids" if str(row.get("type") or "") in ("episode", "season") else "ids"
+    ids = row.get(field)
+    if isinstance(ids, Mapping):
+        out[field] = {k: ids[k] for k in _PREVIEW_IDS if ids.get(k) not in (None, "")}
+    return out
+
+
+def _endpoint_source(ep: Mapping[str, Any]) -> dict[str, str]:
+    return {
+        "provider": str(ep.get("provider") or "").strip().upper(),
+        "instance": normalize_instance_id(ep.get("instance")),
+        "playlist_id": str(ep.get("playlist_id") or ""),
+    }
+
+
+def _write_items_cache(ep: Mapping[str, Any], snap: Any) -> None:
+    eid = str(ep.get("id") or "")
+    if not eid:
+        return
+    rows = [_item_row(it) for it in (snap.items or [])]
+    source = _endpoint_source(ep)
+    fetched = int(time.time())
+    try:
+        with _ITEMS_LOCK:
+            _write_json_atomic(_items_path(eid), {**source, "endpoint_id": eid, "fetched_at": fetched, "items": rows})
+            previews = _read_json_file(_previews_path())
+            previews = previews if isinstance(previews, dict) else {}
+            previews[eid] = {**source, "items": [_preview_row(r) for r in rows[:_PREVIEW_SIZE]]}
+            _write_json_atomic(_previews_path(), previews)
+    except Exception as e:
+        _internal_playlist_error("items cache", e, endpoint_id=eid)
+
+
+def _drop_items_cache(endpoint_id: Any) -> None:
+    eid = str(endpoint_id or "")
+    try:
+        with _ITEMS_LOCK:
+            _items_path(eid).unlink(missing_ok=True)
+            previews = _read_json_file(_previews_path())
+            if isinstance(previews, dict) and eid in previews:
+                previews.pop(eid, None)
+                _write_json_atomic(_previews_path(), previews)
+    except Exception:
+        pass
+
+
+def _read_items_cache(ep: Mapping[str, Any]) -> dict[str, Any] | None:
+    data = _read_json_file(_items_path(ep.get("id")))
+    if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+        return None
+    source = _endpoint_source(ep)
+    if any(str(data.get(k) or "") != v for k, v in source.items()):
+        return None
+    return {"items": data["items"], "fetched_at": int(data.get("fetched_at") or 0), "count": len(data["items"])}
+
+
+def _endpoint_previews() -> dict[str, Any]:
+    data = _read_json_file(_previews_path())
+    return data if isinstance(data, dict) else {}
+
+
+def endpoint_items(cfg: dict[str, Any], endpoint_id: str, *, refresh: bool = False) -> dict[str, Any]:
+    ep = runner.get_endpoint(cfg, endpoint_id)
+    if not ep:
+        return {"ok": False, "error": "endpoint not found"}
+    if not ep.get("playlist_id"):
+        return {"ok": False, "code": "not_ready", "error": "This list is not set up yet."}
+    if not refresh:
+        cached = _read_items_cache(ep)
+        if cached is not None:
+            return {"ok": True, "endpoint": ep, **cached}
+    started = int(time.time())
+    fresh = _refresh_endpoint_meta(cfg, endpoint_id)
+    if fresh is None:
+        return {"ok": False, "error": "endpoint not found"}
+    _save(cfg)
+    cached = _read_items_cache(fresh)
+    if fresh.get("missing"):
+        return {"ok": False, "code": "missing", "error": "This list no longer exists at the provider.", "endpoint": fresh}
+    if cached is None or cached["fetched_at"] < started:
+        return {"ok": False, "code": "unreadable", "error": "This list could not be read right now.", "endpoint": fresh}
+    return {"ok": True, "endpoint": fresh, **cached}
 
 
 def sync_endpoint(cfg: dict[str, Any], endpoint_id: str) -> dict[str, Any]:
@@ -875,6 +1025,7 @@ def delete_endpoint(cfg: dict[str, Any], endpoint_id: str) -> dict[str, Any]:
     if len(root["endpoints"]) == before:
         return {"ok": False, "error": "endpoint not found"}
     _save(cfg)
+    _drop_items_cache(eid)
     return {"ok": True}
 
 

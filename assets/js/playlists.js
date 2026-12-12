@@ -107,6 +107,7 @@
     epUpsert: (body) => request(`${BASE}/endpoints`, { method: "POST", body: JSON.stringify(body) }),
     epDelete: (id) => request(`${BASE}/endpoints/${encodeURIComponent(id)}`, { method: "DELETE" }),
     epSync: (id) => request(`${BASE}/endpoints/${encodeURIComponent(id)}/sync`, { method: "POST" }),
+    epItems: (id, refresh) => request(`${BASE}/endpoints/${encodeURIComponent(id)}/items${refresh ? "?refresh=1" : ""}`),
     mappings: () => request(`${BASE}/mappings`),
     mapUpsert: (body) => request(`${BASE}/mappings`, { method: "POST", body: JSON.stringify(body) }),
     mapDelete: (id) => request(`${BASE}/mappings/${encodeURIComponent(id)}`, { method: "DELETE" }),
@@ -149,9 +150,9 @@
     const date = new Date(Number(ts) * 1000);
     return window.CW?.ProfileDateTime?.format?.(date, CLOCK_FORMAT) ?? date.toLocaleString(LOCALE(), CLOCK_FORMAT);
   };
-  const timeText = (ts) => ts ? clockText(ts) : T("playlists.never");
   const compactTime = (ts) => ts ? clockText(ts) : "-";
   const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const PLACEHOLDER_POSTER = "/assets/img/placeholder_poster.svg?v=2";
 
 
   const state = {
@@ -162,7 +163,6 @@
     exclusions: [],
     overview: {},
     activity: [],
-    advanced: (() => { try { return localStorage.getItem("cw.playlists.advanced") === "1"; } catch { return false; } })(),
     runningEndpoints: new Set(),
     syncSummary: null,
     syncPollTimer: 0,
@@ -178,6 +178,19 @@
     const tone = providerTone(provider);
     const logo = providerLogo(provider);
     return `<span class="pl-provider-icon" style="--rgb:${esc(tone.rgb)}">${logo ? `<img src="${esc(logo)}" alt="">` : `<b>${esc(String(provider || "?").slice(0, 2))}</b>`}</span>`;
+  }
+
+  function providerTile(provider) {
+    const logo = providerLogo(provider);
+    return `<span class="pl-tile" title="${esc(providerLabel(provider))}">${logo ? `<img src="${esc(logo)}" alt="">` : `<b>${esc(String(provider || "?").slice(0, 2))}</b>`}</span>`;
+  }
+
+  function privacyIcon(ep) {
+    const value = String(ep?.privacy || "").toLowerCase();
+    if (!value) return "";
+    const open = ["public", "unlisted", "link", "server"].includes(value);
+    const label = PRIVACY_LABELS[value] || titleize(value);
+    return `<span class="material-symbols-rounded pl-card-privacy" title="${esc(label)}" aria-label="${esc(label)}" role="img">${open ? "lock_open_right" : "lock"}</span>`;
   }
 
   function endpointRef(item, fallback) {
@@ -422,10 +435,7 @@
       const root = $("#page-playlists");
       if (root && root.querySelector(".pl-page")) {
         if (wasBusy && !sharedSyncBusy()) await refreshOverview(["endpoints", "mappings", "activity"]);
-        else {
-          updateMappingActions(root);
-          refreshSection(root, "mappings");
-        }
+        else refreshSection(root, "mappings");
       }
       return state.syncSummary;
     } finally {
@@ -453,31 +463,8 @@
     return `<span class="pl-state ok"><span class="material-symbols-rounded" aria-hidden="true">check_circle</span>${TH("playlists.status.connected")}</span>`;
   }
 
-  function endpointIdentity(endpoint, sub) {
-    const ep = endpoint || {};
-    const tone = providerTone(ep.provider);
-    return `
-      <div class="pl-entity">
-        <span class="pl-entity-icon" style="--rgb:${esc(tone.rgb)}"><span class="material-symbols-rounded" aria-hidden="true">share</span></span>
-        <div><div class="pl-main-text">${esc(ep.name || ep.playlist_name || ep.id || "-")}</div><div class="pl-muted">${esc(sub || ep.id || "")}</div></div>
-      </div>
-    `;
-  }
-
   function statusPill(kind, label, iconName = "radio_button_checked") {
     return `<span class="pl-pill ${esc(kind || "")}"><span class="material-symbols-rounded" aria-hidden="true">${esc(iconName)}</span>${esc(label)}</span>`;
-  }
-
-  function syncPairIndicator(pairId) {
-    const id = String(pairId || "").trim();
-    if (!id) {
-      return `<span class="pl-icon-status warn" title="${TH("playlists.noPair")}" aria-label="${TH("playlists.noPair")}"><span class="material-symbols-rounded" aria-hidden="true">warning</span></span>`;
-    }
-    return `<span class="pl-icon-status ok" title="${esc(id)}" aria-label="Sync pair: ${esc(id)}"><span class="material-symbols-rounded" aria-hidden="true">check_circle</span></span>`;
-  }
-
-  function statCard(value, label, iconName, tone) {
-    return `<div class="pl-stat ${esc(tone || "")}"><span class="pl-stat-icon material-symbols-rounded" aria-hidden="true">${esc(iconName)}</span><b>${esc(value)}</b><span>${esc(label)}</span></div>`;
   }
 
   function activityChangeChip(label, value, iconName, kind) {
@@ -504,6 +491,7 @@
   }
 
   function activityResultSummary(row) {
+    if (String(row.type || "").toLowerCase() !== "run") return `<div class="pl-main-text">${esc(titleize(row.type || "-"))}</div><div class="pl-muted">${esc(row.details || "")}</div>`;
     const details = String(row.details || "");
     const rule = row.ruleset || (details.split(",")[0] || "direct");
     const rawTargets = row.target_count != null ? Number(row.target_count) : Number((details.match(/(\d+)\s+target/i) || [])[1] || 0);
@@ -590,11 +578,11 @@
     return mobileRun(tone, tone === "warn" ? T("playlists.status.warning") : titleize(row.status || (tone === "err" ? "error" : "completed")));
   }
 
-  function endpointMobileRow(ep, advanced) {
+  function endpointMobileRow(ep) {
     const refreshing = state.runningEndpoints.has(String(ep.id || ""));
-    const name = advanced ? (ep.name || listName(ep)) : listName(ep);
-    const meta = [...new Set([accountText(ep.provider, ep.instance, ep.provider_label), advanced && ep.name ? listName(ep) : "", listTypeLabel(ep)].filter((part) => part && part !== "-"))].join(" · ");
-    const checked = ep.last_synced ? T(advanced ? "playlists.refreshedAt" : "playlists.checkedAt", {time: agoText(ep.last_synced)}) : T(advanced ? "playlists.notRefreshed" : "playlists.notChecked");
+    const name = listName(ep);
+    const meta = [...new Set([accountText(ep.provider, ep.instance, ep.provider_label), listTypeLabel(ep)].filter((part) => part && part !== "-"))].join(" · ");
+    const checked = ep.last_synced ? T("playlists.checkedAt", {time: agoText(ep.last_synced)}) : T("playlists.notChecked");
     const run = refreshing ? mobileRun("run", T("playlists.refreshing"))
       : !ep.playlist_id ? mobileRun("warn", T("playlists.status.incomplete"))
       : ep.missing ? mobileRun("warn", T("playlists.status.missing"))
@@ -602,7 +590,7 @@
     return mobileRow({ kind: "endpoint", id: ep.id, providers: [ep.provider], title: esc(name), titleText: name, meta, run });
   }
 
-  function mappingMobileRow(m, advanced) {
+  function mappingMobileRow(m) {
     const src = endpointById(m.source_endpoint) || m.source || {};
     const ids = m.target_endpoints || [];
     const found = ids.map((id) => endpointById(id)).filter(Boolean);
@@ -611,7 +599,7 @@
     const from = listName(src);
     const to = targets.map(listName).join(", ") || "-";
     const rule = m.ruleset || rulesetById(m.ruleset_id || "");
-    const meta = advanced ? [m.name || m.id, rule ? rule.name : T("playlists.enums.direct")].filter(Boolean).join(" · ") : syncModeLabel(m)[0];
+    const meta = [syncModeLabel(m)[0], rule ? rule.name : ""].filter(Boolean).join(" · ");
     return mobileRow({
       kind: "mapping",
       id: m.id,
@@ -632,7 +620,7 @@
     const open = row && $(".pl-m-open", row);
     if (!section || !open) return;
     const id = open.dataset.id || "";
-    const sources = $$(".pl-table-wrap .pl-actions [data-action]", section).filter((btn) => (btn.dataset.id || "") === id);
+    const sources = $$(":is(.pl-table-wrap,.pl-card-grid) .pl-actions [data-action]", section).filter((btn) => (btn.dataset.mId || btn.dataset.id || "") === id);
     if (!sources.length) return;
     const panel = document.createElement("div");
     panel.className = "pl-m-sheet";
@@ -681,7 +669,7 @@
         const pick = chosen;
         setTimeout(async () => {
           await window.CW.MobileUI.beforeNavigate?.();
-          const target = $$(`#${pick.section} .pl-table-wrap .pl-actions [data-action="${pick.action}"]`).find((btn) => (btn.dataset.id || "") === pick.id);
+          const target = $$(`#${pick.section} :is(.pl-table-wrap,.pl-card-grid) .pl-actions [data-action="${pick.action}"]`).find((btn) => (btn.dataset.id || "") === pick.id);
           if (target && !target.disabled) target.click();
         }, 0);
       },
@@ -690,7 +678,7 @@
 
   function onMobileToggle(input) {
     const id = input.dataset.mToggle || "";
-    const target = $$(`#pl-mappings-overview .pl-table-wrap [data-action="mapping-toggle"]`).find((btn) => (btn.dataset.id || "") === id);
+    const target = $$(`#pl-mappings-overview :is(.pl-table-wrap,.pl-card-grid) [data-action="mapping-toggle"]`).find((btn) => (btn.dataset.id || "") === id);
     if (!target || target.disabled) {
       input.checked = !input.checked;
       return;
@@ -703,80 +691,574 @@
     if (!MOBILE_QUERY.matches) mobileSheet?.closest("dialog")?.close();
   });
 
-  function renderListsSimple() {
-    if (state.loading && !state.loaded) return renderSkeleton(T("playlists.loadingLists"));
-    if (!state.endpoints.length) {
-      return emptyState(TH("playlists.noLists"), TH("playlists.noListsHint"), "playlist_add");
+  function itemShowIds(item) {
+    return /^(episode|season)$/.test(String(item?.type || "")) ? (item.show_ids || {}) : (item?.ids || {});
+  }
+
+  function itemPoster(item) {
+    const ids = itemShowIds(item);
+    const movie = String(item?.type || "") === "movie";
+    const kind = movie ? "movie" : "tv";
+    const episode = /^(episode|season)$/.test(String(item?.type || ""));
+    if (ids.tmdb) {
+      const title = !episode && item.title ? `&title=${encodeURIComponent(String(item.title))}` : "";
+      const year = movie && item.year ? `&year=${encodeURIComponent(String(item.year))}` : "";
+      return `/art/tmdb/${kind}/${encodeURIComponent(String(ids.tmdb))}?fallback=2&kind=poster&size=w342${title}${year}${window.CW?.ArtChoice?.param?.(kind, String(ids.tmdb)) || ""}`;
     }
-    const rows = state.endpoints.map((ep) => {
-      const usedBy = state.mappings.filter((m) => mappingUsesEndpoint(m, ep.id)).length;
-      const refreshing = state.runningEndpoints.has(String(ep.id || ""));
-      return `
-        <tr>
-          <td>${listRef(ep)}</td>
-          <td><div class="pl-type-cell"><span class="pl-pill type">${esc(listTypeLabel(ep))}</span>${ep.playlist_id && !ep.missing ? "" : endpointStatus(ep)}</div></td>
-          <td><div class="pl-muted">${ep.item_count != null && !ep.missing ? `${esc(T("playlists.count.item", {count: ep.item_count}))}<br>` : ""}${refreshing ? T("playlists.refreshing") : ep.last_synced ? TH("playlists.checkedAt", {time: timeText(ep.last_synced)}) : T("playlists.notChecked")}</div></td>
-          <td>
-            <div class="pl-actions">
+    const lookup = [["imdb", ids.imdb], ["tvdb", ids.tvdb]].filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join("&");
+    return lookup ? `/art/lookup/${kind}?${lookup}&size=w342${episode ? "&episode=1" : ""}` : PLACEHOLDER_POSTER;
+  }
+
+  function itemFan(ep) {
+    const preview = (Array.isArray(ep.preview) ? ep.preview : []).slice(0, 3);
+    if (!preview.length) {
+      const empty = ep.item_count === 0 && !ep.missing;
+      return `<span class="pl-card-fan-posters is-empty" style="--n:3">${[0, 1, 2].map((i) => `<span class="pl-card-fan-blank" style="--i:${i}"></span>`).join("")}<span class="material-symbols-rounded" aria-hidden="true">${ep.missing || !ep.playlist_id ? "warning" : empty ? "playlist_remove" : "playlist_play"}</span></span>`;
+    }
+    return `<span class="pl-card-fan-posters" style="--n:${preview.length}">${preview.map((item, index) => `<img src="${esc(itemPoster(item))}" alt="" loading="lazy" decoding="async" style="--i:${index}" onerror="this.onerror=null;this.src='${PLACEHOLDER_POSTER}'">`).join("")}</span>`;
+  }
+
+  function listCard(ep, index) {
+    const usedBy = state.mappings.filter((m) => mappingUsesEndpoint(m, ep.id)).length;
+    const refreshing = state.runningEndpoints.has(String(ep.id || ""));
+    const name = listName(ep);
+    const ready = !!ep.playlist_id && !ep.missing;
+    const sub = [listTypeLabel(ep), instanceName(ep.provider, ep.instance)].filter((v) => v && v !== name).join(" · ");
+    const lock = privacyIcon(ep);
+    const hasPreview = Array.isArray(ep.preview) && ep.preview.length > 0;
+    const count = ep.item_count != null && !ep.missing ? T("playlists.count.item", {count: ep.item_count}) : ready && !hasPreview ? T("playlists.items.notLoaded") : "";
+    const checked = refreshing ? esc(T("playlists.refreshing")) : ep.last_synced ? TH("playlists.checkedAt", {time: agoText(ep.last_synced)}) : esc(T("playlists.notChecked"));
+    const published = publishedForEndpoint(ep);
+    const pills = [
+      ready ? "" : endpointStatus(ep),
+      publishPill(published),
+      usedBy ? statusPill("", `${usedBy} ${T("playlists.hero.syncs", {count: usedBy})}`, "sync_alt") : "",
+    ].filter(Boolean).join("");
+    const publish = publishButtons(published, ep.id);
+    return `
+      <article class="pl-card${ready ? "" : " is-off"}${refreshing ? " is-busy" : ""}" data-ep="${esc(ep.id)}" style="--c:${index}">
+        ${ready ? `<button type="button" class="pl-card-fan" data-action="endpoint-items" data-id="${esc(ep.id)}" aria-label="${esc(T("playlists.items.showName", {name}))}">${itemFan(ep)}</button>` : `<div class="pl-card-fan is-static">${itemFan(ep)}</div>`}
+        <div class="pl-card-body">
+          <div class="pl-card-top">
+            ${providerTile(ep.provider)}
+            <div class="pl-actions pl-card-float">
+              ${publish.join("")}
+              ${actionButton("endpoint-items", ep.id, T("playlists.items.show"), "grid_view", "items", "", !ready)}
               ${actionButton("endpoint-sync", ep.id, refreshing ? T("playlists.refreshRunning") : T("playlists.refreshList"), "refresh", "refresh", refreshing ? "running" : "", refreshing)}
               ${actionButton("endpoint-edit", ep.id, T("playlists.changeList"), "edit", "edit")}
               ${actionButton("endpoint-delete", ep.id, usedBy ? T("playlists.removeListUsed", {count: usedBy}) : T("playlists.removeList"), "delete", "delete")}
             </div>
-          </td>
-        </tr>
-      `;
-    }).join("");
+          </div>
+          ${ready ? `<button type="button" class="pl-card-name" data-action="endpoint-items" data-id="${esc(ep.id)}">${esc(name)}</button>` : `<span class="pl-card-name">${esc(name)}</span>`}
+          ${sub || lock ? `<div class="pl-card-sub pl-muted">${lock}<span>${esc(sub)}</span></div>` : ""}
+          ${pills ? `<div class="pl-card-pills">${pills}</div>` : ""}
+          <div class="pl-card-foot pl-muted"><span>${checked}</span>${count ? `<span>${esc(count)}</span>` : ""}</div>
+        </div>
+      </article>
+    `;
+  }
+
+  function publishedReader(feed) {
+    return { "kometa-movies.json": T("playlists.published.kometaMovies"), "kometa-shows.json": T("playlists.published.kometaShows"), "radarr.json": "Radarr", "sonarr.json": "Sonarr", "mdblist.json": "MDBList JSON" }[feed && feed.last_fetch_format] || "";
+  }
+
+  function publishedForEndpoint(ep) {
+    if (String(ep?.provider || "").toUpperCase() !== "CROSSWATCH" || !ep.playlist_id) return null;
+    return publishedRow(`${ep.instance || "default"}|${ep.playlist_id}`);
+  }
+
+  function publishedOnlyLists() {
+    return ((state.published && state.published.lists) || []).filter((row) => !state.endpoints.some((ep) => publishedForEndpoint(ep) === row));
+  }
+
+  function publishPill(row) {
+    const feed = row && row.feed;
+    if (!feed) return "";
+    const read = feed.last_fetch_at ? T("playlists.published.readAt", {time: agoText(feed.last_fetch_at)}) : T("playlists.published.notRead");
+    const tool = publishedReader(feed);
+    return `<span class="pl-pill"${tool ? ` title="${esc(tool)}"` : ""}><span class="material-symbols-rounded" aria-hidden="true">public</span>${esc(`${T("playlists.published.isPublished")} · ${read}`)}</span>`;
+  }
+
+  function publishButtons(row, owner) {
+    if (!row) return [];
+    const key = `${row.instance}|${row.list_id}`;
+    const buttons = row.feed
+      ? [actionButton("publish-show", key, T("playlists.published.addresses"), "link", "edit")]
+      : [actionButton("publish-on", key, T("playlists.published.publishBtn"), "publish", "edit")];
+    return owner ? buttons.map((btn) => btn.replace("<button ", `<button data-m-id="${esc(owner)}" `)) : buttons;
+  }
+
+  function publishedCard(row, index) {
+    const key = `${row.instance}|${row.list_id}`;
+    const name = row.name || row.list_id;
+    const used = Number(row.endpoint_count || 0);
+    const deleteLabel = !row.can_delete ? T("playlists.published.cannotDelete") : used ? T("playlists.deleteListUsed", {count: used}) : T("playlists.deleteList");
+    const sub = [T("playlists.published.cwList"), instanceName("CROSSWATCH", row.instance)].filter(Boolean).join(" · ");
+    const count = row.item_count != null ? T("playlists.count.item", {count: row.item_count}) : "";
+    const publish = publishButtons(row, "");
     return `
-      ${mobileList(state.endpoints.map((ep) => endpointMobileRow(ep, false)))}
-      <div class="pl-table-wrap cw-page-table">
-        <table class="pl-lists-table">
-          <thead><tr><th>${TH("playlists.col.list")}</th><th>${TH("playlists.col.type")}</th><th>${TH("playlists.col.contents")}</th><th aria-label="${TH("playlists.col.actions")}">${TH("playlists.col.actions")}</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
+      <article class="pl-card" style="--c:${index}">
+        <div class="pl-card-fan is-static">${itemFan({ playlist_id: row.list_id, item_count: row.item_count })}</div>
+        <div class="pl-card-body">
+          <div class="pl-card-top">
+            ${providerTile("CROSSWATCH")}
+            <div class="pl-actions pl-card-float">
+              ${publish.join("")}
+              ${actionButton("publish-delete", key, deleteLabel, "delete", "delete", "", !row.can_delete || used > 0)}
+            </div>
+          </div>
+          <span class="pl-card-name">${esc(name)}</span>
+          <div class="pl-card-sub pl-muted">${esc(sub)}</div>
+          <div class="pl-card-pills">${publishPill(row) || statusPill("off", T("playlists.published.notPublished"), "public_off")}</div>
+          ${count ? `<div class="pl-card-foot pl-muted"><span>${esc(count)}</span></div>` : ""}
+        </div>
+      </article>
+    `;
+  }
+
+  function publishedMobileRow(row) {
+    const feed = row.feed;
+    const meta = [row.item_count != null ? T("playlists.count.item", {count: row.item_count}) : "", instanceName("CROSSWATCH", row.instance)].filter(Boolean).join(" · ");
+    const run = feed
+      ? mobileRun("ok", `${T("playlists.published.isPublished")} · ${feed.last_fetch_at ? agoText(feed.last_fetch_at) : T("playlists.published.notRead")}`)
+      : mobileRun("off", T("playlists.published.notPublished"));
+    const name = row.name || row.list_id;
+    return mobileRow({ kind: "published", id: `${row.instance}|${row.list_id}`, providers: ["CROSSWATCH"], title: esc(name), titleText: name, meta, run });
+  }
+
+  function renderLists() {
+    if (state.loading && !state.loaded) return renderSkeleton(T("playlists.loadingLists"));
+    const own = publishedOnlyLists();
+    if (!state.endpoints.length && !own.length) {
+      return emptyState(TH("playlists.noLists"), TH("playlists.noListsHint"), "playlist_add");
+    }
+    const deal = !state.cardsDealt;
+    state.cardsDealt = true;
+    const cards = [...state.endpoints.map(listCard), ...own.map((row, index) => publishedCard(row, state.endpoints.length + index))];
+    return `
+      ${mobileList([...state.endpoints.map((ep) => endpointMobileRow(ep)), ...own.map(publishedMobileRow)])}
+      <div class="pl-card-grid${deal ? " is-dealing" : ""}">${cards.join("")}</div>
+    `;
+  }
+
+  const ITEMS_PAGE = 120;
+  const LIST_STALE_S = 600;
+  const CARD_STALE_S = 6 * 3600;
+  const LIB_VIEW_KEY = "cw.playlists.itemsView";
+  const LOADED = "this.classList.add('is-loaded')";
+
+  function itemCode(item) {
+    return String(item?.type || "") === "episode" && item.season != null && item.episode != null ? `S${String(item.season).padStart(2, "0")}E${String(item.episode).padStart(2, "0")}` : "";
+  }
+
+  function itemTitle(item) {
+    const type = String(item?.type || "");
+    return String(((type === "episode" || type === "season") ? item.series_title : "") || item?.title || item?.series_title || "-");
+  }
+
+  function itemSubtitle(item) {
+    const type = String(item?.type || "");
+    if (type === "episode") return item.season != null && item.episode != null ? `${T("common.media.seasonN", {n: String(item.season)})} · ${T("common.media.episodeN", {n: String(item.episode)})}` : T("common.media.episode");
+    if (type === "season") return item.season != null ? T("common.media.seasonN", {n: String(item.season)}) : T("common.media.season");
+    return [item?.year || "", T(type === "movie" ? "common.media.movie" : type === "anime" ? "common.media.anime" : "common.media.show")].filter(Boolean).join(" · ");
+  }
+
+  function itemKindLine(item) {
+    const type = String(item?.type || "");
+    const kind = T(type === "movie" ? "common.media.movie" : type === "episode" ? "common.media.episode" : type === "season" ? "common.media.season" : type === "anime" ? "common.media.anime" : "common.media.show");
+    return [kind, item?.year || ""].filter(Boolean).join(" · ");
+  }
+
+  function itemBackdrop(item) {
+    const tmdb = String(itemShowIds(item).tmdb || "");
+    if (!tmdb) return "";
+    const type = String(item?.type || "");
+    const evidence = `${item.title ? `&title=${encodeURIComponent(String(item.title))}` : ""}${item.year ? `&year=${encodeURIComponent(String(item.year))}` : ""}`;
+    if (type === "episode" && item.season != null && item.episode != null) {
+      return `/art/tmdb/tv/${encodeURIComponent(tmdb)}?fallback=2&kind=still&season=${encodeURIComponent(String(item.season))}&episode=${encodeURIComponent(String(item.episode))}&size=w300${evidence}`;
+    }
+    const kind = type === "movie" ? "movie" : "tv";
+    const locale = encodeURIComponent(window.__CW_LOCALE || navigator.language || "en-US");
+    return `/art/tmdb/${kind}/${encodeURIComponent(tmdb)}?fallback=2&kind=backdrop&av=${document.documentElement.dataset.cwArt || "t"}&size=w300&locale=${locale}${evidence}${window.CW?.ArtChoice?.param?.(kind, tmdb) || ""}`;
+  }
+
+  function libCard(item, index) {
+    const title = itemTitle(item);
+    const cover = itemPoster(item);
+    const art = itemBackdrop(item) || cover;
+    const fallback = art === cover ? "" : cover;
+    const code = itemCode(item);
+    return `<button class="pl-lib-card" type="button" data-item-index="${index}" aria-label="${esc(T("playlists.items.open", {title}))}">
+        <span class="pl-lib-art"><img src="${esc(art)}" data-fallback="${esc(fallback)}" alt="" loading="lazy" decoding="async" onload="${LOADED}" onerror="const f=this.dataset.fallback;this.dataset.fallback='';if(f){this.src=f}else{this.onerror=null;this.src='${PLACEHOLDER_POSTER}'}">${code ? `<span class="pl-lib-badge">${esc(code)}</span>` : ""}</span>
+        <span class="pl-lib-info"><strong class="pl-lib-name">${esc(title)}</strong><span class="pl-lib-meta">${esc(itemSubtitle(item))}</span></span>
+      </button>`;
+  }
+
+  function libRow(item, index) {
+    const title = itemTitle(item);
+    const backdrop = itemBackdrop(item);
+    const code = itemCode(item);
+    return `<button class="pl-lib-row" type="button" data-item-index="${index}" aria-label="${esc(T("playlists.items.open", {title}))}">
+        ${backdrop ? `<img class="pl-lib-row-bg" src="${esc(backdrop)}" alt="" loading="lazy" decoding="async" aria-hidden="true" onload="${LOADED}" onerror="this.remove()">` : ""}
+        <span class="pl-lib-poster"><img src="${esc(itemPoster(item))}" alt="" loading="lazy" decoding="async" onload="${LOADED}" onerror="this.onerror=null;this.src='${PLACEHOLDER_POSTER}'"></span>
+        <span class="pl-lib-row-copy"><span class="pl-lib-row-title"><strong>${esc(title)}</strong>${code ? `<span class="pl-lib-pill">${esc(code)}</span>` : ""}</span><span class="pl-lib-meta">${esc(itemKindLine(item))}</span></span>
+        <span class="material-symbols-rounded pl-lib-row-go" aria-hidden="true">chevron_right</span>
+      </button>`;
+  }
+
+  function routeListId() {
+    const raw = String(window.location.hash || "").replace(/^#\/?/, "");
+    const [path, query = ""] = raw.split("?");
+    if (path.split("/")[0] !== "playlists") return "";
+    return new URLSearchParams(query).get("list") || "";
+  }
+
+  function openListPage(id) {
+    if (id) window.location.hash = `playlists?list=${encodeURIComponent(id)}`;
+  }
+
+  function closeListPage() {
+    window.location.hash = "playlists";
+  }
+
+  function libViewMode() {
+    try { return localStorage.getItem(LIB_VIEW_KEY) === "list" ? "list" : "grid"; } catch { return "grid"; }
+  }
+
+  function listSummary(ep) {
+    const stat = (value, label) => `<div class="cw-hub-records-stat"><strong>${esc(value)}</strong><span>${esc(label)}</span></div>`;
+    const count = ep && ep.item_count != null && !ep.missing ? Number(ep.item_count) : null;
+    const syncs = ep ? state.mappings.filter((m) => mappingUsesEndpoint(m, ep.id)).length : 0;
+    const busy = !!(state.list && state.list.loading && !state.list.quiet);
+    return `
+      <div class="cw-hub-summary-metrics">
+        ${stat(count == null ? "-" : count, T("playlists.items.statItems", {count: count || 0}))}
+        ${stat(syncs, T("playlists.hero.syncs", {count: syncs}))}
+        ${stat(ep && ep.last_synced ? agoText(ep.last_synced) : "-", T("playlists.items.statChecked"))}
+      </div>
+      <div class="cw-hub-summary-tools">
+        <button class="cw-btn cw-editor-refresh${busy ? " is-refreshing" : ""}" type="button" data-action="list-refresh" title="${TH("playlists.items.refresh")}" aria-label="${TH("playlists.items.refresh")}" ${busy ? "disabled" : ""}><span class="material-symbols-rounded" aria-hidden="true">refresh</span><span>${TH("common.actions.refresh")}</span></button>
       </div>
     `;
   }
 
-  function renderSyncsSimple() {
-    if (state.loading && !state.loaded) return renderSkeleton(T("playlists.loadingSyncs"));
-    if (!state.mappings.length) {
-      const need = state.endpoints.length < 2;
-      return emptyState(TH("playlists.noSyncs"), TH("playlists.noSyncsHint"), "sync_alt");
+  function renderListPage(root, id) {
+    if (!state.loaded) {
+      root.innerHTML = `<div class="pl-page pl-list-page">${renderSkeleton(T("playlists.items.loading"))}</div>`;
+      return;
     }
-    const rows = state.mappings.map((m) => {
-      const src = endpointById(m.source_endpoint) || m.source || {};
-      const targets = (m.target_endpoints || []).map((id) => endpointById(id)).filter(Boolean);
-      const res = m.last_result || null;
-      const busy = sharedSyncBusy();
-      const running = mappingIsRunning(m);
-      const mode = syncModeLabel(m);
-      const result = running ? statusPill("run", T("playlists.running"), "sync") : !m.enabled ? statusPill("off", T("playlists.paused"), "pause_circle") : statusForResult(res);
-      return `
-        <tr class="${running ? "is-running" : ""}">
-          <td>${listRef(src, m.source_endpoint)}</td>
-          <td class="pl-sync-arrow"><span class="cw-route-arrow${directionFor(m) === T("playlists.enums.bidirectional") ? " is-two" : ""}" aria-hidden="true"></span></td>
-          <td>${targets.length ? `<div class="pl-endpoint-stack">${targets.map((t) => listRef(t)).join("")}</div>` : mappingTargetRefs(m)}</td>
-          <td><div class="pl-main-text">${esc(mode[0])}</div><div class="pl-muted">${esc(mode[1])}</div></td>
-          <td><div class="pl-result-cell">${result}<div class="pl-muted">${running ? T("playlists.runningNow") : compactTime(res && res.finished_at)}</div></div></td>
-          <td>
+    const ep = endpointById(id);
+    if (!ep) {
+      state.list = null;
+      try { window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}#playlists`); } catch {}
+      render(root);
+      return;
+    }
+    if (!state.list || state.list.id !== id) {
+      state.list?.observer?.disconnect();
+      state.list = { id, items: [], loaded: false, loading: false, quiet: false, fetchedAt: 0, error: "", query: "", mode: libViewMode(), shown: [], keys: [], filled: 0, observer: null };
+      window.scrollTo(0, 0);
+    }
+    const L = state.list;
+    const meta = [accountText(ep.provider, ep.instance, ep.provider_label), listTypeLabel(ep)].filter(Boolean).join(" · ");
+    const viewButton = (mode, glyph, label) => `<button type="button" class="${L.mode === mode ? "active" : ""}" data-action="list-view" data-mode="${mode}" title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${L.mode === mode}"><span class="material-symbols-rounded" aria-hidden="true">${glyph}</span></button>`;
+    root.innerHTML = `
+      <div class="pl-page pl-list-page">
+        <div class="pl-header cw-page-hero cw-page-hero-playlists" data-hero-icon="queue_music">
+          <div class="cw-page-hero-copy">
+            <button type="button" class="pl-lib-back cw-page-back" data-action="list-back"><span class="material-symbols-rounded" aria-hidden="true">arrow_back</span>${TH("playlists.title")}</button>
+            <h2 class="pl-title cw-page-hero-title">${esc(listName(ep))}</h2>
+            <div class="pl-sub cw-page-hero-sub pl-lib-sub">${icon(ep.provider)}<span>${esc(meta)}</span></div>
+          </div>
+          <div class="pl-header-actions cw-page-hero-actions">
+            <div class="cw-hub-summary" id="pl-hero-summary" aria-label="${TH("playlists.summaryLabel")}">${listSummary(ep)}</div>
+          </div>
+        </div>
+        <section class="pl-section cw-page-panel pl-lib">
+          <div class="pl-lib-toolbar">
+            <label class="pl-lib-search"><span class="material-symbols-rounded" aria-hidden="true">search</span><input type="search" data-lib-search value="${esc(L.query)}" autocomplete="off" spellcheck="false" placeholder="${TH("playlists.items.search")}" aria-label="${TH("playlists.items.search")}"></label>
+            <span class="pl-muted pl-lib-count" data-lib-count role="status"></span>
+            <div class="pl-lib-views" role="group" aria-label="${TH("playlists.items.viewMode")}">${viewButton("list", "view_list", T("playlists.items.listView"))}${viewButton("grid", "grid_view", T("playlists.items.gridView"))}</div>
+          </div>
+          <div class="pl-lib-body" data-view="${L.mode}" data-lib-body></div>
+        </section>
+      </div>
+    `;
+    wirePage(root);
+    if (L.loaded) drawList(root);
+    else if (L.loading) $("[data-lib-body]", root).innerHTML = renderSkeleton(T("playlists.items.loading"));
+    else void loadList(false);
+  }
+
+  function libNode(entry, mode) {
+    const tpl = document.createElement("template");
+    tpl.innerHTML = (mode === "list" ? libRow(entry.item, entry.index) : libCard(entry.item, entry.index)).trim();
+    return tpl.content.firstElementChild;
+  }
+
+  function fillList(root) {
+    const L = state.list;
+    const host = $(".pl-lib-items", root);
+    if (!L || !host || L.filled >= L.shown.length) return;
+    const next = L.shown.slice(L.filled, L.filled + ITEMS_PAGE);
+    host.insertAdjacentHTML("beforeend", next.map((entry) => (L.mode === "list" ? libRow(entry.item, entry.index) : libCard(entry.item, entry.index))).join(""));
+    L.keys.push(...next.map((entry) => JSON.stringify(entry.item)));
+    L.filled += next.length;
+    const more = $(".pl-lib-more", root);
+    if (more) more.hidden = L.filled >= L.shown.length;
+  }
+
+  function patchList(host, L) {
+    const want = L.shown.slice(0, Math.max(L.filled, ITEMS_PAGE));
+    const keys = want.map((entry) => JSON.stringify(entry.item));
+    const nodes = [...host.children];
+    if (keys.length === L.keys.length && keys.every((key, i) => key === L.keys[i])) {
+      want.forEach((entry, i) => { if (nodes[i]) nodes[i].dataset.itemIndex = String(entry.index); });
+      return;
+    }
+    const pool = new Map();
+    L.keys.forEach((key, i) => { if (nodes[i]) pool.set(key, [...(pool.get(key) || []), nodes[i]]); });
+    const next = want.map((entry, i) => {
+      const el = pool.get(keys[i])?.shift();
+      if (!el) return libNode(entry, L.mode);
+      el.dataset.itemIndex = String(entry.index);
+      return el;
+    });
+    next.forEach((el, i) => { if (host.children[i] !== el) host.insertBefore(el, host.children[i] || null); });
+    while (host.children.length > next.length) host.lastElementChild.remove();
+    L.keys = keys;
+    L.filled = want.length;
+  }
+
+  function drawList(root, keep) {
+    const L = state.list;
+    const body = $("[data-lib-body]", root);
+    const count = $("[data-lib-count]", root);
+    if (!L || !body) return;
+    L.observer?.disconnect();
+    L.observer = null;
+    const host = keep && body.dataset.view === L.mode ? $(".pl-lib-items", body) : null;
+    body.dataset.view = L.mode;
+    if (L.error && !L.items.length) {
+      if (count) count.textContent = "";
+      body.innerHTML = emptyState(esc(L.error), "", "error");
+      return;
+    }
+    const q = L.query.toLowerCase();
+    L.shown = L.items.map((item, index) => ({ item, index })).filter(({ item }) => !q || `${itemTitle(item)} ${item.title || ""} ${item.year || ""}`.toLowerCase().includes(q));
+    if (count) count.textContent = q ? T("playlists.items.matches", {count: L.shown.length, total: L.items.length}) : T("playlists.count.item", {count: L.items.length});
+    if (!L.items.length) { body.innerHTML = emptyState(TH("playlists.items.empty"), "", "playlist_remove"); return; }
+    if (!L.shown.length) { body.innerHTML = emptyState(TH("playlists.items.noMatch"), "", "search_off"); return; }
+    if (host) {
+      patchList(host, L);
+      const rest = $(".pl-lib-more", body);
+      if (rest) rest.hidden = L.filled >= L.shown.length;
+    } else {
+      body.innerHTML = `<div class="pl-lib-items"></div><div class="pl-lib-more" aria-hidden="true"></div>`;
+      L.filled = 0;
+      L.keys = [];
+      fillList(root);
+    }
+    const more = $(".pl-lib-more", body);
+    if (!more || more.hidden || typeof IntersectionObserver !== "function") return;
+    L.observer = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) fillList(root); }, { rootMargin: "800px 0px" });
+    L.observer.observe(more);
+  }
+
+  function listErrorText(err) {
+    const code = err?.data?.code;
+    return code === "missing" ? T("playlists.items.missing") : code === "not_ready" ? T("playlists.items.notReady") : code === "unreadable" ? T("playlists.items.unreadable") : T("playlists.items.failed");
+  }
+
+  function applyEndpointItems(id, res) {
+    const index = state.endpoints.findIndex((ep) => String(ep.id || "") === id);
+    if (index < 0 || !res || !res.endpoint) return false;
+    const next = { ...state.endpoints[index], ...res.endpoint };
+    if (Array.isArray(res.items)) next.preview = res.items.slice(0, 8);
+    else if (res.endpoint.missing) delete next.preview;
+    state.endpoints[index] = next;
+    swapEndpointCard(next, index);
+    return true;
+  }
+
+  function swapEndpointCard(ep, index) {
+    const root = $("#page-playlists");
+    const section = root && $("#pl-playlist-endpoints", root);
+    if (!section) return;
+    const id = String(ep.id || "");
+    const card = $$(".pl-card[data-ep]", section).find((el) => el.dataset.ep === id);
+    if (card) {
+      card.closest(".pl-card-grid")?.classList.remove("is-dealing");
+      card.outerHTML = listCard(ep, index);
+    }
+    const row = $$(".pl-m-open[data-m-open='endpoint']", section).find((el) => el.dataset.id === id)?.closest(".pl-m-row");
+    if (row) row.outerHTML = endpointMobileRow(ep);
+    refreshHero(root);
+  }
+
+  function listIsStale(L) {
+    return !!L && L.loaded && !L.error && Date.now() / 1000 - Number(L.fetchedAt || 0) > LIST_STALE_S;
+  }
+
+  async function loadList(refresh, quiet) {
+    const L = state.list;
+    if (!L || L.loading) return;
+    const id = L.id;
+    const live = () => state.list === L && routeListId() === id;
+    L.loading = true;
+    L.quiet = !!quiet;
+    refreshHero();
+    const root = $("#page-playlists");
+    if (!L.items.length && !quiet && root) {
+      const body = $("[data-lib-body]", root);
+      if (body) body.innerHTML = renderSkeleton(T("playlists.items.loading"));
+    }
+    const keep = L.loaded && L.items.length > 0;
+    let res = null;
+    try {
+      res = await API.epItems(id, refresh);
+      L.items = Array.isArray(res.items) ? res.items : [];
+      L.fetchedAt = Number(res.fetched_at || 0) || Math.floor(Date.now() / 1000);
+      L.error = "";
+      L.loaded = true;
+    } catch (err) {
+      res = err && err.data && err.data.endpoint ? err.data : null;
+      if (err?.data?.code === "missing") L.items = [];
+      if (!quiet || !L.items.length) {
+        L.error = listErrorText(err);
+        if (L.items.length) window.cxToast?.(L.error);
+      }
+      L.fetchedAt = Math.floor(Date.now() / 1000);
+      L.loaded = true;
+    } finally {
+      L.loading = false;
+      L.quiet = false;
+    }
+    if (res && res.endpoint) applyEndpointItems(id, res);
+    if (!live()) return;
+    const fresh = $("#page-playlists");
+    if (fresh) drawList(fresh, keep);
+    refreshHero();
+    if (!refresh && listIsStale(L)) void loadList(true, true);
+  }
+
+  async function autoRefreshLists() {
+    state.autoTimer = 0;
+    if (state.autoRefreshing || !state.loaded || state.error) return;
+    const tried = state.autoTried || (state.autoTried = new Set());
+    const now = Date.now() / 1000;
+    const due = state.endpoints.filter((ep) => ep.playlist_id && !ep.missing && !tried.has(String(ep.id || "")) && (!Array.isArray(ep.preview) || !ep.last_synced || now - Number(ep.last_synced) > CARD_STALE_S));
+    if (!due.length) return;
+    state.autoRefreshing = true;
+    let changed = false;
+    try {
+      for (const ep of due) {
+        if (routeListId() || document.hidden || sharedSyncBusy() || !$("#pl-playlist-endpoints")) break;
+        const id = String(ep.id || "");
+        tried.add(id);
+        if (state.runningEndpoints.has(id)) continue;
+        let res = null;
+        try { res = await API.epItems(id, true); } catch (err) { res = err && err.data && err.data.endpoint ? err.data : null; }
+        if (res && applyEndpointItems(id, res)) changed = true;
+      }
+    } finally {
+      state.autoRefreshing = false;
+    }
+    const root = $("#page-playlists");
+    if (changed && root) refreshSection(root, "mappings");
+  }
+
+  function scheduleAutoRefresh() {
+    if (state.autoTimer || state.autoRefreshing) return;
+    state.autoTimer = setTimeout(() => void autoRefreshLists(), 1500);
+  }
+
+  function onListInput(input) {
+    const L = state.list;
+    if (!L) return;
+    L.query = input.value.trim();
+    drawList($("#page-playlists"));
+  }
+
+  function setListView(mode) {
+    const L = state.list;
+    if (!L || L.mode === mode) return;
+    L.mode = mode;
+    try { localStorage.setItem(LIB_VIEW_KEY, mode); } catch {}
+    const root = $("#page-playlists");
+    $$("[data-action='list-view']", root).forEach((btn) => {
+      const on = btn.dataset.mode === mode;
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-pressed", String(on));
+    });
+    if (L.loaded) drawList(root);
+  }
+
+  function openItem(item) {
+    if (!item) return;
+    const type = String(item.type || "");
+    const episode = /^(episode|season)$/.test(type);
+    const view = type === "episode" && item.season != null && item.episode != null ? { season: Number(item.season), episode: Number(item.episode) } : type === "season" && item.season != null ? { season: Number(item.season) } : null;
+    const card = episode
+      ? { type: "show", title: item.series_title || item.title || "", year: item.year || "", ids: { ...(item.show_ids || {}) } }
+      : { type: type === "movie" ? "movie" : "show", title: item.title || "", year: item.year || "", ids: { ...(item.ids || {}) } };
+    const modal = window.CW?.ProfileMediaModal;
+    if (modal?.canOpen?.(card)) {
+      void modal.open(card, { view });
+      return;
+    }
+    void (window.CW?.WatchlistPreview?.openPreviewDrawer || window.openPreviewDrawer)?.(card);
+  }
+
+  function syncCard(m, index) {
+    const src = endpointById(m.source_endpoint) || m.source || {};
+    const found = (m.target_endpoints || []).map((id) => endpointById(id)).filter(Boolean);
+    const targets = found.length ? found : (Array.isArray(m.targets) && m.targets.length ? m.targets : (m.target ? [m.target] : []));
+    const target = targets[0] || {};
+    const res = m.last_result || null;
+    const busy = sharedSyncBusy();
+    const running = mappingIsRunning(m);
+    const mode = syncModeLabel(m);
+    const arrow = directionFor(m) === T("playlists.enums.bidirectional") ? "sync_alt" : "arrow_forward";
+    const rule = m.ruleset || rulesetById(m.ruleset_id || "");
+    const result = running ? statusPill("run", T("playlists.running"), "sync") : !m.enabled ? statusPill("off", T("playlists.paused"), "pause_circle") : statusForResult(res);
+    const when = running ? T("playlists.runningNow") : res && res.finished_at ? agoText(res.finished_at) : T("playlists.status.noRuns");
+    const fan = (ep) => `<span class="pl-card-fan pl-sync-fan is-static" title="${esc(ep.provider_label || providerLabel(ep.provider))}">${itemFan(ep)}<span class="pl-sync-badge">${providerTile(ep.provider)}</span></span>`;
+    return `
+      <article class="pl-card pl-sync-card${m.enabled ? "" : " is-off"}${running ? " is-busy" : ""}" style="--c:${index}">
+        <div class="pl-sync-art" aria-hidden="true">
+          ${fan(src)}
+          <span class="pl-sync-dir"><span class="material-symbols-rounded">${arrow}</span></span>
+          ${fan(target)}
+        </div>
+        <div class="pl-card-body">
+          <span class="pl-card-name">${esc(listName(src))}<span class="material-symbols-rounded pl-sync-name-arrow" aria-hidden="true">${arrow}</span>${esc(targets.map(listName).join(", ") || "-")}</span>
+          <div class="pl-card-sub pl-muted" title="${esc(mode[1])}">${esc(mode[0])}</div>
+          <div class="pl-card-pills">${result}${rule ? statusPill("", rule.name, "rule") : ""}</div>
+          <div class="pl-card-foot pl-muted">
+            <span>${esc(when)}</span>
             <div class="pl-actions">
               <button class="pl-btn small" data-action="mapping-sync" data-id="${esc(m.id)}" ${busy ? "disabled" : ""} title="${esc(busy ? T("playlists.alreadyRunning") : T("playlists.reviewSyncHint"))}"><span class="material-symbols-rounded" aria-hidden="true">fact_check</span>${TH("playlists.reviewSync")}</button>
               ${actionButton("mapping-toggle", m.id, m.enabled ? T("playlists.pauseSync") : T("playlists.resumeSync"), m.enabled ? "pause" : "play_arrow", "toggle", m.enabled ? "on" : "")}
               ${actionButton("mapping-edit", m.id, T("playlists.editSync"), "edit", "edit")}
               ${actionButton("mapping-delete", m.id, T("playlists.deleteSync"), "delete", "delete")}
             </div>
-          </td>
-        </tr>
-      `;
-    }).join("");
+          </div>
+        </div>
+      </article>
+    `;
+  }
+
+  function renderSyncs() {
+    if (state.loading && !state.loaded) return renderSkeleton(T("playlists.loadingSyncs"));
+    if (!state.mappings.length) {
+      return emptyState(TH("playlists.noSyncs"), TH("playlists.noSyncsHint"), "sync_alt");
+    }
+    const deal = !state.syncsDealt;
+    state.syncsDealt = true;
     return `
-      ${mobileList(state.mappings.map((m) => mappingMobileRow(m, false)))}
-      <div class="pl-table-wrap cw-page-table">
-        <table class="pl-syncs-table">
-          <thead><tr><th>${TH("playlists.col.from")}</th><th aria-hidden="true"></th><th>${TH("playlists.col.to")}</th><th>${TH("playlists.col.how")}</th><th>${TH("playlists.col.lastResult")}</th><th aria-label="${TH("playlists.col.actions")}">${TH("playlists.col.actions")}</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>
+      ${mobileList(state.mappings.map((m) => mappingMobileRow(m)))}
+      <div class="pl-card-grid pl-sync-grid${deal ? " is-dealing" : ""}">${state.mappings.map(syncCard).join("")}</div>
     `;
   }
 
@@ -807,15 +1289,12 @@
         <span role="status">${esc(`${T("playlists.synced")}: ${agoText(last)}`)}</span>
         <button class="cw-btn cw-editor-refresh" id="pl-hero-refresh" type="button" data-action="hero-refresh" title="${TH("playlists.refreshPlaylists")}" aria-label="${TH("playlists.refreshPlaylists")}"><span class="material-symbols-rounded" aria-hidden="true">refresh</span><span>${TH("common.actions.refresh")}</span></button>
       </div>
-      <div class="cw-hub-summary-tools">
-        <button class="cw-btn pl-hero-toggle" id="pl-advanced-toggle" type="button" data-action="toggle-advanced" title="${state.advanced ? TH("playlists.backToSimple") : TH("playlists.showAdvanced")}"><span class="material-symbols-rounded" aria-hidden="true">${state.advanced ? "view_agenda" : "tune"}</span><span>${state.advanced ? TH("playlists.simple") : TH("playlists.advanced")}</span></button>
-      </div>
     `;
   }
 
   function refreshHero(root) {
     const el = $("#pl-hero-summary", root || $("#page-playlists"));
-    if (el) el.innerHTML = heroSummary();
+    if (el) el.innerHTML = state.list && routeListId() === state.list.id ? listSummary(endpointById(state.list.id)) : heroSummary();
   }
 
   async function heroRefresh(btn) {
@@ -825,11 +1304,17 @@
   }
 
   function render(root) {
-    const simple = !state.advanced;
-    const mappingDisabled = !state.loaded || state.endpoints.length < 2;
-    const mappingTitle = !state.loaded ? T("playlists.stillLoading") : mappingDisabled ? T("playlists.needTwoEndpoints") : T("playlists.createMapping");
+    const listId = routeListId();
+    if (listId) {
+      renderListPage(root, listId);
+      return;
+    }
+    if (state.list) {
+      state.list.observer?.disconnect();
+      state.list = null;
+    }
     root.innerHTML = `
-      <div class="pl-page${simple ? " pl-simple" : ""}">
+      <div class="pl-page">
         <div class="pl-header cw-page-hero cw-page-hero-playlists" data-hero-icon="queue_music">
           <div class="cw-page-hero-copy">
             <div class="cw-page-hero-kicker">${TH("playlists.kicker")}</div>
@@ -842,48 +1327,33 @@
         </div>
         ${renderBanners()}
         <main class="pl-grid">
-          <section class="pl-section cw-page-panel" id="pl-playlist-endpoints">
-            <div class="pl-section-head">
-              <div><div class="pl-section-title">${simple ? T("playlists.lists") : T("playlists.endpoints")}</div><div class="pl-section-sub">${simple ? T("playlists.listsHint") : T("playlists.endpointsHint")}</div></div>
-              <button class="pl-btn small${simple ? "" : " accent"}" data-action="endpoint-new"><span class="material-symbols-rounded" aria-hidden="true">add</span>${simple ? T("playlists.addList") : T("playlists.addEndpoint")}</button>
-            </div>
-            <div class="pl-section-body">${renderEndpoints()}</div>
-          </section>
           <section class="pl-section cw-page-panel" id="pl-mappings-overview">
             <div class="pl-section-head">
-              <div><div class="pl-section-title">${simple ? T("playlists.listSyncs") : T("playlists.mappings")}</div><div class="pl-section-sub">${simple ? T("playlists.listSyncsHint") : T("playlists.mappingsHint")}</div></div>
+              <div><div class="pl-section-title">${T("playlists.listSyncs")}</div><div class="pl-section-sub">${T("playlists.listSyncsHint")}</div></div>
               <div class="pl-section-actions">
                 <button class="pl-btn small" type="button" id="pl-exclusions-btn" data-action="exclusions-open">${exclusionsButtonLabel()}</button>
-                ${simple ? `<button class="pl-btn small" data-action="activity-all">${TH("playlists.history")}</button>` : ""}
-                ${simple
-                  ? `<button class="pl-btn small accent" data-action="sync-wizard" ${state.loaded ? "" : "disabled"}><span class="material-symbols-rounded" aria-hidden="true">add</span>${TH("playlists.newSync")}</button>`
-                  : `<button class="pl-btn small accent" data-action="mapping-new" ${mappingDisabled ? "disabled" : ""} title="${esc(mappingTitle)}"><span class="material-symbols-rounded" aria-hidden="true">add</span>${TH("playlists.newMapping")}</button>`}
+                <button class="pl-btn small" data-action="activity-all">${TH("playlists.history")}</button>
+                <button class="pl-btn small accent" data-action="sync-wizard" ${state.loaded ? "" : "disabled"}><span class="material-symbols-rounded" aria-hidden="true">add</span>${TH("playlists.newSync")}</button>
               </div>
             </div>
-            <div class="pl-section-body">${renderMappings()}</div>
+            <div class="pl-section-body">${renderSyncs()}</div>
           </section>
-          <section class="pl-section cw-page-panel" id="pl-published-lists">
+          <section class="pl-section cw-page-panel" id="pl-playlist-endpoints">
             <div class="pl-section-head">
-              <div><div class="pl-section-title">${TH("playlists.published.title")}</div><div class="pl-section-sub">${TH("playlists.published.hint")}</div></div>
-              <button class="pl-btn small" data-action="sync-wizard-publish" ${state.loaded ? "" : "disabled"}><span class="material-symbols-rounded" aria-hidden="true">add</span>${TH("playlists.published.publish")}</button>
-            </div>
-            <div class="pl-section-body">${renderPublished()}</div>
-          </section>
-          <section class="pl-section cw-page-panel" id="pl-activity-overview">
-            <div class="pl-section-head">
-              <div><div class="pl-section-title">${TH("playlists.activity.title")}</div></div>
+              <div><div class="pl-section-title">${T("playlists.lists")}</div><div class="pl-section-sub">${T("playlists.listsHint")}</div></div>
               <div class="pl-section-actions">
-                <button class="pl-btn small" data-action="activity-all">${TH("playlists.activity.viewAll")}</button>
-                <button class="pl-btn small danger" data-action="activity-clear" title="${TH("playlists.activity.clearLabel")}"><span class="material-symbols-rounded" aria-hidden="true">delete_sweep</span>${TH("playlists.clear")}</button>
+                <button class="pl-btn small" data-action="sync-wizard-publish" ${state.loaded ? "" : "disabled"}><span class="material-symbols-rounded" aria-hidden="true">public</span>${TH("playlists.published.publish")}</button>
+                <button class="pl-btn small" data-action="endpoint-new"><span class="material-symbols-rounded" aria-hidden="true">add</span>${T("playlists.addList")}</button>
               </div>
             </div>
-            <div class="pl-section-body">${renderActivity()}</div>
+            <div class="pl-section-body">${renderLists()}</div>
           </section>
         </main>
       </div>
     `;
     labelMobileTables(root);
     wirePage(root);
+    if (state.loaded && !state.loading) scheduleAutoRefresh();
   }
 
   function labelMobileTables(root) {
@@ -895,97 +1365,8 @@
     });
   }
 
-  function renderEndpoints() {
-    if (!state.advanced) return renderListsSimple();
-    if (state.loading && !state.loaded) return renderSkeleton(T("playlists.loadingEndpoints"));
-    if (!state.endpoints.length) {
-      return emptyState(TH("playlists.noEndpoints"), TH("playlists.noEndpointsHint"), "playlist_add");
-    }
-    const rows = state.endpoints.map((ep) => {
-      const playlistType = endpointIsDiscovery(ep) ? "discovery" : (ep.playlist_type || ep.endpoint_type || ep.kind || ep.media_type || "playlist");
-      const usedBy = state.mappings.filter((m) => mappingUsesEndpoint(m, ep.id)).length;
-      const refreshing = state.runningEndpoints.has(String(ep.id || ""));
-      return `
-        <tr>
-          <td>${endpointIdentity(ep)}</td>
-          <td><div class="pl-provider">${icon(ep.provider)}<div><div class="pl-main-text">${esc(ep.provider_label || providerLabel(ep.provider))}</div><div class="pl-muted">${esc(ep.provider || "")}</div></div></div></td>
-          <td>${esc(instanceName(ep.provider, ep.instance) || T("connections.defaultInstance"))}</td>
-          <td><div class="pl-main-text">${esc(ep.playlist_name || ep.playlist_id || "-")}</div></td>
-          <td><span class="pl-pill ${endpointIsDiscovery(ep) ? "run" : "type"}">${esc(titleize(playlistType))}</span></td>
-          <td>${endpointStatus(ep)}</td>
-          <td><div class="pl-muted">${refreshing ? T("playlists.refreshing") : ep.last_synced ? TH("playlists.refreshedAt", {time: timeText(ep.last_synced)}) : T("playlists.notRefreshed")}${ep.item_count != null && !ep.missing ? `<br>${esc(T("playlists.count.item", {count: ep.item_count}))}` : ""}</div></td>
-          <td>
-            <div class="pl-actions">
-              ${actionButton("endpoint-sync", ep.id, refreshing ? T("playlists.refreshRunning") : T("playlists.refreshEndpoint"), "refresh", "refresh", refreshing ? "running" : "", refreshing)}
-              ${actionButton("endpoint-edit", ep.id, T("playlists.editEndpoint"), "edit", "edit")}
-              ${actionButton("endpoint-delete", ep.id, usedBy ? T("playlists.deleteEndpointUsed", {count: usedBy}) : T("playlists.deleteEndpoint"), "delete", "delete")}
-            </div>
-          </td>
-        </tr>
-      `;
-    }).join("");
-    return `
-      ${mobileList(state.endpoints.map((ep) => endpointMobileRow(ep, true)))}
-      <div class="pl-table-wrap cw-page-table">
-        <table class="pl-endpoints-table">
-          <thead><tr><th>${TH("playlists.col.endpoint")}</th><th>${TH("playlists.col.provider")}</th><th>${TH("playlists.col.instance")}</th><th>${TH("playlists.col.selectedPlaylist")}</th><th>${TH("playlists.col.type")}</th><th>${TH("playlists.col.status")}</th><th>${TH("playlists.col.lastRefresh")}</th><th aria-label="${TH("playlists.col.actions")}">${TH("playlists.col.actions")}</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>
-    `;
-  }
-
   function publishedRow(key) {
     return ((state.published && state.published.lists) || []).find((row) => `${row.instance}|${row.list_id}` === key) || null;
-  }
-
-  function renderPublished() {
-    if (state.loading && !state.loaded) return renderSkeleton(T("playlists.loadingPublished"));
-    const lists = (state.published && state.published.lists) || [];
-    if (!lists.length) {
-      return emptyState(TH("playlists.published.none"), TH("playlists.published.noneHint"), "publish");
-    }
-    const rows = lists.map((row) => {
-      const key = `${row.instance}|${row.list_id}`;
-      const feed = row.feed;
-      const tool = { "kometa-movies.json": T("playlists.published.kometaMovies"), "kometa-shows.json": T("playlists.published.kometaShows"), "radarr.json": "Radarr", "sonarr.json": "Sonarr", "mdblist.json": "MDBList JSON" }[feed && feed.last_fetch_format] || "";
-      const read = feed && feed.last_fetch_at ? `${timeText(feed.last_fetch_at)}<br>${esc(tool ? `by ${tool}` : "")}` : feed ? T("playlists.published.notRead") : "-";
-      const used = Number(row.endpoint_count || 0);
-      const deleteLabel = !row.can_delete ? T("playlists.published.cannotDelete") : used ? T("playlists.deleteListUsed", {count: used}) : T("playlists.deleteList");
-      return `
-        <tr>
-          <td><div class="pl-provider">${icon("CROSSWATCH")}<div><div class="pl-main-text">${esc(row.name || row.list_id)}</div><div class="pl-muted">${[row.item_count != null ? T("playlists.count.item", {count: row.item_count}) : "", instanceName("CROSSWATCH", row.instance)].filter(Boolean).map(esc).join(" · ")}</div></div></div></td>
-          <td>${feed ? `<span class="pl-pill ok">${TH("playlists.published.isPublished")}</span>` : `<span class="pl-pill off">${TH("playlists.published.notPublished")}</span>`}</td>
-          <td><div class="pl-muted">${read}</div></td>
-          <td>
-            <div class="pl-actions">
-              ${feed
-                ? `<button class="pl-btn small" data-action="publish-show" data-id="${esc(key)}"><span class="material-symbols-rounded" aria-hidden="true">link</span>${TH("playlists.published.addresses")}</button>${actionButton("publish-key", key, T("playlists.ui.newKey"), "key", "refresh")}${actionButton("publish-off", key, T("playlists.ui.stopPublishing"), "link_off", "delete")}`
-                : `<button class="pl-btn small" data-action="publish-on" data-id="${esc(key)}"><span class="material-symbols-rounded" aria-hidden="true">publish</span>${TH("playlists.published.publishBtn")}</button>`}
-              ${actionButton("publish-delete", key, deleteLabel, "delete", "delete", "", !row.can_delete || used > 0)}
-            </div>
-          </td>
-        </tr>
-      `;
-    }).join("");
-    const mobile = lists.map((row) => {
-      const feed = row.feed;
-      const meta = [row.item_count != null ? T("playlists.count.item", {count: row.item_count}) : "", instanceName("CROSSWATCH", row.instance)].filter(Boolean).join(" · ");
-      const run = feed
-        ? mobileRun("ok", `${T("playlists.published.isPublished")} · ${feed.last_fetch_at ? agoText(feed.last_fetch_at) : T("playlists.published.notRead")}`)
-        : mobileRun("off", T("playlists.published.notPublished"));
-      const name = row.name || row.list_id;
-      return mobileRow({ kind: "published", id: `${row.instance}|${row.list_id}`, providers: ["CROSSWATCH"], title: esc(name), titleText: name, meta, run });
-    });
-    return `
-      ${mobileList(mobile)}
-      <div class="pl-table-wrap cw-page-table">
-        <table class="pl-published-table">
-          <thead><tr><th>${TH("playlists.published.cwList")}</th><th>${TH("playlists.col.status")}</th><th>${TH("playlists.col.lastRead")}</th><th aria-label="${TH("playlists.col.actions")}">${TH("playlists.col.actions")}</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>
-    `;
   }
 
   function exclusionIds(row) {
@@ -1083,7 +1464,7 @@
   async function reloadPublished() {
     try { state.published = await API.published(); } catch { state.published = { lists: [], formats: [] }; }
     const root = $("#page-playlists");
-    if (root) refreshSection(root, "published");
+    if (root) refreshSection(root, "endpoints");
     refreshHero(root);
   }
 
@@ -1109,6 +1490,10 @@
       cancelText: T("playlists.close"),
       trigger,
       body: `
+        <div class="pl-history-tools">
+          <button class="pl-btn small" type="button" data-action="publish-key" data-id="${esc(`${row.instance}|${row.list_id}`)}"><span class="material-symbols-rounded" aria-hidden="true">key</span>${TH("playlists.ui.newKey")}</button>
+          <button class="pl-btn small danger" type="button" data-action="publish-off" data-id="${esc(`${row.instance}|${row.list_id}`)}"><span class="material-symbols-rounded" aria-hidden="true">link_off</span>${TH("playlists.ui.stopPublishing")}</button>
+        </div>
         ${block(T("playlists.published.kometaMovieLib"), T("playlists.published.kometaMovieHint"), kometa(urls["kometa-movies.json"] || ""), true)}
         ${block(T("playlists.published.kometaShowLib"), T("playlists.published.kometaShowHint"), kometa(urls["kometa-shows.json"] || ""), true)}
         ${block(T("playlists.published.radarr"), T("playlists.published.radarrHint"), urls["radarr.json"] || "", false)}
@@ -1145,90 +1530,13 @@
       if (action === "publish-key") await API.publishKey(row.feed.id);
       if (action === "publish-off") await API.unpublish(row.feed.id);
       if (action === "publish-delete") await API.resourceDelete("CROSSWATCH", row.instance, row.list_id);
+      if (action === "publish-off") await closeModal(true);
       await reloadPublished();
       if (action === "publish-on" || action === "publish-key") openPublishedModal(publishedRow(key), null);
     } catch (err) {
       window.cxToast?.(err && err.message ? err.message : T("playlists.published.updateFailed"));
       btn.disabled = false;
     }
-  }
-
-  function renderMappings() {
-    if (!state.advanced) return renderSyncsSimple();
-    if (state.loading && !state.loaded) return renderSkeleton(T("playlists.loadingMappings"));
-    if (!state.mappings.length) {
-      const need = state.endpoints.length < 2;
-      return emptyState(TH("playlists.noMappings"), TH(need ? "playlists.ui.needTwo" : "playlists.ui.createMapping"), "sync_alt");
-    }
-    const rows = state.mappings.map((m) => {
-      const src = endpointById(m.source_endpoint) || m.source || {};
-      const rule = m.ruleset || rulesetById(m.ruleset_id || "");
-      const res = m.last_result || null;
-      const busy = sharedSyncBusy();
-      const running = mappingIsRunning(m);
-      const syncTitle = running ? T("playlists.syncRunning") : (busy ? T("playlists.alreadyRunning") : T("playlists.reviewSync"));
-      return `
-        <tr class="${running ? "is-running" : ""}">
-          <td>${endpointIdentity({ name: m.name || m.id, id: m.id, provider: (src && src.provider) || "" }, m.id)}</td>
-          <td>${endpointRef(src, m.source_endpoint)}</td>
-          <td><span class="pl-pill dir">${esc(directionFor(m))}<span class="cw-route-arrow${directionFor(m) === T("playlists.enums.bidirectional") ? " is-two" : ""}" aria-hidden="true"></span></span></td>
-          <td>${mappingTargetRefs(m)}</td>
-          <td><span class="pl-pill">${esc(rule ? rule.name : T("playlists.enums.direct"))}</span></td>
-          <td>${syncPairIndicator(m.assigned_pair)}</td>
-          <td>${m.enabled ? statusPill("ok", T("playlists.enabled")) : statusPill("off", T("playlists.disabled"), "radio_button_unchecked")}</td>
-          <td><div class="pl-result-cell">${running ? statusPill("run", T("playlists.running"), "sync") : statusForResult(res)}<div class="pl-muted">${running ? T("playlists.runningNow") : compactTime(res && res.finished_at)}</div></div></td>
-          <td>
-            <div class="pl-actions">
-              ${actionButton("mapping-sync", m.id, syncTitle, "sync", "sync", running ? "running" : "", busy)}
-              ${actionButton("mapping-edit", m.id, T("playlists.editMapping"), "edit", "edit")}
-              ${actionButton("mapping-toggle", m.id, m.enabled ? T("playlists.disableMapping") : T("playlists.enableMapping"), m.enabled ? "pause" : "play_arrow", "toggle", m.enabled ? "on" : "")}
-              ${actionButton("mapping-delete", m.id, T("playlists.deleteMapping"), "delete", "delete")}
-            </div>
-          </td>
-        </tr>
-      `;
-    }).join("");
-    return `
-      ${mobileList(state.mappings.map((m) => mappingMobileRow(m, true)))}
-      <div class="pl-table-wrap cw-page-table">
-        <table class="pl-mappings-table">
-          <thead><tr><th>${TH("playlists.col.mapping")}</th><th>${TH("playlists.col.source")}</th><th>${TH("playlists.col.direction")}</th><th>${TH("playlists.col.destination")}</th><th>${TH("playlists.col.ruleset")}</th><th>${TH("playlists.col.syncPair")}</th><th>${TH("playlists.col.status")}</th><th>${TH("playlists.col.result")}</th><th aria-label="${TH("playlists.col.actions")}">${TH("playlists.col.actions")}</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
-      </div>
-    `;
-  }
-
-  function renderActivity() {
-    if (state.loading && !state.loaded) return renderSkeleton(T("playlists.loadingActivity"));
-    const entries = state.activity || [];
-    const stats = activityStats(entries);
-    const latest = entries.filter((row) => String(row.type || "").toLowerCase() === "run").slice(0, 8);
-    const mobile = latest.map((row) => mobileRow({ title: esc(row.label || "-"), meta: agoText(row.ts), run: activityRun(row), extra: activityChangeSummary(row) }));
-    const table = latest.length ? `
-      ${mobileList(mobile)}
-      <div class="pl-table-wrap cw-page-table">
-        <table class="pl-activity-table">
-          <thead><tr><th>${TH("playlists.col.time")}</th><th>${TH("playlists.col.mapping")}</th><th>${TH("playlists.col.result")}</th><th>${TH("playlists.col.changes")}</th><th>${TH("playlists.col.status")}</th></tr></thead>
-          <tbody>${latest.map((row) => {
-            return `<tr><td>${esc(compactTime(row.ts))}</td><td><div class="pl-main-text">${esc(row.label || "-")}</div></td><td>${activityResultSummary(row)}</td><td>${activityChangeSummary(row)}</td><td>${activityStatus(row)}</td></tr>`;
-          }).join("")}</tbody>
-        </table>
-      </div>
-    ` : `${emptyState(TH("playlists.activity.noRuns"), TH("playlists.activity.noRunsHint"), "history")}`;
-    return `
-      <div class="pl-activity">
-        <div class="pl-stats">
-          ${statCard(stats.total, T("playlists.stats.total"), "trending_up", "total")}
-          ${statCard(stats.success, T("playlists.stats.successful"), "check_circle", "success")}
-          ${statCard(stats.warning, T("playlists.stats.warnings"), "warning", "warning")}
-          ${statCard(stats.failed, T("playlists.status.failed"), "cancel", "failed")}
-          ${statCard(stats.running, T("playlists.stats.queued"), "speed", "running")}
-          ${statCard(stats.skipped, T("playlists.changes.skipped"), "sync_disabled", "skipped")}
-        </div>
-        ${table}
-      </div>
-    `;
   }
 
   function activityStats(rows) {
@@ -1267,6 +1575,9 @@
   function wirePage(root) {
     if (!root.__plActionWired) {
       root.addEventListener("click", onPageClick);
+      root.addEventListener("input", (e) => {
+        if (e.target.matches?.("[data-lib-search]")) onListInput(e.target);
+      });
       root.addEventListener("keydown", (e) => {
         if (e.key !== "Enter" || e.target.id !== "pl-exclude-input") return;
         e.preventDefault();
@@ -1282,6 +1593,11 @@
       onMobileToggle(e.target);
       return;
     }
+    const libItem = e.target.closest("[data-item-index]");
+    if (libItem && state.list) {
+      openItem(state.list.items[Number(libItem.dataset.itemIndex)]);
+      return;
+    }
     const mobileOpen = e.target.closest("[data-m-open]");
     if (mobileOpen) {
       openMobileSheet(mobileOpen);
@@ -1295,26 +1611,28 @@
     if (action === "endpoint-edit") openEndpointModal({ endpoint: endpointById(id), trigger: btn });
     if (action === "endpoint-delete") openEndpointDelete(endpointById(id), btn);
     if (action === "endpoint-sync") syncEndpoint(endpointById(id), btn);
-    if (action === "mapping-new") openMappingModal({ trigger: btn });
+    if (action === "endpoint-items") openListPage(id);
+    if (action === "list-back") closeListPage();
+    if (action === "list-refresh") {
+      if (state.list && state.list.loading && state.list.quiet) {
+        state.list.quiet = false;
+        refreshHero();
+      } else void loadList(true);
+    }
+    if (action === "list-view") setListView(btn.dataset.mode === "list" ? "list" : "grid");
     if (action === "sync-wizard") openSyncWizard({ trigger: btn });
     if (action === "sync-wizard-publish") openSyncWizard({ trigger: btn, publish: true });
     if (action === "mapping-edit") {
       const mapping = state.mappings.find((m) => m.id === id);
-      if (state.advanced || (mapping && mapping.ruleset_id)) openMappingModal({ mapping, trigger: btn });
+      if (mapping && mapping.ruleset_id) openMappingModal({ mapping, trigger: btn });
       else openSyncEdit(mapping, btn);
     }
     if (action === "mapping-toggle") toggleMapping(state.mappings.find((m) => m.id === id), btn);
     if (action === "mapping-delete") openMappingDelete(state.mappings.find((m) => m.id === id), btn);
     if (action === "mapping-sync") syncMapping(state.mappings.find((m) => m.id === id), btn);
     if (action === "activity-all") openActivityModal(btn);
-    if (action === "activity-clear") openActivityClear(btn);
     if (action === "open-connections") openConnections();
     if (action === "hero-refresh") heroRefresh(btn);
-    if (action === "toggle-advanced") {
-      state.advanced = !state.advanced;
-      try { localStorage.setItem("cw.playlists.advanced", state.advanced ? "1" : "0"); } catch {}
-      render($("#page-playlists"));
-    }
     if (action.startsWith("publish-")) publishedAction(action, id, btn);
     if (action === "exclusions-open") openExclusionsModal(btn);
     if (action === "exclude-add") addExclusions(btn);
@@ -1724,7 +2042,7 @@
     if (resource.discovery) return "travel_explore";
     if (resource.smart) return "auto_awesome";
     if (String(resource.kind || "").toLowerCase() === "watchlist") return "bookmark";
-    return "queue_music";
+    return "playlist_play";
   }
 
   function renderEndpointResourceList(root) {
@@ -2058,18 +2376,15 @@
     const provider = seed.provider || (providers[0] && providers[0].value) || "";
     const instances = instancesFor(provider);
     const instance = seed.instance || instances[0] || "default";
-    const simple = !state.advanced;
-    const title = simple ? (isEdit ? T("playlists.changeList") : T("playlists.ep.addList")) : isEdit ? T("playlists.ep.editTitle") : T("playlists.ep.createTitle");
-    const description = simple
-      ? (isEdit ? T("playlists.ep.pickOne") : T("playlists.ep.pickMany"))
-      : isEdit ? T("playlists.ep.updateHint") : T("playlists.ep.connectHint");
+    const title = isEdit ? T("playlists.changeList") : T("playlists.ep.addList");
+    const description = isEdit ? T("playlists.ep.pickOne") : T("playlists.ep.pickMany");
     const endpointName = isEdit ? (seed.name || seed.id || "") : nextEndpointName();
     const body = `
       <div class="pl-endpoint-wizard">
         <section class="pl-endpoint-step">
-          <div class="pl-step-head"><span class="pl-step-index">1</span><div>${simple ? "<b>" + TH("playlists.col.provider") + "</b><span>" + TH("playlists.ep.whereLives") + "</span>" : "<b>" + TH("playlists.ep.details") + "</b><span>" + TH("playlists.ep.nameHint") + "</span>"}</div></div>
+          <div class="pl-step-head"><span class="pl-step-index">1</span><div><b>${TH("playlists.col.provider")}</b><span>${TH("playlists.ep.whereLives")}</span></div></div>
           <div class="pl-form">
-            <div class="pl-field full" ${simple ? "hidden" : ""}>
+            <div class="pl-field full" hidden>
               <label for="pl-ep-name">${TH("playlists.ep.name")} <span aria-hidden="true">*</span></label>
               <input id="pl-ep-name" maxlength="${NAME_MAX}" value="${esc(endpointName)}" placeholder="${TH("playlists.ep.namePlaceholder")}" aria-describedby="pl-ep-name-error">
               <div class="pl-field-error" id="pl-ep-name-error"></div>
@@ -2081,7 +2396,7 @@
           </div>
         </section>
         <section class="pl-endpoint-step" id="pl-ep-instance-step">
-          <div class="pl-step-head"><span class="pl-step-index">2</span><div>${simple ? "<b>" + TH("playlists.col.instance") + "</b><span>" + TH("playlists.ep.owner") + "</span>" : "<b>" + TH("playlists.ep.providerInstance") + "</b><span>" + TH("playlists.ep.instanceHint") + "</span>"}</div></div>
+          <div class="pl-step-head"><span class="pl-step-index">2</span><div><b>${TH("playlists.col.instance")}</b><span>${TH("playlists.ep.owner")}</span></div></div>
           <div class="pl-form">
             <div class="pl-field full">
               <label for="pl-ep-instance">${TH("playlists.ep.providerInstance")} <span aria-hidden="true">*</span></label>
@@ -2092,7 +2407,7 @@
         <section class="pl-endpoint-step" id="pl-ep-resource-wrap">
           <div class="pl-step-head with-actions">
             <span class="pl-step-index">3</span>
-            <div>${simple ? `<b>${TH("playlists.col.list")}</b><span>${TH(isEdit ? "playlists.ui.chooseList" : "playlists.ui.chooseLists")}</span>` : `<b>${TH("playlists.ep.selectPlaylists")}</b><span>${TH(isEdit ? "playlists.ui.choosePlaylist" : "playlists.ui.choosePlaylists")}</span>`}</div>
+            <div><b>${TH("playlists.col.list")}</b><span>${TH(isEdit ? "playlists.ui.chooseList" : "playlists.ui.chooseLists")}</span></div>
             <div class="pl-playlist-tools" aria-label="${TH("playlists.ep.actions")}">
               <button type="button" class="pl-icon-tool hidden" id="pl-ep-list-link" title="${TH("playlists.manage.addFromLink")}" aria-label="${TH("playlists.manage.addFromLink")}"><span class="material-symbols-rounded" aria-hidden="true">link</span></button>
               <button type="button" class="pl-icon-tool" id="pl-ep-list-create" title="${TH("playlists.manage.create")}" aria-label="${TH("playlists.manage.create")}"><span class="material-symbols-rounded" aria-hidden="true">add</span></button>
@@ -2177,7 +2492,7 @@
       body,
       trigger,
       width: "760px",
-      primaryText: simple ? (isEdit ? T("playlists.save") : T("playlists.addList")) : isEdit ? T("playlists.ep.save") : T("playlists.ep.create"),
+      primaryText: isEdit ? T("playlists.save") : T("playlists.addList"),
       savingText: T("playlists.ep.saving"),
       onOpen: (ctx) => hydrateEndpointModal(ctx, seed, isEdit, provider, instance),
       onPrimary: async (ctx) => saveEndpointFromModal(ctx, seed, isEdit),
@@ -2220,7 +2535,7 @@
       syncProfileStep(list);
     };
     const syncProfileStep = (list) => {
-      const single = !state.advanced && list.length <= 1;
+      const single = list.length <= 1;
       const step = $("#pl-ep-instance-step", root);
       if (step) step.hidden = single;
       const index = $("#pl-ep-resource-wrap .pl-step-index", root);
@@ -3545,17 +3860,19 @@
   }
 
   function openActivityModal(trigger) {
-    const mobile = state.activity.map((row) => mobileRow({ title: esc(row.label || "-"), meta: [agoText(row.ts), row.type || ""].filter(Boolean).join(" · "), run: activityRun(row), extra: row.details ? `<span class="pl-m-meta">${esc(row.details)}</span>` : "" }));
+    const isRun = (row) => String(row.type || "").toLowerCase() === "run";
+    const mobile = state.activity.map((row) => mobileRow({ title: esc(row.label || "-"), meta: [agoText(row.ts), row.type || ""].filter(Boolean).join(" · "), run: activityRun(row), extra: isRun(row) ? activityChangeSummary(row) : row.details ? `<span class="pl-m-meta">${esc(row.details)}</span>` : "" }));
     const body = state.activity.length ? `
       ${mobileList(mobile)}
       <div class="pl-table-wrap cw-page-table">
-        <table>
-          <thead><tr><th>${TH("playlists.col.time")}</th><th>${TH("playlists.col.type")}</th><th>${TH("playlists.col.mapping")}</th><th>${TH("playlists.col.details")}</th><th>${TH("playlists.col.status")}</th></tr></thead>
-          <tbody>${state.activity.map((row) => `<tr><td>${esc(compactTime(row.ts))}</td><td>${esc(row.type || "-")}</td><td>${esc(row.label || "-")}</td><td>${esc(row.details || "-")}</td><td><span class="pl-pill ${row.status === "error" ? "err" : "ok"}">${esc(titleize(row.status || "completed"))}</span></td></tr>`).join("")}</tbody>
+        <table class="pl-activity-table">
+          <thead><tr><th>${TH("playlists.col.time")}</th><th>${TH("playlists.col.mapping")}</th><th>${TH("playlists.col.result")}</th><th>${TH("playlists.col.changes")}</th><th>${TH("playlists.col.status")}</th></tr></thead>
+          <tbody>${state.activity.map((row) => `<tr><td>${esc(compactTime(row.ts))}</td><td><div class="pl-main-text">${esc(row.label || "-")}</div></td><td>${activityResultSummary(row)}</td><td>${isRun(row) ? activityChangeSummary(row) : `<span class="pl-muted">-</span>`}</td><td>${activityStatus(row)}</td></tr>`).join("")}</tbody>
         </table>
       </div>
     ` : `${emptyState(TH("playlists.activity.none"), TH("playlists.activity.noneHint"), "history")}`;
-    openModal({ icon: "history", title: T("playlists.activity.full"), description: T("playlists.activity.fullHint"), body, trigger, width: "980px" });
+    const ctx = openModal({ icon: "history", title: T("playlists.activity.full"), description: T("playlists.activity.fullHint"), body: `${state.activity.length ? `<div class="pl-history-tools"><button class="pl-btn small danger" type="button" data-history-clear title="${TH("playlists.activity.clearLabel")}"><span class="material-symbols-rounded" aria-hidden="true">delete_sweep</span>${TH("playlists.clear")}</button></div>` : ""}${body}`, trigger, width: "980px" });
+    $("[data-history-clear]", ctx.modal)?.addEventListener("click", () => openActivityClear(trigger));
   }
 
   function openNotice(title, message, trigger) {
@@ -3602,20 +3919,10 @@
     state.loaded = true;
   }
 
-  function updateMappingActions(root) {
-    const disabled = !state.loaded || state.endpoints.length < 2;
-    $$("[data-action='mapping-new']", root).forEach((btn) => {
-      btn.disabled = disabled;
-      btn.title = !state.loaded ? T("playlists.stillLoading") : disabled ? T("playlists.needTwoEndpoints") : T("playlists.createMapping");
-    });
-  }
-
   function refreshSection(root, key) {
     const targets = {
-      endpoints: ["#pl-playlist-endpoints .pl-section-body", renderEndpoints],
-      mappings: ["#pl-mappings-overview .pl-section-body", renderMappings],
-      activity: ["#pl-activity-overview .pl-section-body", renderActivity],
-      published: ["#pl-published-lists .pl-section-body", renderPublished],
+      endpoints: ["#pl-playlist-endpoints .pl-section-body", renderLists],
+      mappings: ["#pl-mappings-overview .pl-section-body", renderSyncs],
       exclusions: [".pl-dialog .pl-exclusions-list", renderExclusions],
     };
     const spec = targets[key];
@@ -3643,8 +3950,7 @@
     }
     const banners = $(".pl-banners", root);
     if (banners) banners.outerHTML = renderBanners();
-    updateMappingActions(root);
-    [...sections, "published", "exclusions"].forEach((key) => refreshSection(root, key));
+    [...new Set([...sections, "endpoints", "exclusions"])].forEach((key) => refreshSection(root, key));
     updateExclusionsButton();
     refreshHero(root);
     scheduleSyncSummaryPoll(syncSummaryRunning() ? 1500 : 6000);
@@ -3696,6 +4002,21 @@
   async function init() {
     await reload();
   }
+
+  document.addEventListener("visibilitychange", () => {
+    const root = $("#page-playlists");
+    if (document.hidden || !root || root.classList.contains("hidden") || !/^#\/?playlists(\?|$)/.test(window.location.hash)) return;
+    if (state.list && routeListId() === state.list.id) {
+      if (listIsStale(state.list)) void loadList(true, true);
+    } else if (state.loaded) scheduleAutoRefresh();
+  });
+
+  window.addEventListener("hashchange", () => {
+    const root = $("#page-playlists");
+    if (!root || root.classList.contains("hidden") || !/^#\/?playlists(\?|$)/.test(window.location.hash)) return;
+    const onList = !!root.querySelector(".pl-list-page");
+    if (onList !== !!routeListId() || (state.list && state.list.id !== routeListId())) render(root);
+  });
 
   window.initPlaylistsPage = init;
   window.Playlists = { mount: init, openMappingForPair };

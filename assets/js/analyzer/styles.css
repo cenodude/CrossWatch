@@ -12,8 +12,6 @@
 .an-page :is(button,a,input:not(:where(.an-search) input),select,summary):focus-visible{outline:2px solid var(--an-accent);outline-offset:3px}
 .an-page h1,.an-page h2,.an-page h3,.an-page h4,.an-page p{margin:0}
 .an-page .an-muted{color:var(--an-muted);font-size:12px}
-.an-page .an-back{display:inline-flex;align-items:center;gap:8px;color:var(--an-muted);text-decoration:none;font-size:13px}
-.an-page .an-back:hover{color:var(--an-text)}
 .an-page .an-header{position:static;top:auto;z-index:auto;display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0;padding:14px 0;border:0;background:transparent;box-shadow:none}
 .an-page .an-eyebrow{color:var(--an-accent);font-size:10px;font-weight:800;letter-spacing:.16em}
 .an-page .an-header h1{font-size:32px;line-height:1.2;letter-spacing:-.035em;font-weight:800;margin:5px 0 0}

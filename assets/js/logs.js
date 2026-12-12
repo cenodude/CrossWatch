@@ -51,7 +51,7 @@ const LogsPage = {
     let storageDirty = false, savingStorage = false, canManageStorage = false;
     const feedbackTimers = new Set();
     const profile = window.CW?.OverviewProfile?.id || '';
-    host.innerHTML = `<div class="logs-page cw-page-logs cw-themed-page"><a href="${esc(back.href)}" class="logs-back">${icon('arrow_back')}${esc(back.label)}</a>
+    host.innerHTML = `<div class="logs-page cw-page-logs cw-themed-page"><a href="${esc(back.href)}" class="logs-back cw-page-back">${icon('arrow_back')}${esc(back.label)}</a>
       <header class="logs-heading"><h1>${TH("logs.title")}</h1></header>
       <div class="logs-navigation"><div class="logs-tabs logs-channels" aria-label="${TH("logs.source")}">${Object.entries(channels).map(([key,[label,symbol]])=>`<button type="button" data-channel="${key}" aria-pressed="${channel===key}" hidden>${icon(symbol)}${label}</button>`).join('')}</div><div class="logs-tabs logs-modes" aria-label="${TH("logs.mode")}"><button type="button" data-mode="saved">${icon('inventory_2')}${TH('logs.savedLogs')}</button><button type="button" data-mode="live">${icon('podcasts')}${TH('logs.live')}</button></div></div>
       <p class="logs-notice" data-notice role="status" hidden></p>

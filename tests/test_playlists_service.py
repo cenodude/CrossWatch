@@ -682,3 +682,86 @@ def test_resolve_errors_never_expose_exception_text(config_base, link_providers,
     monkeypatch.setattr(link_providers["TRAKT"], "resolve_playlist", fail)
     res = svc.resolve_provider_playlist(_cfg(), "TRAKT", "default", "https://trakt.tv/users/x/lists/y")
     assert res == {"ok": False, "error": expected}
+
+
+def test_endpoint_items_served_from_cache_after_refresh(config_base, fake_providers):
+    cfg = _cfg()
+    e1, _ = _seed_endpoints(cfg)
+    fake_providers["TRAKT"].pl["L1"]["items"].append(_movie(3))
+
+    cached = svc.endpoint_items(cfg, e1)
+    assert cached["ok"] and [row["title"] for row in cached["items"]] == ["M1", "M2"]
+
+    fresh = svc.endpoint_items(cfg, e1, refresh=True)
+    assert fresh["ok"] and fresh["count"] == 3
+    assert fresh["items"][2] == {"type": "movie", "title": "M3", "ids": {"tmdb": "3"}, "key": "tmdb:3"}
+
+    preview = next(ep for ep in svc.list_endpoints(cfg) if ep["id"] == e1)["preview"]
+    assert [row["ids"] for row in preview] == [{"tmdb": "1"}, {"tmdb": "2"}, {"tmdb": "3"}]
+
+
+def test_episode_preview_keeps_show_ids_for_posters():
+    row = {"type": "episode", "title": "Pilot", "season": 1, "episode": 1, "ids": {"tmdb": "99"}, "show_ids": {"tmdb": "5", "trakt": "7", "imdb": "tt1"}}
+    assert svc._preview_row(row) == {"type": "episode", "title": "Pilot", "show_ids": {"tmdb": "5", "imdb": "tt1"}}
+
+
+def test_endpoint_items_cache_ignored_after_list_change(config_base, fake_providers):
+    cfg = _cfg()
+    e1, _ = _seed_endpoints(cfg)
+    next(ep for ep in cfg["playlists"]["endpoints"] if ep["id"] == e1)["playlist_id"] = "L2"
+
+    assert "preview" not in next(ep for ep in svc.list_endpoints(cfg) if ep["id"] == e1)
+    out = svc.endpoint_items(cfg, e1)
+    assert out["ok"] and [row["title"] for row in out["items"]] == ["M9"]
+
+
+def test_endpoint_items_failed_read_is_not_served_stale(config_base, fake_providers, monkeypatch):
+    cfg = _cfg()
+    e1, _ = _seed_endpoints(cfg)
+
+    def fail(*args, **kwargs):
+        raise PlaylistAuthError("expired")
+
+    monkeypatch.setattr(fake_providers["TRAKT"], "get_playlist_snapshot", fail)
+    monkeypatch.setattr(svc.time, "time", lambda: 10**10)
+    out = svc.endpoint_items(cfg, e1, refresh=True)
+    assert out == {"ok": False, "code": "unreadable", "error": "This list could not be read right now.", "endpoint": out["endpoint"]}
+
+
+def test_endpoint_items_missing_list_drops_cache(config_base, fake_providers, monkeypatch):
+    cfg = _cfg()
+    e1, _ = _seed_endpoints(cfg)
+
+    def gone(*args, **kwargs):
+        raise PlaylistUnavailableError("gone")
+
+    monkeypatch.setattr(fake_providers["TRAKT"], "get_playlist_snapshot", gone)
+    out = svc.endpoint_items(cfg, e1, refresh=True)
+    assert not out["ok"] and out["code"] == "missing"
+    assert "preview" not in next(ep for ep in svc.list_endpoints(cfg) if ep["id"] == e1)
+
+
+def test_delete_endpoint_drops_items_cache(config_base, fake_providers):
+    cfg = _cfg()
+    e1, _ = _seed_endpoints(cfg)
+    assert svc._items_path(e1).exists()
+
+    assert svc.delete_endpoint(cfg, e1)["ok"]
+    assert not svc._items_path(e1).exists()
+    assert e1 not in svc._endpoint_previews()
+
+
+@pytest.mark.parametrize(
+    ("extra", "expected"),
+    [
+        ({"privacy": "Private"}, "private"),
+        ({"privacy": "friends"}, "friends"),
+        ({"private": False}, "public"),
+        ({"private": True}, "private"),
+        ({"endpoint_type": "public_list"}, "public"),
+        ({}, None),
+    ],
+)
+def test_resource_meta_keeps_list_privacy(extra: dict[str, Any], expected: str | None) -> None:
+    meta = svc._resource_meta_from(PlaylistResource(provider="TRAKT", id="1", name="List", extra=extra))
+    assert meta.get("privacy") == expected

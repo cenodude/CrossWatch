@@ -7,8 +7,7 @@
 .is-page button, .is-page a, .is-page input, .is-page select { outline-offset: 4px; }
 .is-page button:focus-visible, .is-page a:focus-visible, .is-page input:not(:where(.is-search) input):focus-visible, .is-page select:focus-visible { outline: 2px solid var(--is-accent); }
 .is-page .material-symbols-rounded { font-size: 20px; }
-.is-back { display: inline-flex; align-items: center; gap: 8px; color: var(--is-muted); text-decoration: none; margin-bottom: 26px; }
-.is-back:hover { color: var(--fg); }
+.is-back { margin-bottom: 26px; }
 .is-header { position: static; top: auto; z-index: auto; display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 26px; padding: 0; border: 0; background: transparent; box-shadow: none; }
 .is-eyebrow { font-size: 10px; letter-spacing: .2em; color: var(--is-accent); font-weight: 800; }
 .is-header h1 { font-size: clamp(26px, 3vw, 36px); line-height: 1.2; letter-spacing: -.04em; margin: 7px 0 10px; }
