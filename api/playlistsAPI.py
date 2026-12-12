@@ -276,6 +276,15 @@ def api_playlist_endpoint_sync(endpoint_id: str = FPath(...), request: Request =
     return JSONResponse(res, status_code=(200 if res.get("ok") else 400))
 
 
+@router.get("/endpoints/{endpoint_id}/items")
+def api_playlist_endpoint_items(endpoint_id: str = FPath(...), refresh: bool = Query(False), request: Request = cast(Request, None)) -> JSONResponse:
+    cfg = load_config() or {}
+    if not _endpoint_allowed(cfg, request, runner.get_endpoint(cfg, endpoint_id)):
+        return _scope_denied()
+    res = svc.endpoint_items(cfg, endpoint_id, refresh=refresh)
+    return JSONResponse(res, status_code=(200 if res.get("ok") else 400), headers={"Cache-Control": "no-store"})
+
+
 @router.get("/activity")
 def api_playlist_activity(request: Request = cast(Request, None)) -> JSONResponse:
     cfg = load_config() or {}

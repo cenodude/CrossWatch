@@ -272,7 +272,7 @@ const MaintenancePage = {
 
     root.innerHTML = `
       <div class="cw-maint cw-page-maint-tools">
-        <a id="cxm-back" class="maint-back" href="#main">${icon("arrow_back")}${TH("navigation.tabs.main")}</a>
+        <a id="cxm-back" class="maint-back cw-page-back" href="#main">${icon("arrow_back")}${TH("navigation.tabs.main")}</a>
         <div class="maint-heading"><div><div class="maint-eyebrow">${TH("maintenance.kicker")}</div><h1>${TH("maintenance.title")}</h1><p>${TH("maintenance.subtitle")}</p></div><button type="button" id="cxm-history-toggle" aria-controls="cxm-history" aria-expanded="false">${icon("history")}${TH("maintenance.historyButton")}</button></div>
         <p class="maint-last" id="cxm-last-maintenance">${TH("maintenance.noRuns")}</p>
         <nav class="maint-tabs" aria-label="${TH("maintenance.sectionsLabel")}">${SECTIONS.map(([id,label]) => `<button type="button" data-section="${id}" aria-controls="cxm-section-${id}"${id === "quick" ? ' aria-current="page"' : ""}>${label}</button>`).join("")}</nav>

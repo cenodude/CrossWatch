@@ -201,7 +201,7 @@ const Analyzer = {
     mountedHost = host;
     mountedContext = contextKey();
     root.innerHTML = `
-      <a class="an-back" href="#main">${icon("arrow_back")}${TH("navigation.tabs.main")}</a>
+      <a class="an-back cw-page-back" href="#main">${icon("arrow_back")}${TH("navigation.tabs.main")}</a>
       <header class="an-header">
         <div><div class="an-eyebrow">${TH("analyzer.kicker")}</div><h1>${TH("analyzer.title")}</h1></div>
         <button class="an-button an-primary" id="an-run" type="button">${icon("refresh")}<span>${TH("analyzer.analyze")}</span></button>

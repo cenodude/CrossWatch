@@ -33,7 +33,7 @@ async function json(url, options) {
 
 const template = `
 <div class="ie-page" hidden>
-  <a class="ie-back" href="#main">${icon("arrow_back")}${TH("navigation.tabs.main")}</a>
+  <a class="ie-back cw-page-back" href="#main">${icon("arrow_back")}${TH("navigation.tabs.main")}</a>
   <header class="ie-header"><div><span class="ie-eyebrow">${TH("importExport.page.kicker")}</span><h1>${TH("importExport.page.title")}</h1></div></header>
   <nav class="ie-tabs" aria-label="${TH("importExport.page.direction")}"><button type="button" data-mode="import" aria-pressed="true">${icon("upload_file")}${TH("importExport.page.importFile")}</button><button type="button" data-mode="export" aria-pressed="false">${icon("download")}${TH("importExport.page.export")}</button><button type="button" data-mode="recovery" aria-pressed="false">${icon("history")}${TH("importExport.page.recover")}</button></nav>
   <label class="ie-mobile-view ie-field"><span>${TH("importExport.page.action")}</span><select id="ie-mobile-mode" data-cw-native-select="true"><option value="import">${TH("importExport.page.importFile")}</option><option value="export">${TH("importExport.page.export")}</option><option value="recovery">${TH("importExport.page.recover")}</option></select></label>

@@ -18,8 +18,6 @@
 .ie-page input[type=checkbox]:disabled{opacity:var(--cw-disabled-opacity,.35);cursor:default}
 .ie-page fieldset{border:0;padding:0;margin:0;min-width:0}
 .ie-page fieldset:disabled{opacity:var(--cw-disabled-opacity,.65)}
-.ie-back{display:inline-flex;align-items:center;gap:8px;color:var(--ie-muted);text-decoration:none;font-size:13px}
-.ie-back:hover{color:var(--ie-text)}
 .ie-page .ie-header{position:static;display:flex;align-items:center;justify-content:space-between;gap:16px;background:none;border:0;box-shadow:none;padding:14px 0;margin:0;z-index:auto}
 .ie-eyebrow{display:block;color:var(--ie-accent);font-size:10px;font-weight:700;letter-spacing:.16em}
 .ie-header h1{font-size:32px;letter-spacing:-.035em;font-weight:800;line-height:1.2;margin:5px 0 0}

@@ -648,7 +648,7 @@ export default {
 
     root.innerHTML = `
       <div class="ev-app">
-        <a class="ev-back" href="${esc(back.href)}" id="ev-back"><span class="material-symbols-rounded" aria-hidden="true">arrow_back</span>${esc(back.label)}</a>
+        <a class="ev-back cw-page-back" href="${esc(back.href)}" id="ev-back"><span class="material-symbols-rounded" aria-hidden="true">arrow_back</span>${esc(back.label)}</a>
         <header class="ev-header">
           <div>
             <h1>${TH("events.pageTitle")}</h1>

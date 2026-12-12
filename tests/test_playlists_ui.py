@@ -31,11 +31,13 @@ def test_playlists_assets_exist():
 def test_playlists_page_is_modal_first_overview():
     js = english_source((REPO / "assets" / "js" / "playlists.js").read_text(encoding="utf-8"))
     css = (REPO / "assets" / "css" / "pages.css").read_text(encoding="utf-8")
-    assert "Playlist endpoints" in js
-    assert "Mappings" in js
-    assert "Activity overview" in js
-    assert "Add endpoint" in js
-    assert "New mapping" in js
+    assert "List syncs" in js
+    assert "New sync" in js
+    assert "Add list" in js
+    assert "Publish a list" in js
+    assert 'id="pl-advanced-toggle"' not in js
+    assert 'id="pl-activity-overview"' not in js
+    assert 'id="pl-published-lists"' not in js
     assert 'data-action="endpoint-new">+ New endpoint' not in js
     assert 'data-action="mapping-new" ${need ? "disabled" : ""}' not in js
     assert "Manage rulesets" in js
@@ -111,7 +113,6 @@ def test_endpoint_modal_uses_guided_playlist_picker():
     assert "function nextEndpointName" in js
     assert 'nextSequenceName(state.endpoints, "EP"' in js
     assert "root.dataset.epNameDirty" in js
-    assert "Name uses the next available endpoint number" in js
     assert "window.CW?.ProfileSelect?.enhanceProvider?.(providerSelect)" in js
     assert "window.CW?.ProfileSelect?.enhanceProfile?.(instanceSelect)" in js
     assert 'id="pl-ep-playlist-search"' in js
@@ -175,7 +176,6 @@ def test_playlist_actions_use_partial_overview_refresh():
     js = english_source((REPO / "assets" / "js" / "playlists.js").read_text(encoding="utf-8"))
     assert "async function refreshOverview" in js
     assert "function refreshSection" in js
-    assert "function updateMappingActions" in js
     assert 'refreshOverview(["mappings", "activity"])' in js
     assert "await reload(true)" not in js
 
@@ -208,14 +208,12 @@ def test_playlists_provider_banner():
     assert "function openConnections" in js
 
 
-def test_endpoint_and_mapping_tables_use_compact_icon_actions():
+def test_list_and_sync_cards_use_compact_icon_actions():
     js = english_source((REPO / "assets" / "js" / "playlists.js").read_text(encoding="utf-8"))
     css = (REPO / "assets" / "css" / "pages.css").read_text(encoding="utf-8")
     assert "function endpointRef" in js
     assert "function mappingTargetRefs" in js
     assert "function actionButton" in js
-    assert "function syncPairIndicator" in js
-    assert "Sync pair: ${esc(id)}" in js
     assert "runningEndpoints: new Set()" in js
     assert "syncSummary: null" in js
     assert "function syncSummaryRunning" in js
@@ -230,7 +228,6 @@ def test_endpoint_and_mapping_tables_use_compact_icon_actions():
     theme = (REPO / "assets" / "css" / "page-theme.css").read_text(encoding="utf-8")
     assert ".pl-action-btn.sync" not in css
     assert "#page-playlists .pl-action-btn.delete:hover:not(:disabled)" in theme
-    assert ".pl-icon-status.ok" in css
     assert ".pl-state.ok" in css
     assert '<select id="pl-map-targets">${selectOptions(endpointOpts, target)}</select>' in js
     assert '<select id="pl-map-targets" multiple' not in js
@@ -238,32 +235,21 @@ def test_endpoint_and_mapping_tables_use_compact_icon_actions():
     assert 'data-action="endpoint-clone"' not in js
     assert 'data-action="mapping-clone"' not in js
     assert "assigned_pair_label" not in js
-    assert '<table class="pl-endpoints-table">' in js
-    assert '<table class="pl-mappings-table">' in js
-    assert '<th>Mapping</th><th>Source</th><th>Direction</th><th>Destination</th><th>Ruleset</th><th>Sync pair</th><th>Status</th><th>Result</th>' in js
-    assert "<td>${syncPairIndicator(m.assigned_pair)}</td>" in js
-    assert 'class="pl-result-cell"' in js
-    assert '<th aria-label="Actions">Actions</th>' in js
-    assert '<th>Actions</th></tr></thead>' in js
-    assert "#page-playlists .pl-endpoints-table{table-layout:fixed;min-width:0}" in css
-    assert "#page-playlists .pl-endpoints-table td:nth-child(8) .pl-actions{justify-content:flex-start}" in css
-    assert "#page-playlists .pl-mappings-table{width:100%!important;table-layout:fixed;min-width:0!important}" in css
-    assert "#page-playlists .pl-mappings-table th,#page-playlists .pl-mappings-table td{box-sizing:border-box;padding-left:10px;padding-right:10px;overflow:hidden}" in css
-    assert "#page-playlists .pl-mappings-table th:nth-child(4),#page-playlists .pl-mappings-table td:nth-child(4){width:9%}" in css
-    assert "#page-playlists .pl-mappings-table th:nth-child(5),#page-playlists .pl-mappings-table td:nth-child(5){width:7%}" in css
-    assert "#page-playlists .pl-mappings-table th:nth-child(6),#page-playlists .pl-mappings-table td:nth-child(6){width:5%}" in css
-    assert "#page-playlists .pl-mappings-table th:nth-child(8),#page-playlists .pl-mappings-table td:nth-child(8){width:19%}" in css
-    assert "#page-playlists .pl-mappings-table th:nth-child(9),#page-playlists .pl-mappings-table td:nth-child(9){width:14%;text-align:left;overflow:visible}" in css
-    assert "#page-playlists .pl-mappings-table td:nth-child(9) .pl-actions{justify-content:flex-start;gap:6px}" in css
-    assert "#page-playlists .pl-mappings-table td:nth-child(9) .pl-action-btn{width:34px;height:34px}" in css
-    assert "#page-playlists .pl-mappings-table .pl-muted{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" in css
+    assert "function syncCard(m, index)" in js
+    assert "function listCard(ep, index)" in js
+    assert 'class="pl-card-grid pl-sync-grid' in js
+    assert 'class="pl-actions pl-card-float"' in js
+    assert '<table class="pl-endpoints-table">' not in js
+    assert '<table class="pl-mappings-table">' not in js
+    assert "#page-playlists .pl-sync-grid{" in css
+    assert "#page-playlists .pl-card-float{" in css
+    assert ".pl-mappings-table" not in css
+    assert ".pl-endpoints-table" not in css
 
 
 def test_playlists_overview_uses_dashboard_table_body():
     js = english_source((REPO / "assets" / "js" / "playlists.js").read_text(encoding="utf-8"))
     css = (REPO / "assets" / "css" / "pages.css").read_text(encoding="utf-8")
-    assert "function endpointIdentity" in js
-    assert "function statCard" in js
     assert "function activityChangeSummary" in js
     assert "function activityStatus" in js
     assert 'if (counts.unresolved) chips.push(activityChangeChip("Unresolved", counts.unresolved, "help", "unresolved"));' in js
@@ -274,18 +260,15 @@ def test_playlists_overview_uses_dashboard_table_body():
     assert "activityClear: ()" in js
     assert "state.activity = Array.isArray(cleared.activity) ? cleared.activity : [];" in js
     assert "if (cleared.overview) state.overview = cleared.overview;" in js
-    assert 'data-action="activity-clear"' in js
+    assert "data-history-clear" in js
     assert '<table class="pl-activity-table">' in js
     assert '<th>Time</th><th>Mapping</th><th>Result</th><th>Changes</th><th>Status</th>' in js
     assert "<th>Changes</th>" in js
     assert 'class="pl-change-chip' in js
-    assert "pl-entity-icon" in js
     assert 'class="pl-state ok"' in js
     assert 'class="pl-btn small accent"' in js
     assert 'class="pl-section cw-page-panel"' in js
-    assert "#page-playlists .pl-entity" in css
     assert "#page-playlists .pl-state" in css
-    assert "#page-playlists .pl-stat-icon" in css
     assert "#page-playlists .pl-activity-table{width:100%!important;table-layout:fixed;min-width:0!important}" in css
     assert "#page-playlists .pl-activity-table th:nth-child(4),#page-playlists .pl-activity-table td:nth-child(4){width:18%}" in css
     assert "#page-playlists .pl-activity-table th:nth-child(5),#page-playlists .pl-activity-table td:nth-child(5){width:22%;overflow:visible}" in css
@@ -525,18 +508,31 @@ def test_playlists_api_routes_registered():
     assert "/api/playlists/pairs/{pair_id}/mappings" in paths
 
 
-def test_playlists_simple_view_is_default_and_keeps_advanced_tables():
+def test_lists_refresh_in_place_when_stale():
+    js = english_source((REPO / "assets" / "js" / "playlists.js").read_text(encoding="utf-8"))
+    assert "const LIST_STALE_S = 600;" in js
+    assert "const CARD_STALE_S = 6 * 3600;" in js
+    assert "if (!refresh && listIsStale(L)) void loadList(true, true);" in js
+    assert "if (host) {" in js and "patchList(host, L);" in js
+    assert "if (state.loaded && !state.loading) scheduleAutoRefresh();" in js
+    assert "if (routeListId() || document.hidden || sharedSyncBusy() || !$(\"#pl-playlist-endpoints\")) break;" in js
+    assert 'data-ep="${esc(ep.id)}"' in js
+    assert "if (changed) await refreshOverview([\"endpoints\"]);" not in js
+
+
+def test_playlists_has_one_view_without_advanced_mode():
     js = english_source((REPO / "assets" / "js" / "playlists.js").read_text(encoding="utf-8"))
     css = (REPO / "assets" / "css" / "pages.css").read_text(encoding="utf-8")
-    assert 'localStorage.getItem("cw.playlists.advanced") === "1"' in js
-    assert "if (!state.advanced) return renderListsSimple();" in js
-    assert "if (!state.advanced) return renderSyncsSimple();" in js
-    assert 'id="pl-advanced-toggle"' in js
-    assert "<th>From</th>" in js and "<th>How</th>" in js
+    assert "cw.playlists.advanced" not in js
+    assert "state.advanced" not in js
+    assert "toggle-advanced" not in js
+    assert "function renderLists()" in js
+    assert "function renderSyncs()" in js
+    assert "<th>Mapping</th><th>Source</th><th>Direction</th>" not in js
     assert 'return "Watchlist";' in js
     assert '["Keep in sync", "Adds and removes what CrossWatch added"]' in js
-    assert "<th>Mapping</th><th>Source</th><th>Direction</th>" in js
-    assert ".pl-simple #pl-activity-overview" in css
+    assert "if (mapping && mapping.ruleset_id) openMappingModal({ mapping, trigger: btn });" in js
+    assert ".pl-simple" not in css
 
 
 def test_playlists_sync_wizard_creates_lists_and_sync_in_one_flow():

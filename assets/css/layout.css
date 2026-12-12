@@ -37,7 +37,7 @@ body>header .brand{min-width:0;flex:1 0 auto;gap:6px}
 body>header .brand-text{min-width:0}
 body>header .brand .name{font-size:17px;white-space:nowrap}
 body>header .brand .logo{width:28px;height:28px}
-body>header .brand .version{display:none}
+body>header .brand .version{font-size:0.62rem;white-space:nowrap}
 body>header .cw-mobile-nav-toggle{display:inline-flex;align-items:center;justify-content:center;flex:0 0 44px;width:44px;height:44px;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--panel);color:var(--fg);font:inherit;cursor:pointer;order:3}
 body>header .cw-mobile-nav-toggle>span:not(.material-symbols-rounded){display:none}
 body>header .cw-mobile-nav-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}

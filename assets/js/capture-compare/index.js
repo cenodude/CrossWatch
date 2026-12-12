@@ -15,7 +15,7 @@ const currentContext = () => JSON.stringify([readRoute(location.hash), window.CW
 
 function layout() {
   return `<div class="capture-compare-page">
-    <nav class="cp-back" aria-label="${TH("snapshots.compare.breadcrumb")}"><a href="#snapshots">${icon('arrow_back')}${TH("snapshots.compare.captures")}</a><span>/</span><span>${TH("snapshots.compare.compare")}</span></nav>
+    <nav class="cp-back cw-page-back" aria-label="${TH("snapshots.compare.breadcrumb")}"><a href="#snapshots">${icon('arrow_back')}${TH("snapshots.compare.captures")}</a><span>/</span><span>${TH("snapshots.compare.compare")}</span></nav>
     <header class="cp-header"><div><h1>${TH("snapshots.compare.pageTitle")}</h1><p>${TH("snapshots.compare.intro")}</p></div><div class="cp-actions"><button type="button" data-action="swap">${icon('swap_horiz')}${TH("snapshots.compare.swap")}</button><button type="button" data-action="refresh">${icon('refresh')}${TH("snapshots.compare.refresh")}</button></div></header>
     <div class="cp-captures" id="cp-captures"></div>
     <div id="cp-notice" role="status" aria-live="polite"></div>
