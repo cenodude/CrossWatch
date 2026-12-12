@@ -734,6 +734,43 @@ def test_kodi_disconnect_also_turns_the_addon_off(monkeypatch) -> None:
     assert addon.active_pair_code("default") == ("", 0)
 
 
+def test_kodi_jsonrpc_off_keeps_the_addon_and_its_routes(monkeypatch) -> None:
+    from providers.sync.kodi import _addon_sync as addon_sync
+
+    route = {"id": "R1", "provider": "kodi", "provider_instance": "default", "sink": "trakt", "sink_instance": "default"}
+    cfg = make_cfg([route], kodi={"server": "http://kodi.local:8080", "password": "pw", "connection_verified": True, "kodi_version": "21.0"})
+    addon.mark_seen("default", {"event": "ping", "viewers": []})
+    client = _auth_client(monkeypatch, cfg)
+
+    assert client.post("/api/kodi/jsonrpc/off").json()["ok"] is True
+    assert "connection_verified" not in cfg["kodi"] and "kodi_version" not in cfg["kodi"]
+    assert cfg["kodi"]["server"] == "http://kodi.local:8080" and cfg["kodi"]["password"] == ""
+    assert addon.instance_enabled(cfg, "default") is True
+    assert addon_sync.uses_jsonrpc(cfg, "default") is False
+    assert cfg["scrobble"]["watch"]["routes"] == [route]
+    status = client.get("/api/kodi/addon").json()
+    assert status["paired"] is True and status["jsonrpc_connected"] is False
+
+
+def test_kodi_jsonrpc_off_is_refused_while_kodi_is_a_scrobble_destination(monkeypatch) -> None:
+    route = {"id": "R1", "provider": "plex", "provider_instance": "default", "sink": "kodi", "sink_instance": "default"}
+    cfg = make_cfg([route], kodi={"server": "http://kodi.local:8080", "connection_verified": True})
+    addon.mark_seen("default", {"event": "ping", "viewers": []})
+    client = _auth_client(monkeypatch, cfg)
+
+    res = client.post("/api/kodi/jsonrpc/off")
+    assert res.status_code == 409 and "R1" in res.json()["error"]
+    assert cfg["kodi"]["connection_verified"] is True
+
+
+def test_kodi_jsonrpc_off_needs_a_paired_addon(monkeypatch) -> None:
+    cfg = make_cfg(kodi={"server": "http://kodi.local:8080", "connection_verified": True})
+    client = _auth_client(monkeypatch, cfg)
+
+    assert client.post("/api/kodi/jsonrpc/off").status_code == 400
+    assert cfg["kodi"]["connection_verified"] is True
+
+
 def test_settings_save_keeps_the_addon_token_when_the_ui_posts_its_mask(monkeypatch) -> None:
     import copy
 
