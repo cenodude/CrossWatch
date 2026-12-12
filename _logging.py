@@ -42,6 +42,15 @@ _SENSITIVE_PAIR_RE = re.compile(
 _BEARER_RE = re.compile(r"(?i)(\bBearer\s+)([A-Za-z0-9._~+/=-]+)")
 _URL_QUERY_RE = re.compile(r"(?i)([?&](?:key|sig|signature|code|auth|profile)=)([^&\s\"'<>]+)")
 _URL_PATH_RE = re.compile(r"(?i)(/webhook/stremio/|api\.telegram\.org/bot|/api/webhooks/\d+/|hc-ping\.com/)([^/\s\"'?<>]+)")
+_SHARE_TOKEN_RE = re.compile(r"(?i)(/lists/share/|(?:(?<![A-Za-z0-9])|(?<=\dm))share:(?=[A-Za-z0-9_-]{16,}))([A-Za-z0-9_-]+)")
+_SHARE_HINT_RE = re.compile(r"(?i)share")
+
+
+def redact_share_tokens(value: Any) -> str:
+    text = str(value)
+    if not _SHARE_HINT_RE.search(text):
+        return text
+    return _SHARE_TOKEN_RE.sub(lambda m: f"{m.group(1)}{_REDACTED}", text)
 
 
 def _debug_enabled() -> bool:
@@ -84,7 +93,7 @@ def _redact_log_text(value: Any) -> str:
     text = _SENSITIVE_PAIR_RE.sub(lambda m: f"{m.group(1)}{_REDACTED}", text)
     text = _URL_QUERY_RE.sub(lambda m: f"{m.group(1)}{_REDACTED}", text)
     text = _URL_PATH_RE.sub(lambda m: f"{m.group(1)}{_REDACTED}", text)
-    return text
+    return redact_share_tokens(text)
 
 
 def _redact_log_value(value: Any) -> Any:

@@ -57,7 +57,7 @@ from api.apiTokensAPI import (
 from cw_platform.access_policy import clean_managed_permissions, is_monitor_user, managed_reconnect_allowed, monitor_api_allowed, monitor_identity, reconnect_route_provider
 from cw_platform.event_archive.audit import record_audit
 
-from _logging import log as LOG, BLUE, GREEN, DIM, RED, YELLOW, RESET  # type: ignore
+from _logging import log as LOG, BLUE, GREEN, DIM, RED, YELLOW, RESET, redact_share_tokens  # type: ignore
 BACKUP_LOG = LOG.child("BACKUP")
 
 def _c(text: str, color: str) -> str:
@@ -350,7 +350,7 @@ def _redact_secrets_in_text(s: str) -> str:
     out = _SECRET_KV_RE.sub(r"\1••••", out)
     out = _JSON_DQ_RE.sub(r"\1••••\3", out)
     out = _JSON_SQ_RE.sub(r"\1••••\3", out)
-    return out
+    return redact_share_tokens(out)
 
 def _is_mods_debug_enabled() -> bool:
     try:
@@ -1123,6 +1123,18 @@ async def _lifespan(app: Any) -> AsyncIterator[None]:
         except Exception:
             pass
     try:
+        from api.profileAPI import start_index_warm
+
+        start_index_warm()
+    except Exception:
+        pass
+    try:
+        from api.dashboardAPI import start_widgets_warm
+
+        start_widgets_warm()
+    except Exception:
+        pass
+    try:
         global scheduler
         if scheduler is not None:
             from services.scheduling import scheduler_should_run
@@ -1216,6 +1228,18 @@ async def _lifespan(app: Any) -> AsyncIterator[None]:
             _stop_tracker_month()
             _stop_tracker_automation()
             _stop_tracker_inventory()
+        except Exception:
+            pass
+        try:
+            from api.profileAPI import stop_index_warm
+
+            stop_index_warm()
+        except Exception:
+            pass
+        try:
+            from api.dashboardAPI import stop_widgets_warm
+
+            stop_widgets_warm()
         except Exception:
             pass
         try:

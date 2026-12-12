@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from ..change_signal import notify as notify_change
 from ..provider_instances import is_sync_user_instance, normalize_instance_id
 from .db import get_conn
 from .schema import ID_KEYS
@@ -666,6 +667,7 @@ def fingerprint(base_path: str | Path, features: set[str] | list[str] | tuple[st
 def _invalidate() -> None:
     _CACHE["fingerprint"] = None
     _CACHE["state"] = None
+    notify_change("state")
 
 
 def has_state(base_path: str | Path) -> bool:

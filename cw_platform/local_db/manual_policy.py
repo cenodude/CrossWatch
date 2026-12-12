@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from ..change_signal import notify as notify_change
 from ..id_map import migrate_media_key
 from .db import crosswatch_db_path, get_conn
 from .schema import ID_KEYS
@@ -452,6 +453,7 @@ def save_policy(base_path: str | Path, policy: Mapping[str, Any], policy_path: s
                 ]
                 if rows:
                     conn.executemany(item_sql, rows)
+    notify_change("manual_policy")
 
 
 def fingerprint(base_path: str | Path, features: set[str] | list[str] | tuple[str, ...] | None = None) -> tuple[Any, ...] | None:
@@ -528,3 +530,4 @@ def clear_policy(base_path: str | Path) -> None:
             conn.execute("DELETE FROM manual_policy_blocks")
             conn.execute("DELETE FROM manual_policy_features")
             _set_meta(conn, "manual_policy_version", 1, _now())
+    notify_change("manual_policy")

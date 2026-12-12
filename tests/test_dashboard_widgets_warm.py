@@ -1,5 +1,5 @@
 # tests/test_dashboard_widgets_warm.py
-# CrossWatch - Dashboard widgets are rebuilt in the background after syncs and scrobbles, with one config per build
+# CrossWatch - Dashboard widgets are rebuilt in the background after syncs, scrobbles and stored data changes, with one config per build
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
@@ -182,3 +182,46 @@ def test_sync_end_warms_the_dashboard(monkeypatch) -> None:
     syncAPI._run_pairs_thread_entry("run-1")
 
     assert calls == [1]
+
+
+def test_a_store_change_warms_a_viewed_dashboard_while_listening(api) -> None:
+    from cw_platform import change_signal
+
+    dashboardAPI, builds = api
+    _view(dashboardAPI)
+    with dashboardAPI._PAYLOAD_CACHE_LOCK:
+        dashboardAPI._PAYLOAD_CACHE.clear()
+
+    dashboardAPI.start_widgets_warm()
+    try:
+        change_signal.notify("config")
+        _wait_idle(dashboardAPI)
+    finally:
+        dashboardAPI.stop_widgets_warm()
+
+    assert len(builds) == 2
+    assert dashboardAPI._WARM_STATE["listening"] is False
+
+
+def test_store_changes_are_ignored_when_not_listening_or_during_a_sync(api, monkeypatch) -> None:
+    from cw_platform import change_signal
+
+    dashboardAPI, builds = api
+    _view(dashboardAPI)
+    with dashboardAPI._PAYLOAD_CACHE_LOCK:
+        dashboardAPI._PAYLOAD_CACHE.clear()
+
+    change_signal.notify("state")
+    dashboardAPI._on_tracker_items_change()
+    _wait_idle(dashboardAPI)
+    assert len(builds) == 1
+
+    dashboardAPI.start_widgets_warm()
+    try:
+        monkeypatch.setattr(dashboardAPI, "_sync_running", lambda: True)
+        change_signal.notify("state")
+        dashboardAPI._on_tracker_items_change()
+        assert dashboardAPI._WARM_STATE["running"] is False
+    finally:
+        dashboardAPI.stop_widgets_warm()
+    assert len(builds) == 1

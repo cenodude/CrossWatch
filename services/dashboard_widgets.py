@@ -1273,7 +1273,7 @@ def _history_alias_representatives() -> dict[str, str]:
     return out
 
 
-def _history_aliases(row: Mapping[str, Any], alias_map: Mapping[str, str] | None = None) -> list[str]:
+def _history_aliases(row: Mapping[str, Any], alias_map: Mapping[str, str] | None = None, *, id_aliases: list[str] | None = None) -> list[str]:
     base = str(row.get("id") or "").split("@", 1)[0]
     mapping = alias_map or {}
     rep = mapping.get(base) or next((mapping[scoped] for src in row.get("sources") or [] if isinstance(src, Mapping)
@@ -1287,7 +1287,7 @@ def _history_aliases(row: Mapping[str, Any], alias_map: Mapping[str, str] | None
     aliases: list[str] = []
     if rep:
         aliases.append(f"history|xalias|{rep}")
-    aliases.extend(_history_id_aliases(row, bucket=bucket))
+    aliases.extend(_history_id_aliases(row, bucket=bucket) if id_aliases is None else id_aliases)
     if not title:
         return aliases
     if typ == "episode" and season is not None and episode is not None:
@@ -1433,8 +1433,9 @@ def _merge_history_rows(
             key = str(row.get("key") or row.get("id") or "")
             if not key:
                 continue
+            own_ids = _history_id_aliases(row, bucket=_time_bucket(row.get("sort_epoch") or row.get("watched_at")))
             match_key = key
-            for alias in _history_aliases(row, alias_map):
+            for alias in _history_aliases(row, alias_map, id_aliases=own_ids):
                 if alias not in aliases:
                     continue
                 if not alias.startswith(_HISTORY_TRUSTED_ALIAS_PREFIXES) and _history_identity_conflict(rows[aliases[alias]], row):
@@ -1451,9 +1452,10 @@ def _merge_history_rows(
             epoch = int(row.get("sort_epoch") or row.get("watched_at") or 0)
             if epoch > 0:
                 epochs.setdefault(match_key, []).append(epoch)
-            for alias in _history_aliases(rows[match_key], alias_map):
+            merged = rows[match_key]
+            for alias in _history_aliases(merged, alias_map, id_aliases=own_ids if merged is row else None):
                 aliases[alias] = match_key
-            for alias in _history_aliases(row, alias_map):
+            for alias in _history_aliases(row, alias_map, id_aliases=own_ids):
                 aliases.setdefault(alias, match_key)
     dated_rows = []
     for match_key, row in rows.items():
