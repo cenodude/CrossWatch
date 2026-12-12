@@ -119,3 +119,62 @@ for(const [profile,width,theme='flat-dark'] of [[true,1440],[true,390],[false,14
   if(process.env.CW_WIDGET_SCREENSHOTS)await page.screenshot({path:`${process.env.CW_WIDGET_SCREENSHOTS}/${theme}-${profile?'overview':'main'}-${width}-empty.png`,fullPage:true});
   assert.deepEqual(errors,[]);
 });
+
+test('Main keeps cached widgets when the overview profile scope does not change',async t=>{
+  const browser=await chromium.launch({headless:true});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:1440,height:1000}});
+  page.setDefaultTimeout(5000);
+  const errors=[],queries=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  const html=await page.evaluate(source=>{
+    const doc=new DOMParser().parseFromString(source,'text/html');
+    doc.querySelectorAll('script').forEach(el=>el.remove());
+    doc.documentElement.dataset.cwTheme='flat-dark';
+    doc.documentElement.dataset.tab='main';
+    const host=doc.createElement('main');
+    host.id='layout';
+    host.append(doc.querySelector('#dashboard-widgets-card'));
+    doc.body.replaceChildren(host);
+    return '<!doctype html>'+doc.documentElement.outerHTML;
+  },mainHTML);
+  await page.route('http://widgets.test/**',async route=>{
+    const url=new URL(route.request().url());
+    if(url.pathname.startsWith('/assets/')) {
+      try{return route.fulfill({body:await readFile(new URL('..'+url.pathname,import.meta.url)),contentType:url.pathname.endsWith('.css')?'text/css':'text/javascript'});}
+      catch{return route.fulfill({status:404,body:''});}
+    }
+    if(url.pathname.startsWith('/api/')) {
+      queries.push({path:url.pathname,params:Object.fromEntries(url.searchParams)});
+      let json={ok:true};
+      if(url.pathname==='/api/config') json={ui:{show_watchlist_preview:false,recent_history_display:'count:4'},pairs:[]};
+      if(url.pathname==='/api/dashboard/widgets') {
+        const profile=url.searchParams.get('user_profile')||'all';
+        const items=Array.from({length:4},(_,i)=>({title:`${profile} ${i}`,tmdb:String(i+1),type:'movie',year:2026,sort_epoch:1794568000,sources:[{provider:'CROSSWATCH',instance:'default'}]}));
+        json={ok:true,version:`v-${profile}`,...Object.fromEntries(['recent_history','latest_ratings','recent_scrobble'].map(key=>[key,{items,total:items.length}]))};
+      }
+      return route.fulfill({json});
+    }
+    return route.fulfill({contentType:'text/html',body:html});
+  });
+  await page.goto('http://widgets.test/');
+  await page.evaluate(()=>{
+    window.CW={AuthState:{read:()=>({isAdmin:true,preferences:{}})},OverviewProfile:{id:''}};
+  });
+  await page.addScriptTag({url:'/assets/helpers/provider-meta.js'});
+  await page.addScriptTag({url:'/assets/js/dashboard-widgets.js'});
+  const titles=()=>page.locator('#recent-history-list .cw-history-copy strong').allTextContents();
+  await page.locator('#recent-history-list [data-cw-widget-item]').first().waitFor();
+  assert.equal((await titles())[0],'all 0');
+  const widgetCalls=()=>queries.filter(q=>q.path==='/api/dashboard/widgets').length;
+  const before=widgetCalls();
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('cw:overview-profile-changed')));
+  await page.waitForTimeout(300);
+  assert.equal((await titles())[0],'all 0');
+  assert.equal(widgetCalls(),before);
+  assert.ok(await page.evaluate(()=>!!localStorage.getItem('cw.dashboardWidgets.data.v1')));
+  await page.evaluate(()=>{window.CW.OverviewProfile.id='home';window.dispatchEvent(new CustomEvent('cw:overview-profile-changed'));});
+  await page.waitForFunction(()=>document.querySelector('#recent-history-list .cw-history-copy strong')?.textContent==='home 0');
+  assert.equal(queries.filter(q=>q.path==='/api/dashboard/widgets').at(-1).params.user_profile,'home');
+  assert.deepEqual(errors,[]);
+});

@@ -22,8 +22,8 @@
 .cw-assistant .as-scope select:hover{color:var(--as-text);background-color:var(--cw-page-hover-bg)}
 .cw-assistant .as-scope select option{background:var(--cw-theme-surface);color:var(--as-text)}
 .cw-assistant .as-count{margin-left:auto;font-size:11.5px;color:var(--as-muted);font-variant-numeric:tabular-nums}
-.cw-assistant .as-send{display:grid;place-items:center;flex:0 0 auto;width:34px;height:34px;margin:0;padding:0;border:0;border-radius:50%;background:var(--cw-page-primary-bg);color:var(--cw-page-primary-text);cursor:pointer;transition:background .15s,opacity .15s}
-.cw-assistant .as-send:hover:not(:disabled){background:var(--cw-page-primary-hover)}
+.cw-assistant .as-send{display:grid;place-items:center;flex:0 0 auto;width:34px;height:34px;margin:0;padding:0;border:0;border-radius:50%;background:var(--cw-page-selected-bg);color:var(--cw-page-selected-text);cursor:pointer;transition:background .15s,opacity .15s}
+.cw-assistant .as-send:hover:not(:disabled){background:color-mix(in srgb,var(--cw-page-selected-bg) 82%,var(--cw-page-selected-text))}
 .cw-assistant .as-send .material-symbols-rounded{font-size:20px}
 .cw-assistant .as-send:disabled{opacity:.35;cursor:not-allowed}
 .cw-assistant .as-try{display:grid;gap:6px;margin-top:18px}

@@ -261,7 +261,7 @@ def test_editor_ui_exposes_raw_fields_modal() -> None:
     js = english_source((root / "assets" / "js" / "editor.js").read_text(encoding="utf-8"))
     table_js = english_source((root / "assets" / "js" / "editor" / "table.js").read_text(encoding="utf-8"))
     modals = english_source((root / "assets" / "js" / "modals.js").read_text(encoding="utf-8"))
-    css = (root / "assets" / "css" / "components.css").read_text(encoding="utf-8")
+    css = (root / "assets" / "css" / "pages.css").read_text(encoding="utf-8")
     raw_modal = root / "assets" / "js" / "modals" / "editor-raw" / "index.js"
 
     assert raw_modal.exists()
@@ -269,8 +269,9 @@ def test_editor_ui_exposes_raw_fields_modal() -> None:
     assert "database" in table_js
     assert "window.openEditorRawModal" in modals
     assert "ModalRegistry.register('editor-raw'" in modals
-    assert ".cx-modal-shell:has(#cx-modal.editor-raw-modal)" in css
-    assert "#cx-modal.editor-raw-modal .raw-path" in css
+    assert 'shell.classList.add("cw-raw-shell", "cw-page-dialog")' in raw_modal.read_text(encoding="utf-8")
+    assert ".cx-modal-shell.cw-raw-shell{" in css
+    assert ".cw-raw-row{" in css
 
 
 def test_editor_refresh_is_source_aware() -> None:

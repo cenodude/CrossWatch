@@ -96,8 +96,17 @@
     return rows.some((row) => matchesEndpoint(row.provider, row.instance));
   }
 
+  function scopeKey() {
+    return JSON.stringify([activeId, activeFilter(), activeProfile()?.label || ""]);
+  }
+
+  let emittedScope = scopeKey();
+
   function emit() {
     document.documentElement.dataset.overviewProfile = activeId ? "scoped" : "all";
+    const next = scopeKey();
+    if (next === emittedScope) return;
+    emittedScope = next;
     window.dispatchEvent(new CustomEvent("cw:overview-profile-changed", {
       detail: { id: activeId, profile: activeProfile(), filter: activeFilter() },
     }));

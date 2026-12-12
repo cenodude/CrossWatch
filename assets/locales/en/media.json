@@ -2969,7 +2969,9 @@
       "fields": "Database fields",
       "copy": "Copy fields",
       "copied": "Copied",
-      "copyFailed": "Copy failed"
+      "copyFailed": "Copy failed",
+      "fieldCount_one": "{{count}} field",
+      "fieldCount_other": "{{count}} fields"
     },
     "dt": {
       "hint": "Times are shown in your local time zone and saved in UTC."

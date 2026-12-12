@@ -2969,7 +2969,9 @@
       "fields": "数据库字段",
       "copy": "拷贝字段",
       "copied": "已拷贝",
-      "copyFailed": "拷贝失败"
+      "copyFailed": "拷贝失败",
+      "fieldCount_one": "{{count}} 个字段",
+      "fieldCount_other": "{{count}} 个字段"
     },
     "dt": {
       "hint": "时间以你的本地时区显示，并以 UTC 保存。"
