@@ -1602,7 +1602,12 @@ class AddonKodiClient:
         return self.library_rows("", path_filter)[2]
 
     def get_sources(self, media: str = "video") -> list[Mapping[str, Any]]:
-        return list(self._snapshot()[0].get("sources") or [])
+        users = _parent_sync_users(self.config, self.instance_id) if split_sync_user_id(self.instance_id) is None else []
+        for inst in (self.instance_id, *users):
+            inventory = _inventory_for(self.config, inst)
+            if inventory is not None:
+                return list(inventory.get("sources") or [])
+        raise KodiAuthError("No complete Kodi add-on upload yet", reason="addon_sync_waiting")
 
     def verify(self) -> dict[str, Any]:
         if not addon_ready(self.config, self.instance_id):

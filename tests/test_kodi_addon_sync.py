@@ -212,6 +212,15 @@ def test_sync_users_of_a_named_instance_pass_parent_health():
     assert addon_sync._parent_sync_users(other, "living") == []
 
 
+def test_parent_whitelist_lists_sources_from_a_viewer_upload():
+    cfg = make_cfg(sync_users={"kv-1": {"username": "user1"}, "kv-2": {"username": "user2"}})
+    ping(cfg, [{"viewer_id": "kv-1", "name": "user1"}, {"viewer_id": "kv-2", "name": "user2"}])
+    assert common.fetch_libraries_from_cfg(cfg, "default") == []
+    full(cfg, viewer_id="kv-2")
+    assert [lib["title"] for lib in common.fetch_libraries_from_cfg(cfg, "default")] == ["Movies"]
+    assert common.fetch_libraries_from_cfg(cfg, "default~kv-1") == []
+
+
 def test_sync_user_waits_while_only_its_sibling_uploaded():
     from cw_platform.provider_instances import build_pair_config_view
 

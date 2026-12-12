@@ -30,6 +30,7 @@
   let wlHandle = null;
   let wlHost = null;
   let connected = false;
+  let addonLibs = false;
 
   function api(path) {
     return profile ? profile.api(path) : String(path || "");
@@ -98,12 +99,29 @@
   function syncTabs() {
     const root = Q('#sec-kodi .cw-meta-provider-panel[data-provider="kodi"]') || Q("#sec-kodi");
     if (!root) return;
-    try { Shared.applyMediaTabState(root, { configured: connected, connected, whitelistEnabled: connected, settingsEnabled: false }); } catch {}
+    try { Shared.applyMediaTabState(root, { configured: connected, connected, whitelistEnabled: connected || addonLibs, settingsEnabled: false }); } catch {}
+    renderAddonLibsHint();
+  }
+
+  function renderAddonLibsHint() {
+    const host = el("kodi_libraries");
+    if (!host) return;
+    let hint = el("kodi_wl_addon_hint");
+    if (!hint) {
+      hint = document.createElement("div");
+      hint.id = "kodi_wl_addon_hint";
+      hint.className = "muted";
+      hint.style.marginBottom = "12px";
+      hint.textContent = T("connections.auth.kodi.libsAfterUpload");
+      host.insertAdjacentElement("beforebegin", hint);
+    }
+    hint.hidden = !(addonLibs && !connected && !lastLibraries.length);
   }
 
   function renderLibraries(libs) {
     if (Array.isArray(libs)) lastLibraries = libs;
     syncHidden();
+    renderAddonLibsHint();
     const host = el("kodi_libraries");
     if (!host) return;
     if (!window.cwWhitelistTable) {
@@ -177,6 +195,11 @@
         <div id="kodi_addon_info" class="muted"></div>
         <button id="kodi_addon_repair" class="btn" type="button">${TH("connections.auth.kodi.pairAgain")}</button>
         <div id="kodi_addon_msg" class="msg cw-connection-status-pill hidden" role="status" aria-live="polite"></div>
+      </div>
+
+      <div id="kodi_addon_rpc_row" class="kodi-addon-status" hidden>
+        <span class="muted">${TH("connections.auth.kodi.rpcSyncNote")}</span>
+        <button id="kodi_addon_rpc_off" class="btn" type="button">${TH("connections.auth.kodi.rpcOff")}</button>
       </div>
 
       <div id="kodi_addon_sync" class="kodi-sync" hidden>
@@ -369,6 +392,27 @@
     el("kodi_addon_disable")?.addEventListener("click", () => {
       if (window.confirm(T("connections.auth.kodi.confirmOff"))) void updateAddon({ enabled: false }, T("connections.auth.kodi.turnedOff"));
     });
+    el("kodi_addon_rpc_off")?.addEventListener("click", confirmRpcOff);
+  }
+
+  function confirmRpcOff() {
+    if (window.confirm(T("connections.auth.kodi.confirmRpcOff"))) void rpcOff();
+  }
+
+  function showRpcOff(show) {
+    let btn = el("kodi_rpc_off");
+    if (!btn && show) {
+      const anchor = el("kodi_disconnect");
+      if (!anchor) return;
+      btn = document.createElement("button");
+      btn.id = "kodi_rpc_off";
+      btn.type = "button";
+      btn.className = "btn";
+      btn.textContent = T("connections.auth.kodi.rpcOff");
+      btn.addEventListener("click", confirmRpcOff);
+      anchor.insertAdjacentElement("beforebegin", btn);
+    }
+    if (btn) btn.style.display = show ? "" : "none";
   }
 
   function renderLinkNote() {
@@ -388,6 +432,8 @@
     if (!data) {
       stopAddonPoll();
       clearMethod();
+      addonLibs = false;
+      showRpcOff(false);
       host.hidden = true;
       host.textContent = "";
       return;
@@ -419,6 +465,8 @@
     connectBtn.classList.toggle("cw-connection-primary-action", !rpc);
     el("kodi_addon_start").hidden = rpc ? !!code : open;
     el("kodi_addon_live").hidden = !paired;
+    el("kodi_addon_rpc_row").hidden = !(paired && rpc);
+    showRpcOff(paired && rpc);
     el("kodi_addon_repair").hidden = !!code || rpc;
     el("kodi_addon_codecard").hidden = !code;
     el("kodi_addon_cancel").hidden = paired;
@@ -511,6 +559,11 @@
     const rows = el("kodi_addon_sync_rows");
     if (!host || !rows) return;
     const viewers = Array.isArray(data?.viewers) ? data.viewers : [];
+    const libs = !!(data && !data.jsonrpc && data.sync_on);
+    if (libs !== addonLibs) {
+      addonLibs = libs;
+      syncTabs();
+    }
     if (!data || data.jsonrpc || !viewers.length) {
       host.hidden = true;
       rows.replaceChildren();
@@ -655,6 +708,7 @@
     syncHidden();
     renderLibraries(lastLibraries);
     syncFor = "";
+    addonLibs = false;
     void loadAddon();
 
     try {
@@ -724,6 +778,29 @@
       await window.CW?.ProvidersUI?.refreshAuthPresentation?.(true);
     } catch (e) {
       note(T("connections.auth.gen.disconnectFailed", {provider: "Kodi"}) + (e && e.message ? ": " + e.message : ""));
+    }
+  }
+
+  async function rpcOff() {
+    const btns = [el("kodi_addon_rpc_off"), el("kodi_rpc_off")].filter(Boolean);
+    btns.forEach((btn) => { btn.disabled = true; });
+    try {
+      const r = await fetchJSON(api("/api/kodi/jsonrpc/off"), { method: "POST", cache: "no-store" });
+      if (!r.ok || !r.data || r.data.ok === false) throw new Error(txt(r.data?.error) || T("connections.auth.kodi.updateFailed"));
+      Shared.maskSecret(el("kodi_password"), false);
+      lastLibraries = [];
+      wlHandle = null;
+      wlHost = null;
+      renderLibraries([]);
+      setConn(false, T("connections.auth.notConnected"));
+      syncFor = "";
+      await loadAddon();
+      note(T("connections.auth.kodi.rpcTurnedOff"));
+      await window.CW?.ProvidersUI?.refreshAuthPresentation?.(true);
+    } catch (e) {
+      note(e && e.message ? e.message : T("connections.auth.kodi.updateFailed"));
+    } finally {
+      btns.forEach((btn) => { btn.disabled = false; });
     }
   }
 

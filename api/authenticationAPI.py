@@ -1673,6 +1673,29 @@ def register_auth(app, *, log_fn: Optional[Callable[[str, str], None]] = None, p
         _safe_log(log_fn, "KODI", f"[KODI:{inst}] disconnected")
         return {"ok": True, "instance": inst}
 
+    @app.post("/api/kodi/jsonrpc/off", tags=["auth"])
+    def api_kodi_jsonrpc_off(instance: str | None = Query(None)) -> Any:
+        from cw_platform.provider_usage import describe_usage, find_provider_usage
+        from providers.scrobble.kodi import addon as kodi_addon
+
+        inst = normalize_instance_id(instance)
+        cfg = load_config()
+        if not kodi_addon.status(cfg, inst).get("paired"):
+            return JSONResponse({"ok": False, "error": "Connect the Kodi add-on first", "instance": inst}, 400)
+        sinks = [u for u in find_provider_usage(cfg, "kodi", inst) if u.get("role") == "sink"]
+        if sinks:
+            details = ", ".join(describe_usage(u) for u in sinks)
+            return JSONResponse({"ok": False, "error": f"Kodi needs JSON-RPC as a scrobble destination: {details}", "instance": inst}, 409)
+
+        prov = _import_provider("providers.auth._auth_KODI")
+        if not prov:
+            return JSONResponse({"ok": False, "error": "Provider missing", "instance": inst}, 500)
+        prov.disconnect(cfg, instance_id=inst)
+        save_config(cfg)
+        _probe_bust("kodi")
+        _safe_log(log_fn, "KODI", f"[KODI:{inst}] JSON-RPC turned off, add-on kept")
+        return {"ok": True, "instance": inst}
+
     @app.post("/api/stremio/connect", tags=["auth"])
     def api_stremio_connect(payload: dict[str, Any] = Body(...), instance: str | None = Query(None)) -> JSONResponse:
         if not isinstance(payload, dict):
