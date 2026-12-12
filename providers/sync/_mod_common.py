@@ -16,6 +16,8 @@ from urllib.parse import parse_qs, urlparse
 
 import requests
 
+from _logging import _redact_log_text
+
 from ._log import log as cw_log
 from cw_platform.run_control import raise_if_cancelled
 from cw_platform.interactive_reads import replaying
@@ -791,6 +793,7 @@ def request_with_retries(
     msg = f"request failed after retries: {method} {url}"
     if last_exc is not None:
         msg = f"{msg} ({type(last_exc).__name__}: {last_exc})"
+    msg = _redact_log_text(msg)
     _http_log(session, "error", "http_request_failed", method=method, url=url, api_feature=api_feature, max_retries=max_retries, error=msg)
     raise requests.RequestException(msg)
 

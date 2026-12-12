@@ -572,7 +572,7 @@
         const ep = (state.playlistEndpoints || []).find(x => String(x?.id || "") === String(value || "")) || {};
         const provider = ep.provider || option?.dataset?.provider || "";
         const providerText = providerLabel(provider, provider || "");
-        const playlist = ep.playlist_name || ep.playlist_id || "";
+        const playlist = ep.playlist_name || (String(ep.playlist_id || "").toLowerCase().startsWith("share:") ? T("playlists.listType.shareLink") : ep.playlist_id) || "";
         const label = ep.name || ep.id || option?.textContent || value || T("editor.endpoint");
         const note = [providerText, playlist && playlist !== label ? playlist : ""].filter(Boolean).join(" - ");
         const icon = providerMeta.logLogoPath?.(provider) || providerMeta.logoPath?.(provider) || "";

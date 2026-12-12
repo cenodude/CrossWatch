@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
+from _logging import redact_share_tokens
+
 from .config_base import CONFIG_BASE
 from .id_map import _norm_type, any_key_overlap, canonical_key, ids_from, typed_keys_for_item, unified_keys_from_ids
 from .playlists import (
@@ -1090,7 +1092,7 @@ def build_plan(
 
     dst_resource = PlaylistResource(provider=dst, id="pending", name=str((target.get("pending_create") or {}).get("name") or "New playlist"), instance=dst_inst, can_add=True) if pending_review else _find_resource(dst_ops, dst_cfg, dst_inst, dst_pl)
     if dst_resource is None:
-        raise PlaylistUnavailableError(f"target playlist not found: {dst_pl}")
+        raise PlaylistUnavailableError(f"target playlist not found: {redact_share_tokens(dst_pl)}")
     if dst_resource.is_smart:
         raise PlaylistRunError("target playlist is a smart playlist and cannot be written")
     if not (dst_resource.can_add or dst_resource.can_remove):

@@ -509,6 +509,7 @@
     if (raw === "liked_list") return T("playlists.listType.liked");
     if (raw === "followed_list") return T("playlists.listType.followed");
     if (raw === "public_list") return T("playlists.listType.public");
+    if (raw === "share_link") return T("playlists.listType.shareLink");
     if (raw === "collaboration") return T("playlists.listType.shared");
     if (raw === "status_bucket") return T("playlists.col.status");
     if (raw === "collection") return T("playlists.listType.collection");
@@ -517,11 +518,16 @@
     return T("playlists.listType.playlist");
   }
 
+  function playlistIdLabel(id) {
+    const raw = String(id || "");
+    return raw.toLowerCase().startsWith("share:") ? T("playlists.listType.shareLink") : raw;
+  }
+
   function listRef(ep, fallback) {
     if (!ep || !ep.provider) return `<div class="pl-muted">${esc(fallback || "-")}</div>`;
     const profile = String(ep.instance || "default");
     const sub = accountText(ep.provider, profile, ep.provider_label);
-    return `<div class="pl-provider">${icon(ep.provider)}<div><div class="pl-main-text">${esc(ep.playlist_name || ep.playlist_id || ep.name || "-")}</div><div class="pl-muted">${esc(sub)}</div></div></div>`;
+    return `<div class="pl-provider">${icon(ep.provider)}<div><div class="pl-main-text">${esc(ep.playlist_name || playlistIdLabel(ep.playlist_id) || ep.name || "-")}</div><div class="pl-muted">${esc(sub)}</div></div></div>`;
   }
 
   function syncModeLabel(mapping) {
@@ -539,7 +545,7 @@
   let mobileSheet = null;
 
   function listName(ep) {
-    return (ep && (ep.playlist_name || ep.playlist_id || ep.name)) || "-";
+    return (ep && (ep.playlist_name || playlistIdLabel(ep.playlist_id) || ep.name)) || "-";
   }
 
   function mobileRun(tone, text) {
@@ -2014,6 +2020,7 @@
       liked_list: ["favorite", T("playlists.listType.liked")],
       followed_list: ["bookmark_added", T("playlists.listType.followed")],
       public_list: ["public", T("playlists.listType.public")],
+      share_link: ["link", T("playlists.listType.shareLink")],
       collaboration: ["group", T("playlists.listType.shared")],
       collection: ["collections_bookmark", T("playlists.listType.collection")],
       server: ["dns", T("playlists.privacy.server")],
@@ -2324,7 +2331,7 @@
     const ep = endpointById(value) || {};
     const provider = ep.provider || option?.dataset?.provider || "";
     const label = ep.name || option?.dataset?.name || option?.textContent || value || "-";
-    const playlist = ep.playlist_name || ep.playlist_id || "";
+    const playlist = ep.playlist_name || playlistIdLabel(ep.playlist_id) || "";
     const logo = providerLogo(provider);
     const rawType = String(ep.playlist_type || ep.endpoint_type || ep.kind || ep.source_kind || option?.dataset?.type || "").toLowerCase();
     const isWatchlist = rawType.includes("watchlist") || String(playlist || "").toLowerCase() === "watchlist";
@@ -2342,7 +2349,7 @@
 
   function mappingEndpointName(id) {
     const ep = endpointById(id) || {};
-    return ep.name || ep.playlist_name || ep.playlist_id || id || T("playlists.col.endpoint");
+    return ep.name || ep.playlist_name || playlistIdLabel(ep.playlist_id) || id || T("playlists.col.endpoint");
   }
 
   function generatedMappingName(sourceId, targetId) {
@@ -2748,7 +2755,7 @@
       <div class="pl-confirm-lines">
         <div><b>${TH("playlists.del.endpoint")}</b> ${esc(endpoint.name || endpoint.id)}</div>
         <div><b>${TH("playlists.del.provider")}</b> ${esc(endpoint.provider_label || providerLabel(endpoint.provider))}</div>
-        <div><b>${TH("playlists.del.selectedPlaylist")}</b> ${esc(endpoint.playlist_name || endpoint.playlist_id || "-")}</div>
+        <div><b>${TH("playlists.del.selectedPlaylist")}</b> ${esc(endpoint.playlist_name || playlistIdLabel(endpoint.playlist_id) || "-")}</div>
         <div><b>${TH("playlists.del.mappingsUsing")}</b> ${esc(used.length)}</div>
         ${used.length ? `<div class="pl-warning">${TH("playlists.ui.usedBy", {names: used.map((m) => m.name || m.id).join(", ")})}</div>` : `<div>${TH("playlists.del.endpointNote")}</div>`}
       </div>

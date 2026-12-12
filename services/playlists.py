@@ -382,7 +382,7 @@ def _resource_with_manage_flags(resource: PlaylistResource, ops: Any) -> dict[st
     return data
 
 
-_SHARED_ENDPOINT_TYPES = {"collaboration", "followed_list", "liked_list", "public_list"}
+_SHARED_ENDPOINT_TYPES = {"collaboration", "followed_list", "liked_list", "public_list", "share_link"}
 
 
 def _resource_privacy(extra: Mapping[str, Any], values: list[str]) -> str:

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from cw_platform.playlists import PlaylistLinkError, PlaylistReadOnlyError, PlaylistUnavailableError
+from cw_platform.playlists import PlaylistAuthError, PlaylistLinkError, PlaylistReadOnlyError, PlaylistUnavailableError
 from providers.sync.mdblist import _playlists as pl
 
 B = pl.BASE
@@ -13,6 +13,8 @@ OWN = [{"id": 37673, "name": "MCU", "slug": "mcu", "dynamic": False, "items": 59
 LIKED_ROW = {"id": 2194, "name": "Latest TV Shows", "slug": "latest-tv-shows", "dynamic": True, "mediatype": "show", "items": 300, "user_name": "gary", "last_updated_at": "2026-10-30T03:28:13.000Z"}
 STATIC_LIKED = {"id": 121077, "name": "Noir", "slug": "noir", "dynamic": False, "items": 2, "user_name": "wave", "last_updated_at": "2026-09-01T00:00:00.000Z"}
 PUBLIC = {"id": 555, "name": "Heists", "slug": "heists", "dynamic": False, "items": 1, "private": False, "user_name": "snoak", "updated": "2026-10-02T00:00:00.000Z"}
+TOKEN = "0123456789abcdef0123456789abcdef"
+SHARED = {"id": 4242, "name": "Capers", "slug": "capers", "dynamic": False, "items": 1, "private": True, "user_name": "snoak", "updated": "2026-10-03T00:00:00.000Z"}
 ITEM = {"id": 949, "rank": 1, "mediatype": "movie", "title": "Heat", "release_year": 1995, "ids": {"imdb": "tt0113277", "tmdb": 949}}
 
 
@@ -154,3 +156,120 @@ def test_writes_to_liked_lists_are_refused(monkeypatch, lid):
         pl.add(adapter, lid, [{"type": "movie", "ids": {"tmdb": 807}}])
     with pytest.raises(pl.MDBListNotOwnedError):
         pl.rename(adapter, lid, "Mine")
+
+
+@pytest.mark.parametrize("ref", [f"https://mdblist.com/lists/share/{TOKEN}/", f"mdblist.com/lists/share/{TOKEN}", f"share:{TOKEN}"])
+def test_resolve_share_link_reads_private_list(monkeypatch, ref):
+    adapter, calls = _adapter(monkeypatch, {("GET", f"{B}/lists/share/{TOKEN}"): [SHARED]})
+    res = pl.resolve(adapter, ref)
+    assert res.id == f"share:{TOKEN}" and res.name == "Capers by snoak"
+    assert "share_token" not in res.extra and res.extra["list_id"] == "4242" and res.extra["private"]
+    assert res.extra["endpoint_type"] == "share_link" and res.extra["public_list"] and not res.can_add and not res.can_remove
+    assert ("GET", f"{B}/lists/4242") not in calls
+
+
+def test_resolve_share_link_to_own_list_returns_own_resource(monkeypatch):
+    adapter, _ = _adapter(monkeypatch, {("GET", f"{B}/lists/share/{TOKEN}"): [{**SHARED, "id": 37673}]})
+    res = pl.resolve(adapter, f"https://mdblist.com/lists/share/{TOKEN}")
+    assert res.id == "37673" and res.can_add
+
+
+def test_saved_share_id_of_own_list_stays_a_share_link(monkeypatch):
+    adapter, _ = _adapter(monkeypatch, {("GET", f"{B}/lists/share/{TOKEN}"): [{**SHARED, "id": 37673}]})
+    res = pl.resolve(adapter, f"share:{TOKEN}")
+    assert res.id == f"share:{TOKEN}" and res.extra["endpoint_type"] == "share_link"
+
+
+def test_own_list_with_expired_auth_asks_to_reconnect(monkeypatch):
+    adapter, _ = _adapter(monkeypatch, {("GET", f"{B}/lists/user"): _Resp({}, 401)})
+    with pytest.raises(PlaylistAuthError):
+        pl.get_snapshot(adapter, "37673")
+    with pytest.raises(PlaylistAuthError):
+        pl.resolve(adapter, "37673")
+
+
+def test_resolve_dead_share_link(monkeypatch):
+    adapter, _ = _adapter(monkeypatch, {})
+    with pytest.raises(PlaylistUnavailableError):
+        pl.resolve(adapter, f"https://mdblist.com/lists/share/{TOKEN}")
+
+
+def test_snapshot_of_share_link_reads_share_items(monkeypatch):
+    routes = {("GET", f"{B}/lists/share/{TOKEN}"): [SHARED], ("GET", f"{B}/lists/share/{TOKEN}/items"): [ITEM]}
+    adapter, calls = _adapter(monkeypatch, routes)
+    snap = pl.get_snapshot(adapter, f"share:{TOKEN}")
+    assert snap.resource.id == f"share:{TOKEN}" and not snap.resource.can_add
+    assert [it.item.get("title") for it in snap.items] == ["Heat"]
+    assert not any(url.startswith(f"{B}/lists/4242") for _, url in calls)
+
+
+def test_snapshot_of_revoked_share_link_hides_token(monkeypatch):
+    adapter, _ = _adapter(monkeypatch, {})
+    with pytest.raises(PlaylistUnavailableError) as err:
+        pl.get_snapshot(adapter, f"share:{TOKEN}")
+    assert TOKEN not in str(err.value) and "no longer shared" in str(err.value)
+    fallback = pl._public_list_resource(adapter, f"share:{TOKEN}")
+    assert TOKEN not in fallback.name and fallback.extra["endpoint_type"] == "share_link"
+
+
+def test_share_lookup_failure_does_not_log_token(monkeypatch):
+    adapter, _ = _adapter(monkeypatch, {})
+    logged = []
+
+    def boom(adapter, method, url, **kwargs):
+        raise ConnectionError(f"Max retries exceeded with url: {url}")
+
+    monkeypatch.setattr(pl, "mdblist_request", boom)
+    monkeypatch.setattr(pl, "_warn", lambda event, **fields: logged.append((event, fields)))
+    pl._public_list_resource(adapter, f"share:{TOKEN}")
+    assert logged and all(TOKEN not in str(fields) for _, fields in logged)
+
+
+def test_share_link_to_liked_list_keeps_share_reads(monkeypatch):
+    adapter, _ = _adapter(monkeypatch, {("GET", f"{B}/lists/share/{TOKEN}"): [{**SHARED, "id": 121077}]})
+    res = pl.resolve(adapter, f"https://mdblist.com/lists/share/{TOKEN}")
+    assert res.id == f"share:{TOKEN}" and res.extra["endpoint_type"] == "share_link"
+
+
+def test_share_prefix_is_case_insensitive(monkeypatch):
+    routes = {("GET", f"{B}/lists/share/{TOKEN}"): [SHARED], ("GET", f"{B}/lists/share/{TOKEN}/items"): [ITEM]}
+    adapter, _ = _adapter(monkeypatch, routes)
+    assert pl.get_snapshot(adapter, f"SHARE:{TOKEN}").resource.id == f"share:{TOKEN}"
+
+
+def test_writes_to_share_link_are_refused(monkeypatch):
+    adapter, _ = _adapter(monkeypatch, {("GET", f"{B}/lists/share/{TOKEN}"): [SHARED]})
+    with pytest.raises(pl.MDBListNotOwnedError):
+        pl.add(adapter, f"share:{TOKEN}", [{"type": "movie", "ids": {"tmdb": 807}}])
+
+
+def test_share_link_with_server_error_is_not_reported_as_revoked(monkeypatch):
+    adapter, _ = _adapter(monkeypatch, {("GET", f"{B}/lists/share/{TOKEN}"): _Resp({}, 503)})
+    with pytest.raises(pl.MDBListPlaylistError):
+        pl.resolve(adapter, f"https://mdblist.com/lists/share/{TOKEN}")
+
+
+def test_share_link_with_expired_auth_asks_to_reconnect(monkeypatch):
+    adapter, _ = _adapter(monkeypatch, {("GET", f"{B}/lists/share/{TOKEN}"): _Resp({}, 401)})
+    with pytest.raises(PlaylistAuthError):
+        pl.resolve(adapter, f"https://mdblist.com/lists/share/{TOKEN}")
+
+
+def test_share_link_add_fails_retryably_when_own_lists_fail(monkeypatch):
+    routes = {
+        ("GET", f"{B}/lists/user"): _Resp({}, 500),
+        ("GET", f"{B}/lists/share/{TOKEN}"): [{**SHARED, "id": 37673}],
+        ("GET", f"{B}/lists/share/{TOKEN}/items"): [ITEM],
+    }
+    adapter, _ = _adapter(monkeypatch, routes)
+    with pytest.raises(pl.MDBListPlaylistError):
+        pl.resolve(adapter, f"https://mdblist.com/lists/share/{TOKEN}")
+    assert [it.item.get("title") for it in pl.get_snapshot(adapter, f"share:{TOKEN}").items] == ["Heat"]
+
+
+def test_saved_share_link_with_expired_auth_asks_to_reconnect(monkeypatch):
+    routes = {("GET", f"{B}/lists/share/{TOKEN}"): _Resp({}, 401), ("GET", f"{B}/lists/share/{TOKEN}/items"): _Resp({}, 401)}
+    adapter, _ = _adapter(monkeypatch, routes)
+    with pytest.raises(PlaylistAuthError):
+        pl.get_snapshot(adapter, f"share:{TOKEN}")
+

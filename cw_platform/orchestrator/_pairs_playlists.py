@@ -7,6 +7,8 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
+from _logging import _redact_log_text
+
 from ..playlists_runner import resolve_pair_mappings, run_mapping, store_result
 
 
@@ -22,7 +24,7 @@ def _store_failure(mapping: Mapping[str, Any], error: Exception, *, dry_run: boo
         return
     try:
         store_result(mapping, {
-            "ok": False, "mapping_id": str(mapping.get("id") or ""), "errors": 1, "error": str(error),
+            "ok": False, "mapping_id": str(mapping.get("id") or ""), "errors": 1, "error": _redact_log_text(error),
             "added": 0, "removed": 0, "reordered": 0, "unresolved": [], "warnings": [],
             "finished_at": int(time.time()),
         })
@@ -107,7 +109,7 @@ def run_playlist_mappings(
                     pass
         except Exception as e:
             totals["errors"] += 1
-            _emit(ctx, "playlist:mapping:error", src=src, dst=dst, mapping=mapping_id, error=str(e))
+            _emit(ctx, "playlist:mapping:error", src=src, dst=dst, mapping=mapping_id, error=_redact_log_text(e))
             _store_failure(mapping, e, dry_run=dry_run)
             continue
 

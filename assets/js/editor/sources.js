@@ -82,11 +82,16 @@
     }
   }
 
+  function playlistIdLabel(id) {
+    const raw = String(id || "");
+    return raw.toLowerCase().startsWith("share:") ? T("playlists.listType.shareLink") : raw;
+  }
+
   function playlistEndpointLabel(ep) {
     if (!ep) return T("editor.sources.endpoint");
     const name = String(ep.name || ep.id || T("editor.sources.endpoint"));
     const provider = String(ep.provider_label || ep.provider || "").trim();
-    const playlist = String(ep.playlist_name || ep.playlist_id || "").trim();
+    const playlist = String(ep.playlist_name || playlistIdLabel(ep.playlist_id) || "").trim();
     const type = String(ep.playlist_type || ep.resource_kind || ep.kind || "").trim();
     const parts = [name];
     if (provider) parts.push(provider);
