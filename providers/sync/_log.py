@@ -13,6 +13,7 @@ from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Any
 
+from _logging import redact_share_tokens
 from cw_platform import capture_mode
 
 _LEVELS: dict[str, int] = {
@@ -180,7 +181,7 @@ def log(provider: str, feature: str, level: str, msg: str, **fields: Any) -> Non
     payload = {**base, **fields}
 
     if fmt == "json":
-        line = json.dumps(payload, ensure_ascii=False)
+        line = redact_share_tokens(json.dumps(payload, ensure_ascii=False))
         print(line, flush=True)
         _append_ui_log(provider_s, line)
         _append_capture_progress(provider_s, feature_s, base["msg"], fields)
@@ -193,6 +194,7 @@ def log(provider: str, feature: str, level: str, msg: str, **fields: Any) -> Non
     line = f"{head} {lvl} {base['msg']}"
     if tail:
         line = f"{line} {tail}"
+    line = redact_share_tokens(line)
     print(line, flush=True)
     _append_ui_log(provider_s, line)
     _append_capture_progress(provider_s, feature_s, base["msg"], fields)

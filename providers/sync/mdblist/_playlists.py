@@ -17,6 +17,7 @@ from cw_platform.id_map import canonical_key, minimal as id_minimal
 from cw_platform.playlists import (
     PLAYLIST_KIND_REGULAR,
     PLAYLIST_KIND_SMART,
+    PlaylistAuthError,
     PlaylistItem,
     PlaylistLinkError,
     PlaylistReadOnlyError,
@@ -37,6 +38,8 @@ URL_LIKED_LISTS = f"{BASE}/lists/liked"
 URL_LIST = f"{BASE}/lists/{{id}}"
 URL_LIST_BY_NAME = f"{BASE}/lists/{{user}}/{{slug}}"
 URL_LIST_ITEMS = f"{BASE}/lists/{{id}}/items"
+URL_SHARE = f"{BASE}/lists/share/{{token}}"
+URL_SHARE_ITEMS = f"{BASE}/lists/share/{{token}}/items"
 URL_LIST_ADD = f"{BASE}/lists/{{id}}/items/add"
 URL_LIST_REMOVE = f"{BASE}/lists/{{id}}/items/remove"
 URL_CREATE_LIST = f"{BASE}/lists/user/add"
@@ -46,6 +49,7 @@ URL_USER = f"{BASE}/user"
 _PROVIDER = "MDBLIST"
 _FEATURE = "playlists"
 WATCHLIST_ID = "__watchlist__"
+SHARE_PREFIX = "share:"
 _STATIC_MEDIA_TYPES = ("movie", "show", "season", "episode")
 _WRITE_GROUPS = {"movie": "movies", "show": "shows", "season": "seasons", "episode": "episodes"}
 _MDBLIST_HOSTS = {"mdblist.com", "www.mdblist.com"}
@@ -160,7 +164,31 @@ def _normalize_row(row: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _resource_from_list(adapter: Any, row: Mapping[str, Any], *, endpoint_type: str = "") -> PlaylistResource | None:
+def _share_token(playlist_id: Any) -> str:
+    lid = str(playlist_id or "").strip()
+    return lid[len(SHARE_PREFIX):].strip() if lid.lower().startswith(SHARE_PREFIX) else ""
+
+
+def _canonical_id(playlist_id: Any) -> str:
+    token = _share_token(playlist_id)
+    return f"{SHARE_PREFIX}{token}" if token else str(playlist_id or "").strip()
+
+
+def _log_id(playlist_id: Any) -> str:
+    return "share" if _share_token(playlist_id) else str(playlist_id or "").strip()
+
+
+def _share_url(template: str, token: str) -> str:
+    return template.format(token=quote(token, safe=""))
+
+
+def _resource_from_list(
+    adapter: Any,
+    row: Mapping[str, Any],
+    *,
+    endpoint_type: str = "",
+    share_token: str = "",
+) -> PlaylistResource | None:
     lid = row.get("id")
     if lid is None:
         return None
@@ -188,9 +216,11 @@ def _resource_from_list(adapter: Any, row: Mapping[str, Any], *, endpoint_type: 
     }
     if not owned:
         extra.update({"public_list": True, "can_rename": False, "can_delete": False})
+    if share_token:
+        extra["list_id"] = str(lid)
     return PlaylistResource(
         provider=_PROVIDER,
-        id=str(lid),
+        id=f"{SHARE_PREFIX}{share_token}" if share_token else str(lid),
         name=name if owned or not owner else f"{name} by {owner}",
         instance=_instance_id(adapter),
         kind=PLAYLIST_KIND_SMART if dynamic else PLAYLIST_KIND_REGULAR,
@@ -251,6 +281,9 @@ def list_resources(adapter: Any) -> list[PlaylistResource]:
     if not has_auth(cfg_section(adapter)):
         return []
     r = mdblist_request(adapter, "GET", URL_USER_LISTS, params={"apikey": _apikey(adapter)})
+    if r.status_code == 401:
+        _warn("http_failed", op="list_resources", status=r.status_code)
+        raise PlaylistAuthError("MDBList list discovery unauthorized")
     if not (200 <= r.status_code < 300):
         _warn("http_failed", op="list_resources", status=r.status_code)
         raise MDBListPlaylistError(f"mdblist list discovery failed: http {r.status_code}")
@@ -292,9 +325,14 @@ def _first_row(data: Any) -> Mapping[str, Any] | None:
 
 def _list_detail(adapter: Any, url: str) -> Mapping[str, Any] | None:
     r = mdblist_request(adapter, "GET", url, params={"apikey": _apikey(adapter)})
-    if not (200 <= r.status_code < 300):
+    if r.status_code in (403, 404):
         _info("list_lookup_missed", status=r.status_code)
         return None
+    if r.status_code == 401:
+        raise PlaylistAuthError("MDBList list lookup unauthorized")
+    if not (200 <= r.status_code < 300):
+        _warn("http_failed", op="list_lookup", status=r.status_code)
+        raise MDBListPlaylistError(f"MDBList list lookup failed: http {r.status_code}")
     return _first_row(_body(r, None))
 
 
@@ -312,31 +350,54 @@ def _public_from_row(adapter: Any, row: Mapping[str, Any] | None, label: str) ->
     return res
 
 
+def _share_unavailable() -> PlaylistUnavailableError:
+    return PlaylistUnavailableError("The MDBList share link is invalid or the list is no longer shared")
+
+
+def _shared_from_row(adapter: Any, row: Mapping[str, Any] | None, token: str, *, prefer_owned: bool) -> PlaylistResource:
+    if row is None:
+        raise _share_unavailable()
+    owned = _find_owned_resource(adapter, row.get("id")) if prefer_owned else None
+    if owned is not None:
+        return owned
+    res = _resource_from_list(adapter, row, endpoint_type="share_link", share_token=token)
+    if res is None:
+        raise _share_unavailable()
+    return res
+
+
 def _public_list_resource(adapter: Any, lid: str) -> PlaylistResource:
+    token = _share_token(lid)
     try:
-        row = _list_detail(adapter, URL_LIST.format(id=quote(lid, safe="")))
-        if row is not None and not row.get("private"):
-            res = _resource_from_list(adapter, row, endpoint_type="public_list")
+        url = _share_url(URL_SHARE, token) if token else URL_LIST.format(id=quote(lid, safe=""))
+        row = _list_detail(adapter, url)
+        if row is not None and (token or not row.get("private")):
+            res = _resource_from_list(adapter, row, endpoint_type="share_link" if token else "public_list", share_token=token)
             if res:
                 return res
-    except SyncCancelled:
+    except (SyncCancelled, PlaylistAuthError):
         raise
     except Exception as e:
-        _warn("public_list_lookup_failed", list_id=lid, error=str(e))
+        _warn("public_list_lookup_failed", list_id=_log_id(lid), error=type(e).__name__ if token else str(e))
+    extra: dict[str, Any] = {"unresolved": True, "public_list": True, "can_rename": False, "can_delete": False}
+    if token:
+        extra.update({"endpoint_type": "share_link", "source_kind": "share_link"})
     return PlaylistResource(
         provider=_PROVIDER,
         id=lid,
-        name=lid,
+        name="MDBList share link" if token else lid,
         instance=_instance_id(adapter),
         can_read=True,
         can_add=False,
         can_remove=False,
         can_reorder=False,
-        extra={"unresolved": True, "public_list": True, "can_rename": False, "can_delete": False},
+        extra=extra,
     )
 
 
 def _unavailable(resource: PlaylistResource) -> PlaylistUnavailableError:
+    if resource.extra.get("endpoint_type") == "share_link":
+        return _share_unavailable()
     label = resource.name or resource.id
     if resource.extra.get("unresolved"):
         return PlaylistUnavailableError(f"The MDBList list {label} could not be read. It may be private or deleted")
@@ -383,31 +444,37 @@ def get_snapshot(adapter: Any, playlist_id: Any) -> PlaylistSnapshot:
         _info("snapshot_done", list_id=WATCHLIST_ID, count=len(items))
         return PlaylistSnapshot(resource=resource, items=items, checkpoint=None)
 
-    lid = str(playlist_id or "").strip()
-    resource = _find_resource(adapter, lid) or _public_list_resource(adapter, lid)
+    lid = _canonical_id(playlist_id)
+    known = None if _share_token(lid) else _find_resource(adapter, lid)
+    resource = known or _public_list_resource(adapter, lid)
 
     stamp = _snapshot_stamp(resource)
     cached = _memo_get(adapter, lid, stamp)
     if cached is not None:
-        _info("snapshot_unchanged", list_id=lid, count=len(cached))
+        _info("snapshot_unchanged", list_id=_log_id(lid), count=len(cached))
         return PlaylistSnapshot(resource=resource, items=cached, checkpoint=None)
 
     items: list[PlaylistItem] = []
     pager = CursorPager(1000)
     apikey = _apikey(adapter)
+    token = _share_token(lid)
+    items_url = _share_url(URL_SHARE_ITEMS, token) if token else URL_LIST_ITEMS.format(id=lid)
     pos = 0
     while True:
         r = mdblist_request(
             adapter,
             "GET",
-            URL_LIST_ITEMS.format(id=lid),
+            items_url,
             params={"apikey": apikey, **pager.params(), "unified": "true"},
         )
+        if r.status_code == 401:
+            _warn("list_unauthorized", list_id=_log_id(lid))
+            raise PlaylistAuthError("MDBList list read unauthorized")
         if pager.pages == 0 and r.status_code in (403, 404):
-            _warn("list_unavailable", list_id=lid, status=r.status_code)
+            _warn("list_unavailable", list_id=_log_id(lid), status=r.status_code)
             raise _unavailable(resource)
         if not (200 <= r.status_code < 300):
-            _warn("http_failed", op="get_snapshot", status=r.status_code, list_id=lid)
+            _warn("http_failed", op="get_snapshot", status=r.status_code, list_id=_log_id(lid))
             raise MDBListPlaylistError("MDBList playlist read failed")
         data = r.json() if (r.text or "").strip() else {}
         require_page(data, "playlist")
@@ -430,7 +497,7 @@ def get_snapshot(adapter: Any, playlist_id: Any) -> PlaylistSnapshot:
 
     items.sort(key=lambda it: (it.position is None, it.position if it.position is not None else 0))
     _memo_put(adapter, lid, stamp, items)
-    _info("snapshot_done", list_id=lid, count=len(items))
+    _info("snapshot_done", list_id=_log_id(lid), count=len(items))
     return PlaylistSnapshot(resource=resource, items=items, checkpoint=None)
 
 
@@ -453,6 +520,11 @@ def _link_parts(ref: Any) -> list[str]:
 
 def resolve(adapter: Any, ref: Any) -> PlaylistResource:
     parts = _link_parts(ref)
+    link_token = parts[1] if len(parts) == 2 and parts[0].lower() == "share" else ""
+    token = link_token or (_share_token(parts[0]) if len(parts) == 1 else "")
+    if token:
+        row = _list_detail(adapter, _share_url(URL_SHARE, token))
+        return _shared_from_row(adapter, row, token, prefer_owned=bool(link_token))
     if len(parts) == 1 and parts[0].isdigit():
         lid = parts[0]
         return _find_resource(adapter, lid) or _public_from_row(adapter, _list_detail(adapter, URL_LIST.format(id=lid)), lid)
