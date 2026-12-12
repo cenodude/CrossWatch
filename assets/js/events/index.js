@@ -45,6 +45,13 @@ const TS = (v) => {
   return window.CW?.ProfileDateTime?.format?.(date, options) ?? date.toLocaleString((window.CW?.I18n || window.__cwI18n)?.locale, options);
 };
 
+const TSH = (v) => {
+  const n = Number(v || 0);
+  if (!n) return "";
+  const options = { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" };
+  return window.CW?.ProfileDateTime?.html?.(new Date(n * 1000), options) ?? esc(TS(n));
+};
+
 const maybeTS = (v) => {
   if (v == null || v === "") return "";
   const n = Number(v);
@@ -1271,7 +1278,7 @@ export default {
           <span class="ev-summary">${esc([g.domain === "scrobble" ? activitySummary(g) : detail || statusLabel(g.status, g.domain), count].filter(Boolean).join(" · "))}</span>
           ${routeTiles}
         </span>
-        <span class="ev-row-end"><time class="ev-time">${esc(TS(g.last_event_at))}</time><span class="ev-badge ${sv}">${esc(statusLabel(g.status, g.domain))}</span></span>
+        <span class="ev-row-end"><time class="ev-time">${TSH(g.last_event_at)}</time><span class="ev-badge ${sv}">${esc(statusLabel(g.status, g.domain))}</span></span>
         <span class="ev-rowact">
           <button class="ev-ack" type="button" title="${g.acknowledged_at ? TH("events.reviewedUndo") : TH("events.markActivityReviewed")}" aria-label="${g.acknowledged_at ? T("events.markActivityUnreviewed") : T("events.markActivityReviewed")}" data-ack="${g.id}"><span class="material-symbols-rounded" aria-hidden="true">${g.acknowledged_at ? "check_circle" : "check"}</span></button>
         </span>
@@ -1291,7 +1298,7 @@ export default {
           ${eventRouteHTML(e, feat ? `<span class="ev-meta">${esc(feat)}</span>` : "")}
           ${item ? `<span class="ev-item">${esc(item)}</span>` : ""}
         </span>
-        <span class="ev-time">${esc(TS(e.created_at))}</span>
+        <span class="ev-time">${TSH(e.created_at)}</span>
         <span class="ev-rowact">
           <button class="ev-ack" type="button" title="${e.acknowledged_at ? TH("events.reviewedUndo") : TH("events.acknowledge")}" aria-label="${e.acknowledged_at ? T("events.markEventUnreviewed") : T("events.markEventReviewed")}" data-ack="${e.id}"><span class="material-symbols-rounded" aria-hidden="true">${e.acknowledged_at ? "check_circle" : "check"}</span></button>
         </span>
@@ -1893,14 +1900,14 @@ export default {
         const row = result.group || {};
         const status = result.unavailable ? T("events.detailsUnavailable") : statusLabel(row.status, row.domain);
         const reason = reasonLabel(row.reason, row.reason_label || row.reason_code);
-        return `<details class="ev-delivery"><summary>${withProviderLogos(instLabel(row.destination_provider, row.destination_instance))}<span class="ev-pill ${groupSev(row)}">${esc(status)}</span></summary><div class="ev-delivery-body">${result.unavailable ? TH("events.deliveryFailed") : `<p>${esc(reason || row.summary || status)}</p>${kvGrid([[T("events.f.profile"), esc(instLabel(row.destination_provider, row.destination_instance))], [T("events.k.lastUpdate"), esc(TS(row.last_event_at))], [T("events.k.records"), esc(row.event_count || 0)]])}<details class="ev-tech"><summary>${TH("events.deliveryRecords")}</summary><div class="ev-tech-body"><pre>${esc(JSON.stringify(result.events || [], null, 2))}</pre></div></details>`}</div></details>`;
+        return `<details class="ev-delivery"><summary>${withProviderLogos(instLabel(row.destination_provider, row.destination_instance))}<span class="ev-pill ${groupSev(row)}">${esc(status)}</span></summary><div class="ev-delivery-body">${result.unavailable ? TH("events.deliveryFailed") : `<p>${esc(reason || row.summary || status)}</p>${kvGrid([[T("events.f.profile"), esc(instLabel(row.destination_provider, row.destination_instance))], [T("events.k.lastUpdate"), TSH(row.last_event_at)], [T("events.k.records"), esc(row.event_count || 0)]])}<details class="ev-tech"><summary>${TH("events.deliveryRecords")}</summary><div class="ev-tech-body"><pre>${esc(JSON.stringify(result.events || [], null, 2))}</pre></div></details>`}</div></details>`;
       }).join("")}</section>`;
 
       const timeline = playbackTimeline(events).slice().reverse().map((e) => {
         const es = sevOf(e);
         const pct = detailOf(e).progress;
         const desc = [eventDesc(e), pct != null ? String(pct) + "%" : "", deliveries.length > 1 ? instLabel(e.destination_provider, e.destination_instance) : ""].filter(Boolean).join(" · ");
-        return `<div class="ev-tl" data-id="${e.id}"><span class="ev-tl-time">${esc(TS(e.created_at))}</span><span class="ev-tl-dot ${es}"></span><div class="ev-tl-body"><span class="ev-tl-head"><span class="ev-tl-title">${esc(titleLine(e))}</span><span class="ev-badge ${es}">${esc(badgeOf(e))}</span></span>${desc ? `<span class="ev-tl-desc">${esc(desc)}</span>` : ""}${cloudResultsHTML(e)}${failureDetailsHTML(e, events)}</div></div>`;
+        return `<div class="ev-tl" data-id="${e.id}"><span class="ev-tl-time">${TSH(e.created_at)}</span><span class="ev-tl-dot ${es}"></span><div class="ev-tl-body"><span class="ev-tl-head"><span class="ev-tl-title">${esc(titleLine(e))}</span><span class="ev-badge ${es}">${esc(badgeOf(e))}</span></span>${desc ? `<span class="ev-tl-desc">${esc(desc)}</span>` : ""}${cloudResultsHTML(e)}${failureDetailsHTML(e, events)}</div></div>`;
       }).join("");
 
       const detailsPane = kvGrid([
@@ -1912,13 +1919,13 @@ export default {
         account ? [T("events.k.account"), esc(account)] : null,
         manualMark ? [T("events.k.trigger"), T("events.k.manualMark")] : null,
         isRating ? (rating != null ? [T("events.k.rating"), `${esc(rating)}/10`] : null) : (progress != null ? [T("events.feature.progress"), `${esc(progress)}%`] : null),
-        [T("events.k.firstSeen"), esc(TS(g.first_event_at))],
-        [T("events.k.lastSeen"), esc(TS(g.last_event_at))],
+        [T("events.k.firstSeen"), TSH(g.first_event_at)],
+        [T("events.k.lastSeen"), TSH(g.last_event_at)],
         g.reason ? [T("events.k.reason"), esc(g.reason)] : null,
       ]);
       const rawPane = `<div class="ev-dsec"><h5>${TH("events.rawData")}</h5><details class="ev-tech"><summary>${TH("events.fullPayload")}</summary><div class="ev-tech-body"><pre>${esc(JSON.stringify({ group: g, deliveries }, null, 2))}</pre></div></details></div>`;
 
-      const relRow = (r) => `<button class="ev-rel" type="button" data-gid="${r.id}"><span class="ev-rel-ic ${groupSev(r)}"><span class="material-symbols-rounded" aria-hidden="true">${groupIcon(r)}</span></span><span class="ev-rel-badge ${groupSev(r)}">${esc(statusLabel(r.status, r.domain))}</span><span class="ev-rel-title">${esc(r.summary || titleOf(r) || "")}</span><span class="ev-rel-time">${esc(TS(r.last_event_at))}</span></button>`;
+      const relRow = (r) => `<button class="ev-rel" type="button" data-gid="${r.id}"><span class="ev-rel-ic ${groupSev(r)}"><span class="material-symbols-rounded" aria-hidden="true">${groupIcon(r)}</span></span><span class="ev-rel-badge ${groupSev(r)}">${esc(statusLabel(r.status, r.domain))}</span><span class="ev-rel-title">${esc(r.summary || titleOf(r) || "")}</span><span class="ev-rel-time">${TSH(r.last_event_at)}</span></button>`;
       const relHTML = related.length ? related.slice(0, 12).map(relRow).join("") : "";
 
       const ackLabel = g.acknowledged_at ? T("events.reviewed") : T("events.markReviewed");
@@ -1930,7 +1937,7 @@ export default {
           <div class="ev-dhead-row">
             <span class="ev-badge ${sv}">${esc(statusLabel(g.status, g.domain))}</span>
             <span class="ev-dhead-spacer"></span>
-            <span class="ev-dtime">${esc(TS(g.last_event_at))}</span>
+            <span class="ev-dtime">${TSH(g.last_event_at)}</span>
             <button class="ev-hbtn ev-hbtn-accent${g.acknowledged_at ? " on" : ""}" id="ev-ack-detail" type="button"><span class="material-symbols-rounded" aria-hidden="true">${ackIcon}</span><span>${ackLabel}</span></button>
           </div>
           <div class="ev-dtitle">${esc(item || g.summary || "")}</div>
@@ -2018,7 +2025,7 @@ export default {
         const desc = eventDesc(e);
         return `
         <div class="ev-tl" data-id="${e.id}">
-          <span class="ev-tl-time">${esc(TS(e.created_at))}</span>
+          <span class="ev-tl-time">${TSH(e.created_at)}</span>
           <span class="ev-tl-dot ${es}"></span>
           <div class="ev-tl-body">
             <span class="ev-tl-head"><span class="ev-tl-title">${esc(titleLine(e))}</span><span class="ev-badge ${es}">${esc(badgeOf(e))}</span></span>
@@ -2042,8 +2049,8 @@ export default {
       const detailsPane = isRun
         ? `<div class="ev-dsec"><h5>${TH("events.runDetails")}</h5>${kvGrid([
           [T("events.k.records"), esc(String(g.event_count || events.length))],
-          [T("events.badge.started"), esc(TS(g.first_event_at))],
-          [st === "running" ? T("events.k.lastUpdate") : T("events.k.finished"), esc(TS(g.last_event_at))],
+          [T("events.badge.started"), TSH(g.first_event_at)],
+          [st === "running" ? T("events.k.lastUpdate") : T("events.k.finished"), TSH(g.last_event_at)],
         ])}</div>`
         :
         `<div class="ev-dsec"><h5>${TH("events.k.event")}</h5>${kvGrid([
@@ -2052,8 +2059,8 @@ export default {
           [T("events.k.item"), item ? esc(item) : "–"],
           [T("events.k.reason"), esc(reason || "–")],
           [T("events.k.events"), esc(String(g.event_count || events.length))],
-          [T("events.k.firstSeen"), esc(TS(g.first_event_at))],
-          [T("events.k.lastSeen"), esc(TS(g.last_event_at))],
+          [T("events.k.firstSeen"), TSH(g.first_event_at)],
+          [T("events.k.lastSeen"), TSH(g.last_event_at)],
         ])}</div>` +
         `<div class="ev-dsec"><h5>${TH("events.k.route")}</h5>${kvGrid([
           [T("events.f.feature"), esc(feat)],
@@ -2099,7 +2106,7 @@ export default {
             <span class="ev-rel-ic ${groupSev(r)}"><span class="material-symbols-rounded" aria-hidden="true">${groupIcon(r)}</span></span>
             <span class="ev-rel-badge ${groupSev(r)}">${esc(statusLabel(r.status, r.domain))}</span>
             <span class="ev-rel-title">${esc(primary || "")}</span>
-            <span class="ev-rel-time">${esc(TS(r.last_event_at))}</span>
+            <span class="ev-rel-time">${TSH(r.last_event_at)}</span>
           </button>`;
       const relHTML = related.length
         ? related.slice(0, 12).map((r) => relRow(r, r.summary || titleOf(r))).join("")
@@ -2146,7 +2153,7 @@ export default {
           <div class="ev-dhead-row">
             <span class="ev-badge ${sv}">${esc(statusLabel(g.status, g.domain))}</span>
             <span class="ev-dhead-spacer"></span>
-            <span class="ev-dtime">${esc(TS(g.last_event_at))}</span>
+            <span class="ev-dtime">${TSH(g.last_event_at)}</span>
             ${runId ? `<button class="ev-hbtn" id="ev-open-logs" type="button"><span class="material-symbols-rounded" aria-hidden="true">terminal</span><span>${TH("events.viewLogs")}</span></button>` : ""}
             <button class="ev-hbtn" id="ev-copy" type="button" title="${TH("events.copyThread")}"><span class="material-symbols-rounded" aria-hidden="true">content_copy</span><span>${TH("events.copy")}</span></button>
             <button class="ev-hbtn ev-hbtn-accent${g.acknowledged_at ? " on" : ""}" id="ev-ack-detail" type="button"><span class="material-symbols-rounded" aria-hidden="true">${ackIcon}</span><span>${ackLabel}</span></button>
@@ -2301,7 +2308,7 @@ export default {
           <div class="ev-dhead-row">
             <span class="ev-badge ${sv}">${esc(badgeOf(e))}</span>
             <span class="ev-dhead-spacer"></span>
-            <span class="ev-dtime">${esc(TS(g.last_event_at || e.created_at))}</span>
+            <span class="ev-dtime">${TSH(g.last_event_at || e.created_at)}</span>
           </div>
           <div class="ev-dtitle">${esc(g.summary || e.title || titleLine(e))}</div>
         </div>
@@ -2327,7 +2334,7 @@ export default {
       const timeline = events.length
         ? events.slice().reverse().map((row) => {
           const rs = sevOf(row);
-          return `<div class="ev-tl" data-id="${esc(row.id || "")}"><span class="ev-tl-time">${esc(TS(row.created_at))}</span><span class="ev-tl-dot ${rs}"></span><span class="ev-tl-body"><span class="ev-tl-head"><span class="ev-tl-title">${esc(titleLine(row))}</span><span class="ev-badge ${rs}">${esc(badgeOf(row))}</span></span></span></div>`;
+          return `<div class="ev-tl" data-id="${esc(row.id || "")}"><span class="ev-tl-time">${TSH(row.created_at)}</span><span class="ev-tl-dot ${rs}"></span><span class="ev-tl-body"><span class="ev-tl-head"><span class="ev-tl-title">${esc(titleLine(row))}</span><span class="ev-badge ${rs}">${esc(badgeOf(row))}</span></span></span></div>`;
         }).join("")
         : `<div class="ev-empty ev-empty-inline">${TH("events.noTimeline")}</div>`;
       detailEl.innerHTML = `
@@ -2335,7 +2342,7 @@ export default {
           <div class="ev-dhead-row">
             <span class="ev-badge ${sv}">${esc(badgeOf(e))}</span>
             <span class="ev-dhead-spacer"></span>
-            <span class="ev-dtime">${esc(TS(g.last_event_at || e.created_at))}</span>
+            <span class="ev-dtime">${TSH(g.last_event_at || e.created_at)}</span>
             ${ackId ? `<button class="ev-hbtn ev-hbtn-accent${acknowledged ? " on" : ""}" id="ev-ack-detail" type="button"><span class="material-symbols-rounded" aria-hidden="true">${ackIcon}</span><span>${ackLabel}</span></button>` : ""}
           </div>
           <div class="ev-dtitle">${esc(g.summary || titleLine(e))}</div>
@@ -2399,7 +2406,7 @@ export default {
           <div class="ev-dhead-row">
             <span class="ev-badge ${sv}">${esc(badgeOf(e))}</span>
             <span class="ev-dhead-spacer"></span>
-            <span class="ev-dtime">${esc(TS(e.created_at))}</span>
+            <span class="ev-dtime">${TSH(e.created_at)}</span>
             <button class="ev-icon-btn" id="ev-copy" type="button" title="${TH("events.copyEvent")}" aria-label="${TH("events.copyEvent")}"><span class="material-symbols-rounded" aria-hidden="true">content_copy</span></button>
           </div>
           <div class="ev-dtitle">${esc(titleLine(e))}</div>

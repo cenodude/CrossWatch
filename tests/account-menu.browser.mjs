@@ -83,9 +83,9 @@ test('Mobile Back unwinds settings and tools before closing More without leaving
   const start = page.url();
   await page.locator('#cw-mobile-more').click();
   await panel.locator('#tab-tools').click();
-  await panel.locator('#cw-mobile-widgets > summary').click();
   await page.goBack();
-  await page.waitForFunction(() => document.querySelector('#cw-mobile-navigation').dataset.mobileView === 'tools');
+  await page.waitForFunction(() => document.querySelector('#cw-mobile-navigation').dataset.mobileView === 'main');
+  await panel.locator('#cw-mobile-widgets > summary').click();
   await page.goBack();
   await page.waitForFunction(() => document.querySelector('#cw-mobile-navigation').dataset.mobileView === 'main');
   await page.goBack();
@@ -101,17 +101,40 @@ test('Mobile Back unwinds settings and tools before closing More without leaving
   assert.equal(page.url(), start);
 });
 
-for (const theme of ['original','flat-dark','flat-light']) for (const shell of ['main','hub','profile']) test(`${theme}: ${shell} keeps compact Mobile settings in every menu`,async t=>{
+for (const theme of ['original','flat-dark','flat-light']) for (const shell of ['main','hub','profile']) test(`${theme}: ${shell} shows page tiles, then Tools, Settings and Mobile settings cards`,async t=>{
   const {page} = await fixture(t,{theme,shell,width:390,height:844});
   await page.locator('#cw-mobile-more').click();
   const panel = page.locator('#cw-mobile-navigation');
   const footer = panel.locator('#cw-mobile-widgets > summary');
-  assert.equal(await footer.isVisible(),true);
-  assert.ok((await footer.boundingBox()).height <= 48);
+  assert.equal(await panel.locator('.cw-mobile-sheet-heading strong').textContent(),'Menu');
+  assert.deepEqual(await panel.locator('.cw-mobile-menu-label').evaluateAll(nodes=>nodes.filter(node=>node.getClientRects().length).map(node=>node.textContent)), shell === 'hub' ? ['Hub','Pages'] : ['Pages']);
+  const items = selector => panel.evaluate((node,selector)=>[...node.querySelectorAll(selector)].filter(item=>item.getClientRects().length).map(item=>{const rect=item.getBoundingClientRect(),copy=item.cloneNode(true);copy.querySelectorAll('.material-symbols-rounded,.cw-mobile-row-hint').forEach(mark=>mark.remove());return {label:copy.textContent.trim(),hint:item.querySelector('.cw-mobile-row-hint')?.textContent||'',left:Math.round(rect.left),top:Math.round(rect.top),width:Math.round(rect.width),height:Math.round(rect.height)};}),selector);
+  const tiles = await items(':scope > .tab.cw-mobile-tile');
+  assert.deepEqual(tiles.map(tile=>tile.label),['Main','Hub','Captures','Playlists']);
+  assert.equal(new Set(tiles.map(tile=>tile.left)).size,2);
+  assert.equal(new Set(tiles.map(tile=>tile.top)).size,2);
+  const cards = await items('.cw-mobile-card');
+  assert.deepEqual(cards.map(card=>card.label),['Tools','Settings','Mobile settings']);
+  assert.equal(new Set(cards.map(card=>`${card.left}:${card.width}`)).size,1);
+  assert.ok(cards.every(card=>card.height>=64 && card.top>Math.max(...tiles.map(tile=>tile.top+tile.height)) && card.hint));
+  assert.equal(cards[0].left,Math.min(...tiles.map(tile=>tile.left)));
+  if (shell === 'hub') {
+    const hub = panel.locator('.cw-mobile-context-destinations');
+    assert.equal(await hub.locator('.cw-mobile-group').getAttribute('data-layout'),'grid');
+    assert.deepEqual(await hub.locator('[data-profile-tab-target]').evaluateAll(nodes=>nodes.map(node=>node.dataset.profileTabTarget)), await page.locator('.cw-profile-tabs [data-profile-tab]').evaluateAll(nodes=>nodes.map(node=>node.dataset.profileTab)));
+    assert.equal(await hub.locator('[aria-current="page"]').getAttribute('data-profile-tab-target'),'overview');
+    await page.evaluate(()=>document.querySelector('.cw-profile-tabs [data-profile-tab="history"]').addEventListener('click',()=>{window.hubTab='history';}));
+    await hub.locator('[data-profile-tab-target="history"]').click();
+    assert.equal(await page.evaluate(()=>window.hubTab),'history');
+    assert.equal(await page.locator('#cw-mobile-more').getAttribute('aria-expanded'),'false');
+    await page.locator('#cw-mobile-more').click();
+  } else {
+    assert.equal(await panel.locator('.cw-mobile-context-destinations [data-profile-tab-target]').count(),0);
+  }
   await panel.locator('.cw-mobile-sheet-close').click();
   await page.setViewportSize({width:740,height:360});
   await page.locator('#cw-mobile-more').click();
-  if (shell !== 'hub') await panel.locator('#tab-tools').click();
+  await footer.scrollIntoViewIfNeeded();
   assert.equal(await footer.evaluate(node=>{
     const box=node.getBoundingClientRect();
     return box.y>=0 && box.bottom<=innerHeight && node.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
@@ -119,7 +142,9 @@ for (const theme of ['original','flat-dark','flat-light']) for (const shell of [
   await panel.locator('.cw-mobile-sheet-close').click();
   await page.setViewportSize({width:390,height:844});
   await page.locator('#cw-mobile-more').click();
-  if (shell !== 'hub') await panel.locator('#tab-tools').click();
+  await panel.locator('#tab-tools').click();
+  assert.equal(await footer.isVisible(),false);
+  await panel.locator('.cw-mobile-sheet-back').click();
   await footer.click();
   assert.equal(await panel.getAttribute('data-mobile-view'),'settings');
   assert.equal(await panel.locator('.cw-mobile-sheet-heading strong').textContent(),'Mobile settings');
@@ -143,7 +168,7 @@ for (const theme of ['original','flat-dark','flat-light']) for (const shell of [
     await page.screenshot({path:`${process.env.CW_MENU_SCREENSHOTS}/${theme}-${shell}-mobile-settings.png`});
   }
   await panel.locator('.cw-mobile-sheet-back').click();
-  assert.equal(await panel.getAttribute('data-mobile-view'),shell==='hub'?'main':'tools');
+  assert.equal(await panel.getAttribute('data-mobile-view'),'main');
   assert.equal(await footer.isVisible(),true);
   assert.equal(await footer.evaluate(node=>document.activeElement===node),true);
   await panel.locator('.cw-mobile-sheet-close').click();
@@ -267,11 +292,17 @@ for (const shell of ['hub']) test(`${shell}: mobile page tabs stay below the Mor
   },shell);
   await page.locator('#cw-mobile-more').click();
   const tabs = page.locator('.cw-profile-tabs');
-  const covered = await page.locator('#cw-mobile-navigation .tab:visible').evaluateAll(nodes=>nodes.filter(node=>{
-    const rect=node.getBoundingClientRect();
-    return !node.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
-  }).map(node=>node.textContent));
-  assert.deepEqual(covered,[]);
+  const covered = await page.locator('#cw-mobile-navigation .tab:visible').evaluateAll(nodes=>{
+    const panel=document.querySelector('#cw-mobile-navigation').getBoundingClientRect();
+    const bottom=Math.min(panel.bottom,document.querySelector('#cw-mobile-bottom-nav').getBoundingClientRect().top);
+    const shown=nodes.filter(node=>{const rect=node.getBoundingClientRect();return rect.top>=panel.top+60 && rect.bottom<=bottom;});
+    return {shown:shown.length,covered:shown.filter(node=>{
+      const rect=node.getBoundingClientRect();
+      return !node.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+    }).map(node=>node.textContent)};
+  });
+  assert.ok(covered.shown>=4);
+  assert.deepEqual(covered.covered,[]);
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#cw-mobile-navigation').isVisible(),false);
   assert.equal(await tabs.isVisible(),true);
@@ -312,21 +343,25 @@ for (const shell of ['main','profile']) {
         const s=getComputedStyle(node);
         return {border:s.borderTopWidth,radius:s.borderTopLeftRadius,color:s.color,fill:s.webkitTextFillColor};
       });
-      assert.equal(style.border,'0px');
-      assert.equal(style.radius,'0px');
+      assert.equal(style.border,'1px');
+      assert.equal(style.radius,'16px');
       assert.equal(style.color,style.fill);
     }
     await page.setViewportSize({width:1440,height:900});
     assert.equal(await page.locator('#tab-settings').evaluate(node=>getComputedStyle(node).borderTopWidth),'0px');
     await page.setViewportSize({width:390,height:844});
     await page.locator('#cw-mobile-more').click();
-    assert.equal(await page.locator('#tab-settings').evaluate(node=>getComputedStyle(node).borderTopWidth),'0px');
+    assert.equal(await page.locator('#tab-settings').evaluate(node=>getComputedStyle(node).borderTopWidth),'1px');
     await page.evaluate(() => { window.navigationBuzzes = []; });
     await menu.locator('#tab-tools').click();
     assert.deepEqual(await page.evaluate(() => window.navigationBuzzes), [30]);
     assert.equal(await menu.locator('#cw-tools-menu').isVisible(),false);
     assert.equal(await menu.locator('#tab-settings').isVisible(),false);
-    assert.deepEqual(await menu.locator('.cw-mobile-tool-destinations .tab').evaluateAll(nodes=>nodes.filter(node=>node.getClientRects().length).map(node=>node.dataset.mobileRoute || 'back')), ['events','logs','analyzer','editor','import_export','fix_match','title_mappings','anime_mappings','maintenance','backups']);
+    const tools = await page.evaluate(() => [...document.querySelectorAll('#cw-tools-menu .cw-menu-item')].filter(node => !node.hidden).map(node => node.id.slice(4)));
+    assert.deepEqual(tools.filter(route => route !== 'anime_mappings'), ['events','logs','analyzer','editor','import_export','fix_match','title_mappings','maintenance','backups']);
+    assert.deepEqual(await menu.locator('.cw-mobile-tool-destinations .tab').evaluateAll(nodes=>nodes.filter(node=>node.getClientRects().length).map(node=>node.dataset.mobileRoute || 'back')), tools);
+    assert.deepEqual(await menu.locator('.cw-mobile-tool-destinations .cw-mobile-menu-label').allTextContents(), ['Monitoring','Data management','Matching','System']);
+    assert.deepEqual(await menu.locator('.cw-mobile-tool-destinations .cw-mobile-group').evaluateAll(nodes=>nodes.map(node=>node.dataset.layout)), ['list','tiles',tools.includes('anime_mappings')?'list':'tiles','tiles']);
     const backups=menu.locator('[data-mobile-route="backups"]');
     assert.equal(await backups.innerText().then(value=>value.includes('Backup & Restore')),true);
     assert.equal(await backups.evaluate(node=>node.scrollWidth<=node.clientWidth),true);
@@ -420,20 +455,27 @@ for (const shell of ['main','profile']) test(`${shell}: Help and About use local
 
 test('mobile Settings opens as its own view without the other destinations', async t => {
   const {page} = await fixture(t,{shell:'main',width:390,height:844});
-  await page.evaluate(() => {
-    const settings = document.getElementById('cw-settings-menu');
-    window.cwToggleSettingsMenu = () => settings.classList.toggle('hidden');
-    window.cwCloseSettingsMenu = () => settings.classList.add('hidden');
-  });
+  await page.evaluate(() => { window.cwSettingsMenuSelect = pane => { window.lastSettingsPane = pane; }; });
   await page.locator('#cw-mobile-more').click();
   const menu=page.locator('#cw-mobile-navigation');
   await menu.locator('#tab-settings').click();
-  assert.equal(await menu.locator('#cw-settings-menu').isVisible(),true);
+  const rows = menu.locator('.cw-mobile-settings-destinations .tab');
+  assert.deepEqual(await rows.evaluateAll(nodes=>nodes.map(node=>node.dataset.settingsPane)), ['overview','providers','sync','scrobbler','scheduling','app','maintenance']);
+  assert.equal(await rows.first().isVisible(),true);
+  assert.equal(await menu.locator('.cw-mobile-settings-destinations [aria-current="page"]').count(),0);
+  assert.deepEqual(await menu.locator('.cw-mobile-settings-destinations .cw-mobile-menu-label').allTextContents(), ['Configuration','System']);
+  assert.deepEqual(await menu.locator('.cw-mobile-settings-destinations .cw-mobile-group').evaluateAll(nodes=>nodes.map(node=>node.dataset.layout)), ['list','tiles','tiles']);
+  assert.equal(await menu.locator('#cw-settings-menu').isVisible(),false);
   assert.equal(await menu.locator('#tab-tools').isVisible(),false);
   assert.equal(await menu.locator('#tab-settings').isVisible(),false);
+  assert.equal(await menu.locator('#cw-mobile-widgets > summary').isVisible(),false);
   assert.equal(await menu.locator('.cw-mobile-sheet-heading strong').textContent(),'Settings');
   await menu.locator('.cw-mobile-sheet-back').click();
-  assert.equal(await menu.locator('#cw-settings-menu').isVisible(),false);
+  assert.equal(await rows.first().isVisible(),false);
   assert.equal(await menu.locator('#tab-tools').isVisible(),true);
   assert.equal(await menu.locator('#tab-settings').isVisible(),true);
+  await menu.locator('#tab-settings').click();
+  await menu.locator('.cw-mobile-settings-destinations [data-settings-pane="scrobbler"]').click();
+  await page.waitForFunction(() => window.lastSettingsPane === 'scrobbler');
+  assert.equal(await page.locator('#cw-mobile-more').getAttribute('aria-expanded'),'false');
 });

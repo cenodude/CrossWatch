@@ -265,14 +265,11 @@ for (const theme of ['flat-dark', 'flat-light', 'original']) test(`${theme}: My 
   }
 });
 
-test('Phones reach My history from the More sheet and can pin it as a shortcut', async (t) => {
+test('Phones can pin My history as a shortcut while the More sheet keeps its fixed rows', async (t) => {
   const {page} = await fixture(t, 'flat-dark', 390);
   await page.locator('#cw-mobile-more').click();
-  const link = page.locator('#cw-mobile-navigation a[data-mobile-route="history"]');
-  assert.equal(await link.isVisible(), true);
-  assert.equal(await link.getAttribute('href'), '/history');
-  assert.equal(await link.getAttribute('aria-current'), 'page');
-  assert.match(await link.textContent(), /My history/);
+  assert.equal(await page.locator('#cw-mobile-navigation a[data-mobile-route="history"]').count(), 0);
+  assert.equal(await page.locator('#cw-mobile-navigation #tab-profile').isVisible(), true);
   if (process.env.CW_PROFILE_SCREENSHOTS) await page.screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/my-history-more-390.png`});
   await page.evaluate(() => localStorage.setItem('cw.mobile.shortcuts.v1', JSON.stringify(['history'])));
   await page.reload();
@@ -415,7 +412,7 @@ test('Rewatch dates show in a tooltip from the icon before the watch date', asyn
   await tip.waitFor();
   assert.equal(await tip.locator('.cw-rewatch-tip-head strong').textContent(), 'Watched 2 times');
   const rows = await tip.locator('li').evaluateAll((nodes) => nodes.map((node) => [node.className, node.querySelector('b').textContent, node.querySelector('span').textContent, node.querySelector('small').textContent]));
-  const full = (epoch) => new Intl.DateTimeFormat('en-US', {day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit', timeZone:'UTC'}).format(new Date(epoch * 1000));
+  const full = (epoch) => new Intl.DateTimeFormat('en-US', {day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit', timeZone:'UTC'}).format(new Date(epoch * 1000));
   assert.deepEqual(rows, [['is-current', '2', full(now - 4 * 3600), 'this play'], ['', '1', full(now - 400 * 86400), '1y ago']]);
   const box = await tip.boundingBox(), anchor = await stamp.boundingBox();
   assert.ok(box.y + box.height <= anchor.y, 'tooltip sits above the icon');

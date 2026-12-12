@@ -1370,10 +1370,10 @@
       const epoch = epochOf(play);
       if (!epoch) return "";
       const date = new Date(epoch * 1000);
-      return time ? window.CW.ProfileDateTime.format(date, { hour: "2-digit", minute: "2-digit" }) : dateFmt.format(date);
+      return time ? window.CW.ProfileDateTime.html(date, { hour: "2-digit", minute: "2-digit" }) : esc(dateFmt.format(date));
     };
     const removable = sorted.some(canRemovePlay);
-    const rows = (state.historyExpanded ? sorted : sorted.slice(0, 5)).map((play) => `<li class="cw-mm-trk-play" data-mm-key="${esc(play.key || `${epochOf(play)}:${play.season ?? ""}:${play.episode ?? ""}`)}">${show ? `<b>${play.season != null ? esc(`S${play.season} E${play.episode}`) : ""}</b>` : ""}<span>${esc(when(play))}</span><span>${esc(when(play, true))}</span>${removable && canRemovePlay(play) ? `<button type="button" class="cw-mm-trk-icon is-danger" data-mm-play-remove="${esc(`${play.season ?? ""}:${play.episode ?? ""}:${play.epoch}`)}" aria-haspopup="dialog" title="${TH("profile.media.removePlay")}" aria-label="${play.season != null ? TH("profile.media.removePlayEpisode", {episode: episodeCode(play)}) : TH("profile.media.removePlay")}">${icon("delete")}</button>` : ""}</li>`).join("");
+    const rows = (state.historyExpanded ? sorted : sorted.slice(0, 5)).map((play) => `<li class="cw-mm-trk-play" data-mm-key="${esc(play.key || `${epochOf(play)}:${play.season ?? ""}:${play.episode ?? ""}`)}">${show ? `<b>${play.season != null ? esc(`S${play.season} E${play.episode}`) : ""}</b>` : ""}<span>${when(play)}</span><span>${when(play, true)}</span>${removable && canRemovePlay(play) ? `<button type="button" class="cw-mm-trk-icon is-danger" data-mm-play-remove="${esc(`${play.season ?? ""}:${play.episode ?? ""}:${play.epoch}`)}" aria-haspopup="dialog" title="${TH("profile.media.removePlay")}" aria-label="${play.season != null ? TH("profile.media.removePlayEpisode", {episode: episodeCode(play)}) : TH("profile.media.removePlay")}">${icon("delete")}</button>` : ""}</li>`).join("");
     const more = sorted.length > 5 ? `<button type="button" class="cw-mm-btn cw-mm-history-more" data-mm-history-more aria-expanded="${!!state.historyExpanded}">${state.historyExpanded ? T("profile.media.showLess") : TH("profile.media.showOlder", {count: sorted.length - 5})}</button>` : "";
     const message = state.presenceLoading ? T("profile.media.loadingHistory") : !Array.isArray(plays) ? T("profile.media.historyUnavailable") : T("profile.media.noHistoryYet");
     const heading = `<h4>${TH("profile.media.watchHistory")}</h4>`;

@@ -54,7 +54,8 @@ body>header .cw-nav-profile-menu{position:static;order:2;flex:0 0 44px;margin:0}
 body>header #cw-nav-profile-link{--cw-account-size:44px;--cw-account-padding:0}
 body>header #cw-nav-profile-link .tab-caret{display:none}
 body>header #cw-profile-menu.cw-menu{position:absolute;left:12px;right:12px;top:100%;width:auto}
-body>header #cw-ask-button{display:none}
+body>header #cw-ask-button{width:44px;height:44px;flex:0 0 44px;margin:0;order:1}
+body>header #cw-ask-button:disabled{display:none}
 
 .grid2{grid-template-columns:minmax(0,1fr)}
 #page-settings #cw-settings-left{scroll-margin-top:76px}

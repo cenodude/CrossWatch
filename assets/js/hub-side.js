@@ -354,7 +354,7 @@
       const episode = label ? `<b>${esc(label)}</b>` : "";
       const name = label ? T("profile.media.removePlayEpisode", { episode: label }) : T("profile.media.removePlay");
       const remove = playRemovable(now, entry.data, play) ? `<button type="button" class="cw-side-icon is-danger" data-side-play="${esc(`${play.season ?? ""}:${play.episode ?? ""}:${play.epoch}`)}" title="${TH("profile.media.removePlay")}" aria-label="${esc(name)}" aria-haspopup="dialog">${icon("delete")}</button>` : "";
-      return `<li><span>${esc(Number(play.epoch) > 0 ? deps.dateTime(play.epoch) : T("profile.records.noDate"))}</span>${episode}${refs ? `<span class="cw-side-icons">${refs}</span>` : ""}${remove}</li>`;
+      return `<li><span>${Number(play.epoch) > 0 ? deps.dateTimeHtml(play.epoch) : esc(T("profile.records.noDate"))}</span>${episode}${refs ? `<span class="cw-side-icons">${refs}</span>` : ""}${remove}</li>`;
     }).join("");
     return section(T(isMovie(now.item) ? "tracker.ui.plays" : "tracker.ui.recentPlays"), rows ? `<ul class="cw-side-list cw-side-plays">${rows}</ul>${moreButton("plays", state.playsOpen, plays.length - PLAY_LIMIT)}` : "");
   }
