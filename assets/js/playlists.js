@@ -948,6 +948,31 @@
     `;
   }
 
+  function listTakesTitles(ep) {
+    return !!ep && !!ep.playlist_id && !ep.missing && !ep.smart && !endpointIsDiscovery(ep) && ep.can_add !== false;
+  }
+
+  function listTakesRemovals(ep) {
+    return !!ep && !!ep.playlist_id && !ep.missing && !ep.smart && !endpointIsDiscovery(ep) && ep.can_remove !== false;
+  }
+
+  function openListAdd() {
+    const ep = state.list && endpointById(state.list.id);
+    if (!ep || typeof window.openManualWatchedModal !== "function") return;
+    void window.openManualWatchedModal({ playlist: { endpoint: ep.id, op: "add" } });
+  }
+
+  function onListItemsChanged(e) {
+    const id = String(e?.detail?.endpoint || "");
+    if (!id || !endpointById(id)) return;
+    if (state.list && state.list.id === id) {
+      if (state.list.loading) state.list.again = true;
+      else void loadList(false, true);
+      return;
+    }
+    API.epItems(id, false).then((res) => applyEndpointItems(id, res)).catch(() => {});
+  }
+
   function renderListPage(root, id) {
     if (!state.loaded) {
       root.innerHTML = `<div class="pl-page pl-list-page">${renderSkeleton(T("playlists.items.loading"))}</div>`;
@@ -985,6 +1010,7 @@
             <label class="pl-lib-search"><span class="material-symbols-rounded" aria-hidden="true">search</span><input type="search" data-lib-search value="${esc(L.query)}" autocomplete="off" spellcheck="false" placeholder="${TH("playlists.items.search")}" aria-label="${TH("playlists.items.search")}"></label>
             <span class="pl-muted pl-lib-count" data-lib-count role="status"></span>
             <div class="pl-lib-views" role="group" aria-label="${TH("playlists.items.viewMode")}">${viewButton("list", "view_list", T("playlists.items.listView"))}${viewButton("grid", "grid_view", T("playlists.items.gridView"))}</div>
+            ${listTakesTitles(ep) ? `<button class="cw-btn primary pl-lib-add" type="button" data-action="list-add" aria-label="${TH("playlists.quick.addButton")}"><span class="material-symbols-rounded" aria-hidden="true">add_circle</span><span>${TH("playlists.quick.addButton")}</span></button>` : ""}
           </div>
           <div class="pl-lib-body" data-view="${L.mode}" data-lib-body></div>
         </section>
@@ -1141,11 +1167,14 @@
       L.quiet = false;
     }
     if (res && res.endpoint) applyEndpointItems(id, res);
+    const again = !!L.again;
+    L.again = false;
     if (!live()) return;
     const fresh = $("#page-playlists");
     if (fresh) drawList(fresh, keep);
     refreshHero();
-    if (!refresh && listIsStale(L)) void loadList(true, true);
+    if (again) void loadList(false, true);
+    else if (!refresh && listIsStale(L)) void loadList(true, true);
   }
 
   async function autoRefreshLists() {
@@ -1209,8 +1238,10 @@
       ? { type: "show", title: item.series_title || item.title || "", year: item.year || "", ids: { ...(item.show_ids || {}) } }
       : { type: type === "movie" ? "movie" : "show", title: item.title || "", year: item.year || "", ids: { ...(item.ids || {}) } };
     const modal = window.CW?.ProfileMediaModal;
+    const ep = state.list && endpointById(state.list.id);
+    const list = !episode && listTakesRemovals(ep) ? { endpoint: ep.id, name: listName(ep) } : null;
     if (modal?.canOpen?.(card)) {
-      void modal.open(card, { view });
+      void modal.open(card, { view, ...(list ? { list } : {}) });
       return;
     }
     void (window.CW?.WatchlistPreview?.openPreviewDrawer || window.openPreviewDrawer)?.(card);
@@ -1626,6 +1657,7 @@
       } else void loadList(true);
     }
     if (action === "list-view") setListView(btn.dataset.mode === "list" ? "list" : "grid");
+    if (action === "list-add") openListAdd();
     if (action === "sync-wizard") openSyncWizard({ trigger: btn });
     if (action === "sync-wizard-publish") openSyncWizard({ trigger: btn, publish: true });
     if (action === "mapping-edit") {
@@ -4024,6 +4056,8 @@
     const onList = !!root.querySelector(".pl-list-page");
     if (onList !== !!routeListId() || (state.list && state.list.id !== routeListId())) render(root);
   });
+
+  window.addEventListener("cw:playlist-items-changed", onListItemsChanged);
 
   window.initPlaylistsPage = init;
   window.Playlists = { mount: init, openMappingForPair };

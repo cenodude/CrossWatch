@@ -153,6 +153,7 @@ export default {
       state.rx.review.gen += 1;
     };
 
+    const plAsk = props?.playlist?.endpoint ? { endpoint: String(props.playlist.endpoint), op: props.playlist.op === "remove" ? "remove" : "add" } : null;
     const state = {
       type: props?.item?.type === "show" ? "show" : "movie",
       providers: [],
@@ -164,7 +165,7 @@ export default {
       searching: false,
       selectedItem: props?.item?.tmdb ? { ...props.item } : props?.mode === "rows" && props?.rowsCtx ? { type: "rows", title: "" } : null,
       held: null,
-      titleLoading: !!props?.item?.tmdb,
+      titleLoading: !!props?.item?.tmdb && !plAsk,
       dateMode: "today",
       watchedOn: todayLocal(),
       watchedUntil: todayLocal(),
@@ -182,9 +183,10 @@ export default {
       pickEpisode: props?.item?.type === "show" && Number.isInteger(props?.season) && Number.isInteger(props?.episode) ? props.episode : null,
       mode: props?.mode === "rows" && props?.rowsCtx ? "rows" : props?.mode === "remove" ? "manage" : ["manage", "rate"].includes(props?.mode) ? props.mode : "add",
       canSearch: !props?.item?.tmdb && !(props?.mode === "rows" && props?.rowsCtx),
-      step: props?.item?.tmdb && ["rate", "remove"].includes(props?.mode) ? "details" : props?.item?.tmdb || (props?.mode === "rows" && props?.rowsCtx) ? "what" : "search",
+      step: plAsk ? (props?.item?.tmdb ? "check" : "search") : props?.item?.tmdb && ["rate", "remove"].includes(props?.mode) ? "details" : props?.item?.tmdb || (props?.mode === "rows" && props?.rowsCtx) ? "what" : "search",
       rx: { ctx: props?.rowsCtx || null, rows: {}, op: "", providers: [], selected: new Set(), previewId: "", emptyReason: "", loading: false, loadedFor: "", gen: 0, discover: false, error: "", result: null, when: "same", on: "", at: "",
         review: { gen: 0, loading: false, stamp: "", items: [], accounts: new Map(), active: "", filter: "", page: 0, query: "", open: new Set(), sent: new Map() } },
+      pl: { ask: plAsk, info: null, error: "" },
       picked: new Map(),
       epScores: new Map(),
       seasonScores: new Map(),
@@ -602,8 +604,8 @@ export default {
       <div class="cw-mw-form">
         <div class="cw-mw-searchbar">
           <div class="cw-mw-media-toggle">
-            <button type="button" class="cw-mw-chip ${state.type === "movie" ? "active" : ""}" data-type="movie">${TH("library.quickAdd.movies")}</button>
-            <button type="button" class="cw-mw-chip ${state.type === "show" ? "active" : ""}" data-type="show">${TH("library.quickAdd.shows")}</button>
+            ${plTakes("movie") ? `<button type="button" class="cw-mw-chip ${state.type === "movie" ? "active" : ""}" data-type="movie">${TH("library.quickAdd.movies")}</button>` : ""}
+            ${plTakes("show") ? `<button type="button" class="cw-mw-chip ${state.type === "show" ? "active" : ""}" data-type="show">${TH("library.quickAdd.shows")}</button>` : ""}
           </div>
           <div class="cw-mw-search">
             <input class="cw-mw-input" data-role="query" type="search" placeholder="${TH("library.quickAdd.searchTitle")}" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="search" enterkeyhint="search" value="${esc(state.query)}">
@@ -668,7 +670,7 @@ export default {
         return `<button type="button" class="cw-mw-result ${active ? "active" : ""}" data-result-tmdb="${esc(item.tmdb)}">
           ${renderPoster(item)}
           <div>
-            <div class="cw-mw-result-title"><span>${esc(item.title || T("library.quickAdd.untitled"))}</span>${item.year ? `<span class="cw-mw-meta">${esc(item.year)}</span>` : ""}</div>
+            <div class="cw-mw-result-title"><span>${esc(item.title || T("library.quickAdd.untitled"))}</span>${item.year ? `<span class="cw-mw-meta">${esc(item.year)}</span>` : ""}${plHas(item) ? `<span class="cw-mw-meta">${TH("playlists.quick.inList")}</span>` : ""}</div>
             ${item.overview ? `<div class="cw-mw-overview">${esc(item.overview)}</div>` : ""}
           </div>
         </button>`;
@@ -1042,6 +1044,7 @@ export default {
     };
 
     const rowsMode = () => state.mode === "rows";
+    const listMode = () => !!state.pl.ask;
     const RX_ICONS = { watchlist: "bookmark_add", history: "history", ratings: "star", progress: "resume", collection: "inventory_2" };
     const rxKind = () => String(state.rx.ctx?.state?.kind || "watchlist").toLowerCase();
     const rxKindLabel = () => ["watchlist", "history", "ratings", "progress", "collection"].includes(rxKind()) ? T(`editor.sendModal.kind.${rxKind()}`) : T("editor.sendModal.kind.data");
@@ -1593,12 +1596,14 @@ export default {
       rows.forEach((row) => groups.set(row.rating, [...(groups.get(row.rating) || []), row]));
       return [...groups].map(([value, list]) => `${codeList(list)} ${ratingLabel(value)}`).join(", ");
     };
-    const flowSteps = () => rowsMode() ? ["what", ...(rxSoleRemoval() ? [] : ["where"]), "check"]
+    const flowSteps = () => listMode() ? [...(state.canSearch ? ["search"] : []), "check"]
+      : rowsMode() ? ["what", ...(rxSoleRemoval() ? [] : ["where"]), "check"]
       : state.redating ? [...(state.canSearch ? ["search"] : []), "what", "details", "when", "check"]
       : [...(state.canSearch ? ["search"] : []), "what", ...(state.removing || needsDetails() ? ["details"] : []), ...((state.removing && rmOnlyOne()) || tracker ? [] : ["where"]), ...(tracker && !state.removing ? [] : ["check"])];
     const visibleSteps = () => flowSteps().filter((step) => step !== "search");
     const stepError = (step) => {
       if (step === "search") return state.selectedItem ? "" : T("library.quickAdd.selectItem");
+      if (listMode()) return plError();
       if (rowsMode()) {
         if (step === "what") return state.rx.op ? "" : T("library.quickAdd.selectAction");
         if (state.rx.loading) return T("library.quickAdd.checking");
@@ -2031,8 +2036,113 @@ export default {
       } catch {}
     };
 
+    const plRemoving = () => state.pl.ask?.op === "remove";
+    const plToken = (item) => `tmdb:${String(item?.tmdb || "")}#${item?.type === "show" ? "show" : "movie"}`;
+    const plHas = (item) => listMode() && !!item?.tmdb && (state.pl.info?.present || []).includes(plToken(item));
+    const plTakes = (type) => {
+      const kinds = listMode() ? state.pl.info?.kinds : null;
+      return !Array.isArray(kinds) || kinds.includes(type === "show" ? "show" : "movie");
+    };
+    const plName = () => state.pl.info?.endpoint?.name || "";
+    const plPlace = () => {
+      const ep = state.pl.info?.endpoint || {};
+      return PM?.placeLabel?.(ep.provider, ep.instance) || PM?.label?.(ep.provider) || ep.provider || "";
+    };
+    const plNames = (lists) => [...new Set((lists || []).map((ref) => ref.hidden ? T("playlists.quick.otherList") : ref.name).filter(Boolean))].join(", ");
+    const plBlocked = () => {
+      const info = state.pl.info;
+      if (info?.blocked === "mirror") return T("playlists.quick.blockedMirror", {lists: plNames(info.mirrored_by)});
+      if (info?.blocked === "missing") return T("playlists.quick.blockedMissing");
+      if (info?.blocked === "not_ready") return T("playlists.quick.blockedNotReady");
+      return info?.blocked ? T("playlists.quick.blockedReadOnly") : "";
+    };
+    const plError = () => {
+      const info = state.pl.info;
+      if (!info) return state.pl.error || T("library.quickAdd.checking");
+      if (state.finished) return "";
+      if (info.blocked) return plBlocked();
+      const item = state.selectedItem;
+      if (plRemoving()) return info.can_remove ? "" : T("playlists.quick.blockedReadOnly");
+      if (!info.can_add) return T("playlists.quick.blockedReadOnly");
+      return plTakes(item?.type) ? "" : T(item?.type === "show" ? "playlists.quick.noShows" : "playlists.quick.noMovies");
+    };
+    const plNote = (note) => {
+      const lists = plNames(note.lists);
+      if (note.code === "also_removed") return T("playlists.quick.alsoRemoved", {lists});
+      if (note.code === "comes_back") return T("playlists.quick.comesBack", {lists});
+      return T("playlists.quick.alsoAdded", {lists});
+    };
+    const plCheck = () => {
+      const info = state.pl.info;
+      if (!info) return state.pl.error ? `<p class="cw-mw-muted">${esc(state.pl.error)}</p>` : `<div class="cw-mw-eps-state">${TH("library.quickAdd.checking")}</div>`;
+      const ep = info.endpoint || {};
+      const remove = plRemoving();
+      const err = plError();
+      const line = err
+        ? `<li class="skip"><span class="material-symbols-rounded" aria-hidden="true">remove</span>${esc(err)}</li>`
+        : remove
+          ? `<li class="is-remove"><span class="material-symbols-rounded" aria-hidden="true">remove_circle</span>${TH("playlists.quick.removeLine")}</li>`
+          : `<li><span class="material-symbols-rounded" aria-hidden="true">check</span>${TH("playlists.quick.addLine")}</li>`;
+      const notes = err ? [] : (info.notes?.[remove ? "remove" : "add"] || []).map(plNote);
+      if (!err && !remove && notes.length && (info.excluded || []).includes(plToken(state.selectedItem))) notes.push(T("playlists.quick.excluded"));
+      if (!err && remove && info.remove_warning) notes.push(info.remove_warning);
+      return `<div class="cw-mw-box"><div class="cw-mw-sum"><span class="cw-mw-acc-logo">${logoHtml(ep.provider)}</span><div class="cw-mw-sum-text"><b>${esc(ep.name || "")} <small>${esc(plPlace())}</small></b><ul>${line}</ul></div></div></div>${notes.map((note) => `<p class="cw-mw-muted">${esc(note)}</p>`).join("")}`;
+    };
+    const plLoad = async () => {
+      try {
+        state.pl.info = await fjson(`/api/playlists/endpoints/${encodeURIComponent(state.pl.ask.endpoint)}/write-info`);
+        state.pl.error = "";
+        if (!plTakes(state.type) && plTakes(state.type === "show" ? "movie" : "show")) {
+          state.type = state.type === "show" ? "movie" : "show";
+          state.results = [];
+          if (state.query.trim().length >= 2) queueSearch();
+        }
+      } catch {
+        state.pl.error = T("playlists.quick.loadFailed");
+      }
+      render(state.step === "search");
+    };
+    const plMark = (item, present) => {
+      const info = state.pl.info;
+      if (!info || !item?.tmdb) return;
+      const token = plToken(item);
+      info.present = present ? [...new Set([...(info.present || []), token])] : (info.present || []).filter((value) => value !== token);
+    };
+    const PL_REASONS = { read_only: "playlists.quick.blockedReadOnly", plan: "playlists.quick.needsPlan", auth: "playlists.quick.reconnect", permission: "playlists.quick.needsAdmin", gone: "playlists.quick.gone" };
+    const plSubmit = async () => {
+      if (state.saving || state.finished) return;
+      const err = plError();
+      if (err) return setStatus(err, "error");
+      const item = state.selectedItem || {};
+      const op = plRemoving() ? "remove" : "add";
+      state.saving = true;
+      render();
+      const data = await postOnce(`/api/playlists/endpoints/${encodeURIComponent(state.pl.ask.endpoint)}/items/${op}`, { item: { tmdb: String(item.tmdb || ""), imdb: String(item.imdb || item.ids?.imdb || ""), type: item.type === "show" ? "show" : "movie", title: item.title || "", year: item.year || "" } });
+      state.saving = false;
+      if (!data) return setStatus(T("playlists.quick.failed"), "error");
+      if (data.endpoint) window.dispatchEvent(new CustomEvent("cw:playlist-items-changed", { detail: { endpoint: state.pl.ask.endpoint, op, outcome: data.outcome || "", tmdb: String(item.tmdb || ""), type: item.type === "show" ? "show" : "movie" } }));
+      if (!data.ok) {
+        if (data.code === "blocked" || data.code === "wrong_type") {
+          void plLoad();
+          return setStatus(T("playlists.quick.failed"), "error");
+        }
+        if (data.code === "unavailable") return setStatus(T(PL_REASONS[data.reason] || "playlists.quick.failed", {provider: plPlace()}), "error");
+        return setStatus(data.code === "not_taken" ? T(data.library_only && op === "add" ? "playlists.quick.notInLibrary" : "playlists.quick.notTaken", {provider: plPlace()}) : T("playlists.quick.failed"), "error");
+      }
+      if (data.outcome === "present" || data.outcome === "absent") {
+        plMark(item, data.outcome === "present");
+        return setStatus(T(data.outcome === "present" ? "playlists.quick.present" : "playlists.quick.absent"), "");
+      }
+      plMark(item, op === "add");
+      state.finished = true;
+      setStatus(T(op === "remove" ? "playlists.quick.removed" : "playlists.quick.added", {list: plName()}), "success");
+      try { await props?.onSaved?.(data); } catch {}
+      window.setTimeout(() => { if (root.isConnected !== false) closeModal(); }, 520);
+    };
+
     const stepBody = (step) => {
       if (step === "search") return searchStep();
+      if (listMode()) return plCheck();
       if (rowsMode()) return step === "what" ? `<div class="cw-mw-opts">${rxWhat()}</div>` : step === "where" ? rxWhere() : rxCheck();
       if (step === "what") return `<div class="cw-mw-opts">${optionCards()}${canRedate() ? `<button type="button" class="cw-mw-opt${state.redating ? " on" : ""}" data-redate-mode aria-pressed="${state.redating}"><span class="cw-mw-opt-icon"><span class="material-symbols-rounded" aria-hidden="true">edit_calendar</span></span><span class="cw-mw-opt-text"><b>${TH("tracker.watchEditor.changeDates")}</b><small>${TH("tracker.watchEditor.changeDatesHint")}</small></span><span class="cw-mw-opt-tick"><span class="material-symbols-rounded" aria-hidden="true">check</span></span></button>` : ""}${canRemove() ? `<button type="button" class="cw-mw-opt is-remove${state.removing ? " on" : ""}" data-remove-mode aria-pressed="${state.removing}"><span class="cw-mw-opt-icon"><span class="material-symbols-rounded" aria-hidden="true">delete</span></span><span class="cw-mw-opt-text"><b>${TH("library.quickAdd.flow.removeOption")}</b><small>${TH("library.quickAdd.flow.removeHint")}</small></span><span class="cw-mw-opt-tick"><span class="material-symbols-rounded" aria-hidden="true">check</span></span></button>` : ""}</div>`;
       if ((state.titleLoading || sameWaiting()) && (state.removing || step === "where" || (direct && step === "check"))) return `<div class="cw-mw-eps-state">${TH("library.quickAdd.checking")}</div>`;
@@ -2055,9 +2165,9 @@ export default {
       return "";
     };
 
-    const modeTitle = () => rowsMode() ? TH(state.rx.op === "remove" ? "editor.sendModal.removeRecords" : rxCopy() ? "library.quickAdd.flow.copyTitle" : "editor.sendModal.sendRows") : state.mode === "rate" ? TH("profile.media.rate") : direct && !managing && !state.removing ? TH(state.actions.history ? "profile.cards.addWatch" : "library.quickAdd.title") : state.mode === "manage" ? TH("library.quickAdd.flow.manageTitle") : TH("library.quickAdd.title");
-    const modeSub = () => rowsMode() ? "" : state.mode === "rate" ? TH("library.quickAdd.ratingHint") : state.removing ? TH("library.quickAdd.flow.removeHint") : direct && !managing ? TH(state.actions.history ? "library.quickAdd.historyHint" : "library.quickAdd.subtitle") : state.mode === "manage" ? TH("library.quickAdd.flow.manageHint") : TH("library.quickAdd.subtitle");
-    const modeIcon = () => rowsMode() ? (state.rx.op === "remove" ? "delete" : "send") : state.mode === "rate" ? "star" : state.mode === "manage" && (!direct || managing || state.removing) ? "history" : "add_circle";
+    const modeTitle = () => listMode() ? TH(plRemoving() ? "playlists.quick.removeTitle" : "playlists.quick.addTitle") : rowsMode() ? TH(state.rx.op === "remove" ? "editor.sendModal.removeRecords" : rxCopy() ? "library.quickAdd.flow.copyTitle" : "editor.sendModal.sendRows") : state.mode === "rate" ? TH("profile.media.rate") : direct && !managing && !state.removing ? TH(state.actions.history ? "profile.cards.addWatch" : "library.quickAdd.title") : state.mode === "manage" ? TH("library.quickAdd.flow.manageTitle") : TH("library.quickAdd.title");
+    const modeSub = () => listMode() ? esc(plName()) : rowsMode() ? "" : state.mode === "rate" ? TH("library.quickAdd.ratingHint") : state.removing ? TH("library.quickAdd.flow.removeHint") : direct && !managing ? TH(state.actions.history ? "library.quickAdd.historyHint" : "library.quickAdd.subtitle") : state.mode === "manage" ? TH("library.quickAdd.flow.manageHint") : TH("library.quickAdd.subtitle");
+    const modeIcon = () => listMode() ? (plRemoving() ? "playlist_remove" : "playlist_add") : rowsMode() ? (state.rx.op === "remove" ? "delete" : "send") : state.mode === "rate" ? "star" : state.mode === "manage" && (!direct || managing || state.removing) ? "history" : "add_circle";
 
     const render = (focusQuery = false) => {
       normalizeActions();
@@ -2082,7 +2192,7 @@ export default {
       const first = quick || steps.indexOf(step) <= 0 || (step === "what" && !state.canSearch);
       const last = quick === "watch" || (step !== "search" && step === steps[steps.length - 1]);
       const rxDone = (rowsMode() && !!state.rx.result) || (!!state.report && !state.retry?.size);
-      const removingNow = state.removing || (rowsMode() && state.rx.op === "remove");
+      const removingNow = state.removing || (rowsMode() && state.rx.op === "remove") || (listMode() && plRemoving());
       const primary = quick === "rate" ? `<button type="button" class="cw-btn" data-role="close">${TH("library.quickAdd.close")}</button>` : rxDone ? `<button type="button" class="cw-btn primary" data-role="close">${TH("library.quickAdd.flow.done")}</button>` : last
         ? `<button type="button" class="cw-btn primary${removingNow ? " danger" : ""}" data-role="send" ${err || state.saving || state.finished ? "disabled" : ""}>${quick === "watch" && !state.saving ? `<span class="material-symbols-rounded" aria-hidden="true">check</span>${TH("profile.media.watched")}` : esc(state.saving ? T("library.quickAdd.sending") : locked() && !state.finished ? T("library.quickAdd.flow.tryAgain") : removingNow ? T("library.quickAdd.flow.removeConfirm") : T("library.quickAdd.flow.confirm"))}</button>`
         : step === "search" ? "" : `<button type="button" class="cw-btn primary" data-role="next">${TH("library.quickAdd.flow.next")}</button>`;
@@ -2095,7 +2205,7 @@ export default {
         <div class="cw-mw-body">
           <main class="cw-mw-main"><section class="cw-mw-stage"><div class="cw-mw-stage-shell">
             ${rowsMode() ? rxTitleBar() : state.selectedItem && step !== "search" ? titleBar() : ""}
-            ${step === "search" || quick ? "" : `<div class="cw-mw-progress" aria-hidden="true">${shown.map((_, i) => `<i class="${i <= index ? "on" : ""}"></i>`).join("")}</div>
+            ${step === "search" || quick || listMode() ? "" : `<div class="cw-mw-progress" aria-hidden="true">${shown.map((_, i) => `<i class="${i <= index ? "on" : ""}"></i>`).join("")}</div>
             <div class="cw-mw-q"><span>${TH("library.quickAdd.flow.stepOf", {n: index + 1, total: shown.length})}</span><h2>${esc(stepTitle(step))}</h2></div>`}
             <div class="cw-mw-form">${quick === "rate" ? quickRateBody() : quick === "watch" ? quickWatchBody() : stepBody(step)}</div>
           </div></section></main>
@@ -2371,6 +2481,7 @@ export default {
       return [...state.report.values()].every((row) => Object.values(row.outcome).every((value) => value === "saved"));
     };
     const submit = async () => {
+      if (listMode()) return plSubmit();
       if (rowsMode()) return rxSubmit();
       if (state.redating) return submitRedate();
       if (state.removing) return submitRemove();
@@ -2594,8 +2705,8 @@ export default {
       const previous = state.selectedItem;
       state.selectedItem = state.results.find((item) => String(item.tmdb) === tmdb) || null;
       if (String(previous?.tmdb || "") !== String(state.selectedItem?.tmdb || "") || previous?.type !== state.selectedItem?.type) resetEpisodes();
-      if (state.selectedItem) state.step = "what";
-      void loadTitle();
+      if (state.selectedItem) state.step = listMode() ? "check" : "what";
+      if (!listMode()) void loadTitle();
       render();
     };
 
@@ -2711,8 +2822,8 @@ export default {
         if (!item) return true;
         state.selectedItem = { ...item };
         resetEpisodes();
-        state.step = "what";
-        void loadTitle();
+        state.step = listMode() ? "check" : "what";
+        if (!listMode()) void loadTitle();
         render();
         return true;
       }
@@ -3094,6 +3205,11 @@ export default {
         void rxLoad().then(() => { if (state.rx.ctx?.skipWhere && state.step === "where" && rxChosen().length) goStep(1); });
       }
       render();
+      return;
+    }
+    if (listMode()) {
+      render();
+      await plLoad();
       return;
     }
     if (direct && state.mode !== "rate" && !state.removing) state.step = managing || !askedAccounts.length || tracker ? flowSteps()[flowSteps().indexOf("what") + 1] || "what" : "check";
