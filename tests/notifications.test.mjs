@@ -29,7 +29,7 @@ function setup(storage = new Map(), {pairs = true, role = "admin", write = "on",
   const elements = [], dispatched = [];
   const events = {};
   const document = {head:new Element(),body:new Element(),documentElement:{dataset:{cwRole:role,cwPermWrite:write}},
-    getElementById:id=>id==="cw-notifications-css" || (id==="pairs_list" && !pairs) ? null : new Element(),
+    getElementById:id=>id==="cw-notifications-css" || id==="cw-notifications-button" || (id==="pairs_list" && !pairs) ? null : new Element(),
     createElement:()=>{const el=new Element();elements.push(el);return el;},addEventListener:(name,fn)=>events[name]=fn};
   const window = {CW:{I18n:englishI18n(),AuthState:{user:{id:"alice"}},OverviewProfile:{id:"home"}},
     innerHeight:900,innerWidth:1200,addEventListener:(name,fn)=>events[name]=fn,

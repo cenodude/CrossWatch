@@ -364,6 +364,190 @@ def _tools_menu(*, maintenance: bool = True, href_prefix: str = "") -> str:
     )
 
 
+_NAV_OPEN = '<nav class="tabs" aria-label="[[t:navigation.primary]]">'
+_NAV_VOID_TAGS = frozenset({"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"})
+_NAV_ICONS = {
+    "tab-main": "home",
+    "tab-snapshots": "photo_library",
+    "tab-playlists": "queue_music",
+    "tab-editor": "edit_note",
+    "tab-tools": "handyman",
+    "tab-settings": "settings",
+    "tab-profile": "bar_chart",
+}
+_NAV_CARDS = frozenset({"tab-tools", "tab-settings"})
+_NAV_MORE_ROUTES = ("tab-snapshots", "tab-playlists")
+_NAV_TOGGLE = (
+    '<button id="cw-mobile-nav-toggle" class="cw-mobile-nav-toggle" type="button" aria-label="[[t:navigation.mobile.menu]]" '
+    'aria-controls="cw-mobile-navigation" aria-expanded="false"><span class="material-symbols-rounded" aria-hidden="true">menu</span>'
+    "<span>[[t:navigation.mobile.menu]]</span></button>\n  "
+)
+_NAV_DESKTOP_MORE = (
+    '<div id="cw-desktop-more" class="cw-tabmenu" hidden><button id="cw-desktop-more-toggle" class="tab" type="button" aria-haspopup="menu" '
+    'aria-controls="cw-desktop-more-menu" aria-expanded="false">[[t:navigation.mobile.more]]<span class="tab-caret" aria-hidden="true"></span></button>'
+    '<div id="cw-desktop-more-menu" class="cw-menu cw-page-menu hidden" role="menu" aria-labelledby="cw-desktop-more-toggle"></div></div>'
+)
+_NAV_BELL = (
+    '<button id="cw-notifications-button" type="button" aria-label="[[t:common.notifications.title]]" aria-haspopup="dialog" aria-expanded="false" '
+    'aria-controls="cw-notifications-panel"><svg class="cw-notifications-bell" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+    'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/>'
+    '<path d="M9 17a3 3 0 0 0 6 0"/></svg><span class="cw-notifications-count" hidden aria-hidden="true"></span></button>'
+)
+_NAV_ASK_LABELS = {"full": "on", "wiki": "wiki", "off": "off"}
+
+
+class _NavScanner(HTMLParser):
+    def __init__(self, text: str) -> None:
+        super().__init__(convert_charrefs=False)
+        self.text = text
+        self.lines = [0] + [index + 1 for index, char in enumerate(text) if char == "\n"]
+        self.stack: list[dict] = []
+        self.nodes: list[dict] = []
+        self.feed(text)
+        self.close()
+
+    def _offset(self) -> int:
+        line, column = self.getpos()
+        return self.lines[line - 1] + column
+
+    def _open(self, tag: str, attrs: list[tuple[str, str | None]], void: bool) -> None:
+        start = self._offset()
+        end = start + len(self.get_starttag_text() or "")
+        node = {
+            "tag": tag,
+            "attrs": {name.lower(): value or "" for name, value in attrs},
+            "start": start,
+            "open_end": end,
+            "close": end,
+            "end": end,
+            "parent": self.stack[-1] if self.stack else None,
+        }
+        self.nodes.append(node)
+        if not void:
+            self.stack.append(node)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self._open(tag, attrs, tag in _NAV_VOID_TAGS)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self._open(tag, attrs, True)
+
+    def handle_endtag(self, tag: str) -> None:
+        start = self._offset()
+        for index in range(len(self.stack) - 1, -1, -1):
+            node = self.stack[index]
+            if node["tag"] != tag:
+                continue
+            del self.stack[index:]
+            node["close"] = start
+            node["end"] = self.text.find(">", start) + 1
+            return
+
+
+def _nav_root(node: dict) -> dict:
+    while node["parent"] is not None:
+        node = node["parent"]
+    return node
+
+
+def _nav_tab_html(text: str, node: dict) -> str:
+    tab_id = node["attrs"].get("id", "")
+    icon = _NAV_ICONS.get(tab_id, "info")
+    icon_class = "material-symbols-rounded cw-mobile-destination-icon" + (" cw-settings-icon" if tab_id == "tab-settings" else "")
+    icon_html = f'<span class="{icon_class}" aria-hidden="true">{icon}</span>'
+    opening = text[node["start"]:node["open_end"]]
+    body = text[node["open_end"]:node["close"]]
+    if tab_id not in _NAV_CARDS:
+        return opening + icon_html + body
+    opening = re.sub(r'(?<=\s)class="([^"]*)"', lambda match: f'class="{match.group(1)} cw-mobile-card"', opening, count=1)
+    extras = f' data-mobile-mark="{icon}"'
+    if tab_id == "tab-settings":
+        if "title" not in node["attrs"]:
+            extras += ' title="[[t:navigation.tabs.settings]]"'
+        if "aria-label" not in node["attrs"]:
+            extras += ' aria-label="[[t:navigation.tabs.settings]]"'
+    opening = opening[:-1] + extras + ">"
+    if "<" not in body and body.strip():
+        body = f"<span>{body.strip()}</span>"
+    tail = '<small class="cw-mobile-row-hint"></small><span class="material-symbols-rounded cw-mobile-row-chevron" aria-hidden="true">chevron_right</span>'
+    return opening + icon_html + body + tail
+
+
+def _nav_destination_html(text: str, root: dict, tabs: list[dict]) -> str:
+    out: list[str] = []
+    cursor = root["start"]
+    for node in tabs:
+        out.append(text[cursor:node["start"]])
+        out.append(_nav_tab_html(text, node))
+        cursor = node["close"]
+    out.append(text[cursor:root["end"]])
+    return "".join(out)
+
+
+def _nav_ask_button(mode: str) -> str:
+    label = f"[[t:assistant.ask.{_NAV_ASK_LABELS.get(mode, 'off')}]]"
+    disabled = " disabled" if mode not in {"full", "wiki"} else ""
+    return (
+        f'<button id="cw-ask-button" type="button"{disabled} title="{label}" aria-label="{label}">'
+        '<span class="material-symbols-rounded" aria-hidden="true">auto_awesome</span></button>'
+    )
+
+
+def _assistant_nav_mode(user: dict | None, is_admin: bool) -> str | None:
+    if not is_admin:
+        return None
+    if isinstance(user, dict) and (user.get("monitor_view") or user.get("api_token_access")):
+        return "off"
+    try:
+        from cw_platform.config_base import load_config
+        from services import assistant
+
+        return assistant.mode(assistant.settings(load_config() or {}))
+    except Exception:
+        return "off"
+
+
+def _finish_primary_nav(html: str, *, ask_mode: str | None = None) -> str:
+    start = html.find(_NAV_OPEN)
+    if start < 0:
+        return html
+    inner_start = start + len(_NAV_OPEN)
+    inner_end = html.find("</nav>", inner_start)
+    if inner_end < 0:
+        return html
+    inner = html[inner_start:inner_end]
+    if 'id="cw-mobile-navigation"' in inner:
+        return html
+    nodes = _NavScanner(inner).nodes
+    top = [node for node in nodes if node["parent"] is None]
+    destinations = [node for node in top if {"tab", "cw-tabmenu"} & set(node["attrs"].get("class", "").split())]
+    if not destinations:
+        return html
+    panel: list[str] = []
+    more_added = False
+    for root in destinations:
+        tabs = [node for node in nodes if "tab" in node["attrs"].get("class", "").split() and _nav_root(node) is root]
+        if not more_added and root["attrs"].get("id") in _NAV_MORE_ROUTES:
+            panel.append(_NAV_DESKTOP_MORE)
+            more_added = True
+        panel.append(_nav_destination_html(inner, root, tabs))
+    extras = (_nav_ask_button(ask_mode) if ask_mode is not None else "") + _NAV_BELL
+    rest: list[str] = []
+    cursor = 0
+    for node in top:
+        if any(node is root for root in destinations):
+            rest.append(inner[cursor:node["start"]])
+            cursor = node["end"]
+        elif node["attrs"].get("id") == "cw-nav-profile-menu":
+            rest.append(inner[cursor:node["start"]])
+            rest.append(extras)
+            cursor = node["start"]
+    rest.append(inner[cursor:])
+    nav = '<nav class="tabs" aria-label="[[t:navigation.primary]]" id="cw-primary-navigation">'
+    body = '<div id="cw-mobile-navigation" class="cw-mobile-navigation">' + "".join(panel) + "</div>" + "".join(rest)
+    return html[:start] + _NAV_TOGGLE + nav + body + html[inner_end:]
+
+
 def _profile_bulk_bar(bar_id: str, scope: str) -> str:
     return (
         f'    <div id="{bar_id}" class="cw-tl-bulk cw-selection-bar" role="group" aria-label="[[t:common.selection.label]]" hidden>\n'
@@ -1133,6 +1317,8 @@ html[data-cw-initial-tab="settings"] #page-settings{display:block!important}
 </style>
 
 <link rel="preload" href="/assets/fonts/material-symbols-rounded-full-v355.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/manrope-extrabold-wordmark.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="/assets/fonts/material-symbols-rounded.css?v=__CW_VERSION__">
 <link rel="stylesheet" href="/assets/js/modals/core/styles.css?v=__CW_VERSION__">
 <link id="cw-theme-flat-css" rel="stylesheet" href="/assets/themes/flat.css?v=__CW_VERSION__">
@@ -2732,6 +2918,7 @@ def get_index_html(include_admin: bool = True, user: dict | None = None, languag
         html = _managed_user_shell(html, user)
     else:
         html = _seed_nav_profile_avatar(html, user)
+    html = _finish_primary_nav(html, ask_mode=_assistant_nav_mode(user, include_admin))
     return _localize_page(
         _seed_media_card_style(html, user)
         .replace("__CW_CURRENT_VERSION__", CURRENT_VERSION),
@@ -3363,6 +3550,8 @@ __CW_I18N_HEAD__
 <link rel="stylesheet" href="/assets/css/profile-page.css?v=__CW_VERSION__">
 <link rel="stylesheet" href="/assets/css/ai-settings.css?v=__CW_VERSION__">
 <link rel="preload" href="/assets/fonts/material-symbols-rounded-full-v355.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/manrope-extrabold-wordmark.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="/assets/fonts/material-symbols-rounded.css?v=__CW_VERSION__">
 <link rel="stylesheet" href="/assets/js/modals/core/styles.css?v=__CW_VERSION__">
 <link id="cw-theme-flat-css" rel="stylesheet" href="/assets/themes/flat.css?v=__CW_VERSION__">
@@ -3516,6 +3705,7 @@ __CW_I18N_HEAD__
 <script src="/assets/js/theme-flat-runtime.js?v=__CW_VERSION__" defer></script>
 </body>
 </html>"""
+    html = _finish_primary_nav(html, ask_mode=_assistant_nav_mode(user, is_admin))
     return _localize_page(
         _seed_media_card_style(html, user)
         .replace("__CW_CURRENT_VERSION__", CURRENT_VERSION),

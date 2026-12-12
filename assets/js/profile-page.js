@@ -8801,6 +8801,25 @@
 
   const lastTabKey = () => `cw.hub.tab.${$(".cw-profile-shell")?.dataset.username || "default"}`;
 
+  function preselectTab() {
+    const keys = ["upnext", "collection", "history", "ratings", "playback", "watchlist"];
+    const hash = String(window.location?.hash || "").replace(/^#\/?/, "").split("?")[0].split("/")[0];
+    let key = hash ? profileRouteSegment(hash) : "";
+    if (!hash) {
+      try {
+        const viewAs = new URLSearchParams(window.location.search).has(VIEW_AS_PARAM) || !!window.localStorage?.getItem("cw.overview.profile");
+        if (!viewAs) key = window.localStorage?.getItem(lastTabKey()) || "";
+      } catch {}
+    }
+    if (!keys.includes(key)) return;
+    const btn = document.querySelector(`[data-profile-tab="${key}"]`);
+    const panel = document.getElementById(`profile-panel-${key}`);
+    if (!btn || !panel) return;
+    document.querySelectorAll("[data-profile-tab]").forEach((tab) => tab.classList.toggle("active", tab === btn));
+    document.querySelectorAll(".cw-profile-panel").forEach((item) => item.classList.toggle("active", item === panel));
+    document.body.dataset.profileView = key;
+  }
+
   function wireTabs() {
     const tabs = document.querySelector('.cw-profile-tabs');
     const mobileUI = window.CW?.MobileUI;
@@ -10602,6 +10621,7 @@
   async function init() {
     if (accountPage) return initAccount();
     if (historyPage) return initHistoryPage();
+    preselectTab();
     const refreshView = url => {
       const parsed = new URL(url, location.origin);
       const host = cachedViewHost(url);
