@@ -985,8 +985,8 @@
   function syncWideViewUI() {
     const active = !!state.wideView;
     host.classList.toggle("cw-editor-wide", active);
-    wideBtn.classList.toggle("active", !active);
-    wideBtn.setAttribute("aria-pressed", String(!active));
+    wideBtn.classList.toggle("active", active);
+    wideBtn.setAttribute("aria-pressed", String(active));
     wideBtn.title = active ? T("editor.exitWide") : T("editor.wide");
     wideBtn.setAttribute("aria-label", wideBtn.title);
     applyColumnWidths();

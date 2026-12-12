@@ -120,9 +120,9 @@ button.cw-hub-records-stat{cursor:pointer}
 .cw-hub-records .cw-hub-filteractions>.cw-btn:disabled{opacity:.5;cursor:default}
 :is(.cw-side-actions>.cw-btn.primary,.cw-hub-feature-actions>.cw-btn.primary,.cw-hub-spot-actions>.cw-btn.primary){border:1px solid var(--cw-page-selected-border);border-radius:var(--cw-page-control-radius);background:var(--cw-page-selected-bg);color:var(--cw-page-selected-text);font:inherit;font-size:14px;font-weight:600;box-shadow:none;text-shadow:none}
 :is(.cw-side-actions>.cw-btn.primary,.cw-hub-feature-actions>.cw-btn.primary,.cw-hub-spot-actions>.cw-btn.primary):hover{background:color-mix(in srgb,var(--cw-page-selected-bg) 82%,var(--cw-page-selected-text))}
-.cw-hub-quick-add{border:1px solid var(--cw-theme-accent);border-radius:var(--cw-page-control-radius);background:var(--cw-page-primary-bg);color:var(--cw-page-primary-text);font:inherit;font-size:14px;font-weight:600;box-shadow:none;text-shadow:none}
-.cw-hub-quick-add.cw-btn{border-color:var(--cw-page-selected-border);background:var(--cw-page-selected-bg);color:var(--cw-page-selected-text)}
-.cw-hub-quick-add.cw-btn:hover{background:color-mix(in srgb,var(--cw-page-selected-bg) 82%,var(--cw-page-selected-text))}
+.cw-hub-quick-add,#page-playlists .pl-lib-add{border:1px solid var(--cw-theme-accent);border-radius:var(--cw-page-control-radius);background:var(--cw-page-primary-bg);color:var(--cw-page-primary-text);font:inherit;font-size:14px;font-weight:600;box-shadow:none;text-shadow:none}
+.cw-hub-quick-add.cw-btn,#page-playlists .pl-lib-add.cw-btn{border-color:var(--cw-page-selected-border);background:var(--cw-page-selected-bg);color:var(--cw-page-selected-text)}
+.cw-hub-quick-add.cw-btn:hover,#page-playlists .pl-lib-add.cw-btn:hover{background:color-mix(in srgb,var(--cw-page-selected-bg) 82%,var(--cw-page-selected-text))}
 .cw-hub-side .cw-btn:not(.primary){border:1px solid var(--cw-theme-border-strong);border-radius:var(--cw-page-control-radius);background:var(--cw-page-control-bg);color:var(--cw-theme-text);font:inherit;font-size:13px;font-weight:600;box-shadow:none;text-shadow:none}
 :is(.cw-hub-side,.cw-hub-tools) .cw-btn .material-symbols-rounded{font-size:18px;line-height:1;font-variation-settings:"FILL" 0,"wght" 560,"GRAD" 0,"opsz" 20}
 :is(.cw-side-kind,.cw-side-hint,.cw-side-feature-label,.cw-side-diff,.cw-side-card-logo) .material-symbols-rounded{line-height:1;font-variation-settings:"FILL" 0,"wght" 400,"GRAD" 0,"opsz" 24}

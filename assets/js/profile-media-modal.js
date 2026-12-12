@@ -510,6 +510,13 @@
     window.addEventListener("cw:manual-watched-saved", () => {
       if (!root.hidden && !personView) void refreshPresence();
     });
+    window.addEventListener("cw:playlist-items-changed", (event) => {
+      const detail = event.detail || {};
+      if (root.hidden || !state.list || detail.endpoint !== state.list.endpoint || detail.op !== "remove") return;
+      if (!["removed", "absent"].includes(detail.outcome) || detail.tmdb !== state.list.tmdb) return;
+      state.list = null;
+      void scheduleRender();
+    });
     window.addEventListener("cw:shelf-changed", (event) => {
       if (root.hidden || personView || !state.item) return;
       if (event.detail?.loaded || event.detail?.id) void loadCollectionInfo(state.item, state.seq);
@@ -611,6 +618,7 @@
     state.stepLayers = [];
     void first?.dismiss();
     state.cw = options.cw || null;
+    state.list = options.list?.endpoint ? { endpoint: String(options.list.endpoint), name: String(options.list.name || ""), tmdb: tmdbOf(item), kind: kindOf(item) } : null;
     state.trail = [{ item: titleItem(item), view: viewOf(item, options.view || null), person: null, tab: "overview", scroll: 0 }];
     state.trailAt = 0;
     root.querySelectorAll("details[open]").forEach((details) => { details.open = false; });
@@ -779,6 +787,7 @@
     root.hidden = true;
     state.cw = null;
     state.cwNote = null;
+    state.list = null;
     if (root.parentNode !== document.body) document.body.appendChild(root);
     document.documentElement.classList.remove("cw-mm-open");
     const focus = state.lastFocus;
@@ -930,12 +939,27 @@
     </div>`;
   }
 
+  function listItemShown() {
+    return !!state.list && !!state.item && tmdbOf(state.item) === state.list.tmdb && kindOf(state.item) === state.list.kind;
+  }
+
+  function removeFromList() {
+    if (!listItemShown() || typeof window.openManualWatchedModal !== "function") return;
+    const item = state.item;
+    const meta = state.meta || {};
+    void window.openManualWatchedModal({
+      playlist: { endpoint: state.list.endpoint, op: "remove" },
+      item: { tmdb: tmdbOf(item), type: kindOf(item), title: meta.title || item.title || "", year: meta.year || item.year || "", imdb: meta.ids?.imdb || item.ids?.imdb || "" },
+    });
+  }
+
   function actions() {
     const { item, meta } = state;
     const tmdb = tmdbOf(item);
     const imdb = meta?.ids?.imdb || item?.ids?.imdb || "";
     const out = [];
     if (window.CW?.Trailer?.has?.(meta)) out.push(`<button class="cw-mm-btn" type="button" data-mm-trailer aria-label="${TH("profile.media.watchTrailer")}">${icon("play_arrow")}<span class="cw-mm-btn-label">${TH("profile.media.watchTrailer")}</span></button>`);
+    if (listItemShown()) out.push(`<button class="cw-mm-btn" type="button" data-mm-list-remove aria-label="${TH("playlists.quick.removeTitle")}">${icon("playlist_remove")}<span class="cw-mm-btn-label">${TH("playlists.quick.removeTitle")}</span></button>`);
     out.push(`<a class="cw-mm-btn" href="https://www.themoviedb.org/${artType(item)}/${encodeURIComponent(tmdb)}" target="_blank" rel="noopener">TMDB</a>`);
     if (imdb) out.push(`<a class="cw-mm-btn" href="https://www.imdb.com/title/${encodeURIComponent(imdb)}/" target="_blank" rel="noopener">IMDb</a>`);
     const score = Number(meta?.detail?.vote_average) || (Number(meta?.score) || 0) / 10;
@@ -2007,6 +2031,10 @@
     }
     if (target?.closest?.("[data-mm-trailer]")) {
       void window.CW?.Trailer?.openFor?.(state.item, state.meta);
+      return;
+    }
+    if (target?.closest?.("[data-mm-list-remove]")) {
+      removeFromList();
       return;
     }
     if (target?.closest?.("[data-mm-seasons-all]")) {

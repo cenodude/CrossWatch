@@ -285,6 +285,71 @@ def api_playlist_endpoint_items(endpoint_id: str = FPath(...), refresh: bool = Q
     return JSONResponse(res, status_code=(200 if res.get("ok") else 400), headers={"Cache-Control": "no-store"})
 
 
+@router.get("/endpoints/{endpoint_id}/write-info")
+def api_playlist_endpoint_write_info(endpoint_id: str = FPath(...), request: Request = cast(Request, None)) -> JSONResponse:
+    cfg = load_config() or {}
+    if not _endpoint_allowed(cfg, request, runner.get_endpoint(cfg, endpoint_id)):
+        return _scope_denied()
+    res = svc.endpoint_write_info(cfg, endpoint_id)
+    if res.get("ok") and not _is_admin_request(request):
+        res = _hide_foreign_lists(cfg, request, res)
+    return JSONResponse(res, status_code=(200 if res.get("ok") else 404), headers={"Cache-Control": "no-store"})
+
+
+def _hide_foreign_lists(cfg: dict[str, Any], request: Request | None, info: dict[str, Any]) -> dict[str, Any]:
+    def visible(refs: Any) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for ref in refs or []:
+            if _endpoint_allowed(cfg, request, runner.get_endpoint(cfg, str(ref.get("id") or ""))):
+                out.append(ref)
+            elif not any(r.get("hidden") for r in out):
+                out.append({"id": "", "name": "", "provider": "", "hidden": True})
+        return out
+
+    notes = info.get("notes") or {}
+    return {
+        **info,
+        "mirrored_by": visible(info.get("mirrored_by")),
+        "notes": {k: [{**n, "lists": visible(n.get("lists"))} for n in (notes.get(k) or [])] for k in ("add", "remove")},
+    }
+
+
+def _title_item(raw: Any) -> dict[str, Any]:
+    src = raw if isinstance(raw, Mapping) else {}
+    kind = "show" if str(src.get("type") or "").strip().lower() in ("show", "tv", "anime") else "movie"
+    tmdb = str(src.get("tmdb") or "").strip()
+    ids: dict[str, Any] = {}
+    if tmdb.isdigit():
+        from .manualAPI import _manual_external_ids
+
+        ids = _manual_external_ids(kind, tmdb)
+    imdb = str(src.get("imdb") or "").strip()
+    if imdb.startswith("tt") and "imdb" not in ids:
+        ids["imdb"] = imdb
+    item: dict[str, Any] = {"type": kind, "ids": ids}
+    title = str(src.get("title") or "").strip()
+    if title:
+        item["title"] = title
+    year = str(src.get("year") or "").strip()[:4]
+    if year.isdigit():
+        item["year"] = int(year)
+    return item
+
+
+@router.post("/endpoints/{endpoint_id}/items/{op}")
+def api_playlist_endpoint_item_change(
+    endpoint_id: str = FPath(...),
+    op: str = FPath(..., pattern="^(add|remove)$"),
+    payload: dict[str, Any] = Body(...),
+    request: Request = cast(Request, None),
+) -> JSONResponse:
+    cfg = load_config() or {}
+    if not _endpoint_allowed(cfg, request, runner.get_endpoint(cfg, endpoint_id)):
+        return _scope_denied()
+    res = svc.change_endpoint_item(cfg, endpoint_id, op, _title_item(payload.get("item")))
+    return JSONResponse(res, status_code=(200 if res.get("ok") else 400), headers={"Cache-Control": "no-store"})
+
+
 @router.get("/activity")
 def api_playlist_activity(request: Request = cast(Request, None)) -> JSONResponse:
     cfg = load_config() or {}
