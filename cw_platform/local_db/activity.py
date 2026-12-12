@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from ..change_signal import notify as notify_change
 from .db import get_conn
 
 
@@ -125,6 +126,7 @@ def save_event(base_path: str | Path | None, item: Mapping[str, Any], *, limit: 
             ")",
             (cap,),
         )
+    notify_change("activity")
 
 
 def list_events(
@@ -198,6 +200,8 @@ def remove_events(base_path: str | Path | None, event_ids: list[str]) -> int:
             placeholders = ",".join("?" for _ in batch)
             cur = conn.execute(f"DELETE FROM activity_events WHERE kind IN ('scrobble','history_sync') AND event_id IN ({placeholders})", batch)
             removed += max(0, cur.rowcount)
+    if removed:
+        notify_change("activity")
     return removed
 
 
@@ -213,6 +217,7 @@ def clear_events(base_path: str | Path | None, *, kind: str | None = None) -> di
         else:
             cur = conn.execute("DELETE FROM activity_events")
     removed = int(cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 0)
+    notify_change("activity")
     remaining = int(conn.execute("SELECT COUNT(*) FROM activity_events").fetchone()[0] or 0)
     return {"existed": before > 0, "removed": removed, "remaining": remaining}
 

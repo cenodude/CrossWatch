@@ -3429,6 +3429,9 @@ def _save_config_locked(cfg: dict[str, Any]) -> None:
     if json.dumps(final_data, ensure_ascii=False) == json.dumps(prev_raw, ensure_ascii=False):
         return
     _write_json_atomic(_cfg_file(), final_data)
+    from cw_platform.change_signal import notify as notify_change
+
+    notify_change("config")
 
 
 def update_config(mutator: Any) -> tuple[dict[str, Any], Any]:

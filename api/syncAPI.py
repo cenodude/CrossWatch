@@ -827,6 +827,12 @@ def _run_pairs_thread_entry(run_id: str, overrides: dict | None = None, *, inter
             warm_dashboard_widgets()
         except Exception:
             pass
+        try:
+            from api.profileAPI import warm_profile_indexes
+
+            warm_profile_indexes()
+        except Exception:
+            pass
 
 def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive: Any = None,
                       import_pair: Mapping[str, Any] | None = None) -> None:

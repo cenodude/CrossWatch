@@ -215,7 +215,7 @@ def _dashboard_widgets_version(
 
 _WARM_REQUESTS: "OrderedDict[tuple[str, str, int, int, int], float]" = OrderedDict()
 _WARM_LOCK = threading.Lock()
-_WARM_STATE = {"running": False, "again": False}
+_WARM_STATE = {"running": False, "again": False, "listening": False}
 _WARM_MAX = 4
 _WARM_RETENTION_SECONDS = 24 * 60 * 60
 _WARM_DELAY_SECONDS = 3.0
@@ -363,6 +363,31 @@ def warm_dashboard_widgets() -> None:
     except Exception:
         with _WARM_LOCK:
             _WARM_STATE["running"] = False
+
+
+def _on_store_change(_kind: str = "") -> None:
+    if _WARM_STATE["listening"] and not _sync_running():
+        warm_dashboard_widgets()
+
+
+def _on_tracker_items_change() -> None:
+    _on_store_change("tracker")
+
+
+def start_widgets_warm() -> None:
+    from cw_platform import change_signal
+    from cw_platform.tracker_store import add_item_listener
+
+    _WARM_STATE["listening"] = True
+    change_signal.subscribe(_on_store_change)
+    add_item_listener(_on_tracker_items_change)
+
+
+def stop_widgets_warm() -> None:
+    from cw_platform import change_signal
+
+    _WARM_STATE["listening"] = False
+    change_signal.unsubscribe(_on_store_change)
 
 
 @router.get("/widgets")

@@ -1316,6 +1316,12 @@ def api_user_profiles_delete(profile_id: str, request: Request = cast(Request, N
     saved, result = update_config(_mutate)
     if isinstance(result, dict) and result.get("deleted"):
         remove_avatar_file(result.get("avatar"))
+        try:
+            from api.profileAPI import forget_profile_indexes
+
+            forget_profile_indexes(normalize_user_profile_id(profile_id))
+        except Exception:
+            pass
     removed = result.get("removed_logins") if isinstance(result, dict) else []
     audit_removed_logins(request, saved if isinstance(saved, dict) else cfg, removed or [])
     deleted = bool(result.get("deleted")) if isinstance(result, dict) else False

@@ -11,6 +11,7 @@ from typing import Any
 
 import base64
 import hashlib
+import json
 import re
 import secrets
 import threading
@@ -1272,8 +1273,10 @@ def history_cache_version(cfg: dict[str, Any], source: str, profile_id: str) -> 
         return ""
 
 
-def _profile_history_index(cfg: dict[str, Any], profile_id: str, source: str) -> tuple[dict[str, Any], str]:
+def _profile_history_index(cfg: dict[str, Any], profile_id: str, source: str, *, remember: bool = True) -> tuple[dict[str, Any], str]:
     wanted = profile_history.normalize_source(source)
+    if remember:
+        _remember_index(wanted, profile_id)
     ratings = wanted == "ratings"
     media_scope = MediaScope(cfg)
     user_filter = _history_user_filter(cfg, profile_id)
@@ -1301,8 +1304,191 @@ def _profile_history_index(cfg: dict[str, Any], profile_id: str, source: str) ->
 
     excluded = hub_accounts.signature(cfg, feature) if feature else ()
     missing = hub_missing.signature(cfg, feature, CONFIG_DIR)
-    index = profile_history.cached_history_index((wanted, profile_id, version, excluded, missing) if version else None, build)
+    index = profile_history.cached_history_index(
+        (wanted, profile_id, version, excluded, missing) if version else None, build, group=(wanted, profile_id),
+    )
     return index, version
+
+
+_INDEX_WARM_REQUESTS: "OrderedDict[tuple[str, str], float]" = OrderedDict()
+_INDEX_WARM_SAVED: dict[tuple[str, str], float] = {}
+_INDEX_WARM_LOCK = threading.Lock()
+_INDEX_WARM_STATE = {"enabled": False, "running": False, "again": False}
+_INDEX_WARM_MAX = 8
+_INDEX_WARM_RETENTION_SECONDS = 24 * 60 * 60
+_INDEX_WARM_DELAY_SECONDS = 3.0
+_INDEX_WARM_SAVE_SECONDS = 60 * 60
+_INDEX_WARM_STARTUP_DELAY_SECONDS = 60.0
+_INDEX_WARM_SOURCES = frozenset({"synced", "scrobble", "ratings", "watchlist", "collection"})
+
+
+def _index_warm_path() -> Path:
+    return Path(CONFIG_DIR) / ".cw_state" / "profile_index_warm.json"
+
+
+def _save_index_warm(entries: list[tuple[tuple[str, str], float]]) -> None:
+    try:
+        path = _index_warm_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
+        tmp.write_bytes(json.dumps([[source, profile, seen] for (source, profile), seen in entries]).encode("utf-8"))
+        tmp.replace(path)
+    except Exception:
+        pass
+
+
+def _load_index_warm() -> None:
+    try:
+        rows = json.loads(_index_warm_path().read_bytes().decode("utf-8"))
+    except Exception:
+        return
+    cutoff = time.time() - _INDEX_WARM_RETENTION_SECONDS
+    valid = sorted(
+        (
+            (float(row[2]), (row[0], row[1]))
+            for row in (rows if isinstance(rows, list) else [])
+            if isinstance(row, list) and len(row) == 3 and row[0] in _INDEX_WARM_SOURCES and isinstance(row[1], str)
+            and isinstance(row[2], (int, float)) and not isinstance(row[2], bool) and float(row[2]) >= cutoff
+        ),
+    )
+    with _INDEX_WARM_LOCK:
+        for seen, key in valid:
+            if key not in _INDEX_WARM_REQUESTS:
+                _INDEX_WARM_REQUESTS[key] = seen
+                _INDEX_WARM_SAVED[key] = seen
+        ordered = sorted(_INDEX_WARM_REQUESTS.items(), key=lambda entry: entry[1])
+        _INDEX_WARM_REQUESTS.clear()
+        _INDEX_WARM_REQUESTS.update(ordered[-_INDEX_WARM_MAX:])
+
+
+def _remember_index(source: str, profile_id: str) -> None:
+    key = (source, str(profile_id or ""))
+    now = time.time()
+    with _INDEX_WARM_LOCK:
+        _INDEX_WARM_REQUESTS[key] = now
+        _INDEX_WARM_REQUESTS.move_to_end(key)
+        while len(_INDEX_WARM_REQUESTS) > _INDEX_WARM_MAX:
+            dropped, _ = _INDEX_WARM_REQUESTS.popitem(last=False)
+            _INDEX_WARM_SAVED.pop(dropped, None)
+        snapshot = None
+        if _INDEX_WARM_STATE["enabled"] and now - _INDEX_WARM_SAVED.get(key, 0.0) >= _INDEX_WARM_SAVE_SECONDS:
+            _INDEX_WARM_SAVED[key] = now
+            snapshot = list(_INDEX_WARM_REQUESTS.items())
+    if snapshot is not None:
+        _save_index_warm(snapshot)
+
+
+def forget_profile_indexes(profile_id: str) -> None:
+    wanted = str(profile_id or "")
+    if not wanted:
+        return
+    with _INDEX_WARM_LOCK:
+        gone = [key for key in _INDEX_WARM_REQUESTS if key[1] == wanted]
+        for key in gone:
+            _INDEX_WARM_REQUESTS.pop(key, None)
+            _INDEX_WARM_SAVED.pop(key, None)
+        snapshot = list(_INDEX_WARM_REQUESTS.items()) if gone and _INDEX_WARM_STATE["enabled"] else None
+    if snapshot is not None:
+        _save_index_warm(snapshot)
+    profile_history.drop_profile_indexes(wanted)
+    with _COLLECTION_CACHE_LOCK:
+        for cache in (_COLLECTION_LOOKUP_CACHE, _COLLECTION_INDEX_CACHE):
+            for key in [key for key in cache if key and key[0] == wanted]:
+                cache.pop(key, None)
+
+
+def _index_sync_running() -> bool:
+    try:
+        from api.syncAPI import _is_sync_running
+
+        return bool(_is_sync_running())
+    except Exception:
+        return False
+
+
+def _warm_index_pass() -> bool:
+    cutoff = time.time() - _INDEX_WARM_RETENTION_SECONDS
+    with _INDEX_WARM_LOCK:
+        for key in [key for key, seen in _INDEX_WARM_REQUESTS.items() if seen < cutoff]:
+            _INDEX_WARM_REQUESTS.pop(key, None)
+        wanted = list(reversed(_INDEX_WARM_REQUESTS))
+    for source, profile_id in wanted:
+        if not _INDEX_WARM_STATE["enabled"] or _index_sync_running():
+            return False
+        try:
+            cfg = load_config() or {}
+            if source == "collection":
+                _collection_lookup(cfg, profile_id, collection_cache_fingerprint())
+            else:
+                profile_history.prepare_title_lookup(_profile_history_index(cfg, profile_id, source, remember=False)[0])
+        except Exception:
+            continue
+    return True
+
+
+def _warm_index_loop() -> None:
+    while True:
+        time.sleep(_INDEX_WARM_DELAY_SECONDS)
+        with _INDEX_WARM_LOCK:
+            _INDEX_WARM_STATE["again"] = False
+        finished = False
+        try:
+            finished = _warm_index_pass()
+        finally:
+            with _INDEX_WARM_LOCK:
+                if not finished or not _INDEX_WARM_STATE["again"]:
+                    _INDEX_WARM_STATE["running"] = False
+                    return
+
+
+def warm_profile_indexes() -> None:
+    with _INDEX_WARM_LOCK:
+        if not _INDEX_WARM_STATE["enabled"] or not _INDEX_WARM_REQUESTS:
+            return
+        if _INDEX_WARM_STATE["running"]:
+            _INDEX_WARM_STATE["again"] = True
+            return
+        _INDEX_WARM_STATE["running"] = True
+    try:
+        threading.Thread(target=_warm_index_loop, name="profile-index-warm", daemon=True).start()
+    except Exception:
+        with _INDEX_WARM_LOCK:
+            _INDEX_WARM_STATE["running"] = False
+
+
+def _on_store_change(_kind: str = "") -> None:
+    if _INDEX_WARM_STATE["enabled"] and not _index_sync_running():
+        warm_profile_indexes()
+
+
+def _on_tracker_items_change() -> None:
+    _on_store_change("tracker")
+
+
+def _gc_pause_allowed() -> bool:
+    return not _index_sync_running()
+
+
+def start_index_warm() -> None:
+    from cw_platform import change_signal
+    from cw_platform.tracker_store import add_item_listener
+
+    _load_index_warm()
+    profile_history.set_gc_pause_guard(_gc_pause_allowed)
+    _INDEX_WARM_STATE["enabled"] = True
+    change_signal.subscribe(_on_store_change)
+    add_item_listener(_on_tracker_items_change)
+    timer = threading.Timer(_INDEX_WARM_STARTUP_DELAY_SECONDS, warm_profile_indexes)
+    timer.daemon = True
+    timer.start()
+
+
+def stop_index_warm() -> None:
+    from cw_platform import change_signal
+
+    _INDEX_WARM_STATE["enabled"] = False
+    change_signal.unsubscribe(_on_store_change)
+    profile_history.set_gc_pause_guard(None)
 
 
 _COLLECTION_LOOKUP_CACHE: "OrderedDict[tuple, dict[str, list[dict[str, Any]]]]" = OrderedDict()
@@ -1391,6 +1577,7 @@ def build_profile_title_payload(
         except Exception:
             out[source] = None
     out["plays"] = profile_history.title_watch_history(history_indices, media, tmdb, imdb) if history_indices else None
+    _remember_index("collection", profile_id)
     try:
         lookup = _collection_lookup(cfg, profile_id, collection_cache_fingerprint())
         out["collection"] = _collection_presence(lookup.get(f"{media}:{str(tmdb).strip()}") or [])

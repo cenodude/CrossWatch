@@ -3,6 +3,7 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude
 from __future__ import annotations
 
+import gc
 import hashlib
 import json
 import threading
@@ -68,8 +69,12 @@ _ROW_FIELDS = (
 )
 _INDEX_CACHE: "OrderedDict[tuple[Any, ...], dict[str, Any]]" = OrderedDict()
 _INDEX_CACHE_MAX = 12
+_INDEX_GROUPS: dict[tuple[Any, ...], tuple[tuple[Any, ...], int]] = {}
+_INDEX_STORES: dict[str, int] = {"seq": 0}
 _CACHE_LOCK = threading.Lock()
 _BUILD_LOCK = threading.Lock()
+_GC_PAUSE_LOCK = threading.Lock()
+_GC_PAUSE: dict[str, Any] = {"depth": 0, "owner": False, "allowed": None}
 
 
 def normalize_source(value: Any) -> str:
@@ -86,6 +91,14 @@ def normalize_source(value: Any) -> str:
 def clear_history_cache() -> None:
     with _CACHE_LOCK:
         _INDEX_CACHE.clear()
+        _INDEX_GROUPS.clear()
+
+
+def drop_profile_indexes(profile_id: str) -> None:
+    with _CACHE_LOCK:
+        for key in [key for key in _INDEX_CACHE if len(key) > 1 and key[1] == profile_id]:
+            _INDEX_CACHE.pop(key, None)
+            _INDEX_GROUPS.pop(key, None)
 
 
 def month_key(epoch: int, tz: tzinfo = timezone.utc) -> str:
@@ -479,25 +492,71 @@ def build_history_index(
     }
 
 
-def cached_history_index(cache_key: tuple[Any, ...] | None, builder: Callable[[], dict[str, Any]]) -> dict[str, Any]:
-    if cache_key is None:
+def set_gc_pause_guard(allowed: Callable[[], bool] | None) -> None:
+    _GC_PAUSE["allowed"] = allowed
+
+
+def _gc_pause_allowed() -> bool:
+    allowed = _GC_PAUSE["allowed"]
+    if allowed is None:
+        return True
+    try:
+        return bool(allowed())
+    except Exception:
+        return False
+
+
+def _build_without_gc(builder: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    allowed = _gc_pause_allowed()
+    with _GC_PAUSE_LOCK:
+        paused = allowed and gc.isenabled() and _GC_PAUSE["depth"] == 0
+        _GC_PAUSE["depth"] += 1
+        if paused:
+            gc.disable()
+            _GC_PAUSE["owner"] = True
+    try:
         return builder()
+    finally:
+        with _GC_PAUSE_LOCK:
+            _GC_PAUSE["depth"] -= 1
+            if _GC_PAUSE["depth"] == 0 and _GC_PAUSE["owner"]:
+                _GC_PAUSE["owner"] = False
+                gc.enable()
+
+
+def cached_history_index(
+    cache_key: tuple[Any, ...] | None,
+    builder: Callable[[], dict[str, Any]],
+    *,
+    group: tuple[Any, ...] | None = None,
+) -> dict[str, Any]:
+    if cache_key is None:
+        return _build_without_gc(builder)
     with _CACHE_LOCK:
         hit = _INDEX_CACHE.get(cache_key)
         if hit is not None:
             _INDEX_CACHE.move_to_end(cache_key)
             return hit
+        requested = _INDEX_STORES["seq"]
     with _BUILD_LOCK:
         with _CACHE_LOCK:
             hit = _INDEX_CACHE.get(cache_key)
         if hit is not None:
             return hit
-        index = builder()
+        index = _build_without_gc(builder)
         with _CACHE_LOCK:
+            if group is not None:
+                stale = [key for key, (kept, seq) in _INDEX_GROUPS.items() if kept == group and key != cache_key and seq <= requested]
+                for key in stale:
+                    _INDEX_CACHE.pop(key, None)
+                    _INDEX_GROUPS.pop(key, None)
+                _INDEX_STORES["seq"] += 1
+                _INDEX_GROUPS[cache_key] = (group, _INDEX_STORES["seq"])
             _INDEX_CACHE[cache_key] = index
             _INDEX_CACHE.move_to_end(cache_key)
             while len(_INDEX_CACHE) > _INDEX_CACHE_MAX:
-                _INDEX_CACHE.popitem(last=False)
+                dropped, _ = _INDEX_CACHE.popitem(last=False)
+                _INDEX_GROUPS.pop(dropped, None)
     return index
 
 
@@ -1228,6 +1287,10 @@ def _tmdb_lookup(index: dict[str, Any]) -> dict[str, Any]:
         lookup[_IMDB_MEDIA_KEY] = {key.split(":", 1)[0] for key in lookup if ":imdb:" in key}
         index[_LOOKUP_KEY] = lookup
     return lookup
+
+
+def prepare_title_lookup(index: dict[str, Any]) -> None:
+    _tmdb_lookup(index)
 
 
 def _pending_imdb(lookup: dict[str, Any], done: set[str], media: str | None) -> list[str]:
