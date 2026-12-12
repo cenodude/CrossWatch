@@ -2969,7 +2969,9 @@
       "fields": "Trường cơ sở dữ liệu",
       "copy": "Sao chép trường",
       "copied": "Đã sao chép",
-      "copyFailed": "Sao chép thất bại"
+      "copyFailed": "Sao chép thất bại",
+      "fieldCount_one": "{{count}} trường",
+      "fieldCount_other": "{{count}} trường"
     },
     "dt": {
       "hint": "Thời gian hiển thị theo múi giờ địa phương và được lưu theo UTC."

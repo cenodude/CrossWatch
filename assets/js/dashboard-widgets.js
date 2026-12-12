@@ -161,6 +161,8 @@
     return `${ON_PROFILE_PAGE ? "profile" : "main"}:${overviewProfileId() || "all"}`;
   }
 
+  let widgetScope = widgetDataCacheScope();
+
   function readCachedWidgetData() {
     try {
       const raw = JSON.parse(localStorage.getItem(DATA_CACHE_KEY) || "null");
@@ -1749,8 +1751,18 @@
     );
   }
 
-  function clearDashboardWidgetState() {
-    clearCachedWidgetData();
+  function applyOverviewProfileChange() {
+    const scope = widgetDataCacheScope();
+    if (scope === widgetScope) return;
+    widgetScope = scope;
+    clearDashboardWidgetState(false);
+    const cached = readCachedWidgetData();
+    if (cached && lastSettings) applyWidgetPayload(cached, activeWidgetSettings(lastSettings));
+    markWidgetsDirty(0, { preserve: false });
+  }
+
+  function clearDashboardWidgetState(clearCache = true) {
+    if (clearCache !== false) clearCachedWidgetData();
     loadSeq += 1;
     widgetsDirty = true;
     dirtyVersion += 1;
@@ -2125,7 +2137,7 @@
     });
     window.addEventListener("settings-changed", () => markWidgetsDirty(300, { forceConfig: true }));
     window.addEventListener("cw-user-profiles-changed", () => markWidgetsDirty(150, { forceConfig: true, preserve: hasLoaded }));
-    window.addEventListener("cw:overview-profile-changed", () => { clearDashboardWidgetState(); markWidgetsDirty(0, { preserve: false }); });
+    window.addEventListener("cw:overview-profile-changed", applyOverviewProfileChange);
     window.addEventListener("activity-log-cleared", () => markWidgetsDirty(100));
     window.addEventListener("cw:sync-state-cleared", clearDashboardWidgetState);
     window.addEventListener("sync-complete", refreshForSyncComplete);

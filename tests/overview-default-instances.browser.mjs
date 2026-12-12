@@ -36,6 +36,8 @@ async function fixture(t, {managed = false, profiles = [], stored = ""} = {}) {
     document.documentElement.dataset.cwRole = managed ? "user" : "admin";
     if (managed) document.documentElement.dataset.cwProfileId = "alice";
     if (stored) localStorage.setItem("cw.overview.profile", stored);
+    window.__profileEvents = [];
+    window.addEventListener("cw:overview-profile-changed", event => window.__profileEvents.push(event.detail?.id ?? ""));
   }, {stored,managed});
   const boot = async () => {
     for (const content of scripts) await page.addScriptTag({content});
@@ -64,6 +66,23 @@ test("admin can select and restore defaults without any user profiles", async t 
   assert.equal(await picked(page), scope);
   await pick(page, "");
   assert.equal(await page.evaluate(() => window.CW.OverviewProfile.matchesEndpoint("PLEX","PLEX-P01")), true);
+});
+
+test("the profile change event fires only when the overview scope changes", async t => {
+  const profiles = [{id:"alice",label:"Alice",instances:{PLEX:["PLEX-P01"]}}];
+  const events = page => page.evaluate(() => window.__profileEvents);
+  const plain = await fixture(t, {profiles});
+  assert.deepEqual(await events(plain.page), []);
+  await plain.page.evaluate(() => window.CW.OverviewProfile.refresh());
+  assert.deepEqual(await events(plain.page), []);
+  await pick(plain.page, "alice");
+  assert.deepEqual(await events(plain.page), ["alice"]);
+  await pick(plain.page, "alice");
+  assert.deepEqual(await events(plain.page), ["alice"]);
+  const stored = await fixture(t, {profiles, stored:"alice"});
+  assert.deepEqual(await events(stored.page), ["alice"]);
+  const managed = await fixture(t, {managed:true, profiles});
+  assert.deepEqual(await events(managed.page), ["alice"]);
 });
 
 test("default overview does not send impersonation or assignment headers", async t => {

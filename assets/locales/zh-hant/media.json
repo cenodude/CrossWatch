@@ -2969,7 +2969,9 @@
       "fields": "資料庫欄位",
       "copy": "複製欄位",
       "copied": "已複製",
-      "copyFailed": "複製失敗"
+      "copyFailed": "複製失敗",
+      "fieldCount_one": "{{count}} 個欄位",
+      "fieldCount_other": "{{count}} 個欄位"
     },
     "dt": {
       "hint": "時間以你的本地時區顯示，並以 UTC 儲存。"

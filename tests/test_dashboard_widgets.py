@@ -1894,7 +1894,9 @@ def test_dashboard_widget_frontend_uses_cached_payload_version() -> None:
     assert "const DATA_CACHE_KEY" in js
     assert "function readCachedWidgetData()" in js
     assert "function writeCachedWidgetData(payload)" in js
-    assert "function clearDashboardWidgetState()" in js
+    assert "function clearDashboardWidgetState(clearCache = true)" in js
+    assert "if (scope === widgetScope) return;" in js
+    assert 'window.addEventListener("cw:overview-profile-changed", applyOverviewProfileChange);' in js
     assert 'window.addEventListener("cw:sync-state-cleared", clearDashboardWidgetState);' in js
     assert "clear: clearDashboardWidgetState" in js
     assert "const WIDGET_FETCH_TIMEOUT_MS = 60 * 1000;" in js

@@ -572,8 +572,8 @@
     for (const button of document.querySelectorAll("[data-hub-side-toggle]")) {
       const label = T(state.open ? "profile.side.hide" : "profile.side.show");
       button.hidden = !wide.matches;
-      button.classList.toggle("active", state.open);
-      button.setAttribute("aria-pressed", String(state.open));
+      button.classList.toggle("active", !state.open);
+      button.setAttribute("aria-pressed", String(!state.open));
       button.title = label;
       button.firstElementChild.textContent = state.open ? "right_panel_close" : "right_panel_open";
       button.setAttribute("aria-label", label);

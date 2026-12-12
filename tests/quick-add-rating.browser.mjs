@@ -174,21 +174,21 @@ test("the Next button stays a primary button on hover in every theme", async t =
   const {page} = await fixture(t, [target("CROSSWATCH", half)]);
   const next = page.locator('[data-role="next"]');
   const colour = () => next.evaluate(node => getComputedStyle(node).backgroundColor);
-  const token = name => next.evaluate((node, value) => {
+  const token = css => next.evaluate((node, value) => {
     const probe = document.createElement("i");
-    probe.style.background = `var(${value})`;
+    probe.style.background = value;
     node.parentElement.append(probe);
     const result = getComputedStyle(probe).backgroundColor;
     probe.remove();
     return result;
-  }, name);
+  }, css);
   for (const theme of ["flat-dark", "flat-light"]) {
     await page.evaluate(value => document.documentElement.dataset.cwTheme = value, theme);
     await page.locator(".cw-tool-titles h2").hover();
     await page.waitForTimeout(250);
-    assert.equal(await colour(), await token("--cw-page-primary-bg"), theme);
+    assert.equal(await colour(), await token("var(--cw-page-selected-bg)"), theme);
     await next.hover();
     await page.waitForTimeout(250);
-    assert.equal(await colour(), await token("--cw-page-primary-hover"), theme);
+    assert.equal(await colour(), await token("color-mix(in srgb,var(--cw-page-selected-bg) 82%,var(--cw-page-selected-text))"), theme);
   }
 });

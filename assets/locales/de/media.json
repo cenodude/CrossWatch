@@ -2969,7 +2969,9 @@
       "fields": "Datenbankfelder",
       "copy": "Felder kopieren",
       "copied": "Kopiert",
-      "copyFailed": "Kopieren fehlgeschlagen"
+      "copyFailed": "Kopieren fehlgeschlagen",
+      "fieldCount_one": "{{count}} Feld",
+      "fieldCount_other": "{{count}} Felder"
     },
     "dt": {
       "hint": "Zeiten werden in deiner Zeitzone angezeigt und in UTC gespeichert."

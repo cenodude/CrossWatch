@@ -11,7 +11,8 @@ const _cwV = (() => {
 
 const _cwVer = (u) => u + (u.includes("?") ? "&" : "?") + "v=" + encodeURIComponent(String(_cwV));
 
-const { escapeHtml, setModalShellInline } = await import(_cwVer("../core/app-auth-setup.js"));
+const { escapeHtml } = await import(_cwVer("../core/app-auth-setup.js"));
+const icon = (name) => `<span class="material-symbols-rounded" aria-hidden="true">${name}</span>`;
 
 function pretty(value) {
   if (value == null) return "";
@@ -46,6 +47,26 @@ function labelForSource(source) {
   return T("editor.raw.editor");
 }
 
+function grouped(rows) {
+  const groups = new Map([["", []]]);
+  for (const [path, value] of rows) {
+    const cut = path.indexOf(".");
+    const group = cut > 0 ? path.slice(0, cut) : "";
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push([path, cut > 0 ? path.slice(cut + 1) : path, value]);
+  }
+  return [...groups].filter(([, list]) => list.length);
+}
+
+function groupHtml([group, list]) {
+  const label = group ? escapeHtml(group) : TH("editor.raw.fields");
+  const rows = list.map(([path, name, value]) => {
+    const text = pretty(value);
+    return `<div class="cw-raw-row"><dt title="${escapeHtml(path)}">${escapeHtml(name)}</dt><dd${text ? "" : ' class="is-empty"'}>${text ? escapeHtml(text) : "&mdash;"}</dd></div>`;
+  }).join("");
+  return `<section class="cw-tool-day cw-raw-group"><header><span class="cw-tool-day-tab">${icon(group ? "fingerprint" : "database")}${label}</span><span class="cw-tool-count">${list.length}</span></header><dl class="cw-raw-rows">${rows}</dl></section>`;
+}
+
 function view(props = {}) {
   const item = props.item && typeof props.item === "object" ? props.item : {};
   const title = String(props.title || item.title || item.series_title || props.key || T("editor.raw.stored"));
@@ -60,73 +81,47 @@ function view(props = {}) {
   if (origin && !existingPaths.has("origin") && !existingPaths.has("_origin")) recordRows.push(["origin", origin]);
   const rows = [...recordRows, ...itemRows];
   const copyText = rows.map(([path, value]) => `${path}: ${pretty(value)}`).join("\n");
-  const sizeClass = rows.length <= 8 ? "is-compact" : rows.length <= 16 ? "is-medium" : "is-large";
-
-  const fieldRows = rows.length
-    ? rows.map(([path, value]) => `
-      <div class="raw-row">
-        <code class="raw-path" title="${escapeHtml(path)}">${escapeHtml(path)}</code>
-        <span class="raw-value">${escapeHtml(pretty(value))}</span>
-      </div>
-    `).join("")
-    : '<div class="raw-empty">' + TH("editor.raw.noFields") + '</div>';
+  const body = rows.length
+    ? grouped(rows).map(groupHtml).join("")
+    : `<div class="cw-tool-empty">${icon("database")}<span>${TH("editor.raw.noFields")}</span></div>`;
 
   return `
-    <div id="cx-modal" class="cx-card editor-raw-modal ${sizeClass}">
-
-      <div class="cx-head">
-        <div class="raw-head-icon"><span class="material-symbols-rounded" aria-hidden="true">database</span></div>
-        <div class="raw-title">
-          <strong>${escapeHtml(title)}</strong>
-          <span>${escapeHtml(source)}${kind ? ` - ${escapeHtml(kind)}` : ""}</span>
-        </div>
-        <button class="cx-btn raw-close" type="button" data-close aria-label="${TH("editor.raw.close")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
-      </div>
-      <div class="cx-body">
-        <div class="raw-grid">
-          <section class="raw-panel">
-            <div class="raw-panel-head">
-              <span>${TH("editor.raw.fields")}</span>
-              <button class="cx-btn" type="button" data-copy title="${TH("editor.raw.copy")}" aria-label="${TH("editor.raw.copy")}"><span class="material-symbols-rounded" aria-hidden="true">content_copy</span></button>
-            </div>
-            <div class="raw-rows">${fieldRows}</div>
-            <div class="raw-copy-text" hidden>${escapeHtml(copyText)}</div>
-          </section>
-        </div>
+    <div class="cw-raw cw-tool">
+      <header class="cw-tool-head">
+        <span class="cw-tool-icon">${icon("database")}</span>
+        <span class="cw-tool-titles"><h2>${escapeHtml(title)}</h2><p>${escapeHtml(source)}${kind ? ` &middot; ${escapeHtml(kind)}` : ""}</p></span>
+        <button type="button" class="cw-tool-close" data-close title="${TH("editor.raw.close")}" aria-label="${TH("editor.raw.close")}">${icon("close")}</button>
+      </header>
+      <div class="cw-tool-body cw-scrollbars">
+        ${rows.length ? `<div class="cw-tool-toolbar"><span class="cw-tool-meta">${TH("editor.raw.fieldCount", {count: rows.length})}</span><button type="button" class="cw-btn" data-copy>${icon("content_copy")}<span>${TH("editor.raw.copy")}</span></button></div>` : ""}
+        ${body}
+        <div class="cw-raw-copy-text" hidden>${escapeHtml(copyText)}</div>
       </div>
     </div>
   `;
 }
 
+function setCopyState(btn, glyph, key) {
+  btn.innerHTML = `${icon(glyph)}<span>${TH(key)}</span>`;
+}
+
 export async function mount(shell, props = {}) {
-  setModalShellInline(shell);
+  shell.classList.add("cw-raw-shell", "cw-page-dialog");
   shell.innerHTML = view(props);
-  const root = shell.querySelector(".editor-raw-modal");
+  const root = shell.querySelector(".cw-raw");
   root?.querySelectorAll("[data-close]").forEach((btn) => {
     btn.addEventListener("click", () => window.cxCloseModal?.());
   });
   root?.querySelector("[data-copy]")?.addEventListener("click", async (ev) => {
     const btn = ev.currentTarget;
-    const txt = root?.querySelector(".raw-copy-text")?.textContent || "";
+    const txt = root?.querySelector(".cw-raw-copy-text")?.textContent || "";
     try {
       if (!(await window.cwCopyText?.(txt))) throw new Error("copy failed");
-      btn.innerHTML = '<span class="material-symbols-rounded" aria-hidden="true">check</span>';
-      btn.title = T("editor.raw.copied");
-      btn.setAttribute("aria-label", T("editor.raw.copied"));
-      setTimeout(() => {
-        btn.innerHTML = '<span class="material-symbols-rounded" aria-hidden="true">content_copy</span>';
-        btn.title = T("editor.raw.copy");
-        btn.setAttribute("aria-label", T("editor.raw.copy"));
-      }, 1400);
+      setCopyState(btn, "check", "editor.raw.copied");
+      setTimeout(() => setCopyState(btn, "content_copy", "editor.raw.copy"), 1400);
     } catch {
-      btn.innerHTML = '<span class="material-symbols-rounded" aria-hidden="true">error</span>';
-      btn.title = T("editor.raw.copyFailed");
-      btn.setAttribute("aria-label", T("editor.raw.copyFailed"));
-      setTimeout(() => {
-        btn.innerHTML = '<span class="material-symbols-rounded" aria-hidden="true">content_copy</span>';
-        btn.title = T("editor.raw.copy");
-        btn.setAttribute("aria-label", T("editor.raw.copy"));
-      }, 1600);
+      setCopyState(btn, "error", "editor.raw.copyFailed");
+      setTimeout(() => setCopyState(btn, "content_copy", "editor.raw.copy"), 1600);
     }
   });
 }

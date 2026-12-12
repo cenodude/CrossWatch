@@ -1370,6 +1370,7 @@
               <div class="pl-section-actions">
                 <button class="pl-btn small" type="button" id="pl-exclusions-btn" data-action="exclusions-open">${exclusionsButtonLabel()}</button>
                 <button class="pl-btn small" data-action="activity-all">${TH("playlists.history")}</button>
+                <button class="pl-btn small" data-action="rulesets-open" ${state.loaded ? "" : "disabled"}><span class="material-symbols-rounded" aria-hidden="true">rule</span>${TH("playlists.map.rulesets")}</button>
                 <button class="pl-btn small accent" data-action="sync-wizard" ${state.loaded ? "" : "disabled"}><span class="material-symbols-rounded" aria-hidden="true">add</span>${TH("playlists.newSync")}</button>
               </div>
             </div>
@@ -1658,6 +1659,7 @@
     }
     if (action === "list-view") setListView(btn.dataset.mode === "list" ? "list" : "grid");
     if (action === "list-add") openListAdd();
+    if (action === "rulesets-open") openRulesetManager({ trigger: btn });
     if (action === "sync-wizard") openSyncWizard({ trigger: btn });
     if (action === "sync-wizard-publish") openSyncWizard({ trigger: btn, publish: true });
     if (action === "mapping-edit") {
