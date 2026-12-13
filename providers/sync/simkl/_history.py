@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from cw_platform.history_events import has_history_watch
 from cw_platform.interactive_reads import replaying, retaining
-from cw_platform.run_control import cancel_requested
+from cw_platform.run_control import cancel_requested, raise_if_cancelled
 
 import json
 import re
@@ -30,7 +30,9 @@ from ._common import (
     SIMKLFetchError,
     REWATCH_ACCOUNT_TYPES,
     account_type,
+    activity_gated_read,
     adapter_headers,
+    get_all_items,
     cache_anime_mappings,
     fetch_activities,
     extract_latest_ts,
@@ -45,6 +47,7 @@ from ._common import (
     slug_to_title,
     update_watermark_if_new,
     state_file,
+    write_lock_held,
 )
 
 BASE = "https://api.simkl.com"
@@ -673,7 +676,7 @@ def _fetch_all_items(
     if since_iso:
         params["date_from"] = since_iso
     try:
-        resp = session.get(URL_ALL_ITEMS, headers=headers, params=params, timeout=timeout)
+        resp = get_all_items(session, URL_ALL_ITEMS, headers=headers, params=params, timeout=timeout)
     except Exception as exc:
         _warn("http_failed", op="index", method="GET", url=URL_ALL_ITEMS, error=str(exc))
         raise SIMKLFetchError("history all-items request failed") from exc
@@ -1667,11 +1670,9 @@ def _apply_source_watch_status(
     if not pending:
         return
     if "rows" not in context:
-        headers = _headers(adapter)
-        resp = adapter.client.session.get(URL_ALL_ITEMS, headers=headers, params=_params(headers), timeout=adapter.cfg.timeout)
-        if not resp.ok:
+        data = _source_status_body(adapter, _headers(adapter))
+        if data is None:
             raise RuntimeError("simkl_source_status_lookup_failed")
-        data = resp.json()
         if not isinstance(data, Mapping):
             raise RuntimeError("simkl_source_status_invalid_response")
         context["rows"] = [row for bucket in ("shows", "anime") for row in (data.get(bucket) or []) if isinstance(row, Mapping)]
@@ -1685,11 +1686,20 @@ def _apply_source_watch_status(
         entry["status"] = status
 
 
+def _source_status_body(adapter: Any, headers: Mapping[str, str]) -> Any:
+    def fetch(since: str | None) -> Any:
+        extra: dict[str, Any] = {"date_from": since} if since else {}
+        resp = get_all_items(adapter.client.session, URL_ALL_ITEMS, headers=headers, params=_params(headers, **extra), timeout=adapter.cfg.timeout)
+        return resp.json() if resp.ok else None
+
+    return activity_gated_read(adapter.client.session, headers, "source_status.all_items", fetch, timeout=adapter.cfg.timeout,
+                               valid=lambda data: isinstance(data, Mapping))
+
+
 def _watch_status_by_record(adapter: Any) -> dict[str, str]:
     headers = _headers(adapter, force_refresh=True)
     try:
-        resp = adapter.client.session.get(URL_ALL_ITEMS, headers=headers, params=_params(headers), timeout=adapter.cfg.timeout)
-        body = resp.json() if resp.ok else None
+        body = _source_status_body(adapter, headers)
     except Exception as exc:
         _warn("watch_status_fetch_failed", error=str(exc))
         return {}
@@ -1715,18 +1725,7 @@ def _id_tokens(ids: Mapping[str, Any]) -> set[str]:
 def _show_status_by_id(adapter: Any) -> dict[str, set[str]]:
     headers = _headers(adapter, force_refresh=True)
     try:
-        acts, _ = fetch_activities(adapter.client.session, headers, timeout=adapter.cfg.timeout, force=True)
-    except Exception:
-        acts = None
-    marker = str((acts or {}).get("all") or "").strip()
-    cache_path = state_file("simkl_show_status.index.json")
-    cached = load_json_state(cache_path) if marker else {}
-    cached_statuses = cached.get("statuses") if isinstance(cached, Mapping) else None
-    if marker and cached.get("marker") == marker and isinstance(cached_statuses, Mapping) and cached_statuses:
-        return {str(token): set(values) for token, values in cached_statuses.items() if isinstance(values, list)}
-    try:
-        resp = adapter.client.session.get(URL_ALL_ITEMS, headers=headers, params=_params(headers), timeout=adapter.cfg.timeout)
-        body = resp.json() if resp.ok else None
+        body = _source_status_body(adapter, headers)
     except Exception as exc:
         _warn("watch_status_fetch_failed", error=str(exc))
         return {}
@@ -1742,8 +1741,6 @@ def _show_status_by_id(adapter: Any) -> dict[str, set[str]]:
             if isinstance(ids, Mapping) and status:
                 for token in _id_tokens(ids):
                     out.setdefault(token, set()).add(status)
-    if marker and out:
-        save_json_state(cache_path, {"marker": marker, "statuses": {token: sorted(values) for token, values in out.items()}})
     return out
 
 
@@ -2218,6 +2215,22 @@ def _stamp_added_at(body: Mapping[str, Any]) -> int:
         for entry in entries:
             entry["added_at"] = best[1]
     return len(fresh)
+
+
+_WRITE_LOCK_RETRIES = 5
+_WRITE_LOCK_WAIT_S = 4.0
+
+
+def _post_write(session: Any, url: str, **kwargs: Any) -> Any:
+    resp = session.post(url, **kwargs)
+    for _ in range(_WRITE_LOCK_RETRIES):
+        if not write_lock_held(resp):
+            break
+        raise_if_cancelled()
+        time.sleep(_WRITE_LOCK_WAIT_S)
+        raise_if_cancelled()
+        resp = session.post(url, **kwargs)
+    return resp
 
 
 def _write_failure_hint(resp: Any = None, exc: Exception | None = None, *, reason: str = "write_failed") -> str:
@@ -3423,7 +3436,8 @@ def _add_native_anime(
         for (group_key, _episode), item in retry_index.items():
             status_groups.setdefault(group_key, []).append(item)
         _apply_source_watch_status(adapter, body, status_groups, status_context if status_context is not None else {})
-        resp = session.post(
+        resp = _post_write(
+            session,
             URL_ADD,
             headers=headers,
             params=_params(headers, rewatches=rewatches),
@@ -3632,16 +3646,9 @@ def _edit_dates_failures(payload: Mapping[str, Any], entries: list[tuple[str, di
 
 
 def _post_edit_dates(adapter: Any, body: Mapping[str, Any]) -> Any:
-    session = adapter.client.session
     headers = _headers(adapter)
-    resp = None
-    for attempt in range(2):
-        resp = session.post(URL_EDIT_DATES, headers=headers, params=simkl_api_params_from_headers(headers),
-                            json=body, timeout=adapter.cfg.timeout)
-        if attempt or resp.status_code != 400 or "rate_limit" not in str(resp.text or "").lower():
-            break
-        time.sleep(2)
-    return resp
+    return _post_write(adapter.client.session, URL_EDIT_DATES, headers=headers, params=simkl_api_params_from_headers(headers),
+                       json=body, timeout=adapter.cfg.timeout)
 
 
 def edit_dates(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[list[str], list[dict[str, Any]]]:
@@ -3964,7 +3971,8 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
         _dbg("write_prepare", op="add", added_at=stamped)
 
     try:
-        resp = session.post(
+        resp = _post_write(
+            session,
             URL_ADD,
             headers=headers,
             params=_params(headers, rewatches=rewatches),
@@ -4385,7 +4393,8 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
                 unresolved.append({"item": id_minimal(item), "hint": "simkl_anime_remove_unmapped", "reason": "simkl_anime_remove_unmapped"})
         if native_body:
             try:
-                resp = session.post(
+                resp = _post_write(
+                    session,
                     URL_REMOVE,
                     headers=headers,
                     params=_params(headers, rewatches=rewatches),
@@ -4503,7 +4512,8 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
         if not body or not submitted:
             continue
         try:
-            resp = session.post(
+            resp = _post_write(
+                session,
                 URL_REMOVE,
                 headers=headers,
                 params=_params(headers, rewatches=rewatches),

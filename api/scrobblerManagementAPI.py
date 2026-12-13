@@ -807,11 +807,11 @@ def _normalize_route_profile_id(cfg: Mapping[str, Any], value: Any) -> str:
 
 def _require_simkl_rewatches(cfg: Mapping[str, Any], instance: Any, field: str) -> None:
     from providers.scrobble.simkl import rewatches
-    from providers.scrobble.simkl.sink import _merged_provider_block, _post
+    from providers.scrobble.simkl.sink import _get, _merged_provider_block
 
     projected = dict(cfg)
     projected["simkl"] = _merged_provider_block(cfg, "simkl", instance)
-    plan, _ = rewatches.account(projected, _post)
+    plan, _ = rewatches.account(projected, _get)
     if plan not in {"pro", "vip"}:
         message = "Could not verify the SIMKL plan. Try again later." if plan == "unknown" else "Track rewatches requires SIMKL Pro or VIP."
         raise ValidationFailure([_err(field, "simkl_rewatch_plan", message)])

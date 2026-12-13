@@ -316,3 +316,71 @@ def test_two_way_progress_counts_reported_skips_as_handled(monkeypatch: pytest.M
     assert handled == [("KODI", [key])]
     assert baseline == [[]]
     assert result["unresolved"] == 0 and result["errors"] == 0
+
+
+def test_playing_streams_match_movies_by_ids_and_episodes_by_show_and_number(tmp_path) -> None:
+    from cw_platform.local_db.currently_watching import replace_streams
+    from cw_platform.orchestrator import _playing_now
+
+    now = 1_800_000_000
+    assert replace_streams({
+        "plex:1": {"source": "plex", "media_type": "episode", "season": 1, "episode": 2, "state": "playing", "updated": now - 30,
+                   "ids": {"tmdb": "999", "tmdb_show": "247718", "plex": "55"}},
+        "plex:2": {"source": "plex", "media_type": "movie", "state": "paused", "updated": now - 60, "ids": {"imdb": "tt0111"}},
+        "plex:3": {"source": "plex", "media_type": "movie", "state": "playing", "updated": now - 700, "ids": {"tmdb": "7"}},
+        "plex:4": {"source": "plex", "media_type": "movie", "state": "stopped", "updated": now, "ids": {"tmdb": "8"}},
+    }, tmp_path)
+    playing = _playing_now.playing_tokens(tmp_path, now=now)
+    episode = {"type": "episode", "ids": {"tmdb": "1"}, "show_ids": {"tmdb": 247718}, "season": 1, "episode": 2}
+    items = [episode, {**episode, "episode": 3}, {"type": "episode", "ids": {"tmdb": "999"}, "season": 1, "episode": 2},
+             {"type": "movie", "ids": {"imdb": "TT0111", "tmdb": "5"}}, _movie("7"), _movie("8"), _movie("55")]
+    kept, skipped = _playing_now.split_playing(items, playing)
+    assert skipped == [(items[0], "playing_now"), (items[3], "playing_now")]
+    assert kept == [items[1], items[2], *items[4:]]
+    assert _playing_now.split_playing(items, set()) == (items, [])
+
+
+@pytest.mark.parametrize("mode", ["one-way", "two-way"])
+def test_progress_for_titles_playing_now_waits_for_the_next_sync(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    from cw_platform.orchestrator import _pairs_oneway as oneway, _pairs_twoway as twoway, _unresolved
+    from cw_platform.orchestrator._interactive import InteractivePlan
+    from cw_platform.orchestrator._playing_now import item_tokens
+
+    module = oneway if mode == "one-way" else twoway
+    for name, val in _ENGINE_HOOKS:
+        if hasattr(module, name):
+            monkeypatch.setattr(module, name, val)
+    monkeypatch.setattr(_unresolved, "load_unresolved_map", lambda *_args, **_kwargs: {})
+    monkeypatch.setattr(module, "record_pair_skips", lambda *_args, **_kwargs: None)
+    playing = _movie("5", year=2020, progress_ms=3_000_000, duration_ms=6_000_000, progress_at="2026-12-12T23:36:00Z")
+    other = _movie("8", year=2020, progress_ms=1_000_000, duration_ms=6_000_000, progress_at="2026-12-10T08:00:00Z")
+    monkeypatch.setattr(module, "playing_tokens", lambda _base: item_tokens(playing))
+    monkeypatch.setattr(module, "build_snapshots_for_feature", lambda **_kwargs: {
+        "KODI": {canonical_key(playing): playing, canonical_key(other): other}, "TRAKT": {}})
+    events: list[dict[str, Any]] = []
+
+    def run(plan: InteractivePlan | None) -> _SkippingOps:
+        trakt = _SkippingOps()
+        ctx = SimpleNamespace(
+            config={"sync": {"include_observed_deletes": False, "blackbox": {"enabled": False}}, "runtime": {}},
+            providers={"KODI": _SkippingOps(), "TRAKT": trakt}, emit=lambda *args, **kwargs: events.append(dict(kwargs, event=args[0])),
+            emit_info=lambda *_args, **_kwargs: None, dbg=lambda *_args, **_kwargs: None, dry_run=bool(plan and plan.preview),
+            snap_cache={}, snap_ttl_sec=0, state_store=_StateStore(), stats_manual_blocked=0, apply_chunk_pause_ms=0,
+            interactive=plan)
+        if mode == "one-way":
+            oneway.run_one_way_feature(ctx, "KODI", "TRAKT", feature="progress", fcfg={}, health_map={})
+        else:
+            twoway._two_way_sync(ctx, "KODI", "TRAKT", feature="progress", fcfg={}, health_map={})
+        return trakt
+
+    assert [canonical_key(item) for item in run(None).added] == ["tmdb:8"]
+    assert [(e["dst"], e["skipped"]) for e in events if e.get("msg") == "progress.playing_now_skipped"] == [("TRAKT", 1)]
+    [plan] = [e for e in events if e["event"] in ("one:plan", "two:plan")]
+    assert plan["adds" if mode == "one-way" else "add_to_B"] == 1
+
+    preview = InteractivePlan(preview=True)
+    assert run(preview).added == []
+    rows = {row["key"]: row for row in preview.rows.values()}
+    assert rows["tmdb:5"]["result"] == "skipped" and rows["tmdb:5"]["selectable"] is False
+    assert rows["tmdb:5"]["reason_code"] == "playing_now" and rows["tmdb:5"]["reason_label"] == "Playing now"
+    assert rows["tmdb:8"]["result"] == "add"

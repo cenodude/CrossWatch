@@ -145,6 +145,7 @@ from ._history_rewatches import (
 from ._history_copies import config_with_history_copies, copy_gap_adds, history_copies_requested, take_copy_gaps
 from ._history_resets import apply_reset_unwatches, load_reset_plan, preview_reset_unwatches
 from ._pair_skips import hold_previous_skips, previous_skips, progress_mark, record_pair_skips
+from ._playing_now import playing_tokens, split_playing
 from ..history_dates import split_unknown_dates
 from ._continue_watching import requested as continue_watching_requested, sync_removals as sync_continue_watching_removals
 from ._pairs_utils import (
@@ -2237,6 +2238,22 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     add_to_A, upd_to_A, rem_from_A = _pair_redates(add_to_A, upd_to_A, rem_from_A, "A")
     add_to_B, upd_to_B, rem_from_B = _pair_redates(add_to_B, upd_to_B, rem_from_B, "B")
 
+    playing_A: list[tuple[str, list[tuple[Any, str]]]] = []
+    playing_B: list[tuple[str, list[tuple[Any, str]]]] = []
+    if feature == "progress" and any((add_to_A, add_to_B, upd_to_A, upd_to_B)):
+        playing = playing_tokens(getattr(getattr(ctx, "state_store", None), "base_path", None))
+        if playing:
+            add_to_A, playing_add_A = split_playing(add_to_A, playing)
+            add_to_B, playing_add_B = split_playing(add_to_B, playing)
+            upd_to_A, playing_upd_A = split_playing(upd_to_A, playing)
+            upd_to_B, playing_upd_B = split_playing(upd_to_B, playing)
+            playing_A = [("add", playing_add_A), ("update", playing_upd_A)]
+            playing_B = [("add", playing_add_B), ("update", playing_upd_B)]
+            for provider, groups_playing in ((a, playing_A), (b, playing_B)):
+                playing_count = sum(len(skipped) for _, skipped in groups_playing)
+                if playing_count:
+                    emit("debug", msg="progress.playing_now_skipped", feature=feature, dst=provider, skipped=playing_count)
+
     emit("two:plan", a=a, b=b, feature=feature,
          add_to_A=len(add_to_A), add_to_B=len(add_to_B),
          upd_to_A=len(upd_to_A), upd_to_B=len(upd_to_B),
@@ -2285,6 +2302,9 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         ):
             for operation, skipped in groups_skipped:
                 review.excluded(feature, provider, instance, operation, skipped, result="skipped", **args)
+        for provider, instance, args, groups_playing in ((a, src_inst, args_A, playing_A), (b, dst_inst, args_B, playing_B)):
+            for operation, skipped in groups_playing:
+                review.excluded(feature, provider, instance, operation, skipped, result="skipped", labelled=True, **args)
         add_to_A = review.filter(feature, a, src_inst, "add", add_to_A, **args_A)
         add_to_B = review.filter(feature, b, dst_inst, "add", add_to_B, **args_B)
         upd_to_A = review.filter(feature, a, src_inst, "update", upd_to_A, **args_A)

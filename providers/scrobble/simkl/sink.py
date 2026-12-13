@@ -12,7 +12,7 @@ from typing import Any
 import requests
 from cw_platform.app_version import user_agent as http_user_agent
 from cw_platform.simkl_http import paced_request
-from providers.sync.simkl._common import SIMKLQuotaError, simkl_app_version
+from providers.sync.simkl._common import SIMKLQuotaError, simkl_app_version, write_lock_held
 
 from cw_platform.config_base import load_config
 from cw_platform.local_db.ttl_dedupe import once_per_ttl
@@ -136,14 +136,28 @@ def _hdr(cfg: dict[str, Any]) -> dict[str, str]:
     return h
 
 
+def _api_params(cfg: dict[str, Any]) -> dict[str, str]:
+    return {"client_id": _hdr(cfg)["simkl-api-key"], "app-name": "crosswatch", "app-version": _app_meta(cfg)["app_version"]}
+
+
+def _get(path: str, cfg: dict[str, Any]) -> requests.Response:
+    return paced_request(requests.get, "GET", f"{SIMKL_API}{path}", headers=_hdr(cfg), params=_api_params(cfg), timeout=10)
+
+
 def _post(path: str, body: dict[str, Any], cfg: dict[str, Any], *, allow_rewatch: bool = False) -> requests.Response:
-    params = {"client_id": _hdr(cfg)["simkl-api-key"], "app-name": "crosswatch", "app-version": _app_meta(cfg)["app_version"]}
-    if path in ("/scrobble/start", "/scrobble/stop"):
+    params = _api_params(cfg)
+    if path in ("/scrobble/start", "/scrobble/pause", "/scrobble/stop"):
         min_progress = int(_simkl_watched_at(cfg))
         params["min_progress"] = str(min_progress)
         if allow_rewatch and path == "/scrobble/stop" and float(body.get("progress") or 0) >= min_progress:
             params["allow_rewatch"] = "yes"
-    return paced_request(requests.post, "POST", f"{SIMKL_API}{path}", headers=_hdr(cfg), params=params, json=body, timeout=10)
+    response = paced_request(requests.post, "POST", f"{SIMKL_API}{path}", headers=_hdr(cfg), params=params, json=body, timeout=10)
+    for _ in range(2):
+        if not write_lock_held(response):
+            break
+        time.sleep(2.0)
+        response = paced_request(requests.post, "POST", f"{SIMKL_API}{path}", headers=_hdr(cfg), params=params, json=body, timeout=10)
+    return response
 
 
 def _stop_pause_threshold(cfg: dict[str, Any]) -> int:
@@ -770,7 +784,7 @@ class SimklSink(ScrobbleSink):
         completion_key = None
         allow_rewatch = False
         if rewatch_mode and record_complete:
-            plan, identity = rewatches.account(cfg, _post, lambda event, **fields: self._rewatch_log(ev, cfg, event, **fields))
+            plan, identity = rewatches.account(cfg, _get, lambda event, **fields: self._rewatch_log(ev, cfg, event, **fields))
             if plan == "unknown":
                 self._rewatch_log(ev, cfg, "skip", reason="simkl_plan_unavailable", retryable=True)
                 return {"ok": False, "error": "simkl_plan_unavailable", "retryable": True}
@@ -938,7 +952,7 @@ class SimklSink(ScrobbleSink):
             diagnostic = "http_error" if response.status_code >= 400 else "ok" if valid else "invalid_response"
             error = payload.get("error") if isinstance(payload, dict) else None
             code = error.get("code") if isinstance(error, dict) else error
-            api_error = code if code in ("RATE_LIMIT", "INVALID_TOKEN", "INVALID_CLIENT_ID", "NOT_FOUND") else None
+            api_error = code if code in ("RATE_LIMIT", "invalid_token", "user_token_failed", "user_token_required", "client_id_failed", "id_err") else None
             return {"ok": 200 <= response.status_code < 300, "status": response.status_code, "resp": payload,
                     "diagnostic": diagnostic, "api_error": api_error, "elapsed_ms": round((time.monotonic() - started) * 1000)}
         except SIMKLQuotaError as exc:

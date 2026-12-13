@@ -90,7 +90,9 @@ def test_simkl_uses_exact_bucket_and_preserves_dates(monkeypatch):
     record = adapter.read()["shows:1"]
     assert record.observation.status == Status.ON_HOLD
     adapter.write(record, Status.DROPPED)
-    assert requests[-1][1]["json"] == {"shows": [{"ids": {"simkl": 1}, "status": "dropped"}]}
+    assert requests[-1][1]["json"] == {"shows": [{"ids": {"simkl": 1}, "to": "dropped"}]}
+    adapter.write(record, Status.ON_HOLD)
+    assert requests[-1][1]["json"] == {"shows": [{"ids": {"simkl": 1}, "to": "hold"}]}
     data["not_found"] = {"shows": [{"ids": {"simkl": 1}}]}
     with pytest.raises(RuntimeError, match="not_found"):
         adapter.write(record, Status.DROPPED)

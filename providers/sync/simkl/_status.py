@@ -6,6 +6,14 @@ from __future__ import annotations
 from cw_platform.run_control import raise_if_cancelled
 from cw_platform.status_mapping import Capabilities, Status
 from providers.sync._status_mapping import ANIME_CAPS, NativeStatusAdapter, Record, observation, skipped
+from providers.sync.simkl._common import activity_gated_read, expire_activity_gated_read, get_all_items
+
+_GATED_READ = "status_mapping.all_items"
+
+
+def _complete_read(data: object) -> bool:
+    return (isinstance(data, dict) and not data.get("error") and not data.get("errors")
+            and all(isinstance(data.get(bucket, []), list) for bucket in ("movies", "shows", "anime")))
 
 
 class StatusAdapter(NativeStatusAdapter):
@@ -22,12 +30,16 @@ class StatusAdapter(NativeStatusAdapter):
         from ._watchlist import _normalize_row
         adapter = self.adapter()
         headers = _headers(adapter, force_refresh=True)
-        response = adapter.client.session.get(URL_ALL_ITEMS, headers=headers,
-            params=_params(headers, extended="full_anime_seasons", episode_watched_at="yes"), timeout=adapter.cfg.timeout)
-        response.raise_for_status()
-        data = response.json()
-        if (not isinstance(data, dict) or data.get("error") or data.get("errors")
-                or any(not isinstance(data.get(bucket, []), list) for bucket in ("movies", "shows", "anime"))):
+
+        def fetch(since):
+            extra = {"date_from": since} if since else {}
+            response = get_all_items(adapter.client.session, URL_ALL_ITEMS, headers=headers,
+                params=_params(headers, extended="full_anime_seasons", episode_watched_at="yes", **extra), timeout=adapter.cfg.timeout)
+            response.raise_for_status()
+            return response.json()
+
+        data = activity_gated_read(adapter.client.session, headers, _GATED_READ, fetch, timeout=adapter.cfg.timeout, valid=_complete_read)
+        if not _complete_read(data):
             raise RuntimeError("simkl_status_incomplete_read")
         rows = {}
         for bucket in ("movies", "shows", "anime"):
@@ -55,8 +67,9 @@ class StatusAdapter(NativeStatusAdapter):
         adapter = self.adapter()
         headers = _headers(adapter, force_refresh=True)
         native = "hold" if desired == Status.ON_HOLD else desired.value
-        body = {record.raw["bucket"]: [{"ids": {"simkl": int(record.native_id.split(":", 1)[1])}, "status": native}]}
+        body = {record.raw["bucket"]: [{"ids": {"simkl": int(record.native_id.split(":", 1)[1])}, "to": native}]}
         raise_if_cancelled()
+        expire_activity_gated_read(headers, _GATED_READ)
         response = adapter.client.session.post(URL_ADD_TO_LIST, headers=headers, params=_params(headers), json=body, timeout=adapter.cfg.timeout)
         response.raise_for_status()
         result = response.json()

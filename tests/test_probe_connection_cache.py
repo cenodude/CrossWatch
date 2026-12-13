@@ -375,7 +375,7 @@ def test_simkl_concurrent_startup_reads_verify_once_even_with_saved_settings(mon
         calls.append(True)
         return 200, b'{"account":{"type":"pro"}}'
 
-    monkeypatch.setattr(probes, "_simkl_settings_post", settings)
+    monkeypatch.setattr(probes, "_simkl_settings_get", settings)
     for boot in ("first-start", "after-restart"):
         monkeypatch.setattr(connections, "_BOOT_ID", boot)
         with ThreadPoolExecutor(max_workers=4) as pool:
@@ -394,7 +394,7 @@ def test_simkl_startup_profile_views_and_sync_share_settings(monkeypatch, tmp_pa
     monkeypatch.setattr(probes, "_SIMKL_VERIFY_AFTER", 0.0)
     monkeypatch.setattr(probes, "last_outcome", lambda _: True)
     calls = []
-    monkeypatch.setattr(probes, "_simkl_settings_post", lambda *a, **kw: (
+    monkeypatch.setattr(probes, "_simkl_settings_get", lambda *a, **kw: (
         calls.append(True) or 200, b'{"account":{"id":12,"type":"pro"}}',
     ))
     base = {"client_id": "client", "access_token": "token"}
