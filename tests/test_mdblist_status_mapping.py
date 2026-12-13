@@ -286,6 +286,39 @@ def test_precise_rating_and_history_edits_change_protection_token(server):
     assert changed != server.adapter.read()["show:1"].observation.protected_token
 
 
+def test_changes_on_other_titles_keep_the_protection_token(server):
+    original = server.adapter.read()["show:1"].observation.protected_token
+    server.rows["plays"][1][1]["watched_at"] = "new"
+    server.rows["plays"].append(("episodes", {**server.rows["plays"][2][1], "play_id": 99}))
+    server.rows["/sync/ratings"].append(("shows", {"show": show(2), "rating_precise": 6, "rated_at": "new"}))
+    server.rows["/sync/collection"].append(("shows", {"show": show(3), "collected_at": "new"}))
+    server.playback = [{"type": "episode", "progress": 40, "paused_at": "new", "show": show(2),
+                        "episode": {"ids": {"tmdb": 12}, "season": 1, "number": 1}}]
+    assert server.adapter.read()["show:1"].observation.protected_token == original
+    server.playback.append({"type": "episode", "progress": 40, "paused_at": "new", "show": show(1),
+                            "episode": {"ids": {"tmdb": 11}, "season": 1, "number": 1}})
+    assert server.adapter.read()["show:1"].observation.protected_token != original
+
+
+def test_drop_clearing_the_unwatched_flag_keeps_the_protection_token(server):
+    before = server.adapter.read()["show:1"]
+    server.adapter.write(before, Status.DROPPED)
+    server.native[1]["has_unwatched_aired"] = None
+    dropped = server.adapter.read()["show:1"]
+    assert dropped.observation.status == Status.DROPPED
+    assert dropped.raw["partial"] is True
+    assert dropped.observation.protected_token == before.observation.protected_token
+    server.adapter.write(dropped, Status.WATCHING)
+    server.native[1]["has_unwatched_aired"] = True
+    assert server.adapter.read()["show:1"].observation == before.observation
+
+
+def test_unidentified_rows_still_change_every_protection_token(server):
+    original = server.adapter.read()["show:1"].observation.protected_token
+    server.playback = [{"type": "episode", "progress": 40, "paused_at": "new", "episode": {"season": 1, "number": 1}}]
+    assert server.adapter.read()["show:1"].observation.protected_token != original
+
+
 def test_narrowed_instance_config_reaches_existing_transport(monkeypatch):
     from providers.sync import _mod_MDBLIST
     calls = []
