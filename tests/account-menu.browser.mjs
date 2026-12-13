@@ -110,9 +110,11 @@ for (const theme of ['original','flat-dark','flat-light']) for (const shell of [
   assert.deepEqual(await panel.locator('.cw-mobile-menu-label').evaluateAll(nodes=>nodes.filter(node=>node.getClientRects().length).map(node=>node.textContent)), shell === 'hub' ? ['Hub','Pages'] : ['Pages']);
   const items = selector => panel.evaluate((node,selector)=>[...node.querySelectorAll(selector)].filter(item=>item.getClientRects().length).map(item=>{const rect=item.getBoundingClientRect(),copy=item.cloneNode(true);copy.querySelectorAll('.material-symbols-rounded,.cw-mobile-row-hint').forEach(mark=>mark.remove());return {label:copy.textContent.trim(),hint:item.querySelector('.cw-mobile-row-hint')?.textContent||'',left:Math.round(rect.left),top:Math.round(rect.top),width:Math.round(rect.width),height:Math.round(rect.height)};}),selector);
   const tiles = await items(':scope > .tab.cw-mobile-tile');
-  assert.deepEqual(tiles.map(tile=>tile.label),['Main','Hub','Captures','Playlists']);
+  assert.deepEqual(tiles.map(tile=>tile.label),['Main','Hub','My history','Captures','Playlists']);
   assert.equal(new Set(tiles.map(tile=>tile.left)).size,2);
-  assert.equal(new Set(tiles.map(tile=>tile.top)).size,2);
+  assert.equal(new Set(tiles.map(tile=>tile.top)).size,3);
+  assert.equal(tiles.at(-1).width,Math.max(...tiles.map(tile=>tile.left+tile.width))-Math.min(...tiles.map(tile=>tile.left)));
+  assert.equal(await panel.locator('#cw-mobile-history').getAttribute('href'),'/history');
   const cards = await items('.cw-mobile-card');
   assert.deepEqual(cards.map(card=>card.label),['Tools','Settings','Mobile settings']);
   assert.equal(new Set(cards.map(card=>`${card.left}:${card.width}`)).size,1);

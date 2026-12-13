@@ -72,18 +72,19 @@ def _context(request: Request, arguments: dict[str, Any]) -> Any:
         from cw_platform.local_db import state as sqlite_state
 
         if path == "/api/profile/airing":
-            source = lambda: (profileAPI.history_cache_version(cfg, "synced", profile), profileAPI.history_cache_version(cfg, "scrobble", profile))
+            source = lambda: (profileAPI.history_cache_version(cfg, "synced", profile), profileAPI.history_cache_version(cfg, "scrobble", profile),
+                              hub_tracker.revision(cfg, request, arguments.get("user_profile", ""), arguments.get("tracker_instance", "")))
         elif path == "/api/profile/collection":
             source = lambda: (profileAPI.collection_cache_fingerprint(), shelf(),
                               profileAPI.history_cache_version(cfg, "synced", profile) if arguments.get("shelf") == "unwatched" else None,
-                              hub_tracker.revision(cfg, request, arguments.get("user_profile", "")))
+                              hub_tracker.revision(cfg, request, arguments.get("user_profile", ""), arguments.get("tracker_instance", "")))
         elif path in {"/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist"}:
             from services import profile_history
             kind = arguments.get("source", "synced") if path.endswith("/history") else path.rsplit("/", 1)[1]
 
             def history_source() -> Any:
                 version = profileAPI.history_cache_version(cfg, kind, profile)
-                return (_STABLE_FORMAT, version, hub_tracker.revision(cfg, request, arguments.get("user_profile", "")), profile_history.review_revision()) if version else ""
+                return (_STABLE_FORMAT, version, hub_tracker.revision(cfg, request, arguments.get("user_profile", ""), arguments.get("tracker_instance", "")), profile_history.review_revision()) if version else ""
 
             source = history_source
         else:

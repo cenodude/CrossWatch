@@ -287,8 +287,33 @@
       }
       summaryHint.textContent = listText([...summary.parentElement.querySelectorAll('h3')].filter(node => !node.closest('[hidden]')));
     };
+    const historyPage = () => {
+      const hub = $('tab-profile');
+      let link = $('cw-mobile-history');
+      if (!navPanel.classList.contains('cw-page-mobile-navigation') || hub?.parentElement !== navPanel) {
+        link?.remove();
+        return;
+      }
+      if (!link) {
+        link = document.createElement('a');
+        link.id = 'cw-mobile-history';
+        link.className = 'tab';
+        link.href = '/history';
+        const mark = document.createElement('span');
+        mark.className = 'material-symbols-rounded cw-mobile-destination-icon';
+        mark.setAttribute('aria-hidden', 'true');
+        mark.textContent = 'history';
+        link.append(mark, T("navigation.account.myHistory"));
+      }
+      if (hub.nextElementSibling !== link) hub.after(link);
+      const active = window.location.pathname === '/history';
+      link.classList.toggle('active', active);
+      if (active) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    };
     const renderPages = () => {
-      const pages = [...navPanel.querySelectorAll(':scope > .tab')].filter(tab => !tab.hidden && getComputedStyle(tab).display !== 'none');
+      historyPage();
+      const pages =[...navPanel.querySelectorAll(':scope > .tab')].filter(tab => !tab.hidden && getComputedStyle(tab).display !== 'none');
       navPanel.querySelectorAll(':scope > .tab').forEach(tab => tab.classList.remove('cw-mobile-tile', 'cw-mobile-tile-wide'));
       pages.forEach((tab, index) => tab.classList.add('cw-mobile-tile', ...(pages.length % 2 && index === pages.length - 1 ? ['cw-mobile-tile-wide'] : [])));
       pagesLabel.hidden = !pages.length;
@@ -454,6 +479,7 @@
     renderTools();
     renderSettings();
     renderMain();
+    window.matchMedia('(max-width: 760px)').addEventListener('change', () => setTimeout(renderPages));
     renderShortcuts();
     installShortcuts();
     showView('main', false);

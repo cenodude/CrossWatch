@@ -910,6 +910,9 @@ for(const theme of ['original','flat-dark','flat-light']) {
 for (const width of [390,1440]) test(`Hub Overview flips between recent activity and trending at ${width}px`, async t => {
   const {page}=await fixture(t,'flat-dark',width,{count:12,activity:true,trending:true});
   const card=page.locator('#profile-side-flip');
+  await page.waitForFunction(()=>document.querySelector('.cw-hub-flip-front [data-hub-flip]')?.hidden===false);
+  assert.equal(await card.getAttribute('data-face'),'activity');
+  await page.locator('.cw-hub-flip-front [data-hub-flip]').click();
   await page.waitForFunction(()=>document.querySelector('#profile-side-flip')?.dataset.face==='trending');
   await page.waitForFunction(()=>document.querySelectorAll('#profile-trending .cw-hub-spot-pick').length===8);
   assert.equal(await page.locator('.cw-hub-flip-front').getAttribute('aria-hidden'),'true');

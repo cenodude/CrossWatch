@@ -448,6 +448,7 @@
   function invalidateLists() {
     clearTimeout(hubChangeTimer);
     window.CW?.ViewCache?.discard();
+    for (const entry of hubSources.values()) if (entry.scope === profileCacheKey("summary")) window.CW?.ViewCache?.retry(entry.url);
     hubSide()?.markStale();
     overviewScope = "";
     try { sessionStorage.removeItem("cw.hub.lists.v1"); sessionStorage.removeItem("cw.tracker.lists.v1"); } catch {}
@@ -1637,10 +1638,18 @@
     if (!id) return "";
     const kind = show ? "tv" : "movie";
     const url = `/art/tmdb/${kind}/${encodeURIComponent(id)}?kind=logo&av=${encodeURIComponent(document.documentElement.dataset.cwArt || "t")}&size=w500${window.CW?.ArtChoice?.param?.(kind, id) || ""}`;
-    return `<span class="cw-cw-logo"><img src="${esc(url)}" alt="" draggable="false" loading="lazy" decoding="async" onerror="this.remove()"></span>`;
+    return `<span class="cw-cw-logo"><img src="${esc(url)}"${clearLogoAttrs(url)} alt="" draggable="false" loading="lazy" decoding="async" onerror="this.remove()"></span>`;
   }
 
   const clearLogoFits = new Map();
+  const clearLogoLooks = new Map();
+  function clearLogoLook(url) {
+    try { return clearLogoLooks.get(new URL(url, document.baseURI).href) || null; } catch { return null; }
+  }
+  function clearLogoAttrs(url) {
+    const look = clearLogoLook(url);
+    return look ? ` class="${look.cls}" style="${look.style}"` : "";
+  }
   function clearLogoFit(img) {
     const src = img.currentSrc || img.src;
     if (clearLogoFits.has(src)) return clearLogoFits.get(src);
@@ -1675,16 +1684,25 @@
   }
 
   function fitClearLogo(img) {
+    const src = img.currentSrc || img.src;
     const fit = img.naturalWidth && img.naturalHeight ? clearLogoFit(img) : null;
-    if (!fit) return;
+    if (!fit) {
+      img.classList.add("is-raw");
+      clearLogoLooks.set(src, {cls:"is-raw", style:""});
+      return;
+    }
     const width = Math.min(5.6, Math.min(1, Math.sqrt(2.4 / fit.ratio)) * fit.ratio);
     const full = width / fit.ratio / fit.height;
-    img.style.setProperty("--logo-w", (full * img.naturalWidth / img.naturalHeight).toFixed(4));
-    img.style.setProperty("--logo-c", fit.width.toFixed(4));
-    img.style.setProperty("--logo-x", fit.x.toFixed(4));
-    img.style.setProperty("--logo-b", (1 - fit.y - fit.height).toFixed(4));
+    const vars = {
+      "--logo-w": (full * img.naturalWidth / img.naturalHeight).toFixed(4),
+      "--logo-c": fit.width.toFixed(4),
+      "--logo-x": fit.x.toFixed(4),
+      "--logo-b": (1 - fit.y - fit.height).toFixed(4),
+    };
+    for (const [name, value] of Object.entries(vars)) img.style.setProperty(name, value);
     img.classList.add("is-fit");
     img.classList.toggle("is-dark", fit.dark);
+    clearLogoLooks.set(src, {cls:fit.dark ? "is-fit is-dark" : "is-fit", style:Object.entries(vars).map(([name, value]) => `${name}:${value}`).join(";")});
   }
 
   document.addEventListener("load", event => {
@@ -2010,7 +2028,7 @@
     const rows = hasWatchlist ? await loadTrending(sideTrendType()) : null;
     const allowed = !!rows?.length;
     card.querySelector('.cw-hub-flip-front [data-hub-flip]')?.toggleAttribute("hidden", !allowed);
-    const want = allowed ? (storedValue(sideFaceKey()) === "activity" ? "activity" : "trending") : "activity";
+    const want = allowed && storedValue(sideFaceKey()) === "trending" ? "trending" : "activity";
     if (card.dataset.face !== want) setSideFace(want, { animate: false });
   }
 
@@ -4431,6 +4449,8 @@
     hubSide()?.refresh();
     const tab = activeHubTab();
     if (tab === "collection") return loadCollection({ quiet: true });
+    if (tab === "overview") return loadOverview({ force: true });
+    if (tab === "upnext") return upNextPanel?.refresh(true);
     return tab === "playback" ? playbackPanel?.refresh() : ({ history: historyPanel, ratings: ratingsPanel, watchlist: watchlistPanel })[tab]?.refresh();
   }
 
@@ -7857,7 +7877,10 @@
         }
         entries.splice(entries.at(-1).danger ? entries.length - 1 : entries.length, 0, ...originEntry("playback", item, anchor));
       }
-      withTrackerEntries(entries, item, anchor, () => load({ background: true }));
+      withTrackerEntries(entries, item, anchor, async () => {
+        await load({ background: true });
+        if (activeHubTab() === "overview") await loadOverview({ force: true });
+      });
       openCardActions(anchor, entries, {title:titleFor(item),subtitle:item.season != null && item.episode != null ? `S${String(item.season).padStart(2,"0")} · E${String(item.episode).padStart(2,"0")}` : ""});
     }
 
@@ -8199,7 +8222,7 @@
     function rows() {
       const list = Array.isArray(state.data?.next) ? state.data.next.map(shownRow) : [];
       const needle = state.search.trim().toLowerCase();
-      return list.filter((row) => (!needle || String(row.title || "").toLowerCase().includes(needle))
+      return list.filter((row) => row.cw_note?.status !== "dropped" && (!needle || String(row.title || "").toLowerCase().includes(needle))
         && (!state.account || (row.accounts || []).some((ref) => refKey(ref) === state.account)));
     }
 
@@ -8293,11 +8316,11 @@
       const title = row.title || T("common.media.untitled");
       const classes = ["cw-un-card", row.cw_advanced ? "is-advanced" : "", row.cw_advancing ? "is-advancing" : ""].filter(Boolean).join(" ");
       return `<article class="${classes}" data-upnext-key="${esc(tmdb)}" data-upnext-group="${esc(group)}" style="--i:${index}">
-        <button class="cw-un-art" type="button" data-profile-poster-key="${esc(posterKey(row))}" aria-label="${esc(T("profile.upNext.openEpisode", { title, code: code(row.season, row.episode) }))}">
+        <button class="cw-un-art${clearLogoLook(logoUrl(tmdb)) ? " has-logo" : ""}" type="button" data-profile-poster-key="${esc(posterKey(row))}" aria-label="${esc(T("profile.upNext.openEpisode", { title, code: code(row.season, row.episode) }))}">
           <img class="cw-un-still" data-src="${esc(stillUrl(tmdb, row.season, row.episode, row.has_still))}" alt="" decoding="async" onerror="this.onerror=null;this.remove()">
           <span class="cw-un-badge">${esc(badgeOf(row, group))}</span>
           ${minutes ? `<span class="cw-un-runtime">${esc(T("profile.upNext.minutes", { count: minutes }))}</span>` : ""}
-          <span class="cw-un-copy"><span class="cw-un-logo"><img data-src="${esc(logoUrl(tmdb))}" alt="" decoding="async" onload="this.closest('.cw-un-art').classList.add('has-logo')" onerror="this.remove()"><strong>${esc(title)}</strong></span><span class="cw-un-code">${esc(T("profile.upNext.upNextCode", { code: code(row.season, row.episode) }))}</span><span class="cw-un-episode">${esc(row.episode_title || code(row.season, row.episode))}</span></span>
+          <span class="cw-un-copy"><span class="cw-un-logo"><img data-src="${esc(logoUrl(tmdb))}"${clearLogoAttrs(logoUrl(tmdb))} alt="" decoding="async" onload="this.closest('.cw-un-art').classList.add('has-logo')" onerror="this.closest('.cw-un-art')?.classList.remove('has-logo');this.remove()"><strong>${esc(title)}</strong></span><span class="cw-un-code">${esc(T("profile.upNext.upNextCode", { code: code(row.season, row.episode) }))}</span><span class="cw-un-episode">${esc(row.episode_title || code(row.season, row.episode))}</span></span>
         </button>
         <div class="cw-un-body">
           <div class="cw-un-meta"><span>${esc(seasonLine)}</span><span>${esc(leftLine(row))}</span></div>
@@ -8665,7 +8688,7 @@
       const card = anchor.closest("[data-upnext-key]");
       const entries = [{ label: T("profile.cards.viewDetails"), icon: "info", run: () => openCardDetails(card) }];
       const actions = canWriteRecords() && window.CW?.ItemActions?.canWrite?.() ? window.CW.ItemActions : null;
-      const reload = () => { invalidateLists(); return load({ force: true }); };
+      const reload = () => { paint(); invalidateLists(); return load({ force: true }); };
       if (actions?.openHistory) {
         if (!row.cw_advancing) entries.push({ label: T("profile.upNext.markWatched", { code: code(row.season, row.episode) }), icon: "check_circle", run: () => markWatched(tmdb) });
         const show = { type: "show", title: row.title || "", year: row.year || "", ids: { tmdb }, tmdb };
@@ -8762,7 +8785,7 @@
           event.preventDefault();
           event.stopPropagation();
           const row = rowFor(status.dataset.upnextKey);
-          if (row) void setTrackerStatus(row, status.dataset.upnextStatus, () => { invalidateLists(); return load({ force: true }); });
+          if (row) void setTrackerStatus(row, status.dataset.upnextStatus, () => { paint(); invalidateLists(); return load({ force: true }); });
         }
       });
     }

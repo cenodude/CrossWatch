@@ -1464,6 +1464,7 @@ html.cw-mm-open,html.cw-mm-open body{overflow:hidden}
 .cw-mm-resume .cw-mm-progress-row{grid-template-columns:34px minmax(0,1fr) minmax(60px,100px) 38px;gap:10px;padding:10px 0}
 .cw-mm-resume .cw-mm-progress-mini{height:3px}
 @container(max-width:420px){.cw-mm-resume .cw-mm-progress-row{grid-template-columns:34px minmax(0,1fr) 38px;gap:4px 10px}.cw-mm-resume .cw-mm-progress-logo{grid-row:1/3}.cw-mm-resume .cw-mm-progress-copy{grid-column:2;grid-row:1}.cw-mm-resume .cw-mm-progress-mini{grid-column:2;grid-row:2;width:80px;margin:3px 0}.cw-mm-resume .cw-mm-progress-row>b{grid-column:3;grid-row:1/3}.cw-mm-resume .cw-mm-progress-copy small{white-space:normal}}
+@container(min-width:640px){.cw-mm-resume .cw-mm-progress-rows:has(>:nth-child(2)){grid-template-columns:repeat(2,minmax(0,1fr));column-gap:32px}}
 .cw-mm-seasons-progress h5,.cw-mm-cast-strip h5{display:flex;align-items:center;justify-content:space-between;margin:0 0 8px}
 :is(.cw-mm-seasons-progress,.cw-mm-cast-strip) h5 button{padding:0}
 .cw-mm-season-item{container-type:inline-size}
@@ -2475,6 +2476,8 @@ button.cw-side-card[aria-pressed="true"]::after{content:"close"}
 .cw-cw-logo img{display:block;max-width:100%;max-height:100%;object-fit:contain;object-position:left bottom}
 .cw-cw-logo:not(:has(img)){display:none}
 :is(.cw-cw-logo,.cw-un-logo) img.is-fit{flex:none;width:calc(var(--logo-h) * var(--logo-w));max-width:calc(100% / var(--logo-c));height:auto;max-height:none;transform:translate(calc(var(--logo-x) * -100%),calc(var(--logo-b) * 100%))}
+:is(.cw-cw-logo,.cw-un-logo) img{transition:opacity .2s ease}
+:is(.cw-cw-logo,.cw-un-logo) img:not(.is-fit,.is-raw){opacity:0}
 .cw-cw-copy:has(.cw-cw-logo img) .cw-cw-title{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .cw-cw-remaining{position:absolute;top:12px;right:12px;padding:5px 9px}
 .cw-cw-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;padding:6px 12px}
