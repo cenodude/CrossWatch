@@ -274,26 +274,23 @@ class _Session:
         return _Resp(self.reply if self.reply is not None else {"added": {"shows": len(json.get("shows") or [])}})
 
 
-def _simkl_adapter(monkeypatch, listing: Mapping[str, Any], *, marker: str = "", tmp_path: Any = None,
+def _simkl_adapter(monkeypatch, listing: Mapping[str, Any], *, marker: str = "",
                    reply: Mapping[str, Any] | None = None) -> Any:
-    monkeypatch.setattr(simkl_history, "_headers", lambda *_a, **_k: {})
+    monkeypatch.setattr(simkl_history, "_headers", lambda *_a, **_k: {"Authorization": "Bearer dropped-test"})
     monkeypatch.setattr(simkl_history, "_params", lambda *_a, **_k: {})
-    monkeypatch.setattr(simkl_history, "fetch_activities", lambda *_a, **_k: ({"all": marker} if marker else None, {}))
-    if tmp_path is not None:
-        monkeypatch.setenv("CW_PAIR_SCOPE", "dropped-test")
-        monkeypatch.setattr(simkl_history, "state_file", lambda name: tmp_path / name)
+    monkeypatch.setattr(simkl_common, "fetch_activities", lambda *_a, **_k: ({"all": marker} if marker else None, {}))
     return SimpleNamespace(client=SimpleNamespace(session=_Session(listing, reply)), cfg=SimpleNamespace(timeout=5))
 
 
-def test_simkl_status_lookup_is_cached_until_activities_change(monkeypatch, tmp_path):
+def test_simkl_status_lookup_is_cached_until_activities_change(monkeypatch):
     listing = {"shows": [{"status": "completed", "show": {"ids": {"simkl": 9, "tmdb": 1}}}]}
-    adapter = _simkl_adapter(monkeypatch, listing, marker="2026-10-18T10:00:00Z", tmp_path=tmp_path)
+    adapter = _simkl_adapter(monkeypatch, listing, marker="2026-10-18T10:00:00Z")
 
     simkl_history.tag_dropped_shows(adapter, [{"type": "show", "ids": {"tmdb": "1"}}])
     simkl_history.tag_dropped_shows(adapter, [{"type": "show", "ids": {"tmdb": "1"}}])
     assert adapter.client.session.gets == 1
 
-    monkeypatch.setattr(simkl_history, "fetch_activities", lambda *_a, **_k: ({"all": "2026-10-18T11:00:00Z"}, {}))
+    monkeypatch.setattr(simkl_common, "fetch_activities", lambda *_a, **_k: ({"all": "2026-10-18T11:00:00Z"}, {}))
     simkl_history.tag_dropped_shows(adapter, [{"type": "show", "ids": {"tmdb": "1"}}])
     assert adapter.client.session.gets == 2
     assert adapter.client.session.posts == []
@@ -429,7 +426,7 @@ def test_simkl_activities_force_bypasses_the_short_memo(monkeypatch):
 def test_simkl_tagger_requests_fresh_activities(monkeypatch):
     seen: list[Mapping[str, Any]] = []
     adapter = _simkl_adapter(monkeypatch, {"shows": [{"status": "watching", "show": {"ids": {"simkl": 9, "tmdb": 1}}}]})
-    monkeypatch.setattr(simkl_history, "fetch_activities", lambda *_a, **k: (seen.append(k), (None, {}))[1])
+    monkeypatch.setattr(simkl_common, "fetch_activities", lambda *_a, **k: (seen.append(k), (None, {}))[1])
 
     simkl_history.tag_dropped_shows(adapter, [{"type": "show", "ids": {"tmdb": "1"}}])
 

@@ -212,6 +212,82 @@ def quota_reset_label(until: float) -> str:
         return "later"
 
 
+def write_lock_held(resp: Any) -> bool:
+    if getattr(resp, "status_code", 0) != 400:
+        return False
+    try:
+        body = resp.json()
+    except Exception:
+        return False
+    return isinstance(body, Mapping) and body.get("error") == "RATE_LIMIT"
+
+
+_ALL_ITEMS_TYPES = ("movies", "shows", "anime")
+_ALL_ITEMS_STATUSES = {
+    "movies": ("plantowatch", "completed", "dropped"),
+    "shows": ("watching", "plantowatch", "hold", "completed", "dropped"),
+    "anime": ("watching", "plantowatch", "hold", "completed", "dropped"),
+}
+
+
+class _MergedItemsResponse:
+    status_code = 200
+    ok = True
+
+    def __init__(self, body: dict[str, Any], headers: Any) -> None:
+        self._body = body
+        self.headers = headers if headers is not None else {}
+        self.text = json.dumps(body)
+
+    def json(self) -> dict[str, Any]:
+        return self._body
+
+    def raise_for_status(self) -> None:
+        return None
+
+
+def too_many_items(resp: Any) -> bool:
+    if getattr(resp, "status_code", 0) != 400:
+        return False
+    try:
+        body = resp.json()
+    except Exception:
+        return False
+    return isinstance(body, Mapping) and body.get("error") == "max_items"
+
+
+def get_all_items(session: Any, url: str, *, headers: Mapping[str, Any], params: Mapping[str, Any], timeout: float) -> Any:
+    resp = session.get(url, headers=headers, params=params, timeout=timeout)
+    if not too_many_items(resp):
+        return resp
+    parts: list[Any] = []
+    for kind in _ALL_ITEMS_TYPES:
+        part = session.get(f"{url}/{kind}", headers=headers, params=params, timeout=timeout)
+        if too_many_items(part):
+            for status in _ALL_ITEMS_STATUSES[kind]:
+                piece = session.get(f"{url}/{kind}/{status}", headers=headers, params=params, timeout=timeout)
+                if not piece.ok:
+                    return piece
+                parts.append(piece)
+        elif not part.ok:
+            return part
+        else:
+            parts.append(part)
+    merged: dict[str, Any] = {}
+    for part in parts:
+        body = part.json() if (part.text or "").strip() else None
+        if body is None:
+            continue
+        if not isinstance(body, Mapping):
+            return part
+        for bucket, rows in body.items():
+            if isinstance(rows, list):
+                merged.setdefault(bucket, []).extend(rows)
+            else:
+                merged.setdefault(bucket, rows)
+    return _MergedItemsResponse(merged, getattr(parts[-1], "headers", None) if parts else getattr(resp, "headers", None))
+
+
 def is_user_limit_response(resp: Any) -> bool:
     if getattr(resp, "status_code", 0) != 429:
         return False
@@ -705,6 +781,152 @@ def fetch_activities(
         return None, rate
 
 
+_GATED_READ_MAX_IDLE_S = 14 * 86400
+_GATED_READ_OVERLAP_S = 60
+_GATED_READ_BUCKETS = ("movies", "shows", "anime")
+
+
+def _gated_read_path(name: str, key: str) -> Path:
+    return _state_dir() / f"simkl.{name}.{key}.json"
+
+
+def _full_read_markers(acts: Mapping[str, Any]) -> dict[str, str]:
+    return {f"{kind}.{field}": str(block.get(field) or "") for kind, block in acts.items() if isinstance(block, Mapping)
+            for field in ("removed_from_list", "rated_at")}
+
+
+def _marker_time(marker: Any) -> datetime | None:
+    try:
+        when = datetime.fromisoformat(str(marker or "").strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return when.astimezone(timezone.utc) if when.tzinfo is not None else None
+
+
+def _delta_since(marker: Any) -> str | None:
+    when = _marker_time(marker)
+    return (when - timedelta(seconds=_GATED_READ_OVERLAP_S)).strftime("%Y-%m-%dT%H:%M:%SZ") if when else None
+
+
+def _settled(marker: Any) -> bool:
+    when = _marker_time(marker)
+    return when is not None and (datetime.now(timezone.utc) - when).total_seconds() >= _GATED_READ_OVERLAP_S
+
+
+def _row_identity(row: Any) -> tuple[str, Any] | None:
+    if not isinstance(row, Mapping):
+        return None
+    for kind in ("movie", "show"):
+        media = row.get(kind)
+        ids = media.get("ids") if isinstance(media, Mapping) else None
+        if isinstance(ids, Mapping) and ids.get("simkl") is not None:
+            return kind, ids["simkl"]
+    return None
+
+
+def _merge_delta(data: Mapping[str, Any], delta: Mapping[str, Any]) -> dict[str, Any] | None:
+    changed: dict[tuple[str, Any], tuple[str, Any]] = {}
+    for bucket in _GATED_READ_BUCKETS:
+        rows = delta.get(bucket)
+        if rows is None:
+            continue
+        if not isinstance(rows, list):
+            return None
+        for row in rows:
+            identity = _row_identity(row)
+            if identity is None:
+                return None
+            changed[identity] = (bucket, row)
+    merged = dict(data)
+    for bucket in _GATED_READ_BUCKETS:
+        rows = data.get(bucket)
+        if rows is not None and not isinstance(rows, list):
+            return None
+        kept = [row for row in rows or [] if _row_identity(row) not in changed]
+        kept.extend(row for target, row in changed.values() if target == bucket)
+        if kept or bucket in data:
+            merged[bucket] = kept
+    return merged
+
+
+def _store_gated_read(name: str, path: Path, payload: Mapping[str, Any]) -> None:
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), "utf-8")
+        os.replace(tmp, path)
+        _prune_gated_reads(name, path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+
+
+def _load_gated_read(path: Path) -> dict[str, Any] | None:
+    try:
+        cached = json.loads(path.read_text("utf-8"))
+    except Exception:
+        return None
+    return cached if isinstance(cached, dict) and isinstance(cached.get("data"), Mapping) else None
+
+
+def activity_gated_read(
+    session: Any,
+    headers: Mapping[str, Any],
+    name: str,
+    fetch: Callable[[str | None], Any],
+    *,
+    timeout: float = 8.0,
+    valid: Callable[[Any], bool] = lambda data: data is not None,
+) -> Any:
+    key = account_cache_key(headers.get("Authorization"))
+    acts, _rate = fetch_activities(session, headers, timeout=timeout, force=True) if key else (None, {})
+    acts = acts if isinstance(acts, Mapping) else {}
+    marker = str(acts.get("all") or "").strip()
+    if not (key and marker):
+        return fetch(None)
+    path = _gated_read_path(name, key)
+    cached = _load_gated_read(path)
+    removed = _full_read_markers(acts)
+    if cached is not None and cached.get("marker") == marker and cached.get("settled") and not cached.get("stale"):
+        try:
+            os.utime(path)
+        except OSError:
+            pass
+        return cached["data"]
+    since = _delta_since(cached.get("marker")) if cached is not None and cached.get("removed") == removed else None
+    if since and cached is not None:
+        delta = fetch(since)
+        if not (valid(delta) and isinstance(delta, Mapping)):
+            return delta
+        merged = _merge_delta(cached["data"], delta)
+        if merged is not None and valid(merged):
+            _store_gated_read(name, path, {"marker": marker, "removed": removed, "settled": _settled(marker), "data": merged})
+            return merged
+    data = fetch(None)
+    if valid(data) and isinstance(data, Mapping):
+        _store_gated_read(name, path, {"marker": marker, "removed": removed, "settled": _settled(marker), "data": data})
+    return data
+
+
+def _prune_gated_reads(name: str, keep: Path) -> None:
+    cutoff = time.time() - _GATED_READ_MAX_IDLE_S
+    for other in keep.parent.glob(f"simkl.{name}.*.json"):
+        try:
+            if other != keep and other.stat().st_mtime < cutoff:
+                other.unlink()
+        except OSError:
+            pass
+
+
+def expire_activity_gated_read(headers: Mapping[str, Any], name: str) -> None:
+    key = account_cache_key(headers.get("Authorization"))
+    if not key:
+        return
+    path = _gated_read_path(name, key)
+    cached = _load_gated_read(path)
+    if cached is not None:
+        _store_gated_read(name, path, {**cached, "stale": True})
+
+
 def reset_user_settings_memo() -> None:
     global _SETTINGS_MEMO
     _SETTINGS_MEMO.clear()
@@ -749,7 +971,7 @@ def fetch_user_settings(
                 _SETTINGS_MEMO[key] = (now, shared)
                 return shared
         try:
-            resp = session.post(
+            resp = session.get(
                 URL_USER_SETTINGS,
                 headers=dict(headers),
                 params=simkl_api_params_from_headers(headers),
@@ -1008,6 +1230,11 @@ __all__ = [
     "ensure_anime_tvdb_map",
     "maybe_map_tvdb_ids",
     "fetch_activities",
+    "activity_gated_read",
+    "get_all_items",
+    "too_many_items",
+    "write_lock_held",
+    "expire_activity_gated_read",
     "memoize_activities",
     "parse_rate_limit",
     "extract_latest_ts",

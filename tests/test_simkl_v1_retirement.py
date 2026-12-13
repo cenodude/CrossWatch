@@ -93,7 +93,7 @@ def test_probe_reports_the_retired_login_without_calling_simkl(store, monkeypatc
     from api import probesAPI as probes
 
     monkeypatch.setattr(probes, "_SIMKL_SETTINGS_CACHE", {})
-    monkeypatch.setattr(probes, "_simkl_settings_post", lambda *a, **kw: pytest.fail("probe called SIMKL"))
+    monkeypatch.setattr(probes, "_simkl_settings_get", lambda *a, **kw: pytest.fail("probe called SIMKL"))
     cfg = {"simkl": {"access_token": "v1", "client_id": RETIRED, "auth_method": "pin", "auth_version": 1}}
     ok, reason = probes._probe_simkl_detail(cfg, max_age_sec=0)
     assert ok is False and "reconnect SIMKL" in reason

@@ -329,6 +329,7 @@ from ._history_rewatches import (
 from ._history_copies import config_with_history_copies, copy_gap_adds, history_copies_requested, take_copy_gaps
 from ._history_resets import apply_reset_unwatches, load_reset_plan, preview_reset_unwatches
 from ._pair_skips import hold_previous_skips, previous_skips, progress_mark, record_pair_skips
+from ._playing_now import playing_tokens, split_playing
 from ..history_dates import split_unknown_dates
 from ._continue_watching import requested as continue_watching_requested, sync_removals as sync_continue_watching_removals
 
@@ -1925,6 +1926,17 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
         emit=emit, provider=dst, instance=dst_inst, operation="remove")
     unknown_skipped = len(unknown_adds) + len(unknown_updates) + len(unknown_removes)
 
+    playing_skipped: list[tuple[str, list[tuple[Any, str]]]] = []
+    if feature == "progress" and (adds or updates):
+        playing = playing_tokens(getattr(getattr(ctx, "state_store", None), "base_path", None))
+        if playing:
+            adds, playing_adds = split_playing(adds, playing)
+            updates, playing_updates = split_playing(updates, playing)
+            playing_skipped = [("add", playing_adds), ("update", playing_updates)]
+            playing_count = len(playing_adds) + len(playing_updates)
+            if playing_count:
+                emit("debug", msg="progress.playing_now_skipped", feature=feature, dst=dst, skipped=playing_count)
+
     emit("one:plan", src=src, dst=dst, feature=feature,
         adds=len(adds), removes=len(removes), updates=len(updates),
         src_count=len(src_idx), dst_count=len(dst_full))
@@ -1953,6 +1965,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
         review.excluded(feature, dst, dst_inst, "add", library_skipped, **review_args)
         for operation, skipped in (("add", unknown_adds), ("update", unknown_updates), ("remove", unknown_removes)):
             review.excluded(feature, dst, dst_inst, operation, skipped, result="skipped", **review_args)
+        for operation, skipped in playing_skipped:
+            review.excluded(feature, dst, dst_inst, operation, skipped, result="skipped", labelled=True, **review_args)
         adds = review.filter(feature, dst, dst_inst, "add", adds, **review_args)
         updates = review.filter(feature, dst, dst_inst, "update", updates, **review_args)
         removes = review.filter(feature, dst, dst_inst, "remove", removes, **review_args)

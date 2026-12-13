@@ -73,6 +73,7 @@ def api(monkeypatch, tmp_path):
         return Response(payload, state["http"])
 
     monkeypatch.setattr(sink.requests, "post", post)
+    monkeypatch.setattr(sink.requests, "get", post)
     monkeypatch.setattr(sink, "record_scrobble_event", lambda *a, **k: state["records"].append(k))
     monkeypatch.setattr(sink, "_auto_remove_across", lambda *a, **k: state["removed"].append(k))
     monkeypatch.setattr(sink, "record_watch", lambda *a, **k: None)
@@ -142,12 +143,12 @@ def test_user_threshold_and_simkl_floor(api, threshold, progress, flag, sent):
     cfg["scrobble"]["trakt"]["watched_at"] = threshold
     sink.SimklSink().send(event(progress=progress), cfg)
     assert (scrobbles(api)[0][1]["params"].get("allow_rewatch") == "yes") is flag
-    assert scrobbles(api)[0][1]["params"].get("min_progress") == (sent if flag else None)
+    assert scrobbles(api)[0][1]["params"].get("min_progress") == sent
     assert len(api["records"]) == int(flag)
 
 
 @pytest.mark.parametrize("threshold,sent", [(75, "75"), (85.5, "85"), (30, "50"), (120, "100")])
-def test_min_progress_follows_user_threshold_on_start_and_stop_only(api, threshold, sent):
+def test_min_progress_follows_user_threshold_on_start_pause_and_stop(api, threshold, sent):
     cfg = config(False)
     cfg["scrobble"]["simkl"] = {"watched_at": threshold}
     target = sink.SimklSink()
@@ -157,7 +158,7 @@ def test_min_progress_follows_user_threshold_on_start_and_stop_only(api, thresho
     target.send(event("stop", 100), cfg)
     calls = scrobbles(api)
     assert [url.rsplit("/", 1)[-1] for url, _ in calls] == ["start", "pause", "start", "stop"]
-    assert [kw["params"].get("min_progress") for _, kw in calls] == [sent, None, sent, sent]
+    assert [kw["params"].get("min_progress") for _, kw in calls] == [sent, sent, sent, sent]
 
 
 @pytest.mark.parametrize("progress,action,recorded", [(45, "pause", 0), (50, "stop", 1)])
@@ -282,16 +283,16 @@ def test_atomic_claim_across_workers_and_expiry(api, monkeypatch):
 
 
 def test_plan_cache_is_account_scoped_and_waits_for_sync(api, monkeypatch):
-    assert rewatches.account(config(), sink._post)[0] == "pro"
+    assert rewatches.account(config(), sink._get)[0] == "pro"
     api["plan"] = "free"
-    assert rewatches.account(config(token="test-account-b"), sink._post)[0] == "free"
-    assert rewatches.account(config(), sink._post)[0] == "pro"
+    assert rewatches.account(config(token="test-account-b"), sink._get)[0] == "free"
+    assert rewatches.account(config(), sink._get)[0] == "pro"
     now = rewatches.time.time()
     monkeypatch.setattr(rewatches.time, "time", lambda: now + 301)
-    assert rewatches.account(config(), sink._post)[0] == "pro"
+    assert rewatches.account(config(), sink._get)[0] == "pro"
     rewatches.account_settings_store(rewatches.account_cache_key("test-account-a"), {"account": {"type": "free"}})
     monkeypatch.setattr(rewatches.time, "time", lambda: now + 602)
-    assert rewatches.account(config(), sink._post)[0] == "free"
+    assert rewatches.account(config(), sink._get)[0] == "free"
 
 
 def test_persistent_store_failure_prevents_opt_in(api, monkeypatch):
@@ -418,7 +419,7 @@ def test_diagnostics_show_persistent_duplicate_and_cached_plan(api):
 @pytest.mark.parametrize("failure,cause", [(requests.Timeout, "timeout"), (requests.ConnectionError, "connection_error"), (RuntimeError, "request_error")])
 def test_transport_diagnostics_never_log_exception_credentials(api, monkeypatch, failure, cause):
     cfg = config()
-    rewatches.account(cfg, sink._post)
+    rewatches.account(cfg, sink._get)
 
     def fail(*args, **kwargs):
         raise failure("Authorization: Bearer test-account-a; api_key=test-client; private-server")
@@ -445,6 +446,7 @@ def test_plan_failure_diagnostics_survive_cache_hit(api, monkeypatch, case, caus
         return Response({"account": {"type": "unexpected"}} if case == "plan" else {}, status)
 
     monkeypatch.setattr(sink.requests, "post", post)
+    monkeypatch.setattr(sink.requests, "get", post)
     sink.SimklSink().send(event(), config())
     sink.SimklSink().send(event(), config())
     rows = diagnostics(api, "plan")
@@ -456,13 +458,16 @@ def test_plan_failure_diagnostics_survive_cache_hit(api, monkeypatch, case, caus
 @pytest.mark.parametrize("payload,status,outcome", [({}, 201, "invalid_response"), ("private error page", 201, "invalid_response"), ({"error": "RATE_LIMIT"}, 400, "http_error")])
 def test_response_diagnostics_distinguish_malformed_and_rate_limited(api, monkeypatch, payload, status, outcome):
     cfg = config()
-    rewatches.account(cfg, sink._post)
-    monkeypatch.setattr(sink.requests, "post", lambda *a, **k: Response(payload, status))
+    rewatches.account(cfg, sink._get)
+    sent = []
+    monkeypatch.setattr(sink.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(sink.requests, "post", lambda *a, **k: sent.append(a) or Response(payload, status))
     sink.SimklSink().send(event(), cfg)
     row = diagnostics(api, "response")[0]
     assert row["outcome"] == outcome
     assert row["http_status"] == status
     assert row["api_error"] == ("RATE_LIMIT" if status == 400 else None)
+    assert len(sent) == (3 if status == 400 else 1)
     assert "private error page" not in str(api["logs"])
     assert not api["records"]
 

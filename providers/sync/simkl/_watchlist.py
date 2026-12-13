@@ -15,6 +15,7 @@ from .._log import log as cw_log
 from ._common import (
     SIMKLFetchError,
     adapter_headers,
+    get_all_items,
     coalesce_date_from,
     fetch_activities,
     get_watermark,
@@ -742,7 +743,8 @@ def _pull_all_watchlist(
         params["date_from"] = date_from
 
     try:
-        resp = session.get(
+        resp = get_all_items(
+            session,
             URL_INDEX_ALL,
             headers=headers,
             params=simkl_api_params_from_headers(headers, **params),

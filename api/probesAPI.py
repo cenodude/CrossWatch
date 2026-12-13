@@ -684,7 +684,7 @@ def _hdr_int(headers: Mapping[str, str], key: str) -> int | None:
         return None
 
 
-def _simkl_settings_post(
+def _simkl_settings_get(
     client_id: str,
     token: str,
     timeout: int = HTTP_TIMEOUT,
@@ -703,7 +703,7 @@ def _simkl_settings_post(
         "simkl-api-key": cid,
     }
     try:
-        response = paced_request(requests.post, "POST", url, headers=headers, data=b"{}", timeout=timeout)
+        response = paced_request(requests.get, "GET", url, headers=headers, timeout=timeout)
     except SIMKLQuotaError:
         return 429, b'{"error":"user_limit_exceeded"}'
     except requests.RequestException as exc:
@@ -908,7 +908,7 @@ def _simkl_settings(
                 tok = fresh_tok
 
         qkey = quota_account_key(s)
-        code, body = _simkl_settings_post(cid, tok, timeout=HTTP_TIMEOUT, quota_key=qkey)
+        code, body = _simkl_settings_get(cid, tok, timeout=HTTP_TIMEOUT, quota_key=qkey)
 
         if code == 401 and SIMKL_AUTH is not None and SIMKL_AUTH.auth_version(s) == 2:
             res = SIMKL_AUTH.PROVIDER.refresh(None, instance_id=inst)
@@ -916,7 +916,7 @@ def _simkl_settings(
                 fresh_tok = SIMKL_AUTH.ensure_fresh(inst)
                 if fresh_tok and fresh_tok != tok:
                     tok = fresh_tok
-                    code, body = _simkl_settings_post(cid, tok, timeout=HTTP_TIMEOUT, quota_key=qkey)
+                    code, body = _simkl_settings_get(cid, tok, timeout=HTTP_TIMEOUT, quota_key=qkey)
 
         data = (_json_loads(body) or {}) if code == 200 else {}
         if not isinstance(data, dict):

@@ -32,10 +32,10 @@ class _Session:
     def __init__(self, payload: Any, status: int = 200) -> None:
         self.payload = payload
         self.status = status
-        self.posts = 0
+        self.gets = 0
 
-    def post(self, *_a: Any, **_k: Any) -> _Resp:
-        self.posts += 1
+    def get(self, *_a: Any, **_k: Any) -> _Resp:
+        self.gets += 1
         if isinstance(self.payload, Exception):
             raise self.payload
         return _Resp(self.payload, self.status)
@@ -106,7 +106,7 @@ def test_missing_account_object_disables_rewatches() -> None:
 def test_pair_flag_off_short_circuits_without_an_api_call() -> None:
     adapter = _adapter("pro", rewatches=False)
     assert _history._rewatches_enabled(adapter) is False
-    assert adapter.client.session.posts == 0
+    assert adapter.client.session.gets == 0
 
 
 def test_pair_flag_on_and_pro_enables() -> None:
@@ -124,7 +124,7 @@ def test_settings_are_fetched_once_across_calls() -> None:
     adapter = _adapter("pro")
     for _ in range(4):
         assert _history._rewatches_enabled(adapter) is True
-    assert adapter.client.session.posts == 1
+    assert adapter.client.session.gets == 1
 
 
 def test_warning_is_not_repeated_per_call() -> None:

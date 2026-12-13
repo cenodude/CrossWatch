@@ -29,7 +29,7 @@ def account_key(cfg: dict[str, Any]) -> str:
     return hashlib.sha256(str(block.get("access_token") or "").encode()).hexdigest()
 
 
-def account(cfg: dict[str, Any], post: Callable[..., Any], diagnostic: Callable[..., None] | None = None) -> tuple[str, str]:
+def account(cfg: dict[str, Any], get: Callable[..., Any], diagnostic: Callable[..., None] | None = None) -> tuple[str, str]:
     key = account_key(cfg)
     with _LOCK:
         now = time.time()
@@ -46,7 +46,7 @@ def account(cfg: dict[str, Any], post: Callable[..., Any], diagnostic: Callable[
             with account_settings_lock(shared_key):
                 settings = account_settings_cached(shared_key, float("inf"))
                 if settings is None:
-                    response = post("/users/settings", {}, cfg)
+                    response = get("/users/settings", cfg)
                     status = response.status_code
                     response.raise_for_status()
                     settings = response.json()

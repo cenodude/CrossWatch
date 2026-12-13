@@ -104,6 +104,7 @@ OUTCOMES = {
     "write_failed": ("Destination update failed", "The destination update failed. Check its current state and the provider response before retrying."),
     "history_unchanged": ("History already matches", "The destination history already matches the requested state. No update was needed."),
     "invalid_progress": ("Invalid playback progress", "The source progress cannot be represented by the destination. Check the position, runtime and media metadata before retrying."),
+    "playing_now": ("Playing now", "This title is playing on a media server right now, so its resume point was not written. The next sync after playback stops writes it."),
     "unsupported_item": ("Item cannot be written", "The item could not be converted into a supported destination request. Check its media type and required metadata before retrying."),
     "nuvio_id_conflict": ("Nuvio IDs disagree", "The available IDs do not identify a consistent Nuvio library entry. Check the mapping before retrying removal."),
     "nuvio_history_invalid": ("Invalid history data", "The source history item could not be converted into valid Nuvio history data. Check its media identity and watched date."),
