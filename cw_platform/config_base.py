@@ -639,16 +639,17 @@ DEFAULT_CFG: dict[str, Any] = {
         # Watchlist
         "watchlist_use_etag": True,                     # Use ETag + local shadow to skip unchanged lists
         "watchlist_shadow_ttl_hours": 168,              # Refresh ETag baseline weekly even if 304s keep coming
-        "watchlist_batch_size": 100,                    # Chunk size for add/remove to avoid 429/rate spikes
+        "watchlist_batch_size": 500,                    # Chunk size for add/remove to avoid 429/rate spikes
         "watchlist_log_rate_limits": True,              # Log X-RateLimit-* and Retry-After when present
 
         # Ratings
         "ratings_per_page": 250,                        # Items per page when indexing (10–250; clamped to 250)
-        "ratings_chunk_size": 100,                      # Batch size for POST/REMOVE
+        "ratings_chunk_size": 500,                      # Batch size for POST/REMOVE
 
         # History
         "history_per_page": 250,                        # Items per page when indexing
-        "history_chunk_size": 100,                      # Batch size for history add/remove writes
+        "history_chunk_size": 500,                      # Batch size for history add/remove writes
+        "collection_batch_size": 500,
 
         "_pending_device": {
             "user_code": "",                            # Temporary device code state for PIN login
@@ -874,6 +875,7 @@ DEFAULT_CFG: dict[str, Any] = {
         "apply_chunk_pause_ms": 50,                     # Small pause between chunks
         "apply_chunk_size_by_provider": {               # Provider-specific apply chunk overrides
             "SIMKL": 500,
+            "TRAKT": 500,
             "WETRAKR": 500,
             "MDBLIST": 500,
             "PUBLICMETADB": 500,

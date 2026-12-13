@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from ._common import (
+    status_hint,
     TraktPager,
     normalize_watchlist_row,
     key_of,
@@ -135,13 +136,13 @@ def _shadow_load() -> dict[str, Any]:
         return {"etag": None, "ts": 0, "items": {}}
 
 
-def _shadow_save(etag: str | None, items: Mapping[str, Any]) -> None:
+def _shadow_save(etag: str | None, items: Mapping[str, Any], stamps: list[Any] | None = None) -> None:
     if _is_capture_mode() or _pair_scope() is None:
         return
     try:
         _shadow_path().parent.mkdir(parents=True, exist_ok=True)
         tmp = _shadow_path().with_suffix(".tmp")
-        payload: dict[str, Any] = {"schema": 1, "ts": int(time.time()), "items": dict(items)}
+        payload: dict[str, Any] = {"schema": 1, "ts": int(time.time()), "items": dict(items), "stamps": stamps}
         if isinstance(etag, str) and etag.strip():
             payload["etag"] = etag
         tmp.write_text(
@@ -166,6 +167,18 @@ def _log_rate_headers(resp: Any) -> None:
         pass
 
 # Index
+def _shadow_forget_stamps() -> None:
+    sh = _shadow_load()
+    if not sh.pop("stamps", None):
+        return
+    try:
+        tmp = _shadow_path().with_suffix(".tmp")
+        tmp.write_text(json.dumps(sh, ensure_ascii=False), "utf-8")
+        os.replace(tmp, _shadow_path())
+    except Exception:
+        pass
+
+
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     cfg = _cfg(adapter)
     use_etag = _cfg_bool(cfg, "watchlist_use_etag", True)
@@ -185,10 +198,22 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
         max_retries=int(getattr(adapter.cfg, "max_retries", 3) or 3),
     )
     update_watermarks_from_last_activities(acts)
+    stamps = ([((acts.get("watchlist") or {}).get("updated_at"))]
+              + [(acts.get(section) or {}).get("watchlisted_at") for section in ("movies", "shows", "seasons", "episodes")]
+              if isinstance(acts, Mapping) else None)
 
     per_page = max(1, min(250, _cfg_int(cfg, "watchlist_per_page", 250)))
 
     sh = _shadow_load()
+    if use_etag and stamps and any(stamps) and sh.get("stamps") == stamps and isinstance(sh.get("items"), Mapping):
+        shadow_fresh = not (ttl_h > 0 and sh.get("ts")) or int(time.time()) - int(sh.get("ts", 0)) <= ttl_h * 3600
+        if shadow_fresh:
+            idx = dict(sh["items"])
+            _dbg("index_cache_hit", reason="activities_unchanged", source="shadow", count=len(idx))
+            _tick(prog, 0, total=len(idx), force=True)
+            _tick(prog, len(idx), total=len(idx))
+            _info("index_done", count=len(idx), source="shadow")
+            return idx
     base_headers = dict(headers)
     if use_etag and sh.get("etag") and len(sh.get("items") or {}) < per_page:
         fresh = True
@@ -253,7 +278,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
             raise RuntimeError(f"trakt_watchlist_http_{r.status_code}")
 
     if use_etag:
-        _shadow_save(etag, idx)
+        _shadow_save(etag, idx, stamps)
 
     total = len(idx)
     _tick(prog, 0, total=total, force=True)
@@ -362,7 +387,7 @@ def _payload_from_accepted(accepted_slice: list[dict[str, Any]]) -> dict[str, An
 
 def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dict[str, Any]]]:
     cfg = _cfg(adapter)
-    batch = _cfg_int(cfg, "watchlist_batch_size", 100)
+    batch = _cfg_int(cfg, "watchlist_batch_size", 500)
     log_rates = _cfg_bool(cfg, "watchlist_log_rate_limits", True)
 
     wl_limit = resolve_watchlist_limit(adapter, cfg)
@@ -380,7 +405,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
     if capacity is not None and capacity <= 0:
         for x in accepted:
             unresolved.append({"item": x, "hint": "trakt_limit"})
-        _warn("rate_limit", op="add", reason="watchlist_limit", limit=wl_limit, have=current_count)
+        _warn("account_limit", op="add", reason="watchlist_limit", limit=wl_limit, have=current_count)
         _info("write_done", op="add", ok=False, applied=0, unresolved=len(unresolved))
         return 0, unresolved
 
@@ -420,7 +445,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
             _record_not_found(nf, action="add", unresolved=unresolved)
         elif r.status_code == 420:
             upgrade_url = r.headers.get("X-Upgrade-URL")
-            _warn("rate_limit", op="add", status=420, upgrade_url=upgrade_url)
+            _warn("account_limit", op="add", status=420, upgrade_url=upgrade_url)
             _record_limit_error("watchlist")
             for x in sl:
                 unresolved.append(
@@ -433,13 +458,15 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
         else:
             _warn("write_failed", op="add", status=r.status_code, body=((r.text or "")[:180]))
             for x in sl:
-                unresolved.append({"item": x, "hint": f"http:{r.status_code}"})
+                unresolved.append({"item": x, "hint": status_hint(r.status_code)})
+    if ok:
+        _shadow_forget_stamps()
     _info("write_done", op="add", ok=len(unresolved) == 0, applied=ok, unresolved=len(unresolved))
     return ok, unresolved
 
 def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dict[str, Any]]]:
     cfg = _cfg(adapter)
-    batch = _cfg_int(cfg, "watchlist_batch_size", 100)
+    batch = _cfg_int(cfg, "watchlist_batch_size", 500)
     log_rates = _cfg_bool(cfg, "watchlist_log_rate_limits", True)
 
     sess = adapter.client.session
@@ -476,7 +503,9 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
         else:
             _warn("write_failed", op="remove", status=r.status_code, body=((r.text or "")[:180]))
             for x in sl:
-                unresolved.append({"item": x, "hint": f"http:{r.status_code}"})
+                unresolved.append({"item": x, "hint": status_hint(r.status_code)})
 
+    if ok:
+        _shadow_forget_stamps()
     _info("write_done", op="remove", ok=len(unresolved) == 0, applied=ok, unresolved=len(unresolved))
     return ok, unresolved

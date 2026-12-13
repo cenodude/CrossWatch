@@ -13,6 +13,7 @@ from cw_platform.collection_media import from_trakt_metadata, to_trakt_metadata
 from cw_platform.id_map import canonical_key, migrate_media_index, minimal as id_minimal
 
 from ._common import (
+    status_hint,
     TraktPager,
     _chunk,
     _is_capture_mode,
@@ -101,7 +102,7 @@ def _shadow_load() -> dict[str, Any]:
         return {"etag": None, "ts": 0, "items": {}}
 
 
-def _shadow_save(etags: Mapping[str, str | None], items: Mapping[str, Any], bucket_items: Mapping[str, Mapping[str, Any]]) -> None:
+def _shadow_save(etags: Mapping[str, str | None], items: Mapping[str, Any], bucket_items: Mapping[str, Mapping[str, Any]], stamps: list[Any] | None = None) -> None:
     if _is_capture_mode() or _pair_scope() is None:
         return
     try:
@@ -116,6 +117,7 @@ def _shadow_save(etags: Mapping[str, str | None], items: Mapping[str, Any], buck
                     "ts": int(time.time()),
                     "items": dict(items),
                     "bucket_items": {str(k): dict(v or {}) for k, v in dict(bucket_items or {}).items()},
+                    "stamps": stamps,
                 },
                 ensure_ascii=False,
             ),
@@ -277,11 +279,13 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
 
     sess = adapter.client.session
     headers = headers_for_adapter(adapter)
+    acts = None
     try:
         acts = fetch_last_activities(sess, headers, timeout=adapter.cfg.timeout, max_retries=adapter.cfg.max_retries)
         update_watermarks_from_last_activities(acts)
     except Exception:
         pass
+    stamps = [(acts.get(section) or {}).get("collected_at") for section in ("movies", "episodes")] if isinstance(acts, Mapping) else None
 
     shadow = _shadow_load()
     bucket_cache = shadow.get("bucket_items") if isinstance(shadow.get("bucket_items"), Mapping) else {}
@@ -289,6 +293,11 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     fresh = True
     if ttl_h > 0 and shadow.get("ts"):
         fresh = (int(time.time()) - int(shadow.get("ts") or 0)) <= ttl_h * 3600
+    if use_etag and fresh and stamps and any(stamps) and shadow.get("stamps") == stamps and bucket_cache and isinstance(shadow.get("items"), Mapping):
+        cached_idx = dict(shadow["items"])
+        _dbg("index_cache_hit", reason="activities_unchanged", source="shadow", count=len(cached_idx))
+        _info("index_done", count=len(cached_idx), source="shadow", per_page=per_page)
+        return cached_idx
 
     def _fetch_bucket(name: str, url: str) -> tuple[dict[str, dict[str, Any]], str | None, bool] | None:
         req_headers = dict(headers)
@@ -358,7 +367,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     media_idx, media_etag, media_cached = media if media is not None else ({}, None, True)
     if media_idx or not media_cached:
         if use_etag:
-            _shadow_save({"media": media_etag}, media_idx, {"media": media_idx})
+            _shadow_save({"media": media_etag}, media_idx, {"media": media_idx}, stamps)
         source = "shadow" if media_cached else "live"
         _info("index_done", count=len(media_idx), source=source, endpoint="media", per_page=per_page)
         return media_idx
@@ -375,7 +384,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     idx.update(show_idx)
 
     if use_etag:
-        _shadow_save({"movies": movie_etag, "shows": show_etag}, idx, {"movies": movie_idx, "shows": show_idx})
+        _shadow_save({"movies": movie_etag, "shows": show_etag}, idx, {"movies": movie_idx, "shows": show_idx}, stamps)
     source = "shadow" if movie_cached and show_cached else ("mixed" if movie_cached or show_cached else "live")
     _info("index_done", count=len(idx), source=source, per_page=per_page)
     return idx
@@ -426,7 +435,7 @@ def _record_not_found(not_found: Mapping[str, Any], unresolved: list[dict[str, A
 
 def _write(adapter: Any, op: str, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     cfg = _cfg(adapter)
-    batch = _cfg_int(cfg, "collection_batch_size", _cfg_int(cfg, "watchlist_batch_size", 100))
+    batch = _cfg_int(cfg, "collection_batch_size", _cfg_int(cfg, "watchlist_batch_size", 500))
     accepted, unresolved = _batch_payload(items)
     if not accepted:
         _info("write_skipped", op=op, reason="empty_payload", unresolved=len(unresolved))
@@ -469,7 +478,7 @@ def _write(adapter: Any, op: str, items: Iterable[Mapping[str, Any]]) -> dict[st
         else:
             _warn("write_failed", op=op, status=r.status_code, body=(r.text or "")[:180])
             for x in sl:
-                unresolved.append({"item": x, "hint": f"http:{r.status_code}"})
+                unresolved.append({"item": x, "hint": status_hint(r.status_code)})
     if ok:
         _shadow_bust()
     _info("write_done", op=op, ok=len(unresolved) == 0, applied=ok, existing=skipped, unresolved=len(unresolved))

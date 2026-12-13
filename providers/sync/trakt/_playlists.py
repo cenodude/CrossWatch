@@ -22,6 +22,7 @@ from cw_platform.playlists import (
 from cw_platform.run_control import SyncCancelled
 
 from ._common import (
+    status_hint,
     TraktPager,
     build_watchlist_body,
     headers_for_adapter,
@@ -924,7 +925,7 @@ def _write(adapter: Any, playlist_id: Any, items: Sequence[Mapping[str, Any]], *
     lid, list_base = _write_target(adapter, playlist_id)
     sess = adapter.client.session
     headers = headers_for_adapter(adapter)
-    batch = 100
+    batch = 500
 
     accepted, unresolved = _batch_payload(items)
     if not accepted:
@@ -987,7 +988,7 @@ def _write(adapter: Any, playlist_id: Any, items: Sequence[Mapping[str, Any]], *
         else:
             _warn("write_failed", op=op, status=r.status_code, body=((r.text or "")[:180]))
             for x in sl:
-                unresolved.append({"item": x, "hint": f"http:{r.status_code}"})
+                unresolved.append({"item": x, "hint": status_hint(r.status_code)})
 
     confirmed = _confirmed_keys(accepted, unresolved)
     out: dict[str, Any] = {
@@ -1070,7 +1071,7 @@ def reorder(adapter: Any, playlist_id: Any, ordered_keys: Sequence[str]) -> dict
     )
     if r.status_code not in (200, 201):
         _warn("write_failed", op="reorder", status=r.status_code, body=((r.text or "")[:180]))
-        return {"ok": False, "count": 0, "reordered": 0, "error": f"http:{r.status_code}"}
+        return {"ok": False, "count": 0, "reordered": 0, "error": status_hint(r.status_code)}
     d = r.json() if (r.text or "").strip() else {}
     updated = int(d.get("updated") or 0) if isinstance(d, Mapping) else len(rank)
     _info("reorder_done", list_id=lid, updated=updated)

@@ -83,6 +83,8 @@ OUTCOMES = {
     "provider_credentials_changed": ("Connection credentials changed", "The selected connection no longer matches the credentials used for this operation. Refresh the connection and start a new review."),
     "missing_tmdb_metadata_api_key": ("TMDB metadata key missing", "This lookup needs a TMDB metadata API key. Configure the metadata connection before retrying."),
     "trakt_limit": ("Trakt account limit reached", "The requested addition exceeds a Trakt account limit. Check the account's current limits and destination contents before retrying."),
+    "trakt_account_locked": ("Trakt account locked", "Trakt reported that this account is locked or deactivated. Sign in on Trakt to check the account status, then retry."),
+    "trakt_vip_required": ("Trakt VIP required", "This Trakt operation is only available for Trakt VIP accounts. Upgrade the account on Trakt or turn this feature off for the pair."),
     "list_full": ("List capacity reached", "The destination list has reached its capacity. Remove items or use another list before retrying."),
     "write_partially_rejected": ("Item rejected in batch", "The provider rejected this item in a batch request. Other items may have succeeded. Check this item's IDs and the destination before retrying."),
     "trakt_destination_collision": ("Conflicting destination watch", "Different source entries resolve to the same Trakt item and watch date. Check their episode mappings before retrying."),
