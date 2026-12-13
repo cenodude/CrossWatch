@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from cw_platform import public_url
 from services import health_alerts
 from services import scheduler_webhooks as webhooks
 
@@ -44,7 +45,7 @@ def _capture_log(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, str]]:
 
 def _mock_dns(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        webhooks.socket,
+        public_url.socket,
         "getaddrinfo",
         lambda _host, port, *_a, **_k: [(0, 0, 0, "", ("93.184.216.34", int(port or 443)))],
     )
@@ -530,7 +531,7 @@ def test_send_test_webhook_reports_why_delivery_failed(monkeypatch: pytest.Monke
 
     assert webhooks.send_test_webhook(keys) == (False, "rejected by Pushover")
 
-    monkeypatch.setattr(webhooks.socket, "getaddrinfo", lambda _h, port, *_a, **_k: [(0, 0, 0, "", ("10.0.0.5", int(port)))])
+    monkeypatch.setattr(public_url.socket, "getaddrinfo", lambda _h, port, *_a, **_k: [(0, 0, 0, "", ("10.0.0.5", int(port)))])
     assert webhooks.send_test_webhook({"url": "https://hooks.example.com/cw"}) == (False, "blocked unsafe URL")
 
 

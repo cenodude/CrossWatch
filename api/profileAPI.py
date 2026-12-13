@@ -25,6 +25,7 @@ from fastapi import APIRouter, Body, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from cw_platform.app_version import user_agent as http_user_agent
+from cw_platform.public_url import public_url_allowed
 
 from api.appAuthAPI import (
     ADMIN_USER_ID,
@@ -287,6 +288,20 @@ def _avatar_url(raw: dict[str, Any], user_id: Any = "") -> str:
     return f"/api/profile/avatar?ts={version}"
 
 
+class _LinkedAvatarRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> urllib.request.Request | None:
+        if not public_url_allowed(newurl, ("https",)):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_LINKED_AVATAR_OPENER = urllib.request.build_opener(_LinkedAvatarRedirectHandler)
+
+
+def _open_linked_avatar(req: urllib.request.Request) -> Any:
+    return _LINKED_AVATAR_OPENER.open(req, timeout=8)
+
+
 def _avatar_response(raw: dict[str, Any]) -> Response:
     avatar = raw.get("avatar")
     path = _avatar_path(avatar.get("file") if isinstance(avatar, dict) else "")
@@ -296,19 +311,20 @@ def _avatar_response(raw: dict[str, Any]) -> Response:
             cached = _linked_avatar_cache_path(linked_url, version)
             if cached is not None:
                 return _avatar_file_response(cached, _avatar_media_type_for_path(cached))
-            try:
-                req = urllib.request.Request(linked_url, headers={"User-Agent": http_user_agent()})
-                with urllib.request.urlopen(req, timeout=8) as res:
-                    content_type = str(res.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
-                    if content_type in AVATAR_TYPES:
-                        data = res.read(MAX_AVATAR_BYTES + 1)
-                        if len(data) <= MAX_AVATAR_BYTES:
-                            cached = _linked_avatar_cache_path(linked_url, version, content_type)
-                            if cached is not None and _write_linked_avatar_cache(cached, data):
-                                return _avatar_file_response(cached, content_type)
-                            return Response(content=data, media_type=content_type, headers=AVATAR_CACHE_HEADERS)
-            except Exception:
-                pass
+            if public_url_allowed(linked_url, ("https",)):
+                try:
+                    req = urllib.request.Request(linked_url, headers={"User-Agent": http_user_agent()})
+                    with _open_linked_avatar(req) as res:
+                        content_type = str(res.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+                        if content_type in AVATAR_TYPES:
+                            data = res.read(MAX_AVATAR_BYTES + 1)
+                            if len(data) <= MAX_AVATAR_BYTES:
+                                cached = _linked_avatar_cache_path(linked_url, version, content_type)
+                                if cached is not None and _write_linked_avatar_cache(cached, data):
+                                    return _avatar_file_response(cached, content_type)
+                                return Response(content=data, media_type=content_type, headers=AVATAR_CACHE_HEADERS)
+                except Exception:
+                    pass
         return Response(content=DEFAULT_AVATAR_SVG, media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
     media_type = str((avatar or {}).get("content_type") or "image/png") if isinstance(avatar, dict) else "image/png"
     return _avatar_file_response(path, media_type)
