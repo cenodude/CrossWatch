@@ -53,8 +53,8 @@ def tracker_store(cfg: Mapping[str, Any], instance: str) -> TrackerStore | None:
     return store if store.db_path.exists() else None
 
 
-def revision(cfg: Mapping[str, Any], request: Any, requested: Any = "") -> str:
-    store = tracker_store(cfg, tracker_instance(cfg, request, requested))
+def revision(cfg: Mapping[str, Any], request: Any, requested: Any = "", chosen: Any = "") -> str:
+    store = tracker_store(cfg, tracker_instance(cfg, request, requested, chosen))
     if store is None:
         return ""
     try:
