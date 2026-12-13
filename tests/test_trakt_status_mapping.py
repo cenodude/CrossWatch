@@ -15,7 +15,7 @@ from cw_platform.status_mapping import ReadState, Status
 from cw_platform.status_mapping_store import StatusStore
 from cw_platform.tracker_store import TrackerStore
 from providers.sync._status_mapping import provider_caps
-from providers.sync.trakt import _status
+from providers.sync.trakt import _common, _status
 
 
 def show(ident, status="returning series"):
@@ -63,6 +63,11 @@ def server(monkeypatch):
                 return result
         if path == "/sync/last_activities":
             return response(activities(state))
+        if path == "/sync/progress/watched":
+            rows = [{"show": show(ident), "progress": deepcopy(value)} for ident, value in state.progress.items()]
+            page = kwargs["params"]["page"]
+            return response(rows[page-1:page], {"X-Pagination-Page": str(page), "X-Pagination-Page-Count": str(len(rows)),
+                                               "X-Pagination-Item-Count": str(len(rows))})
         if path.startswith("/shows/"):
             assert kwargs["params"] == {"hidden": "true", "specials": "false"}
             return response(state.progress[int(path.split("/")[2])])
@@ -315,3 +320,136 @@ def test_invalid_show_progress_skips_only_that_show(server):
     assert list(skipped.values()) == ["trakt_status_invalid_progress"]
     assert len(rows) > len(skipped)
     assert not server.writes
+
+
+def test_changes_on_other_titles_keep_the_protection_token(server):
+    base = fixed_activities(server)
+    original = server.adapter.read()["show:1"].observation.protected_token
+    server.rows["/sync/ratings"].append({"show": show(2), "rating": 6, "rated_at": "new"})
+    server.rows["/sync/history"].append({"id": 4, "watched_at": "new", "show": show(3), "episode": {"ids": {"trakt": 32}, "season": 1, "number": 2}})
+    server.rows["/sync/playback"].append({"id": 7, "progress": 40, "paused_at": "new", "show": show(2), "episode": {"ids": {"trakt": 22}, "season": 1, "number": 2}})
+    fixed_activities(server, base, shows__rated_at="moved", episodes__watched_at="moved", episodes__paused_at="moved")
+    assert server.adapter.read()["show:1"].observation.protected_token == original
+    server.rows["/sync/ratings"][0]["rating"] = 9
+    fixed_activities(server, base, shows__rated_at="again", episodes__watched_at="moved", episodes__paused_at="moved")
+    assert server.adapter.read()["show:1"].observation.protected_token != original
+
+
+def test_unidentified_rows_still_change_every_protection_token(server):
+    base = fixed_activities(server)
+    original = server.adapter.read()["show:1"].observation.protected_token
+    server.rows["/users/me/notes/all"][0]["notes"] = "Edited note"
+    fixed_activities(server, base, notes__updated_at="moved")
+    assert server.adapter.read()["show:1"].observation.protected_token != original
+
+
+def _dated_history(server):
+    for n, row in enumerate(server.rows["/sync/history"]):
+        row["watched_at"] = f"2026-01-0{n + 1}T20:00:00.000Z"
+    full = server.rows
+
+    def hook(path, kwargs):
+        params = kwargs.get("params") or {}
+        if path != "/sync/history" or "start_at" not in params:
+            return None
+        rows = [row for row in full["/sync/history"] if row["watched_at"] >= params["start_at"]]
+        page = params["page"]
+        return response(rows[page - 1:page], {"X-Pagination-Page": str(page), "X-Pagination-Page-Count": str(len(rows)),
+                                             "X-Pagination-Item-Count": str(len(rows))})
+    return hook
+
+
+def _with_activities(server, current, hook):
+    server.hook = lambda path, kwargs: response(current) if path == "/sync/last_activities" else hook(path, kwargs)
+
+
+def test_new_plays_read_only_history_since_the_newest_cached_play(server):
+    hook = _dated_history(server)
+    base = activities(server)
+    _with_activities(server, base, hook)
+    server.adapter.read()
+    server.rows["/sync/history"].append({"id": 4, "watched_at": "2026-01-05T20:00:00.000Z", "show": show(1),
+                                         "episode": {"ids": {"trakt": 12}, "season": 1, "number": 2}})
+    moved = deepcopy(base)
+    moved["episodes"]["watched_at"] = "moved"
+    _with_activities(server, moved, hook)
+    server.calls.clear()
+    rows = server.adapter.read()
+    history_calls = [kwargs["params"] for path, kwargs in server.calls if path == "/sync/history"]
+    assert all(params.get("start_at") == "2026-01-03T19:55:00.000Z" or params.get("limit") == 1 for params in history_calls)
+    assert rows["show:1"].raw["has_history"] is True
+    assert {"page": 1, "limit": 1} in history_calls
+
+
+def test_removed_plays_fall_back_to_a_full_history_read(server):
+    hook = _dated_history(server)
+    base = activities(server)
+    _with_activities(server, base, hook)
+    server.adapter.read()
+    server.rows["/sync/history"].pop(0)
+    moved = deepcopy(base)
+    moved["episodes"]["watched_at"] = "moved"
+    _with_activities(server, moved, hook)
+    server.calls.clear()
+    rows = server.adapter.read()
+    full_reads = [params for path, kwargs in server.calls if path == "/sync/history"
+                  for params in [kwargs["params"]] if "start_at" not in params and params.get("limit") != 1]
+    assert full_reads
+    assert "show:1" not in rows
+
+
+def test_a_history_removal_through_crosswatch_forces_a_full_history_read(server, monkeypatch):
+    monkeypatch.setattr(_common, "_HISTORY_REMOVED", [0.0])
+    hook = _dated_history(server)
+    base = activities(server)
+    _with_activities(server, base, hook)
+    server.adapter.read()
+    server.rows["/sync/history"][0] = {"id": 9, "watched_at": "2020-01-01T20:00:00.000Z", "show": show(1),
+                                       "episode": {"ids": {"trakt": 12}, "season": 1, "number": 2}}
+    _common.forget_activities_after_write(SimpleNamespace(
+        request=SimpleNamespace(method="POST", url="https://api.trakt.tv/sync/history/remove"), status_code=200))
+    moved = deepcopy(base)
+    moved["episodes"]["watched_at"] = "moved"
+    _with_activities(server, moved, hook)
+    server.calls.clear()
+    server.adapter.read()
+    history_calls = [kwargs["params"] for path, kwargs in server.calls if path == "/sync/history"]
+    assert history_calls and not any("start_at" in params for params in history_calls)
+
+
+def test_status_cache_survives_a_restart_through_the_state_file(server, monkeypatch):
+    saved = {}
+    monkeypatch.setattr(_status, "_write_json", lambda path, data: saved.update({str(path): json.loads(json.dumps(data))}))
+    monkeypatch.setattr(_status, "_read_json", lambda path: deepcopy(saved.get(str(path), {})))
+    fixed_activities(server)
+    first = server.adapter.read()
+    assert saved
+    _status._CACHE.clear()
+    server.calls.clear()
+    assert server.adapter.read() == first
+    assert [path for path, _ in server.calls] == ["/sync/last_activities"]
+
+
+def test_show_progress_comes_from_one_bulk_read_unless_seasons_are_hidden(server):
+    for ident, value in server.progress.items():
+        value.pop("seasons")
+        value["hidden"] = 14 if ident == 3 else 0
+    fixed_activities(server)
+    rows = server.adapter.read()
+    progress_paths = sorted(path for path, _ in server.calls if "progress" in path)
+    assert set(progress_paths) == {"/sync/progress/watched", "/shows/3/progress/watched"}
+    assert progress_paths.count("/shows/3/progress/watched") == 1
+    assert rows["show:1"].observation.status == Status.WATCHING
+    assert rows["show:2"].observation.status == Status.COMPLETED
+
+
+def test_one_changed_show_keeps_its_own_progress_call(server):
+    for value in server.progress.values():
+        value["hidden"] = 0
+    base = fixed_activities(server)
+    server.adapter.read()
+    server.rows["/sync/history"].append({"id": 4, "watched_at": "new", "show": show(1), "episode": {"ids": {"trakt": 12}, "season": 1, "number": 2}})
+    fixed_activities(server, base, episodes__watched_at="moved")
+    server.calls.clear()
+    server.adapter.read()
+    assert sorted(path for path, _ in server.calls if "progress" in path) == ["/shows/1/progress/watched"]

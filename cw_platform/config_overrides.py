@@ -61,6 +61,7 @@ MIGRATION_OVERRIDE_KEYS: tuple[str, ...] = (
     "trakt.ratings_chunk_size",
     "trakt.history_per_page",
     "trakt.history_chunk_size",
+    "trakt.collection_batch_size",
 
     # Jellyfin
     "jellyfin.watchlist.watchlist_query_limit",

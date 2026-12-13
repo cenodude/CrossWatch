@@ -85,7 +85,7 @@ def test_watchlist_index_follows_pages(monkeypatch):
     monkeypatch.setattr(_wl, "fetch_last_activities", lambda *a, **k: None)
     monkeypatch.setattr(_wl, "update_watermarks_from_last_activities", lambda acts: {})
     monkeypatch.setattr(_wl, "_shadow_load", lambda: {"etag": None, "ts": 0, "items": {}})
-    monkeypatch.setattr(_wl, "_shadow_save", lambda etag, items: None)
+    monkeypatch.setattr(_wl, "_shadow_save", lambda *args: None)
     monkeypatch.setattr(_wl, "headers_for_adapter", lambda adapter: {})
 
     idx = _wl.build_index(FakeAdapter())

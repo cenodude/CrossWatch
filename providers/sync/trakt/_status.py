@@ -7,6 +7,7 @@ import copy
 import hashlib
 import threading
 import time
+from datetime import datetime, timezone
 from collections import Counter, defaultdict
 from collections.abc import Mapping
 from typing import Any
@@ -14,7 +15,7 @@ from typing import Any
 from cw_platform.status_mapping import Capabilities, Observation, ReadState, Status
 from providers.sync._pagination import page_numbers
 from providers.sync._status_mapping import NativeStatusAdapter, Record, digest, observation, skipped
-from ._common import TraktPager
+from ._common import TraktPager, _read_json, _write_json, history_removed_at, state_file
 
 
 BASE = "https://api.trakt.tv"
@@ -28,6 +29,8 @@ LISTS = {
     "playback": ("/sync/playback", {}, (("movies", "paused_at"), ("episodes", "paused_at"))),
     "notes": ("/users/me/notes/all", {}, (("notes", "updated_at"),)),
 }
+PROTECTED = ("history", "watchlist", "ratings", "playback", "notes")
+DELTA_MARGIN = 300
 _CACHE: dict[str, dict[str, Any]] = {}
 _CACHE_LOCK = threading.Lock()
 
@@ -104,7 +107,67 @@ def compact_row(row):
 
 
 def stamps(activities, fields):
-    return tuple((section, field, (activities.get(section) or {}).get(field)) for section, field in fields)
+    return [[section, field, (activities.get(section) or {}).get(field)] for section, field in fields]
+
+
+def owner(row):
+    try:
+        return title(row)[0]
+    except RuntimeError as exc:
+        if str(exc) != "trakt_status_missing_identity":
+            raise
+        return None
+
+
+def owned_digests(lists):
+    result = {}
+    for name in PROTECTED:
+        for row in lists[name]:
+            result.setdefault(owner(row), {}).setdefault(name, []).append(digest(preserved_row(row)))
+    return result
+
+
+def epoch(value):
+    try:
+        return int(datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp())
+    except (TypeError, ValueError):
+        return None
+
+
+def history_total(adapter):
+    response = adapter.client.get(BASE + "/sync/history", params={"page": 1, "limit": 1})
+    response.raise_for_status()
+    try:
+        return int({str(k).lower(): v for k, v in response.headers.items()}["x-pagination-item-count"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def history_delta(adapter, rows):
+    if not rows or any(not row.get("id") for row in rows):
+        return None
+    newest = max((epoch(row.get("watched_at")) or 0 for row in rows), default=0)
+    if newest <= 0:
+        return None
+    start = datetime.fromtimestamp(newest - DELTA_MARGIN, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    merged = {row["id"]: row for row in rows}
+    for row in read_pages(adapter, "/sync/history", extended="full", start_at=start):
+        if not row.get("id"):
+            return None
+        merged[row["id"]] = compact_row(row)
+    if history_total(adapter) != len(merged):
+        return None
+    return sorted(merged.values(), key=lambda row: (str(row.get("watched_at") or ""), row["id"]), reverse=True)
+
+
+def bulk_progress(adapter):
+    result = {}
+    for row in read_pages(adapter, "/sync/progress/watched"):
+        progress = row.get("progress")
+        ident = str(((row.get("show") or {}).get("ids") or {}).get("trakt") or "")
+        if ident and isinstance(progress, Mapping) and progress.get("hidden") == 0:
+            result[ident] = dict(progress)
+    return result
 
 
 def failures(value):
@@ -141,23 +204,30 @@ class StatusAdapter(NativeStatusAdapter):
         if not before.get("all"):
             raise RuntimeError("trakt_status_invalid_activities")
         cache_id = self.cache_key()
+        path_file = state_file(f"trakt_status.{cache_id[:20]}.json")
         with _CACHE_LOCK:
-            cache = copy.deepcopy(_CACHE.get(cache_id) or {"lists": {}, "progress": {}})
+            cache = copy.deepcopy(_CACHE.get(cache_id) or self.stored(path_file))
         fetched = False
         lists = {}
         for name, (path, params, fields) in LISTS.items():
             marker = stamps(before, fields)
-            entry = cache["lists"].get(name)
-            if entry and entry[0] == marker and 0 <= now - entry[1] < MAX_AGE:
+            entry = cache["lists"].get(name) or [None, 0.0, []]
+            fresh = 0 <= now - entry[1] < MAX_AGE
+            if fresh and entry[0] == marker:
                 lists[name] = entry[2]
                 continue
-            lists[name] = [compact_row(row) for row in read_pages(adapter, path, **params)]
-            cache["lists"][name] = (marker, now, lists[name])
+            rows = history_delta(adapter, entry[2]) if fresh and name == "history" and history_removed_at() < entry[1] else None
+            if rows is None:
+                rows = [compact_row(row) for row in read_pages(adapter, path, **params)]
+                cache["lists"][name] = [marker, now, rows]
+            else:
+                cache["lists"][name] = [marker, entry[1], rows]
+            lists[name] = rows
             fetched = True
         history, watchlist, dropped = lists["history"], lists["watchlist"], lists["dropped"]
-        ratings, playback, notes = lists["ratings"], lists["playback"], lists["notes"]
-        protected = {name: sorted(digest(preserved_row(row)) for row in rows) for name, rows in
-                     (("history", history), ("watchlist", watchlist), ("ratings", ratings), ("playback", playback), ("notes", notes))}
+        playback = lists["playback"]
+        protected = owned_digests(lists)
+        shared = {name: sorted(rows) for name, rows in protected.get(None, {}).items()}
         titles, listed, hidden = {}, set(), set()
         counts = Counter()
         play_ids = defaultdict(list)
@@ -190,6 +260,18 @@ class StatusAdapter(NativeStatusAdapter):
         active = {found[0] for found in map(self.identify, playback) if found}
         hidden_at = ((before.get("shows") or {}).get("hidden_at"), (before.get("seasons") or {}).get("hidden_at"))
         kept_progress = {}
+
+        def cached_progress(key, media):
+            entry = cache["progress"].get(key)
+            marker = [sorted(str(value) for value in play_ids.get(key, ())), list(hidden_at)]
+            ended = media.get("status") in {"ended", "canceled"}
+            if entry and entry[0] == marker and 0 <= now - entry[1] < (ENDED_PROGRESS_MAX_AGE if ended else MAX_AGE):
+                return entry
+            return None
+
+        shows = [key for key, (item, _) in titles.items() if item["type"] == "show" and key not in bad]
+        stale = [key for key in shows if cached_progress(key, titles[key][1]) is None]
+        bulk = bulk_progress(adapter) if len(stale) > max(1, -(-len(shows) // 250)) else {}
         result = {}
         for key, (item, media) in titles.items():
             kind = "shows" if item["type"] == "show" else "movies"
@@ -200,20 +282,19 @@ class StatusAdapter(NativeStatusAdapter):
             partial = completed = False
             repeat = False
             if item["type"] == "show":
-                marker = (tuple(sorted(str(value) for value in play_ids.get(key, ()))), hidden_at)
-                ended = media.get("status") in {"ended", "canceled"}
-                entry = cache["progress"].get(key)
-                if entry and entry[0] == marker and 0 <= now - entry[1] < (ENDED_PROGRESS_MAX_AGE if ended else MAX_AGE):
+                entry = cached_progress(key, media)
+                if entry:
                     progress = copy.deepcopy(entry[2])
                     kept_progress[key] = entry
                 else:
-                    progress = object_read(adapter, f"/shows/{item['ids']['trakt']}/progress/watched",
-                                           params={"hidden": "true", "specials": "false"})
-                    kept_progress[key] = (marker, now, copy.deepcopy(progress))
+                    marker = [sorted(str(value) for value in play_ids.get(key, ())), list(hidden_at)]
+                    progress = bulk.get(item["ids"]["trakt"]) or object_read(adapter, f"/shows/{item['ids']['trakt']}/progress/watched",
+                                                                            params={"hidden": "true", "specials": "false"})
+                    kept_progress[key] = [marker, now, copy.deepcopy(progress)]
                     fetched = True
                 aired, watched = progress.get("aired"), progress.get("completed")
                 if (type(aired) is not int or type(watched) is not int or aired < 0 or watched < 0
-                        or watched > aired or "reset_at" not in progress or not isinstance(progress.get("seasons"), list)):
+                        or watched > aired or "reset_at" not in progress or not isinstance(progress.get("seasons", []), list)):
                     result[key] = skipped(key, kind, item, "trakt_status_invalid_progress")
                     continue
                 partial = 0 < watched < aired
@@ -223,7 +304,10 @@ class StatusAdapter(NativeStatusAdapter):
                 completed = bool(counts[key])
             native = ("planned" if key in listed else "dropped" if key in hidden else
                       "completed" if completed else "watching" if partial else "unknown")
-            obs = observation(native, self.statuses, {**protected, "progress": progress}, watchlisted=key in listed, rewatching=repeat)
+            own = protected.get(key, {})
+            obs = observation(native, self.statuses, {**{name: sorted(own.get(name, [])) for name in PROTECTED},
+                                                      "shared": shared, "progress": progress},
+                              watchlisted=key in listed, rewatching=repeat)
             if native == "unknown":
                 obs = Observation(ReadState.UNKNOWN, native_status="caught_up_or_untracked")
             result[key] = Record(key, "shows" if item["type"] == "show" else "movies", item, obs,
@@ -232,7 +316,17 @@ class StatusAdapter(NativeStatusAdapter):
             raise RuntimeError("trakt_status_snapshot_changed")
         with _CACHE_LOCK:
             _CACHE[cache_id] = {"lists": cache["lists"], "progress": kept_progress}
+        if fetched or kept_progress != cache["progress"]:
+            _write_json(path_file, {"version": 1, "lists": cache["lists"], "progress": kept_progress})
         return result
+
+    @staticmethod
+    def stored(path):
+        doc = _read_json(path)
+        if (not isinstance(doc, Mapping) or doc.get("version") != 1 or not isinstance(doc.get("lists"), Mapping)
+                or not isinstance(doc.get("progress"), Mapping)):
+            return {"lists": {}, "progress": {}}
+        return {"lists": dict(doc["lists"]), "progress": dict(doc["progress"])}
 
     def identify(self, row):
         try:

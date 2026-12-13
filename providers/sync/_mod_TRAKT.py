@@ -12,6 +12,7 @@ from typing import Any, Callable, Iterable, Mapping
 
 from .trakt._common import (
     build_headers,
+    forget_activities_after_write,
     load_dropped_show_tokens as trakt_load_dropped_show_tokens,
     tag_dropped_shows as trakt_tag_dropped_shows,
     normalize as trakt_normalize,
@@ -112,7 +113,7 @@ try:  # type: ignore[name-defined]
 except Exception:
     ctx = None  # type: ignore[assignment]
 
-__VERSION__ = "2.5"
+__VERSION__ = "2.6"
 _MANUAL_RATING_SCALE = {"step": 1}
 __all__ = ["get_manifest", "TRAKTModule", "OPS"]
 
@@ -243,15 +244,15 @@ class TRAKTConfig:
     max_retries: int = 3
     rate_get_per_sec: float = 1.66
     rate_post_per_sec: float = 1.0
-    watchlist_batch_size: int = 100
+    watchlist_batch_size: int = 500
     ratings_per_page: int = 250
-    ratings_chunk_size: int = 100
+    ratings_chunk_size: int = 500
     history_per_page: int = 250
     progress_per_page: int = 250
-    history_chunk_size: int = 100
+    history_chunk_size: int = 500
     history_collection: bool = False
     history_collection_types: list[str] | None = None
-    collection_batch_size: int = 100
+    collection_batch_size: int = 500
     collection_use_etag: bool = True
     collection_shadow_ttl_hours: int = 168
 
@@ -264,6 +265,7 @@ class TRAKTClient:
         self.raw_cfg = raw_cfg
         self.session: HitSession = build_session("TRAKT", ctx, feature_label=label_trakt)
         pace_session(self.session)
+        self.session.hooks["response"].append(forget_activities_after_write)
 
         try:
             self.session._rate_limiter = SimpleRateLimiter(
@@ -434,15 +436,15 @@ class TRAKTModule:
             max_retries=int(t.get("max_retries", cfg.get("max_retries", 3))),
             rate_get_per_sec=rate_get,
             rate_post_per_sec=rate_post,
-            watchlist_batch_size=int(t.get("watchlist_batch_size", 100) or 100),
+            watchlist_batch_size=int(t.get("watchlist_batch_size", 500) or 500),
             ratings_per_page=int(t.get("ratings_per_page", 250) or 250),
-            ratings_chunk_size=int(t.get("ratings_chunk_size", 100) or 100),
+            ratings_chunk_size=int(t.get("ratings_chunk_size", 500) or 500),
             history_per_page=int(t.get("history_per_page", 250) or 250),
             progress_per_page=int(t.get("progress_per_page", 250) or 250),
-            history_chunk_size=int(t.get("history_chunk_size", 100) or 100),
+            history_chunk_size=int(t.get("history_chunk_size", 500) or 500),
             history_collection=bool(t.get("history_collection")),
             history_collection_types=types or None,
-            collection_batch_size=int(t.get("collection_batch_size", t.get("watchlist_batch_size", 100)) or 100),
+            collection_batch_size=int(t.get("collection_batch_size", t.get("watchlist_batch_size", 500)) or 500),
             collection_use_etag=bool(t.get("collection_use_etag", True)),
             collection_shadow_ttl_hours=int(t.get("collection_shadow_ttl_hours", 168) or 168),
         )
@@ -859,6 +861,13 @@ class _TraktOPS:
         feature: str,
     ) -> Mapping[str, dict[str, Any]] | None:
         return feat_history.read_titles(self._adapter(cfg), items) if feature == "history" and feat_history else None
+
+    def same_watch_adds(self, cfg, items, *, feature):
+        if feature != "history" or not feat_history:
+            return list(items), []
+        from providers.scrobble.routes import REWATCH_WINDOW_HOURS
+
+        return feat_history.same_watch_adds(list(items), REWATCH_WINDOW_HOURS * 3600)
 
     def prepare_source_snapshot(
         self,

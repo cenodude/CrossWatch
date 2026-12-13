@@ -6,6 +6,7 @@ from __future__ import annotations
 from cw_platform.interactive_reads import accepted_result, replaying, retained_read, replace_retained
 
 import math
+import time
 import os
 from collections.abc import Iterable, Mapping
 from typing import Any
@@ -15,7 +16,16 @@ from providers.sync._log import log as cw_log
 from providers.sync._mod_common import with_skipped_keys
 from providers.sync._progress_policy import decide_progress_write, progress_materially_equal, select_progress_record
 
-from ._common import TraktPager, _fix_imdb
+from ._common import (
+    TraktPager,
+    _fix_imdb,
+    _read_json,
+    _write_json,
+    fetch_last_activities,
+    headers_for_adapter,
+    state_file,
+    status_hint,
+)
 
 
 _PROVIDER = "TRAKT"
@@ -174,6 +184,16 @@ def build_index(adapter: Any, **_kwargs: Any) -> dict[str, dict[str, Any]]:
     except Exception:
         limit = 250
 
+    stamps = _paused_stamps(adapter)
+    path = state_file("trakt_progress.index.json")
+    doc = _read_json(path) if stamps else {}
+    age = time.time() - float(doc.get("ts") or 0) if isinstance(doc.get("ts"), (int, float)) else -1
+    if doc.get("version") == 1 and doc.get("stamps") == stamps and 0 <= age < 86400 and isinstance(doc.get("items"), Mapping):
+        cached = {str(k): dict(v) for k, v in doc["items"].items() if isinstance(v, Mapping)}
+        _dbg("index_cache_hit", reason="activities_unchanged", source="cache", count=len(cached))
+        _info("index_done", count=len(cached), source="cache")
+        return cached
+
     out: dict[str, dict[str, Any]] = {}
     skipped: dict[str, int] = {}
     rows_seen = 0
@@ -200,7 +220,29 @@ def build_index(adapter: Any, **_kwargs: Any) -> dict[str, dict[str, Any]]:
                 break
             page += 1
     _info("index_done", count=len(out), rows=rows_seen, skipped=sum(skipped.values()), skipped_reasons=skipped)
+    if stamps:
+        _write_json(path, {"version": 1, "ts": int(time.time()), "stamps": stamps, "items": out})
     return out
+
+
+def _forget_index() -> None:
+    _write_json(state_file("trakt_progress.index.json"), {})
+
+
+def _paused_stamps(adapter: Any) -> list[Any] | None:
+    try:
+        acts = fetch_last_activities(
+            adapter.client.session,
+            headers_for_adapter(adapter),
+            timeout=float(getattr(adapter.cfg, "timeout", 15.0) or 15.0),
+            max_retries=int(getattr(adapter.cfg, "max_retries", 3) or 3),
+        )
+    except Exception:
+        return None
+    if not isinstance(acts, Mapping):
+        return None
+    stamps = [(acts.get(section) or {}).get("paused_at") for section in ("movies", "episodes")]
+    return stamps if all(stamps) else None
 
 
 def _progress_values(item: Mapping[str, Any]) -> tuple[int | None, int | None, float | None]:
@@ -371,6 +413,8 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
     if dry_run:
         return _result(len(unresolved) == 0, len(pending), len(pending), [], unresolved, results, skipped, dry_run=True)
 
+    if pending:
+        _forget_index()
     failed = False
     failed_keys: set[str] = set()
     written_items: dict[str, dict[str, Any]] = {}
@@ -380,7 +424,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
         if status != 201:
             failed = True
             failed_keys.add(key)
-            row = _unresolved(item, f"http:{status}", status="failed", remote_status=status)
+            row = _unresolved(item, status_hint(status), status="failed", remote_status=status)
             unresolved.append(row)
             results.append(row)
             _warn("write_failed", op="add", canonical_key=key, status=status)
@@ -447,6 +491,8 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = 
     if dry_run:
         return _result(len(unresolved) == 0, len(pending), len(pending), [], unresolved, results, skipped, dry_run=True)
 
+    if pending:
+        _forget_index()
     failed = False
     failed_keys: set[str] = set()
     confirmed: list[str] = []
@@ -458,7 +504,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = 
         else:
             failed = True
             failed_keys.add(key)
-            row = _unresolved(item, f"http:{status}", status="failed", remote_status=status)
+            row = _unresolved(item, status_hint(status), status="failed", remote_status=status)
             unresolved.append(row)
             results.append(row)
             _warn("write_failed", op="remove", canonical_key=key, playback_id=playback_id, status=status)

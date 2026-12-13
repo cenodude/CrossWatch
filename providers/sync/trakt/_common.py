@@ -93,7 +93,8 @@ def _state_dir() -> Path:
     return STATE_DIR
 
 
-_ACT_MEMO: tuple[float, dict[str, Any] | None] = (0.0, None)
+_ACT_MEMO: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
+_HISTORY_REMOVED: list[float] = [0.0]
 _SETTINGS_MEMO: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
 
 
@@ -145,6 +146,16 @@ def _write_json(path: Path, data: Mapping[str, Any]) -> None:
         os.replace(tmp, path)
     except Exception:
         pass
+
+
+STATUS_HINTS = {420: "trakt_limit", 423: "trakt_account_locked", 426: "trakt_vip_required"}
+
+
+def status_hint(status: Any) -> str:
+    try:
+        return STATUS_HINTS.get(int(status), f"http:{status}")
+    except (TypeError, ValueError):
+        return f"http:{status}"
 
 
 def _now_iso() -> str:
@@ -258,6 +269,20 @@ def _max_iso(a: str | None, b: str | None) -> str | None:
     return _iso_z(a if dt_a >= dt_b else b)
 
 
+def forget_activities_after_write(response: Any, *args: Any, **kwargs: Any) -> None:
+    request = getattr(response, "request", None)
+    method = str(getattr(request, "method", "") or "").upper()
+    status = getattr(response, "status_code", 0)
+    if method != "GET" and isinstance(status, int) and 200 <= status < 300:
+        _ACT_MEMO.clear()
+        if "/sync/history/remove" in str(getattr(request, "url", "") or ""):
+            _HISTORY_REMOVED[0] = time.time()
+
+
+def history_removed_at() -> float:
+    return _HISTORY_REMOVED[0]
+
+
 def fetch_last_activities(
     session: Any,
     headers: Mapping[str, str],
@@ -265,9 +290,9 @@ def fetch_last_activities(
     timeout: float = 15.0,
     max_retries: int = 3,
 ) -> dict[str, Any] | None:
-    global _ACT_MEMO
     now = time.time()
-    ts, cached = _ACT_MEMO
+    key = _settings_memo_key(headers)
+    ts, cached = _ACT_MEMO.get(key, (0.0, None))
     if cached is not None and (now - ts) < 10.0:
         return cached
     url = "https://api.trakt.tv/sync/last_activities"
@@ -282,7 +307,7 @@ def fetch_last_activities(
         )
         if 200 <= r.status_code < 300:
             data = r.json() if (r.text or "").strip() else {}
-            _ACT_MEMO = (now, data)
+            _ACT_MEMO[key] = (now, data)
             return data
         return None
     except Exception:
@@ -314,7 +339,7 @@ def fetch_user_settings(session: Any, headers: Mapping[str, str], *, timeout: fl
     if cached is not None and (now - ts) < 300.0:
         return cached
     try:
-        r = request_with_retries(session, "GET", "https://api.trakt.tv/users/settings", headers=dict(headers), timeout=timeout, max_retries=max_retries)
+        r = request_with_retries(session, "GET", "https://api.trakt.tv/users/settings", headers=dict(headers), params={"extended": "browsing"}, timeout=timeout, max_retries=max_retries)
         if 200 <= r.status_code < 300:
             data = r.json() if (r.text or "").strip() else {}
             _SETTINGS_MEMO[key] = (now, data)
@@ -505,10 +530,10 @@ def tag_dropped_shows(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[
     confirmed = 0
     not_found = 0
     errors = 0
-    for start in range(0, len(shows), 100):
+    for start in range(0, len(shows), 500):
         if cancel_requested():
             break
-        part = shows[start:start + 100]
+        part = shows[start:start + 500]
         try:
             r = adapter.client.post("https://api.trakt.tv/users/hidden/dropped", json={"shows": part})
         except Exception as e:
