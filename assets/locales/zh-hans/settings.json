@@ -4718,6 +4718,7 @@
       "dropped": "已弃剧的剧集",
       "rewatchReset": "重看重置之前",
       "providerSkipped": "被提供方跳过",
+      "rewatchWindow": "12 小时内的同一次观看",
       "excluded_one": "已排除 {{count}} 个",
       "excluded_other": "已排除 {{count}} 个"
     },

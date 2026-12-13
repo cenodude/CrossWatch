@@ -99,7 +99,7 @@ def _confirmed_keys(key_of, items: Iterable[Mapping[str, Any]], unresolved: Any)
         seen.add(k)
     return out
 
-__VERSION__ = "2.4"
+__VERSION__ = "2.5"
 _MANUAL_RATING_SCALE = {"step": 1}
 __all__ = ["get_manifest", "SIMKLModule", "OPS"]
 

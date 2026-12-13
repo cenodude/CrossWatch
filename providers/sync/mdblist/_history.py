@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import json
-import hashlib
 import re
 import os
 import time
@@ -34,6 +33,11 @@ from ._common import (
     MDBListFetchError,
     START_OF_TIME_ISO,
     STATE_DIR,
+    account_state_file,
+    activity_stamps,
+    drop_activity_cache,
+    load_activity_cache,
+    save_activity_cache,
     state_file,
     as_epoch,
     as_iso,
@@ -115,12 +119,15 @@ def _cache_path() -> Path:
     return state_file("mdblist_history.index.json")
 
 
+EVENT_STAMPS = ("watched_at", "episode_watched_at", "season_watched_at", "journal_at")
+
+
 def _acknowledged_path(adapter: Any) -> Path:
-    cfg = _cfg(adapter)
-    account = next((str(cfg.get(k)) for k in ("user_id", "username", "api_key", "access_token") if cfg.get(k)), "")
-    instance = str(getattr(adapter, "instance_id", None) or "default")
-    scope = hashlib.sha256(json.dumps([instance, account]).encode("utf-8")).hexdigest()[:20]
-    return state_file(f"mdblist_history.acknowledged.{scope}.json")
+    return account_state_file(adapter, "mdblist_history.acknowledged")
+
+
+def _events_path(adapter: Any) -> Path:
+    return account_state_file(adapter, "mdblist_history.events")
 
 
 def _load_acknowledged(adapter: Any) -> set[str]:
@@ -1245,13 +1252,24 @@ def build_index(
     retries = adapter.cfg.max_retries
 
     if event_mode:
-        return _build_event_index(
+        acts = _fetch_last_activities(adapter, timeout=timeout, retries=retries) or {}
+        stamps = activity_stamps(acts, EVENT_STAMPS)
+        stored = load_activity_cache(_events_path(adapter), stamps)
+        if stored is not None:
+            events = {str(k): dict(v) for k, v in stored.items() if isinstance(v, Mapping)}
+            _dbg("index_cache_hit", source="cache", reason="activities_unchanged", count=len(events), rewatches=True)
+            _prune_acknowledged(adapter, events)
+            _info("index_done", count=len(events), source="cache")
+            return events
+        events = _build_event_index(
             adapter,
             apikey=apikey,
             per_page=per_page,
             timeout=timeout,
             retries=retries,
         )
+        save_activity_cache(_events_path(adapter), acts, stamps, events)
+        return events
 
     acts = _fetch_last_activities(adapter, timeout=timeout, retries=retries) or {}
     acts_candidates = []
@@ -2120,6 +2138,7 @@ def _write(
 
     if event_mode and not unwatch:
         chunk_size = max(1, min(chunk_size, PLAY_REPORT_MAX_ITEMS))
+    drop_activity_cache(_events_path(adapter))
 
     attempted_total = len(items_list)
     skipped_keys: list[str] = []
@@ -2514,6 +2533,7 @@ def _clear_tmdb(row: Mapping[str, Any], kind: str) -> int | None:
 def clear_all(adapter: Any) -> bool:
     if not has_auth(_cfg(adapter)):
         return False
+    drop_activity_cache(_events_path(adapter))
     chunk = max(1, min(_cfg_int(_cfg(adapter), "history_chunk_size", 500), 1000))
     play_rows = _clear_rows(adapter, plays=True)
     play_ids = list(dict.fromkeys(pid for row in play_rows["movies"] + play_rows["episodes"] if (pid := _play_id(row))))
@@ -2592,6 +2612,7 @@ def clear_titles(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, 
     items_list = [dict(item) for item in items or [] if isinstance(item, Mapping)]
     if not has_auth(_cfg(adapter)):
         return {"ok": False, "cleared": 0, "fresh": 0, "unhandled": list(range(len(items_list)))}
+    drop_activity_cache(_events_path(adapter))
     scopes: dict[tuple[str, int, int | None], list[int]] = {}
     unhandled: list[int] = []
     for index, item in enumerate(items_list):

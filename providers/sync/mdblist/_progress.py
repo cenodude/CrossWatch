@@ -7,6 +7,7 @@ from cw_platform.interactive_reads import accepted_result, replaying, retained_r
 
 import math
 import os
+import time
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -15,10 +16,13 @@ from cw_platform.id_map import canonical_key, minimal as id_minimal
 from providers.sync._log import log as cw_log
 from providers.sync._mod_common import with_skipped_keys
 from providers.sync._progress_policy import decide_progress_write, progress_materially_equal, select_progress_record
+from ._common import _pair_scope, account_scope
 
 
 _PROVIDER = "MDBLIST"
 _FEATURE = "progress"
+SNAPSHOT_TTL_SECONDS = 300
+_SNAPSHOTS: dict[str, tuple[float, dict[str, dict[str, Any]]]] = {}
 
 
 def _dbg(event: str, **fields: Any) -> None:
@@ -180,6 +184,36 @@ def _request(adapter: Any, method: str, path: str, **kwargs: Any) -> Any:
     return fn(url, **kwargs)
 
 
+def _snapshot_key(adapter: Any) -> str:
+    from cw_platform.orchestrator._reviewed import issue_run_id
+
+    run = issue_run_id.get()
+    return f"{run}|{_pair_scope() or ''}|{account_scope(adapter)}" if run else ""
+
+
+def _remember(adapter: Any, index: Mapping[str, Mapping[str, Any]]) -> None:
+    key = _snapshot_key(adapter)
+    if not key:
+        return
+    now = time.monotonic()
+    for old in [k for k, (at, _) in _SNAPSHOTS.items() if now - at > SNAPSHOT_TTL_SECONDS]:
+        _SNAPSHOTS.pop(old, None)
+    _SNAPSHOTS[key] = (now, {k: dict(v) for k, v in index.items()})
+
+
+def _current(adapter: Any) -> dict[str, dict[str, Any]]:
+    key = _snapshot_key(adapter)
+    hit = _SNAPSHOTS.get(key) if key else None
+    if hit and time.monotonic() - hit[0] <= SNAPSHOT_TTL_SECONDS:
+        _dbg("index_reused", count=len(hit[1]), age_s=int(time.monotonic() - hit[0]))
+        return {key: dict(value) for key, value in hit[1].items()}
+    return build_index(adapter)
+
+
+def _forget(adapter: Any) -> None:
+    _SNAPSHOTS.pop(_snapshot_key(adapter), None)
+
+
 @retained_read
 def build_index(adapter: Any, **_kwargs: Any) -> dict[str, dict[str, Any]]:
     response = _request(adapter, "GET", "/sync/playback", params={"apikey": adapter.cfg.api_key})
@@ -213,6 +247,7 @@ def build_index(adapter: Any, **_kwargs: Any) -> dict[str, dict[str, Any]]:
         out[key] = selected
         _dbg("item", canonical_key=key, media_type=item.get("type"), progress_percent=item.get("progress_percent"), action=action)
     _info("index_done", count=len(out), rows=len(rows), skipped=sum(skipped.values()), skipped_reasons=skipped)
+    _remember(adapter, out)
     return out
 
 
@@ -365,7 +400,7 @@ def _percent_equal(source: Mapping[str, Any], target: Mapping[str, Any]) -> bool
 
 def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = False) -> dict[str, Any]:
     src = [dict(item or {}) for item in items or [] if isinstance(item, Mapping)]
-    current = build_index(adapter)
+    current = _current(adapter)
     unresolved: list[dict[str, Any]] = []
     results: list[dict[str, Any]] = []
     pending: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
@@ -406,6 +441,8 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
 
     if dry_run:
         return _result(len(unresolved) == 0, len(pending), len(pending), [], unresolved, results, skipped, dry_run=True)
+    if pending:
+        _forget(adapter)
 
     failed = False
     failed_keys: set[str] = set()
@@ -458,7 +495,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
 
 def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = False) -> dict[str, Any]:
     src = [dict(item or {}) for item in items or [] if isinstance(item, Mapping)]
-    current = build_index(adapter)
+    current = _current(adapter)
     unresolved: list[dict[str, Any]] = []
     results: list[dict[str, Any]] = []
     pending: list[tuple[str, int, dict[str, Any]]] = []
@@ -484,6 +521,8 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = 
 
     if dry_run:
         return _result(len(unresolved) == 0, len(pending), len(pending), [], unresolved, results, skipped, dry_run=True)
+    if pending:
+        _forget(adapter)
 
     failed = False
     failed_keys: set[str] = set()

@@ -146,6 +146,7 @@ from ._history_copies import config_with_history_copies, copy_gap_adds, history_
 from ._history_resets import apply_reset_unwatches, load_reset_plan, preview_reset_unwatches
 from ._pair_skips import hold_previous_skips, previous_skips, progress_mark, record_pair_skips
 from ._playing_now import playing_tokens, split_playing
+from ._same_watch import same_watch_marks, split_same_watch
 from ..history_dates import split_unknown_dates
 from ._continue_watching import requested as continue_watching_requested, sync_removals as sync_continue_watching_removals
 from ._pairs_utils import (
@@ -2089,8 +2090,12 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     use_phantoms = bool(bb.get("enabled") and bb.get("block_adds", True))
     bb_ttl_days = int(bb.get("cooldown_days") or 0) or None
 
-    add_to_A = filter_provider_adds(aops, a_cfg, feature, add_to_A)
-    add_to_B = filter_provider_adds(bops, b_cfg, feature, add_to_B)
+    add_to_A, same_watch_A = split_same_watch(ctx, aops, a_cfg, feature, add_to_A, event_mode=history_event_mode,
+                                              call=provider_call, provider=a, instance=src_inst,
+                                              prefilter=filter_provider_adds)
+    add_to_B, same_watch_B = split_same_watch(ctx, bops, b_cfg, feature, add_to_B, event_mode=history_event_mode,
+                                              call=provider_call, provider=b, instance=dst_inst,
+                                              prefilter=filter_provider_adds)
     guardA = PhantomGuard(src=b, dst=a, feature=feature, ttl_days=bb_ttl_days, enabled=use_phantoms, instance=a_cfg.get("_cw_provider_instance"))
     guardB = PhantomGuard(src=a, dst=b, feature=feature, ttl_days=bb_ttl_days, enabled=use_phantoms, instance=b_cfg.get("_cw_provider_instance"))
 
@@ -2305,6 +2310,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         for provider, instance, args, groups_playing in ((a, src_inst, args_A, playing_A), (b, dst_inst, args_B, playing_B)):
             for operation, skipped in groups_playing:
                 review.excluded(feature, provider, instance, operation, skipped, result="skipped", labelled=True, **args)
+        review.excluded(feature, a, src_inst, "add", same_watch_A, result="skipped", labelled=True, **args_A)
+        review.excluded(feature, b, dst_inst, "add", same_watch_B, result="skipped", labelled=True, **args_B)
         add_to_A = review.filter(feature, a, src_inst, "add", add_to_A, **args_A)
         add_to_B = review.filter(feature, b, dst_inst, "add", add_to_B, **args_B)
         upd_to_A = review.filter(feature, a, src_inst, "update", upd_to_A, **args_A)
@@ -2981,7 +2988,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     if not (cancelled or dry_run_flag) and getattr(ctx, "write_state_json", True):
         record_pair_skips(ctx.state_store, feature, ((a, src_inst), (b, dst_inst)),
                           dropped=set(dropped_A) | set(dropped_B), reset_plan=reset_plan,
-                          skipped={(a, src_inst): skipped_absent_A, (b, dst_inst): skipped_absent_B} if feature == "progress" else None,
+                          skipped={(a, src_inst): skipped_absent_A, (b, dst_inst): skipped_absent_B} if feature == "progress" else
+                          {endpoint: same_watch_marks(found) for endpoint, found in (((a, src_inst), same_watch_A), ((b, dst_inst), same_watch_B)) if found} or None,
                           absent=library_absent, emit=emit)
 
     try:

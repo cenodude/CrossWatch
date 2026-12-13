@@ -325,12 +325,52 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     return out
 
 
-def filter_cached_adds(adapter: Any, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _stored_plays(adapter: Any) -> Mapping[str, Any]:
     reader = copy(adapter)
     reader.config = {**getattr(adapter, "config", {}), "_cw_readonly": True, "_cw_history_rewatches": True}
-    corrected = type_origins(_load_state(reader).get("items") or {})
+    return _load_state(reader).get("items") or {}
+
+
+def _uncorrected(adapter: Any, items: list[dict[str, Any]], stored: Mapping[str, Any]) -> list[dict[str, Any]]:
+    corrected = type_origins(stored)
     kept = [item for item in items if event_identities(item).isdisjoint(corrected)] if corrected else items
     return _distinct_episodes(adapter, kept)
+
+
+def filter_cached_adds(adapter: Any, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return _uncorrected(adapter, items, _stored_plays(adapter))
+
+
+def same_watch_adds(adapter: Any, items: list[dict[str, Any]], window: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    stored = _stored_plays(adapter)
+    items = _uncorrected(adapter, items, stored)
+    if window <= 0 or not items or not _rewatches_enabled(adapter):
+        return items, []
+    context = _alias_context(adapter)
+    saved = context[1] is None
+    plays: dict[str, list[int]] = {}
+    for value in stored.values():
+        if isinstance(value, Mapping):
+            _note_play(adapter, plays, value, saved)
+    merged: set[int] = set()
+    for index in sorted(range(len(items)), key=lambda n: history_epoch_from_item(items[n]) or 0):
+        item = items[index]
+        if not isinstance(item, Mapping):
+            continue
+        try:
+            accepted = _anime_identity(_accepted(item), context, fresh=True)
+        except Exception:
+            continue
+        if not has_history_watch(accepted):
+            continue
+        if _inside_window(adapter, plays, accepted, window):
+            merged.add(index)
+        else:
+            _note_play(adapter, plays, accepted, saved)
+    if not merged:
+        return items, []
+    return ([item for n, item in enumerate(items) if n not in merged],
+            [item for n, item in enumerate(items) if n in merged])
 
 
 def _distinct_episodes(adapter: Any, items: list[dict[str, Any]]) -> list[dict[str, Any]]:

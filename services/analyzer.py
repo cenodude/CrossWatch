@@ -3105,6 +3105,8 @@ def _pair_exclusions(
                 rec["excluded_rewatch_reset"] = excluded_skips["rewatch_reset"]
             if excluded_skips.get("provider_skipped"):
                 rec["excluded_provider_skipped"] = excluded_skips["provider_skipped"]
+            if excluded_skips.get("rewatch_window"):
+                rec["excluded_rewatch_window"] = excluded_skips["rewatch_window"]
 
             allowed_types = analysis.pair_types.get((prov, feat, dst))
             allowed_libs = analysis.pair_libs.get((prov, feat, dst))

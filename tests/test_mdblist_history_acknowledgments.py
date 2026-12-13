@@ -27,7 +27,7 @@ def adapter(instance="default", account="test-account"):
         config={"_cw_history_rewatches": True, "mdblist": {"api_key": account, "history_write_delay_ms": 0}},
         instance_id=instance,
         cfg=SimpleNamespace(timeout=1, max_retries=0),
-        client=SimpleNamespace(session=object()),
+        client=SimpleNamespace(session=object(), last_activities=lambda: {}),
     )
 
 
