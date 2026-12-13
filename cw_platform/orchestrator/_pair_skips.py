@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
+from ..history_events import history_sync_key
 from ..id_map import canonical_key
 from ..local_db import pair_skips as store
 from ..provider_instances import normalize_instance_id
@@ -17,6 +18,7 @@ Skip = tuple[str, str]
 LIBRARY_FIELD = "not_in_library"
 _PROGRESS_TIMES = ("progress_at", "progressAt", "last_played", "lastViewedAt", "updated_at")
 _FIXED_REASONS = frozenset({"movieparadise_cleared", "movieparadise_before_connect"})
+_NAMED_REASONS = frozenset({"rewatch_window"})
 
 
 def endpoint_token(provider: Any, instance: Any = None) -> str:
@@ -130,7 +132,7 @@ def record_pair_skips(
         emit("debug", msg="pair_skips.save_failed", feature=feature, error=str(exc)[:200])
 
 
-Rule = tuple[set[str], dict[str, int], dict[str, set[str]]]
+Rule = tuple[set[str], dict[str, int], dict[str, set[str]], dict[str, dict[str, str]]]
 Route = tuple[str, str]
 
 
@@ -148,7 +150,12 @@ def _rule(state: Mapping[str, Any] | None) -> Rule | None:
     skipped = {str(token): {str(key) for key in keys if key} for token, keys in raw.items()
                if isinstance(keys, list)} if isinstance(raw, Mapping) else {}
     skipped = {token: keys for token, keys in skipped.items() if keys}
-    return (dropped, resets, skipped) if dropped or resets or skipped else None
+    marks = state.get("skipped_marks")
+    named = {str(token): {str(key): str(value[1]) for key, value in found.items()
+                          if isinstance(value, list) and len(value) == 2 and value[1] in _NAMED_REASONS}
+             for token, found in marks.items() if isinstance(found, Mapping)} if isinstance(marks, Mapping) else {}
+    named = {token: found for token, found in named.items() if found}
+    return (dropped, resets, skipped, named) if dropped or resets or skipped else None
 
 
 def _item_key(item: Mapping[str, Any]) -> str:
@@ -158,16 +165,26 @@ def _item_key(item: Mapping[str, Any]) -> str:
         return ""
 
 
+def _item_keys(item: Mapping[str, Any]) -> list[str]:
+    try:
+        event = str(history_sync_key(item, event_mode=True) or "")
+    except Exception:
+        event = ""
+    return [key for key in (_item_key(item), event) if key]
+
+
 def _rule_reason(rule: Rule | None, item: Mapping[str, Any], dst: str = "") -> str:
     if rule is None:
         return ""
-    dropped, resets, skipped = rule
+    dropped, resets, skipped, named = rule
     if dropped and matches_dropped_show(item, dropped):
         return "dropped"
     if reset_before(resets, item):
         return "rewatch_reset"
-    if skipped.get(dst) and _item_key(item) in skipped[dst]:
-        return "provider_skipped"
+    found = skipped.get(dst)
+    hit = next((key for key in _item_keys(item) if key in found), "") if found else ""
+    if hit:
+        return named.get(dst, {}).get(hit) or "provider_skipped"
     return ""
 
 

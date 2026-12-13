@@ -132,7 +132,7 @@ try:
 except Exception:
     make_snapshot_progress = None  # type: ignore[assignment]
 
-__VERSION__ = "2.3"
+__VERSION__ = "2.4"
 _MANUAL_RATING_SCALE = {"step": 0.5}
 __all__ = ["get_manifest", "CROSSWATCHModule", "OPS"]
 
@@ -549,6 +549,13 @@ class _CrossWatchOPS:
         if feature != "history" or not feat_history:
             return items
         return feat_history.filter_cached_adds(self._adapter(cfg), items)
+
+    def same_watch_adds(self, cfg, items, *, feature):
+        if feature != "history" or not feat_history:
+            return list(items), []
+        from providers.scrobble.routes import REWATCH_WINDOW_HOURS
+
+        return feat_history.same_watch_adds(self._adapter(cfg), list(items), REWATCH_WINDOW_HOURS * 3600)
 
     def watchlist_absent(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]]) -> list[bool]:
         if not feat_watchlist:

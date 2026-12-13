@@ -330,6 +330,7 @@ from ._history_copies import config_with_history_copies, copy_gap_adds, history_
 from ._history_resets import apply_reset_unwatches, load_reset_plan, preview_reset_unwatches
 from ._pair_skips import hold_previous_skips, previous_skips, progress_mark, record_pair_skips
 from ._playing_now import playing_tokens, split_playing
+from ._same_watch import same_watch_marks, split_same_watch
 from ..history_dates import split_unknown_dates
 from ._continue_watching import requested as continue_watching_requested, sync_removals as sync_continue_watching_removals
 
@@ -1916,7 +1917,9 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                  kept=len(adds), skipped=len(library_skipped), error=presence_error or None)
             library_absent[(dst, dst_inst)] = None if presence_error else _library_presence.absent_tokens(library_skipped)
 
-    adds = filter_provider_adds(dst_ops, dst_cfg, feature, adds)
+    adds, same_watch_skipped = split_same_watch(ctx, dst_ops, dst_cfg, feature, adds, event_mode=history_event_mode,
+                                                call=provider_call, provider=dst, instance=dst_inst,
+                                                prefilter=filter_provider_adds)
 
     adds, unknown_adds = split_unknown_dates(feature, dst_ops, adds, event_mode=history_event_mode,
         emit=emit, provider=dst, instance=dst_inst)
@@ -1967,6 +1970,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             review.excluded(feature, dst, dst_inst, operation, skipped, result="skipped", **review_args)
         for operation, skipped in playing_skipped:
             review.excluded(feature, dst, dst_inst, operation, skipped, result="skipped", labelled=True, **review_args)
+        review.excluded(feature, dst, dst_inst, "add", same_watch_skipped, result="skipped", labelled=True, **review_args)
         adds = review.filter(feature, dst, dst_inst, "add", adds, **review_args)
         updates = review.filter(feature, dst, dst_inst, "update", updates, **review_args)
         removes = review.filter(feature, dst, dst_inst, "remove", removes, **review_args)
@@ -2499,7 +2503,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     if not (cancelled or dry_run_flag) and getattr(ctx, "write_state_json", True):
         record_pair_skips(ctx.state_store, feature, ((src, src_inst), (dst, dst_inst)),
                           dropped=(set() if src_tags_dropped else set(src_dropped_tokens)) | set(dst_dropped_tokens),
-                          reset_plan=reset_plan, skipped={(dst, dst_inst): skipped_absent} if feature == "progress" else None,
+                          reset_plan=reset_plan, skipped={(dst, dst_inst): skipped_absent} if feature == "progress" else
+                          {(dst, dst_inst): same_watch_marks(same_watch_skipped)} if same_watch_skipped else None,
                           absent=library_absent, emit=emit)
 
     if (not cancelled) and getattr(ctx, "write_state_json", True):

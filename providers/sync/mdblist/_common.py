@@ -3,6 +3,7 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
@@ -86,7 +87,7 @@ def require_page(data: Any, what: str) -> None:
 
 
 def status_pages(client: Any, path: str, **params: Any) -> list[tuple[str, Mapping[str, Any]]]:
-    pager = CursorPager(250)
+    pager = CursorPager(1000)
     guard = PageGuard(MDBListFetchError, "mdblist_status_repeated_page")
     result: list[tuple[str, Mapping[str, Any]]] = []
     expected = None
@@ -315,6 +316,60 @@ def as_epoch(iso: str) -> int | None:
         return int(datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp())
     except Exception:
         return None
+
+
+ACTIVITY_SETTLE_SECONDS = 120
+
+
+def account_scope(adapter: Any) -> str:
+    cfg = cfg_section(adapter)
+    account = next((str(cfg.get(k)) for k in ("user_id", "username", "api_key", "access_token") if cfg.get(k)), "")
+    instance = str(getattr(adapter, "instance_id", None) or "default")
+    return hashlib.sha256(json.dumps([instance, account]).encode("utf-8")).hexdigest()[:20]
+
+
+def account_state_file(adapter: Any, prefix: str) -> Path:
+    return state_file(f"{prefix}.{account_scope(adapter)}.json")
+
+
+def activity_stamps(acts: Any, names: tuple[str, ...] | None = None) -> dict[str, Any] | None:
+    if not isinstance(acts, Mapping):
+        return None
+    stamps = {str(k): v for k, v in acts.items() if k != "server_time" and (names is None or k in names)}
+    return stamps if any(iso_ok(v) for v in stamps.values()) else None
+
+
+def activity_settled(acts: Mapping[str, Any], stamps: Mapping[str, Any]) -> bool:
+    server = acts.get("server_time")
+    now = as_epoch(iso_z(server)) if iso_ok(server) else None
+    now = int(time.time()) if now is None else now
+    newest = max((as_epoch(iso_z(v)) or 0 for v in stamps.values() if iso_ok(v)), default=0)
+    return now - newest >= ACTIVITY_SETTLE_SECONDS
+
+
+def load_activity_cache(path: Path, stamps: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    if not stamps:
+        return None
+    doc = read_json(path)
+    if not isinstance(doc, Mapping) or doc.get("version") != 1 or doc.get("settled") is not True or doc.get("stamps") != dict(stamps):
+        return None
+    data = doc.get("data")
+    return dict(data) if isinstance(data, Mapping) else None
+
+
+def save_activity_cache(path: Path, acts: Mapping[str, Any], stamps: Mapping[str, Any] | None, data: Mapping[str, Any]) -> None:
+    if not stamps:
+        return
+    write_json(path, {"version": 1, "stamps": dict(stamps), "settled": activity_settled(acts, stamps), "data": dict(data)})
+
+
+def drop_activity_cache(path: Path) -> None:
+    if _is_capture_mode():
+        return
+    try:
+        path.unlink(missing_ok=True)
+    except Exception:
+        pass
 
 
 def as_iso(ts: int) -> str:
