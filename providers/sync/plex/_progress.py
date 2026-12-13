@@ -921,6 +921,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
             return 0, unresolved
 
         ok = 0
+        skipped = 0
         unresolved: list[dict[str, Any]] = []
         results: list[dict[str, Any]] = []
 
@@ -938,6 +939,29 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
             try:
                 obj = srv.fetchItem(int(rk))  # type: ignore[attr-defined]
                 library_id = _library_id(obj) or it0.get("library_id")
+
+                current = _to_int(getattr(obj, "viewOffset", None)) or 0
+                watched = bool(
+                    _truthy_attr(obj, "isWatched")
+                    or _truthy_attr(obj, "isPlayed")
+                    or (_to_int(getattr(obj, "viewCount", None)) or 0) > 0
+                )
+                if current <= 0 or watched:
+                    skipped += 1
+                    reason = "no_resume_point" if current <= 0 else "watched_keeps_resume"
+                    results.append({
+                        "status": "skipped",
+                        "provider": "plex",
+                        "provider_instance": instance,
+                        "remote_item_id": str(rk),
+                        "library_id": library_id,
+                        "source_progress": 0,
+                        "target_progress": current,
+                        "reason": reason,
+                    })
+                    if _mods_debug():
+                        _dbg("write_skipped", op="remove", rating_key=str(rk), reason=reason, view_offset=current, canonical_key=str(canonical_key(id_minimal(it0)) or ""))
+                    continue
 
                 mark_unplayed = getattr(obj, "markUnplayed", None) or getattr(obj, "markUnwatched", None)
                 if callable(mark_unplayed):
@@ -978,7 +1002,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
                 results.append(entry)
 
         setattr(adapter, "_progress_write_results", results)
-        _info("write_done", op="remove", ok=len(unresolved) == 0, applied=ok, unresolved=len(unresolved), mode="clear_resume")
+        _info("write_done", op="remove", ok=len(unresolved) == 0, applied=ok, skipped=skipped, unresolved=len(unresolved), mode="clear_resume")
         return ok, unresolved
     finally:
         home_scope_exit(adapter, did_switch)

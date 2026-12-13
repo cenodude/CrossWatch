@@ -87,7 +87,13 @@ def test_progress_results_use_the_endpoint_instance(monkeypatch, operation, inst
     else:
         monkeypatch.setenv("CW_PAIR_DST_INSTANCE", destination)
     writes = []
-    obj = SimpleNamespace(viewOffset=0, duration=600000, markUnplayed=lambda: writes.append("remove"))
+    obj = SimpleNamespace(viewOffset=120000 if operation == "remove" else 0, duration=600000)
+
+    def mark_unplayed():
+        writes.append("remove")
+        obj.viewOffset = 0
+
+    obj.markUnplayed = mark_unplayed
     server = SimpleNamespace(fetchItem=lambda key: obj, sessions=lambda: [])
     config = {} if instance is None else {"_cw_provider_instance": instance}
     adapter = SimpleNamespace(config=config, client=SimpleNamespace(server=server))
@@ -104,3 +110,55 @@ def test_progress_results_use_the_endpoint_instance(monkeypatch, operation, inst
     assert writes == [operation]
     assert len(adapter._progress_write_results) == 1
     assert adapter._progress_write_results[0]["provider_instance"] == expected
+
+
+def _remove_adapter(monkeypatch, obj):
+    from providers.sync.plex import _progress as progress
+
+    monkeypatch.setenv("CW_PAIR_DST", "PLEX")
+    monkeypatch.setenv("CW_PAIR_DST_INSTANCE", "default")
+    server = SimpleNamespace(fetchItem=lambda key: obj, sessions=lambda: [])
+    adapter = SimpleNamespace(config={}, client=SimpleNamespace(server=server))
+    monkeypatch.setattr(progress, "home_scope_enter", lambda adapter: (False, False, None, None))
+    monkeypatch.setattr(progress, "home_scope_exit", lambda adapter, switched: None)
+    monkeypatch.setattr(progress, "_resolve_rating_key", lambda adapter, item: "11")
+    return progress, adapter
+
+
+@pytest.mark.parametrize("view_offset,view_count,reason", [
+    (0, 1, "no_resume_point"),
+    (None, 1, "no_resume_point"),
+    (0, 0, "no_resume_point"),
+    (300000, 2, "watched_keeps_resume"),
+])
+def test_progress_remove_never_marks_plex_items_unplayed_without_need(monkeypatch, view_offset, view_count, reason):
+    writes = []
+    obj = SimpleNamespace(viewOffset=view_offset, viewCount=view_count, duration=600000,
+                          markUnplayed=lambda: writes.append("unplayed"))
+    progress, adapter = _remove_adapter(monkeypatch, obj)
+    item = {"type": "episode", "show_ids": {"tmdb": "1"}, "season": 1, "episode": 2, "progress_ms": 0}
+
+    count, unresolved = progress.remove(adapter, [item])
+
+    assert writes == []
+    assert count == 0 and not unresolved
+    assert adapter._progress_write_results[0]["status"] == "skipped"
+    assert adapter._progress_write_results[0]["reason"] == reason
+
+
+def test_progress_remove_clears_an_unwatched_plex_resume_point(monkeypatch):
+    writes = []
+    obj = SimpleNamespace(viewOffset=300000, viewCount=0, duration=600000)
+
+    def mark_unplayed():
+        writes.append("unplayed")
+        obj.viewOffset = 0
+
+    obj.markUnplayed = mark_unplayed
+    progress, adapter = _remove_adapter(monkeypatch, obj)
+
+    count, unresolved = progress.remove(adapter, [{"type": "movie", "ids": {"tmdb": "1"}, "progress_ms": 0}])
+
+    assert writes == ["unplayed"]
+    assert count == 1 and not unresolved
+    assert adapter._progress_write_results[0]["status"] == "applied"
