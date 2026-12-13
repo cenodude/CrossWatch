@@ -25,6 +25,7 @@ LISTS = {
 }
 LIST_STAMPS = ("watched_at", "episode_watched_at", "season_watched_at", "journal_at", "watchlisted_at",
                "dropped_at", "rated_at", "collected_at", "paused_at", "episode_paused_at")
+PROTECTED = ("plays", "watchlist", "ratings", "collection", "seasons", "playback")
 
 
 def title(bucket, row):
@@ -135,6 +136,27 @@ def states(client, titles):
     return result
 
 
+def owner(bucket, row):
+    try:
+        return title(bucket, row)[0]
+    except RuntimeError as exc:
+        if str(exc) != "mdblist_status_missing_identity":
+            raise
+        return None
+
+
+def owned_digests(lists, playback):
+    result = {}
+    for name in PROTECTED[:-1]:
+        for bucket, row in lists[name]:
+            result.setdefault(owner(bucket, row), {}).setdefault(name, []).append(digest((bucket, preserved(row))))
+    for row in playback:
+        bucket = "movies" if row.get("type") == "movie" else "episodes"
+        value = digest(preserved({k: v for k, v in row.items() if k != "progress" or "progress_at_update" not in row}))
+        result.setdefault(owner(bucket, row), {}).setdefault("playback", []).append(value)
+    return result
+
+
 def failures(value):
     return any(failures(v) for v in value.values()) if isinstance(value, Mapping) else bool(value)
 
@@ -164,7 +186,7 @@ class StatusAdapter(NativeStatusAdapter):
         before = activities(client, raw)
         lists, playback = read_lists(adapter, client, raw)
         watched, plays, watchlist = lists["watched"], lists["plays"], lists["watchlist"]
-        dropped, seasons, ratings, collection = lists["dropped"], lists["seasons"], lists["ratings"], lists["collection"]
+        dropped, seasons = lists["dropped"], lists["seasons"]
         if (any(bucket not in {"movies", "shows"} for bucket, _ in watchlist)
                 or any(bucket != "shows" for bucket, _ in dropped)
                 or any(bucket != "seasons" for bucket, _ in seasons)):
@@ -201,10 +223,8 @@ class StatusAdapter(NativeStatusAdapter):
                 continue
             counts[key] += 1
         active = {found[0] for found in (self.identify("movies" if row.get("type") == "movie" else "episodes", row) for row in playback) if found}
-        protected = {name: sorted(digest((bucket, preserved(row))) for bucket, row in rows) for name, rows in
-                     (("plays", plays), ("watchlist", watchlist), ("ratings", ratings), ("collection", collection), ("seasons", seasons))}
-        protected["playback"] = sorted(digest(preserved({k: v for k, v in row.items()
-            if k != "progress" or "progress_at_update" not in row})) for row in playback)
+        protected = owned_digests(lists, playback)
+        shared = {name: sorted(rows) for name, rows in protected.get(None, {}).items()}
         native_states = states(client, titles)
         result = {}
         for key, item in titles.items():
@@ -226,7 +246,11 @@ class StatusAdapter(NativeStatusAdapter):
                       "completed" if completed else "on_hold" if key in held else "dropped" if key in hidden else
                       "watching" if partial and state["watched"] and counts[key] else
                       "caught_up" if caught_up else "untracked" if untracked else "unknown")
-            obs = observation(native, self.statuses, {**protected, "state": state}, watchlisted=key in listed)
+            own = protected.get(key, {})
+            obs = observation(native, self.statuses, {**{name: sorted(own.get(name, [])) for name in PROTECTED},
+                                                      "shared": shared,
+                                                      "state": {k: v for k, v in state.items() if k != "has_unwatched_aired"}},
+                              watchlisted=key in listed)
             result[key] = Record(key, "shows" if show else "movies", item, obs,
                 {"partial": partial, "completed": completed, "has_history": bool(counts[key]) and state["watched"],
                  "has_playback": key in active, "dropped_seasons": key in season_hidden})
