@@ -13,7 +13,9 @@ def _mock_scheduler_webhook_dns(monkeypatch: pytest.MonkeyPatch, webhooks: Any, 
     def fake_getaddrinfo(_host: str, port: int, *_args: Any, **_kwargs: Any) -> list[tuple[int, int, int, str, tuple[str, int]]]:
         return [(0, 0, 0, "", (address, int(port or 443))) for address in resolved]
 
-    monkeypatch.setattr(webhooks.socket, "getaddrinfo", fake_getaddrinfo)
+    import cw_platform.public_url as public_url
+
+    monkeypatch.setattr(public_url.socket, "getaddrinfo", fake_getaddrinfo)
 
 
 def test_resolve_completion_event_keeps_unresolved_runs_successful() -> None:
