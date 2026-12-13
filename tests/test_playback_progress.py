@@ -5,6 +5,8 @@ import time
 from pathlib import Path
 from typing import cast
 
+import pytest
+
 from providers.metadata._meta_TMDB import TmdbProvider
 
 from services.playback_progress.service import (
@@ -1553,3 +1555,24 @@ def test_show_tmdb_filter_matches_episodes_by_their_show_ids():
     assert not _matches_show_tmdb(other_show, "69478")
     assert not _matches_show_tmdb(movie, "69478")
     assert not _matches_show_tmdb(from_metadata, "")
+
+
+@pytest.mark.parametrize("reason,ok,error_code", [
+    ("watched_keeps_resume", False, "progress_remove_kept_watched"),
+    ("no_resume_point", True, ""),
+])
+def test_plex_remove_progress_reports_kept_resume_points(reason, ok, error_code):
+    class _Ops:
+        def remove(self, cfg, items, feature=None):
+            return {"ok": True, "count": 0, "unresolved": [], "results": [{"status": "skipped", "reason": reason}]}
+
+    adapter = media_servers_adapter.PlexPlaybackAdapter()
+    adapter.ops = _Ops()
+    record = {"type": "movie", "title": "Movie", "ids": {"tmdb": "1"}, "remote_id": "11", "canonical_key": "tmdb:1"}
+
+    result = adapter.remove_progress({}, record, instance_id="default", instance_label="Default")
+
+    assert result.ok is ok
+    assert result.error_code == error_code
+    assert result.status == "skipped"
+    assert result.reason == reason

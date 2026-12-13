@@ -366,7 +366,11 @@ class _MediaServerPlaybackAdapter(PlaybackProgressAdapter):
             decision = decisions[0] if decisions and isinstance(decisions[0], Mapping) else {}
             status = str(decision.get("status") or ("applied" if ok else "failed"))
             decision_reason = str(decision.get("reason") or "")
-            if ok:
+            if status == "skipped" and decision_reason == "watched_keeps_resume":
+                ok = False
+                message = f"{self.provider_label} keeps this resume point: the item is already watched, and clearing it would mark it unwatched."
+                error_code = "progress_remove_kept_watched"
+            elif ok:
                 message = f"Playback record removed from {self.provider_label}."
                 error_code = ""
             elif decision_reason == "clear_progress_unconfirmed":
