@@ -1183,6 +1183,11 @@
       "others": "管理监控连接。"
     },
     "scrobbleOnly": "仅限播放记录上报（播放监控或事件回调）",
+    "slowWrites": "无批量 API：大量同步会逐个作品发送，可能较慢",
+    "tier": {
+      "gold": "CrossWatch 金牌：成熟可靠的 API，功能支持完整，每个版本都经过测试",
+      "silver": "CrossWatch 银牌：稳定且经过充分测试的 API，或开发者能快速响应问题，或两者兼具"
+    },
     "profilesCopy": "管理链接到受管理用户账号的人员和服务实例。",
     "footer": {
       "saveChanges": "保存变更",
@@ -4916,6 +4921,7 @@
       "recommendedTargets": "建议的目标：",
       "experimental": "实验性模块：{{name}}",
       "experimentalHint": "尚未稳定，功能有限。请使用交互式同步并确认结果。强烈建议只单向同步。",
+      "slowWrites": "{{name}} 的此功能没有批量 API。每个作品都会单独发送，因此大量同步可能较慢，并消耗大量 API 请求。",
       "chooseSourceProvider": "选择来源服务",
       "chooseTargetProvider": "选择目标服务",
       "notConfigured": "{{name}} - 未设置",

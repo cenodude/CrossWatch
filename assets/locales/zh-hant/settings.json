@@ -1183,6 +1183,11 @@
       "others": "管理監控連線。"
     },
     "scrobbleOnly": "僅限播放紀錄回報（播放監控或事件回呼）",
+    "slowWrites": "無批次 API：大量同步會逐一傳送每部作品，可能較慢",
+    "tier": {
+      "gold": "CrossWatch 金牌：成熟可靠的 API，功能支援完整，每個版本都經過測試",
+      "silver": "CrossWatch 銀牌：穩定且經過充分測試的 API，或開發者能快速回應問題，或兩者兼具"
+    },
     "profilesCopy": "管理連結到受管理使用者帳號的人員和服務執行個體。",
     "footer": {
       "saveChanges": "儲存變更",
@@ -4916,6 +4921,7 @@
       "recommendedTargets": "建議的目標：",
       "experimental": "實驗性模組：{{name}}",
       "experimentalHint": "尚未穩定，功能有限。請使用互動式同步並確認結果。強烈建議只單向同步。",
+      "slowWrites": "{{name}} 的此功能沒有批次 API。每部作品都會單獨傳送，因此大量同步可能較慢，並消耗大量 API 請求。",
       "chooseSourceProvider": "選擇來源服務",
       "chooseTargetProvider": "選擇目標服務",
       "notConfigured": "{{name}} - 未設定",

@@ -1183,6 +1183,11 @@
       "others": "Manage monitoring connections."
     },
     "scrobbleOnly": "Scrobble only (Watcher or Webhook)",
+    "slowWrites": "No bulk API: large syncs are sent one title at a time and can be slow",
+    "tier": {
+      "gold": "CrossWatch Gold: proven API with full feature support, tested with every release",
+      "silver": "CrossWatch Silver: stable, well-tested API, a developer who responds quickly to issues, or both"
+    },
     "profilesCopy": "Manage people and provider instances linked to Managed User accounts.",
     "footer": {
       "saveChanges": "Save changes",
@@ -4916,6 +4921,7 @@
       "recommendedTargets": "Recommended targets:",
       "experimental": "Experimental Module: {{name}}",
       "experimentalHint": "Not yet stable, with limited functionality. Use interactive sync and verify the results. Syncing in one direction only is strongly recommended.",
+      "slowWrites": "{{name}} has no bulk API for this feature. Each title is sent on its own, so large syncs can be slow and use many API requests.",
       "chooseSourceProvider": "Choose source provider",
       "chooseTargetProvider": "Choose target provider",
       "notConfigured": "{{name}} - not configured",

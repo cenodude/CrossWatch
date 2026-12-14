@@ -433,6 +433,10 @@ html[data-cw-theme] #layout > .cw-main-card {
 .cw-auth-picker-row{border-style:solid;border-color:var(--cw-theme-border);border-radius:0;background:transparent;color:var(--cw-theme-text);box-shadow:none;font:inherit;cursor:pointer}
 .cw-auth-picker-row:hover{background:var(--cw-page-hover-bg)}
 .cw-auth-picker-copy strong{font-size:14px;font-weight:500}
+.material-symbols-rounded.cw-tier-badge{font-size:1.15em;font-weight:400;font-variation-settings:"FILL" 1,"wght" 400,"GRAD" 0,"opsz" 20;opacity:.85;cursor:help}
+.cw-tier-badge.is-gold{color:var(--cw-tier-gold);-webkit-text-fill-color:var(--cw-tier-gold)}
+.cw-tier-badge.is-silver{color:var(--cw-tier-silver);-webkit-text-fill-color:var(--cw-tier-silver)}
+.material-symbols-rounded.cw-auth-picker-slow{color:var(--cw-theme-muted);font-size:16px;font-weight:400;cursor:help}
 .cw-auth-picker-copy small{font-size:12px;font-weight:400;color:var(--cw-theme-muted)}
 .cw-auth-picker-dot{border-radius:50%;background:var(--cw-theme-good)}
 .cw-auth-picker-instance{border:1px solid var(--cw-theme-border);border-radius:3px;background:var(--cw-theme-surface-raised);font-size:11px}

@@ -1183,6 +1183,11 @@
       "others": "Beheer de verbindingen voor monitoring."
     },
     "scrobbleOnly": "Alleen scrobbelen (Watcher of webhook)",
+    "slowWrites": "Geen bulk-API: grote syncs worden titel voor titel verstuurd en kunnen traag zijn",
+    "tier": {
+      "gold": "CrossWatch Goud: bewezen API met volledige functieondersteuning, getest bij elke release",
+      "silver": "CrossWatch Zilver: stabiele, goed geteste API, een ontwikkelaar die snel reageert op problemen, of allebei"
+    },
     "profilesCopy": "Beheer personen en dienstinstanties die gekoppeld zijn aan accounts van beheerde gebruikers.",
     "footer": {
       "saveChanges": "Wijzigingen opslaan",
@@ -4916,6 +4921,7 @@
       "recommendedTargets": "Aanbevolen doelen:",
       "experimental": "Experimentele module: {{name}}",
       "experimentalHint": "Nog niet stabiel en met beperkte functies. Gebruik interactieve synchronisatie en controleer de resultaten. Synchroniseren eenzijdig wordt sterk aangeraden.",
+      "slowWrites": "{{name}} heeft geen bulk-API voor deze functie. Elke titel wordt apart verstuurd, dus grote syncs kunnen traag zijn en veel API-verzoeken kosten.",
       "chooseSourceProvider": "Bronprovider kiezen",
       "chooseTargetProvider": "Doelprovider kiezen",
       "notConfigured": "{{name}} - niet ingesteld",
