@@ -166,8 +166,13 @@ def note_matcher(cfg: Mapping[str, Any], request: Any, requested: Any = "", stat
     store = tracker_store(cfg, tracker_instance(cfg, request, requested, chosen))
     if store is None:
         return None
+    rows: list[tuple[str, dict[str, Any], int]] = []
     try:
-        _, rows = store.notes(tag=label, limit=1_000_000)
+        while True:
+            total, batch = store.notes(tag=label, offset=len(rows), limit=200)
+            rows.extend(batch)
+            if not batch or len(rows) >= total:
+                break
     except TrackerUnreadable:
         return None
     by_key = {key: note for key, note, _ in rows}

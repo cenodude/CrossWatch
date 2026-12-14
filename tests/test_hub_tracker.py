@@ -137,6 +137,18 @@ def test_hub_status_and_tag_filters_match_rows_by_id_and_title(base, monkeypatch
     assert hub_tracker.note_matcher({}, None, "", "bogus", "") is None
 
 
+def test_hub_status_filter_reads_every_note_past_the_first_page(base, monkeypatch):
+    store = TrackerStore(base)
+    store.save_note("movie:tmdb:949", {"type": "movie", "title": "Heat", "status": "completed"})
+    newer = {f"movie:tmdb:{900000 + n}": {"title": f"Movie {n}"} for n in range(250)}
+    store.change_notes(list(newer), status="completed", defaults=newer)
+    monkeypatch.setattr(hub_tracker, "tracker_instance", lambda *_args: "default")
+    monkeypatch.setattr(hub_tracker, "tracker_store", lambda _cfg, instance: store)
+    keep = hub_tracker.note_matcher({}, None, "", "completed", "")
+    assert keep({"type": "movie", "title": "Heat", "ids": {"tmdb": 949}})
+    assert keep({"type": "movie", "title": "Movie 0", "ids": {"tmdb": 900000}})
+
+
 def test_bulk_status_targets_reuse_existing_notes_and_skip_rows_without_ids(base, monkeypatch):
     store = TrackerStore(base)
     store.save_note("movie:imdb:tt0113277", {"type": "movie", "title": "Heat", "status": "planned"})
