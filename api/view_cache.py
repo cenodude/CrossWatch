@@ -12,9 +12,10 @@ from typing import Any
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
-from services.view_cache import AIRING_CACHE, CACHE, ViewSuperseded, digest
+from services.view_cache import AIRING_CACHE, CACHE, ViewSuperseded, config_digest, digest
 
 _STABLE_VIEWS = frozenset({"/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist"})
+_AGED_VIEWS = _STABLE_VIEWS | {"/api/profile/airing"}
 _WATCHED_VIEWS = _STABLE_VIEWS | {"/api/profile/collection", "/api/dashboard/widgets", "/api/state/wall", "/api/insights"}
 _STABLE_MAX_AGE = 6 * 60 * 60
 _STABLE_FORMAT = 2
@@ -94,10 +95,10 @@ def _context(request: Request, arguments: dict[str, Any]) -> Any:
 
     from api.versionAPI import CURRENT_VERSION
 
-    config_revision = digest(cfg)
+    config_revision = config_digest(cfg)
 
     def revision():
-        if digest(load_config() or {}) != config_revision:
+        if config_digest(load_config() or {}) != config_revision:
             raise ViewSuperseded("view_scope_changed")
         value = source()
         if value is None or value == "":
@@ -166,7 +167,7 @@ def background_view(function):
             return None if isinstance(fresh, JSONResponse) else fresh
 
         return cache.get(base, scope, query, revision, lambda: function(*args, **build_kwargs), retry=request.query_params.get("retry_view") == "1",
-                         max_age=_STABLE_MAX_AGE if path in _STABLE_VIEWS else None, reload=reload, watch=_watchable(path, arguments),
+                         max_age=_STABLE_MAX_AGE if path in _AGED_VIEWS else None, reload=reload, watch=_watchable(path, arguments),
                          known=str(request.query_params.get("view_version") or "").strip())
 
     setattr(wrapped, "__signature__", signature)

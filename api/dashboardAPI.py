@@ -149,11 +149,10 @@ def _dashboard_activity_stamp(base_path: Any, requested: set[str]) -> tuple[Any,
         return None
 
 
-def _dashboard_config_stamp(base_path: Any) -> float:
-    try:
-        return round((Path(base_path) / "config.json").stat().st_mtime, 3)
-    except OSError:
-        return 0.0
+def _dashboard_config_stamp(base_path: Any) -> str:
+    from services.view_cache import config_file_digest
+
+    return config_file_digest(base_path)
 
 
 def _dashboard_tracker_stamp(

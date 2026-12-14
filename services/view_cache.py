@@ -32,10 +32,71 @@ _MAX_FILES = 500
 _MAX_DISK = 50 * 1024 * 1024
 _MAX_PENDING = 32
 _MAX_MEMORY = 32 * 1024 * 1024
+_MAX_DROPS = 64
+_SIGN_IN_KEYS = frozenset({"session", "sessions", "last_login_at"})
+_CONFIG_FILE_LOCK = threading.Lock()
+_CONFIG_FILE_DIGEST: dict[str, Any] = {}
 
 
 def digest(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
+
+
+def _settled_sign_in(auth: dict[str, Any]) -> dict[str, Any]:
+    settled = {key: item for key, item in auth.items() if key not in _SIGN_IN_KEYS}
+    if isinstance(settled.get("api_tokens"), list):
+        settled["api_tokens"] = [{key: item for key, item in row.items() if key != "last_used_at"} if isinstance(row, dict) else row
+                                 for row in settled["api_tokens"]]
+    return settled
+
+
+def config_digest(cfg: Any) -> str:
+    from cw_platform.config_base import without_rotating_auth
+
+    settled = without_rotating_auth(cfg)
+    if isinstance(cfg, dict) and isinstance(cfg.get("app_auth"), dict):
+        settled["app_auth"] = _settled_sign_in(cfg["app_auth"])
+    return digest(settled)
+
+
+def config_file_digest(base: Any) -> str:
+    from cw_platform.config_base import CONFIG, load_config
+
+    path = Path(base) / "config.json"
+    try:
+        stat = path.stat()
+    except OSError:
+        return ""
+    stamp = (str(path), stat.st_mtime_ns, stat.st_size)
+    with _CONFIG_FILE_LOCK:
+        if _CONFIG_FILE_DIGEST.get("stamp") == stamp:
+            return _CONFIG_FILE_DIGEST["value"]
+    try:
+        if path.resolve() != (Path(CONFIG) / "config.json").resolve():
+            return digest(stamp)
+        value = config_digest(load_config() or {})
+    except Exception:
+        return digest(stamp)
+    with _CONFIG_FILE_LOCK:
+        _CONFIG_FILE_DIGEST.update(stamp=stamp, value=value)
+    return value
+
+
+def _view_name(query: Any) -> str:
+    return str(query[0]) if isinstance(query, (tuple, list)) and query else ""
+
+
+def _view_arguments(query: Any) -> dict[str, Any]:
+    return dict(query[1]) if isinstance(query, (tuple, list)) and len(query) > 1 and isinstance(query[1], dict) else {}
+
+
+def _selected(view: Any, arguments: Any, views: frozenset[str], match: Callable[[dict[str, Any]], bool] | None) -> bool:
+    if view not in views:
+        return False
+    try:
+        return match is None or bool(match(arguments if isinstance(arguments, dict) else {}))
+    except Exception:
+        return True
 
 
 class ViewSuperseded(Exception):
@@ -52,6 +113,9 @@ class ViewCache:
         self.queue: dict[str, dict[str, Any]] = {}
         self.building: set[str] = set()
         self.failures: dict[str, float] = {}
+        self.epochs: OrderedDict[str, int] = OrderedDict()
+        self.running: dict[str, Any] = {}
+        self.drops: list[tuple[float, frozenset[str], Callable[[dict[str, Any]], bool] | None]] = []
         self.generation = 0
         self.invalidated_at = 0.0
         self.pool: ThreadPoolExecutor | None = None
@@ -101,13 +165,15 @@ class ViewCache:
                 try:
                     if path.stat().st_size <= 3 * _MAX_BODY:
                         saved = json.loads(path.read_text("utf-8"))
-                        if saved.get("schema") == 1 and self.invalidated_at < saved["generated"] and isinstance(saved.get("body"), str):
+                        if saved.get("schema") == 1 and self.invalidated_at < saved["generated"] and isinstance(saved.get("body"), str) and not self._dropped(query, saved["generated"]):
                             payload = json.loads(saved["body"])
                             if isinstance(payload, dict) and payload.get("ok") is not False and digest(payload) == saved.get("version") and isinstance(saved.get("revision"), str):
                                 entry = {**saved, "checked": 0.0, "restored": True}
                                 self.entries[key] = entry
                 except (OSError, ValueError, KeyError, TypeError):
                     pass
+            if entry is not None and "arguments" not in entry:
+                entry.update(view=_view_name(query), arguments=_view_arguments(query))
             if retry:
                 self.failures.pop(key, None)
                 if entry:
@@ -173,6 +239,8 @@ class ViewCache:
             with self.lock:
                 if generation != self.generation or self.stopped:
                     return
+                epoch = self.epochs.get(key, 0)
+                self.running[key] = query
             try:
                 before = digest(revision())
             except ViewSuperseded:
@@ -216,9 +284,10 @@ class ViewCache:
                 with self.lock:
                     if key in self.watched:
                         self.watched[key]["revision"] = fresh[2]
-            entry = {"schema": 1, "revision": before, "body": body, "bytes": len(body.encode()), "version": digest(result), "generated": time.time(), "checked": time.time() if current else 0.0}
+            entry = {"schema": 1, "revision": before, "body": body, "bytes": len(body.encode()), "version": digest(result), "generated": time.time(),
+                     "checked": time.time() if current else 0.0, "view": _view_name(query), "arguments": _view_arguments(query)}
             with self.lock:
-                if generation != self.generation or self.stopped:
+                if generation != self.generation or self.stopped or self.epochs.get(key, 0) != epoch:
                     return
                 self.entries[key] = entry
                 self.entries.move_to_end(key)
@@ -226,7 +295,7 @@ class ViewCache:
                 self._trim()
             with self.publication:
                 with self.lock:
-                    publish = generation == self.generation and not self.stopped
+                    publish = generation == self.generation and not self.stopped and self.epochs.get(key, 0) == epoch
                 if publish:
                     self._persist(path, entry)
         except ViewSuperseded:
@@ -244,6 +313,7 @@ class ViewCache:
             STRICT_READ.reset(token)
             with self.lock:
                 self.building.discard(key)
+                self.running.pop(key, None)
                 if self.pending.get(key) == generation:
                     self.pending.pop(key, None)
 
@@ -253,6 +323,37 @@ class ViewCache:
                 entry["checked"] = 0.0
                 entry["stale"] = True
             self.failures.clear()
+
+    def _dropped(self, query: Any, generated: Any) -> bool:
+        view, arguments = _view_name(query), _view_arguments(query)
+        try:
+            stamp = float(generated)
+        except (TypeError, ValueError):
+            return True
+        return any(stamp <= at and _selected(view, arguments, views, match) for at, views, match in self.drops)
+
+    def drop(self, views: Any, match: Callable[[dict[str, Any]], bool] | None = None) -> None:
+        wanted = frozenset(views)
+        with self.publication:
+            with self.lock:
+                self.drops.append((time.time(), wanted, match))
+                del self.drops[:-_MAX_DROPS]
+                keys = {key for key, entry in self.entries.items() if _selected(entry.get("view"), entry.get("arguments"), wanted, match)}
+                keys |= {key for key, item in self.watched.items() if _selected(_view_name(item.get("query")), _view_arguments(item.get("query")), wanted, match)}
+                keys |= {key for key, query in self.running.items() if _selected(_view_name(query), _view_arguments(query), wanted, match)}
+                for key in keys:
+                    self.entries.pop(key, None)
+                    self.failures.pop(key, None)
+                    self.epochs[key] = self.epochs.pop(key, 0) + 1
+                while len(self.epochs) > _MAX_FILES:
+                    self.epochs.popitem(last=False)
+                directories = tuple(self.directories)
+            for key in keys:
+                for directory in directories:
+                    try:
+                        (directory / f"{key}.json").unlink(missing_ok=True)
+                    except OSError:
+                        _LOG.warning("Could not drop page snapshot", exc_info=True)
 
     def invalidate(self, base: Path | None = None) -> None:
         with self.publication:

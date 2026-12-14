@@ -97,7 +97,8 @@ def client(log, monkeypatch):
     monkeypatch.setattr(profileAPI, "effective_user_profile_id", lambda cfg, token, requested: "alice")
     monkeypatch.setattr(profileAPI, "instances_for_user_profile", lambda cfg, profile: {"TRAKT": ["alice"]})
     invalidations = []
-    monkeypatch.setattr(CACHE, "invalidate", lambda base: invalidations.append(base))
+    monkeypatch.setattr(CACHE, "invalidate", lambda base: pytest.fail("scrobble removal must not wipe every view"))
+    monkeypatch.setattr(CACHE, "drop", lambda views, match=None: invalidations.append((set(views), match and [match({"source": name}) for name in ("synced", "scrobbles", "ratings")])))
     app = FastAPI()
     app.include_router(profileAPI.router)
     with TestClient(app) as session:
@@ -112,7 +113,7 @@ def test_endpoint_enforces_scope_and_invalidates_deleted_results(client):
     response = session.post("/api/profile/history/scrobbles/remove", json={"ids": ["mine"]})
     assert response.status_code == 200
     assert response.json()["removed"] == 1
-    assert len(invalidations) == 1
+    assert invalidations == [({"/api/profile/history"}, [False, True, False]), ({"/api/dashboard/widgets"}, None)]
     assert activity.list_events(group_routes=False)["items"][0]["id"] == "theirs"
     user["permissions"]["write"] = False
     assert session.post("/api/profile/history/scrobbles/remove", json={"ids": ["theirs"]}).status_code == 403

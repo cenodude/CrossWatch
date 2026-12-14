@@ -94,6 +94,14 @@ def clear_history_cache() -> None:
         _INDEX_GROUPS.clear()
 
 
+def drop_source_indexes(source: str) -> None:
+    wanted = normalize_source(source)
+    with _CACHE_LOCK:
+        for key in [key for key in _INDEX_CACHE if key and key[0] == wanted]:
+            _INDEX_CACHE.pop(key, None)
+            _INDEX_GROUPS.pop(key, None)
+
+
 def drop_profile_indexes(profile_id: str) -> None:
     with _CACHE_LOCK:
         for key in [key for key in _INDEX_CACHE if len(key) > 1 and key[1] == profile_id]:

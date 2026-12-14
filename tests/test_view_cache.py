@@ -146,6 +146,80 @@ def test_invalidated_job_cannot_publish_and_disk_snapshot_is_removed(tmp_path, c
     assert not list((tmp_path / ".cw_cache" / "views").glob("*.json"))
 
 
+def test_drop_removes_only_named_views_and_their_snapshots(tmp_path, cache):
+    history, insights = ("/api/profile/history", {"page": 1}), ("/api/insights", {})
+    cache.get(tmp_path, "alice", history, lambda: 1, lambda: {"items": ["old"]})
+    _idle(cache)
+    cache.get(tmp_path, "alice", insights, lambda: 1, lambda: {"total": 5})
+    _idle(cache)
+    assert len(list((tmp_path / ".cw_cache" / "views").glob("*.json"))) == 2
+
+    cache.drop({"/api/profile/history"})
+
+    assert [entry["view"] for entry in cache.entries.values()] == ["/api/insights"]
+    assert len(list((tmp_path / ".cw_cache" / "views").glob("*.json"))) == 1
+    assert _data(cache.get(tmp_path, "alice", history, lambda: 1, lambda: {"items": ["new"]}))["_view"]["ready"] is False
+    _idle(cache)
+    assert _data(cache.get(tmp_path, "alice", history, lambda: 1, lambda: {}))["items"] == ["new"]
+    assert _data(cache.get(tmp_path, "alice", insights, lambda: 1, lambda: {}))["total"] == 5
+
+
+def test_dropped_view_cannot_publish_a_build_that_was_running(tmp_path, cache):
+    query = ("/api/profile/history", {})
+    started, release = threading.Event(), threading.Event()
+
+    def build():
+        started.set()
+        assert release.wait(5)
+        return {"items": ["before review"]}
+
+    try:
+        cache.get(tmp_path, "alice", query, lambda: 1, build)
+        assert started.wait(5)
+        cache.drop({"/api/profile/history"})
+    finally:
+        release.set()
+    _idle(cache)
+    assert not cache.entries and not cache.running
+    assert not list((tmp_path / ".cw_cache" / "views").glob("*.json"))
+
+
+def test_restored_snapshot_without_view_name_can_be_dropped(tmp_path, cache):
+    query = ("/api/profile/ratings", {})
+    cache.get(tmp_path, "alice", query, lambda: 1, lambda: {"items": ["old"]})
+    _idle(cache)
+    path = next((tmp_path / ".cw_cache" / "views").glob("*.json"))
+    saved = json.loads(path.read_text("utf-8"))
+    saved.pop("view")
+    saved.pop("arguments")
+    path.write_text(json.dumps(saved), "utf-8")
+    restored = ViewCache()
+    try:
+        assert _data(restored.get(tmp_path, "alice", query, lambda: 1, lambda: {"items": ["old"]}))["items"] == ["old"]
+        restored.drop({"/api/profile/ratings"})
+        assert not restored.entries and not path.exists()
+    finally:
+        restored.stop()
+
+
+def test_drop_matches_arguments_and_skips_older_disk_only_snapshots(tmp_path, cache):
+    synced, scrobble = ("/api/profile/history", {"source": "synced"}), ("/api/profile/history", {"source": "scrobble"})
+    other = ("/api/profile/history", {"source": "scrobble", "page": 2})
+    for query in (synced, scrobble, other):
+        cache.get(tmp_path, "alice", query, lambda: 1, lambda: {"items": ["old"]})
+        _idle(cache)
+    cache.entries.pop(next(key for key, entry in cache.entries.items() if entry["arguments"] == other[1]))
+
+    cache.drop({"/api/profile/history"}, lambda arguments: arguments.get("source") == "scrobble")
+
+    assert [entry["arguments"] for entry in cache.entries.values()] == [{"source": "synced"}]
+    assert len(list((tmp_path / ".cw_cache" / "views").glob("*.json"))) == 2
+    assert _data(cache.get(tmp_path, "alice", other, lambda: 1, lambda: {"items": ["new"]}))["_view"]["ready"] is False
+    _idle(cache)
+    assert _data(cache.get(tmp_path, "alice", other, lambda: 1, lambda: {}))["items"] == ["new"]
+    assert _data(cache.get(tmp_path, "alice", synced, lambda: 1, lambda: {}))["items"] == ["old"]
+
+
 def test_changed_revision_during_build_keeps_result_and_checks_again(tmp_path, cache):
     revision = [1]
 
@@ -379,7 +453,54 @@ def test_hub_routes_opt_into_watch_and_stable_age(tmp_path, cache, monkeypatch):
     assert seen["/api/profile/history"]["watch"] is True
     assert seen["/api/dashboard/widgets"]["max_age"] is None and seen["/api/dashboard/widgets"]["watch"] is True
     assert seen["/api/profile/airing"]["watch"] is False and seen["/api/profile/airing"]["reload"] is not None
+    assert seen["/api/profile/airing"]["max_age"] == 6 * 60 * 60
     assert seen["/api/tracker/items"]["watch"] is False and seen["/api/tracker/items"]["max_age"] is None
+
+
+def test_config_digest_ignores_token_renewal_but_not_settings():
+    from services.view_cache import config_digest
+
+    base = {
+        "punchplay": {"access_token": "a1", "refresh_token": "r1", "expires_at": 100, "_rotated_refresh_tokens": ["d0"]},
+        "trakt": {"instances": {"two": {"access_token": "t1", "expires_at": 5}}},
+        "app_auth": {"sessions": [{"id": "s1"}], "session": {"expires_at": 1}, "last_login_at": 1, "users": {"u": {"profile_id": "p"}},
+                     "api_tokens": [{"id": "k", "last_used_at": 1}]},
+        "sync": {"enabled": True},
+    }
+    renewed = copy.deepcopy(base)
+    renewed["punchplay"].update(access_token="a2", refresh_token="r2", expires_at=200, _rotated_refresh_tokens=["d1", "d0"])
+    renewed["trakt"]["instances"]["two"].update(access_token="t2", expires_at=9)
+    renewed["app_auth"].update(sessions=[{"id": "s1"}, {"id": "s2"}], session={"expires_at": 2}, last_login_at=2,
+                               api_tokens=[{"id": "k", "last_used_at": 2}])
+    assert config_digest(renewed) == config_digest(base)
+
+    disconnected = copy.deepcopy(base)
+    disconnected["punchplay"].update(access_token="", refresh_token="")
+    moved = copy.deepcopy(base)
+    moved["app_auth"]["users"]["u"]["profile_id"] = "q"
+    changed = copy.deepcopy(base)
+    changed["sync"]["enabled"] = False
+    assert len({config_digest(base), config_digest(disconnected), config_digest(moved), config_digest(changed)}) == 4
+
+
+def test_config_file_digest_follows_content_not_token_writes(tmp_path, monkeypatch):
+    from cw_platform import config_base
+    from services import view_cache as service
+
+    monkeypatch.setattr(config_base, "CONFIG", tmp_path)
+    monkeypatch.setattr(service, "_CONFIG_FILE_DIGEST", {})
+    current = {"cfg": {"punchplay": {"access_token": "a1"}, "sync": {"enabled": True}}}
+    monkeypatch.setattr(config_base, "load_config", lambda: copy.deepcopy(current["cfg"]))
+    path = tmp_path / "config.json"
+    path.write_text("one", "utf-8")
+    first = service.config_file_digest(tmp_path)
+    current["cfg"]["punchplay"]["access_token"] = "a2"
+    path.write_text("two two", "utf-8")
+    assert service.config_file_digest(tmp_path) == first
+    current["cfg"]["sync"]["enabled"] = False
+    path.write_text("three three", "utf-8")
+    assert service.config_file_digest(tmp_path) != first
+    assert service.config_file_digest(tmp_path / "missing") == ""
 
 
 def _endpoint(request: Request):
