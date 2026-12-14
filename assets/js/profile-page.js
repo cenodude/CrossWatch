@@ -2466,19 +2466,30 @@
     notice.hidden = !notice.textContent;
   }
 
+  function readAiringCache() {
+    try {
+      for (let index = localStorage.length - 1; index >= 0; index--) {
+        const name = localStorage.key(index) || "";
+        if (name.startsWith("cw.profile.") && /\.airing\.\d{4}-\d{2}-\d{2}\.v2$/.test(name)) localStorage.removeItem(name);
+      }
+    } catch {}
+    return readCache(profileCacheKey("airing"), SNAPSHOT_RETENTION_MS);
+  }
+
   async function loadAiring() {
     const request = ++airingRequest;
     const day = airingDay();
-    const key = profileCacheKey(`airing.${day}`);
-    const cached = readCache(key, SNAPSHOT_RETENTION_MS);
+    const key = profileCacheKey("airing");
+    const current = () => request === airingRequest && day === airingDay() && key === profileCacheKey("airing");
+    const cached = readAiringCache();
     renderAiring(cached || {}, day);
     try {
       const data = await api(`/api/profile/airing?day=${day}`);
-      if (request !== airingRequest || key !== profileCacheKey(`airing.${airingDay()}`)) return;
+      if (!current()) return;
       renderAiring(data, day);
       if (data?.ok) writeCache(key, data);
     } catch (error) {
-      if (error.name !== "AbortError" && request === airingRequest && key === profileCacheKey(`airing.${airingDay()}`)) window.CW?.ViewCache?.status($("#profile-airing"), {ready:!!cached, error:"refresh_failed"}, "upcoming episodes", () => { window.CW.ViewCache.retry(`/api/profile/airing?day=${day}`); void loadAiring(); }, "/api/profile/airing");
+      if (error.name !== "AbortError" && current()) window.CW?.ViewCache?.status($("#profile-airing"), {ready:!!cached, error:"refresh_failed"}, "upcoming episodes", () => { window.CW.ViewCache.retry(`/api/profile/airing?day=${day}`); void loadAiring(); }, "/api/profile/airing");
     }
   }
 
@@ -8619,10 +8630,10 @@
     async function load({ force = false } = {}) {
       const seq = ++state.seq;
       const day = airingDay();
-      const key = profileCacheKey(`airing.${day}`);
+      const key = profileCacheKey("airing");
       const host = q("list");
       if (!state.loaded) {
-        const cached = readCache(key, SNAPSHOT_RETENTION_MS);
+        const cached = readAiringCache();
         if (cached) {
           state.data = cached;
           state.loaded = true;

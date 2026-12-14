@@ -115,3 +115,58 @@ for (const theme of ["original", "flat-dark", "flat-light"]) for (const width of
     assert.deepEqual(errors, []);
   });
 }
+
+test("Hub keeps showing the last saved airing while the new day builds", async t => {
+  const browser = await chromium.launch({headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:1440, height:1000}, reducedMotion:"reduce", timezoneId:"UTC"});
+  page.setDefaultTimeout(8000);
+  await page.clock.install({time:new Date("2026-11-22T23:50:00Z")});
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  const html = await page.evaluate(source => {
+    const doc = new DOMParser().parseFromString(source, "text/html");
+    doc.querySelectorAll("script").forEach(node => node.remove());
+    const boot = doc.createElement("script");
+    boot.textContent = 'window.CW={AuthState:{read:()=>({isAdmin:true,permissions:{write:true}})},ProfileMediaModal:{canOpen:()=>true,open:()=>{}}};';
+    doc.body.append(boot);
+    for (const path of ["helpers/view-cache", "helpers/card-actions", "helpers/airing-card", "helpers/selection-bar", "helpers/profile-datetime", "helpers/month-bar", "helpers/icon-select", "js/profile-page"]) {
+      const script = doc.createElement("script");
+      script.src = `/assets/${path}.js`;
+      doc.body.append(script);
+    }
+    return "<!doctype html>" + doc.documentElement.outerHTML;
+  }, template);
+  const days = [];
+  const row = {key:"tmdb:12:1:3", title:"The Institute", season:1, episode:3, episode_title:"Later", air_date:"2026-11-25", show_ids:{tmdb:"12"}, art:{tmdb:"12"}};
+  await page.route("https://hub-airing.test/**", async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.startsWith("/assets/")) {
+      try { return route.fulfill({body:await readFile(new URL(".." + url.pathname, import.meta.url)), contentType:url.pathname.endsWith(".css") ? "text/css" : "text/javascript"}); }
+      catch { return route.fulfill({status:404, body:""}); }
+    }
+    if (url.pathname.startsWith("/art/")) return route.fulfill({contentType:"image/svg+xml", body:'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'});
+    if (url.pathname.startsWith("/api/")) {
+      let json = {ok:true};
+      if (url.pathname === "/api/profile") json.user = {is_admin:true, username:"preview", permissions:{write:true}, preferences:{}, sessions:[]};
+      if (url.pathname === "/api/profile/airing") {
+        const day = url.searchParams.get("day");
+        days.push(day);
+        json = day === "2026-11-22" ? {ok:true, day, metadata_available:true, airing:[row], _view:{ready:true, refreshing:false, version:"one", retry_after:1}} : {ok:true, _view:{ready:false, refreshing:true, building:true, retry_after:1}};
+      }
+      return route.fulfill({json});
+    }
+    return route.fulfill({contentType:"text/html", body:html});
+  });
+  await page.goto("https://hub-airing.test/hub");
+  const calendar = page.locator("#profile-airing-days");
+  await calendar.locator(".cw-airing-front").getByText("The Institute", {exact:true}).waitFor();
+  await page.evaluate(() => localStorage.setItem("cw.profile.[\"old\"].airing.2026-11-01.v2", "{}"));
+  await page.clock.setSystemTime(new Date("2026-11-23T08:00:00Z"));
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('#profile-airing-days [data-calendar-date]')?.dataset.calendarDate === "2026-11-23");
+  await calendar.locator(".cw-airing-front").getByText("The Institute", {exact:true}).waitFor();
+  assert.ok(days.includes("2026-11-23"));
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(name => /\.airing\.\d{4}-\d{2}-\d{2}\.v2$/.test(name)).length), 0);
+  assert.deepEqual(errors, []);
+});

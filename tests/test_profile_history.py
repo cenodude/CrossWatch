@@ -738,3 +738,14 @@ def test_synced_history_shows_one_row_per_show() -> None:
     assert profile_history.build_history_payload(index, media_type="episode", resolve_art=False)["total"] == 4
     assert [item["title"] for item in profile_history.build_history_payload(index, media_type="show", sort="title", resolve_art=False)["items"]] == ["Game of Thrones", "Ted Lasso"]
     assert profile_history.build_history_payload(index, media_type="show", search="thrones", resolve_art=False)["total"] == 1
+
+
+def test_dropping_scrobble_indexes_keeps_synced_ones() -> None:
+    profile_history.clear_history_cache()
+    try:
+        profile_history.cached_history_index(("synced", "p", "v1"), lambda: {"rows": []})
+        profile_history.cached_history_index(("scrobble", "p", "v1"), lambda: {"rows": []})
+        profile_history.drop_source_indexes("scrobbles")
+        assert [key[0] for key in profile_history._INDEX_CACHE] == ["synced"]
+    finally:
+        profile_history.clear_history_cache()

@@ -100,7 +100,8 @@ def client(monkeypatch):
 
     monkeypatch.setattr(profileAPI, "_profile_history_index", lookup)
     invalidations: list[Any] = []
-    monkeypatch.setattr(CACHE, "invalidate", lambda base: invalidations.append(base))
+    monkeypatch.setattr(CACHE, "invalidate", lambda base: pytest.fail("review must not wipe every view"))
+    monkeypatch.setattr(CACHE, "drop", lambda views, match=None: invalidations.append((set(views), [match(arguments) for arguments in ({}, {"source": "synced"}, {"source": "scrobbles"})])))
     app = FastAPI()
     app.include_router(profileAPI.router)
     with TestClient(app) as session:
@@ -115,7 +116,8 @@ def test_hub_review_silences_the_sync_report_for_each_source_key_and_undo_brings
     session, index, invalidations, profiles = client
     key = _row(_payload(index), "Monster")["key"]
     res = session.post("/api/profile/history/acknowledge?user_profile=bob", json={"source": "synced", "keys": [key], "endpoint": "CROSSWATCH:default"})
-    assert res.json() == {"ok": True, "count": 1} and invalidations and profiles == ["bob"]
+    assert res.json() == {"ok": True, "count": 1} and profiles == ["bob"]
+    assert invalidations == [({"/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist"}, [True, True, False])]
 
     for raw_key, item in (("tvdb:420040#s04e08@1790026440", MONSTER), ("tmdb:113988#s04e08@1790026440", {**MONSTER, "show_ids": {"tmdb": 113988}})):
         assert reviewed_keys("history", "CROSSWATCH", None, _sync_keys(raw_key, item))

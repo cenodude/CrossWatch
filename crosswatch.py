@@ -1279,7 +1279,7 @@ app.router.lifespan_context = _lifespan
 async def cache_headers_for_api(request: Request, call_next):
     resp = await call_next(request)
     path = request.url.path
-    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and resp.status_code < 400 and not path.endswith("/preview") and path.startswith(("/api/tracker/", "/api/manual/", "/api/profile/shelf", "/api/maintenance/", "/api/backups/restore", "/api/editor", "/api/watchlist/")):
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and resp.status_code < 400 and not path.endswith("/preview") and path not in {"/api/editor/origin", "/api/editor/episode-alignment"} and path.startswith(("/api/tracker/", "/api/manual/", "/api/profile/shelf", "/api/maintenance/", "/api/backups/restore", "/api/editor", "/api/watchlist/")):
         from services.view_cache import CACHES
         for view_cache in CACHES:
             if path.startswith(("/api/maintenance/", "/api/backups/restore")):

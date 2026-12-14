@@ -704,12 +704,10 @@ def collection_cache_fingerprint() -> tuple:
 
     from cw_platform.local_db import manual_policy as sqlite_manual_policy
 
+    from services.view_cache import config_file_digest
+
     stamp = (sqlite_state.fingerprint(CONFIG_DIR, {"collection"}), sqlite_manual_policy.fingerprint(CONFIG_DIR, {"collection"}))
-    try:
-        cfg_stamp = (Path(CONFIG_DIR) / "config.json").stat().st_mtime_ns
-    except OSError:
-        cfg_stamp = 0
-    return (stamp, cfg_stamp)
+    return (stamp, config_file_digest(CONFIG_DIR))
 
 
 def _collection_month(item: dict[str, Any], display_tz: str = "UTC") -> str:
@@ -2051,8 +2049,9 @@ def api_profile_scrobbles_remove(request: Request, payload: dict[str, Any] = Bod
     except PermissionError:
         return _json_error("profile_scope_denied", 403)
     if result["events_removed"]:
-        profile_history.clear_history_cache()
-        CACHE.invalidate(Path(CONFIG_DIR))
+        profile_history.drop_source_indexes("scrobble")
+        CACHE.drop({"/api/profile/history"}, lambda arguments: profile_history.normalize_source(arguments.get("source")) == "scrobble")
+        CACHE.drop({"/api/dashboard/widgets"})
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
@@ -2112,7 +2111,8 @@ def api_profile_history_acknowledge(request: Request, payload: dict[str, Any] = 
         return _json_error("review_failed", 500)
     if changed:
         profile_history.refresh_acknowledged(index, changed, before, {row["signature"] for row in signatures}, undo)
-        CACHE.invalidate(Path(CONFIG_DIR))
+        CACHE.drop({"/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist"},
+                   lambda arguments: profile_history.normalize_source(arguments.get("source")) != "scrobble")
     return JSONResponse({"ok": True, "count": len(changed)}, headers={"Cache-Control": "no-store"})
 
 
