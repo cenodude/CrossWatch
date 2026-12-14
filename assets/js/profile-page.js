@@ -4496,7 +4496,7 @@
         { label: T("tracker.tools.duplicates"), icon: "content_copy", run: () => void trackerTool("duplicates") },
         ...(cwTracker.automatic_status ? [{ label: T("tracker.automation.title"), icon: "autorenew", run: () => void trackerTool("automation") }] : []),
       ] : []),
-      ...reviewEntries(button),
+      ...trackerReviewEntries(button),
     ], { title: T("tracker.tools.label") });
   });
 
@@ -4773,7 +4773,7 @@
     if (banner) import("/assets/js/tracker-month-themes.js").then((module) => { if (banner.isConnected) module.paintTheme(banner, month, instance, true); }).catch(() => {});
   }
 
-  function reviewEntries(anchor) {
+  function trackerReviewEntries(anchor) {
     const month = { label: T("tracker.month.open"), icon: "calendar_month", run: () => void openHubReview(false, "") };
     const year = { label: T("tracker.wrapped.open"), icon: "celebration", run: () => void openHubReview(true, "") };
     const choices = [cwTracker?.month_review ? month : null, cwTracker?.wrapped ? year : null].filter(Boolean);
