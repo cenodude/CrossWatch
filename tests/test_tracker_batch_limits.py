@@ -14,7 +14,7 @@ from cw_platform.config_base import DEFAULT_CFG, apply_migration_overrides
 from cw_platform.orchestrator._chunking import effective_chunk_size
 
 
-def test_tracker_batch_defaults_migrate_without_changing_credentials():
+def test_tracker_batch_sizes_are_not_settings_and_migration_keeps_credentials():
     old = {
         "publicmetadb": {"api_key": "test-key", "watchlist_page_size": 100, "history_per_page": 100, "progress_per_page": 100},
         "flicklist": {"access_token": "test-token", "credential": "session", "write_batch_size": 100, "history_per_page": 100},
@@ -23,34 +23,37 @@ def test_tracker_batch_defaults_migrate_without_changing_credentials():
 
     migrated, _ = apply_migration_overrides(old)
 
-    for key in ("watchlist_page_size", "history_per_page", "progress_per_page"):
-        assert migrated["publicmetadb"][key] == 500
     assert migrated["publicmetadb"]["api_key"] == "test-key"
     assert migrated["flicklist"]["access_token"] == "test-token"
     assert migrated["flicklist"]["credential"] == "session"
-    assert migrated["flicklist"]["history_per_page"] == 500
-    assert migrated["flicklist"]["write_batch_size"] == 1000
-    assert effective_chunk_size(SimpleNamespace(**migrated["runtime"]), "FLICKLIST") == 1000
-    assert old["flicklist"]["write_batch_size"] == 100
+    assert not {"watchlist_page_size", "history_per_page", "progress_per_page"} & set(DEFAULT_CFG["publicmetadb"])
+    assert not {"write_batch_size", "history_per_page"} & set(DEFAULT_CFG["flicklist"])
+    assert not {"apply_chunk_size", "apply_chunk_pause_ms", "apply_chunk_size_by_provider"} & set(DEFAULT_CFG["runtime"])
 
 
-@pytest.mark.parametrize("runtime,expected", [
-    ({"apply_chunk_size": 100, "apply_chunk_size_by_provider": {"PLEX": 500}}, 5000),
-    ({"apply_chunk_size": 100}, 5000),
-    ({"apply_chunk_size": 100, "apply_chunk_size_by_provider": {"CROSSWATCH": 250}}, 250),
-    ({"apply_chunk_size": 0}, 0),
-])
-def test_crosswatch_tracker_writes_use_large_chunks(runtime, expected):
-    assert effective_chunk_size(SimpleNamespace(**runtime), "CROSSWATCH") == expected
-    assert effective_chunk_size(SimpleNamespace(**runtime), "TRAKT") == runtime["apply_chunk_size"]
+@pytest.mark.parametrize("stored,expected", [(3, 20), (1, 1), (None, 20)])
+def test_publicmetadb_writes_use_the_documented_budget(stored, expected):
+    from providers.sync._mod_PUBLICMETADB import PUBLICMETADBModule
+
+    old = {"publicmetadb": {"api_key": "test-key", "rate_limit": {} if stored is None else {"post_per_sec": stored, "get_per_sec": 20}}}
+    migrated, _ = apply_migration_overrides(old)
+    module = PUBLICMETADBModule(migrated)
+    assert DEFAULT_CFG["publicmetadb"]["rate_limit"]["post_per_sec"] == 20
+    assert module.cfg.rate_post_per_sec == expected and module.cfg.rate_get_per_sec == 20
+    assert PUBLICMETADBModule({"publicmetadb": {"api_key": "test-key", "rate_limit": {"post_per_sec": 50}}}).cfg.rate_post_per_sec == 20
+
+
+@pytest.mark.parametrize("provider,expected", [("CROSSWATCH", 5000), ("FLICKLIST", 1000), ("TRAKT", 500), ("anilist", 100)])
+def test_apply_chunks_are_sized_per_provider(provider, expected):
+    assert effective_chunk_size(provider) == expected
 
 
 @pytest.mark.parametrize("feature", ["history", "progress", "watchlist", "playlists"])
-@pytest.mark.parametrize("configured,expected", [(None, 500), (1000, 500), (50, 50)])
-def test_publicmetadb_page_limits_and_complete_reads(feature, configured, expected):
+def test_publicmetadb_page_limits_and_complete_reads(feature):
     module = importlib.import_module(f"providers.sync.publicmetadb._{feature}")
     field = {"history": "history_per_page", "progress": "progress_per_page"}.get(feature, "watchlist_page_size")
-    cfg = SimpleNamespace(**({field: configured} if configured is not None else {}))
+    cfg = SimpleNamespace(**{field: 50})
+    expected = 500
     calls = []
     rows = [
         {"id": str(i), "tmdb_id": i, "media_type": "movie", "title": f"Movie {i}",
@@ -73,21 +76,6 @@ def test_publicmetadb_page_limits_and_complete_reads(feature, configured, expect
     assert len(items) == expected + 1
     assert len(ids) == expected + 1
     assert calls == [{"page": 1, "perPage": expected}, {"page": 2, "perPage": expected}]
-
-
-def test_publicmetadb_config_and_normalization_use_500():
-    from cw_platform.config_base import _normalize_publicmetadb
-    from providers.sync._mod_PUBLICMETADB import PUBLICMETADBConfig, PUBLICMETADBModule
-
-    cfg = {"publicmetadb": {"api_key": "test-key"}}
-    module = PUBLICMETADBModule(cfg)
-    normalized = copy.deepcopy(cfg)
-    _normalize_publicmetadb(normalized)
-    for field in ("watchlist_page_size", "history_per_page", "progress_per_page"):
-        assert DEFAULT_CFG["publicmetadb"][field] == 500
-        assert getattr(PUBLICMETADBConfig(api_key="test-key"), field) == 500
-        assert getattr(module.cfg, field) == 500
-        assert normalized["publicmetadb"][field] == 500
 
 
 @pytest.mark.parametrize("feature", ["history", "watchlist", "ratings", "playlists"])

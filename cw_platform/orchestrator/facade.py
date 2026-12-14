@@ -30,6 +30,7 @@ from ._snapshots import (
 )
 from ._planner import diff as _plan_diff
 from ._applier import apply_add as _apply_add, apply_remove as _apply_remove
+from ._chunking import effective_chunk_size
 
 __all__ = ["Orchestrator"]
 
@@ -71,9 +72,6 @@ class Orchestrator:
     snap_ttl_sec: int = field(init=False, default=0)
     suspect_min_prev: int = field(init=False, default=0)
     suspect_shrink_ratio: float = field(init=False, default=0.0)
-    apply_chunk_size: int = field(init=False, default=0)
-    apply_chunk_pause_ms: int = field(init=False, default=0)
-    apply_chunk_size_by_provider: dict[str, int] = field(init=False, default_factory=dict)
 
     def __post_init__(self) -> None:
         self.cfg: dict[str, Any] = dict(self.config or {})
@@ -108,18 +106,6 @@ class Orchestrator:
         self.snap_ttl_sec = int(rt.get("snapshot_ttl_sec") or 0)
         self.suspect_min_prev = int(rt.get("suspect_min_prev", 20))
         self.suspect_shrink_ratio = float(rt.get("suspect_shrink_ratio", 0.10))
-        self.apply_chunk_size = int(rt.get("apply_chunk_size") or 0)
-        self.apply_chunk_pause_ms = int(rt.get("apply_chunk_pause_ms") or 0)
-        raw_map = rt.get("apply_chunk_size_by_provider") or rt.get("apply_chunk_sizes_by_provider") or rt.get("apply_chunk_sizes") or {}
-        self.apply_chunk_size_by_provider = {}
-        if isinstance(raw_map, Mapping):
-            for k, v in raw_map.items():
-                try:
-                    n = int(v)
-                except Exception:
-                    continue
-                if n > 0:
-                    self.apply_chunk_size_by_provider[str(k).upper()] = n
 
         self.emitter.info("[i] Orchestrator v3 ready (full compat shims)")
 
@@ -148,9 +134,6 @@ class Orchestrator:
             interactive=self.interactive,
             snap_cache=self.snap_cache,
             snap_ttl_sec=self.snap_ttl_sec,
-            apply_chunk_size=self.apply_chunk_size,
-            apply_chunk_pause_ms=self.apply_chunk_pause_ms,
-            apply_chunk_size_by_provider=self.apply_chunk_size_by_provider,
         )
 
     # Main run
@@ -368,8 +351,8 @@ class Orchestrator:
             dry_run=self.dry_run if dry_run is None else bool(dry_run),
             emit=self.emit,
             dbg=self.dbg,
-            chunk_size=self.apply_chunk_size_by_provider.get(dst_name, self.apply_chunk_size),
-            chunk_pause_ms=self.apply_chunk_pause_ms,
+            chunk_size=effective_chunk_size(dst_name),
+            chunk_pause_ms=0,
         )
 
     def apply_remove(
@@ -393,8 +376,8 @@ class Orchestrator:
             dry_run=self.dry_run if dry_run is None else bool(dry_run),
             emit=self.emit,
             dbg=self.dbg,
-            chunk_size=self.apply_chunk_size,
-            chunk_pause_ms=self.apply_chunk_pause_ms,
+            chunk_size=effective_chunk_size(dst_name),
+            chunk_pause_ms=0,
         )
 
     # Features

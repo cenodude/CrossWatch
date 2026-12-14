@@ -158,10 +158,7 @@ class PUBLICMETADBConfig:
     max_retries: int = 3
     watchlist_name: str = "Watchlist"
     rate_get_per_sec: float = 20.0
-    rate_post_per_sec: float = 3.0
-    watchlist_page_size: int = 500
-    history_per_page: int = 500
-    progress_per_page: int = 500
+    rate_post_per_sec: float = 20.0
     ratings_label: str = "Overall"
     ratings_submit_per_hour: int = 200
     ratings_update_per_hour: int = 100
@@ -301,10 +298,7 @@ class PUBLICMETADBModule:
             max_retries=int(p.get("max_retries", cfg.get("max_retries", 3))),
             watchlist_name=str(p.get("watchlist_name") or "Watchlist").strip() or "Watchlist",
             rate_get_per_sec=_float("get_per_sec", 20.0, 20.0),
-            rate_post_per_sec=_float("post_per_sec", 3.0, 3.0),
-            watchlist_page_size=_int_range("watchlist_page_size", 500, 1, 500),
-            history_per_page=_int_range("history_per_page", 500, 1, 500),
-            progress_per_page=_int_range("progress_per_page", 500, 1, 500),
+            rate_post_per_sec=_float("post_per_sec", 20.0, 20.0),
             ratings_label=str(p.get("ratings_label") or "Overall").strip() or "Overall",
             ratings_submit_per_hour=_int_range("ratings_submit_per_hour", 200, 1, 200),
             ratings_update_per_hour=_int_range("ratings_update_per_hour", 100, 1, 100),

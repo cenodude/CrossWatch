@@ -24,6 +24,7 @@ from ._common import (
     _is_capture_mode,
     _now_iso,
     _last_limit_path,
+    real_total,
     _record_limit_error,
     headers_for_adapter,
     scalar_ids,
@@ -1268,17 +1269,6 @@ def _cache_remove_source_items(adapter: Any, items: Iterable[Mapping[str, Any]])
         _warn("cache_save_failed", cache="index", op="remove", error=str(e))
 
 
-
-def _hdr_int(headers: Mapping[str, Any], name: str) -> int | None:
-    try:
-        for k, v in (headers or {}).items():
-            if str(k).lower() == name.lower():
-                return int(str(v).strip())
-    except Exception:
-        return None
-    return None
-
-
 def _preflight_total(
     sess: Any,
     headers: Mapping[str, Any],
@@ -1287,29 +1277,20 @@ def _preflight_total(
     per_page: int,
     timeout: float,
     max_retries: int,
-    exact: bool = False,
 ) -> int | None:
-    try:
-        r = request_with_retries(
+    def get(page: int, limit: int) -> Any:
+        return request_with_retries(
             sess,
             "GET",
             url,
             headers=headers,
-            params={"page": 1, "limit": per_page},
+            params={"page": page, "limit": limit},
             timeout=timeout,
             max_retries=max_retries,
         )
-        if r.status_code != 200:
-            return None
-        item_count = _hdr_int(r.headers, "X-Pagination-Item-Count")
-        if item_count is None and not exact:
-            page_count = _hdr_int(r.headers, "X-Pagination-Page-Count")
-            limit_hdr = _hdr_int(r.headers, "X-Pagination-Limit") or per_page
-            if page_count is not None and limit_hdr:
-                item_count = int(page_count) * int(limit_hdr)
-        if item_count is None:
-            return None
-        return int(item_count)
+
+    try:
+        return real_total(get, per_page)
     except Exception:
         return None
 
@@ -1519,8 +1500,7 @@ def build_index(adapter: Any, *, per_page: int = 250) -> dict[str, dict[str, Any
     headers = headers_for_adapter(adapter)
     timeout = float(_cfg_num(adapter, "timeout", 10, float))
     retries = int(_cfg_num(adapter, "max_retries", 3, int))
-    cfg_per_page = int(_cfg_num(adapter, "history_per_page", per_page, int))
-    cfg_per_page = max(1, min(250, cfg_per_page))
+    cfg_per_page = max(1, min(250, int(per_page)))
 
     epi_extended = _episodes_extended()
 
@@ -1661,8 +1641,14 @@ def build_index(adapter: Any, *, per_page: int = 250) -> dict[str, dict[str, Any
                 _dbg("index_fetch_counts", source="cache_delta", added=added, count=len(idx))
 
                 count_ok = True
-                api_mov = _preflight_total(sess, headers, URL_HIST_MOV, per_page=cfg_per_page, timeout=timeout, max_retries=retries)
-                api_epi = _preflight_total(sess, headers, URL_HIST_EPI, per_page=cfg_per_page, timeout=timeout, max_retries=retries)
+                if added == 0:
+                    _dbg("index_reconcile", reason="activity_without_new_plays", strategy="full_fetch", cached=len(idx))
+                    _bust_index_cache(reason="activity_without_new_plays")
+                    count_ok = False
+                    api_mov = api_epi = None
+                else:
+                    api_mov = _preflight_total(sess, headers, URL_HIST_MOV, per_page=cfg_per_page, timeout=timeout, max_retries=retries)
+                    api_epi = _preflight_total(sess, headers, URL_HIST_EPI, per_page=cfg_per_page, timeout=timeout, max_retries=retries)
                 if api_mov is not None and api_epi is not None:
                     api_total = int(api_mov) + int(api_epi)
                     if api_total != len(idx) + gap:
@@ -1693,8 +1679,8 @@ def build_index(adapter: Any, *, per_page: int = 250) -> dict[str, dict[str, Any
         _info("index_done", count=len(cached_items), source="cache")
         return cached_items
 
-    total_mov = _preflight_total(sess, headers, URL_HIST_MOV, per_page=cfg_per_page, timeout=timeout, max_retries=retries, exact=True)
-    total_epi = _preflight_total(sess, headers, URL_HIST_EPI, per_page=cfg_per_page, timeout=timeout, max_retries=retries, exact=True)
+    total_mov = _preflight_total(sess, headers, URL_HIST_MOV, per_page=cfg_per_page, timeout=timeout, max_retries=retries)
+    total_epi = _preflight_total(sess, headers, URL_HIST_EPI, per_page=cfg_per_page, timeout=timeout, max_retries=retries)
     announced_total: int | None = None
     if total_mov is not None and total_epi is not None:
         announced_total = int(total_mov) + int(total_epi)
@@ -3461,7 +3447,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     headers = headers_for_adapter(adapter)
     timeout = float(_cfg_num(adapter, "timeout", 10, float))
     retries = int(_cfg_num(adapter, "max_retries", 3, int))
-    chunk_size = int(_cfg_num(adapter, "history_chunk_size", 500, int))
+    chunk_size = 500
     items_list = list(items or [])
     if not items_list:
         _info("write_skipped", op="remove", reason="empty_payload", unresolved=0)

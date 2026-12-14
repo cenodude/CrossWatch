@@ -154,8 +154,7 @@ def _to_minimal(row: Mapping[str, Any]) -> dict[str, Any] | None:
 def _fetch_all_items(adapter: Any) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
     out: dict[str, dict[str, Any]] = {}
     remote_ids: dict[str, str] = {}
-    per_page = int(getattr(adapter.cfg, "progress_per_page", 500) or 500)
-    per_page = max(1, min(per_page, 500))
+    per_page = 500
 
     for row in paged_items(adapter, "/api/external/resume", per_page=per_page, what="progress"):
         mini = _to_minimal(row)

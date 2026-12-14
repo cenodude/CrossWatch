@@ -38,6 +38,7 @@ WRITE_BATCH_SIZE = 500
 READ_PAGE_SIZE = 500
 DELTA_PAGE_SIZE = 100
 TRACKLOG_BATCH_SIZE = 100
+UNRELATED_STAMPS = frozenset({"last_rated_at", "last_added_to_library_at", "collected_at", "last_playback_at"})
 EPISODE_ID_SOURCES = ("tmdb", "imdb", "tvdb")
 ANIME_ID_SOURCES = (("mal", "myanimelist"), ("anilist", "anilist"), ("kitsu", "kitsu"), ("anidb", "anidb"))
 ALREADY_ADDED = "Already added!"
@@ -296,6 +297,9 @@ def refresh_strategy(cached: Mapping[str, Any], current: Mapping[str, Any], feat
     if before is None or after is None or after < before:
         return "full"
     if current == previous:
+        return "cached"
+    moved = {key for key in (set(previous) | set(current)) - {"all"} if current.get(key) != previous.get(key)}
+    if feature != "ratings" and after > before and moved and moved <= UNRELATED_STAMPS:
         return "cached"
     if after == before:
         return "full"

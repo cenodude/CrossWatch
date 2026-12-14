@@ -14,54 +14,19 @@ MIGRATION_OVERRIDE_KEYS: tuple[str, ...] = (
     # Simkl
     "simkl.rate_limit.post_per_sec",
     "simkl.rate_limit.get_per_sec",
-    "simkl.watchlist_batch_size",
-    "simkl.ratings_chunk_size",
-    "simkl.history_chunk_size",
 
     # MDBList
     "mdblist.rate_limit.post_per_sec",
     "mdblist.rate_limit.get_per_sec",
-    "mdblist.watchlist_shadow_ttl_hours",
-    "mdblist.watchlist_shadow_validate",
-    "mdblist.watchlist_page_size",
-    "mdblist.watchlist_batch_size",
-    "mdblist.watchlist_freeze_details",
-    "mdblist.ratings_per_page",
-    "mdblist.ratings_chunk_size",
-    "mdblist.ratings_write_delay_ms",
-    "mdblist.ratings_max_backoff_ms",
     "mdblist.ratings_since",
-    "mdblist.history_per_page",
-    "mdblist.history_chunk_size",
-    "mdblist.history_write_delay_ms",
-    "mdblist.history_max_backoff_ms",
     "mdblist.history_since",
-    "mdblist.collection_batch_size",
 
     # AniList
     "anilist.rate_limit.post_per_sec",
 
-    "publicmetadb.watchlist_page_size",
-    "publicmetadb.history_per_page",
-    "publicmetadb.progress_per_page",
-    "flicklist.write_batch_size",
-    "flicklist.history_per_page",
-
-    # Tautulli
-    "tautulli.history.per_page",
-
-    # Tracearr
-    "tracearr.history.per_page",
-
     # Trakt
     "trakt.rate_limit.get_per_sec",
     "trakt.rate_limit.post_per_sec",
-    "trakt.watchlist_batch_size",
-    "trakt.ratings_per_page",
-    "trakt.ratings_chunk_size",
-    "trakt.history_per_page",
-    "trakt.history_chunk_size",
-    "trakt.collection_batch_size",
 
     # Jellyfin
     "jellyfin.watchlist.watchlist_query_limit",
@@ -83,7 +48,4 @@ MIGRATION_OVERRIDE_KEYS: tuple[str, ...] = (
 
     # Runtime
     "runtime.snapshot_ttl_sec",
-    "runtime.apply_chunk_size",
-    "runtime.apply_chunk_pause_ms",
-    "runtime.apply_chunk_size_by_provider",
 )

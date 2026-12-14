@@ -72,7 +72,7 @@ def _page(rows: list[dict[str, Any]], head: dict[str, Any] | None = None) -> dic
 def _adapter(routes: dict[tuple[str, str], Any]):
     table = {("GET", "/api/external/lists"): _page([OWN, MINE]), **routes}
     client = _Client(table)
-    return SimpleNamespace(client=client, cfg=SimpleNamespace(watchlist_page_size=500), instance_id="default"), client
+    return SimpleNamespace(client=client, cfg=SimpleNamespace(), instance_id="default"), client
 
 
 def test_capabilities_offer_link_resolve():

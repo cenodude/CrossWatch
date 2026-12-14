@@ -134,9 +134,9 @@ def test_requests_grouped_completed_history_on_every_page(rewatches, watched_onl
 
     cfg = {
         "_cw_history_rewatches": rewatches,
-        "tautulli": {"history": {"user_id": "7", "per_page": 1, "watched_only": watched_only}},
+        "tautulli": {"history": {"user_id": "7", "watched_only": watched_only}},
     }
-    out = history.build_index(SimpleNamespace(cfg=cfg, client=SimpleNamespace(call=call)))
+    out = history.build_index(SimpleNamespace(cfg=cfg, client=SimpleNamespace(call=call)), per_page=1)
 
     expected = [f"tmdb:550@{STOP}", f"tmdb:550@{STOP + 3600}"] if rewatches else ["tmdb:550"]
     assert sorted(out) == expected

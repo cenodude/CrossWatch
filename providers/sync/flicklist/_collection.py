@@ -29,7 +29,6 @@ from ._common import (
     not_future,
     ok_status,
     safe_json,
-    write_batch_size,
     write_ident,
     _info,
     _warn,
@@ -247,7 +246,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     result["unresolved"].extend(unresolved)
     if unresolved_keys:
         result["ok"] = False
-    for batch in chunk([{"key": k, "payload": p} for k, p in accepted], write_batch_size(adapter, FEATURE)):
+    for batch in chunk([{"key": k, "payload": p} for k, p in accepted]):
         _send(adapter, "POST", [(str(row["key"]), row["payload"]) for row in batch], result)
     return _finish(result, "add", len(accepted))
 
@@ -309,7 +308,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
             result["skipped_keys"].append(key)
             continue
         sent.extend((key, {**ident, "format": fmt}) for fmt in formats)
-    for batch in chunk([{"key": k, "payload": p} for k, p in sent], write_batch_size(adapter, FEATURE)):
+    for batch in chunk([{"key": k, "payload": p} for k, p in sent]):
         _send(adapter, "DELETE", [(str(row["key"]), row["payload"]) for row in batch], result)
     if result["skipped_keys"]:
         _info(FEATURE, "remove_kept_foreign_copies", count=len(result["skipped_keys"]))

@@ -249,7 +249,7 @@ def test_mdblist_rewatch_add_uses_report_added_and_confirms_new_play(monkeypatch
         )
 
     monkeypatch.setattr(mdblist_history, "mdblist_request", fake_request)
-    monkeypatch.setattr(mdblist_history, "_cfg", lambda adapter: {"api_key": "k", "history_write_delay_ms": 0})
+    monkeypatch.setattr(mdblist_history, "_cfg", lambda adapter: {"api_key": "k"})
 
     item = {
         "type": "movie",
@@ -284,7 +284,7 @@ def test_mdblist_rewatch_add_marks_acknowledged_play_skipped(monkeypatch: pytest
         )
 
     monkeypatch.setattr(mdblist_history, "mdblist_request", fake_request)
-    monkeypatch.setattr(mdblist_history, "_cfg", lambda adapter: {"api_key": "k", "history_write_delay_ms": 0})
+    monkeypatch.setattr(mdblist_history, "_cfg", lambda adapter: {"api_key": "k"})
 
     result = mdblist_history.add(
         _mdblist_adapter(),
@@ -313,7 +313,7 @@ def test_mdblist_rewatch_remove_uses_play_id(monkeypatch: pytest.MonkeyPatch) ->
         return _MDBListResponse(payload={"removed": [777], "not_found": []})
 
     monkeypatch.setattr(mdblist_history, "mdblist_request", fake_request)
-    monkeypatch.setattr(mdblist_history, "_cfg", lambda adapter: {"api_key": "k", "history_chunk_size": 10})
+    monkeypatch.setattr(mdblist_history, "_cfg", lambda adapter: {"api_key": "k"})
 
     result = mdblist_history.remove(
         _mdblist_adapter(),
@@ -402,7 +402,7 @@ def test_mdblist_rewatch_remove_show_falls_back_to_item_remove(monkeypatch: pyte
     monkeypatch.setattr(
         mdblist_history,
         "_cfg",
-        lambda adapter: {"api_key": "k", "history_write_delay_ms": 0},
+        lambda adapter: {"api_key": "k"},
     )
 
     result = mdblist_history.remove(
@@ -431,7 +431,7 @@ def test_mdblist_rewatch_add_without_play_report_stays_unresolved(monkeypatch: p
     monkeypatch.setattr(
         mdblist_history,
         "_cfg",
-        lambda adapter: {"api_key": "k", "history_write_delay_ms": 0},
+        lambda adapter: {"api_key": "k"},
     )
 
     result = mdblist_history.add(
@@ -465,7 +465,7 @@ def test_mdblist_rewatch_add_empty_play_report_stays_unresolved(monkeypatch: pyt
     monkeypatch.setattr(
         mdblist_history,
         "_cfg",
-        lambda adapter: {"api_key": "k", "history_write_delay_ms": 0},
+        lambda adapter: {"api_key": "k"},
     )
 
     result = mdblist_history.add(
@@ -506,7 +506,7 @@ def test_mdblist_rewatch_add_matches_millisecond_watched_at(monkeypatch: pytest.
     monkeypatch.setattr(
         mdblist_history,
         "_cfg",
-        lambda adapter: {"api_key": "k", "history_write_delay_ms": 0},
+        lambda adapter: {"api_key": "k"},
     )
 
     result = mdblist_history.add(
@@ -552,7 +552,7 @@ def test_mdblist_rewatch_add_chunks_stay_under_play_report_cap(monkeypatch: pyte
     monkeypatch.setattr(
         mdblist_history,
         "_cfg",
-        lambda adapter: {"api_key": "k", "history_chunk_size": 500, "history_write_delay_ms": 0},
+        lambda adapter: {"api_key": "k"},
     )
 
     items = [
@@ -581,7 +581,7 @@ def test_mdblist_rewatch_add_http_failure_is_not_confirmed(monkeypatch: pytest.M
     monkeypatch.setattr(
         mdblist_history,
         "_cfg",
-        lambda adapter: {"api_key": "k", "history_write_delay_ms": 0},
+        lambda adapter: {"api_key": "k"},
     )
 
     result = mdblist_history.add(
@@ -637,7 +637,7 @@ def test_mdblist_episode_tmdb_bucket_is_posted(monkeypatch) -> None:
     adapter = SimpleNamespace(
         client=Client(),
         cfg=SimpleNamespace(timeout=1.0, max_retries=0),
-        config={"mdblist": {"auth_method": "api_key", "api_key": "k", "history_write_delay_ms": 0}},
+        config={"mdblist": {"auth_method": "api_key", "api_key": "k"}},
     )
     calls: list[dict[str, object]] = []
 
@@ -693,7 +693,7 @@ def test_mdblist_episode_tmdb_not_found_uses_attempted_episode_key(monkeypatch) 
     adapter = SimpleNamespace(
         client=Client(),
         cfg=SimpleNamespace(timeout=1.0, max_retries=0),
-        config={"mdblist": {"auth_method": "api_key", "api_key": "k", "history_write_delay_ms": 0}},
+        config={"mdblist": {"auth_method": "api_key", "api_key": "k"}},
     )
 
     monkeypatch.setattr(mdblist_history, "mdblist_request", lambda *_a, **_k: Resp())
@@ -1123,7 +1123,7 @@ def test_simkl_special_episode_remove_uses_episode_lookup_ids(monkeypatch) -> No
     monkeypatch.setattr(simkl_history, "_unfreeze", lambda _keys: None)
     adapter = SimpleNamespace(
         client=SimpleNamespace(session=Session()),
-        cfg=SimpleNamespace(timeout=5, history_chunk_size=100, api_key="key", access_token="token"),
+        cfg=SimpleNamespace(timeout=5, api_key="key", access_token="token"),
     )
     item = _special(1)
     item["ids"] = {"tvdb": "900001"}

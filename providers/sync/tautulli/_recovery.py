@@ -11,6 +11,7 @@ from .._pagination import PageGuard
 
 from . import _history as history
 
+PAGE_SIZE = 100
 _EXTERNAL = ("tmdb", "imdb", "tvdb")
 _KNOWN = "Known identity"
 _GUID = "Matched by Plex GUID"
@@ -44,7 +45,7 @@ def _read(adapter: Any, progress: Callable[..., None], check_cancel: Callable[[]
     user_id = str(history._cfg_get(adapter, "tautulli.history.user_id", "") or "").strip()
     if not user_id:
         raise ValueError("tautulli_user_unknown")
-    per_page = max(1, min(500, int(history._cfg_get(adapter, "tautulli.history.per_page", 100) or 100)))
+    per_page = PAGE_SIZE
     rows: list[Mapping[str, Any]] = []
     guard = PageGuard(RuntimeError, "tautulli_history_repeated_page", check_cancel=False)
     expected: int | None = None

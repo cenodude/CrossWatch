@@ -24,7 +24,7 @@ def copy(**fields):
 
 
 def adapter():
-    return SimpleNamespace(config={"mdblist": {"api_key": "k", "collection_verify_after_write": False, "collection_write_delay_ms": 0}},
+    return SimpleNamespace(config={"mdblist": {"api_key": "k", "collection_verify_after_write": False}},
                            cfg=SimpleNamespace(timeout=1, max_retries=0), client=SimpleNamespace(session=None))
 
 

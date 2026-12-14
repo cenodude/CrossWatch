@@ -135,8 +135,7 @@ def _ensure_watchlist(adapter: Any) -> str | None:
 def _fetch_all_items(adapter: Any, list_id: str) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
     out: dict[str, dict[str, Any]] = {}
     remote_ids: dict[str, str] = {}
-    per_page = int(getattr(adapter.cfg, "watchlist_page_size", 500) or 500)
-    per_page = max(1, min(per_page, 500))
+    per_page = 500
     for row in paged_items(adapter, f"/api/external/lists/{list_id}/items", per_page=per_page, what="watchlist"):
         mini = _to_minimal(row)
         if not mini:

@@ -15,7 +15,7 @@ from typing import Any
 from cw_platform.status_mapping import Capabilities, Observation, ReadState, Status
 from providers.sync._pagination import page_numbers
 from providers.sync._status_mapping import NativeStatusAdapter, Record, digest, echo_failures, observation, skipped, write_batches
-from ._common import TraktPager, _read_json, _write_json, history_removed_at, state_file
+from ._common import TraktPager, _read_json, _write_json, history_removed_at, real_total, state_file
 
 
 BASE = "https://api.trakt.tv"
@@ -136,12 +136,12 @@ def epoch(value):
 
 
 def history_total(adapter):
-    response = adapter.client.get(BASE + "/sync/history", params={"page": 1, "limit": 1})
-    response.raise_for_status()
-    try:
-        return int({str(k).lower(): v for k, v in response.headers.items()}["x-pagination-item-count"])
-    except (KeyError, TypeError, ValueError):
-        return None
+    def get(page, limit):
+        response = adapter.client.get(BASE + "/sync/history", params={"page": page, "limit": limit})
+        response.raise_for_status()
+        return response
+
+    return real_total(get)
 
 
 def history_delta(adapter, rows):
@@ -209,7 +209,7 @@ class StatusAdapter(NativeStatusAdapter):
         for name, (path, params, fields) in LISTS.items():
             marker = stamps(before, fields)
             entry = cache["lists"].get(name) or [None, 0.0, []]
-            fresh = 0 <= now - entry[1] < MAX_AGE
+            fresh = 0 < entry[1] <= now
             if fresh and entry[0] == marker:
                 lists[name] = entry[2]
                 continue

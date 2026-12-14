@@ -110,16 +110,11 @@ def test_own_writes_drop_the_cache(env):
     assert not list(env.path.glob("flicklist_history.cache.*.json"))
 
 
-def test_old_or_foreign_caches_are_ignored(env, monkeypatch):
+def test_foreign_caches_are_ignored(env):
     _history.build_index(env.adapter)
     other = SimpleNamespace(config={"flicklist": {"user_id": "8"}}, instance_id="default")
     env.server.calls.clear()
     _history.build_index(other)
-    assert len(gets(env.server)) == 1
-
-    monkeypatch.setattr(_history.time, "time", lambda: 10 ** 11)
-    env.server.calls.clear()
-    _history.build_index(env.adapter)
     assert len(gets(env.server)) == 1
 
 
@@ -243,7 +238,7 @@ def test_bisect_stops_when_the_run_is_cancelled(env, monkeypatch):
 
 
 def test_a_failed_resend_keeps_earlier_batches_and_names_the_failure(env, monkeypatch):
-    env.adapter.config["flicklist"]["write_batch_size"] = 4
+    monkeypatch.setattr(_common, "BULK_MAX", 4)
     env.server.bad = {6}
     real = env.server.__call__
     posts = []

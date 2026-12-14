@@ -20,7 +20,6 @@ from ._common import (
     read_minimal,
     safe_json,
     write_ident,
-    write_batch_size,
     _info,
     _warn,
 )
@@ -107,8 +106,7 @@ def _write(adapter: Any, method: str, items: Iterable[Mapping[str, Any]], *, inc
     ok = True
     if dry_run:
         return {"ok": True, "count": len(accepted), "confirmed_keys": [k for k, _ in accepted], "unresolved_keys": unresolved_keys, "unresolved": unresolved}
-    batch_size = write_batch_size(adapter, FEATURE)
-    for batch in chunk([{"key": k, "payload": p} for k, p in accepted], batch_size):
+    for batch in chunk([{"key": k, "payload": p} for k, p in accepted]):
         sent = [(str(row["key"]), row["payload"]) for row in batch]
         resp = flicklist_request(adapter, method, URL_RATINGS, json={"items": [p for _k, p in sent]})
         if ok_status(resp):

@@ -509,12 +509,11 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         emit("debug", msg="history.rewatches.disabled", a=a, b=b, reason="provider_capability")
 
     def _pause_for(pname: str, inst: str) -> int:
-        base = int(getattr(ctx, "apply_chunk_pause_ms", 0) or 0)
         rem = _rate_remaining(health_map.get(f"{pname}#{inst}") or health_map.get(pname))
         if rem is not None and rem < 10:
-            emit("rate:slow", provider=pname, remaining=rem, base_ms=base, extra_ms=1000)
-            return base + 1000
-        return base
+            emit("rate:slow", provider=pname, remaining=rem, extra_ms=1000)
+            return 1000
+        return 0
 
     def _bust_snapshot(pname: str) -> None:
         try:
@@ -2406,7 +2405,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             resA_rem = apply_remove(
                 dst_ops=aops, cfg=a_cfg, dst_name=a, feature=feature, items=rem_from_A,
                 dry_run=dry_run_flag, emit=emit, dbg=dbg,
-                chunk_size=effective_chunk_size(ctx, a), chunk_pause_ms=_pause_for(a, src_inst),
+                chunk_size=effective_chunk_size(a), chunk_pause_ms=_pause_for(a, src_inst),
             )
             decA_rem = compute_effective_remove(
                 attempted_keys=remA_keys,
@@ -2455,7 +2454,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             resB_rem = apply_remove(
                 dst_ops=bops, cfg=b_cfg, dst_name=b, feature=feature, items=rem_from_B,
                 dry_run=dry_run_flag, emit=emit, dbg=dbg,
-                chunk_size=effective_chunk_size(ctx, b), chunk_pause_ms=_pause_for(b, dst_inst),
+                chunk_size=effective_chunk_size(b), chunk_pause_ms=_pause_for(b, dst_inst),
             )
             decB_rem = compute_effective_remove(
                 attempted_keys=remB_keys,
@@ -2518,7 +2517,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             resA_upd = apply_update(
                 dst_ops=aops, cfg=a_cfg, dst_name=a, feature=feature, items=upd_to_A,
                 dry_run=dry_run_flag, emit=emit, dbg=dbg,
-                chunk_size=effective_chunk_size(ctx, a), chunk_pause_ms=_pause_for(a, src_inst),
+                chunk_size=effective_chunk_size(a), chunk_pause_ms=_pause_for(a, src_inst),
             )
             unresolved_after_A = set(load_unresolved_keys(a, feature, cross_features=_cross_feature_unresolved(feature), instance=a_cfg.get("_cw_provider_instance")) or [])
             prov_unresolved_keys_A_raw = (resA_upd or {}).get("unresolved_keys")
@@ -2567,7 +2566,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             resB_upd = apply_update(
                 dst_ops=bops, cfg=b_cfg, dst_name=b, feature=feature, items=upd_to_B,
                 dry_run=dry_run_flag, emit=emit, dbg=dbg,
-                chunk_size=effective_chunk_size(ctx, b), chunk_pause_ms=_pause_for(b, dst_inst),
+                chunk_size=effective_chunk_size(b), chunk_pause_ms=_pause_for(b, dst_inst),
             )
             unresolved_after_B = set(load_unresolved_keys(b, feature, cross_features=_cross_feature_unresolved(feature), instance=b_cfg.get("_cw_provider_instance")) or [])
             prov_unresolved_keys_B_raw = (resB_upd or {}).get("unresolved_keys")
@@ -2630,7 +2629,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             resA_add = apply_add(
                 dst_ops=aops, cfg=a_cfg, dst_name=a, feature=feature, items=add_to_A,
                 dry_run=dry_run_flag, emit=emit, dbg=dbg,
-                chunk_size=effective_chunk_size(ctx, a), chunk_pause_ms=_pause_for(a, src_inst),
+                chunk_size=effective_chunk_size(a), chunk_pause_ms=_pause_for(a, src_inst),
             )
             unresolved_after_A = set(load_unresolved_keys(a, feature, cross_features=_cross_feature_unresolved(feature), instance=a_cfg.get("_cw_provider_instance")) or [])
             prov_unresolved_keys_A_raw = (resA_add or {}).get("unresolved_keys")
@@ -2782,7 +2781,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             resB_add = apply_add(
                 dst_ops=bops, cfg=b_cfg, dst_name=b, feature=feature, items=add_to_B,
                 dry_run=dry_run_flag, emit=emit, dbg=dbg,
-                chunk_size=effective_chunk_size(ctx, b), chunk_pause_ms=_pause_for(b, dst_inst),
+                chunk_size=effective_chunk_size(b), chunk_pause_ms=_pause_for(b, dst_inst),
             )
             unresolved_after_B = set(load_unresolved_keys(b, feature, cross_features=_cross_feature_unresolved(feature), instance=b_cfg.get("_cw_provider_instance")) or [])
             prov_unresolved_keys_B_raw = (resB_add or {}).get("unresolved_keys")

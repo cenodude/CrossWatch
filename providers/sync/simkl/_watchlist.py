@@ -1310,7 +1310,7 @@ def add(
             "skipped_keys": skipped_keys,
             "presence_confirmed_keys": [],
         }
-    batch = max(1, int(getattr(adapter.cfg, "watchlist_batch_size", 100) or 100))
+    batch = 500
     ok = 0
     unresolved: list[dict[str, Any]] = []
     confirmed_keys: list[str] = []
@@ -1456,7 +1456,7 @@ def remove(
         _unfreeze_if_present([simkl_key_of(id_minimal(it)) for it in absent])
         _info("write_skipped", op="remove", reason="not_on_simkl_watchlist", skipped=len(absent))
     items_list = present
-    batch = max(1, int(getattr(adapter.cfg, "watchlist_batch_size", 100) or 100))
+    batch = 500
     for part in _chunk_items(items_list, batch):
         payload, part_unresolved = _split_buckets(part)
         unresolved.extend(part_unresolved)

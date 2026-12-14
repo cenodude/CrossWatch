@@ -60,32 +60,6 @@ def _shadow_path() -> Path:
     return state_file("trakt_collection.shadow.json")
 
 
-def _cfg(adapter: Any) -> Mapping[str, Any]:
-    c = getattr(adapter, "config", {}) or {}
-    if isinstance(c, dict) and isinstance(c.get("trakt"), dict):
-        return c["trakt"]
-    return {}
-
-
-def _cfg_int(d: Mapping[str, Any], key: str, default: int) -> int:
-    try:
-        return int(d.get(key, default))
-    except Exception:
-        return default
-
-
-def _cfg_bool(d: Mapping[str, Any], key: str, default: bool) -> bool:
-    v = d.get(key, default)
-    if isinstance(v, bool):
-        return v
-    s = str(v).strip().lower()
-    if s in ("1", "true", "yes", "on"):
-        return True
-    if s in ("0", "false", "no", "off"):
-        return False
-    return default
-
-
 def _shadow_load() -> dict[str, Any]:
     if _is_capture_mode() or _pair_scope() is None:
         return {"etag": None, "ts": 0, "items": {}}
@@ -270,10 +244,7 @@ def _items_from_collection_row(row: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
-    cfg = _cfg(adapter)
-    use_etag = _cfg_bool(cfg, "collection_use_etag", True)
-    ttl_h = _cfg_int(cfg, "collection_shadow_ttl_hours", 168)
-    per_page = max(1, min(250, _cfg_int(cfg, "collection_per_page", _cfg_int(cfg, "history_per_page", 250))))
+    per_page = 250
     prog_mk = getattr(adapter, "progress_factory", None)
     prog: Any = prog_mk("collection") if callable(prog_mk) else None
 
@@ -290,10 +261,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     shadow = _shadow_load()
     bucket_cache = shadow.get("bucket_items") if isinstance(shadow.get("bucket_items"), Mapping) else {}
     shadow_etags = shadow.get("etags") if isinstance(shadow.get("etags"), Mapping) else {}
-    fresh = True
-    if ttl_h > 0 and shadow.get("ts"):
-        fresh = (int(time.time()) - int(shadow.get("ts") or 0)) <= ttl_h * 3600
-    if use_etag and fresh and stamps and any(stamps) and shadow.get("stamps") == stamps and bucket_cache and isinstance(shadow.get("items"), Mapping):
+    if stamps and any(stamps) and shadow.get("stamps") == stamps and bucket_cache and isinstance(shadow.get("items"), Mapping):
         cached_idx = dict(shadow["items"])
         _dbg("index_cache_hit", reason="activities_unchanged", source="shadow", count=len(cached_idx))
         _info("index_done", count=len(cached_idx), source="shadow", per_page=per_page)
@@ -303,7 +271,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
         req_headers = dict(headers)
         cached = bucket_cache.get(name) if isinstance(bucket_cache, Mapping) else None
         etag = shadow_etags.get(name) if isinstance(shadow_etags, Mapping) else None
-        if use_etag and fresh and etag and isinstance(cached, Mapping):
+        if etag and isinstance(cached, Mapping):
             req_headers["If-None-Match"] = str(etag)
 
         idx: dict[str, dict[str, Any]] = {}
@@ -322,7 +290,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
             timeout=adapter.cfg.timeout,
             max_retries=adapter.cfg.max_retries,
         )
-        if r.status_code == 304 and use_etag and isinstance(cached, Mapping):
+        if r.status_code == 304 and isinstance(cached, Mapping):
             return dict(cached), str(etag), True
         if r.status_code != 200:
             _warn("http_failed", op="index", bucket=name, status=r.status_code)
@@ -366,8 +334,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     media = _fetch_bucket("media", URL_MEDIA)
     media_idx, media_etag, media_cached = media if media is not None else ({}, None, True)
     if media_idx or not media_cached:
-        if use_etag:
-            _shadow_save({"media": media_etag}, media_idx, {"media": media_idx}, stamps)
+        _shadow_save({"media": media_etag}, media_idx, {"media": media_idx}, stamps)
         source = "shadow" if media_cached else "live"
         _info("index_done", count=len(media_idx), source=source, endpoint="media", per_page=per_page)
         return media_idx
@@ -383,8 +350,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     idx.update(movie_idx)
     idx.update(show_idx)
 
-    if use_etag:
-        _shadow_save({"movies": movie_etag, "shows": show_etag}, idx, {"movies": movie_idx, "shows": show_idx}, stamps)
+    _shadow_save({"movies": movie_etag, "shows": show_etag}, idx, {"movies": movie_idx, "shows": show_idx}, stamps)
     source = "shadow" if movie_cached and show_cached else ("mixed" if movie_cached or show_cached else "live")
     _info("index_done", count=len(idx), source=source, per_page=per_page)
     return idx
@@ -434,8 +400,7 @@ def _record_not_found(not_found: Mapping[str, Any], unresolved: list[dict[str, A
 
 
 def _write(adapter: Any, op: str, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    cfg = _cfg(adapter)
-    batch = _cfg_int(cfg, "collection_batch_size", _cfg_int(cfg, "watchlist_batch_size", 500))
+    batch = 500
     accepted, unresolved = _batch_payload(items)
     if not accepted:
         _info("write_skipped", op=op, reason="empty_payload", unresolved=len(unresolved))

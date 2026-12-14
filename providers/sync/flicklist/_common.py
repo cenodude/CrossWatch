@@ -478,26 +478,10 @@ def read_shape(resp: Any, data: Any) -> dict[str, Any]:
     return out
 
 
-def chunk(items: Sequence[Mapping[str, Any]], size: int = BULK_MAX) -> Iterator[list[Mapping[str, Any]]]:
+def chunk(items: Sequence[Mapping[str, Any]], size: int | None = None) -> Iterator[list[Mapping[str, Any]]]:
     n = max(1, min(int(size or BULK_MAX), BULK_MAX))
     for idx in range(0, len(items), n):
         yield [dict(x) for x in items[idx : idx + n]]
-
-
-def write_batch_size(adapter: Any, feature: str | None = None) -> int:
-    section = cfg_section(adapter) or {}
-    keys = []
-    feat = str(feature or "").strip().lower()
-    if feat:
-        keys.append(f"{feat}_write_batch_size")
-    keys.append("write_batch_size")
-    for key in keys:
-        raw = section.get(key)
-        if raw is None:
-            continue
-        n = cfg_int(section, key, BULK_MAX)
-        return max(1, min(n, BULK_MAX))
-    return BULK_MAX
 
 
 def half_point(value: Any) -> float | None:
@@ -798,7 +782,6 @@ __all__ = [
     "read_shape",
     "safe_json",
     "write_ident",
-    "write_batch_size",
     "_dbg",
     "_info",
     "_warn",

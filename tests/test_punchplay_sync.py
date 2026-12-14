@@ -867,7 +867,6 @@ def test_history_snapshot_pages_independently_of_legacy_history_limit(monkeypatc
     ])
     _patch(monkeypatch, hi, http)
     adapter = Adapter()
-    adapter.config["punchplay"]["history_per_page"] = 100
 
     idx = hi.build_index(adapter)
 
@@ -880,8 +879,7 @@ def test_history_snapshot_pages_independently_of_legacy_history_limit(monkeypatc
     assert all(call["url"].endswith("/me/sync/snapshot") for call in http.calls)
 
 
-@pytest.mark.parametrize("configured,expected", [(None, 100), (500, 100), (50, 50)])
-def test_history_fallback_keeps_its_own_page_limit(monkeypatch: pytest.MonkeyPatch, configured, expected) -> None:
+def test_history_fallback_keeps_its_own_page_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     from providers.sync.punchplay import _history as hi
 
     http = FakeHTTP([
@@ -895,15 +893,14 @@ def test_history_fallback_keeps_its_own_page_limit(monkeypatch: pytest.MonkeyPat
     ])
     _patch(monkeypatch, hi, http)
     adapter = Adapter()
-    if configured is not None:
-        adapter.config["punchplay"]["history_per_page"] = configured
+    adapter.config["punchplay"]["history_per_page"] = 50
 
     idx = hi.build_index(adapter)
 
     assert set(idx) == {"tmdb:550", "tmdb:551"}
     assert http.calls[0]["params"]["limit"] == 500
     assert [call["params"] for call in http.calls[1:]] == [
-        {"limit": expected}, {"limit": expected, "cursor": "next"},
+        {"limit": 100}, {"limit": 100, "cursor": "next"},
     ]
     assert all(call["url"].endswith("/me/history") for call in http.calls[1:])
 

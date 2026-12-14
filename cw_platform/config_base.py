@@ -351,9 +351,6 @@ DEFAULT_CFG: dict[str, Any] = {
         "client_id": "",                                # From your Simkl app (OAuth); baked app id when connected via PIN
         "client_secret": "",                            # From your Simkl app
         "date_from": "",                                # YYYY-MM-DD (optional start date for full sync)
-        "watchlist_batch_size": 500,                    # Batch size for watchlist add/remove writes
-        "ratings_chunk_size": 500,                      # Batch size for ratings add/remove writes
-        "history_chunk_size": 500,                      # Batch size for history add/remove writes
 
         # Rate limits
         "rate_limit": {
@@ -398,28 +395,11 @@ DEFAULT_CFG: dict[str, Any] = {
             "get_per_sec": 10,                          # Max reads per second
         },
 
-        # Watchlist
-        "watchlist_shadow_ttl_hours": 0,                # Shadow TTL (hours); 0 = disabled
-        "watchlist_shadow_validate": True,              # Validate shadow on every run
-        "watchlist_page_size": 1000,                    # GET page size for /watchlist/items
-        "watchlist_batch_size": 500,                    # Batch size for add/remove writes
-        "watchlist_freeze_details": True,               # Store extra details for "not_found" freezes
-
         # Ratings
-        "ratings_per_page": 1000,                       # Items per page when indexing
-        "ratings_chunk_size": 500,                      # Batch size for POST/REMOVE
-        "ratings_write_delay_ms": 600,                  # Optional pacing between writes
-        "ratings_max_backoff_ms": 8000,                 # Max backoff time for retries
         "ratings_since": "1900-01-01T00:00:02Z",        # First-run baseline; watermark overrides after
 
         # History
-        "history_per_page": 1000,                       # Items per page for /sync/watched delta
-        "history_chunk_size": 500,                      # Batch size for watched/unwatched writes
-        "history_write_delay_ms": 600,                  # Optional pacing between writes
-        "history_max_backoff_ms": 8000,                 # Max backoff time for retries
         "history_since": "1900-01-01T00:00:02Z",        # First-run baseline; watermark overrides after
-
-        "collection_batch_size": 500
     },
 
         "publicmetadb": {
@@ -430,14 +410,11 @@ DEFAULT_CFG: dict[str, Any] = {
         "watchlist_list_id": "",                        # Optional list id; empty = discover/create
         "watchlist_name": "Watchlist",                  # Default PublicMetaDB list name; pair config can override
         "watchlist_auto_create": True,                  # Create a private CrossWatch watchlist if missing
-        "watchlist_page_size": 500,                     # GET page size for list items
-        "history_per_page": 500,                        # GET page size for watched history
-        "progress_per_page": 500,                       # GET page size for resume/progress
         "ratings_label": "Overall",                     # PublicMetaDB rating label used by CrossWatch
         "ratings_submit_per_hour": 200,                 # PublicMetaDB contribution limit for rating creates
         "ratings_update_per_hour": 100,                 # PublicMetaDB contribution limit for rating updates
         "rate_limit": {
-            "post_per_sec": 3,                          # Max writes per second
+            "post_per_sec": 20,                         # Max writes per second
             "get_per_sec": 20,                          # Max reads per second
         },
     },
@@ -479,7 +456,6 @@ DEFAULT_CFG: dict[str, Any] = {
         "device_id": "",                                # Device id of this installation (generated)
         "timeout": 20.0,                                # HTTP timeout (seconds)
         "max_retries": 3,                               # Retry budget
-        "history_per_page": 100,                        # GET page size for watch history
         "rate_limit": {
             "get_per_sec": 2.0,                         # Max reads per second
             "post_per_sec": 0.5,                        # Max writes per second
@@ -525,8 +501,6 @@ DEFAULT_CFG: dict[str, Any] = {
         "avatar_url": "",                               # Avatar (saved after auth)
         "timeout": 20.0,                                # HTTP timeout (seconds)
         "max_retries": 3,                               # Retry budget
-        "write_batch_size": 1000,                       # Batch size for writes
-        "history_per_page": 500,                        # GET page size for watch history
         "rate_limit": {
             "get_per_sec": 0.2,                         # Max reads per second
             "post_per_sec": 0.2,                        # Max writes per second
@@ -595,7 +569,6 @@ DEFAULT_CFG: dict[str, Any] = {
          "max_retries": 3,                              # Retry budget
          "history": {
              "user_id": "",                             # Optional user filter
-             "per_page": 100,                           # Tautulli history page size
              "watched_only": True,                      # Skip partial playback sessions (Tautulli logs every play)
              "min_percent": 90                          # Completion fallback when watched_status is absent
          },
@@ -610,7 +583,6 @@ DEFAULT_CFG: dict[str, Any] = {
         "history": {
             "user_id": "",                              # Optional Tracearr user id filter
             "server_id": "",                            # Optional Tracearr server id filter
-            "per_page": 100,                            # Tracearr history page size (max 100)
             "watched_only": True,                       # Skip partial plays (uses the Tracearr watched flag)
             "min_percent_movie": 85,                    # Completion fallback when the watched flag is absent
             "min_percent_episode": 85                   # Completion fallback when the watched flag is absent
@@ -635,21 +607,6 @@ DEFAULT_CFG: dict[str, Any] = {
             "get_per_sec": 1.66,                        # Max reads per second
             "post_per_sec": 1,                          # Max writes per second
         },
-
-        # Watchlist
-        "watchlist_use_etag": True,                     # Use ETag + local shadow to skip unchanged lists
-        "watchlist_shadow_ttl_hours": 168,              # Refresh ETag baseline weekly even if 304s keep coming
-        "watchlist_batch_size": 500,                    # Chunk size for add/remove to avoid 429/rate spikes
-        "watchlist_log_rate_limits": True,              # Log X-RateLimit-* and Retry-After when present
-
-        # Ratings
-        "ratings_per_page": 250,                        # Items per page when indexing (10–250; clamped to 250)
-        "ratings_chunk_size": 500,                      # Batch size for POST/REMOVE
-
-        # History
-        "history_per_page": 250,                        # Items per page when indexing
-        "history_chunk_size": 500,                      # Batch size for history add/remove writes
-        "collection_batch_size": 500,
 
         "_pending_device": {
             "user_code": "",                            # Temporary device code state for PIN login
@@ -871,24 +828,6 @@ DEFAULT_CFG: dict[str, Any] = {
 
         # progress
         "snapshot_ttl_sec": 300,                        # Reuse snapshots within 5 min
-        "apply_chunk_size": 100,                        # Sweet spot for apply chunking
-        "apply_chunk_pause_ms": 50,                     # Small pause between chunks
-        "apply_chunk_size_by_provider": {               # Provider-specific apply chunk overrides
-            "SIMKL": 500,
-            "TRAKT": 500,
-            "WETRAKR": 500,
-            "MDBLIST": 500,
-            "PUBLICMETADB": 500,
-            "FLICKLIST": 1000,
-            "PLEX": 500,
-            "JELLYFIN": 500,
-            "EMBY": 500,
-            "FLOPPY": 500,
-            "SCROB": 500,
-            "STREMIO": 500,
-            "NUVIO": 500,
-            "KODI": 500
-        },
         
         # suspect guard (shrinking inventories protection)
         "suspect_min_prev": 20,                         # Minimum previous size to enable suspect guard
@@ -1615,7 +1554,16 @@ def apply_migration_overrides(cfg: dict[str, Any]) -> tuple[dict[str, Any], list
 
     data, applied = apply_default_overrides(cfg, MIGRATION_OVERRIDE_KEYS)
     _normalize_tracker_snapshot_defaults(data)
+    _raise_publicmetadb_write_rate(data, applied)
     return data, applied
+
+
+def _raise_publicmetadb_write_rate(cfg: dict[str, Any], applied: list[str]) -> None:
+    block = cfg.get("publicmetadb")
+    limits = block.get("rate_limit") if isinstance(block, dict) else None
+    if isinstance(limits, dict) and str(limits.get("post_per_sec")) in {"3", "3.0"}:
+        limits["post_per_sec"] = DEFAULT_CFG["publicmetadb"]["rate_limit"]["post_per_sec"]
+        applied.append("publicmetadb.rate_limit.post_per_sec")
 
 
 # Feature normalization
@@ -1968,9 +1916,6 @@ def _normalize_publicmetadb(cfg: dict[str, Any]) -> None:
             n = default
         p[name] = max(lo, min(n, hi))
 
-    _int_range("watchlist_page_size", 500, 1, 500)
-    _int_range("history_per_page", 500, 1, 500)
-    _int_range("progress_per_page", 500, 1, 500)
     _int_range("ratings_submit_per_hour", 200, 1, 200)
     _int_range("ratings_update_per_hour", 100, 1, 100)
     p["ratings_label"] = str(p.get("ratings_label") or "Overall").strip() or "Overall"
@@ -1994,7 +1939,7 @@ def _normalize_publicmetadb(cfg: dict[str, Any]) -> None:
             f = max_v
         return f
 
-    post_rps = _rate("post_per_sec", 3.0, max_v=3.0)
+    post_rps = _rate("post_per_sec", 20.0, max_v=20.0)
     get_rps = _rate("get_per_sec", 20.0, max_v=20.0)
     rl["post_per_sec"] = int(post_rps) if float(post_rps).is_integer() else float(post_rps)
     rl["get_per_sec"] = int(get_rps) if float(get_rps).is_integer() else float(get_rps)

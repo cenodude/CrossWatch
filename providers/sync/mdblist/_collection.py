@@ -38,6 +38,9 @@ from ._common import (
 )
 
 BASE = "https://api.mdblist.com"
+WRITE_BATCH = 500
+WRITE_DELAY_MS = 600
+MAX_BACKOFF_MS = 8000
 URL_LIST = f"{BASE}/sync/collection"
 URL_REMOVE = f"{BASE}/sync/collection/remove"
 SHADOW_VERSION = 2
@@ -742,9 +745,9 @@ def _write(adapter: Any, op: str, items: Iterable[Mapping[str, Any]]) -> dict[st
         _info("write_skipped", op=op, reason="empty_payload", unresolved=len(unresolved))
         return 0, unresolved
 
-    chunk_size = _cfg_int(cfg, "collection_batch_size", 25)
-    delay_ms = _cfg_int(cfg, "collection_write_delay_ms", 600)
-    max_backoff_ms = _cfg_int(cfg, "collection_max_backoff_ms", 8000)
+    chunk_size = WRITE_BATCH
+    delay_ms = WRITE_DELAY_MS
+    max_backoff_ms = MAX_BACKOFF_MS
     url = URL_LIST if op == "add" else URL_REMOVE
     ok = 0
     body = _payload_from_accepted(accepted, include_dates=(op == "add"), include_media=(op == "add"))

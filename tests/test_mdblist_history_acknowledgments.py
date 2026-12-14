@@ -24,7 +24,7 @@ LATER = "2026-11-09T00:10:32Z"
 
 def adapter(instance="default", account="test-account"):
     return SimpleNamespace(
-        config={"_cw_history_rewatches": True, "mdblist": {"api_key": account, "history_write_delay_ms": 0}},
+        config={"_cw_history_rewatches": True, "mdblist": {"api_key": account}},
         instance_id=instance,
         cfg=SimpleNamespace(timeout=1, max_retries=0),
         client=SimpleNamespace(session=object(), last_activities=lambda: {}),
@@ -186,12 +186,12 @@ def test_unacknowledged_watches_remain_retryable(remote, payload):
     assert len(calls) == 2
 
 
-def test_mixed_results_keep_missing_and_http_failures_unresolved(remote):
+def test_mixed_results_keep_missing_and_http_failures_unresolved(remote, monkeypatch):
     calls, responses = remote
     duplicate, added, missing, failed = (item(watched_at=when) for when in (FIRST, MERGED, LATER, "2026-11-10T00:00:00Z"))
     responses.extend([(200, {"plays": [play(duplicate), play(added, True)]}), (400, {})])
     target = adapter()
-    target.config["mdblist"]["history_chunk_size"] = 3
+    monkeypatch.setattr(history, "WRITE_BATCH", 3)
     result = history.add(target, [duplicate, added, missing, failed])
     assert result["confirmed_keys"] == [added["_cw_event_key"]]
     assert result["skipped_keys"] == [duplicate["_cw_event_key"]]

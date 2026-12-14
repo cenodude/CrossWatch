@@ -262,7 +262,7 @@ def build_index(adapter: Any, *, per_page: int = 100) -> dict[str, dict[str, Any
         return {}
 
     user_id = str(_cfg_get(adapter, "tautulli.history.user_id", "") or "").strip()
-    cfg_per_page = max(1, min(500, int(_cfg_get(adapter, "tautulli.history.per_page", per_page) or per_page)))
+    cfg_per_page = max(1, min(500, int(per_page)))
     watched_only = bool(_cfg_get(adapter, "tautulli.history.watched_only", True))
     min_percent = _to_float(_cfg_get(adapter, "tautulli.history.min_percent", 90))
     if min_percent is None:

@@ -4361,7 +4361,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
     if not items_list:
         _info("write_skipped", op="remove", reason="empty_payload", unresolved=len(unresolved))
         return 0, unresolved
-    chunk_size = max(1, int(getattr(adapter.cfg, "history_chunk_size", 100) or 100))
+    chunk_size = 500
     native_resolve_state = _load_anime_resolve_cache()
     accepted: list[Mapping[str, Any]] = []
     for part in _chunk_items(items_list, chunk_size):
