@@ -1196,6 +1196,11 @@
       "removeInstancesFirst": "Entferne die zusätzlichen Instanzen, bevor du die Hauptverbindung löschst.",
       "adminOnly": "Nur der Administrator kann diese Verbindung ändern."
     },
+    "scopeEmpty": {
+      "title": "Keine Konten zugewiesen",
+      "managed": "Deinem Profil sind noch keine Anbieterkonten zugewiesen. Bitte deinen Administrator, sie zuzuweisen.",
+      "viewAs": "{{name}} sind noch keine Anbieterkonten zugewiesen. Beende die Ansicht als, füge eine weitere Instanz des Anbieters hinzu und weise sie unter Profile {{name}} zu. Standardinstanzen lassen sich nicht zuweisen."
+    },
     "discover": {
       "none": "Keine Anbieter gefunden.",
       "failed": "Anbieter konnten nicht geladen werden."
@@ -5538,16 +5543,16 @@
         "conflict": "Aktualisierungen von mehreren Anbietern",
         "loop": "Rückweg über weitere Paare",
         "redundancy": "Möglicherweise überflüssige Route",
-        "observation": "Erwäge, deine Routen zu vereinfachen"
+        "observation": "Nutze eine einzige zentrale Quelle"
       },
       "sharedTwoWay": "Gemeinsame beidseitige Aktualisierungen",
       "copy": {
         "twoWay": "{{node}} teilt {{feature}} mit {{count}} Anbietern über beidseitige Paare. Änderungen können in beide Richtungen fließen. Das ist bei diesen Paaren so vorgesehen.",
         "conflict": "{{node}} erhält {{feature}}-Aktualisierungen von mehreren Anbietern. Wenn sie sich beim selben Element widersprechen, können sich ihre Aktualisierungen überschneiden. Die unten gezeigten beidseitigen Paare senden Änderungen auch zurück.",
-        "loop": "{{feature}} kann über separat eingerichtete Paare zu seinem Ausgangs-Anbieter zurückkehren, zusätzlich zum normalen Rückweg eines beidseitigen Paars.",
-        "redundancyPaths": "{{feature}} von {{from}} kann {{to}} über mehrere Wege erreichen.",
+        "loop": "Änderungen an {{feature}} können über separat eingerichtete Paare zu ihrem Ausgangs-Anbieter zurückkehren, zusätzlich zum normalen Rückweg eines beidseitigen Paars.",
+        "redundancyPaths": "Änderungen an {{feature}} von {{from}} können {{to}} über mehrere Wege erreichen.",
         "redundancy": "Mehrere Paare führen {{feature}} auf derselben Route.",
-        "observation": "{{feature}} erstreckt sich über {{count}} Anbieter-Instanzen. Eine zentrale Quelle kann diese Routen leichter wartbar machen."
+        "observation": "Wähle einen Anbieter als Zentrum, etwa CrossWatch oder deinen Haupt-Tracker. Lass Medienserver und Medien-Agents ihn speisen und ihn die Daten an deine anderen Tracker weitergeben. Die Paare unten umgehen den Anbieter, über den die meisten deiner Routen bereits laufen."
       },
       "instances_one": "{{count}} Anbieter-Instanz",
       "instances_other": "{{count}} Anbieter-Instanzen",
@@ -5564,7 +5569,7 @@
       "adviceConflict": "Prüfe, welcher Anbieter diese Funktion liefern soll. Dies ist ein möglicher Konflikt, kein Beweis, dass Werte überschrieben wurden.",
       "adviceLoop": "Das Beispiel folgt mehreren Paaren zurück zum Ausgangs-Anbieter. CrossWatch hat Schutzmechanismen, das bedeutet also keine Endlosschleife, die zusätzliche Route kann aber zusätzliche Anbieter-Aktivität verursachen.",
       "adviceRedundancy": "CrossWatch kann diese Konfiguration verarbeiten, die zusätzliche Route kann aber unnötige Anbieter-Aktivität verursachen.",
-      "adviceValid": "Diese Topologie ist gültig. Behalte die Routen, die du brauchst, und erwäge, Paare mit demselben Zweck zusammenzulegen.",
+      "adviceValid": "Jeder Tracker erhält seine Updates dann aus einer Quelle. So konkurrieren Werte nicht und laufen nicht zurück, und ein neuer Tracker braucht nur ein Paar vom Zentrum.",
       "title": "Abgleich-Topologie",
       "description": "Zeige, wie der Medienzustand zwischen deinen verbundenen Anbietern fließt.",
       "close": "Topologie schließen",

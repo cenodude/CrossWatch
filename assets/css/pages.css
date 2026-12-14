@@ -1111,7 +1111,7 @@ html[data-cw-role=user][data-cw-perm-write=off] #cw-editor-quick-add{display:non
 #page-playlists .cw-editor-refresh.is-refreshing .material-symbols-rounded{animation:cwEditorRefreshSpin 0.8s linear infinite}
 #page-playlists .pl-header-actions{align-self:end;justify-self:end}
 #page-playlists .cw-hub-summary-tools>.cw-btn .material-symbols-rounded{font-size:18px}
-#page-playlists .cw-page-empty-text{display:grid;gap:2px}
+#page-playlists .cw-page-empty-text,#page-settings #auth-providers .cw-auth-scope-empty .cw-page-empty-text{display:grid;gap:2px}
 @media(max-width:760px){
   #page-playlists .pl-header.cw-page-hero{grid-template-columns:minmax(0,1fr)!important;padding:18px 16px!important;gap:16px!important}
   #page-playlists .pl-header .cw-page-hero-title{font-size:26px!important;line-height:1.2}

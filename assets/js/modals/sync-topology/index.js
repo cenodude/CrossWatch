@@ -2,7 +2,7 @@
 /* CrossWatch - Sync topology modal and findings */
 /* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
-import { connectionLabel, esc, featureName, findingConnections, mergeGraphs, nodeName, pairBadge, renderGraph, topologySummary } from "../../topology/graph.js";
+import { connectionLabel, esc, featureName, findingConnections, findingFeatureNames, findingFeatures, mergeGraphs, nodeName, pairBadge, renderGraph, topologySummary } from "../../topology/graph.js";
 import { bindGraphViewport } from "../../topology/viewport.js";
 import { baselineCopy, saveBaseline } from "../../topology/baseline.js";
 
@@ -14,21 +14,21 @@ const T = (key, vars) => I18N()?.t?.(key, vars) ?? key;
 const TH = (key, vars) => I18N()?.html?.(key, vars) ?? key;
 const TITLE_TYPES = new Set(["conflict", "loop", "redundancy", "observation"]);
 const titleOf = (type) => TITLE_TYPES.has(type) ? T(`modals.topology.titles.${type}`) : undefined;
-const icons = { conflict: "call_merge", loop: "sync", redundancy: "alt_route", observation: "lightbulb" };
+const icons = { conflict: "call_merge", loop: "sync", redundancy: "alt_route", observation: "hub" };
 
 function findingCopy(finding, nodes) {
   const paths = finding.paths;
-  const feature = featureName(finding.feature);
+  const feature = findingFeatureNames(finding);
   const lower = feature.toLowerCase();
   if (finding.reason === "two-way-sharing") return T("modals.topology.copy.twoWay", {node: nodeName(nodes.get(finding.destination)), feature: lower, count: paths.length});
   if (finding.type === "conflict") return T("modals.topology.copy.conflict", {node: nodeName(nodes.get(finding.destination)), feature: lower});
   if (finding.type === "loop") return T("modals.topology.copy.loop", {feature});
   if (finding.type === "redundancy" && paths.length > 1) return T("modals.topology.copy.redundancyPaths", {feature, from: nodeName(nodes.get(paths[0][0])), to: nodeName(nodes.get(paths[0].at(-1)))});
   if (finding.type === "redundancy") return T("modals.topology.copy.redundancy", {feature: lower});
-  return T("modals.topology.copy.observation", {feature, count: finding.nodes.length});
+  return T("modals.topology.copy.observation");
 }
 function findingAdvice(finding) {
-  if (finding.reason === "two-way-sharing") return ["ratings", "progress"].includes(finding.feature)
+  if (finding.reason === "two-way-sharing") return findingFeatures(finding).some(feature => ["ratings", "progress"].includes(feature))
     ? T("modals.topology.adviceTwoWayValues")
     : T("modals.topology.adviceTwoWay");
   if (finding.type === "conflict") return T("modals.topology.adviceConflict");
@@ -49,7 +49,7 @@ export default {
     let result = currentTopology(), selectedFeature = "all", selectedId = "", analyzedAt = new Date();
     if (props.review && result.findings.length) {
       selectedId = result.findings[0].id;
-      selectedFeature = result.findings[0].feature;
+      selectedFeature = findingFeatures(result.findings[0]).length > 1 ? "all" : findingFeatures(result.findings[0])[0];
     }
     host.innerHTML = `<div class="topology-modal">
       <header class="topology-modal-head"><span class="topology-heading-icon material-symbol" aria-hidden="true">share</span><div><h2 id="topology-modal-title">${TH("modals.topology.title")}</h2>
@@ -116,7 +116,7 @@ export default {
       if (!finding) selectedId = "";
       const graph = mergeGraphs(result.graphs.filter(item => selectedFeature === "all" || item.feature === selectedFeature));
       const nodes = new Map(graph.nodes.map(node => [node.id, node]));
-      const findings = result.findings.filter(item => selectedFeature === "all" || item.feature === selectedFeature);
+      const findings = result.findings.filter(item => selectedFeature === "all" || findingFeatures(item).includes(selectedFeature));
       $(".topology-features").innerHTML = ["all", ...features].map(feature => `<button type="button" data-feature="${esc(feature)}" aria-pressed="${feature === selectedFeature}">${feature === "all" ? TH("modals.topology.all") : esc(featureName(feature))}</button>`).join("");
       $(".topology-map-context .topology-scope").textContent = result.profileLabel;
       $(".topology-map-context .topology-scope").hidden = !result.profileLabel;
@@ -139,7 +139,7 @@ export default {
       $(".topology-reset").disabled = saving;
       $(".topology-accepted").hidden = !result.baseline;
       $(".topology-accepted ul").innerHTML = (result.baseline?.findings || []).filter(item => !item.informational)
-        .map(item => `<li>${esc(featureName(item.feature))}: ${esc(titleOf(item.type) || item.type)}
+        .map(item => `<li>${esc(findingFeatureNames(item))}: ${esc(titleOf(item.type) || item.type)}
           ${(item.paths || []).map(path => `<div>${esc(path.map(id => JSON.parse(id).join(":")).join(" → "))}</div>`).join("")}</li>`).join("");
       $(".topology-health-stats").innerHTML = `<div><span class="material-symbol" aria-hidden="true">hub</span><strong>${health.providers}</strong><small>${TH("modals.topology.providers")}</small></div>
         <div><span class="material-symbol" aria-hidden="true">link</span><strong>${health.twoWay}</strong><small>${TH("modals.topology.twoWayPairs")}</small></div>
@@ -156,7 +156,7 @@ export default {
           ? connections.map(connection => `<span class="topology-numbered-route">${pairBadge(connection)}<span><small>${connection.twoWay ? T("modals.topology.twoWayPair") : T("modals.topology.oneWayPair")}</small>${esc(connectionLabel(connection, nodes))}</span></span>`).join("")
           : item.paths.map((path, index) => `<span><small>${item.type === "redundancy" && item.paths.length > 1 ? (path.length === 2 ? T("modals.topology.direct") : T("modals.topology.indirect")) : item.type === "loop" ? T("modals.topology.examplePath") : T("modals.topology.route", {n: String(index + 1)})}</small>${esc(path.map(id => nodeName(nodes.get(id))).join(" → "))}</span>`).join("");
         return `<button type="button" class="topology-finding ${active ? "is-selected" : ""}" data-finding="${esc(item.id)}" aria-pressed="${active}">
-          <span class="topology-finding-meta"><span>${esc(featureName(item.feature))}</span><span class="topology-severity is-${item.severity}">${severity}</span></span>
+          <span class="topology-finding-meta"><span>${esc(findingFeatureNames(item))}</span><span class="topology-severity is-${item.severity}">${severity}</span></span>
           <span class="topology-finding-title"><span class="material-symbol" aria-hidden="true">${item.informational ? "sync_alt" : icons[item.type]}</span>${item.informational ? TH("modals.topology.sharedTwoWay") : esc(titleOf(item.type))}</span>
           <span class="topology-finding-copy">${esc(findingCopy(item, nodes))}</span>
           ${!item.destination && connections.length ? `<span class="topology-finding-pairs"><span>${TH("modals.topology.pairs")}</span>${connections.map(pairBadge).join("")}</span>` : ""}
@@ -179,7 +179,8 @@ export default {
       if (!button) return;
       const id = button.dataset.finding;
       selectedId = selectedId === id ? "" : id;
-      if (selectedId) selectedFeature = result.findings.find(item => item.id === selectedId).feature;
+      const picked = selectedId && findingFeatures(result.findings.find(item => item.id === selectedId));
+      if (picked && !picked.includes(selectedFeature)) selectedFeature = picked.length > 1 ? "all" : picked[0];
       draw();
       [...$(".topology-finding-list").querySelectorAll("button")].find(item => item.dataset.finding === id)?.focus({ preventScroll: true });
     });

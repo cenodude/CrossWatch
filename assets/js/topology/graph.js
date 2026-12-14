@@ -12,13 +12,19 @@ export const providerName = node => window.CW?.ProviderMeta?.label?.(node.provid
 export const instanceName = node => window.CW?.ProviderMeta?.instanceLabel?.(node.provider, node.instance) || (node.instance === "default" ? T("editor.groups.defaultInstance") : node.instance);
 export const nodeName = node => node ? `${providerName(node)}${[T("editor.groups.defaultInstance"), "Default instance"].includes(instanceName(node)) ? "" : ` (${instanceName(node)})`}` : T("modals.topology.providerFallback");
 export const featureName = feature => window.CW?.FeatureMeta?.label?.(feature) || feature;
+export const findingFeatures = finding => finding.features || [finding.feature];
+export const findingFeatureNames = finding => {
+  const names = findingFeatures(finding).map(featureName);
+  try { return new Intl.ListFormat(I18N()?.locale || undefined, { type: "conjunction" }).format(names); }
+  catch { return names.join(", "); }
+};
 export const connectionLabel = (connection, nodes) => `${nodeName(nodes.get(connection.source))} ${connection.twoWay ? "↔" : "→"} ${nodeName(nodes.get(connection.target))}`;
 export const pairBadge = connection => connection.number ? `<span class="topology-pair-badge" aria-label="${TH("modals.topology.pairN", {n: String(connection.number)})}" title="${TH("modals.topology.pairN", {n: String(connection.number)})}">${connection.number}</span>` : "";
 const connectionOrder = (a, b) => (a.number || Infinity) - (b.number || Infinity) || a.id.localeCompare(b.id);
 
 export function findingConnections(finding, graph) {
   const selected = new Set(finding.edges);
-  return graph.connections.filter(connection => (!connection.features || connection.features.includes(finding.feature)) &&
+  return graph.connections.filter(connection => (!connection.features || findingFeatures(finding).some(feature => connection.features.includes(feature))) &&
     (selected.has(edgeId(connection.source, connection.target)) ||
     (connection.twoWay && selected.has(edgeId(connection.target, connection.source)))));
 }
@@ -204,7 +210,7 @@ export function renderGraph(graph, finding = null, compact = false) {
       <text class="topology-node-detail" x="58" y="47">${esc(detail.length > 19 ? detail.slice(0, 18) + "…" : detail)}</text>
     </g>`;
   }).join("");
-  return `<svg class="topology-svg" width="${Math.ceil(width)}" height="${Math.ceil(height)}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(finding ? T("modals.topology.highlighted", {feature: featureName(finding.feature)}) : T("modals.topology.configured"))}">
+  return `<svg class="topology-svg" width="${Math.ceil(width)}" height="${Math.ceil(height)}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(finding ? T("modals.topology.highlighted", {feature: findingFeatureNames(finding)}) : T("modals.topology.configured"))}">
     <defs><marker id="topology-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 1 1 L 9 5 L 1 9 z"/></marker>
     <marker id="topology-arrow-selected" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 1 1 L 9 5 L 1 9 z"/></marker></defs>${paths}${cards}${badges.join("")}</svg>`;
 }

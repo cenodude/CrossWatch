@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { analyzeTopology, endpointId, pairsForProfile } from "../assets/js/topology/analysis.js";
-import { connectionLabel, findingConnections, layoutGraph, mergeGraphs, nodeName, renderGraph, topologySummary } from "../assets/js/topology/graph.js";
+import { connectionLabel, findingConnections, findingFeatureNames, layoutGraph, mergeGraphs, nodeName, renderGraph, topologySummary } from "../assets/js/topology/graph.js";
 import { currentTopology } from "../assets/js/topology/state.js";
 import { graphViewBox } from "../assets/js/topology/viewport.js";
 import { baselineMatches, clearBaselines, loadBaseline, savedBaseline, saveBaseline, topologySnapshot } from "../assets/js/topology/baseline.js";
@@ -17,7 +17,7 @@ import { englishI18n, withI18n } from "./i18n-test-helper.mjs";
 globalThis.window = { __cwI18n: englishI18n() };
 await import("../assets/helpers/feature-meta.js");
 const order = window.CW.FeatureMeta.order;
-const providers = ["A", "B", "C", "D", "E", "PLEX", "TRAKT", "MDBLIST", "SIMKL", "STREMIO"].map(name => ({ name,
+const providers = ["A", "B", "C", "D", "E", "PLEX", "TRAKT", "MDBLIST", "SIMKL", "STREMIO", "CROSSWATCH", "SCROB", "EMBY", "JELLYFIN"].map(name => ({ name,
   features: Object.fromEntries(order.map(feature => [feature, true])), capabilities: { bidirectional: true } }));
 const pair = (source, target, options = {}) => ({ id: `${source}-${target}`, source, target, enabled: true,
   mode: "one-way", features: { history: { enable: true } }, ...options });
@@ -236,10 +236,105 @@ test("profile selection includes assigned and matching legacy pairs only", () =>
   assert.equal(pairsForProfile(pairs, { id: "one", instances: { A: ["default"], B: ["default"] } }).length, 2);
   assert.equal(pairsForProfile(pairs, null).length, 3);
 });
-test("a larger valid topology can offer a complexity observation", () => {
-  const result = analyze([pair("A", "B"), pair("B", "C"), pair("C", "D"), pair("D", "E")]);
-  assert.equal(findingsOf(result, "observation").length, 1);
+test("routes without a single center get one suggestion across features", () => {
+  const features = { history: true, ratings: true, watchlist: true };
+  const result = analyze([...["MDBLIST", "SIMKL", "TRAKT"].map(target => pair("PLEX", target, { features })), pair("SIMKL", "SCROB", { features })]);
+  const hub = findingsOf(result, "observation");
+  assert.equal(hub.length, 1);
+  assert.equal(hub[0].reason, "hub");
+  assert.deepEqual(hub[0].features, ["watchlist", "ratings", "history"]);
+  assert.deepEqual(hub[0].edges, [JSON.stringify([endpointId("SIMKL"), endpointId("SCROB")])]);
+  assert.deepEqual(hub[0].nodes, [endpointId("PLEX"), endpointId("SCROB"), endpointId("SIMKL")]);
+  assert.equal(result.suggestions, 1);
   assert.equal(result.status, "healthy");
+  assert.deepEqual(findingConnections(hub[0], mergeGraphs(result.graphs)).map(connection => connection.id), ["SIMKL-SCROB"]);
+});
+
+test("the same finding across features becomes one card with the most severe level", () => {
+  const features = { history: true, ratings: true, watchlist: true };
+  const result = analyze([pair("PLEX", "TRAKT", { features }), pair("PLEX", "SIMKL", { features }), pair("SIMKL", "TRAKT", { features })]);
+  assert.deepEqual(result.findings.map(item => [item.type, item.features]), [
+    ["conflict", ["watchlist", "ratings", "history"]],
+    ["observation", ["watchlist", "ratings", "history"]],
+    ["redundancy", ["watchlist", "ratings", "history"]],
+  ]);
+  assert.equal(result.findings[0].severity, "conflict");
+  assert.equal(findingFeatureNames(result.findings[0]), "Watchlist, Ratings, and History");
+  assert.equal(result.conflicts, 1);
+  assert.equal(new Set(result.findings.map(item => item.id)).size, 3);
+  const graph = mergeGraphs(result.graphs);
+  assert.equal(findingConnections(result.findings[0], graph).length, 2);
+});
+
+test("findings with different routes per feature stay separate", () => {
+  const result = analyze([pair("A", "C", { features: { history: true, ratings: true } }), pair("B", "C"), pair("D", "C", { features: { ratings: true } })]);
+  const conflicts = findingsOf(result, "conflict");
+  assert.equal(conflicts.length, 2);
+  assert.ok(conflicts.every(item => !item.features));
+});
+
+test("any provider can be the single source of truth", () => {
+  const features = { history: true, ratings: true, watchlist: true, progress: true };
+  for (const pairs of [
+    [pair("PLEX", "CROSSWATCH", { mode: "two-way", features }), ...["MDBLIST", "SIMKL", "TRAKT", "SCROB"].map(target => pair("CROSSWATCH", target, { features }))],
+    [pair("PLEX", "TRAKT", { features }), ...["MDBLIST", "SIMKL", "SCROB"].map(target => pair("TRAKT", target, { features }))],
+    [pair("SIMKL", "TRAKT", { features }), ...["MDBLIST", "SCROB", "CROSSWATCH"].map(target => pair("TRAKT", target, { features }))],
+    ["MDBLIST", "SIMKL", "TRAKT", "SCROB"].map(target => pair("PLEX", target, { features, mode: "two-way" })),
+  ]) {
+    const result = analyze(pairs);
+    assert.deepEqual(findingsOf(result, "observation").filter(item => item.reason === "hub"), []);
+    assert.equal(result.suggestions, 0);
+  }
+});
+
+test("each feature may use its own center", () => {
+  const result = analyze([...["MDBLIST", "SIMKL", "SCROB", "CROSSWATCH"].map(target => pair("TRAKT", target)),
+    ...["MDBLIST", "SIMKL", "SCROB", "TRAKT"].map(target => pair("CROSSWATCH", target, { id: `w-${target}`, features: { watchlist: true } }))]);
+  assert.equal(result.suggestions, 0);
+});
+
+test("an even split prefers CrossWatch as the center", () => {
+  const result = analyze([pair("PLEX", "CROSSWATCH"), pair("CROSSWATCH", "SIMKL"), pair("SIMKL", "TRAKT")]);
+  const hub = findingsOf(result, "observation");
+  assert.equal(hub.length, 1);
+  assert.deepEqual(hub[0].nodes, [endpointId("CROSSWATCH"), endpointId("SIMKL"), endpointId("TRAKT")]);
+});
+
+test("separate single syncs and separate centered setups need no advice", () => {
+  for (const pairs of [
+    [pair("PLEX", "TRAKT"), pair("EMBY", "JELLYFIN"), pair("STREMIO", "SIMKL"), pair("MDBLIST", "SCROB")],
+    [pair("PLEX", "CROSSWATCH"), pair("CROSSWATCH", "SIMKL"), pair("TRAKT", "MDBLIST"), pair("TRAKT", "SCROB")],
+  ]) assert.equal(analyze(pairs).suggestions, 0);
+});
+
+test("a chain or several routes into the same tracker get advice", () => {
+  const chain = findingsOf(analyze([pair("PLEX", "TRAKT"), pair("TRAKT", "SIMKL"), pair("SIMKL", "MDBLIST")]), "observation");
+  assert.equal(chain.length, 1);
+  assert.deepEqual(chain[0].edges, [JSON.stringify([endpointId("SIMKL"), endpointId("MDBLIST")])]);
+  assert.deepEqual(chain[0].nodes, [endpointId("MDBLIST"), endpointId("SIMKL"), endpointId("TRAKT")]);
+  const shared = analyze([pair("PLEX", "TRAKT"), pair("PLEX", "SIMKL"), pair("SIMKL", "TRAKT")]);
+  assert.equal(findingsOf(shared, "observation").length, 1);
+  assert.equal(shared.conflicts, 1);
+});
+
+test("media pairs never count against the center and a tracker wins a tie with a media server", () => {
+  const context = withI18n({ window: { _cfgCache: {} } });
+  runInNewContext(readFileSync(new URL("../assets/helpers/provider-meta.js", import.meta.url), "utf8"), context);
+  const previous = window.CW.ProviderMeta;
+  window.CW.ProviderMeta = context.window.CW.ProviderMeta;
+  try {
+    const hubPairs = [pair("PLEX", "CROSSWATCH"), ...["MDBLIST", "SIMKL", "TRAKT"].map(target => pair("CROSSWATCH", target)),
+      pair("PLEX", "PLEX", { id: "family", target_instance: "family" }), pair("PLEX", "STREMIO")];
+    assert.deepEqual(findingsOf(analyze(hubPairs), "observation"), []);
+    assert.equal(analyze([...hubPairs, pair("STREMIO", "SCROB")]).suggestions, 0);
+    const hub = findingsOf(analyze([...hubPairs, pair("STREMIO", "TRAKT")]), "observation");
+    assert.equal(hub.length, 1);
+    assert.deepEqual(hub[0].nodes, [endpointId("CROSSWATCH"), endpointId("STREMIO"), endpointId("TRAKT")]);
+    const tracker = findingsOf(analyze([pair("PLEX", "TRAKT"), pair("EMBY", "TRAKT"), pair("EMBY", "SIMKL")]), "observation");
+    assert.equal(tracker.length, 1);
+    assert.deepEqual(tracker[0].edges, [JSON.stringify([endpointId("EMBY"), endpointId("SIMKL")])]);
+    assert.deepEqual(tracker[0].nodes, [endpointId("EMBY"), endpointId("SIMKL"), endpointId("TRAKT")]);
+  } finally { window.CW.ProviderMeta = previous; }
 });
 test("layout has no overlapping cards for chains, stars, circles and disconnected components", () => {
   for (const pairs of [
