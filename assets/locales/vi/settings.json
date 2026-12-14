@@ -1183,6 +1183,11 @@
       "others": "Quản lý kết nối giám sát."
     },
     "scrobbleOnly": "Chỉ ghi nhận lượt xem (Trình giám sát hoặc Thông báo sự kiện)",
+    "slowWrites": "Không có API hàng loạt: các lần đồng bộ lớn được gửi từng tựa một và có thể chậm",
+    "tier": {
+      "gold": "CrossWatch Vàng: API đã được kiểm chứng, hỗ trợ đầy đủ tính năng, được kiểm thử ở mỗi bản phát hành",
+      "silver": "CrossWatch Bạc: API ổn định, được kiểm thử kỹ, nhà phát triển phản hồi nhanh khi có sự cố, hoặc cả hai"
+    },
     "profilesCopy": "Quản lý người và kết nối dịch vụ liên kết với tài khoản Người dùng được quản lý.",
     "footer": {
       "saveChanges": "Lưu thay đổi",
@@ -4916,6 +4921,7 @@
       "recommendedTargets": "Đích khuyến nghị:",
       "experimental": "Mô-đun thử nghiệm: {{name}}",
       "experimentalHint": "Chưa ổn định, chức năng hạn chế. Hãy dùng đồng bộ tương tác và kiểm tra kết quả. Rất nên chỉ đồng bộ một chiều.",
+      "slowWrites": "{{name}} không có API hàng loạt cho tính năng này. Mỗi tựa được gửi riêng, nên các lần đồng bộ lớn có thể chậm và tốn nhiều yêu cầu API.",
       "chooseSourceProvider": "Chọn dịch vụ nguồn",
       "chooseTargetProvider": "Chọn dịch vụ đích",
       "notConfigured": "{{name}} - chưa cấu hình",

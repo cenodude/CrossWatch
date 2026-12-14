@@ -5,7 +5,7 @@
 import { createFlowController } from "./flow.js";
 import { injectHelpIcons as applyHelpIcons } from "./help.js";
 import { createLibraryController } from "./libraries.js";
-import { providerLogoHTML, providerToneRgb, sharedFeatureOrder, sharedFeatureLabel } from "./meta.js";
+import { providerLogoHTML, providerMeta, providerToneRgb, sharedFeatureOrder, sharedFeatureLabel } from "./meta.js";
 import { ensurePairConfigStyles } from "./styles.js";
 import { createTabsController } from "./tabs.js";
 import { hasStatusMapping, mountStatusMapping, statusMappingPayload } from "./status-mapping.js";
@@ -819,6 +819,8 @@ function initPairLibraryUI(state){
 }
 */
 
+const SLOW_WRITE_FEATURES=new Set(["watchlist","ratings","history","playlists","collection"]);
+
 function renderWarnings(state){
   const flowBox=ID("cx-flow-warn"),main=Q(".cx-main");
   const HIDE=new Set(["globals","providers"]);
@@ -828,7 +830,10 @@ function renderWarnings(state){
   if(HIDE.has(state.feature)) return;
   const src=byName(state,state.src),dst=byName(state,state.dst);
   const isExp=v=>(parseInt(String(v||"0").split(".")[0],10)||0)<1;
-  const html=[src,dst].reduce((a,p)=>a+(p&&isExp(p.version)?`<div class="module-alert experimental-alert"><div class="title"><span class="ic">⚠</span> ${TH("pairs.cfg.experimental",{name:p.label||p.name||T("pairs.cfg.provider")})}</div><div class="body"><div class="mini">${TH("pairs.cfg.experimentalHint")}</div></div></div>`:""),"");
+  const writers=(isTwoWayMode(state)?[src,dst]:[dst]).filter((p,i,list)=>p&&list.indexOf(p)===i);
+  const slow=SLOW_WRITE_FEATURES.has(state.feature)?writers.filter(p=>providerMeta()?.get?.(p.name)?.bulkWrites===false&&(p.features||{})[state.feature]):[];
+  const html=[src,dst].reduce((a,p)=>a+(p&&isExp(p.version)?`<div class="module-alert experimental-alert"><div class="title"><span class="ic">⚠</span> ${TH("pairs.cfg.experimental",{name:p.label||p.name||T("pairs.cfg.provider")})}</div><div class="body"><div class="mini">${TH("pairs.cfg.experimentalHint")}</div></div></div>`:""),"")
+    +slow.map(p=>`<div class="cw-status-notice cx-slow-writes" role="note"><span>${TH("pairs.cfg.slowWrites",{name:p.label||p.name})}</span></div>`).join("");
   if(!html) return;
   if(BOTTOM.has(state.feature)){
     const host=document.createElement("div");

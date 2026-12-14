@@ -1012,6 +1012,8 @@ body.cw-profile-page :is(.cw-tl-action,.cw-selection-button):is([data-action-res
 #page-settings #auth-providers .cw-auth-picker-logo .cw-auth-provider-logo{width:34px;height:34px;max-width:34px;max-height:34px;object-fit:contain}
 .cw-auth-picker-copy{display:grid;gap:4px;min-width:0;flex:1}
 .cw-auth-picker-copy strong{overflow-wrap:anywhere}
+.material-symbols-rounded.cw-auth-picker-slow{margin-left:6px;vertical-align:-.15em;line-height:1}
+.material-symbols-rounded.cw-tier-badge{margin-left:6px;vertical-align:-.2em;line-height:1}
 .cw-auth-picker-copy small{display:flex;align-items:center;flex-wrap:wrap;gap:5px 6px;line-height:1.4}
 .cw-auth-picker-dot{flex:none;width:7px;height:7px}
 .cw-auth-picker-instance{max-width:100%;padding:0 5px;overflow-wrap:anywhere}

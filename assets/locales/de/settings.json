@@ -1183,6 +1183,11 @@
       "others": "Überwachungs-Verbindungen verwalten."
     },
     "scrobbleOnly": "Nur Scrobble (Watcher oder Webhook)",
+    "slowWrites": "Keine Bulk-API: Große Synchronisierungen werden Titel für Titel gesendet und können langsam sein",
+    "tier": {
+      "gold": "CrossWatch Gold: bewährte API mit voller Funktionsunterstützung, mit jedem Release getestet",
+      "silver": "CrossWatch Silber: stabile, gut getestete API, ein Entwickler, der schnell auf Probleme reagiert, oder beides"
+    },
     "profilesCopy": "Personen und Anbieter-Instanzen verwalten, die mit verwalteten Benutzerkonten verknüpft sind.",
     "footer": {
       "saveChanges": "Änderungen speichern",
@@ -4916,6 +4921,7 @@
       "recommendedTargets": "Empfohlene Ziele:",
       "experimental": "Experimentelles Modul: {{name}}",
       "experimentalHint": "Noch nicht stabil und mit eingeschränkten Funktionen. Nutze den interaktiven Abgleich und prüfe die Ergebnisse. Ein Abgleich in nur eine Richtung wird dringend empfohlen.",
+      "slowWrites": "{{name}} bietet für diese Funktion keine Bulk-API. Jeder Titel wird einzeln gesendet, daher können große Synchronisierungen langsam sein und viele API-Anfragen kosten.",
       "chooseSourceProvider": "Quell-Anbieter wählen",
       "chooseTargetProvider": "Ziel-Anbieter wählen",
       "notConfigured": "{{name}} – nicht eingerichtet",
