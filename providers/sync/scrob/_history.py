@@ -3,9 +3,10 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, Sequence
 
 from cw_platform import manual_mode
+from cw_platform.history_events import history_epoch_from_item
 from cw_platform.history_dates import is_unknown_watch, unknown_watch
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 
@@ -23,11 +24,11 @@ from ._common import (
     PATH_HISTORY_ITEM_EVENTS,
     as_int,
     base_url,
-    cfg_int,
     cfg_section,
     episode_lookup,
     epoch_of,
     error_of,
+    history_rows,
     ids_for_scrob,
     iso_z,
     item_from_media,
@@ -35,7 +36,6 @@ from ._common import (
     media_type_of,
     not_future,
     ok_status,
-    paged_get,
     positive_int,
     safe_json,
     scrob_request,
@@ -110,11 +110,7 @@ def _event_key(item: Mapping[str, Any]) -> str:
 
 
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
-    section = cfg_section(adapter) or {}
-    per_page = max(1, min(cfg_int(section, "history_per_page", HISTORY_PAGE_MAX), HISTORY_PAGE_MAX))
-
-    rows = paged_get(adapter, PATH_HISTORY, feature=FEATURE, page_size=per_page)
-
+    rows = history_rows(adapter, feature=FEATURE)
     collected, skipped = _index_rows(_row_to_minimal(row) for row in rows)
     _info(FEATURE, "index_done", count=len(collected), rows=len(rows), skipped=skipped)
     return collected
@@ -140,6 +136,43 @@ def _index_rows(items: Iterable[dict[str, Any] | None]) -> tuple[dict[str, dict[
                 suffix += 1
         collected[key] = minimal
     return collected, skipped
+
+
+def _window_tokens(item: Mapping[str, Any]) -> set[str]:
+    kind = media_type_of(item)
+    if kind == MEDIA_TYPE_MOVIE:
+        return {f"movie|{name}:{value}" for name, value in ids_for_scrob(item).items()}
+    season, episode = as_int(item.get("season")), as_int(item.get("episode"))
+    if kind != MEDIA_TYPE_EPISODE or season is None or episode is None:
+        return set()
+    return {f"episode|{name}:{value}#{season}x{episode}" for name, value in show_ids_for_scrob(item).items()}
+
+
+def same_watch_adds(adapter: Any, items: Sequence[Mapping[str, Any]], window: int) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
+    if window <= 0 or not items:
+        return list(items), []
+    plays: dict[str, list[int]] = {}
+    for row in build_index(adapter).values():
+        epoch = history_epoch_from_item(row)
+        if epoch is not None:
+            for token in _window_tokens(row):
+                plays.setdefault(token, []).append(epoch)
+    merged: set[int] = set()
+    for position in sorted(range(len(items)), key=lambda n: (history_epoch_from_item(items[n]) if isinstance(items[n], Mapping) else None) or 0):
+        item = items[position]
+        epoch = history_epoch_from_item(item) if isinstance(item, Mapping) else None
+        if epoch is None:
+            continue
+        tokens = _window_tokens(id_minimal(item))
+        if any(abs(epoch - other) < window for token in tokens for other in plays.get(token, ())):
+            merged.add(position)
+        else:
+            for token in tokens:
+                plays.setdefault(token, []).append(epoch)
+    if not merged:
+        return list(items), []
+    return ([item for n, item in enumerate(items) if n not in merged],
+            [item for n, item in enumerate(items) if n in merged])
 
 
 def read_titles(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]] | None:

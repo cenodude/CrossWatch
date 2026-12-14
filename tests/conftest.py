@@ -60,6 +60,14 @@ def _isolated_flicklist_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
 
 
 @pytest.fixture(autouse=True)
+def _isolated_scrob_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.scrob import _common as scrob_common
+
+    monkeypatch.setattr(scrob_common, "STATE_DIR", tmp_path / "scrob_state")
+    monkeypatch.setattr(scrob_common, "_HISTORY_GEN", {})
+
+
+@pytest.fixture(autouse=True)
 def _isolated_play_window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from cw_platform.local_db import db as local_db
     from providers.scrobble import _play_window

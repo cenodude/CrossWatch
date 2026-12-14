@@ -35,6 +35,8 @@ from ._common import (
 )
 
 FEATURE = "watchlist"
+PATH_NATIVE_WATCHLIST = "lists/watchlist"
+NATIVE_WATCHLIST_NAME = "Watchlist"
 
 LIST_ITEM_ID_FIELD = "_scrob_list_item_id"
 LIST_ID_FIELD = "_scrob_list_id"
@@ -77,6 +79,14 @@ def _find_list(adapter: Any, name: str) -> Mapping[str, Any] | None:
 
 
 def _create_list(adapter: Any, name: str) -> Mapping[str, Any] | None:
+    if name.strip().lower() == NATIVE_WATCHLIST_NAME.lower():
+        native = scrob_request(adapter, "GET", PATH_NATIVE_WATCHLIST)
+        if int(native.status_code) not in (400, 404, 405, 422):
+            data = safe_json(native) if ok_status(native) else None
+            if isinstance(data, Mapping) and data.get("is_watchlist") is True and positive_int(data.get("id")):
+                return data
+            _warn(FEATURE, "native_watchlist_failed", status=int(native.status_code), error=error_of(native))
+            return None
     resp = scrob_request(adapter, "POST", PATH_LISTS, json={"name": name, "privacy_level": "private"})
     if not ok_status(resp):
         _warn(FEATURE, "list_create_failed", status=int(resp.status_code), error=error_of(resp))

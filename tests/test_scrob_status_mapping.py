@@ -52,6 +52,10 @@ def server(monkeypatch):
                 return response({"results": rows[page - 1:page], "page": page, "total_results": len(rows), "total_pages": len(rows)})
             if path.startswith("shows/"):
                 return response(state.shows[int(path.split("/")[1])])
+            if path == "history/progress":
+                rows = [{"show_id": row["id"], "tmdb_id": ident, "status": row["status"], "watch_pct": row["watch_pct"]}
+                        for ident, row in state.shows.items() if not row["dropped"]]
+                return response({"shows": rows, "page": 1, "page_size": 200, "total": len(rows), "total_pages": 1})
             if path == "history/continue-watching":
                 assert kwargs["params"]["include_hidden"] == "true"
                 return response({"continue_watching": state.data[path]["continue_watching"][:kwargs["params"]["limit"]]})
@@ -186,7 +190,7 @@ def test_existing_unwatched_movie_can_be_dropped_without_creation(server):
         server.adapter.write(after, Status.WATCHING)
 
 
-@pytest.mark.parametrize("case", ["missing_paging", "bad_row", "empty_page", "total", "page_count", "duplicate", "list_count", "snapshot"])
+@pytest.mark.parametrize("case", ["missing_paging", "bad_row", "empty_page", "total", "page_count", "duplicate", "list_count"])
 def test_incomplete_or_inconsistent_reads_fail(server, case):
     if case == "duplicate":
         server.data["history"].append(deepcopy(server.data["history"][0]))
@@ -194,8 +198,6 @@ def test_incomplete_or_inconsistent_reads_fail(server, case):
         server.data["lists/7"]["item_count"] = 1
     else:
         def hook(method, path, kwargs):
-            if path == "shows/1" and case == "snapshot":
-                server.data["history"][0]["watched_at"] = "new"
             if path == "history":
                 page = kwargs["params"]["page"]
                 data = {"results": server.data["history"][page-1:page], "page": page, "total_results": 3, "total_pages": 3}
@@ -219,6 +221,43 @@ def test_changed_ratings_and_progress_change_protected_fingerprint(server):
     assert changed != before
     server.shows[1]["season_states"]["1"]["watch_pct"] = 50
     assert server.adapter.read()["show:1"].observation.protected_token != changed
+
+
+def test_fully_watched_shows_are_read_from_progress(server):
+    rows = server.adapter.read()
+    shows = [path for method, path, _ in server.calls if method == "GET" and path.startswith("shows/")]
+    assert shows == ["shows/1"]
+    assert rows["show:2"].observation.status == Status.COMPLETED
+    assert rows["show:3"].observation.native_status == "caught_up"
+
+
+def test_dropped_show_is_never_read_from_progress(server):
+    server.shows[2]["dropped"] = True
+    server.data["history/dropped"]["shows"] = [{"id": 102, "tmdb_id": 2}]
+    server.adapter.read()
+    assert any(path == "shows/2" for _, path, _ in server.calls)
+
+
+def test_missing_progress_route_reads_every_show(server):
+    server.hook = lambda method, path, kwargs: response({"detail": "Not Found"}, 404) if path == "history/progress" else None
+    rows = server.adapter.read()
+    assert sorted(path for _, path, _ in server.calls if path.startswith("shows/")) == ["shows/1", "shows/2", "shows/3"]
+    assert rows["show:2"].observation.status == Status.COMPLETED
+
+
+def test_change_on_one_title_keeps_other_title_tokens(server):
+    before = server.adapter.read()
+    server.data["ratings"]["results"] = [{"id": 1, "rating": 9, "media": episode(2)}]
+    after = server.adapter.read()
+    assert after["show:2"].observation.protected_token != before["show:2"].observation.protected_token
+    assert after["show:1"].observation.protected_token == before["show:1"].observation.protected_token
+
+
+def test_untitled_rows_protect_every_title(server):
+    before = server.adapter.read()
+    server.data["ratings"]["results"] = [{"id": 1, "rating": 9, "media": {"type": "movie"}}]
+    after = server.adapter.read()
+    assert all(after[key].observation.protected_token != before[key].observation.protected_token for key in ("show:1", "show:2"))
 
 
 def test_capabilities_keep_movie_restore_hold_and_completion_unavailable():

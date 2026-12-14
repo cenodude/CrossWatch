@@ -23,7 +23,7 @@ try:  # type: ignore[name-defined]
 except Exception:
     ctx = None  # type: ignore[assignment]
 
-__VERSION__ = "1.6"
+__VERSION__ = "1.7"
 _MANUAL_RATING_SCALE = {"step": 1}
 _UNKNOWN_DATES = {
     "read": True, "write": True,
@@ -274,6 +274,14 @@ class _SCROBOPS:
 
     def build_index(self, cfg: Mapping[str, Any], *, feature: str, instance_id: Any = None, **kwargs: Any) -> Mapping[str, dict[str, Any]]:
         return self._adapter(cfg, instance_id=instance_id).build_index(feature, **kwargs)
+
+    def same_watch_adds(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
+        if feature != "history":
+            return list(items), []
+        from providers.scrobble.routes import REWATCH_WINDOW_HOURS
+        from providers.sync.scrob import _history as feat_history
+
+        return feat_history.same_watch_adds(self._adapter(cfg), list(items), REWATCH_WINDOW_HOURS * 3600)
 
     def read_titles(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str) -> Mapping[str, dict[str, Any]] | None:
         if feature != "history":
