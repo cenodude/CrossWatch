@@ -274,6 +274,7 @@ def test_history_index_reads_past_old_page_cap(total: int):
         start = (number - 1) * size
         return ResponseStub(200, {
             "results": [history_row(id=i + 1) for i in range(start, min(start + size, total))],
+            "page": number,
             "total_pages": (total + size - 1) // size,
             "total_results": total,
         })
@@ -1123,6 +1124,7 @@ def test_watchlist_add_creates_the_list_once():
 
     adapter = FakeAdapter({
         ("GET", "lists"): ResponseStub(200, {"lists": []}),
+        ("GET", "lists/watchlist"): ResponseStub(422, {"detail": "invalid list id"}),
         ("POST", "lists"): create,
         ("POST", "lists/9/items"): ResponseStub(201, {"id": 1}),
     })

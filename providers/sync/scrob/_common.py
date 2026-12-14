@@ -3,14 +3,21 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import hashlib
+import json
+import os
+import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import requests
 
+from cw_platform import capture_mode
 from cw_platform.app_version import user_agent as http_user_agent
+from cw_platform.config_base import state_dir as cw_state_dir
 from cw_platform.provider_instances import resolve_provider_block
 from cw_platform.run_control import raise_if_cancelled
 
@@ -52,6 +59,11 @@ DEFAULT_POST_PER_SEC = 5.0
 SHOW_LOOKUP_TIMEOUT = 6.0
 SHOW_TVDB_MISS_TTL = 3600.0
 SHOW_TVDB_CACHE_MAX = 5000
+HISTORY_CACHE_SCHEMA = 1
+HISTORY_ROW_FIELDS = ("id", "completed", "watched_at", "play_count", "progress_percent", "progress_seconds", "source")
+HISTORY_MEDIA_FIELDS = ("id", "tmdb_id", "tvdb_id", "imdb_id", "type", "title", "release_date", "season_number", "episode_number",
+                        "show_title", "show_tmdb_id", "show_tvdb_id", "show_imdb_id", "watched", "play_count", "last_watched_at")
+HISTORY_KEPT_WRITES = ("history/drop/", "history/next-up", "history/continue-watching")
 
 MEDIA_TYPE_MOVIE = "movie"
 MEDIA_TYPE_EPISODE = "episode"
@@ -59,8 +71,12 @@ MEDIA_TYPE_SERIES = "series"
 
 WATCH_SOURCE = "crosswatch"
 
+STATE_DIR: Path | None = None
+
 _LIMITERS: dict[str, SimpleRateLimiter] = {}
 _SHOW_TVDB: dict[tuple[str, int], tuple[int | None, float]] = {}
+_HISTORY_GUARD = threading.Lock()
+_HISTORY_GEN: dict[str, int] = {}
 
 
 class ScrobError(RuntimeError):
@@ -156,16 +172,22 @@ def scrob_request(adapter: Any, method: str, path: str, **kwargs: Any) -> reques
     inst = instance_id(adapter)
     timeout = kwargs.pop("timeout", cfg_float(section, "timeout", DEFAULT_TIMEOUT))
 
-    _limiter(inst, section).wait(str(method).upper())
-    return scrob_request_with_auth(
-        session,
-        method,
-        url_for(section, path),
-        cfg=cfg,
-        instance_id=inst,
-        timeout=timeout,
-        **kwargs,
-    )
+    verb = str(method).upper()
+    _limiter(inst, section).wait(verb)
+    route = str(path or "").strip("/")
+    try:
+        return scrob_request_with_auth(
+            session,
+            method,
+            url_for(section, path),
+            cfg=cfg,
+            instance_id=inst,
+            timeout=timeout,
+            **kwargs,
+        )
+    finally:
+        if verb not in ("GET", "HEAD", "OPTIONS") and (route == PATH_HISTORY or route.startswith(PATH_HISTORY + "/")) and not route.startswith(HISTORY_KEPT_WRITES):
+            history_written(adapter)
 
 
 def ok_status(resp: requests.Response) -> bool:
@@ -453,6 +475,115 @@ def paged_get(adapter: Any, path: str, *, feature: str, page_size: int, params: 
     return rows
 
 
+def _state_dir() -> Path:
+    return cw_state_dir() if STATE_DIR is None else STATE_DIR
+
+
+def _history_owner(adapter: Any) -> str:
+    section = cfg_section(adapter)
+    return f"{base_url(section)}|{str(section.get('username') or '').strip().lower()}"
+
+
+def _history_path(owner: str) -> Path:
+    return _state_dir() / "scrob" / f"history.{hashlib.sha256(owner.encode()).hexdigest()[:24]}.json"
+
+
+def history_written(adapter: Any) -> None:
+    try:
+        owner = _history_owner(adapter)
+    except Exception:
+        return
+    with _HISTORY_GUARD:
+        _HISTORY_GEN[owner] = _HISTORY_GEN.get(owner, 0) + 1
+        try:
+            _history_path(owner).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _history_trim(row: Mapping[str, Any]) -> dict[str, Any]:
+    out = {key: row[key] for key in HISTORY_ROW_FIELDS if key in row}
+    media = row.get("media")
+    if isinstance(media, Mapping):
+        out["media"] = {key: media[key] for key in HISTORY_MEDIA_FIELDS if key in media}
+    elif "media" in row:
+        out["media"] = media
+    return out
+
+
+def _history_mark(rows: Sequence[Mapping[str, Any]]) -> str:
+    marks = "\n".join(f"{row.get('id')}|{row.get('watched_at')}|{row.get('completed')}" for row in rows)
+    return hashlib.sha256(marks.encode()).hexdigest()
+
+
+def _history_probe(adapter: Any) -> tuple[int, list[dict[str, Any]]] | None:
+    resp = scrob_request(adapter, "GET", PATH_HISTORY, params={"page": 1, "page_size": HISTORY_PAGE_MAX})
+    data = safe_json(resp) if ok_status(resp) else None
+    if not isinstance(data, Mapping) or type(data.get("total_results")) is not int or not isinstance(data.get("results"), list):
+        return None
+    return data["total_results"], [_history_trim(row) for row in data["results"] if isinstance(row, Mapping)]
+
+
+def _history_unchanged(cached: Mapping[str, Any], probe: tuple[int, list[dict[str, Any]]] | None) -> bool:
+    if probe is None or probe[0] != cached["count"] or (cached["count"] and not probe[1]):
+        return False
+    return _history_mark(cached["rows"][:len(probe[1])]) == _history_mark(probe[1])
+
+
+def _history_load(path: Path, owner: str) -> dict[str, Any] | None:
+    try:
+        data = json.loads(path.read_text("utf-8"))
+    except Exception:
+        return None
+    if (not isinstance(data, dict) or data.get("schema") != HISTORY_CACHE_SCHEMA or data.get("owner") != owner
+            or not isinstance(data.get("rows"), list) or type(data.get("count")) is not int
+            or data["count"] != len(data["rows"]) or not all(isinstance(row, dict) for row in data["rows"])):
+        return None
+    return data
+
+
+def _history_save(path: Path, data: Mapping[str, Any]) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.tmp")
+        tmp.write_text(json.dumps(dict(data), ensure_ascii=False, separators=(",", ":")), "utf-8")
+        os.replace(tmp, path)
+    except Exception as exc:
+        _warn("history", "history_cache_write_failed", error=str(exc)[:200])
+
+
+def history_rows(adapter: Any, *, feature: str) -> list[dict[str, Any]]:
+    owner = _history_owner(adapter)
+    capture = capture_mode.active("SCROB")
+    with _HISTORY_GUARD:
+        generation = _HISTORY_GEN.get(owner, 0)
+    path = _history_path(owner)
+    cached = None if capture else _history_load(path, owner)
+    rows: list[dict[str, Any]] | None = None
+    if cached is not None:
+        probe = _history_probe(adapter)
+        if _history_unchanged(cached, probe):
+            hit: list[dict[str, Any]] = cached["rows"]
+            rows = hit
+            _info(feature, "history_cache_hit", plays=len(hit))
+        else:
+            _info(feature, "history_cache_stale", cached=cached["count"], plays=probe[0] if probe else None)
+    fresh = rows is None
+    if rows is None:
+        try:
+            rows = [_history_trim(row) for row in paged_get(adapter, PATH_HISTORY, feature=feature, page_size=HISTORY_PAGE_MAX, strict=True)]
+        except ScrobError as exc:
+            if feature == "status" or exc.status_code is not None or not str(exc).endswith(("_invalid_pagination", "_pages_changed", "_duplicate_row")):
+                raise
+            _warn(feature, "history_cache_skipped", reason=str(exc))
+            return [_history_trim(row) for row in paged_get(adapter, PATH_HISTORY, feature=feature, page_size=HISTORY_PAGE_MAX)]
+    if fresh and not capture:
+        with _HISTORY_GUARD:
+            if _HISTORY_GEN.get(owner, 0) == generation:
+                _history_save(path, {"schema": HISTORY_CACHE_SCHEMA, "owner": owner, "count": len(rows), "rows": rows})
+    return rows
+
+
 def status_object(adapter: Any, path: str, **kwargs: Any) -> Mapping[str, Any]:
     raise_if_cancelled()
     response = scrob_request(adapter, "GET", path, **kwargs)
@@ -545,6 +676,8 @@ __all__ = [
     "epoch_of",
     "error_of",
     "has_auth",
+    "history_rows",
+    "history_written",
     "ids_for_scrob",
     "instance_id",
     "iso_z",

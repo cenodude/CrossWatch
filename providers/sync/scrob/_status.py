@@ -3,13 +3,13 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Mapping
 
 from cw_platform.status_mapping import Capabilities, Observation, ReadState, Status
 from cw_platform.run_control import raise_if_cancelled
 from providers.sync._status_mapping import NativeStatusAdapter, Record, digest, observation, skipped
-from ._common import ScrobError, cfg_section, paged_get, scrob_request, status_object, status_resume, status_rows
+from ._common import ScrobError, cfg_section, history_rows, scrob_request, status_object, status_resume, status_rows
 from ._watchlist import watchlist_rows
 
 
@@ -49,13 +49,75 @@ def forwarding(adapter):
     return {k: settings.get(k) if type(settings.get(k)) is bool else None for k in keys}
 
 
+def progress_rows(adapter):
+    rows, page, total, seen = [], 1, None, set()
+    while True:
+        try:
+            data = status_object(adapter, "history/progress", params={"type": "watched", "page": page, "page_size": 200})
+        except ScrobError as exc:
+            if page == 1 and exc.status_code in (404, 405):
+                return []
+            raise
+        shows = data.get("shows")
+        if (not isinstance(shows, list) or data.get("page") != page or type(data.get("total")) is not int or type(data.get("total_pages")) is not int
+                or any(not isinstance(row, Mapping) or type(row.get("tmdb_id")) is not int or type(row.get("show_id")) is not int for row in shows)):
+            raise ScrobError("scrob_status_invalid_progress")
+        if total is not None and data["total"] != total:
+            raise ScrobError("scrob_status_progress_changed")
+        total = data["total"]
+        for row in shows:
+            if row["tmdb_id"] in seen:
+                raise ScrobError("scrob_status_progress_changed")
+            seen.add(row["tmdb_id"])
+        rows.extend(shows)
+        if page >= data["total_pages"] or not shows:
+            break
+        page += 1
+    if len(rows) != total:
+        raise ScrobError("scrob_status_progress_incomplete")
+    return rows
+
+
+def title_fingerprints(data):
+    owned = defaultdict(lambda: defaultdict(list))
+    sources = [("history", row) for row in data["history"]]
+    sources += [(name, row) for name in ("ratings", "resume", "playing") for row in data[name]]
+    sources += [(f"list:{ident}", row) for ident, detail in data["list_details"].items() for row in detail["items"]]
+    for name, row in sources:
+        try:
+            found = title(row["media"]) if isinstance(row.get("media"), Mapping) else None
+        except RuntimeError:
+            found = None
+        owned[found[0] if found else None][name].append(digest(preserved(row)))
+    shared = owned.get(None, {})
+    base = digest({"forwarding": data["forwarding"],
+                   "lists": sorted(f"{row.get('id')}|{row.get('name')}|{row.get('is_watchlist')}" for row in data["lists"])})
+
+    def protected(key):
+        own = owned.get(key, {})
+        return {"base": base, **{name: sorted(own.get(name, []) + shared.get(name, [])) for name in sorted(set(own) | set(shared))}}
+
+    return protected
+
+
+def show_state(adapter, item, progress, dropped):
+    tmdb = int(item["ids"]["tmdb"])
+    done = progress.get(tmdb)
+    if done is not None and not dropped and done.get("watch_pct") == 100 and isinstance(done.get("status"), str):
+        return {"tmdb_id": tmdb, "id": done["show_id"], "watched": True, "watch_started": True, "dropped": False,
+                "watch_pct": 100, "rewatch": None, "season_states": {}, "status": done["status"],
+                "episodes": [done.get("episodes_watched"), done.get("episodes_total")]}
+    return status_object(adapter, f"shows/{tmdb}")
+
+
 def snapshot(adapter):
-    result = {"history": paged_get(adapter, "history", feature="status", page_size=100, strict=True),
+    result = {"history": history_rows(adapter, feature="status"),
               "dropped": status_object(adapter, "history/dropped"),
               "ratings": status_rows(status_object(adapter, "ratings"), "results"),
               "resume": status_resume(adapter),
               "playing": status_rows(status_object(adapter, "history/now-playing"), "now_playing"),
-              "lists": status_rows(status_object(adapter, "lists"), "lists"), "forwarding": forwarding(adapter)}
+              "lists": status_rows(status_object(adapter, "lists"), "lists"), "forwarding": forwarding(adapter),
+              "progress": progress_rows(adapter)}
     for bucket in ("shows", "movies"):
         status_rows(result["dropped"], bucket)
     details = {}
@@ -151,7 +213,8 @@ class StatusAdapter(NativeStatusAdapter):
             key = add(row.get("media"))
             if key:
                 active.add(key)
-        protected = digest(preserved({k: v for k, v in data.items() if k != "dropped"}))
+        protected = title_fingerprints(data)
+        progress = {row["tmdb_id"]: row for row in data["progress"]}
         result = {}
         for key, item in titles.items():
             show = item["type"] == "show"
@@ -161,7 +224,7 @@ class StatusAdapter(NativeStatusAdapter):
                 continue
             if show:
                 try:
-                    state = status_object(adapter, f"shows/{item['ids']['tmdb']}")
+                    state = show_state(adapter, item, progress, key in hidden)
                 except ScrobError as exc:
                     if str(exc) != "scrob_status_read_http_404":
                         raise
@@ -187,15 +250,14 @@ class StatusAdapter(NativeStatusAdapter):
             untracked = not state["watch_started"] and state["watched"] is False and not counts[key] if show else False
             label = ("planned" if key in listed else "completed" if completed else "dropped" if key in hidden else "watching" if partial else
                      "caught_up" if caught_up else "untracked" if untracked else "unknown")
-            personal = {k: state[k] for k in ("id", "watched", "watch_pct", "watch_started", "rewatch", "season_states", "user_rating", "in_lists", "in_library", "episode_order") if k in state}
-            obs = observation(label, self.statuses, {"snapshot": protected, "state": personal}, watchlisted=key in listed, rewatching=repeat)
+            personal = {k: state[k] for k in ("id", "watched", "watch_pct", "watch_started", "rewatch", "season_states", "user_rating", "in_lists", "in_library", "episode_order", "episodes") if k in state}
+            token = {"snapshot": protected(key), "state": personal}
+            obs = observation(label, self.statuses, token, watchlisted=key in listed, rewatching=repeat)
             if not show and label == "unknown" and state.get("watched") is False and not counts[key]:
-                obs = Observation(ReadState.ABSENT, protected_token=digest({"snapshot": protected, "state": personal}), watchlisted=False, rewatching=repeat)
+                obs = Observation(ReadState.ABSENT, protected_token=digest(token), watchlisted=False, rewatching=repeat)
             result[key] = Record(key, "shows" if show else "movies", item, obs,
                 {"id": state["id"], "partial": partial, "watched": watched, "has_playback": key in active,
                  "forwarding": data["forwarding"], "order": state.get("episode_order")})
-        if digest(preserved(data)) != digest(preserved(snapshot(adapter))):
-            raise RuntimeError("scrob_status_snapshot_changed")
         return result
 
     def blockers(self, record, desired):
