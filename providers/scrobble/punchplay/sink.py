@@ -162,6 +162,13 @@ def _imdb(value: Any) -> str | None:
     return text if rest.isdigit() and rest else None
 
 
+def _stop_pause_threshold(cfg: Mapping[str, Any]) -> float:
+    try:
+        return float(((cfg.get("scrobble") or {}).get("trakt") or {}).get("stop_pause_threshold", 85))
+    except (TypeError, ValueError, AttributeError):
+        return 85.0
+
+
 def _prune_sessions(now: float) -> None:
     stale = [k for k, v in _SESSIONS.items() if now - float(v.get("seen", 0.0)) > SESSION_TTL_SEC]
     for k in stale:
@@ -244,7 +251,7 @@ class PunchPlaySink(ScrobbleSink):
             out["tvdb_id"] = tvdb
         return out
 
-    def _resolve_action(self, scope: str, action: str, now: float) -> tuple[str, str, dict[str, Any] | None]:
+    def _resolve_action(self, scope: str, action: str, now: float, progress: float | None = None) -> tuple[str, str, dict[str, Any] | None]:
         with _STATE_LOCK:
             _prune_sessions(now)
             state = _SESSIONS.get(scope)
@@ -253,6 +260,8 @@ class PunchPlaySink(ScrobbleSink):
                 state = {"session_id": str(uuid.uuid4()), "paused": False, "started": False, "seen": now}
                 _SESSIONS[scope] = state
             state["seen"] = now
+            if progress is not None:
+                state["progress"] = progress
             session_id = str(state["session_id"])
 
             if action == "stop" or (action == "pause" and not state.get("started")):
@@ -316,9 +325,18 @@ class PunchPlaySink(ScrobbleSink):
 
         now = time.time()
         scope = _session_scope(event, self.instance_id)
-        action, session_id, before = self._resolve_action(scope, raw_action, now)
+        action, session_id, before = self._resolve_action(scope, raw_action, now, progress_pct)
         if raw_action == "pause" and action == "stop" and 0 < watched_at <= progress_pct:
             return {"ok": True, "log_status": "skipped", "reason": "completion_held"}
+        previous = (before or {}).get("progress")
+        flags = getattr(event, "raw", None)
+        flags = flags if isinstance(flags, Mapping) else {}
+        jumped = (action == "stop" and watched and not flags.get("_cw_preserve_stop") and not flags.get("_cw_seek")
+                  and progress_pct >= 98 and previous is not None and previous < _stop_pause_threshold(cfg)
+                  and progress_pct - previous >= 30)
+        if jumped and previous is not None:
+            watched = False
+            progress_pct = float(previous)
         if action == "stop" and watched and recent_play("punchplay", self.instance_id, play_tokens(event)):
             src, src_inst = _route_source(cfg)
             self._archive(event, "stop", src, src_inst, progress_pct, status="skipped", reason="rewatch_window")
@@ -345,7 +363,7 @@ class PunchPlaySink(ScrobbleSink):
         duration_ms = _as_int(getattr(event, "duration_ms", None))
         if duration_ms and duration_ms > 0:
             payload["duration_seconds"] = int(round(duration_ms / 1000.0))
-        if position_ms is not None and position_ms >= 0:
+        if position_ms is not None and position_ms >= 0 and not jumped:
             payload["position_seconds"] = int(round(position_ms / 1000.0))
         elif duration_ms and duration_ms > 0:
             payload["position_seconds"] = int(round(duration_ms * (progress_pct / 100.0) / 1000.0))

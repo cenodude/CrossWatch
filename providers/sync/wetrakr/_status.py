@@ -9,12 +9,14 @@ from collections import defaultdict
 from collections.abc import Mapping
 
 from cw_platform.status_mapping import Capabilities, Observation, ReadState, Status
-from providers.sync._status_mapping import NativeStatusAdapter, Record, digest, observation
+from providers.sync._status_mapping import NativeStatusAdapter, Record, digest, echo_failures, observation, write_batches
 from ._common import (
-    WeTrakrSyncError, _activities, account_key, body_of, commit_snapshot, identifier, media_item, pages, playing_rows,
-    request, tracking_rows, write_lock,
+    WeTrakrSyncError, _activities, _read, _save, account_key, body_of, cache_path, commit_snapshot, identifier, media_item,
+    pages, playing_rows, request, tracking_rows, write_lock,
 )
 
+USER_PROTECTED = ("favorite", "like")
+WRITE_BATCH = 500
 _SNAPSHOTS: dict[str, tuple[dict, dict]] = {}
 _SNAPSHOTS_LOCK = threading.Lock()
 
@@ -37,10 +39,25 @@ def user_state(row):
     return user
 
 
-def failures(value):
-    if isinstance(value, Mapping):
-        return any(failures(child) for child in value.values())
-    return bool(value)
+def list_stamp(activities, route):
+    if route in ("/sync/ratings/all", "/sync/notes/all"):
+        block = activities.get(route.split("/")[2])
+        return digest(block) if isinstance(block, Mapping) and block.get("all") else None
+    _, _, _, state, target = route.split("/")
+    if target == "shows" and state in ("watching", "waiting"):
+        return None
+    section = activities.get(target)
+    if not isinstance(section, Mapping) or not section.get("all"):
+        return None
+    parts = [section.get(f"last_tracking_{state}_at"), section.get("last_tracking_removed_at"),
+             activities.get("favorites"), activities.get("likes")]
+    if state == "hold":
+        parts.append(section.get("last_tracking_paused_at"))
+    if target == "shows" and state == "watched":
+        episodes = activities.get("episodes")
+        parts += [episodes.get(key) if isinstance(episodes, Mapping) else None
+                  for key in ("last_tracking_watched_at", "last_tracking_removed_at")]
+    return digest(parts)
 
 
 def activity_state(value):
@@ -75,11 +92,25 @@ class StatusAdapter(NativeStatusAdapter):
         adapter = self.adapter()
         cache_key = f"{account_key(adapter)}|{adapter.instance_id}"
         with write_lock(adapter):
-            before = activity_state(_activities(adapter, fresh=True))
+            raw = _activities(adapter, fresh=True)
+            before = activity_state(raw)
             with _SNAPSHOTS_LOCK:
                 cached = _SNAPSHOTS.get(cache_key)
             if cached is not None and cached[0] == before:
                 return copy.deepcopy(cached[1])
+            path = cache_path(adapter, "status")
+            stored = _read(path).get("sections", {}).get("lists")
+            stored = stored if isinstance(stored, Mapping) else {}
+            lists = {}
+
+            def read_list(route, **params):
+                stamp = list_stamp(raw, route)
+                entry = stored.get(route)
+                rows = entry.get("rows") if isinstance(entry, Mapping) and stamp is not None and entry.get("stamp") == stamp else None
+                if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+                    rows = pages(adapter, route, **params)
+                lists[route] = {"stamp": stamp, "rows": rows}
+                return copy.deepcopy(rows)
             history = self.history_adapter()
             watched = tracking_rows(history, "history")
             playing = playing_rows(adapter)
@@ -97,14 +128,14 @@ class StatusAdapter(NativeStatusAdapter):
                     if not isinstance(row.get("playback"), Mapping):
                         raise WeTrakrSyncError("status_invalid_playback")
                     preserved[owner(row)]["playback"].append({"id": row.get("id"), "playback": row["playback"]})
-            for row in pages(adapter, "/sync/ratings/all"):
+            for row in read_list("/sync/ratings/all"):
                 if row.get("type") not in {"movie", "show", "season", "episode"}:
                     continue
                 rating = user_state(row).get("rating")
                 if not isinstance(rating, Mapping):
                     raise WeTrakrSyncError("status_invalid_rating")
                 preserved[owner(row)]["ratings"].append({"id": row.get("id"), "type": row["type"], "rating": rating})
-            for row in pages(adapter, "/sync/notes/all"):
+            for row in read_list("/sync/notes/all"):
                 kind = row.get("target")
                 if kind not in {"movie", "show", "season", "episode"}:
                     continue
@@ -119,7 +150,7 @@ class StatusAdapter(NativeStatusAdapter):
                                  ("show", ("planning", "watching", "hold", "dropped", "waiting", "watched"))):
                 for state in states:
                     seen = set()
-                    for row in pages(adapter, f"/sync/tracking/{state}/{kind}s", extended="interactions"):
+                    for row in read_list(f"/sync/tracking/{state}/{kind}s", extended="interactions"):
                         item = media_item(row, kind)
                         key = owner(row)
                         if key in seen:
@@ -130,6 +161,7 @@ class StatusAdapter(NativeStatusAdapter):
             if before != after:
                 raise WeTrakrSyncError("status_snapshot_changed")
             commit_snapshot(history)
+            _save(path, {"lists": {route: entry for route, entry in lists.items() if entry["stamp"] is not None}})
         result = {}
         for key, entries in grouped.items():
             states = {state for state, _, _ in entries}
@@ -144,8 +176,7 @@ class StatusAdapter(NativeStatusAdapter):
                     declared.add("unknown")
                 else:
                     declared.add("hold" if last.get("status") == "paused" else last.get("status"))
-                users.append({**user, "tracking": {**tracking, "last": {k: v for k, v in last.items() if k not in {"status", "tracked_at"}}}
-                              if isinstance(tracking, Mapping) and isinstance(last, Mapping) else {}})
+                users.append({part: user[part] for part in USER_PROTECTED if part in user})
             if not explicit and declared == {"none"}:
                 native = "untracked"
             elif declared != {native}:
@@ -171,14 +202,27 @@ class StatusAdapter(NativeStatusAdapter):
         return super().blockers(record, desired)
 
     def write(self, record, desired):
-        if desired not in self.capabilities[record.media].writable or self.blockers(record, desired):
-            raise WeTrakrSyncError("status_transition_blocked")
-        native = "hold" if desired == Status.ON_HOLD else desired.value
+        error = self.write_many([(record, desired)])[0]
+        if error is not None:
+            raise error
+
+    def write_many(self, entries):
         adapter = self.adapter()
-        with write_lock(adapter):
-            result = body_of(request(adapter, "POST", "/sync/tracking", json={
-                record.media: [{**identifier(record.item["ids"]), "status": native}], "allow_rewatch": False,
-            }))
-        if (not isinstance(result, Mapping) or not any(key in result for key in ("added", "existing"))
-                or any(failures(result.get(key)) for key in ("errored", "error", "notFound", "not_found"))):
-            raise WeTrakrSyncError("status_write_rejected")
+
+        def row(record, desired):
+            if desired not in self.capabilities[record.media].writable or self.blockers(record, desired):
+                raise WeTrakrSyncError("status_transition_blocked")
+            return "tracking", (record.media, {**identifier(record.item["ids"]), "status": "hold" if desired == Status.ON_HOLD else desired.value})
+
+        def send(_, rows):
+            body = defaultdict(list)
+            for media, item in rows:
+                body[media].append(item)
+            with write_lock(adapter):
+                result = body_of(request(adapter, "POST", "/sync/tracking", json={**body, "allow_rewatch": False}))
+            if not isinstance(result, Mapping) or not any(key in result for key in ("added", "existing")):
+                raise WeTrakrSyncError("status_write_rejected")
+            return echo_failures([item for _, item in rows], WeTrakrSyncError("status_write_rejected"),
+                                 *(result.get(key) for key in ("errored", "error", "notFound", "not_found")))
+
+        return write_batches(entries, row, send, size=WRITE_BATCH)

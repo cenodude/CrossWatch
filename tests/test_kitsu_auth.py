@@ -59,7 +59,8 @@ def test_password_exchange_form_encoded_and_never_retained(monkeypatch, caplog):
     assert calls[0][0] == auth.TOKEN_URL
     assert calls[0][1]["data"] == {"grant_type": "password", "username": "tester", "password": "p+&= secret"}
     assert calls[0][1]["allow_redirects"] is False
-    assert set(result) == {"access_token", "refresh_token", "expires_at", "scope", "reauth_required", "user"}
+    assert set(result) == {"access_token", "refresh_token", "expires_at", "scope", "reauth_required", "user", "auth_completed_at"}
+    assert int(result["auth_completed_at"]) > 0
     assert result["user"] == {"id": "7", "name": "Test"}
     assert "secret" not in caplog.text
 

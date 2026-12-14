@@ -10,7 +10,19 @@ from cw_platform.id_map import canonical_key, minimal as id_minimal
 
 from .._log import log as cw_log
 from .._tmdb_lookup import tmdb_resolver
-from ._common import cfg_section, media_type_for_item, paged_items, read_json, state_file, tmdb_id_for_item, write_json
+from ._common import (
+    LIST_PUT_MIN_CHANGES,
+    cfg_section,
+    list_identity,
+    list_rows,
+    media_type_for_item,
+    paged_items,
+    put_list,
+    read_json,
+    state_file,
+    tmdb_id_for_item,
+    write_json,
+)
 
 
 def _dbg(event: str, **fields: Any) -> None:
@@ -137,6 +149,30 @@ def _fetch_all_items(adapter: Any, list_id: str) -> tuple[dict[str, dict[str, An
     return out, remote_ids
 
 
+def _bulk(adapter: Any, list_id: str, *, add: tuple[tuple[int, str], ...] = (), remove: frozenset[tuple[int, str]] = frozenset()) -> tuple[dict[tuple[int, str], str], dict[str, str]] | None:
+    if put_list(adapter, list_id, list_rows(adapter, list_id), add=add, remove=remove) is None:
+        return None
+    after = list_rows(adapter, list_id)
+    if after is None:
+        return None
+    present: dict[tuple[int, str], str] = {}
+    remote_ids: dict[str, str] = {}
+    for row in after:
+        ident = list_identity(row)
+        mini = _to_minimal(row)
+        rid = str(row.get("id") or "").strip()
+        if ident is None or not mini or not rid:
+            continue
+        present[ident] = rid
+        remote_ids[_item_key(mini)] = rid
+    return present, remote_ids
+
+
+def _identity(mini: Mapping[str, Any]) -> tuple[int, str] | None:
+    tmdb = tmdb_id_for_item(mini)
+    return (int(tmdb), media_type_for_item(mini)) if tmdb is not None else None
+
+
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     list_id = _ensure_watchlist(adapter)
     if not list_id:
@@ -161,18 +197,29 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
     unresolved: list[dict[str, Any]] = []
     ok = 0
     resolve = tmdb_resolver(adapter)
+    pending: list[tuple[dict[str, Any], str, tuple[int, str]]] = []
     for raw in items_list:
         it = raw if tmdb_id_for_item(id_minimal(raw)) is not None else resolve(raw)
         mini = id_minimal(it)
         orig = id_minimal(raw)
         key = _item_key(mini)
-        tmdb = tmdb_id_for_item(mini)
-        if tmdb is None:
+        ident = _identity(mini)
+        if ident is None:
             unresolved.append({"item": orig, "hint": "missing_tmdb_id"})
             continue
         if key in remote_ids:
             continue
-        media = media_type_for_item(mini)
+        pending.append((orig, key, ident))
+    bulk = _bulk(adapter, list_id, add=tuple(ident for _, _, ident in pending)) if len(pending) >= LIST_PUT_MIN_CHANGES else None
+    if bulk is not None:
+        present, remote_ids = bulk
+        for orig, _key, ident in pending:
+            if ident in present:
+                ok += 1
+            else:
+                unresolved.append({"item": orig, "hint": "write_not_verified"})
+        pending = []
+    for orig, key, (tmdb, media) in pending:
         r = adapter.client.post(
             f"/api/external/lists/{list_id}/items",
             json={"tmdb_id": int(tmdb), "media_type": media},
@@ -205,6 +252,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
 
     unresolved: list[dict[str, Any]] = []
     ok = 0
+    pending: list[tuple[dict[str, Any], str, str]] = []
     for it in items_list:
         mini = id_minimal(it)
         key = _item_key(mini)
@@ -212,6 +260,18 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
         if not item_id:
             unresolved.append({"item": mini, "hint": "missing_remote_item_id"})
             continue
+        pending.append((mini, key, item_id))
+    targets = {ident for mini, _, _ in pending if (ident := _identity(mini)) is not None}
+    bulk = _bulk(adapter, list_id, remove=frozenset(targets)) if len(pending) >= LIST_PUT_MIN_CHANGES and len(targets) == len(pending) else None
+    if bulk is not None:
+        present, remote_ids = bulk
+        for mini, _key, _item_id in pending:
+            if _identity(mini) in present:
+                unresolved.append({"item": mini, "hint": "write_not_verified"})
+            else:
+                ok += 1
+        pending = []
+    for mini, key, item_id in pending:
         r = adapter.client.delete(f"/api/external/lists/{list_id}/items/{item_id}")
         if 200 <= r.status_code < 300:
             remote_ids.pop(key, None)

@@ -26,7 +26,7 @@ from providers.sync.flicklist._common import (
     tag_dropped_shows as flicklist_tag_dropped_shows,
 )
 
-__VERSION__ = "1.3"
+__VERSION__ = "1.4"
 _MANUAL_RATING_SCALE = {"step": 0.5}
 __all__ = ["get_manifest", "FLICKLISTModule", "OPS", "feat_collection", "feat_history", "feat_playlists", "feat_progress", "feat_ratings", "feat_watchlist"]
 
@@ -360,6 +360,13 @@ class _FLICKLISTOPS:
 
     def health(self, cfg: Mapping[str, Any]) -> Mapping[str, Any]:
         return self._adapter(cfg).health()
+
+    def same_watch_adds(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
+        if feature != "history":
+            return list(items), []
+        from providers.scrobble.routes import REWATCH_WINDOW_HOURS
+
+        return feat_history.same_watch_adds(self._adapter(cfg), list(items), REWATCH_WINDOW_HOURS * 3600)
 
     def build_index(self, cfg: Mapping[str, Any], *, feature: str) -> Mapping[str, dict[str, Any]]:
         return self._adapter(cfg).build_index(feature)

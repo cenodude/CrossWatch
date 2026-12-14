@@ -24,7 +24,7 @@ from ._common import (
     punchplay_request,
     request_id_of,
     safe_json,
-    snapshot_pages,
+    resource_pages,
     _dbg,
     _info,
     _warn,
@@ -306,7 +306,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
             collect(row, source="in_progress")
 
     snapshot_rows = 0
-    for page in snapshot_pages(adapter, "playback", feature=FEATURE):
+    for page in resource_pages(adapter, "playback", feature=FEATURE):
         for row in page:
             snapshot_rows += 1
             collect(row, source="snapshot")

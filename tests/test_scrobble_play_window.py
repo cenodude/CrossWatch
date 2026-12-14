@@ -217,7 +217,7 @@ def test_punchplay_second_finished_play_inside_the_window_is_not_sent(punchplay)
 
     target.send(_event("start", 5, "s1"))
     target.send(_event("stop", 97, "s1"))
-    target.send(_event("start", 5, "s2"))
+    target.send(_event("start", 90, "s2"))
 
     assert target.send(_event("stop", 98, "s2")) == SKIPPED
     assert calls == ["start", "stop", "start"]

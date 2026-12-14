@@ -31,6 +31,7 @@ let saving = false;
 let confirmDelete = false;
 let deleteTimer = 0;
 let activeTab = "route";
+let advancedOpen = false;
 let modalKey = "";
 const lastTab = {};
 let boundRoot = null;
@@ -514,11 +515,68 @@ async function fetchTofaRule(instance) {
   }
 }
 
+function globalWatchedThreshold() {
+  const global = props.overview?.source_state?.watch_defaults?.watched_at;
+  return Number.isFinite(Number(global)) && global !== null && global !== "" ? Number(global) : 90;
+}
+
 function routeWatchedThreshold() {
   const raw = root?.querySelector("#scr-watched")?.value;
   if (raw !== undefined && raw !== "") return Number(raw);
-  const global = props.overview?.source_state?.watch_defaults?.watched_at;
-  return Number.isFinite(Number(global)) && global !== null && global !== "" ? Number(global) : 90;
+  return globalWatchedThreshold();
+}
+
+function watchedRange(sink, ...values) {
+  const policy = props.overview?.watch_policies?.[String(sink || "").toLowerCase()];
+  const floor = Math.min(100, Math.max(0, Math.round(Number(policy?.minimum) || 0)));
+  if (policy && !policy.follows && floor > 0) return { min: Number.isFinite(values[0]) ? Math.min(floor, Math.max(0, Math.round(values[0]))) : floor, max: 100 };
+  const known = values.filter(Number.isFinite).map((v) => Math.max(0, Math.round(v)));
+  return { min: Math.min(Math.max(floor, 50), ...known), max: 100 };
+}
+
+function thresholdPos(value, min, max) {
+  return max > min ? ((value - min) / (max - min)) * 100 : 0;
+}
+
+function thresholdState(custom) {
+  return custom
+    ? `<span>${TH("scrobbler.routeModal.thresholdCustom")}</span><button type="button" class="cw-threshold-reset" data-watched-reset>${TH("scrobbler.routeModal.useGlobal")}</button>`
+    : `<span>${TH("scrobbler.routeModal.thresholdGlobal", {percent: String(globalWatchedThreshold())})}</span>`;
+}
+
+function watchedBar(r) {
+  const saved = r.options.scrobble?.watched_at;
+  const custom = saved !== undefined && saved !== null && saved !== "" && Number.isFinite(Number(saved));
+  const { min, max } = watchedRange(r.sink, custom ? Number(saved) : NaN, globalWatchedThreshold());
+  const value = Math.min(max, Math.max(min, Math.round(custom ? Number(saved) : globalWatchedThreshold())));
+  const name = T("scrobbler.routeModal.watched");
+  return `
+      <div class="cw-threshold">
+        <div class="cw-threshold-head"><span class="scrm-label-text">${esc(name)}${fieldHelp(T("scrobbler.routeModal.watchedHint"))}</span><span class="cw-threshold-state" id="scr-watched-state">${thresholdState(custom)}</span></div>
+        <div class="cw-tape-track cw-threshold-track" style="--seek:${thresholdPos(value, min, max)}%">
+          <span class="cw-tape-rail"><i></i></span>
+          <span class="cw-tape-seek"><b>${value}%</b></span>
+          <input type="range" id="scr-watched-range" min="${min}" max="${max}" step="1" value="${value}" aria-label="${esc(name)}">
+        </div>
+        <div class="cw-threshold-scale"><span>${min}%</span><span>${max}%</span></div>
+        <input type="hidden" id="scr-watched" value="${custom ? Math.round(Number(saved)) : ""}">
+      </div>`;
+}
+
+function paintWatchedBar(custom) {
+  const input = root?.querySelector("#scr-watched-range");
+  const track = input?.closest(".cw-threshold-track");
+  if (!input || !track) return;
+  if (!custom) input.value = String(Math.min(Number(input.max), Math.max(Number(input.min), Math.round(globalWatchedThreshold()))));
+  track.style.setProperty("--seek", `${thresholdPos(Number(input.value), Number(input.min), Number(input.max))}%`);
+  const pill = track.querySelector(".cw-tape-seek b");
+  if (pill) pill.textContent = `${input.value}%`;
+  const hidden = root.querySelector("#scr-watched");
+  if (hidden) hidden.value = custom ? input.value : "";
+  const status = root.querySelector("#scr-watched-state");
+  if (status) status.innerHTML = thresholdState(custom);
+  paintTofaRule();
+  paintWatchPolicy();
 }
 
 function watchPolicyNote() {
@@ -670,17 +728,22 @@ function optionsPanel(r) {
         <span class="material-symbols-rounded scrm-journey-icon">tune</span>
         <div><strong>${TH("scrobbler.routeModal.routeLevel")}</strong><p>${TH("scrobbler.routeModal.routeLevelHint")}<br><b>${TH("scrobbler.routeModal.leaveDefaults")}</b></p></div>
       </div>
+      ${watchedBar(r)}
+      ${watchPolicyNote()}
       <div class="scrm-fields three">
         ${field(T("scrobbler.routeModal.autoRemove"), `<select class="input" id="scr-auto"><option value="inherit" ${r.options.auto_remove_watchlist === "inherit" ? "selected" : ""}>${TH("scrobbler.routeModal.inherit")}</option><option value="on" ${r.options.auto_remove_watchlist === "on" ? "selected" : ""}>${TH("scrobbler.routeModal.on")}</option><option value="off" ${r.options.auto_remove_watchlist === "off" ? "selected" : ""}>${TH("scrobbler.routeModal.off")}</option></select>`, "", T("scrobbler.routeModal.autoRemoveHint"))}
-        ${field(T("scrobbler.routeModal.watched"), `<input class="input" id="scr-watched" type="number" min="${esc(props.overview?.watch_policies?.[String(r.sink || "").toLowerCase()]?.minimum ?? 0)}" max="100" value="${esc(r.options.scrobble?.watched_at ?? "")}" placeholder="${TH("scrobbler.routeModal.global")}">`, "", T("scrobbler.routeModal.watchedHint"))}
-        ${field(T("scrobbler.routeModal.finalStop"), `<input class="input" id="scr-force" type="number" min="0" max="100" value="${esc(r.options.scrobble?.force_stop_at ?? "")}" placeholder="${TH("scrobbler.routeModal.global")}">`, "", T("scrobbler.routeModal.finalStopHint"))}
-        ${field(T("scrobbler.routeModal.progressStep"), `<input class="input" id="scr-progress-step" type="number" min="15" max="50" value="${esc(r.options.scrobble?.progress_step ?? "")}" placeholder="${TH("scrobbler.routeModal.global")}">`, "", T("scrobbler.routeModal.progressStepHint"))}
-        ${field(T("scrobbler.routeModal.pauseDebounce"), `<input class="input" id="scr-watch-pause" type="number" min="0" max="3600" value="${esc(r.options.watch?.pause_debounce_seconds ?? "")}" placeholder="${TH("scrobbler.routeModal.global")}">`, "", T("scrobbler.routeModal.pauseDebounceHint"))}
-        ${field(T("scrobbler.routeModal.suppressStart"), `<input class="input" id="scr-watch-suppress" type="number" min="0" max="100" value="${esc(r.options.watch?.suppress_start_at ?? "")}" placeholder="${TH("scrobbler.routeModal.global")}">`, "", T("scrobbler.routeModal.suppressStartHint"))}
-        ${["emby", "jellyfin", "kodi", "scrob", "silo"].includes(r.provider) ? field(T("scrobbler.routeModal.poll"), `<input class="input" id="scr-watch-poll" type="number" min="5" max="60" value="${esc(r.options.watch?.poll_seconds ?? "")}" placeholder="10">`, "", T("scrobbler.routeModal.pollHint")) : ""}
-        ${["emby", "jellyfin", "kodi", "scrob", "silo"].includes(r.provider) ? field(T("scrobbler.routeModal.idlePoll"), `<input class="input" id="scr-watch-idle-poll" type="number" min="5" max="120" value="${esc(r.options.watch?.idle_poll_seconds ?? "")}" placeholder="30">`, "", T("scrobbler.routeModal.idlePollHint")) : ""}
       </div>
-      ${watchPolicyNote()}
+      <details class="cw-advanced" data-advanced ${advancedOpen ? "open" : ""}>
+        <summary><span class="material-symbols-rounded" aria-hidden="true">expand_more</span><strong>${TH("common.labels.advanced")}</strong><small>${TH("scrobbler.routeModal.advancedHint")}</small></summary>
+        <div class="scrm-fields three">
+          ${field(T("scrobbler.routeModal.finalStop"), `<input class="input" id="scr-force" type="number" min="0" max="100" value="${esc(r.options.scrobble?.force_stop_at ?? "")}" placeholder="${TH("scrobbler.routeModal.global")}">`, "", T("scrobbler.routeModal.finalStopHint"))}
+          ${field(T("scrobbler.routeModal.progressStep"), `<input class="input" id="scr-progress-step" type="number" min="15" max="50" value="${esc(r.options.scrobble?.progress_step ?? "")}" placeholder="${TH("scrobbler.routeModal.global")}">`, "", T("scrobbler.routeModal.progressStepHint"))}
+          ${field(T("scrobbler.routeModal.pauseDebounce"), `<input class="input" id="scr-watch-pause" type="number" min="0" max="3600" value="${esc(r.options.watch?.pause_debounce_seconds ?? "")}" placeholder="${TH("scrobbler.routeModal.global")}">`, "", T("scrobbler.routeModal.pauseDebounceHint"))}
+          ${field(T("scrobbler.routeModal.suppressStart"), `<input class="input" id="scr-watch-suppress" type="number" min="0" max="100" value="${esc(r.options.watch?.suppress_start_at ?? "")}" placeholder="${TH("scrobbler.routeModal.global")}">`, "", T("scrobbler.routeModal.suppressStartHint"))}
+          ${["emby", "jellyfin", "kodi", "scrob", "silo"].includes(r.provider) ? field(T("scrobbler.routeModal.poll"), `<input class="input" id="scr-watch-poll" type="number" min="5" max="60" value="${esc(r.options.watch?.poll_seconds ?? "")}" placeholder="10">`, "", T("scrobbler.routeModal.pollHint")) : ""}
+          ${["emby", "jellyfin", "kodi", "scrob", "silo"].includes(r.provider) ? field(T("scrobbler.routeModal.idlePoll"), `<input class="input" id="scr-watch-idle-poll" type="number" min="5" max="120" value="${esc(r.options.watch?.idle_poll_seconds ?? "")}" placeholder="30">`, "", T("scrobbler.routeModal.idlePollHint")) : ""}
+        </div>
+      </details>
       ${r.provider === "tofa" ? `<div class="scrm-note" id="scr-tofa-rule"><span class="material-symbols-rounded">sync</span><span>${TH("scrobbler.routeModal.tofa.reading")}</span></div>` : ""}
       ${unresolvedFallback}
       ${pkcSupport}
@@ -1018,6 +1081,7 @@ export async function mount(shell, incoming = {}) {
   destinationLibraries.clear();
   modalKey = String(props.mode === "create" ? "__new__" : (props.route?.id || "__new__"));
   activeTab = normalizeActiveTab("route");
+  advancedOpen = false;
   if (root) root.dataset.scrmTab = activeTab;
   await loadUserProfiles();
   selectedUserProfileId = String(props.route?.profile_id || "");
@@ -1027,6 +1091,11 @@ export async function mount(shell, incoming = {}) {
   const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
   if (controller) boundRoot.__cwScrobblerRouteAbort = controller;
   clickHandler = async (e) => {
+    if (e.target.closest("[data-watched-reset]")) {
+      e.preventDefault();
+      paintWatchedBar(false);
+      return;
+    }
     if (e.target.closest("[data-close]")) {
       e.preventDefault();
       window.cxCloseModal?.();
@@ -1121,8 +1190,7 @@ export async function mount(shell, incoming = {}) {
     draft.options.destination = { ...(draft.options.destination || {}), libraries: [] };
   };
   changeHandler = (e) => {
-    if (e.target.id === "scr-watched") paintTofaRule();
-    if (e.target.id === "scr-watched") paintWatchPolicy();
+    if (e.target.id === "scr-watched-range") paintWatchedBar(true);
     if (["scr-provider", "scr-sink"].includes(e.target.id)) {
       const keepTab = currentActiveTab();
       const beforeKey = destinationKey(ensureDraft().sink, ensureDraft().sink_instance);
@@ -1162,6 +1230,12 @@ export async function mount(shell, incoming = {}) {
   };
   boundRoot.addEventListener("click", clickHandler, controller ? { signal: controller.signal } : undefined);
   boundRoot.addEventListener("change", changeHandler, controller ? { signal: controller.signal } : undefined);
+  boundRoot.addEventListener("input", (e) => {
+    if (e.target.id === "scr-watched-range") paintWatchedBar(true);
+  }, controller ? { signal: controller.signal } : undefined);
+  boundRoot.addEventListener("toggle", (e) => {
+    if (e.target?.matches?.("details[data-advanced]")) advancedOpen = e.target.open;
+  }, controller ? { capture: true, signal: controller.signal } : true);
 }
 
 export function unmount() {

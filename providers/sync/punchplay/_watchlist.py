@@ -25,7 +25,7 @@ from ._common import (
     punchplay_request,
     request_id_of,
     safe_json,
-    snapshot_pages,
+    resource_pages,
     _dbg,
     _info,
     _warn,
@@ -230,7 +230,7 @@ def _index_snapshot_items(adapter: Any, lists: Iterable[Mapping[str, Any]], coll
 
     seen_rows = 0
     matched_rows = 0
-    for page in snapshot_pages(adapter, "list_item", feature=FEATURE):
+    for page in resource_pages(adapter, "list_item", feature=FEATURE):
         for row in page:
             seen_rows += 1
             data = _row_data(row)

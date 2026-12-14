@@ -3312,16 +3312,24 @@ def _keep_newer_token(new: dict[str, Any], old: dict[str, Any], expiry_key: str)
         elif not new_rt and history:
             new[_TOKEN_LINEAGE_KEY] = history
         return False
-    if _token_digest(new_rt) in old_lineage:
+    if _token_digest(new_rt) in old_lineage and not _newer_login(new, old):
         for key in (*_ROTATING_TOKEN_FIELDS, expiry_key, _TOKEN_LINEAGE_KEY, _AUTH_COMPLETED_KEY):
             if key in old:
                 new[key] = copy.deepcopy(old[key])
             else:
                 new.pop(key, None)
         return True
+    history = [digest for digest in history if digest != _token_digest(new_rt)]
     if history:
         new[_TOKEN_LINEAGE_KEY] = history
     return False
+
+
+def _newer_login(new: dict[str, Any], old: dict[str, Any]) -> bool:
+    try:
+        return int(str(new.get(_AUTH_COMPLETED_KEY) or 0)) > int(str(old.get(_AUTH_COMPLETED_KEY) or 0))
+    except ValueError:
+        return False
 
 
 def _preserve_rotated_tokens(data: dict[str, Any], prev: dict[str, Any]) -> list[str]:

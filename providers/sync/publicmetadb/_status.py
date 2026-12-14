@@ -52,8 +52,24 @@ def snapshot(adapter):
     return result
 
 
-def fingerprints(data):
-    return {name: sorted(digest(row) for row in rows) for name, rows in data.items()}
+def title_fingerprints(data):
+    owned = defaultdict(lambda: defaultdict(list))
+    for name, rows in data.items():
+        if name in {"dropped", "lists"}:
+            continue
+        for row in rows:
+            try:
+                key = title(row, show=name == "watched/shows")[0]
+            except RuntimeError:
+                key = None
+            owned[key][name].append(digest(row))
+    shared = owned.get(None, {})
+
+    def protected(key):
+        own = owned.get(key, {})
+        return {name: sorted(own.get(name, []) + shared.get(name, [])) for name in sorted(set(own) | set(shared))}
+
+    return protected
 
 
 def watchlists(adapter, rows):
@@ -198,7 +214,7 @@ class StatusAdapter(NativeStatusAdapter):
         for key in coords:
             if key not in aggregates:
                 bad.setdefault(key, "publicmetadb_status_missing_progress")
-        protected = fingerprints({k: v for k, v in data.items() if k != "dropped"})
+        protected = title_fingerprints(data)
         result = {}
         for key, item in titles.items():
             show = item["type"] == "show"
@@ -215,11 +231,9 @@ class StatusAdapter(NativeStatusAdapter):
             untracked = not show and not counts[key]
             native = ("planned" if key in listed else "completed" if completed else "dropped" if key in hidden and show else
                       "watching" if partial else "caught_up" if caught_up else "untracked" if untracked else "unknown")
-            obs = observation(native, self.statuses, protected, watchlisted=key in listed)
+            obs = observation(native, self.statuses, protected(key), watchlisted=key in listed)
             result[key] = Record(key, "shows" if show else "movies", item, obs,
                                  {"partial": partial, "completed": completed, "has_history": bool(counts[key]), "has_playback": key in active})
-        if fingerprints(data) != fingerprints(snapshot(adapter)):
-            raise RuntimeError("publicmetadb_status_snapshot_changed")
         return result
 
     def identify(self, row, *, show=False):

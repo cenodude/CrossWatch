@@ -93,6 +93,7 @@ def login(username: str, password: str) -> dict[str, Any]:
     with requests.Session() as session:
         response = request_with_auth(session, "GET", IDENTITY_URL, cfg={"kitsu": tokens})
         tokens["user"] = identity(response)
+    tokens["auth_completed_at"] = str(time.time_ns())
     return tokens
 
 

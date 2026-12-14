@@ -217,6 +217,20 @@ def _payload_for_item(item: Mapping[str, Any]) -> tuple[dict[str, Any] | None, s
     }, None
 
 
+RESUME_BATCH_MAX = 50
+
+
+def _batch(adapter: Any, payloads: list[dict[str, Any]]) -> tuple[list[Mapping[str, Any]] | None, bool, int]:
+    r = adapter.client.post("/api/external/resume/batch", json={"items": payloads})
+    data = adapter.client.safe_json(r) if 200 <= r.status_code < 300 else None
+    results = data.get("results") if isinstance(data, Mapping) else None
+    if not isinstance(results, list) or len(results) != len(payloads) or not all(isinstance(row, Mapping) for row in results):
+        refused = 400 <= r.status_code < 500 and r.status_code != 408
+        _warn("batch_failed", status=r.status_code, refused=refused, body=(r.text or "")[:200])
+        return None, refused, int(r.status_code)
+    return results, False, int(r.status_code)
+
+
 def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dict[str, Any]]]:
     items_list = list(items or [])
     shadow = _shadow_load()
@@ -225,21 +239,45 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
     ok = 0
 
     resolve = tmdb_resolver(adapter)
+    pending: list[tuple[dict[str, Any], str, dict[str, Any]]] = []
     for raw in items_list:
         it = raw if _payload_for_item(raw)[0] is not None else resolve(raw)
-        mini = id_minimal(it)
-        orig = id_minimal(raw)
         payload, hint = _payload_for_item(it)
         if payload is None:
-            unresolved.append({"item": orig, "hint": hint or "unsupported_progress_item"})
+            unresolved.append({"item": id_minimal(raw), "hint": hint or "unsupported_progress_item"})
             continue
+        pending.append((id_minimal(raw), _item_key(id_minimal(it)), payload))
 
+    single: list[tuple[dict[str, Any], str, dict[str, Any]]] = []
+    batched = False
+    if len(pending) > 1:
+        for start in range(0, len(pending), RESUME_BATCH_MAX):
+            chunk = pending[start:start + RESUME_BATCH_MAX]
+            results, refused, status = _batch(adapter, [payload for _, _, payload in chunk])
+            if results is None and refused:
+                single.extend(chunk)
+                continue
+            batched = True
+            if results is None:
+                unresolved.extend({"item": orig, "hint": f"batch_uncertain:http:{status}"} for orig, _key, _payload in chunk)
+                continue
+            for (orig, key, _payload), result in zip(chunk, results):
+                action = str(result.get("action") or "").strip().lower()
+                if action in ("saved", "completed", "ignored"):
+                    if action != "saved":
+                        remote_ids.pop(key, None)
+                    ok += 1
+                else:
+                    unresolved.append({"item": orig, "hint": f"batch_error:{str(result.get('error') or action or 'unknown')[:80]}"})
+    else:
+        single = pending
+
+    for orig, key, payload in single:
         r = adapter.client.post("/api/external/resume", json=payload)
         if 200 <= r.status_code < 300:
             data = adapter.client.safe_json(r)
             item = data.get("item") if isinstance(data, Mapping) else None
             action = str(data.get("action") or "").strip().lower() if isinstance(data, Mapping) else ""
-            key = _item_key(mini)
             if isinstance(item, Mapping):
                 rid = str(item.get("id") or "").strip()
                 if rid:
@@ -251,8 +289,13 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
             _warn("write_failed", op="add", status=r.status_code, body=(r.text or "")[:200])
             unresolved.append({"item": orig, "hint": f"http:{r.status_code}"})
 
+    if batched:
+        try:
+            _, remote_ids = _fetch_all_items(adapter)
+        except Exception as exc:
+            _warn("refresh_failed", error=str(exc)[:200])
     _shadow_save(remote_ids)
-    _info("write_done", op="add", applied=ok, unresolved=len(unresolved))
+    _info("write_done", op="add", applied=ok, unresolved=len(unresolved), batched=batched)
     return ok, unresolved
 
 

@@ -9,7 +9,7 @@
   const label = (v) => providerMeta().label?.(v) || String(v || "").toUpperCase();
   const logo = (v) => providerMeta().logoPath?.(v) || "";
   const plexRatingSinks = ["kitsu", "myanimelist", "crosswatch", "trakt", "simkl", "mdblist", "floppy", "punchplay", "flicklist", "wetrakr", "movieparadise", "anilist", "scrob", "silo"];
-  const state = { root: null, overview: null, busy: false, panels: { watcherDefaults: false, ratings: false, webhookDefaults: false }, delBtn: null, delTimer: 0, regenBtn: null, regenTimer: 0, hybridDismissed: false };
+  const state = { root: null, overview: null, busy: false, panels: { watcherDefaults: false, watcherAdvanced: false, ratings: false, webhookDefaults: false }, delBtn: null, delTimer: 0, regenBtn: null, regenTimer: 0, hybridDismissed: false };
 
   async function authSetupBlocked() {
     const boot = w.__cwAuthBootstrapState;
@@ -345,6 +345,43 @@
     `;
   }
 
+  function thresholdPos(value, min, max) {
+    return max > min ? ((value - min) / (max - min)) * 100 : 0;
+  }
+
+  function thresholdState(value) {
+    const label = `<span>${TH("scrobbler.routeModal.thresholdDefault", {percent: "90"})}</span>`;
+    return Number(value) === 90 ? label : `${label}<button type="button" class="cw-threshold-reset" data-threshold-reset>${TH("scrobbler.routeModal.useDefault")}</button>`;
+  }
+
+  function paintThreshold(input) {
+    const track = input.closest(".cw-threshold-track");
+    if (!track) return;
+    track.style.setProperty("--seek", `${thresholdPos(Number(input.value), Number(input.min), Number(input.max))}%`);
+    const pill = track.querySelector(".cw-tape-seek b");
+    if (pill) pill.textContent = `${input.value}%`;
+    const status = input.closest(".cw-threshold")?.querySelector(".cw-threshold-state");
+    if (status) status.innerHTML = thresholdState(input.value);
+  }
+
+  function thresholdBar(saved) {
+    const set = saved !== undefined && saved !== null && saved !== "" && Number.isFinite(Number(saved));
+    const value = set ? Math.round(Number(saved)) : 90;
+    const min = Math.min(80, value), max = Math.max(95, value);
+    const pos = thresholdPos(value, min, max);
+    const name = T("scrobbler.routeModal.watched");
+    return `
+      <div class="cw-threshold">
+        <div class="cw-threshold-head"><span class="sc2-label-text">${esc(name)}${fieldHelp(T("scrobbler.page.watchedHelp"))}</span><span class="cw-threshold-state">${thresholdState(value)}</span></div>
+        <div class="cw-tape-track cw-threshold-track" style="--seek:${pos}%">
+          <span class="cw-tape-rail"><i></i></span>
+          <span class="cw-tape-seek"><b>${value}%</b></span>
+          <input type="range" min="${min}" max="${max}" step="1" value="${value}" data-setting-num="watch_watched_at" aria-label="${esc(name)}">
+        </div>
+        <div class="cw-threshold-scale"><span>${min}%</span><span>${max}%</span></div>
+      </div>`;
+  }
+
   function renderWatcherDefaults(o) {
     const st = o.source_state || {};
     const wd = st.watch_defaults || {};
@@ -362,13 +399,16 @@
         <div class="sc2-collapse-body">
           <button type="button" class="sc2-setting-row ${autoOn ? "is-on" : "is-off"}" data-setting-toggle="auto-remove" title="${autoOn ? T("scrobbler.page.disableAutoRemove") : T("scrobbler.page.enableAutoRemove")}" aria-pressed="${autoOn ? "true" : "false"}"><span class="sc2-setting-ico material-symbols-rounded">bookmark_remove</span><span class="sc2-setting-copy"><strong>${TH("scrobbler.page.autoRemove")}</strong><small>${TH("scrobbler.page.autoRemoveHint")}</small></span><span class="sc2-setting-state">${autoOn ? T("scrobbler.page.on") : T("scrobbler.page.off")}</span></button>
           <div class="sc2-inline-note"><span class="material-symbols-rounded">info</span><span>${TH("scrobbler.page.applyAll")}<br><strong>${TH("scrobbler.routeModal.leaveDefaults")}</strong></span></div>
-          <div class="sc2-defaults-grid">
-            <label class="sc2-field"><span class="sc2-label-text">${TH("scrobbler.routeModal.watched")}${fieldHelp(T("scrobbler.page.watchedHelp"))}</span><input class="input" type="number" min="0" max="100" data-setting-num="watch_watched_at" value="${esc(wd.watched_at ?? "")}" placeholder="${TH("scrobbler.page.default")}"></label>
-            <label class="sc2-field"><span class="sc2-label-text">${TH("scrobbler.routeModal.finalStop")}${fieldHelp(T("scrobbler.page.finalStopHelp"))}</span><input class="input" type="number" min="0" max="100" data-setting-num="watch_force_stop_at" value="${esc(wd.force_stop_at ?? "")}" placeholder="${TH("scrobbler.page.default")}"></label>
-            <label class="sc2-field"><span class="sc2-label-text">${TH("scrobbler.routeModal.progressStep")}${fieldHelp(T("scrobbler.routeModal.progressStepHint"))}</span><input class="input" type="number" min="15" max="50" data-setting-num="watch_progress_step" value="${esc(wd.progress_step ?? "")}" placeholder="${TH("scrobbler.page.default")}"></label>
-            <label class="sc2-field"><span class="sc2-label-text">${TH("scrobbler.routeModal.pauseDebounce")}${fieldHelp(T("scrobbler.page.pauseHelp"))}</span><input class="input" type="number" min="0" max="3600" data-setting-num="watch_pause_debounce_seconds" value="${esc(wd.pause_debounce_seconds ?? "")}" placeholder="${TH("scrobbler.page.default")}"></label>
-            <label class="sc2-field"><span class="sc2-label-text">${TH("scrobbler.routeModal.suppressStart")}${fieldHelp(T("scrobbler.page.suppressHelp"))}</span><input class="input" type="number" min="0" max="100" data-setting-num="watch_suppress_start_at" value="${esc(wd.suppress_start_at ?? "")}" placeholder="${TH("scrobbler.page.default")}"></label>
-          </div>
+          ${thresholdBar(wd.watched_at)}
+          <details class="cw-advanced" data-advanced="watcherAdvanced" ${state.panels.watcherAdvanced ? "open" : ""}>
+            <summary><span class="material-symbols-rounded" aria-hidden="true">expand_more</span><strong>${TH("common.labels.advanced")}</strong><small>${TH("scrobbler.routeModal.advancedHint")}</small></summary>
+            <div class="sc2-defaults-grid">
+              <label class="sc2-field"><span class="sc2-label-text">${TH("scrobbler.routeModal.finalStop")}${fieldHelp(T("scrobbler.page.finalStopHelp"))}</span><input class="input" type="number" min="0" max="100" data-setting-num="watch_force_stop_at" value="${esc(wd.force_stop_at ?? "")}" placeholder="${TH("scrobbler.page.default")}"></label>
+              <label class="sc2-field"><span class="sc2-label-text">${TH("scrobbler.routeModal.progressStep")}${fieldHelp(T("scrobbler.routeModal.progressStepHint"))}</span><input class="input" type="number" min="15" max="50" data-setting-num="watch_progress_step" value="${esc(wd.progress_step ?? "")}" placeholder="${TH("scrobbler.page.default")}"></label>
+              <label class="sc2-field"><span class="sc2-label-text">${TH("scrobbler.routeModal.pauseDebounce")}${fieldHelp(T("scrobbler.page.pauseHelp"))}</span><input class="input" type="number" min="0" max="3600" data-setting-num="watch_pause_debounce_seconds" value="${esc(wd.pause_debounce_seconds ?? "")}" placeholder="${TH("scrobbler.page.default")}"></label>
+              <label class="sc2-field"><span class="sc2-label-text">${TH("scrobbler.routeModal.suppressStart")}${fieldHelp(T("scrobbler.page.suppressHelp"))}</span><input class="input" type="number" min="0" max="100" data-setting-num="watch_suppress_start_at" value="${esc(wd.suppress_start_at ?? "")}" placeholder="${TH("scrobbler.page.default")}"></label>
+            </div>
+          </details>
         </div>
       </section>
     `;
@@ -658,7 +698,25 @@
       if (!num || num.value === "") return;
       await saveSettings({ [num.getAttribute("data-setting-num")]: Number(num.value) });
     });
+    state.root.addEventListener("input", (e) => {
+      if (e.target.matches?.(".cw-threshold-track input[type=range]")) paintThreshold(e.target);
+    });
+    state.root.addEventListener("toggle", (e) => {
+      const key = e.target?.dataset?.advanced;
+      if (key && key in state.panels) state.panels[key] = e.target.open;
+    }, true);
     state.root.addEventListener("click", async (e) => {
+      const reset = e.target.closest("[data-threshold-reset]");
+      if (reset) {
+        e.preventDefault();
+        const input = reset.closest(".cw-threshold")?.querySelector("input[type=range]");
+        if (input) {
+          input.value = "90";
+          paintThreshold(input);
+        }
+        await saveSettings({ watch_watched_at: 90 });
+        return;
+      }
       const watch = e.target.closest("[data-watch]");
       if (watch) {
         e.preventDefault();
@@ -747,7 +805,7 @@
   async function init(opts = {}) {
     state.root = opts.mountId ? d.getElementById(opts.mountId) : d.getElementById("scrobble-mount");
     if (!state.root) return;
-    state.panels = { watcherDefaults: false, ratings: false, webhookDefaults: false };
+    state.panels = { watcherDefaults: false, watcherAdvanced: false, ratings: false, webhookDefaults: false };
     resetRegenConfirm();
     resetInlineDelete();
     if (!state.root.querySelector(".sc2-page")) {

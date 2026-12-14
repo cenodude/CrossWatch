@@ -47,6 +47,16 @@ function title(state, side) {
   return `${meta(state, provider)?.label || provider} · ${row?.display_label || row?.label || instance}`;
 }
 
+export function slowWriters(state) {
+  return [...new Set((twoWay(state) ? [state.src, state.dst] : [state.dst]).map(provider => String(provider || "").toLowerCase()))]
+    .map(provider => [provider, meta(state, provider)])
+    .filter(([, row]) => {
+      const caps = row?.capabilities?.status_mapping;
+      return caps?.batch_writes === false && Object.values(caps.media || {}).some(kind => (kind?.writable || []).length);
+    })
+    .map(([provider, row]) => row.label || provider);
+}
+
 export function mappingDefaults(state, direction, media) {
   const reverse = direction === "b_to_a";
   const source = meta(state, reverse ? state.dst : state.src)?.capabilities?.status_mapping?.media?.[media];
@@ -113,12 +123,7 @@ export function mountStatusMapping(host, state) {
             <label class="cw-status-conflict">${TH("pairs.statusMap.conflicts")}<select data-status-conflict aria-label="${TH("pairs.statusMap.conflictPolicy")}"><option value="leave_unchanged">${TH("pairs.statusMap.leave")}</option><option value="prefer_a">${TH("pairs.statusMap.prefer", {name: title(state,"src")})}</option>${twoWay(state) ? `<option value="prefer_b">${TH("pairs.statusMap.prefer", {name: title(state,"dst")})}</option>` : ""}</select></label>
             <div class="cw-status-actions"><button type="button" data-status-reset><span class="material-symbols-rounded" aria-hidden="true">restart_alt</span>${TH("pairs.statusMap.reset")}</button></div>
           </footer>
-          <details class="cw-status-help"><summary>${TH("pairs.statusMap.how")}</summary><div>
-            <p>${TH("pairs.statusMap.help1")}</p>
-            <p>${TH("pairs.statusMap.help2")}</p>
-            ${!writable.includes("completed") && target.media?.[media]?.effects?.completed ? `<p>${esc(target.media[media].effects.completed)}</p>` : ""}
-            <p>${TH("pairs.statusMap.help3")}</p>
-          </div></details>
+          ${slowWriters(state).map(name => `<div class="cw-status-notice" role="note"><span>${TH("pairs.statusMap.slowWrites", {name})}</span></div>`).join("")}
         </div>
       </details>
     </section>`;

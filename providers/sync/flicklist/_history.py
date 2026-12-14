@@ -1,8 +1,10 @@
 # CrossWatch - FlickList history sync
 from __future__ import annotations
 
+import hashlib
 import json
-from collections.abc import Iterable, Mapping
+import time
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from .._pagination import PageGuard, page_numbers
@@ -16,30 +18,40 @@ from ._common import (
     URL_WATCHED_SHOWS,
     as_int,
     cfg_int,
+    account_state_file,
     cfg_section,
     chunk,
+    drop_json,
+    epoch_of,
     classify_write,
+    resend_with,
     error_of,
     event_key,
     flicklist_request,
     iso_z,
     has_write_counters,
     header_int,
+    instance_id,
     key_of,
     not_future,
     now_iso,
     ok_status,
+    read_json,
     read_minimal,
     read_shape,
     safe_json,
     write_ident,
     write_batch_size,
+    write_json,
     _dbg,
     _info,
     _warn,
 )
 
 FEATURE = "history"
+CACHE_NAME = "flicklist_history.cache"
+CACHE_SCHEMA = 2
+CACHE_MAX_AGE = 6 * 3600
 
 
 def _sum_counters(rows: list[dict[str, Any]]) -> dict[str, int]:
@@ -227,13 +239,68 @@ def _supplement_watched_shows(adapter: Any, out: dict[str, dict[str, Any]]) -> t
     return added, skipped
 
 
-def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
+def _owner(adapter: Any) -> str:
     section = cfg_section(adapter) or {}
-    per_page = max(1, min(cfg_int(section, "history_per_page", HISTORY_PAGE_DEFAULT), HISTORY_PAGE_MAX))
+    return f"{instance_id(adapter)}|{section.get('user_id') or section.get('username') or ''}"
+
+
+def _fingerprint(rows: list[Any]) -> str:
+    marks = sorted(f"{row.get('id') or ''}|{row.get('watched_at') or ''}" for row in rows if isinstance(row, Mapping))
+    return hashlib.sha256("\n".join(marks).encode()).hexdigest()
+
+
+def _per_page(adapter: Any) -> int:
+    return max(1, min(cfg_int(cfg_section(adapter) or {}, "history_per_page", HISTORY_PAGE_DEFAULT), HISTORY_PAGE_MAX))
+
+
+def _cache_file(adapter: Any):
+    return account_state_file(CACHE_NAME, _owner(adapter))
+
+
+def _cache_load(adapter: Any) -> dict[str, Any] | None:
+    data = read_json(_cache_file(adapter))
+    saved = as_int(data.get("saved_at")) or 0
+    if (data.get("schema") != CACHE_SCHEMA or data.get("owner") != _owner(adapter)
+            or not isinstance(data.get("items"), dict) or time.time() - saved > CACHE_MAX_AGE):
+        return None
+    return data
+
+
+def _cache_drop(adapter: Any) -> None:
+    drop_json(_cache_file(adapter))
+
+
+def _probe(adapter: Any) -> tuple[int, str] | None:
+    resp = flicklist_request(adapter, "GET", URL_HISTORY, params={"page": 1, "limit": _per_page(adapter)})
+    if not ok_status(resp):
+        return None
+    count = header_int(resp, "X-FlickList-Item-Count")
+    return None if count is None else (count, _fingerprint(_rows(safe_json(resp))))
+
+
+def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
+    cached = _cache_load(adapter)
+    if cached is not None:
+        probe = _probe(adapter)
+        if probe is not None and probe == (cached.get("count"), cached.get("top")):
+            items = cached["items"]
+            _info(FEATURE, "index_cache_hit", count=len(items), plays=probe[0])
+            return {str(key): dict(row) for key, row in items.items() if isinstance(row, Mapping)}
+        _info(FEATURE, "index_cache_stale", cached=cached.get("count"), plays=probe[0] if probe else None)
+    out, count, top = _read_all(adapter)
+    if count is not None:
+        write_json(_cache_file(adapter), {"schema": CACHE_SCHEMA, "owner": _owner(adapter), "saved_at": int(time.time()),
+                                            "count": count, "top": top, "items": out})
+    return out
+
+
+def _read_all(adapter: Any) -> tuple[dict[str, dict[str, Any]], int | None, str]:
+    per_page = _per_page(adapter)
     out: dict[str, dict[str, Any]] = {}
     skipped = 0
     raw_rows = 0
     item_count: int | None = None
+    top = ""
     guard = PageGuard(FlickListError, "flicklist_history_repeated_page")
     for page in page_numbers():
         resp = flicklist_request(adapter, "GET", URL_HISTORY, params={"page": page, "limit": per_page})
@@ -243,6 +310,8 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
         data = safe_json(resp)
         rows = _rows(data)
         guard.check(rows)
+        if page == 1:
+            top = _fingerprint(rows)
         page_items = header_int(resp, "X-FlickList-Item-Count")
         if item_count is not None and page_items is not None and page_items != item_count:
             raise FlickListError(f"flicklist_history_total_changed:{item_count}->{page_items}")
@@ -286,7 +355,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
         if added:
             _info(FEATURE, "index_show_snapshot_supplemented", count=added)
     _info(FEATURE, "index_done", count=len(out), skipped=skipped, pages=page)
-    return out
+    return out, item_count, top
 
 
 def _accepted(items: Iterable[Mapping[str, Any]], *, include_watched_at: bool) -> tuple[list[tuple[str, dict[str, Any]]], list[str], list[dict[str, Any]]]:
@@ -323,6 +392,8 @@ def _write(adapter: Any, method: str, items: Iterable[Mapping[str, Any]], *, inc
     ok = True
     if dry_run:
         return {"ok": True, "count": len(accepted), "confirmed_keys": [k for k, _ in accepted], "unresolved_keys": unresolved_keys, "unresolved": unresolved}
+    if accepted:
+        _cache_drop(adapter)
     totals: list[dict[str, Any]] = []
     sampled = False
     batch_size = write_batch_size(adapter, FEATURE)
@@ -341,7 +412,7 @@ def _write(adapter: Any, method: str, items: Iterable[Mapping[str, Any]], *, inc
                     unresolved.append({"key": key, "status": "invalid_response", "error": "missing FlickList write counters"})
                 _warn(FEATURE, "write_invalid_response", method=method, status=int(resp.status_code), count=len(sent))
                 continue
-            yes, misses, miss_rows, counters = classify_write(sent, body, method=method)
+            yes, misses, miss_rows, counters = classify_write(sent, body, method=method, resend=resend_with(adapter, method, URL_HISTORY))
             totals.append(counters)
             if misses:
                 ok = False
@@ -387,3 +458,44 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = 
         result["ok"] = False
         _warn(FEATURE, "single_play_remove_unsupported", count=len(single))
     return result
+
+
+def _window_tokens(item: Mapping[str, Any]) -> set[str]:
+    kind = str(item.get("type") or "").lower()
+    if kind == "movie":
+        ids = item.get("ids")
+        ids = ids if isinstance(ids, Mapping) else {}
+        return {f"movie|{name}:{str(ids[name]).lower()}" for name in ("tmdb", "imdb", "tvdb") if ids.get(name)}
+    season, episode = as_int(item.get("season")), as_int(item.get("episode"))
+    show_ids = item.get("show_ids")
+    show_ids = show_ids if isinstance(show_ids, Mapping) else {}
+    if kind != "episode" or season is None or episode is None:
+        return set()
+    return {f"episode|{name}:{str(show_ids[name]).lower()}#{season}x{episode}" for name in ("tmdb", "imdb", "tvdb") if show_ids.get(name)}
+
+
+def same_watch_adds(adapter: Any, items: Sequence[Mapping[str, Any]], window: int) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
+    if window <= 0 or not items:
+        return list(items), []
+    plays: dict[str, list[int]] = {}
+    for row in build_index(adapter).values():
+        epoch = epoch_of(row.get("watched_at"))
+        if epoch is not None:
+            for token in _window_tokens(row):
+                plays.setdefault(token, []).append(epoch)
+    merged: set[int] = set()
+    for position in sorted(range(len(items)), key=lambda n: epoch_of(items[n].get("watched_at")) or 0):
+        item = items[position]
+        epoch = epoch_of(item.get("watched_at"))
+        if epoch is None:
+            continue
+        tokens = _window_tokens(item)
+        if any(abs(epoch - other) < window for token in tokens for other in plays.get(token, ())):
+            merged.add(position)
+        else:
+            for token in tokens:
+                plays.setdefault(token, []).append(epoch)
+    if not merged:
+        return list(items), []
+    return ([item for n, item in enumerate(items) if n not in merged],
+            [item for n, item in enumerate(items) if n in merged])

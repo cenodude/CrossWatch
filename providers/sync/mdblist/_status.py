@@ -8,8 +8,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from cw_platform.status_mapping import Capabilities, Status
-from providers.sync._status_mapping import NativeStatusAdapter, Record, digest, observation, skipped
-from ._common import (account_state_file, activity_stamps, drop_activity_cache, load_activity_cache,
+from providers.sync._status_mapping import NativeStatusAdapter, Record, digest, echo_failures, observation, skipped, write_batches
+from ._common import (SHOW_BATCH_LIMIT, account_state_file, activity_stamps, drop_activity_cache, load_activity_cache,
                       save_activity_cache, status_pages)
 
 
@@ -157,10 +157,6 @@ def owned_digests(lists, playback):
     return result
 
 
-def failures(value):
-    return any(failures(v) for v in value.values()) if isinstance(value, Mapping) else bool(value)
-
-
 class StatusAdapter(NativeStatusAdapter):
     capabilities = {
         "shows": Capabilities(frozenset({Status.PLANNED, Status.WATCHING, Status.COMPLETED, Status.ON_HOLD, Status.DROPPED}),
@@ -283,18 +279,29 @@ class StatusAdapter(NativeStatusAdapter):
         return super().blockers(record, desired)
 
     def write(self, record, desired):
-        if desired not in self.capabilities[record.media].writable or self.blockers(record, desired):
-            raise RuntimeError("mdblist_status_transition_blocked")
-        path = {Status.WATCHING: "/sync/dropped/remove", Status.ON_HOLD: "/sync/onhold"}.get(desired, "/sync/dropped")
-        show: dict[str, Any] = {"ids": {"tmdb": int(record.item["ids"]["tmdb"])}}
-        if desired == Status.DROPPED:
-            show["on_hold"] = False
+        error = self.write_many([(record, desired)])[0]
+        if error is not None:
+            raise error
+
+    def write_many(self, entries):
         adapter = self.adapter()
-        drop_activity_cache(account_state_file(adapter, "mdblist_status.lists"))
-        response = adapter.client.post(BASE + path, json={"shows": [show]}, max_retries=0)
-        response.raise_for_status()
-        body = response.json()
-        expected = ("removed", "deleted") if desired == Status.WATCHING else ("updated",)
-        if (not isinstance(body, Mapping) or not any(isinstance(body.get(key), Mapping) for key in expected)
-                or any(failures(body.get(k)) for k in ("errors", "error", "not_found"))):
-            raise RuntimeError("mdblist_status_write_rejected")
+
+        def row(record, desired):
+            if desired not in self.capabilities[record.media].writable or self.blockers(record, desired):
+                raise RuntimeError("mdblist_status_transition_blocked")
+            show: dict[str, Any] = {"ids": {"tmdb": int(record.item["ids"]["tmdb"])}}
+            if desired == Status.DROPPED:
+                show["on_hold"] = False
+            return {Status.WATCHING: "/sync/dropped/remove", Status.ON_HOLD: "/sync/onhold"}.get(desired, "/sync/dropped"), show
+
+        def send(path, rows):
+            drop_activity_cache(account_state_file(adapter, "mdblist_status.lists"))
+            response = adapter.client.post(BASE + path, json={"shows": rows}, max_retries=0)
+            response.raise_for_status()
+            body = response.json()
+            expected = ("removed", "deleted") if path.endswith("/remove") else ("updated",)
+            if not isinstance(body, Mapping) or not any(isinstance(body.get(key), Mapping) for key in expected):
+                raise RuntimeError("mdblist_status_write_rejected")
+            return echo_failures(rows, RuntimeError("mdblist_status_write_rejected"), *(body.get(key) for key in ("errors", "error", "not_found")))
+
+        return write_batches(entries, row, send, size=SHOW_BATCH_LIMIT)

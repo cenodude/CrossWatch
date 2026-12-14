@@ -2602,6 +2602,12 @@
       "watched": "已看门槛（%）",
       "global": "全局",
       "watchedHint": "此路由将项目算作已看的进度百分比。",
+      "advancedHint": "事件时间规则。大多数设置都不需要更改。",
+      "thresholdDefault": "默认 {{percent}}%",
+      "thresholdGlobal": "全局 {{percent}}%",
+      "thresholdCustom": "为此路由设置",
+      "useGlobal": "使用全局",
+      "useDefault": "使用默认值",
       "watchPolicy": {
         "fixed": "{{provider}} 在 {{min}}% 及以上算作已观看，因此此路由不能设得更低。",
         "follows": "{{provider}} 使用此阈值。",
@@ -5152,10 +5158,7 @@
       "conflictPolicy": "状态冲突政策",
       "leave": "保持不变",
       "reset": "恢复默认值",
-      "how": "运作方式",
-      "help1": "这与观看记录选项中的「状态映射」是同一个开关。必须启用观看记录，这些规则才会运行。",
-      "help2": "「计划观看」仍由待看清单管理。排除的状态保持不变。映射永远不会删除作品或创建已看的播放记录。",
-      "help3": "规则只套用到此配对。「恢复默认值」会套用到所选的方向和作品类型，并重置冲突偏好。"
+      "slowWrites": "{{name}} 不支持批量更新状态。每个作品都会单独发送，可能非常慢，并消耗大量 API 请求。请谨慎使用。"
     },
     "libs": {
       "missing": "缺少的媒体库（{{id}}）",

@@ -9,6 +9,7 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+from cw_platform.run_control import SyncCancelled, raise_if_cancelled
 from cw_platform.status_mapping import Capabilities, Observation, ReadState, Status
 
 
@@ -65,6 +66,7 @@ def provider_caps(provider: str) -> dict[str, Any]:
                          for s in ORDER if Status(s) in caps.readable and Status(s) in caps.writable},
             "effects": cls.effects,
         } for media, caps in cls.capabilities.items()},
+        "batch_writes": bool(cls.local_writes or callable(getattr(cls, "write_many", None))),
         **({"notice": cls.notice} if cls.notice else {}),
     }
 
@@ -74,6 +76,7 @@ class NativeStatusAdapter:
     effects: dict[str, str] = {}
     notice = ""
     creates_missing = False
+    local_writes = False
 
     def __init__(self, cfg: dict[str, Any]):
         self.cfg = cfg
@@ -100,6 +103,77 @@ class NativeStatusAdapter:
         if desired == Status.COMPLETED:
             return ("Completed can create watched history or change dates.",)
         return ()
+
+
+class StatusWriteNotSent(RuntimeError):
+    pass
+
+
+def write_batches(entries: list[tuple[Record, Status]], row, send, *, size: int) -> list[BaseException | None]:
+    results: list[BaseException | None] = [None] * len(entries)
+    groups: dict[Any, list[tuple[int, Any]]] = {}
+    for index, (record, desired) in enumerate(entries):
+        try:
+            key, payload = row(record, desired)
+        except Exception as exc:
+            results[index] = exc
+            continue
+        groups.setdefault(key, []).append((index, payload))
+    size = max(1, int(size))
+    cancelled: SyncCancelled | None = None
+    for key, rows in groups.items():
+        for start in range(0, len(rows), size):
+            part = rows[start:start + size]
+            if cancelled is None:
+                try:
+                    raise_if_cancelled()
+                except SyncCancelled as exc:
+                    cancelled = exc
+            if cancelled is not None:
+                failed = dict.fromkeys(range(len(part)), cancelled)
+            else:
+                try:
+                    failed = send(key, [payload for _, payload in part])
+                except SyncCancelled as exc:
+                    cancelled = exc
+                    failed = dict.fromkeys(range(len(part)), RuntimeError("status_write_interrupted"))
+                except Exception as exc:
+                    failed = dict.fromkeys(range(len(part)), exc)
+            for position, error in failed.items():
+                results[part[position][0]] = error
+    return results
+
+
+def _echo_rows(value: Any):
+    if isinstance(value, dict):
+        if "ids" in value or "id" in value:
+            yield value
+            return
+        for child in value.values():
+            yield from _echo_rows(child)
+    elif isinstance(value, (list, tuple)):
+        for child in value:
+            yield from _echo_rows(child)
+    elif value:
+        yield value
+
+
+def _same_row(sent: dict[str, Any], row: dict[str, Any]) -> bool:
+    if "id" in sent:
+        return str(row.get("id")) == str(sent["id"])
+    own, ids = sent.get("ids"), row.get("ids")
+    return isinstance(own, dict) and bool(own) and isinstance(ids, dict) and all(str(ids.get(key)) == str(value) for key, value in own.items())
+
+
+def echo_failures(sent: list[dict[str, Any]], error: Exception, *echoes: Any) -> dict[int, Exception]:
+    rows = list(_echo_rows(echoes))
+    if len(sent) == 1 and rows:
+        return {0: error}
+    failed: dict[int, Exception] = {}
+    for row in rows:
+        if isinstance(row, dict):
+            failed.update(dict.fromkeys((position for position, item in enumerate(sent) if _same_row(item, row)), error))
+    return failed
 
 
 ANIME_CAPS = {media: Capabilities(frozenset(Status), frozenset({Status.WATCHING, Status.ON_HOLD, Status.DROPPED}))

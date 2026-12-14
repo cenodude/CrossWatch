@@ -123,7 +123,7 @@ def test_unsafe_transitions_are_preserved(server, case):
     assert not server.writes
 
 
-@pytest.mark.parametrize("case", ["missing_paging", "bad_row", "empty_middle", "changed_total", "repeated_page", "wrong_page", "history_duplicate", "snapshot_changed"])
+@pytest.mark.parametrize("case", ["missing_paging", "bad_row", "empty_middle", "changed_total", "repeated_page", "wrong_page", "history_duplicate"])
 def test_failed_reads_do_not_publish_partial_snapshots(server, case):
     if case == "history_duplicate":
         server.rows["watched"].append(deepcopy(server.rows["watched"][0]))
@@ -137,13 +137,23 @@ def test_failed_reads_do_not_publish_partial_snapshots(server, case):
                     if case == "changed_total": data["total"] += 1
                     if case == "repeated_page": data["items"] = [deepcopy(server.rows["watched"][0])]
                     if case == "wrong_page": data["page"] = 1
-            if case == "snapshot_changed" and name == "lists":
-                server.rows["watched"][0]["watched_at"] = "new"
             return data
         server.hook = hook
     with pytest.raises(RuntimeError):
         server.adapter.read()
     assert not server.writes
+
+
+def test_status_token_moves_only_with_the_titles_own_rows(server):
+    before = {key: row.observation.protected_token for key, row in server.adapter.read().items()}
+    calls = len(server.calls)
+    server.rows["watched"].append(history(1) | {"id": "1-1b", "watched_at": "new"})
+    after = {key: row.observation.protected_token for key, row in server.adapter.read().items()}
+    assert before["show:1"] and before["show:2"]
+    assert after["show:1"] != before["show:1"]
+    assert after["show:2"] == before["show:2"] and after["show:3"] == before["show:3"]
+    reads = [name for name, _ in server.calls[calls:] if name == "watched"]
+    assert len(reads) == len(server.rows["watched"])
 
 
 def test_later_pages_can_omit_unchanged_page_counts(server):

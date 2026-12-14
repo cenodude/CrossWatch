@@ -17,13 +17,13 @@ from cw_platform.orchestrator._reviewed import issue_run_id
 from cw_platform.review_store import ReviewedIssueStore
 from cw_platform.provider_instances import build_provider_config_view, normalize_instance_id
 from cw_platform.reason_catalog import outcome_text
-from cw_platform.run_control import raise_if_cancelled
+from cw_platform.run_control import SyncCancelled, raise_if_cancelled
 from cw_platform.status_mapping import (
     ConflictPolicy, Decision, Direction, Endpoint, ExecutionScope, ItemScope, PairScope, ReadState, Status, TransitionCheck,
     StatusMappingValidationError, UNTRACKED_STATES, parse_mapping, plan_status, verified_baseline, verify_status_write,
 )
 from cw_platform.status_mapping_store import StatusStore, decode_item, decode_observation, encode_observation
-from providers.sync._status_mapping import NativeStatusAdapter, adapter_class
+from providers.sync._status_mapping import NativeStatusAdapter, StatusWriteNotSent, adapter_class
 
 
 class _SkippedStatusRead(RuntimeError):
@@ -98,6 +98,13 @@ class _FreshReads:
                 raise self.snapshots[endpoint]
             snapshot, unidentified = self.snapshots[endpoint]
             return snapshot.get(reference.native_id) or (None if unidentified else adapter.missing_record(reference, snapshot))
+
+
+def _release(store, entry, state):
+    try:
+        store.release(entry[2], state, expected_state=entry[10])
+    except Exception:
+        pass
 
 
 def pair_scope(pair):
@@ -537,65 +544,110 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
     before_reads = _FreshReads(adapters)
     written = []
     touched_records = set()
-    for pair, config, item, a, b, decision, state in proposals:
-        raise_if_cancelled()
-        source, target = (a, b) if decision.direction == Direction.FORWARD else (b, a)
-        source_ep, target_ep = (item.pair.a, item.pair.b) if decision.direction == Direction.FORWARD else (item.pair.b, item.pair.a)
-        pending = state.get("pending") or {}
-        if pending and not (
-            review is not None and pending.get("direction") == decision.direction and pending.get("desired") == decision.desired
-            and store.key(decode_item(pending.get("item") or asdict(item))) == store.key(item)
-            and pending.get("a") == encode_observation(a.observation) and pending.get("b") == encode_observation(b.observation)
-        ):
-            report(pair, "A different status operation is still pending for this title. Resolve the original operation before applying this change.", item=target.item, held=True)
-            continue
-        owners = store.pending_targets().get((target_ep, item.media, target.native_id), set())
-        if owners and (not pending or review is None or owners != {store.key(item)}):
-            report(pair, "A previous status write for this destination needs review before another pair can change it.", item=target.item, held=True)
-            continue
-        if len(claims[target_ep, item.media, target.native_id]) > 1:
-            report(pair, "Other pairs propose a different status for this title.", item=target.item)
-            continue
-        summaries[pair.get("id")]["proposed"] += 1
-        display = {**target.item, "watch_status": decision.desired.value,
-                   "_cw_status_mapping": {"from": target.observation.status, "to": decision.desired.value}}
-        selected = True
-        if review is not None:
-            from cw_platform.id_map import canonical_key
-            selected = bool(review.filter("history", target_ep.provider.upper(), target_ep.instance, "update", [display],
-                            source=source_ep.provider.upper(), source_instance=source_ep.instance,
-                            before={canonical_key(display): {"watch_status": target.observation.status, "_cw_status_mapping": True}}, scope="status:" + store.key(item)))
-        if preview or dry_run or not selected:
-            if not preview and not selected:
-                summaries[pair.get("id")]["not_selected"] += 1
-            if pending and not preview and not dry_run and not selected:
-                report(pair, "The previous status write is still pending. Refresh Interactive sync to review its retry.", item=target.item, held=True)
-            continue
-        records = {(item.pair.a, item.media, a.native_id), (item.pair.b, item.media, b.native_id)}
-        if records & touched_records:
-            report(pair, "Another status update for this title is still being verified in this run. It will be applied on the next run.", item=target.item, held=True)
-            continue
-        try:
-            current_a = before_reads.record(item.pair.a, a)
+    queued = {}
+    try:
+        for pair, config, item, a, b, decision, state in proposals:
             raise_if_cancelled()
-            current_b = before_reads.record(item.pair.b, b)
-            raise_if_cancelled()
-            if current_a is None or current_b is None or (current_a.observation, current_b.observation) != (a.observation, b.observation):
-                report(pair, "The title changed since planning. Refresh before applying its status.", item=target.item, held=True)
+            source, target = (a, b) if decision.direction == Direction.FORWARD else (b, a)
+            source_ep, target_ep = (item.pair.a, item.pair.b) if decision.direction == Direction.FORWARD else (item.pair.b, item.pair.a)
+            pending = state.get("pending") or {}
+            if pending and not (
+                review is not None and pending.get("direction") == decision.direction and pending.get("desired") == decision.desired
+                and store.key(decode_item(pending.get("item") or asdict(item))) == store.key(item)
+                and pending.get("a") == encode_observation(a.observation) and pending.get("b") == encode_observation(b.observation)
+            ):
+                report(pair, "A different status operation is still pending for this title. Resolve the original operation before applying this change.", item=target.item, held=True)
                 continue
-            operation = pending or {"operation_id": uuid4().hex, "item": asdict(item), "direction": decision.direction, "desired": decision.desired, "mapping_fingerprint": config.fingerprint,
-                                    "a": encode_observation(a.observation), "b": encode_observation(b.observation)}
-            reserved_state = {**state, "pending": operation}
-            if not store.reserve(item, reserved_state, expected_pending=pending or None):
-                report(pair, "A pending status operation now protects this title or destination. Refresh before applying its status.", item=target.item, held=True)
+            owners = store.pending_targets().get((target_ep, item.media, target.native_id), set())
+            if owners and (not pending or review is None or owners != {store.key(item)}):
+                report(pair, "A previous status write for this destination needs review before another pair can change it.", item=target.item, held=True)
                 continue
-            with use_review_reads(None):
+            if len(claims[target_ep, item.media, target.native_id]) > 1:
+                report(pair, "Other pairs propose a different status for this title.", item=target.item)
+                continue
+            summaries[pair.get("id")]["proposed"] += 1
+            display = {**target.item, "watch_status": decision.desired.value,
+                       "_cw_status_mapping": {"from": target.observation.status, "to": decision.desired.value}}
+            selected = True
+            if review is not None:
+                from cw_platform.id_map import canonical_key
+                selected = bool(review.filter("history", target_ep.provider.upper(), target_ep.instance, "update", [display],
+                                source=source_ep.provider.upper(), source_instance=source_ep.instance,
+                                before={canonical_key(display): {"watch_status": target.observation.status, "_cw_status_mapping": True}}, scope="status:" + store.key(item)))
+            if preview or dry_run or not selected:
+                if not preview and not selected:
+                    summaries[pair.get("id")]["not_selected"] += 1
+                if pending and not preview and not dry_run and not selected:
+                    report(pair, "The previous status write is still pending. Refresh Interactive sync to review its retry.", item=target.item, held=True)
+                continue
+            records = {(item.pair.a, item.media, a.native_id), (item.pair.b, item.media, b.native_id)}
+            if records & touched_records:
+                report(pair, "Another status update for this title is still being verified in this run. It will be applied on the next run.", item=target.item, held=True)
+                continue
+            try:
+                current_a = before_reads.record(item.pair.a, a)
                 raise_if_cancelled()
-                touched_records.update(records)
-                adapters[target_ep].write(target, decision.desired)
-            written.append((pair, config, item, a, b, decision, source_ep, target, target_ep, operation, reserved_state))
-        except Exception as exc:
-            report(pair, f"Status update could not be verified ({type(exc).__name__}). Review before retrying.", item=target.item, error=True)
+                current_b = before_reads.record(item.pair.b, b)
+                raise_if_cancelled()
+                if current_a is None or current_b is None or (current_a.observation, current_b.observation) != (a.observation, b.observation):
+                    report(pair, "The title changed since planning. Refresh before applying its status.", item=target.item, held=True)
+                    continue
+                operation = pending or {"operation_id": uuid4().hex, "item": asdict(item), "direction": decision.direction, "desired": decision.desired, "mapping_fingerprint": config.fingerprint,
+                                        "a": encode_observation(a.observation), "b": encode_observation(b.observation)}
+                reserved_state = {**state, "pending": operation}
+                if not store.reserve(item, reserved_state, expected_pending=pending or None):
+                    report(pair, "A pending status operation now protects this title or destination. Refresh before applying its status.", item=target.item, held=True)
+                    continue
+                entry = (pair, config, item, a, b, decision, source_ep, target, target_ep, operation, reserved_state)
+                if callable(getattr(adapters[target_ep], "write_many", None)):
+                    touched_records.update(records)
+                    queued.setdefault(target_ep, []).append((entry, state))
+                    continue
+                with use_review_reads(None):
+                    raise_if_cancelled()
+                    touched_records.update(records)
+                    adapters[target_ep].write(target, decision.desired)
+                written.append(entry)
+            except Exception as exc:
+                report(pair, f"Status update could not be verified ({type(exc).__name__}). Review before retrying.", item=target.item, error=True)
+    except BaseException:
+        for entries in queued.values():
+            for entry, state in entries:
+                _release(store, entry, state)
+        raise
+    cancelled = None
+    for target_ep, entries in queued.items():
+        if cancelled is None:
+            try:
+                raise_if_cancelled()
+            except SyncCancelled as exc:
+                cancelled = exc
+        if cancelled is not None:
+            errors = [cancelled] * len(entries)
+        else:
+            try:
+                with use_review_reads(None):
+                    errors = adapters[target_ep].write_many([(entry[7], entry[5].desired) for entry, _ in entries])
+                if not isinstance(errors, list) or len(errors) != len(entries):
+                    raise RuntimeError("status_batch_result_mismatch")
+            except SyncCancelled as exc:
+                cancelled = exc
+                continue
+            except Exception as exc:
+                errors = [exc] * len(entries)
+        for (entry, state), error in zip(entries, errors):
+            if error is None:
+                written.append(entry)
+            elif isinstance(error, SyncCancelled):
+                cancelled = error
+                _release(store, entry, state)
+            elif isinstance(error, StatusWriteNotSent):
+                _release(store, entry, state)
+                report(entry[0], _explanation(error, "") or "Status update was not sent yet. It is tried again on the next sync.", item=entry[7].item, note=True)
+            else:
+                report(entry[0], f"Status update could not be verified ({type(error).__name__}). Review before retrying.", item=entry[7].item, error=True)
+    if cancelled is not None:
+        raise cancelled
     after_reads = _FreshReads(adapters)
     for pair, config, item, a, b, decision, source_ep, target, target_ep, operation, reserved_state in written:
         try:

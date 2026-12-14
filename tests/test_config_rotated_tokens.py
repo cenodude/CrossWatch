@@ -197,3 +197,27 @@ def test_stale_snapshot_cannot_write_back_an_older_connection_stamp() -> None:
 
     assert kept == ["trakt:default"]
     assert data["trakt"]["auth_completed_at"] == "2"
+
+
+def test_new_login_may_return_a_refresh_token_from_the_lineage() -> None:
+    lineage = [cb._token_digest("rt-1"), cb._token_digest("rt-2")]
+    disk = {"kitsu": {"access_token": "", "refresh_token": "", "expires_at": 0, cb._TOKEN_LINEAGE_KEY: lineage}}
+    incoming = {"kitsu": {"access_token": "at-new", "refresh_token": "rt-1", "expires_at": 300, "auth_completed_at": "5"}}
+
+    data, kept = _rotate(disk, incoming)
+
+    assert kept == []
+    assert data["kitsu"]["refresh_token"] == "rt-1" and data["kitsu"]["access_token"] == "at-new"
+    assert data["kitsu"][cb._TOKEN_LINEAGE_KEY] == [cb._token_digest("rt-2")]
+
+
+def test_stale_copy_of_a_login_stays_blocked_after_disconnect() -> None:
+    lineage = [cb._token_digest("rt-1")]
+    disk = {"kitsu": {"access_token": "", "refresh_token": "", "expires_at": 0, "auth_completed_at": "5",
+                      cb._TOKEN_LINEAGE_KEY: lineage}}
+
+    for stamp in ("5", "4", "", "bad"):
+        incoming = {"kitsu": {"access_token": "at-old", "refresh_token": "rt-1", "expires_at": 300, "auth_completed_at": stamp}}
+        data, kept = _rotate(disk, incoming)
+        assert kept == ["kitsu:default"]
+        assert data["kitsu"]["refresh_token"] == "" and data["kitsu"]["auth_completed_at"] == "5"

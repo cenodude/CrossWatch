@@ -1508,7 +1508,7 @@ input.cw-timestamp-input::-webkit-datetime-edit-second-field{font-family:Arial,s
 .cw-mw .cw-mw-star,.cw-editor-rating .cw-editor-star{border:0;background:transparent;color:var(--cw-theme-muted);box-shadow:none}
 .cw-editor-rating{-webkit-text-fill-color:currentColor}
 #cx-modal .cw-page-status-mapping{color:var(--cw-theme-text)}
-#cx-modal .cw-page-status-mapping :is(p,.cw-status-columns,.cw-status-arrow,.cw-status-toggle>span:first-child,.cw-status-help,.cw-status-editor>summary){color:var(--cw-theme-muted)}
+#cx-modal .cw-page-status-mapping :is(p,.cw-status-columns,.cw-status-arrow,.cw-status-toggle>span:first-child,.cw-status-editor>summary){color:var(--cw-theme-muted)}
 #cx-modal .cw-status-heading h3>.material-symbols-rounded{color:var(--cw-theme-accent)}
 #cx-modal .cw-status-track{background:var(--cw-theme-input);border:1px solid var(--cw-theme-border-strong);border-radius:999px}
 #cx-modal .cw-status-track::before{border-radius:50%;background:var(--cw-theme-text)}
@@ -2925,6 +2925,14 @@ html body .cw-un-art .cw-un-logo img{background:transparent}
 .cw-tape-pin b{color:var(--cw-theme-text)}
 .cw-tape-seek{border:1px solid var(--cw-theme-border-strong);background:var(--cw-theme-surface-raised);box-shadow:0 2px 8px rgba(0,0,0,.35)}
 .cw-tape-seek b{color:var(--cw-theme-text)}
+.cw-threshold-state,.cw-threshold-scale{color:var(--cw-theme-muted)}
+.cw-threshold-track:has(input:focus-visible) .cw-tape-seek{outline:2px solid var(--cw-theme-accent);outline-offset:2px}
+.cw-threshold-reset{border:1px solid var(--cw-theme-border-strong);border-radius:999px;background:transparent;color:var(--cw-theme-text)}
+.cw-threshold-reset:hover{background:var(--cw-page-hover-bg)}
+.cw-advanced>summary{border:1px solid var(--cw-theme-border);border-radius:12px;color:var(--cw-theme-text)}
+.cw-advanced>summary:hover{background:var(--cw-page-hover-bg)}
+.cw-advanced>summary:focus-visible{outline:2px solid var(--cw-theme-accent);outline-offset:2px}
+.cw-advanced>summary :is(small,.material-symbols-rounded){color:var(--cw-theme-muted)}
 .cw-tape-conflict .material-symbols-rounded{color:var(--cw-theme-muted)}
 html[data-cw-theme="flat-light"] .cw-tape-art::after{background:linear-gradient(180deg,transparent 30%,rgba(10,14,22,.72))}
 html[data-cw-theme="flat-light"] .cw-un-art::after{background:linear-gradient(180deg,transparent 40%,color-mix(in srgb,var(--cw-theme-surface) 55%,transparent) 70%,color-mix(in srgb,var(--cw-theme-surface) 90%,transparent))}

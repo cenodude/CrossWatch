@@ -2602,6 +2602,12 @@
       "watched": "Gesehen-Schwelle (%)",
       "global": "Global",
       "watchedHint": "Fortschritt in Prozent, ab dem ein Element für diese Route als gesehen gilt.",
+      "advancedHint": "Regeln für das Timing von Ereignissen. Die meisten Setups brauchen sie nie.",
+      "thresholdDefault": "Standard {{percent}}%",
+      "thresholdGlobal": "Global {{percent}}%",
+      "thresholdCustom": "Für diese Route festgelegt",
+      "useGlobal": "Global verwenden",
+      "useDefault": "Standard verwenden",
       "watchPolicy": {
         "fixed": "{{provider}} zählt ab {{min}}% als gesehen, daher kann diese Route nicht niedriger sein.",
         "follows": "{{provider}} übernimmt diese Schwelle.",
@@ -5152,10 +5158,7 @@
       "conflictPolicy": "Regel bei Status-Konflikten",
       "leave": "Unverändert lassen",
       "reset": "Standard wiederherstellen",
-      "how": "So funktioniert es",
-      "help1": "Das ist derselbe Schalter wie «Status-Zuordnung» in den Verlaufsoptionen. Damit diese Regeln laufen, muss der Verlauf eingeschaltet sein.",
-      "help2": "«Geplant» wird weiterhin über die Merkliste verwaltet. Ausgeschlossene Status bleiben unverändert. Zuordnungen löschen nie Titel und erzeugen keine Wiedergaben.",
-      "help3": "Die Regeln gelten nur für dieses Paar. «Standard wiederherstellen» gilt für die gewählte Richtung und den gewählten Titeltyp und setzt die Konflikt-Regel zurück."
+      "slowWrites": "{{name}} unterstützt keine Status-Aktualisierungen im Stapel. Jeder Titel wird einzeln gesendet; das kann sehr langsam sein und viele API-Anfragen kosten. Mit Vorsicht verwenden."
     },
     "libs": {
       "missing": "Mediathek fehlt ({{id}})",
