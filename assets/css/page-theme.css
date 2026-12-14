@@ -2784,7 +2784,7 @@ html[data-cw-theme="flat-light"] :is(.cw-hub-records .cw-hist-row.cw-journal-bin
 #page-playlists .pl-card-fan-posters>:is(img,.pl-card-fan-blank){border-radius:8px;background:var(--cw-theme-surface-strong);box-shadow:0 6px 16px rgba(0,0,0,.4)}
 #page-playlists .pl-card-fan-blank{border:1px solid var(--cw-theme-border)}
 #page-playlists .pl-card-fan-posters>.material-symbols-rounded{color:var(--cw-theme-muted)}
-#page-playlists .cw-page-empty-text strong{color:var(--cw-theme-text);font-size:14px;font-weight:500}
+#page-playlists .cw-page-empty-text strong,#page-settings #auth-providers .cw-auth-scope-empty .cw-page-empty-text strong{color:var(--cw-theme-text);font-size:14px;font-weight:500}
 #page-playlists .cw-page-empty-text span{font-size:13px}
 html[data-cw-theme] .cx-modal-shell.cw-anime-overrides-shell{border:1px solid var(--cw-theme-border-strong)!important;border-radius:var(--cw-page-overlay-radius,18px)!important;background:var(--cw-theme-surface)!important;color:var(--cw-theme-text)!important;box-shadow:var(--cw-page-overlay-shadow,0 24px 80px #0008)!important}
 .cw-hub-tool-dialog::backdrop,.pl-modal{background:var(--cw-page-overlay-dim,#0009);backdrop-filter:blur(4px)}

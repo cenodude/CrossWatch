@@ -1196,6 +1196,11 @@
       "removeInstancesFirst": "Hãy gỡ các kết nối bổ sung trước khi xóa kết nối chính.",
       "adminOnly": "Chỉ quản trị viên mới có thể thay đổi kết nối này."
     },
+    "scopeEmpty": {
+      "title": "Chưa gán tài khoản",
+      "managed": "Hồ sơ của bạn chưa được gán tài khoản nhà cung cấp nào. Hãy nhờ quản trị viên gán cho bạn.",
+      "viewAs": "{{name}} chưa được gán tài khoản nhà cung cấp nào. Dừng xem với tư cách, thêm một kết nối khác của nhà cung cấp, rồi gán nó cho {{name}} trong Hồ sơ. Không thể gán kết nối mặc định."
+    },
     "discover": {
       "none": "Không phát hiện dịch vụ nào.",
       "failed": "Không thể tải dịch vụ."
@@ -5538,7 +5543,7 @@
         "conflict": "Cập nhật từ nhiều dịch vụ",
         "loop": "Tuyến quay lại qua các cặp khác",
         "redundancy": "Tuyến có thể bị trùng",
-        "observation": "Cân nhắc đơn giản hóa các tuyến"
+        "observation": "Dùng một nguồn dữ liệu trung tâm duy nhất"
       },
       "sharedTwoWay": "Cập nhật hai chiều dùng chung",
       "copy": {
@@ -5547,7 +5552,7 @@
         "loop": "{{feature}} có thể quay về dịch vụ ban đầu qua các cặp được cấu hình riêng, ngoài đường quay lại thông thường của cặp hai chiều.",
         "redundancyPaths": "{{feature}} từ {{from}} có thể đến {{to}} qua nhiều đường.",
         "redundancy": "Nhiều cặp mang {{feature}} trên cùng một tuyến.",
-        "observation": "{{feature}} trải trên {{count}} kết nối dịch vụ. Một nguồn trung tâm có thể giúp các tuyến này dễ duy trì hơn."
+        "observation": "Hãy chọn một dịch vụ làm trung tâm, chẳng hạn CrossWatch hoặc tracker chính của bạn. Để máy chủ media và các media agent gửi dữ liệu vào đó, rồi để nó chia sẻ với các tracker khác. Các cặp bên dưới đang bỏ qua dịch vụ mà phần lớn tuyến của bạn đã đi qua."
       },
       "instances_one": "{{count}} kết nối dịch vụ",
       "instances_other": "{{count}} kết nối dịch vụ",
@@ -5564,7 +5569,7 @@
       "adviceConflict": "Xem lại dịch vụ nào nên cung cấp tính năng này. Đây là xung đột tiềm ẩn, không phải bằng chứng giá trị đã bị ghi đè.",
       "adviceLoop": "Ví dụ này đi qua nhiều cặp để quay về dịch vụ ban đầu. CrossWatch có các cơ chế bảo vệ, nên điều này không có nghĩa là vòng lặp vô hạn; tuyến bổ sung có thể gây thêm hoạt động trên dịch vụ.",
       "adviceRedundancy": "CrossWatch có thể xử lý cấu hình này, nhưng tuyến bổ sung có thể gây hoạt động không cần thiết trên dịch vụ.",
-      "adviceValid": "Cấu trúc này hợp lệ. Hãy giữ các tuyến bạn cần và cân nhắc gộp các cặp có cùng mục đích.",
+      "adviceValid": "Khi đó mỗi tracker nhận cập nhật từ một nguồn duy nhất, nên các giá trị không cạnh tranh hay quay ngược lại, và một tracker mới chỉ cần một cặp từ trung tâm.",
       "title": "Cấu trúc đồng bộ",
       "description": "Trực quan hóa cách trạng thái nội dung di chuyển giữa các dịch vụ đã kết nối.",
       "close": "Đóng cấu trúc",

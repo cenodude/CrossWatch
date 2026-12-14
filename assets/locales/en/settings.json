@@ -1196,6 +1196,11 @@
       "removeInstancesFirst": "Remove the additional instances before deleting the main connection.",
       "adminOnly": "Only the administrator can change this connection."
     },
+    "scopeEmpty": {
+      "title": "No accounts assigned",
+      "managed": "No provider accounts are assigned to your profile yet. Ask your administrator to assign them.",
+      "viewAs": "No provider accounts are assigned to {{name}} yet. Stop viewing as, add another instance of the provider, then assign it to {{name}} under Profiles. Default instances cannot be assigned."
+    },
     "discover": {
       "none": "No providers discovered.",
       "failed": "Failed to load providers."
@@ -5538,16 +5543,16 @@
         "conflict": "Updates from multiple providers",
         "loop": "Return route through additional pairs",
         "redundancy": "Potential redundant route",
-        "observation": "Consider simplifying your routes"
+        "observation": "Use a single source of truth"
       },
       "sharedTwoWay": "Shared two-way updates",
       "copy": {
         "twoWay": "{{node}} shares {{feature}} with {{count}} providers through two-way pairs. Changes can travel in either direction. This is expected for these pairs.",
         "conflict": "{{node}} receives {{feature}} updates from several providers. If they disagree about the same item, their updates may compete. Two-way pairs shown below also send changes back.",
-        "loop": "{{feature}} can return to its starting provider through separately configured pairs, beyond a two-way pair's normal return path.",
-        "redundancyPaths": "{{feature}} from {{from}} can reach {{to}} through multiple paths.",
+        "loop": "Changes to {{feature}} can return to their starting provider through separately configured pairs, beyond a two-way pair's normal return path.",
+        "redundancyPaths": "Changes to {{feature}} from {{from}} can reach {{to}} through multiple paths.",
         "redundancy": "Multiple pairs carry {{feature}} along the same route.",
-        "observation": "{{feature}} spans {{count}} provider instances. A central source may make these routes easier to maintain."
+        "observation": "Pick one provider as the center, such as CrossWatch or your main tracker. Let media servers and media agents feed it, and let it share with your other trackers. The pairs below go around the provider most of your routes already use."
       },
       "instances_one": "{{count}} provider instance",
       "instances_other": "{{count}} provider instances",
@@ -5564,7 +5569,7 @@
       "adviceConflict": "Review which provider should supply this feature. This is a potential conflict, not evidence that values have been overwritten.",
       "adviceLoop": "The example follows multiple pairs back to its starting provider. CrossWatch has safeguards, so this does not imply an infinite loop; the additional route may cause extra provider activity.",
       "adviceRedundancy": "CrossWatch can process this configuration, but the additional route may cause unnecessary provider activity.",
-      "adviceValid": "This topology is valid. Keep the routes you need and consider consolidating pairs that serve the same purpose.",
+      "adviceValid": "Each tracker then gets its updates from one source, so values do not compete or travel back, and a new tracker needs only one pair from the center.",
       "title": "Sync topology",
       "description": "Visualize how media state moves between your connected providers.",
       "close": "Close topology",

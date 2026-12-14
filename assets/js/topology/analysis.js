@@ -13,6 +13,7 @@ const enabled = value => {
 export const endpointId = (provider, id) => JSON.stringify([key(provider), instance(id)]);
 export const edgeId = (source, target) => JSON.stringify([source, target]);
 const sorted = values => [...values].sort();
+const MEDIA_GROUPS = new Set(["sec-auth-media", "sec-auth-clients"]);
 
 export function pairsForProfile(pairs, profile) {
   if (!profile?.id) return pairs;
@@ -121,10 +122,54 @@ function analyzeGraph(graph) {
     duplicateGroups.add(group);
     add("redundancy", [edge.id, "duplicate"], [[edge.source, edge.target]], [edge]);
   }
-  if (!findings.length && graph.nodes.length >= 5) {
-    add("observation", "complexity", [], graph.edges);
-  }
   return findings;
+}
+
+function hubFinding(graphs) {
+  const media = id => MEDIA_GROUPS.has(globalThis.window?.CW?.ProviderMeta?.authGroupId?.(JSON.parse(id)[0]));
+  const hubFirst = id => JSON.parse(id)[0] === "CROSSWATCH" ? 0 : 1;
+  const bypass = graphs.flatMap(graph => {
+    const routes = graph.connections.filter(connection => !(media(connection.source) && media(connection.target)));
+    const parent = new Map();
+    const root = id => { while (parent.get(id) !== id) id = parent.get(id); return id; };
+    for (const { source, target } of routes) {
+      for (const id of [source, target]) if (!parent.has(id)) parent.set(id, id);
+      parent.set(root(source), root(target));
+    }
+    const groups = new Map();
+    for (const connection of routes) {
+      const group = root(connection.source);
+      if (!groups.has(group)) groups.set(group, []);
+      groups.get(group).push(connection);
+    }
+    return [...groups.values()].flatMap(group => {
+      const touches = new Map(), next = new Map(), fed = new Set();
+      const link = (from, to) => { next.set(from, [...(next.get(from) || []), to]); fed.add(to); };
+      for (const connection of group) {
+        for (const id of new Set([connection.source, connection.target])) touches.set(id, (touches.get(id) || 0) + 1);
+        link(connection.source, connection.target);
+        if (connection.twoWay) link(connection.target, connection.source);
+      }
+      const depth = new Map([...touches.keys()].filter(id => media(id) || !fed.has(id)).map(id => [id, 0]));
+      for (const queue = [...depth.keys()]; queue.length;) {
+        const id = queue.shift();
+        for (const to of next.get(id) || []) if (!depth.has(to)) { depth.set(to, depth.get(id) + 1); queue.push(to); }
+      }
+      const rank = id => [-touches.get(id), Number(media(id)), depth.get(id) ?? Infinity, hubFirst(id)];
+      const [center] = [...touches.keys()].sort((a, b) => {
+        const x = rank(a), y = rank(b);
+        return x.reduce((result, value, index) => result || value - y[index], 0) || a.localeCompare(b);
+      });
+      const off = group.filter(connection => connection.source !== center && connection.target !== center);
+      return off.length ? [{ feature: graph.feature, center, off }] : [];
+    });
+  });
+  if (!bypass.length) return [];
+  const off = bypass.flatMap(item => item.off);
+  const edges = off.flatMap(connection => [edgeId(connection.source, connection.target), ...(connection.twoWay ? [edgeId(connection.target, connection.source)] : [])]);
+  return [{ id: JSON.stringify(["all", "observation", "hub"]), feature: "all", features: [...new Set(bypass.map(item => item.feature))],
+    type: "observation", severity: "observation", reason: "hub", paths: [], edges: sorted(new Set(edges)),
+    nodes: sorted(new Set([...bypass.map(item => item.center), ...off.flatMap(connection => [connection.source, connection.target])])) }];
 }
 
 export function analyzeTopology(pairs, providers, featureOrder) {
@@ -168,8 +213,17 @@ export function analyzeTopology(pairs, providers, featureOrder) {
     graph.edges.forEach(edge => { edge.pairs = sorted(new Set(edge.pairs)); });
     graphs.push(graph);
   }
-  const findings = graphs.flatMap(analyzeGraph).sort((a, b) => {
-    const rank = { conflict: 0, warning: 1, observation: 2 };
+  const rank = { conflict: 0, warning: 1, observation: 2 };
+  const same = new Map();
+  for (const finding of graphs.flatMap(analyzeGraph)) {
+    const group = JSON.stringify([JSON.parse(finding.id).slice(1), finding.reason || "", !!finding.informational, finding.edges, finding.paths]);
+    if (!same.has(group)) same.set(group, []);
+    same.get(group).push(finding);
+  }
+  const merged = [...same.values()].map(items => items.length === 1 ? items[0] : { ...items[0],
+    id: JSON.stringify([items.map(item => item.feature), ...JSON.parse(items[0].id).slice(1)]), feature: "all", features: items.map(item => item.feature),
+    severity: items.map(item => item.severity).sort((a, b) => rank[a] - rank[b])[0] });
+  const findings = [...merged, ...hubFinding(graphs)].sort((a, b) => {
     return Number(!!a.informational) - Number(!!b.informational) || rank[a.severity] - rank[b.severity] || a.id.localeCompare(b.id);
   });
   const conflicts = findings.filter(f => f.type === "conflict").length;

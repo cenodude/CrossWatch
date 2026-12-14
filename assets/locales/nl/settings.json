@@ -1196,6 +1196,11 @@
       "removeInstancesFirst": "Verwijder de extra instanties voordat je de hoofdverbinding verwijdert.",
       "adminOnly": "Alleen de beheerder kan deze verbinding wijzigen."
     },
+    "scopeEmpty": {
+      "title": "Geen accounts toegewezen",
+      "managed": "Er zijn nog geen provideraccounts aan je profiel toegewezen. Vraag je beheerder om ze toe te wijzen.",
+      "viewAs": "Er zijn nog geen provideraccounts aan {{name}} toegewezen. Stop met bekijken als, voeg een extra instantie van de provider toe en wijs die onder Profielen toe aan {{name}}. Standaardinstanties kunnen niet worden toegewezen."
+    },
     "discover": {
       "none": "Geen diensten gevonden.",
       "failed": "Diensten laden mislukt."
@@ -5538,16 +5543,16 @@
         "conflict": "Updates van meerdere providers",
         "loop": "Retourroute via extra paren",
         "redundancy": "Mogelijk overbodige route",
-        "observation": "Overweeg je routes te vereenvoudigen"
+        "observation": "Gebruik één centrale bron"
       },
       "sharedTwoWay": "Gedeelde tweezijdige updates",
       "copy": {
         "twoWay": "{{node}} deelt {{feature}} met {{count}} providers via tweezijdige paren. Wijzigingen kunnen beide kanten op gaan. Dit is normaal voor deze paren.",
         "conflict": "{{node}} ontvangt updates voor {{feature}} van meerdere providers. Als ze het oneens zijn over hetzelfde item, kunnen hun updates concurreren. De tweezijdige paren hieronder sturen ook wijzigingen terug.",
-        "loop": "{{feature}} kan via apart ingestelde paren terugkeren naar de startprovider, naast de normale retourroute van een tweezijdig paar.",
-        "redundancyPaths": "{{feature}} van {{from}} kan {{to}} via meerdere routes bereiken.",
+        "loop": "Wijzigingen in {{feature}} kunnen via apart ingestelde paren terugkeren naar de startprovider, naast de normale retourroute van een tweezijdig paar.",
+        "redundancyPaths": "Wijzigingen in {{feature}} van {{from}} kunnen {{to}} via meerdere routes bereiken.",
         "redundancy": "Meerdere paren dragen {{feature}} langs dezelfde route.",
-        "observation": "{{feature}} omvat {{count}} providerinstanties. Een centrale bron kan deze routes makkelijker te onderhouden maken."
+        "observation": "Kies één provider als middelpunt, zoals CrossWatch of je belangrijkste tracker. Laat mediaservers en media-agents die voeden, en laat die de gegevens met je andere trackers delen. De paren hieronder gaan om de provider heen waar de meeste van je routes al via lopen."
       },
       "instances_one": "{{count}} providerinstantie",
       "instances_other": "{{count}} providerinstanties",
@@ -5564,7 +5569,7 @@
       "adviceConflict": "Bekijk welke provider deze functie moet leveren. Dit is een mogelijk conflict, geen bewijs dat waarden zijn overschreven.",
       "adviceLoop": "Het voorbeeld volgt meerdere paren terug naar de startprovider. CrossWatch heeft beveiligingen, dus dit is geen oneindige lus; de extra route kan wel extra provideractiviteit veroorzaken.",
       "adviceRedundancy": "CrossWatch kan deze configuratie verwerken, maar de extra route kan onnodige provideractiviteit veroorzaken.",
-      "adviceValid": "Deze topologie is geldig. Houd de routes die je nodig hebt en overweeg paren met hetzelfde doel samen te voegen.",
+      "adviceValid": "Elke tracker krijgt zijn updates dan uit één bron. Waarden concurreren dan niet en lopen niet terug, en een nieuwe tracker heeft maar één paar vanuit het middelpunt nodig.",
       "title": "Synctopologie",
       "description": "Bekijk hoe mediastatus tussen je gekoppelde providers beweegt.",
       "close": "Topologie sluiten",
