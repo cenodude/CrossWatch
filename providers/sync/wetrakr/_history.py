@@ -5,15 +5,16 @@ from __future__ import annotations
 
 from cw_platform.interactive_reads import retained_read
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from cw_platform.history_dates import unknown_watch
-from cw_platform.history_events import history_epoch_from_value, minimal_history_item
+from cw_platform.history_events import history_epoch_from_item, history_epoch_from_value, minimal_history_item
 from providers.sync._log import log
-from ._common import WeTrakrSyncError, item_key, media_item, tracking_rows, write_items
+from ._common import HistoryIdentity, WeTrakrSyncError, item_key, media_item, tracking_rows, write_items
 
 
+DAY = 86400
 LOGGED_RECORDS = 20
 SHOWN_RECORDS = 3
 MESSAGE_LIMIT = 480
@@ -146,6 +147,43 @@ def build_index(adapter: Any, *, force: bool = False) -> dict[str, dict[str, Any
         raise WeTrakrSyncError("invalid_history_records", detail=invalid_summary(invalid, invalid_count))
     log("WETRAKR", "history", "info", "index_done", count=len(out), rewatches=event_mode)
     return out
+
+
+def _same_watch(epoch: int, other: int, window: int) -> bool:
+    return abs(epoch - other) < window or (epoch % DAY == 0 and epoch // DAY == other // DAY)
+
+
+def same_watch_adds(adapter: Any, items: Sequence[Mapping[str, Any]], window: int) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
+    if window <= 0 or not items or not adapter.config.get("_cw_history_rewatches"):
+        return list(items), []
+    index = build_index(adapter)
+    resolve = HistoryIdentity(index)
+    plays: dict[str, list[int]] = {}
+    for key, row in index.items():
+        epoch = history_epoch_from_item(row)
+        if epoch is not None:
+            plays.setdefault(resolve.media[key], []).append(epoch)
+    merged: set[int] = set()
+    for position in sorted(range(len(items)), key=lambda n: history_epoch_from_item(items[n]) or 0):
+        item = items[position]
+        epoch = history_epoch_from_item(item) if isinstance(item, Mapping) else None
+        if epoch is None:
+            continue
+        try:
+            found = resolve(item)
+        except WeTrakrSyncError:
+            continue
+        if len(found) != 1:
+            continue
+        media = next(iter(found))
+        if any(_same_watch(epoch, other, window) for other in plays.get(media, ())):
+            merged.add(position)
+        else:
+            plays.setdefault(media, []).append(epoch)
+    if not merged:
+        return list(items), []
+    return ([item for n, item in enumerate(items) if n not in merged],
+            [item for n, item in enumerate(items) if n in merged])
 
 
 def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = False) -> dict[str, Any]:

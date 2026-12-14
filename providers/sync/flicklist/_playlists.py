@@ -33,6 +33,7 @@ from ._common import (
     cfg_section,
     chunk,
     classify_write,
+    resend_with,
     error_of,
     flicklist_request,
     header_int,
@@ -450,7 +451,7 @@ def _write_items(adapter: Any, method: str, playlist_id: Any, items: Sequence[Ma
         sent = [(str(row["key"]), row["payload"]) for row in batch]
         resp = flicklist_request(adapter, method, URL_LIST_ITEMS.format(id=lid), json={"items": [payload for _key, payload in sent]})
         if ok_status(resp):
-            yes, misses, miss_rows, counters = classify_write(sent, safe_json(resp), method=method)
+            yes, misses, miss_rows, counters = classify_write(sent, safe_json(resp), method=method, resend=resend_with(adapter, method, URL_LIST_ITEMS.format(id=lid)))
             if misses:
                 ok = False
                 _warn(FEATURE, "write_items_partial", method=method, list_id=lid, sent=len(sent), confirmed=len(yes), unresolved=len(misses), **counters)

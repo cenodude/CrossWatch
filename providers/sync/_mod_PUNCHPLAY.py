@@ -34,7 +34,7 @@ _UNKNOWN_DATES = {
     "multiple": {"read": True, "write": False},
 }
 
-__VERSION__ = "1.5"
+__VERSION__ = "1.6"
 _MANUAL_RATING_SCALE = {"step": 1}
 __all__ = ["get_manifest", "PUNCHPLAYModule", "OPS", "feat_collection", "feat_history", "feat_progress", "feat_ratings", "feat_watchlist"]
 
@@ -353,6 +353,13 @@ class _PUNCHPLAYOPS:
 
     def remove(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str, dry_run: bool = False) -> dict[str, Any]:
         return self._adapter(cfg).remove(feature, items, dry_run=dry_run)
+
+    def same_watch_adds(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
+        if feature != "history":
+            return list(items), []
+        from providers.scrobble.routes import REWATCH_WINDOW_HOURS
+
+        return feat_history.same_watch_adds(self._adapter(cfg), list(items), REWATCH_WINDOW_HOURS * 3600)
 
     def _playlist_adapter(self, cfg: Mapping[str, Any], instance: str | None) -> PUNCHPLAYModule:
         adapter = PUNCHPLAYModule(cfg)

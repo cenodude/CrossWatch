@@ -181,6 +181,19 @@ class StatusStore:
                                                        "a": encode_observation(baseline.a), "b": encode_observation(baseline.b)}})
         return True
 
+    def release(self, item: ItemScope, state: dict, *, expected_state: dict) -> bool:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(self.path, timeout=30)) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            self._ensure_schema(conn)
+            if self._get(conn, item) != expected_state:
+                return False
+            if state:
+                self._put(conn, item, state)
+            else:
+                conn.execute("DELETE FROM status_state WHERE key=?", (self.key(item),))
+        return True
+
     def purge(self, pair_id: str) -> None:
         if self.path.exists():
             with closing(sqlite3.connect(self.path, timeout=30)) as conn, conn:

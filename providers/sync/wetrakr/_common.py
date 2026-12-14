@@ -41,6 +41,7 @@ TRACKLOG_BATCH_SIZE = 100
 EPISODE_ID_SOURCES = ("tmdb", "imdb", "tvdb")
 ANIME_ID_SOURCES = (("mal", "myanimelist"), ("anilist", "anilist"), ("kitsu", "kitsu"), ("anidb", "anidb"))
 ALREADY_ADDED = "Already added!"
+ALREADY_WATCHED = "Already watched!"
 DAILY_QUOTA_CODES = {
     "QUOTA_EXCEEDED": ("daily_quota_exceeded", "x-quota"),
     "APP_USER_QUOTA_EXCEEDED": ("app_user_quota_exceeded", "x-app-user-quota"),
@@ -803,7 +804,7 @@ def rating_value(value: Any) -> float:
         raise WeTrakrSyncError("invalid_rating") from None
 
 
-def payload_item(item: Mapping[str, Any], feature: str, *, include_date: bool = True) -> tuple[str, dict[str, Any]]:
+def payload_item(item: Mapping[str, Any], feature: str, *, include_date: bool = True, by_show: bool = False) -> tuple[str, dict[str, Any]]:
     kind = item.get("type")
     if feature == "ratings":
         if kind not in ("movie", "show", "season", "episode"):
@@ -832,7 +833,7 @@ def payload_item(item: Mapping[str, Any], feature: str, *, include_date: bool = 
         if season < 0 or episode < 1:
             raise WeTrakrSyncError("invalid_episode_coordinates")
         show = identifier(item.get("show_ids"))
-        own = episode_ids(item)
+        own = {} if by_show else episode_ids(item)
         if own:
             return "episodes", {"ids": own, **fields}
         return "shows", {**show, "seasons": [{"number": season, "episodes": [{"number": episode, **fields}]}]}
@@ -897,11 +898,45 @@ def write_matches(feature: str, item: Mapping[str, Any], target: Mapping[str, An
     return feature != "ratings" or rating_value(item.get("rating")) == rating_value(target.get("rating"))
 
 
+def _held(row: Any) -> bool:
+    error = row.get("error") if isinstance(row, Mapping) else None
+    return isinstance(error, str) and error.startswith((ALREADY_ADDED, ALREADY_WATCHED))
+
+
 def _write_errors(errored: Any) -> Any:
     if not isinstance(errored, Mapping):
         return errored or {}
-    return {group: [row for row in rows if not isinstance(row, Mapping) or row.get("error") != ALREADY_ADDED] if isinstance(rows, list) else rows
+    return {group: [row for row in rows if not _held(row)] if isinstance(rows, list) else rows
             for group, rows in errored.items()}
+
+
+def _show_retries(response: Mapping[str, Any], sent: Mapping[str, tuple[str, Mapping[str, Any]]],
+                  pending: Mapping[str, Mapping[str, Any]]) -> tuple[list[str], Mapping[str, Any]]:
+    field = "notFound" if "notFound" in response else "not_found"
+    missing = response.get(field)
+    if not isinstance(missing, Mapping):
+        return [], response
+    rows = missing.get("episodes")
+    if not isinstance(rows, list) or not rows:
+        return [], response
+    retry: list[str] = []
+    kept: list[Any] = []
+    for row in rows:
+        found = [key for key, (group, body) in sent.items()
+                 if isinstance(row, Mapping) and group == "episodes" and key not in retry
+                 and row.get("ids") == body.get("ids") and _same_stamp(row, body)]
+        try:
+            for key in found:
+                payload_item(pending[key], "history", by_show=True)
+        except (WeTrakrSyncError, ValueError, OverflowError, OSError):
+            found = []
+        if found:
+            retry.extend(found)
+        else:
+            kept.append(row)
+    if not retry:
+        return [], response
+    return retry, {**response, field: {**missing, "episodes": kept}}
 
 
 def _same_stamp(row: Mapping[str, Any], sent: Mapping[str, Any]) -> bool:
@@ -909,7 +944,7 @@ def _same_stamp(row: Mapping[str, Any], sent: Mapping[str, Any]) -> bool:
     return got is None or want is None or got == want
 
 
-def _rejected_batch_keys(items, feature, missing, *, include_date=False):
+def _rejected_batch_keys(items, feature, missing, *, include_date=False, by_show=False):
     if not isinstance(missing, Mapping):
         return set(items)
     rejected = set()
@@ -926,7 +961,7 @@ def _rejected_batch_keys(items, feature, missing, *, include_date=False):
             ids = set(media_ids(show if isinstance(show, Mapping) else row).items())
             matches = set()
             for key, item in items.items():
-                expected_group, payload = payload_item(item, feature, include_date=include_date)
+                expected_group, payload = payload_item(item, feature, include_date=include_date, by_show=by_show)
                 sent = payload["seasons"][0]["episodes"][0] if expected_group == "shows" and payload.get("seasons") else payload
                 if ("shows" if flat else group) != expected_group or not ids.intersection(media_ids(payload).items()):
                     continue
@@ -1032,20 +1067,40 @@ def write_items(adapter: Any, feature: str, items: Iterable[Mapping[str, Any]], 
                         not_found.update(str(value) for value in missing)
                     rejected = {key for key, event_id in event_ids.items() if event_id in not_found}
                 else:
-                    payload: dict[str, list[dict[str, Any]]] = {}
+                    payload: dict[str, Any] = {}
+                    sent: dict[str, tuple[str, dict[str, Any]]] = {}
                     for key in batch:
                         item = before[matches[key]] if remove else pending[key]
                         group, row = payload_item(item, feature, include_date=not remove)
+                        sent[key] = (group, row)
                         payload.setdefault(group, []).append(row)
                     path = "/sync/ratings" if feature == "ratings" else "/sync/tracking"
                     if remove:
                         path += "/remove/all" if feature == "history" else "/remove"
+                    elif feature == "history":
+                        payload["allow_rewatch"] = event_mode
                     response = body_of(request(adapter, "POST", path, json=payload))
+                    retried: dict[str, Mapping[str, Any]] = {}
+                    retry_response: Any = None
+                    if feature == "history" and not remove and isinstance(response, Mapping):
+                        retry, response = _show_retries(response, sent, pending)
+                        if retry:
+                            retried = {key: pending[key] for key in retry}
+                            second: dict[str, Any] = {}
+                            for item in retried.values():
+                                group, row = payload_item(item, feature, by_show=True)
+                                second.setdefault(group, []).append(row)
+                            second["allow_rewatch"] = event_mode
+                            log("WETRAKR", feature, "debug", "write_retry_by_show", count=len(retried))
+                            retry_response = body_of(request(adapter, "POST", path, json=second))
                     if replaying() and isinstance(response, Mapping):
-                        submitted = {key: before[matches[key]] if remove else pending[key] for key in batch}
-                        for missing in (response.get("notFound") or response.get("not_found") or {}, _write_errors(response.get("errored"))):
-                            if any(missing.values()) if isinstance(missing, Mapping) else bool(missing):
-                                rejected |= _rejected_batch_keys(submitted, feature, missing, include_date=not remove)
+                        submitted = {key: before[matches[key]] if remove else pending[key] for key in batch if key not in retried}
+                        for answer, items_sent, by_show in ((response, submitted, False), (retry_response, retried, True)):
+                            if not items_sent or not isinstance(answer, Mapping):
+                                continue
+                            for missing in (answer.get("notFound") or answer.get("not_found") or {}, _write_errors(answer.get("errored"))):
+                                if any(missing.values()) if isinstance(missing, Mapping) else bool(missing):
+                                    rejected |= _rejected_batch_keys(items_sent, feature, missing, include_date=not remove, by_show=by_show)
             except WeTrakrSyncError as exc:
                 error = exc
             if replaying():

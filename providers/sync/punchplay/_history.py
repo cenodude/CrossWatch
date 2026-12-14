@@ -4,13 +4,13 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, Sequence
 
 from cw_platform import manual_mode
 from cw_platform.run_control import raise_if_cancelled
 
 from cw_platform.history_dates import is_unknown_watch, unknown_watch
-from cw_platform.history_events import history_sync_key, minimal_history_item
+from cw_platform.history_events import history_epoch_from_item, history_sync_key, minimal_history_item
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 
 from ._common import (
@@ -32,7 +32,7 @@ from ._common import (
     punchplay_request,
     request_id_of,
     safe_json,
-    snapshot_pages,
+    resource_pages,
     title_path_id,
     _dbg,
     _info,
@@ -209,7 +209,7 @@ def _index_from_snapshot(adapter: Any) -> dict[str, dict[str, Any]]:
     collected: dict[str, dict[str, Any]] = {}
     pages = 0
     rows = 0
-    for page in snapshot_pages(adapter, "history", feature=FEATURE):
+    for page in resource_pages(adapter, "history", feature=FEATURE):
         pages += 1
         rows += _collect_history_rows(adapter, page, collected)
     _dbg(FEATURE, "snapshot_scanned", rows=rows, indexed=len(collected), pages=pages)
@@ -264,6 +264,55 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
 
     _info(FEATURE, "index_done", count=len(collected), source=source)
     return collected
+
+
+def _window_tokens(item: Mapping[str, Any]) -> set[str]:
+    kind = str(item.get("type") or "").lower()
+    ids = item.get("ids")
+    ids = ids if isinstance(ids, Mapping) else {}
+    if kind == "movie":
+        ident = str(ids.get("tmdb") or "").strip()
+        return {f"movie|{ident}"} if ident.isdigit() else set()
+    show_ids = item.get("show_ids")
+    show_ids = show_ids if isinstance(show_ids, Mapping) else {}
+    show = str(show_ids.get("tmdb") or "").strip()
+    if kind != "episode" or not show.isdigit():
+        return set()
+    try:
+        return {f"episode|{show}#{int(item['season'])}x{int(item['episode'])}"}
+    except (KeyError, TypeError, ValueError):
+        return set()
+
+
+def _play_epoch(item: Any) -> int | None:
+    return history_epoch_from_item(item) if isinstance(item, Mapping) else None
+
+
+def same_watch_adds(adapter: Any, items: Sequence[Mapping[str, Any]], window: int) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
+    if window <= 0 or not items or not _rewatches_enabled(adapter):
+        return list(items), []
+    plays: dict[str, list[int]] = {}
+    for row in build_index(adapter).values():
+        epoch = _play_epoch(row)
+        if epoch is not None:
+            for token in _window_tokens(row):
+                plays.setdefault(token, []).append(epoch)
+    merged: set[int] = set()
+    for position in sorted(range(len(items)), key=lambda n: _play_epoch(items[n]) or 0):
+        item = items[position]
+        epoch = _play_epoch(item)
+        if epoch is None:
+            continue
+        tokens = _window_tokens(item)
+        if any(abs(epoch - other) < window for token in tokens for other in plays.get(token, ())):
+            merged.add(position)
+        else:
+            for token in tokens:
+                plays.setdefault(token, []).append(epoch)
+    if not merged:
+        return list(items), []
+    return ([item for n, item in enumerate(items) if n not in merged],
+            [item for n, item in enumerate(items) if n in merged])
 
 
 def _payload_for(adapter: Any, item: Mapping[str, Any]) -> tuple[dict[str, Any], str] | None:

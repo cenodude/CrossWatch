@@ -14,12 +14,13 @@ from typing import Any
 
 from cw_platform.status_mapping import Capabilities, Observation, ReadState, Status
 from providers.sync._pagination import page_numbers
-from providers.sync._status_mapping import NativeStatusAdapter, Record, digest, observation, skipped
+from providers.sync._status_mapping import NativeStatusAdapter, Record, digest, echo_failures, observation, skipped, write_batches
 from ._common import TraktPager, _read_json, _write_json, history_removed_at, state_file
 
 
 BASE = "https://api.trakt.tv"
 MAX_AGE = 86400
+WRITE_BATCH = 500
 ENDED_PROGRESS_MAX_AGE = 7 * 86400
 LISTS = {
     "history": ("/sync/history", {"extended": "full"}, (("movies", "watched_at"), ("episodes", "watched_at"))),
@@ -168,10 +169,6 @@ def bulk_progress(adapter):
         if ident and isinstance(progress, Mapping) and progress.get("hidden") == 0:
             result[ident] = dict(progress)
     return result
-
-
-def failures(value):
-    return any(failures(child) for child in value.values()) if isinstance(value, Mapping) else bool(value)
 
 
 class StatusAdapter(NativeStatusAdapter):
@@ -352,13 +349,24 @@ class StatusAdapter(NativeStatusAdapter):
         return super().blockers(record, desired)
 
     def write(self, record, desired):
-        if desired not in self.capabilities[record.media].writable or self.blockers(record, desired):
-            raise RuntimeError("trakt_status_transition_blocked")
-        path = "/users/hidden/dropped" + ("/remove" if desired == Status.WATCHING else "")
-        response = self.adapter().client.post(BASE + path, json={"shows": [{"ids": {"trakt": int(record.item["ids"]["trakt"])}}]}, max_retries=1)
-        response.raise_for_status()
-        body = response.json()
-        expected = "deleted" if desired == Status.WATCHING else "added"
-        if (not isinstance(body, Mapping) or not isinstance(body.get(expected), Mapping)
-                or any(failures(body.get(key)) for key in ("not_found", "error", "errors"))):
-            raise RuntimeError("trakt_status_write_rejected")
+        error = self.write_many([(record, desired)])[0]
+        if error is not None:
+            raise error
+
+    def write_many(self, entries):
+        client = self.adapter().client
+
+        def row(record, desired):
+            if desired not in self.capabilities[record.media].writable or self.blockers(record, desired):
+                raise RuntimeError("trakt_status_transition_blocked")
+            return desired == Status.WATCHING, {"ids": {"trakt": int(record.item["ids"]["trakt"])}}
+
+        def send(restore, rows):
+            response = client.post(BASE + "/users/hidden/dropped" + ("/remove" if restore else ""), json={"shows": rows}, max_retries=1)
+            response.raise_for_status()
+            body = response.json()
+            if not isinstance(body, Mapping) or not isinstance(body.get("deleted" if restore else "added"), Mapping):
+                raise RuntimeError("trakt_status_write_rejected")
+            return echo_failures(rows, RuntimeError("trakt_status_write_rejected"), *(body.get(key) for key in ("not_found", "error", "errors")))
+
+        return write_batches(entries, row, send, size=WRITE_BATCH)

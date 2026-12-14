@@ -293,3 +293,10 @@ def test_liked_list_without_access_stays_read_only(monkeypatch):
     with pytest.raises(PlaylistReadOnlyError):
         pl.add(adapter, "303", [{"type": "movie", "ids": {"tmdb": 949}}])
     assert ("GET", "/sync/lists/303", None, None) in calls
+
+
+def test_list_items_are_written_500_per_call(monkeypatch):
+    adapter, calls = _adapter(monkeypatch, {("POST", "/sync/lists/101/items"): lambda kwargs: {"added": {"total": len(kwargs["json"]["movies"])}}})
+    out = pl.add(adapter, "101", [{"type": "movie", "ids": {"tmdb": 10000 + n}} for n in range(501)])
+    assert [len(c[2]["movies"]) for c in calls if c[0] == "POST"] == [500, 1]
+    assert out["ok"] and len(out["confirmed_keys"]) == 501

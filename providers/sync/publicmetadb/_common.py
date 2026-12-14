@@ -145,6 +145,68 @@ def paged_items(adapter: Any, path: str, *, per_page: int, what: str, strict: bo
     return out
 
 
+LIST_PUT_MAX = 500
+LIST_PUT_MIN_CHANGES = 3
+
+
+def list_identity(row: Mapping[str, Any]) -> tuple[int, str] | None:
+    tmdb = as_int(row.get("tmdb_id"))
+    media = str(row.get("media_type") or "").strip().lower()
+    if tmdb is None or tmdb <= 0 or media not in ("movie", "tv"):
+        return None
+    return tmdb, media
+
+
+def list_rows(adapter: Any, list_id: str) -> list[Mapping[str, Any]] | None:
+    try:
+        return paged_items(adapter, f"/api/external/lists/{list_id}/items", per_page=LIST_PUT_MAX, what="list_put", strict=True)
+    except Exception as exc:
+        cw_log("PUBLICMETADB", "lists", "warn", "list_put_read_failed", list_id=list_id, error=str(exc)[:200])
+        return None
+
+
+def put_list(
+    adapter: Any,
+    list_id: str,
+    rows: list[Mapping[str, Any]] | None,
+    *,
+    add: tuple[tuple[int, str], ...] = (),
+    remove: frozenset[tuple[int, str]] = frozenset(),
+) -> Mapping[str, Any] | None:
+    if rows is None:
+        return None
+    target: list[tuple[int, str]] = []
+    for row in rows:
+        ident = list_identity(row)
+        if ident is None or ident in target:
+            cw_log("PUBLICMETADB", "lists", "warn", "list_put_skipped", list_id=list_id, reason="unrecognized_row")
+            return None
+        if ident not in remove:
+            target.append(ident)
+    for ident in add:
+        if ident not in target and ident not in remove:
+            target.append(ident)
+    if len(target) > LIST_PUT_MAX:
+        return None
+    raise_if_cancelled()
+    r = adapter.client.request("PUT", f"/api/external/lists/{list_id}/items",
+                               json={"items": [{"tmdb_id": tmdb, "media_type": media} for tmdb, media in target]})
+    data = adapter.client.safe_json(r) if 200 <= r.status_code < 300 else None
+    if not isinstance(data, Mapping) or data.get("success") is not True:
+        cw_log("PUBLICMETADB", "lists", "warn", "list_put_failed", list_id=list_id, status=r.status_code, body=(r.text or "")[:200])
+        return None
+    current = {list_identity(row) for row in rows}
+    added = len([ident for ident in target if ident not in current])
+    removed = len([ident for ident in current if ident not in target])
+    if (as_int(data.get("removed")) or 0) > removed:
+        cw_log("PUBLICMETADB", "lists", "warn", "list_put_removed_unexpected", list_id=list_id,
+               expected_removed=removed, removed=data.get("removed"))
+    elif as_int(data.get("added")) != added or as_int(data.get("removed")) != removed:
+        cw_log("PUBLICMETADB", "lists", "warn", "list_put_counts_differ", list_id=list_id,
+               expected_added=added, added=data.get("added"), expected_removed=removed, removed=data.get("removed"))
+    return data
+
+
 def media_type_for_item(item: Mapping[str, Any]) -> str:
     probe = item
     if not item.get("type") and item.get("media_type"):

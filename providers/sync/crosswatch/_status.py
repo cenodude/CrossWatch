@@ -9,6 +9,7 @@ from providers.sync._status_mapping import NativeStatusAdapter, Record, digest, 
 
 class StatusAdapter(NativeStatusAdapter):
     creates_missing = True
+    local_writes = True
     capabilities = {media: Capabilities(frozenset(Status), frozenset(Status) - {Status.PLANNED}) for media in ("movies", "shows")}
     effects = {"completed": "Updates the tracker status only; no watched plays are created."}
 

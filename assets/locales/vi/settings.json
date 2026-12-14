@@ -2602,6 +2602,12 @@
       "watched": "Ngưỡng đã xem (%)",
       "global": "Toàn cục",
       "watchedHint": "Phần trăm tiến độ để tính một mục là đã xem cho tuyến này.",
+      "advancedHint": "Quy tắc thời điểm sự kiện. Hầu hết thiết lập không bao giờ cần đến.",
+      "thresholdDefault": "Mặc định {{percent}}%",
+      "thresholdGlobal": "Toàn cục {{percent}}%",
+      "thresholdCustom": "Đặt riêng cho tuyến này",
+      "useGlobal": "Dùng toàn cục",
+      "useDefault": "Dùng mặc định",
       "watchPolicy": {
         "fixed": "{{provider}} tính là đã xem từ {{min}}% trở lên, nên tuyến này không thể đặt thấp hơn.",
         "follows": "{{provider}} dùng ngưỡng này.",
@@ -5152,10 +5158,7 @@
       "conflictPolicy": "Chính sách xung đột trạng thái",
       "leave": "Để nguyên",
       "reset": "Khôi phục mặc định",
-      "how": "Cách hoạt động",
-      "help1": "Đây là cùng công tắc với Ánh xạ trạng thái trong tùy chọn Lịch sử. Lịch sử phải được bật để các quy tắc này chạy.",
-      "help2": "Dự định xem vẫn do Danh sách xem quản lý. Các trạng thái bị loại trừ giữ nguyên. Ánh xạ không bao giờ xóa tựa hay tạo lượt phát đã xem.",
-      "help3": "Quy tắc chỉ áp dụng cho cặp này. Khôi phục mặc định áp dụng cho hướng và loại tựa đã chọn, và đặt lại ưu tiên xung đột."
+      "slowWrites": "{{name}} không hỗ trợ cập nhật trạng thái theo lô. Mỗi tựa được gửi riêng, có thể rất chậm và tốn nhiều yêu cầu API. Hãy dùng thận trọng."
     },
     "libs": {
       "missing": "Thiếu thư viện ({{id}})",

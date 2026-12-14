@@ -1785,3 +1785,146 @@ def test_marking_a_run_reviewed_reviews_its_issues(sync_case, monkeypatch):
     assert reviews.run_issues("r1") == {"open": 0, "reviewed": 1}
     eventsAPI._set_run_issues_reviewed(7, False)
     assert reviews.run_issues("r1") == {"open": 1, "reviewed": 0}
+
+
+def batch_adapter(case, monkeypatch, result=None):
+    calls = []
+
+    def write_many(self, entries):
+        calls.append([record.native_id for record, _ in entries])
+        errors = result(entries) if result else [None] * len(entries)
+        for (record, desired), error in zip(entries, errors):
+            if error is None:
+                self.write(record, desired)
+        return errors
+
+    monkeypatch.setattr(case.adapter, "write_many", write_many, raising=False)
+    return calls
+
+
+def test_batch_adapters_get_every_title_in_one_call(sync_case, monkeypatch):
+    case = sync_case
+    for ident in ("2", "3", "4"):
+        case.rows["a"][ident] = row(Status.DROPPED, ident)
+        case.rows["b"][ident] = row(Status.WATCHING, ident)
+    calls = batch_adapter(case, monkeypatch)
+    assert run(case)["updated"] == 4
+    assert [sorted(call) for call in calls] == [["1", "2", "3", "4"]]
+
+
+def test_batch_title_failures_are_reported_per_title(sync_case, monkeypatch):
+    case = sync_case
+    case.rows["a"]["2"] = row(Status.DROPPED, "2")
+    case.rows["b"]["2"] = row(Status.WATCHING, "2")
+    batch_adapter(case, monkeypatch, lambda entries: [RuntimeError("rejected") if record.native_id == "2" else None for record, _ in entries])
+    totals = run(case)
+    assert totals["updated"] == 1
+    assert totals["errors"] == 1
+    assert [ident for _, ident, _ in case.writes] == ["1"]
+
+
+def test_batch_result_of_the_wrong_length_fails_every_title(sync_case, monkeypatch):
+    case = sync_case
+    monkeypatch.setattr(case.adapter, "write_many", lambda self, entries: [], raising=False)
+    totals = run(case)
+    assert totals["updated"] == 0
+    assert totals["errors"] == 1
+
+
+def test_cancelling_before_a_batch_is_sent_releases_the_reservation(sync_case, monkeypatch):
+    from cw_platform.run_control import SyncCancelled, clear_cancel, request_cancel
+    case = sync_case
+    calls = batch_adapter(case, monkeypatch)
+    original = case.store.reserve
+
+    def cancel(item, state, **kwargs):
+        reserved = original(item, state, **kwargs)
+        request_cancel()
+        return reserved
+
+    monkeypatch.setattr(case.store, "reserve", cancel)
+    clear_cancel()
+    try:
+        with pytest.raises(SyncCancelled):
+            run(case)
+        assert calls == []
+    finally:
+        clear_cancel()
+    monkeypatch.setattr(case.store, "reserve", original)
+    assert run(case)["updated"] == 1
+    assert calls == [["1"]]
+
+
+def test_an_error_before_a_batch_is_sent_releases_the_queued_titles(sync_case, monkeypatch):
+    import sqlite3
+    case = sync_case
+    case.rows["a"]["2"] = row(Status.DROPPED, "2")
+    case.rows["b"]["2"] = row(Status.WATCHING, "2")
+    calls = batch_adapter(case, monkeypatch)
+    original = case.store.pending_targets
+    seen = []
+
+    def locked():
+        seen.append(1)
+        if len(seen) == 2:
+            raise sqlite3.OperationalError("database is locked")
+        return original()
+
+    monkeypatch.setattr(case.store, "pending_targets", locked)
+    with pytest.raises(sqlite3.OperationalError):
+        run(case)
+    assert calls == []
+    monkeypatch.setattr(case.store, "pending_targets", original)
+    totals = run(case)
+    assert (totals["updated"], totals["errors"], totals["unresolved"]) == (2, 0, 0)
+    assert [sorted(call) for call in calls] == [["1", "2"]]
+
+
+def test_titles_a_provider_did_not_send_are_released_as_a_note(sync_case, monkeypatch):
+    from providers.sync._status_mapping import StatusWriteNotSent
+    case = sync_case
+    case.rows["a"]["2"] = row(Status.DROPPED, "2")
+    case.rows["b"]["2"] = row(Status.WATCHING, "2")
+    waiting = StatusWriteNotSent("movieparadise_waiting_daily_limit")
+    batch_adapter(case, monkeypatch, lambda entries: [None if record.native_id == "1" else waiting for record, _ in entries])
+    totals = run(case)
+    assert (totals["updated"], totals["errors"], totals["unresolved"]) == (1, 0, 0)
+    assert next(kwargs for name, kwargs in case.events if name == "status_mapping:done")["notes"] == 1
+    batch_adapter(case, monkeypatch)
+    assert run(case)["updated"] == 1
+    assert sorted(ident for _, ident, _ in case.writes) == ["1", "2"]
+
+
+def test_titles_a_batch_left_unsent_on_cancel_are_released(sync_case, monkeypatch):
+    from cw_platform.run_control import SyncCancelled
+    case = sync_case
+    case.rows["a"]["2"] = row(Status.DROPPED, "2")
+    case.rows["b"]["2"] = row(Status.WATCHING, "2")
+    stop = SyncCancelled("sync cancelled")
+    batch_adapter(case, monkeypatch, lambda entries: [None if record.native_id == "1" else stop for record, _ in entries])
+    with pytest.raises(SyncCancelled):
+        run(case)
+    assert [ident for _, ident, _ in case.writes] == ["1"]
+    batch_adapter(case, monkeypatch)
+    totals = run(case)
+    assert totals["updated"] == 1
+    assert sorted(ident for _, ident, _ in case.writes) == ["1", "2"]
+
+
+def test_a_cancel_raised_inside_a_batch_keeps_the_titles_pending(sync_case, monkeypatch):
+    from cw_platform.run_control import SyncCancelled
+    case = sync_case
+
+    def write_many(self, entries):
+        for record, desired in entries:
+            self.write(record, desired)
+        raise SyncCancelled("sync cancelled")
+
+    monkeypatch.setattr(case.adapter, "write_many", write_many, raising=False)
+    with pytest.raises(SyncCancelled):
+        run(case)
+    assert [ident for _, ident, _ in case.writes] == ["1"]
+    batch_adapter(case, monkeypatch)
+    totals = run(case)
+    assert (totals["errors"], totals["unresolved"]) == (0, 0)
+    assert [ident for _, ident, _ in case.writes] == ["1"]

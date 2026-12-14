@@ -83,7 +83,7 @@ def test_daily_episode_is_written_by_episode_id_and_matched_on_reread(env):
     daily_server(env)
     result = env.adapter.add("history", [trakt_episode()])
     assert result["ok"] and len(result["confirmed_keys"]) == 1
-    assert posts(env) == [{"episodes": [{"ids": {"tvdb": 12069169}, "status": "watched", "tracked_at": WHEN}]}]
+    assert posts(env) == [{"episodes": [{"ids": {"tvdb": 12069169}, "status": "watched", "tracked_at": WHEN}], "allow_rewatch": False}]
     env.server.calls.clear()
     assert env.adapter.add("history", [trakt_episode()])["ok"]
     assert not posts(env)

@@ -21,7 +21,7 @@ from cw_platform.playlists import (
 )
 
 from .._log import log as cw_log
-from ._common import as_int, paged_items, tmdb_id_for_item
+from ._common import LIST_PUT_MIN_CHANGES, as_int, list_identity, list_rows, paged_items, put_list, tmdb_id_for_item
 
 _PROVIDER = "PUBLICMETADB"
 _FEATURE = "playlists"
@@ -337,11 +337,31 @@ def _write_confirmed(adapter: Any, resp: Any, payload: Mapping[str, Any]) -> boo
     )
 
 
+def _bulk_present(adapter: Any, lid: str, *, add: tuple[tuple[int, str], ...] = (), remove: frozenset[tuple[int, str]] = frozenset()) -> set[tuple[int, str]] | None:
+    if put_list(adapter, lid, list_rows(adapter, lid), add=add, remove=remove) is None:
+        return None
+    after = list_rows(adapter, lid)
+    if after is None:
+        return None
+    return {ident for row in after if (ident := list_identity(row)) is not None}
+
+
 def add(adapter: Any, playlist_id: Any, items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     lid = _writable(adapter, playlist_id)
     accepted, keys, unresolved = _accepted_items(list(items or []))
     ok = 0
     confirmed: list[str] = []
+    idents = tuple((int(p["tmdb_id"]), str(p["media_type"])) for p in accepted)
+    present = _bulk_present(adapter, lid, add=idents) if len(accepted) >= LIST_PUT_MIN_CHANGES else None
+    if present is not None:
+        for idx, ident in enumerate(idents):
+            key = keys[idx] if idx < len(keys) else ""
+            if ident in present:
+                ok += 1
+                confirmed.append(key)
+            else:
+                unresolved.append({"item": {"key": key}, "hint": "write_not_verified", "index": idx})
+        accepted = []
     for idx, payload in enumerate(accepted):
         key = keys[idx] if idx < len(keys) else ""
         r = adapter.client.post(f"/api/external/lists/{lid}/items", json=payload)
@@ -362,6 +382,25 @@ def remove(adapter: Any, playlist_id: Any, items: Sequence[Mapping[str, Any]]) -
     unresolved: list[dict[str, Any]] = []
     ok = 0
     confirmed: list[str] = []
+    targets: list[tuple[dict[str, Any], str, tuple[int, str]]] = []
+    for raw in items or []:
+        media = id_minimal(raw)
+        typ = _supported_type(media.get("type"))
+        tmdb = tmdb_id_for_item(media)
+        key = canonical_key(media)
+        if typ is not None and tmdb is not None and remote_ids.get(key):
+            targets.append((media, key, (int(tmdb), "tv" if typ == "show" else "movie")))
+    present = (_bulk_present(adapter, lid, remove=frozenset(ident for _, _, ident in targets))
+               if len(targets) >= LIST_PUT_MIN_CHANGES else None)
+    handled: set[str] = set()
+    if present is not None:
+        for media, key, ident in targets:
+            handled.add(key)
+            if ident in present:
+                unresolved.append({"item": media, "hint": "write_not_verified"})
+            else:
+                ok += 1
+                confirmed.append(key)
     for raw in items or []:
         media = id_minimal(raw)
         typ = _supported_type(media.get("type"))
@@ -373,6 +412,8 @@ def remove(adapter: Any, playlist_id: Any, items: Sequence[Mapping[str, Any]]) -
             unresolved.append({"item": media, "hint": "missing_tmdb_id"})
             continue
         key = canonical_key(media)
+        if key in handled:
+            continue
         item_id = remote_ids.get(key)
         if not item_id:
             unresolved.append({"item": media, "hint": "missing_remote_item_id"})

@@ -2602,6 +2602,12 @@
       "watched": "Drempel voor bekeken (%)",
       "global": "Globaal",
       "watchedHint": "Voortgangspercentage waarop een item voor deze route als bekeken telt.",
+      "advancedHint": "Regels voor de timing van events. De meeste installaties hebben deze nooit nodig.",
+      "thresholdDefault": "Standaard {{percent}}%",
+      "thresholdGlobal": "Globaal {{percent}}%",
+      "thresholdCustom": "Ingesteld voor deze route",
+      "useGlobal": "Globaal gebruiken",
+      "useDefault": "Standaard gebruiken",
       "watchPolicy": {
         "fixed": "{{provider}} telt {{min}}% en hoger als bekeken, dus lager kan deze route niet.",
         "follows": "{{provider}} volgt deze drempel.",
@@ -5152,10 +5158,7 @@
       "conflictPolicy": "Beleid bij statusconflicten",
       "leave": "Ongewijzigd laten",
       "reset": "Standaardwaarden herstellen",
-      "how": "Hoe het werkt",
-      "help1": "Dit is dezelfde schakelaar als Statuskoppeling bij de geschiedenisopties. Geschiedenis moet aan staan om deze regels uit te voeren.",
-      "help2": "Gepland blijft beheerd door de watchlist. Uitgesloten statussen blijven ongewijzigd. Koppelingen verwijderen nooit titels en maken nooit bekeken weergaven aan.",
-      "help3": "Regels gelden alleen voor dit paar. Standaardwaarden herstellen geldt voor de gekozen richting en het titeltype en zet de conflictvoorkeur terug."
+      "slowWrites": "{{name}} ondersteunt geen statusupdates in batches. Elke titel wordt apart verstuurd, wat erg traag kan zijn en veel API-verzoeken kan kosten. Gebruik met voorzichtigheid."
     },
     "libs": {
       "missing": "Ontbrekende bibliotheek ({{id}})",

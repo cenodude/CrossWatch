@@ -4,8 +4,9 @@
 from __future__ import annotations
 
 from cw_platform.status_mapping import Observation, ReadState, Status
-from providers.sync._status_mapping import ANIME_CAPS, NativeStatusAdapter, Record, complete_fields, observation
+from providers.sync._status_mapping import ANIME_CAPS, NativeStatusAdapter, Record, complete_fields, observation, write_batches
 
+WRITE_BATCH = 100
 
 PRESERVED_FIELDS = {"progress": (int,), "reconsuming": (bool,), "reconsumeCount": (int,), "private": (bool,),
                     "notes": (str, type(None)), "ratingTwenty": (int, type(None)),
@@ -35,7 +36,7 @@ class StatusAdapter(NativeStatusAdapter):
             ident = str(media["id"])
             attr = entry["attributes"]
             native = str(attr.get("status") or "")
-            protected = {k: v for k, v in attr.items() if k not in {"status", "updatedAt"}}
+            protected = {k: v for k, v in attr.items() if k not in {"status", "updatedAt", "progressedAt"}}
             obs = (observation(native, self.statuses, protected, watchlisted=native == "planned", rewatching=attr["reconsuming"])
                    if complete(attr) else Observation(ReadState.UNKNOWN))
             rows[ident] = Record(ident, "movies" if item["type"] == "movie" else "shows", item, obs, {"entry": entry, "native_ids": {"kitsu": ident}})
@@ -50,4 +51,25 @@ class StatusAdapter(NativeStatusAdapter):
         return super().blockers(record, desired)
 
     def write(self, record, desired):
-        self.client().save(record.native_id, record.raw["entry"], {"status": "current" if desired == Status.WATCHING else desired.value})
+        error = self.write_many([(record, desired)])[0]
+        if error is not None:
+            raise error
+
+    def write_many(self, entries):
+        client = self.client()
+
+        def row(record, desired):
+            if desired not in self.capabilities[record.media].writable or self.blockers(record, desired):
+                raise RuntimeError("kitsu_status_transition_blocked")
+            return "current" if desired == Status.WATCHING else desired.value, str(record.raw["entry"]["id"])
+
+        def send(status, ids):
+            saved = client.request("PATCH", "/library-entries/_bulk", params={"filter[id]": ",".join(ids)},
+                                   json={"data": {"attributes": {"status": status}}})
+            rows = saved.get("data") if isinstance(saved, dict) else None
+            if not isinstance(rows, list):
+                raise RuntimeError("kitsu_status_write_rejected")
+            done = {str(item.get("id")) for item in rows if isinstance(item, dict) and (item.get("attributes") or {}).get("status") == status}
+            return {position: RuntimeError("kitsu_status_write_rejected") for position, ident in enumerate(ids) if ident not in done}
+
+        return write_batches(entries, row, send, size=WRITE_BATCH)

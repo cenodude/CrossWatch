@@ -29,7 +29,7 @@ _FEATURE = "playlists"
 MEDIA_TYPES = ("movies", "shows", "seasons", "episodes")
 _KINDS = ("movie", "show", "season", "episode")
 PAGE_SIZE = 100
-WRITE_BATCH = 100
+WRITE_BATCH = 500
 REORDER_MAX = 5000
 _HOSTS = {"wetrakr.com", "www.wetrakr.com"}
 

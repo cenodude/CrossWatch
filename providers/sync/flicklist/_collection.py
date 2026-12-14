@@ -19,6 +19,7 @@ from ._common import (
     cfg_section,
     chunk,
     classify_write,
+    resend_with,
     error_of,
     flicklist_request,
     has_write_counters,
@@ -205,7 +206,7 @@ def _send(adapter: Any, method: str, rows: list[tuple[str, dict[str, Any]]], res
                     result["unresolved"].append({"key": key, "status": "invalid_response", "error": "missing FlickList write counters"})
                 _warn(FEATURE, "write_invalid_response", method=method, status=int(resp.status_code), count=len(sent))
                 return
-            yes, misses, miss_rows, counters = classify_write(sent, body, method=method)
+            yes, misses, miss_rows, counters = classify_write(sent, body, method=method, resend=resend_with(adapter, method, URL_COLLECTION))
             if misses:
                 result["ok"] = False
                 _warn(FEATURE, "write_partial", method=method, sent=len(sent), confirmed=len(yes), unresolved=len(misses), **counters)

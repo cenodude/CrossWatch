@@ -23,7 +23,7 @@ _UNKNOWN_DATES = {
     "multiple": {"read": False, "write": False},
 }
 
-__VERSION__ = "1.4"
+__VERSION__ = "1.5"
 _MANUAL_RATING_SCALE = {"step": 0.5}
 __all__ = ["get_manifest", "WETRAKRModule", "OPS"]
 _FEATURES = {"watchlist": True, "history": True, "ratings": True, "progress": True, "playlists": True, "collection": True}
@@ -229,6 +229,13 @@ class _WETRAKROPS:
 
     def remove(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str, dry_run: bool = False) -> dict[str, Any]:
         return WETRAKRModule(cfg).remove(feature, items, dry_run=dry_run)
+
+    def same_watch_adds(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
+        if feature != "history":
+            return list(items), []
+        from providers.scrobble.routes import REWATCH_WINDOW_HOURS
+
+        return _history.same_watch_adds(WETRAKRModule(cfg), list(items), REWATCH_WINDOW_HOURS * 3600)
 
     def dropped_show_tokens(self, cfg: Mapping[str, Any]) -> set[str]:
         return WETRAKRModule(cfg).dropped_show_tokens()

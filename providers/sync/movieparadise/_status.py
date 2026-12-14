@@ -7,17 +7,18 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from cw_platform.status_mapping import Capabilities, Observation, ReadState, Status
-from providers.sync._status_mapping import NativeStatusAdapter, Record, digest, observation
+from providers.sync._status_mapping import NativeStatusAdapter, Record, StatusWriteNotSent, digest, observation, write_batches
 
 from providers.sync._log import log
 
 from ._common import (
-    PROVIDER, MovieParadiseSyncError, feed_lock, feed_snapshot, int_value, item_reason, media_ids, media_item, post_items,
-    target_payload, titles,
+    PROVIDER, WRITE_BATCH_SIZE, MovieParadiseSyncError, feed_lock, feed_snapshot, int_value, item_reason, media_ids, media_item,
+    post_items, target_payload, titles,
 )
 
 _STATUS_FIELDS = {"status", "updated_at"}
 _NATIVE = {Status.ON_HOLD: "paused", Status.DROPPED: "dropped"}
+_STOP_REASONS = {"movieparadise_waiting_daily_limit", "movieparadise_retry_later"}
 
 
 class StatusAdapter(NativeStatusAdapter):
@@ -74,15 +75,38 @@ class StatusAdapter(NativeStatusAdapter):
         return super().blockers(record, desired)
 
     def write(self, record: Record, desired: Status) -> None:
-        if desired not in self.capabilities[record.media].writable or self.blockers(record, desired):
-            raise MovieParadiseSyncError("status_transition_blocked")
+        error = self.write_many([(record, desired)])[0]
+        if error is not None:
+            raise error
+
+    def write_many(self, entries: list[tuple[Record, Status]]) -> list[BaseException | None]:
+        def row(record: Record, desired: Status) -> tuple[str, dict[str, Any]]:
+            if desired not in self.capabilities[record.media].writable or self.blockers(record, desired):
+                raise MovieParadiseSyncError("status_transition_blocked")
+            return "status", {**target_payload(record.item, kinds=("show",)), "state_to": _NATIVE[desired],
+                              "if_current": {"status": str(record.raw.get("status") or "not_started")}}
+
         adapter = self.adapter()
-        payload = {**target_payload(record.item, kinds=("show",)), "state_to": _NATIVE[desired],
-                   "if_current": {"status": str(record.raw.get("status") or "not_started")}}
+        stop: list[Mapping[str, Any]] = []
+
+        def send(_key: str, payloads: list[dict[str, Any]]) -> dict[int, Exception]:
+            if stop:
+                reason = str(stop[0].get("cw_reason") or item_reason(stop[0]))
+                return {position: StatusWriteNotSent(reason) for position in range(len(payloads))}
+            answers = post_items(adapter, "/v1/sync/status", [(str(n), payload) for n, payload in enumerate(payloads)], "status")
+            failed: dict[int, Exception] = {}
+            for position in range(len(payloads)):
+                answer = answers.get(str(position), {})
+                if answer.get("status") in ("ok", "already"):
+                    continue
+                reason = str(answer.get("cw_reason") or item_reason(answer))
+                failed[position] = StatusWriteNotSent(reason) if answer.get("status") == "deferred" else MovieParadiseSyncError(reason)
+                if answer.get("status") == "deferred" and (answer.get("reason") == "quota_exceeded" or answer.get("cw_reason") in _STOP_REASONS):
+                    stop[:] = [answer]
+            return failed
+
         with feed_lock(adapter):
-            answer = post_items(adapter, "/v1/sync/status", [(record.native_id, payload)], "status").get(record.native_id, {})
-        if answer.get("status") not in ("ok", "already"):
-            raise MovieParadiseSyncError(str(answer.get("cw_reason") or item_reason(answer)))
+            return write_batches(entries, row, send, size=WRITE_BATCH_SIZE)
 
 
 def tag_dropped_shows(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:

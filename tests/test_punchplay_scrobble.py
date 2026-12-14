@@ -239,6 +239,42 @@ def test_stop_above_threshold_marks_watched(sink) -> None:
     assert stop["watched_threshold"] == 0.9
 
 
+def test_a_jump_to_the_end_from_below_the_pause_threshold_is_held_as_resume(sink) -> None:
+    s, calls = sink
+
+    s.send(Event(action="start", progress=40.0, position_ms=400000))
+    s.send(Event(action="pause", progress=42.0, position_ms=420000))
+    s.send(Event(action="stop", progress=100.0, position_ms=1000000))
+
+    stop = calls[-1]["json"]
+    assert _action_of(calls[-1]) == "stop"
+    assert stop["watched"] is False
+    assert stop["progress"] == 0.42 and stop["position_seconds"] == 420
+
+
+@pytest.mark.parametrize("before, after, raw, cfg", [
+    (40.0, 100.0, {"_cw_seek": True}, {}),
+    (40.0, 100.0, {"_cw_preserve_stop": True}, {}),
+    (80.0, 99.0, {}, {}),
+    (90.0, 100.0, {}, {}),
+    (60.0, 100.0, {}, {"trakt": {"stop_pause_threshold": 50}}),
+    (40.0, 97.0, {}, {}),
+])
+def test_other_stops_at_the_end_still_count_as_watched(monkeypatch: pytest.MonkeyPatch, before, after, raw, cfg) -> None:
+    from providers.scrobble.punchplay import sink as s
+
+    captured: list[dict[str, Any]] = []
+    monkeypatch.setattr(s, "punchplay_request", lambda adapter, method, url, **kw: captured.append(kw["json"]) or _Resp(200, {}))
+    config = {**CFG, "scrobble": {**CFG["scrobble"], **cfg}}
+    sink = s.PunchPlaySink(cfg_provider=lambda: config)
+
+    sink.send(Event(action="start", progress=before))
+    sink.send(Event(action="stop", progress=after, raw=raw))
+
+    assert captured[-1]["watched"] is True
+    assert captured[-1]["progress"] == round(after / 100, 4)
+
+
 def test_payload_shape_matches_playback_input(sink) -> None:
     s, calls = sink
 

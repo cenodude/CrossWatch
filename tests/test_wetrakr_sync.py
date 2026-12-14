@@ -101,6 +101,8 @@ class Server:
             self.history = [row for row in self.history if row["id"] not in ids]
             return Response({"deleted": len(known & set(ids)), "not_found": [value for value in dict.fromkeys(ids) if value not in known]})
         for group, rows in kwargs["json"].items():
+            if not isinstance(rows, list):
+                continue
             for row in rows:
                 if self.partial:
                     continue
@@ -158,7 +160,7 @@ def test_registry_profiles_capabilities_and_ids(env):
     from cw_platform.orchestrator._history_rewatches import history_rewatch_pair_enabled
 
     assert load_sync_ops("WETRAKR") is OPS
-    assert get_manifest()["version"] == "1.4"
+    assert get_manifest()["version"] == "1.5"
     assert OPS.is_configured(env.view)
     assert not OPS.is_configured(env.cfg)
     assert sync_provider_supports_feature("wetrakr", "watchlist")
@@ -409,7 +411,7 @@ def test_episode_show_ids_are_not_confused_with_episode_ids(env):
     result = env.adapter.add("history", [source])
     assert result["ok"]
     write = next(kwargs["json"] for method, _, kwargs in env.server.calls if method == "POST")
-    assert write == {"episodes": [{"ids": {"tmdb": 62085}, "status": "watched", "tracked_at": WHEN}]}
+    assert write == {"episodes": [{"ids": {"tmdb": 62085}, "status": "watched", "tracked_at": WHEN}], "allow_rewatch": False}
     stored = next(iter(env.adapter.build_index("history").values()))
     assert stored["show_ids"]["tmdb"] == "1396"
     assert stored["ids"]["tmdb"] == "62085"

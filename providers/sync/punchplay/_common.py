@@ -3,9 +3,11 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -13,7 +15,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Iterator, Mapping, Sequence
 
+from cw_platform import capture_mode
 from cw_platform.config_base import state_dir as cw_state_dir
+from cw_platform.log_context import log_run_id
+from cw_platform.provider_instances import resolve_provider_block
+from cw_platform.run_control import raise_if_cancelled
 from .._pagination import PageGuard, page_numbers
 
 import requests
@@ -64,6 +70,9 @@ PAGE_MAX = 500
 HISTORY_PAGE_MAX = 100
 LIST_PAGE_MAX = 500
 LIST_SUMMARY_PAGE_MAX = 100
+FEED_SCHEMA = 1
+FEED_PAGE_MAX = 500
+FEED_SETTLE_S = 30.0
 
 DEFAULT_GET_PER_SEC = 2.0
 DEFAULT_POST_PER_SEC = 0.5
@@ -501,6 +510,8 @@ def punchplay_request(adapter: Any, method: str, url: str, **kwargs: Any) -> req
         gov.observe(method, url, getattr(resp, "headers", None))
     except Exception:
         pass
+    if str(method).upper() != "GET":
+        feed_written(adapter)
     return resp
 
 
@@ -593,6 +604,218 @@ def snapshot_pages(adapter: Any, resource: str, *, feature: str, limit: int = PA
             _warn(feature, "snapshot_invalid_continuation", resource=resource, after=after, next_after=nxt)
             raise PunchPlayError(f"punchplay_{feature}_snapshot_invalid_continuation")
         after = nxt_int
+
+
+_FEED_GUARD = threading.Lock()
+_FEED_LOCKS: dict[str, threading.RLock] = {}
+_RUN_FEEDS: dict[str, tuple[str, dict[str, Any], bool]] = {}
+_WRITTEN: dict[str, tuple[str, float]] = {}
+_ZONELESS_STAMP = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?$")
+
+
+def _feed_identity(adapter: Any) -> str | None:
+    cfg = getattr(adapter, "config", None)
+    if not isinstance(cfg, Mapping):
+        return None
+    block = resolve_provider_block(cfg, "punchplay", instance_id(adapter))
+    account = str(block.get("user_id") or block.get("username") or "").strip()
+    if not account:
+        return None
+    return f"{account}|{instance_id(adapter) or 'default'}|{block.get('scope') or ''}"
+
+
+def _feed_lock(identity: str) -> threading.RLock:
+    with _FEED_GUARD:
+        return _FEED_LOCKS.setdefault(identity, threading.RLock())
+
+
+def _feed_path(identity: str) -> Path:
+    return _state_dir() / "punchplay" / f"feed.{hashlib.sha256(identity.encode()).hexdigest()[:32]}.json"
+
+
+def _empty_feed(cursor: str | None = None) -> dict[str, Any]:
+    return {"schema": FEED_SCHEMA, "cursor": cursor, "resources": {}}
+
+
+def _load_feed(path: Path) -> dict[str, Any]:
+    data = read_json(path, None)
+    if (not isinstance(data, dict) or data.get("schema") != FEED_SCHEMA or not isinstance(data.get("cursor"), str)
+            or not data["cursor"] or not isinstance(data.get("resources"), dict)
+            or not all(name in SNAPSHOT_RESOURCES and isinstance(rows, dict) for name, rows in data["resources"].items())):
+        return _empty_feed()
+    return data
+
+
+def _save_feed(path: Path, store: Mapping[str, Any]) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return
+    write_json(path, store)
+
+
+def snapshot_stamps(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {key: snapshot_stamps(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [snapshot_stamps(item) for item in value]
+    if isinstance(value, str):
+        found = _ZONELESS_STAMP.match(value)
+        if found:
+            return f"{found.group(1)}.{(found.group(2) or '').ljust(3, '0')[:3]}Z"
+    return value
+
+
+def _change_pages(adapter: Any, cursor: str | None) -> Iterator[Mapping[str, Any]]:
+    seen: set[str] = set()
+    while True:
+        raise_if_cancelled()
+        params: dict[str, Any] = {"limit": FEED_PAGE_MAX}
+        if cursor:
+            params["cursor"] = cursor
+        resp = punchplay_request(adapter, "GET", URL_SYNC_CHANGES, params=params)
+        if resp.status_code != 200:
+            _warn("feed", "feed_failed", status=resp.status_code, error=error_of(resp), request_id=request_id_of(resp))
+            raise PunchPlayError(f"punchplay_feed_http_{resp.status_code}", status_code=resp.status_code)
+        data = safe_json(resp)
+        nxt = data.get("nextCursor") if isinstance(data, Mapping) else None
+        if not isinstance(data, Mapping) or not isinstance(data.get("changes"), list) or not isinstance(nxt, str) or not nxt:
+            raise PunchPlayError("punchplay_feed_invalid_response")
+        yield data
+        if data.get("resetRequired") is True or data.get("hasMore") is not True:
+            return
+        if nxt == cursor or nxt in seen:
+            raise PunchPlayError("punchplay_feed_repeated_cursor")
+        seen.add(nxt)
+        cursor = nxt
+
+
+def _apply_change(store: dict[str, Any], change: Any) -> None:
+    if not isinstance(change, Mapping):
+        raise PunchPlayError("punchplay_feed_invalid_change")
+    resource, rid, operation = change.get("resource"), str(change.get("resourceId") or ""), change.get("operation")
+    data = change.get("data")
+    if resource not in SNAPSHOT_RESOURCES or not rid or operation not in ("upsert", "delete") or (
+            operation == "upsert" and not isinstance(data, Mapping)):
+        raise PunchPlayError("punchplay_feed_invalid_change")
+    rows = store["resources"].get(resource)
+    if rows is None:
+        return
+    if operation == "delete":
+        rows.pop(rid, None)
+    else:
+        rows[rid] = snapshot_stamps(data)
+
+
+def _advance_feed(adapter: Any, store: dict[str, Any]) -> dict[str, Any]:
+    applied = 0
+    for page in _change_pages(adapter, store.get("cursor")):
+        if page.get("resetRequired") is True:
+            if store.get("cursor"):
+                _warn("feed", "feed_reset_required")
+            return _empty_feed(str(page["nextCursor"]))
+        for change in page["changes"]:
+            _apply_change(store, change)
+            applied += 1
+        store["cursor"] = str(page["nextCursor"])
+    _dbg("feed", "feed_caught_up", changes=applied, resources=sorted(store["resources"]))
+    return store
+
+
+def _snapshot_rows(adapter: Any, resource: str, feature: str) -> dict[str, Any]:
+    rows: dict[str, Any] = {}
+    for page in snapshot_pages(adapter, resource, feature=feature):
+        for row in page:
+            rid = str(row.get("id") or "")
+            if not rid:
+                raise PunchPlayError(f"punchplay_{feature}_snapshot_row_without_id")
+            rows[rid] = dict(row)
+    return rows
+
+
+def _capture_active() -> bool:
+    return capture_mode.current() is not None and capture_mode.active("PUNCHPLAY")
+
+
+def feed_written(adapter: Any) -> None:
+    try:
+        identity = _feed_identity(adapter)
+    except Exception:
+        return
+    if identity is None:
+        return
+    with _FEED_GUARD:
+        _WRITTEN[identity] = (log_run_id.get() or "", time.monotonic())
+        memo = _RUN_FEEDS.get(identity)
+        if memo is not None:
+            _RUN_FEEDS[identity] = (memo[0], memo[1], False)
+
+
+def _drop_feed(identity: str) -> None:
+    with _feed_lock(identity):
+        with _FEED_GUARD:
+            _RUN_FEEDS.pop(identity, None)
+        try:
+            _feed_path(identity).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _wrote_lately(identity: str) -> bool:
+    with _FEED_GUARD:
+        mark = _WRITTEN.get(identity)
+    if mark is None:
+        return False
+    run = log_run_id.get() or ""
+    return bool(run and mark[0] == run) or time.monotonic() - mark[1] < FEED_SETTLE_S
+
+
+def _feed_rows(adapter: Any, identity: str, resource: str, feature: str) -> list[dict[str, Any]]:
+    run = log_run_id.get() or ""
+    with _feed_lock(identity):
+        with _FEED_GUARD:
+            memo = _RUN_FEEDS.get(identity)
+        current = memo if memo is not None and run and memo[0] == run else None
+        if current is not None and current[2] and resource in current[1]["resources"]:
+            return copy.deepcopy(list(current[1]["resources"][resource].values()))
+        path = _feed_path(identity)
+        store = current[1] if current is not None else _load_feed(path)
+        try:
+            if not (current is not None and current[2]):
+                store = _advance_feed(adapter, store)
+        except PunchPlayError as exc:
+            if exc.status_code in (401, 403):
+                raise
+            _warn("feed", "feed_rebuild", reason=str(exc))
+            store = _advance_feed(adapter, _empty_feed())
+        if resource not in store["resources"]:
+            store["resources"][resource] = _snapshot_rows(adapter, resource, feature)
+            _info("feed", "feed_snapshot_loaded", resource=resource, rows=len(store["resources"][resource]))
+        _save_feed(path, store)
+        if run:
+            with _FEED_GUARD:
+                _RUN_FEEDS[identity] = (run, store, True)
+        return copy.deepcopy(list(store["resources"][resource].values()))
+
+
+def resource_pages(adapter: Any, resource: str, *, feature: str) -> Iterator[Sequence[Mapping[str, Any]]]:
+    if resource not in SNAPSHOT_RESOURCES:
+        raise PunchPlayError(f"unsupported snapshot resource: {resource}")
+    identity = _feed_identity(adapter)
+    if identity is None or _capture_active() or _wrote_lately(identity):
+        yield from snapshot_pages(adapter, resource, feature=feature)
+        return
+    try:
+        rows = _feed_rows(adapter, identity, resource, feature)
+    except Exception as exc:
+        invalid = isinstance(exc, PunchPlayError) and exc.status_code is None
+        _warn("feed", "feed_fallback_snapshot", resource=resource, reason=str(exc)[:200], dropped=invalid)
+        if invalid:
+            _drop_feed(identity)
+        yield from snapshot_pages(adapter, resource, feature=feature)
+        return
+    for start in range(0, len(rows), PAGE_MAX):
+        yield rows[start:start + PAGE_MAX]
 
 
 def _bulk_failure(entry: Mapping[str, Any], **details: Any) -> dict[str, Any]:

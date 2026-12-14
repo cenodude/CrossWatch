@@ -3,19 +3,24 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import hashlib
+import json
 import math
+import os
 import time
 from datetime import datetime, timezone
-from typing import Any, Iterable, Iterator, Mapping, Sequence
-
-from .._pagination import PageGuard, page_numbers
+from pathlib import Path
+from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
 
 import requests
 
+from cw_platform import capture_mode
+from cw_platform.config_base import state_dir as cw_state_dir
 from cw_platform.id_map import canonical_key, ids_from, minimal as id_minimal
 from cw_platform.run_control import cancel_requested
 from providers.auth._auth_FLICKLIST import API_V3_BASE, is_configured as auth_configured, request_with_auth
 from providers.sync._log import log as cw_log
+from providers.sync._mod_common import single_write_active
 
 URL_ME = f"{API_V3_BASE}/me"
 URL_WATCHLIST = f"{API_V3_BASE}/sync/watchlist"
@@ -36,6 +41,8 @@ URL_COLLECTION_MOVIES = f"{API_V3_BASE}/sync/collection/movies"
 URL_COLLECTION_SHOWS = f"{API_V3_BASE}/sync/collection/shows"
 
 BULK_MAX = 1000
+BISECT_MAX_RESENDS = 24
+BISECT_MAX_UNMATCHED = 4
 UP_NEXT_PAGE_SIZE = 100
 HISTORY_PAGE_MAX = 500
 HISTORY_PAGE_DEFAULT = 500
@@ -44,8 +51,70 @@ DEFAULT_GET_PER_SEC = 0.2
 DEFAULT_POST_PER_SEC = 0.2
 
 
+STATE_DIR: Path | None = None
+
+
 class FlickListError(RuntimeError):
     pass
+
+
+def _state_dir() -> Path:
+    return cw_state_dir() if STATE_DIR is None else STATE_DIR
+
+
+def _pair_scope() -> str | None:
+    for key in ("CW_PAIR_KEY", "CW_PAIR_SCOPE", "CW_SYNC_PAIR", "CW_PAIR"):
+        value = os.getenv(key)
+        if value and str(value).strip():
+            return str(value).strip()
+    return None
+
+
+def _safe_scope(value: str) -> str:
+    s = "".join(ch if (ch.isalnum() or ch in ("-", "_", ".")) else "_" for ch in str(value)).strip("_ ")
+    while "__" in s:
+        s = s.replace("__", "_")
+    return s[:96] if s else "default"
+
+
+def state_file(name: str) -> Path:
+    scope = _pair_scope()
+    safe = _safe_scope(scope) if scope else "unscoped"
+    p = Path(name)
+    return _state_dir() / (f"{p.stem}.{safe}{p.suffix}" if p.suffix else f"{name}.{safe}")
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    if capture_mode.active("FLICKLIST"):
+        return {}
+    try:
+        data = json.loads(path.read_text("utf-8") or "{}")
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def write_json(path: Path, data: Mapping[str, Any]) -> None:
+    if capture_mode.active("FLICKLIST"):
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.tmp")
+        tmp.write_text(json.dumps(dict(data), ensure_ascii=False, separators=(",", ":")), "utf-8")
+        os.replace(tmp, path)
+    except Exception as exc:
+        _warn("state", "state_write_failed", path=str(path), error=str(exc))
+
+
+def account_state_file(stem: str, owner: str) -> Path:
+    return _state_dir() / f"{stem}.{hashlib.sha256(owner.encode()).hexdigest()[:24]}.json"
+
+
+def drop_json(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def _log(feature: str, level: str, event: str, **fields: Any) -> None:
@@ -495,11 +564,60 @@ def has_write_counters(body: Any, method: str) -> bool:
     return any(name in body for name in names) or "not_found" in body
 
 
+def resend_with(adapter: Any, method: str, url: str) -> Callable[[Sequence[tuple[str, Mapping[str, Any]]]], Any] | None:
+    if method.upper() == "POST" and url == URL_HISTORY and single_write_active():
+        return None
+
+    def send(rows: Sequence[tuple[str, Mapping[str, Any]]]) -> Any:
+        try:
+            resp = flicklist_request(adapter, method, url, json={"items": [payload for _key, payload in rows]})
+        except Exception as exc:
+            return f"error:{type(exc).__name__}"
+        if not ok_status(resp):
+            return f"http:{int(resp.status_code)}"
+        body = safe_json(resp)
+        return body if has_write_counters(body, method) else "invalid_response"
+    return send
+
+
+def _bisect(
+    sent: Sequence[tuple[str, Mapping[str, Any]]],
+    method: str,
+    resend: Callable[[Sequence[tuple[str, Mapping[str, Any]]]], Any],
+    budget: dict[str, int],
+) -> tuple[list[str], list[str], list[dict[str, Any]]]:
+    confirmed: list[str] = []
+    unresolved_keys: list[str] = []
+    unresolved: list[dict[str, Any]] = []
+    budget["splits"] += 1
+    middle = len(sent) // 2
+    for part in (list(sent[:middle]), list(sent[middle:])):
+        keys = [key for key, _ in part if key]
+        if budget["left"] <= 0 or cancel_requested():
+            unresolved_keys.extend(keys)
+            unresolved.extend({"key": key, "status": "not_found_unmatched", "sent": len(part)} for key in keys)
+            continue
+        budget["left"] -= 1
+        budget["resends"] += 1
+        body = resend(part)
+        if not isinstance(body, Mapping):
+            unresolved_keys.extend(keys)
+            unresolved.extend({"key": key, "status": "resend_failed", "error": str(body or "")} for key in keys)
+            continue
+        yes, misses, rows, _ = classify_write(part, body, method=method, resend=resend, budget=budget)
+        confirmed.extend(yes)
+        unresolved_keys.extend(misses)
+        unresolved.extend(rows)
+    return confirmed, unresolved_keys, unresolved
+
+
 def classify_write(
     sent: Sequence[tuple[str, Mapping[str, Any]]],
     body: Any,
     *,
     method: str = "POST",
+    resend: Callable[[Sequence[tuple[str, Mapping[str, Any]]]], Any] | None = None,
+    budget: dict[str, int] | None = None,
 ) -> tuple[list[str], list[str], list[dict[str, Any]], dict[str, Any]]:
     counters = write_counters(body, method)
     data = body if isinstance(body, Mapping) else {}
@@ -536,6 +654,21 @@ def classify_write(
     if applied != expected:
         counters["counter_gap"] = expected - applied
 
+    if unmatched and len(sent) == 1:
+        key = sent[0][0]
+        if applied >= 1:
+            counters["stray_not_found"] = unmatched
+            return [key], [], [], counters
+        return [], [key], [{"key": key, "status": "not_found", "reason": None}], counters
+
+    if unmatched and resend is not None and unmatched <= BISECT_MAX_UNMATCHED:
+        own = budget is None
+        budget = budget if budget is not None else {"left": BISECT_MAX_RESENDS, "resends": 0, "splits": 0}
+        yes, keys, rows = _bisect(sent, method, resend, budget)
+        if own:
+            counters.update(resends=budget["resends"], splits=budget["splits"])
+        return yes, keys, rows, counters
+
     if unmatched:
         unresolved_keys = [key for key, _ in sent if key]
         unresolved = [{"key": key, "status": "not_found_unmatched", "applied": applied, "not_found": len(misses), "sent": len(sent)} for key in unresolved_keys]
@@ -548,37 +681,27 @@ def classify_write(
 
 def dropped_show_tokens(adapter: Any) -> set[str]:
     tokens: set[str] = set()
-    guard = PageGuard(FlickListError, "flicklist_dropped_repeated_page")
-    for page in page_numbers():
-        resp = flicklist_request(adapter, "GET", URL_UP_NEXT, params={"page": page, "limit": UP_NEXT_PAGE_SIZE})
-        if not ok_status(resp):
-            _warn("history", "dropped_fetch_failed", page=page, status=int(resp.status_code), error=error_of(resp))
-            raise FlickListError("flicklist_dropped_fetch_failed")
-        data = safe_json(resp)
-        if not isinstance(data, list):
-            raise FlickListError("flicklist_dropped_invalid_page")
-        rows = data
-        guard.check(rows)
-        for row in rows:
-            if not isinstance(row, Mapping) or row.get("dropped") is not True:
-                continue
-            item = read_minimal(row, default_type="show")
-            if not item:
-                continue
-            key = key_of(item)
-            if key:
-                tokens.add(key)
-            ids = ids_from_flicklist(row.get("ids") if isinstance(row.get("ids"), Mapping) else {})
-            tokens.update(f"{source}:{str(value).lower()}" for source, value in ids.items())
-        page_count = header_int(resp, "X-FlickList-Page-Count")
-        if page_count is not None:
-            if not rows and page < page_count:
-                raise FlickListError("flicklist_dropped_incomplete_page")
-            if page >= page_count:
-                break
-        elif len(rows) < UP_NEXT_PAGE_SIZE:
-            break
-    _info("history", "dropped_index_done", count=len(tokens), pages=page)
+    resp = flicklist_request(adapter, "GET", URL_UP_NEXT, params={"limit": UP_NEXT_PAGE_SIZE})
+    if not ok_status(resp):
+        _warn("history", "dropped_fetch_failed", status=int(resp.status_code), error=error_of(resp))
+        raise FlickListError("flicklist_dropped_fetch_failed")
+    rows = safe_json(resp)
+    if not isinstance(rows, list):
+        raise FlickListError("flicklist_dropped_invalid_page")
+    for row in rows:
+        if not isinstance(row, Mapping) or row.get("dropped") is not True:
+            continue
+        item = read_minimal(row, default_type="show")
+        if not item:
+            continue
+        key = key_of(item)
+        if key:
+            tokens.add(key)
+        ids = ids_from_flicklist(row.get("ids") if isinstance(row.get("ids"), Mapping) else {})
+        tokens.update(f"{source}:{str(value).lower()}" for source, value in ids.items())
+    if len(rows) >= UP_NEXT_PAGE_SIZE:
+        _warn("history", "dropped_list_capped", shows=len(rows), limit=UP_NEXT_PAGE_SIZE)
+    _info("history", "dropped_index_done", count=len(tokens), shows=len(rows))
     return tokens
 
 
@@ -617,7 +740,13 @@ def tag_dropped_shows(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[
 
 __all__ = [
     "dropped_show_tokens",
+    "account_state_file",
+    "drop_json",
+    "read_json",
+    "resend_with",
+    "state_file",
     "tag_dropped_shows",
+    "write_json",
     "HISTORY_PAGE_DEFAULT",
     "BULK_MAX",
     "DEFAULT_GET_PER_SEC",

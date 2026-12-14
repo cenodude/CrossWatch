@@ -41,7 +41,11 @@ def adapter_case(monkeypatch, provider):
         entry.update(patch)
     if provider == "kitsu":
         media = {"id": "1", "attributes": {"subtype": "TV", "canonicalTitle": "Anime"}}
-        client = SimpleNamespace(entries=lambda: [({"id": "10", "attributes": snapshot()}, media)], save=save)
+        def request(method, path, **kwargs):
+            status = kwargs["json"]["data"]["attributes"]["status"]
+            save("1", entry, {"status": status})
+            return {"data": [{"id": ident, "attributes": {"status": status}} for ident in kwargs["params"]["filter[id]"].split(",")]}
+        client = SimpleNamespace(entries=lambda: [({"id": "10", "attributes": snapshot()}, media)], save=save, request=request)
     elif provider == "myanimelist":
         media = {"id": 1, "title": "Anime", "media_type": "tv", "num_episodes": 12}
         client = SimpleNamespace(entries=lambda: [(entry, media)], media=lambda ident: {**media, "my_list_status": snapshot()}, save=save)

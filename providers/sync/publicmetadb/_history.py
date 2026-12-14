@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, Sequence
 
 from cw_platform import manual_mode
+from cw_platform.history_dates import is_unknown_watch, unknown_watch
+from cw_platform.history_events import history_epoch_from_item
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 
 from .._log import log as cw_log
@@ -37,9 +39,12 @@ def _shadow_load() -> dict[str, Any]:
     return doc
 
 
-def _shadow_save(items: Mapping[str, Any]) -> None:
+def _shadow_save(items: Mapping[str, Any], plays: Mapping[str, Any] | None = None) -> None:
     if not manual_mode.active("PUBLICMETADB"):
-        write_json(_shadow_path(), {"items": dict(items)})
+        doc: dict[str, Any] = {"items": dict(items)}
+        if plays is not None:
+            doc["plays"] = dict(plays)
+        write_json(_shadow_path(), doc)
 
 
 def _iso_epoch(value: Any) -> int | None:
@@ -125,10 +130,61 @@ def _to_minimal(row: Mapping[str, Any]) -> dict[str, Any] | None:
     if watched_at:
         out["watched"] = True
         out["watched_at"] = watched_at
+    elif "watched_at" in row and not row.get("watched_at"):
+        out = unknown_watch(out)
     if hist_id:
         out["history_id"] = hist_id
         out["_publicmetadb_history_id"] = hist_id
     return id_minimal(out)
+
+
+def _window_tokens(item: Mapping[str, Any]) -> set[str]:
+    kind = str(item.get("type") or "").lower()
+    if kind == "movie":
+        tmdb = tmdb_id_for_item(item)
+        return {f"movie|{tmdb}"} if tmdb is not None else set()
+    show_ids = item.get("show_ids")
+    show = as_int(show_ids.get("tmdb")) if isinstance(show_ids, Mapping) else None
+    season, episode = as_int(item.get("season")), as_int(item.get("episode"))
+    if kind != "episode" or show is None or season is None or episode is None:
+        return set()
+    return {f"episode|{show}#{season}x{episode}"}
+
+
+def _plays_of(items: Mapping[str, Mapping[str, Any]]) -> dict[str, list[int]]:
+    plays: dict[str, list[int]] = {}
+    for row in items.values():
+        epoch = history_epoch_from_item(row)
+        if epoch is not None:
+            for token in _window_tokens(row):
+                plays.setdefault(token, []).append(epoch)
+    return plays
+
+
+def same_watch_adds(adapter: Any, items: Sequence[Mapping[str, Any]], window: int) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
+    if window <= 0 or not items:
+        return list(items), []
+    stored = _shadow_load().get("plays")
+    if isinstance(stored, Mapping) and stored:
+        plays = {str(token): [int(v) for v in values if isinstance(v, int)] for token, values in stored.items() if isinstance(values, list)}
+    else:
+        plays = _plays_of(_fetch_all_items(adapter)[0])
+    merged: set[int] = set()
+    for position in sorted(range(len(items)), key=lambda n: history_epoch_from_item(items[n]) or 0):
+        item = items[position]
+        epoch = history_epoch_from_item(item) if isinstance(item, Mapping) else None
+        if epoch is None:
+            continue
+        tokens = _window_tokens(id_minimal(item))
+        if any(abs(epoch - other) < window for token in tokens for other in plays.get(token, ())):
+            merged.add(position)
+        else:
+            for token in tokens:
+                plays.setdefault(token, []).append(epoch)
+    if not merged:
+        return list(items), []
+    return ([item for n, item in enumerate(items) if n not in merged],
+            [item for n, item in enumerate(items) if n in merged])
 
 
 def _fetch_all_items(adapter: Any) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
@@ -151,7 +207,7 @@ def _fetch_all_items(adapter: Any) -> tuple[dict[str, dict[str, Any]], dict[str,
 
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     items, remote_ids = _fetch_all_items(adapter)
-    _shadow_save(remote_ids)
+    _shadow_save(remote_ids, _plays_of(items))
     _info("index_done", count=len(items))
     return items
 
@@ -159,7 +215,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
 def _payload_for_item(item: Mapping[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
     mini = id_minimal(item)
     watched_at = _iso_z(mini.get("watched_at") or item.get("watched_at") or item.get("last_watched_at"))
-    if not watched_at:
+    if not watched_at and not is_unknown_watch(item):
         return None, "missing_watched_at"
     typ = str(mini.get("type") or item.get("type") or "").strip().lower()
     if typ == "episode":
@@ -198,8 +254,9 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
         it = raw if _payload_for_item(raw)[0] is not None else resolve(raw)
         mini = id_minimal(it)
         orig = id_minimal(raw)
-        key = _event_key(mini)
-        if key in remote_ids:
+        undated = is_unknown_watch(raw)
+        key = canonical_key(mini) if undated else _event_key(mini)
+        if key in remote_ids or (undated and any(event.startswith(f"{key}@id:") for event in remote_ids)):
             continue
         payload, hint = _payload_for_item(it)
         if payload is None:
@@ -211,12 +268,12 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
             item = data.get("item") if isinstance(data, Mapping) else None
             rid = str(item.get("id") or "").strip() if isinstance(item, Mapping) else ""
             if rid:
-                remote_ids[key] = rid
+                remote_ids[f"{key}@id:{rid}" if undated else key] = rid
             ok += 1
         else:
             _warn("write_failed", op="add", status=r.status_code, body=(r.text or "")[:200])
             unresolved.append({"item": orig, "hint": f"http:{r.status_code}"})
-    _shadow_save(remote_ids)
+    _shadow_save(remote_ids, shadow.get("plays"))
     _info("write_done", op="add", applied=ok, unresolved=len(unresolved))
     return ok, unresolved
 
@@ -294,6 +351,6 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
             unresolved.append({"item": mini, "hint": f"http:{failed}"})
         else:
             ok += 1
-    _shadow_save(remote_ids)
+    _shadow_save(remote_ids, shadow.get("plays"))
     _info("write_done", op="remove", applied=ok, unresolved=len(unresolved))
     return ok, unresolved

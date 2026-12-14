@@ -2602,6 +2602,12 @@
       "watched": "Watched threshold (%)",
       "global": "Global",
       "watchedHint": "Progress percentage that counts an item as watched for this route.",
+      "advancedHint": "Event timing rules. Most setups never need these.",
+      "thresholdDefault": "Default {{percent}}%",
+      "thresholdGlobal": "Global {{percent}}%",
+      "thresholdCustom": "Set for this route",
+      "useGlobal": "Use global",
+      "useDefault": "Use default",
       "watchPolicy": {
         "fixed": "{{provider}} counts {{min}}% and up as watched, so this route cannot go lower.",
         "follows": "{{provider}} uses this threshold as sent.",
@@ -5152,10 +5158,7 @@
       "conflictPolicy": "Status conflict policy",
       "leave": "Leave unchanged",
       "reset": "Reset defaults",
-      "how": "How it works",
-      "help1": "This is the same switch as Status mapping in History options. History must be enabled for these rules to run.",
-      "help2": "Planned stays managed by Watchlist. Excluded statuses stay unchanged. Mappings never delete titles or create watched plays.",
-      "help3": "Rules apply to this pair only. Reset defaults applies to the selected direction and title type, and resets the conflict preference."
+      "slowWrites": "{{name}} does not support batch status updates. Each title is sent on its own, which can be very slow and cost many API requests. Use with caution."
     },
     "libs": {
       "missing": "Missing library ({{id}})",

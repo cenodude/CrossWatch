@@ -81,19 +81,35 @@ test("mobile History shortcut navigates without enabling History",async t=>{
   assert.equal(await page.locator("#cx-hs-enable").evaluate(el=>el===document.activeElement),true);
 });
 
-test("help explains the rules and no legacy option remains",async t=>{
+test("effects are explained, unbatched writers are warned and no legacy option remains",async t=>{
   const effectsCaps=structuredClone(caps);
   effectsCaps.media.shows.effects.on_hold="Provider-specific hold behavior.";
+  effectsCaps.batch_writes=false;
   const {page}=await fixture(t,"flat-dark",1280,initialPair,true,effectsCaps);
   assert.equal(await page.locator(".cw-status-info p").isVisible(),false);
   await page.locator(".cw-status-info>summary").click();
   assert.match(await page.locator(".cw-status-info p").innerText(),/Provider-specific/);
-  await page.locator(".cw-status-help>summary").click();
-  assert.match(await page.locator(".cw-status-help").innerText(),/Planned stays managed by Watchlist/);
-  assert.match(await page.locator(".cw-status-help").innerText(),/Rules apply to this pair only/);
+  assert.equal(await page.locator(".cw-status-help").count(),0);
+  const warnings=await page.locator('.cw-status-notice[role="note"]').allInnerTexts();
+  assert.deepEqual(warnings.map(text=>text.split(" ")[0]),["AniList","MyAnimeList"]);
+  assert.match(warnings[0],/does not support batch status updates.*Use with caution/);
   await page.locator('[data-status-target="dropped"]').selectOption("on_hold");
   assert.equal(await page.locator(".cw-status-menu").count(),0);
   assert.equal(await page.getByRole("button",{name:"Use existing behavior"}).count(),0);
+});
+
+test("providers with batch writes get no slow write warning",async t=>{
+  const batchCaps={...structuredClone(caps),batch_writes:true};
+  const {page}=await fixture(t,"original",1280,initialPair,true,batchCaps);
+  assert.equal(await page.locator('.cw-status-notice[role="note"]').count(),0);
+});
+
+test("a one-way pair warns only about its destination",async t=>{
+  const pair={...structuredClone(initialPair),mode:"one-way"};
+  const {page}=await fixture(t,"original",1280,pair,true,{...structuredClone(caps),batch_writes:false});
+  const warnings=await page.locator('.cw-status-notice[role="note"]').allInnerTexts();
+  assert.equal(warnings.length,1);
+  assert.match(warnings[0],/^MyAnimeList does not support batch status updates/);
 });
 
 test("switching on and saving without edits stores the rules shown",async t=>{

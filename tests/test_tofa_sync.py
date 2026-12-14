@@ -537,7 +537,8 @@ def test_route_modal_offers_tofa_rule_alignment() -> None:
     js = (Path(__file__).resolve().parents[1] / "assets" / "js" / "modals" / "scrobbler-route" / "index.js").read_text(encoding="utf-8")
     assert 'r.provider === "tofa" ? `<div class="scrm-note" id="scr-tofa-rule">' in js
     assert "/api/tofa/watched-rule?instance=" in js and "data-tofa-apply" in js and 'method: "POST"' in js
-    assert 'if (e.target.id === "scr-watched") paintTofaRule();' in js
+    assert 'if (e.target.id === "scr-watched-range") paintWatchedBar(true);' in js
+    assert "  paintTofaRule();\n  paintWatchPolicy();\n}" in js
 
 
 def test_progress_never_unwatches_a_completed_part(server: FakeServer) -> None:

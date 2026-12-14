@@ -43,17 +43,38 @@ def test_kitsu_dates_rewatch_and_progress_preserved(monkeypatch):
     entry = {"id": "55", "attributes": attributes}
     media = {"id": "1", "attributes": {"subtype": "TV", "canonicalTitle": "Anime"}}
     writes = []
-    client = SimpleNamespace(entries=lambda: [(deepcopy(entry), media)], save=lambda *args: writes.append(args))
+    def request(method, path, **kwargs):
+        writes.append((method, path, kwargs))
+        return {"data": [{"id": ident, "attributes": kwargs["json"]["data"]["attributes"]} for ident in kwargs["params"]["filter[id]"].split(",")]}
+    client = SimpleNamespace(entries=lambda: [(deepcopy(entry), media)], request=request)
     monkeypatch.setattr(Kitsu, "client", lambda self: client)
     adapter = Kitsu({})
     record = adapter.read()["1"]
     assert "start date" in adapter.blockers(record, Status.WATCHING)[0]
     adapter.write(record, Status.DROPPED)
-    assert writes == [("1", entry, {"status": "dropped"})]
+    assert writes == [("PATCH", "/library-entries/_bulk", {"params": {"filter[id]": "55"}, "json": {"data": {"attributes": {"status": "dropped"}}}})]
     attributes.update(progress=1, startedAt="2025-01-01", reconsuming=True)
     assert "history date" in adapter.blockers(adapter.read()["1"], Status.DROPPED)[0]
     attributes["progressedAt"] = "2025-01-02"
     assert "Rewatching" in adapter.blockers(adapter.read()["1"], Status.DROPPED)[0]
+
+
+def test_kitsu_status_write_moving_progressed_at_keeps_protected_token(monkeypatch):
+    attributes = {"status": "on_hold", "progress": 1, "reconsuming": False, "notes": "Keep", "ratingTwenty": None,
+                  "startedAt": "2026-10-07T18:10:56.280Z", "reconsumeCount": 0, "private": False, "finishedAt": None,
+                  "progressedAt": "2026-10-07T23:42:45.966Z", "updatedAt": "2026-10-07T23:42:45.966Z"}
+    entry = {"id": "55", "attributes": attributes}
+    media = {"id": "1", "attributes": {"subtype": "TV", "canonicalTitle": "Anime"}}
+    monkeypatch.setattr(Kitsu, "client", lambda self: SimpleNamespace(entries=lambda: [(deepcopy(entry), media)]))
+    adapter = Kitsu({})
+    before = adapter.read()["1"].observation
+    attributes.update(status="dropped", progressedAt="2026-12-13T20:49:31.246Z", updatedAt="2026-12-13T20:49:31.246Z")
+    after = adapter.read()["1"].observation
+    assert after.status == Status.DROPPED and after.protected_token == before.protected_token
+    attributes["notes"] = "Edited"
+    assert adapter.read()["1"].observation.protected_token != before.protected_token
+    del attributes["progressedAt"]
+    assert adapter.read()["1"].observation.state == ReadState.UNKNOWN
 
 
 def test_anilist_exact_entry_mutation_and_history_date_guard(monkeypatch):
@@ -97,6 +118,12 @@ def test_simkl_uses_exact_bucket_and_preserves_dates(monkeypatch):
     with pytest.raises(RuntimeError, match="not_found"):
         adapter.write(record, Status.DROPPED)
     del data["not_found"]
+    data["shows"][0]["seasons"] = [{"number": 1, "episodes": [{"number": 1, "watched_at": "2026-01-01T20:00:00Z"}]}]
+    watching = adapter.read()["shows:1"]
+    del data["shows"][0]["seasons"]
+    data["shows"][0]["status"] = "dropped"
+    assert adapter.read()["shows:1"].observation.protected_token == watching.observation.protected_token
+    data["shows"][0]["status"] = "hold"
     data["shows"][0]["last_watched_at"] = "2026-01-02"
     assert adapter.read()["shows:1"].observation.protected_token != record.observation.protected_token
     del data["anime"]
@@ -184,24 +211,28 @@ def test_crosswatch_can_receive_status_without_creating_history_or_watchlist(tmp
     assert not adapter.store().has_state("history") and not adapter.store().has_state("watchlist")
 
 
+def punchplay_bulk_answer(writes, method, url, **kwargs):
+    writes.append((method, url, kwargs["json"], kwargs["max_retries"]))
+    results = [{"index": index, "status": "updated"} for index in range(len(kwargs["json"]["items"]))]
+    return SimpleNamespace(raise_for_status=lambda: None, text="{}", json=lambda: {"results": results})
+
+
 def test_punchplay_planned_comes_from_watchlist_and_status_only_patch_preserves_state(monkeypatch):
     from providers.sync.punchplay import _status as module
     interactions = [{"tmdbId": 1, "kind": "show", "scope": "title", "showStatus": "ON_HOLD", "rating": 7, "isFavourite": True},
                     {"tmdbId": 2, "kind": "movie", "scope": "title", "showStatus": None, "wantToWatch": False}]
     snapshots = {"interaction": interactions, "history": [{"id": "play", "watchedAt": "2025-01-01"}], "playback": []}
     monkeypatch.setattr(module.StatusAdapter, "adapter", lambda self: object())
-    monkeypatch.setattr(module, "snapshot_pages", lambda adapter, resource, **kwargs: iter([deepcopy(snapshots[resource])]))
+    monkeypatch.setattr(module, "resource_pages", lambda adapter, resource, **kwargs: iter([deepcopy(snapshots[resource])]))
     monkeypatch.setattr(module, "build_index", lambda adapter: {"tmdb:2": {"type": "movie", "ids": {"tmdb": "2"}}})
     writes = []
-    monkeypatch.setattr(module, "punchplay_request", lambda *args, **kwargs: (writes.append((args, kwargs)) or
-        SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"ok": True})))
+    monkeypatch.setattr(module, "punchplay_request", lambda adapter, method, url, **kwargs: punchplay_bulk_answer(writes, method, url, **kwargs))
     adapter = module.StatusAdapter({})
     rows = adapter.read()
     assert rows["movie:2"].observation.status == Status.PLANNED
     assert rows["movie:2"].observation.watchlisted is True
     adapter.write(rows["show:1"], Status.COMPLETED)
-    assert writes[0][0][1:] == ("PATCH", module.PLATFORM_BASE + "/title/show/1/interact")
-    assert writes[0][1] == {"json": {"showStatus": "WATCHED"}, "max_retries": 1}
+    assert writes == [("POST", module.URL_BULK.format(resource="ratings"), {"items": [{"kind": "show", "tmdb_id": 1, "show_status": "WATCHED"}]}, 1)]
     interactions[0].update(showStatus="WATCHED", updatedAt="now")
     assert adapter.read()["show:1"].observation.protected_token == rows["show:1"].observation.protected_token
     snapshots["history"].append({"id": "unexpected"})
@@ -214,9 +245,9 @@ def test_punchplay_status_creates_the_interaction_for_a_title_without_one(monkey
     interactions = [{"id": 1, "tmdbId": 1, "kind": "show", "scope": "title", "showStatus": None, "rating": 7}]
     snapshots = {"interaction": interactions, "history": [{"id": "play", "watchedAt": "2025-01-01"}], "playback": []}
     monkeypatch.setattr(module.StatusAdapter, "adapter", lambda self: object())
-    monkeypatch.setattr(module, "snapshot_pages", lambda adapter, resource, **kwargs: iter([deepcopy(snapshots[resource])]))
+    monkeypatch.setattr(module, "resource_pages", lambda adapter, resource, **kwargs: iter([deepcopy(snapshots[resource])]))
     monkeypatch.setattr(module, "build_index", lambda adapter: {"tmdb:4": {"type": "show", "ids": {"tmdb": "4"}}})
-    monkeypatch.setattr(module, "punchplay_request", lambda *args, **kwargs: SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"ok": True}))
+    monkeypatch.setattr(module, "punchplay_request", lambda adapter, method, url, **kwargs: punchplay_bulk_answer([], method, url, **kwargs))
     adapter = module.StatusAdapter({})
     assert adapter.creates_missing is True
     snapshot = adapter.read()
@@ -278,7 +309,7 @@ def test_punchplay_skips_duplicate_and_unidentified_interactions(monkeypatch):
                     {"kind": "show", "scope": "title", "showStatus": "DROPPED"}]
     snapshots = {"interaction": interactions, "history": [], "playback": []}
     monkeypatch.setattr(module.StatusAdapter, "adapter", lambda self: object())
-    monkeypatch.setattr(module, "snapshot_pages", lambda adapter, resource, **kwargs: iter([deepcopy(snapshots[resource])]))
+    monkeypatch.setattr(module, "resource_pages", lambda adapter, resource, **kwargs: iter([deepcopy(snapshots[resource])]))
     monkeypatch.setattr(module, "build_index", lambda adapter: {})
     adapter = module.StatusAdapter({})
     rows = adapter.read()

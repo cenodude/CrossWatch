@@ -27,8 +27,13 @@ try:  # type: ignore[name-defined]
 except Exception:
     ctx = None  # type: ignore[assignment]
 
-__VERSION__ = "1.7"
+__VERSION__ = "1.8"
 _MANUAL_RATING_SCALE = {"step": 1}
+_UNKNOWN_DATES = {
+    "read": True, "write": True,
+    "rewatches": {"read": True, "write": False},
+    "multiple": {"read": True, "write": False},
+}
 __all__ = ["get_manifest", "PUBLICMETADBModule", "OPS"]
 
 
@@ -116,6 +121,7 @@ def get_manifest() -> Mapping[str, Any]:
                 "requires_ids": ["tmdb"],
                 "event_history": True,
                 "rewatches": {"read": True, "write": True, "account_gate": False},
+                "unknown_dates": _UNKNOWN_DATES,
             },
             "ratings": {
                 "manual_scale": _MANUAL_RATING_SCALE,
@@ -464,6 +470,13 @@ class _PUBLICMETADBOPS:
 
     def health(self, cfg: Mapping[str, Any]) -> Mapping[str, Any]:
         return self._adapter(cfg).health()
+
+    def same_watch_adds(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
+        if feature != "history":
+            return list(items), []
+        from providers.scrobble.routes import REWATCH_WINDOW_HOURS
+
+        return feat_history.same_watch_adds(self._adapter(cfg), list(items), REWATCH_WINDOW_HOURS * 3600)
 
     def _pl(self) -> Any:
         return feat_playlists

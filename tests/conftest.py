@@ -45,6 +45,13 @@ def _isolated_plex_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 @pytest.fixture(autouse=True)
+def _isolated_flicklist_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.flicklist import _common as flicklist_common
+
+    monkeypatch.setattr(flicklist_common, "STATE_DIR", tmp_path / "flicklist_state")
+
+
+@pytest.fixture(autouse=True)
 def _isolated_play_window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from cw_platform.local_db import db as local_db
     from providers.scrobble import _play_window
