@@ -58,6 +58,9 @@ from ._common import (
 
 
 BASE = "https://api.mdblist.com"
+WRITE_BATCH = 500
+WRITE_DELAY_MS = 600
+MAX_BACKOFF_MS = 8000
 URL_LAST_ACTIVITIES = f"{BASE}/sync/last_activities"
 URL_LIST = f"{BASE}/sync/watched"
 URL_UPSERT = f"{BASE}/sync/watched"
@@ -1244,7 +1247,6 @@ def build_index(
             _info("index_done", count=0, source="empty")
         return cached
 
-    per_page = _cfg_int(cfg, "history_per_page", per_page)
     per_page = max(1, min(int(per_page), 1000))
 
     sess = adapter.client.session
@@ -2132,9 +2134,9 @@ def _write(
     tmo = adapter.cfg.timeout
     rr = adapter.cfg.max_retries
 
-    chunk_size = _cfg_int(cfg, "history_chunk_size", 25)
-    delay_ms = _cfg_int(cfg, "history_write_delay_ms", 600)
-    max_backoff_ms = _cfg_int(cfg, "history_max_backoff_ms", 8000)
+    chunk_size = WRITE_BATCH
+    delay_ms = WRITE_DELAY_MS
+    max_backoff_ms = MAX_BACKOFF_MS
 
     if event_mode and not unwatch:
         chunk_size = max(1, min(chunk_size, PLAY_REPORT_MAX_ITEMS))
@@ -2534,7 +2536,7 @@ def clear_all(adapter: Any) -> bool:
     if not has_auth(_cfg(adapter)):
         return False
     drop_activity_cache(_events_path(adapter))
-    chunk = max(1, min(_cfg_int(_cfg(adapter), "history_chunk_size", 500), 1000))
+    chunk = WRITE_BATCH
     play_rows = _clear_rows(adapter, plays=True)
     play_ids = list(dict.fromkeys(pid for row in play_rows["movies"] + play_rows["episodes"] if (pid := _play_id(row))))
     removed: set[int] = set()

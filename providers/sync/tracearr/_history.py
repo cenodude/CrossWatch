@@ -205,7 +205,7 @@ def build_index(adapter: Any, *, per_page: int = 100) -> dict[str, dict[str, Any
 
     user_id = str(_cfg_get(adapter, "tracearr.history.user_id", "") or "").strip()
     server_id = str(_cfg_get(adapter, "tracearr.history.server_id", "") or "").strip()
-    cfg_per_page = max(1, min(100, int(_cfg_get(adapter, "tracearr.history.per_page", per_page) or per_page)))
+    cfg_per_page = max(1, min(100, int(per_page)))
     watched_only = bool(_cfg_get(adapter, "tracearr.history.watched_only", True))
 
     _log(

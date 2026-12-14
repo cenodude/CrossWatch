@@ -180,7 +180,7 @@ def _progress_page(adapter: Any, media_type: str, page: int, limit: int, *, page
 def build_index(adapter: Any, **_kwargs: Any) -> dict[str, dict[str, Any]]:
     limit = 250
     try:
-        limit = max(1, min(250, int(getattr(adapter.cfg, "progress_per_page", 250) or 250)))
+        limit = 250
     except Exception:
         limit = 250
 

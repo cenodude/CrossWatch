@@ -1,10 +1,9 @@
 # tests/test_publicmetadb_status_mapping.py
-# CrossWatch - PublicMetaDB status mapping progress, preservation and pair execution.
+# CrossWatch - PublicMetaDB Dropped list status mapping, preservation and pair execution.
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -25,12 +24,8 @@ def history(ident, episode=1):
 def server(monkeypatch):
     state = SimpleNamespace(rows={
         "watched": [history(1), history(2), history(2, 2), history(3), history(3, 2)],
-        "watched/shows": [{"tmdb_id": i, "watched_episodes": 1 if i == 1 else 2, "last_watched_at": "old"} for i in (1, 2, 3)],
         "resume": [], "dropped": [], "lists": [{"id": "watch", "name": "Watchlist", "type": "watchlist", "is_public": False}],
-        "lists/watch/items": []}, calls=[], writes=[], hook=None, ignore_write=False, lookups=[], cached_episodes={},
-        details={i: {"status": "Ended" if i == 2 else "Returning Series", "number_of_seasons": 1, "number_of_episodes": 2,
-                     "seasons": [{"season_number": 1, "episode_count": 2}]} for i in (1, 2, 3)},
-        episodes={i: [{"episode_number": n, "air_date": "2020-01-01"} for n in (1, 2)] for i in (1, 2, 3)})
+        "lists/watch/items": []}, calls=[], writes=[], hook=None, ignore_write=False)
     def read_json(path, **kwargs):
         name = path.removeprefix(_status.BASE + "/")
         state.calls.append((name, deepcopy(kwargs)))
@@ -50,32 +45,29 @@ def server(monkeypatch):
             if method == "POST":
                 state.rows["dropped"].append({"id": f"drop-{ident}", "tmdb_id": ident, "media_type": "tv", "created": "new"})
         return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"success": True})
-    def lookup(entity, ident, *, season=None, fresh=False):
-        assert entity == "show"
-        ident = int(ident)
-        state.lookups.append((ident, season, fresh))
-        episodes = state.cached_episodes.get(ident, state.episodes[ident]) if not fresh else state.episodes[ident]
-        value = state.details[ident] if season is None else {"episodes": episodes}
-        return SimpleNamespace(data=deepcopy(value))
     state.module = SimpleNamespace(config={"publicmetadb": {}, "tmdb": {"api_key": "test"}},
                                    client=SimpleNamespace(read_json=read_json, request=request))
     monkeypatch.setattr(_status.StatusAdapter, "adapter", lambda self: state.module)
-    monkeypatch.setattr(_status, "_tmdb_metadata_provider", lambda adapter: SimpleNamespace(lookup=lookup))
     state.adapter = _status.StatusAdapter({})
     return state
 
 
-def test_native_statuses_use_complete_history_and_metadata(server):
+def test_shows_read_only_the_dropped_list_without_metadata(server):
     rows = server.adapter.read()
-    assert rows["show:1"].observation.status == Status.WATCHING
-    assert rows["show:2"].observation.status == Status.COMPLETED
-    assert rows["show:3"].observation.state == ReadState.UNKNOWN
-    assert any(name == "watched/shows" and kw["params"]["page"] == 3 for name, kw in server.calls)
+    assert {key: row.observation.status for key, row in rows.items()} == {f"show:{i}": Status.WATCHING for i in (1, 2, 3)}
+    assert {name for name, _ in server.calls} == {"watched", "resume", "dropped", "lists", "lists/watch/items"}
     server.rows["dropped"] = [{"tmdb_id": 4, "media_type": "tv"}]
     row = server.adapter.read()["show:4"]
     assert row.observation.status == Status.DROPPED
-    with pytest.raises(RuntimeError, match="transition_blocked"):
-        server.adapter.write(row, Status.WATCHING)
+    server.adapter.write(row, Status.WATCHING)
+    assert server.writes == [("DELETE", "/api/external/dropped/4/tv", {"max_retries": 1})]
+
+
+def test_shows_without_plays_or_status_stay_untracked(server):
+    server.rows["resume"] = [{"id": "resume", "tmdb_id": 9, "media_type": "tv", "position_ms": 2000}]
+    row = server.adapter.read()["show:9"]
+    assert row.observation.state == ReadState.UNKNOWN
+    assert row.observation.native_status == "untracked"
 
 
 def test_drop_restore_preserve_snapshot_and_exact_write_payload(server):
@@ -99,27 +91,24 @@ def test_repeated_plays_do_not_block_a_status_write(server):
     assert server.writes
 
 
-@pytest.mark.parametrize("case", ["planned", "completed", "playback", "missing_metadata", "future", "today", "missing_date", "invalid_coordinates", "caught_up"])
-def test_unsafe_transitions_are_preserved(server, case):
+@pytest.mark.parametrize("case,desired", [("planned", Status.WATCHING), ("planned", Status.DROPPED), ("playback", Status.WATCHING),
+                                          ("playback", Status.DROPPED), ("not_dropped", Status.WATCHING), ("no_plays", Status.DROPPED)])
+def test_unsafe_transitions_are_preserved(server, case, desired):
+    ident = 7 if case == "no_plays" else 1
     if case == "planned":
         server.rows["lists/watch/items"] = [{"tmdb_id": 1, "media_type": "tv"}]
-    elif case in {"completed", "caught_up"}:
-        server.episodes[1] = server.episodes[1][:1]
-        server.details[1]["seasons"][0]["episode_count"] = 1
-        server.details[1]["number_of_episodes"] = 1
-        server.details[1]["status"] = "Ended" if case == "completed" else "Returning Series"
     elif case == "playback":
         server.rows["resume"] = [{"id": "resume", "tmdb_id": 1, "media_type": "tv", "position_ms": 2000}]
-    elif case == "missing_metadata":
-        server.module.config["tmdb"] = {}
-    elif case == "invalid_coordinates":
-        server.episodes[1][0]["episode_number"] = 9
-    else:
-        server.episodes[1][1]["air_date"] = {"future": "2999-01-01", "today": datetime.now(timezone.utc).date().isoformat(), "missing_date": None}[case]
-    server.rows["dropped"] = [{"tmdb_id": 1, "media_type": "tv"}]
-    row = server.adapter.read()["show:1"]
+    elif case == "no_plays":
+        server.rows["resume"] = [{"id": "resume", "tmdb_id": 7, "media_type": "tv", "position_ms": 2000}]
+    if case in {"planned", "playback"} and desired == Status.WATCHING:
+        server.rows["dropped"] = [{"tmdb_id": 1, "media_type": "tv"}]
+    row = server.adapter.read()[f"show:{ident}"]
+    if case == "no_plays":
+        row.raw["has_playback"] = False
+        assert server.adapter.blockers(row, desired) == ("Dropped needs existing plays on PublicMetaDB.",)
     with pytest.raises(RuntimeError, match="transition_blocked"):
-        server.adapter.write(row, Status.WATCHING)
+        server.adapter.write(row, desired)
     assert not server.writes
 
 
@@ -220,30 +209,6 @@ def test_mutation_transport_uses_one_attempt(monkeypatch):
     assert calls[1][1]["max_retries"] == 3
 
 
-@pytest.mark.parametrize("case", ["season_count", "episode_count", "truncated_season", "duplicate_episode", "bad_date", "unknown_date"])
-def test_incomplete_metadata_never_infers_completion(server, case):
-    if case == "season_count":
-        server.details[2]["number_of_seasons"] = 2
-    elif case == "episode_count":
-        server.details[2]["number_of_episodes"] = 3
-    elif case == "truncated_season":
-        server.episodes[2].pop()
-    elif case == "duplicate_episode":
-        server.episodes[2][1]["episode_number"] = 1
-    else:
-        server.episodes[2][1]["air_date"] = "invalid" if case == "bad_date" else None
-    assert server.adapter.read()["show:2"].observation.state == ReadState.UNKNOWN
-
-
-def test_status_cancellation_propagates_through_metadata(server, monkeypatch):
-    from cw_platform.run_control import SyncCancelled
-    def cancelled():
-        raise SyncCancelled()
-    monkeypatch.setattr(_status, "raise_if_cancelled", cancelled)
-    with pytest.raises(SyncCancelled):
-        server.adapter.read()
-
-
 def test_overlapping_list_pages_cannot_hide_planned_membership(server):
     server.rows["lists/watch/items"] = [{"id": "first", "tmdb_id": 1, "media_type": "tv"},
                                          {"id": "different", "tmdb_id": 1, "media_type": "tv"}]
@@ -285,28 +250,18 @@ def test_shared_runtime_verifies_reads_and_does_not_retry_uncertain_writes(serve
         assert len(server.writes) == 1
 
 
-def _skipped(rows):
-    return {key: row.raw["_cw_skipped"] for key, row in rows.items() if isinstance(row.raw, dict) and row.raw.get("_cw_skipped")}
-
-
-def test_inconsistent_show_progress_skips_only_that_show(server):
-    server.rows["watched/shows"][0]["watched_episodes"] = 2
-    rows = server.adapter.read()
-    skipped = _skipped(rows)
-    assert list(skipped.values()) == ["publicmetadb_status_inconsistent_progress"]
-    assert len(rows) == 3
-    assert not server.writes
-
-
-def test_progress_reads_cached_metadata_before_fetching_fresh(server):
-    rows = server.adapter.read()
-    assert rows["show:2"].observation.status == Status.COMPLETED
-    assert server.lookups and not any(fresh for _, _, fresh in server.lookups)
-
-
-def test_progress_refetches_fresh_when_cached_seasons_do_not_add_up(server):
-    server.cached_episodes[2] = server.episodes[2][:1]
-    rows = server.adapter.read()
-    assert rows["show:2"].observation.status == Status.COMPLETED
-    show_two = [(season, fresh) for ident, season, fresh in server.lookups if ident == 2]
-    assert show_two == [(None, False), (1, False), (None, True), (1, True)]
+def test_status_events_use_the_source_title_when_publicmetadb_has_none(server, config_base, tmp_path):
+    tracker = TrackerStore(tmp_path / "tracker")
+    tracker.save_note("show:tmdb:1", {"type": "show", "tmdb": "1", "title": "Winter vol Liefde", "status": "dropped"})
+    cfg = {"crosswatch": {"root_dir": str(tmp_path / "tracker")}, "publicmetadb": {}}
+    pair = {"id": "publicmetadb-status", "source": "CROSSWATCH", "target": "PUBLICMETADB", "mode": "one-way",
+            "features": {"history": {"enable": True, "use_source_status": True}},
+            "status_mapping": {"version": 1, "a": {"provider": "crosswatch", "instance": "default"},
+                               "b": {"provider": "publicmetadb", "instance": "default"}, "conflict": "prefer_a",
+                               "directions": {"a_to_b": {"shows": {"dropped": {"include": True, "target": "dropped"}}}}}}
+    events = []
+    ctx = SimpleNamespace(interactive=None, dry_run=False, emit=lambda event, **fields: events.append((event, fields)))
+    assert server.adapter.read()["show:1"].item["title"] == ""
+    assert run_status_mappings(ctx, [pair], cfg, {}, store=StatusStore(tmp_path / "status.sqlite3"))["updated"] == 1
+    assert [fields["title"] for event, fields in events if event == "status_mapping:updated"] == ["Winter vol Liefde"]
+    assert server.writes == [("POST", "/api/external/dropped", {"max_retries": 1, "json": {"tmdb_id": 1, "media_type": "tv"}})]

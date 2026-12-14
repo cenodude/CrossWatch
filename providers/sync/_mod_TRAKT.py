@@ -244,17 +244,8 @@ class TRAKTConfig:
     max_retries: int = 3
     rate_get_per_sec: float = 1.66
     rate_post_per_sec: float = 1.0
-    watchlist_batch_size: int = 500
-    ratings_per_page: int = 250
-    ratings_chunk_size: int = 500
-    history_per_page: int = 250
-    progress_per_page: int = 250
-    history_chunk_size: int = 500
     history_collection: bool = False
     history_collection_types: list[str] | None = None
-    collection_batch_size: int = 500
-    collection_use_etag: bool = True
-    collection_shadow_ttl_hours: int = 168
 
 
 class TRAKTClient:
@@ -436,17 +427,8 @@ class TRAKTModule:
             max_retries=int(t.get("max_retries", cfg.get("max_retries", 3))),
             rate_get_per_sec=rate_get,
             rate_post_per_sec=rate_post,
-            watchlist_batch_size=int(t.get("watchlist_batch_size", 500) or 500),
-            ratings_per_page=int(t.get("ratings_per_page", 250) or 250),
-            ratings_chunk_size=int(t.get("ratings_chunk_size", 500) or 500),
-            history_per_page=int(t.get("history_per_page", 250) or 250),
-            progress_per_page=int(t.get("progress_per_page", 250) or 250),
-            history_chunk_size=int(t.get("history_chunk_size", 500) or 500),
             history_collection=bool(t.get("history_collection")),
             history_collection_types=types or None,
-            collection_batch_size=int(t.get("collection_batch_size", t.get("watchlist_batch_size", 500)) or 500),
-            collection_use_etag=bool(t.get("collection_use_etag", True)),
-            collection_shadow_ttl_hours=int(t.get("collection_shadow_ttl_hours", 168) or 168),
         )
         if not self.cfg.client_id or not self.cfg.access_token:
             raise TRAKTAuthError("Missing Trakt client_id/access_token")

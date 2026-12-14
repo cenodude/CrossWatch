@@ -21,8 +21,6 @@ from ._common import (
     URL_TITLE_HISTORY,
     URL_WATCH_HISTORY,
     bulk_write,
-    cfg_int,
-    cfg_section,
     client_item_id,
     error_of,
     has_write_id,
@@ -253,13 +251,10 @@ def _index_from_history_endpoint(adapter: Any, *, per_page: int) -> dict[str, di
 
 
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
-    section = cfg_section(adapter) or {}
-    per_page = max(1, min(cfg_int(section, "history_per_page", HISTORY_PAGE_MAX), HISTORY_PAGE_MAX))
-
     collected = _index_from_snapshot(adapter)
     source = "snapshot"
     if not collected:
-        collected = _index_from_history_endpoint(adapter, per_page=per_page)
+        collected = _index_from_history_endpoint(adapter, per_page=HISTORY_PAGE_MAX)
         source = "history"
 
     _info(FEATURE, "index_done", count=len(collected), source=source)

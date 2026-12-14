@@ -932,7 +932,7 @@ def test_mdblist_does_not_resend_after_an_unclear_answer(monkeypatch, tmp_path, 
     monkeypatch.setattr(mdblist_history.time, "sleep", lambda _seconds: None)
     rows = [{"type": "show", "title": f"Show {number}", "ids": {"tmdb": number}, "watched_at": "2024-01-02T12:00:00Z"} for number in (1, 2)]
     adapter: Any = SimpleNamespace(
-        config={"mdblist": {"api_key": "key", "history_write_delay_ms": 0}}, instance_id="default",
+        config={"mdblist": {"api_key": "key"}}, instance_id="default",
         cfg=SimpleNamespace(timeout=1, max_retries=0), client=SimpleNamespace(session=object()),
     )
     with _mod_common.single_write(single):

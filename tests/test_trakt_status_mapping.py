@@ -22,6 +22,12 @@ def show(ident, status="returning series"):
     return {"title": "Test show", "ids": {"trakt": ident, "tmdb": ident}, "status": status}
 
 
+def page_of(rows, params):
+    page = params["page"]
+    return response(rows[page - 1:page], {"X-Pagination-Page": str(page), "X-Pagination-Page-Count": str(len(rows)),
+                                         "X-Pagination-Item-Count": str(len(rows)), "X-Pagination-Limit": "1"})
+
+
 def response(value, headers=None, status=200):
     def check():
         if status >= 400:
@@ -71,10 +77,7 @@ def server(monkeypatch):
         if path.startswith("/shows/"):
             assert kwargs["params"] == {"hidden": "true", "specials": "false"}
             return response(state.progress[int(path.split("/")[2])])
-        rows = state.rows[path]
-        page = kwargs["params"]["page"]
-        return response(rows[page-1:page], {"X-Pagination-Page": str(page), "X-Pagination-Page-Count": str(len(rows)),
-                                           "X-Pagination-Item-Count": str(len(rows))})
+        return page_of(state.rows[path], kwargs["params"])
     def post(url, **kwargs):
         state.writes.append((url.removeprefix(_status.BASE), deepcopy(kwargs)))
         ident = kwargs["json"]["shows"][0]["ids"]["trakt"]
@@ -352,10 +355,7 @@ def _dated_history(server):
         params = kwargs.get("params") or {}
         if path != "/sync/history" or "start_at" not in params:
             return None
-        rows = [row for row in full["/sync/history"] if row["watched_at"] >= params["start_at"]]
-        page = params["page"]
-        return response(rows[page - 1:page], {"X-Pagination-Page": str(page), "X-Pagination-Page-Count": str(len(rows)),
-                                             "X-Pagination-Item-Count": str(len(rows))})
+        return page_of([row for row in full["/sync/history"] if row["watched_at"] >= params["start_at"]], params)
     return hook
 
 
@@ -376,7 +376,7 @@ def test_new_plays_read_only_history_since_the_newest_cached_play(server):
     server.calls.clear()
     rows = server.adapter.read()
     history_calls = [kwargs["params"] for path, kwargs in server.calls if path == "/sync/history"]
-    assert all(params.get("start_at") == "2026-01-03T19:55:00.000Z" or params.get("limit") == 1 for params in history_calls)
+    assert all(params.get("start_at") == "2026-01-03T19:55:00.000Z" or "extended" not in params for params in history_calls)
     assert rows["show:1"].raw["has_history"] is True
     assert {"page": 1, "limit": 1} in history_calls
 
@@ -393,7 +393,7 @@ def test_removed_plays_fall_back_to_a_full_history_read(server):
     server.calls.clear()
     rows = server.adapter.read()
     full_reads = [params for path, kwargs in server.calls if path == "/sync/history"
-                  for params in [kwargs["params"]] if "start_at" not in params and params.get("limit") != 1]
+                  for params in [kwargs["params"]] if "start_at" not in params and "extended" in params]
     assert full_reads
     assert "show:1" not in rows
 

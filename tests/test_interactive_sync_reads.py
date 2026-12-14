@@ -8,6 +8,7 @@ import pytest
 
 from api import editorAPI, syncAPI
 from cw_platform.interactive_reads import ReviewReads, read_once, use_review_reads
+from cw_platform.orchestrator import _chunking
 from services import interactive_sync as svc
 from test_interactive_sync_features import FEATURES, feature_item, feature_setup
 
@@ -17,7 +18,8 @@ from test_interactive_sync_features import FEATURES, feature_item, feature_setup
 def test_remapping_and_apply_read_each_provider_once(config_base, monkeypatch, feature, mode):
     original = feature_item(feature, 1)
     cfg, src, dst = feature_setup(config_base, monkeypatch, feature, [original, feature_item(feature, 3)], [], mode)
-    cfg["runtime"]["apply_chunk_size"] = 1
+    monkeypatch.setattr(_chunking, "CHUNK_SIZES", {})
+    monkeypatch.setattr(_chunking, "DEFAULT_CHUNK_SIZE", 1)
     monkeypatch.setattr(syncAPI, "_env", lambda: (lambda: deepcopy(cfg), lambda *_: None))
     monkeypatch.setattr(editorAPI, "_STATE_BASE", config_base)
     for ops in (src, dst):

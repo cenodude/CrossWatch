@@ -175,8 +175,7 @@ def _playlist_item_id(row: Mapping[str, Any]) -> str:
 def _fetch_items(adapter: Any, list_id: str) -> tuple[list[PlaylistItem], dict[str, str]]:
     out: list[PlaylistItem] = []
     remote_ids: dict[str, str] = {}
-    per_page = int(getattr(adapter.cfg, "watchlist_page_size", 500) or 500)
-    per_page = max(1, min(per_page, 500))
+    per_page = 500
     for row in paged_items(adapter, f"/api/external/lists/{list_id}/items", per_page=per_page, what="playlists_items"):
         media = _minimal_from_row(row)
         if not media:

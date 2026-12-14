@@ -1,34 +1,32 @@
 # providers/sync/publicmetadb/_status.py
-# CrossWatch - PublicMetaDB dropped-show mappings with verified episode progress.
+# CrossWatch - PublicMetaDB Dropped list status mappings.
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Mapping
-from datetime import date, datetime, timezone
 from urllib.parse import quote
 
-from cw_platform.run_control import raise_if_cancelled
 from cw_platform.status_mapping import Capabilities, Status
-from providers.sync._status_mapping import NativeStatusAdapter, Record, digest, observation, skipped
-from ._common import _tmdb_metadata_api_key, _tmdb_metadata_provider, paged_items
+from providers.sync._status_mapping import NativeStatusAdapter, Record, digest, observation
+from ._common import paged_items
 
 
 BASE = "/api/external"
 
 
-def title(row, *, show=False):
-    media = "tv" if show else row.get("media_type")
+def title(row):
+    media = row.get("media_type")
     ident = row.get("tmdb_id")
     if media not in {"tv", "movie"} or type(ident) is not int or ident <= 0:
         raise RuntimeError("publicmetadb_status_invalid_identity")
     kind = "show" if media == "tv" else "movie"
-    return f"{kind}:{ident}", {"type": kind, "title": row.get("title") or row.get("name") or f"TMDb {ident}", "ids": {"tmdb": str(ident)}}
+    return f"{kind}:{ident}", {"type": kind, "title": row.get("title") or row.get("name") or "", "ids": {"tmdb": str(ident)}}
 
 
 def snapshot(adapter):
     result = {name: paged_items(adapter, BASE + "/" + name, per_page=500, what="status", strict=True)
-              for name in ("watched", "watched/shows", "resume", "dropped", "lists")}
+              for name in ("watched", "resume", "dropped", "lists")}
     ids: list[str] = []
     for row in result["lists"]:
         ident = row.get("id")
@@ -41,9 +39,7 @@ def snapshot(adapter):
         name = f"lists/{quote(ident, safe='')}/items"
         result[name] = paged_items(adapter, BASE + "/" + name, per_page=500, what="status", strict=True)
     for name, rows in result.items():
-        if name == "watched/shows":
-            keys = [title(row, show=True)[0] for row in rows]
-        elif name == "dropped" or name.endswith("/items"):
+        if name == "dropped" or name.endswith("/items"):
             keys = [title(row)[0] for row in rows]
         else:
             keys = [row.get("id") for row in rows]
@@ -59,7 +55,7 @@ def title_fingerprints(data):
             continue
         for row in rows:
             try:
-                key = title(row, show=name == "watched/shows")[0]
+                key = title(row)[0]
             except RuntimeError:
                 key = None
             owned[key][name].append(digest(row))
@@ -87,70 +83,15 @@ def watchlists(adapter, rows):
     return set(candidates) | set(typed)
 
 
-def progress(adapter, ident, watched):
-    if not watched or not _tmdb_metadata_api_key(adapter):
-        return None
-    try:
-        provider = _tmdb_metadata_provider(adapter)
-    except Exception:
-        return None
-    return _progress(provider, ident, watched, fresh=False) or _progress(provider, ident, watched, fresh=True)
-
-
-def _progress(provider, ident, watched, *, fresh):
-    try:
-        details = provider.lookup("show", ident, fresh=fresh).data
-        seasons = details.get("seasons")
-        if not isinstance(seasons, list) or not isinstance(details.get("status"), str):
-            return None
-        numbers: list[int] = []
-        for row in seasons:
-            number = row.get("season_number") if isinstance(row, Mapping) else None
-            if type(number) is not int or number < 0:
-                return None
-            numbers.append(number)
-        if len(set(numbers)) != len(numbers):
-            return None
-        if type(details.get("number_of_seasons")) is not int or len([n for n in numbers if n > 0]) != details["number_of_seasons"]:
-            return None
-        known, aired = set(), set()
-        today = datetime.now(timezone.utc).date()
-        for number in numbers:
-            if number == 0:
-                continue
-            raise_if_cancelled()
-            season = provider.lookup("show", ident, season=number, fresh=fresh).data
-            episodes = season.get("episodes")
-            expected = next(row.get("episode_count") for row in seasons if row["season_number"] == number)
-            if not isinstance(episodes, list) or type(expected) is not int or len(episodes) != expected:
-                return None
-            for row in episodes:
-                episode = row.get("episode_number") if isinstance(row, Mapping) else None
-                coord = (number, episode)
-                if type(episode) is not int or episode <= 0 or coord in known:
-                    return None
-                known.add(coord)
-                if row.get("air_date") and date.fromisoformat(row["air_date"]) < today:
-                    aired.add(coord)
-        if not watched <= known or not aired or type(details.get("number_of_episodes")) is not int or len(known) != details["number_of_episodes"]:
-            return None
-        return {"title": details.get("name"), "partial": bool(watched & aired) and bool(aired - watched),
-                "caught_up": bool(aired) and aired <= watched and details["status"].lower() not in {"ended", "canceled"},
-                "completed": details["status"].lower() in {"ended", "canceled"} and known <= aired and known <= watched}
-    except Exception:
-        return None
-
-
 class StatusAdapter(NativeStatusAdapter):
     capabilities = {
-        "shows": Capabilities(frozenset({Status.PLANNED, Status.WATCHING, Status.COMPLETED, Status.DROPPED}),
-                              frozenset({Status.WATCHING, Status.DROPPED})),
+        "shows": Capabilities(frozenset({Status.PLANNED, Status.WATCHING, Status.DROPPED}), frozenset({Status.WATCHING, Status.DROPPED})),
         "movies": Capabilities(frozenset({Status.PLANNED, Status.COMPLETED}), frozenset()),
     }
     effects = {
-        "dropped": "Hides an existing partly watched show without deleting history or resume points. No entry or Watchlist item is created.",
-        "watching": "Restores Dropped only with existing history and TMDb-confirmed unwatched aired episodes. Missing metadata leaves the title unchanged.",
-        "completed": "Read-only: all regular episodes watched on an ended show. Completion and movie status writes are unavailable.",
+        "dropped": "Adds a show with plays to the PublicMetaDB Dropped list. History, resume points and Watchlist stay unchanged.",
+        "watching": "Removes a show from the PublicMetaDB Dropped list. Nothing else changes.",
+        "completed": "Read-only for movies with plays. Movie status writes are unavailable.",
     }
     statuses = {status.value: status for status in Status}
 
@@ -162,33 +103,20 @@ class StatusAdapter(NativeStatusAdapter):
         adapter = self.adapter()
         data = snapshot(adapter)
         titles, hidden, listed, active = {}, set(), set(), set()
-        counts, coords = Counter(), defaultdict(Counter)
-        seen, bad = set(), {}
+        counts = Counter()
         for row in data["watched"]:
             found = self.identify(row)
             if found is None:
                 continue
             key, item = found
             titles[key] = item
-            if not row.get("id") or row["id"] in seen or "watched_at" not in row:
-                bad[key] = "publicmetadb_status_invalid_history"
-                continue
-            seen.add(row["id"])
             counts[key] += 1
-            if item["type"] == "show":
-                season, episode = row.get("season"), row.get("episode")
-                if type(season) is not int or type(episode) is not int or season < 0 or episode <= 0:
-                    bad[key] = "publicmetadb_status_invalid_episode"
-                    continue
-                coords[key][(season, episode)] += 1
         for name, target in (("dropped", hidden), ("resume", active)):
             for row in data[name]:
                 found = self.identify(row)
                 if found is None:
                     continue
                 key, item = found
-                if name == "dropped" and key in target:
-                    bad[key] = "publicmetadb_status_duplicate_title"
                 titles[key] = item
                 target.add(key)
         for ident in watchlists(adapter, data["lists"]):
@@ -199,46 +127,20 @@ class StatusAdapter(NativeStatusAdapter):
                 key, item = found
                 titles[key] = item
                 listed.add(key)
-        aggregates = {}
-        for row in data["watched/shows"]:
-            found = self.identify(row, show=True)
-            if found is None:
-                continue
-            key, item = found
-            titles[key] = item
-            regular = {coord for coord in coords[key] if coord[0] > 0}
-            if key in aggregates or type(row.get("watched_episodes")) is not int or row["watched_episodes"] != len(regular):
-                bad[key] = "publicmetadb_status_inconsistent_progress"
-                continue
-            aggregates[key] = row
-        for key in coords:
-            if key not in aggregates:
-                bad.setdefault(key, "publicmetadb_status_missing_progress")
         protected = title_fingerprints(data)
         result = {}
         for key, item in titles.items():
             show = item["type"] == "show"
-            if key in bad:
-                result[key] = skipped(key, "shows" if show else "movies", item, bad[key])
-                continue
-            detail = (progress(adapter, item["ids"]["tmdb"], {coord for coord in coords[key] if coord[0] > 0})
-                      if show and key not in listed else None)
-            completed = bool(detail and detail["completed"]) if show else bool(counts[key])
-            partial = bool(detail and detail["partial"])
-            if detail and detail.get("title"):
-                item["title"] = detail["title"]
-            caught_up = bool(show and detail and detail.get("caught_up"))
-            untracked = not show and not counts[key]
-            native = ("planned" if key in listed else "completed" if completed else "dropped" if key in hidden and show else
-                      "watching" if partial else "caught_up" if caught_up else "untracked" if untracked else "unknown")
+            native = ("planned" if key in listed else "dropped" if show and key in hidden else
+                      "untracked" if not counts[key] else "watching" if show else "completed")
             obs = observation(native, self.statuses, protected(key), watchlisted=key in listed)
             result[key] = Record(key, "shows" if show else "movies", item, obs,
-                                 {"partial": partial, "completed": completed, "has_history": bool(counts[key]), "has_playback": key in active})
+                                 {"has_history": bool(counts[key]), "has_playback": key in active})
         return result
 
-    def identify(self, row, *, show=False):
+    def identify(self, row):
         try:
-            return title(row, show=show)
+            return title(row)
         except RuntimeError as exc:
             if str(exc) != "publicmetadb_status_invalid_identity":
                 raise
@@ -248,14 +150,12 @@ class StatusAdapter(NativeStatusAdapter):
     def blockers(self, record, desired):
         if record.observation.watchlisted or record.observation.status == Status.PLANNED:
             return ("Watchlisted titles are preserved.",)
-        if record.raw.get("completed") or record.observation.status == Status.COMPLETED:
-            return ("Existing completion is preserved.",)
         if record.raw.get("has_playback"):
             return ("This title has playback in progress; its status is left unchanged.",)
-        if not record.raw.get("partial") or not record.raw.get("has_history"):
-            return ("This transition requires existing history and verified incomplete aired-episode progress.",)
         if desired == Status.WATCHING and record.observation.status != Status.DROPPED:
             return ("Watching can only restore an existing Dropped show.",)
+        if desired == Status.DROPPED and not record.raw.get("has_history"):
+            return ("Dropped needs existing plays on PublicMetaDB.",)
         return super().blockers(record, desired)
 
     def write(self, record, desired):

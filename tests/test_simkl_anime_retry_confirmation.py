@@ -52,7 +52,7 @@ def env(config_base, monkeypatch):
         "added": {"episodes": 1}, "not_found": {},
     })))
     adapter = SimpleNamespace(
-        client=SimpleNamespace(session=session), cfg=SimpleNamespace(timeout=5, history_chunk_size=100),
+        client=SimpleNamespace(session=session), cfg=SimpleNamespace(timeout=5),
         raw_cfg={"anime_mapping": {"enabled": True, "features": ["watchlist", "ratings"]},
                  "_cw_pair_feature_options": {"feature": "history", "use_anime_mapping": True}},
     )

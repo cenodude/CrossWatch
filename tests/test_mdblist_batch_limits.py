@@ -30,12 +30,7 @@ def _adapter(**settings):
 @pytest.mark.parametrize("kind", ["movie", "show", "season", "episode"])
 def test_writes_split_show_payloads_without_reducing_movie_batches(monkeypatch, feature, op, kind):
     module = importlib.import_module(f"providers.sync.mdblist._{feature}")
-    adapter = _adapter(**{
-        f"{feature}_chunk_size": 500,
-        "collection_batch_size": 500,
-        f"{feature}_write_delay_ms": 0,
-        "collection_verify_after_write": False,
-    })
+    adapter = _adapter(collection_verify_after_write=False)
     for name in ("_load_cache", "_shadow_load"):
         if hasattr(module, name):
             monkeypatch.setattr(module, name, lambda: {})
@@ -76,11 +71,10 @@ def test_writes_split_show_payloads_without_reducing_movie_batches(monkeypatch, 
 
 
 @pytest.mark.parametrize("feature", ["watchlist", "ratings"])
-@pytest.mark.parametrize("configured,expected", [(None, 1000), (200, 200)])
-def test_reads_keep_all_items_with_new_default_and_existing_override(monkeypatch, tmp_path, feature, configured, expected):
+def test_reads_keep_all_items_with_1000_per_page(monkeypatch, tmp_path, feature):
     module = importlib.import_module(f"providers.sync.mdblist._{feature}")
-    key = "watchlist_page_size" if feature == "watchlist" else "ratings_per_page"
-    adapter = _adapter(**({key: configured} if configured is not None else {}))
+    adapter = _adapter(ratings_per_page=200, watchlist_page_size=200)
+    expected = 1000
     path_name = "_shadow_path" if feature == "watchlist" else "_cache_path"
     monkeypatch.setattr(module, path_name, lambda: tmp_path / "cache.json")
     monkeypatch.setattr(module, "get_watermark", lambda *_a: None)

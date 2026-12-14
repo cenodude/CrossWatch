@@ -47,7 +47,7 @@ def echo(ids, season=2, number=6, added=True):
 
 
 def adapter(*, rewatches):
-    cfg: dict[str, Any] = {"mdblist": {"auth_method": "api_key", "api_key": "k", "history_write_delay_ms": 0}}
+    cfg: dict[str, Any] = {"mdblist": {"auth_method": "api_key", "api_key": "k"}}
     if rewatches:
         cfg["_cw_history_rewatches"] = True
     return SimpleNamespace(

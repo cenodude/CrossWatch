@@ -36,6 +36,14 @@ def _isolated_cw_mappings(request: pytest.FixtureRequest, tmp_path_factory: pyte
 
 
 @pytest.fixture(autouse=True)
+def _no_mdblist_write_delay(monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.mdblist import _collection, _history, _ratings
+
+    for module in (_collection, _history, _ratings):
+        monkeypatch.setattr(module, "WRITE_DELAY_MS", 0)
+
+
+@pytest.fixture(autouse=True)
 def _isolated_plex_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from providers.sync.plex import _common as plex_common
 

@@ -231,7 +231,7 @@ class PublicMetaDBPlaybackAdapter(PlaybackProgressAdapter):
     ) -> PlaybackListResult:
         try:
             module = PUBLICMETADBModule(config_view)
-            per_page = max(1, min(int(getattr(module.cfg, "progress_per_page", 100) or 100), 500))
+            per_page = 500
             rows: list[Mapping[str, Any]] = []
             guard = PageGuard(RuntimeError, "publicmetadb_progress_repeated_page", check_cancel=False)
             expected: int | None = None

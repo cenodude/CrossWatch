@@ -130,7 +130,7 @@ def env(monkeypatch, tmp_path):
     server = Server()
     cfg = {"publicmetadb": {"watchlist_list_id": "wl"}}
     adapter = SimpleNamespace(client=Client(server), config=cfg, raw_cfg=cfg, instance_id="default",
-                              cfg=SimpleNamespace(watchlist_page_size=500, history_per_page=500, progress_per_page=500, watchlist_name="Watchlist"))
+                              cfg=SimpleNamespace(watchlist_name="Watchlist"))
     return SimpleNamespace(server=server, adapter=adapter)
 
 

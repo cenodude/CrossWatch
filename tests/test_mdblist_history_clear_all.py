@@ -13,9 +13,9 @@ from providers.sync import _mod_MDBLIST
 from providers.sync.mdblist import _common, _history as history
 
 
-def adapter(*, chunk=500):
+def adapter():
     return SimpleNamespace(
-        config={"mdblist": {"auth_method": "api_key", "api_key": "k", "history_chunk_size": chunk}},
+        config={"mdblist": {"auth_method": "api_key", "api_key": "k"}},
         instance_id="default",
         cfg=SimpleNamespace(timeout=1, max_retries=0),
         client=SimpleNamespace(session=object()),
@@ -107,10 +107,11 @@ def remote(tmp_path, monkeypatch):
     return make
 
 
-def test_clear_all_removes_every_play_in_batches_without_extra_writes(remote):
+def test_clear_all_removes_every_play_in_batches_without_extra_writes(remote, monkeypatch):
     server = remote(movies=list(range(1, 4)), episodes=[(70, 700), (70, 701), (80, 800)])
+    monkeypatch.setattr(history, "WRITE_BATCH", 2)
 
-    assert history.clear_all(adapter(chunk=2)) is True
+    assert history.clear_all(adapter()) is True
 
     assert [path for path, _ in server.posts] == ["/sync/watched/plays/remove"] * 3
     assert not server.plays and server.watched() == {"movies": [], "shows": []}

@@ -303,3 +303,16 @@ def test_legacy_cache_without_journal_checkpoint_is_supported(env):
     path.write_text(json.dumps(data))
     assert len(env.adapter.build_index("history")) == 1999
     assert json.loads(path.read_text())["sections"]["movies"]["journal_at"] == LATER
+
+
+@pytest.mark.parametrize("feature,kind", [("history", "episode"), ("history", "movie"), ("watchlist", "movie")])
+@pytest.mark.parametrize("moved,reads", [(("last_playback_at", "last_rated_at", "collected_at", "last_added_to_library_at"), False),
+                                         (("last_playback_at", "last_tracking_dropped_at"), True), ((), True)])
+def test_moves_outside_the_list_keep_the_cache(env, feature, kind, moved, reads):
+    _, _, endpoint = setup_removal(env, feature, kind)
+    current = env.adapter.build_index(feature)
+    newer = "2026-09-18T21:09:53Z"
+    env.server.activities[f"{kind}s"].update({"all": newer, **{key: newer for key in moved}})
+    env.server.calls.clear()
+    assert env.adapter.build_index(feature) == current
+    assert any(path == endpoint for _, path, _ in env.server.calls) is reads

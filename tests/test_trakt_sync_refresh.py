@@ -265,17 +265,16 @@ def test_a_watchlist_write_forgets_the_shadow_activities(tmp_path, monkeypatch):
     assert "stamps" not in doc and doc["ts"] == 123 and doc["items"] == {"tmdb:1": {"type": "movie"}}
 
 
-def test_saved_trakt_write_sizes_migrate_to_500():
+def test_trakt_write_and_apply_sizes_are_not_settings():
     old = {"trakt": {"client_id": "test-client", "watchlist_batch_size": 100, "ratings_chunk_size": 100, "history_chunk_size": 100},
            "runtime": {"apply_chunk_size": 100, "apply_chunk_size_by_provider": {"SIMKL": 500}}}
 
     migrated, _ = apply_migration_overrides(old)
 
-    for key in ("watchlist_batch_size", "ratings_chunk_size", "history_chunk_size", "collection_batch_size"):
-        assert DEFAULT_CFG["trakt"][key] == 500
-        assert migrated["trakt"][key] == 500
+    for key in ("watchlist_batch_size", "ratings_chunk_size", "history_chunk_size", "collection_batch_size", "ratings_per_page", "history_per_page"):
+        assert key not in DEFAULT_CFG["trakt"]
     assert migrated["trakt"]["client_id"] == "test-client"
-    assert effective_chunk_size(SimpleNamespace(**migrated["runtime"]), "TRAKT") == 500
+    assert effective_chunk_size("TRAKT") == 500
 
 
 def test_dropped_tagging_sends_500_shows_per_request(monkeypatch):
@@ -288,3 +287,81 @@ def test_dropped_tagging_sends_500_shows_per_request(monkeypatch):
     adapter = SimpleNamespace(client=SimpleNamespace(post=post))
     _common.tag_dropped_shows(adapter, [{"ids": {"trakt": str(n)}} for n in range(1, 502)])
     assert sizes == [500, 1]
+
+
+def test_moved_activity_without_new_plays_reads_the_full_history(tmp_path, monkeypatch):
+    monkeypatch.setattr(_common, "STATE_DIR", tmp_path)
+    monkeypatch.setenv("CW_PAIR_KEY", "pair-trakt")
+    kept = {"type": "movie", "ids": {"tmdb": "1"}, "watched_at": "2026-12-01T20:00:00.000Z"}
+    gone = {"type": "movie", "ids": {"tmdb": "2"}, "watched_at": "2026-12-02T20:00:00.000Z"}
+    _history._save_cache_doc(_history._index_rows([kept, gone]), "2026-12-02T20:00:00.000Z")
+    calls = []
+
+    def fetch(sess, headers, url, **kwargs):
+        calls.append("delta" if kwargs.get("start_at") else "full")
+        return [] if kwargs.get("start_at") or url != _history.URL_HIST_MOV else [dict(kept)]
+
+    monkeypatch.setattr(_history, "headers_for_adapter", lambda adapter: {})
+    monkeypatch.setattr(_history, "fetch_last_activities", lambda *args, **kwargs: {
+        "movies": {"watched_at": "2026-12-14T00:43:13.000Z"}, "episodes": {"watched_at": "2026-12-01T00:00:00.000Z"}})
+    monkeypatch.setattr(_history, "update_watermarks_from_last_activities", lambda acts: None)
+    monkeypatch.setattr(_history, "_fetch_history", fetch)
+    monkeypatch.setattr(_history, "_preflight_total", lambda sess, headers, url, **kwargs: 2 if url == _history.URL_HIST_MOV else 0)
+
+    index = _history.build_index(SimpleNamespace(client=SimpleNamespace(session=None), cfg=SimpleNamespace(), config={}))
+
+    assert list(index) == list(_history._index_rows([kept]))
+    assert calls == ["delta", "delta", "full", "full"]
+
+
+def _trakt_pages(real, reported, cap=250):
+    calls = []
+
+    def get(page, limit):
+        size = min(limit, cap)
+        calls.append((page, size))
+        rows = list(range(real))[(page - 1) * size:page * size]
+        return SimpleNamespace(status_code=200, json=lambda: rows,
+                               headers={"X-Pagination-Item-Count": str(reported), "X-Pagination-Limit": str(size)})
+    return get, calls
+
+
+@pytest.mark.parametrize("real,reported,cap", [(2005, 2011, 250), (500, 503, 250), (0, 3, 250), (505, 511, 100), (260, 240, 250)])
+def test_the_real_history_count_comes_from_the_last_page_not_the_stale_header(real, reported, cap):
+    get, calls = _trakt_pages(real, reported, cap)
+    assert _common.real_total(get) == real
+    assert len(calls) <= 5
+
+
+def test_a_stale_cache_with_unchanged_activity_is_read_again_when_plays_were_removed(tmp_path, monkeypatch):
+    monkeypatch.setattr(_common, "STATE_DIR", tmp_path)
+    monkeypatch.setenv("CW_PAIR_KEY", "pair-trakt")
+    stamp = "2026-12-14T00:43:13.000Z"
+    kept = {"type": "movie", "ids": {"tmdb": "1"}, "watched_at": "2026-12-01T20:00:00.000Z"}
+    gone = {"type": "movie", "ids": {"tmdb": "2"}, "watched_at": "2026-12-02T20:00:00.000Z"}
+    _history._save_cache_doc(_history._index_rows([kept, gone]), stamp)
+    movies, _ = _trakt_pages(1, 2)
+    episodes, _ = _trakt_pages(0, 0)
+    full = []
+
+    def request(sess, method, url, *, params, **kwargs):
+        return (movies if url == _history.URL_HIST_MOV else episodes)(params["page"], params["limit"])
+
+    def fetch(sess, headers, url, **kwargs):
+        full.append(url)
+        return [dict(kept)] if url == _history.URL_HIST_MOV else []
+
+    monkeypatch.setattr(_history, "headers_for_adapter", lambda adapter: {})
+    monkeypatch.setattr(_history, "fetch_last_activities", lambda *args, **kwargs: {
+        "movies": {"watched_at": stamp}, "episodes": {"watched_at": "2026-12-01T00:00:00.000Z"}})
+    monkeypatch.setattr(_history, "update_watermarks_from_last_activities", lambda acts: None)
+    monkeypatch.setattr(_history, "request_with_retries", request)
+    monkeypatch.setattr(_history, "_fetch_history", fetch)
+    adapter = SimpleNamespace(client=SimpleNamespace(session=None), cfg=SimpleNamespace(), config={})
+
+    assert list(_history.build_index(adapter)) == list(_history._index_rows([kept]))
+    assert full == [_history.URL_HIST_MOV, _history.URL_HIST_EPI]
+    full.clear()
+    assert list(_history.build_index(adapter)) == list(_history._index_rows([kept]))
+    assert full == []
+

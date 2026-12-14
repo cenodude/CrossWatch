@@ -22,6 +22,30 @@ from .run_scope import pair_id_from_scope, record_pair_last_runs, record_run_pai
 
 _LOG = logging.getLogger("crosswatch.event_archive")
 DETAIL_TITLE_BUDGET = 3800
+ARCHIVE_ITEM_EVENTS = frozenset({"history:skipped", "archive:item_resolutions"})
+LOG_ITEM_TITLES = 3
+
+
+def _log_title(entry: Any) -> str:
+    item = entry.get("item") if isinstance(entry, Mapping) and isinstance(entry.get("item"), Mapping) else entry
+    if not isinstance(item, Mapping):
+        return ""
+    show = str(item.get("series_title") or "").strip()
+    season, episode = item.get("season"), item.get("episode")
+    if show and isinstance(season, int) and isinstance(episode, int):
+        return f"{show} S{season:02d}E{episode:02d}"
+    return str(item.get("title") or show or (entry.get("key") if isinstance(entry, Mapping) else "") or "").strip()
+
+
+def log_fields(event: str, fields: Mapping[str, Any]) -> dict[str, Any]:
+    items = fields.get("items")
+    if event not in ARCHIVE_ITEM_EVENTS or not isinstance(items, list):
+        return dict(fields)
+    titles = [title for title in (_log_title(entry) for entry in items[:LOG_ITEM_TITLES]) if title]
+    out = {key: value for key, value in fields.items() if key != "items"}
+    out.update(items=len(items), titles=titles)
+    return out
+
 
 FIELDS = (
     "event_hash", "domain", "created_at", "run_id", "event_type", "severity",
@@ -218,7 +242,7 @@ class RunRecorder:
 
     def emit(self, event: str, **fields: Any):
         try:
-            return self._inner(event, **fields)
+            return self._inner(event, **log_fields(str(event or ""), fields))
         finally:
             try:
                 self._observe(str(event or ""), fields)

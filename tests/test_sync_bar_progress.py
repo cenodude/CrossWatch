@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from api import syncAPI
-from cw_platform.orchestrator import Orchestrator
+from cw_platform.orchestrator import Orchestrator, _chunking
 from cw_platform.orchestrator._interactive import InteractivePlan
 from services import interactive_sync as interactive
 from test_interactive_sync import item, setup_ops
@@ -255,7 +255,8 @@ def test_the_dispatcher_announces_every_feature_once_whatever_happens_to_it(conf
 def test_a_real_orchestrator_run_drives_the_bar_to_the_end(config_base, monkeypatch, summary, mode):
     rows = [{"type": "movie", "title": f"Movie {index}", "ids": {"tmdb": str(index + 1)}} for index in range(40)]
     cfg, _src, _dst = feature_setup(config_base, monkeypatch, "watchlist", rows, [], mode)
-    cfg["runtime"]["apply_chunk_size"] = 10
+    monkeypatch.setattr(_chunking, "CHUNK_SIZES", {})
+    monkeypatch.setattr(_chunking, "DEFAULT_CHUNK_SIZE", 10)
     seen: list[float] = []
 
     def on_progress(line: str) -> None:
@@ -287,7 +288,8 @@ def test_a_partial_interactive_apply_climbs_without_a_jump(config_base, monkeypa
     src, dst = setup_ops(config_base, monkeypatch, [item(index) for index in range(1, 21)])
     cfg = _cfg(False)
     cfg["pairs"][0]["mode"] = mode
-    cfg["runtime"]["apply_chunk_size"] = 1
+    monkeypatch.setattr(_chunking, "CHUNK_SIZES", {})
+    monkeypatch.setattr(_chunking, "DEFAULT_CHUNK_SIZE", 1)
     monkeypatch.setattr(syncAPI, "_env", lambda: (lambda: deepcopy(cfg), lambda *_: None))
     parse = syncAPI._parse_sync_line
     seen: list[tuple[str, float]] = []

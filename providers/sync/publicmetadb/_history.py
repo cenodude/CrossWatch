@@ -190,8 +190,7 @@ def same_watch_adds(adapter: Any, items: Sequence[Mapping[str, Any]], window: in
 def _fetch_all_items(adapter: Any) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
     out: dict[str, dict[str, Any]] = {}
     remote_ids: dict[str, str] = {}
-    per_page = int(getattr(adapter.cfg, "history_per_page", 500) or 500)
-    per_page = max(1, min(per_page, 500))
+    per_page = 500
 
     for row in paged_items(adapter, "/api/external/watched", per_page=per_page, what="history"):
         mini = _to_minimal(row)

@@ -900,12 +900,11 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
         return str(feature_name or "").strip().lower() == "history"
 
     def _pause_for(pname: str, inst: str) -> int:
-        base = int(getattr(ctx, "apply_chunk_pause_ms", 0) or 0)
         rem = _rate_remaining(health_map.get(f"{pname}#{inst}") or health_map.get(pname))
         if rem is not None and rem < 10:
-            emit("rate:slow", provider=pname, remaining=rem, base_ms=base, extra_ms=1000)
-            return base + 1000
-        return base
+            emit("rate:slow", provider=pname, remaining=rem, extra_ms=1000)
+            return 1000
+        return 0
 
     def _bust_snapshot(pname: str) -> None:
         try:
@@ -2091,7 +2090,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                 dry_run=dry_run_flag,
                 emit=emit,
                 dbg=dbg,
-                chunk_size=effective_chunk_size(ctx, dst),
+                chunk_size=effective_chunk_size(dst),
                 chunk_pause_ms=_pause_for(dst, dst_inst),
             )
             unresolved_after = set(load_unresolved_keys(dst, feature, cross_features=_cross_feature_unresolved(feature), instance=dst_cfg.get("_cw_provider_instance")) or [])
@@ -2152,7 +2151,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                 dry_run=dry_run_flag,
                 emit=emit,
                 dbg=dbg,
-                chunk_size=effective_chunk_size(ctx, dst),
+                chunk_size=effective_chunk_size(dst),
                 chunk_pause_ms=_pause_for(dst, dst_inst),
             )
             unresolved_after = set(load_unresolved_keys(dst, feature, cross_features=_cross_feature_unresolved(feature), instance=dst_cfg.get("_cw_provider_instance")) or [])
@@ -2346,7 +2345,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                 dry_run=dry_run_flag,
                 emit=emit,
                 dbg=dbg,
-                chunk_size=effective_chunk_size(ctx, dst),
+                chunk_size=effective_chunk_size(dst),
                 chunk_pause_ms=_pause_for(dst, dst_inst),
             )
             _rem_decision = compute_effective_remove(

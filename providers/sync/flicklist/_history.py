@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import time
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
@@ -12,12 +11,10 @@ from .._pagination import PageGuard, page_numbers
 from ._common import (
     FlickListError,
     HISTORY_PAGE_DEFAULT,
-    HISTORY_PAGE_MAX,
     URL_HISTORY,
     URL_WATCHED_MOVIES,
     URL_WATCHED_SHOWS,
     as_int,
-    cfg_int,
     account_state_file,
     cfg_section,
     chunk,
@@ -41,7 +38,6 @@ from ._common import (
     read_shape,
     safe_json,
     write_ident,
-    write_batch_size,
     write_json,
     _dbg,
     _info,
@@ -51,7 +47,6 @@ from ._common import (
 FEATURE = "history"
 CACHE_NAME = "flicklist_history.cache"
 CACHE_SCHEMA = 2
-CACHE_MAX_AGE = 6 * 3600
 
 
 def _sum_counters(rows: list[dict[str, Any]]) -> dict[str, int]:
@@ -249,19 +244,14 @@ def _fingerprint(rows: list[Any]) -> str:
     return hashlib.sha256("\n".join(marks).encode()).hexdigest()
 
 
-def _per_page(adapter: Any) -> int:
-    return max(1, min(cfg_int(cfg_section(adapter) or {}, "history_per_page", HISTORY_PAGE_DEFAULT), HISTORY_PAGE_MAX))
-
-
 def _cache_file(adapter: Any):
     return account_state_file(CACHE_NAME, _owner(adapter))
 
 
 def _cache_load(adapter: Any) -> dict[str, Any] | None:
     data = read_json(_cache_file(adapter))
-    saved = as_int(data.get("saved_at")) or 0
     if (data.get("schema") != CACHE_SCHEMA or data.get("owner") != _owner(adapter)
-            or not isinstance(data.get("items"), dict) or time.time() - saved > CACHE_MAX_AGE):
+            or not isinstance(data.get("items"), dict)):
         return None
     return data
 
@@ -271,7 +261,7 @@ def _cache_drop(adapter: Any) -> None:
 
 
 def _probe(adapter: Any) -> tuple[int, str] | None:
-    resp = flicklist_request(adapter, "GET", URL_HISTORY, params={"page": 1, "limit": _per_page(adapter)})
+    resp = flicklist_request(adapter, "GET", URL_HISTORY, params={"page": 1, "limit": HISTORY_PAGE_DEFAULT})
     if not ok_status(resp):
         return None
     count = header_int(resp, "X-FlickList-Item-Count")
@@ -289,13 +279,13 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
         _info(FEATURE, "index_cache_stale", cached=cached.get("count"), plays=probe[0] if probe else None)
     out, count, top = _read_all(adapter)
     if count is not None:
-        write_json(_cache_file(adapter), {"schema": CACHE_SCHEMA, "owner": _owner(adapter), "saved_at": int(time.time()),
+        write_json(_cache_file(adapter), {"schema": CACHE_SCHEMA, "owner": _owner(adapter),
                                             "count": count, "top": top, "items": out})
     return out
 
 
 def _read_all(adapter: Any) -> tuple[dict[str, dict[str, Any]], int | None, str]:
-    per_page = _per_page(adapter)
+    per_page = HISTORY_PAGE_DEFAULT
     out: dict[str, dict[str, Any]] = {}
     skipped = 0
     raw_rows = 0
@@ -396,8 +386,7 @@ def _write(adapter: Any, method: str, items: Iterable[Mapping[str, Any]], *, inc
         _cache_drop(adapter)
     totals: list[dict[str, Any]] = []
     sampled = False
-    batch_size = write_batch_size(adapter, FEATURE)
-    for batch in chunk([{"key": k, "payload": p} for k, p in accepted], batch_size):
+    for batch in chunk([{"key": k, "payload": p} for k, p in accepted]):
         sent = [(str(row["key"]), row["payload"]) for row in batch]
         if not sampled:
             sampled = True

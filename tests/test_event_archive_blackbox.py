@@ -65,3 +65,29 @@ def test_blackbox_blocked_items_are_scoped_by_pair_and_destination() -> None:
     ).fetchone()[0]
 
     assert item_rows == 2
+
+
+def test_archive_item_events_log_a_short_line_and_keep_full_items(tmp_path) -> None:
+    from cw_platform.event_archive import groups
+
+    logged = []
+    plays = [{"type": "episode", "series_title": "FROM", "season": 3, "episode": n, "title": f"S03E{n:02d}",
+              "ids": {"tmdb": str(n)}, "watched_at": "2026-06-08T21:02:00Z"} for n in range(1, 6)]
+    conn = connect(tmp_path / "events.db")
+    try:
+        recorder = RunRecorder(lambda event, **fields: logged.append((event, fields)), run_id="short-log", conn=conn)
+        recorder.emit("feature:start", src="CROSSWATCH", dst="PUNCHPLAY", feature="history")
+        recorder.emit("history:skipped", provider="PUNCHPLAY", destination_instance="default", feature="history",
+                      op="add", reason="rewatch_window", count=5, items=plays)
+        recorder.emit("archive:item_resolutions", provider="PUNCHPLAY", feature="history", pair="P", op="add",
+                      items=[{"key": "tmdb:7", "item": {"title": "Sirat", "type": "movie"}}], total=1)
+        recorder.close()
+        groups.correlate(conn=conn)
+        skipped = conn.execute("SELECT COUNT(*) FROM event_groups WHERE status = 'skipped'").fetchone()[0]
+    finally:
+        conn.close()
+    fields = dict(logged)
+    assert fields["history:skipped"]["items"] == 5
+    assert fields["history:skipped"]["titles"] == ["FROM S03E01", "FROM S03E02", "FROM S03E03"]
+    assert fields["archive:item_resolutions"]["items"] == 1 and fields["archive:item_resolutions"]["titles"] == ["Sirat"]
+    assert len(plays) == 5 and skipped == 5

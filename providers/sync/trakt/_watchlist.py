@@ -85,24 +85,6 @@ def _cfg(adapter: Any) -> Mapping[str, Any]:
     return {}
 
 
-def _cfg_int(d: Mapping[str, Any], key: str, default: int) -> int:
-    try:
-        return int(d.get(key, default))
-    except Exception:
-        return default
-
-
-def _cfg_bool(d: Mapping[str, Any], key: str, default: bool) -> bool:
-    v = d.get(key, default)
-    if isinstance(v, bool):
-        return v
-    s = str(v).strip().lower()
-    if s in ("1", "true", "yes", "on"):
-        return True
-    if s in ("0", "false", "no", "off"):
-        return False
-    return default
-
 # Trakt watchlist size (free vs VIP limit helper)
 def _current_watchlist_size() -> int:
     sh = _shadow_load()
@@ -180,10 +162,6 @@ def _shadow_forget_stamps() -> None:
 
 
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
-    cfg = _cfg(adapter)
-    use_etag = _cfg_bool(cfg, "watchlist_use_etag", True)
-    ttl_h = _cfg_int(cfg, "watchlist_shadow_ttl_hours", 168)
-    log_rates = _cfg_bool(cfg, "watchlist_log_rate_limits", True)
 
     prog_mk = getattr(adapter, "progress_factory", None)
     prog = prog_mk("watchlist") if callable(prog_mk) else None
@@ -202,26 +180,19 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
               + [(acts.get(section) or {}).get("watchlisted_at") for section in ("movies", "shows", "seasons", "episodes")]
               if isinstance(acts, Mapping) else None)
 
-    per_page = max(1, min(250, _cfg_int(cfg, "watchlist_per_page", 250)))
+    per_page = 250
 
     sh = _shadow_load()
-    if use_etag and stamps and any(stamps) and sh.get("stamps") == stamps and isinstance(sh.get("items"), Mapping):
-        shadow_fresh = not (ttl_h > 0 and sh.get("ts")) or int(time.time()) - int(sh.get("ts", 0)) <= ttl_h * 3600
-        if shadow_fresh:
-            idx = dict(sh["items"])
-            _dbg("index_cache_hit", reason="activities_unchanged", source="shadow", count=len(idx))
-            _tick(prog, 0, total=len(idx), force=True)
-            _tick(prog, len(idx), total=len(idx))
-            _info("index_done", count=len(idx), source="shadow")
-            return idx
+    if stamps and any(stamps) and sh.get("stamps") == stamps and isinstance(sh.get("items"), Mapping):
+        idx = dict(sh["items"])
+        _dbg("index_cache_hit", reason="activities_unchanged", source="shadow", count=len(idx))
+        _tick(prog, 0, total=len(idx), force=True)
+        _tick(prog, len(idx), total=len(idx))
+        _info("index_done", count=len(idx), source="shadow")
+        return idx
     base_headers = dict(headers)
-    if use_etag and sh.get("etag") and len(sh.get("items") or {}) < per_page:
-        fresh = True
-        if ttl_h > 0 and sh.get("ts"):
-            age = int(time.time()) - int(sh.get("ts", 0))
-            fresh = age <= ttl_h * 3600
-        if fresh:
-            headers["If-None-Match"] = sh["etag"]
+    if sh.get("etag") and len(sh.get("items") or {}) < per_page:
+        headers["If-None-Match"] = sh["etag"]
 
     r = request_with_retries(
         sess,
@@ -232,11 +203,10 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
         timeout=adapter.cfg.timeout,
         max_retries=adapter.cfg.max_retries,
     )
-    if log_rates:
-        _log_rate_headers(r)
+    _log_rate_headers(r)
     etag = r.headers.get("ETag")
 
-    if r.status_code == 304 and use_etag:
+    if r.status_code == 304:
         _dbg("index_cache_hit", status=304, source="shadow")
         idx = dict(sh.get("items") or {})
         total = len(idx)
@@ -271,14 +241,12 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
             timeout=adapter.cfg.timeout,
             max_retries=adapter.cfg.max_retries,
         )
-        if log_rates:
-            _log_rate_headers(r)
+        _log_rate_headers(r)
         if r.status_code != 200:
             _warn("http_failed", op="index", method="GET", url=URL_ALL, page=page, status=r.status_code)
             raise RuntimeError(f"trakt_watchlist_http_{r.status_code}")
 
-    if use_etag:
-        _shadow_save(etag, idx, stamps)
+    _shadow_save(etag, idx, stamps)
 
     total = len(idx)
     _tick(prog, 0, total=total, force=True)
@@ -387,8 +355,7 @@ def _payload_from_accepted(accepted_slice: list[dict[str, Any]]) -> dict[str, An
 
 def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dict[str, Any]]]:
     cfg = _cfg(adapter)
-    batch = _cfg_int(cfg, "watchlist_batch_size", 500)
-    log_rates = _cfg_bool(cfg, "watchlist_log_rate_limits", True)
+    batch = 500
 
     wl_limit = resolve_watchlist_limit(adapter, cfg)
     current_count = _current_watchlist_size()
@@ -432,8 +399,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
             timeout=adapter.cfg.timeout,
             max_retries=adapter.cfg.max_retries,
         )
-        if log_rates:
-            _log_rate_headers(r)
+        _log_rate_headers(r)
 
         if r.status_code in (200, 201):
             d = r.json() if (r.text or "").strip() else {}
@@ -465,9 +431,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
     return ok, unresolved
 
 def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dict[str, Any]]]:
-    cfg = _cfg(adapter)
-    batch = _cfg_int(cfg, "watchlist_batch_size", 500)
-    log_rates = _cfg_bool(cfg, "watchlist_log_rate_limits", True)
+    batch = 500
 
     sess = adapter.client.session
     headers = headers_for_adapter(adapter)
@@ -491,8 +455,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
             timeout=adapter.cfg.timeout,
             max_retries=adapter.cfg.max_retries,
         )
-        if log_rates:
-            _log_rate_headers(r)
+        _log_rate_headers(r)
 
         if r.status_code in (200, 201):
             d = r.json() if (r.text or "").strip() else {}

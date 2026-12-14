@@ -249,11 +249,11 @@ def test_history_write_confirmation_keys_follow_sync_mode(monkeypatch: pytest.Mo
     assert len(calls[0]["json"]["items"]) == len(expected)
 
 
-def test_history_add_uses_configured_flicklist_write_batch_size(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_history_add_sends_1000_titles_per_request(monkeypatch: pytest.MonkeyPatch) -> None:
     from providers.sync.flicklist import _history as history
 
     class Adapter:
-        config = {"flicklist": {"write_batch_size": 100}}
+        config = {"flicklist": {}}
 
     sizes: list[int] = []
 
@@ -271,13 +271,13 @@ def test_history_add_uses_configured_flicklist_write_batch_size(monkeypatch: pyt
             "watched_at": "2026-08-21T20:00:00.000Z",
             "ids": {"tmdb": str(100000 + idx)},
         }
-        for idx in range(205)
+        for idx in range(1205)
     ]
 
     res = history.add(Adapter(), items)
 
-    assert sizes == [100, 100, 5]
-    assert res["count"] == 205
+    assert sizes == [1000, 205]
+    assert res["count"] == 1205
 
 
 def test_season_rows_are_only_read_as_seasons_when_asked() -> None:

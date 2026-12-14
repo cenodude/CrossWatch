@@ -10,7 +10,7 @@ from unittest.mock import Mock
 import pytest
 
 from cw_platform.history_events import minimal_history_item
-from cw_platform.orchestrator import _applier
+from cw_platform.orchestrator import _applier, _chunking
 from providers.sync._mod_SIMKL import OPS, SIMKLModule
 from providers.sync.simkl import _history as history
 
@@ -310,7 +310,8 @@ def test_interactive_simkl_verifies_selected_batches_once_and_reports_final_resu
     _install_adapter(env, monkeypatch)
     items = [_episode(1), _episode(1, 5), _episode(2), _episode(3), _episode(4)]
     cfg, src, _ = feature_setup(config_base, monkeypatch, "history", [], [], mode)
-    cfg["runtime"]["apply_chunk_size"] = chunk_size
+    monkeypatch.setattr(_chunking, "CHUNK_SIZES", {})
+    monkeypatch.setattr(_chunking, "DEFAULT_CHUNK_SIZE", chunk_size)
     cfg["pairs"][0]["target"] = "SIMKL"
     cfg["pairs"][0]["features"]["history"].update(rewatches=True, remove=False)
     src.index = {history_sync_key(item, event_mode=True): item for item in items}

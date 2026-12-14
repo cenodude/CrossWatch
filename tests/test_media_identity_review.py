@@ -210,7 +210,6 @@ def test_history_removal_preserves_other_type_and_other_play(config_base, monkey
 @pytest.mark.parametrize("removed", [MOVIE, SHOW])
 def test_real_mdblist_adapter_collision_sync_repeat_and_remove(config_base, tmp_path, monkeypatch, feature, mode, removed):
     module, adapter, _ = setup_reader(monkeypatch, tmp_path, feature)
-    adapter.config["mdblist"]["ratings_write_delay_ms"] = 0
     if feature == "watchlist":
         monkeypatch.setattr(module, "_load_unresolved", lambda: {})
         monkeypatch.setattr(module, "_shadow_bust", lambda: None)

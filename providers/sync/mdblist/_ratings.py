@@ -48,6 +48,9 @@ from ._progress import own_episode_ids
 
 
 BASE = "https://api.mdblist.com"
+WRITE_BATCH = 500
+WRITE_DELAY_MS = 600
+MAX_BACKOFF_MS = 8000
 URL_LIST = f"{BASE}/sync/ratings"
 URL_UPSERT = f"{BASE}/sync/ratings"
 URL_UNRATE = f"{BASE}/sync/ratings/remove"
@@ -648,7 +651,6 @@ def build_index(
         _info("index_done", count=len(cached), source=source)
         return dict(cached) if cached else {}
 
-    per_page = _cfg_int(cfg, "ratings_per_page", per_page)
     per_page = max(1, min(int(per_page), 1000))
 
     timeout = adapter.cfg.timeout
@@ -1115,9 +1117,9 @@ def _write(
     tmo = adapter.cfg.timeout
     rr = adapter.cfg.max_retries
 
-    chunk_size = _cfg_int(cfg, "ratings_chunk_size", 25)
-    delay_ms = _cfg_int(cfg, "ratings_write_delay_ms", 600)
-    max_backoff_ms = _cfg_int(cfg, "ratings_max_backoff_ms", 8000)
+    chunk_size = WRITE_BATCH
+    delay_ms = WRITE_DELAY_MS
+    max_backoff_ms = MAX_BACKOFF_MS
 
     body, accepted = _bucketize(items_list, unrate=unrate)
     if not body:

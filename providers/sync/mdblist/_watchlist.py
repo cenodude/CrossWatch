@@ -38,6 +38,8 @@ from ._common import (
 )
 
 BASE = "https://api.mdblist.com"
+PAGE_SIZE = 1000
+WRITE_BATCH = 500
 URL_LIST = f"{BASE}/watchlist/items"
 URL_MODIFY = f"{BASE}/watchlist/items/{{action}}"
 URL_LAST_ACTIVITIES = f"{BASE}/sync/last_activities"
@@ -391,34 +393,9 @@ def _parse_rows_and_total(data: Any) -> tuple[list[Mapping[str, Any]], int | Non
     return [], None
 
 
-def _peek_live(adapter: Any, apikey: str, timeout: float, retries: int) -> tuple[str | None, int | None]:
-    try:
-        r = mdblist_request(
-            adapter,
-            "GET",
-            URL_LIST,
-            params={"apikey": apikey, "limit": 1, "unified": "true"},
-            timeout=timeout,
-            max_retries=retries,
-        )
-        if r.status_code != 200:
-            _warn("http_failed", op="peek", method="GET", url=URL_LIST, status=r.status_code)
-            return None, None
-        rows, total = _parse_rows_and_total(r.json() if (r.text or "").strip() else {})
-        if rows:
-            key = _key_of(_to_minimal(rows[0]))
-            return key, total
-        return None, total
-    except Exception as e:
-        _warn("http_failed", op="peek", method="GET", url=URL_LIST, error=str(e))
-        return None, None
-
-
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     cfg = _cfg(adapter)
-    ttl_h = _cfg_int(cfg, "watchlist_shadow_ttl_hours", 24)
-    validate_shadow = _cfg_bool(cfg, "watchlist_shadow_validate", False)
-    limit = max(1, min(_cfg_int(cfg, "watchlist_page_size", 1000), 1000))
+    limit = PAGE_SIZE
 
     apikey = _as_str(cfg.get("api_key")) or ""
     shadow = _shadow_load()
@@ -459,24 +436,6 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
 
     if acts_ts:
         _dbg("index_reconcile", reason="activities_changed", strategy="full", watchlisted_at=acts_ts, watermark=wm or "-")
-    else:
-        if ttl_h > 0 and shadow.get("ts") and cached:
-            age = int(time.time()) - int(shadow.get("ts", 0))
-            if age <= ttl_h * 3600:
-                stale = False
-                if validate_shadow:
-                    k0, total_live = _peek_live(adapter, apikey, timeout, retries)
-                    cached_count = len(cached)
-                    if total_live is not None and int(total_live) != cached_count:
-                        stale = True
-                        _dbg("index_reconcile", reason="shadow_invalid_total_mismatch", strategy="full", live_total=total_live, cached=cached_count)
-                    elif k0 and (k0 not in cached):
-                        stale = True
-                        _dbg("index_reconcile", reason="shadow_invalid_first_item_missing", strategy="full")
-                if not stale:
-                    _dbg("index_cache_hit", source="shadow", reason="ttl_valid", age_s=age, count=len(cached))
-                    _info("index_done", count=len(cached), source="shadow")
-                    return cached
 
     prog_factory = getattr(adapter, "progress_factory", None)
     prog: Any = prog_factory("watchlist") if callable(prog_factory) else None
@@ -633,8 +592,7 @@ def _write(adapter: Any, action: str, items: Iterable[Mapping[str, Any]]) -> tup
         _info("write_skipped", op=action, reason="missing_auth", unresolved=len(unresolved))
         return 0, unresolved
 
-    batch = _cfg_int(cfg, "watchlist_batch_size", 100)
-    freeze_details = _cfg_bool(cfg, "watchlist_freeze_details", True)
+    batch = WRITE_BATCH
 
     sess = adapter.client.session
     accepted, unresolved = _batch_payload(items_list)
@@ -693,7 +651,7 @@ def _write(adapter: Any, action: str, items: Iterable[Mapping[str, Any]]) -> tup
                 if slice_success_count == 0 and _not_found_total(nf_any) == 0:
                     slice_success_count = len(sl)
                 ok += slice_success_count
-            _freeze_not_found(nf_any, action=action, unresolved=unresolved, add_details=freeze_details)
+            _freeze_not_found(nf_any, action=action, unresolved=unresolved, add_details=True)
 
             not_found_keys: set[str] = set()
             nf_map: Mapping[str, Any] = nf_any if isinstance(nf_any, Mapping) else {}
@@ -720,7 +678,7 @@ def _write(adapter: Any, action: str, items: Iterable[Mapping[str, Any]]) -> tup
                         minimal,
                         action=action,
                         reasons=[f"{action}:not-found"],
-                        details={"ids": x["ids"]} if freeze_details else None,
+                        details={"ids": x["ids"]},
                     )
                     not_found_keys.add(_key_of({"type": x["type"], "ids": x["ids"]}))
 
@@ -744,7 +702,7 @@ def _write(adapter: Any, action: str, items: Iterable[Mapping[str, Any]]) -> tup
             for x in sl:
                 minimal = id_minimal({"type": x["type"], "ids": x["ids"]})
                 unresolved.append({"item": minimal, "hint": f"http:{r.status_code}"})
-                details = {"status": r.status_code} if freeze_details else None
+                details = {"status": r.status_code}
                 _freeze_item(minimal, action=action, reasons=[f"http:{r.status_code}"], details=details)
 
     if ok > 0:

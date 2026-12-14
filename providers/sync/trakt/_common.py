@@ -283,6 +283,53 @@ def history_removed_at() -> float:
     return _HISTORY_REMOVED[0]
 
 
+def _page_rows(response: Any) -> list[Any] | None:
+    if getattr(response, "status_code", None) != 200:
+        return None
+    try:
+        rows = response.json()
+    except Exception:
+        return None
+    return rows if isinstance(rows, list) else None
+
+
+def _header_int(response: Any, name: str) -> int | None:
+    try:
+        return int({str(k).lower(): v for k, v in (getattr(response, "headers", None) or {}).items()}[name])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def real_total(get: Callable[[int, int], Any], limit: int = 250) -> int | None:
+    first = get(1, 1)
+    reported = _header_int(first, "x-pagination-item-count") if _page_rows(first) is not None else None
+    if reported is None:
+        return None
+    size = limit
+    page = max(1, -(-reported // size))
+    full_below: int | None = None
+    for _ in range(20):
+        response = get(page, limit)
+        rows = _page_rows(response)
+        if rows is None:
+            return None
+        applied = _header_int(response, "x-pagination-limit") or limit
+        if applied != size:
+            size, full_below = applied, None
+            guess = max(1, -(-reported // size))
+            if guess != page:
+                page = guess
+                continue
+        if len(rows) >= size:
+            full_below = page
+            page += 1
+            continue
+        if rows or page == 1 or full_below == page - 1:
+            return (page - 1) * size + len(rows)
+        page -= 1
+    return None
+
+
 def fetch_last_activities(
     session: Any,
     headers: Mapping[str, str],

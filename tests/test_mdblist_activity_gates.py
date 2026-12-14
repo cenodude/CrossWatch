@@ -45,7 +45,7 @@ def _events_remote(monkeypatch, acts):
 
     monkeypatch.setattr(history, "mdblist_request", request)
     adapter = SimpleNamespace(
-        config={"_cw_history_rewatches": True, "mdblist": {"api_key": "acct", "history_write_delay_ms": 0}},
+        config={"_cw_history_rewatches": True, "mdblist": {"api_key": "acct"}},
         instance_id="default", cfg=SimpleNamespace(timeout=1, max_retries=0),
         client=SimpleNamespace(session=object(), last_activities=lambda: dict(acts)))
     return adapter, calls

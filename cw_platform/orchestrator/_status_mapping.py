@@ -61,6 +61,18 @@ def _explanation(code, prefix):
 _NOTE_REASONS = frozenset({"status_conflict", "outside_opt_in_scope", "unsupported_status", "opt_in_disabled", "explicit_clear_not_supported"})
 
 
+def _shown_item(target, source):
+    if target.item.get("title") or not source.item.get("title"):
+        return target.item
+    return {**target.item, "title": source.item.get("title")}
+
+
+def _entry_item(entry):
+    _, _, _, a, b, decision, *_rest = entry
+    target, source = (b, a) if decision.direction == Direction.FORWARD else (a, b)
+    return _shown_item(target, source)
+
+
 def issue_signature(pair_id, reason, item=None):
     item = item or {}
     ids = sorted((str(key), str(value)) for key, value in (item.get("ids") or {}).items() if value not in (None, ""))
@@ -550,23 +562,24 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
             raise_if_cancelled()
             source, target = (a, b) if decision.direction == Direction.FORWARD else (b, a)
             source_ep, target_ep = (item.pair.a, item.pair.b) if decision.direction == Direction.FORWARD else (item.pair.b, item.pair.a)
+            shown = _shown_item(target, source)
             pending = state.get("pending") or {}
             if pending and not (
                 review is not None and pending.get("direction") == decision.direction and pending.get("desired") == decision.desired
                 and store.key(decode_item(pending.get("item") or asdict(item))) == store.key(item)
                 and pending.get("a") == encode_observation(a.observation) and pending.get("b") == encode_observation(b.observation)
             ):
-                report(pair, "A different status operation is still pending for this title. Resolve the original operation before applying this change.", item=target.item, held=True)
+                report(pair, "A different status operation is still pending for this title. Resolve the original operation before applying this change.", item=shown, held=True)
                 continue
             owners = store.pending_targets().get((target_ep, item.media, target.native_id), set())
             if owners and (not pending or review is None or owners != {store.key(item)}):
-                report(pair, "A previous status write for this destination needs review before another pair can change it.", item=target.item, held=True)
+                report(pair, "A previous status write for this destination needs review before another pair can change it.", item=shown, held=True)
                 continue
             if len(claims[target_ep, item.media, target.native_id]) > 1:
-                report(pair, "Other pairs propose a different status for this title.", item=target.item)
+                report(pair, "Other pairs propose a different status for this title.", item=shown)
                 continue
             summaries[pair.get("id")]["proposed"] += 1
-            display = {**target.item, "watch_status": decision.desired.value,
+            display = {**shown, "watch_status": decision.desired.value,
                        "_cw_status_mapping": {"from": target.observation.status, "to": decision.desired.value}}
             selected = True
             if review is not None:
@@ -578,11 +591,11 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
                 if not preview and not selected:
                     summaries[pair.get("id")]["not_selected"] += 1
                 if pending and not preview and not dry_run and not selected:
-                    report(pair, "The previous status write is still pending. Refresh Interactive sync to review its retry.", item=target.item, held=True)
+                    report(pair, "The previous status write is still pending. Refresh Interactive sync to review its retry.", item=shown, held=True)
                 continue
             records = {(item.pair.a, item.media, a.native_id), (item.pair.b, item.media, b.native_id)}
             if records & touched_records:
-                report(pair, "Another status update for this title is still being verified in this run. It will be applied on the next run.", item=target.item, held=True)
+                report(pair, "Another status update for this title is still being verified in this run. It will be applied on the next run.", item=shown, held=True)
                 continue
             try:
                 current_a = before_reads.record(item.pair.a, a)
@@ -590,13 +603,13 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
                 current_b = before_reads.record(item.pair.b, b)
                 raise_if_cancelled()
                 if current_a is None or current_b is None or (current_a.observation, current_b.observation) != (a.observation, b.observation):
-                    report(pair, "The title changed since planning. Refresh before applying its status.", item=target.item, held=True)
+                    report(pair, "The title changed since planning. Refresh before applying its status.", item=shown, held=True)
                     continue
                 operation = pending or {"operation_id": uuid4().hex, "item": asdict(item), "direction": decision.direction, "desired": decision.desired, "mapping_fingerprint": config.fingerprint,
                                         "a": encode_observation(a.observation), "b": encode_observation(b.observation)}
                 reserved_state = {**state, "pending": operation}
                 if not store.reserve(item, reserved_state, expected_pending=pending or None):
-                    report(pair, "A pending status operation now protects this title or destination. Refresh before applying its status.", item=target.item, held=True)
+                    report(pair, "A pending status operation now protects this title or destination. Refresh before applying its status.", item=shown, held=True)
                     continue
                 entry = (pair, config, item, a, b, decision, source_ep, target, target_ep, operation, reserved_state)
                 if callable(getattr(adapters[target_ep], "write_many", None)):
@@ -609,7 +622,7 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
                     adapters[target_ep].write(target, decision.desired)
                 written.append(entry)
             except Exception as exc:
-                report(pair, f"Status update could not be verified ({type(exc).__name__}). Review before retrying.", item=target.item, error=True)
+                report(pair, f"Status update could not be verified ({type(exc).__name__}). Review before retrying.", item=shown, error=True)
     except BaseException:
         for entries in queued.values():
             for entry, state in entries:
@@ -643,13 +656,15 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
                 _release(store, entry, state)
             elif isinstance(error, StatusWriteNotSent):
                 _release(store, entry, state)
-                report(entry[0], _explanation(error, "") or "Status update was not sent yet. It is tried again on the next sync.", item=entry[7].item, note=True)
+                report(entry[0], _explanation(error, "") or "Status update was not sent yet. It is tried again on the next sync.", item=_entry_item(entry), note=True)
             else:
-                report(entry[0], f"Status update could not be verified ({type(error).__name__}). Review before retrying.", item=entry[7].item, error=True)
+                report(entry[0], f"Status update could not be verified ({type(error).__name__}). Review before retrying.", item=_entry_item(entry), error=True)
     if cancelled is not None:
         raise cancelled
     after_reads = _FreshReads(adapters)
-    for pair, config, item, a, b, decision, source_ep, target, target_ep, operation, reserved_state in written:
+    for entry in written:
+        pair, config, item, a, b, decision, source_ep, target, target_ep, operation, reserved_state = entry
+        shown = _entry_item(entry)
         try:
             after_a = after_reads.record(item.pair.a, a)
             after_b = after_reads.record(item.pair.b, b)
@@ -661,21 +676,21 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
             verified = verify_status_write(write_config, item=write_item, decision=write_decision, before_a=a.observation, before_b=b.observation,
                                            after_a=after_a.observation, after_b=after_b.observation)
             if verified.baseline and not store.settle(verified.baseline, expected_state=reserved_state):
-                report(pair, "Status state changed during verification. The newer operation was preserved; refresh before continuing.", item=target.item, held=True)
+                report(pair, "Status state changed during verification. The newer operation was preserved; refresh before continuing.", item=shown, held=True)
                 continue
             if verified.outcome != "verified":
-                report(pair, verified.reason.replace("_", " "), item=target.item, held=True)
+                report(pair, verified.reason.replace("_", " "), item=shown, held=True)
             else:
                 totals["updated"] += 1
                 summaries[pair.get("id")]["updated"] += 1
                 ctx.emit("status_mapping:updated", pair_id=pair.get("id"), feature="history", provider=target_ep.provider.upper(),
-                         instance=target_ep.instance, title=target.item.get("title") or "", before=target.observation.status, after=decision.desired.value)
+                         instance=target_ep.instance, title=shown.get("title") or "", before=target.observation.status, after=decision.desired.value)
                 if review is not None and review.on_result:
                     review.on_result("history", source_ep.provider.upper(), target_ep.provider.upper(), source_ep.instance, target_ep.instance, "one-way", {"updated": 1})
                 ctx.emit("apply:done", pair_id=pair.get("id"), provider=target_ep.provider.upper(), instance=target_ep.instance,
                          feature="history", op="update", updated=1, count=1, status_mapping=True)
         except Exception as exc:
-            report(pair, f"Status update could not be verified ({type(exc).__name__}). Review before retrying.", item=target.item, error=True)
+            report(pair, f"Status update could not be verified ({type(exc).__name__}). Review before retrying.", item=shown, error=True)
     for pair in pairs:
         if pair.get("id") in summaries:
             summary = summaries[pair.get("id")]

@@ -889,7 +889,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
         _info("write_skipped", op="add", reason="empty_payload", unresolved=0)
         return 0, []
 
-    chunk_size = max(1, int(getattr(adapter.cfg, "ratings_chunk_size", 100) or 100))
+    chunk_size = 500
     ok = 0
     unresolved: list[dict[str, Any]] = []
     for part in _chunk_items(items_list, chunk_size):
@@ -1011,7 +1011,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
         _info("write_skipped", op="remove", reason="empty_payload", unresolved=0)
         return 0, []
 
-    chunk_size = max(1, int(getattr(adapter.cfg, "ratings_chunk_size", 100) or 100))
+    chunk_size = 500
     ok = 0
     unresolved: list[dict[str, Any]] = []
     for part in _chunk_items(items_list, chunk_size):

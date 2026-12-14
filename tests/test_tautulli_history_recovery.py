@@ -110,11 +110,12 @@ def test_legacy_episode_guid_is_the_show_identity_and_missing_numbers_stay_inval
     assert [r["recovery_valid"] for r in result] == [True, False]
 
 
-def test_history_filters_paging_and_user_scope_follow_the_instance_settings():
+def test_history_filters_paging_and_user_scope_follow_the_instance_settings(monkeypatch):
     rows = [movie(str(i), f"com.plexapp.agents.imdb://tt{i:07d}") for i in range(1, 6)]
     rows[1]["watched_status"] = 0
     rows[2]["media_type"] = "track"
-    source = Tautulli(rows, settings={"user_id": "7", "per_page": 2})
+    monkeypatch.setattr(recovery, "PAGE_SIZE", 2)
+    source = Tautulli(rows, settings={"user_id": "7"})
     updates = []
     result = recovery.scan(source, resolve=lambda *a: {}, progress=lambda *a: updates.append(a), check_cancel=lambda: None)
     history_calls = [params for cmd, params in source.calls if cmd == "get_history"]
@@ -141,16 +142,18 @@ def test_failed_history_read_cancel_and_row_limit_never_publish_results():
 
 
 @pytest.mark.parametrize("page", [{}, {"data": "bad"}, {"data": [None]}, {"data": [], "recordsFiltered": 3}])
-def test_incomplete_or_malformed_history_never_becomes_a_review(page):
-    source = Tautulli([], settings={"per_page": 1})
+def test_incomplete_or_malformed_history_never_becomes_a_review(page, monkeypatch):
+    monkeypatch.setattr(recovery, "PAGE_SIZE", 1)
+    source = Tautulli([])
     responses = iter([{"data": [movie("1", "tmdb://1")], "recordsFiltered": 3}, page])
     source.client.call = lambda *a, **kw: next(responses)
     with pytest.raises(RuntimeError, match="tautulli_history_(invalid_response|incomplete_read)"):
         scan(source)
 
 
-def test_repeated_history_pages_fail_even_when_the_cycle_is_not_adjacent():
-    source = Tautulli([], settings={"per_page": 1})
+def test_repeated_history_pages_fail_even_when_the_cycle_is_not_adjacent(monkeypatch):
+    monkeypatch.setattr(recovery, "PAGE_SIZE", 1)
+    source = Tautulli([])
     pages = iter([[movie("1", "tmdb://1")], [movie("2", "tmdb://2")], [movie("1", "tmdb://1")]])
     source.client.call = lambda *a, **kw: {"data": next(pages), "recordsFiltered": 4}
     with pytest.raises(RuntimeError, match="tautulli_history_repeated_page"):
@@ -158,7 +161,7 @@ def test_repeated_history_pages_fail_even_when_the_cycle_is_not_adjacent():
 
 
 def test_short_pages_continue_until_the_reported_history_is_complete():
-    source = Tautulli([], settings={"per_page": 100})
+    source = Tautulli([])
     offsets = []
     def read(*a, **kw):
         offsets.append(kw["start"])
@@ -176,7 +179,7 @@ def test_recovery_requires_a_tautulli_user_before_reading():
 
 
 def test_short_pages_without_totals_do_not_truncate_history():
-    source = Tautulli([], settings={"per_page": 100})
+    source = Tautulli([])
     pages = iter([{"data": [movie("1", "tmdb://1")]}, {"data": [movie("2", "tmdb://2")]}, {"data": []}])
     source.client.call = lambda *a, **kw: next(pages)
     assert len(scan(source)[0]) == 2
