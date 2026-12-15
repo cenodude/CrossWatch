@@ -8,6 +8,7 @@ from typing import Any, Iterable, Mapping
 from ._common import (
     cfg_section,
     file_details,
+    file_stamp,
     key_of,
     library,
     minimal_for,
@@ -39,7 +40,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
             item["collected_at"] = rec["added_at"]
         matched.append((cid, key, item))
     playable = [(cid, item) for cid, _key, item in matched if item.get("type") in ("movie", "episode")]
-    details = file_details(adapter, [(cid, item.get("collected_at")) for cid, item in playable], feature=FEATURE, strict=False) if include_media else {}
+    details = file_details(adapter, [(cid, file_stamp(lib, cid)) for cid, _item in playable], feature=FEATURE, strict=False) if include_media else {}
     out: dict[str, dict[str, Any]] = {}
     for cid, key, item in matched:
         if include_media and item.get("type") in ("movie", "episode"):

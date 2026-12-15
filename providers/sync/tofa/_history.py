@@ -17,11 +17,11 @@ from ._common import (
     default_edition_files,
     error_of,
     failed_ids_of,
+    FreshResolver,
     iso_z,
     key_of,
-    library,
+    library_for,
     minimal_for,
-    resolve_item,
     tofa_request,
     unresolved_entry,
     _dbg,
@@ -34,8 +34,8 @@ _KINDS = ("movie", "episode")
 
 
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
-    lib = library(adapter, feature=FEATURE)
     state = completed_state(adapter, feature=FEATURE)
+    lib = library_for(adapter, state, feature=FEATURE)
     targets: set[tuple[str, Any]] = set()
     unmatched = 0
     for fid in state:
@@ -115,7 +115,7 @@ def write_groups(adapter: Any, groups: dict[str, tuple[list[str], str | None]], 
 
 
 def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    lib = library(adapter, feature=FEATURE)
+    fresh = FreshResolver(adapter, feature=FEATURE)
     unresolved: list[dict[str, Any]] = []
     groups: dict[str, tuple[list[str], str | None]] = {}
     items_by_key: dict[str, Mapping[str, Any]] = {}
@@ -123,11 +123,11 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         key = key_of(item)
         if not key:
             continue
-        target, kind = resolve_item(lib, item)
+        target, kind = fresh.resolve(item)
         if kind not in _KINDS:
             unresolved.append(unresolved_entry(key, "unsupported_type", item))
             continue
-        files = default_edition_files(lib, kind, target) if target else []
+        files = default_edition_files(fresh.lib, kind, target) if target else []
         if not files:
             _dbg(FEATURE, "item_unresolved_before_write", key=key, reason="not_in_library")
             unresolved.append(unresolved_entry(key, "not_in_library", item))
@@ -157,7 +157,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
 
 
 def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    lib = library(adapter, feature=FEATURE)
+    fresh = FreshResolver(adapter, feature=FEATURE)
     unresolved: list[dict[str, Any]] = []
     groups: dict[str, tuple[list[str], str | None]] = {}
     items_by_key: dict[str, Mapping[str, Any]] = {}
@@ -165,8 +165,8 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         key = key_of(item)
         if not key:
             continue
-        target, kind = resolve_item(lib, item)
-        files = all_files(lib, kind, target) if kind in _KINDS and target else []
+        target, kind = fresh.resolve(item)
+        files = all_files(fresh.lib, kind, target) if kind in _KINDS and target else []
         if not files:
             unresolved.append(unresolved_entry(key, "unsupported_type" if kind not in _KINDS else "not_in_library", item))
             continue

@@ -55,6 +55,19 @@ class FakeServer:
             self.on("GET", f"/media/{fid}/progress", lambda kw, fid=fid: ResponseStub(200, {"media_file_id": fid, "position_ms": 0, "completed": False,
                                                                                            **self.progress.get(fid, {})}))
         self.on("GET", "/system/playback/sessions", lambda kw: ResponseStub(200, []))
+        self.revision = 1
+        self.on("GET", "/media/changes", lambda kw: ResponseStub(200, {"changes": [], "latest_revision": self.revision,
+                                                                       "requires_full_sync": int(kw["params"]["since_revision"]) <= 0}))
+        self.on("POST", "/media/batch", self._batch)
+
+    def _batch(self, kw: dict[str, Any]) -> ResponseStub:
+        out = []
+        for mid in kw["json"]["ids"]:
+            handler = self.routes.get(("GET", f"/media/{mid}"))
+            resp = handler({"params": {}}) if handler else None
+            if resp is not None and resp.status_code == 200 and isinstance(resp.payload, dict):
+                out.append({"id": mid, **resp.payload})
+        return ResponseStub(200, out)
 
     def on(self, method: str, path: str, handler: Callable[[dict[str, Any]], ResponseStub]) -> None:
         self.routes[(method, path)] = handler
@@ -151,7 +164,7 @@ def test_watcher_emits_start_pause_resume_stop_for_connected_profile_only(monkey
     assert first.duration_ms == 6_000_000 and first.position_ms == 600_000
     assert first.raw["provider"] == "tofa" and first.raw["content_id"] == "f-alpha" and first.server_uuid.startswith("tofa:")
     assert got.events[-1].progress == pytest.approx(30.0)
-    assert server.count("GET", "/media/m-alpha") == 1
+    assert server.count("POST", "/media/batch") == 1
 
 
 def test_watcher_episode_ids_and_auto_next_session_reuse(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
@@ -254,6 +267,25 @@ def test_scrobble_whitelist_skips_other_libraries(monkeypatch: pytest.MonkeyPatc
     svc.handle_message(_progress(10.0))
     svc.handle_message(_stopped())
     assert got.events == []
+
+
+def test_whitelist_rechecks_the_library_for_a_new_file(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
+    from providers.sync.tofa import _common
+
+    cfg = _cfg()
+    cfg["tofa"]["scrobble"] = {"libraries": ["lib-movies"]}
+    svc, got = _watcher(monkeypatch, cfg)
+    _common.library(svc)
+    FILES["lib-movies"].append(_movie("f-delta", "m-delta", 400, "Delta"))
+    try:
+        server.revision += 1
+        server.on("GET", "/media/m-delta", lambda kw: ResponseStub(200, {"files": [{"id": "f-delta", "duration_ms": 6_000_000}]}))
+        svc.handle_message(_started(fid="f-delta", title="Delta"))
+        svc.handle_message(_progress(10.0))
+        assert got.events and got.events[0].ids.get("tmdb") == "400"
+        assert server.count("GET", "/libraries") == 2
+    finally:
+        FILES["lib-movies"].pop()
 
 
 def test_quiet_and_vanished_sessions_are_closed(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
@@ -394,6 +426,46 @@ def test_sink_progress_never_unwatches_and_respects_minimum(server: FakeServer) 
     sink._sent.clear()
     assert sink.send(_event("pause", 50.0, "episode"), _sink_cfg())["reason"] == "destination_already_watched"
     assert len(puts) == 1
+
+
+def test_sink_pause_stays_below_the_tofa_watched_rule(server: FakeServer) -> None:
+    from providers.scrobble.tofa.sink import TofaSink
+
+    server.on("GET", "/system/info", lambda kw: ResponseStub(200, {"capabilities": [], "watched_rule": {"percent": 90, "credits": True}}))
+    server.on("GET", "/users/me", lambda kw: ResponseStub(200, {"id": USER, "preferences": {"playback": {}}}))
+    puts: list[Any] = []
+    server.on("PUT", "/media/f-alpha/progress", lambda kw: puts.append(kw["json"]) or ResponseStub(200, {"position_ms": kw["json"]["position_ms"]}))
+    sink = TofaSink(cfg_provider=_sink_cfg, instance_id="default")
+    assert sink.send(_event("pause", 92.0), _sink_cfg()) == {"ok": True}
+    assert puts == [{"position_ms": 5_340_000}]
+    sink._sent.clear()
+    assert sink.send(_event("pause", 60.0), _sink_cfg()) == {"ok": True}
+    assert puts[-1] == {"position_ms": 3_600_000} and server.count("GET", "/users/me") == 1
+
+
+def test_sink_rechecks_the_library_once_when_a_title_is_missing(server: FakeServer) -> None:
+    from providers.scrobble.tofa.sink import TofaSink
+
+    sink = TofaSink(cfg_provider=_sink_cfg, instance_id="default")
+    server.on("PUT", "/media/f-alpha/progress", lambda kw: ResponseStub(200, {"position_ms": kw["json"]["position_ms"]}))
+    assert sink.send(_event("pause", 40.0), _sink_cfg()) == {"ok": True}
+    server.calls.clear()
+    FILES["lib-movies"].append(_movie("f-delta", "m-delta", 400, "Delta"))
+    try:
+        from providers.scrobble.scrobble import ScrobbleEvent
+
+        ev = ScrobbleEvent(action="stop", media_type="movie", ids={"tmdb": "400"}, title="Delta", year=None, season=None, number=None,
+                           progress=99.0, account=None, server_uuid=None, session_key="k3", raw={})
+        res = sink.send(ev, _sink_cfg())
+        assert res["error"] == "unmatched_in_tofa" and server.count("GET", "/media/changes") == 1 and server.count("GET", "/libraries") == 0
+        server.revision += 1
+        server.calls.clear()
+        server.on("POST", "/media/watched/batch", lambda kw: server.progress.update({"f-delta": {"completed": True}}) or ResponseStub(200, {"updated": 1}))
+        server.on("GET", "/media/f-delta/progress", lambda kw: ResponseStub(200, {"media_file_id": "f-delta", **server.progress.get("f-delta", {"completed": False})}))
+        assert sink.send(ev, _sink_cfg()) == {"ok": True}
+        assert server.count("GET", "/media/changes") == 1 and server.count("GET", "/libraries") == 1
+    finally:
+        FILES["lib-movies"].pop()
 
 
 def test_sink_unmatched_is_not_retryable(server: FakeServer) -> None:
@@ -598,3 +670,15 @@ def test_manual_mark_is_retried_when_the_other_part_cannot_be_read(monkeypatch: 
         assert len(got.events) == 1
     finally:
         del FILES["lib-movies"][-2:]
+
+
+def test_new_session_rechecks_the_title_feed_once(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
+    from providers.sync.tofa import _common
+
+    svc, got = _watcher(monkeypatch)
+    _common.library(svc)
+    before = server.count("GET", "/media/changes")
+    svc.handle_message(_started())
+    svc.handle_message(_progress(10.0))
+    svc.handle_message(_progress(20.0))
+    assert got.events and server.count("GET", "/media/changes") == before + 1

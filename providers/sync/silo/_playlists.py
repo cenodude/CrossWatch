@@ -18,6 +18,7 @@ from cw_platform.playlists import (
 )
 
 from ._common import (
+    FreshResolver,
     SiloSyncError,
     cfg_section,
     has_more_pages,
@@ -224,10 +225,11 @@ def _member_ids(adapter: Any, playlist_id: Any) -> list[str]:
 
 def get_snapshot(adapter: Any, playlist_id: Any) -> PlaylistSnapshot:
     resource = _resource(adapter, playlist_id)
-    lib = library(adapter)
+    members = _member_ids(adapter, playlist_id)
+    lib = library(adapter, need=members)
     ordered = resource.extra.get("endpoint_type") == "collection"
     items: list[PlaylistItem] = []
-    for pos, cid in enumerate(_member_ids(adapter, playlist_id)):
+    for pos, cid in enumerate(members):
         media = minimal_for(lib, cid)
         if not media or media.get("type") not in MEDIA_TYPES:
             continue
@@ -348,7 +350,7 @@ def delete(adapter: Any, playlist_id: Any, *, dry_run: bool = False) -> dict[str
 
 
 def _accepted(adapter: Any, items: Sequence[Mapping[str, Any]]) -> tuple[list[tuple[str, str]], list[dict[str, Any]]]:
-    lib = library(adapter)
+    res = FreshResolver(adapter, FEATURE)
     accepted: list[tuple[str, str]] = []
     unresolved: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -363,7 +365,7 @@ def _accepted(adapter: Any, items: Sequence[Mapping[str, Any]]) -> tuple[list[tu
         if media.get("type") not in MEDIA_TYPES:
             unresolved.append({"item": media, "hint": "unsupported_type"})
             continue
-        cid, _kind = resolve_item(adapter, lib, media, feature=FEATURE)
+        cid, _kind = res.resolve(media)
         if not cid:
             unresolved.append({"item": media, "hint": "not_in_library"})
             continue
@@ -402,9 +404,10 @@ def add(adapter: Any, playlist_id: Any, items: Sequence[Mapping[str, Any]]) -> d
 def remove(adapter: Any, playlist_id: Any, items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     resource = _resource(adapter, playlist_id)
     _writable(resource)
-    lib = library(adapter)
+    members = _member_ids(adapter, playlist_id)
+    lib = library(adapter, need=members)
     by_key: dict[str, str] = {}
-    for cid in _member_ids(adapter, playlist_id):
+    for cid in members:
         media = minimal_for(lib, cid)
         if media:
             by_key[canonical_key(media)] = cid
@@ -435,8 +438,8 @@ def reorder(adapter: Any, playlist_id: Any, ordered_keys: Sequence[str]) -> dict
     resource = _resource(adapter, playlist_id)
     if resource.extra.get("endpoint_type") != "collection" or not resource.can_reorder:
         return {"ok": True, "count": 0, "reordered": 0, "unsupported": True}
-    lib = library(adapter)
     members = _member_ids(adapter, playlist_id)
+    lib = library(adapter, need=members)
     by_key = {canonical_key(m): cid for cid in members for m in [minimal_for(lib, cid)] if m}
     wanted = [by_key[k] for k in ordered_keys if k in by_key]
     rest = [cid for cid in members if cid not in set(wanted)]

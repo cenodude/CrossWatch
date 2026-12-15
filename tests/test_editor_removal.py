@@ -207,7 +207,7 @@ def test_floppy_history_removal_reuses_adapter_and_preserves_remaining_watches(s
                 raise RuntimeError("Provider unavailable")
             ops.build_index = failed_read
         return ResponseStub(204, {})
-    remaining = [] if outcome == "cleared" else [{"consumption_id": 41, "end_date": earlier["watched_at"]}]
+    remaining = [{"consumption_id": 41, "end_date": None if outcome == "cleared" else earlier["watched_at"]}]
     adapter = AdapterStub({
         ("DELETE", path): delete,
         ("GET", "media/movie/tmdb/1/history"): {"results": remaining, "count": len(remaining)},

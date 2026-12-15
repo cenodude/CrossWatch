@@ -11,7 +11,7 @@ from cw_platform.played_writes import note_write
 from providers.scrobble._media_server import DeliveryError, MediaServerSink
 from providers.scrobble.scrobble import _log
 from providers.sync._mod_SILO import SILOModule
-from providers.sync.silo._common import cfg_section, detail_duration_seconds, item_detail, library, resolve_item, safe_json, selected_libraries, session_content_id, silo_request
+from providers.sync.silo._common import FreshResolver, cfg_section, detail_duration_seconds, item_detail, safe_json, selected_libraries, session_content_id, silo_request
 
 
 class SiloSink(MediaServerSink):
@@ -31,8 +31,7 @@ class SiloSink(MediaServerSink):
 
     def _deliver(self, adapter: Any, item: dict[str, Any], complete: bool, progress: float, destination: dict[str, Any], played_at: int) -> dict[str, Any]:
         allowed = set(destination.get("libraries") or []) or selected_libraries(adapter, "history" if complete else "progress")
-        lib = library(adapter, libraries=allowed)
-        cid, kind = resolve_item(adapter, lib, item, feature="scrobble")
+        cid, kind = FreshResolver(adapter, "scrobble", libraries=allowed).resolve(item)
         if not cid or kind not in ("movie", "episode"):
             raise DeliveryError("unmatched_in_silo")
         detail = item_detail(adapter, cid, feature="scrobble")

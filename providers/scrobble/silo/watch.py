@@ -308,16 +308,16 @@ class SiloWatchService:
                 pass
         return accepted
 
-    def _outside_whitelist(self, content_id: str) -> bool:
+    def _outside_whitelist(self, content_id: str, *, recheck: bool = False) -> bool:
         allowed = selected_libraries(self, "scrobble")
         if not allowed:
             return False
-        lib = library(self, libraries=allowed)
+        lib = library(self, libraries=allowed, need=[content_id], recheck=recheck)
         return content_id not in lib.movies and content_id not in lib.episodes
 
     def _create_session(self, row: Mapping[str, Any], source_key: str) -> dict[str, Any] | None:
         cid = session_content_id(row)
-        if cid and self._outside_whitelist(cid):
+        if cid and self._outside_whitelist(cid, recheck=source_key not in self._skipped):
             if source_key not in self._skipped:
                 self._skipped.add(source_key)
                 _log(f"Silo session outside whitelisted libraries skipped content={cid}", "DEBUG")
@@ -635,7 +635,7 @@ class SiloWatchService:
 
     def _emit_manual_mark(self, pid: str, name: str, row: Mapping[str, Any]) -> bool | None:
         cid = str(row.get("media_item_id") or "").strip()
-        if not cid or self._outside_whitelist(cid):
+        if not cid or self._outside_whitelist(cid, recheck=True):
             return None
         source: dict[str, Any] = {"content_id": cid}
         series = series_id_of(cid)

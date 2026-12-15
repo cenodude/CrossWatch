@@ -7,6 +7,7 @@ from typing import Any, Iterable, Mapping
 from urllib.parse import quote
 
 from ._common import (
+    FreshResolver,
     SiloSyncError,
     as_int,
     attach_paths,
@@ -16,7 +17,6 @@ from ._common import (
     minimal_for,
     pages,
     problem_of,
-    resolve_item,
     silo_request,
     unresolved_entry,
     _dbg,
@@ -38,8 +38,8 @@ def silo_rating(rating: Any) -> int | None:
 
 
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
-    lib = library(adapter, feature=FEATURE)
     rows = pages(adapter, "/ratings", feature=FEATURE) or []
+    lib = library(adapter, feature=FEATURE, need=[str(row.get("item_id") or "") for row in rows])
     collected: dict[str, dict[str, Any]] = {}
     by_cid: list[tuple[str, dict[str, Any]]] = []
     unmatched = 0
@@ -65,7 +65,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
 
 
 def _write(adapter: Any, items: Iterable[Mapping[str, Any]], *, clear: bool) -> dict[str, Any]:
-    lib = library(adapter, feature=FEATURE)
+    res = FreshResolver(adapter, FEATURE, scope=FEATURE)
     confirmed: list[str] = []
     unresolved: list[dict[str, Any]] = []
 
@@ -73,7 +73,7 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], *, clear: bool) -> 
         key = key_of(item)
         if not key:
             continue
-        cid, kind = resolve_item(adapter, lib, item, feature=FEATURE)
+        cid, kind = res.resolve(item)
         if kind not in ("movie", "show"):
             unresolved.append(unresolved_entry(key, "unsupported_type", item))
             continue

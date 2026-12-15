@@ -13,11 +13,15 @@ from cw_platform.id_map import minimal as id_minimal
 from providers.auth._auth_FLOPPY import FloppyAuthError, FloppyRequestError
 from providers.sync._mod_common import build_op_result, unresolved_keys
 
-from ._common import ANIME_BUCKET, PLANNING, api_get, api_patch, api_post, bucket_body, bucket_params, canonical_item_key, confirmed_destination, failure_reason, floppy_type_for_item, int_or_none, item_from_row, media_parts_from_item_id, paged, rating_number, show_path, tmdb_enriched_item, track_media, tmdb_id_for_item, unresolved, write_bucket
+from ._common import ANIME_BUCKET, api_get, api_patch, bucket_body, bucket_params, canonical_item_key, confirmed_destination, failure_reason, floppy_type_for_item, int_or_none, item_from_row, media_parts_from_item_id, paged, rating_number, show_path, tmdb_enriched_item, tmdb_id_for_item, unresolved, write_bucket
 from ._history import _write_target
 
 _SHADOW_TTL = 180.0
 _WRITE_SHADOW: dict[tuple[str, str], dict[str, Any]] = {}
+
+
+class _Untracked(Exception):
+    pass
 
 
 def _scope(adapter: Any) -> str:
@@ -95,24 +99,14 @@ def _rated_item(row: Mapping[str, Any], media_type: str) -> dict[str, Any] | Non
     return item_from_row(row, force_type=media_type)
 
 
-def _write_movie_score(adapter: Any, tmdb_id: str, rating: float | None) -> None:
+def _patch_score(adapter: Any, path: str, rating: float | None, params: Mapping[str, str] | None = None) -> bool:
     try:
-        api_patch(adapter, f"media/movie/tmdb/{tmdb_id}", json={"score": rating})
+        api_patch(adapter, path, json={"score": rating}, params=params)
     except FloppyAuthError as exc:
         if getattr(exc, "status_code", None) != 404:
             raise
-        track_media(adapter, "movie", tmdb_id, payload={"status": PLANNING, "score": rating}, patch_payload={"score": rating})
-
-
-def _write_season_score(adapter: Any, tmdb_id: str, season: int, rating: float | None, bucket: str = "") -> None:
-    try:
-        api_patch(adapter, f"media/tv/tmdb/{tmdb_id}/{season}", json={"score": rating}, params=bucket_params(bucket))
-    except FloppyAuthError as exc:
-        if getattr(exc, "status_code", None) != 404:
-            raise
-        if rating is None:
-            return
-        api_post(adapter, "media/season", json={"source": "tmdb", "media_id": str(tmdb_id), "season_number": int(season), "status": PLANNING, "score": rating, **bucket_body(bucket)})
+        return False
+    return True
 
 
 def _episode_tracked(adapter: Any, tmdb_id: str, season: int, episode: int, bucket: str = "") -> bool:
@@ -212,17 +206,24 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], *, clear: bool, dry
                     continue
                 api_patch(adapter, f"media/tv/tmdb/{target_id}/{target_season}/episodes/{target_episode}/score", json={"score": rating, **bucket_body(bucket)}, params=bucket_params(bucket))
             elif typ == "season" and season is not None:
-                _write_season_score(adapter, str(tmdb_id), season, rating, write_bucket(adapter, tmdb_id, item))
+                stored = _patch_score(adapter, f"media/tv/tmdb/{tmdb_id}/{season}", rating, bucket_params(write_bucket(adapter, tmdb_id, item)))
+                if not stored and not clear:
+                    raise _Untracked()
             elif typ == "tv":
                 bucket = write_bucket(adapter, tmdb_id, item)
                 if clear:
                     api_patch(adapter, show_path(tmdb_id, bucket), json={"score": None})
-                else:
-                    track_media(adapter, typ, tmdb_id, payload={"status": PLANNING, "score": rating}, patch_payload={"score": rating}, bucket=bucket)
+                elif not _patch_score(adapter, show_path(tmdb_id, bucket), rating):
+                    raise _Untracked()
             elif clear:
                 api_patch(adapter, f"media/{typ}/tmdb/{tmdb_id}", json={"score": None})
-            else:
-                _write_movie_score(adapter, str(tmdb_id), rating)
+            elif not _patch_score(adapter, f"media/{typ}/tmdb/{tmdb_id}", rating):
+                raise _Untracked()
+        except _Untracked:
+            entry = unresolved(item, "floppy_rating_unwatched")
+            unresolved_rows.append(entry)
+            results.append(entry)
+            continue
         except Exception as exc:
             entry = unresolved(item, failure_reason(exc))
             unresolved_rows.append(entry)

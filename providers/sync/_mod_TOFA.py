@@ -20,7 +20,7 @@ from providers.sync.tofa import _progress as feat_progress
 from providers.sync.tofa import _watchlist as feat_watchlist
 from providers.sync.tofa._common import REQUIRED_CAPABILITIES, TofaSyncError, capabilities, incremental_reads, label_tofa, shared_limiter, tofa_request
 
-__VERSION__ = "0.4"
+__VERSION__ = "0.5"
 __all__ = ["get_manifest", "TOFAModule", "OPS", "feat_collection", "feat_history", "feat_playlists", "feat_progress", "feat_watchlist"]
 
 if "ctx" not in globals():
@@ -124,6 +124,13 @@ def get_manifest() -> Mapping[str, Any]:
                 "provides_ids": list(_ACCEPTED_IDS),
                 "requires_duration": False,
                 "verify_after_write": True,
+                "completion_policy": {
+                    "progress_write": {
+                        "mode": "server_configurable",
+                        "default_percent": 90,
+                        "setting": "Mark as watched at",
+                    },
+                },
             },
             "collection": {
                 "read": True,

@@ -14,7 +14,7 @@ const _cwV = (() => {
 const _cwVer = (u) => u + (u.includes("?") ? "&" : "?") + "v=" + encodeURIComponent(String(_cwV));
 
 const { getJson, postJson } = await import(_cwVer("../core/net.js"));
-const { parseReleaseNotes, renderInlineMarkup, releaseNotesUrl } = await import(_cwVer("./notes.js"));
+const { parseReleaseNotes, renderInlineMarkup, releaseNotesUrl, upgradeNoteBlocks } = await import(_cwVer("./notes.js"));
 const {
   escapeHtml,
   fetchAppAuthStatus,
@@ -271,7 +271,7 @@ export default {
             <li><span class="material-symbols-rounded" aria-hidden="true">${state.upgradeNote ? "info" : "check_circle"}</span>${state.upgradeNote ? T("modals.upgrade.reviewNote") : T("modals.upgrade.migrationComplete")}</li>
           </ul>` : `<p>${escapeHtml(state.autoSaveMessage || T("modals.upgrade.preparing"))}</p>`}</div>
         </section>
-        ${state.upgradeNote ? `<section class="upg-upgrade-note" aria-label="${TH("modals.upgrade.upgradeNote")}"><h2><span class="material-symbols-rounded" aria-hidden="true">info</span>${TH("modals.upgrade.upgradeNote")}</h2><div>${state.upgradeNote.split(/\n\s*\n/).map(text => `<p>${renderInlineMarkup(text.replace(/\n/g, " "))}</p>`).join("")}</div></section>` : ""}
+        ${state.upgradeNote ? `<section class="upg-upgrade-note" aria-label="${TH("modals.upgrade.upgradeNote")}"><h2><span class="material-symbols-rounded" aria-hidden="true">info</span>${TH("modals.upgrade.upgradeNote")}</h2><div>${upgradeNoteBlocks(state.upgradeNote).map(block => block.type === "list" ? `<ul class="upg-note-list">${block.items.map(item => `<li>${renderInlineMarkup(item.text)}${item.children.length ? `<ul>${item.children.map(text => `<li>${renderInlineMarkup(text)}</li>`).join("")}</ul>` : ""}</li>`).join("")}</ul>` : `<p>${renderInlineMarkup(block.text)}</p>`).join("")}</div></section>` : ""}
         <section class="upg-changes" aria-label="${TH("modals.upgrade.whatChanged")}"><h2>${TH("modals.upgrade.whatChanged")}</h2>
           ${state.summary ? `<div class="upg-summary">${state.summary.split(/\n\s*\n/).map(text => `<p>${renderInlineMarkup(text.replace(/\n/g, " "))}</p>`).join("")}</div>` : ""}
           ${highlights.length ? `<ul class="upg-highlights">${highlights.map((item, index) => `<li><span class="material-symbols-rounded" aria-hidden="true">${["auto_awesome", "tune", "sync_alt", "dashboard", "insights"][index % 5]}</span><div>${item.children.length ? `<details><summary>${renderInlineMarkup(item.text)}</summary><ul>${item.children.map(text => `<li>${renderInlineMarkup(text)}</li>`).join("")}</ul></details>` : renderInlineMarkup(item.text)}</div></li>`).join("")}</ul>` : `<p class="upg-muted">${state.notesLoading ? "Loading release highlights..." : "Highlights are unavailable for this build. You can check the full release notes below."}</p>`}

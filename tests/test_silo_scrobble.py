@@ -277,13 +277,20 @@ def _sink_cfg() -> dict[str, Any]:
     return cfg
 
 
+def _catalog_reply(rows: list[dict[str, Any]], params: dict[str, Any]) -> ResponseStub:
+    if params.get("sort") == "-added_at":
+        top = sorted(rows, key=lambda r: str(r.get("added_at") or ""), reverse=True)[:1]
+        return ResponseStub(200, {"items": top, "total": len(rows), "page": {"has_more": False}})
+    return ResponseStub(200, {"items": rows, "page": {"has_more": False}})
+
+
 def _catalog(server: FakeServer) -> None:
     pages = {
         "movie": [{"content_id": "movie-tmdb-100", "title": "Alpha", "year": 2024, "runtime": 100}],
         "series": [{"content_id": "series-tvdb-300", "title": "Gamma"}],
         "episode": [{"content_id": "episode-tvdb-300-1-1", "series_id": "series-tvdb-300", "season_number": 1, "episode_number": 1, "runtime": 45}],
     }
-    server.on("GET", "/catalog", lambda kw: ResponseStub(200, {"items": pages[kw["params"]["type"]], "page": {"has_more": False}}))
+    server.on("GET", "/catalog", lambda kw: _catalog_reply(pages[kw["params"]["type"]], kw["params"]))
     server.on("GET", "/profiles/household/sessions", lambda kw: ResponseStub(200, {"items": []}))
 
 
@@ -374,9 +381,39 @@ def test_sink_unmatched_is_not_retryable(server: FakeServer) -> None:
     ev = ScrobbleEvent(action="stop", media_type="movie", ids={"tmdb": "999"}, title="Nope", year=None, season=None, number=None,
                        progress=99.0, account=None, server_uuid=None, session_key="k2", raw={})
 
-    res = SiloSink(cfg_provider=_sink_cfg, instance_id="default").send(ev, _sink_cfg())
+    sink = SiloSink(cfg_provider=_sink_cfg, instance_id="default")
+    res = sink.send(ev, _sink_cfg())
+    sink.send(ScrobbleEvent(**{**ev.__dict__, "action": "pause", "progress": 50.0}), _sink_cfg())
 
     assert res["ok"] is False and res["error"] == "unmatched_in_silo" and res["retryable"] is False
+    assert sum(1 for c in server.calls if c["path"] == "/catalog" and "sort" not in (c.get("params") or {})) == 3
+    assert sum(1 for c in server.calls if c["path"] == "/catalog" and "sort" in (c.get("params") or {})) == 3
+
+
+def test_sink_rereads_catalog_once_for_a_title_added_after_the_last_read(server: FakeServer) -> None:
+    from providers.scrobble.scrobble import ScrobbleEvent
+    from providers.scrobble.silo.sink import SiloSink
+
+    _catalog(server)
+    from providers.sync.silo import _common
+    from providers.sync._mod_SILO import SILOModule
+
+    sink = SiloSink(cfg_provider=_sink_cfg, instance_id="default")
+    _common.library(SILOModule(_sink_cfg()))
+    movies = [{"content_id": "movie-tmdb-100", "title": "Alpha", "year": 2024, "runtime": 100},
+              {"content_id": "movie-tmdb-555", "title": "Fresh", "year": 2026, "runtime": 90}]
+    pages = {"movie": movies, "series": [], "episode": []}
+    server.on("GET", "/catalog", lambda kw: _catalog_reply(pages[kw["params"]["type"]], kw["params"]))
+    server.on("GET", "/catalog/items/movie-tmdb-555", lambda kw: ResponseStub(200, {"content_id": "movie-tmdb-555", "runtime": 90, "user_data": {}, "user_state": {"played": False}}))
+    server.on("POST", "/sync/progress", lambda kw: ResponseStub(200, {"items": [{"index": 0, "media_item_id": "movie-tmdb-555", "status": "success"}], "summary": {}}))
+    ev = ScrobbleEvent(action="pause", media_type="movie", ids={"tmdb": "555"}, title="Fresh", year=2026, season=None, number=None,
+                       progress=30.0, account=None, server_uuid=None, session_key="k3", raw={})
+    before = sum(1 for c in server.calls if c["path"] == "/catalog" and "sort" not in (c.get("params") or {}))
+
+    res = sink.send(ev, _sink_cfg())
+
+    assert res == {"ok": True}
+    assert sum(1 for c in server.calls if c["path"] == "/catalog" and "sort" not in (c.get("params") or {})) - before == 3
 
 
 def test_factories_routes_and_sink_configuration() -> None:

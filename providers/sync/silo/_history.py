@@ -10,6 +10,7 @@ from cw_platform.history_dates import unknown_watch
 from cw_platform.played_writes import note_write
 
 from ._common import (
+    FreshResolver,
     SiloSyncError,
     as_int,
     attach_paths,
@@ -22,7 +23,6 @@ from ._common import (
     minimal_for,
     pages,
     problem_of,
-    resolve_item,
     safe_json,
     silo_request,
     unresolved_entry,
@@ -40,8 +40,8 @@ def completed_rows(adapter: Any) -> dict[str, dict[str, Any]]:
 
 
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
-    lib = library(adapter, feature=FEATURE)
     rows = completed_rows(adapter)
+    lib = library(adapter, feature=FEATURE, need=rows)
     collected: dict[str, dict[str, Any]] = {}
     by_cid: list[tuple[str, dict[str, Any]]] = []
     unmatched = 0
@@ -64,10 +64,10 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
 
 
 def read_titles(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]] | None:
-    lib = library(adapter, feature=FEATURE)
+    res = FreshResolver(adapter, FEATURE, scope=FEATURE)
     collected: dict[str, dict[str, Any]] = {}
     for wanted in items:
-        cid, kind = resolve_item(adapter, lib, wanted, feature=FEATURE)
+        cid, kind = res.resolve(wanted)
         if kind not in ("movie", "episode"):
             return None
         if not cid:
@@ -81,7 +81,7 @@ def read_titles(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, d
         user_data = data.get("user_data")
         if not isinstance(user_data, Mapping) or user_data.get("played") is not True:
             continue
-        item = minimal_for(lib, cid)
+        item = minimal_for(res.lib, cid)
         if not item or item.get("type") not in ("movie", "episode"):
             return None
         key = key_of(item)
@@ -98,7 +98,7 @@ def _duration_seconds(adapter: Any, lib: Any, cid: str, item: Mapping[str, Any])
 
 
 def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    lib = library(adapter, feature=FEATURE)
+    res = FreshResolver(adapter, FEATURE, scope=FEATURE)
     unresolved: list[dict[str, Any]] = []
     dated: list[dict[str, Any]] = []
     undated: list[tuple[str, str]] = []
@@ -109,7 +109,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         key = key_of(item)
         if not key:
             continue
-        cid, kind = resolve_item(adapter, lib, item, feature=FEATURE)
+        cid, kind = res.resolve(item)
         if kind not in ("movie", "episode"):
             unresolved.append(unresolved_entry(key, "unsupported_type", item))
             continue
@@ -126,7 +126,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
             else:
                 unresolved.append(unresolved_entry(key, "missing_watched_at", item))
             continue
-        duration = _duration_seconds(adapter, lib, cid, item)
+        duration = _duration_seconds(adapter, res.lib, cid, item)
         if duration <= 0:
             _dbg(FEATURE, "item_unresolved_before_write", key=key, reason="missing_duration")
             unresolved.append(unresolved_entry(key, "missing_duration", item))
@@ -177,7 +177,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
 
 
 def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    lib = library(adapter, feature=FEATURE)
+    res = FreshResolver(adapter, FEATURE, scope=FEATURE)
     confirmed: list[str] = []
     unresolved: list[dict[str, Any]] = []
     hidden: list[dict[str, str]] = []
@@ -185,7 +185,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         key = key_of(item)
         if not key:
             continue
-        cid, kind = resolve_item(adapter, lib, item, feature=FEATURE)
+        cid, kind = res.resolve(item)
         if kind not in ("movie", "episode") or not cid:
             unresolved.append(unresolved_entry(key, "unsupported_type" if kind not in ("movie", "episode") else "not_in_library", item))
             continue

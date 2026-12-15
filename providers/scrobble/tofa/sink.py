@@ -14,12 +14,12 @@ from providers.scrobble.scrobble import _log
 from providers.sync._mod_TOFA import TOFAModule
 from providers.sync.tofa._common import (
     MIN_POSITION_MS,
+    FreshResolver,
     as_int,
+    below_watched_rule,
     cfg_section,
     default_edition_files,
     durations,
-    library,
-    resolve_item,
     safe_json,
     selected_libraries,
     tofa_request,
@@ -55,8 +55,9 @@ class TofaSink(MediaServerSink):
 
     def _deliver(self, adapter: Any, item: dict[str, Any], complete: bool, progress: float, destination: dict[str, Any], played_at: int) -> dict[str, Any]:
         allowed = set(destination.get("libraries") or []) or selected_libraries(adapter, "history" if complete else "progress")
-        lib = library(adapter, libraries=allowed)
-        target, kind = resolve_item(lib, item)
+        fresh = FreshResolver(adapter, libraries=allowed)
+        target, kind = fresh.resolve(item)
+        lib = fresh.lib
         files = default_edition_files(lib, kind, target) if target and kind in ("movie", "episode") else []
         if not files:
             raise DeliveryError("unmatched_in_tofa")
@@ -89,6 +90,7 @@ class TofaSink(MediaServerSink):
         position_ms = int(round(duration_ms * progress / 100.0))
         if position_ms < MIN_POSITION_MS:
             return {"ok": True, "skipped": True, "reason": "below_server_minimum"}
+        position_ms = below_watched_rule(adapter, position_ms, duration_ms)
         note_write("tofa", profile, files[0])
         resp = tofa_request(adapter, "PUT", f"/media/{quote(files[0], safe='')}/progress", json_body={"position_ms": position_ms})
         if resp.status_code != 200:

@@ -15,7 +15,7 @@ from ._common import (
     error_of,
     iso_z,
     key_of,
-    library,
+    library_for,
     minimal_for,
     safe_json,
     tofa_request,
@@ -39,8 +39,8 @@ def _row(adapter: Any) -> set[str]:
 
 
 def view(adapter: Any) -> dict[str, dict[str, Any]]:
-    lib = library(adapter, feature=FEATURE)
     state = watch_state(adapter, completed_only=False, feature=FEATURE)
+    lib = library_for(adapter, state, feature=FEATURE)
     best: dict[tuple[str, Any], tuple[int, str | None]] = {}
     for fid, row in state.items():
         pos = as_int(row.get("position_ms")) or 0
