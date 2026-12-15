@@ -68,7 +68,6 @@ def api_playback_progress_items(
     display_tz: str = Query("UTC", max_length=128),
     tmdb: str = Query("", max_length=20),
     show_tmdb: str = Query("", max_length=20),
-    progressive: bool = Query(False),
     tracker_status: str = Query("", max_length=20),
     tracker_tag: str = Query("", max_length=40),
     tracker_instance: str = Query("", max_length=64),
@@ -77,7 +76,6 @@ def api_playback_progress_items(
 
     service = get_service()
     result = service.items(
-        progressive=progressive,
         month=month,
         display_tz=display_tz,
         tmdb=tmdb,

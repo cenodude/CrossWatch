@@ -613,7 +613,7 @@ def test_trakt_image_urls_are_absolute():
     assert _trakt_image_url(f"https://{path}") == f"https://{path}"
 
 
-def test_playback_progress_save_settings_stores_selection_timeout_and_ignores_unknown(monkeypatch):
+def test_playback_progress_save_settings_stores_selection_and_ignores_unknown(monkeypatch):
     cfg = {
         "trakt": {
             "access_token": "default-token",
@@ -628,7 +628,6 @@ def test_playback_progress_save_settings_stores_selection_timeout_and_ignores_un
 
     result = PlaybackProgressService().save_settings(
         {
-            "provider_timeout_seconds": 19,
             "profiles": [
                 {"provider": "trakt", "instance_id": "default", "included": True},
                 {"provider": "trakt", "instance_id": "TRAKT-P01", "included": False},
@@ -640,10 +639,10 @@ def test_playback_progress_save_settings_stores_selection_timeout_and_ignores_un
     block = saved["cfg"]["playback_progress"]
     assert result["ok"] is True
     assert block["disabled_profiles"] == ["trakt:TRAKT-P01"]
-    assert block["provider_timeout_seconds"] == 19.0
+    assert "provider_timeout_seconds" not in block
 
 
-def test_playback_progress_settings_reports_disabled_profiles_and_clamped_timeout(monkeypatch):
+def test_playback_progress_settings_reports_disabled_profiles(monkeypatch):
     cfg = {
         "trakt": {
             "access_token": "default-token",
@@ -652,7 +651,6 @@ def test_playback_progress_settings_reports_disabled_profiles_and_clamped_timeou
         },
         "playback_progress": {
             "disabled_profiles": ["trakt:TRAKT-P01"],
-            "provider_timeout_seconds": 999,
         },
     }
 
@@ -661,7 +659,7 @@ def test_playback_progress_settings_reports_disabled_profiles_and_clamped_timeou
     data = PlaybackProgressService().settings()
     by_key = {row["key"]: row for row in data["profiles"]}
 
-    assert data["provider_timeout_seconds"] == 60.0
+    assert "provider_timeout_seconds" not in data
     assert by_key["trakt:default"]["included"] is True
     assert by_key["trakt:TRAKT-P01"]["included"] is False
 

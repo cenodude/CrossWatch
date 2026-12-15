@@ -650,10 +650,7 @@
         "groupHelp": "Passende Medien im selben Profil mit ähnlichem Fortschritt.",
         "automatic": "Automatisch",
         "separate": "Instanzen getrennt halten",
-        "included": "Eingeschlossene Instanzen",
-        "timeout": "Zeitlimit für Anbieter",
-        "timeoutHelp": "Anbieter überspringen, die länger zum Antworten brauchen.",
-        "timeoutSeconds": "Zeitlimit in Sekunden"
+        "included": "Eingeschlossene Instanzen"
       },
       "pausedAgo": "Pausiert {{time}}",
       "returned": "Zurückgegeben {{code}}",
@@ -669,7 +666,6 @@
       "buffering": "Puffert",
       "watchProgress": "Wiedergabe-Fortschritt",
       "requestFailed": "Anfrage fehlgeschlagen",
-      "timedOut": "Zeitüberschreitung",
       "notice": "Hinweis",
       "emptyConnect": "Verbinde einen kompatiblen Anbieter, um den Wiedergabe-Fortschritt zu sehen.",
       "emptyEnable": "Aktiviere unter «Anbieter» mindestens ein Anbieterprofil.",
@@ -692,7 +688,6 @@
       "noProviders": "Keine verbundenen Wiedergabe-Anbieter gefunden.",
       "loadingProfiles": "Lade Anbieterprofile...",
       "settingsLoadFailed": "Wiedergabe-Einstellungen konnten nicht geladen werden.",
-      "timeoutRange": "Nutze ein Zeitlimit zwischen 3 und 60 Sekunden.",
       "settingsSaveFailed": "Die Einstellungen konnten nicht gespeichert werden.",
       "settingsSaved": "Wiedergabe-Einstellungen gespeichert",
       "shelfView": "Regalansicht",

@@ -546,8 +546,13 @@
     }
   }
 
+  let progressPoll = 0;
+  let progressRequest = 0;
+
   async function loadProgress(item, seq) {
+    const request = ++progressRequest;
     let rows = [];
+    let loading = false;
     if (document.documentElement?.dataset?.cwPermPlayback !== "off") {
       try {
         const tmdb = tmdbOf(item);
@@ -555,6 +560,7 @@
         let query = movie ? `tmdb=${encodeURIComponent(tmdb)}&page=1&page_size=50` : `show_tmdb=${encodeURIComponent(tmdb)}&page=1&page_size=250`;
         const res = await fetch((window.CW?.ProfileViewAs?.scope || String)(`/api/playback_progress/items?${query}`), { credentials: "same-origin", cache: "no-store" });
         const data = await res.json().catch(() => null);
+        loading = !!data?.loading?.length;
         const items = Array.isArray(data?.items) ? data.items : [];
         const matches = movie
           ? items.filter((entry) => {
@@ -583,9 +589,18 @@
         rows = [];
       }
     }
-    if (seq !== state.seq) return;
+    if (seq !== state.seq || request !== progressRequest) return;
     state.progress = rows;
     if (state.tab === "overview") await scheduleRender(true);
+    if (progressPoll) clearTimeout(progressPoll);
+    progressPoll = 0;
+    if (!loading) return;
+    const poll = () => {
+      if (seq !== state.seq || root.hidden) return;
+      if (document.hidden) progressPoll = setTimeout(poll, 1500);
+      else void loadProgress(item, seq);
+    };
+    progressPoll = setTimeout(poll, 1500);
   }
 
   let compactMediaCard = document.documentElement.dataset.cwMediaCard === "compact";

@@ -146,7 +146,8 @@ def _playlists() -> dict[str, Any]:
     overview = playlists.overview(cfg)
     mappings = []
     for row in playlists.list_mappings(cfg)[:25]:
-        result = row.get("last_result") if isinstance(row.get("last_result"), dict) else {}
+        result = row.get("last_result")
+        result = result if isinstance(result, dict) else {}
         mappings.append({
             **_fields(row, ("id", "enabled", "assigned_pair", "source_endpoint")),
             "target_endpoints": [str(x) for x in row.get("target_endpoints") or []][:MAX_ROWS],
@@ -184,14 +185,13 @@ def _progress(request: Request, args: dict[str, Any]) -> dict[str, Any]:
         search=str(args.get("search") or "")[:200] or None,
         page_size=limit,
         user_filter=user_filter,
-        progressive=True,
     )
     fields = ("provider", "instance_id", "instance_label", "media_type", "title", "series_title", "episode_title", "season", "episode", "year",
               "progress_percent", "remaining_seconds", "duration_seconds", "progress_at", "updated_at", "source_app", "source_device",
               "can_remove_progress", "can_mark_watched", "can_update_progress")
     return {
         "settings": {
-            **_fields(settings, ("grouping", "provider_timeout_seconds")),
+            **_fields(settings, ("grouping",)),
             "profiles": [_fields(row, ("provider", "provider_label", "instance_id", "instance_label", "configured", "read", "included", "reason")) for row in settings.get("profiles") or []][:25],
         },
         "summary": _scalars(data.get("summary")),
@@ -211,7 +211,8 @@ def _maintenance() -> dict[str, Any]:
 
     _, config_dir, *_ = _cw()
     job = status(Path(config_dir))
-    result = job.get("result") if isinstance(job.get("result"), dict) else {}
+    result = job.get("result")
+    result = result if isinstance(result, dict) else {}
     details = {key: _scalars(value) for key, value in result.items() if isinstance(value, dict)}
     return {**_scalars(job), "result": {**_scalars(result), **details}}
 

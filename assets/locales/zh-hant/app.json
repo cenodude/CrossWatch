@@ -650,10 +650,7 @@
         "groupHelp": "同一個個人檔案中進度相近的相同媒體。",
         "automatic": "自動",
         "separate": "分開顯示執行個體",
-        "included": "包含的執行個體",
-        "timeout": "服務逾時",
-        "timeoutHelp": "略過回應時間較長的服務。",
-        "timeoutSeconds": "逾時秒數"
+        "included": "包含的執行個體"
       },
       "pausedAgo": "{{time}}暫停",
       "returned": "回傳 {{code}}",
@@ -669,7 +666,6 @@
       "buffering": "緩衝中",
       "watchProgress": "觀看進度",
       "requestFailed": "請求失敗",
-      "timedOut": "逾時",
       "notice": "注意",
       "emptyConnect": "連線相容的服務以查看播放進度。",
       "emptyEnable": "請在「服務」下至少啟用一個服務個人檔案。",
@@ -692,7 +688,6 @@
       "noProviders": "找不到已連線的播放服務。",
       "loadingProfiles": "正在載入服務個人檔案...",
       "settingsLoadFailed": "無法載入播放設定。",
-      "timeoutRange": "請使用 3 到 60 秒之間的逾時時間。",
       "settingsSaveFailed": "無法儲存設定。",
       "settingsSaved": "播放設定已儲存",
       "shelfView": "書架檢視",

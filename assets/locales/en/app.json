@@ -650,10 +650,7 @@
         "groupHelp": "Matching media in the same profile, with similar progress.",
         "automatic": "Automatic",
         "separate": "Separate instances",
-        "included": "Included instances",
-        "timeout": "Provider timeout",
-        "timeoutHelp": "Skip providers that take longer to respond.",
-        "timeoutSeconds": "Timeout in seconds"
+        "included": "Included instances"
       },
       "pausedAgo": "Paused {{time}}",
       "returned": "Returned {{code}}",
@@ -669,7 +666,6 @@
       "buffering": "Buffering",
       "watchProgress": "Watch progress",
       "requestFailed": "Request failed",
-      "timedOut": "Timed out",
       "notice": "Notice",
       "emptyConnect": "Connect a compatible provider to see playback progress.",
       "emptyEnable": "Enable at least one provider profile under Providers.",
@@ -692,7 +688,6 @@
       "noProviders": "No connected playback providers were found.",
       "loadingProfiles": "Loading provider profiles...",
       "settingsLoadFailed": "Playback settings could not be loaded.",
-      "timeoutRange": "Use a timeout between 3 and 60 seconds.",
       "settingsSaveFailed": "Settings could not be saved.",
       "settingsSaved": "Playback settings saved",
       "shelfView": "Shelf view",

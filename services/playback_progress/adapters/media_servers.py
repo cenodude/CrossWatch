@@ -253,12 +253,13 @@ class _MediaServerPlaybackAdapter(PlaybackProgressAdapter):
                     details_value = health.get("details")
                     details = details_value if isinstance(details_value, Mapping) else {}
                     reason = str(details.get("reason") or status or "server_unavailable").strip()
+                    code, message = self._health_failure(status, reason)
                     return PlaybackListResult(
                         ok=False,
                         provider=self.provider,
                         instance_id=instance_id,
-                        error_code="auth_failed" if status == "auth_failed" else "provider_unavailable",
-                        message=f"{self.provider_label} server is not reachable." if status == "down" else f"{self.provider_label} playback refresh failed: {reason}.",
+                        error_code=code,
+                        message=message,
                         remote_status=_health_remote_status(health),
                         retryable=status != "auth_failed",
                     )
@@ -271,8 +272,17 @@ class _MediaServerPlaybackAdapter(PlaybackProgressAdapter):
             )
             items = [record for record in records if record is not None]
             return PlaybackListResult(ok=True, provider=self.provider, instance_id=instance_id, items=items, refreshed_at=utc_now_iso())
-        except Exception:
-            return PlaybackListResult(ok=False, provider=self.provider, instance_id=instance_id, error_code="provider_error", message=f"{self.provider_label} playback request failed.", retryable=True)
+        except Exception as exc:
+            code, message = self._list_failure(exc)
+            return PlaybackListResult(ok=False, provider=self.provider, instance_id=instance_id, error_code=code, message=message, retryable=True)
+
+    def _list_failure(self, exc: Exception) -> tuple[str, str]:
+        return "provider_error", f"{self.provider_label} playback request failed."
+
+    def _health_failure(self, status: str, reason: str) -> tuple[str, str]:
+        code = "auth_failed" if status == "auth_failed" else "provider_unavailable"
+        message = f"{self.provider_label} server is not reachable." if status == "down" else f"{self.provider_label} playback refresh failed: {reason}."
+        return code, message
 
     def _normalize(
         self,
@@ -487,7 +497,57 @@ class JellyfinPlaybackAdapter(_MediaServerPlaybackAdapter):
     ops = JELLYFIN_OPS
 
 
+_KODI_ADDON_FAILURES = {
+    "addon_sync_waiting": "Kodi add-on has not finished its first library upload yet.",
+    "addon_sync_state_unreadable": "Kodi add-on library state could not be read.",
+}
+
+
 class KodiPlaybackAdapter(_MediaServerPlaybackAdapter):
     provider = "kodi"
     provider_label = "Kodi"
     ops = KODI_OPS
+
+    @staticmethod
+    def _scoped(config_view: Mapping[str, Any], instance_id: str) -> dict[str, Any]:
+        return {**config_view, "_cw_provider_instance": instance_id}
+
+    def capabilities(self, config_view: Mapping[str, Any], *, instance_id: str, instance_label: str) -> PlaybackCapabilities:
+        return super().capabilities(self._scoped(config_view, instance_id), instance_id=instance_id, instance_label=instance_label)
+
+    def list_progress(self, config_view: Mapping[str, Any], *, instance_id: str, instance_label: str, force_refresh: bool = False) -> PlaybackListResult:
+        view = self._scoped(config_view, instance_id)
+        try:
+            from providers.sync.kodi._addon_sync import viewer_only_parent
+
+            if viewer_only_parent(view, instance_id):
+                return PlaybackListResult(ok=True, provider=self.provider, instance_id=instance_id, items=[], refreshed_at=utc_now_iso())
+        except Exception:
+            pass
+        result = super().list_progress(view, instance_id=instance_id, instance_label=instance_label, force_refresh=force_refresh)
+        if result.error_code == "addon_sync_waiting":
+            result.retryable = False
+        return result
+
+    def remove_progress(self, config_view: Mapping[str, Any], record: Mapping[str, Any], *, instance_id: str, instance_label: str) -> PlaybackActionResult:
+        return super().remove_progress(self._scoped(config_view, instance_id), record, instance_id=instance_id, instance_label=instance_label)
+
+    def mark_watched(self, config_view: Mapping[str, Any], record: Mapping[str, Any], *, instance_id: str, instance_label: str,
+                     watched_at: str | None = None) -> PlaybackActionResult:
+        return super().mark_watched(self._scoped(config_view, instance_id), record, instance_id=instance_id, instance_label=instance_label, watched_at=watched_at)
+
+    def update_progress(self, config_view: Mapping[str, Any], record: Mapping[str, Any], progress_percent: float, *, instance_id: str,
+                        instance_label: str) -> PlaybackActionResult:
+        return super().update_progress(self._scoped(config_view, instance_id), record, progress_percent, instance_id=instance_id, instance_label=instance_label)
+
+    def _list_failure(self, exc: Exception) -> tuple[str, str]:
+        reason = str(getattr(exc, "reason", "") or "")
+        if reason in _KODI_ADDON_FAILURES:
+            return reason, _KODI_ADDON_FAILURES[reason]
+        return super()._list_failure(exc)
+
+    def _health_failure(self, status: str, reason: str) -> tuple[str, str]:
+        for code in (reason, status):
+            if code in _KODI_ADDON_FAILURES:
+                return code, _KODI_ADDON_FAILURES[code]
+        return super()._health_failure(status, reason)

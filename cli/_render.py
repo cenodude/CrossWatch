@@ -76,6 +76,11 @@ class Output:
             return
         self.console.print(f"[cw.muted]{message}[/]")
 
+    def status(self, message: str) -> None:
+        if self.quiet:
+            return
+        self.err_console.print(f"[cw.muted]{message}[/]")
+
     def warn(self, message: str) -> None:
         if self.json_mode:
             return

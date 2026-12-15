@@ -50,21 +50,30 @@ def _service(monkeypatch):
     return service, adapter
 
 
+def _settle(service, **kwargs):
+    deadline = time.monotonic() + 5
+    result = service.items(**kwargs)
+    while result["loading"] and time.monotonic() < deadline:
+        time.sleep(0.01)
+        result = service.items(**{k: v for k, v in kwargs.items() if k != "force_refresh"})
+    return result
+
+
 def test_progressive_list_reports_slow_provider_as_loading(monkeypatch):
     service, adapter = _service(monkeypatch)
     try:
-        first = service.items(provider="jellyfin", force_refresh=True, progressive=True)
+        first = service.items(provider="jellyfin", force_refresh=True)
         assert first["errors"] == []
         assert [row["provider"] for row in first["loading"]] == ["jellyfin"]
 
-        again = service.items(provider="jellyfin", progressive=True)
+        again = service.items(provider="jellyfin")
         assert [row["provider"] for row in again["loading"]] == ["jellyfin"]
         assert adapter.calls == 1
 
         adapter.release.set()
-        done = service.items(provider="jellyfin", progressive=True)
+        done = service.items(provider="jellyfin")
         while done["loading"]:
-            done = service.items(provider="jellyfin", progressive=True)
+            done = service.items(provider="jellyfin")
         assert done["loading"] == []
         assert [row["error_code"] for row in done["errors"]] == ["provider_unavailable"]
         assert adapter.calls == 1
@@ -72,12 +81,20 @@ def test_progressive_list_reports_slow_provider_as_loading(monkeypatch):
         adapter.release.set()
 
 
-def test_non_progressive_list_waits_for_provider(monkeypatch):
+def test_raising_read_reports_an_error_instead_of_loading_forever(monkeypatch):
     service, adapter = _service(monkeypatch)
-    adapter.release.set()
-    result = service.items(provider="jellyfin", force_refresh=True)
+    key = service._cache_key("jellyfin", "default", adapter)
+    service._cache[key] = {"ts": time.time() - 301, "result": PlaybackListResult(True, "jellyfin", "default")}
+
+    def boom(*args, **kwargs):
+        adapter.calls += 1
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(adapter, "list_progress", boom)
+    result = _settle(service, provider="jellyfin")
     assert result["loading"] == []
-    assert [row["error_code"] for row in result["errors"]] == ["provider_unavailable"]
+    assert [row["error_code"] for row in result["errors"]] == ["provider_error"]
+    assert adapter.calls == 1
 
 
 def test_progressive_refresh_keeps_previous_items_while_provider_is_loading(monkeypatch):
@@ -86,17 +103,17 @@ def test_progressive_refresh_keeps_previous_items_while_provider_is_loading(monk
     key = service._cache_key("jellyfin", "default", adapter)
     service._cache[key] = {"ts": time.time() - 300, "result": PlaybackListResult(True, "jellyfin", "default", items=[record])}
     try:
-        result = service.items(provider="jellyfin", progressive=True)
+        result = service.items(provider="jellyfin")
         assert [item["title"] for item in result["items"]] == ["Cached movie"]
         assert [row["provider"] for row in result["loading"]] == ["jellyfin"]
         assert result["loading"][0]["cached"] is True
         assert result["errors"] == []
-        again = service.items(provider="jellyfin", progressive=True)
+        again = service.items(provider="jellyfin")
         assert [item["title"] for item in again["items"]] == ["Cached movie"]
         adapter.release.set()
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
-            done = service.items(provider="jellyfin", progressive=True)
+            done = service.items(provider="jellyfin")
             if not done["loading"]:
                 break
         assert done["loading"] == []
@@ -113,7 +130,7 @@ def test_progressive_refresh_does_not_restore_invalidated_or_expired_items(monke
     key = service._cache_key("jellyfin", "default", adapter)
     try:
         service._cache[key] = {"ts": time.time() - 90000, "result": PlaybackListResult(True, "jellyfin", "default", items=[record])}
-        assert service.items(provider="jellyfin", progressive=True)["items"] == []
+        assert service.items(provider="jellyfin")["items"] == []
         service._cache[key]["ts"] = time.time() - 300
         service.invalidate("jellyfin", "default")
         assert service._cached_result({"provider": "jellyfin", "instance_id": "default"}) is None
@@ -142,7 +159,7 @@ def test_fresh_provider_results_do_not_queue_background_work(monkeypatch):
         raise AssertionError("Fresh provider cache should not need a worker")
 
     monkeypatch.setattr(service, "_submit_list", unexpected)
-    result = service.items(provider="jellyfin", progressive=True)
+    result = service.items(provider="jellyfin")
     assert result["loading"] == []
     assert result["errors"] == []
 
@@ -162,7 +179,7 @@ def test_forced_refresh_still_fetches_a_fresh_provider(monkeypatch):
     key = service._cache_key("jellyfin", "default", adapter)
     service._cache[key] = {"ts": time.time(), "result": PlaybackListResult(True, "jellyfin", "default")}
     adapter.release.set()
-    result = service.items(provider="jellyfin", force_refresh=True)
+    result = _settle(service, provider="jellyfin", force_refresh=True)
     assert result["errors"][0]["error_code"] == "provider_unavailable"
     assert adapter.calls == 1
 
@@ -178,7 +195,7 @@ def test_provider_cache_expires_after_five_minutes_and_retains_success_time(monk
     assert adapter.calls == 0
     now[0] += 1
     adapter.release.set()
-    result = service.items(provider="jellyfin")
+    result = _settle(service, provider="jellyfin")
     assert adapter.calls == 1
     assert result["errors"]
     assert result["checked_at"] == 1000
@@ -197,10 +214,10 @@ def test_activity_invalidates_only_affected_instance_and_keeps_snapshot(monkeypa
     assert service._cache[key]["stale"] is True
     assert not service._cache[other].get("stale")
     try:
-        first = service.items(provider="jellyfin", progressive=True)
+        first = service.items(provider="jellyfin")
         assert first["loading"][0]["cached"] is True
         assert first["items"][0]["title"] == "Cached movie"
-        service.items(provider="jellyfin", progressive=True)
+        service.items(provider="jellyfin")
         assert adapter.started.wait(2)
         assert adapter.calls == 1
     finally:
@@ -212,14 +229,14 @@ def test_polls_follow_manual_refresh_even_when_previous_snapshot_is_fresh(monkey
     key = service._cache_key("jellyfin", "default", adapter)
     service._cache[key] = {"ts": time.time(), "result": PlaybackListResult(True, "jellyfin", "default")}
     try:
-        first = service.items(provider="jellyfin", force_refresh=True, progressive=True)
+        first = service.items(provider="jellyfin", force_refresh=True)
         assert first["loading"][0]["cached"] is True
         assert adapter.started.wait(2)
-        again = service.items(provider="jellyfin", progressive=True)
+        again = service.items(provider="jellyfin")
         assert again["loading"][0]["cached"] is True
         assert adapter.calls == 1
         adapter.release.set()
-        done = service.items(provider="jellyfin")
+        done = _settle(service, provider="jellyfin")
         assert done["errors"][0]["error_code"] == "provider_unavailable"
         assert adapter.calls == 1
     finally:
@@ -244,14 +261,14 @@ def test_changes_during_provider_read_are_not_overwritten(monkeypatch, seeded, o
 
     monkeypatch.setattr(adapter, "list_progress", read)
     try:
-        future, _ = service._submit_list(playback_service.load_config(), spec, False)
+        future = service._submit_list(playback_service.load_config(), spec, False)
         assert adapter.started.wait(2)
         getattr(service, invalidate)("jellyfin", "default")
         adapter.release.set()
         with pytest.raises(playback_service._PlaybackReadSuperseded):
             future.result(timeout=5)
         assert service._fresh_cached_result(spec) is None
-        service.items(provider="jellyfin")
+        _settle(service, provider="jellyfin")
         assert adapter.calls == 2
         service.items(provider="jellyfin")
         assert adapter.calls == 2
@@ -265,9 +282,7 @@ def test_superseded_read_keeps_client_polling_without_reporting_provider_failure
     from concurrent.futures import ThreadPoolExecutor
 
     service, adapter = _service(monkeypatch)
-    record = PlaybackRecord("jellyfin", "Jellyfin", "default", "Default", "movie-1", "tmdb:1", "movie", title="Cached movie", progress_percent=40)
-    key = service._cache_key("jellyfin", "default", adapter)
-    service._cache[key] = {"ts": time.time() - 301, "result": PlaybackListResult(True, "jellyfin", "default", items=[record])}
+    monkeypatch.setattr(playback_service, "FIRST_RESPONSE_SECONDS", 5)
     try:
         with ThreadPoolExecutor(max_workers=1) as caller:
             response = caller.submit(service.items, provider="jellyfin")
@@ -277,7 +292,7 @@ def test_superseded_read_keeps_client_polling_without_reporting_provider_failure
             result = response.result(timeout=5)
         assert result["loading"][0]["provider"] == "jellyfin"
         assert result["errors"] == []
-        assert len(result["items"]) == (1 if invalidate == "mark_stale" else 0)
+        assert result["items"] == []
         assert adapter.calls == 1
         service.items(provider="jellyfin")
         assert adapter.calls == 2

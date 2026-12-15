@@ -450,7 +450,7 @@ def test_progress_status_reads_items_quickly_and_hides_artwork_and_metadata(monk
         settings=lambda user_filter: {"grouping": "auto", "profiles": [{"provider": "PLEX", "instance_id": "default", "read": True, "included": True}]},
         items=lambda **kwargs: seen.update(kwargs) or {
             "total": 1, "summary": {"total": 1, "movies": 1}, "loading": [{"provider": "EMBY", "instance_id": "default"}],
-            "errors": [{"provider": "JELLYFIN", "instance_id": "default", "error_code": "provider_timeout", "message": "Slow"}],
+            "errors": [{"provider": "JELLYFIN", "instance_id": "default", "error_code": "provider_error", "message": "Failed"}],
             "items": [{"provider": "PLEX", "media_type": "movie", "title": "Film", "progress_percent": 40.0, "ids": {"tmdb": 1},
                        "poster_url": f"https://plex.local/x?X-Plex-Token={KEY}", "provider_metadata": {"token": KEY}}],
         },
@@ -458,9 +458,9 @@ def test_progress_status_reads_items_quickly_and_hides_artwork_and_metadata(monk
     monkeypatch.setattr(playback_progress, "get_service", lambda: service)
     monkeypatch.setattr(playbackProgressAPI, "_playback_user_filter", lambda req, profile: {})
     result = assistant_features.run("get_progress_status", _admin_request(), {"provider": "plex", "media_type": "tv", "limit": 999})
-    assert seen["progressive"] is True and seen["provider"] == "PLEX" and seen["media_type"] is None and seen["page_size"] == 50
+    assert "progressive" not in seen and seen["provider"] == "PLEX" and seen["media_type"] is None and seen["page_size"] == 50
     assert result["items"] == [{"provider": "PLEX", "media_type": "movie", "title": "Film", "progress_percent": 40.0, "ids": {"tmdb": 1}}]
-    assert result["still_loading"] == [{"provider": "EMBY", "instance_id": "default"}] and result["errors"][0]["error_code"] == "provider_timeout"
+    assert result["still_loading"] == [{"provider": "EMBY", "instance_id": "default"}] and result["errors"][0]["error_code"] == "provider_error"
     assert KEY not in json.dumps(result)
 
 

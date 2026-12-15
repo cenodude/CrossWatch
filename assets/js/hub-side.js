@@ -112,7 +112,7 @@
     if (document.documentElement.dataset.cwPermPlayback === "off" || Date.now() - entry.progressTime < TITLE_TTL_MS) return;
     const query = isMovie(item) ? `tmdb=${encodeURIComponent(item.tmdb)}&page=1&page_size=50` : `show_tmdb=${encodeURIComponent(item.tmdb)}&page=1&page_size=250`;
     entry.progressTime = Date.now();
-    const data = await fetchJson(`/api/playback_progress/items?${query}&progressive=true`);
+    const data = await fetchJson(`/api/playback_progress/items?${query}`);
     if (!data || data.loading?.length) entry.progressTime = 0;
     if (!data) return;
     entry.progress = (Array.isArray(data.items) ? data.items : [])

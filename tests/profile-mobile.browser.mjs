@@ -102,7 +102,7 @@ async function fixture(t,theme,width,{count=0,activity=false,history=false,hero=
       if(playback && path==='/api/playback_progress/items') Object.assign(json,{
         items:list.map((item,index)=>({...item,media_type:'movie',instance_id:'default',remote_id:`play-${index}`,progress_percent:45,providers:[{provider:'PLEX',instance_id:'default'}]})),
         providers:[{provider:'PLEX',instance_id:'default',configured:true,read:true,included:true},{provider:'TRAKT',instance_id:'default',configured:true,read:true,included:true}],
-        errors:[{provider:'TRAKT',instance_id:'default',error_code:'provider_timeout',message:'Provider timed out',retryable:true}],
+        errors:[{provider:'TRAKT',instance_id:'default',error_code:'provider_error',message:'Provider request failed',retryable:true}],
         months:list.length?[{month:'2025-01',count:1},{month:'2026-11',count:2}]:[],
         summary:{total:list.length,movies:list.length,almost_done:1,stale:1},
       });
@@ -532,7 +532,7 @@ for(const width of [390,980,1440]) test(`Hub Progress keeps provider actions, fi
   assert.equal(await panel.locator('.cw-collection-tile').count(),0);
   assert.equal(await panel.locator('.cw-hub-records-stat').count(),4);
   assert.equal(await page.locator('#profile-playback-timeline').isVisible(),false);
-  assert.match(await page.locator('#profile-playback-errors').innerText(),/TRAKT.*Timed out/is);
+  assert.match(await page.locator('#profile-playback-errors').innerText(),/TRAKT.*Could not refresh/is);
   assert.equal(await panel.locator('.cw-play-progress strong').first().evaluate(el=>getComputedStyle(el).fontWeight),'400');
   const columns=await panel.locator('.cw-hist-day-body').first().evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
   const gridWidth=await panel.locator('.cw-hist-day-body').first().evaluate(el=>el.getBoundingClientRect().width);
@@ -1413,7 +1413,7 @@ test('Hub Progress keeps cached providers available and reserves warnings for fa
       items, total:items.length,
       providers:[{provider:'PLEX',instance_id:'default',configured:true,read:true,included:true}],
       loading:phase==='loading'?[{provider:'PLEX',instance_id:'default',cached:true}]:[],
-      errors:phase==='failed'?[{provider:'PLEX',instance_id:'default',error_code:'provider_timeout',message:'Provider timed out',retryable:true}]:[],
+      errors:phase==='failed'?[{provider:'PLEX',instance_id:'default',error_code:'provider_error',message:'Provider request failed',retryable:true}]:[],
     }});
   });
   await page.locator('[data-profile-tab="playback"]').click();
@@ -1428,7 +1428,7 @@ test('Hub Progress keeps cached providers available and reserves warnings for fa
   assert.equal(await page.locator('#profile-playback-list :is(.cw-play-card,.cw-tape)').count(),items.length);
   phase='failed';
   await page.locator('#profile-hub-refresh').click();
-  await page.locator('#profile-playback-errors').getByText(/Timed out/).waitFor();
+  await page.locator('#profile-playback-errors').getByText(/Could not refresh/).waitFor();
   assert.ok(reads>=2);
   phase='ready';
   await page.locator('#profile-hub-refresh').click();
@@ -1442,7 +1442,6 @@ test('Hub overview polls unfinished provider reads without replacing cached card
   await page.locator('#profile-progress [data-profile-poster-key]').first().waitFor();
   let reads=0;
   await page.route('**/api/playback_progress/items?**',async route=>{
-    assert.equal(new URL(route.request().url()).searchParams.get('progressive'),'true');
     reads++;
     await route.fulfill({json:{items:items.slice(0,1),loading:reads===1?[{provider:'PLEX',instance_id:'default'}]:[]}});
   });
