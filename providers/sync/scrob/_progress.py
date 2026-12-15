@@ -5,12 +5,15 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Mapping
 
+import requests
+
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 
 from ._common import (
     ScrobError,
     MEDIA_TYPE_EPISODE,
     PATH_CONTINUE_WATCHING,
+    PATH_SHOW_EPISODE,
     PATH_WEBHOOK_KODI,
     WATCH_SOURCE,
     as_int,
@@ -74,6 +77,29 @@ def _percent_of(item: Mapping[str, Any]) -> float | None:
     if position is not None and duration and duration > 0:
         return max(0.0, min(100.0, (position / duration) * 100.0))
     return None
+
+
+def _scrob_runtime_ms(adapter: Any, item: Mapping[str, Any]) -> float | None:
+    if media_type_of(item) == MEDIA_TYPE_EPISODE:
+        tmdb = positive_int(show_ids_for_scrob(item).get("tmdb_id"))
+        season, episode = as_int(item.get("season")), positive_int(item.get("episode"))
+        if not tmdb or season is None or season < 0 or not episode:
+            return None
+        path = PATH_SHOW_EPISODE.format(tmdb_id=tmdb, season=season, episode=episode)
+    else:
+        tmdb = positive_int(ids_for_scrob(item).get("tmdb_id"))
+        if not tmdb:
+            return None
+        path = f"media/movie/{tmdb}"
+    try:
+        resp = scrob_request(adapter, "GET", path)
+    except (ScrobError, requests.RequestException):
+        return None
+    if not ok_status(resp):
+        _dbg(FEATURE, "runtime_lookup_failed", path=path, status=int(resp.status_code))
+        return None
+    minutes = _as_float(mapping(safe_json(resp)).get("runtime"))
+    return minutes * 60_000.0 if minutes and minutes > 0 else None
 
 
 def _row_to_minimal(row: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -207,15 +233,17 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
             unresolved.append({"key": key, "status": "missing_supported_id", "reason": "missing_supported_id", "item": id_minimal(item)})
             _dbg(FEATURE, "item_unresolved_before_write", key=key)
             continue
+        if percent is not None and (percent <= PROGRESS_MIN_PERCENT or percent >= PROGRESS_MAX_PERCENT):
+            unresolved_keys.append(key)
+            unresolved.append({"key": key, "status": "outside_supported_progress_window", "reason": "outside_supported_progress_window", "item": id_minimal(item)})
+            _dbg(FEATURE, "item_unresolved_before_write", key=key, reason="outside_supported_progress_window", percent=round(percent, 2))
+            continue
+        if percent is not None and not duration_ms:
+            duration_ms = _scrob_runtime_ms(adapter, item)
         if percent is None or not duration_ms or duration_ms <= 0:
             unresolved_keys.append(key)
             unresolved.append({"key": key, "status": "missing_duration_or_percent", "reason": "missing_duration_or_percent", "item": id_minimal(item)})
             _dbg(FEATURE, "item_unresolved_before_write", key=key, reason="missing_duration_or_percent")
-            continue
-        if percent <= PROGRESS_MIN_PERCENT or percent >= PROGRESS_MAX_PERCENT:
-            unresolved_keys.append(key)
-            unresolved.append({"key": key, "status": "outside_supported_progress_window", "reason": "outside_supported_progress_window", "item": id_minimal(item)})
-            _dbg(FEATURE, "item_unresolved_before_write", key=key, reason="outside_supported_progress_window", percent=round(percent, 2))
             continue
 
         total_seconds = int(round(duration_ms / 1000.0))

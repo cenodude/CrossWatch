@@ -3,14 +3,16 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
 from cw_platform.id_map import minimal as id_minimal
+from providers.auth._auth_FLOPPY import FloppyRequestError
 from providers.sync._mod_common import build_op_result, unresolved_keys
 from providers.sync._progress_policy import select_progress_record
 
-from ._common import api_put, canonical_item_key, confirmed_destination, failure_reason, paged, tmdb_enriched_item, tmdb_id_for_item, unresolved
+from ._common import api_get, api_put, canonical_item_key, confirmed_destination, failure_reason, paged, tmdb_enriched_item, tmdb_id_for_item, unresolved
 
 
 def _int(value: Any) -> int | None:
@@ -70,6 +72,41 @@ def _progress_ms(item: Mapping[str, Any], duration: int | None = None) -> int | 
     if percent is not None and duration:
         return max(0, round((percent / 100.0) * float(duration)))
     return None
+
+
+def _runtime_minutes(value: Any) -> int | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return int(value) if value > 0 else None
+    text = str(value or "").strip().lower()
+    if text.isdigit():
+        return int(text) or None
+    match = re.fullmatch(r"(?:(\d+)\s*h)?\s*(?:(\d+)\s*m(?:in)?)?", text)
+    if not text or not match:
+        return None
+    minutes = int(match.group(1) or 0) * 60 + int(match.group(2) or 0)
+    return minutes or None
+
+
+def _floppy_runtime_ms(adapter: Any, item: Mapping[str, Any]) -> int | None:
+    typ = str(id_minimal(item).get("type") or "").strip().lower()
+    if typ == "movie":
+        tmdb = tmdb_id_for_item(item)
+        path = f"media/movie/tmdb/{tmdb}" if tmdb else ""
+    elif typ == "episode":
+        tmdb = tmdb_id_for_item(item, episode_show=True)
+        season, episode = _int(item.get("season")), _int(item.get("episode"))
+        path = f"media/tv/tmdb/{tmdb}/{season}/{episode}" if tmdb and season is not None and episode is not None else ""
+    else:
+        return None
+    if not path:
+        return None
+    try:
+        data = api_get(adapter, path)
+    except FloppyRequestError:
+        return None
+    details = data.get("details") if isinstance(data, Mapping) else None
+    minutes = _runtime_minutes(details.get("runtime")) if isinstance(details, Mapping) else None
+    return minutes * 60000 if minutes else None
 
 
 def _row_item(row: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -143,6 +180,8 @@ def _payload(item: Mapping[str, Any], *, clear: bool = False) -> tuple[dict[str,
         return body, ""
     duration = _duration_ms(item)
     position = _progress_ms(item, duration)
+    if position is None and not duration and _progress_percent(item):
+        return None, "floppy_duration_missing"
     if position is None or position <= 0:
         return None, "floppy_progress_missing"
     if not duration:
@@ -169,6 +208,10 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], *, clear: bool, dry
         key = canonical_item_key(raw)
         typ = str(id_minimal(raw).get("type") or "").strip().lower()
         item = tmdb_enriched_item(adapter, raw, episode_show=typ == "episode")
+        if not clear and _duration_ms(item) is None and _progress_ms(item) is None and _progress_percent(item):
+            runtime = _floppy_runtime_ms(adapter, item)
+            if runtime:
+                item = {**item, "duration_ms": runtime}
         body, reason = _payload(item, clear=clear)
         if body is None:
             entry = unresolved(item, reason or "floppy_progress_unresolved")

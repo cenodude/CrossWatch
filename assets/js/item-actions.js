@@ -202,17 +202,20 @@
       const preview = await request("/api/editor/send/preview", { kind: feature, items, live_check: refs, only: refs }, 60000);
       const found = new Set((Array.isArray(preview?.providers) ? preview.providers : []).map(refKey));
       const send = [];
+      const gone = [];
       for (const entry of live) {
-        if (found.has(refKey(entry.ref))) {
-          send.push(entry);
-          continue;
-        }
-        settle(entry, {
+        if (found.has(refKey(entry.ref))) send.push(entry);
+        else gone.push(entry);
+      }
+      if (gone.length) {
+        const cleared = await request("/api/editor/send", { kind: feature, operation: "remove", direct: true, leftovers: true, providers: gone.map((entry) => entry.ref), items })
+          .then((data) => resultsFor(data, gone), () => []);
+        gone.forEach((entry, index) => settle(entry, Number(cleared[index]?.result?.removed) > 0 ? { ok: true, note: "already gone" } : {
           ok: false,
           error: preview?.empty_reason === "pair_baseline_unavailable"
             ? T("library.actions.runPairsFirst")
             : T("library.actions.err.noRecord", {name: entry.name, noun: FEATURES[feature]?.noun || feature}),
-        });
+        }));
       }
       if (!send.length) return;
       const sent = resultsFor(await request("/api/editor/send", {

@@ -1121,26 +1121,32 @@ def _remove_direct_target(cfg, feature, identity, selected):
                 confirmed_keys=[key for key, _ in removed], unresolved_keys=unresolved)
 
 
-def _clear_tracker_leftovers(cfg, feature, identity, selected):
+def _clear_leftovers(cfg, feature, identity, selected):
     from api import editorAPI as api
     from providers.sync.crosswatch._common import pair_scoped
     from services.tracker_inventory import _tracker_root
 
     provider, instance = identity
+    tracker = provider == "CROSSWATCH"
     titles = [(key, item) for key, item in selected if not _event(key, item)]
-    if provider != "CROSSWATCH" or pair_scoped() or not titles or len(titles) != len(selected):
+    if (tracker and pair_scoped()) or not titles or len(titles) != len(selected):
         return None
     try:
-        if not (_tracker_root(cfg, instance) / "tracker.db").is_file():
+        if tracker and not (_tracker_root(cfg, instance) / "tracker.db").is_file():
             return None
         ops = load_sync_ops(provider)
         view = config_with_history_rewatches(build_provider_config_view(cfg, provider, instance), False)
-        current = _RecordIndex(_read_current(ops, view, provider, instance, feature, fresh=True))
+        if tracker:
+            current = _RecordIndex(_read_current(ops, view, provider, instance, feature, fresh=True))
+        else:
+            current, _ = _current_records(ops, view, provider, instance, feature, titles, same_account=True)
+            if not current.records:
+                return None
         if any(current.matches(key, item, same_account=True) for key, item in titles):
             return None
         cached = _items(sqlite_state.load_state_features(api._STATE_BASE, {feature}, scope=(provider, instance)), provider, instance, feature)
     except Exception:
-        LOG.warning("Editor removal could not check the %s tracker for leftovers", instance, exc_info=True)
+        LOG.warning("Editor removal could not check %s/%s for leftovers", provider, instance, exc_info=True)
         return None
     stale = set()
     for key, item in titles:
@@ -1204,7 +1210,7 @@ def remove_direct(payload, request=None):
             return dict(provider=identity[0], instance=identity[1], ok=False, error="provider_not_allowed", result=dict(errors=1))
         base = {k: entry[k] for k in ("provider", "instance", "label", "instance_label", "display")}
         if not _direct_supported(identity[0], feature, selected):
-            cleared = _clear_tracker_leftovers(cfg, feature, identity, selected)
+            cleared = _clear_leftovers(cfg, feature, identity, selected) if identity[0] == "CROSSWATCH" or payload.get("leftovers") is True else None
             if cleared:
                 return dict(base, ok=True, result=cleared)
             return dict(base, ok=False, error="needs_live_match", result={})

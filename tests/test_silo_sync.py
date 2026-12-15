@@ -348,6 +348,19 @@ def test_progress_index_and_write_verification(silo: Any) -> None:
     assert sent[1] == {"client_ref": "tvdb:300#s01e01", "media_item_id": "episode-tvdb-300-1-1", "position_ms": 60000, "duration_ms": 2_700_000, "updated_at": "2020-01-01T00:00:00Z"}
 
 
+def test_progress_with_only_a_percent_uses_the_silo_runtime(silo: Any) -> None:
+    adapter, server = silo
+    server.on("GET", "/progress", lambda kw: _page([]))
+    server.on("POST", "/sync/progress", lambda kw: ResponseStub(200, {"items": [{"index": 0, "media_item_id": e["media_item_id"], "status": "success"} for e in kw["json"]["items"]], "summary": {}}))
+
+    res = adapter.add("progress", [{"type": "episode", "show_ids": {"tvdb": "300"}, "season": 1, "episode": 1, "progress_percent": 40.0},
+                                   {"type": "movie", "ids": {"tmdb": "100"}, "progress_percent": 0}])
+
+    sent = [c for c in server.calls if c["path"] == "/sync/progress"][0]["json"]["items"]
+    assert [(e["media_item_id"], e["position_ms"]) for e in sent] == [("episode-tvdb-300-1-1", 1_080_000)]
+    assert res["unresolved"][0]["key"] == "tmdb:100" and res["unresolved"][0]["status"] == "missing_position_or_duration"
+
+
 def test_show_with_only_tmdb_resolves_through_cached_series_details(silo: Any, tmp_path: Any) -> None:
     from providers.sync.silo import _common
 

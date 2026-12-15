@@ -6990,6 +6990,8 @@
     const stampOf = (entry) => (entry ? (entry.seconds != null ? clockOf(entry.seconds) : `${Math.round(entry.pct)}%`) : "");
 
     function conflictOf(item) {
+      const live = liveState(item);
+      if (live === "playing" || live === "buffering") return null;
       const list = positions(item);
       if (list.length < 2) return null;
       const latest = list.reduce((best, entry) => (recordEpoch(entry.record) > recordEpoch(best.record) ? entry : best), list[0]);

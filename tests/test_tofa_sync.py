@@ -954,3 +954,16 @@ def test_progress_near_the_end_waits_when_the_watched_rule_is_unreadable(server:
     assert writes == [] and res["unresolved"][0]["status"] == "watched_rule_unavailable"
     res = _adapter().add("progress", [{"type": "movie", "ids": {"tmdb": "100"}, "progress_ms": 3_000_000}])
     assert writes == [3_000_000] and res["confirmed_keys"] == ["tmdb:100"]
+
+
+
+def test_progress_with_only_a_percent_uses_the_tofa_runtime(server: FakeServer) -> None:
+    _prefs_server(server, {"default_quality": "auto"})
+    writes: list[int] = []
+    server.on("PUT", "/media/f-alpha/progress", lambda kw: writes.append(kw["json"]["position_ms"]) or ResponseStub(200, {"position_ms": kw["json"]["position_ms"]}))
+    res = _adapter().add("progress", [{"type": "movie", "ids": {"tmdb": "100"}, "progress_percent": 40.0}])
+    assert writes == [2_400_000] and res["confirmed_keys"] == ["tmdb:100"]
+    res = _adapter().add("progress", [{"type": "movie", "ids": {"tmdb": "100"}, "progress_percent": 0.5}])
+    assert writes == [2_400_000] and res["skipped_keys"] == ["tmdb:100"]
+    res = _adapter().add("progress", [{"type": "movie", "ids": {"tmdb": "100"}}])
+    assert res["unresolved"][0]["status"] == "missing_position"
