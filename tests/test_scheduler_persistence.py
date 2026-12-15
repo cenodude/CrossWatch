@@ -171,3 +171,59 @@ def test_start_lost_to_another_sync_is_kept_as_skipped(scheduler_config, busy, s
 def test_item_runs_skip_runs_without_a_scheduled_item(scheduler_config, context):
     scheduling.record_scheduler_item_run(context, status="ok")
     assert scheduling.scheduler_item_runs() == {}
+
+
+def test_job_lost_to_another_sync_runs_on_next_pass(scheduler_config):
+    cfg = scheduler_config
+    cfg["scheduling"]["advanced"]["jobs"] = [{"id": "job", "pair_id": "pair", "at": "08:00"}]
+    calls = []
+    busy = {"on": False}
+
+    def run(_payload=None):
+        calls.append(1)
+        if len(calls) == 1:
+            busy["on"] = True
+            return False
+        return True
+
+    worker = scheduling.SyncScheduler(lambda: cfg, lambda _cfg: None, run, is_sync_running_fn=lambda: busy["on"])
+    worker._adv_run_due(cfg["scheduling"], None)
+    assert worker.status()["last_run_ok"] is None
+    busy["on"] = False
+    assert worker._adv_run_due(cfg["scheduling"], None) is True
+    assert worker._adv_run_due(cfg["scheduling"], None) is False
+    assert len(calls) == 2
+    assert worker.status()["last_run_ok"] is True
+
+
+def test_workflow_step_lost_to_another_sync_resumes_at_that_step(scheduler_config):
+    cfg = scheduler_config
+    cfg["scheduling"]["advanced"]["workflows"] = [{
+        "id": "wf", "mode": "daily_time", "daily_time": "08:00",
+        "steps": [{"id": "one", "pair_id": "pair"}, {"id": "two", "pair_id": "pair"}],
+    }]
+    calls = []
+    busy = {"on": False}
+
+    def run(payload=None):
+        calls.append((payload["workflow_step_id"], payload["workflow_started_at"]))
+        if len(calls) == 2:
+            busy["on"] = True
+            return False
+        return True
+
+    worker = scheduling.SyncScheduler(lambda: cfg, lambda _cfg: None, run, is_sync_running_fn=lambda: busy["on"])
+    worker._adv_run_due(cfg["scheduling"], None)
+    busy["on"] = False
+    worker._adv_run_due(cfg["scheduling"], None)
+    assert worker._adv_run_due(cfg["scheduling"], None) is False
+    assert [step for step, _ in calls] == ["one", "two", "two"]
+    assert len({started for _, started in calls}) == 1
+
+
+def test_standard_run_time_survives_restart(scheduler_config):
+    worker = scheduler(scheduler_config)
+    worker._std_last_at = scheduling._now_ts() - 600
+    worker._save_last_runs()
+    close_conn()
+    assert scheduler(scheduler_config)._std_last_at == scheduling._now_ts() - 600

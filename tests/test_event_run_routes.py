@@ -3,6 +3,8 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import pytest
+
 from cw_platform.event_archive.groups import _summarize, run_route_endpoints
 
 
@@ -176,3 +178,55 @@ def test_route_endpoints_keep_providers_and_instances():
 def test_route_endpoints_count_hidden_destinations():
     routes = run_route_endpoints([_plan("CROSSWATCH", dst) for dst in ("PLEX", "TRAKT", "SIMKL", "EMBY")])
     assert len(routes[0]["destinations"]) == 3 and routes[0]["more"] == 1
+
+
+def test_runs_keep_what_started_them(tmp_path):
+    from cw_platform.event_archive.activity import Scope, day_runs
+    from cw_platform.event_archive.db import connect
+    from cw_platform.event_archive.recorder import record_run_started
+    from cw_platform.event_archive.run_scope import record_run_pairs
+
+    c = connect(tmp_path / "events.db")
+    record_run_started("r1", started_at=1000, trigger={"kind": "profile_schedule", "profile_id": "bob"}, conn=c)
+    record_run_started("r1", started_at=1000, conn=c)
+    record_run_started("r2", started_at=1100, trigger={"kind": "manual"}, conn=c)
+    record_run_started("r3", started_at=1200, conn=c)
+    runs = {run["run_id"]: run["trigger"] for run in day_runs(since=0, until=2000, conn=c)["runs"]}
+    assert runs == {"r1": {"kind": "profile_schedule", "profile_id": "bob"}, "r2": {"kind": "manual"}, "r3": None}
+    record_run_pairs("r1", [{"pair_id": "p1", "scope_key": "k1", "feature": "history", "pair_key": "PLEX-TRAKT",
+                             "src_provider": "PLEX", "dst_provider": "TRAKT", "added": 1}], conn=c)
+    scoped = day_runs(since=0, until=2000, scope=Scope(unrestricted=False, pair_ids={"p1"}, scope_keys={"k1"}), conn=c)["runs"]
+    assert [run["trigger"] for run in scoped] == [{"kind": "profile_schedule", "profile_id": "bob"}]
+    c.close()
+
+
+@pytest.mark.parametrize("overrides,kwargs,expected", [
+    ({"source": "scheduler", "scheduler_mode": "standard"}, {}, {"kind": "schedule"}),
+    ({"source": "scheduler", "scheduler_mode": "profile", "profile_id": "bob"}, {}, {"kind": "profile_schedule", "profile_id": "bob"}),
+    ({"source": "scheduler", "scheduler_mode": "advanced", "job_id": "j1"}, {}, {"kind": "advanced_job", "job_id": "j1"}),
+    ({"source": "scheduler", "scheduler_mode": "advanced_workflow", "workflow_id": "w1", "workflow_step_id": "s1"}, {},
+     {"kind": "workflow", "workflow_id": "w1", "workflow_step_id": "s1"}),
+    ({"source": "scheduler_event", "scheduler_rule_id": "r1", "trigger_event": {"provider": "plex", "event": "stop", "title": "Show"}}, {},
+     {"kind": "event_rule", "rule_id": "r1", "provider": "plex", "event": "stop", "title": "Show"}),
+    ({"source": "tracker-import"}, {}, {"kind": "tracker_import"}),
+    ({"pair_id": "p"}, {"interactive": object()}, {"kind": "interactive"}),
+    ({"source": "scheduler"}, {}, {"kind": "manual"}),
+    ({"pair_id": "p"}, {}, {"kind": "manual"}),
+])
+def test_run_trigger_comes_from_the_run_request(overrides, kwargs, expected):
+    from api.syncAPI import _run_trigger
+
+    assert _run_trigger(overrides, **kwargs) == expected
+
+
+def test_run_triggers_are_named_from_config():
+    from api.eventsAPI import _name_run_triggers
+
+    profile = "22222222222242228222222222222222"
+    cfg = {"user_profiles": {profile: {"label": "Bob", "instances": {}}},
+           "scheduling": {"advanced": {"workflows": [{"id": "w1", "name": "Nightly"}]}}}
+    runs = [{"trigger": {"kind": "profile_schedule", "profile_id": profile}}, {"trigger": {"kind": "workflow", "workflow_id": "w1"}},
+            {"trigger": {"kind": "event_rule", "title": "Show"}}, {"trigger": {"kind": "advanced_job", "job_id": "j1"}}, {"trigger": None}]
+    _name_run_triggers(cfg, runs)
+    assert [(run["trigger"] or {}).get("name") for run in runs] == ["Bob", "Nightly", "Show", None, None]
+

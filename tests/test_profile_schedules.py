@@ -3,10 +3,21 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
+import pytest
+
 import services.scheduling as scheduling
+from cw_platform.local_db import close_conn
+
+
+@pytest.fixture(autouse=True)
+def _isolated_scheduler_db(tmp_path, monkeypatch):
+    monkeypatch.setenv("CROSSWATCH_DB", str(tmp_path / "scheduler.sqlite3"))
+    yield
+    close_conn()
+
 
 BOB = "22222222222242228222222222222222"
 ALICE = "11111111111141118111111111111111"
@@ -100,3 +111,88 @@ def test_deleting_profile_removes_its_schedule() -> None:
     cfg = _cfg()
     clear_profile_resource_assignments(cfg, BOB)
     assert BOB not in cfg["scheduling"]["profiles"]
+
+
+def _due(monkeypatch) -> None:
+    monkeypatch.setattr(scheduling, "compute_next_run", lambda now, sch: scheduling._now_local_naive() - timedelta(minutes=1))
+
+
+def test_interval_next_run_counts_from_last_run() -> None:
+    sch = {"enabled": True, "mode": "every_n_hours", "every_n_hours": 6, "jitter_seconds": 0}
+    now = datetime(2026, 3, 15, 12, 0)
+    last = int(datetime(2026, 3, 15, 8, 10, 30).timestamp())
+    assert scheduling.next_run_after_last(now, sch, last) == datetime(2026, 3, 15, 14, 10)
+    assert scheduling.next_run_after_last(now, sch, 0) == datetime(2026, 3, 15, 18, 0)
+    custom = {**sch, "mode": "custom_interval", "custom_interval_minutes": 90}
+    assert scheduling.next_run_after_last(now, custom, last) == datetime(2026, 3, 15, 9, 40)
+
+
+def test_profile_schedule_counts_from_saved_last_run() -> None:
+    cfg = _cfg()
+    sch = {**scheduling.merge_defaults(cfg["scheduling"]), "jitter_seconds": 0}
+    runs: list[dict[str, Any]] = []
+    sched = _scheduler(cfg, runs)
+    sched._prof_status[BOB] = {"last_run_at": scheduling._now_ts() - 5 * 3600, "last_run_ok": True}
+    assert sched._profiles_tick(sch, None) is False
+    assert runs == []
+    overdue = _scheduler(cfg, runs)
+    overdue._prof_status[BOB] = {"last_run_at": scheduling._now_ts() - 7 * 3600, "last_run_ok": True}
+    assert overdue._profiles_tick(sch, None) is True
+    assert [run["profile_id"] for run in runs] == [BOB]
+
+
+def test_profile_start_lost_to_another_sync_runs_when_it_finishes(monkeypatch) -> None:
+    _due(monkeypatch)
+    cfg = _cfg()
+    calls: list[dict[str, Any]] = []
+    busy = {"on": False}
+
+    def run(payload: dict[str, Any] | None = None) -> bool:
+        calls.append(dict(payload or {}))
+        if len(calls) == 1:
+            busy["on"] = True
+            return False
+        return True
+
+    sched = scheduling.SyncScheduler(lambda: cfg, lambda _cfg: None, run, is_sync_running_fn=lambda: busy["on"])
+    sch = scheduling.merge_defaults(cfg["scheduling"])
+    assert sched._profiles_tick(sch, None) is False
+    assert BOB not in sched._prof_status
+    busy["on"] = False
+    assert sched._profiles_tick(sch, None) is True
+    assert len(calls) == 2
+    assert sched._prof_status[BOB]["last_run_ok"] is True
+
+
+def test_profile_with_only_disabled_pairs_is_skipped_not_failed(monkeypatch) -> None:
+    _due(monkeypatch)
+    cfg = _cfg()
+    cfg["pairs"][1]["enabled"] = False
+    runs: list[dict[str, Any]] = []
+    sched = _scheduler(cfg, runs)
+    assert sched._profiles_tick(scheduling.merge_defaults(cfg["scheduling"]), None) is False
+    assert runs == []
+    assert BOB not in sched._prof_status
+
+
+def test_global_run_with_only_disabled_pairs_is_skipped() -> None:
+    cfg = _cfg(bob_enabled=False)
+    for pair in cfg["pairs"]:
+        pair["enabled"] = False
+    runs: list[dict[str, Any]] = []
+    sched = _scheduler(cfg, runs)
+    assert sched._std_run_due() is True
+    assert runs == []
+    assert sched.status()["last_run_ok"] is None
+
+
+def test_global_start_lost_to_another_sync_is_not_counted() -> None:
+    cfg = _cfg()
+    started: list[dict[str, Any]] = []
+    sched = scheduling.SyncScheduler(
+        lambda: cfg, lambda _cfg: None, lambda payload=None: started.append(payload or {}) and False,
+        is_sync_running_fn=lambda: bool(started),
+    )
+    assert sched._std_run_due() is None
+    assert len(started) == 1
+    assert sched.status()["last_run_ok"] is None

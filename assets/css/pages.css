@@ -181,6 +181,11 @@ html[data-cw-theme="flat-light"] #page-playlists .pl-header .pl-btn .material-sy
 @keyframes pl-card-in{from{opacity:0;transform:translateY(6px)}}
 @media (prefers-reduced-motion:reduce){#page-playlists .pl-card,#page-playlists .pl-card-fan-posters>*,#page-playlists .pl-sync-dir,#page-playlists .pl-sync-dir .material-symbols-rounded{transition:none;animation:none!important}#page-playlists .pl-card:hover{transform:none}#page-playlists .pl-sync-card:hover .pl-sync-dir{transform:translate(-50%,-50%)}}
 #page-playlists .pl-lib-back{margin:0 0 12px}
+#page-playlists .pl-lib-hero{display:flex;align-items:center;gap:18px;min-width:0}
+#page-playlists .pl-lib-hero-text{min-width:0}
+#page-playlists .pl-lib-fan{--pw:72px;--ph:108px;--step:24px;--x0:8px;flex:0 0 auto;width:136px;height:118px}
+#page-playlists .pl-lib-fan .pl-card-fan-posters>.material-symbols-rounded{font-size:28px}
+@media(max-width:760px){#page-playlists .pl-lib-fan{display:none}}
 #page-playlists .pl-lib-sub{display:flex;align-items:center;gap:10px;min-width:0}
 #page-playlists .pl-lib-sub .pl-provider-icon{width:28px;height:28px;flex-basis:28px;border-radius:8px}
 #page-playlists .pl-lib-sub .pl-provider-icon img{width:16px;height:16px}

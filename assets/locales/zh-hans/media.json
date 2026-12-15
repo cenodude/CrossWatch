@@ -1657,7 +1657,15 @@
       "preRestore": "还原之前",
       "upgrade": "升级之前",
       "compact": "压缩数据库之前",
-      "prune": "清理状态之前"
+      "prune": "清理状态之前",
+      "any": "全部",
+      "profileSchedule": "个人资料调度",
+      "advancedJob": "定时步骤",
+      "workflow": "工作流程",
+      "eventRule": "事件触发",
+      "trackerImport": "追踪器导入",
+      "interactive": "交互式同步",
+      "named": "{{trigger}}：{{name}}"
     },
     "allTypes": "所有类型",
     "twoWay": "双向",
@@ -1693,7 +1701,8 @@
       "feature": "功能",
       "pair": "配对",
       "profile": "个人资料",
-      "from": "从"
+      "from": "从",
+      "trigger": "启动方式"
     },
     "clearAll": "清除所有筛选",
     "done": "完成",
@@ -1898,6 +1907,7 @@
       "runsWithoutChanges_one": "{{count}} 次运行没有变更",
       "runsWithoutChanges_other": "{{count}} 次运行没有变更",
       "took": "耗时 {{duration}}",
+      "startedBy": "启动方式：{{trigger}}",
       "dryRun": "试运行",
       "more_one": "还有 {{count}} 个",
       "more_other": "还有 {{count}} 个",

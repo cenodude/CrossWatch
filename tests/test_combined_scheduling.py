@@ -17,7 +17,15 @@ import pytest
 from api import schedulingAPI
 from cw_platform import config_base
 from cw_platform import run_control
+from cw_platform.local_db import close_conn
 from services import scheduling
+
+
+@pytest.fixture(autouse=True)
+def _isolated_scheduler_db(tmp_path, monkeypatch):
+    monkeypatch.setenv("CROSSWATCH_DB", str(tmp_path / "scheduler.sqlite3"))
+    yield
+    close_conn()
 
 
 def config():
@@ -215,6 +223,18 @@ def test_standard_timer_is_set_before_long_advanced_run(monkeypatch):
     runs, _, _ = simulate(monkeypatch, cfg, on_run=run, finish=datetime(2026, 3, 15, 8, 21))
     assert [payload["scheduler_mode"] for _, payload in runs] == ["advanced", "standard"]
     assert runs[1][0] == datetime(2026, 3, 15, 8, 20)
+
+
+
+def test_restart_keeps_standard_interval_from_last_run(monkeypatch):
+    cfg = config()
+    cfg["scheduling"].update({"mode": "custom_interval", "custom_interval_minutes": 15})
+    cfg["scheduling"]["advanced"]["enabled"] = False
+    before = scheduling.SyncScheduler(lambda: cfg, lambda _: None, lambda _payload=None: True)
+    before._std_last_at = int(datetime(2026, 3, 15, 7, 50).timestamp())
+    before._save_last_runs()
+    runs, _, _ = simulate(monkeypatch, cfg, finish=datetime(2026, 3, 15, 8, 21))
+    assert [(at.hour, at.minute) for at, _ in runs] == [(8, 5), (8, 20)]
 
 
 @pytest.mark.parametrize("disabled", ["standard", "advanced"])

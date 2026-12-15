@@ -1657,7 +1657,15 @@
       "preRestore": "還原之前",
       "upgrade": "升級之前",
       "compact": "壓縮資料庫之前",
-      "prune": "清理狀態之前"
+      "prune": "清理狀態之前",
+      "any": "全部",
+      "profileSchedule": "個人檔案排程",
+      "advancedJob": "定時步驟",
+      "workflow": "工作流程",
+      "eventRule": "事件觸發",
+      "trackerImport": "追蹤器匯入",
+      "interactive": "互動式同步",
+      "named": "{{trigger}}：{{name}}"
     },
     "allTypes": "所有類型",
     "twoWay": "雙向",
@@ -1693,7 +1701,8 @@
       "feature": "功能",
       "pair": "配對",
       "profile": "個人檔案",
-      "from": "從"
+      "from": "從",
+      "trigger": "啟動方式"
     },
     "clearAll": "清除所有篩選",
     "done": "完成",
@@ -1898,6 +1907,7 @@
       "runsWithoutChanges_one": "{{count}} 次執行沒有變更",
       "runsWithoutChanges_other": "{{count}} 次執行沒有變更",
       "took": "耗時 {{duration}}",
+      "startedBy": "啟動方式：{{trigger}}",
       "dryRun": "試執行",
       "more_one": "還有 {{count}} 個",
       "more_other": "還有 {{count}} 個",

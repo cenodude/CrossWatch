@@ -45,7 +45,7 @@ from cw_platform.event_archive import (
 )
 from cw_platform.event_archive.groups import _UNRESOLVED_TYPES_SQL, _run_feature_issues, _run_routes, run_problem_items as _run_problem_items, run_route_endpoints
 from cw_platform.event_archive import titles as _titles
-from cw_platform.access_policy import filter_pairs_for_profile, filter_pairs_for_user, pair_refs, request_is_monitor, request_user, user_can_access_instance
+from cw_platform.access_policy import filter_pairs_for_profile, filter_pairs_for_user, pair_refs, profile_label_for_id, request_is_monitor, request_user, user_can_access_instance
 from cw_platform.config_base import load_config
 from cw_platform.provider_instances import DEFAULT_OVERVIEW_SCOPE, instances_for_user_profile, normalize_instance_id, normalize_overview_scope, provider_display_key
 from cw_platform.reason_labels import friendly_reason
@@ -494,6 +494,26 @@ def _calendar_scope(cfg: dict[str, Any], request: Request | None) -> CalendarSco
     return CalendarScope(unrestricted=False, pair_ids=pair_ids, scope_keys=scope_keys)
 
 
+def _name_run_triggers(cfg: dict[str, Any], runs: list[dict[str, Any]]) -> None:
+    advanced = ((cfg.get("scheduling") or {}).get("advanced") or {}) if isinstance(cfg.get("scheduling"), dict) else {}
+    raw_workflows = advanced.get("workflows") if isinstance(advanced, dict) else None
+    workflows = {str(w.get("id") or ""): str(w.get("name") or "").strip() for w in raw_workflows or [] if isinstance(w, dict)}
+    for run in runs:
+        trigger = run.get("trigger")
+        if not isinstance(trigger, dict):
+            continue
+        kind = trigger.get("kind")
+        name = ""
+        if kind == "profile_schedule":
+            name = profile_label_for_id(cfg, trigger.get("profile_id"))
+        elif kind == "workflow":
+            name = workflows.get(str(trigger.get("workflow_id") or ""), "")
+        elif kind == "event_rule":
+            name = str(trigger.get("title") or "").strip()
+        if name:
+            trigger["name"] = name
+
+
 @router.get("/calendar")
 def events_calendar(
     days: int = Query(371, ge=_CALENDAR_MIN_DAYS, le=_CALENDAR_MAX_DAYS),
@@ -518,8 +538,10 @@ def events_calendar_day(
 ) -> JSONResponse:
     if until <= since or until - since > 7 * 86400:
         return _ok({"ok": False, "error": "invalid_range"}, status_code=400)
-    scope = _calendar_scope(load_config() or {}, request)
+    cfg = load_config() or {}
+    scope = _calendar_scope(cfg, request)
     payload = _day_runs(since=since, until=until, scope=scope, limit=limit)
+    _name_run_triggers(cfg, payload.get("runs") or [])
     payload["scoped"] = not scope.unrestricted
     return _ok(payload)
 

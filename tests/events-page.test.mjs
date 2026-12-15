@@ -114,6 +114,23 @@ test('Events retains the view on return and isolates a new route or profile', as
   delete globalThis.document;
 });
 
+test('sync runs show what started them', async () => {
+  globalThis.window ??= {};
+  globalThis.window.__cwI18n ??= englishI18n();
+  const {runRowsHTML, triggerText} = await import('../assets/js/events/titles.js');
+  const pair = {src_provider: 'PLEX', src_instance: 'default', dst_provider: 'TRAKT', dst_instance: 'default', feature: 'history', added: 1};
+  const html = runRowsHTML([
+    {run_id: 'a', started_at: 200, duration: 90, changes: 1, pair_rows: [pair], trigger: {kind: 'profile_schedule', name: 'Bob'}},
+    {run_id: 'b', started_at: 100, duration: 30, changes: 1, pair_rows: [pair]},
+  ]);
+  assert.match(html, /<span class="ev-rdur">Profile schedule · 1m 30s<\/span>/);
+  assert.match(html, /<span class="ev-rdur">30s<\/span>/);
+  assert.equal(triggerText({kind: 'profile_schedule', name: 'Bob'}), 'Profile schedule: Bob');
+  assert.equal(triggerText({kind: 'schedule'}), 'Schedule');
+  assert.equal(triggerText({kind: 'unknown'}), '');
+  assert.equal(triggerText(null), '');
+});
+
 test('sync runs are grouped per pair with quiet runs folded', async () => {
   globalThis.window ??= {};
   globalThis.window.__cwI18n ??= englishI18n();

@@ -1657,7 +1657,15 @@
       "preRestore": "Vor einer Wiederherstellung",
       "upgrade": "Vor einem Update",
       "compact": "Vor dem Verdichten der Datenbank",
-      "prune": "Vor dem Bereinigen des Status"
+      "prune": "Vor dem Bereinigen des Status",
+      "any": "Alle",
+      "profileSchedule": "Profil-Zeitplan",
+      "advancedJob": "Zeitgesteuerter Schritt",
+      "workflow": "Workflow",
+      "eventRule": "Ereignis-Auslöser",
+      "trackerImport": "Tracker-Import",
+      "interactive": "Interaktiver Abgleich",
+      "named": "{{trigger}}: {{name}}"
     },
     "allTypes": "Alle Typen",
     "twoWay": "Beidseitig",
@@ -1693,7 +1701,8 @@
       "feature": "Funktion",
       "pair": "Paar",
       "profile": "Profil",
-      "from": "Von"
+      "from": "Von",
+      "trigger": "Gestartet durch"
     },
     "clearAll": "Alle Filter löschen",
     "done": "Fertig",
@@ -1898,6 +1907,7 @@
       "runsWithoutChanges_one": "{{count}} Lauf ohne Änderungen",
       "runsWithoutChanges_other": "{{count}} Läufe ohne Änderungen",
       "took": "dauerte {{duration}}",
+      "startedBy": "gestartet durch {{trigger}}",
       "dryRun": "Testlauf",
       "more_one": "+{{count}} weitere",
       "more_other": "+{{count}} weitere",

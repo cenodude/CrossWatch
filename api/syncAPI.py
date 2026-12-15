@@ -834,6 +834,38 @@ def _run_pairs_thread_entry(run_id: str, overrides: dict | None = None, *, inter
         except Exception:
             pass
 
+_SCHEDULER_TRIGGERS = {
+    "standard": ("schedule", ()),
+    "profile": ("profile_schedule", ("profile_id",)),
+    "advanced": ("advanced_job", ("job_id",)),
+    "advanced_workflow": ("workflow", ("workflow_id", "workflow_step_id")),
+}
+
+
+def _run_trigger(overrides: Mapping[str, Any], *, interactive: Any = None, import_pair: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    source = str(overrides.get("source") or "").strip().lower()
+    if import_pair is not None or source == "tracker-import":
+        return {"kind": "tracker_import"}
+    if interactive is not None:
+        return {"kind": "interactive"}
+    if source == "scheduler_event":
+        raw_event = overrides.get("trigger_event")
+        event: Mapping[str, Any] = raw_event if isinstance(raw_event, Mapping) else {}
+        return {
+            "kind": "event_rule",
+            "rule_id": str(overrides.get("scheduler_rule_id") or ""),
+            "provider": str(event.get("provider") or ""),
+            "event": str(event.get("event") or ""),
+            "title": str(event.get("title") or ""),
+        }
+    if source == "scheduler":
+        found = _SCHEDULER_TRIGGERS.get(str(overrides.get("scheduler_mode") or "").strip().lower())
+        if found:
+            kind, keys = found
+            return {"kind": kind, **{key: str(overrides.get(key) or "") for key in keys}}
+    return {"kind": "manual"}
+
+
 def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive: Any = None,
                       import_pair: Mapping[str, Any] | None = None) -> None:
     rt = _rt()
@@ -846,7 +878,9 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
     scheduler_start_sent = False
     was_cancelled = False
     from cw_platform.log_context import log_run_id
+    from cw_platform.event_archive.recorder import run_trigger
     log_token = log_run_id.set(str(run_id))
+    trigger_token = run_trigger.set(_run_trigger(overrides, interactive=interactive, import_pair=import_pair))
     archived_run = None
     run_totals: dict[str, int] = {}
     try:
@@ -1224,6 +1258,7 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
             except Exception:
                 pass
         RUNNING_PROCS.pop("SYNC", None)
+        run_trigger.reset(trigger_token)
         log_run_id.reset(log_token)
 
 def _lanes_enabled_defaults() -> dict[str, bool]:

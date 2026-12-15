@@ -36,6 +36,22 @@ const WEEKDAYS = Array.from({ length: 7 }, (_, d) => new Date(2024, 0, 1 + d).to
 
 export const STATE_LABEL = { ok: T("events.outcome.done"), fail: T("events.outcome.failed"), skip: T("events.outcome.skipped"), same: T("events.outcome.already"), pending: T("events.outcome.inProgress") };
 const STATE_ICON = { ok: "check", fail: "close", skip: "remove", same: "radio_button_unchecked", pending: "schedule" };
+const TRIGGER_LABEL = {
+  schedule: T("events.trigger.schedule"),
+  profile_schedule: T("events.trigger.profileSchedule"),
+  advanced_job: T("events.trigger.advancedJob"),
+  workflow: T("events.trigger.workflow"),
+  event_rule: T("events.trigger.eventRule"),
+  tracker_import: T("events.trigger.trackerImport"),
+  interactive: T("events.trigger.interactive"),
+  manual: T("events.trigger.manual"),
+};
+export const TRIGGER_KINDS = Object.keys(TRIGGER_LABEL);
+export const triggerLabel = (kind) => TRIGGER_LABEL[kind] || "";
+export const triggerText = (trigger) => {
+  const label = triggerLabel(trigger?.kind);
+  return label && trigger.name ? T("events.trigger.named", {trigger: label, name: trigger.name}) : label;
+};
 const FEATURE_LABEL = { history: T("events.feature.history"), ratings: T("events.feature.ratings"), watchlist: T("events.feature.watchlist"), progress: T("events.feature.progress"), collection: T("events.feature.collections"), scrobble: T("events.titles.scrobble") };
 const ORIGIN_FEATURES = ["history", "watchlist", "ratings", "progress", "collection"];
 
@@ -634,7 +650,7 @@ const childRowHTML = (group, entry, selected, selectedPair) => {
       <span class="ev-rtime">${runTime(run.started_at)}</span>
       <span class="ev-rdot ${status}" aria-hidden="true"></span>
       <span class="ev-rmain"><span class="ev-rsum${entry.active ? " on" : ""}">${what}${run.dry_run ? `<span>dry run</span>` : ""}</span></span>
-      <span class="ev-rdur">${esc(runDur(run.duration))}</span>
+      <span class="ev-rdur">${esc([triggerLabel(run.trigger?.kind), runDur(run.duration)].filter(Boolean).join(" · "))}</span>
     </div>`;
 };
 
@@ -672,7 +688,8 @@ export function renderRunDetail(host, run, ctx) {
   const result = single && routes.length ? routes[0].parts.map((p) => p.text).join(", ")
     : scopedRun.changes ? T("events.titles.changes", {count: scopedRun.changes}) : run.status === "running" ? T("events.running") : T("events.changes.none");
   const failed = scopedRun.errors && !(single && routes.length) ? T("events.titles.failedCount", {count: scopedRun.errors}) : "";
-  const outcome = [result, failed, runDur(run.duration) ? T("events.titles.took", {duration: runDur(run.duration)}) : "", run.dry_run ? T("events.titles.dryRun") : ""].filter(Boolean).join(" · ");
+  const started = triggerText(run.trigger);
+  const outcome = [result, failed, runDur(run.duration) ? T("events.titles.took", {duration: runDur(run.duration)}) : "", started ? T("events.titles.startedBy", {trigger: started}) : "", run.dry_run ? T("events.titles.dryRun") : ""].filter(Boolean).join(" · ");
   const summary = !single && routes.length ? `<div class="ev-rsums">${routes.map(routeLineHTML).join("")}</div>` : "";
   const status = scopedRun.errors ? "error" : run.status === "running" ? "info" : "ok";
   host.innerHTML = `

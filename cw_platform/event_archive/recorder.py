@@ -10,6 +10,7 @@ import os
 import sqlite3
 import time
 from collections.abc import Iterable, Mapping
+from contextvars import ContextVar
 from typing import Any
 
 from cw_platform.provider_instances import normalize_instance_id
@@ -137,24 +138,33 @@ def record_events(rows: Iterable[Mapping[str, Any]], *, conn: sqlite3.Connection
         return 0
 
 
+run_trigger: ContextVar[Mapping[str, Any] | None] = ContextVar("cw_run_trigger", default=None)
+
+
 def record_run_started(
     run_id: str,
     *,
     started_at: int | None = None,
     mode: str | None = None,
     dry_run: bool = False,
+    trigger: Mapping[str, Any] | None = None,
     conn: sqlite3.Connection | None = None,
 ) -> None:
     c = conn or get_conn()
     if c is None:
         return
+    kind = str((trigger or {}).get("kind") or "").strip() or None
+    detail = {k: v for k, v in (trigger or {}).items() if k != "kind" and v not in (None, "")}
     try:
         with c:
             c.execute(
-                "INSERT INTO sync_runs (run_id, started_at, mode, dry_run, status) VALUES (?,?,?,?,?) "
+                "INSERT INTO sync_runs (run_id, started_at, mode, dry_run, status, trigger, trigger_detail) VALUES (?,?,?,?,?,?,?) "
                 "ON CONFLICT(run_id) DO UPDATE SET started_at=excluded.started_at, mode=excluded.mode, "
-                "dry_run=excluded.dry_run, status=excluded.status",
-                (str(run_id), int(started_at or time.time()), mode, 1 if dry_run else 0, "running"),
+                "dry_run=excluded.dry_run, status=excluded.status, "
+                "trigger=COALESCE(excluded.trigger, sync_runs.trigger), "
+                "trigger_detail=COALESCE(excluded.trigger_detail, sync_runs.trigger_detail)",
+                (str(run_id), int(started_at or time.time()), mode, 1 if dry_run else 0, "running", kind,
+                 json.dumps(detail, ensure_ascii=False, separators=(",", ":")) if kind and detail else None),
             )
     except Exception as exc:
         _LOG.warning("event archive run start failed: %s", exc)
@@ -346,6 +356,7 @@ class RunRecorder:
                 self._run_id,
                 mode=f.get("mode"),
                 dry_run=bool(f.get("dry_run")),
+                trigger=run_trigger.get(),
                 conn=self._conn,
             )
             self._add(event_type="sync_run_started", operation="run", detail=dict(f))

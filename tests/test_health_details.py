@@ -148,7 +148,7 @@ def test_scheduler_states(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_scheduler_reports_busy_while_a_scheduled_run_executes(monkeypatch: pytest.MonkeyPatch) -> None:
     from services import scheduling
 
-    config = {"scheduling": {"enabled": True, "mode": "hourly"}}
+    config = {"pairs": [{"id": "pair", "enabled": True}], "scheduling": {"enabled": True, "mode": "hourly"}}
     seen: list[bool] = []
 
     def run_sync(_payload: Any = None) -> bool:
@@ -187,7 +187,7 @@ def test_scheduler_reports_busy_while_a_scheduled_run_executes(monkeypatch: pyte
 def test_scheduler_clears_busy_when_a_scheduled_run_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     from services import scheduling
 
-    config = {"scheduling": {"enabled": True, "mode": "hourly"}}
+    config = {"pairs": [{"id": "pair", "enabled": True}], "scheduling": {"enabled": True, "mode": "hourly"}}
 
     def run_sync(_payload: Any = None) -> bool:
         raise RuntimeError("boom")
