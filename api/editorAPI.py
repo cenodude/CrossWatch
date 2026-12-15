@@ -2114,26 +2114,28 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
     def _emit(event: str, **data: Any) -> None:
         _emit_editor_operation(event, **{**data, "feature": data.get("feature") or feature})
 
-    results: list[dict[str, Any]] = []
-    totals = {"attempted": 0, "confirmed": 0, "skipped": 0, "unresolved": 0, "errors": 0}
-
+    identities: list[tuple[str, str]] = []
     for target_raw in selected_targets:
         if not isinstance(target_raw, Mapping):
             continue
-        provider = str(target_raw.get("provider") or "").strip().upper()
-        instance = normalize_instance_id(target_raw.get("instance") or target_raw.get("provider_instance") or "default")
-        if (provider, instance) not in target_map:
-            results.append({"provider": provider, "instance": instance, "ok": False, "error": "provider_not_allowed"})
-            totals["errors"] += 1
-            continue
+        identity = (str(target_raw.get("provider") or "").strip().upper(),
+                    normalize_instance_id(target_raw.get("instance") or target_raw.get("provider_instance") or "default"))
+        if identity not in identities:
+            identities.append(identity)
+
+    def send_to(identity: tuple[str, str]) -> tuple[dict[str, Any], dict[str, int]]:
+        provider, instance = identity
+        if identity not in target_map:
+            return {"provider": provider, "instance": instance, "ok": False, "error": "provider_not_allowed"}, {"errors": 1}
 
         ops = load_sync_ops(provider)
         if not ops:
-            results.append({"provider": provider, "instance": instance, "ok": False, "error": "provider_unavailable"})
-            totals["errors"] += 1
-            continue
+            return {"provider": provider, "instance": instance, "ok": False, "error": "provider_unavailable"}, {"errors": 1}
 
-        eligible_items, unknown_skipped = split_unknown_dates(feature, ops, items, event_mode=rewatch,
+        from copy import deepcopy
+
+        account_items = deepcopy(items)
+        eligible_items, unknown_skipped = split_unknown_dates(feature, ops, account_items, event_mode=rewatch,
             emit=_emit, provider=provider, instance=instance)
         wrong_type = _unsupported_type_items(feature, ops, eligible_items)
         if wrong_type:
@@ -2141,35 +2143,28 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
             eligible_items = [item for item in eligible_items if id(item) not in wrong_ids]
             unknown_skipped = [*unknown_skipped, *((item, "unsupported_type") for item in wrong_type)]
         if not eligible_items:
-            results.append({"provider": provider, "instance": instance, "ok": True,
-                            "result": {"attempted": 0, "confirmed": 0, "skipped": len(unknown_skipped)},
-                            "excluded": [{"item": item, "reason": reason} for item, reason in unknown_skipped],
-                            "issues": _send_issues(feature, [], {}, list(unknown_skipped))})
-            totals["skipped"] += len(unknown_skipped)
-            continue
+            return ({"provider": provider, "instance": instance, "ok": True,
+                     "result": {"attempted": 0, "confirmed": 0, "skipped": len(unknown_skipped)},
+                     "excluded": [{"item": item, "reason": reason} for item, reason in unknown_skipped],
+                     "issues": _send_issues(feature, [], {}, list(unknown_skipped))},
+                    {"skipped": len(unknown_skipped)})
 
         cfg_view = build_provider_config_view(cfg, provider, instance)
         rejected = [item for item in eligible_items if not rating_supported(provider, item.get("rating"), cfg_view)] if feature == "ratings" else []
         if len(rejected) == len(eligible_items):
-            results.append({"provider": provider, "instance": instance, "ok": False, "error": "unsupported_rating",
-                            "rating_scale": rating_scale(provider, cfg_view), "rejected": rejected,
-                            "result": {"errors": len(rejected), "confirmed": 0, "skipped": len(unknown_skipped)},
-                            **({"issues": _send_issues(feature, [], {}, list(unknown_skipped))} if unknown_skipped else {})})
-            totals["errors"] += len(rejected)
-            totals["skipped"] += len(unknown_skipped)
-            continue
+            return ({"provider": provider, "instance": instance, "ok": False, "error": "unsupported_rating",
+                     "rating_scale": rating_scale(provider, cfg_view), "rejected": rejected,
+                     "result": {"errors": len(rejected), "confirmed": 0, "skipped": len(unknown_skipped)},
+                     **({"issues": _send_issues(feature, [], {}, list(unknown_skipped))} if unknown_skipped else {})},
+                    {"errors": len(rejected), "skipped": len(unknown_skipped)})
         if rewatch:
             if not history_rewatch_supported(provider, ops, "write"):
-                results.append({"provider": provider, "instance": instance, "ok": False, "error": "rewatch_not_supported"})
-                totals["skipped"] += len(items)
-                continue
+                return {"provider": provider, "instance": instance, "ok": False, "error": "rewatch_not_supported"}, {"skipped": len(items)}
             cfg_view = config_with_history_rewatches(cfg_view, True)
         send_items = [_rewatch_send_item(item) for item in eligible_items] if rewatch else eligible_items
         if rejected:
             send_items = [item for item in eligible_items if rating_supported(provider, item.get("rating"), cfg_view)]
         if provider == "PLEX" and feature == "history":
-            from copy import deepcopy
-
             cfg_view = deepcopy(cfg_view)
             cfg_view.setdefault("plex", {}).setdefault("history", {})["discover_fallback"] = payload.get("plex_discover_fallback") is True
         if not dry_run:
@@ -2190,9 +2185,7 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
                     chunk_pause_ms=0,
                 )
         except Exception:
-            results.append({"provider": provider, "instance": instance, "ok": False, "error": "send_failed"})
-            totals["errors"] += 1
-            continue
+            return {"provider": provider, "instance": instance, "ok": False, "error": "send_failed"}, {"errors": 1}
 
         if not dry_run:
             remember_sent_items(provider, instance, feature, send_items, res, rewatch=rewatch)
@@ -2208,9 +2201,13 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
             entry["issues"] = issues
         if rejected:
             entry.update(error="unsupported_rating", rejected=rejected, rating_scale=rating_scale(provider, cfg_view))
-        results.append(entry)
-        for key in totals:
-            totals[key] += int(res.get(key, 0) or 0)
+        return entry, {key: int(res.get(key, 0) or 0) for key in ("attempted", "confirmed", "skipped", "unresolved", "errors")}
+
+    from services.editor_removal import _by_account
+
+    sent = _by_account(identities, send_to)
+    results = [entry for entry, _ in sent]
+    totals = {key: sum(int(counts.get(key, 0)) for _, counts in sent) for key in ("attempted", "confirmed", "skipped", "unresolved", "errors")}
 
     return {
         "ok": bool(results) and all(bool(r.get("ok")) for r in results),

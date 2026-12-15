@@ -1,5 +1,5 @@
 # tests/test_editor_send_missing.py
-# CrossWatch - Bulk copy checks each account live once and reports what is missing
+# CrossWatch - Bulk copy checks each account once, from saved state when there is one, and reports what is missing
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
@@ -92,3 +92,21 @@ def test_send_names_each_row_that_was_not_added() -> None:
     issues = editorAPI._send_issues("history", [found, lost, done], result, [({"type": "movie", "title": "Undated"}, "unknown_watch_date_unsupported")])
     assert [(row["title"], row["status"], row["reason"]) for row in issues] == [("Undated", "excluded", "unknown_watch_date_unsupported"), ("Monster", "skipped", ""), ("Arrival", "unresolved", "not_found")]
     assert editorAPI._send_issues("history", [found], {}, []) == []
+
+
+def test_presence_comes_from_the_saved_account_state_without_reading_the_provider(monkeypatch: pytest.MonkeyPatch, config_base: Any) -> None:
+    from cw_platform.local_db import state as database
+
+    reads: list[str] = []
+    monkeypatch.setattr(editorAPI, "_STATE_BASE", config_base)
+    monkeypatch.setattr(editor_removal, "load_sync_ops", lambda _: SimpleNamespace(build_index=lambda *_a, **_k: reads.append("live") or {}))
+    monkeypatch.setattr(editor_removal, "build_provider_config_view", lambda *_: {})
+    database.save_feature_baseline(config_base, provider="SAVEDCHECK", feature="history", items={
+        "tmdb:329865@1700000000": {**ARRIVAL, "watched_at": "2023-11-14T22:13:20Z"},
+    })
+    flags, records = editor_removal.presence_and_records({}, "history", "SAVEDCHECK", "default", [dict(ARRIVAL), dict(DUNE)])
+    assert flags == [True, False]
+    assert reads == []
+    assert list(records) == ["tmdb:329865"]
+    assert editor_removal.present_on_account({}, "history", "SAVEDCHECK", "second", [dict(ARRIVAL)]) == [False]
+    assert reads == ["live"]
