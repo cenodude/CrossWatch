@@ -630,12 +630,11 @@
     const src = brand.icon || "";
     const label = brand.label || providerLabel(name);
     const shortLabel = brand.shortLabel || providerShortLabel(name);
-    const rgb = esc(brand.tone?.rgb || "255,255,255");
     const isSquare = /\.png(?:[?#]|$)/i.test(src);
-    const shell = `display:inline-flex;align-items:center;justify-content:center;border-radius:999px;border:1px solid rgba(${rgb},.22);background:rgba(${rgb},.11);box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 8px 20px rgba(0,0,0,.18);backdrop-filter:blur(10px) saturate(120%);-webkit-backdrop-filter:blur(10px) saturate(120%);`;
+    const shell = "display:inline-flex;align-items:center;justify-content:center;";
     return src
-      ? `<span style="${shell}width:28px;height:28px;padding:0 5px;"><img src="${esc(src)}" alt="${TH("editor.sendModal.logo", {name: label})}" style="display:block;width:auto;height:${isSquare ? "19px" : "16px"};max-width:${isSquare ? "19px" : "20px"};object-fit:contain;filter:brightness(1.05)"></span>`
-      : `<span aria-label="${esc(label)}" style="${shell}min-width:28px;height:28px;padding:0 7px;font-size:11px;font-weight:800;line-height:1;color:rgba(245,248,255,.88);">${esc(shortLabel)}</span>`;
+      ? `<span style="${shell}height:28px;"><img src="${esc(src)}" alt="${TH("editor.sendModal.logo", {name: label})}" style="display:block;width:auto;height:${isSquare ? "22px" : "18px"};max-width:${isSquare ? "22px" : "26px"};object-fit:contain;filter:brightness(1.05) drop-shadow(0 1px 3px rgba(0,0,0,.6))"></span>`
+      : `<span aria-label="${esc(label)}" style="${shell}height:28px;font-size:11px;font-weight:800;line-height:1;color:rgba(245,248,255,.92);text-shadow:0 1px 3px rgba(0,0,0,.7);">${esc(shortLabel)}</span>`;
   }
 
   function wallSignature(items, epoch) {

@@ -8,7 +8,10 @@ from collections.abc import Mapping
 
 from cw_platform.status_mapping import Capabilities, Observation, ReadState, Status
 from providers.sync._status_mapping import NativeStatusAdapter, Record, digest, observation, skipped
-from ._common import api_patch, item_from_row, paged, watchlist_name
+from ._common import api_patch, api_post, item_from_row, paged, watchlist_name
+
+BULK_LABELS = {Status.WATCHING: "In progress", Status.ON_HOLD: "Paused", Status.DROPPED: "Dropped"}
+BULK_SIZE = 500
 
 
 def identity(row):
@@ -61,7 +64,7 @@ def read_rows(adapter, path, **kwargs):
 
 
 class StatusAdapter(NativeStatusAdapter):
-    notice = "Floppy cannot report what changed, so every status sync reads your whole Floppy library. With a large library this can take a while."
+    notice = "The first status sync reads your whole Floppy library. Later syncs only read it again when Floppy reports a change."
     capabilities = {media: Capabilities(frozenset(Status), frozenset({Status.WATCHING, Status.ON_HOLD, Status.DROPPED}))
                     for media in ("movies", "shows")}
     effects = {
@@ -126,7 +129,13 @@ class StatusAdapter(NativeStatusAdapter):
             if key in bad:
                 result[key] = skipped(key, media, item, bad[key])
                 continue
-            history = read_rows(adapter, f"media/{key}/history")
+            plays, history = [], []
+            for entry in read_rows(adapter, f"media/{key}/history"):
+                (plays if media == "movies" and entry.get("record_type") == "movie_play" else history).append(entry)
+            if plays and not history:
+                result[key] = Record(key, media, item, Observation(ReadState.UNKNOWN, native_status="caught_up"),
+                                     {"consumption_id": consumption_id(row), "item_id": str(row.get("id") or "")})
+                continue
             ids = [self.consumption(entry) for entry in history]
             if not all(ids) or len(set(ids)) != len(ids):
                 result[key] = skipped(key, media, item, "floppy_status_duplicate_consumption" if all(ids) else "floppy_status_missing_consumption")
@@ -142,7 +151,7 @@ class StatusAdapter(NativeStatusAdapter):
             native = str(row.get("status"))
             protected = {
                 "entry": title_state(row, media, omit_status=True),
-                "history": sorted(digest(title_state(entry, media, omit_status=single)) for entry in history),
+                "history": sorted(digest(title_state(entry, media, omit_status=single)) for entry in [*history, *plays]),
                 "children": {kind: sorted(digest(season_state(entry) if kind == "season" else personal(entry)) for entry in children[key][kind])
                              for kind in ("season", "episode")},
                 "playback": sorted(digest(entry) for entry in playback[key]),
@@ -152,14 +161,11 @@ class StatusAdapter(NativeStatusAdapter):
             obs = (observation(native, self.statuses, protected, watchlisted=listed, rewatching=repeat)
                    if agrees else Observation(ReadState.UNKNOWN))
             result[key] = Record(key, media, item, obs, {
-                "consumption_id": consumption_id(row), "active_season": any(str(entry.get("status")) == "1" for entry in seasons),
+                "consumption_id": consumption_id(row), "item_id": str(row.get("id") or ""), "active_season": any(str(entry.get("status")) == "1" for entry in seasons),
                 "unknown_season": any(str(entry.get("status")) not in self.statuses for entry in seasons),
                 "dropped_season": any(str(entry.get("status")) == "4" for entry in seasons),
                 "has_playback": bool(playback[key]),
             })
-        after = self.titles(adapter)
-        if sorted(digest(personal(row)) for row in before) != sorted(digest(personal(row)) for row in after):
-            raise RuntimeError("floppy_status_snapshot_changed")
         return result
 
     def identify(self, row):
@@ -203,3 +209,35 @@ class StatusAdapter(NativeStatusAdapter):
         if (not isinstance(response, Mapping) or str(response.get("consumption_id")) != record.raw["consumption_id"]
                 or str(response.get("status")) != native or response.get("error") or response.get("errors")):
             raise RuntimeError("floppy_status_write_rejected")
+
+    def write_many(self, entries):
+        errors: list[Exception | None] = [None] * len(entries)
+        groups = defaultdict(list)
+        for position, (record, desired) in enumerate(entries):
+            if desired not in self.capabilities[record.media].writable or self.blockers(record, desired):
+                errors[position] = RuntimeError("floppy_status_transition_blocked")
+            elif str(record.raw.get("item_id") or "").isdigit():
+                groups[desired].append(position)
+            else:
+                groups[None].append(position)
+        adapter = None
+        for desired, positions in groups.items():
+            if desired is None or len(positions) == 1:
+                for n in positions:
+                    try:
+                        self.write(*entries[n])
+                    except Exception as exc:
+                        errors[n] = exc
+                continue
+            adapter = adapter or self.adapter()
+            for start in range(0, len(positions), BULK_SIZE):
+                chunk = positions[start:start + BULK_SIZE]
+                try:
+                    response = api_post(adapter, "library/bulk/status", json={"item_ids": [int(entries[n][0].raw["item_id"]) for n in chunk], "status": BULK_LABELS[desired]})
+                    if (not isinstance(response, Mapping) or response.get("success") is not True or response.get("created")
+                            or response.get("updated") != len(chunk)):
+                        raise RuntimeError("floppy_status_write_rejected")
+                except Exception as exc:
+                    for n in chunk:
+                        errors[n] = exc
+        return errors

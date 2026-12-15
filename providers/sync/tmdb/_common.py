@@ -3,118 +3,14 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude
 from __future__ import annotations
 
-import json
 import math
-import os
-import time
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Mapping
 
-from cw_platform import capture_mode
 from cw_platform.anime_mapping.service import mapped_or_default_media_type
 from cw_platform.id_map import canonical_key, ids_from, minimal as id_minimal
-from cw_platform.config_base import state_dir as cw_state_dir
 
-STATE_DIR: Path | None = None
-
-
-def _state_dir() -> Path:
-    if STATE_DIR is None:
-        return cw_state_dir()
-    return STATE_DIR
-
-
-def _pair_scope() -> str | None:
-    for k in ("CW_PAIR_KEY", "CW_PAIR_SCOPE", "CW_SYNC_PAIR", "CW_PAIR"):
-        v = os.getenv(k)
-        if v and str(v).strip():
-            return str(v).strip()
-    return None
-
-
-
-
-def _is_capture_mode() -> bool:
-    return capture_mode.active("TMDB")
-
-
-def _safe_scope(value: str) -> str:
-    s = "".join(ch if (ch.isalnum() or ch in ("-", "_", ".")) else "_" for ch in str(value))
-    s = s.strip("_ ")
-    while "__" in s:
-        s = s.replace("__", "_")
-    return s[:96] if s else "default"
-
-
-def state_file(name: str) -> Path:
-    scope = _pair_scope()
-    safe = _safe_scope(scope) if scope else "unscoped"
-    p = Path(name)
-    if p.suffix:
-        return _state_dir() / f"{p.stem}.{safe}{p.suffix}"
-    return _state_dir() / f"{name}.{safe}"
-
-
-def _legacy_path(path: Path) -> Path | None:
-    parts = path.stem.split(".")
-    if len(parts) < 2:
-        return None
-    legacy_name = ".".join(parts[:-1]) + path.suffix
-    legacy = path.with_name(legacy_name)
-    return None if legacy == path else legacy
-
-
-def _migrate_legacy_json(path: Path) -> None:
-    if str(_pair_scope() or "").startswith("cw2_"):
-        return
-    if path.exists() or _pair_scope() is None:
-        return
-    legacy = _legacy_path(path)
-    if not legacy or not legacy.exists():
-        return
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f"{path.name}.tmp")
-        tmp.write_bytes(legacy.read_bytes())
-        os.replace(tmp, path)
-    except Exception:
-        pass
-
-
-def read_json(path: Path) -> dict[str, Any]:
-    if _is_capture_mode() or _pair_scope() is None:
-        return {}
-    _migrate_legacy_json(path)
-    try:
-        return json.loads(path.read_text("utf-8") or "{}")
-    except Exception:
-        return {}
-
-
-def write_json(path: Path, data: Mapping[str, Any], *, indent: int | None = None, sort_keys: bool = True) -> None:
-    if _is_capture_mode() or _pair_scope() is None:
-        return
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        if indent is None:
-            tmp.write_text(
-                json.dumps(dict(data), ensure_ascii=False, separators=(",", ":"), sort_keys=sort_keys),
-                "utf-8",
-            )
-        else:
-            tmp.write_text(
-                json.dumps(dict(data), ensure_ascii=False, indent=indent, sort_keys=sort_keys),
-                "utf-8",
-            )
-        os.replace(tmp, path)
-    except Exception:
-        pass
-
-
-def now_epoch() -> int:
-    return int(time.time())
+from .._log import log as cw_log
 
 
 def as_int(v: Any) -> int | None:
@@ -220,19 +116,6 @@ def unresolved_item(item: Mapping[str, Any], reason: str) -> dict[str, Any]:
     return {"key": k, "reason": str(reason), "item": id_minimal(item)}
 
 
-def touch_feature_state(adapter: Any, feature: str, **fields: Any) -> None:
-    p = state_file(f"tmdb.{feature}.state.json")
-    data = read_json(p)
-    data.setdefault("provider", "TMDB")
-    data.setdefault("feature", feature)
-    data["updated_at"] = now_epoch()
-    for k, v in fields.items():
-        if v is None:
-            continue
-        data[k] = v
-    write_json(p, data)
-
-
 def _memo(adapter: Any, name: str) -> dict[str, Any]:
     memo = getattr(adapter, name, None)
     if not isinstance(memo, dict):
@@ -241,55 +124,54 @@ def _memo(adapter: Any, name: str) -> dict[str, Any]:
     return memo
 
 
-def _disk_cache(adapter: Any, name: str, path: Path) -> dict[str, Any]:
-    disk = _memo(adapter, name)
-    loaded_name = f"{name}_loaded"
-    if not bool(getattr(adapter, loaded_name, False)):
-        disk.update(read_json(path))
-        setattr(adapter, loaded_name, True)
-    return disk
+def _metadata_provider(adapter: Any) -> Any | None:
+    cached = getattr(adapter, "_tmdb_metadata_provider", None)
+    if cached is not None:
+        return cached or None
+    provider: Any = False
+    raw = getattr(adapter, "raw_cfg", None)
+    view = dict(raw) if isinstance(raw, Mapping) else {}
+    tmdb_raw = view.get("tmdb")
+    tmdb = dict(tmdb_raw) if isinstance(tmdb_raw, Mapping) else {}
+    metadata = view.get("metadata")
+    key = str(tmdb.get("api_key") or (metadata.get("tmdb_api_key") if isinstance(metadata, Mapping) else "") or "").strip()
+    if not key:
+        key = str(getattr(getattr(adapter, "cfg", None), "api_key", "") or "").strip()
+        tmdb["api_key"] = key
+    view["tmdb"] = tmdb
+    if key:
+        try:
+            from providers.metadata._meta_TMDB import TmdbProvider
+
+            provider = TmdbProvider(lambda: view, lambda _cfg: None)
+        except Exception:
+            provider = False
+    try:
+        setattr(adapter, "_tmdb_metadata_provider", provider)
+    except Exception:
+        pass
+    return provider or None
 
 
-def _external_ids_cache_path(feature: str) -> Path:
-    return state_file(f"tmdb.external_ids.{feature}.json")
+def _metadata_get(adapter: Any, path: str, params: Mapping[str, Any] | None = None) -> Mapping[str, Any] | None:
+    provider = _metadata_provider(adapter)
+    if provider is None:
+        return None
+    try:
+        data = provider.get_response(f"https://api.themoviedb.org/3/{path}", dict(params or {}), quiet_404=True).data
+    except Exception:
+        return None
+    return data if isinstance(data, Mapping) else None
 
 
-def _find_cache_path() -> Path:
-    return state_file("tmdb.find_cache.json")
-
-
-def external_ids(adapter: Any, tmdb_id: int, *, media_type: str, feature: str) -> dict[str, Any]:
+def external_ids(adapter: Any, tmdb_id: int, *, media_type: str) -> dict[str, Any]:
     mkey = f"{media_type}:{int(tmdb_id)}"
     memo = _memo(adapter, "_tmdb_external_ids_memo")
     if mkey in memo and isinstance(memo[mkey], dict):
         return dict(memo[mkey])
-
-    cache_path = _external_ids_cache_path(feature)
-    disk = _disk_cache(adapter, f"_tmdb_external_ids_disk_{feature}", cache_path)
-    cached = disk.get(mkey)
-    if isinstance(cached, Mapping):
-        out = dict(cached)
-        memo[mkey] = out
-        return out
-
-    client = getattr(adapter, "client", None)
-    if not client:
+    data = _metadata_get(adapter, f"{media_type}/{int(tmdb_id)}/external_ids")
+    if data is None:
         return {}
-    try:
-        r = client.get(
-            f"{client.BASE}/{media_type}/{int(tmdb_id)}/external_ids",
-            params=client._params(),
-        )
-    except Exception:
-        return {}
-    if not (200 <= r.status_code < 300):
-        return {}
-    try:
-        data = r.json() if (r.text or "").strip() else {}
-    except Exception:
-        data = {}
-    if not isinstance(data, Mapping):
-        data = {}
 
     out: dict[str, Any] = {}
     imdb_id = data.get("imdb_id")
@@ -300,13 +182,11 @@ def external_ids(adapter: Any, tmdb_id: int, *, media_type: str, feature: str) -
         out["tvdb"] = str(tvdb_id)
 
     memo[mkey] = dict(out)
-    disk[mkey] = dict(out)
-    write_json(cache_path, disk)
     return out
 
 
-def enrich_ids_dict(adapter: Any, ids: dict[str, Any], *, media_type: str, tmdb_id: int, feature: str) -> None:
-    ext = external_ids(adapter, tmdb_id, media_type=media_type, feature=feature)
+def enrich_ids_dict(adapter: Any, ids: dict[str, Any], *, media_type: str, tmdb_id: int) -> None:
+    ext = external_ids(adapter, tmdb_id, media_type=media_type)
     imdb = ext.get("imdb")
     if isinstance(imdb, str) and imdb.strip():
         ids["imdb"] = imdb.strip()
@@ -343,61 +223,17 @@ def resolve_tmdb_id(adapter: Any, item: Mapping[str, Any], *, want: str) -> int 
         return None
 
     memo = _memo(adapter, "_tmdb_find_memo")
-    cache_path = _find_cache_path()
-    disk = _disk_cache(adapter, "_tmdb_find_disk", cache_path)
-
-    if imdb:
-        mkey = f"imdb:{imdb}|{want}"
-        if mkey in memo:
-            return memo[mkey]
-        cached = disk.get(mkey)
-        if isinstance(cached, int):
-            memo[mkey] = cached
-            return cached
-        tid = _find_by_external(adapter, str(imdb), external_source="imdb_id", want=want)
-        memo[mkey] = tid
-        if tid is not None:
-            disk[mkey] = int(tid)
-            write_json(cache_path, disk)
-        return tid
-
-    if tvdb:
-        mkey = f"tvdb:{tvdb}|{want}"
-        if mkey in memo:
-            return memo[mkey]
-        cached = disk.get(mkey)
-        if isinstance(cached, int):
-            memo[mkey] = cached
-            return cached
-        tid = _find_by_external(adapter, str(tvdb), external_source="tvdb_id", want=want)
-        memo[mkey] = tid
-        if tid is not None:
-            disk[mkey] = int(tid)
-            write_json(cache_path, disk)
-        return tid
-
-    return None
+    source, value = ("imdb_id", str(imdb)) if imdb else ("tvdb_id", str(tvdb))
+    mkey = f"{source}:{value}|{want}"
+    if mkey not in memo:
+        memo[mkey] = _find_by_external(adapter, value, external_source=source, want=want)
+    return memo[mkey]
 
 
 def _find_by_external(adapter: Any, external_id: str, *, external_source: str, want: str) -> int | None:
-    client = getattr(adapter, "client", None)
-    if not client:
+    data = _metadata_get(adapter, f"find/{external_id}", {"external_source": external_source})
+    if data is None:
         return None
-
-    url = f"{client.BASE}/find/{external_id}"
-    try:
-        r = client.get(url, params=client._params({"external_source": external_source}))
-    except Exception:
-        return None
-    if not (200 <= r.status_code < 300):
-        return None
-    try:
-        data = r.json() if (r.text or "").strip() else {}
-    except Exception:
-        data = {}
-    if not isinstance(data, Mapping):
-        return None
-
     want = _norm_kind(want)
     results = data.get("movie_results") if want == "movie" else data.get("tv_results")
     if not isinstance(results, list) or not results:
@@ -408,12 +244,54 @@ def _find_by_external(adapter: Any, external_id: str, *, external_source: str, w
     return as_int(first.get("id"))
 
 
+def _read_pages(client: Any, url: str, *, feature: str, source: str) -> tuple[int, list[Mapping[str, Any]]]:
+    label = f"{feature} ({source})"
+    page = 1
+    total_pages = 1
+    total: int | None = None
+    rows: list[Mapping[str, Any]] = []
+    while page <= total_pages:
+        r = client.get(url, params=client._user_params({"page": page, "sort_by": "created_at.asc"}))
+        if not (200 <= r.status_code < 300):
+            cw_log("TMDB", feature, "warn", "http_failed", op="build_index", source=source, page=page, status=r.status_code)
+            raise RuntimeError(f"TMDb {label} fetch failed ({r.status_code})")
+        data = r.json() if (r.text or "").strip() else {}
+        results = data.get("results") if isinstance(data, Mapping) else None
+        if not isinstance(results, list) or any(not isinstance(row, Mapping) for row in results):
+            cw_log("TMDB", feature, "warn", "invalid_response", op="build_index", source=source, page=page)
+            raise RuntimeError(f"TMDb {label} fetch returned an invalid page")
+        found = as_int(data.get("total_results"))
+        if found is None or found < 0 or (total is not None and found != total):
+            raise RuntimeError(f"TMDb {label} changed during the read")
+        total = found
+        total_pages = as_int(data.get("total_pages")) or 0
+        rows.extend(results)
+        cw_log("TMDB", feature, "debug", "index_fetch_counts", source=source, page=page, total_pages=total_pages, batch=len(results))
+        page += 1
+    return total or 0, rows
+
+
+def _row_ids(rows: list[Mapping[str, Any]]) -> list[Any] | None:
+    ids = [row.get("id") for row in rows]
+    return ids if len(set(map(str, ids))) == len(ids) else None
+
+
+def account_rows(client: Any, account_id: Any, path: str, *, feature: str, source: str) -> list[Mapping[str, Any]]:
+    url = f"{client.BASE}/account/{account_id}/{path}"
+    total, rows = _read_pages(client, url, feature=feature, source=source)
+    if len(rows) == total and _row_ids(rows) is not None:
+        return rows
+    again_total, again = _read_pages(client, url, feature=feature, source=source)
+    ids = _row_ids(again)
+    if ids is not None and len(again) == again_total:
+        return again
+    if ids is None or again_total != total or len(again) > total or ids != _row_ids(rows):
+        raise RuntimeError(f"TMDb {feature} ({source}) read incomplete ({len(again)}/{again_total})")
+    cw_log("TMDB", feature, "info", "count_gap", source=source, total=total, rows=len(again))
+    return again
+
+
 __all__ = [
-    "STATE_DIR",
-    "state_file",
-    "read_json",
-    "write_json",
-    "now_epoch",
     "as_int",
     "key_of",
     "year_from_date",
@@ -422,8 +300,8 @@ __all__ = [
     "pick_media_type",
     "pick_watchlist_media_type",
     "unresolved_item",
-    "touch_feature_state",
     "external_ids",
     "enrich_ids_dict",
     "resolve_tmdb_id",
+    "account_rows",
 ]

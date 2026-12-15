@@ -137,7 +137,7 @@ def snapshot(adapter):
 
 
 class StatusAdapter(NativeStatusAdapter):
-    notice = "Scrob cannot report what changed, so every status sync reads your whole Scrob library. With a large library this can take a while."
+    notice = "The first status sync reads your whole Scrob library. Later syncs reuse unchanged watch history, so they are much quicker."
     capabilities = {
         "shows": Capabilities(frozenset({Status.PLANNED, Status.WATCHING, Status.COMPLETED, Status.DROPPED}),
                               frozenset({Status.WATCHING, Status.DROPPED})),

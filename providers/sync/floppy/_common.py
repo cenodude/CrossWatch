@@ -4,11 +4,18 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import os
+import re
+import uuid
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
+from cw_platform import capture_mode
 from cw_platform.anime_mapping.storage import query_edges
 from cw_platform.app_version import user_agent as http_user_agent
+from cw_platform.config_base import state_dir as cw_state_dir
 from cw_platform.id_map import canonical_key, coalesce_ids, ids_from, merge_ids, minimal as id_minimal
 from cw_platform.run_control import raise_if_cancelled
 from .._pagination import page_numbers
@@ -24,6 +31,12 @@ ANIME_BUCKET = "anime"
 TV_BUCKET = "tv"
 ANIME_ID_KEYS = ("mal", "anilist", "kitsu", "anidb")
 ANIME_LOOKUP_KEYS = ("tmdb", "tvdb", "imdb")
+
+CACHE_SCHEMA = 1
+CACHED_LISTS = frozenset({"media/movie", "media/tv", "media/anime", "media/season", "media/episode"})
+CACHED_HISTORY = re.compile(r"^media/(?:movie|tv|anime)/[^/]+/[^/]+(?:/\d+/\d+)?/history$")
+CACHED_ITEM_FIELDS = ("source", "media_id", "media_type", "library_media_type", "ids", "title", "image", "season_number", "episode_number")
+STATE_DIR: Path | None = None
 
 _LAYOUT_CACHE: dict[str, list[tuple[int, int]]] = {}
 _SEASONS_CACHE: dict[str, set[int] | None] = {}
@@ -200,7 +213,11 @@ def api_request(adapter: Any, method: str, path: str, *, ok: tuple[int, ...] = (
     headers.update({"Accept": "application/json", "Authorization": f"Bearer {client.api_token}", "User-Agent": http_user_agent(override_env="CW_FLOPPY_UA")})
     if method.upper() in {"POST", "PUT", "PATCH"}:
         headers.setdefault("Content-Type", "application/json")
-    resp = client.session.request(method.upper(), url, headers=headers, timeout=client.timeout, verify=client.verify_ssl, **kwargs)
+    try:
+        resp = client.session.request(method.upper(), url, headers=headers, timeout=client.timeout, verify=client.verify_ssl, **kwargs)
+    finally:
+        if method.upper() != "GET":
+            library_written(adapter)
     status = int(getattr(resp, "status_code", 0) or 0)
     if status in (401, 403):
         raise FloppyAuthError("Floppy rejected the API token", reason="invalid_api_token", status_code=status)
@@ -259,8 +276,125 @@ def _total_of(data: Mapping[str, Any]) -> int | None:
         return None
 
 
+def _state_dir() -> Path:
+    return cw_state_dir() if STATE_DIR is None else STATE_DIR
+
+
+def _cache_owner(adapter: Any) -> str | None:
+    client = getattr(adapter, "client", None)
+    token = str(getattr(client, "api_token", "") or "")
+    if not token:
+        return None
+    return hashlib.sha256(f"{getattr(client, 'api_base', '')}|{token}".encode()).hexdigest()[:24]
+
+
+def _cache_file(owner: str, name: str) -> Path:
+    return _state_dir() / f"floppy.cache.{owner}.{name}"
+
+
+def _cache_key(path: str, params: Mapping[str, Any] | None) -> str | None:
+    clean = str(path or "").strip("/")
+    if clean not in CACHED_LISTS and not CACHED_HISTORY.match(clean):
+        return None
+    query = sorted((str(k), str(v)) for k, v in dict(params or {}).items() if k not in {"limit", "offset"} and v is not None)
+    return json.dumps([clean, query], separators=(",", ":"))
+
+
+def library_written(adapter: Any) -> None:
+    try:
+        setattr(adapter, "_floppy_cache_stamp", "")
+    except Exception:
+        pass
+    owner = _cache_owner(adapter)
+    if owner is None:
+        return
+    try:
+        stamp = _cache_file(owner, "stamp")
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _cache_file(owner, "stamp.tmp")
+        tmp.write_text(uuid.uuid4().hex, "utf-8")
+        os.replace(tmp, stamp)
+    except OSError:
+        try:
+            for entry in _state_dir().glob(f"floppy.cache.{owner}.*.json"):
+                entry.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _cache_stamp(adapter: Any, owner: str) -> str:
+    memo = getattr(adapter, "_floppy_cache_stamp", None)
+    if isinstance(memo, str):
+        return memo
+    stamp = ""
+    try:
+        data = api_get(adapter, "library/activity")
+        activity = str(data.get("last_activity") or "") if isinstance(data, Mapping) else ""
+        if activity:
+            try:
+                nonce = _cache_file(owner, "stamp").read_text("utf-8").strip()
+            except OSError:
+                nonce = ""
+            stamp = f"{activity}|{nonce}"
+    except FloppyRequestError:
+        stamp = ""
+    try:
+        setattr(adapter, "_floppy_cache_stamp", stamp)
+    except Exception:
+        pass
+    return stamp
+
+
+def _cached_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    out = dict(row)
+    inner = row.get("item")
+    if isinstance(inner, Mapping):
+        out["item"] = {key: inner[key] for key in CACHED_ITEM_FIELDS if key in inner}
+    return out
+
+
+def _cache_load(file: Path, key: str, stamp: str) -> list[Mapping[str, Any]] | None:
+    try:
+        data = json.loads(file.read_text("utf-8"))
+    except Exception:
+        return None
+    if (not isinstance(data, dict) or data.get("schema") != CACHE_SCHEMA or data.get("key") != key or data.get("stamp") != stamp
+            or not isinstance(data.get("rows"), list) or not all(isinstance(row, dict) for row in data["rows"])):
+        return None
+    return data["rows"]
+
+
+def _cache_save(file: Path, key: str, stamp: str, rows: list[Mapping[str, Any]]) -> None:
+    try:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        tmp = file.with_name(f"{file.name}.tmp")
+        tmp.write_text(json.dumps({"schema": CACHE_SCHEMA, "key": key, "stamp": stamp, "rows": rows}, ensure_ascii=False, separators=(",", ":")), "utf-8")
+        os.replace(tmp, file)
+    except Exception:
+        pass
+
+
 def paged(adapter: Any, path: str, *, params: Mapping[str, Any] | None = None, require_total: bool = True,
           require_envelope: bool = False) -> list[Mapping[str, Any]]:
+    key = _cache_key(path, params) if require_total else None
+    owner = _cache_owner(adapter) if key and not capture_mode.active("FLOPPY") else None
+    if not key or owner is None:
+        return _read_pages(adapter, path, params=params, require_total=require_total, require_envelope=require_envelope)
+    stamp = _cache_stamp(adapter, owner)
+    if not stamp:
+        return _read_pages(adapter, path, params=params, require_total=require_total, require_envelope=require_envelope)
+    file = _cache_file(owner, f"{hashlib.sha256(key.encode()).hexdigest()[:24]}.json")
+    hit = _cache_load(file, key, stamp)
+    if hit is not None:
+        return hit
+    rows: list[Mapping[str, Any]] = [_cached_row(row) for row in _read_pages(adapter, path, params=params, require_total=require_total, require_envelope=require_envelope)]
+    if getattr(adapter, "_floppy_cache_stamp", None) == stamp:
+        _cache_save(file, key, stamp, rows)
+    return rows
+
+
+def _read_pages(adapter: Any, path: str, *, params: Mapping[str, Any] | None = None, require_total: bool = True,
+                require_envelope: bool = False) -> list[Mapping[str, Any]]:
     out: list[Mapping[str, Any]] = []
     base = dict(params or {})
     limit = max(1, min(PAGE_SIZE, int(base.pop("limit", PAGE_SIZE) or PAGE_SIZE)))
@@ -304,6 +438,7 @@ def paged(adapter: Any, path: str, *, params: Mapping[str, Any] | None = None, r
     if require_total and total is not None and len(out) != total:
         raise RuntimeError(f"floppy_incomplete_read:{path}:{len(out)}/{total}")
     return out
+
 
 def media_parts_from_item_id(value: Any) -> tuple[str | None, str | None, str | None, int | None, int | None]:
     parts = [p for p in str(value or "").strip("/").split("/") if p]

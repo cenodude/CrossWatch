@@ -91,6 +91,7 @@ def test_own_history_writes_drop_the_cache_and_status_drops_keep_it(server: Serv
     path = _common._history_path(_common._history_owner(adapter()))
     _history.build_index(adapter())
     assert path.exists()
+    assert path.parent == _common.STATE_DIR and path.name.startswith("scrob.history.")
     REAL_REQUEST(adapter(), "POST", "history/drop/show", json={"show_id": 1})
     REAL_REQUEST(adapter(), "GET", "history", params={"page": 1})
     assert path.exists()

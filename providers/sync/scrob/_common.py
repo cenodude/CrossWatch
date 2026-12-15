@@ -485,7 +485,7 @@ def _history_owner(adapter: Any) -> str:
 
 
 def _history_path(owner: str) -> Path:
-    return _state_dir() / "scrob" / f"history.{hashlib.sha256(owner.encode()).hexdigest()[:24]}.json"
+    return _state_dir() / f"scrob.history.{hashlib.sha256(owner.encode()).hexdigest()[:24]}.json"
 
 
 def history_written(adapter: Any) -> None:

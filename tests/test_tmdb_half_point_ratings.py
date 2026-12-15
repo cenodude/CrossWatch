@@ -40,7 +40,8 @@ class _Client:
 
     def get(self, url: str, params: Any = None) -> _Resp:
         path = url.split("/account/1/", 1)[1]
-        return _Resp({"total_pages": 1, "results": self.pages.get(path, [])})
+        rows = self.pages.get(path, [])
+        return _Resp({"total_pages": 1, "total_results": len(rows), "results": rows})
 
     def post(self, url: str, params: Any = None, json: Any = None) -> _Resp:
         self.posts.append((url, json))
@@ -55,7 +56,6 @@ def _adapter(client: _Client) -> SimpleNamespace:
 @pytest.fixture(autouse=True)
 def _quiet(monkeypatch):
     monkeypatch.setattr(ratings, "enrich_ids_dict", lambda *a, **kw: None)
-    monkeypatch.setattr(ratings, "touch_feature_state", lambda *a, **kw: None)
 
 
 @pytest.mark.parametrize("value,expected", [
