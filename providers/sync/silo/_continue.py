@@ -40,8 +40,8 @@ def _cards(adapter: Any) -> list[dict[str, Any]]:
 
 
 def view(adapter: Any) -> dict[str, dict[str, Any]]:
-    lib = library(adapter, feature=FEATURE)
     rows = in_progress_rows(adapter)
+    lib = library(adapter, feature=FEATURE, need=rows)
     cards = _cards(adapter)
     by_content = {str(card["content_id"]): card for card in cards}
     by_series = {str(card["series_id"]): card for card in cards if card.get("series_id")}

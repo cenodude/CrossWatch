@@ -24,6 +24,7 @@ from providers.sync._mod_common import safe_json
 
 
 PLANNING = 0
+PAUSED = 2
 COMPLETED = 3
 PAGE_SIZE = 200
 MAX_EMPTY_SEASONS = 2

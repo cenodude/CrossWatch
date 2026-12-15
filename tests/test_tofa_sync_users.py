@@ -194,6 +194,10 @@ def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> list[dict[str, Any
             return ResponseStub(200, {"items": FILES, "next_after": None})
         if path == "/media/m-alpha":
             return ResponseStub(200, {"files": [{"id": "f-alpha", "duration_ms": 6_000_000}]})
+        if path == "/media/batch":
+            return ResponseStub(200, [{"id": "m-alpha", "files": [{"id": "f-alpha", "duration_ms": 6_000_000}]}])
+        if path == "/media/changes":
+            return ResponseStub(200, {"changes": [], "latest_revision": 1, "requires_full_sync": int(kw["params"]["since_revision"]) <= 0})
         if path == "/media/f-alpha/progress":
             import time as _t
             return ResponseStub(200, {"completed": state["completed"], "completed_at": _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime())})

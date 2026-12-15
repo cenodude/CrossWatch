@@ -6,7 +6,6 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
@@ -18,6 +17,7 @@ from collections.abc import Iterator
 
 from cw_platform import capture_mode, manual_mode
 from cw_platform.config_base import state_dir as cw_state_dir
+from cw_platform.log_context import log_run_id
 from cw_platform.run_control import raise_if_cancelled
 
 import requests
@@ -38,17 +38,17 @@ DEFAULT_TIMEOUT = 20.0
 DEFAULT_MAX_RETRIES = 3
 DEFAULT_GET_PER_SEC = 10.0
 DEFAULT_POST_PER_SEC = 5.0
-LIBRARY_TTL_SEC = 600.0
-DETAIL_TTL_SEC = 30 * 86400
-FULL_RESYNC_SEC = 24 * 3600
 FEED_PAGE = 500
+DETAIL_BATCH = 50
 DETAILS_STATE = "details"
+DETAILS_HEAD_STATE = "details_head"
 MIN_POSITION_MS = 60000
 REQUIRED_CAPABILITIES = ("sync.user_state", "watch.bulk_status")
 WATCHED_RULE_CHOICES = (70, 75, 80, 85, 90, 95)
 
 _LIMITERS: dict[str, SimpleRateLimiter] = {}
-_LIBRARIES: dict[str, tuple[float, "Library"]] = {}
+_LIBRARIES: dict[str, tuple[str, "Library"]] = {}
+_RULES: dict[str, tuple[str, int]] = {}
 _SHARED_LOCK = threading.Lock()
 _STATE_LOCK = threading.Lock()
 
@@ -329,6 +329,7 @@ class Library:
         self.library_ids: set[str] = set()
         self.views: dict[frozenset[str], "Library"] = {}
         self.rows_by_library: dict[str, list[dict[str, Any]]] = {}
+        self.revision: int | None = None
 
     def add_row(self, row: Mapping[str, Any]) -> None:
         fid = str(row.get("media_file_id") or "")
@@ -362,11 +363,12 @@ class Library:
             self.episode_by_tmdb.setdefault(ep["tmdb_episode_id"], set()).add(coord)
 
 
-def build_library(rows_by_library: Mapping[str, list[dict[str, Any]]], allowed: Iterable[str] | None = None) -> Library:
+def build_library(rows_by_library: Mapping[str, list[dict[str, Any]]], allowed: Iterable[str] | None = None, revision: int | None = None) -> Library:
     lib = Library()
     keep = set(allowed or rows_by_library.keys())
     lib.library_ids = set(rows_by_library.keys())
     lib.rows_by_library = dict(rows_by_library)
+    lib.revision = revision
     for lid, rows in rows_by_library.items():
         if lid not in keep:
             continue
@@ -396,43 +398,125 @@ def list_libraries(adapter: Any) -> list[dict[str, str]]:
     return out
 
 
-def _full_library(adapter: Any, *, refresh: bool = False) -> Library:
+def media_head(adapter: Any, since: int | None) -> tuple[int | None, bool]:
+    try:
+        resp = tofa_request(adapter, "GET", "/media/changes", params={"since_revision": since or 0, "limit": 1})
+    except requests.RequestException:
+        return None, False
+    data = safe_json(resp) if resp.status_code == 200 else None
+    if not isinstance(data, Mapping):
+        return None, False
+    latest = as_int(data.get("latest_revision"))
+    if latest is None:
+        return None, False
+    return latest, since is not None and not data.get("requires_full_sync") and latest == since
+
+
+def media_changes(adapter: Any, since: int, *, feature: str) -> tuple[set[str], int, bool] | None:
+    changed: set[str] = set()
+    cursor = since
+    while True:
+        raise_if_cancelled()
+        resp = tofa_request(adapter, "GET", "/media/changes", params={"since_revision": cursor, "limit": FEED_PAGE})
+        if resp.status_code in (404, 405):
+            return None
+        _raise_for(resp, feature, "/media/changes")
+        data = safe_json(resp)
+        latest = as_int(data.get("latest_revision")) if isinstance(data, Mapping) else None
+        rows = data.get("changes") if isinstance(data, Mapping) else None
+        if latest is None or not isinstance(rows, list) or not all(isinstance(r, Mapping) for r in rows):
+            raise TofaSyncError(f"tofa_{feature}_invalid_changes")
+        if data.get("requires_full_sync"):
+            return set(), latest, True
+        revisions = [as_int(r.get("revision")) or 0 for r in rows]
+        changed.update(str(r.get("media_id")) for r in rows if r.get("media_id"))
+        last = max(revisions) if revisions else latest
+        if not rows or last >= latest:
+            return changed, latest, False
+        if last <= cursor:
+            raise TofaSyncError(f"tofa_{feature}_invalid_continuation")
+        cursor = last
+
+
+def _full_library(adapter: Any, *, refresh: bool = False, recheck: bool = False) -> Library:
     key = account_scope(adapter)
-    now = time.monotonic()
+    run = log_run_id.get() or ""
     with _SHARED_LOCK:
         hit = _LIBRARIES.get(key)
-    if hit and not refresh and not full_reads_only() and now - hit[0] < LIBRARY_TTL_SEC:
+    since: int | None = None
+    if hit and not refresh and not full_reads_only():
+        cached_run, cached = hit
+        if run and cached_run == run:
+            return cached
+        if not run and not recheck:
+            return cached
+        since = cached.revision
+    head, current = media_head(adapter, since)
+    if hit and current:
+        with _SHARED_LOCK:
+            _LIBRARIES[key] = (run, hit[1])
         return hit[1]
     rows_by_library: dict[str, list[dict[str, Any]]] = {}
     for row in list_libraries(adapter):
         rows_by_library[row["key"]] = cursor_pages(adapter, "/media/files", feature="library", params={"library_id": row["key"]}, valid=valid_file_row)
-    lib = build_library(rows_by_library)
+    lib = build_library(rows_by_library, revision=head)
     _info("library", "index_done", libraries=len(rows_by_library), movies=len(lib.movies), shows=len(lib.shows),
-          episodes=len(lib.episodes), files=len(lib.file_of))
+          episodes=len(lib.episodes), files=len(lib.file_of), revision=head)
     with _SHARED_LOCK:
-        _LIBRARIES[key] = (now, lib)
+        _LIBRARIES[key] = (run, lib)
     return lib
 
 
-def library(adapter: Any, *, refresh: bool = False, feature: str | None = None, libraries: set[str] | None = None) -> Library:
-    full = _full_library(adapter, refresh=refresh)
+def library(adapter: Any, *, refresh: bool = False, recheck: bool = False, feature: str | None = None,
+            libraries: set[str] | None = None) -> Library:
+    full = _full_library(adapter, refresh=refresh, recheck=recheck)
     allowed = frozenset(libraries or (selected_libraries(adapter, feature) if feature else set()))
     if not allowed:
         return full
     view = full.views.get(allowed)
     if view is None:
         missing = sorted(allowed - full.library_ids)
+        if missing and not refresh and set(missing) <= {row["key"] for row in list_libraries(adapter)}:
+            full = _full_library(adapter, refresh=True)
+            missing = sorted(allowed - full.library_ids)
+            view = full.views.get(allowed)
         if missing:
             _warn("library", "whitelisted_library_missing", scope_feature=feature, missing=missing)
             raise TofaSyncError("tofa_whitelisted_library_missing")
-        view = build_library(full.rows_by_library, allowed)
+    if view is None:
+        view = build_library(full.rows_by_library, allowed, revision=full.revision)
         full.views[allowed] = view
     return view
 
 
-def forget_library(adapter: Any) -> None:
-    with _SHARED_LOCK:
-        _LIBRARIES.pop(account_scope(adapter), None)
+class FreshResolver:
+    def __init__(self, adapter: Any, *, feature: str | None = None, libraries: set[str] | None = None) -> None:
+        self.adapter = adapter
+        self.view: dict[str, Any] = {"feature": feature, "libraries": libraries}
+        self.lib = library(adapter, **self.view)
+        self.rechecked = False
+
+    def resolve(self, item: Mapping[str, Any]) -> tuple[Any, str]:
+        target, kind = resolve_item(self.lib, item)
+        if target or kind not in ("movie", "episode", "show") or self.rechecked or log_run_id.get():
+            return target, kind
+        self.rechecked = True
+        try:
+            self.lib = library(self.adapter, recheck=True, **self.view)
+        except (TofaSyncError, requests.RequestException) as exc:
+            _warn("library", "library_recheck_failed", error=str(exc) or type(exc).__name__)
+            return target, kind
+        return resolve_item(self.lib, item)
+
+
+def library_for(adapter: Any, file_ids: Iterable[str], *, feature: str | None = None) -> Library:
+    lib = library(adapter, feature=feature)
+    if log_run_id.get() or full_reads_only():
+        return lib
+    full = library(adapter)
+    if full.revision is not None and any(fid not in full.file_of for fid in file_ids):
+        lib = library(adapter, recheck=True, feature=feature)
+    return lib
 
 
 def _norm_type(item: Mapping[str, Any]) -> str:
@@ -521,7 +605,8 @@ def minimal_for(lib: Library, kind: str, target: Any) -> dict[str, Any] | None:
         show = lib.shows.get(ep["media_id"]) if ep else None
         if not ep or not show or not show["ids"]:
             return None
-        out = {"type": "episode", "show_ids": dict(show["ids"]), "ids": {}, "season": ep["season"], "episode": ep["episode"]}
+        ep_ids = {"tmdb": str(ep["tmdb_episode_id"])} if ep.get("tmdb_episode_id") else {}
+        out = {"type": "episode", "show_ids": dict(show["ids"]), "ids": ep_ids, "season": ep["season"], "episode": ep["episode"]}
         if show["title"]:
             out["series_title"] = show["title"]
         return out
@@ -596,47 +681,104 @@ def _files_by_media(lib: Library) -> dict[str, list[str]]:
     return {mid: sorted(fids) for mid, fids in out.items()}
 
 
+def _detail_record(data: Mapping[str, Any], files: list[str]) -> dict[str, Any]:
+    per_file: dict[str, dict[str, Any]] = {}
+    for f in _detail_files(data):
+        fid = str(f.get("id") or "")
+        if not fid:
+            continue
+        width, _height = _dimensions(f)
+        per_file[fid] = {"duration_ms": as_int(f.get("duration_ms")), "created_at": iso_z(f.get("created_at")),
+                         "width": width or 0, "bitrate": as_int(f.get("bitrate")) or 0, "media": file_media_info(f)}
+    return {"files": files, "added_at": iso_z(data.get("added_at")), "file": per_file}
+
+
+def _expire_details(adapter: Any, cache: dict[str, Any], scope: str, revision: int | None, *, feature: str) -> None:
+    if revision is None:
+        return
+    head = as_int(read_state(DETAILS_HEAD_STATE, scope).get("revision"))
+    if head is not None and head >= revision:
+        return
+    if not cache:
+        write_state(DETAILS_HEAD_STATE, scope, {"revision": revision})
+        return
+    try:
+        found = media_changes(adapter, head, feature=feature) if head is not None else None
+    except (TofaSyncError, requests.RequestException) as exc:
+        _warn(feature, "detail_changes_failed", error=str(exc) or type(exc).__name__)
+        return
+    if found is None or found[2]:
+        dropped = len(cache)
+        cache.clear()
+        latest = revision if found is None else max(found[1], revision)
+    else:
+        changed, latest, _full = found
+        dropped = sum(1 for mid in changed if cache.pop(mid, None) is not None)
+    if dropped:
+        write_state(DETAILS_STATE, scope, cache)
+    write_state(DETAILS_HEAD_STATE, scope, {"revision": latest})
+    _dbg(feature, "detail_changes", dropped=dropped, revision=latest)
+
+
+def _fetch_details(adapter: Any, media_ids: list[str], *, feature: str) -> dict[str, Mapping[str, Any]]:
+    out: dict[str, Mapping[str, Any]] = {}
+    batch = True
+    for group in chunks(media_ids, DETAIL_BATCH):
+        raise_if_cancelled()
+        if batch:
+            resp = tofa_request(adapter, "POST", "/media/batch", json_body={"ids": group})
+            if resp.status_code in (404, 405):
+                batch = False
+            else:
+                rows = safe_json(resp) if resp.status_code == 200 else None
+                if isinstance(rows, list):
+                    for row in rows:
+                        if isinstance(row, Mapping) and str(row.get("id") or "") in group:
+                            out[str(row["id"])] = row
+                else:
+                    _dbg(feature, "detail_batch_failed", status=resp.status_code, count=len(group))
+        for mid in group:
+            if mid in out:
+                continue
+            resp = tofa_request(adapter, "GET", f"/media/{quote(mid, safe='')}")
+            data = safe_json(resp) if resp.status_code == 200 else None
+            if isinstance(data, Mapping):
+                out[mid] = data
+            else:
+                _dbg(feature, "detail_lookup_failed", media_id=mid, status=resp.status_code)
+    return out
+
+
 def media_details(adapter: Any, lib: Library, media_ids: Iterable[str], *, feature: str, strict: bool = False) -> dict[str, dict[str, Any]]:
     scope = server_scope(adapter)
     cache = read_state(DETAILS_STATE, scope)
-    now = int(time.time())
+    _expire_details(adapter, cache, scope, lib.revision, feature=feature)
     out: dict[str, dict[str, Any]] = {}
-    fetched = failed = 0
     by_media = _files_by_media(lib)
+    todo: list[str] = []
     for mid in dict.fromkeys(str(m) for m in media_ids if m):
-        files = by_media.get(mid, [])
         rec = cache.get(mid)
-        if isinstance(rec, Mapping) and rec.get("files") == files and now - int(rec.get("at") or 0) < DETAIL_TTL_SEC:
+        if isinstance(rec, Mapping) and rec.get("files") == by_media.get(mid, []):
             out[mid] = dict(rec)
-            continue
-        resp = tofa_request(adapter, "GET", f"/media/{quote(mid, safe='')}")
-        data = safe_json(resp) if resp.status_code == 200 else None
-        if not isinstance(data, Mapping):
-            failed += 1
-            _dbg(feature, "detail_lookup_failed", media_id=mid, status=resp.status_code)
-            if strict:
-                if fetched:
-                    write_state(DETAILS_STATE, scope, cache)
-                raise TofaSyncError(f"tofa_{feature}_detail_failed")
-            if isinstance(rec, Mapping):
-                out[mid] = dict(rec)
-            continue
-        per_file: dict[str, dict[str, Any]] = {}
-        for f in _detail_files(data):
-            fid = str(f.get("id") or "")
-            if not fid:
-                continue
-            width, _height = _dimensions(f)
-            per_file[fid] = {"duration_ms": as_int(f.get("duration_ms")), "created_at": iso_z(f.get("created_at")),
-                             "width": width or 0, "bitrate": as_int(f.get("bitrate")) or 0, "media": file_media_info(f)}
-        cache[mid] = {"at": now, "files": files, "added_at": iso_z(data.get("added_at")), "file": per_file}
+        else:
+            todo.append(mid)
+    fetched = _fetch_details(adapter, todo, feature=feature) if todo else {}
+    failed = [mid for mid in todo if mid not in fetched]
+    for mid, data in fetched.items():
+        cache[mid] = _detail_record(data, by_media.get(mid, []))
         out[mid] = dict(cache[mid])
-        fetched += 1
     if fetched:
         write_state(DETAILS_STATE, scope, cache)
-        _dbg(feature, "detail_lookups", fetched=fetched)
+    if fetched:
+        _dbg(feature, "detail_lookups", fetched=len(fetched))
     if failed:
-        _warn(feature, "detail_lookup_failed", count=failed)
+        _warn(feature, "detail_lookup_failed", count=len(failed))
+        if strict:
+            raise TofaSyncError(f"tofa_{feature}_detail_failed")
+        for mid in failed:
+            rec = cache.get(mid)
+            if isinstance(rec, Mapping):
+                out[mid] = dict(rec)
     return out
 
 
@@ -693,10 +835,9 @@ def _snapshot(adapter: Any, name: str, *, feature: str, kind: str, full: Callabl
         return rows
     scope = account_scope(adapter)
     state = read_state(name, scope)
-    now = int(time.time())
     rows = state.get("rows")
     cursor = str(state.get("cursor") or "")
-    if cursor and isinstance(rows, dict) and now - int(state.get("full_at") or 0) < FULL_RESYNC_SEC:
+    if cursor and isinstance(rows, dict):
         try:
             changes, nxt, reset = feed_changes(adapter, cursor, feature=feature)
         except (TofaSyncError, requests.RequestException) as exc:
@@ -708,12 +849,12 @@ def _snapshot(adapter: Any, name: str, *, feature: str, kind: str, full: Callabl
                 if change.get("kind") == kind:
                     apply(rows, change)
                     applied += 1
-            write_state(name, scope, {"cursor": nxt, "rows": rows, "full_at": int(state.get("full_at") or now)})
+            write_state(name, scope, {"cursor": nxt, "rows": rows})
             _info(feature, "feed_applied", changes=len(changes), applied=applied, rows=len(rows))
             return rows
         _info(feature, "feed_full_read", reason="requires_full_sync")
     rows, head = full()
-    write_state(name, scope, {"cursor": head, "rows": rows, "full_at": now})
+    write_state(name, scope, {"cursor": head, "rows": rows})
     _info(feature, "full_read", rows=len(rows))
     return rows
 
@@ -839,6 +980,33 @@ def watched_rule(adapter: Any) -> dict[str, Any]:
         "default_percent": as_int(default.get("percent")) or 90,
         "choices": list(WATCHED_RULE_CHOICES),
     }
+
+
+def watched_percent(adapter: Any) -> int:
+    return watched_rule_percent(adapter) or min(WATCHED_RULE_CHOICES)
+
+
+def watched_rule_percent(adapter: Any) -> int | None:
+    run = log_run_id.get() or ""
+    key = account_scope(adapter)
+    with _SHARED_LOCK:
+        hit = _RULES.get(key)
+    if run and hit and hit[0] == run:
+        return hit[1]
+    try:
+        percent = int(watched_rule(adapter)["percent"])
+    except (TofaSyncError, requests.RequestException, KeyError, TypeError, ValueError) as exc:
+        _dbg("watched_rule", "watched_rule_unavailable", error=str(exc) or type(exc).__name__)
+        return None
+    with _SHARED_LOCK:
+        _RULES[key] = (run, percent)
+    return percent
+
+
+def below_watched_rule(adapter: Any, position_ms: int, duration_ms: int | None) -> int:
+    if not duration_ms or duration_ms <= 0 or position_ms * 100 < duration_ms * min(WATCHED_RULE_CHOICES):
+        return position_ms
+    return min(position_ms, duration_ms * (watched_percent(adapter) - 1) // 100)
 
 
 def set_watched_rule(adapter: Any, percent: Any) -> dict[str, Any]:

@@ -54,6 +54,8 @@ class FakeServer:
         self.watchlist: list[dict[str, Any]] = []
         self.feed: list[dict[str, Any]] = []
         self.details: dict[str, dict[str, Any]] = {}
+        self.revision = 1
+        self.media_feed: list[dict[str, Any]] = []
         self.on("GET", "/libraries", lambda kw: ResponseStub(200, [{"id": MOVIES_LIB, "name": "Movies", "media_type": "movie"},
                                                                    {"id": TV_LIB, "name": "TV Shows", "media_type": "tv"}]))
         self.on("GET", "/media/files", self._files)
@@ -64,6 +66,8 @@ class FakeServer:
         self.on("POST", "/users/me/watchlist/batch", lambda kw: ResponseStub(204, None))
         self.on("GET", "/system/info", lambda kw: ResponseStub(200, {"version": "0.13.1", "capabilities": ["sync.user_state", "watch.bulk_status"]}))
         self.on("GET", "/users/me/state-changes", self._changes)
+        self.on("GET", "/media/changes", self._media_changes)
+        self.on("POST", "/media/batch", self._media_batch)
         for mid in {r["media_id"] for rows in FILES.values() for r in rows}:
             self.on("GET", f"/media/{mid}", lambda kw, mid=mid: ResponseStub(200, self.details.get(mid) or self._detail(mid)))
 
@@ -72,6 +76,21 @@ class FakeServer:
         files = [{"id": r["media_file_id"], "duration_ms": 6_000_000, "created_at": f"2025-01-0{i + 1}T00:00:00Z", "resolution": "1920x1080",
                   "video_range": "SDR", "audio_tracks": [{"codec": "ac3", "channels": 6, "channel_layout": "5.1"}]} for i, r in enumerate(rows)]
         return {"id": mid, "added_at": "2024-12-24T12:00:00Z", "files": files}
+
+    def touch(self, mid: str, kind: str = "upsert") -> None:
+        self.revision += 1
+        self.media_feed.append({"revision": self.revision, "media_id": mid, "library_id": "", "change_kind": kind})
+
+    def _media_changes(self, kw: dict[str, Any]) -> ResponseStub:
+        since = int(kw["params"]["since_revision"])
+        if since <= 0:
+            return ResponseStub(200, {"changes": [], "latest_revision": self.revision, "requires_full_sync": True})
+        rows = [c for c in self.media_feed if c["revision"] > since][:int(kw["params"]["limit"])]
+        return ResponseStub(200, {"changes": rows, "latest_revision": self.revision, "requires_full_sync": False})
+
+    def _media_batch(self, kw: dict[str, Any]) -> ResponseStub:
+        known = {r["media_id"] for rows in FILES.values() for r in rows}
+        return ResponseStub(200, [self.details.get(mid) or self._detail(mid) for mid in kw["json"]["ids"] if mid in known])
 
     def mark(self, fid: str, completed: bool, completed_at: str | None = None) -> None:
         if completed:
@@ -190,7 +209,7 @@ def test_history_index_needs_every_file_of_an_edition(server: FakeServer) -> Non
     index = _adapter().build_index("history")
     episode = index["tmdb:300#s01e01"]
     assert episode["watched_at"] == "2023-01-01T10:00:00Z"
-    assert episode["show_ids"] == {"tmdb": "300", "imdb": "tt0300", "tvdb": "3000"} and episode["ids"] == {}
+    assert episode["show_ids"] == {"tmdb": "300", "imdb": "tt0300", "tvdb": "3000"} and episode["ids"] == {"tmdb": "9001"}
 
 
 def test_history_add_writes_dated_batch_for_default_edition(server: FakeServer) -> None:
@@ -310,13 +329,13 @@ def test_watchlist_index_and_batch_writes(server: FakeServer) -> None:
 def test_progress_index_reads_positions_and_durations(server: FakeServer) -> None:
     server.state = {"f-alpha": {"completed": False, "position_ms": 600000, "last_watched_at": "2026-11-01T21:00:00Z"},
                     "f-e2": {"completed": False, "position_ms": 0}}
-    server.on("GET", "/media/m-alpha", lambda kw: ResponseStub(200, {"files": [{"id": "f-alpha", "duration_ms": 6000000}]}))
+    server.details["m-alpha"] = {"id": "m-alpha", "files": [{"id": "f-alpha", "duration_ms": 6000000}]}
     index = _adapter().build_index("progress")
     item = index["tmdb:100"]
     assert item["progress_ms"] == 600000 and item["duration_ms"] == 6000000 and item["progress_percent"] == 10.0
     assert item["progress_at"] == "2026-11-01T21:00:00Z" and len(index) == 1
     _adapter().build_index("progress")
-    assert server.count("GET", "/media/m-alpha") == 1
+    assert server.count("POST", "/media/batch") == 1 and server.count("GET", "/media/m-alpha") == 0
 
 
 def test_progress_add_skips_completed_and_short_positions(server: FakeServer) -> None:
@@ -401,7 +420,7 @@ def test_feed_reset_or_failure_falls_back_to_a_full_read(server: FakeServer) -> 
         _adapter().build_index("history")
 
 
-def test_feed_snapshot_is_fully_reread_once_a_day(server: FakeServer, tmp_path: Any) -> None:
+def test_feed_snapshot_has_no_time_based_full_read(server: FakeServer, tmp_path: Any) -> None:
     import json as _json
 
     from providers.sync.tofa import _common
@@ -411,10 +430,11 @@ def test_feed_snapshot_is_fully_reread_once_a_day(server: FakeServer, tmp_path: 
     adapter.build_index("history")
     path = _common.state_path("feed_watched", _common.account_scope(adapter))
     state = _json.loads(path.read_text(encoding="utf-8"))
-    state["full_at"] -= _common.FULL_RESYNC_SEC + 1
+    assert set(state) == {"cursor", "rows"}
+    state["full_at"] = 0
     path.write_text(_json.dumps(state), encoding="utf-8")
     _adapter().build_index("history")
-    assert server.count("GET", "/users/me/watch-state") == 2 and server.count("GET", "/users/me/state-changes") == 0
+    assert server.count("GET", "/users/me/watch-state") == 1 and server.count("GET", "/users/me/state-changes") == 1
 
 
 def test_watchlist_feed_keeps_titles_and_dates(server: FakeServer) -> None:
@@ -447,8 +467,8 @@ def test_collection_dates_and_opt_in_media_info(server: FakeServer) -> None:
     assert plain["tmdb:300#s01e01"]["collected_at"] == "2025-01-01T00:00:00Z"
     assert plain["tmdb:300#s01e02"]["collected_at"] == "2025-01-03T00:00:00Z"
     assert "media_info" not in plain["tmdb:300#show"]
-    detail_calls = sum(1 for c in server.calls if c["path"].startswith("/media/m-") or c["path"] == "/media/show-1")
-    assert detail_calls == 3
+    batches = [c["json"]["ids"] for c in server.calls if c["path"] == "/media/batch"]
+    assert len(batches) == 1 and sorted(batches[0]) == ["m-alpha", "m-beta", "show-1"]
 
     rich = _adapter(collection=[]).build_index("collection")
     assert "media_info" not in rich["tmdb:200"]
@@ -458,7 +478,7 @@ def test_collection_dates_and_opt_in_media_info(server: FakeServer) -> None:
     assert on["tmdb:200"]["format"] == "digital"
     assert on["tmdb:200"]["media_info"] == {"resolution": "uhd_4k", "hdr": "hdr10", "audio": "dts_x", "audio_channels": "7.1"}
     assert on["tmdb:300#s01e01"]["media_info"]["resolution"] == "hd_1080p"
-    assert sum(1 for c in server.calls if c["path"].startswith("/media/m-") or c["path"] == "/media/show-1") == 3
+    assert server.count("POST", "/media/batch") == 1
 
 
 def test_collection_details_refetch_only_changed_titles(server: FakeServer) -> None:
@@ -471,15 +491,65 @@ def test_collection_details_refetch_only_changed_titles(server: FakeServer) -> N
         _adapter().build_index("collection")
     finally:
         FILES[MOVIES_LIB].pop()
-    assert server.count("GET", "/media/m-alpha") == 2
-    assert server.count("GET", "/media/m-beta") == 1 and server.count("GET", "/media/show-1") == 1
+    batches = [sorted(c["json"]["ids"]) for c in server.calls if c["path"] == "/media/batch"]
+    assert batches == [["m-alpha", "m-beta", "show-1"], ["m-alpha"]]
+
+
+def test_collection_details_follow_the_media_change_feed(server: FakeServer) -> None:
+    from providers.sync.tofa import _common
+
+    _adapter().build_index("collection")
+    server.details["m-beta"] = {"id": "m-beta", "added_at": "2023-03-03T03:03:03Z", "files": [{"id": "f-beta"}, {"id": "f-beta-dc"}]}
+    _common._LIBRARIES.clear()
+    assert _adapter().build_index("collection")["tmdb:200"]["collected_at"] == "2024-12-24T12:00:00Z"
+    server.touch("m-beta")
+    _common._LIBRARIES.clear()
+    assert _adapter().build_index("collection")["tmdb:200"]["collected_at"] == "2023-03-03T03:03:03Z"
+    batches = [sorted(c["json"]["ids"]) for c in server.calls if c["path"] == "/media/batch"]
+    assert batches == [["m-alpha", "m-beta", "show-1"], ["m-beta"]]
+
+
+def test_collection_details_fall_back_to_single_reads_on_older_servers(server: FakeServer) -> None:
+    server.on("POST", "/media/batch", lambda kw: ResponseStub(404, {"error": "not_found"}))
+    index = _adapter().build_index("collection")
+    assert index["tmdb:100"]["collected_at"] == "2024-12-24T12:00:00Z"
+    assert server.count("GET", "/media/m-alpha") == 1 and server.count("GET", "/media/show-1") == 1
 
 
 def test_collection_detail_failure_keeps_items_without_details(server: FakeServer) -> None:
+    server.on("POST", "/media/batch", lambda kw: ResponseStub(200, [server._detail(m) for m in kw["json"]["ids"] if m != "m-beta"]))
     server.on("GET", "/media/m-beta", lambda kw: ResponseStub(500, {"error": "internal"}))
     index = _adapter().build_index("collection")
     assert "tmdb:200" in index and "collected_at" not in index["tmdb:200"]
     assert index["tmdb:100"]["collected_at"] == "2024-12-24T12:00:00Z"
+    assert server.count("GET", "/media/m-beta") == 1 and server.count("GET", "/media/m-alpha") == 0
+
+
+def test_collection_details_stay_expired_when_the_refetch_breaks_off(server: FakeServer) -> None:
+    import requests
+    from providers.sync.tofa import _common
+
+    _adapter().build_index("collection")
+    server.details["m-beta"] = {"id": "m-beta", "added_at": "2023-03-03T03:03:03Z", "files": [{"id": "f-beta"}, {"id": "f-beta-dc"}]}
+    server.touch("m-beta")
+
+    def broken(kw: dict[str, Any]) -> ResponseStub:
+        raise requests.ConnectionError("down")
+
+    server.on("POST", "/media/batch", broken)
+    _common._LIBRARIES.clear()
+    with pytest.raises(Exception):
+        _adapter().build_index("collection")
+    server.on("POST", "/media/batch", server._media_batch)
+    _common._LIBRARIES.clear()
+    assert _adapter().build_index("collection")["tmdb:200"]["collected_at"] == "2023-03-03T03:03:03Z"
+
+
+def test_failed_detail_batch_falls_back_to_single_reads(server: FakeServer) -> None:
+    server.on("POST", "/media/batch", lambda kw: ResponseStub(500, {"error": "internal"}))
+    index = _adapter().build_index("collection")
+    assert index["tmdb:100"]["collected_at"] == "2024-12-24T12:00:00Z" and index["tmdb:200"]["collected_at"] == "2024-12-24T12:00:00Z"
+    assert server.count("POST", "/media/batch") == 1 and server.count("GET", "/media/m-alpha") == 1 and server.count("GET", "/media/m-beta") == 1
 
 
 def _prefs_server(server: FakeServer, playback: dict[str, Any]) -> list[dict[str, Any]]:
@@ -703,3 +773,184 @@ def test_state_files_live_in_the_config_folder(monkeypatch: pytest.MonkeyPatch, 
     _common.write_state("feed_watched", "scope", {"cursor": "c1"})
     assert (tmp_path / ".cw_state" / "tofa_feed_watched.scope.json").is_file()
     assert _common.read_state("feed_watched", "scope") == {"cursor": "c1"}
+
+
+def _in_run(run_id: str, fn: Callable[[], Any]) -> Any:
+    from cw_platform.log_context import log_run_id
+
+    token = log_run_id.set(run_id)
+    try:
+        return fn()
+    finally:
+        log_run_id.reset(token)
+
+
+def test_library_is_reread_only_when_the_media_feed_moves(server: FakeServer) -> None:
+    _in_run("run-1", lambda: _adapter().build_index("collection"))
+    _in_run("run-1", lambda: _adapter().build_index("history"))
+    assert server.count("GET", "/libraries") == 1 and server.count("GET", "/media/changes") == 1
+
+    _in_run("run-2", lambda: _adapter().build_index("history"))
+    assert server.count("GET", "/libraries") == 1 and server.count("GET", "/media/changes") == 2
+
+    server.touch("m-alpha")
+    _in_run("run-3", lambda: _adapter().build_index("history"))
+    assert server.count("GET", "/libraries") == 2
+
+    server.on("GET", "/media/changes", lambda kw: ResponseStub(200, {"changes": [], "latest_revision": server.revision, "requires_full_sync": True}))
+    _in_run("run-4", lambda: _adapter().build_index("history"))
+    assert server.count("GET", "/libraries") == 3
+
+
+def test_library_without_media_feed_rereads_every_run(server: FakeServer) -> None:
+    server.on("GET", "/media/changes", lambda kw: ResponseStub(404, {"error": "not_found"}))
+    _in_run("run-1", lambda: _adapter().build_index("history"))
+    _in_run("run-1", lambda: _adapter().build_index("history"))
+    _in_run("run-2", lambda: _adapter().build_index("history"))
+    assert server.count("GET", "/libraries") == 2
+
+
+def test_library_without_media_feed_rereads_only_for_writes_outside_runs(server: FakeServer) -> None:
+    server.on("GET", "/media/changes", lambda kw: ResponseStub(404, {"error": "not_found"}))
+    _adapter().build_index("history")
+    server.calls.clear()
+    server.state["f-gone"] = {"completed": False, "position_ms": 600_000}
+    try:
+        for _ in range(3):
+            _adapter().build_index("progress")
+        assert server.count("GET", "/libraries") == 0 and server.count("GET", "/media/files") == 0
+        res = _adapter().add("history", [{"type": "movie", "ids": {"tmdb": "999"}, "watched_at": "2024-01-01T00:00:00Z"},
+                                         {"type": "movie", "ids": {"tmdb": "998"}, "watched_at": "2024-01-01T00:00:00Z"}])
+        assert [u["status"] for u in res["unresolved"]] == ["not_in_library", "not_in_library"]
+        assert server.count("GET", "/libraries") == 1
+    finally:
+        server.state.pop("f-gone", None)
+
+
+def test_whitelisted_library_created_after_the_last_read_is_found(server: FakeServer) -> None:
+    from providers.sync.tofa import _common
+
+    _adapter().build_index("history")
+    extra = {"id": "lib-new", "name": "New", "media_type": "movie"}
+    libraries = [{"id": MOVIES_LIB, "name": "Movies", "media_type": "movie"}, {"id": TV_LIB, "name": "TV Shows", "media_type": "tv"}, extra]
+    server.on("GET", "/libraries", lambda kw: ResponseStub(200, libraries))
+    FILES["lib-new"] = [_movie("f-new", "m-new", 777, "New")]
+    try:
+        view = _common.library(_adapter(), libraries={"lib-new"})
+        assert list(view.file_of) == ["f-new"]
+        with pytest.raises(Exception, match="tofa_whitelisted_library_missing"):
+            _common.library(_adapter(), libraries={"lib-gone"})
+    finally:
+        FILES.pop("lib-new", None)
+
+
+def test_failed_library_recheck_leaves_the_item_unresolved(server: FakeServer) -> None:
+    _adapter().build_index("history")
+    server.touch("m-alpha")
+    server.on("GET", "/libraries", lambda kw: ResponseStub(500, {"error": "internal"}))
+    res = _adapter().add("history", [{"type": "movie", "ids": {"tmdb": "999"}, "watched_at": "2024-01-01T00:00:00Z"},
+                                     {"type": "movie", "ids": {"tmdb": "100"}, "watched_at": "2024-01-01T00:00:00Z"}])
+    assert res["confirmed_keys"] == ["tmdb:100"] and res["unresolved"][0]["key"] == "tmdb:999"
+
+
+def test_writes_outside_runs_recheck_the_library_once_on_a_miss(server: FakeServer) -> None:
+    _adapter().build_index("history")
+    server.calls.clear()
+    FILES[MOVIES_LIB].append(_movie("f-delta", "m-delta", 400, "Delta"))
+    try:
+        res = _adapter().add("history", [{"type": "movie", "ids": {"tmdb": "400"}, "watched_at": "2024-01-01T00:00:00Z"},
+                                         {"type": "movie", "ids": {"tmdb": "999"}, "watched_at": "2024-01-01T00:00:00Z"}])
+        assert res["confirmed_keys"] == [] and server.count("GET", "/media/changes") == 1 and server.count("GET", "/libraries") == 0
+
+        server.touch("m-delta")
+        server.calls.clear()
+        res = _adapter().add("history", [{"type": "movie", "ids": {"tmdb": "400"}, "watched_at": "2024-01-01T00:00:00Z"},
+                                         {"type": "movie", "ids": {"tmdb": "999"}, "watched_at": "2024-01-01T00:00:00Z"}])
+        assert res["confirmed_keys"] == ["tmdb:400"] and server.count("GET", "/media/changes") == 1 and server.count("GET", "/libraries") == 1
+
+        server.calls.clear()
+        _in_run("run-1", lambda: _adapter().add("history", [{"type": "movie", "ids": {"tmdb": "999"}, "watched_at": "2024-01-01T00:00:00Z"}]))
+        assert server.count("GET", "/media/changes") == 1 and server.count("GET", "/libraries") == 0
+    finally:
+        FILES[MOVIES_LIB].pop()
+
+
+def test_progress_write_without_a_known_runtime_is_held_back(server: FakeServer) -> None:
+    _prefs_server(server, {"default_quality": "auto"})
+    writes: dict[str, int] = {}
+    server.on("POST", "/media/batch", lambda kw: ResponseStub(500, {"error": "internal"}))
+    server.on("GET", "/media/m-alpha", lambda kw: ResponseStub(500, {"error": "internal"}))
+    server.on("PUT", "/media/f-alpha/progress", lambda kw: writes.update({"f-alpha": kw["json"]["position_ms"]}) or ResponseStub(200, {"position_ms": kw["json"]["position_ms"]}))
+    movie = {"type": "movie", "ids": {"tmdb": "100"}, "progress_ms": 5_580_000}
+    res = _adapter().add("progress", [movie])
+    assert writes == {} and res["unresolved"][0]["status"] == "missing_duration"
+    res = _adapter().add("progress", [{**movie, "progress_ms": 3_000_000, "duration_ms": 6_000_000}])
+    assert writes == {"f-alpha": 3_000_000} and res["confirmed_keys"] == ["tmdb:100"]
+
+    server.on("POST", "/media/batch", server._media_batch)
+    server.details["m-alpha"] = {"id": "m-alpha", "added_at": "2024-12-24T12:00:00Z", "files": [{"id": "f-alpha", "duration_ms": None}]}
+    writes.clear()
+    res = _adapter().add("progress", [movie])
+    assert writes == {} and res["unresolved"][0]["status"] == "missing_duration"
+
+
+def test_watched_rule_read_failure_is_retried_within_a_run(server: FakeServer) -> None:
+    from providers.sync.tofa import _common
+
+    calls = {"n": 0}
+
+    def info(kw: dict[str, Any]) -> ResponseStub:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return ResponseStub(500, {"error": "internal"})
+        return ResponseStub(200, {"capabilities": [], "watched_rule": {"credits": True, "percent": 90, "earlier_episodes": True}})
+
+    server.on("GET", "/system/info", info)
+    server.on("GET", "/users/me", lambda kw: ResponseStub(200, {"id": "u-1", "preferences": {"playback": {}}}))
+    ad = _adapter()
+    got = _in_run("run-1", lambda: [_common.watched_percent(ad), _common.watched_percent(ad), _common.watched_percent(ad)])
+    assert got == [70, 90, 90] and calls["n"] == 2
+
+
+def test_progress_policy_tells_the_planner_about_the_tofa_watched_rule() -> None:
+    from cw_platform.orchestrator._progress_completion import fcfg_for_progress_target
+    from providers.sync._mod_TOFA import OPS
+
+    assert fcfg_for_progress_target({"max_percent": 95}, OPS)["max_percent"] == 90
+
+
+def test_progress_at_the_tofa_watched_rule_is_left_to_history(server: FakeServer) -> None:
+    _prefs_server(server, {"watched_rule": {"custom": True, "percent": 80, "credits": True, "earlier_episodes": True}})
+    writes: list[int] = []
+
+    def put(kw: dict[str, Any]) -> ResponseStub:
+        writes.append(kw["json"]["position_ms"])
+        return ResponseStub(200, {"position_ms": kw["json"]["position_ms"]})
+
+    server.on("PUT", "/media/f-alpha/progress", put)
+    server.on("PUT", "/media/f-e2/progress", put)
+    res = _adapter().add("progress", [{"type": "movie", "ids": {"tmdb": "100"}, "progress_ms": 5_100_000},
+                                      {"type": "episode", "show_ids": {"tmdb": "300"}, "season": 1, "episode": 2, "progress_ms": 3_000_000}])
+    assert writes == [3_000_000] and res["confirmed_keys"] == ["tmdb:300#s01e02"] and res["skipped_keys"] == ["tmdb:100"]
+    res = _adapter().add("progress", [{"type": "movie", "ids": {"tmdb": "100"}, "progress_ms": 4_740_000}])
+    assert writes[-1] == 4_740_000 and res["confirmed_keys"] == ["tmdb:100"]
+
+
+def test_progress_reads_the_watched_rule_once_per_batch(server: FakeServer) -> None:
+    _prefs_server(server, {"watched_rule": {"custom": True, "percent": 95, "credits": True, "earlier_episodes": True}})
+    server.on("PUT", "/media/f-alpha/progress", lambda kw: ResponseStub(200, {"position_ms": kw["json"]["position_ms"]}))
+    server.on("PUT", "/media/f-e2/progress", lambda kw: ResponseStub(200, {"position_ms": kw["json"]["position_ms"]}))
+    res = _adapter().add("progress", [{"type": "movie", "ids": {"tmdb": "100"}, "progress_ms": 5_100_000},
+                                      {"type": "episode", "show_ids": {"tmdb": "300"}, "season": 1, "episode": 2, "progress_ms": 5_000_000}])
+    assert sorted(res["confirmed_keys"]) == ["tmdb:100", "tmdb:300#s01e02"]
+    assert server.count("GET", "/system/info") == 1 and server.count("GET", "/users/me") == 1
+
+
+def test_progress_near_the_end_waits_when_the_watched_rule_is_unreadable(server: FakeServer) -> None:
+    writes: list[int] = []
+    server.on("GET", "/system/info", lambda kw: ResponseStub(500, {"error": "internal"}))
+    server.on("PUT", "/media/f-alpha/progress", lambda kw: writes.append(kw["json"]["position_ms"]) or ResponseStub(200, {"position_ms": kw["json"]["position_ms"]}))
+    res = _adapter().add("progress", [{"type": "movie", "ids": {"tmdb": "100"}, "progress_ms": 5_100_000}])
+    assert writes == [] and res["unresolved"][0]["status"] == "watched_rule_unavailable"
+    res = _adapter().add("progress", [{"type": "movie", "ids": {"tmdb": "100"}, "progress_ms": 3_000_000}])
+    assert writes == [3_000_000] and res["confirmed_keys"] == ["tmdb:100"]

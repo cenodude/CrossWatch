@@ -15,6 +15,7 @@ from typing import Any, Iterable, Mapping
 from urllib.parse import quote
 
 from cw_platform import capture_mode
+from cw_platform.log_context import log_run_id
 from cw_platform.run_control import raise_if_cancelled
 
 import requests
@@ -43,8 +44,8 @@ DEFAULT_TIMEOUT = 20.0
 DEFAULT_MAX_RETRIES = 3
 DEFAULT_GET_PER_SEC = 20.0
 DEFAULT_POST_PER_SEC = 10.0
-LIBRARY_TTL_SEC = 600.0
-DETAIL_TTL_SEC = 30 * 86400
+ADMIN_ITEMS_BATCH = 100
+CATALOG_TYPES = ("movie", "series", "episode")
 FILES_STATE = "files"
 
 _MOVIE_RE = re.compile(r"^movie-(tmdb|imdb|tvdb)-([a-z0-9]+)$")
@@ -52,7 +53,7 @@ _SERIES_RE = re.compile(r"^series-(tvdb|tmdb|imdb)-([a-z0-9]+)$")
 _EPISODE_RE = re.compile(r"^episode-(tvdb|tmdb|imdb)-([a-z0-9]+)-(\d+)-(\d+)$")
 
 _LIMITERS: dict[str, SimpleRateLimiter] = {}
-_LIBRARIES: dict[str, tuple[float, "Library"]] = {}
+_LIBRARIES: dict[str, tuple[str, "Library"]] = {}
 _SHARED_LOCK = threading.Lock()
 _STATE_LOCK = threading.Lock()
 
@@ -301,6 +302,13 @@ def row_ids(row: Mapping[str, Any]) -> dict[str, str]:
     return {k: v for k, v in ids.items() if v}
 
 
+def overlay_of(row: Mapping[str, Any]) -> str:
+    raw = row.get("overlay_summary")
+    if not isinstance(raw, Mapping) or not raw:
+        return ""
+    return hashlib.sha256(json.dumps(raw, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:16]
+
+
 class Library:
     def __init__(self) -> None:
         self.movies: dict[str, dict[str, Any]] = {}
@@ -318,6 +326,12 @@ class Library:
         self.views: dict[frozenset[str], "Library"] = {}
         self.listed: set[str] = set()
         self.series_episodes: dict[str, list[str]] | None = None
+        self.unknown: set[str] = set()
+        self.head: dict[str, tuple[int, str]] = {}
+        self.no_ids: set[str] = set()
+
+    def has(self, cid: str) -> bool:
+        return cid in self.movies or cid in self.series or cid in self.episodes
 
     def episodes_of(self, series_id: str) -> list[str]:
         if self.series_episodes is None:
@@ -358,7 +372,7 @@ class Library:
         cid = str(row.get("content_id") or "")
         ids = self._listed_ids(cid, row)
         rec = {"content_id": cid, "ids": dict(ids), "title": str(row.get("title") or "").strip(), "year": as_int(row.get("year")), "runtime": as_int(row.get("runtime")),
-               "added_at": iso_z(row.get("added_at"))}
+               "added_at": iso_z(row.get("added_at")), "overlay": overlay_of(row)}
         self.movies[cid] = rec
         for k, v in ids.items():
             self.movie_by_id.setdefault(f"{k}:{v}", cid)
@@ -388,6 +402,7 @@ class Library:
             "series_title": str(row.get("series_title") or "").strip(),
             "runtime": as_int(row.get("runtime")),
             "added_at": iso_z(row.get("added_at")),
+            "overlay": overlay_of(row),
         }
         self.episode_by_coord.setdefault((sid, s, e), cid)
 
@@ -455,8 +470,9 @@ def _membership(adapter: Any, lib: Library) -> dict[str, str]:
     return lib.library_of
 
 
-def library(adapter: Any, *, refresh: bool = False, feature: str | None = None, libraries: set[str] | None = None) -> Library:
-    full = _full_library(adapter, refresh=refresh)
+def library(adapter: Any, *, refresh: bool = False, feature: str | None = None, libraries: set[str] | None = None,
+            need: Iterable[str] = (), recheck: bool = False) -> Library:
+    full = _full_library(adapter, refresh=refresh, need=need, recheck=recheck)
     allowed = frozenset(libraries or (selected_libraries(adapter, feature) if feature else set()))
     if not allowed:
         return full
@@ -472,24 +488,98 @@ def library(adapter: Any, *, refresh: bool = False, feature: str | None = None, 
     return view
 
 
-def _full_library(adapter: Any, *, refresh: bool = False) -> Library:
-    key = f"{server_scope(adapter)}|{account_scope(adapter)}"
-    now = time.monotonic()
+def _library_key(adapter: Any) -> str:
+    return f"{server_scope(adapter)}|{account_scope(adapter)}"
+
+
+def _full_library(adapter: Any, *, refresh: bool = False, need: Iterable[str] = (), recheck: bool = False) -> Library:
+    key = _library_key(adapter)
+    run = log_run_id.get()
+    wanted = {str(c) for c in need or () if c}
     with _SHARED_LOCK:
         hit = _LIBRARIES.get(key)
-    if hit and not refresh and now - hit[0] < LIBRARY_TTL_SEC:
-        return hit[1]
+    if hit and not refresh:
+        cached_run, cached = hit
+        if run and cached_run == run:
+            return cached
+        absent = {c for c in wanted if not cached.has(c)}
+        pending = absent if recheck else absent - cached.unknown
+        if not run and not pending:
+            return cached
+        if not run and not refresh and not catalog_moved(adapter, cached):
+            cached.unknown |= pending
+            return cached
+    previous = hit[1].unknown if hit else set()
+    lib = _read_library(adapter)
+    lib.unknown = {c for c in wanted | previous if not lib.has(c)}
+    with _SHARED_LOCK:
+        _LIBRARIES[key] = (run, lib)
+    return lib
+
+
+class FreshResolver:
+    def __init__(self, adapter: Any, feature: str, *, scope: str | None = None, libraries: set[str] | None = None) -> None:
+        self.adapter = adapter
+        self.feature = feature
+        self.view: dict[str, Any] = {"feature": scope, "libraries": libraries}
+        with _SHARED_LOCK:
+            self.refreshed = _library_key(adapter) not in _LIBRARIES
+        self.lib = library(adapter, **self.view)
+
+    def resolve(self, item: Mapping[str, Any]) -> tuple[str, str]:
+        cid, kind = resolve_item(self.adapter, self.lib, item, feature=self.feature)
+        if cid or kind not in ("movie", "episode", "show") or log_run_id.get() or self.refreshed:
+            return cid, kind
+        self.refreshed = True
+        try:
+            if catalog_moved(self.adapter, _full_library(self.adapter)):
+                self.lib = library(self.adapter, refresh=True, **self.view)
+                cid, kind = resolve_item(self.adapter, self.lib, item, feature=self.feature)
+        except (SiloSyncError, requests.RequestException) as exc:
+            _warn(self.feature, "catalog_recheck_failed", error=str(exc) or type(exc).__name__)
+        return cid, kind
+
+
+def _catalog_head(rows: list[dict[str, Any]]) -> tuple[int, str]:
+    stamps = [stamp for stamp in (iso_z(row.get("added_at")) for row in rows) if stamp]
+    return len(rows), max(stamps) if stamps else ""
+
+
+def catalog_moved(adapter: Any, lib: Library) -> bool:
+    if not lib.head:
+        return True
+    for typ in CATALOG_TYPES:
+        try:
+            resp = silo_request(adapter, "GET", "/catalog", params={"type": typ, "sort": "-added_at", "limit": 1})
+        except requests.RequestException:
+            return True
+        data = safe_json(resp) if resp.status_code == 200 else None
+        if not isinstance(data, Mapping):
+            return True
+        rows = data.get("items")
+        total = as_int(data.get("total"))
+        if total is None or not isinstance(rows, list):
+            return True
+        top = rows[0] if rows and isinstance(rows[0], Mapping) else {}
+        stamp = iso_z(top.get("added_at")) or ""
+        known = lib.head.get(typ)
+        if known is None or total != known[0] or (stamp and stamp != known[1]):
+            return True
+    return False
+
+
+def _read_library(adapter: Any) -> Library:
     lib = Library()
-    for row in pages(adapter, "/catalog", feature="library", params={"type": "movie", "skip_total": "true"}) or []:
+    rows = {typ: pages(adapter, "/catalog", feature="library", params={"type": typ, "skip_total": "true"}) or [] for typ in CATALOG_TYPES}
+    for row in rows["movie"]:
         lib.add_movie(row)
-    for row in pages(adapter, "/catalog", feature="library", params={"type": "series", "skip_total": "true"}) or []:
+    for row in rows["series"]:
         lib.add_series(row)
-    for row in pages(adapter, "/catalog", feature="library", params={"type": "episode", "skip_total": "true"}) or []:
+    for row in rows["episode"]:
         lib.add_episode(row)
+    lib.head = {typ: _catalog_head(found) for typ, found in rows.items()}
     _apply_cached_details(adapter, lib)
     _info("library", "index_done", movies=len(lib.movies), series=len(lib.series), episodes=len(lib.episodes))
-    with _SHARED_LOCK:
-        _LIBRARIES[key] = (now, lib)
     return lib
 
 
@@ -499,11 +589,23 @@ def forget_library(adapter: Any) -> None:
         _LIBRARIES.pop(key, None)
 
 
+def _row_stamp(lib: Library, cid: str) -> str | None:
+    return (lib.series.get(cid) or lib.movies.get(cid) or {}).get("added_at")
+
+
+def _ids_current(rec: Any, stamp: str | None) -> bool:
+    if not isinstance(rec, Mapping) or not _cached_ids(rec):
+        return False
+    return stamp is None or ("stamp" in rec and rec.get("stamp") == stamp)
+
+
 def _apply_cached_details(adapter: Any, lib: Library) -> None:
     cache = read_state("details", server_scope(adapter))
     for cid, rec in cache.items():
         ids = rec.get("ids") if isinstance(rec, Mapping) else None
         if not isinstance(ids, Mapping):
+            continue
+        if "stamp" in rec and rec.get("stamp") != _row_stamp(lib, cid):
             continue
         if cid in lib.series:
             lib.merge_series_ids(cid, ids)
@@ -517,8 +619,8 @@ def ensure_details(adapter: Any, lib: Library, content_ids: list[str], *, featur
     now = int(time.time())
     fetched = 0
     for cid in content_ids:
-        rec = cache.get(cid)
-        if isinstance(rec, Mapping) and now - int(rec.get("at") or 0) < DETAIL_TTL_SEC:
+        stamp = _row_stamp(lib, cid)
+        if cid in lib.no_ids or _ids_current(cache.get(cid), stamp):
             continue
         resp = silo_request(adapter, "GET", f"/catalog/items/{quote(cid, safe='')}")
         if resp.status_code != 200:
@@ -526,8 +628,13 @@ def ensure_details(adapter: Any, lib: Library, content_ids: list[str], *, featur
             continue
         data = safe_json(resp)
         if not isinstance(data, Mapping):
+            _dbg(feature, "detail_lookup_failed", content_id=cid, status=resp.status_code)
             continue
-        cache[cid] = {"ids": row_ids(data), "at": now}
+        ids = row_ids(data)
+        if not ids:
+            lib.no_ids.add(cid)
+            continue
+        cache[cid] = {"ids": ids, "stamp": stamp, "at": now}
         fetched += 1
     if fetched:
         write_state("details", scope, cache)
@@ -549,15 +656,20 @@ def item_ids(adapter: Any, content_id: str, *, feature: str) -> dict[str, str]:
     scope = server_scope(adapter)
     cache = read_state("details", scope)
     rec = cache.get(content_id)
-    if isinstance(rec, Mapping) and isinstance(rec.get("ids"), Mapping) and int(time.time()) - int(rec.get("at") or 0) < DETAIL_TTL_SEC:
-        return dict(rec["ids"])
+    cached = _cached_ids(rec)
+    if cached:
+        return cached
     data = item_detail(adapter, content_id, feature=feature)
-    if not data:
-        return {}
-    ids = row_ids(data)
-    cache[content_id] = {"ids": ids, "at": int(time.time())}
-    write_state("details", scope, cache)
+    ids = row_ids(data) if data else {}
+    if ids:
+        cache[content_id] = {"ids": ids, "at": int(time.time())}
+        write_state("details", scope, cache)
     return ids
+
+
+def _cached_ids(rec: Any) -> dict[str, str]:
+    ids = rec.get("ids") if isinstance(rec, Mapping) else None
+    return {str(k): str(v) for k, v in ids.items() if v} if isinstance(ids, Mapping) else {}
 
 
 def ids_of_value(ids: Mapping[str, Any] | None) -> dict[str, str]:
@@ -676,31 +788,45 @@ def paths_of(detail: Mapping[str, Any]) -> list[str]:
     return sorted(p for p in found if p)
 
 
-def file_details(adapter: Any, rows: Iterable[tuple[str, str | None]], *, feature: str, strict: bool) -> dict[str, dict[str, Any]]:
+def _fresh_file(cache: dict[str, Any], cid: str, stamp: str | None, overlay: str, *, media: bool) -> tuple[Mapping[str, Any] | None, bool]:
+    rec = cache.get(cid)
+    if not isinstance(rec, Mapping) or rec.get("stamp") != stamp:
+        return None, False
+    adopted = "overlay" not in rec
+    if adopted:
+        cache[cid] = rec = {**rec, "overlay": overlay}
+    if rec.get("overlay") != overlay or (media and "media" not in rec):
+        return None, adopted
+    return rec, adopted
+
+
+def file_details(adapter: Any, rows: Iterable[tuple[str, tuple[str | None, str]]], *, feature: str, strict: bool) -> dict[str, dict[str, Any]]:
     scope = server_scope(adapter)
     cache = read_state(FILES_STATE, scope)
     now = int(time.time())
-    fetched = failed = 0
+    fetched = failed = adopted = 0
     out: dict[str, dict[str, Any]] = {}
-    for cid, stamp in rows:
-        rec = cache.get(cid)
-        if isinstance(rec, Mapping) and rec.get("stamp") == stamp and now - int(rec.get("at") or 0) < DETAIL_TTL_SEC:
-            out[cid] = dict(rec)
+    for cid, (stamp, overlay) in rows:
+        fresh, was_adopted = _fresh_file(cache, cid, stamp, overlay, media=True)
+        adopted += was_adopted
+        if fresh is not None:
+            out[cid] = dict(fresh)
             continue
+        rec = cache.get(cid)
         detail = item_detail(adapter, cid, feature=feature)
         if not detail:
             failed += 1
             if isinstance(rec, Mapping):
                 out[cid] = dict(rec)
             elif strict:
-                if fetched:
+                if fetched or adopted:
                     write_state(FILES_STATE, scope, cache)
                 raise SiloSyncError(f"silo_{feature}_file_details_failed")
             continue
-        cache[cid] = {"stamp": stamp, "at": now, "media": media_info_of(detail), "paths": paths_of(detail)}
+        cache[cid] = {"stamp": stamp, "overlay": overlay, "at": now, "media": media_info_of(detail), "paths": paths_of(detail)}
         out[cid] = dict(cache[cid])
         fetched += 1
-    if fetched:
+    if fetched or adopted:
         write_state(FILES_STATE, scope, cache)
         _dbg(feature, "file_details_fetched", fetched=fetched)
     if failed:
@@ -708,20 +834,73 @@ def file_details(adapter: Any, rows: Iterable[tuple[str, str | None]], *, featur
     return out
 
 
-def _stamp(lib: Library, cid: str) -> str | None:
+def file_stamp(lib: Library, cid: str) -> tuple[str | None, str]:
     rec = lib.movies.get(cid) or lib.episodes.get(cid) or {}
-    return rec.get("added_at")
+    return rec.get("added_at"), str(rec.get("overlay") or "")
+
+
+def _is_admin(adapter: Any) -> bool:
+    return str(cfg_section(adapter).get("role") or "").strip().lower() in ("admin", "owner")
+
+
+def admin_paths(adapter: Any, content_ids: list[str], *, feature: str) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    if not content_ids or not _is_admin(adapter):
+        return out
+    for batch in chunks(content_ids, ADMIN_ITEMS_BATCH):
+        raise_if_cancelled()
+        resp = silo_request(adapter, "GET", "/admin/catalog/items", params={"content_ids": batch, "include_file_paths": "true", "limit": len(batch)})
+        data = safe_json(resp) if resp.status_code == 200 else None
+        rows = data.get("items") if isinstance(data, Mapping) else None
+        if not isinstance(data, Mapping) or not isinstance(rows, list) or has_more_pages(data):
+            _dbg(feature, "admin_paths_unavailable", status=resp.status_code, problem=problem_of(resp) or None)
+            break
+        asked = set(batch)
+        for row in rows:
+            cid = str(row.get("content_id") or "") if isinstance(row, Mapping) else ""
+            paths = paths_of(row)
+            if cid in asked and paths:
+                out[cid] = paths
+    _dbg(feature, "admin_paths_done", items=len(content_ids), found=len(out))
+    return out
+
+
+def paths_for(adapter: Any, lib: Library, content_ids: list[str], *, feature: str) -> dict[str, list[str]]:
+    scope = server_scope(adapter)
+    cache = read_state(FILES_STATE, scope)
+    out: dict[str, list[str]] = {}
+    missing: list[str] = []
+    dirty = False
+    for cid in content_ids:
+        fresh, adopted = _fresh_file(cache, cid, *file_stamp(lib, cid), media=False)
+        dirty = dirty or adopted
+        if fresh is None:
+            missing.append(cid)
+        else:
+            out[cid] = list(fresh.get("paths") or [])
+    found = admin_paths(adapter, missing, feature=feature) if missing else {}
+    now = int(time.time())
+    for cid, paths in found.items():
+        stamp, overlay = file_stamp(lib, cid)
+        out[cid] = list(paths)
+        cache[cid] = {"stamp": stamp, "overlay": overlay, "at": now, "paths": out[cid]}
+    if found or dirty:
+        write_state(FILES_STATE, scope, cache)
+    rest = [cid for cid in missing if cid not in found]
+    if rest:
+        details = file_details(adapter, [(cid, file_stamp(lib, cid)) for cid in rest], feature=feature, strict=True)
+        out.update({cid: list((details.get(cid) or {}).get("paths") or []) for cid in rest})
+    return out
 
 
 def attach_paths(adapter: Any, lib: Library, rows: Iterable[tuple[str, dict[str, Any]]], *, feature: str) -> None:
     playable = [(cid, item) for cid, item in rows if item.get("type") in ("movie", "episode")]
     if not playable:
         return
-    details = file_details(adapter, [(cid, _stamp(lib, cid)) for cid, _item in playable], feature=feature, strict=True)
+    paths = paths_for(adapter, lib, [cid for cid, _item in playable], feature=feature)
     for cid, item in playable:
-        paths = (details.get(cid) or {}).get("paths") or []
-        if paths:
-            item["media_paths"] = list(paths)
+        if paths.get(cid):
+            item["media_paths"] = list(paths[cid])
 
 
 def path_index(adapter: Any, lib: Library, *, feature: str) -> PathIndex:
@@ -734,11 +913,11 @@ def path_index(adapter: Any, lib: Library, *, feature: str) -> PathIndex:
             if pending:
                 ensure_details(adapter, lib, pending, feature=feature)
     cids = list(lib.movies) + list(lib.episodes)
-    details = file_details(adapter, [(cid, _stamp(lib, cid)) for cid in cids], feature=feature, strict=True)
+    found = paths_for(adapter, lib, cids, feature=feature)
     rows: list[tuple[str, Mapping[str, Any]]] = []
     for cid in cids:
         item = minimal_for(lib, cid)
-        paths = (details.get(cid) or {}).get("paths") or []
+        paths = found.get(cid) or []
         if item and paths:
             rows.append((cid, {**item, "media_paths": list(paths)}))
     index = PathIndex(rows)
@@ -859,7 +1038,8 @@ def minimal_for(lib: Library, content_id: str) -> dict[str, Any] | None:
         show_ids = dict(series["ids"]) if series else ids_from_content_id(rec["series_id"])[1]
         if not show_ids:
             return None
-        out = {"type": "episode", "show_ids": show_ids, "ids": {}, "season": rec["season"], "episode": rec["episode"]}
+        own = {k: v for k, v in rec["ids"].items() if str(show_ids.get(k) or "") != str(v)}
+        out = {"type": "episode", "show_ids": show_ids, "ids": own, "season": rec["season"], "episode": rec["episode"]}
         series_title = rec["series_title"] or (series["title"] if series else "")
         if series_title:
             out["series_title"] = series_title

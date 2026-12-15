@@ -95,7 +95,15 @@ def test_missing_catalog_ids_fall_back_to_coordinates_without_requests():
     assert silo.resolve_item(ADAPTER, lib, item({"tvdb": "5978808"}), feature="history") == ("ep-102", "episode")
 
 
-def test_episode_reads_stay_without_episode_ids():
+def test_episode_reads_carry_catalog_episode_ids():
     lib = library(listed_ids=True)
 
-    assert silo.minimal_for(lib, "ep-201")["ids"] == {}
+    assert silo.minimal_for(lib, "ep-201")["ids"] == {"tmdb": "1265623", "tvdb": "5978808", "imdb": "tt1234567"}
+    assert silo.minimal_for(library(), "ep-102")["ids"] == {}
+
+
+def test_episode_reads_drop_show_ids_repeated_on_the_episode_row():
+    lib = library(listed_ids=True)
+    lib.episodes["ep-102"]["ids"] = {"tmdb": "1429", "tvdb": "4520243", "imdb": "tt2560140"}
+
+    assert silo.minimal_for(lib, "ep-102")["ids"] == {"tvdb": "4520243"}

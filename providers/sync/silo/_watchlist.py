@@ -7,6 +7,7 @@ from typing import Any, Iterable, Mapping
 from urllib.parse import quote
 
 from ._common import (
+    FreshResolver,
     SiloSyncError,
     account_scope,
     as_int,
@@ -16,7 +17,6 @@ from ._common import (
     pages,
     problem_of,
     read_state,
-    resolve_item,
     safe_json,
     silo_request,
     unresolved_entry,
@@ -59,8 +59,8 @@ def _is_member(adapter: Any, content_id: str) -> bool:
 
 
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
-    lib = library(adapter)
     rows = pages(adapter, "/watchlist", feature=FEATURE) or []
+    lib = library(adapter, need=[str(row.get("content_id") or "") for row in rows])
     collected: dict[str, dict[str, Any]] = {}
     seen_series: set[str] = set()
     unmatched = 0
@@ -119,7 +119,7 @@ def _remember_series(adapter: Any, added: Iterable[str], removed: Iterable[str])
 
 
 def _write(adapter: Any, items: Iterable[Mapping[str, Any]], *, remove: bool) -> dict[str, Any]:
-    lib = library(adapter)
+    res = FreshResolver(adapter, FEATURE)
     confirmed: list[str] = []
     unresolved: list[dict[str, Any]] = []
     touched: list[str] = []
@@ -130,7 +130,7 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], *, remove: bool) ->
         key = key_of(item)
         if not key:
             continue
-        cid, kind = resolve_item(adapter, lib, item, feature=FEATURE)
+        cid, kind = res.resolve(item)
         if kind in ("episode", "season"):
             unresolved.append(unresolved_entry(key, "unsupported_type", item))
             continue
@@ -147,7 +147,7 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], *, remove: bool) ->
             continue
         ids = item.get("ids") if isinstance(item.get("ids"), Mapping) else {}
         tmdb = as_int((ids or {}).get("tmdb"))
-        if not tmdb or not titles_enabled:
+        if not remove or not tmdb or not titles_enabled:
             _dbg(FEATURE, "item_unresolved_before_write", key=key, reason="not_in_library")
             unresolved.append(unresolved_entry(key, "not_in_library", item))
             continue

@@ -19,7 +19,7 @@ from cw_platform.id_map import minimal as id_minimal
 from providers.auth._auth_FLOPPY import FloppyAuthError
 from providers.sync._mod_common import build_op_result, unresolved_keys
 
-from ._common import ANIME_BUCKET, COMPLETED, absolute_to_coord, api_delete, api_patch, api_post, api_request, bucket_body, bucket_params, canonical_item_key, confirmed_destination, failure_reason, has_coord, int_or_none, item_from_row, media_parts_from_item_id, paged, reset_layout_cache, show_bucket, show_layout, show_seasons, tmdb_enriched_item, tmdb_id_for_item, track_media, unresolved, write_bucket
+from ._common import ANIME_BUCKET, COMPLETED, PAUSED, absolute_to_coord, api_delete, api_patch, api_post, api_request, bucket_body, bucket_params, canonical_item_key, confirmed_destination, failure_reason, has_coord, int_or_none, item_from_row, media_parts_from_item_id, paged, reset_layout_cache, show_bucket, show_layout, show_seasons, tmdb_enriched_item, tmdb_id_for_item, track_media, unresolved, write_bucket
 
 _SRC_SNAPSHOT: dict[str, Any] = {"scope": None, "shows": {}}
 _SEASON_EPISODE_CACHE: dict[tuple[str, int], set[int] | None] = {}
@@ -969,10 +969,19 @@ def _remove_latest_movie_watch(adapter: Any, tmdb_id: str) -> None:
                 api_patch(adapter, f"media/movie/tmdb/{tmdb_id}", json={"score": newest["score"]})
             return
     else:
-        if any(row.get("end_date") for row in paged(adapter, f"media/movie/tmdb/{tmdb_id}/history")):
-            return
+        _pause_when_unwatched(adapter, tmdb_id)
+        return
+    _pause_movie(adapter, tmdb_id)
+
+
+def _pause_when_unwatched(adapter: Any, tmdb_id: str) -> None:
+    if not any(row.get("end_date") for row in _movie_history(adapter, tmdb_id)):
+        _pause_movie(adapter, tmdb_id)
+
+
+def _pause_movie(adapter: Any, tmdb_id: str) -> None:
     try:
-        api_patch(adapter, f"media/movie/tmdb/{tmdb_id}", json={"status": 0, "end_date": None})
+        api_patch(adapter, f"media/movie/tmdb/{tmdb_id}", json={"status": PAUSED, "end_date": None})
     except FloppyAuthError as exc:
         if getattr(exc, "status_code", None) != 404:
             raise
@@ -1002,6 +1011,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = 
                     if not history_id:
                         raise ValueError("missing history id")
                     api_delete(adapter, f"media/movie/tmdb/{tmdb_id}/history/{history_id}")
+                    _pause_when_unwatched(adapter, tmdb_id)
                 else:
                     _remove_latest_movie_watch(adapter, tmdb_id)
             elif typ == "episode":

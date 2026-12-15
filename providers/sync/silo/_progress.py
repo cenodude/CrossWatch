@@ -9,6 +9,7 @@ from urllib.parse import quote
 from cw_platform.played_writes import note_write
 
 from ._common import (
+    FreshResolver,
     SiloSyncError,
     as_int,
     attach_paths,
@@ -21,7 +22,6 @@ from ._common import (
     minimal_for,
     pages,
     problem_of,
-    resolve_item,
     safe_json,
     silo_request,
     unresolved_entry,
@@ -47,8 +47,8 @@ def in_progress_rows(adapter: Any) -> dict[str, dict[str, Any]]:
 
 
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
-    lib = library(adapter, feature=FEATURE)
     rows = in_progress_rows(adapter)
+    lib = library(adapter, feature=FEATURE, need=rows)
     collected: dict[str, dict[str, Any]] = {}
     by_cid: list[tuple[str, dict[str, Any]]] = []
     unmatched = 0
@@ -77,7 +77,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
 
 
 def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    lib = library(adapter, feature=FEATURE)
+    res = FreshResolver(adapter, FEATURE, scope=FEATURE)
     unresolved: list[dict[str, Any]] = []
     entries: list[dict[str, Any]] = []
     wanted: dict[str, tuple[str, int]] = {}
@@ -85,7 +85,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         key = key_of(item)
         if not key:
             continue
-        cid, kind = resolve_item(adapter, lib, item, feature=FEATURE)
+        cid, kind = res.resolve(item)
         if kind not in ("movie", "episode"):
             unresolved.append(unresolved_entry(key, "unsupported_type", item))
             continue
@@ -94,7 +94,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
             unresolved.append(unresolved_entry(key, "not_in_library", item))
             continue
         pos = as_int(item.get("progress_ms"))
-        dur = as_int(item.get("duration_ms")) or item_duration_seconds(adapter, lib, cid, feature=FEATURE) * 1000
+        dur = as_int(item.get("duration_ms")) or item_duration_seconds(adapter, res.lib, cid, feature=FEATURE) * 1000
         if not pos or pos <= 0 or not dur or dur <= pos:
             unresolved.append(unresolved_entry(key, "missing_position_or_duration", item))
             continue
@@ -143,14 +143,14 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
 
 
 def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    lib = library(adapter, feature=FEATURE)
+    res = FreshResolver(adapter, FEATURE, scope=FEATURE)
     confirmed: list[str] = []
     unresolved: list[dict[str, Any]] = []
     for item in items or []:
         key = key_of(item)
         if not key:
             continue
-        cid, kind = resolve_item(adapter, lib, item, feature=FEATURE)
+        cid, kind = res.resolve(item)
         if kind not in ("movie", "episode") or not cid:
             unresolved.append(unresolved_entry(key, "not_in_library", item))
             continue

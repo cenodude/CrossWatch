@@ -7,7 +7,7 @@ from typing import Any, Iterable, Mapping
 
 from cw_platform import library_presence as lp
 
-from ._common import library, resolve_item, _dbg
+from ._common import FreshResolver, _dbg
 
 FEATURES = ("history", "progress")
 _TYPES = {"history": ("movie", "episode"), "progress": ("movie", "episode")}
@@ -21,7 +21,7 @@ def presence(adapter: Any, items: Iterable[Mapping[str, Any]], *, feature: str =
     if not kinds:
         return lp.all_unknown(rows, "unsupported_feature")
     try:
-        lib = library(adapter, feature=feature)
+        fresh = FreshResolver(adapter, feature=feature)
     except Exception as exc:
         _dbg(feature, "presence_index_failed", error_type=type(exc).__name__)
         return lp.all_unknown(rows, "index_unavailable")
@@ -30,7 +30,7 @@ def presence(adapter: Any, items: Iterable[Mapping[str, Any]], *, feature: str =
     present = absent = 0
     for row in rows:
         try:
-            target, kind = resolve_item(lib, row)
+            target, kind = fresh.resolve(row)
         except Exception as exc:
             out.append(lp.unknown(type(exc).__name__))
             continue

@@ -503,7 +503,7 @@ def test_floppy_ratings_read_and_write_native_scale(source: str) -> None:
         {
             ("GET", "media/movie"): {"results": [{"item_id": "movie/tmdb/11", "source": source, "score": 8.5}, {"item_id": "movie/tmdb/12", "source": source, "score": 0}], "count": 2},
             ("GET", "media/tv"): {"results": [{"item_id": "tv/tmdb/22", "source": source, "score": 7.5}], "count": 1},
-            ("POST", "media/movie"): {"item_id": "movie/tmdb/11", "score": 9.0},
+            ("PATCH", "media/movie/tmdb/11"): {"item_id": "movie/tmdb/11", "score": 9.0},
         }
     )
 
@@ -514,7 +514,7 @@ def test_floppy_ratings_read_and_write_native_scale(source: str) -> None:
     assert out["tmdb:22#show"]["rating"] == 7.5
     assert "tmdb:12" not in out
     assert res["count"] == 1
-    assert adapter.client.session.calls[-1]["json"] == {"source": "tmdb", "media_id": "11", "status": 0, "score": 9.0}
+    assert adapter.client.session.calls[-1]["json"] == {"score": 9.0}
 
 
 def test_floppy_ratings_index_maps_scored_at_to_rated_at() -> None:
@@ -582,16 +582,29 @@ def test_floppy_ratings_fallback_patch_existing_and_skip_unsupported_scopes() ->
     assert adapter.client.session.calls[0]["json"] == {"score": 7.0}
 
 
-def test_floppy_ratings_create_tracked_items() -> None:
+def test_floppy_ratings_untracked_titles_are_unresolved_not_planned() -> None:
     from providers.sync.floppy import _ratings
 
-    adapter = AdapterStub({("POST", "media/movie"): {"item_id": "movie/tmdb/11", "score": 7.0}})
+    adapter = AdapterStub({("PATCH", "media/tv/tmdb/22"): ResponseStub(404, {"detail": "Media not found or not tracked.", "code": "MEDIA_NOT_TRACKED"})})
 
-    res = _ratings.add(adapter, [{"type": "movie", "ids": {"tmdb": "11"}, "rating": 7.0}])
+    res = _ratings.add(adapter, [{"type": "movie", "ids": {"tmdb": "11"}, "rating": 7.0}, {"type": "show", "ids": {"tmdb": "22"}, "rating": 8.0}])
+
+    assert res["count"] == 0
+    assert [u["reason"] for u in res["unresolved"]] == ["floppy_rating_unwatched", "floppy_rating_unwatched"]
+    writes = [(c["method"], c["path"]) for c in adapter.client.session.calls if c["method"] != "GET"]
+    assert writes == [("PATCH", "media/movie/tmdb/11"), ("PATCH", "media/tv/tmdb/22")]
+
+
+def test_floppy_ratings_tracked_show_is_patched_without_post() -> None:
+    from providers.sync.floppy import _ratings
+
+    adapter = AdapterStub({("PATCH", "media/tv/tmdb/22"): {"score": 8.0}})
+
+    res = _ratings.add(adapter, [{"type": "show", "ids": {"tmdb": "22"}, "rating": 8.0}])
 
     assert res["count"] == 1
-    assert res["skipped"] == 0
-    assert [c["method"] for c in adapter.client.session.calls] == ["PATCH", "POST"]
+    writes = [(c["method"], c["path"], c.get("json")) for c in adapter.client.session.calls if c["method"] != "GET"]
+    assert writes == [("PATCH", "media/tv/tmdb/22", {"score": 8.0})]
 
 
 def test_floppy_ratings_shadow_covers_read_after_write_lag(monkeypatch: Any) -> None:
@@ -601,7 +614,7 @@ def test_floppy_ratings_shadow_covers_read_after_write_lag(monkeypatch: Any) -> 
     monkeypatch.setenv("CW_PAIR_KEY", "pair")
     adapter = AdapterStub(
         {
-            ("POST", "media/movie"): {"item_id": "movie/tmdb/11", "score": 7.0},
+            ("PATCH", "media/movie/tmdb/11"): {"item_id": "movie/tmdb/11", "score": 7.0},
             ("GET", "media/movie"): {"results": [], "count": 0},
             ("GET", "media/tv"): {"results": [], "count": 0},
         }
@@ -717,21 +730,16 @@ def test_floppy_ratings_remove_clears_episode_and_season_scores() -> None:
     assert [c["json"] for c in adapter.client.session.calls] == [{"score": None}, {"score": None}]
 
 
-def test_floppy_ratings_untracked_season_is_created_as_planning_with_the_score() -> None:
+def test_floppy_ratings_untracked_season_is_unresolved() -> None:
     from providers.sync.floppy import _ratings
 
-    adapter = AdapterStub(
-        {
-            ("PATCH", "media/tv/tmdb/70523/1"): ResponseStub(404, {"detail": "No matching item."}),
-            ("POST", "media/season"): ResponseStub(201, {"item_id": "tv/tmdb/70523/1", "status": 0, "score": 7.0}),
-        }
-    )
+    adapter = AdapterStub({("PATCH", "media/tv/tmdb/70523/1"): ResponseStub(404, {"detail": "Season not found or not tracked.", "code": "MEDIA_NOT_TRACKED"})})
 
     res = _ratings.add(adapter, [{"type": "season", "show_ids": {"tmdb": "70523"}, "season": 1, "rating": 7.0}])
 
-    assert res["count"] == 1
-    assert [(c["method"], c["path"]) for c in adapter.client.session.calls] == [("PATCH", "media/tv/tmdb/70523/1"), ("POST", "media/season")]
-    assert adapter.client.session.calls[1]["json"] == {"source": "tmdb", "media_id": "70523", "season_number": 1, "status": 0, "score": 7.0}
+    assert res["count"] == 0
+    assert res["unresolved"][0]["reason"] == "floppy_rating_unwatched"
+    assert [(c["method"], c["path"]) for c in adapter.client.session.calls if c["method"] != "GET"] == [("PATCH", "media/tv/tmdb/70523/1")]
 
 
 def test_floppy_ratings_clearing_an_untracked_season_creates_nothing() -> None:
@@ -1246,14 +1254,35 @@ def test_floppy_history_rewatch_remove_uses_exact_consumption_id() -> None:
     assert adapter.client.session.calls[0]["path"] == "media/movie/tmdb/11/history/41"
 
 
+@pytest.mark.parametrize("remaining, paused", [([], True), ([{"consumption_id": 42, "end_date": "2026-01-02T00:00:00Z"}], False)], ids=["last_play", "plays_left"])
+def test_floppy_history_rewatch_remove_pauses_movie_after_last_play(remaining: list[dict[str, Any]], paused: bool) -> None:
+    from providers.sync.floppy import _history
+
+    adapter = AdapterStub(
+        {
+            ("DELETE", "media/movie/tmdb/11/history/41"): ResponseStub(204, {}),
+            ("GET", "media/movie/tmdb/11/history"): {"results": [{"consumption_id": 7, "status": 3, "end_date": None}, *remaining], "count": 1 + len(remaining)},
+            ("PATCH", "media/movie/tmdb/11"): {"id": 1},
+        },
+        {"_cw_history_rewatches": True, "floppy": {}},
+    )
+
+    res = _history.remove(adapter, [{"type": "movie", "ids": {"tmdb": "11"}, "_floppy_consumption_id": 41}])
+
+    assert res["count"] == 1
+    patches = [c["json"] for c in adapter.client.session.calls if c["method"] == "PATCH"]
+    assert patches == ([{"status": 2, "end_date": None}] if paused else [])
+
+
 @pytest.mark.parametrize(
     ("watch_status", "remaining", "patched"),
     [
         (204, [{"consumption_id": 52, "end_date": "2026-01-01T00:00:00Z"}], False),
         (204, [{"consumption_id": 1114, "status": 3, "end_date": None}], True),
+        (204, [], True),
         (404, None, True),
     ],
-    ids=["plays_left", "last_play", "no_plays"],
+    ids=["plays_left", "last_play", "empty_history", "no_plays"],
 )
 def test_floppy_movie_history_remove_never_deletes_the_movie_entry(watch_status: int, remaining: Any, patched: bool) -> None:
     from providers.sync.floppy import _history
@@ -1274,7 +1303,7 @@ def test_floppy_movie_history_remove_never_deletes_the_movie_entry(watch_status:
     assert not any("history/" in path for _, path in calls)
     assert (("PATCH", "media/movie/tmdb/11") in calls) is patched
     if patched:
-        assert adapter.client.session.calls[-1]["json"] == {"status": 0, "end_date": None}
+        assert adapter.client.session.calls[-1]["json"] == {"status": 2, "end_date": None}
 
 
 def test_floppy_movie_history_remove_keeps_status_when_readback_fails() -> None:
@@ -2544,7 +2573,6 @@ def test_floppy_ratings_use_anime_route_for_shows_in_anime_library() -> None:
     adapter = AdapterStub(
         {
             ("GET", "media/anime"): {"results": [_grouped_anime_row("209867")], "count": 1},
-            ("POST", "media/tv"): ResponseStub(409, {"detail": "exists"}),
             ("PATCH", "media/anime/tmdb/209867"): {"score": 9},
             ("PATCH", "media/tv/tmdb/209867/1/episodes/2/score"): {"score": "8"},
         }
@@ -2560,7 +2588,7 @@ def test_floppy_ratings_use_anime_route_for_shows_in_anime_library() -> None:
 
     assert res["count"] == 2
     writes = [(c["method"], c["path"], c.get("json")) for c in adapter.client.session.calls if c["method"] != "GET"]
-    assert ("POST", "media/tv", {"source": "tmdb", "media_id": "209867", "status": 0, "score": 9.0, "library_media_type": "anime"}) in writes
+    assert not [w for w in writes if w[0] == "POST"]
     assert ("PATCH", "media/anime/tmdb/209867", {"score": 9.0}) in writes
     assert ("PATCH", "media/tv/tmdb/209867/1/episodes/2/score", {"score": 8.0, "library_media_type": "anime"}) in writes
 
@@ -2601,25 +2629,22 @@ def test_floppy_watchlist_add_places_new_anime_show_in_anime_library() -> None:
     assert [(c["path"], c.get("json")) for c in adapter.client.session.calls if c["method"] == "PUT"] == [("media/tv/tmdb/209867/lists/1", {"library_media_type": "anime"})]
 
 
-def test_floppy_ratings_create_untracked_season_score_in_anime_library() -> None:
+def test_floppy_ratings_untracked_season_in_anime_library_is_unresolved() -> None:
     from providers.sync.floppy import _ratings
 
     adapter = AdapterStub(
         {
             ("GET", "media/anime"): {"results": [_grouped_anime_row("209867")], "count": 1},
             ("PATCH", "media/tv/tmdb/209867/1"): ResponseStub(404, {"detail": "Season not found or not tracked."}),
-            ("POST", "media/season"): ResponseStub(201, {"id": 1}),
         }
     )
 
     res = _ratings.add(adapter, [{"type": "season", "show_ids": {"tmdb": "209867"}, "season": 1, "rating": 7}])
 
-    assert res["count"] == 1
+    assert res["count"] == 0
+    assert res["unresolved"][0]["reason"] == "floppy_rating_unwatched"
     writes = [(c["method"], c["path"], c.get("params"), c.get("json")) for c in adapter.client.session.calls if c["method"] != "GET"]
-    assert writes == [
-        ("PATCH", "media/tv/tmdb/209867/1", {"library_media_type": "anime"}, {"score": 7.0}),
-        ("POST", "media/season", None, {"source": "tmdb", "media_id": "209867", "season_number": 1, "status": 0, "score": 7.0, "library_media_type": "anime"}),
-    ]
+    assert writes == [("PATCH", "media/tv/tmdb/209867/1", {"library_media_type": "anime"}, {"score": 7.0})]
 
 
 def test_floppy_history_remove_in_anime_library_reports_failed_history_read() -> None:

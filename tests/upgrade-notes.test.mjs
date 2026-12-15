@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseReleaseNotes, renderInlineMarkup, releaseNotesUrl} from "../assets/js/modals/upgrade-warning/notes.js";
+import {parseReleaseNotes, renderInlineMarkup, releaseNotesUrl, upgradeNoteBlocks} from "../assets/js/modals/upgrade-warning/notes.js";
 
 test("standard release format separates upgrade notes, highlights and nested details", () => {
   const notes = parseReleaseNotes(`# CrossWatch v0.12.0
@@ -72,4 +72,34 @@ test("Wiki links reject unsafe URLs, omit duplicates and ignore fenced examples"
   const notes = parseReleaseNotes("## Updated Wiki\n[bad](javascript:alert)\n[bad](https://user:pass@example.com)\n[Docs](https://wiki.crosswatch.app/)\n- [Repeated](https://wiki.crosswatch.app/)\n```md\n[Example](https://example.com/)\n```\n## Highlights\n- New feature");
   assert.deepEqual(notes.wikiLinks, [{title:"Docs", url:"https://wiki.crosswatch.app/"}]);
   assert.equal(notes.highlights[0].text, "New feature");
+});
+
+test("upgrade note bullets keep their sub-items", () => {
+  const notes = parseReleaseNotes("**Upgrade note:**\n- **Hub:** Trust saved data. \n - If something changed, run a sync first.\n- **Floppy:** update.\n- **Silo:** Library titles only. \n - If you rename files\n - Run **Clear retry data** once.\n\n## Highlights\n- New feature");
+  assert.deepEqual(upgradeNoteBlocks(notes.upgradeNote), [{type:"list", items:[
+    {text:"**Hub:** Trust saved data.", children:["If something changed, run a sync first."]},
+    {text:"**Floppy:** update.", children:[]},
+    {text:"**Silo:** Library titles only.", children:["If you rename files", "Run **Clear retry data** once."]},
+  ]}]);
+  assert.equal(notes.highlights.length, 1);
+});
+
+test("older upgrade note layouts still read as one list or as paragraphs", () => {
+  assert.deepEqual(upgradeNoteBlocks("- **A:** one.\n\n- **B:** two\n  continued."), [{type:"list", items:[
+    {text:"**A:** one.", children:[]}, {text:"**B:** two continued.", children:[]},
+  ]}]);
+  assert.deepEqual(upgradeNoteBlocks("Existing pairs must rebuild.\nThe next sync is slower.\n\n**Kodi:** needs 1.1.0."), [
+    {type:"p", text:"Existing pairs must rebuild. The next sync is slower."}, {type:"p", text:"**Kodi:** needs 1.1.0."},
+  ]);
+  assert.deepEqual(upgradeNoteBlocks("- **A:** one.\n\nA closing remark."), [
+    {type:"list", items:[{text:"**A:** one.", children:[]}]}, {type:"p", text:"A closing remark."},
+  ]);
+});
+
+test("indented upgrade note lists keep their sub-items", () => {
+  const notes = parseReleaseNotes("**Upgrade note:**\n  - **Hub:** Trust saved data.\n    - Run a sync first.\n  - **Silo:** Library only.\n\n## Highlights\n- New feature");
+  assert.deepEqual(upgradeNoteBlocks(notes.upgradeNote), [{type:"list", items:[
+    {text:"**Hub:** Trust saved data.", children:["Run a sync first."]},
+    {text:"**Silo:** Library only.", children:[]},
+  ]}]);
 });

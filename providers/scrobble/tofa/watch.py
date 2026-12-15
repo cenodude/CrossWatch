@@ -43,7 +43,6 @@ from providers.sync.tofa._common import (
     as_int,
     durations,
     editions_of,
-    forget_library,
     library,
     minimal_for,
     safe_json,
@@ -250,8 +249,7 @@ class TofaWatchService:
         lib = library(reader)
         hit = lib.file_of.get(file_id)
         if hit is None:
-            forget_library(reader)
-            lib = library(reader)
+            lib = library(reader, recheck=True)
             hit = lib.file_of.get(file_id)
         return lib, hit
 
@@ -260,6 +258,7 @@ class TofaWatchService:
         allowed = selected_libraries(reader, "scrobble")
         if not allowed:
             return False
+        self._file_hit(file_id, inst)
         return file_id not in library(reader, libraries=allowed).file_of
 
     def _metadata(self, lib: Any, hit: tuple[str, Any, str]) -> dict[str, Any] | None:
@@ -330,6 +329,8 @@ class TofaWatchService:
         fid = str(event.get("media_file_id") or "").strip()
         if not sid or not fid:
             return None
+        if sid not in self._skipped:
+            library(self._reader(inst), recheck=True)
         if self._outside_whitelist(fid, inst):
             if sid not in self._skipped:
                 self._skipped.add(sid)
