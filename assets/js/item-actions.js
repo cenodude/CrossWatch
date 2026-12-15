@@ -22,6 +22,7 @@
   const targetCache = new Map();
   let seq = 0;
   let removeChain = Promise.resolve();
+  const removeBatches = new Map();
 
   const refKey = (ref) => `${String(ref?.provider || "").toUpperCase()}:${String(ref?.instance || "default") || "default"}`;
   const cleanRef = (ref) => ({ provider: String(ref?.provider || "").toUpperCase(), instance: String(ref?.instance || "default") || "default" });
@@ -155,9 +156,7 @@
     return run;
   }
 
-  async function directRemove(feature, ref, items, name) {
-    const data = await request("/api/editor/send", { kind: feature, operation: "remove", direct: true, providers: [cleanRef(ref)], items });
-    const row = (Array.isArray(data?.results) ? data.results : [])[0] || {};
+  function directResult(row, name) {
     if (row.error === "needs_live_match") return null;
     const result = row.result || {};
     if (row.error === "provider_not_allowed") return { ok: false, error: T("library.actions.err.notAllowed", {name}) };
@@ -168,41 +167,87 @@
     return { ok: false, error: T("library.actions.err.removalNotConfirmed", {name}) };
   }
 
-  function editorRemove(feature, ref, item, name) {
-    return queued(async () => {
+  function sendResult(row, name) {
+    const result = row.result || {};
+    if (row.error) return { ok: false, error: T("library.actions.err.removalFailed", {name}) };
+    if (Number(result.removed) > 0) return { ok: true };
+    if (result.reason === "original_has_rewatches") return { ok: false, error: T("library.actions.err.originalHasRewatches", {name}) };
+    if (Number(result.unresolved) > 0) return { ok: false, error: T("library.actions.err.stillReports", {name}) };
+    if (Number(result.skipped) > 0) return { ok: true, note: "already gone" };
+    return { ok: false, error: T("library.actions.err.removalNotConfirmed", {name}) };
+  }
+
+  function resultsFor(data, entries) {
+    const rows = Array.isArray(data?.results) ? data.results : [];
+    return entries.map((entry, index) => rows.find((row) => row?.provider && refKey(row) === refKey(entry.ref)) || (rows[index]?.provider ? {} : rows[index]) || {});
+  }
+
+  async function removeBatch({ feature, item, entries }) {
+    const settle = (entry, result) => {
+      if (entry.done) return;
+      entry.done = true;
+      entry.resolve(result);
+    };
+    try {
       const items = [item];
-      const direct = await directRemove(feature, ref, items, name);
-      if (direct) return direct;
-      const live_check = [cleanRef(ref)];
-      const only = live_check;
-      const preview = await request("/api/editor/send/preview", { kind: feature, items, live_check, only }, 60000);
-      const target = (Array.isArray(preview?.providers) ? preview.providers : []).find((row) => refKey(row) === refKey(ref));
-      if (!target) {
-        return {
+      const direct = resultsFor(await request("/api/editor/send", { kind: feature, operation: "remove", direct: true, providers: entries.map((entry) => entry.ref), items }), entries);
+      const live = [];
+      entries.forEach((entry, index) => {
+        const result = directResult(direct[index], entry.name);
+        if (result) settle(entry, result);
+        else live.push(entry);
+      });
+      if (!live.length) return;
+      const refs = live.map((entry) => entry.ref);
+      const preview = await request("/api/editor/send/preview", { kind: feature, items, live_check: refs, only: refs }, 60000);
+      const found = new Set((Array.isArray(preview?.providers) ? preview.providers : []).map(refKey));
+      const send = [];
+      for (const entry of live) {
+        if (found.has(refKey(entry.ref))) {
+          send.push(entry);
+          continue;
+        }
+        settle(entry, {
           ok: false,
           error: preview?.empty_reason === "pair_baseline_unavailable"
             ? T("library.actions.runPairsFirst")
-            : T("library.actions.err.noRecord", {name, noun: FEATURES[feature]?.noun || feature}),
-        };
+            : T("library.actions.err.noRecord", {name: entry.name, noun: FEATURES[feature]?.noun || feature}),
+        });
       }
-      const data = await request("/api/editor/send", {
+      if (!send.length) return;
+      const sent = resultsFor(await request("/api/editor/send", {
         kind: feature,
         operation: "remove",
         confirmed: true,
         preview_id: preview.preview_id,
-        providers: [cleanRef(ref)],
+        providers: send.map((entry) => entry.ref),
         items,
-        live_check,
-        only,
-      });
-      const row = (Array.isArray(data?.results) ? data.results : [])[0] || {};
-      const result = row.result || {};
-      if (row.error) return { ok: false, error: T("library.actions.err.removalFailed", {name}) };
-      if (Number(result.removed) > 0) return { ok: true };
-      if (result.reason === "original_has_rewatches") return { ok: false, error: T("library.actions.err.originalHasRewatches", {name}) };
-      if (Number(result.unresolved) > 0) return { ok: false, error: T("library.actions.err.stillReports", {name}) };
-      if (Number(result.skipped) > 0) return { ok: true, note: "already gone" };
-      return { ok: false, error: T("library.actions.err.removalNotConfirmed", {name}) };
+        live_check: refs,
+        only: refs,
+      }), send);
+      send.forEach((entry, index) => settle(entry, sendResult(sent[index], entry.name)));
+    } catch (e) {
+      for (const entry of entries) {
+        if (entry.done) continue;
+        entry.done = true;
+        entry.reject(e);
+      }
+    }
+  }
+
+  function editorRemove(feature, ref, item, name) {
+    return new Promise((resolve, reject) => {
+      const id = `${feature}\u0000${JSON.stringify(item)}`;
+      let batch = removeBatches.get(id);
+      if (!batch) {
+        batch = { feature, item, entries: [] };
+        removeBatches.set(id, batch);
+        window.setTimeout(() => {
+          removeBatches.delete(id);
+          void queued(() => removeBatch(batch));
+        }, 0);
+      }
+      batch.entries.push({ ref: cleanRef(ref), name, resolve, reject });
     });
   }
 

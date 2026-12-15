@@ -50,7 +50,6 @@ def env(config_base, monkeypatch):
     monkeypatch.setattr(tracker_inventory, "_FAILED", {})
     monkeypatch.setattr(tracker_inventory, "_STOP", threading.Event())
     monkeypatch.setattr(removal, "_sync_guard", nullcontext)
-    removal._LIVE_READS.clear()
     app = FastAPI()
     app.include_router(trackerAPI.router)
     return cfg, root, TestClient(app)
@@ -232,7 +231,6 @@ def test_pair_scoped_trackers_are_left_alone(env, monkeypatch):
 
 
 def hub_remove(feature, item):
-    removal._LIVE_READS.clear()
     out = editor.api_editor_send({"kind": feature, "operation": "remove", "direct": True, "providers": [REF],
                                   "items": [{**item, "key": "tmdb:949"}]}, request=None)
     return out["results"][0]

@@ -9,6 +9,7 @@ import re
 import threading
 import time
 from collections import Counter
+from dataclasses import replace
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Mapping, cast
@@ -858,6 +859,35 @@ def _validated_progress_percent(value: Any, *, max_exclusive: float = EDITABLE_P
     return round(progress, 2), ""
 
 
+def _watched_item(record: Mapping[str, Any], watched_at: str) -> dict[str, Any]:
+    meta = _as_mapping(record.get("provider_metadata"))
+    history = meta.get("history_item")
+    if isinstance(history, Mapping):
+        item = dict(history)
+    else:
+        media_type = str(record.get("media_type") or "").lower()
+        item = {
+            "type": "episode" if media_type in {"episode", "anime_episode"} else "movie",
+            "title": record.get("episode_title") or record.get("title") or record.get("series_title"),
+            "series_title": record.get("series_title"),
+            "year": record.get("year"),
+            "season": record.get("season"),
+            "episode": record.get("episode"),
+            "ids": dict(_as_mapping(record.get("ids"))),
+        }
+        show_ids = _as_mapping(meta.get("show_ids"))
+        if show_ids:
+            item["show_ids"] = dict(show_ids)
+    item["watched_at"] = watched_at
+    return clean_mapping({key: value for key, value in item.items() if value not in (None, "")})
+
+
+def _same_record(item: Any, remote_id: str, key: str) -> bool:
+    if remote_id:
+        return str(getattr(item, "remote_id", "") or "") == remote_id
+    return bool(key) and str(getattr(item, "canonical_key", "") or "") == key
+
+
 def _instance_label(cfg: Mapping[str, Any], provider: str, instance_id: str) -> str:
     block = get_provider_block(cfg, provider, instance_id)
     label = configured_label(block, "Default" if instance_id == "default" else instance_id)
@@ -1128,6 +1158,37 @@ class PlaybackProgressService:
 
         entry.add_done_callback(_release)
         return entry
+
+    def forget_record(self, provider: str, instance_id: str, record: Mapping[str, Any]) -> None:
+        prefix = (str(provider).lower(), normalize_instance_id(instance_id))
+        remote_id, key = str(record.get("remote_id") or ""), str(record.get("canonical_key") or "")
+        with self._lock:
+            entries = [entry for cache_key, entry in self._cache.items() if cache_key[:2] == prefix]
+            running = any(not future.done() for cache_key, future in self._inflight.items() if cache_key[:2] == prefix)
+            usable = (remote_id or key) and not running and all(
+                isinstance(entry.get("result"), PlaybackListResult) and entry["result"].ok and not entry.get("stale") for entry in entries)
+            if usable:
+                for entry in entries:
+                    result = entry["result"]
+                    entry["result"] = replace(result, items=[item for item in result.items if not _same_record(item, remote_id, key)])
+        if not usable:
+            self.invalidate(provider, instance_id)
+            return
+        from services.hub_changes import mark_changed
+
+        mark_changed(provider, instance_id)
+
+    def _remember_watch(self, provider: str, instance_id: str, record: Mapping[str, Any], watched_at: str | None) -> None:
+        from api.editorAPI import remember_sent_items
+
+        when = watched_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        item = _watched_item(record, when)
+        if not item.get("ids"):
+            return
+        try:
+            remember_sent_items(str(provider).upper(), normalize_instance_id(instance_id), "history", [item], {"ok": True, "confirmed": 1})
+        except Exception as exc:
+            LOG.warn(f"mark watched not saved provider={provider} instance={instance_id} error={type(exc).__name__}")
 
     def mark_stale(self, provider: str, instance_id: str = "default") -> None:
         prefix = (str(provider).lower(), normalize_instance_id(instance_id))
@@ -1570,7 +1631,7 @@ class PlaybackProgressService:
         LOG.info(f"remove progress requested provider={provider} instance={inst} remote_id={record.get('remote_id') or ''}")
         result = adapter.remove_progress(config_view, record, instance_id=inst, instance_label=label)
         if result.ok:
-            self.invalidate(provider, inst)
+            self.forget_record(provider, inst, record)
             LOG.success(f"remove progress completed provider={provider} instance={inst} remote_id={record.get('remote_id') or ''}")
         else:
             LOG.warn(f"remove progress failed provider={provider} instance={inst} error={result.error_code or 'provider_error'}")
@@ -1593,10 +1654,14 @@ class PlaybackProgressService:
         with single_write():
             result = adapter.mark_watched(config_view, record, instance_id=inst, instance_label=label, watched_at=str(payload.get("watched_at") or "").strip() or None)
         if result.ok:
-            self.invalidate(provider, inst)
+            watched_at = str(payload.get("watched_at") or "").strip() or None
+            self._remember_watch(provider, inst, record, watched_at)
             cleanup = self._cleanup_after_mark(adapter, config_view, record, provider, inst, label)
             result.playback_cleanup_result = cleanup.to_dict()
-            self.invalidate(provider, inst)
+            if cleanup.ok:
+                self.forget_record(provider, inst, record)
+            else:
+                self.invalidate(provider, inst)
             LOG.success(f"mark watched completed provider={provider} instance={inst} remote_id={record.get('remote_id') or ''}")
         else:
             LOG.warn(f"mark watched failed provider={provider} instance={inst} error={result.error_code or 'provider_error'}")

@@ -520,3 +520,21 @@ test("a picked watch date takes an optional time with seconds", async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(calls[1].body.items[0].watched_at, new Date("2026-03-04T21:15:42").toISOString().replace(/\.\d{3}Z$/, "Z"));
 });
+
+test("removals of one item on several accounts share one request", async () => {
+  const trakt = { provider: "TRAKT", instance: "default" };
+  const plex = { provider: "PLEX", instance: "default" };
+  const { api, calls } = load([
+    { results: [{ ...trakt, ok: true, result: { removed: 1 } }, { ...plex, ok: false, error: "needs_live_match", result: {} }] },
+    { providers: [plex], preview_id: "abc" },
+    { results: [{ ...plex, ok: true, result: { removed: 1 } }] },
+  ]);
+  const item = { key: "tmdb:1@1700000000", type: "movie", ids: { tmdb: "1" } };
+  const done = await Promise.all([api.removeTask("history", trakt, item, "Trakt").exec(), api.removeTask("history", plex, item, "Plex").exec()]);
+  assert.deepEqual(done.map((result) => result.ok), [true, true]);
+  assert.deepEqual(calls.map((call) => call.url), ["/api/editor/send", "/api/editor/send/preview", "/api/editor/send"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0].body.providers)), [trakt, plex]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[1].body.only)), [plex]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[2].body.providers)), [plex]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[2].body.live_check)), [plex]);
+});

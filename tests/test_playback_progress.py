@@ -1574,3 +1574,83 @@ def test_plex_remove_progress_reports_kept_resume_points(reason, ok, error_code)
     assert result.error_code == error_code
     assert result.status == "skipped"
     assert result.reason == reason
+
+
+class _ActionAdapter(PlaybackProgressAdapter):
+    provider = "trakt"
+    provider_label = "Trakt"
+
+    def __init__(self):
+        from services.playback_progress.models import PlaybackRecord
+
+        self.ops = _PolicyOps({})
+        self.reads = 0
+        self.records = [PlaybackRecord(**_record(provider="trakt", remote_id=rid, canonical_key=f"tmdb:{rid}", ids={"tmdb": rid})) for rid in ("1", "2")]
+        self.cleanup_ok = True
+
+    def capabilities(self, config_view, *, instance_id="default", instance_label=""):
+        return PlaybackCapabilities(provider="trakt", provider_label="Trakt", instance_id=instance_id, instance_label=instance_label,
+                                    configured=True, read=True, remove_progress=True, mark_watched=True)
+
+    def list_progress(self, config_view, *, instance_id="default", instance_label="", force_refresh=False):
+        from services.playback_progress.models import PlaybackListResult
+
+        self.reads += 1
+        return PlaybackListResult(True, "trakt", instance_id, items=list(self.records))
+
+    def remove_progress(self, config_view, record, *, instance_id="default", instance_label=""):
+        from services.playback_progress.models import PlaybackActionResult
+
+        self.records = [row for row in self.records if row.remote_id != record.get("remote_id")]
+        return PlaybackActionResult(self.cleanup_ok, "trakt", instance_id, "remove_progress")
+
+    def mark_watched(self, config_view, record, *, instance_id="default", instance_label="", watched_at=None):
+        from services.playback_progress.models import PlaybackActionResult
+
+        return PlaybackActionResult(True, "trakt", instance_id, "mark_watched")
+
+
+def _action_service(monkeypatch):
+    service = PlaybackProgressService()
+    adapter = _ActionAdapter()
+    service.adapters["trakt"] = adapter
+    monkeypatch.setattr(playback_service, "load_config", lambda: {})
+    monkeypatch.setattr(playback_service, "CACHE_TTL_SECONDS", 300.0)
+    remembered = []
+    import api.editorAPI as editor_api
+    monkeypatch.setattr(editor_api, "remember_sent_items", lambda *args, **kwargs: remembered.append(args))
+    spec = {"provider": "trakt", "instance_id": "default", "instance_label": "Trakt"}
+    listed = lambda: [row.remote_id for row in service._list_one({}, spec, False).items]
+    return service, adapter, listed, remembered
+
+
+def test_removing_progress_drops_the_cached_record_without_reading_the_list_again(monkeypatch):
+    service, adapter, listed, _ = _action_service(monkeypatch)
+    assert listed() == ["1", "2"] and adapter.reads == 1
+    assert service.remove({"provider": "trakt", "instance_id": "default", "record": _record(provider="trakt", remote_id="1", canonical_key="tmdb:1")})["ok"]
+    assert listed() == ["2"]
+    assert adapter.reads == 1
+    monkeypatch.setattr(playback_service, "CACHE_TTL_SECONDS", 0.0)
+    assert listed() == ["2"] and adapter.reads == 2
+
+
+def test_mark_watched_saves_the_watch_and_drops_the_cached_record(monkeypatch):
+    service, adapter, listed, remembered = _action_service(monkeypatch)
+    listed()
+    record = _record(provider="trakt", remote_id="1", canonical_key="tmdb:1", ids={"tmdb": "1"})
+    assert service.mark_watched({"provider": "trakt", "instance_id": "default", "record": record, "watched_at": "2026-12-15T10:00:00Z"})["ok"]
+    assert listed() == ["2"] and adapter.reads == 1
+    [(provider, instance, feature, items, res)] = remembered
+    assert (provider, instance, feature) == ("TRAKT", "default", "history")
+    assert items == [{"type": "movie", "title": "Pressure", "year": 2026, "ids": {"tmdb": "1"}, "watched_at": "2026-12-15T10:00:00Z"}]
+    assert res["ok"] and res["confirmed"] == 1
+
+
+def test_a_failed_progress_cleanup_after_mark_watched_reads_the_list_again(monkeypatch):
+    service, adapter, listed, remembered = _action_service(monkeypatch)
+    listed()
+    adapter.cleanup_ok = False
+    service.mark_watched({"provider": "trakt", "instance_id": "default", "record": _record(provider="trakt", remote_id="1", canonical_key="tmdb:1")})
+    assert len(remembered) == 1
+    listed()
+    assert adapter.reads == 2

@@ -1462,16 +1462,14 @@ export default {
       const kind = rxKind();
       const rv = rx.review;
       const post = rvPost;
-      const results = [];
       const plan = new Map([...rv.accounts].map(([key, acc]) => [key, { ...acc, picked: new Set(acc.picked) }]));
       rv.sent = new Map();
-      for (const row of chosen) {
+      const copyTo = async (row) => {
         const target = { provider: row.provider, instance: row.instance || "default" };
         const name = rxName(row);
         const acc = plan.get(providerKey(row));
         if (!acc?.ok) {
-          results.push({ ...target, ok: false, error: acc?.error || "live_check_failed" });
-          continue;
+          return { ...target, ok: false, error: acc?.error || "live_check_failed" };
         }
         const picked = [...acc.picked].sort((a, b) => a - b);
         const unpicked = [...acc.missing].filter((index) => rvTickable(acc, index) && !acc.picked.has(index));
@@ -1482,15 +1480,13 @@ export default {
         const reviewItems = acc.items || rv.items;
         const items = picked.map((index) => (acc.cleaned[index] ? rvClean(reviewItems[index], acc.cleaned[index]) : reviewItems[index]));
         if (!items.length) {
-          results.push({ ...target, ok: true, left_out: leftOut, duplicates_left: duplicatesLeft, not_sent: notSent, result: { confirmed: 0, already_present: reviewed } });
-          continue;
+          return { ...target, ok: true, left_out: leftOut, duplicates_left: duplicatesLeft, not_sent: notSent, result: { confirmed: 0, already_present: reviewed } };
         }
         setStatus(T("library.quickAdd.flow.copyChecking", {name}));
         let check = null;
         try { check = (await post("/api/editor/send/missing", { kind, items, providers: [target] }))?.results?.[0] || null; } catch {}
         if (!check?.ok) {
-          results.push({ ...target, ok: false, error: check?.error === "provider_not_allowed" ? "provider_not_allowed" : "live_check_failed" });
-          continue;
+          return { ...target, ok: false, error: check?.error === "provider_not_allowed" ? "provider_not_allowed" : "live_check_failed" };
         }
         const todoAt = (Array.isArray(check.missing) ? check.missing : []).filter((index) => items[index]);
         const todo = todoAt.map((index) => items[index]);
@@ -1531,8 +1527,18 @@ export default {
           merged.issues.push(...(Array.isArray(part.issues) ? part.issues : []));
           if (part.ok === false) merged.ok = false;
         }
-        results.push(merged);
+        return merged;
+      };
+      const groups = new Map();
+      for (const row of chosen) {
+        const provider = String(row.provider || "").toUpperCase();
+        groups.set(provider, [...(groups.get(provider) || []), row]);
       }
+      const done = new Map();
+      await Promise.all([...groups.values()].map(async (rows) => {
+        for (const row of rows) done.set(providerKey(row), await copyTo(row));
+      }));
+      const results = chosen.map((row) => done.get(providerKey(row)));
       const data = { ok: results.length > 0 && results.every((row) => row.ok), results };
       window.dispatchEvent(new CustomEvent("cw:editor-send-complete", { detail: data }));
       if (data.ok) rx.ctx.clearSelection?.();

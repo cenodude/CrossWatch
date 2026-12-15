@@ -3,14 +3,16 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar, copy_context
+import functools
 import hashlib
 import json
 import logging
 import threading
-import time
-from typing import Any
+from typing import Any, TypeVar
 
 from fastapi import HTTPException
 
@@ -24,6 +26,7 @@ from cw_platform.history_events import (
 from cw_platform.id_map import canonical_key, unified_keys_from_ids
 from cw_platform.local_db import state as sqlite_state
 from cw_platform.modules_registry import load_sync_ops
+from cw_platform.orchestrator._interactive import config_fingerprint
 from cw_platform.orchestrator._applier import apply_remove
 from cw_platform.orchestrator._history_copies import COPIES_PROVIDERS, config_with_history_copies
 from cw_platform.orchestrator._history_rewatches import (
@@ -41,6 +44,22 @@ LOG = logging.getLogger(__name__)
 FEATURES = {"watchlist", "history", "ratings", "progress", "collection"}
 LOCAL_ID_NAMESPACES = {"plex", "jellyfin", "emby", "guid", "slug"}
 
+_READS: ContextVar[dict | None] = ContextVar("editor_removal_reads", default=None)
+_READS_LOCK = threading.Lock()
+
+
+def _read_scope(fn):
+    @functools.wraps(fn)
+    def inner(*args, **kwargs):
+        if _READS.get() is not None:
+            return fn(*args, **kwargs)
+        token = _READS.set({})
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _READS.reset(token)
+    return inner
+
 
 def _event(key, item):
     return is_history_event_key(key) or is_history_event_key(item.get("_cw_event_key"))
@@ -52,9 +71,7 @@ def _floppy_watch(item):
 
 def _same_floppy_watch(item, deleted):
     watch_id, epoch = _floppy_watch(item)
-    if not deleted[0]:
-        return False
-    if str(item.get("type") or "").lower() == "movie":
+    if not deleted[0] or str(item.get("type") or "").lower() == "movie":
         return epoch is not None and epoch == deleted[1]
     return watch_id == deleted[0]
 
@@ -222,9 +239,11 @@ def _add_live_records(cfg, feature, selected, targets, entry, *, same_account=Tr
 
     try:
         if titles:
-            state_view = config_with_history_rewatches(view, False)
-            current, _ = _current_records(ops, state_view, provider, instance, feature,
-                                          [(key, item) for _, key, item in titles], same_account=same_account)
+            saved = None if provider in DIRECT_REMOVE_LIVE_MATCH else _saved_state(provider, instance, feature)
+            current = _RecordIndex(collapse_history_latest(saved) if feature == "history" else saved) if saved else None
+            if current is None or any(len(current.matches(key, item, same_account=same_account)) != 1 for _, key, item in titles):
+                current, _ = _current_records(ops, config_with_history_rewatches(view, False), provider, instance, feature,
+                                              [(key, item) for _, key, item in titles], same_account=same_account)
             for index, key, item in titles:
                 matches = current.matches(key, item, same_account=same_account)
                 if len(matches) != 1 or index in targets.get((provider, instance), {}).get("rows", ()):
@@ -234,8 +253,11 @@ def _add_live_records(cfg, feature, selected, targets, entry, *, same_account=Tr
                     target()["rows"].add(index)
                     target()["records"].setdefault(dest_key, dest)
         if events and _supports_viewings(provider, ops):
-            recorded, matched, _ = _selected_viewings(ops, config_with_history_rewatches(view, True), provider, instance, feature,
-                                                      {k: item for k, (_, item) in events.items()}, cfg, same_account=same_account)
+            wanted = {k: item for k, (_, item) in events.items()}
+            recorded, matched = _saved_viewings(provider, instance, feature, wanted, cfg, same_account=same_account)
+            if recorded is None:
+                recorded, matched, _ = _selected_viewings(ops, config_with_history_rewatches(view, True), provider, instance, feature,
+                                                          wanted, cfg, same_account=same_account)
             for key, dest_key in matched.items():
                 index = events[key][0]
                 if index in targets.get((provider, instance), {}).get("rows", ()):
@@ -382,8 +404,12 @@ def _plan(payload, request):
     return cfg, feature, selected, rows, digest, len(missing_baselines)
 
 
+@_read_scope
 def preview_removal(payload, request=None):
-    _, feature, selected, targets, digest, missing = _plan(payload, request)
+    stamp = _state_stamp(payload)
+    plan = _plan(payload, request)
+    _keep_plan(payload, request, stamp, plan)
+    _, feature, selected, targets, digest, missing = plan
     public = []
     for target in targets:
         row = {k: v for k, v in target.items() if k not in {"records", "viewings", "rows"}}
@@ -414,28 +440,86 @@ def _write_view(view, provider, feature):
     return config_with_history_copies(view) if feature == "history" and provider in COPIES_PROVIDERS else view
 
 
-_LIVE_READS: dict[tuple[str, str, str, bool, bool | str], tuple[float, dict[str, dict[str, Any]]]] = {}
-_LIVE_READS_LOCK = threading.Lock()
-_LIVE_FORGOTTEN: dict[tuple[str, str, str], float] = {}
-LIVE_READ_TTL = 30.0
+def _remembered(key):
+    memo = _READS.get()
+    if memo is None:
+        return None
+    with _READS_LOCK:
+        return memo.get(key)
+
+
+def _remember(key, rows):
+    memo = _READS.get()
+    if memo is not None:
+        with _READS_LOCK:
+            memo[key] = rows
 
 
 def forget_live_reads(provider, instance, feature):
+    with _PLANS_LOCK:
+        for plan_key in [k for k, v in _PLANS.items() if v[0] == str(feature or "")]:
+            _PLANS.pop(plan_key, None)
+    memo = _READS.get()
+    if memo is None:
+        return
     key = (str(provider or "").upper(), normalize_instance_id(instance), str(feature or ""))
-    with _LIVE_READS_LOCK:
-        _LIVE_FORGOTTEN[key] = time.monotonic()
-        for cached in [k for k in _LIVE_READS if k[:3] == key]:
-            _LIVE_READS.pop(cached, None)
+    with _READS_LOCK:
+        for cached in [k for k in memo if k[:3] == key]:
+            memo.pop(cached, None)
+
+
+_PLANS: dict[str, tuple[str, Any, tuple, dict]] = {}
+_PLANS_LOCK = threading.Lock()
+PLANS_KEPT = 16
+
+
+def _plan_key(payload, request):
+    fields = ("kind", "items", "pair_id", "source_provider", "source_instance", "live_check", "only")
+    raw = [request_user(request), *(payload.get(field) for field in fields)]
+    return hashlib.sha256(json.dumps(raw, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _state_stamp(payload):
+    from api import editorAPI as api
+
+    try:
+        return (sqlite_state.fingerprint(api._STATE_BASE, {str(payload.get("kind") or "").lower()}),
+                config_fingerprint(api.load_config()))
+    except Exception:
+        return None
+
+
+def _keep_plan(payload, request, stamp, plan):
+    if stamp is None:
+        return
+    with _READS_LOCK:
+        reads = dict(_READS.get() or {})
+    with _PLANS_LOCK:
+        for key, kept in list(_PLANS.items()):
+            _PLANS[key] = (*kept[:3], {})
+        _PLANS[_plan_key(payload, request)] = (plan[1], stamp, plan, reads)
+        while len(_PLANS) > PLANS_KEPT:
+            _PLANS.pop(next(iter(_PLANS)))
+
+
+def _take_plan(payload, request):
+    with _PLANS_LOCK:
+        kept = _PLANS.pop(_plan_key(payload, request), None)
+    if kept is None or kept[2][4] != payload.get("preview_id") or kept[1] != _state_stamp(payload):
+        return None
+    memo = _READS.get()
+    if memo is not None:
+        with _READS_LOCK:
+            memo.update(kept[3])
+    return kept[2]
 
 
 def _live_index(ops, config, provider, instance, feature, *, fresh=False, full=False):
     state_only = feature == "history" and not full and not config.get("_cw_history_rewatches") and feature_flag(ops, "history", "state_read")
     key = (str(provider or "").upper(), normalize_instance_id(instance), str(feature or ""), bool(config.get("_cw_history_rewatches")), state_only)
-    started = time.monotonic()
-    with _LIVE_READS_LOCK:
-        hit = _LIVE_READS.get(key)
-    if hit and not fresh and started - hit[0] < LIVE_READ_TTL:
-        return {k: dict(v) for k, v in hit[1].items()}
+    hit = None if fresh else _remembered(key)
+    if hit is not None:
+        return {k: dict(v) for k, v in hit.items()}
     if state_only:
         config = {**config, "_cw_history_state_only": True}
     with _capture_mode_env(pid=provider, instance=instance, feat=feature):
@@ -443,9 +527,7 @@ def _live_index(ops, config, provider, instance, feature, *, fresh=False, full=F
     if not isinstance(result, Mapping):
         raise RuntimeError("Provider returned no usable inventory")
     rows = {str(k): dict(v) for k, v in result.items() if isinstance(v, Mapping)}
-    with _LIVE_READS_LOCK:
-        if _LIVE_FORGOTTEN.get(key[:3], started - 1) < started:
-            _LIVE_READS[key] = (time.monotonic(), rows)
+    _remember(key, rows)
     return {k: dict(v) for k, v in rows.items()}
 
 
@@ -457,13 +539,11 @@ def _title_index(ops, config, provider, instance, feature, items, *, fresh=False
     if not callable(read) or not 0 < len(items) <= TITLE_READ_MAX:
         return None
     key = (str(provider or "").upper(), normalize_instance_id(instance), str(feature or ""), bool(config.get("_cw_history_rewatches")), "title")
-    started = time.monotonic()
-    with _LIVE_READS_LOCK:
-        hit = _LIVE_READS.get(key)
-    if hit and not fresh and started - hit[0] < LIVE_READ_TTL:
-        known = set().union(*(_tokens(k, row) for k, row in hit[1].items()))
+    hit = None if fresh else _remembered(key)
+    if hit is not None:
+        known = set().union(*(_tokens(k, row) for k, row in hit.items()))
         if all(_tokens("", item) & known for item in items):
-            return {k: dict(v) for k, v in hit[1].items()}
+            return {k: dict(v) for k, v in hit.items()}
     try:
         with _capture_mode_env(pid=provider, instance=instance, feat=feature):
             result = read(config, [dict(item) for item in items], feature=feature)
@@ -473,10 +553,43 @@ def _title_index(ops, config, provider, instance, feature, items, *, fresh=False
     if not isinstance(result, Mapping):
         return None
     rows = {str(k): dict(v) for k, v in result.items() if isinstance(v, Mapping)}
-    with _LIVE_READS_LOCK:
-        if _LIVE_FORGOTTEN.get(key[:3], started - 1) < started:
-            _LIVE_READS[key] = (time.monotonic(), rows)
+    _remember(key, rows)
     return {k: dict(v) for k, v in rows.items()}
+
+
+def _save_baseline(*, provider, instance, feature, items, checkpoint):
+    from api import editorAPI as api
+
+    sqlite_state.save_feature_baseline(api._STATE_BASE, provider=provider, instance=instance, feature=feature,
+                                       items=items, checkpoint=checkpoint)
+    forget_live_reads(provider, instance, feature)
+
+
+def _remove_baseline(provider, instance, feature, keys):
+    from api import editorAPI as api
+
+    sqlite_state.remove_baseline_items(api._STATE_BASE, provider, instance, feature, keys)
+    forget_live_reads(provider, instance, feature)
+
+
+def _saved_state(provider, instance, feature):
+    from api import editorAPI as api
+
+    key = (str(provider or "").upper(), normalize_instance_id(instance), str(feature or ""), "saved")
+    hit = _remembered(key)
+    if hit is None:
+        state = sqlite_state.load_state_features(api._STATE_BASE, {feature}, scope=(provider, instance))
+        node = (state.get("providers") or {}).get(provider) or {}
+        if instance != "default":
+            node = (node.get("instances") or {}).get(instance) or {}
+        rows = {str(k): dict(v) for k, v in _items(state, provider, instance, feature).items() if isinstance(v, Mapping)}
+        hit = (isinstance(node.get(feature), Mapping), rows)
+        _remember(key, hit)
+    return {k: dict(v) for k, v in hit[1].items()} if hit[0] else None
+
+
+def _saved_items(provider, instance, feature):
+    return _saved_state(provider, instance, feature) or {}
 
 
 def _read_current(ops, config, provider, instance, feature, *, fresh=False, full=False):
@@ -504,23 +617,20 @@ def presence_and_records(cfg, feature, provider, instance, items):
     ops = load_sync_ops(provider)
     if not ops:
         raise RuntimeError("Provider unavailable")
+    wanted = [(str(item.get("key") or ""), item) for item in items]
+    saved = _saved_state(provider, instance, feature)
+    if saved is not None:
+        current = _RecordIndex(collapse_history_latest(saved) if feature == "history" else saved)
+        return [bool(current.matches(key, item, same_account=False)) for key, item in wanted], current.records
     view = build_provider_config_view(cfg, provider, instance)
     if feature == "history":
         view = config_with_history_rewatches(view, False)
-    wanted = [(str(item.get("key") or ""), item) for item in items]
     current, _ = _current_records(ops, view, provider, instance, feature, wanted, same_account=False)
     return [bool(current.matches(key, item, same_account=False)) for key, item in wanted], current.records
 
 
 def present_on_account(cfg, feature, provider, instance, items):
     return presence_and_records(cfg, feature, provider, instance, items)[0]
-
-
-def _read_remaining(ops, config, provider, instance, feature, rows, scope):
-    left = _title_index(ops, config, provider, instance, feature, rows, fresh=True) if scope == "title" else None
-    if left is not None:
-        return collapse_history_latest(left)
-    return _read_current(ops, config, provider, instance, feature, fresh=True, full=scope is True)
 
 
 def _emit(event, **data):
@@ -558,6 +668,21 @@ def _selected_viewings(ops, config, provider, instance, feature, selected, cfg, 
             return live, matched, True
     live = _read_viewings(ops, config, provider, instance, feature)
     return live, _match_viewings(selected, live, cfg, same_account=same_account), False
+
+
+PLAY_ID_FIELDS = (*EVENT_ID_FIELDS, "_movieparadise_play_id")
+
+
+def _has_play_id(provider, row):
+    return provider == "CROSSWATCH" or any(row.get(field) not in (None, "") for field in PLAY_ID_FIELDS)
+
+
+def _saved_viewings(provider, instance, feature, selected, cfg, *, same_account):
+    saved = _viewings(_saved_items(provider, instance, feature))
+    matched = _match_viewings(selected, saved, cfg, same_account=same_account)
+    if len(matched) != len(selected) or not all(_has_play_id(provider, saved[key]) for key in matched.values()):
+        return None, {}
+    return saved, matched
 
 
 def _originals_with_rewatches(ops, matched, live):
@@ -611,9 +736,11 @@ def _clear_kept_plays(cfg, provider, instance, feature, removed):
         return out
 
     try:
-        found = _title_index(ops, view, provider, instance, feature, [item for _, item in removed], fresh=True)
-        live = _viewings(found) if found is not None else _read_viewings(ops, view, provider, instance, feature, fresh=True)
-        left = [row for key, row in live.items() if tokens(key, row) & wanted]
+        saved = _viewings(_saved_items(provider, instance, feature))
+        if not saved:
+            found = _title_index(ops, view, provider, instance, feature, [item for _, item in removed], fresh=True)
+            saved = _viewings(found) if found is not None else _read_viewings(ops, view, provider, instance, feature, fresh=True)
+        left = [row for key, row in saved.items() if tokens(key, row) & wanted]
         if not left:
             return
         with manual_mode.manual(provider, instance, feature), _capture_mode_env(pid=provider, instance=instance, feat=feature):
@@ -631,7 +758,7 @@ def _refresh_plain_watches(cfg, provider, instance, feature, removed, remaining)
     from api import editorAPI as api
 
     window = history_timestamp_tolerance_seconds(cfg)
-    state = sqlite_state.load_state_features(api._STATE_BASE, {feature})
+    state = sqlite_state.load_state_features(api._STATE_BASE, {feature}, scope=(provider, instance))
     current = _items(state, provider, instance, feature)
     gone = [(_tokens(str(item.get("_cw_event_key") or ""), item), history_epoch_from_item(item)) for item in removed]
     updated, dropped = {}, []
@@ -655,24 +782,105 @@ def _refresh_plain_watches(cfg, provider, instance, feature, removed, remaining)
         node = (state.get("providers") or {}).get(provider) or {}
         if instance != "default":
             node = (node.get("instances") or {}).get(instance) or {}
-        sqlite_state.save_feature_baseline(api._STATE_BASE, provider=provider, instance=instance, feature=feature,
-                                           items={**current, **updated}, checkpoint=(node.get(feature) or {}).get("checkpoint"))
+        _save_baseline(provider=provider, instance=instance, feature=feature,
+                       items={**current, **updated}, checkpoint=(node.get(feature) or {}).get("checkpoint"))
     if dropped:
-        sqlite_state.remove_baseline_items(api._STATE_BASE, provider, instance, feature, dropped)
+        _remove_baseline(provider, instance, feature, dropped)
+
+
+def _answered_removed(rows, result):
+    confirmed = {str(key).lower() for key in result.get("confirmed_keys") or [] if key}
+    unresolved = {str(key).lower() for key in result.get("unresolved_keys") or [] if key}
+    counted = not result.get("unresolved") and not result.get("errors") and int(result.get("confirmed") or 0) >= len(rows)
+    out = []
+    for key, row in rows.items():
+        exact = {str(key).lower(), str(row.get("_cw_event_key") or "").lower()} - {""}
+        loose = {base_key_from_history_event(value) for value in exact}
+        try:
+            loose.add(str(canonical_key(row) or "").lower())
+        except Exception:
+            pass
+        loose.discard("")
+        if exact & unresolved:
+            continue
+        if exact & confirmed:
+            out.append(key)
+        elif not loose & unresolved and (loose & confirmed or counted):
+            out.append(key)
+    return out
+
+
+def _forget_removed_plays(cfg, provider, instance, feature, removed, cached, remaining):
+    stale = _match_viewings(removed, cached, cfg, same_account=True)
+    keys = sorted(set(stale.values()) | {key for key in removed if key in cached})
+    if keys:
+        _remove_baseline(provider, instance, feature, keys)
+    left = {key: row for key, row in remaining.items() if key not in keys} if remaining is cached else remaining
+    _refresh_plain_watches(cfg, provider, instance, feature, list(removed.values()), left)
+    _forget_wiped_ratings(provider, instance, feature, [
+        (key, item) for key, item in removed.items() if not (item.get("_simkl_rewatch_id") or item.get("rewatch_id"))])
+
+
+def _remove_plays_by_id(cfg, feature, target, plays):
+    provider, instance = target["provider"], target["instance"]
+    ops = load_sync_ops(provider)
+    view = config_with_history_rewatches(build_provider_config_view(cfg, provider, instance), True)
+    saved = _saved_items(provider, instance, feature)
+    cached = _viewings(saved)
+    rows = {key: {**row, "_cw_event_key": row.get("_cw_event_key") or key, "_cw_rewatch_sync": True} for key, row in plays.items()}
+    same = _match_viewings(rows, cached, cfg, same_account=True, tolerance=0)
+    known = {**{key: row for key, row in cached.items() if key not in set(same.values())}, **rows}
+    kept = _originals_with_rewatches(ops, {key: key for key in rows}, known)
+    rows = {key: row for key, row in rows.items() if key not in kept}
+    removed_keys = []
+    if rows:
+        with record_changes(), manual_mode.manual(provider, instance, feature), _crosswatch_write_env() if provider == "CROSSWATCH" else _capture_mode_env(pid=provider, instance=instance, feat=feature):
+            forget_live_reads(provider, instance, feature)
+            result = apply_remove(dst_ops=ops, cfg=_write_view(view, provider, feature), dst_name=provider, feature=feature,
+                                  items=list(rows.values()), dry_run=False,
+                                  emit=lambda event, **data: _emit(event, instance=instance, **data),
+                                  dbg=lambda *a, **k: None, chunk_size=100, chunk_pause_ms=0)
+        removed_keys = _answered_removed(rows, result)
+    if removed_keys:
+        removed = {key: rows[key] for key in removed_keys}
+        plain = [(key, row) for key, row in saved.items() if not _event(key, row)]
+        blind = [row for row in removed.values()
+                 if any(_tokens("", row) & _tokens(key, other) for key, other in plain)
+                 and not any(_tokens("", row) & _tokens(key, other) for key, other in cached.items())]
+        remaining = cached
+        if blind:
+            found = _title_index(ops, view, provider, instance, feature, blind, fresh=True)
+            remaining = _viewings(found) if found is not None else _read_viewings(ops, view, provider, instance, feature, fresh=True)
+        _forget_removed_plays(cfg, provider, instance, feature, removed, cached, remaining)
+    return removed_keys, list(kept)
 
 
 def _remove_viewings(cfg, feature, target, *, dry_run):
-    from api import editorAPI as api
+    provider = target["provider"]
+    viewings = target["viewings"]
+    plays = {} if dry_run else {key: row for key, row in viewings.items() if _has_play_id(provider, row)}
+    removed_keys, kept = _remove_plays_by_id(cfg, feature, target, plays) if plays else ([], [])
+    done = set(removed_keys) | set(kept)
+    rest = {key: row for key, row in viewings.items() if key not in done}
+    out: dict[str, Any] = _remove_viewings_live(cfg, feature, target, rest, dry_run=dry_run) if rest else dict(
+        ok=True, attempted=0, confirmed=0, removed=0, skipped=0, unresolved=0, errors=0, still_watched=0,
+        confirmed_keys=[], skipped_keys=[], unresolved_keys=[], dry_run=dry_run, reason="")
+    unresolved_keys = [*kept, *out["unresolved_keys"]]
+    confirmed_keys = [*removed_keys, *out["confirmed_keys"]]
+    return dict(out, ok=out["ok"] and not kept, attempted=len(viewings), confirmed=len(confirmed_keys),
+                removed=len(confirmed_keys), unresolved=len(unresolved_keys), confirmed_keys=confirmed_keys,
+                unresolved_keys=unresolved_keys, reason="original_has_rewatches" if kept else out["reason"])
 
+
+def _remove_viewings_live(cfg, feature, target, viewings, *, dry_run):
     provider, instance = target["provider"], target["instance"]
     ops = load_sync_ops(provider)
-    viewings = target["viewings"]
     view = config_with_history_rewatches(build_provider_config_view(cfg, provider, instance), True)
     live, matched, titled = _selected_viewings(ops, view, provider, instance, feature, viewings, cfg, same_account=True)
     if not live:
         return dict(ok=False, attempted=len(viewings), confirmed=0, removed=0, skipped=0,
                     unresolved=len(viewings), errors=0, still_watched=0, confirmed_keys=[],
-                    skipped_keys=[], unresolved_keys=list(viewings), dry_run=dry_run)
+                    skipped_keys=[], unresolved_keys=list(viewings), dry_run=dry_run, reason="")
     skipped_keys = [key for key in viewings if key not in matched]
     kept = _originals_with_rewatches(ops, matched, live)
     matched = {key: live_key for key, live_key in matched.items() if key not in kept}
@@ -703,16 +911,8 @@ def _remove_viewings(cfg, feature, target, *, dry_run):
             if not result.get("ok", True) and not removed_keys:
                 LOG.warning("Editor viewing removal was not confirmed for %s/%s", provider, instance)
     if not dry_run and removed_keys:
-        state = sqlite_state.load_state_features(api._STATE_BASE, {feature})
-        cached = _viewings(_items(state, provider, instance, feature))
-        removed = {key: live[matched[key]] for key in removed_keys}
-        stale = _match_viewings(removed, cached, cfg, same_account=True)
-        keys = sorted(set(stale.values()) | {key for key in removed_keys if key in cached})
-        if keys:
-            sqlite_state.remove_baseline_items(api._STATE_BASE, provider, instance, feature, keys)
-        _refresh_plain_watches(cfg, provider, instance, feature, list(removed.values()), remaining)
-        _forget_wiped_ratings(provider, instance, feature, [
-            (key, item) for key, item in removed.items() if not (item.get("_simkl_rewatch_id") or item.get("rewatch_id"))])
+        cached = _viewings(_saved_items(provider, instance, feature))
+        _forget_removed_plays(cfg, provider, instance, feature, {key: live[matched[key]] for key in removed_keys}, cached, remaining)
     return dict(ok=not unresolved_keys, attempted=len(viewings), confirmed=len(removed_keys),
                 removed=len(removed_keys), skipped=len(skipped_keys), unresolved=len(unresolved_keys), errors=0,
                 still_watched=0, confirmed_keys=removed_keys, skipped_keys=skipped_keys,
@@ -733,6 +933,34 @@ def _confirmed_absent(ops, view, provider, feature, records, absent_keys):
     return [key for key, gone in zip(absent_keys, flags) if gone]
 
 
+def _read_remaining(ops, config, provider, instance, feature, rows, scope):
+    left = _title_index(ops, config, provider, instance, feature, rows, fresh=True) if scope == "title" else None
+    if left is not None:
+        return collapse_history_latest(left)
+    return _read_current(ops, config, provider, instance, feature, fresh=True, full=scope is True)
+
+
+def _floppy_watch_left(ops, view, provider, instance, feature, key, item, dest):
+    deleted = _floppy_watch(dest)
+    saved = _saved_items(provider, instance, feature)
+    plays = [row for k, row in saved.items() if _event(k, row) and _matches(key, item, k, row, same_account=True, include_viewings=True)]
+    if plays:
+        left = [row for row in plays if not _same_floppy_watch(row, deleted)]
+    else:
+        try:
+            found = _title_index(ops, view, provider, instance, feature, [dest], fresh=True)
+            live = collapse_history_latest(found if found is not None else _live_index(ops, view, provider, instance, feature, fresh=True))
+        except Exception:
+            LOG.warning("Editor removal could not read the watches left on %s/%s", provider, instance, exc_info=True)
+            return None
+        left = [row for _, row in _RecordIndex(live).matches(key, dest, same_account=True)
+                if _floppy_watch(row)[0] and not _same_floppy_watch(row, deleted)]
+    if not left:
+        return None
+    latest = max(left, key=lambda row: history_epoch_from_item(row) or 0)
+    return {name: value for name, value in latest.items() if name not in ("_cw_event_key", "_cw_rewatch_sync")}
+
+
 def _remove_titles(cfg, feature, target, *, dry_run):
     from api import editorAPI as api
 
@@ -743,25 +971,32 @@ def _remove_titles(cfg, feature, target, *, dry_run):
     if feature == "history" and any(_event(k, v) for k, v in records.items()):
         raise ValueError("Individual watch dates cannot be removed here")
     view = config_with_history_rewatches(build_provider_config_view(cfg, provider, instance), False)
-    current, scope = _current_records(ops, view, provider, instance, feature, list(records.items()), same_account=True)
     removed_keys, absent_keys, unresolved_keys = [], [], []
     still_watched = {}
     matched = {}
+    local = provider in DIRECT_REMOVE_LIVE_MATCH
+    saved = None if local else _saved_state(provider, instance, feature)
+    live = saved is None
+    if live:
+        current, scope = _current_records(ops, view, provider, instance, feature, list(records.items()), same_account=True)
+    else:
+        current, scope = _RecordIndex(collapse_history_latest(saved) if feature == "history" else saved), None
     for key, item in records.items():
         matches = current.matches(key, item, same_account=True)
         if not matches:
             absent_keys.append(key)
-        elif len(matches) != 1:
+            continue
+        if live and len(matches) != 1:
             unresolved_keys.append(key)
-        else:
-            dest_key, dest = matches[0]
-            dest = dict(dest)
-            if feature == "history" and not single_watch:
-                # A collapsed status can retain the newest play's native ID.
-                # Keep aggregate IDs needed to clear status, never one play's ID.
-                for field in (*EVENT_ID_FIELDS, "_mdblist_play_id", "play_id", "watched_at", "_cw_event_key", "_cw_rewatch_sync"):
-                    dest.pop(field, None)
-            matched[key] = (dest_key, dest)
+            continue
+        dest_key, dest = matches[0] if live else (key, item)
+        dest = dict(dest)
+        if feature == "history" and not single_watch:
+            # A collapsed status can retain the newest play's native ID.
+            # Keep aggregate IDs needed to clear status, never one play's ID.
+            for field in (*EVENT_ID_FIELDS, "_mdblist_play_id", "play_id", "watched_at", "_cw_event_key", "_cw_rewatch_sync"):
+                dest.pop(field, None)
+        matched[key] = (dest_key, dest)
     if matched:
         with record_changes(), manual_mode.manual(provider, instance, feature), _crosswatch_write_env() if provider == "CROSSWATCH" else _capture_mode_env(pid=provider, instance=instance, feat=feature):
             # Capture mode prefers provider-native IDs. Keep the same identities
@@ -780,29 +1015,23 @@ def _remove_titles(cfg, feature, target, *, dry_run):
                 provider_unresolved_count=result.get("unresolved", 0), provider_errors=result.get("errors", 0),
             )
             confirmed = set(decision["success_keys"])
-            lagging = feature_flag(ops, feature, "lagging_reads")
-            remaining = _RecordIndex(_read_remaining(ops, view, provider, instance, feature, [dest for _, dest in matched.values()], scope))
+            remaining = _RecordIndex(_read_remaining(ops, view, provider, instance, feature, [dest for _, dest in matched.values()], scope)) if local else _RecordIndex({})
             for key, (dest_key, dest) in matched.items():
-                survivors = [] if lagging and write_keys[key] in confirmed else remaining.matches(dest_key, dest, same_account=True)
-                deleted_watch = _floppy_watch(dest) if single_watch else ("", None)
-                watch_changed = bool(deleted_watch[0]) and len(survivors) == 1 and all(
-                    _floppy_watch(item)[0] and _floppy_watch(item) != deleted_watch
-                    for _, item in survivors
-                )
-                if write_keys[key] not in confirmed or (survivors and not watch_changed):
+                if write_keys[key] not in confirmed or (local and remaining.matches(dest_key, dest, same_account=True)):
                     unresolved_keys.append(key)
-                else:
-                    removed_keys.append(key)
-                    if survivors:
-                        still_watched[key] = survivors[0][1]
+                    continue
+                removed_keys.append(key)
+                left = _floppy_watch_left(ops, view, provider, instance, feature, key, records[key], dest) if single_watch else None
+                if left is not None:
+                    still_watched[key] = left
             if not result.get("ok", True) and not removed_keys:
                 LOG.warning("Editor removal was not confirmed for %s/%s", provider, instance)
     if not dry_run:
         _clear_kept_plays(cfg, provider, instance, feature, [(key, matched[key][1]) for key in removed_keys])
         _forget_wiped_ratings(provider, instance, feature, [(key, matched[key][1]) for key in removed_keys])
-    stale_keys = [*removed_keys, *_confirmed_absent(ops, view, provider, feature, records, absent_keys)]
+    stale_keys = [*removed_keys, *(_confirmed_absent(ops, view, provider, feature, records, absent_keys) if live else absent_keys)]
     if not dry_run and stale_keys:
-        state = sqlite_state.load_state_features(api._STATE_BASE, {feature})
+        state = sqlite_state.load_state_features(api._STATE_BASE, {feature}, scope=(provider, instance))
         current = _items(state, provider, instance, feature)
         if single_watch:
             # Refresh only affected inventory rows. Keep surviving watches and
@@ -823,14 +1052,13 @@ def _remove_titles(cfg, feature, target, *, dry_run):
             node = (state.get("providers") or {}).get(provider) or {}
             if instance != "default":
                 node = (node.get("instances") or {}).get(instance) or {}
-            sqlite_state.save_feature_baseline(api._STATE_BASE, provider=provider, instance=instance,
-                                              feature=feature, items=updated,
-                                              checkpoint=(node.get(feature) or {}).get("checkpoint"))
+            _save_baseline(provider=provider, instance=instance, feature=feature, items=updated,
+                           checkpoint=(node.get(feature) or {}).get("checkpoint"))
         else:
             keys = [k for k, v in current.items() if any(
                 _matches(key, records[key], k, v, same_account=True, include_viewings=feature == "history") for key in stale_keys)]
             if keys:
-                sqlite_state.remove_baseline_items(api._STATE_BASE, provider, instance, feature, keys)
+                _remove_baseline(provider, instance, feature, keys)
     return dict(ok=not unresolved_keys, attempted=len(records), confirmed=len(removed_keys),
                 removed=len(removed_keys), skipped=len(absent_keys), unresolved=len(unresolved_keys), errors=0,
                 still_watched=len(still_watched),
@@ -850,12 +1078,12 @@ def _direct_supported(provider, feature, selected):
 def _prune_local(provider, instance, feature, removed):
     from api import editorAPI as api
 
-    state = sqlite_state.load_state_features(api._STATE_BASE, {feature})
+    state = sqlite_state.load_state_features(api._STATE_BASE, {feature}, scope=(provider, instance))
     current = _items(state, provider, instance, feature)
     keys = [k for k, v in current.items() if isinstance(v, Mapping) and any(
         _matches(key, item, k, v, same_account=True, include_viewings=feature == "history") for key, item in removed)]
     if keys:
-        sqlite_state.remove_baseline_items(api._STATE_BASE, provider, instance, feature, keys)
+        _remove_baseline(provider, instance, feature, keys)
 
 
 def _remove_direct_target(cfg, feature, identity, selected):
@@ -910,7 +1138,7 @@ def _clear_tracker_leftovers(cfg, feature, identity, selected):
         current = _RecordIndex(_read_current(ops, view, provider, instance, feature, fresh=True))
         if any(current.matches(key, item, same_account=True) for key, item in titles):
             return None
-        cached = _items(sqlite_state.load_state_features(api._STATE_BASE, {feature}), provider, instance, feature)
+        cached = _items(sqlite_state.load_state_features(api._STATE_BASE, {feature}, scope=(provider, instance)), provider, instance, feature)
     except Exception:
         LOG.warning("Editor removal could not check the %s tracker for leftovers", instance, exc_info=True)
         return None
@@ -920,13 +1148,38 @@ def _clear_tracker_leftovers(cfg, feature, identity, selected):
         if not rows or any(current.matches(base_key_from_history_event(k), _status_item(cached[k]), same_account=True) for k in rows):
             return None
         stale |= rows
-    sqlite_state.remove_baseline_items(api._STATE_BASE, provider, instance, feature, sorted(stale))
+    _remove_baseline(provider, instance, feature, sorted(stale))
     _emit("leftovers:cleared", dst=provider, instance=instance, feature=feature, count=len(stale))
     keys = [key for key, _ in titles]
     return dict(ok=True, attempted=len(keys), confirmed=len(keys), removed=len(keys), skipped=0, unresolved=0, errors=0,
                 confirmed_keys=keys, unresolved_keys=[])
 
 
+REMOVE_WORKERS = 6
+_Result = TypeVar("_Result")
+
+
+def _by_account(identities: list[tuple[str, str]], run: Callable[[tuple[str, str]], _Result]) -> list[_Result]:
+    groups: dict[str, list[tuple[str, str]]] = {}
+    for identity in identities:
+        groups.setdefault(identity[0], []).append(identity)
+
+    def chain(group: list[tuple[str, str]]) -> list[tuple[tuple[str, str], _Result]]:
+        return [(identity, run(identity)) for identity in group]
+
+    done: dict[tuple[str, str], _Result] = {}
+    if len(groups) < 2:
+        for group in groups.values():
+            done.update(chain(group))
+    else:
+        with ThreadPoolExecutor(max_workers=min(len(groups), REMOVE_WORKERS), thread_name_prefix="cw-remove") as pool:
+            futures = [pool.submit(copy_context().run, chain, group) for group in groups.values()]
+            for future in futures:
+                done.update(future.result())
+    return [done[identity] for identity in identities]
+
+
+@_read_scope
 def remove_direct(payload, request=None):
     from api import editorAPI as api
 
@@ -944,38 +1197,44 @@ def remove_direct(payload, request=None):
         identity = (str(row.get("provider") or "").upper(), normalize_instance_id(row.get("instance")))
         if identity not in identities:
             identities.append(identity)
-    results = []
+
+    def one(identity: tuple[str, str]) -> dict[str, Any]:
+        entry = available.get(identity)
+        if entry is None or not user_can_access_instance(cfg, user, *identity):
+            return dict(provider=identity[0], instance=identity[1], ok=False, error="provider_not_allowed", result=dict(errors=1))
+        base = {k: entry[k] for k in ("provider", "instance", "label", "instance_label", "display")}
+        if not _direct_supported(identity[0], feature, selected):
+            cleared = _clear_tracker_leftovers(cfg, feature, identity, selected)
+            if cleared:
+                return dict(base, ok=True, result=cleared)
+            return dict(base, ok=False, error="needs_live_match", result={})
+        try:
+            result = _remove_direct_target(cfg, feature, identity, selected)
+            return dict(base, ok=result["ok"], result=result)
+        except Exception:
+            LOG.exception("Direct editor removal failed for %s/%s", *identity)
+            return dict(base, ok=False, error="remove_failed", result=dict(errors=1))
+
     with _sync_guard():
-        for identity in identities:
-            entry = available.get(identity)
-            if entry is None or not user_can_access_instance(cfg, user, *identity):
-                results.append(dict(provider=identity[0], instance=identity[1], ok=False, error="provider_not_allowed", result=dict(errors=1)))
-                continue
-            base = {k: entry[k] for k in ("provider", "instance", "label", "instance_label", "display")}
-            if not _direct_supported(identity[0], feature, selected):
-                cleared = _clear_tracker_leftovers(cfg, feature, identity, selected)
-                if cleared:
-                    results.append(dict(base, ok=True, result=cleared))
-                    continue
-                results.append(dict(base, ok=False, error="needs_live_match", result={}))
-                continue
-            try:
-                result = _remove_direct_target(cfg, feature, identity, selected)
-                results.append(dict(base, ok=result["ok"], result=result))
-            except Exception:
-                LOG.exception("Direct editor removal failed for %s/%s", *identity)
-                results.append(dict(base, ok=False, error="remove_failed", result=dict(errors=1)))
+        results = _by_account(identities, one)
     totals = {key: sum(int(r["result"].get(key, 0)) for r in results)
               for key in ("attempted", "confirmed", "removed", "skipped", "unresolved", "errors")}
     return dict(ok=all(r["ok"] for r in results), operation="remove", kind=feature, direct=True,
                 selected=len(selected), results=results, **totals)
 
 
+@_read_scope
 def remove_selected(payload, request=None):
     if payload.get("confirmed") is not True and payload.get("dry_run") is not True:
         raise HTTPException(400, "Confirm removal before continuing")
     with _sync_guard():
-        cfg, feature, selected, targets, digest, _ = _plan(payload, request)
+        kept = _take_plan(payload, request)
+        if kept is not None:
+            from api import editorAPI as api
+            cfg = api.load_config()
+            _, feature, selected, targets, digest, _ = kept
+        else:
+            cfg, feature, selected, targets, digest, _ = _plan(payload, request)
         if payload.get("preview_id") != digest:
             raise HTTPException(409, "The removal targets changed. Check the selection again.")
         requested = payload.get("providers")
@@ -991,17 +1250,19 @@ def remove_selected(payload, request=None):
                 raise HTTPException(400, "Selected provider instance has no matching synced records")
             if identity not in identities:
                 identities.append(identity)
-        results = []
-        for identity in identities:
+
+        def one(identity: tuple[str, str]) -> dict[str, Any]:
             target = target_map[identity]
-            entry = {k: target[k] for k in ("provider", "instance", "label", "instance_label", "display")}
+            entry: dict[str, Any] = {k: target[k] for k in ("provider", "instance", "label", "instance_label", "display")}
             try:
                 result = _remove_target(cfg, feature, target, dry_run=payload.get("dry_run") is True)
                 entry.update(ok=result["ok"], result=result)
             except Exception:
                 LOG.exception("Editor removal failed for %s/%s", *identity)
                 entry.update(ok=False, error="remove_failed", result=dict(errors=1))
-            results.append(entry)
+            return entry
+
+        results = _by_account(identities, one)
         totals = {key: sum(int(r["result"].get(key, 0)) for r in results)
                   for key in ("attempted", "confirmed", "removed", "skipped", "unresolved", "errors")}
         return dict(ok=all(r["ok"] for r in results), operation="remove", kind=feature,
