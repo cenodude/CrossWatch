@@ -2575,7 +2575,7 @@
   }
 
   async function refreshOverviewProgress(current, update, force = false) {
-    const value = await api(`/api/playback_progress/items?page=1&page_size=${mobilePaging.matches ? 3 : 8}&progressive=true${force ? "&force_refresh=true" : ""}`);
+    const value = await api(`/api/playback_progress/items?page=1&page_size=${mobilePaging.matches ? 3 : 8}${force ? "&force_refresh=true" : ""}`);
     if (!current()) return;
     update("progress", value || {items:[]});
     overviewProgressResume = value?.loading?.length ? () => {
@@ -6755,7 +6755,6 @@
   const PLAYBACK_PROVIDER_KEYS = ["crosswatch", "trakt", "simkl", "mdblist", "publicmetadb", "wetrakr", "movieparadise", "punchplay", "flicklist", "plex", "emby", "jellyfin", "nuvio", "kodi", "stremio", "floppy", "silo", "tofa"];
 
   const playbackPanel = accountPage ? null : (() => {
-    const DEFAULT_TIMEOUT = 20;
     const PAGE_SIZES = [24, 48, 96];
     const doc = document.documentElement;
     const isManaged = () => doc?.dataset?.cwRole === "user";
@@ -6907,7 +6906,6 @@
     };
     const errorTitle = (error) => {
       const code = String(error?.error_code || "").toLowerCase();
-      if (code === "provider_timeout") return T("profile.playback.timedOut");
       if (code === "provider_unavailable") return T("common.status.unavailable");
       if (code === "not_configured") return T("profile.activity.status.attention");
       if (code.startsWith("http:")) return T("profile.playback.returned", { code: code.slice(5) });
@@ -7497,7 +7495,7 @@
         host.innerHTML = `<div class="cw-hist-day-body">${state.view === "grid" ? skeleton("historyCard", 8) : skeleton("collectionRow", 6)}</div>`;
       }
       if (!background) host?.setAttribute("aria-busy", "true");
-      const data = await request(`/api/playback_progress/items?${query({ force, month })}&progressive=true`);
+      const data = await request(`/api/playback_progress/items?${query({ force, month })}`);
       if (seq !== state.seq || !snapshot.current()) return;
       state.busy = false;
       host?.removeAttribute("aria-busy");
@@ -7728,12 +7726,36 @@
       }
     }
 
+    function setSelectAllBusy(busy) {
+      const button = panel()?.querySelector('[data-playback-bulk-select="all"]');
+      if (!button) return;
+      button.setAttribute("aria-busy", String(busy));
+      const icon = button.querySelector(".material-symbols-rounded");
+      if (icon) icon.textContent = busy ? "progress_activity" : "checklist";
+      if (busy) button.title = T("profile.filters.providersLoading");
+      else button.removeAttribute("title");
+    }
+
     async function selectAllResults() {
-      if (state.pendingAction) return;
-      const data = await request(`/api/playback_progress/items?${query({ all: true })}`);
-      if (state.pendingAction) return;
-      (Array.isArray(data.items) ? data.items : []).forEach((item) => state.selected.set(keyOf(item), item));
-      syncSelection();
+      if (state.pendingAction || state.selectingAll) return;
+      state.selectingAll = true;
+      setSelectAllBusy(true);
+      try {
+        const epoch = state.selectionEpoch || 0;
+        const url = `/api/playback_progress/items?${query({ all: true })}`;
+        const current = () => epoch === (state.selectionEpoch || 0) && url === `/api/playback_progress/items?${query({ all: true })}`;
+        let data = await request(url);
+        while (data?.loading?.length && !state.pendingAction && panel()?.classList.contains("active") && current()) {
+          await new Promise(resolve => setTimeout(resolve, 1500));
+          if (!document.hidden) data = await request(url);
+        }
+        if (state.pendingAction || data?.loading?.length || !current()) return;
+        (Array.isArray(data.items) ? data.items : []).forEach((item) => state.selected.set(keyOf(item), item));
+        syncSelection();
+      } finally {
+        state.selectingAll = false;
+        setSelectAllBusy(false);
+      }
     }
 
     let settingsProfiles = [];
@@ -7763,9 +7785,8 @@
       if (!canConfigure()) return;
       const dialog = q("providers");
       const list = q("provider-list");
-      const timeout = q("timeout");
       const error = q("providers-error");
-      if (!dialog?.showModal || !list || !timeout) return;
+      if (!dialog?.showModal || !list) return;
       if (error) error.textContent = "";
       const submit = dialog.querySelector('[type="submit"]');
       submit.disabled = true;
@@ -7782,14 +7803,11 @@
       settingsProfiles = Array.isArray(data.profiles) ? data.profiles : [];
       q("grouping").value = data.grouping === "separate" ? "separate" : "automatic";
       q("grouping").dispatchEvent(new Event("change", {bubbles:true}));
-      timeout.value = String(Math.round(Number(data.provider_timeout_seconds || DEFAULT_TIMEOUT)));
       list.innerHTML = settingsMarkup(data);
       submit.disabled = false;
     }
 
     function resetSettings() {
-      const timeout = q("timeout");
-      if (timeout) timeout.value = String(DEFAULT_TIMEOUT);
       q("grouping").value = "automatic";
       q("grouping").dispatchEvent(new Event("change", {bubbles:true}));
       q("provider-list")?.querySelectorAll("input[type=checkbox][data-provider]").forEach((input) => {
@@ -7801,17 +7819,12 @@
     async function saveSettings() {
       const dialog = q("providers");
       const error = q("providers-error");
-      const seconds = Number(q("timeout")?.value);
-      if (!Number.isFinite(seconds) || seconds < 3 || seconds > 60) {
-        if (error) error.textContent = T("profile.playback.timeoutRange");
-        return;
-      }
       const profiles = settingsProfiles.filter(p => !(p.configured && p.read)).map(p => ({provider:p.provider, instance_id:p.instance_id, included:p.included !== false})).concat([...(q("provider-list")?.querySelectorAll("input[type=checkbox][data-provider]") || [])].map((input) => ({
         provider: input.dataset.provider,
         instance_id: input.dataset.instance,
         included: input.disabled ? input.dataset.included !== "false" : input.checked,
       })));
-      const res = await postJson(scopeUrl("/api/playback_progress/settings"), { profiles, provider_timeout_seconds: seconds, grouping:q("grouping")?.value || "automatic" });
+      const res = await postJson(scopeUrl("/api/playback_progress/settings"), { profiles, grouping:q("grouping")?.value || "automatic" });
       if (!res.ok) {
         if (error) error.textContent = res.message || res.error || T("profile.playback.settingsSaveFailed");
         return;
@@ -8053,6 +8066,7 @@
             void selectAllResults();
             return;
           }
+          state.selectionEpoch = (state.selectionEpoch || 0) + 1;
           if (mode === "visible") state.items.forEach((item) => state.selected.set(keyOf(item), item));
           if (mode === "none") state.selected.clear();
           syncSelection();
@@ -8127,6 +8141,7 @@
         if (!box || state.pendingAction) return;
         const item = state.items.find((entry) => keyOf(entry) === box.dataset.playbackSelect);
         if (!item) return;
+        state.selectionEpoch = (state.selectionEpoch || 0) + 1;
         if (box.checked) state.selected.set(keyOf(item), item);
         else state.selected.delete(keyOf(item));
         syncSelection();

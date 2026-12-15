@@ -37,7 +37,7 @@ async function fixture(t,theme='',width=1100,empty=false) {
       if(url.pathname==='/api/provider-instances')data=instances;
       if(url.pathname==='/api/events/calendar')data={ok:true,days:empty?[]:Array.from({length:63},(_,i)=>({d:today-62+i,runs:i%3===0?0:3,changes:i%3===0?0:i*7,failed:i===60?1:0})),totals:{runs:126,changes:8000,failed:1,active_days:42,added:7900,removed:100}};
       if(url.pathname==='/api/events/calendar/day')data={ok:true,runs:empty?[]:[{run_id:'test-run',started_at:Date.now()/1000,duration:3,added:3,changes:3,pair_rows:[{src_provider:'CROSSWATCH',src_instance:'CW-P01',dst_provider:'SIMKL',dst_instance:'SIMKL-P01',feature:'history',added:3}]}]};
-      if(url.pathname==='/api/playback_progress/settings')data={ok:true,grouping:'separate',provider_timeout_seconds:12,profiles:empty?[]:[{provider:'crosswatch',instance_id:'default',instance_label:'CrossWatch Default',configured:true,read:true,included:true},{provider:'crosswatch',instance_id:'CW-P01',instance_label:'CrossWatch Family tracker',configured:true,read:true,included:true},{provider:'crosswatch',instance_id:'CW-P02',instance_label:'CrossWatch CW-P02',configured:true,read:true,included:false},{provider:'simkl',instance_id:'SIMKL-P01',instance_label:'SIMKL Anime account',configured:true,read:true,included:true},{provider:'plex',instance_id:'default',instance_label:'Plex Living room',configured:true,read:true,included:true},{provider:'emby',instance_id:'default',configured:false,read:false,included:false}]};
+      if(url.pathname==='/api/playback_progress/settings')data={ok:true,grouping:'separate',profiles:empty?[]:[{provider:'crosswatch',instance_id:'default',instance_label:'CrossWatch Default',configured:true,read:true,included:true},{provider:'crosswatch',instance_id:'CW-P01',instance_label:'CrossWatch Family tracker',configured:true,read:true,included:true},{provider:'crosswatch',instance_id:'CW-P02',instance_label:'CrossWatch CW-P02',configured:true,read:true,included:false},{provider:'simkl',instance_id:'SIMKL-P01',instance_label:'SIMKL Anime account',configured:true,read:true,included:true},{provider:'plex',instance_id:'default',instance_label:'Plex Living room',configured:true,read:true,included:true},{provider:'emby',instance_id:'default',configured:false,read:false,included:false}]};
       if(url.pathname==='/api/profile')data={user:{username:'admin',role:'admin'}};
       return route.fulfill({json:data});
     }
@@ -115,12 +115,10 @@ test('playback provider preferences retain friendly names and save stable IDs',a
   await page.getByLabel('Living room',{exact:true}).waitFor();
   await page.locator('#profile-playback-grouping + .cw-icon-select button').first().click();
   await page.locator('.cw-icon-select-item[data-value="separate"]').click();
-  await page.getByText('Advanced',{exact:true}).click();
-  await page.getByLabel('Timeout in seconds',{exact:true}).fill('18');
   await page.getByRole('button',{name:'Apply',exact:true}).click();
   await page.waitForFunction(()=>!document.querySelector('#profile-playback-providers').open);
   const saved=writes.find(w=>w.path==='/api/playback_progress/settings');
-  assert.equal(saved.body.provider_timeout_seconds,18);
+  assert.equal('provider_timeout_seconds' in saved.body,false);
   assert.equal(saved.body.grouping,'separate');
   assert.equal(saved.body.profiles.find(p=>p.provider==='emby').included,false);
   assert.equal(saved.body.profiles.find(p=>p.instance_id==='CW-P01').included,false);

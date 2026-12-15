@@ -2041,7 +2041,6 @@ html[data-cw-theme="flat-light"] .cw-maint select{color-scheme:light}
 .cw-page-preferences :is(button,input,select,summary):focus-visible{outline:2px solid var(--cw-theme-accent);outline-offset:3px}
 .cw-page-preferences :is(button,input,select):disabled{opacity:.5;cursor:default}
 .cw-page-preferences .pf-error{color:var(--cw-theme-danger)}
-.cw-page-preferences .pf-timeout-value input{font:inherit;background:var(--cw-theme-input);color:var(--cw-theme-text);border:1px solid var(--cw-theme-border);border-radius:8px;box-shadow:none}
 .cw-page-insights [data-feat="watchlist"]{--pf-feature-rgb:var(--cw-feature-watchlist-rgb)}
 .cw-page-insights [data-feat="ratings"]{--pf-feature-rgb:var(--cw-feature-ratings-rgb)}
 .cw-page-insights [data-feat="history"]{--pf-feature-rgb:var(--cw-feature-history-rgb)}
@@ -2060,9 +2059,7 @@ html[data-cw-theme="flat-light"] .cw-maint select{color-scheme:light}
 .cw-page-playback-settings::backdrop{background:#0009;backdrop-filter:blur(4px)}
 .cw-page-playback-settings :is(.pf-reset,.cw-btn.pf-reset){border-color:transparent;background:transparent;color:var(--cw-theme-muted)}
 .cw-page-playback-settings .cw-btn.pf-reset:hover:not(:disabled){background:var(--cw-page-hover-bg);color:var(--cw-theme-text)}
-.cw-page-playback-settings :is(.pf-grouping,.pf-advanced){border-bottom:1px solid var(--cw-theme-border)}
-.cw-page-playback-settings .pf-advanced{border-bottom:0;border-top:1px solid var(--cw-theme-border)}
-.cw-page-playback-settings .pf-advanced summary{cursor:pointer;font-weight:400}
+.cw-page-playback-settings .pf-grouping{border-bottom:1px solid var(--cw-theme-border)}
 .cw-page-playback-settings .pf-grouping select{font:inherit;background:var(--cw-theme-input);color:var(--cw-theme-text);border:1px solid var(--cw-theme-border);border-radius:8px;box-shadow:none}
 
 input[type="checkbox"]:not([hidden]):not(.cx-toggle input):not(.switch input):not(.toggle input):not(.cw-set-toggle input):not(.glow-check):not(.cw-tl-select input){-webkit-appearance:none;appearance:none;box-sizing:border-box;display:inline-block;flex:none;width:18px;height:18px;min-width:18px;min-height:18px;margin:0;padding:0;border:1px solid var(--cw-selection-control-border);border-radius:5px;background:var(--cw-selection-control-bg);box-shadow:none;position:relative;cursor:pointer;vertical-align:middle}

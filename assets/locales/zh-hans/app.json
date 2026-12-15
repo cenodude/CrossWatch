@@ -650,10 +650,7 @@
         "groupHelp": "同一个个人资料中进度相近的相同媒体。",
         "automatic": "自动",
         "separate": "分开显示实例",
-        "included": "包含的实例",
-        "timeout": "服务超时",
-        "timeoutHelp": "略过响应时间较长的服务。",
-        "timeoutSeconds": "超时秒数"
+        "included": "包含的实例"
       },
       "pausedAgo": "{{time}}暂停",
       "returned": "回传 {{code}}",
@@ -669,7 +666,6 @@
       "buffering": "缓冲中",
       "watchProgress": "观看进度",
       "requestFailed": "请求失败",
-      "timedOut": "超时",
       "notice": "注意",
       "emptyConnect": "连接兼容的服务以查看播放进度。",
       "emptyEnable": "请在「服务」下至少启用一个服务个人资料。",
@@ -692,7 +688,6 @@
       "noProviders": "找不到已连接的播放服务。",
       "loadingProfiles": "正在加载服务个人资料...",
       "settingsLoadFailed": "无法加载播放设置。",
-      "timeoutRange": "请使用 3 到 60 秒之间的超时时间。",
       "settingsSaveFailed": "无法保存设置。",
       "settingsSaved": "播放设置已保存",
       "shelfView": "书架视图",

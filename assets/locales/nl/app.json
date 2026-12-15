@@ -650,10 +650,7 @@
         "groupHelp": "Overeenkomende media in hetzelfde profiel, met vergelijkbare voortgang.",
         "automatic": "Automatisch",
         "separate": "Aparte instanties",
-        "included": "Opgenomen instanties",
-        "timeout": "Time-out per dienst",
-        "timeoutHelp": "Sla diensten over die er langer over doen om te reageren.",
-        "timeoutSeconds": "Time-out in seconden"
+        "included": "Opgenomen instanties"
       },
       "pausedAgo": "Gepauzeerd {{time}}",
       "returned": "Gaf {{code}} terug",
@@ -669,7 +666,6 @@
       "buffering": "Bufferen",
       "watchProgress": "Kijkvoortgang",
       "requestFailed": "Verzoek mislukt",
-      "timedOut": "Time-out",
       "notice": "Melding",
       "emptyConnect": "Koppel een geschikte dienst om de afspeelvoortgang te zien.",
       "emptyEnable": "Schakel minstens één dienstprofiel in onder Diensten.",
@@ -692,7 +688,6 @@
       "noProviders": "Er zijn geen gekoppelde afspeeldiensten gevonden.",
       "loadingProfiles": "Dienstprofielen laden...",
       "settingsLoadFailed": "Voortgangsinstellingen konden niet worden geladen.",
-      "timeoutRange": "Gebruik een time-out tussen 3 en 60 seconden.",
       "settingsSaveFailed": "Instellingen konden niet worden opgeslagen.",
       "settingsSaved": "Voortgangsinstellingen opgeslagen",
       "shelfView": "Plankweergave",

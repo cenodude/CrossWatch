@@ -1178,6 +1178,29 @@ def test_progress_watched_loads_selected_records_before_bulk_action(
     )
 
 
+def test_progress_list_waits_for_loading_providers_and_says_which(
+    clean_cli_env,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from cli._app import run_isolated
+    from cli.commands import progress
+
+    monkeypatch.setattr(progress.time, "sleep", lambda _s: None)
+    waiting = {"items": [], "loading": [{"provider": "kodi", "provider_label": "Kodi", "instance_id": "default"}]}
+    pages = [waiting, waiting, {"items": [{"key": "tmdb:603", "title": "The Matrix", "provider": "kodi"}], "loading": []}]
+    state = Ctx.build(url="http://cw.test", output="json")
+    state._http = FakeTransport({("GET", "/api/playback_progress/items"): lambda *_a: pages.pop(0)})
+
+    assert run_isolated(state, ["progress", "list"]) == 0
+    captured = capsys.readouterr()
+
+    assert captured.err.count("Waiting for Kodi") == 1
+    assert "Waiting" not in captured.out
+    assert json.loads(captured.out)[0]["title"] == "The Matrix"
+    assert pages == []
+
+
 def _manifest(name: str, flow: str, fields: list[dict[str, Any]] | None = None):
     from cli.commands.auth import Manifest
 

@@ -650,10 +650,7 @@
         "groupHelp": "Cùng nội dung trong cùng hồ sơ, với tiến độ tương tự.",
         "automatic": "Tự động",
         "separate": "Tách riêng kết nối",
-        "included": "Kết nối được bao gồm",
-        "timeout": "Thời gian chờ dịch vụ",
-        "timeoutHelp": "Bỏ qua các dịch vụ phản hồi chậm hơn.",
-        "timeoutSeconds": "Thời gian chờ tính bằng giây"
+        "included": "Kết nối được bao gồm"
       },
       "pausedAgo": "Tạm dừng {{time}}",
       "returned": "Trả về {{code}}",
@@ -669,7 +666,6 @@
       "buffering": "Đang tải đệm",
       "watchProgress": "Tiến độ xem",
       "requestFailed": "Yêu cầu thất bại",
-      "timedOut": "Hết thời gian chờ",
       "notice": "Lưu ý",
       "emptyConnect": "Kết nối một dịch vụ tương thích để xem tiến độ phát.",
       "emptyEnable": "Bật ít nhất một hồ sơ dịch vụ trong Dịch vụ.",
@@ -692,7 +688,6 @@
       "noProviders": "Không tìm thấy dịch vụ phát nào đã kết nối.",
       "loadingProfiles": "Đang tải hồ sơ dịch vụ...",
       "settingsLoadFailed": "Không thể tải cài đặt phát.",
-      "timeoutRange": "Dùng thời gian chờ từ 3 đến 60 giây.",
       "settingsSaveFailed": "Không thể lưu cài đặt.",
       "settingsSaved": "Đã lưu cài đặt phát",
       "shelfView": "Xem dạng kệ",

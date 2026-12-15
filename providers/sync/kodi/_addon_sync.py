@@ -1289,6 +1289,18 @@ def addon_ready(cfg: Mapping[str, Any] | None, instance_id: Any) -> bool:
         return False
 
 
+def viewer_only_parent(cfg: Mapping[str, Any] | None, instance_id: Any) -> bool:
+    inst = normalize_instance_id(instance_id)
+    try:
+        if split_sync_user_id(inst) is not None or uses_jsonrpc(cfg, inst) or _inventory_for(cfg, inst) is not None:
+            return False
+        if binding(cfg, inst)["viewers"].get(inst):
+            return False
+        return any(_inventory_for(cfg, user) is not None for user in _parent_sync_users(cfg, inst))
+    except Exception:
+        return False
+
+
 def addon_client(cfg: Mapping[str, Any] | None, instance_id: Any) -> AddonKodiClient | None:
     try:
         inst = normalize_instance_id(instance_id)

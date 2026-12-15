@@ -3,6 +3,7 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import typer
@@ -16,6 +17,26 @@ progress_app = typer.Typer(help="Unfinished playback across providers.", no_args
 
 def _rows(payload: Any) -> list[dict[str, Any]]:
     return rows_from_payload(payload, "items", "rows", "results")
+
+
+def _waiting_label(row: Any) -> str:
+    entry = as_dict(row)
+    label = str(entry.get("provider_label") or entry.get("provider") or "?")
+    instance = str(entry.get("instance_label") or entry.get("instance_id") or "")
+    return label if not instance or instance.lower() in ("default", label.lower()) else f"{label} ({instance})"
+
+
+def _items(state: Ctx, params: dict[str, Any]) -> Any:
+    payload = state.get("/api/playback_progress/items", params=params)
+    shown: list[str] = []
+    while as_dict(payload).get("loading"):
+        waiting = sorted({_waiting_label(row) for row in as_dict(payload).get("loading") or []})
+        if waiting != shown:
+            state.out.status(f"Waiting for {', '.join(waiting)}... (Ctrl-C to stop)")
+            shown = waiting
+        time.sleep(1.5)
+        payload = state.get("/api/playback_progress/items", params=params)
+    return payload
 
 
 def _percent(row: dict[str, Any]) -> str:
@@ -34,7 +55,7 @@ def _selected_rows(state: Ctx, keys: list[str]) -> list[dict[str, Any]]:
     wanted = [str(k or "").strip() for k in keys if str(k or "").strip()]
     if not wanted:
         raise CLIError("No progress item keys given", exit_code=EXIT_USAGE)
-    payload = state.get("/api/playback_progress/items", params={"page_size": 250, "user_profile": ""})
+    payload = _items(state, {"page_size": 250, "user_profile": ""})
     rows = _rows(payload)
     by_key: dict[str, dict[str, Any]] = {}
     for row in rows:
@@ -81,7 +102,7 @@ def progress_list(
     if maximum:
         params["progress_max"] = maximum
     params["page_size"] = max(1, min(int(limit or 50), 250))
-    payload = state.get("/api/playback_progress/items", params=params or None)
+    payload = _items(state, params)
     rows = _rows(payload)
     if state.out.json_mode:
         state.out.data(rows)

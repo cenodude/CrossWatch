@@ -210,6 +210,10 @@ def test_sync_users_of_a_named_instance_pass_parent_health():
     assert {row["title"] for row in mod.KODIModule(view).build_index("history").values()} == {"Fight Club"}
     other = {**build_provider_config_view(cfg, "KODI", "living"), "_cw_provider_instance": "default"}
     assert addon_sync._parent_sync_users(other, "living") == []
+    from services.playback_progress.adapters.media_servers import KodiPlaybackAdapter
+
+    result = KodiPlaybackAdapter().list_progress(build_provider_config_view(cfg, "KODI", "living"), instance_id="living", instance_label="Living")
+    assert result.ok is True and result.items == []
 
 
 def test_parent_whitelist_lists_sources_from_a_viewer_upload():
@@ -219,6 +223,73 @@ def test_parent_whitelist_lists_sources_from_a_viewer_upload():
     full(cfg, viewer_id="kv-2")
     assert [lib["title"] for lib in common.fetch_libraries_from_cfg(cfg, "default")] == ["Movies"]
     assert common.fetch_libraries_from_cfg(cfg, "default~kv-1") == []
+
+
+def test_parent_of_several_viewers_lists_no_progress_instead_of_failing():
+    from cw_platform.provider_instances import build_provider_config_view
+    from services.playback_progress.adapters.media_servers import KodiPlaybackAdapter
+
+    cfg = make_cfg(sync_users={"kv-1": {"username": "user1"}, "kv-2": {"username": "user2"}})
+    ping(cfg, [{"viewer_id": "kv-1", "name": "user1"}, {"viewer_id": "kv-2", "name": "user2"}])
+    parent = {**build_provider_config_view(cfg, "KODI", "default"), "_cw_provider_instance": "default"}
+    assert addon_sync.viewer_only_parent(parent, "default") is False
+    full(cfg, viewer_id="kv-2")
+    assert addon_sync.viewer_only_parent(parent, "default") is True
+    assert addon_sync.viewer_only_parent(cfg, "default~kv-2") is False
+    result = KodiPlaybackAdapter().list_progress(parent, instance_id="default", instance_label="Kodi")
+    assert result.ok is True and result.items == []
+    bound = addon_sync.binding(parent, "default")
+    addon_sync._save_binding("default", {**bound, "viewers": {**bound["viewers"], "default": "kv-1"}})
+    assert addon_sync.viewer_only_parent(parent, "default") is False
+
+
+def test_addon_list_failure_names_the_reason():
+    from services.playback_progress.adapters.media_servers import KodiPlaybackAdapter
+
+    adapter = KodiPlaybackAdapter()
+    assert adapter._list_failure(KodiAuthError("x", reason="addon_sync_waiting"))[0] == "addon_sync_waiting"
+    assert adapter._list_failure(RuntimeError("x")) == ("provider_error", "Kodi playback request failed.")
+    cfg = make_cfg()
+    ping(cfg)
+    result = adapter.list_progress({**cfg, "_cw_provider_instance": "default"}, instance_id="default", instance_label="Kodi")
+    assert (result.ok, result.error_code, result.retryable) == (False, "addon_sync_waiting", False)
+    assert result.message == "Kodi add-on has not finished its first library upload yet."
+
+
+def test_status_probe_reports_addon_instances_from_the_addon_side(monkeypatch: pytest.MonkeyPatch):
+    import api.probesAPI as probes
+
+    cfg = make_cfg(server="http://kodi:8080", connection_verified=False,
+                   sync_users={"kv-1": {"username": "user1"}, "kv-2": {"username": "user2"}})
+    monkeypatch.setattr(probes, "_load_config", lambda: cfg)
+    ping(cfg, [{"viewer_id": "kv-1", "name": "user1"}, {"viewer_id": "kv-2", "name": "user2"}])
+    views = {inst: probes._cfg_view_for(cfg, "KODI", inst) for inst in ("default", "default~kv-1", "default~kv-2")}
+    assert probes._probe_kodi_detail(views["default"], max_age_sec=0) == (False, "Kodi add-on: waiting for library upload")
+    full(cfg, viewer_id="kv-2")
+    assert probes._probe_kodi_detail(views["default"], max_age_sec=0) == (True, "")
+    assert probes._probe_kodi_detail(views["default~kv-2"], max_age_sec=0) == (True, "")
+    assert probes._probe_kodi_detail(views["default~kv-1"], max_age_sec=0)[0] is False
+    assert len({probes._probe_key("kodi", view) for view in views.values()}) == 3
+    from cw_platform import connection_status
+
+    connection_status.update("kodi", views["default"], connected=False, reason="Kodi: server unreachable", checked_at=1.0)
+    assert probes._probe_kodi_detail(views["default"], max_age_sec=0) == (True, "")
+    stored = connection_status.peek("kodi", views["default"])
+    assert stored["connected"] is True and not connection_status.checked_this_boot(stored)
+
+    serverless = views["default~kv-2"]
+    connection_status.update("kodi", serverless, connected=False, reason="No complete Kodi add-on upload yet", checked_at=1.0)
+    assert probes._probe_kodi_detail(serverless, max_age_sec=0) == (True, "")
+    assert connection_status.peek("kodi", serverless)["connected"] is True
+    connection_status.update("kodi", serverless, connected=False, reason="Kodi: missing server URL", checked_at=1.0)
+    assert probes._probe_kodi_detail(serverless, max_age_sec=0) == (True, "")
+    assert connection_status.peek("kodi", serverless)["connected"] is False
+
+    def broken():
+        raise OSError("config busy")
+
+    monkeypatch.setattr(probes, "_load_config", broken)
+    assert probes._probe_kodi_detail(views["default~kv-1"], max_age_sec=0) == (False, "Kodi add-on: status unavailable")
 
 
 def test_sync_user_waits_while_only_its_sibling_uploaded():
