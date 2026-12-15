@@ -10,23 +10,18 @@ from cw_platform.id_map import minimal as id_minimal
 from .._log import log as cw_log
 
 from ._common import (
+    account_rows,
     as_int,
     enrich_ids_dict,
     half_point,
     iso_z_from_tmdb,
     key_of,
-    now_epoch,
     pick_media_type,
     resolve_tmdb_id,
     tmdb_id_from_item,
-    touch_feature_state,
     unresolved_item,
     year_from_date,
 )
-
-
-def _dbg(msg: str, **fields: Any) -> None:
-    cw_log("TMDB", "ratings", "debug", msg, **fields)
 
 
 def _info(msg: str, **fields: Any) -> None:
@@ -43,81 +38,55 @@ def build_index(adapter: Any, **_kwargs: Any) -> dict[str, dict[str, Any]]:
     prog = adapter.progress_factory("ratings")
     out: dict[str, dict[str, Any]] = {}
 
-    touch_feature_state(adapter, "ratings", phase="index_start", account_id=account_id, ts=now_epoch())
-
     def pull(path: str, *, typ: str) -> None:
-        page = 1
-        total_pages = 1
-        while page <= total_pages:
-            r = client.get(
-                f"{client.BASE}/account/{account_id}/{path}",
-                params=client._user_params({"page": page, "sort_by": "created_at.asc"}),
-            )
-            if not (200 <= r.status_code < 300):
-                _warn("http_failed", op="build_index", source=path, page=page, status=r.status_code)
-                raise RuntimeError(f"TMDb ratings fetch failed ({path}) ({r.status_code})")
-            data = r.json() if (r.text or "").strip() else {}
-            if not isinstance(data, Mapping) or not isinstance(data.get("results"), list):
-                _warn("invalid_response", op="build_index", page=page)
-                raise RuntimeError("TMDb ratings fetch returned an invalid page")
-            total_pages = as_int(data.get("total_pages")) or total_pages
-            raw_results = data.get("results")
-            results: list[Any] = raw_results if isinstance(raw_results, list) else []
-            _dbg("index_fetch_counts", source=path, typ=typ, page=page, total_pages=total_pages, batch=len(results))
+        for raw in account_rows(client, account_id, path, feature="ratings", source=path):
+            tmdb_id = as_int(raw.get("id"))
+            rating = half_point(raw.get("rating"))
+            if tmdb_id is None or rating is None:
+                continue
+            rated_at = iso_z_from_tmdb(raw.get("created_at"))
 
-            for raw in results:
-                if not isinstance(raw, Mapping):
+            if typ == "movie":
+                title = raw.get("title") or raw.get("original_title")
+                year = year_from_date(raw.get("release_date"))
+                item = {"type": "movie", "title": title, "year": year, "ids": {"tmdb": tmdb_id}}
+                enrich_ids_dict(adapter, item["ids"], media_type="movie", tmdb_id=tmdb_id)
+            elif typ == "tv":
+                title = raw.get("name") or raw.get("original_name")
+                year = year_from_date(raw.get("first_air_date"))
+                item = {"type": "show", "title": title, "year": year, "ids": {"tmdb": tmdb_id}}
+                enrich_ids_dict(adapter, item["ids"], media_type="tv", tmdb_id=tmdb_id)
+            else:
+                show_id = as_int(raw.get("show_id") or raw.get("series_id"))
+                season = as_int(raw.get("season_number"))
+                episode = as_int(raw.get("episode_number"))
+                if show_id is None or season is None or episode is None:
                     continue
-                tmdb_id = as_int(raw.get("id"))
-                rating = half_point(raw.get("rating"))
-                if tmdb_id is None or rating is None:
-                    continue
-                rated_at = iso_z_from_tmdb(raw.get("created_at"))
+                title = raw.get("name") or raw.get("title")
+                year = year_from_date(raw.get("air_date"))
+                item = {
+                    "type": "episode",
+                    "title": title,
+                    "year": year,
+                    "season": season,
+                    "episode": episode,
+                    "ids": {"tmdb": tmdb_id},
+                    "show_ids": {"tmdb": show_id},
+                }
+                enrich_ids_dict(adapter, item["show_ids"], media_type="tv", tmdb_id=show_id)
 
-                if typ == "movie":
-                    title = raw.get("title") or raw.get("original_title")
-                    year = year_from_date(raw.get("release_date"))
-                    item = {"type": "movie", "title": title, "year": year, "ids": {"tmdb": tmdb_id}}
-                    enrich_ids_dict(adapter, item["ids"], media_type="movie", tmdb_id=tmdb_id, feature="ratings")
-                elif typ == "tv":
-                    title = raw.get("name") or raw.get("original_name")
-                    year = year_from_date(raw.get("first_air_date"))
-                    item = {"type": "show", "title": title, "year": year, "ids": {"tmdb": tmdb_id}}
-                    enrich_ids_dict(adapter, item["ids"], media_type="tv", tmdb_id=tmdb_id, feature="ratings")
-                else:
-                    show_id = as_int(raw.get("show_id") or raw.get("series_id"))
-                    season = as_int(raw.get("season_number"))
-                    episode = as_int(raw.get("episode_number"))
-                    if show_id is None or season is None or episode is None:
-                        continue
-                    title = raw.get("name") or raw.get("title")
-                    year = year_from_date(raw.get("air_date"))
-                    item = {
-                        "type": "episode",
-                        "title": title,
-                        "year": year,
-                        "season": season,
-                        "episode": episode,
-                        "ids": {"tmdb": tmdb_id},
-                        "show_ids": {"tmdb": show_id},
-                    }
-                    enrich_ids_dict(adapter, item["show_ids"], media_type="tv", tmdb_id=show_id, feature="ratings")
-
-                item["rating"] = int(rating) if rating.is_integer() else rating
-                if rated_at:
-                    item["rated_at"] = rated_at
-                mini = id_minimal(item)
-                out[key_of(mini)] = mini
-
-            prog.tick(len(out), total=None)
-            page += 1
+            item["rating"] = int(rating) if rating.is_integer() else rating
+            if rated_at:
+                item["rated_at"] = rated_at
+            mini = id_minimal(item)
+            out[key_of(mini)] = mini
+        prog.tick(len(out), total=None)
 
     pull("rated/movies", typ="movie")
     pull("rated/tv", typ="tv")
     pull("rated/tv/episodes", typ="episode")
     prog.done(ok=True)
     _info("index_done", count=len(out), source="account")
-    touch_feature_state(adapter, "ratings", phase="index_done", count=len(out), ts=now_epoch())
     return out
 
 

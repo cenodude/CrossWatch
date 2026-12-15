@@ -10,10 +10,10 @@ from datetime import datetime, timezone
 from typing import Any
 
 from cw_platform.id_map import minimal as id_minimal
-from providers.auth._auth_FLOPPY import FloppyAuthError
+from providers.auth._auth_FLOPPY import FloppyAuthError, FloppyRequestError
 from providers.sync._mod_common import build_op_result, unresolved_keys
 
-from ._common import ANIME_BUCKET, PLANNING, api_patch, api_post, bucket_body, bucket_params, canonical_item_key, confirmed_destination, failure_reason, floppy_type_for_item, int_or_none, item_from_row, media_parts_from_item_id, paged, rating_number, show_path, tmdb_enriched_item, track_media, tmdb_id_for_item, unresolved, write_bucket
+from ._common import ANIME_BUCKET, PLANNING, api_get, api_patch, api_post, bucket_body, bucket_params, canonical_item_key, confirmed_destination, failure_reason, floppy_type_for_item, int_or_none, item_from_row, media_parts_from_item_id, paged, rating_number, show_path, tmdb_enriched_item, track_media, tmdb_id_for_item, unresolved, write_bucket
 from ._history import _write_target
 
 _SHADOW_TTL = 180.0
@@ -115,6 +115,14 @@ def _write_season_score(adapter: Any, tmdb_id: str, season: int, rating: float |
         api_post(adapter, "media/season", json={"source": "tmdb", "media_id": str(tmdb_id), "season_number": int(season), "status": PLANNING, "score": rating, **bucket_body(bucket)})
 
 
+def _episode_tracked(adapter: Any, tmdb_id: str, season: int, episode: int, bucket: str = "") -> bool:
+    try:
+        data = api_get(adapter, f"media/tv/tmdb/{tmdb_id}/{season}/{episode}", params=bucket_params(bucket))
+    except FloppyRequestError:
+        return True
+    return not (isinstance(data, Mapping) and data.get("tracked") is False)
+
+
 def build_index(adapter: Any, **_kwargs: Any) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     for media_type, params in (("movie", None), ("tv", None), (ANIME_BUCKET, None), ("season", {"rating": "rated"}), ("episode", {"rating": "rated"})):
@@ -197,6 +205,11 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], *, clear: bool, dry
             if typ == "episode" and season is not None and episode is not None:
                 target_id, target_season, target_episode = _write_target(adapter, str(tmdb_id), item, season, episode)
                 bucket = write_bucket(adapter, target_id, item)
+                if rating is not None and not _episode_tracked(adapter, target_id, target_season, target_episode, bucket):
+                    entry = unresolved(item, "floppy_rating_episode_unwatched")
+                    unresolved_rows.append(entry)
+                    results.append(entry)
+                    continue
                 api_patch(adapter, f"media/tv/tmdb/{target_id}/{target_season}/episodes/{target_episode}/score", json={"score": rating, **bucket_body(bucket)}, params=bucket_params(bucket))
             elif typ == "season" and season is not None:
                 _write_season_score(adapter, str(tmdb_id), season, rating, write_bucket(adapter, tmdb_id, item))

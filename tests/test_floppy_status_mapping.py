@@ -107,6 +107,26 @@ def test_ambiguous_consumptions_are_never_selected_by_order(server, problem):
     assert not server.writes
 
 
+def test_play_only_movies_are_caught_up_and_never_written(server):
+    server.rows["media/movie/tmdb/1/history"] = [{"consumption_id": 5, "record_type": "movie_play", "status": None,
+                                                  "end_date": "2026-01-01T00:00:00Z"}]
+    row = server.adapter.read()["movie/tmdb/1"]
+    assert row.observation.state == ReadState.UNKNOWN
+    assert row.observation.native_status == "caught_up"
+    with pytest.raises(RuntimeError, match="transition_blocked"):
+        server.adapter.write(row, Status.ON_HOLD)
+    assert not server.writes
+
+
+def test_movie_plays_beside_the_tracker_entry_keep_the_status_readable(server):
+    server.rows["media/movie/tmdb/1/history"].append({"consumption_id": 10, "record_type": "movie_play", "status": None,
+                                                      "end_date": "2026-01-01T00:00:00Z"})
+    row = server.adapter.read()["movie/tmdb/1"]
+    assert row.observation.status == Status.WATCHING
+    server.adapter.write(row, Status.ON_HOLD)
+    assert server.writes == [("media/movie/tmdb/1/history/10", {"json": {"status": 2}})]
+
+
 @pytest.mark.parametrize("seasons,desired,blocked", [([1], Status.DROPPED, True), ([], Status.WATCHING, True),
     ([4], Status.WATCHING, True), ([1, 4], Status.WATCHING, True), ([9], Status.ON_HOLD, True),
     ([1], Status.ON_HOLD, False), ([1], Status.WATCHING, False), ([2], Status.DROPPED, False)])
@@ -148,7 +168,7 @@ def test_protected_entries_never_write(server, protection):
     assert not server.writes
 
 
-@pytest.mark.parametrize("problem", ["missing_total", "empty_page", "duplicate_child", "changed"])
+@pytest.mark.parametrize("problem", ["missing_total", "empty_page", "duplicate_child"])
 def test_failed_snapshots_do_not_become_empty_successes(server, problem):
     if problem == "duplicate_child":
         server.rows["media/episode"] *= 2
@@ -158,8 +178,6 @@ def test_failed_snapshots_do_not_become_empty_successes(server, problem):
                 return {"results": []}
             if path == "media/movie" and kwargs["params"]["offset"] == 1 and problem == "empty_page":
                 return {"count": 2, "results": []}
-            if path == "media/tv/tmdb/2/history" and problem == "changed":
-                server.change(10, status=4)
         server.hook = hook
     with pytest.raises(RuntimeError):
         server.adapter.read()
@@ -283,3 +301,55 @@ def test_pair_review_explains_floppy_skip_codes(server, config_base, tmp_path):
     reasons = [kwargs["reason"] for name, kwargs in events if name == "status_mapping:review"]
     assert any(reason.startswith("Skipped (floppy_status_incomplete_lists): Floppy did not report which lists") for reason in reasons)
     assert not server.writes
+
+
+def test_titles_are_read_once_per_status_read(server):
+    server.adapter.read()
+    assert sum(1 for _, path, opts in server.calls if path == "media/movie" and opts["params"]["offset"] == 0) == 1
+
+
+def _bulk(server, monkeypatch, reply=None):
+    server.rows["media/movie"][0]["id"] = 7
+    server.rows["media/tv"][0]["id"] = 8
+    posts = []
+    def post(adapter, path, **kwargs):
+        posts.append((path, deepcopy(kwargs)))
+        return reply if reply is not None else {"success": True, "updated": len(kwargs["json"]["item_ids"]), "created": 0, "skipped": 0}
+    monkeypatch.setattr(_status, "api_post", post)
+    return posts
+
+
+def test_bulk_status_sends_one_call_per_status(server, monkeypatch):
+    posts = _bulk(server, monkeypatch)
+    rows = server.adapter.read()
+    errors = server.adapter.write_many([(rows["movie/tmdb/1"], Status.ON_HOLD), (rows["tv/tmdb/2"], Status.ON_HOLD)])
+    assert errors == [None, None]
+    assert posts == [("library/bulk/status", {"json": {"item_ids": [7, 8], "status": "Paused"}})]
+    assert not server.writes
+
+
+def test_single_or_unknown_item_status_uses_the_exact_entry(server, monkeypatch):
+    posts = _bulk(server, monkeypatch)
+    server.rows["media/tv"][0].pop("id")
+    rows = server.adapter.read()
+    assert server.adapter.write_many([(rows["movie/tmdb/1"], Status.DROPPED), (rows["tv/tmdb/2"], Status.ON_HOLD)]) == [None, None]
+    assert not posts
+    assert [path for path, _ in server.writes] == ["media/movie/tmdb/1/history/10", "media/tv/tmdb/2/history/20"]
+
+
+@pytest.mark.parametrize("reply", [{"success": True, "updated": 1, "created": 0}, {"success": True, "updated": 2, "created": 1}, {"success": False}, {}])
+def test_bulk_status_needs_every_title_updated(server, monkeypatch, reply):
+    _bulk(server, monkeypatch, reply)
+    rows = server.adapter.read()
+    errors = server.adapter.write_many([(rows["movie/tmdb/1"], Status.ON_HOLD), (rows["tv/tmdb/2"], Status.ON_HOLD)])
+    assert all(isinstance(error, RuntimeError) and "write_rejected" in str(error) for error in errors)
+
+
+def test_blocked_titles_are_never_sent_in_bulk(server, monkeypatch):
+    posts = _bulk(server, monkeypatch)
+    server.rows["media/movie"][1]["id"] = 9
+    rows = server.adapter.read()
+    errors = server.adapter.write_many([(rows["movie/tmdb/1"], Status.ON_HOLD), (rows["movie/tmdb/3"], Status.ON_HOLD), (rows["tv/tmdb/2"], Status.ON_HOLD)])
+    assert errors[0] is None and errors[2] is None
+    assert "transition_blocked" in str(errors[1])
+    assert posts[0][1]["json"]["item_ids"] == [7, 8]

@@ -201,7 +201,7 @@ def _media_from_row(adapter: Any, row: Mapping[str, Any]) -> dict[str, Any] | No
             "year": year_from_date(row.get("release_date")),
             "ids": {"tmdb": tmdb_id},
         }
-        enrich_ids_dict(adapter, item["ids"], media_type="movie", tmdb_id=tmdb_id, feature=FEATURE)
+        enrich_ids_dict(adapter, item["ids"], media_type="movie", tmdb_id=tmdb_id)
     elif kind == "tv":
         item = {
             "type": "show",
@@ -209,7 +209,7 @@ def _media_from_row(adapter: Any, row: Mapping[str, Any]) -> dict[str, Any] | No
             "year": year_from_date(row.get("first_air_date")),
             "ids": {"tmdb": tmdb_id},
         }
-        enrich_ids_dict(adapter, item["ids"], media_type="tv", tmdb_id=tmdb_id, feature=FEATURE)
+        enrich_ids_dict(adapter, item["ids"], media_type="tv", tmdb_id=tmdb_id)
     else:
         return None
     return id_minimal(item)

@@ -30,7 +30,6 @@ HELPERS = [
     ("providers.sync.simkl._common", "_is_capture_mode", "SIMKL"),
     ("providers.sync.stremio._common", "is_capture_mode", "STREMIO"),
     ("providers.sync.tautulli._common", "_is_capture_mode", "TAUTULLI"),
-    ("providers.sync.tmdb._common", "_is_capture_mode", "TMDB"),
     ("providers.sync.tofa._common", "is_capture_mode", "TOFA"),
     ("providers.sync.trakt._common", "_is_capture_mode", "TRAKT"),
 ]

@@ -165,6 +165,8 @@ def test_tmdb_sync_uses_sync_instance_key_not_metadata_key(monkeypatch):
     keys = []
     class Response:
         status_code = 200
+        def raise_for_status(self):
+            return None
         def json(self):
             return {"results": [{"name": "Monster", "id": 113988}]}
     def get(self, url, **kwargs):

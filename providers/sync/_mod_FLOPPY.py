@@ -19,7 +19,7 @@ from providers.sync.floppy import _ratings as feat_ratings
 from providers.sync.floppy import _watchlist as feat_watchlist
 from providers.sync.floppy._common import api_delete, api_get, configured_block, is_configured, media_parts_from_item_id, paged
 
-__VERSION__ = "1.6"
+__VERSION__ = "1.7"
 _MANUAL_RATING_SCALE = {"step": 0.5}
 __all__ = ["get_manifest", "FLOPPYModule", "OPS"]
 
@@ -235,6 +235,13 @@ class _FLOPPYOPS:
 
     def build_index(self, cfg: Mapping[str, Any], *, feature: str) -> Mapping[str, dict[str, Any]]:
         return self._adapter(cfg).build_index(feature)
+
+    def same_watch_adds(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
+        if feature != "history":
+            return list(items), []
+        from providers.scrobble.routes import REWATCH_WINDOW_HOURS
+
+        return feat_history.same_watch_adds(self._adapter(cfg), list(items), REWATCH_WINDOW_HOURS * 3600)
 
     def read_titles(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str) -> Mapping[str, dict[str, Any]] | None:
         return _FEATURE_MODULES[feature].read_titles(self._adapter(cfg), items) if feature == "history" else None

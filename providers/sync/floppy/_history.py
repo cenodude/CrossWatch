@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime, timezone
 from typing import Any
 
@@ -14,7 +14,7 @@ from cw_platform.anime_mapping.episodes import resolve_source_coordinate
 from cw_platform.anime_mapping.overrides import find_source_override
 from cw_platform.anime_mapping.service import PAIR_FEATURE_OPTIONS_KEY, mapping_enabled_for_feature, runtime_pair_feature_options
 from cw_platform.anime_mapping.storage import query_edges
-from cw_platform.history_events import history_epoch_from_value, history_sync_key, minimal_history_item
+from cw_platform.history_events import history_epoch_from_item, history_epoch_from_value, history_sync_key, minimal_history_item
 from cw_platform.id_map import minimal as id_minimal
 from providers.auth._auth_FLOPPY import FloppyAuthError
 from providers.sync._mod_common import build_op_result, unresolved_keys
@@ -341,6 +341,9 @@ def prepare_source_snapshot(items: Iterable[Mapping[str, Any]]) -> int:
         if hint is not None:
             record["abs"][(season, episode)] = hint
         record.setdefault("items", {})[(season, episode)] = dict(item)
+        epoch = history_epoch_from_item(item)
+        if epoch is not None:
+            record.setdefault("plays", {}).setdefault((season, episode), set()).add(epoch)
         count += 1
     _SRC_SNAPSHOT["scope"] = _pair_scope()
     _SRC_SNAPSHOT["shows"] = shows
@@ -393,6 +396,8 @@ def _rekey_to_source_numbering(adapter: Any, out: dict[str, dict[str, Any]]) -> 
                         if fallback is not None:
                             real = fallback
             if real is None:
+                if real_show == show and coord in source_owned and _explicit_absolute(source_item) is None:
+                    continue
                 if layout is None:
                     layout = show_layout(adapter, show)
                 if not layout:
@@ -701,6 +706,30 @@ def _augment_absolute_episode_history(adapter: Any, out: dict[str, dict[str, Any
                 out[source_key] = _history_minimal(adapter, rekeyed)
 
 
+def _add_episode_replays(adapter: Any, out: dict[str, dict[str, Any]], rows: Sequence[tuple[Mapping[str, Any], dict[str, Any]]]) -> None:
+    shows: dict[str, dict[str, Any]] = _SRC_SNAPSHOT.get("shows") or {}
+    if not shows or _SRC_SNAPSHOT.get("scope") != _pair_scope():
+        return
+    for row, item in rows:
+        _kind, source, media_id, season, episode = media_parts_from_item_id(row.get("item_id"))
+        record = shows.get(str(media_id)) if source == "tmdb" else None
+        plays = record.get("plays") if isinstance(record, Mapping) else None
+        wanted = plays.get((season, episode)) if isinstance(plays, Mapping) else None
+        if not wanted or not wanted - {_row_epoch(row)}:
+            continue
+        current = str(row.get("consumption_id") or "")
+        for entry in _episode_history(adapter, str(media_id), int(season or 0), int(episode or 0), _existing_bucket(adapter, str(media_id))):
+            consumption = str(entry.get("consumption_id") or "")
+            if not entry.get("end_date") or not consumption or consumption == current:
+                continue
+            replay = dict(item)
+            replay["watched_at"] = entry.get("end_date")
+            replay["_floppy_consumption_id"] = entry.get("consumption_id")
+            key = _history_key(adapter, replay)
+            if key and key not in out:
+                out[key] = _history_minimal(adapter, replay)
+
+
 def build_index(adapter: Any, **_kwargs: Any) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     event_mode = _rewatches_enabled(adapter)
@@ -730,6 +759,7 @@ def build_index(adapter: Any, **_kwargs: Any) -> dict[str, dict[str, Any]]:
                 out[key] = _history_minimal(adapter, item)
         else:
             _put_latest(out, item)
+    episode_rows: list[tuple[Mapping[str, Any], dict[str, Any]]] = []
     for row in paged(adapter, "media/episode"):
         if not row.get("end_date"):
             continue
@@ -745,10 +775,54 @@ def build_index(adapter: Any, **_kwargs: Any) -> dict[str, dict[str, Any]]:
             key = _history_key(adapter, item)
             if key:
                 out[key] = _history_minimal(adapter, item)
+            episode_rows.append((row, item))
         else:
             _put_latest(out, item)
+    if episode_rows:
+        _add_episode_replays(adapter, out, episode_rows)
     _augment_absolute_episode_history(adapter, out)
     return _rekey_to_source_numbering(adapter, out)
+
+
+def _window_tokens(item: Mapping[str, Any]) -> set[str]:
+    kind = str(item.get("type") or "").lower()
+    if kind == "movie":
+        ids = item.get("ids")
+        ids = ids if isinstance(ids, Mapping) else {}
+        return {f"movie|{name}:{str(ids[name]).lower()}" for name in ("tmdb", "imdb", "tvdb") if ids.get(name)}
+    season, episode = int_or_none(item.get("season")), int_or_none(item.get("episode"))
+    show_ids = item.get("show_ids")
+    show_ids = show_ids if isinstance(show_ids, Mapping) else {}
+    if kind != "episode" or season is None or episode is None:
+        return set()
+    return {f"episode|{name}:{str(show_ids[name]).lower()}#{season}x{episode}" for name in ("tmdb", "imdb", "tvdb") if show_ids.get(name)}
+
+
+def same_watch_adds(adapter: Any, items: Sequence[Mapping[str, Any]], window: int) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
+    if window <= 0 or not items:
+        return list(items), []
+    plays: dict[str, list[int]] = {}
+    for row in build_index(adapter).values():
+        epoch = history_epoch_from_item(row)
+        if epoch is not None:
+            for token in _window_tokens(row):
+                plays.setdefault(token, []).append(epoch)
+    merged: set[int] = set()
+    for position in sorted(range(len(items)), key=lambda n: (history_epoch_from_item(items[n]) if isinstance(items[n], Mapping) else None) or 0):
+        item = items[position]
+        epoch = history_epoch_from_item(item) if isinstance(item, Mapping) else None
+        if epoch is None:
+            continue
+        tokens = _window_tokens(id_minimal(item))
+        if any(abs(epoch - other) < window for token in tokens for other in plays.get(token, ())):
+            merged.add(position)
+        else:
+            for token in tokens:
+                plays.setdefault(token, []).append(epoch)
+    if not merged:
+        return list(items), []
+    return ([item for n, item in enumerate(items) if n not in merged],
+            [item for n, item in enumerate(items) if n in merged])
 
 
 def read_titles(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]] | None:

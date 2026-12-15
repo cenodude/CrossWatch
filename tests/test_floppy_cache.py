@@ -1,0 +1,227 @@
+# tests/test_floppy_cache.py
+# CrossWatch - Floppy change-gated library cache and same-watch tests.
+# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+from __future__ import annotations
+
+from copy import deepcopy
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from cw_platform import capture_mode
+from providers.sync.floppy import _common, _history
+
+
+class Reply:
+    def __init__(self, status: int, payload: Any) -> None:
+        self.status_code = status
+        self.payload = payload
+        self.headers = {"Content-Type": "application/json"}
+        self.text = "{}" if payload is None else "x"
+
+    def json(self) -> Any:
+        return self.payload
+
+
+class Server:
+    def __init__(self) -> None:
+        self.activity: str | None = "2026-12-01T00:00:00+00:00"
+        self.rows: dict[str, list[dict[str, Any]]] = {
+            "media/movie": [{"item_id": "movie/tmdb/1", "id": 7, "consumption_id": 10, "status": 3, "end_date": "2026-11-01T20:00:00Z",
+                             "item": {"source": "tmdb", "media_id": "1", "media_type": "movie", "title": "Movie", "ids": {"imdb": "tt1"},
+                                      "watch_providers": {"nl": ["x"] * 50}, "synopsis": "long"}}],
+            "media/episode": [],
+            "media/movie/tmdb/1/history": [{"consumption_id": 10, "end_date": "2026-11-01T20:00:00Z", "status": 3}],
+            "media/tv/tmdb/2/1/1/history": [{"consumption_id": 30, "end_date": "2026-11-02T20:00:00Z"}],
+            "lists": [{"id": 1, "name": "Watchlist"}],
+            "playback/progress": [],
+        }
+        self.calls: list[tuple[str, str]] = []
+        self.hook = None
+
+    def request(self, method: str, url: str, **kwargs: Any) -> Reply:
+        path = url.split("/api/v1/", 1)[1].strip("/")
+        self.calls.append((method, path))
+        if self.hook:
+            self.hook(method, path)
+        if method == "GET" and path == "library/activity":
+            return Reply(200, {"last_activity": self.activity}) if self.activity else Reply(404, {"detail": "not found"})
+        if method != "GET":
+            return Reply(200, {"ok": True})
+        rows = self.rows.get(path)
+        if rows is None:
+            return Reply(404, {"detail": "not found"})
+        params = kwargs.get("params") or {}
+        start, size = int(params.get("offset", 0)), int(params.get("limit", 200))
+        return Reply(200, {"pagination": {"total": len(rows)}, "results": deepcopy(rows[start:start + size])})
+
+    def reads(self, path: str) -> int:
+        return sum(1 for method, called in self.calls if method == "GET" and called == path)
+
+
+def adapter(server: Server, token: str = "token") -> Any:
+    client = SimpleNamespace(api_base="http://floppy.local/api/v1", api_token=token, timeout=5, verify_ssl=False, session=server)
+    return SimpleNamespace(config={}, instance_id="default", client=client)
+
+
+@pytest.fixture
+def server() -> Server:
+    return Server()
+
+
+def test_unchanged_library_is_read_from_the_cache(server):
+    first = _common.paged(adapter(server), "media/movie")
+    server.calls.clear()
+    second = _common.paged(adapter(server), "media/movie")
+    assert server.calls == [("GET", "library/activity")]
+    assert second == first
+    assert second[0]["item"] == {"source": "tmdb", "media_id": "1", "media_type": "movie", "title": "Movie", "ids": {"imdb": "tt1"}}
+
+
+def test_cache_files_sit_where_clear_cache_removes_them(server, tmp_path):
+    _common.paged(adapter(server), "media/movie")
+    _common.api_post(adapter(server), "lists/1/items/bulk", json={"item_ids": [7]})
+    _common.paged(adapter(server), "media/movie")
+    files = [p for p in (tmp_path / "floppy_state").rglob("*") if p.is_file()]
+    assert files and all(p.parent == tmp_path / "floppy_state" and p.name.startswith("floppy.cache.") for p in files)
+
+
+def test_one_activity_check_serves_every_cached_read(server):
+    _common.paged(adapter(server), "media/movie")
+    _common.paged(adapter(server), "media/movie/tmdb/1/history")
+    server.calls.clear()
+    reader = adapter(server)
+    _common.paged(reader, "media/movie")
+    _common.paged(reader, "media/movie/tmdb/1/history")
+    assert server.calls == [("GET", "library/activity")]
+
+
+def test_library_change_reads_again(server):
+    _common.paged(adapter(server), "media/movie")
+    server.activity = "2026-12-02T00:00:00+00:00"
+    server.rows["media/movie"][0]["status"] = 4
+    assert _common.paged(adapter(server), "media/movie")[0]["status"] == 4
+    assert server.reads("media/movie") == 2
+
+
+def test_own_writes_drop_the_cache_even_without_a_new_stamp(server):
+    _common.paged(adapter(server), "media/movie")
+    writer = adapter(server)
+    _common.api_post(writer, "lists/1/items/bulk", json={"item_ids": [7]})
+    server.calls.clear()
+    _common.paged(writer, "media/movie")
+    assert server.calls == [("GET", "media/movie")]
+    _common.paged(adapter(server), "media/movie")
+    assert server.reads("media/movie") == 2
+
+
+def test_failed_writes_still_drop_the_cache(server):
+    _common.paged(adapter(server), "media/movie")
+    def fail(method, path):
+        if method == "PATCH":
+            raise ConnectionError("lost")
+    server.hook = fail
+    with pytest.raises(ConnectionError):
+        _common.api_patch(adapter(server), "media/movie/tmdb/1", json={"score": 5})
+    server.hook = None
+    _common.paged(adapter(server), "media/movie")
+    assert server.reads("media/movie") == 2
+
+
+def test_a_write_during_a_read_is_never_cached(server):
+    reader = adapter(server)
+    def write(method, path):
+        if path == "media/movie":
+            server.hook = None
+            _common.library_written(reader)
+    server.hook = write
+    _common.paged(reader, "media/movie")
+    _common.paged(adapter(server), "media/movie")
+    assert server.reads("media/movie") == 2
+
+
+def test_servers_without_activity_are_never_cached(server, tmp_path):
+    server.activity = None
+    _common.paged(adapter(server), "media/movie")
+    _common.paged(adapter(server), "media/movie")
+    assert server.reads("media/movie") == 2
+    assert not list((tmp_path / "floppy_state").rglob("*.json"))
+
+
+def test_capture_reads_skip_the_cache(server, tmp_path):
+    with capture_mode.capture("FLOPPY"):
+        _common.paged(adapter(server), "media/movie")
+    assert not list((tmp_path / "floppy_state").rglob("*.json"))
+    assert ("GET", "library/activity") not in server.calls
+
+
+@pytest.mark.parametrize("path", ["lists", "playback/progress"])
+def test_lists_and_playback_are_always_read(server, path):
+    _common.paged(adapter(server), path)
+    _common.paged(adapter(server), path)
+    assert server.reads(path) == 2
+    assert ("GET", "library/activity") not in server.calls
+
+
+def test_each_account_has_its_own_cache(server):
+    _common.paged(adapter(server, "one"), "media/movie")
+    _common.paged(adapter(server, "two"), "media/movie")
+    assert server.reads("media/movie") == 2
+
+
+def test_history_reads_are_cached_per_query(server):
+    _common.paged(adapter(server), "media/tv/tmdb/2/1/1/history", params={"library_media_type": "anime"})
+    _common.paged(adapter(server), "media/tv/tmdb/2/1/1/history", params={"library_media_type": "anime"})
+    _common.paged(adapter(server), "media/tv/tmdb/2/1/1/history")
+    assert server.reads("media/tv/tmdb/2/1/1/history") == 2
+
+
+def test_broken_cache_files_read_again(server, tmp_path):
+    _common.paged(adapter(server), "media/movie")
+    for file in (tmp_path / "floppy_state").rglob("*.json"):
+        file.write_text('{"schema": 1, "rows": [1]}', "utf-8")
+    assert _common.paged(adapter(server), "media/movie")[0]["item_id"] == "movie/tmdb/1"
+    assert server.reads("media/movie") == 2
+
+
+def test_rewatch_history_comes_from_the_cache(server, monkeypatch):
+    monkeypatch.setattr(_history, "_rewatches_enabled", lambda adapter: True)
+    first = _history.build_index(adapter(server))
+    server.calls.clear()
+    assert _history.build_index(adapter(server)) == first
+    assert server.calls == [("GET", "library/activity")]
+
+
+def _play(watched_at, **ids):
+    return {"type": "movie", "ids": ids or {"tmdb": "1"}, "watched_at": watched_at}
+
+
+@pytest.fixture
+def plays(monkeypatch):
+    rows = {"movie:tmdb:1@1": {**_play("2026-11-01T20:00:00Z", tmdb="1", imdb="tt1")}}
+    monkeypatch.setattr(_history, "build_index", lambda adapter: rows)
+    return rows
+
+
+def test_same_watch_skips_plays_inside_the_window(plays):
+    near, far = _play("2026-11-02T06:00:00Z"), _play("2026-11-02T09:00:00Z")
+    assert _history.same_watch_adds(None, [near, far], 12 * 3600) == ([far], [near])
+
+
+def test_same_watch_matches_any_shared_id(plays):
+    item = _play("2026-11-01T21:00:00Z", imdb="tt1")
+    assert _history.same_watch_adds(None, [item], 12 * 3600) == ([], [item])
+
+
+def test_same_watch_merges_duplicates_inside_one_batch(plays):
+    plays.clear()
+    first, second = _play("2026-11-05T20:00:00Z"), _play("2026-11-05T22:00:00Z")
+    assert _history.same_watch_adds(None, [second, first], 12 * 3600) == ([first], [second])
+
+
+def test_same_watch_only_applies_to_history():
+    from providers.sync._mod_FLOPPY import OPS
+
+    items = [_play("2026-11-01T20:00:00Z")]
+    assert OPS.same_watch_adds({}, items, feature="ratings") == (items, [])

@@ -68,6 +68,13 @@ def _isolated_scrob_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
 
 
 @pytest.fixture(autouse=True)
+def _isolated_floppy_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.floppy import _common as floppy_common
+
+    monkeypatch.setattr(floppy_common, "STATE_DIR", tmp_path / "floppy_state")
+
+
+@pytest.fixture(autouse=True)
 def _isolated_play_window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from cw_platform.local_db import db as local_db
     from providers.scrobble import _play_window

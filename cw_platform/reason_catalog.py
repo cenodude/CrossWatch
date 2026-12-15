@@ -100,6 +100,7 @@ OUTCOMES = {
     "stremio_rating_below_threshold": ("Rating below configured threshold", "The source rating does not meet the configured Stremio reaction threshold. No rating was written."),
     "stremio_rating_already_set": ("Rating already matches", "The destination already has the requested Stremio rating reaction. No update was needed."),
     "floppy_rating_zero_is_clear": ("Zero rating requires removal", "A zero rating represents clearing the rating. Use the rating removal operation instead of adding a zero rating."),
+    "floppy_rating_episode_unwatched": ("Episode not watched on Floppy", "Floppy only keeps ratings for episodes that are watched there. Once the episode is watched on Floppy, retry the rating."),
     "replay_unwatch_failed": ("Rewatch reset failed", "The destination could not reset the watched state needed for this progress update. Check its watched state before retrying."),
     "target_state_or_write_failed": ("Progress update could not finish", "CrossWatch could not read the destination state or complete the progress update. Check the destination before retrying."),
     "copies_lookup_failed": ("Copy lookup failed", "CrossWatch could not finish looking up destination copies. Check the selected libraries and server connection before retrying."),

@@ -133,6 +133,15 @@ CW_STATE_KEEP_FILES: set[str] = {
     "plex_recovery.sqlite3-journal",
     "plex_recovery.sqlite3-wal",
     "plex_recovery.sqlite3-shm",
+    "notifications.sqlite3",
+    "notifications.sqlite3-journal",
+    "notifications.sqlite3-wal",
+    "notifications.sqlite3-shm",
+    "playlists_state.json",
+    "anilist_show_scores.json",
+    "kodi_addon.json",
+    "stremio_addon.json",
+    "shelf.json",
 }
 
 
@@ -757,14 +766,14 @@ def maintenance_action_status(action: str) -> dict[str, Any]:
         retry_files = sum(1 for item in files if any(token in str(item.get("name") or "").lower() for token in retry_names))
         response.update(
             title="Retry provider items",
-            note="Clears provider runtime caches such as retry guards, phantom records, provider health and saved file-path catalogues. File-path catalogues rebuild when next needed. Sync aliases, mappings, history indexes, watermarks, tombstones and your custom anime mapping rules stay untouched.",
+            note="Clears provider runtime caches such as retry guards, phantom records, provider health and saved file-path catalogues. File-path catalogues rebuild when next needed. Sync aliases, mappings, history indexes, watermarks, tombstones, your custom anime mapping rules, notifications, playlist sync state and add-on status stay untouched.",
             metrics=[
                 _metric("Runtime files", len(files)),
                 _metric("Path catalogues", info["path_catalogues"]["count"]),
                 _metric("Path catalogue storage", info["path_catalogues"]["bytes"], "bytes"),
                 _metric("Retry / guard files", retry_files),
                 _metric("Storage", sum(int(item.get("size") or 0) for item in files), "bytes"),
-                _metric("Preserved files", len(CW_STATE_KEEP_FILES)),
+                _metric("Preserved files", int(info.get("preserved") or 0)),
             ],
         )
     elif action == "tracker":
@@ -964,6 +973,7 @@ def _scan_provider_cache() -> dict[str, Any]:
         "root": str(CW_STATE_DIR),
         "files": [],
         "count": 0,
+        "preserved": 0,
         "path_catalogues": path_catalog.usage(CONFIG_DIR),
     }
     if not exists:
@@ -975,7 +985,11 @@ def _scan_provider_cache() -> dict[str, Any]:
     except Exception:
         candidates = []
     for p in candidates:
-        if p.name in CW_STATE_KEEP_FILES or _is_sync_state_file(p.name) or p.name.startswith("plex_fallback_memo."):
+        if p.name in CW_STATE_KEEP_FILES:
+            if p.is_file():
+                out["preserved"] += 1
+            continue
+        if _is_sync_state_file(p.name) or p.name.startswith("plex_fallback_memo."):
             continue
         if p.is_file():
             files.append(_file_meta(p))

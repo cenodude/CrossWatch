@@ -18,7 +18,7 @@ try:  # type: ignore[name-defined]
 except Exception:
     ctx = None  # type: ignore[assignment]
 
-__VERSION__ = "1.4"
+__VERSION__ = "1.5"
 _MANUAL_RATING_SCALE = {"step": 0.5}
 os.environ.setdefault("CW_TMDB_UA", http_user_agent("TMDB", override_env="CW_TMDB_UA"))
 __all__ = ["get_manifest", "TMDBModule", "OPS"]
@@ -382,6 +382,7 @@ def _confirmed_items(
 class TMDBModule:
     def __init__(self, cfg: Mapping[str, Any], *, instance_id: str | None = None) -> None:
         self.instance_id = str(instance_id or "default")
+        self.raw_cfg = dict(cfg or {})
         raw = (cfg or {}).get("tmdb_sync")
         m: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
 

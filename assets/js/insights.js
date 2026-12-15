@@ -479,6 +479,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
 
     host.hidden = false;
     host.style.setProperty("--prov-cols", Math.max(1, Math.min(keys.length, 4)));
+    host.style.setProperty("--prov-rows", Math.ceil(keys.length / Math.min(keys.length, 4)));
     host.classList.toggle("is-compact", keys.length > 8);
     const seen = new Set();
 

@@ -40,6 +40,8 @@ class SessionStub:
         if route is None and method.upper() == "GET" and path in {"media/tv", "media/anime"}:
             self.bucket_lookups.append(call)
             return ResponseStub(404, {"detail": "not found"})
+        if route is None and method.upper() == "GET" and path == "library/activity":
+            return ResponseStub(404, {"detail": "not found"})
         self.calls.append(call)
         if callable(route):
             route = route(call)
@@ -670,6 +672,7 @@ def test_floppy_ratings_write_episode_and_season_scores() -> None:
 
     adapter = AdapterStub(
         {
+            ("GET", "media/tv/tmdb/22/1/2"): {"tracked": True},
             ("PATCH", "media/tv/tmdb/22/1/episodes/2/score"): {"score": "8.0"},
             ("PATCH", "media/tv/tmdb/22/3"): {"item_id": "tv/tmdb/22/3"},
         }
@@ -685,7 +688,8 @@ def test_floppy_ratings_write_episode_and_season_scores() -> None:
 
     assert res["count"] == 2
     assert res["confirmed_keys"] == ["tmdb:22#s01e02", "tmdb:22#season:3"]
-    assert [(c["method"], c["path"], c["json"]) for c in adapter.client.session.calls] == [
+    assert [(c["method"], c["path"], c.get("json")) for c in adapter.client.session.calls] == [
+        ("GET", "media/tv/tmdb/22/1/2", None),
         ("PATCH", "media/tv/tmdb/22/1/episodes/2/score", {"score": 8.0}),
         ("PATCH", "media/tv/tmdb/22/3", {"score": 6.5}),
     ]
@@ -739,6 +743,23 @@ def test_floppy_ratings_clearing_an_untracked_season_creates_nothing() -> None:
 
     assert res["count"] == 1
     assert [c["method"] for c in adapter.client.session.calls] == ["PATCH"]
+
+
+def test_floppy_ratings_unwatched_episode_is_not_written() -> None:
+    from providers.sync.floppy import _ratings
+
+    adapter = AdapterStub(
+        {
+            ("GET", "media/tv/tmdb/213375/1/2"): {"id": None, "tracked": False, "consumptions": []},
+            ("PATCH", "media/tv/tmdb/213375/1/episodes/2/score"): {"score": "6.0"},
+        }
+    )
+
+    res = _ratings.add(adapter, [{"type": "episode", "show_ids": {"tmdb": "213375"}, "season": 1, "episode": 2, "rating": 6.0}])
+
+    assert res["count"] == 0
+    assert res["unresolved"][0]["reason"] == "floppy_rating_episode_unwatched"
+    assert [c["method"] for c in adapter.client.session.calls] == ["GET"]
 
 
 def test_floppy_ratings_untracked_episode_is_unresolved() -> None:
@@ -1076,6 +1097,103 @@ def test_floppy_episode_history_rewatch_index_reads_each_play(source: str) -> No
     assert sorted(out) == ["tmdb:22#s01e02@1767225600", "tmdb:22#s01e02@1767398400"]
     assert out["tmdb:22#s01e02@1767225600"]["_floppy_consumption_id"] == 41
     assert out["tmdb:22#s01e02@1767398400"]["_floppy_consumption_id"] == 42
+
+
+def _replay_adapter() -> AdapterStub:
+    return AdapterStub(
+        {
+            ("GET", "media/movie"): {"results": [], "count": 0},
+            ("GET", "media/episode"): {
+                "results": [
+                    {"item_id": "tv/tmdb/22/1/2", "end_date": "2026-01-03T00:00:00Z", "consumption_id": 42},
+                    {"item_id": "tv/tmdb/22/1/3", "end_date": "2026-01-04T00:00:00Z", "consumption_id": 43},
+                ],
+                "count": 2,
+            },
+            ("GET", "media/tv/tmdb/22/1/2/history"): {
+                "results": [
+                    {"consumption_id": 42, "end_date": "2026-01-03T00:00:00Z"},
+                    {"consumption_id": 41, "end_date": "2026-01-01T00:00:00Z"},
+                    {"consumption_id": 40},
+                ],
+                "count": 3,
+            },
+        },
+        {"_cw_history_rewatches": True, "floppy": {}},
+    )
+
+
+def _source_play(episode: int, watched_at: str) -> dict[str, Any]:
+    return {"type": "episode", "show_ids": {"tmdb": "22"}, "season": 1, "episode": episode, "watched_at": watched_at}
+
+
+def test_floppy_episode_replays_are_read_only_where_the_source_has_more_plays(monkeypatch: Any) -> None:
+    from providers.sync.floppy import _history
+
+    monkeypatch.setattr(_history, "_SRC_SNAPSHOT", {"scope": None, "shows": {}})
+    _history.prepare_source_snapshot([
+        _source_play(2, "2026-01-01T00:00:00Z"),
+        _source_play(2, "2026-01-03T00:00:00Z"),
+        _source_play(3, "2026-01-04T00:00:00Z"),
+    ])
+    adapter = _replay_adapter()
+
+    out = _history.build_index(adapter)
+
+    assert sorted(out) == ["tmdb:22#s01e02@1767225600", "tmdb:22#s01e02@1767398400", "tmdb:22#s01e03@1767484800"]
+    assert out["tmdb:22#s01e02@1767225600"]["_floppy_consumption_id"] == 41
+    assert out["tmdb:22#s01e02@1767398400"]["_floppy_consumption_id"] == 42
+    assert [c["path"] for c in adapter.client.session.calls if c["path"].endswith("/history")] == ["media/tv/tmdb/22/1/2/history"]
+
+
+def test_floppy_episode_replays_need_a_source_snapshot(monkeypatch: Any) -> None:
+    from providers.sync.floppy import _history
+
+    monkeypatch.setattr(_history, "_SRC_SNAPSHOT", {"scope": None, "shows": {}})
+    adapter = _replay_adapter()
+
+    out = _history.build_index(adapter)
+
+    assert sorted(out) == ["tmdb:22#s01e02@1767398400", "tmdb:22#s01e03@1767484800"]
+    assert not [c for c in adapter.client.session.calls if c["path"].endswith("/history")]
+
+
+def test_floppy_layout_is_read_only_for_season_one_episodes_floppy_lacks(monkeypatch: Any) -> None:
+    from providers.sync.floppy import _history
+
+    layouts: list[str] = []
+
+    def layout(_adapter: Any, show: str) -> list[tuple[int, int]]:
+        layouts.append(show)
+        return [(1, n) for n in range(1, 36)] + [(2, n) for n in range(1, 11)]
+
+    monkeypatch.setattr(_history, "_SRC_SNAPSHOT", {"scope": None, "shows": {}})
+    monkeypatch.setattr(_history, "show_layout", layout)
+    _history.prepare_source_snapshot([
+        {"type": "episode", "show_ids": {"tmdb": "22", "simkl": "9"}, "season": 1, "episode": 2},
+        {"type": "episode", "show_ids": {"tmdb": "33", "simkl": "8"}, "season": 1, "episode": 3},
+        {"type": "episode", "show_ids": {"tmdb": "33", "simkl": "8"}, "season": 1, "episode": 40},
+    ])
+    adapter = AdapterStub(
+        {
+            ("GET", "media/movie"): {"results": [], "count": 0},
+            ("GET", "media/episode"): {
+                "results": [
+                    {"item_id": "tv/tmdb/22/1/2", "end_date": "2026-01-03T00:00:00Z", "consumption_id": 42},
+                    {"item_id": "tv/tmdb/33/1/3", "end_date": "2026-01-04T00:00:00Z", "consumption_id": 43},
+                    {"item_id": "tv/tmdb/33/2/5", "end_date": "2026-01-05T00:00:00Z", "consumption_id": 44},
+                ],
+                "count": 3,
+            },
+        },
+        {"floppy": {}},
+    )
+
+    out = _history.build_index(adapter)
+
+    assert layouts == ["33"]
+    assert sorted(out) == ["tmdb:22#s01e02", "tmdb:33#s01e03", "tmdb:33#s01e40"]
+    assert (out["tmdb:33#s01e40"]["_floppy_season"], out["tmdb:33#s01e40"]["_floppy_episode"]) == (2, 5)
 
 
 def test_floppy_episode_history_add_prevents_duplicate_play() -> None:

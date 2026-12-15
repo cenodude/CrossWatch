@@ -29,6 +29,15 @@ def test_clear_provider_cache_preserves_user_runtime_files(tmp_path, monkeypatch
         "plex_recovery.sqlite3-journal",
         "plex_recovery.sqlite3-wal",
         "plex_recovery.sqlite3-shm",
+        "notifications.sqlite3",
+        "notifications.sqlite3-journal",
+        "notifications.sqlite3-wal",
+        "notifications.sqlite3-shm",
+        "playlists_state.json",
+        "anilist_show_scores.json",
+        "kodi_addon.json",
+        "stremio_addon.json",
+        "shelf.json",
     }
     sync_recovery_state = {
         "auto_remove_seen.json",
@@ -60,6 +69,7 @@ def test_clear_provider_cache_preserves_user_runtime_files(tmp_path, monkeypatch
 
     inventory = maintenanceAPI._scan_provider_cache()
     assert not preserved.intersection(item["name"] for item in inventory["files"])
+    assert inventory["preserved"] == len(preserved)
     removed = set(maintenanceAPI._clear_cw_state_files())
 
     assert removed == sync_recovery_state
