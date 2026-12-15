@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from typing import Any
 
 import pytest
@@ -115,3 +116,28 @@ def test_a_very_large_write_does_not_push_out_older_changes(setup, monkeypatch) 
         ops.add(cfg, [OTHER, {**OTHER, "title": "Ronin", "ids": {"tmdb": "8195"}}], feature="history")
     assert batches == {} and store.change_count() == 0
     assert len(store.read_current("history")["items"]) == 2
+
+
+def test_accounts_of_different_providers_are_sent_at_the_same_time(setup, monkeypatch) -> None:
+    meet = threading.Barrier(2, timeout=5)
+    sent: list[tuple[str, int]] = []
+
+    class Ops:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        def add(self, _cfg: Any, items: list[dict[str, Any]], *, feature: str) -> dict[str, Any]:
+            meet.wait()
+            items[0]["ids"][self.name] = 1
+            sent.append((self.name, len(items[0]["ids"])))
+            return {"ok": True, "count": len(items)}
+
+    targets = [{"provider": name, "instance": "default", "history_enabled": True} for name in ("ALPHA", "BETA")]
+    monkeypatch.setattr(manualAPI, "_manual_history_targets", lambda *_args, **_kwargs: targets)
+    monkeypatch.setattr(manualAPI, "load_sync_ops", Ops)
+    response = manualAPI.api_manual_watched(payload={"item": MOVIE, "providers": [{"provider": "ALPHA", "instance": "default"}, {"provider": "BETA", "instance": "default"}],
+                                                     "actions": {"history": True}, "date_mode": "custom", "watched_on": "2024-05-06"})
+    body = json.loads(bytes(response.body))
+    assert body["ok"] is True, body
+    assert [row["provider"] for row in body["results"]] == ["ALPHA", "BETA"]
+    assert sorted(sent) == [("ALPHA", 2), ("BETA", 2)]
