@@ -41,6 +41,11 @@ def _float(value: Any) -> float | None:
         return None
 
 
+def _percent(item: Mapping[str, Any]) -> float | None:
+    pct = _float(item.get("progress_percent"))
+    return pct if pct is not None and 0 < pct < 100 else None
+
+
 def in_progress_rows(adapter: Any) -> dict[str, dict[str, Any]]:
     rows = pages(adapter, "/progress", feature=FEATURE, params={"status": "in_progress"}) or []
     return {str(r.get("media_item_id") or ""): dict(r) for r in rows if r.get("media_item_id") and not r.get("completed")}
@@ -95,6 +100,9 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
             continue
         pos = as_int(item.get("progress_ms"))
         dur = as_int(item.get("duration_ms")) or item_duration_seconds(adapter, res.lib, cid, feature=FEATURE) * 1000
+        pct = _percent(item) if not pos or pos <= 0 else None
+        if pct is not None and dur:
+            pos = int(dur * pct / 100)
         if not pos or pos <= 0 or not dur or dur <= pos:
             unresolved.append(unresolved_entry(key, "missing_position_or_duration", item))
             continue

@@ -538,3 +538,23 @@ test("removals of one item on several accounts share one request", async () => {
   assert.deepEqual(JSON.parse(JSON.stringify(calls[2].body.providers)), [plex]);
   assert.deepEqual(JSON.parse(JSON.stringify(calls[2].body.live_check)), [plex]);
 });
+
+test("a removal the live check finds already gone clears the saved record", async () => {
+  const plex = { provider: "PLEX", instance: "default" };
+  const item = { key: "tmdb:1", type: "movie", ids: { tmdb: "1" } };
+  const run = async (cleared) => {
+    const { api, calls } = load([
+      { results: [{ ...plex, ok: false, error: "needs_live_match", result: {} }] },
+      { providers: [], empty_reason: "no_matching_records" },
+      { results: [cleared] },
+    ]);
+    return { result: await api.removeTask("watchlist", plex, item, "Plex").exec(), calls };
+  };
+  const gone = await run({ ...plex, ok: true, result: { removed: 1 } });
+  assert.equal(gone.result.ok, true);
+  assert.equal(gone.calls[2].body.leftovers, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(gone.calls[2].body.providers)), [plex]);
+  const kept = await run({ ...plex, ok: false, error: "needs_live_match", result: {} });
+  assert.equal(kept.result.ok, false);
+  assert.match(kept.result.error, /Plex/);
+});

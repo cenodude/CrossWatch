@@ -8,6 +8,8 @@ import secrets
 import time
 from typing import Any, Iterable, Mapping
 
+import requests
+
 from cw_platform.id_map import canonical_key, minimal as id_minimal
 
 from ._common import (
@@ -17,6 +19,8 @@ from ._common import (
     instance_id,
     URL_IN_PROGRESS_ITEM,
     URL_PLAYBACK,
+    URL_TITLE,
+    URL_TITLE_EPISODE,
     error_of,
     has_write_id,
     ids_for_punchplay,
@@ -408,6 +412,34 @@ def _write_action(item: Mapping[str, Any]) -> str:
     return "stop"
 
 
+def _punchplay_runtime_ms(adapter: Any, item: Mapping[str, Any]) -> float | None:
+    is_episode = str(item.get("type") or "").strip().lower() == "episode"
+    ids = ids_for_punchplay({"ids": item.get("show_ids")} if is_episode and isinstance(item.get("show_ids"), Mapping) else item)
+    title_id = str(ids.get("tmdb_id") or ids.get("imdb_id") or (f"tvdb:{ids['tvdb_id']}" if ids.get("tvdb_id") else ""))
+    if not title_id:
+        return None
+    if is_episode:
+        season, episode = _as_int(item.get("season")), _as_int(item.get("episode"))
+        if season is None or episode is None:
+            return None
+        url, params = URL_TITLE_EPISODE.format(title_id=title_id, season=season, episode=episode), None
+    else:
+        url, params = URL_TITLE.format(kind="movie", title_id=title_id), {"scope": "title"}
+    try:
+        resp = punchplay_request(adapter, "GET", url, params=params)
+    except (PunchPlayError, requests.RequestException):
+        return None
+    if not 200 <= resp.status_code < 300:
+        _dbg(FEATURE, "runtime_lookup_failed", status=resp.status_code, request_id=request_id_of(resp))
+        return None
+    body = safe_json(resp)
+    data = body if isinstance(body, Mapping) else {}
+    title = data.get("title")
+    source = data if is_episode else title if isinstance(title, Mapping) else {}
+    minutes = _as_float(source.get("runtimeMinutes"))
+    return minutes * 60_000.0 if minutes and minutes > 0 else None
+
+
 def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     confirmed: list[str] = []
     unresolved_keys: list[str] = []
@@ -422,6 +454,10 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         key = _key_of(item)
         if not key:
             continue
+        if _position_ms(item) is None and _duration_ms_of(item) is None and _percent_of(item):
+            runtime = _punchplay_runtime_ms(adapter, item)
+            if runtime:
+                item = {**item, "duration_ms": runtime}
         payload = _playback_payload(item)
         if payload is not None:
             payload.update(

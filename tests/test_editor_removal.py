@@ -1016,6 +1016,27 @@ def test_direct_removal_asks_for_a_live_match_when_ids_are_not_enough(setup, pro
     assert api.api_editor_send(payload, request=NO_REQUEST)["results"][0]["error"] == "needs_live_match"
 
 
+def test_direct_removal_clears_a_saved_title_the_server_no_longer_has(setup):
+    ops = setup.ops["PLEX"]
+    saved = lambda: list(api._load_state_items("watchlist", "PLEX", "default", raw_state=api._state_store().load_state_features({"watchlist"})))
+    database.save_feature_baseline(setup.root, provider="PLEX", feature="watchlist", items={"tmdb:1": movie(), "tmdb:2": movie(2)})
+    payload = dict(kind="watchlist", operation="remove", direct=True, items=[movie()],
+                   providers=[{"provider": "PLEX", "instance": "default"}])
+    remove = lambda **extra: api.api_editor_send({**payload, **extra}, request=NO_REQUEST)["results"][0]
+
+    assert remove()["error"] == "needs_live_match"
+    assert remove(leftovers=True)["error"] == "needs_live_match"
+    ops.live[("default", "watchlist")] = {"tmdb:1": movie(), "tmdb:2": movie(2)}
+    assert remove(leftovers=True)["error"] == "needs_live_match"
+    assert saved() == ["tmdb:1", "tmdb:2"]
+
+    ops.live[("default", "watchlist")] = {"tmdb:2": movie(2)}
+    row = remove(leftovers=True)
+    assert row["ok"] is True and row["result"]["removed"] == 1
+    assert saved() == ["tmdb:2"]
+    assert not ops.calls
+
+
 def test_live_check_reports_a_missing_record_instead_of_asking_for_a_sync(setup):
     payload = dict(kind="history", items=[movie()], live_check=[{"provider": "MDBLIST", "instance": "default"}])
     preview = api.api_editor_remove_preview(payload, request=NO_REQUEST)

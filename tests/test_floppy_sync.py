@@ -896,6 +896,30 @@ def test_floppy_progress_write_and_clear_use_playback_progress_api() -> None:
     assert adapter.client.session.calls[1]["json"] == {"media_type": "episode", "ids": {"tmdb": "22"}, "season_number": 1, "episode_number": 2, "position_seconds": None}
 
 
+def test_floppy_progress_with_only_a_percent_uses_the_floppy_runtime() -> None:
+    from providers.sync.floppy import _progress
+
+    adapter = AdapterStub(
+        {
+            ("GET", "media/tv/tmdb/69478/6/2"): ResponseStub(200, {"details": {"runtime": 56}}),
+            ("GET", "media/movie/tmdb/1228710"): ResponseStub(200, {"details": {"runtime": "2h 12m"}}),
+            ("GET", "media/movie/tmdb/77"): ResponseStub(200, {"details": {"runtime": None}}),
+            ("PUT", "playback/progress"): ResponseStub(204, {}),
+        }
+    )
+    res = _progress.add(adapter, [
+        {"type": "episode", "show_ids": {"tmdb": "69478"}, "season": 6, "episode": 2, "progress_percent": 25.0},
+        {"type": "movie", "ids": {"tmdb": "1228710"}, "progress_percent": 50.0},
+        {"type": "movie", "ids": {"tmdb": "77"}, "progress_percent": 50.0},
+        {"type": "movie", "ids": {"tmdb": "88"}, "progress_ms": 60000, "duration_ms": 6000000},
+    ])
+
+    puts = [c["json"] for c in adapter.client.session.calls if c["method"] == "PUT"]
+    assert [(p["ids"]["tmdb"], p["position_seconds"], p["duration_seconds"]) for p in puts] == [("69478", 840, 3360), ("1228710", 3960, 7920), ("88", 60, 6000)]
+    assert [u["reason"] for u in res["unresolved"]] == ["floppy_duration_missing"]
+    assert [c["path"] for c in adapter.client.session.calls if c["method"] == "GET"] == ["media/tv/tmdb/69478/6/2", "media/movie/tmdb/1228710", "media/movie/tmdb/77"]
+
+
 def test_floppy_progress_resolves_show_imdb_to_tmdb_when_metadata_configured(monkeypatch: Any) -> None:
     from providers.sync.floppy import _progress
 

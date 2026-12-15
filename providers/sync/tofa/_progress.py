@@ -43,6 +43,17 @@ POSITION_TOLERANCE_MS = 2000
 _KINDS = ("movie", "episode")
 
 
+def _percent(item: Mapping[str, Any]) -> float | None:
+    value = item.get("progress_percent")
+    if value is None:
+        return None
+    try:
+        pct = float(value)
+    except (TypeError, ValueError):
+        return None
+    return pct if 0 < pct < 100 else None
+
+
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     state = watch_state(adapter, completed_only=False, feature=FEATURE)
     lib = library_for(adapter, [fid for fid, row in state.items() if not row.get("completed") and (as_int(row.get("position_ms")) or 0) > 0],
@@ -90,7 +101,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     unresolved: list[dict[str, Any]] = []
     confirmed: list[str] = []
     skipped: list[str] = []
-    pending: list[tuple[str, Mapping[str, Any], list[str], int, tuple[str, Any]]] = []
+    pending: list[tuple[str, Mapping[str, Any], list[str], int, tuple[str, Any], float | None]] = []
     for item in items or []:
         key = key_of(item)
         if not key:
@@ -105,19 +116,20 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
             _dbg(FEATURE, "item_unresolved_before_write", key=key, reason="not_in_library")
             unresolved.append(unresolved_entry(key, "not_in_library", item))
             continue
-        pos = as_int(item.get("progress_ms"))
-        if not pos or pos <= 0:
+        pos = as_int(item.get("progress_ms")) or 0
+        pct = _percent(item) if pos <= 0 else None
+        if pos <= 0 and pct is None:
             unresolved.append(unresolved_entry(key, "missing_position", item))
             continue
         if completed_editions(lib, kind, target, state) or any(fid in state for fid in files):
             skipped.append(key)
             _dbg(FEATURE, "write_skipped", key=key, reason="completed_on_server")
             continue
-        if pos < MIN_POSITION_MS:
+        if pct is None and pos < MIN_POSITION_MS:
             skipped.append(key)
             _dbg(FEATURE, "write_skipped", key=key, reason="below_server_minimum")
             continue
-        pending.append((key, item, files, pos, (kind, target)))
+        pending.append((key, item, files, pos, (kind, target), pct))
     lengths: dict[str, int] = {}
     if pending:
         try:
@@ -125,11 +137,17 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         except (TofaSyncError, requests.RequestException) as exc:
             _warn(FEATURE, "duration_lookup_failed", error=str(exc) or type(exc).__name__)
     rule: dict[str, int | None] = {}
-    for key, item, files, wanted, _target in pending:
+    for key, item, files, wanted, _target, pct in pending:
         length = lengths.get(files[0]) or as_int(item.get("duration_ms"))
         if not length:
             unresolved.append(unresolved_entry(key, "missing_duration", item))
             continue
+        if pct is not None:
+            wanted = int(length * pct / 100)
+            if wanted < MIN_POSITION_MS:
+                skipped.append(key)
+                _dbg(FEATURE, "write_skipped", key=key, reason="below_server_minimum")
+                continue
         if wanted * 100 >= length * min(WATCHED_RULE_CHOICES):
             if "percent" not in rule:
                 rule["percent"] = watched_rule_percent(adapter)
