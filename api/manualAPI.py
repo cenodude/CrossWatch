@@ -3,6 +3,7 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import logging
@@ -916,17 +917,19 @@ def _manual_watched(payload: dict[str, Any], request: Request) -> JSONResponse:
     collection_payload.pop("watched_at", None)
     collection_payload["collected_at"] = watched_at
 
-    results: list[dict[str, Any]] = []
-    success_count = 0
     rewatch_map = _rewatch_targets(payload.get("rewatch"))
-
+    picks: dict[tuple[str, str], dict[str, Any]] = {}
     for raw in selected_targets:
-        if not isinstance(raw, dict):
-            continue
+        if isinstance(raw, dict):
+            identity = (str(raw.get("provider") or "").strip().upper(), normalize_instance_id(raw.get("instance") or raw.get("provider_instance") or "default"))
+            picks.setdefault(identity, raw)
+    shared = (item_payload, collection_payload, dated_items, undated_items)
 
-        provider = str(raw.get("provider") or "").strip().upper()
-        instance = normalize_instance_id(raw.get("instance") or raw.get("provider_instance") or "default")
-        target = target_map.get((provider, instance))
+    def send_to(identity: tuple[str, str]) -> dict[str, Any]:
+        provider, instance = identity
+        raw = picks[identity]
+        target = target_map.get(identity)
+        item_payload, collection_payload, dated_items, undated_items = copy.deepcopy(shared)
         wanted = _target_actions(raw)
         run_history = do_history and "history" in wanted
         run_watchlist = do_watchlist and "watchlist" in wanted
@@ -934,13 +937,11 @@ def _manual_watched(payload: dict[str, Any], request: Request) -> JSONResponse:
         run_collection = do_collection and "collection" in wanted
         outcome = {name: "failed" for name, run in (("history", run_history), ("rating", run_rating), ("watchlist", run_watchlist), ("collection", run_collection)) if run}
         if not target:
-            results.append({"provider": provider, "instance": instance, "ok": False, "error": "provider_not_allowed", "outcome": outcome})
-            continue
+            return {"provider": provider, "instance": instance, "ok": False, "error": "provider_not_allowed", "outcome": outcome}
 
         ops = load_sync_ops(provider)
         if not ops:
-            results.append({"provider": provider, "instance": instance, "ok": False, "error": "provider_unavailable", "outcome": outcome})
-            continue
+            return {"provider": provider, "instance": instance, "ok": False, "error": "provider_unavailable", "outcome": outcome}
 
         cfg_view = build_provider_config_view(cfg, provider, instance)
         history_res: dict[str, Any] | None = None
@@ -1057,8 +1058,6 @@ def _manual_watched(payload: dict[str, Any], request: Request) -> JSONResponse:
         rating_ok = bool(rating_skipped) or _send_confirmed(rating_res)
         collection_ok = bool(collection_skipped) or _send_confirmed(collection_res)
         ok = history_ok and watchlist_ok and rating_ok and collection_ok
-        if ok:
-            success_count += 1
 
         for name, passed in (("history", history_ok), ("rating", rating_ok), ("watchlist", watchlist_ok), ("collection", collection_ok)):
             if name in outcome:
@@ -1087,7 +1086,12 @@ def _manual_watched(payload: dict[str, Any], request: Request) -> JSONResponse:
             entry["collection_skipped"] = collection_skipped
         if tracker_changes:
             entry["changes"] = list(tracker_changes.values())
-        results.append(entry)
+        return entry
+
+    from services.editor_removal import _by_account
+
+    results = _by_account(list(picks), send_to)
+    success_count = sum(1 for entry in results if entry.get("ok"))
 
     return JSONResponse(
         {
