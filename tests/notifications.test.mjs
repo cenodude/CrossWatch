@@ -263,6 +263,20 @@ test("dismissals saved only in this browser move to the server once", async () =
   assert.equal(remote.calls.length, posts);
 });
 
+test("dismissals come back to a server that lost them", async () => {
+  const remote = server(), app = setup(new Map(), {fetch:remote.fetch}), items = [app.item("one"), app.item("two")];
+  app.publish([...items, app.item("gone")], "sync-reviews", "profile", remote.state()); app.clear("gone"); await settle();
+  app.publish(items, "sync-reviews", "profile", remote.state()); app.clear("one"); app.open(); await settle();
+  remote.rows.clear();
+  app.publish(items, "sync-reviews", "profile", remote.state()); await settle();
+  assert.doesNotMatch(app.html(), /Review one/);
+  assert.deepEqual(remote.list("home","dismissed"), [key("sync-reviews","one")]);
+  assert.deepEqual(remote.list("home","seen"), [key("sync-reviews","two")]);
+  const posts = remote.calls.length;
+  app.publish(items, "sync-reviews", "profile", remote.state()); await settle();
+  assert.equal(remote.calls.length, posts);
+});
+
 test("a dismissal made offline is sent with the next server answer", async () => {
   const remote = server({failPosts:1}), app = setup(new Map(), {fetch:remote.fetch}), items = [app.item("one")];
   app.publish(items, "sync-reviews", "profile", remote.state()); app.clear("one"); await settle();

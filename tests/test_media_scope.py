@@ -146,6 +146,7 @@ def test_profile_pages_share_widget_scope(monkeypatch, feature):
     monkeypatch.setattr(profileAPI, "_ratings_state", state)
     monkeypatch.setattr(profileAPI, "_tracker_feature_items", lambda *_: {})
     cfg = config(pair())
+    monkeypatch.setattr("services.hub_accounts.set_up", lambda _cfg: {("SIMKL", "default")})
     index, _ = profileAPI._profile_history_index(cfg, "user", feature)
     assert [row["title"] for row in index["rows"]] == ["Anime"]
     assert index["counts"]["all"] == 1

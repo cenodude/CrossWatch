@@ -8,6 +8,7 @@ import re
 import threading
 import time
 import unicodedata
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,80 @@ def _canon_feature(name: Any) -> str:
     if s in ("wl", "watchlist"):
         return "watchlist"
     return s if s in ("watchlist", "ratings", "history", "progress", "playlists", "collection") else "watchlist"
+
+
+_IDCORE_RE = re.compile(r"^(?P<p>[a-z0-9]+):(?:(?:movie|tv|show):)?(?P<i>[^:]+)$", re.I)
+_SIMILAR_RATIO = 0.92
+_SIMILAR_JACCARD = 0.85
+
+
+def _norm_title(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s or "")
+    s = "".join(ch for ch in s if not unicodedata.combining(ch)).casefold()
+    s = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", s)
+    s = s.replace("&", " and ")
+    s = re.sub(r"[^a-z0-9]+", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    toks = s.split()
+    if toks and toks[0] in {"the", "a", "an"}:
+        s = " ".join(toks[1:])
+    return s
+
+
+def _idcore(k: str) -> tuple[str | None, str | None]:
+    m = _IDCORE_RE.match(str(k) or "")
+    return (m.group("p"), m.group("i")) if m else (None, None)
+
+
+def _provset(m: dict[str, Any]) -> set[str]:
+    provs = {str(p).lower() for p in (m.get("providers") or [])}
+    if not provs:
+        s = str(m.get("src") or "").lower()
+        if s and s != "both":
+            provs = {s}
+    return provs
+
+
+class _TitleIndex:
+    def __init__(self, titles: set[str]) -> None:
+        self.tokens = {t: frozenset(t.split()) for t in titles}
+        self.counts = {t: Counter(t) for t in titles}
+        self.by_token: dict[str, list[str]] = defaultdict(list)
+        self.by_len: dict[int, list[str]] = defaultdict(list)
+        for t, toks in self.tokens.items():
+            for tok in toks:
+                self.by_token[tok].append(t)
+            self.by_len[len(t)].append(t)
+        self.memo: dict[str, frozenset[str]] = {}
+
+    def similar(self, a: str) -> frozenset[str]:
+        hit = self.memo.get(a)
+        if hit is not None:
+            return hit
+        ta = frozenset(a.split())
+        ca = Counter(a)
+        la = len(a)
+        pool: set[str] = set()
+        for tok in ta:
+            pool.update(self.by_token.get(tok, ()))
+        for n in range(int(la * _SIMILAR_RATIO / (2 - _SIMILAR_RATIO)), int(la * (2 - _SIMILAR_RATIO) / _SIMILAR_RATIO) + 2):
+            pool.update(self.by_len.get(n, ()))
+        out: set[str] = set()
+        for b in pool:
+            if a == b:
+                out.add(b)
+                continue
+            tb = self.tokens[b]
+            if ta and len(ta & tb) / len(ta | tb) >= _SIMILAR_JACCARD:
+                out.add(b)
+                continue
+            total = la + len(b)
+            if not total or 2.0 * sum((ca & self.counts[b]).values()) / total < _SIMILAR_RATIO:
+                continue
+            if difflib.SequenceMatcher(None, a, b).ratio() >= _SIMILAR_RATIO:
+                out.add(b)
+        hit = self.memo[a] = frozenset(out)
+        return hit
 
 
 class Stats:
@@ -226,19 +301,18 @@ class Stats:
         buckets: dict[str, dict[str, Any]] = {}
         alias2bucket: dict[str, str] = {}
 
-        def primary_key(d: dict[str, Any]) -> str:
-            typ = (d.get("type") or "").lower()
-            typ = "tv" if typ in ("show", "tv") else "movie"
-            ck = self._canon_from_ids(self._extract_ids(d), typ)
-            return ck or (self._fallback_key(d) or f"fallback:{len(buckets)}")
-
-        def ensure_bucket(d: dict[str, Any]) -> str:
+        def ensure_bucket(d: dict[str, Any], pid: str, item_key: str) -> str:
             for a in self._aliases(d):
                 if a in alias2bucket:
                     return alias2bucket[a]
-            pk = primary_key(d)
+            typ = (d.get("type") or "").lower()
+            ck = self._canon_from_ids(self._extract_ids(d), "tv" if typ in ("show", "tv") else "movie")
+            pk = ck or self._fallback_key(d) or f"fallback:{pid.lower()}:{item_key}"
             if pk in buckets:
-                pk = f"{pk}#{len(buckets)}"
+                n = 2
+                while f"{pk}#{n}" in buckets:
+                    n += 1
+                pk = f"{pk}#{n}"
             buckets[pk] = {
                 "src": "",
                 "title": self._title_of(d),
@@ -249,8 +323,8 @@ class Stats:
                 alias2bucket[a] = pk
             return pk
 
-        def ingest(d: dict[str, Any], pid: str) -> None:
-            bk = ensure_bucket(d)
+        def ingest(d: dict[str, Any], pid: str, item_key: str) -> None:
+            bk = ensure_bucket(d, pid, item_key)
             b = buckets[bk]
             if not b.get("title"):
                 b["title"] = self._title_of(d)
@@ -260,8 +334,8 @@ class Stats:
 
         for pid in providers:
             items = self._provider_feature_items(state, pid, feature)
-            for _, raw in (items or {}).items():
-                ingest(raw, pid)
+            for item_key, raw in (items or {}).items():
+                ingest(raw, pid, str(item_key))
 
         for b in buckets.values():
             provs = set(b.get("providers") or [])
@@ -462,6 +536,59 @@ class Stats:
         except Exception:
             pass
 
+    def _pair_updates(
+        self,
+        prev_map: dict[str, Any],
+        cur_map: dict[str, Any],
+        removed: list[str],
+        added: list[str],
+    ) -> list[tuple[str, str]]:
+        if not removed or not added:
+            return []
+        order = {k: i for i, k in enumerate(added)}
+        by_core: dict[tuple[str | None, str | None], list[str]] = defaultdict(list)
+        by_title: dict[str, list[str]] = defaultdict(list)
+        for ak in added:
+            name, ident = _idcore(ak)
+            if ident:
+                by_core[(name, ident)].append(ak)
+            title = _norm_title(((cur_map.get(ak) or {}).get("title") or "").strip())
+            if title:
+                by_title[title].append(ak)
+        index = _TitleIndex(set(by_title))
+        taken: set[str] = set()
+        pairs: list[tuple[str, str]] = []
+
+        for rk in removed:
+            rm = prev_map.get(rk) or {}
+            core = _idcore(rk)
+            provs = _provset(rm)
+            title = _norm_title((rm.get("title") or "").strip())
+            year = self._year_of(rm)
+            cands = set(by_core.get(core, ())) if core[1] else set()
+            if title and provs:
+                for similar in index.similar(title):
+                    cands.update(by_title[similar])
+
+            def matches(ak: str) -> bool:
+                if core[1] and _idcore(ak) == core:
+                    return True
+                am = cur_map.get(ak) or {}
+                if not provs & _provset(am):
+                    return False
+                other = self._year_of(am)
+                return not (isinstance(year, int) and isinstance(other, int) and year != other)
+
+            hit = next((ak for ak in sorted(cands - taken, key=order.__getitem__) if matches(ak)), None)
+            if hit is not None:
+                taken.add(hit)
+                pairs.append((rk, hit))
+
+        paired = {rk for rk, _ in pairs}
+        removed[:] = [k for k in removed if k not in paired]
+        added[:] = [k for k in added if k not in taken]
+        return pairs
+
     # Refresh from state
     def refresh_from_state(self, state: dict[str, Any]) -> dict[str, Any]:
         self._ingest_latest_report_features_once()
@@ -472,87 +599,21 @@ class Stats:
             prev_wl = {k: dict(v) for k, v in (self.data.get("current") or {}).items()}
             cur_wl = self._build_union_map(state, "watchlist")
 
-            def _norm_title(s: str) -> str:
-                s = unicodedata.normalize("NFKD", s or "")
-                s = "".join(ch for ch in s if not unicodedata.combining(ch)).casefold()
-                s = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", s)
-                s = s.replace("&", " and ")
-                s = re.sub(r"[^a-z0-9]+", " ", s)
-                s = re.sub(r"\s+", " ", s).strip()
-                toks = s.split()
-                if toks and toks[0] in {"the", "a", "an"}:
-                    s = " ".join(toks[1:])
-                return s
+            added_keys, removed_keys = sorted(set(cur_wl) - set(prev_wl)), sorted(set(prev_wl) - set(cur_wl))
 
-            def _title_key(m: dict[str, Any]) -> str:
-                return _norm_title((m.get("title") or "").strip())
-
-            def _similar(a: str, b: str) -> bool:
-                if not a or not b:
-                    return False
-                if a == b:
-                    return True
-                ta, tb = set(a.split()), set(b.split())
-                if ta and (len(ta & tb) / len(ta | tb)) >= 0.85:
-                    return True
-                return difflib.SequenceMatcher(None, a, b).ratio() >= 0.92
-
-            def _titles_match_loose(rm: dict[str, Any], am: dict[str, Any]) -> bool:
-                ra, aa = _title_key(rm), _title_key(am)
-                if not ra or not aa:
-                    return False
-                ry, ay = self._year_of(rm), self._year_of(am)
-                if isinstance(ry, int) and isinstance(ay, int) and ry != ay:
-                    return False
-                return ra == aa or _similar(ra, aa)
-
-            def _provset(m: dict[str, Any]) -> set[str]:
-                provs = {str(p).lower() for p in (m.get("providers") or [])}
-                if not provs:
-                    s = str(m.get("src") or "").lower()
-                    if s and s != "both":
-                        provs = {s}
-                return provs
-
-            _IDCORE = re.compile(
-                r"^(?P<p>[a-z0-9]+):(?:(?:movie|tv|show):)?(?P<i>[^:]+)$",
-                re.I,
-            )
-
-            def _idcore(k: str) -> tuple[str | None, str | None]:
-                m = _IDCORE.match(str(k) or "")
-                return (m.group("p"), m.group("i")) if m else (None, None)
-
-            pk, ck = set(prev_wl), set(cur_wl)
-            added_keys, removed_keys = sorted(ck - pk), sorted(pk - ck)
-
-            for rk in list(removed_keys):
-                rm = prev_wl.get(rk) or {}
-                rp = _provset(rm)
-                rp_name, rp_id = _idcore(rk)
-                for ak in list(added_keys):
-                    am = cur_wl.get(ak) or {}
-                    ap = _provset(am)
-                    ap_name, ap_id = _idcore(ak)
-                    same_title = _titles_match_loose(rm, am)
-                    same_idcore = (
-                        rp_name == ap_name and rp_id and ap_id and rp_id == ap_id
-                    )
-                    if (same_title or same_idcore) and (rp & ap or same_idcore):
-                        removed_keys.remove(rk)
-                        added_keys.remove(ak)
-                        ev.append(
-                            {
-                                "ts": now_epoch,
-                                "action": "update",
-                                "feature": "watchlist",
-                                "key": ak,
-                                "source": am.get("src", ""),
-                                "title": am.get("title", ""),
-                                "type": am.get("type", ""),
-                            }
-                        )
-                        break
+            for _rk, ak in self._pair_updates(prev_wl, cur_wl, removed_keys, added_keys):
+                am = cur_wl.get(ak) or {}
+                ev.append(
+                    {
+                        "ts": now_epoch,
+                        "action": "update",
+                        "feature": "watchlist",
+                        "key": ak,
+                        "source": am.get("src", ""),
+                        "title": am.get("title", ""),
+                        "type": am.get("type", ""),
+                    }
+                )
 
             for k in added_keys:
                 m = cur_wl.get(k) or {}
@@ -604,36 +665,21 @@ class Stats:
                 if not prev_map and not cur_map:
                     cur_by[feat] = {}
                     continue
-                ap, rp = set(cur_map), set(prev_map)
-                adds, rems = sorted(ap - rp), sorted(rp - ap)
+                adds, rems = sorted(set(cur_map) - set(prev_map)), sorted(set(prev_map) - set(cur_map))
 
-                for rk in list(rems):
-                    rm = prev_map.get(rk) or {}
-                    rp = _provset(rm)
-                    rp_name, rp_id = _idcore(rk)
-                    for ak in list(adds):
-                        am = cur_map.get(ak) or {}
-                        ap = _provset(am)
-                        ap_name, ap_id = _idcore(ak)
-                        same_title = _titles_match_loose(rm, am)
-                        same_idcore = (
-                            rp_name == ap_name and rp_id and ap_id and rp_id == ap_id
-                        )
-                        if (same_title or same_idcore) and (rp & ap or same_idcore):
-                            rems.remove(rk)
-                            adds.remove(ak)
-                            ev.append(
-                                {
-                                    "ts": now_epoch,
-                                    "action": "update",
-                                    "feature": feat,
-                                    "key": ak,
-                                    "source": am.get("src", ""),
-                                    "title": am.get("title", ""),
-                                    "type": am.get("type", ""),
-                                }
-                            )
-                            break
+                for _rk, ak in self._pair_updates(prev_map, cur_map, rems, adds):
+                    am = cur_map.get(ak) or {}
+                    ev.append(
+                        {
+                            "ts": now_epoch,
+                            "action": "update",
+                            "feature": feat,
+                            "key": ak,
+                            "source": am.get("src", ""),
+                            "title": am.get("title", ""),
+                            "type": am.get("type", ""),
+                        }
+                    )
 
                 for k in adds:
                     m = cur_map.get(k) or {}

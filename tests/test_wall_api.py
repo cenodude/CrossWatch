@@ -166,6 +166,7 @@ def test_wall_endpoint_applies_hub_accounts_only_for_the_hub(monkeypatch):
     wallAPI.register_wall(app)
     wallAPI._WALL_CACHE.clear()
     cfg = {"tmdb": {"api_key": "tmdb-key"}, "hub": {"excluded": {"watchlist": ["PLEX:default"]}}}
+    monkeypatch.setattr("services.hub_accounts.set_up", lambda _cfg: {("PLEX", "default"), ("TRAKT", "default")})
 
     monkeypatch.setattr(wallAPI, "load_config", lambda: cfg)
     monkeypatch.setattr(wallAPI, "_load_state", lambda: {"last_sync_epoch": 123})

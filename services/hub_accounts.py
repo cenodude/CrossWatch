@@ -6,7 +6,15 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from cw_platform.provider_instances import get_provider_block, list_instance_ids, normalize_instance_id, provider_display_key, sanitize_instance_label
+from cw_platform.provider_instances import (
+    build_provider_config_view,
+    get_provider_block,
+    list_instance_ids,
+    list_sync_user_ids,
+    normalize_instance_id,
+    provider_display_key,
+    sanitize_instance_label,
+)
 
 FEATURES = ("history", "ratings", "watchlist", "collection")
 _NONE = {"__NONE__": ["__NONE__"]}
@@ -29,7 +37,8 @@ def excluded(cfg: Mapping[str, Any], feature: str) -> set[tuple[str, str]]:
 
 
 def signature(cfg: Mapping[str, Any], feature: str) -> tuple[str, ...]:
-    return tuple(sorted(f"{provider}:{instance}" for provider, instance in excluded(cfg, feature)))
+    hidden = tuple(sorted(f"{provider}:{instance}" for provider, instance in excluded(cfg, feature)))
+    return (*hidden, "|", *sorted(f"{provider}:{instance}" for provider, instance in set_up(cfg)))
 
 
 def _state_refs(state: Any, feature: str) -> set[tuple[str, str]]:
@@ -54,13 +63,23 @@ def _has_items(node: Mapping[str, Any], feature: str) -> bool:
     return isinstance(items, Mapping) and bool(items)
 
 
-def _configured(cfg: Mapping[str, Any]) -> set[tuple[str, str]]:
-    from cw_platform.modules_registry import provider_names
+def set_up(cfg: Mapping[str, Any]) -> set[tuple[str, str]]:
+    from cw_platform.modules_registry import load_sync_ops, provider_names
 
     out: set[tuple[str, str]] = set()
     for provider in provider_names():
-        for instance in list_instance_ids(cfg, provider) or ["default"]:
-            out.add(_ref(provider, instance))
+        try:
+            check = getattr(load_sync_ops(provider), "is_configured", None)
+        except Exception:
+            continue
+        if not callable(check):
+            continue
+        for instance in [*(list_instance_ids(cfg, provider) or ["default"]), *list_sync_user_ids(cfg, provider)]:
+            try:
+                if check(build_provider_config_view(cfg, provider, instance)):
+                    out.add(_ref(provider, instance))
+            except Exception:
+                continue
     return out
 
 
@@ -74,21 +93,19 @@ def _allowed(user_filter: Mapping[str, Any] | None) -> set[tuple[str, str]] | No
     return out
 
 
-def scope(cfg: Mapping[str, Any], user_filter: Mapping[str, Any] | None, feature: str, state: Any = None) -> Any:
-    gone = excluded(cfg, feature)
-    if not gone:
-        return user_filter
+def scope(cfg: Mapping[str, Any], user_filter: Mapping[str, Any] | None, feature: str) -> Any:
+    ready = set_up(cfg)
     allowed = _allowed(user_filter)
-    refs = allowed if allowed is not None else _configured(cfg) | _state_refs(state, feature)
+    refs = ready if allowed is None else allowed & ready
     kept: dict[str, list[str]] = {}
-    for provider, instance in sorted(refs - gone):
+    for provider, instance in sorted(refs - excluded(cfg, feature)):
         kept.setdefault(provider, []).append(instance)
     return kept or dict(_NONE)
 
 
 def accounts(cfg: Mapping[str, Any], user_filter: Mapping[str, Any] | None, feature: str, state: Any, extra: Iterable[tuple[str, str]] = ()) -> list[dict[str, Any]]:
     gone = excluded(cfg, feature)
-    refs = _state_refs(state, feature) | set(extra)
+    refs = (_state_refs(state, feature) | set(extra)) & set_up(cfg)
     allowed = _allowed(user_filter)
     if allowed is not None:
         refs &= allowed

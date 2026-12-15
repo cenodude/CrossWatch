@@ -748,6 +748,7 @@ def test_collection_background_api_scopes_snapshots_and_summary_skips_page_work(
     monkeypatch.setattr(profileAPI, "effective_user_profile_id", lambda cfg, token, requested: token)
     monkeypatch.setattr(appAuthAPI, "effective_request_profile_id", lambda cfg, request, requested: request.headers["x-user"])
     monkeypatch.setattr(view_cache, "CACHE", cache)
+    monkeypatch.setattr("services.hub_accounts.set_up", lambda _cfg: {("PLEX", "default"), ("TRAKT", "default")})
     for provider, title in (("PLEX", "Alice's movie"), ("TRAKT", "Bob's movie")):
         state.save_feature_baseline(tmp_path, provider=provider, feature="collection", items={provider: {"type": "movie", "title": title, "ids": {"tmdb": "1" if provider == "PLEX" else "2"}}})
     app = FastAPI()

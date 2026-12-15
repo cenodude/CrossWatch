@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 
 VERSION_FILE = Path(__file__).resolve().parent.parent / "VERSION"
-FALLBACK_VERSION = "v0.16.5"
+FALLBACK_VERSION = "v0.16.6"
 
 
 @lru_cache(maxsize=16)

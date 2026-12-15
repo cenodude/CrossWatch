@@ -151,3 +151,11 @@ def test_history_endpoint_returns_ids_for_all_results_selection(client, monkeypa
     response = session.get("/api/profile/history?source=scrobble&include_keys=true&background=1")
     assert response.status_code == 200
     assert response.json()["selection"][0]["id"] == "mine"
+
+
+def test_log_rows_only_list_accounts_that_are_still_set_up(log):
+    add("trakt")
+    add("gone", target="movieparadise")
+    add("only-gone", source="emby", target="movieparadise", watched_at=1794000900, captured_at=1794000900, ids={"tmdb": "1"})
+    index = profile_history.build_history_index("scrobble", user_filter={"PLEX": ["alice"], "TRAKT": ["alice"]})
+    assert [(row["_endpoints"], [ref["provider"] for ref in row["targets"]]) for row in index["rows"]] == [([("PLEX", "alice"), ("TRAKT", "alice")], ["TRAKT"])]
