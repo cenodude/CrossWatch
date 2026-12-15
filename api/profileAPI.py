@@ -639,8 +639,10 @@ def _build_collection_index(
         user_filter = {"__NONE__": {"__NONE__"}}
     groups: dict[str, dict[str, Any]] = {}
     excluded = hub_accounts.excluded(cfg, "collection")
+    ready = hub_accounts.set_up(cfg)
     for prov, inst, items in _iter_collection_baselines(state):
-        if not _collection_source_allowed(user_filter, prov, inst) or (provider_display_key(prov), normalize_instance_id(inst)) in excluded:
+        ref = (provider_display_key(prov), normalize_instance_id(inst))
+        if not _collection_source_allowed(user_filter, prov, inst) or ref in excluded or ref not in ready:
             continue
         for raw_key, raw_item in items.items():
             if not isinstance(raw_item, dict):
@@ -1303,7 +1305,7 @@ def _profile_history_index(cfg: dict[str, Any], profile_id: str, source: str, *,
             state_source: Any = lambda: _watchlist_items(cfg, scoped)
         else:
             loaded = media_scope.state(_ratings_state() if ratings else _history_state())
-            scoped = hub_accounts.scope(cfg, user_filter, feature, loaded) if feature else user_filter
+            scoped = hub_accounts.scope(cfg, user_filter, feature)
             state_source = lambda: loaded
         return profile_history.build_history_index(
             wanted,

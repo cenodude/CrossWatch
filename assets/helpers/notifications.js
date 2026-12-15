@@ -19,7 +19,6 @@
   const scopeName = (scope = "profile") => String(scope === "account" ? "account" : (window.CW?.OverviewProfile?.id || window.CW?.AuthState?.profileId || "all"));
   const storageKey = (kind, scope, prefix = prefixes[kind]) => prefix + JSON.stringify([userKey(), scopeName(scope)]);
   const pendingKey = (kind, scope) => storageKey(kind, scope, `cw.notifications.pending.v1:${kind}:`);
-  const syncedKey = (kind, scope) => storageKey(kind, scope, `cw.notifications.synced.v1:${kind}:`);
   const read = key => {
     try {
       const saved = JSON.parse(localStorage.getItem(key) || "[]");
@@ -55,7 +54,6 @@
       if (!response.ok || userKey() !== user || scopeName(scope) !== name) return;
       const pending = entries(kind, scope, true);
       for (const key of keys) pending.delete(key);
-      try { localStorage.setItem(syncedKey(kind, scope), "1"); } catch {}
       persist(kind, scope);
     }).catch(() => {}).finally(() => sending.delete(id));
   }
@@ -70,21 +68,19 @@
   }
   function merge(state) {
     if (!state || typeof state !== "object") return;
+    const current = new Set(collected().map(item => item.notificationKey));
     for (const scope of ["account", "profile"]) {
       for (const kind of ["dismissed", "seen"]) {
         const known = Array.isArray(state[scope]?.[kind]) ? state[scope][kind].filter(key => typeof key === "string") : [];
         const all = entries(kind, scope), pending = entries(kind, scope, true);
-        let synced = false;
-        try { synced = localStorage.getItem(syncedKey(kind, scope)) === "1"; } catch {}
-        if (!synced) for (const key of all) pending.add(key);
         const remote = new Set(known);
+        for (const key of all) if (!remote.has(key) && current.has(key)) pending.add(key);
         for (const key of [...pending]) if (remote.has(key)) pending.delete(key);
         const next = [...known, ...pending];
         all.clear();
         for (const key of next) all.add(key);
         persist(kind, scope);
         if (pending.size) upload(kind, scope, [...pending]);
-        else if (!synced) { try { localStorage.setItem(syncedKey(kind, scope), "1"); } catch {} }
       }
     }
   }
@@ -240,7 +236,6 @@
       server = {items: [], errors: [], loading: false, denied: true};
     } else if (Array.isArray(data.items)) {
       server = {items: data.items, errors: Array.isArray(data.errors) ? data.errors : [], loading: false, denied: false};
-      merge(data.state);
       const state = data.signals?.tracker_migration ?? null;
       if (migration === "running" && state !== "running") window.dispatchEvent(new CustomEvent("cw:tracker-migrated"));
       migration = state;
@@ -253,6 +248,7 @@
       if (!sources.has(item.source)) sources.set(item.source, {server: true, scope: item.scope, items: []});
       sources.get(item.source).items.push(item);
     }
+    if (!data.denied && Array.isArray(data.items)) merge(data.state);
     render();
     notifyNewItems();
   }

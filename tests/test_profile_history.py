@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from api import profileAPI
-from services import dashboard_widgets, profile_history
+from services import dashboard_widgets, hub_accounts, profile_history
 
 
 def _history(items: dict[str, Any]) -> dict[str, Any]:
@@ -386,6 +386,7 @@ def test_profile_api_uses_instance_settings_for_rating_comparison(monkeypatch):
     monkeypatch.setattr(profileAPI, "_ratings_state", lambda: state)
     monkeypatch.setattr(profileAPI, "_tracker_feature_items", lambda _: {})
     monkeypatch.setattr(profileAPI, "_dashboard_widgets_version", lambda *_, **__: "")
+    monkeypatch.setattr("services.hub_accounts.set_up", lambda _cfg: {("CROSSWATCH", "default"), ("STREMIO", "second")})
     payload = profileAPI.build_profile_history_payload(cfg, source="ratings")
     assert len(payload["items"][0]["present"]) == 2
     assert payload["items"][0]["agree"] is True
@@ -413,6 +414,7 @@ def test_profile_history_payload_scopes_unknown_profile_to_nothing(monkeypatch) 
     monkeypatch.setattr(profileAPI, "_tracker_feature_items", lambda _kind: {})
     monkeypatch.setattr(profileAPI, "_dashboard_widgets_version", lambda *_args, **_kwargs: "")
 
+    monkeypatch.setattr("services.hub_accounts.set_up", lambda _cfg: hub_accounts._state_refs(_state(), "history") | {("CROSSWATCH", "default")})
     everyone = profileAPI.build_profile_history_payload({}, source="synced")
     assert everyone["total"] == 3
     assert everyone["items"][0]["poster"].startswith("/art/tmdb/")

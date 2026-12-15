@@ -235,6 +235,8 @@ def _scrobble_rows(user_filter: Mapping[str, Any] | None) -> list[dict[str, Any]
         row = dw._activity_row(item)
         row["key"] = f"scrobble:{row['id']}"
         if dw._sources_match_user(row.get("sources"), user_filter):
+            for field in ("sources", "targets"):
+                row[field] = [ref for ref in row.get(field) or [] if dw._sources_match_user([ref], user_filter)]
             rows.append(row)
     return rows
 
