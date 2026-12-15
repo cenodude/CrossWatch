@@ -992,14 +992,20 @@
     }
     const L = state.list;
     const meta = [accountText(ep.provider, ep.instance, ep.provider_label), listTypeLabel(ep)].filter(Boolean).join(" · ");
+    const fanHtml = itemFan(ep);
     const viewButton = (mode, glyph, label) => `<button type="button" class="${L.mode === mode ? "active" : ""}" data-action="list-view" data-mode="${mode}" title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${L.mode === mode}"><span class="material-symbols-rounded" aria-hidden="true">${glyph}</span></button>`;
     root.innerHTML = `
       <div class="pl-page pl-list-page">
-        <div class="pl-header cw-page-hero cw-page-hero-playlists" data-hero-icon="queue_music">
+        <div class="pl-header cw-page-hero cw-page-hero-playlists">
           <div class="cw-page-hero-copy">
             <button type="button" class="pl-lib-back cw-page-back" data-action="list-back"><span class="material-symbols-rounded" aria-hidden="true">arrow_back</span>${TH("playlists.title")}</button>
-            <h2 class="pl-title cw-page-hero-title">${esc(listName(ep))}</h2>
-            <div class="pl-sub cw-page-hero-sub pl-lib-sub">${icon(ep.provider)}<span>${esc(meta)}</span></div>
+            <div class="pl-lib-hero">
+              <div class="pl-card-fan is-static pl-lib-fan" id="pl-hero-fan" aria-hidden="true">${fanHtml}</div>
+              <div class="pl-lib-hero-text">
+                <h2 class="pl-title cw-page-hero-title">${esc(listName(ep))}</h2>
+                <div class="pl-sub cw-page-hero-sub pl-lib-sub">${icon(ep.provider)}<span>${esc(meta)}</span></div>
+              </div>
+            </div>
           </div>
           <div class="pl-header-actions cw-page-hero-actions">
             <div class="cw-hub-summary" id="pl-hero-summary" aria-label="${TH("playlists.summaryLabel")}">${listSummary(ep)}</div>
@@ -1016,6 +1022,8 @@
         </section>
       </div>
     `;
+    const heroFan = $("#pl-hero-fan", root);
+    if (heroFan) heroFan._fanHtml = fanHtml;
     wirePage(root);
     if (L.loaded) drawList(root);
     else if (L.loading) $("[data-lib-body]", root).innerHTML = renderSkeleton(T("playlists.items.loading"));
@@ -1330,8 +1338,17 @@
   }
 
   function refreshHero(root) {
-    const el = $("#pl-hero-summary", root || $("#page-playlists"));
-    if (el) el.innerHTML = state.list && routeListId() === state.list.id ? listSummary(endpointById(state.list.id)) : heroSummary();
+    const scope = root || $("#page-playlists");
+    const el = $("#pl-hero-summary", scope);
+    const onList = !!state.list && routeListId() === state.list.id;
+    const ep = onList ? endpointById(state.list.id) : null;
+    if (el) el.innerHTML = onList ? listSummary(ep) : heroSummary();
+    const fan = ep && $("#pl-hero-fan", scope);
+    if (!fan) return;
+    const html = itemFan(ep);
+    if (fan._fanHtml === html) return;
+    fan._fanHtml = html;
+    fan.innerHTML = html;
   }
 
   async function heroRefresh(btn) {

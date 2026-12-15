@@ -4,7 +4,7 @@
 
 import {pageBackLink, returnFromEvents} from '../page-return.js';
 import {playbackDetail, playbackTimeline, playbackUpdatedAt} from './playback-timeline.js';
-import {bindCovers, createActivityCard, dayIndexOf, dayLabel, dayRange, instanceName, renderRunDetail, renderTitleDetail, routeTilesHTML, runRowsHTML, setInstanceLabels, titleRowsHTML, zoneOffset} from './titles.js';
+import {TRIGGER_KINDS, bindCovers, createActivityCard, dayIndexOf, dayLabel, dayRange, instanceName, renderRunDetail, renderTitleDetail, routeTilesHTML, runRowsHTML, setInstanceLabels, titleRowsHTML, triggerLabel, triggerText, zoneOffset} from './titles.js';
 
 const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
 const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -687,6 +687,7 @@ export default {
               <div class="ev-mf-field" data-f="origin"><span class="ev-mf-label">${TH("events.f.origin")}</span><span id="ev-f-origin"></span></div>
               <div class="ev-mf-field" data-f="feature"><span class="ev-mf-label">${TH("events.f.feature")}</span><span id="ev-f-feature"></span></div>
               <div class="ev-mf-field" data-f="pair"><span class="ev-mf-label">${TH("events.f.pair")}</span><span id="ev-f-pair"></span></div>
+              <div class="ev-mf-field" data-f="trigger"><span class="ev-mf-label">${TH("events.f.trigger")}</span><span id="ev-f-trigger"></span></div>
               <div class="ev-mf-field" data-f="profile"><span class="ev-mf-label">${TH("events.f.profile")}</span><span id="ev-f-profile"></span></div>
             </div>
             <div class="ev-mf-foot">
@@ -826,6 +827,11 @@ export default {
     const ddOrigin = createDropdown({ label: T("events.anyOrigin"), items: [{ value: "", label: T("events.anyOrigin") }], onChange: () => load(0) });
     const ddFeature = createDropdown({ label: T("events.anyFeature"), items: [{ value: "", label: T("events.anyFeature") }, ...["history", "ratings", "watchlist", "progress", "collection"].map((f) => ({ value: f, label: FEATURE_LABEL[f] }))], onChange: () => load(0) });
     const ddPair = createDropdown({ label: T("events.anyPair"), items: [{ value: "", label: T("events.anyPair") }], onChange: () => load(0) });
+    const ddTrigger = createDropdown({
+      label: T("events.trigger.any"),
+      items: [{ value: "", label: T("events.trigger.any") }, ...TRIGGER_KINDS.map((kind) => ({ value: kind, label: triggerLabel(kind) }))],
+      onChange: () => { updateHidden(); renderList(); },
+    });
     const overviewScopes = [{ value: "", label: T("events.allProfiles") }, { value: "__default__", label: T("events.admin") }];
     const ddProfile = createDropdown({
       label: T("events.allProfiles"),
@@ -883,8 +889,9 @@ export default {
     Q("#ev-f-origin", root).appendChild(ddOrigin.el);
     Q("#ev-f-feature", root).appendChild(ddFeature.el);
     Q("#ev-f-pair", root).appendChild(ddPair.el);
+    Q("#ev-f-trigger", root).appendChild(ddTrigger.el);
     if (isAdmin) Q("#ev-f-profile", root).appendChild(ddProfile.el);
-    const hiddenDds = [ddType, ddProvider, ddTo, ddOrigin, ddFeature, ddPair, ...(isAdmin ? [ddProfile] : [])];
+    const hiddenDds = [ddType, ddProvider, ddTo, ddOrigin, ddFeature, ddPair, ddTrigger, ...(isAdmin ? [ddProfile] : [])];
     dropdowns.push(ddCategory, ddRange, ...hiddenDds);
 
     const ddSort = createDropdown({
@@ -938,6 +945,7 @@ export default {
       if (audit || backup || r) ddProvider.reset();
       if (audit || capture || t || r) ddOrigin.reset();
       if (!t) ddTo.reset();
+      if (!r) ddTrigger.reset();
       if (t || r) ddType.reset();
       setField("range", !r);
       setField("outcome", t || g);
@@ -948,6 +956,7 @@ export default {
       setField("origin", (g || raw) && !audit && !capture);
       setField("feature", (g || raw) && sync);
       setField("pair", (g || raw) && sync);
+      setField("trigger", r);
       setField("profile", isAdmin && !audit);
       Q("#ev-f-provider-label", root).textContent = t ? T("events.f.from") : T("events.f.provider");
       Q(".ev-bulk", root).hidden = t || r;
@@ -1151,7 +1160,7 @@ export default {
     };
 
     const outcomeOn = () => (grouped() || titles()) && ddCategory.value;
-    const hiddenActive = () => !!(visibility !== "all" || outcomeOn() || eventScope || runFilter || (selectedDay != null && !runsMode()) || ddType.value || ddProvider.value || ddTo.value || ddOrigin.value || ddFeature.value || ddPair.value || (dateRange && dateRange !== "all"));
+    const hiddenActive = () => !!(visibility !== "all" || outcomeOn() || eventScope || runFilter || (selectedDay != null && !runsMode()) || ddType.value || ddProvider.value || ddTo.value || ddOrigin.value || ddFeature.value || ddPair.value || (runsMode() && ddTrigger.value) || (dateRange && dateRange !== "all"));
     const filtersActive = () => quick !== "all" || !!(qEl.value.trim() || hiddenActive());
 
     const clearHidden = (k) => {
@@ -1164,6 +1173,7 @@ export default {
       if (all || k === "origin") ddOrigin.reset();
       if (all || k === "feature") ddFeature.reset();
       if (all || k === "pair") ddPair.reset();
+      if (all || k === "trigger") ddTrigger.reset();
       if (all || k === "run") runFilter = "";
       if (all || k === "day") { selectedDay = null; activity?.setSelected(null); }
       if (all || k === "to") ddTo.reset();
@@ -1185,6 +1195,7 @@ export default {
       if (ddOrigin.value) chips.push({ k: "origin", label: T("events.chip.origin", {value: ddOrigin.labelOf(ddOrigin.value)}) });
       if (ddFeature.value) chips.push({ k: "feature", label: ddFeature.labelOf(ddFeature.value) });
       if (ddPair.value) chips.push({ k: "pair", label: ddPair.labelOf(ddPair.value) });
+      if (runsMode() && ddTrigger.value) chips.push({ k: "trigger", label: ddTrigger.labelOf(ddTrigger.value) });
       if (isAdmin && eventScope) chips.push({ k: "profile", label: ddProfile.labelOf(eventScope) });
       const active = chips.length > 0;
       moreDotEl.hidden = !active;
@@ -1450,8 +1461,8 @@ export default {
       }
     };
 
-    const runMatches = (run, needle) => !needle || [run.status, run.dry_run ? "dry run" : "", ...(run.pair_rows || []).flatMap((r) => [r.feature, r.src_provider, r.dst_provider, r.src_instance, r.dst_instance])].join(" ").toLowerCase().includes(needle);
-    const visibleRuns = () => state.runs.filter((run) => runMatches(run, qEl.value.trim().toLowerCase()));
+    const runMatches = (run, needle) => !needle || [run.status, run.dry_run ? "dry run" : "", triggerText(run.trigger), ...(run.pair_rows || []).flatMap((r) => [r.feature, r.src_provider, r.dst_provider, r.src_instance, r.dst_instance])].join(" ").toLowerCase().includes(needle);
+    const visibleRuns = () => state.runs.filter((run) => runMatches(run, qEl.value.trim().toLowerCase()) && (!ddTrigger.value || run.trigger?.kind === ddTrigger.value));
 
     const bindTitleRows = () => {
       listEl.querySelectorAll(".ev-trow[data-tid], .ev-rrow[data-run], .ev-rghead[data-run]").forEach((el) => {

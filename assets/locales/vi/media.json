@@ -1657,7 +1657,15 @@
       "preRestore": "Trước khi khôi phục",
       "upgrade": "Trước khi nâng cấp",
       "compact": "Trước khi nén cơ sở dữ liệu",
-      "prune": "Trước khi dọn trạng thái"
+      "prune": "Trước khi dọn trạng thái",
+      "any": "Tất cả",
+      "profileSchedule": "Lịch theo hồ sơ",
+      "advancedJob": "Bước theo giờ",
+      "workflow": "Quy trình",
+      "eventRule": "Trình kích hoạt sự kiện",
+      "trackerImport": "Nhập trình theo dõi",
+      "interactive": "Đồng bộ tương tác",
+      "named": "{{trigger}}: {{name}}"
     },
     "allTypes": "Mọi loại",
     "twoWay": "Hai chiều",
@@ -1693,7 +1701,8 @@
       "feature": "Tính năng",
       "pair": "Cặp",
       "profile": "Hồ sơ",
-      "from": "Từ"
+      "from": "Từ",
+      "trigger": "Bắt đầu bởi"
     },
     "clearAll": "Xóa mọi bộ lọc",
     "done": "Xong",
@@ -1898,6 +1907,7 @@
       "runsWithoutChanges_one": "{{count}} lần chạy không có thay đổi",
       "runsWithoutChanges_other": "{{count}} lần chạy không có thay đổi",
       "took": "mất {{duration}}",
+      "startedBy": "bắt đầu bởi {{trigger}}",
       "dryRun": "chạy thử",
       "more_one": "+{{count}} nữa",
       "more_other": "+{{count}} nữa",

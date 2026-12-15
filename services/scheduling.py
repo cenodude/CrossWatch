@@ -206,6 +206,29 @@ def _format_display_datetime(ts: int, sch: dict[str, Any]) -> str:
         except Exception:
             return ""
 
+def _interval_delta(sch: dict[str, Any]) -> timedelta | None:
+    mode = (sch.get("mode") or "").lower()
+    if mode == "every_n_hours":
+        try:
+            return timedelta(hours=max(1, int(sch.get("every_n_hours") or 2)))
+        except Exception:
+            return timedelta(hours=2)
+    if mode == "custom_interval":
+        try:
+            return timedelta(minutes=max(15, int(sch.get("custom_interval_minutes", 60) or 60)))
+        except Exception:
+            return timedelta(minutes=60)
+    return None
+
+
+def next_run_after_last(now: datetime, sch: dict[str, Any], last_run_at: int) -> datetime:
+    interval = _interval_delta(sch)
+    if last_run_at > 0 and interval is not None and sch.get("enabled"):
+        anchor = datetime.fromtimestamp(last_run_at).replace(second=0, microsecond=0)
+        return _apply_jitter(anchor + interval, sch)
+    return compute_next_run(now, sch)
+
+
 def compute_next_run(now: datetime, sch: dict[str, Any]) -> datetime:
     mode = (sch.get("mode") or "disabled").lower()
     if not sch.get("enabled") or mode == "disabled":
@@ -220,25 +243,12 @@ def compute_next_run(now: datetime, sch: dict[str, Any]) -> datetime:
         base = _now_local_naive().replace(minute=0, second=0, microsecond=0)
         return _apply_jitter(base + timedelta(hours=1), sch)
 
-    if mode == "every_n_hours":
-        try:
-            n = max(1, int(sch.get("every_n_hours") or 2))
-        except Exception:
-            n = 2
+    interval = _interval_delta(sch)
+    if interval is not None:
         anchor = (now if isinstance(now, datetime) else _now_local_naive()).replace(second=0, microsecond=0)
         if tz is not None:
             anchor = _to_local_naive(anchor.replace(tzinfo=tz))
-        return _apply_jitter(anchor + timedelta(hours=n), sch)
-
-    if mode == "custom_interval":
-        try:
-            minutes = max(15, int(sch.get("custom_interval_minutes", 60) or 60))
-        except Exception:
-            minutes = 60
-        anchor = (now if isinstance(now, datetime) else _now_local_naive()).replace(second=0, microsecond=0)
-        if tz is not None:
-            anchor = _to_local_naive(anchor.replace(tzinfo=tz))
-        return _apply_jitter(anchor + timedelta(minutes=minutes), sch)
+        return _apply_jitter(anchor + interval, sch)
 
     if mode == "daily_time":
         hh, mm = (_parse_hhmm((sch.get("daily_time") or "").strip()) or (3, 30))
@@ -896,9 +906,12 @@ class SyncScheduler:
         self._event_last_run_at: dict[str, int] = {}
         self._event_last_fingerprint: dict[str, tuple[int, str]] = {}
         self._event_run_history: dict[str, list[int]] = {}
+        self._event_pending: dict[str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = {}
 
         self._std_next_ts: int = 0
         self._std_cfg_key: str = ""
+        self._std_last_at: int = 0
+        self._wf_resume: dict[str, tuple[str, int, float]] = {}
         self._prof_next: dict[str, tuple[int, str]] = {}
         self._prof_status: dict[str, dict[str, Any]] = {}
         self._restore_last_runs()
@@ -915,7 +928,12 @@ class SyncScheduler:
             if not isinstance(saved, dict):
                 return
             for scope, value in saved.items():
-                if not isinstance(value, dict) or type(value.get("last_run_at")) is not int or value["last_run_at"] <= 0:
+                if not isinstance(value, dict):
+                    continue
+                standard_at = value.get("standard_run_at") if scope == "" else None
+                if type(standard_at) is int and standard_at > 0:
+                    self._std_last_at = standard_at
+                if type(value.get("last_run_at")) is not int or value["last_run_at"] <= 0:
                     continue
                 if type(value.get("last_run_ok")) is not bool:
                     continue
@@ -933,7 +951,10 @@ class SyncScheduler:
             conn = get_conn()
             if conn is None:
                 return
-            saved = {"": {key: self._status[key] for key in ("last_run_at", "last_run_ok", "last_error")}, **self._prof_status}
+            main = {key: self._status[key] for key in ("last_run_at", "last_run_ok", "last_error")}
+            if self._std_last_at > 0:
+                main["standard_run_at"] = self._std_last_at
+            saved = {"": main, **self._prof_status}
             with conn:
                 conn.execute(
                     "INSERT INTO local_meta(key,value_text,value_type,updated_at) VALUES('scheduler_last_runs',?,'text',?) "
@@ -1289,7 +1310,9 @@ class SyncScheduler:
 
         matched = 0
         triggered = 0
+        queued = 0
         skipped: list[dict[str, str]] = []
+        started_pairs: set[str] = set()
 
         for rule in rules:
             if not self._event_match(rule, event):
@@ -1297,7 +1320,7 @@ class SyncScheduler:
             matched += 1
 
             reason = self._event_guard_reason(rule, event)
-            if reason:
+            if reason and reason != "busy":
                 skipped.append({"rule_id": str(rule.get("id") or ""), "reason": reason})
                 self._log(
                     f"event rule {rule.get('id')} skipped ({reason}) for {event.get('source')}:{event.get('event')}",
@@ -1309,6 +1332,9 @@ class SyncScheduler:
             pair_id = str(action.get("pair_id") or "").strip()
             if not pair_id:
                 skipped.append({"rule_id": str(rule.get("id") or ""), "reason": "missing_pair"})
+                continue
+            if pair_id in started_pairs:
+                skipped.append({"rule_id": str(rule.get("id") or ""), "reason": "busy"})
                 continue
 
             sync_payload = {
@@ -1334,46 +1360,93 @@ class SyncScheduler:
                 },
             }
 
-            self._log(
-                f"event rule {rule.get('id')} triggering pair {pair_id} from {event.get('source')}:{event.get('event')}",
-                level="INFO",
-            )
-            ok = False
-            err = ""
-            try:
-                ok = bool(self._run_sync(sync_payload))
-            except Exception as e:
-                self._log(f"event rule {rule.get('id')} run failed: {e}", level="ERROR")
-                err = "event_rule_failed"
-                ok = False
-            if not ok:
-                self._record_start_failure(sync_payload)
-
-            with self._lock:
-                self._status["last_run_ok"] = ok
-                self._status["last_run_at"] = _now_ts()
-                self._status["last_error"] = err if err else ("" if ok else "event rule failed")
-                self._status["last_job_id"] = ""
-                self._status["last_pair_id"] = pair_id
-                self._status["last_capture_job_id"] = ""
-                self._status["last_capture_provider"] = ""
-                self._status["last_capture_feature"] = ""
-                self._status["last_backup_job_id"] = ""
-                self._status["last_backup_scope"] = ""
-                self._status["last_rule_id"] = str(rule.get("id") or "")
-                self._status["last_event_source"] = str(event.get("source") or "")
-                self._status["last_event_name"] = str(event.get("event") or "")
-                self._save_last_runs()
-
-            if not ok:
-                skipped.append({"rule_id": str(rule.get("id") or ""), "reason": "run_failed"})
-                self._log(f"event rule {rule.get('id')} failed", level="ERROR")
+            if reason == "busy":
+                self._queue_event_run(rule, event, sync_payload)
+                queued += 1
                 continue
 
-            self._record_event_fire(rule, event)
-            triggered += 1
+            started = self._start_event_run(rule, event, sync_payload)
+            if started is None:
+                queued += 1
+            elif started:
+                triggered += 1
+                started_pairs.add(pair_id)
+            else:
+                skipped.append({"rule_id": str(rule.get("id") or ""), "reason": "run_failed"})
 
-        return {"ok": True, "matched": matched, "triggered": triggered, "skipped": skipped}
+        return {"ok": True, "matched": matched, "triggered": triggered, "queued": queued, "skipped": skipped}
+
+    def _queue_event_run(self, rule: dict[str, Any], event: dict[str, Any], payload: dict[str, Any]) -> None:
+        with self._lock:
+            self._event_pending[payload["pair_id"]] = (rule, event, payload)
+        self._log(
+            f"event rule {rule.get('id')} queued for pair {payload['pair_id']}: sync is busy; running when it finishes",
+            level="INFO",
+        )
+
+    def _start_event_run(self, rule: dict[str, Any], event: dict[str, Any], payload: dict[str, Any]) -> bool | None:
+        pair_id = payload["pair_id"]
+        self._log(
+            f"event rule {rule.get('id')} triggering pair {pair_id} from {event.get('source')}:{event.get('event')}",
+            level="INFO",
+        )
+        ok = False
+        err = ""
+        try:
+            ok = bool(self._run_sync(payload))
+        except Exception as e:
+            self._log(f"event rule {rule.get('id')} run failed: {e}", level="ERROR")
+            err = "event_rule_failed"
+        if not ok and not err and self.is_sync_running_fn():
+            self._queue_event_run(rule, event, payload)
+            return None
+        if not ok:
+            self._record_start_failure(payload)
+
+        with self._lock:
+            self._status["last_run_ok"] = ok
+            self._status["last_run_at"] = _now_ts()
+            self._status["last_error"] = err if err else ("" if ok else "event rule failed")
+            self._status["last_job_id"] = ""
+            self._status["last_pair_id"] = pair_id
+            self._status["last_capture_job_id"] = ""
+            self._status["last_capture_provider"] = ""
+            self._status["last_capture_feature"] = ""
+            self._status["last_backup_job_id"] = ""
+            self._status["last_backup_scope"] = ""
+            self._status["last_rule_id"] = str(rule.get("id") or "")
+            self._status["last_event_source"] = str(event.get("source") or "")
+            self._status["last_event_name"] = str(event.get("event") or "")
+            self._save_last_runs()
+
+        if not ok:
+            self._log(f"event rule {rule.get('id')} failed", level="ERROR")
+            return False
+
+        self._record_event_fire(rule, event)
+        return True
+
+    def _run_pending_event(self, sch: dict[str, Any]) -> bool:
+        with self._lock:
+            if not self._event_pending:
+                return False
+        if self.is_sync_running_fn():
+            return False
+        with self._lock:
+            pair_id = next(iter(self._event_pending))
+            rule, event, payload = self._event_pending.pop(pair_id)
+        current = None
+        if bool((sch.get("advanced") or {}).get("enabled")):
+            current = next((r for r in _iter_event_rules(sch) if r.get("id") == rule.get("id")), None)
+        if current is None or str((current.get("action") or {}).get("pair_id") or "").strip() != pair_id:
+            self._log(f"event rule {rule.get('id')} changed or removed; dropping queued run for pair {pair_id}", level="INFO")
+            return True
+        self._set_busy(True)
+        try:
+            started = self._start_event_run(current, event, payload)
+        finally:
+            self._set_busy(False)
+        return started is not None
 
     def _run_sync(self, payload: dict[str, Any] | None) -> bool:
         if payload is None:
@@ -1637,6 +1710,10 @@ class SyncScheduler:
 
             self._log(f"advanced: running job {j['id']} for pair {j['pair_id']}", level="INFO")
             ok = self._run_sync(payload)
+            if not ok and self.is_sync_running_fn():
+                self._log(f"advanced: job {j['id']} lost its start to another sync; running when it finishes", level="INFO")
+                self._record_start_failure(payload)
+                continue
             if not ok:
                 ok_all = False
                 self._log(f"advanced: job {j['id']} failed", level="ERROR")
@@ -1671,9 +1748,14 @@ class SyncScheduler:
                 break
 
             workflow_ok = True
-            workflow_started_at = round(time.time(), 3)
+            slot = _workflow_key(due_at)
+            resume = self._wf_resume.pop(workflow["id"], None)
+            first_step, workflow_started_at = (resume[1], resume[2]) if resume and resume[0] == slot else (0, round(time.time(), 3))
+            held = False
             steps = list(workflow.get("steps") or [])
-            for step in steps:
+            for index, step in enumerate(steps):
+                if index < first_step:
+                    continue
                 if self._stop.is_set():
                     break
                 if queue_cancelled():
@@ -1703,6 +1785,12 @@ class SyncScheduler:
 
                 self._log(f"advanced workflow: running {workflow['id']} step {step['id']} for pair {step['pair_id']}", level="INFO")
                 ok = self._run_sync(payload)
+                if not ok and self.is_sync_running_fn():
+                    self._log(f"advanced workflow: step {step['id']} lost its start to another sync; running when it finishes", level="INFO")
+                    self._record_start_failure(payload)
+                    self._wf_resume[workflow["id"]] = (slot, index, workflow_started_at)
+                    held = True
+                    break
                 if not ok:
                     ok_all = False
                     workflow_ok = False
@@ -1733,7 +1821,9 @@ class SyncScheduler:
                 if not ok:
                     break
 
-            self._adv_last_key[f"workflow:{workflow['id']}"] = _workflow_key(due_at)
+            if held:
+                continue
+            self._adv_last_key[f"workflow:{workflow['id']}"] = slot
             if workflow_ok:
                 self._log(f"advanced workflow: workflow {workflow['id']} ok", level="INFO")
 
@@ -1868,14 +1958,17 @@ class SyncScheduler:
                 self._adv_last_key[f"workflow:{workflow['id']}"] = _workflow_key(due_at)
         return ok_all and not cancelled
 
-    def _std_run_due(self, dispatched_pairs: set[str] | None = None) -> bool:
+    def _std_run_due(self, dispatched_pairs: set[str] | None = None) -> bool | None:
         payload: dict[str, Any] = {"source": "scheduler", "scheduler_mode": "standard"}
         cfg = self.load_config_cb() or {}
+        pairs_raw = cfg.get("pairs")
+        pairs: list[dict[str, Any]] = [p for p in pairs_raw if isinstance(p, dict) and _as_bool(p.get("enabled", True), True)] if isinstance(pairs_raw, list) else []
+        if not pairs:
+            self._log("standard: no enabled pairs; skipping scheduled run", level="INFO")
+            return True
         skipped = profile_scheduled_pair_ids(cfg) | (dispatched_pairs or set())
         if skipped:
-            pairs_raw = cfg.get("pairs")
-            pairs: list[Any] = pairs_raw if isinstance(pairs_raw, list) else []
-            scope = [str(p.get("id") or "").strip() for p in pairs if isinstance(p, dict) and str(p.get("id") or "").strip() and str(p.get("id") or "").strip() not in skipped]
+            scope = [str(p.get("id") or "").strip() for p in pairs if str(p.get("id") or "").strip() and str(p.get("id") or "").strip() not in skipped]
             if not scope:
                 self._log("standard: no remaining pairs after profile schedules and overlapping advanced runs", level="INFO")
                 return True
@@ -1883,6 +1976,9 @@ class SyncScheduler:
             self._log(f"standard: skipping {len(skipped)} pair(s) covered by profile schedules or overlapping advanced runs", level="INFO")
         self._log("standard: triggering sync run", level="INFO")
         ok = self._run_sync(payload)
+        if not ok and self.is_sync_running_fn():
+            self._log("standard: another sync started first; running when it finishes", level="INFO")
+            return None
         if not ok:
             self._notify_sync_start_rejected(payload, "standard run failed")
         with self._lock:
@@ -1914,6 +2010,10 @@ class SyncScheduler:
                 sch = self._get_sched_cfg()
                 eff = self._effective(sch)
                 tz = _tz_from_cfg(sch)
+
+                if self._run_pending_event(sch):
+                    self._sleep_or_poke(0.5)
+                    continue
 
                 if self._profiles_tick(sch, tz):
                     self._sleep_or_poke(0.5)
@@ -1974,7 +2074,7 @@ class SyncScheduler:
                     cached_next = int(self._std_next_ts or 0)
 
                 if cached_next <= 0 or cached_key != std_key:
-                    nxt = compute_next_run(now_local, sch)
+                    nxt = next_run_after_last(now_local, sch, self._std_last_at)
                     cached_next = int(nxt.timestamp())
                     with self._lock:
                         self._std_cfg_key = std_key
@@ -2012,8 +2112,9 @@ class SyncScheduler:
                             self._std_cancelled = True
                         if self._std_cancelled:
                             self._log("standard: sync cancelled by user; skipping overlapping occurrence", level="INFO")
-                        else:
-                            self._std_run_due(self._std_dispatched_pairs)
+                        elif self._std_run_due(self._std_dispatched_pairs) is None:
+                            self._sleep_or_poke(2.0)
+                            continue
 
                         now_local = _as_now_in_tz(tz)
                         nxt2 = compute_next_run(now_local, sch)
@@ -2021,6 +2122,8 @@ class SyncScheduler:
                             self._std_next_ts = int(nxt2.timestamp())
                             self._std_dispatched_pairs.clear()
                             self._std_cancelled = False
+                            self._std_last_at = _now_ts()
+                            self._save_last_runs()
                         timed_next = self._adv_next(sch, now_local, tz)
                         self._update_next(min(nxt2, timed_next, key=lambda dt: dt.timestamp()) if timed_next else nxt2, effective_mode=eff["mode"])
                     finally:
@@ -2049,7 +2152,9 @@ class SyncScheduler:
             with self._lock:
                 next_ts, cached_key = self._prof_next.get(pid, (0, ""))
             if not next_ts or cached_key != key:
-                next_ts = int(compute_next_run(_as_now_in_tz(tz), timer).timestamp())
+                with self._lock:
+                    last_at = int((self._prof_status.get(pid) or {}).get("last_run_at") or 0)
+                next_ts = int(next_run_after_last(_as_now_in_tz(tz), timer, last_at).timestamp())
                 with self._lock:
                     self._prof_next[pid] = (next_ts, key)
             if now_ts < next_ts:
@@ -2058,11 +2163,22 @@ class SyncScheduler:
                 self._log(f"profile {pid}: sync is busy; delaying scheduled run", level="INFO")
                 return False
             after = int(compute_next_run(_as_now_in_tz(tz), timer).timestamp())
-            with self._lock:
-                self._prof_next[pid] = (after, key)
-            pair_ids = profile_pair_ids(cfg, pid)
-            if not pair_ids:
+            assigned = profile_pair_ids(cfg, pid)
+            if not assigned:
+                with self._lock:
+                    self._prof_next[pid] = (after, key)
                 self._log(f"profile {pid}: no pairs assigned; skipping scheduled run", level="INFO")
+                continue
+            enabled = {
+                str(p.get("id") or "").strip()
+                for p in (cfg.get("pairs") or [])
+                if isinstance(p, dict) and _as_bool(p.get("enabled", True), True)
+            }
+            pair_ids = [pair_id for pair_id in assigned if pair_id in enabled]
+            if not pair_ids:
+                with self._lock:
+                    self._prof_next[pid] = (after, key)
+                self._log(f"profile {pid}: no enabled pairs; skipping scheduled run", level="INFO")
                 continue
             payload = {"source": "scheduler", "scheduler_mode": "profile", "profile_id": pid, "pair_scope_ids": pair_ids}
             self._log(f"profile {pid}: triggering sync run for {len(pair_ids)} pair(s)", level="INFO")
@@ -2071,6 +2187,11 @@ class SyncScheduler:
                 ok = self._run_sync(payload)
             finally:
                 self._set_busy(False)
+            if not ok and self.is_sync_running_fn():
+                self._log(f"profile {pid}: another sync started first; running when it finishes", level="INFO")
+                return False
+            with self._lock:
+                self._prof_next[pid] = (after, key)
             if not ok:
                 self._notify_sync_start_rejected(payload, "profile run failed")
             with self._lock:

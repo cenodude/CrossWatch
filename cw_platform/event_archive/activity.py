@@ -228,6 +228,16 @@ def _run_guards(conn: Any, run_ids: list[str], scope: Scope) -> dict[str, int]:
     return out
 
 
+def _trigger(kind: Any, detail: Any) -> dict[str, Any] | None:
+    if not kind:
+        return None
+    try:
+        extra = json.loads(detail) if detail else {}
+    except (TypeError, ValueError):
+        extra = {}
+    return {**(extra if isinstance(extra, dict) else {}), "kind": str(kind)}
+
+
 def day_runs(*, since: int, until: int, scope: Scope | None = None, limit: int = _MAX_RUNS, conn: Any = None) -> dict[str, Any]:
     until = int(until)
     since = int(min(since, until))
@@ -244,14 +254,14 @@ def day_runs(*, since: int, until: int, scope: Scope | None = None, limit: int =
         if sc.unrestricted:
             rows = c.execute(
                 "SELECT run_id, started_at, finished_at, mode, dry_run, status, pairs, "
-                "added, removed, updated, unresolved, blocked, errors FROM sync_runs "
+                "added, removed, updated, unresolved, blocked, errors, trigger, trigger_detail FROM sync_runs "
                 "WHERE started_at>=? AND started_at<? ORDER BY started_at DESC LIMIT ?",
                 (since, until, cap),
             ).fetchall()
         else:
             where, scope_params = sc.clause()
             rows = c.execute(
-                "SELECT r.run_id, r.started_at, r.finished_at, r.mode, r.dry_run, r.status, "
+                "SELECT r.run_id, r.started_at, r.finished_at, r.mode, r.dry_run, r.status, r.trigger, r.trigger_detail, "
                 "COUNT(DISTINCT p.pair_id || '\x1f' || p.scope_key) pairs, "
                 "SUM(p.added) added, SUM(p.removed) removed, SUM(p.updated) updated, "
                 "0 unresolved, 0 blocked, SUM(p.errors) errors "
@@ -276,6 +286,7 @@ def day_runs(*, since: int, until: int, scope: Scope | None = None, limit: int =
         for key in ("added", "removed", "updated", "errors", "unresolved", "blocked", "pairs"):
             run[key] = int(run.get(key) or 0)
         run["changes"] = run["added"] + run["removed"] + run["updated"]
+        run["trigger"] = _trigger(run.pop("trigger", None), run.pop("trigger_detail", None))
         run["pair_rows"] = pair_map.get(str(run.get("run_id")), [])
         run["plans"] = plan_map.get(str(run.get("run_id")), [])
         run["guarded"] = guard_map.get(str(run.get("run_id")), 0)

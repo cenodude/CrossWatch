@@ -1657,7 +1657,15 @@
       "preRestore": "Voor een herstel",
       "upgrade": "Voor een upgrade",
       "compact": "Voor het comprimeren van de database",
-      "prune": "Voor het opschonen van de status"
+      "prune": "Voor het opschonen van de status",
+      "any": "Alles",
+      "profileSchedule": "Profielplanning",
+      "advancedJob": "Getimede stap",
+      "workflow": "Workflow",
+      "eventRule": "Gebeurtenistrigger",
+      "trackerImport": "Tracker-import",
+      "interactive": "Interactieve sync",
+      "named": "{{trigger}}: {{name}}"
     },
     "allTypes": "Alle soorten",
     "twoWay": "Tweezijdig",
@@ -1693,7 +1701,8 @@
       "feature": "Functie",
       "pair": "Paar",
       "profile": "Profiel",
-      "from": "Van"
+      "from": "Van",
+      "trigger": "Gestart door"
     },
     "clearAll": "Alle filters wissen",
     "done": "Klaar",
@@ -1898,6 +1907,7 @@
       "runsWithoutChanges_one": "{{count}} run zonder wijzigingen",
       "runsWithoutChanges_other": "{{count}} runs zonder wijzigingen",
       "took": "duurde {{duration}}",
+      "startedBy": "gestart door {{trigger}}",
       "dryRun": "proefrun",
       "more_one": "+{{count}} meer",
       "more_other": "+{{count}} meer",

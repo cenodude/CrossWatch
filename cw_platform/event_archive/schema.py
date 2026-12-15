@@ -252,6 +252,8 @@ _ADD_COLUMNS = (
     ("event_titles", "routes", "TEXT"),
     ("event_titles", "ok_dests", "TEXT"),
     ("event_titles", "sessions", "INTEGER"),
+    ("sync_runs", "trigger", "TEXT"),
+    ("sync_runs", "trigger_detail", "TEXT"),
 )
 
 _EXTRA_INDEXES = (

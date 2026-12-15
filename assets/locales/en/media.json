@@ -1657,7 +1657,15 @@
       "preRestore": "Before a restore",
       "upgrade": "Before an upgrade",
       "compact": "Before database compact",
-      "prune": "Before state cleanup"
+      "prune": "Before state cleanup",
+      "any": "Any",
+      "profileSchedule": "Profile schedule",
+      "advancedJob": "Timed step",
+      "workflow": "Workflow",
+      "eventRule": "Event trigger",
+      "trackerImport": "Tracker import",
+      "interactive": "Interactive sync",
+      "named": "{{trigger}}: {{name}}"
     },
     "allTypes": "All types",
     "twoWay": "Two-way",
@@ -1693,7 +1701,8 @@
       "feature": "Feature",
       "pair": "Pair",
       "profile": "Profile",
-      "from": "From"
+      "from": "From",
+      "trigger": "Started by"
     },
     "clearAll": "Clear all filters",
     "done": "Done",
@@ -1898,6 +1907,7 @@
       "runsWithoutChanges_one": "{{count}} run without changes",
       "runsWithoutChanges_other": "{{count}} runs without changes",
       "took": "took {{duration}}",
+      "startedBy": "started by {{trigger}}",
       "dryRun": "dry run",
       "more_one": "+{{count}} more",
       "more_other": "+{{count}} more",
