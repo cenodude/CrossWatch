@@ -988,6 +988,9 @@
     },
     "airing": {
       "premiere": "季首播",
+      "premieres_one": "{{count}} 个季首播",
+      "premieres_other": "{{count}} 个季首播",
+      "premieresTitle": "季首播",
       "inDays_one": "{{count}} 天后",
       "inDays_other": "{{count}} 天后",
       "needsTmdb": "在设置中添加 TMDB API 密钥以查看即将播出的集数。",
@@ -1834,7 +1837,16 @@
         "hold": "暂停中",
         "holdHint": "你暂停追的剧集",
         "all": "所有剧集",
-        "allHint": "每部剧及其下一集"
+        "allHint": "每部剧及其下一集",
+        "returning": "即将回归",
+        "returningHint": "已追上，等待下一集"
+      },
+      "returning": {
+        "premiere": "第 {{season}} 季首播",
+        "episode": "新一集",
+        "days_one": "天",
+        "days_other": "天",
+        "first": "最先回归"
       },
       "badgeNew_one": "{{count}} 集新",
       "badgeNew_other": "{{count}} 集新",
@@ -1860,7 +1872,8 @@
         "shows": "剧集",
         "new": "有新剧集",
         "episodes": "待看集数",
-        "time": "追上所需时间"
+        "time": "追上所需时间",
+        "returning": "即将回归"
       },
       "updating": "正在更新",
       "stalled": {

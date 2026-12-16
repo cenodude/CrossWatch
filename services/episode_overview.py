@@ -23,12 +23,14 @@ def map_episodes(function: Callable[[_T], _R], inputs: Iterable[_T]) -> Iterator
 
 
 def episode_payload(inputs: Iterable[tuple[dict[str, Any], set[tuple[int, int]]]], provider: Any, today: date) -> dict[str, Any]:
-    payload: dict[str, Any] = {"ok": True, "day": today.isoformat(), "continue": [], "airing": [], "unavailable": 0,
+    payload: dict[str, Any] = {"ok": True, "day": today.isoformat(), "continue": [], "airing": [], "premieres": [], "returning": [], "unavailable": 0,
                                "total": 0, "checked": 0, "done": True, "metadata_available": True}
     failed = 0
     for result in map_episodes(lambda pair: show_overview(pair[0], pair[1], provider, today), inputs):
         payload["continue"].extend(result["continue"])
         payload["airing"].extend(result["airing"])
+        payload["premieres"].extend(result.get("premieres", ()))
+        payload["returning"].extend(result.get("returning", ()))
         payload["unavailable"] += result["unavailable"]
         failed += bool(result.get("failed"))
         payload["total"] += 1
@@ -36,7 +38,54 @@ def episode_payload(inputs: Iterable[tuple[dict[str, Any], set[tuple[int, int]]]
         payload.update(ok=False, error="episode_metadata_unavailable")
     payload["checked"] = payload["total"]
     payload["airing"].sort(key=lambda row: (row["air_date"], row["title"], row["season"], row["episode"]))
+    payload["premieres"].sort(key=lambda row: (row["air_date"], row["title"], row["season"]))
+    payload["returning"].sort(key=lambda row: (row["air_date"], row["title"], row["season"]))
     return payload
+
+
+def _coming_back(show: dict[str, Any], detail: dict[str, Any], tmdb: str, watched: set[tuple[int, int]], today: date,
+                 latest: tuple[int, int], premiere: dict[str, Any] | None) -> dict[str, Any] | None:
+    last = detail.get("last_episode_to_air") or {}
+    aired = (last.get("season_number"), last.get("episode_number"))
+    if type(aired[0]) is int and type(aired[1]) is int and latest < aired:
+        return None
+    base = {"ref": {"show": show["key"]}, "type": "episode", "title": show.get("title") or detail.get("name") or "Untitled show",
+            "year": show.get("year"), "date": show.get("last_watched"), "show_ids": {"tmdb": tmdb}, "art": {"kind": "tv", "tmdb": tmdb}}
+    row = detail.get("next_episode_to_air") or {}
+    season, number = row.get("season_number"), row.get("episode_number")
+    try:
+        day = date.fromisoformat(str(row.get("air_date") or ""))
+    except ValueError:
+        day = None
+    if day and day >= today and type(season) is int and season > 0 and type(number) is int and number > 0 and (season, number) not in watched:
+        return {**base, "key": f"{show['key']}:{season}:{number}", "season": season, "episode": number,
+                "episode_title": row.get("name") or "", "air_date": day.isoformat(), "has_still": bool(row.get("still_path"))}
+    if premiere:
+        return {**base, "key": premiere["key"], "season": premiere["season"], "episode": None, "episode_title": "",
+                "air_date": premiere["air_date"], "has_still": False}
+    return None
+
+
+def _season_start(detail: dict[str, Any], row: dict[str, Any]) -> str:
+    first = detail.get("next_episode_to_air") or {}
+    if first.get("air_date") and first.get("season_number") == row.get("season_number") and first.get("episode_number") == 1:
+        return str(first["air_date"])
+    return str(row.get("air_date") or "")
+
+
+def _premiere(show: dict[str, Any], detail: dict[str, Any], tmdb: str, watched: set[tuple[int, int]], today: date) -> dict[str, Any] | None:
+    followed = {season for season, _number in watched}
+    for row in sorted(detail.get("seasons") or [], key=lambda row: _season_start(detail, row)):
+        season = row.get("season_number")
+        try:
+            aired = date.fromisoformat(_season_start(detail, row))
+        except ValueError:
+            continue
+        if type(season) is int and season > 1 and aired >= today and season - 1 in followed and season not in followed:
+            return {"key": f"{show['key']}:{season}", "ref": {"show": show["key"]}, "type": "show",
+                    "title": show.get("title") or detail.get("name") or "Untitled show", "year": show.get("year"),
+                    "season": season, "air_date": aired.isoformat(), "show_ids": {"tmdb": tmdb}, "art": {"kind": "tv", "tmdb": tmdb}}
+    return None
 
 
 def _ongoing(detail: dict[str, Any]) -> bool:
@@ -75,6 +124,9 @@ def show_overview(show: dict[str, Any], watched: set[tuple[int, int]], provider:
     except Exception as error:
         result.update(unavailable=1, failed=not _not_found(error))
         return result
+    premiere = _premiere(show, detail, tmdb, watched, today)
+    if premiere:
+        result["premieres"] = [premiere]
     latest = max((pair for pair in watched if 0 < pair[1] <= seasons.get(pair[0], 0)), default=(0, 0))
     nxt = next(((s, e) for s in sorted(seasons) for e in range(1, seasons[s] + 1) if (s, e) > latest), None)
     end = today + timedelta(days=29)
@@ -164,6 +216,10 @@ def show_overview(show: dict[str, Any], watched: set[tuple[int, int]], provider:
         series = _series_progress(detail, seasons, watched, today, runtimes, [(row["season"], row["episode"]) for row in result["continue"]], str(show.get("last_watched") or "")[:10])
         for row in result["continue"]:
             row["series"] = series
+    elif show.get("status") != "completed":
+        back = _coming_back(show, detail, tmdb, watched, today, latest, premiere)
+        if back:
+            result["returning"] = [back]
     return result
 
 
@@ -215,6 +271,6 @@ def _series_progress(detail: dict[str, Any], seasons: dict[int, int], watched: s
     status = "ended" if state in {"ended", "canceled", "cancelled"} else "returning" if state else None
     premiered = sorted({int(row["season_number"]) for row in detail.get("seasons") or []
                         if type(row.get("season_number")) is int and row["season_number"] > 0
-                        and since < str(row.get("air_date") or "") <= today.isoformat()}) if since else []
+                        and since < _season_start(detail, row) <= today.isoformat()}) if since else []
     return {"total": total, "aired": aired_total, "watched": watched_total, "left": left, "runtime": runtime,
             "minutes_left": left * runtime if runtime else None, "status": status, "new_seasons": premiered, "seasons": rows}

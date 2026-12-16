@@ -84,6 +84,22 @@ def test_hub_airing_matches_provider_drops_on_any_history_row_of_the_show():
     assert [r["show_ids"]["tmdb"] for r in result["next"]] == ["12"]
 
 
+class Returning(Metadata):
+    def lookup(self, kind, tmdb, *, season=None, **kwargs):
+        found = super().lookup(kind, tmdb, season=season, **kwargs)
+        if not season:
+            found.data["seasons"] = [*found.data["seasons"], {"season_number": 2, "episode_count": 8, "air_date": "2027-06-01"}]
+        return found
+
+
+def test_hub_airing_lists_one_premiere_per_show_soonest_first_without_dropped_shows():
+    indices = [{"rows": [row(1), row(2), row(1, {"tmdb": "13"}), row(1, {"tmdb": "14", "imdb": "tt0014"})]}]
+    result = hub_airing.airing_payload(indices, {}, Returning(), date(2026, 11, 23), dropped_tokens={"imdb:tt0014"})
+    assert [(r["show_ids"]["tmdb"], r["season"], r["air_date"]) for r in result["premieres"]] == [("12", 2, "2027-06-01"), ("13", 2, "2027-06-01")]
+    assert [(r["show_ids"]["tmdb"], r["season"], r["episode"], r["accounts"]) for r in result["returning"]] == [("12", 2, None, [])]
+    assert hub_airing.airing_payload(indices, {}, Metadata(), date(2026, 11, 23))["premieres"] == []
+
+
 def test_pair_dropped_tokens_only_reads_history_pairs_the_profile_can_see(tmp_path):
     from cw_platform.local_db import pair_skips
     from cw_platform.pair_scope import pair_feature_scope

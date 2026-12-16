@@ -124,6 +124,8 @@ def airing_payload(indices: list[dict[str, Any]], cfg: dict[str, Any], provider:
         for row in upcoming + result["airing"] if row.get("season_progress")
     }
     result["airing"] = [row for row in result["airing"] if row["show_ids"]["tmdb"] not in dropped]
+    result["premieres"] = [row for row in result["premieres"] if row["show_ids"]["tmdb"] not in dropped]
+    result["returning"] = [_next_row(row, shows.get(row["show_ids"]["tmdb"]) or {}) for row in result["returning"] if row["show_ids"]["tmdb"] not in dropped]
     result["next"] = [_next_row(row, shows.get(row["show_ids"]["tmdb"]) or {}) for row in sorted(
         (row for row in upcoming if row["show_ids"]["tmdb"] not in dropped), key=lambda row: str(row.get("date") or ""), reverse=True)]
     result["unavailable"] += unavailable

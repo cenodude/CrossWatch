@@ -19,6 +19,7 @@ _AGED_VIEWS = _STABLE_VIEWS | {"/api/profile/airing"}
 _WATCHED_VIEWS = _STABLE_VIEWS | {"/api/profile/collection", "/api/dashboard/widgets", "/api/state/wall", "/api/insights"}
 _STABLE_MAX_AGE = 6 * 60 * 60
 _STABLE_FORMAT = 2
+_AIRING_FORMAT = 3
 _OPTIONAL_ARGUMENTS = frozenset({"missing", "sort", "tracker_status", "tracker_tag", "tracker_instance"})
 
 
@@ -73,7 +74,7 @@ def _context(request: Request, arguments: dict[str, Any]) -> Any:
         from cw_platform.local_db import state as sqlite_state
 
         if path == "/api/profile/airing":
-            source = lambda: (profileAPI.history_cache_version(cfg, "synced", profile), profileAPI.history_cache_version(cfg, "scrobble", profile),
+            source = lambda: (_AIRING_FORMAT, profileAPI.history_cache_version(cfg, "synced", profile), profileAPI.history_cache_version(cfg, "scrobble", profile),
                               hub_tracker.revision(cfg, request, arguments.get("user_profile", ""), arguments.get("tracker_instance", "")))
         elif path == "/api/profile/collection":
             source = lambda: (profileAPI.collection_cache_fingerprint(), shelf(),

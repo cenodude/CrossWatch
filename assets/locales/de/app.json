@@ -988,6 +988,9 @@
     },
     "airing": {
       "premiere": "Staffelpremiere",
+      "premieres_one": "{{count}} Premiere",
+      "premieres_other": "{{count}} Premieren",
+      "premieresTitle": "Staffelpremieren",
       "inDays_one": "In {{count}} Tag",
       "inDays_other": "In {{count}} Tagen",
       "needsTmdb": "Hinterlege in den Einstellungen einen TMDB-API-Schlüssel, um kommende Episoden zu sehen.",
@@ -1834,7 +1837,16 @@
         "hold": "Pausiert",
         "holdHint": "Serien, die du pausiert hast",
         "all": "Alle Serien",
-        "allHint": "Jede Serie mit ihrer nächsten Folge"
+        "allHint": "Jede Serie mit ihrer nächsten Folge",
+        "returning": "Kommt zurück",
+        "returningHint": "Aufgeholt, wartet auf die nächste Folge"
+      },
+      "returning": {
+        "premiere": "Premiere Staffel {{season}}",
+        "episode": "Neue Folge",
+        "days_one": "Tag",
+        "days_other": "Tage",
+        "first": "Zuerst zurück"
       },
       "badgeNew_one": "{{count}} neu",
       "badgeNew_other": "{{count}} neu",
@@ -1860,7 +1872,8 @@
         "shows": "Serien",
         "new": "Mit neuen Folgen",
         "episodes": "Offene Folgen",
-        "time": "Zeit zum Aufholen"
+        "time": "Zeit zum Aufholen",
+        "returning": "Kommt zurück"
       },
       "updating": "Wird aktualisiert",
       "stalled": {
