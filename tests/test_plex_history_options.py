@@ -197,7 +197,7 @@ def test_history_metadata_selection_preserves_fallback_and_watched_dates(
     monkeypatch.setattr(history, "_store_history_catalog", lambda *_: None)
     monkeypatch.setattr(history, "_keep_in_snapshot", lambda *_: True)
     monkeypatch.setattr(history, "minimal_from_history_row", fallback)
-    monkeypatch.setattr(history, "_pms_fetch_metadata_row", lambda *_, **kw: {"viewCount": 1, "lastViewedAt": live_at})
+    monkeypatch.setattr(history, "_pms_fetch_metadata_rows", lambda _, keys: {key: {"viewCount": 1, "lastViewedAt": live_at} for key in keys})
     monkeypatch.setattr(history, "_iter_marked_watched_from_library", lambda *a, **k: [])
 
     result = history.build_index(adapter)

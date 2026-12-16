@@ -164,17 +164,17 @@ def test_cloud_ids_are_kept_on_disk_between_runs(cloud):
     assert cloud.calls == []
 
 
-def test_cloud_misses_are_kept_for_a_day(cloud):
+def test_cloud_ids_are_kept_until_the_cache_is_cleared(cloud):
     cloud.replies = [Resp(404)]
     assert c.hydrate_external_ids("ACCOUNT", "gone") == {}
+    assert c.hydrate_external_ids("ACCOUNT", "abc") == {"tmdb": "603"}
     c.cloud_ids_flush()
     _restart()
     cloud.calls.clear()
+    cloud.clock.now += 365 * 86400
     assert c.hydrate_external_ids("ACCOUNT", "gone") == {}
+    assert c.hydrate_external_ids("ACCOUNT", "abc") == {"tmdb": "603"}
     assert cloud.calls == []
-    _restart()
-    cloud.clock.now += c._CLOUD_IDS_MISS_TTL + 1
-    assert c.hydrate_external_ids("ACCOUNT", "gone") == {"tmdb": "603"}
 
 
 def test_rate_limited_lookups_never_reach_the_disk(cloud):

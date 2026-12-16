@@ -98,6 +98,7 @@ class DeliveryError(RuntimeError):
 
 class MediaServerSink:
     name = ""
+    remember_misses = True
 
     def __init__(self, cfg_provider: Callable[[], dict[str, Any]] | None = None, instance_id: str | None = None) -> None:
         self._cfg_provider = cfg_provider
@@ -175,7 +176,7 @@ class MediaServerSink:
         try:
             rows = resolve()
         except DeliveryError as exc:
-            if str(exc).startswith("unmatched_in_") or str(exc) == "ambiguous_ids":
+            if self.remember_misses and (str(exc).startswith("unmatched_in_") or str(exc) == "ambiguous_ids"):
                 self._misses[key] = (now, str(exc))
                 if len(self._misses) > CACHE_MAX:
                     self._misses.popitem(last=False)

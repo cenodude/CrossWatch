@@ -48,9 +48,9 @@ def playback(monkeypatch, tmp_path):
     monkeypatch.setattr(history, "minimal_from_history_row", lambda r, **kw: {
         "type": r.type, "title": r.title, "ids": {"plex": r.ratingKey, "tmdb": "123"},
     })
-    monkeypatch.setattr(history, "_pms_fetch_metadata_row", lambda *a, **kw: {
+    monkeypatch.setattr(history, "_pms_fetch_metadata_rows", lambda _, keys: {key: {
         "viewCount": int(catalog.by_rk["42"]["watched"]), "lastViewedAt": catalog.by_rk["42"]["last_viewed_at"],
-    })
+    } for key in keys})
     monkeypatch.setattr(history, "_iter_marked_watched_from_library", lambda *a, **kw: [
         (history._catalog_entry_to_minimal(row), row["last_viewed_at"])
         for row in catalog.by_rk.values() if row["watched"]
@@ -134,7 +134,7 @@ def test_manual_unwatch_and_rewatch_keep_recorded_playback_date(playback):
 def test_complete_library_scan_detects_unwatch_without_individual_checks(playback, monkeypatch):
     history.build_index(playback.adapter())
     playback.catalog.by_rk["42"]["watched"] = False
-    monkeypatch.setattr(history, "_pms_fetch_metadata_row", lambda *a, **kw: pytest.fail("Catalogue already confirms unwatch"))
+    monkeypatch.setattr(history, "_pms_fetch_metadata_rows", lambda *a, **kw: pytest.fail("Catalogue already confirms unwatch"))
     assert history.build_index(playback.adapter()) == {}
 
 
@@ -148,7 +148,7 @@ def test_disabled_marked_watched_excludes_manual_only_items(playback):
 def test_disabled_marked_watched_keeps_actual_plays_without_manual_state_checks(playback, monkeypatch):
     ad = playback.adapter()
     ad.config["plex"]["history"]["include_marked_watched"] = False
-    monkeypatch.setattr(history, "_pms_fetch_metadata_row", lambda *a: pytest.fail("Manual state checks are disabled"))
+    monkeypatch.setattr(history, "_pms_fetch_metadata_rows", lambda *a: pytest.fail("Manual state checks are disabled"))
     first = history.build_index(ad)
     playback.catalog.by_rk["42"]["watched"] = False
     assert history.build_index(ad) == first
@@ -204,7 +204,7 @@ def test_shared_user_without_history_access_uses_own_watched_state(playback):
 
 def test_failed_user_switch_does_not_read_owner_watched_state(playback, monkeypatch):
     playback.state["scope_ok"] = False
-    monkeypatch.setattr(history, "_pms_fetch_metadata_row", lambda *a: pytest.fail("Owner metadata must not be read"))
+    monkeypatch.setattr(history, "_pms_fetch_metadata_rows", lambda *a: pytest.fail("Owner metadata must not be read"))
     result = history.build_index(playback.adapter(account=17))
     assert next(iter(result.values()))["watched_at"] == history._iso(PLAYED)
     assert not list(playback.directory.glob("*playback*"))

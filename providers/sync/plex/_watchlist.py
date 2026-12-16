@@ -228,7 +228,6 @@ def _metadata_match_by_ids(
     token: str,
     ids: Mapping[str, Any],
     libtype: str,
-    year: int | None,
     *,
     timeout: float,
     retries: int,
@@ -238,40 +237,29 @@ def _metadata_match_by_ids(
         v = str(val).strip() if val else ""
         if not v:
             continue
-        title_param = f"{key}-{v}"
-        params: dict[str, Any] = {
-            "type": "movie" if libtype == "movie" else "show",
-            "title": title_param,
-        }
-        if isinstance(year, int) and year > 0:
-            params["year"] = int(year)
         cont = _get_container(
             session,
             f"{METADATA}/library/metadata/matches",
             token,
             timeout=timeout,
             retries=retries,
-            params=params,
+            params={"type": 1 if libtype == "movie" else 2, "guid": f"{key}://{v}", "includeGuids": 1},
             accept_json=True,
         )
-        if not cont:
+        rows = list(_iter_meta_rows(cont))
+        if not rows:
             _dbg("metadata_match_empty", key=key, id=v, libtype=libtype)
             continue
-        rows = 0
-        for row in _iter_search_rows(cont):
-            rows += 1
-            rk = str(row.get("ratingKey") or "") if isinstance(row, Mapping) else ""
-            if not rk:
-                continue
-            row_ids = ids_from_discover_row(row) if isinstance(row, Mapping) else {}
-            if row_ids.get(key) and str(row_ids.get(key)) == v:
-                _dbg("resolve_rating_key", rating_key=rk, source="metadata_matches", key=key, matched_id=f"{key}:{v}")
-                return rk
-            ext = hydrate_external_ids(token, rk) if rk else {}
-            if ext.get(key) and str(ext.get(key)) == v:
-                _dbg("resolve_rating_key", rating_key=rk, source="metadata_matches_hydrate", key=key, matched_id=f"{key}:{v}")
-                return rk
-        _dbg("metadata_match_miss", key=key, id=v, libtype=libtype, rows=rows)
+        found: set[str] = set()
+        for row in rows:
+            rk = str(row.get("ratingKey") or "")
+            if rk and str(ids_from_discover_row(row).get(key) or "") == v:
+                found.add(rk)
+        if len(found) == 1:
+            rk = found.pop()
+            _dbg("resolve_rating_key", rating_key=rk, source="metadata_matches", key=key, matched_id=f"{key}:{v}")
+            return rk
+        _dbg("metadata_match_miss", key=key, id=v, libtype=libtype, rows=len(rows), matched=len(found))
     return None
 
 # Fallback resolver via Discover search
@@ -307,7 +295,7 @@ def _discover_resolve_rating_key(
 
     use_match = _cfg_bool(cfg, "watchlist_use_metadata_match", True) and not skip_metadata_match
     if use_match and any(ids.get(k) for k in ("tmdb", "imdb", "tvdb")):
-        rk0 = _metadata_match_by_ids(session, token, ids, libtype, year, timeout=timeout, retries=retries)
+        rk0 = _metadata_match_by_ids(session, token, ids, libtype, timeout=timeout, retries=retries)
         if rk0:
             return rk0
     elif skip_metadata_match and any(ids.get(k) for k in ("tmdb", "imdb", "tvdb")):
@@ -483,7 +471,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
         prog: Any = prog_mk("watchlist") if callable(prog_mk) else None
     
         page_size = _cfg_int(cfg, "watchlist_page_size", 100)
-        base_params: dict[str, Any] = {"includeCollections": 1, "includeExternalMedia": 1}
+        base_params: dict[str, Any] = {"includeCollections": 1, "includeExternalMedia": 1, "includeGuids": 1}
     
         out: dict[str, dict[str, Any]] = {}
         done = 0

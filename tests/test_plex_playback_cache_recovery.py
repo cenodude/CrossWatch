@@ -11,7 +11,7 @@ from test_plex_playback_dates import MARKED, PLAYED, playback
 
 BUILD_CATALOG = history._build_history_catalog
 SCAN_WATCHED = history._iter_marked_watched_from_library
-READ_METADATA = history._pms_fetch_metadata_row
+READ_METADATA = history._pms_fetch_metadata_rows
 
 
 def response(status=200, metadata=None, total=None):
@@ -29,7 +29,7 @@ def test_cached_library_items_do_not_require_individual_metadata_requests(playba
                               "watched": True, "last_viewed_at": MARKED})
         playback.state["history"].append(SimpleNamespace(type="movie", ratingKey=rk, title=rk,
                                                        viewedAt=PLAYED + i, accountID=17))
-    monkeypatch.setattr(history, "_pms_fetch_metadata_row", lambda *a, **kw: pytest.fail("Unnecessary item request"))
+    monkeypatch.setattr(history, "_pms_fetch_metadata_rows", lambda *a, **kw: pytest.fail("Unnecessary item request"))
     monkeypatch.setattr(history, "_iter_marked_watched_from_library", lambda *a, **kw: pytest.fail("Second library scan"))
     first = history.build_index(playback.adapter())
     assert len(first) == 41
@@ -46,7 +46,7 @@ def test_unknown_item_state_aborts_without_resurrecting_cached_play(playback, mo
     before = path.read_bytes()
     playback.catalog.by_rk.clear()
     ad.client.server._session = SimpleNamespace(headers={}, get=lambda *a, **kw: response(status))
-    monkeypatch.setattr(history, "_pms_fetch_metadata_row", READ_METADATA)
+    monkeypatch.setattr(history, "_pms_fetch_metadata_rows", READ_METADATA)
     with pytest.raises(RuntimeError, match=f"metadata_http_{status}"):
         history.build_index(ad)
     assert path.read_bytes() == before
@@ -57,12 +57,35 @@ def test_removed_library_item_keeps_real_history_until_history_itself_is_deleted
     expected = history.build_index(ad)
     playback.catalog.by_rk.clear()
     ad.client.server._session = SimpleNamespace(headers={}, get=lambda *a, **kw: response(404))
-    monkeypatch.setattr(history, "_pms_fetch_metadata_row", READ_METADATA)
+    monkeypatch.setattr(history, "_pms_fetch_metadata_rows", READ_METADATA)
     result = history.build_index(ad)
     assert set(result) == set(expected)
     assert next(iter(result.values()))["watched_at"] == history._iso(PLAYED)
     playback.state["history"] = []
     assert history.build_index(ad, force=True) == {}
+
+
+def test_item_checks_are_batched_and_missing_items_keep_real_history(playback, monkeypatch):
+    ad = playback.adapter()
+    for i in range(150):
+        rk = str(100 + i)
+        playback.state["history"].append(SimpleNamespace(type="movie", ratingKey=rk, title=rk,
+                                                       viewedAt=PLAYED + i + 1, accountID=17))
+    playback.catalog.by_rk.clear()
+    requests = []
+
+    def get(url, **kw):
+        keys = url.rsplit("/", 1)[1].split(",")
+        requests.append(keys)
+        return response(metadata=[{"ratingKey": key, "viewCount": 0 if key == "130" else 1}
+                                   for key in keys if key != "120"])
+
+    ad.client.server._session = SimpleNamespace(headers={}, get=get)
+    monkeypatch.setattr(history, "_pms_fetch_metadata_rows", READ_METADATA)
+    result = history.build_index(ad)
+    assert [len(keys) for keys in requests] == [100, 51]
+    kept = {row["ids"]["plex"] for row in result.values()}
+    assert len(kept) == 150 and {"42", "120"} <= kept and "130" not in kept
 
 
 @pytest.mark.parametrize("failure", ["timeout", "empty", "wrong_item"])
@@ -77,7 +100,7 @@ def test_invalid_metadata_check_cannot_publish_a_snapshot(playback, monkeypatch,
         return response(metadata=[{"ratingKey": "different", "viewCount": 1}] if failure == "wrong_item" else [])
 
     ad.client.server._session = SimpleNamespace(headers={}, get=get)
-    monkeypatch.setattr(history, "_pms_fetch_metadata_row", READ_METADATA)
+    monkeypatch.setattr(history, "_pms_fetch_metadata_rows", READ_METADATA)
     with pytest.raises(RuntimeError, match="plex_history_metadata"):
         history.build_index(ad)
 

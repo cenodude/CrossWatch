@@ -3,6 +3,8 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import threading
+from collections import OrderedDict
 from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlencode
@@ -10,10 +12,17 @@ from urllib.parse import urlencode
 from cw_platform.played_writes import note_write
 from providers.scrobble._media_server import DeliveryError, MediaServerSink, PUBLIC_IDS as _PUBLIC_IDS, combine_results, identical_copies, ids_match as _id_match
 from providers.scrobble.scrobble import ScrobbleEvent, _log
-from providers.sync.plex._common import configure_plex_context, home_scope_enter, home_scope_exit, ids_from_obj, isolated_plex_context, plex_feature_library_ids
+from providers.sync.plex._common import (
+    METADATA, cloud_get, cloud_wait_budget, configure_plex_context, home_scope_enter, home_scope_exit, ids_from_obj,
+    isolated_plex_context, plex_context, plex_feature_library_ids, plex_headers,
+)
 from providers.sync.plex._progress import _currently_playing, _timeline_progress
 
 PLEX_RESUME_MIN_MS = 60_000
+_PLEX_GUIDS: OrderedDict[tuple[int, str], str] = OrderedDict()
+_PLEX_GUIDS_LOCK = threading.Lock()
+_PLEX_GUIDS_MAX = 4096
+_ID_KEYS = ("tmdb", "imdb", "tvdb")
 
 
 def _object_ids(obj: Any) -> dict[str, str]:
@@ -54,24 +63,93 @@ def _library_key(value: Any) -> str:
     return str(int(text)) if text.isdigit() else text
 
 
+def _plex_guid(ids: Mapping[str, Any], plex_type: int) -> str | None:
+    token = str(plex_context().get("account_token") or "").strip()
+    if not token:
+        return None
+    prefix = f"plex://{'movie' if plex_type == 1 else 'show'}/"
+    headers = dict(plex_headers(token))
+    headers["Accept"] = "application/json"
+    for key in _ID_KEYS:
+        value = str(ids.get(key) or "").strip()
+        if not value:
+            continue
+        wanted = (plex_type, f"{key}://{value}")
+        with _PLEX_GUIDS_LOCK:
+            if wanted in _PLEX_GUIDS:
+                _PLEX_GUIDS.move_to_end(wanted)
+                return _PLEX_GUIDS[wanted]
+        try:
+            with cloud_wait_budget(0):
+                response = cloud_get(f"{METADATA}/library/metadata/matches", headers=headers,
+                                     params={"type": plex_type, "guid": wanted[1]}, timeout=10)
+            rows = (((response.json() or {}).get("MediaContainer") or {}).get("Metadata") or []) if response.ok else []
+        except Exception as exc:
+            _log(f"plex id lookup unavailable {wanted[1]}: {type(exc).__name__}", "DEBUG")
+            continue
+        guids = {str(row.get("guid")) for row in rows if isinstance(row, Mapping) and str(row.get("guid") or "").startswith(prefix)}
+        if len(guids) == 1:
+            guid = guids.pop()
+            with _PLEX_GUIDS_LOCK:
+                _PLEX_GUIDS[wanted] = guid
+                if len(_PLEX_GUIDS) > _PLEX_GUIDS_MAX:
+                    _PLEX_GUIDS.popitem(last=False)
+            return guid
+    return None
+
+
+def _rows(server: Any, path: str, params: Mapping[str, Any]) -> list[Any]:
+    root = server.query(f"{path}?{urlencode({**params, 'X-Plex-Container-Start': 0, 'X-Plex-Container-Size': 100})}")
+    if root is None:
+        return []
+    if int(root.attrib.get("totalSize") or root.attrib.get("size") or 0) > 100:
+        raise DeliveryError("ambiguous_ids")
+    return [row for row in root if row.attrib.get("ratingKey")]
+
+
+def _leaf_ids(row: Any) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for tag in row.iter("Guid"):
+        key, _, value = str(tag.attrib.get("id") or "").partition("://")
+        if key in _ID_KEYS and value:
+            out[key] = value
+    return out
+
+
+def _id_candidates(server: Any, item: Mapping[str, Any], allowed: set[str]) -> tuple[bool, dict[str, Any]]:
+    candidates: dict[str, Any] = {}
+    if item["type"] == "movie":
+        guid = _plex_guid(item.get("ids") or {}, 1)
+        rows = _rows(server, "/library/all", {"guid": guid, "type": 1}) if guid else []
+        for row in rows:
+            candidates[str(row.attrib["ratingKey"])] = server.fetchItem(int(row.attrib["ratingKey"]))
+        return bool(rows), candidates
+    guid = _plex_guid(item.get("show_ids") or {}, 2)
+    shows = _rows(server, "/library/all", {"guid": guid, "type": 2}) if guid else []
+    season, number = item.get("season"), item.get("episode")
+    wanted = {key: str(value) for key, value in (item.get("ids") or {}).items() if key in _ID_KEYS and value}
+    for show in shows:
+        show_rk = str(show.attrib["ratingKey"])
+        section = _library_key(show.attrib.get("librarySectionID") or "")
+        if allowed and section not in allowed:
+            continue
+        found: list[Any] = []
+        if section and season is not None and number is not None:
+            found = _rows(server, f"/library/sections/{section}/all",
+                          {"type": 4, "show.id": show_rk, "season.index": season, "episode.index": number})
+        if not found and wanted:
+            root = server.query(f"/library/metadata/{show_rk}/allLeaves?includeGuids=1")
+            found = [row for row in (root if root is not None else [])
+                     if row.attrib.get("ratingKey") and _id_match(wanted, _leaf_ids(row))]
+        for row in found:
+            candidates[str(row.attrib["ratingKey"])] = server.fetchItem(int(row.attrib["ratingKey"]))
+    return bool(shows), candidates
+
+
 def _resolve(adapter: Any, item: Mapping[str, Any], allowed: set[str], all_copies: bool) -> list[Any]:
     server = adapter.client.server
-    candidates: dict[str, Any] = {}
-    groups = [(item.get("ids") or {}, 4 if item["type"] == "episode" else 1)]
-    if item["type"] == "episode":
-        groups.append((item.get("show_ids") or {}, 2))
-    for ids, plex_type in groups:
-        for key, value in ids.items():
-            query = urlencode({"guid": f"{key}://{value}", "type": plex_type,
-                               "X-Plex-Container-Start": 0, "X-Plex-Container-Size": 100})
-            root = server.query(f"/library/all?{query}")
-            if root is not None and int(root.attrib.get("totalSize") or root.attrib.get("size") or 0) > 100:
-                raise DeliveryError("ambiguous_ids")
-            for row in root.iter() if root is not None else []:
-                rk = row.attrib.get("ratingKey")
-                if rk:
-                    candidates[str(rk)] = server.fetchItem(int(rk))
-    if not candidates:
+    located, candidates = _id_candidates(server, item, allowed)
+    if not candidates and not located:
         title = item.get("series_title") or item.get("title")
         if title:
             for obj in server.search(title, mediatype="show" if item["type"] == "episode" else "movie") or []:
@@ -99,6 +177,7 @@ def _resolve(adapter: Any, item: Mapping[str, Any], allowed: set[str], all_copie
 
 class PlexSink(MediaServerSink):
     name = "plex"
+    remember_misses = False
 
     def send(self, event: ScrobbleEvent, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
         with isolated_plex_context():

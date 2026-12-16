@@ -14,8 +14,6 @@ from ._discover_history import Writer, CloudError, _HISTORY_QUERY, _LOCK
 
 _CACHE_NAME = "plex_cloud_history.metadata.json"
 _CACHE_VERSION = 1
-_MATCH_TTL = 14 * 86400
-_MISS_TTL = 86400
 _RATE_WAIT_BUDGET = 300
 
 
@@ -36,27 +34,25 @@ def _tokens(item: Mapping[str, Any]) -> set[tuple]:
             for provider, value in ids.items() if provider in {"tmdb", "tvdb", "imdb"} and value}
 
 
-def _fresh(entry: Any, now: float) -> bool:
+def _valid(entry: Any) -> bool:
     if not isinstance(entry, dict) or not isinstance(entry.get("at"), (int, float)):
         return False
     item = entry.get("item")
-    if item is not None and not isinstance(item, dict):
-        return False
-    return now - float(entry["at"]) < (_MATCH_TTL if item else _MISS_TTL)
+    return item is None or isinstance(item, dict)
 
 
-def _load_cache(now: float) -> dict[str, dict[str, Any]]:
+def _load_cache() -> dict[str, dict[str, Any]]:
     with _LOCK:
         data = common.global_state_read(_CACHE_NAME)
     items = data.get("items") if data.get("version") == _CACHE_VERSION else None
-    return {str(k): v for k, v in items.items() if _fresh(v, now)} if isinstance(items, dict) else {}
+    return {str(k): v for k, v in items.items() if _valid(v)} if isinstance(items, dict) else {}
 
 
-def _save_cache(found: Mapping[str, dict[str, Any]], now: float) -> None:
+def _save_cache(found: Mapping[str, dict[str, Any]]) -> None:
     if not found:
         return
     with _LOCK:
-        merged = _load_cache(now)
+        merged = _load_cache()
         merged.update(found)
         common.global_state_write(_CACHE_NAME, {"version": _CACHE_VERSION, "items": merged})
 
@@ -93,7 +89,7 @@ def _patient(writer: Any, waited: list[float]):
 def read(adapter: Any) -> tuple[list[dict[str, Any]], int]:
     writer = Writer(adapter)
     now = time.time()
-    cached = _load_cache(now)
+    cached = _load_cache()
     found: dict[str, dict[str, Any]] = {}
     call = _patient(writer, [0.0])
     try:
@@ -207,7 +203,7 @@ def read(adapter: Any) -> tuple[list[dict[str, Any]], int]:
             after = cursor
     finally:
         writer.close()
-        _save_cache(found, now)
+        _save_cache(found)
 
 
 def merge(server: Mapping[str, dict[str, Any]], cloud: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:

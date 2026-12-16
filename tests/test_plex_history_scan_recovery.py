@@ -27,6 +27,7 @@ def library(playback, monkeypatch):
         "type": row["type"], "ids": {"plex": row["ratingKey"]}, "title": "Item",
     })
     monkeypatch.setattr(history._INDEX_CACHE, "watched_filters", None, raising=False)
+    monkeypatch.setattr(history, "forget_changed_ids", lambda *a, **kw: None)
     return ad
 
 
