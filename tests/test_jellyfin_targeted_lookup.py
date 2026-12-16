@@ -265,7 +265,7 @@ def test_failed_ancestor_check_is_retried_and_does_not_poison_cache():
     ad = adapter(server, history_libraries=["A"])
     item = {"type": "movie", "title": "Example", "ids": {"tmdb": "1"}}
     assert common.resolve_item_ids(ad, item) == []
-    server.ancestors["movie"] = [{"Id": "A"}]
+    server.ancestors["movie"] = [{"Id": "A", "Type": "CollectionFolder"}]
     assert common.resolve_item_ids(ad, item) == ["movie"]
 
 

@@ -69,6 +69,12 @@ def _adapter(http):
     return SimpleNamespace(client=http, cfg=SimpleNamespace(user_id="u1", collection_media_info=False))
 
 
+@pytest.fixture(autouse=True)
+def _jellyfin_reads_selected_libraries(monkeypatch):
+    monkeypatch.setattr(jellyfin_collection, "jf_read_parents", lambda adapter, selected: (sorted(selected) or [None], None))
+    monkeypatch.setattr(emby_collection, "emby_read_parents", lambda adapter, selected: (sorted(selected) or [None], None))
+
+
 @pytest.fixture(params=MODULES, ids=[m[2] for m in MODULES])
 def collection(request, monkeypatch):
     module, scope_fn, name = request.param
@@ -188,15 +194,10 @@ def test_collection_query_library_survives_planner_filter(collection, monkeypatc
     from cw_platform.orchestrator._pairs_oneway import _filter_index_by_libraries
 
     collection.scope.update(selected)
-    roots = {"movie-first": {"collection_type": "movies", "type": "movie"}, "tv-first": {"collection_type": "tvshows", "type": "show"},
-             "movie-selected": {"collection_type": "movies", "type": "movie"}, "tv-selected": {"collection_type": "tvshows", "type": "show"}}
-    prefix = "jf" if collection.name == "jellyfin" else "emby"
-    monkeypatch.setattr(collection.module, prefix + "_get_library_roots", lambda a: roots)
-    if selected:
-        def unavailable(*a, **k):
-            raise RuntimeError("library resolver unavailable")
-        monkeypatch.setattr(collection.module, prefix + "_resolve_library_id", unavailable)
-    libraries = {parent: _movies(i + 1, 1) for i, parent in enumerate(selected or [None])}
+    read_parents = "jf_read_parents" if collection.name == "jellyfin" else "emby_read_parents"
+    monkeypatch.setattr(collection.module, read_parents, lambda a, s: (sorted(s) or ["movie-first"], None))
+    parents = selected or ["movie-first"]
+    libraries = {parent: _movies(i + 1, 1) for i, parent in enumerate(parents)}
     if "tv-selected" in libraries:
         libraries["tv-selected"][0]["Type"] = "Series"
     out = collection.module.build_index(_adapter(Library(libraries=libraries)))
@@ -210,18 +211,10 @@ def test_collection_query_library_survives_planner_filter(collection, monkeypatc
 def test_jellyfin_user_data_query_library_survives_planner_filter(monkeypatch, feature, selected):
     import importlib
     from cw_platform.orchestrator._pairs_oneway import _filter_index_by_libraries
-    from providers.sync.jellyfin import _common
 
     module = importlib.import_module(f"providers.sync.jellyfin._{feature}")
-    roots = {"movie-first": {"collection_type": "movies", "type": "movie"}, "tv-first": {"collection_type": "tvshows", "type": "show"},
-             "movie-selected": {"collection_type": "movies", "type": "movie"}, "tv-selected": {"collection_type": "tvshows", "type": "show"}}
-    monkeypatch.setattr(module, "jf_get_library_roots", lambda a: roots)
+    monkeypatch.setattr(module, "jf_read_parents", lambda a, s: (sorted(s) or ["movie-first"], None))
     monkeypatch.setattr(module, "jf_scope_" + feature, lambda cfg: {"ParentIds": selected})
-    monkeypatch.setattr(_common, "_jf_lib_id_via_ancestors", lambda *a: None)
-    if selected:
-        def unavailable(*a, **k):
-            raise RuntimeError("library resolver unavailable")
-        monkeypatch.setattr(module, "jf_resolve_library_id", unavailable)
     monkeypatch.setattr(module, "_shadow_load", lambda *a, **k: {})
     if feature == "history":
         monkeypatch.setattr(module, "_bb_load", lambda: {})

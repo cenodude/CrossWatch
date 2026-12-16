@@ -6,7 +6,7 @@ from __future__ import annotations
 from cw_platform import capture_mode
 from cw_platform.path_matching import media_paths
 from .._path_matching import path_fallback
-from typing import Any, Mapping, Iterable, Sequence
+from typing import Any, Callable, Mapping, Iterable, Sequence
 
 import json
 import os
@@ -24,7 +24,15 @@ from cw_platform.id_map import minimal as id_minimal, canonical_key
 from cw_platform.log_context import log_run_id
 from cw_platform.config_base import state_dir as cw_state_dir
 
-from ._routes import favorite as favorite_route, user_data as user_data_route, user_params, views as views_route
+from ._libraries import (
+    LibraryLookupError,
+    adapter_key,
+    adapter_library_of,
+    client_getter,
+    library_folders,
+    library_of,
+)
+from ._routes import favorite as favorite_route, user_data as user_data_route, user_params
 
 _DEF_TYPES = {"movie", "show", "episode"}
 _IMDB_PAT = re.compile(r"(?:tt)?(\d{5,9})$")
@@ -52,6 +60,33 @@ def _pair_scope() -> str | None:
 
 def _is_capture_mode() -> bool:
     return capture_mode.active("JELLYFIN")
+
+
+def _gate_account(user_id: Any) -> str:
+    return sha256(str(user_id or "").strip().lower().replace("-", "").encode()).hexdigest()[:16]
+
+
+def history_gate_path(adapter: Any) -> Path | None:
+    cfg = getattr(adapter, "cfg", None)
+    config = getattr(adapter, "config", None)
+    scope = config.get("_cw_pair_scope") if isinstance(config, Mapping) else None
+    scope = str(scope or _pair_scope() or "")
+    server = str(getattr(cfg, "server", "") or "")
+    user = str(getattr(cfg, "user_id", "") or "")
+    token = str(getattr(cfg, "access_token", "") or "")
+    if not server or not user or not token or not scope or scope.lower() in {"none", "default", "unscoped"} or _is_capture_mode():
+        return None
+    identity = [scope, server, user, token, sorted(jf_selected_library_ids(cfg, "history"))]
+    digest = sha256(json.dumps(identity, separators=(",", ":")).encode()).hexdigest()
+    return _state_dir() / f"jellyfin_history_gate.{_gate_account(user)}.{digest}.json"
+
+
+def drop_history_gate(user_id: Any) -> None:
+    try:
+        for path in _state_dir().glob(f"jellyfin_history_gate.{_gate_account(user_id)}.*.json"):
+            path.unlink(missing_ok=True)
+    except OSError as exc:
+        _dbg("history_gate_drop_failed", error_type=type(exc).__name__)
 
 
 def _safe_scope(value: str) -> str:
@@ -273,30 +308,6 @@ def _pluck(cfg: CfgLike, *path: str) -> Any:
     return cur
 
 
-# library id via ancestors cache
-_jf_lib_anc_cache: dict[str, str | None] = {}
-
-
-def _jf_lib_id_via_ancestors(http: Any, iid: str, roots: Mapping[str, Any]) -> str | None:
-    if not iid:
-        return None
-    if iid in _jf_lib_anc_cache:
-        return _jf_lib_anc_cache[iid]
-    try:
-        r = http.get(f"/Items/{iid}/Ancestors", params={"Fields": "Id"})
-        if getattr(r, "status_code", 0) == 200:
-            root_keys = {str(k) for k in (roots or {}).keys()}
-            for a in (r.json() or []):
-                aid = str((a or {}).get("Id") or "")
-                if aid in root_keys:
-                    _jf_lib_anc_cache[iid] = aid
-                    return aid
-    except Exception:
-        pass
-    _jf_lib_anc_cache[iid] = None
-    return None
-
-
 def jf_library_scope(cfg: CfgLike, feature: str) -> dict[str, Any]:
     jf = _pluck(cfg, "jellyfin") or cfg
     libs = _as_list_str(_pluck(jf, feature, "libraries"))
@@ -427,149 +438,37 @@ def jf_scope_any(cfg: CfgLike) -> dict[str, Any]:
     return {"ParentIds": sorted(set(libs)), "Recursive": True}
 
 
-# library roots / mapping
-def jf_build_library_roots(http: Any, user_id: str) -> dict[str, dict[str, Any]]:
-    roots: dict[str, dict[str, Any]] = {}
-    if not user_id:
-        return roots
+# library reads / labels
+def jf_read_parents(
+    adapter: Any,
+    selected: Iterable[str],
+) -> tuple[list[str | None], Callable[[Mapping[str, Any]], str | None] | None]:
+    parents: list[str | None] = list(sorted({str(x) for x in selected if x}))
+    if parents:
+        return parents, None
+    key = adapter_key(adapter)
+    get = client_getter(adapter.client)
+    uid = str(getattr(adapter.cfg, "user_id", "") or "")
     try:
-        r = http.get(views_route(), params=user_params(user_id))
-        if getattr(r, "status_code", 0) == 200:
-            data = r.json() or {}
-            for it in data.get("Items") or []:
-                lid = str(it.get("Id") or it.get("Key") or "").strip()
-                if not lid:
-                    continue
-                meta = roots.setdefault(
-            lid,
-                    {
-                        "id": lid,
-                        "name": (it.get("Name") or it.get("Title") or "").strip() or None,
-                        "collection_type": (it.get("CollectionType") or it.get("Type") or "").strip() or None,
-                        "paths": [],
-                    },
-                )
-                locs = it.get("Locations") or it.get("Path") or []
-                if isinstance(locs, str):
-                    locs = [locs]
-                for p in locs:
-                    s = str(p or "").strip()
-                    if s and s not in meta["paths"]:
-                        meta["paths"].append(s)
-        if not roots:
-            r2 = http.get("/Library/MediaFolders")
-            if getattr(r2, "status_code", 0) == 200:
-                data2 = r2.json() or {}
-                for it in data2.get("Items") or []:
-                    lid = str(it.get("Id") or it.get("Key") or "").strip()
-                    if not lid:
-                        continue
-                    meta = roots.setdefault(
-                        lid,
-                        {
-                            "id": lid,
-                            "name": (it.get("Name") or it.get("Title") or "").strip() or None,
-                            "collection_type": (it.get("CollectionType") or it.get("Type") or "").strip() or None,
-                            "paths": [],
-                        },
-                    )
-                    locs = it.get("Locations") or it.get("Path") or []
-                    if isinstance(locs, str):
-                        locs = [locs]
-                    for p in locs:
-                        s = str(p or "").strip()
-                        if s and s not in meta["paths"]:
-                            meta["paths"].append(s)
-    except Exception:
-        pass
-    return roots
+        folders = library_folders(key, get)
+    except Exception as exc:
+        _dbg("library_list_failed", error_type=type(exc).__name__)
+        folders = None
+    if not folders:
+        return [None], None
+    series_libs: dict[str, str | None] = {}
 
-
-def jf_get_library_roots(adapter: Any) -> dict[str, dict[str, Any]]:
-    roots = getattr(adapter, "_jf_library_roots", None)
-    if isinstance(roots, dict) and roots:
-        return roots
-    http = getattr(adapter, "client", None)
-    cfg = getattr(adapter, "cfg", None)
-    user_id = getattr(cfg, "user_id", None) if cfg is not None else None
-    if not http or not user_id:
-        return {}
-    roots = jf_build_library_roots(http, str(user_id))
-    setattr(adapter, "_jf_library_roots", roots)
-    return roots
-
-
-def jf_resolve_library_id(
-    row: Mapping[str, Any],
-    roots: Mapping[str, Mapping[str, Any]],
-    scope_libs: list[str] | None = None,
-    http: Any | None = None,
-    *,
-    allow_deep_lookup: bool = True,
-) -> str | None:
-    if scope_libs and len(scope_libs) == 1:
-        return str(scope_libs[0])
-
-    candidates: list[str] = []
-
-    lid = row.get("LibraryId")
-    if lid:
-        candidates.append(str(lid))
-
-    anc = row.get("AncestorIds") or []
-    for x in anc:
-        if x:
-            candidates.append(str(x))
-
-    pid = row.get("ParentId")
-    if isinstance(pid, str) and pid:
-        candidates.append(pid)
-
-    for cid in candidates:
-        if cid in roots:
-            return cid
-
-    path = (row.get("Path") or "").strip()
-    if path and roots:
-        best: str | None = None
-        best_len = -1
-        lp = path.lower()
-        for lib_id, meta in roots.items():
-            for root in meta.get("paths") or []:
-                rp = str(root or "").rstrip("/\\")
-                if not rp:
-                    continue
-                rpl = rp.lower()
-                if lp.startswith(rpl) and len(rp) > best_len:
-                    best = lib_id
-                    best_len = len(rp)
-        if best:
-            return best
-
-    # Deep ancestor lookup is expensive
-    if allow_deep_lookup and http and row.get("Id"):
-        deep = _jf_lib_id_via_ancestors(http, str(row["Id"]), roots)
-        if deep:
-            return deep
-
-    want: str | None = None
-    ctype = (row.get("CollectionType") or "").strip().lower()
-    if ctype:
-        want = ctype
-    else:
-        t = (row.get("Type") or "").strip().lower()
-        if t == "movie":
-            want = "movies"
-        elif t in ("series", "episode", "season"):
-            want = "tvshows"
-
-    if want:
-        for lib_id, meta in roots.items():
-            mt = (meta.get("collection_type") or "").strip().lower()
-            if mt and mt == want:
-                return lib_id
-
-    return None
+    def label(row: Mapping[str, Any]) -> str | None:
+        if not row.get("Path") and row.get("SeriesId"):
+            return series_libs.get(str(row["SeriesId"]))
+        try:
+            lib_id = library_of(key, get, uid, row, ancestors=False)
+        except LibraryLookupError:
+            lib_id = None
+        if row.get("Type") == "Series" and row.get("Id"):
+            series_libs[str(row["Id"])] = lib_id
+        return lib_id
+    return [None], label
 
 
 # type & id helpers
@@ -877,7 +776,7 @@ def build_provider_index(adapter: Any, *, feature: str | None = None) -> dict[st
             "CollapseBoxSetItems": False,
             "Fields": (
                 "ProviderIds,ProductionYear,Type,IndexNumber,ParentIndexNumber,SeriesId,"
-                "SeriesName,ParentId,Path,CollectionFolderId,AncestorIds,LibraryId,Name"
+                "SeriesName,ParentId,Path,Name"
             ),
             "EnableTotalRecordCount": True,
         }
@@ -1258,6 +1157,17 @@ def _native_row_matches_request(
     return True
 
 
+def _row_in_libraries(adapter: Any, row: Mapping[str, Any], selected_libs: set[str]) -> bool:
+    if not row:
+        return False
+    if jf_item_library_ids(row) & selected_libs:
+        return True
+    try:
+        return adapter_library_of(adapter, row) in selected_libs
+    except LibraryLookupError:
+        return False
+
+
 def _validate_native_item_id(
     adapter: Any,
     iid: Any,
@@ -1281,12 +1191,12 @@ def _validate_native_item_id(
     try:
         response = http.get(
             f"/Items/{s}",
-            params={"userId": uid, "Fields": "ProviderIds,ProductionYear,LibraryId,CollectionFolderId,AncestorIds,ParentId,Type,Name"},
+            params={"userId": uid, "Fields": "ProviderIds,ProductionYear,ParentId,Type,Name,Path"},
         )
         row = response.json() or {} if getattr(response, "status_code", 0) == 200 else {}
     except Exception:
         row = {}
-    if selected_libs and not jf_filter_library_candidates([row] if row else [], selected_libs):
+    if selected_libs and not _row_in_libraries(adapter, row, selected_libs):
         setattr(adapter, "_jellyfin_last_resolve_hint", "outside_library_scope")
         _dbg("target_candidate_outside_library_scope", item_id=s, allowed_library_ids=sorted(selected_libs), resolution_method="provider_id")
         return None
@@ -1296,72 +1206,6 @@ def _validate_native_item_id(
         return s
     _dbg("native_id_rejected", item_id=s, kind=want_type, title=title, year=year)
     return None
-
-
-def _direct_query_by_pairs(
-    adapter: Any,
-    http: Any,
-    uid: str,
-    pairs: list[str],
-    include_types: str,
-    scope: Mapping[str, Any],
-) -> list[Mapping[str, Any]]:
-    if not pairs or getattr(adapter, "_jellyfin_provider_filter_ignored", False):
-        return []
-    wanted: set[tuple[str, str]] = set()
-    for pair in pairs:
-        namespace, _, value = str(pair or "").partition(".")
-        namespace = namespace.strip().lower()
-        value = value.strip().lower()
-        if namespace and value:
-            wanted.add((namespace, value))
-    if not wanted:
-        return []
-    q: dict[str, Any] = {
-        "AnyProviderIdEquals": ",".join(pairs),
-        "IncludeItemTypes": include_types,
-        "Recursive": True,
-        "CollapseBoxSetItems": False,
-        "Fields": "ProviderIds,ProductionYear,Type,IndexNumber,ParentIndexNumber,SeriesId,ParentId,CollectionFolderId,AncestorIds,LibraryId,Name",
-        "Limit": 50,
-    }
-    scope_values = dict(scope or {})
-    parent_ids = [str(value) for value in scope_values.pop("ParentIds", []) if value]
-    q.update(scope_values)
-    try:
-        rows: list[Mapping[str, Any]] = []
-        queries = [{**q, "ParentId": value, "Recursive": True} for value in sorted(parent_ids)] or [q]
-        for query in queries:
-            r = http.get("/Items", params={**query, "userId": uid})
-            if getattr(r, "status_code", 0) == 200:
-                rows.extend((r.json() or {}).get("Items") or [])
-    except Exception:
-        return []
-
-    matched: list[Mapping[str, Any]] = []
-    for row in rows:
-        if not isinstance(row, Mapping):
-            continue
-        row_ids = _ids_from_provider_ids(row.get("ProviderIds"))
-        for namespace, value in wanted:
-            have = str(row_ids.get(namespace) or "").strip().lower()
-            if not have:
-                continue
-            if have == value or (have.isdigit() and value.isdigit() and int(have) == int(value)):
-                matched.append(row)
-                break
-    if rows and not matched:
-        disabled = len(rows) >= 10
-        if disabled:
-            setattr(adapter, "_jellyfin_provider_filter_ignored", True)
-        _dbg(
-            'provider_id_filter_ignored',
-            requested=sorted(f"{ns}.{val}" for ns, val in wanted),
-            include_types=include_types,
-            returned=len(rows),
-            disabled_for_run=disabled,
-        )
-    return matched
 
 
 def _episode_number_matches(row: Mapping[str, Any], season: Any, episode: Any) -> bool:
@@ -1444,7 +1288,7 @@ def _targeted_search(
                 "SearchTerm": term,
                 "Fields": (
                     "ProviderIds,ProductionYear,Type,IndexNumber,ParentIndexNumber,"
-                    "SeriesId,ParentId,CollectionFolderId,AncestorIds,LibraryId,Name"
+                    "SeriesId,ParentId,Name,Path"
                 ),
                 "Limit": 50,
                 "EnableUserData": False,
@@ -1470,25 +1314,15 @@ def _targeted_search(
         if verify_ancestors:
             verified = []
             for row in rows:
-                iid = _valid_item_id(row.get("Id"))
-                if not iid:
+                if not _valid_item_id(row.get("Id")):
                     continue
-                ancestor_key = ("ancestors", iid)
-                ancestors = cache.get(ancestor_key)
-                if ancestors is None:
-                    response = adapter.client.get(f"/Items/{iid}/Ancestors", params=user_params(adapter.cfg.user_id))
-                    if getattr(response, "status_code", 0) != 200:
-                        _dbg("targeted_search_ancestors_failed", lookup_feature=feature, term=term,
-                             item_id=iid, status=getattr(response, "status_code", 0), reason="http_error")
-                        return []
-                    body = response.json()
-                    if not isinstance(body, list):
-                        _dbg("targeted_search_ancestors_failed", lookup_feature=feature, term=term,
-                             item_id=iid, reason="invalid_response")
-                        return []
-                    ancestors = {str(a["Id"]) for a in body if isinstance(a, Mapping) and a.get("Id")}
-                    cache[ancestor_key] = ancestors
-                if ancestors & selected_libs:
+                try:
+                    lib_id = adapter_library_of(adapter, row)
+                except LibraryLookupError as exc:
+                    _dbg("targeted_search_ancestors_failed", lookup_feature=feature, term=term,
+                         item_id=str(row.get("Id")), reason=str(exc))
+                    return []
+                if lib_id in selected_libs:
                     verified.append(row)
             rows = verified
         else:

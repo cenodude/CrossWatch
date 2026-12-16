@@ -51,8 +51,7 @@ def empty_history_state(monkeypatch):
     for name in ("_shadow_save", "_bb_save", "_thaw_if_present"):
         monkeypatch.setattr(history, name, lambda *args: None)
     monkeypatch.setattr(history, "_unres_flush", lambda: None)
-    monkeypatch.setattr(history, "jf_get_library_roots", lambda adapter: {})
-    monkeypatch.setattr(history, "jf_resolve_library_id", lambda *args, **kwargs: "")
+    monkeypatch.setattr(history, "jf_read_parents", lambda adapter, selected: (sorted(selected) or [None], None))
 
 
 @pytest.mark.parametrize("count,starts", [(1422, [0, 500, 1000]), (1000, [0, 500, 1000])])

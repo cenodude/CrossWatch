@@ -135,7 +135,7 @@ try:  # type: ignore[name-defined]
 except Exception:
     ctx = None  # type: ignore[assignment]
 
-__VERSION__ = "2.9"
+__VERSION__ = "3.0"
 os.environ.setdefault("CW_EMBY_UA", http_user_agent("Emby", override_env="CW_EMBY_UA"))
 __all__ = ["get_manifest", "EMBYModule", "OPS"]
 

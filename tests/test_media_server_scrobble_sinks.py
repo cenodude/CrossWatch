@@ -58,18 +58,20 @@ class Http:
     def get(self, path, params=None):
         params = params or {}
         if params.get("Fields"):
-            assert set(params["Fields"].split(",")) <= {"ProviderIds", "ParentId"}, "Fields must use valid API enum names"
+            assert set(params["Fields"].split(",")) <= {"ProviderIds", "ParentId", "Path"}, "Fields must use valid API enum names"
         self.calls.append(("GET", path, dict(params)))
         if path == "/Sessions":
             return self.response(self.sessions, 503 if self.fail_sessions else 200)
         if path.endswith("/Ancestors"):
-            return self.response([{"Id": "L1"}])
+            return self.response([{"Id": "L1", "Type": "CollectionFolder"}])
         if path.endswith("/Items"):
             rows = list(self.rows.values())
             if params.get("IncludeItemTypes"):
                 rows = [r for r in rows if r["Type"] in params["IncludeItemTypes"].split(",")]
             if params.get("SearchTerm"):
                 rows = [r for r in rows if params["SearchTerm"] == r["Name"]]
+            if params.get("Ids"):
+                rows = [r for r in rows if r["Id"] in params["Ids"].split(",")]
             if params.get("AnyProviderIdEquals"):
                 key, val = params["AnyProviderIdEquals"].split(".", 1)
                 rows = [r for r in rows if {k.lower(): v for k, v in r["ProviderIds"].items()}.get(key) == val]
@@ -200,14 +202,15 @@ def test_silo_partial_event_updates_media_server_resume_and_date(media_server, m
     cfg = config(provider)
     cfg["scrobble"]["watch"]["route_provider"] = "silo"
     monkeypatch.setattr(common.time, "time", lambda: 1_700_000_000)
-    http.rows["10"] = row(kind="Episode", RunTimeTicks=24_000_000_000)
+    http.rows["show"] = row("show", "Series", {"Tmdb": "500"})
+    http.rows["10"] = row(kind="Episode", RunTimeTicks=24_000_000_000, SeriesId="show", ParentIndexNumber=1, IndexNumber=1)
     http.rows["10"]["UserData"].pop("LastPlayedDate")
     watcher = SiloWatchService(cfg_provider=lambda: cfg)
     ev = watcher._event({
         "session_key": "silo:default:session", "source_session_key": "session",
         "profile_id": "profile", "account": "Silo user", "server_uuid": "silo:server",
         "content_id": "episode-tmdb-42", "position_ms": 146_000, "duration_ms": 2_400_000,
-        "meta": {"media_type": "episode", "ids": {"tmdb": "42"}, "title": "Movie", "season": 1, "number": 1},
+        "meta": {"media_type": "episode", "ids": {"tmdb": "42", "tmdb_show": "500"}, "title": "Movie", "season": 1, "number": 1},
     }, "stop", 146 / 2400 * 100)
     assert ev.raw["provider"] == "silo"
     assert cls().send(ev, cfg)["ok"]
@@ -374,25 +377,50 @@ def test_episode_conflict_fallback_still_rejects_invalid_matches(media_server, c
 
 def test_direct_episode_id_match_allows_different_numbering(media_server):
     provider, cls, http, _ = media_server
+    if provider == "jellyfin":
+        pytest.skip("Jellyfin finds episodes through their series")
     http.rows = {"ep": row("ep", "Episode", {"Tmdb": "123"}, ParentIndexNumber=2, IndexNumber=3)}
     ev = event(media_type="episode", ids={"tmdb": "123"}, season=1, number=2)
     assert cls().send(ev, config(provider))["ok"]
     assert http.rows["ep"]["UserData"]["Played"]
 
 
-def test_media_server_id_only_lookup_catalog_is_reused(media_server):
+@pytest.mark.parametrize("title", ["Movie", "Other title"])
+def test_episode_with_different_numbering_is_found_through_its_series(media_server, title):
     provider, cls, http, _ = media_server
-    if provider == "emby":
-        pytest.skip("Emby supports targeted external ID queries")
+    http.rows = {"show": row("show", "Series", {"Tmdb": "42"}, Name=title),
+                 "ep": row("ep", "Episode", {"Tmdb": "123"}, SeriesId="show", ParentIndexNumber=2, IndexNumber=3)}
+    ev = event(media_type="episode", ids={"tmdb": "123", "tmdb_show": "42"}, season=1, number=2)
+    assert cls().send(ev, config(provider))["ok"]
+    assert http.rows["ep"]["UserData"]["Played"]
+    assert not any(c[2].get("IncludeItemTypes") == "Movie,Episode,Series" for c in http.calls if provider == "jellyfin")
+
+
+def test_jellyfin_id_list_is_read_once_and_replaces_the_library_load(media_server):
+    provider, cls, http, _ = media_server
+    if provider != "jellyfin":
+        pytest.skip("Jellyfin only")
     sink = cls()
     cfg = config(provider)
+    http.rows["20"] = row("20", ids={"Tmdb": "77"}, Name="Other")
     assert sink.send(event(title=None), cfg)["ok"]
-    http.rows["10"]["UserData"]["Played"] = False
-    assert sink.send(event(title=None, session_key="second"), cfg)["ok"]
+    assert sink.send(event(title="Localized", ids={"tmdb": "77"}, session_key="second"), cfg)["ok"]
     assert not sink.send(event(title=None, ids={"tmdb": "999"}), cfg)["ok"]
-    assert not sink.send(event(title=None, ids={"tmdb": "888"}), cfg)["ok"]
-    catalogs = [c for c in http.calls if c[0] == "GET" and c[2].get("IncludeItemTypes") == "Movie,Episode,Series"]
-    assert len(catalogs) == 1
+    lists = [c for c in http.calls if c[0] == "GET" and c[2].get("IncludeItemTypes") == "Movie,Series" and not c[2].get("Ids")]
+    assert len(lists) == 2
+    assert not any(c[2].get("IncludeItemTypes") == "Movie,Episode,Series" for c in http.calls)
+    assert not any(c[1].endswith("/Ancestors") for c in http.calls)
+
+
+def test_emby_miss_never_reads_the_whole_library(media_server):
+    provider, cls, http, _ = media_server
+    if provider != "emby":
+        pytest.skip("Emby only")
+    sink = cls()
+    for n in range(2):
+        assert not sink.send(event(title="Not here", ids={"tmdb": "999"}, session_key=f"miss-{n}"), config(provider))["ok"]
+    assert not any(c[2].get("IncludeItemTypes") == "Movie,Episode,Series" for c in http.calls)
+    assert sum(1 for c in http.calls if c[0] == "GET") <= 4
 
 
 def test_jellyfin_unsupported_resume_does_not_simulate_playback(media_server):

@@ -51,7 +51,8 @@ class Server:
         start = 0 if self.repeat else params.get("StartIndex", 0)
         page = [dict(row) for row in rows[start:start + params["Limit"]]]
         # Jellyfin may report the page size when total counting is disabled.
-        return SimpleNamespace(status_code=200, json=lambda: {"Items": page, "TotalRecordCount": len(page)})
+        total = len(rows) if params.get("EnableTotalRecordCount") else len(page)
+        return SimpleNamespace(status_code=200, json=lambda: {"Items": page, "TotalRecordCount": total})
 
 
 def adapter(http, pair="pair-A", **config):
@@ -146,8 +147,9 @@ def test_next_run_refreshes_added_items_and_changed_ids(monkeypatch):
     assert common.resolve_item_id(ad, source) is None
     assert common.resolve_item_id(ad, {"type": "movie", "ids": {"tmdb": "2"}}) == "old"
     assert common.resolve_item_id(ad, {"type": "movie", "ids": {"tmdb": "3"}}) == "new"
-    assert len(server.calls) == 1
+    assert len(server.calls) == 2
     assert "MinDateLastSaved" in server.calls[0][1]
+    assert server.calls[1][1]["Limit"] == 0
 
 
 @pytest.mark.parametrize("mutation", ["unchanged", "deleted", "changed_id", "moved_library"])
@@ -167,7 +169,9 @@ def test_persisted_hits_are_revalidated_once_per_run(mutation):
     expected = "movie" if mutation == "unchanged" else None
     assert common.resolve_item_id(ad, source) == expected
     assert common.resolve_item_id(ad, source) == expected
-    assert sum(path == "/Items/movie" for path, _ in server.calls) == 1
+    reads = 1 if mutation in ("unchanged", "changed_id") else 0
+    assert sum(path == "/Items/movie" for path, _ in server.calls) == reads
+    assert not any(path.endswith("/Ancestors") for path, _ in server.calls)
 
 
 @pytest.mark.parametrize("change", ["pair", "server", "user_id", "access_token", "libraries", "feature"])
@@ -210,17 +214,49 @@ def test_repeated_page_does_not_publish_partial_cache(monkeypatch, tmp_path):
     assert not list(tmp_path.glob("*.json"))
 
 
-def test_periodic_full_refresh_removes_deleted_entries(monkeypatch, tmp_path):
+def test_count_change_rereads_and_removes_deleted_entries(tmp_path):
     server = Server(item("a"), item("b"))
     source = {"type": "movie", "ids": {"tmdb": "1"}}
     assert common.resolve_item_id(adapter(server), source)
     del server.rows["b"]
     log_run_id.set("id-run-2")
-    monkeypatch.setattr(lookup.time, "time", lambda: 1000.0 + lookup._FULL_REFRESH_SECONDS)
     server.calls.clear()
     assert common.resolve_item_id(adapter(server), source) == "a"
-    assert "MinDateLastSaved" not in server.calls[0][1]
+    assert "MinDateLastSaved" in server.calls[0][1]
+    assert server.calls[1][1]["Limit"] == 0
+    assert "MinDateLastSaved" not in server.calls[2][1]
     assert list(json.loads(next(tmp_path.glob("*.json")).read_text())["rows"]) == ["a"]
+
+
+def test_unchanged_counts_never_reread_the_catalogue(monkeypatch):
+    server = Server(item("a", changed=100))
+    source = {"type": "movie", "ids": {"tmdb": "1"}}
+    assert common.resolve_item_id(adapter(server), source) == "a"
+    for run in range(2, 5):
+        log_run_id.set(f"id-run-{run}")
+        monkeypatch.setattr(lookup.time, "time", lambda run=run: 1000.0 + run * 86400 * 30)
+        server.calls.clear()
+        assert common.resolve_item_id(adapter(server), source) == "a"
+        assert [("MinDateLastSaved" in params, params.get("Limit")) for path, params in server.calls if path == "/Items"] == [
+            (True, 500), (False, 0)]
+
+
+def test_count_change_rereads_only_that_library(tmp_path):
+    server = Server(item("a", library="A", changed=100), item("b", library="B", external="2", changed=100),
+                    item("c", library="B", external="3", changed=100))
+    ad = adapter(server, history_libraries=["A", "B"])
+    assert common.resolve_item_id(ad, {"type": "movie", "ids": {"tmdb": "1"}}) == "a"
+    del server.rows["c"]
+    log_run_id.set("id-run-2")
+    server.calls.clear()
+    ad = adapter(server, history_libraries=["A", "B"])
+    assert common.resolve_item_id(ad, {"type": "movie", "ids": {"tmdb": "2"}}) == "b"
+    assert common.resolve_item_id(ad, {"type": "movie", "ids": {"tmdb": "1"}}) == "a"
+    full_reads = [params.get("ParentId") for _, params in server.calls
+                  if params.get("Limit") == 500 and "MinDateLastSaved" not in params and not params.get("Ids")]
+    assert full_reads == ["B"]
+    rows = json.loads(next(tmp_path.glob("*.json")).read_text())["rows"]
+    assert {iid: row["_cw_libraries"] for iid, row in rows.items()} == {"a": ["A"], "b": ["B"]}
 
 
 def test_unsupported_delta_filter_uses_metadata_only_full_refresh():
@@ -250,12 +286,13 @@ def test_history_prepares_cached_targets_in_batches_and_checks_current_ids():
     log_run_id.set("id-run-2")
     server.calls.clear()
     del server.rows["2"]
+    server.rows["unseen"] = item("unseen", external="901", changed=100)
     server.rows["3"]["ProviderIds"] = {"Tmdb": "900"}
     ad = adapter(server)
     lookup.prepare(ad, "history", sources)
     for n, source in enumerate(sources):
         assert common.resolve_item_id(ad, source) == (None if n in (2, 3) else str(n))
-    assert len(server.calls) == 3  # One delta query and two batched native-ID reads.
+    assert len(server.calls) == 4  # One delta query, one count and two batched native-ID reads.
     assert [len(params["Ids"].split(",")) for _, params in server.calls if params.get("Ids")] == [100, 5]
 
 
@@ -268,7 +305,7 @@ def test_new_episode_is_seen_next_run_without_rebuilding_series_catalogue():
     server.calls.clear()
     assert common.resolve_item_id(adapter(server), source) == "new"
     assert "MinDateLastSaved" in server.calls[0][1]
-    assert len(server.calls) == 3  # Delta, cached series validation, current episodes.
+    assert len(server.calls) == 4  # Delta, count, cached series validation, current episodes.
 
 
 def test_strict_title_only_item_is_left_unresolved_without_search():

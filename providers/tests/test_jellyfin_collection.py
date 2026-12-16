@@ -23,15 +23,13 @@ class FakeJellyfinClient:
     def get(self, path: str, params: dict[str, Any] | None = None) -> Resp:
         params = dict(params or {})
         self.calls.append((path, params))
-        if path == "/UserViews":
+        if path == "/Library/VirtualFolders":
             return Resp(
                 200,
-                {
-                    "Items": [
-                        {"Id": "lib-tv", "Name": "TV", "CollectionType": "tvshows"},
-                        {"Id": "lib-movies", "Name": "Movies", "CollectionType": "movies"},
-                    ]
-                },
+                [
+                    {"ItemId": "lib-tv", "Name": "TV", "CollectionType": "tvshows", "Locations": ["/media/tv"]},
+                    {"ItemId": "lib-movies", "Name": "Movies", "CollectionType": "movies", "Locations": ["/media/movies"]},
+                ],
             )
         if path == "/Items" and params.get("Ids") == "show-1":
             return Resp(
@@ -47,6 +45,8 @@ class FakeJellyfinClient:
                     ]
                 },
             )
+        if path == "/Items" and params.get("ParentId") not in (None, "lib-tv"):
+            return Resp(200, {"Items": [], "TotalRecordCount": 0})
         if path == "/Items":
             return Resp(
                 200,
@@ -56,6 +56,7 @@ class FakeJellyfinClient:
                             "Id": "show-1",
                             "Type": "Series",
                             "Name": "The Show",
+                            "Path": "/media/tv/The Show",
                             "AncestorIds": ["lib-tv"],
                             "ProviderIds": {"Tmdb": "12345", "Tvdb": "67890"},
                             "DateCreated": "2026-01-01T03:04:05Z",
@@ -75,6 +76,7 @@ class FakeJellyfinClient:
                             "Id": "ep-1",
                             "Type": "Episode",
                             "Name": "Pilot",
+                            "Path": "/media/tv/The Show/Season 1/Pilot.mkv",
                             "SeriesName": "The Show",
                             "SeriesId": "show-1",
                             "ParentIndexNumber": 1,

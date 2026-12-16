@@ -15,8 +15,7 @@ from ._common import (
     chunked,
     all_ext_pairs,
     get_series_episodes,
-    jf_get_library_roots,
-    jf_resolve_library_id,
+    jf_read_parents,
     jf_scope_history,
     make_logger,
     normalize as jelly_normalize,
@@ -30,6 +29,8 @@ from ._common import (
     sleep_ms,
     _pair_scope,
     _is_capture_mode,
+    drop_history_gate,
+    history_gate_path,
 )
 from ._routes import items as items_route, played as played_route, user_data as user_data_route, user_params
 from cw_platform.id_map import KEY_PRIORITY, canonical_key, minimal as id_minimal
@@ -332,30 +333,6 @@ def _epoch_to_iso_z(ts: int) -> str:
 
 
 
-# Deep lookup
-_lib_anc_cache: dict[str, str | None] = {}
-
-
-def _lib_id_via_ancestors(http: Any, iid: str, roots: Mapping[str, Any]) -> str | None:
-    if not iid:
-        return None
-    if iid in _lib_anc_cache:
-        return _lib_anc_cache[iid]
-    try:
-        r = http.get(f"/Items/{iid}/Ancestors", params={"Fields": "Id"})
-        if getattr(r, "status_code", 0) == 200:
-            root_keys = {str(k) for k in roots.keys()}
-            for a in (r.json() or []):
-                aid = str((a or {}).get("Id") or "")
-                if aid in root_keys:
-                    _lib_anc_cache[iid] = aid
-                    return aid
-    except Exception:
-        pass
-    _lib_anc_cache[iid] = None
-    return None
-
-
 # Series IDs fetcher
 _SERIES_META_CACHE: dict[str, dict[str, Any]] = {}
 
@@ -466,6 +443,7 @@ def _episode_show_ids(http: Any, uid: str, row: Mapping[str, Any]) -> tuple[str,
 # low-level Jellyfin writes
 def _mark_played(http: Any, uid: str, item_id: str, *, date_played_iso: str | None) -> bool:
     note_write("jellyfin", uid, item_id)
+    drop_history_gate(uid)
     try:
         params = {"DatePlayed": date_played_iso} if date_played_iso else None
         r = http.post(played_route(item_id), params=user_params(uid, params))
@@ -475,6 +453,7 @@ def _mark_played(http: Any, uid: str, item_id: str, *, date_played_iso: str | No
 
 
 def _unmark_played(http: Any, uid: str, item_id: str) -> bool:
+    drop_history_gate(uid)
     try:
         r = http.delete(played_route(item_id), params=user_params(uid))
         return getattr(r, "status_code", 0) in (200, 204)
@@ -487,6 +466,7 @@ def _normalize_watched(http: Any, uid: str, item_id: str, *, date_played_iso: st
     if date_played_iso:
         payload["LastPlayedDate"] = date_played_iso
     note_write("jellyfin", uid, item_id)
+    drop_history_gate(uid)
     try:
         r = http.post(user_data_route(str(item_id)), params=user_params(uid), json=payload)
         return getattr(r, "status_code", 0) in (200, 204)
@@ -673,7 +653,7 @@ def _episode_copies(
         return None
     wanted = _copy_ids(episode_ids)
     out: list[str] = []
-    for sid in [str(series_id), *(str(row["Id"]) for row in siblings)]:
+    for sid in (str(row["Id"]) for row in siblings):
         rows = _series_episode_rows(adapter, sid)
         if rows is None:
             return None
@@ -758,6 +738,92 @@ def _item_copies(adapter: Any, iid: str) -> list[str] | None:
     return [str(iid), *others]
 
 
+_GATE_VERSION = 1
+_GATE_OVERLAP_SECONDS = 120
+
+
+def _gate_total(adapter: Any, params: Mapping[str, Any]) -> tuple[int, Mapping[str, Any] | None]:
+    r = adapter.client.get(items_route(), params=user_params(adapter.cfg.user_id, {
+        "Recursive": True, "EnableTotalRecordCount": True, "EnableImages": False, **params,
+    }))
+    if getattr(r, "status_code", 0) != 200:
+        raise RuntimeError(f"jellyfin_history_gate_http_{getattr(r, 'status_code', 0)}")
+    body = r.json()
+    total = body.get("TotalRecordCount") if isinstance(body, Mapping) else None
+    rows = body.get("Items") if isinstance(body, Mapping) else None
+    if not isinstance(total, int) or not isinstance(rows, list):
+        raise ValueError("jellyfin_history_gate_invalid_response")
+    return total, rows[0] if rows and isinstance(rows[0], Mapping) else None
+
+
+def _gate_stamp(adapter: Any) -> dict[str, Any]:
+    total, newest = _gate_total(adapter, {
+        "IncludeItemTypes": "Movie,Episode", "Filters": "IsPlayed", "SortBy": "DatePlayed",
+        "SortOrder": "Descending", "Limit": 1, "EnableUserData": True,
+    })
+    if total <= 1:
+        raise ValueError("jellyfin_history_gate_total_unusable")
+    data = (newest or {}).get("UserData") or {}
+    return {"played": total, "newest_id": str((newest or {}).get("Id") or ""),
+            "newest": str(data.get("LastPlayedDate") or "")}
+
+
+def _gate_saved_since(adapter: Any, read_at: float) -> bool:
+    since = datetime.fromtimestamp(read_at - _GATE_OVERLAP_SECONDS, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    played, played_row = _gate_total(adapter, {"IncludeItemTypes": "Movie,Episode", "Filters": "IsPlayed",
+                                               "MinDateLastSaved": since, "Limit": 1})
+    series, series_row = _gate_total(adapter, {"IncludeItemTypes": "Series", "MinDateLastSaved": since, "Limit": 1})
+    return bool(played or played_row or series or series_row)
+
+
+def _gate_load(path: Any) -> dict[str, Any] | None:
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if (not isinstance(data, dict) or data.get("version") != _GATE_VERSION or not isinstance(data.get("stamp"), dict)
+            or not isinstance(data.get("events"), dict) or not isinstance(data.get("series_of"), dict)
+            or not isinstance(data.get("read_at"), (int, float))):
+        return None
+    return data
+
+
+def _gate_save(path: Any, data: Mapping[str, Any]) -> None:
+    tmp = f"{path}.tmp"
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, separators=(",", ":"), ensure_ascii=False)
+        os.replace(tmp, path)
+    except OSError as exc:
+        _dbg("history_gate_save_failed", error_type=type(exc).__name__)
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+def _gate_hit(adapter: Any, path: Any) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    try:
+        stamp = _gate_stamp(adapter)
+    except Exception as exc:
+        _dbg("history_gate_failed", error_type=type(exc).__name__)
+        return None, None
+    saved = _gate_load(path)
+    if saved is None or saved["stamp"] != stamp:
+        _dbg("history_gate_changed", reason="no_saved_read" if saved is None else "played_changed")
+        return stamp, None
+    try:
+        if _gate_saved_since(adapter, float(saved["read_at"])):
+            _dbg("history_gate_changed", reason="items_saved")
+            return stamp, None
+    except Exception as exc:
+        _dbg("history_gate_failed", error_type=type(exc).__name__)
+        return stamp, None
+    return stamp, saved
+
+
 # event index (watched_at)
 @retained_read
 def build_index(
@@ -772,7 +838,6 @@ def build_index(
     uid = adapter.cfg.user_id
     _SERIES_META_CACHE.clear()
     page_size = _history_page_size(adapter)
-    allow_deep = (os.environ.get("CW_JELLYFIN_HISTORY_DEEP_LOOKUP") or "").strip().lower() == "true"
     since_epoch = 0
     if isinstance(since, (int, float)):
         since_epoch = int(since)
@@ -790,15 +855,20 @@ def build_index(
             if isinstance(anc, (list, tuple)):
                 scope_libs = [str(x) for x in anc if x]
 
-    roots = jf_get_library_roots(adapter)
-    if roots:
-        _dbg("index_fetch_counts", source="library_roots", roots=list(sorted(roots.keys())))
+    gate_path = history_gate_path(adapter) if not since_epoch and not limit and item_ids is None else None
+    gate_stamp, gated = _gate_hit(adapter, gate_path) if gate_path else (None, None)
+    read_at = time.time()
+
+    if gated is not None:
+        query_parents, label = [], None
+    elif scope_libs or item_ids is None:
+        query_parents, label = jf_read_parents(adapter, scope_libs)
+    else:
+        query_parents, label = [None], None
+    if not scope_libs and gated is None:
+        _dbg("index_fetch_counts", source="library_list", libraries=[p for p in query_parents if p], by_path=label is not None)
 
     start = 0
-    query_parents: list[str | None] = []
-    query_parents.extend(sorted(scope_libs))
-    if not query_parents:
-        query_parents = [None]
     id_batches: list[list[str] | None] = [None] if item_ids is None else [list(batch) for batch in chunked(item_ids, 100)]
     queries = [(parent, batch) for parent in query_parents for batch in id_batches]
     scope_index = 0
@@ -816,7 +886,7 @@ def build_index(
             "Recursive": "true",
             "Filters": "IsPlayed",
             "Fields": (
-                "ProviderIds,Path,ParentId,LibraryId,AncestorIds,"
+                "ProviderIds,Path,ParentId,"
                 "Name,SeriesName,SeriesId,IndexNumber,ParentIndexNumber,UserData"
             ),
             "EnableImages": "false",
@@ -880,13 +950,7 @@ def build_index(
                 break
 
             m = jelly_normalize(row)
-            lib_id = current_parent or jf_resolve_library_id(
-                row,
-                roots,
-                scope_libs,
-                http,
-                allow_deep_lookup=allow_deep,
-            )
+            lib_id = current_parent or (label(row) if label else None)
 
             m = dict(m)
             m["library_id"] = lib_id
@@ -972,6 +1036,14 @@ def build_index(
         cur = out.get(key)
         if cur is None or (cur.get("watched_at") or "") < (ev.get("watched_at") or ""):
             out[key] = ev
+
+    if gated is not None:
+        out = gated["events"]
+        series_of = gated["series_of"]
+        _info("index_gate_hit", count=len(out), played=gate_stamp.get("played") if gate_stamp else None)
+    elif gate_path and gate_stamp:
+        _gate_save(gate_path, {"version": _GATE_VERSION, "stamp": gate_stamp, "read_at": read_at,
+                               "events": out, "series_of": series_of})
 
     if getattr(adapter, "history_all_copies", False):
         _attach_unplayed_copies(adapter, out, series_of)

@@ -53,6 +53,20 @@ def _isolated_plex_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 @pytest.fixture(autouse=True)
+def _isolated_jellyfin_libraries(monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.jellyfin import _libraries as jellyfin_libraries
+
+    monkeypatch.setattr(jellyfin_libraries, "_SERVERS", {})
+
+
+@pytest.fixture(autouse=True)
+def _isolated_emby_libraries(monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.emby import _libraries as emby_libraries
+
+    monkeypatch.setattr(emby_libraries, "_SERVERS", {})
+
+
+@pytest.fixture(autouse=True)
 def _isolated_flicklist_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from providers.sync.flicklist import _common as flicklist_common
 

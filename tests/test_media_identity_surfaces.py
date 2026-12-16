@@ -427,8 +427,7 @@ def test_jellyfin_legacy_show_shadow_does_not_create_phantom_rating(tmp_path, mo
     monkeypatch.setattr(_ratings, "_is_capture_mode", lambda: False)
     monkeypatch.setattr(_ratings, "_limit", lambda *a: 100)
     monkeypatch.setattr(_ratings, "jf_scope_ratings", lambda *a: {})
-    monkeypatch.setattr(_ratings, "jf_get_library_roots", lambda *a: {})
-    monkeypatch.setattr(_ratings, "jf_resolve_library_id", lambda *a: "")
+    monkeypatch.setattr(_ratings, "jf_read_parents", lambda adapter, selected: (sorted(selected) or [None], None))
     monkeypatch.setattr(_ratings, "_thaw_if_present", lambda *a: None)
     monkeypatch.setattr(_ratings, "_flush", lambda: None)
     rows = [{"Id": "show-id", "Type": "Series", "Name": "Show", "ProviderIds": {"Tmdb": "121"}, "UserRating": 6}]
