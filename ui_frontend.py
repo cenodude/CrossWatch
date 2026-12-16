@@ -3203,6 +3203,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
     </article>
     <article id="profile-airing" class="cw-hub-section" aria-labelledby="profile-airing-title">
       <div class="cw-hub-section-head"><h2 id="profile-airing-title">[[t:profile.overview.airingSoon]]</h2><div class="trk-calendar-actions">
+        <button type="button" id="profile-airing-premieres" class="cw-btn" data-hub-calendar="premieres" aria-haspopup="menu" aria-expanded="false" hidden><span class="material-symbols-rounded" aria-hidden="true">event_upcoming</span><span></span></button>
         <button type="button" class="cw-btn" data-hub-calendar="today">[[t:common.time.today]]</button>
         <button type="button" class="cw-btn" data-hub-calendar="previous" aria-label="[[t:profile.overview.previousDays]]"><span class="material-symbols-rounded" aria-hidden="true">chevron_left</span></button>
         <button type="button" class="cw-btn" data-hub-calendar="next" aria-label="[[t:profile.overview.nextDays]]"><span class="material-symbols-rounded" aria-hidden="true">chevron_right</span></button>

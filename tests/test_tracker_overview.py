@@ -271,6 +271,56 @@ def test_series_progress_counts_only_aired_episodes_and_hides_announced_seasons(
     assert not caught_up["continue"]
 
 
+def test_premiere_lists_the_next_dated_season_after_a_followed_one():
+    watched = {(1, n) for n in range(1, 5)} | {(2, 1)}
+    premieres = show_overview({"key": "tmdb:1", "title": "Show", "year": 2025}, watched, Announced(), DAY)["premieres"]
+    assert premieres == [{"key": "tmdb:1:3", "ref": {"show": "tmdb:1"}, "type": "show", "title": "Show", "year": 2025, "season": 3,
+                          "air_date": "2027-05-01", "show_ids": {"tmdb": "1"}, "art": {"kind": "tv", "tmdb": "1"}}]
+    assert show_overview({"key": "tmdb:1", "title": "Show"}, {(1, 1)}, Metadata(), DAY)["premieres"][0]["air_date"] == (DAY + timedelta(days=20)).isoformat()
+
+
+def test_premiere_skips_seasons_after_an_unwatched_one_and_already_started_seasons():
+    assert "premieres" not in show_overview({"key": "tmdb:1", "title": "Show"}, {(1, 1)}, Announced(), DAY)
+    assert "premieres" not in show_overview({"key": "tmdb:1", "title": "Show"}, {(2, 1), (3, 1)}, Announced(), DAY)
+
+
+class Between(Announced):
+    def lookup(self, kind, tmdb, *, season=None, **kwargs):
+        found = super().lookup(kind, tmdb, season=season, **kwargs)
+        if season is None:
+            found.data.pop("next_episode_to_air")
+        return found
+
+
+class PremiereEpisode(Announced):
+    def lookup(self, kind, tmdb, *, season=None, **kwargs):
+        found = super().lookup(kind, tmdb, season=season, **kwargs)
+        if season is None:
+            found.data["next_episode_to_air"] = {"season_number": 3, "episode_number": 1, "air_date": "2027-04-30"}
+        return found
+
+
+def test_premiere_prefers_the_first_episode_date_over_the_season_date():
+    watched = {(1, n) for n in range(1, 5)} | {(2, n) for n in range(1, 9)}
+    data = show_overview({"key": "tmdb:1", "title": "Show"}, watched, PremiereEpisode(last=(2, 8)), DAY)
+    assert [row["air_date"] for row in data["premieres"]] == ["2027-04-30"]
+    assert [(row["season"], row["episode"], row["air_date"]) for row in data["returning"]] == [(3, 1, "2027-04-30")]
+
+
+def test_coming_back_lists_the_next_dated_episode_only_when_caught_up():
+    caught_up = {(1, n) for n in range(1, 5)} | {(2, n) for n in range(1, 5)}
+    back = show_overview({"key": "tmdb:1", "title": "Show", "last_watched": "2026-11-08T20:00:00Z"}, caught_up, Announced(), DAY)["returning"]
+    assert [(row["season"], row["episode"], row["air_date"], row["date"]) for row in back] == [(2, 5, "2026-11-20", "2026-11-08T20:00:00Z")]
+    assert "returning" not in show_overview({"key": "tmdb:1", "title": "Show"}, caught_up - {(2, 4)}, Announced(), DAY)
+    assert "returning" not in show_overview({"key": "tmdb:1", "title": "Show", "status": "completed"}, caught_up, Announced(), DAY)
+
+
+def test_coming_back_falls_back_to_the_dated_premiere_between_seasons():
+    watched = {(1, n) for n in range(1, 5)} | {(2, n) for n in range(1, 9)}
+    back = show_overview({"key": "tmdb:1", "title": "Show"}, watched, Between(last=(2, 8)), DAY)["returning"]
+    assert [(row["key"], row["season"], row["episode"], row["air_date"]) for row in back] == [("tmdb:1:3", 3, None, "2027-05-01")]
+
+
 def test_series_progress_trusts_watched_episodes_over_a_stale_last_aired():
     stale = {"last_episode_to_air": {"season_number": 2, "episode_number": 2, "air_date": "2026-11-01"}}
     watched = {(1, n) for n in range(1, 5)} | {(2, n) for n in range(1, 6)}

@@ -988,6 +988,9 @@
     },
     "airing": {
       "premiere": "季首播",
+      "premieres_one": "{{count}} 個季首播",
+      "premieres_other": "{{count}} 個季首播",
+      "premieresTitle": "季首播",
       "inDays_one": "{{count}} 天後",
       "inDays_other": "{{count}} 天後",
       "needsTmdb": "在設定中新增 TMDB API 金鑰以查看即將播出的集數。",
@@ -1834,7 +1837,16 @@
         "hold": "暫停中",
         "holdHint": "你暫停追的劇集",
         "all": "所有劇集",
-        "allHint": "每部劇及其下一集"
+        "allHint": "每部劇及其下一集",
+        "returning": "即將回歸",
+        "returningHint": "已追上，等待下一集"
+      },
+      "returning": {
+        "premiere": "第 {{season}} 季首播",
+        "episode": "新一集",
+        "days_one": "天",
+        "days_other": "天",
+        "first": "最先回歸"
       },
       "badgeNew_one": "{{count}} 集新",
       "badgeNew_other": "{{count}} 集新",
@@ -1860,7 +1872,8 @@
         "shows": "劇集",
         "new": "有新劇集",
         "episodes": "待看集數",
-        "time": "追上所需時間"
+        "time": "追上所需時間",
+        "returning": "即將回歸"
       },
       "updating": "正在更新",
       "stalled": {

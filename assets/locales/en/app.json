@@ -988,6 +988,9 @@
     },
     "airing": {
       "premiere": "Season premiere",
+      "premieres_one": "{{count}} premiere",
+      "premieres_other": "{{count}} premieres",
+      "premieresTitle": "Season premieres",
       "inDays_one": "In {{count}} day",
       "inDays_other": "In {{count}} days",
       "needsTmdb": "Add a TMDB API key in Settings to see upcoming episodes.",
@@ -1834,7 +1837,16 @@
         "hold": "On hold",
         "holdHint": "Shows you put on hold",
         "all": "All shows",
-        "allHint": "Every show with its next episode"
+        "allHint": "Every show with its next episode",
+        "returning": "Coming back",
+        "returningHint": "Caught up, waiting for the next episode"
+      },
+      "returning": {
+        "premiere": "Season {{season}} premiere",
+        "episode": "New episode",
+        "days_one": "day",
+        "days_other": "days",
+        "first": "Back first"
       },
       "badgeNew_one": "{{count}} new",
       "badgeNew_other": "{{count}} new",
@@ -1860,7 +1872,8 @@
         "shows": "Shows",
         "new": "With new episodes",
         "episodes": "Episodes to go",
-        "time": "Time to catch up"
+        "time": "Time to catch up",
+        "returning": "Coming back"
       },
       "updating": "Updating",
       "stalled": {

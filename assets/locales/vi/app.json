@@ -988,6 +988,9 @@
     },
     "airing": {
       "premiere": "Mở màn mùa",
+      "premieres_one": "{{count}} mở màn mùa",
+      "premieres_other": "{{count}} mở màn mùa",
+      "premieresTitle": "Mở màn mùa",
       "inDays_one": "Sau {{count}} ngày",
       "inDays_other": "Sau {{count}} ngày",
       "needsTmdb": "Thêm khóa API TMDB trong Cài đặt để xem các tập sắp phát sóng.",
@@ -1834,7 +1837,16 @@
         "hold": "Tạm dừng",
         "holdHint": "Phim bạn đã tạm dừng",
         "all": "Tất cả phim bộ",
-        "allHint": "Mọi chương trình cùng tập tiếp theo"
+        "allHint": "Mọi chương trình cùng tập tiếp theo",
+        "returning": "Sắp trở lại",
+        "returningHint": "Đã xem kịp, đang chờ tập tiếp theo"
+      },
+      "returning": {
+        "premiere": "Mở màn mùa {{season}}",
+        "episode": "Tập mới",
+        "days_one": "ngày",
+        "days_other": "ngày",
+        "first": "Trở lại sớm nhất"
       },
       "badgeNew_one": "{{count}} mới",
       "badgeNew_other": "{{count}} mới",
@@ -1860,7 +1872,8 @@
         "shows": "Phim bộ",
         "new": "Có tập mới",
         "episodes": "Tập còn lại",
-        "time": "Thời gian để bắt kịp"
+        "time": "Thời gian để bắt kịp",
+        "returning": "Sắp trở lại"
       },
       "updating": "Đang cập nhật",
       "stalled": {

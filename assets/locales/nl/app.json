@@ -988,6 +988,9 @@
     },
     "airing": {
       "premiere": "Seizoenspremière",
+      "premieres_one": "{{count}} première",
+      "premieres_other": "{{count}} premières",
+      "premieresTitle": "Seizoenspremières",
       "inDays_one": "Over {{count}} dag",
       "inDays_other": "Over {{count}} dagen",
       "needsTmdb": "Voeg een TMDB API-sleutel toe in Instellingen om komende afleveringen te zien.",
@@ -1834,7 +1837,16 @@
         "hold": "In de wacht",
         "holdHint": "Series die je in de wacht hebt gezet",
         "all": "Alle series",
-        "allHint": "Elke serie met de volgende aflevering"
+        "allHint": "Elke serie met de volgende aflevering",
+        "returning": "Komt terug",
+        "returningHint": "Bijgekeken, wacht op de volgende aflevering"
+      },
+      "returning": {
+        "premiere": "Première seizoen {{season}}",
+        "episode": "Nieuwe aflevering",
+        "days_one": "dag",
+        "days_other": "dagen",
+        "first": "Als eerste terug"
       },
       "badgeNew_one": "{{count}} nieuw",
       "badgeNew_other": "{{count}} nieuw",
@@ -1860,7 +1872,8 @@
         "shows": "Series",
         "new": "Met nieuwe afleveringen",
         "episodes": "Nog te kijken",
-        "time": "Tijd om bij te komen"
+        "time": "Tijd om bij te komen",
+        "returning": "Komt terug"
       },
       "updating": "Bijwerken",
       "stalled": {
