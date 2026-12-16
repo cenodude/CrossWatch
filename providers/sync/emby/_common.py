@@ -7,7 +7,7 @@ from cw_platform import capture_mode
 from cw_platform.path_matching import media_paths
 from .._path_matching import path_fallback
 from cw_platform.interactive_reads import retained_read
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
@@ -22,6 +22,14 @@ from cw_platform.id_map import minimal as id_minimal, canonical_key
 from cw_platform.log_context import log_run_id
 from cw_platform.config_base import state_dir as cw_state_dir
 from .._log import log as cw_log
+from ._libraries import (
+    LibraryLookupError,
+    adapter_key,
+    adapter_library_of,
+    client_getter,
+    library_folders,
+    library_of,
+)
 
 _STATE_DIR: Path | None = None
 
@@ -48,6 +56,25 @@ def _safe_scope(value: str) -> str:
     while "__" in s:
         s = s.replace("__", "_")
     return s[:96] if s else "default"
+
+
+def _gate_account(user_id: Any) -> str:
+    return sha256(str(user_id or "").strip().lower().replace("-", "").encode()).hexdigest()[:16]
+
+
+def history_gate_path(adapter: Any, *, with_item_ids: bool = False) -> Path | None:
+    cfg = getattr(adapter, "cfg", None)
+    config = getattr(adapter, "config", None)
+    scope = config.get("_cw_pair_scope") if isinstance(config, Mapping) else None
+    scope = str(scope or _pair_scope() or "")
+    server = str(getattr(cfg, "server", "") or "")
+    user = str(getattr(cfg, "user_id", "") or "")
+    token = str(getattr(cfg, "access_token", "") or "")
+    if not server or not user or not token or not scope or scope.lower() in {"none", "default", "unscoped"} or _is_capture_mode():
+        return None
+    identity = [scope, server, user, token, sorted(emby_selected_library_ids(cfg, "history")), with_item_ids]
+    digest = sha256(json.dumps(identity, separators=(",", ":")).encode()).hexdigest()
+    return _state_dir() / f"emby_history_gate.{_gate_account(user)}.{digest}.json"
 
 
 def scope_safe() -> str:
@@ -430,118 +457,48 @@ def emby_scope_any(cfg: CfgLike) -> dict[str, Any]:
     return _emby_scope_from_list(libs)
 
 
-def emby_build_library_roots(http: Any, user_id: str | None = None) -> dict[str, dict[str, Any]]:
-    roots: dict[str, dict[str, Any]] = {}
+# library reads / labels
+def emby_read_parents(
+    adapter: Any,
+    selected: Iterable[str],
+) -> tuple[list[str | None], Callable[[Mapping[str, Any]], str | None] | None]:
+    parents: list[str | None] = list(sorted({str(x) for x in selected if x}))
+    if parents:
+        return parents, None
+    key = adapter_key(adapter)
+    get = client_getter(adapter.client)
+    uid = str(getattr(adapter.cfg, "user_id", "") or "")
     try:
-        r = http.get(f"/Users/{user_id}/Views") if user_id else http.get("/Library/MediaFolders")
-    except Exception:
-        r = None
+        folders = library_folders(key, get)
+    except Exception as exc:
+        cw_log("EMBY", "common", "debug", "library_list_failed", error_type=type(exc).__name__)
+        folders = None
+    if not folders:
+        return [None], None
+    series_libs: dict[str, str | None] = {}
+
+    def label(row: Mapping[str, Any]) -> str | None:
+        if not row.get("Path") and row.get("SeriesId"):
+            return series_libs.get(str(row["SeriesId"]))
+        try:
+            lib_id = library_of(key, get, uid, row, ancestors=False)
+        except LibraryLookupError:
+            lib_id = None
+        if row.get("Type") == "Series" and row.get("Id"):
+            series_libs[str(row["Id"])] = lib_id
+        return lib_id
+    return [None], label
+
+
+def _row_in_libraries(adapter: Any, row: Mapping[str, Any], selected_libs: set[str]) -> bool:
+    if not row:
+        return False
+    if emby_item_library_ids(row) & selected_libs:
+        return True
     try:
-        if r is not None and getattr(r, "status_code", 0) == 200:
-            data = r.json() or {}
-            for item in data.get("Items") or data.get("ItemsList") or []:
-                if not isinstance(item, Mapping):
-                    continue
-                lid = str(item.get("Id") or item.get("Key") or "").strip()
-                if not lid:
-                    continue
-                ctyp = str(item.get("CollectionType") or item.get("Type") or "").strip().lower()
-                if "movie" in ctyp:
-                    typ = "movie"
-                elif "series" in ctyp or "tv" in ctyp:
-                    typ = "show"
-                else:
-                    typ = ctyp or "lib"
-                roots[lid] = {"id": lid, "type": typ, "raw": item}
-    except Exception:
-        pass
-    if (os.environ.get("CW_DEBUG") or os.environ.get("CW_EMBY_DEBUG")) and roots:
-        cw_log("EMBY", "common", "debug", "index_fetch_counts", source="library_roots", roots=sorted(roots.keys()))
-    return roots
-
-
-def emby_get_library_roots(adapter: Any) -> dict[str, dict[str, Any]]:
-    roots = getattr(adapter, "_emby_library_roots", None)
-    if isinstance(roots, dict) and roots:
-        return roots
-    http = getattr(adapter, "client", None)
-    cfg = getattr(adapter, "cfg", None)
-    user_id = getattr(cfg, "user_id", None) if cfg is not None else None
-    if not http:
-        return {}
-    roots = emby_build_library_roots(http, str(user_id or "") or None)
-    setattr(adapter, "_emby_library_roots", roots)
-    return roots
-
-
-_emby_lib_anc_cache: dict[str, str | None] = {}
-
-
-def _emby_lib_id_via_ancestors(http: Any, user_id: str | None, item_id: str, roots: Mapping[str, Any]) -> str | None:
-    if not item_id:
-        return None
-    if item_id in _emby_lib_anc_cache:
-        return _emby_lib_anc_cache[item_id]
-    try:
-        params = {"Fields": "Id"}
-        if user_id:
-            params["UserId"] = str(user_id)
-        response = http.get(f"/Items/{item_id}/Ancestors", params=params)
-        if getattr(response, "status_code", 0) == 200:
-            root_keys = {str(k) for k in (roots or {}).keys()}
-            for ancestor in response.json() or []:
-                aid = str((ancestor or {}).get("Id") or "").strip()
-                if aid in root_keys:
-                    _emby_lib_anc_cache[item_id] = aid
-                    return aid
-    except Exception:
-        pass
-    _emby_lib_anc_cache[item_id] = None
-    return None
-
-
-def emby_resolve_library_id(
-    row: Mapping[str, Any],
-    roots: Mapping[str, Mapping[str, Any]],
-    scope_libs: list[str] | None = None,
-    http: Any | None = None,
-    user_id: str | None = None,
-    *,
-    allow_deep_lookup: bool = False,
-) -> str | None:
-    if scope_libs and len(scope_libs) == 1:
-        return str(scope_libs[0])
-
-    candidates: list[str] = []
-    for key in ("library_id", "LibraryId", "CollectionFolderId", "ParentId"):
-        value = row.get(key)
-        if value is not None:
-            candidates.append(str(value))
-    ancestors = row.get("AncestorIds") or []
-    if isinstance(ancestors, (list, tuple)):
-        candidates.extend(str(value) for value in ancestors if value is not None)
-
-    root_keys = {str(key) for key in (roots or {}).keys()}
-    for candidate in candidates:
-        if candidate in root_keys:
-            return candidate
-
-    if allow_deep_lookup and http and row.get("Id"):
-        found = _emby_lib_id_via_ancestors(http, user_id, str(row["Id"]), roots)
-        if found:
-            return found
-
-    want: str | None = None
-    typ = str(row.get("Type") or row.get("type") or "").strip().lower()
-    if typ in ("movie", "video"):
-        want = "movie"
-    elif typ in ("episode", "series", "season", "show"):
-        want = "show"
-    if want:
-        for lib_id, meta in roots.items():
-            if str((meta or {}).get("type") or "").lower() == want:
-                return str(lib_id)
-    return None
+        return adapter_library_of(adapter, row) in selected_libs
+    except LibraryLookupError:
+        return False
 
 
 # type & id helpers
@@ -1636,7 +1593,7 @@ def _direct_query_by_pairs(
         "AnyProviderIdEquals": ",".join(pairs),
         "IncludeItemTypes": include_types,
         "Recursive": True,
-        "Fields": "ProviderIds,ProductionYear,Type,IndexNumber,ParentIndexNumber,SeriesId,ParentId,CollectionFolderId,AncestorIds,LibraryId,Name",
+        "Fields": "ProviderIds,ProductionYear,Type,IndexNumber,ParentIndexNumber,SeriesId,ParentId,Name",
         "Limit": 50,
         "EnableTotalRecordCount": True,
         "UserId": uid,
@@ -1760,12 +1717,12 @@ def resolve_item_id(adapter: Any, it: Mapping[str, Any], *, feature: str = "hist
         try:
             response = http.get(
                 f"/Users/{uid}/Items/{em}",
-                params={"Fields": "ProviderIds,ProductionYear,LibraryId,CollectionFolderId,AncestorIds,ParentId,Type,Name"},
+                params={"Fields": "ProviderIds,ProductionYear,ParentId,Type,Name,Path"},
             )
             row = response.json() or {} if getattr(response, "status_code", 0) == 200 else {}
         except Exception:
             row = {}
-        if selected_libs and not emby_filter_library_candidates([row] if row else [], selected_libs):
+        if selected_libs and not _row_in_libraries(adapter, row, selected_libs):
             setattr(adapter, "_emby_last_resolve_hint", "outside_library_scope")
             cw_log("EMBY", "common", "debug", "target_candidate_outside_library_scope", item_id=str(em), allowed_library_ids=sorted(selected_libs), resolution_method="provider_id")
         elif row and str(row.get("Id") or "") == str(em) and _native_row_matches_request(row, ids, want_type=t, title=title, year=year, strict=strict):

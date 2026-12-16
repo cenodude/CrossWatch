@@ -13,11 +13,13 @@ from typing import Any, Mapping
 
 from . import _common as common
 
-_VERSION = 1
-_FULL_REFRESH_SECONDS = 86400
+_VERSION = 2
 _OVERLAP_SECONDS = 120
+_PROBE_SECONDS = 86400
+_LIBS = "_cw_libraries"
 _PAGE_SIZE = 500
 _FIELDS = "ProviderIds,Type,Name,ProductionYear,ParentId,CollectionFolderId,AncestorIds,LibraryId"
+_REQUEST_FIELDS = "ProviderIds,ParentId"
 
 
 def _cache_path(adapter: Any, feature: str) -> Path | None:
@@ -39,16 +41,26 @@ def _compact(row: Mapping[str, Any]) -> dict[str, Any]:
     return {key: row[key] for key in ("Id", *_FIELDS.split(",")) if key in row}
 
 
-def _fetch(adapter: Any, feature: str, *, after: float | None = None) -> dict[str, dict[str, Any]]:
+def _parents(adapter: Any, feature: str) -> list[str | None]:
+    return list(sorted(common.jf_selected_library_ids(adapter.cfg, feature))) or [None]
+
+
+def _fetch(
+    adapter: Any,
+    feature: str,
+    *,
+    after: float | None = None,
+    parents: list[str | None] | None = None,
+) -> dict[str, dict[str, Any]]:
     selected = common.jf_selected_library_ids(adapter.cfg, feature)
     out: dict[str, dict[str, Any]] = {}
-    for parent in sorted(selected) or [None]:
+    for parent in _parents(adapter, feature) if parents is None else parents:
         start = 0
         seen: set[tuple[str, ...]] = set()
         while True:
             params = {
                 "userId": adapter.cfg.user_id, "Recursive": True,
-                "IncludeItemTypes": "Movie,Series", "Fields": _FIELDS,
+                "IncludeItemTypes": "Movie,Series", "Fields": _REQUEST_FIELDS,
                 "EnableImages": False, "EnableUserData": False, "CollapseBoxSetItems": False,
                 "EnableTotalRecordCount": False, "StartIndex": start, "Limit": _PAGE_SIZE,
             }
@@ -72,7 +84,12 @@ def _fetch(adapter: Any, feature: str, *, after: float | None = None) -> dict[st
             scoped = common.jf_filter_library_candidates(rows, selected, trust_query_scope=True)
             for row in scoped:
                 if row.get("Type") in {"Movie", "Series"}:
-                    out[str(row["Id"])] = _compact(row)
+                    iid = str(row["Id"])
+                    libraries = set((out.get(iid) or {}).get(_LIBS) or ())
+                    compact = _compact(row)
+                    if parent:
+                        compact[_LIBS] = sorted(libraries | {parent})
+                    out[iid] = compact
             common._dbg("identity_index_page", lookup_feature=feature, count=len(rows), start=start,
                         refresh="delta" if after is not None else "full")
             if len(rows) < _PAGE_SIZE:
@@ -91,8 +108,7 @@ def _load(path: Path | None) -> dict[str, Any] | None:
         if any(not isinstance(row, dict) or str(row.get("Id")) != iid for iid, row in data["rows"].items()):
             return None
         data["refreshed"] = float(data["refreshed"])
-        data["full_refresh"] = float(data["full_refresh"])
-        if not isfinite(data["refreshed"]) or not isfinite(data["full_refresh"]):
+        if not isfinite(data["refreshed"]):
             return None
         return data
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
@@ -116,6 +132,51 @@ def _save(path: Path | None, data: dict[str, Any]) -> None:
             temporary.unlink(missing_ok=True)
 
 
+def _count(adapter: Any, parent: str | None) -> int:
+    params = {
+        "userId": adapter.cfg.user_id, "Recursive": True, "IncludeItemTypes": "Movie,Series",
+        "EnableImages": False, "EnableUserData": False, "CollapseBoxSetItems": False,
+        "EnableTotalRecordCount": True, "Limit": 0,
+    }
+    if parent:
+        params["ParentId"] = parent
+    response = adapter.client.get("/Items", params=params)
+    if response.status_code != 200:
+        raise RuntimeError(f"identity_count_http_{response.status_code}")
+    body = response.json()
+    total = body.get("TotalRecordCount") if isinstance(body, dict) else None
+    if not isinstance(total, int) or total < 0:
+        raise ValueError("invalid_identity_count_response")
+    return total
+
+
+def _changed_libraries(adapter: Any, feature: str, rows: Mapping[str, Mapping[str, Any]]) -> list[str | None]:
+    out: list[str | None] = []
+    for parent in _parents(adapter, feature):
+        stored = len(rows) if parent is None else sum(parent in (row.get(_LIBS) or ()) for row in rows.values())
+        if _count(adapter, parent) != stored:
+            out.append(parent)
+    return out
+
+
+def _replace_libraries(
+    rows: Mapping[str, dict[str, Any]],
+    parents: list[str | None],
+    fetched: Mapping[str, dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    if None in parents:
+        return dict(fetched)
+    out: dict[str, dict[str, Any]] = {}
+    for iid, row in rows.items():
+        libraries = set(row.get(_LIBS) or ()) - set(parents)
+        if libraries:
+            out[iid] = {**row, _LIBS: sorted(libraries)}
+    for iid, row in fetched.items():
+        libraries = set((out.get(iid) or {}).get(_LIBS) or ()) | set(row.get(_LIBS) or ())
+        out[iid] = {**row, _LIBS: sorted(libraries)}
+    return out
+
+
 def _catalogue(adapter: Any, feature: str) -> dict[str, Any] | None:
     cache = common._targeted_cache(adapter, feature)
     key = ("identity_catalogue",)
@@ -127,26 +188,26 @@ def _catalogue(adapter: Any, feature: str) -> dict[str, Any] | None:
     previous = _load(path)
     now = time.time()
     full = (previous is None or now < previous["refreshed"]
-            or now - previous["full_refresh"] >= _FULL_REFRESH_SECONDS
             or previous.get("delta_supported") is False)
     try:
-        if previous is not None and not full:
-            after = previous["refreshed"] - _OVERLAP_SECONDS
-            rows = dict(previous["rows"])
-            full_refresh = previous["full_refresh"]
+        refetched: list[str | None] = []
+        if full or previous is None:
+            changed = _fetch(adapter, feature)
+            rows = dict(changed)
         else:
-            after = None
-            rows = {}
-            full_refresh = now
-        changed = _fetch(adapter, feature, after=after)
-        rows.update(changed)
+            changed = _fetch(adapter, feature, after=previous["refreshed"] - _OVERLAP_SECONDS)
+            rows = {**previous["rows"], **changed}
+            refetched = _changed_libraries(adapter, feature, rows)
+            if refetched:
+                fetched = _fetch(adapter, feature, parents=refetched)
+                rows = _replace_libraries(rows, refetched, fetched)
+                changed.update(fetched)
         delta_supported = previous.get("delta_supported", True) if previous else True
         if previous is None:
             # Unsupported query parameters can be silently ignored by Jellyfin.
             # A future-date probe must return no rows before enabling deltas.
-            delta_supported = not _fetch(adapter, feature, after=now + _FULL_REFRESH_SECONDS)
-        data = {"version": _VERSION, "rows": rows, "refreshed": now,
-                "full_refresh": full_refresh, "delta_supported": delta_supported}
+            delta_supported = not _fetch(adapter, feature, after=now + _PROBE_SECONDS)
+        data = {"version": _VERSION, "rows": rows, "refreshed": now, "delta_supported": delta_supported}
         _save(path, data)
         index: dict[str, list[dict[str, Any]]] = {}
         for row in rows.values():
@@ -154,7 +215,8 @@ def _catalogue(adapter: Any, feature: str) -> dict[str, Any] | None:
         result = {"index": index, "fresh": set(changed), "validated": {}}
         cache[key] = result
         common._dbg("identity_index_ready", lookup_feature=feature, refresh="full" if full else "delta",
-                    items=len(rows), changed=len(changed), delta_supported=delta_supported)
+                    items=len(rows), changed=len(changed), refetched_libraries=len(refetched),
+                    delta_supported=delta_supported)
         return result
     except Exception as exc:
         common._dbg("identity_index_failed", lookup_feature=feature, error_type=type(exc).__name__)
@@ -170,15 +232,12 @@ def find(adapter: Any, feature: str, kind: str, pairs: list[str], *, strict: boo
     candidates = {str(row["Id"]): row for pair in pairs for row in catalogue["index"].get(pair, [])
                   if row.get("Type") == kind}
     found = []
-    selected = common.jf_selected_library_ids(adapter.cfg, feature)
     for iid, row in sorted(candidates.items()):
         if iid not in catalogue["fresh"]:
-            # Validate persisted matches, including deleted items, changed IDs
-            # and items moved out of the pair's selected libraries.
             if iid not in catalogue["validated"]:
                 current: dict[str, Any] | None
                 try:
-                    response = adapter.client.get(f"/Items/{iid}", params={"userId": adapter.cfg.user_id, "Fields": _FIELDS})
+                    response = adapter.client.get(f"/Items/{iid}", params={"userId": adapter.cfg.user_id, "Fields": _REQUEST_FIELDS})
                     if response.status_code in (400, 404):
                         current = {}
                     elif response.status_code != 200:
@@ -187,13 +246,6 @@ def find(adapter: Any, feature: str, kind: str, pairs: list[str], *, strict: boo
                         current = response.json()
                         if not isinstance(current, dict) or str(current.get("Id") or "") != iid:
                             current = None
-                    if current and selected:
-                        ancestors = adapter.client.get(f"/Items/{iid}/Ancestors", params={"userId": adapter.cfg.user_id})
-                        allowed = ancestors.json() if ancestors.status_code == 200 else None
-                        if not isinstance(allowed, list):
-                            current = None
-                        elif not any(isinstance(a, dict) and str(a.get("Id")) in selected for a in allowed):
-                            current = {}
                 except Exception:
                     current = None
                 catalogue["validated"][iid] = current
@@ -225,9 +277,6 @@ def prepare(adapter: Any, feature: str, items: Any) -> None:
     catalogue = _catalogue(adapter, feature)
     if catalogue is None:
         return
-    # Scoped matches also require current ancestry verification; find handles it.
-    if common.jf_selected_library_ids(adapter.cfg, feature):
-        return
     pending = sorted({str(row["Id"]) for kind, pairs in requested for pair in pairs
                       for row in catalogue["index"].get(pair, []) if row.get("Type") == kind
                       and str(row["Id"]) not in catalogue["fresh"]
@@ -236,7 +285,7 @@ def prepare(adapter: Any, feature: str, items: Any) -> None:
         batch = pending[offset:offset + 100]
         try:
             response = adapter.client.get("/Items", params={
-                "userId": adapter.cfg.user_id, "Ids": ",".join(batch), "Fields": _FIELDS,
+                "userId": adapter.cfg.user_id, "Ids": ",".join(batch), "Fields": _REQUEST_FIELDS,
                 "EnableImages": False, "EnableUserData": False, "Limit": len(batch),
             })
             if response.status_code != 200:

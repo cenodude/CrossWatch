@@ -11,8 +11,7 @@ from typing import Any, Iterable, Mapping
 from cw_platform.id_map import canonical_key, migrate_media_records, minimal as id_minimal
 from ._common import (
     state_file,
-    jf_get_library_roots,
-    jf_resolve_library_id,
+    jf_read_parents,
     jf_scope_ratings,
     make_logger,
     normalize as jelly_normalize,
@@ -263,11 +262,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
             if isinstance(anc, (list, tuple)):
                 scope_libs = [str(x) for x in anc if x]
 
-    roots = jf_get_library_roots(adapter)
-    query_parents: list[str | None] = []
-    query_parents.extend(sorted(scope_libs))
-    if not query_parents:
-        query_parents = [None]
+    query_parents, label = jf_read_parents(adapter, scope_libs)
     scope_index = 0
     seen_pages: set[tuple[str, ...]] = set()
 
@@ -287,7 +282,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
             "fields": (
                 "ProviderIds,ProductionYear,UserData,UserRating,Type,"
                 "IndexNumber,ParentIndexNumber,SeriesName,Name,"
-                "ParentId,LibraryId,AncestorIds"
+                "ParentId" + (",Path" if label else "")
             ),
             "startIndex": start,
             "limit": page,
@@ -335,7 +330,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
 
             try:
                 m_norm = jelly_normalize(row)
-                lib_id = current_parent or jf_resolve_library_id(row, roots, scope_libs, http)
+                lib_id = current_parent or (label(row) if label else None)
                 m = dict(m_norm)
                 m["library_id"] = lib_id
                 m["rating"] = round(rf, 1)

@@ -212,7 +212,7 @@ def test_jellyfin_progress_uses_supported_fields_and_keeps_user_timestamp():
         def get(self, path, params=None):
             assert params is not None
             calls.append((path, params))
-            assert set(params.get("Fields", "").split(",")) <= {"ProviderIds", "ParentId"}
+            assert set(params.get("Fields", "").split(",")) <= {"ProviderIds", "ParentId", "Path"}
             assert params["EnableUserData"] is True
             return SimpleNamespace(status_code=200, json=lambda: {"Items": [row], "TotalRecordCount": 1})
     adapter = SimpleNamespace(client=Http(), cfg=SimpleNamespace(user_id="user"))
@@ -238,9 +238,9 @@ def test_jellyfin_progress_revalidates_scope_without_membership_fields():
                 assert params["ParentId"] in {"library-a", "library-b"}
                 body = {"Items": rows, "TotalRecordCount": len(rows)}
             elif path == "/Items/folder/Ancestors":
-                body = [{"Id": "library-b"}, {"Id": "root"}]
+                body = [{"Id": "library-b", "Type": "CollectionFolder"}, {"Id": "root", "Type": "UserRootFolder"}]
             elif path == "/Items/outside/Ancestors":
-                body = [{"Id": "library-c"}, {"Id": "root"}]
+                body = [{"Id": "library-c", "Type": "CollectionFolder"}, {"Id": "root", "Type": "UserRootFolder"}]
             else:
                 pytest.fail(f"Unexpected request: {path}")
             return SimpleNamespace(status_code=200, json=lambda: body)
@@ -250,8 +250,8 @@ def test_jellyfin_progress_revalidates_scope_without_membership_fields():
         result = _progress.build_index(adapter)
         assert set(result) == {"tmdb:1", "tmdb:2", "tmdb:4"}
         assert all(item["library_id"] == "library-b" for item in result.values())
-    assert calls.count("/Items/folder/Ancestors") == 2
-    assert calls.count("/Items/outside/Ancestors") == 2
+    assert calls.count("/Items/folder/Ancestors") == 1
+    assert calls.count("/Items/outside/Ancestors") == 1
 
 
 @pytest.mark.parametrize("status,body", [(503, []), (200, {"Items": []})])

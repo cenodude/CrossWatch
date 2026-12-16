@@ -12,7 +12,10 @@ from cw_platform.played_writes import note_write
 from providers.scrobble._media_server import DeliveryError, MediaServerSink, PUBLIC_IDS, combine_results, identical_copies, ids_match
 from providers.scrobble.scrobble import _log
 from providers.sync.jellyfin import _routes as jf_routes
-from providers.sync.jellyfin._common import _ids_from_provider_ids
+from providers.sync.jellyfin import _id_lookup as jf_id_lookup
+from providers.sync.jellyfin._common import _ids_from_provider_ids, _merged_guid_priority, all_ext_pairs, drop_history_gate
+from providers.sync.emby import _libraries as emby_libraries
+from providers.sync.jellyfin._libraries import LibraryLookupError, adapter_library_of
 
 _FIELDS = "ProviderIds,ParentId"
 
@@ -33,7 +36,10 @@ class JellyfinEmbySink(MediaServerSink):
     def _new_adapter(self, cfg: dict[str, Any]) -> Any:
         module = import_module(f"providers.sync._mod_{self.name.upper()}")
         cfg = {**cfg, "auth": {k: v for k, v in (cfg.get("auth") or {}).items() if k != self.name}}
-        return getattr(module, f"{self.name.upper()}Module")(cfg)
+        adapter = getattr(module, f"{self.name.upper()}Module")(cfg)
+        if self.name == "jellyfin":
+            adapter.config = {"_cw_pair_scope": f"scrobble-sink-{self._instance_id}"}
+        return adapter
 
     def _path(self, adapter: Any, item_id: str = "", operation: str = "items") -> tuple[str, dict]:
         uid = str(adapter.cfg.user_id)
@@ -50,9 +56,12 @@ class JellyfinEmbySink(MediaServerSink):
             raise DeliveryError(f"{self.name}_http_{status}")
         return response.json() if read and status != 204 else None
 
+    def _fields(self) -> str:
+        return _FIELDS + ",Path"
+
     def _fetch(self, adapter: Any, iid: str) -> dict:
         path, params = self._path(adapter, iid)
-        row = self._body(adapter.client.get(path, params={**params, "Fields": _FIELDS, "EnableUserData": True}))
+        row = self._body(adapter.client.get(path, params={**params, "Fields": self._fields(), "EnableUserData": True}))
         if not isinstance(row, dict) or str(row.get("Id") or "") != str(iid):
             raise DeliveryError("invalid_destination_item")
         return row
@@ -64,7 +73,7 @@ class JellyfinEmbySink(MediaServerSink):
         limit = 500 if catalog else 100
         for start in range(0, 100_000 if catalog else 100, limit):
             body = self._body(adapter.client.get(path, params={**user, "Recursive": True,
-                "CollapseBoxSetItems": False, "Fields": _FIELDS,
+                "CollapseBoxSetItems": False, "Fields": self._fields(),
                 "EnableUserData": not catalog, "EnableImages": False,
                 **params, "StartIndex": start, "Limit": limit, "EnableTotalRecordCount": True}))
             if not isinstance(body, dict) or not isinstance(body.get("Items"), list):
@@ -91,11 +100,15 @@ class JellyfinEmbySink(MediaServerSink):
         libraries.update(str(x) for x in row.get("AncestorIds") or [])
         if libraries:
             return bool(libraries & allowed)
-        ancestors = self._body(adapter.client.get(f"/Items/{quote(str(row['Id']), safe='')}/Ancestors",
-                                                  params={"userId": str(adapter.cfg.user_id)}))
-        if not isinstance(ancestors, list):
-            raise DeliveryError("invalid_destination_ancestors")
-        return any(str(x.get("Id")) in allowed for x in ancestors if isinstance(x, dict))
+        if self.name == "jellyfin":
+            try:
+                return adapter_library_of(adapter, row) in allowed
+            except LibraryLookupError as exc:
+                raise DeliveryError("invalid_destination_ancestors") from exc
+        try:
+            return emby_libraries.adapter_library_of(adapter, row) in allowed
+        except emby_libraries.LibraryLookupError as exc:
+            raise DeliveryError("invalid_destination_ancestors") from exc
 
     def _matches(self, adapter: Any, row: dict, item: dict, allowed: set[str]) -> bool:
         if str(row.get("Type") or "").lower() != item["type"] or not self._in_scope(adapter, row, allowed):
@@ -109,6 +122,18 @@ class JellyfinEmbySink(MediaServerSink):
             return False
         show = self._fetch(adapter, str(row["SeriesId"]))
         return show.get("Type") == "Series" and ids_match(show_ids, _ids(show))
+
+    def _id_list_rows(self, adapter: Any, item: dict) -> list[dict]:
+        catalogue = jf_id_lookup._catalogue(adapter, "scrobble_sink")
+        if catalogue is None:
+            raise DeliveryError("destination_id_list_unavailable")
+        episode = item["type"] == "episode"
+        ids, kind = (item.get("show_ids") or {}, "Series") if episode else (item.get("ids") or {}, "Movie")
+        wanted = {str(row["Id"]) for pair in all_ext_pairs(ids, _merged_guid_priority(adapter))
+                  for row in catalogue["index"].get(pair, []) if row.get("Type") == kind}
+        if not wanted:
+            return []
+        return self._query(adapter, {"Ids": ",".join(sorted(wanted)), "IncludeItemTypes": kind})
 
     def _resolve(self, adapter: Any, item: dict, allowed: set[str], all_copies: bool) -> list[dict]:
         candidates: dict[str, dict] = {}
@@ -125,30 +150,32 @@ class JellyfinEmbySink(MediaServerSink):
             for row in self._query(adapter, {"IncludeItemTypes": "Series" if item["type"] == "episode" else "Movie", "SearchTerm": title}):
                 candidates[str(row["Id"])] = row
 
+        tried: set[str] = set()
+
         def matches(rows: list[dict]) -> dict[str, dict]:
             result = {}
             for row in rows:
+                if str(row["Id"]) in tried:
+                    continue
+                tried.add(str(row["Id"]))
                 if row.get("Type") == "Series":
                     if not ids_match(item.get("show_ids") or {}, _ids(row)) or item.get("season") is None or item.get("episode") is None:
                         continue
                     episodes = self._query(adapter, {"ParentId": str(row["Id"]), "IncludeItemTypes": "Episode",
                                                     "ParentIndexNumber": item["season"], "IndexNumber": item["episode"]})
-                    for episode in episodes:
-                        if self._matches(adapter, episode, item, allowed):
-                            result[str(episode["Id"])] = episode
+                    hits = {str(e["Id"]): e for e in episodes if self._matches(adapter, e, item, allowed)}
+                    if not hits and self.name == "jellyfin" and item.get("ids"):
+                        series_episodes = self._query(adapter, {"ParentId": str(row["Id"]), "IncludeItemTypes": "Episode"}, catalog=True)
+                        hits = {str(e["Id"]): e for e in series_episodes
+                                if ids_match(item["ids"], _ids(e)) and self._matches(adapter, e, item, allowed)}
+                    result.update(hits)
                 elif self._matches(adapter, row, item, allowed):
                     result[str(row["Id"])] = row
             return result
 
         found = matches(list(candidates.values()))
-        if not found:
-            rows = self._catalog("library", lambda: self._query(adapter, {"IncludeItemTypes": "Movie,Episode,Series"}, catalog=True))
-            shows = {str(r["Id"]) for r in rows if r.get("Type") == "Series" and ids_match(item.get("show_ids") or {}, _ids(r))}
-            catalog_candidates = [r for r in rows if ids_match(item.get("ids") or {}, _ids(r), movie=item["type"] == "movie")
-                                  or (item["type"] == "episode" and r.get("Type") == "Episode"
-                                      and str(r.get("SeriesId")) in shows
-                                      and r.get("ParentIndexNumber") == item.get("season") and r.get("IndexNumber") == item.get("episode"))]
-            found = matches(catalog_candidates)
+        if not found and self.name == "jellyfin":
+            found = matches(self._id_list_rows(adapter, item))
         if not found:
             raise DeliveryError(f"unmatched_in_{self.name}")
         if len(found) > 1 and not (all_copies and identical_copies(item.get("ids") or {}, [_ids(r) for r in found.values()],
@@ -187,6 +214,8 @@ class JellyfinEmbySink(MediaServerSink):
             path, params = self._path(adapter, row["Id"], "played")
             date_played = moment.strftime("%Y%m%d%H%M%S") if self.name == "emby" else moment.strftime("%Y-%m-%dT%H:%M:%SZ")
             note_write(self.name, adapter.cfg.user_id, row["Id"])
+            if self.name == "jellyfin":
+                drop_history_gate(adapter.cfg.user_id)
             self._body(adapter.client.post(path, params={**params, "DatePlayed": date_played}), read=False)
             data = self._fetch(adapter, row["Id"]).get("UserData") or {}
             marked = True
@@ -214,6 +243,8 @@ class JellyfinEmbySink(MediaServerSink):
             if self.name == "emby":
                 payload = {**{k: data[k] for k in ("Played", "PlayCount", "IsFavorite", "LastPlayedDate", "Rating") if k in data}, **payload}
             path, params = self._path(adapter, row["Id"], "data")
+            if self.name == "jellyfin":
+                drop_history_gate(adapter.cfg.user_id)
             self._body(adapter.client.post(path, params=params, json=payload), read=False)
             _log(f"{self.name} resume written id={row['Id']} ticks={ticks} previous_ticks={int(data.get('PlaybackPositionTicks') or 0)}", "DEBUG")
         else:

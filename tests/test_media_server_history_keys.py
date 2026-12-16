@@ -41,7 +41,7 @@ def test_emby_history_keys_episode_from_parent_show_ids(monkeypatch: Any) -> Non
     }
     adapter = SimpleNamespace(client=_Http([row]), cfg=SimpleNamespace(user_id="user-1"))
 
-    monkeypatch.setattr(_history, "_emby_library_roots", lambda _adapter: {})
+    monkeypatch.setattr(_history, "emby_read_parents", lambda adapter, selected: (sorted(selected) or [None], None))
     monkeypatch.setattr(_history, "prefetch_series_minimals", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(_history, "_series_minimal_from_episode", lambda *_args, **_kwargs: {"ids": {"tmdb": "83631", "imdb": "tt7908628"}})
     monkeypatch.setattr(_history, "_shadow_load", lambda: {})
@@ -71,7 +71,7 @@ def test_jellyfin_history_keys_episode_from_parent_show_ids(monkeypatch: Any) ->
     }
     adapter = SimpleNamespace(client=_Http([row]), cfg=SimpleNamespace(user_id="user-1"))
 
-    monkeypatch.setattr(_history, "jf_get_library_roots", lambda _adapter: {})
+    monkeypatch.setattr(_history, "jf_read_parents", lambda adapter, selected: (sorted(selected) or [None], None))
     monkeypatch.setattr(_history, "_prefetch_series_meta", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(_history, "_series_ids_for", lambda *_args, **_kwargs: {"tmdb": "83631", "imdb": "tt7908628"})
     monkeypatch.setattr(_history, "_shadow_load", lambda: {})
@@ -98,7 +98,7 @@ def test_emby_history_keeps_anime_id_when_enriched_movie_event_has_no_public_ids
     }
     adapter = SimpleNamespace(client=_Http([row]), cfg=SimpleNamespace(user_id="user-1"))
 
-    monkeypatch.setattr(_history, "_emby_library_roots", lambda _adapter: {})
+    monkeypatch.setattr(_history, "emby_read_parents", lambda adapter, selected: (sorted(selected) or [None], None))
     monkeypatch.setattr(_history, "_shadow_load", lambda: {})
     monkeypatch.setattr(_history, "_bb_load", lambda: {})
 
@@ -139,7 +139,7 @@ def test_emby_history_no_id_episode_title_fallback_uses_original_row(monkeypatch
     ]
     adapter = SimpleNamespace(client=_Http(rows), cfg=SimpleNamespace(user_id="user-1"))
 
-    monkeypatch.setattr(_history, "_emby_library_roots", lambda _adapter: {})
+    monkeypatch.setattr(_history, "emby_read_parents", lambda adapter, selected: (sorted(selected) or [None], None))
     monkeypatch.setattr(_history, "prefetch_series_minimals", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(
         _history,
@@ -188,7 +188,7 @@ def test_jellyfin_history_no_id_episode_title_fallback_uses_original_row(monkeyp
     ]
     adapter = SimpleNamespace(client=_Http(rows), cfg=SimpleNamespace(user_id="user-1"))
 
-    monkeypatch.setattr(_history, "jf_get_library_roots", lambda _adapter: {})
+    monkeypatch.setattr(_history, "jf_read_parents", lambda adapter, selected: (sorted(selected) or [None], None))
     monkeypatch.setattr(_history, "_prefetch_series_meta", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(_history, "_series_ids_for", lambda *_args, **_kwargs: {})
     monkeypatch.setattr(
@@ -222,7 +222,7 @@ def test_emby_history_never_keys_episode_on_its_own_imdb_id(monkeypatch: Any) ->
     }
     adapter = SimpleNamespace(client=_Http([row]), cfg=SimpleNamespace(user_id="user-1"))
 
-    monkeypatch.setattr(_history, "_emby_library_roots", lambda _adapter: {})
+    monkeypatch.setattr(_history, "emby_read_parents", lambda adapter, selected: (sorted(selected) or [None], None))
     monkeypatch.setattr(_history, "prefetch_series_minimals", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(_history, "_series_minimal_from_episode", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(_history, "_series_ids_via_item", lambda *_args, **_kwargs: {})
@@ -251,7 +251,7 @@ def test_jellyfin_history_never_keys_episode_on_its_own_imdb_id(monkeypatch: Any
     }
     adapter = SimpleNamespace(client=_Http([row]), cfg=SimpleNamespace(user_id="user-1"))
 
-    monkeypatch.setattr(_history, "jf_get_library_roots", lambda _adapter: {})
+    monkeypatch.setattr(_history, "jf_read_parents", lambda adapter, selected: (sorted(selected) or [None], None))
     monkeypatch.setattr(_history, "_prefetch_series_meta", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(_history, "_series_ids_for", lambda *_args, **_kwargs: {})
     monkeypatch.setattr(_history, "_series_year_for", lambda *_args, **_kwargs: None)
@@ -281,7 +281,7 @@ def test_jellyfin_history_falls_back_to_parent_series_ids(monkeypatch: Any) -> N
     }
     adapter = SimpleNamespace(client=_Http([row]), cfg=SimpleNamespace(user_id="user-1"))
 
-    monkeypatch.setattr(_history, "jf_get_library_roots", lambda _adapter: {})
+    monkeypatch.setattr(_history, "jf_read_parents", lambda adapter, selected: (sorted(selected) or [None], None))
     monkeypatch.setattr(_history, "_prefetch_series_meta", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(
         _history,
@@ -315,7 +315,7 @@ def test_emby_presence_episode_never_keys_on_its_own_imdb_id(monkeypatch: Any) -
     }
     adapter = SimpleNamespace(client=_Http([row]), cfg=SimpleNamespace(user_id="user-1"))
 
-    monkeypatch.setattr(_history, "_emby_library_roots", lambda _adapter: {})
+    monkeypatch.setattr(_history, "emby_read_parents", lambda adapter, selected: (sorted(selected) or [None], None))
     monkeypatch.setattr(_history, "prefetch_series_minimals", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(_history, "_series_minimal_from_episode", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(_history, "_series_ids_via_item", lambda *_args, **_kwargs: {})
@@ -353,7 +353,7 @@ def test_emby_presence_and_timed_paths_agree_on_the_fallback_key(monkeypatch: An
         cfg=SimpleNamespace(user_id="user-1"),
     )
 
-    monkeypatch.setattr(_history, "_emby_library_roots", lambda _adapter: {})
+    monkeypatch.setattr(_history, "emby_read_parents", lambda adapter, selected: (sorted(selected) or [None], None))
     monkeypatch.setattr(_history, "prefetch_series_minimals", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(_history, "_series_minimal_from_episode", lambda *_args, **_kwargs: {"ids": {}, "year": 2019})
     monkeypatch.setattr(_history, "_series_ids_via_item", lambda *_args, **_kwargs: {})
@@ -421,7 +421,7 @@ def _episode_row(iid: str, number: int, **extra: Any) -> dict[str, Any]:
 def _quiet_index(monkeypatch: Any, http: Any) -> dict[str, Any]:
     from providers.sync.emby import _history
 
-    monkeypatch.setattr(_history, "_emby_library_roots", lambda _adapter: {})
+    monkeypatch.setattr(_history, "emby_read_parents", lambda adapter, selected: (sorted(selected) or [None], None))
     monkeypatch.setattr(_history, "_prefetch_played_ts", lambda *_a, **_k: None)
     monkeypatch.setattr(_history, "_shadow_load", lambda: {})
     monkeypatch.setattr(_history, "_bb_load", lambda: {})

@@ -23,6 +23,7 @@ from providers.scrobble.manual_marks import MarkTracker, MediaServerMarkPoller
 from providers.scrobble.media_filters import event_ignore_reason, log_media_filter_drop
 from providers.scrobble.routes import progress_step, watch_poll_seconds
 from providers.scrobble.sources import source_enabled
+from providers.sync.jellyfin._libraries import library_of, server_key
 
 _HTTP = requests.Session()
 
@@ -32,7 +33,6 @@ OFFLINE_INITIAL_RETRY_SECONDS = 30.0
 OFFLINE_MAX_RETRY_SECONDS = 300.0
 OFFLINE_TIMEOUT_SECONDS = 2.0
 
-_VIEW_CACHE_TTL_SECS = 60.0
 _SERIES_ID_CACHE: dict[tuple[str, str, str], tuple[float, dict[str, Any] | None]] = {}
 _SERIES_ID_CACHE_TTL_SECS = 60 * 60
 _SERIES_ID_NEG_TTL_SECS = 60
@@ -456,8 +456,6 @@ class JellyfinWatchService(MediaServerMarkPoller):
         self._cw_last_heartbeat: dict[str, float] = {}
         self._best_offset: dict[str, tuple[int, int, float]] = {}
         self._last_seek_emit: dict[str, float] = {}
-        self._view_roots_cache: dict[str, tuple[float, set[str]]] = {}
-        self._item_root_cache: dict[str, str | None] = {}
         self._offline = False
         self._offline_failures = 0
         self._offline_retry = OFFLINE_INITIAL_RETRY_SECONDS
@@ -569,68 +567,38 @@ class JellyfinWatchService(MediaServerMarkPoller):
         except Exception:
             return set()
 
-    def _view_roots(self, uid: str, cfg: dict[str, Any]) -> set[str]:
-        uid = str(uid or "").strip()
-        if not uid:
-            return set()
-        now = time.time()
-        cached = self._view_roots_cache.get(uid)
-        if cached and (now - float(cached[0] or 0.0)) < _VIEW_CACHE_TTL_SECS:
-            return cached[1]
+    def _library_get(self, cfg: dict[str, Any]) -> Any:
+        e = cfg.get("jellyfin") or {}
 
-        roots: set[str] = set()
-        try:
-            j = _get_json(self._base, self._tok, f"/Users/{uid}/Views", cfg) or {}
-            items = (j.get("Items") if isinstance(j, dict) else None) or []
-            for it in items:
-                rid = (it or {}).get("Id") or (it or {}).get("Key")
-                if rid is not None:
-                    s = str(rid).strip()
-                    if s:
-                        roots.add(s)
-        except Exception:
-            roots = set()
+        def get(path: str, params: Mapping[str, Any]) -> tuple[int, Any]:
+            r = _HTTP.get(
+                f"{self._base}{path}",
+                headers=_hdr(self._tok, cfg),
+                params=dict(params),
+                timeout=float(e.get("timeout", 6)),
+                verify=bool(e.get("verify_ssl", True)),
+            )
+            if r.status_code != 200:
+                return r.status_code, None
+            return 200, r.json()
+        return get
 
-        self._view_roots_cache[uid] = (now, roots)
-        return roots
-
-    def _view_id_via_ancestors(self, uid: str, item_id: str, cfg: dict[str, Any]) -> str | None:
+    def _view_id_via_ancestors(self, uid: str, item_id: str, cfg: dict[str, Any], path: Any = None) -> str | None:
         uid = str(uid or "").strip()
         iid = str(item_id or "").strip()
         if not uid or not iid:
             return None
-
-        if iid in self._item_root_cache:
-            return self._item_root_cache[iid]
-
-        roots = self._view_roots(uid, cfg)
-        if not roots:
-            self._item_root_cache[iid] = None
-            return None
-
-        found: str | None = None
         try:
-            arr = _get_json(self._base, self._tok, f"/Items/{iid}/Ancestors?Fields=Id&UserId={uid}", cfg) or []
-            if isinstance(arr, list):
-                for a in arr:
-                    aid = str((a or {}).get("Id") or "").strip()
-                    if aid and aid in roots:
-                        found = aid
-                        break
+            return library_of(server_key(self._base, self._tok, uid), self._library_get(cfg), uid, {"Id": iid, "Path": path})
         except Exception:
-            found = None
-
-        if len(self._item_root_cache) > 4096:
-            self._item_root_cache.clear()
-        self._item_root_cache[iid] = found
-        return found
+            return None
 
     def _session_view_id(self, sess: Mapping[str, Any], cfg: dict[str, Any]) -> str | None:
         uid = str(sess.get("UserId") or "").strip()
         item = (sess.get("NowPlayingItem") or {}) if isinstance(sess, Mapping) else {}
         iid = str((item.get("Id") or "") if isinstance(item, Mapping) else "").strip()
         if uid and iid:
-            vid = self._view_id_via_ancestors(uid, iid, cfg)
+            vid = self._view_id_via_ancestors(uid, iid, cfg, item.get("Path") if isinstance(item, Mapping) else None)
             if vid:
                 return vid
 

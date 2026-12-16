@@ -119,15 +119,24 @@ def test_index_attaches_unplayed_copies_from_matching_series(jf, monkeypatch: py
     events = {"k@1": _episode_event(jellyfin_item_id="E_HD")}
     history._attach_unplayed_copies(jf.adapter, events, {"k@1": "S_HD"})
     assert events["k@1"][history._COPIES_FIELD] == ["E_4K"]
-    assert jf.fetched == ["S_HD", "S_4K"]
+    assert jf.fetched == ["S_4K"]
 
 
-def test_index_finds_copies_inside_the_same_series(jf, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_index_reads_only_other_copies_of_the_show(jf, monkeypatch: pytest.MonkeyPatch) -> None:
     _unplayed(monkeypatch)
     jf.episodes["S_HD"].append({**jf.episodes["S_HD"][0], "Id": "E_HD_2160"})
     events = {"k@1": _episode_event(jellyfin_item_id="E_HD")}
     history._attach_unplayed_copies(jf.adapter, events, {"k@1": "S_HD"})
-    assert events["k@1"][history._COPIES_FIELD] == ["E_HD_2160", "E_4K"]
+    assert events["k@1"][history._COPIES_FIELD] == ["E_4K"]
+    assert "S_HD" not in jf.fetched
+
+
+def test_index_reads_no_episodes_for_a_show_without_copies(jf, monkeypatch: pytest.MonkeyPatch) -> None:
+    _unplayed(monkeypatch)
+    events = {"k@1": _episode_event(show_ids={"tmdb": "1"}, jellyfin_item_id="E_X")}
+    history._attach_unplayed_copies(jf.adapter, events, {"k@1": "S_X"})
+    assert history._COPIES_FIELD not in events["k@1"]
+    assert jf.fetched == []
 
 
 def test_index_ignores_stale_catalogue_series(jf, monkeypatch: pytest.MonkeyPatch) -> None:

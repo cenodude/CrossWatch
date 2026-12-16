@@ -13,9 +13,8 @@ from ._common import (
     chunked,
     item_rows,
     fetch_item_pages,
-    jf_get_library_roots,
     jf_item_library_ids,
-    jf_resolve_library_id,
+    jf_read_parents,
     jf_selected_library_ids,
     make_logger,
     normalize as jelly_normalize,
@@ -26,7 +25,7 @@ _dbg, _info, _warn = make_logger("collection")
 
 _ITEM_FIELDS = (
     "ProviderIds,ProductionYear,Type,IndexNumber,ParentIndexNumber,SeriesId,"
-    "SeriesName,ParentId,CollectionFolderId,AncestorIds,LibraryId,Name,DateCreated"
+    "SeriesName,ParentId,Name,DateCreated"
 )
 _MEDIA_INFO_FIELDS = ",Width,Height,Video3DFormat,MediaStreams"
 
@@ -101,7 +100,7 @@ def _fetch_rows(adapter: Any) -> tuple[list[tuple[Mapping[str, Any], str | None]
     allowed = jf_selected_library_ids(adapter.cfg, "collection")
     if not allowed:
         _dbg("library_scope_not_configured")
-    parents: list[str | None] = list(sorted(allowed)) or [None]
+    parents, label = jf_read_parents(adapter, allowed)
     rows: list[tuple[Mapping[str, Any], str | None]] = []
     seen_item_ids: set[str] = set()
     page_size = 500
@@ -110,7 +109,7 @@ def _fetch_rows(adapter: Any) -> tuple[list[tuple[Mapping[str, Any], str | None]
         "IncludeItemTypes": "Movie,Series,Season,Episode",
         "CollapseBoxSetItems": False,
         "IsMissing": False,
-        "Fields": _ITEM_FIELDS + (_MEDIA_INFO_FIELDS if _media_info_enabled(adapter) else ""),
+        "Fields": _ITEM_FIELDS + (",Path" if label else "") + (_MEDIA_INFO_FIELDS if _media_info_enabled(adapter) else ""),
         "EnableUserData": False,
         "EnableTotalRecordCount": True,
     }
@@ -135,6 +134,9 @@ def _fetch_rows(adapter: Any) -> tuple[list[tuple[Mapping[str, Any], str | None]
                 continue
             seen_item_ids.add(item_id)
             rows.append((raw, parent_id))
+    if label:
+        labels = {str(raw.get("Id")): label(raw) for raw, _ in sorted(rows, key=lambda pair: not pair[0].get("Path"))}
+        rows = [(raw, labels[str(raw.get("Id"))]) for raw, _ in rows]
     return rows, allowed
 
 
@@ -147,8 +149,6 @@ def build_index(adapter: Any, **_kwargs: Any) -> Mapping[str, dict[str, Any]]:
     prog = _progress(adapter)
     rows, allowed = _fetch_rows(adapter)
     include_media = _media_info_enabled(adapter)
-    roots = jf_get_library_roots(adapter)
-    scope_libs = sorted(allowed)
     series_ids_by_item_id = _series_ids_by_item_id(http, str(uid), rows)
     out: dict[str, dict[str, Any]] = {}
     total = max(1, len(rows))
@@ -182,15 +182,8 @@ def build_index(adapter: Any, **_kwargs: Any) -> Mapping[str, dict[str, Any]]:
                 media_info = stream_media_info(raw)
                 if media_info:
                     item["media_info"] = media_info
-            lib_id = source_library_id or jf_resolve_library_id(
-                raw,
-                roots,
-                scope_libs,
-                http,
-                allow_deep_lookup=False,
-            )
-            if lib_id:
-                item["library_id"] = lib_id
+            if source_library_id:
+                item["library_id"] = source_library_id
             series_id = str(raw.get("SeriesId") or "").strip()
             show_ids = series_ids_by_item_id.get(series_id)
             if raw_type in {"Season", "Episode"} and show_ids:
@@ -217,7 +210,7 @@ def build_index(adapter: Any, **_kwargs: Any) -> Mapping[str, dict[str, Any]]:
         prog.done(total=len(out))
     except Exception:
         pass
-    _info("collection_index_built", rows=len(rows), indexed=len(out), duplicate_keys=dup_keys, library_ids=sorted(allowed), resolved_roots=len(roots), media_info=include_media)
+    _info("collection_index_built", rows=len(rows), indexed=len(out), duplicate_keys=dup_keys, library_ids=sorted(allowed), media_info=include_media)
     return out
 
 

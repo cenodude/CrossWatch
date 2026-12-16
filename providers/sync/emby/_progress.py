@@ -130,7 +130,7 @@ def _active_item_ids(http: Any, uid: str) -> set[str]:
 def _target_state(http: Any, uid: str, item_id: str) -> dict[str, Any]:
     response = http.get(
         f"/Users/{uid}/Items/{item_id}",
-        params={"Fields": "UserData,UserDataLastPlayedDate,UserDataPlayCount,RunTimeTicks,LibraryId,CollectionFolderId"},
+        params={"Fields": "UserData,UserDataLastPlayedDate,UserDataPlayCount,RunTimeTicks"},
     )
     if getattr(response, "status_code", 0) != 200:
         raise RuntimeError(f"target_state_http_{getattr(response, 'status_code', 0)}")
@@ -141,7 +141,6 @@ def _target_state(http: Any, uid: str, item_id: str) -> dict[str, Any]:
         "progress_ms": _ticks_to_ms(user_data.get("PlaybackPositionTicks")),
         "duration_ms": _ticks_to_ms(row.get("RunTimeTicks")),
         "timestamp": user_data.get("LastPlayedDate") or user_data.get("LastPlayed"),
-        "library_id": row.get("LibraryId") or row.get("CollectionFolderId"),
     }
 
 
@@ -187,7 +186,7 @@ def build_index(adapter: Any, **_kwargs: Any) -> Mapping[str, dict[str, Any]]:
     base_params: dict[str, Any] = {
         "Recursive": True,
         "IncludeItemTypes": "Movie,Episode",
-        "Fields": "UserData,UserDataLastPlayedDate,UserDataPlayCount,ProviderIds,RunTimeTicks,ProductionYear,Type,IndexNumber,ParentIndexNumber,SeriesId,ParentId,CollectionFolderId,AncestorIds,LibraryId,Name",
+        "Fields": "UserData,UserDataLastPlayedDate,UserDataPlayCount,ProviderIds,RunTimeTicks,ProductionYear,Type,IndexNumber,ParentIndexNumber,SeriesId,ParentId,Name",
         "EnableUserData": True,
         "Filters": "IsResumable",
     }
@@ -363,7 +362,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
                 context = {
                     "key": str(ck),
                     "provider": "emby", "provider_instance": getattr(adapter, "instance_id", None) or os.getenv("CW_PAIR_DST_INSTANCE") or "default",
-                    "remote_item_id": str(iid), "library_id": target.get("library_id") or it0.get("library_id"),
+                    "remote_item_id": str(iid), "library_id": it0.get("library_id"),
                     "source_timestamp": pa, "target_timestamp": target.get("timestamp"),
                     "source_progress": ms, "target_progress": target.get("progress_ms"), "reason": decision.reason,
                 }

@@ -30,7 +30,9 @@ from ._common import (
     _merged_guid_priority,
     all_ext_pairs,
     emby_library_scope,
+    emby_read_parents,
     get_series_episodes,
+    history_gate_path,
 )
 from cw_platform.id_map import KEY_PRIORITY, canonical_key, minimal as id_minimal
 from cw_platform.played_writes import note_write
@@ -612,68 +614,89 @@ def _minimal_from_ckey(key: str) -> dict[str, Any]:
     return {"type": "movie", "ids": {idkey: idval}, "watched": True}
 
 
-# library roots
-def _emby_library_roots(adapter: Any) -> dict[str, dict[str, Any]]:
-    http = adapter.client
-    uid = getattr(getattr(adapter, "cfg", None), "user_id", None) or ""
-    roots: dict[str, dict[str, Any]] = {}
+_GATE_VERSION = 1
+_GATE_OVERLAP_SECONDS = 120
+
+
+def _gate_total(adapter: Any, params: Mapping[str, Any]) -> tuple[int, Mapping[str, Any] | None]:
+    r = adapter.client.get(f"/Users/{adapter.cfg.user_id}/Items", params={
+        "Recursive": True, "EnableTotalRecordCount": True, "EnableImages": False, **params,
+    })
+    if getattr(r, "status_code", 0) != 200:
+        raise RuntimeError(f"emby_history_gate_http_{getattr(r, 'status_code', 0)}")
+    body = r.json()
+    total = body.get("TotalRecordCount") if isinstance(body, Mapping) else None
+    rows = body.get("Items") if isinstance(body, Mapping) else None
+    if not isinstance(total, int) or not isinstance(rows, list):
+        raise ValueError("emby_history_gate_invalid_response")
+    return total, rows[0] if rows and isinstance(rows[0], Mapping) else None
+
+
+def _gate_stamp(adapter: Any) -> dict[str, Any]:
+    total, newest = _gate_total(adapter, {
+        "IncludeItemTypes": "Movie,Video,Episode", "Filters": "IsPlayed", "SortBy": "DatePlayed",
+        "SortOrder": "Descending", "Limit": 1, "EnableUserData": True,
+    })
+    if total <= 1:
+        raise ValueError("emby_history_gate_total_unusable")
+    data = (newest or {}).get("UserData") or {}
+    return {"played": total, "newest_id": str((newest or {}).get("Id") or ""),
+            "newest": str(data.get("LastPlayedDate") or "")}
+
+
+def _gate_saved_since(adapter: Any, read_at: float) -> bool:
+    since = datetime.fromtimestamp(read_at - _GATE_OVERLAP_SECONDS, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    total, row = _gate_total(adapter, {"IncludeItemTypes": "Movie,Video,Episode,Series",
+                                       "MinDateLastSavedForUser": since, "Limit": 1})
+    return bool(total or row)
+
+
+def _gate_load(path: Any) -> dict[str, Any] | None:
     try:
-        if uid:
-            r = http.get(f"/Users/{uid}/Views")
-        else:
-            r = http.get("/Library/MediaFolders")
-    except Exception:
-        r = None
-    try:
-        if r is not None and getattr(r, "status_code", 0) == 200:
-            j = r.json() or {}
-            items = j.get("Items") or j.get("ItemsList") or j.get("Items") or []
-            for it in items:
-                lid = it.get("Id") or it.get("Key") or it.get("Id")
-                if not lid:
-                    continue
-                lid_s = str(lid)
-                ctyp = (it.get("CollectionType") or it.get("Type") or "").lower()
-                if "movie" in ctyp:
-                    typ = "movie"
-                elif "series" in ctyp or "tv" in ctyp:
-                    typ = "show"
-                else:
-                    typ = ctyp or "lib"
-                roots[lid_s] = {"type": typ, "raw": it}
-    except Exception:
-        pass
-    if (os.environ.get("CW_DEBUG") or os.environ.get("CW_EMBY_DEBUG")) and roots:
-        _dbg("index_fetch_counts", source="library_roots", roots=sorted(roots.keys()))
-    return roots
-
-
-_lib_anc_cache: dict[str, str | None] = {}
-
-
-def _lib_id_via_ancestors(
-    http: Any,
-    uid: str,
-    iid: str,
-    roots: Mapping[str, Any],
-) -> str | None:
-    if not iid:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
         return None
-    if iid in _lib_anc_cache:
-        return _lib_anc_cache[iid]
+    if (not isinstance(data, dict) or data.get("version") != _GATE_VERSION or not isinstance(data.get("stamp"), dict)
+            or not isinstance(data.get("events"), dict) or not isinstance(data.get("presence"), dict)
+            or not isinstance(data.get("show_ids"), dict) or not isinstance(data.get("read_at"), (int, float))):
+        return None
+    return data
+
+
+def _gate_save(path: Any, data: Mapping[str, Any]) -> None:
+    tmp = f"{path}.tmp"
     try:
-        r = http.get(f"/Items/{iid}/Ancestors", params={"Fields": "Id", "UserId": uid})
-        if getattr(r, "status_code", 0) == 200:
-            root_keys = {str(k) for k in (roots or {}).keys()}
-            for a in (r.json() or []):
-                aid = str((a or {}).get("Id") or "")
-                if aid in root_keys:
-                    _lib_anc_cache[iid] = aid
-                    return aid
-    except Exception:
-        pass
-    _lib_anc_cache[iid] = None
-    return None
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, separators=(",", ":"), ensure_ascii=False)
+        os.replace(tmp, path)
+    except OSError as exc:
+        _dbg("history_gate_save_failed", error_type=type(exc).__name__)
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+def _gate_hit(adapter: Any, path: Any) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    try:
+        stamp = _gate_stamp(adapter)
+    except Exception as exc:
+        _dbg("history_gate_failed", error_type=type(exc).__name__)
+        return None, None
+    saved = _gate_load(path)
+    if saved is None or saved["stamp"] != stamp:
+        _dbg("history_gate_changed", reason="no_saved_read" if saved is None else "played_changed")
+        return stamp, None
+    try:
+        if _gate_saved_since(adapter, float(saved["read_at"])):
+            _dbg("history_gate_changed", reason="items_saved")
+            return stamp, None
+    except Exception as exc:
+        _dbg("history_gate_failed", error_type=type(exc).__name__)
+        return stamp, None
+    return stamp, saved
 
 
 # destination writes
@@ -795,22 +818,11 @@ def build_index(adapter: Any, since: Any | None = None, limit: int | None = None
     # Per-run caches
     _item_meta_cache.clear()
     _item_ids_cache.clear()
-    _lib_anc_cache.clear()
     _series_fallback_cache.clear()
     series_cache: dict[str, dict[str, Any] | None] = {}
     played_ts_cache: dict[str, int | None] = {}
     page_size = _history_page_size(adapter)
-    allow_deep_lookup = (os.environ.get("CW_EMBY_HISTORY_DEEP_LOOKUP") or "").strip().lower() == "true"
     allow_backfill    = (os.environ.get("CW_EMBY_HISTORY_BACKFILL") or "").strip().lower() == "true"
-    roots = _emby_library_roots(adapter)
-    movie_roots: list[str] = []
-    show_roots: list[str] = []
-    for lid, meta in (roots or {}).items():
-        t = str((meta or {}).get("type") or "").lower()
-        if t == "movie":
-            movie_roots.append(str(lid))
-        elif t == "show":
-            show_roots.append(str(lid))
 
     since_epoch = 0
     if isinstance(since, (int, float)):
@@ -882,8 +894,7 @@ def build_index(adapter: Any, since: Any | None = None, limit: int | None = None
                 "EnableUserData": True,
                 "Fields": (
                     "ProviderIds,ProductionYear,UserData,UserDataLastPlayedDate,UserDataPlayCount,Type,MediaType,VideoType,IndexNumber,"
-                    "ParentIndexNumber,Name,SeriesName,SeriesId,ParentId,DatePlayed,Path,"
-                    "LibraryId,AncestorIds"
+                    "ParentIndexNumber,Name,SeriesName,SeriesId,ParentId,DatePlayed,Path"
                 ),
                 "Filters": "IsPlayed",
                 "SortBy": "DatePlayed",
@@ -1116,38 +1127,7 @@ def build_index(adapter: Any, since: Any | None = None, limit: int | None = None
                 else:
                     continue
 
-                lib_id: str | None = None
-                if parent_id:
-                    lib_id = parent_id
-                else:
-                    candidates: list[str] = []
-                    mlid = m.get("library_id") if isinstance(m, dict) else None
-                    if mlid:
-                        candidates.append(str(mlid))
-                    lid = row.get("LibraryId")
-                    if lid is not None:
-                        candidates.append(str(lid))
-                    anc = row.get("AncestorIds") or []
-                    if isinstance(anc, (list, tuple)):
-                        for a in anc:
-                            if a is not None:
-                                candidates.append(str(a))
-                    pid = row.get("ParentId")
-                    if pid is not None:
-                        candidates.append(str(pid))
-                    root_keys = set((roots or {}).keys())
-                    for cid in candidates:
-                        if cid in root_keys:
-                            lib_id = cid
-                            break
-                    if not lib_id and allow_deep_lookup and row.get("Id"):
-                        lib_id = _lib_id_via_ancestors(http, uid, str(row["Id"]), roots)
-                    if not lib_id:
-                        etype = event.get("type")
-                        if etype == "movie" and movie_roots:
-                            lib_id = movie_roots[0]
-                        elif etype == "episode" and show_roots:
-                            lib_id = show_roots[0]
+                lib_id = parent_id or (label(row) if label else None)
                 if lib_id:
                     event["library_id"] = str(lib_id)
                 if retaining() or getattr(adapter, "path_matching", False):
@@ -1164,10 +1144,16 @@ def build_index(adapter: Any, since: Any | None = None, limit: int | None = None
             _dbg("skipped_untimed_items", count=skipped_untimed)
         return added_events, added_presence, skipped_untimed
 
-    query_parents: list[str | None] = []
-    query_parents.extend(sorted(scope_libs))
-    if not query_parents:
-        query_parents = [None]
+    with_item_ids = bool(retaining() or getattr(adapter, "path_matching", False))
+    gate_path = history_gate_path(adapter, with_item_ids=with_item_ids) if not since_epoch and not limit and item_ids is None else None
+    gate_stamp, gated = _gate_hit(adapter, gate_path) if gate_path else (None, None)
+    read_at = time.time()
+    if gated is not None:
+        query_parents, label = [], None
+    elif scope_libs or item_ids is None:
+        query_parents, label = emby_read_parents(adapter, scope_libs)
+    else:
+        query_parents, label = [None], None
     id_batches: list[list[str] | None] = [None] if item_ids is None else [list(batch) for batch in chunked(item_ids, 100)]
     for query_parent in query_parents:
         for batch in id_batches:
@@ -1195,6 +1181,15 @@ def build_index(adapter: Any, since: Any | None = None, limit: int | None = None
                 prog.tick(done, total=total)
             except Exception:
                 pass
+
+    if gated is not None:
+        out = gated["events"]
+        presence_items = gated["presence"]
+        ep_show_ids_stats = gated["show_ids"]
+        _info("index_gate_hit", count=len(out), played=gate_stamp.get("played") if gate_stamp else None)
+    elif gate_path and gate_stamp:
+        _gate_save(gate_path, {"version": _GATE_VERSION, "stamp": gate_stamp, "read_at": read_at,
+                               "events": out, "presence": presence_items, "show_ids": ep_show_ids_stats})
 
     event_bases = {ek.split("@", 1)[0] for ek in out.keys()}
 

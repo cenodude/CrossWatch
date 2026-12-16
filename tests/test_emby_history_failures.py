@@ -8,7 +8,7 @@ from providers.sync.emby import _history as history
 
 @pytest.fixture
 def history_adapter(monkeypatch):
-    monkeypatch.setattr(history, "_emby_library_roots", lambda *a: {})
+    monkeypatch.setattr(history, "emby_read_parents", lambda adapter, selected: (sorted(selected) or [None], None))
     monkeypatch.setattr(history, "_shadow_load", lambda: {})
     monkeypatch.setattr(history, "_bb_load", lambda: {})
     monkeypatch.setattr(history, "_history_page_size", lambda *a: 2)

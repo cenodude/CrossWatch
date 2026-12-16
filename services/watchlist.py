@@ -862,53 +862,6 @@ def _jf_index_watchlist(
     return {"by_token": index, "entry_by_item": entry_by_item}
 
 
-def _jf_lookup_by_provider_ids(
-    cfg: dict[str, Any],
-    headers: dict[str, str],
-    ids: dict[str, Any],
-) -> str | None:
-    wanted: dict[str, str] = {}
-    for k in ("tmdb", "imdb", "tvdb"):
-        v = ids.get(k)
-        if v in (None, "", 0):
-            continue
-        wanted[k] = str(v).strip().lower()
-    if not wanted:
-        return None
-    try:
-        j = _jf_get(
-            _jf_base(cfg),
-            f"Users/{_jf_require_user(cfg)}/Items",
-            headers,
-            {
-                "Recursive": "true",
-                "CollapseBoxSetItems": "false",
-                "IncludeItemTypes": "Movie,Series",
-                "AnyProviderIdEquals": ",".join(f"{k}.{v}" for k, v in wanted.items()),
-                "Limit": 500,
-                "Fields": "ProviderIds",
-            },
-        )
-    except Exception:
-        return None
-    for it in (j.get("Items") or []) if isinstance(j, dict) else []:
-        iid = str((it or {}).get("Id") or "")
-        if not iid:
-            continue
-        prov = it.get("ProviderIds") or {}
-        low = {str(pk).strip().lower(): pv for pk, pv in prov.items() if pv}
-        for k, v in wanted.items():
-            have = low.get(k)
-            if isinstance(have, list):
-                have = have[0] if have else None
-            have = str(have or "").strip().lower()
-            if not have:
-                continue
-            if have == v or (have.isdigit() and v.isdigit() and int(have) == int(v)):
-                return iid
-    return None
-
-
 # Merge and build watchlist helpers
 def _get_items(state: dict[str, Any], prov: str) -> dict[str, Any]:
     return _get_provider_items(state, prov)
@@ -1280,7 +1233,6 @@ def _delete_on_jellyfin_batch(
                 (by_token.get(t) for t in _jf_provider_tokens(ids) if by_token.get(t)),
                 None,
             )
-            or _jf_lookup_by_provider_ids(cfg, hdr, ids)
         )
         if jf_id:
             jf_ids.append(str(jf_id))

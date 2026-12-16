@@ -480,9 +480,8 @@ def test_emby_collection_reads_media_info_only_when_enabled(monkeypatch: pytest.
 
     adapter = SimpleNamespace(client=SimpleNamespace(get=fake_get), cfg=SimpleNamespace(user_id="u1", collection_media_info=media_info, collection_libraries=None))
     monkeypatch.setattr(emby_collection, "emby_selected_library_ids", lambda *_a, **_k: set())
-    monkeypatch.setattr(emby_collection, "emby_get_library_roots", lambda _a: {})
+    monkeypatch.setattr(emby_collection, "emby_read_parents", lambda adapter, selected: (sorted(selected) or [None], None))
     monkeypatch.setattr(emby_collection, "_series_ids_by_item_id", lambda *_a: {})
-    monkeypatch.setattr(emby_collection, "emby_resolve_library_id", lambda *_a, **_k: None)
     idx = emby_collection.build_index(adapter)
     item = next(iter(idx.values()))
 
@@ -531,9 +530,8 @@ def test_jellyfin_collection_reads_media_info_only_when_enabled(monkeypatch: pyt
 
     adapter = SimpleNamespace(client=SimpleNamespace(get=fake_get), cfg=SimpleNamespace(user_id="u1", collection_media_info=media_info, collection_libraries=None))
     monkeypatch.setattr(jf_collection, "jf_selected_library_ids", lambda *_a, **_k: set())
-    monkeypatch.setattr(jf_collection, "jf_get_library_roots", lambda _a: {})
+    monkeypatch.setattr(jf_collection, "jf_read_parents", lambda adapter, selected: (sorted(selected) or [None], None))
     monkeypatch.setattr(jf_collection, "_series_ids_by_item_id", lambda *_a: {})
-    monkeypatch.setattr(jf_collection, "jf_resolve_library_id", lambda *_a, **_k: None)
     idx = jf_collection.build_index(adapter)
     item = next(iter(idx.values()))
     fields = next(p["Fields"] for p in requested if "Fields" in p)

@@ -109,7 +109,7 @@ def test_epoch_destination_uses_dated_write_decisions(media_history, monkeypatch
 @pytest.mark.parametrize("kind", ["Movie", "Episode"])
 @pytest.mark.parametrize("date,timestamp", DATES)
 def test_emby_snapshot_preserves_epoch_and_untimed_presence(monkeypatch, kind, date, timestamp):
-    monkeypatch.setattr(emby, "_emby_library_roots", lambda *a: {})
+    monkeypatch.setattr(emby, "emby_read_parents", lambda adapter, selected: (sorted(selected) or [None], None))
     monkeypatch.setattr(emby, "_shadow_load", lambda: {})
     monkeypatch.setattr(emby, "_bb_load", lambda: {})
     monkeypatch.delenv("CW_EMBY_HISTORY_BACKFILL", raising=False)

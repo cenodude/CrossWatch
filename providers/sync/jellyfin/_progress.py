@@ -21,7 +21,9 @@ from ._common import (
     normalize as jelly_normalize,
     resolve_item_id,
     resolve_item_ids,
+    drop_history_gate,
 )
+from ._libraries import LibraryLookupError, adapter_library_of
 from ._routes import items as items_route, played as played_route, user_data as user_data_route, user_params
 
 _dbg, _info, _warn = make_logger("progress")
@@ -131,7 +133,7 @@ def _active_item_ids(http: Any, uid: str) -> set[str]:
 def _target_state(http: Any, uid: str, item_id: str) -> dict[str, Any]:
     response = http.get(
         items_route(item_id),
-        params=user_params(uid, {"Fields": "UserData,RunTimeTicks,LibraryId,CollectionFolderId"}),
+        params=user_params(uid, {"Fields": "UserData,RunTimeTicks"}),
     )
     if getattr(response, "status_code", 0) != 200:
         raise RuntimeError(f"target_state_http_{getattr(response, 'status_code', 0)}")
@@ -142,7 +144,6 @@ def _target_state(http: Any, uid: str, item_id: str) -> dict[str, Any]:
         "progress_ms": _ticks_to_ms(user_data.get("PlaybackPositionTicks")),
         "duration_ms": _ticks_to_ms(row.get("RunTimeTicks")),
         "timestamp": user_data.get("LastPlayedDate") or user_data.get("LastPlayed"),
-        "library_id": row.get("LibraryId") or row.get("CollectionFolderId"),
     }
 
 
@@ -179,7 +180,7 @@ def _series_ids_by_item_id(
     return out
 
 
-def _progress_library_ids(http: Any, uid: str, raw: Mapping[str, Any], allowed: set[str], cache: dict[str, set[str]]) -> set[str]:
+def _progress_library_ids(adapter: Any, raw: Mapping[str, Any], allowed: set[str]) -> set[str]:
     memberships = jf_item_library_ids(raw)
     if memberships:
         return memberships
@@ -189,15 +190,11 @@ def _progress_library_ids(http: Any, uid: str, raw: Mapping[str, Any], allowed: 
     lookup_id = parent_id or str(raw.get("Id") or "").strip()
     if not lookup_id:
         raise RuntimeError("progress_library_scope_missing_item_id")
-    if lookup_id not in cache:
-        response = http.get(f"/Items/{lookup_id}/Ancestors", params=user_params(uid))
-        if getattr(response, "status_code", 0) != 200:
-            raise RuntimeError(f"progress_library_scope_http_{getattr(response, 'status_code', 0)}")
-        ancestors = response.json()
-        if not isinstance(ancestors, list):
-            raise RuntimeError("progress_library_scope_invalid_ancestors")
-        cache[lookup_id] = {str(row["Id"]) for row in ancestors if isinstance(row, Mapping) and row.get("Id")}
-    return cache[lookup_id]
+    try:
+        lib_id = adapter_library_of(adapter, {"Id": lookup_id, "Path": raw.get("Path")})
+    except LibraryLookupError as exc:
+        raise RuntimeError(f"progress_library_scope_{exc}") from exc
+    return {lib_id} if lib_id else set()
 
 
 def build_index(adapter: Any, **_kwargs: Any) -> Mapping[str, dict[str, Any]]:
@@ -209,7 +206,7 @@ def build_index(adapter: Any, **_kwargs: Any) -> Mapping[str, dict[str, Any]]:
     base_params: dict[str, Any] = {
         "Recursive": True,
         "IncludeItemTypes": "Movie,Episode",
-        "Fields": "ProviderIds,ParentId",
+        "Fields": "ProviderIds,ParentId,Path",
         "EnableUserData": True,
         "Filters": "IsResumable",
     }
@@ -246,7 +243,6 @@ def build_index(adapter: Any, **_kwargs: Any) -> Mapping[str, dict[str, Any]]:
             rows.append((raw, parent_id))
 
     series_ids_by_item_id = _series_ids_by_item_id(http, str(uid), rows)
-    library_ids_cache: dict[str, set[str]] = {}
     out: dict[str, dict[str, Any]] = {}
     total_rows = 0
     dup_keys = 0
@@ -257,7 +253,7 @@ def build_index(adapter: Any, **_kwargs: Any) -> Mapping[str, dict[str, Any]]:
             _warn("unsupported_progress_row_type", provider_item_id=str(raw.get("Id") or ""), media_type=raw_type)
             continue
         if allowed:
-            memberships = _progress_library_ids(http, str(uid), raw, allowed, library_ids_cache)
+            memberships = _progress_library_ids(adapter, raw, allowed)
             matched_libraries = memberships & allowed
             if not matched_libraries:
                 _dbg("outside_library_scope", provider_item_id=str(raw.get("Id") or ""), source_library_id=source_library_id, allowed_library_ids=sorted(allowed), item_title=str(raw.get("Name") or ""), media_type=str(raw.get("Type") or ""), provider_ids=dict(raw.get("ProviderIds") or {}))
@@ -389,7 +385,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
                 context = {
                     "key": str(ck),
                     "provider": "jellyfin", "provider_instance": getattr(adapter, "instance_id", None) or os.getenv("CW_PAIR_DST_INSTANCE") or "default",
-                    "remote_item_id": str(iid), "library_id": target.get("library_id") or it0.get("library_id"),
+                    "remote_item_id": str(iid), "library_id": it0.get("library_id"),
                     "source_timestamp": pa, "target_timestamp": target.get("timestamp"),
                     "source_progress": ms, "target_progress": target.get("progress_ms"), "reason": decision.reason,
                 }
@@ -397,6 +393,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
                     results.append({"status": "skipped", **context})
                     _dbg("write_skipped", **{key: value for key, value in context.items() if key != "provider"})
                     continue
+                drop_history_gate(uid)
                 if decision.unwatch_first:
                     unwatch = http.delete(played_route(str(iid)), params=user_params(uid))
                     if getattr(unwatch, "status_code", 0) not in (200, 204):
@@ -448,6 +445,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[
         _dbg("resolve_hit", canonical_key=str(ck), resolved=1, resolved_id=str(iid))
 
         payload: dict[str, Any] = {"PlaybackPositionTicks": 0}
+        drop_history_gate(uid)
         try:
             r = http.post(user_data_route(str(iid)), params=user_params(uid), json=payload)
             sc = int(getattr(r, "status_code", 0) or 0)

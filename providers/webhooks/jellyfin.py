@@ -21,6 +21,7 @@ from providers.scrobble._auto_remove_watchlist import remove_across_providers_by
 from providers.scrobble.scrobble import mask_account as _mask_account
 from providers.scrobble._show_tmdb import show_tmdb_id
 from providers.scrobble.sources import source_enabled
+from providers.sync.jellyfin._libraries import library_of, server_key
 from providers.webhooks.config import profile_scoped_webhook
 from providers.webhooks.dispatch import dispatch_scrobble as _dispatch_scrobble
 try:
@@ -54,11 +55,6 @@ _DEF_TRAKT: dict[str, Any] = {
     "regress_tolerance_percent": 5,
     "complete_at": 95,
 }
-
-
-_JF_VIEW_CACHE_TTL_SECS = 60.0
-_JF_VIEW_ROOTS_CACHE: dict[str, tuple[float, set[str]]] = {}
-_JF_ITEM_VIEW_CACHE: dict[str, str | None] = {}
 
 
 def _as_set_str(v: Any) -> set[str]:
@@ -97,68 +93,22 @@ def _jf_headers(tok: str, did: str) -> dict[str, str]:
     }
 
 
-def _jf_get_json(base: str, tok: str, did: str, *, timeout: float, verify: bool, path: str) -> Any:
-    url = f'{base}{path}'
-    r = requests.get(url, headers=_jf_headers(tok, did), timeout=timeout, verify=verify)
-    if getattr(r, 'status_code', 0) != 200:
-        return None
-    try:
-        return r.json()
-    except Exception:
-        return None
-
-
-def _jf_view_roots(cfg: dict[str, Any], logger: Callable[..., None] | None) -> set[str]:
-    base, tok, uid, timeout, verify, did = _jf_conn(cfg)
-    if not (base and tok and uid):
-        return set()
-    now = time.time()
-    cached = _JF_VIEW_ROOTS_CACHE.get(uid)
-    if cached and (now - float(cached[0] or 0.0)) < _JF_VIEW_CACHE_TTL_SECS:
-        return cached[1]
-    roots: set[str] = set()
-    try:
-        j = _jf_get_json(base, tok, did, timeout=timeout, verify=verify, path=f'/Users/{uid}/Views') or {}
-        items = (j.get('Items') if isinstance(j, dict) else None) or []
-        for it in items:
-            rid = (it or {}).get('Id') or (it or {}).get('Key')
-            if rid is None:
-                continue
-            s = str(rid).strip()
-            if s:
-                roots.add(s)
-    except Exception:
-        roots = set()
-    _JF_VIEW_ROOTS_CACHE[uid] = (now, roots)
-    return roots
-
-
 def _jf_view_id_via_ancestors(cfg: dict[str, Any], iid: str, logger: Callable[..., None] | None) -> str | None:
     base, tok, uid, timeout, verify, did = _jf_conn(cfg)
     iid = str(iid or '').strip()
     if not (base and tok and uid and iid):
         return None
-    if iid in _JF_ITEM_VIEW_CACHE:
-        return _JF_ITEM_VIEW_CACHE[iid]
-    roots = _jf_view_roots(cfg, logger)
-    if not roots:
-        _JF_ITEM_VIEW_CACHE[iid] = None
-        return None
-    found: str | None = None
+
+    def get(path: str, params: Mapping[str, Any]) -> tuple[int, Any]:
+        r = requests.get(f'{base}{path}', headers=_jf_headers(tok, did), params=dict(params), timeout=timeout, verify=verify)
+        if r.status_code != 200:
+            return r.status_code, None
+        return 200, r.json()
+
     try:
-        arr = _jf_get_json(base, tok, did, timeout=timeout, verify=verify, path=f'/Items/{iid}/Ancestors?Fields=Id&UserId={uid}') or []
-        if isinstance(arr, list):
-            for a in arr:
-                aid = str((a or {}).get('Id') or '').strip()
-                if aid and aid in roots:
-                    found = aid
-                    break
+        return library_of(server_key(base, tok, uid), get, uid, {'Id': iid})
     except Exception:
-        found = None
-    if len(_JF_ITEM_VIEW_CACHE) > 4096:
-        _JF_ITEM_VIEW_CACHE.clear()
-    _JF_ITEM_VIEW_CACHE[iid] = found
-    return found
+        return None
 
 
 def _jf_passes_scrobble_library(
