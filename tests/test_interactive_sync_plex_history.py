@@ -36,7 +36,7 @@ def test_history_selection_survives_full_to_incremental_read(config_base, monkey
     monkeypatch.setattr(history, "_build_history_catalog", lambda *a, **k: catalog)
     monkeypatch.setattr(history, "_store_history_catalog", lambda *_: None)
     monkeypatch.setattr(history, "_keep_in_snapshot", lambda *_: True)
-    monkeypatch.setattr(history, "_pms_fetch_metadata_row", lambda *_: dict(viewCount=1, lastViewedAt=watched_at))
+    monkeypatch.setattr(history, "_pms_fetch_metadata_rows", lambda _, keys: {key: dict(viewCount=1, lastViewedAt=watched_at) for key in keys})
     monkeypatch.setattr(history, "_iter_marked_watched_from_library", lambda *a, **k: [])
     monkeypatch.setattr(history, "_fb_cache_flush", lambda: None)
     monkeypatch.setattr(history, "plex_worker_count", lambda *a: 1)

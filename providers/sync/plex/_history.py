@@ -46,6 +46,8 @@ from ._common import (
     minimal_from_history_row,
     normalize as plex_normalize,
     normalize_discover_row,
+    prime_external_ids,
+    forget_changed_ids,
     object_type,
     plex_cfg_get,
     plex_feature_library_ids,
@@ -790,6 +792,16 @@ def _title_row_matches(row: Mapping[str, Any], wanted: Mapping[str, Any]) -> boo
     return True
 
 
+def _id_sweep_sections(sections: Iterable[Any], allow: set[str]) -> list[tuple[str, tuple[int, ...]]]:
+    out: list[tuple[str, tuple[int, ...]]] = []
+    for sec in sections:
+        sid = _marked_section_id(sec)
+        kind = str(getattr(sec, "type", "") or "").lower()
+        if sid and (not allow or sid in allow) and kind in ("movie", "show"):
+            out.append((sid, (1,) if kind == "movie" else (2, 4)))
+    return out
+
+
 def _iter_marked_watched_from_library(
     adapter: Any,
     allow: set[str],
@@ -852,6 +864,7 @@ def _iter_marked_watched_from_library(
         _warn("history_libraries_unavailable", library_ids=sorted(missing))
         if not allow.intersection(available):
             raise RuntimeError(f"plex_history_no_accessible_selected_libraries: {','.join(sorted(missing))}")
+    forget_changed_ids(base, token, ses, _id_sweep_sections(sections, allow))
 
     def _scan_section(section_id: str, plex_type: int, section_type: str, section_title: str, *, use_unwatched_filter: bool, play_count_filter: bool = False, extra: Mapping[str, Any] | None = None) -> int:
         start = 0
@@ -898,6 +911,8 @@ def _iter_marked_watched_from_library(
 
             if extra and not all(_title_row_matches(row, extra) for row in rows):
                 raise RuntimeError("plex_title_scan_unfiltered")
+            prime_external_ids(token, [row for row in rows
+                                       if max(_int0(row.get("viewCount")), _int0(row.get("leafCountViewed"))) > 0])
             for row in rows:
                 view_count = max(_int0(row.get("viewCount")), _int0(row.get("leafCountViewed")))
                 ts = _as_epoch(row.get("lastViewedAt"))
@@ -1085,6 +1100,7 @@ def _populate_catalog_episode_leaves(adapter: Any, allow: set[str], cat: History
     added = 0
     scanned = 0
     t0 = time.time()
+    forget_changed_ids(base, token, ses, _id_sweep_sections(sections, allow))
     for sec_obj in sections:
         section_id = _marked_section_id(sec_obj) or ""
         if not section_id or (allow and section_id not in allow):
@@ -1141,6 +1157,7 @@ def _populate_catalog_episode_leaves(adapter: Any, allow: set[str], cat: History
                 "event": "plex.catalog", "action": "episode_leaves_progress", "feature": "history", "level": "info",
                 "section_id": section_id, "scanned": scanned, "total": total_i,
             })
+            prime_external_ids(token, rows, hydrate_item_ids=False)
             for row in rows:
                 entry = _catalog_episode_entry(cat, row, token)
                 if entry is None:
@@ -1310,48 +1327,43 @@ def _set_write_meta(adapter: Any, meta: Mapping[str, Any]) -> None:
     except Exception:
         pass
 
-def _pms_fetch_metadata_row(adapter: Any, rating_key: str, *, strict: bool = False) -> Mapping[str, Any] | None:
+_METADATA_BATCH_SIZE = 100
+
+
+def _pms_fetch_metadata_rows(adapter: Any, rating_keys: list[str]) -> dict[str, Mapping[str, Any] | None]:
     srv = getattr(getattr(adapter, "client", None), "server", None)
-    if not srv:
-        if strict:
-            raise RuntimeError("plex_history_metadata_unavailable")
-        return None
-    base = _as_base_url(srv)
+    base = _as_base_url(srv) if srv else ""
     ses = getattr(srv, "_session", None)
     token = getattr(srv, "token", None) or getattr(srv, "_token", None) or ""
-    if not (base and ses and token and rating_key):
-        if strict:
-            raise RuntimeError("plex_history_metadata_unavailable")
-        return None
+    wanted = [str(rk) for rk in rating_keys if str(rk or "").strip()]
+    if not (base and ses and token and wanted):
+        raise RuntimeError("plex_history_metadata_unavailable")
     headers = dict(getattr(ses, "headers", {}) or {})
     headers.update(plex_headers(token))
     headers["Accept"] = "application/json"
     try:
-        r = ses.get(f"{base}/library/metadata/{rating_key}", headers=headers, timeout=15)
+        r = ses.get(f"{base}/library/metadata/{','.join(wanted)}", headers=headers, timeout=30)
     except Exception as exc:
-        if strict:
-            raise RuntimeError("plex_history_metadata_request_failed") from exc
-        return None
+        raise RuntimeError("plex_history_metadata_request_failed") from exc
     if not getattr(r, "ok", False):
-        if strict and getattr(r, "status_code", 0) != 404:
-            raise RuntimeError(f"plex_history_metadata_http_{getattr(r, 'status_code', 0)}")
-        return None
+        if getattr(r, "status_code", 0) == 404:
+            return dict.fromkeys(wanted)
+        raise RuntimeError(f"plex_history_metadata_http_{getattr(r, 'status_code', 0)}")
+    found: dict[str, Mapping[str, Any]] = {}
     try:
         ctype = (r.headers.get("content-type") or "").lower()
         data = (r.json() or {}) if "application/json" in ctype else _xml_to_container(r.text or "")
-        mc = data.get("MediaContainer") or {}
-        rows = mc.get("Metadata") or []
-        if isinstance(rows, list) and rows and isinstance(rows[0], Mapping):
-            if strict and str(rows[0].get("ratingKey") or "") != str(rating_key):
+        rows = (data.get("MediaContainer") or {}).get("Metadata") or []
+        if not isinstance(rows, list) or not rows:
+            raise ValueError("empty_metadata")
+        for row in rows:
+            rk = str(row.get("ratingKey") or "") if isinstance(row, Mapping) else ""
+            if rk not in wanted:
                 raise ValueError("unexpected_rating_key")
-            return rows[0]
+            found.setdefault(rk, row)
     except Exception as exc:
-        if strict:
-            raise RuntimeError("plex_history_metadata_invalid_response") from exc
-        return None
-    if strict:
-        raise RuntimeError("plex_history_metadata_invalid_response")
-    return None
+        raise RuntimeError("plex_history_metadata_invalid_response") from exc
+    return {rk: found.get(rk) for rk in wanted}
 
 
 def _pms_row_is_watched(row: Mapping[str, Any]) -> bool:
@@ -1640,9 +1652,10 @@ def build_index(adapter: Any, since: int | None = None, limit: int | None = None
             rating_keys = sorted({str((row.get("ids") or {}).get("plex")) for row in recorded.values()
                                   if (row.get("ids") or {}).get("plex")
                                   and str(row["ids"]["plex"]) not in cat.by_rk})
+            chunks = [rating_keys[i:i + _METADATA_BATCH_SIZE] for i in range(0, len(rating_keys), _METADATA_BATCH_SIZE)]
             with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="plex-history-state") as executor:
-                fetched = capture_mode.scoped_map(executor, lambda rk: _pms_fetch_metadata_row(adapter, rk, strict=True), rating_keys)
-                live_rows.update(zip(rating_keys, fetched))
+                for fetched in capture_mode.scoped_map(executor, lambda keys: _pms_fetch_metadata_rows(adapter, keys), chunks):
+                    live_rows.update(fetched)
         for saved in recorded.values():
             rk = str((saved.get("ids") or {}).get("plex") or "")
             entry = cat.by_rk.get(rk) if scope_ok else None

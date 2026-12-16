@@ -21,6 +21,8 @@ def adapter(monkeypatch):
         for name in ("_info", "_warn", "_dbg"):
             monkeypatch.setattr(module, name, lambda *a, **kw: None)
     monkeypatch.setattr(watchlist, "active_cloud_token", lambda *a: "test-token")
+    monkeypatch.setattr(ratings, "forget_changed_ids", lambda *a, **kw: None)
+    monkeypatch.setattr(ratings, "prime_external_ids", lambda *a, **kw: None)
     srv = SimpleNamespace(baseurl="http://plex.test", _token="test-token")
     return SimpleNamespace(client=SimpleNamespace(server=srv, session=object()), cfg=SimpleNamespace(),
                            config={"plex": {"rating_workers": 1, "ratings": {"libraries": [1]}}},

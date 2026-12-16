@@ -27,6 +27,8 @@ from ._common import (
     minimal_from_history_row,
     normalize as plex_normalize,
     normalize_discover_row,
+    prime_external_ids,
+    forget_changed_ids,
     plex_cfg_get,
     plex_feature_library_ids,
     plex_headers,
@@ -454,6 +456,8 @@ def build_index(adapter: Any, limit: int | None = None) -> dict[str, dict[str, A
         except Exception:
             section_specs = []
 
+        forget_changed_ids(base, tok, ses, [(sid, (1,) if tnums == (1,) else (2, 4)) for sid, tnums in section_specs])
+
         def _iter_rating_rows(path: str, tnum: int, library_id: str | None = None) -> Iterable[Mapping[str, Any]]:
             nonlocal total
             start = 0
@@ -584,6 +588,7 @@ def build_index(adapter: Any, limit: int | None = None) -> dict[str, dict[str, A
                     return None
                 return k, m, fb_try_local, fb_ok_local
 
+            prime_external_ids(tok, rows)
             if workers > 1 and len(rows) > 1:
                 executor = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="plex-ratings")
                 try:

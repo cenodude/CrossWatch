@@ -207,15 +207,16 @@ def test_metadata_is_cached_between_reads(remote, cache_dir):
     assert [c for c in remote.calls if c[0] == "page"]
 
 
-def test_cached_misses_expire_sooner_than_matches(remote, cache_dir, monkeypatch):
+def test_cached_matches_and_misses_are_kept_until_the_cache_is_cleared(remote, cache_dir, monkeypatch):
     remote.pages[0]["nodes"].append({"id":"play2", "date":"2021-02-03T04:05:06Z", "metadataItem":{"id":"gone"}})
     remote.pages.append({"nodes": list(remote.pages[0]["nodes"]), "pageInfo": {"hasNextPage": False}})
     start = cloud.time.time()
-    assert cloud.read(remote.adapter)[1] == 1
+    first = cloud.read(remote.adapter)
+    assert first[1] == 1
     remote.calls.clear()
-    monkeypatch.setattr(cloud.time, "time", lambda: start + cloud._MISS_TTL + 1)
-    assert cloud.read(remote.adapter)[1] == 1
-    assert _metadata_calls(remote) == [("metadata", "gone")]
+    monkeypatch.setattr(cloud.time, "time", lambda: start + 365 * 86400)
+    assert cloud.read(remote.adapter) == first
+    assert _metadata_calls(remote) == []
 
 
 def test_failed_read_keeps_metadata_already_fetched(remote, cache_dir):

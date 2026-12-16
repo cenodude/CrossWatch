@@ -69,6 +69,7 @@ def _movie(rating_key: str, view_count: int, last_viewed: int | None = LAST_VIEW
 @pytest.fixture
 def scan(monkeypatch):
     monkeypatch.setattr(history, "plex_headers", lambda _t: {})
+    monkeypatch.setattr(history, "forget_changed_ids", lambda *a, **kw: None)
     monkeypatch.setattr(
         history,
         "normalize_discover_row",

@@ -35,8 +35,10 @@ def event(**kwargs):
 
 
 def media(rk="10", kind="movie", ids=None, **kwargs):
+    ids = ids or {"tmdb": "42"}
+    guid = f"plex://{kind}/" + "-".join(f"{k}{v}" for k, v in sorted(ids.items()))
     return SimpleNamespace(ratingKey=rk, type=kind, title="Movie", year=2020,
-                           guid=None, guids=[SimpleNamespace(id=f"{k}://{v}") for k, v in (ids or {"tmdb": "42"}).items()],
+                           guid=guid, guids=[SimpleNamespace(id=f"{k}://{v}") for k, v in ids.items()],
                            librarySectionID="1", duration=100_000, viewOffset=0, viewCount=0, **kwargs)
 
 
@@ -69,11 +71,29 @@ class Server:
             if path == "/:/timeline":
                 self.items[str(params["ratingKey"])].viewOffset = params["time"]
             return Element("MediaContainer")
-        query = parse_qs(urlsplit(path).query)
-        assert "guid" in query, "Sink must not scan the entire library"
+        split = urlsplit(path)
+        query = {key: values[0] for key, values in parse_qs(split.query).items()}
         root = Element("MediaContainer")
+        if split.path == "/library/all":
+            kind = {"1": "movie", "2": "show", "4": "episode"}[query["type"]]
+            for item in self.items.values():
+                if item.type == kind and item.guid == query["guid"]:
+                    SubElement(root, "Video", {"ratingKey": str(item.ratingKey), "librarySectionID": str(item.librarySectionID)})
+            return root
+        if split.path.endswith("/allLeaves"):
+            show = split.path.split("/")[3]
+            for item in self.items.values():
+                if item.type == "episode" and str(getattr(item, "grandparentRatingKey", "")) == show:
+                    row = SubElement(root, "Video", {"ratingKey": str(item.ratingKey)})
+                    for tag in item.guids:
+                        SubElement(row, "Guid", {"id": tag.id})
+            return root
+        assert split.path.startswith("/library/sections/") and query.get("show.id"), "Sink must not scan the entire library"
+        section = split.path.split("/")[3]
         for item in self.items.values():
-            if query["guid"][0] in [x.id for x in item.guids]:
+            if (item.type == "episode" and str(getattr(item, "grandparentRatingKey", "")) == query["show.id"]
+                    and str(item.librarySectionID) == section and str(item.parentIndex) == query["season.index"]
+                    and str(item.index) == query["episode.index"]):
                 SubElement(root, "Video", {"ratingKey": str(item.ratingKey)})
         return root
 
@@ -104,7 +124,14 @@ def harness(monkeypatch):
         return SimpleNamespace(config=cfg, cfg=SimpleNamespace(client_id="sink-client"),
                                client=SimpleNamespace(server=server, session=server._session, _token_stack=server.token_stack))
 
+    def plex_guid(ids, plex_type):
+        kind = "movie" if plex_type == 1 else "show"
+        wanted = {f"{key}://{value}" for key, value in ids.items()}
+        return next((item.guid for item in server.items.values()
+                     if item.type == kind and wanted & {tag.id for tag in item.guids}), None)
+
     monkeypatch.setattr(_mod_PLEX, "PLEXModule", adapter)
+    monkeypatch.setattr(plex, "_plex_guid", plex_guid)
     monkeypatch.setattr(common, "record_watch", lambda *a, **k: records.append(k))
     monkeypatch.setattr(common, "record_scrobble_event", lambda *a, **k: None)
     monkeypatch.setattr(common, "remove_across_providers_by_ids", lambda *a, **k: None)
@@ -352,9 +379,11 @@ def test_episode_conflicting_id_fallback_rejects_invalid_matches(harness, case):
 
 def test_direct_episode_id_keeps_different_numbering_support(harness):
     server, _, _ = harness
-    episode = media("20", "episode", {"tmdb": "100"}, parentIndex=2, index=3)
-    server.items = {"20": episode}
-    assert plex.PlexSink().send(event(media_type="episode", ids={"tmdb": "100"}, season=1, number=2), config())["ok"]
+    episode = media("20", "episode", {"tmdb": "100"}, parentIndex=2, index=3, grandparentRatingKey="30")
+    show = media("30", "show", {"tmdb": "42"})
+    server.items = {"20": episode, "30": show}
+    ev = event(media_type="episode", ids={"tmdb": "100", "tmdb_show": "42"}, season=1, number=2)
+    assert plex.PlexSink().send(ev, config())["ok"]
     assert episode.viewCount == 1
 
 
@@ -642,19 +671,16 @@ def test_plex_active_session_guard_uses_authenticated_destination_user(harness, 
     assert plex.PlexSink().send(event(), config())["ok"]
 
 
-def test_missing_target_is_cached_and_rechecked_after_expiry(harness, monkeypatch):
-    now = [100.0]
-    monkeypatch.setattr(common.time, "monotonic", lambda: now[0])
+def test_missing_target_is_found_on_the_next_event_after_it_is_added(harness, monkeypatch):
+    monkeypatch.setattr(common.time, "monotonic", lambda: 100.0)
     server, _, _ = harness
     server.items.clear()
     sink = plex.PlexSink()
-    assert sink.send(event(), config())["error"] == "unmatched_in_plex"
-    calls = len(server.calls)
+    assert sink.send(event(action="pause", progress=30), config())["error"] == "unmatched_in_plex"
+    assert sink.send(event(action="pause", progress=40), config())["error"] == "unmatched_in_plex"
     server.items["10"] = media()
-    assert sink.send(event(), config())["error"] == "unmatched_in_plex"
-    assert len(server.calls) == calls
-    now[0] += 300
     assert sink.send(event(), config())["ok"]
+    assert server.items["10"].viewCount == 1
 
 
 def test_session_close_failure_does_not_prevent_reconnection(harness, monkeypatch):
@@ -769,3 +795,87 @@ def test_scrobbler_instance_dropdowns():
     result = subprocess.run([node, "--test", "tests/scrobbler-sink-instances.test.mjs"], cwd=root,
                             capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def searches(server, monkeypatch):
+    used = []
+    original = server.search
+    monkeypatch.setattr(server, "search", lambda title, mediatype: used.append(title) or original(title, mediatype))
+    return used
+
+
+def test_movie_is_found_by_its_plex_id_without_a_title_search(harness, monkeypatch):
+    server, _, _ = harness
+    used = searches(server, monkeypatch)
+    assert plex.PlexSink().send(event(), config())["ok"]
+    assert used == []
+    assert server.items["10"].viewCount == 1
+
+
+def test_missing_episode_of_a_known_show_needs_no_title_search(harness, monkeypatch):
+    server, _, _ = harness
+    episode = media("20", "episode", {"tmdb": "100"}, parentIndex=1, index=1, grandparentRatingKey="30")
+    server.items = {"20": episode, "30": media("30", "show", {"tmdb": "42"})}
+    used = searches(server, monkeypatch)
+    ev = event(media_type="episode", ids={"tmdb": "101", "tmdb_show": "42"}, season=1, number=2)
+    assert plex.PlexSink().send(ev, config())["error"] == "unmatched_in_plex"
+    assert used == []
+
+
+def test_title_search_still_finds_items_without_a_plex_id(harness, monkeypatch):
+    server, _, _ = harness
+    monkeypatch.setattr(plex, "_plex_guid", lambda ids, plex_type: None)
+    used = searches(server, monkeypatch)
+    assert plex.PlexSink().send(event(), config())["ok"]
+    assert used == ["Movie"]
+
+
+class Cloud:
+    def __init__(self, answers):
+        self.answers = answers
+        self.calls = []
+
+    def __call__(self, url, **kwargs):
+        guid = kwargs["params"]["guid"]
+        self.calls.append(guid)
+        answer = self.answers.get(guid, [])
+        if isinstance(answer, Exception):
+            raise answer
+        return SimpleNamespace(ok=True, json=lambda: {"MediaContainer": {"Metadata": [{"guid": g} for g in answer]}})
+
+
+@pytest.fixture
+def cloud(monkeypatch):
+    monkeypatch.setattr(plex, "_PLEX_GUIDS", plex.OrderedDict())
+    def install(answers, token="account-token"):
+        fake = Cloud(answers)
+        monkeypatch.setattr(plex, "cloud_get", fake)
+        monkeypatch.setattr(plex, "plex_context", lambda: {"account_token": token})
+        return fake
+    return install
+
+
+def test_plex_id_lookup_is_remembered_and_misses_are_asked_again(cloud):
+    fake = cloud({"tmdb://42": ["plex://movie/abc"]})
+    assert plex._plex_guid({"tmdb": "42"}, 1) == "plex://movie/abc"
+    assert plex._plex_guid({"tmdb": "42"}, 1) == "plex://movie/abc"
+    assert plex._plex_guid({"tmdb": "7"}, 1) is None
+    assert plex._plex_guid({"tmdb": "7"}, 1) is None
+    assert fake.calls == ["tmdb://42", "tmdb://7", "tmdb://7"]
+
+
+def test_plex_id_lookup_tries_the_next_id_and_rejects_unclear_answers(cloud):
+    from providers.sync.plex._common import PlexRateLimited
+
+    fake = cloud({"tmdb://1": PlexRateLimited("busy"), "imdb://tt1": ["plex://movie/a", "plex://movie/b"],
+                  "tvdb://1": ["plex://show/x"]})
+    assert plex._plex_guid({"tmdb": "1", "imdb": "tt1", "tvdb": "1"}, 1) is None
+    assert fake.calls == ["tmdb://1", "imdb://tt1", "tvdb://1"]
+    fake = cloud({"imdb://tt2": ["plex://movie/c"]})
+    assert plex._plex_guid({"tmdb": "2", "imdb": "tt2"}, 1) == "plex://movie/c"
+
+
+def test_plex_id_lookup_needs_an_account_token(cloud):
+    fake = cloud({"tmdb://42": ["plex://movie/abc"]}, token="")
+    assert plex._plex_guid({"tmdb": "42"}, 1) is None
+    assert fake.calls == []
