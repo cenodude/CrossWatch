@@ -34,7 +34,7 @@ body.cw-profile-page .cw-profile-last:hover{background:transparent}
 .cw-profile-last-head{color:var(--cw-theme-muted);font-size:13px;font-weight:400;line-height:1.6}
 .cw-profile-last-head strong{font-size:inherit;font-weight:500;color:var(--cw-theme-text)}
 .cw-profile-last-head :is(strong,span#profile-last-meta):not(:empty)::before{content:" · ";font-weight:400;color:var(--cw-theme-muted)}
-body.cw-profile-page :is(.cw-profile-tabs,.cw-hub-tabbar-end){border-bottom:1px solid var(--cw-theme-border)}
+body.cw-profile-page :is(.cw-profile-tabs,.cw-hub-tabbar>.cw-hub-tabbar-end){border-bottom:1px solid var(--cw-theme-border)}
 body.cw-profile-page .cw-profile-tabs button{border:0;border-bottom:3px solid transparent;background:transparent;color:var(--profile-muted);font-size:14px;font-weight:400}
 body.cw-profile-page .cw-profile-tabs button>.material-symbols-rounded{font-size:19px;line-height:1;font-variation-settings:"FILL" 0,"wght" 400,"GRAD" 0,"opsz" 24}
 body.cw-profile-page [data-profile-tab="watchlist"]{--profile-tab-accent:rgb(var(--cw-feature-watchlist-rgb))}
@@ -1808,7 +1808,7 @@ header .tabs #cw-desktop-more-menu.cw-page-menu .tab.active{color:var(--cw-theme
 .cw-hist-coverage.is-conflict>.cw-card-actions{color:rgb(var(--hist-conflict-rgb))}
 
 @media(max-width:760px){
-  body.cw-profile-page :is(.cw-profile-tabs,.cw-hub-tabbar-end){background:var(--cw-page-bg,var(--panel));border-bottom:1px solid var(--cw-theme-border)}
+  body.cw-profile-page :is(.cw-profile-tabs,.cw-hub-tabbar>.cw-hub-tabbar-end){background:var(--cw-page-bg,var(--panel));border-bottom:1px solid var(--cw-theme-border)}
   body.cw-profile-page .cw-cw-card{background:transparent;border-color:transparent;box-shadow:none}
   body.cw-profile-page .cw-cw-copy{color:var(--cw-theme-text);text-shadow:none}
   body.cw-profile-page .cw-cw-sub{color:var(--cw-theme-muted)}

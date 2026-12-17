@@ -316,6 +316,17 @@
         "unconfirmed_other": "{{count}} 項未確認。重新檢查會保持未勾選，避免重複新增觀看紀錄。",
         "checkAgain": "重新檢查"
       },
+      "job": {
+        "waiting": "等待中",
+        "working": "處理中...",
+        "sent": "已傳送 {{done}}/{{total}}",
+        "done": "完成",
+        "issues": "已完成，但有問題",
+        "failed": "失敗",
+        "count": "已完成帳號：{{done}}/{{total}}",
+        "leave": "可以關閉此視窗。完成後鈴鐺會提示。",
+        "lost": "無法繼續追蹤此操作。請先檢查結果再重試。"
+      },
       "flow": {
         "stepOf": "第 {{n}} 步，共 {{total}} 步",
         "whatTitle": "你想做什麼？",
@@ -386,6 +397,8 @@
         "removeWhatTitle": "要移除什麼？",
         "removeWhereTitle": "從以下位置移除",
         "removeConfirm": "移除",
+        "removing": "正在移除...",
+        "copying": "正在複製...",
         "pickRemove": "選擇要移除的內容",
         "kindWatches": "觀看",
         "kindRating": "評分",
@@ -413,8 +426,6 @@
         "missingHere_one": "此處缺少 {{count}} 項",
         "missingHere_other": "此處缺少 {{count}} 項",
         "nothingMissing": "此處沒有缺少的內容",
-        "copyChecking": "正在檢查 {{name}}…",
-        "copyProgress": "{{name}}：已傳送 {{done}}/{{total}}…",
         "rxAddHint": "将選中的 {{kind}} 行發送到你的帳號",
         "rxRemoveHint": "從你的帳號中移除匹配的 {{kind}} 行",
         "rxAdds_one": "新增 {{count}} 行 {{kind}}",

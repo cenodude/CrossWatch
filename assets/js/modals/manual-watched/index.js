@@ -51,6 +51,23 @@ const postOnce = async (url, body) => {
     return null;
   }
 };
+const JOB_POLL_MS = 700;
+const JOB_AWAY_MS = 2500;
+const JOB_MISSES = 20;
+const JOB_ICONS = { waiting: "schedule", running: "progress_activity", done: "check_circle", issues: "error", failed: "error" };
+const wait = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+const jobPath = (id, mode = "") => `/api/editor/jobs/${encodeURIComponent(id)}${mode === "follow" ? "?follow=1" : mode === "away" ? "?away=1" : ""}`;
+const jobHref = () => {
+  const at = globalThis.location;
+  return at ? `${at.pathname}${at.search}${at.hash}` : "/";
+};
+const refreshBell = () => window.dispatchEvent(new CustomEvent("cw:notifications-refresh"));
+const getJob = async (url) => {
+  const r = await fetch(url, { cache: "no-store" });
+  const data = await r.json().catch(() => null);
+  if (!r.ok) throw Object.assign(new Error(String(data?.error || "")), { status: r.status });
+  return data;
+};
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 const providerKey = (item) => `${String(item?.provider || "").toUpperCase()}:${String(item?.instance || "default")}`;
@@ -151,6 +168,8 @@ export default {
       window.removeEventListener("resize", updateVisualViewport);
       root.style.removeProperty("--mwVisualViewportH");
       state.rx.review.gen += 1;
+      state.closed = true;
+      if (state.job?.state === "running") void getJob(jobPath(state.job.id, "away")).catch(() => null).then(refreshBell);
     };
 
     const plAsk = props?.playlist?.endpoint ? { endpoint: String(props.playlist.endpoint), op: props.playlist.op === "remove" ? "remove" : "add" } : null;
@@ -208,6 +227,8 @@ export default {
       extraEpisode: "",
       resetListScroll: false,
       saving: false,
+      job: null,
+      closed: false,
       bootId: "",
       sentBody: null,
       pending: null,
@@ -1452,7 +1473,75 @@ export default {
       render();
       return true;
     };
-    const COPY_BATCH = 100;
+    const jobRunning = () => state.saving && state.job?.state === "running";
+    const followJob = async (job, read = getJob) => {
+      state.job = job;
+      render();
+      let misses = 0;
+      while (job.state === "running") {
+        await wait(state.closed ? JOB_AWAY_MS : JOB_POLL_MS);
+        try {
+          const data = await read(jobPath(job.id, state.closed ? "" : "follow"));
+          if (data?.job) job = data.job;
+          misses = 0;
+        } catch (err) {
+          if (Number(err?.status) === 404 || ++misses >= JOB_MISSES) {
+            job = { ...job, state: "lost" };
+            break;
+          }
+          continue;
+        }
+        state.job = job;
+        render();
+      }
+      state.job = job;
+      if (state.closed && job.state !== "lost") await getJob(jobPath(job.id, "away")).catch(() => null);
+      refreshBell();
+      return job;
+    };
+    const runOnce = async (url, body, meta) => {
+      const started = await postOnce(url, { ...body, background: { ...meta, href: jobHref() } });
+      if (!started?.job) return started;
+      const job = await followJob(started.job);
+      const result = job.result;
+      if (job.state === "lost" || !result || typeof result !== "object" || Number(job.status) >= 500 || result.error === "still_saving") return null;
+      return { ...result, ok: Number(job.status) < 400 && result.ok !== false };
+    };
+    const rxRun = async (url, body, meta) => {
+      const fetchJSON = state.rx.ctx.fetchJSON;
+      let started;
+      try {
+        started = await fetchJSON(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, background: { ...meta, href: jobHref() } }) });
+      } catch (err) {
+        throw Object.assign(err instanceof Error ? err : new Error(String(err || "")), { started: false });
+      }
+      if (!started?.job) return started;
+      const job = await followJob(started.job, (path) => fetchJSON(path));
+      if (job.state === "lost") throw Object.assign(new Error(T("library.quickAdd.job.lost")), { status: 0, lost: true, started: true });
+      if (job.state === "failed") throw Object.assign(new Error(job.error || ""), { status: Number(job.status) || 500, started: true });
+      return job.result || {};
+    };
+    const jobName = (acc) => {
+      if (rowsMode()) {
+        const row = state.rx.providers.find((item) => providerKey(item) === acc.key);
+        return row ? rxName(row) : acc.label || acc.provider;
+      }
+      if (listMode()) return plPlace() || acc.label || acc.provider;
+      return accName(acc) || acc.label || acc.provider;
+    };
+    const jobLine = (acc) => {
+      if (acc.state === "running") return Number(acc.total) > 0 ? T("library.quickAdd.job.sent", {done: Number(acc.done) || 0, total: Number(acc.total)}) : T("library.quickAdd.job.working");
+      return T(`library.quickAdd.job.${["done", "issues", "failed"].includes(acc.state) ? acc.state : "waiting"}`);
+    };
+    const jobBody = () => {
+      const rows = (state.job?.accounts || []).map((acc) => `<div class="cw-mw-sum"><span class="cw-mw-acc-logo">${logoHtml(acc.provider)}</span><div class="cw-mw-sum-text"><b>${esc(jobName(acc))}</b><ul><li class="cw-mw-job is-${esc(acc.state)}"><span class="material-symbols-rounded" aria-hidden="true">${JOB_ICONS[acc.state] || "schedule"}</span>${esc(jobLine(acc))}</li></ul></div></div>`).join("");
+      return `<div class="cw-mw-box">${rows}</div><p class="cw-mw-muted">${TH("library.quickAdd.job.leave")}</p>`;
+    };
+    const jobStatus = () => {
+      const accounts = state.job?.accounts || [];
+      return T("library.quickAdd.job.count", {done: accounts.filter((acc) => ["done", "issues", "failed"].includes(acc.state)).length, total: accounts.length});
+    };
+    const rxTargets = (rows) => rows.map((row) => ({ provider: row.provider, instance: row.instance || "default" }));
     const rxCopySubmit = async () => {
       const rx = state.rx;
       const chosen = rxChosen();
@@ -1461,85 +1550,45 @@ export default {
       render();
       const kind = rxKind();
       const rv = rx.review;
-      const post = rvPost;
-      const plan = new Map([...rv.accounts].map(([key, acc]) => [key, { ...acc, picked: new Set(acc.picked) }]));
-      rv.sent = new Map();
-      const copyTo = async (row) => {
+      const total = rxRows().length;
+      const picks = new Map();
+      const accounts = chosen.map((row) => {
         const target = { provider: row.provider, instance: row.instance || "default" };
-        const name = rxName(row);
-        const acc = plan.get(providerKey(row));
-        if (!acc?.ok) {
-          return { ...target, ok: false, error: acc?.error || "live_check_failed" };
-        }
+        const acc = rv.accounts.get(providerKey(row));
+        if (!acc?.ok) return { ...target, error: acc?.error || "live_check_failed" };
         const picked = [...acc.picked].sort((a, b) => a - b);
+        picks.set(providerKey(row), picked);
         const unpicked = [...acc.missing].filter((index) => rvTickable(acc, index) && !acc.picked.has(index));
         const leftOut = unpicked.filter((index) => !acc.duplicates[index]).length;
-        const duplicatesLeft = unpicked.length - leftOut;
-        const notSent = [...acc.missing].filter((index) => acc.blocked.has(index)).length;
-        const reviewed = rxRows().length - acc.missing.size;
         const reviewItems = acc.items || rv.items;
-        const items = picked.map((index) => (acc.cleaned[index] ? rvClean(reviewItems[index], acc.cleaned[index]) : reviewItems[index]));
-        if (!items.length) {
-          return { ...target, ok: true, left_out: leftOut, duplicates_left: duplicatesLeft, not_sent: notSent, result: { confirmed: 0, already_present: reviewed } };
+        return {
+          ...target,
+          left_out: leftOut,
+          duplicates_left: unpicked.length - leftOut,
+          not_sent: [...acc.missing].filter((index) => acc.blocked.has(index)).length,
+          reviewed: total - acc.missing.size,
+          items: picked.map((index) => (acc.cleaned[index] ? rvClean(reviewItems[index], acc.cleaned[index]) : reviewItems[index])),
+        };
+      });
+      rv.sent = new Map();
+      let data;
+      try {
+        data = await rxRun(rxScoped("/api/editor/send/copy"), { kind, accounts, plex_discover_fallback: kind === "history" && rx.discover === true, source: rx.ctx?.source === "hub" ? "hub" : "editor" },
+          { op: "copy", feature: kind, count: total, accounts: rxTargets(chosen) });
+        for (const row of Array.isArray(data?.results) ? data.results : []) {
+          const picked = picks.get(providerKey(row)) || [];
+          rv.sent.set(providerKey(row), new Set((Array.isArray(row.sent) ? row.sent : []).filter((index) => picked[index] != null).map((index) => rvRowKey(picked[index]))));
         }
-        setStatus(T("library.quickAdd.flow.copyChecking", {name}));
-        let check = null;
-        try { check = (await post("/api/editor/send/missing", { kind, items, providers: [target] }))?.results?.[0] || null; } catch {}
-        if (!check?.ok) {
-          return { ...target, ok: false, error: check?.error === "provider_not_allowed" ? "provider_not_allowed" : "live_check_failed" };
-        }
-        const todoAt = (Array.isArray(check.missing) ? check.missing : []).filter((index) => items[index]);
-        const todo = todoAt.map((index) => items[index]);
-        const sentKeys = new Set();
-        rv.sent.set(providerKey(row), sentKeys);
-        const merged = { ...target, ok: true, unconfirmed: 0, unsent: 0, left_out: leftOut, duplicates_left: duplicatesLeft, not_sent: notSent, rejected: [], issues: [], result: { confirmed: 0, skipped: 0, unresolved: 0, errors: 0, already_present: reviewed + (Number(check.present) || 0), cloud_results: [] } };
-        let failures = 0;
-        for (let at = 0; at < todo.length; at += COPY_BATCH) {
-          setStatus(T("library.quickAdd.flow.copyProgress", {name, done: at, total: todo.length}));
-          const batch = todo.slice(at, at + COPY_BATCH);
-          let part = null;
-          try {
-            const data = await post("/api/editor/send", { kind, operation: "add", providers: [target], items: batch,
-              plex_discover_fallback: kind === "history" && rx.discover === true, source: rx.ctx?.source === "hub" ? "hub" : "editor" });
-            part = (Array.isArray(data?.results) ? data.results : [])[0] || {};
-          } catch {
-            part = null;
-          }
-          if (part && part.error && !["unsupported_rating", "send_failed"].includes(part.error)) {
-            Object.assign(merged, { ok: false, error: part.error, unsent: todo.length - at });
-            break;
-          }
-          todoAt.slice(at, at + COPY_BATCH).forEach((index) => sentKeys.add(rvRowKey(picked[index])));
-          if (!part || part.error === "send_failed") {
-            failures += 1;
-            merged.ok = false;
-            merged.unconfirmed += batch.length;
-            if (failures >= 2) {
-              merged.unsent = todo.length - at - batch.length;
-              break;
-            }
-            continue;
-          }
-          failures = 0;
-          for (const field of ["confirmed", "skipped", "unresolved", "errors"]) merged.result[field] += Number(part.result?.[field] || 0);
-          merged.result.cloud_results.push(...(part.result?.cloud_results || []));
-          merged.rejected.push(...(part.rejected || []));
-          merged.issues.push(...(Array.isArray(part.issues) ? part.issues : []));
-          if (part.ok === false) merged.ok = false;
-        }
-        return merged;
-      };
-      const groups = new Map();
-      for (const row of chosen) {
-        const provider = String(row.provider || "").toUpperCase();
-        groups.set(provider, [...(groups.get(provider) || []), row]);
+      } catch (err) {
+        const unsure = !!err?.lost || (!!err?.started && Number(err?.status) >= 500);
+        if (unsure) for (const [key, picked] of picks) rv.sent.set(key, new Set(picked.map(rvRowKey)));
+        const failed = String(err?.message || T("editor.sendModal.sendFailed"));
+        data = { ok: false, results: accounts.map((acc) => acc.error
+          ? { provider: acc.provider, instance: acc.instance, ok: false, error: acc.error }
+          : unsure
+            ? { provider: acc.provider, instance: acc.instance, ok: false, unconfirmed: acc.items.length, result: { confirmed: 0 } }
+            : { provider: acc.provider, instance: acc.instance, ok: false, error: failed, result: { confirmed: 0 } }) };
       }
-      const done = new Map();
-      await Promise.all([...groups.values()].map(async (rows) => {
-        for (const row of rows) done.set(providerKey(row), await copyTo(row));
-      }));
-      const results = chosen.map((row) => done.get(providerKey(row)));
-      const data = { ok: results.length > 0 && results.every((row) => row.ok), results };
       window.dispatchEvent(new CustomEvent("cw:editor-send-complete", { detail: data }));
       if (data.ok) rx.ctx.clearSelection?.();
       rx.result = data;
@@ -1550,20 +1599,17 @@ export default {
     const rxSubmit = async () => {
       if (rxCopy()) return rxCopySubmit();
       const rx = state.rx;
-      const targets = rxChosen().map((row) => ({ provider: row.provider, instance: row.instance || "default" }));
+      const targets = rxTargets(rxChosen());
       if (!targets.length || state.saving) return;
       state.saving = true;
       render();
       const kind = rxKind();
       try {
-        const data = await rx.ctx.fetchJSON(rxScoped("/api/editor/send"), {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ kind, operation: rx.op, providers: targets, items: rx.op === "add" ? rxItems() : rxRows().map(rx.ctx.rowToSendItem),
-            plex_discover_fallback: kind === "history" && rx.op === "add" && rx.discover === true,
-            ...(rx.op === "add" ? { source: rx.ctx?.source === "hub" ? "hub" : "editor" } : {}),
-            ...(rx.op === "remove" ? { confirmed: true, preview_id: rx.previewId, ...rxRemovalScope() } : {}) }),
-        });
+        const data = await rxRun(rxScoped("/api/editor/send"), { kind, operation: rx.op, providers: targets, items: rx.op === "add" ? rxItems() : rxRows().map(rx.ctx.rowToSendItem),
+          plex_discover_fallback: kind === "history" && rx.op === "add" && rx.discover === true,
+          ...(rx.op === "add" ? { source: rx.ctx?.source === "hub" ? "hub" : "editor" } : {}),
+          ...(rx.op === "remove" ? { confirmed: true, preview_id: rx.previewId, ...rxRemovalScope() } : {}) },
+          { op: rx.op === "remove" ? "remove" : "add", feature: kind, count: rxRows().length, accounts: targets });
         if (rx.op === "add" && !rx.ctx.preselect && !rx.ctx.onlyMissing) {
           try { localStorage.setItem(rxRemembered(), JSON.stringify([...rx.selected])); } catch {}
         }
@@ -1584,7 +1630,7 @@ export default {
           return setStatus(T("library.quickAdd.flow.notVerified"), "error");
         }
         setStatus(String(err?.message || T(rx.op === "remove" ? "editor.sendModal.removalFailed" : "editor.sendModal.sendFailed")), "error");
-        if (rx.op === "remove") {
+        if (rx.op === "remove" && !state.closed) {
           state.step = "where";
           void rxLoad();
         }
@@ -2123,7 +2169,9 @@ export default {
       const op = plRemoving() ? "remove" : "add";
       state.saving = true;
       render();
-      const data = await postOnce(`/api/playlists/endpoints/${encodeURIComponent(state.pl.ask.endpoint)}/items/${op}`, { item: { tmdb: String(item.tmdb || ""), imdb: String(item.imdb || item.ids?.imdb || ""), type: item.type === "show" ? "show" : "movie", title: item.title || "", year: item.year || "" } });
+      const ep = state.pl.info?.endpoint || {};
+      const data = await runOnce(`/api/playlists/endpoints/${encodeURIComponent(state.pl.ask.endpoint)}/items/${op}`, { item: { tmdb: String(item.tmdb || ""), imdb: String(item.imdb || item.ids?.imdb || ""), type: item.type === "show" ? "show" : "movie", title: item.title || "", year: item.year || "" } },
+        { op: op === "remove" ? "list_remove" : "list_add", title: item.title || "", list: plName(), accounts: ep.provider ? [{ provider: ep.provider, instance: ep.instance || "default" }] : [] });
       state.saving = false;
       if (!data) return setStatus(T("playlists.quick.failed"), "error");
       if (data.endpoint) window.dispatchEvent(new CustomEvent("cw:playlist-items-changed", { detail: { endpoint: state.pl.ask.endpoint, op, outcome: data.outcome || "", tmdb: String(item.tmdb || ""), type: item.type === "show" ? "show" : "movie" } }));
@@ -2143,7 +2191,7 @@ export default {
       state.finished = true;
       setStatus(T(op === "remove" ? "playlists.quick.removed" : "playlists.quick.added", {list: plName()}), "success");
       try { await props?.onSaved?.(data); } catch {}
-      window.setTimeout(() => { if (root.isConnected !== false) closeModal(); }, 520);
+      window.setTimeout(() => { if (!state.closed && root.isConnected !== false) closeModal(); }, 520);
     };
 
     const stepBody = (step) => {
@@ -2176,6 +2224,7 @@ export default {
     const modeIcon = () => listMode() ? (plRemoving() ? "playlist_remove" : "playlist_add") : rowsMode() ? (state.rx.op === "remove" ? "delete" : "send") : state.mode === "rate" ? "star" : state.mode === "manage" && (!direct || managing || state.removing) ? "history" : "add_circle";
 
     const render = (focusQuery = false) => {
+      if (state.closed) return;
       normalizeActions();
       ensureQuickPick();
       const quick = quickKind();
@@ -2200,7 +2249,7 @@ export default {
       const rxDone = (rowsMode() && !!state.rx.result) || (!!state.report && !state.retry?.size);
       const removingNow = state.removing || (rowsMode() && state.rx.op === "remove") || (listMode() && plRemoving());
       const primary = quick === "rate" ? `<button type="button" class="cw-btn" data-role="close">${TH("library.quickAdd.close")}</button>` : rxDone ? `<button type="button" class="cw-btn primary" data-role="close">${TH("library.quickAdd.flow.done")}</button>` : last
-        ? `<button type="button" class="cw-btn primary${removingNow ? " danger" : ""}" data-role="send" ${err || state.saving || state.finished ? "disabled" : ""}>${quick === "watch" && !state.saving ? `<span class="material-symbols-rounded" aria-hidden="true">check</span>${TH("profile.media.watched")}` : esc(state.saving ? T("library.quickAdd.sending") : locked() && !state.finished ? T("library.quickAdd.flow.tryAgain") : removingNow ? T("library.quickAdd.flow.removeConfirm") : T("library.quickAdd.flow.confirm"))}</button>`
+        ? `<button type="button" class="cw-btn primary${removingNow ? " danger" : ""}" data-role="send" ${err || state.saving || state.finished ? "disabled" : ""}${state.saving ? ' aria-busy="true"' : ""}>${state.saving ? `<span class="material-symbols-rounded cw-mw-spin" aria-hidden="true">progress_activity</span>${TH(removingNow ? "library.quickAdd.flow.removing" : rowsMode() && rxCopy() ? "library.quickAdd.flow.copying" : "library.quickAdd.sending")}` : quick === "watch" ? `<span class="material-symbols-rounded" aria-hidden="true">check</span>${TH("profile.media.watched")}` : esc(locked() && !state.finished ? T("library.quickAdd.flow.tryAgain") : removingNow ? T("library.quickAdd.flow.removeConfirm") : T("library.quickAdd.flow.confirm"))}</button>`
         : step === "search" ? "" : `<button type="button" class="cw-btn primary" data-role="next">${TH("library.quickAdd.flow.next")}</button>`;
       root.innerHTML = `<div class="cw-mw cw-mw-compact cw-mw-flow" data-step="${step}">
         <header class="cw-tool-head">
@@ -2213,11 +2262,11 @@ export default {
             ${rowsMode() ? rxTitleBar() : state.selectedItem && step !== "search" ? titleBar() : ""}
             ${step === "search" || quick || listMode() ? "" : `<div class="cw-mw-progress" aria-hidden="true">${shown.map((_, i) => `<i class="${i <= index ? "on" : ""}"></i>`).join("")}</div>
             <div class="cw-mw-q"><span>${TH("library.quickAdd.flow.stepOf", {n: index + 1, total: shown.length})}</span><h2>${esc(stepTitle(step))}</h2></div>`}
-            <div class="cw-mw-form">${quick === "rate" ? quickRateBody() : quick === "watch" ? quickWatchBody() : stepBody(step)}</div>
+            <div class="cw-mw-form">${jobRunning() ? jobBody() : quick === "rate" ? quickRateBody() : quick === "watch" ? quickWatchBody() : stepBody(step)}</div>
           </div></section></main>
         </div>
         <footer class="cw-tool-foot">
-          <div class="cw-tool-foot-start cw-mw-status ${state.statusTone}">${esc(state.status || footHint(step))}</div>
+          <div class="cw-tool-foot-start cw-mw-status ${jobRunning() ? "" : state.statusTone}">${esc(jobRunning() ? jobStatus() : state.status || footHint(step))}</div>
           <div class="cw-tool-foot-end">
             ${first || rxDone || locked() || state.saving ? "" : `<button type="button" class="cw-btn" data-role="prev">${TH("library.quickAdd.flow.back")}</button>`}
             ${primary}
@@ -2246,8 +2295,8 @@ export default {
     const syncFooter = () => {
       const status = root.querySelector(".cw-mw-status");
       if (status) {
-        status.className = `cw-tool-foot-start cw-mw-status ${state.statusTone}`.trim();
-        status.textContent = state.status || footHint(state.step);
+        status.className = `cw-tool-foot-start cw-mw-status ${jobRunning() ? "" : state.statusTone}`.trim();
+        status.textContent = jobRunning() ? jobStatus() : state.status || footHint(state.step);
       }
     };
 
@@ -2498,7 +2547,7 @@ export default {
       state.saving = true;
       render();
       const startedAt = Date.now();
-      const data = await postOnce("/api/manual/watched", body);
+      const data = await runOnce("/api/manual/watched", body, { op: "quick", title: state.selectedItem?.title || "", accounts: body.providers });
       state.saving = false;
       if (!data) {
         if (!state.pending) {
@@ -2526,7 +2575,7 @@ export default {
       else setStatus(T(state.retry.size ? "library.quickAdd.flow.partlySaved" : data.error === "not_verified" ? "library.quickAdd.flow.notVerified" : "library.quickAdd.flow.partlyDone"), "error");
       window.dispatchEvent(new CustomEvent("cw:manual-watched-saved", { detail: { ...data, title: state.selectedItem?.title || "" } }));
       try { await props?.onSaved?.(); } catch {}
-      if (clean && !unaired) window.setTimeout(() => { if (root.isConnected !== false) closeModal(); }, 520);
+      if (clean && !unaired) window.setTimeout(() => { if (!state.closed && root.isConnected !== false) closeModal(); }, 520);
     };
 
     const rvSearch = (input) => {

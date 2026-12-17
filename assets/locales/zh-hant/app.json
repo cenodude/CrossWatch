@@ -770,7 +770,8 @@
     "tabs": {
       "label": "個人檔案分頁",
       "overview": "總覽",
-      "collection": "收藏"
+      "collection": "收藏",
+      "continueShort": "繼續"
     },
     "overview": {
       "continueWatching": "繼續觀看",

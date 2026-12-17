@@ -8699,9 +8699,9 @@
           + section("hold", groups.hold, seriesGrid(groups.hold, "hold"), false)
         : section("new", groups.new, `<div class="cw-un-cards">${groups.new.map((row) => card(row, "new", next())).join("")}</div>`)
           + section("going", groups.going, `<div class="cw-un-cards">${groups.going.map((row) => card(row, "going", next())).join("")}</div>`)
-          + section("stalled", groups.stalled, `<div class="cw-un-rows">${groups.stalled.map((row) => stalledRow(row, next())).join("")}</div>`)
           + comingBack()
-          + section("hold", groups.hold, seriesGrid(groups.hold, "hold"), false);
+          + section("hold", groups.hold, seriesGrid(groups.hold, "hold"), false)
+          + section("stalled", groups.stalled, `<div class="cw-un-rows">${groups.stalled.map((row) => stalledRow(row, next())).join("")}</div>`);
       host.classList.toggle("is-entering", enter);
       host.innerHTML = html;
       if (enter) window.setTimeout(() => host.classList.remove("is-entering"), 1400);
@@ -8960,6 +8960,33 @@
 
   function wireTabs() {
     const tabs = document.querySelector('.cw-profile-tabs');
+    const tabbar = document.querySelector('.cw-hub-tabbar');
+    const tabbarEnd = document.querySelector('[data-hub-tabbar-end]');
+    const heroBrand = document.querySelector('.cw-media-hero-brand');
+    const placeTabbarEnd = () => {
+      if (!tabbar || !tabbarEnd || !heroBrand) return;
+      if (mobilePaging.matches) {
+        if (heroBrand.nextElementSibling !== tabbarEnd) heroBrand.after(tabbarEnd);
+      } else if (tabbarEnd.parentElement !== tabbar) tabbar.append(tabbarEnd);
+    };
+    const markMoreTabs = () => {
+      if (!tabs) return;
+      const room = tabs.scrollWidth - tabs.clientWidth;
+      const left = Math.abs(tabs.scrollLeft);
+      const before = left > 2;
+      const after = left < room - 2;
+      const more = before && after ? 'both' : before ? 'start' : after ? 'end' : '';
+      if (more) tabs.dataset.more = more;
+      else delete tabs.dataset.more;
+    };
+    placeTabbarEnd();
+    mobilePaging.addEventListener('change', placeTabbarEnd);
+    if (tabs) {
+      tabs.addEventListener('scroll', markMoreTabs, {passive:true});
+      const watchTabs = new ResizeObserver(markMoreTabs);
+      watchTabs.observe(tabs);
+      tabs.querySelectorAll('[data-profile-tab]').forEach((btn) => watchTabs.observe(btn));
+    }
     const mobileUI = window.CW?.MobileUI;
     let currentTab = '';
     let restoring = false;
@@ -8999,7 +9026,12 @@
       }
       renderNowPlaying(nowPlayingPayload);
       renderHubSummary();
-      if (mobilePaging.matches && tabs) tabs.scrollLeft = Math.max(0, btn.offsetLeft - tabs.offsetLeft - 12);
+      if (mobilePaging.matches && tabs) {
+        const box = tabs.getBoundingClientRect();
+        const spot = btn.getBoundingClientRect();
+        tabs.scrollLeft = Math.max(0, tabs.scrollLeft + spot.left - box.left - (box.width - spot.width) / 2);
+      }
+      markMoreTabs();
       if (key === "overview") {
         $("#profile-hero > [data-view-status]")?.remove();
         if (!overviewPayload || overviewPagingDirty || Date.now() - overviewStartedAt >= HUB_REFRESH_MS) void loadProfileActivity({preserve:true}).catch(() => {});

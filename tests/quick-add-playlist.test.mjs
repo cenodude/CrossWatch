@@ -161,7 +161,9 @@ test("removing from a list opens on the check screen with a remove button", asyn
   assert.doesNotMatch(root.innerHTML, /data-role="prev"|data-role="change"/);
   tap(root, "data-role", "send");
   await settle();
-  assert.deepEqual(posts[0], { url: "/api/playlists/endpoints/EP-01/items/remove", body: { item: { tmdb: "949", imdb: "tt0113277", type: "movie", title: "Heat", year: 1995 } } });
+  const { background, ...body } = posts[0].body;
+  assert.deepEqual({ url: posts[0].url, body }, { url: "/api/playlists/endpoints/EP-01/items/remove", body: { item: { tmdb: "949", imdb: "tt0113277", type: "movie", title: "Heat", year: 1995 } } });
+  assert.deepEqual({ op: background.op, title: background.title }, { op: "list_remove", title: "Heat" });
   assert.equal(events.find((event) => event.type === "cw:playlist-items-changed")?.detail.outcome, "removed");
 });
 

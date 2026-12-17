@@ -334,6 +334,68 @@ test("editor rows removal previews first and sends the preview id", async () => 
   assert.equal(sent[0].pair_id, "pair-1");
 });
 
+const jobAccounts = (trakt, simkl) => [
+  { key: "TRAKT:default", provider: "TRAKT", instance: "default", label: "Trakt", state: trakt, done: 0, total: 0 },
+  { key: "SIMKL:default", provider: "SIMKL", instance: "default", label: "SIMKL", state: simkl, done: 0, total: 0 },
+];
+const jobRemoval = async () => {
+  const sent = [];
+  const polls = [];
+  const result = { ok: true, confirmed: 4, results: ["TRAKT", "SIMKL"].map((provider) => ({ provider, instance: "default", ok: true, result: { confirmed: 2 } })) };
+  const extra = (url, opts) => {
+    if (url.includes("/api/editor/send/preview")) return { ok: true, preview_id: "pv1", providers: [{ ...account("TRAKT"), matched: 2, count: 2 }, { ...account("SIMKL"), matched: 2, count: 2 }] };
+    if (url.endsWith("/api/editor/send")) {
+      sent.push(JSON.parse(opts.body));
+      return { ok: true, job: { id: "j1", state: "running", accounts: jobAccounts("running", "waiting") } };
+    }
+    if (url.startsWith("/api/editor/jobs/j1")) {
+      polls.push(url);
+      return polls.length === 1
+        ? { ok: true, job: { id: "j1", state: "running", accounts: jobAccounts("done", "running") } }
+        : { ok: true, job: { id: "j1", state: "done", status: 200, accounts: jobAccounts("done", "done"), result } };
+    }
+    return null;
+  };
+  let pageRef = null;
+  const ctx = rowsCtx({ fetchJSON: async (url, opts) => (await pageRef.fetch(url, opts)).json(), selectedRowsForSend: (op) => (op === "remove" ? editorRows : []) });
+  const mounted = await mountQuickAdd({ mode: "rows", rowsCtx: ctx }, [], { extra });
+  pageRef = mounted.page;
+  const r = mounted.root;
+  next(r);
+  await settle();
+  next(r);
+  tap(r, "data-role", "send");
+  await settle();
+  return { r, sent, polls, page: mounted.page };
+};
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("a rows removal shows each account while it runs and the result when it ends", async () => {
+  const { r, sent, polls } = await jobRemoval();
+  assert.equal(sent[0].background.op, "remove");
+  assert.deepEqual(sent[0].background.accounts, [{ provider: "TRAKT", instance: "default" }, { provider: "SIMKL", instance: "default" }]);
+  assert.match(r.innerHTML, /data-role="send" disabled aria-busy="true"><span class="material-symbols-rounded cw-mw-spin" aria-hidden="true">progress_activity<\/span>Removing\.\.\./);
+  assert.match(r.innerHTML, /cw-mw-job is-running"><span class="material-symbols-rounded" aria-hidden="true">progress_activity<\/span>Working\.\.\./);
+  assert.match(r.innerHTML, /cw-mw-job is-waiting"><span class="material-symbols-rounded" aria-hidden="true">schedule<\/span>Waiting/);
+  assert.match(r.innerHTML, /Accounts done: 0 of 2/);
+  await pause(800);
+  await settle();
+  assert.match(r.innerHTML, /Accounts done: 1 of 2/);
+  await pause(800);
+  await settle();
+  assert.deepEqual(polls, ["/api/editor/jobs/j1?follow=1", "/api/editor/jobs/j1?follow=1"]);
+  assert.match(r.innerHTML, /Removal complete/);
+  assert.match(r.innerHTML, /data-role="close">Done/);
+});
+
+test("closing the window keeps following the run without marking it seen", async () => {
+  const { polls, page } = await jobRemoval();
+  page.quickAdd.unmount();
+  await pause(2700);
+  await settle();
+  assert.deepEqual(polls, ["/api/editor/jobs/j1?away=1", "/api/editor/jobs/j1", "/api/editor/jobs/j1?away=1"]);
+});
+
 test("rows removal starts with every matching account on", async () => {
   const extra = (url) => {
     if (url.includes("/api/editor/send/preview")) return { ok: true, preview_id: "pv3", providers: [{ ...account("TRAKT"), matched: 2, count: 2 }, { ...account("SIMKL"), matched: 1, count: 1 }, { ...account("MDBLIST"), matched: 0, count: 0 }] };
@@ -381,23 +443,78 @@ test("hub rows removal with one account goes straight to the check and checks it
   assert.deepEqual(sent[0].live_check, live);
 });
 
-const hubCopy = async ({ missing = "", rows = null, check = null, send = null, more = {} } = {}) => {
+const hubCopy = async ({ missing = "", rows = null, check = null, send = null, copyFails = null, more = {} } = {}) => {
   const checks = [];
   const sent = [];
+  const copies = [];
+  const missingCheck = (body) => {
+    checks.push(body);
+    const target = body.providers[0];
+    return check ? check(target, body) : { ok: true, results: [{ ...target, ok: true, missing: body.items.map((_, index) => index), present: 0 }] };
+  };
+  const sendBatch = (body) => {
+    sent.push(body);
+    if (send) return send(body, sent.length);
+    return { ok: true, results: [{ ...body.providers[0], ok: true, result: { confirmed: body.items.length } }] };
+  };
+  const copyAccount = async (acc, body) => {
+    const target = { provider: acc.provider, instance: acc.instance };
+    const counts = { left_out: acc.left_out || 0, duplicates_left: acc.duplicates_left || 0, not_sent: acc.not_sent || 0 };
+    if (acc.error) return { ...target, ok: false, error: acc.error };
+    const items = acc.items || [];
+    if (!items.length) return { ...target, ok: true, ...counts, sent: [], result: { confirmed: 0, already_present: acc.reviewed || 0 } };
+    const found = (await missingCheck({ kind: body.kind, items, providers: [target] }))?.results?.[0];
+    if (!found?.ok) return { ...target, ok: false, error: found?.error === "provider_not_allowed" ? "provider_not_allowed" : "live_check_failed" };
+    const todo = (found.missing || []).filter((index) => items[index]);
+    const merged = { ...target, ok: true, unconfirmed: 0, unsent: 0, ...counts, sent: [], rejected: [], issues: [],
+      result: { confirmed: 0, skipped: 0, unresolved: 0, errors: 0, already_present: (acc.reviewed || 0) + (found.present || 0), cloud_results: [] } };
+    let failures = 0;
+    for (let at = 0; at < todo.length; at += 100) {
+      const chunk = todo.slice(at, at + 100);
+      let part = null;
+      try {
+        part = (await sendBatch({ kind: body.kind, operation: "add", providers: [target], items: chunk.map((index) => items[index]), plex_discover_fallback: body.plex_discover_fallback, source: body.source }))?.results?.[0] || {};
+      } catch {
+        part = null;
+      }
+      if (part?.error && !["unsupported_rating", "send_failed"].includes(part.error)) {
+        Object.assign(merged, { ok: false, error: part.error, unsent: todo.length - at });
+        break;
+      }
+      merged.sent.push(...chunk);
+      if (!part || part.error === "send_failed") {
+        failures += 1;
+        merged.ok = false;
+        merged.unconfirmed += chunk.length;
+        if (failures >= 2) {
+          merged.unsent = todo.length - at - chunk.length;
+          break;
+        }
+        continue;
+      }
+      failures = 0;
+      for (const field of ["confirmed", "skipped", "unresolved", "errors"]) merged.result[field] += Number(part.result?.[field] || 0);
+      merged.result.cloud_results.push(...(part.result?.cloud_results || []));
+      merged.rejected.push(...(part.rejected || []));
+      merged.issues.push(...(Array.isArray(part.issues) ? part.issues : []));
+      if (part.ok === false) merged.ok = false;
+    }
+    return merged;
+  };
   const extra = (url, opts) => {
     if (url.includes("/api/editor/send/providers")) return { providers: [account("TRAKT"), account("SIMKL"), account("MDBLIST"), account("PLEX")] };
-    if (url.endsWith("/api/editor/send/missing")) {
+    if (url.endsWith("/api/editor/send/missing")) return missingCheck(JSON.parse(opts.body));
+    if (url.endsWith("/api/editor/send/copy")) {
       const body = JSON.parse(opts.body);
-      checks.push(body);
-      const target = body.providers[0];
-      return check ? check(target, body) : { ok: true, results: [{ ...target, ok: true, missing: body.items.map((_, index) => index), present: 0 }] };
+      copies.push(body);
+      if (copyFails) return Promise.reject(copyFails);
+      return (async () => {
+        const results = [];
+        for (const acc of body.accounts) results.push(await copyAccount(acc, body));
+        return { ok: results.length > 0 && results.every((row) => row.ok), kind: body.kind, results };
+      })();
     }
-    if (url.endsWith("/api/editor/send")) {
-      const body = JSON.parse(opts.body);
-      sent.push(body);
-      if (send) return send(body, sent.length);
-      return { ok: true, results: [{ ...body.providers[0], ok: true, result: { confirmed: body.items.length } }] };
-    }
+    if (url.endsWith("/api/editor/send")) return sendBatch(JSON.parse(opts.body));
     return null;
   };
   let pageRef = null;
@@ -659,6 +776,20 @@ test("hub copy check again after a copy that was refused before sending ticks th
   tap(r, "data-role", "send");
   await settle(20);
   assert.equal(sent.length, 1);
+  tap(r, "data-rx-recheck");
+  await settle(20);
+  assert.match(r.innerHTML, /To add: 2/);
+});
+
+test("hub copy that never started names the error and ticks every row again", async () => {
+  const { r, sent } = await hubCopy({ missing: "SIMKL:default", copyFails: Object.assign(new Error("Another sync is running. Try again when it finishes."), { status: 409 }) });
+  next(r);
+  await settle(20);
+  tap(r, "data-role", "send");
+  await settle(20);
+  assert.equal(sent.length, 0);
+  assert.match(r.innerHTML, /Another sync is running\. Try again when it finishes\./);
+  assert.doesNotMatch(r.innerHTML, /not confirmed/);
   tap(r, "data-rx-recheck");
   await settle(20);
   assert.match(r.innerHTML, /To add: 2/);

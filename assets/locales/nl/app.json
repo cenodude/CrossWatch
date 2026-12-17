@@ -770,7 +770,8 @@
     "tabs": {
       "label": "Profieltabbladen",
       "overview": "Overzicht",
-      "collection": "Collectie"
+      "collection": "Collectie",
+      "continueShort": "Verder"
     },
     "overview": {
       "continueWatching": "Verder kijken",

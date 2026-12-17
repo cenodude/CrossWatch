@@ -770,7 +770,8 @@
     "tabs": {
       "label": "个人资料标签页",
       "overview": "总览",
-      "collection": "收藏"
+      "collection": "收藏",
+      "continueShort": "继续"
     },
     "overview": {
       "continueWatching": "继续观看",

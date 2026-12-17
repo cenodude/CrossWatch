@@ -38,6 +38,7 @@ from cw_platform.orchestrator._pairs import _feature_list_for_pair
 from cw_platform.pair_scope import pair_feature_scope
 from cw_platform.provider_instances import build_provider_config_view, normalize_instance_id
 from cw_platform.tracker_store import record_changes
+from services import action_jobs
 from services.snapshots import _capture_mode_env, _cleanup_feature_enabled, _crosswatch_write_env
 
 LOG = logging.getLogger(__name__)
@@ -1171,7 +1172,7 @@ def _by_account(identities: list[tuple[str, str]], run: Callable[[tuple[str, str
         groups.setdefault(identity[0], []).append(identity)
 
     def chain(group: list[tuple[str, str]]) -> list[tuple[tuple[str, str], _Result]]:
-        return [(identity, run(identity)) for identity in group]
+        return [(identity, action_jobs.account_run(identity, run)) for identity in group]
 
     done: dict[tuple[str, str], _Result] = {}
     if len(groups) < 2:

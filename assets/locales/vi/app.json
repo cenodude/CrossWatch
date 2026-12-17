@@ -770,7 +770,8 @@
     "tabs": {
       "label": "Thẻ hồ sơ",
       "overview": "Tổng quan",
-      "collection": "Bộ sưu tập"
+      "collection": "Bộ sưu tập",
+      "continueShort": "Xem tiếp"
     },
     "overview": {
       "continueWatching": "Xem tiếp",

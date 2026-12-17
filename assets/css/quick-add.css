@@ -258,6 +258,13 @@ html[data-cw-theme] .cw-mw.cw-mw-compact .cw-mw-media-toggle .cw-mw-chip.active 
 .cw-mw-rm-plays { margin:0 14px 10px 48px; overflow:hidden; border-radius:12px; background:var(--mw-card-2); }
 .cw-mw-rm-plays .cw-mw-rm { min-height:48px; }
 .cw-mw-sum-text li.is-remove .material-symbols-rounded { color:var(--cw-theme-danger); }
+.cw-mw-sum-text li.cw-mw-job.is-waiting .material-symbols-rounded { color:var(--mw-muted); }
+.cw-mw-sum-text li.cw-mw-job.is-running .material-symbols-rounded { color:var(--mw-accent); animation:cw-mw-spin .9s linear infinite; }
+.cw-mw-sum-text li.cw-mw-job:is(.is-issues,.is-failed) .material-symbols-rounded { color:var(--cw-theme-danger); }
+.cw-mw-flow .cw-btn[aria-busy="true"]:disabled { opacity:1; cursor:progress; }
+.cw-mw-spin { animation:cw-mw-spin .9s linear infinite; }
+@keyframes cw-mw-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .cw-mw-spin, .cw-mw-sum-text li.cw-mw-job.is-running .material-symbols-rounded { animation:none; } }
 .cw-mw-top > .cw-mw-opt-icon { background:color-mix(in srgb,var(--mw-accent) 14%,var(--mw-card)); color:var(--mw-accent); }
 .cw-mw-check-line { display:flex; align-items:flex-start; gap:12px; padding:12px 14px; border-radius:14px; background:var(--mw-card); color:var(--mw-text); cursor:pointer; }
 .cw-mw-check-line input { width:18px; height:18px; margin-top:2px; accent-color:var(--mw-accent); }
