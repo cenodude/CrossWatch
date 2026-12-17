@@ -770,7 +770,8 @@
     "tabs": {
       "label": "Profil-Tabs",
       "overview": "Übersicht",
-      "collection": "Sammlung"
+      "collection": "Sammlung",
+      "continueShort": "Weiter"
     },
     "overview": {
       "continueWatching": "Weiterschauen",

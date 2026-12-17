@@ -316,6 +316,17 @@
         "unconfirmed_other": "{{count}} nicht bestätigt. Erneut prüfen lässt sie abgewählt, damit keine Wiedergabe doppelt hinzugefügt wird.",
         "checkAgain": "Erneut prüfen"
       },
+      "job": {
+        "waiting": "Wartet",
+        "working": "In Arbeit...",
+        "sent": "{{done}} von {{total}} gesendet",
+        "done": "Fertig",
+        "issues": "Mit Problemen beendet",
+        "failed": "Fehlgeschlagen",
+        "count": "Konten fertig: {{done}} von {{total}}",
+        "leave": "Du kannst dieses Fenster schließen. Die Glocke zeigt, wann es fertig ist.",
+        "lost": "Diese Aktion lässt sich nicht mehr verfolgen. Prüfe das Ergebnis, bevor du es erneut versuchst."
+      },
       "flow": {
         "stepOf": "Schritt {{n}} von {{total}}",
         "whatTitle": "Was möchtest du tun?",
@@ -386,6 +397,8 @@
         "removeWhatTitle": "Was soll weg?",
         "removeWhereTitle": "Entfernen aus",
         "removeConfirm": "Entfernen",
+        "removing": "Wird entfernt...",
+        "copying": "Wird kopiert...",
         "pickRemove": "Wähle, was entfernt werden soll",
         "kindWatches": "Wiedergaben",
         "kindRating": "Bewertung",
@@ -413,8 +426,6 @@
         "missingHere_one": "{{count}} fehlt hier",
         "missingHere_other": "{{count}} fehlen hier",
         "nothingMissing": "Hier fehlt nichts",
-        "copyChecking": "{{name}} wird geprüft…",
-        "copyProgress": "{{name}}: {{done}} von {{total}} gesendet…",
         "rxAddHint": "Die gewählten {{kind}}-Zeilen an deine Konten senden",
         "rxRemoveHint": "Die passenden {{kind}}-Zeilen aus deinen Konten entfernen",
         "rxAdds_one": "Fügt {{count}} {{kind}}-Zeile hinzu",

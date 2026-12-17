@@ -540,6 +540,8 @@ def _audit_api_action(request: Request, response: Response, user: dict[str, Any]
     path = request.url.path or "/"
     if not path.startswith("/api/") or path.startswith("/api/app-auth/"):
         return
+    if getattr(request.state, "cw_background_job", None):
+        return
     areas = (
         ("/api/run", "sync"),
         ("/api/analyzer", "analyzer"),

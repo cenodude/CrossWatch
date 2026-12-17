@@ -3099,7 +3099,7 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
         bulk=True,
     )
     playback_allowed = bool(perms.get("playback"))
-    playback_tab = '    <button id="profile-tab-playback" type="button" data-profile-tab="playback"><span class="material-symbols-rounded" aria-hidden="true">play_circle</span><span data-tab-label>[[t:profile.overview.continueWatching]]</span></button>' if playback_allowed else ""
+    playback_tab = '    <button id="profile-tab-playback" type="button" data-profile-tab="playback"><span class="material-symbols-rounded" aria-hidden="true">play_circle</span><span class="cw-tab-full" data-tab-label>[[t:profile.overview.continueWatching]]</span><span class="cw-tab-short">[[t:profile.tabs.continueShort]]</span></button>' if playback_allowed else ""
     playback_panel = _profile_playback_panel() if playback_allowed else ""
     upnext_panel = _profile_upnext_panel()
     watchlist_allowed = bool(perms.get("watchlist"))

@@ -538,6 +538,65 @@ def _reviews(ctx: Context, kind: str) -> list[dict[str, Any]]:
     return out
 
 
+_JOB_FEATURES = {"history": "History", "watchlist": "Watchlist", "ratings": "Ratings", "progress": "Progress", "collection": "Collection"}
+
+
+def _names(labels: list[str]) -> str:
+    if len(labels) <= 1:
+        return "".join(labels)
+    return f"{', '.join(labels[:-1])} and {labels[-1]}"
+
+
+def _job_name(job: Mapping[str, Any]) -> str:
+    rows = _plural(job.get("count"), f"{_JOB_FEATURES.get(_key(job.get('feature')), '')} row".strip(), f"{_JOB_FEATURES.get(_key(job.get('feature')), '')} rows".strip())
+    title = _key(job.get("title")) or "a title"
+    place = _key(job.get("list")) or "the list"
+    op = job.get("op")
+    if op == "remove":
+        return f"Remove {rows}"
+    if op == "copy":
+        return f"Copy {rows}"
+    if op == "quick":
+        return f"Quick add: {title}"
+    if op == "list_add":
+        return f"Add {title} to {place}"
+    if op == "list_remove":
+        return f"Remove {title} from {place}"
+    return f"Add {rows}"
+
+
+def action_job_item(job: Mapping[str, Any]) -> dict[str, Any]:
+    accounts = [acc for acc in _list(job.get("accounts")) if isinstance(acc, Mapping)]
+    state = job.get("state")
+    bad = [str(acc.get("label") or acc.get("provider") or "") for acc in accounts if acc.get("state") in ("issues", "failed")]
+    good = [str(acc.get("label") or acc.get("provider") or "") for acc in accounts if acc.get("state") == "done"]
+    base = {"id": f"job:{job.get('id')}", "href": _key(job.get("href")) or "/", "time": job.get("finished_at") or job.get("started_at")}
+    if state == "running":
+        done = sum(1 for acc in accounts if acc.get("state") in ("done", "issues", "failed"))
+        steps = [f"{acc.get('label') or acc.get('provider')}: {_count(acc.get('done'))} of {_count(acc.get('total'))} sent."
+                 for acc in accounts if acc.get("state") == "running" and _num(acc.get("total")) > 0]
+        detail = " ".join([f"{done} of {_plural(len(accounts), 'account', 'accounts')} done." if accounts else "Working on it.", *steps, "You can leave this page."])
+        return {**base, "revision": "running", "icon": "sync", "title": f"{_job_name(job)} - running", "detail": detail,
+                "action": "View progress", "quiet": True, "active": True}
+    if state == "failed":
+        message = _key(job.get("error"))
+        detail = message if " " in message else "It stopped before it finished. Try again."
+        return {**base, "revision": "failed", "icon": "error_outline", "title": f"{_job_name(job)} - failed", "detail": detail, "action": "Open"}
+    if bad or job.get("result_ok") is False:
+        detail = f"Not done on {_names(bad)}. Open it to check." if bad else "Finished with issues. Open it to check."
+        return {**base, "revision": "issues", "icon": "error_outline", "title": f"{_job_name(job)} - needs attention", "detail": detail, "action": "Open"}
+    detail = f"Done on {_names(good)}." if good else "Finished."
+    return {**base, "revision": "done", "icon": "check_circle", "title": f"{_job_name(job)} - completed", "detail": detail, "action": "Open"}
+
+
+def _action_jobs(ctx: Context) -> list[dict[str, Any]]:
+    if not ctx.write or not ctx.user_id:
+        return []
+    from services import action_jobs
+
+    return [action_job_item(job) for job in action_jobs.for_bell(ctx.user_id)]
+
+
 def connection_problem(reason: Any) -> str:
     from services.health_alerts import auth_lost_reason
 
@@ -625,6 +684,7 @@ def _connections(ctx: Context) -> list[dict[str, Any]]:
 
 
 SOURCES: tuple[tuple[str, Callable[[Context], list[dict[str, Any]]], str], ...] = (
+    ("action-jobs", _action_jobs, ""),
     ("sync-reviews", _sync_reviews, "Could not load sync reviews."),
     ("month-reviews", lambda ctx: _reviews(ctx, "month"), ""),
     ("cw-wrapped", lambda ctx: _reviews(ctx, "wrapped"), ""),

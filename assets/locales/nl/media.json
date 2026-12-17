@@ -316,6 +316,17 @@
         "unconfirmed_other": "{{count}} niet bevestigd. Opnieuw controleren laat deze uitgevinkt, zodat geen kijkbeurt dubbel wordt toegevoegd.",
         "checkAgain": "Opnieuw controleren"
       },
+      "job": {
+        "waiting": "Wacht",
+        "working": "Bezig...",
+        "sent": "{{done}} van {{total}} verstuurd",
+        "done": "Klaar",
+        "issues": "Klaar met problemen",
+        "failed": "Mislukt",
+        "count": "Accounts klaar: {{done}} van {{total}}",
+        "leave": "Je kunt dit venster sluiten. De bel laat zien wanneer het klaar is.",
+        "lost": "Deze actie is niet meer te volgen. Controleer het resultaat voordat je het opnieuw probeert."
+      },
       "flow": {
         "stepOf": "Stap {{n}} van {{total}}",
         "whatTitle": "Wat wil je doen?",
@@ -386,6 +397,8 @@
         "removeWhatTitle": "Wat moet er weg?",
         "removeWhereTitle": "Verwijderen uit",
         "removeConfirm": "Verwijderen",
+        "removing": "Verwijderen...",
+        "copying": "Kopiëren...",
         "pickRemove": "Kies wat je wilt verwijderen",
         "kindWatches": "Kijkmomenten",
         "kindRating": "Beoordeling",
@@ -413,8 +426,6 @@
         "missingHere_one": "{{count}} ontbreekt hier",
         "missingHere_other": "{{count}} ontbreken hier",
         "nothingMissing": "Hier ontbreekt niets",
-        "copyChecking": "{{name}} controleren…",
-        "copyProgress": "{{name}}: {{done}} van {{total}} verstuurd…",
         "rxAddHint": "De gekozen {{kind}}-rijen naar je accounts sturen",
         "rxRemoveHint": "De overeenkomende {{kind}}-rijen uit je accounts verwijderen",
         "rxAdds_one": "Voegt {{count}} {{kind}}-rij toe",

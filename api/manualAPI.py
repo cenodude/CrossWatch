@@ -737,6 +737,11 @@ def _saved_request(key: str, fingerprint: str, *, create: bool) -> tuple[_SavedR
 
 @router.post("/watched")
 def api_manual_watched(payload: dict[str, Any] = Body(...), request: Request = cast(Request, None)) -> JSONResponse:
+    from services import action_jobs
+
+    started = action_jobs.start(request, payload, lambda body: api_manual_watched(body, request), stale_views=True, audit="manual_entry")
+    if started is not None:
+        return JSONResponse(started)
     request_id = str(payload.get("request_id") or "").strip()[:80]
     if not request_id:
         return _manual_watched(payload, request)

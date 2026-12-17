@@ -316,6 +316,17 @@
         "unconfirmed_other": "{{count}} mục chưa được xác nhận. Kiểm tra lại sẽ để trống các mục này để không thêm lượt xem hai lần.",
         "checkAgain": "Kiểm tra lại"
       },
+      "job": {
+        "waiting": "Đang chờ",
+        "working": "Đang xử lý...",
+        "sent": "Đã gửi {{done}}/{{total}}",
+        "done": "Xong",
+        "issues": "Xong nhưng có lỗi",
+        "failed": "Thất bại",
+        "count": "Tài khoản đã xong: {{done}}/{{total}}",
+        "leave": "Bạn có thể đóng cửa sổ này. Chuông sẽ báo khi xong.",
+        "lost": "Không còn theo dõi được thao tác này. Hãy kiểm tra kết quả trước khi thử lại."
+      },
       "flow": {
         "stepOf": "Bước {{n}}/{{total}}",
         "whatTitle": "Bạn muốn làm gì?",
@@ -386,6 +397,8 @@
         "removeWhatTitle": "Xóa những gì?",
         "removeWhereTitle": "Xóa khỏi",
         "removeConfirm": "Xóa",
+        "removing": "Đang xóa...",
+        "copying": "Đang sao chép...",
         "pickRemove": "Chọn mục cần xóa",
         "kindWatches": "Lượt xem",
         "kindRating": "Đánh giá",
@@ -413,8 +426,6 @@
         "missingHere_one": "Thiếu {{count}} ở đây",
         "missingHere_other": "Thiếu {{count}} ở đây",
         "nothingMissing": "Không thiếu gì ở đây",
-        "copyChecking": "Đang kiểm tra {{name}}…",
-        "copyProgress": "{{name}}: đã gửi {{done}}/{{total}}…",
         "rxAddHint": "Gửi các dòng {{kind}} đã chọn đến tài khoản của bạn",
         "rxRemoveHint": "Xóa các dòng {{kind}} khớp khỏi tài khoản của bạn",
         "rxAdds_one": "Thêm {{count}} dòng {{kind}}",

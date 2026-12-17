@@ -343,9 +343,14 @@ def api_playlist_endpoint_item_change(
     payload: dict[str, Any] = Body(...),
     request: Request = cast(Request, None),
 ) -> JSONResponse:
+    from services import action_jobs
+
     cfg = load_config() or {}
     if not _endpoint_allowed(cfg, request, runner.get_endpoint(cfg, endpoint_id)):
         return _scope_denied()
+    started = action_jobs.start(request, payload, lambda body: api_playlist_endpoint_item_change(endpoint_id, op, body, request), audit="playlists")
+    if started is not None:
+        return JSONResponse(started, headers={"Cache-Control": "no-store"})
     res = svc.change_endpoint_item(cfg, endpoint_id, op, _title_item(payload.get("item")))
     return JSONResponse(res, status_code=(200 if res.get("ok") else 400), headers={"Cache-Control": "no-store"})
 

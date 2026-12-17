@@ -316,6 +316,17 @@
         "unconfirmed_other": "{{count}} not confirmed. Check again leaves them unticked, so no watch is added twice.",
         "checkAgain": "Check again"
       },
+      "job": {
+        "waiting": "Waiting",
+        "working": "Working...",
+        "sent": "{{done}} of {{total}} sent",
+        "done": "Done",
+        "issues": "Finished with issues",
+        "failed": "Failed",
+        "count": "Accounts done: {{done}} of {{total}}",
+        "leave": "You can close this window. The bell shows when it is done.",
+        "lost": "Lost track of this action. Check the result before you try again."
+      },
       "flow": {
         "stepOf": "Step {{n}} of {{total}}",
         "whatTitle": "What do you want to do?",
@@ -386,6 +397,8 @@
         "removeWhatTitle": "What should go?",
         "removeWhereTitle": "Remove it from",
         "removeConfirm": "Remove",
+        "removing": "Removing...",
+        "copying": "Copying...",
         "pickRemove": "Pick what to remove",
         "kindWatches": "Watches",
         "kindRating": "Rating",
@@ -413,8 +426,6 @@
         "missingHere_one": "{{count}} missing here",
         "missingHere_other": "{{count}} missing here",
         "nothingMissing": "Nothing missing here",
-        "copyChecking": "Checking {{name}}…",
-        "copyProgress": "{{name}}: {{done}} of {{total}} sent…",
         "rxAddHint": "Send the selected {{kind}} rows to your accounts",
         "rxRemoveHint": "Remove the matching {{kind}} rows from your accounts",
         "rxAdds_one": "Adds {{count}} {{kind}} row",

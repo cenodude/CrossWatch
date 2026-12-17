@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 
 from fastapi import APIRouter, Body, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from cw_platform.access_policy import managed_profile_instances, request_user, user_can_access_instance
 from cw_platform.config_base import CONFIG as CONFIG_DIR, load_config
@@ -2069,6 +2069,11 @@ def api_editor_send_missing(payload: dict[str, Any] = Body(...), request: Reques
 
 @router.post("/send")
 def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast(Request, None)) -> dict[str, Any]:
+    from services import action_jobs
+
+    started = action_jobs.start(request, payload, lambda body: api_editor_send(body, request), stale_views=True, audit="editor")
+    if started is not None:
+        return started
     operation = payload.get("operation", "add")
     if operation == "remove":
         from services.editor_removal import remove_direct, remove_selected
@@ -2220,6 +2225,108 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
         **totals,
     }
 
+
+COPY_BATCH = 100
+_COPY_FIELDS = ("confirmed", "skipped", "unresolved", "errors")
+
+
+def _whole(value: Any) -> int:
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+@router.post("/send/copy")
+def api_editor_send_copy(payload: dict[str, Any] = Body(...), request: Request = cast(Request, None)) -> dict[str, Any]:
+    from services import action_jobs
+    from services.editor_removal import _by_account
+
+    started = action_jobs.start(request, payload, lambda body: api_editor_send_copy(body, request), stale_views=True, audit="editor")
+    if started is not None:
+        return started
+    kind = _normalize_kind(str(payload.get("kind") or "watchlist"))
+    plan: dict[tuple[str, str], Mapping[str, Any]] = {}
+    for raw in payload.get("accounts") or []:
+        if not isinstance(raw, Mapping):
+            continue
+        identity = (str(raw.get("provider") or "").strip().upper(), normalize_instance_id(raw.get("instance") or "default"))
+        if identity[0] and identity not in plan:
+            plan[identity] = raw
+    if not plan:
+        raise HTTPException(status_code=400, detail="No target providers selected")
+    send_extra = {"plex_discover_fallback": kind == "history" and payload.get("plex_discover_fallback") is True,
+                  "source": "hub" if payload.get("source") == "hub" else "editor"}
+
+    def copy_one(identity: tuple[str, str]) -> dict[str, Any]:
+        raw = plan[identity]
+        target = {"provider": identity[0], "instance": identity[1]}
+        counts = {name: _whole(raw.get(name)) for name in ("left_out", "duplicates_left", "not_sent")}
+        reviewed = _whole(raw.get("reviewed"))
+        if raw.get("error"):
+            return {**target, "ok": False, "error": str(raw.get("error"))[:80]}
+        items = [item if isinstance(item, Mapping) else {} for item in raw.get("items") or []]
+        if not items:
+            return {**target, "ok": True, **counts, "sent": [], "result": {"confirmed": 0, "already_present": reviewed}}
+        try:
+            check = (api_editor_send_missing({"kind": kind, "items": items, "providers": [target]}, request).get("results") or [None])[0]
+        except Exception:
+            check = None
+        if not isinstance(check, Mapping) or not check.get("ok"):
+            error = "provider_not_allowed" if isinstance(check, Mapping) and check.get("error") == "provider_not_allowed" else "live_check_failed"
+            return {**target, "ok": False, "error": error}
+        todo = [index for index in check.get("missing") or [] if isinstance(index, int) and 0 <= index < len(items)]
+        merged: dict[str, Any] = {**target, "ok": True, "unconfirmed": 0, "unsent": 0, **counts, "sent": [], "rejected": [], "issues": [],
+                                  "result": {**dict.fromkeys(_COPY_FIELDS, 0), "already_present": reviewed + _whole(check.get("present")), "cloud_results": []}}
+        failures = 0
+        for at in range(0, len(todo), COPY_BATCH):
+            action_jobs.account_step(identity, at, len(todo))
+            chunk = todo[at:at + COPY_BATCH]
+            try:
+                data = api_editor_send({"kind": kind, "operation": "add", "providers": [target], "items": [items[index] for index in chunk], **send_extra}, request)
+                found = data.get("results") if isinstance(data, Mapping) else None
+                part: Mapping[str, Any] | None = (found[0] if isinstance(found, list) and found and isinstance(found[0], Mapping) else {})
+            except Exception:
+                part = None
+            error = part.get("error") if part else None
+            if error and error not in ("unsupported_rating", "send_failed"):
+                merged.update(ok=False, error=error, unsent=len(todo) - at)
+                break
+            merged["sent"].extend(chunk)
+            if not part or error == "send_failed":
+                failures += 1
+                merged["ok"] = False
+                merged["unconfirmed"] += len(chunk)
+                if failures >= 2:
+                    merged["unsent"] = len(todo) - at - len(chunk)
+                    break
+                continue
+            failures = 0
+            raw = part.get("result")
+            result: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
+            found_issues = part.get("issues")
+            for name in _COPY_FIELDS:
+                merged["result"][name] += _whole(result.get(name))
+            merged["result"]["cloud_results"].extend(result.get("cloud_results") or [])
+            merged["rejected"].extend(part.get("rejected") or [])
+            merged["issues"].extend(found_issues if isinstance(found_issues, list) else [])
+            if part.get("ok") is False:
+                merged["ok"] = False
+        action_jobs.account_step(identity, len(todo), len(todo))
+        return merged
+
+    results = _by_account(list(plan), copy_one)
+    return {"ok": bool(results) and all(bool(row.get("ok")) for row in results), "kind": kind, "results": results}
+
+
+@router.get("/jobs/{job_id}")
+def api_editor_job(job_id: str, follow: bool = Query(False), away: bool = Query(False), request: Request = cast(Request, None)) -> JSONResponse:
+    from services import action_jobs
+
+    job = action_jobs.get(request, job_id[:64], follow=follow, away=away)
+    if job is None:
+        return JSONResponse({"ok": False, "error": "job_not_found"}, status_code=404, headers={"Cache-Control": "no-store"})
+    return JSONResponse({"ok": True, "job": job}, headers={"Cache-Control": "no-store"})
 
 
 def _rebuild_watchlist_wall(state: dict[str, Any]) -> None:

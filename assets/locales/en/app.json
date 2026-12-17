@@ -770,7 +770,8 @@
     "tabs": {
       "label": "Profile tabs",
       "overview": "Overview",
-      "collection": "Collection"
+      "collection": "Collection",
+      "continueShort": "Continue"
     },
     "overview": {
       "continueWatching": "Continue watching",

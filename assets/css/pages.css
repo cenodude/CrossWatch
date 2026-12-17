@@ -2061,6 +2061,7 @@ body.cw-profile-page .cw-profile-tabs button{display:inline-flex;align-items:cen
 .cw-hub-tabbar{display:flex;align-items:stretch;margin:16px 0 26px}
 body.cw-profile-page .cw-hub-tabbar>.cw-profile-tabs{flex:1 1 auto;min-width:0;margin:0}
 .cw-hub-tabbar-end{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex:0 0 auto;padding-inline-start:12px}
+body.cw-profile-page .cw-profile-tabs .cw-tab-short{display:none}
 .cw-hub-section{min-width:0}
 .cw-hub-records-head{display:flex;align-items:center;justify-content:space-between;gap:20px}
 .cw-hub-records-head h2{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
@@ -2959,6 +2960,12 @@ html.cw-ia-sheet-open,html.cw-ia-sheet-open body{overflow:hidden}
   body.cw-profile-page .cw-hub-tabbar{position:sticky;top:var(--cw-mobile-header-height,64px);z-index:9;margin:0 0 16px}
   body.cw-profile-page .cw-hub-tabbar>.cw-profile-tabs{position:static;margin:0}
   .cw-hub-tabbar-end{padding-inline:4px 6px}
+  .cw-media-hero-topbar>.cw-hub-tabbar-end{padding:0}
+  body.cw-profile-page .cw-profile-tabs .cw-tab-full{display:none}
+  body.cw-profile-page .cw-profile-tabs .cw-tab-short{display:inline}
+  body.cw-profile-page .cw-profile-tabs[data-more="end"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 40px),transparent)}
+  body.cw-profile-page .cw-profile-tabs[data-more="start"]{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 40px),transparent)}
+  body.cw-profile-page .cw-profile-tabs[data-more="both"]{-webkit-mask-image:linear-gradient(to right,transparent,#000 40px,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(to right,transparent,#000 40px,#000 calc(100% - 40px),transparent)}
   .cw-hub-cw-btn{justify-content:center;width:44px;height:44px;padding:0}
   .cw-hub-cw-btn>:is(.cw-hub-cw-name,.cw-hub-cw-caret){display:none}
   body.cw-profile-page :is(#profile-progress,#profile-upnext-row)>.cw-cw-card{flex:0 0 240px;scroll-snap-align:start;overflow:visible}
