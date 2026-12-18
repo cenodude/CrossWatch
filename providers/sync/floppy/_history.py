@@ -16,6 +16,7 @@ from cw_platform.anime_mapping.service import PAIR_FEATURE_OPTIONS_KEY, mapping_
 from cw_platform.anime_mapping.storage import query_edges
 from cw_platform.history_events import history_epoch_from_item, history_epoch_from_value, history_sync_key, minimal_history_item
 from cw_platform.id_map import minimal as id_minimal
+from cw_platform.memory_release import register_cache
 from providers.auth._auth_FLOPPY import FloppyAuthError
 from providers.sync._mod_common import build_op_result, unresolved_keys
 
@@ -23,6 +24,16 @@ from ._common import ANIME_BUCKET, COMPLETED, PAUSED, absolute_to_coord, api_del
 
 _SRC_SNAPSHOT: dict[str, Any] = {"scope": None, "shows": {}}
 _SEASON_EPISODE_CACHE: dict[tuple[str, int], set[int] | None] = {}
+
+
+def _release_run_lookups() -> None:
+    _SRC_SNAPSHOT["scope"] = None
+    _SRC_SNAPSHOT["shows"] = {}
+    reset_layout_cache()
+    _SEASON_EPISODE_CACHE.clear()
+
+
+register_cache("floppy_history_run", _release_run_lookups)
 
 
 class FloppyCoordinateError(RuntimeError):
@@ -340,7 +351,11 @@ def prepare_source_snapshot(items: Iterable[Mapping[str, Any]]) -> int:
         hint = _absolute_hint(item, season, episode)
         if hint is not None:
             record["abs"][(season, episode)] = hint
-        record.setdefault("items", {})[(season, episode)] = dict(item)
+        kept = record.setdefault("items", {})
+        if _explicit_absolute(item) is not None or _anime_native_ids(item):
+            kept[(season, episode)] = dict(item)
+        else:
+            kept.pop((season, episode), None)
         epoch = history_epoch_from_item(item)
         if epoch is not None:
             record.setdefault("plays", {}).setdefault((season, episode), set()).add(epoch)

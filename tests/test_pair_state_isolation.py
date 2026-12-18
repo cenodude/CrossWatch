@@ -7,7 +7,9 @@ from copy import deepcopy
 import importlib
 import json
 from types import SimpleNamespace
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -51,7 +53,7 @@ def test_pair_scope_distinguishes_identity(config_base, field):
 
 
 def test_whitelist_change_invalidates_only_affected_feature():
-    pair = dict(id="pair-a", source="PLEX", target="SIMKL", features={"history": {"libraries": {"PLEX": ["1"]}}})
+    pair: dict[str, Any] = dict(id="pair-a", source="PLEX", target="SIMKL", features={"history": {"libraries": {"PLEX": ["1"]}}})
     other = deepcopy(pair)
     other["features"]["history"]["libraries"]["PLEX"] = ["2"]
     assert pair_feature_scope({}, pair, "history") != pair_feature_scope({}, other, "history")
@@ -204,6 +206,27 @@ def test_plex_fallback_cache_is_saved_to_its_own_pair(config_base, monkeypatch):
     assert set(json.loads(path_a.read_text("utf-8"))) == {"only-a"}
 
 
+def test_plex_id_files_leave_ram_at_the_end_of_a_sync_and_reload_from_disk(config_base, monkeypatch):
+    from cw_platform.memory_release import clear_caches
+    from cw_platform.orchestrator._pairs import _pair_env
+    from providers.sync.plex import _common as common
+
+    monkeypatch.setattr(common, "STATE_DIR", config_base)
+    monkeypatch.setattr(common, "_FBGUID_MEMO", {})
+    monkeypatch.setattr(common, "_FBGUID_MEMO_PATH", None)
+    monkeypatch.setattr(common, "_FBGUID_MEMO_DIRTY", False)
+    with _pair_env({}, i=1, src="PLEX", dst="SIMKL", mode="one-way", feature="history", scope="cw2_a"):
+        common._fb_cache_load()["only-a"] = {"title": "A"}
+        common._FBGUID_MEMO_DIRTY = True
+        common.cloud_ids_put("42", {"tmdb": "603"})
+
+        clear_caches()
+
+        assert common._CLOUD_IDS is None and not common._FBGUID_MEMO
+        assert common._fb_cache_load() == {"only-a": {"title": "A"}}
+        assert common.cloud_ids_get("42") == {"tmdb": "603"}
+
+
 def test_clearing_one_pair_keeps_other_pairs_and_inventory(config_base):
     store = StateStore(config_base)
     for scope in ("a", "b"):
@@ -221,6 +244,7 @@ def test_schema_upgrade_preserves_inventory_without_assigning_it_to_a_pair(confi
     store = StateStore(config_base)
     store.save_feature_blocks({("PLEX", "default", "watchlist"): block(1)})
     conn = get_conn(config_base)
+    assert conn is not None
     with conn:
         conn.execute("DROP TABLE pair_baseline_items")
         conn.execute("DROP TABLE pair_feature_state")
@@ -245,8 +269,8 @@ def test_same_plex_instance_with_different_libraries(config_base, monkeypatch, m
     other_dst = deepcopy(dst)
     other_dst.provider = "TRAKT"
     monkeypatch.setattr("cw_platform.orchestrator.facade.load_sync_providers", lambda: {"PLEX": src, "SIMKL": dst, "TRAKT": other_dst})
-    def read(config, *, feature):
-        number = int(config["plex"][feature]["libraries"][0])
+    def read(cfg: Mapping[str, Any], *, feature: str) -> dict[str, dict[str, Any]]:
+        number = int(cfg["plex"][feature]["libraries"][0])
         return {f"imdb:tt{number:07}": {**feature_item(feature, number), "library_id": str(number)}}
     src.build_index = read
     for pid in ("p1", "p2", "p1"):

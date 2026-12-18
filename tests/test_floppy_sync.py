@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -107,8 +107,9 @@ def test_floppy_module_uses_shared_rate_limiter() -> None:
 
     mod = FLOPPYModule({"floppy": {"server_url": "http://x", "api_token": "t", "rate_limit": {"get_per_sec": 12, "post_per_sec": 9}}})
 
-    assert mod.client.session._rate_limiter is not None
-    assert mod.client.session._rate_limiter_meta == {"get_per_sec": 12.0, "post_per_sec": 9.0}
+    session: Any = mod.client.session
+    assert session._rate_limiter is not None
+    assert session._rate_limiter_meta == {"get_per_sec": 12.0, "post_per_sec": 9.0}
 
 
 def test_floppy_module_uses_non_default_provider_config_view(monkeypatch: Any) -> None:
@@ -1383,7 +1384,7 @@ def test_floppy_cleanup_after_all_features_purges_tracked_media() -> None:
         }
     )
 
-    res = FLOPPYModule.cleanup_after_features(adapter, ["watchlist", "ratings", "history"])
+    res = FLOPPYModule.cleanup_after_features(cast(Any, adapter), ["watchlist", "ratings", "history"])
 
     assert res["removed"] == 2
     assert [c["path"] for c in adapter.client.session.calls if c["method"] == "DELETE"] == ["media/movie/tmdb/11", "media/tv/tmdb/22"]
@@ -1394,7 +1395,7 @@ def test_floppy_cleanup_after_partial_features_does_not_purge_media() -> None:
 
     adapter = AdapterStub({("GET", "media/movie"): {"results": [{"item_id": "movie/tmdb/11"}], "count": 1}})
 
-    res = FLOPPYModule.cleanup_after_features(adapter, ["ratings"])
+    res = FLOPPYModule.cleanup_after_features(cast(Any, adapter), ["ratings"])
 
     assert res == {}
     assert adapter.client.session.calls == []
@@ -3063,3 +3064,31 @@ def test_floppy_reasons_have_readable_text(code: str) -> None:
 
     assert friendly_reason(code) != code
     assert reason_message(code, provider="FLOPPY")
+
+
+def test_floppy_source_snapshot_keeps_only_anime_items_and_leaves_ram_at_the_end_of_a_sync(monkeypatch: Any) -> None:
+    from cw_platform.memory_release import clear_caches
+    from providers.sync.floppy import _common, _history
+
+    monkeypatch.setattr(_history, "_SRC_SNAPSHOT", {"scope": None, "shows": {}})
+    anime = {"type": "episode", "show_ids": {"tmdb": "33", "mal": "8"}, "season": 1, "episode": 3}
+    _history.prepare_source_snapshot([
+        _source_play(2, "2026-01-01T00:00:00Z"),
+        _source_play(2, "2026-01-03T00:00:00Z"),
+        anime,
+        {**anime, "episode": 4, "_trakt_number_abs": 4, "show_ids": {"tmdb": "33"}},
+    ])
+    shows = _history._SRC_SNAPSHOT["shows"]
+
+    assert shows["22"]["coords"] == {(1, 2)}
+    assert shows["22"]["plays"][(1, 2)] == {1767225600, 1767398400}
+    assert shows["22"]["items"] == {}
+    assert sorted(shows["33"]["items"]) == [(1, 3), (1, 4)]
+
+    _common._LAYOUT_CACHE["33"] = [(1, 1)]
+    _common._SEASONS_CACHE["33"] = {1}
+    _history._SEASON_EPISODE_CACHE[("33", 1)] = {1}
+    clear_caches()
+
+    assert _history._SRC_SNAPSHOT == {"scope": None, "shows": {}}
+    assert not _common._LAYOUT_CACHE and not _common._SEASONS_CACHE and not _history._SEASON_EPISODE_CACHE

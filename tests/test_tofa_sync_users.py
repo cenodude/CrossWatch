@@ -128,7 +128,7 @@ def test_sync_users_api_entry_verifies_pin_and_never_stores_it(monkeypatch: pyte
     assert guest["profile_token"] == "" and guest["profile_id"] == "p-guest" and guest["profile_primary"] is False and guest["added_at"] == 100
     assert calls == [("p-kid", "3113")]
     assert "tofa" in api._SYNC_USER_PROVIDERS
-    bad = {"p-kid": {"key": "p-kid", "username": "Kid", "home_pin": "0000"}}
+    bad: dict[str, Any] = {"p-kid": {"key": "p-kid", "username": "Kid", "home_pin": "0000"}}
     assert api._tofa_prepare_sync_users(_cfg(), "default", bad) == "invalid_pin"
     assert api._tofa_prepare_sync_users(_cfg(), "default", {"p-x": {"key": "p-x", "username": "X"}}) == "not_found"
 
@@ -193,7 +193,8 @@ def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> list[dict[str, Any
         if path == "/media/files":
             return ResponseStub(200, {"items": FILES, "next_after": None})
         if path == "/media/m-alpha":
-            return ResponseStub(200, {"files": [{"id": "f-alpha", "duration_ms": 6_000_000}]})
+            return ResponseStub(200, {"id": "m-alpha", "media_type": "movie", "title": "Alpha", "library_id": "lib-1", "tmdb_id": 100, "imdb_id": "tt100",
+                                      "files": [{"id": "f-alpha", "edition": None, "duration_ms": 6_000_000}]})
         if path == "/media/batch":
             return ResponseStub(200, [{"id": "m-alpha", "files": [{"id": "f-alpha", "duration_ms": 6_000_000}]}])
         if path == "/media/changes":
@@ -205,7 +206,7 @@ def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> list[dict[str, Any
             return ResponseStub(200, {"items": [], "next_after": None, "changes_cursor": "c-0"})
         if path == "/users/me/state-changes":
             pid = "p-kid" if kw.get("instance_id") == "default~p-kid" else "p-owner"
-            feed = [{"kind": "watched", "media_file_id": "f-alpha", "completed": True, "completed_at": "2026-11-05T10:00:00Z"}] if pid == "p-kid" else []
+            feed = [{"kind": "watched", "media_file_id": "f-alpha", "media_id": "m-alpha", "completed": True, "completed_at": "2026-11-05T10:00:00Z"}] if pid == "p-kid" else []
             return ResponseStub(200, {"changes": feed, "next_cursor": "c-1", "has_more": False, "requires_full_sync": False})
         raise AssertionError(f"unexpected {method} {path}")
 

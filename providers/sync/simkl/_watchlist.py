@@ -52,7 +52,6 @@ def _history_cover_path():
 WATCHLIST_BUCKETS = ("movies", "shows", "anime")
 _HISTORY_COVERING_STATUSES = {"completed", "watching"}
 _LEAVING_WATCHLIST_STATUSES = ("completed", "watching", "hold", "dropped")
-_STATUS_HISTORY_COVERED: dict[str, dict[str, Any]] = {}
 
 
 
@@ -170,48 +169,28 @@ def _shadow_ttl_seconds() -> float:
 def _history_cover_load() -> dict[str, dict[str, Any]]:
     if _is_capture_mode():
         return {}
-    data = load_json_state(_history_cover_path())
+    data = load_json_state(_history_cover_path(), strict=True)
     if not isinstance(data, Mapping):
         return {}
     items = data.get("items")
     if not isinstance(items, Mapping):
         return {}
-    now = time.time()
-    ttl = _shadow_ttl_seconds()
-    out: dict[str, dict[str, Any]] = {}
-    for key, row in items.items():
-        if not isinstance(key, str) or not isinstance(row, Mapping):
-            continue
-        seen_at = row.get("_cw_seen_at") or data.get("updated_at")
-        if isinstance(seen_at, (int, float, str)):
-            try:
-                age = now - float(seen_at)
-            except ValueError:
-                age = ttl + 1.0
-        else:
-            age = ttl + 1.0
-        if age <= ttl:
-            out[key] = dict(row)
-    return out
+    return {key: dict(row) for key, row in items.items() if isinstance(key, str) and isinstance(row, Mapping)}
 
 
-def _history_cover_save(items: Mapping[str, Mapping[str, Any]]) -> None:
+def _cover_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    return {field: row[field] for field in ("type", "ids", "show_ids") if row.get(field)}
+
+
+def _history_cover_save(items: Mapping[str, Mapping[str, Any]]) -> bool:
     if _is_capture_mode():
-        return
-    now = time.time()
-    payload: dict[str, dict[str, Any]] = {}
-    for key, row in items.items():
-        if not isinstance(key, str) or not isinstance(row, Mapping):
-            continue
-        mapped = dict(row)
-        seen_at = mapped.get("_cw_seen_at")
-        mapped["_cw_seen_at"] = float(seen_at) if isinstance(seen_at, (int, float, str)) else now
-        payload[key] = mapped
-    save_json_state(
+        return True
+    payload = {key: _cover_row(row) for key, row in items.items() if isinstance(key, str) and isinstance(row, Mapping)}
+    return save_json_state(
         _history_cover_path(),
         {
             "schema": 1,
-            "updated_at": now,
+            "updated_at": time.time(),
             "items": payload,
         },
     )
@@ -425,6 +404,21 @@ def _save_status_watermark(ts_map: Mapping[str, Mapping[str, str | None]]) -> No
         save_watermark("watchlist_status", latest)
 
 
+def _status_moved(ts_map: Mapping[str, Mapping[str, str | None]], status_wm: str | None) -> bool:
+    return any(
+        ts_map[bucket]["st"] and (not status_wm or str(ts_map[bucket]["st"]) > status_wm)
+        for bucket in WATCHLIST_BUCKETS
+    )
+
+
+def _status_settled(adapter: Any) -> bool:
+    try:
+        acts, _rate = fetch_activities(adapter.client.session, _headers(adapter), timeout=adapter.cfg.timeout)
+    except Exception:
+        return False
+    return acts is not None and not _status_moved(_bucket_ts(acts), get_watermark("watchlist_status"))
+
+
 def _bucket_present(items: Mapping[str, Mapping[str, Any]], bucket: str) -> bool:
     for value in (items or {}).values():
         if isinstance(value, Mapping) and value.get("simkl_bucket") == bucket:
@@ -566,24 +560,19 @@ def _history_covered_tokens() -> set[str]:
         if base:
             tokens.add(base)
         tokens.update(_identity_tokens(row))
-    for key, row in _STATUS_HISTORY_COVERED.items():
-        base = _base_key_token(key)
-        if base:
-            tokens.add(base)
-        tokens.update(_identity_tokens(row))
     return tokens
 
 
-def _remember_status_history_rows(rows: Mapping[str, Mapping[str, Any]]) -> None:
-    if not rows:
-        return
-    remembered = {str(k): dict(v) for k, v in rows.items() if isinstance(v, Mapping)}
-    if not remembered:
-        return
-    _STATUS_HISTORY_COVERED.update(remembered)
-    persisted = _history_cover_load()
-    persisted.update(remembered)
-    _history_cover_save(persisted)
+def _remember_status_history_rows(rows: Mapping[str, Mapping[str, Any]], *, replace: bool = False,
+                                  released: Iterable[str] = ()) -> None:
+    stored = {} if replace else _history_cover_load()
+    before = dict(stored)
+    stored.update({str(k): _cover_row(v) for k, v in rows.items() if isinstance(v, Mapping)})
+    for key in released:
+        stored.pop(key, None)
+    if (replace or stored != before) and not _history_cover_save(stored):
+        _warn("state_write_failed", file="history_cover")
+        raise SIMKLFetchError("watchlist history cover could not be saved")
 
 
 def _split_history_covered(
@@ -774,21 +763,23 @@ def _pull_all_watchlist(
 
     out: dict[str, dict[str, Any]] = {}
     history_covered: dict[str, dict[str, Any]] = {}
+    released: set[str] = set()
     count = 0
     for bucket in WATCHLIST_BUCKETS:
         for row in _rows_from_data(data, bucket):
             if isinstance(row, Mapping):
                 status = str(row.get("status") or "").strip().lower()
                 if status and status != "plantowatch":
+                    try:
+                        mapped_status = _normalize_row(bucket, row)
+                    except Exception:
+                        continue
+                    if not mapped_status.get("ids"):
+                        continue
                     if status in _HISTORY_COVERING_STATUSES:
-                        try:
-                            mapped_status = _normalize_row(bucket, row)
-                            if mapped_status.get("ids"):
-                                mapped_status["simkl_status"] = status
-                                mapped_status["_simkl_history_covers_watchlist"] = True
-                                history_covered[simkl_key_of(mapped_status)] = mapped_status
-                        except Exception:
-                            pass
+                        history_covered[simkl_key_of(mapped_status)] = mapped_status
+                    else:
+                        released.add(simkl_key_of(mapped_status))
                     continue
             try:
                 mapped = _normalize_row(bucket, row)
@@ -797,11 +788,12 @@ def _pull_all_watchlist(
             if not mapped.get("ids"):
                 continue
             out[simkl_key_of(mapped)] = mapped
+            released.add(simkl_key_of(mapped))
             count += 1
             if limit and count >= int(limit):
-                _remember_status_history_rows(history_covered)
+                _remember_status_history_rows(history_covered, released=released)
                 return out
-    _remember_status_history_rows(history_covered)
+    _remember_status_history_rows(history_covered, replace=not date_from, released=released)
     return out
 
 
@@ -851,7 +843,7 @@ def _build_index_live(adapter: Any, limit: int | None = None) -> dict[str, dict[
                 continue
             items[key] = dict(value)
 
-    if comp_ts and shadow.get("ts") == comp_ts and _has_all_buckets(items, buckets_seen):
+    if acts is not None and comp_ts and shadow.get("ts") == comp_ts and _has_all_buckets(items, buckets_seen):
         age = _shadow_age_seconds()
         ttl = _shadow_ttl_seconds()
         if age <= ttl:
@@ -900,7 +892,8 @@ def _build_index_live(adapter: Any, limit: int | None = None) -> dict[str, dict[
         )
     )
     needs_full_reconcile = (
-        cold_start
+        acts is None
+        or cold_start
         or not watchlist_wm
         or not removed_wm
         or not shadow_complete
@@ -909,7 +902,9 @@ def _build_index_live(adapter: Any, limit: int | None = None) -> dict[str, dict[
 
     if needs_full_reconcile:
         reason = "cold_start"
-        if not cold_start:
+        if acts is None:
+            reason = "activities_unavailable"
+        elif not cold_start:
             if removal_changed:
                 reason = "removed_from_list_changed"
             elif not watchlist_wm or not removed_wm:
@@ -958,6 +953,8 @@ def _build_index_live(adapter: Any, limit: int | None = None) -> dict[str, dict[
 
     force_present = (os.getenv("CW_SIMKL_FORCE_PRESENT") or "").strip().lower()
     force_all = force_present in ("1", "true", "all")
+    if _status_moved(ts_map, status_wm):
+        _pull_all_watchlist(adapter, date_from=status_wm, limit=None, force_refresh=True)
 
     for bucket in WATCHLIST_BUCKETS:
         have_bucket = _bucket_ready(items, bucket, buckets_seen)
@@ -1163,6 +1160,8 @@ def build_index(adapter: Any, limit: int | None = None) -> dict[str, dict[str, A
         return _build_index_live(adapter, limit=limit)
     except SIMKLFetchError:
         if not isinstance(buckets_seen, Mapping) or not _has_all_buckets(cached, buckets_seen):
+            raise
+        if not _status_settled(adapter):
             raise
         _warn("index_reconcile", reason="watchlist_fetch_failed", source="shadow_fallback")
         _info("index_done", count=len(cached), source="shadow_fallback")

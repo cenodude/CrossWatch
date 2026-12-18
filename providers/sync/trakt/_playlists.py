@@ -4,7 +4,6 @@
 from __future__ import annotations
 from cw_platform.interactive_reads import remember_resource, retained_read, replaying
 
-import copy
 import time
 from typing import Any, Iterable, Mapping, Sequence
 from urllib.parse import quote, unquote, urlparse
@@ -21,6 +20,7 @@ from cw_platform.playlists import (
 )
 from cw_platform.run_control import SyncCancelled
 
+from .._playlist_memo import memo_drop, memo_get, memo_lists, memo_put
 from ._common import (
     status_hint,
     TraktPager,
@@ -45,8 +45,6 @@ DISCOVERY_PREFIX = "discovery:trakt:"
 SMART_PREFIX = "smart:trakt:"
 _DISCOVERY_LIMIT = 100
 _TRAKT_HOSTS = {"trakt.tv", "www.trakt.tv", "app.trakt.tv"}
-_SNAPSHOT_MEMO_TTL = 6 * 3600.0
-_SNAPSHOT_MEMO_MAX = 16
 
 _DISCOVERY_FEEDS: tuple[dict[str, Any], ...] = (
     {"id": "discovery:trakt:movies:trending", "name": "Trending Movies", "media_type": "movie", "path": "/movies/trending", "feed": "trending"},
@@ -60,7 +58,6 @@ _DISCOVERY_FEEDS: tuple[dict[str, Any], ...] = (
 )
 
 _SETTINGS_MEMO: tuple[float, dict[str, Any] | None] = (0.0, None)
-_SNAPSHOT_MEMO: dict[tuple[str, str], tuple[float, tuple[str, Any], list[PlaylistItem]]] = {}
 
 
 def _dbg(event: str, **fields: Any) -> None:
@@ -346,12 +343,24 @@ def _get(adapter: Any, path: str, params: Mapping[str, Any] | None = None) -> An
     )
 
 
-def _last_page(response: Any, page: int) -> bool:
+def _page_count(response: Any) -> int:
     headers = {str(k).lower(): v for k, v in (getattr(response, "headers", None) or {}).items()}
     try:
-        return page >= int(headers.get("x-pagination-page-count") or 0) > 0
+        return int(headers.get("x-pagination-page-count") or 0)
     except (TypeError, ValueError):
-        return False
+        return 0
+
+
+def _last_page(response: Any, page: int) -> bool:
+    return page >= _page_count(response) > 0
+
+
+def _item_count(response: Any) -> int | None:
+    headers = {str(k).lower(): v for k, v in (getattr(response, "headers", None) or {}).items()}
+    try:
+        return int(headers["x-pagination-item-count"])
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def _optional_rows(adapter: Any, path: str, op: str) -> list[Any]:
@@ -455,21 +464,40 @@ def _smart_public_resource(adapter: Any, slug: str, *, strict: bool = False) -> 
 @retained_read
 def list_resources(adapter: Any) -> list[PlaylistResource]:
     out: list[PlaylistResource] = [_watchlist_resource(adapter), *_discovery_resources(adapter)]
-    r = _get(adapter, "/users/me/lists")
     known: set[str] = set()
-    if r.status_code != 200:
-        _warn("http_failed", op="list_resources", status=r.status_code)
-        raise RuntimeError(f"trakt list discovery failed: http {r.status_code}")
-    data = r.json() if (r.text or "").strip() else []
-    if not isinstance(data, list):
-        raise RuntimeError("trakt list discovery returned an invalid response")
-    for row in data:
-        if not isinstance(row, Mapping):
-            continue
-        res = _resource_from_list(adapter, row)
-        if res:
-            known.add(res.id)
-            out.append(res)
+    complete = True
+    pager = TraktPager("playlists")
+    page = 1
+    raw = 0
+    expected: int | None = None
+    while True:
+        r = _get(adapter, "/users/me/lists", {"page": page, "limit": 100})
+        if r.status_code != 200:
+            _warn("http_failed", op="list_resources", status=r.status_code)
+            raise RuntimeError(f"trakt list discovery failed: http {r.status_code}")
+        if not (r.text or "").strip():
+            complete = False
+            break
+        data = pager.read(r, page)
+        if expected is None:
+            expected = _item_count(r)
+        if not data and page < _page_count(r):
+            _warn("list_discovery_incomplete", page=page)
+            raise RuntimeError(f"trakt list discovery incomplete on page {page}")
+        raw += len(data)
+        for row in data:
+            res = _resource_from_list(adapter, row) if isinstance(row, Mapping) else None
+            if res:
+                known.add(res.id)
+                out.append(res)
+            else:
+                complete = False
+        if not data or _last_page(r, page):
+            break
+        page += 1
+    if expected is not None and raw < expected:
+        complete = False
+    owned = set(known)
     for row in _optional_rows(adapter, "/users/me/lists/collaborations", "collaborations"):
         res = _collab_resource(adapter, row)
         if res and res.id not in known:
@@ -480,6 +508,8 @@ def list_resources(adapter: Any) -> list[PlaylistResource]:
         if res:
             out.append(res)
     out.extend(_liked_resources(adapter, known))
+    if complete:
+        memo_lists("trakt", _instance_id(adapter), owned)
     _info("list_resources_done", count=len(out))
     return out
 
@@ -610,26 +640,15 @@ def _snapshot_stamp(resource: PlaylistResource) -> tuple[str, Any] | None:
 
 
 def _memo_get(adapter: Any, lid: str, stamp: tuple[str, Any] | None) -> list[PlaylistItem] | None:
-    if stamp is None:
-        return None
-    hit = _SNAPSHOT_MEMO.get((_instance_id(adapter), lid))
-    if not hit or hit[1] != stamp or (time.time() - hit[0]) > _SNAPSHOT_MEMO_TTL:
-        return None
-    return copy.deepcopy(hit[2])
+    return memo_get("trakt", _instance_id(adapter), lid, stamp)
 
 
 def _memo_put(adapter: Any, lid: str, stamp: tuple[str, Any] | None, items: list[PlaylistItem]) -> None:
-    if stamp is None:
-        return
-    key = (_instance_id(adapter), lid)
-    _SNAPSHOT_MEMO.pop(key, None)
-    _SNAPSHOT_MEMO[key] = (time.time(), stamp, copy.deepcopy(items))
-    while len(_SNAPSHOT_MEMO) > _SNAPSHOT_MEMO_MAX:
-        _SNAPSHOT_MEMO.pop(next(iter(_SNAPSHOT_MEMO)))
+    memo_put("trakt", _instance_id(adapter), lid, stamp, items)
 
 
 def _memo_drop(adapter: Any, lid: str) -> None:
-    _SNAPSHOT_MEMO.pop((_instance_id(adapter), lid), None)
+    memo_drop("trakt", _instance_id(adapter), lid)
 
 
 @retained_read
@@ -667,6 +686,8 @@ def get_snapshot(adapter: Any, playlist_id: Any) -> PlaylistSnapshot:
     page = 1
     per_page = 100 if resource.is_smart else 250
     pager = TraktPager("playlists")
+    raw = 0
+    expected: int | None = None
     while True:
         r = request_with_retries(
             sess,
@@ -681,11 +702,18 @@ def get_snapshot(adapter: Any, playlist_id: Any) -> PlaylistSnapshot:
             _warn("list_unavailable", list_id=lid, status=r.status_code)
             raise _unavailable(resource)
         rows = pager.read(r, page)
+        if expected is None:
+            expected = _item_count(r)
+        if not all(isinstance(row, Mapping) for row in rows):
+            _warn("list_read_invalid", list_id=lid, page=page)
+            raise RuntimeError(f"trakt list read invalid on page {page}")
+        raw += len(rows)
         if not rows:
+            if page < _page_count(r):
+                _warn("list_read_incomplete", list_id=lid, page=page)
+                raise RuntimeError(f"trakt list read incomplete on page {page}")
             break
         for row in rows:
-            if not isinstance(row, Mapping):
-                continue
             typ = str(row.get("type") or "").lower()
             if typ not in _SUPPORTED_TYPES:
                 continue
@@ -702,8 +730,14 @@ def get_snapshot(adapter: Any, playlist_id: Any) -> PlaylistSnapshot:
             break
         page += 1
 
+    if expected is not None and raw < expected:
+        _warn("list_read_incomplete", list_id=lid, rows=raw, expected=expected)
+        raise RuntimeError(f"trakt list read incomplete: {raw} of {expected} rows")
     items.sort(key=lambda it: (it.position is None, it.position if it.position is not None else 0))
-    _memo_put(adapter, lid, stamp, items)
+    if expected is None or raw == expected:
+        _memo_put(adapter, lid, stamp, items)
+    else:
+        _warn("list_read_short", list_id=lid, rows=raw, expected=expected)
     _info("snapshot_done", list_id=lid, count=len(items))
     return PlaylistSnapshot(resource=resource, items=items, checkpoint=None)
 

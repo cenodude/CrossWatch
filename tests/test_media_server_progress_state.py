@@ -33,6 +33,15 @@ def test_newer_progress_is_reported_as_skipped_not_added(provider, monkeypatch):
 
 
 @pytest.mark.parametrize("provider", ["emby", "jellyfin"])
+def test_a_rewatch_in_progress_is_not_a_watched_destination(provider):
+    history = import_module(f"providers.sync.{provider}._history")
+    row = {"Id": "1", "UserData": {"Played": False, "PlayCount": 4, "LastPlayedDate": "2026-10-02T21:42:24Z",
+                                   "PlaybackPositionTicks": 1310720970}}
+    http = SimpleNamespace(get=lambda *a, **kw: SimpleNamespace(status_code=200, json=lambda: {"Items": [row]}))
+    assert history._dst_user_state(http, "user", "1")[0] is False
+
+
+@pytest.mark.parametrize("provider", ["emby", "jellyfin"])
 def test_history_existing_items_are_reported_as_skipped(provider):
     common = import_module(f"providers.sync.{provider}._common")
     module = import_module(f"providers.sync._mod_{provider.upper()}")

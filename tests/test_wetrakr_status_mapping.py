@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from cw_platform.log_context import log_run_id
 from cw_platform.orchestrator._status_mapping import run_status_mappings
 from cw_platform.status_mapping import ReadState, Status
 from cw_platform.status_mapping_store import StatusStore
@@ -24,7 +25,6 @@ def media(ident, kind="show"):
 
 @pytest.fixture
 def server(monkeypatch, config_base):
-    _status._SNAPSHOTS.clear()
     state = SimpleNamespace(
         lists={"/sync/tracking/watching/shows": [media(1), media(2)],
                "/sync/tracking/dropped/movies": [media(3, "movie")],
@@ -93,11 +93,35 @@ def test_reads_all_pages_and_prefers_explicit_movie_status_over_historical_watch
     assert any(path == "/sync/tracking/watching/shows" and opts["params"]["page"] == 2 for _, path, opts in server.calls)
 
 
-def test_unchanged_activity_reuses_status_snapshot(server):
-    first = server.adapter.read()
+def test_unchanged_activity_reuses_the_status_files_within_a_run(server):
+    at = "2026-12-17T10:00:00Z"
+    acts = {"all": at, "movies": {"all": at, "last_tracking_dropped_at": at, "last_tracking_watched_at": at},
+            "shows": {"all": at, "last_tracking_watching_at": at}, "episodes": {"all": at, "last_tracking_watched_at": at},
+            "ratings": {"all": at}, "notes": {"all": at}}
+    server.hook = lambda method, path, kwargs: SimpleNamespace(json=lambda: deepcopy(acts)) if path == "/sync/last_activities" else None
+    token = log_run_id.set("run-1")
+    try:
+        first = server.adapter.read()
+        server.calls.clear()
+        assert server.adapter.read() == first
+        assert [path for _, path, _ in server.calls] == ["/sync/last_activities"]
+    finally:
+        log_run_id.reset(token)
+    assert not hasattr(_status, "_SNAPSHOTS")
+
     server.calls.clear()
-    assert server.adapter.read() == first
-    assert [path for _, path, _ in server.calls] == ["/sync/last_activities"]
+    token = log_run_id.set("run-2")
+    try:
+        assert server.adapter.read() == first
+    finally:
+        log_run_id.reset(token)
+    read = {path for _, path, _ in server.calls if path != "/sync/last_activities"}
+    assert {"/sync/tracking/watching/shows", "/sync/tracking/waiting/shows"} <= read
+    assert not read & {"/sync/ratings/all", "/sync/notes/all", "/sync/tracking/dropped/movies"}
+
+
+def test_changed_notes_change_the_protected_token(server):
+    first = server.adapter.read()
     server.notes[0]["text"] = "Changed"
     server.calls.clear()
     assert server.adapter.read()["show:1"].observation.protected_token != first["show:1"].observation.protected_token
@@ -234,7 +258,8 @@ def test_crosswatch_to_wetrakr_sync_is_verified_and_does_not_echo(server, config
     server.lists["/sync/tracking/hold/shows"] = []
     server.lists["/sync/tracking/dropped/shows"] = [media(1)]
     assert run_status_mappings(ctx, [pair], cfg, {}, store=baselines)["updated"] == 1
-    assert store.note("show:tmdb:1")["status"] == "dropped"
+    note = store.note("show:tmdb:1")
+    assert note is not None and note["status"] == "dropped"
     assert len(server.writes) == 1
 
 
@@ -242,6 +267,7 @@ def test_capture_leaves_waiting_shows_out_and_keeps_the_rest(server):
     from services.capture_statuses import capture_statuses
 
     payload = capture_statuses({"wetrakr": {"access_token": "token", "user_id": "test"}}, "WETRAKR", "default")
+    assert payload is not None
     captured = {row["native_id"]: row["observation"]["native_status"] for row in payload["items"]}
     assert "show:4" not in captured
     assert captured == {"show:1": "watching", "show:2": "watching", "movie:3": "dropped"}

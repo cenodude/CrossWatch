@@ -1046,6 +1046,7 @@ def _create_snapshot(
     cfg: Mapping[str, Any] | None = None,
     progress_id: str | None = None,
 ) -> dict[str, Any]:
+    ops: Any = None
     try:
         cfg = cfg or load_config()
         pid = _norm_provider(provider)
@@ -1154,6 +1155,19 @@ def _create_snapshot(
     except (Exception, SyncCancelled) as e:
         _capture_progress_error(progress_id, e)
         raise
+    finally:
+        _capture_done(ops)
+
+
+def _capture_done(ops: Any) -> None:
+    done = getattr(ops, "capture_done", None)
+    if callable(done):
+        try:
+            done()
+        except Exception:
+            pass
+
+
 def list_snapshots() -> list[dict[str, Any]]:
     base = _snapshots_dir()
     out: list[dict[str, Any]] = []

@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 from copy import deepcopy
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -55,8 +56,9 @@ ROW = {"id": 1012924, "tmdbId": 19849, "kind": "show", "scope": "title", "showSt
 @pytest.fixture
 def feed(monkeypatch, tmp_path):
     monkeypatch.setattr(_common, "STATE_DIR", tmp_path)
-    monkeypatch.setattr(_common, "_RUN_FEEDS", {})
+    monkeypatch.setattr(_common, "_FEED_RUNS", {})
     monkeypatch.setattr(_common, "_WRITTEN", {})
+    monkeypatch.setattr(_common, "_WRITE_GEN", {})
     adapter = SimpleNamespace(config={"punchplay": {"access_token": "at", "user_id": "7", "scope": "history:read"}}, instance_id="default")
 
     def run(account, name, resource="interaction"):
@@ -101,6 +103,24 @@ def test_one_run_reads_the_feed_once(feed):
     assert account.calls == [("changes", "c1"), ("snapshot", "history")]
 
 
+def test_the_rest_of_a_run_reads_the_feed_file_and_keeps_no_rows_in_memory(feed):
+    feed.run(Account([page([], "c1", reset=True)], {"interaction": [ROW]}), "run-1")
+    account = Account([page([], "c2"), page([], "c3")])
+
+    assert feed.run(account, "run-2") == [ROW]
+    assert all(isinstance(part, str) for marker in _common._FEED_RUNS.values() for part in marker)
+    path = next((feed.path / "punchplay").glob("feed.*.json"))
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    stored["resources"]["interaction"]["1012924"]["rating"] = 4
+    path.write_text(json.dumps(stored), encoding="utf-8")
+    assert feed.run(account, "run-2")[0]["rating"] == 4
+
+    stored["cursor"] = "old"
+    path.write_text(json.dumps(stored), encoding="utf-8")
+    feed.run(account, "run-2")
+    assert account.calls == [("changes", "c1"), ("changes", "old")]
+
+
 def test_reads_after_an_own_write_skip_the_lagging_feed(feed, monkeypatch):
     feed.run(Account([page([], "c1", reset=True)], {"interaction": [ROW]}), "run-1")
     token = log_run_id.set("run-2")
@@ -116,6 +136,96 @@ def test_reads_after_an_own_write_skip_the_lagging_feed(feed, monkeypatch):
     monkeypatch.setattr(_common.time, "monotonic", lambda: 10 ** 9)
     assert feed.run(account, "run-3")[0]["rating"] == 8
     assert account.calls[-1] == ("changes", "c1")
+
+
+def write(feed, name):
+    token = log_run_id.set(name)
+    try:
+        _common.feed_written(feed.adapter)
+    finally:
+        log_run_id.reset(token)
+
+
+def test_a_snapshot_after_an_own_write_serves_the_rest_of_the_run_until_the_next_write(feed):
+    feed.run(Account([page([], "c1", reset=True)], {"interaction": [ROW]}), "run-1")
+    write(feed, "run-2")
+    account = Account(snapshots={"interaction": [ROW], "history": [{"id": 9}]})
+
+    first = feed.run(account, "run-2")
+    first[0]["rating"] = 3
+    assert feed.run(account, "run-2") == [ROW]
+    assert feed.run(account, "run-2", resource="history") == [{"id": 9}]
+    assert feed.run(account, "run-2", resource="history") == [{"id": 9}]
+    assert account.calls == [("snapshot", "interaction"), ("snapshot", "history")]
+    assert len(list((feed.path / "punchplay").glob("written.*.json"))) == 2
+
+    write(feed, "run-2")
+    assert not list((feed.path / "punchplay").glob("written.*.json"))
+    account.snapshots["interaction"] = [{**ROW, "rating": 8}]
+    assert feed.run(account, "run-2")[0]["rating"] == 8
+    assert feed.run(account, "run-3")[0]["rating"] == 8
+    assert account.calls[2:] == [("snapshot", "interaction"), ("snapshot", "interaction")]
+
+
+def test_kept_rows_leave_the_disk_when_the_sync_ends(feed):
+    from cw_platform import memory_release
+
+    feed.run(Account([page([], "c1", reset=True)], {"interaction": [ROW]}), "run-1")
+    write(feed, "run-2")
+    account = Account(snapshots={"interaction": [ROW]})
+    feed.run(account, "run-2")
+    assert list((feed.path / "punchplay").glob("written.*.json"))
+
+    memory_release._CACHES["punchplay_written"]()
+
+    assert not list((feed.path / "punchplay").glob("written.*.json"))
+    assert list((feed.path / "punchplay").glob("feed.*.json"))
+    assert feed.run(account, "run-2") == [ROW]
+    assert account.calls == [("snapshot", "interaction"), ("snapshot", "interaction")]
+
+
+def test_a_write_during_a_snapshot_keeps_the_rows_out_of_the_run(feed, monkeypatch):
+    feed.run(Account([page([], "c1", reset=True)], {"interaction": [ROW]}), "run-1")
+    write(feed, "run-2")
+    account = Account(snapshots={"interaction": [ROW]})
+    monkeypatch.setattr(_common, "punchplay_request", account)
+    token = log_run_id.set("run-2")
+    try:
+        for _ in _common.resource_pages(feed.adapter, "interaction", feature="ratings"):
+            _common.feed_written(feed.adapter)
+    finally:
+        log_run_id.reset(token)
+
+    feed.run(account, "run-2")
+    assert account.calls == [("snapshot", "interaction"), ("snapshot", "interaction")]
+
+
+def test_a_snapshot_read_that_stops_early_leaves_no_file_behind(feed, monkeypatch):
+    feed.run(Account([page([], "c1", reset=True)], {"interaction": [ROW]}), "run-1")
+    write(feed, "run-2")
+    account = Account(snapshots={"interaction": [ROW]})
+    monkeypatch.setattr(_common, "punchplay_request", account)
+    token = log_run_id.set("run-2")
+    try:
+        pages: Any = _common.resource_pages(feed.adapter, "interaction", feature="ratings")
+        next(pages)
+        pages.close()
+    finally:
+        log_run_id.reset(token)
+
+    assert not list((feed.path / "punchplay").glob("written.*"))
+    assert feed.run(account, "run-2") == [ROW]
+    assert [path.name.endswith(".json") for path in (feed.path / "punchplay").glob("written.*")] == [True]
+
+
+def test_reads_without_a_run_keep_the_direct_snapshot_after_a_write(feed):
+    feed.run(Account([page([], "c1", reset=True)], {"interaction": [ROW]}), "run-1")
+    write(feed, "")
+    account = Account(snapshots={"interaction": [ROW]})
+
+    feed.run(account, "")
+    feed.run(account, "")
+    assert account.calls == [("snapshot", "interaction"), ("snapshot", "interaction")]
 
 
 def test_reset_or_a_broken_feed_rebuilds_from_snapshots(feed):

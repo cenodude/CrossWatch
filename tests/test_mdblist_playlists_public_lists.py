@@ -9,9 +9,9 @@ from cw_platform.playlists import PlaylistAuthError, PlaylistLinkError, Playlist
 from providers.sync.mdblist import _playlists as pl
 
 B = pl.BASE
-OWN = [{"id": 37673, "name": "MCU", "slug": "mcu", "dynamic": False, "items": 59, "user_name": "me", "last_updated_at": "2026-10-01T00:00:00.000Z"}]
+OWN = [{"id": 37673, "name": "MCU", "slug": "mcu", "dynamic": False, "items": 1, "user_name": "me", "last_updated_at": "2026-10-01T00:00:00.000Z"}]
 LIKED_ROW = {"id": 2194, "name": "Latest TV Shows", "slug": "latest-tv-shows", "dynamic": True, "mediatype": "show", "items": 300, "user_name": "gary", "last_updated_at": "2026-10-30T03:28:13.000Z"}
-STATIC_LIKED = {"id": 121077, "name": "Noir", "slug": "noir", "dynamic": False, "items": 2, "user_name": "wave", "last_updated_at": "2026-09-01T00:00:00.000Z"}
+STATIC_LIKED = {"id": 121077, "name": "Noir", "slug": "noir", "dynamic": False, "items": 1, "user_name": "wave", "last_updated_at": "2026-09-01T00:00:00.000Z"}
 PUBLIC = {"id": 555, "name": "Heists", "slug": "heists", "dynamic": False, "items": 1, "private": False, "user_name": "snoak", "updated": "2026-10-02T00:00:00.000Z"}
 TOKEN = "0123456789abcdef0123456789abcdef"
 SHARED = {"id": 4242, "name": "Capers", "slug": "capers", "dynamic": False, "items": 1, "private": True, "user_name": "snoak", "updated": "2026-10-03T00:00:00.000Z"}
@@ -31,10 +31,10 @@ def _liked(*rows):
 
 
 @pytest.fixture(autouse=True)
-def _clear_memo():
-    pl._SNAPSHOT_MEMO.clear()
-    yield
-    pl._SNAPSHOT_MEMO.clear()
+def _clear_memo(monkeypatch, tmp_path):
+    from providers.sync import _playlist_memo as playlist_memo
+
+    monkeypatch.setattr(playlist_memo, "_memo_dir", lambda: tmp_path / "playlist_memo")
 
 
 def _adapter(monkeypatch, routes):
@@ -273,3 +273,50 @@ def test_saved_share_link_with_expired_auth_asks_to_reconnect(monkeypatch):
     with pytest.raises(PlaylistAuthError):
         pl.get_snapshot(adapter, f"share:{TOKEN}")
 
+
+def test_a_short_list_read_fails(monkeypatch, tmp_path):
+    short = {"movies": [], "shows": [], "total_items": 10, "pagination": {"has_more": False}}
+    adapter, _calls = _adapter(monkeypatch, {("GET", f"{B}/lists/121077/items"): short})
+    with pytest.raises(pl.MDBListPlaylistError, match="incomplete"):
+        pl.get_snapshot(adapter, "121077")
+    assert not list(tmp_path.glob("playlist_memo/mdblist.*.json"))
+
+
+def test_a_list_read_below_the_list_count_is_not_kept(monkeypatch):
+    adapter, calls = _adapter(monkeypatch, {("GET", f"{B}/lists/121077/items"): []})
+    assert pl.get_snapshot(adapter, "121077").items == []
+    pl.get_snapshot(adapter, "121077")
+    assert calls.count(("GET", f"{B}/lists/121077/items")) == 2
+
+
+def test_an_odd_row_in_the_list_read_keeps_every_memo(monkeypatch):
+    from providers.sync import _playlist_memo as playlist_memo
+    from cw_platform.playlists import PlaylistItem
+
+    adapter, _calls = _adapter(monkeypatch, {})
+    stamp = ("2026-10-01T00:00:00.000Z", 1)
+    item = [PlaylistItem(key="tmdb:949", item={"type": "movie", "ids": {"tmdb": "949"}})]
+    pl.list_resources(adapter)
+    playlist_memo.memo_put("mdblist", pl._instance_id(adapter), "37673", stamp, item)
+    _adapter(monkeypatch, {("GET", f"{B}/lists/user"): [{"name": "no id"}]})
+    pl.list_resources(adapter)
+    assert playlist_memo.memo_get("mdblist", pl._instance_id(adapter), "37673", stamp) == item
+
+
+def test_a_list_read_that_matches_its_page_total_but_not_the_list_count_is_not_kept(monkeypatch):
+    page = {"movies": [ITEM], "shows": [], "total_items": 1, "pagination": {"has_more": False}}
+    adapter, calls = _adapter(monkeypatch, {
+        ("GET", f"{B}/lists/liked"): _liked(LIKED_ROW, {**STATIC_LIKED, "items": 2}, OWN[0]),
+        ("GET", f"{B}/lists/121077/items"): page,
+    })
+    assert len(pl.get_snapshot(adapter, "121077").items) == 1
+    pl.get_snapshot(adapter, "121077")
+    assert calls.count(("GET", f"{B}/lists/121077/items")) == 2
+
+
+def test_a_list_read_with_a_broken_row_fails(monkeypatch, tmp_path):
+    page = {"movies": [ITEM, None], "shows": [], "pagination": {"has_more": False}}
+    adapter, _calls = _adapter(monkeypatch, {("GET", f"{B}/lists/121077/items"): page})
+    with pytest.raises(pl.MDBListPlaylistError, match="invalid"):
+        pl.get_snapshot(adapter, "121077")
+    assert not list(tmp_path.glob("playlist_memo/mdblist.*.json"))

@@ -14,15 +14,15 @@ from providers.scrobble.scrobble import _log
 from providers.sync._mod_TOFA import TOFAModule
 from providers.sync.tofa._common import (
     MIN_POSITION_MS,
-    FreshResolver,
     as_int,
     below_watched_rule,
     cfg_section,
-    default_edition_files,
-    durations,
+    find_title,
+    record_default_files,
     safe_json,
     selected_libraries,
     tofa_request,
+    TitleUnavailable,
 )
 
 
@@ -55,10 +55,14 @@ class TofaSink(MediaServerSink):
 
     def _deliver(self, adapter: Any, item: dict[str, Any], complete: bool, progress: float, destination: dict[str, Any], played_at: int) -> dict[str, Any]:
         allowed = set(destination.get("libraries") or []) or selected_libraries(adapter, "history" if complete else "progress")
-        fresh = FreshResolver(adapter, libraries=allowed)
-        target, kind = fresh.resolve(item)
-        lib = fresh.lib
-        files = default_edition_files(lib, kind, target) if target and kind in ("movie", "episode") else []
+        try:
+            found = find_title(adapter, item, feature="scrobble", allowed=allowed)
+        except TitleUnavailable as exc:
+            raise DeliveryError(str(exc)) from exc
+        if found is None or (allowed and str(found[0].get("library_id") or "") not in allowed):
+            raise DeliveryError("unmatched_in_tofa")
+        rec, kind, target = found
+        files = record_default_files(rec, kind, target)
         if not files:
             raise DeliveryError("unmatched_in_tofa")
         done = {fid for fid in files if self._progress_row(adapter, fid).get("completed")}
@@ -84,7 +88,7 @@ class TofaSink(MediaServerSink):
                 return {"ok": True, "skipped": True, "reason": "ignored_by_server"}
             _log(f"tofa marked watched file={todo[0]} files={len(todo)} watched_at={entries[0].get('watched_at') or 'now'}", "DEBUG")
             return {"ok": True}
-        duration_ms = durations(adapter, lib, [(kind, target)], feature="scrobble").get(files[0])
+        duration_ms = as_int(((rec.get("files") or {}).get(files[0]) or {}).get("duration_ms"))
         if not duration_ms:
             raise DeliveryError("missing_destination_duration")
         position_ms = int(round(duration_ms * progress / 100.0))

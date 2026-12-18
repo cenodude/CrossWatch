@@ -524,6 +524,7 @@ class HitSession(requests.Session):
         self._on_request: Callable[[Mapping[str, Any]], object] | None = None
         self._rate_limiter = None
         self._rate_limiter_meta = None
+        self._read_posts: tuple[str, ...] = ()
         try:
             self._rl_log_every_s = max(1.0, float(os.getenv("CW_RATE_LIMIT_LOG_EVERY_S", "60")))
         except Exception:
@@ -575,7 +576,8 @@ class HitSession(requests.Session):
             limiter = getattr(self, "_rate_limiter", None)
             if limiter is not None and hasattr(limiter, "wait"):
                 m = str(method).upper()
-                bucket = "GET" if m == "GET" else "POST"
+                read_posts = getattr(self, "_read_posts", ())
+                bucket = "GET" if m == "GET" or (m == "POST" and read_posts and urlparse(url).path.startswith(read_posts)) else "POST"
                 slept = float(limiter.wait(bucket) or 0.0)  # type: ignore[call-arg]
                 if slept > 0:
                     self._log_rate_limit_summary(bucket, slept)

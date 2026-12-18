@@ -25,6 +25,7 @@ from ._common import (
     _now_iso,
     _last_limit_path,
     real_total,
+    removed_history_ids,
     _record_limit_error,
     headers_for_adapter,
     scalar_ids,
@@ -32,6 +33,7 @@ from ._common import (
 )
 from .._mod_common import request_with_retries
 from cw_platform import manual_mode
+from cw_platform.memory_release import register_cache
 from cw_platform.history_events import has_history_watch, history_epoch_from_item
 from cw_platform.id_map import minimal as id_minimal, canonical_key
 from .._log import log as cw_log
@@ -42,7 +44,6 @@ URL_HIST_EPI = f"{BASE}/sync/history/episodes"
 URL_ADD = f"{BASE}/sync/history"
 URL_REMOVE = f"{BASE}/sync/history/remove"
 URL_COLL_ADD = f"{BASE}/sync/collection"
-RESOLVE_ENABLE = False
 _CACHE_SCHEMA = 3
 
 def _int_or_none(x: Any) -> int | None:
@@ -283,6 +284,17 @@ def _reset_simkl_maps(scope: str) -> None:
     _MAP_RUN["scope"] = scope
 
 
+def _release_run_maps() -> None:
+    _reset_simkl_maps("")
+    _SRC_SNAPSHOT["scope"] = ""
+    _SRC_SNAPSHOT["by_key"] = {}
+    _ALIAS_STATE["scope"] = ""
+    _ALIAS_STATE["items"] = {}
+
+
+register_cache("trakt_history_maps", _release_run_maps)
+
+
 def _ensure_map_scope() -> None:
     scope = _map_scope()
     if not _MAP_RUN.get("scope") or _MAP_RUN.get("scope") != scope:
@@ -294,15 +306,6 @@ def _title_key(value: Any) -> str:
     if not text:
         return ""
     return " ".join(part for part in re.split(r"[^a-z0-9]+", text) if part)
-
-
-def _remember_source_items(by_key: Mapping[str, Mapping[str, Any]]) -> None:
-    if not by_key:
-        return
-    store = _SRC_SNAPSHOT.setdefault("by_key", {})
-    for k, it in by_key.items():
-        if k:
-            store[k] = dict(it)
 
 
 def _source_item_for_key(key: str, req_index: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -1511,6 +1514,13 @@ def build_index(adapter: Any, *, per_page: int = 250) -> dict[str, dict[str, Any
             _set_history_watch(item, item["watched_at"])
     cached_wm = str((doc.get("wm") or {}).get("watched_at") or "").strip()
     gap = _cache_gap(doc)
+    removed_ids = removed_history_ids()
+    trimmed = [key for key, item in cached_items.items()
+               if isinstance(item, Mapping) and str(item.get("_trakt_history_id") or "") in removed_ids] if removed_ids else []
+    for key in trimmed:
+        cached_items.pop(key, None)
+    if trimmed:
+        _dbg("cache_trimmed", cache="index", reason="removed_plays", removed=len(trimmed), count=len(cached_items))
 
     acts = fetch_last_activities(sess, headers, timeout=timeout, max_retries=retries)
     update_watermarks_from_last_activities(acts)
@@ -1641,7 +1651,7 @@ def build_index(adapter: Any, *, per_page: int = 250) -> dict[str, dict[str, Any
                 _dbg("index_fetch_counts", source="cache_delta", added=added, count=len(idx))
 
                 count_ok = True
-                if added == 0:
+                if added == 0 and not trimmed:
                     _dbg("index_reconcile", reason="activity_without_new_plays", strategy="full_fetch", cached=len(idx))
                     _bust_index_cache(reason="activity_without_new_plays")
                     count_ok = False
@@ -1655,6 +1665,10 @@ def build_index(adapter: Any, *, per_page: int = 250) -> dict[str, dict[str, Any
                         _dbg("index_reconcile", reason="count_mismatch_after_delta", strategy="full_fetch", api_total=api_total, cached=len(idx), gap=gap)
                         _bust_index_cache(reason="count_mismatch_after_delta")
                         count_ok = False
+                elif count_ok and added == 0:
+                    _dbg("index_reconcile", reason="count_unavailable_after_removal", strategy="full_fetch", cached=len(idx))
+                    _bust_index_cache(reason="count_unavailable_after_removal")
+                    count_ok = False
 
                 if count_ok:
                     if prog:
@@ -1740,8 +1754,6 @@ def build_index(adapter: Any, *, per_page: int = 250) -> dict[str, dict[str, Any
 
 # resolvers
 _SHOW_PATH_CACHE: dict[str, str] = {}
-_SEASON_EP_CACHE: dict[str, dict[int, dict[str, str]]] = {}
-_EP_RESOLVE_CACHE: dict[str, dict[str, str]] = {}
 
 
 def _stable_show_key(ids: Mapping[str, Any]) -> str:
@@ -1759,126 +1771,6 @@ def _pick_show_path_id(ids: Mapping[str, Any]) -> str | None:
     if trakt_id:
         return str(trakt_id)
     return None
-
-
-
-def _resolve_show_path_id(
-    adapter: Any,
-    show_ids: Mapping[str, Any],
-    *,
-    timeout: float,
-    retries: int,
-) -> str | None:
-    if not RESOLVE_ENABLE:
-        return _pick_show_path_id(show_ids or {})
-    skey = _stable_show_key(show_ids or {})
-    if skey in _SHOW_PATH_CACHE:
-        return _SHOW_PATH_CACHE[skey]
-    path_id = _pick_show_path_id(show_ids or {})
-    if path_id:
-        _SHOW_PATH_CACHE[skey] = path_id
-        return path_id
-    sess = adapter.client.session
-    headers = headers_for_adapter(adapter)
-    for k in ("tmdb", "imdb", "tvdb"):
-        v = (show_ids or {}).get(k)
-        if not v:
-            continue
-        url = f"{BASE}/search/{k}/{v}"
-        r = request_with_retries(
-            sess,
-            "GET",
-            url,
-            headers=headers,
-            params={"type": "show"},
-            timeout=timeout,
-            max_retries=retries,
-        )
-        if r.status_code == 200:
-            arr = r.json() or []
-            for hit in arr:
-                show = hit.get("show") or {}
-                ids = show.get("ids") or {}
-                pid = _pick_show_path_id(ids)
-                if pid:
-                    _SHOW_PATH_CACHE[skey] = pid
-                    return pid
-    return None
-
-
-def _resolve_episode_ids_via_trakt(
-    adapter: Any,
-    show_ids: Mapping[str, Any],
-    season: Any,
-    number: Any,
-    *,
-    timeout: float,
-    retries: int,
-) -> dict[str, str]:
-    if not RESOLVE_ENABLE:
-        return {}
-    try:
-        s = int(season)
-        e = int(number)
-    except Exception:
-        return {}
-    path_id = _resolve_show_path_id(adapter, show_ids, timeout=timeout, retries=retries)
-    if not path_id:
-        return {}
-    season_key = f"{path_id}|S{s}"
-    if season_key not in _SEASON_EP_CACHE:
-        sess = adapter.client.session
-        headers = headers_for_adapter(adapter)
-        url = f"{BASE}/shows/{path_id}/seasons/{s}"
-        r = request_with_retries(
-            sess,
-            "GET",
-            url,
-            headers=headers,
-            timeout=timeout,
-            max_retries=retries,
-        )
-        epmap: dict[int, dict[str, str]] = {}
-        if r.status_code == 200:
-            rows = r.json() or []
-            for row in rows:
-                num = row.get("number")
-                ids = {
-                    ik: str(iv)
-                    for ik, iv in (row.get("ids") or {}).items()
-                    if ik in ("tmdb", "imdb", "tvdb", "trakt") and iv
-                }
-                if isinstance(num, int) and ids:
-                    epmap[num] = ids
-        _SEASON_EP_CACHE[season_key] = epmap
-    ids = _SEASON_EP_CACHE.get(season_key, {}).get(e)
-    if ids:
-        return ids
-    cache_key = json.dumps({"p": path_id, "s": s, "e": e}, sort_keys=True)
-    if cache_key in _EP_RESOLVE_CACHE:
-        return dict(_EP_RESOLVE_CACHE[cache_key])
-    sess = adapter.client.session
-    headers = headers_for_adapter(adapter)
-    url = f"{BASE}/shows/{path_id}/seasons/{s}/episodes/{e}"
-    r = request_with_retries(
-        sess,
-        "GET",
-        url,
-        headers=headers,
-        timeout=timeout,
-        max_retries=retries,
-    )
-    if r.status_code == 200:
-        d = r.json() or {}
-        ids = {
-            ik: str(iv)
-            for ik, iv in (d.get("ids") or {}).items()
-            if ik in ("tmdb", "imdb", "tvdb", "trakt") and iv
-        }
-        if ids:
-            _EP_RESOLVE_CACHE[cache_key] = ids
-            return ids
-    return {}
 
 
 # batching helpers
@@ -1983,6 +1875,7 @@ def _parse_raw_history_id(item: Mapping[str, Any]) -> int | None:
 def _batch_add(
     adapter: Any,
     items: Iterable[Mapping[str, Any]],
+    sources: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[str], list[dict[str, Any]], list[str], dict[str, Any]]:
     movies: list[dict[str, Any]] = []
     shows_map: dict[str, dict[str, Any]] = {}
@@ -2030,9 +1923,10 @@ def _batch_add(
         sk = _src_key(it, m)
         if not sk:
             return
+        source = (sources or {}).get(sk)
         req_index["src_items"].setdefault(
             sk,
-            {"source": _source_item_for_key(sk) or dict(it), "destination": dict(it)},
+            {"source": dict(source) if isinstance(source, Mapping) else (_source_item_for_key(sk) or dict(it)), "destination": dict(it)},
         )
         req_index["leaf_kind"].setdefault(sk, "movie" if movie else "episode")
         for field, value in (ids or {}).items():
@@ -3092,10 +2986,9 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         if k:
             source_keys.append(k)
             source_by_key[k] = it
-    _remember_source_items(source_by_key)
 
     outgoing, resolve_unresolved = _apply_simkl_resolution(adapter, items_list)
-    body, unresolved, accepted_keys, accepted_minimals, skipped_keys, req_index = _batch_add(adapter, outgoing)
+    body, unresolved, accepted_keys, accepted_minimals, skipped_keys, req_index = _batch_add(adapter, outgoing, source_by_key)
     unresolved = list(resolve_unresolved) + list(unresolved)
     sent_keys = [k for k in (req_index.get("src_items") or {}).keys() if k]
 

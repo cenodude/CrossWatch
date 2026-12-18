@@ -1,6 +1,7 @@
 # CrossWatch test scripts
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -42,6 +43,7 @@ class FakeServer:
     def __init__(self) -> None:
         self.calls: list[str] = []
         self.libraries_status = 200
+        self.detail_status: Any = 200
 
     def __call__(self, session: Any, method: str, url: str, **kwargs: Any) -> ResponseStub:
         path = url.split("/api/v2", 1)[1]
@@ -51,11 +53,16 @@ class FakeServer:
             return ResponseStub(self.libraries_status, {"items": [{"id": "1", "name": "Movies", "type": "movies"},
                                                                   {"id": "2", "name": "Series", "type": "series"},
                                                                   {"id": "3", "name": "Movies 4K", "type": "movies"}]})
+        if path.startswith("/catalog/items/"):
+            row = {r["content_id"]: r for r in MOVIES + MOVIES_4K + SERIES + EPISODES}.get(path.rsplit("/", 1)[1])
+            if self.detail_status != 200:
+                return ResponseStub(200 if self.detail_status == "empty" else self.detail_status, {})
+            return ResponseStub(200, row) if row else ResponseStub(404, {})
         if path == "/catalog":
             lid = params.get("library_id")
-            if lid:
-                return _page(BY_LIBRARY[lid][params["type"]])
-            return _page({"movie": MOVIES + MOVIES_4K, "series": SERIES, "episode": EPISODES}[params["type"]])
+            rows = BY_LIBRARY[lid][params["type"]] if lid else {"movie": MOVIES + MOVIES_4K, "series": SERIES, "episode": EPISODES}[params["type"]]
+            q = str(params.get("q") or "").lower()
+            return _page([r for r in rows if q in str(r.get("title") or "").lower()] if q else rows)
         if path == "/progress":
             rows = [{"media_item_id": cid, "completed": True, "updated_at": "2026-10-27T18:00:00Z"}
                     for cid in ("movie-tmdb-100", "movie-tmdb-200", "episode-tvdb-300-1-1")]
@@ -64,7 +71,7 @@ class FakeServer:
 
 
 @pytest.fixture()
-def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> FakeServer:
+def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Iterator[FakeServer]:
     from providers.sync.silo import _common
 
     fake = FakeServer()
@@ -129,6 +136,26 @@ def test_watcher_skips_sessions_outside_scrobble_libraries(server: FakeServer) -
     assert svc._outside_whitelist("movie-tmdb-200") is False
 
 
+def test_watcher_checks_again_after_a_failed_library_check(server: FakeServer) -> None:
+    from providers.scrobble.silo import watch
+
+    class Dispatch:
+        def needs_user_resolution(self) -> bool:
+            return False
+
+        def dispatch(self, ev: Any) -> bool:
+            return True
+
+    cfg = {"silo": {**CREDS, "scrobble": {"libraries": ["1"]}}}
+    svc = watch.SiloWatchService(dispatcher=Dispatch(), cfg_provider=lambda: cfg)
+    for broken in (503, "empty"):
+        server.detail_status = broken
+        assert svc._outside_whitelist("movie-tmdb-100", "s1") is True
+        server.detail_status = 200
+        assert svc._outside_whitelist("movie-tmdb-100", "s1") is False
+        svc._outside.clear()
+
+
 def test_sink_uses_route_libraries_before_connection_whitelist(server: FakeServer) -> None:
     from providers.scrobble._media_server import DeliveryError
     from providers.scrobble.silo.sink import SiloSink
@@ -158,3 +185,81 @@ def test_missing_whitelisted_library_fails_instead_of_empty_scope(server: FakeSe
         _adapter(history=["1", "9"]).build_index("history")
     with pytest.raises(Exception, match="silo_whitelisted_library_missing"):
         _adapter(collection=["9"]).build_index("collection")
+
+
+def test_run_catalog_is_released_at_sync_end_and_later_reads_use_the_snapshot(server: FakeServer) -> None:
+    from cw_platform.log_context import log_run_id
+    from cw_platform.memory_release import clear_caches
+    from providers.sync.silo import _common
+
+    ad = _adapter()
+    token = log_run_id.set("run-1")
+    try:
+        lib = _common.library(ad)
+        assert _common.library(ad) is lib
+    finally:
+        log_run_id.reset(token)
+    reads = server.calls.count("GET /catalog")
+    clear_caches()
+    assert not _common._LIBRARIES
+
+    again = _common.library(ad)
+    assert server.calls.count("GET /catalog") == reads
+    assert sorted(again.movies) == sorted(lib.movies) and sorted(again.episodes) == sorted(lib.episodes)
+    assert not _common._LIBRARIES
+
+
+def test_library_scope_loads_the_snapshot_once(server: FakeServer, monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.silo import _common
+
+    ad = _adapter()
+    _common.library(ad)
+    loads: list[int] = []
+    load = _common._load_library
+    monkeypatch.setattr(_common, "_load_library", lambda adapter: loads.append(1) or load(adapter))
+    with _common.library_scope():
+        assert _common.library(ad) is _common.library(ad)
+    _common.library(ad)
+    assert len(loads) == 2
+
+
+def test_a_damaged_library_file_is_read_again_from_the_server(server: FakeServer) -> None:
+    from providers.sync.silo import _common
+
+    ad = _adapter()
+    lib = _common.library(ad)
+    data = _common.read_state(_common.LIBRARY_STATE, _common.account_scope(ad))
+    data["episodes"] = {cid: {"season": 1} for cid in data["episodes"]}
+    data["movies"] = {"movie-tmdb-100": "broken"}
+    _common.write_state(_common.LIBRARY_STATE, _common.account_scope(ad), data)
+    assert _common._load_library(ad) is None
+
+    reads = server.calls.count("GET /catalog")
+    again = _common.library(ad)
+    assert server.calls.count("GET /catalog") > reads
+    assert sorted(again.movies) == sorted(lib.movies) and sorted(again.episodes) == sorted(lib.episodes)
+
+
+def test_in_libraries_checks_the_title_per_selected_library(server: FakeServer) -> None:
+    from providers.sync.silo import _common
+
+    ad = _adapter()
+    assert _common.in_libraries(ad, "movie-tmdb-100", ["1"], feature="scrobble") is True
+    assert _common.in_libraries(ad, "movie-tmdb-200", ["1"], feature="scrobble") is False
+    assert _common.in_libraries(ad, "movie-tmdb-200", ["1", "3"], feature="scrobble") is True
+    assert _common.in_libraries(ad, "episode-tvdb-300-1-1", ["2"], feature="scrobble") is True
+    assert _common.in_libraries(ad, "episode-tvdb-300-1-1", ["1"], feature="scrobble") is False
+    assert _common.in_libraries(ad, "movie-tmdb-404", ["1"], feature="scrobble") is False
+    assert _common.in_libraries(ad, "movie-tmdb-404", [], feature="scrobble") is True
+
+
+def test_library_check_reuses_the_details_found_by_the_lookup(server: FakeServer) -> None:
+    from providers.sync.silo import _common
+
+    ad = _adapter()
+    item = {"type": "episode", "ids": {}, "show_ids": {"tvdb": "300"}, "series_title": "Gamma", "season": 1, "episode": 1}
+    cid, _kind, anchor, seen = _common.find_item(ad, item, feature="scrobble")
+    assert (cid, anchor) == ("episode-tvdb-300-1-1", "series-tvdb-300") and set(seen) == {cid, anchor}
+    before = len(server.calls)
+    assert _common.in_libraries(ad, anchor, ["2"], feature="scrobble", known=seen) is True
+    assert not [c for c in server.calls[before:] if c.startswith("GET /catalog/items/")]

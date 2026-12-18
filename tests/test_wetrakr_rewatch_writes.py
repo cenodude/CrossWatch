@@ -10,7 +10,7 @@ import pytest
 
 from cw_platform.status_mapping import Status
 from providers.sync._mod_WETRAKR import OPS
-from providers.sync.wetrakr import _common as common, _status
+from providers.sync.wetrakr import _common as common
 from test_wetrakr_status_mapping import server
 from test_wetrakr_sync import EPISODE, MOVIE, WHEN, Response, env, item
 
@@ -181,7 +181,6 @@ def test_status_reads_only_the_lists_whose_activity_moved(server):
 
     def reads():
         server.calls.clear()
-        _status._SNAPSHOTS.clear()
         result = server.adapter.read()
         return result, {path for _, path, _ in server.calls if path in status_lists or (
             path.startswith("/sync/tracking/") and "/history/" not in path and "/playing/" not in path)}
@@ -204,6 +203,5 @@ def test_status_reads_only_the_lists_whose_activity_moved(server):
 def test_status_lists_without_activity_times_are_always_read(server):
     server.adapter.read()
     server.calls.clear()
-    _status._SNAPSHOTS.clear()
     server.adapter.read()
     assert any(path == "/sync/tracking/watching/shows" for _, path, _ in server.calls)

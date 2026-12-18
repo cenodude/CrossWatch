@@ -40,7 +40,7 @@ from providers.scrobble.manual_marks import (
 from providers.scrobble.routes import watch_poll_seconds
 from providers.scrobble.scrobble import Dispatcher, ScrobbleEvent, ScrobbleSink, mask_account
 from providers.scrobble.sources import source_enabled
-from providers.sync.silo._common import as_int, ids_from_content_id, item_detail, item_ids, library, safe_json, seconds_of, selected_libraries, series_id_of, session_content_id, silo_request
+from providers.sync.silo._common import ItemUnavailable, as_int, ids_from_content_id, in_libraries, item_detail, item_ids, read_detail, row_ids, safe_json, seconds_of, selected_libraries, series_id_of, session_content_id, silo_request
 from providers.scrobble.routes import progress_step
 
 BASE_POLL_SECONDS = 10.0
@@ -58,6 +58,11 @@ MARK_MAX_PAGES = 4
 COMPLETION_SLACK_SECONDS = 2.0
 COMPLETION_RECHECK_SECONDS = 5.0
 COMPLETION_RECHECK_MIN_PROGRESS = 50.0
+MARK_RETRY_SECONDS = 6 * 3600.0
+
+
+class _MarkPending(Exception):
+    pass
 
 
 def _log(msg: str, level: str = "INFO") -> None:
@@ -139,12 +144,14 @@ class SiloWatchService:
         self._sessions: dict[str, dict[str, Any]] = {}
         self._missing: dict[str, int] = {}
         self._skipped: set[str] = set()
+        self._outside: dict[tuple[str, str], bool] = {}
         self._idle_poll = self._base_poll
         self._last_error: tuple[str, float] = ("", 0.0)
         self._quiet_startup = bool(quiet_startup)
         self._offline = False
         self._offline_retry = OFFLINE_INITIAL_RETRY_SECONDS
         self._marks = MarkTracker()
+        self._mark_retry: dict[str, dict[str, tuple[dict[str, Any], float]]] = {}
         self.session = requests.Session()
         try:
             self.session.headers.setdefault("Accept", "application/json")
@@ -216,23 +223,25 @@ class SiloWatchService:
         except Exception:
             return default
 
-    def _metadata(self, row: Mapping[str, Any]) -> dict[str, Any] | None:
+    def _metadata(self, row: Mapping[str, Any], detail: Mapping[str, Any] | None = None, *,
+                  strict: bool = False) -> dict[str, Any] | None:
         cid = session_content_id(row)
         media_type = _session_kind(cid, row)
         if not cid or media_type not in ("movie", "episode"):
             return None
         if media_type == "movie":
             _kind, ids = ids_from_content_id(cid)
-            ids = {**ids, **item_ids(self, cid, feature="watch")}
+            ids = {**ids, **(row_ids(detail) if detail is not None else item_ids(self, cid, feature="watch", strict=strict and not ids))}
             if not ids:
                 return None
             return {"media_type": "movie", "ids": ids, "title": str(row.get("media_title") or "").strip() or None, "year": None, "season": None, "number": None}
-        detail = item_detail(self, cid, feature="watch")
+        if detail is None:
+            detail = item_detail(self, cid, feature="watch")
         series = str(detail.get("series_id") or "") or series_id_of(cid)
         if not series:
             return None
         _kind, show_ids = ids_from_content_id(series)
-        show_ids = {**show_ids, **item_ids(self, series, feature="watch")}
+        show_ids = {**show_ids, **item_ids(self, series, feature="watch", strict=strict and not show_ids)}
         if not show_ids:
             return None
         ids = {f"{k}_show": v for k, v in show_ids.items()}
@@ -308,16 +317,27 @@ class SiloWatchService:
                 pass
         return accepted
 
-    def _outside_whitelist(self, content_id: str, *, recheck: bool = False) -> bool:
+    def _whitelist(self, content_id: str, source_key: str | None = None) -> bool | None:
         allowed = selected_libraries(self, "scrobble")
         if not allowed:
             return False
-        lib = library(self, libraries=allowed, need=[content_id], recheck=recheck)
-        return content_id not in lib.movies and content_id not in lib.episodes
+        memo = (source_key, content_id) if source_key else None
+        if memo is not None and memo in self._outside:
+            return self._outside[memo]
+        inside = in_libraries(self, content_id, allowed, feature="watch")
+        if inside is None:
+            return None
+        if memo is not None:
+            self._outside[memo] = not inside
+        return not inside
+
+    def _outside_whitelist(self, content_id: str, source_key: str | None = None) -> bool:
+        outside = self._whitelist(content_id, source_key)
+        return True if outside is None else outside
 
     def _create_session(self, row: Mapping[str, Any], source_key: str) -> dict[str, Any] | None:
         cid = session_content_id(row)
-        if cid and self._outside_whitelist(cid, recheck=source_key not in self._skipped):
+        if cid and self._outside_whitelist(cid, source_key):
             if source_key not in self._skipped:
                 self._skipped.add(source_key)
                 _log(f"Silo session outside whitelisted libraries skipped content={cid}", "DEBUG")
@@ -545,6 +565,7 @@ class SiloWatchService:
             except Exception as exc:
                 self._log_error_limited(f"{type(exc).__name__}:{source_key}", f"Silo session poll failed: {exc}")
         self._skipped &= seen
+        self._outside = {k: v for k, v in self._outside.items() if k[0] in seen}
         for source_key in list(self._sessions.keys()):
             if source_key in seen or str(self._sessions[source_key].get("profile_id") or "") in held:
                 continue
@@ -633,29 +654,56 @@ class SiloWatchService:
                 break
         return rows
 
-    def _emit_manual_mark(self, pid: str, name: str, row: Mapping[str, Any]) -> bool | None:
-        cid = str(row.get("media_item_id") or "").strip()
-        if not cid or self._outside_whitelist(cid, recheck=True):
-            return None
+    def _mark_meta(self, inst: str, cid: str, *, confirm: bool) -> dict[str, Any] | None:
         source: dict[str, Any] = {"content_id": cid}
         series = series_id_of(cid)
-        if _session_kind(cid, source) not in ("movie", "episode"):
-            detail = item_detail(self, cid, feature="watch")
+        kind = _session_kind(cid, source)
+        detail: dict[str, Any] | None = None
+        if confirm or kind != "movie":
+            reader = SimpleNamespace(config=self._active_cfg(), instance_id=inst, session=self.session)
+            detail = read_detail(reader, cid, feature="watch")
+            if detail is None:
+                raise ItemUnavailable("silo_item_unavailable")
+            state = detail.get("user_state")
+            if confirm and not (isinstance(state, Mapping) and state.get("played")):
+                return None
             series = series or str(detail.get("series_id") or "")
-            source.update({
-                "media_type": detail.get("type"),
-                "season_number": detail.get("season_number"),
-                "episode_number": detail.get("episode_number"),
-            })
-        meta = self._metadata(source)
+            if kind != "movie":
+                source.update({
+                    "season_number": detail.get("season_number"),
+                    "episode_number": detail.get("episode_number"),
+                })
+            if kind not in ("movie", "episode"):
+                source["media_type"] = detail.get("type")
+        meta = self._metadata(source, detail, strict=True)
         if not meta:
             return None
         if not meta.get("title"):
             if meta.get("media_type") == "episode" and not series:
                 series = str(item_detail(self, cid, feature="watch").get("series_id") or "")
             lookup = series if meta.get("media_type") == "episode" else cid
-            detail = item_detail(self, lookup, feature="watch") if lookup else {}
-            meta["title"] = str(detail.get("title") or "").strip() or None
+            found = item_detail(self, lookup, feature="watch") if lookup else {}
+            meta["title"] = str(found.get("title") or "").strip() or None
+        return meta
+
+    def _emit_manual_mark(self, inst: str, pid: str, name: str, row: Mapping[str, Any], *, confirm: bool = False) -> bool | None:
+        cid = str(row.get("media_item_id") or "").strip()
+        if not cid:
+            return None
+        try:
+            outside = self._whitelist(cid)
+        except Exception as exc:
+            raise _MarkPending("library_check_failed") from exc
+        if outside is None:
+            raise _MarkPending("library_check_failed")
+        if outside:
+            return None
+        try:
+            meta = self._mark_meta(inst, cid, confirm=confirm)
+        except (ItemUnavailable, requests.RequestException) as exc:
+            raise _MarkPending("detail_unavailable") from exc
+        if not meta:
+            return None
         seconds = seconds_of(row.get("duration_seconds"))
         duration_ms = seconds * 1000 if seconds else None
         server = str(self._block(self._active_cfg()).get("server_url") or "")
@@ -676,6 +724,9 @@ class SiloWatchService:
         raw = dict(ev.raw or {})
         raw["_cw_manual_mark"] = True
         raw["_cw_preserve_stop"] = True
+        stamp = parse_epoch(row.get("updated_at"))
+        if stamp:
+            raw["_cw_watched_at"] = int(stamp)
         ev = ScrobbleEvent(**{**ev.__dict__, "raw": raw})
         if not self._dispatch.dispatch(ev):
             return False
@@ -698,8 +749,18 @@ class SiloWatchService:
                 dated = [(str(row.get("media_item_id") or "").strip(), row, parse_epoch(row.get("updated_at"))) for row in rows]
                 fresh = self._marks.fresh(pid, dated, now, slack)
                 log_read_health(self._marks, pid, who, now, _log)
+                listed = {str(row.get("media_item_id") or "").strip() for row in fresh}
+                since: dict[str, float] = {}
+                retry: dict[str, tuple[dict[str, Any], float]] = {}
+                for cid, (row, first) in self._mark_retry.pop(pid, {}).items():
+                    if now - first < MARK_RETRY_SECONDS:
+                        since[cid] = first
+                        if cid not in listed:
+                            retry[cid] = (row, first)
+                queue = [(row, False) for row in fresh] + [(row, True) for row, _first in retry.values()]
+                pending: dict[str, tuple[dict[str, Any], float]] = {}
                 admitted = 0
-                for row in fresh:
+                for index, (row, retried) in enumerate(queue):
                     cid = str(row.get("media_item_id") or "").strip()
                     if not cid or self._marks.seen_in_session(f"{pid}:{cid}", now):
                         continue
@@ -708,14 +769,23 @@ class SiloWatchService:
                     if (_float(row.get("position_seconds")) or 0.0) > 0:
                         continue
                     if admitted >= MAX_MARKS_PER_POLL:
-                        _log(f"manual marks: more than {MAX_MARKS_PER_POLL} marks for user={mask_account(name)}; the rest is left to sync", "WARNING")
+                        if not retried:
+                            _log(f"manual marks: more than {MAX_MARKS_PER_POLL} marks for user={mask_account(name)}; the rest is left to sync", "WARNING")
+                        for later, later_retried in queue[index:]:
+                            key = str(later.get("media_item_id") or "").strip()
+                            if later_retried and key in retry:
+                                pending[key] = retry[key]
                         break
+                    admitted += 1
                     try:
-                        if self._emit_manual_mark(pid, name, row) is not None:
-                            admitted += 1
+                        self._emit_manual_mark(inst, pid, name, row, confirm=retried)
+                    except _MarkPending as exc:
+                        pending[cid] = (dict(row), since.get(cid, now))
+                        _log(f"manual marks: retrying content={cid} next poll: {exc}", "DEBUG")
                     except Exception as exc:
-                        admitted += 1
                         _log(f"manual marks: dispatch failed content={cid}: {exc}", "DEBUG")
+                if pending:
+                    self._mark_retry[pid] = pending
         except Exception as exc:
             _log(f"manual marks poll failed: {exc}", "DEBUG")
 

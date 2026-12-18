@@ -152,6 +152,7 @@ def _unres_flush() -> None:
         except Exception:
             pass
     _UNRES_DIRTY.clear()
+    _UNRES_CACHE.clear()
 
 
 def _freeze(item: Mapping[str, Any], *, reason: str) -> None:
@@ -365,7 +366,7 @@ def _prefetch_series_meta(http: Any, uid: str, series_ids: Iterable[str]) -> Non
                     continue
                 rid = str(row.get('Id') or '').strip()
                 if rid:
-                    _SERIES_META_CACHE[rid] = dict(row)
+                    _SERIES_META_CACHE[rid] = {key: row.get(key) for key in ("Type", "ProviderIds", "ProductionYear")}
             for sid in batch:
                 ss = str(sid or '').strip()
                 if ss and ss not in _SERIES_META_CACHE:
@@ -831,6 +832,18 @@ def build_index(
     since: Any | None = None,
     limit: int | None = None,
     item_ids: list[str] | None = None,
+) -> dict[str, dict[str, Any]]:
+    try:
+        return _build_index(adapter, since, limit, item_ids)
+    finally:
+        _SERIES_META_CACHE.clear()
+
+
+def _build_index(
+    adapter: Any,
+    since: Any | None,
+    limit: int | None,
+    item_ids: list[str] | None,
 ) -> dict[str, dict[str, Any]]:
     prog_mk = getattr(adapter, "progress_factory", None)
     prog = prog_mk("history") if callable(prog_mk) else None

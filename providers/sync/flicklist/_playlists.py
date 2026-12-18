@@ -3,8 +3,6 @@ from __future__ import annotations
 
 from cw_platform.interactive_reads import remember_resource, retained_read
 
-import copy
-import time
 from collections.abc import Mapping, Sequence
 from typing import Any
 from urllib.parse import unquote, urlparse
@@ -23,6 +21,7 @@ from cw_platform.playlists import (
     PlaylistUnavailableError,
 )
 
+from .._playlist_memo import memo_drop, memo_get, memo_lists, memo_put
 from ._common import (
     API_V3_BASE,
     FlickListError,
@@ -53,9 +52,7 @@ URL_PUBLIC_ITEMS = f"{API_V3_BASE}/lists/{{id}}/items"
 URL_USER_LISTS = f"{API_V3_BASE}/users/{{username}}/lists"
 PUBLIC_PAGE = 100
 _HOSTS = {"flicklist.tv", "www.flicklist.tv"}
-_SNAPSHOT_MEMO_TTL = 6 * 3600.0
-_SNAPSHOT_MEMO_MAX = 16
-_SNAPSHOT_MEMO: dict[tuple[str, str], tuple[float, tuple[str, Any], list[PlaylistItem]]] = {}
+_MEMO_MAX_AGE = 6 * 3600.0
 
 
 class FlickListPlaylistError(RuntimeError):
@@ -138,8 +135,11 @@ def list_resources(adapter: Any) -> list[PlaylistResource]:
     if not ok_status(resp):
         _warn(FEATURE, "list_resources_failed", status=int(resp.status_code), error=error_of(resp))
         raise FlickListError(f"flicklist_playlists_list_resources_http_{int(resp.status_code)}")
-    out = [_resource_from_row(adapter, row) for row in _rows(safe_json(resp)) if isinstance(row, Mapping)]
+    rows = _rows(safe_json(resp))
+    out = [_resource_from_row(adapter, row) for row in rows if isinstance(row, Mapping)]
     resources = [res for res in out if res is not None]
+    if len(resources) == len(rows):
+        memo_lists("flicklist", _instance_id(adapter), [res.id for res in resources])
     _info(FEATURE, "list_resources_done", count=len(resources))
     return resources
 
@@ -205,26 +205,15 @@ def _snapshot_stamp(resource: PlaylistResource) -> tuple[str, Any] | None:
 
 
 def _memo_get(adapter: Any, list_id: str, stamp: tuple[str, Any] | None) -> list[PlaylistItem] | None:
-    if stamp is None:
-        return None
-    hit = _SNAPSHOT_MEMO.get((_instance_id(adapter), list_id))
-    if not hit or hit[1] != stamp or (time.time() - hit[0]) > _SNAPSHOT_MEMO_TTL:
-        return None
-    return copy.deepcopy(hit[2])
+    return memo_get("flicklist", _instance_id(adapter), list_id, stamp, max_age=_MEMO_MAX_AGE)
 
 
 def _memo_put(adapter: Any, list_id: str, stamp: tuple[str, Any] | None, items: list[PlaylistItem]) -> None:
-    if stamp is None:
-        return
-    key = (_instance_id(adapter), list_id)
-    _SNAPSHOT_MEMO.pop(key, None)
-    _SNAPSHOT_MEMO[key] = (time.time(), stamp, copy.deepcopy(items))
-    while len(_SNAPSHOT_MEMO) > _SNAPSHOT_MEMO_MAX:
-        _SNAPSHOT_MEMO.pop(next(iter(_SNAPSHOT_MEMO)))
+    memo_put("flicklist", _instance_id(adapter), list_id, stamp, items)
 
 
 def _memo_drop(adapter: Any, list_id: str) -> None:
-    _SNAPSHOT_MEMO.pop((_instance_id(adapter), list_id), None)
+    memo_drop("flicklist", _instance_id(adapter), list_id)
 
 
 def _item_from_row(row: Mapping[str, Any]) -> PlaylistItem | None:

@@ -46,10 +46,10 @@ class _Session:
 
 
 @pytest.fixture(autouse=True)
-def _clear_memo():
-    pl._SNAPSHOT_MEMO.clear()
-    yield
-    pl._SNAPSHOT_MEMO.clear()
+def _clear_memo(monkeypatch, tmp_path):
+    from providers.sync import _playlist_memo as playlist_memo
+
+    monkeypatch.setattr(playlist_memo, "_memo_dir", lambda: tmp_path / "playlist_memo")
 
 
 def _user_lists(params):

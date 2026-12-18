@@ -194,6 +194,13 @@ def clear_pair_state(
     except Exception as exc:
         out["errors"].append(f"tombstones: {exc}")
 
+    try:
+        from providers.sync.plex._common import forget_pair_ids
+
+        out["plex_ids"] = forget_pair_ids(wanted)
+    except Exception as exc:
+        out["errors"].append(f"plex ids: {exc}")
+
     root = Path(state_dir)
     needles = [scope.lower() for scope in wanted]
     try:

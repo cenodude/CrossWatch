@@ -1,6 +1,7 @@
 # CrossWatch test scripts
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -69,7 +70,7 @@ class FakeServer:
 
 
 @pytest.fixture()
-def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> FakeServer:
+def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Iterator[FakeServer]:
     from providers.sync.silo import _common
 
     fake = FakeServer()
@@ -135,7 +136,7 @@ def test_conflicting_ids_and_ambiguous_paths_are_not_matched(server: FakeServer)
     assert _common.resolve_item(ad, lib, {"type": "movie", "ids": {"tmdb": "555"}, "media_paths": [MOVIE_PATH]}, feature="history")[0] == ""
     assert _common.resolve_item(ad, lib, {"type": "movie", "ids": {"imdb": "tt5"}, "media_paths": [MOVIE_PATH]}, feature="history")[0] == "movie-tmdb-100"
     server.paths["movie-tmdb-101"] = [MOVIE_PATH]
-    _common._LIBRARIES.clear()
+    _common.forget_library(ad)
     _common.write_state(_common.FILES_STATE, _common.server_scope(ad), {})
     lib = _common.library(ad, feature="history")
     assert _common.resolve_item(ad, lib, {"type": "movie", "ids": {"imdb": "tt5"}, "media_paths": [MOVIE_PATH]}, feature="history")[0] == ""

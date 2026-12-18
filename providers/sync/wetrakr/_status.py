@@ -4,21 +4,19 @@
 from __future__ import annotations
 
 import copy
-import threading
 from collections import defaultdict
 from collections.abc import Mapping
 
+from cw_platform.log_context import log_run_id
 from cw_platform.status_mapping import Capabilities, Observation, ReadState, Status
 from providers.sync._status_mapping import NativeStatusAdapter, Record, digest, echo_failures, observation, write_batches
 from ._common import (
-    WeTrakrSyncError, _activities, _read, _save, account_key, body_of, cache_path, commit_snapshot, identifier, media_item,
+    WeTrakrSyncError, _activities, _read, _save, body_of, cache_path, commit_snapshot, identifier, media_item,
     pages, playing_rows, request, tracking_rows, write_lock,
 )
 
 USER_PROTECTED = ("favorite", "like")
 WRITE_BATCH = 500
-_SNAPSHOTS: dict[str, tuple[dict, dict]] = {}
-_SNAPSHOTS_LOCK = threading.Lock()
 
 
 def owner(media):
@@ -90,30 +88,32 @@ class StatusAdapter(NativeStatusAdapter):
 
     def read(self):
         adapter = self.adapter()
-        cache_key = f"{account_key(adapter)}|{adapter.instance_id}"
         with write_lock(adapter):
             raw = _activities(adapter, fresh=True)
             before = activity_state(raw)
-            with _SNAPSHOTS_LOCK:
-                cached = _SNAPSHOTS.get(cache_key)
-            if cached is not None and cached[0] == before:
-                return copy.deepcopy(cached[1])
+            run = log_run_id.get() or ""
+            run_stamp = digest(["run", run, before]) if run else None
             path = cache_path(adapter, "status")
             stored = _read(path).get("sections", {}).get("lists")
             stored = stored if isinstance(stored, Mapping) else {}
             lists = {}
+            fetched = []
 
             def read_list(route, **params):
                 stamp = list_stamp(raw, route)
+                stamp = run_stamp if stamp is None else stamp
                 entry = stored.get(route)
                 rows = entry.get("rows") if isinstance(entry, Mapping) and stamp is not None and entry.get("stamp") == stamp else None
                 if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
                     rows = pages(adapter, route, **params)
+                    fetched.append(route)
                 lists[route] = {"stamp": stamp, "rows": rows}
                 return copy.deepcopy(rows)
             history = self.history_adapter()
             watched = tracking_rows(history, "history")
-            playing = playing_rows(adapter)
+            if getattr(history, "_pending_snapshot", None):
+                fetched.append("history")
+            playing = playing_rows(adapter, on_page=lambda count: fetched.append("playing"))
             preserved = defaultdict(lambda: defaultdict(list))
             for kind in ("movie", "episode"):
                 for row in watched[kind]:
@@ -157,11 +157,12 @@ class StatusAdapter(NativeStatusAdapter):
                             raise WeTrakrSyncError("status_duplicate_title")
                         seen.add(key)
                         grouped[key].append((state, item, user_state(row)))
-            after = activity_state(_activities(adapter, fresh=True))
-            if before != after:
-                raise WeTrakrSyncError("status_snapshot_changed")
-            commit_snapshot(history)
-            _save(path, {"lists": {route: entry for route, entry in lists.items() if entry["stamp"] is not None}})
+            if fetched:
+                after = activity_state(_activities(adapter, fresh=True))
+                if before != after:
+                    raise WeTrakrSyncError("status_snapshot_changed")
+                commit_snapshot(history)
+                _save(path, {"lists": {route: entry for route, entry in lists.items() if entry["stamp"] is not None}})
         result = {}
         for key, entries in grouped.items():
             states = {state for state, _, _ in entries}
@@ -190,8 +191,6 @@ class StatusAdapter(NativeStatusAdapter):
             result[key] = Record(key, "movies" if item["type"] == "movie" else "shows", item, obs,
                                  {"completed_show": item["type"] == "show" and "watched" in states,
                                   "has_playback": bool(preserved[key].get("playback"))})
-        with _SNAPSHOTS_LOCK:
-            _SNAPSHOTS[cache_key] = (before, copy.deepcopy(result))
         return result
 
     def blockers(self, record, desired):

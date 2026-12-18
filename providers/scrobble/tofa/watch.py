@@ -41,12 +41,14 @@ from providers.scrobble.scrobble import Dispatcher, ScrobbleEvent, ScrobbleSink,
 from providers.scrobble.sources import source_enabled
 from providers.sync.tofa._common import (
     as_int,
-    durations,
-    editions_of,
-    library,
-    minimal_for,
+    record_editions,
+    record_metadata,
+    record_target,
     safe_json,
     selected_libraries,
+    title_record,
+    TitleReader,
+    TitleUnavailable,
     tofa_request,
 )
 from providers.scrobble.routes import progress_step
@@ -58,6 +60,7 @@ PROFILE_LOCKED_RETRY_SECONDS = 600.0
 SEEK_JUMP_PERCENT = 10.0
 STALE_PLAYING_SECONDS = 15 * 60.0
 STALE_PAUSED_SECONDS = 6 * 3600.0
+PENDING_RETRY_SECONDS = 30.0
 COMPLETION_SLACK_SECONDS = 60.0
 COMPLETION_RECHECK_SECONDS = 5.0
 COMPLETION_RECHECK_MIN_PROGRESS = 50.0
@@ -125,6 +128,7 @@ class TofaWatchService:
         self._ws: Any = None
         self._sessions: dict[str, dict[str, Any]] = {}
         self._skipped: set[str] = set()
+        self._pending: dict[str, dict[str, Any]] = {}
         self._quiet_startup = bool(quiet_startup)
         self._offline = False
         self._offline_retry = OFFLINE_INITIAL_RETRY_SECONDS
@@ -244,36 +248,12 @@ class TofaWatchService:
             return self
         return SimpleNamespace(config=self._active_cfg(), instance_id=target, session=self.session)
 
-    def _file_hit(self, file_id: str, inst: str | None = None) -> tuple[Any, tuple[str, Any, str] | None]:
-        reader = self._reader(inst)
-        lib = library(reader)
-        hit = lib.file_of.get(file_id)
-        if hit is None:
-            lib = library(reader, recheck=True)
-            hit = lib.file_of.get(file_id)
-        return lib, hit
+    def _title(self, media_id: str, inst: str | None = None, lookup: TitleReader | None = None) -> dict[str, Any] | None:
+        return title_record(self._reader(inst), media_id, feature="watch", titles=lookup)
 
-    def _outside_whitelist(self, file_id: str, inst: str | None = None) -> bool:
-        reader = self._reader(inst)
-        allowed = selected_libraries(reader, "scrobble")
-        if not allowed:
-            return False
-        self._file_hit(file_id, inst)
-        return file_id not in library(reader, libraries=allowed).file_of
-
-    def _metadata(self, lib: Any, hit: tuple[str, Any, str]) -> dict[str, Any] | None:
-        kind, target, _edition = hit
-        item = minimal_for(lib, kind, target)
-        if not item:
-            return None
-        if kind == "movie":
-            return {"media_type": "movie", "ids": dict(item["ids"]), "title": item.get("title"), "year": None, "season": None, "number": None}
-        ids = {f"{k}_show": v for k, v in dict(item.get("show_ids") or {}).items()}
-        tmdb_episode = (lib.episodes.get(target) or {}).get("tmdb_episode_id")
-        if tmdb_episode:
-            ids["tmdb_episode"] = str(tmdb_episode)
-        return {"media_type": "episode", "ids": ids, "title": item.get("series_title"), "year": None,
-                "season": item.get("season"), "number": item.get("episode")}
+    def _outside_whitelist(self, rec: Mapping[str, Any], inst: str | None = None) -> bool:
+        allowed = selected_libraries(self._reader(inst), "scrobble")
+        return bool(allowed) and str(rec.get("library_id") or "") not in allowed
 
     def _event(self, session: Mapping[str, Any], action: str, progress: float) -> ScrobbleEvent:
         meta = dict(session.get("meta") or {})
@@ -329,25 +309,27 @@ class TofaWatchService:
         fid = str(event.get("media_file_id") or "").strip()
         if not sid or not fid:
             return None
-        if sid not in self._skipped:
-            library(self._reader(inst), recheck=True)
-        if self._outside_whitelist(fid, inst):
+        try:
+            rec = self._title(str(event.get("media_id") or ""), inst)
+        except TitleUnavailable:
+            now = time.time()
+            prev = self._pending.get(sid) or {}
+            self._pending[sid] = {"event": dict(event), "inst": inst, "tried": now, "seen": now, "progress": prev.get("progress")}
+            _log(f"Tofa session waiting file={fid}: title lookup failed; retrying", "DEBUG")
+            return None
+        self._pending.pop(sid, None)
+        if rec is not None and self._outside_whitelist(rec, inst):
             if sid not in self._skipped:
                 self._skipped.add(sid)
                 _log(f"Tofa session outside whitelisted libraries skipped file={fid}", "DEBUG")
             return None
-        lib, hit = self._file_hit(fid, inst)
-        meta = self._metadata(lib, hit) if hit else None
-        if not hit or not meta:
+        meta = record_metadata(rec, fid) if rec is not None else None
+        if not meta:
             if sid not in self._skipped:
                 self._skipped.add(sid)
                 _log(f"Tofa session skipped file={fid} title='{event.get('media_title') or ''}': no usable ids or episode numbers", "DEBUG")
             return None
-        duration_ms: int | None = None
-        try:
-            duration_ms = durations(self._reader(inst), lib, [(hit[0], hit[1])], feature="watch").get(fid)
-        except Exception as exc:
-            _log(f"Tofa duration lookup failed file={fid}: {exc}", "DEBUG")
+        duration_ms = as_int(((rec or {}).get("files") or {}).get(fid, {}).get("duration_ms")) or None
         now = time.time()
         server = str(self._block().get("server_url") or "")
         session = {
@@ -381,10 +363,24 @@ class TofaWatchService:
                 current["last_event_at"] = time.time()
                 return
             self._stop_session(sid)
+        self._pending.pop(sid, None)
         self._create_session(event, inst)
 
+    def _retry_pending(self, sid: str, event: Mapping[str, Any] | None, *, force: bool = False) -> dict[str, Any] | None:
+        entry = self._pending.get(sid)
+        if entry is None:
+            return None
+        now = time.time()
+        entry["seen"] = now
+        if event is not None:
+            entry["progress"] = dict(event)
+        if not force and now - float(entry.get("tried") or 0.0) < PENDING_RETRY_SECONDS:
+            return None
+        return self._create_session(entry["event"], entry["inst"])
+
     def _on_progress(self, event: Mapping[str, Any]) -> None:
-        session = self._sessions.get(str(event.get("session_id") or "").strip())
+        sid = str(event.get("session_id") or "").strip()
+        session = self._sessions.get(sid) or self._retry_pending(sid, event)
         if session is None:
             return
         pct = _float(event.get("progress_pct"))
@@ -482,10 +478,22 @@ class TofaWatchService:
             self._on_progress(event)
         elif sid in self._sessions:
             self._stop_session(sid)
+        elif sid in self._pending:
+            last = self._pending[sid].get("progress")
+            session = self._retry_pending(sid, None, force=True)
+            self._pending.pop(sid, None)
+            if session is not None:
+                if last:
+                    self._on_progress(last)
+                self._stop_session(sid)
         else:
             self._skipped.discard(sid)
 
     def _expire_stale(self, now: float) -> None:
+        for sid, entry in list(self._pending.items()):
+            paused = (entry.get("progress") or {}).get("is_paused") is True
+            if now - float(entry.get("seen") or now) >= (STALE_PAUSED_SECONDS if paused else STALE_PLAYING_SECONDS):
+                self._pending.pop(sid, None)
         for sid, session in list(self._sessions.items()):
             limit = STALE_PAUSED_SECONDS if session.get("state") == "paused" else STALE_PLAYING_SECONDS
             if now - float(session.get("last_event_at") or now) >= limit:
@@ -615,19 +623,29 @@ class TofaWatchService:
         return data["completed"] is True
 
     def _emit_manual_mark(self, inst: str, pid: str, name: str, row: Mapping[str, Any],
-                          latest: Mapping[str, Mapping[str, Any]] | None = None, titles: set[str] | None = None) -> bool | None:
+                          latest: Mapping[str, Mapping[str, Any]] | None = None, titles: set[str] | None = None,
+                          lookup: TitleReader | None = None, *, confirm: bool = False, covered: set[str] | None = None) -> bool | None:
         fid = str(row.get("media_file_id") or "").strip()
-        if not fid or self._outside_whitelist(fid, inst):
+        mid = str(row.get("media_id") or "").strip()
+        if not fid or not mid:
             return None
-        lib, hit = self._file_hit(fid, inst)
-        meta = self._metadata(lib, hit) if hit else None
+        if confirm and not self._file_completed(inst, fid, {}):
+            return None
+        try:
+            rec = self._title(mid, inst, lookup)
+        except TitleUnavailable as exc:
+            raise _MarkPending(str(exc)) from exc
+        if rec is None or self._outside_whitelist(rec, inst):
+            return None
+        meta = record_metadata(rec, fid)
+        hit = record_target(rec, fid)
         if not meta or hit is None:
             return None
         kind, target, edition = hit
-        siblings = [f for f in editions_of(lib, kind, target).get(edition) or [] if f != fid]
+        siblings = [f for f in record_editions(rec, kind, target).get(edition) or [] if f != fid]
         if not all(self._file_completed(inst, f, latest or {}) for f in siblings):
             return None
-        title = f"{kind}:{target!r}:{edition}"
+        title = f"{kind}:{mid}:{target!r}:{edition}"
         if titles is not None:
             if title in titles:
                 return None
@@ -656,6 +674,8 @@ class TofaWatchService:
         ev = ScrobbleEvent(**{**ev.__dict__, "raw": raw})
         if not self._dispatch.dispatch(ev):
             return False
+        if covered is not None:
+            covered.update(siblings)
         _log(f"manual mark {ev.media_type} user={mask_account(ev.account)} media='{mark_label(ev)}'", "INFO")
         return True
 
@@ -680,16 +700,23 @@ class TofaWatchService:
         for row in rows:
             if row.get("kind") == "watched" and row.get("media_file_id"):
                 latest[str(row["media_file_id"])] = row
+        fresh = dict(latest)
         retry = self._mark_retry.pop(pid, {})
         since: dict[str, float] = {}
+        retried: set[str] = set()
         for fid, (row, first) in retry.items():
             if now - first < EMITTED_TTL_SECONDS:
                 since[fid] = first
-                latest.setdefault(fid, row)
+                if fid not in latest:
+                    retried.add(fid)
+                    latest[fid] = row
         pending: dict[str, tuple[dict[str, Any], float]] = {}
         admitted = 0
         titles: set[str] = set()
-        for fid, row in latest.items():
+        covered: set[str] = set()
+        lookup = TitleReader(reader, feature="watch")
+        queue = list(latest.items())
+        for index, (fid, row) in enumerate(queue):
             if not row.get("completed"):
                 continue
             stamp = parse_epoch(row.get("completed_at"))
@@ -699,19 +726,24 @@ class TofaWatchService:
             if written_by_crosswatch("tofa", pid, fid, stamp, now):
                 continue
             if admitted >= MAX_MARKS_PER_POLL:
-                _log(f"manual marks: more than {MAX_MARKS_PER_POLL} marks for {who}; the rest is left to sync", "WARNING")
+                if fid not in retried:
+                    _log(f"manual marks: more than {MAX_MARKS_PER_POLL} marks for {who}; the rest is left to sync", "WARNING")
+                for later_fid, later_row in queue[index:]:
+                    if later_fid in since and later_row.get("completed"):
+                        pending[later_fid] = (dict(later_row), since[later_fid])
                 break
+            admitted += 1
             self._emitted[key] = now
             try:
-                if self._emit_manual_mark(inst, pid, name, row, latest, titles) is not None:
-                    admitted += 1
+                self._emit_manual_mark(inst, pid, name, row, fresh, titles, lookup, confirm=fid in retried, covered=covered)
             except _MarkPending as exc:
                 self._emitted.pop(key, None)
                 pending[fid] = (dict(row), since.get(fid, now))
                 _log(f"manual marks: retrying file={fid} next poll: {exc}", "DEBUG")
             except Exception as exc:
-                admitted += 1
                 _log(f"manual marks: dispatch failed file={fid}: {exc}", "DEBUG")
+        for fid in covered:
+            pending.pop(fid, None)
         if pending:
             self._mark_retry[pid] = pending
 

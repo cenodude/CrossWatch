@@ -3,8 +3,6 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude
 from __future__ import annotations
 
-import copy
-import time
 from collections.abc import Mapping, Sequence
 from typing import Any
 from urllib.parse import unquote, urlparse
@@ -24,6 +22,7 @@ from cw_platform.playlists import (
     PlaylistUnavailableError,
 )
 
+from .._playlist_memo import memo_drop, memo_get, memo_lists, memo_put
 from .._log import log as cw_log
 
 from ._common import (
@@ -39,9 +38,7 @@ FEATURE = "playlists"
 MEDIA_TYPES = ("movie", "show")
 BATCH_SIZE = 100
 _HOSTS = {"themoviedb.org", "www.themoviedb.org"}
-_SNAPSHOT_MEMO_TTL = 6 * 3600.0
-_SNAPSHOT_MEMO_MAX = 16
-_SNAPSHOT_MEMO: dict[tuple[str, str], tuple[float, tuple[str, Any], list[PlaylistItem]]] = {}
+_MEMO_MAX_AGE = 6 * 3600.0
 
 
 def _info(msg: str, **fields: Any) -> None:
@@ -164,11 +161,16 @@ def _pages(adapter: Any, path: str, *, missing: str = "TMDb list not found", acc
 def list_resources(adapter: Any) -> list[PlaylistResource]:
     object_id = adapter.client.account_object_id()
     resources: list[PlaylistResource] = []
+    complete = True
     for data in _pages(adapter, f"/account/{object_id}/lists", missing="TMDb account lists not found", account=True):
         for row in data["results"]:
             res = _resource(adapter, row)
             if res is not None:
                 resources.append(res)
+            else:
+                complete = False
+    if complete:
+        memo_lists("tmdb", _instance_id(adapter), [res.id for res in resources])
     _info("list_resources_done", count=len(resources))
     return resources
 
@@ -223,26 +225,15 @@ def _snapshot_stamp(resource: PlaylistResource) -> tuple[str, Any] | None:
 
 
 def _memo_get(adapter: Any, lid: str, stamp: tuple[str, Any] | None) -> list[PlaylistItem] | None:
-    if stamp is None:
-        return None
-    hit = _SNAPSHOT_MEMO.get((_instance_id(adapter), lid))
-    if not hit or hit[1] != stamp or (time.time() - hit[0]) > _SNAPSHOT_MEMO_TTL:
-        return None
-    return copy.deepcopy(hit[2])
+    return memo_get("tmdb", _instance_id(adapter), lid, stamp, max_age=_MEMO_MAX_AGE)
 
 
 def _memo_put(adapter: Any, lid: str, stamp: tuple[str, Any] | None, items: list[PlaylistItem]) -> None:
-    if stamp is None:
-        return
-    key = (_instance_id(adapter), lid)
-    _SNAPSHOT_MEMO.pop(key, None)
-    _SNAPSHOT_MEMO[key] = (time.time(), stamp, copy.deepcopy(items))
-    while len(_SNAPSHOT_MEMO) > _SNAPSHOT_MEMO_MAX:
-        _SNAPSHOT_MEMO.pop(next(iter(_SNAPSHOT_MEMO)))
+    memo_put("tmdb", _instance_id(adapter), lid, stamp, items)
 
 
 def _memo_drop(adapter: Any, lid: str) -> None:
-    _SNAPSHOT_MEMO.pop((_instance_id(adapter), lid), None)
+    memo_drop("tmdb", _instance_id(adapter), lid)
 
 
 def get_snapshot(adapter: Any, playlist_id: Any) -> PlaylistSnapshot:

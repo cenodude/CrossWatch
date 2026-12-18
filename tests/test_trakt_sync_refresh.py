@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -113,7 +114,7 @@ def test_user_settings_ask_for_the_browsing_section(monkeypatch):
 def test_last_activities_are_memoized_per_account(monkeypatch):
     calls = []
 
-    def request(session, method, url, headers=None, **kwargs):
+    def request(session, method, url, headers: Any = None, **kwargs):
         calls.append(headers["Authorization"])
         body = {"all": headers["Authorization"]}
         return SimpleNamespace(status_code=200, text="{}", json=lambda: body)
@@ -158,7 +159,8 @@ def test_trakt_client_session_clears_activities_after_writes():
 ])
 def test_trakt_write_failures_get_specific_reasons(status, hint, title):
     assert _common.status_hint(status) == hint
-    assert outcome_text(hint)[0] == title
+    text = outcome_text(hint)
+    assert text is not None and text[0] == title
 
 
 def _adapter():
@@ -312,6 +314,69 @@ def test_moved_activity_without_new_plays_reads_the_full_history(tmp_path, monke
 
     assert list(index) == list(_history._index_rows([kept]))
     assert calls == ["delta", "delta", "full", "full"]
+
+
+DELETED_TWO = {"deleted": {"movies": 1, "episodes": 1}, "not_found": {"ids": []}}
+
+
+@pytest.mark.parametrize("body,reply,ids,unknown", [
+    (b'{"ids": [5, 6]}', DELETED_TWO, {"5", "6"}, False),
+    (b'{"ids": [5, 6]}', {"deleted": {"movies": 0, "episodes": 1}, "not_found": {"ids": [6]}}, {"5", "6"}, False),
+    (b'{"ids": [5, 6]}', {"deleted": {"movies": 0, "episodes": 1}, "not_found": {"ids": []}}, set(), True),
+    (b'{"ids": [5, 6]}', None, set(), True),
+    (b'{"shows": [{"ids": {"trakt": 1}}]}', DELETED_TWO, set(), True),
+    (b'{"ids": [5], "episodes": [{"ids": {"trakt": 2}}]}', DELETED_TWO, set(), True),
+    (b'{"ids": ["5"]}', DELETED_TWO, set(), True),
+    (None, DELETED_TWO, set(), True),
+])
+def test_a_history_removal_records_only_confirmed_play_ids(monkeypatch, body, reply, ids, unknown):
+    monkeypatch.setattr(_common, "_REMOVED_PLAYS", {})
+    monkeypatch.setattr(_common, "_HISTORY_REMOVED", [0.0])
+    request = SimpleNamespace(method="POST", url="https://api.trakt.tv/sync/history/remove", body=body)
+
+    _common.forget_activities_after_write(SimpleNamespace(request=request, status_code=200, json=lambda: reply))
+
+    assert _common.removed_history_ids() == ids
+    assert (_common.history_removed_at() > 0) is unknown
+
+
+def test_a_failed_history_removal_records_nothing(monkeypatch):
+    monkeypatch.setattr(_common, "_REMOVED_PLAYS", {})
+    monkeypatch.setattr(_common, "_HISTORY_REMOVED", [0.0])
+    request = SimpleNamespace(method="POST", url="https://api.trakt.tv/sync/history/remove", body=b'{"ids": [5]}')
+
+    _common.forget_activities_after_write(SimpleNamespace(request=request, status_code=420))
+
+    assert not _common.removed_history_ids() and _common.history_removed_at() == 0
+
+
+@pytest.mark.parametrize("movie_total,expected", [(1, ["delta", "delta"]), (0, ["delta", "delta", "full", "full"]),
+                                                  (None, ["delta", "delta", "full", "full"])])
+def test_a_play_removed_by_id_is_trimmed_from_the_cached_history(tmp_path, monkeypatch, movie_total, expected):
+    monkeypatch.setattr(_common, "STATE_DIR", tmp_path)
+    monkeypatch.setenv("CW_PAIR_KEY", "pair-trakt")
+    monkeypatch.setattr(_common, "_REMOVED_PLAYS", {"22": None})
+    kept = {"type": "movie", "ids": {"tmdb": "1"}, "watched_at": "2026-12-01T20:00:00.000Z", "_trakt_history_id": "11"}
+    gone = {"type": "movie", "ids": {"tmdb": "2"}, "watched_at": "2026-12-02T20:00:00.000Z", "_trakt_history_id": "22"}
+    _history._save_cache_doc(_history._index_rows([kept, gone]), "2026-12-02T20:00:00.000Z")
+    calls = []
+
+    def fetch(sess, headers, url, **kwargs):
+        calls.append("delta" if kwargs.get("start_at") else "full")
+        return [] if kwargs.get("start_at") or url != _history.URL_HIST_MOV or not movie_total else [dict(kept)]
+
+    monkeypatch.setattr(_history, "headers_for_adapter", lambda adapter: {})
+    monkeypatch.setattr(_history, "fetch_last_activities", lambda *args, **kwargs: {
+        "movies": {"watched_at": "2026-12-14T00:43:13.000Z"}, "episodes": {"watched_at": "2026-12-01T00:00:00.000Z"}})
+    monkeypatch.setattr(_history, "update_watermarks_from_last_activities", lambda acts: None)
+    monkeypatch.setattr(_history, "_fetch_history", fetch)
+    monkeypatch.setattr(_history, "_preflight_total", lambda sess, headers, url, **kwargs: movie_total if url == _history.URL_HIST_MOV else 0)
+
+    index = _history.build_index(SimpleNamespace(client=SimpleNamespace(session=None), cfg=SimpleNamespace(), config={}))
+
+    assert calls == expected
+    assert list(index) == (list(_history._index_rows([kept])) if movie_total else [])
+    assert list(_history._load_cache_doc()["items"]) == list(index)
 
 
 def _trakt_pages(real, reported, cap=250):

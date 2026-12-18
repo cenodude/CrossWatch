@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -95,6 +96,9 @@ def _state_dir() -> Path:
 
 _ACT_MEMO: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
 _HISTORY_REMOVED: list[float] = [0.0]
+_REMOVED_PLAYS: dict[str, None] = {}
+_REMOVED_PLAYS_MAX = 5000
+_REMOVED_PLAYS_LOCK = threading.Lock()
 _SETTINGS_MEMO: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
 
 
@@ -127,8 +131,12 @@ def state_file(name: str) -> Path:
     return _state_dir() / f"{name}.{safe}"
 
 
-def _read_json(path: Path) -> dict[str, Any]:
-    if _is_capture_mode() or _pair_scope() is None:
+def account_state_file(name: str) -> Path:
+    return _state_dir() / name
+
+
+def _read_json(path: Path, *, account_wide: bool = False) -> dict[str, Any]:
+    if _is_capture_mode() or (_pair_scope() is None and not account_wide):
         return {}
     try:
         return json.loads(path.read_text("utf-8"))
@@ -136,16 +144,17 @@ def _read_json(path: Path) -> dict[str, Any]:
         return {}
 
 
-def _write_json(path: Path, data: Mapping[str, Any]) -> None:
-    if _is_capture_mode() or _pair_scope() is None:
-        return
+def _write_json(path: Path, data: Mapping[str, Any], *, account_wide: bool = False) -> bool:
+    if _is_capture_mode() or (_pair_scope() is None and not account_wide):
+        return False
     try:
         _state_dir().mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(f"{path.name}.tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":"), sort_keys=True), "utf-8")
         os.replace(tmp, path)
     except Exception:
-        pass
+        return False
+    return True
 
 
 STATUS_HINTS = {420: "trakt_limit", 423: "trakt_account_locked", 426: "trakt_vip_required"}
@@ -276,11 +285,64 @@ def forget_activities_after_write(response: Any, *args: Any, **kwargs: Any) -> N
     if method != "GET" and isinstance(status, int) and 200 <= status < 300:
         _ACT_MEMO.clear()
         if "/sync/history/remove" in str(getattr(request, "url", "") or ""):
-            _HISTORY_REMOVED[0] = time.time()
+            ids = _removed_play_ids(getattr(request, "body", None))
+            if ids is None or not _removal_confirmed(response, ids):
+                _HISTORY_REMOVED[0] = time.time()
+                return
+            with _REMOVED_PLAYS_LOCK:
+                for ident in ids:
+                    _REMOVED_PLAYS.pop(ident, None)
+                    _REMOVED_PLAYS[ident] = None
+                while len(_REMOVED_PLAYS) > _REMOVED_PLAYS_MAX:
+                    _REMOVED_PLAYS.pop(next(iter(_REMOVED_PLAYS)))
+
+
+def _removed_play_ids(body: Any) -> list[str] | None:
+    try:
+        doc = json.loads(body.decode("utf-8") if isinstance(body, (bytes, bytearray)) else str(body or ""))
+    except (TypeError, ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(doc, Mapping) or any(value for key, value in doc.items() if key != "ids"):
+        return None
+    ids = doc.get("ids")
+    if not isinstance(ids, list) or not ids or any(type(value) is not int for value in ids):
+        return None
+    return [str(value) for value in ids]
+
+
+def _removal_confirmed(response: Any, ids: list[str]) -> bool:
+    try:
+        payload = response.json()
+    except Exception:
+        return False
+    if not isinstance(payload, Mapping):
+        return False
+    deleted = payload.get("deleted") if payload.get("deleted") is not None else payload.get("removed")
+    not_found = payload.get("not_found") or {}
+    if not isinstance(deleted, Mapping) or not isinstance(not_found, Mapping):
+        return False
+    total = 0
+    for bucket in ("movies", "episodes", "shows", "seasons"):
+        value = deleted.get(bucket)
+        if value is None:
+            continue
+        if type(value) is not int or value < 0:
+            return False
+        total += value
+    missing = not_found.get("ids") or []
+    if not isinstance(missing, list):
+        return False
+    absent = {str(value.get("id") if isinstance(value, Mapping) else value) for value in missing}
+    return total == len([ident for ident in ids if ident not in absent])
 
 
 def history_removed_at() -> float:
     return _HISTORY_REMOVED[0]
+
+
+def removed_history_ids() -> frozenset[str]:
+    with _REMOVED_PLAYS_LOCK:
+        return frozenset(_REMOVED_PLAYS)
 
 
 def _page_rows(response: Any) -> list[Any] | None:

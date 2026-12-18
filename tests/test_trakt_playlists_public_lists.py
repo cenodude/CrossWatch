@@ -42,14 +42,14 @@ class _Session:
                 raise AssertionError(f"unexpected write {method} {url}")
             return _Resp({}, 404)
         page = int((kwargs.get("params") or {}).get("page") or 1)
-        return _Resp(body if page == 1 or method != "GET" or url.endswith("/users/me/lists") else [])
+        return _Resp(body if page == 1 or method != "GET" else [])
 
 
 @pytest.fixture(autouse=True)
-def _clear_memo():
-    pl._SNAPSHOT_MEMO.clear()
-    yield
-    pl._SNAPSHOT_MEMO.clear()
+def _clear_memo(monkeypatch, tmp_path):
+    from providers.sync import _playlist_memo as playlist_memo
+
+    monkeypatch.setattr(playlist_memo, "_memo_dir", lambda: tmp_path / "playlist_memo")
 
 
 def _adapter(monkeypatch, routes):
@@ -231,15 +231,68 @@ def test_unchanged_list_is_served_from_memo(monkeypatch):
     assert len(_gets(session, items_url)) > first
 
 
-def test_writes_drop_the_memo(monkeypatch):
+def test_writes_drop_the_memo(monkeypatch, tmp_path):
     adapter, session = _adapter(monkeypatch, {
         f"{pl.BASE}/users/me/lists/101/items": [ROW],
         ("POST", f"{pl.BASE}/users/me/lists/101/items"): {"added": {"movies": 1}},
     })
     pl.get_snapshot(adapter, "101")
-    assert pl._SNAPSHOT_MEMO
+    assert list((tmp_path / "playlist_memo").glob("trakt.*.json"))
     pl.add(adapter, "101", [{"type": "movie", "ids": {"tmdb": 949}}])
-    assert not pl._SNAPSHOT_MEMO
+    assert not list((tmp_path / "playlist_memo").glob("trakt.*.json"))
+
+
+def test_deleted_own_lists_lose_their_memo_but_liked_ones_stay(monkeypatch):
+    from providers.sync import _playlist_memo as playlist_memo
+    from cw_platform.playlists import PlaylistItem
+
+    second = {"name": "Noir", "ids": {"trakt": 202, "slug": "noir"}, "updated_at": "2026-10-01T00:00:00Z", "item_count": 1}
+    adapter, session = _adapter(monkeypatch, {f"{pl.BASE}/users/me/lists": [*OWN, second]})
+    stamp = ("2026-10-01T00:00:00Z", 1)
+    item = [PlaylistItem(key="tmdb:949", item={"type": "movie", "ids": {"tmdb": "949"}})]
+    pl.list_resources(adapter)
+    for lid in ("101", "202", "777"):
+        playlist_memo.memo_put("trakt", pl._instance_id(adapter), lid, stamp, item)
+
+    session.routes[f"{pl.BASE}/users/me/lists"] = OWN
+    pl.list_resources(adapter)
+
+    assert playlist_memo.memo_get("trakt", pl._instance_id(adapter), "101", stamp) == item
+    assert playlist_memo.memo_get("trakt", pl._instance_id(adapter), "202", stamp) is None
+    assert playlist_memo.memo_get("trakt", pl._instance_id(adapter), "777", stamp) == item
+
+
+def test_a_blank_list_read_keeps_the_memo_of_every_list(monkeypatch):
+    from providers.sync import _playlist_memo as playlist_memo
+    from cw_platform.playlists import PlaylistItem
+
+    adapter, session = _adapter(monkeypatch, {})
+    stamp = ("2026-10-01T00:00:00Z", 1)
+    item = [PlaylistItem(key="tmdb:949", item={"type": "movie", "ids": {"tmdb": "949"}})]
+    pl.list_resources(adapter)
+    playlist_memo.memo_put("trakt", pl._instance_id(adapter), "101", stamp, item)
+    blank = _Resp([])
+    blank.text = ""
+    session.routes[f"{pl.BASE}/users/me/lists"] = blank
+    pl.list_resources(adapter)
+    assert playlist_memo.memo_get("trakt", pl._instance_id(adapter), "101", stamp) == item
+
+
+class _Pages(_Session):
+    def request(self, method, url, **kwargs):
+        if url.endswith("/101/items"):
+            self.calls.append((method, url))
+            page = int((kwargs.get("params") or {}).get("page") or 1)
+            return _Resp([ROW] if page == 1 else [], headers={"X-Pagination-Page-Count": "3"})
+        return super().request(method, url, **kwargs)
+
+
+def test_an_empty_page_before_the_last_one_is_never_kept(monkeypatch, tmp_path):
+    adapter, _ = _adapter(monkeypatch, {})
+    adapter.client.session = _Pages(adapter.client.session.routes)
+    with pytest.raises(RuntimeError):
+        pl.get_snapshot(adapter, "101")
+    assert not list(tmp_path.glob("playlist_memo/trakt.*.json"))
 
 
 def test_page_count_header_stops_paging(monkeypatch):
@@ -320,3 +373,102 @@ def test_create_capacity_counts_only_personal_lists(monkeypatch):
     monkeypatch.setattr(pl, "_list_count_limit", lambda adapter: 2)
     assert pl.create(adapter, "New").id == "202"
     assert ("POST", f"{pl.BASE}/users/me/lists") in session.calls
+
+
+class _Short(_Session):
+    def request(self, method, url, **kwargs):
+        if url.endswith("/101/items"):
+            self.calls.append((method, url))
+            page = int((kwargs.get("params") or {}).get("page") or 1)
+            headers = {"X-Pagination-Page-Count": "2", "X-Pagination-Item-Count": "2"}
+            return _Resp([ROW] if page == 1 else [], headers=headers)
+        return super().request(method, url, **kwargs)
+
+
+def test_a_list_read_shorter_than_its_count_fails(monkeypatch, tmp_path):
+    adapter, _ = _adapter(monkeypatch, {})
+    adapter.client.session = _Short(adapter.client.session.routes)
+    with pytest.raises(RuntimeError, match="incomplete"):
+        pl.get_snapshot(adapter, "101")
+    assert not list(tmp_path.glob("playlist_memo/trakt.*.json"))
+
+
+def test_an_odd_row_in_the_list_read_keeps_every_memo(monkeypatch):
+    from providers.sync import _playlist_memo as playlist_memo
+    from cw_platform.playlists import PlaylistItem
+
+    adapter, session = _adapter(monkeypatch, {})
+    stamp = ("2026-10-01T00:00:00Z", 1)
+    item = [PlaylistItem(key="tmdb:949", item={"type": "movie", "ids": {"tmdb": "949"}})]
+    pl.list_resources(adapter)
+    playlist_memo.memo_put("trakt", pl._instance_id(adapter), "101", stamp, item)
+    session.routes[f"{pl.BASE}/users/me/lists"] = [{"name": "no id"}]
+    pl.list_resources(adapter)
+    assert playlist_memo.memo_get("trakt", pl._instance_id(adapter), "101", stamp) == item
+
+
+def test_a_list_read_with_a_broken_row_fails(monkeypatch, tmp_path):
+    adapter, _ = _adapter(monkeypatch, {
+        f"{pl.BASE}/users/me/lists/101/items": _Resp([ROW, None], headers={"X-Pagination-Page-Count": "1", "X-Pagination-Item-Count": "2"}),
+    })
+    with pytest.raises(RuntimeError, match="invalid"):
+        pl.get_snapshot(adapter, "101")
+    assert not list(tmp_path.glob("playlist_memo/trakt.*.json"))
+
+
+class _ListPages(_Session):
+    def request(self, method, url, **kwargs):
+        if method == "GET" and url.endswith("/users/me/lists"):
+            self.calls.append((method, url))
+            page = int((kwargs.get("params") or {}).get("page") or 1)
+            second = {**OWN[0], "name": "Noir", "ids": {"trakt": 202, "slug": "noir"}}
+            return _Resp(OWN if page == 1 else [second], headers={"X-Pagination-Page-Count": "2", "X-Pagination-Limit": "1"})
+        return super().request(method, url, **kwargs)
+
+
+def test_list_discovery_reads_every_page_and_keeps_their_memos(monkeypatch):
+    from providers.sync import _playlist_memo as playlist_memo
+    from cw_platform.playlists import PlaylistItem
+
+    adapter, _ = _adapter(monkeypatch, {})
+    adapter.client.session = _ListPages(adapter.client.session.routes)
+    stamp = ("2026-10-01T00:00:00Z", 1)
+    item = [PlaylistItem(key="tmdb:949", item={"type": "movie", "ids": {"tmdb": "949"}})]
+    playlist_memo.memo_lists("trakt", pl._instance_id(adapter), ["101", "202"])
+    playlist_memo.memo_put("trakt", pl._instance_id(adapter), "202", stamp, item)
+    ids = {res.id for res in pl.list_resources(adapter)}
+    assert {"101", "202"} <= ids
+    assert playlist_memo.memo_get("trakt", pl._instance_id(adapter), "202", stamp) == item
+
+
+class _ShortDiscovery(_Session):
+    def __init__(self, routes, pages):
+        super().__init__(routes)
+        self.pages = pages
+
+    def request(self, method, url, **kwargs):
+        if method == "GET" and url.endswith("/users/me/lists"):
+            self.calls.append((method, url))
+            page = int((kwargs.get("params") or {}).get("page") or 1)
+            headers = {"X-Pagination-Page-Count": "2", "X-Pagination-Limit": "1", "X-Pagination-Item-Count": "2"}
+            return _Resp(self.pages[page - 1], headers=headers)
+        return super().request(method, url, **kwargs)
+
+
+@pytest.mark.parametrize("pages, fails", [([OWN, []], False), ([[], OWN], True)])
+def test_a_short_list_discovery_keeps_every_memo(monkeypatch, pages, fails):
+    from providers.sync import _playlist_memo as playlist_memo
+    from cw_platform.playlists import PlaylistItem
+
+    adapter, _ = _adapter(monkeypatch, {})
+    adapter.client.session = _ShortDiscovery(adapter.client.session.routes, pages)
+    stamp = ("2026-10-01T00:00:00Z", 1)
+    item = [PlaylistItem(key="tmdb:949", item={"type": "movie", "ids": {"tmdb": "949"}})]
+    playlist_memo.memo_lists("trakt", pl._instance_id(adapter), ["101", "202"])
+    playlist_memo.memo_put("trakt", pl._instance_id(adapter), "202", stamp, item)
+    if fails:
+        with pytest.raises(RuntimeError, match="incomplete"):
+            pl.list_resources(adapter)
+    else:
+        pl.list_resources(adapter)
+    assert playlist_memo.memo_get("trakt", pl._instance_id(adapter), "202", stamp) == item

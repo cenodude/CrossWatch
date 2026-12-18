@@ -3,6 +3,7 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -87,7 +88,7 @@ class FakeServer:
 
 
 @pytest.fixture()
-def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> FakeServer:
+def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Iterator[FakeServer]:
     from providers.sync.silo import _common
 
     fake = FakeServer()
@@ -260,7 +261,7 @@ def test_file_details_adopt_overlay_then_refetch_only_when_files_change(server: 
     assert server.count("/catalog/items/") == 0
 
     server.movies[0]["overlay_summary"] = {"resolution": "2160p", "codec_video": "hevc"}
-    _common._LIBRARIES.clear()
+    _common.forget_library(ad)
     lib = _common.library(ad)
     _common.file_details(ad, [("movie-tmdb-100", _common.file_stamp(lib, "movie-tmdb-100"))], feature="collection", strict=True)
     assert server.count("/catalog/items/") == 1
@@ -337,7 +338,7 @@ def test_items_without_ids_are_looked_up_once_per_catalog_read(server: FakeServe
     assert "local-abc" not in _common.read_state("details", _common.server_scope(ad))
 
     server.details["local-abc"] = {"content_id": "local-abc", "tmdb_id": 55}
-    _common._LIBRARIES.clear()
+    _common.forget_library(ad)
     lib = _common.library(ad)
     _common.ensure_details(ad, lib, ["local-abc"], feature="history")
     assert server.count("/catalog/items/local-abc") == 2 and lib.movies["local-abc"]["ids"]["tmdb"] == "55"
@@ -379,7 +380,7 @@ def test_cached_ids_follow_the_catalog_row(server: FakeServer) -> None:
 
     server.details["movie-imdb-tt0000042"] = {"content_id": "movie-imdb-tt0000042", "tmdb_id": 42}
     server.movies[-1]["added_at"] = "2026-12-01T00:00:00Z"
-    _common._LIBRARIES.clear()
+    _common.forget_library(ad)
     lib = _common.library(ad)
     assert "tmdb" not in lib.movies["movie-imdb-tt0000042"]["ids"]
     _common.ensure_details(ad, lib, ["movie-imdb-tt0000042"], feature="history")

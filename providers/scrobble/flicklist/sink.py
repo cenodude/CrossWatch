@@ -273,7 +273,7 @@ class FlickListSink(ScrobbleSink):
             return
 
         if archived:
-            self._archive(event, action, src, src_inst, progress_pct)
+            self._archive(event, action, src, src_inst, progress_pct, watched=watched)
 
         if action == "stop" and watched:
             note_play("flicklist", self.instance_id, play_tokens(event))
@@ -295,7 +295,7 @@ class FlickListSink(ScrobbleSink):
             "DEBUG" if action == "pause" else "INFO",
         )
 
-    def _archive(self, event: Any, action: str, src: str, src_inst: str, progress_pct: float, *, status: str = "", reason: str = "") -> None:
+    def _archive(self, event: Any, action: str, src: str, src_inst: str, progress_pct: float, *, status: str = "", reason: str = "", watched: bool = True) -> None:
         try:
             extra: dict[str, Any] = {}
             if status:
@@ -310,6 +310,7 @@ class FlickListSink(ScrobbleSink):
                 destination_provider="flicklist",
                 destination_instance=self.instance_id,
                 progress=progress_pct,
+                watched=watched,
                 **extra,
             )
         except Exception:

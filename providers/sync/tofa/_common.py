@@ -18,6 +18,7 @@ from collections.abc import Iterator
 from cw_platform import capture_mode, manual_mode
 from cw_platform.config_base import state_dir as cw_state_dir
 from cw_platform.log_context import log_run_id
+from cw_platform.memory_release import register_cache
 from cw_platform.run_control import raise_if_cancelled
 
 import requests
@@ -42,12 +43,14 @@ FEED_PAGE = 500
 DETAIL_BATCH = 50
 DETAILS_STATE = "details"
 DETAILS_HEAD_STATE = "details_head"
+LIBRARY_STATE = "library"
 MIN_POSITION_MS = 60000
 REQUIRED_CAPABILITIES = ("sync.user_state", "watch.bulk_status")
 WATCHED_RULE_CHOICES = (70, 75, 80, 85, 90, 95)
 
 _LIMITERS: dict[str, SimpleRateLimiter] = {}
 _LIBRARIES: dict[str, tuple[str, "Library"]] = {}
+_SCOPED: ContextVar[dict[str, "Library"] | None] = ContextVar("cw_tofa_library_scope", default=None)
 _RULES: dict[str, tuple[str, int]] = {}
 _SHARED_LOCK = threading.Lock()
 _STATE_LOCK = threading.Lock()
@@ -424,47 +427,96 @@ def media_changes(adapter: Any, since: int, *, feature: str) -> tuple[set[str], 
         data = safe_json(resp)
         latest = as_int(data.get("latest_revision")) if isinstance(data, Mapping) else None
         rows = data.get("changes") if isinstance(data, Mapping) else None
-        if latest is None or not isinstance(rows, list) or not all(isinstance(r, Mapping) for r in rows):
+        if latest is None or not isinstance(rows, list) or not all(
+                isinstance(r, Mapping) and as_int(r.get("revision")) is not None and str(r.get("media_id") or "") for r in rows):
             raise TofaSyncError(f"tofa_{feature}_invalid_changes")
         if data.get("requires_full_sync"):
             return set(), latest, True
+        if not rows:
+            return (changed, latest, False) if cursor == latest else (set(), latest, True)
         revisions = [as_int(r.get("revision")) or 0 for r in rows]
-        changed.update(str(r.get("media_id")) for r in rows if r.get("media_id"))
-        last = max(revisions) if revisions else latest
-        if not rows or last >= latest:
+        changed.update(str(r["media_id"]) for r in rows)
+        last = max(revisions)
+        if last >= latest:
             return changed, latest, False
         if last <= cursor:
             raise TofaSyncError(f"tofa_{feature}_invalid_continuation")
         cursor = last
 
 
+def _release_libraries() -> None:
+    with _SHARED_LOCK:
+        _LIBRARIES.clear()
+
+
+register_cache("tofa_library", _release_libraries)
+
+
+@contextmanager
+def library_scope() -> Iterator[None]:
+    token = _SCOPED.set({})
+    try:
+        yield
+    finally:
+        _SCOPED.reset(token)
+
+
+def _save_library(adapter: Any, lib: Library) -> None:
+    if full_reads_only():
+        return
+    write_state(LIBRARY_STATE, account_scope(adapter), {"revision": lib.revision, "rows": lib.rows_by_library})
+
+
+def _load_library(adapter: Any) -> Library | None:
+    data = read_state(LIBRARY_STATE, account_scope(adapter))
+    rows = data.get("rows")
+    if not isinstance(rows, Mapping) or not all(isinstance(v, list) for v in rows.values()):
+        return None
+    return build_library({str(k): [dict(r) for r in v if isinstance(r, Mapping)] for k, v in rows.items()}, revision=as_int(data.get("revision")))
+
+
+def _keep(key: str, run: str, lib: Library) -> Library:
+    if run:
+        with _SHARED_LOCK:
+            _LIBRARIES[key] = (run, lib)
+    scoped = _SCOPED.get()
+    if scoped is not None:
+        scoped[key] = lib
+    return lib
+
+
 def _full_library(adapter: Any, *, refresh: bool = False, recheck: bool = False) -> Library:
     key = account_scope(adapter)
     run = log_run_id.get() or ""
-    with _SHARED_LOCK:
-        hit = _LIBRARIES.get(key)
+    cached: Library | None = None
+    if not refresh and not full_reads_only():
+        if run:
+            with _SHARED_LOCK:
+                hit = _LIBRARIES.get(key)
+            if hit and hit[0] == run:
+                return hit[1]
+        scoped = _SCOPED.get()
+        cached = scoped.get(key) if scoped is not None else None
+        if cached is not None and not recheck:
+            return cached
+        if cached is None:
+            cached = _load_library(adapter)
     since: int | None = None
-    if hit and not refresh and not full_reads_only():
-        cached_run, cached = hit
-        if run and cached_run == run:
-            return cached
+    if cached is not None:
         if not run and not recheck:
-            return cached
+            return _keep(key, run, cached)
         since = cached.revision
     head, current = media_head(adapter, since)
-    if hit and current:
-        with _SHARED_LOCK:
-            _LIBRARIES[key] = (run, hit[1])
-        return hit[1]
+    if cached is not None and current:
+        return _keep(key, run, cached)
     rows_by_library: dict[str, list[dict[str, Any]]] = {}
     for row in list_libraries(adapter):
         rows_by_library[row["key"]] = cursor_pages(adapter, "/media/files", feature="library", params={"library_id": row["key"]}, valid=valid_file_row)
     lib = build_library(rows_by_library, revision=head)
     _info("library", "index_done", libraries=len(rows_by_library), movies=len(lib.movies), shows=len(lib.shows),
           episodes=len(lib.episodes), files=len(lib.file_of), revision=head)
-    with _SHARED_LOCK:
-        _LIBRARIES[key] = (run, lib)
-    return lib
+    _save_library(adapter, lib)
+    return _keep(key, run, lib)
 
 
 def library(adapter: Any, *, refresh: bool = False, recheck: bool = False, feature: str | None = None,
@@ -697,13 +749,13 @@ def _expire_details(adapter: Any, cache: dict[str, Any], scope: str, revision: i
     if revision is None:
         return
     head = as_int(read_state(DETAILS_HEAD_STATE, scope).get("revision"))
-    if head is not None and head >= revision:
+    if head == revision:
         return
     if not cache:
         write_state(DETAILS_HEAD_STATE, scope, {"revision": revision})
         return
     try:
-        found = media_changes(adapter, head, feature=feature) if head is not None else None
+        found = media_changes(adapter, head, feature=feature) if head is not None and head < revision else None
     except (TofaSyncError, requests.RequestException) as exc:
         _warn(feature, "detail_changes_failed", error=str(exc) or type(exc).__name__)
         return
@@ -801,6 +853,269 @@ def durations(adapter: Any, lib: Library, targets: Iterable[tuple[str, Any]], *,
             if ms and ms > 0:
                 out[fid] = ms
     return out
+
+
+def _title_ids(data: Mapping[str, Any]) -> dict[str, str]:
+    ids: dict[str, Any] = {"tmdb": data.get("tmdb_id"), "imdb": data.get("imdb_id"), "tvdb": data.get("tvdb_id")}
+    for row in data.get("provider_ids") or []:
+        if isinstance(row, Mapping) and row.get("provider") in ("tmdb", "imdb", "tvdb") and not ids.get(str(row["provider"])):
+            ids[str(row["provider"])] = row.get("provider_id")
+    return ids_of_value(ids)
+
+
+def _title_record(data: Mapping[str, Any]) -> dict[str, Any]:
+    kind = "movie" if str(data.get("media_type") or "") == "movie" else "show"
+    files: dict[str, dict[str, Any]] = {}
+    if kind == "movie":
+        for f in data.get("files") or []:
+            fid = str((f or {}).get("id") or "") if isinstance(f, Mapping) else ""
+            if fid:
+                files[fid] = {"edition": str(f.get("edition") or ""), "duration_ms": as_int(f.get("duration_ms"))}
+    for season in data.get("seasons") or []:
+        if not isinstance(season, Mapping):
+            continue
+        s = as_int(season.get("season_number"))
+        for ep in season.get("episodes") or []:
+            if not isinstance(ep, Mapping):
+                continue
+            e = as_int(ep.get("episode_number"))
+            for f in ep.get("files") or []:
+                fid = str((f or {}).get("id") or "") if isinstance(f, Mapping) else ""
+                if fid and s is not None and e is not None:
+                    files[fid] = {"season": s, "episode": e, "tmdb_episode_id": as_int(ep.get("tmdb_episode_id")),
+                                  "edition": str(f.get("edition") or ""), "duration_ms": as_int(f.get("duration_ms"))}
+    return {"type": kind, "title": str(data.get("title") or "").strip(), "library_id": str(data.get("library_id") or ""),
+            "ids": _title_ids(data), "files": files}
+
+
+def _title_complete(data: Mapping[str, Any]) -> bool:
+    kind = data.get("media_type")
+    if kind not in ("movie", "tv"):
+        return kind is not None
+    return isinstance(data.get("files" if kind == "movie" else "seasons"), list)
+
+
+class TitleUnavailable(RuntimeError):
+    pass
+
+
+class TitleReader:
+    def __init__(self, adapter: Any, *, feature: str) -> None:
+        self.adapter = adapter
+        self.feature = feature
+        self.seen: dict[str, dict[str, Any] | None] = {}
+
+    def get(self, media_id: str) -> dict[str, Any] | None:
+        mid = str(media_id or "").strip()
+        if not mid:
+            return None
+        if mid not in self.seen:
+            self.seen[mid] = self._read(mid)
+        rec = self.seen[mid]
+        return dict(rec) if rec is not None else None
+
+    def _read(self, mid: str) -> dict[str, Any] | None:
+        try:
+            resp = tofa_request(self.adapter, "GET", f"/media/{quote(mid, safe='')}", params={"title_files_only": "true"})
+        except requests.RequestException as exc:
+            raise TitleUnavailable("tofa_title_unavailable") from exc
+        if resp.status_code == 404:
+            return None
+        data = safe_json(resp) if resp.status_code == 200 else None
+        if not isinstance(data, Mapping) or str(data.get("id") or "") != mid or not _title_complete(data):
+            _dbg(self.feature, "detail_lookup_failed", media_id=mid, status=resp.status_code)
+            raise TitleUnavailable("tofa_title_unavailable")
+        if data.get("media_type") not in ("movie", "tv"):
+            return None
+        rec = _title_record(data)
+        return rec if rec["files"] else None
+
+
+def title_record(adapter: Any, media_id: str, *, feature: str, titles: TitleReader | None = None) -> dict[str, Any] | None:
+    return (titles or TitleReader(adapter, feature=feature)).get(media_id)
+
+
+def record_target(rec: Mapping[str, Any], file_id: str) -> tuple[str, Any, str] | None:
+    entry = (rec.get("files") or {}).get(file_id)
+    if not isinstance(entry, Mapping):
+        return None
+    if rec.get("type") == "movie":
+        return "movie", None, str(entry.get("edition") or "")
+    return "episode", (entry.get("season"), entry.get("episode")), str(entry.get("edition") or "")
+
+
+def record_editions(rec: Mapping[str, Any], kind: str, coord: Any) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for fid, entry in (rec.get("files") or {}).items():
+        if not isinstance(entry, Mapping):
+            continue
+        if kind == "episode" and (entry.get("season"), entry.get("episode")) != tuple(coord or ()):
+            continue
+        out.setdefault(str(entry.get("edition") or ""), []).append(str(fid))
+    return out
+
+
+def record_default_files(rec: Mapping[str, Any], kind: str, coord: Any) -> list[str]:
+    editions = record_editions(rec, kind, coord)
+    if not editions:
+        return []
+    key = "" if "" in editions else sorted(editions)[0]
+    return list(editions[key])
+
+
+def record_metadata(rec: Mapping[str, Any], file_id: str) -> dict[str, Any] | None:
+    hit = record_target(rec, file_id)
+    ids = dict(rec.get("ids") or {})
+    if hit is None or not ids:
+        return None
+    title = rec.get("title") or None
+    if hit[0] == "movie":
+        return {"media_type": "movie", "ids": ids, "title": title, "year": None, "season": None, "number": None}
+    out_ids = {f"{k}_show": v for k, v in ids.items()}
+    tmdb_episode = ((rec.get("files") or {}).get(file_id) or {}).get("tmdb_episode_id")
+    if tmdb_episode:
+        out_ids["tmdb_episode"] = str(tmdb_episode)
+    season, episode = hit[1]
+    return {"media_type": "episode", "ids": out_ids, "title": title, "year": None, "season": season, "number": episode}
+
+
+def _title_lookup(adapter: Any, path: str, params: Mapping[str, Any]) -> requests.Response:
+    try:
+        return tofa_request(adapter, "GET", path, params=params)
+    except requests.RequestException as exc:
+        raise TitleUnavailable("tofa_title_unavailable") from exc
+
+
+def _search_hits(adapter: Any, title: Any, tmdb: str, *, movie: bool) -> dict[str, str]:
+    name = str(title or "").strip()
+    if not name or not tmdb:
+        return {}
+    resp = _title_lookup(adapter, "/search", {"q": name, "limit": 20})
+    data = safe_json(resp) if resp.status_code == 200 else None
+    rows = data.get("movies") if isinstance(data, Mapping) else None
+    if not isinstance(rows, list):
+        raise TitleUnavailable("tofa_title_unavailable")
+    return {str(r["id"]): str(r.get("library_id") or "") for r in rows if isinstance(r, Mapping) and r.get("id")
+            and str(r.get("tmdb_id") or "") == tmdb and (str(r.get("media_type") or "") == "movie") == movie}
+
+
+def _search_title(adapter: Any, title: Any, tmdb: str, *, movie: bool) -> str:
+    hits = _search_hits(adapter, title, tmdb, movie=movie)
+    return next(iter(hits)) if len(hits) == 1 else ""
+
+
+def _allowed_copy(adapter: Any, item: Mapping[str, Any], tmdb: str, skip: str, allowed: set[str], *, movie: bool,
+                  titles: TitleReader) -> tuple[dict[str, Any], Any] | None:
+    title = item.get("title") if movie else item.get("series_title") or item.get("show_title")
+    found: list[tuple[dict[str, Any], Any]] = []
+    for mid, lid in _search_hits(adapter, title, tmdb, movie=movie).items():
+        if mid == skip or lid not in allowed:
+            continue
+        rec = titles.get(mid)
+        if rec is None or str(rec.get("library_id") or "") not in allowed:
+            continue
+        coord = None if movie else _episode_coord(rec, item, tmdb)
+        if (movie and rec.get("type") == "movie") or coord is not None:
+            found.append((rec, coord))
+    return found[0] if len(found) == 1 else None
+
+
+def _by_tmdb(adapter: Any, tmdb: str, *, movie: bool, season: int | None = None, episode: int | None = None) -> str:
+    params: dict[str, Any] = {"media_type": "movie" if movie else "tv"}
+    if not movie:
+        if season is None or episode is None:
+            return ""
+        params.update(season=season, episode=episode)
+    resp = _title_lookup(adapter, f"/media/by-tmdb/{quote(tmdb, safe='')}", params)
+    if resp.status_code in (400, 404):
+        return ""
+    data = safe_json(resp) if resp.status_code == 200 else None
+    if not isinstance(data, Mapping) or not str(data.get("media_id") or ""):
+        raise TitleUnavailable("tofa_title_unavailable")
+    return str(data["media_id"])
+
+
+def _episode_coord(rec: Mapping[str, Any], item: Mapping[str, Any], show_tmdb: str = "") -> tuple[int, int] | None:
+    ids = ids_of_value(item.get("ids") if isinstance(item.get("ids"), Mapping) else {})
+    show_ids = ids_of_value(item.get("show_ids") if isinstance(item.get("show_ids"), Mapping) else {})
+    show = str(show_ids.get("tmdb") or show_tmdb or "")
+    own_tmdb = as_int(ids.get("tmdb")) if show and str(ids.get("tmdb") or "") != show else None
+    coords: dict[tuple[int, int], int | None] = {}
+    for entry in (rec.get("files") or {}).values():
+        if isinstance(entry, Mapping) and entry.get("season") is not None and entry.get("episode") is not None:
+            coords[(int(entry["season"]), int(entry["episode"]))] = as_int(entry.get("tmdb_episode_id"))
+    if own_tmdb:
+        hits = [coord for coord, tmdb_ep in coords.items() if tmdb_ep == own_tmdb]
+        if len(hits) == 1:
+            return hits[0]
+        if len(hits) > 1:
+            return None
+    s, e = as_int(item.get("season")), as_int(item.get("episode"))
+    if s is None or e is None or (s, e) not in coords:
+        return None
+    have = coords[(s, e)]
+    if own_tmdb and have and have != own_tmdb:
+        return None
+    return s, e
+
+
+def _tmdb_for(adapter: Any, ids: Any, entity: str) -> str:
+    from .._tmdb_lookup import TmdbLookupUnavailable, tmdb_id_for
+
+    try:
+        return tmdb_id_for(adapter, ids, entity)
+    except TmdbLookupUnavailable as exc:
+        raise TitleUnavailable("tofa_title_unavailable") from exc
+
+
+def find_title(adapter: Any, item: Mapping[str, Any], *, feature: str,
+               allowed: Iterable[str] | None = None) -> tuple[dict[str, Any], str, Any] | None:
+    wanted = {str(v) for v in allowed or () if str(v)}
+    titles = TitleReader(adapter, feature=feature)
+    typ = _norm_type(item)
+    failed: TitleUnavailable | None = None
+    if typ == "movie":
+        try:
+            tmdb = _tmdb_for(adapter, item.get("ids"), "movie")
+        except TitleUnavailable as exc:
+            tmdb, failed = "", exc
+        try:
+            mid = _by_tmdb(adapter, tmdb, movie=True) if tmdb else ""
+        except TitleUnavailable as exc:
+            mid, failed = "", exc
+        mid = mid or _search_title(adapter, item.get("title"), tmdb, movie=True)
+        rec = titles.get(mid) if mid else None
+        if rec is None or rec.get("type") != "movie":
+            if failed:
+                raise failed
+            return None
+        if wanted and str(rec.get("library_id") or "") not in wanted:
+            other = _allowed_copy(adapter, item, tmdb, mid, wanted, movie=True, titles=titles)
+            rec = other[0] if other else rec
+        return rec, "movie", None
+    if typ != "episode":
+        return None
+    tmdb = _tmdb_for(adapter, item.get("show_ids"), "tv")
+    if not tmdb:
+        return None
+    try:
+        mid = _by_tmdb(adapter, tmdb, movie=False, season=as_int(item.get("season")), episode=as_int(item.get("episode")))
+    except TitleUnavailable as exc:
+        mid, failed = "", exc
+    rec = titles.get(mid) if mid else None
+    coord = _episode_coord(rec, item, tmdb) if rec is not None else None
+    if coord is None:
+        found = _search_title(adapter, item.get("series_title") or item.get("show_title"), tmdb, movie=False)
+        rec = titles.get(found) if found and found != mid else rec
+        coord = _episode_coord(rec, item, tmdb) if rec is not None else None
+    if rec is None or coord is None:
+        if failed:
+            raise failed
+        return None
+    if wanted and str(rec.get("library_id") or "") not in wanted:
+        other = _allowed_copy(adapter, item, tmdb, mid, wanted, movie=False, titles=titles)
+        rec, coord = other if other else (rec, coord)
+    return rec, "episode", coord
 
 
 def feed_changes(adapter: Any, cursor: str, *, feature: str) -> tuple[list[dict[str, Any]], str, bool]:

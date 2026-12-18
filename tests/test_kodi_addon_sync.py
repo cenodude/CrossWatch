@@ -1311,6 +1311,77 @@ def test_lost_viewer_state_fails_reads_and_rebuilds_from_a_full_upload(damage: s
     assert titles(cfg, "history") == {"Fight Club"}
 
 
+def count_library_reads(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
+    seen = {"inventory": 0, "view": 0}
+    read, strict = addon_sync._read, addon_sync._read_strict
+
+    def counting(path):
+        if path.name.endswith(".inventory.json"):
+            seen["inventory"] += 1
+        return read(path)
+
+    def counting_strict(path):
+        if path.name.endswith(".view.json"):
+            seen["view"] += 1
+        return strict(path)
+
+    monkeypatch.setattr(addon_sync, "_read", counting)
+    monkeypatch.setattr(addon_sync, "_read_strict", counting_strict)
+    return seen
+
+
+def test_ready_checks_and_quiet_pings_skip_the_library_files(monkeypatch: pytest.MonkeyPatch):
+    cfg = make_cfg()
+    ping(cfg)
+    full(cfg)
+    seen = count_library_reads(monkeypatch)
+    assert addon_sync.addon_ready(cfg, "default")
+    assert ping(cfg)["queue_pending"] == 0
+    assert addon_sync.pending_changes(cfg, "default") == []
+    assert seen == {"inventory": 0, "view": 0}
+    assert not [key for key in addon_sync._CACHE if key.endswith((".inventory.json", ".view.json"))]
+
+
+def test_one_client_reads_the_library_once_for_rows_and_writes(monkeypatch: pytest.MonkeyPatch):
+    cfg = make_cfg()
+    ping(cfg)
+    full(cfg, movies=[unwatched()])
+    seen = count_library_reads(monkeypatch)
+    watch_fight_club(cfg)
+    assert seen == {"inventory": 1, "view": 1}
+    assert [c["params"]["playcount"] for c in queue(cfg)["changes"]] == [1]
+    assert not [key for key in addon_sync._CACHE if key.endswith((".inventory.json", ".view.json"))]
+
+
+def test_a_delta_during_a_sync_is_seen_by_the_next_write(monkeypatch: pytest.MonkeyPatch):
+    cfg = make_cfg()
+    ping(cfg)
+    full(cfg, movies=[unwatched()])
+    client = addon_sync.addon_client(cfg, "default")
+    assert client is not None
+    row = client.get_movies()[0]
+    seen = count_library_reads(monkeypatch)
+    client.get_movies()
+    assert seen["inventory"] == 0
+    delta(cfg, movies=[unwatched(uniqueid={"tmdb": "551"}, title="Other")])
+    seen["inventory"] = 0
+    with pytest.raises(KodiAuthError) as err:
+        client.set_target("movie", 12, {"playcount": 1}, {"_kodi_raw": row})
+    assert err.value.reason == "stale_target"
+    assert seen["inventory"] == 1
+
+
+def test_missing_head_is_rebuilt_from_the_inventory():
+    cfg = make_cfg()
+    ping(cfg)
+    full(cfg)
+    addon_sync._path("default", "head").unlink()
+    addon_sync._CACHE.clear()
+    assert addon_sync.addon_ready(cfg, "default")
+    assert addon_sync._path("default", "head").exists()
+    assert addon_sync.AddonKodiClient(cfg, "default").get_sources() == [{"file": "nfs://nas/movies/", "label": "Movies"}]
+
+
 def test_corrupt_change_log_line_fails_reads():
     cfg = make_cfg()
     ping(cfg)
@@ -1706,7 +1777,7 @@ def test_second_connection_on_the_same_library_is_refused():
     other = addon_sync.handle_ping(cfg, "kodi2", {"event": "ping", "device": {"id": "dev-2"},
                                                   "library_sync": {"version": 1, "enabled": True, "library_id": "lib-1",
                                                                    "viewers": [{"viewer_id": "kv-9", "name": "user9"}]}})
-    assert other["enabled"] is False and other["reason"] == "library_has_sync_device"
+    assert other is not None and other["enabled"] is False and other["reason"] == "library_has_sync_device"
     with pytest.raises(addon_sync.SyncRequestError) as err:
         addon_sync.receive_upload(cfg, "kodi2", full_body(viewer_id="kv-9", upload_id="u-k2"), device_id="dev-2")
     assert err.value.code == "sync_disabled"
@@ -1784,7 +1855,7 @@ def test_library_holder_is_found_without_the_instance_field():
     other = addon_sync.handle_ping(cfg, "kodi2", {"event": "ping", "device": {"id": "dev-2"},
                                                   "library_sync": {"version": 1, "enabled": True, "library_id": "lib-1",
                                                                    "viewers": [{"viewer_id": "kv-9", "name": "user9"}]}})
-    assert other["reason"] == "library_has_sync_device"
+    assert other is not None and other["reason"] == "library_has_sync_device"
 
 
 def test_ack_needs_the_change_id_of_the_change():
@@ -1867,3 +1938,21 @@ def test_worker_waits_for_the_run_it_started(monkeypatch: pytest.MonkeyPatch):
     addon_sync._PENDING_RUNS.add("default")
     assert addon_sync.run_with_retry("default", ["p1"]) is True
     assert joined == ["mine"]
+
+
+def test_a_view_that_cannot_be_read_from_disk_is_checked_again(tmp_path, monkeypatch):
+    view = tmp_path / "view.json"
+    view.write_text("{}", encoding="utf-8")
+    real = addon_sync._read_strict
+
+    def disk_error(path):
+        raise addon_sync.StateUnreadable(path.name) from OSError("busy")
+
+    monkeypatch.setattr(addon_sync, "_read_strict", disk_error)
+    assert addon_sync._view_ok(view) is False
+    monkeypatch.setattr(addon_sync, "_read_strict", real)
+    assert addon_sync._view_ok(view) is True
+    view.write_text("not json", encoding="utf-8")
+    assert addon_sync._view_ok(view) is False
+    assert addon_sync._VIEW_OK[str(view)][2] is False
+    addon_sync._VIEW_OK.pop(str(view), None)

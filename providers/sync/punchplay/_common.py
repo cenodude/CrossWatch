@@ -3,7 +3,6 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
-import copy
 import hashlib
 import json
 import os
@@ -18,6 +17,7 @@ from typing import Any, Iterable, Iterator, Mapping, Sequence
 from cw_platform import capture_mode
 from cw_platform.config_base import state_dir as cw_state_dir
 from cw_platform.log_context import log_run_id
+from cw_platform.memory_release import register_cache
 from cw_platform.provider_instances import resolve_provider_block
 from cw_platform.run_control import raise_if_cancelled
 from .._pagination import PageGuard, page_numbers
@@ -609,8 +609,9 @@ def snapshot_pages(adapter: Any, resource: str, *, feature: str, limit: int = PA
 
 _FEED_GUARD = threading.Lock()
 _FEED_LOCKS: dict[str, threading.RLock] = {}
-_RUN_FEEDS: dict[str, tuple[str, dict[str, Any], bool]] = {}
+_FEED_RUNS: dict[str, tuple[str, str]] = {}
 _WRITTEN: dict[str, tuple[str, float]] = {}
+_WRITE_GEN: dict[str, int] = {}
 _ZONELESS_STAMP = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?$")
 
 
@@ -632,6 +633,10 @@ def _feed_lock(identity: str) -> threading.RLock:
 
 def _feed_path(identity: str) -> Path:
     return _state_dir() / "punchplay" / f"feed.{hashlib.sha256(identity.encode()).hexdigest()[:32]}.json"
+
+
+def _written_path(identity: str, resource: str) -> Path:
+    return _state_dir() / "punchplay" / f"written.{hashlib.sha256(identity.encode()).hexdigest()[:32]}.{resource}.json"
 
 
 def _empty_feed(cursor: str | None = None) -> dict[str, Any]:
@@ -747,15 +752,34 @@ def feed_written(adapter: Any) -> None:
         return
     with _FEED_GUARD:
         _WRITTEN[identity] = (log_run_id.get() or "", time.monotonic())
-        memo = _RUN_FEEDS.get(identity)
-        if memo is not None:
-            _RUN_FEEDS[identity] = (memo[0], memo[1], False)
+        _WRITE_GEN[identity] = _WRITE_GEN.get(identity, 0) + 1
+        _FEED_RUNS.pop(identity, None)
+    for resource in SNAPSHOT_RESOURCES:
+        try:
+            _written_path(identity, resource).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _drop_written_files() -> None:
+    try:
+        paths = list((_state_dir() / "punchplay").glob("written.*.json"))
+    except OSError:
+        return
+    for path in paths:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+register_cache("punchplay_written", _drop_written_files)
 
 
 def _drop_feed(identity: str) -> None:
     with _feed_lock(identity):
         with _FEED_GUARD:
-            _RUN_FEEDS.pop(identity, None)
+            _FEED_RUNS.pop(identity, None)
         try:
             _feed_path(identity).unlink(missing_ok=True)
         except OSError:
@@ -774,15 +798,14 @@ def _wrote_lately(identity: str) -> bool:
 def _feed_rows(adapter: Any, identity: str, resource: str, feature: str) -> list[dict[str, Any]]:
     run = log_run_id.get() or ""
     with _feed_lock(identity):
-        with _FEED_GUARD:
-            memo = _RUN_FEEDS.get(identity)
-        current = memo if memo is not None and run and memo[0] == run else None
-        if current is not None and current[2] and resource in current[1]["resources"]:
-            return copy.deepcopy(list(current[1]["resources"][resource].values()))
         path = _feed_path(identity)
-        store = current[1] if current is not None else _load_feed(path)
+        store = _load_feed(path)
+        with _FEED_GUARD:
+            caught_up = bool(run) and _FEED_RUNS.get(identity) == (run, store.get("cursor"))
+        if caught_up and resource in store["resources"]:
+            return list(store["resources"][resource].values())
         try:
-            if not (current is not None and current[2]):
+            if not caught_up:
                 store = _advance_feed(adapter, store)
         except PunchPlayError as exc:
             if exc.status_code in (401, 403):
@@ -795,16 +818,112 @@ def _feed_rows(adapter: Any, identity: str, resource: str, feature: str) -> list
         _save_feed(path, store)
         if run:
             with _FEED_GUARD:
-                _RUN_FEEDS[identity] = (run, store, True)
-        return copy.deepcopy(list(store["resources"][resource].values()))
+                _FEED_RUNS[identity] = (run, str(store.get("cursor") or ""))
+        return list(store["resources"][resource].values())
+
+
+def _written_run_pages(adapter: Any, identity: str, resource: str, feature: str) -> Iterator[Sequence[Mapping[str, Any]]]:
+    run = log_run_id.get() or ""
+    if not run:
+        yield from snapshot_pages(adapter, resource, feature=feature)
+        return
+    with _FEED_GUARD:
+        gen = _WRITE_GEN.get(identity, 0)
+    path = _written_path(identity, resource)
+    with _feed_lock(identity):
+        kept = _load_written(path, run, gen)
+    if kept is not None:
+        for start in range(0, len(kept), PAGE_MAX):
+            yield kept[start:start + PAGE_MAX]
+        return
+    out = _WrittenRows(path, run, gen)
+    try:
+        for page in snapshot_pages(adapter, resource, feature=feature):
+            out.add(page)
+            yield page
+        if out.finish():
+            with _feed_lock(identity):
+                with _FEED_GUARD:
+                    current = _WRITE_GEN.get(identity, 0) == gen
+                if current:
+                    out.keep()
+    finally:
+        out.discard()
+
+
+class _WrittenRows:
+    def __init__(self, path: Path, run: str, gen: int) -> None:
+        self.path = path
+        self.tmp = Path(f"{path}.{secrets.token_hex(4)}.tmp")
+        self.handle: Any = None
+        self.rows = 0
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            self.handle = open(self.tmp, "w", encoding="utf-8")
+            self.handle.write(json.dumps({"run": run, "gen": gen}, ensure_ascii=False)[:-1] + ',"rows":[')
+        except Exception:
+            self.discard()
+
+    def add(self, page: Sequence[Mapping[str, Any]]) -> None:
+        if self.handle is None:
+            return
+        try:
+            for row in page:
+                self.handle.write(("," if self.rows else "") + json.dumps(row, ensure_ascii=False))
+                self.rows += 1
+        except Exception:
+            self.discard()
+
+    def finish(self) -> bool:
+        if self.handle is None:
+            return False
+        try:
+            self.handle.write("]}")
+            self.handle.close()
+            self.handle = None
+            return True
+        except Exception:
+            self.discard()
+            return False
+
+    def keep(self) -> None:
+        try:
+            self.tmp.replace(self.path)
+        except OSError:
+            pass
+
+    def discard(self) -> None:
+        if self.handle is not None:
+            try:
+                self.handle.close()
+            except Exception:
+                pass
+            self.handle = None
+        try:
+            self.tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _load_written(path: Path, run: str, gen: int) -> list[dict[str, Any]] | None:
+    data = read_json(path, None)
+    if not isinstance(data, dict) or data.get("run") != run or data.get("gen") != gen:
+        return None
+    rows = data.get("rows")
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        return None
+    return rows
 
 
 def resource_pages(adapter: Any, resource: str, *, feature: str) -> Iterator[Sequence[Mapping[str, Any]]]:
     if resource not in SNAPSHOT_RESOURCES:
         raise PunchPlayError(f"unsupported snapshot resource: {resource}")
     identity = _feed_identity(adapter)
-    if identity is None or _capture_active() or _wrote_lately(identity):
+    if identity is None or _capture_active():
         yield from snapshot_pages(adapter, resource, feature=feature)
+        return
+    if _wrote_lately(identity):
+        yield from _written_run_pages(adapter, identity, resource, feature)
         return
     try:
         rows = _feed_rows(adapter, identity, resource, feature)

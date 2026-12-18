@@ -17,6 +17,10 @@ _LINKS_FILE = "tmdb_imdb_links.json"
 _LINKS_LOCK = threading.Lock()
 
 
+class TmdbLookupUnavailable(RuntimeError):
+    pass
+
+
 def _links_path() -> Path:
     from cw_platform.config_base import state_dir
 
@@ -76,6 +80,39 @@ def tmdb_provider(adapter: Any) -> Any | None:
         return provider
     except Exception:
         return None
+
+
+def tmdb_id_for(adapter: Any, ids: Mapping[str, Any] | None, entity: str) -> str:
+    ids = ids if isinstance(ids, Mapping) else {}
+    tmdb = str(ids.get("tmdb") or "").strip()
+    if tmdb.isdigit():
+        return tmdb
+    provider = tmdb_provider(adapter)
+    if provider is None:
+        return ""
+    imdb = str(ids.get("imdb") or "").strip().lower()
+    tvdb = str(ids.get("tvdb") or "").strip()
+    lookups: list[tuple[str, str]] = []
+    if imdb.startswith("tt") and imdb[2:].isdigit():
+        lookups.append(("find_imdb", imdb))
+    if tvdb.isdigit():
+        lookups.append(("find_tvdb", tvdb))
+    failed: Exception | None = None
+    for name, value in lookups:
+        find = getattr(provider, name, None)
+        if not callable(find):
+            continue
+        try:
+            found = find(value, entity)
+        except Exception as exc:
+            failed = exc
+            continue
+        tmdb = str(found.get("tmdb") or "").strip() if isinstance(found, Mapping) else ""
+        if tmdb.isdigit():
+            return tmdb
+    if failed is not None:
+        raise TmdbLookupUnavailable("tmdb_lookup_unavailable") from failed
+    return ""
 
 
 def _target(item: Mapping[str, Any]) -> tuple[str, str]:

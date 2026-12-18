@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -195,7 +197,7 @@ def _mdblist_adapter(*, rewatches: bool = True) -> SimpleNamespace:
 
 
 def test_mdblist_rewatch_index_reads_per_play_rows(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[dict[str, object]] = []
+    calls: list[dict[str, Any]] = []
 
     def fake_request(adapter, method, url, **kwargs):
         calls.append({"method": method, "url": url, **kwargs})
@@ -229,7 +231,7 @@ def test_mdblist_rewatch_index_reads_per_play_rows(monkeypatch: pytest.MonkeyPat
 
 
 def test_mdblist_rewatch_add_uses_report_added_and_confirms_new_play(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[dict[str, object]] = []
+    calls: list[dict[str, Any]] = []
 
     def fake_request(adapter, method, url, **kwargs):
         calls.append({"method": method, "url": url, **kwargs})
@@ -306,7 +308,7 @@ def test_mdblist_rewatch_add_marks_acknowledged_play_skipped(monkeypatch: pytest
 
 
 def test_mdblist_rewatch_remove_uses_play_id(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[dict[str, object]] = []
+    calls: list[dict[str, Any]] = []
 
     def fake_request(adapter, method, url, **kwargs):
         calls.append({"method": method, "url": url, **kwargs})
@@ -335,7 +337,7 @@ def test_mdblist_rewatch_remove_uses_play_id(monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_mdblist_rewatch_remove_without_play_id_does_not_unwatch_item(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[dict[str, object]] = []
+    calls: list[dict[str, Any]] = []
 
     def fake_request(adapter, method, url, **kwargs):
         calls.append({"method": method, "url": url, **kwargs})
@@ -392,7 +394,7 @@ def test_mdblist_rewatch_index_incomplete_snapshot_raises(monkeypatch: pytest.Mo
 
 
 def test_mdblist_rewatch_remove_show_falls_back_to_item_remove(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[dict[str, object]] = []
+    calls: list[dict[str, Any]] = []
 
     def fake_request(adapter, method, url, **kwargs):
         calls.append({"method": method, "url": url, **kwargs})
@@ -527,7 +529,7 @@ def test_mdblist_rewatch_add_matches_millisecond_watched_at(monkeypatch: pytest.
 
 
 def test_mdblist_rewatch_add_chunks_stay_under_play_report_cap(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[dict[str, object]] = []
+    calls: list[dict[str, Any]] = []
 
     def fake_request(adapter, method, url, **kwargs):
         calls.append({"method": method, "url": url, **kwargs})
@@ -639,7 +641,7 @@ def test_mdblist_episode_tmdb_bucket_is_posted(monkeypatch) -> None:
         cfg=SimpleNamespace(timeout=1.0, max_retries=0),
         config={"mdblist": {"auth_method": "api_key", "api_key": "k"}},
     )
-    calls: list[dict[str, object]] = []
+    calls: list[dict[str, Any]] = []
 
     def fake_request(_adapter, method, url, **kwargs):
         calls.append({"method": method, "url": url, **kwargs})
@@ -877,7 +879,7 @@ def test_trakt_history_index_keeps_epoch_zero_watched_at(monkeypatch) -> None:
         "year": 1970,
         "watched_at": "1970-01-01T00:00:00Z",
     }
-    saved: dict[str, object] = {}
+    saved: dict[str, Any] = {}
 
     monkeypatch.setattr(trakt_history, "_load_cache_doc", lambda: {})
     monkeypatch.setattr(trakt_history, "_save_cache_doc", lambda items, watched_at, validated_at=None, gap=None: saved.update(items=items))
@@ -1107,7 +1109,7 @@ def test_simkl_special_episode_is_available_as_history_source() -> None:
 
 
 def test_simkl_special_episode_remove_uses_episode_lookup_ids(monkeypatch) -> None:
-    requests: list[dict[str, object]] = []
+    requests: list[dict[str, Any]] = []
 
     class Session:
         def post(self, _url, **kwargs):
@@ -1137,7 +1139,7 @@ def test_simkl_special_episode_remove_uses_episode_lookup_ids(monkeypatch) -> No
 
 
 def test_issue_311_simkl_add_sends_episode_lookup_id(monkeypatch) -> None:
-    requests: list[dict[str, object]] = []
+    requests: list[dict[str, Any]] = []
 
     class Session:
         def post(self, _url, **kwargs):
@@ -1175,8 +1177,8 @@ def test_issue_311_simkl_add_sends_episode_lookup_id(monkeypatch) -> None:
     ]
 
 
-def _simkl_add_capture(monkeypatch) -> list[dict[str, object]]:
-    requests: list[dict[str, object]] = []
+def _simkl_add_capture(monkeypatch) -> tuple[list[dict[str, Any]], SimpleNamespace]:
+    requests: list[dict[str, Any]] = []
 
     class Session:
         def post(self, _url, **kwargs):
@@ -1363,7 +1365,7 @@ def _patch_trakt(monkeypatch, fake, tmp_path=None):
     return th
 
 
-def _simkl_ep(season, episode, *, native=None, ep_ids=None, title=None, show_ids=None, series="Dragon Ball Z", bucket="anime"):
+def _simkl_ep(season, episode, *, native=None, ep_ids=None, title=None, show_ids=None, series="Dragon Ball Z", bucket: str | None = "anime"):
     it = {
         "type": "episode",
         "season": season,
@@ -1417,6 +1419,25 @@ def test_dbz_native_numbers_map_to_trakt_season_coordinates(monkeypatch) -> None
     assert len(res["confirmed_keys"]) == 2
     assert res["unresolved"] == []
     assert src == before
+
+
+def test_adds_keep_no_items_in_memory_and_the_sync_end_releases_the_run_maps(monkeypatch) -> None:
+    from cw_platform.memory_release import clear_caches
+
+    fake = _TraktFake(catalog=_dbz_catalog(), show_hits=DBZ_SHOW_HITS, post_payload={"added": {"episodes": 2}, "existing": {}, "not_found": {}})
+    th = _patch_trakt(monkeypatch, fake)
+    th.prepare_source_snapshot([_simkl_ep(1, 40, native=40)])
+    planned = deepcopy(th._SRC_SNAPSHOT["by_key"])
+
+    res = th.add(_trakt_adapter(), [_simkl_ep(1, 40, native=40), _simkl_ep(1, 41, native=41)])
+
+    assert len(res["confirmed_keys"]) == 2
+    assert th._SRC_SNAPSHOT["by_key"] == planned
+    assert th._SHOW_CATALOG_CACHE
+    clear_caches()
+    assert th._SRC_SNAPSHOT["by_key"] == {}
+    assert not th._SHOW_CATALOG_CACHE and not th._SIMKL_MAP_CACHE and not th._DEST_CLAIMS
+    assert th._ALIAS_STATE["items"] == {}
 
 
 def test_monster_split_show_uses_exact_episode_id(monkeypatch) -> None:
@@ -1554,7 +1575,7 @@ def test_mod_trakt_passes_through_exact_fields(monkeypatch) -> None:
         _is_enabled=lambda f: True,
         key_of=lambda it: "SHOULD_NOT_BE_USED",
     )
-    out = mod.TRAKTModule.add(adapter, "history", [{"a": 1}, {"b": 2}, {"c": 3}, {"d": 4}])
+    out = mod.TRAKTModule.add(cast(Any, adapter), "history", [{"a": 1}, {"b": 2}, {"c": 3}, {"d": 4}])
 
     assert out["confirmed_keys"] == ["k1"]
     assert out["count"] == 1
@@ -1608,8 +1629,8 @@ def test_applier_prefers_provider_unresolved_keys(monkeypatch) -> None:
 
 
 def test_applier_dedupes_provider_unresolved_rows(monkeypatch) -> None:
-    stored: list[dict[str, object]] = []
-    emitted: list[dict[str, object]] = []
+    stored: list[dict[str, Any]] = []
+    emitted: list[dict[str, Any]] = []
 
     def record(_dst, _feature, items, **_kwargs):
         stored.extend(dict(item) for item in items)

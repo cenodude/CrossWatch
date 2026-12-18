@@ -94,6 +94,7 @@ def test_manifest_registration_and_ops(silo: Any) -> None:
 
     assert MODULES["SYNC"]["_mod_SILO"] == "providers.sync._mod_SILO"
     ops = load_sync_ops("SILO")
+    assert ops is not None
     assert ops.name() == "SILO" and provider_display_label("SILO") == "Silo"
     assert dict(ops.features()) == {"watchlist": True, "ratings": True, "history": True, "progress": True, "playlists": True, "collection": True}
     assert sync_provider_supports_feature("SILO", "history") is True
@@ -278,7 +279,9 @@ def test_history_add_without_duration_is_unresolved_and_remove_unmarks(silo: Any
     from providers.sync.silo import _common
 
     adapter, server = silo
-    _common.library(adapter).movies["movie-tmdb-100"]["runtime"] = None
+    lib = _common.library(adapter)
+    lib.movies["movie-tmdb-100"]["runtime"] = None
+    _common._save_library(adapter, lib)
     server.on("GET", "/progress", lambda kw: _page([]))
     server.on("GET", "/catalog/items/movie-tmdb-100", lambda kw: ResponseStub(200, {"content_id": "movie-tmdb-100", "runtime": None, "versions": []}))
     res = adapter.add("history", [{"type": "movie", "ids": {"tmdb": "100"}, "watched_at": "2024-06-01T20:00:00Z"}])
@@ -296,7 +299,9 @@ def test_history_add_without_runtime_uses_file_duration(silo: Any) -> None:
     from providers.sync.silo import _common
 
     adapter, server = silo
-    _common.library(adapter).movies["movie-tmdb-100"]["runtime"] = None
+    lib = _common.library(adapter)
+    lib.movies["movie-tmdb-100"]["runtime"] = None
+    _common._save_library(adapter, lib)
     sent: list[Any] = []
     after: list[dict[str, Any]] = []
 
@@ -374,7 +379,7 @@ def test_show_with_only_tmdb_resolves_through_cached_series_details(silo: Any, t
 
     assert res["confirmed_keys"] == ["tmdb:77#show", "tmdb:200"]
     assert server.count("GET", "/catalog/items/series-tvdb-300") == 1
-    _common._LIBRARIES.clear()
+    _common.forget_library(adapter)
     lib = _common.library(adapter)
     assert lib.series["series-tvdb-300"]["ids"] == {"tvdb": "300", "tmdb": "77", "imdb": "tt77"}
     assert server.count("GET", "/catalog/items/series-tvdb-300") == 1
@@ -422,6 +427,7 @@ def test_episode_minimal_carries_enriched_show_ids(silo: Any) -> None:
     item = _common.minimal_for(lib, "episode-tvdb-300-1-1")
 
     assert item == {"type": "episode", "show_ids": {"tvdb": "300", "tmdb": "77"}, "ids": {}, "season": 1, "episode": 1, "series_title": "Gamma", "title": "Pilot"}
+    assert item is not None
     assert _common.key_of(item) == "tmdb:77#s01e01"
     assert _common.minimal_for(lib, "episode-tvdb-999-2-3") == {"type": "episode", "show_ids": {"tvdb": "999"}, "ids": {}, "season": 2, "episode": 3}
     assert _common.minimal_for(lib, "local-abc") is None
@@ -438,7 +444,7 @@ def test_interactive_sync_search_uses_silo_catalog(silo: Any) -> None:
     from services.interactive_sync_catalogs import destination_rows, search_catalogs
 
     adapter, server = silo
-    server.on("GET", "/catalog/items/series-tvdb-300", lambda kw: ResponseStub(200, {"tmdb_id": "77", "imdb_id": "tt77", "tvdb_id": "300"}))
+    server.on("GET", "/catalog/items/series-tvdb-300", lambda kw: ResponseStub(200, {"content_id": "series-tvdb-300", "tmdb_id": "77", "imdb_id": "tt77", "tvdb_id": "300"}))
     seen: list[Any] = []
 
     def search(kw: dict[str, Any]) -> ResponseStub:
@@ -451,7 +457,8 @@ def test_interactive_sync_search_uses_silo_catalog(silo: Any) -> None:
     cfg = {"silo": {"instances": {"P1": dict(adapter.config["silo"])}}}
     row = {"provider": "SILO", "instance": "P1", "item": {"type": "show"}}
 
-    assert {"id": "destination", "label": "SILO library"} in search_catalogs(cfg, row)["catalogs"]
+    catalogs = search_catalogs(cfg, row)["catalogs"]
+    assert isinstance(catalogs, list) and {"id": "destination", "label": "SILO library"} in catalogs
     rows = destination_rows(None, cfg, row, cfg["silo"]["instances"]["P1"], "Gam", "show")
 
     assert seen[0] == {"q": "Gam", "type": "series", "limit": 20, "skip_total": "true"}
@@ -535,7 +542,7 @@ def test_library_presence_fails_open_when_the_library_cannot_be_read(silo: Any) 
     from providers.sync.silo import _common
 
     adapter, server = silo
-    _common._LIBRARIES.clear()
+    _common.forget_library(adapter)
     server.on("GET", "/catalog", lambda kw: ResponseStub(502, {}))
     res = OPS.library_presence(adapter.config, [{"type": "movie", "ids": {"tmdb": "999"}}], feature="history")
     assert res == [{"status": "unknown", "reason": "index_unavailable"}]
@@ -569,7 +576,7 @@ def test_title_matching_skips_ambiguous_titles(silo: Any) -> None:
     adapter, server = silo
     MOVIES.append({"content_id": "movie-tmdb-101", "type": "movie", "title": "Alpha", "year": 2024, "runtime": 100})
     try:
-        _common._LIBRARIES.clear()
+        _common.forget_library(adapter)
         loose = SILOModule({**adapter.config, "silo": {**adapter.config["silo"], "strict_id_matching": False}})
         lib = _common.library(loose)
         assert _common.resolve_item(loose, lib, {"type": "movie", "ids": {}, "title": "Alpha", "year": 2024}, feature="history")[0] == ""
@@ -601,6 +608,7 @@ def test_history_title_read_asks_only_for_the_items_and_keeps_the_full_read_keys
 
     rows = _history.read_titles(adapter, items)
 
+    assert rows is not None
     assert sorted(rows) == ["tmdb:100", "tvdb:300#s01e02"]
     assert all(row["watched"] and "watched_at" not in row for row in rows.values())
     assert _history.read_titles(adapter, [{"type": "show", "ids": {"tvdb": "300"}}]) is None

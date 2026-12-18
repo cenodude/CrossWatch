@@ -293,3 +293,63 @@ def test_a_batch_still_busy_after_retries_is_unresolved_not_raised(monkeypatch):
     adapter, _ = _adapter(monkeypatch, {pl.URL_LIST.format(list_id="5"): HEAD, ("POST", items_url): [busy] * 4})
     res = pl.add(adapter, "list:5", [HEAT])
     assert res["ok"] is False and res["count"] == 0 and res["unresolved"][0]["hint"] == "http:400"
+
+
+def test_a_short_list_read_keeps_the_memo_of_lists_it_missed(monkeypatch, tmp_path):
+    from providers.sync import _playlist_memo as playlist_memo
+    from cw_platform.playlists import PlaylistItem
+
+    monkeypatch.setattr(playlist_memo, "_memo_dir", lambda: tmp_path / "playlist_memo")
+    url = pl.URL_USER_LISTS.format(user_id="77")
+    adapter, session = _adapter(monkeypatch, {url: LISTS})
+    stamp = ("2026-09-16T05:47:25Z", 1)
+    item = [PlaylistItem(key="tmdb:949", item={"type": "movie", "ids": {"tmdb": "949"}})]
+    pl.list_resources(adapter)
+    for lid in ("5", "8"):
+        playlist_memo.memo_put("simkl", "default", lid, stamp, item)
+
+    session.routes[url] = {"pagination": {"page": 1, "total_pages": 1, "total_items": 2}, "lists": LISTS["lists"][:1]}
+    pl.list_resources(adapter)
+    assert playlist_memo.memo_get("simkl", "default", "8", stamp) == item
+
+    session.routes[url] = {"pagination": {"page": 1, "total_pages": 1, "total_items": 1}, "lists": LISTS["lists"][:1]}
+    pl.list_resources(adapter)
+    assert playlist_memo.memo_get("simkl", "default", "8", stamp) is None
+    assert playlist_memo.memo_get("simkl", "default", "5", stamp) == item
+
+
+@pytest.mark.parametrize("answer", [
+    {},
+    {"pagination": {"page": 1, "total_pages": 1, "total_items": "2"}, "lists": LISTS["lists"][:1]},
+    {"pagination": {"page": 1, "total_pages": 1}, "lists": [LISTS["lists"][0], {"id": 8, "name": "Shared"}]},
+    {"pagination": {"page": 1, "total_pages": 1}, "lists": [LISTS["lists"][0], {"id": 8, "name": "Shared", "media_type": "podcast"}]},
+])
+def test_an_odd_list_read_keeps_every_memo(monkeypatch, tmp_path, answer):
+    from providers.sync import _playlist_memo as playlist_memo
+    from cw_platform.playlists import PlaylistItem
+
+    monkeypatch.setattr(playlist_memo, "_memo_dir", lambda: tmp_path / "playlist_memo")
+    url = pl.URL_USER_LISTS.format(user_id="77")
+    adapter, session = _adapter(monkeypatch, {url: LISTS})
+    stamp = ("2026-09-16T05:47:25Z", 1)
+    item = [PlaylistItem(key="tmdb:949", item={"type": "movie", "ids": {"tmdb": "949"}})]
+    pl.list_resources(adapter)
+    playlist_memo.memo_put("simkl", "default", "8", stamp, item)
+    session.routes[url] = answer
+    pl.list_resources(adapter)
+    assert playlist_memo.memo_get("simkl", "default", "8", stamp) == item
+
+
+def test_an_empty_list_answer_with_a_zero_count_drops_the_memos(monkeypatch, tmp_path):
+    from providers.sync import _playlist_memo as playlist_memo
+    from cw_platform.playlists import PlaylistItem
+
+    monkeypatch.setattr(playlist_memo, "_memo_dir", lambda: tmp_path / "playlist_memo")
+    url = pl.URL_USER_LISTS.format(user_id="77")
+    adapter, session = _adapter(monkeypatch, {url: LISTS})
+    stamp = ("2026-09-16T05:47:25Z", 1)
+    pl.list_resources(adapter)
+    playlist_memo.memo_put("simkl", "default", "8", stamp, [PlaylistItem(key="tmdb:949", item={"type": "movie", "ids": {"tmdb": "949"}})])
+    session.routes[url] = {"pagination": {"page": 1, "total_pages": 1, "total_items": 0}}
+    pl.list_resources(adapter)
+    assert playlist_memo.memo_get("simkl", "default", "8", stamp) is None

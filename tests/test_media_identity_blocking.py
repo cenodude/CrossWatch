@@ -64,6 +64,35 @@ def test_legacy_frozen_show_is_thawed_by_its_typed_key(tmp_path, monkeypatch, mo
     assert set(module._load()) == {"tmdb:5"}
 
 
+@pytest.mark.parametrize("module_name", [
+    "providers.sync.emby._history",
+    "providers.sync.emby._watchlist",
+    "providers.sync.emby._ratings",
+    "providers.sync.jellyfin._history",
+    "providers.sync.jellyfin._watchlist",
+    "providers.sync.jellyfin._ratings",
+])
+def test_unresolved_rows_leave_ram_after_the_flush(tmp_path, monkeypatch, module_name):
+    module = import_module(module_name)
+    load = getattr(module, "_unres_load", None) or module._load
+    flush = getattr(module, "_unres_flush", None) or module._flush
+    path = tmp_path / "unresolved.json"
+    monkeypatch.setattr(module, "_unresolved_path", lambda: str(path))
+    monkeypatch.setattr(module, "_is_capture_mode", lambda: False)
+    monkeypatch.setattr(module, "_pair_scope", lambda: "pair", raising=False)
+    monkeypatch.setattr(module, "_UNRES_CACHE", {})
+    monkeypatch.setattr(module, "_UNRES_DIRTY", set())
+
+    module._freeze(MOVIE, reason="write_failed")
+    assert set(load()) == {"tmdb:121"} and module._UNRES_CACHE
+    flush()
+    assert not module._UNRES_CACHE and not module._UNRES_DIRTY
+    assert set(json.loads(path.read_text("utf-8"))) == {"tmdb:121"}
+    module._thaw_if_present(["tmdb:121"])
+    flush()
+    assert not module._UNRES_CACHE and json.loads(path.read_text("utf-8")) == {}
+
+
 def _guard(tmp_path, monkeypatch):
     monkeypatch.setattr(_phantoms, "_DIR", str(tmp_path))
     return _phantoms.PhantomGuard("TRAKT", "EMBY", "watchlist", ttl_days=30, enabled=True)

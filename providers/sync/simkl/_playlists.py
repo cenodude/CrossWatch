@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import copy
 import time
 from typing import Any, Iterable, Mapping, Sequence
 from urllib.parse import unquote, urlparse
@@ -10,6 +9,7 @@ from .._pagination import PageGuard, page_numbers
 from cw_platform.id_map import canonical_key, minimal as id_minimal, typed_keys_for_item
 from cw_platform.playlists import PLAYLIST_KIND_REGULAR, PlaylistAuthError, PlaylistItem, PlaylistLinkError, PlaylistPlanError, PlaylistReadOnlyError, PlaylistResource, PlaylistSnapshot, PlaylistUnavailableError
 
+from .._playlist_memo import memo_drop, memo_get, memo_lists, memo_put
 from .._log import log as cw_log
 from ._common import (
     SIMKLFetchError,
@@ -58,9 +58,6 @@ _LIMIT_ERRORS = {"max_items", "max_lists", "max_items_total"}
 _DENIED_ERRORS = {"no_access", "list_error", "private_list"}
 _SIMKL_HOSTS = {"simkl.com", "www.simkl.com"}
 _ROLE_TYPES = {"follower": "followed_list", "collaborator": "collaboration"}
-_SNAPSHOT_MEMO_TTL = 6 * 3600.0
-_SNAPSHOT_MEMO_MAX = 16
-_SNAPSHOT_MEMO: dict[tuple[str, str], tuple[float, tuple[str, Any], list[PlaylistItem]]] = {}
 
 
 class SIMKLPlaylistError(RuntimeError):
@@ -143,6 +140,15 @@ def _resource(adapter: Any, status: str) -> PlaylistResource:
 
 def _mapping(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
+
+
+def _count(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    text = str(value).strip() if isinstance(value, str) else ""
+    return int(text) if text.isdigit() else None
 
 
 def _custom_id(value: Any) -> str:
@@ -256,26 +262,43 @@ def _me(adapter: Any) -> tuple[str, str]:
 
 
 def _user_lists(adapter: Any, user_id: str, me: str, **flags: Any) -> list[PlaylistResource]:
+    return _read_user_lists(adapter, user_id, me, **flags)[0]
+
+
+def _read_user_lists(adapter: Any, user_id: str, me: str, **flags: Any) -> tuple[list[PlaylistResource], list[str], bool]:
     out: list[PlaylistResource] = []
+    ids: list[str] = []
     guard = PageGuard(SIMKLFetchError, "simkl custom lists repeated page")
+    raw = 0
+    clean = True
+    total: Any = None
     for page in page_numbers():
         data = _custom_get(adapter, URL_USER_LISTS.format(user_id=user_id), limit=_CUSTOM_PAGE, page=page, **flags)
         rows = data.get("lists")
         pagination = _mapping(data.get("pagination"))
         if rows is None and page == 1 and int(pagination.get("total_pages") or 0) <= 1 and not int(pagination.get("total_items") or 0):
+            clean = clean and _count(pagination.get("total_items")) == 0
             rows = []
         if not isinstance(rows, list):
             raise SIMKLFetchError("simkl custom lists invalid page")
         guard.check(rows)
         if not rows and (page > 1 or page < int(pagination.get("total_pages") or 1) or int(pagination.get("total_items") or 0) > 0):
             raise SIMKLFetchError("simkl custom lists incomplete page")
+        total = pagination.get("total_items", total)
+        raw += len(rows)
         for row in rows:
-            resource = _custom_resource(adapter, row, me=me) if isinstance(row, Mapping) else None
+            list_id = str(row.get("id") or "").strip() if isinstance(row, Mapping) else ""
+            if not list_id.isdigit():
+                clean = False
+                continue
+            ids.append(list_id)
+            resource = _custom_resource(adapter, row, me=me)
             if resource:
                 out.append(resource)
         if page >= int(pagination.get("total_pages") or 1):
             break
-    return out
+    counted = total is None or _count(total) == raw
+    return out, ids, clean and counted
 
 
 def _custom_resources(adapter: Any) -> list[PlaylistResource]:
@@ -287,13 +310,15 @@ def _custom_resources(adapter: Any) -> list[PlaylistResource]:
         _info("custom_lists_skipped", reason="account_tier", tier=tier)
         return []
     try:
-        out = _user_lists(adapter, user_id, user_id)
+        out, ids, complete = _read_user_lists(adapter, user_id, user_id)
     except (SIMKLPremiumRequired, SIMKLListsNotEnabled) as e:
         _info("custom_lists_skipped", reason=type(e).__name__)
         return []
     except Exception as e:
         _warn("custom_lists_failed", error=str(e))
         raise
+    if complete:
+        memo_lists("simkl", _instance_id(adapter), ids)
     known = {res.id for res in out}
     for flag in ("followed", "collaborants"):
         try:
@@ -316,22 +341,11 @@ def _snapshot_stamp(head: Mapping[str, Any]) -> tuple[str, Any] | None:
 
 
 def _memo_get(adapter: Any, list_id: str, stamp: tuple[str, Any] | None) -> list[PlaylistItem] | None:
-    if stamp is None:
-        return None
-    hit = _SNAPSHOT_MEMO.get((_instance_id(adapter), list_id))
-    if not hit or hit[1] != stamp or (time.time() - hit[0]) > _SNAPSHOT_MEMO_TTL:
-        return None
-    return copy.deepcopy(hit[2])
+    return memo_get("simkl", _instance_id(adapter), list_id, stamp)
 
 
 def _memo_put(adapter: Any, list_id: str, stamp: tuple[str, Any] | None, items: list[PlaylistItem]) -> None:
-    if stamp is None:
-        return
-    key = (_instance_id(adapter), list_id)
-    _SNAPSHOT_MEMO.pop(key, None)
-    _SNAPSHOT_MEMO[key] = (time.time(), stamp, copy.deepcopy(items))
-    while len(_SNAPSHOT_MEMO) > _SNAPSHOT_MEMO_MAX:
-        _SNAPSHOT_MEMO.pop(next(iter(_SNAPSHOT_MEMO)))
+    memo_put("simkl", _instance_id(adapter), list_id, stamp, items)
 
 
 def _custom_snapshot(adapter: Any, list_id: str) -> PlaylistSnapshot:
@@ -375,8 +389,8 @@ def _custom_snapshot(adapter: Any, list_id: str) -> PlaylistSnapshot:
                 items.append(item)
         if page >= total_pages:
             break
-    expected = _mapping(head.get("pagination")).get("total_items")
-    if isinstance(expected, int) and not isinstance(expected, bool) and raw_rows != expected:
+    expected = _count(_mapping(head.get("pagination")).get("total_items"))
+    if expected is not None and raw_rows != expected:
         raise SIMKLFetchError("simkl custom list read incomplete")
     resource = _custom_resource(adapter, head, me=_me(adapter)[0])
     if resource is None:
@@ -549,7 +563,7 @@ def _custom_write(adapter: Any, method: str, url: str, body: Any = None, **query
 
 
 def _forget_snapshot(adapter: Any, list_id: str) -> None:
-    _SNAPSHOT_MEMO.pop((_instance_id(adapter), list_id), None)
+    memo_drop("simkl", _instance_id(adapter), list_id)
 
 
 def _writable_target(adapter: Any, list_id: str) -> tuple[Mapping[str, Any], PlaylistResource] | None:

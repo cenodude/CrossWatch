@@ -558,7 +558,7 @@ class MDBListSink(ScrobbleSink):
             cfg=cfg,
             instance_id=self._instance_id,
             headers=headers,
-            params={"apikey": api_key, "min_progress": _min_progress(cfg)},
+            params={"apikey": api_key, "min_progress": _min_progress(cfg) if path == "/scrobble/stop" else 100},
             json=body,
             timeout=_timeout(cfg),
             max_retries=1,

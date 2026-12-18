@@ -39,6 +39,51 @@ def _episode(fid: str, s: int, e: int) -> dict[str, Any]:
 
 
 FILES = {"lib-movies": [_movie("f-alpha", "m-alpha", 100, "Alpha")], "lib-tv": [_episode("f-e1", 1, 1), _episode("f-e2", 1, 2)]}
+DURATIONS = {"f-e1": 2_700_000, "f-e2": 2_700_000}
+
+
+def _media_of(fid: str) -> str:
+    return next((r["media_id"] for rows in FILES.values() for r in rows if r["media_file_id"] == fid), "m-alpha")
+
+
+def _record(mid: str) -> dict[str, Any] | None:
+    hits = [(lid, r) for lid, rows in FILES.items() for r in rows if r["media_id"] == mid]
+    if not hits:
+        return None
+    lid, first = hits[0]
+    rec: dict[str, Any] = {"id": mid, "media_type": first["media_type"], "title": first["title"], "library_id": lid,
+                           "tmdb_id": first["tmdb_id"], "imdb_id": first["imdb_id"], "tvdb_id": first["tvdb_id"], "files": [], "seasons": []}
+    seasons: dict[int, dict[int, dict[str, Any]]] = {}
+    for _lid, r in hits:
+        f = {"id": r["media_file_id"], "edition": r["edition"], "duration_ms": DURATIONS.get(r["media_file_id"], 6_000_000)}
+        if first["media_type"] == "movie":
+            rec["files"].append(f)
+            continue
+        ep = seasons.setdefault(r["season_number"], {}).setdefault(r["episode_number"], {
+            "episode_number": r["episode_number"], "tmdb_episode_id": r["tmdb_episode_id"], "files": []})
+        ep["files"].append(f)
+    rec["seasons"] = [{"season_number": n, "episodes": list(eps.values())} for n, eps in seasons.items()]
+    return rec
+
+
+def _by_tmdb(tmdb: str, params: dict[str, Any]) -> ResponseStub:
+    movie = params.get("media_type") == "movie"
+    for rows in FILES.values():
+        for r in rows:
+            if str(r["tmdb_id"]) != tmdb or (r["media_type"] == "movie") != movie:
+                continue
+            if movie or (r["season_number"] == params.get("season") and r["episode_number"] == params.get("episode")):
+                return ResponseStub(200, {"media_id": r["media_id"]})
+    return ResponseStub(404, {"error": "not_found"})
+
+
+def _search(q: str) -> ResponseStub:
+    seen: dict[str, dict[str, Any]] = {}
+    for lid, rows in FILES.items():
+        for r in rows:
+            if q.lower() in r["title"].lower():
+                seen.setdefault(r["media_id"], {"id": r["media_id"], "title": r["title"], "media_type": r["media_type"], "tmdb_id": r["tmdb_id"], "library_id": lid})
+    return ResponseStub(200, {"movies": list(seen.values())})
 
 
 class FakeServer:
@@ -48,9 +93,6 @@ class FakeServer:
         self.progress: dict[str, dict[str, Any]] = {}
         self.on("GET", "/libraries", lambda kw: ResponseStub(200, [{"id": lid, "name": lid, "media_type": "movie"} for lid in FILES]))
         self.on("GET", "/media/files", lambda kw: ResponseStub(200, {"items": FILES[kw["params"]["library_id"]], "next_after": None}))
-        self.on("GET", "/media/m-alpha", lambda kw: ResponseStub(200, {"files": [{"id": "f-alpha", "duration_ms": 6_000_000}]}))
-        self.on("GET", "/media/show-1", lambda kw: ResponseStub(200, {"files": [], "seasons": [{"episodes": [
-            {"files": [{"id": "f-e1", "duration_ms": 2_700_000}]}, {"files": [{"id": "f-e2", "duration_ms": 2_700_000}]}]}]}))
         for fid in ("f-alpha", "f-e1", "f-e2"):
             self.on("GET", f"/media/{fid}/progress", lambda kw, fid=fid: ResponseStub(200, {"media_file_id": fid, "position_ms": 0, "completed": False,
                                                                                            **self.progress.get(fid, {})}))
@@ -64,7 +106,7 @@ class FakeServer:
         out = []
         for mid in kw["json"]["ids"]:
             handler = self.routes.get(("GET", f"/media/{mid}"))
-            resp = handler({"params": {}}) if handler else None
+            resp = handler({"params": {}}) if handler else self._fallback("GET", f"/media/{mid}", {"params": {}})
             if resp is not None and resp.status_code == 200 and isinstance(resp.payload, dict):
                 out.append({"id": mid, **resp.payload})
         return ResponseStub(200, out)
@@ -78,8 +120,23 @@ class FakeServer:
         self.calls.append({"method": method, "path": path, **kwargs})
         handler = self.routes.get((method, path))
         if handler is None:
-            raise AssertionError(f"unexpected {method} {path}")
+            resp = self._fallback(method, path, kwargs)
+            if resp is None:
+                raise AssertionError(f"unexpected {method} {path}")
+            return resp
         return handler(kwargs)
+
+    def _fallback(self, method: str, path: str, kwargs: dict[str, Any]) -> ResponseStub | None:
+        if method != "GET":
+            return None
+        if path.startswith("/media/by-tmdb/"):
+            return _by_tmdb(path.rsplit("/", 1)[1], kwargs.get("params") or {})
+        if path == "/search":
+            return _search(str((kwargs.get("params") or {}).get("q") or ""))
+        if path.startswith("/media/") and path.count("/") == 2:
+            rec = _record(path.rsplit("/", 1)[1])
+            return ResponseStub(200, rec) if rec else ResponseStub(404, {"error": "not_found"})
+        return None
 
     def count(self, method: str, path: str) -> int:
         return sum(1 for c in self.calls if c["method"] == method and c["path"] == path)
@@ -132,7 +189,7 @@ def _watcher(monkeypatch: pytest.MonkeyPatch, cfg: dict[str, Any] | None = None)
 
 def _started(sid: str = "s-1", fid: str = "f-alpha", profile: str | None = PROFILE, title: str = "Alpha") -> str:
     return json.dumps({"type": "StreamStarted", "session_id": sid, "user_id": USER, "username": "alice", "profile_id": profile,
-                       "profile_name": "Alice", "media_title": title, "media_id": "m-alpha", "media_file_id": fid, "play_method": "DirectPlay"})
+                       "profile_name": "Alice", "media_title": title, "media_id": _media_of(fid), "media_file_id": fid, "play_method": "DirectPlay"})
 
 
 def _progress(pct: float, *, sid: str = "s-1", paused: bool = False, duration_ms: int = 6_000_000) -> str:
@@ -164,7 +221,7 @@ def test_watcher_emits_start_pause_resume_stop_for_connected_profile_only(monkey
     assert first.duration_ms == 6_000_000 and first.position_ms == 600_000
     assert first.raw["provider"] == "tofa" and first.raw["content_id"] == "f-alpha" and first.server_uuid.startswith("tofa:")
     assert got.events[-1].progress == pytest.approx(30.0)
-    assert server.count("POST", "/media/batch") == 1
+    assert server.count("GET", "/media/m-alpha") == 1 and server.count("GET", "/media/files") == 0
 
 
 def test_watcher_episode_ids_and_auto_next_session_reuse(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
@@ -269,23 +326,44 @@ def test_scrobble_whitelist_skips_other_libraries(monkeypatch: pytest.MonkeyPatc
     assert got.events == []
 
 
-def test_whitelist_rechecks_the_library_for_a_new_file(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
-    from providers.sync.tofa import _common
-
+def test_whitelist_uses_the_title_library_for_a_new_file(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
     cfg = _cfg()
     cfg["tofa"]["scrobble"] = {"libraries": ["lib-movies"]}
     svc, got = _watcher(monkeypatch, cfg)
-    _common.library(svc)
     FILES["lib-movies"].append(_movie("f-delta", "m-delta", 400, "Delta"))
     try:
-        server.revision += 1
-        server.on("GET", "/media/m-delta", lambda kw: ResponseStub(200, {"files": [{"id": "f-delta", "duration_ms": 6_000_000}]}))
         svc.handle_message(_started(fid="f-delta", title="Delta"))
         svc.handle_message(_progress(10.0))
         assert got.events and got.events[0].ids.get("tmdb") == "400"
-        assert server.count("GET", "/libraries") == 2
+        assert server.count("GET", "/libraries") == 0 and server.count("GET", "/media/files") == 0
     finally:
         FILES["lib-movies"].pop()
+
+
+def test_each_session_reads_its_title_from_the_server_and_keeps_no_title_file(monkeypatch: pytest.MonkeyPatch, server: FakeServer,
+                                                                              tmp_path: Any) -> None:
+    svc, got = _watcher(monkeypatch)
+    from providers.sync.tofa import _common
+
+    _common.library(svc)
+    before = server.count("GET", "/media/changes")
+    svc.handle_message(_started())
+    svc.handle_message(_started(sid="s-2"))
+    assert server.count("GET", "/media/m-alpha") == 2
+    assert server.count("GET", "/media/changes") == before
+    assert not (tmp_path / "tofa_titles").exists()
+
+
+def test_one_reader_reads_a_title_once(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
+    from providers.sync.tofa import _common
+
+    reader = _common.TitleReader(_reader(monkeypatch), feature="watch")
+    first = reader.get("m-alpha")
+    assert first is not None
+    first["files"] = {}
+    again = reader.get("m-alpha")
+    assert again is not None and again["files"]
+    assert server.count("GET", "/media/m-alpha") == 1
 
 
 def test_quiet_and_vanished_sessions_are_closed(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
@@ -352,10 +430,10 @@ def test_manual_marks_come_from_the_change_feed(monkeypatch: pytest.MonkeyPatch,
     monkeypatch.setattr(watch, "written_by_crosswatch", lambda provider, scope, item, ts, now: item == "f-e2")
     now = _iso(time.time())
     feed = [
-        {"revision": 1, "kind": "watched", "media_file_id": "f-alpha", "completed": True, "completed_at": now},
-        {"revision": 2, "kind": "watched", "media_file_id": "f-alpha", "completed": True, "completed_at": now},
-        {"revision": 3, "kind": "watched", "media_file_id": "f-e2", "completed": True, "completed_at": now},
-        {"revision": 4, "kind": "watched", "media_file_id": "f-e1", "completed": False, "completed_at": None},
+        {"revision": 1, "kind": "watched", "media_file_id": "f-alpha", "media_id": _media_of("f-alpha"), "completed": True, "completed_at": now},
+        {"revision": 2, "kind": "watched", "media_file_id": "f-alpha", "media_id": _media_of("f-alpha"), "completed": True, "completed_at": now},
+        {"revision": 3, "kind": "watched", "media_file_id": "f-e2", "media_id": _media_of("f-e2"), "completed": True, "completed_at": now},
+        {"revision": 4, "kind": "watched", "media_file_id": "f-e1", "media_id": _media_of("f-e1"), "completed": False, "completed_at": None},
         {"revision": 5, "kind": "watchlist", "tmdb_id": 100, "media_type": "movie", "on_watchlist": True},
     ]
     server.on("GET", "/users/me/watch-state", lambda kw: ResponseStub(200, {"items": [], "changes_cursor": "c-0"}))
@@ -383,7 +461,7 @@ def _sink_cfg() -> dict[str, Any]:
 def _event(action: str, progress: float, media: str = "movie") -> Any:
     from providers.scrobble.scrobble import ScrobbleEvent
 
-    ids = {"tmdb": "100"} if media == "movie" else {"tvdb_show": "3000"}
+    ids = {"tmdb": "100"} if media == "movie" else {"tmdb_show": "300", "tvdb_show": "3000"}
     return ScrobbleEvent(action=cast(Any, action), media_type=cast(Any, media), ids=ids, title="Alpha", year=2024, season=1 if media == "episode" else None,
                          number=1 if media == "episode" else None, progress=progress, account="plexuser", server_uuid="plex-1",
                          session_key="k1", raw={"_cw_watched_at": 1_700_000_000})
@@ -443,7 +521,7 @@ def test_sink_pause_stays_below_the_tofa_watched_rule(server: FakeServer) -> Non
     assert puts[-1] == {"position_ms": 3_600_000} and server.count("GET", "/users/me") == 1
 
 
-def test_sink_rechecks_the_library_once_when_a_title_is_missing(server: FakeServer) -> None:
+def test_sink_finds_a_title_added_after_the_first_send_without_library_reads(server: FakeServer) -> None:
     from providers.scrobble.tofa.sink import TofaSink
 
     sink = TofaSink(cfg_provider=_sink_cfg, instance_id="default")
@@ -456,16 +534,73 @@ def test_sink_rechecks_the_library_once_when_a_title_is_missing(server: FakeServ
 
         ev = ScrobbleEvent(action="stop", media_type="movie", ids={"tmdb": "400"}, title="Delta", year=None, season=None, number=None,
                            progress=99.0, account=None, server_uuid=None, session_key="k3", raw={})
-        res = sink.send(ev, _sink_cfg())
-        assert res["error"] == "unmatched_in_tofa" and server.count("GET", "/media/changes") == 1 and server.count("GET", "/libraries") == 0
-        server.revision += 1
-        server.calls.clear()
         server.on("POST", "/media/watched/batch", lambda kw: server.progress.update({"f-delta": {"completed": True}}) or ResponseStub(200, {"updated": 1}))
         server.on("GET", "/media/f-delta/progress", lambda kw: ResponseStub(200, {"media_file_id": "f-delta", **server.progress.get("f-delta", {"completed": False})}))
         assert sink.send(ev, _sink_cfg()) == {"ok": True}
-        assert server.count("GET", "/media/changes") == 1 and server.count("GET", "/libraries") == 1
+        assert server.count("GET", "/media/by-tmdb/400") == 1
+        assert server.count("GET", "/libraries") == 0 and server.count("GET", "/media/files") == 0
     finally:
         FILES["lib-movies"].pop()
+
+
+def test_sink_translates_tvdb_show_ids_through_tmdb(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
+    from providers.scrobble.scrobble import ScrobbleEvent
+    from providers.scrobble.tofa.sink import TofaSink
+    from providers.sync import _tmdb_lookup
+
+    class Provider:
+        def find_tvdb(self, tvdb_id: str, entity: str) -> dict[str, str]:
+            return {"tmdb": "300"} if (tvdb_id, entity) == ("3000", "tv") else {}
+
+    monkeypatch.setattr(_tmdb_lookup, "tmdb_provider", lambda adapter: Provider())
+    puts: list[Any] = []
+    server.on("PUT", "/media/f-e2/progress", lambda kw: puts.append(kw["json"]) or ResponseStub(200, {"position_ms": kw["json"]["position_ms"]}))
+    ev = ScrobbleEvent(action="pause", media_type="episode", ids={"tvdb_show": "3000"}, title="Gamma", year=None, season=1, number=2,
+                       progress=40.0, account=None, server_uuid=None, session_key="k4", raw={})
+    assert TofaSink(cfg_provider=_sink_cfg, instance_id="default").send(ev, _sink_cfg()) == {"ok": True}
+    assert puts == [{"position_ms": 1_080_000}]
+
+
+def test_sink_episode_id_wins_when_the_show_tmdb_was_looked_up(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
+    from providers.scrobble.scrobble import ScrobbleEvent
+    from providers.scrobble.tofa.sink import TofaSink
+    from providers.sync import _tmdb_lookup
+
+    class Provider:
+        def find_tvdb(self, tvdb_id: str, entity: str) -> dict[str, str]:
+            return {"tmdb": "300"} if (tvdb_id, entity) == ("3000", "tv") else {}
+
+    monkeypatch.setattr(_tmdb_lookup, "tmdb_provider", lambda adapter: Provider())
+    puts: list[Any] = []
+    for fid in ("f-e1", "f-e2"):
+        server.on("PUT", f"/media/{fid}/progress", lambda kw, fid=fid: puts.append(fid) or ResponseStub(200, {"position_ms": kw["json"]["position_ms"]}))
+    ev = ScrobbleEvent(action="pause", media_type="episode", ids={"tvdb_show": "3000", "tmdb": "9002"}, title="Gamma", year=None, season=1, number=1,
+                       progress=40.0, account=None, server_uuid=None, session_key="k6", raw={})
+    assert TofaSink(cfg_provider=_sink_cfg, instance_id="default").send(ev, _sink_cfg()) == {"ok": True}
+    assert puts == ["f-e2"]
+
+
+def test_sink_never_keeps_a_title_answer_for_another_title(server: FakeServer) -> None:
+    from providers.scrobble.tofa.sink import TofaSink
+
+    good = _record("m-alpha")
+    server.on("GET", "/media/m-alpha", lambda kw: ResponseStub(200, {**(good or {}), "id": "m-other"}))
+    server.on("PUT", "/media/f-alpha/progress", lambda kw: ResponseStub(200, {"position_ms": kw["json"]["position_ms"]}))
+    sink = TofaSink(cfg_provider=_sink_cfg, instance_id="default")
+    assert sink.send(_event("pause", 40.0), _sink_cfg())["ok"] is False
+    server.on("GET", "/media/m-alpha", lambda kw: ResponseStub(200, good))
+    assert sink.send(_event("pause", 40.0), _sink_cfg()) == {"ok": True}
+    assert server.count("GET", "/media/m-alpha") == 2
+
+
+def test_sink_episode_without_a_tmdb_route_is_unmatched(server: FakeServer) -> None:
+    from providers.scrobble.scrobble import ScrobbleEvent
+    from providers.scrobble.tofa.sink import TofaSink
+
+    ev = ScrobbleEvent(action="pause", media_type="episode", ids={"tmdb_show": "300", "tmdb": "9999"}, title="Gamma", year=None, season=1, number=1,
+                       progress=40.0, account=None, server_uuid=None, session_key="k5", raw={})
+    res = TofaSink(cfg_provider=_sink_cfg, instance_id="default").send(ev, _sink_cfg())
+    assert res["ok"] is False and res["error"] == "unmatched_in_tofa"
 
 
 def test_sink_unmatched_is_not_retryable(server: FakeServer) -> None:
@@ -594,6 +729,38 @@ def test_sink_treats_a_never_played_file_as_unwatched(server: FakeServer) -> Non
     assert len(writes) == 1
 
 
+def test_a_sent_movie_drops_its_other_part_from_the_retry_queue(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
+    from providers.scrobble.tofa import watch
+
+    FILES["lib-movies"].extend([_movie("f-p1", "m-parts", 555, "Parts"), _movie("f-p2", "m-parts", 555, "Parts")])
+    try:
+        monkeypatch.setattr(watch, "wants_marks", lambda dispatch: True)
+        monkeypatch.setattr(watch, "written_by_crosswatch", lambda *a: False)
+        now = _iso(time.time())
+        calls = {"n": 0}
+
+        def title(kw: dict[str, Any]) -> ResponseStub:
+            calls["n"] += 1
+            return ResponseStub(503, {}) if calls["n"] == 1 else ResponseStub(200, _record("m-parts"))
+
+        server.on("GET", "/media/m-parts", title)
+        for fid in ("f-p1", "f-p2"):
+            server.on("GET", f"/media/{fid}/progress", lambda kw, fid=fid: ResponseStub(200, {"media_file_id": fid, "completed": True}))
+        _mark_feed(server, [{"revision": 1, "kind": "watched", "media_file_id": "f-p1", "media_id": "m-parts", "completed": True, "completed_at": now},
+                            {"revision": 2, "kind": "watched", "media_file_id": "f-p2", "media_id": "m-parts", "completed": True, "completed_at": now}])
+        svc, got = _watcher(monkeypatch)
+        svc._poll_manual_marks(_cfg())
+        svc._marks._next_poll = 0.0
+        svc._poll_manual_marks(_cfg())
+        assert len(got.events) == 1 and not svc._mark_retry
+
+        svc._marks._next_poll = 0.0
+        svc._poll_manual_marks(_cfg())
+        assert len(got.events) == 1
+    finally:
+        del FILES["lib-movies"][-2:]
+
+
 @pytest.mark.parametrize("second_done,emitted", [(False, 0), (True, 1)])
 def test_manual_mark_on_one_part_needs_the_whole_edition(monkeypatch: pytest.MonkeyPatch, server: FakeServer,
                                                           second_done: bool, emitted: int) -> None:
@@ -604,9 +771,9 @@ def test_manual_mark_on_one_part_needs_the_whole_edition(monkeypatch: pytest.Mon
         monkeypatch.setattr(watch, "wants_marks", lambda dispatch: True)
         monkeypatch.setattr(watch, "written_by_crosswatch", lambda *a: False)
         now = _iso(time.time())
-        feed = [{"revision": 1, "kind": "watched", "media_file_id": "f-p1", "completed": True, "completed_at": now}]
+        feed = [{"revision": 1, "kind": "watched", "media_file_id": "f-p1", "media_id": _media_of("f-p1"), "completed": True, "completed_at": now}]
         if second_done:
-            feed.append({"revision": 2, "kind": "watched", "media_file_id": "f-p2", "completed": True, "completed_at": now})
+            feed.append({"revision": 2, "kind": "watched", "media_file_id": "f-p2", "media_id": _media_of("f-p2"), "completed": True, "completed_at": now})
         server.on("GET", "/media/f-p2/progress", lambda kw: ResponseStub(200, None))
         server.on("GET", "/users/me/watch-state", lambda kw: ResponseStub(200, {"items": [], "changes_cursor": "c-0"}))
         server.on("GET", "/users/me/state-changes", lambda kw: ResponseStub(200, {"changes": feed if kw["params"]["cursor"] == "c-0" else [],
@@ -639,7 +806,7 @@ def test_manual_mark_is_retried_when_the_other_part_cannot_be_read(monkeypatch: 
     try:
         monkeypatch.setattr(watch, "wants_marks", lambda dispatch: True)
         monkeypatch.setattr(watch, "written_by_crosswatch", lambda *a: False)
-        feed = [{"revision": 1, "kind": "watched", "media_file_id": "f-p2", "completed": True, "completed_at": _iso(time.time())}]
+        feed = [{"revision": 1, "kind": "watched", "media_file_id": "f-p2", "media_id": _media_of("f-p2"), "completed": True, "completed_at": _iso(time.time())}]
         part1 = {"ok": False}
 
         def progress(kw: dict[str, Any]) -> ResponseStub:
@@ -650,6 +817,7 @@ def test_manual_mark_is_retried_when_the_other_part_cannot_be_read(monkeypatch: 
             return _BadJson(200, None) if broken == "invalid_json" else ResponseStub(200, {})
 
         server.on("GET", "/media/f-p1/progress", progress)
+        server.on("GET", "/media/f-p2/progress", lambda kw: ResponseStub(200, {"media_file_id": "f-p2", "completed": True}))
         server.on("GET", "/users/me/watch-state", lambda kw: ResponseStub(200, {"items": [], "changes_cursor": "c-0"}))
         server.on("GET", "/users/me/state-changes", lambda kw: ResponseStub(200, {"changes": feed if kw["params"]["cursor"] == "c-0" else [],
                                                                                  "next_cursor": "c-9", "has_more": False, "requires_full_sync": False}))
@@ -672,7 +840,36 @@ def test_manual_mark_is_retried_when_the_other_part_cannot_be_read(monkeypatch: 
         del FILES["lib-movies"][-2:]
 
 
-def test_new_session_rechecks_the_title_feed_once(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
+def test_manual_mark_is_retried_when_the_title_cannot_be_read(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
+    from providers.scrobble.tofa import watch
+
+    monkeypatch.setattr(watch, "wants_marks", lambda dispatch: True)
+    monkeypatch.setattr(watch, "written_by_crosswatch", lambda *a: False)
+    feed = [{"revision": 1, "kind": "watched", "media_file_id": "f-alpha", "media_id": "m-alpha", "completed": True, "completed_at": _iso(time.time())}]
+    down = {"on": True}
+    server.on("GET", "/media/m-alpha", lambda kw: ResponseStub(503, {}) if down["on"] else ResponseStub(200, _record("m-alpha")))
+    server.on("GET", "/users/me/watch-state", lambda kw: ResponseStub(200, {"items": [], "changes_cursor": "c-0"}))
+    server.on("GET", "/users/me/state-changes", lambda kw: ResponseStub(200, {"changes": feed if kw["params"]["cursor"] == "c-0" else [],
+                                                                             "next_cursor": "c-9", "has_more": False, "requires_full_sync": False}))
+    svc, got = _watcher(monkeypatch)
+    svc._poll_manual_marks(_cfg())
+    svc._marks._next_poll = 0.0
+    svc._poll_manual_marks(_cfg())
+    assert got.events == [] and PROFILE in svc._mark_retry
+
+    down["on"] = False
+    server.progress["f-alpha"] = {"completed": True}
+    svc._marks._next_poll = 0.0
+    svc._poll_manual_marks(_cfg())
+    assert len(got.events) == 1 and got.events[0].ids["tmdb"] == "100"
+
+
+def _reader(monkeypatch: pytest.MonkeyPatch) -> Any:
+    svc, _got = _watcher(monkeypatch)
+    return svc._reader(None)
+
+
+def test_new_session_reads_its_title_once(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
     from providers.sync.tofa import _common
 
     svc, got = _watcher(monkeypatch)
@@ -681,4 +878,240 @@ def test_new_session_rechecks_the_title_feed_once(monkeypatch: pytest.MonkeyPatc
     svc.handle_message(_started())
     svc.handle_message(_progress(10.0))
     svc.handle_message(_progress(20.0))
-    assert got.events and server.count("GET", "/media/changes") == before + 1
+    assert got.events and server.count("GET", "/media/m-alpha") == 1
+    assert server.count("GET", "/media/changes") == before
+
+
+def test_sink_uses_the_whitelisted_copy_when_by_tmdb_returns_another_library(server: FakeServer) -> None:
+    from providers.scrobble.tofa.sink import TofaSink
+
+    FILES["lib-4k"] = [_movie("f-alpha-4k", "m-alpha-4k", 100, "Alpha")]
+    try:
+        puts: list[Any] = []
+        server.on("GET", "/media/f-alpha-4k/progress", lambda kw: ResponseStub(200, {"media_file_id": "f-alpha-4k", "position_ms": 0, "completed": False}))
+        server.on("PUT", "/media/f-alpha-4k/progress", lambda kw: puts.append(kw["json"]) or ResponseStub(200, {"position_ms": kw["json"]["position_ms"]}))
+        cfg = _sink_cfg()
+        cfg["tofa"]["progress"] = {"libraries": ["lib-4k"]}
+        sink = TofaSink(cfg_provider=lambda: cfg, instance_id="default")
+
+        before = server.count("GET", "/media/changes")
+        assert sink.send(_event("pause", 40.0), cfg) == {"ok": True}
+        assert puts == [{"position_ms": 2_400_000}]
+        assert server.count("GET", "/media/by-tmdb/100") == 1 and server.count("GET", "/search") == 1
+        assert server.count("GET", "/media/changes") == before
+
+        cfg["tofa"]["progress"] = {"libraries": ["lib-tv"]}
+        sink._sent.clear()
+        assert sink.send(_event("pause", 50.0), cfg)["error"] == "unmatched_in_tofa"
+        assert len(puts) == 1
+    finally:
+        del FILES["lib-4k"]
+
+
+def test_a_session_whose_title_read_failed_is_picked_up_by_later_progress(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
+    from providers.scrobble.tofa import watch
+
+    monkeypatch.setattr(watch, "PENDING_RETRY_SECONDS", 0.0)
+    down = {"on": True}
+    server.on("GET", "/media/m-alpha", lambda kw: ResponseStub(503, {}) if down["on"] else ResponseStub(200, _record("m-alpha")))
+    svc, got = _watcher(monkeypatch)
+    svc.handle_message(_started())
+    svc.handle_message(_progress(10.0))
+    assert got.events == [] and "s-1" in svc._pending
+    down["on"] = False
+    svc.handle_message(_progress(20.0))
+    svc.handle_message(_stopped())
+    assert [e.action for e in got.events] == ["start", "stop"]
+    assert got.events[0].progress == pytest.approx(20.0) and not svc._pending
+
+
+def test_a_session_whose_title_read_failed_is_still_sent_at_its_stop(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
+    down = {"on": True}
+    server.on("GET", "/media/m-alpha", lambda kw: ResponseStub(503, {}) if down["on"] else ResponseStub(200, _record("m-alpha")))
+    svc, got = _watcher(monkeypatch)
+    svc.handle_message(_started())
+    svc.handle_message(_progress(60.0))
+    down["on"] = False
+    svc.handle_message(_stopped())
+    assert [e.action for e in got.events] == ["start", "stop"] and got.events[-1].progress == pytest.approx(60.0)
+    assert not svc._pending
+
+
+def test_a_session_whose_title_stays_unreadable_is_dropped_quietly(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
+    from providers.scrobble.tofa import watch
+
+    server.on("GET", "/media/m-alpha", lambda kw: ResponseStub(503, {}))
+    svc, got = _watcher(monkeypatch)
+    svc.handle_message(_started())
+    svc.handle_message(_stopped())
+    assert got.events == [] and not svc._pending
+    svc.handle_message(_started(sid="s-2"))
+    svc._pending["s-2"]["seen"] -= watch.STALE_PLAYING_SECONDS + 1
+    svc._expire_stale(time.time())
+    assert got.events == [] and not svc._pending
+
+
+@pytest.mark.parametrize("payload, retry", [
+    ({"id": "m-alpha", "media_type": "movie"}, True),
+    ({"id": "m-alpha"}, True),
+    ({"id": "m-alpha", "media_type": "tv", "files": []}, True),
+    ({"id": "m-alpha", "media_type": "movie", "files": []}, False),
+    ({"id": "m-alpha", "media_type": "music"}, False),
+])
+def test_a_title_answer_without_its_files_is_read_again(monkeypatch: pytest.MonkeyPatch, server: FakeServer, payload: Any, retry: bool) -> None:
+    from providers.sync.tofa import _common
+
+    server.on("GET", "/media/m-alpha", lambda kw: ResponseStub(200, payload))
+    reader = _common.TitleReader(_reader(monkeypatch), feature="watch")
+    if retry:
+        with pytest.raises(_common.TitleUnavailable):
+            reader.get("m-alpha")
+    else:
+        assert reader.get("m-alpha") is None
+
+
+@pytest.mark.parametrize("route", ["/media/by-tmdb/999", "/search"])
+def test_sink_failed_title_search_is_retried_not_unmatched(server: FakeServer, route: str) -> None:
+    from providers.scrobble.scrobble import ScrobbleEvent
+    from providers.scrobble.tofa.sink import TofaSink
+
+    server.on("GET", route, lambda kw: ResponseStub(503, {}))
+    ev = ScrobbleEvent(action="stop", media_type="movie", ids={"tmdb": "999"}, title="Nope", year=None, season=None, number=None,
+                       progress=99.0, account=None, server_uuid=None, session_key="k9", raw={})
+    res = TofaSink(cfg_provider=_sink_cfg, instance_id="default").send(ev, _sink_cfg())
+    assert res["ok"] is False and res["error"] == "tofa_title_unavailable" and res["retryable"] is True
+
+
+def test_sink_search_still_finds_the_title_when_the_id_route_fails(server: FakeServer) -> None:
+    from providers.scrobble.tofa.sink import TofaSink
+
+    server.on("GET", "/media/by-tmdb/100", lambda kw: ResponseStub(503, {}))
+    server.on("PUT", "/media/f-alpha/progress", lambda kw: ResponseStub(200, {"position_ms": kw["json"]["position_ms"]}))
+    assert TofaSink(cfg_provider=_sink_cfg, instance_id="default").send(_event("pause", 40.0), _sink_cfg()) == {"ok": True}
+    assert server.count("GET", "/search") == 1
+
+
+def _mark_feed(server: FakeServer, feed: list[dict[str, Any]]) -> None:
+    server.on("GET", "/users/me/watch-state", lambda kw: ResponseStub(200, {"items": [], "changes_cursor": "c-0"}))
+    server.on("GET", "/users/me/state-changes", lambda kw: ResponseStub(200, {"changes": feed if kw["params"]["cursor"] == "c-0" else [],
+                                                                             "next_cursor": "c-9", "has_more": False, "requires_full_sync": False}))
+
+
+def test_a_retried_manual_mark_is_dropped_after_the_user_unmarks_it(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
+    from providers.scrobble.tofa import watch
+
+    monkeypatch.setattr(watch, "wants_marks", lambda dispatch: True)
+    monkeypatch.setattr(watch, "written_by_crosswatch", lambda *a: False)
+    down = {"on": True}
+    server.on("GET", "/media/m-alpha", lambda kw: ResponseStub(503, {}) if down["on"] else ResponseStub(200, _record("m-alpha")))
+    _mark_feed(server, [{"revision": 1, "kind": "watched", "media_file_id": "f-alpha", "media_id": "m-alpha", "completed": True,
+                         "completed_at": _iso(time.time())}])
+    svc, got = _watcher(monkeypatch)
+    svc._poll_manual_marks(_cfg())
+    svc._marks._next_poll = 0.0
+    svc._poll_manual_marks(_cfg())
+    assert got.events == [] and PROFILE in svc._mark_retry
+
+    down["on"] = False
+    server.progress["f-alpha"] = {"completed": False}
+    svc._marks._next_poll = 0.0
+    svc._poll_manual_marks(_cfg())
+    assert got.events == [] and not svc._mark_retry
+
+
+def test_manual_mark_attempts_stay_within_the_poll_limit(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
+    from providers.scrobble.tofa import watch
+
+    monkeypatch.setattr(watch, "wants_marks", lambda dispatch: True)
+    monkeypatch.setattr(watch, "written_by_crosswatch", lambda *a: False)
+    now = _iso(time.time())
+    _mark_feed(server, [{"revision": n, "kind": "watched", "media_file_id": f"f-{n}", "media_id": f"m-{n}", "completed": True, "completed_at": now}
+                        for n in range(1, watch.MAX_MARKS_PER_POLL + 22)])
+    svc, got = _watcher(monkeypatch)
+    tried: list[str] = []
+
+    def pending(inst: str, pid: str, name: str, row: dict[str, Any], *args: Any, **_kwargs: Any) -> None:
+        tried.append(row["media_file_id"])
+        raise watch._MarkPending("tofa_title_unavailable")
+
+    monkeypatch.setattr(svc, "_emit_manual_mark", pending)
+    svc._poll_manual_marks(_cfg())
+    svc._marks._next_poll = 0.0
+    svc._poll_manual_marks(_cfg())
+    assert len(tried) == watch.MAX_MARKS_PER_POLL and len(svc._mark_retry[PROFILE]) == watch.MAX_MARKS_PER_POLL
+    tried.clear()
+    svc._marks._next_poll = 0.0
+    svc._poll_manual_marks(_cfg())
+    assert len(tried) == watch.MAX_MARKS_PER_POLL and len(svc._mark_retry[PROFILE]) == watch.MAX_MARKS_PER_POLL
+    assert got.events == []
+
+
+@pytest.mark.parametrize("ids,entity", [({"imdb_show": "tt300"}, "episode"), ({"tvdb_show": "3000"}, "episode"), ({"imdb": "tt100"}, "movie")])
+def test_sink_tmdb_outage_is_retried_not_unmatched(monkeypatch: pytest.MonkeyPatch, server: FakeServer, ids: dict[str, str], entity: str) -> None:
+    from providers.scrobble.scrobble import ScrobbleEvent
+    from providers.scrobble.tofa.sink import TofaSink
+    from providers.sync import _tmdb_lookup
+
+    class Provider:
+        def find_imdb(self, imdb_id: str, kind: str) -> dict[str, str]:
+            raise TimeoutError("tmdb down")
+
+        def find_tvdb(self, tvdb_id: str, kind: str) -> dict[str, str]:
+            raise TimeoutError("tmdb down")
+
+    monkeypatch.setattr(_tmdb_lookup, "tmdb_provider", lambda adapter: Provider())
+    ev = ScrobbleEvent(action="stop", media_type=cast(Any, entity), ids=ids, title="Alpha", year=None,
+                       season=1 if entity == "episode" else None, number=1 if entity == "episode" else None,
+                       progress=99.0, account=None, server_uuid=None, session_key="k10", raw={})
+    res = TofaSink(cfg_provider=_sink_cfg, instance_id="default").send(ev, _sink_cfg())
+    assert res["ok"] is False and res["error"] == "tofa_title_unavailable" and res["retryable"] is True
+
+
+def test_tmdb_lookup_reports_an_outage_only_when_nothing_was_found() -> None:
+    from types import SimpleNamespace
+
+    from providers.sync import _tmdb_lookup
+
+    class Provider:
+        def find_imdb(self, imdb_id: str, kind: str) -> dict[str, str]:
+            raise TimeoutError("tmdb down")
+
+        def find_tvdb(self, tvdb_id: str, kind: str) -> dict[str, str]:
+            return {"tmdb": "300"} if tvdb_id == "3000" else {}
+
+    adapter = SimpleNamespace(**{_tmdb_lookup._PROVIDER_ATTR: Provider()})
+    assert _tmdb_lookup.tmdb_id_for(adapter, {"imdb": "tt300", "tvdb": "3000"}, "tv") == "300"
+    with pytest.raises(_tmdb_lookup.TmdbLookupUnavailable):
+        _tmdb_lookup.tmdb_id_for(adapter, {"imdb": "tt300", "tvdb": "4000"}, "tv")
+    assert _tmdb_lookup.tmdb_id_for(adapter, {"tvdb": "4000"}, "tv") == ""
+
+
+@pytest.mark.parametrize("row", [{"revision": 2}, {"media_id": "m-alpha"}, {"revision": "x", "media_id": "m-alpha"}, {"revision": 2, "media_id": ""}])
+def test_a_change_row_without_revision_or_media_is_rejected(monkeypatch: pytest.MonkeyPatch, server: FakeServer, row: dict[str, Any]) -> None:
+    from providers.sync.tofa import _common
+
+    server.on("GET", "/media/changes", lambda kw: ResponseStub(200, {"changes": [row], "latest_revision": 2, "requires_full_sync": False}))
+    with pytest.raises(_common.TofaSyncError):
+        _common.media_changes(_reader(monkeypatch), 1, feature="watch")
+
+
+def test_a_queued_part_never_counts_as_watched_for_its_sibling(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
+    from providers.scrobble.tofa import watch
+
+    FILES["lib-movies"].extend([_movie("f-p1", "m-parts", 555, "Parts"), _movie("f-p2", "m-parts", 555, "Parts")])
+    try:
+        monkeypatch.setattr(watch, "wants_marks", lambda dispatch: True)
+        monkeypatch.setattr(watch, "written_by_crosswatch", lambda *a: False)
+        done = {"f-p1": True, "f-p2": False}
+        for fid in done:
+            server.on("GET", f"/media/{fid}/progress", lambda kw, fid=fid: ResponseStub(200, {"media_file_id": fid, "completed": done[fid]}))
+        _mark_feed(server, [])
+        svc, got = _watcher(monkeypatch)
+        svc._mark_cursors[PROFILE] = "c-0"
+        stamp = _iso(time.time() - 60)
+        svc._mark_retry[PROFILE] = {fid: ({"kind": "watched", "media_file_id": fid, "media_id": "m-parts", "completed": True,
+                                           "completed_at": stamp}, time.time() - 60) for fid in done}
+        svc._poll_manual_marks(_cfg())
+        assert got.events == [] and not svc._mark_retry
+    finally:
+        del FILES["lib-movies"][-2:]

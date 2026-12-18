@@ -171,6 +171,45 @@ def test_full_capture_bundle(tmp_path: Path, monkeypatch) -> None:
     assert set(child_paths.values()).issubset(listed_paths)
 
 
+class _EndAwareOps(FakeSyncOps):
+    def __init__(self, feature_rows: dict[str, list[dict]], configured: bool = True) -> None:
+        super().__init__(feature_rows)
+        self.configured = configured
+        self.calls: list[str] = []
+
+    def is_configured(self, _cfg: dict) -> bool:
+        return self.configured
+
+    def build_index(self, cfg: dict, *, feature: str) -> dict[str, dict]:
+        self.calls.append(feature)
+        return super().build_index(cfg, feature=feature)
+
+    def capture_done(self) -> None:
+        self.calls.append("done")
+
+
+def test_provider_hears_once_when_a_full_capture_ends(tmp_path: Path, monkeypatch) -> None:
+    import services.snapshots as snapshots
+
+    ops = _EndAwareOps({"watchlist": [{"id": "m1", "type": "movie"}], "ratings": [{"id": "m1", "type": "movie", "rating": 9}]})
+    _patch_snapshot_env(monkeypatch, snapshots, tmp_path, ops, datetime(2026, 3, 16, 10, 0, 0, tzinfo=timezone.utc))
+
+    assert snapshots.create_snapshot("PLEX", "all", cfg={"version": "test"})["ok"] is True
+    assert ops.calls == ["watchlist", "ratings", "done"]
+
+
+def test_provider_hears_when_a_capture_fails(tmp_path: Path, monkeypatch) -> None:
+    import pytest
+    import services.snapshots as snapshots
+
+    ops = _EndAwareOps({"watchlist": []}, configured=False)
+    _patch_snapshot_env(monkeypatch, snapshots, tmp_path, ops, datetime(2026, 3, 16, 10, 0, 0, tzinfo=timezone.utc))
+
+    with pytest.raises(ValueError):
+        snapshots.create_snapshot("PLEX", "watchlist", cfg={"version": "test"})
+    assert ops.calls == ["done"]
+
+
 def test_full_capture_progress_tracks_feature_total(tmp_path: Path, monkeypatch) -> None:
     import services.snapshots as snapshots
 

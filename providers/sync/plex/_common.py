@@ -31,6 +31,7 @@ from cw_platform.run_control import SyncCancelled, raise_if_cancelled
 from .._log import log as cw_log
 from cw_platform.app_version import app_version, user_agent as http_user_agent
 from cw_platform.log_context import log_run_id
+from cw_platform.memory_release import register_cache
 from cw_platform.id_map import ids_from
 from cw_platform.config_base import state_dir as cw_state_dir
 
@@ -105,9 +106,9 @@ def global_state_read(name: str) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def global_state_write(name: str, data: Mapping[str, Any]) -> None:
+def global_state_write(name: str, data: Mapping[str, Any]) -> bool:
     if _is_capture_mode():
-        return
+        return False
     tmp = None
     try:
         _state_dir().mkdir(parents=True, exist_ok=True)
@@ -117,8 +118,9 @@ def global_state_write(name: str, data: Mapping[str, Any]) -> None:
             json.dump(dict(data), handle, separators=(",", ":"))
         os.replace(tmp, _state_dir() / name)
         tmp = None
+        return True
     except OSError:
-        pass
+        return False
     finally:
         if tmp:
             try:
@@ -704,20 +706,6 @@ def show_ids_hint(obj: Any) -> dict[str, str]:
     return {k: v for k, v in out.items() if v}
 
 
-def meta_guids(meta_obj: Any) -> list[str]:
-    vals: list[str] = []
-    try:
-        if getattr(meta_obj, "guid", None):
-            vals.append(str(meta_obj.guid))
-        for gg in getattr(meta_obj, "guids", []) or []:
-            gid = getattr(gg, "id", None)
-            if gid:
-                vals.append(str(gid))
-    except Exception:
-        pass
-    return vals
-
-
 _LOOKUP_SCOPE: ContextVar[tuple[Any, ...] | None] = ContextVar("plex_lookup_scope", default=None)
 _LOOKUP_CACHE = local()
 
@@ -930,6 +918,7 @@ _FBGUID_MEMO_DIRTY: bool = False
 def _fb_cache_flush() -> None:
     global _FBGUID_MEMO_DIRTY
     cloud_ids_flush()
+    _ids_flush()
     if not _FBGUID_MEMO_DIRTY:
         return
     _fb_cache_save()
@@ -972,13 +961,16 @@ def _hydrate_show_ids_from_episode_rk(token: str | None, episode_rk: str | None)
     if not rk:
         return {}
     key = _metadata_cache_key(rk, token)
+    _ids_load(key)
 
-    if key in _EP_SHOW_IDS_CACHE:
-        return dict(_EP_SHOW_IDS_CACHE[key])
+    with _HYDRATE_LOCK:
+        hit = _EP_SHOW_IDS_CACHE.get(key)
+    if hit is not None:
+        return dict(hit)
 
     base = str(plex_context().get("baseurl") or "").strip().rstrip("/")
 
-    def _parse(r: requests.Response) -> dict[str, str]:
+    def _parse(r: requests.Response) -> dict[str, str] | None:
         ctype = (r.headers.get("content-type") or "").lower()
         if "application/json" in ctype:
             data = r.json() or {}
@@ -987,7 +979,7 @@ def _hydrate_show_ids_from_episode_rk(token: str | None, episode_rk: str | None)
             mc = (_xml_to_container(r.text or "") or {}).get("MediaContainer") or {}
         md = mc.get("Metadata") or []
         if not (isinstance(md, list) and md and isinstance(md[0], Mapping)):
-            return {}
+            return None
         md0 = md[0]
         gp_guid = md0.get("grandparentGuid") or md0.get("grandparent_guid")
         gp_rk = md0.get("grandparentRatingKey") or md0.get("grandparent_rating_key")
@@ -999,12 +991,15 @@ def _hydrate_show_ids_from_episode_rk(token: str | None, episode_rk: str | None)
             extra = hydrate_external_ids(token, str(gp_rk))
             if extra:
                 out.update({k: v for k, v in extra.items() if v})
+            with _HYDRATE_LOCK:
+                parent_failed["value"] = ("items", _metadata_cache_key(str(gp_rk), token)) in _HYDRATE_FAILED
         return {k: v for k, v in out.items() if v}
 
     bases: list[str] = []
     if base:
         bases.append(base)
     bases.append(METADATA)
+    parent_failed = {"value": False}
 
     for target in bases:
         try:
@@ -1013,14 +1008,16 @@ def _hydrate_show_ids_from_episode_rk(token: str | None, episode_rk: str | None)
             if not r.ok:
                 continue
             ids = _parse(r)
-            _EP_SHOW_IDS_CACHE[key] = dict(ids)
+            if ids is None:
+                continue
+            _ids_put("episodes", key, dict(ids), ok=not parent_failed["value"])
             return dict(ids)
         except (PlexRateLimited, InterruptedError):
             raise
         except Exception:
             continue
 
-    _EP_SHOW_IDS_CACHE[key] = {}
+    _ids_put("episodes", key, {}, ok=False)
     return {}
 
 
@@ -1031,42 +1028,39 @@ def _hydrate_show_ids_from_pms(obj: Any) -> dict[str, str]:
     rk = str(rk)
     srv = getattr(obj, "_server", None)
     key = _metadata_cache_key(rk, getattr(srv, "token", None) or getattr(srv, "_token", None), _as_base_url(srv))
-    if key in _SHOW_PMS_GUID_CACHE:
-        return _SHOW_PMS_GUID_CACHE[key]
+    _ids_load(key)
+    with _HYDRATE_LOCK:
+        hit = _SHOW_PMS_GUID_CACHE.get(key)
+    if hit is not None:
+        return hit
     base = _as_base_url(srv) or plex_context()["baseurl"]
     token = getattr(srv, "token", None) or getattr(srv, "_token", None) or plex_context()["token"]
     if not base or not token:
-        _SHOW_PMS_GUID_CACHE[key] = {}
+        _ids_put("shows", key, {}, ok=False)
         return {}
     try:
         r = _metadata_request(base, rk, token, session=getattr(srv, "_session", None), timeout=8)
         ids: dict[str, str] = {}
+        found = False
         if r.ok:
             ctype = (r.headers.get("content-type") or "").lower()
             if "application/json" in ctype:
                 data = r.json()
                 mc = data.get("MediaContainer") or data
-                md = mc.get("Metadata") or []
-                if md and isinstance(md, list):
-                    for gg in md[0].get("Guid") or []:
-                        gid = gg.get("id")
-                        if gid:
-                            ids.update(ids_from_guid(str(gid)))
             else:
-                cont = _xml_to_container(r.text or "")
-                mc = cont.get("MediaContainer") or {}
-                md = mc.get("Metadata") or []
-                if md and isinstance(md, list):
-                    for gg in md[0].get("Guid") or []:
-                        gid = gg.get("id")
-                        if gid:
-                            ids.update(ids_from_guid(str(gid)))
+                mc = _xml_to_container(r.text or "").get("MediaContainer") or {}
+            md = mc.get("Metadata") or []
+            found = bool(md and isinstance(md, list) and isinstance(md[0], Mapping))
+            for gg in (md[0].get("Guid") or []) if found else []:
+                gid = gg.get("id")
+                if gid:
+                    ids.update(ids_from_guid(str(gid)))
         ids = {k: v for k, v in ids.items() if v}
-        _SHOW_PMS_GUID_CACHE[key] = ids
+        _ids_put("shows", key, ids, ok=found)
         return ids
     except Exception as e:
         _warn("hydrate_show_pms_failed", rk=rk, error=str(e))
-        _SHOW_PMS_GUID_CACHE[key] = {}
+        _ids_put("shows", key, {}, ok=False)
         return {}
 
 
@@ -1124,6 +1118,248 @@ def cloud_ids_flush(*, force: bool = True) -> None:
         _CLOUD_IDS_DIRTY = False
         _CLOUD_IDS_SAVED = now
     global_state_write(_CLOUD_IDS_NAME, data)
+
+
+_IDS_NAME = "plex_ids.json"
+_IDS_VERSION = 1
+_IDS_TABLES = ("items", "shows", "episodes")
+_IDS_LOADED = False
+_IDS_DIRTY = False
+_IDS_CLEARED = False
+_IDS_GROUPS: set[str] = set()
+_IDS_GROUP_SCOPES: dict[str, str] = {}
+_IDS_FORGOTTEN: set[str] = set()
+_HYDRATE_FAILED: set[tuple[str, str]] = set()
+
+
+def _ids_caches() -> dict[str, dict[str, dict[str, str]]]:
+    return {"items": _GUID_CACHE, "shows": _SHOW_PMS_GUID_CACHE, "episodes": _EP_SHOW_IDS_CACHE}
+
+
+def _ids_group(key: str) -> str:
+    return str(key).split(":", 1)[0]
+
+
+def _ids_stale(table: str, key: str, ids: Any = None) -> bool:
+    if not _IDS_FORGOTTEN:
+        return False
+    if str(key).rsplit(":", 1)[-1] in _IDS_FORGOTTEN:
+        return True
+    return table == "episodes" and isinstance(ids, Mapping) and str(ids.get("plex") or "") in _IDS_FORGOTTEN
+
+
+def _ids_changed() -> None:
+    global _IDS_DIRTY
+    _IDS_DIRTY = True
+
+
+def _ids_failed(table: str, key: str) -> None:
+    with _HYDRATE_LOCK:
+        _HYDRATE_FAILED.add((table, key))
+
+
+def _ids_put(table: str, key: str, ids: dict[str, str], *, ok: bool) -> None:
+    with _HYDRATE_LOCK:
+        _ids_caches()[table][key] = ids
+        if ok and not _is_capture_mode():
+            _IDS_GROUP_SCOPES.setdefault(_ids_group(key), scope_safe())
+            _ids_changed()
+        else:
+            _HYDRATE_FAILED.add((table, key))
+
+
+def _ids_read() -> dict[str, Any] | None:
+    try:
+        text = (_state_dir() / _IDS_NAME).read_text("utf-8")
+    except FileNotFoundError:
+        return {}
+    except OSError:
+        return None
+    try:
+        data = json.loads(text or "{}")
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _ids_load(key: str | None = None) -> bool:
+    global _IDS_LOADED
+    if _is_capture_mode():
+        return False
+    group = _ids_group(key) if key else None
+    if _IDS_LOADED and (group is None or group in _IDS_GROUPS):
+        return True
+    with _HYDRATE_LOCK:
+        if _IDS_LOADED and (group is None or group in _IDS_GROUPS):
+            return True
+        data = _ids_read()
+        if data is None:
+            return False
+        valid = data.get("version") == _IDS_VERSION
+        if not _IDS_LOADED:
+            _IDS_LOADED = True
+            if valid:
+                stamps: dict[tuple[str, str, int], tuple[int, dict[str, int]]] = {}
+                for row in data.get("stamps") or []:
+                    try:
+                        base, section, plex_type, at, ahead = row
+                        stamps[(str(base), str(section), int(plex_type))] = (int(at), {str(k): int(v) for k, v in dict(ahead).items()})
+                    except Exception:
+                        continue
+                with _ID_SWEEP_LOCK:
+                    _ID_SWEEP_STAMPS.update(stamps)
+        if group is None:
+            return True
+        _IDS_GROUPS.add(group)
+        _IDS_GROUP_SCOPES[group] = scope_safe()
+        if not valid or _IDS_CLEARED:
+            return True
+        for table, cache in _ids_caches().items():
+            rows = data.get(table)
+            for row_key, ids in (rows.items() if isinstance(rows, dict) else ()):
+                row_key = str(row_key)
+                if _ids_group(row_key) == group and isinstance(ids, dict) and not _ids_stale(table, row_key, ids):
+                    if row_key not in cache or (table, row_key) in _HYDRATE_FAILED:
+                        cache[row_key] = {str(k): str(v) for k, v in ids.items()}
+                        _HYDRATE_FAILED.discard((table, row_key))
+        _HYDRATE_404.update(k for k in data.get("missing") or []
+                            if isinstance(k, str) and _ids_group(k) == group and not _ids_stale("items", k))
+        return True
+
+
+def _ids_flush() -> bool:
+    global _IDS_DIRTY
+    with _HYDRATE_LOCK:
+        if not _IDS_DIRTY:
+            return True
+        if _is_capture_mode() or not _ids_load():
+            return False
+        stored = {} if _IDS_CLEARED else _ids_read()
+        if stored is None:
+            return False
+        stored = stored if stored.get("version") == _IDS_VERSION else {}
+        missing = {k for k in stored.get("missing") or []
+                   if isinstance(k, str) and _ids_group(k) not in _IDS_GROUPS and not _ids_stale("items", k)}
+        data: dict[str, Any] = {"version": _IDS_VERSION, "missing": sorted(missing | _HYDRATE_404)}
+        for table, cache in _ids_caches().items():
+            rows = stored.get(table)
+            kept = {str(k): ids for k, ids in (rows.items() if isinstance(rows, dict) else ())
+                    if _ids_group(str(k)) not in _IDS_GROUPS and isinstance(ids, dict) and not _ids_stale(table, str(k), ids)}
+            kept.update({key: ids for key, ids in cache.items()
+                         if (table, key) not in _HYDRATE_FAILED and not (table == "items" and key in _HYDRATE_404)})
+            data[table] = kept
+        stored_groups = stored.get("groups")
+        groups = {str(g): str(sc) for g, sc in (stored_groups.items() if isinstance(stored_groups, dict) else ())
+                  if str(g) not in _IDS_GROUPS}
+        groups.update(_IDS_GROUP_SCOPES)
+        present = {_ids_group(k) for table in _IDS_TABLES for k in data[table]} | {_ids_group(k) for k in data["missing"]}
+        data["groups"] = {g: sc for g, sc in groups.items() if g in present}
+        with _ID_SWEEP_LOCK:
+            data["stamps"] = [[base, section, plex_type, at, dict(ahead)]
+                              for (base, section, plex_type), (at, ahead) in _ID_SWEEP_STAMPS.items()]
+        if not global_state_write(_IDS_NAME, data):
+            return False
+        _IDS_DIRTY = False
+        return True
+
+
+def forget_pair_ids(scopes: Iterable[str]) -> int:
+    wanted = {_safe_scope(str(scope)) for scope in scopes if str(scope or "").strip()}
+    if not wanted or _is_capture_mode():
+        return 0
+    with _HYDRATE_LOCK:
+        data = _ids_read()
+        if data is None:
+            raise RuntimeError("plex_ids_unreadable")
+        valid = data.get("version") == _IDS_VERSION
+        raw_groups = data.get("groups")
+        stored_groups: dict[str, Any] = raw_groups if valid and isinstance(raw_groups, dict) else {}
+        drop = {str(g) for g, sc in stored_groups.items() if str(sc) in wanted}
+        drop |= {g for g, sc in _IDS_GROUP_SCOPES.items() if sc in wanted}
+        if not drop:
+            return 0
+        removed: set[tuple[str, str]] = set()
+        for table, cache in _ids_caches().items():
+            for key in [k for k in cache if _ids_group(k) in drop]:
+                cache.pop(key, None)
+                removed.add((table, key))
+        _HYDRATE_404.difference_update({k for k in _HYDRATE_404 if _ids_group(k) in drop})
+        _HYDRATE_FAILED.difference_update({e for e in _HYDRATE_FAILED if _ids_group(e[1]) in drop})
+        for group in drop:
+            _IDS_GROUP_SCOPES.pop(group, None)
+            _IDS_GROUPS.discard(group)
+        if not valid:
+            return len(removed)
+        for table in _IDS_TABLES:
+            rows = data.get(table)
+            if isinstance(rows, dict):
+                removed.update((table, str(k)) for k in rows if _ids_group(str(k)) in drop)
+                data[table] = {k: v for k, v in rows.items() if _ids_group(str(k)) not in drop}
+        data["missing"] = [k for k in data.get("missing") or [] if isinstance(k, str) and _ids_group(k) not in drop]
+        data["groups"] = {g: sc for g, sc in stored_groups.items() if str(g) not in drop}
+        if not global_state_write(_IDS_NAME, data):
+            raise RuntimeError("plex_ids_unwritable")
+    return len(removed)
+
+
+def _drop_id_state() -> None:
+    global _IDS_LOADED, _IDS_DIRTY, _IDS_CLEARED
+    for cache in _ids_caches().values():
+        cache.clear()
+    _HYDRATE_404.clear()
+    _HYDRATE_FAILED.clear()
+    with _ID_SWEEP_LOCK:
+        _ID_SWEEP_STAMPS.clear()
+    _IDS_GROUPS.clear()
+    _IDS_GROUP_SCOPES.clear()
+    _IDS_FORGOTTEN.clear()
+    _IDS_LOADED = False
+    _IDS_DIRTY = False
+    _IDS_CLEARED = False
+
+
+def _release_id_files() -> None:
+    global _CLOUD_IDS, _FBGUID_MEMO_PATH
+    _fb_cache_flush()
+    with _HYDRATE_LOCK:
+        if not _CLOUD_IDS_DIRTY:
+            _CLOUD_IDS = None
+        _SHOW_EPISODE_CACHE.clear()
+        if not _ids_flush():
+            _warn("id_file_save_failed")
+        else:
+            _drop_id_state()
+    if not _FBGUID_MEMO_DIRTY:
+        _FBGUID_MEMO.clear()
+        _FBGUID_MEMO_PATH = None
+
+
+def discard_id_files() -> None:
+    global _CLOUD_IDS, _CLOUD_IDS_DIRTY, _FBGUID_MEMO_PATH, _FBGUID_MEMO_DIRTY
+    with _HYDRATE_LOCK:
+        _CLOUD_IDS = None
+        _CLOUD_IDS_DIRTY = False
+        _SHOW_EPISODE_CACHE.clear()
+        _drop_id_state()
+        if _FBGUID_MEMO_DIRTY:
+            _fb_cache_save()
+        _FBGUID_MEMO.clear()
+        _FBGUID_MEMO_PATH = None
+        _FBGUID_MEMO_DIRTY = False
+
+
+register_cache("plex_id_files", _release_id_files, discard_id_files)
+
+
+def release_id_files_when_idle() -> None:
+    try:
+        from api.syncAPI import _is_sync_running
+
+        if _is_sync_running():
+            return
+    except Exception:
+        pass
+    _release_id_files()
 
 
 def _xml_to_container(xml_text: str) -> Mapping[str, Any]:
@@ -1246,6 +1482,7 @@ def prime_external_ids(token: str | None, rows: Iterable[Mapping[str, Any]], *, 
     if not token or not base:
         return
     wanted: dict[str, str] = {}
+    _ids_load(_metadata_cache_key("", token))
     try:
         with _HYDRATE_LOCK:
             for row in rows:
@@ -1278,7 +1515,8 @@ def prime_external_ids(token: str | None, rows: Iterable[Mapping[str, Any]], *, 
             continue
         with _HYDRATE_LOCK:
             for rk, ids in found.items():
-                _GUID_CACHE.setdefault(wanted[rk], ids)
+                if wanted[rk] not in _GUID_CACHE:
+                    _ids_put("items", wanted[rk], ids, ok=True)
 
 
 _ID_SWEEP_LOCK = RLock()
@@ -1289,11 +1527,15 @@ _ID_SWEEP_FIRST_PAGE = 10
 
 
 def _clear_cached_ids() -> None:
+    global _IDS_CLEARED
     with _HYDRATE_LOCK:
+        _IDS_CLEARED = True
         _GUID_CACHE.clear()
         _HYDRATE_404.clear()
+        _HYDRATE_FAILED.clear()
         _SHOW_PMS_GUID_CACHE.clear()
         _EP_SHOW_IDS_CACHE.clear()
+        _ids_changed()
 
 
 def _forget_cached_ids(changed: set[str]) -> None:
@@ -1301,6 +1543,7 @@ def _forget_cached_ids(changed: set[str]) -> None:
         return key.rsplit(":", 1)[-1] in changed
 
     with _HYDRATE_LOCK:
+        _IDS_FORGOTTEN.update(changed)
         for cache in (_GUID_CACHE, _SHOW_PMS_GUID_CACHE):
             for key in [k for k in list(cache) if stale(k)]:
                 cache.pop(key, None)
@@ -1309,6 +1552,9 @@ def _forget_cached_ids(changed: set[str]) -> None:
         for key, ids in list(_EP_SHOW_IDS_CACHE.items()):
             if stale(key) or str((ids or {}).get("plex") or "") in changed:
                 _EP_SHOW_IDS_CACHE.pop(key, None)
+        for entry in [e for e in _HYDRATE_FAILED if stale(e[1])]:
+            _HYDRATE_FAILED.discard(entry)
+        _ids_changed()
 
 
 def _server_time(r: Any) -> int:
@@ -1316,6 +1562,30 @@ def _server_time(r: Any) -> int:
         return int(parsedate_to_datetime(str(r.headers.get("Date"))).timestamp())
     except Exception:
         return int(time.time())
+
+
+def _sweep_page(r: Any) -> tuple[list[tuple[str, int]], int | None, int | None]:
+    ctype = (r.headers.get("content-type") or "").lower()
+    if "application/json" in ctype:
+        data = r.json()
+        mc = data.get("MediaContainer") if isinstance(data, Mapping) else None
+    else:
+        mc = (_xml_to_container(r.text or "") or {}).get("MediaContainer")
+    if not isinstance(mc, Mapping):
+        raise RuntimeError("plex_id_sweep_bad_page")
+    md = mc.get("Metadata")
+    if md is None:
+        md = []
+    if not isinstance(md, list):
+        raise RuntimeError("plex_id_sweep_bad_page")
+    rows: list[tuple[str, int]] = []
+    for row in md:
+        rk = str(row.get("ratingKey") or "").strip() if isinstance(row, Mapping) else ""
+        updated = (_safe_int(row.get("updatedAt")) or _safe_int(row.get("addedAt"))) if rk else None
+        if not updated:
+            raise RuntimeError("plex_id_sweep_bad_row")
+        rows.append((rk, updated))
+    return rows, _safe_int(mc.get("totalSize")), _safe_int(mc.get("size"))
 
 
 def _updated_since(session: Any, base: str, headers: Mapping[str, str], section_id: str, plex_type: int,
@@ -1334,14 +1604,14 @@ def _updated_since(session: Any, base: str, headers: Mapping[str, str], section_
             raise RuntimeError(f"plex_id_sweep_http_{getattr(r, 'status_code', 0)}")
         if now is None:
             now = _server_time(r)
-        rows = _response_metadata_rows(r)
-        for row in rows:
-            updated = _safe_int(row.get("updatedAt")) or 0
-            rk = str(row.get("ratingKey") or "").strip()
+        rows, total, declared = _sweep_page(r)
+        if declared is not None and declared != len(rows):
+            raise RuntimeError("plex_id_sweep_bad_page")
+        if total is not None and len(rows) < min(size, max(0, total - start)):
+            raise RuntimeError("plex_id_sweep_short_page")
+        for rk, updated in rows:
             if updated < (stamp[0] if stamp is not None else now):
                 return (now, ahead), changed
-            if not rk:
-                continue
             if updated >= now:
                 ahead[rk] = updated
             if stamp is not None and stamp[1].get(rk) != updated:
@@ -1357,10 +1627,15 @@ def forget_changed_ids(base: str | None, token: str | None, session: Any,
     base = str(base or "").strip().rstrip("/")
     if not (base and token and session):
         return
+    if _is_capture_mode():
+        return
     run = log_run_id.get()
+    if not _ids_load():
+        _dbg("id_sweep_skipped", reason="id_file_unreadable")
+        return
     headers = dict(plex_headers(token))
     headers["Accept"] = "application/json"
-    changed: set[str] = set()
+    changed = 0
     for section_id, types in sections:
         for plex_type in types:
             key = (base, str(section_id), int(plex_type))
@@ -1373,16 +1648,25 @@ def forget_changed_ids(base: str | None, token: str | None, session: Any,
             except Exception as exc:
                 _dbg("id_sweep_failed", section_id=section_id, plex_type=plex_type, error_type=type(exc).__name__)
                 continue
-            if stamp is None:
-                _clear_cached_ids()
-            changed |= rks
-            with _ID_SWEEP_LOCK:
-                if stamp is None or newest[0] >= stamp[0]:
-                    _ID_SWEEP_STAMPS[key] = newest
-                _ID_SWEEP_RUNS[key] = run
+            with _HYDRATE_LOCK:
+                if not _ids_load():
+                    continue
+                with _ID_SWEEP_LOCK:
+                    if stamp is None and _ID_SWEEP_STAMPS.get(key) is not None:
+                        continue
+                if stamp is None:
+                    _clear_cached_ids()
+                elif rks:
+                    _forget_cached_ids(rks)
+                changed += len(rks)
+                with _ID_SWEEP_LOCK:
+                    current = _ID_SWEEP_STAMPS.get(key)
+                    if current is None or newest[0] >= current[0]:
+                        _ID_SWEEP_STAMPS[key] = newest
+                    _ID_SWEEP_RUNS[key] = run
+                _ids_changed()
     if changed:
-        _forget_cached_ids(changed)
-        _dbg("id_sweep_forgot", count=len(changed))
+        _dbg("id_sweep_forgot", count=changed)
 
 
 def hydrate_external_ids(token: str | None, rating_key: str | None) -> dict[str, str]:
@@ -1392,6 +1676,7 @@ def hydrate_external_ids(token: str | None, rating_key: str | None) -> dict[str,
     if not rk:
         return {}
     key = _metadata_cache_key(rk, token)
+    _ids_load(key)
     with _HYDRATE_LOCK:
         if key in _GUID_CACHE:
             return _GUID_CACHE[key]
@@ -1402,29 +1687,32 @@ def hydrate_external_ids(token: str | None, rating_key: str | None) -> dict[str,
     base = str(plex_context().get("baseurl") or "").strip().rstrip("/")
 
     meta_status: int | None = None
+    pms_missing = not base
     last_err: str | None = None
 
-    def _parse_response(r: requests.Response) -> dict[str, str]:
+    def _parse_response(r: requests.Response) -> dict[str, str] | None:
         ctype = (r.headers.get("content-type") or "").lower()
         ids: dict[str, str] = {}
         if "application/json" in ctype:
             data = r.json()
             mc = data.get("MediaContainer") or data
             md = mc.get("Metadata") or []
-            if md and isinstance(md, list):
-                for gg in md[0].get("Guid") or []:
-                    gid = gg.get("id")
-                    if gid:
-                        ids.update(ids_from_guid(str(gid)))
+            if not (md and isinstance(md, list)):
+                return None
+            for gg in md[0].get("Guid") or []:
+                gid = gg.get("id")
+                if gid:
+                    ids.update(ids_from_guid(str(gid)))
         else:
             cont = _xml_to_container(r.text or "")
             mc = cont.get("MediaContainer") or {}
             md = mc.get("Metadata") or []
-            if md and isinstance(md, list):
-                for gg in md[0].get("Guid") or []:
-                    gid = gg.get("id")
-                    if gid:
-                        ids.update(ids_from_guid(str(gid)))
+            if not (md and isinstance(md, list)):
+                return None
+            for gg in md[0].get("Guid") or []:
+                gid = gg.get("id")
+                if gid:
+                    ids.update(ids_from_guid(str(gid)))
         return {k: v for k, v in ids.items() if v}
 
     bases: list[tuple[str, str]] = []
@@ -1436,26 +1724,31 @@ def hydrate_external_ids(token: str | None, rating_key: str | None) -> dict[str,
         try:
             if kind == "meta":
                 stored = cloud_ids_get(rk)
-                if stored is not None:
+                if stored is not None and (stored or pms_missing):
                     with _HYDRATE_LOCK:
-                        _GUID_CACHE[key] = stored
                         if not stored:
                             _HYDRATE_404.add(key)
+                        _ids_put("items", key, stored, ok=True)
                     return stored
+                if stored is not None:
+                    continue
             r = _metadata_request(target, rk, cloud_token if kind == "meta" else token)
             if kind == "meta":
                 meta_status = r.status_code
                 if r.status_code == 404:
                     cloud_ids_put(rk, {})
+            elif r.status_code == 404:
+                pms_missing = True
             if r.status_code == 401:
                 raise RuntimeError("Unauthorized (bad Plex token)")
             if not r.ok:
                 continue
             ids = _parse_response(r)
+            if ids is None:
+                continue
             if kind == "meta":
                 cloud_ids_put(rk, ids)
-            with _HYDRATE_LOCK:
-                _GUID_CACHE[key] = ids
+            _ids_put("items", key, ids, ok=True)
             return ids
         except (PlexRateLimited, InterruptedError):
             raise
@@ -1463,14 +1756,16 @@ def hydrate_external_ids(token: str | None, rating_key: str | None) -> dict[str,
             last_err = str(e)
             continue
 
-    if meta_status == 404:
+    if meta_status == 404 and pms_missing:
         with _HYDRATE_LOCK:
-            _HYDRATE_404.add(key)
-            _GUID_CACHE[key] = {}
+            if not _is_capture_mode():
+                _HYDRATE_404.add(key)
+            _ids_put("items", key, {}, ok=True)
         return {}
 
     with _HYDRATE_LOCK:
         _GUID_CACHE[key] = {}
+        _ids_failed("items", key)
     if last_err:
         _warn("hydrate_failed", rk=rk, error=last_err, meta_status=meta_status)
     return {}
@@ -1826,29 +2121,25 @@ def season_rating_key_from_show(show_obj: Any, season: Any) -> str | None:
 
 
 _SHOW_EPISODE_CACHE: dict[tuple[Any, ...], dict[str, Any]] = {}
-_SHOW_EPISODE_CACHE_TTL = 300.0
 _SHOW_EPISODE_CACHE_MAX = 256
 
 
 def _show_episode_cache_entry(show_obj: Any) -> dict[str, Any]:
     rk = getattr(show_obj, "ratingKey", None)
+    owner = _LOOKUP_SCOPE.get()
+    run = log_run_id.get()
     key = None
-    if rk:
+    if rk and (owner or run):
         srv = getattr(show_obj, "_server", None) or getattr(show_obj, "server", None)
         sid = getattr(srv, "machineIdentifier", None) or _as_base_url(srv) or ""
-        owner = _LOOKUP_SCOPE.get() or ("object", id(show_obj))
-        key = (owner, log_run_id.get(), _pair_scope(),
+        key = (owner, run, _pair_scope(),
                _metadata_cache_key(f"{sid}:{rk}", getattr(srv, "_token", None), _as_base_url(srv)))
-    now = time.monotonic()
     if key:
         entry = _SHOW_EPISODE_CACHE.get(key)
-        if entry is not None and (now - float(entry.get("ts") or 0.0)) <= _SHOW_EPISODE_CACHE_TTL:
+        if entry is not None:
             return entry
-    entry = {"ts": now, "api": None, "children": None, "leaves": None}
+    entry = {"api": None, "children": None, "leaves": None}
     if key:
-        for stale in [k for k, v in list(_SHOW_EPISODE_CACHE.items())
-                      if (now - float(v.get("ts") or 0.0)) > _SHOW_EPISODE_CACHE_TTL]:
-            _SHOW_EPISODE_CACHE.pop(stale, None)
         while len(_SHOW_EPISODE_CACHE) >= _SHOW_EPISODE_CACHE_MAX:
             try:
                 _SHOW_EPISODE_CACHE.pop(next(iter(_SHOW_EPISODE_CACHE)))

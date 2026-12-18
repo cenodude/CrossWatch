@@ -3,7 +3,6 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
-import copy
 import hashlib
 import json
 import os
@@ -41,7 +40,7 @@ PENDING_RETRIES = 2
 
 _STATE_LOCK = threading.Lock()
 _FEED_LOCKS: dict[str, threading.RLock] = {}
-_RUN_FEEDS: dict[str, tuple[str, dict[str, Any]]] = {}
+_FEED_RUNS: dict[str, tuple[str, str]] = {}
 
 
 class MovieParadiseSyncError(RuntimeError):
@@ -176,15 +175,31 @@ def _empty_store() -> dict[str, Any]:
     return {"schema": SCHEMA, "cursor": None, "titles": {}, "lists": {}, "list_items": {}}
 
 
+def _valid_store(data: Any) -> bool:
+    return (isinstance(data, dict) and data.get("schema") == SCHEMA and isinstance(data.get("cursor"), str)
+            and all(isinstance(data.get(name), dict) for name in ("titles", "lists", "list_items")))
+
+
 def _read_store(path: Path) -> dict[str, Any]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return _empty_store()
-    if (not isinstance(data, dict) or data.get("schema") != SCHEMA or not isinstance(data.get("cursor"), str)
-            or not all(isinstance(data.get(name), dict) for name in ("titles", "lists", "list_items"))):
-        return _empty_store()
-    return data
+    return data if _valid_store(data) else _empty_store()
+
+
+def _capture_path(adapter: Any) -> Path:
+    path = feed_path(adapter)
+    return path.with_name(f"{path.stem}.capture.json")
+
+
+def _read_capture(path: Path, capture_run: str) -> dict[str, Any] | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    store = data.get("store") if isinstance(data, dict) and data.get("capture") == capture_run else None
+    return store if _valid_store(store) else None
 
 
 def _save_store(path: Path, store: Mapping[str, Any]) -> None:
@@ -303,13 +318,17 @@ def feed_snapshot(adapter: Any, *, force: bool = False) -> dict[str, Any]:
     capture_run = _capture_run()
     run = capture_run or log_run_id.get()
     with feed_lock(adapter):
-        if not force and run:
-            with _STATE_LOCK:
-                cached = _RUN_FEEDS.get(identity)
-            if cached and cached[0] == run:
-                return copy.deepcopy(cached[1])
         path = feed_path(adapter)
+        if capture_run and not force:
+            kept = _read_capture(_capture_path(adapter), capture_run)
+            if kept is not None:
+                return kept
         store = _empty_store() if force else _read_store(path)
+        if not force and run and not capture_run:
+            with _STATE_LOCK:
+                caught_up = _FEED_RUNS.get(identity)
+            if caught_up == (run, store.get("cursor")):
+                return store
         progress = getattr(adapter, "_read_progress", None)
         tick = (lambda count: progress.tick(count)) if progress is not None else None
         try:
@@ -319,17 +338,35 @@ def feed_snapshot(adapter: Any, *, force: bool = False) -> dict[str, Any]:
                 raise
             log(PROVIDER, "feed", "warn", "feed_resync_required")
             store = _read_feed(adapter, _empty_store(), tick)
-        if not capture_run:
+        if capture_run:
+            _save_store(_capture_path(adapter), {"capture": capture_run, "store": store})
+        else:
             _save_store(path, store)
-        if run:
-            with _STATE_LOCK:
-                _RUN_FEEDS[identity] = (run, copy.deepcopy(store))
+            if run:
+                with _STATE_LOCK:
+                    _FEED_RUNS[identity] = (run, str(store["cursor"]))
         return store
+
+
+def drop_capture_files() -> None:
+    try:
+        paths = list((CONFIG_BASE() / "state" / "movieparadise").glob("*.capture.json"))
+    except OSError:
+        return
+    for path in paths:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def forget_run_feed(adapter: Any) -> None:
     with _STATE_LOCK:
-        _RUN_FEEDS.pop(_feed_identity(adapter), None)
+        _FEED_RUNS.pop(_feed_identity(adapter), None)
+    try:
+        _capture_path(adapter).unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def media_ids(ids: Any) -> dict[str, str]:

@@ -167,6 +167,14 @@ def _adapter(**features: list[str]) -> Any:
     return TOFAModule({"tofa": block, "_cw_provider_instance": "default"})
 
 
+def _forget() -> None:
+    from providers.sync.tofa import _common
+
+    _common._LIBRARIES.clear()
+    for path in _common._state_dir().glob(f"tofa_{_common.LIBRARY_STATE}.*.json"):
+        path.unlink()
+
+
 def test_manifest_registration_and_ops(server: FakeServer) -> None:
     from cw_platform.modules_registry import MODULES
     from providers.sync import _mod_TOFA
@@ -242,7 +250,8 @@ def test_history_batch_drops_failed_ids_and_retries_once(server: FakeServer) -> 
 
     adapter = _adapter()
     lib = _common.library(adapter)
-    lib.add_row(_movie("f-stale", "m-stale", 777, "Stale"))
+    lib.rows_by_library[MOVIES_LIB].append(_movie("f-stale", "m-stale", 777, "Stale"))
+    _common._save_library(adapter, lib)
     res = adapter.add("history", [
         {"type": "movie", "ids": {"tmdb": "777"}, "watched_at": "2020-01-01T00:00:00Z"},
         {"type": "movie", "ids": {"tmdb": "100"}, "watched_at": "2020-01-01T00:00:00Z"},
@@ -482,12 +491,10 @@ def test_collection_dates_and_opt_in_media_info(server: FakeServer) -> None:
 
 
 def test_collection_details_refetch_only_changed_titles(server: FakeServer) -> None:
-    from providers.sync.tofa import _common
-
     _adapter().build_index("collection")
     FILES[MOVIES_LIB].append(_movie("f-alpha-4k", "m-alpha", 100, "Alpha"))
     try:
-        _common._LIBRARIES.clear()
+        _forget()
         _adapter().build_index("collection")
     finally:
         FILES[MOVIES_LIB].pop()
@@ -496,14 +503,12 @@ def test_collection_details_refetch_only_changed_titles(server: FakeServer) -> N
 
 
 def test_collection_details_follow_the_media_change_feed(server: FakeServer) -> None:
-    from providers.sync.tofa import _common
-
     _adapter().build_index("collection")
     server.details["m-beta"] = {"id": "m-beta", "added_at": "2023-03-03T03:03:03Z", "files": [{"id": "f-beta"}, {"id": "f-beta-dc"}]}
-    _common._LIBRARIES.clear()
+    _forget()
     assert _adapter().build_index("collection")["tmdb:200"]["collected_at"] == "2024-12-24T12:00:00Z"
     server.touch("m-beta")
-    _common._LIBRARIES.clear()
+    _forget()
     assert _adapter().build_index("collection")["tmdb:200"]["collected_at"] == "2023-03-03T03:03:03Z"
     batches = [sorted(c["json"]["ids"]) for c in server.calls if c["path"] == "/media/batch"]
     assert batches == [["m-alpha", "m-beta", "show-1"], ["m-beta"]]
@@ -527,8 +532,6 @@ def test_collection_detail_failure_keeps_items_without_details(server: FakeServe
 
 def test_collection_details_stay_expired_when_the_refetch_breaks_off(server: FakeServer) -> None:
     import requests
-    from providers.sync.tofa import _common
-
     _adapter().build_index("collection")
     server.details["m-beta"] = {"id": "m-beta", "added_at": "2023-03-03T03:03:03Z", "files": [{"id": "f-beta"}, {"id": "f-beta-dc"}]}
     server.touch("m-beta")
@@ -537,11 +540,11 @@ def test_collection_details_stay_expired_when_the_refetch_breaks_off(server: Fak
         raise requests.ConnectionError("down")
 
     server.on("POST", "/media/batch", broken)
-    _common._LIBRARIES.clear()
+    _forget()
     with pytest.raises(Exception):
         _adapter().build_index("collection")
     server.on("POST", "/media/batch", server._media_batch)
-    _common._LIBRARIES.clear()
+    _forget()
     assert _adapter().build_index("collection")["tmdb:200"]["collected_at"] == "2023-03-03T03:03:03Z"
 
 
@@ -612,11 +615,9 @@ def test_route_modal_offers_tofa_rule_alignment() -> None:
 
 
 def test_progress_never_unwatches_a_completed_part(server: FakeServer) -> None:
-    from providers.sync.tofa import _common
-
     FILES[MOVIES_LIB].extend([_movie("f-p1", "m-parts", 555, "Parts"), _movie("f-p2", "m-parts", 555, "Parts")])
     try:
-        _common._LIBRARIES.clear()
+        _forget()
         server.mark("f-p1", True, "2024-01-01T00:00:00Z")
         puts: list[Any] = []
         server.on("PUT", "/media/f-p1/progress", lambda kw: puts.append(kw) or ResponseStub(200, {"position_ms": 120000}))
@@ -641,9 +642,7 @@ def test_malformed_reads_raise_instead_of_partial_results(server: FakeServer) ->
     with pytest.raises(Exception, match="tofa_watchlist_invalid_response"):
         _adapter().build_index("watchlist")
 
-    from providers.sync.tofa import _common
-
-    _common._LIBRARIES.clear()
+    _forget()
     server.on("GET", "/media/files", lambda kw: ResponseStub(200, {"items": [FILES[MOVIES_LIB][0], "junk"], "next_after": None}))
     with pytest.raises(Exception, match="tofa_library_invalid_response"):
         _adapter().build_index("collection")
@@ -671,21 +670,17 @@ def test_invalid_state_rows_raise_or_fall_back(server: FakeServer) -> None:
     assert sorted(_adapter().build_index("history")) == ["tmdb:100"]
     assert server.count("GET", "/users/me/watch-state") == before + 1
 
-    from providers.sync.tofa import _common
-
-    _common._LIBRARIES.clear()
+    _forget()
     server.on("GET", "/media/files", lambda kw: ResponseStub(200, {"items": [{"media_file_id": "f-x", "media_type": "movie"}], "next_after": None}))
     with pytest.raises(Exception, match="tofa_library_invalid_response"):
         _adapter().build_index("collection")
 
 
 def test_progress_remove_uses_full_batches(server: FakeServer) -> None:
-    from providers.sync.tofa import _common
-
     rows = [_movie(f"f-m{i}-{j}", f"m-big-{i}", 1000 + i, f"Big {i}") for i in range(100) for j in range(6)]
     FILES[MOVIES_LIB].extend(rows)
     try:
-        _common._LIBRARIES.clear()
+        _forget()
         res = _adapter().remove("progress", [{"type": "movie", "ids": {"tmdb": str(1000 + i)}} for i in range(100)])
         sizes = [len(c["json"]["items"]) for c in server.calls if c["path"] == "/media/watched/batch"]
         assert sizes == [500, 100]
@@ -743,6 +738,7 @@ def test_hub_reads_use_the_change_feed_while_captures_read_everything(server: Fa
         else:
             with manual_mode.manual("TOFA"):
                 rows = OPS.build_index(cfg, feature="history")
+    assert rows is not None
     assert sorted(rows) == ["tmdb:100", "tmdb:200"]
     assert server.count("GET", "/users/me/watch-state") == 0
     assert server.count("GET", "/users/me/state-changes") == 1
@@ -967,3 +963,49 @@ def test_progress_with_only_a_percent_uses_the_tofa_runtime(server: FakeServer) 
     assert writes == [2_400_000] and res["skipped_keys"] == ["tmdb:100"]
     res = _adapter().add("progress", [{"type": "movie", "ids": {"tmdb": "100"}}])
     assert res["unresolved"][0]["status"] == "missing_position"
+
+
+def test_run_catalog_is_released_and_the_next_run_reuses_the_snapshot_until_the_revision_moves(server: FakeServer) -> None:
+    from cw_platform.log_context import log_run_id
+    from cw_platform.memory_release import clear_caches
+    from providers.sync.tofa import _common
+
+    def run(name: str) -> Any:
+        token = log_run_id.set(name)
+        try:
+            lib = _common.library(_adapter())
+            assert _common.library(_adapter()) is lib
+            return lib
+        finally:
+            log_run_id.reset(token)
+            clear_caches()
+
+    first = run("run-1")
+    reads = server.count("GET", "/media/files")
+    assert reads and not _common._LIBRARIES
+    assert sorted(run("run-2").file_of) == sorted(first.file_of)
+    assert server.count("GET", "/media/files") == reads
+
+    server.touch("m-alpha")
+    run("run-3")
+    assert server.count("GET", "/media/files") == reads * 2
+    assert not _common._LIBRARIES
+
+
+def test_outside_a_run_the_snapshot_is_read_from_disk_without_a_server_read(server: FakeServer) -> None:
+    from providers.sync.tofa import _common
+
+    lib = _common.library(_adapter())
+    _common._LIBRARIES.clear()
+    calls = len(server.calls)
+    again = _common.library(_adapter())
+    assert len(server.calls) == calls and sorted(again.file_of) == sorted(lib.file_of)
+    assert not _common._LIBRARIES
+
+
+def test_capture_runs_do_not_write_a_catalog_snapshot(server: FakeServer, tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.tofa import _common
+
+    monkeypatch.setattr(_common, "full_reads_only", lambda: True)
+    _common.library(_adapter())
+    assert not list(tmp_path.glob(f"tofa_{_common.LIBRARY_STATE}.*.json"))
