@@ -1938,7 +1938,9 @@
       "shows_other": "{{count}} series",
       "loadFailed": "De kalender kon niet worden geladen.",
       "more_one": "+{{count}} meer",
-      "more_other": "+{{count}} meer"
+      "more_other": "+{{count}} meer",
+      "comingUp": "Binnenkort",
+      "next": "Volgende"
     }
   },
   "auth": {

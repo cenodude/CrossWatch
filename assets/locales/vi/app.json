@@ -1938,7 +1938,9 @@
       "shows_other": "{{count}} phim bộ",
       "loadFailed": "Không thể tải lịch.",
       "more_one": "+{{count}} tập nữa",
-      "more_other": "+{{count}} tập nữa"
+      "more_other": "+{{count}} tập nữa",
+      "comingUp": "Sắp tới",
+      "next": "Tiếp theo"
     }
   },
   "auth": {
