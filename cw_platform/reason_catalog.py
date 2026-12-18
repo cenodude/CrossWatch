@@ -5,6 +5,23 @@ from __future__ import annotations
 
 import re
 
+
+def rewatch_window_text(hours: int = 12) -> tuple[str, str]:
+    span = f"{hours} hour" if hours == 1 else f"{hours} hours"
+    return (f"Same watch within {span}", f"The destination already has a play of this title within {span} of this one, so it counts as the same watch and was not added again.")
+
+
+def rewatch_window_reason(hours: int) -> str:
+    return f"rewatch_window:{int(hours)}"
+
+
+def stored_rewatch_window_text(code: object, reason: object) -> tuple[str, str] | None:
+    if str(code or "").strip().lower() != "rewatch_window":
+        return None
+    found = re.fullmatch(r"rewatch_window:(\d+)", str(reason or "").strip())
+    return rewatch_window_text(int(found[1])) if found else None
+
+
 OUTCOMES = {
     "outside_supported_progress_window": ("Progress outside supported range", "Scrob progress sync accepts positions above 5% and below 90%. This position was not written because it falls outside that range."),
     "missing_duration_or_percent": ("Playback data missing", "The item needs a usable runtime and progress percentage. Refresh the source progress before retrying."),
@@ -109,7 +126,7 @@ OUTCOMES = {
     "write_failed": ("Destination update failed", "The destination update failed. Check its current state and the provider response before retrying."),
     "history_unchanged": ("History already matches", "The destination history already matches the requested state. No update was needed."),
     "invalid_progress": ("Invalid playback progress", "The source progress cannot be represented by the destination. Check the position, runtime and media metadata before retrying."),
-    "rewatch_window": ("Same watch within 12 hours", "The destination already has a play of this title within 12 hours of this one, so it counts as the same watch and was not added again."),
+    "rewatch_window": rewatch_window_text(),
     "playing_now": ("Playing now", "This title is playing on a media server right now, so its resume point was not written. The next sync after playback stops writes it."),
     "unsupported_item": ("Item cannot be written", "The item could not be converted into a supported destination request. Check its media type and required metadata before retrying."),
     "nuvio_id_conflict": ("Nuvio IDs disagree", "The available IDs do not identify a consistent Nuvio library entry. Check the mapping before retrying removal."),

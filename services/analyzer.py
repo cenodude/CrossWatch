@@ -2650,7 +2650,13 @@ class _AnalysisContext:
                 return reason
         if not self.pair_skips:
             return ""
-        return self.pair_skips.reason(feat, _norm_prov_token(src), _norm_prov_token(dst), item)
+        reason = self.pair_skips.reason(feat, _norm_prov_token(src), _norm_prov_token(dst), item)
+        if reason == "rewatch_window":
+            from cw_platform.orchestrator._same_watch import window_hours
+
+            if not window_hours(_provider_base(dst), self.cfg):
+                return ""
+        return reason
 
     def cloud_confirmed(self, target, item):
         from types import SimpleNamespace
@@ -3106,7 +3112,10 @@ def _pair_exclusions(
             if excluded_skips.get("provider_skipped"):
                 rec["excluded_provider_skipped"] = excluded_skips["provider_skipped"]
             if excluded_skips.get("rewatch_window"):
+                from cw_platform.orchestrator._same_watch import window_hours
+
                 rec["excluded_rewatch_window"] = excluded_skips["rewatch_window"]
+                rec["rewatch_window_hours"] = window_hours(_provider_base(dst), analysis.cfg)
 
             allowed_types = analysis.pair_types.get((prov, feat, dst))
             allowed_libs = analysis.pair_libs.get((prov, feat, dst))

@@ -771,7 +771,8 @@ DEFAULT_CFG: dict[str, Any] = {
         "max_snapshots":    14,                         # Max snapshots per feature; 0 = unlimited
         "restore_watchlist": "latest",                  # "", "latest", or specific snapshot name/stem
         "restore_history": "latest",                    # "", "latest", or specific snapshot name/stem
-        "restore_ratings": "latest"                     # "", "latest", or specific snapshot name/stem
+        "restore_ratings": "latest",                    # "", "latest", or specific snapshot name/stem
+        "rewatch_window_hours": 12,
     },
     
     # --- Meta Providers ------------------------------------------------------

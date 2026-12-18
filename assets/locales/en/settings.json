@@ -4734,7 +4734,8 @@
       "dropped": "Dropped shows",
       "rewatchReset": "Before a rewatch reset",
       "providerSkipped": "Skipped by the provider",
-      "rewatchWindow": "Same watch within 12 hours",
+      "rewatchWindow_one": "Same watch within {{count}} hour",
+      "rewatchWindow_other": "Same watch within {{count}} hours",
       "excluded_one": "{{count}} excluded",
       "excluded_other": "{{count}} excluded"
     },

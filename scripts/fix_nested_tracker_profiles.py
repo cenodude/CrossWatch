@@ -20,7 +20,7 @@ from cw_platform.history_events import history_epoch_from_item
 from cw_platform.id_map import canonical_key
 from cw_platform.provider_instances import build_provider_config_view, crosswatch_profile_root, normalize_instance_id
 from cw_platform.tracker_store import DB_NAME, TrackerStore
-from providers.scrobble.routes import REWATCH_WINDOW_HOURS
+from providers.scrobble.routes import tracker_rewatch_window_hours
 from providers.sync._mod_CROSSWATCH import CROSSWATCHModule
 
 MERGED = ("history", "progress", "ratings")
@@ -77,7 +77,7 @@ def _writer(cfg: Mapping[str, Any], name: str, root: Path) -> CROSSWATCHModule:
     return CROSSWATCHModule({
         **view,
         "_cw_history_rewatches": True,
-        "_cw_history_rewatch_window": REWATCH_WINDOW_HOURS * 3600,
+        "_cw_history_rewatch_window": tracker_rewatch_window_hours(cfg) * 3600,
     })
 
 
@@ -178,7 +178,7 @@ def merge_profile(cfg: Mapping[str, Any], name: str, root: Path, *, apply: bool,
                 clean = False
                 out(f"    {feature}: FAILED {result.get('error') or f'{unresolved} items not accepted'}")
                 continue
-            note = f", {result['window_merged']} within {REWATCH_WINDOW_HOURS}h of an existing play" if result.get("window_merged") else ""
+            note = f", {result['window_merged']} within {tracker_rewatch_window_hours(cfg)}h of an existing play" if result.get("window_merged") else ""
             out(f"    {feature}: {before} -> {after} in the profile{note}")
     if not apply:
         return True

@@ -12,6 +12,7 @@ import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
+from ..reason_catalog import stored_rewatch_window_text
 from ..reason_labels import friendly_reason, reason_message
 from .db import get_conn
 
@@ -671,8 +672,9 @@ def prune(conn: sqlite3.Connection, domain: str, cutoff: int) -> int:
 def _labelled(dest: dict[str, Any]) -> dict[str, Any]:
     code = dest.get("reason_code") or dest.get("reason")
     if code and dest.get("state") != "ok":
-        dest["reason_label"] = friendly_reason(code)
-        message = reason_message(code, provider=dest.get("provider"), feature=dest.get("feature"))
+        window = stored_rewatch_window_text(dest.get("reason_code"), dest.get("reason"))
+        dest["reason_label"] = window[0] if window else friendly_reason(code)
+        message = window[1] if window else reason_message(code, provider=dest.get("provider"), feature=dest.get("feature"))
         if message and message != dest["reason_label"]:
             dest["reason_message"] = message
     return dest

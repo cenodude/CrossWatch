@@ -16,7 +16,8 @@ from providers.sync._mod_CROSSWATCH import OPS as CROSSWATCH_OPS
 from services.activity import record_scrobble_event
 from cw_platform.event_archive import record_watch
 from services.playback_progress.models import utc_now_iso
-from providers.scrobble.routes import REWATCH_WINDOW_HOURS, progress_step
+from providers.scrobble.routes import progress_step, tracker_rewatch_window_hours
+from cw_platform.reason_catalog import rewatch_window_reason
 
 try:
     from _logging import log as BASE_LOG
@@ -308,16 +309,17 @@ class CrossWatchSink(ScrobbleSink):
             if self._completed.get(media_key, -1.0) >= watched_at:
                 return {"ok": True, "log_status": "skipped", "reason": "session_completed"}
             item["watched_at"] = utc_now_iso()
-            history_view = {**view, "_cw_history_rewatches": True, "_cw_history_rewatch_window": REWATCH_WINDOW_HOURS * 3600}
+            window_hours = tracker_rewatch_window_hours()
+            history_view = {**view, "_cw_history_rewatches": True, "_cw_history_rewatch_window": window_hours * 3600}
             history = CROSSWATCH_OPS.add(history_view, [item], feature="history", dry_run=False) or {}
             merged = bool(history.get("window_merged"))
             cleanup = CROSSWATCH_OPS.remove(view, [item], feature="progress", dry_run=False) or {}
             ok = bool(history.get("ok")) and bool(cleanup.get("ok"))
             if ok and merged:
                 self._completed[media_key] = progress
-                record_watch(ev, action="stop", source_provider=src, source_instance=src_inst, destination_provider="crosswatch", destination_instance=self._instance_id, status="skipped", progress=progress, reason="rewatch_window")
-                _log(f"rewatch merged into a play within {REWATCH_WINDOW_HOURS}h media='{ev.title or '?'}'", "INFO")
-                return {"ok": True, "log_status": "skipped", "reason": "rewatch_window", "rewatch_window_hours": REWATCH_WINDOW_HOURS}
+                record_watch(ev, action="stop", source_provider=src, source_instance=src_inst, destination_provider="crosswatch", destination_instance=self._instance_id, status="skipped", progress=progress, reason="rewatch_window", reason_text=rewatch_window_reason(window_hours))
+                _log(f"rewatch merged into a play within {window_hours}h media='{ev.title or '?'}'", "INFO")
+                return {"ok": True, "log_status": "skipped", "reason": "rewatch_window", "rewatch_window_hours": window_hours}
             if ok:
                 self._completed[media_key] = progress
                 record_watch(ev, action="stop", source_provider=src, source_instance=src_inst, destination_provider="crosswatch", destination_instance=self._instance_id, progress=progress)

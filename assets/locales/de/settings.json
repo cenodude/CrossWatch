@@ -4734,7 +4734,8 @@
       "dropped": "Abgebrochene Serien",
       "rewatchReset": "Vor einer Zurücksetzung wegen erneuten Schauens",
       "providerSkipped": "Vom Anbieter übersprungen",
-      "rewatchWindow": "Gleiche Wiedergabe innerhalb von 12 Stunden",
+      "rewatchWindow_one": "Gleiche Wiedergabe innerhalb von {{count}} Stunde",
+      "rewatchWindow_other": "Gleiche Wiedergabe innerhalb von {{count}} Stunden",
       "excluded_one": "{{count}} ausgeschlossen",
       "excluded_other": "{{count}} ausgeschlossen"
     },
