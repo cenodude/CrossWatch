@@ -211,8 +211,38 @@ def test_banner_is_january_only_completed_nonempty_and_scoped(tmp_path, monkeypa
     assert worker.available_wrapped(store, cfg) == {}
     with closing(worker._cache(store)) as conn, conn:
         worker._publish(conn, "2024", "UTC", "{}", 4, json.dumps({"current": False, "plays": 5, "titles": []}))
-    monkeypatch.setattr(Clock, "now", classmethod(lambda cls, tz=None: cls(2025, 2, 1, tzinfo=timezone.utc).astimezone(tz)))
+    class February(Clock):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2025, 2, 1, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(worker, "datetime", February)
     assert worker.available_wrapped(store, cfg) == {}
+
+
+def test_banner_shows_year_so_far_from_december_23(tmp_path, monkeypatch):
+    moment = [datetime(2025, 12, 22, 12, tzinfo=timezone.utc)]
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls.fromtimestamp(moment[0].timestamp(), tz)
+
+    monkeypatch.setattr(worker, "datetime", Clock)
+    store = TrackerStore(tmp_path)
+    cfg = {"scheduling": {"timezone": "UTC"}}
+    with closing(worker._cache(store)) as conn, conn:
+        worker._publish(conn, "2024", "UTC", "{}", 1, json.dumps({"current": False, "plays": 4, "titles": [{"poster": "old.jpg"}]}))
+        worker._publish(conn, "2025", "UTC", "{}", 1, json.dumps({"current": True, "plays": 3, "titles": [{"poster": "now.jpg"}]}))
+    assert worker.available_wrapped(store, cfg) == {}
+    moment[0] = datetime(2025, 12, 23, tzinfo=timezone.utc)
+    assert worker.available_wrapped(store, cfg) == {"year": "2025", "posters": ["now.jpg"]}
+    assert worker._wrapped_year(Clock.now(timezone.utc)) == "2025"
+    moment[0] = datetime(2026, 1, 5, tzinfo=timezone.utc)
+    assert worker.available_wrapped(store, cfg) == {}
+    with closing(worker._cache(store)) as conn, conn:
+        worker._publish(conn, "2025", "UTC", "{}", 2, json.dumps({"current": False, "plays": 5, "titles": [{"poster": "final.jpg"}]}))
+    assert worker.available_wrapped(store, cfg) == {"year": "2025", "posters": ["final.jpg"]}
 
 
 def test_banner_preview_migrates_once_and_polling_never_reads_reports(tmp_path, monkeypatch):
