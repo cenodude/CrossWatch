@@ -7,8 +7,11 @@ import hashlib
 import json
 import os
 import re
+import threading
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Generator, Mapping
+from contextlib import contextmanager
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -35,9 +38,12 @@ ANIME_LOOKUP_KEYS = ("tmdb", "tvdb", "imdb")
 
 CACHE_SCHEMA = 1
 CACHED_LISTS = frozenset({"media/movie", "media/tv", "media/anime", "media/season", "media/episode"})
-CACHED_HISTORY = re.compile(r"^media/(?:movie|tv|anime)/[^/]+/[^/]+(?:/\d+/\d+)?/history$")
+MARKER_LISTS = frozenset({"media/movie", "media/tv", "media/anime"})
+MARKER_FIELDS = ("updated_at", "consumption_id", "status", "progress", "progressed_at", "end_date", "score")
+CACHED_HISTORY = re.compile(r"^media/(movie|tv|anime)/([^/]+)/([^/]+)(?:/\d+/\d+)?/history$")
 CACHED_ITEM_FIELDS = ("source", "media_id", "media_type", "library_media_type", "ids", "title", "image", "season_number", "episode_number")
 STATE_DIR: Path | None = None
+_LEGACY_CLEARED: set[Path] = set()
 
 _LAYOUT_CACHE: dict[str, list[tuple[int, int]]] = {}
 _SEASONS_CACHE: dict[str, set[int] | None] = {}
@@ -289,38 +295,69 @@ def _cache_owner(adapter: Any) -> str | None:
     return hashlib.sha256(f"{getattr(client, 'api_base', '')}|{token}".encode()).hexdigest()[:24]
 
 
-def _cache_file(owner: str, name: str) -> Path:
-    return _state_dir() / f"floppy.cache.{owner}.{name}"
+def _list_file(owner: str, key: str) -> Path:
+    return _state_dir() / f"floppy.list.{owner}.{hashlib.sha256(key.encode()).hexdigest()[:24]}.json"
+
+
+def _stamp_file(owner: str) -> Path:
+    return _state_dir() / f"floppy.stamp.{owner}"
+
+
+def _history_file(owner: str) -> Path:
+    return _state_dir() / f"floppy.history.{owner}.json"
+
+
+def _drop_files(pattern: str) -> bool:
+    try:
+        for entry in _state_dir().glob(pattern):
+            entry.unlink(missing_ok=True)
+    except OSError:
+        return False
+    return True
+
+
+def _drop_legacy_cache() -> None:
+    folder = _state_dir()
+    if folder not in _LEGACY_CLEARED and _drop_files("floppy.cache.*"):
+        _LEGACY_CLEARED.add(folder)
 
 
 def _cache_key(path: str, params: Mapping[str, Any] | None) -> str | None:
     clean = str(path or "").strip("/")
     if clean not in CACHED_LISTS and not CACHED_HISTORY.match(clean):
         return None
-    query = sorted((str(k), str(v)) for k, v in dict(params or {}).items() if k not in {"limit", "offset"} and v is not None)
-    return json.dumps([clean, query], separators=(",", ":"))
+    return json.dumps([clean, _query(params)], separators=(",", ":"))
+
+
+def _query(params: Mapping[str, Any] | None) -> list[tuple[str, str]]:
+    return sorted((str(k), str(v)) for k, v in dict(params or {}).items() if k not in {"limit", "offset"} and v is not None)
+
+
+def _writes(adapter: Any) -> int:
+    return int(getattr(adapter, "_floppy_writes", 0) or 0)
 
 
 def library_written(adapter: Any) -> None:
+    first = not _writes(adapter)
     try:
+        setattr(adapter, "_floppy_writes", _writes(adapter) + 1)
         setattr(adapter, "_floppy_cache_stamp", "")
+        setattr(adapter, "_floppy_markers", {})
     except Exception:
         pass
     owner = _cache_owner(adapter)
     if owner is None:
         return
     try:
-        stamp = _cache_file(owner, "stamp")
+        stamp = _stamp_file(owner)
         stamp.parent.mkdir(parents=True, exist_ok=True)
-        tmp = _cache_file(owner, "stamp.tmp")
+        tmp = stamp.with_name(f"{stamp.name}.tmp")
         tmp.write_text(uuid.uuid4().hex, "utf-8")
         os.replace(tmp, stamp)
     except OSError:
-        try:
-            for entry in _state_dir().glob(f"floppy.cache.{owner}.*.json"):
-                entry.unlink(missing_ok=True)
-        except OSError:
-            pass
+        first = True
+    if first:
+        _drop_files(f"floppy.list.{owner}.*.json")
 
 
 def _cache_stamp(adapter: Any, owner: str) -> str:
@@ -333,7 +370,7 @@ def _cache_stamp(adapter: Any, owner: str) -> str:
         activity = str(data.get("last_activity") or "") if isinstance(data, Mapping) else ""
         if activity:
             try:
-                nonce = _cache_file(owner, "stamp").read_text("utf-8").strip()
+                nonce = _stamp_file(owner).read_text("utf-8").strip()
             except OSError:
                 nonce = ""
             stamp = f"{activity}|{nonce}"
@@ -365,32 +402,167 @@ def _cache_load(file: Path, key: str, stamp: str) -> list[Mapping[str, Any]] | N
     return data["rows"]
 
 
-def _cache_save(file: Path, key: str, stamp: str, rows: list[Mapping[str, Any]]) -> None:
+def _write_file(file: Path, payload: Mapping[str, Any]) -> None:
+    tmp = file.with_name(f"{file.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
         file.parent.mkdir(parents=True, exist_ok=True)
-        tmp = file.with_name(f"{file.name}.tmp")
-        tmp.write_text(json.dumps({"schema": CACHE_SCHEMA, "key": key, "stamp": stamp, "rows": rows}, ensure_ascii=False, separators=(",", ":")), "utf-8")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), "utf-8")
         os.replace(tmp, file)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _title_markers(rows: list[Mapping[str, Any]]) -> dict[str, str]:
+    found: dict[str, list[str]] = {}
+    for row in rows:
+        inner_raw = row.get("item")
+        inner: Mapping[str, Any] = inner_raw if isinstance(inner_raw, Mapping) else {}
+        _typ, source, media_id, _, _ = media_parts_from_item_id(row.get("item_id"))
+        source = str(inner.get("source") or source or "").strip()
+        media_id = str(inner.get("media_id") or media_id or "").strip()
+        if not source or not media_id:
+            continue
+        updated = str(row.get("updated_at") or "").strip()
+        found.setdefault(f"{source}/{media_id}", []).append("|".join(str(row.get(field) or "") for field in MARKER_FIELDS) if updated else "")
+    return {title: "\n".join(sorted(parts)) for title, parts in found.items() if all(parts)}
+
+
+def _remember_markers(adapter: Any, clean: str, params: Mapping[str, Any] | None, rows: list[Mapping[str, Any]], writes: int) -> None:
+    if clean not in MARKER_LISTS or _query(params) or _writes(adapter) != writes:
+        return
+    markers = getattr(adapter, "_floppy_markers", None)
+    if not isinstance(markers, dict):
+        markers = {}
+    markers[clean] = _title_markers(rows)
+    try:
+        setattr(adapter, "_floppy_markers", markers)
     except Exception:
         pass
 
 
+def _history_title(clean: str, query: list[Any]) -> tuple[str, str] | None:
+    match = CACHED_HISTORY.match(clean)
+    if not match:
+        return None
+    kind, source, media_id = match.groups()
+    bucket = next((str(value) for name, value in query if name == "library_media_type"), "")
+    return ("media/anime" if kind == "anime" or bucket == ANIME_BUCKET else f"media/{kind}"), f"{source}/{media_id}"
+
+
+def _history_entry(entry: Any) -> bool:
+    return (isinstance(entry, dict) and isinstance(entry.get("marker"), str) and isinstance(entry.get("rows"), list)
+            and all(isinstance(row, dict) for row in entry["rows"]))
+
+
+def _history_load(owner: str) -> dict[str, dict[str, Any]]:
+    try:
+        data = json.loads(_history_file(owner).read_text("utf-8"))
+    except Exception:
+        return {}
+    titles = data.get("titles") if isinstance(data, dict) and data.get("schema") == CACHE_SCHEMA else None
+    if not isinstance(titles, dict):
+        return {}
+    return {str(key): entry for key, entry in titles.items() if _history_entry(entry)}
+
+
+@contextmanager
+def history_cache(adapter: Any) -> Generator[None, None, None]:
+    try:
+        setattr(adapter, "_floppy_history", {"owner": None, "titles": None, "fresh": {}})
+    except Exception:
+        pass
+    try:
+        yield
+    finally:
+        try:
+            flush_history(adapter)
+        finally:
+            try:
+                setattr(adapter, "_floppy_history", None)
+            except Exception:
+                pass
+
+
+def _history_rows(adapter: Any, owner: str, key: str, scope: str, title: str,
+                  read: Callable[[], list[Mapping[str, Any]]]) -> list[Mapping[str, Any]]:
+    doc = getattr(adapter, "_floppy_history", None)
+    markers = getattr(adapter, "_floppy_markers", None)
+    known = markers.get(scope) if isinstance(markers, dict) else None
+    marker = known.get(title) if isinstance(known, dict) else None
+    if not isinstance(doc, dict) or not marker:
+        return read()
+    titles: dict[str, Any] | None = doc["titles"]
+    if titles is None or doc["owner"] != owner:
+        titles = _history_load(owner)
+        doc.update(owner=owner, titles=titles, fresh={})
+    entry = titles.get(key)
+    if entry is not None and entry["marker"] == marker:
+        return deepcopy(entry["rows"])
+    writes = _writes(adapter)
+    rows: list[Mapping[str, Any]] = [_cached_row(row) for row in read()]
+    if _writes(adapter) == writes:
+        entry = {"marker": marker, "rows": deepcopy(rows)}
+        titles[key] = entry
+        doc["fresh"][key] = entry
+    return rows
+
+
+def _history_current(key: str, entry: Mapping[str, Any], markers: Mapping[str, Any]) -> bool:
+    try:
+        clean, query = json.loads(key)
+        found = _history_title(str(clean), list(query))
+    except Exception:
+        return False
+    if found is None:
+        return False
+    scope, title = found
+    known = markers.get(scope)
+    return not isinstance(known, Mapping) or known.get(title) == entry.get("marker")
+
+
+def flush_history(adapter: Any) -> None:
+    doc = getattr(adapter, "_floppy_history", None)
+    if not isinstance(doc, dict) or doc.get("titles") is None or not doc.get("owner"):
+        return
+    markers = getattr(adapter, "_floppy_markers", None)
+    known: Mapping[str, Any] = markers if isinstance(markers, dict) else {}
+    titles: dict[str, Any] = doc["titles"]
+    kept = {key: entry for key, entry in titles.items() if _history_current(key, entry, known)}
+    if doc["fresh"] or len(kept) != len(titles):
+        _write_file(_history_file(str(doc["owner"])), {"schema": CACHE_SCHEMA, "titles": kept})
+    doc["fresh"] = {}
+
+
 def paged(adapter: Any, path: str, *, params: Mapping[str, Any] | None = None, require_total: bool = True,
           require_envelope: bool = False) -> list[Mapping[str, Any]]:
+    def read() -> list[Mapping[str, Any]]:
+        return _read_pages(adapter, path, params=params, require_total=require_total, require_envelope=require_envelope)
+
     key = _cache_key(path, params) if require_total else None
     owner = _cache_owner(adapter) if key and not capture_mode.active("FLOPPY") else None
     if not key or owner is None:
-        return _read_pages(adapter, path, params=params, require_total=require_total, require_envelope=require_envelope)
+        return read()
+    _drop_legacy_cache()
+    clean = str(path or "").strip("/")
+    history = _history_title(clean, _query(params))
+    if history is not None:
+        return _history_rows(adapter, owner, key, *history, read)
+    writes = _writes(adapter)
     stamp = _cache_stamp(adapter, owner)
-    if not stamp:
-        return _read_pages(adapter, path, params=params, require_total=require_total, require_envelope=require_envelope)
-    file = _cache_file(owner, f"{hashlib.sha256(key.encode()).hexdigest()[:24]}.json")
-    hit = _cache_load(file, key, stamp)
-    if hit is not None:
-        return hit
-    rows: list[Mapping[str, Any]] = [_cached_row(row) for row in _read_pages(adapter, path, params=params, require_total=require_total, require_envelope=require_envelope)]
-    if getattr(adapter, "_floppy_cache_stamp", None) == stamp:
-        _cache_save(file, key, stamp, rows)
+    rows: list[Mapping[str, Any]] | None = None
+    if stamp:
+        file = _list_file(owner, key)
+        rows = _cache_load(file, key, stamp)
+        if rows is None:
+            rows = [_cached_row(row) for row in read()]
+            if getattr(adapter, "_floppy_cache_stamp", None) == stamp:
+                _write_file(file, {"schema": CACHE_SCHEMA, "key": key, "stamp": stamp, "rows": rows})
+    else:
+        rows = read()
+    _remember_markers(adapter, clean, params, rows, writes)
     return rows
 
 

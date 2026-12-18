@@ -8,7 +8,7 @@ from collections.abc import Mapping
 
 from cw_platform.status_mapping import Capabilities, Observation, ReadState, Status
 from providers.sync._status_mapping import NativeStatusAdapter, Record, digest, observation, skipped
-from ._common import api_patch, api_post, item_from_row, paged, watchlist_name
+from ._common import api_patch, api_post, history_cache, item_from_row, paged, watchlist_name
 
 BULK_LABELS = {Status.WATCHING: "In progress", Status.ON_HOLD: "Paused", Status.DROPPED: "Dropped"}
 BULK_SIZE = 500
@@ -84,6 +84,10 @@ class StatusAdapter(NativeStatusAdapter):
 
     def read(self):
         adapter = self.adapter()
+        with history_cache(adapter):
+            return self.read_titles(adapter)
+
+    def read_titles(self, adapter):
         list_rows = read_rows(adapter, "lists")
         if any(not row.get("id") or not isinstance(row.get("name"), str) for row in list_rows):
             raise RuntimeError("floppy_status_invalid_lists")
