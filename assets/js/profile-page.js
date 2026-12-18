@@ -1707,7 +1707,7 @@
   }
 
   document.addEventListener("load", event => {
-    if (event.target instanceof HTMLImageElement && event.target.matches(".cw-cw-logo img,.cw-un-logo img")) fitClearLogo(event.target);
+    if (event.target instanceof HTMLImageElement && event.target.matches(".cw-cw-logo img,.cw-un-logo img,.cw-cal-logo img")) fitClearLogo(event.target);
   }, true);
 
   function progressCard(item) {
@@ -2295,6 +2295,78 @@
     });
   }
 
+  const nowAllRoutes = (payload) => nowStreams(payload).flatMap((row) => (Array.isArray(row?.routes) ? row.routes : [])
+    .filter((route) => route && route.source && route.destination)
+    .map((route) => ({ route, row })));
+
+  function setNowRoutesOpen(open) {
+    const button = $("#profile-now-routes");
+    const list = $("#profile-now-route-list");
+    if (!button || !list) return;
+    const show = !!open && !button.hidden && list.childElementCount > 0;
+    list.hidden = !show;
+    button.setAttribute("aria-expanded", String(show));
+  }
+
+  function nowRouteNode(route, row, current, many) {
+    const key = nowStreamKey(row);
+    const node = document.createElement("button");
+    node.type = "button";
+    node.className = "cw-profile-now-route";
+    node.dataset.nowStream = key;
+    node.setAttribute("aria-pressed", String(key === current));
+    const icon = document.createElement("span");
+    icon.className = "material-symbols-rounded";
+    icon.setAttribute("aria-hidden", "true");
+    icon.textContent = route.kind === "webhook" ? "webhook" : "sensors";
+    const copy = document.createElement("span");
+    const head = document.createElement("strong");
+    head.textContent = `${visibleProviderLabel(route.source)} → ${visibleProviderLabel(route.destination)}`;
+    const sub = document.createElement("small");
+    sub.textContent = [
+      T(route.kind === "webhook" ? "library.card.webhook" : "library.card.watcher"),
+      `${nowAccount(route.source_instance, route.source_label)} → ${nowAccount(route.destination_instance, route.destination_label)}`,
+      many ? titleOf(row) : "",
+    ].filter(Boolean).join(" · ");
+    copy.append(head, sub);
+    node.append(icon, copy);
+    return node;
+  }
+
+  function renderNowRouteList(payload, item) {
+    const button = $("#profile-now-routes");
+    const list = $("#profile-now-route-list");
+    if (!button || !list) return;
+    const current = item ? nowStreamKey(item) : "";
+    const entries = nowAllRoutes(payload);
+    const many = new Set(entries.map(({ row }) => nowStreamKey(row))).size > 1;
+    const signature = JSON.stringify([current, entries.map(({ route, row }) => [nowStreamKey(row), titleOf(row), route])]);
+    if (list.dataset.signature !== signature) {
+      list.dataset.signature = signature;
+      list.replaceChildren(...entries.map(({ route, row }) => nowRouteNode(route, row, current, many)));
+    }
+    if (button.hidden || !entries.length) setNowRoutesOpen(false);
+    if (list.dataset.wired) return;
+    list.dataset.wired = "1";
+    button.addEventListener("click", () => setNowRoutesOpen(list.hidden));
+    list.addEventListener("click", (event) => {
+      const node = event.target.closest("[data-now-stream]");
+      if (!node) return;
+      nowPicked = node.dataset.nowStream;
+      setNowRoutesOpen(false);
+      renderNowPlaying(nowPlayingPayload);
+      button.focus();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || list.hidden) return;
+      setNowRoutesOpen(false);
+      button.focus();
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (!list.hidden && !list.contains(event.target) && !button.contains(event.target)) setNowRoutesOpen(false);
+    });
+  }
+
   const NOW_PLAYING_VIEWS = new Set(["overview", "playback"]);
   let nowPlayingPayload = null;
 
@@ -2311,6 +2383,7 @@
     renderNowNav(payload, item);
     renderHeroMedia();
     if (!item) {
+      setNowRoutesOpen(false);
       hero.classList.remove("is-playing");
       layer.style.backgroundImage = "";
       const posterNode = $("#profile-now-poster");
@@ -2336,17 +2409,22 @@
     }
     $("#profile-now-title").textContent = titleOf(item);
     const routes = nowRouteSummary(item);
-    const meta = $("#profile-now-meta");
+    const metaText = $("#profile-now-meta [data-now-text]");
+    const routeButton = $("#profile-now-routes");
     if (routes) {
       const providerNode = $("#profile-now-provider");
       if (providerNode) { providerNode.innerHTML = ""; providerNode.hidden = true; }
-      meta.textContent = [episodeOf(item) || yearOf(item), routes.text].filter(Boolean).join(" · ");
-      meta.title = routes.title;
+      metaText.textContent = episodeOf(item) || yearOf(item);
+      routeButton.querySelector("[data-now-routes-text]").textContent = routes.text;
+      routeButton.title = routes.title;
+      routeButton.setAttribute("aria-label", T("library.card.showAllRoutes", { count: nowAllRoutes(payload).length }));
+      routeButton.hidden = false;
     } else {
       renderNowRoute(item);
-      meta.textContent = [visibleProviderLabel(providerOf(item)), episodeOf(item) || yearOf(item)].filter(Boolean).join(" - ");
-      meta.removeAttribute("title");
+      metaText.textContent = [visibleProviderLabel(providerOf(item)), episodeOf(item) || yearOf(item)].filter(Boolean).join(" - ");
+      routeButton.hidden = true;
     }
+    renderNowRouteList(payload, item);
     const pct = item._pct;
     $("#profile-now-fill").style.width = `${pct}%`;
     $("#profile-now-pct").textContent = pct ? `${Math.round(pct)}%` : "";
@@ -10521,9 +10599,10 @@
     function periodTitle(period) {
       if (period.kind === "year") return { title: period.start.slice(0, 4), sub: "" };
       if (period.kind === "month") return { title: dayLabel(period.start, { month: "long", year: "numeric" }), sub: "" };
-      const sameYear = period.start.slice(0, 4) === period.end.slice(0, 4);
-      const range = `${dayLabel(period.start, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) })} – ${dayLabel(period.end, { day: "numeric", month: "short", year: "numeric" })}`;
-      return period.end === period.today ? { title: T("profile.journal.periodLastWeek"), sub: range } : { title: range, sub: "" };
+      const short = (day) => dayLabel(day, { day: "numeric", month: "short" });
+      const range = `${short(period.start)} – ${short(period.end)}`;
+      const years = [...new Set([period.start, period.end].map((day) => dayLabel(day, { year: "numeric" })))].join(" – ");
+      return period.end === period.today ? { title: T("profile.journal.periodLastWeek"), sub: `${range} · ${years}` } : { title: range, sub: years };
     }
 
     function bucketLabel(period, key) {
@@ -10961,19 +11040,76 @@
 
     const monthGrid = () => state.view === "month" && !mobilePaging.matches;
 
-    function chip(entry) {
+    const calendarArt = (tmdb, kind, size) => `/art/tmdb/tv/${encodeURIComponent(tmdb)}?${kind === "logo" ? "" : "fallback=2&"}kind=${kind}&av=${encodeURIComponent(document.documentElement.dataset.cwArt || "t")}&size=${size}${window.CW?.ArtChoice?.param?.("tv", tmdb) || ""}`;
+
+    let periodArt = null;
+
+    function paintPeriodArt(card, url) {
+      if (!card || !url) {
+        if (periodArt) periodArt.dataset.url = "";
+        return;
+      }
+      if (!periodArt) {
+        periodArt = document.createElement("img");
+        periodArt.className = "cw-journal-period-art";
+        periodArt.alt = "";
+        periodArt.decoding = "async";
+        periodArt.setAttribute("aria-hidden", "true");
+      }
+      card.prepend(periodArt);
+      if (periodArt.dataset.url === url) return;
+      periodArt.dataset.url = url;
+      const show = (result) => {
+        if (periodArt.dataset.url !== url) return;
+        if (result === "failed") {
+          periodArt.classList.remove("is-ready");
+          periodArt.removeAttribute("src");
+          return;
+        }
+        periodArt.src = url;
+        periodArt.classList.add("is-ready");
+      };
+      if (window.CW?.HeroSwap) window.CW.HeroSwap.preload(url, 4000).then(show);
+      else show("ready");
+    }
+
+    function dayGroups(entries) {
+      const groups = new Map();
+      for (const entry of entries) {
+        const id = `${entry.tmdb}:${entry.season}`;
+        if (!groups.has(id)) groups.set(id, []);
+        groups.get(id).push(entry);
+      }
+      return [...groups.values()];
+    }
+
+    function chip(group, tile = "") {
+      const entry = group[0];
       const item = itemOf(entry);
-      const code = `S${timelinePad(entry.season)}E${timelinePad(entry.episode)}`;
+      const numbers = group.map((row) => Number(row.episode)).sort((a, b) => a - b);
+      const code = group.length > 1
+        ? `S${timelinePad(entry.season)}E${timelinePad(numbers[0])}–E${timelinePad(numbers.at(-1))}`
+        : `S${timelinePad(entry.season)}E${timelinePad(entry.episode)}`;
+      const premiere = group.find((row) => row.premiere);
       const marks = [
-        entry.premiere ? ["celebration", entry.season === 1 ? T("profile.calendar.seriesPremiere") : T("profile.calendar.premiere")] : null,
-        entry.finale ? ["flag", T("profile.calendar.finale")] : null,
-        entry.binge && entry.air_date <= state.today ? ["playlist_play", T("profile.calendar.binge")] : null,
-        entry.watched ? ["check_circle", T("profile.media.watched")] : null,
+        premiere ? ["celebration", premiere.season === 1 ? T("profile.calendar.seriesPremiere") : T("profile.calendar.premiere")] : null,
+        group.some((row) => row.finale) ? ["flag", T("profile.calendar.finale")] : null,
+        group.some((row) => row.binge && row.air_date <= state.today) ? ["playlist_play", T("profile.calendar.binge")] : null,
+        group.every((row) => row.watched) ? ["check_circle", T("profile.media.watched")] : null,
       ].filter(Boolean);
-      const label = [entry.title, code, entry.episode_title, ...marks.map(([, text]) => text)].filter(Boolean).join(" · ");
-      return `<button class="cw-cal-chip${entry.watched ? " is-watched" : ""}" type="button" data-profile-poster-key="${esc(storePosterItem(item))}" title="${esc(label)}" aria-label="${esc(label)}">
-          <img data-src="${esc(poster(item, "w185"))}" alt="" decoding="async" onerror="this.remove()">
-          <span><strong>${esc(entry.title)}</strong><small>${esc(code)}</small></span>
+      const detail = group.length > 1 ? T("profile.calendar.episodes", { count: group.length }) : entry.episode_title;
+      const label = [entry.title, code, detail, ...marks.map(([, text]) => text)].filter(Boolean).join(" · ");
+      const watched = group.every((row) => row.watched);
+      const art = tile
+        ? `<img class="cw-cal-still" data-src="${esc(watchlistPreviewArt(item, tile === "solo" ? "w780" : "w300"))}" alt="" decoding="async" onerror="this.remove()">`
+        : `<img data-src="${esc(poster(item, "w185"))}" alt="" decoding="async" onerror="this.remove()">`;
+      const sub = (tile === "solo" || group.length > 1) && detail ? `${code} · ${detail}` : code;
+      const name = tile && entry.tmdb
+        ? `<span class="cw-cal-logo"><img data-src="${esc(calendarArt(entry.tmdb, "logo", "w500"))}" alt="" decoding="async" onload="this.closest('.cw-cal-chip').classList.add('has-logo')" onerror="this.closest('.cw-cal-chip')?.classList.remove('has-logo');this.remove()"><strong>${esc(entry.title)}</strong></span>`
+        : `<strong>${esc(entry.title)}</strong>`;
+      return `<button class="cw-cal-chip${tile ? ` is-tile is-${tile}` : ""}${group.length > 1 ? " is-drop" : ""}${watched ? " is-watched" : ""}" type="button" data-profile-poster-key="${esc(storePosterItem(item))}" title="${esc(label)}" aria-label="${esc(label)}">
+          ${art}
+          <span>${name}<small>${esc(sub)}</small></span>
           ${marks.length ? `<i class="cw-cal-marks" aria-hidden="true">${marks.map(([name]) => `<span class="material-symbols-rounded" data-mark="${name}">${name}</span>`).join("")}</i>` : ""}
         </button>`;
     }
@@ -10982,14 +11118,23 @@
       const first = weekStart(start);
       const last = addDays(weekStart(end), 6);
       const weekdays = Array.from({ length: 7 }, (_, index) => `<span>${esc(dayLabel(addDays("2024-01-07", (firstDay + index) % 7), { weekday: "short" }))}</span>`).join("");
-      const cells = daysOf({ start: first, end: last }).map((day) => {
+      const days = daysOf({ start: first, end: last }).map((day) => {
         const outside = day < start || day > end;
-        const entries = outside ? [] : (state.byDay.get(day) || []).filter(matches);
-        const more = entries.length - 3;
+        return { day, outside, groups: outside ? [] : dayGroups((state.byDay.get(day) || []).filter(matches)) };
+      });
+      const quiet = new Set();
+      for (let index = 0; index < days.length; index += 7) {
+        const week = days.slice(index, index + 7);
+        if (week.every((cell) => !cell.groups.length)) week.forEach((cell) => quiet.add(cell.day));
+      }
+      const cells = days.map(({ day, outside, groups }) => {
+        const more = groups.length - 3;
+        const tile = groups.length === 1 ? "solo" : groups.length === 2 ? "pair" : "";
         const number = `<button class="cw-cal-num" type="button" data-calendar-week="${esc(day)}" aria-label="${esc(dayLabel(day, { weekday: "long", day: "numeric", month: "long" }))}">${Number(day.slice(8))}</button>`;
-        return `<div class="cw-cal-cell${outside ? " is-outside" : ""}${day === state.today ? " is-today" : ""}" data-journal-day="${esc(day)}">
+        const classes = ["cw-cal-cell", outside ? "is-outside" : "", day === state.today ? "is-today" : "", !outside && day < state.today ? "is-past" : "", quiet.has(day) ? "is-quiet" : ""].filter(Boolean).join(" ");
+        return `<div class="${classes}" data-journal-day="${esc(day)}">
             ${outside ? `<span class="cw-cal-num">${Number(day.slice(8))}</span>` : number}
-            ${entries.slice(0, 3).map(chip).join("")}
+            ${groups.slice(0, 3).map((group) => chip(group, tile)).join("")}
             ${more > 0 ? `<button class="cw-cal-more" type="button" data-calendar-week="${esc(day)}">${esc(T("profile.calendar.more", { count: more }))}</button>` : ""}
           </div>`;
       }).join("");
@@ -11066,10 +11211,13 @@
       }
       const span = range();
       const total = counts(daysOf(span));
-      const sameYear = span.start.slice(0, 4) === span.end.slice(0, 4);
+      const tally = new Map();
+      for (const day of daysOf(span)) for (const entry of (state.byDay.get(day) || []).filter(matches)) if (entry.tmdb) tally.set(entry.tmdb, (tally.get(entry.tmdb) || 0) + 1);
+      const lead = [...tally].sort((a, b) => b[1] - a[1])[0]?.[0] || "";
       const title = state.view === "month"
         ? dayLabel(span.start, { month: "long", year: "numeric" })
-        : `${dayLabel(span.start, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) })} – ${dayLabel(span.end, { day: "numeric", month: "short", year: "numeric" })}`;
+        : `${dayLabel(span.start, { day: "numeric", month: "short" })} – ${dayLabel(span.end, { day: "numeric", month: "short" })}`;
+      const sub = state.view === "month" ? "" : [...new Set([span.start, span.end].map((day) => dayLabel(day, { year: "numeric" })))].join(" – ");
       const views = ["week", "month"].map((kind) => `<button type="button" data-calendar-view="${kind}" aria-pressed="${kind === state.view}"${kind === state.view ? ' class="active"' : ""}>${esc(T(kind === "week" ? "profile.journal.periodWeek" : "profile.journal.periodMonth"))}</button>`).join("");
       const nav = (step, label, name) => `<button class="cw-journal-nav" type="button" data-calendar-step="${step}" aria-label="${esc(label)}" title="${esc(label)}">${icon(name)}</button>`;
       const upcoming = state.entries.filter((entry) => entry.air_date >= state.today);
@@ -11078,9 +11226,9 @@
       const binge = state.entries.filter((entry) => entry.binge && entry.air_date <= state.today);
       const shows = new Set(state.entries.map((entry) => entry.tmdb)).size;
       const short = (day) => dayLabel(day, { day: "numeric", month: "short" });
-      rail.innerHTML = `<section class="cw-journal-card cw-journal-period" data-period="${state.view}" aria-label="${esc(T("profile.calendar.summary"))}">
+      rail.innerHTML = `<section class="cw-journal-card cw-journal-period${lead ? " has-art" : ""}" data-period="${state.view}" aria-label="${esc(T("profile.calendar.summary"))}">
           <div class="cw-journal-period-switch" role="group" aria-label="${esc(T("profile.journal.period"))}">${views}</div>
-          <div class="cw-journal-card-head"><span class="cw-journal-period-title"><strong>${esc(title)}</strong></span><span>${nav(-1, T("profile.journal.periodEarlier"), "chevron_left")}${nav(1, T("profile.journal.periodLater"), "chevron_right")}</span></div>
+          <div class="cw-journal-card-head"><span class="cw-journal-period-title"><strong>${esc(title)}</strong>${sub ? `<small>${esc(sub)}</small>` : ""}</span><span>${nav(-1, T("profile.journal.periodEarlier"), "chevron_left")}${nav(1, T("profile.journal.periodLater"), "chevron_right")}</span></div>
           <dl class="cw-journal-stats"><div><dt>${esc(T("profile.journal.episodes"))}</dt><dd>${esc(numberFmt.format(total.episodes))}</dd></div><div><dt>${esc(T("profile.calendar.premieres"))}</dt><dd>${esc(numberFmt.format(total.premieres))}</dd></div><div><dt>${esc(T("profile.calendar.finales"))}</dt><dd>${esc(numberFmt.format(total.finales))}</dd></div></dl>
           ${monthGrid() ? "" : chart(span)}
         </section>
@@ -11090,6 +11238,7 @@
           ${binge.length ? fact("playlist_play", T("profile.calendar.readyToBinge"), binge.length === 1 ? binge[0].title : T("profile.calendar.seasons", { count: binge.length }), binge[binge.length - 1].air_date) : ""}
           ${fact("live_tv", T("profile.calendar.following"), T("profile.calendar.shows", { count: shows }))}
         </ul></section>`;
+      paintPeriodArt(lead ? rail.querySelector(".cw-journal-period") : null, lead ? calendarArt(lead, "backdrop", "w780") : "");
     }
 
     function renderTools() {

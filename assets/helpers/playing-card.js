@@ -62,6 +62,7 @@
 `;
 
   const SCROBBLE_TEMPLATE = `
+    <div class="pc-route-menu" role="dialog" aria-label="${TH("library.card.routesMenu")}" hidden><div class="pc-route-menu-head"><span>${TH("library.card.routesMenu")}</span><button class="pc-route-menu-close" type="button" aria-label="${TH("library.card.closeRoutes")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button></div><div class="pc-route-options"></div></div>
     <div class="pc-inner">
       <a class="pc-poster-link" target="_blank" rel="noopener noreferrer">
         <img class="pc-poster" src="${PLACEHOLDER_POSTER}" alt="">
@@ -93,7 +94,6 @@
         <div class="pc-actions" hidden><div class="pc-sources"></div><div class="pc-links"></div><button class="pc-trailer" type="button">${TH("library.card.trailer")}</button></div>
       </div>
     </div>
-    <div class="pc-route-menu" role="dialog" aria-label="${TH("library.card.routesMenu")}" hidden><div class="pc-route-menu-head"><span>${TH("library.card.routesMenu")}</span><button class="pc-route-menu-close" type="button" aria-label="${TH("library.card.closeRoutes")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button></div><div class="pc-route-options"></div></div>
   `;
 
 

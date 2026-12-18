@@ -117,7 +117,7 @@
     const nav = document.createElement('nav');
     nav.id = 'cw-mobile-bottom-nav';
     nav.setAttribute('aria-label', T("navigation.mobile.label"));
-    const fixed = [['main', 'home', T("navigation.mobile.home"), T("navigation.tabs.main")]];
+    const fixed = [['main', 'home', T("navigation.mobile.home"), '']];
     const choices = [];
     if ($('tab-settings') && document.documentElement.dataset.cwRole !== 'user') {
       choices.push(['settings/providers', 'device_hub', T("navigation.settingsMenu.connections")], ['settings/sync', 'sync_alt', T("navigation.settingsMenu.pairs"), T("navigation.mobile.short.pairs")], ['settings/scrobbler', 'sensors', T("navigation.settingsMenu.scrobbler")]);
@@ -137,9 +137,9 @@
     };
     const shortcuts = readShortcuts();
     const routeBase = window.location.pathname === '/' ? '' : document.documentElement.dataset.cwRole === 'user' ? '/?main=1' : '/';
-    const link = ([route, icon, label, short]) => `<a href="${route === 'profile/overview' ? '/hub' : route === 'history' ? '/history' : route === 'calendar' ? '/calendar' : `${routeBase}#${route}`}" data-mobile-route="${route}" aria-label="${esc(label)}"><span class="material-symbols-rounded" aria-hidden="true">${icon}</span><span class="cw-mobile-nav-label" aria-hidden="true">${esc(short || label)}</span></a>`;
+    const link = ([route, icon, label, short]) => `<a href="${route === 'profile/overview' ? '/hub' : route === 'history' ? '/history' : route === 'calendar' ? '/calendar' : `${routeBase}#${route}`}" data-mobile-route="${route}" aria-label="${esc(label)}"><span class="material-symbols-rounded" aria-hidden="true">${icon}</span>${short === '' ? '' : `<span class="cw-mobile-nav-label" aria-hidden="true">${esc(short || label)}</span>`}</a>`;
     nav.innerHTML =
-      '<button id="cw-mobile-more" type="button" aria-label="' + TH("navigation.mobile.more") + '" aria-controls="cw-mobile-navigation" aria-expanded="false"><span class="material-symbols-rounded" aria-hidden="true">menu</span><span class="cw-mobile-nav-label" aria-hidden="true">' + TH("navigation.mobile.more") + '</span></button><a id="cw-mobile-profile" href="/profile#account" aria-label="' + TH("navigation.account.profileFallback") + '"><span id="cw-mobile-profile-avatar" aria-hidden="true"></span><span class="cw-mobile-nav-label" aria-hidden="true">' + TH("navigation.account.profileFallback") + '</span></a>';
+      '<button id="cw-mobile-more" type="button" aria-label="' + TH("navigation.mobile.more") + '" aria-controls="cw-mobile-navigation" aria-expanded="false"><span class="material-symbols-rounded" aria-hidden="true">menu</span><span class="cw-mobile-nav-label" aria-hidden="true">' + TH("navigation.mobile.more") + '</span></button><a id="cw-mobile-profile" href="/profile#account" aria-label="' + TH("navigation.account.profileFallback") + '"><span id="cw-mobile-profile-avatar" aria-hidden="true"></span></a>';
     document.body.appendChild(nav);
     const accountAvatar = $('cw-nav-profile-avatar');
     setAvatarNode($('cw-mobile-profile-avatar'), accountAvatar?.dataset.cwAvatarUrl || accountAvatar?.querySelector('img')?.getAttribute('src') || '');
