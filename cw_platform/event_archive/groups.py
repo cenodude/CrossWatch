@@ -19,6 +19,7 @@ from .db import get_conn
 from . import query as _query
 from . import titles as _titles
 from .scrobble_recorder import session_token
+from ..reason_catalog import stored_rewatch_window_text
 from ..reason_labels import friendly_reason
 
 _LOG = logging.getLogger("crosswatch.event_archive")
@@ -112,7 +113,8 @@ def _with_reason_labels(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for row in rows:
         reason = row.get("reason_code") or row.get("reason")
         if reason:
-            row["reason_label"] = friendly_reason(reason)
+            window = stored_rewatch_window_text(row.get("reason_code"), row.get("reason"))
+            row["reason_label"] = window[0] if window else friendly_reason(reason)
     return rows
 
 
@@ -640,10 +642,12 @@ def _summarize_scrobble(status: str, events: list[dict[str, Any]], dst: str) -> 
             reason = str(_pick(events, "reason_code") or _pick(events, "reason") or "")
             return f"Rating skipped: {name}{to}: {friendly_reason(reason)}" if reason else f"Rating skipped: {name}{to}"
         why = _skipped_delivery(_detail(playback or last))
+        skip = next((e for e in reversed(events) if e.get("event_type") == "scrobble_skipped"), None)
         if not why:
-            skip = next((e for e in reversed(events) if e.get("event_type") == "scrobble_skipped"), None)
             why = str((skip or {}).get("reason_code") or (skip or {}).get("reason") or "")
-        return f"Skipped {name}{to}{tail}: {friendly_reason(why)}" if why else f"Skipped {name}{to}{tail}"
+        window = stored_rewatch_window_text(why, (skip or {}).get("reason"))
+        label = window[0] if window else friendly_reason(why)
+        return f"Skipped {name}{to}{tail}: {label}" if why else f"Skipped {name}{to}{tail}"
     if status == "stopped":
         return f"Stopped before completion: {name}{to}{tail}"
     return f"Watching {name}{to}{tail}"

@@ -93,6 +93,7 @@ const RUN_ITEMS_PAGE_SIZE = 100;
 
 const FEATURE_LABEL = { history: T("events.feature.history"), ratings: T("events.feature.ratings"), watchlist: T("events.feature.watchlist"), progress: T("events.feature.progress"), collection: T("events.feature.collections") };
 const reasonLabel = (reason, label = "") => String(label || reason || "");
+const readableReason = row => /^rewatch_window(:\d+)?$/.test(String(row?.reason || "")) ? String(row.reason_message || row.reason_label || row.reason) : String(row?.reason || "");
 
 const activitySummary = group => {
   const rows = group.destinations || [group];
@@ -385,7 +386,7 @@ const titleLine = (e) => {
     case "scrobble_stopped": return T("events.title.playbackStopped");
     case "scrobble_completed": return T("events.badge.watched");
     case "scrobble_failed": return `${T("events.badge.scrobbleFailed")}${e.reason_code ? ` · ${e.reason_code}` : ""}`;
-    case "scrobble_skipped": return `${T("events.badge.scrobbleSkipped")}${e.reason_code ? ` · ${e.reason_code}` : ""}`;
+    case "scrobble_skipped": return `${T("events.badge.scrobbleSkipped")}${e.reason_code ? ` · ${reasonLabel(e.reason_code, e.reason_label)}` : ""}`;
     case "rating_applied": return T("events.title.ratingForwarded");
     case "rating_skipped": return `${T("events.badge.ratingSkipped")}${e.reason_code ? ` · ${reasonLabel(e.reason_code, e.reason_label)}` : ""}`;
     case "rating_failed": return `${T("events.badge.ratingFailed")}${e.reason_code ? ` · ${e.reason_code}` : ""}`;
@@ -1932,7 +1933,7 @@ export default {
         isRating ? (rating != null ? [T("events.k.rating"), `${esc(rating)}/10`] : null) : (progress != null ? [T("events.feature.progress"), `${esc(progress)}%`] : null),
         [T("events.k.firstSeen"), TSH(g.first_event_at)],
         [T("events.k.lastSeen"), TSH(g.last_event_at)],
-        g.reason ? [T("events.k.reason"), esc(g.reason)] : null,
+        g.reason ? [T("events.k.reason"), esc(readableReason(g))] : null,
       ]);
       const rawPane = `<div class="ev-dsec"><h5>${TH("events.rawData")}</h5><details class="ev-tech"><summary>${TH("events.fullPayload")}</summary><div class="ev-tech-body"><pre>${esc(JSON.stringify({ group: g, deliveries }, null, 2))}</pre></div></details></div>`;
 
@@ -2068,7 +2069,7 @@ export default {
           [T("events.k.status"), `<span class="ev-pill ${sv}">${esc(statusLabel(g.status, g.domain))}</span>`],
           [T("events.k.title"), esc(g.summary || "–")],
           [T("events.k.item"), item ? esc(item) : "–"],
-          [T("events.k.reason"), esc(reason || "–")],
+          [T("events.k.reason"), esc(readableReason(g) || reason || "–")],
           [T("events.k.events"), esc(String(g.event_count || events.length))],
           [T("events.k.firstSeen"), TSH(g.first_event_at)],
           [T("events.k.lastSeen"), TSH(g.last_event_at)],
@@ -2208,7 +2209,7 @@ export default {
           `Feature: ${g.feature || ""}`, `Route: ${routeShort}`, `Pair: ${pairFull}`,
           `Item: ${g.item_key || ""}`, `Events: ${g.event_count}`,
           `First seen: ${TS(g.first_event_at)}`, `Last seen: ${TS(g.last_event_at)}`,
-          `Reason: ${reason}`, "",
+          `Reason: ${readableReason(g) || reason}`, "",
           ...events.map((e) => `  ${TS(e.created_at)} · ${badgeOf(e)} · ${titleLine(e)}`),
         ].join("\n")).then((ok) => { if (ok) flashCopy(button); });
       });
@@ -2405,7 +2406,7 @@ export default {
         ...(e.event_type === "cloud_history_read" ? [[T("events.k.cloudIncluded"), esc(d.cloud_history_entries ?? 0)], [T("events.k.totalMerged"), esc(d.history_entries ?? 0)]] : []),
         ...(cloudResultsHTML(e) ? [[T("events.cloud.fallback"), cloudResultsHTML(e)]] : []),
         ...guardRows(e),
-        [T("events.k.reason"), e.event_type === "guard_triggered" ? "" : esc(e.reason || e.reason_code || "")],
+        [T("events.k.reason"), e.event_type === "guard_triggered" ? "" : esc(readableReason(e) || e.reason_code || "")],
         [T("events.k.source"), e.source_file ? `<span class="mono">${esc(e.source_file)}</span>` : esc(e.source_kind || "")],
         [T("events.k.runTime"), runTime ? esc(runTime) : ""],
       ].filter(([, v]) => v !== "").map(([k, v]) => `<div class="k">${esc(k)}</div><div class="v">${v}</div>`).join("");
@@ -2432,7 +2433,7 @@ export default {
 
       detailEl.innerHTML = parts.join("");
       Q("#ev-copy", detailEl)?.addEventListener("click", () => {
-        window.cwCopyText?.([`Event: ${titleLine(e)}`, `Type: ${e.event_type}`, `Route: ${routeShort}`, `Pair: ${pairLabel}`, `Item: ${e.item_key || ""}`, `When: ${TS(e.created_at)}`, `Reason: ${e.reason || e.reason_code || ""}`].join("\n")).then((ok) => {
+        window.cwCopyText?.([`Event: ${titleLine(e)}`, `Type: ${e.event_type}`, `Route: ${routeShort}`, `Pair: ${pairLabel}`, `Item: ${e.item_key || ""}`, `When: ${TS(e.created_at)}`, `Reason: ${readableReason(e) || e.reason_code || ""}`].join("\n")).then((ok) => {
           if (!ok) return;
           const b = Q("#ev-copy", detailEl); if (b) { const ic = b.querySelector(".material-symbols-rounded"); if (ic) { ic.textContent = "check"; setTimeout(() => { ic.textContent = "content_copy"; }, 1200); } }
         });

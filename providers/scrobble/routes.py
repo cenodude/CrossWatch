@@ -2,6 +2,7 @@
 # CrossWatch - Multi-Platform Media Monitoring and Scrobbling
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
+import math
 from typing import Any
 from cw_platform.account_match import exact_media_account_name
 from cw_platform.provider_instances import (
@@ -51,6 +52,34 @@ ROUTE_WATCH_POLICY_RANGES = {
     "idle_poll_seconds": (5, 120),
 }
 REWATCH_WINDOW_HOURS = 12
+
+
+def tracker_rewatch_window_hours(cfg: Any = None) -> int:
+    if cfg is None:
+        try:
+            from cw_platform.config_base import load_config
+            cfg = load_config()
+        except Exception:
+            return REWATCH_WINDOW_HOURS
+    tracker = cfg.get("crosswatch") if isinstance(cfg, dict) else None
+    value = tracker.get("rewatch_window_hours") if isinstance(tracker, dict) else None
+    if value is None or isinstance(value, bool):
+        return REWATCH_WINDOW_HOURS
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return REWATCH_WINDOW_HOURS
+    if not math.isfinite(number) or math.copysign(1.0, number) < 0:
+        return REWATCH_WINDOW_HOURS
+    if number == 0:
+        return 0
+    return max(1, int(round(number)))
+
+
+def tracker_rewatch_window_seconds(cfg: Any = None) -> int:
+    return tracker_rewatch_window_hours(cfg) * 3600
+
+
 ROUTE_POLL_KEYS = ("poll_seconds", "idle_poll_seconds")
 ROUTE_POLL_PROVIDERS = {"emby", "jellyfin", "kodi", "scrob", "silo"}
 ROUTE_WATCH_BOOLEAN_KEYS = {"unresolved_user_fallback", "anime_mapping", "simkl_rewatches", "plexkodiconnect_support", "manual_marks"}

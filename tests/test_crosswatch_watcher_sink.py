@@ -16,6 +16,13 @@ from providers.scrobble.scrobble import ScrobbleAction, ScrobbleEvent
 from tests.i18n_source import english_source
 
 
+@pytest.fixture(autouse=True)
+def _no_real_config(monkeypatch):
+    import cw_platform.config_base as config_base
+
+    monkeypatch.setattr(config_base, "load_config", lambda: {})
+
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -252,22 +259,26 @@ def test_crosswatch_sink_completion_keeps_saved_rewatches(monkeypatch, tmp_path:
     assert len([item for item in stored if item["ids"].get("tvdb") == "9621656"]) == 1
 
 
-def _tracker_sink(monkeypatch, tmp_path: Path, watch_options: dict[str, Any]) -> tuple[Any, Path, list[dict[str, Any]]]:
+def _tracker_sink(monkeypatch, tmp_path: Path, watch_options: dict[str, Any], tracker: dict[str, Any] | None = None, *, route_view: bool = False) -> tuple[Any, Path, list[dict[str, Any]]]:
     from dataclasses import replace
 
     cfg = {
-        "crosswatch": {"root_dir": str(tmp_path / "cw_provider"), "instances": {"CW-P01": {"label": "Desk", "connected": True}}},
+        "crosswatch": {"root_dir": str(tmp_path / "cw_provider"), "instances": {"CW-P01": {"label": "Desk", "connected": True}}, **(tracker or {})},
         "scrobble": {"watch": {"route_provider": "kodi", "route_sink": "crosswatch", "route_sink_instance": "CW-P01",
                                "route_options": {"watch": watch_options}},
                      "trakt": {"watched_at": 90, "progress_step": 15}},
     }
     clock = ["2026-03-01T20:00:00Z"]
     events: list[dict[str, Any]] = []
+    import cw_platform.config_base as config_base
+
+    monkeypatch.setattr(config_base, "load_config", lambda: cfg)
     monkeypatch.setattr(crosswatch_sink, "_tmdb_enrich", lambda *_args, **_kwargs: {"ids": {"tmdb": "124800"}})
     monkeypatch.setattr(crosswatch_sink, "record_watch", lambda *args, **kwargs: events.append({"kind": "watch", **kwargs}))
     monkeypatch.setattr(crosswatch_sink, "record_scrobble_event", lambda *args, **kwargs: events.append({"kind": "activity", **kwargs}))
     monkeypatch.setattr(crosswatch_sink, "utc_now_iso", lambda: clock[0])
-    sink = CrossWatchSink(cfg_provider=lambda: cfg, instance_id="CW-P01")
+    route = {"id": "R1", "provider": "kodi", "sink": "crosswatch", "sink_instance": "CW-P01", "options": {"watch": watch_options}}
+    sink = CrossWatchSink(cfg_provider=(lambda: build_route_cfg(cfg, route)) if route_view else (lambda: cfg), instance_id="CW-P01")
     root = Path(sink._config_view(cfg)["crosswatch"]["root_dir"])
 
     def watch(at: str, session: str, number: int = 7) -> Any:
@@ -315,6 +326,34 @@ def test_crosswatch_sink_same_second_completion_is_merged(monkeypatch, tmp_path:
     assert watch("2026-03-01T20:00:00Z", "s2")["reason"] == "rewatch_window"
     assert [(event["kind"], event.get("status")) for event in events] == [("watch", "skipped")]
     assert _episode_plays(root) == ["2026-03-01T20:00:00Z"]
+
+
+@pytest.mark.parametrize(("hours", "plays"), [
+    (2, ["2026-03-01T20:00:00Z", "2026-03-01T23:00:00Z", "2026-03-02T20:00:00Z"]),
+    (0, ["2026-03-01T20:00:00Z", "2026-03-01T21:00:00Z", "2026-03-01T23:00:00Z", "2026-03-02T20:00:00Z"]),
+    (48, ["2026-03-01T20:00:00Z"]),
+])
+def test_crosswatch_sink_window_follows_the_tracker_setting(monkeypatch, tmp_path: Path, hours, plays) -> None:
+    watch, root, events = _tracker_sink(monkeypatch, tmp_path, {}, {"rewatch_window_hours": hours})
+    for at, session in (("2026-03-01T20:00:00Z", "s1"), ("2026-03-01T21:00:00Z", "s2"), ("2026-03-01T23:00:00Z", "s3"), ("2026-03-02T20:00:00Z", "s4")):
+        result = watch(at, session)
+    if hours == 48:
+        assert result["rewatch_window_hours"] == 48
+        assert [event.get("reason_text") for event in events if event.get("status") == "skipped"] == ["rewatch_window:48"] * 3
+
+    assert _episode_plays(root) == plays
+
+
+def test_crosswatch_sink_ignores_a_profile_window(monkeypatch, tmp_path: Path) -> None:
+    profile = {"label": "Desk", "connected": True, "rewatch_window_hours": 12}
+    tracker = {"rewatch_window_hours": 0, "instances": {"CW-P01": profile}}
+    watch, root, _ = _tracker_sink(monkeypatch, tmp_path, {}, tracker, route_view=True)
+    route_cfg = build_route_cfg({"crosswatch": tracker}, {"id": "R1", "provider": "kodi", "sink": "crosswatch", "sink_instance": "CW-P01"})
+    assert route_cfg["crosswatch"]["rewatch_window_hours"] == 12
+    watch("2026-03-01T20:00:00Z", "s1")
+    watch("2026-03-01T21:00:00Z", "s2")
+
+    assert _episode_plays(root) == ["2026-03-01T20:00:00Z", "2026-03-01T21:00:00Z"]
 
 
 def test_crosswatch_sink_ignores_an_old_saved_window(monkeypatch, tmp_path: Path) -> None:

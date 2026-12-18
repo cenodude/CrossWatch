@@ -28,9 +28,12 @@ def _episode() -> dict:
 def conn(monkeypatch):
     from cw_platform.event_archive import groups, recorder, scrobble_recorder
 
+    from collections import OrderedDict
+
     c = connect(":memory:")
     for module in (titles, groups, recorder, scrobble_recorder):
         monkeypatch.setattr(module, "get_conn", lambda: c)
+    monkeypatch.setattr(scrobble_recorder, "_SEEN", OrderedDict())
     monkeypatch.setattr(titles, "start_backfill", lambda: pytest.fail("backfill must not start"))
     yield c
     c.close()
@@ -324,6 +327,7 @@ def test_watching_sessions_on_one_day_share_a_row(conn):
     row = page["items"][0]
     assert (row["sessions"], row["progress"]) == (3, "14")
     detail = titles.get_title(row["id"], conn=conn)
+    assert detail is not None
     assert [s["progress"] for s in detail["session_list"]] == [14, 51, 32]
 
 
@@ -398,3 +402,33 @@ def test_every_provider_reply_shape_reaches_titles(conn, monkeypatch, reply, row
     ok = [r for r in titles.list_titles(domain="sync", conn=conn)["items"]
           if any(d["state"] == "ok" for d in r["destinations"])]
     assert len(ok) == rows
+
+
+def test_rewatch_window_skips_show_the_window_they_used(conn):
+    from cw_platform.event_archive import groups, scrobble_recorder
+
+    now = int(time.time())
+    scrobble_recorder.record(event_type="scrobble_skipped", source_provider="PLEX", destination_provider="CROSSWATCH",
+                             ids={"tmdb": "949"}, media_type="movie", title="Heat", year=1995, progress=98,
+                             session_key="s1", created_at=now, reason_code="rewatch_window", reason="rewatch_window:24",
+                             status="skipped")
+    rec = RunRecorder(lambda *a, **kw: None, run_id="run-w", conn=conn)
+    rec.emit("feature:start", src="TRAKT", dst="CROSSWATCH", feature="history")
+    rec.emit("history:skipped", provider="CROSSWATCH", destination_instance="default", feature="history", op="add",
+             reason="rewatch_window", count=1, items=[{**_movie(9), "watched_at": "2026-03-01T21:00:00Z"}], rewatch_window_hours=1)
+    rec.close()
+    correlate(conn=conn)
+
+    watched = titles.list_titles(domain="scrobble", conn=conn)["items"][0]
+    dest = next(d for d in watched["destinations"] if d["provider"] == "CROSSWATCH")
+    assert dest["reason_label"] == "Same watch within 24 hours"
+    assert "within 24 hours of this one" in dest["reason_message"]
+    synced = titles.list_titles(domain="sync", conn=conn)["items"][0]
+    dest = next(d for d in synced["destinations"] if d["provider"] == "CROSSWATCH")
+    assert dest["reason_label"] == "Same watch within 1 hour"
+
+    rows = groups.list_groups(conn=conn, visibility="all")["items"]
+    skipped = [row for row in rows if row.get("reason_code") == "rewatch_window"]
+    assert skipped and all(row["reason_label"] in ("Same watch within 24 hours", "Same watch within 1 hour") for row in skipped)
+    scrobble = next(row for row in skipped if row.get("domain") == "scrobble")
+    assert "Same watch within 24 hours" in (scrobble.get("summary") or "")

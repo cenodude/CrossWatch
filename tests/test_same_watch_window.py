@@ -2,6 +2,9 @@
 # CrossWatch - Sync pairs skip history plays the tracker already counts as the same watch
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from types import SimpleNamespace
+from typing import Any, cast
+
+import pytest
 
 from cw_platform.orchestrator._pair_skips import load_pair_skips, record_pair_skips, skip_state, _rule, _rule_reason
 from cw_platform.orchestrator._same_watch import REASON, same_watch_marks, split_same_watch
@@ -10,6 +13,13 @@ from providers.sync._mod_CROSSWATCH import OPS, CROSSWATCHModule
 
 HEAT = {"type": "movie", "title": "Heat", "ids": {"tmdb": "949"}}
 ARRIVAL = {"type": "movie", "title": "Arrival", "ids": {"tmdb": "329865"}}
+
+
+@pytest.fixture(autouse=True)
+def _default_config(monkeypatch):
+    import cw_platform.config_base as config_base
+
+    monkeypatch.setattr(config_base, "load_config", lambda: {})
 
 
 def _cfg(tmp_path, rewatches=True):
@@ -124,3 +134,136 @@ def test_analyzer_sees_the_named_reason(tmp_path):
 
 def test_review_label_is_readable():
     assert friendly_reason(REASON) == "Same watch within 12 hours"
+
+
+def _tracker_window(monkeypatch, hours):
+    import cw_platform.config_base as config_base
+
+    monkeypatch.setattr(config_base, "load_config", lambda: {"crosswatch": {"rewatch_window_hours": hours}})
+
+
+def test_tracker_window_setting_is_read_and_checked():
+    from providers.scrobble.routes import tracker_rewatch_window_hours
+
+    assert tracker_rewatch_window_hours({"crosswatch": {"rewatch_window_hours": 3}}) == 3
+    assert tracker_rewatch_window_hours({"crosswatch": {"rewatch_window_hours": 0}}) == 0
+    assert tracker_rewatch_window_hours({"crosswatch": {"rewatch_window_hours": "24"}}) == 24
+    assert tracker_rewatch_window_hours({"crosswatch": {"rewatch_window_hours": 0.5}}) == 1
+    assert tracker_rewatch_window_hours({"crosswatch": {"rewatch_window_hours": "0.1"}}) == 1
+    assert tracker_rewatch_window_hours({"crosswatch": {"rewatch_window_hours": 2.6}}) == 3
+    assert tracker_rewatch_window_hours({"crosswatch": {"rewatch_window_hours": "0"}}) == 0
+    for bad in (-1, "x", True, None, float("inf"), float("nan"), 10**400, -(10**400), "-1e-500", -0.0):
+        assert tracker_rewatch_window_hours({"crosswatch": {"rewatch_window_hours": bad}}) == 12
+    assert tracker_rewatch_window_hours({"crosswatch": {}}) == 12
+    assert tracker_rewatch_window_hours({}) == 12
+
+
+def test_tracker_window_follows_the_setting(tmp_path, monkeypatch):
+    CROSSWATCHModule(_cfg(tmp_path)).add("history", [{**HEAT, "watched_at": "2026-03-01T20:00:00Z"}])
+    later = {**HEAT, "watched_at": "2026-03-01T23:00:00Z"}
+
+    _tracker_window(monkeypatch, 2)
+    assert OPS.same_watch_adds(_cfg(tmp_path), [later], feature="history") == ([later], [])
+
+    _tracker_window(monkeypatch, 0)
+    assert OPS.same_watch_adds(_cfg(tmp_path), [later], feature="history") == ([later], [])
+
+    _tracker_window(monkeypatch, 24)
+    ctx = _Ctx(tmp_path)
+    kept, skipped = split_same_watch(ctx, OPS, _cfg(tmp_path), "history", [later], event_mode=True,
+                                     call=_call, provider="CROSSWATCH", instance="default", prefilter=_prefilter)
+    assert kept == [] and skipped == [(later, REASON)]
+    assert "within 24 hours" in ctx.info[0]
+
+
+def test_review_rows_show_the_tracker_window(monkeypatch):
+    from cw_platform.orchestrator._interactive import InteractivePlan
+
+    _tracker_window(monkeypatch, 3)
+    plan = InteractivePlan(preview=True)
+    later = {**HEAT, "watched_at": "2026-03-01T21:00:00Z"}
+    plan.excluded("history", "CROSSWATCH", "default", "add", [(later, REASON)], result="skipped", labelled=True)
+    plan.excluded("history", "TRAKT", "default", "add", [(later, REASON)], result="skipped", labelled=True)
+    tracker, trakt = plan.rows.values()
+    assert tracker["reason_label"] == "Same watch within 3 hours"
+    assert "within 3 hours of this one" in tracker["explanation"]
+    assert trakt["reason_label"] == "Same watch within 12 hours"
+
+    _tracker_window(monkeypatch, 1)
+    plan = InteractivePlan(preview=True)
+    plan.excluded("history", "CROSSWATCH", "default", "add", [(later, REASON)], result="skipped", labelled=True)
+    assert next(iter(plan.rows.values()))["reason_label"] == "Same watch within 1 hour"
+
+
+def test_one_hour_window_reads_as_singular_in_the_log(tmp_path, monkeypatch):
+    CROSSWATCHModule(_cfg(tmp_path)).add("history", [{**HEAT, "watched_at": "2026-03-01T20:00:00Z"}])
+    _tracker_window(monkeypatch, 1)
+    ctx = _Ctx(tmp_path)
+    split_same_watch(ctx, OPS, _cfg(tmp_path), "history", [{**HEAT, "watched_at": "2026-03-01T20:30:00Z"}], event_mode=True,
+                     call=_call, provider="CROSSWATCH", instance="default", prefilter=_prefilter)
+    assert "within 1 hour of a play" in ctx.info[0]
+    skipped = [fields for event, fields in ctx.events if event == "history:skipped"]
+    assert skipped and skipped[0]["rewatch_window_hours"] == 1
+
+
+def test_window_hours_for_tracker_profiles_and_other_destinations():
+    from cw_platform.orchestrator._same_watch import window_hours
+
+    cfg = {"crosswatch": {"rewatch_window_hours": 3}}
+    assert window_hours("CROSSWATCH", cfg) == 3
+    assert window_hours("CROSSWATCH@CW-P01", cfg) == 3
+    assert window_hours("crosswatch", cfg) == 3
+    assert window_hours("TRAKT", cfg) == 12
+
+
+def test_window_setting_keeps_the_pair_scope():
+    from cw_platform.pair_scope import pair_feature_scope
+
+    pair = {"id": "p1", "source": "TRAKT", "target": "CROSSWATCH", "target_instance": "CW-P01", "mode": "two-way"}
+    base = {"trakt": {}, "crosswatch": {"connected": True, "instances": {"CW-P01": {"connected": True}}}}
+    scopes = set()
+    for tracker in ({}, {"rewatch_window_hours": 12}, {"rewatch_window_hours": 0}):
+        cfg = {**base, "crosswatch": {**base["crosswatch"], **tracker}}
+        for target in ("default", "CW-P01"):
+            scopes.add((target, pair_feature_scope(cfg, {**pair, "target_instance": target}, "history")))
+    assert len(scopes) == 2
+
+
+def test_archived_skips_keep_the_window_they_used():
+    from cw_platform.event_archive.db import connect
+    from cw_platform.event_archive.query import _with_reason_labels
+    from cw_platform.event_archive.recorder import RunRecorder
+
+    conn = connect(":memory:")
+    try:
+        recorder = RunRecorder(lambda event, **fields: None, run_id="window", conn=conn)
+        recorder.emit("feature:start", src="TRAKT", dst="CROSSWATCH", feature="history")
+        recorder.emit("history:skipped", provider="CROSSWATCH", destination_instance="default", feature="history",
+                      op="add", reason=REASON, count=1, items=[{**HEAT, "watched_at": "2026-03-01T21:00:00Z"}], rewatch_window_hours=24)
+        recorder.close()
+        row = dict(conn.execute("SELECT reason_code, reason, detail FROM events WHERE event_type = 'write_skipped'").fetchone())
+    finally:
+        conn.close()
+    assert row["reason_code"] == REASON and row["reason"] == "rewatch_window:24"
+    labelled = _with_reason_labels([row, {"reason_code": REASON}])
+    assert labelled[0]["reason_label"] == "Same watch within 24 hours"
+    assert "within 24 hours of this one" in labelled[0]["reason_message"]
+    assert labelled[1]["reason_label"] == "Same watch within 12 hours"
+    big = _with_reason_labels([{"reason_code": REASON, "reason": "rewatch_window:1000000"}])[0]
+    assert big["reason_label"] == "Same watch within 1000000 hours"
+
+
+def test_analyzer_drops_tracker_window_skips_when_the_window_is_off():
+    from services.analyzer import _AnalysisContext
+
+    class _Skips:
+        def reason(self, feat, src, dst, item):
+            return REASON
+
+    def context(hours):
+        return _AnalysisContext(state={}, cfg={"crosswatch": {"rewatch_window_hours": hours}}, pairs={}, aliases={},
+                                history_exact={}, pair_libs={}, pair_types={}, pair_skips=cast(Any, _Skips()))
+
+    assert context(0).skip_reason("TRAKT", "history", "CROSSWATCH@CW-P01", HEAT) == ""
+    assert context(3).skip_reason("TRAKT", "history", "CROSSWATCH", HEAT) == REASON
+    assert context(0).skip_reason("CROSSWATCH", "history", "TRAKT", HEAT) == REASON

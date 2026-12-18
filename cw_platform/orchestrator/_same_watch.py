@@ -1,17 +1,22 @@
 # cw_platform/orchestrator/_same_watch.py
-# History plays a destination counts as one watch: within 12 hours of a play it already holds.
+# History plays a destination counts as one watch: within its rewatch window of a play it already holds.
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from providers.scrobble.routes import REWATCH_WINDOW_HOURS
+from providers.scrobble.routes import REWATCH_WINDOW_HOURS, tracker_rewatch_window_hours
 
 from ..history_events import history_sync_key
 from ._pair_skips import Skip, previous_skips
 
 REASON = "rewatch_window"
+
+
+def window_hours(provider: Any, cfg: Any = None) -> int:
+    base = str(provider or "").split("@", 1)[0].strip().upper()
+    return tracker_rewatch_window_hours(cfg) if base == "CROSSWATCH" else REWATCH_WINDOW_HOURS
 
 
 def _key(item: Any) -> str:
@@ -43,10 +48,12 @@ def split_same_watch(ctx: Any, ops: Any, cfg: Any, feature: str, items: list[Any
     fresh = [dict(item) for item in merged if known.get(_key(item), ("", ""))[1] != REASON]
     label = provider if instance in ("", "default", None) else f"{provider}@{instance}"
     plays = "play" if len(merged) == 1 else "plays"
-    ctx.emit_info(f"[i] History to {label}: {len(merged)} {plays} not added, same watch within {REWATCH_WINDOW_HOURS} hours of a play {label} already has")
+    hours = window_hours(provider)
+    span = f"{hours} hour" if hours == 1 else f"{hours} hours"
+    ctx.emit_info(f"[i] History to {label}: {len(merged)} {plays} not added, same watch within {span} of a play {label} already has")
     ctx.emit("debug", msg="history.same_watch_skipped", feature=feature, dst=provider, skipped=len(merged), new=len(fresh))
     for start in range(0, len(fresh), 100):
         batch = fresh[start:start + 100]
         ctx.emit("history:skipped", feature=feature, provider=provider, destination_instance=instance,
-                 op="add", reason=REASON, count=len(batch), items=batch)
+                 op="add", reason=REASON, count=len(batch), items=batch, rewatch_window_hours=hours)
     return list(kept), skipped

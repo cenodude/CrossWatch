@@ -4734,7 +4734,8 @@
       "dropped": "Phim bộ bỏ dở",
       "rewatchReset": "Trước khi đặt lại xem lại",
       "providerSkipped": "Bị nhà cung cấp bỏ qua",
-      "rewatchWindow": "Cùng một lần xem trong vòng 12 giờ",
+      "rewatchWindow_one": "Cùng một lần xem trong vòng {{count}} giờ",
+      "rewatchWindow_other": "Cùng một lần xem trong vòng {{count}} giờ",
       "excluded_one": "{{count}} đã loại trừ",
       "excluded_other": "{{count}} đã loại trừ"
     },

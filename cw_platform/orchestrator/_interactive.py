@@ -14,8 +14,10 @@ from collections.abc import Callable, MutableMapping
 from ..config_base import without_rotating_auth
 from ..id_map import canonical_key
 from ..library_presence import REASON as NOT_IN_LIBRARY
+from ..reason_catalog import rewatch_window_text
 from ..reason_labels import friendly_reason, reason_hint, reason_message
 from ..matching_details import match_details
+from ._same_watch import REASON as SAME_WATCH, window_hours
 
 
 def fingerprint(value: Any) -> str:
@@ -150,6 +152,7 @@ class InteractivePlan:
     def excluded(self, feature, provider, instance, operation, entries, *, result=NOT_IN_LIBRARY, source="", source_instance="default", before=None, scope="", down=False, destination_label="", labelled=False):
         if not entries or not self.record_rows and (self.preview or operation != "remove"):
             return
+        same_watch_text: tuple[str, str] | None = None
         for item, reason in entries:
             key = canonical_key(item)
             payload = dict(feature=feature, provider=provider, instance=instance, operation=operation,
@@ -165,7 +168,12 @@ class InteractivePlan:
                        reason=reason_message(reason, provider=provider, feature=feature) or reason,
                        selectable=False)
             if labelled:
-                row.update(explanation=row["reason"], reason=reason, reason_label=friendly_reason(reason))
+                label = friendly_reason(reason)
+                if reason == SAME_WATCH:
+                    if same_watch_text is None:
+                        same_watch_text = rewatch_window_text(window_hours(provider))
+                    label, row["reason"] = same_watch_text
+                row.update(explanation=row["reason"], reason=reason, reason_label=label)
             self.rows[rid] = row
 
     def retain_deferred(self, feature, provider, instance, current, previous, key_fn=canonical_key):

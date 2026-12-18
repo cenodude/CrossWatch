@@ -15,6 +15,7 @@ from typing import Any
 
 from cw_platform.provider_instances import normalize_instance_id
 from cw_platform.matching_details import match_details
+from cw_platform.reason_catalog import rewatch_window_reason
 from cw_platform.reason_labels import reason_hint, reason_message
 from cw_platform.history_events import history_sync_key
 
@@ -488,6 +489,8 @@ class RunRecorder:
         if event == "history:skipped":
             src, si, dst, di = self._destination_route(f.get("provider"), f.get("destination_instance"))
             reason = str(f.get("reason") or "")
+            hours = f.get("rewatch_window_hours")
+            message = rewatch_window_reason(hours) if isinstance(hours, int) and not isinstance(hours, bool) else reason_message(reason) or reason
             for item in f.get("items") or []:
                 if not isinstance(item, Mapping):
                     continue
@@ -495,7 +498,7 @@ class RunRecorder:
                           source_provider=src or None, destination_provider=dst or None,
                           source_instance=si or None, destination_instance=di or None,
                           item_key=history_sync_key(item, event_mode=True), reason_code=reason,
-                          reason=reason_message(reason) or reason, **_item_fields(item))
+                          reason=message, **_item_fields(item))
             self._flush()
             return
 

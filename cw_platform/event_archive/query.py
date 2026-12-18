@@ -10,6 +10,7 @@ import time
 from typing import Any
 
 from .db import get_conn, events_db_path
+from ..reason_catalog import stored_rewatch_window_text
 from ..reason_labels import friendly_reason, reason_hint, reason_message
 from ..matching_details import match_details
 
@@ -68,6 +69,9 @@ def _with_reason_labels(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             detail = json.loads(row["detail"]) if isinstance(row.get("detail"), str) else row.get("detail")
         except (ValueError, TypeError):
             detail = None
+        window = stored_rewatch_window_text(row.get("reason_code"), row.get("reason"))
+        if window:
+            row["reason_label"], row["reason_message"] = window
         if isinstance(detail, dict):
             hint = reason_hint(detail.get("hint"), reason)
             if hint:

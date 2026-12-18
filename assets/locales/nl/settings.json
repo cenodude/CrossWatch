@@ -4734,7 +4734,8 @@
       "dropped": "Gestopte series",
       "rewatchReset": "Voor een herbekijkreset",
       "providerSkipped": "Overgeslagen door de provider",
-      "rewatchWindow": "Zelfde kijkbeurt binnen 12 uur",
+      "rewatchWindow_one": "Zelfde kijkbeurt binnen {{count}} uur",
+      "rewatchWindow_other": "Zelfde kijkbeurt binnen {{count}} uur",
       "excluded_one": "{{count}} uitgesloten",
       "excluded_other": "{{count}} uitgesloten"
     },
