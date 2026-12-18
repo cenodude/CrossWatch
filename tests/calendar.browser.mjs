@@ -1,5 +1,5 @@
 /* tests/calendar.browser.mjs */
-/* CrossWatch - Calendar month tiles, season drops, quiet weeks and summary cards */
+/* CrossWatch - Calendar month tiles, week list, season drops, quiet weeks and summary cards */
 /* Copyright (c) 2025-2026 CrossWatch / Cenodude */
 import './i18n-browser-setup.mjs';
 import test from "node:test";
@@ -17,9 +17,11 @@ const airing = [
   episode("14", "The Pitt", 2, 1, "2026-12-16"),
   episode("15", "Slow Horses", 5, 2, "2026-12-16"),
   episode("16", "Severance", 3, 1, "2026-12-16"),
+  episode("19", "Bluey", 4, 2, "2026-12-16"),
   episode("17", "Pluribus", 1, 4, "2026-12-23"),
   episode("20", "Andor", 2, 9, "2026-12-23"),
   episode("18", "Drop Show", 1, 1, "2026-12-26"),
+  episode("22", "Late Show", 1, 3, "2027-01-08"),
 ];
 const seasons = {
   "12:2": {episodes:[5, 6, 7, 8].map(number => ({episode:number, title:`Episode ${number}`, air_date:number === 5 ? "2026-12-06" : number === 6 ? "2026-12-13" : "2026-12-20", status:number < 7 ? "watched" : "", finale:number === 8, runtime:46}))},
@@ -97,6 +99,12 @@ for (const theme of ["original", "flat-dark", "flat-light"]) test(`${theme}: Cal
   await cell("2026-12-13").locator(".cw-cal-chip.has-logo").waitFor();
   assert.equal(await solo.locator(".cw-cal-logo strong").isVisible(), false);
   assert.match(await solo.locator(".cw-cal-still").evaluate(img => getComputedStyle(img).filter), /grayscale/);
+  const soloCell = await cell("2026-12-13").boundingBox();
+  const soloTile = await solo.boundingBox();
+  assert.ok(soloTile.y - soloCell.y <= 5 && soloCell.y + soloCell.height - soloTile.y - soloTile.height <= 5, `Tile ${JSON.stringify(soloTile)} in ${JSON.stringify(soloCell)}`);
+  const number = await cell("2026-12-13").locator(".cw-cal-num").boundingBox();
+  assert.ok(number.y > soloTile.y && number.x > soloTile.x, "number sits on the tile");
+  assert.match(await cell("2026-12-13").locator(".cw-cal-num").evaluate(node => getComputedStyle(node).color), /rgb\(255, 255, 255\)/);
 
   const pair = cell("2026-12-23").locator(".cw-cal-chip");
   assert.equal(await pair.count(), 2);
@@ -119,8 +127,16 @@ for (const theme of ["original", "flat-dark", "flat-light"]) test(`${theme}: Cal
   assert.doesNotMatch(await finale.getAttribute("class"), /is-watched/);
 
   const busy = cell("2026-12-16");
-  assert.equal(await busy.locator(".cw-cal-chip:not(.is-tile)").count(), 3);
-  assert.equal(await busy.locator(".cw-cal-more").textContent(), "+1 more");
+  assert.equal(await busy.locator(".cw-cal-mosaic .cw-cal-chip.is-mini").count(), 3);
+  assert.equal(await busy.locator(".cw-cal-mosaic .cw-cal-more.is-tile").textContent(), "+2 more");
+  await busy.locator(".cw-cal-mosaic .cw-cal-still[src]").first().waitFor({state:"attached"});
+  const mosaic = await busy.locator(".cw-cal-mosaic").boundingBox();
+  const busyBox = await busy.boundingBox();
+  assert.ok(mosaic.height > busyBox.height - 12, `Mosaic ${mosaic.height} in ${busyBox.height}`);
+
+  const hint = cell("2026-12-18").locator(".cw-cal-hint");
+  assert.match(await hint.textContent(), /^Next\s*The Institute\s*In 2 days$/);
+  assert.equal(await page.locator(".cw-journal-facts .cw-cal-fact-art img").count(), 2);
 
   assert.equal(await page.locator(".cw-cal-cell.is-quiet").count(), 14);
   const quiet = await cell("2026-12-02").boundingBox();
@@ -180,4 +196,57 @@ test("Calendar header artwork stays in place while the period changes", async t 
   await page.locator('[data-calendar-step="-1"]').click();
   await page.locator(".cw-journal-period-art.is-ready").waitFor();
   assert.equal(await page.locator(".cw-journal-period-art").getAttribute("data-marker"), "kept");
+});
+
+for (const [theme, width] of [["original", 1600], ["flat-dark", 1600], ["flat-light", 1600], ["flat-dark", 390]]) test(`${theme} ${width}: Calendar week folds quiet days and shows artwork rows`, async t => {
+  const {page} = await fixture(t, theme, width);
+  const gaps = page.locator(".cw-cal-day.is-gap");
+  await gaps.first().waitFor();
+  assert.deepEqual(await gaps.evaluateAll(nodes => nodes.map(node => node.dataset.journalDays)), ["2026-12-14 2026-12-15", "2026-12-17", "2026-12-19"]);
+  assert.equal((await gaps.first().textContent()).trim(), "14 Mon – 15 Tue · No episodes");
+  assert.ok((await gaps.first().boundingBox()).height < 40);
+  const today = page.locator('.cw-cal-day.is-today[data-journal-day="2026-12-18"]');
+  assert.equal(await today.locator(".cw-cal-empty").textContent(), "No episodes");
+  assert.equal(await today.evaluate(node => getComputedStyle(node).outlineStyle), "solid");
+
+  const rows = page.locator(".cw-cal-row");
+  assert.equal(await rows.count(), 6);
+  await page.waitForFunction(() => document.querySelectorAll(".cw-cal-row-still[src]").length === 6);
+  const box = await rows.first().locator(".cw-hist-cell--art").boundingBox();
+  assert.ok(box.width > box.height * 1.6, `Art ${box.width}x${box.height}`);
+  await page.locator('.cw-cal-row[data-calendar-key$="12:2:6"] .cw-cal-logo img.is-fit').waitFor();
+  assert.equal(await page.locator('.cw-cal-row[data-calendar-key$="13:28:3"] .cw-cal-logo').count(), 0);
+  const watched = page.locator(".cw-cal-row.is-watched");
+  assert.equal(await watched.count(), 1);
+  assert.match(await watched.locator(".cw-hist-cell--art>img").evaluate(img => getComputedStyle(img).filter), /grayscale/);
+  assert.equal(await page.locator(".cw-cal-ahead").count(), 0);
+  if (width > 760) assert.equal(await page.locator(".cw-journal-bar-art").count(), 2);
+  if (process.env.CW_CALENDAR_SCREENSHOTS) {
+    await mkdir(process.env.CW_CALENDAR_SCREENSHOTS, {recursive:true});
+    await page.screenshot({path:`${process.env.CW_CALENDAR_SCREENSHOTS}/calendar-week-${theme}-${width}.png`, fullPage:true});
+  }
+
+  await page.locator('[data-calendar-step="1"]').click();
+  await page.locator('[data-calendar-step="1"]').click();
+  await page.locator(".cw-journal-period-title strong").filter({hasText:"Dec 27 – Jan 2"}).waitFor();
+  assert.equal(await page.locator(".cw-cal-day.is-gap").count(), 1);
+  const next = page.locator(".cw-cal-ahead .cw-cal-next");
+  assert.equal(await next.count(), 1);
+  assert.match(await next.textContent(), /Fri, Jan 8 · In 21 days\s*Late Show\s*S01E03 · Episode 3/);
+  if (process.env.CW_CALENDAR_SCREENSHOTS) await page.screenshot({path:`${process.env.CW_CALENDAR_SCREENSHOTS}/calendar-quiet-${theme}-${width}.png`, fullPage:true});
+  await next.click();
+  await page.locator(".cw-journal-period-title strong").filter({hasText:"Jan 3 – Jan 9"}).waitFor();
+  assert.equal(await page.locator('.cw-cal-day[data-journal-day="2027-01-08"] .cw-cal-row').count(), 1);
+  if (width <= 760) {
+    await page.locator('[data-calendar-view="month"]').click();
+    await page.locator('.cw-cal-day[data-journal-day="2027-01-08"] .cw-cal-row .cw-cal-row-still').waitFor({state:"attached"});
+  }
+});
+
+test("Calendar today hint opens the week of the next episode", async t => {
+  const {page} = await fixture(t, "flat-dark", 1600);
+  await openMonth(page);
+  await page.locator('.cw-cal-cell[data-journal-day="2026-12-18"] .cw-cal-hint').click();
+  await page.locator(".cw-journal-period-title strong").filter({hasText:"Dec 20 – Dec 26"}).waitFor();
+  assert.equal(await page.locator('.cw-cal-day[data-journal-day="2026-12-20"] .cw-cal-row').count(), 2);
 });

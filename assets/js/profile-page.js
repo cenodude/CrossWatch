@@ -11009,6 +11009,13 @@
       return out.map(([kind, label, tip]) => `<span class="cw-cal-tag" data-kind="${kind}"${tip ? ` title="${esc(tip)}"` : ""}>${kind === "binge" ? icon("playlist_play") : ""}${esc(label)}</span>`).join("");
     }
 
+    function rowArt(entry, item) {
+      const still = watchlistPreviewArt(item, "w300");
+      if (!still) return mediaRowPoster(item);
+      const logo = entry.tmdb ? `<span class="cw-cal-logo"><img data-src="${esc(calendarArt(entry.tmdb, "logo", "w500"))}" alt="" decoding="async" onerror="this.parentNode.remove()"></span>` : "";
+      return `<img class="cw-cal-row-still" data-src="${esc(still)}" data-fallback="${esc(poster(item, "w342"))}" alt="" decoding="async" onerror="const f=this.dataset.fallback;this.dataset.fallback='';if(f){this.src=f;this.classList.remove('cw-cal-row-still')}else{this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'}">${logo}`;
+    }
+
     function row(entry, index) {
       const item = itemOf(entry);
       const code = `S${timelinePad(entry.season)}E${timelinePad(entry.episode)}`;
@@ -11022,7 +11029,7 @@
         : `<span class="cw-cal-status">${icon(aired ? "radio_button_unchecked" : "schedule")}${esc(T(aired ? "profile.calendar.notWatched" : "profile.calendar.upcoming"))}</span>`;
       return `<div class="cw-journal-group"><article class="cw-hist-row cw-mrow cw-cal-row${entry.watched ? " is-watched" : ""}" data-calendar-key="${esc(entry.key)}" style="--cw-journal-i:${Math.min(index, 8)}">
           ${mediaRowBackdrop(item)}
-          <button class="cw-hist-cell cw-hist-cell--art cw-tl-open" type="button" data-profile-poster-key="${esc(storePosterItem(item))}" aria-label="${esc(`${entry.title} ${code}`)}">${mediaRowPoster(item)}</button>
+          <button class="cw-hist-cell cw-hist-cell--art cw-tl-open" type="button" data-profile-poster-key="${esc(storePosterItem(item))}" aria-label="${esc(`${entry.title} ${code}`)}">${rowArt(entry, item)}</button>
           <span class="cw-hist-cell cw-hist-cell--title"><span class="cw-tl-title-stack"><span class="cw-tl-title-line"><strong>${esc(entry.title)}</strong><span class="cw-collection-pill">${esc(code)}</span>${tags(entry)}</span>${meta ? `<span class="cw-mrow-meta">${esc(meta)}</span>` : ""}</span></span>
           <span class="cw-hist-cell cw-hist-cell--when">${mediaRowLabel(T(aired ? "profile.calendar.aired" : "profile.calendar.airs"))}<strong>${esc(dayLabel(entry.air_date, { weekday: "short", day: "numeric", month: "short" }))}</strong><small>${esc(when)}</small></span>
           <span class="cw-hist-cell cw-hist-cell--type"></span>
@@ -11036,6 +11043,66 @@
           <div class="cw-journal-date"><small>${esc(dayLabel(day, { weekday: "short" }))}</small><strong>${esc(dayLabel(day, { day: "numeric" }))}</strong>${near ? `<span>${esc(near)}</span>` : ""}</div>
           <div class="cw-journal-items">${entries.length ? entries.map(row).join("") : `<p class="cw-cal-empty">${esc(T("profile.calendar.noEpisodes"))}</p>`}</div>
         </div>`;
+    }
+
+    function gapBlock(days) {
+      const label = (day) => dayLabel(day, { weekday: "short", day: "numeric" });
+      const span = days.length > 1 ? `${label(days[0])} – ${label(days.at(-1))}` : label(days[0]);
+      return `<div class="cw-journal-day cw-cal-day is-gap" data-journal-days="${esc(days.join(" "))}"><span class="cw-cal-gap-dot" aria-hidden="true"></span><p class="cw-cal-empty"><strong>${esc(span)}</strong> · ${esc(T("profile.calendar.noEpisodes"))}</p></div>`;
+    }
+
+    function weekFeed(days) {
+      const out = [];
+      let gap = [];
+      const flush = () => {
+        if (gap.length) out.push(gapBlock(gap));
+        gap = [];
+      };
+      for (const [day, entries] of days) {
+        if (!entries.length && day !== state.today) {
+          gap.push(day);
+          continue;
+        }
+        flush();
+        out.push(dayBlock(day, entries));
+      }
+      flush();
+      const total = days.reduce((sum, [, entries]) => sum + entries.length, 0);
+      const end = days.at(-1)[0];
+      if (total < 4 && end >= state.today) out.push(comingUp(end));
+      return out.join("");
+    }
+
+    function groupCode(group) {
+      const entry = group[0];
+      const numbers = group.map((row) => Number(row.episode)).sort((a, b) => a - b);
+      return group.length > 1
+        ? `S${timelinePad(entry.season)}E${timelinePad(numbers[0])}–E${timelinePad(numbers.at(-1))}`
+        : `S${timelinePad(entry.season)}E${timelinePad(entry.episode)}`;
+    }
+
+    function comingUp(end) {
+      const groups = [];
+      for (const day of [...state.byDay.keys()].filter((key) => key > end).sort()) {
+        for (const group of dayGroups((state.byDay.get(day) || []).filter(matches))) {
+          groups.push([day, group]);
+          if (groups.length >= 4) break;
+        }
+        if (groups.length >= 4) break;
+      }
+      if (!groups.length) return "";
+      const rows = groups.map(([day, group]) => {
+        const entry = group[0];
+        const when = nearName(day) || T("profile.airing.inDays", { count: offset(day) });
+        const detail = group.length > 1 ? T("profile.calendar.episodes", { count: group.length }) : entry.episode_title;
+        const marks = tags({ ...entry, premiere: group.some((row) => row.premiere), finale: group.some((row) => row.finale), binge: false });
+        return `<button class="cw-cal-next" type="button" data-calendar-week="${esc(day)}">
+            <img data-src="${esc(poster(itemOf(entry), "w185"))}" alt="" decoding="async" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'">
+            <span class="cw-cal-next-text"><small>${esc(`${dayLabel(day, { weekday: "short", day: "numeric", month: "short" })} · ${when}`)}</small><strong>${esc(entry.title)}</strong><span>${esc([groupCode(group), detail].filter(Boolean).join(" · "))}</span></span>
+            ${marks ? `<span class="cw-cal-next-tags">${marks}</span>` : ""}
+          </button>`;
+      }).join("");
+      return `<section class="cw-cal-ahead" aria-labelledby="cw-cal-ahead-title"><h2 id="cw-cal-ahead-title">${esc(T("profile.calendar.comingUp"))}</h2><div class="cw-cal-ahead-list">${rows}</div></section>`;
     }
 
     const monthGrid = () => state.view === "month" && !mobilePaging.matches;
@@ -11086,10 +11153,7 @@
     function chip(group, tile = "") {
       const entry = group[0];
       const item = itemOf(entry);
-      const numbers = group.map((row) => Number(row.episode)).sort((a, b) => a - b);
-      const code = group.length > 1
-        ? `S${timelinePad(entry.season)}E${timelinePad(numbers[0])}–E${timelinePad(numbers.at(-1))}`
-        : `S${timelinePad(entry.season)}E${timelinePad(entry.episode)}`;
+      const code = groupCode(group);
       const premiere = group.find((row) => row.premiere);
       const marks = [
         premiere ? ["celebration", premiere.season === 1 ? T("profile.calendar.seriesPremiere") : T("profile.calendar.premiere")] : null,
@@ -11103,8 +11167,8 @@
       const art = tile
         ? `<img class="cw-cal-still" data-src="${esc(watchlistPreviewArt(item, tile === "solo" ? "w780" : "w300"))}" alt="" decoding="async" onerror="this.remove()">`
         : `<img data-src="${esc(poster(item, "w185"))}" alt="" decoding="async" onerror="this.remove()">`;
-      const sub = (tile === "solo" || group.length > 1) && detail ? `${code} · ${detail}` : code;
-      const name = tile && entry.tmdb
+      const sub = tile !== "mini" && (tile === "solo" || group.length > 1) && detail ? `${code} · ${detail}` : code;
+      const name = tile && tile !== "mini" && entry.tmdb
         ? `<span class="cw-cal-logo"><img data-src="${esc(calendarArt(entry.tmdb, "logo", "w500"))}" alt="" decoding="async" onload="this.closest('.cw-cal-chip').classList.add('has-logo')" onerror="this.closest('.cw-cal-chip')?.classList.remove('has-logo');this.remove()"><strong>${esc(entry.title)}</strong></span>`
         : `<strong>${esc(entry.title)}</strong>`;
       return `<button class="cw-cal-chip${tile ? ` is-tile is-${tile}` : ""}${group.length > 1 ? " is-drop" : ""}${watched ? " is-watched" : ""}" type="button" data-profile-poster-key="${esc(storePosterItem(item))}" title="${esc(label)}" aria-label="${esc(label)}">
@@ -11112,6 +11176,17 @@
           <span>${name}<small>${esc(sub)}</small></span>
           ${marks.length ? `<i class="cw-cal-marks" aria-hidden="true">${marks.map(([name]) => `<span class="material-symbols-rounded" data-mark="${name}">${name}</span>`).join("")}</i>` : ""}
         </button>`;
+    }
+
+    function todayHint(day) {
+      let entry = null;
+      for (const key of [...state.byDay.keys()].filter((value) => value > day).sort()) {
+        entry = (state.byDay.get(key) || []).find(matches);
+        if (entry) break;
+      }
+      if (!entry) return "";
+      const when = nearName(entry.air_date) || T("profile.airing.inDays", { count: offset(entry.air_date) });
+      return `<button class="cw-cal-hint" type="button" data-calendar-week="${esc(entry.air_date)}"><small>${esc(T("profile.calendar.next"))}</small><strong>${esc(entry.title)}</strong><small>${esc(when)}</small></button>`;
     }
 
     function monthBoard({ start, end }) {
@@ -11128,14 +11203,17 @@
         if (week.every((cell) => !cell.groups.length)) week.forEach((cell) => quiet.add(cell.day));
       }
       const cells = days.map(({ day, outside, groups }) => {
-        const more = groups.length - 3;
-        const tile = groups.length === 1 ? "solo" : groups.length === 2 ? "pair" : "";
+        const tile = groups.length === 1 ? "solo" : groups.length === 2 ? "pair" : groups.length ? "mini" : "";
+        const shown = groups.length > 4 ? groups.slice(0, 3) : groups;
+        const more = groups.length - shown.length;
+        const body = tile === "mini"
+          ? `<div class="cw-cal-mosaic">${shown.map((group) => chip(group, tile)).join("")}${more > 0 ? `<button class="cw-cal-more is-tile" type="button" data-calendar-week="${esc(day)}">${esc(T("profile.calendar.more", { count: more }))}</button>` : ""}</div>`
+          : `${groups.map((group) => chip(group, tile)).join("")}${!outside && day === state.today && !groups.length ? todayHint(day) : ""}`;
         const number = `<button class="cw-cal-num" type="button" data-calendar-week="${esc(day)}" aria-label="${esc(dayLabel(day, { weekday: "long", day: "numeric", month: "long" }))}">${Number(day.slice(8))}</button>`;
-        const classes = ["cw-cal-cell", outside ? "is-outside" : "", day === state.today ? "is-today" : "", !outside && day < state.today ? "is-past" : "", quiet.has(day) ? "is-quiet" : ""].filter(Boolean).join(" ");
+        const classes = ["cw-cal-cell", outside ? "is-outside" : "", day === state.today ? "is-today" : "", !outside && day < state.today ? "is-past" : "", quiet.has(day) ? "is-quiet" : "", tile === "solo" || tile === "mini" ? "has-tiles" : ""].filter(Boolean).join(" ");
         return `<div class="${classes}" data-journal-day="${esc(day)}">
             ${outside ? `<span class="cw-cal-num">${Number(day.slice(8))}</span>` : number}
-            ${groups.slice(0, 3).map((group) => chip(group, tile)).join("")}
-            ${more > 0 ? `<button class="cw-cal-more" type="button" data-calendar-week="${esc(day)}">${esc(T("profile.calendar.more", { count: more }))}</button>` : ""}
+            ${body}
           </div>`;
       }).join("");
       return `<div class="cw-cal-board"><div class="cw-cal-weekdays" aria-hidden="true">${weekdays}</div><div class="cw-cal-grid">${cells}</div></div>`;
@@ -11154,7 +11232,12 @@
         return;
       }
       const days = daysOf(range()).map((day) => [day, (state.byDay.get(day) || []).filter(matches)]);
-      const shown = state.view === "week" ? days : days.filter(([, entries]) => entries.length);
+      if (state.view === "week") {
+        feed.innerHTML = weekFeed(days);
+        timelineImages.observe(feed);
+        return;
+      }
+      const shown = days.filter(([, entries]) => entries.length);
       const emptyKey = state.filter === "premieres" ? "profile.calendar.noPremieres" : state.filter === "finales" ? "profile.calendar.noFinales" : "profile.calendar.noEpisodesMonth";
       feed.innerHTML = shown.length ? shown.map(([day, entries]) => dayBlock(day, entries)).join("") : empty(T(emptyKey), "event_busy", true);
       timelineImages.observe(feed);
@@ -11172,8 +11255,9 @@
       return out;
     }
 
-    function fact(iconName, label, value, day = "") {
-      const body = `${icon(iconName)}<span><small>${esc(label)}</small><strong>${esc(value)}</strong></span>`;
+    function fact(iconName, label, value, day = "", art = "") {
+      const media = art ? `<span class="cw-cal-fact-art"><img src="${esc(art)}" alt="" decoding="async" onerror="this.remove()">${icon(iconName)}</span>` : icon(iconName);
+      const body = `${media}<span><small>${esc(label)}</small><strong>${esc(value)}</strong></span>`;
       return `<li>${day ? `<button type="button" data-calendar-jump="${esc(day)}">${body}</button>` : `<span>${body}</span>`}</li>`;
     }
 
@@ -11200,7 +11284,7 @@
         })).join("");
         return `<div class="cw-journal-chart cw-journal-chart--month" role="group"><div class="cw-journal-weekdays" aria-hidden="true">${weekdays}</div><div class="cw-journal-calendar">${'<span class="cw-journal-cell is-pad" aria-hidden="true"></span>'.repeat(lead)}${cells}</div></div>`;
       }
-      const bars = days.map((day, index) => cell(day, index, peak, (entries) => `<b>${entries.length ? esc(numberFmt.format(entries.length)) : ""}</b><span class="cw-journal-bar"><span></span></span><i>${esc(dayLabel(day, { weekday: "narrow" }))}</i><small>${Number(day.slice(8))}</small>`)).join("");
+      const bars = days.map((day, index) => cell(day, index, peak, (entries) => `<b>${entries.length ? esc(numberFmt.format(entries.length)) : ""}</b><span class="cw-journal-bar"><span>${entries.length ? `<img class="cw-journal-bar-art" src="${esc(poster(itemOf(entries[0]), "w185"))}" alt="" decoding="async" loading="lazy" onerror="this.remove()">` : ""}</span></span><i>${esc(dayLabel(day, { weekday: "narrow" }))}</i><small>${Number(day.slice(8))}</small>`)).join("");
       return `<div class="cw-journal-chart cw-journal-chart--week" role="group">${bars}</div>`;
     }
 
@@ -11233,9 +11317,9 @@
           ${monthGrid() ? "" : chart(span)}
         </section>
         <section class="cw-journal-card cw-journal-facts"><ul>
-          ${premiere ? fact("celebration", T("profile.calendar.nextPremiere"), `${premiere.title} · ${short(premiere.air_date)}`, premiere.air_date) : ""}
-          ${finale ? fact("flag", T("profile.calendar.nextFinale"), `${finale.title} · ${short(finale.air_date)}`, finale.air_date) : ""}
-          ${binge.length ? fact("playlist_play", T("profile.calendar.readyToBinge"), binge.length === 1 ? binge[0].title : T("profile.calendar.seasons", { count: binge.length }), binge[binge.length - 1].air_date) : ""}
+          ${premiere ? fact("celebration", T("profile.calendar.nextPremiere"), `${premiere.title} · ${short(premiere.air_date)}`, premiere.air_date, poster(itemOf(premiere), "w185")) : ""}
+          ${finale ? fact("flag", T("profile.calendar.nextFinale"), `${finale.title} · ${short(finale.air_date)}`, finale.air_date, poster(itemOf(finale), "w185")) : ""}
+          ${binge.length ? fact("playlist_play", T("profile.calendar.readyToBinge"), binge.length === 1 ? binge[0].title : T("profile.calendar.seasons", { count: binge.length }), binge[binge.length - 1].air_date, binge.length === 1 ? poster(itemOf(binge[0]), "w185") : "") : ""}
           ${fact("live_tv", T("profile.calendar.following"), T("profile.calendar.shows", { count: shows }))}
         </ul></section>`;
       paintPeriodArt(lead ? rail.querySelector(".cw-journal-period") : null, lead ? calendarArt(lead, "backdrop", "w780") : "");
@@ -11265,7 +11349,7 @@
     }
 
     function jump(day) {
-      const node = feed.querySelector(`[data-journal-day="${CSS.escape(day)}"]`);
+      const node = feed.querySelector(`[data-journal-day="${CSS.escape(day)}"]`) || feed.querySelector(`[data-journal-days~="${CSS.escape(day)}"]`);
       if (!node) return;
       node.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
       node.classList.remove("is-flash");
@@ -11283,6 +11367,7 @@
 
     function apply(data, day) {
       if (!data || data.ok === false) return;
+      const first = !state.data;
       state.data = data;
       if (state.today !== day) {
         if (state.anchor === state.today) state.anchor = day;
@@ -11295,6 +11380,14 @@
         state.byDay.get(entry.air_date).push(entry);
       }
       render();
+      if (first) requestAnimationFrame(revealToday);
+    }
+
+    function revealToday() {
+      if (state.view !== "week") return;
+      const node = feed.querySelector(`.cw-cal-day.is-today`);
+      if (!node || node.getBoundingClientRect().top < window.innerHeight - 160) return;
+      node.scrollIntoView({ block: "center", behavior: "auto" });
     }
 
     async function load() {

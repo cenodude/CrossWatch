@@ -1938,7 +1938,9 @@
       "shows_other": "{{count}} 部劇",
       "loadFailed": "無法載入日曆。",
       "more_one": "另外 {{count}} 集",
-      "more_other": "另外 {{count}} 集"
+      "more_other": "另外 {{count}} 集",
+      "comingUp": "即將播出",
+      "next": "下一個"
     }
   },
   "auth": {

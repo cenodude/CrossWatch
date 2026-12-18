@@ -2620,6 +2620,26 @@ html[data-cw-theme^="flat"] :is(.cw-hub-records .cw-mrow .cw-play-meter i){box-s
 .cw-cal-tag{border-radius:999px;background:color-mix(in srgb,var(--cw-theme-text) 8%,transparent);color:var(--cw-theme-muted);font-weight:500}
 .cw-cal-tag[data-kind="binge"]{color:var(--cw-theme-accent);cursor:help}
 .cw-cal-day.is-today .cw-journal-date strong{background:var(--cw-theme-text);color:var(--cw-theme-bg)}
+.cw-cal-day.is-today{background:color-mix(in srgb,var(--cw-theme-accent) 5%,transparent);box-shadow:0 0 0 var(--cw-cal-today-pad,8px) color-mix(in srgb,var(--cw-theme-accent) 5%,transparent);outline:1px solid color-mix(in srgb,var(--cw-theme-accent) 35%,transparent);outline-offset:var(--cw-cal-today-pad,8px)}
+.cw-cal-day.is-today .cw-journal-date{background:transparent}
+.cw-cal-gap-dot{background:var(--cw-theme-border)}
+.cw-cal-day.is-gap .cw-cal-empty strong{color:var(--cw-theme-text)}
+.cw-cal-row>.cw-hist-cell--art{border-radius:10px;background:#15171d}
+.cw-cal-row>.cw-hist-cell--art:has(.cw-cal-logo)::after{background:linear-gradient(0deg,rgba(0,0,0,.62),transparent 65%)}
+.cw-cal-row>.cw-hist-cell--art>img{transition:filter .2s ease,transform .4s ease}
+.cw-cal-row:hover>.cw-hist-cell--art>img{transform:scale(1.05)}
+.cw-cal-row.is-watched>.cw-hist-cell--art>img{filter:grayscale(.75) brightness(.75)}
+.cw-cal-row.is-watched .cw-mrow-backdrop{filter:grayscale(1)}
+.cw-cal-row.is-watched .cw-cal-logo{opacity:.75}
+.cw-hub-records .cw-hist-row.cw-mrow.cw-cal-row.is-watched .cw-tl-title-line strong{color:var(--cw-theme-muted)}
+.cw-cal-row.is-watched:is(:hover,:focus-within)>.cw-hist-cell--art>img{filter:none}
+.cw-cal-ahead h2{color:var(--cw-theme-muted)}
+.cw-cal-next{border:1px solid var(--cw-theme-border);border-radius:12px;background:color-mix(in srgb,var(--cw-theme-surface-raised) 55%,transparent);color:var(--cw-theme-text);transition:background-color .15s ease}
+.cw-cal-next:hover{background:color-mix(in srgb,var(--cw-theme-text) 6%,transparent)}
+.cw-cal-next:focus-visible{outline:2px solid var(--cw-theme-accent);outline-offset:1px}
+.cw-cal-next img{border-radius:6px;background:var(--cw-artwork-placeholder-bg)}
+.cw-cal-next .cw-cal-next-text :is(small,span){color:var(--cw-theme-muted)}
+.cw-journal-bar>span:has(.cw-journal-bar-art){background:color-mix(in srgb,var(--cw-theme-text) 62%,transparent)}
 .cw-cal-weekdays{color:var(--cw-theme-muted);font-weight:500}
 .cw-cal-grid{border:1px solid var(--cw-theme-border);border-radius:16px;background:var(--cw-theme-border)}
 .cw-cal-cell{background:var(--cw-theme-bg)}
@@ -2628,6 +2648,8 @@ html[data-cw-theme^="flat"] :is(.cw-hub-records .cw-mrow .cw-play-meter i){box-s
 .cw-cal-num{border:0;border-radius:50%;background:transparent;color:var(--cw-theme-muted);font-weight:600}
 button.cw-cal-num:hover{background:color-mix(in srgb,var(--cw-theme-text) 8%,transparent);color:var(--cw-theme-text)}
 .cw-cal-cell.is-outside .cw-cal-num{color:color-mix(in srgb,var(--cw-theme-muted) 45%,transparent)}
+.cw-cal-cell.has-tiles:not(.is-today)>.cw-cal-num{background:rgba(0,0,0,.5);color:#fff}
+.cw-cal-cell.has-tiles:not(.is-today)>button.cw-cal-num:hover{background:rgba(0,0,0,.7);color:#fff}
 .cw-cal-cell.is-today .cw-cal-num{background:var(--cw-theme-text);color:var(--cw-theme-bg)}
 .cw-cal-cell.is-today{background:color-mix(in srgb,var(--cw-theme-accent) 7%,var(--cw-theme-bg));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--cw-theme-accent) 55%,transparent)}
 .cw-cal-cell.is-past{background:color-mix(in srgb,var(--cw-theme-text) 2%,var(--cw-theme-bg))}
@@ -2644,7 +2666,15 @@ button.cw-cal-num:hover{background:color-mix(in srgb,var(--cw-theme-text) 8%,tra
 .cw-cal-chip.is-tile::before{background:linear-gradient(to top,rgba(0,0,0,.85),rgba(0,0,0,.35) 55%,rgba(0,0,0,.05));transition:background-color .18s ease}
 .cw-cal-chip.is-tile:hover::before{background-color:rgba(255,255,255,.06)}
 .cw-cal-chip.is-tile small{color:rgba(255,255,255,.78)}
-.cw-cal-chip .cw-cal-still,.cw-cal-chip>img{transition:filter .2s ease,opacity .2s ease}
+.cw-cal-chip .cw-cal-still,.cw-cal-chip>img{transition:filter .2s ease,opacity .2s ease,transform .4s ease}
+.cw-cal-chip.is-tile:hover .cw-cal-still{transform:scale(1.05)}
+.cw-cal-more.is-tile{border-radius:8px;background:color-mix(in srgb,var(--cw-theme-text) 7%,transparent);color:var(--cw-theme-text);font-weight:600}
+.cw-cal-more.is-tile:hover{background:color-mix(in srgb,var(--cw-theme-text) 12%,transparent)}
+.cw-cal-hint{border:0;border-radius:8px;background:color-mix(in srgb,var(--cw-theme-text) 5%,transparent);color:var(--cw-theme-text)}
+.cw-cal-hint:hover{background:color-mix(in srgb,var(--cw-theme-text) 9%,transparent)}
+.cw-cal-cell .cw-cal-hint small{color:var(--cw-theme-muted)}
+.cw-cal-fact-art{border-radius:5px}
+.cw-cal-fact-art img{background:var(--cw-artwork-placeholder-bg)}
 .cw-cal-chip.is-tile.is-watched .cw-cal-still{filter:grayscale(.75) brightness(.7)}
 .cw-cal-chip:not(.is-tile).is-watched>img{filter:grayscale(.75);opacity:.7}
 .cw-cal-chip.is-tile.is-watched:hover .cw-cal-still{filter:none}
@@ -2655,8 +2685,8 @@ button.cw-cal-num:hover{background:color-mix(in srgb,var(--cw-theme-text) 8%,tra
 .cw-cal-chip.is-tile .cw-cal-marks{padding:2px;border-radius:999px;background:rgba(0,0,0,.45);color:rgba(255,255,255,.85)}
 .cw-cal-more{border:0;border-radius:6px;background:transparent;color:var(--cw-theme-muted);font-weight:500}
 .cw-cal-more:hover{color:var(--cw-theme-text)}
-:is(.cw-cal-chip,.cw-cal-num,.cw-cal-more):focus-visible{outline:2px solid var(--cw-theme-accent);outline-offset:-2px}
-@media(prefers-reduced-motion:reduce){.cw-cal-cell.is-flash{animation:none}.cw-journal-period-art,.cw-cal-chip .cw-cal-still,.cw-cal-chip>img{transition:none}}
+:is(.cw-cal-chip,.cw-cal-num,.cw-cal-more,.cw-cal-hint):focus-visible{outline:2px solid var(--cw-theme-accent);outline-offset:-2px}
+@media(prefers-reduced-motion:reduce){.cw-cal-cell.is-flash{animation:none}.cw-journal-period-art,.cw-cal-chip .cw-cal-still,.cw-cal-chip>img,.cw-cal-row>.cw-hist-cell--art>img{transition:none}.cw-cal-chip.is-tile:hover .cw-cal-still,.cw-cal-row:hover>.cw-hist-cell--art>img{transform:none}}
 .cw-journal-month-head,.cw-journal-date{background:var(--profile-bg,var(--cw-theme-bg))}
 html[data-cw-theme] :is(.cw-journal-month-head,.cw-journal-date){background:var(--cw-theme-bg)}
 .cw-my-history-titles h1,.cw-journal-month-head h2,.cw-journal-date strong{color:var(--cw-theme-text);font-weight:700}

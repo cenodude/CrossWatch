@@ -1938,7 +1938,9 @@
       "shows_other": "{{count}} Serien",
       "loadFailed": "Der Kalender konnte nicht geladen werden.",
       "more_one": "+{{count}} weitere",
-      "more_other": "+{{count}} weitere"
+      "more_other": "+{{count}} weitere",
+      "comingUp": "Demnächst",
+      "next": "Als Nächstes"
     }
   },
   "auth": {

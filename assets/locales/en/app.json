@@ -1938,7 +1938,9 @@
       "shows_other": "{{count}} shows",
       "loadFailed": "Could not load the calendar.",
       "more_one": "+{{count}} more",
-      "more_other": "+{{count}} more"
+      "more_other": "+{{count}} more",
+      "comingUp": "Coming up",
+      "next": "Next"
     }
   },
   "auth": {
