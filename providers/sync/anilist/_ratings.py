@@ -420,6 +420,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
         raise RuntimeError("anilist_ratings_invalid_list")
 
     out: dict[str, dict[str, Any]] = {}
+    svc = AnimeMappingService(getattr(adapter, "raw_cfg", None)) if _mapping_ready(adapter) else None
     done = 0
     for lst in lists:
         if not isinstance(lst, Mapping):
@@ -437,7 +438,9 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
             key = canonical_key(mini)
             if not key:
                 continue
-            out[key] = mini
+            prev = out.get(key)
+            if prev is None or svc is None or not svc.outranks(prev, mini):
+                out[key] = mini
             done += 1
             _tick(prog, done)
 

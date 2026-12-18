@@ -6,7 +6,7 @@ from __future__ import annotations
 import math
 from typing import Any
 from cw_platform.id_map import canonical_key
-from ._common import apply_items, media_item, number
+from ._common import apply_items, keep_entry, media_item, number
 
 
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
@@ -19,7 +19,7 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
             item["rating"] = max(1, min(10, math.floor(rating / 2 + 0.5)))
             if attr.get("updatedAt"):
                 item["rated_at"] = attr["updatedAt"]
-            out[canonical_key(item)] = item
+            keep_entry(adapter, out, canonical_key(item), item)
     return out
 
 

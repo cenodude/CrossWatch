@@ -111,6 +111,13 @@ def media_item(adapter: Any, media: Mapping[str, Any]) -> dict[str, Any]:
     return item
 
 
+def keep_entry(adapter: Any, out: dict[str, Any], key: str, item: dict[str, Any]) -> None:
+    prev = out.get(key)
+    if prev is not None and mapping_enabled(adapter.raw_cfg) and AnimeMappingService(adapter.raw_cfg).outranks(prev, item):
+        return
+    out[key] = item
+
+
 def episode_items(cfg: Mapping[str, Any], ident: str, count: int, title: str) -> list[dict[str, Any]]:
     if not mapping_enabled(cfg):
         return []
