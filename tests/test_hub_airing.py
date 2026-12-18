@@ -51,6 +51,21 @@ def test_hub_airing_merges_provider_histories_and_excludes_watched_episodes(monk
     assert provider.calls == [("12", None), ("12", 1)]
 
 
+class Finale(Metadata):
+    def lookup(self, kind, tmdb, *, season=None, **kwargs):
+        found = super().lookup(kind, tmdb, season=season, **kwargs)
+        if season:
+            found.data["episodes"][1]["episode_type"] = "mid_season"
+            found.data["episodes"][3]["episode_type"] = "finale"
+        return found
+
+
+@pytest.mark.parametrize("provider, finales", [(Metadata, []), (Finale, [4])])
+def test_hub_airing_marks_only_tmdb_finales(provider, finales):
+    result = hub_airing.airing_payload([{"rows": [row(1)]}], {}, provider(), date(2026, 11, 22))
+    assert [ep["episode"] for ep in result["seasons"]["12:1"]["episodes"] if ep.get("finale")] == finales
+
+
 def test_hub_airing_lists_the_next_aired_episode_newest_first_and_skips_dropped_shows():
     indices = [{"rows": [
         {**row(1), "sort_epoch": 1763800000},
@@ -167,9 +182,13 @@ def test_hub_identity_timeout_preserves_snapshot_and_recovers(tmp_path, monkeypa
         return json.loads(bytes(cache.get(tmp_path, "hub", "airing", lambda: revision,
                                          lambda: hub_airing.airing_payload(indices, {}, Metadata(), date(2026, 11, 22)), retry=retry).body))
 
+    def settle():
+        assert cache.pool is not None
+        cache.pool.submit(lambda: None).result(timeout=5)
+
     try:
         read()
-        cache.pool.submit(lambda: None).result(timeout=5)
+        settle()
         saved = read()
         assert {entry["show_ids"]["tmdb"] for entry in saved["airing"]} == {"12", "13"}
         revision += 1
@@ -177,13 +196,13 @@ def test_hub_identity_timeout_preserves_snapshot_and_recovers(tmp_path, monkeypa
         failure = True
         cache.mark_stale()
         read()
-        cache.pool.submit(lambda: None).result(timeout=5)
+        settle()
         failed = read()
         assert failed["airing"] == saved["airing"]
         assert failed["_view"]["error"] == "refresh_failed"
         failure = False
         read(retry=True)
-        cache.pool.submit(lambda: None).result(timeout=5)
+        settle()
         recovered = read()
         assert recovered["_view"]["error"] is None
         assert recovered["_view"]["version"] != saved["_view"]["version"]

@@ -82,7 +82,7 @@ async function fixture(t,theme,width,{count=0,activity=false,history=false,hero=
       if(path==='/api/profile') json={user:{is_admin:true,username:'mobile',display_name:'Mobile preview',permissions:{write:true},preferences:{},sessions:[]}};
       if(hero && path==='/api/app-auth/status') json={authenticated:true,user:{is_admin:true,username:'mobile',display_name:'Mobile preview'}};
       if(hero && path==='/api/user-profiles') json={items:[{id:'family',label:'Family'}]};
-      if(path==='/api/watch/currently_watching') json={streams:state.playing?[state.playing]:[],hub_revision:state.hubRevision || 'initial'};
+      if(path==='/api/watch/currently_watching') json={streams:state.playing?[state.playing,...(state.others||[])]:[],hub_revision:state.hubRevision || 'initial'};
       if(['/api/profile/collection','/api/profile/history','/api/profile/ratings','/api/profile/watchlist'].includes(path)) json={items:list,total:list.length,page:1,page_size:24,pages:1,counts:{total:list.length,movies:list.length},providers:['PLEX','TRAKT'],months:[]};
       if(history && path==='/api/profile/history') Object.assign(json,{
         items:list.map(item=>({...item,present:[{provider:'PLEX',instance:'default'}],missing:[{provider:'TRAKT',instance:'default'}],source:{provider:'PLEX',instance:'default'},targets:[{provider:'TRAKT',instance:'default'}],method:'watcher'})),
@@ -445,6 +445,22 @@ for(const width of [390,1440]) test(`Hub header follows playback and falls back 
     await mkdir(process.env.CW_PROFILE_SCREENSHOTS,{recursive:true});
     await page.locator('#profile-hero').screenshot({path:`${process.env.CW_PROFILE_SCREENSHOTS}/hub-header-${width}.png`});
   }
+  assert.equal(await page.locator('#profile-now-nav').isVisible(),false);
+  state.playing={...state.playing,routes:['mdblist','crosswatch','simkl'].map((destination,index)=>({id:`w${index}`,kind:'watcher',source:'plex',source_instance:'default',destination,destination_instance:'default'}))};
+  state.others=[{type:'movie',title:'Arrival',ids:{tmdb:'329865'},state:'paused',progress:30,duration:116,source:{provider:'JELLYFIN'}}];
+  await page.clock.runFor(15000);
+  await page.locator('#profile-now-meta').filter({hasText:'S02E01 · Plex → MDBList, CrossWatch +1'}).waitFor();
+  assert.match(await page.locator('#profile-now-meta').getAttribute('title'),/Watcher: Plex \(Default\) → SIMKL \(Default\)/i);
+  assert.equal(await page.locator('#profile-now-provider').isVisible(),false);
+  assert.equal(await page.locator('#profile-now-nav [data-now-count]').textContent(),'1 / 2');
+  await page.locator('#profile-now-nav [data-now-step="1"]').click();
+  assert.equal(await page.locator('#profile-now-title').textContent(),'Arrival');
+  assert.equal(await page.locator('#profile-now-nav [data-now-count]').textContent(),'2 / 2');
+  await page.clock.runFor(15000);
+  assert.equal(await page.locator('#profile-now-title').textContent(),'Arrival');
+  await page.locator('#profile-now-nav [data-now-step="-1"]').click();
+  assert.equal(await page.locator('#profile-now-title').textContent(),'The Institute');
+  state.others=[];
   state.playing=null;
   await page.clock.runFor(15000);
   await page.locator('#profile-hero:not(.is-playing)').waitFor();

@@ -59,7 +59,8 @@
       "myHistory": "Lịch sử của tôi",
       "helpAbout": "Trợ giúp & giới thiệu",
       "aboutCrossWatch": "Giới thiệu CrossWatch",
-      "openMenu": "Mở trình đơn hồ sơ"
+      "openMenu": "Mở trình đơn hồ sơ",
+      "calendar": "Lịch"
     },
     "mobile": {
       "shortcutsTitle": "Lối tắt điều hướng",
@@ -72,7 +73,11 @@
       "home": "Trang chủ",
       "more": "Thêm",
       "closeMenu": "Đóng trình đơn",
-      "settings": "Cài đặt di động"
+      "settings": "Cài đặt di động",
+      "short": {
+        "history": "Lịch sử",
+        "pairs": "Cặp"
+      }
     },
     "back": {
       "analyzer": "Phân tích đồng bộ",
@@ -1897,6 +1902,43 @@
         "episodesOf_one": "{{watched}}/{{total}} tập",
         "episodesOf_other": "{{watched}}/{{total}} tập"
       }
+    },
+    "calendar": {
+      "intro": "Các tập mới và sắp chiếu của những phim bộ bạn xem.",
+      "filter": "Loại tập",
+      "summary": "Tóm tắt lịch",
+      "premieres": "Ra mắt",
+      "finales": "Tập cuối",
+      "seriesPremiere": "Ra mắt phim bộ",
+      "premiere": "Ra mắt mùa",
+      "finale": "Tập cuối mùa",
+      "binge": "Sẵn sàng xem liền",
+      "bingeHint": "Cả mùa đã chiếu xong và bạn chưa bắt đầu xem.",
+      "minutes_one": "{{count}} phút",
+      "minutes_other": "{{count}} phút",
+      "daysAgo_one": "{{count}} ngày trước",
+      "daysAgo_other": "{{count}} ngày trước",
+      "notWatched": "Chưa xem",
+      "upcoming": "Sắp chiếu",
+      "aired": "Đã chiếu",
+      "airs": "Chiếu",
+      "noEpisodes": "Không có tập nào",
+      "noPremieres": "Không có buổi ra mắt nào trong khoảng này.",
+      "noFinales": "Không có tập cuối nào trong khoảng này.",
+      "noEpisodesMonth": "Không có tập nào trong khoảng này.",
+      "episodes_one": "{{count}} tập",
+      "episodes_other": "{{count}} tập",
+      "nextPremiere": "Ra mắt tiếp theo",
+      "nextFinale": "Tập cuối tiếp theo",
+      "readyToBinge": "Sẵn sàng xem liền",
+      "seasons_one": "{{count}} mùa",
+      "seasons_other": "{{count}} mùa",
+      "following": "Đang theo dõi",
+      "shows_one": "{{count}} phim bộ",
+      "shows_other": "{{count}} phim bộ",
+      "loadFailed": "Không thể tải lịch.",
+      "more_one": "+{{count}} tập nữa",
+      "more_other": "+{{count}} tập nữa"
     }
   },
   "auth": {

@@ -59,7 +59,8 @@
       "myHistory": "Mein Verlauf",
       "helpAbout": "Hilfe & Info",
       "aboutCrossWatch": "Über CrossWatch",
-      "openMenu": "Profilmenü öffnen"
+      "openMenu": "Profilmenü öffnen",
+      "calendar": "Kalender"
     },
     "mobile": {
       "shortcutsTitle": "Navigations-Kurzbefehle",
@@ -72,7 +73,11 @@
       "home": "Start",
       "more": "Mehr",
       "closeMenu": "Menü schließen",
-      "settings": "Handy-Einstellungen"
+      "settings": "Handy-Einstellungen",
+      "short": {
+        "history": "Verlauf",
+        "pairs": "Paare"
+      }
     },
     "back": {
       "analyzer": "Abgleich-Analyse",
@@ -1897,6 +1902,43 @@
         "episodesOf_one": "{{watched}} von {{total}} Folge",
         "episodesOf_other": "{{watched}} von {{total}} Folgen"
       }
+    },
+    "calendar": {
+      "intro": "Neue und kommende Episoden der Serien, die du schaust.",
+      "filter": "Episodenart",
+      "summary": "Kalenderübersicht",
+      "premieres": "Premieren",
+      "finales": "Finale",
+      "seriesPremiere": "Serienpremiere",
+      "premiere": "Staffelpremiere",
+      "finale": "Staffelfinale",
+      "binge": "Bereit zum Bingen",
+      "bingeHint": "Die ganze Staffel ist ausgestrahlt und du hast sie noch nicht begonnen.",
+      "minutes_one": "{{count}} Min.",
+      "minutes_other": "{{count}} Min.",
+      "daysAgo_one": "vor {{count}} Tag",
+      "daysAgo_other": "vor {{count}} Tagen",
+      "notWatched": "Noch nicht gesehen",
+      "upcoming": "Demnächst",
+      "aired": "Ausgestrahlt",
+      "airs": "Läuft am",
+      "noEpisodes": "Keine Episoden",
+      "noPremieres": "Keine Premieren in diesem Zeitraum.",
+      "noFinales": "Keine Finale in diesem Zeitraum.",
+      "noEpisodesMonth": "Keine Episoden in diesem Zeitraum.",
+      "episodes_one": "{{count}} Episode",
+      "episodes_other": "{{count}} Episoden",
+      "nextPremiere": "Nächste Premiere",
+      "nextFinale": "Nächstes Finale",
+      "readyToBinge": "Bereit zum Bingen",
+      "seasons_one": "{{count}} Staffel",
+      "seasons_other": "{{count}} Staffeln",
+      "following": "Du folgst",
+      "shows_one": "{{count}} Serie",
+      "shows_other": "{{count}} Serien",
+      "loadFailed": "Der Kalender konnte nicht geladen werden.",
+      "more_one": "+{{count}} weitere",
+      "more_other": "+{{count}} weitere"
     }
   },
   "auth": {

@@ -85,6 +85,11 @@
     return `<span class="cw-tier-badge is-${tier} material-symbols-rounded" title="${label}" aria-label="${label}">verified</span>`;
   }
 
+  function providerSlowBadge(key) {
+    if (typeof providerMeta().get !== "function" || providerMeta().get(key)?.bulkWrites !== false) return "";
+    return `<span class="cw-auth-picker-slow material-symbols-rounded" title="${TH("connections.slowWrites")}" aria-label="${TH("connections.slowWrites")}">speed</span>`;
+  }
+
   function authProviderInfo(key) {
     const meta = providerMeta();
     const norm = typeof meta.keyOf === "function" ? meta.keyOf(key) : String(key || "").trim().toUpperCase();
@@ -550,9 +555,7 @@
           const failedNames = status.text.startsWith("Check connection: ") ? status.text.slice(18) : "";
           const label = failedNames ? T("connections.status.check") : status.text;
           const attr = mode === "metadata" ? "data-cw-meta-pick" : "data-cw-auth-pick";
-          const slowWrites = mode !== "metadata" && typeof providerMeta().get === "function" && providerMeta().get(info.key)?.bulkWrites === false
-            ? `<span class="cw-auth-picker-slow material-symbols-rounded" title="${TH("connections.slowWrites")}" aria-label="${TH("connections.slowWrites")}">speed</span>`
-            : "";
+          const slowWrites = mode === "metadata" ? "" : providerSlowBadge(info.key);
           return `<button type="button" class="cw-auth-picker-row" ${attr}="${escHtml(info.key)}">
             <span class="cw-auth-picker-logo" aria-hidden="true">${mode === "metadata" ? metadataProviderLogo(info) : authProviderLogo(info.key)}</span>
             <span class="cw-auth-picker-copy"><strong>${escHtml(info.label)}${mode === "metadata" ? "" : providerTierBadge(info.key)}${slowWrites}</strong><small>${status.ok ? '<span class="cw-auth-picker-dot" aria-hidden="true"></span>' : ""}<span>${escHtml(label)}</span>${failedNames ? `<span class="cw-auth-picker-instance">${escHtml(failedNames)}</span>` : ""}</small></span>
@@ -720,7 +723,7 @@
         ${scrobbleOnly}
         <span class="cw-auth-provider-mark">${card.logo}</span>
         <span class="cw-auth-service-copy">
-          <strong>${card.label}${card.type === "provider" ? providerTierBadge(card.key) : ""}</strong>
+          <strong>${card.label}${card.type === "provider" ? `${providerTierBadge(card.key)}${providerSlowBadge(card.key)}` : ""}</strong>
           <small title="${escHtml(summary.title)}"><span class="cw-auth-status-dot ${summary.dot}"></span><span class="cw-auth-status-text">${escHtml(summary.text)}${detail}</span></small>
         </span>
         <span class="material-symbols-rounded cw-auth-chevron" aria-hidden="true">chevron_right</span>

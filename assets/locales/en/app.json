@@ -59,7 +59,8 @@
       "myHistory": "My history",
       "helpAbout": "Help & About",
       "aboutCrossWatch": "About CrossWatch",
-      "openMenu": "Open profile menu"
+      "openMenu": "Open profile menu",
+      "calendar": "Calendar"
     },
     "mobile": {
       "shortcutsTitle": "Navigation shortcuts",
@@ -72,7 +73,11 @@
       "home": "Home",
       "more": "More",
       "closeMenu": "Close menu",
-      "settings": "Mobile settings"
+      "settings": "Mobile settings",
+      "short": {
+        "history": "History",
+        "pairs": "Pairs"
+      }
     },
     "back": {
       "analyzer": "Sync Analyzer",
@@ -1897,6 +1902,43 @@
         "episodesOf_one": "{{watched}} of {{total}} episode",
         "episodesOf_other": "{{watched}} of {{total}} episodes"
       }
+    },
+    "calendar": {
+      "intro": "New and upcoming episodes of the shows you watch.",
+      "filter": "Episode type",
+      "summary": "Calendar summary",
+      "premieres": "Premieres",
+      "finales": "Finales",
+      "seriesPremiere": "Series premiere",
+      "premiere": "Season premiere",
+      "finale": "Season finale",
+      "binge": "Ready to binge",
+      "bingeHint": "The whole season has aired and you have not started it yet.",
+      "minutes_one": "{{count}} min",
+      "minutes_other": "{{count}} min",
+      "daysAgo_one": "{{count}} day ago",
+      "daysAgo_other": "{{count}} days ago",
+      "notWatched": "Not watched yet",
+      "upcoming": "Upcoming",
+      "aired": "Aired",
+      "airs": "Airs",
+      "noEpisodes": "No episodes",
+      "noPremieres": "No premieres in this period.",
+      "noFinales": "No finales in this period.",
+      "noEpisodesMonth": "No episodes in this period.",
+      "episodes_one": "{{count}} episode",
+      "episodes_other": "{{count}} episodes",
+      "nextPremiere": "Next premiere",
+      "nextFinale": "Next finale",
+      "readyToBinge": "Ready to binge",
+      "seasons_one": "{{count}} season",
+      "seasons_other": "{{count}} seasons",
+      "following": "Following",
+      "shows_one": "{{count}} show",
+      "shows_other": "{{count}} shows",
+      "loadFailed": "Could not load the calendar.",
+      "more_one": "+{{count}} more",
+      "more_other": "+{{count}} more"
     }
   },
   "auth": {

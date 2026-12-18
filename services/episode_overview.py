@@ -178,7 +178,8 @@ def show_overview(show: dict[str, Any], watched: set[tuple[int, int]], provider:
             if type(runtime) is int and runtime > 0:
                 runtimes.append(runtime)
             season_progress["episodes"].append({"episode": number, "title": ep.get("name") or "", "status": status,
-                "air_date": air_date.isoformat() if air_date else None, "runtime": runtime if type(runtime) is int and runtime > 0 else None})
+                "air_date": air_date.isoformat() if air_date else None, "runtime": runtime if type(runtime) is int and runtime > 0 else None,
+                **({"finale": True} if ep.get("episode_type") == "finale" else {})})
         season_progress["episodes"].sort(key=lambda ep: ep["episode"])
         season_progress["complete"] = bool(seasons.get(season, 0) > 0 and len(numbers) == seasons[season] and len(episodes) == len(numbers)
                                            and all(ep["air_date"] for ep in season_progress["episodes"]))

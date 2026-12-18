@@ -29,6 +29,10 @@ a.cw-media-hero-avatar:focus-visible{outline:2px solid var(--accent);outline-off
 body.cw-profile-page .cw-media-hero :is(#profile-display-name,.cw-profile-username,.cw-profile-chip){font-size:13px;font-weight:400;color:var(--profile-muted)}
 body.cw-profile-page .cw-profile-chip :is(strong,small){font-size:12px;font-weight:400}
 body.cw-profile-page :is(.cw-profile-last,.cw-profile-now){border:0;border-radius:0;background:transparent;box-shadow:none;backdrop-filter:none;color:var(--profile-text)}
+.cw-profile-now-nav{color:var(--profile-muted)}
+.cw-profile-now-nav button{border:0;border-radius:6px;background:transparent;box-shadow:none;color:inherit}
+.cw-profile-now-nav button:hover{background:color-mix(in srgb,var(--profile-text) 10%,transparent);color:var(--profile-text)}
+.cw-profile-now-nav button:focus-visible{outline:2px solid var(--cw-theme-accent);outline-offset:1px}
 body.cw-profile-page .cw-profile-last{cursor:pointer}
 body.cw-profile-page .cw-profile-last:hover{background:transparent}
 .cw-profile-last-head{color:var(--cw-theme-muted);font-size:13px;font-weight:400;line-height:1.6}
@@ -436,7 +440,7 @@ html[data-cw-theme] #layout > .cw-main-card {
 .material-symbols-rounded.cw-tier-badge{font-size:1.15em;font-weight:400;font-variation-settings:"FILL" 1,"wght" 400,"GRAD" 0,"opsz" 20;opacity:.85;cursor:help}
 .cw-tier-badge.is-gold{color:var(--cw-tier-gold);-webkit-text-fill-color:var(--cw-tier-gold)}
 .cw-tier-badge.is-silver{color:var(--cw-tier-silver);-webkit-text-fill-color:var(--cw-tier-silver)}
-.material-symbols-rounded.cw-auth-picker-slow{color:var(--cw-theme-muted);font-size:16px;font-weight:400;cursor:help}
+.material-symbols-rounded.cw-auth-picker-slow{color:var(--cw-theme-muted);-webkit-text-fill-color:var(--cw-theme-muted);font-size:16px;font-weight:400;cursor:help}
 .cw-auth-picker-copy small{font-size:12px;font-weight:400;color:var(--cw-theme-muted)}
 .cw-auth-picker-dot{border-radius:50%;background:var(--cw-theme-good)}
 .cw-auth-picker-instance{border:1px solid var(--cw-theme-border);border-radius:3px;background:var(--cw-theme-surface-raised);font-size:11px}
@@ -1749,6 +1753,9 @@ header .tabs #cw-desktop-more-menu.cw-page-menu .tab.active{color:var(--cw-theme
 .cw-page-playing .pc-route-symbol{color:var(--pc-accent);background:color-mix(in srgb,var(--pc-accent) 9%,transparent);border-radius:7px}
 .cw-page-playing .pc-route[data-kind="webhook"] .pc-route-symbol{color:var(--pc-good);background:color-mix(in srgb,var(--pc-good) 9%,transparent)}
 .cw-page-playing :is(.pc-route-kind,.pc-route-account){color:var(--pc-muted)}
+.cw-page-playing .pc-route-line{background:transparent;border:0;border-radius:6px;box-shadow:none;color:var(--pc-muted)}
+.cw-page-playing .pc-route-line:is(:hover,[aria-expanded="true"]){background:var(--cw-page-hover-bg);color:var(--pc-text)}
+.cw-page-playing .pc-route-line:focus-visible{outline:2px solid var(--pc-accent);outline-offset:1px}
 .cw-page-playing .pc-overview-more{background:var(--cw-theme-surface);color:var(--pc-text);border:0;border-radius:4px}
 .cw-page-playing .pc-information-row-icon{color:var(--pc-muted)}
 .cw-page-playing .pc-status-ring{background:conic-gradient(var(--pc-accent) 0 var(--pc-progress,0%),var(--pc-border) var(--pc-progress,0%) 100%)}
@@ -2599,6 +2606,34 @@ html[data-cw-theme^="flat"] :is(.cw-hub-records .cw-mrow .cw-play-meter i){box-s
 .cw-my-history-types button:focus-visible{outline:2px solid var(--cw-theme-accent);outline-offset:1px}
 .cw-my-history-types strong{color:color-mix(in srgb,var(--cw-theme-muted) 80%,transparent);font-weight:500}
 .cw-my-history-types button.active strong{color:color-mix(in srgb,var(--cw-theme-bg) 62%,var(--cw-theme-text))}
+.cw-my-calendar-today{border:1px solid var(--cw-theme-border);border-radius:999px;background:transparent;color:var(--cw-theme-text);font-weight:600}
+.cw-my-calendar-today:hover{background:color-mix(in srgb,var(--cw-theme-text) 7%,transparent)}
+.cw-my-calendar-today:focus-visible{outline:2px solid var(--cw-theme-accent);outline-offset:1px}
+.cw-my-calendar-notice,.cw-cal-empty,.cw-cal-status{color:var(--cw-theme-muted)}
+.cw-cal-status.is-watched{color:var(--cw-theme-good)}
+.cw-cal-tag{border-radius:999px;background:color-mix(in srgb,var(--cw-theme-text) 8%,transparent);color:var(--cw-theme-muted);font-weight:500}
+.cw-cal-tag[data-kind="binge"]{color:var(--cw-theme-accent);cursor:help}
+.cw-cal-day.is-today .cw-journal-date strong{background:var(--cw-theme-text);color:var(--cw-theme-bg)}
+.cw-cal-weekdays{color:var(--cw-theme-muted);font-weight:500}
+.cw-cal-grid{border:1px solid var(--cw-theme-border);border-radius:16px;background:var(--cw-theme-border)}
+.cw-cal-cell{background:var(--cw-theme-bg)}
+.cw-cal-cell.is-flash{animation:cw-cal-flash 1.2s ease-out 1}
+@keyframes cw-cal-flash{from{background:color-mix(in srgb,var(--cw-theme-accent) 18%,var(--cw-theme-bg))}}
+.cw-cal-num{border:0;border-radius:50%;background:transparent;color:var(--cw-theme-muted);font-weight:600}
+button.cw-cal-num:hover{background:color-mix(in srgb,var(--cw-theme-text) 8%,transparent);color:var(--cw-theme-text)}
+.cw-cal-cell.is-outside .cw-cal-num{color:color-mix(in srgb,var(--cw-theme-muted) 45%,transparent)}
+.cw-cal-cell.is-today .cw-cal-num{background:var(--cw-theme-text);color:var(--cw-theme-bg)}
+.cw-cal-chip{border:0;border-radius:8px;background:color-mix(in srgb,var(--cw-theme-text) 5%,transparent);color:var(--cw-theme-text)}
+.cw-cal-chip:hover{background:color-mix(in srgb,var(--cw-theme-text) 10%,transparent)}
+.cw-cal-chip img{border-radius:4px}
+.cw-cal-chip strong{font-weight:600}
+.cw-cal-chip small,.cw-cal-marks{color:var(--cw-theme-muted)}
+.cw-cal-marks [data-mark="check_circle"]{color:var(--cw-theme-good)}
+.cw-cal-marks [data-mark="playlist_play"]{color:var(--cw-theme-accent)}
+.cw-cal-more{border:0;border-radius:6px;background:transparent;color:var(--cw-theme-muted);font-weight:500}
+.cw-cal-more:hover{color:var(--cw-theme-text)}
+:is(.cw-cal-chip,.cw-cal-num,.cw-cal-more):focus-visible{outline:2px solid var(--cw-theme-accent);outline-offset:-2px}
+@media(prefers-reduced-motion:reduce){.cw-cal-cell.is-flash{animation:none}}
 .cw-journal-month-head,.cw-journal-date{background:var(--profile-bg,var(--cw-theme-bg))}
 html[data-cw-theme] :is(.cw-journal-month-head,.cw-journal-date){background:var(--cw-theme-bg)}
 .cw-my-history-titles h1,.cw-journal-month-head h2,.cw-journal-date strong{color:var(--cw-theme-text);font-weight:700}
