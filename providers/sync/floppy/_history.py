@@ -20,7 +20,7 @@ from cw_platform.memory_release import register_cache
 from providers.auth._auth_FLOPPY import FloppyAuthError
 from providers.sync._mod_common import build_op_result, unresolved_keys
 
-from ._common import ANIME_BUCKET, COMPLETED, PAUSED, absolute_to_coord, api_delete, api_patch, api_post, api_request, bucket_body, bucket_params, canonical_item_key, confirmed_destination, failure_reason, has_coord, int_or_none, item_from_row, media_parts_from_item_id, paged, reset_layout_cache, show_bucket, show_layout, show_seasons, tmdb_enriched_item, tmdb_id_for_item, track_media, unresolved, write_bucket
+from ._common import ANIME_BUCKET, COMPLETED, PAUSED, absolute_to_coord, api_delete, api_patch, api_post, api_request, bucket_body, bucket_params, canonical_item_key, confirmed_destination, failure_reason, has_coord, history_cache, int_or_none, item_from_row, media_parts_from_item_id, paged, reset_layout_cache, show_bucket, show_layout, show_seasons, tmdb_enriched_item, tmdb_id_for_item, track_media, unresolved, write_bucket
 
 _SRC_SNAPSHOT: dict[str, Any] = {"scope": None, "shows": {}}
 _SEASON_EPISODE_CACHE: dict[tuple[str, int], set[int] | None] = {}
@@ -746,6 +746,11 @@ def _add_episode_replays(adapter: Any, out: dict[str, dict[str, Any]], rows: Seq
 
 
 def build_index(adapter: Any, **_kwargs: Any) -> dict[str, dict[str, Any]]:
+    with history_cache(adapter):
+        return _build_index(adapter)
+
+
+def _build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     event_mode = _rewatches_enabled(adapter)
     for row in paged(adapter, "media/movie"):
