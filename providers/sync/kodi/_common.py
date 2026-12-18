@@ -561,14 +561,30 @@ def _managed_rating_metadata(prior: Mapping[str, Any] | None, rating: int, now_i
     return now_iso, "kodi_first_observed"
 
 
-def _managed_progress_metadata(prior: Mapping[str, Any] | None, item: Mapping[str, Any], now_iso: str) -> tuple[str, str]:
+def _utc_epoch(value: Any) -> float | None:
+    try:
+        return datetime.fromisoformat(str(value or "").strip().replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def _managed_progress_metadata(prior: Mapping[str, Any] | None, item: Mapping[str, Any], now_iso: str,
+                               played: str | None = None) -> tuple[str, str]:
+    played_at, now_at = _utc_epoch(played), _utc_epoch(now_iso)
+    if played_at is not None and now_at is not None and played_at > now_at:
+        played, played_at = now_iso, now_at
     if isinstance(prior, Mapping):
         previous = str(prior.get("progress_at") or prior.get("updated_at") or "").strip()
         if previous and _progress_signature(prior) == _progress_signature(item):
             source = str(prior.get("progress_at_source") or "kodi_first_observed").strip()
             return previous, source
         if previous:
+            before = _utc_epoch(previous)
+            if played and played_at is not None and before is not None and played_at > before:
+                return played, "kodi_lastplayed"
             return now_iso, "kodi_resume_changed"
+    if played and played_at is not None:
+        return played, "kodi_lastplayed"
     return now_iso, "kodi_first_observed"
 
 
@@ -931,7 +947,8 @@ def feature_index(adapter: Any, feature: str) -> dict[str, dict[str, Any]]:
             item["rated_at"] = rated_at
             item["rated_at_source"] = rated_at_source
         if feature == "progress":
-            progress_at, progress_at_source = _managed_progress_metadata(prior_progress.get(key), item, now_iso)
+            played = kodi_lastplayed_to_iso(raw.get("lastplayed"), item=item)
+            progress_at, progress_at_source = _managed_progress_metadata(prior_progress.get(key), item, now_iso, played)
             item["progress_at"] = progress_at
             item["progress_at_source"] = progress_at_source
         out[key] = item

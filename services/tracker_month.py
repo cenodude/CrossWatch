@@ -74,6 +74,12 @@ def _recent(period: str, now: datetime) -> bool:
     return period >= (str(now.year) if len(period) == 4 else previous_month(now))
 
 
+def _wrapped_year(now: datetime) -> str:
+    if now.month == 12 and now.day >= 23:
+        return str(now.year)
+    return str(now.year - 1) if now.month == 1 else ""
+
+
 def _scheduled_at(now: datetime) -> datetime:
     scheduled = now.replace(hour=5, minute=0, second=0, microsecond=0)
     return scheduled if now >= scheduled else scheduled - timedelta(days=1)
@@ -431,7 +437,7 @@ def get_report(store: TrackerStore, cfg: Mapping[str, Any], month: str = "", *, 
         return {"ok": True, "disabled": True, "report": None, "pending": False, "stale": False, "error": None}
     tz = review_timezone(cfg)
     now = datetime.now(tz)
-    month = month or (str(now.year - 1) if yearly else previous_month(now))
+    month = month or ((_wrapped_year(now) or str(now.year - 1)) if yearly else previous_month(now))
     if yearly and len(month) != 4 or not yearly and len(month) != 7:
         raise ValueError("invalid_period")
     if month > _current(month, now):
@@ -488,13 +494,13 @@ def available_wrapped(store: TrackerStore, cfg: Mapping[str, Any]) -> dict[str, 
         return {}
     tz = review_timezone(cfg)
     now = datetime.now(tz)
-    if now.month != 1:
+    year = _wrapped_year(now)
+    if not year:
         return {}
-    year = str(now.year - 1)
     try:
         with closing(_readonly(store.root / "month-reviews.db")) as conn:
-            row = conn.execute("SELECT posters FROM wrapped_previews WHERE month=? AND zone=? AND version=? AND current=0 AND plays>0",
-                               (year, str(tz), _VERSION)).fetchone()
+            row = conn.execute("SELECT posters FROM wrapped_previews WHERE month=? AND zone=? AND version=? AND (current=0 OR month=?) AND plays>0",
+                               (year, str(tz), _VERSION, str(now.year))).fetchone()
         return {"year": year, "posters": [value for value in json.loads(row[0]) if value]} if row else {}
     except (sqlite3.Error, OSError, ValueError, TypeError):
         return {}
@@ -523,7 +529,7 @@ def run_daily(cfg: Mapping[str, Any], config_dir: Path | str) -> bool:
             continue
         months = {now.strftime("%Y-%m"), previous_month(now)} if options["month_review"] else set()
         if options["wrapped"]:
-            months.add(str(now.year - 1))
+            months.update(year for year in (str(now.year - 1), _wrapped_year(now)) if year)
         try:
             if (store.root / "month-reviews.db").is_file():
                 with closing(_readonly(store.root / "month-reviews.db")) as conn:

@@ -3,6 +3,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 from providers.sync import _mod_KODI as mod
 from providers.sync.kodi import _common as common
 from providers.auth._auth_KODI import KodiAuthError
@@ -278,13 +280,41 @@ def test_ratings_and_progress_indexes_normalize_values():
 
 def test_kodi_progress_assigns_managed_timestamp_for_new_resume(monkeypatch):
     monkeypatch.setattr(common, "_utc_now_iso", lambda: "2026-07-27T21:00:00Z")
-    ad = adapter(FakeKodiClient([movie()], [], []))
+    ad = adapter(FakeKodiClient([movie(lastplayed="")], [], []))
     ad._kodi_progress_baseline = {}
 
     progress = mod.feat_progress.build_index(ad)
 
     assert progress["tmdb:329865"]["progress_at"] == "2026-07-27T21:00:00Z"
     assert progress["tmdb:329865"]["progress_at_source"] == "kodi_first_observed"
+
+
+@pytest.mark.parametrize(("lastplayed", "expected"), [
+    ("2026-07-27T20:33:00Z", "2026-07-27T20:33:00Z"),
+    ("2026-07-28T09:00:00Z", "2026-07-27T21:00:00Z"),
+])
+def test_kodi_progress_uses_lastplayed_for_new_resume(monkeypatch, lastplayed, expected):
+    monkeypatch.setattr(common, "_utc_now_iso", lambda: "2026-07-27T21:00:00Z")
+    ad = adapter(FakeKodiClient([movie(lastplayed=lastplayed)], [], []))
+    ad._kodi_progress_baseline = {}
+
+    for _ in range(2):
+        progress = mod.feat_progress.build_index(ad)
+        assert progress["tmdb:329865"]["progress_at"] == expected
+        assert progress["tmdb:329865"]["progress_at_source"] == "kodi_lastplayed"
+
+
+def test_kodi_progress_uses_lastplayed_when_resume_changes_after_last_stamp(monkeypatch):
+    monkeypatch.setattr(common, "_utc_now_iso", lambda: "2026-07-29T21:00:00Z")
+    old = {"type": "movie", "ids": {"tmdb": "329865"}, "title": "Arrival", "year": 2016, "progress_ms": 120500,
+           "duration_ms": 6000000, "progress_at": "2026-07-27T21:00:00Z", "progress_at_source": "kodi_lastplayed"}
+    ad = adapter(FakeKodiClient([movie(lastplayed="2026-07-29T20:15:00Z", resume={"position": 240.0, "total": 6000.0})], [], []))
+    ad._kodi_progress_baseline = {"tmdb:329865": old}
+
+    changed = mod.feat_progress.build_index(ad)
+
+    assert changed["tmdb:329865"]["progress_at"] == "2026-07-29T20:15:00Z"
+    assert changed["tmdb:329865"]["progress_at_source"] == "kodi_lastplayed"
 
 
 def test_kodi_progress_reuses_timestamp_until_resume_changes(monkeypatch):
