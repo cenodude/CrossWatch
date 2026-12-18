@@ -185,6 +185,7 @@ _WEBUI_PATHS = {
     "/profile",
     "/hub",
     "/history",
+    "/calendar",
     "/login",
     "/logout",
     "/favicon.ico",

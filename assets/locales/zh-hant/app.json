@@ -59,7 +59,8 @@
       "myHistory": "我的觀看紀錄",
       "helpAbout": "說明與關於",
       "aboutCrossWatch": "關於 CrossWatch",
-      "openMenu": "開啟個人檔案選單"
+      "openMenu": "開啟個人檔案選單",
+      "calendar": "日曆"
     },
     "mobile": {
       "shortcutsTitle": "導覽捷徑",
@@ -72,7 +73,11 @@
       "home": "首頁",
       "more": "更多",
       "closeMenu": "關閉選單",
-      "settings": "行動裝置設定"
+      "settings": "行動裝置設定",
+      "short": {
+        "history": "紀錄",
+        "pairs": "配對"
+      }
     },
     "back": {
       "analyzer": "同步分析器",
@@ -1897,6 +1902,43 @@
         "episodesOf_one": "已看 {{watched}}/{{total}} 集",
         "episodesOf_other": "已看 {{watched}}/{{total}} 集"
       }
+    },
+    "calendar": {
+      "intro": "你在看的劇集的新集和即將播出的集。",
+      "filter": "劇集類型",
+      "summary": "日曆摘要",
+      "premieres": "首播",
+      "finales": "大結局",
+      "seriesPremiere": "劇集首播",
+      "premiere": "季首播",
+      "finale": "季終集",
+      "binge": "可以一口氣看完",
+      "bingeHint": "整季已播完，你還沒有開始看。",
+      "minutes_one": "{{count}} 分鐘",
+      "minutes_other": "{{count}} 分鐘",
+      "daysAgo_one": "{{count}} 天前",
+      "daysAgo_other": "{{count}} 天前",
+      "notWatched": "尚未觀看",
+      "upcoming": "即將播出",
+      "aired": "已播出",
+      "airs": "播出",
+      "noEpisodes": "沒有劇集",
+      "noPremieres": "此期間沒有首播。",
+      "noFinales": "此期間沒有季終集。",
+      "noEpisodesMonth": "此期間沒有劇集。",
+      "episodes_one": "{{count}} 集",
+      "episodes_other": "{{count}} 集",
+      "nextPremiere": "下一個首播",
+      "nextFinale": "下一個季終集",
+      "readyToBinge": "可以一口氣看完",
+      "seasons_one": "{{count}} 季",
+      "seasons_other": "{{count}} 季",
+      "following": "正在追",
+      "shows_one": "{{count}} 部劇",
+      "shows_other": "{{count}} 部劇",
+      "loadFailed": "無法載入日曆。",
+      "more_one": "另外 {{count}} 集",
+      "more_other": "另外 {{count}} 集"
     }
   },
   "auth": {

@@ -6,6 +6,7 @@
   const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
   const accountPage = document.documentElement.dataset.cwPage === "profile";
   const historyPage = document.documentElement.dataset.cwPage === "history";
+  const calendarPage = document.documentElement.dataset.cwPage === "calendar";
   const $ = (sel, root = document) => root.querySelector(sel);
   const esc = (value) => String(value ?? "").replace(/[&<>"]/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[m]));
   const mobilePaging = window.matchMedia("(max-width:760px)");
@@ -114,7 +115,7 @@
 
   function cachedViewHost(url) {
     const parsed = new URL(url, location.origin);
-    if (parsed.pathname === "/api/profile/airing") return document.querySelector("#profile-panel-overview.active #profile-airing, #profile-panel-upnext.active #profile-upnext-list");
+    if (parsed.pathname === "/api/profile/airing") return document.querySelector("#my-calendar-feed, #profile-panel-overview.active #profile-airing, #profile-panel-upnext.active #profile-upnext-list");
     if (parsed.pathname === "/api/dashboard/widgets" && parsed.searchParams.get("view") === "hero") {
       return document.querySelector("#profile-panel-overview.active") ? null : document.querySelector("#profile-hero");
     }
@@ -2235,13 +2236,63 @@
     }
   }
 
-  function nowPlayingItem(payload) {
+  const nowStreamKey = (row) => String(row?._key || row?.key || [providerOf(row), row?.provider_instance, row?.title, row?.season, row?.episode].join(":"));
+  const nowStreams = (payload) => {
     const streams = Array.isArray(payload?.streams) ? payload.streams : [];
-    const active = streams.find((row) => /play|start|resume|watch/i.test(String(row?.state || "")));
-    const item = active || streams[0] || (payload && payload.title ? payload : null);
+    const list = streams.length ? streams : (payload && payload.title ? [payload] : []);
+    const playing = (row) => /play|start|resume|watch/i.test(String(row?.state || ""));
+    return [...list.filter(playing), ...list.filter((row) => !playing(row))];
+  };
+  let nowPicked = "";
+
+  function nowPlayingItem(payload, picked = "") {
+    const streams = nowStreams(payload);
+    const item = (picked && streams.find((row) => nowStreamKey(row) === picked)) || streams[0];
     if (!item) return null;
     const pct = Number(item.progress ?? item.progress_percent ?? item.percent);
     return { ...item, _pct: Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : 0 };
+  }
+
+  const nowAccount = (instance, label) => {
+    const text = String(label || "").trim();
+    if (text) return text;
+    const raw = String(instance || "").trim();
+    return !raw || raw.toLowerCase() === "default" ? T("library.playing.default") : raw;
+  };
+
+  function nowRouteSummary(item) {
+    const routes = (Array.isArray(item?.routes) ? item.routes : []).filter((route) => route && route.source && route.destination);
+    if (!routes.length) return null;
+    const first = routes[0];
+    const same = routes.filter((route) => providerKey(route.source) === providerKey(first.source));
+    const names = [...new Set(same.map((route) => visibleProviderLabel(route.destination)).filter(Boolean))].slice(0, 2);
+    const shown = same.filter((route) => names.includes(visibleProviderLabel(route.destination))).length;
+    const extra = Math.max(0, routes.length - shown);
+    const text = `${visibleProviderLabel(first.source)}${names.length ? ` → ${names.join(", ")}` : ""}${extra ? ` +${extra}` : ""}`;
+    const title = routes.map((route) => `${T(route.kind === "webhook" ? "library.card.webhook" : "library.card.watcher")}: ${visibleProviderLabel(route.source)} (${nowAccount(route.source_instance, route.source_label)}) → ${visibleProviderLabel(route.destination)} (${nowAccount(route.destination_instance, route.destination_label)})`).join("\n");
+    return { text, title };
+  }
+
+  function renderNowNav(payload, item) {
+    const nav = $("#profile-now-nav");
+    if (!nav) return;
+    const streams = nowStreams(payload);
+    const index = item ? Math.max(0, streams.findIndex((row) => nowStreamKey(row) === nowStreamKey(item))) : 0;
+    nav.hidden = streams.length <= 1;
+    const count = nav.querySelector("[data-now-count]");
+    if (count) count.textContent = `${index + 1} / ${streams.length}`;
+    if (nav.dataset.wired) return;
+    nav.dataset.wired = "1";
+    nav.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-now-step]");
+      if (!button) return;
+      const list = nowStreams(nowPlayingPayload);
+      if (list.length < 2) return;
+      const current = Math.max(0, list.findIndex((row) => nowStreamKey(row) === nowStreamKey(heroLiveItem)));
+      const step = Number(button.dataset.nowStep) || 1;
+      nowPicked = nowStreamKey(list[(current + step + list.length) % list.length]);
+      renderNowPlaying(nowPlayingPayload);
+    });
   }
 
   const NOW_PLAYING_VIEWS = new Set(["overview", "playback"]);
@@ -2255,8 +2306,9 @@
     const layer = $("#profile-hero-now");
     const panel = $("#profile-now");
     if (!hero || !layer || !panel) return;
-    const item = NOW_PLAYING_VIEWS.has(document.body.dataset.profileView || "overview") ? nowPlayingItem(payload) : null;
+    const item = NOW_PLAYING_VIEWS.has(document.body.dataset.profileView || "overview") ? nowPlayingItem(payload, nowPicked) : null;
     heroLiveItem = item;
+    renderNowNav(payload, item);
     renderHeroMedia();
     if (!item) {
       hero.classList.remove("is-playing");
@@ -2283,11 +2335,18 @@
       posterNode.src = posterUrl;
     }
     $("#profile-now-title").textContent = titleOf(item);
-    renderNowRoute(item);
-    $("#profile-now-meta").textContent = [
-      visibleProviderLabel(providerOf(item)),
-      episodeOf(item) || yearOf(item),
-    ].filter(Boolean).join(" - ");
+    const routes = nowRouteSummary(item);
+    const meta = $("#profile-now-meta");
+    if (routes) {
+      const providerNode = $("#profile-now-provider");
+      if (providerNode) { providerNode.innerHTML = ""; providerNode.hidden = true; }
+      meta.textContent = [episodeOf(item) || yearOf(item), routes.text].filter(Boolean).join(" · ");
+      meta.title = routes.title;
+    } else {
+      renderNowRoute(item);
+      meta.textContent = [visibleProviderLabel(providerOf(item)), episodeOf(item) || yearOf(item)].filter(Boolean).join(" - ");
+      meta.removeAttribute("title");
+    }
     const pct = item._pct;
     $("#profile-now-fill").style.width = `${pct}%`;
     $("#profile-now-pct").textContent = pct ? `${Math.round(pct)}%` : "";
@@ -10773,6 +10832,396 @@
     await createHistoryPage().init();
   }
 
+  function createCalendarPage() {
+    const feed = $("#my-calendar-feed");
+    const rail = $("#my-calendar-rail");
+    const notice = $("#my-calendar-notice");
+    const VIEW_KEY = "cw.calendar.view";
+    const firstDay = (() => {
+      try {
+        const info = new Intl.Locale((window.CW?.I18n || window.__cwI18n)?.locale || navigator.language || "en");
+        const week = typeof info.getWeekInfo === "function" ? info.getWeekInfo() : info.weekInfo;
+        const day = Number(week?.firstDay);
+        return day >= 1 && day <= 7 ? day % 7 : 1;
+      } catch {
+        return 1;
+      }
+    })();
+    const savedView = (() => { try { return localStorage.getItem(VIEW_KEY) === "month" ? "month" : "week"; } catch { return "week"; } })();
+    const state = { view: savedView, anchor: airingDay(), today: airingDay(), filter: "all", data: null, entries: [], byDay: new Map(), seq: 0 };
+    const icon = (name) => `<span class="material-symbols-rounded" aria-hidden="true">${esc(name)}</span>`;
+    const reduced = () => window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const toDate = (iso) => new Date(`${iso}T12:00:00Z`);
+    const isoOf = (date) => date.toISOString().slice(0, 10);
+    const addDays = (iso, count) => {
+      const date = toDate(iso);
+      date.setUTCDate(date.getUTCDate() + count);
+      return isoOf(date);
+    };
+    const dayLabel = (iso, options) => profileDateTime.format(toDate(iso), { timeZone: "UTC", ...options });
+    const offset = (iso) => Math.round((toDate(iso) - toDate(state.today)) / 86400000);
+    const nearName = (iso) => ({ 0: T("common.time.today"), 1: T("common.time.tomorrow"), [-1]: T("common.time.yesterday") })[offset(iso)] || "";
+    const weekStart = (iso) => addDays(iso, -((toDate(iso).getUTCDay() - firstDay + 7) % 7));
+    const matches = (entry) => state.filter === "premieres" ? entry.premiere : state.filter === "finales" ? entry.finale : true;
+
+    function range(view = state.view, anchor = state.anchor) {
+      if (view === "week") {
+        const start = weekStart(anchor);
+        return { start, end: addDays(start, 6) };
+      }
+      const start = `${anchor.slice(0, 7)}-01`;
+      const next = toDate(start);
+      next.setUTCMonth(next.getUTCMonth() + 1);
+      return { start, end: addDays(isoOf(next), -1) };
+    }
+
+    function daysOf({ start, end }) {
+      const out = [];
+      for (let day = start; day <= end; day = addDays(day, 1)) out.push(day);
+      return out;
+    }
+
+    function buildEntries(data) {
+      const shows = new Map();
+      for (const row of ["airing", "next", "premieres", "returning"].flatMap((name) => (Array.isArray(data?.[name]) ? data[name] : []))) {
+        const tmdb = String(row?.show_ids?.tmdb || "");
+        if (tmdb && !shows.has(tmdb)) shows.set(tmdb, { title: String(row.title || ""), year: row.year || "" });
+      }
+      const entries = new Map();
+      const add = (entry) => {
+        const key = `${entry.tmdb}:${entry.season}:${entry.episode}`;
+        if (!entries.has(key)) entries.set(key, { premiere: entry.episode === 1, finale: false, binge: false, watched: false, runtime: null, episode_title: "", ...entry, key });
+      };
+      const seasons = data?.seasons && typeof data.seasons === "object" ? data.seasons : {};
+      for (const [id, progress] of Object.entries(seasons)) {
+        const [tmdb, number] = id.split(":");
+        const show = shows.get(tmdb);
+        const season = Number(number);
+        const episodes = Array.isArray(progress?.episodes) ? progress.episodes : [];
+        if (!show || !Number.isInteger(season) || !episodes.length) continue;
+        const started = episodes.some((ep) => ep.status === "watched");
+        for (const ep of episodes) {
+          const episode = Number(ep.episode);
+          if (!ep.air_date || !Number.isInteger(episode)) continue;
+          const finale = ep.finale === true;
+          add({ tmdb, season, episode, title: show.title, year: show.year, episode_title: String(ep.title || ""), air_date: ep.air_date, runtime: Number(ep.runtime) || null, watched: ep.status === "watched", finale, binge: finale && !started });
+        }
+      }
+      for (const row of ["airing", "premieres", "returning"].flatMap((name) => (Array.isArray(data?.[name]) ? data[name] : []))) {
+        const tmdb = String(row?.show_ids?.tmdb || "");
+        const season = Number(row?.season);
+        const episode = row?.episode == null ? 1 : Number(row.episode);
+        if (!tmdb || !row.air_date || !Number.isInteger(season) || !Number.isInteger(episode)) continue;
+        add({ tmdb, season, episode, title: shows.get(tmdb)?.title || String(row.title || ""), year: row.year || "", episode_title: String(row.episode_title || ""), air_date: row.air_date });
+      }
+      return [...entries.values()].sort((a, b) => a.air_date.localeCompare(b.air_date) || a.title.localeCompare(b.title) || a.season - b.season || a.episode - b.episode);
+    }
+
+    const itemOf = (entry) => ({
+      type: "episode", key: `tmdb:${entry.tmdb}:${entry.season}:${entry.episode}`, title: entry.title, series_title: entry.title, year: entry.year,
+      season: entry.season, episode: entry.episode, tmdb: entry.tmdb, ids: { tmdb: entry.tmdb }, show_ids: { tmdb: entry.tmdb },
+    });
+
+    function tags(entry) {
+      const out = [];
+      if (entry.premiere) out.push(["premiere", entry.season === 1 ? T("profile.calendar.seriesPremiere") : T("profile.calendar.premiere"), ""]);
+      if (entry.finale) out.push(["finale", T("profile.calendar.finale"), ""]);
+      if (entry.binge && entry.air_date <= state.today) out.push(["binge", T("profile.calendar.binge"), T("profile.calendar.bingeHint")]);
+      return out.map(([kind, label, tip]) => `<span class="cw-cal-tag" data-kind="${kind}"${tip ? ` title="${esc(tip)}"` : ""}>${kind === "binge" ? icon("playlist_play") : ""}${esc(label)}</span>`).join("");
+    }
+
+    function row(entry, index) {
+      const item = itemOf(entry);
+      const code = `S${timelinePad(entry.season)}E${timelinePad(entry.episode)}`;
+      const meta = [entry.episode_title, entry.runtime ? T("profile.calendar.minutes", { count: entry.runtime }) : ""].filter(Boolean).join(" · ");
+      const aired = entry.air_date <= state.today;
+      const near = nearName(entry.air_date);
+      const distance = offset(entry.air_date);
+      const when = near || (distance > 0 ? T("profile.airing.inDays", { count: distance }) : T("profile.calendar.daysAgo", { count: -distance }));
+      const status = entry.watched
+        ? `<span class="cw-cal-status is-watched">${icon("check_circle")}${esc(T("profile.media.watched"))}</span>`
+        : `<span class="cw-cal-status">${icon(aired ? "radio_button_unchecked" : "schedule")}${esc(T(aired ? "profile.calendar.notWatched" : "profile.calendar.upcoming"))}</span>`;
+      return `<div class="cw-journal-group"><article class="cw-hist-row cw-mrow cw-cal-row${entry.watched ? " is-watched" : ""}" data-calendar-key="${esc(entry.key)}" style="--cw-journal-i:${Math.min(index, 8)}">
+          ${mediaRowBackdrop(item)}
+          <button class="cw-hist-cell cw-hist-cell--art cw-tl-open" type="button" data-profile-poster-key="${esc(storePosterItem(item))}" aria-label="${esc(`${entry.title} ${code}`)}">${mediaRowPoster(item)}</button>
+          <span class="cw-hist-cell cw-hist-cell--title"><span class="cw-tl-title-stack"><span class="cw-tl-title-line"><strong>${esc(entry.title)}</strong><span class="cw-collection-pill">${esc(code)}</span>${tags(entry)}</span>${meta ? `<span class="cw-mrow-meta">${esc(meta)}</span>` : ""}</span></span>
+          <span class="cw-hist-cell cw-hist-cell--when">${mediaRowLabel(T(aired ? "profile.calendar.aired" : "profile.calendar.airs"))}<strong>${esc(dayLabel(entry.air_date, { weekday: "short", day: "numeric", month: "short" }))}</strong><small>${esc(when)}</small></span>
+          <span class="cw-hist-cell cw-hist-cell--type"></span>
+          <span class="cw-hist-cell cw-hist-cell--where">${status}</span>
+        </article></div>`;
+    }
+
+    function dayBlock(day, entries) {
+      const near = nearName(day);
+      return `<div class="cw-journal-day cw-cal-day${day === state.today ? " is-today" : ""}" data-journal-day="${esc(day)}">
+          <div class="cw-journal-date"><small>${esc(dayLabel(day, { weekday: "short" }))}</small><strong>${esc(dayLabel(day, { day: "numeric" }))}</strong>${near ? `<span>${esc(near)}</span>` : ""}</div>
+          <div class="cw-journal-items">${entries.length ? entries.map(row).join("") : `<p class="cw-cal-empty">${esc(T("profile.calendar.noEpisodes"))}</p>`}</div>
+        </div>`;
+    }
+
+    const monthGrid = () => state.view === "month" && !mobilePaging.matches;
+
+    function chip(entry) {
+      const item = itemOf(entry);
+      const code = `S${timelinePad(entry.season)}E${timelinePad(entry.episode)}`;
+      const marks = [
+        entry.premiere ? ["celebration", entry.season === 1 ? T("profile.calendar.seriesPremiere") : T("profile.calendar.premiere")] : null,
+        entry.finale ? ["flag", T("profile.calendar.finale")] : null,
+        entry.binge && entry.air_date <= state.today ? ["playlist_play", T("profile.calendar.binge")] : null,
+        entry.watched ? ["check_circle", T("profile.media.watched")] : null,
+      ].filter(Boolean);
+      const label = [entry.title, code, entry.episode_title, ...marks.map(([, text]) => text)].filter(Boolean).join(" · ");
+      return `<button class="cw-cal-chip${entry.watched ? " is-watched" : ""}" type="button" data-profile-poster-key="${esc(storePosterItem(item))}" title="${esc(label)}" aria-label="${esc(label)}">
+          <img data-src="${esc(poster(item, "w185"))}" alt="" decoding="async" onerror="this.remove()">
+          <span><strong>${esc(entry.title)}</strong><small>${esc(code)}</small></span>
+          ${marks.length ? `<i class="cw-cal-marks" aria-hidden="true">${marks.map(([name]) => `<span class="material-symbols-rounded" data-mark="${name}">${name}</span>`).join("")}</i>` : ""}
+        </button>`;
+    }
+
+    function monthBoard({ start, end }) {
+      const first = weekStart(start);
+      const last = addDays(weekStart(end), 6);
+      const weekdays = Array.from({ length: 7 }, (_, index) => `<span>${esc(dayLabel(addDays("2024-01-07", (firstDay + index) % 7), { weekday: "short" }))}</span>`).join("");
+      const cells = daysOf({ start: first, end: last }).map((day) => {
+        const outside = day < start || day > end;
+        const entries = outside ? [] : (state.byDay.get(day) || []).filter(matches);
+        const more = entries.length - 3;
+        const number = `<button class="cw-cal-num" type="button" data-calendar-week="${esc(day)}" aria-label="${esc(dayLabel(day, { weekday: "long", day: "numeric", month: "long" }))}">${Number(day.slice(8))}</button>`;
+        return `<div class="cw-cal-cell${outside ? " is-outside" : ""}${day === state.today ? " is-today" : ""}" data-journal-day="${esc(day)}">
+            ${outside ? `<span class="cw-cal-num">${Number(day.slice(8))}</span>` : number}
+            ${entries.slice(0, 3).map(chip).join("")}
+            ${more > 0 ? `<button class="cw-cal-more" type="button" data-calendar-week="${esc(day)}">${esc(T("profile.calendar.more", { count: more }))}</button>` : ""}
+          </div>`;
+      }).join("");
+      return `<div class="cw-cal-board"><div class="cw-cal-weekdays" aria-hidden="true">${weekdays}</div><div class="cw-cal-grid">${cells}</div></div>`;
+    }
+
+    function renderFeed() {
+      timelineImages.release(feed);
+      feed.querySelectorAll("[data-profile-poster-key]").forEach((node) => posterItems.delete(node.dataset.profilePosterKey));
+      if (!state.data) {
+        feed.innerHTML = empty(T("common.status.loading"), "calendar_month", true);
+        return;
+      }
+      if (monthGrid()) {
+        feed.innerHTML = monthBoard(range());
+        timelineImages.observe(feed);
+        return;
+      }
+      const days = daysOf(range()).map((day) => [day, (state.byDay.get(day) || []).filter(matches)]);
+      const shown = state.view === "week" ? days : days.filter(([, entries]) => entries.length);
+      const emptyKey = state.filter === "premieres" ? "profile.calendar.noPremieres" : state.filter === "finales" ? "profile.calendar.noFinales" : "profile.calendar.noEpisodesMonth";
+      feed.innerHTML = shown.length ? shown.map(([day, entries]) => dayBlock(day, entries)).join("") : empty(T(emptyKey), "event_busy", true);
+      timelineImages.observe(feed);
+    }
+
+    function counts(days) {
+      const out = { episodes: 0, premieres: 0, finales: 0 };
+      for (const day of days) {
+        for (const entry of state.byDay.get(day) || []) {
+          out.episodes += 1;
+          if (entry.premiere) out.premieres += 1;
+          if (entry.finale) out.finales += 1;
+        }
+      }
+      return out;
+    }
+
+    function fact(iconName, label, value, day = "") {
+      const body = `${icon(iconName)}<span><small>${esc(label)}</small><strong>${esc(value)}</strong></span>`;
+      return `<li>${day ? `<button type="button" data-calendar-jump="${esc(day)}">${body}</button>` : `<span>${body}</span>`}</li>`;
+    }
+
+    function cell(day, index, peak, body) {
+      const entries = (state.byDay.get(day) || []).filter(matches);
+      const count = entries.length;
+      const tone = `${count ? "" : " is-empty"}${day === state.today ? " is-today" : ""}`;
+      const style = `--cw-journal-i:${index};--cw-journal-fill:${count ? Math.max(0.06, count / peak).toFixed(3) : 0}`;
+      if (!count) return `<span class="cw-journal-cell${tone}" style="${style}" aria-hidden="true">${body(entries)}</span>`;
+      const label = `${dayLabel(day, { weekday: "short", day: "numeric", month: "short" })} · ${T("profile.calendar.episodes", { count })}`;
+      return `<button class="cw-journal-cell${tone}" type="button" style="${style}" data-calendar-jump="${esc(day)}" aria-label="${esc(label)}" title="${esc(label)}">${body(entries)}</button>`;
+    }
+
+    function chart({ start, end }) {
+      const days = daysOf({ start, end });
+      const peak = Math.max(1, ...days.map((day) => (state.byDay.get(day) || []).filter(matches).length));
+      if (state.view === "month") {
+        const lead = (toDate(start).getUTCDay() - firstDay + 7) % 7;
+        const weekdays = Array.from({ length: 7 }, (_, index) => `<span>${esc(dayLabel(addDays("2024-01-07", (firstDay + index) % 7), { weekday: "narrow" }))}</span>`).join("");
+        const cells = days.map((day, index) => cell(day, index, peak, (entries) => {
+          const lead = entries[0];
+          const cover = lead ? `<img class="cw-journal-cell-art" src="${esc(poster(itemOf(lead), "w342"))}" alt="" decoding="async" loading="lazy" onerror="this.remove()">` : "";
+          return `${cover}<i>${Number(day.slice(8))}</i>${entries.length ? `<b>${esc(numberFmt.format(entries.length))}</b>` : ""}`;
+        })).join("");
+        return `<div class="cw-journal-chart cw-journal-chart--month" role="group"><div class="cw-journal-weekdays" aria-hidden="true">${weekdays}</div><div class="cw-journal-calendar">${'<span class="cw-journal-cell is-pad" aria-hidden="true"></span>'.repeat(lead)}${cells}</div></div>`;
+      }
+      const bars = days.map((day, index) => cell(day, index, peak, (entries) => `<b>${entries.length ? esc(numberFmt.format(entries.length)) : ""}</b><span class="cw-journal-bar"><span></span></span><i>${esc(dayLabel(day, { weekday: "narrow" }))}</i><small>${Number(day.slice(8))}</small>`)).join("");
+      return `<div class="cw-journal-chart cw-journal-chart--week" role="group">${bars}</div>`;
+    }
+
+    function renderRail() {
+      if (!state.data) {
+        rail.innerHTML = `<section class="cw-journal-card is-loading"><p>${esc(T("common.status.loading"))}</p></section>`;
+        return;
+      }
+      const span = range();
+      const total = counts(daysOf(span));
+      const sameYear = span.start.slice(0, 4) === span.end.slice(0, 4);
+      const title = state.view === "month"
+        ? dayLabel(span.start, { month: "long", year: "numeric" })
+        : `${dayLabel(span.start, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) })} – ${dayLabel(span.end, { day: "numeric", month: "short", year: "numeric" })}`;
+      const views = ["week", "month"].map((kind) => `<button type="button" data-calendar-view="${kind}" aria-pressed="${kind === state.view}"${kind === state.view ? ' class="active"' : ""}>${esc(T(kind === "week" ? "profile.journal.periodWeek" : "profile.journal.periodMonth"))}</button>`).join("");
+      const nav = (step, label, name) => `<button class="cw-journal-nav" type="button" data-calendar-step="${step}" aria-label="${esc(label)}" title="${esc(label)}">${icon(name)}</button>`;
+      const upcoming = state.entries.filter((entry) => entry.air_date >= state.today);
+      const premiere = upcoming.find((entry) => entry.premiere);
+      const finale = upcoming.find((entry) => entry.finale);
+      const binge = state.entries.filter((entry) => entry.binge && entry.air_date <= state.today);
+      const shows = new Set(state.entries.map((entry) => entry.tmdb)).size;
+      const short = (day) => dayLabel(day, { day: "numeric", month: "short" });
+      rail.innerHTML = `<section class="cw-journal-card cw-journal-period" data-period="${state.view}" aria-label="${esc(T("profile.calendar.summary"))}">
+          <div class="cw-journal-period-switch" role="group" aria-label="${esc(T("profile.journal.period"))}">${views}</div>
+          <div class="cw-journal-card-head"><span class="cw-journal-period-title"><strong>${esc(title)}</strong></span><span>${nav(-1, T("profile.journal.periodEarlier"), "chevron_left")}${nav(1, T("profile.journal.periodLater"), "chevron_right")}</span></div>
+          <dl class="cw-journal-stats"><div><dt>${esc(T("profile.journal.episodes"))}</dt><dd>${esc(numberFmt.format(total.episodes))}</dd></div><div><dt>${esc(T("profile.calendar.premieres"))}</dt><dd>${esc(numberFmt.format(total.premieres))}</dd></div><div><dt>${esc(T("profile.calendar.finales"))}</dt><dd>${esc(numberFmt.format(total.finales))}</dd></div></dl>
+          ${monthGrid() ? "" : chart(span)}
+        </section>
+        <section class="cw-journal-card cw-journal-facts"><ul>
+          ${premiere ? fact("celebration", T("profile.calendar.nextPremiere"), `${premiere.title} · ${short(premiere.air_date)}`, premiere.air_date) : ""}
+          ${finale ? fact("flag", T("profile.calendar.nextFinale"), `${finale.title} · ${short(finale.air_date)}`, finale.air_date) : ""}
+          ${binge.length ? fact("playlist_play", T("profile.calendar.readyToBinge"), binge.length === 1 ? binge[0].title : T("profile.calendar.seasons", { count: binge.length }), binge[binge.length - 1].air_date) : ""}
+          ${fact("live_tv", T("profile.calendar.following"), T("profile.calendar.shows", { count: shows }))}
+        </ul></section>`;
+    }
+
+    function renderTools() {
+      const days = daysOf(range());
+      const total = counts(days);
+      document.querySelectorAll("[data-calendar-filter]").forEach((button) => {
+        const on = button.dataset.calendarFilter === state.filter;
+        button.classList.toggle("active", on);
+        button.setAttribute("aria-pressed", String(on));
+        const label = button.querySelector("[data-calendar-count]");
+        if (label) label.textContent = state.data ? numberFmt.format(total[button.dataset.calendarFilter === "all" ? "episodes" : button.dataset.calendarFilter]) : "";
+      });
+      const data = state.data || {};
+      const text = data.metadata_available === false ? T("profile.airing.needsTmdb") : data.unavailable ? T("profile.airing.someUnavailable") : "";
+      notice.textContent = text;
+      notice.hidden = !text;
+    }
+
+    function render() {
+      $("#my-calendar")?.setAttribute("data-view", monthGrid() ? "month-grid" : state.view);
+      renderTools();
+      renderRail();
+      renderFeed();
+    }
+
+    function jump(day) {
+      const node = feed.querySelector(`[data-journal-day="${CSS.escape(day)}"]`);
+      if (!node) return;
+      node.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
+      node.classList.remove("is-flash");
+      void node.offsetWidth;
+      node.classList.add("is-flash");
+      setTimeout(() => node.classList.remove("is-flash"), 1400);
+    }
+
+    function show(day) {
+      const span = range();
+      if (day < span.start || day > span.end) state.anchor = day;
+      render();
+      requestAnimationFrame(() => jump(day));
+    }
+
+    function apply(data, day) {
+      if (!data || data.ok === false) return;
+      state.data = data;
+      if (state.today !== day) {
+        if (state.anchor === state.today) state.anchor = day;
+        state.today = day;
+      }
+      state.entries = buildEntries(data);
+      state.byDay = new Map();
+      for (const entry of state.entries) {
+        if (!state.byDay.has(entry.air_date)) state.byDay.set(entry.air_date, []);
+        state.byDay.get(entry.air_date).push(entry);
+      }
+      render();
+    }
+
+    async function load() {
+      const seq = ++state.seq;
+      const day = airingDay();
+      try {
+        const data = await api(`/api/profile/airing?day=${day}`);
+        if (seq === state.seq) apply(data, day);
+      } catch (error) {
+        if (error?.name === "AbortError" || seq !== state.seq || state.data) return;
+        notice.textContent = T("profile.calendar.loadFailed");
+        notice.hidden = false;
+        feed.innerHTML = "";
+        rail.innerHTML = "";
+      }
+    }
+
+    function wire() {
+      document.querySelectorAll("[data-calendar-filter]").forEach((button) => button.addEventListener("click", () => {
+        state.filter = button.dataset.calendarFilter || "all";
+        render();
+      }));
+      $("#my-calendar-today")?.addEventListener("click", () => show(state.today));
+      feed.addEventListener("click", (event) => {
+        const day = event.target.closest("[data-calendar-week]")?.dataset.calendarWeek;
+        if (!day) return;
+        state.view = "week";
+        state.anchor = day;
+        render();
+        requestAnimationFrame(() => jump(day));
+      });
+      mobilePaging.addEventListener?.("change", () => { if (state.view === "month") render(); });
+      rail.addEventListener("click", (event) => {
+        const view = event.target.closest("[data-calendar-view]")?.dataset.calendarView;
+        if (view) {
+          state.view = view === "month" ? "month" : "week";
+          try { localStorage.setItem(VIEW_KEY, state.view); } catch {}
+          return render();
+        }
+        const step = Number(event.target.closest("[data-calendar-step]")?.dataset.calendarStep || 0);
+        if (step) {
+          if (state.view === "week") state.anchor = addDays(state.anchor, step * 7);
+          else {
+            const date = toDate(`${state.anchor.slice(0, 7)}-01`);
+            date.setUTCMonth(date.getUTCMonth() + step);
+            state.anchor = isoOf(date);
+          }
+          return render();
+        }
+        const day = event.target.closest("[data-calendar-jump]")?.dataset.calendarJump;
+        if (day) show(day);
+      });
+      window.addEventListener("cw:view-updated", (event) => {
+        const url = new URL(event.detail?.url || "", location.origin);
+        if (url.pathname === "/api/profile/airing" && url.searchParams.get("day") === airingDay()) apply(event.detail.data, airingDay());
+      });
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && airingDay() !== state.today) void load();
+      });
+    }
+
+    return {
+      async init() {
+        wire();
+        render();
+        await load();
+      },
+    };
+  }
+
+  async function initCalendarPage() {
+    await resolveViewAs();
+    wirePosterOverlay();
+    await createCalendarPage().init();
+  }
+
   async function initAccount() {
     wireSettingsNav();
     renderAccountSummary();
@@ -10791,6 +11240,7 @@
   async function init() {
     if (accountPage) return initAccount();
     if (historyPage) return initHistoryPage();
+    if (calendarPage) return initCalendarPage();
     preselectTab();
     const refreshView = url => {
       const parsed = new URL(url, location.origin);

@@ -79,6 +79,17 @@ for(const theme of ['original','flat-dark','flat-light'])for(const width of [320
     assert.equal(await card.locator('.pc-route-menu').isVisible(),false);
     assert.equal(await card.locator('.pc-route-toggle').evaluate(el=>el===document.activeElement),true);
   }
+  else {
+    assert.equal(await card.locator('.pc-routes').isVisible(),false);
+    assert.equal(await card.locator('.pc-route-line-text').textContent(),'Plex → Trakt, SIMKL');
+    assert.equal(await card.locator('.pc-route-line-more').textContent(),'+2');
+    await card.locator('.pc-route-line').click();
+    assert.equal(await card.locator('.pc-route-menu').isVisible(),true);
+    assert.equal(await card.locator('.pc-route-line').getAttribute('aria-expanded'),'true');
+    await page.keyboard.press('Escape');
+    assert.equal(await card.locator('.pc-route-menu').isVisible(),false);
+    assert.equal(await card.locator('.pc-route-line').evaluate(el=>el===document.activeElement),true);
+  }
   await card.locator('.pc-nav .pc-next').click();
   assert.equal(await card.locator('.pc-title').textContent(),'Another stream');
   await card.locator('.pc-nav .pc-prev').click();
@@ -88,7 +99,7 @@ for(const theme of ['original','flat-dark','flat-light'])for(const width of [320
   assert.equal(await card.locator('.pc-title').textContent(),'Arrival');
   assert.equal(await card.locator('.pc-status').textContent(),'Paused');
   assert.match(await card.locator('.pc-route-list').textContent(),/Destination unavailable/);
-  assert.equal(await card.locator('.pc-route-toggle').isVisible(),true);
+  assert.equal(await card.locator(width>760 ? '.pc-route-line' : '.pc-route-toggle').isVisible(),true);
   await card.locator('.pc-nav .pc-next').click();
   assert.equal(await card.locator('.pc-title').textContent(),'The Institute');
   await card.locator('.pc-close').click();
@@ -104,14 +115,15 @@ for(const width of [390,1440])test(`route selection switches playback and artwor
     CW.ProfileMediaModal={canOpen:()=>true,open:item=>openedMedia.push(item)};
   });
   if(width<=760)await card.locator('.pc-mobile-toggle').click();
-  await card.locator('.pc-route-toggle').click();
+  const opener=card.locator(width<=760 ? '.pc-route-toggle' : '.pc-route-line');
+  await opener.click();
   assert.equal(await card.locator('.pc-route-options button').count(),4);
   await card.locator('.pc-route-options button').filter({hasText:'Another stream'}).click();
   assert.equal(await card.locator('.pc-title').textContent(),'Another stream');
   assert.equal(await card.locator('.pc-nav-count').textContent(),'2 / 3');
   assert.equal(await card.locator('.pc-progress-pct').textContent(),'5% watched');
   assert.equal(await card.evaluate(el=>el.style.getPropertyValue('--pc-backdrop')),'none');
-  await card.locator('.pc-route-toggle').click();
+  await opener.click();
   assert.equal(await card.locator('.pc-route-options [aria-pressed="true"]').count(),1);
   assert.match(await card.locator('.pc-route-options [aria-pressed="true"]').textContent(),/Another stream/);
   await card.locator('.pc-route-options button').filter({hasText:'Arrival'}).click();
@@ -131,7 +143,8 @@ for(const width of [390,1440])test(`route selection switches playback and artwor
   await card.locator('.pc-overview').filter({hasText:'Arrival synopsis'}).waitFor({state:'attached'});
   assert.equal(await card.locator('.pc-title').textContent(),'Arrival');
   if(width>760){
-    await card.locator('.pc-route-list button').filter({hasText:'Trakt'}).click();
+    await opener.click();
+    await card.locator('.pc-route-options button').filter({hasText:'Trakt'}).click();
     assert.equal(await card.locator('.pc-title').textContent(),'The Institute');
     assert.match(await card.locator('.pc-poster').getAttribute('src'),/\/tv\/253372\?/);
   }

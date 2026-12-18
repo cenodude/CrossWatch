@@ -69,7 +69,7 @@
       </a>
       <div class="pc-body">
         <div class="pc-head">
-          <div class="pc-state"><div class="pc-status"></div><span class="pc-mobile-route"></span></div>
+          <div class="pc-state"><div class="pc-status"></div><span class="pc-mobile-route"></span><button class="pc-route-line" type="button" aria-expanded="false" aria-haspopup="dialog" hidden><span class="pc-route-line-text"></span><span class="pc-route-line-more"></span></button></div>
           <div class="pc-title-actions">
             <div class="pc-nav" hidden>
               <button class="pc-nav-btn pc-prev" type="button" aria-label="${TH("library.card.prev")}"><span class="material-symbols-rounded" aria-hidden="true">chevron_left</span></button>
@@ -278,11 +278,13 @@
     let streamKey = "";
     const menu = q(".pc-route-menu");
     const routeToggle = q(".pc-route-toggle");
+    const routeLine = q(".pc-route-line");
+    const routeOpeners = [routeToggle, routeLine].filter(Boolean);
     const closeRoutes = (focus = false) => {
       if (!menu) return;
       menu.hidden = true;
-      routeToggle.setAttribute("aria-expanded", "false");
-      if (focus) routeToggle.focus();
+      routeOpeners.forEach(node => node.setAttribute("aria-expanded", "false"));
+      if (focus) (routeLine?.getClientRects().length ? routeLine : routeToggle).focus();
     };
     const routeNode = (route, choice = false) => {
       const node = document.createElement("button");
@@ -334,6 +336,18 @@
       const mobileRoute = q(".pc-mobile-route");
       mobileRoute.textContent = active ? (active.destination ? `${active.source} → ${active.destination}` : active.source) : "";
       mobileRoute.title = mobileRoute.textContent;
+      if (routeLine) {
+        const sameSource = active ? ordered.filter(route => route.source === active.source && route.streamKey === active.streamKey && route.destination) : [];
+        const names = [...new Set(sameSource.map(route => route.destination))].slice(0, 2);
+        const shown = sameSource.filter(route => names.includes(route.destination)).length || (active ? 1 : 0);
+        const extra = Math.max(0, routeItems.length - shown);
+        const text = active ? (names.length ? `${active.source} → ${names.join(", ")}` : active.source) : "";
+        routeLine.querySelector(".pc-route-line-text").textContent = text;
+        routeLine.querySelector(".pc-route-line-more").textContent = extra ? `+${extra}` : "";
+        routeLine.title = text;
+        routeLine.setAttribute("aria-label", T("library.card.showAllRoutes", {count: routeItems.length}));
+        routeLine.hidden = !active;
+      }
       q(".pc-route-list").replaceChildren(...ordered.slice(0, 2).map(route => routeNode(route)));
       q(".pc-route-options").replaceChildren(...routeItems.map(route => routeNode(route, true)));
       const count = (visible, cls) => {
@@ -361,11 +375,11 @@
       closeRoutes();
       drawRoutes();
     };
-    routeToggle?.addEventListener("click", () => {
+    routeOpeners.forEach(opener => opener.addEventListener("click", () => {
       menu.hidden = !menu.hidden;
-      routeToggle.setAttribute("aria-expanded", String(!menu.hidden));
+      opener.setAttribute("aria-expanded", String(!menu.hidden));
       if (!menu.hidden) menu.querySelector(".pc-route.is-selected")?.focus();
-    });
+    }));
     q(".pc-route-menu-close")?.addEventListener("click", () => closeRoutes(true));
     el.addEventListener("keydown", event => {
       if (!menu || menu.hidden) return;
@@ -377,7 +391,7 @@
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
       }
     });
-    const outsideRoutes = event => { if (menu && !menu.hidden && !menu.contains(event.target) && !routeToggle.contains(event.target)) closeRoutes(); };
+    const outsideRoutes = event => { if (menu && !menu.hidden && !menu.contains(event.target) && !routeOpeners.some(node => node.contains(event.target))) closeRoutes(); };
     if (cinematic) document.addEventListener("pointerdown", outsideRoutes);
 
     const failedPosterSrcs = new Set();

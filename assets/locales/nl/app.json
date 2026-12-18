@@ -59,7 +59,8 @@
       "myHistory": "Mijn geschiedenis",
       "helpAbout": "Help en info",
       "aboutCrossWatch": "Over CrossWatch",
-      "openMenu": "Profielmenu openen"
+      "openMenu": "Profielmenu openen",
+      "calendar": "Kalender"
     },
     "mobile": {
       "shortcutsTitle": "Navigatiesnelkoppelingen",
@@ -72,7 +73,11 @@
       "home": "Start",
       "more": "Meer",
       "closeMenu": "Menu sluiten",
-      "settings": "Mobiele instellingen"
+      "settings": "Mobiele instellingen",
+      "short": {
+        "history": "Geschiedenis",
+        "pairs": "Paren"
+      }
     },
     "back": {
       "analyzer": "Synchronisatieanalyse",
@@ -1897,6 +1902,43 @@
         "episodesOf_one": "{{watched}} van {{total}} aflevering",
         "episodesOf_other": "{{watched}} van {{total}} afleveringen"
       }
+    },
+    "calendar": {
+      "intro": "Nieuwe en komende afleveringen van de series die je kijkt.",
+      "filter": "Soort aflevering",
+      "summary": "Kalenderoverzicht",
+      "premieres": "Premières",
+      "finales": "Finales",
+      "seriesPremiere": "Seriepremière",
+      "premiere": "Seizoenspremière",
+      "finale": "Seizoensfinale",
+      "binge": "Klaar om te bingen",
+      "bingeHint": "Het hele seizoen is uitgezonden en je bent er nog niet aan begonnen.",
+      "minutes_one": "{{count}} min",
+      "minutes_other": "{{count}} min",
+      "daysAgo_one": "{{count}} dag geleden",
+      "daysAgo_other": "{{count}} dagen geleden",
+      "notWatched": "Nog niet gekeken",
+      "upcoming": "Binnenkort",
+      "aired": "Uitgezonden",
+      "airs": "Wordt uitgezonden",
+      "noEpisodes": "Geen afleveringen",
+      "noPremieres": "Geen premières in deze periode.",
+      "noFinales": "Geen finales in deze periode.",
+      "noEpisodesMonth": "Geen afleveringen in deze periode.",
+      "episodes_one": "{{count}} aflevering",
+      "episodes_other": "{{count}} afleveringen",
+      "nextPremiere": "Volgende première",
+      "nextFinale": "Volgende finale",
+      "readyToBinge": "Klaar om te bingen",
+      "seasons_one": "{{count}} seizoen",
+      "seasons_other": "{{count}} seizoenen",
+      "following": "Je volgt",
+      "shows_one": "{{count}} serie",
+      "shows_other": "{{count}} series",
+      "loadFailed": "De kalender kon niet worden geladen.",
+      "more_one": "+{{count}} meer",
+      "more_other": "+{{count}} meer"
     }
   },
   "auth": {

@@ -19,7 +19,7 @@ _AGED_VIEWS = _STABLE_VIEWS | {"/api/profile/airing"}
 _WATCHED_VIEWS = _STABLE_VIEWS | {"/api/profile/collection", "/api/dashboard/widgets", "/api/state/wall", "/api/insights"}
 _STABLE_MAX_AGE = 6 * 60 * 60
 _STABLE_FORMAT = 2
-_AIRING_FORMAT = 3
+_AIRING_FORMAT = 4
 _OPTIONAL_ARGUMENTS = frozenset({"missing", "sort", "tracker_status", "tracker_tag", "tracker_instance"})
 
 
