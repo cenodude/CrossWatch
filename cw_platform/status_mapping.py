@@ -121,7 +121,7 @@ def parse_mapping(
         if dict(ref) != {"provider": endpoint.provider, "instance": endpoint.instance}:
             raise StatusMappingValidationError("endpoint", side)
     try:
-        conflict = ConflictPolicy(data.get("conflict", ConflictPolicy.LEAVE))
+        conflict = ConflictPolicy(data.get("conflict", ConflictPolicy.LEAVE if scope.two_way else ConflictPolicy.PREFER_A))
     except (TypeError, ValueError) as exc:
         raise StatusMappingValidationError("conflict") from exc
     if not scope.two_way and conflict == ConflictPolicy.PREFER_B:

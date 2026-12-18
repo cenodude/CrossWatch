@@ -16,7 +16,7 @@ export function hasStatusMapping(state) {
 }
 
 function defaultMapping(state) {
-  return {version:1, a:endpoint(state, "src"), b:endpoint(state, "dst"), conflict:"leave_unchanged",
+  return {version:1, a:endpoint(state, "src"), b:endpoint(state, "dst"), conflict:"prefer_a",
     directions:Object.fromEntries((twoWay(state) ? ["a_to_b", "b_to_a"] : ["a_to_b"]).map(dir => [dir, Object.fromEntries(["shows", "movies"].map(kind => [kind, mappingDefaults(state, dir, kind)]))]))};
 }
 
@@ -127,7 +127,7 @@ export function mountStatusMapping(host, state) {
         </div>
       </details>
     </section>`;
-    host.querySelector("[data-status-conflict]").value = draft?.conflict || "leave_unchanged";
+    host.querySelector("[data-status-conflict]").value = draft?.conflict || "prefer_a";
     host.querySelector("[data-status-optin]").onchange = event => {state.options.history = {...state.options.history, use_source_status:event.target.checked}; state.statusExpanded = false; render("[data-status-optin]");};
     host.querySelector("[data-status-direction]").onchange = event => {direction = state.statusDirection = event.target.value; render("[data-status-direction]");};
     host.querySelectorAll("[data-status-media]").forEach(button => button.onclick = () => {media = state.statusMedia = button.dataset.statusMedia; render(`[data-status-media="${media}"]`);});
@@ -140,7 +140,7 @@ export function mountStatusMapping(host, state) {
     host.querySelectorAll("[data-status-include]").forEach(input => input.onchange = () => {persist(value => {value.directions[direction][media][input.dataset.statusInclude].include = input.checked;}); render(`[data-status-include="${input.dataset.statusInclude}"]`);});
     host.querySelectorAll("[data-status-target]").forEach(select => select.onchange = () => {persist(value => {value.directions[direction][media][select.dataset.statusTarget].target = select.value;}); render(`[data-status-target="${select.dataset.statusTarget}"]`);});
     host.querySelector("[data-status-conflict]").onchange = event => {persist(value => {value.conflict = event.target.value;}); render("[data-status-conflict]");};
-    host.querySelector("[data-status-reset]").onclick = () => {persist(value => {value.directions[direction][media] = mappingDefaults(state, direction, media); value.conflict = "leave_unchanged";}); render("[data-status-reset]");};
+    host.querySelector("[data-status-reset]").onclick = () => {persist(value => {value.directions[direction][media] = mappingDefaults(state, direction, media); value.conflict = "prefer_a";}); render("[data-status-reset]");};
     if (focus) host.querySelector(focus)?.focus();
   };
   render();
