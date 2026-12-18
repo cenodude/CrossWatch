@@ -7,7 +7,7 @@ from typing import Any, Mapping
 
 from providers.auth._auth_TOFA import TofaError
 from providers.sync._mod_TOFA import OPS, TOFAModule
-from providers.sync.tofa._common import TofaSyncError, all_files, as_int, cfg_section, library, resolve_item, safe_json, tofa_request
+from providers.sync.tofa._common import TofaSyncError, all_files, as_int, cfg_section, library, library_scope, resolve_item, safe_json, tofa_request
 from ..models import PlaybackActionResult, PlaybackCapabilities, PlaybackListResult, PlaybackRecord, utc_now_iso
 from .base import PlaybackProgressAdapter, public_failure
 
@@ -43,8 +43,12 @@ class TofaPlaybackAdapter(PlaybackProgressAdapter):
         user = str(cfg_section(module).get("user_id") or "")
         return {str(r.get("media_file_id") or "") for r in rows or [] if isinstance(r, Mapping) and (not user or str(r.get("user_id") or "") == user)}
 
-    def list_progress(self, config_view: Mapping[str, Any], *, instance_id: str, instance_label: str,
-                      force_refresh: bool = False) -> PlaybackListResult:
+    def list_progress(self, *args: Any, **kwargs: Any) -> PlaybackListResult:
+        with library_scope():
+            return self._list_progress(*args, **kwargs)
+
+    def _list_progress(self, config_view: Mapping[str, Any], *, instance_id: str, instance_label: str,
+                       force_refresh: bool = False) -> PlaybackListResult:
         try:
             module = self._module(config_view, instance_id)
             index = module.build_index("progress")
@@ -76,8 +80,12 @@ class TofaPlaybackAdapter(PlaybackProgressAdapter):
             return PlaybackListResult(ok=False, provider=self.provider, instance_id=instance_id, error_code=str(exc) or "tofa_error",
                                       message="Tofa playback request failed.", retryable=True)
 
-    def _apply(self, config_view: Mapping[str, Any], record: Mapping[str, Any], *, instance_id: str,
-               operation: str, progress_percent: float | None = None, watched_at: str | None = None) -> PlaybackActionResult:
+    def _apply(self, *args: Any, **kwargs: Any) -> PlaybackActionResult:
+        with library_scope():
+            return self._apply_scoped(*args, **kwargs)
+
+    def _apply_scoped(self, config_view: Mapping[str, Any], record: Mapping[str, Any], *, instance_id: str,
+                      operation: str, progress_percent: float | None = None, watched_at: str | None = None) -> PlaybackActionResult:
         metadata = record.get("provider_metadata")
         source = metadata.get("history_item") if isinstance(metadata, Mapping) else None
         if not isinstance(source, Mapping):

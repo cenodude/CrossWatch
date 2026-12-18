@@ -360,7 +360,7 @@ class FloppySink(ScrobbleSink):
             self._record_failure(ev, body, cfgd, progress, "request_failed")
             return {"ok": False, "error": "request_failed", "retryable": True}
         action = str(body.get("action") or ev.action)
-        record_watch(ev, action=action, source_provider=src, source_instance=src_inst, destination_provider="floppy", destination_instance=self._instance_id, progress=progress)
+        record_watch(ev, action=action, source_provider=src, source_instance=src_inst, destination_provider="floppy", destination_instance=self._instance_id, progress=progress, watched=body.get("completed") is True)
         if action == "stop" and body.get("completed") is True:
             self._mark_session(complete_key, "completed")
             note_play("floppy", self._instance_id, play_tokens(ev))

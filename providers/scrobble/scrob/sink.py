@@ -422,7 +422,7 @@ class ScrobSink(ScrobbleSink):
             return
 
         if archived:
-            self._archive(event, action, src, src_inst, progress_pct)
+            self._archive(event, action, src, src_inst, progress_pct, watched=watched)
 
         if action == "stop" and watched:
             note_play("scrob", self.instance_id, play_tokens(event))
@@ -502,6 +502,7 @@ class ScrobSink(ScrobbleSink):
         *,
         status: str = "",
         reason: str = "",
+        watched: bool = True,
     ) -> None:
         try:
             extra: dict[str, Any] = {}
@@ -517,6 +518,7 @@ class ScrobSink(ScrobbleSink):
                 destination_provider="scrob",
                 destination_instance=self.instance_id,
                 progress=progress_pct,
+                watched=watched,
                 **extra,
             )
         except Exception:

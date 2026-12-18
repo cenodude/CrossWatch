@@ -3,6 +3,7 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import json
 import threading
 import time
 from typing import Any
@@ -66,10 +67,10 @@ def _clean_state():
     from providers.sync.movieparadise import _common
 
     mp_http.reset()
-    _common._RUN_FEEDS.clear()
+    _common._FEED_RUNS.clear()
     yield
     mp_http.reset()
-    _common._RUN_FEEDS.clear()
+    _common._FEED_RUNS.clear()
 
 
 @pytest.fixture()
@@ -248,6 +249,30 @@ def test_reads_from_one_feed_copy(feed, adapter) -> None:
     assert len(calls) == 1
 
 
+def test_one_run_reads_the_feed_file_and_keeps_no_rows_in_memory(feed, adapter, tmp_path) -> None:
+    from cw_platform.log_context import log_run_id
+    from providers.sync.movieparadise import _common
+
+    pages, calls = feed
+    pages += [_page(FEED, "c1", True), _page([], "c2", True)]
+    token = log_run_id.set("run-1")
+    try:
+        _common.feed_snapshot(adapter)
+        assert all(isinstance(part, str) for marker in _common._FEED_RUNS.values() for part in marker)
+        path = tmp_path / "feed.json"
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        stored["titles"].pop(next(iter(stored["titles"])))
+        path.write_text(json.dumps(stored), encoding="utf-8")
+        assert len(_common.feed_snapshot(adapter)["titles"]) == 1
+
+        stored["cursor"] = "old"
+        path.write_text(json.dumps(stored), encoding="utf-8")
+        _common.feed_snapshot(adapter)
+    finally:
+        log_run_id.reset(token)
+    assert [call["params"].get("cursor") for call in calls] == [None, "old"]
+
+
 def _check_reads(adapter) -> None:
     watchlist = adapter.build_index("watchlist")
     assert [item["title"] for item in watchlist.values()] == ["Andor"]
@@ -410,6 +435,21 @@ def test_capture_reads_the_feed_once_and_leaves_the_copy_alone(feed, tmp_path) -
     assert len(calls) == 3
 
 
+def test_capture_done_removes_capture_copies_and_keeps_the_feed(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from providers.sync import _mod_MOVIEPARADISE
+    from providers.sync.movieparadise import _common
+
+    monkeypatch.setattr(_common, "CONFIG_BASE", lambda: tmp_path)
+    folder = tmp_path / "state" / "movieparadise"
+    folder.mkdir(parents=True)
+    for name in ("aaaa.json", "aaaa.capture.json", "bbbb.capture.json"):
+        (folder / name).write_text("{}", encoding="utf-8")
+
+    _mod_MOVIEPARADISE.OPS.capture_done()
+
+    assert sorted(path.name for path in folder.iterdir()) == ["aaaa.json"]
+
+
 def test_cleanup_reads_the_current_state_every_time(feed) -> None:
     from cw_platform import capture_mode
     from providers.sync._mod_MOVIEPARADISE import MOVIEPARADISEModule
@@ -430,6 +470,7 @@ def test_capture_leaves_up_to_date_shows_out(feed) -> None:
     shows = [{**SHOW, "title": name, "ids": {**SHOW["ids"], "mp": mp, "tmdb": mp}} for name, mp in (("Paused", 1), ("Caught up", 2))]
     pages += [_page([_status_change(shows[0], "paused"), _status_change(shows[1], "up_to_date")], "c1", True)]
     out = capture_statuses.capture_statuses({"movieparadise": {"access_token": "x", "user_id": "1"}}, "MOVIEPARADISE", "default")
+    assert out is not None
     assert [row["item"]["title"] for row in out["items"]] == ["Paused"]
 
 

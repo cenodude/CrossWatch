@@ -7,6 +7,7 @@ import hashlib
 import json
 from copy import deepcopy
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -47,8 +48,8 @@ def activities(state):
 
 
 @pytest.fixture
-def server(monkeypatch):
-    _status._CACHE.clear()
+def server(monkeypatch, tmp_path):
+    monkeypatch.setattr(_common, "STATE_DIR", tmp_path)
     state = SimpleNamespace(rows={
         "/sync/history": [{"id": 1, "watched_at": "old", "show": show(1), "episode": {"ids": {"trakt": 11}, "season": 1, "number": 1}},
                           {"id": 2, "watched_at": "old", "show": show(2, "ended"), "episode": {"ids": {"trakt": 21}, "season": 1, "number": 1}},
@@ -308,7 +309,8 @@ def test_runtime_verifies_readback_instead_of_success_counters(server, config_ba
     if mode == "two-way":
         server.rows["/users/hidden/dropped"] = []
         assert run_status_mappings(ctx, [pair], cfg, {}, store=store)["updated"] == 1
-        assert tracker.note("show:tmdb:1")["status"] == "watching"
+        note = tracker.note("show:tmdb:1")
+        assert note is not None and note["status"] == "watching"
         assert len(server.writes) == 1
 
 
@@ -417,17 +419,158 @@ def test_a_history_removal_through_crosswatch_forces_a_full_history_read(server,
     assert history_calls and not any("start_at" in params for params in history_calls)
 
 
+def test_a_play_removed_by_id_through_crosswatch_keeps_the_history_delta(server, monkeypatch):
+    monkeypatch.setattr(_common, "_HISTORY_REMOVED", [0.0])
+    monkeypatch.setattr(_common, "_REMOVED_PLAYS", {})
+    hook = _dated_history(server)
+    base = activities(server)
+    _with_activities(server, base, hook)
+    server.adapter.read()
+    server.rows["/sync/history"].pop(0)
+    _common.forget_activities_after_write(SimpleNamespace(
+        request=SimpleNamespace(method="POST", url="https://api.trakt.tv/sync/history/remove", body=b'{"ids": [1]}'),
+        status_code=200, json=lambda: {"deleted": {"movies": 0, "episodes": 1}, "not_found": {"ids": []}}))
+    moved = deepcopy(base)
+    moved["episodes"]["watched_at"] = "moved"
+    _with_activities(server, moved, hook)
+    server.calls.clear()
+    rows = server.adapter.read()
+    history_calls = [kwargs["params"] for path, kwargs in server.calls if path == "/sync/history"]
+    assert any("start_at" in params for params in history_calls)
+    assert not any("start_at" not in params and "extended" in params for params in history_calls)
+    assert "show:1" not in rows and "show:2" in rows
+
+
 def test_status_cache_survives_a_restart_through_the_state_file(server, monkeypatch):
     saved = {}
-    monkeypatch.setattr(_status, "_write_json", lambda path, data: saved.update({str(path): json.loads(json.dumps(data))}))
-    monkeypatch.setattr(_status, "_read_json", lambda path: deepcopy(saved.get(str(path), {})))
+    monkeypatch.setattr(_status, "_write_json", lambda path, data, **kw: saved.update({str(path): json.loads(json.dumps(data))}))
+    monkeypatch.setattr(_status, "_read_json", lambda path, **kw: deepcopy(saved.get(str(path), {})))
     fixed_activities(server)
     first = server.adapter.read()
     assert saved
-    _status._CACHE.clear()
+    assert not hasattr(_status, "_CACHE")
     server.calls.clear()
     assert server.adapter.read() == first
     assert [path for path, _ in server.calls] == ["/sync/last_activities"]
+
+
+PAIR_KEYS = ("CW_PAIR_KEY", "CW_PAIR_SCOPE", "CW_SYNC_PAIR", "CW_PAIR")
+
+
+def test_reads_without_a_pair_share_one_account_file(server, monkeypatch, tmp_path):
+    for key in PAIR_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    fixed_activities(server)
+    first = server.adapter.read()
+    server.calls.clear()
+
+    assert server.adapter.read() == first
+    assert [path for path, _ in server.calls] == ["/sync/last_activities"]
+    assert [path.name for path in tmp_path.glob("trakt_status.*")] == [f"trakt_status.{server.adapter.cache_key()[:20]}.json"]
+
+
+def test_a_pair_status_file_moves_to_the_account_file_once(server, monkeypatch, tmp_path):
+    for key in PAIR_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("CW_PAIR_SCOPE", "pair-a")
+    fixed_activities(server)
+    first = server.adapter.read()
+    name = f"trakt_status.{server.adapter.cache_key()[:20]}.json"
+    account = tmp_path / name
+    pair = _common.state_file(name)
+    other = tmp_path / f"trakt_status.{server.adapter.cache_key()[:20]}.pair-b.json"
+    pair.write_text(account.read_text(encoding="utf-8"), encoding="utf-8")
+    other.write_text("{}", encoding="utf-8")
+    account.unlink()
+    server.calls.clear()
+
+    assert server.adapter.read() == first
+    assert [path for path, _ in server.calls] == ["/sync/last_activities"]
+    assert account.exists() and not pair.exists() and not other.exists()
+
+
+def test_old_status_files_stay_when_the_new_file_is_not_written(server, monkeypatch, tmp_path):
+    for key in PAIR_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("CW_PAIR_SCOPE", "pair-a")
+    fixed_activities(server)
+    server.adapter.read()
+    name = f"trakt_status.{server.adapter.cache_key()[:20]}.json"
+    account = tmp_path / name
+    pair = _common.state_file(name)
+    pair.write_text(account.read_text(encoding="utf-8"), encoding="utf-8")
+    account.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr("providers.sync.trakt._status._write_json", lambda *args, **kwargs: False)
+
+    server.adapter.read()
+    assert pair.exists()
+
+
+def test_the_status_file_follows_the_trakt_account_not_the_token(server, monkeypatch, tmp_path):
+    for key in PAIR_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    user = {"user": {"username": "someone", "ids": {"slug": "someone", "uuid": "u1"}}}
+    monkeypatch.setattr(_status, "fetch_user_settings", lambda *args, **kwargs: deepcopy(user))
+    monkeypatch.setattr(_status, "headers_for_adapter", lambda adapter: {})
+    monkeypatch.setattr(_status.StatusAdapter, "adapter",
+                        lambda self: SimpleNamespace(client=SimpleNamespace(get=server.client.get, session=None), cfg=SimpleNamespace()))
+    fixed_activities(server)
+    old_token = tmp_path / f"trakt_status.{server.adapter.cache_key()[:20]}.json"
+    server.adapter.read()
+    old_token.write_text((tmp_path / next(path.name for path in tmp_path.glob("trakt_status.*"))).read_text(encoding="utf-8"), encoding="utf-8")
+    for path in tmp_path.glob("trakt_status.*"):
+        if path != old_token:
+            path.unlink()
+    server.calls.clear()
+
+    first = server.adapter.read()
+    assert [path for path, _ in server.calls] == ["/sync/last_activities"]
+    assert not old_token.exists()
+
+    refreshed = _status.StatusAdapter({"trakt": {"access_token": "refreshed"}})
+    server.calls.clear()
+    assert refreshed.read() == first
+    assert [path for path, _ in server.calls] == ["/sync/last_activities"]
+    assert len(list(tmp_path.glob("trakt_status.*"))) == 1
+
+    user["user"]["ids"]["uuid"] = "u2"
+    server.calls.clear()
+    refreshed.read()
+    assert "/sync/history" in [path for path, _ in server.calls]
+    assert len(list(tmp_path.glob("trakt_status.*"))) == 2
+
+
+def test_a_failed_account_lookup_keeps_the_known_account_file(server, monkeypatch, tmp_path):
+    for key in PAIR_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    lookup: dict[str, Any] = {"settings": {"user": {"ids": {"uuid": "u1"}}}}
+    monkeypatch.setattr(_status, "fetch_user_settings", lambda *args, **kwargs: deepcopy(lookup["settings"]))
+    monkeypatch.setattr(_status, "headers_for_adapter", lambda adapter: {})
+    monkeypatch.setattr(_status.StatusAdapter, "adapter",
+                        lambda self: SimpleNamespace(client=SimpleNamespace(get=server.client.get, session=None), cfg=SimpleNamespace()))
+    fixed_activities(server)
+    first = server.adapter.read()
+    files = sorted(tmp_path.glob("trakt_status.*"))
+
+    lookup["settings"] = None
+    server.calls.clear()
+    assert server.adapter.read() == first
+    assert [path for path, _ in server.calls] == ["/sync/last_activities"]
+    assert sorted(tmp_path.glob("trakt_status.*")) == files
+
+    token_file = tmp_path / f"trakt_status.{server.adapter.cache_key()[:20]}.json"
+    token_file.write_text(files[0].read_text(encoding="utf-8"), encoding="utf-8")
+    lookup["settings"] = {"user": {"ids": {"uuid": "u1"}}}
+    server.rows["/sync/watchlist"] = [{"show": show(1), "listed_at": "new"}]
+    fixed_activities(server, watchlist__updated_at="moved", shows__watchlisted_at="moved")
+    server.adapter.read()
+    assert sorted(tmp_path.glob("trakt_status.*")) == files
+
+    lookup["settings"] = None
+    refreshed = _status.StatusAdapter({"trakt": {"access_token": "refreshed"}})
+    server.calls.clear()
+    refreshed.read()
+    assert "/sync/history" in [path for path, _ in server.calls]
 
 
 def test_show_progress_comes_from_one_bulk_read_unless_seasons_are_hidden(server):

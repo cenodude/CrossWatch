@@ -3,8 +3,6 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
-import copy
-import time
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -21,13 +19,11 @@ from cw_platform.playlists import (
 )
 from providers.auth._auth_FLOPPY import FloppyAuthError
 
+from .._playlist_memo import memo_drop, memo_get, memo_lists, memo_put
 from ._common import api_delete, api_patch, api_post, api_put, bucket_body, bucket_params, paged, tmdb_enriched_item, watchlist_name, write_bucket
 
 FEATURE = "playlists"
 MEDIA_TYPES = ("movie", "show", "season", "episode")
-_SNAPSHOT_MEMO_TTL = 6 * 3600.0
-_SNAPSHOT_MEMO_MAX = 16
-_SNAPSHOT_MEMO: dict[tuple[str, str], tuple[float, tuple[str, Any], list[PlaylistItem]]] = {}
 
 
 class FloppyPlaylistError(RuntimeError):
@@ -113,7 +109,10 @@ def _paged(adapter: Any, path: str) -> list[Mapping[str, Any]]:
 def list_resources(adapter: Any) -> list[PlaylistResource]:
     rows = _paged(adapter, "lists")
     me = _me(rows)
-    return [res for res in (_resource(adapter, row, me) for row in rows) if res is not None]
+    out = [res for res in (_resource(adapter, row, me) for row in rows) if res is not None]
+    if len(out) == len(rows):
+        memo_lists("floppy", _instance_id(adapter), [res.id for res in out])
+    return out
 
 
 def _find_resource(adapter: Any, lid: str) -> PlaylistResource | None:
@@ -162,26 +161,15 @@ def _snapshot_stamp(resource: PlaylistResource) -> tuple[str, Any] | None:
 
 
 def _memo_get(adapter: Any, lid: str, stamp: tuple[str, Any] | None) -> list[PlaylistItem] | None:
-    if stamp is None:
-        return None
-    hit = _SNAPSHOT_MEMO.get((_instance_id(adapter), lid))
-    if not hit or hit[1] != stamp or (time.time() - hit[0]) > _SNAPSHOT_MEMO_TTL:
-        return None
-    return copy.deepcopy(hit[2])
+    return memo_get("floppy", _instance_id(adapter), lid, stamp)
 
 
 def _memo_put(adapter: Any, lid: str, stamp: tuple[str, Any] | None, items: list[PlaylistItem]) -> None:
-    if stamp is None:
-        return
-    key = (_instance_id(adapter), lid)
-    _SNAPSHOT_MEMO.pop(key, None)
-    _SNAPSHOT_MEMO[key] = (time.time(), stamp, copy.deepcopy(items))
-    while len(_SNAPSHOT_MEMO) > _SNAPSHOT_MEMO_MAX:
-        _SNAPSHOT_MEMO.pop(next(iter(_SNAPSHOT_MEMO)))
+    memo_put("floppy", _instance_id(adapter), lid, stamp, items)
 
 
 def _memo_drop(adapter: Any, lid: str) -> None:
-    _SNAPSHOT_MEMO.pop((_instance_id(adapter), lid), None)
+    memo_drop("floppy", _instance_id(adapter), lid)
 
 
 def get_snapshot(adapter: Any, playlist_id: Any) -> PlaylistSnapshot:

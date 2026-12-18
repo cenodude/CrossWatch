@@ -1,6 +1,8 @@
 # /tests/test_plex_watchlist_id_lookup.py
 # Plex watchlist id lookup regression tests.
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+from typing import Any
+
 import pytest
 
 from providers.sync.plex import _watchlist as w
@@ -14,7 +16,7 @@ def row(rk, *guids, kind="movie"):
 def plex(monkeypatch):
     state = {"matches": {}, "search": [], "calls": []}
 
-    def get(session, url, token, *, params=None, **kw):
+    def get(session, url, token, *, params: Any = None, **kw):
         state["calls"].append((url.rsplit("/", 1)[-1], dict(params or {})))
         if url.endswith("/library/metadata/matches"):
             rows = state["matches"].get((params["type"], params["guid"]), [])
@@ -68,3 +70,61 @@ def test_anime_mapping_items_skip_the_id_lookup(plex):
     plex["search"] = [row("y", "tmdb://1", kind="show")]
     assert resolve("show", {"tmdb": "1"}, "Anime", skip_metadata_match=True) == "y"
     assert [c[0] for c in plex["calls"]] == ["search"]
+
+
+class Server:
+    def __init__(self, fail=False):
+        self.fetched = []
+        self.fail = fail
+
+    def fetchItem(self, key):
+        self.fetched.append(key)
+        if self.fail:
+            raise RuntimeError("gone")
+        return f"item-{key}"
+
+
+def pms(monkeypatch, index, server, fail_build=False):
+    builds = []
+
+    def build(adapter, allow, **kw):
+        builds.append((allow, kw))
+        if fail_build:
+            raise RuntimeError("plex_guid_index_http_500")
+
+    monkeypatch.setattr(w, "_hist_build_guid_index", build)
+    monkeypatch.setattr(w, "_pms_find_in_guid_index", lambda libtype, guids: next(
+        (index[(libtype, g)] for g in guids if (libtype, g) in index), None))
+    return type("Adapter", (), {"client": type("Client", (), {"server": server})()})(), builds
+
+
+def test_the_pms_fallback_uses_the_per_sync_library_index_and_fetches_one_item(monkeypatch):
+    server = Server()
+    adapter, builds = pms(monkeypatch, {("movie", "tmdb://1"): "42"}, server)
+
+    state = {}
+
+    assert w._pms_find_in_index(adapter, "movie", ["imdb://tt1", "tmdb://1"], state) == "item-42"
+    assert w._pms_find_in_index(adapter, "show", ["tmdb://1"], state) is None
+    assert server.fetched == [42]
+    assert builds == [(set(), {"feature": "watchlist"})] * 2
+    assert not [name for name in vars(w) if name.startswith("_GUID_INDEX")]
+
+
+def test_a_pms_item_that_cannot_be_fetched_is_not_used(monkeypatch):
+    adapter, _ = pms(monkeypatch, {("movie", "tmdb://1"): "42"}, Server(fail=True))
+    assert w._pms_find_in_index(adapter, "movie", ["tmdb://1"], {}) is None
+
+
+def test_a_failed_library_read_is_tried_once_per_write(monkeypatch):
+    server = Server()
+    adapter, builds = pms(monkeypatch, {("movie", "tmdb://1"): "42"}, server, fail_build=True)
+    state = {}
+
+    for _ in range(3):
+        assert w._pms_find_in_index(adapter, "movie", ["tmdb://1"], state) is None
+
+    assert len(builds) == 1
+    assert server.fetched == []
+    assert w._pms_find_in_index(adapter, "movie", ["tmdb://1"], {}) is None
+    assert len(builds) == 2

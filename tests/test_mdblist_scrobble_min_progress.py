@@ -1,5 +1,5 @@
 # tests/test_mdblist_scrobble_min_progress.py
-# CrossWatch - MDBList scrobble calls carry the user watched threshold
+# CrossWatch - MDBList scrobble stops carry the user watched threshold; start and pause never finish a watch
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
@@ -25,7 +25,15 @@ def test_min_progress_follows_user_threshold(scrobble: dict[str, Any], expected:
     assert sink._min_progress({"scrobble": scrobble}) == expected
 
 
-def test_post_sends_min_progress_as_query(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("/scrobble/stop", 92),
+        ("/scrobble/pause", 100),
+        ("/scrobble/start", 100),
+    ],
+)
+def test_only_stop_carries_the_watched_threshold(monkeypatch: pytest.MonkeyPatch, path: str, expected: int) -> None:
     seen: dict[str, Any] = {}
 
     class Auth:
@@ -37,8 +45,8 @@ def test_post_sends_min_progress_as_query(monkeypatch: pytest.MonkeyPatch) -> No
     target = sink.MDBListSink.__new__(sink.MDBListSink)
     target._instance_id = "default"
 
-    target._post("/scrobble/pause", {"progress": 85.0}, "key", {"scrobble": {"mdblist": {"watched_at": 92}}})
+    target._post(path, {"progress": 97.0}, "key", {"scrobble": {"mdblist": {"watched_at": 92}}})
 
-    assert seen["url"].endswith("/scrobble/pause")
-    assert seen["params"] == {"apikey": "key", "min_progress": 92}
+    assert seen["url"].endswith(path)
+    assert seen["params"] == {"apikey": "key", "min_progress": expected}
     assert "min_progress" not in seen["json"]

@@ -570,6 +570,19 @@ class TmdbProvider:
                 out["tvdb"] = tvdb_id
         return out
 
+    def find_tvdb(self, tvdb_id: str, entity: str) -> dict[str, str]:
+        base = "https://api.themoviedb.org/3"
+        kind = self._entity_kind(entity)
+        try:
+            found = self._get(f"{base}/find/{tvdb_id}", {"external_source": "tvdb_id"}, quiet_404=True)
+        except requests.exceptions.RequestException as e:
+            if int(getattr(getattr(e, "response", None), "status_code", 0) or 0) == 404:
+                return {}
+            raise
+        hit = self._pick_first(found.get(f"{kind}_results")) if isinstance(found, dict) else None
+        tmdb_id = str(hit.get("id") or "").strip() if isinstance(hit, dict) else ""
+        return {"tmdb": tmdb_id} if tmdb_id.isdigit() else {}
+
     @staticmethod
     def _detail_titles(det: Mapping[str, Any], kind: str) -> list[str]:
         keys = ("title", "original_title") if kind == "movie" else ("name", "original_name")

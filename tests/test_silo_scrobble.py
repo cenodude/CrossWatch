@@ -1,6 +1,7 @@
 # CrossWatch test scripts
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -36,6 +37,8 @@ class FakeServer:
         path = url.split("/api/v2", 1)[1]
         self.calls.append({"method": method, "path": path, **kwargs})
         handler = self.routes.get((method, path))
+        if handler is None and method == "GET" and path.startswith(("/catalog/items/", "/catalog/series/")):
+            return ResponseStub(404, {})
         if handler is None:
             raise AssertionError(f"unexpected {method} {path}")
         return handler(kwargs)
@@ -49,7 +52,7 @@ def _cfg() -> dict[str, Any]:
 
 
 @pytest.fixture()
-def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> FakeServer:
+def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Iterator[FakeServer]:
     from providers.sync.silo import _common
 
     from providers.scrobble import _media_server
@@ -219,7 +222,8 @@ def test_watcher_stop_uses_silo_completion_in_session(monkeypatch: pytest.Monkey
     assert stop.position_ms == (6_000_000 if expected == 100.0 else 5_280_000)
     from providers.scrobble.floppy.sink import _payload
 
-    assert _payload(stop)["completed"] is (expected == 100.0)
+    payload = _payload(stop)
+    assert payload is not None and payload["completed"] is (expected == 100.0)
 
 
 def watch_mod() -> Any:
@@ -291,10 +295,11 @@ def _catalog(server: FakeServer) -> None:
         "episode": [{"content_id": "episode-tvdb-300-1-1", "series_id": "series-tvdb-300", "season_number": 1, "episode_number": 1, "runtime": 45}],
     }
     server.on("GET", "/catalog", lambda kw: _catalog_reply(pages[kw["params"]["type"]], kw["params"]))
+    server.on("GET", "/catalog/items/series-tvdb-300", lambda kw: ResponseStub(200, {"content_id": "series-tvdb-300", "title": "Gamma", "tvdb_id": "300"}))
     server.on("GET", "/profiles/household/sessions", lambda kw: ResponseStub(200, {"items": []}))
 
 
-def _event(action: str, progress: float, media: str = "movie") -> Any:
+def _event(action: Any, progress: float, media: Any = "movie") -> Any:
     from providers.scrobble.scrobble import ScrobbleEvent
 
     ids = {"tmdb": "100"} if media == "movie" else {"tvdb_show": "300"}
@@ -320,6 +325,7 @@ def test_sink_complete_writes_dated_watch_and_verifies(server: FakeServer) -> No
     sink = SiloSink(cfg_provider=_sink_cfg, instance_id="default")
 
     res = sink.send(_event("stop", 96.0), _sink_cfg())
+    assert sum(1 for c in server.calls if c["path"] == "/catalog/items/movie-tmdb-100") == 2
     again = sink.send(_event("stop", 96.0), _sink_cfg())
 
     assert res == {"ok": True}
@@ -386,11 +392,10 @@ def test_sink_unmatched_is_not_retryable(server: FakeServer) -> None:
     sink.send(ScrobbleEvent(**{**ev.__dict__, "action": "pause", "progress": 50.0}), _sink_cfg())
 
     assert res["ok"] is False and res["error"] == "unmatched_in_silo" and res["retryable"] is False
-    assert sum(1 for c in server.calls if c["path"] == "/catalog" and "sort" not in (c.get("params") or {})) == 3
-    assert sum(1 for c in server.calls if c["path"] == "/catalog" and "sort" in (c.get("params") or {})) == 3
+    assert not [c for c in server.calls if c["path"] == "/catalog" and "q" not in (c.get("params") or {})]
 
 
-def test_sink_rereads_catalog_once_for_a_title_added_after_the_last_read(server: FakeServer) -> None:
+def test_sink_finds_a_title_added_after_the_last_read_without_catalog_reads(server: FakeServer) -> None:
     from providers.scrobble.scrobble import ScrobbleEvent
     from providers.scrobble.silo.sink import SiloSink
 
@@ -408,12 +413,12 @@ def test_sink_rereads_catalog_once_for_a_title_added_after_the_last_read(server:
     server.on("POST", "/sync/progress", lambda kw: ResponseStub(200, {"items": [{"index": 0, "media_item_id": "movie-tmdb-555", "status": "success"}], "summary": {}}))
     ev = ScrobbleEvent(action="pause", media_type="movie", ids={"tmdb": "555"}, title="Fresh", year=2026, season=None, number=None,
                        progress=30.0, account=None, server_uuid=None, session_key="k3", raw={})
-    before = sum(1 for c in server.calls if c["path"] == "/catalog" and "sort" not in (c.get("params") or {}))
+    before = sum(1 for c in server.calls if c["path"] == "/catalog")
 
     res = sink.send(ev, _sink_cfg())
 
     assert res == {"ok": True}
-    assert sum(1 for c in server.calls if c["path"] == "/catalog" and "sort" not in (c.get("params") or {})) - before == 3
+    assert sum(1 for c in server.calls if c["path"] == "/catalog") == before
 
 
 def test_factories_routes_and_sink_configuration() -> None:
@@ -449,3 +454,199 @@ def test_plex_rating_forwarded_to_silo_movies_and_shows_only(server: FakeServer)
     assert cleared["ok"] is True and sent[-1] == "deleted"
     ep = send_rating("silo", _cfg(), "default", {"type": "episode", "show_ids": {"tvdb": "300"}, "season": 1, "episode": 1}, 7.0)
     assert ep == {"ok": True, "skipped": True, "reason": "unsupported_media_type"}
+
+
+def test_find_item_tries_each_id_and_walks_seasons_for_an_own_episode_id(server: FakeServer) -> None:
+    from providers.sync._mod_SILO import SILOModule
+    from providers.sync.silo import _common
+
+    server.on("GET", "/catalog/items/movie-imdb-tt5", lambda kw: ResponseStub(200, {"content_id": "movie-imdb-tt5", "imdb_id": "tt5"}))
+    server.on("GET", "/catalog/items/series-tvdb-300", lambda kw: ResponseStub(200, {"content_id": "series-tvdb-300", "title": "Gamma", "tvdb_id": "300"}))
+    server.on("GET", "/catalog/items/episode-tvdb-300-1-5", lambda kw: ResponseStub(200, {"content_id": "episode-tvdb-300-1-5", "tmdb_id": "7001"}))
+    server.on("GET", "/catalog/series/series-tvdb-300/seasons", lambda kw: ResponseStub(200, {"items": [{"season_number": 1}, {"season_number": 2}]}))
+    server.on("GET", "/catalog/series/series-tvdb-300/seasons/1/episodes",
+              lambda kw: ResponseStub(200, {"items": [{"content_id": "episode-tvdb-300-1-5", "episode_number": 5, "tmdb_id": "7001"}]}))
+    server.on("GET", "/catalog/series/series-tvdb-300/seasons/2/episodes",
+              lambda kw: ResponseStub(200, {"items": [{"content_id": "episode-tvdb-300-2-1", "episode_number": 1, "tmdb_id": "7005"}]}))
+    ad = SILOModule(_cfg())
+
+    assert _common.find_item(ad, {"type": "movie", "ids": {"tmdb": "555", "imdb": "tt5"}}, feature="scrobble")[:3] == ("movie-imdb-tt5", "movie", "movie-imdb-tt5")
+    episode = {"type": "episode", "ids": {"tvdb": "300", "tmdb": "7005"}, "show_ids": {"tvdb": "300", "tmdb": "77"}, "season": 1, "episode": 5}
+    assert _common.find_item(ad, episode, feature="scrobble")[:3] == ("episode-tvdb-300-2-1", "episode", "series-tvdb-300")
+    same = {**episode, "ids": {"tvdb": "300", "tmdb": "7001"}}
+    assert _common.find_item(ad, same, feature="scrobble")[:3] == ("episode-tvdb-300-1-5", "episode", "series-tvdb-300")
+    assert not [c for c in server.calls if c["path"] == "/catalog"]
+
+
+def test_sink_failed_detail_read_is_retried_not_unmatched(server: FakeServer) -> None:
+    from providers.scrobble.scrobble import ScrobbleEvent
+    from providers.scrobble.silo.sink import SiloSink
+
+    _catalog(server)
+    server.on("GET", "/catalog/items/movie-tmdb-999", lambda kw: ResponseStub(503, {}))
+    ev = ScrobbleEvent(action="stop", media_type="movie", ids={"tmdb": "999"}, title="Nope", year=None, season=None, number=None,
+                       progress=99.0, account=None, server_uuid=None, session_key="k7", raw={})
+    res = SiloSink(cfg_provider=_sink_cfg, instance_id="default").send(ev, _sink_cfg())
+    assert res["ok"] is False and res["error"] == "silo_item_unavailable" and res["retryable"] is True
+
+
+def test_sink_failed_season_read_is_retried_not_unmatched(server: FakeServer) -> None:
+    from providers.scrobble.silo.sink import SiloSink
+
+    _catalog(server)
+    server.on("GET", "/catalog/series/series-tvdb-300/seasons/1/episodes", lambda kw: ResponseStub(503, {}))
+    res = SiloSink(cfg_provider=_sink_cfg, instance_id="default").send(_event("pause", 40.0, "episode"), _sink_cfg())
+    assert res["ok"] is False and res["error"] == "silo_item_unavailable" and res["retryable"] is True
+
+
+def test_sink_failed_library_check_is_retried_not_unmatched(server: FakeServer) -> None:
+    from providers.scrobble.silo.sink import SiloSink
+
+    _catalog(server)
+    server.on("GET", "/catalog", lambda kw: ResponseStub(200, {"items": [{"content_id": "movie-tmdb-100", "title": "Alpha", "tmdb_id": "100"}], "page": {"has_more": False}}))
+    answers = iter([ResponseStub(404, {})])
+    server.on("GET", "/catalog/items/movie-tmdb-100", lambda kw: next(answers, ResponseStub(503, {})))
+    cfg = _sink_cfg()
+    cfg["silo"]["progress"] = {"libraries": ["lib-1"]}
+    res = SiloSink(cfg_provider=lambda: cfg, instance_id="default").send(_event("pause", 40.0), cfg)
+    assert res["ok"] is False and res["error"] == "silo_library_check_unavailable" and res["retryable"] is True
+
+
+def test_manual_mark_is_retried_when_the_library_check_fails(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
+    import time
+
+    from providers.scrobble.silo import watch
+
+    monkeypatch.setattr(watch, "_cw_update", lambda *a, **k: None)
+    monkeypatch.setattr(watch, "_cw_update_payload", lambda *a, **k: None)
+    monkeypatch.setattr(watch, "wants_marks", lambda dispatch: True)
+    monkeypatch.setattr(watch, "written_by_crosswatch", lambda *a: False)
+    cfg = _cfg()
+    cfg["silo"]["scrobble"] = {"libraries": ["lib-1"]}
+    rows: list[dict[str, Any]] = []
+    down = {"on": True}
+    detail = {"content_id": "movie-tmdb-100", "title": "Alpha", "tmdb_id": "100", "user_state": {"played": True}}
+    server.on("GET", "/progress", lambda kw: ResponseStub(200, {"items": rows, "page": {}}))
+    server.on("GET", "/catalog/items/movie-tmdb-100", lambda kw: ResponseStub(503, {}) if down["on"] else ResponseStub(200, detail))
+    server.on("GET", "/catalog", lambda kw: ResponseStub(200, {"items": [detail], "page": {"has_more": False}}))
+    got = Collector()
+    svc = watch.SiloWatchService(dispatcher=got, cfg_provider=lambda: cfg)
+    block = cfg["silo"]
+
+    def poll() -> None:
+        svc._marks._next_poll = 0.0
+        svc._poll_manual_marks(cfg, block)
+
+    poll()
+    rows[:] = [{"media_item_id": "movie-tmdb-100", "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "position_seconds": 0}]
+    poll()
+    assert got.events == [] and PROFILE in svc._mark_retry
+    down["on"] = False
+    poll()
+    assert len(got.events) == 1 and got.events[0].ids["tmdb"] == "100" and not svc._mark_retry
+
+
+def _mark_watcher(monkeypatch: pytest.MonkeyPatch, cfg: dict[str, Any]) -> tuple[Any, Collector, Callable[[], None]]:
+    from providers.scrobble.silo import watch
+
+    monkeypatch.setattr(watch, "_cw_update", lambda *a, **k: None)
+    monkeypatch.setattr(watch, "_cw_update_payload", lambda *a, **k: None)
+    monkeypatch.setattr(watch, "wants_marks", lambda dispatch: True)
+    monkeypatch.setattr(watch, "written_by_crosswatch", lambda *a: False)
+    got = Collector()
+    svc = watch.SiloWatchService(dispatcher=got, cfg_provider=lambda: cfg)
+
+    def poll() -> None:
+        svc._marks._next_poll = 0.0
+        svc._poll_manual_marks(cfg, cfg["silo"])
+
+    return svc, got, poll
+
+
+def _mark_row(cid: str) -> dict[str, Any]:
+    import time
+
+    return {"media_item_id": cid, "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "position_seconds": 0}
+
+
+def parse_epoch(value: Any) -> float | None:
+    from providers.scrobble.manual_marks import parse_epoch as parse
+
+    return parse(value)
+
+
+def test_a_retried_manual_mark_is_dropped_after_the_user_unmarks_it(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
+    cfg = _cfg()
+    cfg["silo"]["scrobble"] = {"libraries": ["lib-1"]}
+    rows: list[dict[str, Any]] = []
+    answer = {"status": 503, "played": True}
+    server.on("GET", "/progress", lambda kw: ResponseStub(200, {"items": rows, "page": {}}))
+    server.on("GET", "/catalog/items/movie-tmdb-100", lambda kw: ResponseStub(answer["status"], {
+        "content_id": "movie-tmdb-100", "title": "Alpha", "tmdb_id": "100", "user_state": {"played": answer["played"]}}))
+    server.on("GET", "/catalog", lambda kw: ResponseStub(200, {"items": [{"content_id": "movie-tmdb-100", "tmdb_id": "100"}], "page": {"has_more": False}}))
+    svc, got, poll = _mark_watcher(monkeypatch, cfg)
+
+    poll()
+    rows[:] = [_mark_row("movie-tmdb-100")]
+    poll()
+    assert got.events == [] and PROFILE in svc._mark_retry
+    answer.update(status=200, played=False)
+    poll()
+    assert got.events == [] and not svc._mark_retry
+
+
+@pytest.mark.parametrize("failure", ["http_503", "timeout"])
+def test_manual_episode_mark_is_retried_when_the_detail_read_fails(monkeypatch: pytest.MonkeyPatch, server: FakeServer, failure: str) -> None:
+    import requests
+
+    rows: list[dict[str, Any]] = []
+    down = {"on": True}
+    detail = {"content_id": "episode-tvdb-300-1-5", "series_id": "series-tvdb-300", "season_number": 1, "episode_number": 5,
+              "tmdb_id": "7001", "user_state": {"played": True}}
+
+    def answer(kw: dict[str, Any]) -> ResponseStub:
+        if not down["on"]:
+            return ResponseStub(200, detail)
+        if failure == "timeout":
+            raise requests.Timeout("silo slow")
+        return ResponseStub(503, {})
+
+    server.on("GET", "/progress", lambda kw: ResponseStub(200, {"items": rows, "page": {}}))
+    server.on("GET", "/catalog/items/episode-tvdb-300-1-5", answer)
+    svc, got, poll = _mark_watcher(monkeypatch, _cfg())
+
+    poll()
+    rows[:] = [_mark_row("episode-tvdb-300-1-5")]
+    poll()
+    assert got.events == [] and PROFILE in svc._mark_retry
+    down["on"] = False
+    poll()
+    assert len(got.events) == 1 and not svc._mark_retry
+    ev = got.events[0]
+    assert ev.media_type == "episode" and ev.season == 1 and ev.number == 5 and ev.ids["tvdb_show"] == "300"
+    watched_at = parse_epoch(rows[0]["updated_at"])
+    assert watched_at is not None and ev.raw["_cw_watched_at"] == int(watched_at)
+
+
+def test_manual_mark_attempts_stay_within_the_poll_limit(monkeypatch: pytest.MonkeyPatch, server: FakeServer) -> None:
+    from providers.scrobble.silo import watch
+
+    rows: list[dict[str, Any]] = []
+    server.on("GET", "/progress", lambda kw: ResponseStub(200, {"items": rows, "page": {}}))
+    svc, got, poll = _mark_watcher(monkeypatch, _cfg())
+    tried: list[str] = []
+
+    def pending(inst: str, pid: str, name: str, row: dict[str, Any], *, confirm: bool = False) -> None:
+        tried.append(row["media_item_id"])
+        raise watch._MarkPending("detail_unavailable")
+
+    monkeypatch.setattr(svc, "_emit_manual_mark", pending)
+    poll()
+    rows[:] = [_mark_row(f"movie-tmdb-{n}") for n in range(1, watch.MAX_MARKS_PER_POLL + 22)]
+    poll()
+    assert len(tried) == watch.MAX_MARKS_PER_POLL and len(svc._mark_retry[PROFILE]) == watch.MAX_MARKS_PER_POLL
+    tried.clear()
+    rows[:] = []
+    poll()
+    assert len(tried) == watch.MAX_MARKS_PER_POLL and len(svc._mark_retry[PROFILE]) == watch.MAX_MARKS_PER_POLL
+    assert got.events == []

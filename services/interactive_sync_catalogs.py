@@ -179,7 +179,9 @@ def checked_json(response, provider):
 
 def plex_library_rows(cfg, row, block, query, entity):
     from providers.sync._mod_PLEX import PLEXModule
-    from providers.sync.plex._common import home_scope_enter, home_scope_exit, normalize, plex_feature_library_ids
+    from providers.sync.plex._common import (
+        home_scope_enter, home_scope_exit, normalize, plex_feature_library_ids, release_id_files_when_idle,
+    )
     from cw_platform.orchestrator._pairs_utils import pair_feature_libraries
 
     adapter = PLEXModule({**cfg, "plex": block})
@@ -207,3 +209,4 @@ def plex_library_rows(cfg, row, block, query, entity):
         return found
     finally:
         home_scope_exit(adapter, switched)
+        release_id_files_when_idle()

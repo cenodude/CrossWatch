@@ -9,6 +9,9 @@ import math
 import re
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping
@@ -16,6 +19,7 @@ from urllib.parse import quote
 
 from cw_platform import capture_mode
 from cw_platform.log_context import log_run_id
+from cw_platform.memory_release import register_cache
 from cw_platform.run_control import raise_if_cancelled
 
 import requests
@@ -47,6 +51,7 @@ DEFAULT_POST_PER_SEC = 10.0
 ADMIN_ITEMS_BATCH = 100
 CATALOG_TYPES = ("movie", "series", "episode")
 FILES_STATE = "files"
+LIBRARY_STATE = "library"
 
 _MOVIE_RE = re.compile(r"^movie-(tmdb|imdb|tvdb)-([a-z0-9]+)$")
 _SERIES_RE = re.compile(r"^series-(tvdb|tmdb|imdb)-([a-z0-9]+)$")
@@ -54,11 +59,16 @@ _EPISODE_RE = re.compile(r"^episode-(tvdb|tmdb|imdb)-([a-z0-9]+)-(\d+)-(\d+)$")
 
 _LIMITERS: dict[str, SimpleRateLimiter] = {}
 _LIBRARIES: dict[str, tuple[str, "Library"]] = {}
+_SCOPED: ContextVar[dict[str, "Library"] | None] = ContextVar("cw_silo_library_scope", default=None)
 _SHARED_LOCK = threading.Lock()
 _STATE_LOCK = threading.Lock()
 
 
 class SiloSyncError(RuntimeError):
+    pass
+
+
+class ItemUnavailable(SiloSyncError):
     pass
 
 
@@ -467,6 +477,7 @@ def _membership(adapter: Any, lib: Library) -> dict[str, str]:
                         found.setdefault(cid, row["key"])
         lib.library_of = found
         _info("library", "membership_done", libraries=len(set(found.values())), items=len(found))
+        _save_library(adapter, lib)
     return lib.library_of
 
 
@@ -492,29 +503,122 @@ def _library_key(adapter: Any) -> str:
     return f"{server_scope(adapter)}|{account_scope(adapter)}"
 
 
+def _release_libraries() -> None:
+    with _SHARED_LOCK:
+        _LIBRARIES.clear()
+
+
+register_cache("silo_library", _release_libraries)
+
+
+@contextmanager
+def library_scope() -> Iterator[None]:
+    token = _SCOPED.set({})
+    try:
+        yield
+    finally:
+        _SCOPED.reset(token)
+
+
+def _save_library(adapter: Any, lib: Library) -> None:
+    if lib.scoped:
+        return
+    write_state(LIBRARY_STATE, account_scope(adapter), {
+        "head": {typ: list(value) for typ, value in lib.head.items()},
+        "movies": lib.movies, "series": lib.series, "episodes": lib.episodes,
+        "listed": sorted(lib.listed), "unknown": sorted(lib.unknown), "no_ids": sorted(lib.no_ids),
+        "library_of": lib.library_of, "library_ids": sorted(lib.library_ids),
+    })
+
+
+def _load_library(adapter: Any) -> Library | None:
+    try:
+        return _library_from(adapter, read_state(LIBRARY_STATE, account_scope(adapter)))
+    except Exception as exc:
+        _dbg("library", "library_file_unreadable", error=str(exc))
+        return None
+
+
+def _library_from(adapter: Any, data: Any) -> Library | None:
+    if not isinstance(data, Mapping):
+        return None
+    movies, series, episodes = (data.get(name) for name in ("movies", "series", "episodes"))
+    if not (isinstance(movies, dict) and isinstance(series, dict) and isinstance(episodes, dict)) \
+            or not isinstance(data.get("head"), dict):
+        return None
+    lib = Library()
+    for cid, rec in movies.items():
+        lib.movies[cid] = rec
+        for k, v in (rec.get("ids") or {}).items():
+            lib.movie_by_id.setdefault(f"{k}:{v}", cid)
+    for cid, rec in series.items():
+        lib.series[cid] = rec
+        for k, v in (rec.get("ids") or {}).items():
+            lib.series_by_id.setdefault(f"{k}:{v}", cid)
+    for cid, rec in episodes.items():
+        lib.episodes[cid] = rec
+        lib.episode_by_coord.setdefault((rec["series_id"], rec["season"], rec["episode"]), cid)
+    lib.head = {typ: (int(value[0]), str(value[1])) for typ, value in data["head"].items() if isinstance(value, list) and len(value) == 2}
+    lib.listed = {str(c) for c in data.get("listed") or []}
+    lib.unknown = {str(c) for c in data.get("unknown") or []}
+    lib.no_ids = {str(c) for c in data.get("no_ids") or []}
+    lib.library_ids = {str(c) for c in data.get("library_ids") or []}
+    found = data.get("library_of")
+    lib.library_of = {str(k): str(v) for k, v in found.items()} if isinstance(found, dict) else None
+    _apply_cached_details(adapter, lib)
+    return lib
+
+
+def _keep(key: str, run: str, lib: Library) -> Library:
+    if run:
+        with _SHARED_LOCK:
+            _LIBRARIES[key] = (run, lib)
+    scoped = _SCOPED.get()
+    if scoped is not None:
+        scoped[key] = lib
+    return lib
+
+
+def _cached_library(key: str, run: str) -> Library | None:
+    if run:
+        with _SHARED_LOCK:
+            hit = _LIBRARIES.get(key)
+        return hit[1] if hit and hit[0] == run else None
+    scoped = _SCOPED.get()
+    return scoped.get(key) if scoped is not None else None
+
+
 def _full_library(adapter: Any, *, refresh: bool = False, need: Iterable[str] = (), recheck: bool = False) -> Library:
     key = _library_key(adapter)
-    run = log_run_id.get()
+    run = log_run_id.get() or ""
     wanted = {str(c) for c in need or () if c}
-    with _SHARED_LOCK:
-        hit = _LIBRARIES.get(key)
-    if hit and not refresh:
-        cached_run, cached = hit
-        if run and cached_run == run:
-            return cached
+    cached = None if refresh else _cached_library(key, run)
+    if cached is not None and run:
+        return cached
+    if cached is None and not refresh and not run:
+        cached = _load_library(adapter)
+    previous: set[str] = set()
+    if cached is not None:
         absent = {c for c in wanted if not cached.has(c)}
         pending = absent if recheck else absent - cached.unknown
-        if not run and not pending:
-            return cached
-        if not run and not refresh and not catalog_moved(adapter, cached):
+        if not pending:
+            return _keep(key, run, cached)
+        if not catalog_moved(adapter, cached):
             cached.unknown |= pending
-            return cached
-    previous = hit[1].unknown if hit else set()
+            _save_library(adapter, cached)
+            return _keep(key, run, cached)
+        previous = cached.unknown
     lib = _read_library(adapter)
     lib.unknown = {c for c in wanted | previous if not lib.has(c)}
-    with _SHARED_LOCK:
-        _LIBRARIES[key] = (run, lib)
-    return lib
+    _save_library(adapter, lib)
+    return _keep(key, run, lib)
+
+
+def _has_library(adapter: Any) -> bool:
+    run = log_run_id.get() or ""
+    if _cached_library(_library_key(adapter), run) is not None:
+        return True
+    return not run and state_path(LIBRARY_STATE, account_scope(adapter)).exists()
 
 
 class FreshResolver:
@@ -522,8 +626,7 @@ class FreshResolver:
         self.adapter = adapter
         self.feature = feature
         self.view: dict[str, Any] = {"feature": scope, "libraries": libraries}
-        with _SHARED_LOCK:
-            self.refreshed = _library_key(adapter) not in _LIBRARIES
+        self.refreshed = not _has_library(adapter)
         self.lib = library(adapter, **self.view)
 
     def resolve(self, item: Mapping[str, Any]) -> tuple[str, str]:
@@ -587,6 +690,13 @@ def forget_library(adapter: Any) -> None:
     key = f"{server_scope(adapter)}|{account_scope(adapter)}"
     with _SHARED_LOCK:
         _LIBRARIES.pop(key, None)
+    scoped = _SCOPED.get()
+    if scoped is not None:
+        scoped.pop(key, None)
+    try:
+        state_path(LIBRARY_STATE, account_scope(adapter)).unlink(missing_ok=True)
+    except Exception:
+        pass
 
 
 def _row_stamp(lib: Library, cid: str) -> str | None:
@@ -643,23 +753,32 @@ def ensure_details(adapter: Any, lib: Library, content_ids: list[str], *, featur
     return fetched
 
 
-def item_detail(adapter: Any, content_id: str, *, feature: str) -> dict[str, Any]:
+def read_detail(adapter: Any, content_id: str, *, feature: str) -> dict[str, Any] | None:
     resp = silo_request(adapter, "GET", f"/catalog/items/{quote(content_id, safe='')}")
     if resp.status_code != 200:
         _dbg(feature, "detail_lookup_failed", content_id=content_id, status=resp.status_code)
-        return {}
+        return {} if resp.status_code == 404 else None
     data = safe_json(resp)
-    return dict(data) if isinstance(data, Mapping) else {}
+    if not isinstance(data, Mapping) or str(data.get("content_id") or "") != content_id:
+        _dbg(feature, "detail_lookup_invalid", content_id=content_id)
+        return None
+    return dict(data)
 
 
-def item_ids(adapter: Any, content_id: str, *, feature: str) -> dict[str, str]:
+def item_detail(adapter: Any, content_id: str, *, feature: str) -> dict[str, Any]:
+    return read_detail(adapter, content_id, feature=feature) or {}
+
+
+def item_ids(adapter: Any, content_id: str, *, feature: str, strict: bool = False) -> dict[str, str]:
     scope = server_scope(adapter)
     cache = read_state("details", scope)
     rec = cache.get(content_id)
     cached = _cached_ids(rec)
     if cached:
         return cached
-    data = item_detail(adapter, content_id, feature=feature)
+    data = read_detail(adapter, content_id, feature=feature)
+    if data is None and strict:
+        raise ItemUnavailable("silo_item_unavailable")
     ids = row_ids(data) if data else {}
     if ids:
         cache[content_id] = {"ids": ids, "at": int(time.time())}
@@ -1008,6 +1127,162 @@ def resolve_item(adapter: Any, lib: Library, item: Mapping[str, Any], *, feature
     if typ == "season":
         return "", "season"
     return resolve_series(adapter, lib, ids, feature=feature) or _by_title(adapter, lib, "show", item.get("title"), item.get("year"), ids, feature=feature), "show"
+
+
+def _existing(adapter: Any, content_id: str, *, feature: str, seen: dict[str, dict[str, Any]] | None = None) -> dict[str, Any] | None:
+    detail = read_detail(adapter, content_id, feature=feature)
+    if detail and seen is not None:
+        seen[content_id] = detail
+    return detail
+
+
+def _ids_agree(wanted: Mapping[str, str], have: Mapping[str, str], *, movie: bool) -> bool:
+    common = set(wanted) & set(have)
+    if movie and common & {"tmdb", "imdb"}:
+        common.discard("tvdb")
+    return bool(common) and all(wanted[k] == have[k] for k in common)
+
+
+def _search_catalog(adapter: Any, typ: str, title: Any, ids: Mapping[str, str], *, feature: str) -> str:
+    name = str(title or "").strip()
+    if not name or not ids:
+        return ""
+    rows = pages(adapter, "/catalog", feature=feature, params={"type": typ, "q": name, "skip_total": "true"}) or []
+    hits = {str(r.get("content_id")) for r in rows if r.get("content_id") and _ids_agree(ids, row_ids(r), movie=typ == "movie")}
+    return hits.pop() if len(hits) == 1 else ""
+
+
+def _season_rows(adapter: Any, series_id: str, season: int | None = None) -> list[Mapping[str, Any]]:
+    path = f"/catalog/series/{quote(series_id, safe='')}/seasons" + ("" if season is None else f"/{int(season)}/episodes")
+    resp = silo_request(adapter, "GET", path)
+    if resp.status_code == 404:
+        return []
+    data = safe_json(resp) if resp.status_code == 200 else None
+    rows = data.get("items") if isinstance(data, Mapping) else data
+    if not isinstance(rows, list):
+        raise ItemUnavailable("silo_item_unavailable")
+    return [r for r in rows if isinstance(r, Mapping)]
+
+
+def _episodes_by_ids(adapter: Any, series_id: str, wanted: Mapping[str, str]) -> list[str]:
+    hits: list[str] = []
+    for season in _season_rows(adapter, series_id):
+        num = as_int(season.get("season_number"))
+        if num is None:
+            continue
+        for row in _season_rows(adapter, series_id, num):
+            have = row_ids(row)
+            if row.get("content_id") and any(have.get(k) == v for k, v in wanted.items()):
+                hits.append(str(row["content_id"]))
+    return hits
+
+
+def _find_series(adapter: Any, item: Mapping[str, Any], show_ids: Mapping[str, str], *, feature: str,
+                 seen: dict[str, dict[str, Any]]) -> str:
+    failed = False
+    for k in ("tvdb", "tmdb", "imdb"):
+        if not show_ids.get(k):
+            continue
+        detail = _existing(adapter, f"series-{k}-{show_ids[k]}", feature=feature, seen=seen)
+        if detail:
+            return f"series-{k}-{show_ids[k]}"
+        failed = failed or detail is None
+    found = _search_catalog(adapter, "series", item.get("series_title") or item.get("show_title"), show_ids, feature=feature)
+    if not found and failed:
+        raise ItemUnavailable("silo_item_unavailable")
+    return found
+
+
+def _find_episode(adapter: Any, series_id: str, item: Mapping[str, Any], own: Mapping[str, str], *, feature: str,
+                  seen: dict[str, dict[str, Any]]) -> str:
+    s, e = as_int(item.get("season")), as_int(item.get("episode"))
+    cid, have = "", {}
+    m = _SERIES_RE.match(series_id)
+    failed = False
+    if m and s is not None and e is not None:
+        detail = _existing(adapter, f"episode-{m.group(1)}-{m.group(2)}-{s}-{e}", feature=feature, seen=seen)
+        if detail:
+            cid, have = str(detail["content_id"]), row_ids(detail)
+        failed = detail is None
+    if not cid and s is not None and e is not None:
+        for row in _season_rows(adapter, series_id, s):
+            if as_int(row.get("episode_number")) == e and row.get("content_id"):
+                cid, have = str(row["content_id"]), row_ids(row)
+                break
+    if not own:
+        found = cid
+    else:
+        shared = set(have) & set(own)
+        if cid and (not shared or any(have[k] == own[k] for k in shared)):
+            return cid
+        hits = _episodes_by_ids(adapter, series_id, own)
+        found = hits[0] if len(hits) == 1 else ""
+    if not found and failed:
+        raise ItemUnavailable("silo_item_unavailable")
+    return found
+
+
+def find_item(adapter: Any, item: Mapping[str, Any], *, feature: str) -> tuple[str, str, str, dict[str, dict[str, Any]]]:
+    seen: dict[str, dict[str, Any]] = {}
+    typ = _norm_type(item)
+    ids = ids_of_value(item.get("ids") if isinstance(item.get("ids"), Mapping) else {})
+    if typ == "movie":
+        failed = False
+        for k in ("tmdb", "imdb", "tvdb"):
+            if not ids.get(k):
+                continue
+            detail = _existing(adapter, f"movie-{k}-{ids[k]}", feature=feature, seen=seen)
+            if detail:
+                cid = f"movie-{k}-{ids[k]}"
+                return cid, "movie", cid, seen
+            failed = failed or detail is None
+        cid = _search_catalog(adapter, "movie", item.get("title"), ids, feature=feature)
+        if not cid and failed:
+            raise ItemUnavailable("silo_item_unavailable")
+        return cid, "movie", cid, seen
+    if typ != "episode":
+        return "", typ, "", seen
+    show_ids = ids_of_value(item.get("show_ids") if isinstance(item.get("show_ids"), Mapping) else {})
+    sid = _find_series(adapter, item, show_ids, feature=feature, seen=seen) if show_ids else ""
+    if not sid:
+        return "", "episode", "", seen
+    return _find_episode(adapter, sid, item, _own_episode_ids(ids, show_ids), feature=feature, seen=seen), "episode", sid, seen
+
+
+def in_libraries(adapter: Any, content_id: str, allowed: Iterable[str], *, feature: str,
+                 known: Mapping[str, Mapping[str, Any]] | None = None) -> bool | None:
+    wanted = sorted({str(v).strip() for v in allowed or () if str(v).strip()})
+    if not wanted:
+        return True
+    known = known or {}
+
+    def detail_of(content: str) -> Mapping[str, Any] | None:
+        return known.get(content) or read_detail(adapter, content, feature=feature)
+
+    cid = str(content_id or "")
+    if not cid:
+        return False
+    detail = detail_of(cid)
+    if detail is None:
+        return None
+    kind = str(detail.get("type") or "").strip().lower()
+    if not cid.startswith(("movie-", "series-")) and kind not in ("movie", "series"):
+        series = str(detail.get("series_id") or "") or series_id_of(cid)
+        if not series:
+            return False
+        cid, detail = series, detail_of(series)
+        kind = "series"
+        if detail is None:
+            return None
+    title = str(detail.get("title") or "").strip()
+    if not title:
+        return False
+    typ = "movie" if cid.startswith("movie-") or kind == "movie" else "series"
+    for lid in wanted:
+        rows = pages(adapter, "/catalog", feature=feature, params={"type": typ, "q": title, "library_id": lid, "skip_total": "true"}) or []
+        if any(str(r.get("content_id") or "") == cid for r in rows):
+            return True
+    return False
 
 
 def minimal_for(lib: Library, content_id: str) -> dict[str, Any] | None:

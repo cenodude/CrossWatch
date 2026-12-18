@@ -33,11 +33,11 @@ class _Resp:
 
 
 @pytest.fixture(autouse=True)
-def _setup(monkeypatch: pytest.MonkeyPatch):
+def _setup(monkeypatch: pytest.MonkeyPatch, tmp_path):
+    from providers.sync import _playlist_memo as playlist_memo
+
     monkeypatch.setattr(pl, "enrich_ids_dict", lambda *args, **kwargs: None)
-    pl._SNAPSHOT_MEMO.clear()
-    yield
-    pl._SNAPSHOT_MEMO.clear()
+    monkeypatch.setattr(playlist_memo, "_memo_dir", lambda: tmp_path / "playlist_memo")
 
 
 def _cfg() -> dict[str, Any]:
@@ -217,3 +217,18 @@ def test_private_list_after_a_good_index_stays_unavailable(monkeypatch):
     with pytest.raises(PlaylistUnavailableError) as err:
         pl.resolve(adapter, "9")
     assert not isinstance(err.value, PlaylistAuthError)
+
+
+def test_a_list_without_an_id_keeps_every_memo(monkeypatch):
+    from providers.sync import _playlist_memo as playlist_memo
+    from cw_platform.playlists import PlaylistItem
+
+    answer = {"body": OWN}
+    adapter, _calls = _adapter(monkeypatch, {("GET", "/account/obj-1/lists"): lambda params: answer["body"]})
+    stamp = ("2026-11-01 01:22:42 UTC", 2)
+    item = [PlaylistItem(key="tmdb:949", item={"type": "movie", "ids": {"tmdb": "949"}})]
+    pl.list_resources(adapter)
+    playlist_memo.memo_put("tmdb", pl._instance_id(adapter), "11", stamp, item)
+    answer["body"] = {**OWN, "results": [{"name": "Odd", "number_of_items": 0}]}
+    pl.list_resources(adapter)
+    assert playlist_memo.memo_get("tmdb", pl._instance_id(adapter), "11", stamp) == item

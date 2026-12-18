@@ -85,6 +85,7 @@ def _flush() -> None:
         except Exception:
             pass
     _UNRES_DIRTY.clear()
+    _UNRES_CACHE.clear()
 
 
 def _freeze(item: Mapping[str, Any], *, reason: str) -> None:

@@ -11,7 +11,7 @@ from cw_platform.played_writes import note_write
 from providers.scrobble._media_server import DeliveryError, MediaServerSink
 from providers.scrobble.scrobble import _log
 from providers.sync._mod_SILO import SILOModule
-from providers.sync.silo._common import FreshResolver, cfg_section, detail_duration_seconds, item_detail, safe_json, selected_libraries, session_content_id, silo_request
+from providers.sync.silo._common import SiloSyncError, cfg_section, detail_duration_seconds, find_item, in_libraries, item_detail, read_detail, safe_json, selected_libraries, session_content_id, silo_request
 
 
 class SiloSink(MediaServerSink):
@@ -31,10 +31,20 @@ class SiloSink(MediaServerSink):
 
     def _deliver(self, adapter: Any, item: dict[str, Any], complete: bool, progress: float, destination: dict[str, Any], played_at: int) -> dict[str, Any]:
         allowed = set(destination.get("libraries") or []) or selected_libraries(adapter, "history" if complete else "progress")
-        cid, kind = FreshResolver(adapter, "scrobble", libraries=allowed).resolve(item)
-        if not cid or kind not in ("movie", "episode"):
+        try:
+            cid, kind, anchor, seen = find_item(adapter, item, feature="scrobble")
+            if not cid or kind not in ("movie", "episode"):
+                raise DeliveryError("unmatched_in_silo")
+            inside = in_libraries(adapter, anchor, allowed, feature="scrobble", known=seen) if allowed else True
+        except SiloSyncError as exc:
+            raise DeliveryError("silo_item_unavailable") from exc
+        if inside is None:
+            raise DeliveryError("silo_library_check_unavailable")
+        if not inside:
             raise DeliveryError("unmatched_in_silo")
-        detail = item_detail(adapter, cid, feature="scrobble")
+        detail = seen.get(cid) or read_detail(adapter, cid, feature="scrobble")
+        if detail is None:
+            raise DeliveryError("silo_item_unavailable")
         if not detail:
             raise DeliveryError("silo_http_404")
         raw_state = detail.get("user_state")

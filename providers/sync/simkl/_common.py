@@ -397,26 +397,31 @@ def _migrate_legacy_json(path: Path) -> None:
         pass
 
 
-def _read_json(path: Path) -> dict[str, Any]:
+def _read_json(path: Path, *, strict: bool = False) -> dict[str, Any]:
     if _is_capture_mode() or _pair_scope() is None:
         return {}
     _migrate_legacy_json(path)
     try:
         return json.loads(path.read_text("utf-8"))
-    except Exception:
+    except FileNotFoundError:
+        return {}
+    except Exception as exc:
+        if strict:
+            raise SIMKLFetchError(f"state file unreadable: {path.name}") from exc
         return {}
 
 
-def _write_json(path: Path, data: Mapping[str, Any]) -> None:
+def _write_json(path: Path, data: Mapping[str, Any]) -> bool:
     if _is_capture_mode() or _pair_scope() is None:
-        return
+        return True
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(f"{path.name}.tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":"), sort_keys=True), "utf-8")
         os.replace(tmp, path)
     except Exception:
-        pass
+        return False
+    return True
 
 
 def load_watermarks() -> dict[str, str]:
@@ -553,14 +558,14 @@ def adapter_headers(adapter: Any, *, force_refresh: bool = False) -> dict[str, s
     )
 
 
-def load_json_state(path: str | Path) -> dict[str, Any]:
+def load_json_state(path: str | Path, *, strict: bool = False) -> dict[str, Any]:
     p = Path(path)
-    return _read_json(p)
+    return _read_json(p, strict=strict)
 
 
-def save_json_state(path: str | Path, data: Mapping[str, Any]) -> None:
+def save_json_state(path: str | Path, data: Mapping[str, Any]) -> bool:
     p = Path(path)
-    _write_json(p, data)
+    return _write_json(p, data)
 
 
 _SLUG_SMALL_WORDS = {

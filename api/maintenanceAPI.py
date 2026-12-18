@@ -20,7 +20,7 @@ from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Reques
 from fastapi.responses import StreamingResponse
 
 from cw_platform.local_db import crosswatch_db_path
-from cw_platform.memory_release import clear_caches, release_memory
+from cw_platform.memory_release import clear_caches, discard_caches, release_memory
 from cw_platform.local_db import path_catalog
 from cw_platform.local_db.currently_watching import clear_streams as clear_currently_watching_streams
 from cw_platform.local_db.currently_watching import stream_count as currently_watching_stream_count
@@ -195,9 +195,31 @@ def _safe_remove_path(p: Path) -> bool:
         return False
 
 
+def _provider_cache_extra_files() -> list[Path]:
+    _, CONFIG_DIR, CW_STATE_DIR, *_ = _cw()
+    groups = (
+        (CW_STATE_DIR / "playlist_memo", "**/*.json"),
+        (CW_STATE_DIR / "punchplay", "written.*.json"),
+        (Path(CONFIG_DIR) / "state" / "movieparadise", "*.capture.json"),
+    )
+    out: list[Path] = []
+    for root, pattern in groups:
+        try:
+            out.extend(p for p in root.glob(pattern) if p.is_file())
+        except Exception:
+            continue
+    return sorted(out)
+
+
 def _clear_cw_state_files() -> list[str]:
     _, _, CW_STATE_DIR, *_ = _cw()
     removed: list[str] = []
+    for p in _provider_cache_extra_files():
+        try:
+            p.unlink(missing_ok=True)
+            removed.append(p.name)
+        except Exception:
+            pass
     if not CW_STATE_DIR.exists():
         return removed
     for p in CW_STATE_DIR.iterdir():
@@ -993,6 +1015,7 @@ def _scan_provider_cache() -> dict[str, Any]:
             continue
         if p.is_file():
             files.append(_file_meta(p))
+    files.extend(_file_meta(p) for p in _provider_cache_extra_files())
 
     files.sort(key=lambda x: x.get("name") or "")
     out["files"] = files
@@ -1426,6 +1449,7 @@ def clear_cache() -> dict[str, Any]:
         "modified": None,
     }
     removed_catalogues = path_catalog.clear(CONFIG_DIR)
+    discard_caches()
     removed = _clear_cw_state_files()
     clear_caches()
     release_memory()
@@ -1712,6 +1736,7 @@ def reset_all_to_default(payload: dict[str, Any] | None = Body(None)) -> dict[st
 
     files = [LAST_SYNC_JSON, STATE_JSON, STATE_MANUAL_JSON, STATISTICS_JSON]
     dirs = [".cw_state", ".cw_databases", "sync_reports", LEGACY_DIR, ".cw_provider", "cache", "tls"]
+    discard_caches()
 
     for name in files:
         p = CONFIG_DIR / name

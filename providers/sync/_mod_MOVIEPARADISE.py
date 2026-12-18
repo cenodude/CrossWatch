@@ -17,7 +17,7 @@ from providers.auth import _auth_MOVIEPARADISE as auth
 from providers.sync._log import log
 from providers.sync._mod_common import build_op_result, build_session, make_snapshot_progress
 from providers.sync.movieparadise import _history, _playlists, _progress, _ratings, _status, _watchlist
-from providers.sync.movieparadise._common import WRITE_BATCH_SIZE, MovieParadiseSyncError, body_of, feed_lock, request
+from providers.sync.movieparadise._common import WRITE_BATCH_SIZE, MovieParadiseSyncError, body_of, drop_capture_files, feed_lock, request
 
 __VERSION__ = "0.4"
 __all__ = ["get_manifest", "MOVIEPARADISEModule", "OPS"]
@@ -217,6 +217,9 @@ class _MOVIEPARADISEOPS:
 
     def build_index(self, cfg: Mapping[str, Any], *, feature: str) -> Mapping[str, dict[str, Any]]:
         return MOVIEPARADISEModule(cfg).build_index(feature)
+
+    def capture_done(self) -> None:
+        drop_capture_files()
 
     def add(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]], *, feature: str, dry_run: bool = False) -> dict[str, Any]:
         return MOVIEPARADISEModule(cfg).add(feature, items, dry_run=dry_run)

@@ -1,6 +1,7 @@
 # CrossWatch test scripts
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -64,7 +65,7 @@ class FakeServer:
 
 
 @pytest.fixture()
-def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> FakeServer:
+def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Iterator[FakeServer]:
     from providers.sync.silo import _common
 
     fake = FakeServer()
@@ -78,7 +79,7 @@ def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> FakeServer:
 def _adapter(media_info: bool = False) -> Any:
     from providers.sync._mod_SILO import SILOModule
 
-    block = dict(CREDS)
+    block: dict[str, Any] = dict(CREDS)
     if media_info:
         block["collection"] = {"media_info": True}
     return SILOModule({"silo": block})
@@ -108,7 +109,7 @@ def test_collection_media_info_is_opt_in_best_version_and_cached(server: FakeSer
 
     from providers.sync.silo import _common
 
-    _common._LIBRARIES.clear()
+    _common.forget_library(_adapter(media_info=True))
     server.calls.clear()
     again = _adapter(media_info=True).build_index("collection")
     assert again["tmdb:100"]["media_info"] == movie["media_info"]
@@ -141,7 +142,7 @@ def test_failed_media_lookup_keeps_cached_media_info(server: FakeServer) -> None
     from providers.sync.silo import _common
 
     first = _adapter(media_info=True).build_index("collection")
-    _common._LIBRARIES.clear()
+    _common.forget_library(_adapter(media_info=True))
     server.pages["movie"][0]["added_at"] = "2026-10-28T09:00:00Z"
     del server.details["movie-tmdb-100"]
     again = _adapter(media_info=True).build_index("collection")

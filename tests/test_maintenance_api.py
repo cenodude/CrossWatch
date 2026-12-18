@@ -77,6 +77,33 @@ def test_clear_provider_cache_preserves_user_runtime_files(tmp_path, monkeypatch
     assert (identity_dir / "index.json").exists()
 
 
+def test_clear_cache_also_removes_provider_cache_subfolders(tmp_path, monkeypatch) -> None:
+    state_dir = tmp_path / ".cw_state"
+    cleared = [
+        state_dir / "playlist_memo" / "trakt.aaaa.bbbb.json",
+        state_dir / "playlist_memo" / "lists" / "trakt.aaaa.json",
+        state_dir / "punchplay" / "written.cccc.history.json",
+        tmp_path / "state" / "movieparadise" / "dddd.capture.json",
+    ]
+    kept = [
+        state_dir / "punchplay" / "feed.cccc.json",
+        tmp_path / "state" / "movieparadise" / "dddd.json",
+    ]
+    for path in cleared + kept:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (tmp_path / "cache", tmp_path, state_dir, None, None, None))
+
+    scanned = {item["name"] for item in maintenanceAPI._scan_provider_cache()["files"]}
+    assert {p.name for p in cleared} <= scanned
+    assert not {p.name for p in kept} & scanned
+    removed = set(maintenanceAPI._clear_cw_state_files())
+
+    assert removed == {p.name for p in cleared}
+    assert not any(p.exists() for p in cleared)
+    assert all(p.exists() for p in kept)
+
+
 def test_clear_provider_cache_returns_cleanup_receipt(tmp_path, monkeypatch) -> None:
     state_dir = tmp_path / ".cw_state"
     state_dir.mkdir()

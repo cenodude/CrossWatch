@@ -286,6 +286,7 @@ def _unres_flush() -> None:
         except Exception:
             pass
     _UNRES_DIRTY.clear()
+    _UNRES_CACHE.clear()
 
 
 def _freeze(item: Mapping[str, Any], *, reason: str) -> None:
@@ -443,7 +444,7 @@ def _item_meta(http: Any, item_id: str | None) -> Mapping[str, Any] | None:
         raise RuntimeError("emby_item_lookup_invalid_response") from exc
     if not isinstance(body, Mapping):
         raise RuntimeError("emby_item_lookup_invalid_response")
-    _item_meta_cache[iid] = dict(body)
+    _item_meta_cache[iid] = {key: body.get(key) for key in ("Type", "ProviderIds", "ProductionYear")}
     return _item_meta_cache[iid]
 
 def _pids_to_ids(pids: Any) -> dict[str, str]:
@@ -795,8 +796,7 @@ def _dst_user_states(http: Any, uid: str, iids: Iterable[Any], *, chunk_size: in
             if not iid:
                 continue
             ud = row.get("UserData") or {}
-            play_count = int(ud.get("PlayCount") or 0)
-            played = bool(ud.get("Played") is True or play_count > 0)
+            played = ud.get("Played") is True
             ts = _played_ts_from_row(row)
             out[iid] = (played, ts)
     return out
@@ -807,8 +807,21 @@ def _dst_user_state(http: Any, uid: str, iid: str) -> tuple[bool, int | None]:
 
 
 # history index
+def _release_read_caches() -> None:
+    _item_meta_cache.clear()
+    _item_ids_cache.clear()
+    _series_fallback_cache.clear()
+
+
 @retained_read
 def build_index(adapter: Any, since: Any | None = None, limit: int | None = None, item_ids: list[str] | None = None) -> dict[str, dict[str, Any]]:
+    try:
+        return _build_index(adapter, since, limit, item_ids)
+    finally:
+        _release_read_caches()
+
+
+def _build_index(adapter: Any, since: Any | None, limit: int | None, item_ids: list[str] | None) -> dict[str, dict[str, Any]]:
     prog_mk = getattr(adapter, "progress_factory", None)
     prog: Any = prog_mk("history") if callable(prog_mk) else None
 
@@ -816,9 +829,7 @@ def build_index(adapter: Any, since: Any | None = None, limit: int | None = None
     uid = adapter.cfg.user_id
 
     # Per-run caches
-    _item_meta_cache.clear()
-    _item_ids_cache.clear()
-    _series_fallback_cache.clear()
+    _release_read_caches()
     series_cache: dict[str, dict[str, Any] | None] = {}
     played_ts_cache: dict[str, int | None] = {}
     page_size = _history_page_size(adapter)

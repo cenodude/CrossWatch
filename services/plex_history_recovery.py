@@ -535,7 +535,7 @@ def _scan_database(job, cfg, adapter, progress, check_cancel):
 def _scan(job, cfg):
     from api import syncAPI
     from providers.sync._mod_PLEX import PLEXModule
-    from providers.sync.plex._common import cloud_wait_budget, isolated_plex_context
+    from providers.sync.plex._common import cloud_wait_budget, isolated_plex_context, release_id_files_when_idle
     from providers.sync.plex._recovery import scan
 
     def check_cancel():
@@ -609,6 +609,7 @@ def _scan(job, cfg):
         with rt[2]:
             if rt[1].get("SYNC") is threading.current_thread():
                 rt[1].pop("SYNC", None)
+        release_id_files_when_idle()
 
 
 @router.get("/options")

@@ -367,6 +367,7 @@ class MDBLISTClient:
                 "get_per_sec": float(cfg.rate_get_per_sec or 0.0),
                 "post_per_sec": float(cfg.rate_post_per_sec or 0.0),
             }
+            self.session._read_posts = ("/sync/state/",)
         except Exception:
             pass
 

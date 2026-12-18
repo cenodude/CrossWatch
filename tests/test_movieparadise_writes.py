@@ -61,7 +61,7 @@ def api(monkeypatch: pytest.MonkeyPatch, tmp_path):
 
     mp_http.reset()
     mp_http.record_capabilities("user:1", {"limits": {"tier": "premium"}})
-    _common._RUN_FEEDS.clear()
+    _common._FEED_RUNS.clear()
     writes: list[dict[str, Any]] = []
     answers: list[Any] = []
 
@@ -85,7 +85,7 @@ def api(monkeypatch: pytest.MonkeyPatch, tmp_path):
     monkeypatch.setattr(_common, "_pause", lambda seconds: None)
     yield writes, answers
     mp_http.reset()
-    _common._RUN_FEEDS.clear()
+    _common._FEED_RUNS.clear()
 
 
 def _module(**cfg: Any):

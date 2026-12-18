@@ -15,7 +15,8 @@ from typing import Any
 from cw_platform.status_mapping import Capabilities, Observation, ReadState, Status
 from providers.sync._pagination import page_numbers
 from providers.sync._status_mapping import NativeStatusAdapter, Record, digest, echo_failures, observation, skipped, write_batches
-from ._common import TraktPager, _read_json, _write_json, history_removed_at, real_total, state_file
+from ._common import (TraktPager, _pair_scope, _read_json, _write_json, account_state_file, fetch_user_settings, headers_for_adapter,
+                      history_removed_at, real_total, removed_history_ids, state_file)
 
 
 BASE = "https://api.trakt.tv"
@@ -32,8 +33,7 @@ LISTS = {
 }
 PROTECTED = ("history", "watchlist", "ratings", "playback", "notes")
 DELTA_MARGIN = 300
-_CACHE: dict[str, dict[str, Any]] = {}
-_CACHE_LOCK = threading.Lock()
+_STATUS_LOCK = threading.Lock()
 
 
 def object_read(adapter, path, **kwargs):
@@ -194,16 +194,53 @@ class StatusAdapter(NativeStatusAdapter):
         identity = f"{self.cfg.get('_cw_provider_instance') or 'default'}|{block.get('access_token') or ''}"
         return hashlib.sha256(identity.encode()).hexdigest()
 
+    def account_key(self, adapter):
+        instance = str(self.cfg.get("_cw_provider_instance") or "default")
+        token = self.cache_key()[:20]
+        try:
+            settings = fetch_user_settings(adapter.client.session, headers_for_adapter(adapter),
+                                           timeout=float(getattr(adapter.cfg, "timeout", 15.0) or 15.0),
+                                           max_retries=int(getattr(adapter.cfg, "max_retries", 3) or 3))
+        except Exception:
+            settings = None
+        user = settings.get("user") if isinstance(settings, Mapping) else None
+        user = user if isinstance(user, Mapping) else {}
+        raw_ids = user.get("ids")
+        ids = raw_ids if isinstance(raw_ids, Mapping) else {}
+        account = str(ids.get("uuid") or ids.get("slug") or user.get("username") or "").strip()
+        known_path = account_state_file("trakt_accounts.json")
+        with _STATUS_LOCK:
+            known = _read_json(known_path, account_wide=True)
+            known = known if isinstance(known, Mapping) else {}
+            entry = known.get(instance)
+            if account:
+                if entry != {"token": token, "account": account}:
+                    _write_json(known_path, {**known, instance: {"token": token, "account": account}}, account_wide=True)
+            elif isinstance(entry, Mapping) and entry.get("token") == token:
+                account = str(entry.get("account") or "").strip()
+        if not account:
+            return self.cache_key()
+        identity = f"{instance}|account:{account}"
+        return hashlib.sha256(identity.encode()).hexdigest()
+
     def read(self):
         adapter = self.adapter()
         now = time.time()
         before = object_read(adapter, "/sync/last_activities")
         if not before.get("all"):
             raise RuntimeError("trakt_status_invalid_activities")
-        cache_id = self.cache_key()
-        path_file = state_file(f"trakt_status.{cache_id[:20]}.json")
-        with _CACHE_LOCK:
-            cache = copy.deepcopy(_CACHE.get(cache_id) or self.stored(path_file))
+        cache_id = self.account_key(adapter)
+        path_file = account_state_file(f"trakt_status.{cache_id[:20]}.json")
+        legacy = f"trakt_status.{self.cache_key()[:20]}"
+        moved = False
+        with _STATUS_LOCK:
+            cache = self.stored(path_file)
+            if not cache["lists"] and account_state_file(f"{legacy}.json") != path_file:
+                cache = self.stored(account_state_file(f"{legacy}.json"))
+                moved = bool(cache["lists"])
+            if not cache["lists"] and _pair_scope() is not None:
+                cache = self.stored(state_file(f"{legacy}.json"))
+                moved = True
         fetched = False
         lists = {}
         for name, (path, params, fields) in LISTS.items():
@@ -213,7 +250,10 @@ class StatusAdapter(NativeStatusAdapter):
             if fresh and entry[0] == marker:
                 lists[name] = entry[2]
                 continue
-            rows = history_delta(adapter, entry[2]) if fresh and name == "history" and history_removed_at() < entry[1] else None
+            rows = None
+            if fresh and name == "history" and history_removed_at() < entry[1]:
+                removed = removed_history_ids()
+                rows = history_delta(adapter, [row for row in entry[2] if str(row.get("id")) not in removed])
             if rows is None:
                 rows = [compact_row(row) for row in read_pages(adapter, path, **params)]
                 cache["lists"][name] = [marker, now, rows]
@@ -311,15 +351,23 @@ class StatusAdapter(NativeStatusAdapter):
                                  {"partial": partial, "completed": completed, "has_history": bool(counts[key]), "has_playback": key in active})
         if fetched and before != object_read(adapter, "/sync/last_activities"):
             raise RuntimeError("trakt_status_snapshot_changed")
-        with _CACHE_LOCK:
-            _CACHE[cache_id] = {"lists": cache["lists"], "progress": kept_progress}
-        if fetched or kept_progress != cache["progress"]:
-            _write_json(path_file, {"version": 1, "lists": cache["lists"], "progress": kept_progress})
+        if fetched or moved or kept_progress != cache["progress"]:
+            with _STATUS_LOCK:
+                written = _write_json(path_file, {"version": 1, "lists": cache["lists"], "progress": kept_progress}, account_wide=True)
+                token_file = account_state_file(f"{legacy}.json")
+                if written and (moved or (token_file != path_file and token_file.exists())):
+                    for old in path_file.parent.glob(f"{legacy}*.json"):
+                        if old == path_file:
+                            continue
+                        try:
+                            old.unlink(missing_ok=True)
+                        except OSError:
+                            pass
         return result
 
     @staticmethod
     def stored(path):
-        doc = _read_json(path)
+        doc = _read_json(path, account_wide=True)
         if (not isinstance(doc, Mapping) or doc.get("version") != 1 or not isinstance(doc.get("lists"), Mapping)
                 or not isinstance(doc.get("progress"), Mapping)):
             return {"lists": {}, "progress": {}}

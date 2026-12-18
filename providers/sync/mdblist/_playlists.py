@@ -3,9 +3,6 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
-import copy
-import time
-
 from cw_platform.interactive_reads import remember_resource, retained_read
 
 from typing import Any, Iterable, Mapping, Sequence
@@ -27,6 +24,7 @@ from cw_platform.playlists import (
 )
 from cw_platform.run_control import SyncCancelled
 
+from .._playlist_memo import memo_drop, memo_get, memo_lists, memo_put
 from .._log import log as cw_log
 from . import _watchlist as feat_watchlist
 from ._common import CursorPager, cfg_section, has_auth, mdblist_request, require_page
@@ -55,9 +53,6 @@ _WRITE_GROUPS = {"movie": "movies", "show": "shows", "season": "seasons", "episo
 _MDBLIST_HOSTS = {"mdblist.com", "www.mdblist.com"}
 _RESERVED_LIST_PATHS = {"user", "liked", "top", "curated", "search", "official", "share", "recommended", "external"}
 _LIKED_PAGE = 100
-_SNAPSHOT_MEMO_TTL = 6 * 3600.0
-_SNAPSHOT_MEMO_MAX = 16
-_SNAPSHOT_MEMO: dict[tuple[str, str], tuple[float, tuple[str, Any], list[PlaylistItem]]] = {}
 
 
 def _info(event: str, **fields: Any) -> None:
@@ -287,6 +282,7 @@ def list_resources(adapter: Any) -> list[PlaylistResource]:
     if not (200 <= r.status_code < 300):
         _warn("http_failed", op="list_resources", status=r.status_code)
         raise MDBListPlaylistError(f"mdblist list discovery failed: http {r.status_code}")
+    complete = bool((r.text or "").strip())
     data = _body(r, [])
     rows = data if isinstance(data, list) else (data.get("lists") if isinstance(data, Mapping) else None)
     if not isinstance(rows, list):
@@ -294,13 +290,16 @@ def list_resources(adapter: Any) -> list[PlaylistResource]:
     out: list[PlaylistResource] = [_watchlist_resource(adapter)]
     known: set[str] = set()
     for row in rows:
-        if not isinstance(row, Mapping):
-            continue
-        res = _resource_from_list(adapter, row)
+        res = _resource_from_list(adapter, row) if isinstance(row, Mapping) else None
         if res:
             known.add(res.id)
             out.append(res)
+        else:
+            complete = False
+    owned = set(known)
     out.extend(_liked_resources(adapter, known))
+    if complete:
+        memo_lists("mdblist", _instance_id(adapter), owned)
     _info("list_resources_done", count=len(out))
     return out
 
@@ -414,26 +413,26 @@ def _snapshot_stamp(resource: PlaylistResource) -> tuple[str, Any] | None:
 
 
 def _memo_get(adapter: Any, lid: str, stamp: tuple[str, Any] | None) -> list[PlaylistItem] | None:
-    if stamp is None:
-        return None
-    hit = _SNAPSHOT_MEMO.get((_instance_id(adapter), lid))
-    if not hit or hit[1] != stamp or (time.time() - hit[0]) > _SNAPSHOT_MEMO_TTL:
-        return None
-    return copy.deepcopy(hit[2])
+    return memo_get("mdblist", _instance_id(adapter), lid, stamp)
 
 
 def _memo_put(adapter: Any, lid: str, stamp: tuple[str, Any] | None, items: list[PlaylistItem]) -> None:
-    if stamp is None:
-        return
-    key = (_instance_id(adapter), lid)
-    _SNAPSHOT_MEMO.pop(key, None)
-    _SNAPSHOT_MEMO[key] = (time.time(), stamp, copy.deepcopy(items))
-    while len(_SNAPSHOT_MEMO) > _SNAPSHOT_MEMO_MAX:
-        _SNAPSHOT_MEMO.pop(next(iter(_SNAPSHOT_MEMO)))
+    memo_put("mdblist", _instance_id(adapter), lid, stamp, items)
 
 
 def _memo_drop(adapter: Any, lid: str) -> None:
-    _SNAPSHOT_MEMO.pop((_instance_id(adapter), lid), None)
+    memo_drop("mdblist", _instance_id(adapter), lid)
+
+
+def _odd_rows(data: Any) -> bool:
+    if isinstance(data, list):
+        groups: list[Any] = [data]
+    elif isinstance(data, Mapping):
+        keys = ("movies", "shows") if "movies" in data or "shows" in data else ("results", "items")
+        groups = [data.get(k) for k in keys if data.get(k) is not None]
+    else:
+        return False
+    return any(not isinstance(g, list) or not all(isinstance(row, Mapping) for row in g) for g in groups)
 
 
 def get_snapshot(adapter: Any, playlist_id: Any) -> PlaylistSnapshot:
@@ -460,6 +459,8 @@ def get_snapshot(adapter: Any, playlist_id: Any) -> PlaylistSnapshot:
     token = _share_token(lid)
     items_url = _share_url(URL_SHARE_ITEMS, token) if token else URL_LIST_ITEMS.format(id=lid)
     pos = 0
+    raw = 0
+    total: int | None = None
     while True:
         r = mdblist_request(
             adapter,
@@ -478,8 +479,13 @@ def get_snapshot(adapter: Any, playlist_id: Any) -> PlaylistSnapshot:
             raise MDBListPlaylistError("MDBList playlist read failed")
         data = r.json() if (r.text or "").strip() else {}
         require_page(data, "playlist")
+        if _odd_rows(data):
+            _warn("list_read_invalid", list_id=_log_id(lid))
+            raise MDBListPlaylistError("MDBList playlist read invalid")
         more = pager.advance(data, r)
-        rows, _total = _parse_rows_and_total(data)
+        rows, page_total = _parse_rows_and_total(data)
+        total = page_total if page_total is not None else total
+        raw += len(rows)
         for row in rows:
             media = _normalize_row(row)
             rank = _as_int(row.get("rank"))
@@ -495,8 +501,15 @@ def get_snapshot(adapter: Any, playlist_id: Any) -> PlaylistSnapshot:
         if not more:
             break
 
+    if total is not None and raw < total:
+        _warn("list_read_incomplete", list_id=_log_id(lid), rows=raw, expected=total)
+        raise MDBListPlaylistError("MDBList playlist read incomplete")
+    listed = _as_int(resource.extra.get("item_count")) if resource.extra.get("static") else None
     items.sort(key=lambda it: (it.position is None, it.position if it.position is not None else 0))
-    _memo_put(adapter, lid, stamp, items)
+    if all(count is None or count == raw for count in (total, listed)):
+        _memo_put(adapter, lid, stamp, items)
+    else:
+        _warn("list_read_short", list_id=_log_id(lid), rows=raw, expected=total, listed=listed)
     _info("snapshot_done", list_id=_log_id(lid), count=len(items))
     return PlaylistSnapshot(resource=resource, items=items, checkpoint=None)
 

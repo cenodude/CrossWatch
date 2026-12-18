@@ -40,7 +40,7 @@ class Server:
         return self.rows[str(rk)]
 
 
-def adapter(server=None, pair="pair/a", user="viewer"):
+def adapter(server=None, pair: str | None = "pair/a", user="viewer"):
     return SimpleNamespace(client=SimpleNamespace(server=server or Server()), libraries=lambda **kwargs: [],
                            config={"_cw_pair_scope": pair, "plex": {"username": user, "strict_id_matching": True}})
 
@@ -70,11 +70,11 @@ def test_query_hits_and_misses_are_reused_across_batches_and_refresh_next_run():
     srv.matches["tmdb://2"] = "22"
     log_run_id.set("run2")
     assert progress._resolve_rating_key(adapter(srv), sources[1]) == "22"
-    assert len(srv.queries) == first_count + 1
+    assert first_count is not None and len(srv.queries) == first_count + 1
 
 
 @pytest.mark.parametrize("change", ["pair", "user", "token", "base", "machine", "libraries", "run", "feature"])
-def test_lookup_cache_cannot_cross_scope(change):
+def test_lookup_cache_cannot_cross_scope(change: str):
     srv = Server()
     ad = adapter(srv)
     key, _ = history._index_cache_context(ad, set(), "progress")
@@ -140,6 +140,18 @@ def test_episode_cache_sees_new_episodes_on_next_run():
         if episode == 1:
             rows.append(SimpleNamespace(ratingKey="102", parentIndex=0, index=2))
     assert len(calls) == 2
+
+
+def test_episode_lists_leave_ram_after_the_run_and_are_never_kept_outside_one():
+    srv = Server()
+    show = SimpleNamespace(ratingKey="10", _server=srv, episodes=lambda: [SimpleNamespace(ratingKey="101", parentIndex=0, index=1)])
+    assert common.episode_rating_key_from_show(show, 0, 1) == "101"
+    assert common._SHOW_EPISODE_CACHE
+    common._release_id_files()
+    assert not common._SHOW_EPISODE_CACHE
+    log_run_id.set("")
+    assert common.episode_rating_key_from_show(show, 0, 1) == "101"
+    assert not common._SHOW_EPISODE_CACHE
 
 
 def test_no_pair_scope_never_shares_queries_between_adapters():

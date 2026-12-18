@@ -50,6 +50,13 @@ def _isolated_plex_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(plex_common, "STATE_DIR", tmp_path / "plex_state")
     monkeypatch.setattr(plex_common, "_CLOUD_IDS", None)
     monkeypatch.setattr(plex_common, "_CLOUD_IDS_DIRTY", False)
+    monkeypatch.setattr(plex_common, "_IDS_LOADED", False)
+    monkeypatch.setattr(plex_common, "_IDS_DIRTY", False)
+    monkeypatch.setattr(plex_common, "_HYDRATE_FAILED", set())
+    monkeypatch.setattr(plex_common, "_IDS_CLEARED", False)
+    monkeypatch.setattr(plex_common, "_IDS_GROUPS", set())
+    monkeypatch.setattr(plex_common, "_IDS_FORGOTTEN", set())
+    monkeypatch.setattr(plex_common, "_IDS_GROUP_SCOPES", {})
 
 
 @pytest.fixture(autouse=True)

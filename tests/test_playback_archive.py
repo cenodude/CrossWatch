@@ -11,7 +11,7 @@ import pytest
 from cw_platform.event_archive import playback_recorder, recorder, scrobble_recorder
 from cw_platform.event_archive.db import connect
 from cw_platform.event_archive.groups import correlate, list_groups
-from providers.scrobble.scrobble import Dispatcher, ScrobbleEvent
+from providers.scrobble.scrobble import Dispatcher, ScrobbleAction, ScrobbleEvent
 from providers.webhooks.dispatch import _event
 
 
@@ -28,7 +28,7 @@ def archive(monkeypatch, tmp_path):
     c.close()
 
 
-def event(action="start", **changes):
+def event(action: ScrobbleAction = "start", **changes):
     return replace(ScrobbleEvent(action, "movie", {"imdb": "tt0298203"}, "8 Mile", 2002,
                                 None, None, 2, "alice", "server", "session", {}), **changes)
 
@@ -39,7 +39,8 @@ def detail(c):
 
 def test_pause_resume_stop_share_one_record_and_survive_refresh(archive):
     c, cfg, clock = archive
-    for action, status in [("start", "running"), ("pause", "paused"), ("start", "running"), ("stop", "stopped")]:
+    steps: list[tuple[ScrobbleAction, str]] = [("start", "running"), ("pause", "paused"), ("start", "running"), ("stop", "stopped")]
+    for action, status in steps:
         playback_recorder.record_playback(event(action), cfg)
         correlate(conn=c)
         assert list_groups(domain="scrobble", conn=c)["items"][0]["status"] == status
@@ -96,12 +97,21 @@ def test_confirmed_completion_is_not_downgraded_by_stop(archive):
     assert c.execute("SELECT COUNT(*) FROM event_groups").fetchone()[0] == 1
 
 
+@pytest.mark.parametrize("watched,expected", [(False, 0), (True, 1)])
+def test_stop_below_watched_threshold_is_not_recorded_as_completed(archive, monkeypatch, watched, expected):
+    c, cfg, clock = archive
+    calls = _stale_calls(monkeypatch)
+    scrobble_recorder.record_watch(event("stop", progress=12), action="stop", source_provider="plex", destination_provider="scrob", watched=watched)
+    assert c.execute("SELECT COUNT(*) FROM events WHERE event_type='scrobble_completed'").fetchone()[0] == expected
+    assert calls == [("plex", "default"), ("scrob", "default")]
+
+
 def test_dispatch_records_original_stop_even_if_sink_deduplicates_pause(archive):
     c, cfg, clock = archive
     sent = []
     class Sink:
-        def send(self, ev, cfg=None):
-            sent.append(ev.action)
+        def send(self, event, cfg=None):
+            sent.append(event.action)
     dispatcher = Dispatcher([Sink()], cfg_provider=lambda: cfg)
     dispatcher.dispatch(event("pause"))
     dispatcher.dispatch(event("pause", raw={"_cw_playback_action": "stop"}))
@@ -149,7 +159,7 @@ def test_enriched_destination_ids_keep_the_source_thread(archive):
 
 def _skipping_sink(reason):
     class Sink:
-        def send(self, ev, cfg=None):
+        def send(self, event, cfg=None):
             return {"ok": True, "skipped": True, "reason": reason}
     return Sink()
 
@@ -251,7 +261,7 @@ def test_dispatcher_marks_continue_watching_stale_after_a_delivered_pause(archiv
     cfg["scrobble"]["watch"]["route_sink"] = sink
 
     class Sink:
-        def send(self, ev, cfg=None):
+        def send(self, event, cfg=None):
             return dict(result)
 
     Dispatcher([Sink()], cfg_provider=lambda: cfg).dispatch(event("pause"))

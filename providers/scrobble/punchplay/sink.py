@@ -431,7 +431,7 @@ class PunchPlaySink(ScrobbleSink):
             return
 
         if archived:
-            self._archive(event, action, src, src_inst, progress_pct)
+            self._archive(event, action, src, src_inst, progress_pct, watched=watched)
 
         if action == "stop" and watched:
             note_play("punchplay", self.instance_id, play_tokens(event))
@@ -464,6 +464,7 @@ class PunchPlaySink(ScrobbleSink):
         *,
         status: str = "",
         reason: str = "",
+        watched: bool = True,
     ) -> None:
         try:
             extra: dict[str, Any] = {}
@@ -479,6 +480,7 @@ class PunchPlaySink(ScrobbleSink):
                 destination_provider="punchplay",
                 destination_instance=self.instance_id,
                 progress=progress_pct,
+                watched=watched,
                 **extra,
             )
         except Exception:

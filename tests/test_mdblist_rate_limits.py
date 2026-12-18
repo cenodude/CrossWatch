@@ -149,3 +149,18 @@ def test_scrobble_sink_does_not_retry_a_daily_limit(monkeypatch):
 
     assert result == {"ok": False, "status": 429, "error": "daily_limit"}
     assert len(calls) == 1 and sleeps == []
+
+
+def test_state_lookups_are_paced_as_reads_and_other_posts_as_writes(monkeypatch):
+    from providers.sync._mod_MDBLIST import MDBLISTModule
+
+    session = MDBLISTModule(cfg()).client.session
+    buckets = []
+    monkeypatch.setattr(session._rate_limiter, "wait", lambda bucket: buckets.append(bucket) or 0.0)
+    monkeypatch.setattr(_mod_common.requests.Session, "request", lambda self, method, url, **kw: reply(200))
+
+    session.request("POST", "https://api.mdblist.com/sync/state/movie/tmdb", json={"ids": [1]})
+    session.request("POST", "https://api.mdblist.com/sync/watched", json={})
+    session.request("GET", "https://api.mdblist.com/sync/watched")
+
+    assert buckets == ["GET", "POST", "GET"]

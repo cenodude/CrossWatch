@@ -41,10 +41,10 @@ def _pages(rows, per_page=1):
 
 
 @pytest.fixture(autouse=True)
-def _clear_memo():
-    pl._SNAPSHOT_MEMO.clear()
-    yield
-    pl._SNAPSHOT_MEMO.clear()
+def _clear_memo(monkeypatch, tmp_path):
+    from providers.sync import _playlist_memo as playlist_memo
+
+    monkeypatch.setattr(playlist_memo, "_memo_dir", lambda: tmp_path / "playlist_memo")
 
 
 def _adapter(monkeypatch, routes):
@@ -252,3 +252,18 @@ def test_created_list_is_remembered_before_seeding(monkeypatch):
     res = pl.create(adapter, "New", items=[{"type": "movie", "ids": {"tmdb": 949}}])
     assert res.id == "900" and remembered == ["900"]
     assert ("POST", f"{B}/sync/lists/900/items") in [(c[0], c[1]) for c in calls]
+
+
+def test_a_list_without_an_id_keeps_every_memo(monkeypatch):
+    from providers.sync import _playlist_memo as playlist_memo
+    from cw_platform.playlists import PlaylistItem
+
+    answer = {"body": [OWN, SMART]}
+    adapter, _calls = _adapter(monkeypatch, {("GET", f"{B}/sync/lists"): lambda params: answer["body"]})
+    stamp = ("2026-11-01T00:00:00Z", 1)
+    item = [PlaylistItem(key="tmdb:949", item={"type": "movie", "ids": {"tmdb": "949"}})]
+    pl.list_resources(adapter)
+    playlist_memo.memo_put("flicklist", pl._instance_id(adapter), "10", stamp, item)
+    answer["body"] = [{"name": "Odd"}, SMART]
+    pl.list_resources(adapter)
+    assert playlist_memo.memo_get("flicklist", pl._instance_id(adapter), "10", stamp) == item

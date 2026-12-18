@@ -65,10 +65,10 @@ def _adapter(monkeypatch: pytest.MonkeyPatch, routes: dict[tuple[str, str], Any]
 
 
 @pytest.fixture(autouse=True)
-def _clear_memo():
-    pl._SNAPSHOT_MEMO.clear()
-    yield
-    pl._SNAPSHOT_MEMO.clear()
+def _clear_memo(monkeypatch, tmp_path):
+    from providers.sync import _playlist_memo as playlist_memo
+
+    monkeypatch.setattr(playlist_memo, "_memo_dir", lambda: tmp_path / "playlist_memo")
 
 
 def test_manifest_declares_playlists():
@@ -237,3 +237,17 @@ def test_reorder_is_refused_on_shared_lists_before_any_call(monkeypatch):
         pl.reorder(adapter, "3", ["tmdb:949"])
     assert not [c for c in session.calls if c[0] != "GET"]
     assert not [c for c in session.calls if c[1] == "lists/3/items"]
+
+
+def test_a_list_without_an_id_keeps_every_memo(monkeypatch):
+    from providers.sync import _playlist_memo as playlist_memo
+    from cw_platform.playlists import PlaylistItem
+
+    adapter, session = _adapter(monkeypatch, {})
+    stamp = ("2026-11-01T02:32:20Z", 4)
+    item = [PlaylistItem(key="tmdb:949", item={"type": "movie", "ids": {"tmdb": "949"}})]
+    pl.list_resources(adapter)
+    playlist_memo.memo_put("floppy", pl._instance_id(adapter), "2", stamp, item)
+    session.routes[("GET", "lists")] = _page([WATCHLIST, {**MINE, "id": None}, SHARED])
+    pl.list_resources(adapter)
+    assert playlist_memo.memo_get("floppy", pl._instance_id(adapter), "2", stamp) == item

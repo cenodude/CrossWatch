@@ -57,6 +57,7 @@ _PENDING_RUNS: set[str] = set()
 _RERUN: dict[str, list[str]] = {}
 _DELAYED: dict[str, threading.Timer] = {}
 _CACHE: dict[str, tuple[int, int, dict[str, Any]]] = {}
+_VIEW_OK: dict[str, tuple[int, int, bool]] = {}
 _NEXT_CHANGE: dict[str, int] = {}
 
 
@@ -146,6 +147,10 @@ def _write(path: Path, data: Mapping[str, Any] | bytes) -> None:
     tmp.write_bytes(data if isinstance(data, bytes) else _encode(data))
     tmp.replace(path)
     _CACHE.pop(str(path), None)
+    _VIEW_OK.pop(str(path), None)
+    if path.name.endswith(".view.json"):
+        stat = path.stat()
+        _VIEW_OK[str(path)] = (stat.st_mtime_ns, stat.st_size, True)
 
 
 def _unlink(path: Path) -> None:
@@ -154,6 +159,7 @@ def _unlink(path: Path) -> None:
     except Exception:
         pass
     _CACHE.pop(str(path), None)
+    _VIEW_OK.pop(str(path), None)
 
 
 def device_of(instance_id: Any) -> str:
@@ -756,6 +762,7 @@ def _reset_viewer(cfg: Mapping[str, Any] | None, device: str, viewer_id: str, in
     for old in _root().glob(_viewer_path(device, viewer_id, "changes.*.log").name):
         _unlink(old)
     _unlink(_path(inst, "inventory"))
+    _unlink(_path(inst, "head"))
     _unlink(_path(inst, "staging"))
     current = binding(cfg, device)
     viewers = dict(current["viewers"])
@@ -1163,6 +1170,7 @@ def receive_upload(cfg: Mapping[str, Any] | None, device: Any, body: Mapping[str
             _write(inventory_path, inventory_bytes)
             _write(view_path, view_bytes)
             _save_changes(dev, viewer_id, changes)
+            _save_head(inst, inventory)
             _update_seq(dev, viewer_id, applied_upload_seq=max(upload_seq, _applied_upload_seq(dev, viewer_id)))
             if staging.get("upload_seq"):
                 staging.setdefault("deltas", []).append({"rows": rows})
@@ -1249,42 +1257,103 @@ def receive_upload(cfg: Mapping[str, Any] | None, device: Any, body: Mapping[str
         _write(view_path, view_bytes)
         _save_changes(dev, viewer_id, changes)
         _write(inventory_path, inventory_bytes)
+        _save_head(inst, new_inventory)
         _update_seq(dev, viewer_id, applied_upload_seq=max(upload_seq, _applied_upload_seq(dev, viewer_id)))
         _unlink(staging_path)
     return {"ok": True, "mode": "full", "complete": True, "instance": inst}
 
 
-def _inventory_for(cfg: Mapping[str, Any] | None, instance_id: Any) -> dict[str, Any] | None:
+def _save_head(inst: str, inventory: Mapping[str, Any]) -> None:
+    _write(_path(inst, "head"), {"complete": inventory.get("complete") is True, "viewer_id": inventory.get("viewer_id") or "",
+                                 "generation": inventory.get("generation") or "", "stamp": secrets.token_hex(8),
+                                 "sources": list(inventory.get("sources") or [])})
+
+
+def _head(inst: str) -> dict[str, Any]:
+    head_path, inventory_path = _path(inst, "head"), _path(inst, "inventory")
+    try:
+        written = inventory_path.stat().st_mtime_ns
+    except Exception:
+        return {}
+    try:
+        current = head_path.stat().st_mtime_ns >= written
+    except Exception:
+        current = False
+    if current:
+        return _cached(head_path)
+    inventory = _read(inventory_path)
+    if inventory.get("complete") is not True:
+        return {}
+    _save_head(inst, inventory)
+    return _cached(head_path)
+
+
+def _view_ok(path: Path) -> bool:
+    try:
+        stat = path.stat()
+    except Exception:
+        return False
+    hit = _VIEW_OK.get(str(path))
+    if hit and hit[0] == stat.st_mtime_ns and hit[1] == stat.st_size:
+        return hit[2]
+    try:
+        ok = _read_strict(path) is not None
+    except StateUnreadable as exc:
+        if isinstance(exc.__cause__, OSError):
+            return False
+        ok = False
+    _VIEW_OK[str(path)] = (stat.st_mtime_ns, stat.st_size, ok)
+    return ok
+
+
+def _ready_head(cfg: Mapping[str, Any] | None, instance_id: Any) -> dict[str, Any] | None:
     inst = normalize_instance_id(instance_id)
     dev = device_of(inst)
     if not device_active(cfg, dev):
         return None
     with _LOCK:
-        inventory = _cached(_path(inst, "inventory"))
+        head = _head(inst)
         info = device_info(dev)
-    if inventory.get("complete") is not True:
+    viewer_id = head.get("viewer_id")
+    if head.get("complete") is not True or viewer_instance(cfg, dev, viewer_id) != inst:
         return None
-    if viewer_instance(cfg, dev, inventory.get("viewer_id")) != inst:
+    if head.get("generation") != _generation(viewer_id, info):
         return None
-    if inventory.get("generation") != _generation(inventory.get("viewer_id"), info):
+    with _LOCK:
+        if not _view_ok(_view_file(dev, viewer_id)):
+            return None
+    return head
+
+
+def _load_snapshot(cfg: Mapping[str, Any] | None, instance_id: Any) -> dict[str, Any] | None:
+    inst = normalize_instance_id(instance_id)
+    if _ready_head(cfg, inst) is None:
         return None
-    try:
-        with _LOCK:
-            if _cached_strict(_view_file(dev, inventory.get("viewer_id"))) is None:
-                return None
-    except StateUnreadable:
+    dev = device_of(inst)
+    with _LOCK:
+        head = _head(inst)
+        viewer_id = head.get("viewer_id")
+        inventory = _read(_path(inst, "inventory"))
+        try:
+            view = _read_strict(_view_file(dev, viewer_id))
+        except StateUnreadable:
+            _VIEW_OK.pop(str(_view_file(dev, viewer_id)), None)
+            raise
+    if view is None or inventory.get("complete") is not True or inventory.get("viewer_id") != viewer_id \
+            or inventory.get("generation") != head.get("generation"):
         return None
-    return inventory
+    return {"stamp": head.get("stamp"), "viewer_id": viewer_id, "generation": head.get("generation"),
+            "inventory": inventory, "entries": _map(view.get("entries")), "aliases": _aliases(view)}
 
 
 def addon_ready(cfg: Mapping[str, Any] | None, instance_id: Any) -> bool:
     inst = normalize_instance_id(instance_id)
     try:
-        if _inventory_for(cfg, inst) is not None:
+        if _ready_head(cfg, inst) is not None:
             return True
         if split_sync_user_id(inst) is not None:
             return False
-        return any(_inventory_for(cfg, user) is not None for user in _parent_sync_users(cfg, inst))
+        return any(_ready_head(cfg, user) is not None for user in _parent_sync_users(cfg, inst))
     except Exception:
         return False
 
@@ -1292,11 +1361,11 @@ def addon_ready(cfg: Mapping[str, Any] | None, instance_id: Any) -> bool:
 def viewer_only_parent(cfg: Mapping[str, Any] | None, instance_id: Any) -> bool:
     inst = normalize_instance_id(instance_id)
     try:
-        if split_sync_user_id(inst) is not None or uses_jsonrpc(cfg, inst) or _inventory_for(cfg, inst) is not None:
+        if split_sync_user_id(inst) is not None or uses_jsonrpc(cfg, inst) or _ready_head(cfg, inst) is not None:
             return False
         if binding(cfg, inst)["viewers"].get(inst):
             return False
-        return any(_inventory_for(cfg, user) is not None for user in _parent_sync_users(cfg, inst))
+        return any(_ready_head(cfg, user) is not None for user in _parent_sync_users(cfg, inst))
     except Exception:
         return False
 
@@ -1319,13 +1388,6 @@ def _live_by_identity(inventory: Mapping[str, Any], aliases: dict[str, str]) -> 
         for row in sorted(_dict(inventory.get(kind)).values(), key=lambda r: _int(r.get(id_key)) or 0):
             out.setdefault(_canonical(aliases, kind, row, shows), row)
     return out
-
-
-def _view_aliases(device: Any, viewer_id: Any) -> dict[str, str]:
-    view = _cached_strict(_view_file(device, viewer_id))
-    if view is None:
-        raise StateUnreadable(_view_file(device, viewer_id).name)
-    return _aliases(view)
 
 
 def _group_params(group: str, values: Mapping[str, Any]) -> dict[str, Any]:
@@ -1352,16 +1414,22 @@ def _item_ref(kind: str, meta: Mapping[str, Any]) -> dict[str, Any]:
 def pending_changes(cfg: Mapping[str, Any] | None, instance_id: Any) -> list[dict[str, Any]]:
     inst = normalize_instance_id(instance_id)
     with _LOCK:
-        inventory = _inventory_for(cfg, inst)
-        if inventory is None:
+        head = _ready_head(cfg, inst)
+        if head is None:
             return []
-        records = _load_changes(device_of(inst), inventory.get("viewer_id"))["records"]
-        aliases = _view_aliases(device_of(inst), inventory.get("viewer_id"))
-    live = _live_by_identity(inventory, aliases)
+        records = _load_changes(device_of(inst), head.get("viewer_id"))["records"]
+    waiting = sorted((rec for rec in records.values() if rec.get("status") == "pending"), key=lambda r: _int(r.get("seq")) or 0)
+    if not waiting:
+        return []
+    try:
+        snap = _load_snapshot(cfg, inst)
+    except StateUnreadable:
+        return []
+    if snap is None:
+        return []
+    live = _live_by_identity(snap["inventory"], snap["aliases"])
     out: list[dict[str, Any]] = []
-    for rec in sorted(records.values(), key=lambda r: _int(r.get("seq")) or 0):
-        if rec.get("status") != "pending":
-            continue
+    for rec in waiting:
         ident, group, kind = str(rec.get("ident")), str(rec.get("group")), str(rec.get("kind"))
         row = live.get(ident)
         if kind not in KIND_METHODS or group not in GROUPS:
@@ -1392,22 +1460,28 @@ def validate_change(method: Any, params: Mapping[str, Any] | None) -> tuple[str,
 
 
 def enqueue(cfg: Mapping[str, Any] | None, instance_id: Any, method: Any, params: Mapping[str, Any] | None,
-            *, generation: Any, identity: Any) -> list[int]:
+            *, generation: Any, identity: Any, snapshot: Mapping[str, Any] | None = None) -> list[int]:
     inst = normalize_instance_id(instance_id)
     name, clean = validate_change(method, params)
     id_key = WRITE_METHODS[name]
     kind = WRITE_KINDS[id_key]
     with _LOCK:
-        inventory = _inventory_for(cfg, inst)
-        if inventory is None:
+        head = _ready_head(cfg, inst)
+        if head is None:
             raise ValueError("addon_sync_waiting")
+        snap = snapshot
+        if snap is None or snap.get("stamp") != head.get("stamp"):
+            try:
+                snap = _load_snapshot(cfg, inst)
+            except StateUnreadable as exc:
+                raise ValueError("addon_sync_state_unreadable") from exc
+            if snap is None:
+                raise ValueError("addon_sync_waiting")
+        inventory = snap["inventory"]
         row = _map(inventory.get(kind)).get(f"id:{clean[id_key]}")
         if inventory.get("generation") != generation or not isinstance(row, Mapping):
             raise ValueError("stale_target")
-        try:
-            current = _canonical(_view_aliases(device_of(inst), inventory.get("viewer_id")), kind, row, _map(inventory.get("tvshows")))
-        except StateUnreadable as exc:
-            raise ValueError("addon_sync_state_unreadable") from exc
+        current = _canonical(snap["aliases"], kind, row, _map(inventory.get("tvshows")))
         if current != identity:
             raise ValueError("stale_target")
         dev, viewer_id = device_of(inst), inventory.get("viewer_id")
@@ -1535,23 +1609,34 @@ class AddonKodiClient:
         self.instance_id = normalize_instance_id(instance_id)
         self.device = device_of(self.instance_id)
         self._aliases: dict[str, str] = {}
+        self._snap: dict[str, Any] | None = None
 
-    def _snapshot(self) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
-        with _LOCK:
-            inventory = _inventory_for(self.config, self.instance_id)
-            if inventory is None:
-                raise KodiAuthError("No complete Kodi add-on upload yet", reason="addon_sync_waiting")
-            viewer_id = inventory.get("viewer_id")
+    def _current(self) -> dict[str, Any]:
+        head = _ready_head(self.config, self.instance_id)
+        if head is None:
+            self._snap = None
+            raise KodiAuthError("No complete Kodi add-on upload yet", reason="addon_sync_waiting")
+        snap = self._snap
+        if snap is None or snap.get("stamp") != head.get("stamp"):
+            self._snap = None
             try:
-                view = _cached_strict(_view_file(self.device, viewer_id))
-                records = _load_changes(self.device, viewer_id)["records"]
+                snap = _load_snapshot(self.config, self.instance_id)
             except StateUnreadable as exc:
                 raise KodiAuthError(f"Kodi add-on viewer state is unreadable: {exc}", reason="addon_sync_state_unreadable") from exc
-            if view is None:
-                raise KodiAuthError("Kodi add-on viewer state is missing", reason="addon_sync_state_unreadable")
-            entries = _map(view.get("entries"))
-            self._aliases = _aliases(view)
-        return inventory, dict(entries), records
+            if snap is None:
+                raise KodiAuthError("No complete Kodi add-on upload yet", reason="addon_sync_waiting")
+            self._snap = snap
+        return snap
+
+    def _snapshot(self) -> tuple[dict[str, Any], Mapping[str, Any], dict[str, Any]]:
+        snap = self._current()
+        try:
+            with _LOCK:
+                records = _load_changes(self.device, snap["viewer_id"])["records"]
+        except StateUnreadable as exc:
+            raise KodiAuthError(f"Kodi add-on viewer state is unreadable: {exc}", reason="addon_sync_state_unreadable") from exc
+        self._aliases = snap["aliases"]
+        return snap["inventory"], snap["entries"], records
 
     def library_rows(self, feature: str = "", path_filter: Mapping[str, Any] | None = None) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]], list[Mapping[str, Any]]]:
         inventory, entries, records = self._snapshot()
@@ -1616,9 +1701,9 @@ class AddonKodiClient:
     def get_sources(self, media: str = "video") -> list[Mapping[str, Any]]:
         users = _parent_sync_users(self.config, self.instance_id) if split_sync_user_id(self.instance_id) is None else []
         for inst in (self.instance_id, *users):
-            inventory = _inventory_for(self.config, inst)
-            if inventory is not None:
-                return list(inventory.get("sources") or [])
+            head = _ready_head(self.config, inst)
+            if head is not None:
+                return list(head.get("sources") or [])
         raise KodiAuthError("No complete Kodi add-on upload yet", reason="addon_sync_waiting")
 
     def verify(self) -> dict[str, Any]:
@@ -1648,8 +1733,9 @@ class AddonKodiClient:
         try:
             if not method or not isinstance(ref, list) or len(ref) != 2 or not ref[0] or not ref[1]:
                 raise ValueError("stale_target")
+            snap = self._current()
             enqueue(self.config, self.instance_id, method, {WRITE_METHODS[method]: int(kodi_id), **dict(payload)},
-                    generation=ref[0], identity=ref[1])
+                    generation=ref[0], identity=ref[1], snapshot=snap)
         except ValueError as exc:
             raise KodiAuthError(f"Kodi add-on refused the change: {exc}", reason=str(exc)) from exc
         return "OK"
