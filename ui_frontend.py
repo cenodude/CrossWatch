@@ -3211,9 +3211,10 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
           <span class="cw-profile-now-kicker">[[t:profile.hero.nowPlaying]]</span>
           <span id="profile-now-nav" class="cw-profile-now-nav" hidden><button type="button" data-now-step="-1" aria-label="[[t:library.card.prev]]" title="[[t:library.card.prev]]"><span class="material-symbols-rounded" aria-hidden="true">chevron_left</span></button><span data-now-count>1 / 1</span><button type="button" data-now-step="1" aria-label="[[t:library.card.next]]" title="[[t:library.card.next]]"><span class="material-symbols-rounded" aria-hidden="true">chevron_right</span></button></span>
           <strong id="profile-now-title"></strong>
-          <span id="profile-now-meta"></span>
+          <span id="profile-now-meta"><span data-now-text></span><button id="profile-now-routes" type="button" aria-expanded="false" aria-controls="profile-now-route-list" hidden><span data-now-routes-text></span><span class="material-symbols-rounded" aria-hidden="true">expand_more</span></button></span>
           <span id="profile-now-provider"></span>
         </div>
+        <div id="profile-now-route-list" class="cw-profile-now-route-list" role="group" aria-label="[[t:library.card.routesMenu]]" hidden></div>
         <div class="cw-profile-now-track"><span id="profile-now-fill"></span></div>
         <div class="cw-profile-now-times"><span id="profile-now-pct"></span><span id="profile-now-left"></span></div>
       </div>

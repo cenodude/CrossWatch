@@ -110,10 +110,10 @@ for (const theme of ['original','flat-dark','flat-light']) for (const shell of [
   assert.deepEqual(await panel.locator('.cw-mobile-menu-label').evaluateAll(nodes=>nodes.filter(node=>node.getClientRects().length).map(node=>node.textContent)), shell === 'hub' ? ['Hub','Pages'] : ['Pages']);
   const items = selector => panel.evaluate((node,selector)=>[...node.querySelectorAll(selector)].filter(item=>item.getClientRects().length).map(item=>{const rect=item.getBoundingClientRect(),copy=item.cloneNode(true);copy.querySelectorAll('.material-symbols-rounded,.cw-mobile-row-hint').forEach(mark=>mark.remove());return {label:copy.textContent.trim(),hint:item.querySelector('.cw-mobile-row-hint')?.textContent||'',left:Math.round(rect.left),top:Math.round(rect.top),width:Math.round(rect.width),height:Math.round(rect.height)};}),selector);
   const tiles = await items(':scope > .tab.cw-mobile-tile');
-  assert.deepEqual(tiles.map(tile=>tile.label),['Main','Hub','My history','Captures','Playlists']);
+  assert.deepEqual(tiles.map(tile=>tile.label),['Main','Hub','My history','Calendar','Captures','Playlists']);
   assert.equal(new Set(tiles.map(tile=>tile.left)).size,2);
   assert.equal(new Set(tiles.map(tile=>tile.top)).size,3);
-  assert.equal(tiles.at(-1).width,Math.max(...tiles.map(tile=>tile.left+tile.width))-Math.min(...tiles.map(tile=>tile.left)));
+  assert.equal(tiles.at(-1).width,tiles[0].width);
   assert.equal(await panel.locator('#cw-mobile-history').getAttribute('href'),'/history');
   const cards = await items('.cw-mobile-card');
   assert.deepEqual(cards.map(card=>card.label),['Tools','Settings','Mobile settings']);
@@ -189,8 +189,8 @@ for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: mobil
   assert.equal(await mobile.locator('img').getAttribute('src'),avatar);
   await page.waitForFunction(()=>document.querySelector('#cw-mobile-profile-avatar img').naturalWidth>0);
   const glass = await page.locator('#cw-mobile-bottom-nav').evaluate(node=>({background:getComputedStyle(node).backgroundColor,blur:getComputedStyle(node).backdropFilter}));
-  assert.match(glass.blur,/blur\(18px\)/);
-  assert.match(glass.background,/0\.78/);
+  assert.match(glass.blur,/blur\(24px\)/);
+  assert.match(glass.background,/0\.62/);
   await page.locator('#cw-mobile-more').click();
   if (process.env.CW_MENU_SCREENSHOTS) {
     await mkdir(process.env.CW_MENU_SCREENSHOTS,{recursive:true});

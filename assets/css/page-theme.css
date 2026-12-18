@@ -32,7 +32,13 @@ body.cw-profile-page :is(.cw-profile-last,.cw-profile-now){border:0;border-radiu
 .cw-profile-now-nav{color:var(--profile-muted)}
 .cw-profile-now-nav button{border:0;border-radius:6px;background:transparent;box-shadow:none;color:inherit}
 .cw-profile-now-nav button:hover{background:color-mix(in srgb,var(--profile-text) 10%,transparent);color:var(--profile-text)}
-.cw-profile-now-nav button:focus-visible{outline:2px solid var(--cw-theme-accent);outline-offset:1px}
+.cw-profile-now-nav button:focus-visible,#profile-now-routes:focus-visible,.cw-profile-now-route:focus-visible{outline:2px solid var(--cw-theme-accent);outline-offset:1px}
+#profile-now-routes{border:0;border-radius:6px;background:transparent;box-shadow:none;color:inherit}
+#profile-now-routes:is(:hover,[aria-expanded="true"]){background:color-mix(in srgb,var(--profile-text) 10%,transparent);color:var(--profile-text)}
+.cw-profile-now-route{border:1px solid color-mix(in srgb,var(--profile-text) 12%,transparent);border-radius:8px;background:color-mix(in srgb,var(--cw-theme-surface) 72%,transparent);box-shadow:none;color:var(--profile-text)}
+.cw-profile-now-route:hover{background:color-mix(in srgb,var(--profile-text) 10%,var(--cw-theme-surface))}
+.cw-profile-now-route[aria-pressed="true"]{border-color:var(--cw-page-selected-border);background:var(--cw-page-selected-bg);color:var(--cw-page-selected-text)}
+.cw-profile-now-route :is(small,.material-symbols-rounded){color:var(--profile-muted)}
 body.cw-profile-page .cw-profile-last{cursor:pointer}
 body.cw-profile-page .cw-profile-last:hover{background:transparent}
 .cw-profile-last-head{color:var(--cw-theme-muted);font-size:13px;font-weight:400;line-height:1.6}
@@ -2623,6 +2629,9 @@ html[data-cw-theme^="flat"] :is(.cw-hub-records .cw-mrow .cw-play-meter i){box-s
 button.cw-cal-num:hover{background:color-mix(in srgb,var(--cw-theme-text) 8%,transparent);color:var(--cw-theme-text)}
 .cw-cal-cell.is-outside .cw-cal-num{color:color-mix(in srgb,var(--cw-theme-muted) 45%,transparent)}
 .cw-cal-cell.is-today .cw-cal-num{background:var(--cw-theme-text);color:var(--cw-theme-bg)}
+.cw-cal-cell.is-today{background:color-mix(in srgb,var(--cw-theme-accent) 7%,var(--cw-theme-bg));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--cw-theme-accent) 55%,transparent)}
+.cw-cal-cell.is-past{background:color-mix(in srgb,var(--cw-theme-text) 2%,var(--cw-theme-bg))}
+.cw-cal-cell.is-past .cw-cal-num{color:color-mix(in srgb,var(--cw-theme-muted) 70%,transparent)}
 .cw-cal-chip{border:0;border-radius:8px;background:color-mix(in srgb,var(--cw-theme-text) 5%,transparent);color:var(--cw-theme-text)}
 .cw-cal-chip:hover{background:color-mix(in srgb,var(--cw-theme-text) 10%,transparent)}
 .cw-cal-chip img{border-radius:4px}
@@ -2630,10 +2639,24 @@ button.cw-cal-num:hover{background:color-mix(in srgb,var(--cw-theme-text) 8%,tra
 .cw-cal-chip small,.cw-cal-marks{color:var(--cw-theme-muted)}
 .cw-cal-marks [data-mark="check_circle"]{color:var(--cw-theme-good)}
 .cw-cal-marks [data-mark="playlist_play"]{color:var(--cw-theme-accent)}
+.cw-cal-chip.is-tile{background:#15171d;color:#fff}
+.cw-cal-chip.is-tile:hover{background:#15171d}
+.cw-cal-chip.is-tile::before{background:linear-gradient(to top,rgba(0,0,0,.85),rgba(0,0,0,.35) 55%,rgba(0,0,0,.05));transition:background-color .18s ease}
+.cw-cal-chip.is-tile:hover::before{background-color:rgba(255,255,255,.06)}
+.cw-cal-chip.is-tile small{color:rgba(255,255,255,.78)}
+.cw-cal-chip .cw-cal-still,.cw-cal-chip>img{transition:filter .2s ease,opacity .2s ease}
+.cw-cal-chip.is-tile.is-watched .cw-cal-still{filter:grayscale(.75) brightness(.7)}
+.cw-cal-chip:not(.is-tile).is-watched>img{filter:grayscale(.75);opacity:.7}
+.cw-cal-chip.is-tile.is-watched:hover .cw-cal-still{filter:none}
+.cw-cal-logo img{filter:drop-shadow(0 1px 4px rgba(0,0,0,.55))}
+.cw-journal-period-art{opacity:0;filter:blur(6px) saturate(1.15);transform:scale(1.08);transition:opacity .3s ease}
+.cw-journal-period-art.is-ready{opacity:.5}
+.cw-journal-period.has-art::before{background:linear-gradient(100deg,color-mix(in srgb,var(--cw-theme-surface) 94%,transparent) 20%,color-mix(in srgb,var(--cw-theme-surface) 68%,transparent))}
+.cw-cal-chip.is-tile .cw-cal-marks{padding:2px;border-radius:999px;background:rgba(0,0,0,.45);color:rgba(255,255,255,.85)}
 .cw-cal-more{border:0;border-radius:6px;background:transparent;color:var(--cw-theme-muted);font-weight:500}
 .cw-cal-more:hover{color:var(--cw-theme-text)}
 :is(.cw-cal-chip,.cw-cal-num,.cw-cal-more):focus-visible{outline:2px solid var(--cw-theme-accent);outline-offset:-2px}
-@media(prefers-reduced-motion:reduce){.cw-cal-cell.is-flash{animation:none}}
+@media(prefers-reduced-motion:reduce){.cw-cal-cell.is-flash{animation:none}.cw-journal-period-art,.cw-cal-chip .cw-cal-still,.cw-cal-chip>img{transition:none}}
 .cw-journal-month-head,.cw-journal-date{background:var(--profile-bg,var(--cw-theme-bg))}
 html[data-cw-theme] :is(.cw-journal-month-head,.cw-journal-date){background:var(--cw-theme-bg)}
 .cw-my-history-titles h1,.cw-journal-month-head h2,.cw-journal-date strong{color:var(--cw-theme-text);font-weight:700}
@@ -2937,8 +2960,8 @@ html[data-cw-theme="flat-light"] .cw-tool-head::after{opacity:.3}
 .cw-un-art::after,.cw-tape-art::after{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(180deg,rgba(5,8,13,.18) 0%,rgba(5,8,13,.05) 35%,rgba(5,8,13,.9));pointer-events:none}
 .cw-tape-art::after{background:linear-gradient(180deg,transparent 45%,rgba(5,8,13,.75))}
 .cw-un-logo{filter:drop-shadow(0 1px 2px rgba(0,0,0,.6)) drop-shadow(0 2px 10px rgba(0,0,0,.55))}
-:is(.cw-cw-logo,.cw-un-logo):has(img.is-dark){filter:drop-shadow(0 0 1px rgba(255,255,255,.45)) drop-shadow(0 0 8px rgba(255,255,255,.2)) drop-shadow(0 2px 10px rgba(0,0,0,.55))}
-html body .cw-un-art .cw-un-logo img{background:transparent}
+:is(.cw-cw-logo,.cw-un-logo,.cw-cal-logo):has(img.is-dark){filter:drop-shadow(0 0 1px rgba(255,255,255,.45)) drop-shadow(0 0 8px rgba(255,255,255,.2)) drop-shadow(0 2px 10px rgba(0,0,0,.55))}
+html body :is(.cw-un-art .cw-un-logo,.cw-cal-logo) img{background:transparent}
 .cw-un-logo strong{color:#fff;text-shadow:0 2px 12px rgba(0,0,0,.6)}
 .cw-un-badge,.cw-un-runtime,.cw-tape-stamp{border:1px solid #ffffff2e;border-radius:999px;background:#080b12c4;color:#fff}
 .cw-tape-stamp{border-radius:8px}
