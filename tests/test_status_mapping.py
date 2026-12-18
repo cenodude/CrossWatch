@@ -38,6 +38,7 @@ def mapping_case():
         "version": 1,
         "a": {"provider": a.provider, "instance": a.instance},
         "b": {"provider": b.provider, "instance": b.instance},
+        "conflict": "leave_unchanged",
         "directions": {
             direction.value: {
                 media: {status.value: {"include": status != Status.COMPLETED, "target": status.value} for status in states}
@@ -121,8 +122,28 @@ def test_parser_is_pure_and_fingerprints_semantic_rules(mapping_case):
     reordered["conflict"] = "leave_unchanged"
     assert parsed == parse_mapping(reordered, scope=scope, capabilities=caps)
     assert raw == original
-    assert parsed.conflict == ConflictPolicy.LEAVE
-    assert parsed.rule(Direction.FORWARD, "shows", Status.COMPLETED).include is False
+    assert parsed is not None and parsed.conflict == ConflictPolicy.LEAVE
+    rule = parsed.rule(Direction.FORWARD, "shows", Status.COMPLETED)
+    assert rule is not None and rule.include is False
+
+
+def test_missing_conflict_policy_defaults_to_source_wins_for_one_way_only(mapping_case):
+    scope, caps, raw = mapping_case
+    raw.pop("conflict")
+    two_way = parse_mapping(raw, scope=scope, capabilities=caps)
+    assert two_way is not None and two_way.conflict == ConflictPolicy.LEAVE
+    scope, caps, raw = one_way((scope, caps, raw))
+    single = parse_mapping(raw, scope=scope, capabilities=caps)
+    assert single is not None and single.conflict == ConflictPolicy.PREFER_A
+
+
+def test_one_way_destination_change_is_overwritten_by_default(mapping_case):
+    case = one_way(mapping_case)
+    case[2].pop("conflict")
+    a, b = observed(Status.DROPPED), observed(Status.DROPPED)
+    baseline = baseline_for(case, a, b)
+    result = run_plan(case, a, observed(Status.WATCHING), baseline=baseline)
+    assert (result.outcome, result.direction, result.desired) == ("write", Direction.FORWARD, Status.DROPPED)
 
 
 @pytest.mark.parametrize("change", [
@@ -243,6 +264,7 @@ def test_reverse_rules_are_not_inferred_and_media_rules_are_independent(mapping_
     raw["directions"].pop("b_to_a")
     raw["directions"]["a_to_b"].pop("movies")
     config = parse_mapping(raw, scope=scope, capabilities=caps)
+    assert config is not None
     assert config.rule(Direction.REVERSE, "shows", Status.DROPPED) is None
     assert config.rule(Direction.FORWARD, "movies", Status.DROPPED) is None
     old = observed()
@@ -485,7 +507,7 @@ def test_successful_readback_records_actual_state(mapping_case):
     after = observed(Status.DROPPED)
     result = verify(mapping_case, a, b, a, after)
     assert (result.outcome, result.reason) == ("verified", "status_verified")
-    assert (result.baseline.a, result.baseline.b) == (a, after)
+    assert result.baseline is not None and (result.baseline.a, result.baseline.b) == (a, after)
     assert run_plan(mapping_case, a, after, baseline=result.baseline).outcome == "noop"
 
 
@@ -494,7 +516,7 @@ def test_normalized_readback_is_reported_and_not_retried(mapping_case):
     after = observed(Status.ON_HOLD)
     result = verify(mapping_case, a, b, a, after)
     assert (result.outcome, result.reason) == ("review", "provider_normalized_status")
-    assert result.baseline.b == after
+    assert result.baseline is not None and result.baseline.b == after
     assert run_plan(mapping_case, a, after, baseline=result.baseline).reason == "unchanged_since_baseline"
 
 
@@ -566,6 +588,7 @@ def test_mapping_changed_during_write_cannot_advance_baseline(mapping_case):
 def test_write_decision_cannot_be_reused_for_another_item(mapping_case):
     a, b = observed(Status.DROPPED), observed()
     decision = run_plan(mapping_case, a, b, resolution=ConflictPolicy.PREFER_A)
+    assert decision.item is not None
     decision = replace(decision, item=replace(decision.item, b_id="different-title"))
     result = verify(mapping_case, a, b, a, observed(Status.DROPPED), decision=decision)
     assert (result.outcome, result.reason, result.baseline) == ("review", "plan_changed_before_readback", None)

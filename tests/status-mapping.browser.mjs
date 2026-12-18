@@ -121,7 +121,7 @@ test("switching on and saving without edits stores the rules shown",async t=>{
   assert.equal(saves[0].features.history.use_source_status,true);
   assert.deepEqual(saved.a,{provider:"anilist",instance:"default"});
   assert.deepEqual(saved.b,{provider:"myanimelist",instance:"default"});
-  assert.equal(saved.conflict,"leave_unchanged");
+  assert.equal(saved.conflict,"prefer_a");
   for(const dir of ["a_to_b","b_to_a"]) for(const media of ["shows","movies"]) {
     assert.deepEqual(saved.directions[dir][media].on_hold,{include:true,target:"on_hold"});
     assert.deepEqual(saved.directions[dir][media].dropped,{include:true,target:"dropped"});

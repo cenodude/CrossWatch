@@ -6,6 +6,7 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 import requests
@@ -46,7 +47,7 @@ def sync_case(monkeypatch, tmp_path, config_base):
     pair = {"id": "test", "enabled": True, "source": "A", "target": "B", "mode": "one-way",
             "features": {"history": {"enable": True, "use_source_status": True}},
             "status_mapping": {"version": 1, "a": {"provider": "a", "instance": "default"},
-                               "b": {"provider": "b", "instance": "default"},
+                               "b": {"provider": "b", "instance": "default"}, "conflict": "leave_unchanged",
                                "directions": {"a_to_b": {"shows": deepcopy(rules)}}}}
     ctx = SimpleNamespace(dry_run=False, interactive=None, emit=lambda name, **kwargs: events.append((name, kwargs)))
     store = StatusStore(tmp_path / "statuses.sqlite3")
@@ -578,10 +579,10 @@ def test_api_preference_can_return_to_leave_unchanged_before_apply(sync_case, mo
         current.plan = case.ctx.interactive
         current.revision += 1
     monkeypatch.setattr(api, "launch", recalculate)
-    api.refresh("test", api.Refresh(revision=1, choices={cid: conflict["source"]}), None)
+    api.refresh("test", api.Refresh(revision=1, choices={cid: conflict["source"]}), cast(Any, None))
     selected = set(session.plan.rows)
     assert len(selected) == 1
-    api.refresh("test", api.Refresh(revision=2, choices={cid: ""}), None)
+    api.refresh("test", api.Refresh(revision=2, choices={cid: ""}), cast(Any, None))
     assert not session.plan.rows
     assert session.plan.conflicts[cid]["winner"] == ""
     assert cid not in session.plan.choices
@@ -1076,7 +1077,7 @@ def test_failed_read_reports_a_safe_reason(sync_case, monkeypatch, error, shown)
     RuntimeError("scrob_status_read_http_429"),
     requests.ReadTimeout("slow"),
     requests.ConnectionError("down"),
-    requests.HTTPError("GET https://api.example/sync?apikey=secret", response=SimpleNamespace(status_code=502)),
+    requests.HTTPError("GET https://api.example/sync?apikey=secret", response=cast(Any, SimpleNamespace(status_code=502))),
 ])
 def test_flaky_read_skips_quietly(sync_case, monkeypatch, error):
     def failed(self):
@@ -1185,6 +1186,7 @@ def test_skipped_status_read_does_not_block_session_apply(sync_case, monkeypatch
         svc.refresh(session, {}, {}, complete_empty=False)
         assert session.status == "review" and session.summary["ok"]
         assert session.plan.status_mappings[0]["state"] == "skipped"
+        assert session.store is not None
         selected = session.store.selected_ids()
         assert len(selected) == 1
         svc.apply(session, {}, selected)
@@ -1203,7 +1205,7 @@ def test_skipped_status_read_does_not_block_session_apply(sync_case, monkeypatch
     (RuntimeError("scrob_status_read_http_429"), "SCROB did not respond correctly (HTTP 429, rate limited)."),
     (requests.ReadTimeout("slow"), "The provider did not respond correctly (no response in time)."),
     (requests.ConnectionError("down"), "The provider did not respond correctly (could not connect)."),
-    (requests.HTTPError("GET https://api.example/sync?apikey=secret", response=SimpleNamespace(status_code=503)),
+    (requests.HTTPError("GET https://api.example/sync?apikey=secret", response=cast(Any, SimpleNamespace(status_code=503))),
      "The provider did not respond correctly (HTTP 503, server error)."),
 ])
 def test_flaky_read_skip_explains_the_failure(sync_case, monkeypatch, error, shown):
@@ -1226,7 +1228,7 @@ def test_flaky_read_skip_explains_the_failure(sync_case, monkeypatch, error, sho
 ])
 def test_read_rejection_still_reports(sync_case, monkeypatch, code, shown):
     error = RuntimeError(code)
-    error.endpoint = "auth/settings"
+    setattr(error, "endpoint", "auth/settings")
     def failed(self):
         raise error
     monkeypatch.setattr(sync_case.adapter, "read", failed)
@@ -1237,7 +1239,7 @@ def test_read_rejection_still_reports(sync_case, monkeypatch, code, shown):
 
 def test_http_error_rejection_still_reports(sync_case, monkeypatch):
     def failed(self):
-        raise requests.HTTPError("GET https://api.example/sync?apikey=secret", response=SimpleNamespace(status_code=401))
+        raise requests.HTTPError("GET https://api.example/sync?apikey=secret", response=cast(Any, SimpleNamespace(status_code=401)))
     monkeypatch.setattr(sync_case.adapter, "read", failed)
     assert run(sync_case)["errors"] == 1
     reasons = [value["reason"] for event, value in sync_case.events if event == "status_mapping:review"]
@@ -1392,7 +1394,7 @@ def test_trakt_status_read_still_fails_when_rows_are_missing():
 
 def test_unsafe_endpoint_is_not_shown(sync_case, monkeypatch):
     error = RuntimeError("scrob_status_read_http_401")
-    error.endpoint = "lists?apikey=secret"
+    setattr(error, "endpoint", "lists?apikey=secret")
     def failed(self):
         raise error
     monkeypatch.setattr(sync_case.adapter, "read", failed)
@@ -1512,9 +1514,10 @@ def test_real_crosswatch_instances_sync_new_notes_without_touching_history(tmp_p
     ctx = SimpleNamespace(dry_run=False, interactive=None, emit=lambda *args, **kwargs: None)
     store = StatusStore(tmp_path / "state.sqlite3")
     assert runtime.run_status_mappings(ctx, [pair], cfg, {}, store=store)["updated"] == 1
-    assert left.note("movie:tmdb:1")["status"] == "dropped"
-    assert right.note("movie:tmdb:1")["status"] == "on_hold"
-    assert right.note("movie:tmdb:1").get("notes") != "Private source note"
+    source_note, target_note = left.note("movie:tmdb:1"), right.note("movie:tmdb:1")
+    assert source_note is not None and source_note["status"] == "dropped"
+    assert target_note is not None and target_note["status"] == "on_hold"
+    assert target_note.get("notes") != "Private source note"
     assert not right.has_state("history") and not right.has_state("watchlist")
     assert runtime.run_status_mappings(ctx, [pair], cfg, {}, store=store)["updated"] == 0
 
@@ -1557,7 +1560,8 @@ def test_rewatching_source_still_writes_to_the_crosswatch_tracker(monkeypatch, t
     ctx = SimpleNamespace(dry_run=False, interactive=None, emit=lambda name, **kwargs: events.append((name, kwargs)))
     result = runtime.run_status_mappings(ctx, [pair], cfg, {}, store=StatusStore(tmp_path / "state.sqlite3"))
     assert result["updated"] == 1
-    assert target.note("show:tmdb:1")["status"] == "dropped"
+    note = target.note("show:tmdb:1")
+    assert note is not None and note["status"] == "dropped"
     assert not any("rewatch" in str(kwargs.get("reason")) for name, kwargs in events)
 
 
