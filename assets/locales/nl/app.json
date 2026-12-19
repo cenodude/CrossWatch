@@ -1753,6 +1753,12 @@
       "countMissing": "Ontbrekende titels",
       "countMissingHelp": "Tel elke ontbrekende titel, ook als geen syncpaar die kan toevoegen"
     },
+    "hubTabs": {
+      "button": "Tabbladen kiezen",
+      "title": "Getoonde tabbladen",
+      "intro": "Kies welke tabbladen de Hub toont. Overzicht blijft altijd zichtbaar en links openen verborgen tabbladen nog steeds.",
+      "saved": "Opgeslagen. De Hub toont de gekozen tabbladen."
+    },
     "journal": {
       "summary": "Samenvatting geschiedenis",
       "plays": "weergaven",

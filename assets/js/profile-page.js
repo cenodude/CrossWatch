@@ -140,6 +140,7 @@
   let hubMetricsSignature = "";
   let hubOverviewMetrics = [];
   const activeHubTab = () => document.querySelector('[data-profile-tab].active')?.dataset.profileTab || "overview";
+  let hubHidden = new Set(String(document.querySelector(".cw-hub-layout")?.dataset.hubHidden || "").split(" ").filter(Boolean));
 
   function hubRequest(url) {
     if (accountPage) return null;
@@ -2753,7 +2754,7 @@
       api(`/api/dashboard/widgets?${widgetParams.toString()}`).then(value => {
         if (!value?.not_modified) update("widgets", value);
       }),
-      api(`/api/state/wall?limit=${mobilePaging.matches ? 10 : 8}&hub=1`).then(value => update("wall", value)),
+      hubHidden.has("watchlist") ? Promise.resolve(update("wall", {items:[]})) : api(`/api/state/wall?limit=${mobilePaging.matches ? 10 : 8}&hub=1`).then(value => update("wall", value)),
       api("/api/status").then(value => update("status", value)),
       refreshOverviewProgress(current, update, force),
     ]);
@@ -2761,6 +2762,7 @@
   }
 
   async function refreshOverviewProgress(current, update, force = false) {
+    if (hubHidden.has("playback")) return void update("progress", {items:[]});
     const value = await api(`/api/playback_progress/items?page=1&page_size=${mobilePaging.matches ? 3 : 8}${force ? "&force_refresh=true" : ""}`);
     if (!current()) return;
     update("progress", value || {items:[]});
@@ -4694,6 +4696,70 @@
       if (button.dataset.hubAccounts === "progress") return void document.getElementById("profile-playback-settings")?.click();
       void openAccounts(button.dataset.hubAccounts);
     });
+  }
+
+  function applyHubTabs() {
+    const active = activeHubTab();
+    document.querySelectorAll(".cw-profile-tabs [data-profile-tab]").forEach((tab) => {
+      tab.hidden = hubHidden.has(tab.dataset.profileTab) && tab.dataset.profileTab !== active;
+    });
+    const layout = document.querySelector(".cw-hub-layout");
+    if (layout) layout.dataset.hubHidden = [...hubHidden].join(" ");
+  }
+
+  function renderHubTabChoices(hidden) {
+    const list = $("#profile-hubtabs-list");
+    if (!list) return;
+    list.innerHTML = [...document.querySelectorAll(".cw-profile-tabs [data-profile-tab]")].filter((tab) => tab.dataset.profileTab !== "overview").map((tab) => {
+      const key = tab.dataset.profileTab;
+      const label = tab.querySelector("[data-tab-label]")?.textContent.trim() || key;
+      const icon = tab.querySelector(".material-symbols-rounded")?.textContent.trim() || "tab";
+      return `<label class="pf-option"><input type="checkbox" data-hub-tab-choice="${esc(key)}"${hidden.has(key) ? "" : " checked"}><span class="material-symbols-rounded" aria-hidden="true">${esc(icon)}</span><span>${esc(label)}</span></label>`;
+    }).join("");
+  }
+
+  function openHubTabs() {
+    const dialog = $("#profile-hubtabs-dialog");
+    if (!dialog) return;
+    $("#profile-hubtabs-error").textContent = "";
+    renderHubTabChoices(hubHidden);
+    if (!dialog.open && !window.CW?.MobileUI?.openDialog(dialog)) dialog.showModal();
+    $("#profile-hubtabs-title")?.focus({ preventScroll: true });
+  }
+
+  async function saveHubTabs(event) {
+    event.preventDefault();
+    const dialog = $("#profile-hubtabs-dialog");
+    const submit = dialog.querySelector('[type="submit"]');
+    const hidden = [...dialog.querySelectorAll("input[data-hub-tab-choice]")].filter((input) => !input.checked).map((input) => input.dataset.hubTabChoice);
+    submit.disabled = true;
+    try {
+      const data = await post("/api/profile", { preferences: { hub_hidden: hidden } });
+      const before = hubHidden;
+      hubHidden = new Set(Array.isArray(data?.user?.preferences?.hub_hidden) ? data.user.preferences.hub_hidden : hidden);
+      if (profile && data?.user?.preferences) profile.preferences = data.user.preferences;
+      dialog.close();
+      applyHubTabs();
+      toast(T("profile.hubTabs.saved"));
+      if (["playback", "watchlist"].some((key) => before.has(key) && !hubHidden.has(key))) void loadOverview().catch(() => {});
+      if (hubHidden.has(activeHubTab())) window.location.hash = "overview";
+    } catch (error) {
+      $("#profile-hubtabs-error").textContent = error?.message || T("common.status.failed");
+    } finally {
+      submit.disabled = false;
+    }
+  }
+
+  function wireHubTabs() {
+    const dialog = $("#profile-hubtabs-dialog");
+    const chooser = document.querySelector("[data-hub-tabs-choose]");
+    if (!dialog || !chooser) return;
+    dialog.querySelector("form")?.addEventListener("submit", (event) => void saveHubTabs(event));
+    dialog.addEventListener("click", (event) => {
+      if (event.target?.closest?.("[data-hubtabs-cancel]")) dialog.close();
+      if (event.target?.closest?.("[data-hubtabs-reset]")) renderHubTabChoices(new Set());
+    });
+    chooser.addEventListener("click", openHubTabs);
   }
 
   async function bulkTrackerStatus(source, status) {
@@ -9174,7 +9240,7 @@
         if (!viewAs) key = window.localStorage?.getItem(lastTabKey()) || "";
       } catch {}
     }
-    if (!keys.includes(key)) return;
+    if (!keys.includes(key) || (!hash && hubHidden.has(key))) return;
     const btn = document.querySelector(`[data-profile-tab="${key}"]`);
     const panel = document.getElementById(`profile-panel-${key}`);
     if (!btn || !panel) return;
@@ -9246,6 +9312,7 @@
       document.querySelectorAll("[data-profile-tab]").forEach((tab) => tab.classList.toggle("active", tab === btn));
       document.querySelectorAll(".cw-profile-panel").forEach((panel) => panel.classList.toggle("active", panel.id === `profile-panel-${key}`));
       document.body.dataset.profileView = key;
+      applyHubTabs();
       if (!viewingAs()) {
         try { window.localStorage?.setItem(lastTabKey(), key); } catch {}
       }
@@ -9292,7 +9359,7 @@
     if (!window.location.hash && !viewingAs()) {
       try { saved = window.localStorage?.getItem(lastTabKey()) || ""; } catch {}
     }
-    if (saved && saved !== "overview" && document.querySelector(`[data-profile-tab="${CSS.escape(saved)}"]`)) {
+    if (saved && saved !== "overview" && !hubHidden.has(saved) && document.querySelector(`[data-profile-tab="${CSS.escape(saved)}"]`)) {
       window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#${saved}`);
     } else saved = "";
     if (!selectTab(initial || saved || "overview", { fromHash: true })) selectTab("overview", { fromHash: true });
@@ -11643,6 +11710,7 @@
     wirePosterOverlay();
     wireTrackerNotes();
     wireAccounts();
+    wireHubTabs();
     wireHubReviews();
     wireProfileActivity();
     void openUpgradeNotice();

@@ -1753,6 +1753,12 @@
       "countMissing": "Fehlende Titel",
       "countMissingHelp": "Jeden fehlenden Titel zählen, auch wenn kein Sync-Paar ihn hinzufügen kann"
     },
+    "hubTabs": {
+      "button": "Tabs wählen",
+      "title": "Angezeigte Tabs",
+      "intro": "Wähle, welche Tabs der Hub zeigt. Die Übersicht wird immer angezeigt, und Links öffnen ausgeblendete Tabs weiterhin.",
+      "saved": "Gespeichert. Der Hub zeigt die gewählten Tabs."
+    },
     "journal": {
       "summary": "Verlaufsübersicht",
       "plays": "Wiedergaben",

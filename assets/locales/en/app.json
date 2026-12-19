@@ -1753,6 +1753,12 @@
       "countMissing": "Missing counts",
       "countMissingHelp": "Count every missing title, even ones no sync pair can add"
     },
+    "hubTabs": {
+      "button": "Choose tabs",
+      "title": "Tabs shown",
+      "intro": "Choose which tabs the Hub shows. Overview is always shown, and links still open hidden tabs.",
+      "saved": "Saved. The Hub shows the chosen tabs."
+    },
     "journal": {
       "summary": "History summary",
       "plays": "plays",

@@ -1753,6 +1753,12 @@
       "countMissing": "Tiêu đề còn thiếu",
       "countMissingHelp": "Đếm mọi tiêu đề còn thiếu, kể cả khi không cặp đồng bộ nào có thể thêm"
     },
+    "hubTabs": {
+      "button": "Chọn thẻ",
+      "title": "Thẻ hiển thị",
+      "intro": "Chọn các thẻ mà Hub hiển thị. Tổng quan luôn được hiển thị và liên kết vẫn mở được các thẻ đã ẩn.",
+      "saved": "Đã lưu. Hub hiển thị các thẻ đã chọn."
+    },
     "journal": {
       "summary": "Tóm tắt lịch sử",
       "plays": "lượt phát",
