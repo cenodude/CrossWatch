@@ -1687,6 +1687,7 @@
     "side": {
       "label": "Hub details",
       "hide": "Hide details",
+      "compare": "Compare accounts",
       "show": "Show details",
       "pick": "Select a title to see where it is saved",
       "accounts": "Accounts",

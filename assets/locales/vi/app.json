@@ -1687,6 +1687,7 @@
     "side": {
       "label": "Chi tiết Hub",
       "hide": "Ẩn chi tiết",
+      "compare": "So sánh tài khoản",
       "show": "Hiện chi tiết",
       "pick": "Chọn một tựa để xem nó được lưu ở đâu",
       "accounts": "Tài khoản",

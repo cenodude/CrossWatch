@@ -4,6 +4,7 @@
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 import requests
@@ -22,8 +23,14 @@ SEVERANCE = {"id": 95396, "name": "Severance", "original_name": "Severance", "fi
 SEASON_ONE = {"id": 1, "season_number": 1, "episodes": [{"episode_number": n, "season_number": 1} for n in range(1, 10)]}
 
 
+def _classified(item: Any, lookups: Lookups) -> tuple[str, Any]:
+    result = classify(item, lookups)
+    assert result is not None
+    return result
+
+
 def _http(status):
-    return requests.HTTPError(response=SimpleNamespace(status_code=status))
+    return requests.HTTPError(response=cast(requests.Response, SimpleNamespace(status_code=status)))
 
 
 class FakeTmdb:
@@ -79,11 +86,11 @@ def _episode(**extra):
     ({"type": "person", "ids": {"tmdb": "1"}}, "skipped"),
 ])
 def test_classify_reports_what_tmdb_disagrees_with(item, code):
-    assert classify(item, Lookups(FakeTmdb(), pause=0))[0] == code
+    assert _classified(item, Lookups(FakeTmdb(), pause=0))[0] == code
 
 
 def test_classify_keeps_tmdb_details_for_the_fix():
-    code, detail = classify(_movie(title="Arrival", year=2016), Lookups(FakeTmdb(), pause=0))
+    code, detail = _classified(_movie(title="Arrival", year=2016), Lookups(FakeTmdb(), pause=0))
     assert code == "mismatch"
     assert (detail["title"], detail["year"], detail["tmdb"], detail["source"]) == ("Heat", 1995, "949", "cache")
 
@@ -100,7 +107,7 @@ def test_classify_keeps_tmdb_details_for_the_fix():
 ])
 def test_external_ids_resolve_the_right_title_before_checking(item, source, identifier, results, expected):
     provider = FakeTmdb({(source, identifier, None): results})
-    code, detail = classify(item, Lookups(provider, pause=0))
+    code, detail = _classified(item, Lookups(provider, pause=0))
     assert code == "ok"
     assert detail["tmdb"] == expected
     assert provider.calls[0] == (source, identifier, None)
@@ -116,7 +123,7 @@ def test_external_ids_resolve_the_right_title_before_checking(item, source, iden
 ])
 def test_external_lookup_does_not_guess_a_title(results):
     provider = FakeTmdb({("imdb", "tt0113277", None): results})
-    assert classify(_movie(ids={"imdb": "tt0113277"}), Lookups(provider, pause=0))[0] == "no_tmdb"
+    assert _classified(_movie(ids={"imdb": "tt0113277"}), Lookups(provider, pause=0))[0] == "no_tmdb"
     assert len(provider.calls) == 1
 
 
@@ -125,7 +132,7 @@ def test_episode_ids_are_not_used_as_show_ids_or_for_different_episode_numbers()
         "tv_results": [{"id": 95396}],
         "tv_episode_results": [{"id": 456, "show_id": 95396, "season_number": 2, "episode_number": 2}],
     }})
-    assert classify(_episode(show_ids={}, ids={"tvdb": "123"}), Lookups(provider, pause=0))[0] == "no_tmdb"
+    assert _classified(_episode(show_ids={}, ids={"tvdb": "123"}), Lookups(provider, pause=0))[0] == "no_tmdb"
     assert provider.calls == [("tvdb", "123", None)]
 
 
@@ -136,7 +143,7 @@ def test_external_lookup_tries_tvdb_when_imdb_has_no_show_match_and_reuses_resul
     })
     lookups = Lookups(provider, pause=0)
     for episode in (2, 3):
-        assert classify(_episode(episode=episode, show_ids={"imdb": "tt11280740", "tvdb": "371980"}), lookups)[0] == "ok"
+        assert _classified(_episode(episode=episode, show_ids={"imdb": "tt11280740", "tvdb": "371980"}), lookups)[0] == "ok"
     assert provider.calls == [("imdb", "tt11280740", None), ("tvdb", "371980", None), ("show", "95396", None), ("show", "95396", 1)]
     assert lookups.cache[("tvdb", "371980", None)].data["tv_results"] == [{"id": 95396}]
 
@@ -147,8 +154,8 @@ def test_resolved_external_ids_still_report_title_and_episode_mismatches():
         ("tvdb", "371980", None): {"tv_results": [{"id": 95396}]},
     })
     lookups = Lookups(provider, pause=0)
-    assert classify(_movie(title="Arrival", year=2016, ids={"imdb": "tt0113277"}), lookups)[0] == "mismatch"
-    assert classify(_episode(episode=40, show_ids={"tvdb": "371980"}), lookups)[0] == "episode_missing"
+    assert _classified(_movie(title="Arrival", year=2016, ids={"imdb": "tt0113277"}), lookups)[0] == "mismatch"
+    assert _classified(_episode(episode=40, show_ids={"tvdb": "371980"}), lookups)[0] == "episode_missing"
 
 
 @pytest.mark.parametrize("failure", [requests.ConnectionError("down"), _http(429), _http(503), {}, {"movie_results": None}])
@@ -170,9 +177,9 @@ def test_external_lookup_auth_errors_stop_the_scan(failure, code):
 def test_existing_tmdb_ids_still_take_precedence_and_movie_tvdb_ids_are_not_queried():
     provider = FakeTmdb()
     lookups = Lookups(provider, pause=0)
-    assert classify(_movie(ids={"tmdb": "949", "imdb": "tt0113277"}), lookups)[0] == "ok"
-    assert classify(_movie(ids={"tvdb": "123"}), lookups)[0] == "no_tmdb"
-    assert classify(_episode(show_ids={"imdb": "../123", "tvdb": "-1"}), lookups)[0] == "no_tmdb"
+    assert _classified(_movie(ids={"tmdb": "949", "imdb": "tt0113277"}), lookups)[0] == "ok"
+    assert _classified(_movie(ids={"tvdb": "123"}), lookups)[0] == "no_tmdb"
+    assert _classified(_episode(show_ids={"imdb": "../123", "tvdb": "-1"}), lookups)[0] == "no_tmdb"
     assert provider.calls == [("movie", "949", None)]
 
 
@@ -218,7 +225,7 @@ def client(base, monkeypatch):
     app = FastAPI()
     app.include_router(trackerAPI.router)
     test_client = TestClient(app)
-    test_client.cfg = cfg
+    setattr(test_client, "cfg", cfg)
     return test_client
 
 
@@ -280,6 +287,43 @@ def test_stopping_keeps_the_results_so_far(base):
     tracker_check.start(store, tmdb, instance="default", background=False)
     job = tracker_check.status(store)
     assert job["state"] == "cancelled" and 0 < job["done"] < job["total"]
+
+
+def test_check_saves_only_after_a_running_sync_finishes(base, monkeypatch):
+    store = TrackerStore(base)
+    syncing = {"left": 3}
+    saved_while_syncing = []
+    original = TrackerStore.save_checks
+
+    def busy(*args, **kwargs):
+        syncing["left"] -= 1
+        return syncing["left"] >= 0
+
+    def save_checks(self, rows, **kwargs):
+        saved_while_syncing.append(syncing["left"] >= 0)
+        return original(self, rows, **kwargs)
+
+    monkeypatch.setattr(tracker_check, "operation_busy", busy)
+    monkeypatch.setattr(tracker_check.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(TrackerStore, "save_checks", save_checks)
+    tracker_check.start(store, FakeTmdb(), instance="default", background=False)
+    assert tracker_check.status(store)["state"] == "completed"
+    assert saved_while_syncing and not any(saved_while_syncing)
+    assert store.attention_counts()["history"] == 2
+
+
+def test_stopping_while_waiting_for_a_sync_saves_nothing(base, monkeypatch):
+    store = TrackerStore(base)
+
+    def busy(*args, **kwargs):
+        tracker_check.cancel(store)
+        return True
+
+    monkeypatch.setattr(tracker_check, "operation_busy", busy)
+    monkeypatch.setattr(tracker_check.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(TrackerStore, "save_checks", lambda self, rows, **kwargs: pytest.fail("checks saved during a sync"))
+    tracker_check.start(store, FakeTmdb(), instance="default", background=False)
+    assert tracker_check.status(store)["state"] == "cancelled"
 
 
 def test_a_check_cut_off_by_a_restart_reads_as_interrupted(base):

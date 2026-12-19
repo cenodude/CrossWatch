@@ -17,6 +17,7 @@ import requests
 
 from cw_platform.anime_mapping.history_coords import coordinate_tokens, tmdb_coordinate
 from cw_platform.anime_mapping.storage import query_edges
+from cw_platform.local_db.operation_lock import operation_busy
 from cw_platform.tracker_store import ATTENTION_CODES, TrackerStore
 
 AliasContext = tuple[str, Any]
@@ -343,6 +344,14 @@ def start(store: TrackerStore, provider: Any, *, instance: str, background: bool
     return dict(job)
 
 
+def _idle(key: str) -> bool:
+    while operation_busy():
+        if key in _CANCEL:
+            return False
+        time.sleep(1)
+    return True
+
+
 def run(store: TrackerStore, provider: Any, job: dict[str, Any], aliases: AliasContext = NO_ALIASES) -> None:
     key = str(store.db_path)
     lookups = Lookups(provider)
@@ -369,11 +378,17 @@ def run(store: TrackerStore, provider: Any, job: dict[str, Any], aliases: AliasC
                 job["done"] += 1
                 job["total"] = max(job["total"], job["done"])
             if len(pending) >= BATCH or time.monotonic() - saved > 2:
+                if not _idle(key):
+                    state = "cancelled"
+                    break
                 store.save_checks(pending)
                 pending = []
                 store.save_job(JOB, job)
                 saved = time.monotonic()
-        store.save_checks(pending)
+        if _idle(key):
+            store.save_checks(pending)
+        else:
+            state = "cancelled"
         if state == "completed":
             store.prune_checks()
     except Abort as exc:

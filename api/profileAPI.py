@@ -730,6 +730,36 @@ def _collection_counts(items: list[dict[str, Any]]) -> tuple[dict[str, int], dic
     return counts, provider_counts
 
 
+def _collection_item_providers(item: dict[str, Any]) -> set[str]:
+    return {str(prov).lower() for prov in item.get("providers") or []}
+
+
+def _collection_expected(items: list[dict[str, Any]]) -> dict[str, set[str]]:
+    expected: dict[str, set[str]] = {}
+    for item in items:
+        expected.setdefault(_collection_media_type(item), set()).update(_collection_item_providers(item))
+    if len(set().union(*expected.values()) if expected else ()) < 2:
+        return {}
+    return expected
+
+
+def _collection_gaps(item: dict[str, Any], expected: dict[str, set[str]]) -> set[str]:
+    return expected.get(_collection_media_type(item), set()) - _collection_item_providers(item)
+
+
+def _collection_coverage(items: list[dict[str, Any]], expected: dict[str, set[str]]) -> tuple[dict[str, int], int]:
+    missing: dict[str, int] = {}
+    partial = 0
+    for item in items:
+        gaps = _collection_gaps(item, expected)
+        if not gaps:
+            continue
+        partial += 1
+        for prov in gaps:
+            missing[prov] = missing.get(prov, 0) + 1
+    return missing, partial
+
+
 def _shelf_key(item: dict[str, Any]) -> str:
     typ = _collection_media_type(item)
     if typ not in {"movie", "show"}:
@@ -888,6 +918,8 @@ def build_profile_collection_payload(
     profile_id: str = "",
     media_type: str = "all",
     provider: str = "",
+    coverage: str = "all",
+    missing: str = "",
     search: str = "",
     sort: str = "collected_at",
     page: int = 1,
@@ -906,6 +938,8 @@ def build_profile_collection_payload(
     shelf_mode = str(shelf or "synced").strip().lower()
     if shelf_mode not in SHELF_MODES:
         shelf_mode = "synced"
+    expected = _collection_expected(items) if shelf_mode == "synced" else {}
+    missing_counts, partial = _collection_coverage(items, expected)
     items = _shelf_filter(_apply_shelf(items, _SHELF_BASE.get(shelf_mode, shelf_mode), shelf_owner), shelf_mode, watched)
     shelf_locations: list[str] = []
     if shelf_mode != "synced":
@@ -919,6 +953,12 @@ def build_profile_collection_payload(
     wanted_provider = str(provider or "").strip().lower()
     if wanted_provider:
         items = [item for item in items if wanted_provider in {str(prov).lower() for prov in item.get("providers") or []}]
+    wanted_missing = str(missing or "").strip().lower()
+    if expected and wanted_missing:
+        items = [item for item in items if wanted_missing in _collection_gaps(item, expected)]
+    elif expected and str(coverage or "").strip().lower() in {"partial", "full"}:
+        partial_only = str(coverage).strip().lower() == "partial"
+        items = [item for item in items if bool(_collection_gaps(item, expected)) == partial_only]
     if keep is not None:
         items = [item for item in items if keep(item)]
     needle = str(search or "").strip().lower()
@@ -993,9 +1033,14 @@ def build_profile_collection_payload(
         "has_more": end < total,
         "counts": counts,
         "months": months,
-        "providers": [{"provider": key, "count": count} for key, count in sorted(provider_counts.items())],
+        "providers": [
+            {"provider": key, "count": count, **({"missing": missing_counts.get(key, 0)} if expected else {})}
+            for key, count in sorted(provider_counts.items())
+        ],
         "shelf": shelf_mode,
     }
+    if expected:
+        payload["partial"] = partial
     if shelf_mode != "synced":
         payload["shelf_stats"] = _shelf_stats(items, shelf_owner)
         payload["shelf_locations"] = shelf_locations
@@ -1030,6 +1075,8 @@ def api_profile_collection(
     request: Request,
     media_type: str = Query("all", alias="type"),
     provider: str = Query(""),
+    coverage: str = Query("all", max_length=16),
+    missing: str = Query("", max_length=40),
     search: str = Query(""),
     sort: str = Query("collected_at"),
     page: int = Query(1, ge=1),
@@ -1069,6 +1116,8 @@ def api_profile_collection(
         profile_id=profile_id,
         media_type=media_type,
         provider=provider,
+        coverage=coverage,
+        missing=missing,
         search=search,
         sort=sort,
         page=page,
@@ -2090,8 +2139,7 @@ def api_profile_history_acknowledge(request: Request, payload: dict[str, Any] = 
         if not endpoints:
             return _json_error("invalid_request", 400)
     undo = payload.get("undo") is True
-    lookup = set(keys)
-    rows = [row for row in index.get("rows") or [] if str(row.get("key") or "") in lookup]
+    rows = profile_history.rows_for_keys(index, keys)
     signatures: list[dict[str, Any]] = []
     changed: list[str] = []
     for row in rows:

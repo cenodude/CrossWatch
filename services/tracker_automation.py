@@ -8,6 +8,7 @@ import threading
 import uuid
 from itertools import islice
 
+from cw_platform.local_db.operation_lock import operation_busy
 from cw_platform.tracker_automation import instance_options
 from cw_platform.tracker_store import TrackerStore, tracker_roots
 
@@ -58,7 +59,7 @@ def cached_metadata(key):
 def busy():
     from services.tracker_import import busy as importing
     from api.syncAPI import _is_sync_running
-    return importing() or _is_sync_running()
+    return importing() or _is_sync_running() or operation_busy()
 
 
 def run_once(cfg, config_dir):

@@ -134,7 +134,7 @@ def test_playback_progress_uses_observed_routes_with_profile_scope(archive, sour
     assert "live_state" not in items[2]
     if source_allowed:
         combined = next(row for row in _group_records(items) if row["is_combined"])
-        assert {row["provider"] for row in combined["records"]} == {"plex", "crosswatch"}
+        assert {row["provider"] for row in combined["records"]} == {"plex", "crosswatch", "trakt"}
         assert combined["live_progress_percent"] == 76
         assert {route["destination"] for route in combined["live_routes"]} == {"crosswatch"}
     else:
@@ -151,7 +151,7 @@ def test_progress_does_not_infer_live_destinations_from_configuration(archive):
         for provider, progress in (("plex",75),("crosswatch",53))
     ]
     _overlay_live_streams(items, [stream(state="playing", progress=76)], cfg=route("crosswatch"))
-    assert len(_group_records(items)) == 2
+    assert len(_group_records(items)) == 1
     assert "live_state" not in items[1]
 
 

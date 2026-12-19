@@ -48,7 +48,6 @@ CACHE_TTL_SECONDS = 300.0
 SNAPSHOT_RETENTION_SECONDS = 24 * 60 * 60
 MAX_WORKERS = 6
 FIRST_RESPONSE_SECONDS = 2.5
-GROUP_PROGRESS_TOLERANCE = 2.0
 PHASE1_PROVIDERS = ("crosswatch", "trakt", "simkl", "mdblist", "publicmetadb", "wetrakr", "movieparadise", "punchplay", "flicklist", "plex", "emby", "jellyfin", "nuvio", "kodi", "stremio", "floppy", "scrob", "silo", "tofa")
 SORT_VALUES = {"last_updated", "progress_high", "progress_low", "remaining_time", "rating_high", "title", "provider"}
 LIVE_MEDIA_PROVIDERS = {"plex", "emby", "jellyfin", "kodi"}
@@ -445,37 +444,18 @@ def _float_or_none(value: Any) -> float | None:
         return None
 
 
-def _split_progress_groups(records: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
-    numeric: list[tuple[float, dict[str, Any]]] = []
-    missing: list[dict[str, Any]] = []
+def _split_session_groups(records: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     sessions: dict[str, list[dict[str, Any]]] = {}
+    rest: list[dict[str, Any]] = []
     for record in records:
         session = str(record.get("live_session_key") or "")
         if session:
             sessions.setdefault(session, []).append(record)
-    linked = [group for group in sessions.values() if len(group) > 1]
-    linked_ids = {id(record) for group in linked for record in group}
-    for record in records:
-        if id(record) in linked_ids:
-            continue
-        progress = _float_or_none(record.get("progress_percent"))
-        if progress is None:
-            missing.append(record)
         else:
-            numeric.append((progress, record))
-
-    numeric.sort(key=lambda entry: (entry[0], _record_order_key(entry[1])))
-    groups: list[list[dict[str, Any]]] = []
-    group_start: float | None = None
-    for progress, record in numeric:
-        if group_start is None or progress - group_start > GROUP_PROGRESS_TOLERANCE:
-            groups.append([record])
-            group_start = progress
-        else:
-            groups[-1].append(record)
-    if missing:
-        groups.append(sorted(missing, key=_record_order_key))
-    return linked + groups
+            rest.append(record)
+    if len(sessions) <= 1:
+        return [records]
+    return [*sessions.values(), *([rest] if rest else [])]
 
 
 def _remaining_seconds(duration_seconds: Any, progress_percent: Any) -> int | None:
@@ -725,20 +705,55 @@ def _combine_records(records: list[dict[str, Any]]) -> dict[str, Any]:
     return primary
 
 
+def _record_id_map(item: Mapping[str, Any]) -> dict[str, set[str]]:
+    media_type = _group_text(item.get("media_type"))
+    if media_type == "movie":
+        aliases = _record_movie_id_aliases(item)
+    elif media_type in {"episode", "anime_episode"}:
+        show_ids = _show_ids_for_artwork(item)
+        aliases = [f"{provider}:{ident}" for provider in GROUP_ID_KEYS if (ident := _group_id_value(provider, show_ids.get(provider)))]
+    else:
+        return {}
+    out: dict[str, set[str]] = {}
+    for alias in aliases:
+        namespace, _, value = alias.partition(":")
+        if value:
+            out.setdefault(namespace, set()).add(value)
+    return out
+
+
+def _ids_conflict(ids: Mapping[str, set[str]], known: Mapping[str, set[str]]) -> bool:
+    return any(namespace in known and not values & known[namespace] for namespace, values in ids.items())
+
+
 def _group_records(records: list[dict[str, Any]], scopes: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
     identity_groups: dict[str, list[dict[str, Any]]] = {}
     aliases: dict[str, str] = {}
+    group_ids: dict[str, dict[str, set[str]]] = {}
     for item in records:
         scope = scopes.get(_profile_key(item.get("provider"), item.get("instance_id")), "unassigned") if scopes is not None else None
         keys = _record_group_keys(item, scope)
-        group_key = next((aliases[key] for key in keys if key in aliases), keys[0] if keys else "fallback:unknown")
+        ids = _record_id_map(item)
+        group_key = next((aliases[key] for key in keys if not key.startswith("fallback:") and key in aliases), None)
+        if group_key is None:
+            loose = next((aliases[key] for key in keys if key.startswith("fallback:") and key in aliases), None)
+            if loose is not None and not _ids_conflict(ids, group_ids.get(loose, {})):
+                group_key = loose
+        if group_key is None:
+            group_key = keys[0] if keys else "fallback:unknown"
         identity_groups.setdefault(group_key, []).append(item)
+        known = group_ids.setdefault(group_key, {})
+        for namespace, values in ids.items():
+            known.setdefault(namespace, set()).update(values)
         for key in keys:
-            aliases[key] = group_key
+            if key.startswith("fallback:"):
+                aliases.setdefault(key, group_key)
+            else:
+                aliases[key] = group_key
     return [
-        _combine_records(progress_group)
+        _combine_records(group)
         for identity_group in identity_groups.values()
-        for progress_group in _split_progress_groups(identity_group)
+        for group in _split_session_groups(identity_group)
     ]
 
 

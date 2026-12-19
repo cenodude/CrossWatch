@@ -26,10 +26,10 @@ const titles = {
     scrobble:null, ratings:{rating:null, present:[], missing:[ref("TRAKT")]}, watchlist:{count:1, present:[ref("TRAKT")], missing:[ref("SIMKL")]}, collection:null, plays:[6, 5, 4, 3, 2, 1].map(episode => ({season:29, episode, epoch:now - (6 - episode) * 86400}))},
 };
 
-async function fixture(t, {theme = "flat-dark", width = 1600, height = 900} = {}) {
+async function fixture(t, {theme = "flat-dark", width = 1600, height = 900, touch = false} = {}) {
   const browser = await chromium.launch({headless:true});
   t.after(() => browser.close());
-  const page = await browser.newPage({viewport:{width, height}, reducedMotion:"reduce"});
+  const page = await browser.newPage({viewport:{width, height}, reducedMotion:"reduce", ...(touch ? {hasTouch:true, isMobile:true} : {})});
   page.setDefaultTimeout(6000);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -463,6 +463,88 @@ test("smaller screens keep the full card on click", async t => {
   assert.equal((await calls(page)).at(-1).opened, "You Can See Everything");
 });
 
+async function swipe(page, locator, distance) {
+  const box = await locator.boundingBox();
+  const y = box.y + box.height / 2;
+  const x = distance < 0 ? box.x + box.width - 30 : box.x + 30;
+  await page.evaluate(({x, y, distance}) => {
+    const target = document.elementFromPoint(x, y);
+    const fire = (type, cx) => {
+      const touch = new Touch({identifier:1, target, clientX:cx, clientY:y});
+      target.dispatchEvent(new TouchEvent(type, {bubbles:true, cancelable:true, touches:type === "touchend" ? [] : [touch], changedTouches:[touch]}));
+    };
+    fire("touchstart", x);
+    for (let step = 1; step <= 6; step += 1) fire("touchmove", x + distance * step / 6);
+    fire("touchend", x + distance);
+  }, {x, y, distance});
+}
+
+for (const theme of ["original", "flat-dark", "flat-light"]) test(`${theme}: the phone drawer fits the screen`, async t => {
+  const {page, panel, side} = await fixture(t, {theme, width:390, height:844, touch:true});
+  await page.locator(".cw-side-grab").click();
+  await side.getByText("Accounts", {exact:true}).waitFor();
+  await snapshot(page, `${theme}-drawer`);
+  const box = await side.boundingBox();
+  assert.ok(box.x > 0 && box.x + box.width <= 391 && box.height >= 840);
+  const overflow = await side.evaluate(node => [...node.querySelectorAll("*")].filter(child => child.getBoundingClientRect().right > node.getBoundingClientRect().right + 1).map(child => child.className));
+  assert.deepEqual(overflow, []);
+  await side.getByRole("button", {name:"Close"}).click();
+  await side.waitFor({state:"hidden"});
+  await panel.locator("article").nth(1).locator("button.cw-card-actions").click();
+  await page.locator(".cw-card-action-menu:popover-open").getByRole("menuitem", {name:"Compare accounts", exact:true}).click();
+  await side.getByText("Scores differ", {exact:false}).waitFor();
+  await snapshot(page, `${theme}-drawer-title`);
+});
+
+test("phones open the block as a drawer from the edge tab, a swipe or the card menu, and Back closes it", async t => {
+  const {page, panel, side, last, request} = await fixture(t, {width:390, height:844, touch:true});
+  const grab = page.locator(".cw-side-grab");
+  const backdrop = page.locator(".cw-side-backdrop");
+  const hash = await page.evaluate(() => location.hash);
+  assert.equal(await side.isVisible(), false);
+  await grab.waitFor();
+  assert.equal(await grab.evaluate(node => node.classList.contains("has-attention")), true);
+  await grab.click();
+  await side.getByText("Accounts", {exact:true}).waitFor();
+  assert.equal(await side.evaluate(node => node.classList.contains("is-drawer") && node.getAttribute("aria-modal")), "true");
+  assert.equal(await backdrop.isVisible(), true);
+  assert.equal(await grab.isVisible(), false);
+  await snapshot(page, "drawer-overview");
+  const filtered = request("/api/profile/history");
+  await side.getByRole("button", {name:/Missing on Plex/}).click();
+  await filtered;
+  await side.waitFor({state:"hidden"});
+  assert.equal(last("/api/profile/history").missing, "PLEX:default");
+  assert.equal(await page.evaluate(() => location.hash), hash);
+  await card(panel, 1).click();
+  assert.equal((await calls(page)).at(-1).opened, "You Can See Everything");
+  await side.waitFor({state:"hidden"});
+  await panel.locator("article").nth(1).locator("button.cw-card-actions").click();
+  await page.locator(".cw-card-action-menu:popover-open").getByRole("menuitem", {name:"Compare accounts", exact:true}).click();
+  await side.getByRole("button", {name:"Back to accounts"}).waitFor();
+  await side.getByText("Scores differ", {exact:false}).waitFor();
+  await snapshot(page, "drawer-title");
+  await side.getByRole("button", {name:"Back to accounts"}).click();
+  await side.getByText("Accounts", {exact:true}).waitFor();
+  assert.equal(await side.evaluate(node => node.contains(document.activeElement)), true);
+  await page.goBack();
+  await side.waitFor({state:"hidden"});
+  assert.equal(await page.evaluate(() => location.hash), hash);
+  await swipe(page, panel.locator(".cw-hist-card").nth(0), -160);
+  await side.getByRole("button", {name:/Season 29/}).waitFor();
+  assert.equal((await calls(page)).filter(call => call.opened).length, 1);
+  await swipe(page, side, 160);
+  await side.waitFor({state:"hidden"});
+  await swipe(page, panel.locator(".cw-hist-card").nth(1), -30);
+  assert.equal(await side.isVisible(), false);
+  await grab.click();
+  await side.getByText("Accounts", {exact:true}).waitFor();
+  await page.keyboard.press("Escape");
+  await side.waitFor({state:"hidden"});
+  await backdrop.waitFor({state:"hidden"});
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+});
+
 test("every Hub tab has its own block and the overview tab has none", async t => {
   const {page, side, panel} = await fixture(t);
   const tabs = {ratings:"Scores differ", watchlist:"Missing somewhere", playback:"Almost done", collection:"Accounts"};
@@ -720,4 +802,19 @@ test("where it comes from opens per account, only for accounts that something fe
   await page.reload();
   await page.locator("#profile-panel-ratings .cw-hist-card").first().waitFor();
   assert.equal(count("/api/editor/origin/accounts"), 1);
+});
+
+test("selecting all collection titles keeps the active tracker filters", async t => {
+  const {page, state} = await fixture(t);
+  await page.evaluate(() => localStorage.setItem("cw.profile.collection", JSON.stringify({trackerStatus:"watching", trackerTag:"family"})));
+  await page.reload();
+  await page.locator('[data-profile-tab="collection"]').click();
+  await page.locator("#profile-panel-collection .cw-collection-card").first().waitFor();
+  await page.locator("#profile-panel-collection .cw-hub-select-all").evaluate(button => button.click());
+  const picked = () => state.queries.filter(query => query.path === "/api/profile/collection" && query.params.include_keys);
+  for (let tries = 0; tries < 60 && !picked().length; tries++) await page.waitForTimeout(50);
+  const [sent, ...rest] = picked();
+  assert.equal(rest.length, 0);
+  assert.equal(sent.params.tracker_status, "watching");
+  assert.equal(sent.params.tracker_tag, "family");
 });

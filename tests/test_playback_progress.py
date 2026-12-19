@@ -302,7 +302,7 @@ def test_profile_grouping_merges_nondefault_instances_and_preserves_targets():
     assert {(row["provider"], row["instance_id"]) for row in rows[0]["records"]} == {("plex", "default"), ("trakt", "P01")}
     assert any(row["instance_label"] == "My Trakt" for row in rows[0]["records"])
     records[1]["progress_percent"] = 45
-    assert len(_group_records(records, scopes)) == 2
+    assert len(_group_records(records, scopes)) == 1
 
 
 def test_all_profiles_grouping_keeps_people_and_shared_instances_separate(monkeypatch):
@@ -518,12 +518,12 @@ def test_live_route_groups_stale_destination_progress_without_overwriting_it():
     _overlay_live_streams(items, [stream])
     rows = _group_records(items)
 
-    assert len(rows) == 4
+    assert len(rows) == 3
     combined = next(row for row in rows if row["is_combined"])
-    assert combined["provider_count"] == 2
+    assert combined["provider_count"] == 3
     assert combined["live_progress_percent"] == 76
     assert combined["live_remaining_seconds"] == 1440
-    assert {row["provider"]:row["progress_percent"] for row in combined["records"]} == {"plex":75, "crosswatch":53}
+    assert {row["provider"]:row["progress_percent"] for row in combined["records"]} == {"plex":75, "crosswatch":53, "trakt":30}
     assert all("live_state" not in item for item in items[2:])
 
 
@@ -552,10 +552,20 @@ def test_live_routes_keep_different_sessions_and_episodes_separate():
     assert "live_state" not in episode
 
 
-def test_unrelated_saved_progress_still_stays_separate():
+def test_same_title_with_different_saved_progress_combines():
     rows = _group_records([_record(progress_percent=75), _record(provider="crosswatch", progress_percent=53)])
-    assert len(rows) == 2
-    assert all(not row["is_combined"] for row in rows)
+    assert len(rows) == 1
+    assert rows[0]["is_combined"]
+    assert {row["provider"]:row["progress_percent"] for row in rows[0]["records"]} == {"plex":75, "crosswatch":53}
+
+
+def test_two_live_sessions_of_one_title_stay_separate():
+    rows = _group_records([
+        _record(live_session_key="a", progress_percent=20),
+        _record(provider="crosswatch", live_session_key="b", progress_percent=60),
+        _record(provider="trakt", progress_percent=40),
+    ])
+    assert len(rows) == 3
 
 def test_empty_provider_profile_does_not_inherit_default_identity():
     cfg = {
@@ -1654,3 +1664,36 @@ def test_a_failed_progress_cleanup_after_mark_watched_reads_the_list_again(monke
     assert len(remembered) == 1
     listed()
     assert adapter.reads == 2
+
+
+def test_title_only_match_does_not_merge_records_with_different_ids():
+    one = _record(canonical_key="tmdb:1", ids={"tmdb": "1"}, title="Pilot", year=2026, progress_percent=12)
+    two = _record(provider="jellyfin", remote_id="jf-1", canonical_key="tmdb:2", ids={"tmdb": "2"}, title="Pilot", year=2026, progress_percent=70)
+    bare = _record(provider="kodi", remote_id="kodi-1", canonical_key="", ids={}, title="Pilot", year=2026, progress_percent=40)
+    rows = _group_records([one, two, bare])
+    assert len(rows) == 2
+    assert sorted(row.get("provider_count", 1) for row in rows) == [1, 2]
+
+
+def test_title_match_joins_records_whose_ids_do_not_conflict():
+    plex = _record(canonical_key="tmdb:603", ids={"tmdb": "603"}, title="The Matrix", year=1999, progress_percent=12)
+    kodi = _record(provider="kodi", remote_id="kodi-1", canonical_key="imdb:tt0133093", ids={"imdb": "tt0133093"}, title="The Matrix", year=1999, progress_percent=70)
+    rows = _group_records([plex, kodi])
+    assert len(rows) == 1
+    assert rows[0]["provider_count"] == 2
+
+
+def test_episode_title_match_joins_when_one_source_only_has_episode_ids():
+    trakt = _record(provider="trakt", remote_id="t-1", media_type="episode", canonical_key="tvdb:81189#s01e02", ids={"tvdb_show": "81189"}, title="Breaking Bad", series_title="Breaking Bad", season=1, episode=2, progress_percent=30)
+    jellyfin = _record(provider="jellyfin", remote_id="jf-1", media_type="episode", canonical_key="tvdb:349232", ids={"tvdb": "349232"}, title="Breaking Bad", series_title="Breaking Bad", season=1, episode=2, progress_percent=55)
+    rows = _group_records([trakt, jellyfin])
+    assert len(rows) == 1
+    assert rows[0]["provider_count"] == 2
+
+
+def test_episode_title_match_keeps_shows_with_different_show_ids_apart():
+    uk = _record(provider="trakt", remote_id="t-1", media_type="episode", canonical_key="tmdb:2996#s01e01", ids={"tmdb_show": "2996"}, title="The Office", series_title="The Office", season=1, episode=1, progress_percent=15)
+    us = _record(provider="jellyfin", remote_id="jf-1", media_type="episode", canonical_key="tmdb:2316#s01e01", ids={"tmdb_show": "2316"}, title="The Office", series_title="The Office", season=1, episode=1, progress_percent=75)
+    rows = _group_records([uk, us])
+    assert len(rows) == 2
+    assert all(row.get("provider_count", 1) == 1 for row in rows)

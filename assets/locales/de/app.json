@@ -1687,6 +1687,7 @@
     "side": {
       "label": "Hub-Details",
       "hide": "Details ausblenden",
+      "compare": "Konten vergleichen",
       "show": "Details anzeigen",
       "pick": "Wähle einen Titel, um zu sehen, wo er gespeichert ist",
       "accounts": "Konten",

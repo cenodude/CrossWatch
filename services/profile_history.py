@@ -6,13 +6,17 @@ from __future__ import annotations
 import gc
 import hashlib
 import json
+import logging
+import pickle
+import re
 import threading
 import time
+from bisect import bisect_right
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from functools import lru_cache
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
 
 from cw_platform.anime_mapping.history_coords import NATIVE_ANIME_ID_KEYS
@@ -22,7 +26,9 @@ from cw_platform.library_presence import title_tokens
 from cw_platform.profile_preferences import display_timezone
 
 from services import dashboard_widgets as dw
+from services import profile_history_store as pstore
 
+_LOG = logging.getLogger("crosswatch.profile_history")
 SOURCES = ("synced", "scrobble", "ratings", "watchlist")
 PAGE_SIZE_MAX = 96
 _TYPES = {
@@ -75,6 +81,16 @@ _CACHE_LOCK = threading.Lock()
 _BUILD_LOCK = threading.Lock()
 _GC_PAUSE_LOCK = threading.Lock()
 _GC_PAUSE: dict[str, Any] = {"depth": 0, "owner": False, "allowed": None}
+_STORE_KEY = "_store"
+_STORE_META = ("_store_schema", "_store_key")
+_WRAP_LOCK = threading.Lock()
+_ORDER_SQL = {
+    "recent": "pos",
+    "oldest": "(epoch = 0), epoch, pos",
+    "title": "title_sort, season0, episode0, pos",
+    "rating_high": "(rating IS NULL), -rating, pos",
+    "rating_low": "(rating IS NULL), rating, pos",
+}
 
 
 def normalize_source(value: Any) -> str:
@@ -92,6 +108,7 @@ def clear_history_cache() -> None:
     with _CACHE_LOCK:
         _INDEX_CACHE.clear()
         _INDEX_GROUPS.clear()
+    pstore.drop_files()
 
 
 def drop_source_indexes(source: str) -> None:
@@ -100,6 +117,7 @@ def drop_source_indexes(source: str) -> None:
         for key in [key for key in _INDEX_CACHE if key and key[0] == wanted]:
             _INDEX_CACHE.pop(key, None)
             _INDEX_GROUPS.pop(key, None)
+    pstore.drop_files(source=wanted)
 
 
 def drop_profile_indexes(profile_id: str) -> None:
@@ -107,6 +125,7 @@ def drop_profile_indexes(profile_id: str) -> None:
         for key in [key for key in _INDEX_CACHE if len(key) > 1 and key[1] == profile_id]:
             _INDEX_CACHE.pop(key, None)
             _INDEX_GROUPS.pop(key, None)
+    pstore.drop_files(profile=profile_id)
 
 
 def month_key(epoch: int, tz: tzinfo = timezone.utc) -> str:
@@ -369,22 +388,6 @@ def _show_row(lead: Mapping[str, Any]) -> dict[str, Any]:
     return row
 
 
-def _show_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    groups: dict[str, dict[str, Any]] = {}
-    for row in rows:
-        group = groups.get(row["_show"])
-        if group is None:
-            group = groups[row["_show"]] = _show_row(row)
-        if row["_type"] == "episode":
-            group["_episodes"].add((row.get("season"), row.get("episode")))
-        for endpoint in row["_endpoints"]:
-            if endpoint not in group["_endpoints"]:
-                group["_endpoints"].append(endpoint)
-    for group in groups.values():
-        group["episodes_watched"] = len(group.pop("_episodes"))
-    return list(groups.values())
-
-
 def build_history_index(
     source: Any,
     *,
@@ -544,16 +547,17 @@ def cached_history_index(
         return _build_without_gc(builder)
     with _CACHE_LOCK:
         hit = _INDEX_CACHE.get(cache_key)
-        if hit is not None:
+        if hit is not None and _usable(hit):
             _INDEX_CACHE.move_to_end(cache_key)
             return hit
         requested = _INDEX_STORES["seq"]
     with _BUILD_LOCK:
         with _CACHE_LOCK:
             hit = _INDEX_CACHE.get(cache_key)
-        if hit is not None:
+        if hit is not None and _usable(hit):
             return hit
-        index = _build_without_gc(builder)
+        index = _open_saved(cache_key, group) or _persist(_build_without_gc(builder), cache_key, group)
+        keep: list[Any] = []
         with _CACHE_LOCK:
             if group is not None:
                 stale = [key for key, (kept, seq) in _INDEX_GROUPS.items() if kept == group and key != cache_key and seq <= requested]
@@ -562,12 +566,163 @@ def cached_history_index(
                     _INDEX_GROUPS.pop(key, None)
                 _INDEX_STORES["seq"] += 1
                 _INDEX_GROUPS[cache_key] = (group, _INDEX_STORES["seq"])
+                keep = [key for key, (kept, _seq) in _INDEX_GROUPS.items() if kept == group]
             _INDEX_CACHE[cache_key] = index
             _INDEX_CACHE.move_to_end(cache_key)
             while len(_INDEX_CACHE) > _INDEX_CACHE_MAX:
                 dropped, _ = _INDEX_CACHE.popitem(last=False)
                 _INDEX_GROUPS.pop(dropped, None)
+        if group is not None:
+            pstore.drop_files(group=group, keep=[pstore.file_for(key, group) for key in keep])
     return index
+
+
+def _usable(index: Mapping[str, Any]) -> bool:
+    store = index.get(_STORE_KEY)
+    return not isinstance(store, pstore.IndexStore) or store.available()
+
+
+def _handle(store: pstore.IndexStore, summary: Mapping[str, Any]) -> dict[str, Any]:
+    handle = {key: value for key, value in summary.items() if key not in _STORE_META}
+    handle[_STORE_KEY] = store
+    return handle
+
+
+def _open_saved(cache_key: tuple[Any, ...], group: tuple[Any, ...] | None) -> dict[str, Any] | None:
+    try:
+        opened = pstore.open_file(pstore.file_for(cache_key, group), cache_key)
+    except Exception:
+        return None
+    return _handle(*opened) if opened else None
+
+
+def _persist(index: dict[str, Any], cache_key: tuple[Any, ...], group: tuple[Any, ...] | None) -> dict[str, Any]:
+    rows = index.get("rows")
+    if not isinstance(rows, list):
+        return index
+    summary = {key: value for key, value in index.items() if key not in {"rows", _STORE_KEY}}
+    summary["row_count"] = len(rows)
+    summary[_IMDB_MEDIA_KEY] = {key.split(":", 1)[0] for row in rows for key in _row_tmdb_keys(row) if ":imdb:" in key}
+    summary["_store_schema"] = pstore.SCHEMA
+    summary["_store_key"] = repr(cache_key)
+    path = pstore.file_for(cache_key, group)
+    try:
+        store = pstore.write_file(path, summary, rows, **_builders())
+    except Exception as exc:
+        _LOG.warning("profile_index_save_failed source=%s rows=%s error=%s", index.get("source"), len(rows), exc)
+        return index
+    with _CACHE_LOCK:
+        held = [hit[_STORE_KEY].path for hit in _INDEX_CACHE.values() if isinstance(hit.get(_STORE_KEY), pstore.IndexStore)]
+    pstore.prune([path, *(found for found in held if found is not None)])
+    return _handle(store, summary)
+
+
+def _raw_scalar(value: Any) -> Any:
+    return value if value is None or isinstance(value, (int, float, str)) else repr(value)
+
+
+def _safe_search(row: Mapping[str, Any]) -> str:
+    try:
+        return _search_text(row)
+    except Exception:
+        return ""
+
+
+def _row_columns(row: Mapping[str, Any]) -> tuple[Any, ...]:
+    return (
+        str(row.get("key") or ""),
+        row.get("_type"),
+        row.get("_show") or None,
+        str(row.get("_month") or ""),
+        dw._as_int(row.get("sort_epoch")) or 0,
+        int(_is_anime(row)),
+        int(bool(row.get("_mismatch"))),
+        int(bool(row.get("_coverage_comparable", True))),
+        len(row.get("_endpoints") or ()) + len(row.get("_skip") or ()),
+        _raw_scalar(dw._rating_value(row)),
+        str(row.get("title") or "").casefold(),
+        dw._as_int(row.get("season")) or 0,
+        dw._as_int(row.get("episode")) or 0,
+        _raw_scalar(row.get("season")),
+        _raw_scalar(row.get("episode")),
+        pstore.encode_endpoints(row.get("_endpoints") or ()),
+        pstore.encode_endpoints(row.get("_skip") or ()),
+        _safe_search(row),
+        str(row.get("_show") or row.get("key") or row.get("title") or ""),
+    )
+
+
+def _row_rating_aliases(row: Mapping[str, Any]) -> list[tuple[str, Any]]:
+    if row.get("rating") is None:
+        return []
+    return [(str(alias), _raw_scalar(row["rating"])) for alias in dw._rating_aliases(row)]
+
+
+def _builders() -> dict[str, Any]:
+    return {"columns": _row_columns, "tokens": _row_tmdb_keys, "aliases": _row_rating_aliases}
+
+
+def _store(index: Mapping[str, Any]) -> pstore.IndexStore:
+    rows = index.get("rows")
+    stamp = (id(rows), len(rows)) if isinstance(rows, list) else None
+    found = index.get(_STORE_KEY)
+    if isinstance(found, pstore.IndexStore) and (found.path is not None or found.stamp == stamp):
+        return found
+    with _WRAP_LOCK:
+        found = index.get(_STORE_KEY)
+        if isinstance(found, pstore.IndexStore) and (found.path is not None or found.stamp == stamp):
+            return found
+        store = pstore.write_memory({}, rows if isinstance(rows, list) else [], **_builders())
+        store.stamp = stamp
+        if isinstance(index, dict):
+            index[_STORE_KEY] = store
+    return store
+
+
+def _row_count(index: Mapping[str, Any]) -> int:
+    rows = index.get("rows")
+    return len(rows) if isinstance(rows, list) else int(index.get("row_count") or 0)
+
+
+def _fetch(index: Mapping[str, Any], positions: list[int]) -> dict[int, dict[str, Any]]:
+    rows = index.get("rows")
+    if isinstance(rows, list):
+        return {pos: rows[pos] for pos in positions if 0 <= pos < len(rows)}
+    return _store(index).rows(positions)
+
+
+def _resolve_art(index: Mapping[str, Any], rows: dict[int, dict[str, Any]]) -> None:
+    if not rows:
+        return
+    if isinstance(index.get("rows"), list):
+        dw._resolve_missing_art_rows(list(rows.values()), size="w342")
+        return
+    before = {pos: pickle.dumps(row, protocol=pickle.HIGHEST_PROTOCOL) for pos, row in rows.items()}
+    dw._resolve_missing_art_rows(list(rows.values()), size="w342")
+    changed = {pos: row for pos, row in rows.items() if pickle.dumps(row, protocol=pickle.HIGHEST_PROTOCOL) != before[pos]}
+    try:
+        _store(index).save_rows(changed, **_builders())
+    except Exception:
+        pass
+
+
+def rows_for_keys(index: Mapping[str, Any], keys: Any) -> list[dict[str, Any]]:
+    wanted = {str(key) for key in keys or ()}
+    rows = index.get("rows")
+    if isinstance(rows, list):
+        return [row for row in rows if str(row.get("key") or "") in wanted]
+    return [row for _pos, row in _store(index).rows_for_keys(wanted)]
+
+
+def iter_rows(index: Mapping[str, Any], types: Iterable[str] = ()) -> Iterator[dict[str, Any]]:
+    rows = index.get("rows")
+    if isinstance(rows, list):
+        yield from rows
+        return
+    wanted = [str(kind) for kind in types]
+    where = f"type IN ({','.join('?' * len(wanted))}) OR type IS NULL" if wanted else "1"
+    for (data,) in _store(index).scan(f"SELECT data FROM rows WHERE {where} ORDER BY pos", wanted):
+        yield pstore.unpack(data)
 
 
 def _page_size(value: Any) -> int:
@@ -579,19 +734,6 @@ def normalize_sort(value: Any, source: str) -> str:
     if wanted not in SORTS or (wanted.startswith("rating_") and source != "ratings"):
         return "recent"
     return wanted
-
-
-def _sorted_rows(rows: list[dict[str, Any]], order: str) -> list[dict[str, Any]]:
-    if order == "oldest":
-        return sorted(rows, key=lambda row: (not row["sort_epoch"], row["sort_epoch"]))
-    if order == "title":
-        return sorted(rows, key=lambda row: (
-            str(row.get("title") or "").casefold(), dw._as_int(row.get("season")) or 0, dw._as_int(row.get("episode")) or 0))
-    if order in {"rating_high", "rating_low"}:
-        sign = -1 if order == "rating_high" else 1
-        scores = {id(row): dw._rating_value(row) for row in rows}
-        return sorted(rows, key=lambda row: (scores[id(row)] is None, sign * (scores[id(row)] or 0)))
-    return rows
 
 
 def _split_endpoint(value: Any) -> tuple[str, str]:
@@ -746,7 +888,7 @@ def acknowledged(index: Mapping[str, Any]) -> dict[str, frozenset[tuple[str, str
     out: dict[str, frozenset[tuple[str, str]]] = {}
     if reviewed:
         endpoints = [tuple(endpoint) for endpoint in index.get("endpoints") or []]
-        for row in index.get("rows") or []:
+        for row in _gap_rows(index, len(endpoints)):
             hit = _row_acknowledged(row, feature, endpoints, reviewed)
             if hit:
                 out[str(row["key"])] = hit
@@ -766,12 +908,9 @@ def refresh_acknowledged(index: dict[str, Any], keys: list[str], before: frozens
     cached = index.get("_acknowledged")
     if cached and cached[0] == previous:
         out = dict(cached[1])
-        wanted = set(keys)
         endpoints = [tuple(endpoint) for endpoint in index.get("endpoints") or []]
-        for row in index.get("rows") or []:
+        for row in rows_for_keys(index, keys):
             key = str(row.get("key") or "")
-            if key not in wanted:
-                continue
             hit = _row_acknowledged(row, feature, endpoints, reviewed)
             if hit:
                 out[key] = hit
@@ -784,9 +923,21 @@ def refresh_acknowledged(index: dict[str, Any], keys: list[str], before: frozens
             other["_acknowledged"] = (revision, kept[1])
 
 
-def _fully_acknowledged(row: Mapping[str, Any], ack: Mapping[str, frozenset[tuple[str, str]]], endpoint_total: int) -> bool:
-    seen = ack.get(str(row.get("key") or ""))
-    return bool(seen) and _settled(row) + len(seen) >= endpoint_total
+def _gap_rows(index: Mapping[str, Any], endpoint_total: int) -> Iterator[dict[str, Any]]:
+    rows = index.get("rows")
+    if isinstance(rows, list):
+        yield from rows
+        return
+    if not endpoint_total:
+        return
+    found = [pos for (pos,) in _store(index).query(
+        "SELECT pos FROM rows WHERE comparable = 1 AND key != '' AND settled < ? ORDER BY pos", (endpoint_total,))]
+    for start in range(0, len(found), pstore.CHUNK):
+        part = found[start:start + pstore.CHUNK]
+        fetched = _fetch(index, part)
+        for pos in part:
+            if pos in fetched:
+                yield fetched[pos]
 
 
 def _public_row(row: Mapping[str, Any], source: str, endpoints: list[tuple[str, str]],
@@ -817,13 +968,17 @@ def _public_row(row: Mapping[str, Any], source: str, endpoints: list[tuple[str, 
 def _endpoint_summary(index: Mapping[str, Any], endpoint: tuple[str, str], source: str, acked: int = 0) -> dict[str, Any]:
     out: dict[str, Any] = {**_ref(endpoint), "count": int((index.get("endpoint_counts") or {}).get(endpoint) or 0)}
     if source in _COVERAGE_SOURCES:
-        comparable = len(index.get("rows") or []) - int(index.get("not_comparable") or 0)
+        comparable = _row_count(index) - int(index.get("not_comparable") or 0)
         skipped = int((index.get("endpoint_skipped") or {}).get(endpoint) or 0)
         out["missing"] = max(0, comparable - int((index.get("endpoint_comparable") or {}).get(endpoint) or 0) - skipped - acked)
     return out
 
 
-def _filter_rows(
+def _acked_full(seen: Any, settled: int, endpoint_total: int) -> bool:
+    return bool(seen) and settled + len(seen) >= endpoint_total
+
+
+def _selection(
     index: Mapping[str, Any],
     *,
     media_type: str = "all",
@@ -832,51 +987,224 @@ def _filter_rows(
     missing: str = "",
     rating: Any = "",
     search: str = "",
-    keep: Callable[[Mapping[str, Any]], bool] | None = None,
-) -> tuple[list[dict[str, Any]], bool]:
+) -> tuple[str, list[Any], bool, Callable[[str, int], bool] | None]:
     source = normalize_source(index.get("source"))
     endpoints = [tuple(endpoint) for endpoint in index.get("endpoints") or []]
     endpoint_total = len(endpoints)
-    rows = list(index.get("rows") or [])
+    where = ["1"]
+    params: list[Any] = []
 
     wanted_type = _TYPE_ALIASES.get(str(media_type or "all").strip().lower(), str(media_type or "all").strip().lower())
     grouped = source in _GROUPED_SOURCES and wanted_type == "show"
     if grouped:
-        rows = [row for row in rows if row.get("_show")]
+        where.append("show IS NOT NULL AND show != ''")
     elif wanted_type in _TYPES[source]:
-        rows = [row for row in rows if row["_type"] == wanted_type]
+        where.append("type = ?")
+        params.append(wanted_type)
     elif wanted_type == "anime" and source in _GROUPED_SOURCES:
-        rows = [row for row in rows if _is_anime(row)]
+        where.append("anime = 1")
     wanted_provider, wanted_instance = _split_endpoint(provider)
     if wanted_provider:
-        rows = [
-            row for row in rows
-            if any(endpoint[0] == wanted_provider and wanted_instance in {"", endpoint[1]} for endpoint in row["_endpoints"])
-        ]
+        where.append("instr(endpoints, ?) > 0")
+        params.append(pstore.endpoint_token(wanted_provider, wanted_instance or None))
     ack = acknowledged(index) if source in _COVERAGE_SOURCES else {}
+    checks: list[Callable[[str, int], bool]] = []
     missing_endpoint = _split_endpoint(missing)
     if source in _COVERAGE_SOURCES and missing_endpoint in endpoints:
-        rows = [row for row in rows if row.get("_coverage_comparable", True) and missing_endpoint not in row["_endpoints"]
-                and missing_endpoint not in (row.get("_skip") or ()) and missing_endpoint not in ack.get(str(row.get("key") or ""), ())]
+        token = pstore.endpoint_token(*missing_endpoint)
+        where.append("comparable = 1 AND instr(endpoints, ?) = 0 AND instr(skip, ?) = 0")
+        params.extend((token, token))
+        if ack:
+            checks.append(lambda key, _settled: missing_endpoint not in ack.get(key, ()))
     wanted_coverage = str(coverage or "all").strip().lower()
     if source in _COVERAGE_SOURCES and endpoint_total and wanted_coverage == "full":
-        rows = [row for row in rows if row.get("_coverage_comparable", True) and _settled(row) >= endpoint_total]
+        where.append("comparable = 1 AND settled >= ?")
+        params.append(endpoint_total)
     elif source in _COVERAGE_SOURCES and endpoint_total and wanted_coverage == "partial":
-        rows = [row for row in rows if row.get("_coverage_comparable", True) and _settled(row) < endpoint_total
-                and not _fully_acknowledged(row, ack, endpoint_total)]
+        where.append("comparable = 1 AND settled < ?")
+        params.append(endpoint_total)
+        if ack:
+            checks.append(lambda key, settled: not _acked_full(ack.get(key), settled, endpoint_total))
     elif source in _COVERAGE_SOURCES and wanted_coverage == "acknowledged":
-        rows = [row for row in rows if str(row.get("key") or "") in ack]
+        if ack:
+            checks.append(lambda key, _settled: key in ack)
+        else:
+            where.append("0")
     elif source == "ratings" and wanted_coverage == "mismatch":
-        rows = [row for row in rows if row["_mismatch"]]
+        where.append("mismatch = 1")
     wanted_rating = dw._rating_value({"rating": rating}) if str(rating or "").strip() else None
     if source == "ratings" and wanted_rating is not None:
-        rows = [row for row in rows if dw._rating_value(row) == wanted_rating]
+        where.append("rating = ?")
+        params.append(wanted_rating)
     needle = str(search or "").strip().lower()
     if needle:
-        rows = [row for row in rows if needle in _search_text(row)]
-    if keep is not None:
-        rows = [row for row in rows if keep(row)]
-    return rows, grouped
+        where.append("instr(search, ?) > 0")
+        params.append(needle)
+    post = (lambda key, settled: all(check(key, settled) for check in checks)) if checks else None
+    return " AND ".join(where), params, grouped, post
+
+
+def _scan(
+    index: Mapping[str, Any],
+    where: str,
+    params: list[Any],
+    order_sql: str,
+    columns: tuple[str, ...],
+    post: Callable[[str, int], bool] | None,
+    keep: Callable[[Mapping[str, Any]], bool] | None,
+) -> Iterator[tuple[Any, ...]]:
+    select = ", ".join(("pos", "key", "settled", *columns))
+    found = _store(index).scan(f"SELECT {select} FROM rows WHERE {where} ORDER BY {order_sql}", params)
+    if keep is None:
+        for record in found:
+            if post is None or post(record[1], record[2]):
+                yield (record[0], *record[3:])
+        return
+    batch: list[tuple[Any, ...]] = []
+    for record in found:
+        if post is None or post(record[1], record[2]):
+            batch.append(record)
+        if len(batch) >= pstore.CHUNK:
+            yield from _kept(index, batch, keep)
+            batch = []
+    if batch:
+        yield from _kept(index, batch, keep)
+
+
+def _kept(index: Mapping[str, Any], batch: list[tuple[Any, ...]], keep: Callable[[Mapping[str, Any]], bool]) -> Iterator[tuple[Any, ...]]:
+    rows = _fetch(index, [record[0] for record in batch])
+    for record in batch:
+        row = rows.get(record[0])
+        if row is not None and keep(row):
+            yield (record[0], *record[3:])
+
+
+_MONTH_TEXT = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
+
+
+def _calendar(tz: tzinfo, lo: int, hi: int, unit: str) -> Callable[[int], str]:
+    fmt = "%Y-%m" if unit == "month" else "%Y-%m-%d"
+
+    def slow(epoch: int) -> str:
+        when = _local_time(epoch, tz)
+        return when.strftime(fmt) if when else ""
+
+    first, last = _local_time(lo, tz), _local_time(hi, tz)
+    if first is None or last is None:
+        return slow
+    starts: list[float] = []
+    labels: list[str] = []
+    day = date(first.year, first.month, 1 if unit == "month" else first.day)
+    end = last.date()
+    try:
+        while day <= end:
+            starts.append(datetime(day.year, day.month, day.day, tzinfo=tz).timestamp())
+            labels.append(day.strftime(fmt))
+            day = _month_start(day, 1) if unit == "month" else day + timedelta(days=1)
+    except (OverflowError, OSError, ValueError):
+        return slow
+
+    def label(epoch: int) -> str:
+        if epoch < lo or epoch > hi:
+            return slow(epoch)
+        at = bisect_right(starts, epoch) - 1
+        return labels[at] if at >= 0 else slow(epoch)
+
+    return label
+
+
+def _month_bounds(wanted: str, tz: tzinfo) -> tuple[float, float] | None:
+    match = _MONTH_TEXT.match(wanted)
+    if not match:
+        return None
+    try:
+        start = date(int(match.group(1)), int(match.group(2)), 1)
+        after = _month_start(start, 1)
+        return (datetime(start.year, start.month, 1, tzinfo=tz).timestamp(),
+                datetime(after.year, after.month, 1, tzinfo=tz).timestamp())
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _month_position(store: pstore.IndexStore, where: str, params: list[Any], order: str, cond: str, values: list[Any]) -> int | None:
+    if order == "oldest":
+        first = store.query(f"SELECT epoch, pos FROM rows WHERE {where} AND {cond} ORDER BY (epoch = 0), epoch, pos LIMIT 1",
+                            [*params, *values])
+        if not first:
+            return None
+        epoch, pos = first[0]
+        before = "((epoch = 0) < ?) OR ((epoch = 0) = ? AND (epoch < ? OR (epoch = ? AND pos < ?)))"
+        zero = int(epoch == 0)
+        return store.query(f"SELECT COUNT(*) FROM rows WHERE {where} AND ({before})", [*params, zero, zero, epoch, epoch, pos])[0][0]
+    first = store.query(f"SELECT MIN(pos) FROM rows WHERE {where} AND {cond}", [*params, *values])
+    if not first or first[0][0] is None:
+        return None
+    return store.query(f"SELECT COUNT(*) FROM rows WHERE {where} AND pos < ?", [*params, first[0][0]])[0][0]
+
+
+def _group_order(entry: list[Any], order: str) -> tuple[Any, ...]:
+    epoch, title, score = entry[1], entry[3], entry[4]
+    if order == "oldest":
+        return (not epoch, epoch)
+    if order == "title":
+        return (title, 0, 0)
+    sign = -1 if order == "rating_high" else 1
+    return (score is None, sign * (score or 0))
+
+
+def _grouped_entries(records: Iterator[tuple[Any, ...]]) -> list[list[Any]]:
+    groups: dict[str, list[Any]] = {}
+    decoded: dict[str, list[tuple[str, str]]] = {}
+    for pos, epoch, month, show, typ, season, episode, endpoints, title, score in records:
+        group = groups.get(show)
+        if group is None:
+            group = groups[show] = [pos, epoch, month, title, score, [], set(), set()]
+        if typ == "episode":
+            group[6].add((season, episode))
+        if endpoints in group[7]:
+            continue
+        group[7].add(endpoints)
+        refs = decoded.get(endpoints)
+        if refs is None:
+            refs = decoded[endpoints] = pstore.decode_endpoints(endpoints)
+        for endpoint in refs:
+            if endpoint not in group[5]:
+                group[5].append(endpoint)
+    return [[*group[:6], len(group[6])] for group in groups.values()]
+
+
+def _grouped_query(store: pstore.IndexStore, where: str, params: list[Any]) -> list[list[Any]]:
+    episodes = dict(store.query(
+        f"SELECT show, COUNT(*) FROM (SELECT DISTINCT show, season_raw, episode_raw FROM rows WHERE {where} AND type = 'episode')"
+        " GROUP BY show", params))
+    refs: dict[str, list[tuple[str, str]]] = {}
+    for show, text, _first in store.query(
+            f"SELECT show, endpoints, MIN(pos) AS first FROM rows WHERE {where} GROUP BY show, endpoints ORDER BY first", params):
+        found = refs.setdefault(show, [])
+        for endpoint in pstore.decode_endpoints(text):
+            if endpoint not in found:
+                found.append(endpoint)
+    leads = store.query(
+        f"SELECT r.pos, r.epoch, r.month, r.show, r.title_sort, r.rating FROM rows r JOIN"
+        f" (SELECT MIN(pos) AS lead FROM rows WHERE {where} GROUP BY show) g ON r.pos = g.lead ORDER BY r.pos", params)
+    return [[pos, epoch, month, title, score, refs.get(show, []), episodes.get(show, 0)]
+            for pos, epoch, month, show, title, score in leads]
+
+
+def _ack_settled(index: Mapping[str, Any], ack: Mapping[str, Any]) -> Iterator[tuple[str, int]]:
+    rows = index.get("rows")
+    if isinstance(rows, list):
+        for row in rows:
+            key = str(row.get("key") or "")
+            if key in ack:
+                yield key, _settled(row)
+        return
+    keys = list(ack)
+    store = _store(index)
+    for start in range(0, len(keys), pstore.CHUNK):
+        part = keys[start:start + pstore.CHUNK]
+        marks = ",".join("?" * len(part))
+        yield from store.query(f"SELECT key, settled FROM rows WHERE key IN ({marks}) ORDER BY pos", part)
 
 
 def build_history_payload(
@@ -901,43 +1229,120 @@ def build_history_payload(
     endpoints = [tuple(endpoint) for endpoint in index.get("endpoints") or []]
     endpoint_total = len(endpoints)
     tz = display_timezone(display_tz)
-    rows, grouped = _filter_rows(
-        index, media_type=media_type, provider=provider, coverage=coverage, missing=missing, rating=rating, search=search, keep=keep,
+    where, params, grouped, post = _selection(
+        index, media_type=media_type, provider=provider, coverage=coverage, missing=missing, rating=rating, search=search,
     )
-    if grouped:
-        rows = _show_rows(rows)
-
-    if tz is not timezone.utc:
-        rows = [
-            {**row, "_month": month_key(row["sort_epoch"], tz) if row["sort_epoch"] else ""}
-            for row in rows
-        ]
-
-    month_counts: dict[str, int] = {}
-    for row in rows:
-        if row["_month"]:
-            month_counts[row["_month"]] = month_counts.get(row["_month"], 0) + 1
-
     order = normalize_sort(sort, source)
-    rows = _sorted_rows(rows, order)
-    if order not in _DATED_SORTS:
-        month_counts = {}
-
+    dated = order in _DATED_SORTS
     size = _page_size(page_size)
-    total = len(rows)
-    page_count = max(1, -(-total // size))
     current = max(1, dw._as_int(page) or 1)
     wanted_month = str(month or "").strip()
-    if wanted_month and order in _DATED_SORTS:
-        for position, row in enumerate(rows):
-            if row["_month"] and (row["_month"] >= wanted_month if order == "oldest" else row["_month"] <= wanted_month):
+    store = _store(index)
+    selection_positions: list[int] = []
+
+    utc = tz is timezone.utc
+    fast = not grouped and post is None and keep is None
+    bounds = None
+    if fast and not utc and wanted_month and dated:
+        bounds = _month_bounds(wanted_month, tz)
+        fast = bounds is not None
+    if fast:
+        total = store.query(f"SELECT COUNT(*) FROM rows WHERE {where}", params)[0][0]
+        month_counts: dict[str, int] = {}
+        if dated and utc:
+            month_counts = dict(store.query(
+                f"SELECT month, COUNT(*) FROM rows WHERE {where} AND month != '' GROUP BY month", params))
+        elif dated:
+            lo, hi = store.query(f"SELECT MIN(epoch), MAX(epoch) FROM rows WHERE {where} AND epoch > 0", params)[0]
+            if lo is not None:
+                label = _calendar(tz, lo, hi, "month")
+                for (epoch,) in store.scan(f"SELECT epoch FROM rows WHERE {where} AND epoch > 0", params):
+                    text = label(epoch)
+                    if text:
+                        month_counts[text] = month_counts.get(text, 0) + 1
+        page_count = max(1, -(-total // size))
+        if wanted_month and dated:
+            lower, upper = bounds or (0.0, 0.0)
+            if utc:
+                cond, values = ("month != '' AND month >= ?", [wanted_month]) if order == "oldest" else ("month != '' AND month <= ?", [wanted_month])
+            else:
+                cond, values = ("epoch > 0 AND epoch >= ?", [lower]) if order == "oldest" else ("epoch > 0 AND epoch < ?", [upper])
+            position = _month_position(store, where, params, order, cond, values)
+            if position is not None:
                 current = position // size + 1
-                break
-    current = min(current, page_count)
-    start = (current - 1) * size
-    selected = rows[start:start + size]
-    if resolve_art and selected:
-        dw._resolve_missing_art_rows(selected, size="w342")
+        current = min(current, page_count)
+        start = (current - 1) * size
+        ordered = f"SELECT pos FROM rows WHERE {where} ORDER BY {_ORDER_SQL[order]}"
+        positions = [pos for (pos,) in store.query(f"{ordered} LIMIT ? OFFSET ?", [*params, size, start])]
+        if include_keys:
+            selection_positions = [pos for (pos,) in store.query(f"{ordered} LIMIT ?", [*params, SELECTION_MAX])]
+        fetched = _fetch(index, positions)
+        if resolve_art and fetched:
+            _resolve_art(index, fetched)
+        selected = [fetched[pos] for pos in positions if pos in fetched]
+        if not utc:
+            selected = [{**row, "_month": month_key(int(row.get("sort_epoch") or 0), tz) if row.get("sort_epoch") else ""}
+                        for row in selected]
+    else:
+        if grouped:
+            if post is None and keep is None:
+                entries = _grouped_query(store, where, params)
+            else:
+                entries = _grouped_entries(_scan(
+                    index, where, params, "pos",
+                    ("epoch", "month", "show", "type", "season_raw", "episode_raw", "endpoints", "title_sort", "rating"), post, keep))
+            if order != "recent":
+                entries.sort(key=lambda entry: _group_order(entry, order))
+        else:
+            entries = [[pos, epoch, month_text] for pos, epoch, month_text in
+                       _scan(index, where, params, _ORDER_SQL[order], ("epoch", "month"), post, keep)]
+        if not utc:
+            stamps = [entry[1] for entry in entries if entry[1]]
+            if stamps:
+                label = _calendar(tz, min(stamps), max(stamps), "month")
+                for entry in entries:
+                    entry[2] = label(entry[1]) if entry[1] else ""
+            del stamps
+        month_counts = {}
+        if dated:
+            for entry in entries:
+                if entry[2]:
+                    month_counts[entry[2]] = month_counts.get(entry[2], 0) + 1
+        total = len(entries)
+        page_count = max(1, -(-total // size))
+        if wanted_month and dated:
+            for position, entry in enumerate(entries):
+                if entry[2] and (entry[2] >= wanted_month if order == "oldest" else entry[2] <= wanted_month):
+                    current = position // size + 1
+                    break
+        current = min(current, page_count)
+        start = (current - 1) * size
+        chosen = entries[start:start + size]
+        fetched = _fetch(index, [entry[0] for entry in chosen])
+        if grouped:
+            selected = []
+            for entry in chosen:
+                lead = fetched.get(entry[0])
+                if lead is None:
+                    continue
+                row = _show_row(lead)
+                row["_endpoints"] = list(entry[5])
+                row["episodes_watched"] = entry[6]
+                row.pop("_episodes", None)
+                row["_month"] = entry[2]
+                selected.append(row)
+            if resolve_art and selected:
+                dw._resolve_missing_art_rows(selected, size="w342")
+        else:
+            if resolve_art and fetched:
+                _resolve_art(index, fetched)
+            selected = [fetched[entry[0]] if utc else {**fetched[entry[0]], "_month": entry[2]}
+                        for entry in chosen if entry[0] in fetched]
+            if include_keys:
+                selection_positions = [entry[0] for entry in entries[:SELECTION_MAX]]
+        del entries
+    if not dated:
+        month_counts = {}
 
     counts = dict(index.get("counts") or {"all": 0})
     plays = int(counts.get("all") or 0)
@@ -956,13 +1361,13 @@ def build_history_payload(
         not_comparable = int(index.get("not_comparable") or 0)
         settled = 0
         if ack:
-            for row in index.get("rows") or []:
-                seen = ack.get(str(row.get("key") or ""))
+            for key, row_settled in _ack_settled(index, ack):
+                seen = ack.get(key)
                 if not seen:
                     continue
                 for endpoint in seen:
                     ack_counts[endpoint] = ack_counts.get(endpoint, 0) + 1
-                settled += _fully_acknowledged(row, ack, endpoint_total)
+                settled += _acked_full(seen, row_settled, endpoint_total)
         stats["partial"] = max(0, plays - stats["full"] - not_comparable - settled)
         if ack:
             stats["acknowledged"] = len(ack)
@@ -991,7 +1396,12 @@ def build_history_payload(
         "months": [{"month": key, "count": month_counts[key]} for key in sorted(month_counts, reverse=True)],
     }
     if include_keys:
-        payload["selection"] = [] if grouped else [selection_entry(row) for row in rows[:SELECTION_MAX] if row.get("key")]
+        if grouped:
+            payload["selection"] = []
+        else:
+            chosen_rows = _fetch(index, selection_positions)
+            payload["selection"] = [selection_entry(chosen_rows[pos]) for pos in selection_positions
+                                    if pos in chosen_rows and chosen_rows[pos].get("key")]
         payload["selection_truncated"] = not grouped and total > SELECTION_MAX
     return payload
 
@@ -1017,16 +1427,16 @@ def _play_milestone(number: int) -> bool:
     return number in (100, 250) or (number >= 500 and number % 500 == 0)
 
 
-def _journal_milestones(dated: list[tuple[str, dict[str, Any], datetime]], runs: list[tuple[date, date]], with_anime: bool) -> list[dict[str, Any]]:
+def _journal_milestones(dated: list[tuple[str, tuple[Any, ...]]], runs: list[tuple[date, date]], with_anime: bool) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     first_anime = with_anime
-    for number, (day, row, _when) in enumerate(reversed(dated), start=1):
-        key = str(row.get("key") or "")
+    for number, (day, record) in enumerate(reversed(dated), start=1):
+        key = str(record[5] or "")
         if number == 1:
             out.append({"day": day, "kind": "first", "count": 1, "key": key})
         elif _play_milestone(number):
             out.append({"day": day, "kind": "plays", "count": number, "key": key})
-        if first_anime and _is_anime(row):
+        if first_anime and record[4]:
             out.append({"day": day, "kind": "first_anime", "count": 1, "key": key})
             first_anime = False
     record = 0
@@ -1084,12 +1494,13 @@ def _period_buckets(period: str, start: date, end: date) -> list[str]:
     return [(start + timedelta(days=offset)).isoformat() for offset in range((end - start).days + 1)]
 
 
-def _title_identity(row: Mapping[str, Any], fallback: str) -> str:
-    return str(row.get("_show") or row.get("key") or row.get("title") or fallback)
+def _title_identity(record: tuple[Any, ...], fallback: str) -> str:
+    return str(record[3] or fallback)
 
 
 def _history_period(
-    dated: list[tuple[str, dict[str, Any], datetime]],
+    index: Mapping[str, Any],
+    dated: list[tuple[str, tuple[Any, ...]]],
     *,
     source: str,
     endpoints: list[tuple[str, str]],
@@ -1104,40 +1515,42 @@ def _history_period(
     before_start, before_end, _before = _period_bounds(kind, _period_shift(kind, at, -1))
     previous_first, previous_last = before_start.isoformat(), before_end.isoformat()
     width = 7 if kind == "year" else 10
-    entries: dict[str, list[tuple[int, str, dict[str, Any]]]] = {key: [] for key in _period_buckets(kind, start, end)}
+    entries: dict[str, list[tuple[int, str, tuple[Any, ...]]]] = {key: [] for key in _period_buckets(kind, start, end)}
     earliest = ""
     previous_plays = 0
-    for day, row, when in dated:
+    for day, row in dated:
         if not earliest or day < earliest:
             earliest = day
         if previous_first <= day <= previous_last:
             previous_plays += 1
         if first <= day <= last:
-            entries[day[:width]].append((int(when.timestamp()), day, row))
+            entries[day[:width]].append((row[1], day, row))
 
     titles: set[str] = set()
     active: set[str] = set()
     buckets: list[dict[str, Any]] = []
-    covers: list[dict[str, Any]] = []
+    covers: list[int] = []
     for key, bucket in entries.items():
         bucket.sort(key=lambda entry: entry[0], reverse=True)
         picks: dict[str, list[Any]] = {}
-        for _epoch, day, row in bucket:
-            identity = _title_identity(row, key)
+        for _epoch, day, record in bucket:
+            identity = _title_identity(record, key)
             titles.add(identity)
             active.add(day)
             if identity in picks:
                 picks[identity][1] += 1
             else:
-                picks[identity] = [row, 1]
+                picks[identity] = [record, 1]
         shown = list(picks.values())[:PERIOD_COVERS]
-        covers.extend(row for row, _count in shown)
+        covers.extend(record[0] for record, _count in shown)
         buckets.append({"key": key, "count": len(bucket), "titles": len(picks), "more": max(0, len(picks) - len(shown)), "items": shown})
 
-    if resolve_art and covers:
-        dw._resolve_missing_art_rows(list({id(row): row for row in covers}.values()), size="w342")
+    rows = _fetch(index, list(dict.fromkeys(covers)))
+    if resolve_art and rows:
+        _resolve_art(index, rows)
     for bucket in buckets:
-        bucket["items"] = [{**_public_row(row, source, endpoints), "plays": count} for row, count in bucket["items"]]
+        bucket["items"] = [{**_public_row(rows[record[0]], source, endpoints), "plays": count}
+                           for record, count in bucket["items"] if record[0] in rows]
 
     return {
         "kind": kind,
@@ -1173,19 +1586,23 @@ def build_history_journal(
 ) -> dict[str, Any]:
     source = normalize_source(index.get("source"))
     tz = display_timezone(display_tz)
-    rows, _grouped = _filter_rows(
-        index, media_type=media_type, provider=provider, coverage=coverage, missing=missing, search=search, keep=keep,
+    where, params, _grouped, post = _selection(
+        index, media_type=media_type, provider=provider, coverage=coverage, missing=missing, search=search,
     )
-    dated: list[tuple[str, dict[str, Any], datetime]] = []
+    records = [(record[0], int(record[1] or 0), *record[2:])
+               for record in _scan(index, where, params, "pos", ("epoch", "type", "ident", "anime", "key"), post, keep)
+               if int(record[1] or 0) > 0]
+    dated: list[tuple[str, tuple[Any, ...]]] = []
     year_counts: dict[str, int] = {}
-    for row in rows:
-        epoch = int(row.get("sort_epoch") or 0)
-        when = _local_time(epoch, tz) if epoch > 0 else None
-        if when is None:
-            continue
-        day = when.strftime("%Y-%m-%d")
-        dated.append((day, row, when))
-        year_counts[day[:4]] = year_counts.get(day[:4], 0) + 1
+    if records:
+        label = _calendar(tz, min(record[1] for record in records), max(record[1] for record in records), "day")
+        for record in records:
+            day = label(record[1])
+            if not day:
+                continue
+            dated.append((day, record))
+            year_counts[day[:4]] = year_counts.get(day[:4], 0) + 1
+    del records
     now = today or datetime.now(tz).date()
     years = sorted(year_counts, reverse=True)
     wanted = str(year or "").strip()
@@ -1199,20 +1616,20 @@ def build_history_journal(
     titles: set[str] = set()
     movies = 0
     episodes = 0
-    for day, row, _when in dated:
+    for day, record in dated:
         if not day.startswith(wanted):
             continue
         days[day] = days.get(day, 0) + 1
         months[day[:7]] = months.get(day[:7], 0) + 1
-        if row["_type"] == "movie":
+        if record[2] == "movie":
             movies += 1
-        elif row["_type"] == "episode":
+        elif record[2] == "episode":
             episodes += 1
-        titles.add(str(row.get("_show") or row.get("key") or row.get("title") or day))
+        titles.add(_title_identity(record, day))
 
     best = max(days.items(), key=lambda entry: (entry[1], entry[0])) if days else None
     year_runs = _day_runs(sorted(date.fromisoformat(day) for day in days))
-    all_runs = _day_runs(sorted({date.fromisoformat(day) for day, _row, _when in dated}))
+    all_runs = _day_runs(sorted({date.fromisoformat(day) for day, _row in dated}))
     current = 0
     if all_runs and (now - all_runs[-1][1]).days <= 1:
         current = (all_runs[-1][1] - all_runs[-1][0]).days + 1
@@ -1238,18 +1655,16 @@ def build_history_journal(
     if period:
         endpoints = [tuple(endpoint) for endpoint in index.get("endpoints") or []]
         payload["period"] = _history_period(
+            index,
             dated, source=source, endpoints=endpoints, period=period, anchor=anchor, now=now, resolve_art=resolve_art,
         )
     return payload
 
 
-_LOOKUP_KEY = "_tmdb_lookup"
-_RATING_LOOKUP_KEY = "_rating_lookup"
 _IMDB_MEDIA_KEY = "_imdb_media"
 _IMDB_STATE_KEY = "_imdb_resolve"
 _IMDB_RETRY_SECONDS = 600.0
 _RESOLVE_LOCK = threading.Lock()
-_LOOKUP_LOCK = threading.Lock()
 _RESOLVER = ThreadPoolExecutor(max_workers=2, thread_name_prefix="imdb-resolve")
 
 
@@ -1282,47 +1697,39 @@ def _row_tmdb_keys(row: Mapping[str, Any]) -> set[str]:
     return {f"{prefix}:imdb:{imdb}"} if imdb else set()
 
 
-def _tmdb_lookup(index: dict[str, Any]) -> dict[str, Any]:
-    cached = index.get(_LOOKUP_KEY)
-    if isinstance(cached, dict):
-        return cached
-    with _LOOKUP_LOCK:
-        cached = index.get(_LOOKUP_KEY)
-        if isinstance(cached, dict):
-            return cached
-        lookup: dict[str, Any] = {}
-        for row in index.get("rows") or []:
-            for key in _row_tmdb_keys(row):
-                lookup.setdefault(key, []).append(row)
-        lookup[_IMDB_MEDIA_KEY] = {key.split(":", 1)[0] for key in lookup if ":imdb:" in key}
-        index[_LOOKUP_KEY] = lookup
-    return lookup
+def _imdb_media(index: Mapping[str, Any]) -> set[str]:
+    found = index.get(_IMDB_MEDIA_KEY)
+    if isinstance(found, (set, frozenset)):
+        return set(found)
+    media = {token.split(":", 1)[0] for token in _store(index).tokens_like(":imdb:")}
+    if isinstance(index, dict):
+        index[_IMDB_MEDIA_KEY] = media
+    return media
 
 
 def prepare_title_lookup(index: dict[str, Any]) -> None:
-    _tmdb_lookup(index)
+    _store(index)
 
 
-def _pending_imdb(lookup: dict[str, Any], done: set[str], media: str | None) -> list[str]:
+def _pending_imdb(index: Mapping[str, Any], done: set[str], media: str | None) -> list[str]:
     prefix = f"{media}:imdb:" if media else ""
-    return sorted(key for key in list(lookup) if ":imdb:" in key and key.startswith(prefix) and key not in done)
+    return sorted(token for token in _store(index).tokens_like(":imdb:") if token.startswith(prefix) and token not in done)
 
 
 def imdb_resolving(index: dict[str, Any], media: str) -> bool:
-    lookup = _tmdb_lookup(index)
     wanted = "movie" if str(media or "").strip().lower() == "movie" else "show"
-    state = lookup.get(_IMDB_STATE_KEY)
-    if wanted not in lookup[_IMDB_MEDIA_KEY] or not state or state["future"] is None or state["future"].done():
+    state = index.get(_IMDB_STATE_KEY)
+    if wanted not in _imdb_media(index) or not state or state["future"] is None or state["future"].done():
         return False
-    return bool(_pending_imdb(lookup, state["done"], wanted))
+    return bool(_pending_imdb(index, state["done"], wanted))
 
 
 def has_imdb_only_rows(index: dict[str, Any], media: str) -> bool:
     wanted = "movie" if str(media or "").strip().lower() == "movie" else "show"
-    return wanted in _tmdb_lookup(index)[_IMDB_MEDIA_KEY]
+    return wanted in _imdb_media(index)
 
 
-def _resolve_pending(lookup: dict[str, Any], state: dict[str, Any], pending: list[str], resolve: Callable[[str, str], Any]) -> None:
+def _resolve_pending(index: Mapping[str, Any], state: dict[str, Any], pending: list[str], resolve: Callable[[str, str], Any]) -> None:
     def attempt(key: str) -> tuple[bool, Any]:
         media, _, imdb = key.split(":", 2)
         try:
@@ -1332,6 +1739,7 @@ def _resolve_pending(lookup: dict[str, Any], state: dict[str, Any], pending: lis
 
     with ThreadPoolExecutor(max_workers=6) as pool:
         results = list(pool.map(attempt, pending))
+    store = _store(index)
     with _RESOLVE_LOCK:
         for key, (ok, tmdb) in zip(pending, results):
             if not ok:
@@ -1340,21 +1748,20 @@ def _resolve_pending(lookup: dict[str, Any], state: dict[str, Any], pending: lis
             state["done"].add(key)
             token = str(tmdb or "").strip()
             if token:
-                lookup.setdefault(f"{key.split(':', 1)[0]}:{token}", []).extend(lookup[key])
+                store.link_token(f"{key.split(':', 1)[0]}:{token}", key)
 
 
 def resolve_imdb_rows(index: dict[str, Any], resolve: Callable[[str, str], Any], *, media: str | None = None, wait: float = 2.0) -> None:
-    lookup = _tmdb_lookup(index)
-    if not lookup[_IMDB_MEDIA_KEY]:
+    if not _imdb_media(index):
         return
     with _RESOLVE_LOCK:
-        state = lookup.setdefault(_IMDB_STATE_KEY, {"done": set(), "future": None, "retry_at": 0.0})
+        state = index.setdefault(_IMDB_STATE_KEY, {"done": set(), "future": None, "retry_at": 0.0})
         future = state["future"]
         if future is None or future.done():
-            pending = _pending_imdb(lookup, state["done"], media)
+            pending = _pending_imdb(index, state["done"], media)
             if not pending or time.time() < state["retry_at"]:
                 return
-            future = state["future"] = _RESOLVER.submit(_resolve_pending, lookup, state, pending, resolve)
+            future = state["future"] = _RESOLVER.submit(_resolve_pending, index, state, pending, resolve)
     try:
         future.result(timeout=wait)
     except Exception:
@@ -1362,27 +1769,17 @@ def resolve_imdb_rows(index: dict[str, Any], resolve: Callable[[str, str], Any],
 
 
 def rows_for_tmdb(index: dict[str, Any], media: str, tmdb: Any, imdb: Any = "") -> list[dict[str, Any]]:
-    lookup = _tmdb_lookup(index)
+    store = _store(index)
     wanted = "movie" if str(media or "").strip().lower() == "movie" else "show"
-    rows = list(lookup.get(f"{wanted}:{str(tmdb or '').strip()}") or [])
+    positions = store.token_positions(f"{wanted}:{str(tmdb or '').strip()}")
     imdb = _imdb_token(imdb)
     if imdb:
-        seen = {id(row) for row in rows}
-        rows.extend(row for row in lookup.get(f"{wanted}:imdb:{imdb}") or [] if id(row) not in seen)
-    return rows
-
-
-def _rating_lookup(index: dict[str, Any]) -> dict[str, Any]:
-    lookup = index.get(_RATING_LOOKUP_KEY)
-    if not isinstance(lookup, dict):
-        lookup = {}
-        for row in index.get("rows") or []:
-            if row.get("rating") is None:
-                continue
-            for alias in dw._rating_aliases(row):
-                lookup.setdefault(alias, row["rating"])
-        index[_RATING_LOOKUP_KEY] = lookup
-    return lookup
+        seen = set(positions)
+        positions.extend(pos for pos in store.token_positions(f"{wanted}:imdb:{imdb}") if pos not in seen)
+    if not positions:
+        return []
+    rows = _fetch(index, positions)
+    return [rows[pos] for pos in positions if pos in rows]
 
 
 def _show_rating_row(item: Mapping[str, Any]) -> dict[str, Any]:
@@ -1394,17 +1791,21 @@ def _show_rating_row(item: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def attach_user_ratings(items: Any, ratings_index: dict[str, Any]) -> None:
-    lookup = _rating_lookup(ratings_index)
-    if not lookup:
-        return
+    store = _store(ratings_index)
+    plans: list[tuple[dict[str, Any], list[list[str]]]] = []
     for item in items or []:
         if not isinstance(item, dict):
             continue
         candidates = [item]
         if str(item.get("type") or "").lower() in {"episode", "season"}:
             candidates.append(_show_rating_row(item))
-        for row in candidates:
-            found = next((lookup[alias] for alias in dw._rating_aliases(row) if alias in lookup), None)
+        plans.append((item, [[str(alias) for alias in dw._rating_aliases(row)] for row in candidates]))
+    if not plans:
+        return
+    lookup = store.ratings_for(alias for _item, groups in plans for aliases in groups for alias in aliases)
+    for item, groups in plans:
+        for aliases in groups:
+            found = next((lookup[alias] for alias in aliases if alias in lookup), None)
             if found is not None:
                 item["user_rating"] = found
                 break

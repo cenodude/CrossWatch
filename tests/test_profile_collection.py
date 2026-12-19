@@ -302,3 +302,43 @@ def test_profile_collection_quality_logos_exist() -> None:
         if name.endswith(".svg"):
             text = logo.read_text(encoding="utf-8").lower()
             assert "<script" not in text and "foreignobject" not in text and "href=\"http" not in text
+
+
+def _ready(monkeypatch, *providers) -> None:
+    monkeypatch.setattr(profileAPI.hub_accounts, "set_up", lambda cfg: {profileAPI.hub_accounts._ref(name, "default") for name in providers})
+
+
+def test_profile_collection_reports_and_filters_missing_providers(monkeypatch) -> None:
+    _ready(monkeypatch, "PLEX", "TRAKT")
+    state = {
+        "providers": {
+            "PLEX": _baseline({
+                "tmdb:1": {"type": "movie", "title": "Both", "ids": {"tmdb": "1"}},
+                "tmdb:2": {"type": "movie", "title": "Plex Only", "ids": {"tmdb": "2"}},
+                "tmdb:3": {"type": "show", "title": "Plex Show", "ids": {"tmdb": "3"}},
+            }),
+            "TRAKT": _baseline({
+                "tmdb:1": {"type": "movie", "title": "Both", "ids": {"tmdb": "1"}},
+                "tmdb:4": {"type": "movie", "title": "Trakt Only", "ids": {"tmdb": "4"}},
+            }),
+        }
+    }
+
+    def titles(**kw):
+        return sorted(item["title"] for item in profileAPI.build_profile_collection_payload(state, {}, **kw)["items"])
+
+    payload = profileAPI.build_profile_collection_payload(state, {})
+    assert payload["partial"] == 2
+    assert {row["provider"]: row["missing"] for row in payload["providers"]} == {"plex": 1, "trakt": 1}
+    assert titles(missing="trakt") == ["Plex Only"]
+    assert titles(coverage="partial") == ["Plex Only", "Trakt Only"]
+    assert titles(coverage="full") == ["Both", "Plex Show"]
+
+
+def test_profile_collection_single_provider_has_no_coverage(monkeypatch) -> None:
+    _ready(monkeypatch, "PLEX")
+    state = {"providers": {"PLEX": _baseline({"tmdb:1": {"type": "movie", "title": "One", "ids": {"tmdb": "1"}}})}}
+    payload = profileAPI.build_profile_collection_payload(state, {}, missing="plex", coverage="partial")
+    assert "partial" not in payload
+    assert payload["providers"] == [{"provider": "plex", "count": 1}]
+    assert payload["total"] == 1

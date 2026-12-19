@@ -141,7 +141,7 @@ def test_synced_history_counts_rewatches_once_per_viewing() -> None:
     assert presence["count"] == matrix["watch_count"]
     assert presence["last_epoch"] == matrix["sort_epoch"]
     assert presence["present"] == matrix["present"]
-    assert profile_history.title_presence(index, "movie", 20)["count"] == 1
+    assert (profile_history.title_presence(index, "movie", 20) or {}).get("count") == 1
 
 
 def test_title_presence_matches_imdb_only_rows_by_imdb() -> None:
@@ -187,7 +187,7 @@ def test_title_presence_matches_imdb_only_rows_by_imdb() -> None:
     profile_history.resolve_imdb_rows(index, resolve, wait=10)
     assert len(asked) == 2
     down["on"] = False
-    profile_history._tmdb_lookup(index)[profile_history._IMDB_STATE_KEY]["retry_at"] = 0.0
+    index[profile_history._IMDB_STATE_KEY]["retry_at"] = 0.0
     profile_history.resolve_imdb_rows(index, resolve, wait=10)
     assert asked[2:] == [("show", "tt35309276")]
     gate = __import__("threading").Event()
@@ -200,6 +200,10 @@ def test_title_presence_matches_imdb_only_rows_by_imdb() -> None:
     assert not profile_history.imdb_resolving(fresh, "movie")
     assert len((profile_history.title_presence(index, "show", 271563) or {})["episodes"]) == 3
     assert len(profile_history.rows_for_tmdb(index, "show", 271563, "tt35309276")) == 3
+    index.pop(profile_history._IMDB_STATE_KEY)
+    profile_history.resolve_imdb_rows(index, resolve, wait=10)
+    assert len(profile_history.rows_for_tmdb(index, "show", 271563)) == 3
+    assert (profile_history.title_presence(index, "movie", 1368337) or {})["count"] == 1
 
 
 def test_synced_history_keeps_same_title_shows_apart() -> None:
@@ -373,6 +377,7 @@ def test_rounded_ratings_keep_raw_scores_and_update_conflict_surfaces(score, agr
     filtered = profile_history.build_history_payload(index, coverage="mismatch", resolve_art=False)
     assert filtered["total"] == (0 if agree else 1)
     presence = profile_history.title_presence(index, "movie", 949)
+    assert presence is not None
     assert presence["agree"] is agree
     assert presence["rating_adjusted"] is agree
 
@@ -749,5 +754,82 @@ def test_dropping_scrobble_indexes_keeps_synced_ones() -> None:
         profile_history.cached_history_index(("scrobble", "p", "v1"), lambda: {"rows": []})
         profile_history.drop_source_indexes("scrobbles")
         assert [key[0] for key in profile_history._INDEX_CACHE] == ["synced"]
+    finally:
+        profile_history.clear_history_cache()
+
+
+def test_saved_indexes_are_limited_by_total_size_newest_first(monkeypatch) -> None:
+    import os
+
+    from services import profile_history_store as pstore
+
+    folder = pstore.store_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    files = []
+    for age, name in enumerate(("newest", "middle", "oldest", "older")):
+        path = folder / f"{name}.sqlite3"
+        path.write_bytes(b"x" * 400)
+        os.utime(path, ns=(10**18 - age * 10**9, 10**18 - age * 10**9))
+        files.append(path)
+    monkeypatch.setattr(pstore, "BYTES_MAX", 1200)
+    pstore.prune([files[3]])
+    assert [path.exists() for path in files] == [True, True, False, True]
+
+
+def test_cleanup_keeps_indexes_in_use_and_removes_stray_temp_files(monkeypatch) -> None:
+    import os
+
+    from services import profile_history_store as pstore
+
+    folder = pstore.store_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    files = []
+    for age, name in enumerate(("new", "in_use", "old")):
+        path = folder / f"{name}.sqlite3"
+        path.write_bytes(b"x" * 400)
+        os.utime(path, ns=(10**18 - age * 10**9, 10**18 - age * 10**9))
+        files.append(path)
+    stray = folder / "new.sqlite3.abcd.tmp"
+    stray.write_bytes(b"x")
+    os.utime(files[1], ns=(1, 1))
+    monkeypatch.setattr(pstore, "BYTES_MAX", 800)
+    pstore.prune([files[0], files[1]])
+    assert [path.exists() for path in files] == [True, True, False]
+    assert not stray.exists()
+
+
+def test_a_corrupted_saved_index_is_removed_so_it_rebuilds() -> None:
+    rows = [{"key": "a", "type": "movie", "title": "A", "sort_epoch": 1}]
+    profile_history.clear_history_cache()
+    try:
+        saved = profile_history.cached_history_index(("synced", "", "corrupt"), lambda: {"source": "synced", "rows": [dict(r) for r in rows]})
+        path = saved[profile_history._STORE_KEY].path
+        path.write_bytes(b"not a database" * 100)
+        with pytest.raises(Exception):
+            profile_history.rows_for_keys(saved, ["a"])
+        assert not path.exists()
+        again = profile_history.cached_history_index(("synced", "", "corrupt"), lambda: {"source": "synced", "rows": [dict(r) for r in rows]})
+        assert [row["key"] for row in profile_history.rows_for_keys(again, ["a"])] == ["a"]
+    finally:
+        profile_history.clear_history_cache()
+
+
+def test_a_tmdb_id_found_for_artwork_reaches_title_lookups_and_search(monkeypatch) -> None:
+    state = {"providers": {"TRAKT": _history({"trakt:481": {"type": "movie", "title": "The Matrix", "year": 1999, "ids": {"trakt": "481"}, "watched_at": "2026-01-01T00:00:00Z"}})}}
+
+    def resolve(rows, **kwargs):
+        for row in rows:
+            row["ids"] = {**row.get("ids", {}), "tmdb": "603"}
+            row["tmdb"] = "603"
+        return rows
+
+    monkeypatch.setattr(dashboard_widgets, "_resolve_missing_art_rows", resolve)
+    profile_history.clear_history_cache()
+    try:
+        saved = profile_history.cached_history_index(("synced", "", "art-ids"), lambda: profile_history.build_history_index("synced", state=state, tracker_items={}))
+        assert profile_history.title_presence(saved, "movie", 603) is None
+        assert profile_history.build_history_payload(saved)["items"][0]["tmdb"] == "603"
+        assert (profile_history.title_presence(saved, "movie", 603) or {}).get("count") == 1
+        assert [item["title"] for item in profile_history.build_history_payload(saved, search="tmdb:603")["items"]] == ["The Matrix"]
     finally:
         profile_history.clear_history_cache()
