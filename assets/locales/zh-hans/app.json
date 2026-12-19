@@ -1753,6 +1753,12 @@
       "countMissing": "缺少的标题",
       "countMissingHelp": "统计所有缺少的标题，包括同步配对无法添加的标题"
     },
+    "hubTabs": {
+      "button": "选择标签页",
+      "title": "显示的标签页",
+      "intro": "选择 Hub 显示哪些标签页。总览始终显示，链接仍可打开隐藏的标签页。",
+      "saved": "已保存。Hub 现在显示所选标签页。"
+    },
     "journal": {
       "summary": "观看记录摘要",
       "plays": "次播放",

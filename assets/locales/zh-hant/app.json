@@ -1753,6 +1753,12 @@
       "countMissing": "缺少的標題",
       "countMissingHelp": "統計所有缺少的標題，包括同步配對無法新增的標題"
     },
+    "hubTabs": {
+      "button": "選擇分頁",
+      "title": "顯示的分頁",
+      "intro": "選擇 Hub 顯示哪些分頁。總覽一律顯示，連結仍可開啟隱藏的分頁。",
+      "saved": "已儲存。Hub 現在顯示所選分頁。"
+    },
     "journal": {
       "summary": "觀看紀錄摘要",
       "plays": "次播放",

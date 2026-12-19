@@ -43,6 +43,14 @@ def clean_widget_display(value: Any) -> str:
     return raw if raw in WIDGET_DISPLAYS else "auto"
 
 
+HUB_TABS = ("upnext", "playback", "watchlist", "history", "ratings", "collection")
+
+
+def clean_hub_hidden(value: Any) -> list[str]:
+    picked = {str(item or "").strip().lower() for item in value} if isinstance(value, (list, tuple)) else set()
+    return [key for key in HUB_TABS if key in picked]
+
+
 def clean_user_preferences(raw: Any) -> dict[str, Any]:
     src = raw if isinstance(raw, dict) else {}
     time_format = str(src.get("time_format") or "auto")
@@ -57,4 +65,5 @@ def clean_user_preferences(raw: Any) -> dict[str, Any]:
         "date_format": date_format if date_format in {"auto", "dmy", "mdy", "ymd"} else "auto",
         "language": clean_language(src.get("language")),
         **{key: clean_widget_display(src.get(key)) for key in WIDGET_DISPLAY_KEYS},
+        "hub_hidden": clean_hub_hidden(src.get("hub_hidden")),
     }

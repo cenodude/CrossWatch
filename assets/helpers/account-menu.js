@@ -346,6 +346,16 @@
         });
         return [node];
       });
+      const chooser = nodes.length ? document.querySelector('[data-hub-tabs-choose]') : null;
+      if (chooser) {
+        const node = tileNode('button', 'dashboard_customize', T("profile.hubTabs.button"));
+        node.type = 'button';
+        node.addEventListener('click', () => {
+          if ($('cw-mobile-nav-toggle').getAttribute('aria-expanded') === 'true') $('cw-mobile-nav-toggle').click();
+          chooser.click();
+        });
+        nodes.push(node);
+      }
       contextual.replaceChildren(...(nodes.length ? [section(T("navigation.tabs.hub"), nodes)] : []));
     };
     const renderMain = () => {

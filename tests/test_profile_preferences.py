@@ -98,7 +98,7 @@ def test_utc_history_reuses_cached_months(monkeypatch):
 
 
 def test_preferences_survive_config_roundtrip(monkeypatch, tmp_path):
-    prefs = {"playing_card": False, "quick_add": False, "timezone": "Europe/Amsterdam", "time_format": "24h", "date_format": "dmy", "language": "nl", "history_display": "count:5", "ratings_display": "hours:48", "scrobble_display": "auto"}
+    prefs = {"playing_card": False, "quick_add": False, "timezone": "Europe/Amsterdam", "time_format": "24h", "date_format": "dmy", "language": "nl", "history_display": "count:5", "ratings_display": "hours:48", "scrobble_display": "auto", "hub_hidden": ["ratings"]}
     admin = _roundtrip_app_auth_root(monkeypatch, tmp_path, {"preferences": prefs})
     assert admin["preferences"] == prefs
     managed_path = tmp_path / "managed"
@@ -124,7 +124,7 @@ def test_partial_preference_update_preserves_other_settings_and_users(monkeypatc
     monkeypatch.setattr(profileAPI, "_audit", lambda *args, **kwargs: None)
     result = profileAPI.api_profile_update(_request("/api/profile"), {"preferences": {"timezone": "Europe/Amsterdam"}})
     prefs = _json_body(result)["user"]["preferences"]
-    assert prefs == {"playing_card": True, "quick_add": False, "timezone": "Europe/Amsterdam", "time_format": "12h", "date_format": "ymd", "language": "en", "history_display": "auto", "ratings_display": "auto", "scrobble_display": "auto"}
+    assert prefs == {"playing_card": True, "quick_add": False, "timezone": "Europe/Amsterdam", "time_format": "12h", "date_format": "ymd", "language": "en", "history_display": "auto", "ratings_display": "auto", "scrobble_display": "auto", "hub_hidden": []}
     saved = config_base.load_config()["app_auth"]["users"]
     assert saved["alice"]["preferences"] == prefs
     assert saved["bob"] == before
@@ -207,3 +207,39 @@ def test_pages_carry_the_user_clock_and_timezone():
 @pytest.mark.parametrize("value", [None, "invalid", [], {}])
 def test_invalid_media_card_preference_is_ignored(value):
     assert "media_card" not in clean_user_preferences({"media_card": value})
+
+
+def test_hub_hidden_keeps_only_known_optional_tabs_in_tab_order():
+    assert clean_user_preferences(None)["hub_hidden"] == []
+    prefs = clean_user_preferences({"hub_hidden": ["Ratings", "overview", "account", "upnext", "ratings", "<x>", None]})
+    assert prefs["hub_hidden"] == ["upnext", "ratings"]
+    assert clean_user_preferences({"hub_hidden": "ratings"})["hub_hidden"] == []
+
+
+def test_hub_hidden_saves_through_the_profile_api_and_keeps_other_preferences(monkeypatch):
+    from tests.test_app_auth_api import _request, _json_body
+
+    raw = {"username": "Alice", "preferences": clean_user_preferences({"date_format": "dmy", "quick_add": False})}
+    cfg = {"app_auth": {"users": {"alice": raw}}}
+    monkeypatch.setattr(profileAPI, "_profile_write", lambda request, mutate: (cfg, mutate(cfg, cfg["app_auth"], "alice", raw, {"username": "Alice"}, "")))
+    monkeypatch.setattr(profileAPI, "_audit", lambda *args, **kwargs: None)
+    response = profileAPI.api_profile_update(_request("/api/profile"), {"preferences": {"hub_hidden": ["collection", "history", "overview"]}})
+    prefs = _json_body(response)["user"]["preferences"]
+    assert (prefs["hub_hidden"], prefs["date_format"], prefs["quick_add"]) == (["history", "collection"], "dmy", False)
+    response = profileAPI.api_profile_update(_request("/api/profile"), {"preferences": {"timezone": "UTC"}})
+    assert _json_body(response)["user"]["preferences"]["hub_hidden"] == ["history", "collection"]
+
+
+def test_hub_page_hides_chosen_tabs_and_offers_the_tab_chooser():
+    import ui_frontend
+
+    html = ui_frontend.get_hub_html({"is_admin": True, "username": "a", "preferences": {"hub_hidden": ["ratings", "watchlist"]}})
+    assert 'data-profile-tab="ratings" hidden>' in html
+    assert 'data-profile-tab="watchlist" hidden>' in html
+    assert 'data-profile-tab="history">' in html
+    assert 'data-profile-tab="overview">' in html
+    assert 'class="cw-hub-layout" data-hub-hidden="watchlist ratings"' in html
+    assert "data-hub-tabs-choose" in html and 'id="profile-hubtabs-dialog"' in html
+    plain = ui_frontend.get_hub_html({"is_admin": True, "username": "a"})
+    assert 'class="cw-hub-layout" data-hub-hidden=""' in plain
+    assert " hidden>" not in plain.split('class="cw-profile-tabs"', 1)[1].split("</div>", 1)[0]
