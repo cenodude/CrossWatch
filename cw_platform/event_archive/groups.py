@@ -1300,6 +1300,7 @@ def run_problem_items(
     *,
     limit: int | None = None,
     offset: int = 0,
+    row_filter: Callable[[dict[str, Any]], bool] | None = None,
     conn: sqlite3.Connection | None = None,
 ) -> dict[str, Any]:
     c = conn or get_conn()
@@ -1324,6 +1325,10 @@ def run_problem_items(
         f"  AND ({' OR '.join(match)})"
         ")"
     )
+    permission_function = f"cw_run_item_allowed_{id(row_filter)}"
+    if row_filter:
+        c.create_function(permission_function, len(_GROUP_COLUMNS), lambda *values: int(bool(row_filter(dict(zip(_GROUP_COLUMNS, values))))))
+        base_sql += f" AND {permission_function}({','.join('g.' + col for col in _GROUP_COLUMNS)})=1"
     try:
         total = int(c.execute(f"SELECT COUNT(*) {base_sql}", params).fetchone()[0])
         sql = (
@@ -1341,6 +1346,9 @@ def run_problem_items(
     except Exception as exc:
         _LOG.warning("run problem items failed: %s", exc)
         return {"items": [], "total": 0, "limit": lim if lim is not None else limit, "offset": off}
+    finally:
+        if row_filter:
+            c.create_function(permission_function, len(_GROUP_COLUMNS), None)
     return {"items": _with_reason_labels([dict(r) for r in rows]), "total": total, "limit": lim if lim is not None else total, "offset": off}
 
 
