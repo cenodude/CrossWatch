@@ -177,6 +177,7 @@ def build_group_context(
     *,
     run_items_limit: int | None = 100,
     run_items_offset: int = 0,
+    run_items_filter: Callable[[dict[str, Any]], bool] | None = None,
     conn: sqlite3.Connection | None = None,
 ) -> dict[str, Any]:
     from . import groups as _groups
@@ -206,7 +207,7 @@ def build_group_context(
         run_id = next((e.get("run_id") for e in out["events"] if e.get("run_id")), None)
         res = _safe(lambda: _groups.run_problem_items(
             run_id, g.get("first_event_at"), g.get("last_event_at"),
-            limit=run_items_limit, offset=run_items_offset, conn=c,
+            limit=run_items_limit, offset=run_items_offset, row_filter=run_items_filter, conn=c,
         )) or {}
         out["run_items"] = res.get("items") or []
         out["run_items_total"] = int(res.get("total") or 0)

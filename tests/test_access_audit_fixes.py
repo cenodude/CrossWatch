@@ -1219,3 +1219,193 @@ def test_profile_view_as_is_admin_only() -> None:
     assert "/assets/helpers/profile-select.js" in admin
     assert 'id="cw-view-as-select"' not in user
     assert 'id="profile-view-as-banner"' not in user
+
+
+_OWN_ROW = {"id": 1, "title": "Mine", "source_provider": "PLEX", "source_instance": "default", "destination_provider": "PLEX", "destination_instance": "default"}
+_FOREIGN_ROW = {"id": 2, "title": "Theirs", "source_provider": "TRAKT", "source_instance": "default", "destination_provider": "TRAKT", "destination_instance": "default"}
+
+
+def _managed_events_request(path: str, query: str = "") -> Request:
+    req = _request(path, query=query)
+    req.scope["state"]["cw_user"] = _managed_user()
+    return req
+
+
+def _body(response: Any) -> dict[str, Any]:
+    return json.loads(bytes(response.body).decode("utf-8"))
+
+
+def test_events_context_requires_an_event_for_managed_users(monkeypatch) -> None:
+    from api import eventsAPI
+
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(eventsAPI, "load_config", _pairs_cfg)
+    monkeypatch.setattr(eventsAPI, "_build_context", lambda **kw: calls.append(kw) or {"ok": True, "event": None, "related": {"item": [_FOREIGN_ROW]}})
+    for query in ({"item_key": "tmdb:603"}, {"run_id": "r1"}, {"pair_key": "TRAKT-TRAKT"}):
+        res = eventsAPI.events_context(**query, request=_managed_events_request("/api/events/context"))
+        assert res.status_code == 403
+    assert calls == []
+
+
+def test_events_context_ignores_overrides_and_hides_foreign_related_rows(monkeypatch) -> None:
+    from api import eventsAPI
+
+    calls: list[dict[str, Any]] = []
+
+    def build(**kw: Any) -> dict[str, Any]:
+        calls.append(kw)
+        return {"ok": True, "event": _OWN_ROW, "related": {"item": [_OWN_ROW, _FOREIGN_ROW], "run": [_FOREIGN_ROW], "pair": [_OWN_ROW]}, "context": {}}
+
+    monkeypatch.setattr(eventsAPI, "load_config", _pairs_cfg)
+    monkeypatch.setattr(eventsAPI, "_build_context", build)
+    res = eventsAPI.events_context(event_id=1, item_key="tmdb:603", provider="TRAKT", run_id="r1", request=_managed_events_request("/api/events/context"))
+    body = _body(res)
+    assert res.status_code == 200
+    assert calls == [{"event_id": 1}]
+    assert body["related"] == {"item": [_OWN_ROW], "run": [], "pair": [_OWN_ROW]}
+    assert "Theirs" not in json.dumps(body)
+
+
+def test_events_context_denies_a_foreign_event(monkeypatch) -> None:
+    from api import eventsAPI
+
+    monkeypatch.setattr(eventsAPI, "load_config", _pairs_cfg)
+    monkeypatch.setattr(eventsAPI, "_build_context", lambda **_: {"ok": True, "event": _FOREIGN_ROW, "related": {}, "context": {}})
+    assert eventsAPI.events_context(event_id=2, request=_managed_events_request("/api/events/context")).status_code == 403
+
+
+def test_events_group_detail_hides_foreign_related_groups_and_run_items(monkeypatch) -> None:
+    from api import eventsAPI
+
+    monkeypatch.setattr(eventsAPI, "load_config", _pairs_cfg)
+    monkeypatch.setattr(eventsAPI, "_get_group", lambda _gid: _OWN_ROW)
+    monkeypatch.setattr(eventsAPI, "_build_group_context", lambda *_a, **_k: {
+        "ok": True, "group": _OWN_ROW, "events": [_OWN_ROW, _FOREIGN_ROW], "context": {},
+        "related_groups": [_FOREIGN_ROW, _OWN_ROW], "run_items": [_FOREIGN_ROW, _OWN_ROW], "run_items_total": 2,
+    })
+    body = _body(eventsAPI.events_group_detail(1, run_items_limit=100, run_items_offset=0, request=_managed_events_request("/api/events/groups/1")))
+    assert body["events"] == [_OWN_ROW]
+    assert body["related_groups"] == [_OWN_ROW]
+    assert body["run_items"] == [_OWN_ROW]
+    assert "Theirs" not in json.dumps(body)
+
+
+def test_events_context_keeps_admin_lookups_unfiltered(monkeypatch) -> None:
+    from api import eventsAPI
+
+    calls: list[dict[str, Any]] = []
+    payload = {"ok": True, "event": None, "related": {"item": [_OWN_ROW, _FOREIGN_ROW]}, "context": {}}
+    monkeypatch.setattr(eventsAPI, "load_config", _pairs_cfg)
+    monkeypatch.setattr(eventsAPI, "_build_context", lambda **kw: calls.append(kw) or payload)
+    req = _request("/api/events/context")
+    req.scope["state"]["cw_user"] = {"id": "admin", "is_admin": True}
+    body = _body(eventsAPI.events_context(item_key="tmdb:603", request=req))
+    assert calls[0]["item_key"] == "tmdb:603"
+    assert body["related"]["item"] == [_OWN_ROW, _FOREIGN_ROW]
+
+
+def test_run_problem_items_filters_in_sql_before_paging() -> None:
+    from cw_platform.event_archive import db, groups
+
+    conn = db.connect(":memory:")
+    for gid, provider in enumerate(["PLEX"] * 3 + ["TRAKT"] * 2, start=1):
+        conn.execute(
+            "INSERT INTO event_groups(id, group_hash, domain, item_key, destination_provider, destination_instance, first_event_at, last_event_at) "
+            "VALUES (?,?,?,?,?,?,?,?)", (gid, f"h{gid}", "sync", f"tmdb:{gid}", provider, "default", 100, 100 + gid))
+        conn.execute("INSERT INTO events(group_id, event_type, run_id, created_at, domain) VALUES (?,?,?,?,?)", (gid, "write_failed", "r1", 100 + gid, "sync"))
+    res = groups.run_problem_items("r1", limit=2, offset=0, row_filter=lambda row: row["destination_provider"] == "PLEX", conn=conn)
+    assert res["total"] == 3
+    assert [row["id"] for row in res["items"]] == [3, 2]
+    assert groups.run_problem_items("r1", limit=10, conn=conn)["total"] == 5
+
+
+def test_events_run_items_keep_the_filtered_total_for_managed_users(monkeypatch) -> None:
+    from api import eventsAPI
+
+    seen: dict[str, Any] = {}
+
+    def problem_items(_run_id: Any, _since: Any, _until: Any, *, limit: int, offset: int, row_filter: Any) -> dict[str, Any]:
+        seen.update(limit=limit, offset=offset, own=row_filter(_OWN_ROW), foreign=row_filter(_FOREIGN_ROW))
+        return {"items": [_OWN_ROW] * limit, "total": 150, "limit": limit, "offset": offset}
+
+    monkeypatch.setattr(eventsAPI, "load_config", _pairs_cfg)
+    monkeypatch.setattr(eventsAPI, "_get_group", lambda _gid: {**_OWN_ROW, "operation": "run"})
+    monkeypatch.setattr(eventsAPI, "_group_events", lambda *_a, **_k: {"items": [{"run_id": "r1"}]})
+    monkeypatch.setattr(eventsAPI, "_run_problem_items", problem_items)
+    body = _body(eventsAPI.events_group_run_items(1, limit=100, offset=100, request=_managed_events_request("/api/events/groups/1/run-items")))
+    assert seen == {"limit": 100, "offset": 100, "own": True, "foreign": False}
+    assert body["total"] == 150
+    assert len(body["items"]) == 100
+
+
+def test_events_group_detail_keeps_the_filtered_run_items_total(monkeypatch) -> None:
+    from api import eventsAPI
+
+    seen: dict[str, Any] = {}
+
+    def group_context(_gid: Any, *, run_items_limit: int, run_items_offset: int, run_items_filter: Any) -> dict[str, Any]:
+        seen.update(limit=run_items_limit, offset=run_items_offset, foreign=run_items_filter(_FOREIGN_ROW))
+        return {"ok": True, "group": _OWN_ROW, "events": [], "context": {}, "related_groups": [], "run_items": [_OWN_ROW] * 100, "run_items_total": 150}
+
+    monkeypatch.setattr(eventsAPI, "load_config", _pairs_cfg)
+    monkeypatch.setattr(eventsAPI, "_get_group", lambda _gid: _OWN_ROW)
+    monkeypatch.setattr(eventsAPI, "_build_group_context", group_context)
+    body = _body(eventsAPI.events_group_detail(1, run_items_limit=100, run_items_offset=0, request=_managed_events_request("/api/events/groups/1")))
+    assert seen == {"limit": 100, "offset": 0, "foreign": False}
+    assert len(body["run_items"]) == 100
+
+
+def test_events_context_hides_a_foreign_pair_on_a_reachable_instance(monkeypatch) -> None:
+    from api import eventsAPI
+
+    cfg = _pairs_cfg()
+    cfg["pairs"][1].update(source="PLEX", target="PLEX")
+    pair_state = {"matched": True, "id": "theirs", "source": "PLEX", "source_instance": "", "target": "PLEX", "target_instance": "", "raw_pair_key": "PLEX-PLEX"}
+    monkeypatch.setattr(eventsAPI, "load_config", lambda: cfg)
+    monkeypatch.setattr(eventsAPI, "_build_context", lambda **_: {"ok": True, "event": _OWN_ROW, "related": {}, "context": {"pair_state": dict(pair_state)}})
+    ctx = _body(eventsAPI.events_context(event_id=1, request=_managed_events_request("/api/events/context")))["context"]
+    assert ctx["pair_state"] == {"matched": False, "raw_pair_key": "PLEX-PLEX"}
+    monkeypatch.setattr(eventsAPI, "_build_context", lambda **_: {"ok": True, "event": _OWN_ROW, "related": {}, "context": {"pair_state": {**pair_state, "id": "mine"}}})
+    ctx = _body(eventsAPI.events_context(event_id=1, request=_managed_events_request("/api/events/context")))["context"]
+    assert ctx["pair_state"]["id"] == "mine"
+
+
+def test_events_tree_hides_foreign_children_inside_own_runs(monkeypatch) -> None:
+    from api import eventsAPI
+
+    run = {**_OWN_ROW, "operation": "run", "children": [_OWN_ROW, _FOREIGN_ROW], "children_total": 2}
+    monkeypatch.setattr(eventsAPI, "load_config", _pairs_cfg)
+    monkeypatch.setattr(eventsAPI, "_list_tree", lambda **_: {"items": [run], "total": 1})
+    body = _body(eventsAPI.events_tree(q=None, event_type=None, provider=None, origin_provider=None, destination_provider=None, source_provider=None, feature=None, pair_key=None, item_key=None, run_id=None, reason_code=None, status=None, category=None, since=None, until=None, visibility="open", order="newest", domain="sync", children=True, limit=50, offset=0, request=_managed_events_request("/api/events/tree")))
+    assert body["items"][0]["children"] == [_OWN_ROW]
+    assert body["items"][0]["children_total"] == 1
+
+
+def test_events_context_block_hides_foreign_instances_and_pairs(monkeypatch) -> None:
+    from api import eventsAPI
+
+    context = {
+        "analyzer_findings": {"present_in": [{"provider": "PLEX", "present": True}, {"provider": "TRAKT", "present": True}], "count": 2},
+        "item_state": {"item_key": "tmdb:603", "present_somewhere": True},
+        "pair_state": {"matched": True, "id": "theirs", "source": "TRAKT", "source_instance": "", "target": "TRAKT", "target_instance": "", "label": "Trakt to Trakt", "raw_pair_key": "TRAKT-TRAKT"},
+        "unresolved_state": {"present": False, "meta": None, "total": 9},
+    }
+    monkeypatch.setattr(eventsAPI, "load_config", _pairs_cfg)
+    monkeypatch.setattr(eventsAPI, "_build_context", lambda **_: {"ok": True, "event": _OWN_ROW, "related": {}, "context": context})
+    ctx = _body(eventsAPI.events_context(event_id=1, request=_managed_events_request("/api/events/context")))["context"]
+    assert ctx["analyzer_findings"] == {"present_in": [{"provider": "PLEX", "present": True}], "count": 1}
+    assert ctx["item_state"]["present_somewhere"] is True
+    assert ctx["pair_state"] == {"matched": False, "raw_pair_key": "TRAKT-TRAKT"}
+    assert ctx["unresolved_state"] == {"present": False, "meta": None}
+
+
+def test_events_tree_children_total_keeps_rows_past_the_child_cap(monkeypatch) -> None:
+    from api import eventsAPI
+
+    own = {**_OWN_ROW, "operation": "run", "children": [_OWN_ROW] * 500, "children_total": 603}
+    mixed = {**_OWN_ROW, "id": 3, "operation": "run", "children": [_OWN_ROW] * 499 + [_FOREIGN_ROW], "children_total": 603}
+    monkeypatch.setattr(eventsAPI, "load_config", _pairs_cfg)
+    monkeypatch.setattr(eventsAPI, "_list_tree", lambda **_: {"items": [own, mixed], "total": 2})
+    body = _body(eventsAPI.events_tree(q=None, event_type=None, provider=None, origin_provider=None, destination_provider=None, source_provider=None, feature=None, pair_key=None, item_key=None, run_id=None, reason_code=None, status=None, category=None, since=None, until=None, visibility="open", order="newest", domain="sync", children=True, limit=50, offset=0, request=_managed_events_request("/api/events/tree")))
+    assert [row["children_total"] for row in body["items"]] == [603, 602]
+    assert len(body["items"][1]["children"]) == 499

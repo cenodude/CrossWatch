@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, cast
+from typing import Any, Callable, cast
 
 from fastapi import APIRouter, Body, Query, Request
 from fastapi.responses import JSONResponse
@@ -174,29 +174,105 @@ def _event_row_allowed(cfg: dict[str, Any], request: Request | None, row: dict[s
     return False
 
 
-def _filter_event_payload(cfg: dict[str, Any], request: Request | None, payload: dict[str, Any]) -> dict[str, Any]:
+_ROW_LIST_TOTALS = {"items": "total", "events": None, "groups": None, "children": None, "related_groups": None, "run_items": "run_items_total"}
+
+
+def _rows_scoped(request: Request | None) -> bool:
     user = request_user(request)
-    if (not user or bool(user.get("is_admin"))) and not _default_overview_requested(request):
-        if not request_is_monitor(request):
-            return payload
-        visible = dict(payload or {})
-        for key in ("items", "events", "groups", "children"):
-            rows = visible.get(key)
-            if not isinstance(rows, list):
-                continue
-            keep = [row for row in rows if not _admin_only_row(row)]
-            if key == "items" and isinstance(visible.get("total"), int):
-                visible["total"] = max(0, visible["total"] - (len(rows) - len(keep)))
-            visible[key] = keep
-        return visible
+    return bool(user and not bool(user.get("is_admin"))) or _default_overview_requested(request)
+
+
+_ROUTE_FIELDS = (
+    "domain", "provider", "instance", "source_provider", "source_instance", "destination_provider",
+    "destination_instance", "origin_provider", "origin_instance", "pair_key", "pair_id",
+)
+
+
+def _scoped_row_filter(cfg: dict[str, Any], request: Request | None) -> Callable[[Any], bool]:
+    decided: dict[tuple[Any, ...], bool] = {}
+
+    def allowed(row: Any) -> bool:
+        if not isinstance(row, dict):
+            return False
+        if not _has_explicit_instance(row) or not _event_refs(row):
+            return _event_row_allowed(cfg, request, row)
+        key = tuple(row.get(field) for field in _ROUTE_FIELDS)
+        if key not in decided:
+            decided[key] = _event_row_allowed(cfg, request, row)
+        return decided[key]
+
+    return allowed
+
+
+def _filter_event_payload(cfg: dict[str, Any], request: Request | None, payload: dict[str, Any]) -> dict[str, Any]:
+    unscoped = not _rows_scoped(request)
+    if unscoped and not request_is_monitor(request):
+        return payload
+    scoped_allowed = _scoped_row_filter(cfg, request)
+
+    def keep(row: Any) -> bool:
+        if unscoped:
+            return not _admin_only_row(row)
+        return scoped_allowed(row)
+
+    def nested(row: Any) -> Any:
+        children = row.get("children") if isinstance(row, dict) else None
+        if not isinstance(children, list) or not children:
+            return row
+        kept = [child for child in children if keep(child)]
+        if len(kept) == len(children):
+            return row
+        total = row.get("children_total")
+        return {**row, "children": kept, "children_total": max(0, total - (len(children) - len(kept))) if isinstance(total, int) else len(kept)}
+
     out = dict(payload or {})
-    for key in ("items", "events", "groups", "children"):
+    for key, total_key in _ROW_LIST_TOTALS.items():
         rows = out.get(key)
-        if isinstance(rows, list):
-            out[key] = [row for row in rows if isinstance(row, dict) and _event_row_allowed(cfg, request, row)]
-            if key == "items":
-                out["total"] = len(out[key])
+        if not isinstance(rows, list):
+            continue
+        kept = [nested(row) for row in rows if keep(row)]
+        if total_key and not unscoped:
+            out[total_key] = len(kept)
+        elif total_key and isinstance(out.get(total_key), int):
+            out[total_key] = max(0, out[total_key] - (len(rows) - len(kept)))
+        out[key] = kept
+    related = out.get("related")
+    if isinstance(related, dict):
+        out["related"] = {name: [row for row in rows if keep(row)] if isinstance(rows, list) else rows for name, rows in related.items()}
     return out
+
+
+def _scope_context(cfg: dict[str, Any], request: Request | None, payload: dict[str, Any]) -> dict[str, Any]:
+    ctx = payload.get("context") if isinstance(payload, dict) else None
+    if not isinstance(ctx, dict) or not _rows_scoped(request):
+        return payload
+    ctx = dict(ctx)
+    findings = ctx.get("analyzer_findings")
+    if isinstance(findings, dict):
+        hits = [hit for hit in findings.get("present_in") or [] if isinstance(hit, dict)
+                and _event_row_allowed(cfg, request, {"provider": hit.get("provider"), "instance": hit.get("instance") or "default"}, False)]
+        ctx["analyzer_findings"] = {**findings, "present_in": hits, "count": len(hits)}
+        if isinstance(ctx.get("item_state"), dict):
+            ctx["item_state"] = {**ctx["item_state"], "present_somewhere": bool(hits)}
+    pair = ctx.get("pair_state")
+    if isinstance(pair, dict) and pair.get("matched") and not _pair_visible(cfg, request, pair.get("id")):
+        ctx["pair_state"] = {"matched": False, "raw_pair_key": pair.get("raw_pair_key")}
+    for key in ("unresolved_state", "blackbox_state", "tombstone_state", "manual_block"):
+        if isinstance(ctx.get(key), dict):
+            ctx[key] = {k: v for k, v in ctx[key].items() if k not in ("total", "count")}
+    return {**payload, "context": ctx}
+
+
+def _pair_visible(cfg: dict[str, Any], request: Request | None, pair_id: Any) -> bool:
+    pid = str(pair_id or "").strip()
+    if not pid:
+        return False
+    pairs = _configured_pairs(cfg)
+    if _default_overview_requested(request):
+        visible = filter_pairs_for_profile(cfg, DEFAULT_OVERVIEW_SCOPE, pairs)
+    else:
+        visible = filter_pairs_for_user(cfg, request_user(request), pairs)
+    return any(str(pair.get("id") or "").strip() == pid for pair in visible)
 
 
 def _effective_profile_from_request(request: Request | None, requested: str) -> str:
@@ -833,8 +909,12 @@ def events_group_detail(
     cfg = load_config() or {}
     if not _event_row_allowed(cfg, request, _get_group(group_id)):
         return _scope_denied()
-    res = _build_group_context(group_id, run_items_limit=run_items_limit, run_items_offset=run_items_offset)
-    return _ok(_filter_event_payload(cfg, request, res), status_code=200 if res.get("ok") else 404)
+    row_filter = _scoped_row_filter(cfg, request) if _rows_scoped(request) else None
+    res = _build_group_context(group_id, run_items_limit=run_items_limit, run_items_offset=run_items_offset, run_items_filter=row_filter)
+    out = _scope_context(cfg, request, _filter_event_payload(cfg, request, res))
+    if row_filter and "run_items_total" in res:
+        out["run_items_total"] = res["run_items_total"]
+    return _ok(out, status_code=200 if res.get("ok") else 404)
 
 
 @router.get("/groups/{group_id}/run-items")
@@ -854,14 +934,18 @@ def events_group_run_items(
         return _ok({"ok": True, "items": [], "total": 0, "limit": limit, "offset": offset})
     events = _group_events(group_id, order="asc", limit=500, offset=0).get("items") or []
     run_id = next((e.get("run_id") for e in events if e.get("run_id")), None)
-    res = _run_problem_items(run_id, group.get("first_event_at"), group.get("last_event_at"), limit=limit, offset=offset)
-    return _ok(_filter_event_payload(cfg, request, {
+    row_filter = _scoped_row_filter(cfg, request) if _rows_scoped(request) else None
+    res = _run_problem_items(run_id, group.get("first_event_at"), group.get("last_event_at"), limit=limit, offset=offset, row_filter=row_filter)
+    out = _filter_event_payload(cfg, request, {
         "ok": True,
         "items": res.get("items") or [],
         "total": res.get("total") or 0,
         "limit": res.get("limit") or limit,
         "offset": res.get("offset") or offset,
-    }))
+    })
+    if row_filter:
+        out["total"] = int(res.get("total") or 0)
+    return _ok(out)
 
 
 @router.get("/groups/{group_id}/events")
@@ -1138,14 +1222,19 @@ def events_context(
     request: Request = cast(Request, None),
 ) -> JSONResponse:
     cfg = load_config() or {}
-    res = _build_context(
-        event_id=event_id, item_key=item_key, provider=provider, feature=feature,
-        pair_key=pair_key, run_id=run_id, source_provider=source_provider,
-        destination_provider=destination_provider, origin_provider=origin_provider,
-    )
+    if _managed_request(request):
+        if event_id is None:
+            return _scope_denied()
+        res = _build_context(event_id=event_id)
+    else:
+        res = _build_context(
+            event_id=event_id, item_key=item_key, provider=provider, feature=feature,
+            pair_key=pair_key, run_id=run_id, source_provider=source_provider,
+            destination_provider=destination_provider, origin_provider=origin_provider,
+        )
     if event_id not in (None, "") and not _event_row_allowed(cfg, request, res.get("event")):
         return _scope_denied()
-    return _ok(_filter_event_payload(cfg, request, res))
+    return _ok(_scope_context(cfg, request, _filter_event_payload(cfg, request, res)))
 
 
 @router.post("/import")
