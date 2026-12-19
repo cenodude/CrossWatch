@@ -13,6 +13,7 @@ from cw_platform.orchestrator._dropped import show_level_tokens
 from cw_platform.pair_scope import pair_feature_scope
 from cw_platform.provider_instances import normalize_instance_id, provider_display_key
 from providers.scrobble._show_tmdb import show_tmdb_id
+from services import profile_history
 from services.episode_overview import episode_payload, map_episodes
 
 
@@ -59,7 +60,7 @@ def airing_payload(indices: list[dict[str, Any]], cfg: dict[str, Any], provider:
     tokens = set(dropped_tokens)
     candidates: dict[tuple, dict[str, Any]] = {}
     for index in indices:
-        for row in index.get("rows", []):
+        for row in profile_history.iter_rows(index, ("episode", "season", "show")):
             kind = row.get("_type") or row.get("type")
             if kind not in {"episode", "season", "show"}:
                 continue

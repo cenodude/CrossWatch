@@ -84,6 +84,20 @@ def test_hub_airing_lists_the_next_aired_episode_newest_first_and_skips_dropped_
     assert "14:1" in result["seasons"]
 
 
+def test_hub_airing_reads_a_saved_history_index():
+    from services import profile_history
+
+    rows = [{**row(1), "key": "a", "sort_epoch": 1763800000}, {**row(1, {"tmdb": "13"}), "key": "b", "sort_epoch": 1763900000}]
+    profile_history.clear_history_cache()
+    try:
+        saved = profile_history.cached_history_index(("synced", "", "airing"), lambda: {"source": "synced", "rows": [dict(r) for r in rows]})
+        assert "rows" not in saved
+        plain = hub_airing.airing_payload([{"rows": rows}], {}, Metadata(), date(2026, 11, 23))
+        assert plain["next"] and hub_airing.airing_payload([saved], {}, Metadata(), date(2026, 11, 23)) == plain
+    finally:
+        profile_history.clear_history_cache()
+
+
 def test_hub_airing_hides_shows_dropped_on_a_provider():
     indices = [{"rows": [row(1), row(1, {"tmdb": "13", "imdb": "tt0013"})]}]
     result = hub_airing.airing_payload(indices, {}, Metadata(), date(2026, 11, 23), dropped_tokens={"imdb:tt0013"})

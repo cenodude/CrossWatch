@@ -3343,6 +3343,11 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
         </select></label>
         <label class="cw-hub-field"><span>[[t:profile.collection.myShelf]]</span><select id="profile-collection-shelf-filter" aria-label="[[t:profile.collection.shelfFilter]]" hidden><option value="">[[t:profile.collection.wholeShelf]]</option></select></label>
         <label class="cw-hub-field"><span>[[t:common.labels.provider]]</span><select id="profile-collection-provider" aria-label="[[t:profile.records.providerFilter]]"><option value="">[[t:profile.records.allProviders]]</option></select></label>
+        <label class="cw-hub-field" hidden><span>[[t:profile.records.coverage]]</span><select id="profile-collection-coverage" class="cw-hist-coverage-select" aria-label="[[t:profile.records.coverageFilter]]">
+          <option value="all">[[t:profile.records.coverageAny]]</option>
+          <option value="partial">[[t:profile.records.coveragePartial]]</option>
+          <option value="full">[[t:profile.records.coverageFull]]</option>
+        </select></label>
         <label class="cw-hub-field"><span>[[t:common.labels.sort]]</span><select id="profile-collection-sort" aria-label="[[t:profile.collection.sort]]">
           <option value="collected_at">[[t:profile.collection.sortRecent]]</option>
           <option value="collected_at_asc">[[t:profile.collection.sortOldest]]</option>

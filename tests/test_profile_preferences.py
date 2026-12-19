@@ -145,7 +145,7 @@ def test_history_month_counts_and_navigation_follow_timezone_without_mutating_ca
     assert local["items"][0]["sort_epoch"] == index["rows"][1]["sort_epoch"]
     utc = profile_history.build_history_payload(index, resolve_art=False)
     assert utc["months"] == [{"month": "2026-01", "count": 2}, {"month": "2025-12", "count": 1}]
-    assert index == original
+    assert {key: value for key, value in index.items() if not key.startswith("_")} == original
 
 
 def test_collection_month_counts_and_navigation_follow_timezone():

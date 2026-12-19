@@ -509,7 +509,7 @@
     const reset = () => { gesture = null; };
     document.addEventListener('touchstart', event => {
       reset();
-      if (event.touches.length !== 1 || blocked() || !(event.target instanceof Element) || event.target.closest(excluded)) return;
+      if (event.touches.length !== 1 || blocked() || !(event.target instanceof Element) || event.target.closest(excluded) || window.CW?.HubSide?.canCompare?.(event.target)) return;
       const touch = event.touches[0];
       if (touch.clientX < 24 || touch.clientX > window.innerWidth - 24) return;
       for (let node = event.target; node && node !== document.body; node = node.parentElement) {

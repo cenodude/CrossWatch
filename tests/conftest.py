@@ -104,6 +104,13 @@ def _isolated_play_window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
 
 
 @pytest.fixture(autouse=True)
+def _isolated_profile_index(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from services import profile_history_store
+
+    monkeypatch.setattr(profile_history_store, "STORE_DIR", tmp_path / "profile_index")
+
+
+@pytest.fixture(autouse=True)
 def _isolated_tmdb_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from providers.metadata import _meta_TMDB
 
@@ -116,3 +123,13 @@ def _isolated_tmdb_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
         return original(self)
 
     monkeypatch.setattr(_meta_TMDB.TmdbProvider, "_disk_cache_dir", isolated)
+
+
+@pytest.fixture(autouse=True)
+def _idle_operation_lock(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    if request.node.get_closest_marker("real_operation_lock"):
+        return
+    from services import tracker_automation, tracker_check
+
+    monkeypatch.setattr(tracker_automation, "operation_busy", lambda *args, **kwargs: False)
+    monkeypatch.setattr(tracker_check, "operation_busy", lambda *args, **kwargs: False)

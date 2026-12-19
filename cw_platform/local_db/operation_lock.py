@@ -14,12 +14,14 @@ from .db import crosswatch_db_path
 
 
 @contextmanager
-def exclusive_operation(base_path: str | Path | None = None, *, wait: bool = False, cancelled=None, kind: str = "operation"):
+def exclusive_operation(base_path: str | Path | None = None, *, wait: bool = False, cancelled=None, kind: str = "operation",
+                        grace: float = 0.5):
     path = crosswatch_db_path(base_path).with_suffix(f".{kind}.lock")
     path.parent.mkdir(parents=True, exist_ok=True)
     stream = path.open("a+b")
     acquired = False
     waiting = False
+    deadline = time.monotonic() + max(0.0, grace)
     try:
         if os.name == "nt":
             import msvcrt
@@ -45,7 +47,10 @@ def exclusive_operation(base_path: str | Path | None = None, *, wait: bool = Fal
                 if exc.errno not in {errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
                     raise
                 if not wait:
-                    raise RuntimeError("database_operation_busy") from exc
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("database_operation_busy") from exc
+                    time.sleep(.02)
+                    continue
                 if not waiting:
                     logging.getLogger("crosswatch.local_db").info("Sync waiting for database maintenance to finish")
                     waiting = True
@@ -60,3 +65,13 @@ def exclusive_operation(base_path: str | Path | None = None, *, wait: bool = Fal
             else:
                 fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
         stream.close()
+
+
+def operation_busy(base_path: str | Path | None = None, *, kind: str = "operation") -> bool:
+    try:
+        with exclusive_operation(base_path, kind=kind, grace=0):
+            return False
+    except RuntimeError:
+        return True
+    except OSError:
+        return False

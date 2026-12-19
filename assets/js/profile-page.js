@@ -2531,10 +2531,16 @@
     const limit = mobilePaging.matches ? 3 : 4;
     const paused = new Set(progressItems.map((item) => String(tmdbId(item) || "")).filter(Boolean));
     const day = (value) => String(value || "").slice(0, 10);
+    const stalledBefore = Date.now() - 180 * 86400000;
+    const rank = (row) => {
+      const last = Date.parse(row.date || "");
+      if (Number.isFinite(last) && last < stalledBefore) return 2;
+      return day(row.date) && row.air_date && day(row.air_date) > day(row.date) ? 0 : 1;
+    };
     const upNext = hubUpNext
       .filter((row) => !paused.has(String(row.show_ids?.tmdb || "")) && row.cw_note?.status !== "on_hold")
-      .map((row, index) => ({ row, index, fresh: !!day(row.date) && !!row.air_date && day(row.air_date) > day(row.date) }))
-      .sort((a, b) => Number(b.fresh) - Number(a.fresh) || a.index - b.index)
+      .map((row, index) => ({ row, index, rank: rank(row) }))
+      .sort((a, b) => a.rank - b.rank || a.index - b.index)
       .slice(0, limit)
       .map(({ row }) => row);
     const progressHost = $("#profile-progress");
@@ -2830,6 +2836,8 @@
     months: [],
     type: "all",
     provider: "",
+    coverage: "all",
+    missing: "",
     search: "",
     sort: "collected_at",
     shelf: COLLECTION_SHELF_MODES.includes(collectionPrefs.shelf) ? collectionPrefs.shelf : "synced",
@@ -3039,6 +3047,9 @@
         page_size: "1",
         include_keys: "true",
       });
+      setCollectionCoverageParams(params);
+      if (collectionState.trackerStatus) params.set("tracker_status", collectionState.trackerStatus);
+      if (collectionState.trackerTag) params.set("tracker_tag", collectionState.trackerTag);
       try {
         const data = await api(`/api/profile/collection?${params.toString()}`);
         (Array.isArray(data.selection) ? data.selection : []).forEach((entry) => {
@@ -3054,6 +3065,7 @@
 
   async function fetchCollectionSelection(search = collectionState.search) {
     const params = new URLSearchParams({ type: collectionState.type, provider: collectionState.provider, search, sort: collectionState.sort, page: "1", page_size: "1", include_keys: "true" });
+    setCollectionCoverageParams(params);
     const data = await api(`/api/profile/collection?${params.toString()}`);
     return (Array.isArray(data.selection) ? data.selection : []).map(selectionFields);
   }
@@ -3062,6 +3074,7 @@
     if (!collectionSelectable() || !collectionState.selected.size || collectionState.shelf !== "synced") return;
     copyInQuickAdd({
       kind: "collection",
+      missing: collectionState.missing ? `${collectionState.missing.toUpperCase()}:default` : "",
       lookup: fetchCollectionSelection,
       selected: collectionState.selected,
       sync: syncCollectionSelection,
@@ -3345,6 +3358,39 @@
     select.innerHTML = options.join("");
     select.value = current;
     enhanceCollectionProviderSelect(select);
+  }
+
+  let collectionCoverageOptions = null;
+  function renderCollectionCoverage() {
+    const select = $("#profile-collection-coverage");
+    if (!select) return;
+    collectionCoverageOptions ??= select.innerHTML;
+    const available = collectionState.partial != null;
+    select.hidden = !available;
+    select.closest(".cw-hub-field")?.toggleAttribute("hidden", !available);
+    if (!available) Object.assign(collectionState, { coverage: "all", missing: "" });
+    const rows = available ? collectionState.accounts.filter((row) => Number(row?.missing) > 0 || String(row?.provider || "").toLowerCase() === collectionState.missing) : [];
+    if (collectionState.missing && !rows.some((row) => String(row?.provider || "").toLowerCase() === collectionState.missing)) collectionState.missing = "";
+    const html = collectionCoverageOptions + rows.map((row) => {
+      const key = String(row.provider || "").toLowerCase();
+      return `<option value="${esc(`missing:${key}`)}" data-provider="${esc(key)}">${esc(T("profile.side.missingOn", { name: visibleProviderLabel(key) || key.toUpperCase() }))} (${esc(numberFmt.format(Number(row.missing) || 0))})</option>`;
+    }).join("");
+    if (select.dataset.signature !== html) {
+      select.dataset.signature = html;
+      select.innerHTML = html;
+    }
+    select.value = collectionState.missing ? `missing:${collectionState.missing}` : collectionState.coverage;
+    if (typeof window.CW?.IconSelect?.enhance !== "function") return;
+    const icons = { all: "filter_list", partial: "sync_problem", full: "done_all" };
+    window.CW.IconSelect.enhance(select, {
+      className: "cw-profile-collection-select",
+      menuClassName: "cw-profile-collection-menu",
+      menuMinWidth: 230,
+      getOptionData: (value, option) => {
+        const logo = option?.dataset?.provider ? providerLogLogo(option.dataset.provider) : "";
+        return { label: option?.textContent?.trim() || T("profile.coverage.label"), icons: [logo ? { src: logo, alt: "" } : { symbol: icons[value] || "filter_list" }] };
+      },
+    });
   }
 
   function enhanceCollectionProviderSelect(select = $("#profile-collection-provider")) {
@@ -3686,6 +3732,8 @@
     paintCollectionItems();
     renderCollectionPager(data);
     collectionState.accounts = Array.isArray(data.providers) ? data.providers : [];
+    collectionState.partial = data.partial == null ? null : Number(data.partial) || 0;
+    renderCollectionCoverage();
     hubSide()?.listChanged("collection");
     if (collectionState.search) pickHubSearch("collection", $("#profile-panel-collection"));
     $("#profile-panel-collection")?.dispatchEvent(new CustomEvent("cw:records-loaded"));
@@ -3699,8 +3747,13 @@
     });
   }
 
+  function setCollectionCoverageParams(params) {
+    if (collectionState.missing) params.set("missing", collectionState.missing);
+    else if (collectionState.coverage !== "all") params.set("coverage", collectionState.coverage);
+  }
+
   function clearCollectionFilters() {
-    Object.assign(collectionState, { type: "all", provider: "", sort: "collected_at", shelf: "synced", shelfFilter: "", trackerStatus: "", trackerTag: "" });
+    Object.assign(collectionState, { type: "all", provider: "", coverage: "all", missing: "", sort: "collected_at", shelf: "synced", shelfFilter: "", trackerStatus: "", trackerTag: "" });
     syncCollectionTrackerFilters();
     collectionState.selected.clear();
     for (const [id, value] of [["provider", ""], ["sort", "collected_at"]]) {
@@ -3719,8 +3772,14 @@
     return {
       accounts: collectionState.accounts.map((row) => {
         const value = String(row?.provider || "").toLowerCase();
-        return { provider: value, label: visibleProviderLabel(value) || value.toUpperCase(), count: Number(row?.count) || 0, value, active: collectionState.provider === value };
+        return {
+          provider: value, label: visibleProviderLabel(value) || value.toUpperCase(), count: Number(row?.count) || 0, value, active: collectionState.provider === value,
+          missing: row?.missing, missingValue: value, missingActive: collectionState.missing === value,
+        };
       }),
+      attention: collectionState.partial == null ? [] : [
+        { icon: "sync_problem", label: T("profile.records.coveragePartial"), count: collectionState.partial, filter: "coverage", value: "partial", active: !collectionState.missing && collectionState.coverage === "partial" },
+      ],
     };
   }
 
@@ -3774,8 +3833,11 @@
   }
 
   async function loadCollection({ reset = false, month = "", quiet = false } = {}) {
-    if (collectionState.loading) return;
-    const fields = ['type', 'provider', 'search', 'sort', 'shelf', 'shelfFilter', 'page'];
+    if (collectionState.loading) {
+      if (reset) collectionState.queued = true;
+      return;
+    }
+    const fields = ['type', 'provider', 'coverage', 'missing', 'search', 'sort', 'shelf', 'shelfFilter', 'page'];
     if (restoreMobileState('collection', collectionState, fields)) {
       reset = false;
       const search = $('#profile-collection-search');
@@ -3792,7 +3854,7 @@
     if (seeded) {
       const cleared = { type: "all", trackerStatus: "", trackerTag: "" };
       collectionState.linkHeld = holdPrefs(cleared, { type: collectionPrefs.type, trackerStatus: collectionPrefs.trackerStatus, trackerTag: collectionPrefs.trackerTag });
-      Object.assign(collectionState, { ...cleared, provider: "", search: seeded });
+      Object.assign(collectionState, { ...cleared, provider: "", coverage: "all", missing: "", search: seeded });
       const search = $('#profile-collection-search');
       if (search) search.value = seeded;
       reset = true;
@@ -3811,6 +3873,7 @@
       page: String(collectionState.page),
       page_size: String(collectionPageSize()),
     });
+    setCollectionCoverageParams(params);
     if (collectionState.shelf !== "synced") params.set("shelf", collectionState.shelf);
     if (collectionState.shelf !== "synced" && collectionState.shelfFilter) params.set("shelf_filter", collectionState.shelfFilter);
     if (collectionState.trackerStatus) params.set("tracker_status", collectionState.trackerStatus);
@@ -3847,10 +3910,12 @@
       toast(e.message || T("profile.collection.loadFailedToast"), true);
     } finally {
       collectionState.loading = false;
+      const queued = collectionState.queued;
+      collectionState.queued = false;
       if (Number(params.get("page_size")) !== collectionPageSize()) {
         collectionState.loaded = false;
         if ($("#profile-panel-collection")?.classList.contains("active")) void loadCollection({reset:true});
-      }
+      } else if (queued && $("#profile-panel-collection")?.classList.contains("active")) void loadCollection({reset:true});
     }
   }
 
@@ -3882,12 +3947,26 @@
       item: (key) => collectionState.items.find((row) => String(row?.key || "") === key),
       model: collectionSideModel,
       filter: (kind, value) => {
-        if (kind !== "provider") return;
-        collectionState.provider = value;
-        const select = $("#profile-collection-provider");
-        if (select) select.value = value;
-        enhanceCollectionProviderSelect(select);
+        if (kind === "missing") Object.assign(collectionState, { missing: value, coverage: "all" });
+        else if (kind === "coverage") Object.assign(collectionState, { coverage: value || "all", missing: "" });
+        else if (kind === "provider") {
+          collectionState.provider = value;
+          const select = $("#profile-collection-provider");
+          if (select) select.value = value;
+          enhanceCollectionProviderSelect(select);
+        } else return;
         void loadCollection({ reset: true });
+      },
+      canCopy: () => collectionSelectable() && collectionState.shelf === "synced",
+      copyMissing: async (value) => {
+        if (!collectionSelectable() || collectionState.shelf !== "synced" || !value) return;
+        if (collectionState.missing !== value) {
+          Object.assign(collectionState, { missing: value, coverage: "all" });
+          void loadCollection({ reset: true });
+        }
+        collectionState.selected.clear();
+        await selectCollection("all");
+        copyCollectionSelection();
       },
       reload: () => loadCollection({ quiet: true }),
     });
@@ -4024,6 +4103,11 @@
     });
     $("#profile-collection-provider")?.addEventListener("change", (event) => {
       collectionState.provider = event.target?.value || "";
+      void loadCollection({ reset: true });
+    });
+    $("#profile-collection-coverage")?.addEventListener("change", (event) => {
+      const value = event.target?.value || "all";
+      Object.assign(collectionState, value.startsWith("missing:") ? { coverage: "all", missing: value.slice(8) } : { coverage: value, missing: "" });
       void loadCollection({ reset: true });
     });
     $("#profile-collection-sort")?.addEventListener("change", (event) => {
@@ -5740,9 +5824,13 @@
     return withTrackerEntries(entries, item, anchor, options.reload);
   }
 
+  function compareEntry(card) {
+    return hubSide()?.canCompare?.(card) ? [{ label: T("profile.side.compare"), icon: "compare_arrows", run: () => hubSide()?.compare(card) }] : [];
+  }
+
   function hubCardBaseEntries(kind, item, card, { reload, manage = null, anchor = null } = {}) {
     const media = posterItems.get(card?.querySelector("[data-profile-poster-key]")?.dataset.profilePosterKey || "");
-    const entries = [{ label: T("profile.cards.viewDetails"), icon: "info", run: () => openCardDetails(card) }];
+    const entries = [{ label: T("profile.cards.viewDetails"), icon: "info", run: () => openCardDetails(card) }, ...compareEntry(card)];
     const actions = canWriteRecords() && window.CW?.ItemActions?.canWrite?.() ? window.CW.ItemActions : null;
     if (!actions?.openHistory || !item || !media) return entries;
     if (!media.tmdb) {
@@ -8076,7 +8164,7 @@
 
     function openActions(anchor, item, openDetails) {
       if (!item || state.pendingAction) return;
-      const entries = [{ label: T("profile.cards.viewDetails"), icon: "info", run: openDetails }];
+      const entries = [{ label: T("profile.cards.viewDetails"), icon: "info", run: openDetails }, ...compareEntry(anchor?.closest?.("article[data-playback-key]"))];
       if (canAct()) {
         for (const [action, icon, label] of [["update_progress", "edit", T("profile.playback.edit")], ["mark_watched", "check_circle", T("profile.playback.markWatchedTitle")], ["remove_progress", "delete", T("profile.playback.removeResume")]]) {
           if (item[CAPABILITY[action]]) entries.push({ label, icon, danger: action === "remove_progress", attrs: ` data-playback-action="${action}"`, run: () => runAction(action, [item]) });

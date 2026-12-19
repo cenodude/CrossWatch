@@ -2183,6 +2183,25 @@ body.cw-profile-page .cw-profile-tabs .cw-tab-short{display:none}
   html[data-cw-theme] .cw-hub-side{width:340px;justify-self:end}
 }
 .cw-hub-side{padding:14px 14px 16px;box-sizing:border-box;min-width:0}
+.cw-side-backdrop,.cw-side-grab{display:none}
+@media(max-width:1320px){
+  .cw-hub-side.is-drawer{position:fixed;top:0;right:0;bottom:0;z-index:1600;width:min(420px,90vw);overflow-y:auto;overscroll-behavior:contain;padding:calc(env(safe-area-inset-top) + 8px) 14px calc(env(safe-area-inset-bottom) + 18px);border-right:0;border-radius:var(--cw-page-panel-radius) 0 0 var(--cw-page-panel-radius);animation:cw-side-in .26s cubic-bezier(.2,.8,.2,1)}
+  .cw-side-backdrop:not([hidden]){display:block;position:fixed;inset:0;z-index:1590;animation:cw-side-fade .2s ease}
+  html.cw-side-drawer-open{overflow:hidden}
+  html.cw-side-drawer-open .cw-profile-toast{z-index:1700}
+  .cw-side-drawer-bar{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;margin:0 -6px 2px}
+  .cw-hub-side.is-drawer .cw-side-title>[data-side-act="back"]{display:none}
+  .cw-side-grab:not([hidden]){position:fixed;top:50%;right:0;z-index:60;display:grid;place-items:center;width:20px;height:64px;margin-top:-32px;padding:0;border-right:0;border-radius:10px 0 0 10px;cursor:pointer;touch-action:pan-y}
+  .cw-side-grab .material-symbols-rounded{font-size:18px;line-height:1}
+  .cw-side-grab i{position:absolute;top:8px;left:5px;display:none;width:6px;height:6px;border-radius:50%}
+  .cw-side-grab.has-attention i{display:block}
+  :is(article[data-timeline-key],article[data-playback-key],article[data-collection-key]).is-swiping{translate:var(--swipe-x,0) 0;transition:none}
+  :is(article[data-timeline-key],article[data-playback-key],article[data-collection-key]).is-swipe-return{transition:translate .2s ease}
+  :is(article[data-timeline-key],article[data-playback-key],article[data-collection-key]).is-swipe-armed{opacity:.82}
+}
+@keyframes cw-side-in{from{transform:translateX(100%)}to{transform:none}}
+@keyframes cw-side-fade{from{opacity:0}}
+@media(prefers-reduced-motion:reduce){.cw-hub-side.is-drawer,.cw-side-backdrop{animation:none}}
 .cw-side-title{position:relative;display:grid;grid-template-columns:96px minmax(0,1fr);gap:14px;align-items:start}
 .cw-side-title>.cw-side-icon{position:absolute;top:-2px;right:0;margin:0}
 .cw-side-title .cw-side-kind{padding-inline-end:32px}

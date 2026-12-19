@@ -29,9 +29,12 @@
   const versions = new Map();
   const seasonEpisodes = new Map();
   const prefs = readPrefs();
-  const state = { open: prefs.open !== false, syncOpen: prefs.sync !== false, closed: new Set(Array.isArray(prefs.closed) ? prefs.closed : []), tab: "", playsOpen: false, seasonsOpen: false, dwell: 0, seq: 0, html: "" };
+  const state = { open: prefs.open !== false, syncOpen: prefs.sync !== false, closed: new Set(Array.isArray(prefs.closed) ? prefs.closed : []), tab: "", playsOpen: false, seasonsOpen: false, dwell: 0, seq: 0, html: "", drawer: false, pushed: false, opener: null, token: "" };
+  const SWIPE_OPEN = 64;
   let deps = null;
   let host = null;
+  let backdrop = null;
+  let grab = null;
 
   function readPrefs() {
     try {
@@ -46,7 +49,7 @@
     try { window.localStorage?.setItem(PREFS_KEY, JSON.stringify({ open: state.open, sync: state.syncOpen, closed: [...state.closed] })); } catch {}
   }
 
-  const visible = () => !!host && tabs.has(state.tab) && state.open && wide.matches;
+  const visible = () => !!host && tabs.has(state.tab) && (wide.matches ? state.open : state.drawer);
   const refId = (ref) => `${String(ref?.provider || "").toUpperCase()}:${String(ref?.instance || "default")}`;
   const cardKey = (card) => CARD_KEYS.map((name) => card?.dataset?.[name]).find(Boolean) || "";
   const panelOf = (tab = state.tab) => document.getElementById(`profile-panel-${tab}`);
@@ -183,6 +186,7 @@
     clearTimeout(state.dwell);
     mark();
     render();
+    if (state.drawer) return void host.querySelector("[data-side-close]")?.focus({ preventScroll: true });
     cards().find((card) => key && cardKey(card) === key)?.querySelector("[data-profile-poster-key]")?.focus({ preventScroll: true });
   }
 
@@ -567,8 +571,20 @@
   function render() {
     if (!host) return;
     const show = visible();
+    const drawer = show && !wide.matches;
     host.hidden = !show;
-    document.body.toggleAttribute("data-hub-side", show);
+    host.classList.toggle("is-drawer", drawer);
+    if (drawer) {
+      host.setAttribute("role", "dialog");
+      host.setAttribute("aria-modal", "true");
+    } else {
+      host.removeAttribute("role");
+      host.removeAttribute("aria-modal");
+    }
+    if (backdrop) backdrop.hidden = !drawer;
+    document.body.toggleAttribute("data-hub-side", show && wide.matches);
+    document.documentElement.classList.toggle("cw-side-drawer-open", drawer);
+    renderGrab();
     for (const button of document.querySelectorAll("[data-hub-side-toggle]")) {
       const label = T(state.open ? "profile.side.hide" : "profile.side.show");
       button.hidden = !wide.matches;
@@ -580,7 +596,10 @@
     }
     if (!show) return;
     const now = current();
-    const html = now ? titleHtml(now) : overviewHtml();
+    const close = TH("common.actions.close");
+    const back = now ? `<button type="button" class="cw-side-icon" data-side-act="back" title="${TH("profile.side.back")}" aria-label="${TH("profile.side.back")}">${icon("arrow_back")}</button>` : "<span></span>";
+    const bar = drawer ? `<div class="cw-side-drawer-bar">${back}<button type="button" class="cw-side-icon" data-side-close title="${close}" aria-label="${close}">${icon("close")}</button></div>` : "";
+    const html = bar + (now ? titleHtml(now) : overviewHtml());
     if (html === state.html) return;
     state.html = html;
     const focus = focusSelector();
@@ -663,19 +682,27 @@
   function onClick(event) {
     const target = event.target;
     const handlers = tabs.get(state.tab);
+    if (target.closest("[data-side-close]")) {
+      void closeDrawer();
+      return;
+    }
     const copy = target.closest("[data-side-copy]");
     if (copy) {
-      handlers?.copyMissing?.(copy.dataset.sideCopy);
+      const value = copy.dataset.sideCopy;
+      void closeDrawer().then(() => handlers?.copyMissing?.(value));
       return;
     }
     const filter = target.closest("[data-side-filter]");
     if (filter) {
-      handlers?.filter?.(filter.dataset.sideFilter, filter.getAttribute("aria-pressed") === "true" ? "" : filter.dataset.sideValue);
+      const kind = filter.dataset.sideFilter;
+      const value = filter.getAttribute("aria-pressed") === "true" ? "" : filter.dataset.sideValue;
+      void closeDrawer().then(() => handlers?.filter?.(kind, value));
       return;
     }
     const now = current();
     if (!now) {
-      deps.activityClick(event);
+      if (state.drawer && target.closest("[data-event-group-id]")) void closeDrawer().then(() => deps.activityClick(event));
+      else deps.activityClick(event);
       return;
     }
     const act = target.closest("[data-side-act]");
@@ -700,6 +727,12 @@
   }
 
   function show(tab) {
+    if (state.drawer && (tab !== state.tab || wide.matches)) {
+      state.drawer = false;
+      selected.delete(state.tab);
+      if (state.pushed && tab === state.tab) window.history.back();
+      state.pushed = false;
+    }
     state.tab = tab;
     state.seq += 1;
     clearTimeout(state.dwell);
@@ -716,12 +749,187 @@
     show(state.tab);
   }
 
+  const drawerReady = () => !!host && !wide.matches && tabs.has(state.tab);
+
+  function openDrawer(card = null) {
+    if (!drawerReady()) return false;
+    const next = card ? readPick(card) : null;
+    if (card && !next) return false;
+    if (!state.drawer) {
+      state.drawer = true;
+      state.opener = card?.querySelector("[data-profile-poster-key]") || grab;
+      try {
+        state.token = `${Date.now()}:${Math.random()}`;
+        window.history.pushState({ ...(window.history.state || {}), cwSideDrawer: state.token }, "");
+        state.pushed = true;
+      } catch {}
+    }
+    if (next) pick(card);
+    else {
+      selected.delete(state.tab);
+      mark();
+      render();
+    }
+    host.scrollTop = 0;
+    host.querySelector("[data-side-close]")?.focus({ preventScroll: true });
+    return true;
+  }
+
+  function shut() {
+    state.drawer = false;
+    selected.delete(state.tab);
+    state.seq += 1;
+    clearTimeout(state.dwell);
+    mark();
+    render();
+    const opener = state.opener;
+    state.opener = null;
+    if (opener?.isConnected && opener.getClientRects().length) opener.focus({ preventScroll: true });
+  }
+
+  function closeDrawer() {
+    if (!state.drawer) return Promise.resolve();
+    shut();
+    if (!state.pushed) return Promise.resolve();
+    state.pushed = false;
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        window.removeEventListener("popstate", done);
+        resolve();
+      };
+      const timer = setTimeout(done, 1000);
+      window.addEventListener("popstate", done);
+      window.history.back();
+    });
+  }
+
+  const canCompare = (node) => drawerReady() && !!readPick(node?.closest?.(CARDS));
+
+  function needsAttention() {
+    const model = tabs.get(state.tab)?.model?.() || {};
+    const accounts = model.accounts || [];
+    return (model.attention || []).some((row) => row.filter && Number(row.count) > 0)
+      || (accounts.length > 1 && accounts.some((row) => Number(row.missing) > 0));
+  }
+
+  function renderGrab() {
+    if (!grab) return;
+    const show = drawerReady() && !state.drawer && !!panelOf()?.classList.contains("active");
+    grab.hidden = !show;
+    if (!show) return;
+    grab.classList.toggle("has-attention", needsAttention());
+    grab.title = T("profile.side.show");
+    grab.setAttribute("aria-label", T("profile.side.show"));
+  }
+
+  function scrolls(node, stop) {
+    for (let el = node; el && el !== stop && el !== document.body; el = el.parentElement) {
+      const style = getComputedStyle(el);
+      if (el.scrollWidth > el.clientWidth + 2 && /auto|scroll/.test(style.overflowX)) return true;
+    }
+    return false;
+  }
+
+  function wireSwipe() {
+    let swipe = null;
+    const finish = () => {
+      const card = swipe?.card;
+      if (card) {
+        card.classList.remove("is-swiping", "is-swipe-armed");
+        card.classList.add("is-swipe-return");
+        card.style.removeProperty("--swipe-x");
+        setTimeout(() => card.classList.remove("is-swipe-return"), 220);
+      }
+      swipe = null;
+    };
+    const eatClick = (scope) => {
+      const eat = (event) => {
+        if (!scope?.contains(event.target)) return;
+        event.preventDefault();
+        event.stopPropagation();
+      };
+      window.addEventListener("click", eat, true);
+      setTimeout(() => window.removeEventListener("click", eat, true), 400);
+    };
+    document.addEventListener("touchstart", (event) => {
+      finish();
+      if (event.touches.length !== 1 || !(event.target instanceof Element)) return;
+      const touch = event.touches[0];
+      if (state.drawer) {
+        if (host.contains(event.target) && !scrolls(event.target, host)) swipe = { drawer: true, x: touch.clientX, y: touch.clientY, dx: 0, on: false };
+        return;
+      }
+      if (!drawerReady()) return;
+      if (grab && grab.contains(event.target)) {
+        swipe = { grab: true, x: touch.clientX, y: touch.clientY, dx: 0, on: false };
+        return;
+      }
+      const card = event.target.closest(CARDS);
+      if (!card || !panelOf()?.contains(card) || event.target.closest("input,select,textarea,label,[data-no-swipe],[data-playback-seek]") || scrolls(event.target, card)) return;
+      swipe = { card, x: touch.clientX, y: touch.clientY, dx: 0, on: false };
+    }, { passive: true });
+    document.addEventListener("touchmove", (event) => {
+      if (!swipe || event.touches.length !== 1) return;
+      const touch = event.touches[0];
+      const dx = touch.clientX - swipe.x;
+      const dy = touch.clientY - swipe.y;
+      const want = swipe.drawer ? dx : -dx;
+      if (!swipe.on) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) return finish();
+        if (want < 12) {
+          if (want < -12) finish();
+          return;
+        }
+        if (want < Math.abs(dy) * 1.5) return finish();
+        swipe.on = true;
+        swipe.card?.classList.add("is-swiping");
+      }
+      if (event.cancelable) event.preventDefault();
+      swipe.dx = Math.max(0, want);
+      if (swipe.card) {
+        swipe.card.style.setProperty("--swipe-x", `${-Math.min(swipe.dx * 0.6, 120)}px`);
+        swipe.card.classList.toggle("is-swipe-armed", swipe.dx >= SWIPE_OPEN);
+      }
+    }, { passive: false });
+    document.addEventListener("touchend", () => {
+      const done = swipe;
+      finish();
+      if (!done?.on) return;
+      eatClick(done.card || (done.grab ? grab : host));
+      if (done.dx < (done.grab ? 24 : SWIPE_OPEN)) return;
+      if (done.drawer) void closeDrawer();
+      else openDrawer(done.card || null);
+    }, { passive: true });
+    document.addEventListener("touchcancel", finish, { passive: true });
+  }
+
   const OVERLAYS = 'dialog[open], :popover-open, #cw-media-modal:not([hidden]), [aria-haspopup][aria-expanded="true"], [data-timeline-filters-toggle][aria-expanded="true"], [data-playback-filters-toggle][aria-expanded="true"]';
+
+  function trapFocus(event) {
+    if (event.key !== "Tab" || !state.drawer || !host.contains(document.activeElement)) return;
+    const items = [...host.querySelectorAll("button:not([disabled]),a[href],summary,[tabindex]:not([tabindex='-1'])")].filter((node) => node.getClientRects().length);
+    if (!items.length) return;
+    const first = items[0];
+    const end = items.at(-1);
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      end.focus();
+    } else if (!event.shiftKey && document.activeElement === end) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
 
   function onEscape(event) {
     if (event.key !== "Escape" || event.defaultPrevented || event.repeat) return;
     if (event.target?.closest?.("input, textarea, select, [contenteditable]")) return;
     if (document.body.dataset.cxModalOpen || document.querySelector(OVERLAYS)) return;
+    if (state.drawer) {
+      event.preventDefault();
+      void closeDrawer();
+      return;
+    }
     const panel = document.querySelector(".cw-profile-panel.active");
     if (!panel?.getClientRects().length) return;
     const bars = [...document.querySelectorAll(".cw-selection-bar:not([inert]):not([hidden]) .cw-selection-clear")].filter((button) => button.getClientRects().length);
@@ -759,6 +967,25 @@
       if (event.target?.closest?.("[data-hub-side-toggle]")) toggle();
     });
     window.addEventListener("keydown", onEscape, true);
+    host.addEventListener("keydown", trapFocus);
+    backdrop = document.createElement("div");
+    backdrop.className = "cw-side-backdrop";
+    backdrop.hidden = true;
+    backdrop.addEventListener("click", () => void closeDrawer());
+    host.before(backdrop);
+    grab = document.createElement("button");
+    grab.type = "button";
+    grab.className = "cw-side-grab";
+    grab.hidden = true;
+    grab.innerHTML = `${icon("chevron_left")}<i aria-hidden="true"></i>`;
+    grab.addEventListener("click", () => openDrawer());
+    document.body.append(grab);
+    window.addEventListener("popstate", () => {
+      if (!state.pushed || window.history.state?.cwSideDrawer === state.token) return;
+      state.pushed = false;
+      if (state.drawer) shut();
+    });
+    wireSwipe();
     wide.addEventListener("change", () => show(state.tab));
     const header = document.querySelector("body > header");
     const place = () => {
@@ -772,5 +999,5 @@
     window.addEventListener("cw:overview-profile-changed", reset);
   }
 
-  (window.CW ||= {}).HubSide = { init, register: (tab, handlers) => tabs.set(tab, handlers), show, refresh: () => show(state.tab), feature, pick, listChanged, markStale, render };
+  (window.CW ||= {}).HubSide = { init, register: (tab, handlers) => tabs.set(tab, handlers), show, refresh: () => show(state.tab), feature, pick, compare: (node) => openDrawer(node?.closest?.(CARDS) || null), canCompare, listChanged, markStale, render };
 })();
