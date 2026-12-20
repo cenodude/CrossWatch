@@ -1058,6 +1058,14 @@ async def _lifespan(app: Any) -> AsyncIterator[None]:
     _apply_debug_env_from_config()
     _install_ui_log_forwarder()
 
+    try:
+        from providers.scrobble.currently_watching import clear_watcher_streams
+        cleared = clear_watcher_streams()
+        if cleared:
+            LOG(f"Cleared {cleared} now-playing entries left by watchers before the restart", level="INFO", module="SCROBBLE")
+    except Exception as e:
+        LOG(f"Clearing watcher now-playing entries failed: {e}", level="WARN", module="SCROBBLE")
+
     started = False
     try:
         cfg = load_config() or {}

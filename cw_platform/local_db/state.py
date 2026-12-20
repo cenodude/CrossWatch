@@ -10,6 +10,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -21,7 +22,7 @@ from .schema import ID_KEYS
 
 _LOCK = threading.RLock()
 _EVENT_KEY_RE = re.compile(r"^(?P<base>.+)@(?P<event>(?:\d{7,}|id:.+))$")
-_CACHE: dict[str, Any] = {"path": None, "fingerprint": None, "state": None}
+_CACHE: dict[str, Any] = {"entry": None}
 _BASELINE_ITEM_COLUMNS = [
     "provider_state_id",
     "item_key",
@@ -639,6 +640,18 @@ def _replace_feature(
     return True
 
 
+@contextmanager
+def _read_snapshot(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    if conn.in_transaction:
+        yield conn
+        return
+    conn.execute("BEGIN")
+    try:
+        yield conn
+    finally:
+        conn.rollback()
+
+
 def _fingerprint(conn: sqlite3.Connection) -> tuple[Any, ...]:
     rows = conn.execute("SELECT id,updated_at FROM provider_feature_state ORDER BY id").fetchall()
     c = conn.execute("SELECT value_int,value_text,updated_at FROM state_meta WHERE key='last_sync_epoch'").fetchone()
@@ -647,26 +660,25 @@ def _fingerprint(conn: sqlite3.Connection) -> tuple[Any, ...]:
 
 def fingerprint(base_path: str | Path, features: set[str] | list[str] | tuple[str, ...] | None = None) -> tuple[Any, ...] | None:
     wanted = sorted({str(feature or "").strip().lower() for feature in features or [] if str(feature or "").strip()})
-    with _LOCK:
-        conn = get_conn(base_path)
-        if conn is None:
-            from services.view_cache import STRICT_READ
-            if STRICT_READ.get():
-                raise RuntimeError("State database is unavailable")
-            return None
-        if not wanted:
+    conn = get_conn(base_path)
+    if conn is None:
+        from services.view_cache import STRICT_READ
+        if STRICT_READ.get():
+            raise RuntimeError("State database is unavailable")
+        return None
+    if not wanted:
+        with _read_snapshot(conn):
             return _fingerprint(conn)
-        placeholders = ",".join("?" for _ in wanted)
-        rows = conn.execute(
-            f"SELECT id,updated_at FROM provider_feature_state WHERE feature IN ({placeholders}) ORDER BY id",
-            wanted,
-        ).fetchall()
-        return (str(Path(base_path).resolve()), tuple(wanted), tuple(tuple(row) for row in rows))
+    placeholders = ",".join("?" for _ in wanted)
+    rows = conn.execute(
+        f"SELECT id,updated_at FROM provider_feature_state WHERE feature IN ({placeholders}) ORDER BY id",
+        wanted,
+    ).fetchall()
+    return (str(Path(base_path).resolve()), tuple(wanted), tuple(tuple(row) for row in rows))
 
 
 def _invalidate() -> None:
-    _CACHE["fingerprint"] = None
-    _CACHE["state"] = None
+    _CACHE["entry"] = None
     notify_change("state")
 
 
@@ -739,25 +751,24 @@ def _without_sync_users(rows: list[sqlite3.Row], include_sync_users: bool) -> li
 
 
 def load_state(base_path: str | Path, *, include_sync_users: bool = False) -> dict[str, Any]:
-    with _LOCK:
-        conn = get_conn(base_path)
-        if conn is None:
-            return {"providers": {}, "wall": [], "last_sync_epoch": None}
+    conn = get_conn(base_path)
+    if conn is None:
+        return {"providers": {}, "wall": [], "last_sync_epoch": None}
+    with _read_snapshot(conn):
         if include_sync_users:
             rows = conn.execute("SELECT * FROM provider_feature_state ORDER BY provider, instance, feature").fetchall()
             return _build_state_from_feature_rows(conn, rows)
         path_key = str(Path(base_path).resolve())
         fp = _fingerprint(conn)
-        if _CACHE.get("path") == path_key and _CACHE.get("fingerprint") == fp and isinstance(_CACHE.get("state"), dict):
-            return copy.deepcopy(_CACHE["state"])
+        entry = _CACHE.get("entry")
+        if entry is not None and entry[0] == path_key and entry[1] == fp:
+            return copy.deepcopy(entry[2])
         rows = _without_sync_users(conn.execute(
             "SELECT * FROM provider_feature_state ORDER BY provider, instance, feature"
         ).fetchall(), False)
         state = _build_state_from_feature_rows(conn, rows)
-        _CACHE["path"] = path_key
-        _CACHE["fingerprint"] = fp
-        _CACHE["state"] = copy.deepcopy(state)
-        return state
+    _CACHE["entry"] = (path_key, fp, copy.deepcopy(state))
+    return state
 
 
 def load_state_features(
@@ -771,13 +782,13 @@ def load_state_features(
     wanted = sorted({str(feature or "").strip().lower() for feature in features or [] if str(feature or "").strip()})
     if not wanted:
         return {"providers": {}, "wall": [], "last_sync_epoch": None}
-    with _LOCK:
-        conn = get_conn(base_path)
-        if conn is None:
-            from services.view_cache import STRICT_READ
-            if STRICT_READ.get():
-                raise RuntimeError("State database is unavailable")
-            return {"providers": {}, "wall": [], "last_sync_epoch": None}
+    conn = get_conn(base_path)
+    if conn is None:
+        from services.view_cache import STRICT_READ
+        if STRICT_READ.get():
+            raise RuntimeError("State database is unavailable")
+        return {"providers": {}, "wall": [], "last_sync_epoch": None}
+    with _read_snapshot(conn):
         placeholders = ",".join("?" for _ in wanted)
         rows = _without_sync_users(conn.execute(
             f"SELECT * FROM provider_feature_state WHERE feature IN ({placeholders}) ORDER BY provider, instance, feature",
@@ -876,11 +887,10 @@ def feature_inventory(base_path: str | Path, *, include_sync_users: bool = False
 
 
 def last_sync_epoch(base_path: str | Path) -> Any:
-    with _LOCK:
-        conn = get_conn(base_path)
-        if conn is None:
-            return None
-        return _get_meta(conn, "last_sync_epoch")
+    conn = get_conn(base_path)
+    if conn is None:
+        return None
+    return _get_meta(conn, "last_sync_epoch")
 
 
 def save_state(base_path: str | Path, state: Mapping[str, Any]) -> None:
@@ -1022,10 +1032,10 @@ def save_feature_blocks(
 
 
 def load_pair_state(base_path: str | Path, pair_scope: str, features: Iterable[str] | None = None) -> dict[str, Any]:
-    with _LOCK:
-        conn = get_conn(base_path)
-        if conn is None:
-            raise RuntimeError("Pair state database is unavailable")
+    conn = get_conn(base_path)
+    if conn is None:
+        raise RuntimeError("Pair state database is unavailable")
+    with _read_snapshot(conn):
         params: list[Any] = [pair_scope]
         query = "SELECT * FROM pair_feature_state WHERE pair_scope=?"
         if features is not None:
@@ -1059,10 +1069,10 @@ def baseline_rows_matching(
     rank = {feature: position for position, feature in enumerate(order)}
     scope_rank = {(str(scope), str(feature).lower()): position for position, (scope, feature) in enumerate(pair_scopes or ())}
     out: list[tuple[tuple[Any, ...], str, dict[str, Any]]] = []
-    with _LOCK:
-        conn = get_conn(base_path)
-        if conn is None:
-            return []
+    conn = get_conn(base_path)
+    if conn is None:
+        return []
+    with _read_snapshot(conn):
         marks = ",".join("?" for _ in order)
         if pair_scopes is None:
             table = "baseline_items"
@@ -1132,14 +1142,13 @@ def pair_state_updated_at(base_path: str | Path, pair_scope: str, features: Iter
     wanted = sorted(set(features))
     if not wanted:
         return 0
-    with _LOCK:
-        conn = get_conn(base_path)
-        if conn is None:
-            raise RuntimeError("Pair state database is unavailable")
-        row = conn.execute(
-            "SELECT MAX(updated_at) FROM pair_feature_state WHERE pair_scope=? AND feature IN (" + ",".join("?" for _ in wanted) + ")",
-            [pair_scope, *wanted],
-        ).fetchone()
+    conn = get_conn(base_path)
+    if conn is None:
+        raise RuntimeError("Pair state database is unavailable")
+    row = conn.execute(
+        "SELECT MAX(updated_at) FROM pair_feature_state WHERE pair_scope=? AND feature IN (" + ",".join("?" for _ in wanted) + ")",
+        [pair_scope, *wanted],
+    ).fetchone()
     return int(row[0] or 0) if row else 0
 
 
@@ -1162,10 +1171,10 @@ def save_pair_blocks(base_path: str | Path, pair_scope: str, blocks: Mapping[tup
 
 
 def pair_state_counts(base_path: str | Path, pair_scope: str | None = None) -> tuple[int, int]:
-    with _LOCK:
-        conn = get_conn(base_path)
-        if conn is None:
-            return 0, 0
+    conn = get_conn(base_path)
+    if conn is None:
+        return 0, 0
+    with _read_snapshot(conn):
         where, params = (" WHERE pair_scope=?", (pair_scope,)) if pair_scope is not None else ("", ())
         baselines = conn.execute(f"SELECT COUNT(*) FROM pair_feature_state{where}", params).fetchone()[0]
         items = conn.execute(
@@ -1223,11 +1232,10 @@ def rename_pair_scope(base_path: str | Path, old: str, new: str, tables: tuple[s
 
 
 def pending_scope_moves(base_path: str | Path) -> list[tuple[str, str]]:
-    with _LOCK:
-        conn = get_conn(base_path)
-        if conn is None:
-            return []
-        return [(str(r[0]), str(r[1])) for r in conn.execute("SELECT old_scope, new_scope FROM pair_scope_moves").fetchall()]
+    conn = get_conn(base_path)
+    if conn is None:
+        return []
+    return [(str(r[0]), str(r[1])) for r in conn.execute("SELECT old_scope, new_scope FROM pair_scope_moves").fetchall()]
 
 
 def finish_scope_move(base_path: str | Path, old: str) -> None:

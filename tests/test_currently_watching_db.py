@@ -148,3 +148,37 @@ def test_playback_progress_reads_currently_watching_db(isolated_db) -> None:
     assert len(streams) == 1
     assert streams[0]["_live_provider"] == "plex"
     assert streams[0]["_live_instance_id"] == "P01"
+
+
+def test_clear_watcher_streams_keeps_webhook_and_kodi_addon(isolated_db) -> None:
+    def put(source: str, session_key: str) -> None:
+        currently_watching.update_from_payload(
+            source, "episode", "The Walking Dead", 2010, 7, 9, 43, False,
+            state="playing", ids={"tmdb_show": 1402}, session_key=session_key,
+        )
+
+    put("kodi", "kodi:K01:1:episode:tvdb=1:1700000000000")
+    put("plex", "plex-watch-1")
+    put("emby", "emby-watch-1")
+    put("kodi", "kodi:K01:addon:abc")
+    put("plextrakt", "plex-hook-1")
+    put("stremio", "stremio:S01:addon:tt1520211:7:9")
+
+    assert currently_watching.clear_watcher_streams() == 3
+
+    keys = set(currently_watching.load_state()["streams"])
+    assert keys == {
+        "kodi:kodi:K01:addon:abc",
+        "plextrakt:plex-hook-1",
+        "stremio:stremio:S01:addon:tt1520211:7:9",
+    }
+
+    from cw_platform.local_db.db import get_conn
+
+    conn = get_conn(None)
+    assert conn is not None
+    orphan_ids = conn.execute(
+        "SELECT COUNT(*) AS c FROM currently_watching_stream_ids WHERE stream_key NOT IN "
+        "(SELECT stream_key FROM currently_watching_streams)"
+    ).fetchone()
+    assert int(orphan_ids["c"]) == 0
