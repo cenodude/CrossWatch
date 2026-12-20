@@ -106,10 +106,10 @@ def test_hub_reviews_follow_the_tracker_options(base, monkeypatch):
     store = TrackerStore(base)
     monkeypatch.setattr(hub_tracker, "tracker_instance", lambda *_args: "default")
     monkeypatch.setattr(hub_tracker, "tracker_store", lambda _cfg, instance: store)
-    monkeypatch.setattr(tracker_month, "available_month", lambda _store, _cfg: "2026-11")
+    monkeypatch.setattr(tracker_month, "available_month_review", lambda _store, _cfg: {"month": "2026-11", "titles": [{"poster": "a.jpg"}]})
     monkeypatch.setattr(tracker_month, "available_wrapped", lambda _store, _cfg: {"year": "2026", "posters": []})
-    assert hub_tracker.reviews({}, None) == {"instance": "default", "review_month": "2026-11", "wrapped": {"year": "2026", "posters": []}}
-    assert hub_tracker.reviews({"crosswatch": {"month_review": False, "wrapped": "off"}}, None) == {"instance": "default", "review_month": "", "wrapped": {}}
+    assert hub_tracker.reviews({}, None) == {"instance": "default", "review_month": "2026-11", "month_titles": [{"poster": "a.jpg"}], "wrapped": {"year": "2026", "posters": []}}
+    assert hub_tracker.reviews({"crosswatch": {"month_review": False, "wrapped": "off"}}, None) == {"instance": "default", "review_month": "", "month_titles": [], "wrapped": {}}
     monkeypatch.setattr(hub_tracker, "tracker_store", lambda _cfg, instance: None)
     assert hub_tracker.reviews({}, None) == {"instance": ""}
 
@@ -126,6 +126,7 @@ def test_hub_status_and_tag_filters_match_rows_by_id_and_title(base, monkeypatch
 
     def kept(**filters):
         keep = hub_tracker.note_matcher({}, None, "", filters.get("status", ""), filters.get("tag", ""))
+        assert keep is not None
         return [row["title"] for row in (heat, episode, other) if keep(row)]
 
     assert hub_tracker.note_matcher({}, None) is None
@@ -145,6 +146,7 @@ def test_hub_status_filter_reads_every_note_past_the_first_page(base, monkeypatc
     monkeypatch.setattr(hub_tracker, "tracker_instance", lambda *_args: "default")
     monkeypatch.setattr(hub_tracker, "tracker_store", lambda _cfg, instance: store)
     keep = hub_tracker.note_matcher({}, None, "", "completed", "")
+    assert keep is not None
     assert keep({"type": "movie", "title": "Heat", "ids": {"tmdb": 949}})
     assert keep({"type": "movie", "title": "Movie 0", "ids": {"tmdb": 900000}})
 
