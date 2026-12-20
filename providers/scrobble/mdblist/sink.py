@@ -28,6 +28,7 @@ from providers.scrobble._auto_remove_watchlist import remove_across_providers_by
 from providers.scrobble._watched_gate import resolve_stop_action, scrobble_watch_policy
 from providers.scrobble.routes import progress_step
 from providers.sync.mdblist._auth import daily_limit_hit
+from providers.sync.mdblist._common import APP_NAME
 try:
     from providers.scrobble.scrobble import ScrobbleSink, ScrobbleEvent, mask_account as _mask_account  # type: ignore
 except ImportError:
@@ -48,6 +49,7 @@ except ImportError:
 
 MDBLIST_API = "https://api.mdblist.com"
 APP_AGENT = http_user_agent("Watcher", override_env="CW_MDBLIST_UA")
+SCROBBLE_PATHS = {"start": "/v2/scrobble/start", "pause": "/v2/scrobble/pause", "stop": "/v2/scrobble/stop"}
 _AR_TTL = 60
 
 _RESOLVE_TTL_S = 30 * 86400
@@ -99,7 +101,7 @@ def _app_meta(cfg: dict[str, Any]) -> dict[str, str]:
     rt = cfg.get("runtime") or {}
     av = app_version()
     ad = (rt.get("build_date") or "").strip()
-    return {"app_version": av, **({"app_date": ad} if ad else {})}
+    return {"app_name": APP_NAME, "app_version": av, **({"app_date": ad} if ad else {})}
 
 
 def _timeout(cfg: dict[str, Any]) -> float:
@@ -458,6 +460,7 @@ def _ids_desc_map(ids: dict[str, Any], order: tuple[str, ...]) -> str:
 def _extract_skeleton_from_body(b: dict[str, Any]) -> dict[str, Any]:
     out = dict(b)
     out.pop("progress", None)
+    out.pop("app_name", None)
     out.pop("app_version", None)
     out.pop("app_date", None)
     return out
@@ -558,7 +561,7 @@ class MDBListSink(ScrobbleSink):
             cfg=cfg,
             instance_id=self._instance_id,
             headers=headers,
-            params={"apikey": api_key, "min_progress": _min_progress(cfg) if path == "/scrobble/stop" else 100},
+            params={"apikey": api_key, "min_progress": _min_progress(cfg) if path == SCROBBLE_PATHS["stop"] else 100},
             json=body,
             timeout=_timeout(cfg),
             max_retries=1,
@@ -585,6 +588,14 @@ class MDBListSink(ScrobbleSink):
                 except Exception:
                     resp = (getattr(r, "text", "") or "")[:400]
                 return {"ok": True, "status": r.status_code, "resp": resp}
+
+            if r.status_code == 409:
+                try:
+                    conflict: Any = r.json()
+                except Exception:
+                    conflict = None
+                if isinstance(conflict, dict) and conflict.get("action") == "skip":
+                    return {"ok": True, "status": 409, "resp": conflict, "duplicate": True}
 
             if r.status_code == 401:
                 return {"ok": False, "status": 401, "error": "invalid_api_key"}
@@ -743,7 +754,7 @@ class MDBListSink(ScrobbleSink):
             if self._debounced(sk, action, _watch_pause_debounce(cfg)):
                 return {"ok": True, "log_status": "skipped", "reason": "debounced"}
 
-        path = {"start": "/scrobble/start", "pause": "/scrobble/pause", "stop": "/scrobble/stop"}[action]
+        path = SCROBBLE_PATHS[action]
 
         key0 = key
         key = self._ckey(ev) or key0
@@ -789,6 +800,14 @@ class MDBListSink(ScrobbleSink):
             self._best[key] = item
             self._best[key0] = item
 
+            if res.get("duplicate"):
+                resp = res.get("resp") or {}
+                _log(f"skip {path} for {name}: already watched at {resp.get('watched_at')}, counts again after {resp.get('expires_at')}", "INFO")
+                if record_complete:
+                    self._completed[done_key] = p_send
+                self._note_watch(ev, action, cfg, p_send, status="skipped", reason="duplicate")
+                return {"ok": True, "skipped": True, "reason": "duplicate", "retryable": False}
+
             try:
                 act = (res.get("resp") or {}).get("action") or path.rsplit("/", 1)[-1]
             except Exception:
@@ -800,6 +819,7 @@ class MDBListSink(ScrobbleSink):
                 _log(f"scrobble {act} user='{_mask_account(acc)}' p={prog_val:.1f}% media='{name}'", "INFO")
             except Exception:
                 pass
+            break
 
         if sent_ok and record_complete:
             src, src_inst = self._route_source(cfg)

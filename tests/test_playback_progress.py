@@ -189,7 +189,7 @@ def test_mdblist_playback_adapter_parses_official_id_keys_and_uses_documented_mo
     assert record.ids == {"imdb": "tt1234567", "tmdb": 550, "trakt": 1}
     assert record.can_update_progress is True
     assert reason is None
-    assert body == {"movie": {"ids": {"imdb": "tt1234567"}}, "progress": 21, "app_version": mdblist_progress._app_version()}
+    assert body == {"movie": {"ids": {"imdb": "tt1234567"}}, "progress": 21, "app_name": "CrossWatch", "app_version": mdblist_progress._app_version()}
 
 
 def test_mdblist_playback_adapter_uses_documented_nested_episode_payload():
@@ -213,6 +213,7 @@ def test_mdblist_playback_adapter_uses_documented_nested_episode_payload():
     assert body == {
         "show": {"ids": {"imdb": "tt5834204"}, "season": {"number": 6, "episode": {"number": 2, "ids": {"tmdb": 5978363}}}},
         "progress": 26,
+        "app_name": "CrossWatch",
         "app_version": mdblist_progress._app_version(),
     }
 

@@ -33,6 +33,8 @@ def _state_dir() -> Path:
 
 WATERMARK_PATH = Path("mdblist.watermarks.json")
 START_OF_TIME_ISO = "1900-01-01T00:00:00Z"
+APP_NAME = "CrossWatch"
+SCROBBLE_PAUSE_PATH = "/v2/scrobble/pause"
 SHOW_BATCH_LIMIT = 200
 
 

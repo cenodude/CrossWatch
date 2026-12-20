@@ -119,7 +119,8 @@ def test_add_movie_uses_documented_scrobble_pause_payload() -> None:
     assert result["ok"] is True
     assert result["confirmed_keys"] == ["tmdb:550"]
     post = [call for call in adapter.client.calls if call[0] == "POST" and call[1].endswith("/scrobble/pause")][0]
-    assert post[2] == {"movie": {"ids": {"imdb": "tt0137523"}}, "progress": 20.0, "app_version": _progress._app_version()}
+    assert post[1] == "https://api.mdblist.com/v2/scrobble/pause"
+    assert post[2] == {"movie": {"ids": {"imdb": "tt0137523"}}, "progress": 20.0, "app_name": "CrossWatch", "app_version": _progress._app_version()}
 
 
 def test_add_episode_uses_documented_nested_show_season_episode_payload() -> None:
@@ -141,9 +142,11 @@ def test_add_episode_uses_documented_nested_show_season_episode_payload() -> Non
 
     assert result["ok"] is True
     post = [call for call in adapter.client.calls if call[0] == "POST" and call[1].endswith("/scrobble/pause")][0]
+    assert post[1] == "https://api.mdblist.com/v2/scrobble/pause"
     assert post[2] == {
         "show": {"ids": {"imdb": "tt0108778"}, "season": {"number": 1, "episode": {"number": 3}}},
         "progress": 68.5,
+        "app_name": "CrossWatch",
         "app_version": _progress._app_version(),
     }
 
