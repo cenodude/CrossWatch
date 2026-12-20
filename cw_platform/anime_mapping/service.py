@@ -11,8 +11,8 @@ from cw_platform.id_map import canonical_key, ids_from, merge_ids, minimal
 
 from .coordinates import translate
 from .descriptors import descriptor_candidates_for_id, parse_descriptor
-from .overrides import EpisodeOverride, find_episode_overrides, find_identity_overrides
-from .storage import index_ready, query_edges, query_identity_natives, query_native_identity
+from .overrides import EpisodeOverride, find_episode_overrides, find_identity_overrides, load_overrides
+from .storage import index_ready, pinned_reader, query_edges, query_identity_natives, query_native_identity
 
 ANIME_NATIVE_PROVIDERS = {"kitsu", "myanimelist", "anilist", "simkl", "crosswatch", "wetrakr"}
 DEFAULT_FEATURES = {"watchlist", "ratings"}
@@ -340,8 +340,9 @@ def _unambiguous_target(found: list[tuple[int, int, str]]) -> str:
 
 
 class AnimeMappingService:
-    def __init__(self, cfg: Mapping[str, Any] | None = None):
+    def __init__(self, cfg: Mapping[str, Any] | None = None, *, override_rows: list[dict[str, Any]] | None = None):
         self.cfg = cfg if isinstance(cfg, Mapping) else {}
+        self._override_rows = override_rows
         block = self.cfg.get("anime_mapping") if isinstance(self.cfg, Mapping) else {}
         block = block if isinstance(block, Mapping) else {}
         self.release_tag = str(block.get("release_tag") or "v3").strip() or "v3"
@@ -402,7 +403,7 @@ class AnimeMappingService:
             return {"ids": dict(ids0), "detail": {}, "changed": False}
 
         try:
-            ruled = find_identity_overrides({k: str(v) for k, v in ids0.items()}, media_type=media_type)
+            ruled = find_identity_overrides({k: str(v) for k, v in ids0.items()}, media_type=media_type, rows=self._override_rows)
         except Exception:
             ruled = {}
 
@@ -657,47 +658,52 @@ def enrich_index_for_pair(
 ) -> dict[str, Any]:
     if not index or not mapping_enabled_for_pair(cfg, *providers):
         return dict(index or {})
-    svc = AnimeMappingService(cfg)
+    try:
+        override_rows = load_overrides()
+    except Exception:
+        override_rows = None
+    svc = AnimeMappingService(cfg, override_rows=override_rows)
     if not svc.ready():
         return dict(index or {})
     counts = stats if isinstance(stats, dict) else None
     if counts is not None:
         counts.update(new_enrich_stats())
     out: dict[str, Any] = {}
-    for key, value in (index or {}).items():
-        if not isinstance(value, Mapping):
-            out[str(key)] = value
-            continue
-        if counts is not None:
-            counts["items"] += 1
-        try:
-            enriched = svc.enrich_item(value)
-            mini = minimal(enriched)
-            new_key = canonical_key(mini) or str(key)
-            event = split_history_event_key(key)
-            if event and new_key != str(key):
-                new_key = f"{new_key}@{event[1]}"
+    with pinned_reader(svc.release_tag):
+        for key, value in (index or {}).items():
+            if not isinstance(value, Mapping):
+                out[str(key)] = value
+                continue
             if counts is not None:
-                seeded, dead_end = _seed_status(value, enriched)
-                if seeded:
-                    counts["seeded"] += 1
-                if dead_end:
-                    counts["dead_end"] += 1
-                if ids_from(enriched) != ids_from(value):
-                    counts["enriched"] += 1
-                if new_key != str(key):
-                    counts["rekeyed"] += 1
-            existing = out.get(new_key)
-            if isinstance(existing, Mapping):
+                counts["items"] += 1
+            try:
+                enriched = svc.enrich_item(value)
+                mini = minimal(enriched)
+                new_key = canonical_key(mini) or str(key)
+                event = split_history_event_key(key)
+                if event and new_key != str(key):
+                    new_key = f"{new_key}@{event[1]}"
                 if counts is not None:
-                    counts["merged"] += 1
-                merged = dict(existing)
-                merged["ids"] = merge_ids(existing.get("ids") if isinstance(existing.get("ids"), Mapping) else {}, mini.get("ids") if isinstance(mini.get("ids"), Mapping) else {})
-                out[new_key] = merged
-            else:
-                out[new_key] = mini
-        except Exception:
-            if counts is not None:
-                counts["failed"] += 1
-            out[str(key)] = value
+                    seeded, dead_end = _seed_status(value, enriched)
+                    if seeded:
+                        counts["seeded"] += 1
+                    if dead_end:
+                        counts["dead_end"] += 1
+                    if ids_from(enriched) != ids_from(value):
+                        counts["enriched"] += 1
+                    if new_key != str(key):
+                        counts["rekeyed"] += 1
+                existing = out.get(new_key)
+                if isinstance(existing, Mapping):
+                    if counts is not None:
+                        counts["merged"] += 1
+                    merged = dict(existing)
+                    merged["ids"] = merge_ids(existing.get("ids") if isinstance(existing.get("ids"), Mapping) else {}, mini.get("ids") if isinstance(mini.get("ids"), Mapping) else {})
+                    out[new_key] = merged
+                else:
+                    out[new_key] = mini
+            except Exception:
+                if counts is not None:
+                    counts["failed"] += 1
+                out[str(key)] = value
     return out

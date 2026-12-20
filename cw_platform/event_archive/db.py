@@ -7,7 +7,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-from ..local_db.db import LocalDatabaseError, close_conn, connect as _connect, crosswatch_db_path, get_conn as _get_conn
+from ..local_db.db import LocalDatabaseError, close_conn, connect as _connect, crosswatch_db_path, ensure_schema, get_conn as _get_conn
 
 EventArchiveError = LocalDatabaseError
 
@@ -19,7 +19,7 @@ def events_db_path() -> Path:
 def _apply_event_schema(conn: sqlite3.Connection) -> sqlite3.Connection:
     from .schema import apply_schema
 
-    apply_schema(conn)
+    ensure_schema(conn, "events", apply_schema)
     return conn
 
 

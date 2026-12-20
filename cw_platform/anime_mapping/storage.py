@@ -10,7 +10,8 @@ import sqlite3
 import tempfile
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,7 @@ _RELEASE_TAG_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _PROVIDER = "anibridge"
 _EDGE_FANOUT_LIMIT = 5000
 _READERS = threading.local()
+_PINNED = threading.local()
 _PATHS_CACHE: dict[tuple[str, str], dict[str, Path]] = {}
 IDENTITY_NAMESPACES = ("anidb", "mal", "anilist")
 _IDENTITY_COLUMNS = {"anidb": "anidb", "mal": "myanimelist", "anilist": "anilist"}
@@ -151,6 +153,33 @@ def _reader(db_path: Path) -> sqlite3.Connection | None:
     con.row_factory = sqlite3.Row
     _READERS.entry = (key, con)
     return con
+
+
+def _reader_for(release_tag: str) -> sqlite3.Connection | None:
+    pinned = getattr(_PINNED, "entry", None)
+    if pinned is not None and pinned[0] == release_tag:
+        return pinned[1]
+    return _reader(paths(release_tag)["db"])
+
+
+@contextmanager
+def pinned_reader(release_tag: str = "v3") -> Iterator[None]:
+    db = paths(release_tag)["db"]
+    con: sqlite3.Connection | None = None
+    if db.is_file():
+        try:
+            con = sqlite3.connect(str(db))
+            con.row_factory = sqlite3.Row
+        except sqlite3.Error:
+            con = None
+    previous = getattr(_PINNED, "entry", None)
+    _PINNED.entry = (release_tag, con)
+    try:
+        yield
+    finally:
+        _PINNED.entry = previous
+        if con is not None:
+            con.close()
 
 
 def close_readers() -> None:
@@ -492,13 +521,12 @@ def rebuild_sqlite_from_mappings(
 
 
 def query_show_pair(release_tag: str, provider: str, ident: str) -> str | None:
-    db = paths(release_tag)["db"]
     p = str(provider or "").strip().lower()
     i = str(ident or "").strip()
     if not i or p not in ("tvdb", "tmdb"):
         return None
     want, have = ("tmdb_id", "tvdb_id") if p == "tvdb" else ("tvdb_id", "tmdb_id")
-    con = _reader(db)
+    con = _reader_for(release_tag)
     if con is None:
         return None
     try:
@@ -509,7 +537,6 @@ def query_show_pair(release_tag: str, provider: str, ident: str) -> str | None:
 
 
 def query_edges(release_tag: str, provider: str, ident: str, *, scope: str | None = None) -> list[dict[str, Any]]:
-    db = paths(release_tag)["db"]
     p = str(provider or "").strip().lower()
     i = str(ident or "").strip()
     if not p or not i:
@@ -526,7 +553,7 @@ def query_edges(release_tag: str, provider: str, ident: str, *, scope: str | Non
         sql += " AND source_scope = ?"
         args.append(str(scope))
     sql += f" LIMIT {_EDGE_FANOUT_LIMIT}"
-    con = _reader(db)
+    con = _reader_for(release_tag)
     if con is None:
         return []
     try:
@@ -536,12 +563,11 @@ def query_edges(release_tag: str, provider: str, ident: str, *, scope: str | Non
 
 
 def query_native_identity(release_tag: str, namespace: str, native_id: str) -> dict[str, str]:
-    db = paths(release_tag)["db"]
     ns = str(namespace or "").strip().lower()
     nid = str(native_id or "").strip()
     if ns not in IDENTITY_NAMESPACES or not nid:
         return {}
-    con = _reader(db)
+    con = _reader_for(release_tag)
     if con is None:
         return {}
     try:
@@ -562,13 +588,12 @@ def query_native_identity(release_tag: str, namespace: str, native_id: str) -> d
 
 
 def query_identity_natives(release_tag: str, namespace: str, ident: str) -> dict[str, str]:
-    db = paths(release_tag)["db"]
     ns = str(namespace or "").strip().lower()
     value = str(ident or "").strip()
     column = _IDENTITY_TARGET_COLUMNS.get(ns)
     if not column or not value:
         return {}
-    con = _reader(db)
+    con = _reader_for(release_tag)
     if con is None:
         return {}
     try:
