@@ -3,15 +3,16 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import json
+import sqlite3
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from .db import get_conn
-
-_WRITE_BATCH = 2000
 
 _LOCK = threading.RLock()
 
@@ -86,16 +87,6 @@ def _i(value: Any) -> int | None:
         return None
 
 
-def _b(value: Any) -> int | None:
-    if value is None:
-        return None
-    if isinstance(value, str):
-        return 0 if value.strip().lower() in {"0", "false", "no", "off", ""} else 1
-    if isinstance(value, (int, float)):
-        return 0 if value == 0 else 1
-    return 1 if bool(value) else 0
-
-
 def _scalar_parts(value: Any) -> tuple[str | None, int | None, float | None, str | None]:
     if isinstance(value, bool):
         return None, 1 if value else 0, None, "bool"
@@ -148,8 +139,6 @@ def default_statistics() -> dict[str, Any]:
     return {
         "events": [],
         "samples": [],
-        "current": {},
-        "current_by_feature": {},
         "counters": {"added": 0, "removed": 0},
         "last_run": {"added": 0, "removed": 0, "ts": 0},
         "http": {"events": [], "counters": {}, "last": {}},
@@ -274,23 +263,6 @@ def _row_to_event(row: Any) -> dict[str, Any]:
     return out
 
 
-def _http_to_row(event: Mapping[str, Any], ts: int) -> tuple[Any, ...]:
-    return (
-        _i(event.get("ts")) or 0,
-        str(event.get("provider") or "UNKNOWN").upper(),
-        _s(event.get("endpoint")),
-        str(event.get("method") or "").upper() or None,
-        _i(event.get("status")),
-        _b(event.get("ok")),
-        _i(event.get("ms")),
-        _i(event.get("bytes_in")),
-        _i(event.get("bytes_out")),
-        _i(event.get("rate_remaining")),
-        _s(event.get("rate_reset")),
-        ts,
-    )
-
-
 def _row_to_http(row: Any) -> dict[str, Any]:
     out: dict[str, Any] = {
         "ts": int(row["ts"] or 0),
@@ -336,26 +308,6 @@ def load_statistics(base_path: str | Path) -> dict[str, Any]:
                 "updated": int(last_run["updated"] or 0),
                 "ts": int(last_run["ts"] or 0),
             }
-        current_rows = conn.execute("SELECT * FROM statistics_current_items ORDER BY feature,item_key").fetchall()
-        current_by_feature: dict[str, dict[str, Any]] = {}
-        for row in current_rows:
-            feature = str(row["feature"] or "watchlist")
-            item_key = str(row["item_key"] or "")
-            if not item_key:
-                continue
-            providers = conn.execute(
-                "SELECT provider FROM statistics_current_providers WHERE feature=? AND item_key=? ORDER BY provider",
-                (feature, item_key),
-            ).fetchall()
-            item = {
-                "src": row["src"] or "",
-                "title": row["title"] or "",
-                "type": row["media_type"] or "",
-                "providers": [str(p["provider"]).lower() for p in providers],
-            }
-            current_by_feature.setdefault(feature, {})[item_key] = item
-        out["current"] = dict(current_by_feature.get("watchlist") or {})
-        out["current_by_feature"] = {k: v for k, v in current_by_feature.items() if k != "watchlist"}
         http_events = conn.execute("SELECT * FROM statistics_http_events ORDER BY id").fetchall()
         http_counters = conn.execute("SELECT * FROM statistics_http_counters ORDER BY provider").fetchall()
         http_last = conn.execute("SELECT * FROM statistics_http_last ORDER BY request_key").fetchall()
@@ -397,172 +349,687 @@ def load_statistics(base_path: str | Path) -> dict[str, Any]:
         return ensure_shape(out)
 
 
-def save_statistics(base_path: str | Path, data: Mapping[str, Any]) -> None:
+_TRIM = (
+    ("statistics_events", "", 5000),
+    ("statistics_samples", "feature='watchlist'", 4000),
+    ("statistics_feature_totals", "", 400),
+    ("statistics_ingested_runs", "", 50),
+)
+
+
+def _trim(conn: Any, table: str, scope: str, keep: int) -> None:
+    where = f" WHERE {scope}" if scope else ""
+    also = f" AND {scope}" if scope else ""
+    conn.execute(f"DELETE FROM {table} WHERE id NOT IN (SELECT id FROM {table}{where} ORDER BY id DESC LIMIT ?){also}", (keep,))
+
+
+def record(
+    base_path: str | Path,
+    *,
+    events: Iterable[Mapping[str, Any]] = (),
+    samples: Iterable[Mapping[str, Any]] = (),
+    counters: Mapping[str, int] | None = None,
+    last_run: Mapping[str, Any] | None = None,
+    feature_totals: Iterable[Mapping[str, Any]] = (),
+    ingested_runs: Iterable[str] = (),
+) -> None:
     with _LOCK:
         conn = get_conn(base_path)
         if conn is None:
             return
-        ts = _now()
-        payload = ensure_shape(data)
-        events = [e for e in list(payload.get("events") or [])[-5000:] if isinstance(e, Mapping)]
-        samples = [s for s in list(payload.get("samples") or [])[-4000:] if isinstance(s, Mapping)]
-        http = payload.get("http") if isinstance(payload.get("http"), Mapping) else {}
-        http_events = [e for e in list((http or {}).get("events") or [])[-2000:] if isinstance(e, Mapping)]
-        current_maps: dict[str, Mapping[str, Any]] = {}
-        current = payload.get("current")
-        if isinstance(current, Mapping):
-            current_maps["watchlist"] = current
-        current_by = payload.get("current_by_feature")
-        if isinstance(current_by, Mapping):
-            for feature, rows in current_by.items():
-                if isinstance(rows, Mapping):
-                    current_maps[str(feature or "watchlist")] = rows
-        event_sql = f"INSERT INTO statistics_events({','.join(_EVENT_COLUMNS)}) VALUES({','.join('?' for _ in _EVENT_COLUMNS)})"
-        http_sql = f"INSERT INTO statistics_http_events({','.join(_HTTP_COLUMNS)}) VALUES({','.join('?' for _ in _HTTP_COLUMNS)})"
-        last_sql = f"INSERT INTO statistics_http_last(request_key,{','.join(_HTTP_COLUMNS)}) VALUES(?{',' + ','.join('?' for _ in _HTTP_COLUMNS)})"
         with conn:
-            _set_statistics_meta(conn, "generated_at", payload.get("generated_at"), ts)
-            for table in (
-                "statistics_events",
-                "statistics_samples",
-                "statistics_current_providers",
-                "statistics_current_items",
-                "statistics_counters",
-                "statistics_last_run",
-                "statistics_http_events",
-                "statistics_http_counters",
-                "statistics_http_last",
-                "statistics_feature_totals",
-                "statistics_ingested_runs",
-            ):
-                conn.execute(f"DELETE FROM {table}")
-            if events:
-                conn.executemany(event_sql, [_event_to_row(e, ts) for e in events])
-            if samples:
-                conn.executemany(
-                    "INSERT INTO statistics_samples(feature,ts,count,updated_at) VALUES(?,?,?,?)",
-                    [
-                        ("watchlist", _i(row.get("ts")) or 0, _i(row.get("count")) or 0, ts)
-                        for row in samples
-                    ],
-                )
-            def _current_rows() -> Iterator[tuple[tuple[Any, ...], list[tuple[Any, ...]]]]:
-                for feature, rows in current_maps.items():
-                    for item_key, item_any in rows.items():
-                        if not isinstance(item_any, Mapping):
-                            continue
-                        key = str(item_key or "")
-                        if not key:
-                            continue
-                        providers = item_any.get("providers")
-                        provider_rows = (
-                            [(feature, key, str(p or "").lower()) for p in providers if str(p or "").strip()]
-                            if isinstance(providers, (list, tuple, set))
-                            else []
-                        )
-                        yield (feature, key, _s(item_any.get("src")), _s(item_any.get("title")), _s(item_any.get("type")), ts), provider_rows
+            _write_rows(conn, events=events, samples=samples, counters=counters, last_run=last_run,
+                        feature_totals=feature_totals, ingested_runs=ingested_runs)
 
-            item_batch: list[tuple[Any, ...]] = []
-            provider_batch: list[tuple[Any, ...]] = []
 
-            def _flush_current() -> None:
-                if item_batch:
-                    conn.executemany(
-                        "INSERT INTO statistics_current_items(feature,item_key,src,title,media_type,updated_at) VALUES(?,?,?,?,?,?)",
-                        item_batch,
-                    )
-                    item_batch.clear()
-                if provider_batch:
-                    conn.executemany(
-                        "INSERT OR IGNORE INTO statistics_current_providers(feature,item_key,provider) VALUES(?,?,?)",
-                        provider_batch,
-                    )
-                    provider_batch.clear()
-
-            for item_row, provider_rows in _current_rows():
-                item_batch.append(item_row)
-                provider_batch.extend(provider_rows)
-                if len(item_batch) >= _WRITE_BATCH:
-                    _flush_current()
-            _flush_current()
-            counters = payload.get("counters")
-            if isinstance(counters, Mapping):
-                conn.executemany(
-                    "INSERT INTO statistics_counters(name,value,updated_at) VALUES(?,?,?)",
-                    [(str(k or ""), _i(v) or 0, ts) for k, v in counters.items() if str(k or "")],
-                )
-            last_run = payload.get("last_run") if isinstance(payload.get("last_run"), Mapping) else {}
-            conn.execute(
-                "INSERT INTO statistics_last_run(id,added,removed,updated,ts,updated_at) VALUES(1,?,?,?,?,?)",
+def _write_rows(
+    conn: Any,
+    *,
+    events: Iterable[Mapping[str, Any]] = (),
+    samples: Iterable[Mapping[str, Any]] = (),
+    counters: Mapping[str, int] | None = None,
+    last_run: Mapping[str, Any] | None = None,
+    feature_totals: Iterable[Mapping[str, Any]] = (),
+    ingested_runs: Iterable[str] = (),
+) -> None:
+    event_rows = [e for e in events if isinstance(e, Mapping)]
+    sample_rows = [s for s in samples if isinstance(s, Mapping)]
+    total_rows = [r for r in feature_totals if isinstance(r, Mapping)]
+    run_ids = [str(r) for r in ingested_runs if str(r or "")]
+    ts = _now()
+    generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _set_statistics_meta(conn, "generated_at", generated_at, ts)
+    if event_rows:
+        conn.executemany(
+            f"INSERT INTO statistics_events({','.join(_EVENT_COLUMNS)}) VALUES({','.join('?' for _ in _EVENT_COLUMNS)})",
+            [_event_to_row(e, ts) for e in event_rows],
+        )
+    if sample_rows:
+        conn.executemany(
+            "INSERT INTO statistics_samples(feature,ts,count,updated_at) VALUES('watchlist',?,?,?)",
+            [(_i(row.get("ts")) or 0, _i(row.get("count")) or 0, ts) for row in sample_rows],
+        )
+    for name, value in (counters or {}).items():
+        conn.execute(
+            "INSERT INTO statistics_counters(name,value,updated_at) VALUES(?,?,?) "
+            "ON CONFLICT(name) DO UPDATE SET value=value+excluded.value,updated_at=excluded.updated_at",
+            (str(name), _i(value) or 0, ts),
+        )
+    if last_run is not None:
+        conn.execute(
+            "INSERT INTO statistics_last_run(id,added,removed,updated,ts,updated_at) VALUES(1,?,?,?,?,?) "
+            "ON CONFLICT(id) DO UPDATE SET added=excluded.added,removed=excluded.removed,"
+            "updated=excluded.updated,ts=excluded.ts,updated_at=excluded.updated_at",
+            (
+                _i(last_run.get("added")) or 0,
+                _i(last_run.get("removed")) or 0,
+                _i(last_run.get("updated")) or 0,
+                _i(last_run.get("ts")) or 0,
+                ts,
+            ),
+        )
+    if total_rows:
+        conn.executemany(
+            "INSERT INTO statistics_feature_totals(ts,feature,added,removed,updated,src,run_id,kind,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            [
                 (
-                    _i((last_run or {}).get("added")) or 0,
-                    _i((last_run or {}).get("removed")) or 0,
-                    _i((last_run or {}).get("updated")) or 0,
-                    _i((last_run or {}).get("ts")) or 0,
+                    _i(row.get("ts")) or 0,
+                    str(row.get("feature") or ""),
+                    _i(row.get("added")) or 0,
+                    _i(row.get("removed")) or 0,
+                    _i(row.get("updated")) or 0,
+                    _s(row.get("src")),
+                    _s(row.get("run_id")),
+                    _s(row.get("kind")),
                     ts,
-                ),
+                )
+                for row in total_rows
+            ],
+        )
+    if run_ids:
+        conn.executemany(
+            "INSERT OR IGNORE INTO statistics_ingested_runs(run_id,updated_at) VALUES(?,?)",
+            [(run_id, ts) for run_id in run_ids],
+        )
+    for table, where, keep in _TRIM:
+        _trim(conn, table, where, keep)
+
+
+def ingested_runs(base_path: str | Path) -> list[str]:
+    with _LOCK:
+        conn = get_conn(base_path)
+        if conn is None:
+            return []
+        rows = conn.execute("SELECT run_id FROM statistics_ingested_runs ORDER BY id").fetchall()
+        return [str(row["run_id"]) for row in rows if row["run_id"]]
+
+
+def counters_and_last_run(base_path: str | Path) -> tuple[dict[str, int], dict[str, int]]:
+    counters = {"added": 0, "removed": 0}
+    last_run = {"added": 0, "removed": 0, "ts": 0}
+    conn = get_conn(base_path)
+    if conn is None:
+        return counters, last_run
+    for row in conn.execute("SELECT name,value FROM statistics_counters").fetchall():
+        counters[str(row["name"])] = int(row["value"] or 0)
+    row = conn.execute("SELECT added,removed,ts FROM statistics_last_run WHERE id=1").fetchone()
+    if row is not None:
+        last_run = {"added": int(row["added"] or 0), "removed": int(row["removed"] or 0), "ts": int(row["ts"] or 0)}
+    return counters, last_run
+
+
+def count_at(base_path: str | Path, ts_floor: int) -> int:
+    conn = get_conn(base_path)
+    if conn is None:
+        return 0
+    row = conn.execute(
+        "SELECT count FROM statistics_samples WHERE feature='watchlist' AND ts<=? ORDER BY ts DESC, id DESC LIMIT 1",
+        (int(ts_floor),),
+    ).fetchone()
+    if row is None:
+        row = conn.execute(
+            "SELECT count FROM statistics_samples WHERE feature='watchlist' ORDER BY ts, id LIMIT 1"
+        ).fetchone()
+    return int(row["count"] or 0) if row is not None else 0
+
+
+def current_inventories(base_path: str | Path) -> dict[str, dict[str, dict[str, Any]]]:
+    conn = get_conn(base_path)
+    if conn is None:
+        return {}
+    out: dict[str, dict[str, dict[str, Any]]] = {}
+    rows = conn.execute(
+        "SELECT i.feature AS feature,i.item_key AS item_key,i.src AS src,i.title AS title,i.media_type AS media_type,"
+        "group_concat(p.provider, char(31)) AS providers FROM statistics_current_items i "
+        "LEFT JOIN statistics_current_providers p ON p.feature=i.feature AND p.item_key=i.item_key "
+        "GROUP BY i.feature,i.item_key ORDER BY i.feature,i.item_key"
+    )
+    for row in rows:
+        out.setdefault(str(row["feature"] or "watchlist"), {})[str(row["item_key"])] = {
+            "src": row["src"] or "",
+            "title": row["title"] or "",
+            "type": row["media_type"] or "",
+            "providers": sorted(str(p).lower() for p in str(row["providers"] or "").split(_SEP) if p),
+        }
+    return out
+
+
+def current_items(base_path: str | Path, feature: str) -> Iterator[dict[str, Any]]:
+    conn = get_conn(base_path)
+    if conn is None:
+        return iter(())
+    rows = conn.execute(
+        "SELECT i.src AS src, group_concat(p.provider, char(31)) AS providers "
+        "FROM statistics_current_items i LEFT JOIN statistics_current_providers p "
+        "ON p.feature=i.feature AND p.item_key=i.item_key WHERE i.feature=? GROUP BY i.item_key",
+        (feature,),
+    ).fetchall()
+    return (
+        {"src": row["src"] or "", "providers": [p for p in str(row["providers"] or "").split(_SEP) if p]}
+        for row in rows
+    )
+
+
+_SEP = "\x1f"
+
+Describe = Callable[[Mapping[str, Any], str, str], tuple[list[str], str, str, str]]
+
+
+class _SplitBuckets(sqlite3.DatabaseError):
+    pass
+
+
+def _id_sets(aliases: Iterable[str]) -> dict[str, set[str]]:
+    out: dict[str, set[str]] = {}
+    for alias in aliases:
+        if alias and not alias.startswith("title:") and ":" in alias:
+            namespace, value = alias.rsplit(":", 1)
+            out.setdefault(namespace, set()).add(value)
+    return out
+
+
+def _ids_conflict(left: Mapping[str, set[str]], right: Mapping[str, set[str]]) -> bool:
+    return any(namespace in right and not values & right[namespace] for namespace, values in left.items())
+
+
+def _join_linked(
+    buckets: dict[str, list[Any]], members: list[tuple[Any, ...]], alias_of: dict[str, str]
+) -> tuple[dict[str, list[Any]], list[tuple[Any, ...]], dict[str, str]]:
+    order = {bucket: position for position, bucket in enumerate(buckets)}
+    parent = {bucket: bucket for bucket in buckets}
+
+    def root(bucket: str) -> str:
+        while parent[bucket] != bucket:
+            parent[bucket] = parent[parent[bucket]]
+            bucket = parent[bucket]
+        return bucket
+
+    joined = False
+    for member in members:
+        for alias in str(member[4]).split(_SEP):
+            if not alias or alias.startswith("title:") or alias not in alias_of:
+                continue
+            left, right = root(str(member[3])), root(alias_of[alias])
+            if left == right:
+                continue
+            if order[right] < order[left]:
+                left, right = right, left
+            parent[right] = left
+            joined = True
+    if not joined:
+        return buckets, members, alias_of
+    merged: dict[str, list[Any]] = {}
+    for bucket, (title, typ, provs) in buckets.items():
+        target = merged.setdefault(root(bucket), ["", "", set()])
+        target[0] = target[0] or title
+        target[1] = target[1] or typ
+        target[2] |= provs
+    return (
+        merged,
+        [(*member[:3], root(str(member[3])), *member[4:]) for member in members],
+        {alias: root(bucket) for alias, bucket in alias_of.items()},
+    )
+
+
+class _Buckets:
+    def __init__(self, conn: Any, feature: str) -> None:
+        self.conn = conn
+        self.feature = feature
+        self.before: dict[str, dict[str, Any] | None] = {}
+
+    def _info(self, key: str) -> dict[str, Any] | None:
+        row = self.conn.execute(
+            "SELECT src,title,media_type FROM statistics_current_items WHERE feature=? AND item_key=?",
+            (self.feature, key),
+        ).fetchone()
+        if row is None:
+            return None
+        providers = self.conn.execute(
+            "SELECT provider FROM statistics_current_providers WHERE feature=? AND item_key=? ORDER BY provider",
+            (self.feature, key),
+        ).fetchall()
+        return {
+            "src": row["src"] or "",
+            "title": row["title"] or "",
+            "type": row["media_type"] or "",
+            "providers": [str(p["provider"]) for p in providers],
+        }
+
+    def touch(self, key: str) -> None:
+        if key not in self.before:
+            self.before[key] = self._info(key)
+
+    def rebuild(self) -> None:
+        for table in ("statistics_current_items", "statistics_current_members", "statistics_alias_owners"):
+            self.conn.execute(f"DELETE FROM {table} WHERE feature=?", (self.feature,))
+
+    def drop_missing(self, provider: str, state_id: int | None) -> None:
+        if state_id is None:
+            rows = self.conn.execute(
+                "SELECT member_key,item_key FROM statistics_current_members WHERE feature=? AND provider=?",
+                (self.feature, provider),
+            ).fetchall()
+        else:
+            rows = self.conn.execute(
+                "SELECT m.member_key AS member_key,m.item_key AS item_key FROM statistics_current_members m "
+                "WHERE m.feature=? AND m.provider=? AND NOT EXISTS "
+                "(SELECT 1 FROM baseline_items b WHERE b.provider_state_id=? AND b.item_key=m.member_key)",
+                (self.feature, provider, state_id),
+            ).fetchall()
+        for row in rows:
+            self.touch(str(row["item_key"]))
+        self.conn.executemany(
+            "DELETE FROM statistics_current_members WHERE feature=? AND provider=? AND member_key=?",
+            [(self.feature, provider, str(row["member_key"])) for row in rows],
+        )
+        for bucket in {str(row["item_key"]) for row in rows}:
+            self._prune(bucket)
+
+    def _prune(self, bucket: str) -> None:
+        members = self.conn.execute(
+            "SELECT aliases FROM statistics_current_members WHERE feature=? AND item_key=?", (self.feature, bucket)
+        ).fetchall()
+        if not members:
+            return
+        keep = {alias for m in members for alias in str(m["aliases"] or "").split(_SEP) if alias}
+        owned = self.conn.execute(
+            "SELECT alias FROM statistics_alias_owners WHERE feature=? AND item_key=?", (self.feature, bucket)
+        ).fetchall()
+        self.conn.executemany(
+            "DELETE FROM statistics_alias_owners WHERE feature=? AND alias=? AND item_key=?",
+            [(self.feature, str(row["alias"]), bucket) for row in owned if str(row["alias"]) not in keep],
+        )
+
+    def _bucket_ids(self, bucket: str) -> dict[str, set[str]]:
+        rows = self.conn.execute(
+            "SELECT aliases FROM statistics_current_members WHERE feature=? AND item_key=?", (self.feature, bucket)
+        ).fetchall()
+        return _id_sets(alias for row in rows for alias in str(row["aliases"] or "").split(_SEP))
+
+    def _bucket_for(self, aliases: list[str], key: str) -> str:
+        found: str | None = None
+        own = _id_sets(aliases)
+        for alias in aliases:
+            owners = [str(row["item_key"]) for row in self.conn.execute(
+                "SELECT item_key FROM statistics_alias_owners WHERE feature=? AND alias=? ORDER BY rowid",
+                (self.feature, alias),
+            ).fetchall()]
+            if alias.startswith("title:") and own:
+                owners = [owner for owner in owners if not _ids_conflict(own, self._bucket_ids(owner))]
+            if not owners:
+                continue
+            if found is None:
+                found = owners[0]
+            if not alias.startswith("title:") and any(owner != found for owner in owners):
+                raise _SplitBuckets(alias)
+        if found is not None:
+            return found
+        exists = "SELECT 1 FROM statistics_current_items WHERE feature=? AND item_key=?"
+        bucket, n = key, 2
+        while self.conn.execute(exists, (self.feature, bucket)).fetchone() is not None:
+            bucket, n = f"{key}#{n}", n + 1
+        self.touch(bucket)
+        self.conn.execute(
+            "INSERT INTO statistics_current_items(feature,item_key,src,title,media_type,updated_at) VALUES(?,?,?,?,?,?)",
+            (self.feature, bucket, "", "", "", _now()),
+        )
+        return bucket
+
+    def upsert(self, provider: str, state_id: int, since: int | None, describe: Describe) -> int:
+        from .state import _item_reader
+
+        cur = self.conn.execute(
+            "SELECT * FROM baseline_items WHERE provider_state_id=? AND updated_at>? ORDER BY item_key",
+            (state_id, -1 if since is None else since),
+        )
+        read = _item_reader([column[0] for column in cur.description])
+        pool: dict[Any, Any] = {}
+        seen = 0
+        while rows := cur.fetchmany(500):
+            for row in rows:
+                seen += 1
+                member = str(row["item_key"])
+                aliases, key, title, typ = describe(read(row, pool), provider, member)
+                packed = _SEP.join(aliases)
+                old = self.conn.execute(
+                    "SELECT item_key,aliases FROM statistics_current_members WHERE feature=? AND provider=? AND member_key=?",
+                    (self.feature, provider, member),
+                ).fetchone()
+                if old is not None and str(old["aliases"] or "") == packed:
+                    self.touch(str(old["item_key"]))
+                    self.conn.execute(
+                        "UPDATE statistics_current_members SET title=?,media_type=? WHERE feature=? AND provider=? AND member_key=?",
+                        (title, typ, self.feature, provider, member),
+                    )
+                    continue
+                if old is not None:
+                    self.touch(str(old["item_key"]))
+                    self.conn.execute(
+                        "DELETE FROM statistics_current_members WHERE feature=? AND provider=? AND member_key=?",
+                        (self.feature, provider, member),
+                    )
+                    self._prune(str(old["item_key"]))
+                bucket = self._bucket_for(aliases, key)
+                self.touch(bucket)
+                self.conn.execute(
+                    "INSERT INTO statistics_current_members(feature,provider,member_key,item_key,aliases,title,media_type) "
+                    "VALUES(?,?,?,?,?,?,?)",
+                    (self.feature, provider, member, bucket, packed, title, typ),
+                )
+                self.conn.executemany(
+                    "INSERT OR IGNORE INTO statistics_alias_owners(feature,alias,item_key) VALUES(?,?,?)",
+                    [(self.feature, alias, bucket) for alias in aliases],
+                )
+        return seen
+
+    def collect(
+        self, states: Mapping[str, tuple[int, int]], describe: Describe, prefer: Mapping[str, str] | None = None
+    ) -> tuple[dict[str, Any], list[tuple[Any, ...]], dict[str, str]]:
+        from .state import _item_reader
+
+        alias_of: dict[str, str] = {}
+        buckets: dict[str, list[Any]] = {}
+        members: list[tuple[Any, ...]] = []
+        bucket_ids: dict[str, dict[str, set[str]]] = {}
+        for provider in sorted(states):
+            cur = self.conn.execute(
+                "SELECT * FROM baseline_items WHERE provider_state_id=? ORDER BY item_key", (states[provider][0],)
             )
-            if http_events:
-                conn.executemany(http_sql, [_http_to_row(e, ts) for e in http_events])
-            http_counters = (http or {}).get("counters") if isinstance(http, Mapping) else {}
-            if isinstance(http_counters, Mapping):
-                conn.executemany(
-                    "INSERT INTO statistics_http_counters(provider,calls,ok,err,bytes_in,bytes_out,ms_sum,last_status,last_ok,last_at,last_rate_remaining,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                    [
-                        (
-                            str(provider or "UNKNOWN").upper(),
-                            _i(row.get("calls")) or 0,
-                            _i(row.get("ok")) or 0,
-                            _i(row.get("err")) or 0,
-                            _i(row.get("bytes_in")) or 0,
-                            _i(row.get("bytes_out")) or 0,
-                            _i(row.get("ms_sum")) or 0,
-                            _i(row.get("last_status")) or 0,
-                            _b(row.get("last_ok")) or 0,
-                            _i(row.get("last_at")) or 0,
-                            _i(row.get("last_rate_remaining")),
-                            ts,
-                        )
-                        for provider, row in http_counters.items()
-                        if isinstance(row, Mapping)
-                    ],
-                )
-            http_last = (http or {}).get("last") if isinstance(http, Mapping) else {}
-            if isinstance(http_last, Mapping):
-                conn.executemany(
-                    last_sql,
-                    [
-                        (str(key or ""), *_http_to_row(row, ts))
-                        for key, row in http_last.items()
-                        if str(key or "") and isinstance(row, Mapping)
-                    ],
-                )
-            feature_totals = payload.get("feature_totals")
-            if isinstance(feature_totals, list):
-                conn.executemany(
-                    "INSERT INTO statistics_feature_totals(ts,feature,added,removed,updated,src,run_id,kind,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
-                    [
-                        (
-                            _i(row.get("ts")) or 0,
-                            str(row.get("feature") or ""),
-                            _i(row.get("added")) or 0,
-                            _i(row.get("removed")) or 0,
-                            _i(row.get("updated")) or 0,
-                            _s(row.get("src")),
-                            _s(row.get("run_id")),
-                            _s(row.get("kind")),
-                            ts,
-                        )
-                        for row in feature_totals[-400:]
-                        if isinstance(row, Mapping)
-                    ],
-                )
-            ingested = payload.get("ingested_runs")
-            if isinstance(ingested, list):
-                conn.executemany(
-                    "INSERT OR IGNORE INTO statistics_ingested_runs(run_id,updated_at) VALUES(?,?)",
-                    [(str(run_id or ""), ts) for run_id in ingested[-50:] if str(run_id or "")],
-                )
+            read = _item_reader([column[0] for column in cur.description])
+            pool: dict[Any, Any] = {}
+            while rows := cur.fetchmany(1000):
+                for row in rows:
+                    member = str(row["item_key"])
+                    aliases, key, title, typ = describe(read(row, pool), provider, member)
+                    own = _id_sets(aliases)
+                    bucket = next((alias_of[a] for a in aliases if a in alias_of and not (
+                        a.startswith("title:") and own and _ids_conflict(own, bucket_ids.get(alias_of[a], {}))
+                    )), None)
+                    if bucket is None and prefer:
+                        bucket = next((prefer[a] for a in aliases if a in prefer and prefer[a] not in buckets), None)
+                        if bucket is not None:
+                            buckets[bucket] = ["", "", set()]
+                    if bucket is None:
+                        bucket, n = key, 2
+                        while bucket in buckets:
+                            bucket, n = f"{key}#{n}", n + 1
+                        buckets[bucket] = ["", "", set()]
+                    entry = buckets[bucket]
+                    entry[0] = entry[0] or title
+                    entry[1] = entry[1] or typ
+                    entry[2].add(provider.lower())
+                    ids = bucket_ids.setdefault(bucket, {})
+                    for namespace, values in own.items():
+                        ids.setdefault(namespace, set()).update(values)
+                    for alias in aliases:
+                        alias_of.setdefault(alias, bucket)
+                    members.append((self.feature, provider, member, bucket, _SEP.join(aliases), title, typ))
+        buckets, members, alias_of = _join_linked(buckets, members, alias_of)
+        after: dict[str, dict[str, Any]] = {}
+        for key, (title, typ, provs) in buckets.items():
+            providers = sorted(provs)
+            after[key] = {"src": "both" if len(providers) >= 2 else providers[0], "title": title, "type": typ, "providers": providers}
+        return after, members, alias_of
+
+    def write(self, after: Mapping[str, Any], members: list[tuple[Any, ...]], alias_of: Mapping[str, str]) -> dict[str, Any]:
+        ts = _now()
+        self.conn.executemany(
+            "INSERT INTO statistics_current_items(feature,item_key,src,title,media_type,updated_at) VALUES(?,?,?,?,?,?)",
+            [(self.feature, key, v["src"], v["title"], v["type"], ts) for key, v in after.items()],
+        )
+        self.conn.executemany(
+            "INSERT INTO statistics_current_providers(feature,item_key,provider) VALUES(?,?,?)",
+            [(self.feature, key, provider) for key, v in after.items() for provider in v["providers"]],
+        )
+        self.conn.executemany(
+            "INSERT INTO statistics_current_members(feature,provider,member_key,item_key,aliases,title,media_type) VALUES(?,?,?,?,?,?,?)",
+            members,
+        )
+        owners = dict.fromkeys((alias, key) for alias, key in alias_of.items())
+        owners.update(dict.fromkeys(
+            (alias, str(member[3])) for member in members for alias in str(member[4]).split(_SEP) if alias
+        ))
+        self.conn.executemany(
+            "INSERT INTO statistics_alias_owners(feature,alias,item_key) VALUES(?,?,?)",
+            [(self.feature, alias, key) for alias, key in owners],
+        )
+        return {"added": {}, "removed": {}, "processed": len(members)}
+
+    def finish(self) -> dict[str, Any]:
+        after: dict[str, dict[str, Any]] = {}
+        ts = _now()
+        groups: dict[str, list[Any]] = {}
+        for key in self.before:
+            members = self.conn.execute(
+                "SELECT provider,title,media_type,aliases FROM statistics_current_members "
+                "WHERE feature=? AND item_key=? ORDER BY rowid",
+                (self.feature, key),
+            ).fetchall()
+            if members:
+                groups[key] = members
+                continue
+            self.conn.execute("DELETE FROM statistics_current_items WHERE feature=? AND item_key=?", (self.feature, key))
+            self.conn.execute("DELETE FROM statistics_alias_owners WHERE feature=? AND item_key=?", (self.feature, key))
+        for key, members in groups.items():
+            providers = sorted({str(m["provider"]).lower() for m in members})
+            title = next((str(m["title"]) for m in members if m["title"]), "")
+            typ = next((str(m["media_type"]) for m in members if m["media_type"]), "")
+            src = "both" if len(providers) >= 2 else providers[0]
+            self.conn.execute(
+                "UPDATE statistics_current_items SET src=?,title=?,media_type=?,updated_at=? WHERE feature=? AND item_key=?",
+                (src, title, typ, ts, self.feature, key),
+            )
+            self.conn.execute("DELETE FROM statistics_current_providers WHERE feature=? AND item_key=?", (self.feature, key))
+            self.conn.executemany(
+                "INSERT INTO statistics_current_providers(feature,item_key,provider) VALUES(?,?,?)",
+                [(self.feature, key, provider) for provider in providers],
+            )
+            keep = {alias for m in members for alias in str(m["aliases"] or "").split(_SEP) if alias}
+            owned = {
+                str(row["alias"])
+                for row in self.conn.execute(
+                    "SELECT alias FROM statistics_alias_owners WHERE feature=? AND item_key=?", (self.feature, key)
+                ).fetchall()
+            }
+            self.conn.executemany(
+                "DELETE FROM statistics_alias_owners WHERE feature=? AND alias=? AND item_key=?",
+                [(self.feature, alias, key) for alias in owned - keep],
+            )
+            self.conn.executemany(
+                "INSERT OR IGNORE INTO statistics_alias_owners(feature,alias,item_key) VALUES(?,?,?)",
+                [(self.feature, alias, key) for alias in keep - owned],
+            )
+            after[key] = {"src": src, "title": title, "type": typ, "providers": providers}
+        added = {k: v for k, v in after.items() if self.before.get(k) is None}
+        removed = {k: v for k, v in self.before.items() if v is not None and k not in after}
+        return {"added": added, "removed": removed}
+
+
+def _state_stamps(conn: Any, feature: str) -> dict[str, tuple[int, int]]:
+    rows = conn.execute(
+        "SELECT id,provider,updated_at FROM provider_feature_state WHERE feature=? AND instance='default' ORDER BY id",
+        (feature,),
+    ).fetchall()
+    return {str(row["provider"]).upper(): (int(row["id"]), int(row["updated_at"] or 0)) for row in rows}
+
+
+_INCREMENTAL_LIMIT = 500
+
+
+def _pending_changes(conn: Any, feature: str, current: Mapping[str, tuple[int, int]], stored: Mapping[str, Any]) -> int:
+    total = 0
+    for provider in sorted(set(stored) | set(current)):
+        state = current.get(provider)
+        since = stored.get(provider)
+        if state is not None and since == state[1]:
+            continue
+        if state is None:
+            row = conn.execute(
+                "SELECT COUNT(*) FROM statistics_current_members WHERE feature=? AND provider=?", (feature, provider)
+            ).fetchone()
+            total += int(row[0] or 0)
+            continue
+        row = conn.execute(
+            "SELECT COUNT(*) FROM baseline_items WHERE provider_state_id=? AND updated_at>?",
+            (state[0], since if isinstance(since, int) else -1),
+        ).fetchone()
+        total += int(row[0] or 0)
+        row = conn.execute(
+            "SELECT COUNT(*) FROM statistics_current_members m WHERE m.feature=? AND m.provider=? AND NOT EXISTS "
+            "(SELECT 1 FROM baseline_items b WHERE b.provider_state_id=? AND b.item_key=m.member_key)",
+            (feature, provider, state[0]),
+        ).fetchone()
+        total += int(row[0] or 0)
+        if total > _INCREMENTAL_LIMIT:
+            break
+    return total
+
+
+def _current_snapshot(conn: Any, feature: str) -> dict[str, dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT i.item_key AS item_key,i.src AS src,i.title AS title,i.media_type AS media_type,"
+        "group_concat(p.provider, char(31)) AS providers FROM statistics_current_items i "
+        "LEFT JOIN statistics_current_providers p ON p.feature=i.feature AND p.item_key=i.item_key "
+        "WHERE i.feature=? GROUP BY i.item_key",
+        (feature,),
+    ).fetchall()
+    return {
+        str(row["item_key"]): {
+            "src": row["src"] or "",
+            "title": row["title"] or "",
+            "type": row["media_type"] or "",
+            "providers": sorted(p for p in str(row["providers"] or "").split(_SEP) if p),
+        }
+        for row in rows
+    }
+
+
+def _apply_changes(
+    buckets: _Buckets, current: Mapping[str, tuple[int, int]], stored: Mapping[str, Any], describe: Describe
+) -> dict[str, Any]:
+    processed = 0
+    for provider in sorted(set(stored) | set(current)):
+        state = current.get(provider)
+        since = stored.get(provider)
+        if state is not None and since == state[1]:
+            continue
+        buckets.drop_missing(provider, state[0] if state else None)
+        if state is not None:
+            processed += buckets.upsert(provider, state[0], since if isinstance(since, int) else None, describe)
+    result = buckets.finish()
+    result["processed"] = processed
+    return result
+
+
+Changes = Callable[[Mapping[str, Any]], Mapping[str, Any]]
+
+
+def refresh_feature(
+    base_path: str | Path,
+    feature: str,
+    describe: Describe,
+    *,
+    passive: bool = False,
+    on_changes: Changes | None = None,
+) -> dict[str, Any] | None:
+    meta_key = f"stats_stamps:{feature}"
+    with _LOCK:
+        conn = get_conn(base_path)
+        if conn is None:
+            return None
+        current = _state_stamps(conn, feature)
+        stamps = {provider: stamp for provider, (_, stamp) in current.items()}
+        raw = _get_statistics_meta(conn, meta_key)
+        try:
+            stored = json.loads(raw) if isinstance(raw, str) else None
+        except ValueError:
+            stored = None
+        if not isinstance(stored, dict):
+            stored = None
+        if stored == stamps:
+            return None
+        if passive and (stored is None or set(stored) - set(current)):
+            return None
+        result: dict[str, Any] | None = None
+        rewound = stored is not None and any(
+            isinstance(stored.get(provider), int) and stamp < stored[provider] for provider, stamp in stamps.items()
+        )
+        large = stored is not None and (rewound or _pending_changes(conn, feature, current, stored) > _INCREMENTAL_LIMIT)
+        if passive and large:
+            return None
+
+        def save(changed: Mapping[str, Any], rows: Mapping[str, Any] | None = None) -> None:
+            _set_statistics_meta(conn, meta_key, json.dumps(stamps, sort_keys=True), _now())
+            if rows is None and on_changes is not None:
+                rows = on_changes(changed)
+            if rows:
+                _write_rows(conn, **rows)
+
+        if stored is not None and not large:
+            try:
+                with conn:
+                    result = _apply_changes(_Buckets(conn, feature), current, stored, describe)
+                    save(result)
+            except sqlite3.OperationalError:
+                raise
+            except sqlite3.DatabaseError:
+                result = None
+        if result is None:
+            diff = stored is not None
+            before = _current_snapshot(conn, feature) if diff else {}
+            prefer: dict[str, str] | None = None
+            if diff:
+                prefer = {}
+                for row in conn.execute("SELECT alias,item_key FROM statistics_alias_owners WHERE feature=? ORDER BY rowid", (feature,)):
+                    if str(row["item_key"]) in before:
+                        prefer.setdefault(str(row["alias"]), str(row["item_key"]))
+            buckets = _Buckets(conn, feature)
+            after, members, alias_of = buckets.collect(current, describe, prefer)
+            del prefer
+            changed = {
+                "added": {key: value for key, value in after.items() if key not in before} if diff else {},
+                "removed": {key: value for key, value in before.items() if key not in after},
+            }
+            rows = on_changes(changed) if on_changes is not None else {}
+            with conn:
+                buckets.rebuild()
+                result = buckets.write(after, members, alias_of)
+                result.update(changed)
+                save(result, rows)
+            del rows
+            del before, after, members, alias_of
+        count = conn.execute("SELECT COUNT(*) FROM statistics_current_items WHERE feature=?", (feature,)).fetchone()
+        result["count"] = int(count[0] or 0) if count else 0
+        return result
+
+
+def feature_count(base_path: str | Path, feature: str) -> int:
+    with _LOCK:
+        conn = get_conn(base_path)
+        if conn is None:
+            return 0
+        row = conn.execute("SELECT COUNT(*) FROM statistics_current_items WHERE feature=?", (feature,)).fetchone()
+        return int(row[0] or 0) if row else 0
 
 
 def clear_statistics(base_path: str | Path) -> None:
@@ -576,6 +1043,8 @@ def clear_statistics(base_path: str | Path) -> None:
                 "statistics_samples",
                 "statistics_current_providers",
                 "statistics_current_items",
+                "statistics_current_members",
+                "statistics_alias_owners",
                 "statistics_counters",
                 "statistics_last_run",
                 "statistics_http_events",

@@ -36,6 +36,23 @@ def _isolated_cw_mappings(request: pytest.FixtureRequest, tmp_path_factory: pyte
 
 
 @pytest.fixture(autouse=True)
+def _isolated_analyzer_cache(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    from services import analyzer_rows_store
+
+    held: list[Path] = []
+
+    def store_path() -> Path:
+        base = os.environ.get("CONFIG_BASE")
+        if not base:
+            if not held:
+                held.append(tmp_path_factory.mktemp("analyzer_cache"))
+            base = str(held[0])
+        return Path(base) / "cache" / "analyzer" / "rows.sqlite3"
+
+    monkeypatch.setattr(analyzer_rows_store, "store_path", store_path)
+
+
+@pytest.fixture(autouse=True)
 def _no_mdblist_write_delay(monkeypatch: pytest.MonkeyPatch) -> None:
     from providers.sync.mdblist import _collection, _history, _ratings
 

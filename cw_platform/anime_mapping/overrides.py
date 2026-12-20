@@ -374,6 +374,11 @@ def _matches_ids(row: Mapping[str, Any], ids: Mapping[str, str]) -> bool:
     return bool(value) and str(ids.get(provider) or "") == value
 
 
+def has_show_override(ids: Mapping[str, str], *, rows: list[dict[str, Any]] | None = None) -> bool:
+    return any(row.get("enabled", True) and row.get("media_type") == "show" and _matches_ids(row, ids)
+               for row in (rows if rows is not None else load_overrides()))
+
+
 def find_episode_override(
     ids: Mapping[str, str],
     season: Any,

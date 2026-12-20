@@ -435,7 +435,8 @@ def register_insights(app: FastAPI) -> None:
         lock = getattr(STATS, "lock", None) or nullcontext()
         try:
             with lock:
-                return JSONResponse(json.loads(json.dumps(STATS.data)))
+                payload = STATS.raw() if hasattr(STATS, "raw") else STATS.data
+                return JSONResponse(json.loads(json.dumps(payload)))
         except Exception:
             return JSONResponse({})
 
@@ -443,22 +444,17 @@ def register_insights(app: FastAPI) -> None:
     def api_stats() -> dict[str, Any]:
         CW, _, _, _ = _env()
         STATS = getattr(CW, "STATS", None)
-        StatsClass = getattr(CW, "Stats", None)
-
-        state = _load_state_features({"watchlist"})
 
         base: dict[str, Any] = {}
-        try:
-            if STATS and hasattr(STATS, "overview"):
-                base = STATS.overview(state) or {}
-        except Exception:
-            base = {}
-
-        try:
-            if (not base.get("now")) and state and StatsClass and hasattr(StatsClass, "_build_union_map"):
-                base["now"] = len(StatsClass._build_union_map(state, "watchlist"))
-        except Exception:
-            pass
+        if STATS is not None:
+            try:
+                STATS.refresh({"watchlist"}, sample=False, passive=True)
+            except Exception:
+                pass
+            try:
+                base = STATS.overview() or {}
+            except Exception:
+                base = {}
 
         return {"ok": True, **base}
 

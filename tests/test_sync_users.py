@@ -643,13 +643,12 @@ def test_analyzer_sees_per_user_pairs(monkeypatch) -> None:
     assert analyzer._cfg() is plain
 
 
-def test_analyzer_state_page_for_a_per_user_pair(monkeypatch, tmp_path) -> None:
+def test_analyzer_state_page_for_a_per_user_pair(monkeypatch, config_base) -> None:
     import services.analyzer as analyzer
 
     cfg = _pair_cfg(match_users=True, user_matches=LINKS)
     monkeypatch.setattr(analyzer, "load_config", lambda: cfg)
-    monkeypatch.setattr(analyzer, "CONFIG_DIR", tmp_path)
-    analyzer._SCOPED_ROWS_CACHE.clear()
+    monkeypatch.setattr(analyzer, "CONFIG_DIR", config_base)
     assert analyzer._analysis_pair_ids("p1") == ["p1"]
     page = analyzer._build_state_page("p1", offset=0, limit=0, q="", feature="", sort="", direction="asc")
     assert page["total"] == 0

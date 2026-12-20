@@ -9,7 +9,8 @@ import time
 from collections.abc import Mapping
 from typing import Any, Iterable, cast
 
-from .episodes import resolve_absolute, resolve_axis_coordinate_map, resolve_axis_coordinates
+from ..memory_release import register_cache
+from .episodes import resolve_absolute, resolve_axis_coordinate_map, resolve_axis_coordinates, show_may_resolve
 from .overrides import overrides_path
 from .storage import index_ready, normalize_release_tag, paths
 
@@ -45,14 +46,23 @@ def alias_release_tag(cfg: Mapping[str, Any] | None) -> str:
     return str(block.get("release_tag") or "v3")
 
 
+def _alias_files_key(tag: str) -> tuple[Any, ...]:
+    files = paths(tag)
+    return tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) if p.exists() else str(p)
+                 for p in (files["db"], files["state"], overrides_path()))
+
+
+def alias_stamp(cfg: Mapping[str, Any] | None) -> tuple[Any, ...]:
+    tag = alias_release_tag(cfg)
+    return (tag, *_alias_files_key(tag)) if tag else ()
+
+
 def alias_context(cfg: Mapping[str, Any] | None) -> tuple[str, dict[Any, Any] | None]:
     tag = alias_release_tag(cfg)
     if not tag:
         return "", None
     try:
-        files = paths(tag)
-        key = tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) if p.exists() else str(p)
-                    for p in (files["db"], files["state"], overrides_path()))
+        key = _alias_files_key(tag)
         with _ALIAS_LOCK:
             if _ALIAS_CACHE["key"] != key:
                 _ALIAS_CACHE.update(key=key, rows={} if index_ready(tag) else None)
@@ -61,12 +71,31 @@ def alias_context(cfg: Mapping[str, Any] | None) -> tuple[str, dict[Any, Any] | 
         return tag, None
 
 
+def _release_alias_rows() -> None:
+    with _ALIAS_LOCK:
+        _ALIAS_CACHE.update(key=None, rows=None)
+
+
+register_cache("anime_alias_rows", _release_alias_rows)
+
+
+def _show_unmapped(tag: str, rows: dict[Any, Any], item: Mapping[str, Any], fresh: bool) -> bool:
+    show = ("anime_show", tuple(sorted((str(k), str(v)) for k, v in (item.get("show_ids") or {}).items() if v)))
+    cached = rows.get(show)
+    if fresh or cached is None or cached[1] < time.monotonic():
+        known = show_may_resolve(item, release_tag=tag)
+        cached = rows[show] = (known, float("inf") if known else time.monotonic() + ALIAS_MISS_SECONDS)
+    return not cached[0]
+
+
 def _resolve_aliases(tag: str, rows: dict[Any, Any], item: Mapping[str, Any], fresh: bool) -> list[str]:
     ids = {str(k): str(v) for k, v in (item.get("show_ids") or {}).items() if v}
     axes = [(p, i) for p, i in ids.items() if p in ("tvdb", "tmdb")]
     if not axes:
         return []
     own = (int(item["season"]), int(item["episode"]))
+    if _show_unmapped(tag, rows, item, fresh):
+        return []
     key = (tuple(sorted(ids.items())), own)
     cached = rows.get(key)
     if fresh or cached is None or cached[1] < time.monotonic():
@@ -103,6 +132,8 @@ def tmdb_coordinate(item: Mapping[str, Any], context: tuple[str, dict[Any, Any] 
     if rows is not None:
         own = _episode_coordinate(item)
         if own is None or order and not ids.get(order):
+            return None
+        if _show_unmapped(tag, rows, {**item, "show_ids": ids}, False):
             return None
         key = ("tmdb_coordinate", order, tuple(sorted(ids.items())), own)
         cached = rows.get(key)

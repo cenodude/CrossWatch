@@ -12,7 +12,7 @@ from cw_platform.pair_scope import pair_feature_scope
 def watch_pair(config_base, monkeypatch):
     monkeypatch.setattr(A, "CONFIG_DIR", config_base)
     monkeypatch.setattr(A, "CWS_DIR", config_base / ".cw_state")
-    for cache in ("_STATE_CACHE", "_SCOPED_ROWS_CACHE", "_ANALYSIS_CACHE"):
+    for cache in ("_STATE_CACHE", "_ANALYSIS_CACHE"):
         monkeypatch.setattr(A, cache, {})
     cfg = {"pairs": [{"id": "cw-simkl", "source": "CROSSWATCH", "target": "SIMKL", "enabled": True,
                       "mode": "one-way", "features": {"history": {"enable": True, "rewatches": True}}}]}

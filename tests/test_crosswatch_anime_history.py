@@ -232,13 +232,16 @@ def test_only_incoming_items_are_resolved(adapter, monkeypatch):
     _history.add(adapter, rows)
     calls = []
     real = history_coords.resolve_absolute
-    monkeypatch.setattr(history_coords, "resolve_absolute", lambda item, **kw: calls.append(1) or real(item, **kw))
+    gate = history_coords.show_may_resolve
+    monkeypatch.setattr(history_coords, "resolve_absolute", lambda item, **kw: calls.append("episode") or real(item, **kw))
+    monkeypatch.setattr(history_coords, "show_may_resolve", lambda item, **kw: calls.append("show") or gate(item, **kw))
     for _ in range(3):
         _history.build_index(adapter)
     assert not calls
     _history.add(adapter, [episode()])
     _history.remove(adapter, rows[:20])
-    assert len(calls) == 21
+    assert calls.count("show") == 21
+    assert calls.count("episode") == 1
 
 
 def shift_tmdb_mapping():
@@ -372,7 +375,9 @@ def check(item, aliases=("", None)):
     other_season = {"season_number": 3, "episodes": [{"episode_number": n, "season_number": 3} for n in range(1, 14)]}
     tmdb = FakeTmdb({("show", "30", None): ANIME_SHOW, ("show", "30", 1): ANIME_SEASON,
                      ("show", "77", None): {**ANIME_SHOW, "id": 77}, ("show", "77", 3): other_season})
-    return classify(item, Lookups(tmdb, pause=0), aliases)[0], tmdb.calls
+    found = classify(item, Lookups(tmdb, pause=0), aliases)
+    assert found is not None
+    return found[0], tmdb.calls
 
 
 def tvdb_episode(number, **extra):
@@ -406,3 +411,58 @@ def test_tracker_artwork_uses_the_anime_mapping(adapter, monkeypatch):
     assert trackerAPI._art({**tvdb_episode(1), "show_ids": {"tmdb": "77"}}) == {"kind": "tv", "tmdb": "77"}
     monkeypatch.setattr(trackerAPI, "_anime_aliases", lambda: ("", None))
     assert trackerAPI._art(tvdb_episode(1)) is None
+
+
+def test_alias_rows_are_released_when_a_sync_ends(adapter, monkeypatch):
+    from cw_platform.memory_release import clear_caches
+
+    monkeypatch.setattr(history_coords, "_ALIAS_CACHE", {"key": None, "rows": None})
+    _history.add(adapter, [episode("tvdb", 1)])
+    _history.build_index(adapter)
+    tag, rows = history_coords.alias_context(adapter.config)
+    assert tag and rows
+    clear_caches()
+    assert history_coords._ALIAS_CACHE == {"key": None, "rows": None}
+    assert history_coords.alias_context(adapter.config)[1] == {}
+
+
+def test_unmapped_show_keeps_one_alias_row(adapter):
+    context = history_coords.alias_context(adapter.config)
+    plain = [{"type": "episode", "show_ids": {"tvdb": "777", "tmdb": "888"}, "season": 1 + n // 10, "episode": 1 + n % 10}
+             for n in range(40)]
+    assert all(history_coords.current_aliases(item, context) == [] for item in plain)
+    assert all(history_coords.tmdb_coordinate(item, context) is None for item in plain)
+    assert context[1] is not None and len(context[1]) == 1
+    anime = episode("tvdb", 1)
+    assert history_coords.current_aliases(anime, context) == ["tmdb:30#s01e01", "tvdb:10#s03e13"]
+    assert history_coords.tmdb_coordinate(anime, context) == ("30", 1, 1)
+
+
+@pytest.mark.parametrize("ids", [{"tvdb": "10"}, {"tmdb": "30"}, {"tvdb": "777", "mal": "5"}])
+def test_show_may_resolve_covers_every_resolver_entry(adapter, ids):
+    from cw_platform.anime_mapping.episodes import show_may_resolve
+
+    assert show_may_resolve({"show_ids": ids}, release_tag="v3")
+    assert not show_may_resolve({"show_ids": {"tvdb": "777", "tmdb": "888"}}, release_tag="v3")
+
+
+def test_show_override_counts_as_mapped(adapter, monkeypatch):
+    from cw_platform.anime_mapping import overrides
+    from cw_platform.anime_mapping.episodes import show_may_resolve
+
+    rule = {"enabled": True, "media_type": "show", "match_provider": "tvdb", "match_id": "777"}
+    monkeypatch.setattr(overrides, "load_overrides", lambda: [rule])
+    assert show_may_resolve({"show_ids": {"tvdb": "777"}}, release_tag="v3")
+
+
+def test_an_unreadable_mapping_database_gives_no_coordinate(adapter, monkeypatch):
+    from cw_platform.anime_mapping import episodes
+
+    def unreadable(*args, **kwargs):
+        raise sqlite3.OperationalError("unable to open database file")
+
+    monkeypatch.setattr(episodes, "query_show_pair", unreadable)
+    context = history_coords.alias_context(adapter.config)
+    item = {"type": "episode", "show_ids": {"tvdb": "777", "tmdb": "888"}, "season": 1, "episode": 1}
+    assert history_coords.tmdb_coordinate(item, context) is None
+    assert history_coords.current_aliases(item, context) == []

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from .coordinates import covers, translate
-from .overrides import find_episode_override, find_source_override, find_source_overrides
+from .overrides import find_episode_override, find_source_override, find_source_overrides, has_show_override
 from .storage import normalize_release_tag, query_edges, query_show_pair
 
 NATIVE_ORDER = ("anidb", "mal", "anilist")
@@ -201,6 +201,33 @@ def _native_identity_conflict(ids: Mapping[str, str], found: Mapping[str, tuple[
             continue
         if hit[1] != own:
             return True
+    return False
+
+
+def show_may_resolve(item: Mapping[str, Any], *, release_tag: str = "v3") -> bool:
+    ids = _ids_of(item)
+    if any(ids.get(namespace) for namespace in NATIVE_ORDER):
+        return True
+    try:
+        if has_show_override(ids):
+            return True
+    except Exception:
+        pass
+    tag = normalize_release_tag(release_tag)
+    idents = [(provider, ids.get(provider, "")) for provider in AIRED_ORDER]
+    if ids.get("tmdb"):
+        try:
+            idents.append(("tvdb", query_show_pair(tag, "tmdb", ids["tmdb"]) or ""))
+        except Exception:
+            return True
+    for provider, ident in idents:
+        if not ident:
+            continue
+        try:
+            if query_edges(tag, provider, ident):
+                return True
+        except Exception:
+            continue
     return False
 
 

@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Callable
@@ -484,11 +483,7 @@ def current_item_state(provider: str | None, feature: str | None, item_key: str 
     return {"item_key": item_key, "present_somewhere": present}
 
 
-# title enrichment 
-_TITLE_CACHE: dict[str, Any] = {"ts": 0.0, "index": None}
-_TITLE_TTL = 8.0
-
-
+# title enrichment
 def _baseline_states() -> list[Mapping[str, Any]]:
     out: list[Mapping[str, Any]] = []
     seen: set[str] = set()
@@ -508,23 +503,60 @@ def _baseline_states() -> list[Mapping[str, Any]]:
             d = _read_json_file(p)
             if isinstance(d, Mapping):
                 out.append(d)
-    if not out:
-        try:
-            from services.analyzer import _load_state
-            gs = _load_state(None, set(_CONTEXT_FEATURES))
-            if isinstance(gs, Mapping):
-                out.append(gs)
-        except Exception:
-            pass
     return out
 
 
-def _title_index() -> dict[str, dict[str, Any]]:
-    now = time.monotonic()
-    cached = _TITLE_CACHE.get("index")
-    if cached is not None and (now - float(_TITLE_CACHE.get("ts") or 0)) < _TITLE_TTL:
-        return cached
+def _lookup_ids(wanted: set[str]) -> dict[str, set[str]]:
+    from ..local_db.schema import ID_KEYS
+
+    ids: dict[str, set[str]] = {}
+    for key in wanted:
+        if "@" in key:
+            continue
+        ns, sep, value = key.partition(":")
+        value = value.removesuffix("#show").strip()
+        if sep and value and ns in ID_KEYS:
+            ids.setdefault(ns, set()).add(value)
+    return ids
+
+
+def _state_scopes(features: list[str]) -> list[tuple[str, str]] | None:
+    from services.analyzer import _analysis_pair_ids, _cfg, _pair_id
+    from ..pair_scope import pair_feature_scope
+
+    cfg = _cfg()
+    selected = set(_analysis_pair_ids(None))
+    scopes = [
+        (pair_feature_scope(cfg, pair, feature, index), feature)
+        for index, pair in enumerate(cfg.get("pairs") or [], 1)
+        if isinstance(pair, Mapping) and _pair_id(pair) in selected
+        for feature in features
+    ]
+    return scopes if scopes or cfg.get("pairs") else None
+
+
+def _stored_rows(wanted: set[str]) -> list[tuple[str, dict[str, Any]]]:
+    from services.analyzer import _feature_set
+    from ..local_db.state import baseline_rows_matching
+
+    keys = set(wanted)
+    for key in wanted:
+        base, sep, event = key.partition("@")
+        if "#show" in base:
+            keys.add(base.replace("#show", "", 1) + sep + event)
+    features = [feature for feature in _CONTEXT_FEATURES if feature in _feature_set(_CONTEXT_FEATURES)]
+    return baseline_rows_matching(_config_base(), features, keys, _lookup_ids(wanted), _state_scopes(features))
+
+
+def title_records(keys: Any) -> dict[str, dict[str, Any]]:
+    wanted: set[str] = set()
+    for key in keys or ():
+        k = str(key or "").strip()
+        if k:
+            wanted.update((k, k.lower()))
     idx: dict[str, dict[str, Any]] = {}
+    if not wanted:
+        return idx
 
     def _score(r: Mapping[str, Any]) -> tuple[int, int]:
         return (
@@ -537,6 +569,8 @@ def _title_index() -> dict[str, dict[str, Any]]:
         if not k:
             return
         k = migrate_media_key(k, rec)
+        if k not in wanted:
+            return
         cur = idx.get(k)
         if cur is None or _score(rec) > _score(cur):
             idx[k] = dict(rec)
@@ -554,15 +588,18 @@ def _title_index() -> dict[str, dict[str, Any]]:
                         ks.append(key)
         return ks
 
+    def _ingest(k: Any, it: Any) -> None:
+        if not isinstance(it, Mapping):
+            return
+        _add(k, it)
+        for kk in _id_keys(it):
+            _add(kk, it)
+
     def _ingest_items(items: Any) -> None:
         if not isinstance(items, Mapping):
             return
         for k, it in items.items():
-            if not isinstance(it, Mapping):
-                continue
-            _add(k, it)
-            for kk in _id_keys(it):
-                _add(kk, it)
+            _ingest(k, it)
 
     def _ingest_provblk(blk: Any) -> None:
         if not isinstance(blk, Mapping):
@@ -573,7 +610,8 @@ def _title_index() -> dict[str, dict[str, Any]]:
             _ingest_items(items)
 
     # analyzer provider baselines
-    for state in _baseline_states():
+    states = _baseline_states()
+    for state in states:
         providers = state.get("providers") if isinstance(state, Mapping) else None
         if not isinstance(providers, Mapping):
             continue
@@ -583,6 +621,9 @@ def _title_index() -> dict[str, dict[str, Any]]:
             if isinstance(insts, Mapping):
                 for _, iblk in insts.items():
                     _ingest_provblk(iblk)
+    if not states:
+        for k, it in _safe(lambda: _stored_rows(wanted)) or ():
+            _ingest(k, it)
 
     # unresolved-state item maps
     for p in _iter_state_files(None, None, "unresolved"):
@@ -590,15 +631,17 @@ def _title_index() -> dict[str, dict[str, Any]]:
         if isinstance(d, Mapping):
             _ingest_items(d.get("items"))
 
-    _TITLE_CACHE["index"] = idx
-    _TITLE_CACHE["ts"] = time.monotonic()
     return idx
 
 
-def resolve_title(item_key: Any, media_type: Any = None) -> dict[str, Any] | None:
+def title_keys(item_key: Any, media_type: Any = None) -> set[str]:
+    return _item_variants(item_key, media_type) if item_key else set()
+
+
+def resolve_title(item_key: Any, media_type: Any = None, records: Mapping[str, Mapping[str, Any]] | None = None) -> dict[str, Any] | None:
     if not item_key:
         return None
-    idx = _title_index()
+    idx = records if records is not None else title_records(title_keys(item_key, media_type))
     rec: Mapping[str, Any] | None = None
     kind = _norm_type(media_type) if media_type else ""
     if str(item_key).split("@", 1)[0].endswith("#show") or kind == "anime":
@@ -635,11 +678,12 @@ def _ep_tag(season: Any, episode: Any) -> str:
 
 
 def best_title(item_key: Any, *, title: Any = None, media_type: Any = None,
-               season: Any = None, episode: Any = None) -> dict[str, Any] | None:
+               season: Any = None, episode: Any = None,
+               records: Mapping[str, Mapping[str, Any]] | None = None) -> dict[str, Any] | None:
 
     if not item_key:
         return None
-    info = _safe(lambda: resolve_title(item_key, media_type))
+    info = _safe(lambda: resolve_title(item_key, media_type, records))
     if not info:
         return None
     cur = str(title or "").strip()

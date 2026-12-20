@@ -23,6 +23,7 @@ from cw_platform.anime_mapping.history_coords import alias_context, tmdb_coordin
 from cw_platform.config_base import CONFIG, load_config
 from cw_platform.history_events import history_epoch_from_item
 from cw_platform.id_map import ID_KEYS, canonical_key, minimal as id_minimal
+from cw_platform.memory_release import register_cache
 from cw_platform.provider_instances import get_provider_block, list_instance_ids, normalize_instance_id, sanitize_instance_label
 from cw_platform.tracker_automation import instance_options
 from cw_platform.tracker_history_identity import TYPE_ORIGINS, event_identities
@@ -107,6 +108,13 @@ def _anime_aliases() -> tuple[str, Any]:
     if now - _ANIME_ALIASES["at"] > 5:
         _ANIME_ALIASES.update(at=now, context=alias_context(_cfg()))
     return _ANIME_ALIASES["context"]
+
+
+def _release_anime_aliases() -> None:
+    _ANIME_ALIASES.update(at=float("-inf"), context=("", None))
+
+
+register_cache("tracker_anime_aliases", _release_anime_aliases)
 
 
 def _art(item: Mapping[str, Any]) -> dict[str, Any] | None:
