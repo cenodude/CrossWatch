@@ -85,6 +85,20 @@ def _scheduled_at(now: datetime) -> datetime:
     return scheduled if now >= scheduled else scheduled - timedelta(days=1)
 
 
+def _preview_titles(report: Mapping[str, Any]) -> list[dict[str, Any]]:
+    covers: list[dict[str, Any]] = []
+    for row in report.get("titles") or []:
+        poster = row.get("poster") if isinstance(row, dict) else None
+        if not isinstance(poster, str) or not poster or any(entry["poster"] == poster for entry in covers):
+            continue
+        ids = row.get("ids")
+        ids = ids if isinstance(ids, dict) else {}
+        covers.append({"type": row.get("type"), "tmdb": str(ids.get("tmdb") or ""), "title": row.get("title") or "", "year": row.get("year"), "poster": poster})
+        if len(covers) == 3:
+            break
+    return covers
+
+
 def _cache(store: TrackerStore) -> sqlite3.Connection:
     store.root.mkdir(parents=True, exist_ok=True)
     path = store.root / "month-reviews.db"
@@ -93,11 +107,19 @@ def _cache(store: TrackerStore) -> sqlite3.Connection:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("CREATE TABLE IF NOT EXISTS reviews(month TEXT, zone TEXT, version INTEGER, revision TEXT, generated REAL, data TEXT, PRIMARY KEY(month, zone))")
         conn.execute("CREATE TABLE IF NOT EXISTS review_state(month TEXT, zone TEXT, revision TEXT, PRIMARY KEY(month, zone))")
-        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='wrapped_previews'").fetchone():
+        missing = not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='wrapped_previews'").fetchone()
+        if missing or conn.execute("SELECT 1 FROM wrapped_previews p, json_each(p.posters) e WHERE e.type<>'object' LIMIT 1").fetchone():
             with conn:
                 conn.execute("BEGIN IMMEDIATE")
                 conn.execute("CREATE TABLE IF NOT EXISTS wrapped_previews(month TEXT, zone TEXT, version INTEGER, current INTEGER, plays INTEGER, posters TEXT, PRIMARY KEY(month, zone))")
-                conn.execute("INSERT OR IGNORE INTO wrapped_previews SELECT month,zone,version,json_extract(data,'$.current'),json_extract(data,'$.plays'),json_array(json_extract(data,'$.titles[0].poster'),json_extract(data,'$.titles[1].poster'),json_extract(data,'$.titles[2].poster')) FROM reviews WHERE length(month)=4 AND json_valid(data)")
+                for month, zone, version, data in conn.execute("SELECT month,zone,version,data FROM reviews WHERE length(month)=4 AND json_valid(data)").fetchall():
+                    report = json.loads(data)
+                    report = report if isinstance(report, dict) else {}
+                    conn.execute("INSERT OR REPLACE INTO wrapped_previews VALUES(?,?,?,?,?,?)",
+                                 (month, zone, version, bool(report.get("current")), report.get("plays", 0), json.dumps(_preview_titles(report))))
+                for month, zone, posters in conn.execute("SELECT month,zone,posters FROM wrapped_previews p WHERE EXISTS(SELECT 1 FROM json_each(p.posters) e WHERE e.type<>'object')").fetchall():
+                    conn.execute("UPDATE wrapped_previews SET posters=? WHERE month=? AND zone=?",
+                                 (json.dumps([{"poster": value} for value in json.loads(posters) if isinstance(value, str) and value]), month, zone))
         return conn
     except sqlite3.DatabaseError as exc:
         conn.close()
@@ -348,7 +370,7 @@ def _publish(conn: sqlite3.Connection, month: str, tz: Any, state: str, generate
     preview = None
     if len(month) == 4 and data is not None:
         report = json.loads(data)
-        preview = (month, str(tz), _VERSION, bool(report.get("current")), report.get("plays", 0), json.dumps([row.get("poster") for row in report.get("titles", [])[:3]]))
+        preview = (month, str(tz), _VERSION, bool(report.get("current")), report.get("plays", 0), json.dumps(_preview_titles(report)))
     with _PUBLICATION:
         _checkpoint()
         with conn:
@@ -474,19 +496,34 @@ def get_report(store: TrackerStore, cfg: Mapping[str, Any], month: str = "", *, 
             **({"year": month, "current_year": str(now.year)} if yearly else {})}
 
 
-def available_month(store: TrackerStore, cfg: Mapping[str, Any]) -> str:
+def available_month_review(store: TrackerStore, cfg: Mapping[str, Any], covers: bool = True) -> dict[str, Any]:
     if not root_options(cfg, store.root)["month_review"]:
-        return ""
+        return {}
     if not (store.root / "month-reviews.db").is_file():
-        return ""
+        return {}
     tz = review_timezone(cfg)
     try:
         with closing(_readonly(store.root / "month-reviews.db")) as conn:
             row = conn.execute("SELECT month FROM reviews WHERE length(month)=7 AND zone=? AND version=? AND month<? AND json_extract(data,'$.current')=0 AND json_extract(data,'$.plays')>0 ORDER BY month DESC LIMIT 1",
                                (str(tz), _VERSION, datetime.now(tz).strftime("%Y-%m"))).fetchone()
-        return row[0] if row else ""
+            if not row:
+                return {}
+            if not covers:
+                return {"month": row[0]}
+            rows = conn.execute("SELECT json_extract(t.value,'$.type'),json_extract(t.value,'$.ids.tmdb'),json_extract(t.value,'$.title'),json_extract(t.value,'$.year'),json_extract(t.value,'$.poster') "
+                                "FROM reviews r, json_each(r.data,'$.titles') t WHERE r.month=? AND r.zone=? AND r.version=? AND json_extract(t.value,'$.poster')<>'' ORDER BY t.key LIMIT 6",
+                                (row[0], str(tz), _VERSION)).fetchall()
     except (sqlite3.Error, OSError):
-        return ""
+        return {}
+    titles: list[dict[str, Any]] = []
+    for kind, tmdb, name, year, poster in rows:
+        if len(titles) < 3 and isinstance(poster, str) and all(entry["poster"] != poster for entry in titles):
+            titles.append({"type": kind, "tmdb": str(tmdb or ""), "title": name or "", "year": year, "poster": poster})
+    return {"month": row[0], "titles": titles}
+
+
+def available_month(store: TrackerStore, cfg: Mapping[str, Any]) -> str:
+    return str(available_month_review(store, cfg, covers=False).get("month") or "")
 
 
 def available_wrapped(store: TrackerStore, cfg: Mapping[str, Any]) -> dict[str, Any]:
@@ -501,8 +538,11 @@ def available_wrapped(store: TrackerStore, cfg: Mapping[str, Any]) -> dict[str, 
         with closing(_readonly(store.root / "month-reviews.db")) as conn:
             row = conn.execute("SELECT posters FROM wrapped_previews WHERE month=? AND zone=? AND version=? AND (current=0 OR month=?) AND plays>0",
                                (year, str(tz), _VERSION, str(now.year))).fetchone()
-        return {"year": year, "posters": [value for value in json.loads(row[0]) if value]} if row else {}
-    except (sqlite3.Error, OSError, ValueError, TypeError):
+        if not row:
+            return {}
+        titles = [value if isinstance(value, dict) else {"poster": value} for value in json.loads(row[0]) if value]
+        return {"year": year, "titles": [value for value in titles if isinstance(value.get("poster"), str) and value["poster"]]}
+    except (sqlite3.Error, OSError, ValueError, TypeError, AttributeError):
         return {}
 
 

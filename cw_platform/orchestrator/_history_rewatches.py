@@ -19,7 +19,7 @@ from ..history_events import (
     minimal_history_item,
 )
 
-HISTORY_TIMESTAMP_TOLERANCE_SECONDS = 60
+HISTORY_TIMESTAMP_TOLERANCE_SECONDS = 600
 
 
 def history_timestamp_tolerance_seconds(config: Mapping[str, Any]) -> int:

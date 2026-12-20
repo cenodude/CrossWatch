@@ -48,4 +48,5 @@ MIGRATION_OVERRIDE_KEYS: tuple[str, ...] = (
 
     # Runtime
     "runtime.snapshot_ttl_sec",
+    "runtime.history_timestamp_tolerance_seconds",
 )

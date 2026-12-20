@@ -5065,6 +5065,13 @@
     return year && month ? timelineFormatter({ month: "long", year: "numeric", timeZone: "UTC" })(Date.UTC(year, month - 1, 1) / 1000) : key;
   };
   const reviewIcon = (name, cls = "") => `<span class="material-symbols-rounded${cls ? ` ${cls}` : ""}" aria-hidden="true">${esc(name)}</span>`;
+  const reviewCovers = (rows) => [...new Set((Array.isArray(rows) ? rows : []).map((row) => {
+    const id = /^\d+$/.test(String(row?.tmdb || "")) ? String(row.tmdb) : "";
+    const kind = row?.type === "movie" ? "movie" : "tv";
+    const cached = /^https:\/\/image\.tmdb\.org\/t\/p\//.test(row?.poster || "") ? row.poster.replace(/\/t\/p\/[^/]+\//, "/t/p/w342/") : "";
+    const chosen = id && new URLSearchParams((window.CW?.ArtChoice?.param?.(kind, id) || "").slice(1)).get("ov");
+    return cached && !chosen ? cached : id ? poster({ type: row.type, ids: { tmdb: id }, title: row.title, year: row.year }, "w342") : "";
+  }).filter(Boolean))].slice(0, 3);
 
   async function loadHubReviews() {
     if (!$("#profile-review")) return;
@@ -5091,10 +5098,11 @@
     const year = instance && /^\d{4}$/.test(data.wrapped?.year || "") && data.wrapped.year > dismissedReview(true, instance) ? data.wrapped.year : "";
     let html = "";
     if (year) {
-      const posters = (data.wrapped.posters || []).filter((url) => /^https:\/\/image\.tmdb\.org\/t\/p\//.test(url)).slice(0, 3);
+      const posters = reviewCovers(data.wrapped.titles);
       html = `<div class="trk-wrapped-banner"><button type="button" class="trk-wrapped-entry" data-hub-wrapped="${esc(year)}"><span class="trk-wrapped-art" aria-hidden="true">${posters.map((url) => `<img src="${esc(url)}" alt="" loading="lazy" decoding="async">`).join("")}</span><span class="trk-wrapped-copy"><small>${TH("tracker.ui.presents")}</small><strong>${TH("tracker.ui.yourYear", { year })} <em>${TH("tracker.ui.wrapped")}</em></strong><span>${TH("tracker.ui.unwrapYear")} ${reviewIcon("arrow_forward")}</span></span>${reviewIcon("celebration", "trk-wrapped-spark")}</button><button type="button" class="trk-month-dismiss" data-hub-wrapped-dismiss="${esc(year)}" title="${TH("tracker.ui.dismissWrapped")}" aria-label="${TH("tracker.ui.dismissWrapped")}">${reviewIcon("close")}</button></div>`;
     } else if (month) {
-      const recent = (overviewPayload?.widgets?.recent_history?.items || []).map((item) => poster(item, "w342")).filter((src) => src && !src.includes("placeholder")).slice(0, 3);
+      const reviewed = reviewCovers(data.month_titles);
+      const recent = [...new Set(reviewed.length ? reviewed : (overviewPayload?.widgets?.recent_history?.items || []).map((item) => poster(item, "w342")).filter((src) => src && !src.includes("placeholder")))].slice(0, 3);
       html = `<div class="trk-month-banner"><button type="button" class="trk-month-entry" data-hub-month="${esc(month)}"><span class="trk-month-decoration" aria-hidden="true"></span><span class="trk-month-entry-art" aria-hidden="true">${recent.map((src) => `<img src="${esc(src)}" alt="" loading="lazy" decoding="async">`).join("")}</span><span class="trk-month-entry-copy"><small>${cwMark()}${TH("tracker.ui.monthInReview")}</small><strong>${esc(reviewMonthName(month))}</strong><span>${TH("tracker.ui.exploreMonth")}${reviewIcon("arrow_forward")}</span></span>${reviewIcon("auto_awesome", "trk-month-entry-spark")}</button><button type="button" class="trk-month-dismiss" data-hub-month-dismiss="${esc(month)}" title="${TH("tracker.ui.dismissMonth")}" aria-label="${TH("tracker.ui.dismissMonth")}">${reviewIcon("close")}</button></div>`;
     }
     host.hidden = !html;

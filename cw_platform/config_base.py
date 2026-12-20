@@ -824,7 +824,7 @@ DEFAULT_CFG: dict[str, Any] = {
         "telemetry": {"enabled": True},                 # Usage stats
         "max_profiles_per_provider": 10,                # Total profiles per provider incl. default (1-100)
         "max_sync_users_per_connection": 25,            # Synced media server users per connection (1-100)
-        "history_timestamp_tolerance_seconds": 60,      # Same-viewing history match window; 0 requires exact timestamps
+        "history_timestamp_tolerance_seconds": 600,     # Same-viewing history match window; 0 requires exact timestamps
 
         # progress
         "snapshot_ttl_sec": 300,                        # Reuse snapshots within 5 min

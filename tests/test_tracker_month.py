@@ -191,6 +191,16 @@ def test_banner_announces_only_completed_nonempty_reports_for_its_tracker(tmp_pa
         conn.execute("UPDATE reviews SET data=? WHERE month='2025-09'", (json.dumps({"current": False, "plays": 3}),))
     assert month.available_month(store, cfg) == "2025-09"
     assert month.available_month(TrackerStore(tmp_path / "bob"), cfg) == ""
+    titles = [{"type": "show", "ids": {"tmdb": 1}, "title": "A", "poster": "a.jpg"}, {"type": "show", "ids": {}, "title": "B", "poster": ""},
+              {"type": "movie", "ids": {"tmdb": 2}, "title": "C", "year": 2020, "poster": "a.jpg"}, {"type": "movie", "ids": {"tmdb": 3}, "title": "D", "year": 2021, "poster": "d.jpg"},
+              {"type": "show", "ids": {"tmdb": 4}, "title": "E", "poster": "e.jpg"}, {"type": "show", "ids": {"tmdb": 5}, "title": "F", "poster": "f.jpg"}]
+    with month._cache(store) as conn:
+        conn.execute("UPDATE reviews SET data=? WHERE month='2025-09'", (json.dumps({"current": False, "plays": 3, "titles": titles}),))
+    assert month.available_month_review(store, cfg) == {"month": "2025-09", "titles": [
+        {"type": "show", "tmdb": "1", "title": "A", "year": None, "poster": "a.jpg"},
+        {"type": "movie", "tmdb": "3", "title": "D", "year": 2021, "poster": "d.jpg"},
+        {"type": "show", "tmdb": "4", "title": "E", "year": None, "poster": "e.jpg"}]}
+    assert month.available_month_review(store, cfg, covers=False) == {"month": "2025-09"}
 
 
 def test_locked_cache_reads_fail_fast_and_wal_keeps_saved_report_readable(tmp_path):

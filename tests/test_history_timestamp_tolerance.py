@@ -24,7 +24,7 @@ def tokens(item):
     return {f"{key}:{value}" for key, value in item.get("ids", {}).items()}
 
 
-@pytest.mark.parametrize("gap", [-60, -10, -8, -3, 0, 3, 8, 10, 60])
+@pytest.mark.parametrize("gap", [-600, -60, -10, -8, -3, 0, 3, 8, 10, 60, 294, 600])
 def test_nearby_viewings_match_without_changing_records(gap):
     source, target = index(movie()), index(movie(gap))
     before = deepcopy((source, target))
@@ -32,7 +32,7 @@ def test_nearby_viewings_match_without_changing_records(gap):
     assert (source, target) == before
 
 
-@pytest.mark.parametrize("gap", [-61, 61, 294, 86400])
+@pytest.mark.parametrize("gap", [-601, 601, 900, 86400])
 def test_separate_viewings_remain_different(gap):
     adds, removes = history_event_diff(index(movie()), index(movie(gap)), tokens)
     assert adds[0]["watched_at"] == movie()["watched_at"]
@@ -82,7 +82,7 @@ def test_sparse_records_still_match_exact_event_keys():
 
 @pytest.mark.parametrize("mode", ["one-way", "two-way"])
 @pytest.mark.parametrize("gap,tolerance", [
-    (8, None), (60, None), (61, None), (300, 300), (301, 300), (0, 0), (8, 0), (8, 5),
+    (8, None), (600, None), (601, None), (300, 300), (301, 300), (0, 0), (8, 0), (8, 5),
 ])
 def test_sync_and_preview_use_the_same_history_tolerance(config_base, monkeypatch, mode, gap, tolerance):
     from cw_platform.orchestrator import Orchestrator
@@ -94,7 +94,7 @@ def test_sync_and_preview_use_the_same_history_tolerance(config_base, monkeypatc
     cfg, source, target = feature_setup(config_base, monkeypatch, "history", [], [], mode)
     if tolerance is not None:
         cfg.setdefault("runtime", {})["history_timestamp_tolerance_seconds"] = tolerance
-    matched = gap <= (60 if tolerance is None else tolerance)
+    matched = gap <= (600 if tolerance is None else tolerance)
     cfg["pairs"][0]["features"]["history"]["rewatches"] = True
     for ops in (source, target):
         ops.capabilities = lambda: {"features": {"history": True}, "index_semantics": "present",
@@ -127,8 +127,8 @@ def test_sync_and_preview_use_the_same_history_tolerance(config_base, monkeypatc
 
 
 @pytest.mark.parametrize("value,expected", [
-    (0, 0), (300, 300), (" 120 ", 120), (-1, 0), (None, 60),
-    (True, 60), (False, 60), ("bad", 60), (1.5, 60), ({}, 60),
+    (0, 0), (300, 300), (" 120 ", 120), (-1, 0), (None, 600),
+    (True, 600), (False, 600), ("bad", 600), (1.5, 600), ({}, 600),
 ])
 def test_runtime_history_tolerance_values(value, expected):
     assert history_timestamp_tolerance_seconds({"runtime": {"history_timestamp_tolerance_seconds": value}}) == expected
@@ -138,11 +138,19 @@ def test_history_tolerance_config_roundtrip(config_base):
     from cw_platform.config_base import load_config, save_config
 
     cfg = load_config()
-    assert cfg["runtime"]["history_timestamp_tolerance_seconds"] == 60
+    assert cfg["runtime"]["history_timestamp_tolerance_seconds"] == 600
     for value in (300, 0):
         cfg["runtime"]["history_timestamp_tolerance_seconds"] = value
         save_config(cfg)
         assert history_timestamp_tolerance_seconds(load_config()) == value
+
+
+def test_upgrade_sets_the_history_tolerance_default():
+    from cw_platform.config_base import apply_migration_overrides
+
+    migrated, applied = apply_migration_overrides({"runtime": {"history_timestamp_tolerance_seconds": 60}})
+    assert migrated["runtime"]["history_timestamp_tolerance_seconds"] == 600
+    assert "runtime.history_timestamp_tolerance_seconds" in applied
 
 
 def test_retry_cleanup_preserves_other_events_removals_and_pair_scopes(tmp_path, monkeypatch):

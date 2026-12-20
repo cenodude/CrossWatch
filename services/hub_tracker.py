@@ -201,7 +201,7 @@ def note_matcher(cfg: Mapping[str, Any], request: Any, requested: Any = "", stat
 
 def reviews(cfg: Mapping[str, Any], request: Any, requested: Any = "", chosen: Any = "") -> dict[str, Any]:
     from cw_platform.tracker_automation import instance_options
-    from services.tracker_month import available_month, available_wrapped
+    from services.tracker_month import available_month_review, available_wrapped
 
     instance = tracker_instance(cfg, request, requested, chosen)
     store = tracker_store(cfg, instance)
@@ -209,8 +209,9 @@ def reviews(cfg: Mapping[str, Any], request: Any, requested: Any = "", chosen: A
         return {"instance": ""}
     options = instance_options(cfg, instance)
     try:
-        month = available_month(store, cfg) if options.get("month_review") else ""
+        month = available_month_review(store, cfg) if options.get("month_review") else {}
         wrapped = available_wrapped(store, cfg) if options.get("wrapped") else {}
     except (TrackerUnreadable, OSError):
-        month, wrapped = "", {}
-    return {"instance": instance, "review_month": month or "", "wrapped": wrapped or {}}
+        month, wrapped = {}, {}
+    month = month or {}
+    return {"instance": instance, "review_month": month.get("month") or "", "month_titles": month.get("titles") or [], "wrapped": wrapped or {}}

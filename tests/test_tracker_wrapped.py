@@ -187,6 +187,10 @@ def test_wrapped_checkpoint_obeys_its_own_toggle(tmp_path, monkeypatch):
         worker._checkpoint()
 
 
+def cover(poster):
+    return {"type": None, "tmdb": "", "title": "", "year": None, "poster": poster}
+
+
 def test_banner_is_january_only_completed_nonempty_and_scoped(tmp_path, monkeypatch):
     class Clock(datetime):
         @classmethod
@@ -203,7 +207,7 @@ def test_banner_is_january_only_completed_nonempty_and_scoped(tmp_path, monkeypa
     assert worker.available_wrapped(store, cfg) == {}
     with closing(worker._cache(store)) as conn, conn:
         worker._publish(conn, "2024", "UTC", "{}", 2, json.dumps({"current": False, "plays": 3, "titles": [{"poster": "poster.jpg"}]}))
-    assert worker.available_wrapped(store, cfg) == {"year": "2024", "posters": ["poster.jpg"]}
+    assert worker.available_wrapped(store, cfg) == {"year": "2024", "titles": [cover("poster.jpg")]}
     assert worker.available_month(store, cfg) == "2024-12"
     assert worker.available_wrapped(TrackerStore(tmp_path / "bob"), cfg) == {}
     with closing(worker._cache(store)) as conn, conn:
@@ -236,13 +240,13 @@ def test_banner_shows_year_so_far_from_december_23(tmp_path, monkeypatch):
         worker._publish(conn, "2025", "UTC", "{}", 1, json.dumps({"current": True, "plays": 3, "titles": [{"poster": "now.jpg"}]}))
     assert worker.available_wrapped(store, cfg) == {}
     moment[0] = datetime(2025, 12, 23, tzinfo=timezone.utc)
-    assert worker.available_wrapped(store, cfg) == {"year": "2025", "posters": ["now.jpg"]}
+    assert worker.available_wrapped(store, cfg) == {"year": "2025", "titles": [cover("now.jpg")]}
     assert worker._wrapped_year(Clock.now(timezone.utc)) == "2025"
     moment[0] = datetime(2026, 1, 5, tzinfo=timezone.utc)
     assert worker.available_wrapped(store, cfg) == {}
     with closing(worker._cache(store)) as conn, conn:
         worker._publish(conn, "2025", "UTC", "{}", 2, json.dumps({"current": False, "plays": 5, "titles": [{"poster": "final.jpg"}]}))
-    assert worker.available_wrapped(store, cfg) == {"year": "2025", "posters": ["final.jpg"]}
+    assert worker.available_wrapped(store, cfg) == {"year": "2025", "titles": [cover("final.jpg")]}
 
 
 def test_banner_preview_migrates_once_and_polling_never_reads_reports(tmp_path, monkeypatch):
@@ -259,7 +263,7 @@ def test_banner_preview_migrates_once_and_polling_never_reads_reports(tmp_path, 
         conn.execute("DROP TABLE wrapped_previews")
         conn.execute("INSERT INTO reviews VALUES(?,?,?,?,?,?)", ("2024", "UTC", worker._VERSION, "{}", 1, json.dumps(report)))
     with closing(worker._cache(store)) as conn:
-        assert conn.execute("SELECT length(posters) FROM wrapped_previews").fetchone()[0] < 100
+        assert conn.execute("SELECT length(posters) FROM wrapped_previews").fetchone()[0] < 300
         saved = conn.execute("SELECT data,generated FROM reviews").fetchone()
     with closing(worker._cache(store)) as conn:
         assert conn.total_changes == 0
@@ -281,8 +285,33 @@ def test_banner_preview_migrates_once_and_polling_never_reads_reports(tmp_path, 
 
     monkeypatch.setattr(worker, "_readonly", readonly)
     for _ in range(10):
-        assert worker.available_wrapped(store, cfg) == {"year": "2024", "posters": ["one.jpg", "three.jpg"]}
+        assert worker.available_wrapped(store, cfg) == {"year": "2024", "titles": [cover("one.jpg"), cover("three.jpg")]}
     assert denied == []
+
+
+def test_banner_preview_upgrades_poster_urls_to_titles_once(tmp_path, monkeypatch):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2025, 1, 10, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(worker, "datetime", Clock)
+    store = TrackerStore(tmp_path)
+    cfg = {"scheduling": {"timezone": "UTC"}}
+    titles = [{"type": "show", "ids": {"tmdb": 7}, "title": "Show", "poster": "s.jpg"}, {"type": "movie", "ids": {"tmdb": 8}, "title": "Copy", "year": 2024, "poster": "s.jpg"},
+              {"type": "movie", "ids": {"tmdb": 9}, "title": "Film", "year": 2024, "poster": "f.jpg"}]
+    with closing(worker._cache(store)) as conn, conn:
+        conn.execute("INSERT INTO reviews VALUES(?,?,?,?,?,?)", ("2024", "UTC", worker._VERSION, "{}", 1, json.dumps({"current": False, "plays": 4, "titles": titles})))
+        conn.execute("INSERT INTO wrapped_previews VALUES(?,?,?,?,?,?)", ("2024", "UTC", worker._VERSION, 0, 4, json.dumps(["s.jpg", None, "f.jpg"])))
+        conn.execute("INSERT INTO wrapped_previews VALUES(?,?,?,?,?,?)", ("2023", "UTC", worker._VERSION, 0, 2, json.dumps(["old.jpg"])))
+    assert worker.available_wrapped(store, cfg) == {"year": "2024", "titles": [{"poster": "s.jpg"}, {"poster": "f.jpg"}]}
+    with closing(worker._cache(store)) as conn:
+        assert json.loads(conn.execute("SELECT posters FROM wrapped_previews WHERE month='2023'").fetchone()[0]) == [{"poster": "old.jpg"}]
+    with closing(worker._cache(store)) as conn:
+        assert conn.total_changes == 0
+    assert worker.available_wrapped(store, cfg) == {"year": "2024", "titles": [
+        {"type": "show", "tmdb": "7", "title": "Show", "year": None, "poster": "s.jpg"},
+        {"type": "movie", "tmdb": "9", "title": "Film", "year": 2024, "poster": "f.jpg"}]}
 
 
 def test_banner_preview_and_report_publish_atomically(tmp_path, monkeypatch):
@@ -303,7 +332,7 @@ def test_banner_preview_and_report_publish_atomically(tmp_path, monkeypatch):
         with pytest.raises(InterruptedError):
             worker._publish(conn, "2024", "UTC", "{}", 2, new)
         assert conn.execute("SELECT data FROM reviews").fetchone()[0] == old
-        assert json.loads(conn.execute("SELECT posters FROM wrapped_previews").fetchone()[0]) == ["old.jpg"]
+        assert json.loads(conn.execute("SELECT posters FROM wrapped_previews").fetchone()[0]) == [cover("old.jpg")]
 
 
 def test_daily_scheduler_respects_independent_options_and_configuration_changes(tmp_path, monkeypatch):
