@@ -1454,6 +1454,11 @@
       dateFormat.value = prefs.date_format || "auto";
       window.CW.IconSelect?.enhance?.(dateFormat, { className: "cw-plain-select" });
     }
+    const weekStart = $("#profile-pref-week-start");
+    if (weekStart) {
+      weekStart.value = prefs.week_start || "auto";
+      window.CW.IconSelect?.enhance?.(weekStart, { className: "cw-plain-select" });
+    }
     const theme = $("#profile-pref-theme");
     if (theme) {
       theme.value = prefs.theme || "";
@@ -9895,7 +9900,7 @@
 
   function wirePreferences() {
     $("#profile-timezone-search")?.addEventListener("input", () => renderTimezoneOptions());
-    const inputs = [$("#profile-pref-playing-card"), $("#profile-pref-quick-add"), $("#profile-pref-timezone"), $("#profile-pref-time-format"), $("#profile-pref-date-format"), $("#profile-media-card"), $("#profile-pref-theme"), ...WIDGET_DISPLAY_PREFS.map(([id]) => $(`#${id}`))].filter(Boolean);
+    const inputs = [$("#profile-pref-playing-card"), $("#profile-pref-quick-add"), $("#profile-pref-timezone"), $("#profile-pref-time-format"), $("#profile-pref-date-format"), $("#profile-pref-week-start"), $("#profile-media-card"), $("#profile-pref-theme"), ...WIDGET_DISPLAY_PREFS.map(([id]) => $(`#${id}`))].filter(Boolean);
     for (const input of inputs) {
       const isTimezone = input.id === "profile-pref-timezone";
       input.addEventListener(isTimezone ? "blur" : "change", async () => {
@@ -9914,6 +9919,7 @@
                 timezone: $("#profile-pref-timezone")?.value || "auto",
                 time_format: $("#profile-pref-time-format")?.value || "auto",
                 date_format: $("#profile-pref-date-format")?.value || profile?.preferences?.date_format || "auto",
+                week_start: $("#profile-pref-week-start")?.value || profile?.preferences?.week_start || "auto",
                 media_card: $("#profile-media-card")?.value || "full",
                 theme: $("#profile-pref-theme") ? $("#profile-pref-theme").value : (profile?.preferences?.theme || ""),
                 ...Object.fromEntries(WIDGET_DISPLAY_PREFS.map(([id, key]) => [key, $(`#${id}`)?.value || profile?.preferences?.[key] || "auto"])),
@@ -10803,8 +10809,9 @@
       const peak = Math.max(1, ...buckets.map((bucket) => Number(bucket.count) || 0));
       const range = T("profile.journal.periodSummary", { start: dayLabel(period.start, { day: "numeric", month: "short" }), end: dayLabel(period.end, { day: "numeric", month: "short", year: "numeric" }) });
       if (period.kind === "month") {
-        const lead = (new Date(`${period.start}T12:00:00Z`).getUTCDay() + 6) % 7;
-        const weekdays = Array.from({ length: 7 }, (_, index) => `<span>${esc(dayLabel(`2024-01-0${index + 1}`, { weekday: "narrow" }))}</span>`).join("");
+        const first = profileDateTime.firstDay();
+        const lead = (new Date(`${period.start}T12:00:00Z`).getUTCDay() - first + 7) % 7;
+        const weekdays = Array.from({ length: 7 }, (_, index) => `<span>${esc(dayLabel(`2024-01-${String(7 + (first + index) % 7).padStart(2, "0")}`, { weekday: "narrow" }))}</span>`).join("");
         const cells = buckets.map((bucket, index) => bucketButton(period, bucket, index, peak, `${bucketCover(bucket)}<i>${Number(bucket.key.slice(8))}</i>${bucket.count ? `<b>${esc(numberFmt.format(bucket.count))}</b>` : ""}`)).join("");
         return `<div class="cw-journal-chart cw-journal-chart--month" role="group" aria-label="${esc(range)}"><div class="cw-journal-weekdays" aria-hidden="true">${weekdays}</div><div class="cw-journal-calendar">${'<span class="cw-journal-cell is-pad" aria-hidden="true"></span>'.repeat(lead)}${cells}</div></div>`;
       }
@@ -11079,16 +11086,7 @@
     const rail = $("#my-calendar-rail");
     const notice = $("#my-calendar-notice");
     const VIEW_KEY = "cw.calendar.view";
-    const firstDay = (() => {
-      try {
-        const info = new Intl.Locale((window.CW?.I18n || window.__cwI18n)?.locale || navigator.language || "en");
-        const week = typeof info.getWeekInfo === "function" ? info.getWeekInfo() : info.weekInfo;
-        const day = Number(week?.firstDay);
-        return day >= 1 && day <= 7 ? day % 7 : 1;
-      } catch {
-        return 1;
-      }
-    })();
+    const firstDay = profileDateTime.firstDay();
     const savedView = (() => { try { return localStorage.getItem(VIEW_KEY) === "month" ? "month" : "week"; } catch { return "week"; } })();
     const state = { view: savedView, anchor: airingDay(), today: airingDay(), filter: "all", data: null, entries: [], byDay: new Map(), seq: 0 };
     const icon = (name) => `<span class="material-symbols-rounded" aria-hidden="true">${esc(name)}</span>`;

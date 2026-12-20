@@ -31,6 +31,7 @@ def test_preferences_default_and_invalid_values():
     assert clean_user_preferences({"timezone": "../invalid", "time_format": "invalid", "date_format": "dd-mm"}) == defaults
     assert [clean_user_preferences({"date_format": value})["date_format"] for value in ("dmy", "mdy", "ymd")] == ["dmy", "mdy", "ymd"]
     assert clean_user_preferences({"timezone": "Asia/Kathmandu", "time_format": "12h"})["timezone"] == "Asia/Kathmandu"
+    assert [clean_user_preferences({"week_start": value})["week_start"] for value in (None, "monday", "sunday", "Saturday", 1)] == ["auto", "monday", "sunday", "auto", "auto"]
 
 
 def test_widget_display_preferences_default_to_the_app_setting_and_drop_bad_values():
@@ -98,7 +99,7 @@ def test_utc_history_reuses_cached_months(monkeypatch):
 
 
 def test_preferences_survive_config_roundtrip(monkeypatch, tmp_path):
-    prefs = {"playing_card": False, "quick_add": False, "timezone": "Europe/Amsterdam", "time_format": "24h", "date_format": "dmy", "language": "nl", "history_display": "count:5", "ratings_display": "hours:48", "scrobble_display": "auto", "hub_hidden": ["ratings"]}
+    prefs = {"playing_card": False, "quick_add": False, "timezone": "Europe/Amsterdam", "time_format": "24h", "date_format": "dmy", "week_start": "monday", "language": "nl", "history_display": "count:5", "ratings_display": "hours:48", "scrobble_display": "auto", "hub_hidden": ["ratings"]}
     admin = _roundtrip_app_auth_root(monkeypatch, tmp_path, {"preferences": prefs})
     assert admin["preferences"] == prefs
     managed_path = tmp_path / "managed"
@@ -124,7 +125,7 @@ def test_partial_preference_update_preserves_other_settings_and_users(monkeypatc
     monkeypatch.setattr(profileAPI, "_audit", lambda *args, **kwargs: None)
     result = profileAPI.api_profile_update(_request("/api/profile"), {"preferences": {"timezone": "Europe/Amsterdam"}})
     prefs = _json_body(result)["user"]["preferences"]
-    assert prefs == {"playing_card": True, "quick_add": False, "timezone": "Europe/Amsterdam", "time_format": "12h", "date_format": "ymd", "language": "en", "history_display": "auto", "ratings_display": "auto", "scrobble_display": "auto", "hub_hidden": []}
+    assert prefs == {"playing_card": True, "quick_add": False, "timezone": "Europe/Amsterdam", "time_format": "12h", "date_format": "ymd", "week_start": "auto", "language": "en", "history_display": "auto", "ratings_display": "auto", "scrobble_display": "auto", "hub_hidden": []}
     saved = config_base.load_config()["app_auth"]["users"]
     assert saved["alice"]["preferences"] == prefs
     assert saved["bob"] == before
@@ -197,10 +198,10 @@ def test_media_card_preference_persists_and_seeds_pages(monkeypatch, tmp_path, a
 def test_pages_carry_the_user_clock_and_timezone():
     from ui_frontend import _seed_media_card_style
 
-    html = _seed_media_card_style('<html lang="en">', {"preferences": {"timezone": "Europe/Amsterdam", "time_format": "24h", "date_format": "dmy"}})
-    assert 'data-cw-timezone="Europe/Amsterdam" data-cw-time-format="24h" data-cw-date-format="dmy"' in html
-    html = _seed_media_card_style('<html lang="en">', {"preferences": {"timezone": "Nowhere/<x>", "time_format": "25h", "date_format": "<b>"}})
-    assert 'data-cw-timezone="auto" data-cw-time-format="auto" data-cw-date-format="auto"' in html
+    html = _seed_media_card_style('<html lang="en">', {"preferences": {"timezone": "Europe/Amsterdam", "time_format": "24h", "date_format": "dmy", "week_start": "monday"}})
+    assert 'data-cw-timezone="Europe/Amsterdam" data-cw-time-format="24h" data-cw-date-format="dmy" data-cw-week-start="monday"' in html
+    html = _seed_media_card_style('<html lang="en">', {"preferences": {"timezone": "Nowhere/<x>", "time_format": "25h", "date_format": "<b>", "week_start": "<b>"}})
+    assert 'data-cw-timezone="auto" data-cw-time-format="auto" data-cw-date-format="auto" data-cw-week-start="auto"' in html
     assert "data-cw-time-format" not in _seed_media_card_style('<html lang="en">', None)
 
 

@@ -108,6 +108,19 @@ test("pages without the profile view use the date format the server put on the p
   assert.equal(api.format(new Date("2026-12-08T00:00:00Z"), { timeZone: "UTC", day: "2-digit", month: "2-digit", year: "numeric" }), "08/12/2026");
 });
 
+test("week start follows the saved choice and otherwise the UI language", () => {
+  const english = helper("en-GB", null, "en");
+  english.configure({ week_start: "monday" });
+  assert.equal(english.firstDay(), 1);
+  english.configure({ week_start: "sunday" });
+  assert.equal(english.firstDay(), 0);
+  english.configure({ week_start: "auto" });
+  const info = new Intl.Locale("en");
+  const week = typeof info.getWeekInfo === "function" ? info.getWeekInfo() : info.weekInfo;
+  assert.equal(english.firstDay(), week ? week.firstDay % 7 : 1);
+  assert.equal(helper("en-US", { cwWeekStart: "monday" }, "en").firstDay(), 1);
+});
+
 test("timezone search ignores case and underscores while retaining the saved selection", () => {
   const zone = { value: "UTC", innerHTML: "" };
   const search = { value: "new york" };
@@ -141,7 +154,7 @@ test("timezone search ignores case and underscores while retaining the saved sel
 });
 
 function preferenceForm({ fail = false } = {}) {
-  const elements = Object.fromEntries(["playing-card", "quick-add", "timezone", "time-format", "date-format"].map((key) => {
+  const elements = Object.fromEntries(["playing-card", "quick-add", "timezone", "time-format", "date-format", "week-start"].map((key) => {
     const id = `profile-pref-${key}`;
     return [`#${id}`, { id, checked: true, value: "auto", disabled: false, handlers: {}, addEventListener(event, handler) { this.handlers[event] = handler; } }];
   }));
@@ -226,4 +239,9 @@ test("other preferences still save on change", async () => {
   assert.equal(form.requests[2].preferences.date_format, "dmy");
   assert.equal(form.requests[2].preferences.time_format, "24h");
   assert.equal(form.refreshes, 2);
+  const weekStart = form.elements["#profile-pref-week-start"];
+  weekStart.value = "monday";
+  await weekStart.handlers.change();
+  assert.equal(form.requests[3].preferences.week_start, "monday");
+  assert.equal(form.requests[3].preferences.date_format, "dmy");
 });
