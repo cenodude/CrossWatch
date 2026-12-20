@@ -55,6 +55,7 @@ def clean_user_preferences(raw: Any) -> dict[str, Any]:
     src = raw if isinstance(raw, dict) else {}
     time_format = str(src.get("time_format") or "auto")
     date_format = str(src.get("date_format") or "auto")
+    week_start = str(src.get("week_start") or "auto")
     return {
         **({"media_card": src["media_card"]} if src.get("media_card") in ("full", "compact") else {}),
         **({"theme": src["theme"]} if src.get("theme") in ("flat-dark", "flat-light", "auto", "original") else {}),
@@ -63,6 +64,7 @@ def clean_user_preferences(raw: Any) -> dict[str, Any]:
         "timezone": clean_timezone(src.get("timezone")),
         "time_format": time_format if time_format in {"auto", "12h", "24h"} else "auto",
         "date_format": date_format if date_format in {"auto", "dmy", "mdy", "ymd"} else "auto",
+        "week_start": week_start if week_start in {"auto", "monday", "sunday"} else "auto",
         "language": clean_language(src.get("language")),
         **{key: clean_widget_display(src.get(key)) for key in WIDGET_DISPLAY_KEYS},
         "hub_hidden": clean_hub_hidden(src.get("hub_hidden")),

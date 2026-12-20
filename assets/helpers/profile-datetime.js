@@ -3,7 +3,7 @@
 /* Copyright (c) 2025-2026 CrossWatch / Cenodude */
 (function () {
   const seeded = window.document?.documentElement?.dataset || {};
-  let preferences = { timezone: seeded.cwTimezone || "auto", time_format: seeded.cwTimeFormat || "auto", date_format: seeded.cwDateFormat || "auto" };
+  let preferences = { timezone: seeded.cwTimezone || "auto", time_format: seeded.cwTimeFormat || "auto", date_format: seeded.cwDateFormat || "auto", week_start: seeded.cwWeekStart || "auto" };
   const dateOrders = { dmy: ["day", "month", "year"], mdy: ["month", "day", "year"], ymd: ["year", "month", "day"] };
   let resolvedZone = "";
   const cache = new Map();
@@ -80,6 +80,18 @@
     const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
     return `${values.year}-${values.month}-${values.day}`;
   };
+  const firstDay = () => {
+    if (preferences.week_start === "monday") return 1;
+    if (preferences.week_start === "sunday") return 0;
+    try {
+      const info = new Intl.Locale(locale() || "en");
+      const week = typeof info.getWeekInfo === "function" ? info.getWeekInfo() : info.weekInfo;
+      const day = Number(week?.firstDay);
+      return day >= 1 && day <= 7 ? day % 7 : 1;
+    } catch {
+      return 1;
+    }
+  };
   const escape = (value) => String(value).replace(/[&<>"]/g, (mark) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[mark]));
   const html = (date, options = {}) => {
     const parts = formatter({ ...options, second: "2-digit" }).formatToParts(date);
@@ -97,6 +109,7 @@
     formatter,
     format: (date, options) => formatter(options).format(date),
     dayKey,
+    firstDay,
     monthKey: (epoch) => dayKey(epoch).slice(0, 7),
   };
 })();
