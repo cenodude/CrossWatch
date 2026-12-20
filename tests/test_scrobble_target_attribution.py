@@ -256,4 +256,4 @@ def test_mdblist_stop_below_threshold_is_held_as_pause(monkeypatch):
     for n, progress in enumerate((40, 85, 96)):
         sink.send(_event(action="stop", progress=progress, session_key=f"s{n}", ids={"tmdb": str(600 + n)}), cfg)
 
-    assert paths == ["/scrobble/pause", "/scrobble/pause", "/scrobble/stop"]
+    assert paths == ["/v2/scrobble/pause", "/v2/scrobble/pause", "/v2/scrobble/stop"]

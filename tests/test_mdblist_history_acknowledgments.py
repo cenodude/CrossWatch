@@ -290,7 +290,7 @@ def test_repeated_syncs_do_not_resend_merged_plays_or_add_them_to_baselines(conf
         def add(self, cfg, items, *, feature, dry_run=False):
             assert not dry_run
             batch = list(items)
-            self.add_calls.append(batch)
+            self.add_calls.append([dict(value) for value in batch])
             return module._write_result(history.add(adapter(), batch), batch)
 
     source = HistoryOps("SRC", {value["_cw_event_key"]: value for value in (original, merged)}, history_rewatches=True)
@@ -310,3 +310,146 @@ def test_repeated_syncs_do_not_resend_merged_plays_or_add_them_to_baselines(conf
     assert len(posts) == 1
     assert len(target.add_calls) == 3
     assert source.add_calls == source.remove_calls == target.remove_calls == []
+
+
+@pytest.mark.parametrize("kind", ["movie", "episode"])
+def test_plays_within_twelve_hours_of_a_stored_play_are_the_same_watch(remote, kind):
+    calls, responses = remote
+    original = item(kind, FIRST)
+    merged, edge, later, after_later = (item(kind, when) for when in (
+        MERGED, "2026-11-08T12:10:32Z", LATER, "2026-11-09T01:10:32Z"))
+    responses.append((200, snapshot(original)))
+
+    kept, skipped = history.same_watch_adds(adapter(), [after_later, merged, later, edge], 12 * 3600)
+
+    assert skipped == [after_later, merged]
+    assert kept == [later, edge]
+    assert len(calls) == 1 and calls[0][0] == "GET"
+
+
+def test_same_watch_needs_rewatches(remote):
+    calls, _ = remote
+    values = [item(), item(watched_at=FIRST)]
+    target = adapter()
+    target.config = {"mdblist": {"api_key": "test-account"}}
+
+    assert history.same_watch_adds(target, values, 12 * 3600) == (values, [])
+    assert history.same_watch_adds(adapter(), values, 0) == (values, [])
+    assert calls == []
+
+
+def test_same_watch_reads_richer_destination_ids(remote):
+    _, responses = remote
+    original = item(watched_at=FIRST)
+    original["ids"]["imdb"] = "tt1613750"
+    merged = item()
+    merged["ids"] = {"imdb": "tt1613750"}
+    responses.append((200, snapshot(original)))
+
+    assert history.same_watch_adds(adapter(), [merged], 12 * 3600) == ([], [merged])
+
+
+def test_sync_hook_only_handles_history_with_the_sync_pair_window(monkeypatch):
+    seen = []
+    monkeypatch.setattr(history, "same_watch_adds", lambda target, items, window: seen.append(window) or (items[:1], items[1:]))
+    values = [item(), item(watched_at=FIRST)]
+
+    assert module.OPS.same_watch_adds({}, values, feature="ratings") == (values, [])
+    assert module.OPS.same_watch_adds({"mdblist": {"api_key": "test-account"}}, values, feature="history") == (values[:1], values[1:])
+    assert seen == [12 * 3600]
+
+
+def _window_episode(show, episode_ids, when, number=1):
+    return {"type": "episode", "ids": dict(episode_ids), "show_ids": {"tmdb": show}, "season": 1, "episode": number,
+            "title": f"S01E{number:02d}", "watched_at": when}
+
+
+def _played(*values):
+    return {"movies": [], "episodes": [{"play_id": n, "watched_at": value["watched_at"].replace("Z", ".000Z"),
+                                        "episode": {"ids": value["ids"], "season": value["season"], "number": value["episode"],
+                                                    "show": {"ids": value["show_ids"]}}}
+                                       for n, value in enumerate(values, 1)], "pagination": {"has_more": False}}
+
+
+def test_same_episode_number_of_another_show_is_not_the_same_watch(remote):
+    _, responses = remote
+    stored = _window_episode(42, {"tmdb": 111, "mdblist": "aa"}, FIRST)
+    other = _window_episode(77, {"tvdb": 999, "mdblist": "bb"}, MERGED)
+    responses.append((200, _played(stored)))
+
+    assert history.same_watch_adds(adapter(), [other], 12 * 3600) == ([other], [])
+
+
+@pytest.mark.parametrize("source_ids,same", [({"tmdb": 1024340, "tvdb": 1280931}, False),
+                                             ({"tmdb": 1024341, "tvdb": 5555555}, True),
+                                             ({"tvdb": 1280931}, True)],
+                         ids=["tmdb_differs", "tmdb_matches", "no_tmdb"])
+def test_tmdb_episode_ids_decide_the_same_watch(remote, source_ids, same):
+    _, responses = remote
+    stored = _window_episode(61709, {"tmdb": 1024341, "tvdb": 1280931}, FIRST, number=6)
+    value = _window_episode(61709, source_ids, MERGED, number=5)
+    responses.append((200, _played(stored)))
+
+    kept, skipped = history.same_watch_adds(adapter(), [value], 12 * 3600)
+
+    assert (skipped, kept) == (([value], []) if same else ([], [value]))
+
+
+def test_acknowledged_play_does_not_hide_a_later_rewatch(remote):
+    _, responses = remote
+    stored, acknowledged, rewatch = (item(watched_at=when) for when in (
+        FIRST, "2026-11-08T12:10:32Z", "2026-11-08T13:10:32Z"))
+    target = adapter()
+    history._save_acknowledged(target, history._acknowledgment_keys(acknowledged))
+    responses.append((200, snapshot(stored)))
+
+    assert history.same_watch_adds(target, [acknowledged, rewatch], 12 * 3600) == ([acknowledged, rewatch], [])
+
+
+def test_chained_merges_keep_their_acknowledgments(remote):
+    calls, responses = remote
+    stored, boundary, chained = (item(watched_at=when) for when in (
+        FIRST, "2026-11-08T12:10:32Z", "2026-11-08T13:10:32Z"))
+    target = adapter()
+    history._save_acknowledged(target, history._acknowledgment_keys(boundary) | history._acknowledgment_keys(chained))
+    responses.append((200, snapshot(stored)))
+
+    history.build_index(target)
+
+    assert history.add(adapter(), [chained])["skipped_keys"] == [chained["_cw_event_key"]]
+    assert [method for method, _, _ in calls] == ["GET"]
+
+
+def test_acknowledgment_of_one_show_does_not_skip_another_shows_episode(remote):
+    calls, responses = remote
+    first = _window_episode(42, {"mdblist": "aa"}, MERGED)
+    other = _window_episode(77, {"mdblist": "bb"}, MERGED)
+    for value in (first, other):
+        value.update(_cw_rewatch_sync=True, _cw_event_key=history_sync_key(value, event_mode=True))
+    target = adapter()
+    history._save_acknowledged(target, history._acknowledgment_keys(first))
+    responses.append((200, {"plays": [play(other, True)]}))
+
+    result = history.add(target, [other])
+
+    assert result["skipped_keys"] == []
+    assert result["confirmed_keys"] == [other["_cw_event_key"]]
+    assert [method for method, _, _ in calls] == ["POST"]
+
+
+def test_play_mdblist_cannot_write_does_not_hide_a_writable_play(remote):
+    _, responses = remote
+    unwritable = {"type": "movie", "ids": {"simkl": 5}, "watched_at": FIRST}
+    writable = {"type": "movie", "ids": {"simkl": 5, "tmdb": 70667}, "watched_at": MERGED}
+    responses.append((200, snapshot()))
+
+    assert history.same_watch_adds(adapter(), [unwritable, writable], 12 * 3600) == ([unwritable, writable], [])
+
+
+def test_episodes_without_show_ids_use_their_ids_as_the_show_like_the_writer(remote):
+    _, responses = remote
+    first, second = ({"type": "episode", "ids": {"tmdb": 1668}, "season": 1, "episode": number, "watched_at": when}
+                     for number, when in ((1, FIRST), (2, MERGED)))
+    responses.append((200, snapshot()))
+
+    assert history.same_watch_adds(adapter(), [first, second], 12 * 3600) == ([first, second], [])

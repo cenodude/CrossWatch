@@ -28,9 +28,9 @@ def test_min_progress_follows_user_threshold(scrobble: dict[str, Any], expected:
 @pytest.mark.parametrize(
     ("path", "expected"),
     [
-        ("/scrobble/stop", 92),
-        ("/scrobble/pause", 100),
-        ("/scrobble/start", 100),
+        ("/v2/scrobble/stop", 92),
+        ("/v2/scrobble/pause", 100),
+        ("/v2/scrobble/start", 100),
     ],
 )
 def test_only_stop_carries_the_watched_threshold(monkeypatch: pytest.MonkeyPatch, path: str, expected: int) -> None:

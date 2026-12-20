@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+from bisect import bisect_left, bisect_right
 import os
 import time
 from datetime import datetime, timedelta, timezone
@@ -162,29 +163,141 @@ def _acknowledgment_keys(item: Mapping[str, Any]) -> set[str]:
                 variant.pop("season", None)
                 variant.pop("episode", None)
             variants.append(variant)
-    return {f"{kind}:{key}" for variant in variants if (key := _event_key(variant)) and not key.startswith("unknown:")}
+    keys = {f"{kind}:{key}" for variant in variants if (key := _event_key(variant)) and not key.startswith("unknown:")}
+    identified = {key for key in keys if "|title:" not in key}
+    return identified or keys
 
 
 def _prune_acknowledged(adapter: Any, index: Mapping[str, Any]) -> None:
     acknowledged = _load_acknowledged(adapter)
     if not acknowledged:
         return
-    events = {key for item in index.values() if isinstance(item, Mapping) for key in _acknowledgment_keys(item)}
+    marks: list[int] = []
+    for key in acknowledged:
+        try:
+            marks.append(int(key.rpartition("@")[2]))
+        except ValueError:
+            continue
+    marks.sort()
+    nearby = [item for item in index.values() if isinstance(item, Mapping) and _near(marks, _play_epoch(item), PLAY_MERGE_WINDOW_SECONDS, inclusive=True)]
+    events = {key for item in nearby for key in _acknowledgment_keys(item)}
     times: dict[str, list[int]] = {}
     for key in events:
         base, _, timestamp = key.rpartition("@")
         times.setdefault(base, []).append(int(timestamp))
-    remaining = set()
+    pending: dict[str, list[tuple[int, str]]] = {}
     for key in acknowledged - events:
         base, _, timestamp = key.rpartition("@")
         try:
-            watched_at = int(timestamp)
+            pending.setdefault(base, []).append((int(timestamp), key))
         except ValueError:
             continue
-        if any(abs(watched_at - remote_at) <= PLAY_MERGE_WINDOW_SECONDS for remote_at in times.get(base, [])):
-            remaining.add(key)
+    remaining = set()
+    for base, plays in pending.items():
+        anchors = list(times.get(base, []))
+        waiting = sorted(plays)
+        while anchors and waiting:
+            kept = [play for play in waiting if any(abs(play[0] - anchor) <= PLAY_MERGE_WINDOW_SECONDS for anchor in anchors)]
+            if not kept:
+                break
+            remaining.update(key for _, key in kept)
+            anchors.extend(watched_at for watched_at, _ in kept)
+            waiting = [play for play in waiting if play not in kept]
     if remaining != acknowledged:
         _save_acknowledged(adapter, remaining)
+
+
+def _play_epoch(item: Mapping[str, Any]) -> int | None:
+    watched = item.get("watched_at") or item.get("last_watched_at")
+    return _as_epoch(_iso_z(watched)) if _iso_ok(watched) else None
+
+
+def _near(marks: Sequence[int], epoch: int | None, window: int, *, inclusive: bool = False) -> bool:
+    if epoch is None or not marks:
+        return False
+    position = bisect_left(marks, epoch - window) if inclusive else bisect_right(marks, epoch - window)
+    if position >= len(marks):
+        return False
+    return marks[position] <= epoch + window if inclusive else marks[position] < epoch + window
+
+
+WINDOW_ID_KEYS = ("tmdb", "imdb", "tvdb", "trakt")
+WindowPlay = tuple[str | None, frozenset[str], int]
+
+
+def _window_play(item: Mapping[str, Any], epoch: int | None = None) -> WindowPlay | None:
+    kind = _type_norm(item.get("type"))
+    if kind not in ("movie", "episode"):
+        return None
+    epoch = _play_epoch(item) if epoch is None else epoch
+    if epoch is None:
+        return None
+    ids = {key: value for key, value in _ids_pick(item).items() if key in WINDOW_ID_KEYS}
+    tokens: set[str] = set()
+    if kind == "episode":
+        raw_show = item.get("show_ids")
+        show = (_ids_pick({"ids": raw_show}) if isinstance(raw_show, Mapping) else {}) or dict(ids)
+        season, number = _as_int(item.get("season")), _as_int(item.get("episode"))
+        if season is not None and number is not None:
+            tokens.update(f"episode:{key}:{show[key]}#{season}x{number}" for key in WINDOW_ID_KEYS if key in show)
+        ids = {key: value for key, value in ids.items() if value != show.get(key)}
+    tokens.update(f"{kind}:{key}:{value}" for key, value in ids.items())
+    primary = f"{kind}:tmdb:{ids['tmdb']}" if "tmdb" in ids else None
+    tokens.discard(primary or "")
+    if primary is None and not tokens:
+        return None
+    return primary, frozenset(tokens), epoch
+
+
+def _same_window_title(left: WindowPlay, right: WindowPlay) -> bool:
+    if left[0] and right[0]:
+        return left[0] == right[0]
+    return bool(left[1] & right[1])
+
+
+def same_watch_adds(adapter: Any, items: Sequence[Mapping[str, Any]], window: int) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
+    if window <= 0 or not items or not _rewatches_enabled(adapter):
+        return list(items), []
+    acknowledged = _load_acknowledged(adapter)
+    candidates: list[WindowPlay | None] = []
+    for item in items:
+        if not isinstance(item, Mapping):
+            candidates.append(None)
+            continue
+        destination = _with_mdblist_anime_coordinate(adapter, item)
+        held_back = bool(acknowledged) and bool(_acknowledgment_keys(destination) & acknowledged)
+        candidates.append(None if held_back else _window_play(destination))
+    marks = sorted(play[2] for play in candidates if play is not None)
+    if not marks:
+        return list(items), []
+    plays: list[WindowPlay] = []
+    by_token: dict[str, list[int]] = {}
+
+    def note(play: WindowPlay) -> None:
+        for token in play[1] | ({play[0]} if play[0] else set()):
+            by_token.setdefault(token, []).append(len(plays))
+        plays.append(play)
+
+    for row in build_index(adapter).values():
+        if not isinstance(row, Mapping):
+            continue
+        epoch = _play_epoch(row)
+        if _near(marks, epoch, window):
+            stored = _window_play(row, epoch)
+            if stored:
+                note(stored)
+    merged: set[int] = set()
+    ordered = sorted(((n, play) for n, play in enumerate(candidates) if play is not None), key=lambda pair: pair[1][2])
+    for position, own in ordered:
+        near = {n for token in own[1] | ({own[0]} if own[0] else set()) for n in by_token.get(token, ())}
+        if any(abs(own[2] - plays[n][2]) < window and _same_window_title(own, plays[n]) for n in near):
+            merged.add(position)
+        else:
+            note(own)
+    if not merged:
+        return list(items), []
+    return ([item for n, item in enumerate(items) if n not in merged],
+            [item for n, item in enumerate(items) if n in merged])
 
 _cfg = cfg_section
 _cfg_int = cfg_int

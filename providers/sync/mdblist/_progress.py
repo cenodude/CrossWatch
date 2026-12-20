@@ -16,7 +16,7 @@ from cw_platform.id_map import canonical_key, minimal as id_minimal
 from providers.sync._log import log as cw_log
 from providers.sync._mod_common import with_skipped_keys
 from providers.sync._progress_policy import decide_progress_write, progress_materially_equal, select_progress_record
-from ._common import _pair_scope, account_scope
+from ._common import APP_NAME, SCROBBLE_PAUSE_PATH, _pair_scope, account_scope
 
 
 _PROVIDER = "MDBLIST"
@@ -279,7 +279,7 @@ def _movie_body(item: Mapping[str, Any], progress_percent: float) -> tuple[dict[
     ids = _imdb_ids(item.get("ids"))
     if not ids:
         return None, "mdblist_movie_imdb_missing"
-    return {"movie": {"ids": ids}, "progress": progress_percent, "app_version": _app_version()}, None
+    return {"movie": {"ids": ids}, "progress": progress_percent, "app_name": APP_NAME, "app_version": _app_version()}, None
 
 
 def own_episode_ids(ids: Any, show_ids: Any, *, require_show: bool) -> dict[str, int]:
@@ -328,6 +328,7 @@ def _episode_body(item: Mapping[str, Any], progress_percent: float) -> tuple[dic
     return {
         "show": {"ids": show_ids, "season": {"number": season, "episode": episode_obj}},
         "progress": progress_percent,
+        "app_name": APP_NAME,
         "app_version": _app_version(),
     }, None
 
@@ -448,7 +449,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
     failed_keys: set[str] = set()
     written_items: dict[str, dict[str, Any]] = {}
     for key, item, body in pending:
-        response = _request(adapter, "POST", "/scrobble/pause", params={"apikey": adapter.cfg.api_key, "min_progress": 100}, json=body)
+        response = _request(adapter, "POST", SCROBBLE_PAUSE_PATH, params={"apikey": adapter.cfg.api_key, "min_progress": 100}, json=body)
         status = int(getattr(response, "status_code", 0) or 0)
         if status != 200:
             failed = True

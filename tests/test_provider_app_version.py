@@ -37,19 +37,21 @@ def test_provider_metadata_uses_the_installed_version(tmp_path, monkeypatch, sta
     for module in (
         sink,
         import_module("providers.scrobble.trakt.sink"),
-        import_module("providers.scrobble.mdblist.sink"),
         import_module("providers.webhooks.plex"),
         import_module("providers.webhooks.jellyfin"),
         import_module("providers.webhooks.emby"),
     ):
         assert module._app_meta(cfg) == {"app_version": expected, "app_date": "2026-09-21"}, module.__name__
         assert module._app_meta({}) == {"app_version": expected}, module.__name__
+    mdblist_sink = import_module("providers.scrobble.mdblist.sink")
+    assert mdblist_sink._app_meta(cfg) == {"app_name": "CrossWatch", "app_version": expected, "app_date": "2026-09-21"}
+    assert mdblist_sink._app_meta({}) == {"app_name": "CrossWatch", "app_version": expected}
     body, reason = _progress._movie_body({"ids": {"imdb": "tt0137523"}}, 20.0)
     assert reason is None
-    assert body is not None and body["app_version"] == expected
+    assert body is not None and body["app_version"] == expected and body["app_name"] == "CrossWatch"
     body, reason = _progress._episode_body({"show_ids": {"imdb": "tt0944947"}, "season": 2, "episode": 1}, 20.0)
     assert reason is None
-    assert body is not None and body["app_version"] == expected
+    assert body is not None and body["app_version"] == expected and body["app_name"] == "CrossWatch"
 
 
 def test_catalog_redirect_sends_installed_version(tmp_path, monkeypatch):
