@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -190,6 +190,28 @@ def clear_streams(base_path: str | Path | None = None) -> int:
     with conn:
         conn.execute("DELETE FROM currently_watching_streams")
     return count
+
+
+def clear_source_streams(
+    sources: Iterable[str],
+    *,
+    keep_session_like: str | None = None,
+    base_path: str | Path | None = None,
+) -> int:
+    names = sorted({str(s).strip() for s in sources if str(s or "").strip()})
+    if not names:
+        return 0
+    conn = get_conn(base_path)
+    if conn is None:
+        return 0
+    where = f"source IN ({','.join('?' for _ in names)})"
+    params: list[Any] = list(names)
+    if keep_session_like:
+        where += " AND COALESCE(session_key,'') NOT LIKE ?"
+        params.append(keep_session_like)
+    with conn:
+        cur = conn.execute(f"DELETE FROM currently_watching_streams WHERE {where}", params)
+    return int(cur.rowcount or 0)
 
 
 def stream_count(base_path: str | Path | None = None, *, active_only: bool = False) -> int:

@@ -12,6 +12,7 @@ try:
 except Exception:
     BASE_LOG = None  # type: ignore
 
+from cw_platform.local_db.currently_watching import clear_source_streams as _db_clear_source_streams
 from cw_platform.local_db.currently_watching import clear_streams as _db_clear_streams
 from cw_platform.local_db.currently_watching import load_state as _db_load_state
 from cw_platform.local_db.currently_watching import replace_state as _db_replace_state
@@ -55,6 +56,8 @@ def _with_instance_labels(state: Any) -> Any:
 STATE_VERSION = 2
 PRUNE_AFTER_SEC = 10 * 60
 ACTIVE_STATES = {"playing", "paused", "buffering"}
+WATCHER_SOURCES = ("plex", "jellyfin", "emby", "kodi", "silo", "tofa", "scrob")
+KODI_ADDON_SESSION_LIKE = "kodi:%:addon:%"
 _STATE_LOCK = threading.RLock()
 
 
@@ -77,6 +80,11 @@ def load_state() -> dict[str, Any]:
 
 def clear_state() -> int:
     return _db_clear_streams()
+
+
+def clear_watcher_streams() -> int:
+    with _STATE_LOCK:
+        return _db_clear_source_streams(WATCHER_SOURCES, keep_session_like=KODI_ADDON_SESSION_LIKE)
 
 
 def _extract_tmdb_ids(ev: ScrobbleEvent) -> dict[str, Any]:
