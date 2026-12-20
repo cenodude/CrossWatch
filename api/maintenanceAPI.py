@@ -1927,8 +1927,6 @@ def reset_stats(
                 STATS.path.unlink(missing_ok=True)
             except Exception:
                 pass
-            STATS._load()
-            STATS._save()
 
         # --- sync state ---
         if purge_state and _find_state_path:
@@ -2006,13 +2004,10 @@ def reset_stats(
                 pass
 
         # --- recalc from sync state ---
-        if recalc:
-            try:
-                state = _load_statistics_state()
-                if state:
-                    STATS.refresh_from_state(state)
-            except Exception:
-                pass
+        try:
+            STATS.refresh(sample=bool(recalc))
+        except Exception:
+            pass
 
         after_usage = _paths_usage(
             _statistics_artifact_paths(

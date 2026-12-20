@@ -16,7 +16,7 @@ from cw_platform.pair_scope import pair_feature_scope
 def pair_state(config_base, monkeypatch):
     monkeypatch.setattr(A, "CONFIG_DIR", config_base)
     monkeypatch.setattr(A, "CWS_DIR", config_base / ".cw_state")
-    for cache in ("_STATE_CACHE", "_SCOPED_ROWS_CACHE", "_ANALYSIS_CACHE"):
+    for cache in ("_STATE_CACHE", "_ANALYSIS_CACHE"):
         monkeypatch.setattr(A, cache, {})
     cfg = {"pairs": [dict(id=pid, source="PLEX", target=target, enabled=True, mode="two-way",
                           features={feature: True for feature in A._ANALYZER_FEATURES})
@@ -93,7 +93,7 @@ def test_empty_managed_pair_scope_does_not_read_other_pair_artifacts(pair_state)
     }), encoding="utf-8")
     result = A._cached_analysis(A._STRICT_PAIRS_PREFIX)
     assert result["attention"]["counts"]["pending_retry"] == 0
-    assert A._cached_scoped_rows(A._STRICT_PAIRS_PREFIX)[0] == []
+    assert A._scoped_rows(A._STRICT_PAIRS_PREFIX) == []
 
 
 def test_history_normalization_does_not_compare_unread_destination(pair_state):
@@ -117,7 +117,7 @@ def test_legacy_snapshot_does_not_seed_a_new_pair_baseline(pair_state, config_ba
     }), encoding="utf-8")
     result = A._cached_analysis("plex-mdblist")
     assert not result["attention"]["counts"]["current_mismatch"]
-    assert not A._cached_scoped_rows("plex-mdblist")[0]
+    assert not A._scoped_rows("plex-mdblist")
 
 
 def test_new_destination_snapshot_invalidates_cached_pair_analysis(pair_state):
@@ -148,7 +148,7 @@ def test_all_pairs_are_compared_independently(pair_state, feature):
         assert missing[0]["pair_id"] == "plex-simkl"
         assert missing[0]["key"] == "tmdb:1"
         assert missing[0]["targets"] == ["SIMKL"]
-    rows, _ = A._cached_scoped_rows("plex-simkl,plex-mdblist")
+    rows = A._scoped_rows("plex-simkl,plex-mdblist")
     assert {row["key"] for row in rows if row["pair_id"] == "plex-mdblist"} == {"tmdb:2"}
 
 
@@ -157,7 +157,7 @@ def test_unsynced_pair_does_not_read_shared_inventory(pair_state):
     block = {"baseline": {"items": {"tmdb:1": {"type": "movie", "ids": {"tmdb": "1"}}}}}
     save_pair(store, cfg, "plex-simkl", {("PLEX", "default", "watchlist"): block, ("SIMKL", "default", "watchlist"): block})
     store.save_feature_blocks({("MDBLIST", "default", "watchlist"): {"baseline": {"items": {}}}})
-    assert not A._cached_scoped_rows("plex-mdblist")[0]
+    assert not A._scoped_rows("plex-mdblist")
     result = A._cached_analysis("plex-mdblist")
     assert result["attention"]["counts"]["current_mismatch"] == 0
     assert any(set(row["missing"]) == {"PLEX", "MDBLIST"} for row in result["snapshot_gaps"])
@@ -168,9 +168,9 @@ def test_empty_profile_cannot_reuse_all_profiles_cache(pair_state):
     block = {"baseline": {"items": {"tmdb:1": {"type": "movie", "ids": {"tmdb": "1"}}}}}
     save_pair(store, cfg, "plex-simkl", {("PLEX", "default", "watchlist"): block, ("SIMKL", "default", "watchlist"): {"baseline": {"items": {}}}})
     assert A._cached_analysis(None)["attention"]["counts"]["current_mismatch"] == 1
-    assert A._cached_scoped_rows(None)[0]
+    assert A._scoped_rows(None)
     assert not A._cached_analysis(A._STRICT_PAIRS_PREFIX)["attention"]["counts"]["current_mismatch"]
-    assert not A._cached_scoped_rows(A._STRICT_PAIRS_PREFIX)[0]
+    assert not A._scoped_rows(A._STRICT_PAIRS_PREFIX)
 
 
 @pytest.mark.parametrize("source_instance,target_instance", [("default", "P01"), ("P01", "default")])

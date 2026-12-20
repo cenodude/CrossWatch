@@ -244,6 +244,28 @@ CREATE TABLE IF NOT EXISTS statistics_current_providers (
 )
 """
 
+_CREATE_STATISTICS_CURRENT_MEMBERS = """
+CREATE TABLE IF NOT EXISTS statistics_current_members (
+    feature     TEXT NOT NULL,
+    provider    TEXT NOT NULL,
+    member_key  TEXT NOT NULL,
+    item_key    TEXT NOT NULL,
+    aliases     TEXT NOT NULL DEFAULT '',
+    title       TEXT,
+    media_type  TEXT,
+    PRIMARY KEY(feature, provider, member_key)
+)
+"""
+
+_CREATE_STATISTICS_ALIAS_OWNERS = """
+CREATE TABLE IF NOT EXISTS statistics_alias_owners (
+    feature   TEXT NOT NULL,
+    alias     TEXT NOT NULL,
+    item_key  TEXT NOT NULL,
+    PRIMARY KEY(feature, alias, item_key)
+)
+"""
+
 _CREATE_STATISTICS_COUNTERS = """
 CREATE TABLE IF NOT EXISTS statistics_counters (
     name        TEXT PRIMARY KEY,
@@ -577,6 +599,8 @@ _INDEXES = (
     "CREATE INDEX IF NOT EXISTS idx_stats_events_ts ON statistics_events(ts)",
     "CREATE INDEX IF NOT EXISTS idx_stats_events_feature_ts ON statistics_events(feature, ts)",
     "CREATE INDEX IF NOT EXISTS idx_stats_samples_feature_ts ON statistics_samples(feature, ts)",
+    "CREATE INDEX IF NOT EXISTS idx_stats_members_item ON statistics_current_members(feature, item_key)",
+    "CREATE INDEX IF NOT EXISTS idx_stats_alias_owners_item ON statistics_alias_owners(feature, item_key)",
     "CREATE INDEX IF NOT EXISTS idx_stats_http_events_provider_ts ON statistics_http_events(provider, ts)",
     "CREATE INDEX IF NOT EXISTS idx_stats_feature_totals_ts ON statistics_feature_totals(ts)",
     "CREATE INDEX IF NOT EXISTS idx_manual_policy_feature ON manual_policy_features(provider, instance, feature)",
@@ -645,6 +669,9 @@ def apply_schema(conn: sqlite3.Connection) -> int:
         conn.execute(_CREATE_STATISTICS_SAMPLES)
         conn.execute(_CREATE_STATISTICS_CURRENT_ITEMS)
         conn.execute(_CREATE_STATISTICS_CURRENT_PROVIDERS)
+        conn.execute(_CREATE_STATISTICS_CURRENT_MEMBERS)
+        conn.execute("DROP TABLE IF EXISTS statistics_current_aliases")
+        conn.execute(_CREATE_STATISTICS_ALIAS_OWNERS)
         conn.execute(_CREATE_STATISTICS_COUNTERS)
         conn.execute(_CREATE_STATISTICS_LAST_RUN)
         conn.execute(_CREATE_STATISTICS_HTTP_EVENTS)

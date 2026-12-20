@@ -2,6 +2,7 @@
 # CrossWatch - Analyzer split and combined episode comparisons
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from copy import deepcopy
+from typing import Any
 
 import pytest
 import requests
@@ -78,7 +79,7 @@ def test_group_mapping_is_pair_scoped_even_with_same_endpoints(setup_groups):
 
 def test_saved_hold_is_read_without_mutating_runtime_state(setup_groups, config_base):
     _, cfg, policy = setup_groups
-    value = group()
+    value: dict[str, Any] = group()
     signature = fingerprint({side: dict(endpoint=endpoint(value[side]), episodes=sorted(
         sorted(tokens(ep)) for ep in value[side]["episodes"])) for side in ("source", "target")})
     scope = pair_feature_scope(cfg, cfg["pairs"][0], "history")
@@ -175,7 +176,7 @@ def test_group_retries_are_only_resolved_when_destination_is_complete(setup_grou
 
 def test_all_items_exposes_group_counts_and_status(setup_groups):
     snapshots(setup_groups, [2], False)
-    rows, _ = A._cached_scoped_rows("p1")
+    rows = A._scoped_rows("p1")
     assert rows[0]["episode_groups"][0]["status"] == "waiting"
     assert rows[0]["episode_groups"][0]["coverage"] == {"SRC": [True, False], "DST": [False]}
 

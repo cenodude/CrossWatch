@@ -28,6 +28,7 @@ def test_five_thousand_missing_items_and_retries(mode, tmp_path, monkeypatch):
     cfg = {"pairs": [{"id": "large", "source": "TRAKT", "target": "SIMKL", "enabled": True,
                       "mode": mode, "features": {feature: True for feature in features}}]}
     monkeypatch.setattr(A, "CWS_DIR", tmp_path)
+    monkeypatch.setattr(A, "CONFIG_DIR", tmp_path)
     monkeypatch.setattr(A, "_load_manual_state", lambda: {})
     monkeypatch.setattr(A, "_unresolved_records", lambda scopes: unresolved)
     monkeypatch.setattr(A, "_ANALYSIS_CACHE", {})

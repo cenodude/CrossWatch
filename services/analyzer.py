@@ -10,11 +10,16 @@ import logging
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Mapping, cast
+from typing import Any, Iterable, Iterator, Mapping, cast
 from pathlib import Path, PurePosixPath, PureWindowsPath
+import hashlib
 import json
 import re
+import sqlite3
 import threading
+from contextlib import contextmanager
+from contextvars import ContextVar
+import functools
 
 import requests
 from fastapi import APIRouter, HTTPException, Request
@@ -67,8 +72,7 @@ _ANALYSIS_CACHE: dict[tuple[Any, ...], dict[str, Any]] = {}
 _STATE_CACHE_LOCK = threading.Lock()
 _STATE_CACHE: dict[tuple[Any, ...], tuple[Any, ...]] = {}
 _STATE_CACHE_MAX = 8
-_SCOPED_ROWS_CACHE_LOCK = threading.Lock()
-_SCOPED_ROWS_CACHE: dict[tuple[Any, ...], tuple[list[dict[str, Any]], dict[str, dict[str, int]]]] = {}
+_STATE_USERS: dict[tuple[Any, ...], int] = {}
 _SYSTEM_CACHE_LOCK = threading.Lock()
 _SYSTEM_CACHE: dict[tuple[Any, ...], dict[str, Any]] = {}
 _INFLIGHT_LOCK = threading.Lock()
@@ -76,7 +80,7 @@ _INFLIGHT_LOCKS: dict[tuple[Any, ...], threading.Lock] = {}
 
 
 def _clear_analyzer_caches() -> None:
-    for lock, cache in ((_ANALYSIS_CACHE_LOCK, _ANALYSIS_CACHE), (_STATE_CACHE_LOCK, _STATE_CACHE), (_SCOPED_ROWS_CACHE_LOCK, _SCOPED_ROWS_CACHE), (_SYSTEM_CACHE_LOCK, _SYSTEM_CACHE)):
+    for lock, cache in ((_ANALYSIS_CACHE_LOCK, _ANALYSIS_CACHE), (_STATE_CACHE_LOCK, _STATE_CACHE), (_SYSTEM_CACHE_LOCK, _SYSTEM_CACHE)):
         with lock:
             cache.clear()
 
@@ -4485,22 +4489,72 @@ def _path_stamp(path: Path) -> tuple[str, int, int]:
         return (str(path), 0, 0)
 
 
-def _state_signature(pairs_raw: str | None) -> tuple[Any, ...]:
+_SIGNATURE_TABLES = (
+    "provider_feature_state",
+    "pair_feature_state",
+    "manual_policy_features",
+    "manual_policy_blocks",
+    "manual_policy_add_items",
+    "manual_policy_pairs",
+    "pair_analyzer_skips",
+    "episode_group_state",
+)
+
+
+def _db_signature() -> tuple[Any, ...]:
+    from cw_platform.local_db.db import get_conn
+
+    conn = get_conn(CONFIG_DIR)
+    if conn is None:
+        return ("local-db-unavailable", time.monotonic_ns())
+    out: list[tuple[Any, ...]] = []
+    for table in _SIGNATURE_TABLES:
+        columns = {str(row[1]) for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        if "updated_at" in columns:
+            row = conn.execute(f"SELECT COUNT(*),MAX(rowid),MAX(updated_at) FROM {table}").fetchone()
+            out.append((table, *(tuple(row) if row else ())))
+            continue
+        digest = hashlib.sha256()
+        for row in conn.execute(f"SELECT * FROM {table} ORDER BY rowid"):
+            digest.update(repr(tuple(row)).encode("utf-8"))
+        out.append((table, digest.hexdigest()))
+    return tuple(out)
+
+
+_SIGNATURE_BASE: ContextVar[tuple[Any, ...] | None] = ContextVar("analyzer_signature_base", default=None)
+
+
+def _signature_base() -> tuple[Any, ...]:
+    held = _SIGNATURE_BASE.get()
+    if held is not None:
+        return held
     artifacts = sorted(CWS_DIR.glob("*.json")) if CWS_DIR.exists() else []
     artifacts.extend(sorted(CONFIG_DIR.glob("state.*.json")))
     try:
-        from cw_platform.local_db import crosswatch_db_path
-
-        db_path = crosswatch_db_path(CONFIG_DIR)
-        db_stamp = (_path_stamp(db_path), _path_stamp(Path(str(db_path) + "-wal")))
+        db_stamp = _db_signature()
     except Exception:
-        db_stamp = ("local-db", 0, 0)
+        db_stamp = ("local-db-unavailable", time.monotonic_ns())
+    return (_path_stamp(CONFIG_DIR / "config.json"), db_stamp, tuple(_path_stamp(path) for path in artifacts), _cache_salt())
+
+
+def _one_signature(fn: Any) -> Any:
+    @functools.wraps(fn)
+    def run(*args: Any, **kwargs: Any) -> Any:
+        if _SIGNATURE_BASE.get() is not None:
+            return fn(*args, **kwargs)
+        token = _SIGNATURE_BASE.set(_signature_base())
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _SIGNATURE_BASE.reset(token)
+    return run
+
+
+def _state_signature(pairs_raw: str | None) -> tuple[Any, ...]:
     return (
         str(pairs_raw or "").startswith(_STRICT_PAIRS_PREFIX),
         tuple(_parse_pairs_raw(pairs_raw)),
-        _path_stamp(CONFIG_DIR / "config.json"),
-        db_stamp,
-        tuple(_path_stamp(path) for path in artifacts),
+        *_signature_base(),
     )
 
 
@@ -4516,10 +4570,30 @@ def _with_cache_hit(cached: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+@contextmanager
+def _shared_state(pairs_raw: str | None) -> Iterator[None]:
+    signature = _state_signature(pairs_raw)
+    with _STATE_CACHE_LOCK:
+        _STATE_USERS[signature] = _STATE_USERS.get(signature, 0) + 1
+    try:
+        yield
+    finally:
+        with _STATE_CACHE_LOCK:
+            left = _STATE_USERS.get(signature, 1) - 1
+            if left > 0:
+                _STATE_USERS[signature] = left
+            else:
+                _STATE_USERS.pop(signature, None)
+                _STATE_CACHE.pop(signature, None)
+
+
 def _load_analysis_state(pairs_raw: str | None) -> tuple[dict[str, Any], _AnalysisContext, set[str] | None, dict[str, Any], dict[str, float]]:
     signature = _state_signature(pairs_raw)
     with _STATE_CACHE_LOCK:
         cached = _STATE_CACHE.get(signature)
+        shared = signature in _STATE_USERS
+    if cached is None and not shared:
+        return _build_analysis_state(pairs_raw, signature)
     if cached is None:
         with _sig_lock(("state", *signature)):
             with _STATE_CACHE_LOCK:
@@ -4546,22 +4620,18 @@ def _build_analysis_state(pairs_raw: str | None, signature: tuple[Any, ...]) -> 
     with _STATE_CACHE_LOCK:
         for key in [key for key in _STATE_CACHE if key[2:] != signature[2:]]:
             del _STATE_CACHE[key]
-        if len(_STATE_CACHE) >= _STATE_CACHE_MAX:
-            _STATE_CACHE.clear()
-        _STATE_CACHE[signature] = entry
+        if signature in _STATE_USERS:
+            if len(_STATE_CACHE) >= _STATE_CACHE_MAX:
+                _STATE_CACHE.clear()
+            _STATE_CACHE[signature] = entry
     return state, context, allowed, selected_cfg, {"state_load": round((t1 - t0) * 1000, 1), "index_build": round((t2 - t1) * 1000, 1)}
 
 
-def _cached_scoped_rows(pairs_raw: str | None) -> tuple[list[dict[str, Any]], dict[str, dict[str, int]]]:
-    signature = _state_signature(pairs_raw)
-    with _SCOPED_ROWS_CACHE_LOCK:
-        cached = _SCOPED_ROWS_CACHE.get(signature)
-        if cached is not None:
-            return cached
+def _scoped_rows(pairs_raw: str | None) -> list[dict[str, Any]]:
     ids = _analysis_pair_ids(pairs_raw)
     if len(ids) > 1:
-        rows = [row for pid in ids for row in _cached_scoped_rows(pid)[0]]
-    else:
+        return [row for pid in ids for row in _scoped_rows(pid)]
+    with _shared_state(pairs_raw):
         state, context, _allowed, selected_cfg, _timings = _load_analysis_state(pairs_raw)
         rows = _scoped_item_rows(state, selected_cfg)
         for row in rows:
@@ -4572,15 +4642,98 @@ def _cached_scoped_rows(pairs_raw: str | None) -> tuple[list[dict[str, Any]], di
                       if (group := context.groups().match(row["provider"], dst, item))]
             if groups:
                 row["episode_groups"] = groups
-        if ids:
-            rows = [{**row, "pair_id": ids[0]} for row in rows]
-    result = (rows, _counts_from_rows(rows))
-    with _SCOPED_ROWS_CACHE_LOCK:
-        _SCOPED_ROWS_CACHE.clear()
-        _SCOPED_ROWS_CACHE[signature] = result
-    return result
+    if ids:
+        rows = [{**row, "pair_id": ids[0]} for row in rows]
+    return rows
 
 
+def _rows_scope(pairs_raw: str | None, ids: list[str]) -> str:
+    return ids[0] if len(ids) == 1 else f"main:{pairs_raw or ''}"
+
+
+def _row_sort_values(row: Mapping[str, Any]) -> tuple[str, str, str, str, str]:
+    key = str(row.get("key") or "")
+    ids = row.get("ids") or {}
+    values = [row.get(k) for k in ("provider", "feature", "title", "series_title", "year", "type", "key")]
+    values.extend(f"{name}:{value}" for name, value in (ids.items() if isinstance(ids, Mapping) else ()))
+    label = _preview_item_label(row, key)
+    values.append(label)
+    return (
+        label.casefold(),
+        str(row.get("provider") or "").casefold(),
+        str(row.get("feature") or "").casefold(),
+        str(row.get("type") or "").casefold(),
+        " ".join(str(value or "") for value in values).casefold(),
+    )
+
+
+def _cache_salt() -> tuple[Any, ...]:
+    from cw_platform.anime_mapping.history_coords import alias_stamp
+    from cw_platform.app_version import app_version
+
+    try:
+        mapping = alias_stamp(_cfg())
+    except Exception:
+        mapping = ("anime-mapping-unavailable", time.monotonic_ns())
+    return app_version(), mapping
+
+
+def _rows_target(pairs_raw: str | None) -> tuple[str | None, str, str]:
+    ids = _analysis_pair_ids(pairs_raw)
+    normalized = ids[0] if ids else pairs_raw
+    sig = hashlib.sha256(repr(_state_signature(normalized)).encode("utf-8")).hexdigest()
+    return normalized, _rows_scope(normalized, ids), sig
+
+
+def _save_rows(pairs_raw: str | None, scope: str, sig: str) -> None:
+    from services import analyzer_rows_store as rows_store
+
+    with _sig_lock(("rows", scope)):
+        if rows_store.signature(scope) == sig:
+            return
+        rows = _scoped_rows(pairs_raw)
+        keep = [_rows_scope(None, [pid]) for pid in _analysis_pair_ids(None)]
+        rows_store.save(scope, sig, rows, _counts_from_rows(rows), _row_sort_values, keep)
+
+
+def _refresh_rows(pairs_raw: str | None) -> None:
+    try:
+        _normalized, scope, sig = _rows_target(pairs_raw)
+        _save_rows(pairs_raw, scope, sig)
+    except Exception as exc:
+        _LOG.warning("analyzer item list cache not written; the item list is built when it is opened: %s", exc)
+
+
+def _row_scopes(pairs_raw: str | None) -> list[str]:
+    from services import analyzer_rows_store as rows_store
+
+    ids = _analysis_pair_ids(pairs_raw)
+    if len(ids) > 1:
+        return [scope for pid in ids for scope in _row_scopes(pid)]
+    normalized, scope, sig = _rows_target(pairs_raw)
+    if rows_store.signature(scope) == sig:
+        return [scope]
+    try:
+        _cached_analysis(pairs_raw, include_hints=True)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        _LOG.warning("analyzer analysis failed while opening the item list: %s", exc)
+    if rows_store.signature(scope) != sig:
+        _save_rows(normalized, scope, sig)
+    return [scope]
+
+
+def _remember_analysis(signature: tuple[Any, ...], result: dict[str, Any]) -> None:
+    with _ANALYSIS_CACHE_LOCK:
+        for key in [key for key in _ANALYSIS_CACHE if key[2:-2] != signature[2:-2]]:
+            del _ANALYSIS_CACHE[key]
+        if len(_ANALYSIS_CACHE) > 8:
+            _ANALYSIS_CACHE.clear()
+        _ANALYSIS_CACHE[signature] = result
+
+
+@_one_signature
 def _cached_analysis(pairs_raw: str | None, *, include_system: bool = False, include_hints: bool = False) -> dict[str, Any]:
     signature = _analysis_signature(pairs_raw, include_system, include_hints)
     with _ANALYSIS_CACHE_LOCK:
@@ -4611,22 +4764,29 @@ def _cached_analysis(pairs_raw: str | None, *, include_system: bool = False, inc
                       "timings_ms": {"cache_hit": False}}
             for key in ("pair_stats", "pair_exclusions", "snapshot_gaps"):
                 result[key] = [row for part in results for row in part[key]]
-            with _ANALYSIS_CACHE_LOCK:
-                _ANALYSIS_CACHE[signature] = result
+            _remember_analysis(signature, result)
             return result
 
         started = time.perf_counter()
-        state, context, allowed, selected_cfg, st_tim = _load_analysis_state(pairs_raw)
-        inner: dict[str, Any] = {}
-        problems = _problems(state, allowed, cfg=selected_cfg, ctx=context, include_system=include_system, include_hints=include_hints, timings=inner)
-        t_after_problems = time.perf_counter()
-        stats = _pair_stats(state, selected_cfg, context)
-        t_after_stats = time.perf_counter()
-        exclusions = _pair_exclusions(state, selected_cfg, context)
-        try:
-            attention = _attention_from_analysis(problems, allowed, context)
-        except Exception:
-            attention = {"rows": [], "counts": {"current_mismatch": 0, "pending_retry": 0, "blocked": 0, "total": 0}}
+        details_key = _details_key(pairs_raw)
+        with _shared_state(pairs_raw):
+            state, context, allowed, selected_cfg, st_tim = _load_analysis_state(pairs_raw)
+            inner: dict[str, Any] = {}
+            problems = _problems(state, allowed, cfg=selected_cfg, ctx=context, include_system=include_system, include_hints=include_hints, timings=inner)
+            t_after_problems = time.perf_counter()
+            stats = _pair_stats(state, selected_cfg, context)
+            t_after_stats = time.perf_counter()
+            exclusions = _pair_exclusions(state, selected_cfg, context)
+            try:
+                attention = _attention_from_analysis(problems, allowed, context)
+            except Exception:
+                attention = {"rows": [], "counts": {"current_mismatch": 0, "pending_retry": 0, "blocked": 0, "total": 0}}
+            if include_hints:
+                _save_details(details_key, state, context, allowed, problems)
+            _refresh_rows(pairs_raw)
+            snapshot_gaps = _snapshot_gaps(context)
+            scanned = sum(v.get("total", 0) for v in _counts(state).values())
+            del state, context
         if ids:
             problems = [{**row, "pair_id": ids[0]} for row in problems]
             attention["rows"] = [{**row, "pair_id": ids[0]} for row in attention["rows"]]
@@ -4647,23 +4807,20 @@ def _cached_analysis(pairs_raw: str | None, *, include_system: bool = False, inc
             "summary": _diagnostic_summary(problems),
             "pair_stats": stats,
             "pair_exclusions": exclusions,
-            "snapshot_gaps": _snapshot_gaps(context),
+            "snapshot_gaps": snapshot_gaps,
             "attention": attention,
             "timings_ms": timings,
         }
         _LOG.info(
             "analyzer_complete pairs=%s scanned=%s problems=%s system=%s hints=%s cache_hit=False timings=%s",
             ",".join(_parse_pairs_raw(pairs_raw)) or "all",
-            sum(v.get("total", 0) for v in _counts(state).values()),
+            scanned,
             len(problems),
             include_system,
             include_hints,
             timings,
         )
-        with _ANALYSIS_CACHE_LOCK:
-            if len(_ANALYSIS_CACHE) > 8:
-                _ANALYSIS_CACHE.clear()
-            _ANALYSIS_CACHE[signature] = result
+        _remember_analysis(signature, result)
         return dict(result)
 
 
@@ -4696,6 +4853,77 @@ def _cached_system(refresh: bool = False) -> dict[str, Any]:
         return dict(result)
 
 
+def _details_key(pairs_raw: str | None) -> tuple[Any, ...]:
+    signature = _state_signature(pairs_raw)
+    return (tuple(_analysis_pair_ids(pairs_raw)),) + signature[2:]
+
+
+_DETAIL_PRECOMPUTE_LIMIT = 500
+
+
+def _page_title(row: Mapping[str, Any]) -> str:
+    raw = row.get("item")
+    item: Mapping[str, Any] = raw if isinstance(raw, Mapping) else row
+    keys = row.get("keys")
+    first = keys[0] if isinstance(keys, list) and keys else ""
+    title = (row.get("title") or row.get("item_title") or item.get("title") or row.get("series_title")
+             or item.get("series_title") or row.get("message") or row.get("key") or first or "")
+    season = row.get("season") if row.get("season") is not None else item.get("season")
+    episode = row.get("episode") if row.get("episode") is not None else item.get("episode")
+    if (row.get("item_type") or item.get("type")) == "episode" and season is not None and episode is not None:
+        series = row.get("series_title") or item.get("series_title") or title
+        return f"{series} \u00b7 S{str(season).zfill(2)}E{str(episode).zfill(2)}".lower()
+    return str(title).lower()
+
+
+def _detail_ref(provider: str, feature: str, key: str) -> str:
+    return "\x1f".join((_norm_prov_token(provider), str(feature or "").lower(), str(key)))
+
+
+def _details_target(key: tuple[Any, ...]) -> tuple[str, str]:
+    return repr(key[0]), hashlib.sha256(repr(key[1:]).encode("utf-8")).hexdigest()
+
+
+def _problem_details(state: dict[str, Any], context: _AnalysisContext, allowed: set[str] | None,
+                     problems: Iterable[Mapping[str, Any]]) -> list[tuple[str, str]]:
+    rows = [row for row in problems if row.get("type") == "missing_peer" and row.get("provider") and row.get("key")]
+    if not rows:
+        return []
+    rows.sort(key=_page_title)
+    manual_blocks = _manual_add_blocks(_load_manual_state())
+    unresolved = _unresolved_index(allowed)
+    out: dict[str, str] = {}
+    for row in rows:
+        provider, feature, key = str(row["provider"]), str(row.get("feature") or ""), str(row["key"])
+        ref = _detail_ref(provider, feature, key)
+        if ref in out:
+            continue
+        if len(out) >= _DETAIL_PRECOMPUTE_LIMIT:
+            break
+        try:
+            detail = _item_detail(state, context, allowed, provider, feature, key,
+                                  manual_blocks=manual_blocks, unresolved=unresolved)
+        except Exception as exc:
+            _LOG.warning("analyzer detail for %s %s %s skipped: %s", provider, feature, key, exc)
+            continue
+        out[ref] = json.dumps(detail, separators=(",", ":"), default=str)
+    return list(out.items())
+
+
+def _save_details(key: tuple[Any, ...], state: dict[str, Any], context: _AnalysisContext, allowed: set[str] | None,
+                  problems: Iterable[Mapping[str, Any]]) -> None:
+    from services import analyzer_rows_store as rows_store
+
+    try:
+        scope, sig = _details_target(key)
+        details = _problem_details(state, context, allowed, problems)
+        keep = [repr((pid,)) for pid in _analysis_pair_ids(None)]
+        rows_store.save_details(scope, sig, details, keep)
+    except Exception as exc:
+        _LOG.warning("analyzer detail cache not written; details are built when they are opened: %s", exc)
+
+
+@_one_signature
 def _detail_for_item(pairs_raw: str | None, provider: str, feature: str, key: str) -> dict[str, Any]:
     ids = _analysis_pair_ids(pairs_raw)
     if len(ids) > 1:
@@ -4707,7 +4935,19 @@ def _detail_for_item(pairs_raw: str | None, provider: str, feature: str, key: st
             "watch_time_differences": [{**hint, "pair_id": pid} for pid, part in parts for hint in part.get("watch_time_differences", [])],
             "episode_groups": [{**group, "pair_id": pid} for pid, part in parts for group in part.get("episode_groups", [])],
         }
-    state, context, allowed, _cfg_sel, _tim = _load_analysis_state(pairs_raw)
+    from services import analyzer_rows_store as rows_store
+
+    scope, sig = _details_target(_details_key(pairs_raw))
+    hit = rows_store.detail(scope, sig, _detail_ref(provider, feature, key))
+    if hit is not None:
+        return hit
+    with _shared_state(pairs_raw):
+        state, context, allowed, _cfg_sel, _tim = _load_analysis_state(pairs_raw)
+        return _item_detail(state, context, allowed, provider, feature, key)
+
+
+def _item_detail(state: dict[str, Any], context: _AnalysisContext, allowed: set[str] | None, provider: str,
+                 feature: str, key: str, *, manual_blocks: Any = None, unresolved: Any = None) -> dict[str, Any]:
     prov_key = _norm_prov_token(provider)
     feat_key = str(feature or "").lower()
     b = _bucket(state, provider, feature)
@@ -4720,11 +4960,14 @@ def _detail_for_item(pairs_raw: str | None, provider: str, feature: str, key: st
     vv["_key"] = key
     alias_keys = _alias_keys(vv)
 
-    manual_blocks = _manual_add_blocks(_load_manual_state())
+    if manual_blocks is None:
+        manual_blocks = _manual_add_blocks(_load_manual_state())
     blocks = _manual_blocks_for(manual_blocks, prov_key, feat_key)
     blocked = bool(blocks and any(kk in blocks for kk in [key, *alias_keys]))
 
-    hints = _missing_peer_hints(_unresolved_index(allowed), feat_key, alias_keys, missing_targets, blocked, key)
+    if unresolved is None:
+        unresolved = _unresolved_index(allowed)
+    hints = _missing_peer_hints(unresolved, feat_key, alias_keys, missing_targets, blocked, key)
     if feat_key == "history" and it.get("_plex_cloud_history") is True:
         hints.append({"kind": "plex_cloud_history", "message": "Source: Plex cloud history. This entry does not confirm presence in a Plex server library."})
     group_details = [group for dst in context.pairs.get((prov_key, feat_key), [])
@@ -4857,6 +5100,7 @@ def _analysis_with_saved_mappings(pairs: str | None, **kwargs: Any) -> dict[str,
                           "counts": {**(attention.get("counts") or {}), "guarded": len(guards)}}}
 
 
+@_one_signature
 def _build_state_page(
     pairs: str | None,
     *,
@@ -4867,15 +5111,46 @@ def _build_state_page(
     sort: str,
     direction: str,
 ) -> dict[str, Any]:
-    try:
-        items, counts = _cached_scoped_rows(pairs)
-    except HTTPException as e:
-        if e.status_code == 404:
-            items, counts = [], {}
-        else:
-            raise
     terms = str(q or "")[:300].casefold().split()
     feature = str(feature or "").strip().lower()
+    start = max(0, int(offset or 0))
+    page_size = max(0, min(int(limit or 0), 500))
+    empty = {"counts": {}, "items": [], "total": 0, "offset": start, "limit": page_size, "has_more": False}
+    try:
+        from services import analyzer_rows_store as rows_store
+
+        scopes = _row_scopes(pairs)
+        if not scopes:
+            return empty
+        page, total = rows_store.page(scopes, feature=feature, terms=terms, sort=sort, descending=direction == "desc",
+                                      offset=start, limit=page_size)
+        counts = rows_store.counts(scopes)
+    except HTTPException as e:
+        if e.status_code != 404:
+            raise
+        return empty
+    except (sqlite3.Error, OSError):
+        _LOG.warning("analyzer item list cache unavailable; building this page in memory")
+        try:
+            items = _scoped_rows(pairs)
+        except HTTPException as e:
+            if e.status_code != 404:
+                raise
+            return empty
+        return _page_from_rows(items, _counts_from_rows(items), pairs, start=start, page_size=page_size,
+                               terms=terms, feature=feature, sort=sort, direction=direction)
+    return {
+        "counts": counts,
+        "items": _with_saved_mappings(page, pairs),
+        "total": total,
+        "offset": start,
+        "limit": page_size,
+        "has_more": start + len(page) < total,
+    }
+
+
+def _page_from_rows(items: list[dict[str, Any]], counts: dict[str, dict[str, int]], pairs: str | None, *, start: int,
+                    page_size: int, terms: list[str], feature: str, sort: str, direction: str) -> dict[str, Any]:
     if feature:
         items = [item for item in items if item.get("feature") == feature]
     if terms:
@@ -4892,8 +5167,6 @@ def _build_state_page(
             value = _preview_item_label(item, str(item.get("key") or "")) if sort == "title" else item.get(sort)
             return str(value or "").casefold()
         items = sorted(items, key=sort_key, reverse=direction == "desc")
-    start = max(0, int(offset or 0))
-    page_size = max(0, min(int(limit or 0), 500))
     page = items[start : start + page_size] if page_size else []
     return {
         "counts": counts,

@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import difflib
+import logging
 import re
 import threading
 import time
 import unicodedata
 from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -17,8 +19,11 @@ from cw_platform.local_db import statistics as sqlite_statistics
 from cw_platform.local_db.legacy_files import STATISTICS_JSON, legacy_path
 
 from cw_platform.config_base import CONFIG
+from cw_platform.id_map import _norm_type, _se_fragment, episode_own_ids
 
 REPORT_DIR = CONFIG / "sync_reports"
+_LOG = logging.getLogger("crosswatch.statistics")
+_REFRESH_FEATURES = ("watchlist", "history", "ratings", "playlists")
 
 _GUID_TMDB_RE = re.compile(r"tmdb://(?:movie|tv)/(\d+)", re.I)
 _GUID_IMDB_RE = re.compile(r"(tt\d{5,})", re.I)
@@ -40,7 +45,7 @@ def _canon_feature(name: Any) -> str:
     return s if s in ("watchlist", "ratings", "history", "progress", "playlists", "collection") else "watchlist"
 
 
-_IDCORE_RE = re.compile(r"^(?P<p>[a-z0-9]+):(?:(?:movie|tv|show):)?(?P<i>[^:]+)$", re.I)
+_IDCORE_RE = re.compile(r"^(?P<p>[a-z0-9]+):(?:(?:movie|tv|show|episode|season):)?(?P<i>[^:]+)$", re.I)
 _SIMILAR_RATIO = 0.92
 _SIMILAR_JACCARD = 0.85
 
@@ -120,21 +125,17 @@ class Stats:
         self.base_path = raw_path.parent if raw_path is not None and raw_path.suffix else (raw_path or CONFIG)
         self.path = raw_path or legacy_path(self.base_path, STATISTICS_JSON)
         self.lock = threading.Lock()
-        self.data: dict[str, Any] = {}
-        self._load()
 
-    # load/save
-    def _load(self) -> None:
-        self.data = sqlite_statistics.load_statistics(self.base_path)
+    @property
+    def data(self) -> dict[str, Any]:
+        return sqlite_statistics.load_statistics(self.base_path)
 
-    def _save(self) -> None:
-        try:
-            self.data["generated_at"] = datetime.now(timezone.utc).strftime(
-                "%Y-%m-%dT%H:%M:%SZ"
-            )
-            sqlite_statistics.save_statistics(self.base_path, self.data)
-        except Exception:
-            pass
+    def raw(self) -> dict[str, Any]:
+        out = self.data
+        inventories = sqlite_statistics.current_inventories(self.base_path)
+        out["current"] = inventories.pop("watchlist", {})
+        out["current_by_feature"] = inventories
+        return out
 
     # helpers
     @staticmethod
@@ -168,23 +169,6 @@ class Stats:
             return None
         y = Stats._year_of(d)
         return f"title:{t.lower()}:{y}" if y else f"title:{t.lower()}"
-
-    @staticmethod
-    def _provider_feature_items(
-        state: dict[str, Any],
-        prov: str,
-        feature: str,
-    ) -> dict[str, Any]:
-        if not isinstance(state, dict):
-            return {}
-        providers = (state.get("providers") or {}).get(prov.upper(), {}) or {}
-        base = (((providers.get(feature) or {}).get("baseline") or {}).get("items") or {})
-        return base if isinstance(base, dict) else {}
-
-    @staticmethod
-    def _providers_in_state(state: dict[str, Any]) -> list[str]:
-        providers = (state or {}).get("providers") or {}
-        return sorted([k.upper() for k in providers.keys()]) if isinstance(providers, dict) else []
 
     @staticmethod
     def _extract_ids(d: dict[str, Any]) -> dict[str, Any]:
@@ -235,40 +219,19 @@ class Stats:
         return out
 
     @staticmethod
-    def _canon_from_ids(ids: dict[str, Any], typ: str) -> str | None:
-        tmdb = ids.get("tmdb")
-        if tmdb is not None:
-            try:
-                return f"tmdb:{(typ or 'movie').lower()}:{int(tmdb)}"
-            except Exception:
-                pass
-        imdb = ids.get("imdb")
-        if isinstance(imdb, str):
-            imdb = imdb.lower()
-            if not imdb.startswith("tt") and imdb.isdigit():
-                imdb = f"tt{imdb}"
-            return f"imdb:{imdb}"
-        tvdb = ids.get("tvdb")
-        if tvdb is not None:
-            try:
-                return f"tvdb:{int(tvdb)}"
-            except Exception:
-                pass
-        slug = ids.get("slug")
-        if isinstance(slug, (str, int)):
-            return f"slug:{slug}"
-        return None
+    def _kind(d: Mapping[str, Any]) -> str:
+        typ = _norm_type(d.get("type"))
+        if typ in ("show", "anime"):
+            return "tv"
+        return typ if typ in ("episode", "season") else "movie"
 
     @staticmethod
-    def _aliases(d: dict[str, Any]) -> list[str]:
-        typ = (d.get("type") or "").lower()
-        typ = "tv" if typ in ("show", "tv") else "movie"
-        ids = Stats._extract_ids(d)
+    def _id_aliases(ids: Mapping[str, Any], kind: str, suffix: str = "") -> list[str]:
         out: list[str] = []
         tmdb = ids.get("tmdb")
         if tmdb is not None:
             try:
-                out.append(f"tmdb:{typ}:{int(tmdb)}")
+                out.append(f"tmdb:{kind}:{int(tmdb)}{suffix}")
             except Exception:
                 pass
         imdb = ids.get("imdb")
@@ -276,78 +239,39 @@ class Stats:
             imdb = imdb.lower()
             if not imdb.startswith("tt") and imdb.isdigit():
                 imdb = f"tt{imdb}"
-            out.append(f"imdb:{imdb}")
+            out.append(f"imdb:{imdb}{suffix}")
         tvdb = ids.get("tvdb")
         if tvdb is not None:
             try:
-                out.append(f"tvdb:{int(tvdb)}")
+                out.append(f"tvdb:{kind}:{int(tvdb)}{suffix}")
             except Exception:
                 pass
         slug = ids.get("slug")
         if isinstance(slug, (str, int)):
-            out.append(f"slug:{slug}")
-        fb = Stats._fallback_key(d)
-        if fb:
-            out.append(fb)
+            out.append(f"slug:{kind}:{slug}{suffix}")
         return out
 
-    # Map building
-    def _build_union_map(
-        self,
-        state: dict[str, Any],
-        feature: str = "watchlist",
-    ) -> dict[str, dict[str, Any]]:
-        providers = self._providers_in_state(state)
-        buckets: dict[str, dict[str, Any]] = {}
-        alias2bucket: dict[str, str] = {}
+    @staticmethod
+    def _aliases(d: dict[str, Any]) -> list[str]:
+        kind = Stats._kind(d)
+        ids = Stats._extract_ids(d)
+        if kind not in ("episode", "season"):
+            fb = Stats._fallback_key(d)
+            return list(dict.fromkeys(Stats._id_aliases(ids, kind) + ([fb] if fb else [])))
+        frag = _se_fragment(d) or ""
+        raw_show = d.get("show_ids")
+        show_ids = Stats._extract_ids(dict(raw_show)) if isinstance(raw_show, Mapping) else {}
+        out = Stats._id_aliases(show_ids, "tv", frag) if frag else []
+        out.extend(Stats._id_aliases(episode_own_ids(ids, show_ids), kind))
+        series = str(d.get("series_title") or d.get("show_title") or "").strip().lower()
+        if series and frag and not out:
+            out.append(f"title:{series}{frag}")
+        return list(dict.fromkeys(out))
 
-        def ensure_bucket(d: dict[str, Any], pid: str, item_key: str) -> str:
-            for a in self._aliases(d):
-                if a in alias2bucket:
-                    return alias2bucket[a]
-            typ = (d.get("type") or "").lower()
-            ck = self._canon_from_ids(self._extract_ids(d), "tv" if typ in ("show", "tv") else "movie")
-            pk = ck or self._fallback_key(d) or f"fallback:{pid.lower()}:{item_key}"
-            if pk in buckets:
-                n = 2
-                while f"{pk}#{n}" in buckets:
-                    n += 1
-                pk = f"{pk}#{n}"
-            buckets[pk] = {
-                "src": "",
-                "title": self._title_of(d),
-                "type": (d.get("type") or "").lower(),
-                "providers": set(),
-            }
-            for a in self._aliases(d):
-                alias2bucket[a] = pk
-            return pk
-
-        def ingest(d: dict[str, Any], pid: str, item_key: str) -> None:
-            bk = ensure_bucket(d, pid, item_key)
-            b = buckets[bk]
-            if not b.get("title"):
-                b["title"] = self._title_of(d)
-            if not b.get("type"):
-                b["type"] = (d.get("type") or "").lower()
-            (b["providers"]).add(pid.lower())
-
-        for pid in providers:
-            items = self._provider_feature_items(state, pid, feature)
-            for item_key, raw in (items or {}).items():
-                ingest(raw, pid, str(item_key))
-
-        for b in buckets.values():
-            provs = set(b.get("providers") or [])
-            b["src"] = "both" if len(provs) >= 2 else (next(iter(provs)).lower() if provs else "")
-            b["providers"] = sorted(provs)
-
-        return buckets
-
-    def _counts_by_source(self, cur: dict[str, Any]) -> dict[str, int]:
+    def _counts_by_source(self, cur: Sequence[Mapping[str, Any]]) -> dict[str, int]:
         out: dict[str, int] = {}
         seen_provs: set[str] = set()
-        for v in (cur or {}).values():
+        for v in cur:
             provs = {str(p).lower() for p in (v or {}).get("providers", [])}
             if not provs:
                 src = str((v or {}).get("src") or "").lower()
@@ -359,7 +283,7 @@ class Stats:
             out[f"{p}_total"] = 0
         out["both"] = 0
 
-        for v in (cur or {}).values():
+        for v in cur:
             provs = {str(p).lower() for p in (v or {}).get("providers", [])}
             if not provs:
                 src = str((v or {}).get("src") or "").lower()
@@ -376,46 +300,17 @@ class Stats:
                 out[f"{p}_total"] = out.get(f"{p}_total", 0) + 1
         return out
 
-    def _totals_from_events(self) -> dict[str, int]:
-        ev = list(self.data.get("events") or [])
-        adds = sum(1 for e in ev if (e or {}).get("action") == "add")
-        rems = sum(1 for e in ev if (e or {}).get("action") == "remove")
-        return {"added": adds, "removed": rems}
-
-    def _ensure_counters(self) -> dict[str, int]:
-        c = self.data.get("counters")
-        if not isinstance(c, dict):
-            c = self._totals_from_events()
-            self.data["counters"] = {
-                "added": int(c["added"]),
-                "removed": int(c["removed"]),
-            }
-        else:
-            c.setdefault("added", 0)
-            c.setdefault("removed", 0)
-        return self.data["counters"]
-
     def _count_at(self, ts_floor: int) -> int:
-        samples: list[dict[str, Any]] = list(self.data.get("samples") or [])
-        if not samples:
-            return 0
-        samples.sort(key=lambda r: int(r.get("ts") or 0))
-        best: dict[str, Any] | None = None
-        for r in samples:
-            t = int(r.get("ts") or 0)
-            if t <= ts_floor:
-                best = r
-            else:
-                break
-        if best is None:
-            best = samples[0]
-        try:
-            return int(best.get("count") or 0)
-        except Exception:
-            return 0
+        return sqlite_statistics.count_at(self.base_path, ts_floor)
+
+    def _describe(self, item: Mapping[str, Any], provider: str, member: str) -> tuple[list[str], str, str, str]:
+        d = dict(item)
+        aliases = self._aliases(d)
+        key = aliases[0] if aliases else f"fallback:{provider.lower()}:{member}"
+        return aliases, key, self._title_of(d), (d.get("type") or "").lower()
 
     # Feature totals
-    def record_feature_totals(
+    def _feature_totals(
         self,
         feature: str,
         *,
@@ -425,7 +320,7 @@ class Stats:
         src: str = "",
         run_id: str | None = None,
         expand_events: bool = True,
-    ) -> None:
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         f = _canon_feature(feature)
         now_epoch = int(time.time())
         row = {
@@ -438,101 +333,83 @@ class Stats:
             "run_id": run_id or "",
             "kind": "agg",
         }
+        events: list[dict[str, Any]] = []
+        if expand_events:
+            for act, n in (("add", row["added"]), ("remove", row["removed"]), ("update", row["updated"])):
+                events.extend(
+                    {
+                        "ts": now_epoch,
+                        "action": act,
+                        "feature": f,
+                        "key": f"agg:{f}:{act}:{now_epoch}:{i}",
+                        "source": src or "",
+                        "title": "",
+                        "type": "",
+                    }
+                    for i in range(max(0, int(n)))
+                )
+        return row, events
+
+    def record_feature_totals(self, feature: str, **kwargs: Any) -> None:
+        row, events = self._feature_totals(feature, **kwargs)
         with self.lock:
-            arr = self.data.setdefault("feature_totals", [])
-            arr.append(row)
-            if len(arr) > 400:
-                del arr[:-400]
-            if expand_events:
-                ev = self.data.get("events") or []
-
-                def _emit(n: int, act: str) -> None:
-                    if n <= 0:
-                        return
-                    ts = now_epoch
-                    for i in range(int(n)):
-                        ev.append(
-                            {
-                                "ts": ts,
-                                "action": act,
-                                "feature": f,
-                                "key": f"agg:{f}:{act}:{ts}:{i}",
-                                "source": src or "",
-                                "title": "",
-                                "type": "",
-                            }
-                        )
-
-                _emit(row["added"], "add")
-                _emit(row["removed"], "remove")
-                _emit(row["updated"], "update")
-                self.data["events"] = ev[-5000:]
-            self._save()
+            sqlite_statistics.record(self.base_path, events=events, feature_totals=[row])
 
     # Report ingestion
-    def _ingest_latest_report_features_once(self) -> None:
+    def _ingest_latest_report_features_once(self, *, wait: bool = True) -> None:
         try:
             from cw_platform.local_db.sync_reports import base_path_from_report_dir, recent_feature_reports
 
             reports = recent_feature_reports(base_path_from_report_dir(REPORT_DIR), limit=3)
             if not reports:
                 return
-            with self.lock:
-                seen: list[str] = list(self.data.get("ingested_runs") or [])
-            for report in reports:
-                run_id = str(report.get("run_id") or report.get("finished_at") or report.get("started_at") or "")
-                if not run_id:
-                    continue
-                if run_id in seen:
-                    continue
-                feats = report.get("features") or {}
-                any_rec = False
-                for name, lane in (feats or {}).items():
-                    a = int((lane or {}).get("added") or 0)
-                    r = int((lane or {}).get("removed") or 0)
-                    u = int((lane or {}).get("updated") or 0)
-                    if a or r or u:
-                        self.record_feature_totals(
-                            name,
-                            added=a,
-                            removed=r,
-                            updated=u,
-                            src="REPORT",
-                            run_id=run_id,
-                            expand_events=True,
-                        )
-                        any_rec = True
-                    ev = self.data.get("events") or []
-                    for kind, act in (
-                        ("spotlight_add", "add"),
-                        ("spotlight_remove", "remove"),
-                        ("spotlight_update", "update"),
-                    ):
-                        for it in (lane.get(kind) or [])[:12]:
-                            title = it.get("title") or ""
-                            key = it.get("key") or f"spot:{_canon_feature(name)}:{act}:{run_id}:{title[:32]}"
-                            typ = it.get("type") or ""
-                            src = it.get("source") or "REPORT"
-                            ts = int(it.get("ts") or time.time())
-                            ev.append(
-                                {
-                                    "ts": ts,
-                                    "action": act,
-                                    "feature": _canon_feature(name),
-                                    "key": key,
-                                    "source": src,
-                                    "title": title,
-                                    "type": typ,
-                                }
+            if not self.lock.acquire(blocking=wait):
+                return
+            try:
+                seen = set(sqlite_statistics.ingested_runs(self.base_path))
+                for report in reports:
+                    run_id = str(report.get("run_id") or report.get("finished_at") or report.get("started_at") or "")
+                    if not run_id or run_id in seen:
+                        continue
+                    totals: list[dict[str, Any]] = []
+                    events: list[dict[str, Any]] = []
+                    for name, lane in (report.get("features") or {}).items():
+                        a = int((lane or {}).get("added") or 0)
+                        r = int((lane or {}).get("removed") or 0)
+                        u = int((lane or {}).get("updated") or 0)
+                        if a or r or u:
+                            row, agg = self._feature_totals(
+                                name, added=a, removed=r, updated=u, src="REPORT", run_id=run_id, expand_events=True
                             )
-                    if ev:
-                        self.data["events"] = ev[-5000:]
-                if any_rec:
-                    with self.lock:
-                        seen.append(run_id)
-                        self.data["ingested_runs"] = seen[-50:]
-                        self._save()
-                break
+                            totals.append(row)
+                            events.extend(agg)
+                        for kind, act in (
+                            ("spotlight_add", "add"),
+                            ("spotlight_remove", "remove"),
+                            ("spotlight_update", "update"),
+                        ):
+                            for it in ((lane or {}).get(kind) or [])[:12]:
+                                title = it.get("title") or ""
+                                events.append(
+                                    {
+                                        "ts": int(it.get("ts") or time.time()),
+                                        "action": act,
+                                        "feature": _canon_feature(name),
+                                        "key": it.get("key") or f"spot:{_canon_feature(name)}:{act}:{run_id}:{title[:32]}",
+                                        "source": it.get("source") or "REPORT",
+                                        "title": title,
+                                        "type": it.get("type") or "",
+                                    }
+                                )
+                    sqlite_statistics.record(
+                        self.base_path,
+                        events=events,
+                        feature_totals=totals,
+                        ingested_runs=[run_id],
+                    )
+                    break
+            finally:
+                self.lock.release()
         except Exception:
             pass
 
@@ -589,302 +466,109 @@ class Stats:
         added[:] = [k for k in added if k not in taken]
         return pairs
 
-    # Refresh from state
-    def refresh_from_state(self, state: dict[str, Any]) -> dict[str, Any]:
-        self._ingest_latest_report_features_once()
-        now_epoch = int(time.time())
-        with self.lock:
-            ev = self.data.get("events") or []
-
-            prev_wl = {k: dict(v) for k, v in (self.data.get("current") or {}).items()}
-            cur_wl = self._build_union_map(state, "watchlist")
-
-            added_keys, removed_keys = sorted(set(cur_wl) - set(prev_wl)), sorted(set(prev_wl) - set(cur_wl))
-
-            for _rk, ak in self._pair_updates(prev_wl, cur_wl, removed_keys, added_keys):
-                am = cur_wl.get(ak) or {}
-                ev.append(
-                    {
-                        "ts": now_epoch,
-                        "action": "update",
-                        "feature": "watchlist",
-                        "key": ak,
-                        "source": am.get("src", ""),
-                        "title": am.get("title", ""),
-                        "type": am.get("type", ""),
-                    }
-                )
-
-            for k in added_keys:
-                m = cur_wl.get(k) or {}
-                ev.append(
-                    {
-                        "ts": now_epoch,
-                        "action": "add",
-                        "feature": "watchlist",
-                        "key": k,
-                        "source": m.get("src", ""),
-                        "title": m.get("title", ""),
-                        "type": m.get("type", ""),
-                    }
-                )
-            for k in removed_keys:
-                m = prev_wl.get(k) or {}
-                ev.append(
-                    {
-                        "ts": now_epoch,
-                        "action": "remove",
-                        "feature": "watchlist",
-                        "key": k,
-                        "source": m.get("src", ""),
-                        "title": m.get("title", ""),
-                        "type": m.get("type", ""),
-                    }
-                )
-
-            self.data["current"] = cur_wl
-            counters = self._ensure_counters()
-            counters["added"] = int(counters.get("added", 0)) + len(added_keys)
-            counters["removed"] = int(counters.get("removed", 0)) + len(removed_keys)
-            self.data["counters"] = counters
-            self.data["last_run"] = {
-                "added": len(added_keys),
-                "removed": len(removed_keys),
-                "ts": now_epoch,
-            }
-            samples = self.data.get("samples") or []
-            samples.append({"ts": now_epoch, "count": len(cur_wl)})
-            self.data["samples"] = samples[-4000:]
-
-            # feature lanes (history/ratings/playlists)
-            feats = ("history", "ratings", "playlists")
-            cur_by = dict(self.data.get("current_by_feature") or {})
-            for feat in feats:
-                prev_map = dict(cur_by.get(feat) or {})
-                cur_map = self._build_union_map(state, feat)
-                if not prev_map and not cur_map:
-                    cur_by[feat] = {}
-                    continue
-                adds, rems = sorted(set(cur_map) - set(prev_map)), sorted(set(prev_map) - set(cur_map))
-
-                for _rk, ak in self._pair_updates(prev_map, cur_map, rems, adds):
-                    am = cur_map.get(ak) or {}
-                    ev.append(
-                        {
-                            "ts": now_epoch,
-                            "action": "update",
-                            "feature": feat,
-                            "key": ak,
-                            "source": am.get("src", ""),
-                            "title": am.get("title", ""),
-                            "type": am.get("type", ""),
-                        }
-                    )
-
-                for k in adds:
-                    m = cur_map.get(k) or {}
-                    ev.append(
-                        {
-                            "ts": now_epoch,
-                            "action": "add",
-                            "feature": feat,
-                            "key": k,
-                            "source": m.get("src", ""),
-                            "title": m.get("title", ""),
-                            "type": m.get("type", ""),
-                        }
-                    )
-                for k in rems:
-                    m = prev_map.get(k) or {}
-                    ev.append(
-                        {
-                            "ts": now_epoch,
-                            "action": "remove",
-                            "feature": feat,
-                            "key": k,
-                            "source": m.get("src", ""),
-                            "title": m.get("title", ""),
-                            "type": m.get("type", ""),
-                        }
-                    )
-                cur_by[feat] = cur_map
-
-            self.data["current_by_feature"] = cur_by
-            self.data["events"] = (ev or [])[-5000:]
-            self._save()
-            return {
-                "now": len(cur_wl),
-                "week": self._count_at(now_epoch - 7 * 86400),
-                "month": self._count_at(now_epoch - 30 * 86400),
-            }
-
-    # Recording events and summaries
-    def record_event(
+    # Refresh from the state database
+    def refresh(
         self,
+        features: Iterable[str] | None = None,
         *,
-        action: str,
-        key: str,
-        source: str = "",
-        title: str = "",
-        typ: str = "",
-        feature: str | None = None,
-    ) -> None:
+        sample: bool = True,
+        passive: bool = False,
+        count_changes: bool = False,
+    ) -> dict[str, Any]:
+        wanted = set(features) if features is not None else set(_REFRESH_FEATURES)
         now_epoch = int(time.time())
-        with self.lock:
-            ev = self.data.get("events") or []
-            ev.append(
-                {
-                    "ts": now_epoch,
-                    "action": str(action or ""),
-                    "feature": _canon_feature(feature) if feature else None,
-                    "key": key,
-                    "source": source,
-                    "title": title,
-                    "type": typ,
-                }
-            )
-            self.data["events"] = ev[-5000:]
-            self._save()
+        now_count: int | None = None
+
+        def changes_for(feat: str) -> sqlite_statistics.Changes:
+            def build(result: Mapping[str, Any]) -> dict[str, Any]:
+                prev_map, cur_map = dict(result["removed"]), dict(result["added"])
+                adds, rems = sorted(cur_map), sorted(prev_map)
+                events = [self._event(now_epoch, "update", feat, ak, cur_map.get(ak) or {})
+                          for _rk, ak in self._pair_updates(prev_map, cur_map, rems, adds)]
+                events.extend(self._event(now_epoch, "add", feat, k, cur_map.get(k) or {}) for k in adds)
+                events.extend(self._event(now_epoch, "remove", feat, k, prev_map.get(k) or {}) for k in rems)
+                out: dict[str, Any] = {"events": events}
+                if feat == "watchlist" and count_changes:
+                    totals = {"added": len(adds), "removed": len(rems)}
+                    out.update(counters=totals, last_run={**totals, "ts": now_epoch})
+                return out
+            return build
+
+        if not self.lock.acquire(blocking=not passive):
+            return {}
+        try:
+            for feat in _REFRESH_FEATURES:
+                if feat not in wanted:
+                    continue
+                try:
+                    result = sqlite_statistics.refresh_feature(
+                        self.base_path, feat, self._describe, passive=passive, on_changes=changes_for(feat)
+                    )
+                except Exception as exc:
+                    _LOG.warning("statistics refresh for %s failed; it is retried on the next refresh: %s", feat, exc)
+                    continue
+                if result is not None and feat == "watchlist":
+                    now_count = int(result.get("count") or 0)
+            if "watchlist" in wanted and now_count is None:
+                now_count = sqlite_statistics.feature_count(self.base_path, "watchlist")
+            if sample and now_count is not None:
+                sqlite_statistics.record(self.base_path, samples=[{"ts": now_epoch, "count": now_count}])
+        finally:
+            self.lock.release()
+        if now_count is None:
+            return {}
+        return {
+            "now": now_count,
+            "week": self._count_at(now_epoch - 7 * 86400),
+            "month": self._count_at(now_epoch - 30 * 86400),
+        }
+
+    @staticmethod
+    def _event(ts: int, action: str, feature: str, key: str, m: Mapping[str, Any]) -> dict[str, Any]:
+        return {
+            "ts": ts,
+            "action": action,
+            "feature": feature,
+            "key": key,
+            "source": m.get("src", ""),
+            "title": m.get("title", ""),
+            "type": m.get("type", ""),
+        }
 
     def record_summary(self, added: int = 0, removed: int = 0) -> None:
-        now_epoch = int(time.time())
         with self.lock:
-            counters = self._ensure_counters()
-            counters["added"] = int(counters.get("added", 0)) + int(added or 0)
-            counters["removed"] = int(counters.get("removed", 0)) + int(removed or 0)
-            self.data["counters"] = counters
-            self.data["last_run"] = {
-                "added": int(added or 0),
-                "removed": int(removed or 0),
-                "ts": now_epoch,
-            }
-            self._save()
+            sqlite_statistics.record(
+                self.base_path,
+                counters={"added": int(added or 0), "removed": int(removed or 0)},
+                last_run={"added": int(added or 0), "removed": int(removed or 0), "ts": int(time.time())},
+            )
         self._ingest_latest_report_features_once()
 
     def reset(self) -> None:
         with self.lock:
             sqlite_statistics.clear_statistics(self.base_path)
-            self.data = {
-                "events": [],
-                "samples": [],
-                "current": {},
-                "current_by_feature": {},
-                "counters": {"added": 0, "removed": 0},
-                "last_run": {"added": 0, "removed": 0, "ts": 0},
-                "http": {"events": [], "counters": {}, "last": {}},
-                "feature_totals": [],
-                "ingested_runs": [],
-            }
-            self._save()
 
     # Overview snapshot
-    def overview(self, state: dict[str, Any] | None = None) -> dict[str, Any]:
-        self._ingest_latest_report_features_once()
+    def overview(self) -> dict[str, Any]:
+        self._ingest_latest_report_features_once(wait=False)
         now_epoch = int(time.time())
         week_floor = now_epoch - 7 * 86400
         month_floor = now_epoch - 30 * 86400
-        with self.lock:
-            cur_map = dict(self.data.get("current") or {})
-            if state:
-                cur_map = self._build_union_map(state, "watchlist")
-            counters = self._ensure_counters()
-            last_run = self.data.get("last_run") or {}
-            return {
-                "ok": True,
-                "generated_at": datetime.fromtimestamp(
-                    now_epoch, timezone.utc
-                ).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "now": len(cur_map),
-                "week": self._count_at(week_floor),
-                "month": self._count_at(month_floor),
-                "added": int(counters.get("added", 0)),
-                "removed": int(counters.get("removed", 0)),
-                "new": int(last_run.get("added") or 0),
-                "del": int(last_run.get("removed") or 0),
-                "by_source": self._counts_by_source(cur_map),
-                "window": {
-                    "week_start": datetime.fromtimestamp(
-                        week_floor, timezone.utc
-                    ).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    "month_start": datetime.fromtimestamp(
-                        month_floor, timezone.utc
-                    ).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                },
-            }
-
-    # HTTP recording
-    def record_http(
-        self,
-        *,
-        provider: str,
-        endpoint: str | None = None,
-        method: str | None = None,
-        status: int = 0,
-        ok: bool = False,
-        bytes_in: int = 0,
-        bytes_out: int = 0,
-        ms: int = 0,
-        rate_remaining: int | None = None,
-        rate_reset_iso: str | None = None,
-        **kw: Any,
-    ) -> None:
-        if endpoint is None and "path" in kw:
-            endpoint = kw.get("path")
-        if method is None and ("fn" in kw or "verb" in kw):
-            method = kw.get("fn") or kw.get("verb")
-        now_epoch = int(time.time())
-        evt: dict[str, Any] = {
-            "ts": now_epoch,
-            "provider": str(provider or "").upper(),
-            "endpoint": str(endpoint or ""),
-            "method": str(method or "").upper(),
-            "status": int(status or 0),
-            "ok": bool(ok),
-            "ms": int(ms or 0),
-            "bytes_in": int(bytes_in or 0),
-            "bytes_out": int(bytes_out or 0),
+        cur = list(sqlite_statistics.current_items(self.base_path, "watchlist"))
+        counters, last_run = sqlite_statistics.counters_and_last_run(self.base_path)
+        return {
+            "ok": True,
+            "generated_at": datetime.fromtimestamp(now_epoch, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "now": len(cur),
+            "week": self._count_at(week_floor),
+            "month": self._count_at(month_floor),
+            "added": int(counters.get("added", 0)),
+            "removed": int(counters.get("removed", 0)),
+            "new": int(last_run.get("added") or 0),
+            "del": int(last_run.get("removed") or 0),
+            "by_source": self._counts_by_source(cur),
+            "window": {
+                "week_start": datetime.fromtimestamp(week_floor, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "month_start": datetime.fromtimestamp(month_floor, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            },
         }
-        if rate_remaining is not None:
-            evt["rate_remaining"] = int(rate_remaining)
-        if rate_reset_iso:
-            evt["rate_reset"] = rate_reset_iso
-        with self.lock:
-            http = self.data.get("http")
-            if not isinstance(http, dict):
-                http = {"events": [], "counters": {}, "last": {}}
-                self.data["http"] = http
-            events: list[dict[str, Any]] = list(http.get("events") or [])
-            events.append(evt)
-            http["events"] = events[-2000:]
-            prov = evt["provider"] or "UNKNOWN"
-            ctr = http.get("counters") or {}
-            pc = ctr.get(prov) or {
-                "calls": 0,
-                "ok": 0,
-                "err": 0,
-                "bytes_in": 0,
-                "bytes_out": 0,
-                "ms_sum": 0,
-                "last_status": 0,
-                "last_ok": False,
-                "last_at": 0,
-                "last_rate_remaining": None,
-            }
-            pc["calls"] += 1
-            pc["ok"] += 1 if evt["ok"] else 0
-            pc["err"] += 0 if evt["ok"] else 1
-            pc["bytes_in"] += evt["bytes_in"]
-            pc["bytes_out"] += evt["bytes_out"]
-            pc["ms_sum"] += evt["ms"]
-            pc["last_status"] = evt["status"]
-            pc["last_ok"] = evt["ok"]
-            pc["last_at"] = now_epoch
-            if "rate_remaining" in evt:
-                pc["last_rate_remaining"] = evt["rate_remaining"]
-            ctr[prov] = pc
-            http["counters"] = ctr
-            last = http.get("last") or {}
-            key = f"{prov} {evt['method']} {evt['endpoint']}"
-            last[key] = evt
-            http["last"] = last
-            self._save()

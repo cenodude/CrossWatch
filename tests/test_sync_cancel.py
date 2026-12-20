@@ -5,7 +5,7 @@ import threading
 import types
 import json
 import time
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -213,7 +213,7 @@ def test_snapshot_build_aborts_instead_of_returning_a_partial_set() -> None:
         _snapshots.build_snapshots_for_feature(
             feature="watchlist",
             config={"plex": {}, "trakt": {}},
-            providers=providers,
+            providers=cast(Any, providers),
             snap_cache={},
             snap_ttl_sec=0,
             dbg=lambda *a, **k: None,
@@ -235,7 +235,7 @@ def _run_thread_harness(monkeypatch, tmp_path, run_result: dict[str, Any]) -> tu
         LOG_BUFFERS=log_buffers,
         RUNNING_PROCS={"SYNC": object()},
         SYNC_PROC_LOCK=threading.Lock(),
-        STATS=types.SimpleNamespace(refresh_from_state=lambda _s: None, record_summary=lambda *_a: None),
+        STATS=types.SimpleNamespace(refresh=lambda *_a, **_k: None, record_summary=lambda *_a: None),
         REPORT_DIR=tmp_path,
         strip_ansi=lambda value: str(value),
         _append_log=append_log,
@@ -492,7 +492,7 @@ def test_request_with_retries_exits_during_retry_sleep(monkeypatch) -> None:
     monkeypatch.setattr(_mod_common.time, "sleep", fake_sleep)
 
     with pytest.raises(run_control.SyncCancelled):
-        _mod_common.request_with_retries(session, "GET", "https://example.test", max_retries=3)
+        _mod_common.request_with_retries(cast(Any, session), "GET", "https://example.test", max_retries=3)
 
     assert session.calls == 1
     assert slept == [0.25]

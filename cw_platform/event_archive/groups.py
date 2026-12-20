@@ -772,27 +772,33 @@ def _persist_titles(conn: sqlite3.Connection, ids: list[int]) -> None:
     if not ids:
         return
     try:
-        from .context import best_title
+        from .context import best_title, title_keys, title_records
     except Exception:
         return
     updates: list[tuple[Any, Any, Any, int]] = []
     CHUNK = 400
+    rows: list[Any] = []
     for i in range(0, len(ids), CHUNK):
         chunk = ids[i:i + CHUNK]
         qm = ",".join("?" for _ in chunk)
         try:
-            rows = conn.execute(
+            rows.extend(conn.execute(
                 f"SELECT id, item_key, title, year, media_type, season, episode FROM events "
                 f"WHERE id IN ({qm}) AND item_key IS NOT NULL AND item_key<>''",
                 list(chunk),
-            ).fetchall()
+            ).fetchall())
         except Exception:
             return
+    if rows:
+        try:
+            records = title_records({key for r in rows for key in title_keys(r["item_key"], r["media_type"])})
+        except Exception:
+            records = {}
         for r in rows:
             d = dict(r)
             info = best_title(
                 d.get("item_key"), title=d.get("title"), media_type=d.get("media_type"),
-                season=d.get("season"), episode=d.get("episode"),
+                season=d.get("season"), episode=d.get("episode"), records=records,
             )
             if not info:
                 continue

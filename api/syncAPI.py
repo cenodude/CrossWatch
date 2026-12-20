@@ -1129,10 +1129,12 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
         added_res = int(result.get("added", 0))
         removed_res = int(result.get("removed", 0))
         try:
-            state = _load_state_features({"watchlist", "history", "ratings", "playlists"}) if write_state_json else {}
-            if state:
+            if write_state_json:
                 _STATS = _rt()[5]
-                _STATS.refresh_from_state(state)
+                try:
+                    _STATS.refresh({"watchlist", "history", "ratings", "playlists"})
+                except Exception as e:
+                    _append_log("SYNC", f"[!] Stats refresh failed: {e}")
                 _STATS.record_summary(added_res, removed_res)
                 try:
                     counts = _provider_counts_from_db()
@@ -1144,8 +1146,6 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
                         _PROVIDER_COUNTS_CACHE["data"] = counts
                 except Exception as e:
                     _append_log("SYNC", f"[!] Provider-counts cache warm failed: {e}")
-            elif write_state_json:
-                _append_log("SYNC", "[!] No state found after sync; stats not updated.")
             else:
                 _append_log("SYNC", "[i] State persistence disabled; state-backed stats skipped.")
         except Exception as e:
@@ -2926,6 +2926,10 @@ def api_pairs_delete(pair_id: str, purge_state: bool = True, request: Request = 
                 inventory_removed = int(clear_uncovered_inventory(CONFIG, cfg, pair).get("baselines") or 0)
                 if inventory_removed:
                     clear_caches()
+                    try:
+                        _rt()[5].refresh(sample=False)
+                    except Exception as e:
+                        state.setdefault("errors", []).append(f"stats: {e}")
             except Exception as e:
                 state.setdefault("errors", []).append(f"inventory: {e}")
         return {

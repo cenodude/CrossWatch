@@ -7,7 +7,7 @@ import json
 import sys
 import threading
 import types
-from typing import Any
+from typing import Any, Callable
 
 import pytest
 from fastapi import FastAPI
@@ -46,7 +46,7 @@ class Launcher:
     def __init__(self, result: dict[str, Any] | None = None) -> None:
         self.result = result or {"ok": True}
         self.calls: list[tuple[dict[str, Any], str]] = []
-        self.done = None
+        self.done: Callable[[dict[str, Any]], Any] = lambda _summary: None
 
     def __call__(self, pair, run_id, on_done):
         self.calls.append((dict(pair), run_id))
@@ -126,7 +126,8 @@ def test_import_runs_once_reports_progress_and_keeps_the_result(cfg, tmp_path, f
     assert final["state"] == "completed"
     assert (final["added"], final["added_by_feature"], final["updated"], final["unresolved"]) == (35, {"history": 30, "ratings": 5}, 1, 2)
     assert not tracker_import.busy()
-    assert TrackerStore(tmp_path / "desk").job("import")["state"] == "completed"
+    job_row = TrackerStore(tmp_path / "desk").job("import")
+    assert job_row is not None and job_row["state"] == "completed"
 
 
 @pytest.mark.parametrize(("summary", "state"), [
@@ -254,7 +255,7 @@ def _sync_harness(monkeypatch, tmp_path, running: bool = False):
         procs["SYNC"] = types.SimpleNamespace(is_alive=lambda: True)
     monkeypatch.setitem(sys.modules, "crosswatch", types.SimpleNamespace(
         LOG_BUFFERS=logs, RUNNING_PROCS=procs, SYNC_PROC_LOCK=threading.Lock(),
-        STATS=types.SimpleNamespace(refresh_from_state=lambda _s: None, record_summary=lambda *_a: None),
+        STATS=types.SimpleNamespace(refresh=lambda *_a, **_k: None, record_summary=lambda *_a: None),
         REPORT_DIR=tmp_path, strip_ansi=lambda value: str(value),
         _append_log=lambda kind, message: logs.setdefault(kind, []).append(str(message)),
         minimal=lambda value: value, canonical_key=lambda value: str(value),

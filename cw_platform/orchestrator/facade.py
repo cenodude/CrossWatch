@@ -216,8 +216,9 @@ class Orchestrator:
 
             try:
                 if hasattr(self.stats, "overview"):
-                    st = self.state_store.load_state_features({"watchlist"}) if self.write_state_json else {}
-                    ov = self.stats.overview(st)
+                    if self.write_state_json and hasattr(self.stats, "refresh"):
+                        self.stats.refresh({"watchlist"}, sample=False)
+                    ov = self.stats.overview()
                     self.emit("stats:overview", overview=ov)
             except Exception:
                 pass

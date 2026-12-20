@@ -15,15 +15,21 @@ def _state(pairs=None, **kwargs):
     return A._build_state_page(pairs, **{**defaults, **kwargs})
 
 
+def _serve(monkeypatch, items):
+    monkeypatch.setattr(A, "_analysis_pair_ids", lambda pairs: [])
+    monkeypatch.setattr(A, "_state_signature", lambda pairs: (False, (), "stamp"))
+    monkeypatch.setattr(A, "_scoped_rows", lambda pairs: items)
+
+
 @pytest.fixture
-def rows(monkeypatch):
+def rows(monkeypatch, config_base):
     items = [
         {"provider": "PLEX", "feature": A._ANALYZER_FEATURES[n % 5],
          "title": f"Movie {n:05d}", "type": "movie", "key": f"tmdb:{n}",
          "ids": {"tmdb": str(n)}}
         for n in range(50000)
     ]
-    monkeypatch.setattr(A, "_cached_scoped_rows", lambda pairs: (items, A._counts_from_rows(items)))
+    _serve(monkeypatch, items)
     return items
 
 
@@ -57,12 +63,12 @@ def test_bounded_pages_and_metadata_only_requests(rows):
     assert _state(feature="unsupported")["total"] == 0
 
 
-def test_episode_search_and_malformed_coordinates(monkeypatch):
+def test_episode_search_and_malformed_coordinates(monkeypatch, config_base):
     rows = [
         {"title": "Pilot", "series_title": "Series", "type": "episode", "season": 2, "episode": 3},
         {"title": "Broken metadata", "type": "episode", "season": "unknown", "episode": 1},
     ]
-    monkeypatch.setattr(A, "_cached_scoped_rows", lambda pairs: (rows, {}))
+    _serve(monkeypatch, rows)
     assert _state(q="series s02e03")["items"] == rows[:1]
     assert _state(sort="title")["items"] == list(reversed(rows))
 
@@ -74,8 +80,8 @@ def test_http_filters_preserve_managed_pair_scope(monkeypatch):
     monkeypatch.setattr(A, "pair_ids_for_user", lambda cfg, user: {"allowed"})
     def cached(pairs):
         captured.append(pairs)
-        return [], {}
-    monkeypatch.setattr(A, "_cached_scoped_rows", cached)
+        return []
+    monkeypatch.setattr(A, "_row_scopes", cached)
     app = FastAPI()
     app.include_router(A.router)
     with TestClient(app) as client:

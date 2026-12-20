@@ -434,9 +434,7 @@ def _bulk_delete(provider: str, keys_raw: list[Any], provider_instance: str | No
             _append_log("SYNC", f"[WL] delete on {p} failed: {e}")
 
     try:
-        fresh = _load_watchlist_state()
-        if fresh:
-            STATS.refresh_from_state(fresh)
+        STATS.refresh({"watchlist"}, count_changes=True)
     except Exception:
         pass
 
@@ -872,9 +870,7 @@ def api_watchlist_delete(
 
     if res.get("ok"):
         try:
-            state = _load_watchlist_state()
-            if state:
-                STATS.refresh_from_state(state)
+            STATS.refresh({"watchlist"}, count_changes=True)
         except Exception:
             pass
 

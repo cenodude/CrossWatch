@@ -6,11 +6,17 @@ from __future__ import annotations
 import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from cw_platform.id_map import canonical_key
 from services import snapshots
+
+
+def _resolved(found: dict[str, Any] | None) -> dict[str, Any]:
+    assert found is not None
+    return found
 
 
 MOVIE = {"type": "movie", "title": "Movie", "ids": {"tmdb": "121", "imdb": "tt0167261"}, "rating": 8}
@@ -67,7 +73,7 @@ def test_profile_and_dashboard_watchlist_wall_preserve_pair_count(monkeypatch):
     monkeypatch.setattr(wallAPI, "_wall_cache_put", lambda *args: None)
     app = FastAPI()
     wallAPI.register_wall(app)
-    endpoint = next(route.endpoint for route in app.routes if getattr(route, "path", "") == "/api/state/wall")
+    endpoint = next(getattr(route, "endpoint") for route in app.routes if getattr(route, "path", "") == "/api/state/wall")
     result = endpoint(request=None, both_only=False, active_only=False, limit=1, user_profile="", known_version="")
     assert result["total"] == 2
     assert len(result["items"]) == 1
@@ -222,10 +228,10 @@ def test_event_presence_does_not_match_other_media_type(monkeypatch, legacy, kin
     key = "tmdb:121" if legacy else canonical_key(record)
     state = {"providers": {"CROSSWATCH": {"watchlist": {"baseline": {"items": {key: record}}}}}}
     monkeypatch.setattr(analyzer, "_load_state", lambda *a, **kw: state)
-    assert context.current_analyzer_findings("tmdb:121", "watchlist", kind)["count"] == 1
+    assert _resolved(context.current_analyzer_findings("tmdb:121", "watchlist", kind))["count"] == 1
     other = "movie" if kind == "show" else "show"
-    assert context.current_analyzer_findings("tmdb:121", "watchlist", other)["count"] == 0
-    assert context.current_analyzer_findings("tmdb:121#show", "watchlist")["count"] == int(kind == "show")
+    assert _resolved(context.current_analyzer_findings("tmdb:121", "watchlist", other))["count"] == 0
+    assert _resolved(context.current_analyzer_findings("tmdb:121#show", "watchlist"))["count"] == int(kind == "show")
 
 
 @pytest.mark.parametrize("legacy", [False, True])
@@ -239,18 +245,17 @@ def test_event_titles_preserve_movie_show_pair(monkeypatch, legacy, reverse):
     states = [{"providers": {"CROSSWATCH": {"ratings": {"baseline": {"items": {
         ("tmdb:121" if legacy else canonical_key(row)): row,
     }}}}}} for row in records]
-    monkeypatch.setattr(context, "_TITLE_CACHE", {"index": None, "ts": 0.0})
     monkeypatch.setattr(context, "_baseline_states", lambda: states)
     monkeypatch.setattr(context, "_iter_state_files", lambda *a, **kw: iter(()))
-    assert context.resolve_title("tmdb:121", "movie")["title"] == "Movie"
-    assert context.resolve_title("tmdb:121", "show")["title"] == "Show"
-    assert context.resolve_title("tmdb:121#show")["title"] == "Show"
+    assert _resolved(context.resolve_title("tmdb:121", "movie"))["title"] == "Movie"
+    assert _resolved(context.resolve_title("tmdb:121", "show"))["title"] == "Show"
+    assert _resolved(context.resolve_title("tmdb:121#show"))["title"] == "Show"
 
 
 def test_show_event_has_no_movie_title_fallback(monkeypatch):
     from cw_platform.event_archive import context
 
-    monkeypatch.setattr(context, "_title_index", lambda: {"tmdb:121": MOVIE})
+    monkeypatch.setattr(context, "title_records", lambda keys: {"tmdb:121": MOVIE})
     assert context.resolve_title("tmdb:121#show", "show") is None
     assert context.resolve_title("tmdb:121", "show") is None
 
@@ -259,8 +264,8 @@ def test_event_episode_exact_title_keeps_priority(monkeypatch):
     from cw_platform.event_archive import context
 
     episode = {"type": "episode", "title": "Episode", "season": 1, "episode": 2}
-    monkeypatch.setattr(context, "_title_index", lambda: {"tmdb:121": MOVIE, "tmdb:121#s01e02": episode})
-    assert context.resolve_title("tmdb:121#s01e02")["title"] == "Episode"
+    monkeypatch.setattr(context, "title_records", lambda keys: {"tmdb:121": MOVIE, "tmdb:121#s01e02": episode})
+    assert _resolved(context.resolve_title("tmdb:121#s01e02"))["title"] == "Episode"
 
 
 @pytest.mark.parametrize("present_kind", ["movie", "show"])

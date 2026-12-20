@@ -1040,6 +1040,94 @@ def load_pair_state(base_path: str | Path, pair_scope: str, features: Iterable[s
         return state
 
 
+_MATCH_CHUNK = 400
+
+
+def baseline_rows_matching(
+    base_path: str | Path,
+    features: Sequence[str],
+    item_keys: Iterable[str],
+    ids: Mapping[str, Iterable[str]],
+    pair_scopes: Sequence[tuple[str, str]] | None,
+) -> list[tuple[str, dict[str, Any]]]:
+    order = [str(feature).strip().lower() for feature in features if str(feature).strip()]
+    keys = sorted({str(key) for key in item_keys if key})
+    values = {ns: sorted({str(v).strip().lower() for v in vals if str(v).strip()}) for ns, vals in ids.items() if ns in ID_KEYS}
+    values = {ns: vals for ns, vals in values.items() if vals}
+    if not order or not (keys or values) or (pair_scopes is not None and not pair_scopes):
+        return []
+    rank = {feature: position for position, feature in enumerate(order)}
+    scope_rank = {(str(scope), str(feature).lower()): position for position, (scope, feature) in enumerate(pair_scopes or ())}
+    out: list[tuple[tuple[Any, ...], str, dict[str, Any]]] = []
+    with _LOCK:
+        conn = get_conn(base_path)
+        if conn is None:
+            return []
+        marks = ",".join("?" for _ in order)
+        if pair_scopes is None:
+            table = "baseline_items"
+            states = [row for row in conn.execute(
+                f"SELECT id, provider, instance, feature FROM provider_feature_state WHERE feature IN ({marks})", order
+            ).fetchall() if not is_sync_user_instance(row["instance"])]
+            place = {int(row["id"]): (0,) for row in states}
+        else:
+            table = "pair_baseline_items"
+            scopes = sorted({scope for scope, _ in scope_rank})
+            states = [row for row in conn.execute(
+                f"SELECT id, pair_scope, provider, instance, feature FROM pair_feature_state WHERE feature IN ({marks}) "
+                f"AND pair_scope IN ({','.join('?' for _ in scopes)})", [*order, *scopes]
+            ).fetchall() if (str(row["pair_scope"]), str(row["feature"])) in scope_rank]
+            place = {int(row["id"]): (scope_rank[(str(row["pair_scope"]), str(row["feature"]))],) for row in states}
+        if states:
+            place = {
+                int(row["id"]): (*place[int(row["id"])], str(row["provider"]).upper(), str(row["instance"] or "default") != "default",
+                                 str(row["instance"] or "default"), rank.get(str(row["feature"]), len(rank)), int(row["id"]))
+                for row in states
+            }
+        state_ids = sorted(place) if states else []
+        seen: set[tuple[int, str]] = set()
+        pool: dict[Any, Any] = {}
+
+        def collect(sql: str, params: list[Any]) -> None:
+            cur = conn.execute(sql, params)
+            read = _item_reader([column[0] for column in cur.description])
+            for row in cur:
+                mark = (int(row["provider_state_id"]), str(row["item_key"]))
+                if mark in seen:
+                    continue
+                seen.add(mark)
+                out.append(((*place[mark[0]], mark[1]), mark[1], read(row, pool)))
+
+        wanted = {ns: set(vals) for ns, vals in values.items()}
+        columns = [(ns, f"{prefix}ids_{ns}") for ns in wanted for prefix in ("", "show_")]
+        for start in range(0, len(state_ids), _MATCH_CHUNK):
+            part = state_ids[start:start + _MATCH_CHUNK]
+            in_states = ",".join("?" for _ in part)
+            for k in range(0, len(keys), _MATCH_CHUNK):
+                chunk = keys[k:k + _MATCH_CHUNK]
+                collect(f"SELECT * FROM {table} WHERE provider_state_id IN ({in_states}) AND item_key IN ({','.join('?' for _ in chunk)})",
+                        [*part, *chunk])
+            if not columns:
+                continue
+            found: dict[int, set[str]] = {}
+            scan = conn.execute(
+                f"SELECT provider_state_id, item_key, {', '.join(column for _, column in columns)} FROM {table} "
+                f"WHERE provider_state_id IN ({in_states})",
+                part,
+            )
+            for row in scan:
+                if any(str(row[column] or "").strip().lower() in wanted[ns] for ns, column in columns):
+                    found.setdefault(int(row["provider_state_id"]), set()).add(str(row["item_key"]))
+            for state_id, matched in found.items():
+                listed = sorted(matched)
+                for k in range(0, len(listed), _MATCH_CHUNK):
+                    chunk = listed[k:k + _MATCH_CHUNK]
+                    collect(f"SELECT * FROM {table} WHERE provider_state_id=? AND item_key IN ({','.join('?' for _ in chunk)})",
+                            [state_id, *chunk])
+    out.sort(key=lambda row: row[0])
+    return [(key, item) for _, key, item in out]
+
+
 def pair_state_updated_at(base_path: str | Path, pair_scope: str, features: Iterable[str]) -> int:
     wanted = sorted(set(features))
     if not wanted:
