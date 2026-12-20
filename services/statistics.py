@@ -130,6 +130,9 @@ class Stats:
     def data(self) -> dict[str, Any]:
         return sqlite_statistics.load_statistics(self.base_path)
 
+    def insight_data(self, *, samples: int, http: bool) -> dict[str, Any]:
+        return sqlite_statistics.load_insight_statistics(self.base_path, samples=samples, http=http)
+
     def raw(self) -> dict[str, Any]:
         out = self.data
         inventories = sqlite_statistics.current_inventories(self.base_path)

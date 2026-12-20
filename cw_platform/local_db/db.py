@@ -9,6 +9,7 @@ import sqlite3
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ _LAST_WARNING: dict[str, float] = {}
 _SUPPRESSED: dict[str, int] = {}
 _WRITERS: dict[int, tuple[str, str, float, float]] = {}
 _STORAGE_CHECKED: set[str] = set()
+_SCHEMA_READY: dict[tuple[str, str], tuple[Any, ...]] = {}
 # A connection owns its transaction state. Sharing it between workers allows
 # one worker's commit/rollback to affect another worker's writes.
 _CONNECTIONS: dict[threading.Thread, tuple[str, sqlite3.Connection, tuple[int, int] | None]] = {}
@@ -178,7 +180,7 @@ def connect(
         _apply_pragmas(conn)
         from .schema import apply_schema
 
-        apply_schema(conn)
+        ensure_schema(conn, "local", apply_schema)
     except Exception:
         try:
             conn.close()
@@ -206,6 +208,28 @@ def _check_storage(path: Path) -> None:
             key,
             info["filesystem"],
         )
+
+
+def _schema_mark(conn: sqlite3.Connection) -> tuple[Any, ...] | None:
+    row = conn.execute("PRAGMA database_list").fetchone()
+    path = str(row[2] or "") if row is not None else ""
+    fid = _file_id(path) if path else None
+    if fid is None:
+        return None
+    schema_version = int(conn.execute("PRAGMA schema_version").fetchone()[0] or 0)
+    user_version = int(conn.execute("PRAGMA user_version").fetchone()[0] or 0)
+    return (path, *fid, schema_version, user_version)
+
+
+def ensure_schema(conn: sqlite3.Connection, name: str, apply: Callable[[sqlite3.Connection], Any]) -> None:
+    mark = _schema_mark(conn)
+    if mark is not None and _SCHEMA_READY.get((name, mark[0])) == mark:
+        return
+    apply(conn)
+    mark = _schema_mark(conn)
+    if mark is not None:
+        with _LOCK:
+            _SCHEMA_READY[(name, mark[0])] = mark
 
 
 def _file_id(path: str) -> tuple[int, int] | None:

@@ -219,6 +219,52 @@ def test_custom_mapping_converges_with_plex_key(index: Path, custom_mapping: Non
     assert canonical_key(next(iter(orphan.values()))) == f"tmdb:{TMDB}#show"
 
 
+def test_pair_enrichment_reads_the_override_rules_once(index: Path, custom_mapping: None, monkeypatch) -> None:
+    lookups: list[int] = []
+    real = ovr.overrides_path
+
+    def counted() -> Path:
+        lookups.append(1)
+        return real()
+
+    monkeypatch.setattr(ovr, "overrides_path", counted)
+    items = {f"o{n}": {"type": "show", "title": f"Orphan {n}", "ids": {"simkl": ORPHAN_SIMKL}} for n in range(5)}
+    out = enrich_index_for_pair(items, CFG, "SIMKL", "PLEX")
+    assert len(lookups) == 1
+    assert out and all(canonical_key(item) == f"tmdb:{TMDB}#show" for item in out.values())
+
+
+def test_pair_enrichment_finds_the_anime_database_once_per_step(index: Path, monkeypatch) -> None:
+    lookups: list[int] = []
+    real = storage.paths
+
+    def counted(*args: Any, **kwargs: Any) -> dict[str, Path]:
+        lookups.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(storage, "paths", counted)
+    one = enrich_index_for_pair({"a0": _simkl_anime()}, CFG, "SIMKL", "PLEX")
+    per_step = len(lookups)
+    lookups.clear()
+    many = enrich_index_for_pair({f"a{n}": _simkl_anime() for n in range(5)}, CFG, "SIMKL", "PLEX")
+    assert len(lookups) == per_step
+    assert set(one) == set(many) and next(iter(many.values()))["ids"]["mal"] == MAL
+
+
+def test_pinned_reader_is_not_affected_by_the_shared_reader(index: Path) -> None:
+    with storage.pinned_reader("v3"):
+        storage.close_readers()
+        assert storage.query_edges("v3", "mal", MAL)
+    assert storage.query_edges("v3", "mal", MAL)
+
+
+def test_pinned_reader_does_not_create_a_missing_database(config_base: Path) -> None:
+    db = storage.paths("v9")["db"]
+    with storage.pinned_reader("v9"):
+        assert storage.query_edges("v9", "mal", MAL) == []
+    assert not db.exists()
+
+
 def test_custom_mapping_outranks_the_dataset(index: Path) -> None:
     ovr.upsert_override(
         {

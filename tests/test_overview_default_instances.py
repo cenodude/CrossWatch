@@ -5,8 +5,9 @@ from __future__ import annotations
 
 from copy import deepcopy
 from types import SimpleNamespace
+from typing import cast
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from api import activityAPI, appAuthAPI, eventsAPI, insightAPI, watchlistAPI
@@ -25,9 +26,9 @@ def _cfg():
     }
 
 
-def _request(user, query=SCOPE, header=""):
-    return SimpleNamespace(state=SimpleNamespace(cw_user=user), cookies={},
-                           query_params={"user_profile": query}, headers={"x-cw-view-as": header})
+def _request(user, query=SCOPE, header="") -> Request:
+    return cast(Request, SimpleNamespace(state=SimpleNamespace(cw_user=user), cookies={},
+                                         query_params={"user_profile": query}, headers={"x-cw-view-as": header}))
 
 
 def test_default_scope_does_not_create_or_impersonate_a_profile(monkeypatch):
@@ -117,11 +118,11 @@ def test_default_scope_filters_event_details_and_calendar(monkeypatch):
 def test_insights_default_totals_exclude_named_instances(monkeypatch):
     cfg = _cfg()
     lane = lambda title: {"watchlist": {"baseline": {"items": {title: {"type": "movie", "title": title}}}}}
-    state = {"providers": {"PLEX": {**lane("Admin"), "instances": {"PLEX-P01": lane("Alice")}}}}
     wall = [
         {"key": "admin", "type": "movie", "sources_by_provider": {"plex": ["default"]}},
         {"key": "alice", "type": "movie", "sources_by_provider": {"plex": ["PLEX-P01"]}},
     ]
+    state = {"providers": {"PLEX": {**lane("Admin"), "instances": {"PLEX-P01": lane("Alice")}}}, "wall": wall}
     events = [
         {"feature": "watchlist", "action": "add", "source": "PLEX", "source_instance": "default", "key": "admin"},
         {"feature": "watchlist", "action": "add", "source": "PLEX", "source_instance": "PLEX-P01", "key": "alice"},

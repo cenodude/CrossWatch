@@ -496,7 +496,6 @@ def register_insights(app: FastAPI) -> None:
         STATS = getattr(CW, "STATS", None)
         REPORT_DIR = getattr(CW, "REPORT_DIR", None)
         CACHE_DIR = getattr(CW, "CACHE_DIR", None)
-        _load_wall_snapshot = getattr(CW, "_load_wall_snapshot", lambda: [])
         _append_log = getattr(CW, "_append_log", lambda *a, **k: None)
         
         def _series_title_for_event(e: dict[str, Any]) -> str:
@@ -1208,7 +1207,7 @@ def register_insights(app: FastAPI) -> None:
 
             return merged or list(base_feats)
 
-        feature_keys = _features_from(getattr(STATS, "data", {}) or {})
+        feature_keys = _features_from({} if hasattr(STATS, "insight_data") else (getattr(STATS, "data", {}) or {}))
         state_features = set(feature_keys)
         state_features.update(base_feats)
         events_raw: list[dict[str, Any]] = []
@@ -1951,7 +1950,13 @@ def register_insights(app: FastAPI) -> None:
             lock = getattr(STATS, "lock", None) or nullcontext()
             try:
                 with lock:
-                    data = STATS.data or {}
+                    if hasattr(STATS, "insight_data"):
+                        data = STATS.insight_data(
+                            samples=0 if wanted_instances else max(0, int(limit_samples)),
+                            http=not wanted_instances,
+                        )
+                    else:
+                        data = STATS.data or {}
                 samples_raw = [] if wanted_instances else list((data or {}).get("samples") or [])
                 
                 events_raw = list((data or {}).get("events") or [])
@@ -2027,16 +2032,13 @@ def register_insights(app: FastAPI) -> None:
 
             wall_raw = build_watchlist(_state(), tmdb_ok=False)
         else:
-            wall_raw = _load_wall_snapshot()
+            cached_wall = (derived or {}).get("wall")
+            wall_raw = list(cached_wall) if isinstance(cached_wall, list) else list((_state() or {}).get("wall") or [])
         wall: list[Any]
         if isinstance(wall_raw, list):
             wall = wall_raw
         else:
             wall = []
-
-        if not wall and not media_scope.active({"watchlist"}):
-            cached_wall = (derived or {}).get("wall")
-            wall = list(cached_wall) if isinstance(cached_wall, list) else list((_state() or {}).get("wall") or [])
         if wanted_instances:
             wall = [item for item in wall if isinstance(item, dict) and _item_matches_scope(item)]
 

@@ -706,3 +706,77 @@ def test_same_name_and_year_with_other_tmdb_ids_stay_apart(base: Path, monkeypat
     assert stats.refresh({"watchlist"})["now"] == 3
     _save(base, "SIMKL", "watchlist", {"s": {"type": "movie", "title": "The Movie", "year": 2020}})
     assert stats.refresh({"watchlist"})["now"] == 3
+
+
+def _insights_client(stats: Stats, config_dir: Path, monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from api import insightAPI as insight_api
+
+    cw = SimpleNamespace(STATS=stats, REPORT_DIR=None, CACHE_DIR=None, _load_wall_snapshot=lambda: [], _append_log=lambda *a, **k: None)
+    monkeypatch.setattr(insight_api, "_env", lambda: (cw, lambda: {}, lambda _cfg: None, lambda *a, **k: None))
+    monkeypatch.setattr(insight_api, "_load_state_features", lambda _features: {})
+    monkeypatch.setattr(insight_api, "CONFIG", config_dir)
+    monkeypatch.setenv("CONFIG_BASE", str(config_dir))
+    app = FastAPI()
+    insight_api.register_insights(app)
+    return TestClient(app)
+
+
+class _NoFullLoad(Stats):
+    @property
+    def data(self) -> dict[str, Any]:
+        raise AssertionError("full statistics loaded")
+
+
+def test_insight_read_returns_only_the_requested_parts(base: Path) -> None:
+    sqlite_statistics.record(
+        base,
+        samples=[{"ts": 100 + i, "count": i} for i in range(10)],
+        events=[{"ts": i, "action": "add", "feature": "watchlist", "key": f"k{i}"} for i in range(3)],
+    )
+    full = sqlite_statistics.load_statistics(base)
+
+    narrow = sqlite_statistics.load_insight_statistics(base, samples=4, http=False)
+    assert narrow.get("samples") == full["samples"][-4:]
+    assert narrow["events"] == full["events"]
+    assert "http" not in narrow
+
+    every = sqlite_statistics.load_insight_statistics(base, samples=100, http=True)
+    assert every["samples"] == full["samples"]
+    assert every["http"] == full["http"]
+    assert sqlite_statistics.load_insight_statistics(base, samples=0, http=False).get("samples") is None
+
+
+def test_insights_endpoint_does_not_load_all_statistics(base: Path, monkeypatch) -> None:
+    import time
+
+    now = int(time.time())
+    sqlite_statistics.record(
+        base,
+        samples=[{"ts": now - 100 + i, "count": i} for i in range(10)],
+        events=[{"ts": now - 60, "action": "remove", "feature": "watchlist", "key": f"k{i}"} for i in range(3)],
+    )
+    calls: list[dict[str, Any]] = []
+    narrow = sqlite_statistics.load_insight_statistics
+
+    def spy(base_path, **kwargs):
+        calls.append(kwargs)
+        return narrow(base_path, **kwargs)
+
+    monkeypatch.setattr(sqlite_statistics, "load_insight_statistics", spy)
+    client = _insights_client(_NoFullLoad(base / "statistics.json"), base, monkeypatch)
+
+    data = client.get("/api/insights?limit_samples=3&history=0&include_events=0").json()
+    assert [row["ts"] for row in data["series"]] == [now - 93, now - 92, now - 91]
+    assert data["events"] == []
+    assert (data["features"]["watchlist"]["week_removed"], data["features"]["watchlist"]["month_removed"]) == (3, 3)
+    assert calls == [{"samples": 3, "http": True}]
+
+    data = client.get("/api/insights?limit_samples=0&history=0&include_events=1").json()
+    assert data["series"] == []
+    assert sorted(e["key"] for e in data["events"]) == ["k0", "k1", "k2"]
+    assert calls[-1] == {"samples": 0, "http": True}

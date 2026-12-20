@@ -308,28 +308,7 @@ def load_statistics(base_path: str | Path) -> dict[str, Any]:
                 "updated": int(last_run["updated"] or 0),
                 "ts": int(last_run["ts"] or 0),
             }
-        http_events = conn.execute("SELECT * FROM statistics_http_events ORDER BY id").fetchall()
-        http_counters = conn.execute("SELECT * FROM statistics_http_counters ORDER BY provider").fetchall()
-        http_last = conn.execute("SELECT * FROM statistics_http_last ORDER BY request_key").fetchall()
-        out["http"] = {
-            "events": [_row_to_http(row) for row in http_events],
-            "counters": {
-                str(row["provider"]): {
-                    "calls": int(row["calls"] or 0),
-                    "ok": int(row["ok"] or 0),
-                    "err": int(row["err"] or 0),
-                    "bytes_in": int(row["bytes_in"] or 0),
-                    "bytes_out": int(row["bytes_out"] or 0),
-                    "ms_sum": int(row["ms_sum"] or 0),
-                    "last_status": int(row["last_status"] or 0),
-                    "last_ok": bool(row["last_ok"]),
-                    "last_at": int(row["last_at"] or 0),
-                    "last_rate_remaining": row["last_rate_remaining"],
-                }
-                for row in http_counters
-            },
-            "last": {str(row["request_key"]): _row_to_http(row) for row in http_last},
-        }
+        out["http"] = _load_http(conn)
         feature_totals = conn.execute("SELECT * FROM statistics_feature_totals ORDER BY id").fetchall()
         out["feature_totals"] = [
             {
@@ -347,6 +326,52 @@ def load_statistics(base_path: str | Path) -> dict[str, Any]:
         ingested = conn.execute("SELECT run_id FROM statistics_ingested_runs ORDER BY id").fetchall()
         out["ingested_runs"] = [str(row["run_id"] or "") for row in ingested if row["run_id"]]
         return ensure_shape(out)
+
+
+def _load_http(conn: Any) -> dict[str, Any]:
+    http_events = conn.execute("SELECT * FROM statistics_http_events ORDER BY id").fetchall()
+    http_counters = conn.execute("SELECT * FROM statistics_http_counters ORDER BY provider").fetchall()
+    http_last = conn.execute("SELECT * FROM statistics_http_last ORDER BY request_key").fetchall()
+    return {
+        "events": [_row_to_http(row) for row in http_events],
+        "counters": {
+            str(row["provider"]): {
+                "calls": int(row["calls"] or 0),
+                "ok": int(row["ok"] or 0),
+                "err": int(row["err"] or 0),
+                "bytes_in": int(row["bytes_in"] or 0),
+                "bytes_out": int(row["bytes_out"] or 0),
+                "ms_sum": int(row["ms_sum"] or 0),
+                "last_status": int(row["last_status"] or 0),
+                "last_ok": bool(row["last_ok"]),
+                "last_at": int(row["last_at"] or 0),
+                "last_rate_remaining": row["last_rate_remaining"],
+            }
+            for row in http_counters
+        },
+        "last": {str(row["request_key"]): _row_to_http(row) for row in http_last},
+    }
+
+
+def load_insight_statistics(base_path: str | Path, *, samples: int, http: bool) -> dict[str, Any]:
+    with _LOCK:
+        conn = get_conn(base_path)
+        if conn is None:
+            return {}
+        out: dict[str, Any] = {}
+        generated_at = _get_statistics_meta(conn, "generated_at")
+        if generated_at:
+            out["generated_at"] = generated_at
+        if samples > 0:
+            rows = conn.execute(
+                "SELECT ts,count FROM statistics_samples WHERE feature='watchlist' ORDER BY ts DESC, id DESC LIMIT ?",
+                (int(samples),),
+            ).fetchall()
+            out["samples"] = [{"ts": int(row["ts"] or 0), "count": int(row["count"] or 0)} for row in reversed(rows)]
+        out["events"] = [_row_to_event(row) for row in conn.execute("SELECT * FROM statistics_events ORDER BY id").fetchall()]
+        if http:
+            out["http"] = _load_http(conn)
+        return out
 
 
 _TRIM = (
