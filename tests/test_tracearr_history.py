@@ -121,14 +121,13 @@ def test_epoch_dates_and_missing_date_fallback(factory, stopped, started, expect
         assert next(iter(snapshot.values()))["watched_at"] == expected
 
 
-def test_episode_keys_on_show_ids_not_episode_ids() -> None:
+def test_episode_keys_on_show_ids_and_keeps_its_own_ids() -> None:
     idx = history.build_index(_adapter(_Client([[_episode()]])))
 
     assert list(idx) == ["tmdb:103516#s04e09"]
     item = idx["tmdb:103516#s04e09"]
     assert item["show_ids"] == SHOW_IDS
-    assert item["ids"]["plex"] == "43892"
-    assert "7193803" not in item["ids"].values()
+    assert item["ids"] == {"imdb": "tt37231069", "tmdb": "7193803", "tvdb": "11760816", "plex": "48793"}
     assert item["series_title"] == "Star Trek: Strange New Worlds"
 
 
@@ -224,21 +223,32 @@ def test_unlinked_episode_does_not_borrow_across_servers() -> None:
     assert sorted(idx) == ["tmdb:103516#s04e09"]
 
 
-def test_unlinked_episode_falls_back_to_the_local_show_key() -> None:
+def test_unlinked_episode_without_show_ids_is_dropped() -> None:
     unlinked = _episode(show_media_id=None, show_title="Unknown Show")
 
-    idx = history.build_index(_adapter(_Client([[unlinked]])))
+    assert history.build_index(_adapter(_Client([[unlinked]]))) == {}
 
-    assert list(idx) == ["plex:43892#s04e09"]
-    assert "show_ids" not in idx["plex:43892#s04e09"]
+
+def test_episode_without_own_ids_keeps_the_show_ids() -> None:
+    row = _episode(imdb_id=None, tmdb_id=None, tvdb_id=None)
+
+    item = history.build_index(_adapter(_Client([[row]])))["tmdb:103516#s04e09"]
+
+    assert item["ids"] == {**SHOW_IDS, "plex": "48793"}
+
+
+def test_movie_with_only_a_local_key_is_dropped() -> None:
+    row = _movie(imdb_id=None, tmdb_id=None, tvdb_id=None)
+
+    assert history.build_index(_adapter(_Client([[row]]))) == {}
 
 
 def test_jellyfin_rows_use_the_jellyfin_local_key() -> None:
-    row = _movie(server_type="jellyfin", imdb_id=None, tmdb_id=None, tvdb_id=None, rating_key="abc123")
+    row = _movie(server_type="jellyfin", imdb_id=None, tvdb_id=None, rating_key="abc123")
 
     idx = history.build_index(_adapter(_Client([[row]])))
 
-    assert list(idx.values())[0]["ids"] == {"jellyfin": "abc123"}
+    assert list(idx.values())[0]["ids"] == {"tmdb": "157336", "jellyfin": "abc123"}
 
 
 def test_writes_are_read_only_noops() -> None:

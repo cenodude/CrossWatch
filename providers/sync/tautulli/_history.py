@@ -1,10 +1,17 @@
 # providers/sync/tautulli/_history.py
+# CrossWatch - Tautulli history reader
+# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from contextlib import nullcontext
 from datetime import datetime, timezone
 import re
 from typing import Any
+
+import requests
+
+from cw_platform import capture_mode
 
 from .._pagination import PageGuard
 from cw_platform.run_control import raise_if_cancelled
@@ -12,11 +19,13 @@ from cw_platform.run_control import raise_if_cancelled
 from cw_platform.history_events import history_sync_key, minimal_history_item
 from cw_platform.id_map import canonical_key, ids_from_guid
 
-from ._common import make_logger
+from ._common import make_logger, read_json, state_file, state_writable, write_json
 
 
 _EXT_ID_KEYS = ("tmdb", "imdb", "tvdb", "trakt", "simkl")
 _log = make_logger("history")
+_DEAD_KEYS_NAME = "tautulli_dead_keys.json"
+_DEAD_KEYS_VERSION = 1
 
 
 def _cfg_get(adapter: Any, key: str, default: Any = None) -> Any:
@@ -66,6 +75,14 @@ def _to_int(v: Any) -> int | None:
     if not s or not s.isdigit():
         return None
     return int(s)
+
+
+def _first_int(row: Mapping[str, Any], *keys: str) -> int | None:
+    for key in keys:
+        value = _to_int(row.get(key))
+        if value is not None:
+            return value
+    return None
 
 
 def _to_int_total(v: Any) -> int | None:
@@ -168,6 +185,81 @@ def _collect_guids(obj: Any) -> list[str]:
             if "guid" in str(k).lower():
                 _add(v)
     return out
+
+
+def _is_live(row: Mapping[str, Any]) -> bool:
+    return _to_int(row.get("live")) == 1 or str(row.get("guid") or "").lower().startswith("tv.plex.xmltv://")
+
+
+def _plex_token(adapter: Any) -> str:
+    block = _cfg_get(adapter, "plex", {})
+    if not isinstance(block, Mapping):
+        return ""
+    instances = block.get("instances")
+    blocks = [block, *(instances.values() if isinstance(instances, Mapping) else ())]
+    for b in blocks:
+        if isinstance(b, Mapping):
+            token = str(b.get("account_token") or b.get("token") or "").strip()
+            if token:
+                return token
+    return ""
+
+
+class _PlexGuids:
+    def __init__(self, token: str) -> None:
+        self.token = token
+        self.off = not token
+        self.lookups = 0
+        self._resolve: Any = None
+        self._warned = False
+
+    def ids(self, kind: str, guid: Any) -> dict[str, str]:
+        g = _clean_guid(str(guid or ""))
+        if not g.lower().startswith("plex://"):
+            return {}
+        if not self.token and not self._warned:
+            self._warned = True
+            _log("plex_lookup_off", level="warn", reason="no_plex_account")
+        if self.off:
+            return {}
+        from providers.sync.plex import _common as plex_common, _recovery as plex_recovery
+
+        capture = capture_mode.capture("PLEX", feature="history") if capture_mode.active("TAUTULLI") else nullcontext()
+        with capture, plex_common.isolated_plex_context():
+            plex_common.configure_plex_context(baseurl=None, token=self.token, account_token=self.token)
+            try:
+                if self._resolve is None:
+                    self._resolve = plex_recovery.guid_resolver(self.token)
+                self.lookups += 1
+                return dict(self._resolve(kind, g))
+            except PermissionError:
+                self.off = True
+                _log("plex_lookup_off", level="warn", reason="token_rejected")
+                return {}
+            except requests.RequestException as e:
+                _log("plex_lookup_failed", level="warn", error=type(e).__name__)
+                raise RuntimeError("tautulli_history_plex_lookup_failed") from e
+
+
+def _load_dead_keys() -> tuple[set[str], set[str]]:
+    data = read_json(state_file(_DEAD_KEYS_NAME))
+    if data.get("version") != _DEAD_KEYS_VERSION:
+        return set(), set()
+
+    def _keys(name: str) -> set[str]:
+        raw = data.get(name)
+        return {str(k) for k in raw if k} if isinstance(raw, list) else set()
+
+    return _keys("keys"), _keys("pending")
+
+
+def _plex_connected(client: Any) -> bool:
+    try:
+        data = client.call("server_status")
+    except Exception as e:
+        _log("server_status_failed", level="warn", error=str(e))
+        return False
+    return bool(isinstance(data, Mapping) and data.get("connected"))
 
 
 def _has_any_ids(ids: Mapping[str, str], show_ids: Mapping[str, str]) -> bool:
@@ -288,7 +380,12 @@ def build_index(adapter: Any, *, per_page: int = 100) -> dict[str, dict[str, Any
     skipped_partial = 0
     skipped_no_time = 0
     skipped_no_ids = 0
+    skipped_live = 0
     event_mode = _rewatches_enabled(adapter)
+    plex = _PlexGuids(_plex_token(adapter))
+    dead_keys, dead_pending = _load_dead_keys()
+    dead_seen: set[str] = set()
+    unavailable: set[str] = set()
 
     def _get_meta(rating_key: str) -> Mapping[str, Any] | None:
         rk = str(rating_key or "").strip()
@@ -296,12 +393,18 @@ def build_index(adapter: Any, *, per_page: int = 100) -> dict[str, dict[str, Any
             return None
         if rk in meta_cache:
             return meta_cache[rk]
+        if rk in dead_keys:
+            dead_seen.add(rk)
+            meta_cache[rk] = None
+            return None
         try:
-            meta = client.call("get_metadata", rating_key=rk) or None
+            meta = client.call("get_metadata", rating_key=rk)
         except Exception as e:
             _log("http_failed", rating_key=rk, op="get_metadata", error=str(e))
             raise
-        meta_cache[rk] = meta if isinstance(meta, Mapping) else None
+        if meta is None:
+            unavailable.add(rk)
+        meta_cache[rk] = meta if isinstance(meta, Mapping) and meta else None
         return meta_cache[rk]
 
     while True:
@@ -354,6 +457,10 @@ def build_index(adapter: Any, *, per_page: int = 100) -> dict[str, dict[str, Any
                 skipped_type += 1
                 continue
 
+            if _is_live(row):
+                skipped_live += 1
+                continue
+
             if watched_only and not _row_is_watched(row, min_percent):
                 skipped_partial += 1
                 continue
@@ -370,6 +477,13 @@ def build_index(adapter: Any, *, per_page: int = 100) -> dict[str, dict[str, Any
                 skipped_no_ids += 1
                 continue
 
+            season_i = episode_i = None
+            if mtype == "episode":
+                season_i = _first_int(row, "parent_media_index", "season")
+                episode_i = _first_int(row, "media_index", "episode")
+                if season_i is None or episode_i is None:
+                    continue
+
             if ids.get("plex") and (not _has_ext_ids(ids) or (mtype == "episode" and not _has_ext_ids(show_ids))):
                 meta = _get_meta(ids["plex"])
                 if isinstance(meta, Mapping):
@@ -385,6 +499,18 @@ def build_index(adapter: Any, *, per_page: int = 100) -> dict[str, dict[str, Any
                     _merge_ids(show_ids, sm_ids)
                     _merge_ids(show_ids, sm_show_ids)
 
+            if mtype == "movie" and not _has_ext_ids(ids):
+                _merge_ids(ids, plex.ids("movie", ids.get("guid")))
+            elif mtype == "episode" and not _has_ext_ids(show_ids):
+                found = plex.ids("episode", ids.get("guid"))
+                if not found:
+                    found = plex.ids("show", show_ids.get("guid"))
+                _merge_ids(show_ids, found)
+
+            if not _has_ext_ids(ids if mtype == "movie" else show_ids):
+                skipped_no_ids += 1
+                continue
+
             if mtype == "movie":
                 item: dict[str, Any] = {
                     "type": "movie",
@@ -394,10 +520,6 @@ def build_index(adapter: Any, *, per_page: int = 100) -> dict[str, dict[str, Any
                     "watched_at": watched_at,
                 }
             else:
-                season_i = _to_int(row.get("parent_media_index") or row.get("season"))
-                episode_i = _to_int(row.get("media_index") or row.get("episode"))
-                if season_i is None or episode_i is None:
-                    continue
                 ids_out = show_ids if _has_ext_ids(show_ids) else ids
                 item = {
                     "type": "episode",
@@ -437,6 +559,16 @@ def build_index(adapter: Any, *, per_page: int = 100) -> dict[str, dict[str, Any
         if len(rows) < cfg_per_page:
             break
 
+    keep_dead = set(dead_seen)
+    keep_pending = unavailable & dead_pending
+    if unavailable and state_writable() and _plex_connected(client):
+        keep_dead |= unavailable & dead_pending
+        keep_pending = unavailable - dead_pending
+    if keep_dead != dead_keys or keep_pending != dead_pending:
+        write_json(state_file(_DEAD_KEYS_NAME), {
+            "version": _DEAD_KEYS_VERSION, "keys": sorted(keep_dead), "pending": sorted(keep_pending),
+        })
+
     _log(
         "index_done",
         level="info",
@@ -448,7 +580,11 @@ def build_index(adapter: Any, *, per_page: int = 100) -> dict[str, dict[str, Any
         skipped_partial=skipped_partial,
         skipped_no_time=skipped_no_time,
         skipped_no_ids=skipped_no_ids,
+        skipped_live=skipped_live,
         meta_cache=len(meta_cache),
+        dead_keys=len(keep_dead),
+        dead_pending=len(keep_pending),
+        plex_lookups=plex.lookups,
     )
     return out
 

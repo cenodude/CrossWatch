@@ -18,7 +18,7 @@ from ._common import make_logger
 _EXT_ID_KEYS = ("tmdb", "imdb", "tvdb")
 _LOCAL_ID_KEYS = {"plex": "plex", "jellyfin": "jellyfin", "emby": "emby"}
 _DEFAULT_MIN_PERCENT = 85.0
-_DEFERRED_FIELDS = ("id", "server_id", "server_type", "media_title", "show_title", "season_number", "episode_number", "year", "grandparent_rating_key")
+_DEFERRED_FIELDS = ("id", "server_id", "server_type", "media_title", "show_title", "season_number", "episode_number", "year", "rating_key", "tmdb_id", "imdb_id", "tvdb_id")
 _log = make_logger("history")
 
 
@@ -134,10 +134,10 @@ def _movie_item(row: Mapping[str, Any], watched_at: str) -> dict[str, Any] | Non
     ids = _ext_ids(row)
     local = _local_key(row)
     rk = _first_text(row.get("rating_key"))
-    if local and rk:
-        ids[local] = rk
     if not ids:
         return None
+    if local and rk:
+        ids[local] = rk
     return {
         "type": "movie",
         "title": _first_text(row.get("media_title")),
@@ -152,13 +152,14 @@ def _episode_item(row: Mapping[str, Any], watched_at: str, show_ids: Mapping[str
     episode = _to_int(row.get("episode_number"))
     if season is None or episode is None:
         return None
-    ids = dict(show_ids)
-    local = _local_key(row)
-    grk = _first_text(row.get("grandparent_rating_key"))
-    if local and grk and not ids.get(local):
-        ids[local] = grk
-    if not ids:
+    show = {k: v for k, v in show_ids.items() if k in _EXT_ID_KEYS and v}
+    if not show:
         return None
+    ids = _ext_ids(row) or dict(show)
+    local = _local_key(row)
+    rk = _first_text(row.get("rating_key"))
+    if local and rk:
+        ids[local] = rk
     item: dict[str, Any] = {
         "type": "episode",
         "ids": ids,
@@ -171,8 +172,7 @@ def _episode_item(row: Mapping[str, Any], watched_at: str, show_ids: Mapping[str
     series = _first_text(row.get("show_title"))
     if series:
         item["series_title"] = series
-    if _has_ext_ids(ids):
-        item["show_ids"] = {k: v for k, v in ids.items() if k in _EXT_ID_KEYS}
+    item["show_ids"] = show
     return item
 
 

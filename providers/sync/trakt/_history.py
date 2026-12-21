@@ -1948,6 +1948,13 @@ def _batch_add(
         accepted_minimals.append(m)
         accepted_keys.append(_source_sync_key(source or m) or key_of(m))
 
+    def _miss(it: Mapping[str, Any], m: dict[str, Any], hint: str) -> None:
+        row: dict[str, Any] = {"item": m, "hint": hint}
+        sk = _src_key(it, m)
+        if sk:
+            row["key"] = sk
+        unresolved.append(row)
+
     for it in items or []:
         kind = (pick_trakt_kind(it) or "movies").lower()
         ids = ids_for_trakt(it)
@@ -1964,13 +1971,13 @@ def _batch_add(
         when, when_error = _history_when_for_add(it, kind)
         if when_error:
             m = _history_item_minimal(kind, it, ids)
-            unresolved.append({"item": m, "hint": when_error})
+            _miss(it, m, when_error)
             continue
 
         if kind == "movies":
             if not ids:
                 m = _history_item_minimal(kind, it, ids)
-                unresolved.append({"item": m, "hint": "missing ids"})
+                _miss(it, m, "missing ids")
                 continue
             obj: dict[str, Any] = {"ids": ids}
             if when:
@@ -1988,7 +1995,7 @@ def _batch_add(
         if kind == "shows":
             if not ids:
                 m = _history_item_minimal(kind, it, ids)
-                unresolved.append({"item": m, "hint": "missing ids"})
+                _miss(it, m, "missing ids")
                 continue
             skey = _show_key(ids)
             entry = shows_map.setdefault(skey, {"ids": ids, "seasons": {}})
@@ -2011,7 +2018,7 @@ def _batch_add(
                 season_i = _int_or_none(season_no)
                 if season_i is None:
                     m = _history_item_minimal(kind, it, ids)
-                    unresolved.append({"item": m, "hint": "invalid season number"})
+                    _miss(it, m, "invalid season number")
                     continue
                 season_entry = entry["seasons"].setdefault(season_i, {"number": season_i})
                 if when:
@@ -2019,7 +2026,7 @@ def _batch_add(
                 _accept(_history_item_minimal(kind, it, ids), it)
                 continue
             m = _history_item_minimal(kind, it, ids)
-            unresolved.append({"item": m, "hint": "season scope or ids missing"})
+            _miss(it, m, "season scope or ids missing")
             continue
         if kind == "episodes":
             show_scope_ok = bool(show_ids and season_no is not None and episode_no is not None)
@@ -2031,7 +2038,7 @@ def _batch_add(
             # Avoid writing roll-up episodes
             if not show_scope_ok and (season_no is None or episode_no is None) and not (ids and ("trakt" in ids)):
                 m = _history_item_minimal(kind, it, ids)
-                unresolved.append({"item": m, "hint": "missing season/episode"})
+                _miss(it, m, "missing season/episode")
                 continue
 
             if use_ids:
@@ -2072,7 +2079,7 @@ def _batch_add(
                 continue
 
             m = _history_item_minimal(kind, it, ids)
-            unresolved.append({"item": m, "hint": "episode scope or ids missing"})
+            _miss(it, m, "episode scope or ids missing")
 
     body: dict[str, Any] = {}
     if movies:
