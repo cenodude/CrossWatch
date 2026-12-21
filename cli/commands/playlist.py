@@ -103,7 +103,7 @@ def _mapping_payload(mapping: dict[str, Any]) -> dict[str, Any]:
         "membership": str(mapping.get("membership") or "managed_only"),
         "order": str(mapping.get("order") or "ignore"),
         "enabled": coerce_bool(mapping.get("enabled"), True),
-        "allow_mass_delete": coerce_bool(mapping.get("allow_mass_delete"), False),
+        "allow_mass_delete": coerce_bool(mapping.get("allow_mass_delete"), True),
     }
 
 
@@ -648,7 +648,7 @@ def mapping_add(
     membership: str = typer.Option("", "--membership", help="managed_only or mirror."),
     order: str = typer.Option("", "--order", help="ignore or preserve."),
     disabled: bool = typer.Option(False, "--disabled", help="Create disabled."),
-    allow_mass_delete: bool = typer.Option(False, "--allow-mass-delete", help="Allow mirror-style removals at larger scale."),
+    allow_mass_delete: bool | None = typer.Option(None, "--allow-mass-delete/--no-allow-mass-delete", help="Allow or block larger removals. Allowed by default."),
     field: list[str] = typer.Option([], "--field", "-F", help="Mapping setting as key=value. Repeatable."),
 ) -> None:
     """Add a playlist mapping."""
@@ -664,8 +664,8 @@ def mapping_add(
     _put_if(order, body, "order", order.strip().lower())
     if disabled:
         body["enabled"] = False
-    if allow_mass_delete:
-        body["allow_mass_delete"] = True
+    if allow_mass_delete is not None:
+        body["allow_mass_delete"] = bool(allow_mass_delete)
     if not body:
         raise CLIError("A mapping needs fields", hint="See 'cw playlist endpoint list' for ids", exit_code=EXIT_USAGE)
     result = as_dict(state.post("/api/playlists/mappings", json_body=body))

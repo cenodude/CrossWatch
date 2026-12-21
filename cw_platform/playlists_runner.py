@@ -220,7 +220,7 @@ def resolve_mapping(cfg: Mapping[str, Any], profile: Mapping[str, Any]) -> dict[
         "membership": _norm_membership_val(profile.get("membership")),
         "order": _norm_order_val(profile.get("order")),
         "enabled": bool(profile.get("enabled", True)),
-        "allow_mass_delete": bool(profile.get("allow_mass_delete")),
+        "allow_mass_delete": bool(profile.get("allow_mass_delete", True)),
     }
 
 
@@ -1499,7 +1499,7 @@ def run_mapping(
         and remove_items
         and len(ctx["dst_set"]) >= min_prev
     ):
-        allow_mass_delete = bool(mapping.get("allow_mass_delete"))
+        allow_mass_delete = bool(mapping.get("allow_mass_delete", True))
         ratio = float(runtime.get("suspect_shrink_ratio", 0.10) or 0.10)
         try:
             from .orchestrator._pairs_massdelete import maybe_block_mass_delete

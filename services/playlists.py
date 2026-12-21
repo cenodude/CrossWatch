@@ -1297,8 +1297,8 @@ def _clean_mapping(payload: Mapping[str, Any]) -> dict[str, Any]:
         "order": order,
         "enabled": bool(payload.get("enabled", True)),
     }
-    if payload.get("allow_mass_delete"):
-        out["allow_mass_delete"] = True
+    if payload.get("allow_mass_delete") is not None:
+        out["allow_mass_delete"] = bool(payload.get("allow_mass_delete"))
     return out
 
 
@@ -1640,6 +1640,8 @@ def upsert_mapping(cfg: dict[str, Any], payload: Mapping[str, Any]) -> dict[str,
     if mid:
         for i, m in enumerate(mappings):
             if isinstance(m, Mapping) and str(m.get("id") or "") == mid:
+                if "allow_mass_delete" not in clean and m.get("allow_mass_delete") is not None:
+                    clean["allow_mass_delete"] = bool(m.get("allow_mass_delete"))
                 pair_ok, pair_error, pair_id = _ensure_mapping_pair(cfg, clean)
                 if not pair_ok:
                     return {"ok": False, "error": pair_error}

@@ -492,6 +492,22 @@ def test_mapping_delete_removes_generated_pair(config_base, fake_providers):
     assert not any(p.get("id") == pair_id for p in cfg["pairs"])
 
 
+def test_mapping_allows_mass_delete_by_default_and_keeps_saved_choice(config_base, fake_providers):
+    cfg = _cfg()
+    e1, e2 = _seed_endpoints(cfg)
+    res = svc.upsert_mapping(cfg, {"name": "Map1", "source_endpoint": e1, "target_endpoints": [e2]})
+    mid = res["mapping"]["id"]
+    assert (runner.resolve_mapping_by_id(cfg, mid) or {}).get("allow_mass_delete") is True
+
+    blocked = svc.upsert_mapping(cfg, {"id": mid, "name": "Map1", "source_endpoint": e1, "target_endpoints": [e2], "allow_mass_delete": False})
+    assert blocked["ok"]
+    assert (runner.resolve_mapping_by_id(cfg, mid) or {}).get("allow_mass_delete") is False
+
+    toggled = svc.upsert_mapping(cfg, {"id": mid, "name": "Map1", "source_endpoint": e1, "target_endpoints": [e2], "enabled": False})
+    assert toggled["ok"]
+    assert (runner.resolve_mapping_by_id(cfg, mid) or {}).get("allow_mass_delete") is False
+
+
 def test_list_mappings_repairs_orphan_mapping_pair(config_base, fake_providers):
     cfg = _cfg()
     e1, e2 = _seed_endpoints(cfg)
@@ -658,6 +674,7 @@ def test_unresolved_snapshot_keeps_stored_discovery_flags(config_base, link_prov
 
     monkeypatch.setattr(ops, "get_playlist_snapshot", snapshot)
     out = svc._refresh_endpoint_meta(cfg, ep["id"])
+    assert out is not None
     assert out["smart"] is True and out["discovery"] is True and out["source_kind"] == "discovery"
     assert out["playlist_type"] == "public_list" and out["can_add"] is False and out["item_count"] == 2
 
