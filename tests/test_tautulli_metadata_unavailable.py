@@ -29,7 +29,7 @@ def _module():
 
 @pytest.mark.parametrize("status", [200, 400])
 @pytest.mark.parametrize("media_type", ["movie", "episode"])
-def test_missing_metadata_preserves_history_and_continues(monkeypatch, status, media_type):
+def test_missing_metadata_without_ids_is_dropped_and_read_continues(monkeypatch, status, media_type):
     missing = {
         "media_type": media_type,
         "rating_key": "12495",
@@ -73,13 +73,7 @@ def test_missing_metadata_preserves_history_and_continues(monkeypatch, status, m
     module.client.raw_cfg["tautulli"]["history"] = {"per_page": 1}
     index = module.build_index("history")
 
-    assert len(index) == 2
-    assert {item["title"] for item in index.values()} == {"Unavailable item", "Available item"}
-    item = next(item for item in index.values() if item["title"] == "Unavailable item")
-    assert item["ids"]["plex"] == "12495"
-    assert item["watched_at"] == "2024-01-02T00:00:00Z"
-    if media_type == "episode":
-        assert (item["season"], item["episode"], item["series_title"]) == (1, 2, "Example series")
+    assert [item["title"] for item in index.values()] == ["Available item"]
     assert metadata_calls == (["12495", "100"] if media_type == "episode" else ["12495"])
     assert warnings == ["metadata_unavailable"] * len(metadata_calls)
 

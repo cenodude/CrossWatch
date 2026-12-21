@@ -66,6 +66,10 @@ def state_file(name: str) -> Path:
     return scoped
 
 
+def state_writable() -> bool:
+    return not _is_capture_mode() and _pair_scope() is not None
+
+
 def read_json(path: Path) -> dict[str, Any]:
     if _is_capture_mode() or _pair_scope() is None:
         return {}
