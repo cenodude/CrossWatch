@@ -2429,6 +2429,17 @@ function renderSelected() {
     updateSyncStatus();
     startSyncClock();
     await refresh(true, false);
+    await takePick();
+  }
+
+  async function takePick() {
+    if (!document.getElementById("page-snapshots")?.children.length) return;
+    let path = "";
+    try {
+      path = window.sessionStorage.getItem("cw.search.capture") || "";
+      window.sessionStorage.removeItem("cw.search.capture");
+    } catch {}
+    if (path) await selectSnapshot(path);
   }
 
   function retryInitAfterAuth() {
@@ -2454,6 +2465,7 @@ function renderSelected() {
   window.Snapshots = {
     refresh: refreshOrInit,
     init,
+    pick: takePick,
   };
 
   if (document.getElementById("page-snapshots")) {

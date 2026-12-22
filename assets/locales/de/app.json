@@ -54,10 +54,31 @@
       "pages": "Seiten",
       "actions": "Aktionen",
       "recent": "Zuletzt verwendet",
+      "watched": "Zuletzt gesehen",
+      "hint": "Titel, Seite oder Einstellung eingeben. Probiere s2e3, einen IMDb- oder TMDB-Link oder movie 2023",
+      "pairs": "Sync-Paare",
+      "runPair": "Sync starten",
+      "connected": "Verbunden",
+      "notConnected": "Nicht verbunden",
+      "back": "Zurück",
+      "openDetails": "Details öffnen",
+      "markWatched": "Als gesehen markieren",
+      "markEpisode": "{{episode}} als gesehen markieren",
+      "addWatchlist": "Zur Watchlist hinzufügen",
+      "rate": "Bewerten",
+      "addCollection": "Zur Sammlung hinzufügen",
+      "showIn": "In {{list}} anzeigen",
+      "findTmdb": "Auf TMDB nach {{query}} suchen",
+      "moreActions": "Weitere Aktionen",
+      "commands": "Befehle",
+      "viewAs": "Ansehen als {{name}}",
+      "stopViewAs": "Ansicht als {{name}} beenden",
+      "themeTo": "Design wechseln zu {{theme}}",
+      "languageTo": "Sprache wechseln zu {{language}}",
+      "showChanges": "Änderungen anzeigen",
       "searching": "Suche läuft...",
       "empty": "Keine Ergebnisse für {{query}}",
-      "failed": "Die Titelsuche ist gerade nicht verfügbar.",
-      "move": "Navigieren"
+      "failed": "Die Titelsuche ist gerade nicht verfügbar."
     },
     "help": {
       "title": "CrossWatch-Hilfe"
@@ -612,14 +633,14 @@
     },
     "history": {
       "title": "Verlauf",
-      "search": "Abgeglichenen Verlauf durchsuchen...",
+      "search": "Abgeglichenen Verlauf filtern...",
       "sourceSynced": "Abgeglichener Verlauf",
       "sourceScrobbles": "Scrobbles",
       "empty": "Keine abgeglichenen Wiedergaben passen zu dieser Ansicht."
     },
     "ratings": {
       "title": "Bewertungen",
-      "search": "Bewertungen durchsuchen...",
+      "search": "Bewertungen filtern...",
       "allScores": "Alle Wertungen · {{count}}",
       "empty": "Keine Bewertungen passen zu dieser Ansicht."
     },
@@ -631,7 +652,7 @@
       "title": "Fortschritt",
       "updated": "Aktualisiert",
       "notYet": "noch nicht",
-      "search": "Wiedergaben durchsuchen...",
+      "search": "Wiedergaben filtern...",
       "typeFilters": "Typfilter der Wiedergabe",
       "filter": "Wiedergabe filtern",
       "progressFilter": "Fortschrittsfilter",
@@ -823,7 +844,7 @@
     },
     "collection": {
       "title": "Sammlungen",
-      "search": "Sammlungen durchsuchen...",
+      "search": "Sammlungen filtern...",
       "typeFilters": "Typfilter der Sammlung",
       "source": "Sammlungsquelle",
       "synced": "Abgeglichen",
@@ -1098,7 +1119,7 @@
       "watcher": "Watcher",
       "scrobble": "Scrobble",
       "deleteFailed": "Scrobble-Protokolleinträge konnten nicht gelöscht werden",
-      "search": "Scrobbles durchsuchen...",
+      "search": "Scrobbles filtern...",
       "empty": "Keine Scrobbles passen zu dieser Ansicht."
     },
     "phase": {
@@ -1334,6 +1355,7 @@
       "location": "Standort",
       "condition": "Zustand",
       "lentTo": "Ausgeliehen an",
+      "showInHub": "Im Hub anzeigen",
       "providers": "Anbieter",
       "addAnother": "Zu einem anderen Konto hinzufügen",
       "noPair": "Kein Sync-Paar",
@@ -1829,7 +1851,7 @@
     },
     "upNext": {
       "title": "Als Nächstes",
-      "search": "Serien suchen...",
+      "search": "Serien filtern...",
       "runway": "Serienansicht",
       "deck": "Kartenansicht",
       "sort": {

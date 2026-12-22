@@ -16,7 +16,7 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from functools import lru_cache
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -832,12 +832,15 @@ def _split_endpoint(value: Any) -> tuple[str, str]:
 def _search_text(row: Mapping[str, Any]) -> str:
     raw_ids = row.get("ids")
     ids: Mapping[str, Any] = raw_ids if isinstance(raw_ids, Mapping) else {}
+    raw_show = ids.get("show_ids")
+    show_ids: Mapping[str, Any] = raw_show if isinstance(raw_show, Mapping) else {}
     parts = [
         row.get("title"),
         row.get("year"),
         row.get("episode_label"),
         row.get("key"),
         *(f"{name}:{value}" for name, value in ids.items() if not isinstance(value, Mapping)),
+        *(f"{name}:{value}" for name, value in show_ids.items() if not isinstance(value, Mapping)),
         *(endpoint[0] for endpoint in row["_endpoints"]),
     ]
     return " ".join(str(part) for part in parts if part not in (None, "")).lower()
@@ -1494,17 +1497,45 @@ def build_history_payload(
     return payload
 
 
-def search_titles(index: Mapping[str, Any], text: str, limit: int, *, shows_only: bool = False) -> list[dict[str, Any]]:
+_TITLE_GROUP = " GROUP BY CASE WHEN show IS NOT NULL AND show != '' THEN 's' || show ELSE 'k' || key END"
+_KIND_WHERE = {"movie": " AND type = 'movie'", "show": " AND type != 'movie'"}
+
+
+def search_titles(index: Mapping[str, Any], text: str, limit: int, *, kind: str = "", browse: bool = False) -> list[dict[str, Any]]:
     needle = str(text or "").strip().casefold()
-    if not needle or limit < 1:
+    if (not needle and not browse) or limit < 1:
         return []
     found = _store(index).query(
         "SELECT MIN(pos), COUNT(*) FROM rows WHERE instr(title_sort, ?) > 0"
-        + (" AND type != 'movie'" if shows_only else "")
-        + " GROUP BY CASE WHEN show IS NOT NULL AND show != '' THEN 's' || show ELSE 'k' || key END"
-        " ORDER BY MAX(instr(title_sort, ?) = 1) DESC, MAX(instr(title_sort, ?) > 0) DESC, MIN(pos) LIMIT ?",
+        + _KIND_WHERE.get(kind, "")
+        + _TITLE_GROUP
+        + " ORDER BY MAX(instr(title_sort, ?) = 1) DESC, MAX(instr(title_sort, ?) > 0) DESC, MIN(pos) LIMIT ?",
         [needle, needle, needle, int(limit)],
     )
+    return _title_hits(index, found)
+
+
+def search_ids(index: Mapping[str, Any], needles: Sequence[str], limit: int, *, kind: str = "") -> list[dict[str, Any]]:
+    marks = [f" {str(needle).strip().casefold()} " for needle in needles if str(needle or "").strip()]
+    if not marks or limit < 1:
+        return []
+    found = _store(index).query(
+        "SELECT MIN(pos), COUNT(*) FROM rows WHERE ("
+        + " OR ".join("instr(' ' || search || ' ', ?) > 0" for _mark in marks)
+        + ")" + _KIND_WHERE.get(kind, "") + _TITLE_GROUP + " ORDER BY MIN(pos) LIMIT ?",
+        [*marks, int(limit)],
+    )
+    return _title_hits(index, found)
+
+
+def recent_titles(index: Mapping[str, Any], limit: int) -> list[dict[str, Any]]:
+    if limit < 1:
+        return []
+    found = _store(index).query("SELECT MIN(pos), COUNT(*) FROM rows" + _TITLE_GROUP + " ORDER BY MIN(pos) LIMIT ?", [int(limit)])
+    return _title_hits(index, found, views=True)
+
+
+def _title_hits(index: Mapping[str, Any], found: list[tuple[Any, ...]], *, views: bool = False) -> list[dict[str, Any]]:
     rows = _fetch(index, [pos for pos, _count in found])
     hits: list[dict[str, Any]] = []
     for pos, count in found:
@@ -1513,7 +1544,7 @@ def search_titles(index: Mapping[str, Any], text: str, limit: int, *, shows_only
             continue
         part = row.get("_type") in ("episode", "season") and bool(row.get("_show"))
         lead = _show_row(row) if part else row
-        hits.append({
+        hit = {
             "kind": "movie" if lead.get("_type") == "movie" else "show",
             "type": str(lead.get("_type") or lead.get("type") or ""),
             "title": str(lead.get("title") or ""),
@@ -1522,7 +1553,12 @@ def search_titles(index: Mapping[str, Any], text: str, limit: int, *, shows_only
             "tmdb": lead.get("tmdb") or None,
             "rating": None if part else dw._rating_value(lead),
             "count": int(count or 0),
-        })
+        }
+        season = dw._as_int(row.get("season"))
+        if views and part and season is not None:
+            episode = dw._as_int(row.get("episode")) if row.get("_type") == "episode" else None
+            hit["view"] = {"season": season, "episode": episode}
+        hits.append(hit)
     return hits
 
 

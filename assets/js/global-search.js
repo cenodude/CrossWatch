@@ -5,9 +5,11 @@ const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ??
 const RECENT_KEY = "cw.search.recent";
 const JUMP_KEY = "cw.search.jump";
 const FIELDS_KEY = "cw.search.settings";
+const PICK_KEY = "cw.search.capture";
 const FIELD_SKIP = new Set(["overview", "providers", "sync"]);
 const EPISODE_RE = /^(.+?)[\s.]+(?:s(\d{1,2})(?:\s*e(\d{1,4}))?|(\d{1,2})x(\d{1,4}))$/i;
 const RECENT_MAX = 5;
+const WATCHED_MAX = 5;
 const GROUP_MAX = 6;
 const TITLE_LIMIT = 8;
 const QUERY_MIN = 2;
@@ -43,6 +45,19 @@ const SOURCE_LABELS = {
   ratings: ["star", "profile.ratings.title"],
   collection: ["video_library", "profile.tabs.collection"],
 };
+const THEMES = [["flat-dark", "settings.ui.appearance.flatDark", "dark_mode"], ["flat-light", "settings.ui.appearance.flatLight", "light_mode"], ["auto", "settings.ui.appearance.auto", "brightness_auto"], ["original", "settings.ui.appearance.original", "palette"]];
+const HUB_ROUTES = { history: "history/synced", watchlist: "watchlist", ratings: "ratings", collection: "collection" };
+const ENTRY_GROUPS = [
+  ["pages", "navigation.search.pages"],
+  ["settings", "navigation.tabs.settings"],
+  ["profiles", "profile.menu.viewAs"],
+  ["commands", "navigation.search.commands"],
+  ["pairs", "navigation.search.pairs"],
+  ["playlists", "navigation.tabs.playlists"],
+  ["captures", "navigation.tabs.captures"],
+  ["tools", "navigation.tabs.tools"],
+  ["actions", "navigation.search.actions"],
+];
 
 const state = {
   dialog: null,
@@ -62,6 +77,14 @@ const state = {
   groupSeq: 0,
   abort: null,
   cache: new Map(),
+  watched: [],
+  watchedReady: false,
+  watchedSeq: 0,
+  titleMatch: "",
+  tracker: "",
+  actions: null,
+  openSeq: 0,
+  extras: "",
 };
 
 const fold = (value) => String(value ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -99,6 +122,13 @@ function scope() {
   const managed = auth ? auth.isManaged : document.documentElement.dataset.cwRole === "user";
   const profile = String(auth?.profileId || document.documentElement.dataset.cwProfileId || "").trim();
   return managed ? `user:${profile || "none"}` : "admin";
+}
+
+function scopedUrl(path) {
+  if (typeof window.CW?.ProfileViewAs?.scope === "function") return window.CW.ProfileViewAs.scope(path);
+  const overview = window.CW?.OverviewProfile;
+  const profile = overview?.isAdmin ? String(overview.id || "").trim() : "";
+  return profile ? `${path}${path.includes("?") ? "&" : "?"}user_profile=${encodeURIComponent(profile)}` : path;
 }
 
 function recentKey() {
@@ -215,10 +245,13 @@ function collectSettings(out) {
   const meta = window.CW?.ProviderMeta;
   if (!panes.has("providers") || !meta?.order) return;
   const connections = panes.get("providers").label;
+  const status = window.loadStatusCache?.()?.providers || null;
   for (const key of meta.order) {
     const info = meta.get?.(key);
     if (!info?.label) continue;
-    out.push({ id: `prov:${key}`, group: "settings", icon: "device_hub", label: info.label, sub: connections, words: info.aliases || [], run: () => runSetting({ pane: "providers", anchor: info.authSectionId || "" }) });
+    const live = status?.[key];
+    const mark = typeof live?.connected === "boolean" ? T(live.connected ? "navigation.search.connected" : "navigation.search.notConnected") : "";
+    out.push({ id: `prov:${key}`, group: "settings", icon: "device_hub", label: info.label, sub: [connections, mark].filter(Boolean).join(" \u00b7 "), words: info.aliases || [], run: () => runSetting({ pane: "providers", anchor: info.authSectionId || "" }) });
   }
 }
 
@@ -292,6 +325,52 @@ function collectActions(out) {
   if (typeof window.cwAboutMenuSelect === "function") out.push({ id: "act:about", group: "actions", icon: "info", label: T("navigation.account.aboutCrossWatch"), run: () => window.cwAboutMenuSelect("about") });
 }
 
+function collectViewAs(out) {
+  const overview = window.CW?.OverviewProfile;
+  if (!overview?.isAdmin || typeof overview.setActive !== "function") return;
+  const current = String(overview.id || "");
+  const sub = T("profile.menu.viewAs");
+  const keys = [sub, "view"];
+  if (current) out.push({ id: "viewas:", group: "profiles", icon: "groups", label: T("navigation.search.stopViewAs", { name: overview.label || current }), sub, names: [overview.label || current, T("profile.menu.allProfiles")], keys, run: () => overview.setActive("") });
+  for (const row of overview.profiles || []) {
+    if (!row?.id || row.id === current) continue;
+    out.push({ id: `viewas:${row.id}`, group: "profiles", icon: "person", label: T("navigation.search.viewAs", { name: row.label || row.id }), sub, names: [String(row.label || row.id)], keys, run: () => overview.setActive(row.id) });
+  }
+}
+
+async function setTheme(value) {
+  const root = document.documentElement;
+  window.CWTheme?.apply?.(value, { persist: true });
+  if (!root.dataset.cwUserTheme) return;
+  root.dataset.cwUserTheme = value;
+  try {
+    await fetch("/api/profile", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ preferences: { theme: value } }) });
+  } catch {}
+}
+
+function collectCommands(out) {
+  const sub = T("navigation.search.commands");
+  if (window.CWTheme?.apply) {
+    let stored = "";
+    try { stored = window.localStorage.getItem("cw.ui.theme") || ""; } catch {}
+    const current = window.CWTheme.normalize?.(document.documentElement.dataset.cwUserTheme || stored) || "";
+    for (const [value, key, glyph] of THEMES) {
+      if (value === current) continue;
+      out.push({ id: `theme:${value}`, group: "commands", icon: glyph, label: T("navigation.search.themeTo", { theme: T(key) }), sub, names: [T(key)], keys: [T("settings.ui.appearance.theme"), "theme"], run: () => void setTheme(value) });
+    }
+  }
+  const i18n = window.CW?.I18n;
+  if (typeof i18n?.setLanguage === "function") {
+    for (const row of i18n.languages || []) {
+      if (!row?.code || row.code === i18n.lang) continue;
+      out.push({ id: `lang:${row.code}`, group: "commands", icon: "translate", label: T("navigation.search.languageTo", { language: row.name || row.code }), sub, names: [String(row.name || row.code)], keys: [T("common.language.label"), "language"], run: () => void i18n.setLanguage(row.code).catch(() => {}) });
+    }
+  }
+  if (typeof window.manualRefreshStatus === "function" && $id("run")) {
+    out.push({ id: "cmd:status", group: "commands", icon: "refresh", label: T("dashboard.status.refresh"), sub, run: () => void window.manualRefreshStatus() });
+  }
+}
+
 function collect() {
   const out = [];
   collectPages(out);
@@ -299,6 +378,8 @@ function collect() {
   collectFields(out);
   collectTools(out);
   collectActions(out);
+  collectViewAs(out);
+  collectCommands(out);
   return out;
 }
 
@@ -306,6 +387,11 @@ const WORD_SPLIT = /[\s/&,.()-]+/;
 
 function rank(entry, query) {
   const label = fold(entry.label);
+  if (entry.names) {
+    if (query.length >= 4 && label.startsWith(query)) return 0;
+    if (query.length >= 3 && entry.names.some((name) => fold(name).startsWith(query) || fold(name).split(WORD_SPLIT).some((word) => word.startsWith(query)))) return 1;
+    return query.length >= 4 && (entry.keys || []).some((key) => fold(key).startsWith(query)) ? 3 : -1;
+  }
   if (label.startsWith(query)) return 0;
   if (label.split(WORD_SPLIT).some((word) => word.startsWith(query))) return 1;
   const words = [entry.sub, ...(entry.words || [])].map(fold);
@@ -367,10 +453,77 @@ function openTitle(item, view = null) {
     return;
   }
   const first = item.sources?.[0];
-  if (!first) return;
-  const type = first.type ? `&type=${encodeURIComponent(first.type)}` : "";
-  const route = first.tab === "history" ? "history/synced" : first.tab;
-  goHub(`${route}?q=${encodeURIComponent(item.title)}${type}`);
+  if (first) showInHub(item, first);
+}
+
+function showInHub(item, source) {
+  const type = source.type ? `&type=${encodeURIComponent(source.type)}` : "";
+  goHub(`${HUB_ROUTES[source.tab] || source.tab}?q=${encodeURIComponent(item.title)}${type}`);
+}
+
+function canQuickAdd() {
+  return !!window.CW?.ItemActions?.canWrite?.() && typeof window.openManualWatchedModal === "function";
+}
+
+function quickAdd(item, options, view = null) {
+  const tmdb = String(item.tmdb ?? "").trim();
+  const base = view && item.kind !== "movie"
+    ? { type: view.episode == null ? "season" : "episode", title: item.title, season: view.season, ...(view.episode == null ? {} : { episode: view.episode }), show_ids: { tmdb } }
+    : { type: item.kind === "movie" ? "movie" : "show", title: item.title, year: item.year, ids: { tmdb } };
+  window.CW.ItemActions.openHistory({ item: base, ...options });
+}
+
+function actionOptions(item, view) {
+  const options = [];
+  const add = (glyph, label, sub, run) => {
+    const lead = node("span", "cw-search-tile");
+    lead.append(icon(glyph));
+    options.push({ lead, label, sub, run: () => { remember({ title: item }); run(); } });
+  };
+  const back = node("span", "cw-search-tile");
+  back.append(icon("arrow_back"));
+  options.push({ lead: back, label: T("navigation.search.back"), sub: "", stay: true, run: hideActions });
+  add("info", T("navigation.search.openDetails"), "", () => openTitle(item, view));
+  if (canQuickAdd() && /^\d+$/.test(String(item.tmdb ?? "").trim())) {
+    const code = item.kind === "movie" ? "" : viewCode(view?.episode == null ? null : view);
+    add("check_circle", code ? T("navigation.search.markEpisode", { episode: code }) : T("navigation.search.markWatched"), "", () => quickAdd(item, { action: "history" }, code ? view : null));
+    if (!permOff("watchlist")) add("bookmark_add", T("navigation.search.addWatchlist"), "", () => quickAdd(item, { action: "watchlist" }));
+    add("star", T("navigation.search.rate"), "", () => quickAdd(item, { mode: "rate" }));
+    if (item.kind === "movie") add("video_library", T("navigation.search.addCollection"), "", () => quickAdd(item, { action: "collection" }));
+  }
+  const hub = T("navigation.tabs.hub");
+  if (state.tracker && window.CW?.ItemActions?.canWrite?.()) {
+    add("manage_history", T("navigation.search.showChanges"), hub, () => goHub(`history?tracker=${encodeURIComponent(state.tracker)}&tool=changes&q=${encodeURIComponent(item.title)}`));
+  }
+  for (const source of item.sources || []) {
+    const [glyph, key] = SOURCE_LABELS[source.tab] || [];
+    if (glyph) add(glyph, T("navigation.search.showIn", { list: T(key) }), hub, () => showInHub(item, source));
+  }
+  return options;
+}
+
+function showActions(item, view) {
+  state.actions = { item, view };
+  render();
+  state.input?.focus();
+}
+
+function hideActions() {
+  state.actions = null;
+  render();
+  state.input?.focus();
+}
+
+function findOption(query) {
+  const lead = node("span", "cw-search-tile");
+  lead.append(icon("travel_explore"));
+  const show = !!parseEpisode(query);
+  return {
+    lead,
+    label: T("navigation.search.findTmdb", { query }),
+    sub: "",
+    run: () => window.openManualWatchedModal({ query: show ? parseEpisode(query).title : query, queryType: show ? "show" : "movie" }),
+  };
 }
 
 function titleOption(item, view = null) {
@@ -410,6 +563,7 @@ function titleOption(item, view = null) {
     sub: [kind, item.year, viewCode(view)].filter(Boolean).join(" · "),
     chips,
     run: () => { remember({ title: item }); openTitle(item, view); },
+    more: () => showActions(item, view),
   };
 }
 
@@ -441,7 +595,20 @@ function buildGroup(label, options, note) {
     if (option.sub) copy.append(node("span", "cw-search-sub", option.sub));
     row.append(option.lead, copy);
     if (option.chips?.childElementCount) row.append(option.chips);
-    state.options.push({ row, run: option.run });
+    if (option.more) {
+      const more = node("button", "cw-search-more");
+      more.type = "button";
+      more.tabIndex = -1;
+      more.title = T("navigation.search.moreActions");
+      more.setAttribute("aria-label", T("navigation.search.moreActions"));
+      more.append(icon("chevron_right"));
+      more.addEventListener("click", (event) => {
+        event.stopPropagation();
+        option.more();
+      });
+      row.append(more);
+    }
+    state.options.push({ row, run: option.run, more: option.more || null, stay: !!option.stay });
     group.append(row);
   }
   if (note) group.append(note);
@@ -454,11 +621,18 @@ function render() {
   state.options = [];
   state.active = -1;
   const sections = [];
-  if (!query) {
+  if (state.actions) {
+    const { item, view } = state.actions;
+    sections.push(buildGroup([item.title, viewCode(view)].filter(Boolean).join(" \u00b7 "), actionOptions(item, view)));
+  } else if (!query) {
     const byId = new Map(state.entries.map((entry) => [entry.id, entry]));
-    const recent = readRecent().map((item) => (item.title ? titleOption(item.title) : byId.has(item.id) ? entryOption(byId.get(item.id)) : null)).filter(Boolean);
+    const saved = readRecent();
+    const recent = saved.map((item) => (item.title ? titleOption(item.title) : byId.has(item.id) ? entryOption(byId.get(item.id)) : null)).filter(Boolean);
+    const seen = new Set(saved.filter((item) => item.title).map((item) => titleKey(item.title)));
+    const watched = state.watched.filter((item) => !seen.has(titleKey(item))).map((item) => titleOption(item, item.view || null));
+    if (state.watchedReady && !recent.length && !watched.length) sections.push(node("div", "cw-search-note", T("navigation.search.hint")));
     sections.push(buildGroup(T("navigation.search.recent"), recent));
-    sections.push(buildGroup(T("navigation.search.pages"), state.entries.filter((entry) => entry.group === "pages").slice(0, 8).map(entryOption)));
+    sections.push(buildGroup(T("navigation.search.watched"), watched));
     sections.push(buildGroup(T("navigation.search.actions"), state.entries.filter((entry) => entry.group === "actions").map(entryOption)));
   } else {
     const needle = needleOf(state.query);
@@ -471,7 +645,7 @@ function render() {
       else if (state.failed && fresh) note = node("div", "cw-search-note is-inline", T("navigation.search.failed"));
       sections.push(buildGroup(T("navigation.search.titles"), titles.map((item) => titleOption(item, view)), note));
     }
-    const groups = [["pages", T("navigation.search.pages")], ["settings", T("navigation.tabs.settings")], ["tools", T("navigation.tabs.tools")], ["actions", T("navigation.search.actions")]]
+    const groups = ENTRY_GROUPS.map(([name, key]) => [name, T(key)])
       .map(([name, label]) => {
         const hits = state.entries
           .filter((entry) => entry.group === name)
@@ -483,6 +657,9 @@ function render() {
       })
       .sort((a, b) => a.best - b.best);
     for (const group of groups) sections.push(buildGroup(group.label, group.hits.map(([, entry]) => entryOption(entry))));
+    if (needleOf(state.query).length >= QUERY_MIN && state.titleQuery === needleOf(state.query) && !state.loading && state.titleMatch !== "id" && canQuickAdd()) {
+      sections.push(buildGroup(T("dashboard.quickAdd.title"), [findOption(state.query.trim())]));
+    }
   }
   const filled = sections.filter(Boolean);
   if (!filled.length || (!state.options.length && query && !state.loading)) {
@@ -490,7 +667,7 @@ function render() {
   } else {
     list.replaceChildren(...filled);
   }
-  setActive(state.options.length ? 0 : -1, false);
+  setActive(state.actions && state.options.length > 1 ? 1 : state.options.length ? 0 : -1, false);
 }
 
 function setActive(index, scroll = true) {
@@ -510,15 +687,37 @@ function setActive(index, scroll = true) {
 function choose(index) {
   const option = state.options[index];
   if (!option) return;
+  if (option.stay) return option.run();
   close();
   option.run();
+}
+
+async function fetchWatched() {
+  const seq = ++state.watchedSeq;
+  state.watched = [];
+  state.watchedReady = false;
+  state.tracker = "";
+  let items = [];
+  let tracker = "";
+  try {
+    const url = scopedUrl(`/api/profile/search/recent?limit=${WATCHED_MAX}`);
+    const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });
+    const data = response.ok ? await response.json() : null;
+    items = Array.isArray(data?.items) ? data.items.slice(0, WATCHED_MAX) : [];
+    tracker = String(data?.tracker || "");
+  } catch {}
+  if (seq !== state.watchedSeq || !state.dialog?.open) return;
+  state.watched = items;
+  state.tracker = tracker;
+  state.watchedReady = true;
+  if (!fold(state.query)) render();
 }
 
 async function fetchTitles(query) {
   const seq = ++state.seq;
   state.abort?.abort();
   if (state.cache.has(query)) {
-    state.titles = state.cache.get(query);
+    ({ items: state.titles, match: state.titleMatch } = state.cache.get(query));
     state.titleQuery = query;
     state.loading = false;
     state.failed = false;
@@ -533,17 +732,19 @@ async function fetchTitles(query) {
   render();
   try {
     const episode = parseEpisode(query);
-    const params = new URLSearchParams({ q: episode?.title || query, limit: String(TITLE_LIMIT) });
+    const params = new URLSearchParams({ q: episode?.title || kindWords(query), limit: String(TITLE_LIMIT) });
     if (episode) params.set("kind", "show");
-    const url = window.CW?.ProfileViewAs?.scope?.(`/api/profile/search?${params}`) || `/api/profile/search?${params}`;
+    const url = scopedUrl(`/api/profile/search?${params}`);
     const response = await fetch(url, { signal: abort.signal, headers: { Accept: "application/json" }, cache: "no-store" });
     const data = response.ok ? await response.json() : null;
     if (seq !== state.seq) return;
     if (!data?.ok) throw new Error("search_failed");
     const items = Array.isArray(data.items) ? data.items : [];
-    state.cache.set(query, items);
+    const match = String(data.match || "");
+    state.cache.set(query, { items, match });
     while (state.cache.size > CACHE_MAX) state.cache.delete(state.cache.keys().next().value);
     state.titles = items;
+    state.titleMatch = match;
     state.titleQuery = query;
     state.loading = false;
     render();
@@ -551,12 +752,96 @@ async function fetchTitles(query) {
   } catch (error) {
     if (abort.signal.aborted || seq !== state.seq) return;
     state.titles = [];
+    state.titleMatch = "";
     state.titleQuery = query;
     state.loading = false;
     state.failed = true;
     render();
     pressEnter();
   }
+}
+
+function kindWords(query) {
+  const words = new Map([[fold(T("common.media.movie")), "movie"], [fold(T("common.media.show")), "show"]]);
+  return query.split(/\s+/).map((word) => words.get(fold(word)) || word).join(" ");
+}
+
+async function getJson(path) {
+  const response = await fetch(path, { headers: { Accept: "application/json" }, cache: "no-store" });
+  return response.ok ? response.json() : null;
+}
+
+async function loadPairs() {
+  const run = $id("run");
+  if (!run || run.disabled || typeof window.runSync !== "function" || typeof window.CW?.searchPairs !== "function") return;
+  const seq = state.openSeq;
+  let pairs = [];
+  try { pairs = await window.CW.searchPairs(); } catch {}
+  if (seq !== state.openSeq || !state.dialog?.open || !pairs.length) return;
+  const sub = T("navigation.search.runPair");
+  for (const pair of pairs) {
+    state.entries.push({ id: `pair:${pair.id}`, group: "pairs", icon: "sync_alt", label: pair.title, sub, words: pair.words || [], run: () => { window.showTab?.("main"); void window.runSync({ pair_id: pair.id, startOnly: true }); } });
+  }
+  if (!state.actions) render();
+}
+
+function playlistEntries(endpoints) {
+  const sub = T("navigation.tabs.playlists");
+  return (Array.isArray(endpoints) ? endpoints : []).filter((ep) => ep?.id && ep?.name).map((ep) => ({
+    id: `list:${ep.id}`,
+    group: "playlists",
+    icon: "queue_music",
+    label: String(ep.name),
+    sub: [sub, ep.provider_label].filter(Boolean).join(" \u00b7 "),
+    run: () => openPlaylist(String(ep.id)),
+  }));
+}
+
+function captureEntries(snapshots) {
+  const label = (provider) => window.CW?.ProviderMeta?.label?.(provider) || String(provider || "");
+  return (Array.isArray(snapshots) ? snapshots : []).filter((snap) => snap?.path).map((snap) => {
+    const when = Number(snap.mtime) > 0 ? new Date(Number(snap.mtime) * 1000).toLocaleString() : "";
+    const name = [label(snap.provider), snap.feature].filter(Boolean).join(" \u00b7 ");
+    return {
+      id: `capture:${snap.path}`,
+      group: "captures",
+      icon: "photo_library",
+      label: snap.label ? `${snap.label} (${name})` : name || String(snap.path),
+      sub: when,
+      words: [snap.provider, snap.feature, snap.instance].filter(Boolean).map(String),
+      run: () => openCapture(String(snap.path)),
+    };
+  });
+}
+
+function openPlaylist(id) {
+  const hash = `playlists?list=${encodeURIComponent(id)}`;
+  if ($id("page-playlists")) window.location.hash = hash;
+  else window.location.href = `/#${hash}`;
+}
+
+function openCapture(path) {
+  try { window.sessionStorage.setItem(PICK_KEY, path); } catch {}
+  if ($id("page-snapshots") && typeof window.Snapshots?.pick === "function") {
+    $id("tab-snapshots")?.click();
+    void window.Snapshots.pick();
+  } else {
+    window.location.href = "/#snapshots";
+  }
+}
+
+async function loadExtras() {
+  if (state.extras) return;
+  state.extras = "loading";
+  const seq = state.openSeq;
+  const jobs = [];
+  if ($id("tab-playlists")) jobs.push(getJson("/api/playlists/endpoints").then((data) => playlistEntries(data?.endpoints)));
+  if ($id("tab-snapshots")) jobs.push(getJson("/api/snapshots/list").then((data) => captureEntries(data?.snapshots)));
+  const found = (await Promise.all(jobs.map((job) => job.catch(() => [])))).flat();
+  if (seq !== state.openSeq || !state.dialog?.open) return;
+  state.extras = "done";
+  state.entries.push(...found);
+  if (!state.actions) render();
 }
 
 function pressEnter() {
@@ -568,6 +853,8 @@ function pressEnter() {
 function onInput() {
   state.query = state.input.value;
   state.enter = false;
+  state.actions = null;
+  if (fold(state.query)) void loadExtras();
   const query = needleOf(state.query);
   window.clearTimeout(state.timer);
   if (query.length < QUERY_MIN) {
@@ -589,6 +876,18 @@ function onInput() {
 function onKey(event) {
   if (event.isComposing) return;
   const count = state.options.length;
+  const current = state.options[state.active];
+  const atEnd = state.input.selectionStart === state.input.value.length && state.input.selectionEnd === state.input.value.length;
+  if (state.actions && (event.key === "Escape" || (event.key === "ArrowLeft" && atEnd) || (event.key === "Tab" && event.shiftKey))) {
+    event.preventDefault();
+    hideActions();
+    return;
+  }
+  if (!state.actions && current?.more && ((event.key === "ArrowRight" && atEnd) || (event.key === "Tab" && !event.shiftKey))) {
+    event.preventDefault();
+    current.more();
+    return;
+  }
   if (event.key === "ArrowDown" || event.key === "ArrowUp") {
     event.preventDefault();
     if (!count) return;
@@ -619,22 +918,13 @@ function build() {
   closer.type = "button";
   closer.setAttribute("aria-label", T("common.actions.close"));
   closer.title = T("common.actions.close");
-  closer.append(node("kbd", "", "Esc"), icon("close"));
+  closer.append(icon("close"));
   field.append(icon("search"), input, closer);
   const list = node("div", "cw-search-list");
   list.id = "cw-search-list";
   list.setAttribute("role", "listbox");
   list.setAttribute("aria-label", T("navigation.search.label"));
-  const foot = node("div", "cw-search-foot");
-  foot.setAttribute("aria-hidden", "true");
-  const hint = (keys, label) => {
-    const part = node("span");
-    keys.forEach((key) => part.append(node("kbd", "", key)));
-    part.append(document.createTextNode(label));
-    return part;
-  };
-  foot.append(hint(["↑", "↓"], T("navigation.search.move")), hint(["↵"], T("common.actions.open")), hint(["Esc"], T("common.actions.close")));
-  dialog.append(field, list, foot);
+  dialog.append(field, list);
   input.addEventListener("input", onInput);
   input.addEventListener("keydown", onKey);
   closer.addEventListener("click", () => close());
@@ -656,10 +946,12 @@ function build() {
 }
 
 function reset() {
+  if (state.dialog?.open) return;
   window.clearTimeout(state.timer);
   state.seq += 1;
   state.abort?.abort();
-  Object.assign(state, { query: "", titles: [], titleQuery: "", loading: false, failed: false, enter: false, abort: null });
+  Object.assign(state, { query: "", titles: [], titleQuery: "", titleMatch: "", loading: false, failed: false, enter: false, abort: null, actions: null, extras: "" });
+  state.openSeq += 1;
   state.cache.clear();
   if (state.input) state.input.value = "";
   document.getElementById("cw-search-button")?.setAttribute("aria-expanded", "false");
@@ -676,9 +968,15 @@ export function open() {
     window.cwCloseToolsMenu?.();
     state.entries = collect();
     state.query = "";
+    state.actions = null;
+    state.extras = "";
+    state.openSeq += 1;
     state.input.value = "";
     state.dialog.showModal();
     document.getElementById("cw-search-button")?.setAttribute("aria-expanded", "true");
+    void fetchWatched();
+    void loadPairs();
+    if (readRecent().some((item) => /^(list|capture):/.test(String(item.id || "")))) void loadExtras();
     render();
   }
   state.input.focus();

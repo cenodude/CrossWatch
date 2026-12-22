@@ -15,7 +15,7 @@ function modal(presence = null, type = "movie", ItemActions = undefined) {
     navigator: { language: "en-US" },
     document: { documentElement: { dataset: {} } },
   };
-  vm.runInNewContext(source.replace("  (window.CW ||= {}).ProfileMediaModal =", "  window.testModal = { state, actions, openItemActions, openProgressActions, movieProgressBox, overviewTab, episodesTab, seasonProgress, upNext, episodeSlot, livesCard, episodeDetail, showResumePoints };\n  (window.CW ||= {}).ProfileMediaModal ="), context);
+  vm.runInNewContext(source.replace("  (window.CW ||= {}).ProfileMediaModal =", "  window.testModal = { state, actions, openItemActions, openProgressActions, movieProgressBox, overviewTab, episodesTab, seasonProgress, upNext, episodeSlot, livesCard, episodeDetail, showResumePoints, hubHash };\n  (window.CW ||= {}).ProfileMediaModal ="), context);
   const api = context.window.testModal;
   api.window = context.window;
   Object.assign(api.state, { item: { type, tmdb: "123" }, presence, progress: [] });
@@ -93,6 +93,22 @@ test("history-only, unwatched and absent presence retain their watch status", ()
     assert.match(html, /Not started/);
     assert.match(html, /width:0%/);
   }
+});
+
+test("a list tile with the title opens the Hub on that list with the title filled in", () => {
+  const api = modal({ synced: entry(2), watchlist: entry(0), ratings: null }, "show");
+  api.state.item.title = "Ted Lasso";
+  const html = api.livesCard();
+  assert.match(html, /data-mm-hub="synced"/);
+  assert.match(html, /data-mm-hub="watchlist"/);
+  assert.doesNotMatch(html, /data-mm-hub="ratings"/);
+  assert.equal(api.hubHash("synced"), "history/synced?q=Ted%20Lasso&type=show");
+  assert.equal(api.hubHash("scrobble"), "history/scrobbles?q=Ted%20Lasso&type=show");
+  assert.equal(api.hubHash("watchlist"), "watchlist?q=Ted%20Lasso");
+  api.state.item = { type: "movie", tmdb: "1", title: "Heat" };
+  assert.equal(api.hubHash("collection"), "collection?q=Heat&type=movie");
+  api.state.item.title = "";
+  assert.equal(api.hubHash("collection"), "");
 });
 
 test("a tile without a sync pair says so and offers the other accounts", () => {

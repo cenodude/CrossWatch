@@ -2268,6 +2268,17 @@ CW.syncProfileRouteHTML = syncProfileRouteHTML;
 CW.syncFeatureDotsHTML = syncFeatureDotsHTML;
 CW.syncPairOptionData = syncPairOptionData;
 CW.loadSyncUserNames = loadSyncUserNames;
+CW.searchPairs = async () => {
+  const auth = window.CW?.AuthState?.read?.();
+  let pairs = await _getPairsFresh(false);
+  const profileId = String(auth?.profileId || document.documentElement?.dataset?.cwProfileId || "").trim();
+  if (auth?.isManaged === true) pairs = (Array.isArray(pairs) ? pairs : []).filter((pair) => String(pair?.profile_id || "").trim() === profileId);
+  return (Array.isArray(pairs) ? pairs : []).filter(pairCanRun).map((pair) => ({
+    id: String(pair.id || "").trim(),
+    title: pairTitle(pair),
+    words: [providerLabel(pair.source), providerLabel(pair.target)],
+  })).filter((pair) => pair.id);
+};
 
   onReady(() => {
     loadSyncUserNames();

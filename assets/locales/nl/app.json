@@ -54,10 +54,31 @@
       "pages": "Pagina's",
       "actions": "Acties",
       "recent": "Recent",
+      "watched": "Recent bekeken",
+      "hint": "Typ een titel, pagina of instelling. Probeer s2e3, een IMDb- of TMDB-link, of movie 2023",
+      "pairs": "Sync-paren",
+      "runPair": "Sync starten",
+      "connected": "Verbonden",
+      "notConnected": "Niet verbonden",
+      "back": "Terug",
+      "openDetails": "Details openen",
+      "markWatched": "Markeren als bekeken",
+      "markEpisode": "{{episode}} markeren als bekeken",
+      "addWatchlist": "Toevoegen aan watchlist",
+      "rate": "Beoordelen",
+      "addCollection": "Toevoegen aan collectie",
+      "showIn": "Toon in {{list}}",
+      "findTmdb": "Zoek {{query}} op TMDB",
+      "moreActions": "Meer acties",
+      "commands": "Opdrachten",
+      "viewAs": "Bekijk als {{name}}",
+      "stopViewAs": "Stop met bekijken als {{name}}",
+      "themeTo": "Thema wijzigen naar {{theme}}",
+      "languageTo": "Taal wijzigen naar {{language}}",
+      "showChanges": "Wijzigingen tonen",
       "searching": "Zoeken...",
       "empty": "Geen resultaten voor {{query}}",
-      "failed": "Titels zoeken is nu niet beschikbaar.",
-      "move": "Navigeren"
+      "failed": "Titels zoeken is nu niet beschikbaar."
     },
     "help": {
       "title": "CrossWatch Help"
@@ -612,14 +633,14 @@
     },
     "history": {
       "title": "Geschiedenis",
-      "search": "Gesynchroniseerde geschiedenis doorzoeken...",
+      "search": "Gesynchroniseerde geschiedenis filteren...",
       "sourceSynced": "Gesynchroniseerde geschiedenis",
       "sourceScrobbles": "Scrobbles",
       "empty": "Geen gesynchroniseerde weergaven voor deze weergave."
     },
     "ratings": {
       "title": "Beoordelingen",
-      "search": "Beoordelingen doorzoeken...",
+      "search": "Beoordelingen filteren...",
       "allScores": "Alle scores · {{count}}",
       "empty": "Geen beoordelingen voor deze weergave."
     },
@@ -631,7 +652,7 @@
       "title": "Voortgang",
       "updated": "Bijgewerkt",
       "notYet": "nog niet",
-      "search": "Voortgang doorzoeken...",
+      "search": "Voortgang filteren...",
       "typeFilters": "Typefilters voor voortgang",
       "filter": "Voortgang filteren",
       "progressFilter": "Voortgangsfilter",
@@ -823,7 +844,7 @@
     },
     "collection": {
       "title": "Collecties",
-      "search": "Collecties doorzoeken...",
+      "search": "Collecties filteren...",
       "typeFilters": "Typefilters voor collecties",
       "source": "Bron van collectie",
       "synced": "Gesynchroniseerd",
@@ -1098,7 +1119,7 @@
       "watcher": "Watcher",
       "scrobble": "Scrobble",
       "deleteFailed": "Scrobblelogboekregels konden niet worden verwijderd",
-      "search": "Scrobbles doorzoeken...",
+      "search": "Scrobbles filteren...",
       "empty": "Geen scrobbles voor deze weergave."
     },
     "phase": {
@@ -1334,6 +1355,7 @@
       "location": "Locatie",
       "condition": "Staat",
       "lentTo": "Uitgeleend aan",
+      "showInHub": "Toon in Hub",
       "providers": "Providers",
       "addAnother": "Aan een ander account toevoegen",
       "noPair": "Geen syncpaar",
@@ -1829,7 +1851,7 @@
     },
     "upNext": {
       "title": "Volgende",
-      "search": "Series zoeken...",
+      "search": "Series filteren...",
       "runway": "Serieweergave",
       "deck": "Kaartweergave",
       "sort": {

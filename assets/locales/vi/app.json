@@ -54,10 +54,31 @@
       "pages": "Trang",
       "actions": "Thao tác",
       "recent": "Gần đây",
+      "watched": "Đã xem gần đây",
+      "hint": "Nhập tên phim, trang hoặc cài đặt. Thử s2e3, một liên kết IMDb hoặc TMDB, hoặc movie 2023",
+      "pairs": "Cặp đồng bộ",
+      "runPair": "Chạy đồng bộ",
+      "connected": "Đã kết nối",
+      "notConnected": "Chưa kết nối",
+      "back": "Quay lại",
+      "openDetails": "Mở chi tiết",
+      "markWatched": "Đánh dấu đã xem",
+      "markEpisode": "Đánh dấu {{episode}} đã xem",
+      "addWatchlist": "Thêm vào danh sách xem",
+      "rate": "Đánh giá",
+      "addCollection": "Thêm vào bộ sưu tập",
+      "showIn": "Hiển thị trong {{list}}",
+      "findTmdb": "Tìm {{query}} trên TMDB",
+      "moreActions": "Thêm thao tác",
+      "commands": "Lệnh",
+      "viewAs": "Xem với tư cách {{name}}",
+      "stopViewAs": "Dừng xem với tư cách {{name}}",
+      "themeTo": "Đổi giao diện sang {{theme}}",
+      "languageTo": "Đổi ngôn ngữ sang {{language}}",
+      "showChanges": "Hiển thị thay đổi",
       "searching": "Đang tìm...",
       "empty": "Không có kết quả cho {{query}}",
-      "failed": "Hiện không thể tìm tựa phim.",
-      "move": "Di chuyển"
+      "failed": "Hiện không thể tìm tựa phim."
     },
     "help": {
       "title": "Trợ giúp CrossWatch"
@@ -612,14 +633,14 @@
     },
     "history": {
       "title": "Lịch sử xem",
-      "search": "Tìm trong lịch sử đã đồng bộ...",
+      "search": "Lọc lịch sử đã đồng bộ...",
       "sourceSynced": "Lịch sử đã đồng bộ",
       "sourceScrobbles": "Ghi nhận lượt xem",
       "empty": "Không có lượt phát đã đồng bộ nào khớp với chế độ xem này."
     },
     "ratings": {
       "title": "Đánh giá",
-      "search": "Tìm đánh giá...",
+      "search": "Lọc đánh giá...",
       "allScores": "Mọi điểm · {{count}}",
       "empty": "Không có đánh giá nào khớp với chế độ xem này."
     },
@@ -631,7 +652,7 @@
       "title": "Tiến độ xem",
       "updated": "Đã cập nhật",
       "notYet": "chưa",
-      "search": "Tìm tiến độ phát...",
+      "search": "Lọc tiến độ phát...",
       "typeFilters": "Bộ lọc loại phát",
       "filter": "Lọc tiến độ phát",
       "progressFilter": "Bộ lọc tiến độ",
@@ -823,7 +844,7 @@
     },
     "collection": {
       "title": "Bộ sưu tập",
-      "search": "Tìm bộ sưu tập...",
+      "search": "Lọc bộ sưu tập...",
       "typeFilters": "Bộ lọc loại bộ sưu tập",
       "source": "Nguồn bộ sưu tập",
       "synced": "Đã đồng bộ",
@@ -1098,7 +1119,7 @@
       "watcher": "Trình giám sát",
       "scrobble": "Ghi nhận lượt xem",
       "deleteFailed": "Không thể xóa mục nhật ký ghi nhận lượt xem",
-      "search": "Tìm ghi nhận lượt xem...",
+      "search": "Lọc ghi nhận lượt xem...",
       "empty": "Không có ghi nhận lượt xem nào khớp với chế độ xem này."
     },
     "phase": {
@@ -1334,6 +1355,7 @@
       "location": "Vị trí",
       "condition": "Tình trạng",
       "lentTo": "Cho mượn",
+      "showInHub": "Hiển thị trong Hub",
       "providers": "Dịch vụ",
       "addAnother": "Thêm vào tài khoản khác",
       "noPair": "Không có cặp đồng bộ",
@@ -1829,7 +1851,7 @@
     },
     "upNext": {
       "title": "Tiếp theo",
-      "search": "Tìm phim bộ...",
+      "search": "Lọc phim bộ...",
       "runway": "Xem theo bộ",
       "deck": "Xem dạng thẻ",
       "sort": {

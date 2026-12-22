@@ -54,10 +54,31 @@
       "pages": "頁面",
       "actions": "操作",
       "recent": "最近",
+      "watched": "最近觀看",
+      "hint": "輸入標題、頁面或設定。可試試 s2e3、IMDb 或 TMDB 連結，或 movie 2023",
+      "pairs": "同步配對",
+      "runPair": "執行同步",
+      "connected": "已連線",
+      "notConnected": "未連線",
+      "back": "返回",
+      "openDetails": "開啟詳情",
+      "markWatched": "標記為已看",
+      "markEpisode": "將 {{episode}} 標記為已看",
+      "addWatchlist": "加入待看清單",
+      "rate": "評分",
+      "addCollection": "加入收藏",
+      "showIn": "在{{list}}中顯示",
+      "findTmdb": "在 TMDB 上搜尋 {{query}}",
+      "moreActions": "更多操作",
+      "commands": "指令",
+      "viewAs": "以 {{name}} 身分檢視",
+      "stopViewAs": "停止以 {{name}} 身分檢視",
+      "themeTo": "切換主題為 {{theme}}",
+      "languageTo": "切換語言為 {{language}}",
+      "showChanges": "顯示變更",
       "searching": "正在搜尋...",
       "empty": "沒有與 {{query}} 相符的結果",
-      "failed": "影片搜尋暫時無法使用。",
-      "move": "選擇"
+      "failed": "影片搜尋暫時無法使用。"
     },
     "help": {
       "title": "CrossWatch 說明"
@@ -612,14 +633,14 @@
     },
     "history": {
       "title": "觀看紀錄",
-      "search": "搜尋已同步的觀看紀錄...",
+      "search": "篩選已同步的觀看紀錄...",
       "sourceSynced": "已同步的觀看紀錄",
       "sourceScrobbles": "播放紀錄回報",
       "empty": "沒有符合此檢視的同步播放紀錄。"
     },
     "ratings": {
       "title": "評分",
-      "search": "搜尋評分...",
+      "search": "篩選評分...",
       "allScores": "所有分數 · {{count}}",
       "empty": "沒有符合此檢視的評分。"
     },
@@ -631,7 +652,7 @@
       "title": "播放進度",
       "updated": "已更新",
       "notYet": "尚未",
-      "search": "搜尋播放進度...",
+      "search": "篩選播放進度...",
       "typeFilters": "播放類型篩選",
       "filter": "篩選播放進度",
       "progressFilter": "進度篩選",
@@ -823,7 +844,7 @@
     },
     "collection": {
       "title": "收藏",
-      "search": "搜尋收藏...",
+      "search": "篩選收藏...",
       "typeFilters": "收藏類型篩選",
       "source": "收藏來源",
       "synced": "已同步",
@@ -1098,7 +1119,7 @@
       "watcher": "播放監控",
       "scrobble": "播放紀錄回報",
       "deleteFailed": "無法刪除播放紀錄回報日誌項目",
-      "search": "搜尋播放紀錄回報...",
+      "search": "篩選播放紀錄回報...",
       "empty": "沒有符合此檢視的播放紀錄回報。"
     },
     "phase": {
@@ -1334,6 +1355,7 @@
       "location": "位置",
       "condition": "狀況",
       "lentTo": "借給",
+      "showInHub": "在 Hub 中顯示",
       "providers": "服務",
       "addAnother": "加入另一個帳號",
       "noPair": "沒有同步配對",
@@ -1829,7 +1851,7 @@
     },
     "upNext": {
       "title": "接下來",
-      "search": "搜尋劇集...",
+      "search": "篩選劇集...",
       "runway": "劇集檢視",
       "deck": "卡片檢視",
       "sort": {

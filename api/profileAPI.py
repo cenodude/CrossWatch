@@ -6,6 +6,7 @@ from __future__ import annotations
 from api.view_cache import background_view
 
 from collections import OrderedDict
+from collections.abc import Callable
 from concurrent.futures import Future
 from typing import Any
 
@@ -669,6 +670,9 @@ def _build_collection_index(
     return items, counts, provider_counts
 
 
+_COLLECTION_KINDS = {"": "type IN ('movie', 'show')", "movie": "type = 'movie'", "show": "type = 'show'"}
+
+
 class CollectionIndex:
     def __init__(self, store: pstore.IndexStore, summary: dict[str, Any]) -> None:
         self.store = store
@@ -700,14 +704,26 @@ class CollectionIndex:
                 f"SELECT DISTINCT shelf FROM rows WHERE on_server = 1 AND shelf IN ({','.join('?' * len(part))})", part))
         return found
 
-    def search_titles(self, needle: str, limit: int, *, shows_only: bool = False) -> list[dict[str, Any]]:
-        if not needle or limit < 1:
+    def search_titles(self, needle: str, limit: int, *, kind: str = "", browse: bool = False) -> list[dict[str, Any]]:
+        if (not needle and not browse) or limit < 1:
             return []
-        types = "type = 'show'" if shows_only else "type IN ('movie', 'show')"
-        found = [pos for (pos,) in self.store.query(
-            f"SELECT pos FROM rows WHERE {types} AND instr(title_sort, ?) > 0 ORDER BY instr(title_sort, ?) = 1 DESC, epoch DESC, pos LIMIT ?",
+        return self._hits([pos for (pos,) in self.store.query(
+            f"SELECT pos FROM rows WHERE {_COLLECTION_KINDS.get(kind, _COLLECTION_KINDS[''])} AND instr(title_sort, ?) > 0"
+            " ORDER BY instr(title_sort, ?) = 1 DESC, epoch DESC, pos LIMIT ?",
             (needle, needle, int(limit)),
-        )]
+        )])
+
+    def search_ids(self, needles: list[str], limit: int, *, kind: str = "") -> list[dict[str, Any]]:
+        marks = [f" {needle} " for needle in needles if needle]
+        if not marks or limit < 1:
+            return []
+        return self._hits([pos for (pos,) in self.store.query(
+            f"SELECT pos FROM rows WHERE {_COLLECTION_KINDS.get(kind, _COLLECTION_KINDS[''])} AND ("
+            + " OR ".join("instr(' ' || search || ' ', ?) > 0" for _mark in marks) + ") ORDER BY epoch DESC, pos LIMIT ?",
+            (*marks, int(limit)),
+        )])
+
+    def _hits(self, found: list[int]) -> list[dict[str, Any]]:
         hits: list[dict[str, Any]] = []
         for row in self.rows(found):
             ids = dict(row.get("ids") or {}) if isinstance(row.get("ids"), dict) else {}
@@ -738,6 +754,8 @@ def _collection_year_key(item: dict[str, Any]) -> int:
 
 
 def _collection_search_text(item: dict[str, Any]) -> str:
+    ids = [f"{name}:{value}" for group in (item.get("ids"), item.get("show_ids")) if isinstance(group, dict)
+           for name, value in group.items() if value not in (None, "") and not isinstance(value, dict)]
     return " ".join(
         str(value or "")
         for value in (
@@ -748,6 +766,7 @@ def _collection_search_text(item: dict[str, Any]) -> str:
             item.get("key"),
             " ".join(str(p) for p in item.get("providers") or []),
             " ".join(str(lib) for lib in item.get("libraries") or []),
+            " ".join(ids),
         )
     ).lower()
 
@@ -2668,23 +2687,71 @@ def _search_place(title: str, needle: str) -> int:
     return 0 if text.startswith(needle) else 1 if needle in text else 2
 
 
-@router.get("/search")
-def api_profile_search(
-    request: Request,
-    q: str = Query("", max_length=200),
-    limit: int = Query(8, ge=1, le=20),
-    user_profile: str = Query(""),
-    kind: str = Query("", max_length=8),
-) -> JSONResponse:
-    ctx = _profile_context(request)
-    if isinstance(ctx, JSONResponse):
-        return ctx
-    cfg, _a, uid, _raw, user, token = ctx
-    needle = q.strip().lower()
-    if len(needle) < 2:
-        return JSONResponse({"ok": True, "items": []}, headers={"Cache-Control": "no-store"})
-    profile_id = str(effective_user_profile_id(cfg, token, user_profile) or "").strip()
-    watchlist_allowed = uid == ADMIN_USER_ID or bool(clean_managed_permissions(user.get("permissions")).get("watchlist"))
+_SEARCH_KIND_WORDS = {"movie": "movie", "movies": "movie", "film": "movie", "films": "movie", "show": "show", "shows": "show", "series": "show", "tv": "show"}
+_SEARCH_ID_URLS = (
+    (re.compile(r"themoviedb\.org/(movie|tv)/(\d+)"), "tmdb"),
+    (re.compile(r"simkl\.com/(movies|tv|anime)/(\d+)"), "simkl"),
+)
+_SEARCH_ID_TEXT = re.compile(r"(tmdb|tvdb|imdb|trakt|simkl|mal|anilist|kitsu)\s*[:=#]\s*([a-z0-9]+)")
+_SEARCH_IMDB = re.compile(r"(?<![a-z0-9])(tt\d{5,10})(?![0-9])")
+_SEARCH_FILTER_LIMIT = 200
+
+
+def _search_id_needles(text: str) -> tuple[list[str], str] | None:
+    raw = text.strip().lower()
+    for pattern, name in _SEARCH_ID_URLS:
+        found = pattern.search(raw)
+        if found:
+            return [f"{name}:{found.group(2)}"], "movie" if found.group(1) in ("movie", "movies") else "show"
+    found = _SEARCH_IMDB.search(raw)
+    if found:
+        return [f"imdb:{found.group(1)}"], ""
+    found = _SEARCH_ID_TEXT.fullmatch(raw)
+    return ([f"{found.group(1)}:{found.group(2)}"], "") if found else None
+
+
+def _search_filters(text: str) -> tuple[str, dict[str, Any]]:
+    rest: list[str] = []
+    found: dict[str, Any] = {}
+    for word in text.split():
+        if word in _SEARCH_KIND_WORDS and "kind" not in found:
+            found["kind"] = _SEARCH_KIND_WORDS[word]
+        elif re.fullmatch(r"(?:19|20)\d\d", word) and "year" not in found:
+            found["year"] = int(word)
+        elif word in ("rated", "unrated") and "rated" not in found and "min" not in found:
+            found["rated"] = word == "rated"
+        elif re.fullmatch(r"(?:10|[1-9])\+", word) and "min" not in found and found.get("rated") is not False:
+            found["min"] = int(word[:-1])
+            found["rated"] = True
+        else:
+            rest.append(word)
+    return " ".join(rest), found
+
+
+def _search_keeps(entry: dict[str, Any], filters: dict[str, Any]) -> bool:
+    words = set(re.split(r"[^a-z0-9]+", entry["title"].lower()))
+    wanted = filters.get("kind")
+    if wanted and entry["kind"] != wanted and not any(_SEARCH_KIND_WORDS.get(word) == wanted for word in words):
+        return False
+    year = filters.get("year")
+    if year is not None and str(entry.get("year") or "")[:4] != str(year) and str(year) not in words:
+        return False
+    rating = next((source.get("rating") for source in entry["sources"] if source["tab"] == "ratings"), None)
+    rated = any(source["tab"] == "ratings" for source in entry["sources"])
+    if "rated" in filters and rated != filters["rated"]:
+        return False
+    if "min" in filters:
+        try:
+            return float(rating) >= filters["min"]
+        except (TypeError, ValueError):
+            return False
+    return True
+
+
+def _search_merge(
+    cfg: dict[str, Any], profile_id: str, watchlist_allowed: bool, needle: str,
+    find: Callable[[Any, bool], list[dict[str, Any]]],
+) -> list[dict[str, Any]]:
     titles: list[dict[str, Any]] = []
     owners: dict[str, dict[str, Any]] = {}
     for source, tab in (*_SEARCH_SOURCES, ("collection", "collection")):
@@ -2693,10 +2760,10 @@ def api_profile_search(
         try:
             if source == "collection":
                 collection = _collection_ready(cfg, profile_id)
-                hits = collection.search_titles(needle, limit, shows_only=kind == "show") if collection is not None else []
+                hits = find(collection, True) if collection is not None else []
             else:
                 index = _search_history_index(cfg, profile_id, source)
-                hits = profile_history.search_titles(index, needle, limit, shows_only=kind == "show") if index is not None else []
+                hits = find(index, False) if index is not None else []
         except Exception:
             continue
         for order, hit in enumerate(hits):
@@ -2718,8 +2785,91 @@ def api_profile_search(
                     mark["rating"] = hit["rating"]
                 entry["sources"].append(mark)
     titles.sort(key=lambda entry: entry["place"])
-    items = [{key: value for key, value in entry.items() if key != "place"} for entry in titles[:limit]]
+    return titles
+
+
+def _search_title_key(entry: dict[str, Any]) -> str:
+    return f"{entry['kind']}:{entry['tmdb']}" if entry.get("tmdb") else f"{entry['kind']}:{entry['title'].lower()}:{entry.get('year') or ''}"
+
+
+@router.get("/search")
+def api_profile_search(
+    request: Request,
+    q: str = Query("", max_length=300),
+    limit: int = Query(8, ge=1, le=20),
+    user_profile: str = Query(""),
+    kind: str = Query("", max_length=8),
+) -> JSONResponse:
+    ctx = _profile_context(request)
+    if isinstance(ctx, JSONResponse):
+        return ctx
+    cfg, _a, uid, _raw, user, token = ctx
+    needle = q.strip().lower()
+    if len(needle) < 2:
+        return JSONResponse({"ok": True, "items": []}, headers={"Cache-Control": "no-store"})
+    profile_id = str(effective_user_profile_id(cfg, token, user_profile) or "").strip()
+    watchlist_allowed = uid == ADMIN_USER_ID or bool(clean_managed_permissions(user.get("permissions")).get("watchlist"))
+    kind = kind if kind in ("movie", "show") else ""
+    ids = _search_id_needles(needle)
+    if ids is not None:
+        needles, id_kind = ids
+        wanted = id_kind or kind
+
+        def by_id(source: Any, collection: bool) -> list[dict[str, Any]]:
+            return source.search_ids(needles, limit, kind=wanted) if collection else profile_history.search_ids(source, needles, limit, kind=wanted)
+
+        found = _search_merge(cfg, profile_id, watchlist_allowed, "", by_id)
+        items = [{key: value for key, value in entry.items() if key != "place"} for entry in found[:limit]]
+        return JSONResponse({"ok": True, "items": items, "match": "id"}, headers={"Cache-Control": "no-store"})
+
+    def by_title(text: str, wanted: str, count: int, browse: bool = False) -> Callable[[Any, bool], list[dict[str, Any]]]:
+        def find(source: Any, collection: bool) -> list[dict[str, Any]]:
+            if collection:
+                return source.search_titles(text, count, kind=wanted, browse=browse)
+            return profile_history.search_titles(source, text, count, kind=wanted, browse=browse)
+        return find
+
+    found = _search_merge(cfg, profile_id, watchlist_allowed, needle, by_title(needle, kind, limit))
+    rest, filters = _search_filters(needle)
+    if filters:
+        seen = {_search_title_key(entry) for entry in found}
+        narrowed = _search_merge(cfg, profile_id, watchlist_allowed, rest, by_title(rest, kind, _SEARCH_FILTER_LIMIT, browse=True))
+        found = found + [entry for entry in narrowed if _search_title_key(entry) not in seen and _search_keeps(entry, filters)]
+    items = [{key: value for key, value in entry.items() if key != "place"} for entry in found[:limit]]
     return JSONResponse({"ok": True, "items": items}, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/search/recent")
+def api_profile_search_recent(
+    request: Request,
+    limit: int = Query(5, ge=1, le=10),
+    user_profile: str = Query(""),
+) -> JSONResponse:
+    ctx = _profile_context(request)
+    if isinstance(ctx, JSONResponse):
+        return ctx
+    cfg, _a, _uid, _raw, _user, token = ctx
+    profile_id = str(effective_user_profile_id(cfg, token, user_profile) or "").strip()
+    try:
+        index = _search_history_index(cfg, profile_id, "synced")
+        hits = profile_history.recent_titles(index, limit) if index is not None else []
+    except Exception:
+        hits = []
+    items = []
+    for hit in hits:
+        item: dict[str, Any] = {
+            "kind": hit["kind"], "title": hit["title"], "year": hit["year"], "tmdb": hit["tmdb"] or hit["ids"].get("tmdb"),
+            "sources": [{"tab": "history", "type": _search_link_type("history", hit), "count": hit["count"]}],
+        }
+        if hit.get("view"):
+            item["view"] = hit["view"]
+        items.append(item)
+    try:
+        instance = hub_tracker.tracker_instance(cfg, request, user_profile)
+        tracker = instance if hub_tracker.tracker_store(cfg, instance) is not None else ""
+    except Exception:
+        tracker = ""
+    return JSONResponse({"ok": True, "items": items, "tracker": tracker}, headers={"Cache-Control": "no-store"})
 
 
 @router.get("")

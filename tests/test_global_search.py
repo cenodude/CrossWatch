@@ -22,7 +22,7 @@ def _episode(number: int) -> dict[str, Any]:
 
 
 LASSO_ROPE = {"type": "movie", "title": "Lasso Rope", "year": 2001, "ids": {"tmdb": 77}, "watched_at": "2026-08-01T10:00:00Z"}
-HEAT = {"type": "movie", "title": "Heat", "year": 1995, "ids": {"tmdb": 949}, "watched_at": "2026-09-10T20:00:00Z"}
+HEAT = {"type": "movie", "title": "Heat", "year": 1995, "ids": {"tmdb": 949, "imdb": "tt0113277"}, "watched_at": "2026-09-10T20:00:00Z"}
 
 
 def _history_index() -> dict[str, Any]:
@@ -81,8 +81,17 @@ def test_episodes_group_into_one_show_and_title_prefix_ranks_first() -> None:
     assert profile_history.search_titles(_history_index(), "  ", 8) == []
     assert profile_history.search_titles(_history_index(), "trakt", 8) == []
     assert profile_history.search_titles(_history_index(), "tmdb", 8) == []
-    assert [hit["title"] for hit in profile_history.search_titles(_history_index(), "Lasso", 8, shows_only=True)] == ["Ted Lasso"]
+    assert [hit["title"] for hit in profile_history.search_titles(_history_index(), "Lasso", 8, kind="show")] == ["Ted Lasso"]
     assert len(profile_history.search_titles(_history_index(), "a", 1)) == 1
+
+
+def test_recently_watched_lists_the_latest_titles_with_their_last_episode() -> None:
+    hits = profile_history.recent_titles(_history_index(), 5)
+    assert [(hit["title"], hit["kind"]) for hit in hits] == [("Heat", "movie"), ("Ted Lasso", "show"), ("Lasso Rope", "movie")]
+    assert hits[1]["view"] == {"season": 1, "episode": 2} and "view" not in hits[0]
+    assert len(profile_history.recent_titles(_history_index(), 1)) == 1
+    assert profile_history.recent_titles(_history_index(), 0) == []
+    assert "view" not in profile_history.search_titles(_history_index(), "Lasso", 8)[1]
 
 
 def _client(monkeypatch, *, user: dict[str, Any], uid: str = "admin", broken: str = "") -> tuple[TestClient, list[str]]:
@@ -172,7 +181,7 @@ def test_episode_jumps_only_ask_for_shows(monkeypatch) -> None:
 def test_collection_titles_match_on_title_only_and_skip_episodes(monkeypatch) -> None:
     index = _collection_index(monkeypatch)
     assert [(hit["title"], hit["kind"], hit["tmdb"]) for hit in index.search_titles("lasso", 8)] == [("Lassoed", "movie", "555"), ("Ted Lasso", "show", "97546")]
-    assert [hit["title"] for hit in index.search_titles("lasso", 8, shows_only=True)] == ["Ted Lasso"]
+    assert [hit["title"] for hit in index.search_titles("lasso", 8, kind="show")] == ["Ted Lasso"]
     assert [hit["title"] for hit in index.search_titles("heat", 8)] == ["Heat"]
     assert index.search_titles("plex", 8) == []
     assert profileAPI._search_link_type("collection", {"kind": "show", "type": "show"}) == ""
@@ -195,3 +204,66 @@ def test_collection_search_only_uses_a_ready_index(monkeypatch) -> None:
         profileAPI._COLLECTION_INDEXES.clear()
     assert profileAPI._collection_ready({}, "").search_titles("heat", 8)[0]["title"] == "Heat"
     profileAPI.clear_collection_indexes()
+
+
+def test_recently_watched_reads_the_saved_history_of_the_viewed_profile(monkeypatch) -> None:
+    client, reads = _client(monkeypatch, user={"is_admin": True}, uid=profileAPI.ADMIN_USER_ID)
+    items = client.get("/api/profile/search/recent", params={"user_profile": "family"}).json()["items"]
+    assert reads == ["family:synced"]
+    assert [item["title"] for item in items] == ["Heat", "Ted Lasso", "Lasso Rope"]
+    assert items[1]["view"] == {"season": 1, "episode": 2}
+    assert items[1]["sources"] == [{"tab": "history", "type": "show", "count": 2}]
+    assert "view" not in items[0]
+
+
+def test_recently_watched_is_empty_when_history_is_unreadable(monkeypatch) -> None:
+    client, _reads = _client(monkeypatch, user={"is_admin": True}, uid=profileAPI.ADMIN_USER_ID, broken="synced")
+    assert client.get("/api/profile/search/recent").json() == {"ok": True, "items": [], "tracker": ""}
+
+
+def _titles(client: TestClient, query: str) -> list[tuple[str, list[str]]]:
+    items = client.get("/api/profile/search", params={"q": query}).json()["items"]
+    return [(item["title"], [source["tab"] for source in item["sources"]]) for item in items]
+
+
+def test_a_pasted_id_or_link_finds_the_title(monkeypatch) -> None:
+    client, _reads = _client(monkeypatch, user={"is_admin": True}, uid=profileAPI.ADMIN_USER_ID)
+    assert _titles(client, "tmdb:949") == [("Heat", ["history", "watchlist", "ratings", "collection"])]
+    assert _titles(client, "tt0113277") == [("Heat", ["history"])]
+    assert _titles(client, "https://www.imdb.com/title/tt0113277/") == [("Heat", ["history"])]
+    assert _titles(client, "https://www.themoviedb.org/tv/97546-ted-lasso") == [("Ted Lasso", ["history", "watchlist", "collection"])]
+    assert _titles(client, "https://www.themoviedb.org/movie/97546") == []
+    assert _titles(client, "tmdb:94") == []
+    assert client.get("/api/profile/search", params={"q": "tvdb:383203"}).json()["match"] == "id"
+
+
+def test_filter_words_narrow_the_titles(monkeypatch) -> None:
+    client, _reads = _client(monkeypatch, user={"is_admin": True}, uid=profileAPI.ADMIN_USER_ID)
+    assert sorted(title for title, _tabs in _titles(client, "lasso movie")) == ["Lasso Rope", "Lassoed"]
+    assert [title for title, _tabs in _titles(client, "ted lasso show")] == ["Ted Lasso"]
+    assert [title for title, _tabs in _titles(client, "1995")] == ["Heat"]
+    assert [title for title, _tabs in _titles(client, "8+")] == ["Heat"]
+    assert _titles(client, "10+") == []
+    assert sorted(title for title, _tabs in _titles(client, "lasso unrated")) == ["Lasso Rope", "Lassoed", "Ted Lasso"]
+    assert _titles(client, "lasso rated") == []
+
+
+def test_filter_words_keep_titles_that_contain_them() -> None:
+    assert profileAPI._search_filters("the truman show") == ("the truman", {"kind": "show"})
+    assert profileAPI._search_filters("blade runner 2049 8+") == ("blade runner", {"year": 2049, "min": 8, "rated": True})
+    blade = {"kind": "movie", "title": "Blade Runner 2049", "year": 2017, "sources": [{"tab": "ratings", "rating": 9}]}
+    assert profileAPI._search_keeps(blade, {"year": 2049, "min": 8, "rated": True})
+    assert profileAPI._search_keeps({"kind": "movie", "title": "The Truman Show", "year": 1998, "sources": []}, {"kind": "show"})
+    assert not profileAPI._search_keeps({"kind": "movie", "title": "Heat", "year": 1995, "sources": []}, {"kind": "show"})
+    assert profileAPI._search_filters("2012") == ("", {"year": 2012})
+    assert profileAPI._search_id_needles("heat") is None
+    assert profileAPI._search_id_needles("https://simkl.com/movies/53536/heat") == (["simkl:53536"], "movie")
+
+
+def test_recently_watched_names_the_tracker_only_when_its_store_exists(monkeypatch) -> None:
+    client, _reads = _client(monkeypatch, user={"is_admin": True}, uid=profileAPI.ADMIN_USER_ID)
+    monkeypatch.setattr(profileAPI.hub_tracker, "tracker_instance", lambda cfg, request, requested="", chosen="": "default")
+    monkeypatch.setattr(profileAPI.hub_tracker, "tracker_store", lambda cfg, instance: object())
+    assert client.get("/api/profile/search/recent").json()["tracker"] == "default"
+    monkeypatch.setattr(profileAPI.hub_tracker, "tracker_store", lambda cfg, instance: None)
+    assert client.get("/api/profile/search/recent").json()["tracker"] == ""

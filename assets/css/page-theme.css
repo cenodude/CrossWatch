@@ -1023,6 +1023,9 @@ html[data-cw-theme="flat-light"] .cw-shelfv-base::after{background:linear-gradie
 .cw-mm-live.is-on .cw-mm-live-head>.material-symbols-rounded{background:rgba(var(--mm-accent),.16);color:rgb(var(--mm-accent))}
 .cw-mm-live-head strong{font-size:13.5px;line-height:1.2}
 .cw-mm-live-head span{color:var(--mm-muted);font-size:12px;text-overflow:ellipsis;font-weight:400}
+.cw-mm-live-head[data-mm-hub]{border-radius:8px;cursor:pointer}
+.cw-mm-live-head[data-mm-hub]:hover strong{text-decoration:underline}
+.cw-mm-live-head[data-mm-hub]:focus-visible{outline:2px solid rgb(var(--mm-accent));outline-offset:2px}
 .cw-mm-live-chips .cw-mm-provider{border-radius:9px}
 .cw-mm-live-chips .cw-mm-provider-mark,.cw-mm-live-chips .cw-mm-provider em{border-width:2px;font-size:9px}
 .cw-mm-provider{border-radius:10px;background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}

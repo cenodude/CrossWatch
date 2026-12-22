@@ -73,7 +73,8 @@
     const search = String(query.get("q") || "").trim().slice(0, 200);
     if (!tracker && !search && !action.tool && !action.month && !action.year) return null;
     if (tracker) { try { window.localStorage?.setItem(TRACKER_PICK_KEY, tracker); } catch {} }
-    if (search) hubLinkSearch = { tab: raw.slice(0, at).replace(/^#\/?/, "").split("/")[0].toLowerCase(), search, type: query.get("type") || "" };
+    if (search && action.tool) action.q = search;
+    else if (search) hubLinkSearch = { tab: raw.slice(0, at).replace(/^#\/?/, "").split("/")[0].toLowerCase(), search, type: query.get("type") || "" };
     for (const name of ["tracker", "tool", "month", "year", "q", ...(search ? ["type"] : [])]) query.delete(name);
     const rest = query.toString();
     try { window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}${raw.slice(0, at)}${rest ? `?${rest}` : ""}`); } catch {}
@@ -4545,9 +4546,9 @@
     if (data && typeof data === "object" && "cw_tracker" in data) cwTracker = data.cw_tracker && data.cw_tracker.instance ? data.cw_tracker : null;
     syncTrackerTools();
     if (cwTracker && hubLinkAction?.tool) {
-      const tool = hubLinkAction.tool;
-      hubLinkAction = hubLinkAction.month || hubLinkAction.year ? { ...hubLinkAction, tool: "" } : null;
-      if (["changes", "import", "cleanup", "duplicates", "automation"].includes(tool) && canWriteRecords()) void trackerTool(tool);
+      const { tool, q = "" } = hubLinkAction;
+      hubLinkAction = hubLinkAction.month || hubLinkAction.year ? { ...hubLinkAction, tool: "", q: "" } : null;
+      if (["changes", "import", "cleanup", "duplicates", "automation"].includes(tool) && canWriteRecords()) void trackerTool(tool, q);
     }
   };
 
@@ -4801,12 +4802,12 @@
     return tab === "playback" ? playbackPanel?.refresh() : ({ history: historyPanel, ratings: ratingsPanel, watchlist: watchlistPanel })[tab]?.refresh();
   }
 
-  async function trackerTool(name) {
+  async function trackerTool(name, query = "") {
     if (!cwTracker) return;
     const version = encodeURIComponent(hubAssetVersion || window.APP_VERSION || "1");
     try {
       const tools = await import(`/assets/js/hub-tracker-tools.js?v=${version}`);
-      if (name === "changes") tools.openTrackerChanges({ instance: cwTracker.instance, onChanged: refreshActiveHub, toast });
+      if (name === "changes") tools.openTrackerChanges({ instance: cwTracker.instance, onChanged: refreshActiveHub, toast, query });
       if (name === "import") tools.openTrackerImport({ instance: cwTracker.instance, onChanged: refreshActiveHub, toast });
       if (name === "duplicates") tools.openTrackerDuplicates({ instance: cwTracker.instance, onChanged: refreshActiveHub, toast });
       if (name === "automation") tools.openTrackerAutomation({ instance: cwTracker.instance, onChanged: refreshActiveHub });
@@ -9366,6 +9367,7 @@
         return;
       }
       if (location.hash.includes("?")) hubLinkAction = readHubLink() || hubLinkAction;
+      if (cwTracker && hubLinkAction?.tool) noteTracker({});
       const key = tabFromHash();
       if (key) selectTab(key, { fromHash: true });
     });

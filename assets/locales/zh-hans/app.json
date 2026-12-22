@@ -54,10 +54,31 @@
       "pages": "页面",
       "actions": "操作",
       "recent": "最近",
+      "watched": "最近观看",
+      "hint": "输入标题、页面或设置。可试试 s2e3、IMDb 或 TMDB 链接，或 movie 2023",
+      "pairs": "同步对",
+      "runPair": "运行同步",
+      "connected": "已连接",
+      "notConnected": "未连接",
+      "back": "返回",
+      "openDetails": "打开详情",
+      "markWatched": "标记为已看",
+      "markEpisode": "将 {{episode}} 标记为已看",
+      "addWatchlist": "添加到待看列表",
+      "rate": "评分",
+      "addCollection": "添加到收藏",
+      "showIn": "在{{list}}中显示",
+      "findTmdb": "在 TMDB 上搜索 {{query}}",
+      "moreActions": "更多操作",
+      "commands": "命令",
+      "viewAs": "以 {{name}} 身份查看",
+      "stopViewAs": "停止以 {{name}} 身份查看",
+      "themeTo": "切换主题为 {{theme}}",
+      "languageTo": "切换语言为 {{language}}",
+      "showChanges": "显示更改",
       "searching": "正在搜索...",
       "empty": "没有与 {{query}} 匹配的结果",
-      "failed": "影片搜索暂时不可用。",
-      "move": "选择"
+      "failed": "影片搜索暂时不可用。"
     },
     "help": {
       "title": "CrossWatch 说明"
@@ -612,14 +633,14 @@
     },
     "history": {
       "title": "观看记录",
-      "search": "搜索已同步的观看记录...",
+      "search": "筛选已同步的观看记录...",
       "sourceSynced": "已同步的观看记录",
       "sourceScrobbles": "播放记录上报",
       "empty": "没有符合此查看的同步播放记录。"
     },
     "ratings": {
       "title": "评分",
-      "search": "搜索评分...",
+      "search": "筛选评分...",
       "allScores": "所有分数 · {{count}}",
       "empty": "没有符合此查看的评分。"
     },
@@ -631,7 +652,7 @@
       "title": "播放进度",
       "updated": "已更新",
       "notYet": "尚未",
-      "search": "搜索播放进度...",
+      "search": "筛选播放进度...",
       "typeFilters": "播放类型筛选",
       "filter": "筛选播放进度",
       "progressFilter": "进度筛选",
@@ -823,7 +844,7 @@
     },
     "collection": {
       "title": "收藏",
-      "search": "搜索收藏...",
+      "search": "筛选收藏...",
       "typeFilters": "收藏类型筛选",
       "source": "收藏来源",
       "synced": "已同步",
@@ -1098,7 +1119,7 @@
       "watcher": "播放监控",
       "scrobble": "播放记录上报",
       "deleteFailed": "无法删除播放记录上报日志项目",
-      "search": "搜索播放记录上报...",
+      "search": "筛选播放记录上报...",
       "empty": "没有符合此查看的播放记录上报。"
     },
     "phase": {
@@ -1334,6 +1355,7 @@
       "location": "位置",
       "condition": "状况",
       "lentTo": "借给",
+      "showInHub": "在 Hub 中显示",
       "providers": "服务",
       "addAnother": "加入另一个账号",
       "noPair": "没有同步配对",
@@ -1829,7 +1851,7 @@
     },
     "upNext": {
       "title": "接下来",
-      "search": "搜索剧集...",
+      "search": "筛选剧集...",
       "runway": "剧集视图",
       "deck": "卡片视图",
       "sort": {
