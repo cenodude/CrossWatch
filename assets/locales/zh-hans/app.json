@@ -98,7 +98,7 @@
     },
     "mobile": {
       "shortcutsTitle": "导航快捷方式",
-      "shortcutsHint": "{{fixed}}、更多和个人资料固定不变。最多可为此浏览器添加两个快捷方式。",
+      "shortcutsHint": "{{fixed}}、更多和个人资料固定不变。最多可为此浏览器添加三个快捷方式。",
       "shortcutLabel": "快捷方式 {{n}}",
       "noShortcut": "无",
       "menu": "菜单",
@@ -593,8 +593,7 @@
       "disabled": "已禁用",
       "failed": "失败",
       "synced": "已同步",
-      "running": "运行中",
-      "skipped": "已略过"
+      "running": "运行中"
     }
   },
   "profile": {

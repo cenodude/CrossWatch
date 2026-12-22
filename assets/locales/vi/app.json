@@ -98,7 +98,7 @@
     },
     "mobile": {
       "shortcutsTitle": "Lối tắt điều hướng",
-      "shortcutsHint": "{{fixed}}, Thêm và Hồ sơ luôn cố định. Thêm tối đa hai lối tắt cho trình duyệt này.",
+      "shortcutsHint": "{{fixed}}, Thêm và Hồ sơ luôn cố định. Thêm tối đa ba lối tắt cho trình duyệt này.",
       "shortcutLabel": "Lối tắt {{n}}",
       "noShortcut": "Không có",
       "menu": "Trình đơn",
@@ -593,8 +593,7 @@
       "disabled": "Đã tắt",
       "failed": "Thất bại",
       "synced": "Đã đồng bộ",
-      "running": "Đang chạy",
-      "skipped": "Đã bỏ qua"
+      "running": "Đang chạy"
     }
   },
   "profile": {

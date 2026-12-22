@@ -98,7 +98,7 @@
     },
     "mobile": {
       "shortcutsTitle": "Navigatiesnelkoppelingen",
-      "shortcutsHint": "{{fixed}}, Meer en Profiel blijven vast. Voeg maximaal twee snelkoppelingen toe voor deze browser.",
+      "shortcutsHint": "{{fixed}}, Meer en Profiel blijven vast. Voeg maximaal drie snelkoppelingen toe voor deze browser.",
       "shortcutLabel": "Snelkoppeling {{n}}",
       "noShortcut": "Geen",
       "menu": "Menu",
@@ -593,8 +593,7 @@
       "disabled": "Uit",
       "failed": "Mislukt",
       "synced": "Gesynct",
-      "running": "Bezig",
-      "skipped": "Overgeslagen"
+      "running": "Bezig"
     }
   },
   "profile": {

@@ -584,16 +584,10 @@
       lastCounts[feat.key] = total;
 
       const chipState = laneState(feat.key);
+      const statusText = !summaryVisible() ? T(summary ? "common.status.unavailable" : "common.status.loadingShort") : summary?.waiting ? T("dashboard.sync.waiting") : "";
       const header = Object.assign(document.createElement("div"), { className: "lane-h" });
-      header.innerHTML = `<div class="lane-ico"><span class="material-symbols-rounded material-symbol" aria-hidden="true">${feat.icon}</span></div><div class="lane-title">${feat.label}</div><div class="lane-badges">${enabled && total ? `<span class="delta"><b>${fmtDelta(added, removed, updated)}</b></span>` : ""}<span class="chip ${chipState}">${TH(!enabled ? "dashboard.main.disabled" : chipState === "err" ? "dashboard.main.failed" : chipState === "ok" ? "dashboard.main.synced" : chipState === "run" ? "dashboard.main.running" : "dashboard.main.skipped")}</span></div>`;
-      if (!summaryVisible()) {
-        header.querySelector(".delta")?.remove();
-        const chip = header.querySelector(".lane-badges .chip");
-        if (chip) { chip.className = "chip skip"; chip.textContent = summary ? T("common.status.unavailable") : T("common.status.loadingShort"); }
-      } else if (summary?.waiting) {
-        const chip = header.querySelector(".lane-badges .chip");
-        if (chip) { chip.className = "chip skip"; chip.textContent = T("dashboard.sync.waiting"); }
-      }
+      header.innerHTML = `<div class="lane-ico"><span class="material-symbols-rounded material-symbol" aria-hidden="true">${feat.icon}</span></div><div class="lane-title">${feat.label}</div><div class="lane-badges">${enabled && total ? `<span class="delta"><b>${fmtDelta(added, removed, updated)}</b></span>` : ""}${statusText ? `<span class="chip skip">${esc(statusText)}</span>` : enabled && chipState === "skip" ? "" : `<span class="chip ${chipState}">${TH(!enabled ? "dashboard.main.disabled" : chipState === "err" ? "dashboard.main.failed" : chipState === "ok" ? "dashboard.main.synced" : "dashboard.main.running")}</span>`}</div>`;
+      if (!summaryVisible()) header.querySelector(".delta")?.remove();
       header.appendChild(createLaneControls(feat));
       lane.appendChild(header);
 

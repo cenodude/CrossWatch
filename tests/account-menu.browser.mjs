@@ -225,7 +225,7 @@ for (const theme of ['original','flat-dark','flat-light']) {
         if (width <= 760) {
           assert.equal(await toggle.isVisible(),false);
           const nav = page.locator('#cw-mobile-bottom-nav');
-          assert.equal(await nav.locator(':scope > a, :scope > button').count(),4);
+          assert.equal(await nav.locator(':scope > a, :scope > button').count(),5);
           for (const item of await nav.locator(':scope > a, :scope > button').all()) {
             assert.ok(await item.getAttribute('aria-label'));
             assert.ok((await item.boundingBox()).width >= 44);

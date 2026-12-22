@@ -98,7 +98,7 @@
     },
     "mobile": {
       "shortcutsTitle": "Navigation shortcuts",
-      "shortcutsHint": "{{fixed}}, More and Profile stay fixed. Add up to two shortcuts for this browser.",
+      "shortcutsHint": "{{fixed}}, More and Profile stay fixed. Add up to three shortcuts for this browser.",
       "shortcutLabel": "Shortcut {{n}}",
       "noShortcut": "None",
       "menu": "Menu",
@@ -593,8 +593,7 @@
       "disabled": "Disabled",
       "failed": "Failed",
       "synced": "Synced",
-      "running": "Running",
-      "skipped": "Skipped"
+      "running": "Running"
     }
   },
   "profile": {

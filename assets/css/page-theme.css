@@ -1388,7 +1388,7 @@ html[data-cw-theme="flat-light"] .cw-shelfv-base::after{background:linear-gradie
 #ux-lanes .spot-art{border-radius:3px;background:var(--cw-artwork-placeholder-bg)}
 #ux-lanes .chip.skip{border-color:transparent;background:none;color:var(--cw-theme-muted);-webkit-text-fill-color:currentColor;font-weight:500}
 #ux-lanes .spot-mark{color:var(--cw-theme-muted);-webkit-text-fill-color:currentColor;font-style:normal;font-weight:700}
-#ux-lanes .spot-rem>span{color:var(--cw-theme-muted);-webkit-text-fill-color:currentColor;text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--cw-theme-muted) 70%,transparent)}
+#ux-lanes .spot-rem>span:not(.chip){color:var(--cw-theme-muted);-webkit-text-fill-color:currentColor;text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--cw-theme-muted) 70%,transparent)}
 #page-editor .cw-title-art{border-radius:6px;background:var(--cw-artwork-placeholder-bg);box-shadow:0 0 0 1px var(--cw-theme-border)}
 #page-editor .cw-title-cell .cw-btn-hub{border:0;border-radius:6px;background:none;box-shadow:none;color:var(--cw-theme-muted);transition:color .15s ease}
 #page-editor .cw-title-cell .cw-btn-hub:hover{border:0;background:none;box-shadow:none;color:var(--cw-theme-text)}
