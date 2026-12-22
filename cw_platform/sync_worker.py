@@ -11,6 +11,8 @@ import threading
 import time
 from contextlib import ExitStack
 
+import urllib3
+
 from cw_platform.run_control import SyncCancelled, request_cancel, raise_if_cancelled
 
 
@@ -79,7 +81,6 @@ def run(job, channel):
     from cw_platform.memory_release import clear_caches
     from cw_platform.tracker_store import add_item_listener
     from providers.sync import _log
-    from services.statistics import Stats
     from services.sync_execution import execute, open_review, review_result
 
     log_run_id.set(channel.run_id)
@@ -114,11 +115,12 @@ def run(job, channel):
             manager = Orchestrator(cfg, on_progress=progress, interactive=plan)
             result = manager.run(dry_run=True, pair_scope_ids=job["pair_scope_ids"], write_state_json=False)
         else:
-            result = execute(job, progress, plan, Stats(), forward)
+            result = execute(job, progress, plan)
         return result, review_result(plan) if plan is not None and plan.preview else None
 
 
 def main():
+    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
     output = os.fdopen(os.dup(1), "wb")
     os.dup2(2, 1)
     source = os.fdopen(os.dup(0), "rb")

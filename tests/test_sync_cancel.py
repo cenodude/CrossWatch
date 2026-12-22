@@ -235,7 +235,6 @@ def _run_thread_harness(monkeypatch, tmp_path, run_result: dict[str, Any]) -> tu
         LOG_BUFFERS=log_buffers,
         RUNNING_PROCS={"SYNC": object()},
         SYNC_PROC_LOCK=threading.Lock(),
-        STATS=types.SimpleNamespace(refresh=lambda *_a, **_k: None, record_summary=lambda *_a: None),
         REPORT_DIR=tmp_path,
         strip_ansi=lambda value: str(value),
         _append_log=append_log,

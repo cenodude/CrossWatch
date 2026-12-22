@@ -198,6 +198,36 @@ def test_history_failed_fetch_does_not_save_cache(monkeypatch: Any) -> None:
     assert saved == []
 
 
+@pytest.mark.parametrize("preflight", [True, False])
+@pytest.mark.parametrize("removed", [False, True])
+def test_history_cache_hit_saves_only_when_items_change(monkeypatch: Any, preflight: bool, removed: bool) -> None:
+    wm = "2026-01-02T00:00:00.000Z"
+    items = {
+        "tmdb:1": {"type": "movie", "watched_at": wm, "_trakt_history_id": "1"},
+        "tmdb:2": {"type": "movie", "watched_at": wm, "_trakt_history_id": "2"},
+        "tmdb:3": {"type": "movie", "watched_at": wm, "_trakt_history_id": "3"},
+    }
+    doc = {"schema": history._CACHE_SCHEMA, "items": items, "wm": {"watched_at": wm}, "validated_at": "2026-01-01T00:00:00Z", "gap": 0}
+    saved: list[Any] = []
+    monkeypatch.setattr(history, "_load_cache_doc", lambda: json.loads(json.dumps(doc)))
+    monkeypatch.setattr(history, "_save_cache_doc", lambda *a, **kw: saved.append((a, kw)))
+    monkeypatch.setattr(history, "removed_history_ids", lambda: frozenset({"3"}) if removed else frozenset())
+    monkeypatch.setattr(history, "fetch_last_activities", lambda *a, **kw: {"movies": {"watched_at": wm}})
+    monkeypatch.setattr(history, "update_watermarks_from_last_activities", lambda *a, **kw: None)
+    monkeypatch.setattr(history, "headers_for_adapter", lambda _adapter: {})
+    totals = iter([2 if removed else 3, 0] if preflight else [None, None])
+    monkeypatch.setattr(history, "_preflight_total", lambda *a, **kw: next(totals))
+    adapter = SimpleNamespace(cfg={"timeout": 1, "max_retries": 0}, client=SimpleNamespace(session=None))
+
+    rows = history.build_index(adapter)
+
+    assert set(rows) == ({"tmdb:1", "tmdb:2"} if removed else set(items))
+    if removed:
+        assert len(saved) == 1 and set(saved[0][0][0]) == {"tmdb:1", "tmdb:2"}
+    else:
+        assert saved == []
+
+
 @pytest.mark.parametrize("name,old", [("watchlist", {}), ("ratings", {}), ("collection", {"schema": 3})])
 def test_other_readers_discard_caches_from_before_complete_pagination(monkeypatch: Any, tmp_path: Any, name: str, old: dict[str, Any]) -> None:
     module = importlib.import_module(f"providers.sync.trakt._{name}")

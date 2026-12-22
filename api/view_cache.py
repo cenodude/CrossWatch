@@ -31,13 +31,11 @@ def _stamp(path: Path) -> tuple[int, int]:
         return 0, 0
 
 
-def _statistics_revision(base: Path) -> Any:
-    from cw_platform.local_db.db import get_conn
+def _insights_revision(base: Path) -> Any:
+    from cw_platform.event_archive.stats import activity_revision
+    from cw_platform.local_db.sync_reports import revision
 
-    conn = get_conn(base)
-    if conn is None:
-        raise RuntimeError("Statistics database is unavailable")
-    return tuple(tuple(row) for row in conn.execute("SELECT key,updated_at FROM statistics_meta ORDER BY key"))
+    return revision(base), activity_revision()
 
 
 def _settling(raw: Any) -> bool:
@@ -117,7 +115,7 @@ def _context(request: Request, arguments: dict[str, Any]) -> Any:
             source = history_source
         else:
             features = {"history", "ratings", "watchlist", "collection", "progress", "playlists"}
-            source = lambda: (sqlite_state.fingerprint(CONFIG, features), _statistics_revision(CONFIG) if path == "/api/insights" else None, _dashboard_widgets_version(
+            source = lambda: (sqlite_state.fingerprint(CONFIG, features), _insights_revision(CONFIG) if path == "/api/insights" else None, _dashboard_widgets_version(
                 CONFIG, cfg=cfg, requested=features | {"scrobble"}, state_features=features, profile=profile, limits={}))
 
     from api.versionAPI import CURRENT_VERSION

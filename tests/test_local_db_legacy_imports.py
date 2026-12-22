@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 
-from cw_platform.local_db import last_sync, manual_policy, statistics
+from cw_platform.local_db import last_sync, manual_policy
 from cw_platform.local_db.legacy_files import (
     LAST_SYNC_JSON,
     STATE_JSON,
@@ -22,9 +22,8 @@ from cw_platform.orchestrator._state_store import StateStore
 def test_local_database_does_not_import_legacy_json(tmp_path) -> None:
     state_base = tmp_path / "state"
     last_sync_base = tmp_path / "last-sync"
-    statistics_base = tmp_path / "statistics"
     manual_base = tmp_path / "manual"
-    for base in (state_base, last_sync_base, statistics_base, manual_base):
+    for base in (state_base, last_sync_base, manual_base):
         base.mkdir()
 
     legacy_path(state_base, STATE_JSON).write_text(
@@ -33,10 +32,6 @@ def test_local_database_does_not_import_legacy_json(tmp_path) -> None:
     )
     legacy_path(last_sync_base, LAST_SYNC_JSON).write_text(
         json.dumps({"started_at": 123, "result": {"added": 4}}),
-        encoding="utf-8",
-    )
-    legacy_path(statistics_base, STATISTICS_JSON).write_text(
-        json.dumps({"counters": {"added": 9, "removed": 3}}),
         encoding="utf-8",
     )
     legacy_path(manual_base, STATE_MANUAL_JSON).write_text(
@@ -58,7 +53,6 @@ def test_local_database_does_not_import_legacy_json(tmp_path) -> None:
 
     assert StateStore(state_base).load_state()["providers"] == {}
     assert last_sync.load_last_sync(last_sync_base) == {}
-    assert statistics.load_statistics(statistics_base)["counters"] == {"added": 0, "removed": 0}
 
     assert manual_policy.load_policy(manual_base) == {"version": 1, "providers": {}}
     assert manual_policy.has_policy(manual_base) is False

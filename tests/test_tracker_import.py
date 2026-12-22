@@ -255,7 +255,6 @@ def _sync_harness(monkeypatch, tmp_path, running: bool = False):
         procs["SYNC"] = types.SimpleNamespace(is_alive=lambda: True)
     monkeypatch.setitem(sys.modules, "crosswatch", types.SimpleNamespace(
         LOG_BUFFERS=logs, RUNNING_PROCS=procs, SYNC_PROC_LOCK=threading.Lock(),
-        STATS=types.SimpleNamespace(refresh=lambda *_a, **_k: None, record_summary=lambda *_a: None),
         REPORT_DIR=tmp_path, strip_ansi=lambda value: str(value),
         _append_log=lambda kind, message: logs.setdefault(kind, []).append(str(message)),
         minimal=lambda value: value, canonical_key=lambda value: str(value),

@@ -50,11 +50,7 @@ def test_insights_history_counts_stremio_watched_episode_state(monkeypatch) -> N
         }
     }
 
-    class Stats:
-        data = {"samples": [], "events": []}
-
     cw = SimpleNamespace(
-        STATS=Stats(),
         REPORT_DIR=None,
         CACHE_DIR=None,
         _load_wall_snapshot=lambda: [],
@@ -65,7 +61,7 @@ def test_insights_history_counts_stremio_watched_episode_state(monkeypatch) -> N
 
     app = FastAPI()
     insight_api.register_insights(app)
-    data = TestClient(app).get("/api/insights?limit_samples=0&history=0&include_events=0").json()
+    data = TestClient(app).get("/api/insights?history=0").json()
 
     history = data["features"]["history"]
     assert history["providers"]["trakt"] == 1
@@ -131,11 +127,7 @@ def test_insights_history_provider_counts_collapse_native_namespace_duplicates(m
         }
     }
 
-    class Stats:
-        data = {"samples": [], "events": []}
-
     cw = SimpleNamespace(
-        STATS=Stats(),
         REPORT_DIR=None,
         CACHE_DIR=None,
         _load_wall_snapshot=lambda: [],
@@ -146,7 +138,7 @@ def test_insights_history_provider_counts_collapse_native_namespace_duplicates(m
 
     app = FastAPI()
     insight_api.register_insights(app)
-    data = TestClient(app).get("/api/insights?limit_samples=0&history=0&include_events=0").json()
+    data = TestClient(app).get("/api/insights?history=0").json()
 
     history = data["features"]["history"]
     assert history["providers"]["simkl"] == 3
@@ -208,11 +200,7 @@ def test_insights_collection_counts_actual_collection_types(monkeypatch) -> None
         }
     }
 
-    class Stats:
-        data = {"samples": [], "events": []}
-
     cw = SimpleNamespace(
-        STATS=Stats(),
         REPORT_DIR=None,
         CACHE_DIR=None,
         _load_wall_snapshot=lambda: [],
@@ -223,7 +211,7 @@ def test_insights_collection_counts_actual_collection_types(monkeypatch) -> None
 
     app = FastAPI()
     insight_api.register_insights(app)
-    data = TestClient(app).get("/api/insights?limit_samples=0&history=0&include_events=0").json()
+    data = TestClient(app).get("/api/insights?history=0").json()
 
     collection = data["features"]["collection"]
     assert collection["providers"]["plex"] == 5

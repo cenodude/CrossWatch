@@ -36,7 +36,7 @@ from cw_platform.local_db.legacy_files import (
 from cw_platform.local_db.sync_reports import (
     base_path_from_report_dir,
     clear_reports as clear_sync_reports,
-    report_count as sync_report_count,
+    revision as sync_report_revision,
 )
 from cw_platform.orchestrator._state_store import StateStore
 from cw_platform.provider_instances import instance_display_label, normalize_instance_id
@@ -172,16 +172,10 @@ def _sync_state_storage_paths(config_dir: Path, scoped: list[Path] | None = None
     return list(dict.fromkeys(paths))
 
 
-def _cw() -> tuple[Any, Any, Any, Any, Any, Any]:
-    from crosswatch import CACHE_DIR, CONFIG_DIR, CW_STATE_DIR, STATS, _append_log
+def _cw() -> tuple[Any, Any, Any, Any]:
+    from crosswatch import CACHE_DIR, CONFIG_DIR, CW_STATE_DIR, _append_log
 
-    def _load_statistics_state() -> dict[str, Any]:
-        try:
-            return StateStore(CONFIG_DIR).load_state_features({"watchlist", "history", "ratings", "playlists", "collection"}) or {}
-        except Exception:
-            return {}
-
-    return CACHE_DIR, CONFIG_DIR, CW_STATE_DIR, STATS, _load_statistics_state, _append_log
+    return CACHE_DIR, CONFIG_DIR, CW_STATE_DIR, _append_log
 
 
 def _safe_remove_path(p: Path) -> bool:
@@ -337,30 +331,16 @@ def _statistics_artifact_paths(
     cache_dir: Path,
     config_dir: Path,
     state_dir: Path,
-    stats_path: Path,
     *,
-    include_stats: bool,
     include_state: bool,
     include_reports: bool,
     include_insights: bool,
 ) -> list[Path]:
     paths: list[Path] = []
-    if include_stats:
-        paths.append(stats_path)
-        try:
-            from cw_platform.local_db import crosswatch_db_path
-
-            paths.append(crosswatch_db_path(config_dir))
-        except Exception:
-            pass
     if include_state:
         paths.extend(_sync_state_storage_paths(config_dir, []))
     if include_reports:
-        try:
-            from services.statistics import REPORT_DIR
-        except Exception:
-            REPORT_DIR = config_dir / "sync_reports"
-        paths.extend(Path(REPORT_DIR).glob("sync-*.json"))
+        paths.extend((config_dir / "sync_reports").glob("sync-*.json"))
     if include_insights:
         for root in (state_dir, cache_dir, config_dir):
             if not root.exists():
@@ -633,7 +613,7 @@ def _currently_playing_count(config_dir: Path) -> int:
 
 def maintenance_action_status(action: str) -> dict[str, Any]:
     """Build the read-only inventory shown when a maintenance action is selected."""
-    CACHE_DIR, CONFIG_DIR, CW_STATE_DIR, STATS, _load_statistics_state, _append_log = _cw()
+    CACHE_DIR, CONFIG_DIR, CW_STATE_DIR, _append_log = _cw()
     action = str(action or "").strip().lower()
     response: dict[str, Any] = {"ok": True, "action": action, "metrics": []}
 
@@ -841,27 +821,11 @@ def maintenance_action_status(action: str) -> dict[str, Any]:
             ],
         )
     elif action == "stats":
-        try:
-            from services.statistics import REPORT_DIR
-        except Exception:
-            REPORT_DIR = CONFIG_DIR / "sync_reports"
-        stats_path = Path(getattr(STATS, "path", legacy_path(CONFIG_DIR, STATISTICS_JSON)))
-        stats_usage = _paths_usage(
-            _statistics_artifact_paths(
-                CACHE_DIR,
-                CONFIG_DIR,
-                CW_STATE_DIR,
-                stats_path,
-                include_stats=True,
-                include_state=False,
-                include_reports=False,
-                include_insights=False,
-            )
-        )
-        report_paths = list(Path(REPORT_DIR).glob("sync-*.json")) if Path(REPORT_DIR).exists() else []
+        REPORT_DIR = CONFIG_DIR / "sync_reports"
+        report_paths = list(REPORT_DIR.glob("sync-*.json")) if REPORT_DIR.exists() else []
         report_usage = _paths_usage(report_paths)
-        report_rows = sync_report_count(base_path_from_report_dir(REPORT_DIR))
-        last_report = report_usage["modified"] or (stats_usage["modified"] if report_rows else 0)
+        report_rows, last_created, _ = sync_report_revision(CONFIG_DIR)
+        last_report = max(int(report_usage["modified"] or 0), last_created) or None
         insight_paths: list[Path] = []
         for root in (CW_STATE_DIR, CACHE_DIR, CONFIG_DIR):
             if not root.exists():
@@ -871,11 +835,11 @@ def maintenance_action_status(action: str) -> dict[str, Any]:
         insight_usage = _paths_usage(list(dict.fromkeys(insight_paths)))
         response.update(
             title="Rebuild statistics",
-            note="Statistics, saved sync reports and generated insight caches are rebuilt from future sync activity.",
+            note="Saved sync reports and generated insight caches are rebuilt from future sync activity.",
             metrics=[
                 _metric("Sync reports", report_rows + int(report_usage["files"] or 0)),
                 _metric("Insight cache files", insight_usage["files"]),
-                _metric("Data rebuilt", int(stats_usage["bytes"] or 0) + int(report_usage["bytes"] or 0) + int(insight_usage["bytes"] or 0), "bytes"),
+                _metric("Data rebuilt", int(report_usage["bytes"] or 0) + int(insight_usage["bytes"] or 0), "bytes"),
                 _metric("Last report", last_report, "datetime"),
             ],
         )
@@ -1769,7 +1733,7 @@ def reset_all_to_default(payload: dict[str, Any] | None = Body(None)) -> dict[st
 
 @router.post("/restart")
 def restart_crosswatch() -> dict[str, Any]:
-    _, _, _, _, _, _append_log = _cw()
+    _, _, _, _append_log = _cw()
     try:
         _append_log(
             "TRBL",
@@ -1793,7 +1757,7 @@ def restart_crosswatch() -> dict[str, Any]:
 
 @router.post("/reset-currently-watching")
 def reset_currently_watching() -> dict[str, Any]:
-    _, CONFIG_DIR, _, _, _, _append_log = _cw()
+    _, CONFIG_DIR, _, _append_log = _cw()
     db_path = crosswatch_db_path(CONFIG_DIR)
     before_count = currently_watching_stream_count(CONFIG_DIR)
     before_usage = _path_usage(db_path)
@@ -1827,7 +1791,7 @@ def clear_activity_log() -> dict[str, Any]:
         from services.activity import clear_events
 
         res = clear_events()
-        _, _, _, _, _, _append_log = _cw()
+        _, _, _, _append_log = _cw()
         try:
             _append_log(
                 "TRBL",
@@ -1853,7 +1817,7 @@ def clear_recent_scrobbles() -> dict[str, Any]:
             after_usage,
             removed_items=int(res.get("removed") or 0),
         )
-        _, _, _, _, _, _append_log = _cw()
+        _, _, _, _append_log = _cw()
         try:
             _append_log(
                 "TRBL",
@@ -1865,29 +1829,23 @@ def clear_recent_scrobbles() -> dict[str, Any]:
     except Exception:
         return {"ok": False, "error": "clear_recent_scrobbles_failed"}
 
-# --- statistics reset / recalculation ---
+# --- statistics reset ---
 @router.post("/reset-stats")
 def reset_stats(
-    recalc: bool = Body(False),
-    purge_file: bool = Body(False),
     purge_state: bool = Body(False),
     purge_reports: bool = Body(False),
     purge_insights: bool = Body(False),
 ) -> dict[str, Any]:
-    CACHE_DIR, CONFIG_DIR, CW_STATE_DIR, STATS, _load_statistics_state, _append_log = _cw()
+    CACHE_DIR, CONFIG_DIR, CW_STATE_DIR, _append_log = _cw()
 
-    if not any((recalc, purge_file, purge_state, purge_reports, purge_insights)):
-        purge_file = purge_state = purge_reports = purge_insights = True
-        recalc = False
+    if not any((purge_state, purge_reports, purge_insights)):
+        purge_reports = purge_insights = True
 
-    stats_path = Path(getattr(STATS, "path", legacy_path(CONFIG_DIR, STATISTICS_JSON)))
     before_usage = _paths_usage(
         _statistics_artifact_paths(
             CACHE_DIR,
             CONFIG_DIR,
             CW_STATE_DIR,
-            stats_path,
-            include_stats=purge_file,
             include_state=purge_state,
             include_reports=purge_reports,
             include_insights=purge_insights,
@@ -1919,15 +1877,6 @@ def reset_stats(
             _PROVIDER_COUNTS_CACHE["ts"] = 0.0
             _PROVIDER_COUNTS_CACHE["data"] = None
 
-        STATS.reset()
-
-        # --- stats file ---
-        if purge_file:
-            try:
-                STATS.path.unlink(missing_ok=True)
-            except Exception:
-                pass
-
         # --- sync state ---
         if purge_state and _find_state_path:
             try:
@@ -1942,12 +1891,7 @@ def reset_stats(
         # --- sync-*.json reports ---
         if purge_reports:
             try:
-                try:
-                    from services.statistics import REPORT_DIR
-                except Exception:
-                    from cw_platform.config_base import CONFIG_BASE
-                    REPORT_DIR = CONFIG_BASE() / "sync_reports"
-
+                REPORT_DIR = CONFIG_DIR / "sync_reports"
                 reports_rows_dropped = clear_sync_reports(base_path_from_report_dir(REPORT_DIR))
                 for f in REPORT_DIR.glob("sync-*.json"):
                     try:
@@ -2003,19 +1947,11 @@ def reset_stats(
             except Exception:
                 pass
 
-        # --- recalc from sync state ---
-        try:
-            STATS.refresh(sample=bool(recalc))
-        except Exception:
-            pass
-
         after_usage = _paths_usage(
             _statistics_artifact_paths(
                 CACHE_DIR,
                 CONFIG_DIR,
                 CW_STATE_DIR,
-                stats_path,
-                include_stats=purge_file,
                 include_state=purge_state,
                 include_reports=purge_reports,
                 include_insights=purge_insights,
@@ -2025,13 +1961,11 @@ def reset_stats(
         return {
             "ok": True,
             "dropped": {
-                "stats_file": bool(purge_file),
                 "state_file": bool(purge_state),
                 "reports": bool(purge_reports),
                 "insights_files": insights_files_dropped,
                 "insights_mem": bool(purge_insights),
             },
-            "recalculated": bool(recalc),
             "summary": _cleanup_summary(before_usage, after_usage, removed_items=reports_rows_dropped),
         }
     except Exception:

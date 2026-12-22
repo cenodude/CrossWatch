@@ -97,7 +97,6 @@ from ui_frontend import (
     register_ui_root,
 )
 from services.scheduling import SyncScheduler
-from services.statistics import Stats
 
 from cw_platform.orchestrator import Orchestrator, minimal
 from cw_platform.config_base import load_config, save_config, update_config, CONFIG as CONFIG_DIR
@@ -122,8 +121,6 @@ TOMBSTONES_PATH = (CW_STATE_DIR / "tombstones.json").resolve()
 _METADATA: Any = None
 scheduler: Optional[SyncScheduler] = None
 _AUTH_RESET_ENV_APPLIED = False
-
-STATS = Stats()
 
 _DEBUG_CACHE = {"ts": 0.0, "val": False}
 _DEBUG_HTTP_CACHE = {"ts": 0.0, "val": False}

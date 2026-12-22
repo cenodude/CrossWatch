@@ -164,7 +164,7 @@ def test_clear_state_makes_next_playback_read_full(playback, monkeypatch):
     config_dir = playback.directory / "config"
     config_dir.mkdir()
     monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (
-        config_dir / "cache", config_dir, playback.directory, None, None, None,
+        config_dir / "cache", config_dir, playback.directory, None,
     ))
     late = deepcopy(playback.state["history"][0])
     late.viewedAt -= 86400

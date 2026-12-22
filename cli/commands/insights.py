@@ -3,6 +3,7 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import typer
@@ -21,6 +22,14 @@ def _rows(payload: Any, *keys: str) -> list[dict[str, Any]]:
 def _flat_kv(payload: dict[str, Any]) -> list[tuple[str, Any]]:
     return [(key, value) for key, value in payload.items() if not isinstance(value, (dict, list))]
 
+
+STATS_COLUMNS = [
+    ("FEATURE", "feature"),
+    ("NOW", "now"),
+    ("7 DAYS", "week"),
+    ("30 DAYS", "month"),
+    ("LAST SYNC", lambda r: "  ".join(f"{sign}{n}" for sign, n in zip("+-~", r.get("last") or []) if n) or "-"),
+]
 
 ACTIVITY_COLUMNS = [
     ("WHEN", lambda r: fmt_ts(r.get("ts") or r.get("watched_at") or r.get("created_at"))),
@@ -94,12 +103,10 @@ def register(app: typer.Typer) -> None:
     def insights_cmd(
         ctx: typer.Context,
         history: int = typer.Option(3, "--history", help="How many past runs to include."),
-        events: bool = typer.Option(True, "--events/--no-events", help="Include event derived numbers."),
     ) -> None:
         """Show the insights the dashboard is built from."""
         state: Ctx = ctx.obj
-        params = {"history": history, "include_events": 1 if events else 0}
-        payload = as_dict(state.get("/api/insights", params=params))
+        payload = as_dict(state.get("/api/insights", params={"history": history}))
         if state.out.json_mode:
             state.out.data(payload)
             return
@@ -111,19 +118,19 @@ def register(app: typer.Typer) -> None:
                 state.out.kv(_flat_kv(block), title=key)
 
     @app.command("stats")
-    def stats_cmd(
-        ctx: typer.Context,
-        raw: bool = typer.Option(False, "--raw", help="Show the unrolled numbers."),
-    ) -> None:
-        """Show sync statistics."""
+    def stats_cmd(ctx: typer.Context) -> None:
+        """Show titles changed per feature over the last 7 and 30 days."""
         state: Ctx = ctx.obj
-        payload = as_dict(state.get("/api/stats/raw" if raw else "/api/stats"))
+        tz = -(time.altzone if time.localtime().tm_isdst > 0 else time.timezone) // 60
+        params = {"history": 0, "activity": 1, "tz": tz, "day": (int(time.time()) + tz * 60) // 86400}
+        payload = as_dict(state.get("/api/insights", params=params))
+        activity = as_dict(payload.get("activity"))
         if state.out.json_mode:
-            state.out.data(payload)
+            state.out.data(activity)
             return
-        state.out.kv(_flat_kv(payload), title="Statistics")
-        for key, value in payload.items():
-            block = as_dict(value)
-            if block and all(not isinstance(v, (dict, list)) for v in block.values()):
-                state.out.print()
-                state.out.kv(_flat_kv(block), title=key)
+        features = as_dict(payload.get("features"))
+        rows = [
+            {"feature": name, "now": as_dict(features.get(name)).get("now"), **as_dict(lane)}
+            for name, lane in as_dict(activity.get("features")).items()
+        ]
+        state.out.records(rows, STATS_COLUMNS, title="Statistics", empty="No sync activity recorded.")

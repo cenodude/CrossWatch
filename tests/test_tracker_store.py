@@ -249,7 +249,7 @@ def test_restore_points_endpoint_lists_names_per_feature_for_the_profile(tmp_pat
     TrackerStore(base).add_restore_point("history", {"tmdb:1": ITEM})
     TrackerStore(profile).add_restore_point("ratings", {"tmdb:1": ITEM})
     (tmp_path / "config.json").write_text(json.dumps({"crosswatch": {"root_dir": str(base), "instances": {"CW-P01": {}}}}), "utf-8")
-    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (tmp_path / "cache", tmp_path, tmp_path / ".cw_state", None, None, None))
+    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (tmp_path / "cache", tmp_path, tmp_path / ".cw_state", None))
 
     default = maintenanceAPI.crosswatch_tracker_restore_points(provider_instance="default")
     scoped = maintenanceAPI.crosswatch_tracker_restore_points(provider_instance="CW-P01")
@@ -271,7 +271,7 @@ def _legacy(root, name, payload, mtime):
 
 def test_maintenance_inventory_does_not_create_or_migrate_tracker_storage(tmp_path, monkeypatch):
     root = tmp_path / ".cw_provider"
-    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (tmp_path / "cache", tmp_path, tmp_path / ".cw_state", None, None, None))
+    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (tmp_path / "cache", tmp_path, tmp_path / ".cw_state", None))
     empty = maintenanceAPI.crosswatch_tracker_status(provider_instance="default")
     assert empty["counts"] == {"state_files": 0, "snapshots": 0}
     assert not root.exists()

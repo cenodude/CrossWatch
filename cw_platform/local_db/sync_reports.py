@@ -463,8 +463,12 @@ def prune_reports(keep: int, *, conn: Any = None, base_path: str | Path | None =
 
 
 def report_count(base_path: str | Path | None = None) -> int:
+    return revision(base_path)[0]
+
+
+def revision(base_path: str | Path | None = None) -> tuple[int, int, int]:
     conn = get_conn(base_path)
     if conn is None:
-        return 0
-    row = conn.execute("SELECT COUNT(*) AS c FROM sync_run_reports").fetchone()
-    return int(row["c"] or 0) if row is not None else 0
+        return 0, 0, 0
+    row = conn.execute("SELECT COUNT(*), MAX(created_at), MAX(updated_at) FROM sync_run_reports").fetchone()
+    return (int(row[0] or 0), int(row[1] or 0), int(row[2] or 0)) if row is not None else (0, 0, 0)

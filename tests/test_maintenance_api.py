@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from api import maintenanceAPI
-from cw_platform.local_db.legacy_files import STATE_JSON, STATISTICS_JSON, legacy_path, legacy_root
+from cw_platform.local_db.legacy_files import STATE_JSON, legacy_path, legacy_root
 from cw_platform.orchestrator._state_store import StateStore
 from cw_platform.tracker_store import TrackerStore
 
@@ -64,7 +64,7 @@ def test_clear_provider_cache_preserves_user_runtime_files(tmp_path, monkeypatch
     monkeypatch.setattr(
         maintenanceAPI,
         "_cw",
-        lambda: (tmp_path / "cache", tmp_path, state_dir, None, None, None),
+        lambda: (tmp_path / "cache", tmp_path, state_dir, None),
     )
 
     inventory = maintenanceAPI._scan_provider_cache()
@@ -92,7 +92,7 @@ def test_clear_cache_also_removes_provider_cache_subfolders(tmp_path, monkeypatc
     for path in cleared + kept:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("{}", encoding="utf-8")
-    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (tmp_path / "cache", tmp_path, state_dir, None, None, None))
+    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (tmp_path / "cache", tmp_path, state_dir, None))
 
     scanned = {item["name"] for item in maintenanceAPI._scan_provider_cache()["files"]}
     assert {p.name for p in cleared} <= scanned
@@ -113,7 +113,7 @@ def test_clear_provider_cache_returns_cleanup_receipt(tmp_path, monkeypatch) -> 
     monkeypatch.setattr(
         maintenanceAPI,
         "_cw",
-        lambda: (tmp_path / "cache", tmp_path, state_dir, None, None, None),
+        lambda: (tmp_path / "cache", tmp_path, state_dir, None),
     )
 
     result = maintenanceAPI.clear_cache()
@@ -135,7 +135,7 @@ def test_clear_state_returns_cleanup_receipt(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(
         maintenanceAPI,
         "_cw",
-        lambda: (tmp_path / "cache", tmp_path, state_dir, None, None, None),
+        lambda: (tmp_path / "cache", tmp_path, state_dir, None),
     )
 
     result = maintenanceAPI.clear_state_minimal()
@@ -162,8 +162,6 @@ def test_metadata_action_status_reports_recursive_storage(tmp_path, monkeypatch)
             cache_dir,
             tmp_path,
             state_dir,
-            SimpleNamespace(path=legacy_path(tmp_path, STATISTICS_JSON)),
-            None,
             None,
         ),
     )
@@ -187,7 +185,7 @@ def test_clear_metadata_cache_receipt_includes_nested_files(tmp_path, monkeypatc
     monkeypatch.setattr(
         maintenanceAPI,
         "_cw",
-        lambda: (cache_dir, tmp_path, tmp_path / ".cw_state", None, None, None),
+        lambda: (cache_dir, tmp_path, tmp_path / ".cw_state", None),
     )
 
     result = maintenanceAPI.clear_metadata_cache()
@@ -223,8 +221,6 @@ def test_state_action_status_counts_provider_feature_baselines(tmp_path, monkeyp
             tmp_path / "cache",
             tmp_path,
             state_dir,
-            SimpleNamespace(path=legacy_path(tmp_path, STATISTICS_JSON)),
-            None,
             None,
         ),
     )
@@ -259,8 +255,6 @@ def test_state_file_action_status_reports_largest_baseline(tmp_path, monkeypatch
             tmp_path / "cache",
             tmp_path,
             state_dir,
-            SimpleNamespace(path=legacy_path(tmp_path, STATISTICS_JSON)),
-            None,
             None,
         ),
     )
@@ -290,8 +284,6 @@ def test_database_health_action_status_reports_local_db_counts(tmp_path, monkeyp
             tmp_path / "cache",
             tmp_path,
             state_dir,
-            SimpleNamespace(path=legacy_path(tmp_path, STATISTICS_JSON)),
-            None,
             None,
         ),
     )
@@ -317,7 +309,7 @@ def test_database_health_endpoint_is_read_only(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(
         maintenanceAPI,
         "_cw",
-        lambda: (tmp_path / "cache", tmp_path, state_dir, None, None, None),
+        lambda: (tmp_path / "cache", tmp_path, state_dir, None),
     )
 
     result = maintenanceAPI.maintenance_database_health()
@@ -339,7 +331,7 @@ def _rebuild_setup(tmp_path, monkeypatch, running: bool = False):
         tmp_path,
         {"providers": {"TRAKT": {"watchlist": {"baseline": {"items": {"a": {"title": "A"}}}}}}},
     )
-    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (tmp_path / "cache", tmp_path, state_dir, None, None, None))
+    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (tmp_path / "cache", tmp_path, state_dir, None))
     monkeypatch.setattr("api.syncAPI._is_sync_running", lambda: running)
     return sqlite3, close_conn, crosswatch_db_path(tmp_path)
 
@@ -407,7 +399,7 @@ def test_compact_state_file_creates_backup_and_rewrites_database(tmp_path, monke
     monkeypatch.setattr(
         maintenanceAPI,
         "_cw",
-        lambda: (tmp_path / "cache", tmp_path, state_dir, None, None, None),
+        lambda: (tmp_path / "cache", tmp_path, state_dir, None),
     )
 
     result = maintenanceAPI.compact_state_file()
@@ -433,7 +425,7 @@ def test_compact_state_file_returns_missing_without_database_or_legacy_state(tmp
     monkeypatch.setattr(
         maintenanceAPI,
         "_cw",
-        lambda: (tmp_path / "cache", tmp_path, state_dir, None, None, None),
+        lambda: (tmp_path / "cache", tmp_path, state_dir, None),
     )
 
     result = maintenanceAPI.compact_state_file()
@@ -459,7 +451,7 @@ def test_prune_state_file_reports_stale_baselines(tmp_path, monkeypatch) -> None
     monkeypatch.setattr(
         maintenanceAPI,
         "_cw",
-        lambda: (tmp_path / "cache", tmp_path, state_dir, None, None, None),
+        lambda: (tmp_path / "cache", tmp_path, state_dir, None),
     )
 
     result = maintenanceAPI.maintenance_action_status("state-file-prune")
@@ -513,7 +505,7 @@ def test_prune_state_file_creates_backup_and_removes_unconfigured_state(tmp_path
     monkeypatch.setattr(
         maintenanceAPI,
         "_cw",
-        lambda: (tmp_path / "cache", tmp_path, state_dir, None, None, None),
+        lambda: (tmp_path / "cache", tmp_path, state_dir, None),
     )
 
     result = maintenanceAPI.prune_state_file()
@@ -574,7 +566,7 @@ def test_clear_provider_cache_preserves_pair_scoped_history_mapping_state(tmp_pa
     monkeypatch.setattr(
         maintenanceAPI,
         "_cw",
-        lambda: (tmp_path / "cache", tmp_path, state_dir, None, None, None),
+        lambda: (tmp_path / "cache", tmp_path, state_dir, None),
     )
 
     scanned = {item["name"] for item in maintenanceAPI._scan_provider_cache()["files"]}
@@ -639,7 +631,7 @@ def test_rebuild_sync_state_removes_pair_scoped_history_mapping_files(tmp_path, 
     monkeypatch.setattr(
         maintenanceAPI,
         "_cw",
-        lambda: (tmp_path / "cache", tmp_path, state_dir, None, None, None),
+        lambda: (tmp_path / "cache", tmp_path, state_dir, None),
     )
 
     result = maintenanceAPI.clear_state_minimal()
@@ -666,7 +658,7 @@ def test_rebuild_sync_state_reports_pair_mapping_metric(tmp_path, monkeypatch) -
     monkeypatch.setattr(
         maintenanceAPI,
         "_cw",
-        lambda: (tmp_path / "cache", tmp_path, state_dir, None, None, None),
+        lambda: (tmp_path / "cache", tmp_path, state_dir, None),
     )
 
     status = maintenanceAPI.maintenance_action_status("state")
@@ -695,7 +687,7 @@ def test_crosswatch_tracker_clear_rejects_profile_path_input(tmp_path, monkeypat
     monkeypatch.setattr(
         maintenanceAPI,
         "_cw",
-        lambda: (tmp_path / "cache", tmp_path, tmp_path / ".cw_state", None, None, None),
+        lambda: (tmp_path / "cache", tmp_path, tmp_path / ".cw_state", None),
     )
 
     result = maintenanceAPI.crosswatch_tracker_clear(
@@ -739,7 +731,7 @@ def test_tracker_clear_keeps_missing_state_empty_with_retained_snapshots(
         json.dumps({"crosswatch": {"root_dir": str(base), "instances": {"CW-P01": {}}}}),
         encoding="utf-8",
     )
-    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (tmp_path / "cache", tmp_path, tmp_path / ".cw_state", None, None, None))
+    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (tmp_path / "cache", tmp_path, tmp_path / ".cw_state", None))
     monkeypatch.setattr(maintenanceAPI, "clear_caches", lambda: None)
     monkeypatch.setattr(maintenanceAPI, "release_memory", lambda: None)
     monkeypatch.setenv("CW_CROSSWATCH_PAIR_SCOPED", "1" if pair_scoped else "0")
@@ -773,7 +765,7 @@ def test_tracker_clear_snapshots_only_preserves_current_state(tmp_path, monkeypa
     state.write_text(payload, encoding="utf-8")
     snapshot = snapshots / "20260919T120000Z-history.json"
     snapshot.write_text(payload, encoding="utf-8")
-    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (tmp_path / "cache", tmp_path, tmp_path / ".cw_state", None, None, None))
+    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (tmp_path / "cache", tmp_path, tmp_path / ".cw_state", None))
     monkeypatch.setattr(maintenanceAPI, "clear_caches", lambda: None)
     monkeypatch.setattr(maintenanceAPI, "release_memory", lambda: None)
 

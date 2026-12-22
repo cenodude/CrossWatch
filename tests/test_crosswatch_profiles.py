@@ -1575,13 +1575,10 @@ def test_maintenance_tracker_archive_exports_and_imports_profile_storage(tmp_pat
     (profile_root / "progress.json").write_text('{"items":{"tmdb:2":{"title":"Two"}}}', "utf-8")
     (snapshot_root / "20260101T000000Z-watchlist.json").write_text('{"items":{}}', "utf-8")
 
-    class Stats:
-        path = config_dir / "statistics.json"
-
     monkeypatch.setattr(
         maintenance_api,
         "_cw",
-        lambda: (cache_dir, config_dir, state_dir, Stats(), lambda: {}, lambda *_args, **_kwargs: None),
+        lambda: (cache_dir, config_dir, state_dir, lambda *_args, **_kwargs: None),
     )
     monkeypatch.setattr(editor_service, "load_config", lambda: cfg)
     app = FastAPI()
@@ -2656,7 +2653,7 @@ def test_insights_crosswatch_snapshots_include_profiles(tmp_path: Path, monkeypa
 
     app = FastAPI()
     insight_api.register_insights(app)
-    snapshots = TestClient(app).get("/api/insights?limit_samples=0&history=0").json()["crosswatch_snapshots"]
+    snapshots = TestClient(app).get("/api/insights?history=0").json()["crosswatch_snapshots"]
 
     profile_rows = {row["id"]: row for row in snapshots["_profiles"]}
     assert profile_rows["CW-P01"]["label"] == "Desk"
@@ -2697,30 +2694,19 @@ def test_insights_are_profile_scoped(monkeypatch) -> None:
         ],
     }
 
-    class Stats:
-        data = {
-            "samples": [{"ts": 1, "count": 99}],
-            "events": [
-                {"feature": "watchlist", "action": "add", "source": "PLEX", "source_instance": "PLEX-P01", "key": "a"},
-                {"feature": "watchlist", "action": "add", "source": "PLEX", "source_instance": "PLEX-P02", "key": "b"},
-            ],
-        }
-
-    cw = SimpleNamespace(STATS=Stats(), REPORT_DIR=None, CACHE_DIR=None, _load_wall_snapshot=lambda: state["wall"], _append_log=lambda *_args, **_kwargs: None)
+    cw = SimpleNamespace(REPORT_DIR=None, CACHE_DIR=None, _load_wall_snapshot=lambda: state["wall"], _append_log=lambda *_args, **_kwargs: None)
     monkeypatch.setattr(insight_api, "_env", lambda: (cw, lambda: cfg, lambda _cfg: None, lambda *a, **k: None))
     monkeypatch.setattr(insight_api, "_load_state_features", lambda _features: state)
 
     app = FastAPI()
     insight_api.register_insights(app)
-    data = TestClient(app).get(f"/api/insights?limit_samples=5&history=0&user_profile={ALICE_PROFILE_ID}").json()
+    data = TestClient(app).get(f"/api/insights?history=0&user_profile={ALICE_PROFILE_ID}").json()
 
     assert data["user_profile"] == ALICE_PROFILE_ID
     assert data["watchtime"]["movies"] == 1
     assert data["instances_by_provider"] == {"mdblist": ["MDBLIST-P01"], "plex": ["PLEX-P01"]}
     assert data["features"]["watchlist"]["providers"] == {"mdblist": 1, "plex": 1}
-    assert data["events"][0]["key"] == "a"
     assert all("simkl" not in block for block in (data["providers_by_feature"].values()))
-    assert data["series"] == []
 
 
 def test_insights_snapshot_modal_is_crosswatch_profile_aware() -> None:

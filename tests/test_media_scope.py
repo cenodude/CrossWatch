@@ -157,13 +157,13 @@ def test_profile_pages_share_widget_scope(monkeypatch, feature):
 def test_insights_counts_follow_same_scope(monkeypatch):
     from api import insightAPI
 
-    cw = SimpleNamespace(STATS=SimpleNamespace(data={"samples": [], "events": []}), REPORT_DIR=None,
+    cw = SimpleNamespace(REPORT_DIR=None,
                          CACHE_DIR=None, _load_wall_snapshot=lambda: [], _append_log=lambda *_a, **_k: None)
     monkeypatch.setattr(insightAPI, "_env", lambda: (cw, lambda: config(pair()), lambda _cfg: None, lambda *_a, **_k: None))
     monkeypatch.setattr(insightAPI, "_load_state_features", lambda _: state())
     app = FastAPI()
     insightAPI.register_insights(app)
-    data = TestClient(app).get("/api/insights?limit_samples=0&history=0&include_events=0").json()
+    data = TestClient(app).get("/api/insights?history=0").json()
     assert data["features"]["history"]["providers"]["simkl"] == 1
 
 

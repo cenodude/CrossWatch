@@ -8,7 +8,7 @@ import sqlite3
 import pytest
 
 import services.analyzer as A
-from cw_platform.local_db import statistics as sqlite_statistics
+from cw_platform.local_db.sync_reports import save_report
 from cw_platform.orchestrator._state_store import StateStore
 from cw_platform.pair_scope import pair_feature_scope
 from services import analyzer_rows_store as rows_store
@@ -59,7 +59,7 @@ def test_no_state_stays_in_ram_after_an_analysis(setup) -> None:
 def test_unrelated_database_writes_keep_the_cached_analysis(setup) -> None:
     _, base = setup
     first = A._cached_analysis("plex-simkl")
-    sqlite_statistics.record(base, events=[{"ts": 1, "action": "add", "feature": "history", "key": "x"}])
+    save_report(base, {"run_id": "run-unrelated", "finished_at": "2026-08-04T11:00:00Z"})
     second = A._cached_analysis("plex-simkl")
     assert first["timings_ms"]["cache_hit"] is False
     assert second["timings_ms"]["cache_hit"] is True

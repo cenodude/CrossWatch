@@ -523,7 +523,6 @@ def maintenance_tracker(
 @maintenance_app.command("reset-stats")
 def maintenance_reset_stats(
     ctx: typer.Context,
-    recalc: bool = typer.Option(False, "--recalc", help="Recalculate instead of only clearing."),
     purge_reports: bool = typer.Option(False, "--purge-reports", help="Also delete sync reports."),
     purge_insights: bool = typer.Option(False, "--purge-insights", help="Also delete insights."),
     yes: bool = typer.Option(False, "--yes", "-y", help="Do not ask for confirmation."),
@@ -534,7 +533,6 @@ def maintenance_reset_stats(
     if not yes and not typer.confirm("Reset statistics?", default=False):
         raise CLIError("Cancelled", exit_code=0)
     body = {
-        "recalc": bool(recalc),
         "purge_reports": bool(purge_reports),
         "purge_insights": bool(purge_insights),
     }

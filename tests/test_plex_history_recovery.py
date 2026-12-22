@@ -759,7 +759,7 @@ def test_cache_cleanup_preserves_legacy_recovery_memos(tmp_path,monkeypatch):
     state=tmp_path/".cw_state";state.mkdir()
     memo=state/"plex_fallback_memo.cw2_test.json";memo.write_text('{"saved":true}')
     (state/"temporary.json").write_text("{}")
-    monkeypatch.setattr(maintenanceAPI,"_cw",lambda:(tmp_path/"cache",tmp_path,state,None,None,None))
+    monkeypatch.setattr(maintenanceAPI,"_cw",lambda:(tmp_path/"cache",tmp_path,state,None))
     assert "plex_fallback_memo.cw2_test.json" not in {r["name"] for r in maintenanceAPI._scan_provider_cache()["files"]}
     maintenanceAPI.clear_cache()
     assert memo.exists()
@@ -1288,7 +1288,7 @@ def test_cache_cleanup_preserves_saved_recovery_after_restart(api, monkeypatch):
     url = f"/api/import/plex-recovery/{api.job.id}"
     response = api.client.post(url + "/match", json=dict(revision=0, row_id="0", title="Correct title", tmdb="42"))
     assert response.status_code == 200
-    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (api.base / "cache", api.base, api.base / ".cw_state", None, None, None))
+    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (api.base / "cache", api.base, api.base / ".cw_state", None))
     maintenanceAPI.clear_cache()
     service.JOBS.clear()
     service._LOADED_STORE = None

@@ -197,7 +197,6 @@ test("DOMContentLoaded and load share one lightweight and one full insights requ
   const insights = () => app.requests.filter(url => url.startsWith("/api/insights?"));
   assert.equal(insights().length, 2);
   assert.equal(insights().filter(url => url.includes("history=0")).length, 1);
-  assert.equal(insights().filter(url => url.includes("include_events=0")).length, 2);
   assert.equal(insights().filter(url => url.includes("history=60")).length, 1);
   const before = [...app.requests];
   const previews = app.calls.filter(call => call === "preview").length;
