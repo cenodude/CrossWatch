@@ -174,12 +174,12 @@ export default {
 
     const plAsk = props?.playlist?.endpoint ? { endpoint: String(props.playlist.endpoint), op: props.playlist.op === "remove" ? "remove" : "add" } : null;
     const state = {
-      type: props?.item?.type === "show" ? "show" : "movie",
+      type: props?.item?.type === "show" || (!props?.item && props?.queryType === "show") ? "show" : "movie",
       providers: [],
       selectedProviders: new Set(),
       remembered: [],
       accountsTouched: false,
-      query: "",
+      query: props?.item?.tmdb ? "" : String(props?.query || "").trim().slice(0, 200),
       results: [],
       searching: false,
       selectedItem: props?.item?.tmdb ? { ...props.item } : props?.mode === "rows" && props?.rowsCtx ? { type: "rows", title: "" } : null,
@@ -3271,6 +3271,7 @@ export default {
     render();
     await loadProviders();
     if (state.selectedItem) await loadTitle();
+    else if (state.query.length >= 2) await search();
   },
   unmount() {
     activeCleanup?.();

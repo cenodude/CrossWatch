@@ -54,10 +54,31 @@
       "pages": "Pages",
       "actions": "Actions",
       "recent": "Recent",
+      "watched": "Recently watched",
+      "hint": "Type a title, page or setting. Try s2e3, an IMDb or TMDB link, or movie 2023",
+      "pairs": "Sync pairs",
+      "runPair": "Run sync",
+      "connected": "Connected",
+      "notConnected": "Not connected",
+      "back": "Back",
+      "openDetails": "Open details",
+      "markWatched": "Mark as watched",
+      "markEpisode": "Mark {{episode}} as watched",
+      "addWatchlist": "Add to watchlist",
+      "rate": "Rate",
+      "addCollection": "Add to collection",
+      "showIn": "Show in {{list}}",
+      "findTmdb": "Search TMDB for {{query}}",
+      "moreActions": "More actions",
+      "commands": "Commands",
+      "viewAs": "View as {{name}}",
+      "stopViewAs": "Stop viewing as {{name}}",
+      "themeTo": "Switch theme to {{theme}}",
+      "languageTo": "Switch language to {{language}}",
+      "showChanges": "Show changes",
       "searching": "Searching...",
       "empty": "No results for {{query}}",
-      "failed": "Title search is not available right now.",
-      "move": "Navigate"
+      "failed": "Title search is not available right now."
     },
     "help": {
       "title": "CrossWatch Help"
@@ -612,14 +633,14 @@
     },
     "history": {
       "title": "History",
-      "search": "Search synced history...",
+      "search": "Filter synced history...",
       "sourceSynced": "Synced history",
       "sourceScrobbles": "Scrobbles",
       "empty": "No synced plays match this view."
     },
     "ratings": {
       "title": "Ratings",
-      "search": "Search ratings...",
+      "search": "Filter ratings...",
       "allScores": "All scores · {{count}}",
       "empty": "No ratings match this view."
     },
@@ -631,7 +652,7 @@
       "title": "Progress",
       "updated": "Updated",
       "notYet": "not yet",
-      "search": "Search playback...",
+      "search": "Filter playback...",
       "typeFilters": "Playback type filters",
       "filter": "Filter playback",
       "progressFilter": "Progress filter",
@@ -823,7 +844,7 @@
     },
     "collection": {
       "title": "Collections",
-      "search": "Search collections...",
+      "search": "Filter collections...",
       "typeFilters": "Collection type filters",
       "source": "Collection source",
       "synced": "Synced",
@@ -1098,7 +1119,7 @@
       "watcher": "Watcher",
       "scrobble": "Scrobble",
       "deleteFailed": "Could not delete scrobble log entries",
-      "search": "Search scrobbles...",
+      "search": "Filter scrobbles...",
       "empty": "No scrobbles match this view."
     },
     "phase": {
@@ -1334,6 +1355,7 @@
       "location": "Location",
       "condition": "Condition",
       "lentTo": "Lent to",
+      "showInHub": "Show in Hub",
       "providers": "Providers",
       "addAnother": "Add to another account",
       "noPair": "No sync pair",
@@ -1829,7 +1851,7 @@
     },
     "upNext": {
       "title": "Up Next",
-      "search": "Search shows...",
+      "search": "Filter shows...",
       "runway": "Series view",
       "deck": "Card view",
       "sort": {

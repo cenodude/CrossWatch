@@ -17,7 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-SCHEMA = 1
+SCHEMA = 2
 BYTES_MAX = 1 << 30
 STORE_DIR: Path | None = None
 CHUNK = 500
@@ -35,7 +35,7 @@ _TABLES = (
     "CREATE INDEX rows_key ON rows(key)",
     "CREATE INDEX lookup_token ON lookup(token)",
 )
-COLLECTION_SCHEMA = "collection-1"
+COLLECTION_SCHEMA = "collection-2"
 COLLECTION_COLUMNS = ("key", "type", "epoch", "year", "title_sort", "providers", "gaps", "search", "shelf", "on_server")
 COLLECTION_TABLES = (
     "CREATE TABLE meta (name TEXT PRIMARY KEY, value BLOB)",

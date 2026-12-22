@@ -126,10 +126,10 @@ const errorLine = (text) => (text ? `<p class="cw-tool-error" role="alert">${esc
 const meter = (pct, busy = false) => `<div class="cw-tool-meter${busy ? " is-busy" : ""}" aria-hidden="true"><i style="width:${pct}%"></i></div>`;
 const status = (glyph, title, text, extra = "") => `<div class="cw-tool-status"><span class="cw-tool-card-icon">${icon(glyph)}</span><div class="cw-tool-status-copy"><strong>${title}</strong>${text ? `<span>${text}</span>` : ""}${extra}</div></div>`;
 
-export function openTrackerChanges({ instance, onChanged, toast }) {
+export function openTrackerChanges({ instance, onChanged, toast, query = "" }) {
   const dialog = dialogShell();
   const current = claim(dialog);
-  const state = { rows: [], total: 0, all: 0, kind: "", q: "", busy: false, error: "", open: new Set(), seq: 0 };
+  const state = { rows: [], total: 0, all: 0, kind: "", q: String(query || "").slice(0, 200), busy: false, error: "", open: new Set(), seq: 0 };
   let timer = 0;
 
   const changeRow = (change) => {

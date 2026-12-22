@@ -17,6 +17,7 @@
     ["collection", "video_library", T("profile.media.lives.collection")],
     ["scrobble", "sensors", T("profile.media.lives.scrobbled")],
   ];
+  const HUB_ROUTES = { synced: "history/synced", scrobble: "history/scrobbles", watchlist: "watchlist", ratings: "ratings", collection: "collection" };
   const state = { item: null, meta: null, presence: null, progress: undefined, loading: false, presenceLoading: false, tab: "overview", seq: 0, seasons: new Map(), season: null, episode: null, seasonView: null, trail: [], trailAt: -1, stepLayers: [], lastFocus: null, tracker: null, host: null, stacked: false };
   let root = null;
   const extraMetadata = new Map();
@@ -466,6 +467,12 @@
       </section>`;
     document.body.appendChild(root);
     root.addEventListener("click", onClick);
+    root.addEventListener("keydown", (event) => {
+      const hubNode = (event.key === "Enter" || event.key === " ") && event.target?.closest?.("[data-mm-hub]");
+      if (!hubNode) return;
+      event.preventDefault();
+      void showInHub(hubNode.dataset.mmHub);
+    });
     root.addEventListener("change", (event) => {
       if (!event.target.matches?.("[data-mm-season-picker]")) return;
       state.overviewSeason = Number(event.target.value);
@@ -1086,6 +1093,25 @@
     </section>`;
   }
 
+  function hubHash(key) {
+    const route = HUB_ROUTES[key];
+    const title = String(state.item?.title || state.meta?.title || "").trim();
+    if (!route || !title) return "";
+    const type = isMovie() ? "movie" : key === "synced" || key === "scrobble" ? "show" : "";
+    return `${route}?q=${encodeURIComponent(title)}${type ? `&type=${type}` : ""}`;
+  }
+
+  async function showInHub(key) {
+    const hash = hubHash(key);
+    if (!hash) return;
+    const layer = root.mobileLayer;
+    root.mobileLayer = null;
+    close();
+    await layer?.dismiss();
+    if (window.location.pathname === "/hub") window.location.hash = hash;
+    else window.location.href = `/hub#${hash}`;
+  }
+
   function livesSection(content) {
     return `<section class="cw-mm-lives"><h3>${TH("profile.media.providers")}</h3>${content}</section>`;
   }
@@ -1108,8 +1134,9 @@
       if (feature && key !== "scrobble" && otherRefs(key).length) chipList.push(`<button type="button" class="cw-mm-provider is-more" data-ia-chip data-ia-more title="${TH("profile.media.addAnother")}" aria-label="${TH("profile.media.addAnother")}" aria-haspopup="dialog">${icon("add")}</button>`);
       const chips = chipList.length ? `<div class="cw-mm-live-chips">${chipList.join("")}</div>` : "";
       const empty = feature && key !== "scrobble" && state.actionPairless?.has(feature) ? T("profile.media.noPair") : T("profile.media.notSynced");
+      const hub = synced && hubHash(key) ? ` role="button" tabindex="0" data-mm-hub="${esc(key)}" title="${TH("profile.media.showInHub")}"` : "";
       return `<div class="cw-mm-live${synced ? " is-on" : ""}${feature ? " has-actions" : ""}" data-mm-live="${esc(key)}">
-        <div class="cw-mm-live-head">${icon(symbol)}<strong>${esc(label)}</strong><span>${esc(synced ? liveSummary(key, entry) : empty)}</span></div>
+        <div class="cw-mm-live-head"${hub}>${icon(symbol)}<strong>${esc(label)}</strong><span>${esc(synced ? liveSummary(key, entry) : empty)}</span></div>
         ${chips}
       </div>`;
     }).join("");
@@ -1922,6 +1949,11 @@
     const actionNode = target?.closest?.("[data-ia-chip]");
     if (actionNode) {
       void openItemActions(actionNode);
+      return;
+    }
+    const hubNode = target?.closest?.("[data-mm-hub]");
+    if (hubNode) {
+      void showInHub(hubNode.dataset.mmHub);
       return;
     }
     const clearAll = target?.closest?.("[data-mm-clear-all]");
