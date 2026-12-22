@@ -433,7 +433,7 @@ def test_hub_routes_opt_into_watch_and_stable_age(tmp_path, cache, monkeypatch):
     from api import view_cache
 
     seen = {}
-    monkeypatch.setattr(view_cache, "_context", lambda request, arguments: (tmp_path, "alice", lambda: 1))
+    monkeypatch.setattr(view_cache, "_context", lambda request, arguments: (tmp_path, "alice", lambda: 1, None))
 
     class Recorder:
         def get(self, base, scope, query, revision, build, **options):
@@ -513,7 +513,7 @@ def test_route_opt_in_keeps_sync_contract_and_checks_scope_on_every_read(tmp_pat
     allowed = [True]
     scope = ["alice"]
     monkeypatch.setattr(view_cache, "CACHE", cache)
-    monkeypatch.setattr(view_cache, "_context", lambda request, arguments: (tmp_path, scope[0], lambda: 1) if allowed[0] else JSONResponse({"ok": False}, status_code=403))
+    monkeypatch.setattr(view_cache, "_context", lambda request, arguments: (tmp_path, scope[0], lambda: 1, None) if allowed[0] else JSONResponse({"ok": False}, status_code=403))
     app = FastAPI()
 
     @app.get("/items")
@@ -774,7 +774,7 @@ def test_collection_is_watched_but_rechecked_on_the_default_age(tmp_path, cache,
     from api import view_cache
 
     seen = {}
-    monkeypatch.setattr(view_cache, "_context", lambda request, arguments: (tmp_path, "alice", lambda: 1))
+    monkeypatch.setattr(view_cache, "_context", lambda request, arguments: (tmp_path, "alice", lambda: 1, None))
 
     class Recorder:
         def get(self, base, scope, query, revision, build, **options):
@@ -812,7 +812,7 @@ def test_only_base_hub_views_are_watched(tmp_path, cache, monkeypatch, query, wa
     from api import view_cache
 
     seen = {}
-    monkeypatch.setattr(view_cache, "_context", lambda request, arguments: (tmp_path, "alice", lambda: 1))
+    monkeypatch.setattr(view_cache, "_context", lambda request, arguments: (tmp_path, "alice", lambda: 1, None))
 
     class Recorder:
         def get(self, base, scope, query, revision, build, **options):
@@ -975,7 +975,7 @@ def test_sorting_and_missing_do_not_change_the_saved_default_view(tmp_path, cach
     from api import view_cache
 
     seen = []
-    monkeypatch.setattr(view_cache, "_context", lambda request, arguments: (tmp_path, "alice", lambda: 1))
+    monkeypatch.setattr(view_cache, "_context", lambda request, arguments: (tmp_path, "alice", lambda: 1, None))
 
     class Recorder:
         def get(self, base, scope, query, revision, build, **options):
@@ -1123,7 +1123,7 @@ def test_background_route_passes_view_version_outside_the_cache_key(tmp_path, ca
     from api import view_cache
 
     seen = []
-    monkeypatch.setattr(view_cache, "_context", lambda request, arguments: (tmp_path, "alice", lambda: 1))
+    monkeypatch.setattr(view_cache, "_context", lambda request, arguments: (tmp_path, "alice", lambda: 1, None))
 
     class Recorder:
         def get(self, base, scope, query, revision, build, **options):

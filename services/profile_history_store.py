@@ -10,6 +10,7 @@ import re
 import secrets
 import sqlite3
 import threading
+import time
 import zlib
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -34,17 +35,43 @@ _TABLES = (
     "CREATE INDEX rows_key ON rows(key)",
     "CREATE INDEX lookup_token ON lookup(token)",
 )
+COLLECTION_SCHEMA = "collection-1"
+COLLECTION_COLUMNS = ("key", "type", "epoch", "year", "title_sort", "providers", "gaps", "search", "shelf", "on_server")
+COLLECTION_TABLES = (
+    "CREATE TABLE meta (name TEXT PRIMARY KEY, value BLOB)",
+    "CREATE TABLE rows (pos INTEGER PRIMARY KEY, key TEXT, type TEXT, epoch REAL, year INTEGER, title_sort TEXT,"
+    " providers TEXT, gaps TEXT, search TEXT, shelf TEXT, on_server INTEGER, data BLOB)",
+    "CREATE TABLE lookup (id INTEGER PRIMARY KEY, token TEXT, pos INTEGER)",
+    "CREATE INDEX lookup_token ON lookup(token)",
+    "CREATE INDEX rows_shelf ON rows(shelf)",
+)
 _SAFE = re.compile(r"[^a-z0-9_]+")
 _DIR_LOCK = threading.Lock()
 _WRITING: set[Path] = set()
 
 
+_EDITED: dict[str, float] = {"at": 0.0}
+_HOLDERS: list[Callable[[], Iterable[Path | None]]] = []
+_SPARES: set[Path] = set()
+
+
 def pack(row: Mapping[str, Any]) -> bytes:
-    return zlib.compress(pickle.dumps(dict(row), protocol=pickle.HIGHEST_PROTOCOL), 1)
+    return pickle.dumps(dict(row), protocol=pickle.HIGHEST_PROTOCOL)
 
 
 def unpack(data: bytes) -> dict[str, Any]:
-    return pickle.loads(zlib.decompress(data))
+    return pickle.loads(data if data[:1] == b"\x80" else zlib.decompress(data))
+
+
+def edited() -> None:
+    _EDITED["at"] = time.time()
+
+
+def settle_allowed(built: Any) -> bool:
+    try:
+        return float(built) > _EDITED["at"]
+    except (TypeError, ValueError):
+        return False
 
 
 def store_dir() -> Path:
@@ -99,7 +126,23 @@ def _stray_temps() -> list[Path]:
         return []
 
 
+def hold(holder: Callable[[], Iterable[Path | None]]) -> None:
+    if holder not in _HOLDERS:
+        _HOLDERS.append(holder)
+
+
+def _held() -> set[Path]:
+    found: set[Path] = set()
+    for holder in list(_HOLDERS):
+        try:
+            found.update(path for path in holder() if path is not None)
+        except Exception:
+            continue
+    return found
+
+
 def _unlink(path: Path) -> None:
+    _SPARES.discard(path)
     for item in (path, Path(f"{path}-journal")):
         try:
             item.unlink(missing_ok=True)
@@ -108,8 +151,9 @@ def _unlink(path: Path) -> None:
 
 
 def drop_files(*, source: str | None = None, profile: Any = None, keep: Iterable[Path] = (),
-               group: Sequence[Any] | None = None) -> None:
-    kept = set(keep)
+               group: Sequence[Any] | None = None, spare: Iterable[Path] = ()) -> None:
+    spares = set(spare)
+    kept = set(keep) | spares
     with _DIR_LOCK:
         for path in _files():
             if path in kept:
@@ -122,10 +166,11 @@ def drop_files(*, source: str | None = None, profile: Any = None, keep: Iterable
             if profile is not None and name.split("-")[1:2] != [_digest(profile)]:
                 continue
             _unlink(path)
+        _SPARES.update(path for path in spares if path.is_file())
 
 
 def prune(keep: Iterable[Path]) -> None:
-    kept = set(keep)
+    kept = set(keep) | _held()
     with _DIR_LOCK:
         for path in _stray_temps():
             _unlink(path)
@@ -135,10 +180,10 @@ def prune(keep: Iterable[Path]) -> None:
                 stat = path.stat()
             except OSError:
                 continue
-            files.append((path not in kept, -stat.st_mtime_ns, stat.st_size, path))
+            files.append((path not in kept, path in _SPARES, -stat.st_mtime_ns, stat.st_size, path))
         files.sort()
         used = 0
-        for other, _stamp, size, path in files:
+        for other, _spare, _stamp, size, path in files:
             used += size
             if other and used > BYTES_MAX:
                 _unlink(path)
@@ -267,13 +312,14 @@ class IndexStore:
 def _fill(conn: sqlite3.Connection, summary: Mapping[str, Any], rows: Sequence[Mapping[str, Any]],
           columns: Callable[[Mapping[str, Any]], tuple[Any, ...]],
           tokens: Callable[[Mapping[str, Any]], Iterable[str]],
-          aliases: Callable[[Mapping[str, Any]], Iterable[tuple[str, Any]]]) -> None:
-    for statement in _TABLES:
+          aliases: Callable[[Mapping[str, Any]], Iterable[tuple[str, Any]]] | None = None,
+          tables: Sequence[str] = _TABLES, names: Sequence[str] = COLUMNS) -> None:
+    for statement in tables:
         conn.execute(statement)
     conn.executemany("INSERT INTO meta (name, value) VALUES (?, ?)",
                      [(name, pickle.dumps(value, protocol=pickle.HIGHEST_PROTOCOL)) for name, value in summary.items()])
-    marks = ",".join("?" * (len(COLUMNS) + 2))
-    insert = f"INSERT INTO rows (pos, {', '.join(COLUMNS)}, data) VALUES ({marks})"
+    marks = ",".join("?" * (len(names) + 2))
+    insert = f"INSERT INTO rows (pos, {', '.join(names)}, data) VALUES ({marks})"
     for start in range(0, len(rows), CHUNK):
         part = rows[start:start + CHUNK]
         conn.executemany(insert, [
@@ -282,8 +328,9 @@ def _fill(conn: sqlite3.Connection, summary: Mapping[str, Any], rows: Sequence[M
         ])
         conn.executemany("INSERT INTO lookup (token, pos) VALUES (?, ?)",
                          [(token, start + offset) for offset, row in enumerate(part) for token in tokens(row)])
-        conn.executemany("INSERT OR IGNORE INTO rating_alias (alias, rating) VALUES (?, ?)",
-                         [entry for row in part for entry in aliases(row)])
+        if aliases is not None:
+            conn.executemany("INSERT OR IGNORE INTO rating_alias (alias, rating) VALUES (?, ?)",
+                             [entry for row in part for entry in aliases(row)])
 
 
 def write_memory(summary: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], **builders: Any) -> IndexStore:
@@ -318,12 +365,29 @@ def write_file(path: Path, summary: Mapping[str, Any], rows: Sequence[Mapping[st
     return IndexStore(path)
 
 
-def open_file(path: Path, cache_key: Any) -> tuple[IndexStore, dict[str, Any]] | None:
+def open_latest(group: Sequence[Any], schema: Any = SCHEMA) -> tuple[IndexStore, dict[str, Any]] | None:
+    prefix = _prefix(group)
+    found = []
+    for path in _files():
+        if not path.name.startswith(prefix):
+            continue
+        try:
+            found.append((path.stat().st_mtime_ns, path))
+        except OSError:
+            continue
+    for _stamp, path in sorted(found, reverse=True):
+        opened = open_file(path, None, schema)
+        if opened is not None:
+            return opened
+    return None
+
+
+def open_file(path: Path, cache_key: Any, schema: Any = SCHEMA) -> tuple[IndexStore, dict[str, Any]] | None:
     if not path.is_file():
         return None
     store = IndexStore(path)
     try:
-        if store.meta("_store_schema") != SCHEMA or store.meta("_store_key") != repr(cache_key):
+        if store.meta("_store_schema") != schema or (cache_key is not None and store.meta("_store_key") != repr(cache_key)):
             return None
         summary = {name: pickle.loads(value) for name, value in store.query("SELECT name, value FROM meta")}
     except sqlite3.OperationalError:

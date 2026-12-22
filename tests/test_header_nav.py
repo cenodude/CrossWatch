@@ -38,4 +38,6 @@ def test_settings_tab_gets_label_when_missing() -> None:
     assert "<span>Settings</span>" in out
     assert out.count('id="cw-notifications-button"') == 1
     assert 'id="cw-ask-button"' not in out
+    assert out.count('id="cw-search-button"') == 1
+    assert out.index('id="cw-search-button"') < out.index('id="cw-mobile-nav-toggle"') < out.index('id="cw-primary-navigation"')
     assert ui._finish_primary_nav(out) == out

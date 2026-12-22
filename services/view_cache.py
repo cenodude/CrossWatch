@@ -36,6 +36,8 @@ _MAX_DROPS = 64
 _SIGN_IN_KEYS = frozenset({"session", "sessions", "last_login_at"})
 _CONFIG_FILE_LOCK = threading.Lock()
 _CONFIG_FILE_DIGEST: dict[str, Any] = {}
+_INDEX_CONFIG_DIGEST: dict[str, Any] = {}
+_INDEX_CONFIG_SKIP = frozenset({"scheduling", "ui", "runtime", "assistant"})
 
 
 def digest(value: Any) -> str:
@@ -57,6 +59,43 @@ def config_digest(cfg: Any) -> str:
     if isinstance(cfg, dict) and isinstance(cfg.get("app_auth"), dict):
         settled["app_auth"] = _settled_sign_in(cfg["app_auth"])
     return digest(settled)
+
+
+def index_config_digest(cfg: Any) -> str:
+    from cw_platform.config_base import without_rotating_auth
+
+    settled = without_rotating_auth(cfg)
+    if not isinstance(settled, dict):
+        return digest(settled)
+    from cw_platform.provider_instances import list_user_profiles
+
+    profiles = sorted((str(row.get("id") or ""), digest(row.get("instances") or {})) for row in list_user_profiles(settled))
+    settled = {key: value for key, value in settled.items() if key not in _INDEX_CONFIG_SKIP and key != "user_profiles"}
+    settled["user_profiles"] = profiles
+    return digest(settled)
+
+
+def index_config_file_digest(base: Any) -> str:
+    from cw_platform.config_base import CONFIG, load_config
+
+    path = Path(base) / "config.json"
+    try:
+        stat = path.stat()
+    except OSError:
+        return ""
+    stamp = (str(path), stat.st_mtime_ns, stat.st_size)
+    with _CONFIG_FILE_LOCK:
+        if _INDEX_CONFIG_DIGEST.get("stamp") == stamp:
+            return _INDEX_CONFIG_DIGEST["value"]
+    try:
+        if path.resolve() != (Path(CONFIG) / "config.json").resolve():
+            return digest(stamp)
+        value = index_config_digest(load_config() or {})
+    except Exception:
+        return digest(stamp)
+    with _CONFIG_FILE_LOCK:
+        _INDEX_CONFIG_DIGEST.update(stamp=stamp, value=value)
+    return value
 
 
 def config_file_digest(base: Any) -> str:
@@ -152,7 +191,8 @@ class ViewCache:
                 job["done"].set_result(None)
 
     def get(self, base: Path, scope: Any, query: Any, revision: Callable[[], Any], build: Callable[[], Any], *, retry: bool = False,
-            max_age: float | None = None, reload: Callable[[], Any] | None = None, watch: bool = False, known: str = "") -> JSONResponse:
+            max_age: float | None = None, reload: Callable[[], Any] | None = None, watch: bool = False, known: str = "",
+            settling: Callable[[Any], bool] | None = None) -> JSONResponse:
         key = digest((str(Path(base).resolve()), scope, query))
         max_age = max_age or _RECHECK
         directory = Path(base) / ".cw_cache" / "views"
@@ -184,7 +224,7 @@ class ViewCache:
             check = None
             if needs_check and key not in self.pending and not failed and not self.stopped and len(self.pending) < _MAX_PENDING:
                 self.pending[key] = self.generation
-                check = self._submit(key, partial(self._refresh, key, path, revision, build, self.generation, max_age, query, reload), foreground=True)
+                check = self._submit(key, partial(self._refresh, key, path, revision, build, self.generation, max_age, query, reload, settling), foreground=True)
             elif key in self.queue:
                 self.queue[key]["foreground"] = True
                 self.queue[key]["wanted"] = now
@@ -199,7 +239,7 @@ class ViewCache:
                 failed = self.failures.get(key, 0) > time.time() - 30
                 pending = False
             if watch and reload is not None and not self.stopped:
-                self._watch(key, query, path, revision, build, max_age, reload)
+                self._watch(key, query, path, revision, build, max_age, reload, settling)
             if entry and key in self.entries:
                 self.entries.move_to_end(key)
             self._trim()
@@ -209,7 +249,7 @@ class ViewCache:
                 payload = json.loads(entry["body"]) if entry else {"ok": True}
             payload["_view"] = {
                 "ready": entry is not None,
-                "refreshing": pending,
+                "refreshing": pending or bool(entry and entry.get("settling")),
                 "building": key in self.pending and (entry is None or key in self.building or bool(entry.get("restored"))),
                 "version": entry["version"] if entry else "",
                 "revision": entry["revision"] if entry else "",
@@ -233,7 +273,7 @@ class ViewCache:
         return fresh
 
     def _refresh(self, key: str, path: Path, revision: Callable[[], Any], build: Callable[[], Any], generation: int, max_age: float = _RECHECK,
-                 query: Any = None, reload: Callable[[], Any] | None = None) -> None:
+                 query: Any = None, reload: Callable[[], Any] | None = None, settling: Callable[[Any], bool] | None = None) -> None:
         token = STRICT_READ.set(True)
         try:
             with self.lock:
@@ -242,16 +282,17 @@ class ViewCache:
                 epoch = self.epochs.get(key, 0)
                 self.running[key] = query
             try:
-                before = digest(revision())
+                raw = revision()
             except ViewSuperseded:
                 fresh = self._reloaded(key, query, reload)
                 if fresh is None:
                     raise
                 revision = fresh[2]
-                before = digest(revision())
+                raw = revision()
                 with self.lock:
                     if key in self.watched:
                         self.watched[key]["revision"] = revision
+            before = digest(raw)
             with self.lock:
                 previous = self.entries.get(key)
             limit = _RECHECK if previous and previous.get("stale") else max_age
@@ -286,6 +327,8 @@ class ViewCache:
                         self.watched[key]["revision"] = fresh[2]
             entry = {"schema": 1, "revision": before, "body": body, "bytes": len(body.encode()), "version": digest(result), "generated": time.time(),
                      "checked": time.time() if current else 0.0, "view": _view_name(query), "arguments": _view_arguments(query)}
+            if settling is not None and settling(raw):
+                entry["settling"] = True
             with self.lock:
                 if generation != self.generation or self.stopped or self.epochs.get(key, 0) != epoch:
                     return
@@ -396,9 +439,10 @@ class ViewCache:
         except OSError:
             _LOG.warning("Could not persist page snapshot", exc_info=True)
 
-    def _watch(self, key: str, query: Any, path: Path, revision: Callable[[], Any], build: Callable[[], Any], max_age: float, reload: Callable[[], Any]) -> None:
+    def _watch(self, key: str, query: Any, path: Path, revision: Callable[[], Any], build: Callable[[], Any], max_age: float, reload: Callable[[], Any],
+               settling: Callable[[Any], bool] | None = None) -> None:
         item = self.watched.get(key) or {"observed": None, "changed": 0.0}
-        item.update(query=query, path=path, revision=revision, build=build, max_age=max_age, reload=reload, seen=time.time())
+        item.update(query=query, path=path, revision=revision, build=build, max_age=max_age, reload=reload, settling=settling, seen=time.time())
         self.watched[key] = item
         self.watched.move_to_end(key)
         while len(self.watched) > _MAX_WATCHED:
@@ -462,7 +506,7 @@ class ViewCache:
                 return
             self.pending[key] = self.generation
             self.building.add(key)
-            self._submit(key, partial(self._refresh, key, item["path"], item["revision"], item["build"], self.generation, item["max_age"], item["query"], item["reload"]), foreground=False)
+            self._submit(key, partial(self._refresh, key, item["path"], item["revision"], item["build"], self.generation, item["max_age"], item["query"], item["reload"], item.get("settling")), foreground=False)
 
     def _revalidate(self, key: str, item: dict[str, Any]) -> bool:
         fresh = self._reloaded(key, item["query"], item["reload"])

@@ -46,6 +46,19 @@
       "interactiveSync": "Interactive Sync",
       "editorKicker": "EDITOR"
     },
+    "search": {
+      "open": "Search",
+      "placeholder": "Search titles, pages and settings",
+      "label": "Search CrossWatch",
+      "titles": "Titles",
+      "pages": "Pages",
+      "actions": "Actions",
+      "recent": "Recent",
+      "searching": "Searching...",
+      "empty": "No results for {{query}}",
+      "failed": "Title search is not available right now.",
+      "move": "Navigate"
+    },
     "help": {
       "title": "CrossWatch Help"
     },

@@ -46,6 +46,19 @@
       "interactiveSync": "交互式同步",
       "editorKicker": "编辑器"
     },
+    "search": {
+      "open": "搜索",
+      "placeholder": "搜索影片、页面和设置",
+      "label": "搜索 CrossWatch",
+      "titles": "影片",
+      "pages": "页面",
+      "actions": "操作",
+      "recent": "最近",
+      "searching": "正在搜索...",
+      "empty": "没有与 {{query}} 匹配的结果",
+      "failed": "影片搜索暂时不可用。",
+      "move": "选择"
+    },
     "help": {
       "title": "CrossWatch 说明"
     },

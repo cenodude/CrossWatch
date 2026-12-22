@@ -149,7 +149,8 @@ def test_history_month_counts_and_navigation_follow_timezone_without_mutating_ca
     assert {key: value for key, value in index.items() if not key.startswith("_")} == original
 
 
-def test_collection_month_counts_and_navigation_follow_timezone():
+def test_collection_month_counts_and_navigation_follow_timezone(monkeypatch):
+    monkeypatch.setattr(profileAPI.hub_accounts, "set_up", lambda _cfg: {("PLEX", "default")})
     items = {f"tmdb:{i}": {"ids": {"tmdb": str(i)}, "type": "movie", "title": str(i), "collected_at": stamp} for i, stamp in enumerate(["2026-01-01T12:00:00Z", "2026-01-01T00:30:00Z"], 1)}
     state = {"providers": {"PLEX": {"collection": {"baseline": {"items": items}}}}}
     local = profileAPI.build_profile_collection_payload(state, {}, display_tz="America/Los_Angeles", month="2025-12", page_size=1)

@@ -19,12 +19,20 @@ ADMIN = shelf_store.ADMIN_OWNER
 MANAGED_ID = "0123456789abcdef0123456789abcdef"
 
 
+class _AllSetUp(set):
+    def __contains__(self, _item: object) -> bool:
+        return True
+
+
 @pytest.fixture(autouse=True)
 def shelf_home(tmp_path, monkeypatch):
     monkeypatch.setenv("CONFIG_BASE", str(tmp_path / "cfg"))
+    monkeypatch.setattr(profileAPI.hub_accounts, "set_up", lambda _cfg: _AllSetUp())
     shelf_store.clear_memory()
+    profileAPI.clear_collection_indexes()
     yield tmp_path / "cfg"
     shelf_store.clear_memory()
+    profileAPI.clear_collection_indexes()
 
 
 def _baseline(items: dict) -> dict:

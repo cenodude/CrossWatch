@@ -6,7 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import urllib.parse
-from typing import Any, Literal, cast
+from typing import Any, Callable, Literal, cast
 
 from fastapi import APIRouter, Body, Path as FPath, Query, Request
 from fastapi.responses import JSONResponse
@@ -35,6 +35,7 @@ def _watchlist_version(
     locale: str | None = None,
     limit: int = 0,
     max_meta: int = 250,
+    config_stamp: Callable[[], Any] | None = None,
 ) -> str:
     try:
         from cw_platform.config_base import CONFIG, config_path, load_config
@@ -62,7 +63,7 @@ def _watchlist_version(
             "state": sqlite_state.fingerprint(CONFIG, {"watchlist"}),
             "policy": sqlite_manual_policy.fingerprint(CONFIG, {"watchlist"}),
             "hidden": sqlite_watchlist_hide.fingerprint(CONFIG),
-            "config": cfg_stamp,
+            "config": config_stamp() if config_stamp is not None else cfg_stamp,
             "media_scope": MediaScope(load_config() or {}).fingerprint(),
             "profile": requested_profile,
             "overview": overview,

@@ -32,11 +32,13 @@ def _reset() -> None:
 def warm(monkeypatch, tmp_path):
     calls: list[tuple[str, str, bool]] = []
 
-    def index(_cfg: Any, profile_id: str, source: str, *, remember: bool = True) -> tuple[dict[str, Any], str]:
+    def index(_cfg: Any, profile_id: str, source: str, *, remember: bool = True, settle: bool = True) -> tuple[dict[str, Any], str]:
+        assert settle is False
         calls.append((source, profile_id, remember))
         return {"rows": []}, "v1"
 
-    def collection(_cfg: Any, profile_id: str, _key: tuple) -> dict[str, Any]:
+    def collection(_cfg: Any, profile_id: str, _key: tuple, *, settle: bool = True) -> dict[str, Any]:
+        assert settle is False
         calls.append(("collection", profile_id, False))
         return {}
 
@@ -301,10 +303,10 @@ def test_deleting_a_profile_forgets_its_indexes(warm) -> None:
     profile_history.clear_history_cache()
     profile_history.cached_history_index(("synced", "bob", "v1"), lambda: {"v": 1}, group=("synced", "bob"))
     kept = profile_history.cached_history_index(("synced", "", "v1"), lambda: {"v": 1}, group=("synced", ""))
-    with profileAPI._COLLECTION_CACHE_LOCK:
-        profileAPI._COLLECTION_LOOKUP_CACHE[("bob", "fp")] = {}
-        profileAPI._COLLECTION_INDEX_CACHE[("bob", "fp")] = ([], {}, {})
-        profileAPI._COLLECTION_LOOKUP_CACHE[("", "fp")] = {}
+    profileAPI.clear_collection_indexes()
+    state = {"providers": {"PLEX": {"collection": {"baseline": {"items": {"tmdb:1": {"type": "movie", "title": "One", "ids": {"tmdb": "1"}}}}}}}}
+    bob = profileAPI._collection_index(state, {}, "bob", ("fp",))
+    own = profileAPI._collection_index(state, {}, "", ("fp",))
     try:
         profileAPI.forget_profile_indexes("bob")
         profileAPI.forget_profile_indexes("")
@@ -314,14 +316,13 @@ def test_deleting_a_profile_forgets_its_indexes(warm) -> None:
         with profile_history._CACHE_LOCK:
             assert list(profile_history._INDEX_CACHE) == [("synced", "", "v1")]
             assert profile_history._INDEX_CACHE[("synced", "", "v1")] is kept
-        assert ("bob", "fp") not in profileAPI._COLLECTION_LOOKUP_CACHE
-        assert ("bob", "fp") not in profileAPI._COLLECTION_INDEX_CACHE
-        assert ("", "fp") in profileAPI._COLLECTION_LOOKUP_CACHE
+        assert ("bob", "fp") not in profileAPI._COLLECTION_INDEXES
+        assert not bob.available()
+        assert profileAPI._COLLECTION_INDEXES[("", "fp")] is own
+        assert own.available()
     finally:
         profile_history.clear_history_cache()
-        with profileAPI._COLLECTION_CACHE_LOCK:
-            profileAPI._COLLECTION_LOOKUP_CACHE.clear()
-            profileAPI._COLLECTION_INDEX_CACHE.clear()
+        profileAPI.clear_collection_indexes()
 
 
 def test_profile_delete_endpoint_forgets_the_profile(monkeypatch) -> None:

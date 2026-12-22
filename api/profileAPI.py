@@ -11,7 +11,9 @@ from typing import Any
 
 import base64
 import hashlib
+import itertools
 import json
+import logging
 import re
 import secrets
 import threading
@@ -70,6 +72,7 @@ from api.watchlistAPI import _item_for_user_filter as _watchlist_item_for_user_f
 from api.watchlistAPI import _load_watchlist_state, _tmdb_api_key, _watchlist_version
 from cw_platform.access_policy import clean_managed_permissions, managed_user_can_write, scope_state_to_instances
 from services import hub_accounts, hub_missing, hub_tracker, profile_history, state_corrections
+from services import profile_history_store as pstore
 from services.media_scope import MediaScope
 from services.dashboard_widgets import _tracker_feature_items
 from services.watchlist import build_watchlist
@@ -78,6 +81,8 @@ router = APIRouter(prefix="/api/profile", tags=["profile"])
 SHELF_MODES = ("synced", "shelf", "all", "unwatched", "not_on_server", "not_on_shelf")
 _SHELF_BASE = {"unwatched": "shelf", "not_on_server": "shelf", "not_on_shelf": "all"}
 _MEDIA_SERVERS = {"plex", "jellyfin", "emby", "silo", "tofa"}
+
+_LOG = logging.getLogger("crosswatch.api.profile")
 
 MAX_AVATAR_BYTES = 5 * 1024 * 1024
 AVATAR_CACHE_HEADERS = {"Cache-Control": "private, max-age=31536000, immutable"}
@@ -623,10 +628,13 @@ def _collection_finalize_group(key: str, group: dict[str, Any]) -> dict[str, Any
     return out
 
 
-_COLLECTION_INDEX_CACHE: "OrderedDict[tuple, tuple[list[dict[str, Any]], dict[str, int], dict[str, int]]]" = OrderedDict()
-_COLLECTION_INDEX_CACHE_MAX = 8
+_COLLECTION_INDEXES: "OrderedDict[tuple, CollectionIndex]" = OrderedDict()
+_COLLECTION_INDEX_MAX = 8
 _COLLECTION_CACHE_LOCK = threading.Lock()
 _COLLECTION_BUILDS: dict[tuple, Future] = {}
+_COLLECTION_SEQ = itertools.count()
+_COLLECTION_LATEST: dict[str, int] = {}
+_COLLECTION_SETTLED: dict[str, "CollectionIndex"] = {}
 
 
 def _build_collection_index(
@@ -661,44 +669,310 @@ def _build_collection_index(
     return items, counts, provider_counts
 
 
+class CollectionIndex:
+    def __init__(self, store: pstore.IndexStore, summary: dict[str, Any]) -> None:
+        self.store = store
+        self.counts: dict[str, int] = dict(summary.get("counts") or {})
+        self.providers: dict[str, int] = dict(summary.get("providers") or {})
+        self.expected: dict[str, set[str]] = dict(summary.get("expected") or {})
+        self.missing: dict[str, int] = dict(summary.get("missing") or {})
+        self.partial = int(summary.get("partial") or 0)
+        self.total = int(summary.get("total") or 0)
+        self.built_at = float(summary.get("_store_built") or 0.0)
+
+    def available(self) -> bool:
+        return self.store.available()
+
+    def rows(self, positions: list[int]) -> list[dict[str, Any]]:
+        found = self.store.rows(positions)
+        return [found[pos] for pos in positions if pos in found]
+
+    def first_with_shelf(self, key: str) -> dict[str, Any] | None:
+        found = self.rows([pos for (pos,) in self.store.query("SELECT pos FROM rows WHERE shelf = ? ORDER BY pos LIMIT 1", (key,))])
+        return found[0] if found else None
+
+    def on_server_shelves(self, keys: Any) -> set[str]:
+        wanted = [str(key) for key in keys if key]
+        found: set[str] = set()
+        for start in range(0, len(wanted), pstore.CHUNK):
+            part = wanted[start:start + pstore.CHUNK]
+            found.update(shelf for (shelf,) in self.store.query(
+                f"SELECT DISTINCT shelf FROM rows WHERE on_server = 1 AND shelf IN ({','.join('?' * len(part))})", part))
+        return found
+
+    def search_titles(self, needle: str, limit: int, *, shows_only: bool = False) -> list[dict[str, Any]]:
+        if not needle or limit < 1:
+            return []
+        types = "type = 'show'" if shows_only else "type IN ('movie', 'show')"
+        found = [pos for (pos,) in self.store.query(
+            f"SELECT pos FROM rows WHERE {types} AND instr(title_sort, ?) > 0 ORDER BY instr(title_sort, ?) = 1 DESC, epoch DESC, pos LIMIT ?",
+            (needle, needle, int(limit)),
+        )]
+        hits: list[dict[str, Any]] = []
+        for row in self.rows(found):
+            ids = dict(row.get("ids") or {}) if isinstance(row.get("ids"), dict) else {}
+            kind = "movie" if _collection_media_type(row) == "movie" else "show"
+            hits.append({"kind": kind, "type": kind, "title": str(row.get("title") or ""), "year": row.get("year"),
+                         "ids": ids, "tmdb": ids.get("tmdb") or None, "rating": None, "count": 1})
+        return hits
+
+    def get(self, token: str, default: Any = None) -> Any:
+        positions = self.store.token_positions(token)
+        return self.rows(positions) if positions else default
+
+
+def _collection_token_text(values: Any) -> str:
+    found = sorted({str(value) for value in values})
+    return "\x1e" + "\x1e".join(found) + "\x1e" if found else ""
+
+
+def _collection_title_key(item: dict[str, Any]) -> str:
+    return str(item.get("title") or "").lower()
+
+
+def _collection_year_key(item: dict[str, Any]) -> int:
+    try:
+        return int(str(item.get("year") or 0)[:4])
+    except (TypeError, ValueError):
+        return 0
+
+
+def _collection_search_text(item: dict[str, Any]) -> str:
+    return " ".join(
+        str(value or "")
+        for value in (
+            item.get("title"),
+            item.get("series_title"),
+            item.get("show_title"),
+            item.get("year"),
+            item.get("key"),
+            " ".join(str(p) for p in item.get("providers") or []),
+            " ".join(str(lib) for lib in item.get("libraries") or []),
+        )
+    ).lower()
+
+
+def _collection_row_columns(expected: dict[str, set[str]]) -> Any:
+    def columns(item: dict[str, Any]) -> tuple[Any, ...]:
+        typ = _collection_media_type(item)
+        providers = _collection_item_providers(item)
+        return (
+            str(item.get("key") or ""),
+            typ,
+            _collection_date_sort(item.get("last_collected_at")),
+            _collection_year_key(item),
+            _collection_title_key(item),
+            _collection_token_text(providers),
+            _collection_token_text(expected.get(typ, set()) - providers) if expected else "",
+            _collection_search_text(item),
+            _shelf_key(item),
+            int(not providers.isdisjoint(_MEDIA_SERVERS)),
+        )
+
+    return columns
+
+
+def _collection_write(state: Any, cfg: dict[str, Any], profile_id: str, key: tuple | None) -> CollectionIndex:
+    started = time.time()
+    items, counts, provider_counts = _build_collection_index(_as_dict(state() if callable(state) else state), cfg, profile_id)
+    expected = _collection_expected(items)
+    missing, partial = _collection_coverage(items, expected)
+    summary = {"counts": counts, "providers": provider_counts, "expected": expected, "missing": missing, "partial": partial,
+               "total": len(items), "_store_built": started}
+    builders = {"columns": _collection_row_columns(expected), "tokens": _collection_tmdb_keys,
+                "tables": pstore.COLLECTION_TABLES, "names": pstore.COLLECTION_COLUMNS}
+    if key is None:
+        return CollectionIndex(pstore.write_memory(summary, items, **builders), summary)
+    path = pstore.file_for(key, ("collection", profile_id))
+    try:
+        store = pstore.write_file(path, {**summary, "_store_schema": pstore.COLLECTION_SCHEMA, "_store_key": repr(key)}, items, **builders)
+    except Exception as exc:
+        _LOG.warning("collection_index_save_failed rows=%s error=%s", len(items), exc)
+        return CollectionIndex(pstore.write_memory(summary, items, **builders), summary)
+    pstore.prune([path])
+    return CollectionIndex(store, summary)
+
+
+def _collection_held_paths() -> list[Path | None]:
+    with _COLLECTION_CACHE_LOCK:
+        found = [*_COLLECTION_INDEXES.values(), *_COLLECTION_SETTLED.values()]
+    return [index.store.path for index in found]
+
+
+pstore.hold(_collection_held_paths)
+
+
+def _collection_open(key: tuple, profile_id: str) -> CollectionIndex | None:
+    try:
+        opened = pstore.open_file(pstore.file_for(key, ("collection", profile_id)), key, pstore.COLLECTION_SCHEMA)
+    except Exception:
+        return None
+    return CollectionIndex(*opened) if opened else None
+
+
+def _collection_previous(profile_id: str) -> CollectionIndex | None:
+    with _COLLECTION_CACHE_LOCK:
+        held = [found for key, found in reversed(_COLLECTION_INDEXES.items()) if key[0] == profile_id and found.available()]
+        if held:
+            return held[0]
+        settled = _COLLECTION_SETTLED.get(profile_id)
+        if settled is not None and settled.available():
+            return settled
+    try:
+        opened = pstore.open_latest(("collection", profile_id), pstore.COLLECTION_SCHEMA)
+    except Exception:
+        opened = None
+    if opened is None:
+        return None
+    found = CollectionIndex(*opened)
+    with _COLLECTION_CACHE_LOCK:
+        _COLLECTION_SETTLED[profile_id] = found
+    return found
+
+
+def _collection_key_ready(key: tuple, profile_id: str) -> bool:
+    with _COLLECTION_CACHE_LOCK:
+        hit = _COLLECTION_INDEXES.get(key)
+        if hit is not None and hit.available():
+            return True
+    try:
+        return pstore.file_for(key, ("collection", profile_id)).is_file()
+    except OSError:
+        return False
+
+
+def collection_index_ready(profile_id: str) -> bool:
+    try:
+        return _collection_key_ready((profile_id, *collection_cache_fingerprint()), profile_id)
+    except Exception:
+        return True
+
+
 def _collection_index(
     state: dict[str, Any] | Any,
     cfg: dict[str, Any],
     profile_id: str,
     cache_key: tuple | None,
-) -> tuple[list[dict[str, Any]], dict[str, int], dict[str, int]]:
+    *,
+    settle: bool = False,
+) -> CollectionIndex:
     if cache_key is None:
-        return _build_collection_index(_as_dict(state() if callable(state) else state), cfg, profile_id)
+        return _collection_write(state, cfg, profile_id, None)
     key = (profile_id, *cache_key)
     with _COLLECTION_CACHE_LOCK:
-        hit = _COLLECTION_INDEX_CACHE.get(key)
-        if hit is not None:
-            _COLLECTION_INDEX_CACHE.move_to_end(key)
+        hit = _COLLECTION_INDEXES.get(key)
+        if hit is not None and hit.available():
+            _COLLECTION_INDEXES.move_to_end(key)
+            return hit
+    if settle and not _collection_key_ready(key, profile_id):
+        previous = _collection_previous(profile_id)
+        if previous is not None and pstore.settle_allowed(previous.built_at) and _refresh_later("collection", profile_id):
+            return previous
+    with _COLLECTION_CACHE_LOCK:
+        hit = _COLLECTION_INDEXES.get(key)
+        if hit is not None and hit.available():
+            _COLLECTION_INDEXES.move_to_end(key)
+            return hit
         future = _COLLECTION_BUILDS.get(key)
-        build = hit is None and future is None
+        build = future is None
         if build:
             future = Future()
             _COLLECTION_BUILDS[key] = future
-    if hit is None:
-        assert future is not None
-        if build:
-            try:
-                hit = _build_collection_index(_as_dict(state() if callable(state) else state), cfg, profile_id)
-                with _COLLECTION_CACHE_LOCK:
-                    _COLLECTION_INDEX_CACHE[key] = hit
-                    while len(_COLLECTION_INDEX_CACHE) > _COLLECTION_INDEX_CACHE_MAX:
-                        _COLLECTION_INDEX_CACHE.popitem(last=False)
-                future.set_result(hit)
-            except BaseException as exc:
-                future.set_exception(exc)
-                raise
-            finally:
-                with _COLLECTION_CACHE_LOCK:
-                    _COLLECTION_BUILDS.pop(key, None)
-        else:
-            hit = future.result()
-    items, counts, provider_counts = hit
-    return list(items), dict(counts), dict(provider_counts)
+            seq = next(_COLLECTION_SEQ)
+    assert future is not None
+    if not build:
+        return future.result()
+    try:
+        hit = _collection_open(key, profile_id) or _collection_write(state, cfg, profile_id, key)
+        spare: list[CollectionIndex] = []
+        with _COLLECTION_CACHE_LOCK:
+            newest = seq >= _COLLECTION_LATEST.get(profile_id, -1)
+            if newest:
+                _COLLECTION_LATEST[profile_id] = seq
+                settled = _COLLECTION_SETTLED.pop(profile_id, None)
+                if settled is not None:
+                    spare.append(settled)
+                for stale in [found for found in _COLLECTION_INDEXES if found != key and found[0] == profile_id]:
+                    spare.append(_COLLECTION_INDEXES.pop(stale))
+            _COLLECTION_INDEXES[key] = hit
+            while len(_COLLECTION_INDEXES) > _COLLECTION_INDEX_MAX:
+                _COLLECTION_INDEXES.popitem(last=False)
+        if newest and hit.store.path is not None:
+            pstore.drop_files(group=("collection", profile_id), keep=[hit.store.path], spare=[found.store.path for found in spare if found.store.path is not None])
+        future.set_result(hit)
+        return hit
+    except BaseException as exc:
+        future.set_exception(exc)
+        raise
+    finally:
+        with _COLLECTION_CACHE_LOCK:
+            _COLLECTION_BUILDS.pop(key, None)
+
+
+def _collection_ready(cfg: dict[str, Any], profile_id: str) -> CollectionIndex | None:
+    cache_key = collection_cache_fingerprint()
+    key = (profile_id, *cache_key)
+    with _COLLECTION_CACHE_LOCK:
+        hit = _COLLECTION_INDEXES.get(key)
+        if hit is not None and hit.available():
+            _COLLECTION_INDEXES.move_to_end(key)
+            return hit
+        building = key in _COLLECTION_BUILDS
+    if not building and _collection_key_ready(key, profile_id):
+        return _collection_index(_collection_state, cfg, profile_id, cache_key)
+    _warm_once("collection", profile_id)
+    return _collection_previous(profile_id)
+
+
+def _search_history_index(cfg: dict[str, Any], profile_id: str, source: str) -> dict[str, Any] | None:
+    wanted = profile_history.normalize_source(source)
+    cache_key, _version, _feature = _history_index_key(cfg, profile_id, wanted)
+    if cache_key is None:
+        return None
+    group = (wanted, profile_id)
+    index = profile_history.saved_index(cache_key, group)
+    if index is not None:
+        return index
+    _warm_once(wanted, profile_id)
+    return profile_history.previous_index(group)
+
+
+def clear_collection_indexes() -> None:
+    with _COLLECTION_CACHE_LOCK:
+        _COLLECTION_INDEXES.clear()
+        _COLLECTION_SETTLED.clear()
+    pstore.drop_files(source="collection")
+
+
+_COLLECTION_CONFIG: dict[str, Any] = {}
+
+
+def _collection_config_digest() -> str:
+    from cw_platform.config_base import CONFIG
+    from services.view_cache import digest
+
+    path = Path(CONFIG_DIR) / "config.json"
+    try:
+        stat = path.stat()
+    except OSError:
+        return ""
+    stamp = (str(path), stat.st_mtime_ns, stat.st_size)
+    with _COLLECTION_CACHE_LOCK:
+        if _COLLECTION_CONFIG.get("stamp") == stamp:
+            return _COLLECTION_CONFIG["value"]
+    try:
+        if path.resolve() != (Path(CONFIG) / "config.json").resolve():
+            return digest(stamp)
+        cfg = load_config() or {}
+        value = digest((
+            hub_accounts.signature(cfg, "collection"),
+            sorted((str(row.get("id") or ""), digest(row.get("instances") or {})) for row in list_user_profiles(cfg)),
+        ))
+    except Exception:
+        return digest(stamp)
+    with _COLLECTION_CACHE_LOCK:
+        _COLLECTION_CONFIG.update(stamp=stamp, value=value)
+    return value
 
 
 def collection_cache_fingerprint() -> tuple:
@@ -706,28 +980,15 @@ def collection_cache_fingerprint() -> tuple:
 
     from cw_platform.local_db import manual_policy as sqlite_manual_policy
 
-    from services.view_cache import config_file_digest
-
     stamp = (sqlite_state.fingerprint(CONFIG_DIR, {"collection"}), sqlite_manual_policy.fingerprint(CONFIG_DIR, {"collection"}))
-    return (stamp, config_file_digest(CONFIG_DIR))
+    return (stamp, _collection_config_digest())
 
 
-def _collection_month(item: dict[str, Any], display_tz: str = "UTC") -> str:
-    ts = _collection_date_sort(item.get("last_collected_at"))
+def _collection_month_at(ts: float, zone: Any) -> str:
     if not ts:
         return ""
-    return datetime.fromtimestamp(ts, tz=display_timezone(display_tz)).strftime("%Y-%m")
-
-
-def _collection_counts(items: list[dict[str, Any]]) -> tuple[dict[str, int], dict[str, int]]:
-    counts: dict[str, int] = {"all": len(items), "movie": 0, "show": 0, "season": 0, "episode": 0}
-    provider_counts: dict[str, int] = {}
-    for item in items:
-        typ = _collection_media_type(item)
-        counts[typ] = counts.get(typ, 0) + 1
-        for prov in item.get("providers") or []:
-            provider_counts[str(prov).lower()] = provider_counts.get(str(prov).lower(), 0) + 1
-    return counts, provider_counts
+    moment = datetime.fromtimestamp(ts, tz=zone)
+    return f"{moment.year:04d}-{moment.month:02d}"
 
 
 def _collection_item_providers(item: dict[str, Any]) -> set[str]:
@@ -844,13 +1105,15 @@ def _shelf_stats(items: list[dict[str, Any]], owner: str) -> dict[str, Any]:
     return stats
 
 
-def _shelf_narrow(items: list[dict[str, Any]], wanted: str) -> list[dict[str, Any]]:
+def _shelf_matcher(wanted: str) -> Any:
     value = str(wanted or "").strip()
     if not value:
-        return items
+        return None
     kind, _, arg = value.partition(":")
 
-    def keep(info: dict[str, Any]) -> bool:
+    def keep(info: Any) -> bool:
+        if not isinstance(info, dict):
+            return False
         if kind == "lent":
             return bool(info.get("lent"))
         if kind == "format":
@@ -861,32 +1124,14 @@ def _shelf_narrow(items: list[dict[str, Any]], wanted: str) -> list[dict[str, An
             return not info.get("spent")
         return True
 
-    return [item for item in items if isinstance(item.get("shelf"), dict) and keep(item["shelf"])]
+    return keep
 
 
 def _on_server(item: dict[str, Any]) -> bool:
     return any(str(prov).lower() in _MEDIA_SERVERS for prov in item.get("providers") or [])
 
 
-def _shelf_filter(items: list[dict[str, Any]], mode: str, watched: Any = None) -> list[dict[str, Any]]:
-    if mode == "not_on_server":
-        return [item for item in items if item.get("shelf") and not _on_server(item)]
-    if mode == "not_on_shelf":
-        return [item for item in items if not item.get("shelf") and _on_server(item)]
-    if mode == "unwatched" and callable(watched):
-        out: list[dict[str, Any]] = []
-        for item in items:
-            if not item.get("shelf"):
-                continue
-            ids = item.get("ids") if isinstance(item.get("ids"), dict) else {}
-            media = "movie" if _collection_media_type(item) == "movie" else "show"
-            if not watched(media, str((ids or {}).get("tmdb") or ""), str((ids or {}).get("imdb") or "")):
-                out.append(item)
-        return out
-    return items
-
-
-def _apply_shelf(items: list[dict[str, Any]], mode: str, owner: str) -> list[dict[str, Any]]:
+def _shelf_state(owner: str) -> tuple[dict[str, Any], dict[str, Any]]:
     try:
         from services import shelf_store
 
@@ -894,21 +1139,160 @@ def _apply_shelf(items: list[dict[str, Any]], mode: str, owner: str) -> list[dic
         infos = shelf_store.summaries(owner) if stored else {}
     except Exception:
         stored, infos = {}, {}
-    if not stored:
-        return [] if mode == "shelf" else items
+    return stored, infos
+
+
+def _shelf_info(infos: dict[str, Any], key: str, on_server: bool) -> Any:
+    info = infos.get(key) if key else None
+    if info is None:
+        return None
+    return {**info, "on_server": True} if on_server else info
+
+
+def _collection_order(entries: list[list[Any]], wanted_sort: str) -> None:
+    if wanted_sort == "price_desc":
+        entries.sort(key=lambda entry: float((entry[4] or {}).get("spent") or -1), reverse=True)
+    elif wanted_sort == "purchased_desc":
+        entries.sort(key=lambda entry: (str((entry[4] or {}).get("purchased") or ""), entry[1]), reverse=True)
+    elif wanted_sort == "title":
+        entries.sort(key=lambda entry: (entry[2], entry[3]))
+    elif wanted_sort == "title_desc":
+        entries.sort(key=lambda entry: (entry[2], entry[3]), reverse=True)
+    elif wanted_sort == "collected_at_asc":
+        entries.sort(key=lambda entry: (entry[1], entry[2]))
+    elif wanted_sort == "year_desc":
+        entries.sort(key=lambda entry: (entry[3], entry[1]), reverse=True)
+    elif wanted_sort == "year_asc":
+        entries.sort(key=lambda entry: (entry[3] or 9999, entry[2]))
+    else:
+        entries.sort(key=lambda entry: (entry[1], entry[2]), reverse=True)
+
+
+def _collection_materialize(index: CollectionIndex, chosen: list[list[Any]]) -> list[dict[str, Any]]:
+    rows = index.store.rows([entry[0] for entry in chosen if not isinstance(entry[0], dict)])
     out: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for item in items:
-        key = _shelf_key(item)
-        info = infos.get(key) if key else None
-        if info is not None:
-            seen.add(key)
-            out.append({**item, "shelf": {**info, "on_server": True} if _on_server(item) else info})
-        elif mode != "shelf":
-            out.append(item)
-    if mode in {"shelf", "all"}:
-        out.extend(_shelf_only_item(key, entry, infos.get(key) or {}) for key, entry in stored.items() if key not in seen)
+    for entry in chosen:
+        if isinstance(entry[0], dict):
+            out.append(entry[0])
+            continue
+        row = rows.get(entry[0])
+        if row is not None:
+            out.append({**row, "shelf": entry[4]} if entry[4] is not None else row)
     return out
+
+
+def _collection_keep(index: CollectionIndex, entries: list[list[Any]], keep: Any) -> list[list[Any]]:
+    kept: list[list[Any]] = []
+    for start in range(0, len(entries), pstore.CHUNK):
+        part = entries[start:start + pstore.CHUNK]
+        for entry, item in zip(part, _collection_materialize(index, part)):
+            if keep(item):
+                kept.append(entry)
+    return kept
+
+
+def _collection_synced_entries(
+    index: CollectionIndex,
+    infos: dict[str, Any],
+    *,
+    media_type: str,
+    provider: str,
+    coverage: str,
+    missing: str,
+    search: str,
+    keep: Any,
+) -> list[list[Any]]:
+    where: list[str] = []
+    params: list[Any] = []
+    wanted_type = str(media_type or "all").strip().lower()
+    if wanted_type not in {"", "all"}:
+        where.append("type = ?")
+        params.append(wanted_type)
+    wanted_provider = str(provider or "").strip().lower()
+    if wanted_provider:
+        where.append("instr(providers, ?) > 0")
+        params.append(f"\x1e{wanted_provider}\x1e")
+    wanted_missing = str(missing or "").strip().lower()
+    if index.expected and wanted_missing:
+        where.append("instr(gaps, ?) > 0")
+        params.append(f"\x1e{wanted_missing}\x1e")
+    elif index.expected and str(coverage or "").strip().lower() in {"partial", "full"}:
+        where.append("gaps != ''" if str(coverage).strip().lower() == "partial" else "gaps = ''")
+    needle = str(search or "").strip().lower()
+    if needle:
+        where.append("instr(search, ?) > 0")
+        params.append(needle)
+    clause = f" WHERE {' AND '.join(where)}" if where else ""
+    entries = [
+        [pos, epoch or 0.0, title or "", year or 0, _shelf_info(infos, shelf or "", bool(on_server))]
+        for pos, epoch, title, year, shelf, on_server in index.store.scan(
+            f"SELECT pos, epoch, title_sort, year, shelf, on_server FROM rows{clause} ORDER BY pos", params
+        )
+    ]
+    return entries if keep is None else _collection_keep(index, entries, keep)
+
+
+def _collection_shelf_entries(
+    index: CollectionIndex,
+    shelf_data: tuple[dict[str, Any], dict[str, Any]],
+    shelf_mode: str,
+    watched: Any,
+    needle: str,
+) -> list[list[Any]]:
+    stored, infos = shelf_data
+    base = _SHELF_BASE.get(shelf_mode, shelf_mode)
+    if base == "shelf" and not stored:
+        return []
+    hit = "instr(search, ?) > 0" if needle else "0"
+    clause = " WHERE shelf != ''" if base == "shelf" else ""
+    entries: list[list[Any]] = []
+    seen: set[str] = set()
+    for pos, epoch, title, year, shelf, on_server, typ, providers, found in index.store.scan(
+        f"SELECT pos, epoch, title_sort, year, shelf, on_server, type, providers, {hit} FROM rows{clause} ORDER BY pos",
+        [needle] if needle else [],
+    ):
+        info = _shelf_info(infos, shelf or "", bool(on_server))
+        if info is None and base == "shelf":
+            continue
+        if info is not None:
+            seen.add(shelf)
+        entries.append([pos, epoch or 0.0, title or "", year or 0, info, typ or "", providers or "", bool(found), bool(on_server)])
+    if stored and base in {"shelf", "all"}:
+        for key, entry in stored.items():
+            if key in seen:
+                continue
+            item = _shelf_only_item(key, entry, infos.get(key) or {})
+            entries.append([
+                item, _collection_date_sort(item.get("last_collected_at")), _collection_title_key(item), _collection_year_key(item),
+                item.get("shelf"), _collection_media_type(item), _collection_token_text(_collection_item_providers(item)),
+                bool(needle) and needle in _collection_search_text(item), _on_server(item),
+            ])
+    if shelf_mode == "not_on_server":
+        return [entry for entry in entries if entry[4] and not entry[8]]
+    if shelf_mode == "not_on_shelf":
+        return [entry for entry in entries if not entry[4] and entry[8]]
+    if shelf_mode == "unwatched" and callable(watched):
+        shelved = [entry for entry in entries if entry[4]]
+        out: list[list[Any]] = []
+        for start in range(0, len(shelved), pstore.CHUNK):
+            part = shelved[start:start + pstore.CHUNK]
+            for entry, item in zip(part, _collection_materialize(index, part)):
+                ids = item.get("ids") if isinstance(item.get("ids"), dict) else {}
+                media = "movie" if entry[5] == "movie" else "show"
+                if not watched(media, str((ids or {}).get("tmdb") or ""), str((ids or {}).get("imdb") or "")):
+                    out.append(entry)
+        return out
+    return entries
+
+
+def _collection_entry_counts(entries: list[list[Any]]) -> tuple[dict[str, int], dict[str, int]]:
+    counts: dict[str, int] = {"all": len(entries), "movie": 0, "show": 0, "season": 0, "episode": 0}
+    provider_counts: dict[str, int] = {}
+    for entry in entries:
+        counts[entry[5]] = counts.get(entry[5], 0) + 1
+        for prov in entry[6].strip("\x1e").split("\x1e") if entry[6] else ():
+            provider_counts[prov] = provider_counts.get(prov, 0) + 1
+    return counts, provider_counts
 
 
 def build_profile_collection_payload(
@@ -933,100 +1317,67 @@ def build_profile_collection_payload(
     shelf_filter: str = "",
     shelf_owner: str = "administrator",
     keep: Any = None,
+    settle: bool = False,
 ) -> dict[str, Any]:
-    items, counts, provider_counts = _collection_index(state, cfg, profile_id, cache_key)
+    index = _collection_index(state, cfg, profile_id, cache_key, settle=settle)
     shelf_mode = str(shelf or "synced").strip().lower()
     if shelf_mode not in SHELF_MODES:
         shelf_mode = "synced"
-    expected = _collection_expected(items) if shelf_mode == "synced" else {}
-    missing_counts, partial = _collection_coverage(items, expected)
-    items = _shelf_filter(_apply_shelf(items, _SHELF_BASE.get(shelf_mode, shelf_mode), shelf_owner), shelf_mode, watched)
+    shelf_data = _shelf_state(shelf_owner)
     shelf_locations: list[str] = []
-    if shelf_mode != "synced":
-        shelf_locations = sorted({name for item in items for name in ((item.get("shelf") or {}).get("shelves") or [])}, key=str.lower)
-        if shelf_mode != "not_on_shelf":
-            items = _shelf_narrow(items, shelf_filter)
-        counts, provider_counts = _collection_counts(items)
-    wanted_type = str(media_type or "all").strip().lower()
-    if wanted_type not in {"", "all"}:
-        items = [item for item in items if _collection_media_type(item) == wanted_type]
-    wanted_provider = str(provider or "").strip().lower()
-    if wanted_provider:
-        items = [item for item in items if wanted_provider in {str(prov).lower() for prov in item.get("providers") or []}]
-    wanted_missing = str(missing or "").strip().lower()
-    if expected and wanted_missing:
-        items = [item for item in items if wanted_missing in _collection_gaps(item, expected)]
-    elif expected and str(coverage or "").strip().lower() in {"partial", "full"}:
-        partial_only = str(coverage).strip().lower() == "partial"
-        items = [item for item in items if bool(_collection_gaps(item, expected)) == partial_only]
-    if keep is not None:
-        items = [item for item in items if keep(item)]
-    needle = str(search or "").strip().lower()
-    if needle:
-        def _match(item: dict[str, Any]) -> bool:
-            hay = " ".join(
-                str(value or "")
-                for value in (
-                    item.get("title"),
-                    item.get("series_title"),
-                    item.get("show_title"),
-                    item.get("year"),
-                    item.get("key"),
-                    " ".join(str(p) for p in item.get("providers") or []),
-                    " ".join(str(lib) for lib in item.get("libraries") or []),
-                )
-            ).lower()
-            return needle in hay
-        items = [item for item in items if _match(item)]
-    def _title_key(item: dict[str, Any]) -> str:
-        return str(item.get("title") or "").lower()
-
-    def _year_key(item: dict[str, Any]) -> int:
-        try:
-            return int(str(item.get("year") or 0)[:4])
-        except (TypeError, ValueError):
-            return 0
-
-    wanted_sort = str(sort or "collected_at").strip().lower()
-    if wanted_sort == "price_desc":
-        items.sort(key=lambda item: float((item.get("shelf") or {}).get("spent") or -1), reverse=True)
-    elif wanted_sort == "purchased_desc":
-        items.sort(key=lambda item: (str((item.get("shelf") or {}).get("purchased") or ""), _collection_date_sort(item.get("last_collected_at"))), reverse=True)
-    elif wanted_sort == "title":
-        items.sort(key=lambda item: (_title_key(item), _year_key(item)))
-    elif wanted_sort == "title_desc":
-        items.sort(key=lambda item: (_title_key(item), _year_key(item)), reverse=True)
-    elif wanted_sort == "collected_at_asc":
-        items.sort(key=lambda item: (_collection_date_sort(item.get("last_collected_at")), _title_key(item)))
-    elif wanted_sort == "year_desc":
-        items.sort(key=lambda item: (_year_key(item), _collection_date_sort(item.get("last_collected_at"))), reverse=True)
-    elif wanted_sort == "year_asc":
-        items.sort(key=lambda item: (_year_key(item) or 9999, _title_key(item)))
+    synced = shelf_mode == "synced"
+    if synced:
+        expected = index.expected
+        counts, provider_counts = dict(index.counts), dict(index.providers)
+        missing_counts, partial = dict(index.missing), index.partial
+        entries = _collection_synced_entries(
+            index, shelf_data[1], media_type=media_type, provider=provider, coverage=coverage, missing=missing, search=search, keep=keep,
+        )
     else:
-        items.sort(key=lambda item: (_collection_date_sort(item.get("last_collected_at")), _title_key(item)), reverse=True)
+        expected, missing_counts, partial = {}, {}, 0
+        entries = _collection_shelf_entries(index, shelf_data, shelf_mode, watched, str(search or "").strip().lower())
+        shelf_locations = sorted({name for entry in entries for name in ((entry[4] or {}).get("shelves") or [])}, key=str.lower)
+        narrow = _shelf_matcher(shelf_filter) if shelf_mode != "not_on_shelf" else None
+        if narrow is not None:
+            entries = [entry for entry in entries if narrow(entry[4])]
+        counts, provider_counts = _collection_entry_counts(entries)
+        wanted_type = str(media_type or "all").strip().lower()
+        if wanted_type not in {"", "all"}:
+            entries = [entry for entry in entries if entry[5] == wanted_type]
+        wanted_provider = str(provider or "").strip().lower()
+        if wanted_provider:
+            token = f"\x1e{wanted_provider}\x1e"
+            entries = [entry for entry in entries if token in entry[6]]
+        if keep is not None:
+            entries = _collection_keep(index, entries, keep)
+        if str(search or "").strip():
+            entries = [entry for entry in entries if entry[7]]
+    wanted_sort = str(sort or "collected_at").strip().lower()
+    _collection_order(entries, wanted_sort)
     page = max(1, int(page or 1))
     page_size = min(120, max(1, int(page_size or 48)))
     months: list[dict[str, Any]] = []
     if wanted_sort in {"collected_at", "collected_at_asc"}:
+        zone = display_timezone(display_tz)
+        entry_months = [_collection_month_at(entry[1], zone) for entry in entries]
         month_counts: dict[str, int] = {}
-        for item in items:
-            key = _collection_month(item, display_tz)
+        for key in entry_months:
             if key:
                 month_counts[key] = month_counts.get(key, 0) + 1
         months = [{"month": key, "count": month_counts[key]} for key in sorted(month_counts, reverse=True)]
         wanted_month = str(month or "").strip()
         if wanted_month:
-            for position, item in enumerate(items):
-                key = _collection_month(item, display_tz)
+            for position, key in enumerate(entry_months):
                 if key and (key <= wanted_month if wanted_sort == "collected_at" else key >= wanted_month):
                     page = position // page_size + 1
                     break
-    total = len(items)
+    total = len(entries)
     start = (page - 1) * page_size
     end = start + page_size
+
     payload: dict[str, Any] = {
         "ok": True,
-        "items": items[start:end],
+        "items": _collection_materialize(index, entries[start:end]),
         "total": total,
         "page": page,
         "page_size": page_size,
@@ -1041,13 +1392,13 @@ def build_profile_collection_payload(
     }
     if expected:
         payload["partial"] = partial
-    if shelf_mode != "synced":
-        payload["shelf_stats"] = _shelf_stats(items, shelf_owner)
+    if not synced:
+        payload["shelf_stats"] = _shelf_stats(_collection_materialize(index, [entry for entry in entries if isinstance(entry[4], dict)]), shelf_owner)
         payload["shelf_locations"] = shelf_locations
         payload["shelf_filter"] = str(shelf_filter or "")
     if include_keys:
         limit = profile_history.SELECTION_MAX
-        payload["selection"] = [_collection_selection_entry(item) for item in items[:limit] if item.get("key") and not item.get("shelf_only")]
+        payload["selection"] = [_collection_selection_entry(item) for item in _collection_materialize(index, entries[:limit]) if item.get("key") and not item.get("shelf_only")]
         payload["selection_truncated"] = total > limit
     return payload
 
@@ -1098,9 +1449,9 @@ def api_profile_collection(
     cfg, _a, _uid, _raw, _user, token = ctx
     profile_id = effective_user_profile_id(cfg, token, user_profile)
     if summary_only is True:
-        items, counts, providers = _collection_index(_collection_state, cfg, profile_id, collection_cache_fingerprint())
-        return JSONResponse({"ok": True, "total": len(items), "counts": counts,
-                             "providers": [{"provider": key, "count": value} for key, value in sorted(providers.items())]},
+        index = _collection_index(_collection_state, cfg, profile_id, collection_cache_fingerprint(), settle=True)
+        return JSONResponse({"ok": True, "total": index.total, "counts": index.counts,
+                             "providers": [{"provider": key, "count": value} for key, value in sorted(index.providers.items())]},
                             headers={"Cache-Control": "no-store"})
     watched = None
     if str(shelf or "").strip().lower() == "unwatched":
@@ -1123,6 +1474,7 @@ def api_profile_collection(
         page=page,
         page_size=page_size,
         cache_key=collection_cache_fingerprint(),
+        settle=True,
         include_keys=include_keys,
         month=month,
         display_tz=display_tz,
@@ -1171,23 +1523,20 @@ def _shelf_writer(request: Request) -> tuple[str, JSONResponse | None]:
 def _shelf_synced_media(cfg: dict[str, Any], token: str, entity: str, tmdb_id: int) -> dict[str, Any] | None:
     try:
         profile_id = effective_user_profile_id(cfg, token, "")
-        items, _counts, _providers = _collection_index(_collection_state, cfg, profile_id, collection_cache_fingerprint())
+        item = _collection_index(_collection_state, cfg, profile_id, collection_cache_fingerprint(), settle=True).first_with_shelf(f"{entity}:{int(tmdb_id)}")
     except Exception:
         return None
-    wanted = f"{entity}:{int(tmdb_id)}"
-    for item in items:
-        if _shelf_key(item) != wanted:
-            continue
-        media = item.get("media_info") if isinstance(item.get("media_info"), dict) else {}
-        if not item.get("format") and not media:
-            return None
-        out: dict[str, Any] = {"providers": list(item.get("providers") or [])}
-        if item.get("format"):
-            out["format"] = item["format"]
-        if media:
-            out["media_info"] = dict(media)
-        return out
-    return None
+    if item is None:
+        return None
+    media = item.get("media_info") if isinstance(item.get("media_info"), dict) else {}
+    if not item.get("format") and not media:
+        return None
+    out: dict[str, Any] = {"providers": list(item.get("providers") or [])}
+    if item.get("format"):
+        out["format"] = item["format"]
+    if media:
+        out["media_info"] = dict(media)
+    return out
 
 
 @router.get("/shelf")
@@ -1202,11 +1551,9 @@ def api_profile_shelf_index(request: Request) -> JSONResponse:
     if items:
         try:
             profile_id = effective_user_profile_id(ctx[0], ctx[5], "")
-            synced, _counts, _providers = _collection_index(_collection_state, ctx[0], profile_id, collection_cache_fingerprint())
-            for item in synced:
-                key = _shelf_key(item)
-                if key in items and _on_server(item):
-                    items[key] = {**items[key], "on_server": True}
+            index = _collection_index(_collection_state, ctx[0], profile_id, collection_cache_fingerprint(), settle=True)
+            for key in index.on_server_shelves(items):
+                items[key] = {**items[key], "on_server": True}
         except Exception:
             pass
     return JSONResponse({"ok": True, "items": items, "currency": shelf_store.currency(owner), "can_edit": _shelf_can_write(ctx)}, headers={"Cache-Control": "no-store"})
@@ -1319,9 +1666,11 @@ def _watchlist_items(cfg: dict[str, Any], user_filter: dict[str, Any]) -> list[d
 
 
 def history_cache_version(cfg: dict[str, Any], source: str, profile_id: str) -> str:
+    from services.view_cache import index_config_file_digest
+
     if source == "watchlist":
         try:
-            return _watchlist_version(requested_profile=profile_id)
+            return _watchlist_version(requested_profile=profile_id, config_stamp=lambda: index_config_file_digest(CONFIG_DIR))
         except Exception:
             return ""
     feature = {"scrobble": "scrobble", "ratings": "ratings"}.get(source, "history")
@@ -1333,20 +1682,49 @@ def history_cache_version(cfg: dict[str, Any], source: str, profile_id: str) -> 
             state_features=set() if feature == "scrobble" else {feature},
             profile=profile_id,
             limits={},
+            config_stamp=index_config_file_digest,
         )
     except Exception:
         return ""
 
 
-def _profile_history_index(cfg: dict[str, Any], profile_id: str, source: str, *, remember: bool = True) -> tuple[dict[str, Any], str]:
+def _history_index_key(cfg: dict[str, Any], profile_id: str, wanted: str, version: str | None = None) -> tuple[tuple[Any, ...] | None, str, str]:
+    version = history_cache_version(cfg, wanted, profile_id) if version is None else version
+    feature = {"synced": "history", "ratings": "ratings", "watchlist": "watchlist"}.get(wanted, "")
+    if not version:
+        return None, version, feature
+    excluded = hub_accounts.signature(cfg, feature) if feature else ()
+    missing = hub_missing.signature(cfg, feature, CONFIG_DIR)
+    return (wanted, profile_id, version, excluded, missing), version, feature
+
+
+def history_index_ready(cfg: dict[str, Any], source: str, profile_id: str, version: str | None = None) -> bool:
+    wanted = profile_history.normalize_source(source)
+    try:
+        key, _version, _feature = _history_index_key(cfg, profile_id, wanted, version)
+        return profile_history.index_ready(key, (wanted, profile_id))
+    except Exception:
+        return True
+
+
+def _refresh_later(source: str, profile_id: str) -> bool:
+    if not _INDEX_WARM_STATE["enabled"]:
+        return False
+    _remember_index(source, profile_id)
+    warm_profile_indexes()
+    return True
+
+
+def _profile_history_index(
+    cfg: dict[str, Any], profile_id: str, source: str, *, remember: bool = True, settle: bool = True,
+) -> tuple[dict[str, Any], str]:
     wanted = profile_history.normalize_source(source)
     if remember:
         _remember_index(wanted, profile_id)
     ratings = wanted == "ratings"
     media_scope = MediaScope(cfg)
     user_filter = _history_user_filter(cfg, profile_id)
-    version = history_cache_version(cfg, wanted, profile_id)
-    feature = {"synced": "history", "ratings": "ratings", "watchlist": "watchlist"}.get(wanted, "")
+    cache_key, version, feature = _history_index_key(cfg, profile_id, wanted)
 
     def build() -> dict[str, Any]:
         if wanted == "watchlist":
@@ -1367,11 +1745,11 @@ def _profile_history_index(cfg: dict[str, Any], profile_id: str, source: str, *,
             limited=lambda endpoints: hub_missing.rules(cfg, feature, endpoints, CONFIG_DIR),
         )
 
-    excluded = hub_accounts.signature(cfg, feature) if feature else ()
-    missing = hub_missing.signature(cfg, feature, CONFIG_DIR)
     index = profile_history.cached_history_index(
-        (wanted, profile_id, version, excluded, missing) if version else None, build, group=(wanted, profile_id),
+        cache_key, build, group=(wanted, profile_id), later=(lambda: _refresh_later(wanted, profile_id)) if settle else None,
     )
+    if not profile_history.is_current(index, cache_key):
+        return index, f"settling:{index.get('_store_built') or ''}"
     return index, version
 
 
@@ -1379,6 +1757,7 @@ _INDEX_WARM_REQUESTS: "OrderedDict[tuple[str, str], float]" = OrderedDict()
 _INDEX_WARM_SAVED: dict[tuple[str, str], float] = {}
 _INDEX_WARM_LOCK = threading.Lock()
 _INDEX_WARM_STATE = {"enabled": False, "running": False, "again": False}
+_INDEX_WARM_ONCE: set[tuple[str, str]] = set()
 _INDEX_WARM_MAX = 8
 _INDEX_WARM_RETENTION_SECONDS = 24 * 60 * 60
 _INDEX_WARM_DELAY_SECONDS = 3.0
@@ -1452,14 +1831,17 @@ def forget_profile_indexes(profile_id: str) -> None:
         for key in gone:
             _INDEX_WARM_REQUESTS.pop(key, None)
             _INDEX_WARM_SAVED.pop(key, None)
+        _INDEX_WARM_ONCE.difference_update([key for key in _INDEX_WARM_ONCE if key[1] == wanted])
         snapshot = list(_INDEX_WARM_REQUESTS.items()) if gone and _INDEX_WARM_STATE["enabled"] else None
     if snapshot is not None:
         _save_index_warm(snapshot)
     profile_history.drop_profile_indexes(wanted)
     with _COLLECTION_CACHE_LOCK:
-        for cache in (_COLLECTION_LOOKUP_CACHE, _COLLECTION_INDEX_CACHE):
-            for key in [key for key in cache if key and key[0] == wanted]:
-                cache.pop(key, None)
+        for key in [key for key in _COLLECTION_INDEXES if key and key[0] == wanted]:
+            _COLLECTION_INDEXES.pop(key, None)
+        _COLLECTION_LATEST.pop(wanted, None)
+        _COLLECTION_SETTLED.pop(wanted, None)
+    pstore.drop_files(group=("collection", wanted))
 
 
 def _index_sync_running() -> bool:
@@ -1471,23 +1853,34 @@ def _index_sync_running() -> bool:
         return False
 
 
+def _warm_once(source: str, profile_id: str) -> None:
+    if not _INDEX_WARM_STATE["enabled"]:
+        return
+    with _INDEX_WARM_LOCK:
+        _INDEX_WARM_ONCE.add((source, str(profile_id or "")))
+    warm_profile_indexes()
+
+
 def _warm_index_pass() -> bool:
     cutoff = time.time() - _INDEX_WARM_RETENTION_SECONDS
     with _INDEX_WARM_LOCK:
         for key in [key for key, seen in _INDEX_WARM_REQUESTS.items() if seen < cutoff]:
             _INDEX_WARM_REQUESTS.pop(key, None)
         wanted = list(reversed(_INDEX_WARM_REQUESTS))
+        wanted += sorted(_INDEX_WARM_ONCE - set(wanted))
     for source, profile_id in wanted:
         if not _INDEX_WARM_STATE["enabled"] or _index_sync_running():
             return False
         try:
             cfg = load_config() or {}
             if source == "collection":
-                _collection_lookup(cfg, profile_id, collection_cache_fingerprint())
+                _collection_lookup(cfg, profile_id, collection_cache_fingerprint(), settle=False)
             else:
-                profile_history.prepare_title_lookup(_profile_history_index(cfg, profile_id, source, remember=False)[0])
+                profile_history.prepare_title_lookup(_profile_history_index(cfg, profile_id, source, remember=False, settle=False)[0])
         except Exception:
-            continue
+            pass
+        with _INDEX_WARM_LOCK:
+            _INDEX_WARM_ONCE.discard((source, profile_id))
     return True
 
 
@@ -1508,7 +1901,7 @@ def _warm_index_loop() -> None:
 
 def warm_profile_indexes() -> None:
     with _INDEX_WARM_LOCK:
-        if not _INDEX_WARM_STATE["enabled"] or not _INDEX_WARM_REQUESTS:
+        if not _INDEX_WARM_STATE["enabled"] or not (_INDEX_WARM_REQUESTS or _INDEX_WARM_ONCE):
             return
         if _INDEX_WARM_STATE["running"]:
             _INDEX_WARM_STATE["again"] = True
@@ -1556,9 +1949,6 @@ def stop_index_warm() -> None:
     profile_history.set_gc_pause_guard(None)
 
 
-_COLLECTION_LOOKUP_CACHE: "OrderedDict[tuple, dict[str, list[dict[str, Any]]]]" = OrderedDict()
-
-
 def _collection_tmdb_keys(item: dict[str, Any]) -> set[str]:
     typ = _collection_media_type(item)
     raw_ids = item.get("ids")
@@ -1574,23 +1964,8 @@ def _collection_tmdb_keys(item: dict[str, Any]) -> set[str]:
     return {f"{prefix}:{str(value).strip()}" for value in values if value not in (None, "") and str(value).strip()}
 
 
-def _collection_lookup(cfg: dict[str, Any], profile_id: str, cache_key: tuple) -> dict[str, list[dict[str, Any]]]:
-    key = (profile_id, *cache_key)
-    with _COLLECTION_CACHE_LOCK:
-        hit = _COLLECTION_LOOKUP_CACHE.get(key)
-        if hit is not None:
-            _COLLECTION_LOOKUP_CACHE.move_to_end(key)
-            return hit
-    items, _counts, _providers = _collection_index(_collection_state, cfg, profile_id, cache_key)
-    lookup: dict[str, list[dict[str, Any]]] = {}
-    for item in items:
-        for token in _collection_tmdb_keys(item):
-            lookup.setdefault(token, []).append(item)
-    with _COLLECTION_CACHE_LOCK:
-        _COLLECTION_LOOKUP_CACHE[key] = lookup
-        while len(_COLLECTION_LOOKUP_CACHE) > _COLLECTION_INDEX_CACHE_MAX:
-            _COLLECTION_LOOKUP_CACHE.popitem(last=False)
-    return lookup
+def _collection_lookup(cfg: dict[str, Any], profile_id: str, cache_key: tuple, *, settle: bool = True) -> CollectionIndex:
+    return _collection_index(_collection_state, cfg, profile_id, cache_key, settle=settle)
 
 
 def _collection_presence(items: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -2130,7 +2505,7 @@ def api_profile_history_acknowledge(request: Request, payload: dict[str, Any] = 
     if source == "watchlist" and uid != ADMIN_USER_ID and not clean_managed_permissions(user.get("permissions")).get("watchlist"):
         return _json_error("Watchlist access required", 403)
     profile_id = str(effective_user_profile_id(cfg, token, user_profile) or "").strip()
-    index, _version = _profile_history_index(cfg, profile_id, source)
+    index, _version = _profile_history_index(cfg, profile_id, source, settle=False)
     endpoints = [tuple(endpoint) for endpoint in index.get("endpoints") or []]
     wanted = str(payload.get("endpoint") or "").strip()
     if wanted:
@@ -2260,6 +2635,91 @@ def api_profile_ratings(
     )
     payload["cw_tracker"] = hub_tracker.attach_notes(cfg, request, payload.get("items") or [], user_profile, tracker_instance)
     return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+
+_SEARCH_SOURCES = (("synced", "history"), ("watchlist", "watchlist"), ("ratings", "ratings"))
+_SEARCH_ID_KEYS = ("tmdb", "imdb", "tvdb", "trakt", "simkl")
+
+
+def _search_tokens(hit: dict[str, Any]) -> set[str]:
+    kind = hit["kind"]
+    ids = hit["ids"]
+    tokens = {f"{kind}:{key}:{str(ids[key]).strip().lower()}" for key in _SEARCH_ID_KEYS if ids.get(key) not in (None, "", 0)}
+    title = re.sub(r"[^a-z0-9]+", " ", hit["title"].lower()).strip()
+    if title:
+        tokens.add(f"{kind}:title:{title}:{hit['year'] or ''}")
+    return tokens
+
+
+def _search_link_type(tab: str, hit: dict[str, Any]) -> str:
+    if hit["kind"] == "movie":
+        return "movie"
+    if tab == "collection":
+        return ""
+    if tab == "history":
+        return "show"
+    if tab == "watchlist" and hit["type"] in ("show", "anime"):
+        return hit["type"]
+    return ""
+
+
+def _search_place(title: str, needle: str) -> int:
+    text = title.lower()
+    return 0 if text.startswith(needle) else 1 if needle in text else 2
+
+
+@router.get("/search")
+def api_profile_search(
+    request: Request,
+    q: str = Query("", max_length=200),
+    limit: int = Query(8, ge=1, le=20),
+    user_profile: str = Query(""),
+    kind: str = Query("", max_length=8),
+) -> JSONResponse:
+    ctx = _profile_context(request)
+    if isinstance(ctx, JSONResponse):
+        return ctx
+    cfg, _a, uid, _raw, user, token = ctx
+    needle = q.strip().lower()
+    if len(needle) < 2:
+        return JSONResponse({"ok": True, "items": []}, headers={"Cache-Control": "no-store"})
+    profile_id = str(effective_user_profile_id(cfg, token, user_profile) or "").strip()
+    watchlist_allowed = uid == ADMIN_USER_ID or bool(clean_managed_permissions(user.get("permissions")).get("watchlist"))
+    titles: list[dict[str, Any]] = []
+    owners: dict[str, dict[str, Any]] = {}
+    for source, tab in (*_SEARCH_SOURCES, ("collection", "collection")):
+        if source == "watchlist" and not watchlist_allowed:
+            continue
+        try:
+            if source == "collection":
+                collection = _collection_ready(cfg, profile_id)
+                hits = collection.search_titles(needle, limit, shows_only=kind == "show") if collection is not None else []
+            else:
+                index = _search_history_index(cfg, profile_id, source)
+                hits = profile_history.search_titles(index, needle, limit, shows_only=kind == "show") if index is not None else []
+        except Exception:
+            continue
+        for order, hit in enumerate(hits):
+            tokens = _search_tokens(hit)
+            entry = next((owners[token] for token in tokens if token in owners), None)
+            if entry is None:
+                entry = {
+                    "kind": hit["kind"], "title": hit["title"], "year": hit["year"], "tmdb": hit["tmdb"] or hit["ids"].get("tmdb"),
+                    "place": (_search_place(hit["title"], needle), order), "sources": [],
+                }
+                titles.append(entry)
+            elif not entry["tmdb"]:
+                entry["tmdb"] = hit["tmdb"] or hit["ids"].get("tmdb")
+            for token in tokens:
+                owners.setdefault(token, entry)
+            if all(found["tab"] != tab for found in entry["sources"]):
+                mark: dict[str, Any] = {"tab": tab, "type": _search_link_type(tab, hit), "count": hit["count"]}
+                if hit["rating"] is not None:
+                    mark["rating"] = hit["rating"]
+                entry["sources"].append(mark)
+    titles.sort(key=lambda entry: entry["place"])
+    items = [{key: value for key, value in entry.items() if key != "place"} for entry in titles[:limit]]
+    return JSONResponse({"ok": True, "items": items}, headers={"Cache-Control": "no-store"})
 
 
 @router.get("")

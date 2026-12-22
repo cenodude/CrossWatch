@@ -172,6 +172,12 @@ def _work(job_id: str, run: Callable[[dict[str, Any]], Any], body: dict[str, Any
         status, error = 500, ""
     if stale_views:
         try:
+            from services import profile_history_store
+
+            profile_history_store.edited()
+        except Exception:
+            pass
+        try:
             from services.view_cache import CACHES
 
             for cache in CACHES:

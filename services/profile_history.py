@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from functools import lru_cache
 from collections.abc import Callable, Iterable, Iterator, Mapping
+from pathlib import Path
 from typing import Any
 
 from cw_platform.anime_mapping.history_coords import NATIVE_ANIME_ID_KEYS
@@ -83,6 +84,8 @@ _GC_PAUSE_LOCK = threading.Lock()
 _GC_PAUSE: dict[str, Any] = {"depth": 0, "owner": False, "allowed": None}
 _STORE_KEY = "_store"
 _STORE_META = ("_store_schema", "_store_key")
+_BUILT_KEY = "_store_built"
+_SETTLED: dict[tuple[Any, ...], dict[str, Any]] = {}
 _WRAP_LOCK = threading.Lock()
 _ORDER_SQL = {
     "recent": "pos",
@@ -108,7 +111,9 @@ def clear_history_cache() -> None:
     with _CACHE_LOCK:
         _INDEX_CACHE.clear()
         _INDEX_GROUPS.clear()
-    pstore.drop_files()
+        _SETTLED.clear()
+    for source in ("synced", "scrobble", "ratings", "watchlist"):
+        pstore.drop_files(source=source)
 
 
 def drop_source_indexes(source: str) -> None:
@@ -117,6 +122,8 @@ def drop_source_indexes(source: str) -> None:
         for key in [key for key in _INDEX_CACHE if key and key[0] == wanted]:
             _INDEX_CACHE.pop(key, None)
             _INDEX_GROUPS.pop(key, None)
+        for group in [group for group in _SETTLED if group and group[0] == wanted]:
+            _SETTLED.pop(group, None)
     pstore.drop_files(source=wanted)
 
 
@@ -125,6 +132,8 @@ def drop_profile_indexes(profile_id: str) -> None:
         for key in [key for key in _INDEX_CACHE if len(key) > 1 and key[1] == profile_id]:
             _INDEX_CACHE.pop(key, None)
             _INDEX_GROUPS.pop(key, None)
+        for group in [group for group in _SETTLED if len(group) > 1 and group[1] == profile_id]:
+            _SETTLED.pop(group, None)
     pstore.drop_files(profile=profile_id)
 
 
@@ -537,44 +546,124 @@ def _build_without_gc(builder: Callable[[], dict[str, Any]]) -> dict[str, Any]:
                 gc.enable()
 
 
+def previous_index(group: tuple[Any, ...]) -> dict[str, Any] | None:
+    with _CACHE_LOCK:
+        newest = max(((seq, key) for key, (kept, seq) in _INDEX_GROUPS.items() if kept == group), default=None)
+        hit = _INDEX_CACHE.get(newest[1]) if newest is not None else None
+        if hit is not None and _usable(hit):
+            return hit
+        settled = _SETTLED.get(group)
+        if settled is not None and _usable(settled):
+            return settled
+    try:
+        opened = pstore.open_latest(group)
+    except Exception:
+        opened = None
+    if opened is None:
+        return None
+    handle = _handle(*opened)
+    with _CACHE_LOCK:
+        _SETTLED[group] = handle
+    return handle
+
+
+def index_ready(cache_key: tuple[Any, ...] | None, group: tuple[Any, ...] | None) -> bool:
+    if cache_key is None:
+        return True
+    with _CACHE_LOCK:
+        hit = _INDEX_CACHE.get(cache_key)
+        if hit is not None and _usable(hit):
+            return True
+    try:
+        return pstore.file_for(cache_key, group).is_file()
+    except OSError:
+        return False
+
+
+def is_current(index: Mapping[str, Any], cache_key: tuple[Any, ...] | None) -> bool:
+    if cache_key is None:
+        return True
+    with _CACHE_LOCK:
+        return _INDEX_CACHE.get(cache_key) is index
+
+
+def _store_index(cache_key: tuple[Any, ...], group: tuple[Any, ...] | None, index: dict[str, Any], requested: int) -> dict[str, Any]:
+    keep: list[Any] = []
+    spare: list[Any] = []
+    with _CACHE_LOCK:
+        current = _INDEX_CACHE.get(cache_key)
+        if current is not None and _usable(current):
+            return current
+        if group is not None:
+            spare.append(_SETTLED.pop(group, None))
+            stale = [key for key, (kept, seq) in _INDEX_GROUPS.items() if kept == group and key != cache_key and seq <= requested]
+            for key in stale:
+                spare.append(_INDEX_CACHE.pop(key, None))
+                _INDEX_GROUPS.pop(key, None)
+            _INDEX_STORES["seq"] += 1
+            _INDEX_GROUPS[cache_key] = (group, _INDEX_STORES["seq"])
+            keep = [key for key, (kept, _seq) in _INDEX_GROUPS.items() if kept == group]
+        _INDEX_CACHE[cache_key] = index
+        _INDEX_CACHE.move_to_end(cache_key)
+        while len(_INDEX_CACHE) > _INDEX_CACHE_MAX:
+            dropped, _ = _INDEX_CACHE.popitem(last=False)
+            _INDEX_GROUPS.pop(dropped, None)
+    if group is not None:
+        held = [found[_STORE_KEY].path for found in spare if found is not None and isinstance(found.get(_STORE_KEY), pstore.IndexStore)]
+        pstore.drop_files(group=group, keep=[pstore.file_for(key, group) for key in keep], spare=[path for path in held if path is not None])
+    return index
+
+
+def _ready_index(cache_key: tuple[Any, ...], group: tuple[Any, ...] | None) -> tuple[dict[str, Any] | None, int]:
+    with _CACHE_LOCK:
+        hit = _INDEX_CACHE.get(cache_key)
+        if hit is not None and _usable(hit):
+            _INDEX_CACHE.move_to_end(cache_key)
+            return hit, 0
+        requested = _INDEX_STORES["seq"]
+    saved = _open_saved(cache_key, group)
+    return (_store_index(cache_key, group, saved, requested) if saved is not None else None), requested
+
+
+def saved_index(cache_key: tuple[Any, ...] | None, group: tuple[Any, ...] | None) -> dict[str, Any] | None:
+    return _ready_index(cache_key, group)[0] if cache_key is not None else None
+
+
 def cached_history_index(
     cache_key: tuple[Any, ...] | None,
     builder: Callable[[], dict[str, Any]],
     *,
     group: tuple[Any, ...] | None = None,
+    later: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     if cache_key is None:
         return _build_without_gc(builder)
-    with _CACHE_LOCK:
-        hit = _INDEX_CACHE.get(cache_key)
-        if hit is not None and _usable(hit):
-            _INDEX_CACHE.move_to_end(cache_key)
-            return hit
-        requested = _INDEX_STORES["seq"]
+    ready, requested = _ready_index(cache_key, group)
+    if ready is not None:
+        return ready
+    if later is not None and group is not None:
+        previous = previous_index(group)
+        if previous is not None and pstore.settle_allowed(previous.get(_BUILT_KEY)) and later():
+            return previous
     with _BUILD_LOCK:
         with _CACHE_LOCK:
             hit = _INDEX_CACHE.get(cache_key)
         if hit is not None and _usable(hit):
             return hit
-        index = _open_saved(cache_key, group) or _persist(_build_without_gc(builder), cache_key, group)
-        keep: list[Any] = []
-        with _CACHE_LOCK:
-            if group is not None:
-                stale = [key for key, (kept, seq) in _INDEX_GROUPS.items() if kept == group and key != cache_key and seq <= requested]
-                for key in stale:
-                    _INDEX_CACHE.pop(key, None)
-                    _INDEX_GROUPS.pop(key, None)
-                _INDEX_STORES["seq"] += 1
-                _INDEX_GROUPS[cache_key] = (group, _INDEX_STORES["seq"])
-                keep = [key for key, (kept, _seq) in _INDEX_GROUPS.items() if kept == group]
-            _INDEX_CACHE[cache_key] = index
-            _INDEX_CACHE.move_to_end(cache_key)
-            while len(_INDEX_CACHE) > _INDEX_CACHE_MAX:
-                dropped, _ = _INDEX_CACHE.popitem(last=False)
-                _INDEX_GROUPS.pop(dropped, None)
-        if group is not None:
-            pstore.drop_files(group=group, keep=[pstore.file_for(key, group) for key in keep])
-    return index
+        index = _open_saved(cache_key, group)
+        if index is None:
+            started = time.time()
+            index = _persist(_build_without_gc(builder), cache_key, group, started)
+        return _store_index(cache_key, group, index, requested)
+
+
+def _held_paths() -> list[Path | None]:
+    with _CACHE_LOCK:
+        found = [*_INDEX_CACHE.values(), *_SETTLED.values()]
+    return [hit[_STORE_KEY].path for hit in found if isinstance(hit.get(_STORE_KEY), pstore.IndexStore)]
+
+
+pstore.hold(_held_paths)
 
 
 def _usable(index: Mapping[str, Any]) -> bool:
@@ -596,7 +685,7 @@ def _open_saved(cache_key: tuple[Any, ...], group: tuple[Any, ...] | None) -> di
     return _handle(*opened) if opened else None
 
 
-def _persist(index: dict[str, Any], cache_key: tuple[Any, ...], group: tuple[Any, ...] | None) -> dict[str, Any]:
+def _persist(index: dict[str, Any], cache_key: tuple[Any, ...], group: tuple[Any, ...] | None, built: float = 0.0) -> dict[str, Any]:
     rows = index.get("rows")
     if not isinstance(rows, list):
         return index
@@ -605,15 +694,14 @@ def _persist(index: dict[str, Any], cache_key: tuple[Any, ...], group: tuple[Any
     summary[_IMDB_MEDIA_KEY] = {key.split(":", 1)[0] for row in rows for key in _row_tmdb_keys(row) if ":imdb:" in key}
     summary["_store_schema"] = pstore.SCHEMA
     summary["_store_key"] = repr(cache_key)
+    summary[_BUILT_KEY] = built
     path = pstore.file_for(cache_key, group)
     try:
         store = pstore.write_file(path, summary, rows, **_builders())
     except Exception as exc:
         _LOG.warning("profile_index_save_failed source=%s rows=%s error=%s", index.get("source"), len(rows), exc)
         return index
-    with _CACHE_LOCK:
-        held = [hit[_STORE_KEY].path for hit in _INDEX_CACHE.values() if isinstance(hit.get(_STORE_KEY), pstore.IndexStore)]
-    pstore.prune([path, *(found for found in held if found is not None)])
+    pstore.prune([path])
     return _handle(store, summary)
 
 
@@ -1404,6 +1492,38 @@ def build_history_payload(
                                     if pos in chosen_rows and chosen_rows[pos].get("key")]
         payload["selection_truncated"] = not grouped and total > SELECTION_MAX
     return payload
+
+
+def search_titles(index: Mapping[str, Any], text: str, limit: int, *, shows_only: bool = False) -> list[dict[str, Any]]:
+    needle = str(text or "").strip().casefold()
+    if not needle or limit < 1:
+        return []
+    found = _store(index).query(
+        "SELECT MIN(pos), COUNT(*) FROM rows WHERE instr(title_sort, ?) > 0"
+        + (" AND type != 'movie'" if shows_only else "")
+        + " GROUP BY CASE WHEN show IS NOT NULL AND show != '' THEN 's' || show ELSE 'k' || key END"
+        " ORDER BY MAX(instr(title_sort, ?) = 1) DESC, MAX(instr(title_sort, ?) > 0) DESC, MIN(pos) LIMIT ?",
+        [needle, needle, needle, int(limit)],
+    )
+    rows = _fetch(index, [pos for pos, _count in found])
+    hits: list[dict[str, Any]] = []
+    for pos, count in found:
+        row = rows.get(pos)
+        if row is None:
+            continue
+        part = row.get("_type") in ("episode", "season") and bool(row.get("_show"))
+        lead = _show_row(row) if part else row
+        hits.append({
+            "kind": "movie" if lead.get("_type") == "movie" else "show",
+            "type": str(lead.get("_type") or lead.get("type") or ""),
+            "title": str(lead.get("title") or ""),
+            "year": lead.get("year"),
+            "ids": dict(lead.get("ids") or {}) if isinstance(lead.get("ids"), Mapping) else {},
+            "tmdb": lead.get("tmdb") or None,
+            "rating": None if part else dw._rating_value(lead),
+            "count": int(count or 0),
+        })
+    return hits
 
 
 def _local_time(epoch: int, tz: tzinfo) -> datetime | None:

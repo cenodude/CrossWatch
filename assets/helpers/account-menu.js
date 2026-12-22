@@ -829,10 +829,55 @@
     active();
   }
 
+  let searchModule = null;
+  let searchLoad = null;
+  function loadSearch() {
+    searchLoad ||= import(`/assets/js/global-search.js?v=${encodeURIComponent(window.APP_VERSION || '')}`).then((mod) => (searchModule = mod)).catch((error) => {
+      searchLoad = null;
+      throw error;
+    });
+    return searchLoad;
+  }
+  function openSearch() {
+    if (searchModule) return searchModule.open();
+    loadSearch().then((mod) => mod.open()).catch(() => {});
+  }
+  function typingIn(target) {
+    return !!target?.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"]');
+  }
+  function modalOpen() {
+    return !!document.querySelector('.cx-modal-open') ||
+      [...document.querySelectorAll('dialog[open], [aria-modal="true"]')].some(node => node.getClientRects().length);
+  }
+  function initGlobalSearch() {
+    const trigger = $('cw-search-button');
+    if (!trigger) return;
+    const key = trigger.querySelector('.cw-search-trigger-key');
+    if (key && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '')) key.textContent = '⌘K';
+    const preload = () => { loadSearch().catch(() => {}); };
+    trigger.addEventListener('pointerenter', preload, { once: true });
+    trigger.addEventListener('pointerdown', preload, { once: true });
+    trigger.addEventListener('focus', preload, { once: true });
+    trigger.addEventListener('click', openSearch);
+    if (window.matchMedia?.('(pointer: coarse)').matches) (window.requestIdleCallback || ((run) => setTimeout(run, 1500)))(preload, { timeout: 4000 });
+    document.addEventListener('keydown', (event) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey) return;
+      const combo = (event.ctrlKey || event.metaKey) && !event.shiftKey && String(event.key).toLowerCase() === 'k';
+      const slash = event.key === '/' && !event.ctrlKey && !event.metaKey && !typingIn(event.target) && !modalOpen();
+      if (!combo && !slash) return;
+      event.preventDefault();
+      openSearch();
+    });
+    let pending = false;
+    try { pending = !!window.sessionStorage.getItem('cw.search.jump'); } catch {}
+    if (pending) loadSearch().then((mod) => mod.resume()).catch(() => {});
+  }
+
   function initNavigation() {
     initMobileNavigation();
     initMobileBottomNavigation();
     initDesktopNavigation();
+    initGlobalSearch();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initNavigation, {once: true});
   else initNavigation();
