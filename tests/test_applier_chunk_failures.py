@@ -35,6 +35,38 @@ def _keys(chunk) -> list[str]:
     return [f"tmdb:{item['ids']['tmdb']}" for item in chunk]
 
 
+@pytest.mark.parametrize("tag", ["apply:add", "apply:update", "apply:remove"])
+@pytest.mark.parametrize("size", [2, 6])
+def test_memory_error_stops_writes_without_retrying_or_starting_another_chunk(tag, size):
+    sent = []
+    events = []
+
+    def write(chunk):
+        sent.append(_keys(chunk))
+        raise MemoryError()
+
+    with pytest.raises(MemoryError):
+        _run(write, _items(size), events, tag)
+    assert sent == [["tmdb:1", "tmdb:2"]]
+    assert not any(event.endswith((":retry", ":chunk_failed")) for event, _ in events)
+
+
+def test_http_memory_error_is_never_retried(monkeypatch):
+    from providers.sync._mod_common import request_with_retries
+
+    sent = []
+
+    def send(method, url, **kwargs):
+        sent.append(method)
+        raise MemoryError()
+
+    with requests.Session() as session:
+        monkeypatch.setattr(session, "request", send)
+        with pytest.raises(MemoryError):
+            request_with_retries(session, "POST", "https://example.invalid/write")
+    assert sent == ["POST"]
+
+
 def _failing_on(key, exact):
     sent: list[list[str]] = []
 
@@ -155,7 +187,9 @@ def test_cancel_after_a_failed_chunk_keeps_the_counts(monkeypatch):
 
 
 def _http_error(status: int) -> requests.HTTPError:
-    return requests.HTTPError(f"{status} Server Error", response=SimpleNamespace(status_code=status))
+    response = requests.Response()
+    response.status_code = status
+    return requests.HTTPError(f"{status} Server Error", response=response)
 
 
 def _wrapped_connection_error() -> RuntimeError:
@@ -264,6 +298,7 @@ def _stored_keys(pattern: str) -> set[str]:
     import json
 
     keys: set[str] = set()
+    assert _unresolved.STATE_DIR is not None
     for path in _unresolved.STATE_DIR.glob(pattern):
         data = json.loads(path.read_text("utf-8"))
         keys |= set(data.get("keys") or []) if isinstance(data.get("keys"), list) else set(data)

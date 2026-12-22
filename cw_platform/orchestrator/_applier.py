@@ -38,7 +38,7 @@ def _retry(fn: Callable[[], Any], *, attempts: int = 3, base_sleep: float = 0.5,
     last = None
     for i in range(1 if single_write_active() else attempts):
         try: return fn()
-        except SyncCancelled:
+        except (SyncCancelled, MemoryError):
             raise
         except Exception as e:
             last = e
@@ -581,19 +581,49 @@ def _apply_chunked(
         return {"ok": True, "attempted": 0, "confirmed": 0, "skipped": 0, "unresolved": 0, "errors": 0, "count": 0, "cancelled": True}
     csize = int(chunk_size or 0)
 
+    def send(batch):
+        if feature != "progress" or tag not in {"apply:add", "apply:update"}:
+            return call(batch)
+        from ._playing_now import playing_tokens, split_playing
+        from ..id_map import canonical_key
+
+        active = playing_tokens()
+        if not active:
+            return call(batch)
+        ready, held = split_playing(batch, active)
+        if not held:
+            return call(batch)
+        raw = dict(call(ready) or {}) if ready else {}
+        keys = [canonical_key(item) for item, _ in held]
+        raw["_cw_playing"] = ready, keys
+        emit("debug", msg="progress.playing_now_skipped", feature=feature, dst=dst, skipped=len(held))
+        return raw
+
+    def normalize(batch, raw, persist=True):
+        ready, held = (raw or {}).get("_cw_playing", (batch, ()))
+        result = _normalize(raw, ready, tag, dst=dst, feature=feature, emit=emit, instance=instance, persist=persist)
+        if held:
+            result["attempted"] += len(held)
+            result["skipped"] += len(held)
+            result["skipped_exact"] += len(held)
+            result["skipped_keys"].extend(held)
+            result.setdefault("deferred_keys", []).extend(held)
+            result.setdefault("skipped_reasons", {}).update(dict.fromkeys(held, "playing_now"))
+        return result
+
     def _on_retry(attempt: int, exc: Exception) -> None:
         emit(f"{tag}:retry", dst=dst, feature=feature, attempt=attempt, error=f"{type(exc).__name__}: {str(exc)[:160]}")
 
     if csize <= 0 or total <= csize:
         try:
-            raw = _retry(lambda: call(items), on_retry=_on_retry)
+            raw = _retry(lambda: send(items), on_retry=_on_retry)
         except SyncCancelled:
             emit(f"{tag}:cancelled", dst=dst, feature=feature, done=0, total=total)
             return {"ok": True, "attempted": 0, "confirmed": 0, "skipped": 0, "unresolved": 0, "errors": 0, "count": 0, "cancelled": True}
         if finalize is not None:
             raw = dict(raw or {})
             finalize([raw])
-        return _normalize(raw, items, tag, dst=dst, feature=feature, emit=emit, instance=instance)
+        return normalize(items, raw)
 
     done = 0
     agg: dict[str, Any] = {
@@ -612,7 +642,7 @@ def _apply_chunked(
         "errors": 0,
     }
     def merge(chunk, raw, persist=True):
-        res = _normalize(raw, chunk, tag, dst=dst, feature=feature, emit=emit, instance=instance, persist=persist)
+        res = normalize(chunk, raw, persist)
         agg["ok"] = agg["ok"] and res["ok"]
         agg["attempted"] += res["attempted"]
         agg["confirmed"] += res["confirmed"]
@@ -655,11 +685,13 @@ def _apply_chunked(
             break
         chunk = items[i : i + csize]
         try:
-            raw = _retry(lambda: call(chunk), on_retry=_on_retry)
+            raw = _retry(lambda: send(chunk), on_retry=_on_retry)
         except SyncCancelled:
             agg["cancelled"] = True
             emit(f"{tag}:cancelled", dst=dst, feature=feature, done=done, total=total)
             break
+        except MemoryError:
+            raise
         except Exception as exc:
             failed_in_row += 1
             if _provider_down(exc) or failed_in_row >= _MAX_FAILED_CHUNKS:
@@ -775,6 +807,7 @@ def apply_add(
             from ..id_map import canonical_key
 
             written = {*(res.get("confirmed_keys") or []), *(res.get("skipped_keys") or [])}
+            written.difference_update(res.get("deferred_keys") or ())
             if written:
                 _unresolved_mod.clear_superseded_keys(dst_name, feature, [item for item in items if canonical_key(item) in written], instance=(cfg or {}).get("_cw_provider_instance"))
         except Exception:

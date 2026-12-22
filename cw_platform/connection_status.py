@@ -12,15 +12,16 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from cw_platform.config_base import CONFIG_BASE
 from cw_platform.modules_registry import PROVIDER_CONNECTION_FIELDS, provider_names
 from cw_platform.provider_instances import provider_key
 
 _GUARD = threading.Lock()
+worker_request: Callable[..., Any] | None = None
 _LOCKS: dict[str, Any] = {}
-_BOOT_ID = secrets.token_hex(16)
+_BOOT_ID = os.getenv("CW_SYNC_BOOT_ID") or secrets.token_hex(16)
 _REVISION = [0]
 _PRUNE_AGE = 7 * 24 * 60 * 60
 _PRUNE_EVERY = 6 * 60 * 60
@@ -84,7 +85,7 @@ def _read(path: Path) -> dict[str, Any]:
 def _write(path: Path, data: Mapping[str, Any]) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        temp = path.with_suffix(f".{threading.get_ident()}.tmp")
+        temp = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
         temp.write_text(json.dumps(dict(data)), "utf-8")
         os.replace(temp, path)
     except OSError:
@@ -105,7 +106,9 @@ def peek(provider: str, cfg: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def update(provider: str, cfg: Mapping[str, Any], **fields: Any) -> None:
-    with lock_for(provider, cfg):
+    from cw_platform.local_db.operation_lock import exclusive_operation
+
+    with lock_for(provider, cfg), exclusive_operation(kind=f"status-{_name(provider)}", wait=True):
         path = _root() / f"{identity(provider, cfg)}.json"
         data = _read(path)
         was_failed = data.get("connected") is False

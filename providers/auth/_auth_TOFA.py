@@ -14,7 +14,7 @@ import requests
 
 from ._auth_base import AuthManifest, AuthProvider, AuthStatus
 from cw_platform.app_version import user_agent as http_user_agent
-from cw_platform.config_base import load_config, save_config
+from cw_platform.config_base import load_config, provider_refresh, save_config
 from cw_platform.provider_instances import (
     ensure_instance_block,
     is_sync_user_instance,
@@ -631,7 +631,7 @@ class TofaClient:
 
     def refresh_token(self, cfg: Mapping[str, Any] | None = None, *, force: bool = False, rejected_token: str | None = None) -> dict[str, Any]:
         inst = token_instance(self.instance_id)
-        with _refresh_lock(inst):
+        with _refresh_lock(inst), provider_refresh("tofa"):
             full = _load_config()
             block = writable_block(full, inst)
             if not normalize_server_url(block.get("server_url")) and isinstance(cfg, Mapping):

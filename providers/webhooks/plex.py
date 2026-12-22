@@ -308,10 +308,12 @@ def _del_trakt(path: str, cfg: dict[str, Any]) -> requests.Response:
     r = trakt_paced_request(requests.delete, "DELETE", url, headers=_headers(cfg), timeout=12)
     if r.status_code == 401:
         try:
-            from providers.auth._auth_TRAKT import PROVIDER as TRAKT_AUTH
+            from providers.auth._auth_TRAKT import webhook_retry_config
 
-            TRAKT_AUTH.refresh(cfg)
-            _save_config(cfg)
+            retry_cfg = webhook_retry_config(_tokens(cfg)["access_token"])
+            if retry_cfg is None:
+                return r
+            cfg = retry_cfg
         except Exception:
             return r
         try:
@@ -340,7 +342,7 @@ def _post_trakt(path: str, body: dict[str, Any], cfg: dict[str, Any], instance_i
     body = {**body, **_app_meta(cfg)}
     r = trakt_sink._post(path, body, cfg, inst)
 
-    if r.status_code == 401 and trakt_sink._tok_refresh(inst):
+    if r.status_code == 401 and trakt_sink._tok_refresh(inst, r):
         r = trakt_sink._post(path, body, cfg, inst)
 
     if r.status_code in (429, 500, 502, 503, 504):

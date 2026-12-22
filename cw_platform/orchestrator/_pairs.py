@@ -34,7 +34,7 @@ from ..identity_links import mapped_identities
 from ._pairs_oneway import run_one_way_feature
 from ._pairs_twoway import run_two_way_feature
 from ._pairs_playlists import run_playlist_mappings
-from ..run_control import SyncCancelled, cancel_requested
+from ..run_control import SYNC_MEMORY_ERROR, SyncCancelled, cancel_requested
 from ..value_coercion import coerce_bool
 from ..pair_scope import adopt_legacy_scope, pair_feature_scope, scope_move_pending
 from ..log_context import log_pair_id, log_run_id
@@ -286,8 +286,12 @@ def _collect_health_for_run(ctx, pairs: list[Mapping[str, Any]]) -> dict[str, An
                         api={},
                     )
                     break
+                except MemoryError:
+                    raise
                 except Exception as e:
                     h = {"ok": False, "status": "down", "details": f"health exception: {e}"}
+            except MemoryError:
+                raise
             except Exception as e:
                 h = {"ok": False, "status": "down", "details": f"health exception: {e}"}
 
@@ -487,9 +491,15 @@ def _pair_env(pair: Mapping[str, Any], *, i: int, src: str, dst: str, mode: str,
 
 def run_pairs(ctx) -> dict[str, Any]:
     token = issue_run_id.set("")
+    original_emit = ctx.emit
     try:
         return _run_pairs_body(ctx)
+    except MemoryError:
+        if issue_run_id.get():
+            ctx.emit("run:failed", errors=1, error=SYNC_MEMORY_ERROR)
+        raise MemoryError(SYNC_MEMORY_ERROR) from None
     finally:
+        ctx.emit = original_emit
         issue_run_id.reset(token)
 
 
@@ -794,6 +804,9 @@ def _run_pairs_body(ctx) -> dict[str, Any]:
                     except SyncCancelled:
                         emit("feature:cancelled", src=src, dst=dst, feature=feature)
                         cancelled = True
+                    except MemoryError:
+                        emit("feature:error", src=src, dst=dst, feature=feature, error=SYNC_MEMORY_ERROR)
+                        raise
                     except Exception as e:
                         if review is not None:
                             review.failed_features.add(feature)

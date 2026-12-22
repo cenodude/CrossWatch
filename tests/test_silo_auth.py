@@ -258,6 +258,52 @@ def test_refresh_skips_fresh_token_and_updates_expired(monkeypatch: pytest.Monke
     assert session.calls[0]["json"] == {"refresh_token": "refresh-1"}
 
 
+@pytest.mark.parametrize("admin_expired", [True, False])
+def test_reopen_account_refreshes_admin_without_relocking(config_base, monkeypatch, admin_expired):
+    from cw_platform import config_base as config
+    from cw_platform.local_db import operation_lock
+    from providers.auth import _auth_SILO as silo
+
+    cfg = config.load_config()
+    cfg["silo"].update(_connected(expires_at=1 if admin_expired else 4_000_000_000)["silo"])
+    cfg["silo"]["sync_users"] = {"other": {
+        "profile_id": "other", "profile_name": "Other", "account_user_id": "2",
+        "account_username": "other", "access_token": "old-child", "refresh_token": "child-refresh",
+        "expires_at": 1, "auth_error": "",
+    }}
+    config.save_config(cfg)
+    cfg = config.load_config()
+    original = operation_lock.exclusive_operation
+    locks = []
+
+    def bounded(*args, **kwargs):
+        if kwargs.get("kind") == "refresh-silo":
+            locks.append(kwargs["kind"])
+            kwargs.update(wait=False, grace=0)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(operation_lock, "exclusive_operation", bounded)
+    replies = [_problem("session_expired", 401)]
+    if not admin_expired:
+        replies.append(_problem("token_refresh_required", 401))
+    replies.extend([
+        ResponseStub(200, {"access_token": "new-admin", "refresh_token": "admin-rotated", "expires_in": 3600}),
+        ResponseStub(200, {"items": [{"id": "p-1", "name": "Alice", "is_primary": True}]}),
+        ResponseStub(200, {"access_token": "new-child", "refresh_token": "child-rotated", "expires_in": 3600}),
+    ])
+    session = FakeSession(replies)
+    client = silo.SiloClient(cfg, instance_id="default~other", session=session)
+    assert client.refresh_token(cfg, force=True)["ok"]
+    assert locks == ["refresh-silo"]
+    assert session.calls[-1]["headers"]["Authorization"] == "Bearer new-admin"
+    saved = config.load_config()["silo"]
+    assert saved["refresh_token"] == "admin-rotated"
+    assert saved["sync_users"]["other"]["refresh_token"] == "child-rotated"
+    assert saved["sync_users"]["other"]["access_token"] == "new-child"
+    assert saved["sync_users"]["other"]["expires_at"] > silo.now()
+    assert not operation_lock.operation_busy(kind="refresh-silo")
+
+
 def test_refresh_rejection_flags_reconnect(monkeypatch: pytest.MonkeyPatch) -> None:
     from providers.auth import _auth_SILO as silo
 
@@ -558,8 +604,10 @@ def test_frontend_wiring_and_unmodified_brand_assets() -> None:
     assert '"PLEX", "JELLYFIN", "EMBY", "SILO"' in ui
     assert 'window.cwAuth?.silo?.saveSelectedProfile' in ui
     assert flat.count("#silo_connect,") == flat.count("#punchplay_device_start,")
-    for needle in (".brand-ico.silo{", ".prov-card.brand-silo{", 'tile[data-provider="silo"]', 'ss-badge[data-provider="silo"]', "#sec-silo>.head{", "#page-settings #sec-silo>.head,"):
+    for needle in (".brand-ico.silo{", ".prov-card.brand-silo{", 'tile[data-provider="silo"]', 'ss-badge[data-provider="silo"]'):
         assert needle in providers_css
+    headers = {"#page-settings #sec-silo>.head", "#page-settings #sec-plex>.head"}
+    assert any(headers.issubset(rule.partition("{")[0].strip().split(",")) for rule in providers_css.split("}"))
     assert "#silo_disconnect" in auth_css
     assert providers_css.count("{") == providers_css.count("}")
     for name in ("SILO.svg", "SILO-log.svg"):

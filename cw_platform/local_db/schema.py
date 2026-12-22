@@ -625,10 +625,16 @@ _INDEXES = (
 
 
 def _ensure_column(conn: sqlite3.Connection, table: str, column: str, definition: str) -> None:
-    rows = conn.execute(f"PRAGMA table_info({table})").fetchall()
-    existing = {str(row[1]) for row in rows}
-    if column not in existing:
+    def exists() -> bool:
+        return any(row[1] == column for row in conn.execute(f"PRAGMA table_info({table})").fetchall())
+
+    if exists():
+        return
+    try:
         conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+    except sqlite3.OperationalError as exc:
+        if "duplicate column name" not in str(exc).lower() or not exists():
+            raise
 
 
 def apply_schema(conn: sqlite3.Connection) -> int:

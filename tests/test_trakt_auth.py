@@ -15,8 +15,51 @@ def _response(status: int, body: dict[str, Any] | None = None) -> Mock:
     return response
 
 
+@pytest.mark.parametrize("instance", ["default", "second"])
+@pytest.mark.parametrize("rejected", [None, "old"])
+def test_stale_refresh_cannot_restore_disconnected_account(config_base, monkeypatch, instance, rejected):
+    from cw_platform import config_base as config
+
+    cfg = config.load_config()
+    block = auth._blocks(cfg, instance)[2]
+    block.update(client_id="own", auth_method="app", access_token="old", refresh_token="old-refresh",
+                 expires_at=auth._now() + 3600 if rejected else 1)
+    config.save_config(cfg)
+    stale = config.load_config()
+    post = Mock(return_value=_response(200, {"access_token": "new", "refresh_token": "rotated", "expires_in": 3600}))
+    monkeypatch.setattr(auth.requests, "post", post)
+
+    auth.PROVIDER.disconnect(instance_id=instance)
+    result = auth.PROVIDER.refresh(stale, instance_id=instance, rejected_token=rejected)
+
+    post.assert_not_called()
+    assert result == {"ok": False, "status": "missing_refresh"}
+    saved = auth._blocks(config.load_config(), instance)[2]
+    assert not saved.get("access_token") and not saved.get("refresh_token")
+
+
+def test_disconnect_during_trakt_exchange_prevents_webhook_retry(config_base, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from cw_platform import config_base as config
+
+    cfg = config.load_config()
+    cfg["trakt"].update(client_id="own", auth_method="app", access_token="old", refresh_token="old-refresh",
+                        expires_at=auth._now() + 3600)
+    config.save_config(cfg)
+
+    def exchange(*args, **kwargs):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(auth.PROVIDER.disconnect).result(timeout=3)
+        return _response(200, {"access_token": "new", "refresh_token": "rotated", "expires_in": 3600})
+
+    monkeypatch.setattr(auth.requests, "post", exchange)
+    assert auth.webhook_retry_config("old") is None
+    saved = config.load_config()["trakt"]
+    assert not saved.get("access_token") and not saved.get("refresh_token")
+
+
 @pytest.fixture
-def post(monkeypatch):
+def post(monkeypatch, config_base):
     mock = Mock()
     monkeypatch.setattr(auth.requests, "post", mock)
     monkeypatch.setattr(auth, "_save_config", Mock(return_value=True))
@@ -85,9 +128,10 @@ def test_own_app_flow_keeps_client_secret(post):
 
 
 @pytest.mark.parametrize("instance", ["default", "second"])
-def test_own_app_connects_and_refreshes_without_client_secret(post, instance):
+def test_own_app_connects_and_refreshes_without_client_secret(post, instance, monkeypatch):
     block: dict[str, Any] = {"client_id": "own"}
     cfg = {"trakt": block if instance == "default" else {"instances": {instance: block}}}
+    monkeypatch.setattr(auth, "_load_config", lambda: cfg)
     post.return_value = _response(200, {"user_code": "CODE", "device_code": "device"})
 
     assert auth.PROVIDER.start(cfg, method="app", instance_id=instance)["ok"]
@@ -111,11 +155,12 @@ def test_own_app_connects_and_refreshes_without_client_secret(post, instance):
     assert block["refresh_token"] == "new-refresh"
 
 
-def test_instances_keep_their_own_method(post):
+def test_instances_keep_their_own_method(post, monkeypatch):
     cfg: dict[str, Any] = {"trakt": {
         "client_id": "own", "client_secret": "secret", "access_token": "old", "refresh_token": "own-refresh", "expires_at": 1,
         "instances": {"second": {}},
     }}
+    monkeypatch.setattr(auth, "_load_config", lambda: cfg)
     post.return_value = _response(200, {"user_code": "CODE", "device_code": "device"})
     assert auth.PROVIDER.start(cfg, instance_id="second")["ok"]
     assert post.call_args.kwargs["json"] == {"client_id": auth.DEFAULT_CLIENT_ID}
@@ -155,11 +200,12 @@ def test_pending_device_poll_stays_pending(post):
     assert auth.PROVIDER.finish(cfg) == {"ok": False, "status": "authorization_pending"}
 
 
-def test_pin_refresh_omits_client_secret_and_rotates_token(post):
+def test_pin_refresh_omits_client_secret_and_rotates_token(post, monkeypatch):
     cfg: dict[str, Any] = {"trakt": {
         "client_id": auth.DEFAULT_CLIENT_ID, "auth_method": "pin", "access_token": "old",
         "refresh_token": "old-refresh", "expires_at": 1, "auth_error": "reconnect_required",
     }}
+    monkeypatch.setattr(auth, "_load_config", lambda: cfg)
     post.return_value = _response(200, {"access_token": "new", "refresh_token": "new-refresh", "expires_in": 604800})
 
     assert auth.PROVIDER.refresh(cfg)["ok"]
@@ -170,31 +216,34 @@ def test_pin_refresh_omits_client_secret_and_rotates_token(post):
     assert "auth_error" not in cfg["trakt"]
 
 
-def test_own_app_refresh_sends_client_secret(post):
+def test_own_app_refresh_sends_client_secret(post, monkeypatch):
     cfg: dict[str, Any] = {"trakt": {
         "client_id": "own", "client_secret": "secret", "access_token": "old", "refresh_token": "old-refresh", "expires_at": 1,
     }}
     post.return_value = _response(200, {"access_token": "new", "refresh_token": "new-refresh", "expires_in": 604800})
+    monkeypatch.setattr(auth, "_load_config", lambda: cfg)
     assert auth.PROVIDER.refresh(cfg)["ok"]
     assert post.call_args.kwargs["json"]["client_secret"] == "secret"
 
 
-def test_invalid_grant_marks_reconnect_required(post):
+def test_invalid_grant_marks_reconnect_required(post, monkeypatch):
     cfg: dict[str, Any] = {"trakt": {
         "client_id": auth.DEFAULT_CLIENT_ID, "auth_method": "pin", "access_token": "old", "refresh_token": "dead", "expires_at": 1,
     }}
     post.return_value = _response(400, {"error": "invalid_grant", "error_description": "session not found"})
+    monkeypatch.setattr(auth, "_load_config", lambda: cfg)
     result = auth.PROVIDER.refresh(cfg)
     assert result["ok"] is False
     assert result["reconnect_required"] is True
     assert cfg["trakt"]["auth_error"] == "reconnect_required"
 
 
-def test_other_refresh_errors_do_not_force_reconnect(post):
+def test_other_refresh_errors_do_not_force_reconnect(post, monkeypatch):
     cfg: dict[str, Any] = {"trakt": {
         "client_id": auth.DEFAULT_CLIENT_ID, "auth_method": "pin", "access_token": "old", "refresh_token": "refresh", "expires_at": 1,
     }}
     post.return_value = _response(503, {})
+    monkeypatch.setattr(auth, "_load_config", lambda: cfg)
     result = auth.PROVIDER.refresh(cfg)
     assert result["ok"] is False
     assert "reconnect_required" not in result
@@ -222,9 +271,10 @@ def test_refresh_all_only_refreshes_profiles_close_to_expiry(post, monkeypatch):
     assert cfg["trakt"]["instances"]["later"]["access_token"] == "b"
 
 
-def test_refresh_keeps_the_short_margin_for_on_demand_callers(post):
+def test_refresh_keeps_the_short_margin_for_on_demand_callers(post, monkeypatch):
     cfg: dict[str, Any] = {"trakt": {
         "client_id": "own", "client_secret": "secret", "access_token": "a", "refresh_token": "r", "expires_at": auth._now() + 3600,
     }}
+    monkeypatch.setattr(auth, "_load_config", lambda: cfg)
     assert auth.PROVIDER.refresh(cfg)["status"] == "fresh"
     post.assert_not_called()

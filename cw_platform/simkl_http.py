@@ -18,6 +18,7 @@ from requests.adapters import HTTPAdapter
 
 from cw_platform import config_base
 
+worker_request: Callable[..., Any] | None = None
 _PACE_LOCK = threading.Lock()
 _LOCKS_GUARD = threading.Lock()
 _USER_LOCKS: dict[str, Any] = {}
@@ -64,6 +65,17 @@ def request_gate(method: str, token: str = "") -> Iterator[None]:
     with lock:
         _check_quota(token)
         with _PACE_LOCK:
+            if worker_request:
+                from providers.sync.simkl._common import SIMKLQuotaError, quota_blocked_until
+
+                until = worker_request("simkl", method, token)
+                if until:
+                    raise SIMKLQuotaError(until)
+                try:
+                    yield
+                finally:
+                    worker_request("simkl_done", token, max(quota_blocked_until(key), quota_blocked_until(token_key(token))))
+                return
             post = method.upper() != "GET"
             deadline = max(_NEXT_REQUEST, _NEXT_POST if post else 0.0)
             while (delay := deadline - time.monotonic()) > 0:
@@ -86,6 +98,16 @@ def _check_quota(token: str) -> None:
     until = max(quota_blocked_until(key), quota_blocked_until(identity))
     if until:
         raise SIMKLQuotaError(until)
+
+
+def invalidate_outcome(token: str) -> None:
+    key = token_key(token)
+    with _LOCKS_GUARD:
+        _OUTCOMES.pop(key, None)
+    probes = sys.modules.get("api.probesAPI")
+    if probes is not None:
+        probes.STATUS_CACHE["ts"] = 0.0
+        probes.STATUS_SCOPE_CACHE.clear()
 
 
 def last_outcome(token: str) -> bool | None:

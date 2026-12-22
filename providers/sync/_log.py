@@ -7,7 +7,7 @@ import json
 import os
 import sys
 import threading
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
@@ -108,7 +108,13 @@ def _kv(fields: Mapping[str, Any]) -> str:
     return " ".join(parts)
 
 
+worker_log: Callable[[str, str], None] | None = None
+
+
 def _append_ui_log(provider: str, line: str) -> None:
+    if worker_log is not None:
+        worker_log(provider, line)
+        return
     try:
         cw = sys.modules.get("crosswatch") or sys.modules.get("__main__")
         append = getattr(cw, "_append_log", None)

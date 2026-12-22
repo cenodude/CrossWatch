@@ -390,8 +390,13 @@ class RunRecorder:
                 self._ran.append(self._feature_key)
             return
 
-        if event == "run:done":
+        if event in ("run:done", "run:failed"):
             self._sync_user = ""
+            if event == "run:failed":
+                totals = {key: sum(row.get(key, 0) for row in self._pair_runs.values())
+                          for key in ("added", "removed", "updated", "errors")}
+                totals["errors"] = max(1, totals["errors"])
+                f = {**f, **totals, "pairs": len(self._pair_runs)}
             self._write_guards()
             self._add(event_type="sync_run_finished", operation="run", detail=dict(f))
             self._flush(force=True)
@@ -405,7 +410,7 @@ class RunRecorder:
                 self._pair_runs = {}
             record_run_finished(
                 self._run_id,
-                status="cancelled" if f.get("cancelled") else "done",
+                status="failed" if event == "run:failed" else "cancelled" if f.get("cancelled") else "done",
                 pairs=int(f.get("pairs") or 0),
                 summary={k: f.get(k) for k in ("added", "removed", "updated", "unresolved", "blocked", "errors", "guarded")},
                 conn=self._conn,

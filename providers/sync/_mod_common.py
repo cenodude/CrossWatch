@@ -697,8 +697,8 @@ def request_with_retries(
     last_exc: Exception | None = None
     for i in range(max(1, int(max_retries))):
         raise_if_cancelled()
+        t0 = time.monotonic()
         try:
-            t0 = time.monotonic()
             resp = session.request(method, url, timeout=timeout, **kwargs)
             dur_ms = int((time.monotonic() - t0) * 1000)
             if resp.status_code in retry_on and i < max_retries - 1 and (not once or resp.status_code == 429):
@@ -751,6 +751,8 @@ def request_with_retries(
                 last_resp = resp
                 continue
             return resp
+        except MemoryError:
+            raise
         except Exception as e:
             if getattr(e, "cw_no_retry", False):
                 raise

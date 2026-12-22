@@ -16,7 +16,7 @@ import requests
 
 from ._auth_base import AuthManifest, AuthProvider, AuthStatus
 from cw_platform.app_version import user_agent as http_user_agent
-from cw_platform.config_base import load_config, save_config
+from cw_platform.config_base import load_config, provider_refresh, save_config
 from cw_platform.provider_instances import ensure_instance_block, get_provider_block, normalize_instance_id
 
 try:
@@ -692,7 +692,7 @@ class NuvioClient:
         log("NUVIO: refresh token request", level="INFO", module="AUTH")
         full = load_config()
         inst = self.instance_id
-        with _refresh_lock(inst):
+        with _refresh_lock(inst), provider_refresh("nuvio"):
             block = writable_block(full, inst)
             src = provider_block(cfg, inst) if isinstance(cfg, Mapping) else {}
             if src:

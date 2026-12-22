@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+from unittest.mock import Mock
 
 import pytest
 
@@ -38,6 +39,30 @@ def _tables(path) -> set[str]:
         return {str(row[0]) for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     finally:
         conn.close()
+
+
+def test_concurrent_worker_adds_column_after_schema_check(tmp_path) -> None:
+    path = tmp_path / "state.db"
+    first = sqlite3.connect(path)
+    second = sqlite3.connect(path)
+    try:
+        first.execute("CREATE TABLE items (id INTEGER)")
+        worker = Mock(wraps=first)
+
+        def execute(sql):
+            if sql.startswith("ALTER TABLE"):
+                second.execute(sql)
+                second.commit()
+            return first.execute(sql)
+
+        worker.execute.side_effect = execute
+        local_schema._ensure_column(worker, "items", "path_metadata_json", "TEXT")
+        assert [row[1] for row in first.execute("PRAGMA table_info(items)")] == ["id", "path_metadata_json"]
+        with pytest.raises(sqlite3.OperationalError, match="no such table"):
+            local_schema._ensure_column(first, "missing", "extra", "TEXT")
+    finally:
+        first.close()
+        second.close()
 
 
 def test_new_connections_to_a_ready_database_skip_schema_setup(tmp_path, monkeypatch) -> None:

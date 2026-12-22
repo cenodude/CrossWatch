@@ -13,14 +13,20 @@ from typing import Any
 
 _LOCK = threading.Lock()
 _CACHES: dict[str, Callable[[], Any]] = {}
+_AFTER_WORKER: dict[str, Callable[[], Any]] = {}
 _DISCARDS: dict[str, Callable[[], Any]] = {}
 _LIBC: Any = None
 _LIBC_LOADED = False
 
 
-def register_cache(name: str, clear: Callable[[], Any], discard: Callable[[], Any] | None = None) -> None:
+def register_cache(name: str, clear: Callable[[], Any], discard: Callable[[], Any] | None = None,
+                   *, after_worker: bool | Callable[[], Any] = True) -> None:
     with _LOCK:
         _CACHES[name] = clear
+        if after_worker is False:
+            _AFTER_WORKER.pop(name, None)
+        else:
+            _AFTER_WORKER[name] = after_worker if callable(after_worker) else clear
         if discard is not None:
             _DISCARDS[name] = discard
 
@@ -33,9 +39,9 @@ def _run_all(calls: list[Callable[[], Any]]) -> None:
             pass
 
 
-def clear_caches() -> None:
+def clear_caches(*, after_worker: bool = False) -> None:
     with _LOCK:
-        clears = list(_CACHES.values())
+        clears = list((_AFTER_WORKER if after_worker else _CACHES).values())
     _run_all(clears)
 
 

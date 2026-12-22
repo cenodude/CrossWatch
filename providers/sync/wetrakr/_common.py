@@ -84,11 +84,28 @@ def write_lock(adapter: Any) -> Any:
 
 
 def _state(adapter: Any) -> dict[str, Any]:
+    return _account_state(account_key(adapter))
+
+
+def _account_state(key: str) -> dict[str, Any]:
     with _STATES_LOCK:
-        return _STATES.setdefault(account_key(adapter), {
+        return _STATES.setdefault(key, {
             "limiter": SimpleRateLimiter(rates_per_sec={"GET": 3, "WRITE": 1}),
             "lock": threading.RLock(), "blocked": {}, "minute": {},
         })
+
+
+def blocked_until(key: str, bucket: str, until: float = 0.0) -> float:
+    from cw_platform.connection_status import worker_request
+
+    if worker_request:
+        return worker_request("wetrakr_block", key, bucket, until)
+    state = _account_state(key)
+    with state["lock"]:
+        blocked = state["blocked"]
+        if until:
+            blocked[bucket] = max(until, blocked.get(bucket, 0))
+        return max(blocked.get(bucket, 0), blocked.get("DAILY", 0))
 
 
 def retry_seconds(value: Any) -> float:
@@ -110,11 +127,12 @@ def _seconds_to_utc_midnight() -> float:
 def request(adapter: Any, method: str, path: str, **kwargs: Any) -> Any:
     if not path.startswith("/") or path.startswith("//"):
         raise WeTrakrSyncError("invalid_api_path")
-    state = _state(adapter)
+    key = account_key(adapter)
+    state = _account_state(key)
     bucket = "GET" if method.upper() == "GET" else "WRITE"
     with state["lock"]:
         raise_if_cancelled()
-        blocked = max(state["blocked"].get(bucket, 0), state["blocked"].get("DAILY", 0))
+        blocked = blocked_until(key, bucket)
         if blocked > time.time():
             raise WeTrakrSyncError("rate_limited", status=429, retry_after=blocked - time.time())
         state["limiter"].wait(bucket)
@@ -145,7 +163,7 @@ def request(adapter: Any, method: str, path: str, **kwargs: Any) -> Any:
                 reset = headers.get("x-quota-reset")
                 delay = max(delay, retry_seconds(reset) if reset is not None else _seconds_to_utc_midnight())
             delay = max(1, delay)
-            state["blocked"]["DAILY" if daily else bucket] = time.time() + delay
+            blocked_until(key, "DAILY" if daily else bucket, time.time() + delay)
             if exhausted:
                 auth.record_quota(auth.provider_block(adapter.config, adapter.instance_id),
                                   {**headers, f"{exhausted}-remaining": "0", "x-quota-reset": str(int(delay))}, started_at=time.time())
@@ -154,7 +172,7 @@ def request(adapter: Any, method: str, path: str, **kwargs: Any) -> Any:
         if not 200 <= response.status_code < 300:
             raise WeTrakrSyncError("request_rejected", status=response.status_code)
         if int_value(headers.get("ratelimit-remaining")) == 0 and "ratelimit-reset" in headers:
-            state["blocked"][bucket] = time.time() + max(1, retry_seconds(headers["ratelimit-reset"]))
+            blocked_until(key, bucket, time.time() + max(1, retry_seconds(headers["ratelimit-reset"])))
         return response
 
 

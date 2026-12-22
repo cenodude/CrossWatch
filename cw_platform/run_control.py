@@ -9,6 +9,7 @@ import time
 from typing import Any
 
 ANY_RUN = "*"
+SYNC_MEMORY_ERROR = "Sync ran out of memory. Some changes may already have reached your providers. Check Events before retrying."
 
 _LOCK = threading.RLock()
 _STATE: dict[str, Any] = {"run_id": None, "requested_at": None, "reason": "", "queue_stopped": False, "queue_stop_requested_at": None}

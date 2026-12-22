@@ -13,7 +13,7 @@ import sys
 import base64
 import hashlib
 import threading
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -25,8 +25,8 @@ from cw_platform.profile_preferences import clean_user_preferences
 
 def _current_version_norm() -> str:
     try:
-        from api.versionAPI import CURRENT_VERSION as _V
-        raw = str(_V)
+        from cw_platform.app_version import app_version
+        raw = app_version()
     except Exception:
         raw = (os.getenv("APP_VERSION") or "v0.7.0").strip()
     return raw[1:] if raw.lower().startswith("v") else raw
@@ -817,6 +817,7 @@ DEFAULT_CFG: dict[str, Any] = {
 
     # --- Runtime / Diagnostics ----------------------------------------------
     "runtime": {
+        "sync_execution": "process",
         "debug": False,                                 # Extra verbose logging (debug level)
         "debug_http": False,                            # Extra verbose HTTP logging (uvicorn access log)
         "debug_mods": False,                            # Extra verbose MODS logging for Synchronization Providers
@@ -3334,9 +3335,86 @@ def _preserve_rotated_tokens(data: dict[str, Any], prev: dict[str, Any]) -> list
     return kept
 
 
+_SYNC_CONFIG: dict[str, Any] | None = None
+
+
+def set_sync_config_snapshot(cfg: dict[str, Any]) -> None:
+    global _SYNC_CONFIG
+    _SYNC_CONFIG = copy.deepcopy(cfg)
+
+
+@contextmanager
+def provider_refresh(provider: str) -> Iterator[None]:
+    from cw_platform.local_db.operation_lock import exclusive_operation
+    from cw_platform.run_control import cancel_requested
+
+    previous = getattr(_CONFIG_FILE_LOCK_STATE, "refresh", None)
+    held = getattr(_CONFIG_FILE_LOCK_STATE, "refreshes", {})
+    guard = nullcontext() if provider in held else exclusive_operation(
+        kind=f"refresh-{provider}", wait=True, cancelled=cancel_requested if _SYNC_CONFIG is not None else None
+    )
+    with guard:
+        snapshot = held.get(provider)
+        if snapshot is None:
+            snapshot = (provider, load_config().get(provider, {}))
+        _CONFIG_FILE_LOCK_STATE.refreshes = {**held, provider: snapshot}
+        _CONFIG_FILE_LOCK_STATE.refresh = snapshot
+        try:
+            yield
+        finally:
+            _CONFIG_FILE_LOCK_STATE.refresh = previous
+            _CONFIG_FILE_LOCK_STATE.refreshes = held
+
+
+def _merge_sync_changes(current: dict, before: dict, changed: dict, *, playlists: bool = False,
+                        endpoint: bool = False) -> None:
+    if any(current.get(key) != before.get(key) for key in ("refresh_token", "access_token", "account_token", "api_key")):
+        return
+    removable = {"missing"} if endpoint else {"auth_error", "reauth_required"}
+    for key in changed.keys() | (before.keys() & removable):
+        if str(key).startswith("_cw_"):
+            continue
+        if key in before and key in changed and before[key] == changed[key]:
+            continue
+        if playlists and key == "endpoints":
+            def endpoints(root):
+                return {ep["id"]: ep for ep in root.get("endpoints") or [] if isinstance(ep, dict) and ep.get("id")}
+
+            old, latest = endpoints(before), endpoints(current)
+            for eid, ep in endpoints(changed).items():
+                if eid in old and eid in latest and all(old[eid].get(k) == ep.get(k) == latest[eid].get(k)
+                                                       for k in ("provider", "instance", "playlist_id")):
+                    _merge_sync_changes(latest[eid], old[eid], ep, endpoint=True)
+        elif isinstance(before.get(key), dict) and isinstance(current.get(key), dict) and isinstance(changed.get(key), dict):
+            _merge_sync_changes(current[key], before[key], changed[key])
+        elif (key in current) == (key in before) and current.get(key) == before.get(key):
+            if key in changed:
+                current[key] = copy.deepcopy(changed[key])
+                before[key] = copy.deepcopy(changed[key])
+            else:
+                current.pop(key, None)
+                before.pop(key, None)
+
+
 def save_config(cfg: dict[str, Any]) -> None:
     with _config_io_lock():
+        refresh = getattr(_CONFIG_FILE_LOCK_STATE, "refresh", None)
+        applied = []
+        if not getattr(_CONFIG_FILE_LOCK_STATE, "atomic_update", False) and (refresh or _SYNC_CONFIG is not None):
+            latest = load_config()
+            snapshots = {refresh[0]: refresh[1]} if refresh else _SYNC_CONFIG or {}
+            for key, before in snapshots.items():
+                if key in {"app_auth", "pairs"} or key.startswith("_cw_") or cfg.get(key) == before:
+                    continue
+                if isinstance(before, dict) and isinstance(cfg.get(key), dict) and isinstance(latest.get(key), dict):
+                    baseline = copy.deepcopy(before)
+                    _merge_sync_changes(latest[key], baseline, cfg[key], playlists=key == "playlists")
+                    applied.append((before, baseline))
+            cfg = latest
         _save_config_locked(cfg)
+        for before, baseline in applied:
+            before.clear()
+            before.update(baseline)
 
 
 def _save_config_locked(cfg: dict[str, Any]) -> None:

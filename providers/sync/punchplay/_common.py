@@ -773,7 +773,7 @@ def _drop_written_files() -> None:
             pass
 
 
-register_cache("punchplay_written", _drop_written_files)
+register_cache("punchplay_written", _drop_written_files, after_worker=False)
 
 
 def _drop_feed(identity: str) -> None:

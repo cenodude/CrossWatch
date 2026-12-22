@@ -3,17 +3,19 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 import secrets
 import hmac
 import urllib.parse
 import xml.etree.ElementTree as ET
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, cast
 
 from fastapi import APIRouter, Query, Request, HTTPException, Body
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from urllib.parse import parse_qs
 
 from cw_platform.account_match import media_account_allowed
@@ -674,6 +676,42 @@ def _emit_scheduler_webhook_event(provider: str, payload: dict[str, Any], result
         CW.scheduler_handle_event(_scheduler_event_webhook_payload(provider, payload or {}, result))
     except Exception:
         pass
+
+
+async def _run_media_webhook(
+    request: Request,
+    provider: str,
+    process: Callable[..., dict[str, Any]],
+    payload: dict[str, Any],
+    **kwargs: Any,
+) -> dict[str, Any]:
+    headers = dict(request.headers)
+    state = request.app.state
+    if not hasattr(state, "media_webhook_locks"):
+        state.media_webhook_locks = {name: asyncio.Lock() for name in ("plex", "jellyfin", "emby")}
+
+    def run() -> dict[str, Any]:
+        result = process(payload=payload, headers=headers, **kwargs)
+        if provider != "plexwatcher":
+            _emit_scheduler_webhook_event(provider, payload, result)
+        return result
+
+    source = "plex" if provider == "plexwatcher" else provider
+    lock: asyncio.Lock = state.media_webhook_locks[source]
+
+    def finished(task: asyncio.Task[dict[str, Any]]) -> None:
+        lock.release()
+        if not task.cancelled():
+            task.exception()
+
+    await lock.acquire()
+    try:
+        worker = asyncio.create_task(run_in_threadpool(run))
+    except BaseException:
+        lock.release()
+        raise
+    worker.add_done_callback(finished)
+    return await asyncio.shield(worker)
 
 
 def _plex_token(cfg: dict[str, Any]) -> str:
@@ -1425,9 +1463,8 @@ async def webhook_jellyfintrakt(request: Request) -> JSONResponse:
     )
 
     try:
-        res = jf_process_webhook(
-            payload=payload,
-            headers=dict(request.headers),
+        res = await _run_media_webhook(
+            request, "jellyfin", jf_process_webhook, payload,
             raw=raw,
             logger=log,
             cfg=target_cfg,
@@ -1452,7 +1489,6 @@ async def webhook_jellyfintrakt(request: Request) -> JSONResponse:
         f"jf-webhook: done action={res.get('action')} status={res.get('status')}",
         "DEBUG",
     )
-    _emit_scheduler_webhook_event("jellyfin", payload, res)
     return JSONResponse(
         {"ok": True, **{k: v for k, v in res.items() if k != "error"}},
         status_code=200,
@@ -1577,9 +1613,8 @@ async def webhook_embytrakt(request: Request) -> JSONResponse:
     )
 
     try:
-        res = emby_process_webhook(
-            payload=payload,
-            headers=dict(request.headers),
+        res = await _run_media_webhook(
+            request, "emby", emby_process_webhook, payload,
             raw=raw,
             logger=log,
             cfg=target_cfg,
@@ -1604,7 +1639,6 @@ async def webhook_embytrakt(request: Request) -> JSONResponse:
         f"emby-webhook: done action={res.get('action')} status={res.get('status')}",
         "DEBUG",
     )
-    _emit_scheduler_webhook_event("emby", payload, res)
     return JSONResponse(
         {"ok": True, **{k: v for k, v in res.items() if k != "error"}},
         status_code=200,
@@ -1701,9 +1735,8 @@ async def webhook_trakt(request: Request) -> JSONResponse:
     )
 
     try:
-        res = process_webhook(
-            payload=payload,
-            headers=dict(request.headers),
+        res = await _run_media_webhook(
+            request, "plex", process_webhook, payload,
             raw=raw,
             logger=log,
             cfg=target_cfg,
@@ -1728,7 +1761,6 @@ async def webhook_trakt(request: Request) -> JSONResponse:
         f"plex-webhook: done action={res.get('action')} status={res.get('status')}",
         "DEBUG",
     )
-    _emit_scheduler_webhook_event("plex", payload, res)
     return JSONResponse(
         {"ok": True, **{k: v for k, v in res.items() if k != "error"}},
         status_code=200,
@@ -1806,9 +1838,8 @@ async def webhook_plexwatcher(request: Request) -> JSONResponse:
     if event and event != "media.rate":
         return JSONResponse({"ok": True, "ignored": True}, status_code=200)
 
-    res = pxw_process(
-        payload,
-        dict(request.headers),
+    res = await _run_media_webhook(
+        request, "plexwatcher", pxw_process, payload,
         raw=raw,
         logger=log,
         cfg_override=target_cfg,
@@ -1871,8 +1902,6 @@ async def webhook_kodiwatcher_pair(request: Request) -> JSONResponse:
 
 @router.post("/webhook/kodiwatcher")
 async def webhook_kodiwatcher(request: Request) -> JSONResponse:
-    from starlette.concurrency import run_in_threadpool
-
     from providers.scrobble.kodi import addon as kodi_addon
 
     cfg = load_config() or {}
@@ -1949,8 +1978,6 @@ async def webhook_stremio_manifest(request: Request, token: str) -> JSONResponse
 
 @router.get("/webhook/stremio/{token}/player/{rest:path}")
 async def webhook_stremio_player(request: Request, token: str, rest: str) -> JSONResponse:
-    from starlette.concurrency import run_in_threadpool
-
     from providers.scrobble.stremio import addon as stremio_addon
 
     cfg = load_config() or {}

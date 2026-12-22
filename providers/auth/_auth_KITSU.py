@@ -11,7 +11,7 @@ from typing import Any
 import requests
 
 from cw_platform.app_version import user_agent
-from cw_platform.config_base import load_config, save_config
+from cw_platform.config_base import load_config, provider_refresh, save_config
 from cw_platform.provider_instances import ensure_instance_block, normalize_instance_id, resolve_provider_block
 from ._auth_base import AuthManifest, AuthStatus
 
@@ -108,7 +108,7 @@ def clear_oauth(block: dict[str, Any]) -> None:
 def refresh_token(cfg: Mapping[str, Any] | None = None, *, instance_id: Any = None,
                   rejected_token: str | None = None) -> dict[str, Any]:
     inst = normalize_instance_id(instance_id)
-    with instance_lock(inst):
+    with instance_lock(inst), provider_refresh("kitsu"):
         generation = _GENERATIONS.get(inst, 0)
         full = load_config()
         current = resolve_provider_block(full, "kitsu", inst)

@@ -353,7 +353,7 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
             if notice not in review.notices:
                 review.notices.append(notice)
 
-    for pair in pairs:
+    def plan_pair(pair):
         raise_if_cancelled()
         reason = skip_reason(pair)
         if not reason and review is not None and review.allowed_features is not None and "history" not in review.allowed_features:
@@ -362,7 +362,7 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
             reason = "Status mapping failed while planning. Refresh the plan to retry."
         if reason:
             report_skipped(ctx, pair, reason)
-            continue
+            return
         summary = summaries[pair.get("id")] = dict(state="checking", preview=preview, dry_run=dry_run,
             matched=0, unmatched=0, proposed=0, unchanged=0, excluded=0, recovered=0, updated=0, unresolved=0, errors=0, not_selected=0,
             notes=0, reviewed=0)
@@ -372,7 +372,7 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
             caps = capabilities(scope)
             config = validate_pair(pair)
             if config is None:
-                continue
+                return
             for endpoint in (scope.a, scope.b):
                 if endpoint not in adapters:
                     cls = adapter_class(endpoint.provider)
@@ -538,6 +538,8 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
                         summary["excluded"] += 1
                     continue
                 proposals.append((pair, config, item, a, b, decision, state))
+        except MemoryError:
+            raise
         except Exception as exc:
             code = str(exc)
             if isinstance(exc, _SkippedStatusRead) or _transient_read_failure(exc):
@@ -548,10 +550,13 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
                 publish_status(ctx, pair, "skip", state="skipped", reason=skip)
                 if callable(getattr(ctx, "emit_info", None)):
                     ctx.emit_info(f"[!] Status mapping skipped for {pair.get('source')} and {pair.get('target')}: {skip}")
-                continue
+                return
             reason = code if re.fullmatch(r"[a-z]{2,20}_status(?:_[a-z]{2,20}){1,5}(?:_http_\d{3})?", code) else type(exc).__name__
             detail = _failure_detail(exc)
             report(pair, f"Status read or planning failed ({reason}{'; ' + detail if detail else ''}). Refresh before retrying.{_explanation(reason, ' ')}", error=True)
+
+    for pair in pairs:
+        plan_pair(pair)
 
     before_reads = _FreshReads(adapters)
     written = []
@@ -621,6 +626,8 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
                     touched_records.update(records)
                     adapters[target_ep].write(target, decision.desired)
                 written.append(entry)
+            except MemoryError:
+                raise
             except Exception as exc:
                 report(pair, f"Status update could not be verified ({type(exc).__name__}). Review before retrying.", item=shown, error=True)
     except BaseException:
@@ -646,11 +653,15 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
             except SyncCancelled as exc:
                 cancelled = exc
                 continue
+            except MemoryError:
+                raise
             except Exception as exc:
                 errors = [exc] * len(entries)
         for (entry, state), error in zip(entries, errors):
             if error is None:
                 written.append(entry)
+            elif isinstance(error, MemoryError):
+                raise error
             elif isinstance(error, SyncCancelled):
                 cancelled = error
                 _release(store, entry, state)
@@ -689,6 +700,8 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
                     review.on_result("history", source_ep.provider.upper(), target_ep.provider.upper(), source_ep.instance, target_ep.instance, "one-way", {"updated": 1})
                 ctx.emit("apply:done", pair_id=pair.get("id"), provider=target_ep.provider.upper(), instance=target_ep.instance,
                          feature="history", op="update", updated=1, count=1, status_mapping=True)
+        except MemoryError:
+            raise
         except Exception as exc:
             report(pair, f"Status update could not be verified ({type(exc).__name__}). Review before retrying.", item=shown, error=True)
     for pair in pairs:

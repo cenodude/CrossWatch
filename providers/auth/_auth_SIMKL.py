@@ -19,7 +19,7 @@ from cw_platform.simkl_http import paced_request, record_outcome, transfer_token
 
 from ._cleanup import cleanup_remote
 from ._auth_base import AuthManifest, AuthProvider, AuthStatus
-from cw_platform.config_base import load_config, save_config
+from cw_platform.config_base import load_config, provider_refresh, save_config
 from cw_platform.provider_instances import ensure_instance_block, ensure_provider_block, normalize_instance_id
 from providers.sync.simkl._common import simkl_user_agent
 
@@ -439,7 +439,7 @@ class SimklAuth(AuthProvider):
         margin_s: int = 0,
     ) -> dict[str, Any]:
         inst = normalize_instance_id(instance_id)
-        with _refresh_lock(inst):
+        with _refresh_lock(inst), provider_refresh("simkl"):
             cfgd: dict[str, Any] = load_config() or {}
             blk = ensure_instance_block(cfgd, "simkl", inst)
             version = auth_version(blk)

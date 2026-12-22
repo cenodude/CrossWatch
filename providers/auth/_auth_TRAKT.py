@@ -13,7 +13,7 @@ import requests
 
 from ._auth_base import AuthManifest, AuthStatus
 from cw_platform.app_version import user_agent as http_user_agent
-from cw_platform.config_base import load_config, save_config
+from cw_platform.config_base import load_config, provider_refresh, save_config
 from cw_platform.provider_instances import ensure_instance_block, ensure_provider_block, normalize_instance_id
 
 try:
@@ -512,10 +512,11 @@ class _TraktProvider:
         log("TRAKT: tokens stored", level="SUCCESS", module="AUTH")
         return {"ok": True, "status": "ok"}
 
-    def refresh(self, cfg: dict[str, Any] | None = None, *, instance_id: Any = None, margin_s: int = 120) -> dict[str, Any]:
+    def refresh(self, cfg: dict[str, Any] | None = None, *, instance_id: Any = None, margin_s: int = 120,
+                rejected_token: str | None = None) -> dict[str, Any]:
         inst_key = normalize_instance_id(instance_id)
-        with _refresh_lock(inst_key):
-            cfg = cfg or _load_config()
+        with _refresh_lock(inst_key), provider_refresh("trakt"):
+            cfg = _load_config()
             inst, _, tr = _blocks(cfg, inst_key)
             c = _client(cfg, inst)
 
@@ -523,7 +524,8 @@ class _TraktProvider:
                 exp = int(tr.get("expires_at") or 0)
             except Exception:
                 exp = 0
-            if str(tr.get("access_token") or "").strip() and exp and exp > (_now() + max(0, int(margin_s))):
+            token = str(tr.get("access_token") or "").strip()
+            if token and token != rejected_token and exp and exp > (_now() + max(0, int(margin_s))):
                 return {"ok": True, "status": "fresh", "expires_at": exp}
 
             mode = normalize_auth_method(None, tr)
@@ -606,6 +608,15 @@ class _TraktProvider:
 
 
 PROVIDER = _TraktProvider()
+
+
+def webhook_retry_config(rejected_token: str) -> dict[str, Any] | None:
+    if not PROVIDER.refresh(rejected_token=rejected_token).get("ok"):
+        return None
+    block = _load_config().get("trakt") or {}
+    if not block.get("access_token") or block["access_token"] == rejected_token:
+        return None
+    return {"trakt": block}
 
 
 def needs_refresh(block: Mapping[str, Any] | None, margin_s: int = REFRESH_MARGIN_S) -> bool:
