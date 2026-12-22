@@ -1285,12 +1285,23 @@ async def _lifespan(app: Any) -> AsyncIterator[None]:
 
 app.router.lifespan_context = _lifespan
 
+_VIEW_EDIT_PATHS = ("/api/tracker/", "/api/manual/", "/api/profile/shelf", "/api/maintenance/", "/api/backups/restore", "/api/editor", "/api/watchlist/")
+_INDEX_EDIT_PATHS = (*_VIEW_EDIT_PATHS, "/api/profile/tracker-status", "/api/profile/fix-match", "/api/profile/history/", "/api/profile/hub-accounts",
+                     "/api/config", "/api/user-profiles", "/api/provider-instances")
+
 # Middleware: disable caching for API responses
 @app.middleware("http")
 async def cache_headers_for_api(request: Request, call_next):
-    resp = await call_next(request)
     path = request.url.path
-    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and resp.status_code < 400 and not path.endswith("/preview") and path not in {"/api/editor/origin", "/api/editor/episode-alignment"} and path.startswith(("/api/tracker/", "/api/manual/", "/api/profile/shelf", "/api/maintenance/", "/api/backups/restore", "/api/editor", "/api/watchlist/")):
+    writes = request.method in {"POST", "PUT", "PATCH", "DELETE"} and not path.endswith("/preview") and path not in {"/api/editor/origin", "/api/editor/episode-alignment"}
+    edits = writes and path.startswith(_INDEX_EDIT_PATHS)
+    if edits:
+        from services import profile_history_store
+        profile_history_store.edited()
+    resp = await call_next(request)
+    if edits and resp.status_code < 400:
+        profile_history_store.edited()
+    if writes and resp.status_code < 400 and path.startswith(_VIEW_EDIT_PATHS):
         from services.view_cache import CACHES
         for view_cache in CACHES:
             if path.startswith(("/api/maintenance/", "/api/backups/restore")):

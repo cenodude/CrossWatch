@@ -46,6 +46,19 @@
       "interactiveSync": "Interaktiver Abgleich",
       "editorKicker": "EDITOR"
     },
+    "search": {
+      "open": "Suchen",
+      "placeholder": "Titel, Seiten und Einstellungen suchen",
+      "label": "CrossWatch durchsuchen",
+      "titles": "Titel",
+      "pages": "Seiten",
+      "actions": "Aktionen",
+      "recent": "Zuletzt verwendet",
+      "searching": "Suche läuft...",
+      "empty": "Keine Ergebnisse für {{query}}",
+      "failed": "Die Titelsuche ist gerade nicht verfügbar.",
+      "move": "Navigieren"
+    },
     "help": {
       "title": "CrossWatch-Hilfe"
     },

@@ -46,6 +46,19 @@
       "interactiveSync": "Đồng bộ tương tác",
       "editorKicker": "TRÌNH CHỈNH SỬA"
     },
+    "search": {
+      "open": "Tìm kiếm",
+      "placeholder": "Tìm tựa phim, trang và cài đặt",
+      "label": "Tìm kiếm trong CrossWatch",
+      "titles": "Tựa phim",
+      "pages": "Trang",
+      "actions": "Thao tác",
+      "recent": "Gần đây",
+      "searching": "Đang tìm...",
+      "empty": "Không có kết quả cho {{query}}",
+      "failed": "Hiện không thể tìm tựa phim.",
+      "move": "Di chuyển"
+    },
     "help": {
       "title": "Trợ giúp CrossWatch"
     },

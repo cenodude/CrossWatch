@@ -395,6 +395,13 @@ _NAV_BELL = (
     'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/>'
     '<path d="M9 17a3 3 0 0 0 6 0"/></svg><span class="cw-notifications-count" hidden aria-hidden="true"></span></button>'
 )
+_NAV_SEARCH = (
+    '<button id="cw-search-button" class="cw-search-trigger" type="button" aria-haspopup="dialog" '
+    'aria-label="[[t:navigation.search.open]]" title="[[t:navigation.search.open]]">'
+    '<span class="material-symbols-rounded" aria-hidden="true">search</span>'
+    '<span class="cw-search-trigger-text" aria-hidden="true">[[t:navigation.search.placeholder]]</span>'
+    '<kbd class="cw-search-trigger-key" aria-hidden="true">Ctrl K</kbd></button>\n  '
+)
 _NAV_ASK_LABELS = {"full": "on", "wiki": "wiki", "off": "off"}
 
 
@@ -547,7 +554,7 @@ def _finish_primary_nav(html: str, *, ask_mode: str | None = None) -> str:
     rest.append(inner[cursor:])
     nav = '<nav class="tabs" aria-label="[[t:navigation.primary]]" id="cw-primary-navigation">'
     body = '<div id="cw-mobile-navigation" class="cw-mobile-navigation">' + "".join(panel) + "</div>" + "".join(rest)
-    return html[:start] + _NAV_TOGGLE + nav + body + html[inner_end:]
+    return html[:start] + _NAV_SEARCH + _NAV_TOGGLE + nav + body + html[inner_end:]
 
 
 def _profile_bulk_bar(bar_id: str, scope: str) -> str:
@@ -1253,6 +1260,7 @@ __CW_I18N_HEAD__
 <link rel="stylesheet" href="/assets/ui-shell.css?v=__CW_VERSION__">
 <link rel="stylesheet" href="/assets/css/account-menu.css?v=__CW_VERSION__">
 <link id="cw-notifications-css" rel="stylesheet" href="/assets/css/notifications.css?v=__CW_VERSION__">
+<link rel="stylesheet" href="/assets/css/global-search.css?v=__CW_VERSION__">
 <link rel="stylesheet" href="/assets/css/app-users.css?v=__CW_VERSION__">
 <link rel="stylesheet" href="/assets/css/user-profile-wizard.css?v=__CW_VERSION__">
 <link rel="stylesheet" href="/assets/css/ai-settings.css?v=__CW_VERSION__">
@@ -2678,7 +2686,7 @@ __CW_ASSET_BLOCK__
 <script>(()=>{const panes='#page-settings .cw-settings-pane',nav='#cw-settings-nav .cw-settings-nav-btn',norm=v=>String(v||'overview').trim().toLowerCase(),apply=p=>{const name=norm(p);let found=false;document.querySelectorAll(panes).forEach(n=>{const on=norm(n.dataset.pane)===name;n.classList.toggle('active',on);found=found||on});if(!found){const first=norm(document.querySelector(panes)?.dataset?.pane);if(first&&first!==name)return apply(first)}document.querySelectorAll(nav).forEach(b=>{const on=norm(b.dataset.pane)===name;b.classList.toggle('active',on);b.setAttribute('aria-current',on?'page':'false')});window.__cwSettingsPane=name;delete document.documentElement.dataset.cwInitialPane;document.dispatchEvent(new CustomEvent('cw-settings-pane-changed',{detail:{pane:name}}))};window.cwSettingsSelect=p=>{const changed=norm(p)!==window.__cwSettingsPane;apply(p);const main=document.getElementById('cw-settings-left');if(changed&&main&&window.innerWidth<1200)main.scrollIntoView({behavior:'instant',block:'start'})};apply(window.__cwSettingsPane||'overview');document.addEventListener('DOMContentLoaded',()=>apply(window.__cwSettingsPane||'overview'),{once:true});document.addEventListener('tab-changed',e=>((e?.detail?.id||e?.detail?.tab)==='settings')&&setTimeout(()=>apply(window.__cwSettingsPane||'overview'),0))})();</script>
 <script>(()=>{const sync=e=>{const pane=String(e?.detail?.pane||window.__cwSettingsPane||'overview').toLowerCase();document.querySelectorAll('#cw-settings-menu .cw-menu-item[data-settings-pane]').forEach(item=>{const active=item.dataset.settingsPane===pane;item.classList.toggle('active',active);if(active)item.setAttribute('aria-current','page');else item.removeAttribute('aria-current')})};document.addEventListener('cw-settings-pane-changed',sync);document.addEventListener('DOMContentLoaded',sync,{once:true})})();</script>
 
-<script>(()=>{const ready=()=>{const input=document.querySelector('#cw-settings-nav .cw-settings-search input'),items=[...document.querySelectorAll('#cw-settings-nav .cw-settings-nav-btn')];if(!input||!items.length)return;const apply=()=>{const q=input.value.trim().toLowerCase();items.forEach(btn=>{btn.hidden=!!q&&!btn.textContent.toLowerCase().includes(q)})};input.addEventListener('input',apply);document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&String(e.key).toLowerCase()==='k'){e.preventDefault();window.showTab?.('settings');setTimeout(()=>input.focus(),0)}})};document.readyState==='loading'?document.addEventListener('DOMContentLoaded',ready,{once:true}):ready()})();</script>
+<script>(()=>{const ready=()=>{const input=document.querySelector('#cw-settings-nav .cw-settings-search input'),items=[...document.querySelectorAll('#cw-settings-nav .cw-settings-nav-btn')];if(!input||!items.length)return;const apply=()=>{const q=input.value.trim().toLowerCase();items.forEach(btn=>{btn.hidden=!!q&&!btn.textContent.toLowerCase().includes(q)})};input.addEventListener('input',apply)};document.readyState==='loading'?document.addEventListener('DOMContentLoaded',ready,{once:true}):ready()})();</script>
 
 <script>(()=>{const scrollTo=id=>document.getElementById(id)?.scrollIntoView({behavior:'smooth',block:'start'});window.cwSyncJump=()=>window.cwSettingsSelect?.('sync');window.cwProvidersJump=sectionId=>{if(sectionId==='sec-sync')return window.cwSyncJump?.();window.cwSettingsSelect?.('providers');setTimeout(()=>{window.openSection?.(sectionId);scrollTo(sectionId)},0)};window.cwOverviewJump=(sectionId,authGroupId='')=>{if(sectionId==='sec-sync')return window.cwSyncJump?.();return(window.cwSettingsSelect?.('providers'),setTimeout(async()=>{if(sectionId==='sec-auth'){window.openSection?.('sec-auth');try{await window.mountAuthProviders?.()}catch{}if(authGroupId){window.openSection?.(authGroupId);scrollTo(authGroupId)}else scrollTo('sec-auth');return}window.openSection?.(sectionId);scrollTo(sectionId)},0))}})();</script>
 <script>
@@ -3611,6 +3619,7 @@ __CW_I18N_HEAD__
 <link rel="stylesheet" href="/assets/ui-shell.css?v=__CW_VERSION__">
 <link rel="stylesheet" href="/assets/css/account-menu.css?v=__CW_VERSION__">
 <link id="cw-notifications-css" rel="stylesheet" href="/assets/css/notifications.css?v=__CW_VERSION__">
+<link rel="stylesheet" href="/assets/css/global-search.css?v=__CW_VERSION__">
 <link rel="stylesheet" href="/assets/css/profile-page.css?v=__CW_VERSION__">
 <link rel="stylesheet" href="/assets/css/ai-settings.css?v=__CW_VERSION__">
 <link rel="preload" href="/assets/fonts/material-symbols-rounded-full-v355.woff2" as="font" type="font/woff2" crossorigin>

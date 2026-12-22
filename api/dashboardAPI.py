@@ -13,7 +13,7 @@ import time
 import traceback
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any, Mapping, cast
+from typing import Any, Callable, Mapping, cast
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
@@ -185,6 +185,7 @@ def _dashboard_widgets_version(
     state_features: set[str],
     profile: str,
     limits: dict[str, int],
+    config_stamp: Callable[[Any], str] | None = None,
 ) -> str:
     try:
         from cw_platform.local_db import state as sqlite_state
@@ -203,7 +204,7 @@ def _dashboard_widgets_version(
         "state": state_fp,
         "policy": policy_fp,
         "activity": _dashboard_activity_stamp(base_path, requested),
-        "config": _dashboard_config_stamp(base_path),
+        "config": (config_stamp or _dashboard_config_stamp)(base_path),
         "media_scope": MediaScope(cfg).fingerprint(),
         "tracker": _dashboard_tracker_stamp(base_path, cfg, requested),
         "alias": _dashboard_alias_stamp(requested),

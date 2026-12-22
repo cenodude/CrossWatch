@@ -46,6 +46,19 @@
       "interactiveSync": "Interactieve synchronisatie",
       "editorKicker": "EDITOR"
     },
+    "search": {
+      "open": "Zoeken",
+      "placeholder": "Zoek titels, pagina's en instellingen",
+      "label": "Zoeken in CrossWatch",
+      "titles": "Titels",
+      "pages": "Pagina's",
+      "actions": "Acties",
+      "recent": "Recent",
+      "searching": "Zoeken...",
+      "empty": "Geen resultaten voor {{query}}",
+      "failed": "Titels zoeken is nu niet beschikbaar.",
+      "move": "Navigeren"
+    },
     "help": {
       "title": "CrossWatch Help"
     },

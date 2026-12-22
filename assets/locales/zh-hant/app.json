@@ -46,6 +46,19 @@
       "interactiveSync": "互動式同步",
       "editorKicker": "編輯器"
     },
+    "search": {
+      "open": "搜尋",
+      "placeholder": "搜尋影片、頁面和設定",
+      "label": "搜尋 CrossWatch",
+      "titles": "影片",
+      "pages": "頁面",
+      "actions": "操作",
+      "recent": "最近",
+      "searching": "正在搜尋...",
+      "empty": "沒有與 {{query}} 相符的結果",
+      "failed": "影片搜尋暫時無法使用。",
+      "move": "選擇"
+    },
     "help": {
       "title": "CrossWatch 說明"
     },

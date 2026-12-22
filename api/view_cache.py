@@ -40,6 +40,11 @@ def _statistics_revision(base: Path) -> Any:
     return tuple(tuple(row) for row in conn.execute("SELECT key,updated_at FROM statistics_meta ORDER BY key"))
 
 
+def _settling(raw: Any) -> bool:
+    value = raw[1] if isinstance(raw, tuple) and len(raw) > 1 else None
+    return isinstance(value, tuple) and bool(value) and value[-1] is True
+
+
 def _context(request: Request, arguments: dict[str, Any]) -> Any:
     from api import profileAPI
     from api.appAuthAPI import effective_request_profile_id
@@ -61,6 +66,7 @@ def _context(request: Request, arguments: dict[str, Any]) -> Any:
     scope: Any = (str(Path(CONFIG).resolve()), ctx[2], digest(access), profile)
     shelf = lambda: _stamp(shelf_store._path(owner))
     source: Callable[[], Any]
+    settling: Callable[[Any], bool] | None = None
     if path.startswith("/api/tracker/"):
         from api import trackerAPI
 
@@ -74,19 +80,39 @@ def _context(request: Request, arguments: dict[str, Any]) -> Any:
         from cw_platform.local_db import state as sqlite_state
 
         if path == "/api/profile/airing":
-            source = lambda: (_AIRING_FORMAT, profileAPI.history_cache_version(cfg, "synced", profile), profileAPI.history_cache_version(cfg, "scrobble", profile),
-                              hub_tracker.revision(cfg, request, arguments.get("user_profile", ""), arguments.get("tracker_instance", "")))
+            settling = _settling
+
+            def airing_source() -> Any:
+                synced = profileAPI.history_cache_version(cfg, "synced", profile)
+                scrobble = profileAPI.history_cache_version(cfg, "scrobble", profile)
+                ready = profileAPI.history_index_ready(cfg, "synced", profile, synced) and profileAPI.history_index_ready(cfg, "scrobble", profile, scrobble)
+                return (_AIRING_FORMAT, synced, scrobble,
+                        hub_tracker.revision(cfg, request, arguments.get("user_profile", ""), arguments.get("tracker_instance", "")), not ready)
+
+            source = airing_source
         elif path == "/api/profile/collection":
-            source = lambda: (profileAPI.collection_cache_fingerprint(), shelf(),
-                              profileAPI.history_cache_version(cfg, "synced", profile) if arguments.get("shelf") == "unwatched" else None,
-                              hub_tracker.revision(cfg, request, arguments.get("user_profile", ""), arguments.get("tracker_instance", "")))
+            unwatched = arguments.get("shelf") == "unwatched"
+            settling = _settling
+
+            def collection_source() -> Any:
+                synced = profileAPI.history_cache_version(cfg, "synced", profile) if unwatched else None
+                ready = profileAPI.collection_index_ready(profile) and (not unwatched or profileAPI.history_index_ready(cfg, "synced", profile, synced))
+                return (profileAPI.collection_cache_fingerprint(), shelf(), synced,
+                        hub_tracker.revision(cfg, request, arguments.get("user_profile", ""), arguments.get("tracker_instance", "")), not ready)
+
+            source = collection_source
         elif path in {"/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist"}:
             from services import profile_history
             kind = arguments.get("source", "synced") if path.endswith("/history") else path.rsplit("/", 1)[1]
+            settling = _settling
 
             def history_source() -> Any:
                 version = profileAPI.history_cache_version(cfg, kind, profile)
-                return (_STABLE_FORMAT, version, hub_tracker.revision(cfg, request, arguments.get("user_profile", ""), arguments.get("tracker_instance", "")), profile_history.review_revision()) if version else ""
+                if not version:
+                    return ""
+                ready = profileAPI.history_index_ready(cfg, kind, profile, version) and (
+                    profile_history.normalize_source(kind) != "synced" or profileAPI.history_index_ready(cfg, "ratings", profile))
+                return (_STABLE_FORMAT, version, hub_tracker.revision(cfg, request, arguments.get("user_profile", ""), arguments.get("tracker_instance", "")), profile_history.review_revision(), not ready)
 
             source = history_source
         else:
@@ -106,7 +132,7 @@ def _context(request: Request, arguments: dict[str, Any]) -> Any:
             raise RuntimeError("view_source_unavailable")
         return config_revision, value, CURRENT_VERSION
 
-    return Path(CONFIG), scope, revision
+    return Path(CONFIG), scope, revision, settling
 
 
 def _identity_moved(request: Request) -> bool:
@@ -149,7 +175,7 @@ def background_view(function):
         context = _context(request, arguments)
         if isinstance(context, JSONResponse):
             return context
-        base, scope, revision = context
+        base, scope, revision, settling = context
         optional = _OPTIONAL_ARGUMENTS | {"include_keys"} if request.url.path == "/api/profile/ratings" else _OPTIONAL_ARGUMENTS
         query = (request.url.path, {
             key: value for key, value in arguments.items()
@@ -165,11 +191,11 @@ def background_view(function):
             if _identity_moved(request):
                 return None
             fresh = _context(request, arguments)
-            return None if isinstance(fresh, JSONResponse) else fresh
+            return None if isinstance(fresh, JSONResponse) else fresh[:3]
 
         return cache.get(base, scope, query, revision, lambda: function(*args, **build_kwargs), retry=request.query_params.get("retry_view") == "1",
                          max_age=_STABLE_MAX_AGE if path in _AGED_VIEWS else None, reload=reload, watch=_watchable(path, arguments),
-                         known=str(request.query_params.get("view_version") or "").strip())
+                         known=str(request.query_params.get("view_version") or "").strip(), settling=settling)
 
     setattr(wrapped, "__signature__", signature)
     return wrapped

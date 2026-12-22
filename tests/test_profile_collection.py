@@ -1,10 +1,21 @@
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
+import json
 import threading
 
 import pytest
 
 from api import profileAPI
+
+
+class _AllSetUp(set):
+    def __contains__(self, _item: object) -> bool:
+        return True
+
+
+@pytest.fixture(autouse=True)
+def _every_account_set_up(monkeypatch) -> None:
+    monkeypatch.setattr(profileAPI.hub_accounts, "set_up", lambda _cfg: _AllSetUp())
 
 
 def _baseline(items: dict) -> dict:
@@ -15,7 +26,7 @@ def test_collection_cache_survives_unrelated_writes_and_refreshes_changes(tmp_pa
     from cw_platform.local_db import state as sqlite_state
 
     monkeypatch.setattr(profileAPI, "CONFIG_DIR", tmp_path)
-    profileAPI._COLLECTION_INDEX_CACHE.clear()
+    profileAPI.clear_collection_indexes()
     item = {"type": "movie", "title": "One", "ids": {"tmdb": "1"}}
     sqlite_state.save_feature_baseline(tmp_path, provider="PLEX", feature="collection", items={"tmdb:1": item})
     loads = []
@@ -44,7 +55,7 @@ def test_collection_concurrent_requests_share_build_and_retry_failure(monkeypatc
     waiting = threading.Event()
     release = threading.Event()
     loads = []
-    profileAPI._COLLECTION_INDEX_CACHE.clear()
+    profileAPI.clear_collection_indexes()
     original_result = profileAPI.Future.result
 
     def result(future, *args, **kwargs):
@@ -77,12 +88,12 @@ def test_collection_concurrent_requests_share_build_and_retry_failure(monkeypatc
                 with pytest.raises(ValueError, match="failed build"):
                     task.result()
         else:
-            assert first.result() == second.result()
+            assert first.result() is second.result()
     assert len(loads) == 1
     assert not profileAPI._COLLECTION_BUILDS
     if fail:
         recovered = profileAPI._collection_index({}, {}, "", ("concurrent", fail))
-        assert recovered[1]["all"] == 0
+        assert recovered.counts["all"] == 0
 
 
 def test_profile_collection_merges_owned_sources_for_user_profile() -> None:
@@ -342,3 +353,84 @@ def test_profile_collection_single_provider_has_no_coverage(monkeypatch) -> None
     assert "partial" not in payload
     assert payload["providers"] == [{"provider": "plex", "count": 1}]
     assert payload["total"] == 1
+
+
+def test_collection_index_lives_in_a_file_and_reopens_without_a_rebuild() -> None:
+    profileAPI.clear_collection_indexes()
+    state = {"providers": {
+        "PLEX": _baseline({
+            "tmdb:1": {"type": "movie", "title": "One", "ids": {"tmdb": "1"}},
+            "tmdb:2": {"type": "show", "title": "Two", "ids": {"tmdb": "2"}},
+        }),
+        "TRAKT": _baseline({"tmdb:3": {"type": "movie", "title": "Three", "ids": {"tmdb": "3"}}}),
+    }}
+    loads = []
+
+    def loader():
+        loads.append(1)
+        return state
+
+    first = profileAPI._collection_index(loader, {}, "", ("file", 1))
+    assert first.store.path is not None and first.store.path.is_file()
+    with profileAPI._COLLECTION_CACHE_LOCK:
+        profileAPI._COLLECTION_INDEXES.clear()
+    again = profileAPI._collection_index(loader, {}, "", ("file", 1))
+    assert len(loads) == 1
+    assert again.counts == first.counts
+    assert [row["title"] for row in again.get("movie:1")] == ["One"]
+    assert again.get("movie:9") is None
+    assert again.first_with_shelf("tv:2")["title"] == "Two"
+    assert again.first_with_shelf("tv:3") is None
+    assert again.on_server_shelves({"movie:1": {}, "movie:3": {}, "tv:9": {}}) == {"movie:1"}
+    profileAPI._collection_index(loader, {}, "", ("file", 2))
+    assert len(loads) == 2
+    assert first.store.path.exists()
+    profileAPI._collection_index(loader, {}, "", ("file", 3))
+    assert not first.store.path.exists()
+    profileAPI.clear_collection_indexes()
+
+
+def test_an_older_build_finishing_late_keeps_the_newer_index() -> None:
+    profileAPI.clear_collection_indexes()
+    release = threading.Event()
+    entered = threading.Event()
+
+    def slow():
+        entered.set()
+        assert release.wait(5)
+        return {"providers": {"PLEX": _baseline({"tmdb:1": {"type": "movie", "title": "Old", "ids": {"tmdb": "1"}}})}}
+
+    fresh = {"providers": {"PLEX": _baseline({"tmdb:1": {"type": "movie", "title": "New", "ids": {"tmdb": "1"}}})}}
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        old = pool.submit(profileAPI._collection_index, slow, {}, "", ("race", 1))
+        assert entered.wait(5)
+        new = profileAPI._collection_index(fresh, {}, "", ("race", 2))
+        release.set()
+        old.result()
+    assert new.available()
+    assert profileAPI._COLLECTION_INDEXES[("", "race", 2)] is new
+    assert profileAPI._collection_index(fresh, {}, "", ("race", 2)).get("movie:1")[0]["title"] == "New"
+    profileAPI.clear_collection_indexes()
+
+
+def test_collection_key_ignores_config_saves_that_do_not_change_its_titles(tmp_path, monkeypatch) -> None:
+    from cw_platform import config_base
+
+    monkeypatch.setattr(profileAPI, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(config_base, "CONFIG", tmp_path)
+    monkeypatch.setattr(profileAPI.hub_accounts, "set_up", lambda cfg: {("TRAKT", "default")} if (cfg.get("trakt") or {}).get("access_token") else set())
+    current: dict = {}
+    monkeypatch.setattr(profileAPI, "load_config", lambda: current)
+
+    def key(cfg: dict) -> str:
+        current.clear()
+        current.update(cfg)
+        (tmp_path / "config.json").write_text(json.dumps(cfg))
+        return profileAPI._collection_config_digest()
+
+    base = {"trakt": {"access_token": "one"}, "ui": {"theme": "dark"}}
+    first = key(base)
+    assert key({**base, "trakt": {"access_token": "two"}, "ui": {"theme": "light"}, "scheduling": {"enabled": True}}) == first
+    assert key({**base, "trakt": {}}) != first
+    assert key({**base, "hub": {"excluded": {"collection": ["TRAKT:default"]}}}) != first
+    assert key({**base, "user_profiles": {"family": {"name": "Family", "instances": {"PLEX": ["default"]}}}}) != first

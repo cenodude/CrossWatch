@@ -55,7 +55,7 @@
   const VIEW_AS_PATHS = [
     "/api/profile/collection", "/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist", "/api/profile/title", "/api/profile/airing",
     "/api/playback_progress/", "/api/watch/currently_watching", "/api/state/wall", "/api/insights", "/api/status",
-    "/api/dashboard/widgets", "/api/events/feed", "/api/events/titles",
+    "/api/dashboard/widgets", "/api/events/feed", "/api/events/titles", "/api/profile/search",
   ];
   const viewAsState = { id: "", label: "" };
   const viewingAs = () => !!viewAsState.id;
@@ -63,7 +63,7 @@
   const TRACKER_PICK_PATHS = new Set([...DISPLAY_TIME_PATHS, "/api/profile/tracker-reviews", "/api/profile/airing"]);
   const pickedTracker = () => { try { return window.localStorage?.getItem(TRACKER_PICK_KEY) || ""; } catch { return ""; } };
   let hubLinkSearch = null;
-  let hubLinkAction = (() => {
+  const readHubLink = () => {
     const raw = String(window.location?.hash || "");
     const at = raw.indexOf("?");
     if (at < 0) return null;
@@ -78,7 +78,8 @@
     const rest = query.toString();
     try { window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}${raw.slice(0, at)}${rest ? `?${rest}` : ""}`); } catch {}
     return action.tool || action.month || action.year ? action : null;
-  })();
+  };
+  let hubLinkAction = readHubLink();
   const takeHubSearch = (tab, types = []) => {
     if (!hubLinkSearch || hubLinkSearch.tab !== tab || hubLinkSearch.taken) return { search: "", type: "" };
     hubLinkSearch.taken = true;
@@ -9364,6 +9365,7 @@
         location.href = `/profile${location.hash}`;
         return;
       }
+      if (location.hash.includes("?")) hubLinkAction = readHubLink() || hubLinkAction;
       const key = tabFromHash();
       if (key) selectTab(key, { fromHash: true });
     });

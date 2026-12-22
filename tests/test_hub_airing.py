@@ -260,7 +260,7 @@ def test_airing_build_does_not_block_other_cached_pages_and_survives_restart(tmp
     regular, airing = ViewCache(), ViewCache()
     monkeypatch.setattr(view_cache, "CACHE", regular)
     monkeypatch.setattr(view_cache, "AIRING_CACHE", airing)
-    monkeypatch.setattr(view_cache, "_context", lambda request, arguments: (tmp_path, arguments.get("user_profile", ""), lambda: 1))
+    monkeypatch.setattr(view_cache, "_context", lambda request, arguments: (tmp_path, arguments.get("user_profile", ""), lambda: 1, None))
     entered, release = Event(), Event()
     app = FastAPI()
 

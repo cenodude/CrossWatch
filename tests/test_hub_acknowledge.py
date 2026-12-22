@@ -94,7 +94,7 @@ def client(monkeypatch):
     index = _index()
     profiles: list[str] = []
 
-    def lookup(cfg, profile_id, source):
+    def lookup(cfg, profile_id, source, *, settle=True):
         profiles.append(profile_id)
         return index, "v1"
 
