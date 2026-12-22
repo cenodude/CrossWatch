@@ -151,6 +151,16 @@ def mark_dirty_for_groups(conn: sqlite3.Connection, group_ids: Iterable[Any]) ->
         )
 
 
+def mark_previous_failures_dirty(conn: sqlite3.Connection, group_id: int, last_event_at: int, status: str) -> None:
+    conn.execute(
+        "UPDATE event_titles SET dirty=1 WHERE dirty=0 AND id IN ("
+        "SELECT e.title_id FROM event_groups g JOIN events e ON e.group_id=g.id AND e.created_at=g.last_event_at "
+        "WHERE g.id=? AND g.acknowledged_at IS NULL AND (g.last_event_at<>? OR g.status<>?) "
+        "AND e.event_type IN ('write_failed','unresolved_recorded') AND e.title_id>0)",
+        (group_id, last_event_at, status),
+    )
+
+
 def mark_dirty_for_events(conn: sqlite3.Connection, event_ids: Iterable[Any]) -> None:
     ids = [int(e) for e in event_ids if e is not None]
     for i in range(0, len(ids), _CHUNK):

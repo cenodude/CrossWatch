@@ -10,7 +10,7 @@ import time
 from typing import Any
 
 from .db import get_conn
-from .titles import drop_orphans, mark_dirty_for_groups, prune as prune_titles, refresh_dirty
+from .titles import drop_orphans, mark_dirty_for_events, mark_dirty_for_groups, prune as prune_titles, refresh_dirty
 
 _LOG = logging.getLogger("crosswatch.event_archive")
 
@@ -19,7 +19,7 @@ THREAD_DAYS = {"sync": 365, "scrobble": 365, "audit": 90, "capture": 180, "backu
 KEEP_OPEN_DOMAINS = ("sync", "scrobble")
 OPEN_STATUSES = ("failed", "unresolved", "blackboxed")
 REPORT_KEEP = 500
-THREAD_EVENT_CAP = 200
+THREAD_EVENT_CAP = 50
 INTERVAL = DAY
 STARTUP_DELAY = 600
 
@@ -61,19 +61,19 @@ def _trim_threads(c: sqlite3.Connection, cap: int) -> tuple[int, int]:
     ).fetchall()]
     events = 0
     for gid in gids:
-        with _GROUP_LOCK, c:
-            mark_dirty_for_groups(c, (gid,))
         while not _stop.is_set():
             with _GROUP_LOCK, c:
-                n = int(c.execute(
-                    "DELETE FROM events WHERE id IN (SELECT id FROM events WHERE group_id=? "
-                    "ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?)",
+                ids = [int(r[0]) for r in c.execute(
+                    "SELECT id FROM events WHERE group_id=? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
                     (gid, _TRIM_BATCH, cap),
-                ).rowcount or 0)
-                events += n
+                )]
+                if ids:
+                    mark_dirty_for_events(c, ids)
+                    qm = ",".join("?" for _ in ids)
+                    events += int(c.execute(f"DELETE FROM events WHERE id IN ({qm})", ids).rowcount or 0)
                 c.execute("UPDATE event_groups SET run_owned=? WHERE id=?", (int(run_owned(c, gid)), gid))
-                if n < _TRIM_BATCH:
-                    _recompute(c, gid, int(time.time()))
+                if len(ids) < _TRIM_BATCH:
+                    _recompute(c, gid, int(time.time()), incremental=True)
                     break
         if _stop.is_set():
             break

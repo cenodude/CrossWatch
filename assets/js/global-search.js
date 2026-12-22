@@ -633,7 +633,6 @@ function render() {
     if (state.watchedReady && !recent.length && !watched.length) sections.push(node("div", "cw-search-note", T("navigation.search.hint")));
     sections.push(buildGroup(T("navigation.search.recent"), recent));
     sections.push(buildGroup(T("navigation.search.watched"), watched));
-    sections.push(buildGroup(T("navigation.search.actions"), state.entries.filter((entry) => entry.group === "actions").map(entryOption)));
   } else {
     const needle = needleOf(state.query);
     if (needle.length >= QUERY_MIN) {
@@ -662,7 +661,7 @@ function render() {
     }
   }
   const filled = sections.filter(Boolean);
-  if (!filled.length || (!state.options.length && query && !state.loading)) {
+  if (query && (!filled.length || (!state.options.length && !state.loading))) {
     list.replaceChildren(...filled, node("div", "cw-search-note", T("navigation.search.empty", { query: state.query.trim() })));
   } else {
     list.replaceChildren(...filled);

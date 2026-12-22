@@ -207,8 +207,6 @@ CREATE TABLE IF NOT EXISTS event_imports (
 
 _INDEXES = (
     "CREATE INDEX IF NOT EXISTS idx_events_created_at ON events(created_at)",
-    "CREATE INDEX IF NOT EXISTS idx_events_run_id ON events(run_id)",
-    "CREATE INDEX IF NOT EXISTS idx_events_event_type ON events(event_type)",
     "CREATE INDEX IF NOT EXISTS idx_events_source_provider ON events(source_provider)",
     "CREATE INDEX IF NOT EXISTS idx_events_destination_provider ON events(destination_provider)",
     "CREATE INDEX IF NOT EXISTS idx_events_origin_provider ON events(origin_provider)",
@@ -218,8 +216,6 @@ _INDEXES = (
     "CREATE INDEX IF NOT EXISTS idx_events_run_type_group ON events(run_id, event_type, group_id)",
     "CREATE INDEX IF NOT EXISTS idx_events_group_created_id ON events(group_id, created_at, id)",
     "CREATE INDEX IF NOT EXISTS idx_events_domain_created ON events(domain, created_at)",
-    "CREATE INDEX IF NOT EXISTS idx_events_source_kind_created ON events(source_kind, created_at)",
-    "CREATE INDEX IF NOT EXISTS idx_events_severity_created ON events(severity, created_at)",
     "CREATE INDEX IF NOT EXISTS idx_events_type_created ON events(event_type, created_at)",
 )
 
@@ -286,7 +282,17 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
             pass
 
 
+_DROPPED_INDEXES = (
+    "idx_events_run_id",
+    "idx_events_event_type",
+    "idx_events_source_kind_created",
+    "idx_events_severity_created",
+)
+
+
 def _create_indexes(conn: sqlite3.Connection) -> None:
+    for name in _DROPPED_INDEXES:
+        conn.execute(f"DROP INDEX IF EXISTS {name}")
     for stmt in (*_INDEXES, *_GROUP_INDEXES, *_EXTRA_INDEXES):
         conn.execute(stmt)
 

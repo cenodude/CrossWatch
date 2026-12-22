@@ -685,7 +685,7 @@ def _run_feature_issues(conn: sqlite3.Connection, run_id: Any, *, finished: bool
         return {}
 
 
-def _recompute(conn: sqlite3.Connection, group_id: int, now: int) -> None:
+def _recompute(conn: sqlite3.Connection, group_id: int, now: int, *, incremental: bool = False) -> None:
     rows = conn.execute(
         f"SELECT {','.join(_query._COLUMNS)} FROM events WHERE group_id=? ORDER BY created_at ASC, id ASC",
         (group_id,),
@@ -754,6 +754,10 @@ def _recompute(conn: sqlite3.Connection, group_id: int, now: int) -> None:
             _pick(events, "media_type"), _pick(events, "season"), _pick(events, "episode"),
             reason_code or None, reason or None, summary, group_id,
         )
+    if incremental and domain == "sync":
+        _titles.mark_previous_failures_dirty(conn, group_id, max(ts), status)
+    else:
+        _titles.mark_dirty_for_groups(conn, (group_id,))
     conn.execute(
         "UPDATE event_groups SET domain=?, updated_at=?, first_event_at=?, last_event_at=?, event_count=?, "
         "status=?, severity=?, feature=?, operation=?, source_provider=?, source_instance=?, "
@@ -764,7 +768,6 @@ def _recompute(conn: sqlite3.Connection, group_id: int, now: int) -> None:
     )
     if domain == "scrobble":
         conn.execute("UPDATE event_groups SET activity_hash=? WHERE id=?", (_activity_hash(events[0]), group_id))
-    _titles.mark_dirty_for_groups(conn, (group_id,))
 
 
 
@@ -856,7 +859,7 @@ def correlate(*, conn: sqlite3.Connection | None = None, reset: bool = False) ->
                 touched.add(gid)
             _titles.assign(c, all_ids)
             for gid in touched:
-                _recompute(c, gid, now)
+                _recompute(c, gid, now, incremental=not reset)
             if reset:
                 refresh_run_owned(c)
             else:
