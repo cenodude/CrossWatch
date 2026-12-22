@@ -4283,14 +4283,15 @@
   function fitProviderStrip(strip) {
     const more = strip.querySelector("[data-provider-overflow]");
     const chips = [...strip.children].filter((node) => node !== more);
-    if (!more || !strip.clientWidth) return;
-    const style = getComputedStyle(strip);
-    const gap = parseFloat(style.columnGap) || 6;
-    const width = strip.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+    if (!more) return;
     chips.forEach((chip) => { chip.hidden = false; });
     more.hidden = true;
+    const style = getComputedStyle(strip);
+    const gap = parseFloat(style.columnGap) || 6;
+    const width = strip.getBoundingClientRect().width - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+    if (!(width > 0)) return;
     const widths = chips.map((chip) => chip.getBoundingClientRect().width);
-    if (widths.reduce((sum, width) => sum + width, 0) + gap * Math.max(0, chips.length - 1) <= width) return;
+    if (widths.reduce((sum, width) => sum + width, 0) + gap * Math.max(0, chips.length - 1) <= width + 0.5) return;
     more.textContent = `+${chips.length}`;
     more.hidden = false;
     let available = width - more.getBoundingClientRect().width;
