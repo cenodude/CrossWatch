@@ -98,7 +98,7 @@
     },
     "mobile": {
       "shortcutsTitle": "Navigations-Kurzbefehle",
-      "shortcutsHint": "{{fixed}}, «Mehr» und «Profil» bleiben fest. Füge bis zu zwei Kurzbefehle für diesen Browser hinzu.",
+      "shortcutsHint": "{{fixed}}, «Mehr» und «Profil» bleiben fest. Füge bis zu drei Kurzbefehle für diesen Browser hinzu.",
       "shortcutLabel": "Kurzbefehl {{n}}",
       "noShortcut": "Keiner",
       "menu": "Menü",
@@ -593,8 +593,7 @@
       "disabled": "Deaktiviert",
       "failed": "Fehlgeschlagen",
       "synced": "Abgeglichen",
-      "running": "Läuft",
-      "skipped": "Übersprungen"
+      "running": "Läuft"
     }
   },
   "profile": {

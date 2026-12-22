@@ -98,7 +98,7 @@
     },
     "mobile": {
       "shortcutsTitle": "導覽捷徑",
-      "shortcutsHint": "{{fixed}}、更多和個人檔案固定不變。最多可為此瀏覽器新增兩個捷徑。",
+      "shortcutsHint": "{{fixed}}、更多和個人檔案固定不變。最多可為此瀏覽器新增三個捷徑。",
       "shortcutLabel": "捷徑 {{n}}",
       "noShortcut": "無",
       "menu": "選單",
@@ -593,8 +593,7 @@
       "disabled": "已停用",
       "failed": "失敗",
       "synced": "已同步",
-      "running": "執行中",
-      "skipped": "已略過"
+      "running": "執行中"
     }
   },
   "profile": {

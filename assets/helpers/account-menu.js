@@ -128,12 +128,12 @@
     if ($('tab-profile')) choices.push(['profile/overview', 'bar_chart', T("navigation.tabs.hub")], ['history', 'history', T("navigation.account.myHistory"), T("navigation.mobile.short.history")], ['calendar', 'calendar_month', T("navigation.account.calendar")]);
     const storageKey = 'cw.mobile.shortcuts.v1';
     const knownRoute = route => choices.some(item => item[0] === route);
-    const defaults = [knownRoute('profile/overview') ? 'profile/overview' : choices[0]?.[0] || '', knownRoute('calendar') ? 'calendar' : ''];
+    const defaults = [knownRoute('profile/overview') ? 'profile/overview' : choices[0]?.[0] || '', knownRoute('calendar') ? 'calendar' : '', ''];
     const readShortcuts = () => {
       let saved;
       try { saved = JSON.parse(localStorage.getItem(storageKey)); } catch {}
-      const valid = Array.isArray(saved) ? [...new Set(saved.filter(knownRoute))].slice(0, 2) : [];
-      return valid.length ? [valid[0], valid[1] || ''] : defaults.slice();
+      const valid = Array.isArray(saved) ? [...new Set(saved.filter(knownRoute))].slice(0, 3) : [];
+      return valid.length ? [valid[0], valid[1] || '', valid[2] || ''] : defaults.slice();
     };
     const shortcuts = readShortcuts();
     const routeBase = window.location.pathname === '/' ? '' : document.documentElement.dataset.cwRole === 'user' ? '/?main=1' : '/';
@@ -431,18 +431,18 @@
       if (!picker || picker.querySelector('.cw-mobile-shortcuts') || choices.length < 2) return;
       const controls = document.createElement('div');
       controls.className = 'cw-mobile-shortcuts';
-      controls.innerHTML = `<h3>${TH("navigation.mobile.shortcutsTitle")}</h3><p>${TH("navigation.mobile.shortcutsHint", { fixed: fixed.map(item => item[2]).join(', ') })}</p>` + [0, 1].map(index => `<label for="cw-mobile-shortcut-${index}">${TH("navigation.mobile.shortcutLabel", { n: String(index + 1) })}</label><select id="cw-mobile-shortcut-${index}" data-cw-native-select="true">${index ? `<option value="">${TH("navigation.mobile.noShortcut")}</option>` : ''}${choices.map(([route, , label]) => `<option value="${route}">${label}</option>`).join('')}</select>`).join('');
+      controls.innerHTML = `<h3>${TH("navigation.mobile.shortcutsTitle")}</h3><p>${TH("navigation.mobile.shortcutsHint", { fixed: fixed.map(item => item[2]).join(', ') })}</p>` + [0, 1, 2].map(index => `<label for="cw-mobile-shortcut-${index}">${TH("navigation.mobile.shortcutLabel", { n: String(index + 1) })}</label><select id="cw-mobile-shortcut-${index}" data-cw-native-select="true">${index ? `<option value="">${TH("navigation.mobile.noShortcut")}</option>` : ''}${choices.map(([route, , label]) => `<option value="${route}">${label}</option>`).join('')}</select>`).join('');
       picker.querySelector('summary').after(controls);
       const selects = [...controls.querySelectorAll('select')];
       const sync = () => selects.forEach((select, index) => {
         select.value = shortcuts[index];
-        [...select.options].forEach(option => { option.disabled = !!option.value && option.value === shortcuts[1 - index]; });
+        [...select.options].forEach(option => { option.disabled = !!option.value && shortcuts.some((route, other) => other !== index && route === option.value); });
       });
       controls.addEventListener('change', event => {
         const index = selects.indexOf(event.target);
         if (index < 0) return;
         const value = event.target.value;
-        if (value ? shortcuts[1 - index] === value || !knownRoute(value) : !index) return sync();
+        if (value ? shortcuts.some((route, other) => other !== index && route === value) || !knownRoute(value) : !index) return sync();
         shortcuts[index] = event.target.value;
         try { localStorage.setItem(storageKey, JSON.stringify(shortcuts)); } catch {}
         sync();

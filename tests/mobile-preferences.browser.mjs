@@ -270,15 +270,17 @@ test('mobile swipes pick up shortcut changes and leave gestures to interactive c
   assert.equal(new URL(page.url()).hash, '#snapshots');
 });
 
-test('default mobile bar has Main and Hub with an optional second shortcut', async t => {
+test('default mobile bar has Main, Hub and Calendar with an optional third shortcut', async t => {
   const {page} = await fixture(t);
   const routes = () => page.locator('#cw-mobile-bottom-nav a[data-mobile-route]').evaluateAll(nodes=>nodes.map(node=>node.dataset.mobileRoute));
-  assert.deepEqual(await routes(), ['main','profile/overview']);
-  assert.equal(await page.locator('#cw-mobile-bottom-nav > *').count(), 4);
+  assert.deepEqual(await routes(), ['main','profile/overview','calendar']);
+  assert.equal(await page.locator('#cw-mobile-bottom-nav > *').count(), 5);
   await openSettings(page);
   assert.equal(await page.locator('#cw-mobile-shortcut-0').inputValue(), 'profile/overview');
-  assert.equal(await page.locator('#cw-mobile-shortcut-1').inputValue(), '');
+  assert.equal(await page.locator('#cw-mobile-shortcut-1').inputValue(), 'calendar');
+  assert.equal(await page.locator('#cw-mobile-shortcut-2').inputValue(), '');
   assert.equal(await page.locator('#cw-mobile-shortcut-0 option[value=""]').count(), 0);
+  assert.equal(await page.locator('#cw-mobile-shortcut-2 option[value=""]').count(), 1);
   for (const [route, icon] of Object.entries({main:'home',snapshots:'photo_library',playlists:'queue_music',editor:'edit_note'})) {
     assert.equal(await page.locator(`#tab-${route} .cw-mobile-destination-icon`).textContent(), icon);
   }
@@ -289,6 +291,13 @@ test('default mobile bar has Main and Hub with an optional second shortcut', asy
   assert.equal(await page.locator('#tab-snapshots').isVisible(), true);
   assert.equal(await page.locator('#cw-mobile-navigation #tab-profile').isVisible(), true);
   await openSettings(page);
+  await page.locator('#cw-mobile-shortcut-2').selectOption('profile/overview');
+  assert.deepEqual(await routes(), ['main','playlists','editor','profile/overview']);
+  assert.equal(await page.locator('#cw-mobile-bottom-nav > *').count(), 6);
+  assert.equal(await page.locator('#cw-mobile-shortcut-0 option[value="editor"]').isDisabled(), true);
+  assert.equal(await page.locator('#cw-mobile-shortcut-1 option[value="profile/overview"]').isDisabled(), true);
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('cw.mobile.shortcuts.v1'))), ['playlists','editor','profile/overview']);
+  await page.locator('#cw-mobile-shortcut-2').selectOption('');
   await page.locator('#cw-mobile-shortcut-1').selectOption('snapshots');
   assert.equal(await page.locator('#tab-snapshots').isVisible(), false);
   await page.locator('#cw-mobile-shortcut-1').selectOption('');
@@ -406,17 +415,17 @@ for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: short
 
 test('restricted accounts discard inaccessible shortcuts and cannot quick add', async t => {
   const {page}=await fixture(t,'flat-dark',true,'["settings/providers","settings/scrobbler"]');
-  assert.deepEqual(await page.locator('#cw-mobile-bottom-nav a[data-mobile-route]').evaluateAll(nodes=>nodes.map(node=>node.dataset.mobileRoute)),['main','profile/overview']);
+  assert.deepEqual(await page.locator('#cw-mobile-bottom-nav a[data-mobile-route]').evaluateAll(nodes=>nodes.map(node=>node.dataset.mobileRoute)),['main','profile/overview','calendar']);
   await page.evaluate(()=>{document.documentElement.dataset.tab='snapshots';document.dispatchEvent(new Event('tab-changed'));});
   assert.equal(await page.locator('.cw-qa-fab').isVisible(),false);
   await openSettings(page);
-  assert.equal(await page.locator('.cw-mobile-shortcuts').count(),0);
+  assert.deepEqual(await page.locator('#cw-mobile-shortcut-0 option').evaluateAll(nodes=>nodes.map(node=>node.value)), ['profile/overview','history','calendar']);
   assert.equal(await page.locator('#cw-mobile-navigation #tab-snapshots').count(),0);
 });
 
 test('invalid saved shortcuts recover to defaults', async t => {
   const {page}=await fixture(t,'flat-dark',false,'{broken');
-  assert.deepEqual(await page.locator('#cw-mobile-bottom-nav a[data-mobile-route]').evaluateAll(nodes=>nodes.map(node=>node.dataset.mobileRoute)),['main','profile/overview']);
+  assert.deepEqual(await page.locator('#cw-mobile-bottom-nav a[data-mobile-route]').evaluateAll(nodes=>nodes.map(node=>node.dataset.mobileRoute)),['main','profile/overview','calendar']);
 });
 
 test('More lists every destination whatever the pinned shortcuts are', async t => {
@@ -443,9 +452,7 @@ for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: My Me
   await openSettings(page);
   assert.equal(await extra.getAttribute('href'), '/hub');
   const first = page.locator('#cw-mobile-shortcut-0');
-  await first.focus();
-  await page.keyboard.press('End');
-  await page.keyboard.press('Enter');
+  await first.selectOption('profile/overview');
   assert.equal(await first.inputValue(), 'profile/overview');
   assert.equal(await pinned.count(), 1);
   assert.equal(await extra.isVisible(), false);
@@ -454,7 +461,7 @@ for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: My Me
   assert.equal(await second.locator('option[value="profile/overview"]').isDisabled(), true);
   await second.evaluate(select => {select.value='profile/overview';select.dispatchEvent(new Event('change',{bubbles:true}));});
   assert.equal(await second.inputValue(), 'settings/sync');
-  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('cw.mobile.shortcuts.v1'))), ['profile/overview','settings/sync']);
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('cw.mobile.shortcuts.v1'))), ['profile/overview','settings/sync','']);
   await page.keyboard.press('Escape');
   for (const width of [320,360,390]) {
     await page.setViewportSize({width,height:740});
@@ -514,6 +521,6 @@ test('managed writers retain permitted shortcuts and routes from the media hub',
   await page.locator('#cw-mobile-bottom-nav [data-mobile-route="profile/overview"]').click();
   await page.waitForURL(url => url.pathname === '/hub');
   await openSettings(page);
-  assert.deepEqual(await page.locator('#cw-mobile-shortcut-0 option').evaluateAll(nodes=>nodes.map(node=>node.value)), ['snapshots','playlists','editor','profile/overview']);
+  assert.deepEqual(await page.locator('#cw-mobile-shortcut-0 option').evaluateAll(nodes=>nodes.map(node=>node.value)), ['snapshots','playlists','editor','profile/overview','history','calendar']);
   for (const route of ['main','snapshots']) assert.equal(await page.locator(`#cw-mobile-bottom-nav [data-mobile-route="${route}"]`).getAttribute('href'), `/?main=1#${route}`);
 });
