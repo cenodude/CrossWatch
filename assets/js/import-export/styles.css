@@ -114,7 +114,7 @@ html .ie-page .ie-list-actions .ie-select .cw-icon-select-btn{height:34px;min-he
 .ie-status{font-size:12px}
 .ie-status[data-status=ready]{color:var(--cw-theme-success,#76c6a3)}
 .ie-status[data-status=missing_identity],.ie-status[data-status=invalid]{color:var(--cw-theme-warning,#e6b866)}
-.ie-status[data-status=exists],.ie-status[data-status=duplicate],.ie-status[data-status=unsupported]{color:var(--ie-muted)}
+.ie-status[data-status=exists],.ie-status[data-status=same_watch],.ie-status[data-status=duplicate],.ie-status[data-status=unsupported]{color:var(--ie-muted)}
 .ie-page .ie-empty{padding:60px 20px;text-align:center;color:var(--ie-muted)}
 .ie-pagination{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;padding:20px 0 24px;font-size:12px;color:var(--ie-muted)}
 .ie-pagination label{display:flex;align-items:center;gap:8px;padding:0 8px}

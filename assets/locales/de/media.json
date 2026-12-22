@@ -793,7 +793,8 @@
       "invalidField": "Gib jedem Feld einen anderen Namen und Listenfeldern mindestens eine Auswahl.",
       "invalidNoteKey": "Dieser Titel kann keine Notizen haben.",
       "historyChanged": "Der Verlauf hat sich beim Aktualisieren geändert. Bitte erneut versuchen.",
-      "requestFailed": "Anfrage fehlgeschlagen ({{status}})"
+      "requestFailed": "Anfrage fehlgeschlagen ({{status}})",
+      "duplicatesChanged": "Die Duplikate haben sich geändert. Prüfe die Liste erneut, bevor du sie entfernst."
     },
     "detail": {
       "ratedOutOf": "Bewertet mit {{value}}/10",
@@ -1372,6 +1373,15 @@
       "noDuplicates": "Keine möglichen Duplikate gefunden.",
       "removedDuplicates_one": "{{count}} Duplikat entfernt",
       "removedDuplicates_other": "{{count}} Duplikate entfernt",
+      "duplicatesWindowHint_one": "Gleicher Titel und gleiche Episode, innerhalb von {{count}} Stunde gesehen. Die früheste Sichtung bleibt erhalten.",
+      "duplicatesWindowHint_other": "Gleicher Titel und gleiche Episode, innerhalb von {{count}} Stunden gesehen. Die früheste Sichtung bleibt erhalten.",
+      "duplicatesFound_one": "{{count}} Duplikat zu entfernen",
+      "duplicatesFound_other": "{{count}} Duplikate zu entfernen",
+      "keepAll": "In jeder Gruppe einen behalten",
+      "keepAllConfirm_one": "{{count}} Duplikat entfernen? Die früheste Sichtung jeder Gruppe bleibt, und du kannst das rückgängig machen.",
+      "keepAllConfirm_other": "{{count}} Duplikate entfernen? Die früheste Sichtung jeder Gruppe bleibt, und du kannst das rückgängig machen.",
+      "removeDuplicates": "Duplikate entfernen",
+      "kept": "Behalten",
       "allMatch": "Alles Geprüfte stimmt mit TMDB überein.",
       "unchecked_one": "{{count}} Eintrag ist noch nicht geprüft. Starte «Alle prüfen».",
       "unchecked_other": "{{count}} Einträge sind noch nicht geprüft. Starte «Alle prüfen».",

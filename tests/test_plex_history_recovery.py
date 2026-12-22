@@ -1865,3 +1865,47 @@ def test_closed_auto_match_is_hidden_until_worker_releases_single_recovery_slot(
     assert api.client.get("/api/import/plex-recovery/active").json() == {"job":None,"busy":False}
     assert not api.job.suggestions
     assert not service.importer._existing_keys(api.cfg,"default")["history"]
+
+
+def _same_watch_recovery(api, monkeypatch):
+    from cw_platform.modules_registry import load_sync_ops
+    from cw_platform.provider_instances import build_provider_config_view
+    from providers.scrobble import routes
+    monkeypatch.setattr(routes, "tracker_rewatch_window_seconds", lambda cfg=None: 12 * 3600)
+    view = dict(build_provider_config_view(api.cfg, "CROSSWATCH", "default"))
+    view["_cw_history_rewatches"] = True
+    load_sync_ops("CROSSWATCH").add(view, [{**deepcopy(api.job.raw[0]["item"]), "watched_at": "2020-01-01T11:55:00Z"}], feature="history")
+    service._shape(api.job, api.cfg)
+    return {row["original_title"]: row for row in api.job.rows}
+
+
+def test_tautulli_play_minutes_from_a_tracker_play_is_a_same_watch(api, monkeypatch):
+    rows = _same_watch_recovery(api, monkeypatch)
+    assert (rows["Old 0"]["status"], rows["Old 0"]["default_included"]) == ("same_watch", False)
+    assert rows["Old 1"]["status"] == rows["Old 2"]["status"] == "ready"
+    url = f"/api/import/plex-recovery/{api.job.id}"
+    result = api.client.post(url + "/commit", json=dict(import_id=api.job.id, revision=0, mode="ready"))
+    assert result.json()["applied"] == 2
+    assert len(service.importer._existing_keys(api.cfg, "default")["history"]) == 3
+
+
+@pytest.mark.parametrize("bulk", [True, False])
+def test_same_watch_imports_when_selected_or_bulk_under_its_filter(api, monkeypatch, bulk):
+    rows = _same_watch_recovery(api, monkeypatch)
+    url = f"/api/import/plex-recovery/{api.job.id}"
+    payload = dict(import_id=api.job.id, revision=0, status="same_watch", mode="ready") if bulk else \
+        dict(import_id=api.job.id, revision=0, mode="selected", row_ids=[rows["Old 0"]["id"]])
+    result = api.client.post(url + "/commit", json=payload)
+    assert result.status_code == 200, result.text
+    assert result.json()["applied"] == 1
+    stored = service.importer._existing_keys(api.cfg, "default")["history"]
+    assert sorted(item["watched_at"] for item in stored.values()) == ["2020-01-01T11:55:00Z", "2020-01-01T12:00:00Z"]
+
+
+def test_title_guess_near_a_tracker_play_is_a_same_watch(api, monkeypatch):
+    api.job.raw[0].update(recovery_requires_review=True, original_group="guess")
+    rows = _same_watch_recovery(api, monkeypatch)
+    assert (rows["Old 0"]["status"], rows["Old 0"]["default_included"]) == ("same_watch", False)
+    result = api.client.post(f"/api/import/plex-recovery/{api.job.id}/commit",
+                             json=dict(import_id=api.job.id, revision=0, mode="ready"))
+    assert result.json()["applied"] == 2

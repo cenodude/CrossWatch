@@ -641,50 +641,47 @@ function idText(record) {
 export function openTrackerDuplicates({ instance, onChanged, toast }) {
   const dialog = dialogShell();
   const current = claim(dialog);
-  const state = { rows: [], total: 0, loading: true, busy: false, error: "", seq: 0 };
-
-  const groups = () => {
-    const out = new Map();
-    for (const record of state.rows) {
-      const name = String(record.series_title || record.title || "").trim().toLowerCase();
-      const id = [record.type, name, record.season ?? "", record.episode ?? "", record.watched_at || ""].join("|");
-      if (!out.has(id)) out.set(id, []);
-      out.get(id).push(record);
-    }
-    return [...out.values()].filter((list) => list.length > 1);
-  };
+  const state = { groups: [], total: 0, removable: 0, hours: 0, loading: true, busy: false, confirm: false, batch: "", error: "", seq: 0 };
 
   const render = () => {
     if (!current()) return;
     const when = (value) => {
       const date = new Date(value);
-      return Number.isNaN(date.getTime()) ? "" : clock(date, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+      return Number.isNaN(date.getTime()) ? "" : clock(date, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
     };
-    const list = groups().map((records, index) => `<section class="cw-tool-day is-dupe">
-      <header><span class="cw-tool-row-copy"><span class="cw-tool-row-title">${esc(rowName(records[0]))}</span><small>${icon("schedule")}${esc(when(records[0].watched_at))} · ${esc(T("tracker.count.record", { count: records.length }))}</small></span><button type="button" class="cw-btn" data-dupe-keep="${index}"${state.busy ? " disabled" : ""}>${icon("delete_sweep")}<span>${TH("tracker.tools.keepOne")}</span></button></header>
-      <ul class="cw-tool-ids">${records.map((record) => `<li>${icon("fingerprint")}<span>${esc(idText(record) || record.key)}</span></li>`).join("")}</ul>
+    const list = state.groups.map((records, index) => `<section class="cw-tool-day is-dupe">
+      <header><span class="cw-tool-row-copy"><span class="cw-tool-row-title">${esc(rowName(records[0]))}</span><small>${icon("schedule")}${esc(when(records[0].date))} · ${esc(T("tracker.count.record", { count: records.length }))}</small></span><button type="button" class="cw-btn" data-dupe-keep="${index}"${state.busy ? " disabled" : ""}>${icon("delete_sweep")}<span>${TH("tracker.tools.keepOne")}</span></button></header>
+      <ul class="cw-tool-ids">${records.map((record, at) => `<li>${icon(at ? "content_copy" : "check_circle")}<span>${esc([when(record.date), at ? "" : T("tracker.tools.kept"), idText(record) || record.key].filter(Boolean).join(" · "))}</span></li>`).join("")}</ul>
     </section>`).join("");
     const empty = blank(state.loading ? "hourglass_empty" : "task_alt", TH(state.loading ? "common.status.loading" : "tracker.tools.noDuplicates"));
-    const more = state.rows.length < state.total ? `<div class="cw-tool-more"><button type="button" class="cw-btn" data-dupe-more${state.loading ? " disabled" : ""}>${icon("expand_more")}<span>${TH(state.loading ? "common.status.loading" : "tracker.overview.showMore")}</span></button></div>` : "";
-    paint(dialog, "duplicates", `<div class="cw-tool">${head("content_copy", TH("tracker.tools.duplicates"), TH("tracker.filters.duplicatesHint"))}<div class="cw-tool-body">
-      ${errorLine(state.error)}
-      <div class="cw-tool-list">${list || (state.rows.length < state.total ? "" : empty)}${more}</div>
-    </div></div>`);
+    const more = state.groups.length < state.total ? `<div class="cw-tool-more"><button type="button" class="cw-btn" data-dupe-more${state.loading ? " disabled" : ""}>${icon("expand_more")}<span>${TH(state.loading ? "common.status.loading" : "tracker.overview.showMore")}</span></button></div>` : "";
+    const hint = state.hours ? TH("tracker.tools.duplicatesWindowHint", { count: state.hours }) : TH("tracker.filters.duplicatesHint");
+    const undo = state.batch ? note("undo", `${TH("tracker.tools.removedDuplicates", { count: state.lastCount })} <button type="button" class="cw-btn" data-dupe-undo${state.busy ? " disabled" : ""}>${TH("tracker.changes.undo")}</button>`) : "";
+    const bulk = !state.removable ? "" : state.confirm
+      ? foot(esc(T("tracker.tools.keepAllConfirm", { count: state.removable })), `<button type="button" class="cw-btn" data-dupe-cancel${state.busy ? " disabled" : ""}>${TH("common.actions.cancel")}</button><button type="button" class="cw-btn primary" data-dupe-all-confirm${state.busy ? " disabled" : ""}>${icon("delete_sweep")}<span>${TH("tracker.tools.removeDuplicates")}</span></button>`)
+      : foot(esc(T("tracker.tools.duplicatesFound", { count: state.removable })), `<button type="button" class="cw-btn primary" data-dupe-all${state.busy || state.loading ? " disabled" : ""}>${icon("delete_sweep")}<span>${TH("tracker.tools.keepAll")}</span></button>`);
+    paint(dialog, "duplicates", `<div class="cw-tool">${head("content_copy", TH("tracker.tools.duplicates"), hint)}<div class="cw-tool-body">
+      ${undo}${errorLine(state.error)}
+      <div class="cw-tool-list">${list || (state.groups.length < state.total ? "" : empty)}${more}</div>
+    </div>${bulk}</div>`);
   };
 
   const load = async (append = false) => {
     const seq = ++state.seq;
     state.loading = true;
+    state.confirm = false;
     state.error = "";
-    if (!append) { state.rows = []; state.total = 0; }
+    if (!append) { state.groups = []; state.total = 0; state.removable = 0; }
     render();
     try {
-      const params = new URLSearchParams({ feature: "history", provider_instance: instance, duplicates: "true", sort: "title", offset: String(append ? state.rows.length : 0), limit: "200" });
-      const data = await request(`/api/tracker/items?${params}`);
+      const params = new URLSearchParams({ provider_instance: instance, offset: String(append ? state.groups.length : 0), limit: "50" });
+      const data = await request(`/api/tracker/duplicates?${params}`);
       if (seq !== state.seq) return;
-      const rows = Array.isArray(data.items) ? data.items : [];
-      state.rows = append ? state.rows.concat(rows) : rows;
+      const groups = Array.isArray(data.groups) ? data.groups : [];
+      state.groups = append ? state.groups.concat(groups) : groups;
       state.total = Number(data.total || 0);
+      state.removable = Number(data.removable || 0);
+      state.hours = Number(data.window_hours || 0);
     } catch (error) {
       if (seq === state.seq) state.error = error?.message || T("common.status.failed");
     } finally {
@@ -692,23 +689,29 @@ export function openTrackerDuplicates({ instance, onChanged, toast }) {
     }
   };
 
-  const keepOne = async (records) => {
+  const act = async (run) => {
+    let failure = "";
     state.busy = true;
     state.error = "";
     render();
     try {
-      const keys = records.slice(1).map((record) => record.key);
-      await request("/api/tracker/delete", { feature: "history", provider_instance: instance, keys });
-      toast?.(T("tracker.tools.removedDuplicates", { count: keys.length }));
+      await run();
       await onChanged?.();
-      state.busy = false;
-      await load(false);
     } catch (error) {
+      failure = error?.message || T("common.status.failed");
+    } finally {
       state.busy = false;
-      state.error = error?.message || T("common.status.failed");
-      render();
     }
+    await load(false);
+    if (failure) { state.error = failure; render(); }
   };
+
+  const remove = (url, body) => act(async () => {
+    const data = await request(url, body);
+    state.batch = String(data.batch || "");
+    state.lastCount = Number(data.count || 0);
+    toast?.(T("tracker.tools.removedDuplicates", { count: state.lastCount }));
+  });
 
   dialog.onchange = null;
   dialog.oninput = null;
@@ -716,12 +719,22 @@ export function openTrackerDuplicates({ instance, onChanged, toast }) {
   dialog.onclick = (event) => {
     const target = event.target;
     if (target.closest("[data-tool-close]")) return dialog.close();
+    if (state.busy) return;
     if (target.closest("[data-dupe-more]")) return void load(true);
-    const keep = target.closest("[data-dupe-keep]");
-    if (keep && !keep.disabled) {
-      const records = groups()[Number(keep.dataset.dupeKeep)];
-      if (records) void keepOne(records);
+    if (target.closest("[data-dupe-all]")) { state.confirm = true; return render(); }
+    if (target.closest("[data-dupe-cancel]")) { state.confirm = false; return render(); }
+    if (target.closest("[data-dupe-all-confirm]")) return void remove("/api/tracker/duplicates/resolve", { provider_instance: instance, expected: state.removable });
+    if (target.closest("[data-dupe-undo]")) {
+      const batch = state.batch;
+      return void act(async () => {
+        await request("/api/tracker/undo", { provider_instance: instance, batch });
+        state.batch = "";
+        toast?.(T("tracker.changes.undone"));
+      });
     }
+    const keep = target.closest("[data-dupe-keep]");
+    const records = keep && !keep.disabled ? state.groups[Number(keep.dataset.dupeKeep)] : null;
+    if (records) void remove("/api/tracker/delete", { feature: "history", provider_instance: instance, keys: records.slice(1).map((record) => record.key) });
   };
   if (dialog.cwToolToggle) dialog.removeEventListener("toggle", dialog.cwToolToggle, true);
   render();

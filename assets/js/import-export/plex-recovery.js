@@ -7,8 +7,9 @@ const T = (key, vars) => I18N()?.t?.(key, vars) ?? key;
 const TH = (key, vars) => I18N()?.html?.(key, vars) ?? key;
 const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[char]);
 const number = value => Number(value || 0).toLocaleString(I18N()?.locale);
-const labels = {ready:T("importExport.plexRecovery.status.ready"),needs_review:T("importExport.plexRecovery.status.review"),exists:T("importExport.plexRecovery.status.exists"),missing_identity:T("importExport.plexRecovery.status.missing"),invalid:T("importExport.plexRecovery.status.invalid"),duplicate:T("importExport.plexRecovery.status.duplicate"),unsupported:T("importExport.plexRecovery.status.unsupported")};
-const selectable = row => ["ready","needs_review"].includes(row.status);
+const labels = {ready:T("importExport.plexRecovery.status.ready"),needs_review:T("importExport.plexRecovery.status.review"),exists:T("importExport.plexRecovery.status.exists"),same_watch:T("importExport.plexRecovery.status.sameWatch"),missing_identity:T("importExport.plexRecovery.status.missing"),invalid:T("importExport.plexRecovery.status.invalid"),duplicate:T("importExport.plexRecovery.status.duplicate"),unsupported:T("importExport.plexRecovery.status.unsupported")};
+const selectable = row => ["ready","needs_review","same_watch"].includes(row.status);
+const bulkStatus = status => status === "same_watch" ? "same_watch" : "ready";
 const option = (value, label) => `<option value="${esc(value)}">${esc(label)}</option>`;
 const field = (id, title) => `<label class="ie-field" for="${id}"><span id="${id}-label">${title}</span><select id="${id}" data-cw-native-select="true"></select></label>`;
 const watchDate = value => value ? (window.CW?.I18n || window.__cwI18n)?.date?.(new Date(value)) : T("importExport.plexRecovery.missingDate");
@@ -106,7 +107,8 @@ export function mountPlexRecovery(host, { NEW_TRACKER, createTracker, trackerOpt
   }
   function filters() { return {q:$("#pr-search").value.trim(),status:$("#pr-result").value}; }
   function count() {
-    const ready = ["all","ready"].includes(filters().status) ? data?.summary?.ready || 0 : 0;
+    const status = filters().status;
+    const ready = ["all","ready"].includes(status) ? data?.summary?.ready || 0 : status === "same_watch" ? data?.summary?.by_status?.same_watch || 0 : 0;
     return all ? Math.max(0,ready-excluded.size) + chosen.size : chosen.size;
   }
   function controls() {
@@ -132,14 +134,14 @@ export function mountPlexRecovery(host, { NEW_TRACKER, createTracker, trackerOpt
   function render() {
     const stats = data?.summary || {};
     $("#pr-review").hidden = !data;
-    $("#pr-metrics").innerHTML = [[stats.total,T("importExport.plexRecovery.items")],[stats.ready,T("importExport.plexRecovery.status.ready")],[stats.exists,T("importExport.plexRecovery.status.exists")],[(stats.by_status?.missing_identity || 0)+(stats.by_status?.needs_review || 0),T("importExport.plexRecovery.needReview")]].map(([n,label]) => `<div><strong>${number(n)}</strong><span>${label}</span></div>`).join("");
+    $("#pr-metrics").innerHTML = [[stats.total,T("importExport.plexRecovery.items")],[stats.ready,T("importExport.plexRecovery.status.ready")],[(stats.exists || 0)+(stats.by_status?.same_watch || 0),T("importExport.plexRecovery.status.exists")],[(stats.by_status?.missing_identity || 0)+(stats.by_status?.needs_review || 0),T("importExport.plexRecovery.needReview")]].map(([n,label]) => `<div><strong>${number(n)}</strong><span>${label}</span></div>`).join("");
     $("#pr-rows").innerHTML = rows.map(row => {
-      const selected = selectable(row) && (all && row.status === "ready" ? !excluded.has(row.id) : chosen.has(row.id));
+      const selected = selectable(row) && (all && row.status === bulkStatus(filters().status) ? !excluded.has(row.id) : chosen.has(row.id));
       const ids = row.media_type === "episode" ? row.show_ids : row.ids;
       const title = row.media_type === "episode" ? row.title.replace(/ - (S\d+E\d+)$/, " | $1") : row.title;
       return `<tr${selected ? ' class="ie-row-selected"' : ''}><td><input type="checkbox" data-select="${esc(row.id)}" aria-label="${TH(row.status === "needs_review" ? "importExport.plexRecovery.confirmSelect" : "importExport.plexRecovery.selectTitle", {title: row.title})}" ${selected ? "checked" : ""} ${!selectable(row) ? "disabled" : ""}></td>
       <td><strong>${esc(title)}</strong><small>Original: ${esc(row.original_title)}${row.media_type === "episode" ? ` · S${row.season ?? "?"} E${row.episode ?? "?"}` : ""}</small><small>${esc(row.recovery_match?.replaceAll(" — ", " | "))}</small><small>${esc(Object.entries(ids || {}).filter(([k]) => k !== "plex").map(([k,v])=>`${k}:${v}`).join(" · "))}</small></td>
-      <td>${esc(watchDate(row.watched_at))}${watchDetails(row)}</td><td><span class="ie-status" data-status="${esc(row.status)}">${esc(labels[row.status] || row.status)}</span>${row.status === "duplicate" ? "<small>" + TH("importExport.plexRecovery.duplicateHint") + "</small>" : ""}</td>
+      <td>${esc(watchDate(row.watched_at))}${watchDetails(row)}</td><td><span class="ie-status" data-status="${esc(row.status)}">${esc(labels[row.status] || row.status)}</span>${row.status === "duplicate" ? "<small>" + TH("importExport.plexRecovery.duplicateHint") + "</small>" : ""}${row.status === "same_watch" ? "<small>" + TH("importExport.plexRecovery.sameWatchHint") + "</small>" : ""}</td>
       <td><button class="ie-button" data-match="${esc(row.id)}">${TH("importExport.plexRecovery.editMatch")}</button></td></tr>`;
     }).join("") || '<tr><td colspan="5" class="ie-empty">' + TH("importExport.plexRecovery.noMatches") + '</td></tr>';
     const total = data?.filtered_total || 0;
@@ -496,7 +498,7 @@ export function mountPlexRecovery(host, { NEW_TRACKER, createTracker, trackerOpt
     if(event.target.dataset.select) {
       const key=event.target.dataset.select, row=rows.find(r=>r.id === key);
       if (!row || !selectable(row) || busy || reading || loading) return;
-      if(all && row.status === "ready") event.target.checked ? excluded.delete(key) : excluded.add(key);
+      if(all && row.status === bulkStatus(filters().status)) event.target.checked ? excluded.delete(key) : excluded.add(key);
       else event.target.checked ? chosen.add(key) : chosen.delete(key);
       render();
     }

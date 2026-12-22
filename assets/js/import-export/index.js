@@ -13,7 +13,7 @@ const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&a
 const icon = name => `<span class="material-symbols-rounded" aria-hidden="true">${name}</span>`;
 const human = value => String(value || "").replace(/_/g, " ").replace(/^./, char => char.toUpperCase());
 const number = value => Number(value || 0).toLocaleString(I18N()?.locale);
-const statuses = { all: T("importExport.page.st.all"), ready: T("importExport.page.st.ready"), exists: T("importExport.page.st.exists"), duplicate: T("importExport.page.st.duplicate"), missing_identity: T("importExport.page.st.missing"), invalid: T("importExport.page.st.invalid"), unsupported: T("importExport.page.st.unsupported") };
+const statuses = { all: T("importExport.page.st.all"), ready: T("importExport.page.st.ready"), exists: T("importExport.page.st.exists"), same_watch: T("importExport.page.st.sameWatch"), duplicate: T("importExport.page.st.duplicate"), missing_identity: T("importExport.page.st.missing"), invalid: T("importExport.page.st.invalid"), unsupported: T("importExport.page.st.unsupported") };
 const media = { movie: T("importExport.page.media.movies"), show: T("importExport.page.media.shows"), season: T("importExport.page.media.seasons"), episode: T("importExport.page.media.episodes") };
 const option = (value, label) => `<option value="${esc(value)}">${esc(label)}</option>`;
 const select = (id, label, choices = "") => `<label class="ie-field" for="${id}"><span>${label}</span><select id="${id}" data-cw-native-select="true">${choices}</select></label>`;
@@ -141,7 +141,7 @@ const ImportExport = {
     const checked = group => $$(`input[data-group="${group}"]:checked`).filter(input => !input.disabled).map(input => input.value);
     const isImport = () => mode === "import";
     const status = () => isImport() ? $("#ie-status").value : "all";
-    const eligible = row => !isImport() || row.status === "ready" || (row.status === "exists" && $("#ie-existing").checked);
+    const eligible = row => !isImport() || row.status === "ready" || (["exists","same_watch"].includes(row.status) && $("#ie-existing").checked);
     const rowKey = row => String(isImport() ? row.id : row.key);
     const isSelected = row => eligible(row) && (all ? !excluded.has(rowKey(row)) : selected.has(rowKey(row)));
     const total = () => Number(isImport() ? data?.filtered_total : data?.total) || 0;
@@ -149,7 +149,8 @@ const ImportExport = {
       if (!isImport()) return total();
       const counts = data?.summary?.by_status || {};
       return (status() === "all" || status() === "ready" ? counts.ready || 0 : 0) +
-        ($("#ie-existing").checked && (status() === "all" || status() === "exists") ? counts.exists || 0 : 0);
+        ($("#ie-existing").checked && (status() === "all" || status() === "exists") ? counts.exists || 0 : 0) +
+        ($("#ie-existing").checked && (status() === "all" || status() === "same_watch") ? counts.same_watch || 0 : 0);
     }
     const selectedCount = () => Math.max(0, all ? selectableTotal() - excluded.size : selected.size);
     const resetSelection = () => { all = true; selected.clear(); excluded.clear(); };
@@ -205,7 +206,8 @@ const ImportExport = {
     function render() {
       const importing = isImport();
       const counts = data?.summary || {};
-      const metrics = importing ? [[counts.total,T("importExport.page.itemsInPreview")],[counts.ready,T("importExport.page.st.ready")],[counts.exists,T("importExport.page.st.exists")],[(counts.total || 0)-(counts.ready || 0)-(counts.exists || 0),T("importExport.page.notImportable")]] : [[data?.matched_total,T("importExport.page.matching")],[data?.total,T("importExport.page.readyExport")],[data?.dropped_total,T("importExport.page.notExportable")]];
+      const known = (counts.exists || 0) + (counts.by_status?.same_watch || 0);
+      const metrics = importing ? [[counts.total,T("importExport.page.itemsInPreview")],[counts.ready,T("importExport.page.st.ready")],[known,T("importExport.page.st.exists")],[(counts.total || 0)-(counts.ready || 0)-known,T("importExport.page.notImportable")]] : [[data?.matched_total,T("importExport.page.matching")],[data?.total,T("importExport.page.readyExport")],[data?.dropped_total,T("importExport.page.notExportable")]];
       $("#ie-metrics").innerHTML = metrics.map(([value,label]) => `<div><strong>${number(value)}</strong><span>${label}</span></div>`).join("");
       $("#ie-range").textContent = loading ? T("importExport.page.loadingPreview") : T("importExport.page.range", {start: total() ? offset + 1 : 0, end: Math.min(offset + pageSize,total()), count: total()});
       $("#ie-rows").innerHTML = loading ? `<tr><td colspan="5" class="ie-empty">${TH("importExport.page.loadingPreview")}</td></tr>` : rows.map((row,index) => {

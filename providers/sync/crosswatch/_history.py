@@ -341,7 +341,7 @@ def filter_cached_adds(adapter: Any, items: list[dict[str, Any]]) -> list[dict[s
     return _uncorrected(adapter, items, _stored_plays(adapter))
 
 
-def same_watch_adds(adapter: Any, items: list[dict[str, Any]], window: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def same_watch_adds(adapter: Any, items: list[dict[str, Any]], window: int, *, stored_only: bool = False) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     stored = _stored_plays(adapter)
     items = _uncorrected(adapter, items, stored)
     if window <= 0 or not items or not _rewatches_enabled(adapter):
@@ -365,7 +365,7 @@ def same_watch_adds(adapter: Any, items: list[dict[str, Any]], window: int) -> t
             continue
         if _inside_window(adapter, plays, accepted, window):
             merged.add(index)
-        else:
+        elif not stored_only:
             _note_play(adapter, plays, accepted, saved)
     if not merged:
         return items, []

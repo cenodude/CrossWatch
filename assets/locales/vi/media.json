@@ -793,7 +793,8 @@
       "invalidField": "Đặt tên khác nhau cho mỗi trường, và cho trường danh sách ít nhất một lựa chọn.",
       "invalidNoteKey": "Tựa này không thể chứa ghi chú.",
       "historyChanged": "Lịch sử đã thay đổi trong lúc làm mới. Vui lòng thử lại.",
-      "requestFailed": "Yêu cầu thất bại ({{status}})"
+      "requestFailed": "Yêu cầu thất bại ({{status}})",
+      "duplicatesChanged": "Các mục trùng lặp đã thay đổi. Hãy kiểm tra lại danh sách trước khi xóa."
     },
     "detail": {
       "ratedOutOf": "Đánh giá {{value}}/10",
@@ -1372,6 +1373,15 @@
       "noDuplicates": "Không tìm thấy mục có thể trùng lặp.",
       "removedDuplicates_one": "Đã xóa {{count}} mục trùng lặp",
       "removedDuplicates_other": "Đã xóa {{count}} mục trùng lặp",
+      "duplicatesWindowHint_one": "Cùng tựa và tập, được xem cách nhau trong vòng {{count}} giờ. Lượt xem sớm nhất được giữ lại.",
+      "duplicatesWindowHint_other": "Cùng tựa và tập, được xem cách nhau trong vòng {{count}} giờ. Lượt xem sớm nhất được giữ lại.",
+      "duplicatesFound_one": "{{count}} mục trùng lặp cần xóa",
+      "duplicatesFound_other": "{{count}} mục trùng lặp cần xóa",
+      "keepAll": "Giữ một trong mỗi nhóm",
+      "keepAllConfirm_one": "Xóa {{count}} mục trùng lặp? Lượt xem sớm nhất trong mỗi nhóm được giữ lại, và bạn có thể hoàn tác.",
+      "keepAllConfirm_other": "Xóa {{count}} mục trùng lặp? Lượt xem sớm nhất trong mỗi nhóm được giữ lại, và bạn có thể hoàn tác.",
+      "removeDuplicates": "Xóa mục trùng lặp",
+      "kept": "Giữ lại",
       "allMatch": "Mọi mục đã kiểm tra đều khớp TMDB.",
       "unchecked_one": "{{count}} bản ghi chưa được kiểm tra. Hãy chạy Kiểm tra tất cả.",
       "unchecked_other": "{{count}} bản ghi chưa được kiểm tra. Hãy chạy Kiểm tra tất cả.",

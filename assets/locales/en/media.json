@@ -793,7 +793,8 @@
       "invalidField": "Give every field a different name, and give list fields at least one choice.",
       "invalidNoteKey": "This title can't hold notes.",
       "historyChanged": "History changed while refreshing. Please retry.",
-      "requestFailed": "Request failed ({{status}})"
+      "requestFailed": "Request failed ({{status}})",
+      "duplicatesChanged": "The duplicates changed. Check the list again before removing them."
     },
     "detail": {
       "ratedOutOf": "Rated {{value}}/10",
@@ -1372,6 +1373,15 @@
       "noDuplicates": "No possible duplicates found.",
       "removedDuplicates_one": "Removed {{count}} duplicate",
       "removedDuplicates_other": "Removed {{count}} duplicates",
+      "duplicatesWindowHint_one": "Same title and episode, watched within {{count}} hour of each other. The earliest watch is kept.",
+      "duplicatesWindowHint_other": "Same title and episode, watched within {{count}} hours of each other. The earliest watch is kept.",
+      "duplicatesFound_one": "{{count}} duplicate to remove",
+      "duplicatesFound_other": "{{count}} duplicates to remove",
+      "keepAll": "Keep one in every group",
+      "keepAllConfirm_one": "Remove {{count}} duplicate? The earliest watch in each group stays, and you can undo this.",
+      "keepAllConfirm_other": "Remove {{count}} duplicates? The earliest watch in each group stays, and you can undo this.",
+      "removeDuplicates": "Remove duplicates",
+      "kept": "Kept",
       "allMatch": "Everything checked matches TMDB.",
       "unchecked_one": "{{count}} record is not checked yet. Run Check all to check it.",
       "unchecked_other": "{{count}} records are not checked yet. Run Check all to check them.",

@@ -793,7 +793,8 @@
       "invalidField": "請為每個欄位取不同的名稱，且清單欄位至少要有一個選項。",
       "invalidNoteKey": "此作品無法保存筆記。",
       "historyChanged": "重新整理時觀看紀錄已變更。請重試。",
-      "requestFailed": "請求失敗（{{status}}）"
+      "requestFailed": "請求失敗（{{status}}）",
+      "duplicatesChanged": "重複紀錄已變更。刪除前請重新檢查清單。"
     },
     "detail": {
       "ratedOutOf": "評分 {{value}}/10",
@@ -1372,6 +1373,15 @@
       "noDuplicates": "未發現可能重複的紀錄。",
       "removedDuplicates_one": "已刪除 {{count}} 筆重複紀錄",
       "removedDuplicates_other": "已刪除 {{count}} 筆重複紀錄",
+      "duplicatesWindowHint_one": "相同的標題和集數，觀看時間相差在 {{count}} 小時以內。保留最早的觀看紀錄。",
+      "duplicatesWindowHint_other": "相同的標題和集數，觀看時間相差在 {{count}} 小時以內。保留最早的觀看紀錄。",
+      "duplicatesFound_one": "{{count}} 筆重複紀錄待刪除",
+      "duplicatesFound_other": "{{count}} 筆重複紀錄待刪除",
+      "keepAll": "每組保留一個",
+      "keepAllConfirm_one": "刪除 {{count}} 筆重複紀錄？每組中最早的觀看紀錄會保留，並且可以復原。",
+      "keepAllConfirm_other": "刪除 {{count}} 筆重複紀錄？每組中最早的觀看紀錄會保留，並且可以復原。",
+      "removeDuplicates": "刪除重複紀錄",
+      "kept": "已保留",
       "allMatch": "已檢查的紀錄都與 TMDB 相符。",
       "unchecked_one": "還有 {{count}} 筆紀錄未檢查。請執行全部檢查。",
       "unchecked_other": "還有 {{count}} 筆紀錄未檢查。請執行全部檢查。",
