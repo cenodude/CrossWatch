@@ -107,6 +107,8 @@ def run_playlist_mappings(
                     playlists_svc.refresh_mapping_endpoints(full_cfg, mapping)
                 except Exception:
                     pass
+        except MemoryError:
+            raise
         except Exception as e:
             totals["errors"] += 1
             _emit(ctx, "playlist:mapping:error", src=src, dst=dst, mapping=mapping_id, error=_redact_log_text(e))

@@ -16,7 +16,7 @@ from ._cleanup import cleanup_remote
 from ._auth_base import AuthManifest, AuthStatus
 from cw_platform import movieparadise_http as mp_http
 from cw_platform.app_version import user_agent as http_user_agent
-from cw_platform.config_base import load_config, save_config
+from cw_platform.config_base import load_config, provider_refresh, save_config
 from cw_platform.provider_instances import ensure_instance_block, normalize_instance_id, resolve_provider_block
 
 try:
@@ -469,7 +469,7 @@ def refresh_token(
     **_: Any,
 ) -> dict[str, Any]:
     inst = normalize_instance_id(instance_id)
-    with _refresh_lock(inst):
+    with _refresh_lock(inst), provider_refresh("movieparadise"):
         full = _load_full_cfg()
         block = writable_block(full, inst)
         current = str(block.get("access_token") or "").strip()

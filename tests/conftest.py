@@ -12,6 +12,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 os.environ.setdefault("CW_TRAKT_PACING", "0")
+os.environ["CW_SYNC_EXECUTION"] = "thread"
 
 
 @pytest.fixture()

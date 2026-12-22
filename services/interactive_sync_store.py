@@ -56,24 +56,28 @@ class ReviewRows(MutableMapping):
 
 
 class ReviewStore:
-    def __init__(self):
-        descriptor, path = tempfile.mkstemp(prefix="cw-sync-review-", suffix=".sqlite")
-        os.close(descriptor)
+    def __init__(self, path=None):
+        owner = path is None
+        if owner:
+            descriptor, path = tempfile.mkstemp(prefix="cw-sync-review-", suffix=".sqlite")
+            os.close(descriptor)
         self.path = Path(path)
         self.lock = threading.RLock()
         self.db = sqlite3.connect(self.path, check_same_thread=False)
-        self.cleanup = weakref.finalize(self, self._cleanup, self.db, self.path)
+        self.cleanup = weakref.finalize(self, self._cleanup, self.db, self.path if owner else None)
         self.db.execute("PRAGMA journal_mode=OFF")
         self.db.execute("PRAGMA synchronous=OFF")
         self.db.execute("PRAGMA cache_size=-2048")
         self.db.execute("PRAGMA temp_store=FILE")
-        self.db.execute("CREATE TABLE review (seq INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, kind TEXT NOT NULL, feature TEXT NOT NULL, result TEXT NOT NULL, selectable INTEGER NOT NULL, selected INTEGER NOT NULL, search TEXT NOT NULL, payload TEXT NOT NULL)")
+        if owner:
+            self.db.execute("CREATE TABLE review (seq INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, kind TEXT NOT NULL, feature TEXT NOT NULL, result TEXT NOT NULL, selectable INTEGER NOT NULL, selected INTEGER NOT NULL, search TEXT NOT NULL, payload TEXT NOT NULL)")
         self.rows = ReviewRows(self, "change")
         self.conflicts = ReviewRows(self, "conflict")
         self.counts = dict(changes=0, conflicts=0, attention=0, selected=0, removals=0)
         self.features = []
         self.selectable_count = 0
-        self.db.execute("CREATE TABLE report_issues (id TEXT PRIMARY KEY, provider TEXT NOT NULL, feature TEXT NOT NULL, result TEXT NOT NULL, operation TEXT NOT NULL, provisional INTEGER NOT NULL, search TEXT NOT NULL, payload TEXT NOT NULL)")
+        if owner:
+            self.db.execute("CREATE TABLE report_issues (id TEXT PRIMARY KEY, provider TEXT NOT NULL, feature TEXT NOT NULL, result TEXT NOT NULL, operation TEXT NOT NULL, provisional INTEGER NOT NULL, search TEXT NOT NULL, payload TEXT NOT NULL)")
 
     def clear_report_issues(self, provider=None, feature=None, operation=None):
         with self.lock:
@@ -293,4 +297,5 @@ class ReviewStore:
     @staticmethod
     def _cleanup(db, path):
         db.close()
-        path.unlink(missing_ok=True)
+        if path is not None:
+            path.unlink(missing_ok=True)

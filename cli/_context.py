@@ -22,8 +22,8 @@ class Ctx:
     force_local: bool = False
     out: Output = field(default_factory=Output)
     options: dict[str, Any] = field(default_factory=dict, repr=False)
-    _http: HttpTransport | None = field(default=None, repr=False)
-    _local: LocalTransport | None = field(default=None, repr=False)
+    _http: Transport | None = field(default=None, repr=False)
+    _local: Transport | None = field(default=None, repr=False)
     _fell_back: bool = field(default=False, repr=False)
 
     @classmethod
@@ -59,13 +59,13 @@ class Ctx:
         )
 
     @property
-    def http(self) -> HttpTransport:
+    def http(self) -> Transport:
         if self._http is None:
             self._http = HttpTransport(self.url, token=self.token, timeout=self.timeout, insecure=self.insecure)
         return self._http
 
     @property
-    def local(self) -> LocalTransport:
+    def local(self) -> Transport:
         if self._local is None:
             self._local = LocalTransport()
         return self._local

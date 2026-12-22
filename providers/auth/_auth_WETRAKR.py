@@ -16,7 +16,7 @@ from urllib.parse import urlencode, urlsplit
 import requests
 
 from cw_platform.app_version import user_agent
-from cw_platform.config_base import load_config, save_config
+from cw_platform.config_base import load_config, provider_refresh, save_config
 from cw_platform.provider_instances import ensure_instance_block, get_instance_block, normalize_instance_id
 from ._cleanup import cleanup_remote
 from ._auth_base import AuthManifest, AuthStatus
@@ -91,9 +91,17 @@ def record_quota(block: Mapping[str, Any], headers: Mapping[str, Any], *, starte
     if reset is not None and 0 <= reset <= 86400:
         parsed["daily_resets_at"] = int(now + reset)
     observation = {**parsed, "daily_seen_at": now, "started_at": started_at}
+    from cw_platform.connection_status import worker_request
+
+    if worker_request:
+        worker_request("wetrakr_quota", key, observation)
+    observe_quota(key, observation)
+
+
+def observe_quota(key: str, observation: dict[str, Any]) -> None:
     with _QUOTA_LOCK:
         previous = _QUOTA_SEEN.get(key, {})
-        if previous.get("started_at", 0) > started_at or previous == observation:
+        if previous.get("started_at", 0) > observation["started_at"] or previous == observation:
             return
         _QUOTA_SEEN[key] = observation
     from cw_platform.connection_status import bust_status
@@ -341,7 +349,7 @@ def cancel_oauth(cfg: Mapping[str, Any] | None = None, *, flow_id: str = "", ins
 def refresh_token(cfg: Mapping[str, Any] | None = None, *, instance_id: Any = None, force: bool = False,
                   rejected_token: str = "", timeout: float = HTTP_TIMEOUT) -> dict[str, Any]:
     inst = normalize_instance_id(instance_id)
-    with _lock(inst):
+    with _lock(inst), provider_refresh("wetrakr"):
         generation = _GENERATIONS.get(inst, 0)
         block = provider_block(_load_full_cfg(), inst)
         access = str(block.get("access_token") or "")

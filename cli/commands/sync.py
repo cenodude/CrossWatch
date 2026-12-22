@@ -128,7 +128,7 @@ def _plan_once(state: Ctx, cfg: dict[str, Any], pairs: list[dict[str, Any]], pat
                     raise CLIError(f"{pair_label(pair)} has no id; a plan needs one", exit_code=EXIT_USAGE)
                 if not quiet:
                     state.out.info(f"Planning {pair_label(pair)} ({pair_id})")
-                session = review.Session(pair_id=pair_id, owner="cli")
+                session = review.Session(pair_id=pair_id, owner="cli", local_plan=True)
                 session.pair = {key: pair.get(key) for key in PLAN_PAIR_KEYS}
                 try:
                     review.refresh(session, cfg, {}, complete_empty=False)
@@ -428,6 +428,7 @@ def sync_once(
             raise CLIError(f"Cannot write a plan to '{plan_out}'", hint="Give a file path in an existing folder.", exit_code=EXIT_USAGE)
 
     from cw_platform.config_base import load_config
+    from cw_platform.local_db.operation_lock import exclusive_operation
     from cw_platform.orchestrator import Orchestrator
 
     cfg = _copy_with_selected_pairs(dict(load_config() or {}), selectors, feature)
@@ -456,14 +457,15 @@ def sync_once(
         state.out.info(f"Running {label} locally; the process will exit when sync finishes.")
 
     try:
-        if plan_path is not None:
-            result = _plan_once(state, cfg, selected_pairs, plan_path, quiet=json_output or state.out.json_mode)
-        else:
-            result = Orchestrator(cfg).run(
-                dry_run=dry_run,
-                write_state_json=write_state_json,
-                progress=(None if (json_output or state.out.json_mode) else True),
-            )
+        with exclusive_operation(kind="sync", grace=0.1):
+            if plan_path is not None:
+                result = _plan_once(state, cfg, selected_pairs, plan_path, quiet=json_output or state.out.json_mode)
+            else:
+                result = Orchestrator(cfg).run(
+                    dry_run=dry_run,
+                    write_state_json=write_state_json,
+                    progress=(None if (json_output or state.out.json_mode) else True),
+                )
     except CLIError:
         raise
     except Exception as exc:

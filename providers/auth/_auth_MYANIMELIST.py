@@ -15,7 +15,7 @@ import requests
 
 from _logging import log as _app_log
 from cw_platform.app_version import user_agent
-from cw_platform.config_base import load_config, save_config
+from cw_platform.config_base import load_config, provider_refresh, save_config
 from cw_platform.provider_instances import ensure_instance_block, normalize_instance_id, resolve_provider_block
 from ._cleanup import cleanup_remote
 from ._auth_base import AuthManifest, AuthStatus
@@ -288,7 +288,7 @@ def cancel_oauth(cfg: Mapping[str, Any] | None = None, *, flow_id: str = "", ins
 def refresh_token(cfg: Mapping[str, Any] | None = None, *, instance_id: Any = None, force: bool = False,
                   rejected_token: str = "", timeout: float = HTTP_TIMEOUT) -> dict[str, Any]:
     inst = normalize_instance_id(instance_id)
-    with _lock(inst):
+    with _lock(inst), provider_refresh("myanimelist"):
         generation = _GENERATIONS.get(inst, 0)
         block = provider_block(load_config(), inst)
         access = str(block.get("access_token") or "")

@@ -53,6 +53,7 @@ class Session:
     store: ReviewStore | None = None
     selection_version: int = 0
     apply_review: dict[str, Any] | None = None
+    local_plan: bool = False
     report: dict[str, Any] | None = None
     reads: ReviewReads | None = None
 
@@ -148,8 +149,18 @@ def build(session: Session, cfg: dict[str, Any], choices: dict[str, str], *, sto
                                          detail=str(event.get("detail") or "")[:300],
                                          error=_redact_log_text(event.get("error") or "")[:500], **notice_subject(event)))
 
-    mgr = Orchestrator(preview_cfg, on_progress=progress, interactive=plan)
-    summary = mgr.run(dry_run=True, pair_scope_ids=[session.pair_id], write_state_json=False)
+    from services.sync_execution import process_enabled, review_request
+
+    if not session.local_plan and store is not None and session.reads is not None and process_enabled(cfg):
+        from api import syncAPI
+        from services.sync_supervisor import supervise
+
+        job = dict(config=preview_cfg, run_id="interactive-" + session.id, trigger={"kind": "interactive"},
+                   pair_scope_ids=[session.pair_id], review=review_request(plan, store))
+        summary = supervise(job, progress, syncAPI._rt()[8], plan)
+    else:
+        mgr = Orchestrator(preview_cfg, on_progress=progress, interactive=plan)
+        summary = mgr.run(dry_run=True, pair_scope_ids=[session.pair_id], write_state_json=False)
     if plan.failed_features:
         for rows in (plan.rows, plan.conflicts):
             for key in list(rows):
@@ -191,7 +202,7 @@ def refresh(session: Session, cfg: dict[str, Any], choices: dict[str, str], *, r
     try:
         plan, summary = build(session, cfg, choices, store=store, collecting=reread)
         _finish_review(session, cfg, version, plan, summary, store, corrections=corrections, select_new=reread)
-    except Exception:
+    except BaseException:
         if session.store is not store:
             store.close()
         raise
@@ -317,6 +328,7 @@ def apply(session: Session, cfg: dict[str, Any], selected: set[str], confirm_dry
     execution.on_result = report.record
     execution.valid = lambda: mapping_version(cfg) == session.mapping_version
     execution.config_hash = config_fingerprint(cfg)
+    execution.mapping_version = session.mapping_version
     try:
         overrides = {"source": "tracker-import"} if session.import_pair is not None else {"pair_id": session.pair_id}
         syncAPI._run_pairs_thread_entry("interactive-" + session.id, overrides, interactive=execution, import_pair=session.import_pair)
@@ -354,11 +366,20 @@ def apply(session: Session, cfg: dict[str, Any], selected: set[str], confirm_dry
 
 def worker(session: Session, task, *args):
     from api import syncAPI
-    from cw_platform.run_control import clear_cancel
+    from cw_platform.run_control import SYNC_MEMORY_ERROR, SyncCancelled, clear_cancel
 
     try:
-        clear_cancel()
         task(session, *args)
+    except SyncCancelled:
+        with LOCK:
+            session.status = "error"
+            session.message = "Interactive Sync cancelled. Refresh the plan before applying."
+            session.progress.finish("cancelled", session.message)
+    except MemoryError:
+        with LOCK:
+            session.status = "error"
+            session.message = SYNC_MEMORY_ERROR
+            session.progress.finish("error", session.message)
     except Exception:
         LOG.exception("interactive_sync_failed session=%s", session.id)
         with LOCK:
@@ -366,6 +387,7 @@ def worker(session: Session, task, *args):
             session.message = "Interactive Sync failed. Check the server logs and refresh the plan."
             session.progress.finish("error", session.message)
     finally:
+        clear_cancel()
         rt = syncAPI._rt()
         with rt[2]:
             if rt[1].get("SYNC") is threading.current_thread():

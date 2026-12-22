@@ -32,6 +32,50 @@ def run(cfg, plan):
     return Orchestrator(cfg, interactive=plan).run(dry_run=plan.preview, pair_scope_ids=["p1"], write_state_json=not plan.preview)
 
 
+@pytest.mark.parametrize("applying", [False, True])
+def test_preview_preserves_last_summary_and_accepts_cancel(config_base, monkeypatch, applying):
+    import threading
+    from api import interactiveSyncAPI, syncAPI
+    from cw_platform import run_control
+    from services import interactive_sync as svc
+
+    previous = {"run_id": "last", "added_last": 42, "timeline": {"done": True}, "pair_scope_ids": ["old"]}
+    monkeypatch.setattr(syncAPI, "SUMMARY", deepcopy(previous))
+    running = {}
+    runtime = ({}, running, threading.Lock(), None, None, None, None, None, lambda *_: None)
+    monkeypatch.setattr(syncAPI, "_rt", lambda: runtime)
+    session = svc.Session(pair_id="p1", owner="user")
+    release = threading.Event()
+    interactiveSyncAPI.launch(session, lambda _: release.wait(10), applying=applying)
+    thread = running["SYNC"]
+    try:
+        assert syncAPI._summary_snapshot_for_response() == previous
+        assert not syncAPI.cancel_import_run("last")
+        monkeypatch.setattr(syncAPI, "_request_user", lambda _: {"is_admin": False})
+        monkeypatch.setattr(syncAPI, "_env", lambda: (lambda: {}, None))
+        monkeypatch.setattr(syncAPI, "pair_ids_for_user", lambda *_: {"old"})
+        preview_log = runtime[0]["SYNC"]
+        preview_log.append("preview only")
+        assert syncAPI._summary_log(runtime[0]) == []
+        assert not syncAPI.run_log_visible_to_user({}, {"is_admin": False}, preview_log)
+        assert syncAPI.run_log_visible_to_user({}, {"is_admin": False})
+        assert syncAPI.api_cancel_sync().status_code == 403
+        assert not run_control.cancel_requested("interactive-" + session.id)
+        monkeypatch.setattr(syncAPI, "pair_ids_for_user", lambda *_: {"p1"})
+        assert syncAPI.run_log_visible_to_user({}, {"is_admin": False}, preview_log)
+        assert not syncAPI.run_log_visible_to_user({}, {"is_admin": False})
+        assert syncAPI.api_cancel_sync()["run_id"] == "interactive-" + session.id
+        assert run_control.cancel_requested("interactive-" + session.id)
+        assert not run_control.cancel_requested("last")
+    finally:
+        release.set()
+        thread.join(10)
+        run_control.clear_queue_stop()
+        session.close()
+    assert not thread.is_alive()
+    assert syncAPI._summary_snapshot_for_response() == previous
+
+
 @pytest.mark.parametrize("mode", ["one-way", "two-way"])
 def test_preview_never_calls_provider_writes(config_base, monkeypatch, mode):
     src, dst = setup_ops(config_base, monkeypatch, [item(1), item(2)])
@@ -730,6 +774,31 @@ def test_session_apply_uses_normal_run_path(config_base, monkeypatch):
     assert session.public()["progress"]["stage"] == "complete"
 
 
+def test_apply_run_replaces_precheck_marker_and_summary(config_base, monkeypatch):
+    import threading
+    from api import syncAPI
+    from services import interactive_sync as svc
+
+    setup_ops(config_base, monkeypatch, [item(1)])
+    cfg = _cfg(False)
+    monkeypatch.setattr(syncAPI, "_env", lambda: (lambda: deepcopy(cfg), lambda *_: None))
+    monkeypatch.setattr(syncAPI, "SUMMARY", {"run_id": "last", "timeline": {"done": True}})
+    session = svc.Session(pair_id="p1", owner="local")
+    current = threading.current_thread()
+    try:
+        svc.refresh(session, cfg, {})
+        chosen = set(session.plan.rows)
+        setattr(current, "_cw_preview", ("interactive-" + session.id, "p1"))
+        svc.apply(session, cfg, chosen)
+        assert session.status == "complete", session.message
+        assert not hasattr(current, "_cw_preview")
+        assert syncAPI._summary_snapshot()["run_id"] == "interactive-" + session.id
+    finally:
+        if hasattr(current, "_cw_preview"):
+            delattr(current, "_cw_preview")
+        session.close()
+
+
 def test_unidentified_rows_offer_mapping_without_disabling_title_resolution():
     plan = InteractivePlan()
     plan.filter("watchlist", "DST", "default", "add", [{"type": "movie", "title": "Unknown movie"}, {}])
@@ -814,6 +883,7 @@ def test_cancel_during_selected_execution_prevents_writes(config_base, monkeypat
         assert not dst.add_calls
     finally:
         run_control.clear_cancel()
+        run_control.clear_queue_stop()
 
 
 def test_session_payload_reports_global_dry_run():

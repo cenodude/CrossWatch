@@ -2676,7 +2676,7 @@ def _trakt_post_with_refresh(path: str, body: dict[str, Any], cfg: dict[str, Any
     from providers.scrobble.trakt import sink as trakt_sink
     inst = normalize_instance_id(instance_id)
     r = trakt_sink._post(path, body, cfg, inst)
-    if r.status_code == 401 and trakt_sink._tok_refresh(inst):
+    if r.status_code == 401 and trakt_sink._tok_refresh(inst, r):
         r = trakt_sink._post(path, body, cfg, inst)
     return r
 

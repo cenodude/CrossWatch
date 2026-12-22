@@ -24,6 +24,7 @@ from cw_platform.local_db.legacy_files import LAST_SYNC_JSON
 from cw_platform.memory_release import clear_caches, release_memory
 from cw_platform.reason_labels import friendly_reason, reason_hint, reason_message
 from cw_platform.run_control import (
+    SYNC_MEMORY_ERROR,
     SyncCancelled,
     cancel_requested,
     cancel_state,
@@ -538,7 +539,8 @@ def _seed_summary_provider_counts(phase: str) -> None:
     if ph not in ("pre", "post"):
         return
     try:
-        counts = _provider_counts_current()
+        with _PROVIDER_COUNTS_LOCK:
+            counts = _refresh_summary_counts()
     except Exception:
         counts = _provider_count_defaults()
     if not isinstance(counts, dict):
@@ -819,8 +821,12 @@ def _run_pairs_thread_entry(run_id: str, overrides: dict | None = None, *, inter
     try:
         _run_pairs_thread(run_id, overrides, interactive=interactive, import_pair=import_pair)
     finally:
-        clear_caches()
-        release_memory()
+        with _STATE_CACHE_LOCK:
+            _STATE_CACHE.update(key=None, data={}, checked_ts=0.0)
+        with _TITLE_MAP_CACHE_LOCK:
+            _TITLE_MAP_CACHE.update(key=None, key_map={}, id_map={})
+        with _EP_META_CACHE_LOCK:
+            _EP_META_CACHE.update(key=None, code_map={})
         try:
             from api.dashboardAPI import warm_dashboard_widgets
 
@@ -869,7 +875,7 @@ def _run_trigger(overrides: Mapping[str, Any], *, interactive: Any = None, impor
 def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive: Any = None,
                       import_pair: Mapping[str, Any] | None = None) -> None:
     rt = _rt()
-    LOG_BUFFERS, RUNNING_PROCS, _append_log, strip_ansi = rt[0], rt[1], rt[8], rt[7]
+    LOG_BUFFERS, _append_log, strip_ansi = rt[0], rt[8], rt[7]
     overrides = overrides or {}
     import_pair = dict(import_pair) if isinstance(import_pair, Mapping) else None
     scheduler_context = dict(overrides)
@@ -898,11 +904,13 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
         archived_run = archive().start(str(run_id), log_pairs)
     except Exception:
         pass
-    clear_cancel()
+    current = threading.current_thread()
+    if getattr(current, "_cw_preview", (None,))[0] == str(run_id):
+        delattr(current, "_cw_preview")
     _summary_reset()
     _summary_set("run_id", str(run_id))
     LOG_BUFFERS["SYNC"] = []
-    os.environ["CW_RUN_ID"] = str(run_id)
+    _summary_set("cancel_requested", cancel_requested(run_id))
     _sync_progress_ui("::CLEAR::")
     _sync_progress_ui(f"SYNC start: orchestrator pairs run_id={run_id}")
 
@@ -915,35 +923,6 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
     pair_src = os.getenv("CW_PAIR_SRC") or "SYNCAPI"
     pair_dst = os.getenv("CW_PAIR_DST") or "SYNCAPI"
     pair_mode = (os.getenv("CW_PAIR_MODE") or "run").strip().lower()
-
-    @contextmanager
-    def _orch_scope_env() -> Iterator[None]:
-        if pair_scope:
-            with _scope_env(pair_scope, mode=pair_mode, feature="run", src=pair_src, dst=pair_dst):
-                yield
-            return
-
-        keys = (
-            "CW_PAIR_KEY",
-            "CW_PAIR_SCOPE",
-            "CW_SYNC_PAIR",
-            "CW_PAIR",
-            "CW_PAIR_SRC",
-            "CW_PAIR_DST",
-            "CW_PAIR_MODE",
-            "CW_PAIR_FEATURE",
-        )
-        old = {k: os.environ.get(k) for k in keys}
-        try:
-            for k in keys:
-                os.environ.pop(k, None)
-            yield
-        finally:
-            for k, v in old.items():
-                if v is None:
-                    os.environ.pop(k, None)
-                else:
-                    os.environ[k] = v
 
     def _totals_from_log(buf: list[str]) -> dict:
         t = {"attempted": 0, "added": 0, "removed": 0, "updated": 0, "skipped": 0, "unresolved": 0, "errors": 0, "blocked": 0}
@@ -1056,100 +1035,83 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
             _summary_set("pair_scope_ids", [req_pair_id])
             _sync_progress_ui(f"[i] Running single pair: {pair_src} → {pair_dst} ({req_pair_id})")
 
-        with _orch_scope_env():
-            orch_mod = importlib.import_module("cw_platform.orchestrator")
+        def _pair_has_enabled_features(p: dict) -> bool:
+            fmap = p.get("features") or {}
+            for _, fcfg in (fmap.items() or []):
+                if isinstance(fcfg, bool) and fcfg:
+                    return True
+                if isinstance(fcfg, dict) and coerce_bool(fcfg.get("enable", True), True):
+                    return True
+            return False
+
+        pairs_for_run = [
+            p for p in (cfg.get("pairs") or [])
+            if isinstance(p, dict)
+            and (not pair_scope_ids or str(p.get("id") or "") in pair_scope_ids)
+        ]
+
+        from cw_platform.orchestrator._pairs import expand_sync_user_pairs
+        summary_pairs = expand_sync_user_pairs({**cfg, "pairs": [p for p in pairs_for_run if coerce_bool(p.get("enabled", True), True)]})
+        with SUMMARY_LOCK:
+            run_summary.initialize(SUMMARY, summary_pairs)
+
+        for pair in pairs_for_run:
+            if not coerce_bool(pair.get("enabled", True), True):
+                continue
+            if "features" in pair and not _pair_has_enabled_features(pair):
+                src = pair.get("source") or "?"
+                dst = pair.get("target") or "?"
+                pid = pair.get("id") or ""
+                _sync_progress_ui(
+                    f"[!] Pair {src} → {dst} ({pid}) has no enabled features; it will not transfer any data."
+                )
+
+        dry = coerce_bool((cfg.get("sync") or {}).get("dry_run", False)) or coerce_bool((overrides or {}).get("dry_run"))
+        runtime_cfg = cfg.get("runtime") or {}
+        sync_cfg = cfg.get("sync") or {}
+        write_state_json = coerce_bool(
+            sync_cfg.get("write_state_json", runtime_cfg.get("write_state_json", True)),
+            True,
+        ) and not import_pair
+
+        def report_progress(line):
+            _sync_progress_ui(line)
+            if interactive is not None and interactive.on_progress is not None:
+                interactive.on_progress(line)
+
+        from services.sync_execution import execute, process_enabled, review_request
+
+        scope = (_sanitize_scope(pair_scope), pair_src, pair_dst, pair_mode) if pair_scope else None
+        job = dict(run_id=str(run_id), config=cfg, dry_run=dry, pair_scope_ids=sorted(pair_scope_ids),
+                   write_state_json=write_state_json, scope=scope, trigger=run_trigger.get())
+        if process_enabled(cfg):
+            from services.sync_supervisor import supervise
+
+            job["review"] = review_request(interactive)
             try:
-                orch_mod = importlib.reload(orch_mod)
-            except Exception:
-                pass
-            OrchestratorClass = getattr(orch_mod, "Orchestrator")
-            _sync_progress_ui(f"[i] Orchestrator module: {getattr(orch_mod, '__file__', '?')}")
+                result = supervise(job, report_progress, _append_log, interactive)
+            finally:
+                clear_caches(after_worker=True)
+                release_memory()
+        else:
+            from cw_platform.local_db.operation_lock import exclusive_operation
 
-            def _pair_has_enabled_features(p: dict) -> bool:
-                fmap = p.get("features") or {}
-                for _, fcfg in (fmap.items() or []):
-                    if isinstance(fcfg, bool) and fcfg:
-                        return True
-                    if isinstance(fcfg, dict) and coerce_bool(fcfg.get("enable", True), True):
-                        return True
-                return False
-
-            pairs_for_run = [
-                p for p in (cfg.get("pairs") or [])
-                if isinstance(p, dict)
-                and (not pair_scope_ids or str(p.get("id") or "") in pair_scope_ids)
-            ]
-
-            from cw_platform.orchestrator._pairs import expand_sync_user_pairs
-            summary_pairs = expand_sync_user_pairs({**cfg, "pairs": [p for p in pairs_for_run if coerce_bool(p.get("enabled", True), True)]})
-            with SUMMARY_LOCK:
-                run_summary.initialize(SUMMARY, summary_pairs)
-
-            for pair in pairs_for_run:
-                if not coerce_bool(pair.get("enabled", True), True):
-                    continue
-                if "features" in pair and not _pair_has_enabled_features(pair):
-                    src = pair.get("source") or "?"
-                    dst = pair.get("target") or "?"
-                    pid = pair.get("id") or ""
-                    _sync_progress_ui(
-                        f"[!] Pair {src} → {dst} ({pid}) has no enabled features; it will not transfer any data."
-                    )
-
-            mgr = OrchestratorClass(config=cfg)
-            if interactive is not None:
-                mgr.interactive = interactive
-            dry = coerce_bool((cfg.get("sync") or {}).get("dry_run", False)) or coerce_bool((overrides or {}).get("dry_run"))
-            runtime_cfg = cfg.get("runtime") or {}
-            sync_cfg = cfg.get("sync") or {}
-            write_state_json = coerce_bool(
-                sync_cfg.get("write_state_json", runtime_cfg.get("write_state_json", True)),
-                True,
-            ) and not import_pair
-            def report_progress(line):
-                _sync_progress_ui(line)
-                if interactive is not None and interactive.on_progress is not None:
-                    interactive.on_progress(line)
-
-            result = mgr.run_pairs(
-                dry_run=dry,
-                progress=report_progress,
-                pair_scope_ids=sorted(pair_scope_ids),
-                write_state_json=write_state_json,
-                use_snapshot=True,
-            )
-            if interactive is not None:
-                interactive.result = result
+            with exclusive_operation(kind="sync", grace=0.1):
+                try:
+                    result = execute(job, report_progress, interactive, _rt()[5], _append_log)
+                finally:
+                    clear_caches()
+                    release_memory()
+        if interactive is not None:
+            interactive.result = result
 
         if coerce_bool(result.get("cancelled")) or cancel_requested(run_id):
             was_cancelled = True
             _summary_set("cancelled", True)
             _sync_progress_ui("[!] Sync cancelled - already applied changes were kept.")
 
-        added_res = int(result.get("added", 0))
-        removed_res = int(result.get("removed", 0))
-        try:
-            if write_state_json:
-                _STATS = _rt()[5]
-                try:
-                    _STATS.refresh({"watchlist", "history", "ratings", "playlists"})
-                except Exception as e:
-                    _append_log("SYNC", f"[!] Stats refresh failed: {e}")
-                _STATS.record_summary(added_res, removed_res)
-                try:
-                    counts = _provider_counts_from_db()
-                    if counts is None:
-                        _append_log("SYNC", "[!] Provider-counts: state malformed; keeping last known counts")
-                        counts = dict(_PROVIDER_COUNTS_CACHE.get("data") or _provider_count_defaults())
-                    if counts:
-                        _PROVIDER_COUNTS_CACHE["ts"] = time.time()
-                        _PROVIDER_COUNTS_CACHE["data"] = counts
-                except Exception as e:
-                    _append_log("SYNC", f"[!] Provider-counts cache warm failed: {e}")
-            else:
-                _append_log("SYNC", "[i] State persistence disabled; state-backed stats skipped.")
-        except Exception as e:
-            _append_log("SYNC", f"[!] Stats update failed: {e}")
+        if not write_state_json:
+            _append_log("SYNC", "[i] State persistence disabled; state-backed stats skipped.")
 
         totals = _totals_from_log(list(LOG_BUFFERS.get("SYNC") or []))
 
@@ -1200,25 +1162,22 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
                 pass
         _sync_progress_ui("[SYNC] exit code: 0")
     except SyncCancelled:
+        if interactive is not None:
+            interactive.result = {"ok": False, "cancelled": True}
         was_cancelled = True
         _summary_set("cancelled", True)
         _sync_progress_ui("[!] Sync cancelled - already applied changes were kept.")
         _sync_progress_ui("[SYNC] exit code: 0")
+    except MemoryError:
+        _summary_set("errors", max(1, int(_summary_snapshot().get("errors") or 0)))
+        _sync_progress_ui(f"[!] {SYNC_MEMORY_ERROR}")
+        _sync_progress_ui("[SYNC] exit code: 1")
+        if interactive is not None:
+            raise
     except Exception as e:
         _sync_progress_ui(f"[!] Sync error: {e}")
         _sync_progress_ui("[SYNC] exit code: 1")
     finally:
-        try:
-            load_config, _ = _env()
-            cfg2 = load_config()
-            counts2 = _provider_counts_from_db()
-            if counts2 is None:
-                counts2 = dict(_PROVIDER_COUNTS_CACHE.get("data") or _provider_count_defaults())
-            if counts2:
-                _PROVIDER_COUNTS_CACHE["ts"] = time.time()
-                _PROVIDER_COUNTS_CACHE["data"] = counts2
-        except Exception:
-            pass
         try:
             snap = _summary_snapshot()
             exit_code = snap.get("exit_code")
@@ -1257,7 +1216,6 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
                 archive().finish(archived_run, outcome)
             except Exception:
                 pass
-        RUNNING_PROCS.pop("SYNC", None)
         run_trigger.reset(trigger_token)
         log_run_id.reset(log_token)
 
@@ -1510,12 +1468,12 @@ def _parse_sync_line(line: str) -> None:
             dur = max(0.0, time.time() - float(started))
             _summary_set("duration_sec", round(dur, 2))
         _summary_set("finished_at", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
-        _summary_set("running", False)
-        _summary_set_timeline("done", True)
         try:
             _seed_summary_provider_counts("post")
         except Exception:
             pass
+        _summary_set("running", False)
+        _summary_set_timeline("done", True)
         try:
             phase = SUMMARY.setdefault("_phase", {})
             prev_apply = phase.get("apply") or {}
@@ -1988,13 +1946,24 @@ def _merge_spotlight_items(dst: list[Any], items: list[Any], *, limit: int = 25)
                     cur_sig = str(cur)
                 by_sig[cur_sig] = i
 
+class _PreviewLog(list[str]):
+    def __init__(self, pair_id: str):
+        super().__init__()
+        self.pair_id = pair_id
+
+
+def _summary_log(buffers: Mapping[str, list[str]]) -> list[str]:
+    lines = buffers.get("SYNC")
+    return [] if isinstance(lines, _PreviewLog) else lines or []
+
+
 def _hydrate_summary_spotlights_from_log(summary_obj: dict[str, Any], *, max_lines: int = 800) -> None:
     feats = summary_obj.get("features")
     if not isinstance(feats, dict):
         return
 
     try:
-        buf = _rt()[0].get("SYNC") or []
+        buf = _summary_log(_rt()[0])
     except Exception:
         buf = []
     if not isinstance(buf, list) or not buf:
@@ -2192,11 +2161,38 @@ def _finalize_spotlight_item(it: dict[str, Any]) -> None:
     it["display_title"] = title or show or "Item"
 
 
-# Check if sync is running
+def _start_run_thread(thread: threading.Thread, run_id: str, running: dict, *, preview_pair_id: str | None = None) -> None:
+    clear_cancel()
+    if preview_pair_id is not None:
+        setattr(thread, "_cw_preview", (run_id, preview_pair_id))
+        _rt()[0]["SYNC"] = _PreviewLog(preview_pair_id)
+    else:
+        _summary_reset()
+        _summary_set("run_id", run_id)
+    running["SYNC"] = thread
+    try:
+        thread.start()
+    except Exception:
+        running.pop("SYNC", None)
+        raise
+
+
+_SYNC_PROBE_LOCK = threading.Lock()
+
+
+def _external_sync_running() -> bool:
+    from cw_platform.local_db.operation_lock import operation_busy
+
+    with _SYNC_PROBE_LOCK:
+        return operation_busy(kind="sync")
+
+
 def _is_sync_running() -> bool:
     RUNNING_PROCS = _rt()[1]
     t = RUNNING_PROCS.get("SYNC")
-    return bool(t and t.is_alive())
+    if t and t.is_alive():
+        return True
+    return _external_sync_running()
 
 # API endpoint to list sync providers
 @router.get("/sync/providers")
@@ -2949,7 +2945,8 @@ def api_pairs_delete(pair_id: str, purge_state: bool = True, request: Request = 
         return {"ok": False, "error": _public_error("pair_delete_failed")}
 
 # Provider counts endpoint
-_PROVIDER_COUNTS_CACHE = {"ts": 0.0, "data": None}
+_PROVIDER_COUNTS_CACHE: dict[str, Any] = {"ts": 0.0, "data": None, "revision": None}
+_PROVIDER_COUNTS_LOCK = threading.Lock()
 
 def _provider_count_defaults(extra: Any = None) -> dict[str, int]:
     names = sync_provider_names(upper=True)
@@ -3057,6 +3054,51 @@ def _provider_counts_current() -> dict[str, int]:
     return dict(cached) if isinstance(cached, dict) else _provider_count_defaults()
 
 
+def _watchlist_revision() -> tuple[Any, ...] | None:
+    from cw_platform.config_base import CONFIG
+    from cw_platform.local_db.state import fingerprint
+
+    try:
+        return fingerprint(CONFIG, {"watchlist"})
+    except Exception:
+        return None
+
+
+def _refresh_summary_counts() -> dict[str, int]:
+    revision = _watchlist_revision()
+    cached = _PROVIDER_COUNTS_CACHE.get("data")
+    if revision is None:
+        return dict(cached) if cached is not None else _provider_count_defaults()
+    if cached is not None and revision == _PROVIDER_COUNTS_CACHE.get("revision"):
+        return dict(cached)
+    counts = _provider_counts_from_db()
+    if counts is None:
+        return dict(cached) if cached is not None else _provider_count_defaults()
+    data = counts or _provider_count_defaults()
+    _PROVIDER_COUNTS_CACHE.update(ts=time.time(), data=data, revision=revision)
+    return dict(data)
+
+
+def _summary_provider_counts(snap: Mapping[str, Any]) -> dict[str, int]:
+    cached = _PROVIDER_COUNTS_CACHE.get("data")
+    if snap.get("running"):
+        return dict(snap.get("provider_counts_pre") or cached or _provider_count_defaults())
+    revision = _watchlist_revision()
+    if revision is not None and (cached is None or revision != _PROVIDER_COUNTS_CACHE.get("revision")):
+        if _PROVIDER_COUNTS_LOCK.acquire(blocking=False):
+            def refresh() -> None:
+                try:
+                    _refresh_summary_counts()
+                finally:
+                    _PROVIDER_COUNTS_LOCK.release()
+
+            try:
+                threading.Thread(target=refresh, name="summary-counts", daemon=True).start()
+            except RuntimeError:
+                _PROVIDER_COUNTS_LOCK.release()
+    return dict(cached or snap.get("provider_counts_post") or snap.get("provider_counts") or _provider_count_defaults())
+
+
 def _sanitize_scope(v: str) -> str:
     s = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(v or "").strip())
     s = s.strip("_ ")
@@ -3098,8 +3140,7 @@ def _provider_counts_fast(*, max_age: int = 30, force: bool = False) -> dict:
     counts = _provider_counts_from_db()
     if not counts:
         counts = dict(_PROVIDER_COUNTS_CACHE.get("data") or _provider_count_defaults())
-    _PROVIDER_COUNTS_CACHE["ts"] = now
-    _PROVIDER_COUNTS_CACHE["data"] = counts
+    _PROVIDER_COUNTS_CACHE.update(ts=now, data=counts, revision=None)
     return counts
 
 def _provider_counts_for_user(cfg: Mapping[str, Any], user: Mapping[str, Any]) -> dict[str, int]:
@@ -3245,7 +3286,7 @@ def api_run_sync(payload: dict | None = Body(None), request: Request = cast(Requ
         if str((payload or {}).get("source") or "").strip().lower() != "scheduler":
             clear_queue_stop()
 
-        run_id = str(int(time.time()))
+        run_id = str(int(time.time() * 1000))
         overrides = {
             key: value
             for key, value in (payload or {}).items()
@@ -3261,20 +3302,20 @@ def api_run_sync(payload: dict | None = Body(None), request: Request = cast(Requ
             kwargs={"overrides": overrides},
             daemon=True,
         )
-        th.start()
-        RUNNING_PROCS["SYNC"] = th
+        _start_run_thread(th, run_id, RUNNING_PROCS)
         on_start = (payload or {}).get("_cw_on_start") if isinstance(payload, dict) else None
         if callable(on_start):
             on_start(th)
         _rt()[8]("SYNC", f"[i] Triggered sync run {run_id}")
         return {"ok": True, "run_id": run_id}
 
-def run_log_visible_to_user(cfg: Mapping[str, Any], user: Mapping[str, Any] | None) -> bool:
+def run_log_visible_to_user(cfg: Mapping[str, Any], user: Mapping[str, Any] | None,
+                            buffer: list[str] | None = None) -> bool:
     if not isinstance(user, Mapping) or bool(user.get("is_admin")):
         return True
     try:
         allowed = pair_ids_for_user(dict(cfg or {}), user)
-        scope_raw = _summary_snapshot().get("pair_scope_ids")
+        scope_raw = [buffer.pair_id] if isinstance(buffer, _PreviewLog) else _summary_snapshot().get("pair_scope_ids")
         scope_ids = {str(value or "").strip() for value in scope_raw if str(value or "").strip()} if isinstance(scope_raw, list) else set()
     except Exception:
         return False
@@ -3286,26 +3327,34 @@ def api_cancel_sync(request: Request = cast(Request, None)) -> Any:
     if not _is_sync_running():
         clear_cancel()
         return {"ok": False, "error": "No sync running", "running": False}
+    thread = _rt()[1].get("SYNC")
+    if (thread is None or not thread.is_alive()) and _external_sync_running():
+        return {"ok": False, "error": "This sync must be cancelled where it was started.", "running": True}
+    preview = getattr(thread, "_cw_preview", None)
     user = _request_user(request)
     if user and not user.get("is_admin"):
         try:
             cfg = _env()[0]()
             allowed_ids = pair_ids_for_user(cfg, user)
-            snap = _summary_snapshot()
-            scope_raw = snap.get("pair_scope_ids")
+            scope_raw = [preview[1]] if preview else _summary_snapshot().get("pair_scope_ids")
             scope_ids = {str(value or "").strip() for value in scope_raw if str(value or "").strip()} if isinstance(scope_raw, list) else set()
             if not scope_ids or not scope_ids.issubset(allowed_ids):
                 return JSONResponse({"ok": False, "error": "profile_scope_denied"}, status_code=403)
         except Exception:
             return JSONResponse({"ok": False, "error": "profile_scope_denied"}, status_code=403)
-    state = _request_run_cancel()
+    with _rt()[2]:
+        if _rt()[1].get("SYNC") is not thread or (thread is not None and not thread.is_alive()):
+            return {"ok": False, "error": "The requested sync has finished.", "running": _is_sync_running()}
+        state = _request_run_cancel()
     return {"ok": True, "running": True, "run_id": state.get("run_id"), "requested_at": state.get("requested_at")}
 
 
 def _request_run_cancel() -> dict[str, Any]:
-    run_id = str(_summary_snapshot().get("run_id") or "")
+    preview = getattr(_rt()[1].get("SYNC"), "_cw_preview", None)
+    run_id = str(preview[0] if preview else _summary_snapshot().get("run_id") or "")
     state = request_cancel(run_id, reason="user")
-    _summary_set("cancel_requested", True)
+    if not preview:
+        _summary_set("cancel_requested", True)
     _rt()[8]("SYNC", "[!] Cancel requested; stopping after the current batch.")
     return state
 
@@ -3325,8 +3374,7 @@ def start_import_run(pair: Mapping[str, Any], run_id: str, on_done: Any) -> dict
             return {"ok": False, "error": "sync_running"}
         clear_queue_stop()
         th = threading.Thread(target=run, name="tracker-import", daemon=True)
-        th.start()
-        RUNNING_PROCS["SYNC"] = th
+        _start_run_thread(th, run_id, RUNNING_PROCS)
         rt[8]("SYNC", f"[i] Triggered tracker import {run_id}")
         return {"ok": True, "run_id": run_id}
 
@@ -3337,7 +3385,8 @@ def import_run_snapshot(run_id: str) -> dict[str, Any] | None:
 
 
 def cancel_import_run(run_id: str) -> bool:
-    if not _is_sync_running() or import_run_snapshot(run_id) is None:
+    thread = _rt()[1].get("SYNC")
+    if not thread or not thread.is_alive() or getattr(thread, "_cw_preview", None) or import_run_snapshot(run_id) is None:
         return False
     _request_run_cancel()
     return True
@@ -3373,16 +3422,14 @@ def api_run_summary(request: Request = cast(Request, None)) -> JSONResponse:
         snap["timeline"] = tl
 
     try:
-        snap["provider_counts"] = _provider_counts_current()
-    except Exception:
-        snap["provider_counts"] = _provider_count_defaults()
-
-    try:
         _hydrate_summary_spotlights_from_log(snap)
     except Exception:
         pass
 
-    return JSONResponse(_scope_request_summary(cfg, request, snap))
+    scoped = _scope_request_summary(cfg, request, snap)
+    if "summary_scope" not in scoped:
+        scoped["provider_counts"] = _summary_provider_counts(snap)
+    return JSONResponse(scoped)
 
 @router.get("/run/unresolved")
 def api_run_unresolved(request: Request = cast(Request, None)) -> JSONResponse:
@@ -3551,7 +3598,7 @@ async def api_run_summary_stream(request: Request) -> StreamingResponse:
         busy = True
         LOG_BUFFERS = _rt()[0]
         try:
-            initial_buf = LOG_BUFFERS.get("SYNC") or []
+            initial_buf = _summary_log(LOG_BUFFERS)
             initial_log_visible = not scoped_view
             last_idx = _summary_stream_replay_start_index(
                 initial_buf,
@@ -3568,7 +3615,7 @@ async def api_run_summary_stream(request: Request) -> StreamingResponse:
             buf_len = 0
             log_visible = not scoped_view
             try:
-                buf = LOG_BUFFERS.get("SYNC") or []
+                buf = _summary_log(LOG_BUFFERS)
                 buf_len = len(buf)
                 if last_idx > len(buf):
                     last_idx = 0

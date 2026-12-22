@@ -25,21 +25,25 @@ def _encode(value):
 
 
 class ReviewReads:
-    def __init__(self):
-        descriptor, path = tempfile.mkstemp(prefix="cw-sync-inputs-", suffix=".sqlite")
-        os.close(descriptor)
+    def __init__(self, path=None):
+        owner = path is None
+        if owner:
+            descriptor, path = tempfile.mkstemp(prefix="cw-sync-inputs-", suffix=".sqlite")
+            os.close(descriptor)
         self.path = Path(path)
         self.lock = threading.RLock()
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.execute("PRAGMA journal_mode=OFF")
         self.db.execute("PRAGMA synchronous=OFF")
-        self.db.execute("CREATE TABLE inputs (key TEXT PRIMARY KEY, value BLOB NOT NULL)")
-        self.cleanup = weakref.finalize(self, self._cleanup, self.db, self.path)
+        if owner:
+            self.db.execute("CREATE TABLE inputs (key TEXT PRIMARY KEY, value BLOB NOT NULL)")
+        self.cleanup = weakref.finalize(self, self._cleanup, self.db, self.path if owner else None)
 
     @staticmethod
     def _cleanup(db, path):
         db.close()
-        path.unlink(missing_ok=True)
+        if path is not None:
+            path.unlink(missing_ok=True)
 
     def close(self):
         self.cleanup()

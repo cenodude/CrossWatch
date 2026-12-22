@@ -143,8 +143,8 @@ def launch(session, task, *args, applying=False, prepare=None):
         session.status = "applying" if applying else "reading"
         session.message = "Checking selections locally before applying…" if applying else "Preparing the sync plan…"
         thread = threading.Thread(target=svc.worker, args=(session, task, *args), daemon=True)
-        rt[1]["SYNC"] = thread
-        thread.start()
+        syncAPI._start_run_thread(thread, "interactive-" + session.id, rt[1],
+                                  preview_pair_id=session.pair_id)
 
 
 @router.get("")

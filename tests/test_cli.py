@@ -11,6 +11,8 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from typer import Context
+from typer.core import TyperCommand
 
 from cli._app import hoist_globals
 from cli._context import Ctx
@@ -55,10 +57,11 @@ class FakeTransport(Transport):
 
 
 def _ctx(http: Transport | None = None, local: Transport | None = None, *, force_local: bool = False) -> Ctx:
-    state = Ctx(url="http://cw.test", force_local=force_local, out=Output("json"))
-    state._http = http  # type: ignore[assignment]
-    state._local = local  # type: ignore[assignment]
-    return state
+    return Ctx(url="http://cw.test", force_local=force_local, out=Output("json"), _http=http, _local=local)
+
+
+def _command_ctx(state: Ctx) -> Context:
+    return Context(TyperCommand("cw"), obj=state)
 
 
 @pytest.mark.parametrize("payload", [b"PK\x03\x04\xff\x00\x80", "imdb_id,type\ntt0068646,movie\n"])
@@ -68,12 +71,13 @@ def test_export_file_preserves_download_bytes(tmp_path, capsys, payload):
     http = FakeTransport({("GET", "/api/export/file"): payload})
     state = _ctx(http=http)
     target = tmp_path / "export.bin"
-    export_file(SimpleNamespace(obj=state), output=target, provider="CROSSWATCH", feature="history",
+    export_file(_command_ctx(state), output=target, provider="CROSSWATCH", feature="history",
                 export_format="trakt", media_types="movie", instance="default")
     expected = payload if isinstance(payload, bytes) else payload.encode("utf-8")
     assert target.read_bytes() == expected
     assert json.loads(capsys.readouterr().out)["bytes"] == len(expected)
-    assert http.param_calls[0][2]["format"] == "trakt"
+    params = http.param_calls[0][2]
+    assert params is not None and params["format"] == "trakt"
 
 
 @pytest.mark.parametrize("item_key,path", [
@@ -85,7 +89,7 @@ def test_events_item_encodes_key_in_path(capsys, item_key, path):
     from cli.commands.events import events_item
 
     http = FakeTransport({("GET", path): {"events": []}})
-    events_item(SimpleNamespace(obj=_ctx(http=http)), item_key=item_key, limit=5)
+    events_item(_command_ctx(_ctx(http=http)), item_key=item_key, limit=5)
     assert http.param_calls == [("GET", path, {"limit": 5}, None)]
 
 
@@ -101,15 +105,17 @@ def test_http_transport_returns_zip_without_decoding(monkeypatch):
         transport.close()
 
 
-def test_export_preview_shows_import_instructions_before_rows():
+def test_export_preview_shows_import_instructions_before_rows(monkeypatch):
     from cli.commands.transfer import export_preview
 
     payload = {"warnings": ["Extract the ZIP and import your watchlist last."], "items": [{"title": "Movie"}]}
     state = _ctx(http=FakeTransport({("GET", "/api/export/sample"): payload}))
     warnings = []
     records = []
-    state.out = SimpleNamespace(json_mode=False, warn=warnings.append, records=lambda rows, *_args, **_kwargs: records.extend(rows))
-    export_preview(SimpleNamespace(obj=state), provider="CROSSWATCH", feature="history",
+    state.out = Output("plain")
+    monkeypatch.setattr(state.out, "warn", warnings.append)
+    monkeypatch.setattr(state.out, "records", lambda rows, *_args, **_kwargs: records.extend(rows))
+    export_preview(_command_ctx(state), provider="CROSSWATCH", feature="history",
                    export_format="trakt", media_types="movie", instance="default")
     assert warnings == payload["warnings"]
     assert records == payload["items"]
@@ -1266,7 +1272,7 @@ def test_maintenance_provider_cleanup_posts_snapshot_tool_clear() -> None:
     state = _ctx(http)
 
     maintenance_provider_cleanup(
-        SimpleNamespace(obj=state),
+        _command_ctx(state),
         provider="plex",
         instance="kids",
         feature=["watchlist,history"],
@@ -1316,7 +1322,7 @@ def test_maintenance_provider_cleanup_lists_manifest_targets() -> None:
     state = _ctx(http)
 
     maintenance_provider_cleanup(
-        SimpleNamespace(obj=state),
+        _command_ctx(state),
         provider="",
         instance="default",
         feature=[],
@@ -1337,7 +1343,7 @@ def test_maintenance_factory_reset_requires_typed_confirmation() -> None:
     state = _ctx(http)
 
     with pytest.raises(CLIError):
-        maintenance_factory_reset(SimpleNamespace(obj=state), confirm="", restart=False)
+        maintenance_factory_reset(_command_ctx(state), confirm="", restart=False)
 
     assert http.calls == []
 
@@ -1348,7 +1354,7 @@ def test_maintenance_factory_reset_posts_reset_endpoint() -> None:
     http = FakeTransport({("POST", "/api/maintenance/reset-all-default"): {"ok": True, "backup": "/config/config.json.bak"}})
     state = _ctx(http)
 
-    maintenance_factory_reset(SimpleNamespace(obj=state), confirm="RESET", restart=True)
+    maintenance_factory_reset(_command_ctx(state), confirm="RESET", restart=True)
 
     assert http.calls == [("POST", "/api/maintenance/reset-all-default", {"restart": True})]
 
@@ -1363,8 +1369,8 @@ def test_maintenance_reset_pair_posts_selected_features() -> None:
     })
     state = _ctx(http)
 
-    maintenance_reset_pair(SimpleNamespace(obj=state), pair="p1", feature=["history"], keep_retry=True, yes=True)
-    maintenance_reset_pair(SimpleNamespace(obj=state), pair="p1", feature=[], keep_retry=False, yes=True)
+    maintenance_reset_pair(_command_ctx(state), pair="p1", feature=["history"], keep_retry=True, yes=True)
+    maintenance_reset_pair(_command_ctx(state), pair="p1", feature=[], keep_retry=False, yes=True)
 
     posts = [call for call in http.calls if call[0] == "POST"]
     assert posts == [
@@ -1379,11 +1385,11 @@ def test_maintenance_reset_pair_lists_pairs_and_rejects_unknown_input() -> None:
     http = FakeTransport({("GET", "/api/maintenance/support/scopes"): {"pairs": [{"id": "p1", "features": ["history"]}]}})
     state = _ctx(http)
 
-    maintenance_reset_pair(SimpleNamespace(obj=state), pair="", feature=[], keep_retry=False, yes=True)
+    maintenance_reset_pair(_command_ctx(state), pair="", feature=[], keep_retry=False, yes=True)
     with pytest.raises(CLIError):
-        maintenance_reset_pair(SimpleNamespace(obj=state), pair="nope", feature=[], keep_retry=False, yes=True)
+        maintenance_reset_pair(_command_ctx(state), pair="nope", feature=[], keep_retry=False, yes=True)
     with pytest.raises(CLIError):
-        maintenance_reset_pair(SimpleNamespace(obj=state), pair="p1", feature=["bogus"], keep_retry=False, yes=True)
+        maintenance_reset_pair(_command_ctx(state), pair="p1", feature=["bogus"], keep_retry=False, yes=True)
 
     assert not [call for call in http.calls if call[0] == "POST"]
 
@@ -1456,7 +1462,7 @@ def test_scheduler_set_every_configures_standard_scheduler() -> None:
     )
     state = _ctx(http=http)
 
-    scheduler_set(SimpleNamespace(obj=state), "every", "6h", dry_run=False)
+    scheduler_set(_command_ctx(state), "every", "6h", dry_run=False)
 
     assert http.calls[-1] == (
         "POST",
@@ -1482,7 +1488,7 @@ def test_scheduler_add_repeated_times_creates_multiple_advanced_jobs() -> None:
     )
     state = _ctx(http=http)
 
-    scheduler_add(SimpleNamespace(obj=state), "simkl", at=["00:00", "06:00"], days="weekdays", job_id="", after="", paused=False, dry_run=False)
+    scheduler_add(_command_ctx(state), "simkl", at=["00:00", "06:00"], days="weekdays", job_id="", after="", paused=False, dry_run=False)
 
     posted = http.calls[-1][2]
     jobs = posted["advanced"]["jobs"]
@@ -1510,7 +1516,7 @@ def test_scheduler_edit_updates_existing_job() -> None:
     )
     state = _ctx(http=http)
 
-    scheduler_edit(SimpleNamespace(obj=state), "night", pair_id="", at="03:30", days="weekends", after="", dry_run=False)
+    scheduler_edit(_command_ctx(state), "night", pair_id="", at="03:30", days="weekends", after="", dry_run=False)
 
     job = http.calls[-1][2]["advanced"]["jobs"][0]
     assert job["at"] == "03:30"
@@ -1534,15 +1540,15 @@ def test_scheduler_pause_resume_and_delete_mutate_jobs() -> None:
     http = FakeTransport({("GET", "/api/scheduling"): base, ("POST", "/api/scheduling"): {"ok": True}})
     state = _ctx(http=http)
 
-    scheduler_pause(SimpleNamespace(obj=state), "first", dry_run=False)
+    scheduler_pause(_command_ctx(state), "first", dry_run=False)
     assert http.calls[-1][2]["advanced"]["jobs"][0]["active"] is False
 
     http.routes[("GET", "/api/scheduling")] = http.calls[-1][2]
-    scheduler_resume(SimpleNamespace(obj=state), "first", dry_run=False)
+    scheduler_resume(_command_ctx(state), "first", dry_run=False)
     assert http.calls[-1][2]["advanced"]["jobs"][0]["active"] is True
 
     http.routes[("GET", "/api/scheduling")] = http.calls[-1][2]
-    scheduler_delete(SimpleNamespace(obj=state), "second", yes=True, dry_run=False)
+    scheduler_delete(_command_ctx(state), "second", yes=True, dry_run=False)
     assert [j["id"] for j in http.calls[-1][2]["advanced"]["jobs"]] == ["first"]
 
 
@@ -1574,7 +1580,7 @@ def test_sync_once_filters_selected_pairs_and_returns_exit_code(monkeypatch: pyt
 
     with pytest.raises(typer.Exit) as err:
         sync_once(
-            SimpleNamespace(obj=state),
+            _command_ctx(state),
             target="",
             pair=["a", "b"],
             feature=[],
@@ -1612,6 +1618,38 @@ def test_sync_once_exit_code_reaches_the_process(monkeypatch: pytest.MonkeyPatch
     assert json.loads(capsys.readouterr().out)["exit_code"] == 1
 
 
+def test_sync_once_refuses_overlap_with_worker(config_base, monkeypatch, capsys) -> None:
+    from cli._app import run_isolated
+    from cw_platform import config_base as config
+    from cw_platform.local_db.operation_lock import exclusive_operation
+
+    monkeypatch.setattr(config, "load_config", lambda: {
+        "pairs": [{"id": "a", "source": "JELLYFIN", "target": "TRAKT", "enabled": True}],
+    })
+    with exclusive_operation(kind="sync"):
+        assert run_isolated(_ctx(http=FakeTransport()), ["sync", "once", "a", "--json"]) == 1
+    assert json.loads(capsys.readouterr().out)["error"] == "database_operation_busy"
+
+
+def test_sync_once_retries_brief_status_probe(config_base, monkeypatch, capsys) -> None:
+    from contextlib import ExitStack
+    from types import SimpleNamespace
+    from cli._app import run_isolated
+    from cw_platform import config_base as config, orchestrator
+    from cw_platform.local_db import operation_lock
+
+    monkeypatch.setattr(config, "load_config", lambda: {
+        "pairs": [{"id": "a", "source": "JELLYFIN", "target": "TRAKT", "enabled": True}],
+    })
+    monkeypatch.setattr(orchestrator, "Orchestrator", lambda cfg: SimpleNamespace(run=lambda **kw: {"ok": True}))
+    with ExitStack() as probe:
+        probe.enter_context(operation_lock.exclusive_operation(kind="sync"))
+        clock = SimpleNamespace(monotonic=operation_lock.time.monotonic, sleep=lambda _: probe.close())
+        monkeypatch.setattr(operation_lock, "time", clock)
+        assert run_isolated(_ctx(http=FakeTransport()), ["sync", "once", "a", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["ok"]
+
+
 def test_sync_once_feature_filter_and_strict_unresolved(monkeypatch: pytest.MonkeyPatch) -> None:
     import typer
     import cw_platform.config_base as config_base
@@ -1643,7 +1681,7 @@ def test_sync_once_feature_filter_and_strict_unresolved(monkeypatch: pytest.Monk
 
     with pytest.raises(typer.Exit) as err:
         sync_once(
-            SimpleNamespace(obj=state),
+            _command_ctx(state),
             target="a",
             pair=[],
             feature=["watchlist"],
@@ -1669,7 +1707,7 @@ def test_sync_once_no_enabled_pairs_exits_zero(monkeypatch: pytest.MonkeyPatch) 
 
     with pytest.raises(typer.Exit) as err:
         sync_once(
-            SimpleNamespace(obj=state),
+            _command_ctx(state),
             target="",
             pair=[],
             feature=[],
@@ -1689,7 +1727,7 @@ def test_sync_once_plan_out_requires_dry_run(tmp_path: Path) -> None:
 
     with pytest.raises(CLIError) as err:
         sync_once(
-            SimpleNamespace(obj=_ctx(http=FakeTransport())),
+            _command_ctx(_ctx(http=FakeTransport())),
             target="",
             pair=[],
             feature=[],
@@ -1748,7 +1786,7 @@ def test_sync_once_plan_out_writes_review_rows_per_pair(
 
     with pytest.raises(typer.Exit) as err:
         sync_once(
-            SimpleNamespace(obj=_ctx(http=FakeTransport())),
+            _command_ctx(_ctx(http=FakeTransport())),
             target="",
             pair=[],
             feature=[],
@@ -1802,7 +1840,7 @@ def test_sync_once_plan_out_keeps_the_old_plan_when_planning_fails(
     target.write_text("previous", encoding="utf-8")
 
     with pytest.raises(typer.Exit) as err:
-        sync_once(SimpleNamespace(obj=_ctx(http=FakeTransport())), **_plan_once_args(target))
+        sync_once(_command_ctx(_ctx(http=FakeTransport())), **_plan_once_args(target))
 
     assert err.value.exit_code == 1
     assert target.read_text(encoding="utf-8") == "previous"
@@ -1823,7 +1861,7 @@ def test_sync_once_plan_out_writes_an_empty_plan_when_no_pair_matches(
     target.write_text("previous", encoding="utf-8")
 
     with pytest.raises(typer.Exit) as err:
-        sync_once(SimpleNamespace(obj=_ctx(http=FakeTransport())), **_plan_once_args(target))
+        sync_once(_command_ctx(_ctx(http=FakeTransport())), **_plan_once_args(target))
 
     assert err.value.exit_code == 0
     assert json.loads(target.read_text(encoding="utf-8"))["pairs"] == []
@@ -1837,7 +1875,7 @@ def test_sync_once_plan_out_rejects_fail_on_skipped_and_unwritable_paths(
     from cli.commands.sync import sync_once
 
     monkeypatch.setattr(config_base, "load_config", lambda: {"pairs": [{"id": "a", "source": "PLEX", "target": "TRAKT", "enabled": True}]})
-    state = SimpleNamespace(obj=_ctx(http=FakeTransport()))
+    state = _command_ctx(_ctx(http=FakeTransport()))
     target = tmp_path / "plan.json"
 
     with pytest.raises(CLIError) as err:
@@ -1851,9 +1889,11 @@ def test_sync_once_plan_out_rejects_fail_on_skipped_and_unwritable_paths(
     assert not target.exists()
 
 
+@pytest.mark.parametrize("mode", ["process", "thread"])
 def test_sync_once_plan_out_uses_the_review_planner_without_writing(
-    config_base: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    config_base: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], mode: str
 ) -> None:
+    monkeypatch.setenv("CW_SYNC_EXECUTION", mode)
     import typer
     import cw_platform.config_base as cfg_module
     from cli.commands.sync import sync_once
@@ -1866,7 +1906,7 @@ def test_sync_once_plan_out_uses_the_review_planner_without_writing(
 
     with pytest.raises(typer.Exit) as err:
         sync_once(
-            SimpleNamespace(obj=_ctx(http=FakeTransport())),
+            _command_ctx(_ctx(http=FakeTransport())),
             target="p1",
             pair=[],
             feature=[],
@@ -1893,7 +1933,7 @@ def test_pair_create_add_only_sends_explicit_add_and_remove() -> None:
 
     def create(features: list[str]) -> dict[str, Any]:
         pair_create(
-            SimpleNamespace(obj=_ctx(http=http)), "plex", "trakt", mode="one-way", feature=features,
+            _command_ctx(_ctx(http=http)), "plex", "trakt", mode="one-way", feature=features,
             source_instance="", target_instance="", profile="", disabled=True, add_only=True,
         )
         return http.calls[-1][2]["features"]
@@ -1919,7 +1959,7 @@ def test_pair_set_updates_one_key_and_keeps_the_rest(capsys: pytest.CaptureFixtu
         "features": {"history": {"enable": True, "add": True, "remove": False, "remove_mode": "mirror"}, "watchlist": True},
     }
     http = _pair_routes(pair)
-    state = SimpleNamespace(obj=_ctx(http=http))
+    state = _command_ctx(_ctx(http=http))
 
     pair_set(state, "p1", "history.remove", "on")
     sent = http.calls[-2][2]["features"]
@@ -1945,7 +1985,7 @@ def test_pair_set_libraries_merges_shorthand_and_replaces_with_json() -> None:
         "features": {"history": {"enable": True, "libraries": {"PLEX#second": ["9"]}}, "watchlist": {"enable": True}},
     }
     http = _pair_routes(pair)
-    state = SimpleNamespace(obj=_ctx(http=http))
+    state = _command_ctx(_ctx(http=http))
 
     pair_set(state, "p1", "history.libraries", "plex=1, 2,1")
     assert http.calls[-2][2]["features"]["history"]["libraries"] == {"PLEX#second": ["9"], "PLEX": ["1", "2"]}
@@ -1981,7 +2021,7 @@ def test_pair_set_rejects_invalid_input_without_writing(setting: str, value: str
     http = _pair_routes(pair)
 
     with pytest.raises(CLIError) as err:
-        pair_set(SimpleNamespace(obj=_ctx(http=http)), "p1", setting, value)
+        pair_set(_command_ctx(_ctx(http=http)), "p1", setting, value)
 
     assert err.value.exit_code == 2
     assert not [call for call in http.calls if call[0] == "PUT"]
@@ -1999,12 +2039,12 @@ def test_pair_show_warns_about_mirror_mode(capsys: pytest.CaptureFixture[str]) -
         },
     }
 
-    pair_show(SimpleNamespace(obj=_ctx(http=_pair_routes(pair))), "p1")
+    pair_show(_command_ctx(_ctx(http=_pair_routes(pair))), "p1")
     stored = json.loads(capsys.readouterr().out)["warnings"]
     assert len(stored) == 1 and stored[0].startswith("history: mirror mode is stored on this pair while Remove is off")
     assert "cw pair set p1 history.remove_mode source_deletes" in stored[0]
 
-    pair_show(SimpleNamespace(obj=_ctx(http=_pair_routes(pair, {"one_way_remove_mode": "mirror"}))), "p1")
+    pair_show(_command_ctx(_ctx(http=_pair_routes(pair, {"one_way_remove_mode": "mirror"}))), "p1")
     inherited = json.loads(capsys.readouterr().out)["warnings"]
     assert [w.split(":")[0] for w in inherited] == ["history", "ratings"]
     assert "inherited from sync.one_way_remove_mode" in inherited[1]
@@ -2033,9 +2073,9 @@ def test_playlist_resource_commands_use_provider_resource_api() -> None:
     )
     state = _ctx(http=http)
 
-    resource_create(SimpleNamespace(obj=state), "PLEX", name="Weekend", media_type="playlist", instance="default")
-    resource_rename(SimpleNamespace(obj=state), "PLEX", "pl1", name="Renamed", instance="default")
-    resource_delete(SimpleNamespace(obj=state), "PLEX", "pl1", instance="default", yes=True)
+    resource_create(_command_ctx(state), "PLEX", name="Weekend", media_type="playlist", instance="default")
+    resource_rename(_command_ctx(state), "PLEX", "pl1", name="Renamed", instance="default")
+    resource_delete(_command_ctx(state), "PLEX", "pl1", instance="default", yes=True)
 
     assert http.calls[0] == ("POST", "/api/playlists/resources", {"provider": "PLEX", "instance": "default", "name": "Weekend", "media_type": "playlist"})
     assert http.calls[1] == ("PATCH", "/api/playlists/resources/pl1", {"provider": "PLEX", "instance": "default", "name": "Renamed"})
@@ -2056,8 +2096,8 @@ def test_playlist_endpoint_add_and_edit_have_friendly_arguments() -> None:
     )
     state = _ctx(http=http)
 
-    endpoint_add(SimpleNamespace(obj=state), "PLEX", "pl1", name="PlexFavs", instance="default", create="", media_type="", field=[])
-    endpoint_edit(SimpleNamespace(obj=state), "EP", name="New", provider="", playlist_id="pl2", playlist_name="", instance="", media_type="", field=[])
+    endpoint_add(_command_ctx(state), "PLEX", "pl1", name="PlexFavs", instance="default", create="", media_type="", field=[])
+    endpoint_edit(_command_ctx(state), "EP", name="New", provider="", playlist_id="pl2", playlist_name="", instance="", media_type="", field=[])
 
     assert http.calls[0] == ("POST", "/api/playlists/endpoints", {"provider": "PLEX", "playlist_id": "pl1", "name": "PlexFavs", "instance": "default"})
     assert http.calls[-1] == (
@@ -2089,7 +2129,7 @@ def test_playlist_mapping_add_edit_enable_disable_are_friendly() -> None:
     state = _ctx(http=http)
 
     mapping_add(
-        SimpleNamespace(obj=state),
+        _command_ctx(state),
         source="EP-01",
         target=["EP-02", "EP-03"],
         name="Movies",
@@ -2101,7 +2141,7 @@ def test_playlist_mapping_add_edit_enable_disable_are_friendly() -> None:
         field=[],
     )
     mapping_edit(
-        SimpleNamespace(obj=state),
+        _command_ctx(state),
         "MAP",
         source="",
         target=["EP-04"],
@@ -2112,8 +2152,8 @@ def test_playlist_mapping_add_edit_enable_disable_are_friendly() -> None:
         allow_mass_delete=True,
         field=[],
     )
-    mapping_disable(SimpleNamespace(obj=state), "MAP")
-    mapping_enable(SimpleNamespace(obj=state), "MAP")
+    mapping_disable(_command_ctx(state), "MAP")
+    mapping_enable(_command_ctx(state), "MAP")
 
     assert http.calls[0][2]["target_endpoints"] == ["EP-02", "EP-03"]
     assert http.calls[0][2]["ruleset_id"] == "trakt_free_account"
@@ -2129,7 +2169,7 @@ def test_playlist_mapping_run_accepts_wrapped_result() -> None:
     http = FakeTransport({("POST", "/api/playlists/mappings/MAP-01/run"): {"ok": True, "result": {"added": 2, "removed": 1, "errors": 0}}})
     state = _ctx(http=http)
 
-    mapping_run(SimpleNamespace(obj=state), "MAP-01", dry_run=False)
+    mapping_run(_command_ctx(state), "MAP-01", dry_run=False)
 
     assert http.param_calls[-1] == ("POST", "/api/playlists/mappings/MAP-01/run", {"dry_run": False}, None)
 
@@ -2148,9 +2188,9 @@ def test_playlist_ruleset_add_validate_and_clone() -> None:
     path = Path("ruleset-test.json")
     path.write_text('{"id":"RS-01","name":"Rules"}', encoding="utf-8")
     try:
-        ruleset_add(SimpleNamespace(obj=state), str(path))
-        ruleset_validate(SimpleNamespace(obj=state), str(path))
-        ruleset_clone(SimpleNamespace(obj=state), "trakt_free_account", name="Custom")
+        ruleset_add(_command_ctx(state), str(path))
+        ruleset_validate(_command_ctx(state), str(path))
+        ruleset_clone(_command_ctx(state), "trakt_free_account", name="Custom")
     finally:
         path.unlink(missing_ok=True)
 
@@ -2179,7 +2219,7 @@ def test_playlist_setup_creates_endpoints_and_mapping_non_interactively() -> Non
     state = _ctx(http=http)
 
     playlist_setup(
-        SimpleNamespace(obj=state),
+        _command_ctx(state),
         source_provider="TRAKT",
         source_instance="default",
         source_playlist="src1",
@@ -2234,8 +2274,9 @@ def test_shell_knows_every_group() -> None:
     from cli.commands.shell import GROUPS
 
     groups = {name for name, _ in describe_commands() if describe_group(name)}
-    assert set(GROUPS) <= groups, f"shell lists unknown groups: {sorted(set(GROUPS) - groups)}"
-    assert groups <= set(GROUPS), f"shell is missing groups: {sorted(groups - set(GROUPS))}"
+    shell_groups: set[str] = set(GROUPS)
+    assert shell_groups <= groups, f"shell lists unknown groups: {sorted(shell_groups - groups)}"
+    assert groups <= shell_groups, f"shell is missing groups: {sorted(groups - shell_groups)}"
 
 
 def test_error_text_prefers_the_server_message() -> None:

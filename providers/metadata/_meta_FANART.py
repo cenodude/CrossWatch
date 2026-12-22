@@ -257,19 +257,10 @@ class FanartProvider:
     def _disk_cache_dir(self) -> Path | None:
         if self._disk_dir is not None:
             return self._disk_dir
-        try:
-            import crosswatch as CW  # type: ignore
+        import sys
+        from cw_platform.config_base import CONFIG
 
-            base = Path(getattr(CW, "CACHE_DIR", None) or "")
-        except Exception:
-            base = Path("")
-        if not str(base):
-            try:
-                from cw_platform.config_base import CONFIG
-
-                base = Path(CONFIG) / "cache"
-            except Exception:
-                return None
+        base = Path(getattr(sys.modules.get("crosswatch"), "CACHE_DIR", None) or CONFIG / "cache")
         target = base / "meta" / "fanart"
         try:
             target.mkdir(parents=True, exist_ok=True)

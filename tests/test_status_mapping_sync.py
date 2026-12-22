@@ -1915,6 +1915,26 @@ def test_titles_a_batch_left_unsent_on_cancel_are_released(sync_case, monkeypatc
     assert sorted(ident for _, ident, _ in case.writes) == ["1", "2"]
 
 
+@pytest.mark.parametrize("as_result", [False, True])
+def test_memory_failure_after_status_write_preserves_pending_verification(sync_case, monkeypatch, as_result):
+    case = sync_case
+
+    def write_many(self, entries):
+        for record, desired in entries:
+            self.write(record, desired)
+        if as_result:
+            return [MemoryError() for _ in entries]
+        raise MemoryError()
+
+    monkeypatch.setattr(case.adapter, "write_many", write_many, raising=False)
+    with pytest.raises(MemoryError):
+        run(case)
+    assert [ident for _, ident, _ in case.writes] == ["1"]
+    batch_adapter(case, monkeypatch)
+    assert run(case)["errors"] == 0
+    assert [ident for _, ident, _ in case.writes] == ["1"]
+
+
 def test_a_cancel_raised_inside_a_batch_keeps_the_titles_pending(sync_case, monkeypatch):
     from cw_platform.run_control import SyncCancelled
     case = sync_case

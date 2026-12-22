@@ -14,7 +14,7 @@ import requests
 
 from ._auth_base import AuthManifest, AuthProvider, AuthStatus
 from cw_platform.app_version import user_agent as http_user_agent
-from cw_platform.config_base import load_config, save_config
+from cw_platform.config_base import load_config, provider_refresh, save_config
 from cw_platform.provider_instances import ensure_instance_block, normalize_instance_id, resolve_provider_block
 
 __VERSION__ = "0.1"
@@ -355,7 +355,7 @@ def clear_token(cfg: dict[str, Any], *, instance_id: Any = None) -> None:
 
 def refresh_token(cfg: dict[str, Any] | None = None, *, instance_id: Any = None, session: requests.Session | None = None, force: bool = False) -> dict[str, Any]:
     inst = normalize_instance_id(instance_id)
-    with _refresh_lock(inst):
+    with _refresh_lock(inst), provider_refresh("scrob"):
         cfgd = dict(cfg or _load_config() or {})
         block = _block(cfgd, inst)
         if not is_configured(block):

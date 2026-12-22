@@ -30,6 +30,7 @@ DISABLE_ENV = "CW_TRAKT_PACING"
 READ_LIMIT_ENV = "CW_TRAKT_READ_LIMIT"
 
 _LOG = logging.getLogger("crosswatch.trakt_http")
+worker_request: Callable[..., Any] | None = None
 _GUARD = threading.Lock()
 _ACCOUNTS: dict[str, "_Account"] = {}
 
@@ -109,13 +110,24 @@ def _reserve(account: _Account, bucket: str, background: bool) -> float:
         return wait
 
 
+def reserve_request(key: str, bucket: str, background: bool) -> float:
+    return _reserve(_account(key), bucket, background)
+
+
+def block_request(key: str, bucket: str, wait: float) -> None:
+    account = _account(key)
+    with account.lock:
+        account.blocked[bucket] = max(account.blocked[bucket], time.monotonic() + wait)
+
+
 @contextmanager
 def request_gate(method: str, token: Any = "", *, client_id: Any = "", background: bool = False) -> Iterator[None]:
     if not enabled():
         yield
         return
     bucket = _bucket(method)
-    wait = _reserve(_account(account_key(token, client_id)), bucket, background)
+    key = account_key(token, client_id)
+    wait = worker_request("trakt", key, bucket, background) if worker_request else reserve_request(key, bucket, background)
     wait = min(wait, MAX_WAIT_BACKGROUND_S if background else MAX_WAIT_FOREGROUND_S)
     if wait > 5.0:
         _LOG.info("Trakt %s limit reached, waiting %.0fs", "read" if bucket == "GET" else "write", wait)
@@ -156,10 +168,11 @@ def record_response(method: str, token: Any, status: Any, headers: Any = None, *
     if code != 429:
         return
     wait = min(MAX_BLOCK_S, _retry_after(headers) or WRITE_INTERVAL_S)
-    account = _account(account_key(token, client_id))
-    bucket = _bucket(method)
-    with account.lock:
-        account.blocked[bucket] = max(account.blocked[bucket], time.monotonic() + wait)
+    key = account_key(token, client_id)
+    if worker_request:
+        worker_request("trakt_block", key, _bucket(method), wait)
+    else:
+        block_request(key, _bucket(method), wait)
 
 
 def _identity(headers: Any) -> tuple[str, str]:

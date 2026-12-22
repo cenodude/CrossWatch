@@ -154,7 +154,7 @@ def _post(path: str, body: dict[str, Any], cfg: dict[str, Any], instance_id: Any
     return trakt_paced_request(requests.post, "POST", f"{TRAKT_API}{path}", headers=_hdr(cfg, instance_id), json=body, timeout=10)
 
 
-def _tok_refresh(instance_id: Any = None) -> bool:
+def _tok_refresh(instance_id: Any = None, response: requests.Response | None = None) -> bool:
     inst = normalize_instance_id(instance_id)
 
     if AUTH_TRAKT is None:
@@ -167,7 +167,9 @@ def _tok_refresh(instance_id: Any = None) -> bool:
         full_cfg = {}
 
     try:
-        res = AUTH_TRAKT.refresh(full_cfg, instance_id=inst)
+        headers = getattr(getattr(response, "request", None), "headers", {})
+        rejected = str(headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+        res = AUTH_TRAKT.refresh(full_cfg, instance_id=inst, rejected_token=rejected or None)
     except Exception as e:
         _log(f"Token refresh via AUTH_TRAKT failed: {e}", "ERROR")
         return False
@@ -326,7 +328,7 @@ def _guid_search(ev: ScrobbleEvent, cfg: dict[str, Any], instance_id: Any = None
             r = _get(f"/search/{key}/{val}?type=episode", cfg, instance_id)
         except Exception:
             continue
-        if r.status_code == 401 and _tok_refresh(instance_id):
+        if r.status_code == 401 and _tok_refresh(instance_id, r):
             try:
                 r = _get(f"/search/{key}/{val}?type=episode", cfg, instance_id)
             except Exception:
@@ -587,7 +589,7 @@ class TraktSink(ScrobbleSink):
             s = r.status_code
             if s == 401 and not tried_refresh:
                 _log("401 Unauthorized → refreshing token", "WARN")
-                if _tok_refresh(inst):
+                if _tok_refresh(inst, r):
                     tried_refresh = True
                     continue
                 return {"ok": False, "status": 401, "resp": "Unauthorized and token refresh failed"}

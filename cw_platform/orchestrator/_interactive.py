@@ -45,6 +45,7 @@ class InteractivePlan:
     result: dict[str, Any] | None = None
     valid: Callable[[], bool] | None = None
     config_hash: str = ""
+    mapping_version: str = ""
     planned_at: int = field(default_factory=lambda: int(time.time()))
     on_progress: Callable[[Any], None] | None = None
     on_result: Callable[..., None] | None = None

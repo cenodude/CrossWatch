@@ -1334,21 +1334,21 @@ def _release_id_files() -> None:
         _FBGUID_MEMO_PATH = None
 
 
-def discard_id_files() -> None:
+def discard_id_files(*, save_dirty: bool = True) -> None:
     global _CLOUD_IDS, _CLOUD_IDS_DIRTY, _FBGUID_MEMO_PATH, _FBGUID_MEMO_DIRTY
     with _HYDRATE_LOCK:
         _CLOUD_IDS = None
         _CLOUD_IDS_DIRTY = False
         _SHOW_EPISODE_CACHE.clear()
         _drop_id_state()
-        if _FBGUID_MEMO_DIRTY:
+        if save_dirty and _FBGUID_MEMO_DIRTY:
             _fb_cache_save()
         _FBGUID_MEMO.clear()
         _FBGUID_MEMO_PATH = None
         _FBGUID_MEMO_DIRTY = False
 
 
-register_cache("plex_id_files", _release_id_files, discard_id_files)
+register_cache("plex_id_files", _release_id_files, discard_id_files, after_worker=lambda: discard_id_files(save_dirty=False))
 
 
 def release_id_files_when_idle() -> None:

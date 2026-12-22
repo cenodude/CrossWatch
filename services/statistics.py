@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from cw_platform.local_db import statistics as sqlite_statistics
+from cw_platform.local_db.operation_lock import exclusive_operation
 from cw_platform.local_db.legacy_files import STATISTICS_JSON, legacy_path
 
 from cw_platform.config_base import CONFIG
@@ -361,6 +362,14 @@ class Stats:
     # Report ingestion
     def _ingest_latest_report_features_once(self, *, wait: bool = True) -> None:
         try:
+            with exclusive_operation(self.base_path, kind="statistics", wait=wait, grace=0):
+                self._ingest_reports(wait)
+        except RuntimeError as exc:
+            if str(exc) != "database_operation_busy":
+                raise
+
+    def _ingest_reports(self, wait: bool) -> None:
+        try:
             from cw_platform.local_db.sync_reports import base_path_from_report_dir, recent_feature_reports
 
             reports = recent_feature_reports(base_path_from_report_dir(REPORT_DIR), limit=3)
@@ -478,6 +487,15 @@ class Stats:
         passive: bool = False,
         count_changes: bool = False,
     ) -> dict[str, Any]:
+        try:
+            with exclusive_operation(self.base_path, kind="statistics", wait=not passive, grace=0):
+                return self._refresh(features, sample, passive, count_changes)
+        except RuntimeError as exc:
+            if passive and str(exc) == "database_operation_busy":
+                return {}
+            raise
+
+    def _refresh(self, features, sample, passive, count_changes) -> dict[str, Any]:
         wanted = set(features) if features is not None else set(_REFRESH_FEATURES)
         now_epoch = int(time.time())
         now_count: int | None = None

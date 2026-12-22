@@ -1050,6 +1050,9 @@ def _get_orchestrator() -> Orchestrator:
 # Startup sequence
 @asynccontextmanager
 async def _lifespan(app: Any) -> AsyncIterator[None]:
+    from services import sync_supervisor
+
+    sync_supervisor.startup()
     from services.view_cache import CACHES
     for view_cache in CACHES:
         view_cache.start()
@@ -1219,6 +1222,7 @@ async def _lifespan(app: Any) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        await asyncio.to_thread(sync_supervisor.shutdown, RUNNING_PROCS.get("SYNC"))
         backup_manager.stop()
         from services.view_cache import CACHES
         for view_cache in CACHES:
@@ -1385,21 +1389,22 @@ async def api_logs_stream_initial(
     if tag == DIAG_LOG_TAG and not _is_any_runtime_debug_enabled():
         return JSONResponse({"ok": False, "error": "Debug logging is disabled"}, status_code=403, headers={"Cache-Control": "no-store"})
 
-    def _run_visible() -> bool:
+    def _run_visible(buffer: list[str]) -> bool:
         if not managed:
             return True
         try:
             from api.syncAPI import run_log_visible_to_user
 
-            return run_log_visible_to_user(load_config() or {}, user)
+            return run_log_visible_to_user(load_config() or {}, user, buffer)
         except Exception:
             return False
 
     async def agen():
-        visible = _run_visible()
+        current = _get_log_buf(tag)
+        visible = _run_visible(current)
         if not visible:
             yield "event: scope\ndata: 1\n\n"
-        buf = list(_get_log_buf(tag))
+        buf = list(current)
         base = int(LOG_BASE_SEQ.get(tag, int(LOG_NEXT_SEQ.get(tag, 1))))
         if since is not None:
             last_seq = max(int(since), base - 1)
@@ -1423,7 +1428,7 @@ async def api_logs_stream_initial(
             base = int(LOG_BASE_SEQ.get(tag, int(LOG_NEXT_SEQ.get(tag, 1))))
             if last_seq < base - 1:
                 last_seq = base - 1
-            if not _run_visible():
+            if not _run_visible(new_buf):
                 last_seq = max(last_seq, base + len(new_buf) - 1)
                 if time.time() - last > 15:
                     yield "event: ping\ndata: 1\n\n"

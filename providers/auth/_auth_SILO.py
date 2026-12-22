@@ -16,7 +16,7 @@ import requests
 
 from ._auth_base import AuthManifest, AuthProvider, AuthStatus
 from cw_platform.app_version import user_agent as http_user_agent
-from cw_platform.config_base import load_config, save_config
+from cw_platform.config_base import load_config, provider_refresh, save_config
 from cw_platform.provider_instances import (
     ensure_instance_block,
     is_sync_user_instance,
@@ -621,7 +621,7 @@ class SiloClient:
         if is_sync_user_instance(self.instance_id) and is_account_entry(self.block):
             return self._refresh_account(cfg, force=force, rejected_token=rejected_token)
         inst = token_instance(self.instance_id)
-        with _refresh_lock(inst):
+        with provider_refresh("silo"), _refresh_lock(inst):
             full = _load_config()
             block = writable_block(full, inst)
             if not normalize_server_url(block.get("server_url")) and isinstance(cfg, Mapping):
@@ -674,7 +674,7 @@ class SiloClient:
 
     def _refresh_account(self, cfg: Mapping[str, Any] | None, *, force: bool, rejected_token: str | None) -> dict[str, Any]:
         inst = self.instance_id
-        with _refresh_lock(inst):
+        with provider_refresh("silo"), _refresh_lock(inst):
             full = _load_config()
             entry = sync_user_entry(full, inst)
             if entry is None or not is_account_entry(entry):
@@ -723,6 +723,8 @@ class SiloClient:
                 log(f"SILO: account session ended, save the identity again (instance={inst})", level="ERROR")
                 return {"ok": False, "status": "reconnect_required", "reconnect_required": True, "instance": inst}
             _apply_tokens(entry, {k: v for k, v in tokens.items() if k != "user"})
+            if reopened:
+                entry["expires_at"] = tokens.get("expires_at", 0)
             save_config(full)
             if isinstance(cfg, dict):
                 view = cfg.get("silo")

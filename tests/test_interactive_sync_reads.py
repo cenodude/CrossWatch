@@ -499,7 +499,7 @@ def _token_response(access, refresh):
     return response
 
 
-def test_trakt_refresh_keeps_fingerprint_and_reconnect_changes_it(monkeypatch):
+def test_trakt_refresh_keeps_fingerprint_and_reconnect_changes_it(monkeypatch, config_base):
     from itertools import count
     from cw_platform.orchestrator._interactive import config_fingerprint
     from providers.auth import _auth_TRAKT as trakt
@@ -511,6 +511,7 @@ def test_trakt_refresh_keeps_fingerprint_and_reconnect_changes_it(monkeypatch):
     monkeypatch.setattr(trakt, "_save_config", Mock(return_value=True))
     monkeypatch.delenv(trakt.CLIENT_ID_ENV, raising=False)
     cfg = {"trakt": {}, "pairs": [{"id": "p1"}]}
+    monkeypatch.setattr(trakt, "_load_config", lambda: cfg)
 
     def connect(access, refresh):
         post.return_value = Mock(status_code=200, text="", headers={}, json=Mock(return_value={"user_code": "C", "device_code": "d"}))

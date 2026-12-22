@@ -87,14 +87,7 @@ class Orchestrator:
         self.files = self.state_store
         self.providers = load_sync_providers()
 
-        # stats wrapper
-        raw_stats: Any | None
-        try:  # pragma: no cover
-            import crosswatch as CW  # type: ignore[import]
-            raw_stats = getattr(CW, "STATS", None)
-        except Exception:
-            raw_stats = None
-        self.stats = raw_stats if isinstance(raw_stats, Stats) else Stats(raw_stats)
+        self.stats = Stats()
 
         telem_cfg = dict(
             self.cfg.get("telemetry")
@@ -216,8 +209,9 @@ class Orchestrator:
 
             try:
                 if hasattr(self.stats, "overview"):
-                    if self.write_state_json and hasattr(self.stats, "refresh"):
-                        self.stats.refresh({"watchlist"}, sample=False)
+                    refresh = getattr(self.stats, "refresh", None)
+                    if self.write_state_json and callable(refresh):
+                        refresh({"watchlist"}, sample=False)
                     ov = self.stats.overview()
                     self.emit("stats:overview", overview=ov)
             except Exception:

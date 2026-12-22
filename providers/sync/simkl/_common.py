@@ -172,8 +172,16 @@ def record_quota(key: str, headers: Mapping[str, Any] | None) -> None:
     if not key or remaining is None:
         return
     observation = (time.time(), _int_or_none(hdrs.get("x-ratelimit-limit")), remaining)
+    from cw_platform.connection_status import worker_request
+
+    if worker_request:
+        worker_request("simkl_quota", key, observation)
+    observe_quota(key, observation)
+
+
+def observe_quota(key: str, observation: tuple[float, int | None, int | None]) -> None:
     with _QUOTA_LOCK:
-        if _QUOTA_SEEN.get(key) == observation:
+        if key in _QUOTA_SEEN and _QUOTA_SEEN[key][0] >= observation[0]:
             return
         _QUOTA_SEEN[key] = observation
     from cw_platform.connection_status import bust_status

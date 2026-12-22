@@ -15,7 +15,7 @@ import requests
 
 from cw_platform import manual_mode
 from cw_platform.app_version import user_agent as http_user_agent
-from cw_platform.config_base import load_config, save_config
+from cw_platform.config_base import load_config, provider_refresh, save_config
 from cw_platform.provider_instances import ensure_instance_block, get_provider_block, normalize_instance_id
 
 API_BASE = "https://api.mdblist.com"
@@ -59,8 +59,16 @@ def record_quota(block: Mapping[str, Any], headers: Mapping[str, Any], *, starte
         "daily_seen_at": time.time(),
         "started_at": started_at,
     }
+    from cw_platform.connection_status import worker_request
+
+    if worker_request:
+        worker_request("mdblist_quota", key, observation)
+    observe_quota(key, observation)
+
+
+def observe_quota(key: str, observation: dict[str, Any]) -> None:
     with _QUOTA_LOCK:
-        if _QUOTA_SEEN.get(key, {}).get("started_at", -1) > started_at:
+        if _QUOTA_SEEN.get(key, {}).get("started_at", -1) > observation["started_at"]:
             return
         _QUOTA_SEEN[key] = observation
     from cw_platform.connection_status import bust_status
@@ -106,16 +114,19 @@ def _block_daily(key: str, response: Any) -> float:
     reset = _header_float(response, "x-ratelimit-reset")
     wait = _header_float(response, "retry-after")
     until = reset if reset and reset > now else now + wait if wait else _next_utc_midnight(now)
-    if key:
-        with _QUOTA_LOCK:
-            _DAILY_BLOCKS[key] = max(until, _DAILY_BLOCKS.get(key, 0.0))
-    return until
+    return daily_blocked_until(key, until) if key else until
 
 
-def daily_blocked_until(key: str) -> float:
+def daily_blocked_until(key: str, block_until: float = 0.0) -> float:
     if not key:
         return 0.0
+    from cw_platform.connection_status import worker_request
+
+    if worker_request:
+        return worker_request("mdblist_daily", key, block_until)
     with _QUOTA_LOCK:
+        if block_until:
+            _DAILY_BLOCKS[key] = max(block_until, _DAILY_BLOCKS.get(key, 0.0))
         until = _DAILY_BLOCKS.get(key, 0.0)
         if until and until <= time.time():
             _DAILY_BLOCKS.pop(key, None)
@@ -417,6 +428,7 @@ def poll_device_code(
     return {"ok": True, "status": "ok", "instance": inst, "expires_at": int(block.get("expires_at") or 0)}
 
 
+@provider_refresh("mdblist")
 def refresh_token(
     cfg: dict[str, Any] | None = None,
     *,

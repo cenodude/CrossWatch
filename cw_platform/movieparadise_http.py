@@ -23,6 +23,8 @@ DEFAULT_BLOCK_S = 60.0
 _LOG = logging.getLogger("crosswatch.movieparadise_http")
 _GUARD = threading.Lock()
 _ACCOUNTS: dict[str, "_Account"] = {}
+_LIMIT_HEADERS = ("X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset", "X-Items-Remaining",
+                  "X-Items-Pool-Remaining", "X-Items-Pool-Hold", "X-RateLimit-Policy", "Retry-After")
 
 
 class LimitReached(RuntimeError):
@@ -38,6 +40,13 @@ class _Account:
         self.write_lock = threading.RLock()
         self.blocked: dict[str, float] = {}
         self.quota: dict[str, Any] = {}
+        self.remote_depth = 0
+
+
+def _worker_request() -> Any:
+    from cw_platform.connection_status import worker_request
+
+    return worker_request
 
 
 def account_key(block: Mapping[str, Any] | None, instance_id: Any = "default") -> str:
@@ -106,12 +115,17 @@ def _sleep(seconds: float, background: bool) -> None:
         time.sleep(min(0.5, left))
 
 
-def before_request(key: str, *, background: bool = False) -> None:
+def current_waits(key: str) -> dict[str, float]:
     account = _account(key)
-    cap = MAX_WAIT_BACKGROUND_S if background else MAX_WAIT_FOREGROUND_S
     with account.lock:
         now = time.time()
-        waits = {policy: until - now for policy, until in account.blocked.items() if until > now}
+        return {policy: until - now for policy, until in account.blocked.items() if until > now}
+
+
+def before_request(key: str, *, background: bool = False) -> None:
+    request = _worker_request()
+    cap = MAX_WAIT_BACKGROUND_S if background else MAX_WAIT_FOREGROUND_S
+    waits = request("movieparadise_waits", key) if request else current_waits(key)
     for policy in DAY_POLICIES:
         if policy in waits:
             raise LimitReached(policy, waits[policy])
@@ -127,8 +141,12 @@ def before_request(key: str, *, background: bool = False) -> None:
 
 
 def record_response(key: str, status: Any, headers: Any) -> None:
-    account = _account(key)
+    request = _worker_request()
     code = _int(status) or 0
+    if request:
+        request("movieparadise_response", key, code,
+                {name: value for name in _LIMIT_HEADERS if (value := header(headers, name))})
+    account = _account(key)
     observed: dict[str, Any] = {}
     for name, field in (("X-RateLimit-Limit", "minute_limit"), ("X-RateLimit-Remaining", "minute_remaining"),
                         ("X-RateLimit-Reset", "minute_reset"), ("X-Items-Remaining", "items_remaining"), ("X-Items-Pool-Remaining", "items_pool_remaining")):
@@ -158,6 +176,9 @@ def record_capabilities(key: str, data: Mapping[str, Any] | None) -> None:
     limits = (data or {}).get("limits")
     if not isinstance(limits, Mapping):
         return
+    request = _worker_request()
+    if request:
+        request("movieparadise_capabilities", key, {"limits": dict(limits)})
     account = _account(key)
     with account.lock:
         account.quota["limits"] = dict(limits)
@@ -179,11 +200,24 @@ def is_write(method: str, url: str) -> bool:
 
 @contextmanager
 def write_slot(key: str) -> Iterator[None]:
-    lock = _account(key).write_lock
+    account = _account(key)
+    lock = account.write_lock
     while not lock.acquire(timeout=0.5):
         raise_if_cancelled()
+    request = None
     try:
-        yield
+        if account.remote_depth == 0 and (pending := _worker_request()):
+            while not pending("movieparadise_write", key, True):
+                raise_if_cancelled()
+                time.sleep(0.5)
+            request = pending
+        account.remote_depth += 1
+        try:
+            yield
+        finally:
+            account.remote_depth -= 1
+            if request is not None:
+                request("movieparadise_write", key, False)
     finally:
         lock.release()
 
