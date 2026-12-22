@@ -421,6 +421,8 @@
       "fabHint": "Nhấn để Thêm nhanh, kéo để di chuyển"
     },
     "insights": {
+      "openHub": "Mở trong Hub",
+      "openPlaylists": "Mở trong Danh sách phát",
       "latest": "Mới nhất",
       "latestLower": "mới nhất",
       "latestSnapshot": "Bản chụp mới nhất",

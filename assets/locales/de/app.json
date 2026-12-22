@@ -421,6 +421,8 @@
       "fabHint": "Klicken für Schnell hinzufügen, ziehen zum Verschieben"
     },
     "insights": {
+      "openHub": "In Hub öffnen",
+      "openPlaylists": "In Playlists öffnen",
       "latest": "Neueste",
       "latestLower": "neuster",
       "latestSnapshot": "Neuester Snapshot",

@@ -421,6 +421,8 @@
       "fabHint": "Klik om snel toe te voegen, sleep om te verplaatsen"
     },
     "insights": {
+      "openHub": "Openen in Hub",
+      "openPlaylists": "Openen in Afspeellijsten",
       "latest": "Nieuwste",
       "latestLower": "nieuwste",
       "latestSnapshot": "Nieuwste capture",

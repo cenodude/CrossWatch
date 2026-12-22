@@ -78,8 +78,8 @@
     if (summary) {
       summary.classList.add("cw-import-summary");
       summary.innerHTML =
-        '<span class="cw-import-title">' + TH("editor.chrome.debug") +
-        '<span class="cw-import-help material-symbol" title="' + TH("editor.chrome.debugHelp") + '" aria-label="' + TH("editor.chrome.debugHelpLabel") + '">info</span></span>';
+        '<span class="cw-import-title">' + TH("editor.chrome.importTitle") +
+        '<span class="cw-import-help material-symbol" title="' + TH("editor.chrome.importHelp") + '" aria-label="' + TH("editor.chrome.importHelpLabel") + '">info</span></span>';
     }
 
     const body = summary ? summary.nextElementSibling : null;

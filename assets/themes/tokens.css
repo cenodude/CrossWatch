@@ -138,8 +138,8 @@ html[data-cw-theme="flat-light"]{--cw-page-overlay-shadow:0 12px 32px rgba(16,24
 :root{--cw-artwork-placeholder-bg:linear-gradient(145deg,#151c2b,#282344);--cw-artwork-color-scheme:dark}
 html[data-cw-theme="flat-dark"]{--cw-artwork-placeholder-bg:#20242c}
 html[data-cw-theme="flat-light"]{--cw-artwork-placeholder-bg:#e8edf5;--cw-artwork-color-scheme:light}
-:root{--cw-stats-wash-opacity:.32;--cw-stats-art-shadow:0 14px 28px rgba(0,0,0,.55)}
-html[data-cw-theme="flat-light"]{--cw-stats-wash-opacity:.2;--cw-stats-art-shadow:0 10px 22px rgba(16,24,40,.22)}
+:root{--cw-stats-wash-opacity:.32;--cw-stats-art-shadow:0 14px 28px rgba(0,0,0,.55);--cw-stats-num-shadow:drop-shadow(0 2px 6px rgba(0,0,0,.45))}
+html[data-cw-theme="flat-light"]{--cw-stats-wash-opacity:.2;--cw-stats-art-shadow:0 10px 22px rgba(16,24,40,.22);--cw-stats-num-shadow:none}
 
 :root {
   --cw-playing-art-bg: #080d10;

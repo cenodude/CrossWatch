@@ -2816,7 +2816,6 @@
     "blockRules": "Blokkeerregels",
     "blockAll": "Alles blokkeren",
     "unblockAll": "Alles deblokkeren",
-    "debug": "Debuginstellingen",
     "replaceBaseline": "Basislijn vervangen",
     "mergeKeep": "Samenvoegen (oude behouden)",
     "refreshBaseline": "Basislijn vernieuwen",
@@ -3263,9 +3262,9 @@
       "fixesSaved": "Koppelingscorrecties opgeslagen."
     },
     "chrome": {
-      "debug": "Debuginstellingen",
-      "debugHelp": "Vernieuwt de interne syncbasislijn vanuit de gekozen provider. Vervangen bouwt de gekozen gegevenssets opnieuw op; Samenvoegen houdt bestaande rijen en voegt providerrijen toe of werkt ze bij. Gebruik Tracker-import om records naar je CrossWatch-tracker te kopiëren. Provideraccounts worden niet gewijzigd.",
-      "debugHelpLabel": "Hulp bij debuginstellingen",
+      "importTitle": "Importeren van provider",
+      "importHelp": "Vernieuwt de interne syncbasislijn vanuit de gekozen provider. Vervangen bouwt de gekozen gegevenssets opnieuw op; Samenvoegen houdt bestaande rijen en voegt providerrijen toe of werkt ze bij. Gebruik Tracker-import om records naar je CrossWatch-tracker te kopiëren. Provideraccounts worden niet gewijzigd.",
+      "importHelpLabel": "Hulp bij importeren",
       "profile": "Profiel",
       "mode": "Modus",
       "policy": "Beleidsback-up",

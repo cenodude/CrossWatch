@@ -2816,7 +2816,6 @@
     "blockRules": "Block rules",
     "blockAll": "Block all",
     "unblockAll": "Unblock all",
-    "debug": "Debug settings",
     "replaceBaseline": "Replace baseline",
     "mergeKeep": "Merge (keep old)",
     "refreshBaseline": "Refresh baseline",
@@ -3263,9 +3262,9 @@
       "fixesSaved": "Matching fixes saved."
     },
     "chrome": {
-      "debug": "Debug settings",
-      "debugHelp": "Refreshes the internal sync baseline from the selected provider. Replace rebuilds the selected datasets; Merge keeps existing rows and adds or updates provider rows. Use Tracker import to copy records into your CrossWatch tracker. Provider accounts are not changed.",
-      "debugHelpLabel": "Debug settings help",
+      "importTitle": "Import from provider",
+      "importHelp": "Refreshes the internal sync baseline from the selected provider. Replace rebuilds the selected datasets; Merge keeps existing rows and adds or updates provider rows. Use Tracker import to copy records into your CrossWatch tracker. Provider accounts are not changed.",
+      "importHelpLabel": "Import help",
       "profile": "Profile",
       "mode": "Mode",
       "policy": "Policy backup",

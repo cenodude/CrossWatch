@@ -421,6 +421,8 @@
       "fabHint": "Click to Quick Add, drag to move"
     },
     "insights": {
+      "openHub": "Open in Hub",
+      "openPlaylists": "Open in Playlists",
       "latest": "Latest",
       "latestLower": "latest",
       "latestSnapshot": "Latest snapshot",

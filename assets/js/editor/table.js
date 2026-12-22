@@ -160,6 +160,106 @@
     return `/hub#${tab}?q=${encodeURIComponent(title)}${shows}${tracker}`;
   }
 
+  function titleArt(row) {
+    const cfg = window._cfgCache && typeof window._cfgCache === "object" ? window._cfgCache : {};
+    if (cfg.tmdb_configured !== true && !String(cfg.tmdb?.api_key || "").trim()) return "";
+    const raw = row.raw || {};
+    const kind = String(raw.type || row.type || "").toLowerCase();
+    const part = kind === "episode" || kind === "season";
+    const tmdb = String((part ? raw.show_ids?.tmdb : raw.ids?.tmdb || row.tmdb) || "");
+    const media = kind === "movie" ? "movie" : ["show", "anime", "tv", "series"].includes(kind) || part ? "tv" : "";
+    if (!media || !/^\d{1,10}$/.test(tmdb)) return "";
+    return `/art/tmdb/${media}/${tmdb}?fallback=2&size=w92${window.CW?.ArtChoice?.param?.(media, tmdb) || ""}`;
+  }
+
+  function dragToClose(dialog, grip) {
+    let start = null;
+    grip.addEventListener("pointerdown", ev => {
+      start = {y: ev.clientY, id: ev.pointerId};
+      grip.setPointerCapture(ev.pointerId);
+      dialog.classList.add("is-dragging");
+    });
+    grip.addEventListener("pointermove", ev => {
+      if (start?.id !== ev.pointerId) return;
+      dialog.style.transform = `translateY(${Math.max(0, ev.clientY - start.y)}px)`;
+    });
+    const end = ev => {
+      if (start?.id !== ev.pointerId) return;
+      const moved = ev.clientY - start.y;
+      start = null;
+      dialog.classList.remove("is-dragging");
+      dialog.style.transform = "";
+      if (ev.type === "pointerup" && moved > 80) dialog.close();
+    };
+    grip.addEventListener("pointerup", end);
+    grip.addEventListener("pointercancel", end);
+  }
+
+  function openRowSheet(tr, row, ctx) {
+    const state = ctx.state || {};
+    const host = tr.closest("#page-editor");
+    if (!host || !window.CW?.MobileUI?.openDialog) return false;
+    state.rowSheet?.dialog.close();
+    const dialog = document.createElement("dialog");
+    dialog.className = "cw-editor-sheet";
+    dialog.setAttribute("aria-label", row.title || row.key || T("editor.table.row"));
+    const grip = document.createElement("div");
+    grip.className = "cw-editor-sheet-grip";
+    grip.setAttribute("aria-hidden", "true");
+    const table = document.createElement("table");
+    table.className = tr.closest("table")?.className || "cw-table";
+    const body = document.createElement("tbody");
+    table.appendChild(body);
+    const done = document.createElement("button");
+    done.type = "button";
+    done.className = "cw-btn primary cw-editor-sheet-done";
+    done.textContent = T("editor.done");
+    done.onclick = () => dialog.close();
+    dialog.append(grip, table, done);
+    const sheet = {rid: row._rid, dialog, tr: null, slot: null};
+    sheet.adopt = next => {
+      const slot = document.createElement("tr");
+      slot.style.display = "none";
+      next.replaceWith(slot);
+      sheet.slot = slot;
+      if (sheet.tr) sheet.tr.replaceWith(next);
+      else body.appendChild(next);
+      sheet.tr = next;
+      next.classList.add("cw-mobile-fields-open");
+    };
+    sheet.adopt(tr);
+    const expandedRows = (state.mobileExpandedRows ||= new Set());
+    expandedRows.clear();
+    expandedRows.add(row._rid);
+    state.rowSheet = sheet;
+    dialog.addEventListener("click", ev => {
+      if (ev.target !== dialog) return;
+      const box = dialog.getBoundingClientRect();
+      if (ev.clientY < box.top || ev.clientY > box.bottom || ev.clientX < box.left || ev.clientX > box.right) dialog.close();
+    });
+    const phone = matchMedia("(max-width:760px)");
+    const onPhone = () => { if (!phone.matches) dialog.close(); };
+    const modals = new MutationObserver(() => { if (document.body.classList.contains("cx-modal-open")) dialog.close(); });
+    phone.addEventListener("change", onPhone);
+    modals.observe(document.body, {attributes: true, attributeFilter: ["class"]});
+    dialog.addEventListener("close", () => {
+      phone.removeEventListener("change", onPhone);
+      modals.disconnect();
+      if (state.rowSheet === sheet) state.rowSheet = null;
+      expandedRows.delete(row._rid);
+      const current = sheet.tr;
+      current.classList.remove("cw-mobile-fields-open");
+      current.querySelector(".cw-mobile-fields-toggle")?.setAttribute("aria-expanded", "false");
+      if (sheet.slot.isConnected) sheet.slot.replaceWith(current);
+      dialog.remove();
+      if (current.isConnected) current.querySelector(".cw-mobile-fields-toggle")?.focus({preventScroll: true});
+    }, {once: true});
+    dragToClose(dialog, grip);
+    host.appendChild(dialog);
+    window.CW.MobileUI.openDialog(dialog);
+    return true;
+  }
+
   function createRowElement(row, ctx = {}) {
     const state = ctx.state || {};
     const anilistMode = !!ctx.anilistMode;
@@ -263,6 +363,17 @@
 
     const titleCell = document.createElement("div");
     titleCell.className = "cw-title-cell";
+    const artSrc = ctx.merged ? titleArt(row) : "";
+    if (artSrc) {
+      const art = document.createElement("div");
+      art.className = "cw-title-art";
+      art.setAttribute("aria-hidden", "true");
+      const img = Object.assign(document.createElement("img"), { src: artSrc, alt: "", loading: "lazy", decoding: "async" });
+      img.addEventListener("error", () => img.remove(), { once: true });
+      art.append(img);
+      titleCell.append(art);
+      titleCell.classList.add("has-art");
+    }
 
     const titleRow = document.createElement("div");
     titleRow.className = "cw-title-row";
@@ -484,29 +595,41 @@
 
     const fieldsToggle = document.createElement("button");
     fieldsToggle.type = "button";
-    fieldsToggle.className = "cw-btn cw-mobile-fields-toggle";
+    fieldsToggle.className = "cw-mobile-fields-toggle";
     const expandedRows = (state.mobileExpandedRows ||= new Set());
     const syncFields = () => {
       const expanded = expandedRows.has(row._rid);
       tr.classList.toggle("cw-mobile-fields-open", expanded);
       fieldsToggle.setAttribute("aria-expanded", String(expanded));
-      fieldsToggle.innerHTML = `<span class="material-symbol" aria-hidden="true">${expanded ? 'check' : 'edit'}</span>`;
+      fieldsToggle.innerHTML = '<span class="material-symbol" aria-hidden="true">chevron_right</span>';
       fieldsToggle.setAttribute("aria-label", T(expanded ? "editor.table.hideFields" : "editor.table.showFields", {name: row.title || row.key || T("editor.table.row")}));
     };
+    const mobile = () => !!window.CW?.MobileUI?.mobile?.();
+    fieldsToggle.setAttribute("aria-haspopup", "dialog");
     fieldsToggle.onclick = () => {
+      if (state.rowSheet?.tr === tr) return state.rowSheet.dialog.close();
+      if (mobile() && openRowSheet(tr, row, ctx)) return;
       if (expandedRows.has(row._rid)) expandedRows.delete(row._rid);
       else expandedRows.add(row._rid);
       syncFields();
     };
     syncFields();
     actionWrap.appendChild(fieldsToggle);
-    if (!ctx.merged) {
-      mobileTitle = document.createElement("strong");
-      mobileTitle.className = "cw-mobile-row-title";
-      mobileTitle.textContent = compactTitle();
-      titleCell.prepend(mobileTitle);
-      titleIn.classList.add(locked ? "cw-locked-title-input" : "cw-mobile-title-input");
+    tr.addEventListener("click", ev => {
+      if (state.rowSheet?.tr === tr || !mobile()) return;
+      if (ev.target.closest("input,button,a,label,select,textarea")) return;
+      fieldsToggle.click();
+    });
+    if (state.rowSheet?.rid === row._rid) {
+      queueMicrotask(() => { if (tr.isConnected && state.rowSheet?.rid === row._rid) state.rowSheet.adopt(tr); });
+    } else if (expandedRows.has(row._rid) && mobile()) {
+      queueMicrotask(() => { if (tr.isConnected && !state.rowSheet) openRowSheet(tr, row, ctx); });
     }
+    mobileTitle = document.createElement("strong");
+    mobileTitle.className = "cw-mobile-row-title";
+    mobileTitle.textContent = compactTitle();
+    titleCell.prepend(mobileTitle);
+    if (!ctx.merged) titleIn.classList.add(locked ? "cw-locked-title-input" : "cw-mobile-title-input");
     const syncMobileMeta = () => {
       const type = row.type || row.raw?.type || (row.episode ? "episode" : "");
       mobileMeta.textContent = [type.charAt(0).toUpperCase() + type.slice(1), row.year].filter(Boolean).join(" · ");

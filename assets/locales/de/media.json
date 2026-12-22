@@ -2816,7 +2816,6 @@
     "blockRules": "Sperrregeln",
     "blockAll": "Alle sperren",
     "unblockAll": "Alle entsperren",
-    "debug": "Debug-Einstellungen",
     "replaceBaseline": "Basis ersetzen",
     "mergeKeep": "Zusammenführen (Altes behalten)",
     "refreshBaseline": "Basisdaten aktualisieren",
@@ -3263,9 +3262,9 @@
       "fixesSaved": "Zuordnungskorrekturen gespeichert."
     },
     "chrome": {
-      "debug": "Debug-Einstellungen",
-      "debugHelp": "Aktualisiert die internen Sync-Basisdaten vom gewählten Anbieter. «Ersetzen» baut die gewählten Datensätze neu auf; «Zusammenführen» behält vorhandene Zeilen und ergänzt oder aktualisiert die des Anbieters. Mit dem Tracker-Import kopierst du Einträge in deinen CrossWatch-Tracker. Die Konten beim Anbieter bleiben unverändert.",
-      "debugHelpLabel": "Hilfe zu den Debug-Einstellungen",
+      "importTitle": "Vom Anbieter importieren",
+      "importHelp": "Aktualisiert die internen Sync-Basisdaten vom gewählten Anbieter. «Ersetzen» baut die gewählten Datensätze neu auf; «Zusammenführen» behält vorhandene Zeilen und ergänzt oder aktualisiert die des Anbieters. Mit dem Tracker-Import kopierst du Einträge in deinen CrossWatch-Tracker. Die Konten beim Anbieter bleiben unverändert.",
+      "importHelpLabel": "Hilfe zum Importieren",
       "profile": "Profil",
       "mode": "Modus",
       "policy": "Sicherung der Richtlinie",

@@ -8,7 +8,6 @@ from typing import Any, Literal, Mapping, cast
 from datetime import datetime, timezone
 import io
 import json
-import os
 from pathlib import Path
 
 from fastapi import APIRouter, Body, File, HTTPException, Query, Request, UploadFile
@@ -1405,20 +1404,6 @@ async def api_editor_state_manual_import(
     stats = _policy_stats(merged)
     return {"ok": True, "mode": mode_n, **stats}
 
-def _import_enabled() -> bool:
-    try:
-        cfg = load_config()
-        rt = cfg.get("runtime") or {}
-        return bool(
-            rt.get("debug_mods")
-            or rt.get("debug")
-            or os.environ.get("CW_DEBUG")
-            or os.environ.get("CW_DEV_IMPORT")
-        )
-    except Exception:
-        return bool(os.environ.get("CW_DEBUG") or os.environ.get("CW_DEV_IMPORT"))
-
-
 def _state_store() -> StateStore:
     return StateStore(_STATE_BASE)
 
@@ -2374,9 +2359,6 @@ def _rebuild_watchlist_wall(state: dict[str, Any]) -> None:
 
 @router.get("/state/import/providers")
 def api_editor_state_import_providers(request: Request = cast(Request, None)) -> dict[str, Any]:
-    if not _import_enabled():
-        return {"enabled": False, "providers": []}
-
     cfg = load_config()
     out: list[dict[str, Any]] = []
 
@@ -2438,9 +2420,6 @@ def api_editor_state_import_providers(request: Request = cast(Request, None)) ->
 
 @router.post("/state/import")
 def api_editor_state_import(payload: dict[str, Any] = Body(...), request: Request = cast(Request, None)) -> dict[str, Any]:
-    if not _import_enabled():
-        raise HTTPException(status_code=403, detail="State import is disabled (enable runtime.debug_mods).")
-
     cfg = load_config()
     provider = str((payload or {}).get("provider") or "").strip().upper()
     provider_instance = _instance_for_request(cfg, request, provider, (payload or {}).get("provider_instance"))

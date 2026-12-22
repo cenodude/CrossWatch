@@ -76,6 +76,11 @@
 
   async function syncThemeFromConfig(opts = {}) {
     try {
+      const own = document.documentElement.dataset.cwUserTheme;
+      if (own) {
+        applyTheme(own, { persist: true });
+        return;
+      }
       const local = storedTheme();
       if (local && !opts.force) {
         applyTheme(local);

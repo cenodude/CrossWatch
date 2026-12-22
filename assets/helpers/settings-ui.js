@@ -4,6 +4,15 @@
 (function(){
 const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
 const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
+function syncOwnThemeNote() {
+  const note = document.getElementById("ui_theme_own");
+  if (!note) return;
+  const own = document.documentElement.dataset.cwUserTheme || "";
+  const option = [...(document.getElementById("ui_theme")?.options || [])].find(opt => opt.value === own);
+  note.textContent = own ? T("settings.ui.appearance.ownTheme", {theme: option?.textContent || own}) : "";
+  note.hidden = !own;
+}
+window.addEventListener("cw:user-theme-changed", syncOwnThemeNote);
 function formatCwSnapshotLabel(name) {
   if (!name || typeof name !== "string") return name || "";
   const stem = name.replace(/\.json$/,"").split("-", 1)[0];
@@ -2148,6 +2157,7 @@ async function loadConfig() {
     {
       const theme = String(ui.theme || "flat-dark").trim().toLowerCase();
       _setSelectValue("ui_theme", (theme === "flat-light" || theme === "original" || theme === "auto") ? theme : "flat-dark");
+      syncOwnThemeNote();
       _setSelectValue("ui_media_card", ui.media_card === "compact" ? "compact" : "full");
       window.CW?.ProfileMediaModal?.setStyle?.(ui.media_card);
     }

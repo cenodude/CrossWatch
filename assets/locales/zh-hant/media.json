@@ -2816,7 +2816,6 @@
     "blockRules": "封鎖規則",
     "blockAll": "全部封鎖",
     "unblockAll": "全部解除封鎖",
-    "debug": "偵錯設定",
     "replaceBaseline": "取代基準",
     "mergeKeep": "合併（保留舊的）",
     "refreshBaseline": "重新整理基準",
@@ -3263,9 +3262,9 @@
       "fixesSaved": "比對修正已儲存。"
     },
     "chrome": {
-      "debug": "偵錯設定",
-      "debugHelp": "從所選服務重新整理內部同步基準。「取代」會重建所選資料集；「合併」會保留現有的列並新增或更新服務的列。使用追蹤器匯入將紀錄複製到你的 CrossWatch 追蹤器。服務帳號不會被變更。",
-      "debugHelpLabel": "偵錯設定說明",
+      "importTitle": "從服務匯入",
+      "importHelp": "從所選服務重新整理內部同步基準。「取代」會重建所選資料集；「合併」會保留現有的列並新增或更新服務的列。使用追蹤器匯入將紀錄複製到你的 CrossWatch 追蹤器。服務帳號不會被變更。",
+      "importHelpLabel": "匯入說明",
       "profile": "個人檔案",
       "mode": "模式",
       "policy": "政策備份",
