@@ -60,7 +60,7 @@ class Start(BaseModel):
 
 class Commit(importer.ImportCommitFields):
     revision: int = Field(ge=0)
-    status: Literal["all", "ready", "needs_review", "exists", "duplicate", "missing_identity", "unsupported", "invalid"] = "all"
+    status: Literal["all", "ready", "needs_review", "exists", "same_watch", "duplicate", "missing_identity", "unsupported", "invalid"] = "all"
 
 
 class Match(BaseModel):
@@ -374,11 +374,11 @@ def _fold_recovery_events(rows, raw):
     grouped: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
         index = int(row["id"])
-        grouped.setdefault(_recovery_title_key(raw[index], index), []).append(row)
+        grouped.setdefault(json.dumps([_recovery_title_key(raw[index], index), row["status"] == "same_watch"]), []).append(row)
     folded = []
     for events in grouped.values():
         latest = max(events, key=lambda row: value if (value := history_epoch_from_value(row["item"].get("watched_at"))) is not None else float("-inf"))
-        pending = [row for row in events if row["status"] in {"ready", "needs_review"}]
+        pending = [row for row in events if row["status"] in {"ready", "needs_review", "same_watch"}]
         status = next((row for row in pending if row["status"] == "ready"), None)
         status = status or next(iter(pending), None) or next((row for row in events if row["status"] == "missing_identity"), None) or next((row for row in events if row["status"] == "exists"), latest)
         folded.append({**latest, **{key: status[key] for key in ("status", "reason", "importable", "default_included")},
@@ -1245,12 +1245,14 @@ def commit(sid: str, payload: Commit, request: Request):
         args.update(features=["history"], media_types=["movie", "episode"], include_existing=False)
         explicit = set(payload.row_ids)
         excluded = set(payload.excluded_row_ids)
+        bulk = "same_watch" if payload.status == "same_watch" else "ready"
         selected = [r for r in importer._filtered_rows(job.rows, features={"history"}, media_types={"movie", "episode"}, status=payload.status, q=payload.q)
                     if r["id"] not in excluded
-                    and ((r["status"] == "ready" and (payload.mode != "selected" or r["id"] in explicit))
-                         or (r["status"] == "needs_review" and r["id"] in explicit))]
+                    and ((r["status"] == bulk and (payload.mode != "selected" or r["id"] in explicit))
+                         or (r["status"] in ("needs_review", "same_watch") and r["id"] in explicit))]
         selected = [event for row in selected for event in row["recovery_events"]
-                    if event["status"] == "ready" or row["id"] in explicit]
+                    if event["status"] == "ready" or row["id"] in explicit
+                    or (payload.mode != "selected" and row["status"] == "same_watch" == bulk)]
         titles: dict[str, dict[str, Any]] = {}
         for row in selected:
             identity = importer._key_for("history", row["item"])

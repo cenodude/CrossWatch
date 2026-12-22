@@ -550,12 +550,13 @@ class _CrossWatchOPS:
             return items
         return feat_history.filter_cached_adds(self._adapter(cfg), items)
 
-    def same_watch_adds(self, cfg, items, *, feature):
+    def same_watch_adds(self, cfg, items, *, feature, stored_only=False):
         if feature != "history" or not feat_history:
             return list(items), []
         from providers.scrobble.routes import tracker_rewatch_window_seconds
 
-        return feat_history.same_watch_adds(self._adapter(cfg), list(items), tracker_rewatch_window_seconds())
+        return feat_history.same_watch_adds(self._adapter(cfg), list(items), tracker_rewatch_window_seconds(),
+                                            stored_only=stored_only)
 
     def watchlist_absent(self, cfg: Mapping[str, Any], items: Iterable[Mapping[str, Any]]) -> list[bool]:
         if not feat_watchlist:

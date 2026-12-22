@@ -793,7 +793,8 @@
       "invalidField": "Geef elk veld een andere naam en geef lijstvelden minstens één keuze.",
       "invalidNoteKey": "Deze titel kan geen notities bevatten.",
       "historyChanged": "De geschiedenis is tijdens het vernieuwen gewijzigd. Probeer het opnieuw.",
-      "requestFailed": "Verzoek mislukt ({{status}})"
+      "requestFailed": "Verzoek mislukt ({{status}})",
+      "duplicatesChanged": "De dubbele zijn veranderd. Controleer de lijst opnieuw voordat je ze verwijdert."
     },
     "detail": {
       "ratedOutOf": "Beoordeeld met {{value}}/10",
@@ -1372,6 +1373,15 @@
       "noDuplicates": "Geen mogelijke dubbele gevonden.",
       "removedDuplicates_one": "{{count}} dubbele verwijderd",
       "removedDuplicates_other": "{{count}} dubbele verwijderd",
+      "duplicatesWindowHint_one": "Zelfde titel en aflevering, binnen {{count}} uur van elkaar bekeken. De vroegste weergave blijft behouden.",
+      "duplicatesWindowHint_other": "Zelfde titel en aflevering, binnen {{count}} uur van elkaar bekeken. De vroegste weergave blijft behouden.",
+      "duplicatesFound_one": "{{count}} dubbele te verwijderen",
+      "duplicatesFound_other": "{{count}} dubbele te verwijderen",
+      "keepAll": "Eén houden in elke groep",
+      "keepAllConfirm_one": "{{count}} dubbele verwijderen? De vroegste weergave in elke groep blijft staan, en je kunt dit ongedaan maken.",
+      "keepAllConfirm_other": "{{count}} dubbele verwijderen? De vroegste weergave in elke groep blijft staan, en je kunt dit ongedaan maken.",
+      "removeDuplicates": "Dubbele verwijderen",
+      "kept": "Behouden",
       "allMatch": "Alles wat gecontroleerd is, klopt met TMDB.",
       "unchecked_one": "{{count}} gegeven is nog niet gecontroleerd. Kies Alles controleren.",
       "unchecked_other": "{{count}} gegevens zijn nog niet gecontroleerd. Kies Alles controleren.",

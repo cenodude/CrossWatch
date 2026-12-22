@@ -23,7 +23,7 @@ from io import BytesIO
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
-from .history_events import history_event_key
+from .history_events import history_epoch_from_value, history_event_key
 from .tracker_automation import TrackerAutomation
 from .id_map import canonical_key
 from .provider_instances import _safe_profile_dir_name, normalize_instance_id
@@ -88,6 +88,42 @@ _ITEM_NOTE_KEY = (
     " WHEN coalesce(items.imdb, '') != '' THEN 'movie:imdb:' || items.imdb"
     " ELSE 'movie:key:' || CASE WHEN instr(items.item_key, '@') > 0 THEN substr(items.item_key, 1, instr(items.item_key, '@') - 1) ELSE items.item_key END END"
 )
+
+
+def _duplicate_groups(conn: sqlite3.Connection, window: int) -> list[list[str]]:
+    plays: dict[tuple[Any, ...], list[tuple[int, str]]] = {}
+    names: dict[tuple[Any, ...], str] = {}
+    for key, title, kind, show_key, season, episode, when, name in conn.execute(
+        f"SELECT item_key, {_ITEM_NOTE_KEY}, kind, show_key, season, episode, when_at, sort_title FROM items "
+        "WHERE scope='' AND feature='history' AND coalesce(when_at, '') != ''"
+    ):
+        epoch = history_epoch_from_value(when)
+        if epoch is None:
+            continue
+        key = str(key)
+        if kind in ("episode", "season") and not show_key:
+            title = "key:" + key.split("@", 1)[0]
+        identity = (title, kind, season, episode)
+        plays.setdefault(identity, []).append((epoch, key))
+        names.setdefault(identity, str(name or ""))
+    found: list[tuple[str, int, int, int, list[str]]] = []
+    for identity, rows in plays.items():
+        if len(rows) < 2:
+            continue
+        rows.sort()
+        order = (names[identity], identity[2] if identity[2] is not None else -1, identity[3] if identity[3] is not None else -1)
+        anchor, group = rows[0][0], [rows[0][1]]
+        for epoch, key in rows[1:] + [(None, "")]:
+            if epoch is not None and ((epoch == anchor) if window <= 0 else (epoch - anchor < window)):
+                group.append(key)
+                continue
+            if len(group) > 1:
+                found.append((*order, anchor, group))
+            if epoch is not None:
+                anchor, group = epoch, [key]
+    found.sort(key=lambda row: row[:4])
+    return [row[4] for row in found]
+
 
 _SCHEMA = (
     "CREATE TABLE IF NOT EXISTS automatic_batches(batch TEXT PRIMARY KEY, group_id TEXT NOT NULL)",
@@ -1561,6 +1597,34 @@ class TrackerStore(TrackerAutomation):
             return total, [(str(key), json.loads(data)) for key, data in rows]
         except Exception:
             raise TrackerUnreadable(feature, [DB_NAME])
+
+    def duplicate_groups(self, window: int) -> list[list[str]]:
+        with self._db() as conn:
+            if conn is None:
+                return []
+            try:
+                return self._cached(conn, "duplicate_groups", (max(0, int(window)),),
+                                    lambda: _duplicate_groups(conn, max(0, int(window))))
+            except sqlite3.Error as exc:
+                raise TrackerUnreadable("history", [DB_NAME]) from exc
+
+    def history_rows(self, keys: Iterable[str]) -> dict[str, Any]:
+        wanted = list(dict.fromkeys(str(key) for key in keys))
+        out: dict[str, Any] = {}
+        with self._db() as conn:
+            if conn is None:
+                return out
+            try:
+                for start in range(0, len(wanted), 500):
+                    chunk = wanted[start:start + 500]
+                    marks = ", ".join("?" for _ in chunk)
+                    for key, data in conn.execute(
+                        f"SELECT item_key, data FROM items WHERE scope='' AND feature='history' AND item_key IN ({marks})", chunk,
+                    ):
+                        out[str(key)] = json.loads(data)
+            except (sqlite3.Error, ValueError) as exc:
+                raise TrackerUnreadable("history", [DB_NAME]) from exc
+        return out
 
     def history_titles(
         self, *, text: str = "", status: str = "", tag: str = "", sort: str = "recent", media: str = "",

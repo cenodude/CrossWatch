@@ -50,10 +50,11 @@ DEFAULT_MEDIA_TYPES = ["movie", "show", "season", "episode"]
 STATUS_READY = "ready"
 STATUS_EXISTS = "exists"
 STATUS_DUPLICATE = "duplicate"
+STATUS_SAME_WATCH = "same_watch"
 STATUS_MISSING_IDENTITY = "missing_identity"
 STATUS_INVALID = "invalid"
 STATUS_UNSUPPORTED = "unsupported"
-STATUSES = (STATUS_READY, STATUS_EXISTS, STATUS_DUPLICATE, STATUS_MISSING_IDENTITY, STATUS_INVALID, STATUS_UNSUPPORTED)
+STATUSES = (STATUS_READY, STATUS_EXISTS, STATUS_SAME_WATCH, STATUS_DUPLICATE, STATUS_MISSING_IDENTITY, STATUS_INVALID, STATUS_UNSUPPORTED)
 
 SIMKL_WATCHLIST_STATUSES = {"plantowatch"}
 
@@ -205,7 +206,7 @@ class ImportCommitFields(BaseModel):
 
 
 class ImportCommitRequest(ImportCommitFields):
-    status: Literal["all", "ready", "exists", "duplicate", "missing_identity", "unsupported", "invalid"] = "all"
+    status: Literal["all", "ready", "exists", "same_watch", "duplicate", "missing_identity", "unsupported", "invalid"] = "all"
 
 
 def _clean_cache() -> None:
@@ -1083,6 +1084,22 @@ def _existing_item(existing: Mapping[str, Any], feature: str, key: str) -> Mappi
     return None
 
 
+def _same_watch_keys(cfg: Mapping[str, Any], instance: str, items: list[Mapping[str, Any]]) -> set[str]:
+    ops = load_sync_ops("CROSSWATCH")
+    hook = getattr(ops, "same_watch_adds", None) if ops else None
+    if not items or not callable(hook):
+        return set()
+    view = dict(build_provider_config_view(cfg, "CROSSWATCH", instance))
+    view.update(_cw_readonly=True, _cw_history_rewatches=True)
+    try:
+        if hasattr(ops, "is_configured") and not ops.is_configured(view):
+            return set()
+        _, merged = hook(view, [dict(item) for item in items], feature="history", stored_only=True)
+    except Exception:
+        return set()
+    return {key for item in merged or () if isinstance(item, Mapping) and (key := _key_for("history", item))}
+
+
 def _same_rating(a: Any, b: Any) -> bool:
     ra = _rating(a)
     rb = _rating(b)
@@ -1163,6 +1180,11 @@ def _shape_rows(raw_rows: list[dict[str, Any]], cfg: Mapping[str, Any], target_i
                 "item": item,
             }
         )
+    ready = [row for row in rows if row["feature"] == "history" and row["status"] == STATUS_READY]
+    same = _same_watch_keys(cfg, target_instance, [row["item"] for row in ready])
+    for row in ready:
+        if row["key"] in same:
+            row.update(status=STATUS_SAME_WATCH, reason="same_watch", default_included=False)
     return rows
 
 
@@ -1227,6 +1249,7 @@ def _filtered_rows(
         priority = {
             STATUS_READY: 0,
             STATUS_EXISTS: 1,
+            STATUS_SAME_WATCH: 1,
             STATUS_MISSING_IDENTITY: 2,
             STATUS_INVALID: 3,
             STATUS_UNSUPPORTED: 4,
@@ -1369,7 +1392,7 @@ def api_import_preview_rows(
     import_id: str,
     features: str = Query("history,ratings,watchlist"),
     media_types: str = Query("movie,show,season,episode"),
-    status: str = Query("all", pattern="^(all|ready|exists|duplicate|missing_identity|unsupported|invalid)$"),
+    status: str = Query("all", pattern="^(all|ready|exists|same_watch|duplicate|missing_identity|unsupported|invalid)$"),
     q: str = Query(""),
     limit: int = Query(100, ge=1, le=MAX_PREVIEW_ROWS),
     offset: int = Query(0, ge=0),
@@ -1437,7 +1460,7 @@ def api_import_commit(payload: ImportCommitRequest = Body(...), request: Request
         if str(row.get("id") or "") in excluded:
             continue
         status = str(row.get("status") or "")
-        if status != STATUS_READY and not (status == STATUS_EXISTS and payload.include_existing):
+        if status != STATUS_READY and not (status in (STATUS_EXISTS, STATUS_SAME_WATCH) and payload.include_existing):
             continue
         rows.append(row)
 

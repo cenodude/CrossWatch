@@ -793,7 +793,8 @@
       "invalidField": "请为每个字段取不同的名称，且列表字段至少要有一个选项。",
       "invalidNoteKey": "此作品无法保存笔记。",
       "historyChanged": "刷新时观看记录已变更。请重试。",
-      "requestFailed": "请求失败（{{status}}）"
+      "requestFailed": "请求失败（{{status}}）",
+      "duplicatesChanged": "重复记录已变化。删除前请重新检查列表。"
     },
     "detail": {
       "ratedOutOf": "评分 {{value}}/10",
@@ -1372,6 +1373,15 @@
       "noDuplicates": "未发现可能重复的记录。",
       "removedDuplicates_one": "已删除 {{count}} 条重复记录",
       "removedDuplicates_other": "已删除 {{count}} 条重复记录",
+      "duplicatesWindowHint_one": "相同的标题和集数，观看时间相差在 {{count}} 小时以内。保留最早的观看记录。",
+      "duplicatesWindowHint_other": "相同的标题和集数，观看时间相差在 {{count}} 小时以内。保留最早的观看记录。",
+      "duplicatesFound_one": "{{count}} 条重复记录待删除",
+      "duplicatesFound_other": "{{count}} 条重复记录待删除",
+      "keepAll": "每组保留一个",
+      "keepAllConfirm_one": "删除 {{count}} 条重复记录？每组中最早的观看记录会保留，并且可以恢复。",
+      "keepAllConfirm_other": "删除 {{count}} 条重复记录？每组中最早的观看记录会保留，并且可以恢复。",
+      "removeDuplicates": "删除重复记录",
+      "kept": "已保留",
       "allMatch": "已检查的记录都与 TMDB 匹配。",
       "unchecked_one": "还有 {{count}} 条记录未检查。请运行全部检查。",
       "unchecked_other": "还有 {{count}} 条记录未检查。请运行全部检查。",
