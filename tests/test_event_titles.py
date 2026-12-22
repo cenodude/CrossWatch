@@ -260,6 +260,82 @@ def test_repeated_failures_need_attention_once(conn):
     assert attention["items"][0]["run_id"] == "run-2"
 
 
+def _sync_events(conn, run, at, *types, dst="TRAKT"):
+    rows = [make_event(event_type=kind, created_at=at, run_id=run, item_key="tmdb:1011",
+                       feature="history", operation="add", source_provider="PLEX", destination_provider=dst)
+            for kind in types]
+    assert record_events(rows, conn=conn) == len(rows)
+    assert correlate(conn=conn)["ok"]
+
+
+def _track_title_updates(conn):
+    conn.execute("CREATE TEMP TABLE updated_titles(run_id TEXT)")
+    conn.execute("CREATE TEMP TRIGGER track_updates AFTER UPDATE ON event_titles "
+                 "BEGIN INSERT INTO updated_titles VALUES (NEW.run_id); END")
+
+
+def _updated_runs(conn):
+    return {r[0] for r in conn.execute("SELECT run_id FROM updated_titles")}
+
+
+@pytest.mark.parametrize("kind", ["write_failed", "write_skipped"])
+def test_repeated_syncs_leave_older_titles_untouched(conn, kind):
+    for i in range(1, 8):
+        _sync_events(conn, f"run-{i}", 1000 + i, kind)
+    _track_title_updates(conn)
+    _sync_events(conn, "run-8", 1008, kind)
+    failures = kind == "write_failed"
+    assert _updated_runs(conn) == ({"run-7", "run-8"} if failures else {"run-8"})
+    assert titles.list_titles(domain="sync", outcome="failed" if failures else "skipped", conn=conn)["total"] == 8
+    attention = titles.list_titles(domain="sync", attention=True, conn=conn)
+    assert [row["run_id"] for row in attention["items"]] == (["run-8"] if failures else [])
+
+
+def test_latest_failure_ties_late_events_and_recovery(conn):
+    for run in ("first", "second"):
+        _sync_events(conn, run, 1002, "write_failed", "unresolved_recorded")
+    _sync_events(conn, "late", 1001, "write_failed")
+    assert {row["run_id"] for row in titles.list_titles(attention=True, conn=conn)["items"]} == {"first", "second"}
+    _sync_events(conn, "recovered", 1003, "unresolved_cleared")
+    assert titles.list_titles(attention=True, conn=conn)["total"] == 0
+    assert titles.list_titles(outcome="failed", conn=conn)["total"] == 3
+
+
+def test_tied_status_change_can_restore_attention(conn):
+    _sync_events(conn, "first", 1001, "write_failed")
+    _sync_events(conn, "resolved", 1001, "unresolved_cleared")
+    assert titles.list_titles(attention=True, conn=conn)["total"] == 0
+    _sync_events(conn, "again", 1001, "write_failed")
+    assert titles.list_titles(attention=True, conn=conn)["total"] == 2
+
+
+def test_review_and_undo_still_cover_all_previous_runs(conn):
+    for i in range(3):
+        _sync_events(conn, f"r{i}", 1000 + i, "write_failed", "unresolved_recorded")
+    tid = titles.list_titles(attention=True, conn=conn)["items"][0]["id"]
+    titles.acknowledge(tid, conn=conn)
+    _sync_events(conn, "r3", 1003, "write_failed", "unresolved_recorded")
+    assert titles.list_titles(review="reviewed", conn=conn)["total"] == 4
+    titles.acknowledge(tid, undo=True, conn=conn)
+    assert titles.list_titles(review="reviewed", conn=conn)["total"] == 0
+    assert [row["run_id"] for row in titles.list_titles(attention=True, conn=conn)["items"]] == ["r3"]
+
+
+def test_trimming_only_refreshes_titles_that_lost_events(conn, monkeypatch):
+    from cw_platform.event_archive import retention
+
+    monkeypatch.setattr(retention, "THREAD_EVENT_CAP", 3)
+    for i in range(4):
+        _sync_events(conn, f"r{i}", 1000 + i, "write_failed")
+    _sync_events(conn, "r0", 1000, "write_skipped", dst="SIMKL")
+    _track_title_updates(conn)
+    assert apply_retention(conn=conn, now=1010)["trimmed_threads"] == 1
+    assert _updated_runs(conn) == {"r0"}
+    row = titles.list_titles(run_id="r0", conn=conn)["items"][0]
+    assert row["status"] == "skipped"
+    assert [d["provider"] for d in row["destinations"]] == ["SIMKL"]
+
+
 def test_mark_all_reviewed_follows_filters_and_scope(conn):
     rec = RunRecorder(lambda *a, **kw: None, run_id="run-1", conn=conn)
     rec.emit("feature:start", src="PLEX", dst="TRAKT", feature="history")

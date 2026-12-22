@@ -38,7 +38,7 @@
 body > header:has(> .cw-search-trigger) > .tabs { margin-left: 0; }
 
 @media (min-width: 1400px) {
-  body > header:has(> .cw-search-trigger) { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(200px, 300px) minmax(max-content, 1fr); }
+  body > header:has(> .cw-search-trigger) { display: grid; grid-template-columns: max-content minmax(200px, 300px) minmax(max-content, 1fr); column-gap: 32px; }
   body > header:has(> .cw-search-trigger) > .brand { justify-self: start; }
   body > header:has(> .cw-search-trigger) > .tabs { justify-self: end; }
   .cw-search-trigger {
