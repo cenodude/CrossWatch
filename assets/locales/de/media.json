@@ -2620,6 +2620,8 @@
       "syncMode": "Abgleich-Modus",
       "ordering": "Sortierung",
       "enabledHint": "Diese Zuordnung ist aktiv und wird abgeglichen.",
+      "massDelete": "Massenlöschung erlauben",
+      "massDeleteHint": "Wenn aus, werden große Entfernungen mit einer Warnung übersprungen.",
       "rulesets": "Regelsätze",
       "rulesetsHint": "Regelsätze legen fest, wie Elemente zugeordnet und abgeglichen werden.",
       "manageRulesets": "Regelsätze verwalten",

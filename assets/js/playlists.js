@@ -2882,7 +2882,10 @@
               <select id="pl-map-order">${selectOptions(ENUMS.order.map(([value, label]) => ({ value, label })), seed.order || "ignore")}</select>
             </div>
           </div>
-          <label class="pl-map-toggle"><input type="checkbox" id="pl-map-enabled" ${seed.enabled === false ? "" : "checked"}><span class="pl-map-toggle-box"><span class="material-symbols-rounded" aria-hidden="true">check</span></span><span><b>${TH("playlists.enabled")}</b><small>${TH("playlists.map.enabledHint")}</small></span></label>
+          <div class="pl-map-toggles">
+            <label class="pl-map-toggle"><input type="checkbox" id="pl-map-enabled" ${seed.enabled === false ? "" : "checked"}><span class="pl-map-toggle-box"><span class="material-symbols-rounded" aria-hidden="true">check</span></span><span><b>${TH("playlists.enabled")}</b><small>${TH("playlists.map.enabledHint")}</small></span></label>
+            <label class="pl-map-toggle"><input type="checkbox" id="pl-map-mass-delete" ${seed.allow_mass_delete === false ? "" : "checked"}><span class="pl-map-toggle-box"><span class="material-symbols-rounded" aria-hidden="true">check</span></span><span><b>${TH("playlists.map.massDelete")}</b><small>${TH("playlists.map.massDeleteHint")}</small></span></label>
+          </div>
           <div class="pl-warning hidden" id="pl-map-simkl-warning">${esc(SIMKL_PLAYLIST_WARNING)}</div>
           <div class="pl-map-ruleset-card pl-map-advanced" id="pl-map-ruleset-actions">
             <span class="material-symbols-rounded" aria-hidden="true">shield</span>
@@ -2995,6 +2998,7 @@
       membership: val("#pl-map-membership", root),
       order: val("#pl-map-order", root),
       enabled: checked("#pl-map-enabled", root),
+      allow_mass_delete: checked("#pl-map-mass-delete", root),
     };
   }
 

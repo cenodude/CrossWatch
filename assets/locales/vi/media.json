@@ -2620,6 +2620,8 @@
       "syncMode": "Chế độ đồng bộ",
       "ordering": "Thứ tự",
       "enabledHint": "Ánh xạ này đang hoạt động và sẽ được đồng bộ.",
+      "massDelete": "Cho phép xóa hàng loạt",
+      "massDeleteHint": "Khi tắt, các lần xóa lớn sẽ bị bỏ qua kèm cảnh báo.",
       "rulesets": "Bộ quy tắc",
       "rulesetsHint": "Bộ quy tắc xác định cách khớp và đồng bộ các mục.",
       "manageRulesets": "Quản lý bộ quy tắc",

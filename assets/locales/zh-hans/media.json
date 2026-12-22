@@ -2620,6 +2620,8 @@
       "syncMode": "同步模式",
       "ordering": "排序",
       "enabledHint": "此映射已启用并会进行同步。",
+      "massDelete": "允许大量删除",
+      "massDeleteHint": "关闭时，大量删除会被跳过并显示警告。",
       "rulesets": "规则集",
       "rulesetsHint": "规则集定义项目如何比对和同步。",
       "manageRulesets": "管理规则集",
