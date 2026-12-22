@@ -39,14 +39,13 @@ def test_insights_reads_the_state_once_and_reuses_it(tmp_path, monkeypatch) -> N
         return real(base_path, features, **kwargs)
 
     monkeypatch.setattr(sqlite_state, "load_state_features", spy)
-    stats = SimpleNamespace(data={"samples": [], "events": []})
-    cw = SimpleNamespace(STATS=stats, REPORT_DIR=None, CACHE_DIR=None,
+    cw = SimpleNamespace(REPORT_DIR=None, CACHE_DIR=None,
                          _load_wall_snapshot=wallAPI._load_wall_snapshot, _append_log=lambda *a, **k: None)
     monkeypatch.setattr(insightAPI, "_env", lambda: (cw, lambda: {}, lambda _cfg: None, lambda *a, **k: None))
     app = FastAPI()
     insightAPI.register_insights(app)
     client = TestClient(app)
-    url = "/api/insights?limit_samples=0&history=0&include_events=0"
+    url = "/api/insights?history=0"
 
     first = client.get(url).json()
     assert (first["watchtime"]["movies"], first["watchtime"]["shows"]) == (1, 1)

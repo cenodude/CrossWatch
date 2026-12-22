@@ -84,32 +84,3 @@ def test_sync_report_round_trips_native_rows(isolated_db) -> None:
     assert clear_reports(isolated_db) == 1
     assert list_reports(isolated_db) == []
 
-
-def test_statistics_ingests_feature_totals_from_sync_report_db(isolated_db) -> None:
-    save_report(
-        isolated_db,
-        {
-            "run_id": "run-stats",
-            "finished_at": "2026-08-04T11:00:00Z",
-            "features": {
-                "watchlist": {
-                    "added": 2,
-                    "removed": 0,
-                    "updated": 1,
-                    "spotlight_add": [{"key": "movie:1", "title": "One", "type": "movie"}],
-                }
-            },
-        },
-    )
-
-    from services.statistics import Stats
-
-    stats = Stats(isolated_db / "statistics.json")
-    stats._ingest_latest_report_features_once()
-
-    assert "run-stats" in stats.data["ingested_runs"]
-    assert any(
-        row.get("run_id") == "run-stats" and row.get("feature") == "watchlist" and row.get("added") == 2
-        for row in stats.data["feature_totals"]
-    )
-    assert any(row.get("key") == "movie:1" for row in stats.data["events"])

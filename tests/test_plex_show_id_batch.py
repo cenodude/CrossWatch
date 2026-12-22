@@ -327,7 +327,7 @@ def test_clearing_the_cache_never_writes_the_ids_back(plex, monkeypatch, tmp_pat
     from api import maintenanceAPI
 
     state_dir = common._state_dir()
-    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (tmp_path / "cache", tmp_path, state_dir, None, None, None))
+    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (tmp_path / "cache", tmp_path, state_dir, None))
     plex(Server(), prime=True)
     common._release_id_files()
     plex(Server(), prime=True)

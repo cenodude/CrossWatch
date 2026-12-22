@@ -162,204 +162,23 @@ CREATE TABLE IF NOT EXISTS last_sync_timeline (
 )
 """
 
-_CREATE_STATISTICS_META = """
-CREATE TABLE IF NOT EXISTS statistics_meta (
-    key          TEXT PRIMARY KEY,
-    value_text   TEXT,
-    value_int    INTEGER,
-    value_real   REAL,
-    value_type   TEXT NOT NULL DEFAULT 'text',
-    updated_at   INTEGER NOT NULL
+_STATISTICS_TABLES = (
+    "statistics_current_providers",
+    "statistics_current_members",
+    "statistics_alias_owners",
+    "statistics_current_aliases",
+    "statistics_current_items",
+    "statistics_events",
+    "statistics_samples",
+    "statistics_counters",
+    "statistics_last_run",
+    "statistics_http_events",
+    "statistics_http_counters",
+    "statistics_http_last",
+    "statistics_feature_totals",
+    "statistics_ingested_runs",
+    "statistics_meta",
 )
-"""
-
-_CREATE_STATISTICS_EVENTS = """
-CREATE TABLE IF NOT EXISTS statistics_events (
-    id                INTEGER PRIMARY KEY AUTOINCREMENT,
-    ts                INTEGER NOT NULL,
-    action            TEXT,
-    feature           TEXT,
-    item_key          TEXT,
-    source            TEXT,
-    title             TEXT,
-    name              TEXT,
-    media_type        TEXT,
-    year              INTEGER,
-    season            INTEGER,
-    episode           INTEGER,
-    series_title      TEXT,
-    show_title        TEXT,
-    ids_tmdb          TEXT,
-    ids_imdb          TEXT,
-    ids_tvdb          TEXT,
-    ids_simkl         TEXT,
-    ids_slug          TEXT,
-    show_ids_tmdb     TEXT,
-    show_ids_imdb     TEXT,
-    show_ids_tvdb     TEXT,
-    show_ids_simkl    TEXT,
-    show_ids_slug     TEXT,
-    added_at          TEXT,
-    listed_at         TEXT,
-    watched_at        TEXT,
-    rated_at          TEXT,
-    last_watched_at   TEXT,
-    user_rated_at     TEXT,
-    sync_ts           INTEGER,
-    ingested_ts       INTEGER,
-    seen_ts           INTEGER,
-    updated_at        INTEGER NOT NULL
-)
-"""
-
-_CREATE_STATISTICS_SAMPLES = """
-CREATE TABLE IF NOT EXISTS statistics_samples (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    feature     TEXT NOT NULL DEFAULT 'watchlist',
-    ts          INTEGER NOT NULL,
-    count       INTEGER NOT NULL,
-    updated_at  INTEGER NOT NULL
-)
-"""
-
-_CREATE_STATISTICS_CURRENT_ITEMS = """
-CREATE TABLE IF NOT EXISTS statistics_current_items (
-    feature     TEXT NOT NULL,
-    item_key    TEXT NOT NULL,
-    src         TEXT,
-    title       TEXT,
-    media_type  TEXT,
-    updated_at  INTEGER NOT NULL,
-    PRIMARY KEY(feature, item_key)
-)
-"""
-
-_CREATE_STATISTICS_CURRENT_PROVIDERS = """
-CREATE TABLE IF NOT EXISTS statistics_current_providers (
-    feature   TEXT NOT NULL,
-    item_key  TEXT NOT NULL,
-    provider  TEXT NOT NULL,
-    PRIMARY KEY(feature, item_key, provider),
-    FOREIGN KEY(feature, item_key) REFERENCES statistics_current_items(feature, item_key) ON DELETE CASCADE
-)
-"""
-
-_CREATE_STATISTICS_CURRENT_MEMBERS = """
-CREATE TABLE IF NOT EXISTS statistics_current_members (
-    feature     TEXT NOT NULL,
-    provider    TEXT NOT NULL,
-    member_key  TEXT NOT NULL,
-    item_key    TEXT NOT NULL,
-    aliases     TEXT NOT NULL DEFAULT '',
-    title       TEXT,
-    media_type  TEXT,
-    PRIMARY KEY(feature, provider, member_key)
-)
-"""
-
-_CREATE_STATISTICS_ALIAS_OWNERS = """
-CREATE TABLE IF NOT EXISTS statistics_alias_owners (
-    feature   TEXT NOT NULL,
-    alias     TEXT NOT NULL,
-    item_key  TEXT NOT NULL,
-    PRIMARY KEY(feature, alias, item_key)
-)
-"""
-
-_CREATE_STATISTICS_COUNTERS = """
-CREATE TABLE IF NOT EXISTS statistics_counters (
-    name        TEXT PRIMARY KEY,
-    value       INTEGER NOT NULL DEFAULT 0,
-    updated_at  INTEGER NOT NULL
-)
-"""
-
-_CREATE_STATISTICS_LAST_RUN = """
-CREATE TABLE IF NOT EXISTS statistics_last_run (
-    id          INTEGER PRIMARY KEY CHECK(id=1),
-    added       INTEGER NOT NULL DEFAULT 0,
-    removed     INTEGER NOT NULL DEFAULT 0,
-    updated     INTEGER NOT NULL DEFAULT 0,
-    ts          INTEGER NOT NULL DEFAULT 0,
-    updated_at  INTEGER NOT NULL
-)
-"""
-
-_CREATE_STATISTICS_HTTP_EVENTS = """
-CREATE TABLE IF NOT EXISTS statistics_http_events (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    ts              INTEGER NOT NULL,
-    provider        TEXT NOT NULL,
-    endpoint        TEXT,
-    method          TEXT,
-    status          INTEGER,
-    ok              INTEGER,
-    ms              INTEGER,
-    bytes_in        INTEGER,
-    bytes_out       INTEGER,
-    rate_remaining  INTEGER,
-    rate_reset      TEXT,
-    updated_at      INTEGER NOT NULL
-)
-"""
-
-_CREATE_STATISTICS_HTTP_COUNTERS = """
-CREATE TABLE IF NOT EXISTS statistics_http_counters (
-    provider             TEXT PRIMARY KEY,
-    calls                INTEGER NOT NULL DEFAULT 0,
-    ok                   INTEGER NOT NULL DEFAULT 0,
-    err                  INTEGER NOT NULL DEFAULT 0,
-    bytes_in             INTEGER NOT NULL DEFAULT 0,
-    bytes_out            INTEGER NOT NULL DEFAULT 0,
-    ms_sum               INTEGER NOT NULL DEFAULT 0,
-    last_status          INTEGER NOT NULL DEFAULT 0,
-    last_ok              INTEGER NOT NULL DEFAULT 0,
-    last_at              INTEGER NOT NULL DEFAULT 0,
-    last_rate_remaining  INTEGER,
-    updated_at           INTEGER NOT NULL
-)
-"""
-
-_CREATE_STATISTICS_HTTP_LAST = """
-CREATE TABLE IF NOT EXISTS statistics_http_last (
-    request_key      TEXT PRIMARY KEY,
-    ts               INTEGER NOT NULL,
-    provider         TEXT NOT NULL,
-    endpoint         TEXT,
-    method           TEXT,
-    status           INTEGER,
-    ok               INTEGER,
-    ms               INTEGER,
-    bytes_in         INTEGER,
-    bytes_out        INTEGER,
-    rate_remaining   INTEGER,
-    rate_reset       TEXT,
-    updated_at       INTEGER NOT NULL
-)
-"""
-
-_CREATE_STATISTICS_FEATURE_TOTALS = """
-CREATE TABLE IF NOT EXISTS statistics_feature_totals (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    ts          INTEGER NOT NULL,
-    feature     TEXT NOT NULL,
-    added       INTEGER NOT NULL DEFAULT 0,
-    removed     INTEGER NOT NULL DEFAULT 0,
-    updated     INTEGER NOT NULL DEFAULT 0,
-    src         TEXT,
-    run_id      TEXT,
-    kind        TEXT,
-    updated_at  INTEGER NOT NULL
-)
-"""
-
-_CREATE_STATISTICS_INGESTED_RUNS = """
-CREATE TABLE IF NOT EXISTS statistics_ingested_runs (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    run_id      TEXT NOT NULL UNIQUE,
-    updated_at  INTEGER NOT NULL
-)
-"""
 
 _CREATE_MANUAL_POLICY_FEATURES = """
 CREATE TABLE IF NOT EXISTS manual_policy_features (
@@ -596,13 +415,6 @@ _INDEXES = (
     "CREATE INDEX IF NOT EXISTS idx_bi_state_base ON baseline_items(provider_state_id, base_key)",
     "CREATE INDEX IF NOT EXISTS idx_bi_state_event ON baseline_items(provider_state_id, event_key)",
     "CREATE INDEX IF NOT EXISTS idx_bi_state_watched ON baseline_items(provider_state_id, watched_at)",
-    "CREATE INDEX IF NOT EXISTS idx_stats_events_ts ON statistics_events(ts)",
-    "CREATE INDEX IF NOT EXISTS idx_stats_events_feature_ts ON statistics_events(feature, ts)",
-    "CREATE INDEX IF NOT EXISTS idx_stats_samples_feature_ts ON statistics_samples(feature, ts)",
-    "CREATE INDEX IF NOT EXISTS idx_stats_members_item ON statistics_current_members(feature, item_key)",
-    "CREATE INDEX IF NOT EXISTS idx_stats_alias_owners_item ON statistics_alias_owners(feature, item_key)",
-    "CREATE INDEX IF NOT EXISTS idx_stats_http_events_provider_ts ON statistics_http_events(provider, ts)",
-    "CREATE INDEX IF NOT EXISTS idx_stats_feature_totals_ts ON statistics_feature_totals(ts)",
     "CREATE INDEX IF NOT EXISTS idx_manual_policy_feature ON manual_policy_features(provider, instance, feature)",
     "CREATE INDEX IF NOT EXISTS idx_manual_policy_blocks_key ON manual_policy_blocks(item_key)",
     "CREATE INDEX IF NOT EXISTS idx_manual_policy_add_items_key ON manual_policy_add_items(item_key)",
@@ -670,21 +482,8 @@ def apply_schema(conn: sqlite3.Connection) -> int:
         conn.execute(_CREATE_LAST_SYNC_FIELDS)
         conn.execute(_CREATE_LAST_SYNC_RESULT_METRICS)
         conn.execute(_CREATE_LAST_SYNC_TIMELINE)
-        conn.execute(_CREATE_STATISTICS_META)
-        conn.execute(_CREATE_STATISTICS_EVENTS)
-        conn.execute(_CREATE_STATISTICS_SAMPLES)
-        conn.execute(_CREATE_STATISTICS_CURRENT_ITEMS)
-        conn.execute(_CREATE_STATISTICS_CURRENT_PROVIDERS)
-        conn.execute(_CREATE_STATISTICS_CURRENT_MEMBERS)
-        conn.execute("DROP TABLE IF EXISTS statistics_current_aliases")
-        conn.execute(_CREATE_STATISTICS_ALIAS_OWNERS)
-        conn.execute(_CREATE_STATISTICS_COUNTERS)
-        conn.execute(_CREATE_STATISTICS_LAST_RUN)
-        conn.execute(_CREATE_STATISTICS_HTTP_EVENTS)
-        conn.execute(_CREATE_STATISTICS_HTTP_COUNTERS)
-        conn.execute(_CREATE_STATISTICS_HTTP_LAST)
-        conn.execute(_CREATE_STATISTICS_FEATURE_TOTALS)
-        conn.execute(_CREATE_STATISTICS_INGESTED_RUNS)
+        for table in _STATISTICS_TABLES:
+            conn.execute(f"DROP TABLE IF EXISTS {table}")
         conn.execute(_CREATE_MANUAL_POLICY_FEATURES)
         conn.execute("""CREATE TABLE IF NOT EXISTS manual_policy_pairs (
             pair_id TEXT PRIMARY KEY, policy_json TEXT NOT NULL, updated_at INTEGER NOT NULL

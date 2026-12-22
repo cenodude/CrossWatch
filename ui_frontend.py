@@ -1524,14 +1524,19 @@ __CW_NAV_PROFILE_MENU__
       </div>
     </div>
 
-    <div class="stats-modern v2">
-      <div class="now"><div class="label">[[t:dashboard.stats.now]]</div><div id="stat-now" class="value" data-v="0">0</div><div class="chips"><span id="trend-week" class="stat-trend flat"></span></div></div>
-      <div class="facts">
-        <div class="fact"><span class="k">[[t:dashboard.stats.lastWeek]]</span><span id="stat-week" class="v" data-v="0">0</span></div>
-        <div class="fact"><span class="k">[[t:dashboard.stats.lastMonth]]</span><span id="stat-month" class="v" data-v="0">0</span></div>
-        <div class="mini-legend"><span class="dot add"></span><span class="l">[[t:dashboard.stats.added]]</span><span id="stat-added" class="n">0</span><span class="dot del"></span><span class="l">[[t:dashboard.stats.removed]]</span><span id="stat-removed" class="n">0</span></div>
-        <div class="stat-meter" aria-hidden="true"><span id="stat-fill"></span></div>
+    <div class="cw-stats-activity" id="stats-activity">
+      <div class="cw-stats-activity-wash" aria-hidden="true"></div>
+      <div class="cw-stats-activity-body">
+        <div class="cw-stats-activity-copy">
+          <div class="cw-stats-activity-kicker" id="stat-feature-label">[[t:dashboard.stats.now]]</div>
+          <div id="stat-now" class="cw-stats-activity-now" data-v="0">0</div>
+          <div class="cw-stats-activity-line" id="stat-activity-line"></div>
+          <div class="cw-stats-activity-last" id="stat-activity-last"></div>
+        </div>
+        <div class="cw-stats-activity-art" id="stat-activity-art" aria-hidden="true"></div>
       </div>
+      <div class="cw-stats-activity-strip" id="stat-activity-strip" role="group" aria-label="[[t:dashboard.stats.activityDays]]"></div>
+      <div class="cw-stats-activity-axis" aria-live="polite"><span id="stat-activity-start">[[t:dashboard.stats.axisStart]]</span><span id="stat-activity-end">[[t:dashboard.stats.axisEnd]]</span></div>
     </div>
 
     <div class="stat-tiles" id="stat-providers"></div>

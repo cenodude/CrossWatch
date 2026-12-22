@@ -450,7 +450,7 @@ def test_interrupted_apply_reports_partial_work(job, monkeypatch, failure):
     from services.sync_execution import review_request
 
     _replace_worker_execution(monkeypatch, """
-def execute(job, progress, plan, stats, log):
+def execute(job, progress, plan):
     plan.seen.add("one")
     plan.completed_features.add("history")
     plan.failed_features.add("ratings")
@@ -545,7 +545,7 @@ def test_quota_visible_in_server_and_blocks_next_worker(job, monkeypatch):
     monkeypatch.setattr(mdb, "_DAILY_BLOCKS", {})
     monkeypatch.setattr(limits, "_STATES", {})
     _replace_worker_execution(monkeypatch, """
-def execute(job, progress, plan, stats, log):
+def execute(job, progress, plan):
     from providers.auth import _auth_WETRAKR as we
     from providers.sync.mdblist import _auth as mdb
     from providers.sync.simkl import _common as simkl
@@ -575,13 +575,14 @@ def test_worker_logs_and_progress_keep_their_pair(job, monkeypatch):
     from cw_platform.log_context import log_pair_id
 
     _replace_worker_execution(monkeypatch, """
-def execute(job, progress, plan, stats, log):
+def execute(job, progress, plan):
     from cw_platform.log_context import log_pair_id
+    from providers.sync import _log
     token = log_pair_id.set("pair-a")
-    log("SYNC", "pair line")
+    _log.worker_log("SYNC", "pair line")
     progress("pair progress")
     log_pair_id.reset(token)
-    log("SYNC", "run line")
+    _log.worker_log("SYNC", "run line")
     return {}
 """)
     seen = []
@@ -621,7 +622,7 @@ def test_movieparadise_limits_and_write_slot_shared_with_server(job, monkeypatch
 
     monkeypatch.setattr(supervisor.Pacing, "handle", handle)
     _replace_worker_execution(monkeypatch, """
-def execute(job, progress, plan, stats, log):
+def execute(job, progress, plan):
     from cw_platform import movieparadise_http as mp
     if job["run_id"] == "second":
         try:
@@ -821,13 +822,6 @@ def test_progress_deferred_at_apply_keeps_prior_failure(job, monkeypatch):
     assert alias in failures
 
 
-def test_stats_passive_refresh_does_not_wait_for_worker(job, config_base):
-    from services.statistics import Stats
-
-    with exclusive_operation(config_base, kind="statistics"):
-        assert Stats(config_base).refresh({"watchlist"}, passive=True) == {}
-
-
 def test_shutdown_stops_new_work(job, monkeypatch):
     supervisor.shutdown(None)
     monkeypatch.setattr(supervisor, "_launch", lambda: pytest.fail("worker launched during shutdown"))
@@ -893,7 +887,7 @@ raise SystemExit(sync_worker.main())
     cfg = _cfg(False)
     running = {}
     runtime = SimpleNamespace(LOG_BUFFERS=lines, RUNNING_PROCS=running, SYNC_PROC_LOCK=threading.Lock(),
-                              STATS=None, REPORT_DIR=config_base / "sync_reports", strip_ansi=str,
+                              REPORT_DIR=config_base / "sync_reports", strip_ansi=str,
                               _append_log=append, minimal=dict, canonical_key=str)
     monkeypatch.setitem(sys.modules, "crosswatch", runtime)
     monkeypatch.setattr(syncAPI, "_env", lambda: (lambda: cfg, lambda *_: None))

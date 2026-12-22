@@ -397,7 +397,7 @@ def test_insights_main_load_uses_lightweight_stats_first():
     api = (REPO / "api" / "insightAPI.py").read_text(encoding="utf-8")
 
     assert "refreshInsightsFastThenFull" in insights
-    assert "/api/insights?limit_samples=0&history=0" in insights
+    assert "/api/insights?history=0" in insights
     assert "return refreshInsightsFastThenFull()" in insights
     assert "optimisticConfigured" in insights
     assert "configuredProvidersSnapshot(blk.active)" in insights

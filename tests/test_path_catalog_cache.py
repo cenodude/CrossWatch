@@ -263,7 +263,7 @@ def test_maintenance_clear_removes_catalogue_and_invalidates_adapter(catalogue, 
     store = StateStore(config_base)
     store.save_state({"providers": {"EMBY": {"history": {"baseline": {"items": {"1": {"title": "A"}}}}}}})
     baseline = store.load_state()
-    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (config_base / "cache", config_base, config_base / ".cw_state", None, None, None))
+    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (config_base / "cache", config_base, config_base / ".cw_state", None))
     preview = maintenanceAPI.maintenance_action_status("cache")
     metrics = {item["label"]: item["value"] for item in preview["metrics"]}
     assert metrics["Path catalogues"] == 1

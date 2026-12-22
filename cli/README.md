@@ -448,7 +448,7 @@ cw scrobbler webhook cleanup-legacy
 
 ```
 cw insights
-cw stats [--raw]
+cw stats
 cw activity recent
 cw activity history [--type movie] [--search dune]
 cw activity clear

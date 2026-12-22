@@ -355,7 +355,7 @@ def _candidate_keys_from_ids(ids: dict[str, Any]) -> list[str]:
 
 def _bulk_delete(provider: str, keys_raw: list[Any], provider_instance: str | None = None, allowed_instances: dict[str, list[str]] | None = None) -> dict[str, Any]:
     from cw_platform.config_base import load_config
-    from crosswatch import STATS, _append_log
+    from crosswatch import _append_log
 
     if not isinstance(keys_raw, list) or not keys_raw:
         return {"ok": False, "error": "keys must be a non-empty array"}
@@ -433,11 +433,6 @@ def _bulk_delete(provider: str, keys_raw: list[Any], provider_instance: str | No
         except Exception as e:
             results.append({"provider": p, "ok": False, "error": _public_error("delete_failed")})
             _append_log("SYNC", f"[WL] delete on {p} failed: {e}")
-
-    try:
-        STATS.refresh({"watchlist"}, count_changes=True)
-    except Exception:
-        pass
 
     any_ok = any(r.get("ok") for r in results)
     all_ok = all(r.get("ok") for r in results)
@@ -843,7 +838,7 @@ def api_watchlist_delete(
     provider_instance: str | None = Query(None, description="Provider instance id (optional)"),
 ) -> JSONResponse:
     from cw_platform.config_base import load_config
-    from crosswatch import STATS, _append_log
+    from crosswatch import _append_log
 
     if "%" in (key or ""):
         key = urllib.parse.unquote(key)
@@ -868,12 +863,6 @@ def api_watchlist_delete(
         res = raw_res
     else:
         res = {"ok": bool(raw_res)}
-
-    if res.get("ok"):
-        try:
-            STATS.refresh({"watchlist"}, count_changes=True)
-        except Exception:
-            pass
 
     res.setdefault("provider", prov)
     

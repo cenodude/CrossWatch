@@ -5,6 +5,7 @@
 (function (w, d) {
   const T = (key, vars) => (w.CW?.I18n || w.__cwI18n)?.t?.(key, vars) ?? key;
   const TH = (key, vars) => (w.CW?.I18n || w.__cwI18n)?.html?.(key, vars) ?? key;
+  const TR = (key, vars) => (w.CW?.I18n || w.__cwI18n)?.rich?.(key, vars) ?? TH(key, vars);
   const authSetupPending = () => w.cwIsAuthSetupPending?.() === true;
   const featureMeta = w.CW?.FeatureMeta || {};
   const providerMeta = w.CW?.ProviderMeta || {};
@@ -124,7 +125,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
   let _prefs = loadPrefs(), _visibleFeats = visibleFeatures(_prefs);
   const clampFeature = name => _visibleFeats.includes(String(name)) ? name : (_visibleFeats[0] || "watchlist");
   let _feature = clampFeature(localStorage.getItem("insights.feature"));
-  let _lastStatsFetch = 0, _cwSnapModal = null, _lastInsightsData = null, _fullInsightsTimer = 0, _configuredProvidersCache = null, _tilesFeature = null, _tileShellFeature = null, _bootScheduled = false, _tilesPainted = false;
+  let _lastStatsFetch = 0, _cwSnapModal = null, _lastInsightsData = null, _activity = null, _activityKey = "", _activityDay = -1, _fullInsightsTimer = 0, _configuredProvidersCache = null, _tilesFeature = null, _tileShellFeature = null, _bootScheduled = false, _tilesPainted = false;
   let _scopeRevision = 0;
   let _lastFullInsightsAt = 0;
   const numberAnimations = new WeakMap();
@@ -227,29 +228,10 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
   function pickBlock(data, feat) {
     const raw = data?.features?.[feat];
     if (!raw) throw new Error(`[Insights] Missing feature block for "${feat}"`);
-    let { now, week, month, added, removed } = raw;
-    const rows = (Array.isArray(data.history) ? data.history : []).map(r => ({ r, ts: rowTs(r) })).filter(x => x.ts != null).sort((a, b) => a.ts - b.ts);
-    const sumSince = since => rows.reduce((acc, { r, ts }) => {
-      if (ts < since) return acc;
-      const t = totalsFor(feat, r);
-      acc.A += t.a; acc.R += t.r; acc.S += t.sum;
-      return acc;
-    }, { A: 0, R: 0, S: 0 });
-    const ms = Date.now();
-    if (!Number.isFinite(+now)) now = rows.length ? totalsFor(feat, rows.at(-1).r).sum : 0;
-    if (!Number.isFinite(+week)) week = sumSince(ms - 7 * 86400000).A;
-    if (!Number.isFinite(+month)) month = sumSince(ms - 30 * 86400000).A;
-    if (!Number.isFinite(+added) || !Number.isFinite(+removed)) {
-      const m = sumSince(ms - 30 * 86400000);
-      if (!Number.isFinite(+added)) added = m.A;
-      if (!Number.isFinite(+removed)) removed = m.R;
-    }
     return {
-      series: Array.isArray(raw.series) ? raw.series : [],
       providers: raw.providers || {},
       active: raw.providers_active || data?.providers_active || {},
-      now: asNum(now), week: asNum(week), month: asNum(month), added: asNum(added), removed: asNum(removed),
-      weekRemoved: asNum(raw.week_removed), monthRemoved: asNum(raw.month_removed),
+      now: asNum(raw.now),
       raw
     };
   }
@@ -261,17 +243,6 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     blk.now = Number.isFinite(filtered.now) ? filtered.now : blk.now;
     if (blk.raw) blk.raw.providers_mse = filtered.mse || blk.raw.providers_mse;
     return blk;
-  }
-
-  function renderSparkline(id, points) {
-    const el = d.getElementById(id);
-    if (!el) return;
-    if (!points?.length) return void (el.innerHTML = '<div class="muted">' + TH("common.status.noData") + '</div>');
-    const wv = el.clientWidth || 260, hv = el.clientHeight || 64, pad = 4, xs = points.map(p => +p.ts || 0), ys = points.map(p => +p.count || 0);
-    const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-    const X = t => maxX === minX ? pad : pad + (wv - 2 * pad) * (t - minX) / (maxX - minX);
-    const Y = v => maxY === minY ? hv / 2 : hv - pad - (hv - 2 * pad) * (v - minY) / (maxY - minY);
-    el.innerHTML = `<svg viewBox="0 0 ${wv} ${hv}" preserveAspectRatio="none"><path class="line" d="${points.map((p, i) => `${i ? "L" : "M"}${X(p.ts)},${Y(p.count)}`).join(" ")}"></path>${points.map(p => `<circle class="dot" cx="${X(p.ts)}" cy="${Y(p.count)}"></circle>`).join("")}</svg>`;
   }
 
   const ease = t => t < .5 ? 2 * t * t : -1 + (4 - 2 * t) * t;
@@ -342,10 +313,6 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     };
     requestAnimationFrame(step);
   }
-  function animateChart(now, week, month) {
-    const max = Math.max(1, now, week, month), scale = v => Math.max(.04, v / max);
-    [[".bar.week", week], [".bar.month", month], [".bar.now", now]].forEach(([sel, val]) => { const el = $(sel); if (el) el.style.transform = `scaleY(${scale(val)})`; });
-  }
   const refitProviderNumbers = () => { $$("#stat-providers .tile .n").forEach(fitProviderNumber); $$("#stat-providers .tile .mse").forEach(fitProviderMSE); };
   w.addEventListener("resize", refitProviderNumbers, { passive: true });
 
@@ -390,6 +357,9 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     _feature = want;
     localStorage.setItem("insights.feature", want);
     markActiveSwitcher();
+    const lab = $("#stat-feature-label");
+    if (lab) lab.textContent = featureLabel(_feature);
+    renderActivity();
     refreshInsightsFastThenFull(true);
   }
 
@@ -654,22 +624,145 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     }
   }
 
-  function renderTopStats({ now = 0, week = 0, month = 0, added = 0, removed = 0, weekRemoved = 0 }) {
-    [["#stat-now", now], ["#stat-week", week], ["#stat-month", month], ["#stat-added", added], ["#stat-removed", removed]].forEach(([sel, val]) => animateNumber($(sel), val | 0));
-    const fill = $("#stat-fill"), max = Math.max(1, now, week, month);
-    if (fill) fill.style.width = `${Math.round(now / max * 100)}%`;
-    animateChart(now, week, month);
+  function renderTopStats({ now = 0 }) {
+    animateNumber($("#stat-now"), now | 0);
     const lab = $("#stat-feature-label");
     if (lab) lab.textContent = featureLabel(_feature);
-    const chip = $("#trend-week") || $("#stat-delta-chip");
-    if (chip) {
-      const diff = (week | 0) - (weekRemoved | 0);
-      chip.textContent = diff === 0 ? "" : T("dashboard.insights.thisWeek", { diff: `${diff > 0 ? "+" : ""}${diff}` });
-      chip.classList.remove("up", "down", "flat");
-      chip.classList.add(diff > 0 ? "up" : diff < 0 ? "down" : "flat");
-      chip.title = diff === 0 ? T("dashboard.insights.noChangeWeek") : T("dashboard.insights.weekChanges", { added: week | 0, removed: weekRemoved | 0 });
-    }
     $("#stat-breakdown")?.remove();
+    renderActivity();
+  }
+
+  const activityParams = () => {
+    const tz = -new Date().getTimezoneOffset();
+    return `&activity=1&tz=${tz}&day=${Math.floor((Date.now() + tz * 60000) / 86400000)}`;
+  };
+  const activityChanges = (a, r, u) => [a ? `+${a}` : "", r ? `\u2212${r}` : "", u ? `~${u}` : ""].filter(Boolean).join("  ");
+  const activityDate = (days, i) => {
+    const today = new Date();
+    const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - (days - 1 - i));
+    return date.toLocaleDateString((w.CW?.I18n || w.__cwI18n)?.locale, { weekday: "short", day: "numeric", month: "short" });
+  };
+  const activityPoster = item => {
+    const kind = item?.[1], tmdb = item?.[2];
+    return kind && /^\d+$/.test(String(tmdb || "")) ? `/art/tmdb/${kind}/${tmdb}?fallback=2&size=w185${w.CW?.ArtChoice?.param?.(kind, tmdb) || ""}` : "";
+  };
+
+  function activityArt(items, key) {
+    const root = $("#stats-activity"), host = $("#stat-activity-art");
+    if (!root || !host || host.dataset.key === key) return;
+    const urls = _activity?.art ? [...new Set((items || []).map(activityPoster).filter(Boolean))].slice(0, 3) : [];
+    host.dataset.key = key;
+    host.dataset.count = String(urls.length);
+    host.replaceChildren(...urls.reverse().map(url => {
+      const img = d.createElement("img");
+      img.src = url;
+      img.alt = "";
+      img.decoding = "async";
+      img.addEventListener("error", () => img.remove(), { once: true });
+      return img;
+    }));
+    root.classList.toggle("has-art", urls.length > 0);
+    const wash = $(".cw-stats-activity-wash", root);
+    if (wash) wash.style.backgroundImage = urls.length ? `url("${urls[urls.length - 1]}")` : "";
+  }
+
+  function activityShow(index) {
+    const root = $("#stats-activity"), lane = _activity?.features?.[_feature];
+    const start = $("#stat-activity-start"), end = $("#stat-activity-end");
+    if (!root || !start || !end) return;
+    _activityDay = index;
+    $$(".cw-stats-activity-day", root).forEach((el, i) => el.classList.toggle("is-selected", i === index));
+    const days = _activity?.days || 30;
+    if (index < 0 || !lane) {
+      root.classList.remove("is-reading");
+      start.textContent = T("dashboard.stats.axisStart");
+      end.textContent = T("dashboard.stats.axisEnd");
+      activityShowLatestArt(lane, days);
+      return;
+    }
+    root.classList.add("is-reading");
+    const runs = _activity.runs?.[index] | 0, slot = lane.titles?.[index];
+    const a = lane.added?.[index] | 0, r = lane.removed?.[index] | 0, u = lane.updated?.[index] | 0;
+    const status = index < (_activity.start | 0) ? T("dashboard.stats.dayNoData") : runs ? T("dashboard.stats.daySyncs", { count: runs }) : T("dashboard.stats.dayNoSync");
+    start.textContent = `${activityDate(days, index)} \u00b7 ${status}`;
+    const names = (slot?.items || []).map(item => item[0]).filter(Boolean);
+    const extra = Math.max(0, (slot?.count | 0) - names.length);
+    const titles = names.length ? (extra ? T("dashboard.stats.dayMore", { titles: names.join(", "), count: extra }) : names.join(", ")) : "";
+    end.textContent = a || r || u ? [activityChanges(a, r, u), titles].filter(Boolean).join(" \u00b7 ") : runs ? T("dashboard.stats.dayNoChanges") : "";
+    if (slot?.items?.length) activityArt(slot.items, `day:${index}`);
+    else activityShowLatestArt(lane, days);
+  }
+
+  function activityShowLatestArt(lane, days) {
+    const latest = [];
+    for (let i = days - 1; i >= 0 && latest.length < 3; i--) latest.push(...(lane?.titles?.[i]?.items || []));
+    activityArt(latest, "latest");
+  }
+
+  function renderActivity() {
+    const root = $("#stats-activity"), strip = $("#stat-activity-strip"), line = $("#stat-activity-line"), last = $("#stat-activity-last");
+    if (!root || !strip) return;
+    const activity = _activity, lane = activity?.features?.[_feature];
+    const available = !!activity?.available;
+    root.classList.toggle("is-empty", !available);
+    if (!available) {
+      _activityKey = "";
+      strip.replaceChildren();
+      if (line) line.textContent = "";
+      if (last) last.textContent = "";
+      activityArt([], "none");
+      return;
+    }
+    const days = activity.days || 30;
+    const added = lane?.added || [], removed = lane?.removed || [], updated = lane?.updated || [];
+    const key = JSON.stringify([_feature, activity.start, activity.runs, added, removed, updated, lane?.week, lane?.month, lane?.last, Object.keys(lane?.titles || {})]);
+    if (line) line.innerHTML = TR("dashboard.stats.activitySummary", { count: lane?.week | 0, month: lane?.month | 0 });
+    const [la, lr, lu] = lane?.last || [0, 0, 0];
+    if (last) last.textContent = la || lr || lu ? T("dashboard.stats.lastSync", { changes: activityChanges(la, lr, lu) }) : T("dashboard.stats.lastSyncNone");
+    if (key === _activityKey) return activityShow(_activityDay);
+    _activityKey = key;
+    _activityDay = -1;
+    const max = Math.max(1, ...added.map((a, i) => Math.max(a + (updated[i] | 0), removed[i] | 0)));
+    const height = v => `${Math.max(8, Math.sqrt(v / max) * 100).toFixed(1)}%`;
+    root.classList.remove("is-in");
+    strip.replaceChildren(...Array.from({ length: days }, (_, i) => {
+      const up = (added[i] | 0) + (updated[i] | 0), down = removed[i] | 0, runs = activity.runs?.[i] | 0;
+      const day = d.createElement("button");
+      day.type = "button";
+      day.className = "cw-stats-activity-day";
+      day.style.setProperty("--i", String(i));
+      day.classList.toggle("is-run", runs > 0);
+      day.classList.toggle("is-nodata", i < (activity.start | 0));
+      day.classList.toggle("is-today", i === days - 1);
+      const detail = up || down ? activityChanges(added[i] | 0, down, updated[i] | 0) : i < (activity.start | 0) ? T("dashboard.stats.dayNoData") : runs ? T("dashboard.stats.dayNoChanges") : T("dashboard.stats.dayNoSync");
+      day.setAttribute("aria-label", T("dashboard.stats.dayLabel", { date: activityDate(days, i), detail }));
+      if (up) {
+        const bar = d.createElement("i");
+        bar.className = "is-up";
+        bar.style.height = height(up);
+        day.append(bar);
+      }
+      if (down) {
+        const bar = d.createElement("i");
+        bar.className = "is-down";
+        bar.style.height = height(down);
+        day.append(bar);
+      }
+      day.addEventListener("pointerenter", event => { if (event.pointerType === "mouse") activityShow(i); });
+      day.addEventListener("pointerdown", event => { day.dataset.pointer = event.pointerType; });
+      day.addEventListener("focus", () => { if (day.matches(":focus-visible")) activityShow(i); });
+      day.addEventListener("click", () => activityShow(day.dataset.pointer === "mouse" || _activityDay !== i ? i : -1));
+      return day;
+    }));
+    if (!strip.dataset.bound) {
+      strip.addEventListener("pointerleave", event => { if (event.pointerType === "mouse") activityShow(-1); });
+      strip.addEventListener("focusout", event => { if (!strip.contains(event.relatedTarget)) activityShow(-1); });
+      strip.dataset.bound = "1";
+    }
+    const art = $("#stat-activity-art");
+    if (art) art.dataset.key = "";
+    activityShow(-1);
+    requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add("is-in")));
   }
 
   function renderWatchtime(wt) {
@@ -681,11 +774,11 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
   async function renderFromData(data, statsOnly = false, forceConfigured = false) {
     const revision = _scopeRevision, profile = overviewProfileId(), feature = _feature;
     _lastInsightsData = data || {};
+    if (data?.activity) _activity = data.activity;
     const blk = hydrateBlock(data);
     footWrap();
     ensureSwitch();
     if (!statsOnly) {
-      try { renderSparkline("sparkline", blk.series || []); } catch {}
       renderHistoryTabs(data?.history || []);
       if (data?.watchtime) renderWatchtime(data.watchtime);
     }
@@ -714,7 +807,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     const revision = _scopeRevision, profile = overviewProfileId();
     try {
       const profileParam = overviewProfileId() ? `&user_profile=${encodeURIComponent(overviewProfileId())}` : "";
-      const data = await fetchJSON(`/api/insights?limit_samples=60&history=60&include_events=0${profileParam}${force ? `&t=${Date.now()}` : ""}`);
+      const data = await fetchJSON(`/api/insights?history=60${activityParams()}${profileParam}${force ? `&t=${Date.now()}` : ""}`);
       if (revision !== _scopeRevision || profile !== overviewProfileId()) return;
       await renderFromData(data, false, force);
       if (revision === _scopeRevision) _lastFullInsightsAt = Date.now();
@@ -735,7 +828,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     const revision = _scopeRevision, profile = overviewProfileId();
     try {
       const profileParam = overviewProfileId() ? `&user_profile=${encodeURIComponent(overviewProfileId())}` : "";
-      const data = await fetchJSON(`/api/insights?limit_samples=0&history=0&include_events=0${profileParam}${force ? `&t=${Date.now()}` : ""}`);
+      const data = await fetchJSON(`/api/insights?history=0${profileParam}${force ? `&t=${Date.now()}` : ""}`);
       if (revision !== _scopeRevision || profile !== overviewProfileId()) return;
       await renderFromData(data, true, force);
     }
@@ -781,13 +874,14 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     clearTimeout(_fullInsightsTimer);
     _fullInsightsTimer = 0;
     _lastInsightsData = {};
+    _activity = null;
+    _activityKey = "";
+    _activityDay = -1;
     _tilesPainted = false;
     _tilesFeature = "";
     _tileShellFeature = null;
-    for (const id of ["stat-now", "stat-week", "stat-month", "stat-added", "stat-removed"]) {
-      const el = d.getElementById(id);
-      if (el) { el.textContent = "0"; el.dataset.v = "0"; }
-    }
+    const nowEl = d.getElementById("stat-now");
+    if (nowEl) { nowEl.textContent = "0"; nowEl.dataset.v = "0"; }
     renderTopStats({});
     renderHistoryTabs([]);
     const providers = $("#stat-providers");
@@ -802,10 +896,9 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
   w.addEventListener("cw:sync-state-cleared", () => clearInsightsState(true));
 
   w.Insights = Object.assign(w.Insights || {}, {
-    renderSparkline, refreshInsights, refreshStats, fetchJSON, animateNumber, animateChart, titleOf, subtitleOf,
+    refreshInsights, refreshStats, fetchJSON, animateNumber, titleOf, subtitleOf,
     switchFeature, refreshInsightsFastThenFull, clearState: clearInsightsState, get feature() { return _feature; }
   });
-  w.renderSparkline = renderSparkline;
   w.refreshInsights = refreshInsights;
   w.refreshStats = refreshStats;
   w.fetchJSON = fetchJSON;
@@ -819,7 +912,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     let tries = 0, limit = max || 20;
     (function tick() {
       if (authSetupPending()) return void (_bootScheduled = false);
-      if ($("#sync-history") || $("#stat-now") || $("#sparkline")) { if (!paintCachedTiles()) paintTileShell(); return refreshInsightsFastThenFull(); }
+      if ($("#sync-history") || $("#stat-now")) { if (!paintCachedTiles()) paintTileShell(); return refreshInsightsFastThenFull(); }
       if (++tries < limit) setTimeout(tick, 250);
       else _bootScheduled = false;
     })();

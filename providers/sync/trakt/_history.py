@@ -1545,8 +1545,9 @@ def build_index(adapter: Any, *, per_page: int = 250) -> dict[str, dict[str, Any
                         _bust_index_cache(reason="count_mismatch_on_cache_hit")
                         # fall through to full fetch
                     else:
-                        # Count matches 
-                        _save_cache_doc(cached_items, cached_wm, validated_at=_now_iso(), gap=gap)
+                        # Count matches
+                        if trimmed:
+                            _save_cache_doc(cached_items, cached_wm, validated_at=_now_iso(), gap=gap)
                         _dbg("index_cache_hit", reason="activities_unchanged", source="cache", count=len(cached_items))
                         if prog:
                             try:
@@ -1559,7 +1560,8 @@ def build_index(adapter: Any, *, per_page: int = 250) -> dict[str, dict[str, Any
                         return cached_items
                 else:
                     # preflight failed
-                    _save_cache_doc(cached_items, cached_wm, validated_at=_now_iso(), gap=gap)
+                    if trimmed:
+                        _save_cache_doc(cached_items, cached_wm, validated_at=doc.get("validated_at"), gap=gap)
                     _dbg("index_cache_hit", reason="activities_unchanged", source="cache", count=len(cached_items))
                     if prog:
                         try:

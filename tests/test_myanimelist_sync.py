@@ -493,15 +493,14 @@ def test_insights_include_myanimelist_profiles_and_native_anime_ids(config_base,
     state = {"providers": {"MYANIMELIST": {"instances": {"P01": {
         "watchlist": {"baseline": {"items": items}}
     }}}}}
-    cw = SimpleNamespace(STATS=SimpleNamespace(data={"samples": [], "events": []}),
-                         REPORT_DIR=None, CACHE_DIR=None, _load_wall_snapshot=lambda: [],
+    cw = SimpleNamespace(REPORT_DIR=None, CACHE_DIR=None, _load_wall_snapshot=lambda: [],
                          _append_log=lambda *args, **kwargs: None)
     monkeypatch.setattr(insightAPI, "_env", lambda: (cw, lambda: cfg, lambda value: None, lambda *a, **kw: None))
     monkeypatch.setattr(insightAPI, "_load_state_features", lambda features: state)
     monkeypatch.setattr(insightAPI, "_state_fingerprint", lambda features: None)
     app = FastAPI()
     insightAPI.register_insights(app)
-    response = TestClient(app).get("/api/insights?limit_samples=0&history=0&include_events=0")
+    response = TestClient(app).get("/api/insights?history=0")
     assert response.status_code == 200
     feature = response.json()["features"]["watchlist"]
     assert feature["providers"]["myanimelist"] == 2

@@ -123,18 +123,13 @@ def test_insights_default_totals_exclude_named_instances(monkeypatch):
         {"key": "alice", "type": "movie", "sources_by_provider": {"plex": ["PLEX-P01"]}},
     ]
     state = {"providers": {"PLEX": {**lane("Admin"), "instances": {"PLEX-P01": lane("Alice")}}}, "wall": wall}
-    events = [
-        {"feature": "watchlist", "action": "add", "source": "PLEX", "source_instance": "default", "key": "admin"},
-        {"feature": "watchlist", "action": "add", "source": "PLEX", "source_instance": "PLEX-P01", "key": "alice"},
-    ]
-    cw = SimpleNamespace(STATS=SimpleNamespace(data={"samples": [], "events": events}), REPORT_DIR=None,
-                         CACHE_DIR=None, _load_wall_snapshot=lambda: wall, _append_log=lambda *args: None)
+    cw = SimpleNamespace(REPORT_DIR=None, CACHE_DIR=None, _load_wall_snapshot=lambda: wall, _append_log=lambda *args: None)
     monkeypatch.setattr(insightAPI, "_env", lambda: (cw, lambda: cfg, lambda cfg: None, lambda *a, **k: None))
     monkeypatch.setattr(insightAPI, "_load_state_features", lambda features: state)
     app = FastAPI()
     insightAPI.register_insights(app)
     client = TestClient(app)
-    url = "/api/insights?limit_samples=5&history=0"
+    url = "/api/insights?history=0"
     all_data = client.get(url).json()
     own = client.get(f"{url}&user_profile={SCOPE}").json()
     assert all_data["features"]["watchlist"]["providers"]["plex"] == 2
@@ -142,4 +137,4 @@ def test_insights_default_totals_exclude_named_instances(monkeypatch):
     assert own["features"]["watchlist"]["providers"]["plex"] == 1
     assert own["instances_by_provider"]["plex"] == ["default"]
     assert own["watchtime"]["movies"] == 1
-    assert [event["key"] for event in own["events"]] == ["admin"]
+    assert "events" not in own

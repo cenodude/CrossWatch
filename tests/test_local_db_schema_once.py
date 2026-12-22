@@ -131,3 +131,25 @@ def test_event_schema_is_not_rerun_on_every_get_conn(tmp_path, monkeypatch) -> N
         thread.join()
     assert len(calls) == 1
     assert "events" in _tables(db.crosswatch_db_path())
+
+
+def test_old_statistics_tables_are_dropped(tmp_path) -> None:
+    path = tmp_path / "state.db"
+    conn = sqlite3.connect(str(path))
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("CREATE TABLE statistics_current_items (feature TEXT, item_key TEXT, PRIMARY KEY(feature, item_key))")
+    conn.execute(
+        "CREATE TABLE statistics_current_providers (feature TEXT, item_key TEXT, provider TEXT, "
+        "FOREIGN KEY(feature, item_key) REFERENCES statistics_current_items(feature, item_key) ON DELETE CASCADE)"
+    )
+    conn.execute("CREATE TABLE statistics_meta (key TEXT PRIMARY KEY, updated_at INTEGER)")
+    conn.execute("INSERT INTO statistics_current_items VALUES ('watchlist', 'tmdb:1')")
+    conn.execute("INSERT INTO statistics_current_providers VALUES ('watchlist', 'tmdb:1', 'PLEX')")
+    conn.commit()
+    conn.close()
+
+    db.connect(path).close()
+
+    tables = _tables(path)
+    assert not {name for name in tables if name.startswith("statistics_")}
+    assert "sync_run_reports" in tables

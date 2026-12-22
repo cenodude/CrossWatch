@@ -38,29 +38,15 @@ def run_environment(run_id, scope):
                 os.environ[key] = value
 
 
-def execute(job, progress, interactive, stats, log):
+def execute(job, progress, interactive):
     raise_if_cancelled(job["run_id"])
     with run_environment(job["run_id"], job["scope"]):
         module = importlib.import_module("cw_platform.orchestrator")
         manager = module.Orchestrator(config=job["config"])
         if interactive is not None:
             manager.interactive = interactive
-        result = manager.run_pairs(dry_run=job["dry_run"], progress=progress, pair_scope_ids=job["pair_scope_ids"],
-                                   write_state_json=job["write_state_json"], use_snapshot=True)
-        if job["write_state_json"]:
-            try:
-                stats.refresh({"watchlist", "history", "ratings", "playlists"})
-            except MemoryError:
-                raise
-            except Exception as exc:
-                log("SYNC", f"[!] Stats refresh failed: {exc}")
-            try:
-                stats.record_summary(int(result.get("added", 0)), int(result.get("removed", 0)))
-            except MemoryError:
-                raise
-            except Exception as exc:
-                log("SYNC", f"[!] Stats update failed: {exc}")
-        return result
+        return manager.run_pairs(dry_run=job["dry_run"], progress=progress, pair_scope_ids=job["pair_scope_ids"],
+                                 write_state_json=job["write_state_json"], use_snapshot=True)
 
 
 def review_request(plan, store=None):

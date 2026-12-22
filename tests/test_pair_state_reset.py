@@ -69,7 +69,7 @@ def test_status_comparison_state_is_reset_only_with_its_pair_history(config_base
              for pair_id in ("p1", "p2")]
     for item in items:
         store.put(item, {"pending": {"desired": "dropped"}})
-    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (config_base / "cache", config_base, state_dir, None, None, None))
+    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (config_base / "cache", config_base, state_dir, None))
     monkeypatch.setattr(maintenanceAPI, "_load_config_for_state_prune", lambda _dir: cfg)
     monkeypatch.setattr(syncAPI, "_env", lambda: (lambda: cfg, lambda value: None))
     monkeypatch.setattr(syncAPI, "_cw_state_dir", lambda: state_dir)
@@ -107,7 +107,7 @@ def test_clear_pair_state_removes_only_selected_scope(config_base):
 def test_maintenance_route_resets_selected_features(config_base, monkeypatch, clear_retry):
     cfg = config()
     state_dir, scopes = seed(config_base, cfg)
-    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (config_base / "cache", config_base, state_dir, None, None, None))
+    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (config_base / "cache", config_base, state_dir, None))
     monkeypatch.setattr(maintenanceAPI, "_load_config_for_state_prune", lambda _dir: cfg)
 
     result = maintenanceAPI.clear_pair_state_route(pair_id="p1", features=["history"], clear_retry=clear_retry)

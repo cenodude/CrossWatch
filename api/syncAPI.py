@@ -59,7 +59,7 @@ def _rt():
         m.SYNC_PROC_LOCK,   # 2
         None,               # 3
         (),                 # 4
-        m.STATS,            # 5
+        None,               # 5
         m.REPORT_DIR,       # 6
         m.strip_ansi,       # 7
         m._append_log,      # 8
@@ -1098,7 +1098,7 @@ def _run_pairs_thread(run_id: str, overrides: dict | None = None, *, interactive
 
             with exclusive_operation(kind="sync", grace=0.1):
                 try:
-                    result = execute(job, report_progress, interactive, _rt()[5], _append_log)
+                    result = execute(job, report_progress, interactive)
                 finally:
                     clear_caches()
                     release_memory()
@@ -2922,10 +2922,6 @@ def api_pairs_delete(pair_id: str, purge_state: bool = True, request: Request = 
                 inventory_removed = int(clear_uncovered_inventory(CONFIG, cfg, pair).get("baselines") or 0)
                 if inventory_removed:
                     clear_caches()
-                    try:
-                        _rt()[5].refresh(sample=False)
-                    except Exception as e:
-                        state.setdefault("errors", []).append(f"stats: {e}")
             except Exception as e:
                 state.setdefault("errors", []).append(f"inventory: {e}")
         return {

@@ -3,10 +3,12 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import json
 import math
 import threading
 import time
-from collections import Counter, defaultdict
+from collections import Counter, OrderedDict, defaultdict
+from collections.abc import Iterable
 from typing import Any, Callable
 
 from .db import get_conn
@@ -22,6 +24,50 @@ _LOCK = threading.RLock()
 _TYPES = {"sync": "Sync runs", "watching": "Watching", "ratings": "Ratings", "capture": "Captures", "backup": "Backups", "audit": "Audits"}
 _OUTCOMES = {"completed": "Completed", "warning": "Needs attention", "failed": "Failed", "active": "In progress", "skipped": "Skipped", "stopped": "Stopped before completion", "informational": "Informational"}
 _EVENT_COLUMNS = "id,domain,event_type,created_at,run_id,group_id,severity,reason_code,pair_key,item_key,source_provider,source_instance,destination_provider,destination_instance,origin_provider,origin_instance"
+_ACTIVITY_CACHE: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
+_ACTIVITY_CAP = 24
+_ACTIVITY_TITLES = 3
+_ACTIVITY_SQL = """
+WITH s AS MATERIALIZED (
+  SELECT t.item_key k, t.run_id run, t.title, t.media_type mt, t.ids,
+         lower(json_extract(j.value, '$[2]')) f, json_extract(j.value, '$[3]') op,
+         CAST(json_extract(j.value, '$[4]') AS INTEGER) at{route}
+  FROM event_titles t, json_each(t.ok_dests) j
+  WHERE {rows}
+), d AS (
+  SELECT *, (at + :tz) / 86400 - :first di FROM s WHERE coalesce(f, '') <> '' AND at >= :lo AND at < :hi{scope}
+), p AS (
+  SELECT f, di, coalesce(CASE WHEN mt IN ('episode', 'season') THEN json_extract(ids, '$.show_tmdb') ELSE json_extract(ids, '$.tmdb') END, lower(title), k) pk,
+         MAX(at) at, title, mt, ids
+  FROM d GROUP BY f, di, pk
+)
+SELECT 'day', f, di, COUNT(DISTINCT CASE WHEN op = 'add' THEN k END), COUNT(DISTINCT CASE WHEN op = 'remove' THEN k END),
+       COUNT(DISTINCT CASE WHEN op = 'update' THEN k END), NULL, NULL, NULL
+FROM d GROUP BY f, di
+UNION ALL
+SELECT 'title', f, di, n, rn, NULL, title, mt, ids FROM (
+  SELECT p.*, ROW_NUMBER() OVER (PARTITION BY f, di ORDER BY at DESC) rn, COUNT(*) OVER (PARTITION BY f, di) n FROM p
+) WHERE rn <= :top
+UNION ALL
+SELECT 'runs', NULL, di, COUNT(DISTINCT run), NULL, NULL, NULL, NULL, NULL FROM d GROUP BY di
+"""
+_ACTIVITY_ROWS = "t.domain = 'sync' AND t.last_event_at >= :lo AND t.ok_dests IS NOT NULL AND t.item_key IS NOT NULL"
+_ACTIVITY_RUN_ROWS = "t.run_id = :run AND t.domain = 'sync' AND t.ok_dests IS NOT NULL AND t.item_key IS NOT NULL"
+_ACTIVITY_LAST_SQL = """
+WITH s AS (
+  SELECT t.item_key k, lower(json_extract(j.value, '$[2]')) f, json_extract(j.value, '$[3]') op{route}
+  FROM event_titles t, json_each(t.ok_dests) j
+  WHERE {rows}
+)
+SELECT f, COUNT(DISTINCT CASE WHEN op = 'add' THEN k END), COUNT(DISTINCT CASE WHEN op = 'remove' THEN k END),
+       COUNT(DISTINCT CASE WHEN op = 'update' THEN k END)
+FROM s WHERE coalesce(f, '') <> ''{scope} GROUP BY f
+"""
+_ACTIVITY_ROUTE = """,
+         upper(json_extract(j.value, '$[0]')) || '/' || coalesce(nullif(json_extract(j.value, '$[1]'), ''), 'default') route,
+         CASE WHEN coalesce(t.source_provider, '') = '' THEN NULL
+              ELSE upper(t.source_provider) || '/' || coalesce(nullif(t.source_instance, ''), 'default') END src"""
+_ACTIVITY_SCOPE = " AND route IN (SELECT value FROM json_each(:routes)) AND (src IS NULL OR src IN (SELECT value FROM json_each(:routes)))"
 
 
 def default_bucket(span: int) -> int:
@@ -207,3 +253,149 @@ def statistics(*, since: int, until: int, bucket: int | None = None, conn: Any =
                     _CACHE.pop(old, None)
             _CACHE[key] = (now + _CACHE_TTL, payload)
     return payload
+
+
+def _activity_art(media_type: Any, raw_ids: Any) -> list[str]:
+    try:
+        ids = json.loads(raw_ids) if isinstance(raw_ids, str) and raw_ids else {}
+    except (ValueError, TypeError):
+        ids = {}
+    if not isinstance(ids, dict):
+        return []
+    kind = str(media_type or "").lower()
+    tmdb = ids.get("show_tmdb") if kind in ("episode", "season") else ids.get("tmdb")
+    if not str(tmdb or "").isdigit():
+        return []
+    return ["movie" if kind == "movie" else "tv", str(tmdb)]
+
+
+def _activity_cached(key: tuple[Any, ...], build: Callable[[], Any]) -> Any:
+    with _LOCK:
+        if key in _ACTIVITY_CACHE:
+            _ACTIVITY_CACHE.move_to_end(key)
+            return _ACTIVITY_CACHE[key]
+    value = build()
+    with _LOCK:
+        _ACTIVITY_CACHE[key] = value
+        while len(_ACTIVITY_CACHE) > _ACTIVITY_CAP:
+            _ACTIVITY_CACHE.popitem(last=False)
+    return value
+
+
+def _activity_days(c: Any, params: dict[str, Any], scoped: bool) -> dict[str, Any]:
+    sql = _ACTIVITY_SQL.format(
+        route=_ACTIVITY_ROUTE if scoped else "", scope=_ACTIVITY_SCOPE if scoped else "", rows=_ACTIVITY_ROWS,
+    )
+    days: dict[str, dict[int, list[Any]]] = {}
+    runs: dict[int, int] = {}
+    for kind, f, di, n1, n2, n3, title, media_type, raw_ids in sorted(
+        c.execute(sql, params).fetchall(), key=lambda r: (r[0], str(r[1]), r[2] or 0, r[4] or 0)
+    ):
+        if kind == "runs":
+            runs[int(di)] = int(n1 or 0)
+            continue
+        slot = days.setdefault(f, {}).setdefault(int(di), [0, 0, 0, 0, []])
+        if kind == "day":
+            slot[0], slot[1], slot[2] = int(n1 or 0), int(n2 or 0), int(n3 or 0)
+        else:
+            slot[3] = int(n1 or 0)
+            slot[4].append([str(title or ""), *_activity_art(media_type, raw_ids)])
+    return {"days": days, "runs": runs}
+
+
+def _activity_last(c: Any, run_id: Any, scope: Any) -> dict[str, list[int]]:
+    if run_id is None:
+        return {}
+    sql = _ACTIVITY_LAST_SQL.format(
+        route="" if scope is None else _ACTIVITY_ROUTE, scope="" if scope is None else _ACTIVITY_SCOPE, rows=_ACTIVITY_RUN_ROWS,
+    )
+    params: dict[str, Any] = {"run": run_id}
+    if scope is not None:
+        params["routes"] = json.dumps(scope)
+    return {f: [int(a or 0), int(r or 0), int(u or 0)] for f, a, r, u in c.execute(sql, params)}
+
+
+def activity_revision(*, conn: Any = None) -> tuple[Any, ...] | None:
+    c = conn if conn is not None else get_conn()
+    if c is None:
+        return None
+    with _read_snapshot(c):
+        runs = c.execute("SELECT COUNT(*), MAX(started_at), MAX(finished_at) FROM sync_runs").fetchone()
+        titles = c.execute("SELECT MAX(id) FROM event_titles").fetchone()
+    return (*tuple(runs), titles[0])
+
+
+def title_activity(
+    *,
+    days: int = 30,
+    tz_offset: int = 0,
+    routes: Iterable[str] | None = None,
+    now: int | None = None,
+    conn: Any = None,
+) -> dict[str, Any]:
+    span = max(7, min(90, int(days)))
+    tz = max(-14 * _HOUR, min(14 * _HOUR, int(tz_offset)))
+    first = (int(now if now is not None else time.time()) + tz) // _DAY - span + 1
+    since = first * _DAY - tz
+    today = since + (span - 1) * _DAY
+    c = conn if conn is not None else get_conn()
+    if c is None:
+        return {"available": False, "days": span}
+    scope = None if routes is None else sorted({str(r).strip() for r in routes if str(r).strip()})
+    scope_key = None if scope is None else tuple(scope)
+    base = (c.execute("PRAGMA database_list").fetchone()[2] or id(c), span, tz, first, scope_key)
+    with _read_snapshot(c):
+        past_signal = tuple(c.execute(
+            "SELECT COUNT(*), MIN(id), MAX(id) FROM event_titles WHERE domain = 'sync' AND last_event_at >= ? AND last_event_at < ?",
+            (since, today),
+        ).fetchone())
+        today_signal = tuple(c.execute(
+            "SELECT COUNT(*), MAX(id) FROM event_titles WHERE domain = 'sync' AND last_event_at >= ?",
+            (today,),
+        ).fetchone())
+        run_signal = tuple(c.execute("SELECT COUNT(*), MIN(started_at), MAX(started_at), MAX(finished_at) FROM sync_runs").fetchone())
+        params: dict[str, Any] = {"tz": tz, "first": first, "top": _ACTIVITY_TITLES}
+        if scope is not None:
+            params["routes"] = json.dumps(scope)
+        past = _activity_cached(("past", *base, past_signal), lambda: _activity_days(c, {**params, "lo": since, "hi": today}, scope is not None))
+        now_part = _activity_cached(("today", *base, today_signal, run_signal), lambda: _activity_days(c, {**params, "lo": today, "hi": today + 2 * _DAY}, scope is not None))
+
+        def tail() -> dict[str, Any]:
+            last_run = c.execute(
+                "SELECT run_id FROM sync_runs WHERE finished_at IS NOT NULL AND coalesce(dry_run, 0) = 0 ORDER BY started_at DESC LIMIT 1"
+            ).fetchone()
+            counts = [0] * span
+            if scope is None:
+                for di, n in c.execute(
+                    "SELECT (started_at + ?) / 86400 - ? di, COUNT(*) FROM sync_runs WHERE started_at >= ? AND coalesce(dry_run, 0) = 0 GROUP BY di",
+                    (tz, first, since),
+                ):
+                    if 0 <= int(di) < span:
+                        counts[int(di)] = int(n or 0)
+            return {"runs": counts, "last": _activity_last(c, last_run[0] if last_run else None, scope)}
+
+        runs_part = _activity_cached(("runs", *base, run_signal, today_signal), tail)
+    features: dict[str, dict[str, Any]] = {}
+    runs = list(runs_part["runs"])
+    for part in (past, now_part):
+        if scope is not None:
+            for di, n in part["runs"].items():
+                if 0 <= di < span:
+                    runs[di] = n
+        for f, by_day in part["days"].items():
+            lane = features.setdefault(f, {"added": [0] * span, "removed": [0] * span, "updated": [0] * span, "titles": {}})
+            for di, (a, r, u, n, items) in by_day.items():
+                if not 0 <= di < span:
+                    continue
+                lane["added"][di], lane["removed"][di], lane["updated"][di] = a, r, u
+                if items:
+                    lane["titles"][str(di)] = {"count": n, "items": items}
+    for f, counts in runs_part["last"].items():
+        features.setdefault(f, {"added": [0] * span, "removed": [0] * span, "updated": [0] * span, "titles": {}})
+    for f, lane in features.items():
+        totals = [a + r + u for a, r, u in zip(lane["added"], lane["removed"], lane["updated"])]
+        lane["week"], lane["month"] = sum(totals[-7:]), sum(totals)
+        lane["last"] = runs_part["last"].get(f, [0, 0, 0])
+    oldest = run_signal[1]
+    start = span if oldest is None else max(0, min(span, (int(oldest) + tz) // _DAY - first))
+    return {"available": True, "days": span, "start": start, "runs": runs, "features": features}

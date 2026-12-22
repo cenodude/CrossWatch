@@ -467,7 +467,7 @@ def test_progress_status_reads_items_quickly_and_hides_artwork_and_metadata(monk
 def test_maintenance_status_returns_job_state_without_starting_anything(monkeypatch, tmp_path):
     from api import maintenanceAPI
     from services import assistant_features, maintenance_jobs
-    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (None, tmp_path, None, None, None, None))
+    monkeypatch.setattr(maintenanceAPI, "_cw", lambda: (None, tmp_path, None, None))
     monkeypatch.setattr(maintenance_jobs, "status", lambda base: {"id": "m1", "action": "database-health", "state": "done",
         "result": {"ok": False, "error": f"locked token={KEY}", "integrity": {"ok": False, "pages": 3, "rows": [1]}, "list": [1, 2]}})
     result = assistant_features.run("get_maintenance_status", _admin_request(), {})

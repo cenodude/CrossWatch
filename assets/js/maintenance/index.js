@@ -987,8 +987,6 @@ const MaintenancePage = {
         let trackerStateChanged = false;
         if (SIMPLE_OPS[kind]) {
           const body = kind === "stats" ? {
-            recalc: false,
-            purge_file: true,
             purge_state: false,
             purge_reports: true,
             purge_insights: true,
