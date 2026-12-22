@@ -2620,6 +2620,8 @@
       "syncMode": "Sync mode",
       "ordering": "Ordering",
       "enabledHint": "This mapping is active and will be synchronized.",
+      "massDelete": "Allow mass delete",
+      "massDeleteHint": "When off, large removals are skipped with a warning.",
       "rulesets": "Rulesets",
       "rulesetsHint": "Rulesets define how items are matched and synchronized.",
       "manageRulesets": "Manage rulesets",

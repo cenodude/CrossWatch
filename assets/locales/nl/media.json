@@ -2620,6 +2620,8 @@
       "syncMode": "Synchronisatiemodus",
       "ordering": "Volgorde",
       "enabledHint": "Deze koppeling is actief en wordt gesynchroniseerd.",
+      "massDelete": "Massaal verwijderen toestaan",
+      "massDeleteHint": "Als dit uit staat, worden grote verwijderingen overgeslagen met een waarschuwing.",
       "rulesets": "Regelsets",
       "rulesetsHint": "Regelsets bepalen hoe items worden gematcht en gesynchroniseerd.",
       "manageRulesets": "Regelsets beheren",

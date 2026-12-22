@@ -2620,6 +2620,8 @@
       "syncMode": "同步模式",
       "ordering": "排序",
       "enabledHint": "此對應已啟用並會進行同步。",
+      "massDelete": "允許大量刪除",
+      "massDeleteHint": "關閉時，大量刪除會被略過並顯示警告。",
       "rulesets": "規則集",
       "rulesetsHint": "規則集定義項目如何比對和同步。",
       "manageRulesets": "管理規則集",

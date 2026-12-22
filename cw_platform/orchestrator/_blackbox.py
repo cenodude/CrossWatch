@@ -2,16 +2,22 @@
 # Blackbox logic for managing state and flap counters.
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
-from pathlib import Path
-from collections.abc import Mapping, Iterable
-from typing import Any
-import json, time
+import json
+import logging
 import shutil
+import time
+from collections.abc import Mapping, Iterable
+from contextlib import suppress
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from typing import Any
 
 from cw_platform.config_base import CONFIG_BASE, state_dir as cw_state_dir
+from ._reviewed import issue_run_id
 from ._scope import scope_safe
 
 STATE_DIR: Path | None = None
+_LOG = logging.getLogger(__name__)
 
 
 def _state_dir() -> Path:
@@ -27,12 +33,21 @@ def _read_json(p: Path) -> dict[str, Any]:
     except Exception:
         return {}
 
-def _write_json(p: Path, obj: dict[str, Any]) -> None:
+def _write_json(p: Path, obj: dict[str, Any]) -> bool:
+    tmp = None
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(obj, indent=2, sort_keys=True), encoding="utf-8")
-    except Exception:
-        pass
+        with NamedTemporaryFile("w", dir=p.parent, suffix=".tmp", encoding="utf-8", delete=False) as f:
+            tmp = Path(f.name)
+            json.dump(obj, f, indent=2, sort_keys=True)
+        tmp.replace(p)
+        return True
+    except (OSError, TypeError, ValueError):
+        _LOG.exception("Failed to save Blackbox state %s", p)
+        if tmp is not None:
+            with suppress(OSError):
+                tmp.unlink(missing_ok=True)
+        return False
 
 def _bb_path(dst: str, feature: str, pair: str | None = None, instance: str | None = None) -> Path:
     dst = str(dst).strip().lower()
@@ -48,13 +63,13 @@ def _bb_path(dst: str, feature: str, pair: str | None = None, instance: str | No
             pass
     return scoped
 
-def _flap_path(dst: str, feature: str, pair: str | None = None, instance: str | None = None) -> Path:
+def _flap_path(dst: str, feature: str, pair: str | None = None, instance: str | None = None, *, migrate: bool = True) -> Path:
     dst = str(dst).strip().lower()
     feature = str(feature).strip().lower()
     scope = scope_safe(instance, pair=str(pair).strip().lower() if pair else None)
     scoped = _state_dir() / f"{dst}_{feature}.{scope}.flap.json"
     legacy = _state_dir() / f"{dst}_{feature}.flap.json"
-    if instance is None and not scoped.exists() and legacy.exists():
+    if migrate and instance is None and not scoped.exists() and legacy.exists():
         try:
             _state_dir().mkdir(parents=True, exist_ok=True)
             shutil.copy2(legacy, scoped)
@@ -172,7 +187,7 @@ def record_attempts(
         }
 
     ts = int(time.time())
-    flap_path = _flap_path(dst, feature, instance=instance)
+    flap_path = _flap_path(dst, feature, scoped_pair, instance=instance)
     flap_data = _read_json(flap_path)
 
     promote_after = int(bb.get("promote_after", 3) or 3)
@@ -181,6 +196,7 @@ def record_attempts(
 
     flap_changed = False
     bb_changed = False
+    run_id = issue_run_id.get()
     promoted = 0
     promoted_keys: list[str] = []
 
@@ -203,16 +219,17 @@ def record_attempts(
             flap_data.pop(key, None)
             if key not in bb_data:
                 bb_data[key] = {"reason": promote_reason or str(reason or "flapper"), "since": int(ts)}
+                if run_id and pair_scoped:
+                    bb_data[key]["run_id"] = run_id
                 bb_changed = True
                 promoted += 1
                 promoted_keys.append(key)
 
-    if flap_changed:
-        _write_json(flap_path, flap_data)
-    if bb_changed:
-        _write_json(bb_path, bb_data)
+    if bb_changed and not _write_json(bb_path, bb_data):
+        return {"ok": False, "count": len(ordered_keys), "promoted": 0, "promoted_keys": [], "pair": scoped_pair or "global"}
+    saved = not flap_changed or _write_json(flap_path, flap_data)
 
-    return {"ok": True, "count": len(ordered_keys), "promoted": promoted, "promoted_keys": promoted_keys, "pair": scoped_pair or "global"}
+    return {"ok": saved, "count": len(ordered_keys), "promoted": promoted, "promoted_keys": promoted_keys, "pair": scoped_pair or "global"}
 
 
 def _feature_files(dst: str, feature: str, suffix: str, instance: str | None = None) -> list[Path]:
@@ -225,6 +242,19 @@ def _feature_files(dst: str, feature: str, suffix: str, instance: str | None = N
         return []
 
 
+def _remove_keys(path: Path, keys: set[str], *, keep_run: str = "") -> set[str]:
+    data = _read_json(path)
+    hits = keys.intersection(data)
+    if keep_run:
+        hits = {key for key in hits if not isinstance(data[key], dict) or data[key].get("run_id") != keep_run}
+    if hits:
+        for key in hits:
+            del data[key]
+        if not _write_json(path, data):
+            return set()
+    return hits
+
+
 def clear_keys(dst: str, feature: str, keys: Iterable[str], instance: str | None = None) -> dict[str, Any]:
     _, unique_keys = _normalize_keys(keys)
     key_set = set(unique_keys)
@@ -233,14 +263,7 @@ def clear_keys(dst: str, feature: str, keys: Iterable[str], instance: str | None
     removed = {".blackbox.json": 0, ".flap.json": 0}
     for suffix in removed:
         for path in _feature_files(dst, feature, suffix, instance=instance):
-            data = _read_json(path)
-            hits = [k for k in data if k in key_set]
-            if not hits:
-                continue
-            for k in hits:
-                data.pop(k, None)
-            removed[suffix] += len(hits)
-            _write_json(path, data)
+            removed[suffix] += len(_remove_keys(path, key_set))
     return {"ok": True, "blackbox_removed": removed[".blackbox.json"], "flap_removed": removed[".flap.json"]}
 
 
@@ -254,14 +277,7 @@ def clear_path_keys(path: Path, keys: Iterable[str]) -> dict[str, Any]:
     stem = name[: -len(".blackbox.json")]
     for suffix in removed:
         target = Path(path).with_name(f"{stem}{suffix}")
-        data = _read_json(target)
-        hits = [k for k in data if k in key_set]
-        if not hits:
-            continue
-        for k in hits:
-            data.pop(k, None)
-        removed[suffix] += len(hits)
-        _write_json(target, data)
+        removed[suffix] += len(_remove_keys(target, key_set))
     return {"ok": True, "blackbox_removed": removed[".blackbox.json"], "flap_removed": removed[".flap.json"]}
 
 
@@ -277,8 +293,25 @@ def record_success(
     ordered_keys, unique_keys = _normalize_keys(keys)
     if not unique_keys:
         return {"ok": True, "count": 0}
-    cleared = clear_keys(dst, feature, unique_keys, instance=instance)
-    return {"ok": True, "count": len(ordered_keys), "blackbox_removed": cleared["blackbox_removed"]}
+    if not _load_bb_cfg(cfg).get("pair_scoped", True):
+        cleared = clear_keys(dst, feature, unique_keys, instance=instance)
+        return {"ok": True, "count": len(ordered_keys), "blackbox_removed": cleared["blackbox_removed"]}
+
+    key_set = set(unique_keys)
+    current = _flap_path(dst, feature, pair, instance=instance, migrate=False)
+    _remove_keys(current, key_set)
+    current_box = current.with_name(current.name.removesuffix(".flap.json") + ".blackbox.json")
+    paths = _feature_files(dst, feature, ".blackbox.json") if instance is None else [current_box]
+    run_id = issue_run_id.get()
+    removed = 0
+    for path in paths:
+        promoted = _remove_keys(path, key_set, keep_run=run_id if path != current_box else "")
+        if promoted:
+            removed += len(promoted)
+            counters = path.with_name(path.name.removesuffix(".blackbox.json") + ".flap.json")
+            if counters != current:
+                _remove_keys(counters, promoted)
+    return {"ok": True, "count": len(ordered_keys), "blackbox_removed": removed}
 
 def _prune_flap_file(p: Path, *, now: int, cooldown_days: int) -> int:
     data = _read_json(p)
