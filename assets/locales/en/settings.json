@@ -169,6 +169,7 @@
         "flatLight": "Flat light",
         "auto": "Auto (follows system)",
         "original": "Original",
+        "ownTheme": "Your own theme is {{theme}}. Change it in My account, Display.",
         "mediaDetails": "Media details",
         "mediaCardFull": "Full media card",
         "mediaCardCompact": "Compact media card",

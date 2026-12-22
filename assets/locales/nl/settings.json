@@ -169,6 +169,7 @@
         "flatLight": "Plat licht",
         "auto": "Automatisch (volgt systeem)",
         "original": "Origineel",
+        "ownTheme": "Je eigen thema is {{theme}}. Wijzig dit in Mijn account, Weergave.",
         "mediaDetails": "Mediadetails",
         "mediaCardFull": "Volledige mediakaart",
         "mediaCardCompact": "Compacte mediakaart",

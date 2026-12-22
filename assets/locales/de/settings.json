@@ -169,6 +169,7 @@
         "flatLight": "Flach hell",
         "auto": "Automatisch (folgt System)",
         "original": "Original",
+        "ownTheme": "Dein eigenes Design ist {{theme}}. Ändere es unter Mein Konto, Anzeige.",
         "mediaDetails": "Mediendetails",
         "mediaCardFull": "Volle Medienkarte",
         "mediaCardCompact": "Kompakte Medienkarte",

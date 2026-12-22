@@ -702,6 +702,7 @@ def _row(row: Any) -> dict[str, Any]:
 _OUTCOME_STATE = {"done": "ok", "failed": "fail", "skipped": "skip", "already": "same", "pending": "pending"}
 _WHAT_KINDS = {
     "watched": ("history:add", "scrobble:watch"),
+    "history": ("history:",),
     "ratings": ("ratings:", "scrobble:rating"),
     "watchlist": ("watchlist:",),
     "collection": ("collection:",),

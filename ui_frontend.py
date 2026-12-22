@@ -1537,6 +1537,7 @@ __CW_NAV_PROFILE_MENU__
       </div>
       <div class="cw-stats-activity-strip" id="stat-activity-strip" role="group" aria-label="[[t:dashboard.stats.activityDays]]"></div>
       <div class="cw-stats-activity-axis" aria-live="polite"><span id="stat-activity-start">[[t:dashboard.stats.axisStart]]</span><span id="stat-activity-end">[[t:dashboard.stats.axisEnd]]</span></div>
+      <div class="cw-stats-activity-tabs" id="stats-activity-tabs"></div>
     </div>
 
     <div class="stat-tiles" id="stat-providers"></div>
@@ -2094,12 +2095,13 @@ __CW_NAV_PROFILE_MENU__
                             <label class="cw-page-settings-label" for="ui_theme">[[t:settings.ui.appearance.theme]]</label>
                             <button type="button" class="cw-field-help material-symbols-rounded" title="[[t:settings.ui.appearance.themeHelp]]" aria-label="[[t:settings.ui.appearance.themeHelpLabel]]">help</button>
                           </div>
-                          <select id="ui_theme" name="ui_theme">
+                          <select id="ui_theme" name="ui_theme" aria-describedby="ui_theme_own">
                             <option value="flat-dark">[[t:settings.ui.appearance.flatDark]]</option>
                             <option value="flat-light">[[t:settings.ui.appearance.flatLight]]</option>
                             <option value="auto">[[t:settings.ui.appearance.auto]]</option>
                             <option value="original">[[t:settings.ui.appearance.original]]</option>
                           </select>
+                          <div class="sub" id="ui_theme_own" hidden></div>
                         </div>
                         <div>
                           <div class="cw-field-label-row"><label class="cw-page-settings-label" for="ui_media_card">[[t:settings.ui.appearance.mediaDetails]]</label></div>

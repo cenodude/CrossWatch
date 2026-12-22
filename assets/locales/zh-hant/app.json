@@ -421,6 +421,8 @@
       "fabHint": "點選以快速新增，拖曳以移動"
     },
     "insights": {
+      "openHub": "在 Hub 中開啟",
+      "openPlaylists": "在播放清單中開啟",
       "latest": "最新",
       "latestLower": "最新",
       "latestSnapshot": "最新快照",

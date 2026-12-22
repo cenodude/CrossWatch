@@ -91,7 +91,7 @@ const failureDetailsHTML = (e, events = []) => {
 const PAGE_SIZE = 10;
 const RUN_ITEMS_PAGE_SIZE = 100;
 
-const FEATURE_LABEL = { history: T("events.feature.history"), ratings: T("events.feature.ratings"), watchlist: T("events.feature.watchlist"), progress: T("events.feature.progress"), collection: T("events.feature.collections") };
+const FEATURE_LABEL = { history: T("events.feature.history"), ratings: T("events.feature.ratings"), watchlist: T("events.feature.watchlist"), progress: T("events.feature.progress"), playlists: window.CW?.FeatureMeta?.label?.("playlists") || "Playlists", collection: T("events.feature.collections") };
 const reasonLabel = (reason, label = "") => String(label || reason || "");
 const readableReason = row => /^rewatch_window(:\d+)?$/.test(String(row?.reason || "")) ? String(row.reason_message || row.reason_label || row.reason) : String(row?.reason || "");
 
@@ -617,6 +617,9 @@ export default {
     const initialVisibility = String(props?.visibility || "").trim().toLowerCase();
     const initialMode = String(props?.mode || "").trim().toLowerCase();
     const initialType = String(props?.eventType || "").trim().toLowerCase();
+    const initialQuery = String(props?.q || "").trim().slice(0, 200);
+    const initialWhat = String(props?.what || "").trim().toLowerCase();
+    let pickInitialTitle = !!initialQuery;
     const back = pageBackLink(props?.returnTo, location.href, 'events');
     let runFilter = String(props?.runId || props?.run_id || "").trim();
     let visibility = ["open", "acknowledged", "all"].includes(initialVisibility) ? initialVisibility : ls("cw.events.visibility", "all");
@@ -916,7 +919,8 @@ export default {
     };
     const needsAttention = () => quick === "attention";
     const renderQuick = () => {
-      const items = (domain === "scrobble" && mode === "titles" ? QUICK.titles.filter(([v]) => ["all", "attention", "watched", "ratings"].includes(v)) : QUICK[mode]) || [];
+      const base = (domain === "scrobble" && mode === "titles" ? QUICK.titles.filter(([v]) => ["all", "attention", "watched", "ratings"].includes(v)) : QUICK[mode]) || [];
+      const items = titles() && quick !== "all" && !base.some(([v]) => v === quick) && FEATURE_LABEL[quick] ? [...base, [quick, FEATURE_LABEL[quick]]] : base;
       quickEl.hidden = !items.length;
       const attn = titles() ? Number(state.attentionTotal || 0) : 0;
       quickEl.innerHTML = items.map(([v, l]) => `<button type="button" class="ev-qchip${v === quick ? " on" : ""}" data-q="${esc(v)}" aria-pressed="${v === quick}">${v === "attention" && attn ? `<span class="ev-qdot" aria-hidden="true"></span>` : ""}${esc(l)}${v === "attention" && attn ? `<span class="ev-qcount">${esc(attn.toLocaleString())}</span>` : ""}</button>`).join("")
@@ -1125,6 +1129,8 @@ export default {
     };
 
     applyDomainUI();
+    if (initialQuery) qEl.value = initialQuery;
+    if (titles() && initialWhat && (QUICK.titles.some(([v]) => v === initialWhat) || FEATURE_LABEL[initialWhat])) { quick = initialWhat; renderQuick(); }
 
     const dateToEpoch = (v, end = false) => {
       if (!v) return "";
@@ -1595,7 +1601,9 @@ export default {
           if (state.page > 0 && state.page >= pc) return load(pc - 1);
           if (state.selected && !state.items.some((row) => String(row.id) === String(state.selected))) clearDetail();
           renderList();
-          if (!state.selected && state.items.length && wideDetail()) await select(state.items[0].id, null, { reveal: false });
+          const pickFirst = pickInitialTitle && state.page === 0;
+          pickInitialTitle = false;
+          if (!state.selected && state.items.length && (wideDetail() || pickFirst)) await select(state.items[0].id, null, { reveal: pickFirst });
           if (state.preparing) setTimeout(() => { if (alive && titles() && sequence === loadSequence) load(state.page); }, 4000);
           if (state.page !== previousPage) revealSection(layoutEl);
         } catch (err) {

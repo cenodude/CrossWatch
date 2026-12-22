@@ -157,13 +157,9 @@ for (const background of [false,true]) for (const width of [390,320,1440]) test(
   if(width<760){
     const tiles=await page.locator('#stat-providers .tile').evaluateAll(nodes=>nodes.map(el=>({x:el.offsetLeft,y:el.offsetTop,h:el.offsetHeight})));
     assert.equal(tiles[0].y,tiles[1].y);
-    assert.ok(tiles[2].y>tiles[0].y);
-    assert.ok(tiles.every(tile=>tile.h<=90));
-    assert.equal(await page.locator('#stat-providers .tile-k').first().isVisible(),true);
-    assert.equal(await page.locator('#stat-providers .tile').evaluateAll(nodes=>nodes.every(tile=>{
-      const bounds=tile.getBoundingClientRect(),label=tile.querySelector('.tile-k').getBoundingClientRect();
-      return label.left>=bounds.left && label.right<=bounds.right;
-    })),true);
+    assert.ok(tiles.every(tile=>tile.h<=72));
+    assert.equal(await page.locator('#stat-providers .tile-k').first().isVisible(),false);
+    assert.equal(await page.evaluate(()=>document.querySelector('#stats-activity').nextElementSibling?.id),'insights-footer');
     assert.equal(await page.locator('#sync-history .history-mobile-result').first().innerText(),'No changes');
     assert.equal(await page.locator('#sync-history .history-item.err .history-mobile-title').innerText(),'Watchlist needs attention');
     assert.equal(await page.locator('#sync-history .history-mobile-result').nth(1).innerText(),'16 added');

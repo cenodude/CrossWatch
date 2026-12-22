@@ -341,10 +341,11 @@ function collectViewAs(out) {
 async function setTheme(value) {
   const root = document.documentElement;
   window.CWTheme?.apply?.(value, { persist: true });
-  if (!root.dataset.cwUserTheme) return;
-  root.dataset.cwUserTheme = value;
   try {
-    await fetch("/api/profile", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ preferences: { theme: value } }) });
+    const res = await fetch("/api/profile", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ preferences: { theme: value } }) });
+    if (!res.ok) return;
+    root.dataset.cwUserTheme = value;
+    window.dispatchEvent(new CustomEvent("cw:user-theme-changed"));
   } catch {}
 }
 

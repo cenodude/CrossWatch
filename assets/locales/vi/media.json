@@ -2816,7 +2816,6 @@
     "blockRules": "Quy tắc chặn",
     "blockAll": "Chặn tất cả",
     "unblockAll": "Bỏ chặn tất cả",
-    "debug": "Cài đặt gỡ lỗi",
     "replaceBaseline": "Thay thế mốc dữ liệu",
     "mergeKeep": "Gộp (giữ cái cũ)",
     "refreshBaseline": "Làm mới mốc dữ liệu",
@@ -3263,9 +3262,9 @@
       "fixesSaved": "Đã lưu bản sửa khớp."
     },
     "chrome": {
-      "debug": "Cài đặt gỡ lỗi",
-      "debugHelp": "Làm mới mốc dữ liệu đồng bộ nội bộ từ dịch vụ đã chọn. Thay thế dựng lại các bộ dữ liệu đã chọn; Gộp giữ các hàng hiện có và thêm hoặc cập nhật hàng từ dịch vụ. Dùng Nhập Trình theo dõi để sao chép bản ghi vào trình theo dõi CrossWatch của bạn. Tài khoản dịch vụ không bị thay đổi.",
-      "debugHelpLabel": "Trợ giúp cài đặt gỡ lỗi",
+      "importTitle": "Nhập từ dịch vụ",
+      "importHelp": "Làm mới mốc dữ liệu đồng bộ nội bộ từ dịch vụ đã chọn. Thay thế dựng lại các bộ dữ liệu đã chọn; Gộp giữ các hàng hiện có và thêm hoặc cập nhật hàng từ dịch vụ. Dùng Nhập Trình theo dõi để sao chép bản ghi vào trình theo dõi CrossWatch của bạn. Tài khoản dịch vụ không bị thay đổi.",
+      "importHelpLabel": "Trợ giúp nhập",
       "profile": "Hồ sơ",
       "mode": "Chế độ",
       "policy": "Sao lưu chính sách",

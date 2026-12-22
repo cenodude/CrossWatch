@@ -143,7 +143,7 @@
     .sort((a, b) => a.layout.order - b.layout.order);
   const getDisplayFeats = () => FEATS;
   const getVisibleFeats = () => orderedFeats(false);
-  const fmtDelta = (a, r, u) => `+${a || 0} / -${r || 0} / ~${u || 0}`;
+  const fmtDelta = (a, r, u) => [a && `+${a}`, r && `-${r}`, u && `~${u}`].filter(Boolean).join(" / ");
 
   const fetchJSON = async (url, fallback = null, signal) => {
     try {
@@ -309,10 +309,79 @@
     modal.classList.remove("hidden");
   };
 
-  const createSpotRow = (kind, text) => {
-    const row = Object.assign(document.createElement("div"), { className: "spot" });
-    row.innerHTML = `<span class="tag ${kind === "add" ? "t-add" : kind === "rem" ? "t-rem" : "t-upd"}">${TH(kind === "add" ? "dashboard.main.added" : kind === "rem" ? "dashboard.main.removed" : "dashboard.main.updated")}</span><span></span>`;
-    row.lastChild.textContent = text;
+  const laneArtOn = () => {
+    const cfg = window._cfgCache && typeof window._cfgCache === "object" ? window._cfgCache : {};
+    return cfg.tmdb_configured === true || !!String(cfg.tmdb?.api_key || "").trim();
+  };
+
+  const spotPoster = (item, size = "w92") => {
+    if (!item || typeof item !== "object") return "";
+    const type = String(item.type || "").toLowerCase(), ids = item.ids || {}, showIds = item.show_ids || {};
+    const movie = type === "movie" || (!type && !showIds.tmdb && !item.series_title && !item.show_title);
+    const kind = movie ? "movie" : "tv";
+    const tmdb = String((movie ? ids.tmdb : showIds.tmdb || (["show", "anime"].includes(type) ? ids.tmdb : "")) || "");
+    return /^\d{1,10}$/.test(tmdb) ? `/art/tmdb/${kind}/${tmdb}?fallback=2&size=${size}${window.CW?.ArtChoice?.param?.(kind, tmdb) || ""}` : "";
+  };
+
+  const spotQuery = (item) => item && typeof item === "object" ? String(item.title || item.series_title || item.show_title || item.name || "").trim() : "";
+
+  let spotPeek = null;
+  const hideSpotPeek = () => spotPeek?.classList.remove("is-on");
+  const showSpotPeek = (img) => {
+    const box = img.closest(".spot-art")?.getBoundingClientRect();
+    if (!box) return;
+    if (!spotPeek) {
+      spotPeek = Object.assign(document.createElement("div"), { className: "spot-peek" });
+      spotPeek.setAttribute("aria-hidden", "true");
+      spotPeek.append(Object.assign(document.createElement("img"), { alt: "", decoding: "async" }));
+      document.body.append(spotPeek);
+    }
+    const peekImg = spotPeek.firstChild, small = img.getAttribute("src") || "", large = small.replace("size=w92", "size=w185");
+    spotPeek.dataset.src = large;
+    peekImg.src = small;
+    if (large !== small) {
+      const hi = new Image();
+      hi.onload = () => { if (spotPeek.dataset.src === large) peekImg.src = large; };
+      hi.src = large;
+    }
+    const w = spotPeek.offsetWidth || 112, h = spotPeek.offsetHeight || 168;
+    const left = Math.max(8, Math.min(box.left - 6, window.innerWidth - w - 8));
+    const top = Math.max(8, Math.min(box.top + box.height / 2 - h / 2, window.innerHeight - h - 8));
+    spotPeek.style.left = `${Math.round(left)}px`;
+    spotPeek.style.top = `${Math.round(top)}px`;
+    spotPeek.style.transformOrigin = `${Math.round(box.left + box.width / 2 - left)}px ${Math.round(box.top + box.height / 2 - top)}px`;
+    requestAnimationFrame(() => spotPeek.classList.add("is-on"));
+  };
+  if (elLanes) {
+    elLanes.addEventListener("pointerover", (ev) => {
+      const img = ev.pointerType === "mouse" ? ev.target.closest?.(".spot-art img") : null;
+      if (img) showSpotPeek(img);
+    });
+    elLanes.addEventListener("pointerout", (ev) => { if (ev.target.closest?.(".spot-art img")) hideSpotPeek(); });
+    window.addEventListener("scroll", hideSpotPeek, { passive: true, capture: true });
+  }
+
+  const openLaneEvents = (runId, feature, q = "") => {
+    hideSpotPeek();
+    window.openEvents?.({ domain: "sync", mode: "titles", visibility: "all", runId, what: feature, q });
+  };
+
+  const createSpotRow = (kind, item, link = null) => {
+    const row = Object.assign(document.createElement("div"), { className: `spot spot-${kind}` });
+    const art = laneArtOn() ? spotPoster(item) : "";
+    row.innerHTML = `${laneArtOn() ? `<div class="spot-art" aria-hidden="true">${art ? `<img src="${esc(art)}" alt="" loading="lazy" decoding="async">` : ""}</div>` : ""}${kind === "add" ? "" : `<i class="spot-mark" role="img" aria-label="${esc(T(kind === "rem" ? "dashboard.main.removed" : "dashboard.main.updated"))}">${kind === "rem" ? "\u2212" : "~"}</i>`}<span></span>`;
+    row.lastChild.textContent = titleOf(item);
+    row.querySelector(".spot-art img")?.addEventListener("error", (event) => event.currentTarget.remove(), { once: true });
+    const q = link ? spotQuery(item) : "";
+    if (q) {
+      row.classList.add("spot-link");
+      row.tabIndex = 0;
+      row.setAttribute("role", "link");
+      row.title = T("sync.guards.openEvents");
+      const open = () => openLaneEvents(link.runId, link.feature, q);
+      row.addEventListener("click", (event) => { if (!event.target.closest(".chip.more")) open(); });
+      row.addEventListener("keydown", (event) => { if (event.key === "Enter" && event.target === row) { event.preventDefault(); open(); } });
+    }
     return row;
   };
 
@@ -373,6 +442,7 @@
     const toggleTools = (open) => {
       hubLayoutHost.classList.toggle("is-open", open);
       hubLayoutHost.querySelector(".cw-hub-layout-toggle")?.setAttribute("aria-expanded", open ? "true" : "false");
+      document.getElementById("ux-lanes")?.classList.toggle("is-layout-mode", open);
     };
     hubLayoutHost.addEventListener("click", (ev) => {
       const btn = ev.target.closest("button");
@@ -389,7 +459,7 @@
       }
     });
     document.addEventListener("click", (ev) => {
-      if (!hubLayoutHost?.contains(ev.target) && !ev.target.closest('#btn-status-refresh')) toggleTools(false);
+      if (!hubLayoutHost?.contains(ev.target) && !ev.target.closest('#btn-status-refresh, #ux-lanes .lane-controls')) toggleTools(false);
     });
     renderHubLayoutStrip();
   };
@@ -455,7 +525,46 @@
     });
   };
 
+  const placeSpotMore = (lane, visible) => {
+    const more = lane._spotMore, rows = lane.querySelectorAll(".lane-body > .spot:not(.muted)");
+    const count = Math.max(0, Number(lane.dataset.spotTotal || 0) - visible);
+    if (!more) return;
+    if (!count || !visible) return void more.remove();
+    more.textContent = T("dashboard.spots.more", { count });
+    rows[visible - 1]?.appendChild(more);
+  };
+
+  const fitLaneSpots = () => {
+    const lanes = [...elLanes.querySelectorAll(".lane[data-spot-base]")];
+    for (const lane of lanes) {
+      const base = Number(lane.dataset.spotBase || 0);
+      lane.querySelectorAll(".lane-body > .spot:not(.muted)").forEach((row, index) => { row.style.display = index < base ? "" : "none"; });
+      placeSpotMore(lane, base);
+    }
+    for (const lane of lanes) {
+      const rows = [...lane.querySelectorAll(".lane-body > .spot:not(.muted)")], base = Number(lane.dataset.spotBase || 0);
+      if (!base || rows.length <= base) continue;
+      const box = lane.getBoundingClientRect(), body = lane.querySelector(".lane-body").getBoundingClientRect();
+      const pad = parseFloat(getComputedStyle(lane).paddingBottom) || 0, gap = parseFloat(getComputedStyle(lane.querySelector(".lane-body")).rowGap) || 0;
+      const rowHeight = rows[0].getBoundingClientRect().height + gap;
+      const extra = rowHeight > 0 ? Math.max(0, Math.floor((box.bottom - pad - body.bottom) / rowHeight)) : 0;
+      const visible = Math.min(rows.length, base + extra);
+      rows.forEach((row, index) => { row.style.display = index < visible ? "" : "none"; });
+      placeSpotMore(lane, visible);
+    }
+  };
+
+  let laneFitFrame = 0;
+  const queueLaneFit = () => {
+    if (!laneFitFrame) laneFitFrame = requestAnimationFrame(() => { laneFitFrame = 0; fitLaneSpots(); });
+  };
+  if ("ResizeObserver" in window) {
+    const laneObserver = new ResizeObserver(queueLaneFit);
+    for (const el of [elLanes, document.getElementById("stats-activity"), document.getElementById("stat-providers")]) if (el) laneObserver.observe(el);
+  }
+
   function renderLanes() {
+    hideSpotPeek();
     ensureHubLayoutStrip();
     const displayFeats = getVisibleFeats();
     const wrap = Object.assign(document.createElement("div"), { className: `lanes lanes-count-${displayFeats.length}` });
@@ -489,11 +598,13 @@
       lane.appendChild(header);
 
       const body = Object.assign(document.createElement("div"), { className: "lane-body" });
-      const spots = [...(spotAdd || []).slice(0, 2).map((x) => ["add", titleOf(x)]), ...(spotRem || []).slice(0, 2).map((x) => ["rem", titleOf(x)]), ...(spotUpd || []).slice(0, 2).map((x) => ["upd", titleOf(x)])];
-      if (!spots.length && items?.length) {
+      const pick = (lists, from, to) => lists.flatMap(([kind, list]) => list.slice(from, to).map((x) => [kind, x]));
+      let lists = [["add", (spotAdd || []).slice(0, 4)], ["rem", (spotRem || []).slice(0, 4)], ["upd", (spotUpd || []).slice(0, 4)]];
+      if (!lists.some(([, list]) => list.length) && items?.length) {
         const s = synthSpots(items, feat.key);
-        spots.push(...s.a.slice(0, 2).map((x) => ["add", x]), ...s.r.slice(0, 2).map((x) => ["rem", x]), ...s.u.slice(0, 2).map((x) => ["upd", x]));
+        lists = [["add", s.a], ["rem", s.r], ["upd", s.u]];
       }
+      const spots = [...pick(lists, 0, 2), ...pick(lists, 2, 4)];
 
       const cappedTotal = Math.min(25, total);
       if (!enabled || !cappedTotal || !spots.length) {
@@ -504,20 +615,33 @@
         else if (sync.state().timeline.done) emptyText = T("dashboard.lanes.noChanges");
         body.appendChild(Object.assign(document.createElement("div"), { className: "spot muted small", textContent: emptyText }));
       } else {
-        let lastRow = null;
-        for (const [kind, text] of spots.slice(0, Math.min(3, cappedTotal))) {
-          lastRow = createSpotRow(kind, text);
-          body.appendChild(lastRow);
-        }
-        const moreCount = Math.max(0, cappedTotal - Math.min(Math.min(3, cappedTotal), spots.length));
-        if (moreCount > 0 && lastRow) {
-          const more = Object.assign(document.createElement("span"), { className: "chip more", textContent: T("dashboard.spots.more", { count: moreCount }), title: T("dashboard.spots.showRecent") });
-          more.style.marginLeft = "auto";
-          more.addEventListener("click", (ev) => {
-            ev.stopPropagation();
-            openSpotsModal(feat.label, { add: spotAdd, rem: spotRem, upd: spotUpd });
-          });
-          lastRow.appendChild(more);
+        const base = Math.min(3, cappedTotal, spots.length);
+        const runId = String(summary?.run_id || "");
+        const link = runId && feat.key !== "playlists" ? { runId, feature: feat.key } : null;
+        spots.slice(0, cappedTotal).forEach(([kind, item], index) => {
+          const row = createSpotRow(kind, item, link);
+          if (index >= base) row.style.display = "none";
+          body.appendChild(row);
+        });
+        lane.dataset.spotBase = String(base);
+        lane.dataset.spotTotal = String(cappedTotal);
+        const more = Object.assign(document.createElement("span"), { className: "chip more", title: T(link ? "sync.guards.openEvents" : "dashboard.spots.showRecent") });
+        more.style.marginLeft = "auto";
+        more.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          if (link) openLaneEvents(link.runId, link.feature);
+          else openSpotsModal(feat.label, { add: spotAdd, rem: spotRem, upd: spotUpd });
+        });
+        lane._spotMore = more;
+        placeSpotMore(lane, base);
+        const markArt = laneArtOn() ? spots.map(([, item]) => spotPoster(item, "w185")).find(Boolean) : "";
+        if (markArt) {
+          const mark = Object.assign(document.createElement("div"), { className: "lane-mark" });
+          mark.setAttribute("aria-hidden", "true");
+          const img = Object.assign(document.createElement("img"), { src: markArt, alt: "", loading: "lazy", decoding: "async" });
+          img.addEventListener("error", () => mark.remove(), { once: true });
+          mark.append(img);
+          lane.prepend(mark);
         }
       }
 
@@ -525,6 +649,7 @@
       wrap.appendChild(lane);
     }
     elLanes.replaceChildren(wrap);
+    queueLaneFit();
   }
 
   const renderAll = () => { renderLanes(); elSpot.textContent = ""; };

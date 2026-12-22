@@ -41,6 +41,12 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
   const rowTs = row => { const ts = new Date(row?.finished_at || row?.started_at || 0).getTime(); return Number.isFinite(ts) ? ts : null; };
   const totalsFor = (feat, row) => { const f = row?.features?.[feat] || {}; const a = f.added | 0, r = f.removed | 0, u = f.updated | 0; return { a, r, u, sum: a + r + u }; };
   const fmtWhen = row => { const dt = new Date(row?.finished_at || row?.started_at || 0); if (!Number.isFinite(+dt)) return "—"; const options = { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }; return w.CW?.ProfileDateTime?.format?.(dt, options) ?? dt.toLocaleString((w.CW?.I18n || w.__cwI18n)?.locale, options); };
+  const compactCount = n => {
+    if (Math.abs(n) < 10000) return String(n);
+    const k = n / 1000, m = n / 1e6;
+    if (Math.abs(Math.round(k)) < 1000) return `${Math.abs(k) < 100 ? +k.toFixed(1) : Math.round(k)}K`;
+    return `${Math.abs(m) < 100 ? +m.toFixed(1) : Math.round(m)}M`;
+  };
   const fmtDur = v => { if (v == null) return "—"; const n = parseFloat(String(v).replace(/[^\d.]/g, "")); return Number.isFinite(n) ? `${n.toFixed(1)}s` : "—"; };
   const asNum = (v, fb = 0) => Number.isFinite(+v) ? +v : fb;
   const tickUrl = url => `${url}${url.includes("?") ? "&" : "?"}_ts=${Date.now()}`;
@@ -248,9 +254,28 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
   const ease = t => t < .5 ? 2 * t * t : -1 + (4 - 2 * t) * t;
   function fitProviderNumbers(els) {
     const items = els.map(el => ({ el, tile: el.closest?.("#stat-providers .tile") })).filter(item => item.tile);
-    items.forEach(item => item.el.style.setProperty("--ins-font-scale", "1"));
-    items.forEach(item => { item.tw = item.tile.getBoundingClientRect().width; item.nw = item.el.getBoundingClientRect().width; });
-    items.forEach(item => { if (item.tw && item.nw) item.el.style.setProperty("--ins-font-scale", String(Math.min(1, item.tw * (item.tile.parentElement?.classList.contains("is-compact") ? .66 : .78) / item.nw).toFixed(3))); });
+    items.forEach(item => { item.el.style.setProperty("--ins-font-scale", "1"); item.el.style.removeProperty("top"); });
+    items.forEach(item => {
+      const tile = item.tile.getBoundingClientRect(), n = item.el.getBoundingClientRect();
+      const head = item.tile.querySelector(".tile-head")?.getBoundingClientRect(), mse = item.tile.querySelector(".mse")?.getBoundingClientRect();
+      item.tw = tile.width;
+      item.th = tile.height;
+      item.nw = n.width;
+      item.glyph = n.height * .74;
+      item.mid = (n.top + n.bottom) / 2 - tile.top;
+      item.top = head?.height ? head.bottom - tile.top + 2 : 0;
+      item.bottom = mse?.height ? mse.top - tile.top - 2 : tile.height;
+    });
+    items.forEach(item => {
+      if (!item.tw || !item.nw) return;
+      let scale = Math.min(1, item.tw * (item.tile.parentElement?.classList.contains("is-compact") ? .66 : .78) / item.nw);
+      const half = item.glyph * scale / 2, room = item.bottom - item.top;
+      if (item.glyph && room > 0 && (item.mid - half < item.top || item.mid + half > item.bottom)) {
+        scale = Math.min(scale, room / item.glyph);
+        item.el.style.top = `${((item.top + item.bottom) / 2 / item.th * 100).toFixed(2)}%`;
+      }
+      item.el.style.setProperty("--ins-font-scale", scale.toFixed(3));
+    });
   }
   function fitProviderMSEs(els) {
     const width = node => node.scrollWidth || node.getBoundingClientRect().width;
@@ -287,8 +312,8 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     const numbers = [...pendingFits.numbers].filter(el => el.isConnected), mse = [...pendingFits.mse].filter(el => el.isConnected);
     pendingFits.numbers.clear();
     pendingFits.mse.clear();
-    fitProviderNumbers(numbers);
     fitProviderMSEs(mse);
+    fitProviderNumbers([...new Set([...numbers, ...mse.map(el => el.closest("#stat-providers .tile")?.querySelector(".n")).filter(Boolean)])]);
   }
   function queueFit(kind, el) {
     if (!el) return;
@@ -297,24 +322,33 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
   }
   const fitProviderNumber = el => queueFit("numbers", el);
   const fitProviderMSE = el => queueFit("mse", el);
-  function animateNumber(el, to, duration = 650, animate = true) {
+  function animateNumber(el, to, duration = 650, animate = true, onDone = null) {
     if (!el) return;
     const revision = _scopeRevision;
     const animation = {};
     numberAnimations.set(el, animation);
-    const from = parseInt(el.dataset?.v || el.textContent || "0", 10) || 0, done = () => { el.textContent = String(to); el.dataset.v = String(to); fitProviderNumber(el); };
+    const from = parseInt(el.dataset?.v || el.textContent || "0", 10) || 0, done = () => { el.textContent = compactCount(to); el.dataset.v = String(to); fitProviderNumber(el); onDone?.(); };
     if (!animate || from === to) return done();
     const start = performance.now(), dur = Math.max(180, duration);
     const step = now => {
       if (revision !== _scopeRevision || numberAnimations.get(el) !== animation) return;
       const p = Math.min(1, (now - start) / dur);
-      el.textContent = String(Math.round(from + (to - from) * ease(p)));
+      el.textContent = compactCount(Math.round(from + (to - from) * ease(p)));
       p < 1 ? requestAnimationFrame(step) : done();
     };
     requestAnimationFrame(step);
   }
   const refitProviderNumbers = () => { $$("#stat-providers .tile .n").forEach(fitProviderNumber); $$("#stat-providers .tile .mse").forEach(fitProviderMSE); };
   w.addEventListener("resize", refitProviderNumbers, { passive: true });
+
+  const HUB_TABS = { watchlist: "watchlist", ratings: "ratings", history: "history/synced", progress: "playback", collection: "collection" };
+  const openFeatureHub = (feature, provider) => {
+    if (feature === "playlists") return void w.showTab?.("playlists");
+    const tab = HUB_TABS[feature];
+    if (!tab) return;
+    const key = lc(provider);
+    w.location.href = `/hub#${tab}${/^[a-z0-9_]{1,32}$/.test(key) ? `?provider=${key}` : ""}`;
+  };
 
   const footWrap = () => {
     const stats = $("#stats-card");
@@ -328,18 +362,12 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
       foot.id = "insights-footer";
       foot.className = "ins-footer";
       foot.innerHTML = '<div class="ins-foot-wrap"></div>';
-      stats.appendChild(foot);
+      const activity = $("#stats-activity", stats);
+      if (activity) activity.after(foot);
+      else stats.appendChild(foot);
     }
     return $(".ins-foot-wrap", foot) || foot;
   };
-
-  function placeSwitchBeforeTiles() {
-    const wrap = footWrap(), sw = $("#insights-switch"), grid = $("#stat-providers");
-    if (!wrap || !sw) return;
-    if (!wrap.contains(sw)) wrap.appendChild(sw);
-    const ref = grid?.parentNode === wrap ? grid : null;
-    if (sw.nextSibling !== ref) try { wrap.insertBefore(sw, ref); } catch {}
-  }
 
   function markActiveSwitcher() {
     const mobileSelect = $("#insights-mobile-feature");
@@ -364,14 +392,14 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
   }
 
   function ensureSwitch() {
-    const wrap = footWrap();
+    const wrap = $("#stats-activity-tabs");
     if (!wrap) return;
     let host = $("#insights-switch");
     if (!host) {
       host = d.createElement("div");
       host.id = "insights-switch";
       host.className = "ins-switch";
-      host.innerHTML = '<div class="ins-mobile-feature"><select id="insights-mobile-feature" aria-label="' + TH("dashboard.insights.mobileFeature") + '"></select><button type="button" class="ins-mobile-settings" aria-label="' + TH("dashboard.insights.settings") + '"><span class="material-symbols-rounded" aria-hidden="true">settings</span></button></div><div class="seg" role="tablist" aria-label="' + TH("dashboard.insights.features") + '"></div>';
+      host.innerHTML = '<div class="ins-mobile-feature"><select id="insights-mobile-feature" aria-label="' + TH("dashboard.insights.mobileFeature") + '"></select><button type="button" class="ins-mobile-settings" aria-label="' + TH("dashboard.insights.settings") + '"><span class="material-symbols-rounded" aria-hidden="true">dashboard_customize</span></button></div><div class="seg" role="tablist" aria-label="' + TH("dashboard.insights.features") + '"></div>';
       wrap.appendChild(host);
     } else if (host.parentNode !== wrap) wrap.appendChild(host);
     if (!host.dataset.bound) {
@@ -391,13 +419,12 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     host.querySelector(":scope > .ins-gear")?.remove();
     const needsGear = seg && !seg.querySelector(".ins-gear");
     if (host.dataset.feats !== sig || host.dataset.cur !== _feature || needsGear) {
-      const settingsButton = '<button class="ins-gear" type="button" title="' + TH("dashboard.insights.settings") + '" aria-label="' + TH("dashboard.insights.settings") + '"><span class="material-symbols-rounded" aria-hidden="true">settings</span></button>';
+      const settingsButton = '<button class="ins-gear" type="button" title="' + TH("dashboard.insights.settings") + '" aria-label="' + TH("dashboard.insights.settings") + '"><span class="material-symbols-rounded" aria-hidden="true">dashboard_customize</span></button>';
       seg.innerHTML = _visibleFeats.map(f => `<button class="seg-btn${_feature === f ? " active" : ""}" data-key="${esc(f)}" role="tab" aria-selected="${_feature === f}" title="${esc(featureLabel(f))}" aria-label="${esc(featureLabel(f))}"><span class="material-symbols-rounded" aria-hidden="true">${FEAT_ICON[lc(f)] || "insights"}</span><span>${esc(featureLabel(f))}</span></button>`).join("") + settingsButton;
       host.dataset.feats = sig;
       host.dataset.cur = _feature;
       host.querySelector("#insights-mobile-feature").innerHTML = _visibleFeats.map(f => `<option value="${esc(f)}">${esc(featureLabel(f))}</option>`).join("");
     }
-    placeSwitchBeforeTiles();
     markActiveSwitcher();
   }
 
@@ -426,9 +453,15 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     } else if (host.parentNode !== wrap) wrap.appendChild(host);
     if (!host.dataset.bound) {
       host.addEventListener("click", ev => {
+        const tile = ev.target.closest(".tile[data-provider]");
+        if (!tile) return;
+        if (tile.dataset.provider !== "crosswatch") return openFeatureHub(_feature, tile.dataset.provider);
         if (document.documentElement?.dataset?.cwRole === "user") return;
-        const tile = ev.target.closest('.tile[data-provider="crosswatch"]');
-        if (tile && _feature !== "playlists") openCrosswatchSnapshotPicker(_feature);
+        if (_feature !== "playlists") openCrosswatchSnapshotPicker(_feature);
+      });
+      host.addEventListener("keydown", ev => {
+        const tile = ev.key === "Enter" ? ev.target.closest?.('.tile[data-provider]:not([data-provider="crosswatch"])') : null;
+        if (tile) openFeatureHub(_feature, tile.dataset.provider);
       });
       host.dataset.bound = "1";
     }
@@ -465,7 +498,11 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
         host.appendChild(tile);
       } else if (tile.parentNode !== host) host.appendChild(tile);
 
-      tile.style.cursor = prov === "crosswatch" ? "pointer" : "";
+      tile.style.cursor = "pointer";
+      if (prov !== "crosswatch") {
+        tile.tabIndex = 0;
+        tile.setAttribute("role", "link");
+      }
       const watermark = providerLogo(prov);
       if (watermark) tile.style.setProperty("--wm", `url("${watermark}")`);
       else tile.style.removeProperty("--wm");
@@ -484,7 +521,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
         const m = +per.movies || 0, s = +per.shows || 0, a = +per.anime || 0;
         const parts = [["M", m, ""], ["S", s, ""], ["A", a, " mse-chip-anime"]]
           .filter(([, v]) => v)
-          .map(([k, v, cls]) => `<span class="mse-chip${cls}"><span class="k">${k}</span><span class="v">${v}</span></span>`);
+          .map(([k, v, cls]) => `<span class="mse-chip${cls}"><span class="k">${k}</span><span class="v">${compactCount(v)}</span></span>`);
         if (!parts.length) {
           info.textContent = "";
           info.style.display = "none";
@@ -496,11 +533,11 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
           tile.title = `${label} • ${total} • Movies ${m} • Shows ${s} • Anime ${a}`;
         }
       }
+      if (prov !== "crosswatch") tile.title += ` • ${T(_feature === "playlists" ? "dashboard.insights.openPlaylists" : "dashboard.insights.openHub")}`;
       seen.add(tile.id);
     }
 
     [...host.querySelectorAll(".tile")].forEach(tile => !seen.has(tile.id) && tile.remove());
-    placeSwitchBeforeTiles();
     return keys;
   }
 
@@ -625,7 +662,11 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
   }
 
   function renderTopStats({ now = 0 }) {
-    animateNumber($("#stat-now"), now | 0);
+    const nowEl = $("#stat-now");
+    const chars = value => nowEl?.style.setProperty("--now-chars", String(compactCount(value).length));
+    if (nowEl) chars(Math.max(parseInt(nowEl.dataset.v || "0", 10) || 0, now | 0));
+    if (nowEl) nowEl.title = Math.abs(now | 0) >= 10000 ? String(now | 0) : "";
+    animateNumber(nowEl, now | 0, 650, true, () => chars(now | 0));
     const lab = $("#stat-feature-label");
     if (lab) lab.textContent = featureLabel(_feature);
     $("#stat-breakdown")?.remove();
@@ -716,7 +757,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     const days = activity.days || 30;
     const added = lane?.added || [], removed = lane?.removed || [], updated = lane?.updated || [];
     const key = JSON.stringify([_feature, activity.start, activity.runs, added, removed, updated, lane?.week, lane?.month, lane?.last, Object.keys(lane?.titles || {})]);
-    if (line) line.innerHTML = TR("dashboard.stats.activitySummary", { count: lane?.week | 0, month: lane?.month | 0 });
+    if (line) line.innerHTML = TR("dashboard.stats.activitySummary", { count: lane?.week | 0, month: lane?.month | 0 }).split(" · ").map((part, i, parts) => `<span class="cw-stats-activity-part">${part}${i < parts.length - 1 ? "\u00a0·" : ""}</span>`).join(" ");
     const [la, lr, lu] = lane?.last || [0, 0, 0];
     if (last) last.textContent = la || lr || lu ? T("dashboard.stats.lastSync", { changes: activityChanges(la, lr, lu) }) : T("dashboard.stats.lastSyncNone");
     if (key === _activityKey) return activityShow(_activityDay);

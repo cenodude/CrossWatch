@@ -169,6 +169,7 @@
         "flatLight": "扁平淺色",
         "auto": "自動（跟隨系統）",
         "original": "原始",
+        "ownTheme": "你自己的主題是{{theme}}。可在「我的帳戶」的「顯示」中變更。",
         "mediaDetails": "媒體詳細資料",
         "mediaCardFull": "完整媒體卡片",
         "mediaCardCompact": "精簡媒體卡片",

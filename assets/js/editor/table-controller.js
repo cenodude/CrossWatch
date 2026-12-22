@@ -223,6 +223,7 @@
   function renderRows(ctx = {}) {
     const state = ctx.state;
     ctx.closePopup();
+    if (state.rowSheet && !(state.rows || []).some(row => row._rid === state.rowSheet.rid)) state.rowSheet.dialog.close();
     ctx.syncColumnVisibilityUI?.();
     updateSortUI(ctx);
     ctx.syncIdColumnHeaders();

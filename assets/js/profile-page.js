@@ -63,6 +63,7 @@
   const TRACKER_PICK_PATHS = new Set([...DISPLAY_TIME_PATHS, "/api/profile/tracker-reviews", "/api/profile/airing"]);
   const pickedTracker = () => { try { return window.localStorage?.getItem(TRACKER_PICK_KEY) || ""; } catch { return ""; } };
   let hubLinkSearch = null;
+  let hubLinkProvider = null;
   const readHubLink = () => {
     const raw = String(window.location?.hash || "");
     const at = raw.indexOf("?");
@@ -71,11 +72,13 @@
     const action = { tool: query.get("tool") || "", month: query.get("month") || "", year: query.get("year") || "" };
     const tracker = query.get("tracker") || "";
     const search = String(query.get("q") || "").trim().slice(0, 200);
-    if (!tracker && !search && !action.tool && !action.month && !action.year) return null;
+    const provider = String(query.get("provider") || "").trim().toLowerCase();
+    if (!tracker && !search && !provider && !action.tool && !action.month && !action.year) return null;
+    if (/^[a-z0-9_]{1,32}$/.test(provider)) hubLinkProvider = { tab: raw.slice(0, at).replace(/^#\/?/, "").split("/")[0].toLowerCase(), provider };
     if (tracker) { try { window.localStorage?.setItem(TRACKER_PICK_KEY, tracker); } catch {} }
     if (search && action.tool) action.q = search;
     else if (search) hubLinkSearch = { tab: raw.slice(0, at).replace(/^#\/?/, "").split("/")[0].toLowerCase(), search, type: query.get("type") || "" };
-    for (const name of ["tracker", "tool", "month", "year", "q", ...(search ? ["type"] : [])]) query.delete(name);
+    for (const name of ["tracker", "tool", "month", "year", "q", "provider", ...(search ? ["type"] : [])]) query.delete(name);
     const rest = query.toString();
     try { window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}${raw.slice(0, at)}${rest ? `?${rest}` : ""}`); } catch {}
     return action.tool || action.month || action.year ? action : null;
@@ -85,6 +88,16 @@
     if (!hubLinkSearch || hubLinkSearch.tab !== tab || hubLinkSearch.taken) return { search: "", type: "" };
     hubLinkSearch.taken = true;
     return { search: hubLinkSearch.search, type: types.includes(hubLinkSearch.type) ? hubLinkSearch.type : "" };
+  };
+  const takeHubProvider = (tab) => {
+    if (!hubLinkProvider || hubLinkProvider.tab !== tab) return "";
+    const { provider } = hubLinkProvider;
+    hubLinkProvider = null;
+    return provider;
+  };
+  const linkedProviderValue = (wanted, rows) => {
+    const hits = rows.filter((row) => String(row?.provider || "").toLowerCase() === wanted);
+    return hits.length === 1 ? String(hits[0].value || "") : "";
   };
   const holdPrefs = (seeded, saved) => Object.fromEntries(Object.keys(seeded).filter((key) => seeded[key] !== saved[key]).map((key) => [key, [seeded[key], saved[key]]]));
   const heldPrefs = (values, held) => {
@@ -1091,7 +1104,10 @@
     const focused = host.contains(document.activeElement) ? document.activeElement.closest("[data-activity-key]") : null;
     const focusLine = focused?.dataset.activityLine;
     const focusKey = focused?.dataset.activityKey;
-    host.innerHTML = `${activityArt(rows[0])}<div class="cw-hub-act"><ol class="cw-hub-act-list">${linesHtml}</ol>${activityRail(rail, fresh, lines)}</div>${footer}`;
+    const keep = host.querySelector(".cw-hub-act-art:not(.is-leaving)");
+    host.innerHTML = `<div class="cw-hub-act"><ol class="cw-hub-act-list">${linesHtml}</ol>${activityRail(rail, fresh, lines)}</div>${footer}`;
+    if (keep) host.prepend(keep);
+    showActivityArt(host, rows[0]);
     if (lit) focusActivity(...lit);
     if (!focused) return;
     const target = [...host.querySelectorAll("[data-activity-key]")].find((node) => focusLine != null ? node.dataset.activityLine === focusLine : node.dataset.activityKey === focusKey && node.dataset.activityLine == null);
@@ -1099,6 +1115,27 @@
   }
 
   const activityArt = (entry) => spotArt(entry.item).replace('class="cw-hub-spot-art"', `class="cw-hub-spot-art cw-hub-act-art" data-activity-art="${esc(entry.key)}"`);
+
+  function showActivityArt(host, entry) {
+    if (host.querySelector(".cw-hub-act-art:not(.is-leaving)")?.dataset.activityArt === entry.key) return;
+    host.insertAdjacentHTML("afterbegin", activityArt(entry));
+    const next = host.firstElementChild;
+    const img = next.querySelector(".cw-hub-spot-bg") || next.querySelector(".cw-hub-spot-under");
+    const settle = () => {
+      if (!next.isConnected || next.classList.contains("is-leaving")) return;
+      const arts = [...host.querySelectorAll(".cw-hub-act-art")];
+      arts.slice(arts.indexOf(next) + 1).forEach((node) => {
+        if (node.classList.contains("is-leaving")) return;
+        node.classList.add("is-leaving");
+        setTimeout(() => node.remove(), 600);
+      });
+    };
+    if (!img || img.complete) settle();
+    else {
+      img.addEventListener("load", settle, { once: true });
+      img.addEventListener("error", settle, { once: true });
+    }
+  }
 
   function focusActivity(key, wholeShow = false) {
     const host = $("#profile-activity");
@@ -1109,14 +1146,7 @@
       const match = node.dataset.activityKey === key || ((wholeShow || !!node.dataset.activityShow) && showOf(node.dataset.activityKey) === entry.show);
       node.classList.toggle("is-lit", !!key && match);
     });
-    const art = host.querySelector(".cw-hub-act-art:not(.is-leaving)");
-    if (!art || art.dataset.activityArt === entry.key) return;
-    host.querySelector(".cw-hub-act-art").insertAdjacentHTML("beforebegin", activityArt(entry));
-    host.querySelectorAll(".cw-hub-act-art:not(.is-leaving)").forEach((node, index) => {
-      if (!index) return;
-      node.classList.add("is-leaving");
-      setTimeout(() => node.remove(), 600);
-    });
+    if (host.querySelector(".cw-hub-act-art")) showActivityArt(host, entry);
   }
 
   function openActivityLine(index) {
@@ -3357,6 +3387,14 @@
   function renderCollectionProviders(providers = []) {
     const select = $("#profile-collection-provider");
     if (!select) return;
+    if (collectionState.linkProvider) {
+      const value = linkedProviderValue(collectionState.linkProvider, (providers || []).map((row) => ({ provider: row?.provider, value: String(row?.provider || "").toLowerCase() })));
+      collectionState.linkProvider = "";
+      if (value !== collectionState.provider) {
+        collectionState.provider = value;
+        void loadCollection({ reset: true });
+      }
+    }
     const current = collectionState.provider;
     const options = [`<option value="">${TH("profile.records.allProviders")}</option>`].concat((providers || []).map((row) => {
       const key = String(row?.provider || "").toLowerCase();
@@ -3866,6 +3904,12 @@
       Object.assign(collectionState, { ...cleared, provider: "", coverage: "all", missing: "", search: seeded });
       const search = $('#profile-collection-search');
       if (search) search.value = seeded;
+      reset = true;
+      quiet = false;
+    }
+    const linkedProvider = takeHubProvider("collection");
+    if (linkedProvider) {
+      Object.assign(collectionState, { provider: linkedProvider, linkProvider: linkedProvider });
       reset = true;
       quiet = false;
     }
@@ -6509,6 +6553,14 @@
           const key = String(entry?.provider || "").toLowerCase();
           return { value: key, provider: key, label: visibleProviderLabel(key) || key.toUpperCase(), count: entry?.count };
         });
+      if (state.linkProvider) {
+        const value = linkedProviderValue(state.linkProvider, rows);
+        state.linkProvider = "";
+        if (value !== state.provider) {
+          state.provider = value;
+          void load({ reset: true });
+        }
+      }
       if (state.provider && !rows.some((row) => row.value === state.provider)) state.provider = "";
       select.innerHTML = [`<option value="">${TH("profile.records.allProviders")}</option>`].concat(rows.map((row) => (
         `<option value="${esc(row.value)}" data-provider="${esc(row.provider)}" data-label="${esc(row.label)}">${esc(row.label)} (${esc(count(row.count))})</option>`
@@ -6814,12 +6866,14 @@
         if (q("search")) q("search").value = seeded;
         syncSelects();
       }
+      const linkedProvider = takeHubProvider(cfg.key);
+      if (linkedProvider) Object.assign(state, { provider: linkedProvider, linkProvider: linkedProvider, page: 1 });
       if (wanted && wanted !== state.source) {
         setSource(wanted);
       } else {
         syncSourceUi();
         writeHash();
-        if (!state.loaded || seeded) void load({ reset: !restored || !!seeded });
+        if (!state.loaded || seeded || linkedProvider) void load({ reset: !restored || !!seeded || !!linkedProvider });
         else void load({quiet:true});
       }
     }
@@ -7634,6 +7688,14 @@
       const select = q("provider");
       if (!select) return;
       const readable = state.providers.filter((p) => p.read && p.configured && p.included !== false);
+      if (state.linkProvider) {
+        const value = linkedProviderValue(state.linkProvider, readable.map((p) => ({ provider: p.provider, value: `${p.provider}:${p.instance_id || "default"}` })));
+        state.linkProvider = "";
+        if (value !== state.filters.provider) {
+          state.filters.provider = value;
+          void load();
+        }
+      }
       const options = [`<option value="">${TH("profile.records.allProviders")}</option>`].concat(readable.map((p) => {
         const provider = String(p.provider || "");
         const instance = String(p.instance_id || "default");
@@ -8239,8 +8301,13 @@
         syncFilterChrome();
         state.page = 1;
       }
+      const linkedProvider = takeHubProvider("playback");
+      if (linkedProvider) {
+        Object.assign(state, { linkProvider: linkedProvider, page: 1 });
+        state.filters.provider = linkedProvider;
+      }
       renderSync();
-      if (!state.busy && (seeded || !state.loaded || state.loadedRevision !== state.revision || state.loading.length || Date.now() - state.syncedAt >= HUB_REFRESH_MS)) void load({background:state.loaded});
+      if (!state.busy && (seeded || linkedProvider || !state.loaded || state.loadedRevision !== state.revision || state.loading.length || Date.now() - state.syncedAt >= HUB_REFRESH_MS)) void load({background:state.loaded});
       if (!state.clock) state.clock = window.setInterval(renderSync, 30000);
     }
 

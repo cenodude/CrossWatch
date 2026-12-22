@@ -2816,7 +2816,6 @@
     "blockRules": "屏蔽规则",
     "blockAll": "全部屏蔽",
     "unblockAll": "全部解除屏蔽",
-    "debug": "调试设置",
     "replaceBaseline": "取代基准",
     "mergeKeep": "合并（保留旧的）",
     "refreshBaseline": "刷新基准",
@@ -3263,9 +3262,9 @@
       "fixesSaved": "比对修正已保存。"
     },
     "chrome": {
-      "debug": "调试设置",
-      "debugHelp": "从所选服务刷新内部同步基准。「取代」会重建所选数据集；「合并」会保留现有的列并添加或更新服务的列。使用追踪器导入将记录拷贝到你的 CrossWatch 追踪器。服务账号不会被变更。",
-      "debugHelpLabel": "调试设置说明",
+      "importTitle": "从服务导入",
+      "importHelp": "从所选服务刷新内部同步基准。「取代」会重建所选数据集；「合并」会保留现有的列并添加或更新服务的列。使用追踪器导入将记录拷贝到你的 CrossWatch 追踪器。服务账号不会被变更。",
+      "importHelpLabel": "导入说明",
       "profile": "个人资料",
       "mode": "模式",
       "policy": "政策备份",
