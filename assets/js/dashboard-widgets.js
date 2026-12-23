@@ -1917,7 +1917,7 @@
         widgetsDirty = dirtyVersion !== refreshVersion;
         if (requestedKinds.some((kind) => !hasPreservableContent(hosts[kind]))) {
           applyWidgetPayload(cachedPayload, active, partialRefresh ? requestedKinds : null);
-        }
+        } else requestedKinds.forEach(renderWidget);
         return true;
       }
       const applied = applyWidgetPayload(data, active, partialRefresh ? requestedKinds : null);
@@ -2135,6 +2135,12 @@
         setTimeout(() => refreshDashboardWidgets({ preserve: hasLoaded }), 50);
       } else hideDashboardWidgets();
     });
+    const refreshOnReturn = (event) => {
+      if (document.hidden || (event.type === "pageshow" && !event.persisted)) return;
+      if (hasLoaded && isOnMain()) void refreshDashboardWidgets({ preserve: true });
+    };
+    document.addEventListener("visibilitychange", refreshOnReturn);
+    window.addEventListener("pageshow", refreshOnReturn);
     window.addEventListener("settings-changed", () => markWidgetsDirty(300, { forceConfig: true }));
     window.addEventListener("cw-user-profiles-changed", () => markWidgetsDirty(150, { forceConfig: true, preserve: hasLoaded }));
     window.addEventListener("cw:overview-profile-changed", applyOverviewProfileChange);

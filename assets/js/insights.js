@@ -688,23 +688,117 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     return kind && /^\d+$/.test(String(tmdb || "")) ? `/art/tmdb/${kind}/${tmdb}?fallback=2&size=w185${w.CW?.ArtChoice?.param?.(kind, tmdb) || ""}` : "";
   };
 
+  const activityMediaItem = item => {
+    const tmdb = String(item?.[2] || "");
+    return { title: item?.[0] || "", type: item?.[1] === "movie" ? "movie" : "show", tmdb, ids: tmdb ? { tmdb } : {} };
+  };
+
+  function openActivityItem(item) {
+    const media = activityMediaItem(item);
+    const modal = w.CW?.ProfileMediaModal;
+    if (media.tmdb && modal?.canOpen?.(media)) {
+      void modal.open(media);
+      return;
+    }
+    const what = ["watchlist", "ratings", "history", "progress", "collection"].includes(_feature) ? _feature : "";
+    w.openEvents?.({ domain: "sync", mode: "titles", visibility: "all", ...(what ? { what } : {}), q: media.title });
+  }
+
   function activityArt(items, key) {
     const root = $("#stats-activity"), host = $("#stat-activity-art");
     if (!root || !host || host.dataset.key === key) return;
-    const urls = _activity?.art ? [...new Set((items || []).map(activityPoster).filter(Boolean))].slice(0, 3) : [];
+    const picks = [];
+    if (_activity?.art) {
+      for (const item of items || []) {
+        const url = activityPoster(item);
+        if (url && !picks.some(pick => pick[0] === url)) picks.push([url, item]);
+        if (picks.length === 3) break;
+      }
+    }
     host.dataset.key = key;
-    host.dataset.count = String(urls.length);
-    host.replaceChildren(...urls.reverse().map(url => {
+    host.dataset.count = String(picks.length);
+    host.replaceChildren(...picks.reverse().map(([url, item]) => {
       const img = d.createElement("img");
       img.src = url;
       img.alt = "";
       img.decoding = "async";
+      img.tabIndex = 0;
+      img.setAttribute("role", "button");
+      img.setAttribute("aria-label", item?.[0] || "");
       img.addEventListener("error", () => img.remove(), { once: true });
+      img.addEventListener("click", event => {
+        event.stopPropagation();
+        openActivityItem(item);
+      });
+      img.addEventListener("keydown", event => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        openActivityItem(item);
+      });
       return img;
     }));
-    root.classList.toggle("has-art", urls.length > 0);
+    root.classList.toggle("has-art", picks.length > 0);
     const wash = $(".cw-stats-activity-wash", root);
-    if (wash) wash.style.backgroundImage = urls.length ? `url("${urls[urls.length - 1]}")` : "";
+    if (wash) wash.style.backgroundImage = picks.length ? `url("${picks[picks.length - 1][0]}")` : "";
+  }
+
+  function fitActivityRail() {
+    const rail = $("#stat-activity-rail");
+    if (!rail) return;
+    const items = [...rail.children];
+    items.forEach(node => { node.hidden = false; });
+    if (!items.length || !rail.clientHeight) {
+      rail.classList.add("is-off");
+      return;
+    }
+    const style = getComputedStyle(rail);
+    const cols = style.gridTemplateColumns.split(" ").filter(Boolean).length || 1;
+    const gap = parseFloat(style.rowGap) || 0;
+    const rowHeight = items[0].getBoundingClientRect().height || 1;
+    const rows = Math.floor((rail.clientHeight + gap) / (rowHeight + gap));
+    rail.classList.toggle("is-off", rows < 1);
+    items.forEach((node, index) => { node.hidden = index >= rows * cols; });
+  }
+
+  function renderActivityRail(lane, days) {
+    const rail = $("#stat-activity-rail");
+    if (!rail) return;
+    const art = !!_activity?.art;
+    const picks = [];
+    for (let i = days - 1; i >= 0 && picks.length < 24; i--) {
+      for (const item of lane?.titles?.[i]?.items || []) {
+        const id = item?.[2] ? `${item[1]}:${item[2]}` : `t:${item?.[0] || ""}`;
+        if (picks.length < 24 && !picks.some(pick => pick[2] === id)) picks.push([item, days - 1 - i, id]);
+      }
+    }
+    const key = JSON.stringify([_feature, art, picks.map(pick => [pick[2], pick[1], pick[0]?.[0]])]);
+    if (rail.dataset.key !== key) {
+      rail.dataset.key = key;
+      rail.classList.toggle("is-list", !art);
+      rail.replaceChildren(...picks.map(([item, ago]) => {
+        const button = d.createElement("button");
+        const url = art ? activityPoster(item) : "";
+        const title = item?.[0] || "";
+        const age = ago ? T("dashboard.stats.railDays", { count: ago }) : T("dashboard.stats.axisEnd");
+        button.type = "button";
+        button.className = "cw-stats-rail-item";
+        button.title = title;
+        button.setAttribute("aria-label", `${title} \u00b7 ${age}`);
+        button.innerHTML = art
+          ? `${url ? `<img src="${esc(url)}" alt="" loading="lazy" decoding="async">` : `<span class="cw-stats-rail-title">${esc(title)}</span>`}<span class="cw-stats-rail-age" aria-hidden="true">${esc(age)}</span>`
+          : `<span class="cw-stats-rail-mark" aria-hidden="true"><span class="material-symbols-rounded">${item?.[1] === "movie" ? "movie" : "tv"}</span></span><span class="cw-stats-rail-text"><span class="cw-stats-rail-title">${esc(title)}</span><span class="cw-stats-rail-age" aria-hidden="true">${esc(ago ? activityDate(days, days - 1 - ago) : age)}</span></span>`;
+        button.querySelector("img")?.addEventListener("error", event => {
+          event.currentTarget.replaceWith(Object.assign(d.createElement("span"), { className: "cw-stats-rail-title", textContent: title }));
+        }, { once: true });
+        button.addEventListener("click", () => openActivityItem(item));
+        return button;
+      }));
+    }
+    if (!rail.dataset.observed && w.ResizeObserver) {
+      new ResizeObserver(() => fitActivityRail()).observe(rail);
+      rail.dataset.observed = "1";
+    }
+    fitActivityRail();
   }
 
   function activityShow(index) {
@@ -752,6 +846,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
       if (line) line.textContent = "";
       if (last) last.textContent = "";
       activityArt([], "none");
+      renderActivityRail(null, 0);
       return;
     }
     const days = activity.days || 30;
@@ -760,6 +855,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     if (line) line.innerHTML = TR("dashboard.stats.activitySummary", { count: lane?.week | 0, month: lane?.month | 0 }).split(" · ").map((part, i, parts) => `<span class="cw-stats-activity-part">${part}${i < parts.length - 1 ? "\u00a0·" : ""}</span>`).join(" ");
     const [la, lr, lu] = lane?.last || [0, 0, 0];
     if (last) last.textContent = la || lr || lu ? T("dashboard.stats.lastSync", { changes: activityChanges(la, lr, lu) }) : T("dashboard.stats.lastSyncNone");
+    renderActivityRail(lane, days);
     if (key === _activityKey) return activityShow(_activityDay);
     _activityKey = key;
     _activityDay = -1;

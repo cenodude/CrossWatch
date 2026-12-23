@@ -178,3 +178,71 @@ test('Main keeps cached widgets when the overview profile scope does not change'
   assert.equal(queries.filter(q=>q.path==='/api/dashboard/widgets').at(-1).params.user_profile,'home');
   assert.deepEqual(errors,[]);
 });
+
+test('Main widgets refresh when the page is shown again',async t=>{
+  const browser=await chromium.launch({headless:true});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:1440,height:1000}});
+  page.setDefaultTimeout(5000);
+  const errors=[],queries=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  const now=Date.parse('2026-12-20T12:00:00Z');
+  await page.clock.install({time:now});
+  const state={version:'v1',titles:['First']};
+  const html=await page.evaluate(source=>{
+    const doc=new DOMParser().parseFromString(source,'text/html');
+    doc.querySelectorAll('script').forEach(el=>el.remove());
+    doc.documentElement.dataset.cwTheme='flat-dark';
+    doc.documentElement.dataset.tab='main';
+    const host=doc.createElement('main');
+    host.id='layout';
+    host.append(doc.querySelector('#dashboard-widgets-card'));
+    doc.body.replaceChildren(host);
+    return '<!doctype html>'+doc.documentElement.outerHTML;
+  },mainHTML);
+  await page.route('http://widgets.test/**',async route=>{
+    const url=new URL(route.request().url());
+    if(url.pathname.startsWith('/assets/')) {
+      try{return route.fulfill({body:await readFile(new URL('..'+url.pathname,import.meta.url)),contentType:url.pathname.endsWith('.css')?'text/css':'text/javascript'});}
+      catch{return route.fulfill({status:404,body:''});}
+    }
+    if(url.pathname.startsWith('/api/')) {
+      queries.push({path:url.pathname,params:Object.fromEntries(url.searchParams)});
+      let json={ok:true};
+      if(url.pathname==='/api/config') json={ui:{show_watchlist_preview:false,recent_history_display:'count:4'},pairs:[]};
+      if(url.pathname==='/api/dashboard/widgets') {
+        if(url.searchParams.get('known_version')===state.version) json={ok:true,not_modified:true,version:state.version};
+        else {
+          const items=state.titles.map((title,i)=>({title,tmdb:String(i+1),type:'movie',year:2026,sort_epoch:Math.floor(now/1000)-86400-i,sources:[{provider:'CROSSWATCH',instance:'default'}]}));
+          json={ok:true,version:state.version,...Object.fromEntries(['recent_history','latest_ratings','recent_scrobble'].map(key=>[key,{items,total:items.length}]))};
+        }
+      }
+      return route.fulfill({json});
+    }
+    return route.fulfill({contentType:'text/html',body:html});
+  });
+  await page.goto('http://widgets.test/');
+  await page.evaluate(()=>{window.CW={AuthState:{read:()=>({isAdmin:true,preferences:{}})},OverviewProfile:{id:''}};});
+  await page.addScriptTag({url:'/assets/helpers/provider-meta.js'});
+  await page.addScriptTag({url:'/assets/js/dashboard-widgets.js'});
+  const first=page.locator('#recent-history-list .cw-history-copy').first();
+  await first.waitFor();
+  const widgetCalls=()=>queries.filter(q=>q.path==='/api/dashboard/widgets');
+  const before=await first.locator('span').first().textContent();
+  const calls=widgetCalls().length;
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForTimeout(200);
+  assert.equal(widgetCalls().length,calls);
+  await page.clock.fastForward(86400000);
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  for(let i=0;i<50&&widgetCalls().length===calls;i++) await page.waitForTimeout(100);
+  assert.equal(widgetCalls().at(-1).params.known_version,'v1');
+  await page.waitForFunction(text=>document.querySelector('#recent-history-list .cw-history-copy span')?.textContent!==text,before);
+  assert.equal(await first.locator('strong').textContent(),'First');
+  state.version='v2';
+  state.titles=['Second','First'];
+  await page.clock.fastForward(61000);
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+  await page.waitForFunction(()=>document.querySelector('#recent-history-list .cw-history-copy strong')?.textContent==='Second');
+  assert.deepEqual(errors,[]);
+});

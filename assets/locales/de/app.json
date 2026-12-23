@@ -279,6 +279,8 @@
       "activityDays": "Titeländerungen pro Tag",
       "axisStart": "30 Tage",
       "axisEnd": "Heute",
+      "railDays": "{{count}} T.",
+      "railLabel": "Letzte Änderungen",
       "activitySummary_one": "[[b]]{{count}}[[/b]] Titeländerung diese Woche · [[b]]{{month}}[[/b]] in 30 Tagen",
       "activitySummary_other": "[[b]]{{count}}[[/b]] Titeländerungen diese Woche · [[b]]{{month}}[[/b]] in 30 Tagen",
       "lastSync": "Letzter Sync: {{changes}}",

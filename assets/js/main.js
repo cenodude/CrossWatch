@@ -1065,6 +1065,94 @@
 })();
 
 (() => {
+  const DOC = document.documentElement;
+  const mobile = matchMedia("(max-width:760px)");
+  const TRIGGER = 64;
+  const LIMIT = 96;
+  let el = null;
+  let startX = 0;
+  let startY = 0;
+  let dist = 0;
+  let tracking = false;
+  let busy = false;
+  const onHome = () => mobile.matches && DOC.dataset.tab === "main";
+  const atTop = () => (document.scrollingElement?.scrollTop || 0) <= 0;
+  const covered = () => document.body.classList.contains("cx-modal-open") || !!document.querySelector("dialog[open], #cw-mobile-nav-toggle[aria-expanded='true']");
+  const sync = () => DOC.classList.toggle("cw-home-pull-on", onHome());
+  const indicator = () => {
+    if (el?.isConnected) return el;
+    el = Object.assign(document.createElement("div"), { id: "cw-home-pull", className: "cw-home-pull", innerHTML: '<span class="material-symbols-rounded">refresh</span>' });
+    el.setAttribute("aria-hidden", "true");
+    document.body.appendChild(el);
+    return el;
+  };
+  const show = (px) => {
+    const node = indicator();
+    node.style.top = `${Math.max(0, document.querySelector("body>header")?.getBoundingClientRect().bottom || 0)}px`;
+    node.style.setProperty("--cw-pull", `${px}px`);
+    node.style.setProperty("--cw-pull-turn", `${Math.round(px * 3)}deg`);
+    node.style.opacity = String(Math.min(1, px / TRIGGER));
+    node.classList.toggle("is-ready", px >= TRIGGER);
+    node.classList.add("is-on");
+  };
+  const hide = () => {
+    dist = 0;
+    el?.classList.remove("is-on", "is-ready", "is-busy");
+  };
+  const run = async () => {
+    busy = true;
+    indicator().classList.add("is-busy");
+    window.CW?.MobileUI?.feedback?.();
+    window.dispatchEvent(new CustomEvent("watchlist:refresh", { detail: { source: "pull" } }));
+    const work = Promise.allSettled([
+      window.CW?.DashboardWidgets?.refresh?.({ force: true, preserve: true }),
+      window.Insights?.refreshInsights?.(true),
+      window.UX?.refresh?.(),
+      window.updatePlayingCard?.(),
+    ]);
+    await Promise.race([work, new Promise((done) => setTimeout(done, 8000))]);
+    busy = false;
+    hide();
+  };
+  document.addEventListener("touchstart", (event) => {
+    tracking = false;
+    if (busy || event.touches.length !== 1 || !onHome() || !atTop() || covered()) return;
+    startX = event.touches[0].clientX;
+    startY = event.touches[0].clientY;
+    dist = 0;
+    tracking = true;
+  }, { passive: true });
+  document.addEventListener("touchmove", (event) => {
+    if (!tracking) return;
+    const dy = event.touches[0].clientY - startY;
+    const dx = Math.abs(event.touches[0].clientX - startX);
+    if (!dist && (dy <= 0 || dx > dy)) {
+      tracking = false;
+      return;
+    }
+    if (!atTop()) {
+      tracking = false;
+      hide();
+      return;
+    }
+    dist = Math.max(0, Math.min(LIMIT, dy * 0.5));
+    if (dist) show(dist);
+    else hide();
+  }, { passive: true });
+  const end = (event) => {
+    if (!tracking) return;
+    tracking = false;
+    if (event.type === "touchend" && dist >= TRIGGER) void run();
+    else hide();
+  };
+  document.addEventListener("touchend", end, { passive: true });
+  document.addEventListener("touchcancel", end, { passive: true });
+  mobile.addEventListener("change", sync);
+  document.addEventListener("tab-changed", sync);
+  sync();
+})();
+
+(() => {
   const ROOT_ID = "cw-quick-add";
   const SESSION_KEY = "cw.quick_add.desktop_peek.v1";
   const DESKTOP_POS_KEY = "cw.quick_add.desktop_top.v1";

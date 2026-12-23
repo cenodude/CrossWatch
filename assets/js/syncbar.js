@@ -17,9 +17,8 @@
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ESCAPES[char]);
   const instanceLabel = (provider, instance) => {
     const id = String(instance || "default").trim() || "default";
-    const shared = window.CW?.syncInstanceLabel;
-    if (shared) return shared(provider, id) || "";
-    return id.toLowerCase() === "default" ? "" : window.CW?.ProviderMeta?.instanceLabel?.(provider, id) || id;
+    if (id.toLowerCase() === "default") return "";
+    return String(window.CW?.ProviderMeta?.instanceLabel?.(provider, id) || "").trim() || id;
   };
   const endpointHTML = (provider, instance) => {
     const brand = window.CW?.ProviderMeta?.brandInfo?.(provider) || {};

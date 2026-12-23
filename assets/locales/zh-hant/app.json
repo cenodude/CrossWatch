@@ -279,6 +279,8 @@
       "activityDays": "每日標題變更",
       "axisStart": "30 天",
       "axisEnd": "今天",
+      "railDays": "{{count}}天",
+      "railLabel": "最新變更",
       "activitySummary_one": "本週 [[b]]{{count}}[[/b]] 個標題變更 · 30 天內 [[b]]{{month}}[[/b]] 個",
       "activitySummary_other": "本週 [[b]]{{count}}[[/b]] 個標題變更 · 30 天內 [[b]]{{month}}[[/b]] 個",
       "lastSync": "上次同步：{{changes}}",
