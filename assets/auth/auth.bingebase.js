@@ -89,42 +89,19 @@
     if (s === "expired" || s === "expired_token") return T("connections.auth.codeExpiredRestart2");
     if (s === "slow_down" || s === "rate_limited") return T("connections.auth.bb.slowDown");
     if (s === "no_device_code") return T("connections.auth.startDevice");
+    if (s === "access_denied") return T("connections.auth.gen.declinedIn", {provider: "BingeBase"});
+    if (s === "invalid_client") return T("connections.auth.gen.rejectedAppId", {provider: "BingeBase"});
+    if (s === "missing_client_id") return T("connections.auth.gen.noAppId", {provider: "BingeBase"});
+    if (s === "invalid_grant" || s === "reconnect_required") return T("connections.auth.gen.accessExpired", {provider: "BingeBase"});
     return T("connections.auth.gen.authFailedDot", {provider: "BingeBase"});
-  }
-  function revealDeviceWebhook(url) {
-    const wh = el("bingebase_webhook_url");
-    const value = txt(url);
-    if (!wh || !value) return;
-    try { wh.type = "text"; } catch (_) {}
-    wh.value = value;
-    wh.dataset.masked = "0";
-    wh.dataset.loaded = "1";
-    wh.dataset.touched = "";
-    wh.dataset.clear = "";
-    wh.dataset.hasKey = "1";
-    wh.dataset.revealedFromDevice = "1";
   }
   async function hydrate() {
     try {
       const r = await fetchJSON(bbApi("/api/bingebase/status"), { cache: "no-store" });
       const d = r.data || {};
-      const connected = !!d.connected;
-      const webhookConfigured = !!d.webhook_configured;
-      const apiKeyConfigured = !!d.api_key_configured;
-      if (connected && webhookConfigured) note(T("connections.auth.connectedWebhook"), true, true);
-      else if (connected) note(T("connections.auth.connectedDot"), true, true);
-      else if (webhookConfigured) note(T("connections.auth.webhookStaged"), true, false);
+      if (d.reconnect_required) note(T("connections.auth.gen.accessExpired", {provider: "BingeBase"}), false);
+      else if (d.connected) note(T("connections.auth.connectedDot"), true, true);
       else note(T("connections.auth.notConnectedDot"), false);
-      const wh = el("bingebase_webhook_url");
-      if (wh) {
-        try { wh.type = "password"; } catch (_) {}
-        wh.dataset.revealedFromDevice = "";
-        Shared.maskSecret(wh, webhookConfigured);
-      }
-      const api = el("bingebase_api_key");
-      if (api) {
-        Shared.maskSecret(api, apiKeyConfigured);
-      }
       if (d.pending && d.pending.user_code && !poller?.isRunning?.()) {
         setCode(d.pending);
         startPolling(d.pending);
@@ -147,13 +124,13 @@
           return { state: "pending" };
         },
         onPending: () => { const st = el("bingebase_qc_status"); if (st) st.textContent = T("connections.auth.waitingApproval"); },
-        onAuthorized: (data) => {
+        onAuthorized: () => {
           stopPoll();
           note(T("connections.auth.gen.connectedDot", {provider: "BingeBase"}), true);
           emitConnected();
           try { window.invalidateConfigCache?.(); } catch {}
           try { window.dispatchEvent(new CustomEvent("auth-changed")); } catch {}
-          void hydrate().then(() => revealDeviceWebhook(data?.generated_webhook_url));
+          void hydrate();
         },
         onExpired: () => { expireCode(); note(T("connections.auth.gen.codeExpired", {provider: "BingeBase"}), false); },
         onTerminal: (verdict) => { stopPoll(); note(verdict?.message || T("connections.auth.gen.authFailedDot", {provider: "BingeBase"}), false); },
@@ -173,7 +150,7 @@
       const r = await fetchJSON(bbApi("/api/bingebase/device/start"), { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", cache: "no-store" });
       const d = r.data || {};
       if (!r.ok || !d.ok) throw new Error(d.error || "device_start_failed");
-      const url = txt(d.verification_uri || d.verification_url) || VERIFY_URL;
+      const url = txt(d.verification_uri_complete || d.verification_uri) || VERIFY_URL;
       setCode(d);
       startPolling(d);
       note(T("connections.auth.bb.enterCode"), true, false);
@@ -193,24 +170,6 @@
     stopPoll();
     note(T("connections.auth.gen.cancelledDot", {provider: "BingeBase"}), false);
   }
-  function cfgBlock(cfg, create) {
-    return profile ? profile.cfgBlock(cfg, create !== false) : {};
-  }
-  function collectSecretField(cfg, inputId, key) {
-    if (!cfg) return;
-    const input = el(inputId);
-    if (!input) return;
-    const state = Shared.readSecretField(input);
-    const touched = input.dataset.touched === "1";
-    if (state.masked) return;
-    if (!state.value && !touched) return;
-    const block = cfgBlock(cfg, true);
-    block[key] = state.value || "";
-  }
-  function collectRealtime(cfg) {
-    collectSecretField(cfg, "bingebase_webhook_url", "webhook_url");
-    collectSecretField(cfg, "bingebase_api_key", "api_key");
-  }
   async function disconnect() {
     try {
       const r = await fetchJSON(bbApi("/api/bingebase/disconnect"), { method: "POST", cache: "no-store" });
@@ -220,8 +179,6 @@
       stopPoll();
       const code = el("bingebase_device_code"); if (code) code.value = "";
       const codeEl = el("bingebase_qc_code"); if (codeEl) codeEl.textContent = "----";
-      Shared.maskSecret(el("bingebase_webhook_url"), false);
-      Shared.maskSecret(el("bingebase_api_key"), false);
       note(T("connections.auth.gen.disconnectedDot", {provider: "BingeBase"}), false);
       try { window.invalidateConfigCache?.(); } catch {}
       try { window.dispatchEvent(new CustomEvent("auth-changed")); } catch {}
@@ -231,8 +188,6 @@
   }
   function init() {
     profile.ensureUI(hydrate);
-    Shared.wireSecretInput(el("bingebase_webhook_url"));
-    Shared.wireSecretInput(el("bingebase_api_key"));
     const start = el("bingebase_device_start"); if (start && !start.__bb) { start.__bb = true; start.addEventListener("click", startDevice); }
     const copy = el("bingebase_qc_copy"); if (copy && !copy.__bb) { copy.__bb = true; copy.addEventListener("click", copyCode); }
     const cancel = el("bingebase_device_cancel"); if (cancel && !cancel.__bb) { cancel.__bb = true; cancel.addEventListener("click", cancelDevice); }
@@ -240,10 +195,6 @@
     const del = el("bingebase_disconnect"); if (del && !del.__bb) { del.__bb = true; del.addEventListener("click", disconnect); }
     hydrate();
   }
-
-  document.addEventListener("settings-collect", (ev) => {
-    try { collectRealtime(ev?.detail?.cfg || (window.__cfg ||= {})); } catch {}
-  }, true);
 
   window.addEventListener("settings-changed", () => {
     try { hydrate(); } catch {}

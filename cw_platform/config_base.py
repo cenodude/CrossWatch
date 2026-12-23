@@ -479,11 +479,13 @@ DEFAULT_CFG: dict[str, Any] = {
     "bingebase": {
         "auth_method": "device_code",                   # "device_code"
         "access_token": "",                             # OAuth access token (saved after auth)
+        "refresh_token": "",                            # OAuth refresh token (saved after auth)
+        "token_type": "Bearer",                         # OAuth token type
+        "scope": "",                                    # Granted OAuth scopes
+        "expires_at": 0,                                # Epoch when access_token expires
         "username": "",                                 # Account name (saved after auth)
         "user_id": "",                                  # Account id (saved after auth)
-        "webhook_url": "",                              # BingeBase webhook URL (filled after Connect, can be overridden)
-        "api_key": "",                                  # Optional bearer token for the webhook
-        "timeout": 20.0,                                # HTTP timeout (seconds)
+        "watched_percent": 0,                           # Watched threshold last seen on this BingeBase connection (0 = unknown)
     },
 
     "flicklist": {
@@ -1006,7 +1008,7 @@ def redact_config(cfg: dict[str, Any]) -> dict[str, Any]:
         "wetrakr": {"access_token", "refresh_token"},
         "punchplay": {"access_token", "refresh_token", "_pending_device"},
         "movieparadise": {"access_token", "refresh_token", "_pending_device"},
-        "bingebase": {"access_token", "webhook_url", "api_key", "_pending_device"},
+        "bingebase": {"access_token", "refresh_token", "webhook_url", "api_key", "_pending_device"},
         "flicklist": {"api_key", "access_token", "token", "_pending_device"},
         "nuvio": {"access_token", "refresh_token", "_pending_tv_login", "_pending_tv_caller"},
         "stremio": {"auth_key", "authKey"},
@@ -2155,6 +2157,20 @@ def _normalize_scrob(cfg: dict[str, Any]) -> None:
                 _block(inst)
 
 
+def _normalize_bingebase(cfg: dict[str, Any]) -> None:
+    base = cfg.get("bingebase")
+    if not isinstance(base, dict):
+        return
+    insts = base.get("instances") if isinstance(base.get("instances"), dict) else {}
+    for block in (base, *insts.values()):
+        if not isinstance(block, dict):
+            continue
+        for key in ("webhook_url", "api_key", "timeout"):
+            block.pop(key, None)
+        if str(block.get("access_token") or "").strip() and not str(block.get("refresh_token") or "").strip():
+            block["auth_error"] = "reconnect_required"
+
+
 def _is_hhmm(v: str) -> bool:
     s = (v or "").strip()
     if len(s) != 5 or s[2] != ":":
@@ -3145,6 +3161,7 @@ def load_config() -> dict[str, Any]:
     _normalize_stremio(cfg)
     _normalize_floppy(cfg)
     _normalize_scrob(cfg)
+    _normalize_bingebase(cfg)
     _normalize_anime_mapping(cfg)
     _normalize_scheduling(cfg)
     _normalize_app_auth(cfg)
@@ -3440,6 +3457,7 @@ def _save_config_locked(cfg: dict[str, Any]) -> None:
     _normalize_stremio(data)
     _normalize_floppy(data)
     _normalize_scrob(data)
+    _normalize_bingebase(data)
     _normalize_anime_mapping(data)
     ensure_config_resource_ids(data)
     _normalize_scheduling(data)

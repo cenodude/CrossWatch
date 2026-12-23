@@ -71,7 +71,7 @@ PROVIDER_CONNECTION_FIELDS: dict[str, tuple[tuple[str, ...], ...]] = {
     "myanimelist": (("access_token",),),
     "anilist": (("access_token", "token"),),
     "kitsu": (("access_token",),),
-    "bingebase": (("access_token",), ("webhook_url",), ("api_key",)),
+    "bingebase": (("access_token",),),
     "crosswatch": (("root_dir",), ("profile_id",), ("enabled",), ("connected",)),
     "emby": (("server",), ("access_token", "token", "api_key"), ("user_id",), ("verify_ssl",)),
     "flicklist": (("api_key",), ("access_token", "token"), ("auth_method",)),

@@ -932,12 +932,11 @@
       },
       "bingebase": {
         "bingebaseAuthentication": "BingeBase 驗證",
-        "connectBingebaseWithADeviceCode": "使用裝置代碼和選用的即時事件回呼憑證連線 BingeBase。",
+        "connectBingebaseWithADeviceCode": "使用裝置代碼連線 BingeBase。CrossWatch 內建自己的 BingeBase 應用程式 ID，因此不需要金鑰。",
         "connectToBingebase": "連線到 BingeBase",
-        "clickConnectBingebaseAndApproveThe": "點選「連線 BingeBase」並在 bingebase.com/activate 核准代碼。\nBingeBase 只提供播放紀錄回報。",
+        "clickConnectBingebaseAndApproveThe": "點選「連線 BingeBase」並在 bingebase.com/activate 核准代碼。不需要 API 金鑰 - CrossWatch 內建自己的 BingeBase 應用程式 ID。",
         "enterTheCodeAtBingebaseCom": "在 bingebase.com/activate 輸入代碼",
-        "realtime": "即時",
-        "useTheAutoFilledKodiWebhook": "使用自動填入的 Kodi 事件回呼或貼上覆寫值"
+        "crosswatchConfirmsBingebaseAccess": "CrossWatch 確認 BingeBase 存取權"
       },
       "flicklist": {
         "flicklistAuthentication": "FlickList 驗證",
@@ -1572,9 +1571,7 @@
         "popup": "快顯視窗被封鎖 - 請開啟 bingebase.com/activate 並輸入代碼。"
       },
       "startDevice": "請先開始裝置登入。",
-      "connectedWebhook": "已連線；即時事件回呼已就緒。",
       "connectedDot": "已連線。",
-      "webhookStaged": "已準備好用於即時播放紀錄回報的事件回呼 URL。",
       "notConnectedDot": "未連線。",
       "expiresIn": "{{time}}後過期",
       "clearFailed": "清除失敗",

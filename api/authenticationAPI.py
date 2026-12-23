@@ -2838,15 +2838,6 @@ def register_auth(app, *, log_fn: Optional[Callable[[str, str], None]] = None, p
         cfg = load_config()
         inst = normalize_instance_id(instance)
         p = ensure_instance_block(cfg, "bingebase", inst)
-        try:
-            from providers.auth import _auth_BINGEBASE as bingebase_auth
-
-            if bingebase_auth.ensure_default_webhook(p):
-                save_config(cfg)
-                if isinstance(probe_cache, dict):
-                    probe_cache["bingebase"] = (0.0, False)
-        except Exception:
-            pass
         out = _provider_auth().status_for_block("bingebase", p)
         out["instance"] = inst
         return out

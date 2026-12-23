@@ -932,12 +932,11 @@
       },
       "bingebase": {
         "bingebaseAuthentication": "Aanmelden bij BingeBase",
-        "connectBingebaseWithADeviceCode": "Koppel BingeBase met een apparaatcode en optionele gegevens voor de realtime webhook.",
+        "connectBingebaseWithADeviceCode": "Koppel BingeBase met een apparaatcode. CrossWatch heeft een eigen app-id voor BingeBase, dus er zijn geen sleutels nodig.",
         "connectToBingebase": "Koppelen met BingeBase",
-        "clickConnectBingebaseAndApproveThe": "Klik op BingeBase koppelen en keur de code goed op bingebase.com/activate.\nBingeBase biedt alleen scrobbelen.",
+        "clickConnectBingebaseAndApproveThe": "Klik op BingeBase koppelen en keur de code goed op bingebase.com/activate. Er zijn geen API-sleutels nodig - CrossWatch heeft een eigen app-id voor BingeBase.",
         "enterTheCodeAtBingebaseCom": "Voer de code in op bingebase.com/activate",
-        "realtime": "Realtime",
-        "useTheAutoFilledKodiWebhook": "Gebruik de automatisch ingevulde Kodi-webhook of plak een vervanging"
+        "crosswatchConfirmsBingebaseAccess": "CrossWatch bevestigt de toegang tot BingeBase"
       },
       "flicklist": {
         "flicklistAuthentication": "Aanmelden bij FlickList",
@@ -1572,9 +1571,7 @@
         "popup": "Pop-up geblokkeerd - open bingebase.com/activate en voer de code in."
       },
       "startDevice": "Start eerst een apparaataanmelding.",
-      "connectedWebhook": "Verbonden; realtime webhook klaar.",
       "connectedDot": "Verbonden.",
-      "webhookStaged": "Webhook-URL klaargezet voor realtime scrobbelen.",
       "notConnectedDot": "Niet verbonden.",
       "expiresIn": "Verloopt over {{time}}",
       "clearFailed": "Wissen mislukt",

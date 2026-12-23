@@ -73,8 +73,13 @@ class Pacing:
             movieparadise_http._account(self.movieparadise_slots.pop()).write_lock.release()
 
     def handle(self, kind, args):
-        from cw_platform import movieparadise_http, simkl_http, trakt_http
+        from cw_platform import bingebase_http, movieparadise_http, simkl_http, trakt_http
 
+        if kind == "bingebase_block":
+            return bingebase_http.current_waits(*args)
+        if kind == "bingebase_quota":
+            bingebase_http.record_response(*args)
+            return True
         if kind == "movieparadise_waits":
             return movieparadise_http.current_waits(*args)
         if kind == "movieparadise_response":

@@ -932,12 +932,11 @@
       },
       "bingebase": {
         "bingebaseAuthentication": "Xác thực BingeBase",
-        "connectBingebaseWithADeviceCode": "Kết nối BingeBase bằng mã thiết bị và thông tin thông báo sự kiện thời gian thực tùy chọn.",
+        "connectBingebaseWithADeviceCode": "Kết nối BingeBase bằng mã thiết bị. CrossWatch có sẵn app id BingeBase riêng nên không cần khóa.",
         "connectToBingebase": "Kết nối BingeBase",
-        "clickConnectBingebaseAndApproveThe": "Nhấn Kết nối BingeBase và phê duyệt mã tại bingebase.com/activate.\nBingeBase chỉ cung cấp ghi nhận lượt xem.",
+        "clickConnectBingebaseAndApproveThe": "Nhấn Kết nối BingeBase và phê duyệt mã tại bingebase.com/activate. Không cần khóa API - CrossWatch có sẵn app id BingeBase riêng.",
         "enterTheCodeAtBingebaseCom": "Nhập mã tại bingebase.com/activate",
-        "realtime": "Thời gian thực",
-        "useTheAutoFilledKodiWebhook": "Dùng thông báo sự kiện Kodi được điền sẵn hoặc dán giá trị ghi đè"
+        "crosswatchConfirmsBingebaseAccess": "CrossWatch xác nhận quyền truy cập BingeBase"
       },
       "flicklist": {
         "flicklistAuthentication": "Xác thực FlickList",
@@ -1572,9 +1571,7 @@
         "popup": "Cửa sổ bật lên bị chặn - hãy mở bingebase.com/activate và nhập mã."
       },
       "startDevice": "Hãy bắt đầu đăng nhập thiết bị trước.",
-      "connectedWebhook": "Đã kết nối; thông báo sự kiện thời gian thực đã sẵn sàng.",
       "connectedDot": "Đã kết nối.",
-      "webhookStaged": "Đã chuẩn bị URL thông báo sự kiện cho ghi nhận lượt xem thời gian thực.",
       "notConnectedDot": "Chưa kết nối.",
       "expiresIn": "Hết hạn sau {{time}}",
       "clearFailed": "Xóa thất bại",

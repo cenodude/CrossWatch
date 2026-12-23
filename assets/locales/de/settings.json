@@ -932,12 +932,11 @@
       },
       "bingebase": {
         "bingebaseAuthentication": "BingeBase-Anmeldung",
-        "connectBingebaseWithADeviceCode": "BingeBase mit einem Gerätecode und optionalen Zugangsdaten für den Echtzeit-Webhook verbinden.",
+        "connectBingebaseWithADeviceCode": "Verbinde BingeBase mit einem Gerätecode. CrossWatch bringt eine eigene BingeBase-App-ID mit, es braucht also keine Schlüssel.",
         "connectToBingebase": "Mit BingeBase verbinden",
-        "clickConnectBingebaseAndApproveThe": "Klicke auf «BingeBase verbinden» und bestätige den Code unter bingebase.com/activate.\nBingeBase bietet nur Scrobbeln.",
+        "clickConnectBingebaseAndApproveThe": "Klicke auf «Mit BingeBase verbinden» und bestätige den Code unter bingebase.com/activate. Es braucht keine API-Schlüssel – CrossWatch bringt eine eigene BingeBase-App-ID mit.",
         "enterTheCodeAtBingebaseCom": "Gib den Code auf bingebase.com/activate ein",
-        "realtime": "Echtzeit",
-        "useTheAutoFilledKodiWebhook": "Den automatisch ausgefüllten Kodi-Webhook verwenden oder eine Übersteuerung einfügen"
+        "crosswatchConfirmsBingebaseAccess": "CrossWatch bestätigt den Zugriff auf BingeBase"
       },
       "flicklist": {
         "flicklistAuthentication": "FlickList-Anmeldung",
@@ -1572,9 +1571,7 @@
         "popup": "Popup blockiert – öffne bingebase.com/activate und gib den Code ein."
       },
       "startDevice": "Starte zuerst eine Geräteanmeldung.",
-      "connectedWebhook": "Verbunden, Echtzeit-Webhook bereit.",
       "connectedDot": "Verbunden.",
-      "webhookStaged": "Webhook-URL für Echtzeit-Scrobbeln vorbereitet.",
       "notConnectedDot": "Nicht verbunden.",
       "expiresIn": "Läuft ab in {{time}}",
       "clearFailed": "Leeren fehlgeschlagen",
