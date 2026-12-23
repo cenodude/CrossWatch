@@ -19,7 +19,7 @@ try:  # type: ignore[name-defined]
 except Exception:
     ctx = None  # type: ignore[assignment]
 
-__VERSION__ = "1.1"
+__VERSION__ = "1.2"
 os.environ.setdefault("CW_TRACEARR_UA", http_user_agent("Tracearr", override_env="CW_TRACEARR_UA"))
 __all__ = ["get_manifest", "TRACEARRModule", "OPS"]
 

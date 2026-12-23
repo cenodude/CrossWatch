@@ -945,7 +945,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             if has_frag:
                 frag = f"#s{s:02d}e{e:02d}"
     
-                for src_ids in (_limited_fragment_ids(coord_aliases, it, show_ids), ids):
+                for src_ids in (_limited_fragment_ids(coord_aliases, it, show_ids) if show_ids else ids,):
                     for k, v in src_ids.items():
                         if v is None or str(v) == "":
                             continue
@@ -965,7 +965,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                 s = -1
             if s >= 0:
                 frag = f"#season:{s}"
-                for src_ids in (_limited_fragment_ids(coord_aliases, it, show_ids), ids):
+                for src_ids in (_limited_fragment_ids(coord_aliases, it, show_ids) if show_ids else ids,):
                     for k, v in src_ids.items():
                         if v is None or str(v) == "":
                             continue

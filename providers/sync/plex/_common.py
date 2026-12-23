@@ -2671,6 +2671,18 @@ def _discover_search_title(
         return None
 
 
+def _without_show_ids(item: dict[str, Any]) -> dict[str, Any]:
+    if str(item.get("type") or "").lower() != "episode" or not isinstance(item.get("ids"), Mapping):
+        return item
+    show_ids = item.get("show_ids") if isinstance(item.get("show_ids"), Mapping) else {}
+    item["ids"] = {
+        k: v for k, v in item["ids"].items()
+        if not (k in ("tmdb", "imdb", "tvdb") and v and str(show_ids.get(k) or "") == str(v))
+        and not (k == "guid" and str(v).lower().startswith("plex://show/"))
+    }
+    return item
+
+
 def minimal_from_history_row(
     row: Any,
     *,
@@ -2687,7 +2699,7 @@ def minimal_from_history_row(
     if hit == _FBGUID_NOHIT and (not allow_discover or not persistent):
         return None
     if isinstance(hit, dict) and hit:
-        return dict(hit)
+        return _without_show_ids(dict(hit))
     ids = ids_from_history_row(row)
     kind = str((_row_get(row, "type") or "movie")).lower()
     m = _build_minimal_from_row(row, ids)
@@ -2786,6 +2798,13 @@ def minimal_from_history_row(
             def _pairs(d: Mapping[str, Any] | None) -> set[tuple[str, str]]:
                 return {(k, v) for (k, v) in (d or {}).items() if k in ("tmdb", "imdb", "tvdb") and v}
 
+            show_row = kind == "episode" and str(nd.get("type") or "").lower() != "episode"
+            if show_row:
+                nd = dict(nd)
+                if str(nd.get("type") or "").lower() in ("show", "series"):
+                    nd["show_ids"] = {**{k: v for k, v in (nd.get("ids") or {}).items() if k in ("tmdb", "imdb", "tvdb")},
+                                      **(nd.get("show_ids") or {})}
+                nd["ids"] = {}
             cur_ids = _pairs(m.get("ids"))
             new_ids = _pairs(nd.get("ids"))
             overlap_ok = not cur_ids or not new_ids or bool(cur_ids & new_ids)

@@ -155,7 +155,7 @@ def _episode_item(row: Mapping[str, Any], watched_at: str, show_ids: Mapping[str
     show = {k: v for k, v in show_ids.items() if k in _EXT_ID_KEYS and v}
     if not show:
         return None
-    ids = _ext_ids(row) or dict(show)
+    ids = _ext_ids(row)
     local = _local_key(row)
     rk = _first_text(row.get("rating_key"))
     if local and rk:

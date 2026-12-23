@@ -229,12 +229,13 @@ def test_unlinked_episode_without_show_ids_is_dropped() -> None:
     assert history.build_index(_adapter(_Client([[unlinked]]))) == {}
 
 
-def test_episode_without_own_ids_keeps_the_show_ids() -> None:
+def test_episode_without_own_ids_does_not_take_the_show_ids() -> None:
     row = _episode(imdb_id=None, tmdb_id=None, tvdb_id=None)
 
     item = history.build_index(_adapter(_Client([[row]])))["tmdb:103516#s04e09"]
 
-    assert item["ids"] == {**SHOW_IDS, "plex": "48793"}
+    assert item["ids"] == {"plex": "48793"}
+    assert item["show_ids"] == SHOW_IDS
 
 
 def test_movie_with_only_a_local_key_is_dropped() -> None:
