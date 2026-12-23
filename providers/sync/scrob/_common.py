@@ -49,6 +49,7 @@ PATH_WEBHOOK_KODI = "webhooks/kodi"
 PATH_WEBHOOK_KODI_RATING = "webhooks/kodi/rating"
 PATH_WEBHOOK_JELLYFIN = "webhooks/jellyfin"
 PATH_SHOW = "shows/{tmdb_id}"
+PATH_SHOW_SEASON = "shows/{tmdb_id}/season/{season}"
 PATH_SHOW_EPISODE = "shows/{tmdb_id}/season/{season}/{episode}"
 
 HISTORY_PAGE_MAX = 100
@@ -376,6 +377,26 @@ def episode_lookup(adapter: Any, item: Mapping[str, Any]) -> dict[str, int]:
     return {key: value for key, value in found.items() if value}
 
 
+def season_episode_ids(adapter: Any, tmdb: int, season: int) -> dict[int, int]:
+    try:
+        resp = scrob_request(adapter, "GET", PATH_SHOW_SEASON.format(tmdb_id=tmdb, season=season))
+    except requests.RequestException as exc:
+        _dbg("lookup", "season_lookup_failed", tmdb=tmdb, season=season, error=type(exc).__name__)
+        return {}
+    if not ok_status(resp):
+        _dbg("lookup", "season_lookup_failed", tmdb=tmdb, season=season, status=int(resp.status_code))
+        return {}
+    rows = mapping(safe_json(resp)).get("episodes")
+    found: dict[int, int] = {}
+    for row in map(mapping, rows if isinstance(rows, list) else []):
+        episode = positive_int(row.get("canonical_episode_number"))
+        ident = positive_int(row.get("tmdb_id"))
+        if as_int(row.get("canonical_season_number")) == season and episode and ident:
+            found[episode] = ident
+    _dbg("lookup", "season_lookup", tmdb=tmdb, season=season, episodes=len(found))
+    return found
+
+
 def year_of(media: Mapping[str, Any]) -> int | None:
     raw = str(media.get("release_date") or "").strip()
     if len(raw) >= 4 and raw[:4].isdigit():
@@ -663,6 +684,7 @@ __all__ = [
     "PATH_WEBHOOK_KODI_RATING",
     "PATH_WEBHOOK_JELLYFIN",
     "PATH_SHOW",
+    "PATH_SHOW_SEASON",
     "PATH_SHOW_EPISODE",
     "HISTORY_PAGE_MAX",
     "WATCH_SOURCE",
@@ -693,6 +715,7 @@ __all__ = [
     "positive_int",
     "safe_json",
     "scrob_request",
+    "season_episode_ids",
     "show_ids_for_scrob",
     "show_tvdb_for",
     "url_for",

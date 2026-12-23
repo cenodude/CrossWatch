@@ -23,7 +23,7 @@ try:  # type: ignore[name-defined]
 except Exception:
     ctx = None  # type: ignore[assignment]
 
-__VERSION__ = "1.7"
+__VERSION__ = "1.8"
 _MANUAL_RATING_SCALE = {"step": 1}
 _UNKNOWN_DATES = {
     "read": True, "write": True,
