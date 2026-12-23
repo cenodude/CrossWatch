@@ -747,11 +747,15 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     if (!rail) return;
     const items = [...rail.children];
     items.forEach(node => { node.hidden = false; });
+    const style = getComputedStyle(rail);
+    if (style.display === "flex") {
+      rail.classList.toggle("is-off", !items.length);
+      return;
+    }
     if (!items.length || !rail.clientHeight) {
       rail.classList.add("is-off");
       return;
     }
-    const style = getComputedStyle(rail);
     const cols = style.gridTemplateColumns.split(" ").filter(Boolean).length || 1;
     const gap = parseFloat(style.rowGap) || 0;
     const rowHeight = items[0].getBoundingClientRect().height || 1;

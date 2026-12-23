@@ -19,9 +19,9 @@ const titles={
   27:{count:2,items:[['Older Movie','movie',503],['Today Movie','movie',501]]},
   20:{count:1,items:[['No Art Title','movie','']]},
 };
-const activity=art=>({available:true,days,start:5,art,runs:Array.from({length:days},(_,i)=>i%3?0:1),features:{watchlist:{added:Array.from({length:days},(_,i)=>i===29?2:0),removed:Array(days).fill(0),updated:Array(days).fill(0),week:2,month:5,last:[2,0,0],titles}}});
+const activity=(art,extra=0)=>({available:true,days,start:5,art,runs:Array.from({length:days},(_,i)=>i%3?0:1),features:{watchlist:{added:Array.from({length:days},(_,i)=>i===29?2:0),removed:Array(days).fill(0),updated:Array(days).fill(0),week:2,month:5,last:[2,0,0],titles:extra?{...titles,10:{count:extra,items:Array.from({length:extra},(_,i)=>[`Extra ${i+1}`,'movie',600+i])}}:titles}}});
 
-async function openPage(t,{width=1440,height=1000,theme='flat-dark',art=true,cardHeight=''}={}){
+async function openPage(t,{width=1440,height=1000,theme='flat-dark',art=true,cardHeight='',extra=0}={}){
   const browser=await chromium.launch({headless:true});
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width,height:1200}});
@@ -52,7 +52,7 @@ async function openPage(t,{width=1440,height=1000,theme='flat-dark',art=true,car
       try{return route.fulfill({body:await readFile(new URL('..'+url.pathname,import.meta.url)),contentType:url.pathname.endsWith('.css')?'text/css':url.pathname.endsWith('.svg')?'image/svg+xml':url.pathname.endsWith('.woff2')?'font/woff2':'text/javascript'});}
       catch{return route.fulfill({status:404,body:''});}
     }
-    if(url.pathname==='/api/insights') return route.fulfill({json:{features:{watchlist:{now:5,week:2,month:5,added:2,removed:0,providers:{PLEX:5},providers_active:{PLEX:true}}},history:[],activity:activity(art)}});
+    if(url.pathname==='/api/insights') return route.fulfill({json:{features:{watchlist:{now:5,week:2,month:5,added:2,removed:0,providers:{PLEX:5},providers_active:{PLEX:true}}},history:[],activity:activity(art,extra)}});
     if(url.pathname==='/api/config') return route.fulfill({json:{ui:{},pairs:[]}});
     if(url.pathname.startsWith('/api/')) return route.fulfill({json:{ok:true}});
     return route.fulfill({contentType:'text/html',body});
@@ -113,8 +113,25 @@ test('Statistics rail hides when the card has no free space and posters in the s
   await stack.last().waitFor();
   await stack.last().click();
   assert.equal(await page.evaluate(()=>window.opened.at(-1)?.title),'Today Movie');
-  await page.setViewportSize({width:390,height:900});
-  assert.equal(await page.locator('#stat-activity-rail').isVisible(),false);
+  assert.deepEqual(errors,[]);
+});
+
+for (const art of [true,false]) test(`Statistics rail is a swipe row on mobile ${art?'with':'without'} art`,async t=>{
+  const {page,errors}=await openPage(t,{width:390,height:900,art,extra:10});
+  const rail=page.locator('#stat-activity-rail');
+  await rail.waitFor();
+  assert.equal(await rail.evaluate(el=>getComputedStyle(el).display),'flex');
+  assert.equal((await visibleRail(page)).length,14);
+  const box=await rail.evaluate(el=>({scroll:el.scrollWidth>el.clientWidth,top:el.getBoundingClientRect().top>=document.querySelector('.cw-stats-activity-axis').getBoundingClientRect().bottom,page:document.documentElement.scrollWidth>innerWidth}));
+  assert.deepEqual(box,{scroll:true,top:true,page:false});
+  const width=await page.locator('#stats-card').evaluate(el=>el.getBoundingClientRect().width);
+  await rail.evaluate(el=>{el.scrollLeft=400;});
+  await page.locator('#stat-activity-strip .cw-stats-activity-day').last().click();
+  assert.equal(await page.locator('#stats-card').evaluate(el=>el.getBoundingClientRect().width),width);
+  await page.screenshot({path:`.tmp/stats-rail-mobile-${art?'art':'list'}.png`});
+  await rail.locator('.cw-stats-rail-item').first().scrollIntoViewIfNeeded();
+  await rail.locator('.cw-stats-rail-item').first().click();
+  assert.equal(await page.evaluate(()=>window.opened.at(-1)?.title),'Today Movie');
   assert.deepEqual(errors,[]);
 });
 
