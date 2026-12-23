@@ -21,10 +21,12 @@ from ._common import (
     error_of,
     ids_for_scrob,
     iso_z,
+    mapping,
     ok_status,
     positive_int,
     safe_json,
     scrob_request,
+    season_episode_ids,
     show_ids_for_scrob,
     year_of,
     _dbg,
@@ -352,6 +354,22 @@ def _payload_for(item: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | None:
     return (PATH_COLLECT, {"tmdb_id": tmdb, "media_type": MEDIA_TYPE_MOVIE}) if tmdb else None
 
 
+def _with_episode_tmdb(adapter: Any, item: Mapping[str, Any], seasons: dict[tuple[int, int], dict[int, int]]) -> Mapping[str, Any]:
+    if _scope(item) != "episode":
+        return item
+    show_tmdb = positive_int(show_ids_for_scrob(item).get("tmdb_id"))
+    season = as_int(item.get("season"))
+    episode = positive_int(item.get("episode"))
+    if not show_tmdb or season is None or season < 0 or not episode:
+        return item
+    if (show_tmdb, season) not in seasons:
+        seasons[show_tmdb, season] = season_episode_ids(adapter, show_tmdb, season)
+    tmdb = seasons[show_tmdb, season].get(episode)
+    if not tmdb:
+        return item
+    return {**item, "ids": {**mapping(item.get("ids")), "tmdb": str(tmdb)}}
+
+
 def _remove_params(item: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | None:
     scope = _scope(item)
     if scope == "show":
@@ -467,6 +485,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
     batch_coverage = _episode_coverage(resolved)
     live_coverage: dict[int, set[int]] | None = None
     live_loaded = False
+    seasons: dict[tuple[int, int], dict[int, int]] = {}
     for item, wanted in zip(batch, resolved):
         key = _key_of(item)
         if not key:
@@ -490,7 +509,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
                 skipped.append(key)
                 _dbg(FEATURE, "container_covered_by_episodes", key=key, show_tmdb=target[0], season=target[1])
                 continue
-        payload = _payload_for(wanted)
+        payload = _payload_for(wanted) or _payload_for(_with_episode_tmdb(adapter, wanted, seasons))
         if payload is None:
             unresolved_keys.append(key)
             unresolved.append({"key": key, "status": "missing_supported_id_or_type", "reason": "missing_supported_id_or_type", "item": id_minimal(item)})
