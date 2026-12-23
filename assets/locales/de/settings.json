@@ -5144,6 +5144,7 @@
       "noInstance": "Keine eingerichtete Instanz",
       "traktResets": "Trakt-Zurücksetzungen bei erneutem Schauen übernehmen",
       "needsVip": "braucht Trakt VIP",
+      "needsBingebasePro": "braucht BingeBase PRO",
       "readCloud": "Cloud-Verlauf lesen",
       "includeCloud": "Plex-Cloud-Verlauf einbeziehen",
       "writeCloud": "In die Cloud schreiben (Ausweichlösung)"

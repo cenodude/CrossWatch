@@ -5144,6 +5144,7 @@
       "noInstance": "没有已设置的实例",
       "traktResets": "跟随 Trakt 重看重置",
       "needsVip": "需要 Trakt VIP",
+      "needsBingebasePro": "需要 BingeBase PRO",
       "readCloud": "读取云端观看记录",
       "includeCloud": "包含 Plex 云端观看记录",
       "writeCloud": "写入云端备援"

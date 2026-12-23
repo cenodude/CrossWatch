@@ -671,7 +671,7 @@ def _selected_viewings(ops, config, provider, instance, feature, selected, cfg, 
     return live, _match_viewings(selected, live, cfg, same_account=same_account), False
 
 
-PLAY_ID_FIELDS = (*EVENT_ID_FIELDS, "_movieparadise_play_id")
+PLAY_ID_FIELDS = (*EVENT_ID_FIELDS, "_movieparadise_play_id", "_bingebase_play_id")
 
 
 def _has_play_id(provider, row):

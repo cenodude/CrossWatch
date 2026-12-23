@@ -5144,6 +5144,7 @@
       "noInstance": "No configured instance",
       "traktResets": "Follow Trakt rewatch resets",
       "needsVip": "needs Trakt VIP",
+      "needsBingebasePro": "needs BingeBase PRO",
       "readCloud": "Read cloud history",
       "includeCloud": "Include Plex cloud history",
       "writeCloud": "Write cloud fallback"

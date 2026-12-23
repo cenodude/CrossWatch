@@ -420,6 +420,7 @@ def test_plex_webhook_ratings_forward_to_every_dispatcher_sink(monkeypatch) -> N
         "flicklist": {"api_key": "flicklist-token", "instances": {"flicklist-profile": {"api_key": "flicklist-token"}}},
         "wetrakr": {"instances": {"wetrakr-profile": {"access_token": "wetrakr-token"}}},
         "movieparadise": {"instances": {"movieparadise-profile": {"access_token": "movieparadise-token"}}},
+        "bingebase": {"instances": {"bingebase-profile": {"access_token": "bingebase-token"}}},
         "kitsu": {"instances": {"kitsu-profile": {"access_token": "kitsu-token"}}},
         "myanimelist": {"instances": {"myanimelist-profile": {"access_token": "mal-token"}}},
         "silo": {"instances": {"silo-profile": {"server_url": "http://silo.test", "access_token": "silo-token", "refresh_token": "r", "profile_id": "p-1"}}},

@@ -74,7 +74,7 @@ def _completed(ev, cfg):
     scrobble = cfg.get("scrobble") or {}
     watch = scrobble.get("watch") or {}
     sink = str(watch.get("route_sink") or "").lower()
-    shared_threshold = sink in {"myanimelist", "kitsu", "wetrakr", "movieparadise", "plex", "jellyfin", "emby", "kodi", "silo", "tofa"}
+    shared_threshold = sink in {"myanimelist", "kitsu", "wetrakr", "movieparadise", "bingebase", "plex", "jellyfin", "emby", "kodi", "silo", "tofa"}
     threshold = None if shared_threshold else (scrobble.get(sink) or {}).get("watched_at")
     if threshold is None:
         threshold = (scrobble.get("trakt") or {}).get("watched_at", 90)

@@ -40,6 +40,7 @@ from .adapters.stremio import StremioPlaybackAdapter
 from .adapters.trakt import TraktPlaybackAdapter
 from .adapters.wetrakr import WeTrakrPlaybackAdapter
 from .adapters.movieparadise import MovieParadisePlaybackAdapter
+from .adapters.bingebase import BingeBasePlaybackAdapter
 from .models import PlaybackActionResult, PlaybackCapabilities, PlaybackListResult, clean_mapping, utc_now_iso
 
 
@@ -48,7 +49,7 @@ CACHE_TTL_SECONDS = 300.0
 SNAPSHOT_RETENTION_SECONDS = 24 * 60 * 60
 MAX_WORKERS = 6
 FIRST_RESPONSE_SECONDS = 2.5
-PHASE1_PROVIDERS = ("crosswatch", "trakt", "simkl", "mdblist", "publicmetadb", "wetrakr", "movieparadise", "punchplay", "flicklist", "plex", "emby", "jellyfin", "nuvio", "kodi", "stremio", "floppy", "scrob", "silo", "tofa")
+PHASE1_PROVIDERS = ("crosswatch", "trakt", "simkl", "mdblist", "publicmetadb", "wetrakr", "movieparadise", "bingebase", "punchplay", "flicklist", "plex", "emby", "jellyfin", "nuvio", "kodi", "stremio", "floppy", "scrob", "silo", "tofa")
 SORT_VALUES = {"last_updated", "progress_high", "progress_low", "remaining_time", "rating_high", "title", "provider"}
 LIVE_MEDIA_PROVIDERS = {"plex", "emby", "jellyfin", "kodi"}
 LIVE_ACTIVE_STATES = {"playing", "paused", "buffering"}
@@ -915,6 +916,7 @@ def _instance_label(cfg: Mapping[str, Any], provider: str, instance_id: str) -> 
         "publicmetadb": "PublicMetaDB",
         "wetrakr": "WeTrakr",
         "movieparadise": "Movie Paradise",
+        "bingebase": "BingeBase",
         "plex": "Plex",
         "emby": "Emby",
         "jellyfin": "Jellyfin",
@@ -974,6 +976,7 @@ def _profile_has_explicit_identity(cfg: Mapping[str, Any], provider: str, instan
         "simkl": ("access_token", "token", "oauth.access_token"),
         "wetrakr": ("access_token", "refresh_token"),
         "movieparadise": ("access_token", "refresh_token"),
+        "bingebase": ("access_token", "refresh_token"),
         "mdblist": ("access_token", "api_key", "key"),
         "publicmetadb": ("api_key",),
         "plex": (
@@ -1060,6 +1063,7 @@ class PlaybackProgressService:
             "trakt": TraktPlaybackAdapter(),
             "wetrakr": WeTrakrPlaybackAdapter(),
             "movieparadise": MovieParadisePlaybackAdapter(),
+            "bingebase": BingeBasePlaybackAdapter(),
             "simkl": SimklPlaybackAdapter(),
             "mdblist": MDBListPlaybackAdapter(),
             "publicmetadb": PublicMetaDBPlaybackAdapter(),

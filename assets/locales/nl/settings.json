@@ -5144,6 +5144,7 @@
       "noInstance": "Geen ingestelde instantie",
       "traktResets": "Trakt-herbekijkresets volgen",
       "needsVip": "vereist Trakt VIP",
+      "needsBingebasePro": "vereist BingeBase PRO",
       "readCloud": "Cloudgeschiedenis lezen",
       "includeCloud": "Plex-cloudgeschiedenis meenemen",
       "writeCloud": "Cloudterugval schrijven"

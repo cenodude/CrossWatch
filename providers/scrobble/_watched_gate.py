@@ -55,6 +55,12 @@ def _declared(sink: str) -> Mapping[str, Any]:
 
 
 @lru_cache(maxsize=64)
+def scrobble_watch_maximum(sink: str) -> float | None:
+    name = str(sink or "").strip().lower()
+    return _percent((_declared(name) if name.isidentifier() else {}).get("max_percent"))
+
+
+@lru_cache(maxsize=64)
 def scrobble_watch_policy(sink: str) -> WatchPolicy:
     name = str(sink or "").strip().lower()
     block = _declared(name) if name.isidentifier() else {}

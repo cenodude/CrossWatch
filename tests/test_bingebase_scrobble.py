@@ -1,358 +1,315 @@
-# CrossWatch BingeBase scrobble tests
+# tests/test_bingebase_scrobble.py
+# CrossWatch - BingeBase v1 scrobble delivery, sessions, watched threshold and outcomes
+# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
-import json
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from providers.scrobble.bingebase import sink
+from providers.scrobble.scrobble import ScrobbleEvent
 
-class _Resp:
-    def __init__(self, status_code: int = 200, payload: Any = None) -> None:
-        self.status_code = status_code
-        self._payload = payload if payload is not None else {}
-        self.text = json.dumps(self._payload)
-        self.headers: dict[str, str] = {}
-
-    def json(self) -> Any:
-        return self._payload
-
-
-class Event:
-    def __init__(self, **kw: Any) -> None:
-        self.action = kw.get("action", "start")
-        self.media_type = kw.get("media_type", "movie")
-        self.ids = kw.get("ids", {"tmdb": "550", "imdb": "tt0137523"})
-        self.title = kw.get("title", "Fight Club")
-        self.year = kw.get("year", 1999)
-        self.season = kw.get("season")
-        self.number = kw.get("number")
-        self.progress = kw.get("progress", 10.0)
-        self.account = kw.get("account", "user@example.com")
-        self.server_uuid = kw.get("server_uuid", "srv-1")
-        self.session_key = kw.get("session_key", "sess-1")
-        self.raw = kw.get("raw", {})
-        self.position_ms = kw.get("position_ms")
-        self.duration_ms = kw.get("duration_ms")
-
-
-WEBHOOK_URL = "https://bingebase.com/api/webhooks/jellyfin?token=secret-token"
-KODI_WEBHOOK_URL = "https://bingebase.com/webhooks/kodi/device-access"
-CFG = {
-    "bingebase": {"webhook_url": WEBHOOK_URL, "access_token": "device-access", "api_key": "bearer-secret"},
-    "scrobble": {"watch": {"watched_at": 90}},
+CFG: dict[str, Any] = {
+    "bingebase": {"access_token": "bb_at", "refresh_token": "bb_rt", "watched_percent": 90},
+    "scrobble": {"trakt": {"watched_at": 90}},
 }
 
 
+class _Resp:
+    def __init__(self, status: int = 200, payload: Any = None, headers: dict[str, str] | None = None) -> None:
+        self.status_code = status
+        self.payload = payload if payload is not None else {"status": "updated", "action": "start"}
+        self.headers = headers or {}
+
+    def json(self) -> Any:
+        return self.payload
+
+
+def event(**changes: Any) -> ScrobbleEvent:
+    return ScrobbleEvent(**{**dict(action="start", media_type="movie", ids={"tmdb": "550", "imdb": "tt0137523"},
+                                  title="Fight Club", year=1999, season=None, number=None, progress=10, account="tester",
+                                  server_uuid="server", session_key="session", raw={}), **changes})
+
+
+EPISODE: dict[str, Any] = dict(media_type="episode", title="Severance", season=1, number=2,
+                               ids={"tmdb": "5978363", "tmdb_show": "95396", "tvdb_show": "371980"})
+ADDED = {"status": "added", "action": "scrobble", "play_id": 77}
+
+
 @pytest.fixture()
-def sink(monkeypatch: pytest.MonkeyPatch):
-    from providers.scrobble.bingebase.sink import BingeBaseSink
-
+def live(monkeypatch: pytest.MonkeyPatch):
     calls: list[dict[str, Any]] = []
-    s = BingeBaseSink(cfg_provider=lambda: dict(CFG))
+    answers: list[Any] = []
+    archived: list[dict[str, Any]] = []
+    completed: list[dict[str, Any]] = []
+    removed: list[Any] = []
+    thresholds: list[dict[str, Any]] = []
 
-    def fake_post(url: str, **kwargs: Any) -> _Resp:
-        calls.append({"url": url, **kwargs})
-        return _Resp(200, {})
+    def fake(session: Any, method: str, url: str, **kwargs: Any) -> _Resp:
+        calls.append({"method": method, "url": url, **kwargs})
+        nxt = answers.pop(0) if answers else _Resp()
+        if isinstance(nxt, BaseException):
+            raise nxt
+        return nxt
 
-    monkeypatch.setattr(s.session, "post", fake_post)
-    return s, calls
+    monkeypatch.setattr(sink.auth, "request_with_auth", fake)
+    monkeypatch.setattr(sink.auth, "set_watched_percent", lambda cfg, **kw: thresholds.append(kw) or True)
+    monkeypatch.setattr(sink, "record_watch", lambda *a, **kw: archived.append(kw))
+    monkeypatch.setattr(sink, "record_scrobble_event", lambda *a, **kw: completed.append(kw))
+    monkeypatch.setattr(sink, "remove_across_providers_by_ids", lambda *a, **kw: removed.append((a, kw)))
+
+    yield SimpleNamespace(calls=calls, answers=answers, archived=archived, completed=completed, removed=removed,
+                          thresholds=thresholds, sink=sink.BingeBaseSink(lambda: CFG))
 
 
-def test_sink_is_registered_for_webhook_and_watcher_destinations() -> None:
-    from providers.scrobble.bingebase.sink import BingeBaseSink
-    from providers.scrobble.routes import ROUTE_RATING_SINKS, ROUTE_SINKS, build_route_cfg, normalize_route
+def paths(live) -> list[str]:
+    return [call["url"].rsplit("/v1", 1)[-1] for call in live.calls]
+
+
+def bodies(live) -> list[dict[str, Any]]:
+    return [call["json"] for call in live.calls]
+
+
+def test_sink_is_registered_for_webhook_watcher_and_rating_destinations() -> None:
+    from providers.scrobble.routes import ROUTE_RATING_SINKS, ROUTE_SINKS
     from providers.scrobble.watch_manager import _make_sink
     from providers.webhooks.config import sink_configured, webhook_sinks
     from providers.webhooks.dispatch import _make_sink as make_webhook_sink
 
-    route = normalize_route({"id": "R1", "provider": "plex", "sink": "bingebase"}, "R1")
-    view = build_route_cfg(CFG, route)
-
-    assert "bingebase" in ROUTE_SINKS
-    assert "bingebase" not in ROUTE_RATING_SINKS
-    assert route["sink"] == "bingebase"
-    assert view["bingebase"]["webhook_url"] == WEBHOOK_URL
+    assert {"bingebase"} <= ROUTE_SINKS & ROUTE_RATING_SINKS
     assert sink_configured(CFG, "bingebase", "default") is True
-    assert isinstance(_make_sink("bingebase", lambda: dict(CFG), "default"), BingeBaseSink)
-    assert isinstance(make_webhook_sink("bingebase", "default", lambda: dict(CFG)), BingeBaseSink)
-
-    cfg = {**CFG, "scrobble": {"webhook": {"sinks": ["bingebase"]}}}
-    assert "bingebase" in webhook_sinks(cfg, "plex", "default")
-
-
-def test_movie_payload_shape(sink) -> None:
-    s, calls = sink
-
-    s.send(Event(action="start", progress=12.3456))
-    payload = calls[0]["json"]
-
-    assert calls[0]["url"] == WEBHOOK_URL
-    assert calls[0]["headers"]["Authorization"] == "Bearer bearer-secret"
-    assert payload["Event"] == "playback.start"
-    assert payload["NotificationType"] == "PlaybackStart"
-    assert payload["Percentage"] == 12.3
-    assert payload["Item"]["Name"] == "Fight Club"
-    assert payload["Item"]["Type"] == "Movie"
-    assert payload["Item"]["ProductionYear"] == 1999
-    assert payload["Item"]["ProviderIds"] == {"Tmdb": "550", "Imdb": "tt0137523"}
+    assert sink_configured({"bingebase": {"webhook_url": "https://bingebase.com/x"}}, "bingebase", "default") is False
+    assert isinstance(_make_sink("bingebase", lambda: dict(CFG), "default"), sink.BingeBaseSink)
+    assert isinstance(make_webhook_sink("bingebase", "default", lambda: dict(CFG)), sink.BingeBaseSink)
+    assert "bingebase" in webhook_sinks({**CFG, "scrobble": {"webhook": {"sinks": ["bingebase"]}}}, "plex", "default")
 
 
-def test_episode_payload_shape(sink) -> None:
-    s, calls = sink
-
-    s.send(Event(
-        action="pause",
-        media_type="episode",
-        title="Severance",
-        season=1,
-        number=2,
-        ids={"tmdb": "5978363", "imdb": "tt11280740", "tmdb_show": "95396"},
-        progress=45,
-    ))
-    item = calls[0]["json"]["Item"]
-
-    assert calls[0]["json"]["Event"] == "playback.pause"
-    assert item["Type"] == "Episode"
-    assert item["SeriesName"] == "Severance"
-    assert item["ParentIndexNumber"] == 1
-    assert item["IndexNumber"] == 2
-    assert item["ProviderIds"] == {"Tmdb": "5978363", "Imdb": "tt11280740", "ShowTmdb": "95396"}
+def test_media_payload_sends_ids_and_show_coordinates_never_a_lone_episode_id() -> None:
+    assert sink.media_payload(event()) == {"type": "movie", "ids": {"tmdb": 550, "imdb": "tt0137523"}}
+    assert sink.media_payload(event(**EPISODE)) == {
+        "type": "episode", "show": {"ids": {"tmdb": 95396, "tvdb": 371980}}, "season": 1, "number": 2, "ids": {"tmdb": 5978363}}
+    same_as_show = event(**{**EPISODE, "ids": {"tmdb": "95396", "tmdb_show": "95396"}})
+    assert "ids" not in sink.media_payload(same_as_show)
 
 
-def test_kodi_webhook_uses_kodi_payload_shape(monkeypatch: pytest.MonkeyPatch) -> None:
-    from providers.scrobble.bingebase.sink import BingeBaseSink
+def test_episode_without_show_ids_fails_without_a_request(live) -> None:
+    res = live.sink.send(event(**{**EPISODE, "ids": {"tmdb": "5978363"}}))
+
+    assert res["ok"] is False and res["retryable"] is False
+    assert live.calls == []
+    assert live.archived[-1]["status"] == "fail"
+
+
+def test_start_posts_session_progress_and_duration(live) -> None:
+    res = live.sink.send(event(progress=12.3456, duration_ms=8_340_000))
+
+    assert res == {"ok": True, "action": "start"}
+    assert paths(live) == ["/scrobble/start"]
+    body = bodies(live)[0]
+    assert body["session_id"].startswith("cw-")
+    assert body["progress"] == 12.3
+    assert body["duration_seconds"] == 8340
+    assert body["type"] == "movie" and body["ids"] == {"tmdb": 550, "imdb": "tt0137523"}
+
+
+def test_watched_threshold_follows_the_global_setting_and_is_clamped(live) -> None:
+    live.sink.send(event())
+
+    assert live.thresholds == [{"instance_id": "default", "percent": 90}]
+    assert sink.auth.watched_percent_for({"scrobble": {"trakt": {"watched_at": 30}}}) == 50
+    assert sink.auth.watched_percent_for({"scrobble": {"trakt": {"watched_at": 99}}}) == 95
+    assert sink.auth.watched_percent_for({}) == sink.auth.DEFAULT_WATCHED_PERCENT
+
+
+def test_threshold_is_sent_once_per_playback_even_when_refused(live, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sink.auth, "set_watched_percent", lambda cfg, **kw: live.thresholds.append(kw) and False)
+    live.answers.extend([_Resp(), _Resp(payload={"status": "updated", "action": "pause"}), _Resp(payload=ADDED), _Resp()])
+
+    live.sink.send(event(progress=10))
+    live.sink.send(event(action="pause", progress=50))
+    live.sink.send(event(action="stop", progress=95))
+    assert len(live.thresholds) == 1
+
+    live.sink.send(event(progress=1))
+    assert len(live.thresholds) == 2
+
+
+def test_one_session_id_per_play_and_new_one_after_stop(live) -> None:
+    live.answers.extend([_Resp(), _Resp(payload={"status": "updated", "action": "pause"}), _Resp(payload=ADDED), _Resp()])
+
+    live.sink.send(event(progress=10))
+    live.sink.send(event(action="pause", progress=50))
+    live.sink.send(event(action="stop", progress=95))
+    live.sink.send(event(progress=1))
+
+    ids = [body["session_id"] for body in bodies(live)]
+    assert ids[0] == ids[1] == ids[2] and ids[3] != ids[0]
+
+
+def test_completed_stop_records_the_play_once(live) -> None:
+    live.answers.append(_Resp(payload=ADDED))
+
+    assert live.sink.send(event(action="stop", progress=97)) == {"ok": True, "action": "scrobble", "completed": True}
+    assert live.sink.send(event(action="stop", progress=98)) == {"ok": True, "log_status": "skipped", "reason": "session_completed"}
+
+    assert paths(live) == ["/scrobble/stop"]
+    assert len(live.completed) == 1
+    assert live.completed[0]["target"] == "bingebase" and live.completed[0]["progress"] == 97.0
+    assert live.archived[-1]["status"] == "ok"
+
+
+def test_stop_below_the_threshold_is_sent_as_pause_and_not_recorded(live) -> None:
+    for progress in (60, 70, 80):
+        live.sink.send(event(action="stop", progress=progress))
+
+    assert paths(live) == ["/scrobble/pause"] * 3
+    assert live.completed == []
+
+
+def test_stop_answered_as_pause_keeps_a_resume_point_only(live) -> None:
+    live.answers.append(_Resp(payload={"status": "updated", "action": "pause"}))
+
+    assert live.sink.send(event(action="stop", progress=92)) == {"ok": True, "action": "pause"}
+    assert live.completed == []
+
+
+def test_jump_to_the_end_is_kept_as_a_pause(live) -> None:
+    live.sink.send(event(progress=20))
+    live.sink.send(event(action="stop", progress=99))
+
+    assert paths(live) == ["/scrobble/start", "/scrobble/pause"]
+    assert bodies(live)[1]["progress"] == 20
+
+
+def test_play_within_the_rewatch_window_is_skipped(live) -> None:
+    live.answers.append(_Resp(payload={"status": "existing", "reason": "recent_play", "action": "scrobble"}))
+
+    res = live.sink.send(event(action="stop", progress=96))
+
+    assert res["log_status"] == "skipped" and res["reason"] == "rewatch_window"
+    assert live.completed == []
+    assert live.archived[-1]["reason"] == "rewatch_window"
+
+
+def test_refused_media_is_a_permanent_failure(live) -> None:
+    live.answers.append(_Resp(payload={"status": "not_found", "reason": "ids_not_found"}))
+
+    res = live.sink.send(event(action="stop", progress=96))
+
+    assert res == {"ok": False, "error": "ids_not_found", "retryable": False}
+    assert live.archived[-1]["status"] == "fail"
+
+
+def test_skipped_start_is_logged_as_skipped(live) -> None:
+    live.answers.append(_Resp(payload={"status": "skipped", "reason": "already_ended"}))
+
+    assert live.sink.send(event(progress=40)) == {"ok": True, "log_status": "skipped", "reason": "already_ended"}
+
+
+@pytest.mark.parametrize(("status", "retryable"), [(500, True), (503, True), (404, False)])
+def test_http_failures_report_retryable(live, status: int, retryable: bool) -> None:
+    live.answers.append(_Resp(status, {"code": "boom"}))
+
+    res = live.sink.send(event(action="stop", progress=96))
+
+    assert res["ok"] is False and res["retryable"] is retryable
+    assert live.completed == []
+
+
+def test_start_progress_step_and_pause_debounce_save_requests(live) -> None:
+    live.sink.send(event(progress=10))
+    assert live.sink.send(event(progress=20))["reason"] == "progress_step"
+    live.sink.send(event(action="pause", progress=40))
+    assert live.sink.send(event(action="pause", progress=40))["reason"] == "debounced"
+    assert live.sink.send(event(progress=99.5))["reason"] == "start_suppressed"
+
+    assert paths(live) == ["/scrobble/start", "/scrobble/pause"]
+
+
+@pytest.mark.parametrize("block", [{}, {"access_token": "bb_at"}, {"access_token": "bb_at", "refresh_token": "bb_rt", "auth_error": "reconnect_required"}])
+def test_unconnected_account_sends_nothing(live, block: dict[str, Any]) -> None:
+    res = sink.BingeBaseSink(lambda: {"bingebase": block}).send(event())
+
+    assert res == {"ok": True, "log_status": "skipped", "reason": "not_configured"}
+    assert live.calls == []
+
+
+def test_auto_remove_runs_after_a_recorded_play_when_enabled(live) -> None:
+    cfg = {**CFG, "scrobble": {**CFG["scrobble"], "delete_plex": True, "delete_plex_types": ["movie"]}}
+    live.answers.append(_Resp(payload=ADDED))
+
+    sink.BingeBaseSink(lambda: cfg).send(event(action="stop", progress=97))
+
+    assert len(live.removed) == 1
+    assert live.removed[0][1]["scope"] == "bingebase:default"
+
+
+def test_profile_sink_uses_its_own_account(live) -> None:
+    cfg = {**CFG, "bingebase": {**CFG["bingebase"], "instances": {"P01": {"access_token": "bb_p01", "refresh_token": "bb_rt", "watched_percent": 90}}}}
+
+    sink.BingeBaseSink(lambda: cfg, "P01").send(event())
+
+    assert live.calls[0]["instance_id"] == "P01"
+    assert live.thresholds == [{"instance_id": "P01", "percent": 90}]
+
+
+def test_set_watched_percent_posts_only_when_it_changes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.auth import _auth_BINGEBASE as auth
 
     calls: list[dict[str, Any]] = []
-    cfg = {"bingebase": {"webhook_url": KODI_WEBHOOK_URL, "access_token": "device-access"}}
-    s = BingeBaseSink(cfg_provider=lambda: cfg)
-    monkeypatch.setattr(s.session, "post", lambda url, **kwargs: calls.append({"url": url, **kwargs}) or _Resp(200, {}))
+    saved: list[dict[str, Any]] = []
+    stored = {"bingebase": {"access_token": "bb_at", "watched_percent": 90}}
+    monkeypatch.setattr(auth, "request_with_auth", lambda session, method, url, **kw: calls.append({"url": url, **kw}) or _Resp(200, {}))
+    monkeypatch.setattr(auth, "_load_full_cfg", lambda: stored)
+    monkeypatch.setattr(auth, "_save_full_cfg", lambda cfg: saved.append(cfg))
 
-    s.send(Event(action="start", progress=25, duration_ms=400000, position_ms=100000))
+    assert auth.set_watched_percent({"bingebase": {"access_token": "bb_at", "watched_percent": 90}}, percent=90) is True
+    assert calls == []
 
-    payload = calls[0]["json"]
-    assert calls[0]["url"] == KODI_WEBHOOK_URL
-    assert "Authorization" not in calls[0]["headers"]
-    assert payload["event"] == "start"
-    assert payload["mediaType"] == "movie"
-    assert payload["title"] == "Fight Club"
-    assert payload["uniqueIds"] == {"tmdb": "550", "imdb": "tt0137523"}
-    assert payload["duration"] == 400
-    assert payload["progress"] == {"percent": 25.0, "time": 100}
+    assert auth.set_watched_percent({"bingebase": {"access_token": "bb_at", "watched_percent": 90}}, percent=80) is True
+    assert [c["url"] for c in calls] == [auth.CONNECTION_URL]
+    assert calls[0]["json"] == {"watched_percent": 80}
+    assert stored["bingebase"]["watched_percent"] == 80 and saved
 
 
-def test_kodi_webhook_episode_payload_includes_show_identity(monkeypatch: pytest.MonkeyPatch) -> None:
-    from providers.scrobble.bingebase.sink import BingeBaseSink
+def test_set_watched_percent_refused_keeps_the_stored_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.auth import _auth_BINGEBASE as auth
 
-    calls: list[dict[str, Any]] = []
-    cfg = {"bingebase": {"webhook_url": KODI_WEBHOOK_URL, "access_token": "device-access"}}
-    s = BingeBaseSink(cfg_provider=lambda: cfg)
-    monkeypatch.setattr(s.session, "post", lambda url, **kwargs: calls.append({"url": url, **kwargs}) or _Resp(200, {}))
+    stored = {"bingebase": {"access_token": "bb_at", "watched_percent": 90}}
+    monkeypatch.setattr(auth, "request_with_auth", lambda session, method, url, **kw: _Resp(422, {}))
+    monkeypatch.setattr(auth, "_load_full_cfg", lambda: stored)
+    monkeypatch.setattr(auth, "_save_full_cfg", lambda cfg: pytest.fail("saved"))
 
-    s.send(Event(
-        action="pause",
-        media_type="episode",
-        title="Severance",
-        season=1,
-        number=2,
-        ids={"tmdb_episode": "5978363", "imdb_episode": "tt11280740", "tmdb_show": "95396"},
-        progress=45,
-    ))
+    assert auth.set_watched_percent(dict(stored), percent=70) is False
+    assert stored["bingebase"]["watched_percent"] == 90
 
-    payload = calls[0]["json"]
-    assert payload["event"] == "pause"
-    assert payload["mediaType"] == "episode"
-    assert payload["tvShowTitle"] == "Severance"
-    assert payload["season"] == 1
-    assert payload["episode"] == 2
-    assert payload["uniqueIds"] == {"tmdb": "5978363", "imdb": "tt11280740"}
-    assert payload["showUniqueIds"] == {"tmdb": "95396"}
 
+def test_episode_ids_from_kodi_style_keys_are_sent_as_the_episode_ids() -> None:
+    kodi = event(**{**EPISODE, "ids": {"tmdb_episode": "5978363", "tvdb_episode": "8000", "tmdb_show": "95396", "tvdb_show": "371980"}})
+    assert sink.media_payload(kodi)["ids"] == {"tmdb": 5978363, "tvdb": 8000}
 
-def test_start_pause_stop_mapping(sink) -> None:
-    s, calls = sink
 
-    s.send(Event(action="start"))
-    s.send(Event(action="pause"))
-    s.send(Event(action="stop", progress=95))
+def test_threshold_is_checked_again_before_the_stop(live) -> None:
+    live.answers.extend([_Resp(), _Resp(payload=ADDED)])
 
-    payloads = [call["json"] for call in calls]
-    assert [p["Event"] for p in payloads] == ["playback.start", "playback.pause", "playback.stop"]
-    assert [p["NotificationType"] for p in payloads] == ["PlaybackStart", "PlaybackStart", "PlaybackStop"]
+    live.sink.send(event(progress=10))
+    live.sink.send(event(action="stop", progress=95))
 
+    assert len(live.thresholds) == 2
 
-def test_stop_below_watched_threshold_is_sent_as_pause_and_not_recorded(sink, monkeypatch: pytest.MonkeyPatch) -> None:
-    from providers.scrobble.bingebase import sink as sink_mod
 
-    s, calls = sink
-    activity: list[dict[str, Any]] = []
-    monkeypatch.setattr(sink_mod, "record_scrobble_event", lambda ev, **kwargs: activity.append(kwargs))
+def test_threshold_saved_after_a_save_error_still_counts_as_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.auth import _auth_BINGEBASE as auth
 
-    for progress in (67, 68, 69):
-        s.send(Event(action="stop", progress=progress))
+    def broken(cfg: Any) -> None:
+        raise OSError("disk full")
 
-    assert [call["json"]["Event"] for call in calls] == ["playback.pause", "playback.pause", "playback.pause"]
-    assert activity == []
+    cfg = {"bingebase": {"access_token": "bb_at", "watched_percent": 90}}
+    monkeypatch.setattr(auth, "request_with_auth", lambda session, method, url, **kw: _Resp(200, {}))
+    monkeypatch.setattr(auth, "_load_full_cfg", lambda: {"bingebase": {"access_token": "bb_at", "watched_percent": 90}})
+    monkeypatch.setattr(auth, "_save_full_cfg", broken)
 
-
-def test_stop_below_bingebase_minimum_stays_a_stop_and_is_not_recorded(sink, monkeypatch: pytest.MonkeyPatch) -> None:
-    from providers.scrobble.bingebase import sink as sink_mod
-
-    s, calls = sink
-    activity: list[dict[str, Any]] = []
-    monkeypatch.setattr(sink_mod, "record_scrobble_event", lambda ev, **kwargs: activity.append(kwargs))
-
-    for progress in (10, 49, 50):
-        s.send(Event(action="stop", progress=progress))
-
-    assert [call["json"]["Event"] for call in calls] == ["playback.stop", "playback.stop", "playback.pause"]
-    assert activity == []
-
-
-def test_resolve_stop_action_provider_minimum() -> None:
-    from providers.scrobble._watched_gate import resolve_stop_action
-
-    assert resolve_stop_action(40, 90) == "pause"
-    assert resolve_stop_action(40, 90, 50) == "stop"
-    assert resolve_stop_action(70, 90, 50) == "pause"
-    assert resolve_stop_action(95, 90, 50) == "stop"
-
-
-def test_webhook_dispatch_reaches_bingebase(monkeypatch: pytest.MonkeyPatch) -> None:
-    from providers.scrobble.bingebase import sink as sink_mod
-    from providers.webhooks.dispatch import dispatch_scrobble
-
-    calls: list[dict[str, Any]] = []
-
-    def fake_post(self: Any, url: str, **kwargs: Any) -> _Resp:
-        calls.append({"url": url, **kwargs})
-        return _Resp(200, {})
-
-    monkeypatch.setattr(sink_mod.requests.Session, "post", fake_post)
-    cfg = {
-        "plex": {"account_token": "source-token"},
-        "bingebase": {"webhook_url": WEBHOOK_URL, "api_key": "bearer-secret"},
-        "scrobble": {"webhook": {"sinks": ["bingebase"]}},
-    }
-
-    res = dispatch_scrobble("plex", "/start", media_type="movie", ids={"tmdb": "550"}, title="Fight Club", progress=10, cfg=cfg)
-
-    assert res.status_code == 200
-    assert res.json()["targets"][0]["target"] == "bingebase"
-    assert calls and calls[0]["json"]["Item"]["ProviderIds"]["Tmdb"] == "550"
-    assert calls[0]["headers"]["Authorization"] == "Bearer bearer-secret"
-
-
-def test_watcher_dispatch_reaches_bingebase(monkeypatch: pytest.MonkeyPatch) -> None:
-    from providers.scrobble.bingebase import sink as sink_mod
-    from providers.scrobble.scrobble import Dispatcher
-    from providers.scrobble.watch_manager import _make_sink
-
-    calls: list[dict[str, Any]] = []
-
-    def fake_post(self: Any, url: str, **kwargs: Any) -> _Resp:
-        calls.append({"url": url, **kwargs})
-        return _Resp(200, {})
-
-    monkeypatch.setattr(sink_mod.requests.Session, "post", fake_post)
-    sink = _make_sink("bingebase", lambda: dict(CFG), "default")
-    dispatcher = Dispatcher([sink], cfg_provider=lambda: dict(CFG))
-
-    assert dispatcher.dispatch(Event(action="start")) is True
-    assert calls and calls[0]["url"] == WEBHOOK_URL
-
-
-def test_successful_stop_records_recent_scrobble_activity(sink, monkeypatch: pytest.MonkeyPatch) -> None:
-    from providers.scrobble.bingebase import sink as sink_mod
-
-    s, _calls = sink
-    activity: list[dict[str, Any]] = []
-    monkeypatch.setattr(sink_mod, "record_scrobble_event", lambda ev, **kwargs: activity.append(kwargs))
-
-    s.send(Event(action="start", progress=86))
-    s.send(Event(action="stop", progress=97))
-
-    assert len(activity) == 1
-    assert activity[0]["source"] == "watcher"
-    assert activity[0]["source_instance"] == "default"
-    assert activity[0]["target"] == "bingebase"
-    assert activity[0]["target_instance"] == "default"
-    assert activity[0]["progress"] == 97.0
-
-
-def test_repeated_completed_stop_records_once(sink, monkeypatch: pytest.MonkeyPatch) -> None:
-    from providers.scrobble.bingebase import sink as sink_mod
-
-    s, calls = sink
-    activity: list[dict[str, Any]] = []
-    monkeypatch.setattr(sink_mod, "record_scrobble_event", lambda ev, **kwargs: activity.append(kwargs))
-
-    s.send(Event(action="stop", progress=97))
-    assert s.send(Event(action="stop", progress=98)) == {"ok": True, "log_status": "skipped", "reason": "session_completed"}
-
-    assert len(calls) == 1
-    assert len(activity) == 1
-    assert activity[0]["progress"] == 97.0
-
-
-def test_watched_threshold_reads_bingebase_then_trakt_then_default() -> None:
-    from providers.scrobble.bingebase import sink as s
-
-    assert s._watched_at({"scrobble": {"bingebase": {"watched_at": 75}}}) == 75.0
-    assert s._watched_at({"scrobble": {"trakt": {"watched_at": 85}}}) == 85.0
-    assert s._watched_at({}) == s.DEFAULT_WATCHED_AT
-
-
-def test_repeated_completed_stop_is_deduped_even_if_activity_recording_fails(sink, monkeypatch: pytest.MonkeyPatch) -> None:
-    from providers.scrobble.bingebase import sink as sink_mod
-
-    s, calls = sink
-
-    def fail_record(*_args: Any, **_kwargs: Any) -> None:
-        raise RuntimeError("activity unavailable")
-
-    monkeypatch.setattr(sink_mod, "record_scrobble_event", fail_record)
-
-    s.send(Event(action="stop", progress=97))
-    s.send(Event(action="stop", progress=98))
-
-    assert len(calls) == 1
-
-
-def test_failed_stop_does_not_record_recent_scrobble_activity(monkeypatch: pytest.MonkeyPatch) -> None:
-    from providers.scrobble.bingebase import sink as sink_mod
-    from providers.scrobble.bingebase.sink import BingeBaseSink
-
-    activity: list[dict[str, Any]] = []
-    s = BingeBaseSink(cfg_provider=lambda: dict(CFG))
-    monkeypatch.setattr(s.session, "post", lambda url, **kwargs: _Resp(500, {}))
-    monkeypatch.setattr(sink_mod, "record_scrobble_event", lambda ev, **kwargs: activity.append(kwargs))
-
-    s.send(Event(action="stop", progress=97))
-
-    assert activity == []
-
-
-def test_secret_url_redaction(monkeypatch: pytest.MonkeyPatch) -> None:
-    from cw_platform.config_base import redact_config
-    from providers.scrobble.bingebase import sink as sink_mod
-    from providers.scrobble.bingebase.sink import BingeBaseSink, _is_kodi_webhook, _redact_url
-
-    logs: list[str] = []
-    sink = BingeBaseSink(cfg_provider=lambda: dict(CFG))
-    monkeypatch.setattr(sink_mod, "BASE_LOG", lambda msg, **kw: logs.append(str(msg)))
-    monkeypatch.setattr(sink.session, "post", lambda url, **kw: _Resp(500, {"error": "nope"}))
-
-    sink.send(Event(action="stop"))
-
-    assert _redact_url(WEBHOOK_URL) == "https://bingebase.com/api/webhooks/jellyfin"
-    assert _redact_url(KODI_WEBHOOK_URL) == "https://bingebase.com/webhooks/kodi"
-    assert _redact_url("https://evilbingebase.com/webhooks/kodi/device-access") == "https://evilbingebase.com/webhooks/kodi"
-    assert _is_kodi_webhook(KODI_WEBHOOK_URL) is True
-    assert _is_kodi_webhook("https://evilbingebase.com/webhooks/kodi/device-access") is False
-    assert "secret-token" not in "\n".join(logs)
-    assert "device-access" not in _redact_url(KODI_WEBHOOK_URL)
-    assert "token=" not in "\n".join(logs)
-    redacted = json.dumps(redact_config({"bingebase": {"webhook_url": WEBHOOK_URL, "api_key": "bearer-secret"}}))
-    assert "secret-token" not in redacted
-    assert "bearer-secret" not in redacted
+    assert auth.set_watched_percent(cfg, percent=80) is True
+    assert cfg["bingebase"]["watched_percent"] == 80

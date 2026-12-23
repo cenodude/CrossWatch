@@ -28,6 +28,7 @@ CONNECTIONS = {
     "STREMIO": {"auth_key": "stremio-key"},
     "FLOPPY": {"server_url": "https://floppy.test", "api_token": "floppy-token"},
     "SILO": {"server_url": "https://silo.test", "access_token": "silo-token", "refresh_token": "r", "profile_id": "p-1"},
+    "BINGEBASE": {"access_token": "bingebase-token", "refresh_token": "r"},
 }
 
 
@@ -54,17 +55,12 @@ def test_catalogs_require_configured_exact_instance(provider, monkeypatch):
     assert error.value.status_code == 409
 
 
-@pytest.mark.parametrize("provider", ["FLICKLIST", "PUBLICMETADB", "NUVIO", "STREMIO"])
+@pytest.mark.parametrize("provider", ["FLICKLIST", "PUBLICMETADB", "NUVIO", "STREMIO", "BINGEBASE"])
 def test_unverified_destination_search_is_not_advertised_as_native(provider):
     cfg, row = context(provider)
     assert search_catalogs(cfg, row)["catalogs"] == [{"id": "tmdb", "label": "TMDb metadata"}]
     del cfg["tmdb"]
     assert not search_catalogs(cfg, row)["catalogs"]
-
-
-def test_bingebase_is_excluded():
-    assert not search_catalogs({"bingebase": {"api_key": "key"}, "tmdb": {"api_key": "key"}},
-                               dict(provider="BINGEBASE"))["catalogs"]
 
 
 @pytest.mark.parametrize("provider", ["JELLYFIN", "EMBY"])

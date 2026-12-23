@@ -5144,6 +5144,7 @@
       "noInstance": "沒有已設定的執行個體",
       "traktResets": "跟隨 Trakt 重看重設",
       "needsVip": "需要 Trakt VIP",
+      "needsBingebasePro": "需要 BingeBase PRO",
       "readCloud": "讀取雲端觀看紀錄",
       "includeCloud": "包含 Plex 雲端觀看紀錄",
       "writeCloud": "寫入雲端備援"

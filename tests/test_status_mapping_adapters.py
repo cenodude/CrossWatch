@@ -191,7 +191,8 @@ def test_crosswatch_known_title_without_notes_can_receive_status(tmp_path):
 
 
 def test_capabilities_do_not_expose_unimplemented_transitions():
-    assert provider_caps("bingebase") == {}
+    assert provider_caps("bingebase")["media"]["movies"]["writable"] == ["dropped"]
+    assert "completed" not in provider_caps("bingebase")["media"]["shows"]["writable"]
     assert provider_caps("simkl")["media"]["movies"]["writable"] == ["dropped"]
     for provider in ("simkl", "anilist", "myanimelist", "kitsu"):
         assert "completed" not in provider_caps(provider)["media"]["shows"]["writable"]

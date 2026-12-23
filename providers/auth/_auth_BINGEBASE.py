@@ -56,6 +56,9 @@ SLOW_DOWN_STEP_SEC = 5
 REFRESH_SKEW_SEC = 300
 HTTP_TIMEOUT = 20
 MAX_LIMIT_RETRIES = 2
+DEFAULT_WATCHED_PERCENT = 90
+WATCHED_PERCENT_MIN = 50
+WATCHED_PERCENT_MAX = 95
 UA = http_user_agent("BingeBaseAuth", override_env="CW_BINGEBASE_UA")
 __VERSION__ = "0.1"
 
@@ -446,6 +449,7 @@ def poll_device_code(
     block.pop("_pending_device", None)
     _store_identity(block, access_token)
     _save_full_cfg(cfgd)
+    set_watched_percent(cfgd, instance_id=inst)
 
     log(f"BINGEBASE: tokens stored (instance={inst})", level="SUCCESS", module="AUTH")
     return {
@@ -687,6 +691,45 @@ def request_with_auth(
     if not res.get("ok"):
         return resp
     return send(merge_auth_kwargs(_load_full_cfg(), instance_id=instance_id, kwargs=kwargs, refresh=False))
+
+
+def watched_percent_for(cfg: Mapping[str, Any] | None) -> int:
+    scrobble = (cfg or {}).get("scrobble") if isinstance(cfg, Mapping) else None
+    trakt = (scrobble or {}).get("trakt") if isinstance(scrobble, Mapping) else None
+    try:
+        value = float((trakt or {}).get("watched_at", DEFAULT_WATCHED_PERCENT))
+    except (TypeError, ValueError):
+        value = float(DEFAULT_WATCHED_PERCENT)
+    return max(WATCHED_PERCENT_MIN, min(WATCHED_PERCENT_MAX, int(round(value))))
+
+
+def set_watched_percent(cfg: dict[str, Any] | None = None, *, instance_id: Any = None, percent: int | None = None) -> bool:
+    cfgd = cfg if isinstance(cfg, dict) else _load_full_cfg()
+    inst = normalize_instance_id(instance_id)
+    wanted = watched_percent_for(cfgd) if percent is None else max(WATCHED_PERCENT_MIN, min(WATCHED_PERCENT_MAX, int(percent)))
+    block = provider_block(cfgd, inst)
+    if not block.get("access_token") or int(block.get("watched_percent") or 0) == wanted:
+        return bool(block.get("access_token"))
+    try:
+        with requests.Session() as session:
+            r = request_with_auth(session, "POST", CONNECTION_URL, cfg=cfgd, instance_id=inst,
+                                  json={"watched_percent": wanted}, max_retries=1)
+    except (requests.RequestException, BingeBaseAuthError, bb_http.LimitReached) as exc:
+        log(f"BINGEBASE: watched threshold not set ({type(exc).__name__})", level="WARNING", module="AUTH")
+        return False
+    if getattr(r, "status_code", 0) >= 400:
+        log(f"BINGEBASE: watched threshold refused (status={r.status_code})", level="WARNING", module="AUTH")
+        return False
+    if isinstance(cfg, dict):
+        writable_block(cfg, inst)["watched_percent"] = wanted
+    try:
+        latest = _load_full_cfg()
+        writable_block(latest, inst)["watched_percent"] = wanted
+        _save_full_cfg(latest)
+    except OSError as exc:
+        log(f"BINGEBASE: watched threshold set but not saved ({type(exc).__name__})", level="WARNING", module="AUTH")
+    log(f"BINGEBASE: watched threshold set to {wanted}% (instance={inst})", level="INFO", module="AUTH")
+    return True
 
 
 class BingeBaseAuth:

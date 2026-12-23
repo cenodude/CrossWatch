@@ -6,7 +6,7 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const label = (v) => ({ plex: "Plex", jellyfin: "Jellyfin", emby: "Emby", kodi: "Kodi", trakt: "Trakt", simkl: "SIMKL", mdblist: "MDBList", crosswatch: "CrossWatch", floppy: "Floppy", punchplay: "PunchPlay", bingebase: "BingeBase", flicklist: "FlickList", wetrakr: "WeTrakr", movieparadise: "Movie Paradise", anilist: "AniList", myanimelist: "MyAnimeList", kitsu: "Kitsu", scrob: "Scrob", stremio: "Stremio", silo: "Silo", tofa: "Tofa" }[String(v || "").toLowerCase()] || String(v || "").toUpperCase());
 const sources = ["plex", "jellyfin", "emby", "kodi", "scrob", "stremio", "silo", "tofa"];
 const sinks = ["myanimelist", "kitsu", "plex", "jellyfin", "emby", "kodi", "crosswatch", "trakt", "simkl", "mdblist", "floppy", "punchplay", "bingebase", "flicklist", "wetrakr", "movieparadise", "anilist", "scrob", "silo", "tofa"];
-const ratingSinks = ["kitsu", "myanimelist", "crosswatch", "trakt", "simkl", "mdblist", "floppy", "punchplay", "flicklist", "wetrakr", "movieparadise", "anilist", "scrob", "silo"];
+const ratingSinks = ["kitsu", "myanimelist", "crosswatch", "trakt", "simkl", "mdblist", "floppy", "punchplay", "flicklist", "wetrakr", "movieparadise", "bingebase", "anilist", "scrob", "silo"];
 const mediaSinks = ["plex", "jellyfin", "emby", "kodi", "silo", "tofa"];
 
 function flashCopied(btn) {
@@ -527,11 +527,12 @@ function routeWatchedThreshold() {
 }
 
 function watchedRange(sink, ...values) {
-  const policy = props.overview?.watch_policies?.[String(sink || "").toLowerCase()];
+  const policy = props.overview?.source_state?.watch_policies?.[String(sink || "").toLowerCase()];
   const floor = Math.min(100, Math.max(0, Math.round(Number(policy?.minimum) || 0)));
-  if (policy && !policy.follows && floor > 0) return { min: Number.isFinite(values[0]) ? Math.min(floor, Math.max(0, Math.round(values[0]))) : floor, max: 100 };
-  const known = values.filter(Number.isFinite).map((v) => Math.max(0, Math.round(v)));
-  return { min: Math.min(Math.max(floor, 50), ...known), max: 100 };
+  const ceiling = Number(policy?.maximum) > 0 ? Math.min(100, Math.round(Number(policy.maximum))) : 100;
+  if (policy && !policy.follows && floor > 0) return { min: Number.isFinite(values[0]) ? Math.min(floor, Math.max(0, Math.round(values[0]))) : floor, max: ceiling };
+  const known = values.filter(Number.isFinite).map((v) => Math.min(ceiling, Math.max(0, Math.round(v))));
+  return { min: Math.min(Math.max(floor, 50), ...known), max: ceiling };
 }
 
 function thresholdPos(value, min, max) {
@@ -559,7 +560,7 @@ function watchedBar(r) {
           <input type="range" id="scr-watched-range" min="${min}" max="${max}" step="1" value="${value}" aria-label="${esc(name)}">
         </div>
         <div class="cw-threshold-scale"><span>${min}%</span><span>${max}%</span></div>
-        <input type="hidden" id="scr-watched" value="${custom ? Math.round(Number(saved)) : ""}">
+        <input type="hidden" id="scr-watched" value="${custom ? value : ""}">
       </div>`;
 }
 
@@ -581,7 +582,7 @@ function paintWatchedBar(custom) {
 
 function watchPolicyNote() {
   const sink = String(draft?.sink || "").toLowerCase();
-  const policy = props.overview?.watch_policies?.[sink];
+  const policy = props.overview?.source_state?.watch_policies?.[sink];
   if (!policy) return "";
   const min = Number(policy.minimum) || 0;
   const provider = label(sink);

@@ -47,7 +47,7 @@ def exercise_retry(cfg, send, fail):
     assert send_grouped(event(3), cfg, send)["reason"] == "episode_group_already_completed"
 
 
-@pytest.mark.parametrize("provider", ["floppy", "punchplay", "scrob", "bingebase", "bingebase_kodi", "flicklist"])
+@pytest.mark.parametrize("provider", ["floppy", "punchplay", "scrob", "bingebase", "flicklist"])
 def test_webhook_sink_confirms_group_only_after_success(config_base, setup, monkeypatch, provider):
     kind = provider.split("_")[0]
     cfg = target(config_base, setup, kind)
@@ -56,11 +56,9 @@ def test_webhook_sink_confirms_group_only_after_success(config_base, setup, monk
         "punchplay": {"access_token": "token", "device_id": "device"},
         "scrob": {"server_url": "http://scrob.local", "api_key": "key", "username": "user", "password": "pass",
                   "access_token": "token", "expires_at": 4102444800},
-        "bingebase": {"webhook_url": "https://bingebase.com/api/webhooks/jellyfin?token=test", "api_key": "key"},
+        "bingebase": {"access_token": "token", "refresh_token": "refresh"},
         "flicklist": {"api_key": "key"},
     }[kind]
-    if provider == "bingebase_kodi":
-        cfg[kind]["webhook_url"] = "https://bingebase.com/webhooks/kodi/test"
     module = import_module(f"providers.scrobble.{kind}.sink")
     for name in ("record_watch", "_auto_remove_across"):
         if hasattr(module, name):
@@ -78,9 +76,11 @@ def test_webhook_sink_confirms_group_only_after_success(config_base, setup, monk
             if failing[0]:
                 raise module.FloppyAuthError("rate limited", reason="http_429", status_code=429)
             return {"detail": "ok"}
-        return SimpleNamespace(status_code=503 if failing[0] else 200, headers={}, text="{}", json=lambda: {"status": "ok"})
+        answer = {"status": "added", "action": "scrobble"} if kind == "bingebase" else {"status": "ok"}
+        return SimpleNamespace(status_code=503 if failing[0] else 200, headers={}, text="{}", json=lambda: answer)
     if kind == "bingebase":
-        monkeypatch.setattr(sink.session, "post", post)
+        monkeypatch.setattr(module.auth, "request_with_auth", lambda session, method, url, **kwargs: post(**kwargs))
+        monkeypatch.setattr(module.auth, "set_watched_percent", lambda *a, **k: True)
     else:
         name = {"floppy": "api_post", "punchplay": "punchplay_request", "scrob": "webhook_post", "flicklist": "flicklist_request"}[kind]
         monkeypatch.setattr(module, name, post)
@@ -97,10 +97,8 @@ def test_webhook_sink_confirms_group_only_after_success(config_base, setup, monk
         assert body["watched"] is True and body["progress"] == 1
     elif kind == "scrob":
         assert body["method"] == "Player.OnStop" and body["params"]["data"]["end"] is True
-    elif provider == "bingebase":
-        assert body["Percentage"] == 100 and body["Item"]["IndexNumber"] == 2
-    elif provider == "bingebase_kodi":
-        assert body["progress"]["percent"] == 100
+    elif kind == "bingebase":
+        assert body["progress"] == 100 and body["season"] == 1 and body["number"] == 2
     else:
         assert body["progress"] == 100
 

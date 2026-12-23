@@ -195,6 +195,7 @@ def _provider_cache_extra_files() -> list[Path]:
         (CW_STATE_DIR / "playlist_memo", "**/*.json"),
         (CW_STATE_DIR / "punchplay", "written.*.json"),
         (Path(CONFIG_DIR) / "state" / "movieparadise", "*.capture.json"),
+        (Path(CONFIG_DIR) / "state" / "bingebase", "*.capture.json"),
     )
     out: list[Path] = []
     for root, pattern in groups:

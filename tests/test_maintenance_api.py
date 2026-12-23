@@ -84,10 +84,12 @@ def test_clear_cache_also_removes_provider_cache_subfolders(tmp_path, monkeypatc
         state_dir / "playlist_memo" / "lists" / "trakt.aaaa.json",
         state_dir / "punchplay" / "written.cccc.history.json",
         tmp_path / "state" / "movieparadise" / "dddd.capture.json",
+        tmp_path / "state" / "bingebase" / "eeee.capture.json",
     ]
     kept = [
         state_dir / "punchplay" / "feed.cccc.json",
         tmp_path / "state" / "movieparadise" / "dddd.json",
+        tmp_path / "state" / "bingebase" / "eeee.json",
     ]
     for path in cleared + kept:
         path.parent.mkdir(parents=True, exist_ok=True)

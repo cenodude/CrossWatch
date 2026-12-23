@@ -75,7 +75,7 @@ targets = [
 ]
 targets += [
     ("providers.scrobble." + provider + ".sink", "APP_AGENT")
-    for provider in ("bingebase", "flicklist", "mdblist", "punchplay", "scrob", "simkl", "trakt")
+    for provider in ("flicklist", "mdblist", "punchplay", "scrob", "simkl", "trakt")
 ]
 targets += [
     ("providers.sync._mod_ANILIST", "UA"),
