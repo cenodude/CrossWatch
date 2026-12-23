@@ -160,6 +160,8 @@ _MINIMAL_ID_FIELDS: tuple[str, ...] = (
     "_wetrakr_watched_at_unknown",
     "_movieparadise_media_id",
     "_movieparadise_play_id",
+    "_bingebase_id",
+    "_bingebase_play_id",
     "_flicklist_playback_id",
     "_flicklist_list_id",
     "_stremio_record_id",

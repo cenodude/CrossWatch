@@ -7156,7 +7156,7 @@
     },
   });
 
-  const PLAYBACK_PROVIDER_KEYS = ["crosswatch", "trakt", "simkl", "mdblist", "publicmetadb", "wetrakr", "movieparadise", "punchplay", "flicklist", "plex", "emby", "jellyfin", "nuvio", "kodi", "stremio", "floppy", "silo", "tofa"];
+  const PLAYBACK_PROVIDER_KEYS = ["crosswatch", "trakt", "simkl", "mdblist", "publicmetadb", "wetrakr", "movieparadise", "bingebase", "punchplay", "flicklist", "plex", "emby", "jellyfin", "nuvio", "kodi", "stremio", "floppy", "silo", "tofa"];
 
   const playbackPanel = accountPage ? null : (() => {
     const PAGE_SIZES = [24, 48, 96];

@@ -13,7 +13,7 @@ from providers.scrobble._watched_gate import scrobble_watch_policy
     ("mdblist", 50, 90, None),
     ("flicklist", 90, 90, 90),
     ("movieparadise", 90, 90, 90),
-    ("bingebase", 50, 90, 50),
+    ("bingebase", 50, 90, None),
     ("simkl", 50, 90, None),
     ("wetrakr", 50, 90, None),
     ("punchplay", 0, 90, None),
@@ -49,3 +49,16 @@ def test_overview_lists_policies_for_route_sinks():
     assert _watch_policy("mdblist") == {"minimum": 50, "recommended": 90, "follows": True}
     assert _watch_policy("simkl") == {"minimum": 50, "recommended": 90, "follows": True}
     assert _watch_policy("anilist") == {}
+    assert _watch_policy("bingebase") == {"minimum": 50, "recommended": 90, "follows": True, "maximum": 95}
+
+
+def test_route_threshold_above_tracker_maximum_is_lowered_on_save(monkeypatch):
+    from api import scrobblerManagementAPI as api
+
+    monkeypatch.setattr(api, "_require_source_profile", lambda *a, **k: None)
+    monkeypatch.setattr(api, "_require_sink_profile", lambda *a, **k: None)
+    capped = api._validate_route({}, {"provider": "plex", "sink": "bingebase", "options": {"scrobble": {"watched_at": 98}}})
+    free = api._validate_route({}, {"provider": "plex", "sink": "mdblist", "options": {"scrobble": {"watched_at": 98}}})
+
+    assert capped["options"]["scrobble"]["watched_at"] == 95
+    assert free["options"]["scrobble"]["watched_at"] == 98

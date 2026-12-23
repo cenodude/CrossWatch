@@ -28,7 +28,7 @@ from providers.scrobble.routes import (
     route_needs_account_filter,
     same_scrobble_endpoint,
 )
-from providers.scrobble._watched_gate import scrobble_watch_policy
+from providers.scrobble._watched_gate import scrobble_watch_maximum, scrobble_watch_policy
 from providers.scrobble.plex.ratings_sync import RATING_SINKS
 from providers.scrobble.sources import legacy_mode_for_sources, scrobble_sources
 from providers.webhooks.config import (
@@ -78,6 +78,7 @@ WEBHOOK_SETTING_KEYS = {
     "plex_flicklist_ratings",
     "plex_wetrakr_ratings",
     "plex_movieparadise_ratings",
+    "plex_bingebase_ratings",
     "plex_anilist_ratings",
     "plex_kitsu_ratings",
     "plex_myanimelist_ratings",
@@ -367,7 +368,7 @@ def _normalize_webhook_settings(cfg: Mapping[str, Any], provider: str, body: Map
         if key in body:
             out[key] = _normalize_filters(body.get(key), provider, key)
     if provider == "plex":
-        for key in ("plex_trakt_ratings", "plex_simkl_ratings", "plex_mdblist_ratings", "plex_crosswatch_ratings", "plex_floppy_ratings", "plex_punchplay_ratings", "plex_flicklist_ratings", "plex_wetrakr_ratings", "plex_movieparadise_ratings", "plex_anilist_ratings", "plex_kitsu_ratings", "plex_myanimelist_ratings", "plex_scrob_ratings", "plex_silo_ratings"):
+        for key in ("plex_trakt_ratings", "plex_simkl_ratings", "plex_mdblist_ratings", "plex_crosswatch_ratings", "plex_floppy_ratings", "plex_punchplay_ratings", "plex_flicklist_ratings", "plex_wetrakr_ratings", "plex_movieparadise_ratings", "plex_bingebase_ratings", "plex_anilist_ratings", "plex_kitsu_ratings", "plex_myanimelist_ratings", "plex_scrob_ratings", "plex_silo_ratings"):
             if key in body:
                 out[key] = bool(body.get(key))
     selected_sinks = [str(s or "").strip().lower() for s in (out.get("sinks") or _as_list(body.get("sinks")) or current_sinks)]
@@ -623,7 +624,12 @@ def _watch_policy(sink: str) -> dict[str, float | bool]:
     policy = scrobble_watch_policy(sink)
     if policy["recommended"] is None:
         return {}
-    return {"minimum": policy["minimum"] or 0, "recommended": policy["recommended"], "follows": policy["provider_min"] is None}
+    out: dict[str, float | bool] = {"minimum": policy["minimum"] or 0, "recommended": policy["recommended"],
+                                    "follows": policy["provider_min"] is None}
+    maximum = scrobble_watch_maximum(sink)
+    if maximum is not None:
+        out["maximum"] = maximum
+    return out
 
 
 def build_overview(cfg: dict[str, Any], request: Request) -> dict[str, Any]:
@@ -680,6 +686,7 @@ def build_overview(cfg: dict[str, Any], request: Request) -> dict[str, Any]:
             "flicklist": bool(watch.get("plex_flicklist_ratings")),
             "wetrakr": bool(watch.get("plex_wetrakr_ratings")),
             "movieparadise": bool(watch.get("plex_movieparadise_ratings")),
+            "bingebase": bool(watch.get("plex_bingebase_ratings")),
             "anilist": bool(watch.get("plex_anilist_ratings")),
             "kitsu": bool(watch.get("plex_kitsu_ratings")),
             "myanimelist": bool(watch.get("plex_myanimelist_ratings")),
@@ -835,6 +842,9 @@ def _validate_route(cfg: Mapping[str, Any], route: dict[str, Any]) -> dict[str, 
     minimum = scrobble_watch_policy(sink)["minimum"] or 0
     if isinstance(route_policy, dict) and route_policy.get("watched_at", 100) < minimum:
         route_policy["watched_at"] = minimum
+    maximum = scrobble_watch_maximum(sink)
+    if isinstance(route_policy, dict) and maximum and route_policy.get("watched_at", 0) > maximum:
+        route_policy["watched_at"] = maximum
     if not sync_user_endpoints_supported(provider, normalized.get("provider_instance"), sink, normalized.get("sink_instance")):
         normalized.pop("match_users", None)
         normalized.pop("user_matches", None)

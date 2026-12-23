@@ -13,7 +13,7 @@ from cw_platform.run_control import SyncCancelled, raise_if_cancelled
 from cw_platform.status_mapping import Capabilities, Observation, ReadState, Status
 
 
-ADAPTERS = ("crosswatch", "simkl", "anilist", "myanimelist", "kitsu", "punchplay", "wetrakr", "floppy", "trakt", "mdblist", "publicmetadb", "scrob", "movieparadise")
+ADAPTERS = ("crosswatch", "simkl", "anilist", "myanimelist", "kitsu", "punchplay", "wetrakr", "floppy", "trakt", "mdblist", "publicmetadb", "scrob", "movieparadise", "bingebase")
 LABELS = {"watching": "Watching", "on_hold": "On hold", "dropped": "Dropped", "completed": "Completed"}
 ORDER = tuple(LABELS)
 

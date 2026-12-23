@@ -185,6 +185,8 @@ def test_poll_success_stores_tokens_identity_and_threshold(bb, monkeypatch: pyte
         "expires_in": 86400,
         "scope": "read write scrobble",
     })]))
+    connection: list[dict[str, Any]] = []
+    monkeypatch.setattr(mod, "request_with_auth", lambda session, method, url, **kw: connection.append({"url": url, **kw}) or ResponseStub(200, {}))
 
     res = mod.poll_device_code(store["cfg"], instance_id="default")
 
@@ -192,9 +194,22 @@ def test_poll_success_stores_tokens_identity_and_threshold(bb, monkeypatch: pyte
     assert res["ok"] is True and res["status"] == "authorized"
     assert (block["access_token"], block["refresh_token"]) == ("bbat_1", "bbrt_1")
     assert block["expires_at"] >= int(time.time()) + 86000
-    assert (block["username"], block["user_id"], block["watched_percent"]) == ("pascal", "30407", 80)
+    assert (block["username"], block["user_id"], block["watched_percent"]) == ("pascal", "30407", 90)
+    assert [(c["url"], c["json"]) for c in connection] == [(mod.CONNECTION_URL, {"watched_percent": 90})]
     assert "_pending_device" not in block and "auth_error" not in block
     assert mod.status_for_block(block)["connected"] is True
+
+
+def test_poll_success_keeps_a_matching_threshold_without_a_call(bb, monkeypatch: pytest.MonkeyPatch) -> None:
+    mod, store = bb
+    _pending(store)
+    store["cfg"]["scrobble"] = {"trakt": {"watched_at": 80}}
+    monkeypatch.setattr(mod.requests, "post", FakePost([ResponseStub(200, {"access_token": "bbat_1", "refresh_token": "bbrt_1",
+                                                                           "expires_in": 86400})]))
+    monkeypatch.setattr(mod, "request_with_auth", lambda *a, **k: pytest.fail("threshold already matches"))
+
+    assert mod.poll_device_code(store["cfg"], instance_id="default")["status"] == "authorized"
+    assert store["cfg"]["bingebase"]["watched_percent"] == 80
 
 
 def test_poll_without_refresh_token_is_not_a_connection(bb, monkeypatch: pytest.MonkeyPatch) -> None:

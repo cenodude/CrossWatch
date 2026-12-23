@@ -888,7 +888,7 @@ def test_rating_support_per_destination() -> None:
     assert set(route_ratings.RATING_SINKS) == ROUTE_RATING_SINKS | {"plex"}
     for sink in route_ratings.RATING_SINKS:
         assert route_ratings.supports(sink, "movie") is True
-    for sink in ("emby", "jellyfin", "kodi", "bingebase", ""):
+    for sink in ("emby", "jellyfin", "kodi", ""):
         assert route_ratings.supports(sink, "movie") is False
     movie_only = {s for s in route_ratings.RATING_SINKS if not route_ratings.supports(s, "episode")}
     assert movie_only == {"simkl", "anilist", "kitsu", "myanimelist", "silo"}

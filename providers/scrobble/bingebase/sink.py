@@ -1,19 +1,29 @@
 # providers/scrobble/bingebase/sink.py
-# CrossWatch - BingeBase realtime scrobble sink
+# CrossWatch - BingeBase live scrobbles through the v1 scrobble endpoints
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import json
+import threading
+import time
+import uuid
+from collections import OrderedDict
 from collections.abc import Callable, Mapping
+from types import SimpleNamespace
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
 
 import requests
 
-from cw_platform.app_version import user_agent as http_user_agent
 from cw_platform.config_base import load_config
 from cw_platform.event_archive import record_watch
-from cw_platform.provider_instances import normalize_instance_id, resolve_provider_block
-from providers.scrobble._watched_gate import resolve_stop_action, scrobble_watch_policy
+from cw_platform.provider_instances import normalize_instance_id
+from providers.auth import _auth_BINGEBASE as auth
+from providers.scrobble._auto_remove_watchlist import remove_across_providers_by_ids
+from providers.scrobble._episode_ids import episode_ids
+from providers.scrobble._watched_gate import resolve_stop_action
+from providers.scrobble.routes import REWATCH_WINDOW_HOURS, progress_step
+from providers.scrobble.scrobble import ScrobbleEvent, mask_account
+from providers.sync.bingebase._common import BingeBaseSyncError, account_key, body_of, request, target_payload
 from services.activity import record_scrobble_event
 
 try:
@@ -21,403 +31,238 @@ try:
 except Exception:
     BASE_LOG = None
 
-try:
-    from providers.scrobble.scrobble import ScrobbleSink, mask_account  # type: ignore
-except ImportError:
-    class ScrobbleSink:  # pragma: no cover
-        def send(self, event: Any) -> dict[str, Any] | None: ...
-
-    def mask_account(value: Any) -> str:  # pragma: no cover
-        s = str(value or "").strip()
-        if not s:
-            return "unknown"
-        return s[0] + "*" if len(s) <= 2 else s[:2] + "***"
-
-
-APP_AGENT = http_user_agent("BingeBaseWebhook", override_env="CW_BINGEBASE_UA")
-DEFAULT_WATCHED_AT = 90.0
-STOP_SCROBBLE = {"marks_watched_percent": 50, "comparison": "gte", "recommended_percent": 90}
-ACTION_EVENT = {
-    "start": "playback.start",
-    "pause": "playback.pause",
-    "stop": "playback.stop",
-}
-ACTION_NOTIFICATION = {
-    "start": "PlaybackStart",
-    "pause": "PlaybackStart",
-    "stop": "PlaybackStop",
-}
-KODI_WEBHOOK_PATH = "/webhooks/kodi/"
-
-
-def _is_bingebase_host(host: Any) -> bool:
-    text = str(host or "").strip().lower().rstrip(".")
-    return text == "bingebase.com" or text.endswith(".bingebase.com")
-
-
-def _cfg() -> dict[str, Any]:
-    try:
-        return load_config() or {}
-    except Exception:
-        return {}
-
-
-def _is_debug() -> bool:
-    try:
-        return bool((_cfg().get("runtime") or {}).get("debug"))
-    except Exception:
-        return False
+SESSION_TTL_S = 21600
+MAX_SESSIONS = 512
+MAX_DURATION_MS = 86_400_000
 
 
 def _log(msg: str, lvl: str = "INFO") -> None:
-    level = (str(lvl) or "INFO").upper()
-    if level == "DEBUG" and not _is_debug():
-        return
+    level = str(lvl or "INFO").upper()
+    if level == "DEBUG":
+        try:
+            if not (load_config().get("runtime") or {}).get("debug"):
+                return
+        except Exception:
+            return
     if BASE_LOG is not None:
         try:
             BASE_LOG(msg, level=level, module="BINGEBASE-SINK")
             return
         except Exception:
             pass
-    print(f"[BINGEBASE-SINK] {level}: {msg}")
+    print(f"[BINGEBASE-SINK:{level}] {msg}")
 
 
-def _redact_url(url: Any) -> str:
-    text = str(url or "").strip()
-    if not text:
-        return ""
-    try:
-        parts = urlsplit(text)
-        if not parts.scheme or not parts.netloc:
-            return "<redacted>"
-        path = parts.path
-        if path.startswith(KODI_WEBHOOK_PATH):
-            path = KODI_WEBHOOK_PATH.rstrip("/")
-        return urlunsplit((parts.scheme, parts.netloc, path, "", ""))
-    except Exception:
-        return "<redacted>"
-
-
-def _is_kodi_webhook(url: Any) -> bool:
-    try:
-        parts = urlsplit(str(url or "").strip())
-        return _is_bingebase_host(parts.hostname) and parts.path.startswith(KODI_WEBHOOK_PATH)
-    except Exception:
-        return False
-
-
-def _as_int(value: Any) -> int | None:
-    if value is None or isinstance(value, bool):
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool):
         return None
     try:
-        return int(str(value).strip())
-    except Exception:
+        parsed = float(value)
+    except (TypeError, ValueError):
         return None
+    return parsed if parsed == parsed else None
 
 
-def _imdb(value: Any) -> str | None:
-    text = str(value or "").strip().lower()
-    if not text:
-        return None
-    if not text.startswith("tt"):
-        text = f"tt{text.lstrip('t')}"
-    rest = text[2:]
-    return text if rest.isdigit() and rest else None
+def _setting(cfg: Mapping[str, Any], key: str, default: float, *, watch: bool = False) -> float:
+    sc = cfg.get("scrobble") or {}
+    parsed = _number((sc.get("watch" if watch else "trakt") or {}).get(key, default))
+    return parsed if parsed is not None else default
 
 
-def _provider_ids(ids: Mapping[str, Any], media_type: str) -> dict[str, str]:
-    out: dict[str, str] = {}
-    tmdb = _as_int(ids.get("tmdb"))
-    imdb = _imdb(ids.get("imdb"))
-    if tmdb and tmdb > 0:
-        out["Tmdb"] = str(tmdb)
-    if imdb:
-        out["Imdb"] = imdb
-    if media_type == "episode":
-        show_tmdb = _as_int(ids.get("tmdb_show"))
-        if show_tmdb and show_tmdb > 0:
-            out["ShowTmdb"] = str(show_tmdb)
+def _media_name(event: ScrobbleEvent) -> str:
+    title = event.title or "?"
+    if event.media_type == "episode":
+        return f"{title} S{int(event.season or 0):02d}E{int(event.number or 0):02d}"
+    return f"{title} ({event.year})" if event.year else title
+
+
+def _item(event: ScrobbleEvent) -> dict[str, Any]:
+    ids = dict(event.ids or {})
+    item: dict[str, Any] = {"type": event.media_type, "title": event.title,
+                            "ids": {k: v for k, v in ids.items() if not k.endswith("_show")}}
+    if event.media_type == "episode":
+        show_ids = {k[:-5]: v for k, v in ids.items() if k.endswith("_show")}
+        item.update(ids=episode_ids(ids, show_ids), show_ids=show_ids, season=event.season, episode=event.number)
+    elif event.media_type != "movie":
+        raise BingeBaseSyncError("unsupported_media_type")
+    return item
+
+
+def media_payload(event: ScrobbleEvent) -> dict[str, Any]:
+    return target_payload(_item(event), kinds=("movie", "episode"))
+
+
+def _duration_seconds(event: ScrobbleEvent) -> int:
+    value = _number(event.duration_ms)
+    return int(round(value / 1000)) if value is not None and 0 < value <= MAX_DURATION_MS else 0
+
+
+def _tokens(media: Mapping[str, Any]) -> set[str]:
+    out = {f"ids:{source}:{value}" for source, value in (media.get("ids") or {}).items()}
+    show = (media.get("show") or {}).get("ids") or {}
+    if media.get("season") is not None and media.get("number") is not None:
+        out |= {f"show:{source}:{value}:{media['season']}:{media['number']}" for source, value in show.items()}
     return out
 
 
-def _kodi_unique_ids(ids: Mapping[str, Any], media_type: str) -> dict[str, str]:
-    out: dict[str, str] = {}
-    for name in ("tmdb", "tvdb", "imdb"):
-        value = ids.get(f"{name}_episode") if media_type == "episode" else ids.get(name)
-        value = value or ids.get(name)
-        text = str(value or "").strip()
-        if text:
-            out[name] = text
-    return out
-
-
-def _kodi_show_unique_ids(ids: Mapping[str, Any]) -> dict[str, str]:
-    out: dict[str, str] = {}
-    for name in ("tmdb", "tvdb", "imdb"):
-        text = str(ids.get(f"{name}_show") or "").strip()
-        if text:
-            out[name] = text
-    return out
-
-
-def _progress(value: Any) -> float:
-    try:
-        return max(0.0, min(100.0, float(value or 0.0)))
-    except Exception:
-        return 0.0
-
-
-def _watched_at(cfg: Mapping[str, Any]) -> float:
-    try:
-        sc = cfg.get("scrobble") if isinstance(cfg, Mapping) else {}
-        value = ((sc or {}).get("bingebase") or {}).get("watched_at")
-        if value is None:
-            value = ((sc or {}).get("trakt") or {}).get("watched_at", DEFAULT_WATCHED_AT)
-        return max(0.0, min(100.0, float(value)))
-    except Exception:
-        return DEFAULT_WATCHED_AT
-
-
-def _ms_to_seconds(value: Any) -> int | None:
-    num = _as_int(value)
-    if num is None or num <= 0:
-        return None
-    return max(1, int(round(num / 1000.0)))
-
-
-def _route_source(cfg: Mapping[str, Any]) -> tuple[str, str]:
-    watch = ((cfg.get("scrobble") or {}).get("watch") or {}) if isinstance(cfg, Mapping) else {}
-    source = str(watch.get("route_provider") or "watcher").strip().lower() or "watcher"
-    source_instance = str(watch.get("route_provider_instance") or "default").strip() or "default"
-    return source, source_instance
-
-
-class BingeBaseSink(ScrobbleSink):
+class BingeBaseSink:
     name = "bingebase"
 
     def __init__(self, cfg_provider: Callable[[], dict[str, Any]] | None = None, instance_id: Any = None) -> None:
-        self._cfg_provider = cfg_provider
+        self._cfg_provider = cfg_provider or load_config
         self.instance_id = normalize_instance_id(instance_id)
-        self.session = requests.Session()
-        self._completed: dict[str, float] = {}
+        self._lock = threading.RLock()
+        self._http = requests.Session()
+        self._sessions: OrderedDict[str, dict[str, Any]] = OrderedDict()
+
+    def _session(self, scope: str, media: Mapping[str, Any], now: float) -> dict[str, Any]:
+        tokens = _tokens(media)
+        for stale in [k for k, v in self._sessions.items() if now - v["seen"] > SESSION_TTL_S]:
+            self._sessions.pop(stale)
+        key = next((k for k, v in self._sessions.items() if v.get("scope") == scope and v.get("tokens", set()) & tokens),
+                   scope + json.dumps(media, sort_keys=True))
+        state = self._sessions.setdefault(key, {"seen": now})
+        state["seen"] = now
+        state.update(scope=scope, tokens=state.get("tokens", set()) | tokens)
+        self._sessions.move_to_end(key)
+        while len(self._sessions) > MAX_SESSIONS:
+            self._sessions.popitem(last=False)
+        return state
+
+    def send(self, event: ScrobbleEvent, cfg: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        config = dict(cfg if cfg is not None else self._cfg_provider() or {})
+        block = auth.provider_block(config, self.instance_id)
+        if not block.get("access_token") or auth.needs_reconnect(block):
+            return {"ok": True, "log_status": "skipped", "reason": "not_configured"}
+        if event.action not in ("start", "pause", "stop"):
+            return {"ok": False, "error": "invalid_action", "retryable": False}
+        progress = _number(event.progress)
+        if progress is None or not 0 <= progress <= 100:
+            return {"ok": False, "error": "invalid_progress", "retryable": False}
         try:
-            self.session.headers.setdefault("Accept", "application/json")
-            self.session.headers["User-Agent"] = APP_AGENT
+            media = media_payload(event)
+        except BingeBaseSyncError as exc:
+            self._archive(event, config, event.action, progress, "fail", exc.reason)
+            return {"ok": False, "error": exc.reason, "retryable": False}
+        threshold = auth.watched_percent_for(config)
+        adapter = SimpleNamespace(config=config, instance_id=self.instance_id, session=self._http)
+        watch = (config.get("scrobble") or {}).get("watch") or {}
+        source = str(watch.get("route_provider") or "watcher")
+        source_instance = str(watch.get("route_provider_instance") or "default")
+        scope = json.dumps([account_key(adapter), source, source_instance, event.server_uuid, event.account, event.session_key])
+        name = _media_name(event)
+        with self._lock:
+            now = time.time()
+            state = self._session(scope, media, now)
+            if event.action == "start" and progress <= 2 and state.get("completed"):
+                state.clear()
+                state.update(seen=now, scope=scope, tokens=_tokens(media))
+            if state.get("completed"):
+                return {"ok": True, "log_status": "skipped", "reason": "session_completed"}
+            action = event.action
+            if action == "stop":
+                action = resolve_stop_action(progress, threshold)
+                previous = state.get("progress")
+                if (not event.raw.get("_cw_preserve_stop") and not event.raw.get("_cw_seek")
+                        and progress >= 98 and previous is not None and previous < _setting(config, "stop_pause_threshold", 85)
+                        and progress - previous >= 30):
+                    action, progress = "pause", previous
+            if action == "start":
+                if progress >= _setting(config, "suppress_start_at", 99, watch=True):
+                    return {"ok": True, "log_status": "skipped", "reason": "start_suppressed"}
+                step = progress_step(_setting(config, "progress_step", 25))
+                if state.get("action") == "start" and not event.raw.get("_cw_seek") and abs(progress - state.get("progress", 0)) < step:
+                    return {"ok": True, "log_status": "skipped", "reason": "progress_step",
+                            "previous_progress": state.get("progress", 0), "progress_step": step}
+            if (action == "pause" and state.get("action") == "pause" and state.get("progress") == progress
+                    and now - state.get("sent_at", 0) < _setting(config, "pause_debounce_seconds", 5, watch=True)):
+                return {"ok": True, "log_status": "skipped", "reason": "debounced"}
+            if state.get("threshold") != threshold or (event.action == "stop" and state.get("threshold_set")):
+                state["threshold"] = threshold
+                state["threshold_set"] = auth.set_watched_percent(config, instance_id=self.instance_id, percent=threshold)
+            session_id = state.setdefault("session_id", f"cw-{uuid.uuid4().hex}")
+            body: dict[str, Any] = {"session_id": session_id, **media, "progress": round(progress, 1)}
+            duration = _duration_seconds(event)
+            if duration:
+                body["duration_seconds"] = duration
+            _log(f"intent action={action} media={json.dumps(media, sort_keys=True)} p={progress:.1f}", "DEBUG")
+            try:
+                answer = body_of(request(adapter, "POST", f"/scrobble/{action}", json=body, background=False))
+            except BingeBaseSyncError as exc:
+                retryable = exc.reason in ("rate_limited", "request_failed", "unavailable") or exc.status_code >= 500
+                self._archive(event, config, action, progress, "fail", exc.reason)
+                _log(f"{action} for {name} failed: status={exc.status_code} reason={exc.reason}", "WARN")
+                return {"ok": False, "error": exc.reason, "retryable": retryable and exc.detail != "day",
+                        "retry_after": exc.retry_after}
+            return self._handled(event, config, state, action, progress, answer if isinstance(answer, Mapping) else {},
+                                 source, source_instance, now)
+
+    def _handled(self, event: ScrobbleEvent, config: Mapping[str, Any], state: dict[str, Any], action: str, progress: float,
+                 answer: Mapping[str, Any], source: str, source_instance: str, now: float) -> dict[str, Any]:
+        status, reason = str(answer.get("status") or ""), str(answer.get("reason") or "")
+        returned = str(answer.get("action") or action)
+        name = _media_name(event)
+        user = mask_account(event.account)
+        if status in ("invalid", "not_found"):
+            self._archive(event, config, action, progress, "fail", reason or status)
+            _log(f"{action} for {name} refused: {status} {reason or '-'}", "WARN")
+            return {"ok": False, "error": reason or status, "retryable": False}
+        state.update(action=action, progress=progress, sent_at=now)
+        if action != "stop":
+            if status == "skipped":
+                _log(f"scrobble {action} skipped by BingeBase ({reason}) media='{name}'", "DEBUG")
+                return {"ok": True, "log_status": "skipped", "reason": reason or "skipped"}
+            self._archive(event, config, action, progress, "ok")
+            _log(f"scrobble {action} user='{user}' p={progress:.1f}% media='{name}'")
+            return {"ok": True, "action": returned}
+        state.pop("session_id", None)
+        if returned == "pause":
+            _log(f"stop below the BingeBase watched threshold, kept as resume point media='{name}'")
+            return {"ok": True, "action": "pause"}
+        if status == "existing" and reason in ("recent_play", "scrobbled_play"):
+            state["completed"] = True
+            self._archive(event, config, "stop", progress, "skipped", "rewatch_window")
+            _log(f"play skipped, another one within {REWATCH_WINDOW_HOURS}h media='{name}'")
+            return {"ok": True, "log_status": "skipped", "reason": "rewatch_window", "rewatch_window_hours": REWATCH_WINDOW_HOURS}
+        if status != "added" or returned != "scrobble":
+            self._archive(event, config, "stop", progress, "skipped", reason or status or "not_recorded")
+            _log(f"play not added by BingeBase ({reason or status}) media='{name}'")
+            return {"ok": True, "log_status": "skipped", "reason": reason or status or "not_recorded"}
+        state["completed"] = True
+        self._archive(event, config, "stop", progress, "ok")
+        try:
+            record_scrobble_event(event, source=source, source_instance=source_instance, target="bingebase",
+                                  target_instance=self.instance_id, progress=progress)
+        except Exception:
+            pass
+        self._auto_remove(event, config)
+        _log(f"scrobble stop user='{user}' p={progress:.1f}% media='{name}'")
+        return {"ok": True, "action": "scrobble", "completed": True}
+
+    def _archive(self, event: ScrobbleEvent, cfg: Mapping[str, Any], action: str, progress: float, status: str, reason: str = "") -> None:
+        if event.action not in ("start", "stop") or (status == "ok" and action not in ("start", "stop")):
+            return
+        watch = (cfg.get("scrobble") or {}).get("watch") or {}
+        try:
+            record_watch(event, action=action, source_provider=str(watch.get("route_provider") or "watcher"),
+                         source_instance=str(watch.get("route_provider_instance") or "default"), destination_provider="bingebase",
+                         destination_instance=self.instance_id, progress=progress, status=status, reason=reason)
         except Exception:
             pass
 
-    @property
-    def config(self) -> dict[str, Any]:
-        if self._cfg_provider is not None:
-            try:
-                cfg = self._cfg_provider()
-                if isinstance(cfg, Mapping):
-                    return dict(cfg)
-            except Exception:
-                pass
-        return _cfg()
-
-    def _block(self, cfg: Mapping[str, Any]) -> dict[str, Any]:
-        try:
-            return resolve_provider_block(cfg, "bingebase", self.instance_id) or {}
-        except Exception:
-            block = cfg.get("bingebase") if isinstance(cfg, Mapping) else None
-            return dict(block) if isinstance(block, Mapping) else {}
-
-    def _completion_key(self, event: Any) -> str:
-        ids = getattr(event, "ids", None) or {}
-        if not isinstance(ids, Mapping):
-            ids = {}
-        parts = [
-            str(getattr(event, "server_uuid", "") or "?"),
-            str(getattr(event, "session_key", "") or "?"),
-            str(getattr(event, "media_type", "") or "movie"),
-        ]
-        for key, value in sorted(ids.items()):
-            if value not in (None, ""):
-                parts.append(f"{key}:{value}")
-        if str(getattr(event, "media_type", "") or "").lower() == "episode":
-            parts.append(f"s{_as_int(getattr(event, 'season', None)) or 0}")
-            parts.append(f"e{_as_int(getattr(event, 'number', None)) or 0}")
-        elif len(parts) == 3:
-            parts.append(str(getattr(event, "title", "") or ""))
-            parts.append(str(getattr(event, "year", "") or ""))
-        return "|".join(parts)
-
-    def _jellyfin_payload(self, event: Any, action: str, media_type: str, ids: Mapping[str, Any], title: str) -> dict[str, Any] | None:
-        provider_ids = _provider_ids(ids, media_type)
-        if not provider_ids:
-            _log("BINGEBASE: skip scrobble, no supported ids", "DEBUG")
-            return None
-
-        item: dict[str, Any] = {
-            "Name": title,
-            "Type": "Episode" if media_type == "episode" else "Movie",
-            "ProviderIds": provider_ids,
-        }
-        year = _as_int(getattr(event, "year", None))
-        if year and media_type == "movie":
-            item["ProductionYear"] = year
-
-        if media_type == "episode":
-            season = _as_int(getattr(event, "season", None))
-            episode = _as_int(getattr(event, "number", None))
-            if season is None or episode is None:
-                _log("BINGEBASE: skip scrobble, episode missing season/episode", "DEBUG")
-                return None
-            item["ParentIndexNumber"] = season
-            item["IndexNumber"] = episode
-            item["SeriesName"] = title
-
-        return {
-            "Event": ACTION_EVENT[action],
-            "NotificationType": ACTION_NOTIFICATION[action],
-            "Item": item,
-            "Percentage": round(_progress(getattr(event, "progress", 0.0)), 1),
-        }
-
-    def _kodi_payload(self, event: Any, action: str, media_type: str, ids: Mapping[str, Any], title: str) -> dict[str, Any] | None:
-        unique_ids = _kodi_unique_ids(ids, media_type)
-        show_unique_ids = _kodi_show_unique_ids(ids) if media_type == "episode" else {}
-        if not unique_ids and not show_unique_ids:
-            _log("BINGEBASE: skip scrobble, no supported ids", "DEBUG")
-            return None
-
-        payload: dict[str, Any] = {
-            "mediaType": media_type,
-            "title": title,
-            "uniqueIds": unique_ids,
-            "event": action,
-            "progress": {"percent": round(_progress(getattr(event, "progress", 0.0)), 1)},
-        }
-        year = _as_int(getattr(event, "year", None))
-        if year:
-            payload["year"] = year
-
-        duration = _ms_to_seconds(getattr(event, "duration_ms", None))
-        if duration:
-            payload["duration"] = duration
-            position = _ms_to_seconds(getattr(event, "position_ms", None))
-            if position is None:
-                position = int(round(duration * (_progress(getattr(event, "progress", 0.0)) / 100.0)))
-            payload["progress"]["time"] = max(0, min(position, duration))
-
-        if media_type == "episode":
-            season = _as_int(getattr(event, "season", None))
-            episode = _as_int(getattr(event, "number", None))
-            if season is None or episode is None:
-                _log("BINGEBASE: skip scrobble, episode missing season/episode", "DEBUG")
-                return None
-            payload["tvShowTitle"] = title
-            payload["season"] = season
-            payload["episode"] = episode
-            payload["showUniqueIds"] = show_unique_ids
-
-        return payload
-
-    def _payload(self, event: Any, webhook_url: Any = None, action_override: str | None = None) -> dict[str, Any] | None:
-        action = str(action_override or getattr(event, "action", "") or "").strip().lower()
-        if action not in ACTION_EVENT:
-            return None
-
-        media_type = "episode" if str(getattr(event, "media_type", "") or "").lower() == "episode" else "movie"
-        ids = getattr(event, "ids", None) or {}
-        ids = ids if isinstance(ids, Mapping) else {}
-
-        title = str(getattr(event, "title", "") or "").strip()
-        if not title:
-            _log("BINGEBASE: skip scrobble, missing title", "DEBUG")
-            return None
-
-        if _is_kodi_webhook(webhook_url):
-            return self._kodi_payload(event, action, media_type, ids, title)
-        return self._jellyfin_payload(event, action, media_type, ids, title)
-
-    def send(self, event: Any, cfg: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
-        cfgd = dict(cfg) if isinstance(cfg, Mapping) else self.config
-        block = self._block(cfgd)
-        webhook_url = str(block.get("webhook_url") or "").strip()
-        if not webhook_url:
-            _log("BINGEBASE: skip scrobble, webhook URL not configured", "DEBUG")
-            return {"ok": True, "log_status": "skipped", "reason": "not_configured"}
-
-        try:
-            timeout = float(block.get("timeout") or 20.0)
-        except Exception:
-            timeout = 20.0
-
-        headers = {"Accept": "application/json", "Content-Type": "application/json", "User-Agent": APP_AGENT}
-        api_key = str(block.get("api_key") or "").strip()
-        if api_key:
-            headers["Authorization"] = f"Bearer {api_key}"
-
-        raw_action = str(getattr(event, "action", "") or "").strip().lower()
-        progress = round(_progress(getattr(event, "progress", 0.0)), 1)
-        watched_at = max(scrobble_watch_policy("bingebase")["minimum"], _watched_at(cfgd))
-        action = resolve_stop_action(progress, watched_at, scrobble_watch_policy("bingebase")["provider_min"]) if raw_action == "stop" else raw_action
-        if raw_action == "stop" and action == "pause":
-            _log(f"BINGEBASE: hold stop below watched_at ({progress:.0f}% < {watched_at:.0f}%)", "DEBUG")
-
-        complete = raw_action == "stop" and action == "stop" and progress >= watched_at
-        done_key = self._completion_key(event) if complete else ""
-        if complete and self._completed.get(done_key, -1.0) >= watched_at:
-            return {"ok": True, "log_status": "skipped", "reason": "session_completed"}
-
-        payload = self._payload(event, webhook_url, action_override=action)
-        if payload is None:
-            return {"ok": True, "log_status": "skipped", "reason": "invalid_event"}
-
-        src, src_inst = _route_source(cfgd)
-        try:
-            resp = self.session.post(
-                webhook_url,
-                json=payload,
-                headers=headers,
-                timeout=max(1.0, timeout),
-            )
-        except Exception as exc:
-            _log(f"BINGEBASE: scrobble {action} failed ({exc.__class__.__name__}) target={_redact_url(webhook_url)}", "WARN")
-            self._note(event, action, src, src_inst, progress, "fail", "request_failed")
-            return {"ok": False, "error": "request_failed", "retryable": True}
-
-        code = int(getattr(resp, "status_code", 0) or 0)
-        if not (200 <= code < 300):
-            _log(f"BINGEBASE: scrobble {action} rejected status={code} target={_redact_url(webhook_url)}", "WARN")
-            self._note(event, action, src, src_inst, progress, "fail", f"http_{code}")
-            return {"ok": False, "error": f"http_{code}", "status": code, "retryable": code in (408, 429) or code >= 500}
-
-        if action == "start":
-            self._note(event, action, src, src_inst, progress, "ok")
-
-        _log(
-            f"BINGEBASE: scrobble {action} user='{mask_account(getattr(event, 'account', None))}' "
-            f"p={progress:.1f}% source={src}:{src_inst}",
-            "INFO",
-        )
-        if complete:
-            try:
-                record_scrobble_event(
-                    event,
-                    source=src,
-                    source_instance=src_inst,
-                    target="bingebase",
-                    target_instance=self.instance_id,
-                    progress=progress,
-                )
-            except Exception:
-                pass
-            self._completed[done_key] = progress
-        return {"ok": True, "action": action}
-
-    def _note(self, event: Any, action: str, src: str, src_inst: str, progress: float, status: str, reason: str | None = None) -> None:
-        if action not in ("start", "stop"):
+    def _auto_remove(self, event: ScrobbleEvent, cfg: Mapping[str, Any]) -> None:
+        sc = cfg.get("scrobble") or {}
+        options = (sc.get("watch") or {}).get("route_options") or {}
+        mode = options.get("auto_remove_watchlist", "inherit")
+        types = sc.get("delete_plex_types") or []
+        if isinstance(types, str):
+            types = [types]
+        if mode == "off" or (mode != "on" and not sc.get("delete_plex")) or event.media_type not in {str(t).rstrip("s") for t in types}:
             return
         try:
-            record_watch(event, action=action, source_provider=src, source_instance=src_inst,
-                         destination_provider="bingebase", destination_instance=self.instance_id,
-                         status=status, progress=progress, reason=reason)
+            remove_across_providers_by_ids(event.ids, event.media_type, scope=f"bingebase:{self.instance_id}")
         except Exception:
             pass
 
 
-__all__ = ["BingeBaseSink", "_redact_url"]
+__all__ = ["BingeBaseSink", "media_payload"]

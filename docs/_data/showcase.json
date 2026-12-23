@@ -1279,30 +1279,34 @@
     "key": "provider-bingebase",
     "title": "BingeBase",
     "category": "TRACKER",
-    "description": "Send movie and TV playback activity to BingeBase from your CrossWatch playback routes.",
+    "description": "Sync your BingeBase Bingelist, ratings, history, show status, progress and lists, and send live playback to it with Watcher or webhooks.",
     "tags": [
-      "Watcher",
-      "Webhook activity"
+      "Watchlist",
+      "Ratings",
+      "History",
+      "Progress",
+      "Playlists",
+      "Scrobbling"
     ],
     "highlights": [
       [
-        "Connect BingeBase",
-        "Add your account as a playback destination."
+        "Connect with a device code",
+        "Approve CrossWatch in BingeBase. No API key or app registration needed."
       ],
       [
-        "Choose a route",
-        "Send Watcher or webhook activity from your supported sources."
+        "Choose what to sync",
+        "Pick watchlist, ratings, history and progress in your pairs, and manage lists from Playlists."
       ],
       [
-        "Keep watching",
-        "Let your playback activity reach your tracker as you use your media setup."
+        "Scrobble as you watch",
+        "Add BingeBase as a Watcher or webhook destination. Resume point sync needs PRO."
       ]
     ],
     "route": "/crosswatch/settings/connections/trackers/bingebase",
     "related": [
-      "watcher",
-      "automation",
-      "profiles"
+      "pairs",
+      "playlists",
+      "watcher"
     ],
     "shot": null,
     "logo": "BINGEBASE.png",

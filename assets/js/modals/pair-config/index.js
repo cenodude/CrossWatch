@@ -122,7 +122,13 @@ function traktResetsNeedVip(state){
   if(!trakt||trakt.vip!==false) return false;
   return pairInstanceForKind(state,"trakt")===String(trakt.rep_instance||"default");
 }
-const DROPPED_PROVIDERS=["trakt","mdblist","simkl","wetrakr","flicklist","crosswatch","movieparadise"];
+function bingebaseProgressNeedsPro(state){
+  if(!same(state?.src,"bingebase")&&!same(state?.dst,"bingebase")) return false;
+  const bb=(window.__CW_PROVIDER_STATUS__?.providers||window._statusCache?.providers||{}).BINGEBASE;
+  if(!bb||bb.vip!==false) return false;
+  return pairInstanceForKind(state,"bingebase")===String(bb.rep_instance||"default");
+}
+const DROPPED_PROVIDERS=["trakt","mdblist","simkl","wetrakr","flicklist","crosswatch","movieparadise","bingebase"];
 function droppedProviders(state){return [...new Set([state?.src,state?.dst].map(p=>String(p||"").trim().toLowerCase()))].filter(p=>DROPPED_PROVIDERS.includes(p))}
 function droppedTagAllowed(state,key){
   const src=String(state?.src||"").trim().toLowerCase(), dst=String(state?.dst||"").trim().toLowerCase();
@@ -2085,15 +2091,16 @@ left.innerHTML = `
     const deltaS = Number.isFinite(pr.delta_seconds) ? pr.delta_seconds : 30;
     const { maxPercent: maxP } = applyProgressMaxRecommendation(state, pr);
     const progressRecommendation = progressRecommendationText(state);
-    const progressEnabled = !!pr.enable;
+    const progressNeedsPro = bingebaseProgressNeedsPro(state);
+    const progressEnabled = !!pr.enable && !progressNeedsPro;
     const progressAdd = progressEnabled && !!pr.add;
     if(!progressEnabled && pr.add) state.options.progress = Object.assign({}, state.options.progress || pr, {add:false});
     const replayEnabled = pr.replay_enabled === true || ["1", "true", "yes", "on"].includes(String(pr.replay_enabled ?? "").trim().toLowerCase());
     const timestampTolerance = Number.isFinite(Number(pr.timestamp_tolerance_seconds)) ? Math.max(0, Math.min(300, Math.round(Number(pr.timestamp_tolerance_seconds)))) : 30;
 
     left.innerHTML = `<div class="panel-title">${TH("pairs.cfg.prBasics")}</div>
-      <div class="opt-row"><label for="cx-pr-enable" data-tip-id="cx-pr-enable">${TH("pairs.cfg.enable")}</label>
-        <label class="switch"><input id="cx-pr-enable" type="checkbox" ${progressEnabled ? "checked" : ""}><span class="slider"></span></label></div>
+      <div class="opt-row"><label for="cx-pr-enable" data-tip-id="cx-pr-enable">${TH("pairs.cfg.enable")}${progressNeedsPro ? ` <span class="muted">(${TH("pairs.cfg.needsBingebasePro")})</span>` : ""}</label>
+        <label class="switch"><input id="cx-pr-enable" type="checkbox" ${progressEnabled ? "checked" : ""} ${progressNeedsPro ? 'disabled data-locked="1"' : ""}><span class="slider"></span></label></div>
       <div class="grid2">
         <div class="opt-row"><label for="cx-pr-add" data-tip-id="cx-pr-add">${TH("pairs.cfg.addUpdate")}</label>
           <label class="switch"><input id="cx-pr-add" type="checkbox" ${progressAdd ? "checked" : ""}><span class="slider"></span></label></div>

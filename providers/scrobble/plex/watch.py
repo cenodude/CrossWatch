@@ -2854,6 +2854,7 @@ def process_rating_webhook(
         enable_scrob = "scrob" in custom_targets
         enable_wetrakr = "wetrakr" in custom_targets
         enable_movieparadise = "movieparadise" in custom_targets
+        enable_bingebase = "bingebase" in custom_targets
         enable_anilist = "anilist" in custom_targets
         enable_kitsu = "kitsu" in custom_targets
         enable_myanimelist = "myanimelist" in custom_targets
@@ -2869,6 +2870,7 @@ def process_rating_webhook(
         enable_scrob = bool(watch_cfg.get("plex_scrob_ratings"))
         enable_wetrakr = bool(watch_cfg.get("plex_wetrakr_ratings"))
         enable_movieparadise = bool(watch_cfg.get("plex_movieparadise_ratings"))
+        enable_bingebase = bool(watch_cfg.get("plex_bingebase_ratings"))
         enable_anilist = bool(watch_cfg.get("plex_anilist_ratings"))
         enable_kitsu = bool(watch_cfg.get("plex_kitsu_ratings"))
         enable_myanimelist = bool(watch_cfg.get("plex_myanimelist_ratings"))
@@ -2879,7 +2881,7 @@ def process_rating_webhook(
             ("trakt", enable_trakt), ("simkl", enable_simkl), ("mdblist", enable_mdblist),
             ("crosswatch", enable_crosswatch), ("floppy", enable_floppy), ("punchplay", enable_punchplay),
             ("flicklist", enable_flicklist), ("scrob", enable_scrob), ("wetrakr", enable_wetrakr), ("movieparadise", enable_movieparadise),
-            ("anilist", enable_anilist), ("kitsu", enable_kitsu), ("myanimelist", enable_myanimelist), ("silo", enable_silo),
+            ("bingebase", enable_bingebase), ("anilist", enable_anilist), ("kitsu", enable_kitsu), ("myanimelist", enable_myanimelist), ("silo", enable_silo),
         ) if enabled
     }
     if not rating_targets:
@@ -2993,7 +2995,7 @@ def process_rating_webhook(
         results["mdblist"] = _mdblist_send_rating(media_type, ids, rating_precise, cfg, logger, sink_inst)
     ops_enabled = [
         name
-        for name, on in (("crosswatch", enable_crosswatch), ("floppy", enable_floppy), ("punchplay", enable_punchplay), ("flicklist", enable_flicklist), ("scrob", enable_scrob), ("wetrakr", enable_wetrakr), ("movieparadise", enable_movieparadise), ("kitsu", enable_kitsu), ("myanimelist", enable_myanimelist), ("silo", enable_silo))
+        for name, on in (("crosswatch", enable_crosswatch), ("floppy", enable_floppy), ("punchplay", enable_punchplay), ("flicklist", enable_flicklist), ("scrob", enable_scrob), ("wetrakr", enable_wetrakr), ("movieparadise", enable_movieparadise), ("bingebase", enable_bingebase), ("kitsu", enable_kitsu), ("myanimelist", enable_myanimelist), ("silo", enable_silo))
         if on and name not in skipped
     ]
     if ops_enabled:

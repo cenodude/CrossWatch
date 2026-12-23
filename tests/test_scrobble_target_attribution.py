@@ -56,8 +56,8 @@ def test_bingebase_reports_and_logs_delivery_outcome(monkeypatch, status, ok):
 
     recorded: list[dict[str, Any]] = []
     monkeypatch.setattr(sink_mod, "record_watch", lambda ev, **kw: recorded.append(kw))
-    sink = sink_mod.BingeBaseSink(cfg_provider=lambda: {"bingebase": {"webhook_url": "https://bingebase.test/hook"}})
-    monkeypatch.setattr(sink.session, "post", lambda url, **kw: _Resp(status))
+    sink = sink_mod.BingeBaseSink(cfg_provider=lambda: {"bingebase": {"access_token": "t", "refresh_token": "r", "watched_percent": 90}})
+    monkeypatch.setattr(sink_mod.auth, "request_with_auth", lambda session, method, url, **kw: _Resp(status, {"status": "updated", "action": "start"}))
 
     result = sink.send(_event()) or {}
 

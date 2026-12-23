@@ -877,6 +877,7 @@ DEFAULT_CFG: dict[str, Any] = {
             "plex_trakt_ratings": False,                # Watch mode: forward Plex ratings to Trakt
             "plex_wetrakr_ratings": False,              # Watch mode: forward Plex ratings to WeTrakr
             "plex_movieparadise_ratings": False,        # Watch mode: forward Plex ratings to Movie Paradise
+            "plex_bingebase_ratings": False,
             "plex_anilist_ratings": False,              # Watch mode: forward Plex ratings to AniList
             "plex_kitsu_ratings": False,                # Watch mode: forward Plex ratings to Kitsu
             "plex_myanimelist_ratings": False,          # Watch mode: forward Plex ratings to MyAnimeList

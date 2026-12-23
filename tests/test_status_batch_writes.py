@@ -323,5 +323,5 @@ def test_movieparadise_a_daily_limit_stops_later_chunks(monkeypatch):
 def test_status_capabilities_say_which_providers_write_one_title_per_request():
     from providers.sync._status_mapping import ADAPTERS, provider_caps
     batch = {name for name in ADAPTERS if provider_caps(name).get("batch_writes")}
-    assert batch == {"crosswatch", "simkl", "kitsu", "punchplay", "wetrakr", "trakt", "mdblist", "movieparadise", "floppy"}
+    assert batch == {"crosswatch", "simkl", "kitsu", "punchplay", "wetrakr", "trakt", "mdblist", "movieparadise", "bingebase", "floppy"}
     assert {name for name in ADAPTERS if provider_caps(name).get("batch_writes") is False} == {"anilist", "myanimelist", "publicmetadb", "scrob"}
