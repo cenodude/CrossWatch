@@ -27,7 +27,7 @@ _SINK_CREDENTIALS: dict[str, tuple[str, ...]] = {
     "anilist": ("access_token",),
     "kitsu": ("access_token",),
     "myanimelist": ("access_token",),
-    "bingebase": ("webhook_url",),
+    "bingebase": ("access_token",),
     "flicklist": ("api_key", "access_token", "token"),
     "scrob": ("api_key",),
     "silo": ("access_token", "refresh_token"),

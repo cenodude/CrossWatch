@@ -3,15 +3,19 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import os
+import threading
 import time
 from collections.abc import Mapping, MutableMapping
 from typing import Any
 
 import requests
 
+from ._cleanup import cleanup_remote
 from ._auth_base import AuthManifest, AuthStatus
+from cw_platform import bingebase_http as bb_http
 from cw_platform.app_version import user_agent as http_user_agent
-from cw_platform.config_base import load_config, save_config
+from cw_platform.config_base import load_config, provider_refresh, save_config
 from cw_platform.provider_instances import ensure_instance_block, normalize_instance_id, resolve_provider_block
 
 try:
@@ -30,17 +34,47 @@ def log(msg: str, level: str = "INFO", module: str = "AUTH", **_: Any) -> None:
         pass
 
 
-API_BASE = "https://bingebase.com"
-DEVICE_CODE_URL = f"{API_BASE}/api/v1/kodi/device/code"
-DEVICE_TOKEN_URL = f"{API_BASE}/api/v1/kodi/device/token"
-VERIFY_URL = f"{API_BASE}/activate"
-KODI_WEBHOOK_PREFIX = f"{API_BASE}/webhooks/kodi/"
+API_BASE = "https://api.bingebase.com/v1"
+DEVICE_CODE_URL = f"{API_BASE}/oauth/device/code"
+TOKEN_URL = f"{API_BASE}/oauth/token"
+REVOKE_URL = f"{API_BASE}/oauth/revoke"
+ME_URL = f"{API_BASE}/me"
+CONNECTION_URL = f"{API_BASE}/me/connection"
+CAPABILITIES_URL = f"{API_BASE}/capabilities"
+VERIFY_URL = "https://bingebase.com/activate"
+DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
+
+DEFAULT_CLIENT_ID = "bb_AxIb3A2Yfhg9W1GEKFo1lBQ5"
+CLIENT_ID_ENV = "CROSSWATCH_BINGEBASE_CLIENT_ID"
+
+DEFAULT_SCOPES: tuple[str, ...] = ("read", "write", "scrobble")
+SCOPE = " ".join(DEFAULT_SCOPES)
+DEVICE_NAME = "CrossWatch"
+
 POLL_INTERVAL_SEC = 5
+SLOW_DOWN_STEP_SEC = 5
+REFRESH_SKEW_SEC = 300
 HTTP_TIMEOUT = 20
+MAX_LIMIT_RETRIES = 2
 UA = http_user_agent("BingeBaseAuth", override_env="CW_BINGEBASE_UA")
 __VERSION__ = "0.1"
 
-_TOKEN_KEYS = ("access_token", "username", "user_id")
+_TOKEN_KEYS = (
+    "access_token",
+    "refresh_token",
+    "token_type",
+    "scope",
+    "expires_at",
+    "username",
+    "user_id",
+)
+
+_REFRESH_LOCKS: dict[str, threading.Lock] = {}
+_REFRESH_LOCKS_GUARD = threading.Lock()
+_LAST_POLL: dict[str, float] = {}
+_LAST_POLL_GUARD = threading.Lock()
+_TERMINAL_GRANT_ERRORS = {"invalid_grant", "invalid_client", "unauthorized_client"}
+_RETRY_ON = (500, 502, 504)
 
 
 class BingeBaseAuthError(RuntimeError):
@@ -49,6 +83,20 @@ class BingeBaseAuthError(RuntimeError):
 
 def now() -> int:
     return int(time.time())
+
+
+def app_client_id() -> str:
+    return str(os.environ.get(CLIENT_ID_ENV) or DEFAULT_CLIENT_ID).strip()
+
+
+def _refresh_lock(instance_id: Any) -> threading.Lock:
+    inst = normalize_instance_id(instance_id)
+    with _REFRESH_LOCKS_GUARD:
+        lock = _REFRESH_LOCKS.get(inst)
+        if lock is None:
+            lock = threading.Lock()
+            _REFRESH_LOCKS[inst] = lock
+        return lock
 
 
 def _load_full_cfg() -> dict[str, Any]:
@@ -64,26 +112,44 @@ def _save_full_cfg(cfg: dict[str, Any]) -> None:
 
 
 def _headers(token: str | None = None) -> dict[str, str]:
-    h = {"Accept": "application/json", "Content-Type": "application/json", "User-Agent": UA}
+    h = {"Accept": "application/json", "User-Agent": UA}
     if token:
         h["Authorization"] = f"Bearer {token}"
     return h
 
 
-def _error_of(r: requests.Response) -> str:
+def _body_of(r: requests.Response) -> Mapping[str, Any]:
     try:
         body = r.json() or {}
     except Exception:
-        return ""
-    if not isinstance(body, Mapping):
-        return ""
-    return str(body.get("error") or body.get("message") or "").strip()
+        return {}
+    return body if isinstance(body, Mapping) else {}
+
+
+def _error_of(r: requests.Response) -> str:
+    body = _body_of(r)
+    return str(body.get("error") or body.get("code") or "").strip()
+
+
+def _retry_after(r: requests.Response) -> int:
+    return int(bb_http.retry_after_seconds(getattr(r, "headers", None)))
+
+
+def _poll_too_soon(device_code: str, interval: int) -> bool:
+    stamp = time.monotonic()
+    with _LAST_POLL_GUARD:
+        last = _LAST_POLL.get(device_code, 0.0)
+        if last and stamp - last < max(1, interval):
+            return True
+        if len(_LAST_POLL) > 32:
+            _LAST_POLL.clear()
+        _LAST_POLL[device_code] = stamp
+        return False
 
 
 def provider_block(cfg: Mapping[str, Any] | None, instance_id: Any = None) -> dict[str, Any]:
     try:
-        block = resolve_provider_block(cfg or {}, "bingebase", instance_id) or {}
-        return dict(block)
+        return dict(resolve_provider_block(cfg or {}, "bingebase", instance_id) or {})
     except Exception:
         base = (cfg or {}).get("bingebase") if isinstance(cfg, Mapping) else None
         return dict(base or {}) if isinstance(base, Mapping) else {}
@@ -109,61 +175,47 @@ def set_active_method(block: MutableMapping[str, Any], method: str = "device_cod
 def clear_oauth(block: MutableMapping[str, Any]) -> None:
     for key in _TOKEN_KEYS:
         if key in block:
-            block[key] = ""
+            block[key] = 0 if key == "expires_at" else ""
+    block["watched_percent"] = 0
     block.pop("_pending_device", None)
-    block["auth_method"] = "device_code"
+    block.pop("auth_error", None)
+
+
+def needs_reconnect(block: Mapping[str, Any] | None) -> bool:
+    b = block or {}
+    if str(b.get("auth_error") or "") == "reconnect_required":
+        return True
+    return bool(str(b.get("access_token") or "").strip()) and not str(b.get("refresh_token") or "").strip()
 
 
 def is_configured(block: Mapping[str, Any] | None) -> bool:
     return bool(str((block or {}).get("access_token") or "").strip())
 
 
-def _looks_masked_secret(value: Any) -> bool:
-    text = str(value or "").strip()
-    if not text:
-        return False
-    if text in {"********", "**********", "\u2022" * 8}:
-        return True
-    return len(text) >= 3 and all(ch in {"*", "\u2022"} for ch in text)
+def about_to_expire(block: Mapping[str, Any], skew_sec: int = REFRESH_SKEW_SEC) -> bool:
+    try:
+        exp = int(block.get("expires_at") or 0)
+    except Exception:
+        exp = 0
+    return bool(exp and exp - now() <= max(0, int(skew_sec)))
 
 
-def sink_configured(block: Mapping[str, Any] | None) -> bool:
-    webhook_url = str((block or {}).get("webhook_url") or "").strip()
-    return bool(webhook_url) and not _looks_masked_secret(webhook_url)
-
-
-def kodi_webhook_url(access_token: Any) -> str:
-    token = str(access_token or "").strip()
-    return f"{KODI_WEBHOOK_PREFIX}{token}" if token else ""
-
-
-def _should_replace_webhook(value: Any) -> bool:
-    text = str(value or "").strip()
-    return not text or _looks_masked_secret(text) or text.startswith(KODI_WEBHOOK_PREFIX)
-
-
-def ensure_default_webhook(block: MutableMapping[str, Any] | None) -> bool:
-    if not isinstance(block, MutableMapping):
-        return False
-    access_token = str(block.get("access_token") or "").strip()
-    if not access_token or not _should_replace_webhook(block.get("webhook_url")):
-        return False
-    webhook_url = kodi_webhook_url(access_token)
-    if not webhook_url or str(block.get("webhook_url") or "").strip() == webhook_url:
-        return False
-    block["webhook_url"] = webhook_url
-    return True
+def scopes_of(block: Mapping[str, Any] | None) -> list[str]:
+    raw = str((block or {}).get("scope") or "").strip()
+    return [s for s in raw.split(" ") if s]
 
 
 def status_for_block(block: Mapping[str, Any] | None) -> dict[str, Any]:
     b = block or {}
     out: dict[str, Any] = {
         "auth_method": "device_code",
-        "connected": is_configured(b),
-        "webhook_configured": sink_configured(b),
-        "api_key_configured": bool(str(b.get("api_key") or "").strip()),
+        "connected": is_configured(b) and not needs_reconnect(b),
+        "reconnect_required": needs_reconnect(b),
+        "client_id_configured": bool(app_client_id()),
+        "expires_at": int(b.get("expires_at") or 0),
         "username": str(b.get("username") or ""),
         "user_id": str(b.get("user_id") or ""),
+        "scopes": scopes_of(b),
     }
     pend = b.get("_pending_device")
     if isinstance(pend, Mapping) and str(pend.get("user_code") or "").strip():
@@ -177,16 +229,77 @@ def status_for_block(block: Mapping[str, Any] | None) -> dict[str, Any]:
     return out
 
 
+def _mark_reconnect(inst: str, reason: str) -> None:
+    latest = _load_full_cfg()
+    writable_block(latest, inst)["auth_error"] = "reconnect_required"
+    _save_full_cfg(latest)
+    log(f"BINGEBASE: reconnect required ({reason}) (instance={inst})", level="ERROR", module="AUTH")
+
+
 def _apply_token_response(block: MutableMapping[str, Any], tok: Mapping[str, Any]) -> None:
+    try:
+        expires_in = int(tok.get("expires_in") or 0)
+    except Exception:
+        expires_in = 0
     block["access_token"] = str(tok.get("access_token") or "").strip()
+    block["refresh_token"] = str(tok.get("refresh_token") or "").strip()
+    block["token_type"] = str(tok.get("token_type") or "Bearer").strip() or "Bearer"
+    block["scope"] = str(tok.get("scope") or block.get("scope") or "").strip()
+    block["expires_at"] = now() + expires_in if expires_in > 0 else 0
     block["auth_method"] = "device_code"
-    ensure_default_webhook(block)
-    username = str(tok.get("username") or tok.get("name") or "").strip()
+    block.pop("auth_error", None)
+
+
+def fetch_identity(access_token: str, *, timeout: float = HTTP_TIMEOUT) -> dict[str, Any]:
+    if not str(access_token or "").strip():
+        return {}
+    try:
+        r = requests.get(ME_URL, headers=_headers(access_token), timeout=timeout)
+    except requests.RequestException:
+        return {}
+    if r.status_code >= 400:
+        return {}
+    try:
+        data = r.json() or {}
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def identity_fields(me: Mapping[str, Any] | None) -> dict[str, Any]:
+    data = me or {}
+    user = data.get("user") if isinstance(data.get("user"), Mapping) else {}
+    token = data.get("token") if isinstance(data.get("token"), Mapping) else {}
+    plan = data.get("plan") if isinstance(data.get("plan"), Mapping) else {}
+    connection = data.get("connection") if isinstance(data.get("connection"), Mapping) else {}
+    out: dict[str, Any] = {}
+    username = str((user or {}).get("username") or "").strip()
     if username:
-        block["username"] = username
-    user_id = str(tok.get("user_id") or tok.get("id") or "").strip()
+        out["username"] = username
+    user_id = str((user or {}).get("id") or "").strip()
     if user_id:
-        block["user_id"] = user_id
+        out["user_id"] = user_id
+    scopes = (token or {}).get("scopes")
+    if isinstance(scopes, (list, tuple)):
+        out["scopes"] = [str(s) for s in scopes if str(s or "").strip()]
+    tier = str((plan or {}).get("tier") or "").strip().lower()
+    if tier:
+        out["plan"] = tier
+    percent = (connection or {}).get("watched_percent")
+    if isinstance(percent, int) and not isinstance(percent, bool):
+        out["watched_percent"] = percent
+    return out
+
+
+def _store_identity(block: MutableMapping[str, Any], access_token: str) -> None:
+    fields = identity_fields(fetch_identity(access_token))
+    if fields.get("username"):
+        block["username"] = fields["username"]
+    if fields.get("user_id"):
+        block["user_id"] = fields["user_id"]
+    if fields.get("scopes"):
+        block["scope"] = " ".join(fields["scopes"])
+    block["watched_percent"] = int(fields.get("watched_percent") or 0)
 
 
 def start_device_code(
@@ -199,13 +312,25 @@ def start_device_code(
     cfgd = cfg if isinstance(cfg, dict) else _load_full_cfg()
     inst = normalize_instance_id(instance_id)
     block = writable_block(cfgd, inst)
+    cid = app_client_id()
+    if not cid:
+        return {"ok": False, "error": "missing_client_id", "instance": inst}
     set_active_method(block)
 
     try:
-        r = requests.post(DEVICE_CODE_URL, data=b"", headers=_headers(), timeout=timeout)
+        r = requests.post(
+            DEVICE_CODE_URL,
+            json={"client_id": cid, "scope": SCOPE, "device_name": DEVICE_NAME},
+            headers=_headers(),
+            timeout=timeout,
+        )
     except requests.RequestException as e:
         return {"ok": False, "error": "network_error", "detail": str(e), "instance": inst}
 
+    if r.status_code == 429:
+        retry = _retry_after(r) or 60
+        log(f"BINGEBASE: device code refused (instance={inst} status=429 retry_after={retry}s)", level="WARN", module="AUTH")
+        return {"ok": False, "error": "rate_limited", "retry_after": retry, "rate_limit_source": "provider", "instance": inst}
     if r.status_code >= 400:
         return {"ok": False, "error": _error_of(r) or "http_error", "status": int(r.status_code), "instance": inst}
 
@@ -219,38 +344,37 @@ def start_device_code(
     if not device_code or not user_code:
         return {"ok": False, "error": "invalid_response", "instance": inst}
 
+    verification_uri = str(data.get("verification_uri") or VERIFY_URL).strip() or VERIFY_URL
+    verification_uri_complete = str(data.get("verification_uri_complete") or "").strip()
     try:
-        expires_in = int(data.get("expires_in") or 600)
+        expires_in = int(data.get("expires_in") or 900)
     except Exception:
-        expires_in = 600
+        expires_in = 900
     try:
-        interval = int(data.get("interval") or POLL_INTERVAL_SEC)
+        interval = max(1, int(data.get("interval") or POLL_INTERVAL_SEC))
     except Exception:
         interval = POLL_INTERVAL_SEC
-
-    verification_uri = str(data.get("verification_uri") or data.get("verification_url") or VERIFY_URL).strip() or VERIFY_URL
-    verification_uri_complete = str(data.get("verification_uri_complete") or "").strip()
-    expires_at = now() + max(1, expires_in)
+    expires_at = now() + expires_in
 
     block["_pending_device"] = {
         "device_code": device_code,
         "user_code": user_code,
         "verification_uri": verification_uri,
         "verification_uri_complete": verification_uri_complete,
-        "interval": max(1, interval),
+        "interval": interval,
         "expires_at": expires_at,
         "created_at": now(),
     }
     _save_full_cfg(cfgd)
+
     log(f"BINGEBASE: device code issued (instance={inst})", level="INFO", module="AUTH")
     return {
         "ok": True,
         "instance": inst,
-        "device_code": device_code,
         "user_code": user_code,
         "verification_uri": verification_uri,
         "verification_uri_complete": verification_uri_complete,
-        "interval": max(1, interval),
+        "interval": interval,
         "expires_in": expires_in,
         "expires_at": expires_at,
     }
@@ -266,29 +390,48 @@ def poll_device_code(
     cfgd = cfg if isinstance(cfg, dict) else _load_full_cfg()
     inst = normalize_instance_id(instance_id)
     block = writable_block(cfgd, inst)
-    pend = block.get("_pending_device") if isinstance(block.get("_pending_device"), Mapping) else {}
-    dc = str(device_code or (pend or {}).get("device_code") or "").strip()
+    cid = app_client_id()
+    pend = dict(block.get("_pending_device") or {}) if isinstance(block.get("_pending_device"), Mapping) else {}
+    dc = str(device_code or pend.get("device_code") or "").strip()
+
+    if not cid:
+        return {"ok": False, "status": "missing_client_id", "instance": inst}
     if not dc:
         return {"ok": False, "status": "no_device_code", "instance": inst}
-    pend_expires = int((pend or {}).get("expires_at") or 0)
+    pend_expires = int(pend.get("expires_at") or 0)
     if pend_expires and now() >= pend_expires:
         block.pop("_pending_device", None)
         _save_full_cfg(cfgd)
-        return {"ok": False, "status": "expired", "instance": inst}
+        return {"ok": False, "status": "expired_token", "instance": inst}
+    if _poll_too_soon(dc, int(pend.get("interval") or POLL_INTERVAL_SEC)):
+        return {"ok": False, "status": "authorization_pending", "instance": inst}
 
     try:
-        r = requests.post(DEVICE_TOKEN_URL, json={"device_code": dc}, headers=_headers(), timeout=timeout)
+        r = requests.post(
+            TOKEN_URL,
+            json={"grant_type": DEVICE_GRANT, "device_code": dc, "client_id": cid},
+            headers=_headers(),
+            timeout=timeout,
+        )
     except requests.RequestException as e:
         return {"ok": False, "status": "network_error", "error": str(e), "instance": inst}
 
+    err = _error_of(r)
+    if r.status_code == 429:
+        return {"ok": False, "status": "slow_down", "retry_after": _retry_after(r), "instance": inst}
     if r.status_code >= 500:
         return {"ok": False, "status": "server_error", "instance": inst}
     if r.status_code >= 400:
-        err = _error_of(r) or "authorization_pending"
-        if err in {"expired", "expired_token"}:
+        status = err or "authorization_pending"
+        if status == "slow_down":
+            pend["interval"] = int(pend.get("interval") or POLL_INTERVAL_SEC) + SLOW_DOWN_STEP_SEC
+            block["_pending_device"] = pend
+            _save_full_cfg(cfgd)
+            return {"ok": False, "status": "slow_down", "interval": pend["interval"], "instance": inst}
+        if status in {"expired_token", "access_denied", "invalid_grant"}:
             block.pop("_pending_device", None)
             _save_full_cfg(cfgd)
-        return {"ok": False, "status": err, "instance": inst}
+        return {"ok": False, "status": status, "instance": inst}
 
     try:
         tok: dict[str, Any] = r.json() or {}
@@ -296,18 +439,22 @@ def poll_device_code(
         return {"ok": False, "status": "bad_json", "instance": inst}
 
     access_token = str(tok.get("access_token") or "").strip()
-    if not access_token:
+    if not access_token or not str(tok.get("refresh_token") or "").strip():
         return {"ok": False, "status": "no_access_token", "instance": inst}
 
     _apply_token_response(block, tok)
     block.pop("_pending_device", None)
+    _store_identity(block, access_token)
     _save_full_cfg(cfgd)
-    log(f"BINGEBASE: access token stored (instance={inst})", level="SUCCESS", module="AUTH")
-    webhook_url = str(block.get("webhook_url") or "").strip()
-    result = {"ok": True, "status": "authorized", "instance": inst, "username": str(block.get("username") or "")}
-    if webhook_url.startswith(KODI_WEBHOOK_PREFIX):
-        result["generated_webhook_url"] = webhook_url
-    return result
+
+    log(f"BINGEBASE: tokens stored (instance={inst})", level="SUCCESS", module="AUTH")
+    return {
+        "ok": True,
+        "status": "authorized",
+        "instance": inst,
+        "expires_at": int(block.get("expires_at") or 0),
+        "username": str(block.get("username") or ""),
+    }
 
 
 def cancel_device_code(cfg: dict[str, Any] | None = None, *, instance_id: Any = None) -> dict[str, Any]:
@@ -320,10 +467,172 @@ def cancel_device_code(cfg: dict[str, Any] | None = None, *, instance_id: Any = 
     return {"ok": True, "cancelled": existed, "instance": inst}
 
 
-def refresh_token(cfg: dict[str, Any] | None = None, *, instance_id: Any = None, **_: Any) -> dict[str, Any]:
+def _copy_token_fields(dst: MutableMapping[str, Any], src: Mapping[str, Any]) -> None:
+    for key in _TOKEN_KEYS:
+        if key in src:
+            dst[key] = src.get(key)
+
+
+def refresh_token(
+    cfg: dict[str, Any] | None = None,
+    *,
+    instance_id: Any = None,
+    update_cfg: dict[str, Any] | None = None,
+    force: bool = False,
+    rejected_token: str | None = None,
+    timeout: float = HTTP_TIMEOUT,
+    **_: Any,
+) -> dict[str, Any]:
     inst = normalize_instance_id(instance_id)
-    block = provider_block(cfg if isinstance(cfg, Mapping) else _load_full_cfg(), inst)
-    return {"ok": is_configured(block), "status": "unsupported" if not is_configured(block) else "fresh", "instance": inst}
+    with _refresh_lock(inst), provider_refresh("bingebase"):
+        full = _load_full_cfg()
+        block = writable_block(full, inst)
+        current = str(block.get("access_token") or "").strip()
+
+        if needs_reconnect(block):
+            return {"ok": False, "status": "reconnect_required", "instance": inst, "reconnect_required": True}
+        if not force and current and not about_to_expire(block):
+            return {"ok": True, "status": "fresh", "instance": inst, "expires_at": int(block.get("expires_at") or 0)}
+        rejected = str(rejected_token or "").strip()
+        if rejected and current and current != rejected and not about_to_expire(block):
+            return {"ok": True, "status": "fresh", "instance": inst, "expires_at": int(block.get("expires_at") or 0)}
+
+        cid = app_client_id()
+        rt = str(block.get("refresh_token") or "").strip()
+        if not cid or not rt:
+            return {"ok": False, "status": "missing_refresh", "instance": inst}
+
+        try:
+            r = requests.post(
+                TOKEN_URL,
+                json={"grant_type": "refresh_token", "refresh_token": rt, "client_id": cid},
+                headers=_headers(),
+                timeout=timeout,
+            )
+        except requests.RequestException as e:
+            return {"ok": False, "status": "network_error", "error": str(e), "instance": inst}
+
+        err = _error_of(r)
+        if r.status_code == 429:
+            retry = _retry_after(r)
+            log(f"BINGEBASE: refresh rate limited (instance={inst} retry_after={retry or '-'}s)", level="WARN", module="AUTH")
+            return {"ok": False, "status": "rate_limited", "retry_after": retry, "instance": inst}
+        if r.status_code >= 500:
+            log(f"BINGEBASE: refresh failed (instance={inst} status={r.status_code})", level="WARN", module="AUTH")
+            return {"ok": False, "status": f"refresh_failed:{r.status_code}", "instance": inst}
+        if r.status_code >= 400:
+            if err in _TERMINAL_GRANT_ERRORS:
+                latest = _load_full_cfg()
+                latest_block = writable_block(latest, inst)
+                latest_rt = str(latest_block.get("refresh_token") or "").strip()
+                if latest_rt and latest_rt != rt and str(latest_block.get("access_token") or "").strip():
+                    return {"ok": True, "status": "fresh", "instance": inst, "expires_at": int(latest_block.get("expires_at") or 0)}
+                _mark_reconnect(inst, err)
+                return {"ok": False, "status": err, "instance": inst, "reconnect_required": True}
+            log(f"BINGEBASE: refresh failed (instance={inst} status={r.status_code} error={err or '-'})", level="WARN", module="AUTH")
+            return {"ok": False, "status": f"refresh_failed:{r.status_code}", "error": err, "instance": inst}
+
+        try:
+            tok: dict[str, Any] = r.json() or {}
+        except ValueError:
+            return {"ok": False, "status": "refresh_failed:bad_json", "instance": inst}
+
+        if not str(tok.get("access_token") or "").strip() or not str(tok.get("refresh_token") or "").strip():
+            return {"ok": False, "status": "refresh_failed:incomplete", "instance": inst}
+
+        _apply_token_response(block, tok)
+        latest = _load_full_cfg()
+        latest_block = writable_block(latest, inst)
+        _copy_token_fields(latest_block, block)
+        latest_block["auth_method"] = "device_code"
+        latest_block.pop("auth_error", None)
+        _save_full_cfg(latest)
+
+        for target in (cfg, update_cfg):
+            if isinstance(target, dict):
+                try:
+                    _copy_token_fields(writable_block(target, inst), block)
+                except Exception:
+                    pass
+
+        log(f"BINGEBASE: token refreshed (instance={inst})", level="INFO", module="AUTH")
+        return {"ok": True, "status": "ok", "instance": inst, "expires_at": int(block.get("expires_at") or 0)}
+
+
+def revoke_token(
+    cfg: Mapping[str, Any] | None = None,
+    *,
+    instance_id: Any = None,
+    token: str | None = None,
+    timeout: float = HTTP_TIMEOUT,
+) -> dict[str, Any]:
+    inst = normalize_instance_id(instance_id)
+    block = provider_block(cfg if cfg is not None else _load_full_cfg(), inst)
+    cid = app_client_id()
+    tok = str(token or block.get("refresh_token") or block.get("access_token") or "").strip()
+    if not cid or not tok:
+        return {"ok": False, "status": "missing_token", "instance": inst}
+    try:
+        r = requests.post(REVOKE_URL, json={"token": tok, "client_id": cid}, headers=_headers(), timeout=timeout)
+    except requests.RequestException as e:
+        return {"ok": False, "status": "network_error", "error": str(e), "instance": inst}
+    if r.status_code >= 400:
+        return {"ok": False, "status": f"revoke_failed:{r.status_code}", "error": _error_of(r), "instance": inst}
+    return {"ok": True, "status": "ok", "instance": inst}
+
+
+def prepare_auth(
+    cfg: Mapping[str, Any] | None,
+    *,
+    instance_id: Any = None,
+    refresh: bool = True,
+) -> dict[str, str]:
+    inst = normalize_instance_id(instance_id)
+    block = provider_block(cfg, inst)
+    if needs_reconnect(block):
+        raise BingeBaseAuthError("reconnect_required")
+
+    if refresh and (not str(block.get("access_token") or "").strip() or about_to_expire(block)):
+        res = refresh_token(dict(cfg or {}), instance_id=inst)
+        if not res.get("ok"):
+            raise BingeBaseAuthError(str(res.get("status") or "refresh_failed"))
+        block = provider_block(_load_full_cfg(), inst)
+
+    token = str(block.get("access_token") or "").strip()
+    if not token:
+        raise BingeBaseAuthError("missing_access_token")
+    return {"Authorization": f"Bearer {token}"}
+
+
+def merge_auth_kwargs(
+    cfg: Mapping[str, Any] | None,
+    *,
+    instance_id: Any = None,
+    kwargs: dict[str, Any] | None = None,
+    refresh: bool = True,
+) -> dict[str, Any]:
+    out = dict(kwargs or {})
+    headers = dict(out.get("headers") or {})
+    headers.setdefault("Accept", "application/json")
+    headers.setdefault("User-Agent", UA)
+    headers.update(prepare_auth(cfg, instance_id=instance_id, refresh=refresh))
+    out["headers"] = headers
+    return out
+
+
+def limit_of(response: Any) -> str:
+    code = getattr(response, "status_code", 0)
+    if code not in (429, 503):
+        return ""
+    try:
+        body = response.json() or {}
+    except Exception:
+        body = {}
+    if not isinstance(body, Mapping):
+        body = {}
+    if code == 503:
+        return bb_http.UNAVAILABLE_POLICY if str(body.get("code") or "") == "limits_unavailable" else ""
+    return str(body.get("limit") or "").strip().lower() or "minute"
 
 
 def request_with_auth(
@@ -334,14 +643,50 @@ def request_with_auth(
     cfg: Mapping[str, Any] | None,
     instance_id: Any = None,
     timeout: float = HTTP_TIMEOUT,
+    max_retries: int = 3,
+    request_func: Any = None,
+    background: bool = False,
     **kwargs: Any,
 ) -> requests.Response:
-    token = str(provider_block(cfg, instance_id).get("access_token") or "").strip()
-    if not token:
-        raise BingeBaseAuthError("missing_access_token")
-    headers = dict(kwargs.pop("headers", {}) or {})
-    headers.update(_headers(token))
-    return session.request(method, url, headers=headers, timeout=timeout, **kwargs)
+    from providers.sync._mod_common import request_with_retries
+
+    call = request_func or request_with_retries
+    key = bb_http.account_key(provider_block(cfg, instance_id), instance_id)
+    if request_func is None:
+        kwargs.setdefault("retry_on", _RETRY_ON)
+
+    def send_once(req_kwargs: dict[str, Any]) -> tuple[requests.Response, bool]:
+        bb_http.before_request(key, background=background)
+        started = time.time()
+        response = call(session, method, url, timeout=timeout, max_retries=max_retries, **req_kwargs)
+        code = int(getattr(response, "status_code", 0) or 0)
+        limit = limit_of(response)
+        bb_http.record_response(key, code, getattr(response, "headers", None), limit, started)
+        return response, bool(limit) and limit != bb_http.DAY_POLICY
+
+    def send(req_kwargs: dict[str, Any]) -> requests.Response:
+        response, again = send_once(req_kwargs)
+        for _attempt in range(MAX_LIMIT_RETRIES):
+            if not again:
+                break
+            response, again = send_once(req_kwargs)
+        return response
+
+    req_kwargs = merge_auth_kwargs(cfg, instance_id=instance_id, kwargs=kwargs)
+    resp = send(req_kwargs)
+    if getattr(resp, "status_code", None) != 401:
+        return resp
+
+    used = str((req_kwargs.get("headers") or {}).get("Authorization") or "").removeprefix("Bearer ").strip()
+    latest = _load_full_cfg()
+    current = str(provider_block(latest, instance_id).get("access_token") or "").strip()
+    if used and current and current != used:
+        return send(merge_auth_kwargs(latest, instance_id=instance_id, kwargs=kwargs, refresh=False))
+
+    res = refresh_token(dict(cfg or {}), instance_id=instance_id, force=True, rejected_token=used or None)
+    if not res.get("ok"):
+        return resp
+    return send(merge_auth_kwargs(_load_full_cfg(), instance_id=instance_id, kwargs=kwargs, refresh=False))
 
 
 class BingeBaseAuth:
@@ -354,20 +699,26 @@ class BingeBaseAuth:
             label=self.label,
             flow="device_code",
             fields=[],
-            actions={"start": True, "finish": True, "disconnect": True},
+            actions={"start": True, "finish": True, "refresh": True, "disconnect": True},
             verify_url=VERIFY_URL,
-            notes="Device code authentication plus an auto-filled Kodi realtime webhook URL with optional personal webhook override.",
+            notes="Device code only. CrossWatch ships a public BingeBase app id, so no keys are required.",
         )
 
     def capabilities(self) -> dict[str, Any]:
-        return {"device_code": True, "webhook_scrobble": True}
+        return {"device_code": True, "refresh": True, "revoke": True}
 
     def get_status(self, cfg: Mapping[str, Any] | None = None, *, instance_id: Any = None) -> AuthStatus:
         cfgd = cfg if cfg is not None else _load_full_cfg()
         inst = normalize_instance_id(instance_id)
         block = provider_block(cfgd, inst)
-        label = "BingeBase" if inst == "default" else f"BingeBase ({inst})"
-        return AuthStatus(connected=is_configured(block), label=label, user=str(block.get("username") or "") or None)
+        label = self.label if inst == "default" else f"{self.label} ({inst})"
+        return AuthStatus(
+            connected=is_configured(block) and not needs_reconnect(block),
+            label=label,
+            user=str(block.get("username") or "") or None,
+            expires_at=int(block.get("expires_at") or 0) or None,
+            scopes=scopes_of(block) or None,
+        )
 
     def start(
         self,
@@ -376,8 +727,7 @@ class BingeBaseAuth:
         *,
         instance_id: Any = None,
     ) -> dict[str, Any]:
-        cfgd = dict(cfg or _load_full_cfg())
-        return start_device_code(cfgd, instance_id=instance_id)
+        return start_device_code(dict(cfg or _load_full_cfg()), instance_id=instance_id)
 
     def finish(
         self,
@@ -386,21 +736,25 @@ class BingeBaseAuth:
         instance_id: Any = None,
         **payload: Any,
     ) -> AuthStatus:
-        cfgd = dict(cfg or _load_full_cfg())
-        poll_device_code(cfgd, instance_id=instance_id, device_code=str(payload.get("device_code") or "").strip() or None)
+        poll_device_code(dict(cfg or _load_full_cfg()), instance_id=instance_id, device_code=str(payload.get("device_code") or "").strip() or None)
         return self.get_status(_load_full_cfg(), instance_id=instance_id)
 
     def refresh(self, cfg: MutableMapping[str, Any] | None = None, *, instance_id: Any = None) -> AuthStatus:
-        return self.get_status(cfg or _load_full_cfg(), instance_id=instance_id)
+        try:
+            refresh_token(dict(cfg or _load_full_cfg()), instance_id=instance_id)
+        except Exception:
+            pass
+        return self.get_status(_load_full_cfg(), instance_id=instance_id)
 
     def disconnect(self, cfg: MutableMapping[str, Any] | None = None, *, instance_id: Any = None) -> AuthStatus:
         cfgd = dict(cfg or _load_full_cfg())
         inst = normalize_instance_id(instance_id)
         block = writable_block(cfgd, inst)
+        remote = {"bingebase": dict(block)}
         clear_oauth(block)
-        block["webhook_url"] = ""
-        block["api_key"] = ""
         _save_full_cfg(cfgd)
+        if str(remote["bingebase"].get("refresh_token") or "").strip():
+            cleanup_remote(revoke_token, remote)
         log(f"BINGEBASE: disconnected (instance={inst})", level="INFO", module="AUTH")
         return self.get_status(cfgd, instance_id=inst)
 
@@ -434,11 +788,6 @@ def html() -> str:
     #sec-bingebase .bb-qc-copy.copied{background:rgba(255,133,51,.24);border-color:rgba(255,133,51,.75)}
     #sec-bingebase .bb-qc-copy svg{width:16px;height:16px;display:block}
     #sec-bingebase .bb-qc-meta{display:flex;justify-content:space-between;gap:12px;margin-top:6px}
-    #sec-bingebase .bb-realtime-panel{display:grid;gap:10px;margin-top:-8px}
-    #sec-bingebase .bb-realtime-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
-    #sec-bingebase .bb-secret-field{display:grid;gap:8px;min-width:0}
-    #sec-bingebase .bb-secret-field input{width:100%;min-width:0}
-    @media(max-width:760px){#sec-bingebase .bb-realtime-grid{grid-template-columns:1fr}}
   </style>
 
   <div class="head" data-toggle-section="sec-bingebase">
@@ -451,7 +800,7 @@ def html() -> str:
         <div class="cw-panel-head">
           <div>
             <div class="cw-panel-title">BingeBase</div>
-            <div class="muted">Connect BingeBase for authentication and realtime scrobbling.</div>
+            <div class="muted">Connect your BingeBase account with a device code.</div>
           </div>
         </div>
 
@@ -464,7 +813,7 @@ def html() -> str:
             <div class="cw-auth-journey" style="--cw-auth-c1:255,133,51;--cw-auth-c2:248,241,232;--cw-auth-logo:url('/assets/img/BINGEBASE.png')">
               <div class="cw-auth-journey-text">
                 <div class="cw-auth-journey-title">Connect to BingeBase</div>
-                <div class="cw-auth-journey-copy">Click Connect BingeBase and approve the code at bingebase.com/activate.<br>BingeBase only provides scrobble.</div>
+                <div class="cw-auth-journey-copy">Click Connect BingeBase and approve the code at bingebase.com/activate. No API keys are needed &mdash; CrossWatch ships its own BingeBase app id.</div>
               </div>
             </div>
 
@@ -481,22 +830,6 @@ def html() -> str:
                 <div class="bb-qc-meta">
                   <span class="sub" id="bingebase_qc_status">Waiting for approval&hellip;</span>
                   <span class="sub" id="bingebase_qc_timer"></span>
-                </div>
-              </div>
-            </div>
-
-            <div id="bingebase_realtime_panel" class="bb-realtime-panel">
-              <div class="bb-realtime-grid">
-                <div class="bb-secret-field">
-                  <label for="bingebase_webhook_url">BingeBase webhook URL (optional override)</label>
-                  <input id="bingebase_webhook_url" type="password" autocomplete="off" spellcheck="false" placeholder="Auto-filled from Kodi device auth">
-                  <div id="bingebase_webhook_hint" class="sub">Device auth fills automatically the realtime webhook.</div>
-                </div>
-
-                <div class="bb-secret-field">
-                  <label for="bingebase_api_key">Webhook API key / bearer token (optional)</label>
-                  <input id="bingebase_api_key" type="password" autocomplete="off" spellcheck="false" placeholder="Bearer token, if required">
-                  <div id="bingebase_api_key_hint" class="sub">Optional Authorization bearer token</div>
                 </div>
               </div>
             </div>

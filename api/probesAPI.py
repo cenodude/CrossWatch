@@ -492,9 +492,9 @@ def _probe_key(provider_id: str, cfg: Mapping[str, Any]) -> str:
     if p == "bingebase":
         bb = cfg.get("bingebase") or {}
         tok = str((bb.get("access_token") or "")).strip()
-        wh = str((bb.get("webhook_url") or "")).strip()
-        api_key = str((bb.get("api_key") or "")).strip()
-        return f"bingebase|tok:{_secret_cache_tag(tok)}|wh:{_secret_cache_tag(wh)}|api:{_secret_cache_tag(api_key)}" if (tok or wh or api_key) else "bingebase|unconfigured"
+        exp = str(bb.get("expires_at") or "0")
+        reauth = str(bb.get("auth_error") or "")
+        return f"bingebase|tok:{_secret_cache_tag(tok)}|exp:{exp}|err:{reauth}" if tok else "bingebase|unconfigured"
 
     if p == "flicklist":
         fl = cfg.get("flicklist") or {}
@@ -1857,19 +1857,31 @@ def _probe_bingebase_detail(cfg: dict[str, Any], max_age_sec: int = PROBE_TTL) -
     if cached and (now - cached[0]) < max_age_sec and (not bust_ts or cached[0] >= bust_ts):
         return cached[1], cached[2]
 
-    p: Mapping[str, Any] = (cfg.get("bingebase") or {}) if isinstance(cfg.get("bingebase"), Mapping) else {}
-    has_auth = bool(str(p.get("access_token") or "").strip())
-    has_webhook = bool(str(p.get("webhook_url") or "").strip())
-    ok = bool(has_auth or has_webhook)
-    if ok and has_auth and has_webhook:
-        rsn = ""
-    elif ok and has_auth:
-        rsn = "BingeBase: authentication configured; webhook URL missing"
-    elif ok:
-        rsn = "BingeBase: realtime webhook configured"
-    else:
-        rsn = "BingeBase: missing authentication or webhook URL"
+    from providers.auth import _auth_BINGEBASE as bingebase
 
+    p: Mapping[str, Any] = (cfg.get("bingebase") or {}) if isinstance(cfg.get("bingebase"), Mapping) else {}
+    if not bingebase.is_configured(p):
+        rsn = "BingeBase: missing authentication"
+        with _CACHE_LOCK:
+            PROBE_DETAIL_CACHE[key] = (now, False, rsn)
+        return False, rsn
+    if bingebase.needs_reconnect(p):
+        rsn = "BingeBase: reconnect required"
+        with _CACHE_LOCK:
+            PROBE_DETAIL_CACHE[key] = (now, False, rsn)
+        return False, rsn
+
+    code, body = _authenticated_account("bingebase", cfg, bingebase.ME_URL)
+
+    if code != 200 and not _bingebase_limited(code):
+        rsn = "BingeBase: reconnect required" if code == 401 else _reason_http(code, "BingeBase")
+        with _CACHE_LOCK:
+            PROBE_DETAIL_CACHE[key] = (now, False, rsn)
+        return False, rsn
+
+    fields = bingebase.identity_fields(_json_loads(body) or {}) if code == 200 else {"user_id": str(p.get("user_id") or "")}
+    ok = bool(fields.get("user_id"))
+    rsn = "" if ok else "BingeBase: invalid response"
     with _CACHE_LOCK:
         PROBE_DETAIL_CACHE[key] = (now, ok, rsn)
     return ok, rsn
@@ -2330,27 +2342,47 @@ def bingebase_user_info(cfg: dict[str, Any], max_age_sec: int = USERINFO_TTL) ->
     if cached and (now - cached[0]) < max_age_sec and (not bust_ts or cached[0] >= bust_ts) and isinstance(cached[1], dict):
         return cached[1]
 
+    from providers.auth import _auth_BINGEBASE as bingebase
+
     bb = (cfg.get("bingebase") or cfg.get("BINGEBASE") or {}) or {}
-    if not isinstance(bb, Mapping):
-        bb = {}
+    if not bingebase.is_configured(bb) or bingebase.needs_reconnect(bb):
+        with _CACHE_LOCK:
+            _USERINFO_CACHE[key] = (now, {})
+        return {}
+
+    code, body = _authenticated_account("bingebase", cfg, bingebase.ME_URL)
 
     out: dict[str, Any] = {}
-    username = str(bb.get("username") or "").strip()
-    user_id = str(bb.get("user_id") or "").strip()
-    if username:
-        out["username"] = username
-    if user_id:
-        out["user_id"] = user_id
-    if str(bb.get("access_token") or "").strip():
-        out["auth_configured"] = True
-    if str(bb.get("webhook_url") or "").strip():
-        out["webhook_configured"] = True
-    if str(bb.get("api_key") or "").strip():
-        out["api_key_configured"] = True
+    if code == 200:
+        fields = bingebase.identity_fields(_json_loads(body) or {})
+        out = {key_: fields[key_] for key_ in ("username", "user_id", "scopes", "plan") if key_ in fields}
+        if out.get("plan"):
+            out["vip"] = out["plan"] == "pro"
+    elif _bingebase_limited(code):
+        out = {key_: str(bb.get(key_) or "") for key_ in ("username", "user_id") if str(bb.get(key_) or "").strip()}
 
     with _CACHE_LOCK:
-        _USERINFO_CACHE[key] = (now, dict(out))
+        _USERINFO_CACHE[key] = (now, out)
     return out
+
+
+def _bingebase_limited(code: int) -> bool:
+    if code == 429:
+        return True
+    err = _last_http_error()
+    return code == 0 and err.startswith("bingebase_") and err.endswith("_limit")
+
+
+def _bingebase_quota(cfg: Mapping[str, Any] | None) -> dict[str, Any]:
+    from cw_platform import bingebase_http as bb_http
+
+    view: Mapping[str, Any] = cfg if isinstance(cfg, Mapping) else {}
+    block = view.get("bingebase")
+    if not isinstance(block, Mapping) or not str(block.get("access_token") or "").strip():
+        return {}
+    hint = view.get("_cw_probe")
+    instance = hint.get("instance") if isinstance(hint, Mapping) else None
+    return bb_http.status_fields(bb_http.account_key(block, normalize_instance_id(instance)))
 
 
 @_persistent_userinfo("flicklist")
@@ -2682,7 +2714,7 @@ def _prov_configured(cfg: dict[str, Any], name: str, instance_id: Any = "default
         return _provider_auth().is_configured("movieparadise", blk)
 
     if ck == "bingebase":
-        return bool(str(blk.get("access_token") or "").strip() or str(blk.get("webhook_url") or "").strip())
+        return _provider_auth().is_configured("bingebase", blk)
 
     if ck == "flicklist":
         return _provider_auth().is_configured("flicklist", blk)
@@ -3548,17 +3580,10 @@ def register_probes(app: FastAPI, load_config_fn: Callable[[], dict[str, Any]]) 
                 providers_out["BINGEBASE"] = {
                     "connected": bingebase_ok,
                     **({} if bingebase_ok else {"reason": bingebase_reason}),
-                    **(
-                        {}
-                        if not info_bingebase
-                        else {
-                            **({"username": info_bingebase.get("username")} if info_bingebase.get("username") else {}),
-                            **({"user_id": info_bingebase.get("user_id")} if info_bingebase.get("user_id") else {}),
-                            "auth_configured": bool(info_bingebase.get("auth_configured")),
-                            "webhook_configured": bool(info_bingebase.get("webhook_configured")),
-                            "api_key_configured": bool(info_bingebase.get("api_key_configured")),
-                        }
-                    ),
+                    **({"username": info_bingebase.get("username")} if info_bingebase.get("username") else {}),
+                    **({"user_id": info_bingebase.get("user_id")} if info_bingebase.get("user_id") else {}),
+                    **({"plan": info_bingebase.get("plan"), "vip": bool(info_bingebase.get("vip"))} if info_bingebase.get("plan") else {}),
+                    **_bingebase_quota(cfg_bingebase),
                     "experimental": True,
                     "instances": inst_map,
                     "instances_summary": inst_sum,

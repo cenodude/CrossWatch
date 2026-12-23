@@ -51,7 +51,7 @@
     { key: "WETRAKR", paths: [["wetrakr"]], keys: ["access_token"] },
     { key: "PUNCHPLAY", paths: [["punchplay"], ["auth", "punchplay"]], keys: ["access_token"] },
     { key: "MOVIEPARADISE", paths: [["movieparadise"], ["auth", "movieparadise"]], keys: ["access_token"] },
-    { key: "BINGEBASE", paths: [["bingebase"], ["auth", "bingebase"]], keys: ["access_token", "webhook_url"] },
+    { key: "BINGEBASE", paths: [["bingebase"], ["auth", "bingebase"]], keys: ["access_token"] },
     { key: "FLICKLIST", paths: [["flicklist"], ["auth", "flicklist"]], keys: ["api_key", "access_token", "token"] },
     { key: "NUVIO", paths: [["nuvio"], ["auth", "nuvio"]], keys: ["access_token", "refresh_token"] },
     { key: "STREMIO", paths: [["stremio"], ["auth", "stremio"]], keys: ["auth_key", "authKey"] },
@@ -712,6 +712,8 @@
       tag = `<span class="tag vip" title="WeTrakr VIP">${svgCrown()}VIP</span>`;
     } else if (providerKey === "MOVIEPARADISE" && (info?.vip || info?.plan === "premium")) {
       tag = `<span class="tag vip" title="Movie Paradise Premium">${svgCrown()}Premium</span>`;
+    } else if (providerKey === "BINGEBASE" && (info?.vip || info?.plan === "pro")) {
+      tag = `<span class="tag vip" title="BingeBase PRO">${svgCrown()}PRO</span>`;
     }
 
     const tips = [];
@@ -730,6 +732,12 @@
       if (info.vip || info.plan === "premium") tips.push(T("dashboard.status.plan", { plan: "Premium" }));
       else if (info.plan === "free") tips.push(T("dashboard.status.plan", { plan: T("dashboard.status.planFree") }));
       tips.push(...(META.movieParadiseQuotaDetails?.(info) || []));
+    }
+    if (providerKey === "BINGEBASE" && info && typeof info === "object") {
+      if (info.username) tips.push(T("dashboard.status.account", { name: info.username }));
+      if (info.vip || info.plan === "pro") tips.push(T("dashboard.status.plan", { plan: "PRO" }));
+      else if (info.plan === "free") tips.push(T("dashboard.status.plan", { plan: T("dashboard.status.planFree") }));
+      tips.push(...(META.dailyQuotaDetails?.(info) || []));
     }
     if (providerKey === "TRAKT" && info && typeof info === "object") {
       const limits = info.limits || {};

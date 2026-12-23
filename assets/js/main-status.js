@@ -346,6 +346,12 @@
         lines.push(...(meta.dailyQuotaDetails?.(data) || []));
         return { vip: premium, detail: lines.join("\n") };
       }
+      case "BINGEBASE": {
+        const plan = txt(data?.plan).toLowerCase();
+        const vip = plan === "pro" || !!data?.vip;
+        const username = txt(data?.username);
+        return { vip, detail: [username ? T("dashboard.status.account", { name: username }) : "", vip ? T("dashboard.status.plan", { plan: "PRO" }) : plan === "free" ? T("dashboard.status.plan", { plan: T("dashboard.status.planFree") }) : "", ...(meta.dailyQuotaDetails?.(data) || [])].filter(Boolean).join("\n") };
+      }
       case "MOVIEPARADISE": {
         const plan = txt(data?.plan).toLowerCase();
         const vip = plan === "premium" || !!data?.vip;
