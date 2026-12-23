@@ -107,7 +107,7 @@ def test_removed_items_resolve_through_plex(lookups):
     by_type = {item["type"]: item for item in out.values()}
     assert by_type["movie"]["ids"]["tmdb"] == "11"
     assert by_type["episode"]["show_ids"]["tvdb"] == "22"
-    assert by_type["episode"]["ids"]["tvdb"] == "22"
+    assert by_type["episode"]["ids"] == {"plex": "600", "guid": "plex://episode/bbb222"}
     assert lookups == [("movie", "plex://movie/aaa111"), ("episode", "plex://episode/bbb222")]
 
 

@@ -348,6 +348,31 @@ def _row_ids(row: Mapping[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
     return {k: v for k, v in ids.items() if v}, {k: v for k, v in show_ids.items() if v}
 
 
+def _own_ids(row: Mapping[str, Any]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    rk = row.get("rating_key") or row.get("ratingKey")
+    if rk:
+        out["plex"] = str(rk)
+    guid = _clean_guid(str(row.get("guid") or ""))
+    if guid.lower().startswith("plex://"):
+        out["guid"] = guid
+    for g in _collect_guids({"guids": row.get("guids")}):
+        gg = _clean_guid(g)
+        try:
+            found = dict(ids_from_guid(gg))
+        except Exception:
+            found = {}
+        found.update(_ids_from_plex_guid(gg))
+        for k, v in found.items():
+            if k in _EXT_ID_KEYS and v and k not in out:
+                out[k] = str(v)
+    return out
+
+
+def _episode_ids(own: Mapping[str, str], show_ids: Mapping[str, str]) -> dict[str, str]:
+    return {k: v for k, v in own.items() if v and not (k in _EXT_ID_KEYS and show_ids.get(k) == v)}
+
+
 def build_index(adapter: Any, *, per_page: int = 100) -> dict[str, dict[str, Any]]:
     client = getattr(adapter, "client", None)
     if not client:
@@ -471,6 +496,7 @@ def build_index(adapter: Any, *, per_page: int = 100) -> dict[str, dict[str, Any
                 continue
 
             ids, show_ids = _row_ids(row)
+            own_ids = _own_ids(row) if mtype == "episode" else {}
             ep_meta: Mapping[str, Any] | None = None
             show_meta: Mapping[str, Any] | None = None
             if not _has_any_ids(ids, show_ids):
@@ -491,6 +517,8 @@ def build_index(adapter: Any, *, per_page: int = 100) -> dict[str, dict[str, Any
                     m_ids, m_show_ids = _row_ids(meta)
                     _merge_ids(ids, m_ids)
                     _merge_ids(show_ids, m_show_ids)
+                    if mtype == "episode":
+                        _merge_ids(own_ids, _own_ids(meta))
 
             if mtype == "episode" and show_ids.get("plex") and not _has_ext_ids(show_ids):
                 show_meta = _get_meta(show_ids["plex"])
@@ -520,10 +548,9 @@ def build_index(adapter: Any, *, per_page: int = 100) -> dict[str, dict[str, Any
                     "watched_at": watched_at,
                 }
             else:
-                ids_out = show_ids if _has_ext_ids(show_ids) else ids
                 item = {
                     "type": "episode",
-                    "ids": ids_out,
+                    "ids": _episode_ids(own_ids, show_ids),
                     "title": row.get("title") or row.get("full_title"),
                     "year": row.get("year"),
                     "season": season_i,
