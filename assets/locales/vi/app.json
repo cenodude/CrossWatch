@@ -279,6 +279,8 @@
       "activityDays": "Thay đổi tiêu đề mỗi ngày",
       "axisStart": "30 ngày",
       "axisEnd": "Hôm nay",
+      "railDays": "{{count}} ngày",
+      "railLabel": "Thay đổi mới nhất",
       "activitySummary_one": "[[b]]{{count}}[[/b]] thay đổi tiêu đề tuần này · [[b]]{{month}}[[/b]] trong 30 ngày",
       "activitySummary_other": "[[b]]{{count}}[[/b]] thay đổi tiêu đề tuần này · [[b]]{{month}}[[/b]] trong 30 ngày",
       "lastSync": "Lần đồng bộ cuối: {{changes}}",

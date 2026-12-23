@@ -279,6 +279,8 @@
       "activityDays": "Titelwijzigingen per dag",
       "axisStart": "30 dagen",
       "axisEnd": "Vandaag",
+      "railDays": "{{count}}d",
+      "railLabel": "Laatste wijzigingen",
       "activitySummary_one": "[[b]]{{count}}[[/b]] titelwijziging deze week · [[b]]{{month}}[[/b]] in 30 dagen",
       "activitySummary_other": "[[b]]{{count}}[[/b]] titelwijzigingen deze week · [[b]]{{month}}[[/b]] in 30 dagen",
       "lastSync": "Laatste sync: {{changes}}",

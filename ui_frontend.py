@@ -1533,10 +1533,11 @@ __CW_NAV_PROFILE_MENU__
           <div class="cw-stats-activity-line" id="stat-activity-line"></div>
           <div class="cw-stats-activity-last" id="stat-activity-last"></div>
         </div>
-        <div class="cw-stats-activity-art" id="stat-activity-art" aria-hidden="true"></div>
+        <div class="cw-stats-activity-art" id="stat-activity-art"></div>
       </div>
       <div class="cw-stats-activity-strip" id="stat-activity-strip" role="group" aria-label="[[t:dashboard.stats.activityDays]]"></div>
       <div class="cw-stats-activity-axis" aria-live="polite"><span id="stat-activity-start">[[t:dashboard.stats.axisStart]]</span><span id="stat-activity-end">[[t:dashboard.stats.axisEnd]]</span></div>
+      <div class="cw-stats-activity-rail is-off" id="stat-activity-rail" role="group" aria-label="[[t:dashboard.stats.railLabel]]"></div>
       <div class="cw-stats-activity-tabs" id="stats-activity-tabs"></div>
     </div>
 
@@ -1548,7 +1549,7 @@ __CW_NAV_PROFILE_MENU__
     </div>
 
     <div class="stat-block cw-recent-feed">
-      <div class="stat-block-header"><span class="pill plain">[[t:dashboard.stats.recentSyncs]]</span><button class="cw-page-feed-action refresh-insights" type="button" onclick="refreshInsights()" title="[[t:common.actions.refresh]]" aria-label="[[t:dashboard.stats.refreshRecentSyncs]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button></div>
+      <div class="stat-block-header"><span class="pill plain">[[t:dashboard.stats.recentSyncs]]</span><button id="recent-syncs-refresh" class="cw-page-feed-action refresh-insights" type="button" onclick="refreshInsights()" title="[[t:common.actions.refresh]]" aria-label="[[t:dashboard.stats.refreshRecentSyncs]]"><span class="material-symbols-rounded" aria-hidden="true">refresh</span></button></div>
       <div id="sync-history" class="history-list"></div>
     </div>
   </section>

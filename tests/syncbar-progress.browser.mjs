@@ -110,3 +110,15 @@ test("the pair label starts with the number from the pairs list", async t => {
   await page.evaluate(() => window.bar.fromSummary({running: true, current_pair: {pair_id: "unknown", src: "PLEX", dst: "TRAKT", feature: "history"}}));
   assert.equal(await page.locator(".sb-fly .sb-pair-num").count(), 0);
 });
+
+test("the pair label names only non-default instances, friendly name first", async t => {
+  const page = await open(t, "flat-dark");
+  const names = () => page.locator(".sb-fly .sb-pair-end > span").allTextContents();
+  await page.evaluate(() => {
+    window.CW = {...(window.CW || {}), ProviderMeta: {instanceLabel: (provider, id) => ({default: "Main server", "plex-home": "Living room"}[id] || id)}};
+    window.bar.fromSummary({running: true, current_pair: {src: "PLEX", dst: "PLEX", src_instance: "default", dst_instance: "plex-home", feature: "history"}});
+  });
+  assert.deepEqual(await names(), ["Living room"]);
+  await page.evaluate(() => window.bar.fromSummary({running: true, current_pair: {src: "PLEX", dst: "PLEX", src_instance: "plex-P2", dst_instance: "default", feature: "ratings"}}));
+  assert.deepEqual(await names(), ["plex-P2"]);
+});
