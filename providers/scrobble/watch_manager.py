@@ -286,6 +286,10 @@ def _make_sink(name: str, cfg_provider: Callable[[], dict[str, Any]], instance_i
         from providers.scrobble.tofa.sink import TofaSink
 
         cls = TofaSink
+    elif sink == "nuvio":
+        from providers.scrobble.nuvio.sink import NuvioSink
+
+        cls = NuvioSink
     else:
         raise ValueError(f"Unknown sink: {sink}")
 

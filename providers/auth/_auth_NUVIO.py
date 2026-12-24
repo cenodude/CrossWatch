@@ -913,7 +913,7 @@ class NuvioAuth(AuthProvider):
             fields=[],
             actions={"start": True, "finish": True, "refresh": True, "disconnect": True},
             verify_url="https://nuvio.tv",
-            notes="Experimental TV login flow. Nuvio API contracts may change.",
+            notes="Connect with the Nuvio TV login.",
         )
 
     def capabilities(self) -> dict[str, Any]:
@@ -1014,7 +1014,7 @@ def html() -> str:
       <div class="cw-meta-provider-panel active" data-provider="nuvio">
         <div class="cw-panel-head">
           <div>
-            <div class="cw-panel-title">Nuvio <span class="badge feature-disabled">Experimental</span></div>
+            <div class="cw-panel-title">Nuvio</div>
             <div class="muted">Connect with Nuvio TV login and select one Nuvio profile for this CrossWatch instance.</div>
           </div>
         </div>

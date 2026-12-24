@@ -112,11 +112,117 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     return _index_rows(adapter, pull_watched_rows(adapter), lambda _done: None)
 
 
+def _kind_of(item: Mapping[str, Any]) -> str | None:
+    typ = str(item.get("type") or item.get("content_type") or "").strip().lower()
+    if typ in {"movie", "movies"}:
+        return "movie"
+    return "tv" if typ in {"episode", "episodes", "series", "show"} else None
+
+
+def _with_native_ids(item: Mapping[str, Any], native: Mapping[str, str]) -> dict[str, Any]:
+    field = "show_ids" if item.get("type") == "episode" else "ids"
+    return {**item, field: {**(item.get(field) or {}), **native}}
+
+
+class _TitleRows:
+    def __init__(self, adapter: Any, rows: Iterable[Mapping[str, Any]]) -> None:
+        self._adapter = adapter
+        self._exact: dict[tuple[Any, ...], int] = {}
+        self._latest: dict[tuple[str, str], int] = {}
+        self._native: dict[tuple[str, str], dict[str, str]] = {}
+        self._imdb: dict[tuple[str, str], list[str]] = {}
+        self._linked: set[tuple[str, str]] = set()
+        self._verified: set[str] = set()
+        for row in rows:
+            kind, content_id = _kind_of(row), str(row.get("content_id") or "").strip()
+            if not kind or not content_id:
+                continue
+            stamp = epoch_ms(row.get("watched_at")) or 0
+            exact = (kind, content_id, *self._place(row))
+            self._exact[exact] = max(stamp, self._exact.get(exact, 0))
+            self._latest[kind, content_id] = max(stamp, self._latest.get((kind, content_id), 0))
+        self._imdb_kinds = {kind for kind, content_id in self._latest if imdb_id(content_id)}
+
+    def _link(self, kind: str, content_id: str, item: Mapping[str, Any]) -> None:
+        if kind not in self._imdb_kinds or (kind, content_id) in self._linked:
+            return
+        self._linked.add((kind, content_id))
+        ids = item.get("ids" if kind == "movie" else "show_ids")
+        found = {imdb_id(content_id), imdb_id(ids.get("imdb")) if isinstance(ids, Mapping) else None}
+        if not any(imdb and (kind, imdb) in self._latest for imdb in found):
+            title = enrich_external_ids(self._adapter, {"type": "movie" if kind == "movie" else "show", "_nuvio_content_id": content_id}, entity=kind)
+            found.add(imdb_id((title.get("ids") or {}).get("imdb")))
+        for imdb in found:
+            if not imdb or (kind, imdb) not in self._latest or (kind, imdb) in self._native:
+                continue
+            native = tmdb_ids_for_record(self._adapter, {"_id": imdb}, kind)
+            if native.get("tmdb"):
+                self._native[kind, imdb] = native
+                self._imdb.setdefault((kind, f"tmdb:{native['tmdb']}"), []).append(imdb)
+
+    @staticmethod
+    def _place(row: Mapping[str, Any]) -> tuple[int | None, int | None]:
+        return season_int(row.get("season")), positive_int(row.get("episode"))
+
+    def _group(self, kind: str, content_id: str) -> list[str]:
+        native = self._native.get((kind, content_id))
+        tmdb = f"tmdb:{native['tmdb']}" if native else content_id
+        return [tmdb, *self._imdb.get((kind, tmdb), [])]
+
+    def _agrees(self, kind: str, content_id: str, row: Mapping[str, Any]) -> bool:
+        season, episode = self._place(row)
+        return kind == "movie" or not imdb_id(content_id) or f"{content_id}:{season}:{episode}" in self._verified
+
+    def match(self, entries: Iterable[tuple[str | None, Mapping[str, Any], Mapping[str, Any]]]) -> None:
+        wanted: dict[str, set[str]] = {}
+        for kind, row, item in entries:
+            if kind:
+                self._link(kind, str(row["content_id"]), item)
+            season, episode = self._place(row)
+            if kind != "tv" or season is None or not episode:
+                continue
+            for content_id in self._group(kind, str(row["content_id"])):
+                if imdb_id(content_id):
+                    wanted.setdefault(content_id, set()).add(f"{content_id}:{season}:{episode}")
+        for imdb, video_ids in wanted.items():
+            native = self._native.get(("tv", imdb))
+            if not native:
+                continue
+            try:
+                self._verified |= verified_video_ids(self._adapter, native["tmdb"], _videos_covering(self._adapter, imdb, video_ids), video_ids, imdb)
+            except Exception:
+                continue
+
+    def write_id(self, kind: str | None, row: Mapping[str, Any]) -> str:
+        content_id = str(row["content_id"])
+        if not kind or imdb_id(content_id):
+            return content_id
+        group = [member for member in self._group(kind, content_id) if self._agrees(kind, member, row)]
+        exact = [(self._exact[key], member) for member in group if (key := (kind, member, *self._place(row))) in self._exact]
+        if exact:
+            return max(exact)[1]
+        used = [(self._latest[kind, member], member) for member in self._group(kind, content_id) if (kind, member) in self._latest]
+        latest = max(used)[1] if used else content_id
+        return latest if latest in group else content_id
+
+    def same_watch_ids(self, kind: str | None, row: Mapping[str, Any]) -> list[str]:
+        content_id = str(row["content_id"])
+        if not kind or not self._agrees(kind, content_id, row):
+            return [content_id]
+        return [content_id, *(member for member in self._group(kind, content_id) if member != content_id
+                              and (kind, member, *self._place(row)) in self._exact and self._agrees(kind, member, row))]
+
+    def synced(self, item: Mapping[str, Any]) -> dict[str, Any]:
+        kind, content_id = _kind_of(item), str(item.get("_nuvio_content_id") or "")
+        native = self._native.get((str(kind), content_id))
+        return _with_native_ids(item, native) if native and kind and self._agrees(kind, content_id, item) else dict(item)
+
+
 def _manual_rows(adapter: Any, items: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]] | None:
     if not manual_mode.active("NUVIO"):
         return None
     try:
-        return pull_title_rows(adapter, items)
+        return pull_title_rows(adapter, [enrich_external_ids(adapter, item, entity=_kind_of(item) or "movie") for item in items])
     except Exception:
         _warn("title_read_failed")
         return None
@@ -154,7 +260,7 @@ def add_tmdb_ids(adapter: Any, items: Iterable[dict[str, Any]], tick: Callable[[
         if not native:
             continue
         for item in movies + shows:
-            item["ids"] = {**item["ids"], **native}
+            item.update(_with_native_ids(item, native))
         if not episodes or movies:
             continue
         try:
@@ -163,7 +269,7 @@ def add_tmdb_ids(adapter: Any, items: Iterable[dict[str, Any]], tick: Callable[[
             continue
         for video_id in verified_video_ids(adapter, native.get("tmdb", ""), videos, set(episodes), imdb):
             item = episodes[video_id]
-            item["show_ids"] = {**item["show_ids"], **native}
+            item.update(_with_native_ids(item, native))
 
 
 def sync_index(adapter: Any) -> dict[str, dict[str, Any]]:
@@ -258,7 +364,11 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
     src = [dict(x or {}) for x in items or [] if isinstance(x, Mapping)]
     title_rows = _manual_rows(adapter, src)
     rows = pull_watched_rows(adapter) if title_rows is None else title_rows
-    current = build_index(adapter) if title_rows is None else _index_rows(adapter, title_rows, lambda _done: None)
+    current = _index_rows(adapter, rows, lambda _done: None)
+    prepared = [(item, *_payload_for_item(adapter, item, current_rows=rows)) for item in src]
+    titles = _TitleRows(adapter, rows) if prepared else None
+    if titles:
+        titles.match((_kind_of(payload), payload, item) for item, payload, _reason in prepared if payload)
     unresolved: list[dict[str, Any]] = []
     results: list[dict[str, Any]] = []
     payloads: list[dict[str, Any]] = []
@@ -270,22 +380,22 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
     confirmed_destinations: dict[str, dict[str, Any]] = {}
     skipped = 0
 
-    for item in src:
+    for item, payload, reason in prepared:
         key = canonical_item_key(item)
-        payload, reason = _payload_for_item(adapter, item, current_rows=rows)
-        if payload is None:
+        if payload is None or titles is None:
             entry = _unresolved(item, reason or "nuvio_history_write_failed", key)
             unresolved.append(entry)
             results.append(entry)
             continue
+        payload["content_id"] = titles.write_id(_kind_of(payload), payload)
         verify_key = payload_item_key(payload) or key
         target = _current_row(current, item, verify_key, key)
         if target and (epoch_ms(target.get("watched_at")) or 0) >= int(payload.get("watched_at") or 0):
-            dest_key = canonical_item_key(target)
+            existing = titles.synced(target)
             skipped += 1
             skipped_keys.append(key)
             presence_confirmed_keys.append(key)
-            confirmed_destinations[key] = {"key": dest_key, "item": dict(target), "status": "existing"}
+            confirmed_destinations[key] = {"key": canonical_item_key(existing), "item": existing, "status": "existing"}
             results.append({"status": "skipped", "reason": "history_unchanged", "item": id_minimal(item), "canonical_key": key})
             continue
         payloads.append(payload)
@@ -335,7 +445,8 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
     for item, key, verify_key in ([] if failed else zip(pending_items, keys, verify_keys)):
         if verify_key in after:
             confirmed.append(key)
-            confirmed_destinations[key] = {"key": verify_key, "item": dict(after.get(verify_key) or {}), "status": "added"}
+            written = titles.synced(after[verify_key]) if titles else dict(after[verify_key])
+            confirmed_destinations[key] = {"key": canonical_item_key(written), "item": written, "status": "added"}
         else:
             unresolved.append({"status": "failed", "reason": "nuvio_history_verification_failed", "item": id_minimal(item), "key": key, "canonical_key": key})
 
@@ -357,36 +468,43 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
 
 def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = False) -> dict[str, Any]:
     src = [dict(x or {}) for x in items or [] if isinstance(x, Mapping)]
-    current = _current_index(adapter, src)
+    title_rows = _manual_rows(adapter, src)
+    rows = pull_watched_rows(adapter) if title_rows is None else title_rows
+    current = _index_rows(adapter, rows, lambda _done: None)
     unresolved: list[dict[str, Any]] = []
     results: list[dict[str, Any]] = []
     keys_payload: list[dict[str, Any]] = []
     item_keys: list[str] = []
-    verify_keys: list[str] = []
+    verify_keys: list[list[str]] = []
     pending_items: list[dict[str, Any]] = []
     skipped = 0
+    titles = _TitleRows(adapter, rows) if src else None
+    prepared = [(item, _delete_key_for_item(adapter, _current_row(current, item, canonical_item_key(item)) or item)) for item in src]
+    if titles:
+        titles.match((_kind_of(item), payload, item) for item, payload in prepared if payload)
 
-    for item in src:
+    for item, payload in prepared:
         item_key = canonical_item_key(item)
-        payload = _delete_key_for_item(adapter, _current_row(current, item, item_key) or item)
-        if not payload:
+        if not payload or titles is None:
             entry = _unresolved(item, "nuvio_id_missing", item_key)
             unresolved.append(entry)
             results.append(entry)
             continue
-        verify_key = payload_item_key(payload) or item_key
-        if verify_key and verify_key not in current:
+        targets = {payload_item_key(target) or item_key: target
+                   for content_id in titles.same_watch_ids(_kind_of(item), payload) if (target := {**payload, "content_id": content_id})}
+        present = {verify_key: target for verify_key, target in targets.items() if verify_key in current}
+        if not present:
             skipped += 1
             results.append({"status": "skipped", "reason": "already_absent", "item": id_minimal(item), "canonical_key": item_key})
             continue
-        keys_payload.append(payload)
+        keys_payload.extend(present.values())
         item_keys.append(item_key)
-        verify_keys.append(verify_key)
+        verify_keys.append(list(present))
         pending_items.append(item)
         results.append({"status": "pending" if not dry_run else "dry_run", "item": id_minimal(item), "canonical_key": item_key})
 
     if dry_run:
-        return _result(len(unresolved) == 0, len(keys_payload), len(keys_payload), [], unresolved, results, skipped, dry_run=True)
+        return _result(len(unresolved) == 0, len(item_keys), len(item_keys), [], unresolved, results, skipped, dry_run=True)
 
     failed = False
     if keys_payload:
@@ -399,19 +517,19 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = 
 
     if replaying():
         accepted = [] if failed else list(item_keys)
-        removed = set() if failed else set(verify_keys)
+        removed = set() if failed else {verify_key for row_keys in verify_keys for verify_key in row_keys}
         retained = [row for row in pull_watched_rows(adapter) if payload_item_key(row) not in removed]
         replace_retained(pull_watched_rows, retained)
-        return _result(not unresolved, len(accepted), len(keys_payload), accepted, unresolved, results, skipped)
+        return _result(not unresolved, len(accepted), len(item_keys), accepted, unresolved, results, skipped)
 
     after = _current_index(adapter, src) if keys_payload and not failed else current
     confirmed: list[str] = []
-    for item, key, verify_key in ([] if failed else zip(pending_items, item_keys, verify_keys)):
-        if key and verify_key not in after:
+    for item, key, row_keys in ([] if failed else zip(pending_items, item_keys, verify_keys)):
+        if key and not any(verify_key in after for verify_key in row_keys):
             confirmed.append(key)
         elif key:
             unresolved.append({"status": "failed", "reason": "nuvio_history_verification_failed", "item": id_minimal(item), "key": key, "canonical_key": key})
 
     ok = len(unresolved) == 0
-    _info("write_done", op="remove", ok=ok, attempted=len(keys_payload), confirmed=len(confirmed), skipped=skipped, unresolved=len(unresolved))
-    return _result(ok, len(confirmed), len(keys_payload), confirmed, unresolved, results, skipped)
+    _info("write_done", op="remove", ok=ok, attempted=len(item_keys), confirmed=len(confirmed), skipped=skipped, unresolved=len(unresolved))
+    return _result(ok, len(confirmed), len(item_keys), confirmed, unresolved, results, skipped)

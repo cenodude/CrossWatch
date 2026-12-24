@@ -29,7 +29,8 @@ def test_nuvio_ops_and_manifest_enable_supported_sync_features() -> None:
     assert manifest["label"] == "Nuvio"
     assert manifest["type"] == "sync"
     assert manifest["bidirectional"] is True
-    assert manifest["experimental"] is True
+    assert "experimental" not in manifest
+    assert "experimental" not in manifest["capabilities"]
     assert manifest["features"] == expected
     assert mod.OPS.features() == manifest["features"]
     assert mod.OPS.state_read_features() == manifest["features"]

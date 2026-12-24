@@ -129,6 +129,7 @@ OUTCOMES = {
     "rewatch_window": rewatch_window_text(),
     "playing_now": ("Playing now", "This title is playing on a media server right now, so its resume point was not written. The next sync after playback stops writes it."),
     "unsupported_item": ("Item cannot be written", "The item could not be converted into a supported destination request. Check its media type and required metadata before retrying."),
+    "nuvio_other_library_status": ("Already tracked in Nuvio", "Nuvio keeps the watchlist as the plan to watch status. This title already has another status in the Nuvio library, so it cannot be put on the watchlist."),
     "nuvio_id_conflict": ("Nuvio IDs disagree", "The available IDs do not identify a consistent Nuvio library entry. Check the mapping before retrying removal."),
     "nuvio_history_invalid": ("Invalid history data", "The source history item could not be converted into valid Nuvio history data. Check its media identity and watched date."),
     "simkl_anime_episode_unmapped": ("Anime episode mapping missing", "The episode could not be mapped to SIMKL's native anime numbering. Check its anime identity and numbering before retrying."),

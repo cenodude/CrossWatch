@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any
+from urllib.parse import parse_qsl
 
 class FakeClient:
     def __init__(self, rows: list[dict[str, Any]] | None = None, fail_push_content_ids: set[str] | None = None):
@@ -12,13 +13,20 @@ class FakeClient:
 
     def request_json(self, method: str, path: str, *, payload: Mapping[str, Any] | None = None, **_: Any) -> Any:
         body = dict(payload or {})
-        name = path.rsplit("/", 1)[-1]
+        name, _sep, query = path.rsplit("/", 1)[-1].partition("?")
+        params = dict(parse_qsl(query))
         self.calls.append((name, body))
         if name == "sync_pull_watch_progress":
             since = int(body.get("p_since_last_watched") or 0)
-            limit = int(body.get("p_limit") or 1000)
-            rows = [row for row in self.rows if int(row.get("last_watched") or 0) > since]
-            return rows[:limit]
+            rows = [row for row in self.rows if int(row.get("last_watched") or 0) > since or not since]
+            rows.sort(key=lambda row: int(row.get("last_watched") or 0), reverse=True)
+            if body.get("p_limit"):
+                rows = rows[:int(body["p_limit"])]
+            if params.get("id"):
+                rows = [row for row in rows if str(row["id"]) > params["id"].removeprefix("gt.")]
+            if params.get("order") == "id.asc":
+                rows.sort(key=lambda row: str(row.get("id") or ""))
+            return rows[:min(1000, int(params.get("limit") or 1000))]
         if name == "sync_push_watch_progress":
             if any(str(entry.get("content_id") or "") in self.fail_push_content_ids for entry in body.get("p_entries") or []):
                 raise RuntimeError("push failed")
@@ -86,6 +94,17 @@ def test_build_index_maps_movies_and_skips_malformed_rows() -> None:
     assert item["progress_at"] == "2026-07-25T17:20:00Z"
     assert item["_nuvio_video_id"] == "tt1234567"
     assert item["progress_key"] == "tt1234567"
+
+
+def test_reads_every_row_past_the_page_limit() -> None:
+    from providers.sync.nuvio._common import pull_watch_progress_rows
+
+    adapter = FakeAdapter([{**_row(f"tmdb:{n}", last_watched=1_785_000_000_000 + n), "id": f"{n * 7919 % 2501:05d}"} for n in range(1, 2501)])
+
+    rows = pull_watch_progress_rows(adapter)
+
+    assert len({row["content_id"] for row in rows}) == len(rows) == 2500
+    assert len(adapter.client.calls) == 3
 
 
 def test_build_index_merges_duplicate_movie_progress_by_newest_last_watched() -> None:

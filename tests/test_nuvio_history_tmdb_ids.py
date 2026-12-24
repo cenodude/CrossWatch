@@ -44,6 +44,9 @@ class FakeTmdb:
         self.finds.append(imdb)
         return dict(TMDB_IDS.get(imdb) or {})
 
+    def fetch(self, *, entity: str, ids: dict[str, str], need: Any = None) -> dict[str, Any]:
+        return {"ids": next(({**native, "imdb": imdb} for imdb, native in TMDB_IDS.items() if native["tmdb"] == ids["tmdb"]), dict(ids))}
+
     def _get(self, url: str, params: Any = None, **_: Any) -> dict[str, Any]:
         parts = url.rsplit("/", 3)
         return {"episodes": SEASONS.get((parts[1], int(parts[3])), [])}
@@ -199,8 +202,110 @@ def test_add_does_not_duplicate_an_existing_imdb_row(world: SimpleNamespace, mon
     result = nuvio.add(world.adapter, [item])
 
     assert result["skipped_keys"] == ["tmdb:278"]
-    assert result["confirmed_destinations"]["tmdb:278"]["key"] == f"imdb:{SHAWSHANK}"
+    assert result["confirmed_destinations"]["tmdb:278"]["key"] == "tmdb:278"
     assert not any(name == "sync_push_watched_items" for name, _ in world.calls)
+
+
+def show_episode(tmdb: str, season: int, episode: int, watched_at: str = "2026-01-02T00:00:00Z") -> dict[str, Any]:
+    return {"type": "episode", "ids": {}, "show_ids": {"tmdb": tmdb}, "season": season, "episode": episode, "watched_at": watched_at}
+
+
+@pytest.fixture()
+def writable(world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    def rpc(_adapter: Any, name: str, payload: Any = None) -> dict[str, Any]:
+        world.calls.append((name, payload))
+        place = lambda row: (row["content_id"], row.get("season"), row.get("episode"))
+        changed = payload.get("p_items") or payload.get("p_keys")
+        world.rows = [row for row in world.rows if place(row) not in {place(row) for row in changed}]
+        world.rows += [{**row, "profile_id": 1} for row in payload.get("p_items") or []]
+        return {}
+
+    monkeypatch.setattr(nuvio, "rpc", rpc)
+    monkeypatch.setattr("providers.sync.nuvio._common._tmdb_metadata_provider", lambda _adapter: world.tmdb)
+    return world
+
+
+def test_new_episodes_follow_the_id_of_the_show(writable: SimpleNamespace) -> None:
+    writable.rows = [episode_row(WESTWORLD, 1, 1)]
+    result = nuvio.add(writable.adapter, [show_episode("63247", 1, 2)])
+    assert result["ok"] and result["confirmed_keys"] == ["tmdb:63247#s01e02"]
+    assert writable.rows[-1]["content_id"] == WESTWORLD
+    destination = result["confirmed_destinations"]["tmdb:63247#s01e02"]
+    assert destination["key"] == "tmdb:63247#s01e02"
+    assert nuvio.sync_index(writable.adapter)[destination["key"]]["show_ids"] == destination["item"]["show_ids"]
+
+
+@pytest.mark.parametrize(("imdb_at", "expected"), [(WATCHED_AT + 1, WESTWORLD), (WATCHED_AT - 1, "tmdb:63247")])
+def test_a_show_under_both_ids_follows_the_latest_watch(writable: SimpleNamespace, imdb_at: int, expected: str) -> None:
+    writable.rows = [episode_row(WESTWORLD, 1, 1, imdb_at), episode_row("tmdb:63247", 1, 1)]
+    assert nuvio.add(writable.adapter, [show_episode("63247", 1, 2)])["ok"]
+    assert writable.rows[-1]["content_id"] == expected
+
+
+def test_new_titles_and_unverified_numbering_use_tmdb(writable: SimpleNamespace) -> None:
+    writable.rows = [episode_row(BLEACH, 1, 1)]
+    assert nuvio.add(writable.adapter, [show_episode("30984", 2, 1), show_episode("63247", 1, 1)])["ok"]
+    assert [row["content_id"] for row in writable.rows[1:]] == ["tmdb:30984", "tmdb:63247"]
+
+
+def test_writes_only_look_up_their_own_titles(writable: SimpleNamespace) -> None:
+    writable.rows = [movie_row(f"tt{number}") for number in range(9_000_000, 9_000_050)] + [episode_row(WESTWORLD, 1, 1)]
+    items = [show_episode("63247", 1, 2), show_episode("30984", 2, 1), {"type": "movie", "ids": {"tmdb": "278"}, "watched_at": "2026-01-02T00:00:00Z"}]
+    assert nuvio.add(writable.adapter, items)["ok"]
+    assert nuvio.remove(writable.adapter, items)["count"] == 3
+    assert set(writable.tmdb.finds) == {WESTWORLD}
+    assert len(writable.rows) == 51
+
+
+def test_a_rewatch_updates_the_imdb_row_instead_of_adding_a_second(writable: SimpleNamespace) -> None:
+    writable.rows = [movie_row(), episode_row(WESTWORLD, 1, 1)]
+    movie = {"type": "movie", "ids": {"tmdb": "278"}, "title": "A Movie", "watched_at": "2026-06-01T00:00:00Z"}
+    assert nuvio.add(writable.adapter, [movie, show_episode("63247", 1, 1, "2026-06-01T00:00:00Z")])["ok"]
+    assert [row["content_id"] for row in writable.rows] == [SHAWSHANK, WESTWORLD]
+    assert all(row["watched_at"] > WATCHED_AT for row in writable.rows)
+
+
+def test_a_removal_clears_the_watch_under_both_ids(writable: SimpleNamespace) -> None:
+    kept = [episode_row(WESTWORLD, 1, 2), episode_row(BLEACH, 2, 1)]
+    writable.rows = [movie_row(), movie_row("tmdb:278"), episode_row(WESTWORLD, 1, 1), episode_row("tmdb:63247", 1, 1), episode_row("tmdb:30984", 2, 1), *kept]
+    items = [{"type": "movie", "ids": {"tmdb": "278"}}, show_episode("63247", 1, 1), show_episode("30984", 2, 1)]
+    result = nuvio.remove(writable.adapter, items)
+    assert result["ok"] and result["count"] == result["attempted"] == 3
+    assert writable.rows == kept
+
+
+def test_interactive_sync_applies_the_same_ids_without_reading_again(writable: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    from cw_platform.interactive_reads import ReviewReads, use_review_reads
+    from providers.sync.nuvio import _common
+
+    pages: list[int] = []
+
+    def request_json(_method: str, _path: str, *, payload: Any = None, **_: Any) -> list[dict[str, Any]]:
+        pages.append(payload["p_page"])
+        return [dict(row) for row in writable.rows]
+
+    monkeypatch.setattr(nuvio, "pull_watched_rows", _common.pull_watched_rows)
+    writable.adapter.config = {"nuvio": {"profile_id": 1}}
+    writable.adapter.client = SimpleNamespace(request_json=request_json)
+    writable.rows = [movie_row(), episode_row("tmdb:63247", 1, 1), episode_row(WESTWORLD, 1, 1, WATCHED_AT + 1), episode_row(BLEACH, 1, 1)]
+    movie = {"type": "movie", "ids": {"tmdb": "278"}, "title": "A Movie", "watched_at": "2026-06-01T00:00:00Z"}
+    added = [movie, show_episode("63247", 1, 2), show_episode("30984", 2, 1)]
+    reads = ReviewReads()
+    try:
+        with use_review_reads(reads, collecting=True):
+            nuvio.sync_index(writable.adapter)
+        with use_review_reads(reads):
+            result = nuvio.add(writable.adapter, added)
+            assert result["ok"] and result["accepted_keys"] == ["tmdb:278", "tmdb:63247#s01e02", "tmdb:30984#s02e01"]
+            assert {"tmdb:278", "tmdb:63247#s01e01", "tmdb:63247#s01e02", "tmdb:30984#s02e01"} <= set(nuvio.sync_index(writable.adapter))
+            assert sorted((row["content_id"], row.get("episode")) for row in writable.rows if row["content_id"] != BLEACH) == [
+                ("tmdb:30984", 1), ("tmdb:63247", 1), (SHAWSHANK, None), (WESTWORLD, 1), (WESTWORLD, 2)]
+            assert nuvio.remove(writable.adapter, [movie, show_episode("63247", 1, 1), show_episode("63247", 1, 2)])["count"] == 3
+            assert sorted(nuvio.sync_index(writable.adapter)) == [f"imdb:{BLEACH}#s01e01", "tmdb:30984#s02e01"]
+    finally:
+        reads.close()
+    assert pages == [1]
+    assert [row["content_id"] for row in writable.rows] == [BLEACH, "tmdb:30984"]
 
 
 def test_module_reads_history_through_the_sync_index(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -426,3 +531,47 @@ def test_upgrade_to_tmdb_keys_removes_and_adds_nothing(library: SimpleNamespace,
         library.progress = [row for row in library.progress if row["content_id"] != SHAWSHANK]
     Orchestrator(cfg).run()
     assert target.removes == [f"imdb:{SHAWSHANK}"] and source.removes == []
+
+
+@pytest.mark.parametrize("mode", ["one-way", "two-way"])
+def test_episodes_written_under_imdb_stay_settled_between_syncs(writable: SimpleNamespace, config_base: Path, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    import sys
+
+    from cw_platform.orchestrator.facade import Orchestrator
+
+    for name, module in list(sys.modules.items()):
+        if name.startswith("cw_platform.orchestrator") and hasattr(module, "STATE_DIR"):
+            monkeypatch.setattr(module, "STATE_DIR", config_base / ".cw_state", raising=False)
+    monkeypatch.setattr("cw_platform.orchestrator._phantoms._DIR", str(config_base / ".cw_state"))
+
+    class Nuvio(_Ops):
+        def add(self, _cfg: Any, items: Any, *, feature: str, dry_run: bool = False, **_: Any) -> dict[str, Any]:
+            self.adds.extend(stremio_common.canonical_item_key(item) for item in items)
+            return nuvio.add(writable.adapter, items, dry_run=dry_run)
+
+        def remove(self, _cfg: Any, items: Any, *, feature: str, dry_run: bool = False, **_: Any) -> dict[str, Any]:
+            self.removes.extend(stremio_common.canonical_item_key(item) for item in items)
+            return nuvio.remove(writable.adapter, items, dry_run=dry_run)
+
+    writable.rows = [episode_row(WESTWORLD, 1, 1)]
+    target = Nuvio("NUVIO", "history", lambda: nuvio.sync_index(writable.adapter))
+    source = _Ops("MDBLIST", "history")
+    source.rows = {f"tmdb:63247#s01e0{number}": show_episode("63247", 1, number) for number in (1, 2)}
+    source.rows["tmdb:63247#s01e01"]["watched_at"] = nuvio.sync_index(writable.adapter)["tmdb:63247#s01e01"]["watched_at"]
+    monkeypatch.setattr("cw_platform.orchestrator._snapshots.provider_configured", lambda _cfg, _name: True)
+    monkeypatch.setattr("cw_platform.orchestrator.facade.load_sync_providers", lambda: {"NUVIO": target, "MDBLIST": source})
+    cfg = {
+        "runtime": {"debug": False, "snapshot_ttl_sec": 0, "apply_chunk_size": 0, "apply_chunk_pause_ms": 0},
+        "sync": {"dry_run": False, "enable_add": True, "enable_remove": True, "include_observed_deletes": True, "allow_mass_delete": True},
+        "pairs": [{"id": "p1", "enabled": True, "source": "MDBLIST", "target": "NUVIO", "mode": mode, "feature": "history",
+                   "features": {"history": {"enable": True, "add": True, "remove": True}}}],
+    }
+    for _ in range(3):
+        Orchestrator(cfg).run()
+    assert (target.adds, target.removes, source.adds, source.removes) == (["tmdb:63247#s01e02"], [], [], [])
+    assert [row["content_id"] for row in writable.rows] == [WESTWORLD, WESTWORLD]
+
+    source.rows.pop("tmdb:63247#s01e02")
+    Orchestrator(cfg).run()
+    assert target.removes == ["tmdb:63247#s01e02"]
+    assert [row["episode"] for row in writable.rows] == [1]
