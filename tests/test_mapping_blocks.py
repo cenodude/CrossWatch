@@ -175,3 +175,61 @@ def test_select_all_matching_returns_every_rule_and_deletes_them_in_one_save(edi
     result = client.post("/api/editor/mappings/delete-many", json={"rules": [*picked["rules"], gone]}).json()
     assert (result["deleted"], result["skipped"]) == (3, 1)
     assert client.get("/api/editor/mappings", params=params).json()["total"] == 0
+
+
+def history_viewing(episode, epoch, **ids):
+    from cw_platform.history_events import history_event_key
+
+    row = dict(type="episode", series_title="Monk", show_ids={"tmdb": "1695"}, season=1, episode=episode,
+               watched_at=epoch, ids=ids)
+    return history_event_key(row), row
+
+
+def rewatch_sync(config_base, monkeypatch, cfg, mode, source, target):
+    from test_orchestrator_dry_run_no_side_effects import FakeOps, _install
+
+    class HistoryOps(FakeOps):
+        def features(self):
+            return {"history": True}
+
+        def capabilities(self):
+            return {"features": {"history": True}, "index_semantics": "present",
+                    "history": {"rewatches": {"read": True, "write": True}}}
+
+        def health(self, cfg, **_):
+            return {"ok": True, "status": "ok", "features": {"history": True}, "api": {}}
+
+    _install(monkeypatch, HistoryOps("SRC", dict(source)), HistoryOps("DST", dict(target)), config_base / ".cw_state")
+    cfg["pairs"][0].update(mode=mode, feature="history",
+                           features={"history": {"enable": True, "add": True, "remove": False, "rewatches": True}})
+    plan = InteractivePlan()
+    assert Orchestrator(cfg, interactive=plan).run(dry_run=True, pair_scope_ids=["p1"], write_state_json=False)["ok"]
+    return plan.rows.values()
+
+
+@pytest.mark.parametrize("mode", ["one-way", "two-way"])
+def test_shifted_history_corrections_do_not_propose_the_original_viewings(config_base, monkeypatch, editor_client, mode):
+    _, api, cfg = editor_client
+    times = {episode: 1419804660 + episode * 3000 for episode in (3, 4, 5)}
+    source = dict(history_viewing(episode, epoch) for episode, epoch in times.items())
+    target = dict(history_viewing(episode + 1, epoch) for episode, epoch in times.items())
+    additions = {canonical_key({**row, "episode": row["episode"] + 1}): {**row, "episode": row["episode"] + 1} for row in source.values()}
+    records = {key: dict(original_key=history_viewing(row["episode"] - 1, row["watched_at"])[0], origin="alignment")
+               for key, row in additions.items()}
+    api._save_policy_manual_batch([("history", "SRC", additions, list(source), "default")], pair_id="p1",
+                                  mappings={("history", "SRC", "default"): records})
+
+    assert [row["item"] for row in rewatch_sync(config_base, monkeypatch, cfg, mode, source, target)] == []
+
+
+@pytest.mark.parametrize("mode", ["one-way", "two-way"])
+def test_history_correction_on_the_same_viewing_still_syncs(config_base, monkeypatch, editor_client, mode):
+    _, api, cfg = editor_client
+    key, row = history_viewing(2, 1700000000, tvdb="111")
+    fixed = {**row, "ids": {"tvdb": "222"}}
+    api._save_policy_manual_batch([("history", "SRC", {canonical_key(fixed): fixed}, [key], "default")], pair_id="p1",
+                                  mappings={("history", "SRC", "default"): {canonical_key(fixed): dict(original_key=key, origin="interactive_sync")}})
+
+    rows = list(rewatch_sync(config_base, monkeypatch, cfg, mode, {key: row}, {}))
+
+    assert [entry["item"]["ids"] for entry in rows] == [{"tvdb": "222"}]

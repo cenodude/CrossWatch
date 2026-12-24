@@ -310,6 +310,8 @@ from ._pairs_utils import (
     merge_manual_adds as _merge_manual_adds,
     manual_corrections as _manual_corrections,
     filter_manual_block as _filter_manual_block,
+    filter_viewing_blocks as _filter_viewing_blocks,
+    viewing_blocks as _viewing_blocks,
 )
 from ._pairs_massdelete import maybe_block_mass_delete as _maybe_block_mass_delete
 from ._pairs_blocklist import apply_blocklist
@@ -1873,6 +1875,11 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
         adds = groups.unblocked(adds, manual_blocks)
         updates = _filter_manual_block(updates, manual_blocks)
         removes = _filter_manual_block(removes, manual_blocks)
+        if feature == "history" and history_event_mode:
+            viewings = _viewing_blocks(manual_blocks, manual_adds)
+            adds = _filter_viewing_blocks(adds, viewings)
+            updates = _filter_viewing_blocks(updates, viewings)
+            removes = _filter_viewing_blocks(removes, viewings)
         manual_blocked = (b_adds - len(adds)) + (b_upd - len(updates)) + (b_rem - len(removes))
         manual_noted = _note_blocked(manual_input, list(adds) + list(updates) + list(removes))
         manual_reported = max(0, manual_blocked - len(_reviewed_keys(feature, dst, dst_inst, manual_noted))) if manual_blocked else 0
