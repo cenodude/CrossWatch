@@ -3200,7 +3200,10 @@
       "unverified": "Not every selected fix could be checked against TMDb. Check that {{target}} has the right episode numbers before saving.",
       "tmdbSourceUntitled": "TMDb lists this episode as {{code}}, the same as {{source}}. {{target}} has it as {{other}}, so {{target}} is probably wrong: correct it there. Select only if {{target}} uses a different episode order on purpose.",
       "tmdbSource": "TMDb lists “{{title}}” as {{code}}, the same as {{source}}. {{target}} has it as {{other}}, so {{target}} is probably wrong: correct it there. Select only if {{target}} uses a different episode order on purpose.",
-      "saveHint": "Saving makes sync treat the selected {{source}} episodes as the {{target}} numbers. Nothing is written to either provider now."
+      "saveHint": "Saving makes sync treat the selected {{source}} episodes as the {{target}} numbers. Nothing is written to either provider now.",
+      "rewatchTwoWay": "Episode groups are not supported on two-way pairs with History rewatches.",
+      "rewatchCombine": "Plays can't be combined on a pair with History rewatches. Map the combined episode on the source side.",
+      "ruleHint": "Saving makes every viewing of the selected {{source}} episodes, also later ones, sync with the {{target}} numbers. Nothing is written to either provider now."
     },
     "groups": {
       "side": {
@@ -3217,7 +3220,7 @@
       },
       "help1": "All separate parts must be watched before the combined episode is marked watched. A watched combined episode expands into its parts, following the pair’s sync direction.",
       "help2": "Completed scrobbles apply to matching provider instances and profile. All parts must complete after enabling this option; earlier watches are handled by History sync. Each destination episode is sent once.",
-      "help3": "Grouped start/pause updates stay local. Grouped rewatches are unsupported. Ordinary corrections apply only to sync.",
+      "help3": "Grouped start/pause updates stay local. With History rewatches, groups work on one-way pairs when the source side has one episode: each viewing becomes one viewing per target episode. Ordinary corrections apply only to sync.",
       "help4": "Unwatched changes hold the group until its watched states are resolved on the providers. Later numbering shifts still use ordinary episode corrections.",
       "count_one": "{{count}} episode group",
       "count_other": "{{count}} episode groups",
@@ -3244,7 +3247,7 @@
       "showId": "Show ID",
       "showIdPlaceholder": "e.g. 1668",
       "episodes": "Episodes",
-      "hint": "Use show IDs. Enter one episode on one side and two or more on the other.",
+      "hint": "Use show IDs. Enter one episode on one side and one or more on the other.",
       "alsoScrobble": "Also use for completed scrobbles",
       "alsoScrobbleSub": "Apply this group to matching Watcher and webhook routes.",
       "how": "How groups work",
@@ -3261,7 +3264,7 @@
       "deleted": "Group deleted.",
       "savedCheck": "Group saved, but please check it.",
       "savedOk": "Group saved. Refresh open History reviews. Enabled scrobble rules apply to new playback events.",
-      "oneCombined": "Enter one combined episode on one side and two or more separate episodes on the other.",
+      "oneCombined": "Enter one episode on one side and one or more episodes on the other.",
       "showIdFirst": "Enter a show ID first, then check its matching.",
       "fixesSaved": "Matching fixes saved."
     },

@@ -104,4 +104,4 @@ def update_mappings(raw, edits, *, mappings=None, pair_id="", merge=True):
         node["blocks"] = _normalize_blocks([*node["blocks"], *retained])
     from .episode_groups import check_corrections
     for scope, policy in (raw.get("pairs") or {}).items():
-        check_corrections(raw, scope, policy.get("episode_groups") or [])
+        check_corrections(raw, scope, policy.get("episode_groups") or [], viewings=bool(pair_id) and scope == pair_id)

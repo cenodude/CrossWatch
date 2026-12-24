@@ -78,6 +78,19 @@ def test_history_add_sends_watched_at_and_episode_coordinates(api) -> None:
     assert "watched_at" in items[1] and items[1]["watched_at"] is None
 
 
+def test_grouped_history_plays_name_the_bingebase_numbering(api) -> None:
+    grouped = {"type": "episode", "series_title": "Monk", "season": 1, "episode": 2, "show_ids": {"tmdb": "1695", "tvdb": "78490"},
+               "watched_at": "2026-12-05T20:00:00Z", "_cw_episode_group": "Monk pilot"}
+
+    res = module().add("history", [grouped, EPISODE_ITEM])
+
+    assert res["ok"] and res["count"] == 2
+    items = bodies(api, "/sync/history")[0]["items"]
+    assert items[0] == {"type": "episode", "show": {"ids": {"tmdb": 1695, "tvdb": 78490}}, "season": 1, "number": 2,
+                        "numbering": "tvdb", "watched_at": "2026-12-05T20:00:00Z"}
+    assert "numbering" not in items[1]
+
+
 def test_history_add_goes_in_batches_of_250(api) -> None:
     items = [{**MOVIE_ITEM, "ids": {"tmdb": str(n)}, "watched_at": f"2026-01-01T{n % 24:02d}:00:00Z"} for n in range(1, 302)]
 

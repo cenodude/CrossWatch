@@ -90,6 +90,18 @@ def test_common_helpers_preserve_flicklist_ids() -> None:
     assert half_point(7.26) == 7.5
 
 
+def test_episode_rows_keep_show_ids_out_of_episode_ids() -> None:
+    from providers.sync.flicklist._common import key_of, read_minimal, write_ident
+
+    item = read_minimal({"type": "episode", "title": "Monk", "season_number": 1, "episode_number": 2,
+                         "ids": {"fldb": "flt_9", "tmdb": 1695, "imdb": "tt0312172", "tvdb": 78490}})
+
+    assert item["ids"] == {}
+    assert item["show_ids"] == {"tmdb": "1695", "imdb": "tt0312172", "tvdb": "78490"}
+    assert key_of(item) == "tmdb:1695#s01e02"
+    assert write_ident(item) == {"ids": {"fldb": "flt_9"}, "media_type": "show", "season": 1, "episode": 2}
+
+
 def test_episode_write_ident_uses_show_ids() -> None:
     from providers.sync.flicklist._common import write_ident
 

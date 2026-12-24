@@ -56,8 +56,10 @@ export async function openEpisodeAlignment(trigger, {pairId, showIds, onSaved} =
       const pick = picks[index] ?? group.suggested ?? "none";
       const other = group.split === "source" ? "target" : "source";
       const orphan = group.orphans.map(key => code(sides[group.split].get(key))).join(", ");
-      const option = (value, title, detail) => `<label class="eg-scrobble"><input type="radio" name="alignment-group-${index}" value="${value}" data-group="${index}" ${pick === value ? "checked" : ""}><span><strong>${esc(title)}</strong><small>${esc(detail)}</small></span></label>`;
+      const blocked = {two_way: T("editor.align.rewatchTwoWay"), combine: T("editor.align.rewatchCombine")}[group.blocked] || "";
+      const option = (value, title, detail) => `<label class="eg-scrobble"><input type="radio" name="alignment-group-${index}" value="${value}" data-group="${index}" ${pick === value ? "checked" : ""} ${blocked && value !== "none" ? "disabled" : ""}><span><strong>${esc(title)}</strong><small>${esc(detail)}</small></span></label>`;
       return `<section class="eg-saved"><div class="eg-saved-head"><h3>${TH("editor.align.noMatch", {name: name(group.split), episodes: orphan, other: name(other)})}</h3></div>
+        ${blocked ? `<p class="eg-hint">${esc(blocked)}</p>` : ""}
         ${Object.entries(group.options).map(([where, value]) => option(where,
           T("editor.align.combine", {source: name("source"), sourceList: list("source", value.source), target: name("target"), targetList: list("target", value.target)}),
           [...value[group.split].map(key => sides[group.split].get(key).title), where === group.suggested ? group.reason : ""].filter(Boolean).join(" · "))).join("")}
@@ -72,7 +74,7 @@ export async function openEpisodeAlignment(trigger, {pairId, showIds, onSaved} =
         ? T("editor.align.titlesDiffer", {from: from.title, source: name("source"), to: matches.get(item.key)?.title || "", target: name("target")})
         : from.title;
       return `<label class="eg-scrobble"><input type="checkbox" data-correction="${esc(item.key)}" ${item.doubt ? "data-doubt" : ""} ${covered ? "disabled" : ticked ? "checked" : ""}><span><strong>${esc(name("source"))} ${esc(code(from))} → ${esc(name("target"))} ${esc(code(item))}${item.doubt ? ` · ${TH("editor.align.checkThis")}` : ""}</strong><small>${esc(detail)}</small></span></label>`;
-    }).join("")}${chosen.corrections.length ? `<p class="eg-hint">${esc(T("editor.align.saveHint", {source: name("source"), target: name("target")}))}</p>` : ""}${proposal.corrections.some(item => item.unverified && chosen.corrections.some(pick => pick.key === item.key)) ? `<p class="eg-hint">${esc(T("editor.align.unverified", {target: name("target")}))}</p>` : ""}</section>` : "";
+    }).join("")}${chosen.corrections.length ? `<p class="eg-hint">${esc(T(proposal.rules ? "editor.align.ruleHint" : "editor.align.saveHint", {source: name("source"), target: name("target")}))}</p>` : ""}${proposal.corrections.some(item => item.unverified && chosen.corrections.some(pick => pick.key === item.key)) ? `<p class="eg-hint">${esc(T("editor.align.unverified", {target: name("target")}))}</p>` : ""}</section>` : "";
     const all = `<details class="eg-help"><summary>${TH("editor.align.allWatched", {count: proposal.rows.length})}</summary><ul>${proposal.rows.map(row =>
       `<li>${esc(row.source ? `${code(row.source)} ${row.source.title}` : "—")} ↔ ${esc(row.target ? `${code(row.target)} ${row.target.title}` : "—")}${row.status === "same" ? "" : ` (${esc(row.status)})`}</li>`).join("")}</ul></details>`;
     $("[data-review]").innerHTML = `${checked ? `<p class="eg-hint">${TH("editor.align.checked", {what: checked})}</p>` : ""}${finding ? `<p class="eg-empty">${esc(finding)}</p>` : ""}${note && proposal.diagnosis !== "layout" ? `<p class="eg-hint">${esc(note)}</p>` : ""}${groups}${corrections}${groups || corrections || finding ? "" : '<p class="eg-empty">' + TH("editor.align.lineUp") + '</p>'}${all}`;

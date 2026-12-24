@@ -60,7 +60,7 @@ def test_reject_invalid_groups_without_changing_policy(client, bad):
     if bad == "episode": value["source"]["episodes"][0]["episode"] = 0
     if bad == "bool": value["source"]["episodes"][0]["season"] = True
     if bad == "id": value["source"]["episodes"][0]["show_ids"] = {"bogus": "12"}
-    if bad == "shape": value["source"]["episodes"].pop()
+    if bad == "shape": value["target"]["episodes"].append(dict(value["source"]["episodes"][1]))
     response = client.post("/api/editor/episode-groups", json=dict(pair_id=pair, group=value))
     assert response.status_code in (400, 404, 422), response.text
     assert api._load_policy() == before

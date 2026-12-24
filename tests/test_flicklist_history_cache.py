@@ -110,6 +110,20 @@ def test_own_writes_drop_the_cache(env):
     assert not list(env.path.glob("flicklist_history.cache.*.json"))
 
 
+
+def test_caches_from_the_older_row_builder_are_read_again(env):
+    import json
+
+    _history.build_index(env.adapter)
+    path = next(env.path.glob("flicklist_history.cache.*.json"))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**data, "schema": 2, "items": {"stale": {"type": "movie"}}}), encoding="utf-8")
+
+    out = _history.build_index(env.adapter)
+
+    assert "stale" not in out and len(out) == 2
+    assert json.loads(path.read_text(encoding="utf-8"))["schema"] == _history.CACHE_SCHEMA
+
 def test_foreign_caches_are_ignored(env):
     _history.build_index(env.adapter)
     other = SimpleNamespace(config={"flicklist": {"user_id": "8"}}, instance_id="default")
@@ -197,7 +211,7 @@ def test_module_exposes_the_hook_for_history_only(monkeypatch):
     from providers.sync import _mod_FLICKLIST as mod
 
     monkeypatch.setattr(mod.feat_history, "same_watch_adds", lambda adapter, items, window: ([], list(items)))
-    assert mod.__VERSION__ == "1.4"
+    assert mod.__VERSION__ == "1.5"
     assert mod.OPS.same_watch_adds({}, [{"a": 1}], feature="watchlist") == ([{"a": 1}], [])
     assert mod.OPS.same_watch_adds({}, [{"a": 1}], feature="history") == ([], [{"a": 1}])
 

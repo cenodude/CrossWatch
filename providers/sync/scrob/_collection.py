@@ -19,6 +19,7 @@ from ._common import (
     MEDIA_TYPE_SERIES,
     as_int,
     error_of,
+    episode_tmdb_for_scrob,
     ids_for_scrob,
     iso_z,
     mapping,
@@ -343,7 +344,7 @@ def _payload_for(item: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | None:
         season = as_int(item.get("season"))
         return (PATH_COLLECT_SEASON, {"series_tmdb_id": tmdb, "season_number": season}) if tmdb and season is not None else None
     if scope == "episode":
-        tmdb = positive_int(ids_for_scrob(item).get("tmdb_id"))
+        tmdb = episode_tmdb_for_scrob(item)
         show_tmdb = positive_int(show_ids_for_scrob(item).get("tmdb_id"))
         season = as_int(item.get("season"))
         episode = as_int(item.get("episode"))
@@ -385,7 +386,7 @@ def _remove_params(item: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | None
     if cid:
         params["id"] = cid
         return PATH_COLLECT, params
-    tmdb = positive_int(ids_for_scrob(item).get("tmdb_id"))
+    tmdb = episode_tmdb_for_scrob(item) if scope == "episode" else positive_int(ids_for_scrob(item).get("tmdb_id"))
     if tmdb:
         params["tmdb_id"] = tmdb
         return PATH_COLLECT, params

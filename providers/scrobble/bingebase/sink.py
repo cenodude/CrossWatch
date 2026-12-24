@@ -89,7 +89,10 @@ def _item(event: ScrobbleEvent) -> dict[str, Any]:
 
 
 def media_payload(event: ScrobbleEvent) -> dict[str, Any]:
-    return target_payload(_item(event), kinds=("movie", "episode"))
+    payload = target_payload(_item(event), kinds=("movie", "episode"))
+    if (event.raw or {}).get("_cw_episode_group") and payload["type"] == "episode":
+        payload["numbering"] = "tvdb"
+    return payload
 
 
 def _duration_seconds(event: ScrobbleEvent) -> int:

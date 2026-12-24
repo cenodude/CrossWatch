@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from cw_platform.access_policy import request_user, user_can_access_pair
-from cw_platform.episode_groups import EpisodeGroup, check_corrections, endpoint, tokens, validate_groups
+from cw_platform.episode_groups import EpisodeGroup, check_corrections, check_group_limits, endpoint, tokens, validate_groups
 from cw_platform.local_db import manual_policy
 from cw_platform.provider_instances import normalize_instance_id
 
@@ -153,9 +153,8 @@ def update_group(payload, request):
         groups = [row for row in scoped.get("episode_groups") or [] if row["id"] != group_id]
         if payload.action == "save":
             groups.append(group)
-            if len(groups) > 500:
-                raise ValueError("A sync pair supports up to 500 episode groups")
             groups = validate_groups(groups)
+            check_group_limits(groups)
             check_corrections(policy, payload.pair_id, groups)
         elif len(groups) == len(scoped.get("episode_groups") or []):
             raise HTTPException(404, "Episode group not found")

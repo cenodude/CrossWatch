@@ -3200,7 +3200,10 @@
       "unverified": "Không phải mọi bản sửa đã chọn đều kiểm tra được với TMDb. Hãy kiểm tra {{target}} có đúng số tập trước khi lưu.",
       "tmdbSourceUntitled": "TMDb ghi tập này là {{code}}, giống {{source}}. {{target}} lại ghi là {{other}}, nên có thể {{target}} sai: hãy sửa ở đó. Chỉ chọn nếu {{target}} cố ý dùng thứ tự tập khác.",
       "tmdbSource": "TMDb ghi “{{title}}” là {{code}}, giống {{source}}. {{target}} lại ghi là {{other}}, nên có thể {{target}} sai: hãy sửa ở đó. Chỉ chọn nếu {{target}} cố ý dùng thứ tự tập khác.",
-      "saveHint": "Khi lưu, đồng bộ sẽ coi các tập {{source}} đã chọn theo số tập của {{target}}. Lúc này không có gì được ghi vào dịch vụ nào."
+      "saveHint": "Khi lưu, đồng bộ sẽ coi các tập {{source}} đã chọn theo số tập của {{target}}. Lúc này không có gì được ghi vào dịch vụ nào.",
+      "rewatchTwoWay": "Nhóm tập không được hỗ trợ trên cặp hai chiều có bật Xem lại trong Lịch sử xem.",
+      "rewatchCombine": "Không thể gộp các lượt xem trên cặp có bật Xem lại trong Lịch sử xem. Hãy đặt tập gộp ở phía nguồn.",
+      "ruleHint": "Khi lưu, mọi lượt xem của các tập {{source}} đã chọn, kể cả các lượt sau này, sẽ được đồng bộ theo số tập của {{target}}. Lúc này không có gì được ghi vào dịch vụ nào."
     },
     "groups": {
       "side": {
@@ -3217,7 +3220,7 @@
       },
       "help1": "Mọi phần riêng lẻ phải được xem trước khi tập gộp được đánh dấu đã xem. Một tập gộp đã xem sẽ được tách thành các phần của nó, theo hướng đồng bộ của cặp.",
       "help2": "Ghi nhận lượt xem hoàn tất áp dụng cho các kết nối dịch vụ và hồ sơ khớp. Sau khi bật tùy chọn này, mọi phần phải hoàn tất; các lượt xem trước đó do đồng bộ Lịch sử xử lý. Mỗi tập đích chỉ được gửi một lần.",
-      "help3": "Cập nhật bắt đầu/tạm dừng theo nhóm được giữ cục bộ. Không hỗ trợ xem lại theo nhóm. Bản sửa thông thường chỉ áp dụng cho đồng bộ.",
+      "help3": "Cập nhật bắt đầu/tạm dừng theo nhóm được giữ cục bộ. Khi bật Xem lại trong Lịch sử xem, nhóm hoạt động trên cặp một chiều nếu phía nguồn có một tập: mỗi lượt xem trở thành một lượt xem cho mỗi tập đích. Bản sửa thông thường chỉ áp dụng cho đồng bộ.",
       "help4": "Thay đổi chưa xem giữ nhóm lại cho đến khi trạng thái đã xem được giải quyết trên các dịch vụ. Các lần lệch số tập sau vẫn dùng bản sửa tập thông thường.",
       "count_one": "{{count}} nhóm tập",
       "count_other": "{{count}} nhóm tập",
@@ -3244,7 +3247,7 @@
       "showId": "ID phim bộ",
       "showIdPlaceholder": "Ví dụ: 1668",
       "episodes": "Tập",
-      "hint": "Dùng ID phim bộ. Nhập một tập ở một bên và hai tập trở lên ở bên kia.",
+      "hint": "Dùng ID phim bộ. Nhập một tập ở một bên và một tập trở lên ở bên kia.",
       "alsoScrobble": "Cũng dùng cho ghi nhận lượt xem hoàn tất",
       "alsoScrobbleSub": "Áp dụng nhóm này cho các tuyến Trình giám sát và Thông báo sự kiện khớp.",
       "how": "Cách nhóm hoạt động",
@@ -3261,7 +3264,7 @@
       "deleted": "Đã xóa nhóm.",
       "savedCheck": "Đã lưu nhóm, nhưng hãy kiểm tra lại.",
       "savedOk": "Đã lưu nhóm. Hãy làm mới các phần xem lại Lịch sử đang mở. Quy tắc ghi nhận lượt xem đã bật áp dụng cho các sự kiện phát mới.",
-      "oneCombined": "Nhập một tập gộp ở một bên và hai tập riêng lẻ trở lên ở bên kia.",
+      "oneCombined": "Nhập một tập ở một bên và một tập trở lên ở bên kia.",
       "showIdFirst": "Nhập ID phim bộ trước, rồi kiểm tra khớp.",
       "fixesSaved": "Đã lưu bản sửa khớp."
     },

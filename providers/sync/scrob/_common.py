@@ -309,6 +309,11 @@ def show_ids_for_scrob(item: Mapping[str, Any]) -> dict[str, Any]:
     return ids_for_scrob({"ids": show_ids})
 
 
+def episode_tmdb_for_scrob(item: Mapping[str, Any]) -> int | None:
+    tmdb = positive_int(ids_for_scrob(item).get("tmdb_id"))
+    return tmdb if tmdb and tmdb != positive_int(show_ids_for_scrob(item).get("tmdb_id")) else None
+
+
 def media_type_of(item: Mapping[str, Any]) -> str:
     raw = str(item.get("type") or "").strip().lower()
     if raw in ("episode", "ep"):
@@ -695,6 +700,7 @@ __all__ = [
     "cfg_int",
     "cfg_section",
     "episode_lookup",
+    "episode_tmdb_for_scrob",
     "epoch_of",
     "error_of",
     "has_auth",

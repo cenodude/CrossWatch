@@ -10,7 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .id_map import ID_KEYS, coalesce_ids
-from .history_events import history_epoch_from_item
+from .history_events import base_key_from_history_event, history_epoch_from_item
 from .provider_instances import normalize_instance_id
 
 
@@ -66,8 +66,8 @@ class EpisodeGroup(BaseModel):
     @model_validator(mode="after")
     def valid_shape(self):
         counts = (len(self.source.episodes), len(self.target.episodes))
-        if min(counts) != 1 or max(counts) < 2:
-            raise ValueError("Map one combined episode to two or more separate episodes")
+        if min(counts) != 1:
+            raise ValueError("Map one episode to one or more episodes")
         if endpoint(self.source.model_dump()) == endpoint(self.target.model_dump()):
             raise ValueError("Choose different provider instances")
         return self
@@ -107,7 +107,15 @@ def validate_groups(groups):
     return result
 
 
-def check_corrections(policy, pair_id, groups):
+def check_group_limits(groups):
+    rules = sum(1 for group in groups if all(len((group.get(side) or {}).get("episodes") or []) == 1 for side in ("source", "target")))
+    if len(groups) - rules > 500:
+        raise ValueError("A sync pair supports up to 500 episode groups")
+    if rules > 5000:
+        raise ValueError("A sync pair supports up to 5000 shifted episodes")
+
+
+def check_corrections(policy, pair_id, groups, *, viewings=True):
     if not groups:
         return
     from .local_db.manual_policy import _feature_blocks
@@ -116,18 +124,20 @@ def check_corrections(policy, pair_id, groups):
     for provider, instance, feature, block in _feature_blocks(effective_policy(policy, pair_id)):
         if feature != "history":
             continue
-        members = [episode for group in groups for side in ("source", "target")
-                   if endpoint(group[side]) == (provider.upper(), instance) for episode in group[side]["episodes"]]
-        targets = [episode for group in groups for side in ("source", "target")
-                   if endpoint(group[side]) != (provider.upper(), instance) for episode in group[side]["episodes"]]
+        members = {token for group in groups for side in ("source", "target")
+                   if endpoint(group[side]) == (provider.upper(), instance) for episode in group[side]["episodes"] for token in tokens(episode)}
+        targets = {token for group in groups for side in ("source", "target")
+                   if endpoint(group[side]) != (provider.upper(), instance) for episode in group[side]["episodes"]
+                   for token in tokens(episode)} if members else set()
         records = block.get("mappings") or {}
         for key, item in ((block.get("adds") or {}).get("items") or {}).items():
             record = records.get(key) or {}
-            if any(matches(item, member) for member in targets if members) or (
-                    not record.get("original_key") and any(matches(item, member) for member in members)):
+            own = tokens(item)
+            if own & targets or (not record.get("original_key") and own & members):
                 raise ValueError("Remove ordinary History corrections for the grouped episodes first")
-        originals = {str(record.get("original_key") or "").lower() for record in records.values()}
-        if any(tokens(member) & originals for member in members):
+        originals = {base_key_from_history_event(record.get("original_key")) if viewings else str(record.get("original_key") or "").lower()
+                     for record in records.values()}
+        if members & originals:
             raise ValueError("Remove ordinary History corrections for the grouped episodes first")
 
 

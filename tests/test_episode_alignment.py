@@ -4,6 +4,7 @@
 from typing import Any
 
 import pytest
+from fastapi import HTTPException
 
 from cw_platform.id_map import canonical_key
 from cw_platform.mapping_policy import effective_policy
@@ -549,12 +550,13 @@ def same_times(rows):
             for key, item in rows.items()}
 
 
-def rewatched_pair(client, monkeypatch, rewatches, episode=18, first=None):
+def rewatched_pair(client, monkeypatch, rewatches, episode=18, first=None, mode="one-way"):
     from cw_platform.local_db import state
     from services import episode_alignment
 
     client, api, cfg = client
     cfg["tmdb"] = {"api_key": ""}
+    cfg["pairs"][0]["mode"] = mode
     source, target = watched_again(library(), episode, first), watched_again(same_times(tracker()), episode - 1, first)
     monkeypatch.setattr(state, "load_pair_state", lambda *a, **k: {"providers": {
         "SRC": {"history": {"baseline": {"items": source}}}, "DST": {"history": {"baseline": {"items": target}}}}})
@@ -582,7 +584,7 @@ def test_rewatch_pair_corrects_every_viewing_and_leaves_nothing_to_sync(client, 
     from cw_platform.orchestrator._pairs_utils import filter_manual_block, filter_viewing_blocks, manual_policy, merge_manual_adds, viewing_blocks
     from cw_platform.id_map import keys_for_item
 
-    client, api, source, target, viewings = rewatched_pair(client, monkeypatch, True)
+    client, api, source, target, viewings = rewatched_pair(client, monkeypatch, True, mode="two-way")
     node = effective_policy(api._load_policy(), "p1")["providers"]["SRC"]["history"]
     corrected = {key: node["mappings"][key]["original_key"] for key, item in node["adds"]["items"].items() if item["episode"] == 17}
 
@@ -614,3 +616,117 @@ def test_rewatched_last_shifted_episode_is_not_offered_again(client, monkeypatch
 
     assert not after["corrections"]
     assert not [row for row in after["rows"] if row["source"] and row["source"]["key"] in viewings]
+
+
+def saved_rules(api):
+    return {(group["source"]["episodes"][0]["episode"], group["target"]["episodes"][0]["episode"])
+            for group in api._load_policy()["pairs"]["p1"].get("episode_groups") or []
+            if len(group["source"]["episodes"]) == len(group["target"]["episodes"]) == 1}
+
+
+def test_one_way_rewatch_pair_saves_shifts_as_rules(client, monkeypatch):
+    client, api, _, _, _ = rewatched_pair(client, monkeypatch, True)
+
+    assert {(18, 17), (22, 21)} <= saved_rules(api)
+    assert not ((api._load_policy()["pairs"]["p1"].get("providers") or {}).get("SRC") or {}).get("history", {}).get("adds")
+    after = client.post("/api/editor/episode-alignment", json=dict(pair_id="p1", show_ids=SHOW)).json()
+    assert not [item for item in after["corrections"] if item["episode"] in range(17, 23)]
+    assert after["rules"] is True
+
+
+def test_rule_replaces_earlier_viewing_corrections_of_the_same_episode(client, monkeypatch):
+    from cw_platform.history_events import history_event_key, split_history_event_key
+
+    api = client[1]
+    older = sorted(key for key, item in watched_again(library(), 18).items() if item["episode"] == 18)[0]
+    original = watched_again(library(), 18)[older]
+    fixed = {**original, "episode": 17}
+    target = history_event_key(fixed, f"{canonical_key(fixed)}@{split_history_event_key(older)[1]}")
+    api._save_policy_manual_batch([("history", "SRC", {target: fixed}, [older], "default")], pair_id="p1",
+                                  mappings={("history", "SRC", "default"): {target: dict(original_key=older, origin="alignment")}})
+
+    client, api, _, _, _ = rewatched_pair(client, monkeypatch, True)
+
+    node = api._load_policy()["pairs"]["p1"]["providers"]["SRC"]["history"]
+    assert (18, 17) in saved_rules(api)
+    assert target not in (node.get("mappings") or {}) and target not in ((node.get("adds") or {}).get("items") or {})
+    assert older not in [key.lower() for key in node.get("blocks") or []]
+
+
+def test_rule_does_not_drop_another_episodes_correction_to_the_same_target(client, monkeypatch):
+    from cw_platform.local_db import state
+    from services import episode_alignment
+
+    client, api, cfg = client
+    cfg["tmdb"] = {"api_key": ""}
+    source = watched_again(library(), 18)
+    other = next(key for key, item in source.items() if item["episode"] == 13)
+    fixed = {**source[other], "episode": 17}
+    target = canonical_key(fixed)
+    api._save_policy_manual_batch([("history", "SRC", {target: fixed}, [other], "default")], pair_id="p1",
+                                  mappings={("history", "SRC", "default"): {target: dict(original_key=other, origin="alignment")}})
+    monkeypatch.setattr(state, "load_pair_state", lambda *a, **k: {"providers": {
+        "SRC": {"history": {"baseline": {"items": source}}},
+        "DST": {"history": {"baseline": {"items": watched_again(same_times(tracker()), 17)}}}}})
+    monkeypatch.setattr(episode_alignment, "_rewatches", lambda *a: True)
+    proposal = client.post("/api/editor/episode-alignment", json=dict(pair_id="p1", show_ids=SHOW)).json()
+    chosen = [{name: item[name] for name in ("key", "season", "episode")} for item in proposal["corrections"] if item["episode"] == 17]
+
+    response = client.post("/api/editor/episode-alignment/apply", json=dict(pair_id="p1", show_ids=SHOW, corrections=chosen))
+
+    assert chosen and response.status_code == 400
+    node = api._load_policy()["pairs"]["p1"]["providers"]["SRC"]["history"]
+    assert node["mappings"][target]["original_key"] == other
+    assert (18, 17) not in saved_rules(api)
+
+
+@pytest.mark.parametrize(("mode", "blocked"), [("one-way", "combine"), ("two-way", "two_way")])
+def test_rewatch_pair_does_not_preselect_unsupported_groups(client, monkeypatch, mode, blocked):
+    from cw_platform.local_db import state
+    from services import episode_alignment
+
+    client, _, cfg = client
+    cfg["tmdb"] = {"api_key": ""}
+    cfg["pairs"][0]["mode"] = mode
+    monkeypatch.setattr(state, "load_pair_state", lambda *a, **k: {"providers": {
+        "SRC": {"history": {"baseline": {"items": watched_again(library(), 18)}}},
+        "DST": {"history": {"baseline": {"items": watched_again(same_times(tracker()), 17)}}}}})
+    monkeypatch.setattr(episode_alignment, "_rewatches", lambda *a: True)
+    proposal = client.post("/api/editor/episode-alignment", json=dict(pair_id="p1", show_ids=SHOW)).json()
+    group = next(group for group in proposal["groups"] if group["split"] == "source")
+
+    assert group["blocked"] == blocked and group["suggested"] is None
+    option = next(iter(group["options"].values()))
+    response = client.post("/api/editor/episode-alignment/apply", json=dict(pair_id="p1", show_ids=SHOW, groups=[
+        dict(name="Friends", source=option["source"], target=option["target"])]))
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize("show", [{"tmdb": "1668"}, {"anilist": "21"}])
+def test_rule_names_fit_and_anime_catalog_ids_can_carry_a_rule(show):
+    from services.episode_alignment import _member
+
+    item = {"type": "episode", "series_title": "x" * 400, "show_ids": show, "season": 6, "episode": 18}
+
+    assert _member(item)["show_ids"] == show
+    with pytest.raises(HTTPException):
+        _member({**item, "show_ids": {"plex": "5"}})
+
+
+def test_rules_for_shows_with_long_titles_still_save(client, monkeypatch):
+    from cw_platform.local_db import state
+    from services import episode_alignment
+
+    client, api, cfg = client
+    cfg["tmdb"] = {"api_key": ""}
+    source = {key: {**item, "series_title": "x" * 400} for key, item in watched_again(library(), 18).items()}
+    monkeypatch.setattr(state, "load_pair_state", lambda *a, **k: {"providers": {
+        "SRC": {"history": {"baseline": {"items": source}}},
+        "DST": {"history": {"baseline": {"items": watched_again(same_times(tracker()), 17)}}}}})
+    monkeypatch.setattr(episode_alignment, "_rewatches", lambda *a: True)
+    proposal = client.post("/api/editor/episode-alignment", json=dict(pair_id="p1", show_ids=SHOW)).json()
+    chosen = [{name: item[name] for name in ("key", "season", "episode")} for item in proposal["corrections"]]
+
+    assert chosen and client.post("/api/editor/episode-alignment/apply", json=dict(pair_id="p1", show_ids=SHOW, corrections=chosen)).status_code == 200
+    names = [group["name"] for group in api._load_policy()["pairs"]["p1"]["episode_groups"]]
+    assert names and all(len(name) <= 200 and "\u2192" in name for name in names)

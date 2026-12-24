@@ -112,3 +112,21 @@ test("a contradicted fix without a source title leaves the title out of the mess
   assert.doesNotMatch(html, /“”/);
   assert.doesNotMatch(html, /could be checked against TMDb/);
 });
+
+test("a rewatch rule pair blocks unsupported groups and explains that shifts apply to later viewings", async () => {
+  const nodes = new Map();
+  const get = selector => nodes.get(selector) || nodes.set(selector, {textContent:"", innerHTML:"", disabled:false, onclick:null}).get(selector);
+  const dialog = {setAttribute() {}, querySelector:get, querySelectorAll:() => [get("[data-close]")], showModal() {}, remove() {}, addEventListener() {}};
+  const value = {...proposal(), rules:true};
+  value.groups[0] = {...value.groups[0], suggested:null, reason:"", blocked:"combine"};
+  const context = vm.createContext({AbortController, window:{}, document:{createElement:() => dialog, body:{append() {}}},
+    fetch:async () => ({ok:true, json:async () => value})});
+  vm.runInContext(readFileSync(new URL("../assets/js/editor/episode-alignment.js", import.meta.url), "utf8").replaceAll("export ", ""), context);
+  await context.openEpisodeAlignment(null, {pairId:"p1", showIds:{tmdb:"1668"}});
+  const html = get("[data-review]").innerHTML;
+  assert.match(html, /Plays can&#39;t be combined on a pair with History rewatches/);
+  assert.equal((html.match(/value="(previous|next)"[^>]*disabled/g) || []).length, 2);
+  assert.doesNotMatch(html, /value="none"[^>]*disabled/);
+  assert.match(html, /every viewing of the selected JELLYFIN episodes, also later ones/);
+  assert.equal(get("[data-save]").textContent, "Save 2 fixes");
+});

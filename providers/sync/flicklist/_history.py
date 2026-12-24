@@ -46,7 +46,7 @@ from ._common import (
 
 FEATURE = "history"
 CACHE_NAME = "flicklist_history.cache"
-CACHE_SCHEMA = 2
+CACHE_SCHEMA = 3
 
 
 def _sum_counters(rows: list[dict[str, Any]]) -> dict[str, int]:

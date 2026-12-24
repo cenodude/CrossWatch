@@ -82,11 +82,15 @@ class AnalyzerEpisodeGroups:
                       manual_policy(effective, ends[1][0], "history", ends[1][1])[1] if reverse else set()]
             buckets = [an._bucket(analysis.state, token, "history") for token in (src, dst)]
             reason = "A History snapshot is missing. Refresh this pair before comparing its episode groups." if any(bucket is None for bucket in buckets) else ""
+            translate = False
             try:
                 if fcfg.get("rewatches") and history_rewatch_pair_enabled(
                     "history", fcfg, ends[0][0], provider_ops(ends[0][0]), ends[1][0], provider_ops(ends[1][0]), bidirectional=reverse,
                 ):
-                    reason = "Grouped rewatches are not supported. Disable History rewatches for this pair."
+                    if reverse:
+                        reason = "Grouped rewatches are not supported on two-way pairs. Disable History rewatches for this pair."
+                    else:
+                        translate = True
                 indexes = []
                 for token, peer, bucket in zip((src, dst), (dst, src), buckets):
                     rows = {key: item for key, item in (bucket or {}).items() if isinstance(item, dict)
@@ -97,7 +101,8 @@ class AnalyzerEpisodeGroups:
                 ctx = SimpleNamespace(state_store=SimpleNamespace(base_path=an.CONFIG_DIR,
                     pair_scope=pair_feature_scope(analysis.cfg, pair, "history"), mapping_pair_id=pair_id),
                     emit=lambda _event, **row: reasons.update({row["episode_group"]: row["reason"]}))
-                groups = HistoryGroups(ctx, "history", ends, indexes, reverse=reverse, fcfg=fcfg, blocks=blocks, blocked=reason)
+                groups = HistoryGroups(ctx, "history", ends, indexes, reverse=reverse, fcfg=fcfg, blocks=blocks, blocked=reason,
+                                       translate=translate and not reason)
             except Exception as exc:
                 self.problems.append(dict(type="history_episode_group_invalid", severity="error", pair_id=pair_id,
                     feature="history", source=src, target=dst,

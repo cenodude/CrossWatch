@@ -3200,7 +3200,10 @@
       "unverified": "Nicht jede gewählte Korrektur konnte mit TMDb abgeglichen werden. Prüfe vor dem Speichern, ob {{target}} die richtigen Episodennummern hat.",
       "tmdbSourceUntitled": "TMDb führt diese Episode als {{code}}, genau wie {{source}}. {{target}} hat sie als {{other}}, also liegt {{target}} wahrscheinlich falsch: korrigiere es dort. Nur wählen, wenn {{target}} absichtlich eine andere Episodenreihenfolge verwendet.",
       "tmdbSource": "TMDb führt „{{title}}“ als {{code}}, genau wie {{source}}. {{target}} hat sie als {{other}}, also liegt {{target}} wahrscheinlich falsch: korrigiere es dort. Nur wählen, wenn {{target}} absichtlich eine andere Episodenreihenfolge verwendet.",
-      "saveHint": "Beim Speichern behandelt die Synchronisierung die gewählten {{source}}-Episoden mit den Nummern von {{target}}. Jetzt wird an keinen der beiden Anbieter etwas geschrieben."
+      "saveHint": "Beim Speichern behandelt die Synchronisierung die gewählten {{source}}-Episoden mit den Nummern von {{target}}. Jetzt wird an keinen der beiden Anbieter etwas geschrieben.",
+      "rewatchTwoWay": "Episodengruppen werden auf beidseitigen Paaren mit wiederholten Sichtungen im Verlauf nicht unterstützt.",
+      "rewatchCombine": "Auf einem Paar mit wiederholten Sichtungen im Verlauf können Sichtungen nicht zusammengelegt werden. Lege die kombinierte Episode auf die Quellseite.",
+      "ruleHint": "Beim Speichern wird jede Sichtung der gewählten {{source}}-Episoden, auch spätere, mit den Nummern von {{target}} synchronisiert. Jetzt wird an keinen der beiden Anbieter etwas geschrieben."
     },
     "groups": {
       "side": {
@@ -3217,7 +3220,7 @@
       },
       "help1": "Alle Einzelteile müssen gesehen sein, bevor die kombinierte Episode als gesehen gilt. Eine gesehene kombinierte Episode wird in ihre Teile aufgeteilt, gemäß der Abgleichrichtung des Paars.",
       "help2": "Abgeschlossene Scrobbles gelten für passende Anbieter-Instanzen und das Profil. Nach dem Aktivieren müssen alle Teile abgeschlossen werden, frühere Sichtungen übernimmt der Verlaufs-Abgleich. Jede Ziel-Episode wird einmal gesendet.",
-      "help3": "Gruppierte Start-/Pause-Aktualisierungen bleiben lokal. Gruppierte Wiederholungen werden nicht unterstützt. Normale Korrekturen gelten nur für den Abgleich.",
+      "help3": "Gruppierte Start-/Pause-Aktualisierungen bleiben lokal. Mit wiederholten Sichtungen im Verlauf funktionieren Gruppen auf einseitigen Paaren, wenn die Quellseite eine Episode hat: Jede Sichtung wird zu einer Sichtung pro Zielepisode. Normale Korrekturen gelten nur für den Abgleich.",
       "help4": "Änderungen an «ungesehen» halten die Gruppe zurück, bis ihr Gesehen-Status bei den Anbietern geklärt ist. Spätere Verschiebungen der Nummerierung nutzen weiterhin normale Episoden-Korrekturen.",
       "count_one": "{{count}} Episodengruppe",
       "count_other": "{{count}} Episodengruppen",
@@ -3244,7 +3247,7 @@
       "showId": "Serien-ID",
       "showIdPlaceholder": "z. B. 1668",
       "episodes": "Episoden",
-      "hint": "Nutze Serien-IDs. Gib auf einer Seite eine Episode und auf der anderen zwei oder mehr ein.",
+      "hint": "Nutze Serien-IDs. Gib auf einer Seite eine Episode und auf der anderen eine oder mehrere ein.",
       "alsoScrobble": "Auch für abgeschlossene Scrobbles verwenden",
       "alsoScrobbleSub": "Diese Gruppe auf passende Watcher- und Webhook-Routen anwenden.",
       "how": "So funktionieren Gruppen",
@@ -3261,7 +3264,7 @@
       "deleted": "Gruppe gelöscht.",
       "savedCheck": "Gruppe gespeichert, bitte prüfe sie aber.",
       "savedOk": "Gruppe gespeichert. Lade offene Verlaufsprüfungen neu. Aktive Scrobble-Regeln gelten für neue Wiedergabe-Ereignisse.",
-      "oneCombined": "Gib auf einer Seite eine kombinierte Episode ein und auf der anderen zwei oder mehr einzelne Episoden.",
+      "oneCombined": "Gib auf einer Seite eine Episode ein und auf der anderen eine oder mehrere Episoden.",
       "showIdFirst": "Gib zuerst eine Serien-ID ein und prüfe dann ihre Zuordnung.",
       "fixesSaved": "Zuordnungskorrekturen gespeichert."
     },

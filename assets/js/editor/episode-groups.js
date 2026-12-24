@@ -126,7 +126,7 @@ export async function openEpisodeGroups(trigger, {pairId = "", groupId = "", ori
         const ids = previous[ns] === id ? {...previous} : {[ns]:id};
         group[side] = {...pair[side], episodes:parseEpisodes(section.querySelector("[data-episodes]").value, ids, name)};
       }
-      if (Math.min(group.source.episodes.length, group.target.episodes.length) !== 1 || Math.max(group.source.episodes.length, group.target.episodes.length) < 2) {
+      if (Math.min(group.source.episodes.length, group.target.episodes.length) !== 1) {
         throw new Error(T("editor.groups.oneCombined"));
       }
       mutate({pair_id:pair.id, group});
