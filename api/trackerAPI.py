@@ -677,13 +677,14 @@ def _change(batch: ChangeBatch) -> dict[str, Any]:
     for old_key, new_key, before, after in batch.rows:
         shown = after if isinstance(after, Mapping) else before
         row = (lambda k, d: _note_row(k, d)) if notes else (lambda k, d: _row(k, d, batch.feature))
+        side = _note_out if notes else row
         items.append({
             "key": new_key or old_key,
             "old_key": old_key,
             "row": row(new_key or old_key, shown),
             "fields": _changed_fields(before, after) if before is not None and after is not None else [],
-            "before": row(old_key, before) if isinstance(before, Mapping) else None,
-            "after": row(new_key or old_key, after) if isinstance(after, Mapping) else None,
+            "before": side(old_key, before) if isinstance(before, Mapping) else None,
+            "after": side(new_key or old_key, after) if isinstance(after, Mapping) else None,
         })
     return {
         "batch": batch.batch,
@@ -1049,7 +1050,8 @@ def tracker_automatic_status(request: Request, payload: dict[str, Any] = Body(..
     if blocked is not None:
         return blocked
     cfg, inst, store = _store(payload.get("provider_instance"), request)
-    if not instance_options(cfg, inst)["automatic_status"]:
+    options = instance_options(cfg, inst)
+    if not options["automatic_status"]:
         return _error("automatic_status_disabled", 409)
     action = payload.get("action")
     if action == "review-start":
@@ -1080,7 +1082,8 @@ def tracker_automatic_status(request: Request, payload: dict[str, Any] = Body(..
             try:
                 for item in suggestions:
                     key = item["key"]
-                    results.append(store.evaluate_status(key, lambda: cached_metadata(key), expected=item, prune=False, group=group))
+                    results.append(store.evaluate_status(key, lambda: cached_metadata(key), expected=item, prune=False, group=group,
+                                                         resume=options["resume_status"]))
             finally:
                 if any(row.get("batch") for row in results):
                     store.prune_status_changes()
@@ -1090,7 +1093,7 @@ def tracker_automatic_status(request: Request, payload: dict[str, Any] = Body(..
         after = str(payload.get("after") or "")[:1024]
         with store.session():
             keys = store.automation_candidates(after, 100)
-            results = [store.evaluate_status(key, lambda: cached_metadata(key), preview=True) for key in keys]
+            results = [store.evaluate_status(key, lambda: cached_metadata(key), preview=True, resume=options["resume_status"]) for key in keys]
             if action == "recalculate":
                 store.queue_statuses([r["key"] for r in results if not r.get("skipped")])
         return {"ok": True, "items": results, "next": keys[-1] if len(keys) == 100 else ""}

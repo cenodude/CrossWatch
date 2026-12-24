@@ -14,11 +14,14 @@ if TYPE_CHECKING:
     from sqlite3 import Connection
 
 
+HELD_STATUSES = frozenset({"dropped", "on_hold"})
+
+
 def instance_options(cfg, instance="default"):
     root = cfg.get("crosswatch") or {}
     block = root if instance == "default" else (root.get("instances") or {}).get(instance, {})
-    return {key: str(block.get(key, True)).lower() not in {"false", "0", "off"}
-            for key in ("automatic_status", "month_review", "wrapped")}
+    defaults = {"automatic_status": True, "resume_status": False, "month_review": True, "wrapped": True}
+    return {key: str(block.get(key, default)).lower() not in {"false", "0", "off"} for key, default in defaults.items()}
 
 
 def root_options(cfg, root):
@@ -103,15 +106,43 @@ class TrackerAutomation:
                       json.dumps(value) if value is not None else None, now))
         return True
 
-    def _status_origin(self, conn, batch, key, origin, now):
+    def _status_origin(self, conn, batch, key, origin, now, *, changed):
         current = self._control_get(conn, key) or {}
-        return self._control_change(conn, batch, key, {"origin": origin, "manual": origin == "manual" or current.get("manual", False)}, now)
+        value = {"origin": origin, "manual": origin == "manual" or current.get("manual", False)}
+        since = now if changed or current.get("origin") != origin else current.get("at")
+        if since is not None:
+            value["at"] = since
+        return self._control_change(conn, batch, key, value, now)
+
+    @staticmethod
+    def _control_view(value):
+        return {name: entry for name, entry in value.items() if name != "at"} if isinstance(value, Mapping) else value
+
+    def _undo_control(self, conn, batch, key, before, after, now):
+        if self._control_view(self._control_get(conn, key)) != self._control_view(after):
+            return False
+        if isinstance(before, Mapping) and "at" in before:
+            before = {**before, "at": now}
+        self._control_change(conn, batch, key, before, now)
+        return True
+
+    @staticmethod
+    def _watched_since_status(conn, key, control):
+        since = (control or {}).get("at")
+        if since is None:
+            row = conn.execute("SELECT updated_ns FROM notes WHERE title_key=?", (key,)).fetchone()
+            since = row[0] if row else None
+        if since is None or not key.startswith("show:tmdb:"):
+            return False
+        return conn.execute("SELECT 1 FROM items WHERE scope='' AND feature='history' AND show_key=? AND kind='episode'"
+                            " AND season>0 AND episode>0 AND julianday(json_extract(data,'$.watched_at'))>julianday(?,'unixepoch') LIMIT 1",
+                            (key.removeprefix("show:"), since / 1e9)).fetchone() is not None
 
     def status_control(self, key):
         with self._db() as conn:
             value = self._control_get(conn, key) if conn is not None else None
             note = self._note_get(conn, key) if conn is not None else None
-            return value or {"origin": "existing" if (note or {}).get("status") else "automatic", "manual": False}
+            return self._control_view(value) or {"origin": "existing" if (note or {}).get("status") else "automatic", "manual": False}
 
     def enable_title_automation(self, key):
         batch, now = uuid.uuid4().hex, time.time_ns()
@@ -192,13 +223,16 @@ class TrackerAutomation:
             return f"{namespace}=? AND kind='movie'", [value]
         return "0", []
 
-    def _status_decision(self, conn, key, metadata: Mapping[str, Any] | Callable[[], Mapping[str, Any] | None] | None, *, retry=False):
+    def _status_decision(self, conn, key, metadata: Mapping[str, Any] | Callable[[], Mapping[str, Any] | None] | None, *, retry=False, resume=False):
         note, control = self._note_get(conn, key), self._control_get(conn, key)
-        if control and control.get("manual"):
+        held = key.startswith("show:") and (note or {}).get("status") in HELD_STATUSES
+        synced = (control or {}).get("origin") == "sync" and not (control or {}).get("manual")
+        resumed = held and (resume or synced) and self._watched_since_status(conn, key, control)
+        if control and control.get("manual") and not resumed:
             return None, "protected", note, False
-        if note is not None and (not control or control.get("origin") == "existing") and note.get("status") not in {None, "", "watching"}:
+        if note is not None and not resumed and (not control or control.get("origin") == "existing") and note.get("status") not in {None, "", "watching"}:
             return note["status"], "Existing status retained", note, False
-        if retry and (control or {}).get("origin") == "sync" and not (key.startswith("show:") and (note or {}).get("status") == "watching"):
+        if not resumed and (held or retry) and (control or {}).get("origin") == "sync" and not (key.startswith("show:") and (note or {}).get("status") == "watching"):
             return (note or {}).get("status"), "Synced status retained until new watch activity", note, False
         where, args = self._status_where(key)
         sql = "FROM items WHERE scope='' AND feature='history' AND " + where + " AND coalesce(when_at,'')!=''"
@@ -216,7 +250,7 @@ class TrackerAutomation:
         if callable(metadata):
             metadata = metadata()
         if not metadata:
-            return (note or {}).get("status") or "watching", "Episode watched; completion metadata unavailable", base, True
+            return "watching" if resumed else (note or {}).get("status") or "watching", "Episode watched; completion metadata unavailable", base, True
         counts = {s["season_number"]: s["episode_count"] for s in metadata.get("seasons", [])
                   if isinstance(s, dict) and type(s.get("season_number")) is int and s["season_number"] > 0
                   and type(s.get("episode_count")) is int and s["episode_count"] > 0}
@@ -238,7 +272,7 @@ class TrackerAutomation:
             reason = "All known episodes watched; series is not marked ended or canceled"
         return ("completed" if complete else "watching"), reason, base, not (expected > 0 and consistent)
 
-    def evaluate_status(self, key, metadata: Mapping[str, Any] | Callable[[], Mapping[str, Any] | None] | None = None, *, version=None, preview=False, prune=True, group=None, review=False, expected=None):
+    def evaluate_status(self, key, metadata: Mapping[str, Any] | Callable[[], Mapping[str, Any] | None] | None = None, *, version=None, preview=False, prune=True, group=None, review=False, expected=None, resume=False):
         from .tracker_store import _note_norm
         with self.mutation(), self._db(create=True) as conn:
             assert conn is not None
@@ -256,7 +290,7 @@ class TrackerAutomation:
                     if not pending or pending[0] != version:
                         return {"key": key, "skipped": "changed"}
                     retry = pending[1] > 0
-                desired, reason, note, deferred = self._status_decision(conn, key, metadata, retry=retry)
+                desired, reason, note, deferred = self._status_decision(conn, key, metadata, retry=retry, resume=resume)
                 before = self._note_get(conn, key)
                 if deferred and (before or {}).get("status") == desired:
                     control = self._control_get(conn, key)

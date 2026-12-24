@@ -2,12 +2,14 @@
 # CrossWatch - Local status ownership, inference, queues and title removal
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from threading import Event
+from datetime import datetime, timedelta, timezone
 import io
 import sqlite3
 import time
 
 import pytest
 
+from api import trackerAPI
 from cw_platform.tracker_store import TrackerStore, TrackerConflict
 from cw_platform.tracker_automation import instance_options
 from services import tracker_automation as worker, tracker_month
@@ -16,6 +18,15 @@ from test_tracker_notes import api, base, EPISODE, MOVIE
 SHOW = "show:tmdb:95396"
 FILM = "movie:tmdb:949"
 DETAIL = {"id": 95396, "status": "Ended", "seasons": [{"season_number": 1, "episode_count": 2}]}
+
+
+def watched(episode, **delta):
+    when = datetime.now(timezone.utc) + timedelta(**(delta or {"minutes": 5}))
+    return {**EPISODE, "episode": episode, "watched_at": when.strftime("%Y-%m-%dT%H:%M:%S.000Z")}
+
+
+def add_history(store, **rows):
+    store.write_state("history", {**store.read_current("history")["items"], **rows})
 
 
 def seeded(tmp_path):
@@ -153,7 +164,7 @@ def test_title_removal_is_complete_atomic_conflict_checked_and_undoable(tmp_path
 def test_worker_disabled_and_busy_skip_metadata_and_instances_are_independent(tmp_path, monkeypatch):
     store = seeded(tmp_path / "tracker")
     cfg = {"crosswatch": {"automatic_status": False, "month_review": False, "instances": {"other": {}}}}
-    assert instance_options(cfg, "other") == {"automatic_status": True, "month_review": True, "wrapped": True}
+    assert instance_options(cfg, "other") == {"automatic_status": True, "resume_status": False, "month_review": True, "wrapped": True}
     monkeypatch.setattr(worker, "tracker_roots", lambda *args: [("default", store.root)])
     monkeypatch.setattr(worker, "cached_metadata", lambda *args: pytest.fail("metadata should not be read"))
     worker.run_once(cfg, tmp_path)
@@ -289,11 +300,11 @@ def test_retry_preserves_synced_status_until_new_history(tmp_path, monkeypatch, 
     if status == "dropped":
         assert "tmdb:95396" in store.note_show_tokens("dropped")
         assert store.set_show_status([(SHOW, {})], status)[1] == 0
-    store.write_state("history", {**history["items"], "new": {**EPISODE, "episode": 3}})
+    store.write_state("history", {**history["items"], "new": watched(3)})
     fresh = dict(store.pending_statuses())[SHOW]
     assert fresh != version
     assert store.evaluate_status(SHOW, DETAIL, version=version)["skipped"] == "changed"
-    assert store.evaluate_status(SHOW, metadata, version=fresh)["after"] == (status if metadata is None else "watching")
+    assert store.evaluate_status(SHOW, metadata, version=fresh)["after"] == (status if metadata is None and status == "completed" else "watching")
 
 
 @pytest.mark.parametrize("metadata", [DETAIL, {**DETAIL, "status": "Returning Series"}])
@@ -406,7 +417,7 @@ def test_synced_drop_settles_pending_history_without_locking_later_activity(tmp_
     assert drop() is None
     assert SHOW not in dict(store.pending_statuses())
     assert store.revision() == rev and store.change_log()[0] == log_count
-    history["later"] = {**EPISODE, "episode": 4}
+    history["later"] = watched(4)
     store.write_state("history", history)
     monkeypatch.setattr(worker, "cached_metadata", lambda key: {**DETAIL, "status": "Returning Series"})
     worker.run_once({}, tmp_path)
@@ -528,3 +539,119 @@ def test_legacy_watching_waits_for_metadata_without_daily_retries(tmp_path):
     store.queue_metadata_statuses([SHOW])
     result = store.evaluate_status(SHOW, DETAIL, version=dict(store.pending_statuses())[SHOW])
     assert result["after"] == "completed"
+
+
+@pytest.mark.parametrize("status", ["dropped", "on_hold"])
+@pytest.mark.parametrize("detail", [None, {**DETAIL, "status": "Returning Series"}])
+def test_manual_hold_resumes_only_when_enabled_and_watched_later(tmp_path, status, detail):
+    store = seeded(tmp_path)
+    store.save_note(SHOW, {"type": "show", "status": status, "notes": "Keep"}, origin="manual")
+    add_history(store, old=watched(3, days=-30), special={**watched(1), "season": 0})
+    assert store.evaluate_status(SHOW, detail, resume=True)["skipped"] == "protected"
+    add_history(store, new=watched(4))
+    assert store.evaluate_status(SHOW, detail)["skipped"] == "protected"
+    assert store.evaluate_status(SHOW, detail, resume=True)["after"] == "watching"
+    assert store.note(SHOW)["notes"] == "Keep"
+    assert store.status_control(SHOW)["origin"] == "automatic" and store.status_control(SHOW)["manual"] is False
+
+
+def test_manual_hold_can_resume_straight_to_completed(tmp_path):
+    store = seeded(tmp_path)
+    store.save_note(SHOW, {"type": "show", "status": "dropped"}, origin="manual")
+    add_history(store, two=watched(2))
+    assert store.evaluate_status(SHOW, DETAIL, resume=True)["after"] == "completed"
+
+
+@pytest.mark.parametrize("status", ["completed", "planned", "watching", ""])
+def test_other_manual_statuses_never_resume(tmp_path, status):
+    store = seeded(tmp_path)
+    store.save_note(SHOW, {"type": "show", "status": status, "notes": "Keep"}, origin="manual")
+    add_history(store, new=watched(3))
+    assert store.evaluate_status(SHOW, DETAIL, resume=True)["skipped"] == "protected"
+
+
+@pytest.mark.parametrize("status", ["dropped", "on_hold"])
+def test_old_import_keeps_synced_hold(tmp_path, status):
+    store = seeded(tmp_path)
+    store.set_show_status([(SHOW, {})], status)
+    add_history(store, old=watched(3, days=-1))
+    version = dict(store.pending_statuses())[SHOW]
+    result = store.evaluate_status(SHOW, lambda: pytest.fail("Held titles must not read metadata"), version=version)
+    assert result["after"] == status and SHOW not in dict(store.pending_statuses())
+
+
+@pytest.mark.parametrize("origin", ["sync", "manual"])
+def test_undated_play_added_later_keeps_the_hold(tmp_path, origin):
+    store = seeded(tmp_path)
+    store.save_note(SHOW, {"type": "show", "status": "dropped"}, origin=origin)
+    row = watched(3)
+    add_history(store, undated={**row, "watched_at": None, "added_at": row["watched_at"]})
+    assert store.evaluate_status(SHOW, None, resume=True)["after"] in {"dropped", None}
+    assert store.note(SHOW)["status"] == "dropped"
+
+
+@pytest.mark.parametrize("control", [None, '{"manual": true, "origin": "manual"}'])
+def test_hold_saved_before_upgrade_uses_its_last_edit(tmp_path, control):
+    store = seeded(tmp_path)
+    store.save_note(SHOW, {"type": "show", "status": "dropped"}, origin="manual")
+    with sqlite3.connect(store.db_path) as conn:
+        conn.execute("DELETE FROM status_control")
+        if control:
+            conn.execute("INSERT INTO status_control VALUES(?,?)", (SHOW, control))
+    assert store.evaluate_status(SHOW, None, resume=True)["after"] == "dropped"
+    add_history(store, new=watched(3))
+    assert store.evaluate_status(SHOW, None, resume=True)["after"] == "watching"
+
+
+def test_editing_notes_keeps_the_hold_date_and_changing_status_moves_it(tmp_path):
+    store = seeded(tmp_path)
+    since = lambda: store._control_get(sqlite3.connect(store.db_path), SHOW)["at"]
+    store.save_note(SHOW, {"type": "show", "status": "dropped"}, origin="manual")
+    first = since()
+    store.save_note(SHOW, {"type": "show", "status": "dropped", "notes": "Later"})
+    store.save_note(SHOW, {"type": "show", "status": "dropped", "notes": "Again"}, origin="manual")
+    assert since() == first
+    store.save_note(SHOW, {"type": "show", "status": "on_hold"}, origin="manual")
+    assert since() > first
+
+
+def test_undoing_a_resume_holds_the_show_again(tmp_path):
+    store = seeded(tmp_path)
+    drop = store.save_note(SHOW, {"type": "show", "status": "dropped"}, origin="manual")
+    with sqlite3.connect(store.db_path) as conn:
+        conn.execute("UPDATE status_control SET data=json_set(data,'$.at',?)", (time.time_ns() - 7200 * 10**9,))
+        conn.execute("UPDATE changes SET after=json_set(after,'$.at',?) WHERE feature='status_control'", (time.time_ns() - 7200 * 10**9,))
+    add_history(store, new=watched(3, hours=-1))
+    batch = store.evaluate_status(SHOW, None, resume=True)["batch"]
+    store.undo(batch)
+    assert store.note(SHOW)["status"] == "dropped" and store.status_control(SHOW)["manual"] is True
+    assert store.evaluate_status(SHOW, None, resume=True)["skipped"] == "protected"
+    store.undo(drop)
+    assert store.note(SHOW) is None
+
+
+def test_hold_date_survives_export(tmp_path):
+    store = seeded(tmp_path / "a")
+    store.save_note(SHOW, {"type": "show", "status": "dropped"}, origin="manual")
+    other = TrackerStore(tmp_path / "b")
+    other.import_zip(io.BytesIO(store.export_zip()))
+    with sqlite3.connect(store.db_path) as one, sqlite3.connect(other.db_path) as two:
+        assert store._control_get(one, SHOW) == other._control_get(two, SHOW)
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_worker_and_preview_follow_the_resume_option(api, base, monkeypatch, enabled):
+    store = TrackerStore(base)
+    cfg = {"crosswatch": {"root_dir": str(base), "resume_status": enabled}}
+    monkeypatch.setattr(trackerAPI, "load_config", lambda: cfg)
+    monkeypatch.setattr(trackerAPI, "_sync_running", lambda: False)
+    assert api.post("/api/tracker/notes/bulk", json={"keys": [SHOW], "action": "status", "status": "dropped", "defaults": {SHOW: {"title": "Severance"}}}).status_code == 200
+    add_history(store, new=watched(3))
+    monkeypatch.setattr(worker, "tracker_roots", lambda *args: [("default", store.root)])
+    monkeypatch.setattr(worker, "busy", lambda: False)
+    monkeypatch.setattr(worker, "cached_metadata", lambda key: None)
+    rows = api.post("/api/tracker/automatic-status", json={"action": "preview"}).json()["items"]
+    assert next(row for row in rows if row["key"] == SHOW)["after"] == ("watching" if enabled else "dropped")
+    worker.run_once(cfg, base)
+    assert store.note(SHOW)["status"] == ("watching" if enabled else "dropped")
+    assert ("tmdb:95396" in store.note_show_tokens("dropped")) is not enabled

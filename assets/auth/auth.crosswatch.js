@@ -124,14 +124,20 @@
     msg.removeAttribute("aria-hidden");
   }
 
+  function syncResumeOption() {
+    const automatic = $("cw_tracker_automatic_status"), resume = $("cw_tracker_resume_status");
+    if (automatic && resume) resume.disabled = !automatic.checked;
+  }
+
   async function hydrate() {
     const cfg = await fetch(`/api/config?ts=${Date.now()}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({}));
     const inst = selectedInstance();
     const { block, merged } = selectedBlock(cfg || {});
-    for (const key of ["automatic_status", "month_review", "wrapped"]) {
+    for (const key of ["automatic_status", "resume_status", "month_review", "wrapped"]) {
       const el = $(`cw_tracker_${key}`);
-      if (el) { el.checked = truth(block[key], true); el.dataset.loaded = "1"; el.dataset.touched = ""; }
+      if (el) { el.checked = truth(block[key], key !== "resume_status"); el.dataset.loaded = "1"; el.dataset.touched = ""; }
     }
+    syncResumeOption();
     setVal("cw_tracker_label", txt(block.label).slice(0, 12));
     setVal("cw_tracker_retention_days", intOr(merged.retention_days, 30));
     setSelect("cw_tracker_auto_snapshot", truth(merged.auto_snapshot, true) ? "true" : "false");
@@ -149,7 +155,7 @@
   function wireFields() {
     [
       "cw_tracker_retention_days", "cw_tracker_auto_snapshot", "cw_tracker_max_snapshots", "cw_tracker_label",
-      "cw_tracker_automatic_status", "cw_tracker_month_review", "cw_tracker_wrapped",
+      "cw_tracker_automatic_status", "cw_tracker_resume_status", "cw_tracker_month_review", "cw_tracker_wrapped",
       "cw_tracker_restore_watchlist", "cw_tracker_restore_history", "cw_tracker_restore_ratings", "cw_tracker_restore_progress", "cw_tracker_restore_collection"
     ].forEach((id) => {
       const el = $(id);
@@ -159,7 +165,10 @@
         el.dataset.touched = "1";
         if (id === "cw_tracker_label" && el.value.length > 12) el.value = el.value.slice(0, 12);
       });
-      el.addEventListener("change", () => { el.dataset.touched = "1"; });
+      el.addEventListener("change", () => {
+        el.dataset.touched = "1";
+        if (id === "cw_tracker_automatic_status") syncResumeOption();
+      });
     });
     const connect = $("cw_crosswatch_connect");
     if (connect && !connect.__cwTrackerWired) {

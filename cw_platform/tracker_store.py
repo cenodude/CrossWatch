@@ -2013,8 +2013,9 @@ class TrackerStore(TrackerAutomation):
                     self._follow_note(conn, follow, batch, now)
                 if note_status is not None:
                     note_key = str(note_status["key"])
-                    self._status_origin(conn, batch, note_key, "manual", now)
                     before_note = self._note_get(conn, note_key)
+                    self._status_origin(conn, batch, note_key, "manual", now,
+                                        changed=((before_note or {}).get("status") or None) != (note_status["status"] or None))
                     after_note = _note_norm({**note_status, **(before_note or {}), "status": note_status["status"]})
                     if not any(after_note.get(field) for field in ("status", "started", "finished", "notes", "tags", "fields")):
                         after_note = None
@@ -2250,7 +2251,8 @@ class TrackerStore(TrackerAutomation):
                     raise TrackerConflict("changed_since", key)
                 if origin == "sync" and (after or {}).get("status") == "dropped":
                     conn.execute("DELETE FROM status_pending WHERE title_key=?", (key,))
-                control_changed = self._status_origin(conn, batch, key, origin, now) if origin else False
+                control_changed = self._status_origin(
+                    conn, batch, key, origin, now, changed=(before or {}).get("status") != (after or {}).get("status")) if origin else False
                 if before == after and not control_changed:
                     return None
                 if before != after:
@@ -2279,7 +2281,8 @@ class TrackerStore(TrackerAutomation):
                         after = None
                     if origin == "sync" and (after or {}).get("status") == "dropped":
                         conn.execute("DELETE FROM status_pending WHERE title_key=?", (key,))
-                    control_changed = self._status_origin(conn, batch, key, origin, now) if origin else False
+                    control_changed = self._status_origin(
+                        conn, batch, key, origin, now, changed=(before or {}).get("status") != (after or {}).get("status")) if origin else False
                     if before == after and not control_changed:
                         continue
                     if before != after:
@@ -2411,7 +2414,7 @@ class TrackerStore(TrackerAutomation):
                         continue
                     self._note_put(conn, key, after, now)
                     self._note_change(conn, batch, key, key, before, after, now)
-                    self._status_origin(conn, batch, key, "sync", now)
+                    self._status_origin(conn, batch, key, "sync", now, changed=True)
                     changed += 1
                 if changed:
                     self._bump(conn)
@@ -2459,9 +2462,8 @@ class TrackerStore(TrackerAutomation):
                     raise TrackerConflict("already_undone")
                 for feature, old_key, new_key, before, after in (row[:1] + row[2:6] for row in rows):
                     if feature == "status_control":
-                        if self._control_get(conn, old_key) != _safe_loads(after):
+                        if not self._undo_control(conn, undo_batch, old_key, _safe_loads(before), _safe_loads(after), now):
                             raise TrackerConflict("changed_since", old_key)
-                        self._control_change(conn, undo_batch, old_key, _safe_loads(before), now)
                         conn.execute("UPDATE changes SET action='undo',undo_of=? WHERE batch=? AND feature='status_control'", (batch, undo_batch))
                         continue
                     if feature == NOTES:
@@ -2719,7 +2721,8 @@ class TrackerStore(TrackerAutomation):
                 self._control_put(conn, str(key), None)
         for key, value in _map_of(raw.get("status_control")).items():
             if isinstance(value, Mapping) and value.get("origin") in {"manual", "sync", "automatic"}:
-                self._control_put(conn, str(key), {"origin": value["origin"], "manual": value.get("manual") is True})
+                since = {"at": value["at"]} if type(value.get("at")) is int else {}
+                self._control_put(conn, str(key), {"origin": value["origin"], "manual": value.get("manual") is True, **since})
         self._bump(conn)
 
     def import_zip(self, fp: Any) -> dict[str, Any]:
