@@ -76,6 +76,8 @@ def _key(adapter: Any, item: Mapping[str, Any]) -> str:
 
 def _add_payload(item: Mapping[str, Any]) -> dict[str, Any]:
     payload = target_payload(item, kinds=("movie", "episode"))
+    if item.get("_cw_episode_group") and payload["type"] == "episode":
+        payload["numbering"] = "tvdb"
     payload["watched_at"] = watched_stamp(item)
     return payload
 

@@ -11,7 +11,7 @@ from typing import Any, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from cw_platform.episode_groups import EpisodeGroup, check_corrections, endpoint, validate_groups
+from cw_platform.episode_groups import EpisodeGroup, check_corrections, check_group_limits, endpoint, validate_groups
 from cw_platform.id_map import migrate_media_key, typed_keys_for_item
 from cw_platform.local_db import manual_policy
 from cw_platform.mapping_policy import feature_node
@@ -133,9 +133,7 @@ class RuleBundle(BaseModel):
         for record in self.episode_groups:
             pairs.setdefault(record.pair_id, []).append(record.group.model_dump())
         for groups in pairs.values():
-            if len(groups) > 500:
-                raise ValueError("A pair supports at most 500 episode groups")
-            validate_groups(groups)
+            check_group_limits(validate_groups(groups))
         return self
 
 
@@ -356,11 +354,12 @@ def import_rules(request, bundle: RuleBundle):
                 continue
             groups.append(incoming)
             groups_imported += 1
+        touched = {rule.pair_id for rule in bundle.records} | {record.pair_id for record in bundle.episode_groups}
         for pair_id, scoped in (policy.get("pairs") or {}).items():
             groups = scoped.get("episode_groups") or []
-            if len(groups) > 500:
-                raise ValueError("A pair supports at most 500 episode groups")
-            check_corrections(policy, pair_id, validate_groups(groups))
+            groups = validate_groups(groups)
+            check_group_limits(groups)
+            check_corrections(policy, pair_id, groups, viewings="" in touched or pair_id in touched)
         return dict(ok=True, imported=imported, skipped=skipped,
                     groups_imported=groups_imported, groups_skipped=groups_skipped)
 

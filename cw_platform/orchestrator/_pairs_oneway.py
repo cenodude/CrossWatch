@@ -1401,8 +1401,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     loaded_baselines.clear()
 
     groups = HistoryGroups(ctx, feature, [(src, src_inst), (dst, dst_inst)], [src_idx, dst_full],
-                           fcfg=fcfg, blocks=[manual_blocks, set()],
-                           blocked="Grouped rewatches are not supported. Disable History rewatches for this pair." if history_event_mode else
+                           fcfg=fcfg, blocks=[manual_blocks, set()], translate=history_event_mode,
+                           blocked="" if history_event_mode else
                            "A provider is unavailable or its snapshot is incomplete." if src_down or dst_down or src_suspect or dst_suspect else "")
     src_idx, dst_full = groups.strip(0, src_idx), groups.strip(1, dst_full)
     src_cur, dst_cur = groups.strip(0, src_cur), groups.strip(1, dst_cur)
@@ -1809,7 +1809,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                 emit("debug", msg="unresolved.remove_retry", feature=feature, dst=dst, count=len(retry_removes))
 
     adds = groups.ordinary(1, adds) + groups.adds[1]
-    updates, removes = groups.ordinary(1, updates), groups.ordinary(1, removes)
+    updates, removes = groups.ordinary(1, updates), groups.removals(1, removes)
     if not allow_adds:
         adds = []
         updates = []

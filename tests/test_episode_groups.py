@@ -72,6 +72,18 @@ def test_real_sync_groups_parts_without_duplicates(config_base, monkeypatch, mod
     assert not src.add_calls
 
 
+
+@pytest.mark.parametrize(("target", "noticed"), [([watched(6)], ["Finale"]), ([], ["Finale", "Shift"])])
+def test_review_notes_shift_rules_only_when_they_have_work(config_base, monkeypatch, target, noticed):
+    _, _, cfg = setup(config_base, monkeypatch, [watched(5)], target, "one-way")
+    shift = dict(id="shift", name="Shift", scrobble=False, source=dict(provider="SRC", instance="default", episodes=[episode(5)]),
+                 target=dict(provider="DST", instance="default", episodes=[episode(6)]))
+    manual_policy.save_policy(config_base, dict(version=1, providers={}, pairs={"p1": dict(providers={}, episode_groups=[group(), shift])}))
+    review = InteractivePlan()
+
+    assert run(cfg, review)["ok"]
+    assert [notice["reason"].split(" \u2014 ")[0] for notice in review.notices if notice["event"] == "history:episode_group"] == noticed
+
 def test_reverse_and_partial_apply_survive_restart(config_base, monkeypatch):
     src, dst, cfg = setup(config_base, monkeypatch, [], [watched(2)])
     preview = InteractivePlan()
@@ -126,21 +138,27 @@ def test_reordering_group_members_preserves_partial_watch_observations(config_ba
     assert len(dst.add_calls) == 1
 
 
-@pytest.mark.parametrize("bad", ["duplicate", "overlap", "one_to_one", "same_endpoint", "different_shows"])
+@pytest.mark.parametrize("bad", ["duplicate", "overlap", "many_to_many", "same_endpoint", "different_shows"])
 def test_invalid_groups_rejected(bad):
     groups = [group()]
     if bad == "duplicate":
         groups[0]["source"]["episodes"].append(episode(2))
     elif bad == "overlap":
         groups.append({**group(), "id": "other"})
-    elif bad == "one_to_one":
-        groups[0]["source"]["episodes"].pop()
+    elif bad == "many_to_many":
+        groups[0]["target"]["episodes"].append(episode(3))
     elif bad == "different_shows":
         groups[0]["source"]["episodes"][1]["show_ids"] = {"tmdb": "200"}
     else:
         groups[0]["target"]["provider"] = "SRC"
     with pytest.raises(ValueError):
         validate_groups(groups)
+
+
+def test_one_to_one_group_is_a_shift():
+    shift = group()
+    shift["source"]["episodes"].pop()
+    assert validate_groups([shift])[0]["source"]["episodes"] == [episode(2)]
 
 
 def test_epoch_zero_is_a_watched_group_member():

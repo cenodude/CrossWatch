@@ -59,9 +59,10 @@ def _selection(ev, cfg):
             continue
         if policy is None:
             policy = load_policy(base)
-        groups = validate_groups(((policy.get("pairs") or {}).get(str(pair.get("id"))) or {}).get("episode_groups") or [])
+        groups = validate_groups([group for group in ((policy.get("pairs") or {}).get(str(pair.get("id"))) or {}).get("episode_groups") or []
+                                  if isinstance(group, dict) and group.get("scrobble") is True])
         for group in groups:
-            if not group["scrobble"] or any(endpoint(group[side]) != sides[side] for side in sides):
+            if any(endpoint(group[side]) != sides[side] for side in sides):
                 continue
             if any(matches(item, member) for member in group[order[0]]["episodes"]):
                 found.append((base, policy, pair, group, order, item))
@@ -103,7 +104,7 @@ def send_grouped(ev, cfg, send):
     watch = (cfg.get("scrobble") or {}).get("watch") or {}
     if not str(ev.account or "").strip() and watch.get("route_provider") != "stremio":
         return _skip("episode_group_account_required")
-    check_corrections(policy, str(pair["id"]), [group])
+    check_corrections(policy, str(pair["id"]), [group], viewings=False)
     effective = effective_policy(policy, str(pair["id"]))
     for side in ("source", "target"):
         node = feature_node(effective, *endpoint(group[side]), "history")

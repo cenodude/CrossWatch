@@ -414,6 +414,7 @@ def read_minimal(row: Mapping[str, Any], *, default_type: str = "movie", seasons
             out["episode"] = episode
         # FlickList read rows carry show-level ids for episodes.
         out["show_ids"] = {k: v for k, v in ids.items() if k in {"tmdb", "imdb", "tvdb", "anilist", "slug"}}
+        out["ids"] = {}
         ep_name = str(row.get("episode_name") or "").strip()
         if ep_name:
             out["title"] = ep_name

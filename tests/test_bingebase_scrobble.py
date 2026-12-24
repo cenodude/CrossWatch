@@ -94,6 +94,14 @@ def test_media_payload_sends_ids_and_show_coordinates_never_a_lone_episode_id() 
     assert "ids" not in sink.media_payload(same_as_show)
 
 
+def test_grouped_scrobble_names_the_bingebase_numbering() -> None:
+    grouped = event(**{**EPISODE, "ids": {"tmdb_show": "1695", "tvdb_show": "78490"}, "raw": {"_cw_episode_group": "pilot"}})
+
+    assert sink.media_payload(grouped) == {"type": "episode", "show": {"ids": {"tmdb": 1695, "tvdb": 78490}}, "season": 1,
+                                           "number": 2, "numbering": "tvdb"}
+    assert "numbering" not in sink.media_payload(event(**EPISODE))
+
+
 def test_episode_without_show_ids_fails_without_a_request(live) -> None:
     res = live.sink.send(event(**{**EPISODE, "ids": {"tmdb": "5978363"}}))
 

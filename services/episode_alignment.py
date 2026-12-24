@@ -15,7 +15,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from providers.metadata._meta_TMDB import TmdbProvider
 
-from cw_platform.episode_groups import endpoint, tokens, validate_groups, check_corrections
+from cw_platform.episode_groups import endpoint, matches, tokens, validate_groups, check_corrections, check_group_limits
 from cw_platform.episode_identity import unique_ids
 from cw_platform.history_events import (base_key_from_history_event, history_epoch_from_item, history_epoch_from_key, history_event_key,
                                          split_history_event_key)
@@ -415,6 +415,8 @@ def _load(request, payload):
     views, viewings = [], []
     for index, (provider, instance) in enumerate(ends):
         adds, blocked = ({}, set()) if index else provider_policy(effective, provider, "history", instance)
+        if rewatches and not index and not _two_way(pair):
+            adds, blocked = _without_alignment(effective, (provider, instance), adds, blocked)
         items = api._load_state_items("history", provider, instance, raw_state=raw)
         items = {key: item for key, item in items.items() if isinstance(item, dict) and not grouped[index] & tokens(item)}
         latest, members = _viewings(items, adds, blocked, rewatches)
@@ -456,7 +458,49 @@ def _rewatches(cfg, pair, ends):
     fcfg = fcfg if isinstance(fcfg, dict) else {}
     return bool(fcfg.get("rewatches")) and history_rewatch_pair_enabled(
         "history", fcfg, ends[0][0], provider_ops(ends[0][0]), ends[1][0], provider_ops(ends[1][0]),
-        bidirectional=str(pair.get("mode") or "").strip().lower() == "two-way")
+        bidirectional=_two_way(pair))
+
+
+def _two_way(pair):
+    return str(pair.get("mode") or "").strip().lower() == "two-way"
+
+
+def _group_blocked(two_way, split):
+    return "two_way" if two_way else "combine" if split == "source" else ""
+
+
+def _history_node(scoped, end):
+    providers = scoped.get("providers") or {}
+    node = providers.get(next((key for key in providers if key.upper() == end[0].upper()), "")) or {}
+    if end[1] != "default":
+        node = (node.get("instances") or {}).get(end[1]) or {}
+    node = node.get("history")
+    return node if isinstance(node, dict) else None
+
+
+def _without_alignment(policy, end, adds, blocked):
+    records = {key: record for key, record in ((_history_node(policy, end) or {}).get("mappings") or {}).items()
+               if record.get("origin") == "alignment"}
+    originals = {str(record.get("original_key") or "").lower() for record in records.values()}
+    return {key: item for key, item in adds.items() if key not in records}, {key for key in blocked if key not in originals}
+
+
+def _drop_alignment(scoped, end, groups):
+    node = _history_node(scoped, end)
+    if node is None:
+        return
+    records, items = node.get("mappings") or {}, (node.get("adds") or {}).get("items") or {}
+    sources = [episode for group in groups for episode in group["source"]["episodes"]]
+    dropped = set()
+    for key, record in list(records.items()):
+        if record.get("origin") != "alignment":
+            continue
+        base = base_key_from_history_event(record.get("original_key"))
+        if any(matches(record.get("original") or {}, member) or base in tokens(member) for member in sources):
+            records.pop(key)
+            items.pop(key, None)
+            dropped.add(str(record.get("original_key") or "").lower())
+    node["blocks"] = [key for key in node.get("blocks") or [] if str(key).lower() not in dropped]
 
 
 def _lookups(cfg, ends, views, show_ids):
@@ -490,17 +534,22 @@ def _lookups(cfg, ends, views, show_ids):
 
 
 def propose(payload, request):
-    cfg, pair, ends, views, _, _ = _load(request, payload)
+    cfg, pair, ends, views, _, rewatches = _load(request, payload)
     layouts, sources = _lookups(cfg, ends, views, payload.show_ids)
     result = align(views[0], views[1], payload.show_ids, tmdb_key=str((cfg.get("tmdb") or {}).get("api_key") or "").strip(),
                    layouts=layouts, orderless_target=ends[1][0] == "CROSSWATCH")
+    for group in result["groups"] if rewatches else ():
+        blocked = _group_blocked(_two_way(pair), group["split"])
+        if blocked:
+            group.update(suggested=None, reason="", blocked=blocked)
     return dict(ok=True, pair_id=payload.pair_id, source=dict(provider=ends[0][0], instance=ends[0][1]),
-                target=dict(provider=ends[1][0], instance=ends[1][1]), sources=sources, **result)
+                target=dict(provider=ends[1][0], instance=ends[1][1]), sources=sources,
+                rules=bool(rewatches and not _two_way(pair)), **result)
 
 
 def _member(item):
     ids = item.get("show_ids") or {}
-    namespace = next((key for key in NAMESPACES if ids.get(key)), None)
+    namespace = next((key for key in (*NAMESPACES, "anilist", "mal", "kitsu", "anidb") if ids.get(key)), None)
     if not namespace:
         raise HTTPException(400, "A grouped episode has no usable show ID")
     season, episode = _coords(item)
@@ -513,9 +562,14 @@ def apply(payload, request):
     from services.saved_mappings import mapping_details
 
     cfg, pair, ends, views, viewings, rewatches = _load(request, payload)
+    rules = rewatches and not _two_way(pair)
     scoped = [_show_episodes(view, payload.show_ids) for view in views]
     groups = []
     for choice in payload.groups:
+        blocked = rewatches and _group_blocked(_two_way(pair), "source" if len(choice.source) > 1 else "target")
+        if blocked:
+            raise HTTPException(400, {"two_way": "Episode groups are not supported on two-way pairs with History rewatches.",
+                                      "combine": "Plays can't be combined on a pair with History rewatches."}[blocked])
         sides = {}
         for side, keys, view, end in zip(("source", "target"), (choice.source, choice.target), scoped, ends):
             if any(key not in view for key in keys):
@@ -530,6 +584,17 @@ def apply(payload, request):
             raise HTTPException(409, "The History data changed. Reopen Fix matching.")
         if change.show_ids and any(key not in ID_KEYS or not value.strip() or len(value) > 128 for key, value in change.show_ids.items()):
             raise HTTPException(400, "Use valid show identifiers")
+        if rules:
+            corrected = {**original, "season": change.season, "episode": change.episode}
+            if change.show_ids:
+                corrected["show_ids"] = dict(change.show_ids)
+            code = "S%02dE%02d \u2192 S%02dE%02d" % (*_coords(original), *_coords(corrected))
+            label = str(original.get("series_title") or "").strip()[:199 - len(code)].strip()
+            name = " ".join(part for part in (label, code) if part)
+            groups.append(dict(id=secrets.token_hex(16), name=name, scrobble=False,
+                               source=dict(provider=ends[0][0], instance=ends[0][1], episodes=[_member(original)]),
+                               target=dict(provider=ends[1][0], instance=ends[1][1], episodes=[_member(corrected)])))
+            continue
         for key, item in (viewings[0][change.key].items() if rewatches else [(change.key, original)]):
             corrected = {**item, "season": change.season, "episode": change.episode}
             if change.show_ids:
@@ -542,9 +607,10 @@ def apply(payload, request):
 
     def save(policy):
         node = policy.setdefault("pairs", {}).setdefault(payload.pair_id, {"version": 1, "providers": {}})
+        if rules:
+            _drop_alignment(node, ends[0], groups)
         merged = validate_groups([*(node.get("episode_groups") or []), *groups])
-        if len(merged) > 500:
-            raise ValueError("A sync pair supports up to 500 episode groups")
+        check_group_limits(merged)
         node["episode_groups"] = merged
         if additions:
             where = ("history", ends[0][0], ends[0][1])

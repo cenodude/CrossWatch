@@ -3200,7 +3200,10 @@
       "unverified": "Niet elke gekozen correctie kon met TMDb worden gecontroleerd. Controleer vóór het opslaan of {{target}} de juiste afleveringsnummers heeft.",
       "tmdbSourceUntitled": "TMDb kent deze aflevering als {{code}}, net als {{source}}. {{target}} heeft hem als {{other}}, dus {{target}} zit er waarschijnlijk naast: corrigeer het daar. Kies alleen als {{target}} bewust een andere afleveringsvolgorde gebruikt.",
       "tmdbSource": "TMDb kent “{{title}}” als {{code}}, net als {{source}}. {{target}} heeft hem als {{other}}, dus {{target}} zit er waarschijnlijk naast: corrigeer het daar. Kies alleen als {{target}} bewust een andere afleveringsvolgorde gebruikt.",
-      "saveHint": "Bij opslaan behandelt de sync de gekozen {{source}}-afleveringen voortaan met de nummers van {{target}}. Er wordt nu niets naar een van beide providers geschreven."
+      "saveHint": "Bij opslaan behandelt de sync de gekozen {{source}}-afleveringen voortaan met de nummers van {{target}}. Er wordt nu niets naar een van beide providers geschreven.",
+      "rewatchTwoWay": "Afleveringsgroepen werken niet op tweezijdige paren met Herbekijken in Geschiedenis.",
+      "rewatchCombine": "Op een paar met Herbekijken in Geschiedenis kunnen kijkbeurten niet worden samengevoegd. Zet de gecombineerde aflevering aan de bronkant.",
+      "ruleHint": "Bij opslaan synchroniseert elke kijkbeurt van de gekozen {{source}}-afleveringen, ook latere, met de nummers van {{target}}. Er wordt nu niets naar een van beide providers geschreven."
     },
     "groups": {
       "side": {
@@ -3217,7 +3220,7 @@
       },
       "help1": "Alle losse delen moeten bekeken zijn voordat de gecombineerde aflevering als bekeken wordt gemarkeerd. Een bekeken gecombineerde aflevering wordt uitgesplitst in de delen, volgens de syncrichting van het paar.",
       "help2": "Voltooide scrobbles gelden voor passende providerinstanties en profiel. Alle delen moeten voltooid worden nadat je deze optie aanzet; eerdere weergaven worden door de geschiedenissync afgehandeld. Elke doelaflevering wordt één keer verstuurd.",
-      "help3": "Gegroepeerde start-/pauze-updates blijven lokaal. Gegroepeerde herbekijkingen worden niet ondersteund. Gewone correcties gelden alleen voor sync.",
+      "help3": "Gegroepeerde start-/pauze-updates blijven lokaal. Met Herbekijken in Geschiedenis werken groepen op eenzijdige paren als de bronkant één aflevering heeft: elke kijkbeurt wordt één kijkbeurt per doelaflevering. Gewone correcties gelden alleen voor sync.",
       "help4": "Wijzigingen naar niet bekeken houden de groep vast totdat de bekeken-statussen bij de providers zijn opgelost. Latere nummeringsverschuivingen gebruiken nog steeds gewone afleveringscorrecties.",
       "count_one": "{{count}} afleveringsgroep",
       "count_other": "{{count}} afleveringsgroepen",
@@ -3244,7 +3247,7 @@
       "showId": "Serie-ID",
       "showIdPlaceholder": "bijv. 1668",
       "episodes": "Afleveringen",
-      "hint": "Gebruik serie-ID's. Voer aan de ene kant één aflevering in en aan de andere kant twee of meer.",
+      "hint": "Gebruik serie-ID's. Voer aan de ene kant één aflevering in en aan de andere kant één of meer.",
       "alsoScrobble": "Ook gebruiken voor voltooide scrobbles",
       "alsoScrobbleSub": "Pas deze groep toe op passende Watcher- en webhookroutes.",
       "how": "Hoe groepen werken",
@@ -3261,7 +3264,7 @@
       "deleted": "Groep verwijderd.",
       "savedCheck": "Groep opgeslagen, maar controleer die alsjeblieft.",
       "savedOk": "Groep opgeslagen. Vernieuw geopende geschiedeniscontroles. Ingeschakelde scrobbleregels gelden voor nieuwe afspeelgebeurtenissen.",
-      "oneCombined": "Voer aan de ene kant één gecombineerde aflevering in en aan de andere kant twee of meer losse afleveringen.",
+      "oneCombined": "Voer aan de ene kant één aflevering in en aan de andere kant één of meer afleveringen.",
       "showIdFirst": "Voer eerst een serie-ID in en controleer daarna de koppeling.",
       "fixesSaved": "Koppelingscorrecties opgeslagen."
     },

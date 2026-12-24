@@ -21,6 +21,7 @@ from ._common import (
     as_int,
     episode_lookup,
     error_of,
+    episode_tmdb_for_scrob,
     ids_for_scrob,
     iso_z,
     mapping,
@@ -183,7 +184,7 @@ def _payload_for(item: Mapping[str, Any]) -> dict[str, Any] | None:
     payload: dict[str, Any] = {}
 
     if scope == "episode":
-        tmdb = positive_int(ids_for_scrob(item).get("tmdb_id"))
+        tmdb = episode_tmdb_for_scrob(item)
         if not tmdb:
             return None
         payload["tmdb_id"] = tmdb

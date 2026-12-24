@@ -203,3 +203,25 @@ def test_legacy_imports_preserve_existing_groups(client, version):
     assert response.status_code == 200
     assert response.json()["imported"] == 1
     assert api._load_policy()["pairs"]["p1"]["episode_groups"] == [group()]
+
+
+def test_import_for_another_pair_does_not_fail_on_saved_viewing_corrections(client, config_base):
+    from cw_platform.history_events import history_event_key
+
+    client, _, cfg = client
+    cfg["pairs"].append({**deepcopy(cfg["pairs"][0]), "id": "p2"})
+    original, corrected = watched(2), watched(9)
+    viewing, target = history_event_key(original), history_event_key(corrected)
+    node = {"adds": {"items": {target: corrected}}, "mappings": {target: {"original_key": viewing}}, "blocks": [viewing]}
+    manual_policy.save_policy(config_base, dict(version=1, providers={}, pairs={
+        "p1": dict(providers={"SRC": {"history": node}}, episode_groups=[group()])}))
+
+    assert upload(client, bundle(records=[correction(8, pair_id="p2")])).status_code == 200
+    assert upload(client, bundle(records=[correction(8, pair_id="p1")])).status_code == 400
+
+    from cw_platform.mapping_policy import update_mappings
+    policy = manual_policy.load_policy(config_base)
+    extra = watched(7)
+    update_mappings(policy, [("history", "SRC", {canonical_key(extra): extra}, [], "default")], pair_id="p2")
+    with pytest.raises(ValueError, match="Remove ordinary History corrections"):
+        update_mappings(policy, [("history", "SRC", {canonical_key(extra): extra}, [], "default")], pair_id="p1")

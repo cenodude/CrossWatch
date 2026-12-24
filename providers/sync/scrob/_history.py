@@ -29,6 +29,7 @@ from ._common import (
     epoch_of,
     error_of,
     history_rows,
+    episode_tmdb_for_scrob,
     ids_for_scrob,
     iso_z,
     item_from_media,
@@ -39,6 +40,7 @@ from ._common import (
     positive_int,
     safe_json,
     scrob_request,
+    season_episode_ids,
     show_ids_for_scrob,
     _dbg,
     _info,
@@ -229,7 +231,7 @@ def _payload_for(item: Mapping[str, Any]) -> dict[str, Any] | None:
         series_tvdb = positive_int(show_ids.get("tvdb_id"))
         if series_tvdb:
             payload["series_tvdb_id"] = series_tvdb
-        payload["tmdb_id"] = positive_int(ids_for_scrob(item).get("tmdb_id")) or 0
+        payload["tmdb_id"] = episode_tmdb_for_scrob(item) or 0
         return payload
 
     tmdb = positive_int(ids_for_scrob(item).get("tmdb_id"))
@@ -306,6 +308,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
     planned = 0
     ok = True
     resolve = tmdb_resolver(adapter)
+    seasons: dict[tuple[int, int], dict[int, int]] = {}
 
     for item in items or []:
         key = _write_key(item)
@@ -322,6 +325,11 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
             confirmed.append(key)
             continue
 
+        if payload.get("media_type") == MEDIA_TYPE_EPISODE and not payload.get("tmdb_id"):
+            where = (payload["series_tmdb_id"], payload["season_number"])
+            if where not in seasons:
+                seasons[where] = season_episode_ids(adapter, *where)
+            payload["tmdb_id"] = seasons[where].get(payload["episode_number"]) or 0
         undated = "watched_at" in payload and payload["watched_at"] is None
         resp = _post_undated(adapter, payload) if undated else scrob_request(adapter, "POST", PATH_HISTORY, json={**payload, "source": WATCH_SOURCE})
         if resp is None:
@@ -367,7 +375,7 @@ def _delete_item(adapter: Any, item: Mapping[str, Any]) -> tuple[bool, str]:
     if media_id:
         params["id"] = media_id
     else:
-        tmdb = positive_int(ids_for_scrob(item).get("tmdb_id"))
+        tmdb = episode_tmdb_for_scrob(item) if kind == MEDIA_TYPE_EPISODE else positive_int(ids_for_scrob(item).get("tmdb_id"))
         found = episode_lookup(adapter, item) if kind == MEDIA_TYPE_EPISODE and not tmdb and manual_mode.active("SCROB") else {}
         if found.get("media_id"):
             params["id"] = found["media_id"]
