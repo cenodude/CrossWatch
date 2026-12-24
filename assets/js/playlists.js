@@ -161,6 +161,7 @@
     mappings: [],
     rulesets: [],
     exclusions: [],
+    exclusionPicks: new Set(),
     overview: {},
     activity: [],
     runningEndpoints: new Set(),
@@ -1435,8 +1436,11 @@
     const list = (state.exclusions || []).slice().sort((a, b) => Number(b.added_at || 0) - Number(a.added_at || 0));
     if (!list.length) return emptyState(TH("playlists.exclusions.none"), TH("playlists.exclusions.noneHint"), "block");
     const typeLabel = { movie: T("playlists.exclusions.movie"), show: T("playlists.exclusions.show") };
+    const known = new Set(list.map((row) => String(row.key)));
+    for (const key of [...state.exclusionPicks]) if (!known.has(key)) state.exclusionPicks.delete(key);
     const rows = list.map((row) => `
         <tr>
+          <td class="pl-pick"><input type="checkbox" data-exclude-pick="${esc(row.key)}"${state.exclusionPicks.has(String(row.key)) ? " checked" : ""} aria-label="${esc(`${T("common.selection.select")}: ${row.title || row.key}`)}"></td>
           <td>${row.title ? `<strong>${esc(row.title)}</strong>${row.year ? ` <span class="pl-muted">${esc(row.year)}</span>` : ""}` : `<span class="pl-muted">${TH("playlists.exclusions.noTitle")}</span>`}</td>
           <td>${esc(typeLabel[row.type] || "-")}</td>
           <td>${exclusionIds(row)}</td>
@@ -1444,13 +1448,39 @@
         </tr>
       `).join("");
     return `
+      <div class="pl-exclusions-bar"${state.exclusionPicks.size ? "" : " hidden"}><button class="pl-btn" type="button" data-action="exclude-remove-picked"><span class="material-symbols-rounded" aria-hidden="true">delete</span><span data-exclude-picked>${TH("playlists.exclusions.removeSelected", {count: state.exclusionPicks.size})}</span></button></div>
       <div class="pl-table-wrap cw-page-table">
         <table class="pl-exclusions-table">
-          <thead><tr><th>${TH("playlists.exclusions.colTitle")}</th><th>${TH("playlists.col.type")}</th><th>${TH("playlists.exclusions.colIds")}</th><th aria-label="${TH("playlists.col.actions")}">${TH("playlists.col.actions")}</th></tr></thead>
+          <thead><tr><th class="pl-pick"><input type="checkbox" data-exclude-pick-all${state.exclusionPicks.size === list.length ? " checked" : ""} aria-label="${TH("common.selection.selectAll")}"></th><th>${TH("playlists.exclusions.colTitle")}</th><th>${TH("playlists.col.type")}</th><th>${TH("playlists.exclusions.colIds")}</th><th aria-label="${TH("playlists.col.actions")}">${TH("playlists.col.actions")}</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
       </div>
     `;
+  }
+
+  function onExclusionPick(event) {
+    const box = event.target?.closest?.("[data-exclude-pick],[data-exclude-pick-all]");
+    const root = box?.closest(".pl-exclusions-list");
+    if (!root) return;
+    const picks = state.exclusionPicks;
+    const targets = box.hasAttribute("data-exclude-pick-all") ? $$("[data-exclude-pick]", root) : [box];
+    targets.forEach((el) => {
+      el.checked = box.checked;
+      if (box.checked) picks.add(el.dataset.excludePick);
+      else picks.delete(el.dataset.excludePick);
+    });
+    syncExclusionPicks(root);
+  }
+
+  function syncExclusionPicks(root) {
+    const picks = state.exclusionPicks;
+    const boxes = $$("[data-exclude-pick]", root);
+    const all = $("[data-exclude-pick-all]", root);
+    if (!all) return;
+    all.checked = picks.size === boxes.length;
+    all.indeterminate = picks.size > 0 && picks.size < boxes.length;
+    $(".pl-exclusions-bar", root).hidden = !picks.size;
+    $("[data-exclude-picked]", root).textContent = T("playlists.exclusions.removeSelected", {count: picks.size});
   }
 
   function exclusionsButtonLabel() {
@@ -1464,6 +1494,7 @@
   }
 
   function openExclusionsModal(trigger) {
+    state.exclusionPicks.clear();
     const body = `
               <div class="pl-exclude-add">
                 <div class="pl-field"><label for="pl-exclude-input">${TH("playlists.exclusions.inputLabel")}</label><input id="pl-exclude-input" type="text" autocomplete="off" spellcheck="false" placeholder="${TH("playlists.exclusions.placeholder")}"></div>
@@ -1503,10 +1534,16 @@
     }
   }
 
-  async function removeExclusion(key, btn) {
+  async function removePickedExclusions(btn) {
+    const keys = [...state.exclusionPicks];
+    if (!keys.length || !(await (window.CW?.MobileUI?.ask || window.confirm)(T("playlists.exclusions.removeConfirm", {count: keys.length})))) return;
+    await removeExclusions(keys, btn);
+  }
+
+  async function removeExclusions(keys, btn) {
     btn.disabled = true;
     try {
-      const res = await API.excludeRemove([key]);
+      const res = await API.excludeRemove(keys);
       state.exclusions = res.exclusions || [];
       refreshSection($("#page-playlists"), "exclusions");
       updateExclusionsButton();
@@ -1633,6 +1670,7 @@
       root.addEventListener("input", (e) => {
         if (e.target.matches?.("[data-lib-search]")) onListInput(e.target);
       });
+      root.addEventListener("change", onExclusionPick);
       root.addEventListener("keydown", (e) => {
         if (e.key !== "Enter" || e.target.id !== "pl-exclude-input") return;
         e.preventDefault();
@@ -1693,7 +1731,8 @@
     if (action.startsWith("publish-")) publishedAction(action, id, btn);
     if (action === "exclusions-open") openExclusionsModal(btn);
     if (action === "exclude-add") addExclusions(btn);
-    if (action === "exclude-remove") removeExclusion(id, btn);
+    if (action === "exclude-remove") removeExclusions([id], btn);
+    if (action === "exclude-remove-picked") removePickedExclusions(btn);
   }
 
   function openConnections() {
@@ -1765,7 +1804,7 @@
   }
 
   function snapshot(root) {
-    return $$("input,select", root).map((el) => {
+    return $$("input,select", root).filter((el) => !el.closest(".pl-exclusions-list")).map((el) => {
       if (el.type === "checkbox") return `${el.id}:${el.checked}`;
       if (el.multiple) return `${el.id}:${selectedValues(`#${el.id}`, root).join("|")}`;
       return `${el.id}:${el.value}`;
@@ -3993,6 +4032,7 @@
     if (el) {
       el.innerHTML = spec[1]();
       labelMobileTables(el);
+      if (key === "exclusions") syncExclusionPicks(el);
     }
   }
 

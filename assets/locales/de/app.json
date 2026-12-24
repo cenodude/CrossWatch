@@ -1874,7 +1874,15 @@
         "recent": "Reihenfolge Als Nächstes",
         "finish": "Fast fertig",
         "behind": "Am meisten offen",
-        "aired": "Zuletzt ausgestrahlt"
+        "aired": "Zuletzt ausgestrahlt",
+        "oldest": "Am längsten nicht gesehen"
+      },
+      "age": {
+        "label": "Zuletzt gesehen",
+        "any": "Beliebig",
+        "m6": "Vor mehr als 6 Monaten",
+        "y1": "Vor mehr als 1 Jahr",
+        "y2": "Vor mehr als 2 Jahren"
       },
       "planner": {
         "eyebrow": "Heute Abend",

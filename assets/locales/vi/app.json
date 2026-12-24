@@ -1874,7 +1874,15 @@
         "recent": "Thứ tự Tiếp theo",
         "finish": "Sắp xem xong",
         "behind": "Còn nhiều nhất",
-        "aired": "Mới phát sóng"
+        "aired": "Mới phát sóng",
+        "oldest": "Xem lâu nhất trước đây"
+      },
+      "age": {
+        "label": "Lần xem gần nhất",
+        "any": "Bất kỳ lúc nào",
+        "m6": "Hơn 6 tháng trước",
+        "y1": "Hơn 1 năm trước",
+        "y2": "Hơn 2 năm trước"
       },
       "planner": {
         "eyebrow": "Tối nay",

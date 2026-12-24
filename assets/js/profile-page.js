@@ -4826,7 +4826,7 @@
       const result = await post("/api/profile/tracker-status", { instance: cwTracker.instance, status, items });
       toast(T("tracker.toast.updatedTitles", { titles: T("tracker.count.title", { count: Number(result.count) || 0 }) }));
       invalidateLists();
-      await source.reload();
+      await source.reload(status, items);
     } catch (error) {
       toast(error?.message || T("common.status.failed"), true);
     }
@@ -8606,7 +8606,8 @@
     const DAY = 86400;
     const STALLED_DAYS = 180;
     const BUDGETS = [[45, "profile.upNext.budget.m45"], [60, "profile.upNext.budget.h1"], [120, "profile.upNext.budget.h2"], [180, "profile.upNext.budget.h3"], [480, "profile.upNext.budget.weekend"]];
-    const SORTS = ["recent", "finish", "behind", "aired", "title"];
+    const SORTS = ["recent", "finish", "behind", "aired", "oldest", "title"];
+    const AGES = ["180", "365", "730"];
     const STRIP_LIMIT = 60;
     const q = (suffix) => $(`#profile-upnext-${suffix}`);
     const panel = () => $("#profile-panel-upnext");
@@ -8627,6 +8628,9 @@
       budget: BUDGETS.some(([minutes]) => minutes === prefs.budget) ? prefs.budget : 120,
       account: "",
       search: "",
+      age: "",
+      selected: new Set(),
+      statuses: new Map(),
       shuffle: 0,
       advanced: new Map(),
       painted: false,
@@ -8680,13 +8684,81 @@
 
     function keep(row) {
       const needle = state.search.trim().toLowerCase();
-      return row.cw_note?.status !== "dropped" && (!needle || String(row.title || "").toLowerCase().includes(needle))
+      const last = state.age ? epochAt(row.date) : 0;
+      return !["dropped", "completed"].includes(row.cw_note?.status) && (!state.age || (last > 0 && Date.now() / 1000 - last > Number(state.age) * DAY))
+        && (!needle || String(row.title || "").toLowerCase().includes(needle))
         && (!state.account || (row.accounts || []).some((ref) => refKey(ref) === state.account));
     }
 
     function rows() {
       return (Array.isArray(state.data?.next) ? state.data.next.map(shownRow) : []).filter(keep);
     }
+
+    const canSelect = (row) => !!cwTracker && canWriteRecords() && !!row.cw_note && !!tmdbOf(row);
+    const selectableRows = () => rows().filter(canSelect);
+    const groupKeys = (button) => [...(button.closest("[data-upnext-section]")?.querySelectorAll("[data-upnext-select-item]") || [])].map((box) => box.dataset.upnextSelectItem);
+    const allSelected = (keys) => keys.length > 0 && keys.every((key) => state.selected.has(key));
+    const selectionLimit = () => selectableRows().slice(0, RECORD_SELECTION_MAX).map(tmdbOf);
+    const selectedRows = () => (Array.isArray(state.data?.next) ? state.data.next : []).filter((row) => state.selected.has(tmdbOf(row)));
+
+    function selectBox(row) {
+      if (!canSelect(row)) return "";
+      const tmdb = tmdbOf(row);
+      return `<label class="cw-tl-select" title="${TH("common.selection.select")}"><input type="checkbox" data-upnext-select-item="${esc(tmdb)}"${state.selected.has(tmdb) ? " checked" : ""} aria-label="${esc(`${T("common.selection.select")}: ${row.title || ""}`)}"><span class="material-symbols-rounded" aria-hidden="true">check</span></label>`;
+    }
+
+    function pruneSelection() {
+      const known = new Set((state.data?.next || []).filter((row) => canSelect(row) && !["dropped", "completed"].includes(row.cw_note.status)).map(tmdbOf));
+      for (const key of [...state.selected]) if (!known.has(key)) state.selected.delete(key);
+    }
+
+    function syncSelection() {
+      const host = q("list");
+      host?.querySelectorAll("[data-upnext-select-item]").forEach((box) => {
+        box.checked = state.selected.has(box.dataset.upnextSelectItem);
+        box.closest("article")?.classList.toggle("is-selected", box.checked);
+      });
+      host?.querySelectorAll("[data-upnext-select-group]").forEach((button) => {
+        button.textContent = T(allSelected(groupKeys(button)) ? "common.selection.selectNone" : "common.selection.selectAll");
+      });
+      host?.classList.toggle("has-selection", state.selected.size > 0);
+      const bar = q("bulk");
+      if (bar) {
+        bar.hidden = state.selected.size === 0;
+        const label = bar.querySelector("[data-upnext-count]");
+        if (label && state.selected.size) label.textContent = numberFmt.format(state.selected.size);
+        window.CW?.SelectionBar?.update(bar, state.selected.size);
+      }
+      panel()?.dispatchEvent(new CustomEvent("cw:records-selection"));
+    }
+
+    function applyStatuses(data) {
+      for (const row of data?.next || []) if (row.cw_note && state.statuses.has(tmdbOf(row))) row.cw_note.status = state.statuses.get(tmdbOf(row));
+    }
+
+    function keepStatus(row) {
+      if (row.cw_note) state.statuses.set(tmdbOf(row), row.cw_note.status || "");
+    }
+
+    function selectAll(on) {
+      if (on) selectionLimit().forEach((key) => state.selected.add(key));
+      else state.selected.clear();
+      syncSelection();
+    }
+
+    bulkSelections.set("profile-upnext-bulk", {
+      entries: () => selectedRows().map((row) => ({ type: "show", title: row.title || "", year: Number(row.year) || null, ids: { tmdb: tmdbOf(row) }, show_ids: { tmdb: tmdbOf(row) } })),
+      reload: (status, items) => {
+        for (const item of items) {
+          state.statuses.set(item.ids.tmdb, status);
+          state.selected.delete(item.ids.tmdb);
+        }
+        applyStatuses(state.data);
+        paint();
+        return load({ force: true });
+      },
+    });
+    recordSelectAll.set("upnext", { total: () => selectableRows().length, selected: () => state.selected.size, all: () => allSelected(selectionLimit()), ready: () => selectableRows().length > 0, searching: () => !!state.search.trim(), run: () => selectAll(true), clear: () => selectAll(false) });
 
     function returningRows() {
       return (Array.isArray(state.data?.returning) ? state.data.returning : []).filter(keep);
@@ -8717,6 +8789,7 @@
       if (state.sort === "finish") out.sort((a, b) => (left(a) || 1e9) - (left(b) || 1e9));
       else if (state.sort === "behind") out.sort((a, b) => left(b) - left(a));
       else if (state.sort === "aired") out.sort((a, b) => String(b.air_date || "").localeCompare(String(a.air_date || "")));
+      else if (state.sort === "oldest") out.sort((a, b) => (epochAt(a.date) || Infinity) - (epochAt(b.date) || Infinity) || 0);
       else if (state.sort === "title") out.sort((a, b) => String(a.title || "").localeCompare(String(b.title || "")));
       return out;
     }
@@ -8782,6 +8855,7 @@
       const title = row.title || T("common.media.untitled");
       const classes = ["cw-un-card", row.cw_advanced ? "is-advanced" : "", row.cw_advancing ? "is-advancing" : ""].filter(Boolean).join(" ");
       return `<article class="${classes}" data-upnext-key="${esc(tmdb)}" data-upnext-group="${esc(group)}" style="--i:${index}">
+        ${selectBox(row)}
         <button class="cw-un-art${clearLogoLook(logoUrl(tmdb)) ? " has-logo" : ""}" type="button" data-profile-poster-key="${esc(posterKey(row))}" aria-label="${esc(T("profile.upNext.openEpisode", { title, code: code(row.season, row.episode) }))}">
           <img class="cw-un-still" data-src="${esc(stillUrl(tmdb, row.season, row.episode, row.has_still))}" alt="" decoding="async" onerror="this.onerror=null;this.remove()">
           <span class="cw-un-badge">${esc(badgeOf(row, group))}</span>
@@ -8824,6 +8898,7 @@
       const open = esc(T("profile.upNext.openEpisode", { title, code: code(row.season, row.episode) }));
       const classes = ["cw-un-srow", row.cw_advanced ? "is-advanced" : "", row.cw_advancing ? "is-advancing" : ""].filter(Boolean).join(" ");
       return `<article class="${classes}" data-upnext-key="${esc(tmdb)}" data-upnext-group="${esc(group)}" style="--i:${index}">
+        ${selectBox(row)}
         <button class="cw-un-srow-poster" type="button" data-profile-poster-key="${esc(key)}" aria-label="${open}"><img data-src="${esc(posterUrl(tmdb))}" alt="" decoding="async" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'"></button>
         <div class="cw-un-srow-body">
           <div class="cw-un-srow-top"><h4 class="cw-un-srow-title">${esc(title)}${row.year ? ` <span>${esc(row.year)}</span>` : ""}</h4>${chips(row)}</div>
@@ -8874,6 +8949,7 @@
       const epoch = epochAt(row.date);
       const stopped = epoch ? T("profile.upNext.stalled.stoppedAt", { code: code(row.season, row.episode), time: relTime(epoch) }) : code(row.season, row.episode);
       return `<article class="cw-un-row is-compact is-stalled" data-upnext-key="${esc(tmdb)}" data-upnext-group="stalled" style="--i:${index}">
+        ${selectBox(row)}
         <button class="cw-un-poster" type="button" data-profile-poster-key="${esc(posterKey(row))}" aria-label="${esc(T("profile.upNext.openEpisode", { title, code: code(row.season, row.episode) }))}"><img data-src="${esc(posterUrl(tmdb))}" alt="" decoding="async" onerror="this.onerror=null;this.src='/assets/img/placeholder_poster.svg?v=2'"></button>
         <span class="cw-un-row-copy">
           <strong>${esc(title)}</strong>
@@ -8919,7 +8995,7 @@
 
     function section(group, list, body, open = true) {
       if (!list.length) return "";
-      const head = `<span class="cw-un-group-title"><span class="material-symbols-rounded" aria-hidden="true">${{ new: "fiber_new", going: "play_circle", stalled: "hourglass_bottom", hold: "pause_circle", all: "queue_play_next", returning: "event_upcoming" }[group]}</span><h3>${TH(`profile.upNext.groups.${group}`)}</h3><span class="cw-un-count">${esc(numberFmt.format(list.length))}</span></span><span class="cw-un-group-hint">${TH(`profile.upNext.groups.${group}Hint`)}</span>`;
+      const head = `<span class="cw-un-group-title"><span class="material-symbols-rounded" aria-hidden="true">${{ new: "fiber_new", going: "play_circle", stalled: "hourglass_bottom", hold: "pause_circle", all: "queue_play_next", returning: "event_upcoming" }[group]}</span><h3>${TH(`profile.upNext.groups.${group}`)}</h3><span class="cw-un-count">${esc(numberFmt.format(list.length))}</span></span><span class="cw-un-group-hint">${TH(`profile.upNext.groups.${group}Hint`)}</span>${group !== "returning" && list.some(canSelect) ? `<span class="cw-tape-group-actions"><button type="button" class="cw-btn" data-upnext-select-group>${TH("common.selection.selectAll")}</button></span>` : ""}`;
       if (group === "hold") return `<details class="cw-un-group" data-upnext-section="${group}"${open ? " open" : ""}><summary class="cw-un-group-head">${head}</summary>${body}</details>`;
       return `<section class="cw-un-group" data-upnext-section="${group}"><div class="cw-un-group-head">${head}</div>${body}</section>`;
     }
@@ -9073,8 +9149,10 @@
       timelineImages.release(host);
       for (const node of host.querySelectorAll("[data-profile-poster-key]")) posterItems.delete(node.dataset.profilePosterKey);
       if (!list.length && !returning.length) {
-        const message = data?.metadata_available === false ? T("profile.airing.needsTmdb") : state.search || state.account ? T("profile.upNext.noMatches") : T("profile.upNext.empty");
+        const message = data?.metadata_available === false ? T("profile.airing.needsTmdb") : state.search || state.account || state.age ? T("profile.upNext.noMatches") : T("profile.upNext.empty");
         host.innerHTML = empty(message, "queue_play_next");
+        pruneSelection();
+        syncSelection();
         return;
       }
       let index = 0;
@@ -9092,6 +9170,8 @@
           + section("stalled", groups.stalled, `<div class="cw-un-rows">${groups.stalled.map((row) => stalledRow(row, next())).join("")}</div>`);
       host.classList.toggle("is-entering", enter);
       host.innerHTML = html;
+      pruneSelection();
+      syncSelection();
       if (enter) window.setTimeout(() => host.classList.remove("is-entering"), 1400);
       timelineImages.observe(host);
       refreshProviderStrips(host);
@@ -9108,15 +9188,16 @@
 
     function enhanceSelects() {
       if (typeof window.CW?.IconSelect?.enhance !== "function") return;
-      const select = q("sort");
-      if (!select) return;
-      const icons = { recent: "schedule", finish: "flag", behind: "trending_up", aired: "new_releases", title: "sort_by_alpha" };
-      window.CW.IconSelect.enhance(select, {
-        className: "cw-profile-collection-select",
-        menuClassName: "cw-profile-collection-menu",
-        menuMinWidth: 220,
-        getOptionData: (value, option) => ({ label: option?.textContent?.trim() || T("common.labels.sort"), icons: [{ symbol: icons[value] || "sort" }] }),
-      });
+      const icons = { recent: "schedule", finish: "flag", behind: "trending_up", aired: "new_releases", oldest: "history", title: "sort_by_alpha" };
+      for (const [select, symbol] of [[q("sort"), (value) => icons[value] || "sort"], [q("age"), (value) => (value ? "history" : "schedule")]]) {
+        if (!select) continue;
+        window.CW.IconSelect.enhance(select, {
+          className: "cw-profile-collection-select",
+          menuClassName: "cw-profile-collection-menu",
+          menuMinWidth: 220,
+          getOptionData: (value, option) => ({ label: option?.textContent?.trim() || "", icons: [{ symbol: symbol(value) }] }),
+        });
+      }
     }
 
     async function load({ force = false } = {}) {
@@ -9141,6 +9222,8 @@
       try {
         const data = await api(`/api/profile/airing?day=${day}`);
         if (seq !== state.seq) return;
+        if (data?._view?.refreshing) applyStatuses(data);
+        else state.statuses.clear();
         const first = !state.painted;
         const changed = JSON.stringify([data?.next, data?.returning, data?.seasons, data?.metadata_available]) !== JSON.stringify([state.data?.next, state.data?.returning, state.data?.seasons, state.data?.metadata_available]);
         state.data = data;
@@ -9191,7 +9274,7 @@
       const card = anchor.closest("[data-upnext-key]");
       const entries = [{ label: T("profile.cards.viewDetails"), icon: "info", run: () => openCardDetails(card) }];
       const actions = canWriteRecords() && window.CW?.ItemActions?.canWrite?.() ? window.CW.ItemActions : null;
-      const reload = () => { paint(); invalidateLists(); return load({ force: true }); };
+      const reload = () => { keepStatus(row); paint(); invalidateLists(); return load({ force: true }); };
       if (actions?.openHistory) {
         if (!row.cw_advancing) entries.push({ label: T("profile.upNext.markWatched", { code: code(row.season, row.episode) }), icon: "check_circle", run: () => markWatched(tmdb) });
         const show = { type: "show", title: row.title || "", year: row.year || "", ids: { tmdb }, tmdb };
@@ -9205,8 +9288,10 @@
     function clearAll() {
       state.search = "";
       state.account = "";
+      state.age = "";
       state.sort = "recent";
       if (q("search")) q("search").value = "";
+      if (q("age")) q("age").value = "";
       if (q("sort")) q("sort").value = "recent";
       if (q("account")) q("account").value = "";
       enhanceSelects();
@@ -9240,8 +9325,32 @@
         state.account = event.target?.value || "";
         paint();
       });
+      q("age")?.addEventListener("change", (event) => {
+        state.age = AGES.includes(event.target?.value) ? event.target.value : "";
+        paint();
+      });
+      host.addEventListener("change", (event) => {
+        const box = event.target?.closest?.("[data-upnext-select-item]");
+        if (!box) return;
+        if (box.checked) state.selected.add(box.dataset.upnextSelectItem);
+        else state.selected.delete(box.dataset.upnextSelectItem);
+        syncSelection();
+      });
       host.addEventListener("click", (event) => {
         const target = event.target;
+        const pick = target?.closest?.("[data-upnext-select]");
+        if (pick) return void selectAll(pick.dataset.upnextSelect === "all");
+        const pickGroup = target?.closest?.("[data-upnext-select-group]");
+        if (pickGroup) {
+          event.preventDefault();
+          const keys = groupKeys(pickGroup);
+          const clear = allSelected(keys);
+          const fold = pickGroup.closest("details");
+          if (fold && !clear) fold.open = true;
+          keys.forEach((key) => (clear ? state.selected.delete(key) : state.selected.add(key)));
+          syncSelection();
+          return;
+        }
         const view = target?.closest?.("[data-upnext-view]");
         if (view) {
           const next = view.dataset.upnextView === "runway" ? "runway" : "deck";
@@ -9288,7 +9397,7 @@
           event.preventDefault();
           event.stopPropagation();
           const row = rowFor(status.dataset.upnextKey);
-          if (row) void setTrackerStatus(row, status.dataset.upnextStatus, () => { paint(); invalidateLists(); return load({ force: true }); });
+          if (row) void setTrackerStatus(row, status.dataset.upnextStatus, () => { keepStatus(row); paint(); invalidateLists(); return load({ force: true }); });
         }
       });
     }
@@ -10114,8 +10223,8 @@
       toolbar.before(line);
       panel.addEventListener("click", (event) => {
         if (!panel.querySelector(".has-selection")) return;
-        const item = event.target?.closest?.(".cw-hist-row,.cw-hist-card,.cw-collection-row,.cw-collection-card,.cw-tape");
-        if (!item || event.target.closest("input,label,.cw-card-actions,[data-ia-chip],[data-provider-overflow],a,.cw-btn,[data-playback-seek]")) return;
+        const item = event.target?.closest?.(".cw-hist-row,.cw-hist-card,.cw-collection-row,.cw-collection-card,.cw-tape,article[data-upnext-key]");
+        if (!item || event.target.closest("input,label,.cw-card-actions,[data-ia-chip],[data-provider-overflow],a,.cw-btn,.cw-un-check,[data-playback-seek]")) return;
         const box = item.querySelector(".cw-tl-select input");
         if (!box) return;
         event.preventDefault();

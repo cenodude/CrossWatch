@@ -1874,7 +1874,15 @@
         "recent": "Volgorde van Volgende",
         "finish": "Bijna uitgekeken",
         "behind": "Meeste nog te kijken",
-        "aired": "Recent uitgezonden"
+        "aired": "Recent uitgezonden",
+        "oldest": "Langst geleden bekeken"
+      },
+      "age": {
+        "label": "Laatst bekeken",
+        "any": "Maakt niet uit",
+        "m6": "Meer dan 6 maanden geleden",
+        "y1": "Meer dan 1 jaar geleden",
+        "y2": "Meer dan 2 jaar geleden"
       },
       "planner": {
         "eyebrow": "Vanavond",

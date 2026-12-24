@@ -1874,7 +1874,15 @@
         "recent": "Up Next order",
         "finish": "Closest to finish",
         "behind": "Most to watch",
-        "aired": "Recently aired"
+        "aired": "Recently aired",
+        "oldest": "Longest ago watched"
+      },
+      "age": {
+        "label": "Last watched",
+        "any": "Any time",
+        "m6": "More than 6 months ago",
+        "y1": "More than 1 year ago",
+        "y2": "More than 2 years ago"
       },
       "planner": {
         "eyebrow": "Tonight's lineup",
