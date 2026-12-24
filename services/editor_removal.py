@@ -637,11 +637,19 @@ def present_on_account(cfg, feature, provider, instance, items):
 def _emit(event, **data):
     from api.editorAPI import _emit_editor_operation
     _emit_editor_operation(event, **data)
+    identity = (str(data.get("dst") or ""), str(data.get("instance") or "default"))
+    if event == "apply:remove:start":
+        action_jobs.account_step(identity, 0, data.get("count") or 0, "remove")
+    elif event == "apply:remove:progress":
+        action_jobs.account_step(identity, data.get("done") or 0, data.get("total") or 0, "remove")
+    elif event == "apply:remove:done":
+        action_jobs.account_step(identity, phase="confirm")
     LOG.info("Editor removal: %s provider=%s feature=%s count=%s",
              event, data.get("dst"), data.get("feature"), data.get("count", data.get("attempted", "")))
 
 
 def _remove_target(cfg, feature, target, *, dry_run):
+    action_jobs.account_step((target["provider"], target["instance"]), phase="check")
     parts = []
     if target["records"]:
         parts.append(_remove_titles(cfg, feature, target, dry_run=dry_run))

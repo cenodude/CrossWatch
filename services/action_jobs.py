@@ -84,7 +84,7 @@ def _accounts(raw: Any) -> dict[str, dict[str, Any]]:
         instance = normalize_instance_id(row.get("instance") or "default")
         key = account_key(provider, instance)
         out.setdefault(key, {"key": key, "provider": provider, "instance": instance, "label": _label(provider, instance),
-                             "state": "waiting", "done": 0, "total": 0})
+                             "state": "waiting", "phase": "", "done": 0, "total": 0})
     return out
 
 
@@ -212,7 +212,7 @@ def _account(job: dict[str, Any], identity: tuple[str, str]) -> dict[str, Any]:
     if acc is None:
         provider, instance = str(identity[0]).upper(), normalize_instance_id(identity[1])
         acc = job["accounts"][key] = {"key": key, "provider": provider, "instance": instance,
-                                      "label": _label(provider, instance), "state": "waiting", "done": 0, "total": 0}
+                                      "label": _label(provider, instance), "state": "waiting", "phase": "", "done": 0, "total": 0}
     return acc
 
 
@@ -236,14 +236,19 @@ def account_run(identity: tuple[str, str], run: Callable[[tuple[str, str]], Any]
     return result
 
 
-def account_step(identity: tuple[str, str], done: int, total: int) -> None:
+def account_step(identity: tuple[str, str], done: int | None = None, total: int | None = None, phase: str | None = None) -> None:
     if _CURRENT.get() is None:
         return
     with _LOCK:
         job = _current()
         if job is not None:
             acc = _account(job, identity)
-            acc.update(done=max(0, int(done)), total=max(0, int(total)))
+            if done is not None:
+                acc["done"] = _count(done)
+            if total is not None:
+                acc["total"] = _count(total)
+            if phase is not None:
+                acc["phase"] = _text(phase, 20)
 
 
 def _view(job: Mapping[str, Any], *, result: bool = True) -> dict[str, Any]:

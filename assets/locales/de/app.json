@@ -1077,6 +1077,7 @@
       "copyTo": "Kopieren nach…",
       "selectAllResults": "Alle {{count}} auswählen",
       "selectFirst": "Erste {{count}} auswählen",
+      "unselectAll": "Auswahl aufheben",
       "selectAllFailed": "Nicht alle Ergebnisse konnten ausgewählt werden",
       "markReviewed": "Als geprüft markieren",
       "undoReview": "Prüfung aufheben"

@@ -319,6 +319,10 @@
       "job": {
         "waiting": "Wacht",
         "working": "Bezig...",
+        "checking": "Controleren...",
+        "removing": "{{count}} verwijderen...",
+        "removed": "{{done}} van {{total}} verwijderd",
+        "confirming": "Bevestigen...",
         "sent": "{{done}} van {{total}} verstuurd",
         "done": "Klaar",
         "issues": "Klaar met problemen",

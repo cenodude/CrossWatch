@@ -319,6 +319,10 @@
       "job": {
         "waiting": "Waiting",
         "working": "Working...",
+        "checking": "Checking...",
+        "removing": "Removing {{count}}...",
+        "removed": "{{done}} of {{total}} removed",
+        "confirming": "Confirming...",
         "sent": "{{done}} of {{total}} sent",
         "done": "Done",
         "issues": "Finished with issues",

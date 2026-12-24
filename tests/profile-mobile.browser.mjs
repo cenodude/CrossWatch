@@ -1743,6 +1743,18 @@ for (const width of [390,1440]) test(`Hub history selects every filtered title a
   const bar=page.locator('#profile-history-bulk');
   await bar.waitFor({state:'visible'});
   assert.equal(await bar.locator('[data-timeline-count]').textContent(),String(records.length));
+  await page.waitForFunction(()=>document.querySelector('#profile-panel-history .cw-hub-select-all').textContent==='Unselect all');
+  await selectAll.click();
+  await bar.waitFor({state:'hidden'});
+  await page.waitForFunction(count=>document.querySelector('#profile-panel-history .cw-hub-select-all').textContent===`Select all ${count}`,records.length);
+  await selectAll.click();
+  await bar.waitFor({state:'visible'});
+  await page.waitForFunction(()=>document.querySelector('#profile-panel-history .cw-hub-select-all').textContent==='Unselect all');
+  await search.fill('zz',{force:true});
+  await search.dispatchEvent('change');
+  await page.waitForFunction(count=>document.querySelector('#profile-panel-history .cw-hub-select-all').textContent===`Select all ${count}`,records.length);
+  await search.fill('',{force:true});
+  await search.dispatchEvent('change');
   await bar.locator('[data-timeline-copy]').click();
   const opened=await page.evaluate(()=>{
     const ctx=window.__quickAdd.rowsCtx;

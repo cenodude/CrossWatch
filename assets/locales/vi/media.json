@@ -319,6 +319,10 @@
       "job": {
         "waiting": "Đang chờ",
         "working": "Đang xử lý...",
+        "checking": "Đang kiểm tra...",
+        "removing": "Đang xóa {{count}}...",
+        "removed": "Đã xóa {{done}}/{{total}}",
+        "confirming": "Đang xác nhận...",
         "sent": "Đã gửi {{done}}/{{total}}",
         "done": "Xong",
         "issues": "Xong nhưng có lỗi",

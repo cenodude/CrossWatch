@@ -338,7 +338,7 @@ const jobAccounts = (trakt, simkl) => [
   { key: "TRAKT:default", provider: "TRAKT", instance: "default", label: "Trakt", state: trakt, done: 0, total: 0 },
   { key: "SIMKL:default", provider: "SIMKL", instance: "default", label: "SIMKL", state: simkl, done: 0, total: 0 },
 ];
-const jobRemoval = async () => {
+const jobRemoval = async (first = jobAccounts("running", "waiting"), later = jobAccounts("done", "running")) => {
   const sent = [];
   const polls = [];
   const result = { ok: true, confirmed: 4, results: ["TRAKT", "SIMKL"].map((provider) => ({ provider, instance: "default", ok: true, result: { confirmed: 2 } })) };
@@ -346,12 +346,12 @@ const jobRemoval = async () => {
     if (url.includes("/api/editor/send/preview")) return { ok: true, preview_id: "pv1", providers: [{ ...account("TRAKT"), matched: 2, count: 2 }, { ...account("SIMKL"), matched: 2, count: 2 }] };
     if (url.endsWith("/api/editor/send")) {
       sent.push(JSON.parse(opts.body));
-      return { ok: true, job: { id: "j1", state: "running", accounts: jobAccounts("running", "waiting") } };
+      return { ok: true, job: { id: "j1", state: "running", accounts: first } };
     }
     if (url.startsWith("/api/editor/jobs/j1")) {
       polls.push(url);
       return polls.length === 1
-        ? { ok: true, job: { id: "j1", state: "running", accounts: jobAccounts("done", "running") } }
+        ? { ok: true, job: { id: "j1", state: "running", accounts: later } }
         : { ok: true, job: { id: "j1", state: "done", status: 200, accounts: jobAccounts("done", "done"), result } };
     }
     return null;
@@ -386,6 +386,27 @@ test("a rows removal shows each account while it runs and the result when it end
   assert.deepEqual(polls, ["/api/editor/jobs/j1?follow=1", "/api/editor/jobs/j1?follow=1"]);
   assert.match(r.innerHTML, /Removal complete/);
   assert.match(r.innerHTML, /data-role="close">Done/);
+});
+
+test("a rows removal shows the phase and a bar per account on one row", async () => {
+  const phase = (key, state, phase, done, total) => ({ key: `${key}:default`, provider: key, instance: "default", label: key, state, phase, done, total });
+  const { r } = await jobRemoval([phase("TRAKT", "running", "check", 0, 0), phase("SIMKL", "running", "confirm", 2, 2)],
+    [phase("TRAKT", "running", "remove", 100, 250), phase("SIMKL", "running", "remove", 0, 3)]);
+  assert.match(r.innerHTML, /cw-mw-job-head"><b>Trakt<\/b><span class="cw-mw-job is-running"><span class="material-symbols-rounded" aria-hidden="true">progress_activity<\/span>Checking\.\.\./);
+  assert.match(r.innerHTML, /cw-mw-job-bar is-running" aria-hidden="true"><i style="width:10%"><\/i>/);
+  assert.match(r.innerHTML, /Confirming\.\.\.<\/span><\/div><span class="cw-mw-job-bar is-running" aria-hidden="true"><i style="width:85%">/);
+  await pause(800);
+  await settle();
+  assert.match(r.innerHTML, /100 of 250 removed<\/span><\/div><span class="cw-mw-job-bar is-running" aria-hidden="true"><i style="width:44%">/);
+  assert.match(r.innerHTML, /Removing 3\.\.\.<\/span><\/div><span class="cw-mw-job-bar is-running" aria-hidden="true"><i style="width:85%">/);
+  await pause(800);
+  await settle();
+  assert.match(r.innerHTML, /Removal complete/);
+});
+
+test("a run without steps keeps a moving bar until it ends", async () => {
+  const { r } = await jobRemoval();
+  assert.match(r.innerHTML, /cw-mw-job-bar is-running is-busy" aria-hidden="true">/);
 });
 
 test("closing the window keeps following the run without marking it seen", async () => {

@@ -1077,6 +1077,7 @@
       "copyTo": "Kopiëren naar…",
       "selectAllResults": "Alle {{count}} selecteren",
       "selectFirst": "Eerste {{count}} selecteren",
+      "unselectAll": "Alles deselecteren",
       "selectAllFailed": "Niet alle resultaten konden worden geselecteerd",
       "markReviewed": "Als beoordeeld markeren",
       "undoReview": "Beoordeling ongedaan maken"
