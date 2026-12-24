@@ -16,7 +16,7 @@ const _cwTouchedIds = [
   "floppy_server", "floppy_verify_ssl",
   "scrob_server", "scrob_username", "scrob_verify_ssl", "scrob_totp",
   "cw_tracker_label", "cw_tracker_retention_days", "cw_tracker_auto_snapshot", "cw_tracker_max_snapshots",
-  "cw_tracker_automatic_status", "cw_tracker_month_review", "cw_tracker_wrapped",
+  "cw_tracker_automatic_status", "cw_tracker_resume_status", "cw_tracker_month_review", "cw_tracker_wrapped",
   "cw_tracker_restore_watchlist", "cw_tracker_restore_history", "cw_tracker_restore_ratings", "cw_tracker_restore_progress", "cw_tracker_restore_collection"
 ];
 
@@ -746,7 +746,7 @@ async function saveSettings() {
       const trackerLabelEl = _cwEl("cw_tracker_label");
       const trackerFieldIds = [
         "cw_tracker_label", "cw_tracker_retention_days", "cw_tracker_auto_snapshot", "cw_tracker_max_snapshots",
-        "cw_tracker_automatic_status", "cw_tracker_month_review", "cw_tracker_wrapped",
+        "cw_tracker_automatic_status", "cw_tracker_resume_status", "cw_tracker_month_review", "cw_tracker_wrapped",
         "cw_tracker_restore_watchlist", "cw_tracker_restore_history", "cw_tracker_restore_ratings", "cw_tracker_restore_progress", "cw_tracker_restore_collection"
       ];
       const trackerTouched = trackerFieldIds.some((id) => _cwTouched(id));
@@ -777,6 +777,7 @@ async function saveSettings() {
         for (const key of ["automatic_status", "month_review", "wrapped"]) {
           if (_cwTouched(`cw_tracker_${key}`)) set(key, !!_cwEl(`cw_tracker_${key}`)?.checked, prevBlock?.[key] !== false);
         }
+        if (_cwTouched("cw_tracker_resume_status")) set("resume_status", !!_cwEl("cw_tracker_resume_status")?.checked, prevBlock?.resume_status === true);
         if (_cwTouched("cw_tracker_max_snapshots")) set("max_snapshots", intOr("cw_tracker_max_snapshots", Number(prevBlock?.max_snapshots), 14), Number.isFinite(prevBlock?.max_snapshots) ? Number(prevBlock.max_snapshots) : 14);
         ["watchlist", "history", "ratings", "progress", "collection"].forEach((key) => {
           const el = _cwEl(`cw_tracker_restore_${key}`);

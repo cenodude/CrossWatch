@@ -166,3 +166,14 @@ def test_notes_survive_tracker_export_and_import(api, base, tmp_path):
     assert stats["notes"] == 1
     assert other.note("movie:tmdb:949")["tags"] == ["Crime"]
     assert other.note_fields()[0]["name"] == "Mood"
+
+
+def test_change_log_carries_the_status_values(api):
+    key = "show:tmdb:95396"
+    for status in ("dropped", "watching", ""):
+        assert _save(api, key, status=status, notes="Keep").status_code == 200
+    changes = [change["items"][0] for change in api.get("/api/tracker/changes").json()["changes"]]
+    cleared, changed, added = changes[:3]
+    assert cleared["fields"] == ["status"] and cleared["before"]["status"] == "watching" and cleared["after"]["status"] is None
+    assert changed["fields"] == ["status"] and changed["before"]["status"] == "dropped" and changed["after"]["status"] == "watching"
+    assert added["before"] is None and added["after"]["status"] == "dropped" and added["after"]["notes"] == "Keep"

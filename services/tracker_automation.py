@@ -35,7 +35,7 @@ def _queue_metadata(stores):
     if not keys:
         return
     try:
-        for store, _, _ in stores:
+        for store, *_ in stores:
             with store.session():
                 store.queue_metadata_statuses(keys)
     except Exception:
@@ -76,7 +76,8 @@ def run_once(cfg, config_dir):
         if identity in seen or not (root / "tracker.db").is_file():
             continue
         seen.add(identity)
-        enabled = instance_options(cfg, instance)["automatic_status"]
+        options = instance_options(cfg, instance)
+        enabled = options["automatic_status"]
         metadata_enabled = metadata_enabled or enabled
         if migrating(root):
             metadata_paused = metadata_paused or enabled
@@ -85,7 +86,7 @@ def run_once(cfg, config_dir):
         with store.session():
             store.configure_automation(enabled)
             if enabled:
-                stores.append((store, store.status_catchup(), store.review_status().get("state") in {"scanning", "processing"}))
+                stores.append((store, store.status_catchup(), store.review_status().get("state") in {"scanning", "processing"}, options["resume_status"]))
     if not metadata_enabled:
         with _METADATA_LOCK:
             _METADATA_PENDING.clear()
@@ -97,8 +98,8 @@ def run_once(cfg, config_dir):
     _NEXT_ROOT = start + 1
     budget = 25
     reviews = []
-    fast = any(catchup or review for _, catchup, review in stores)
-    for store, catchup, review in stores[start:] + stores[:start]:
+    fast = any(catchup or review for _, catchup, review, _ in stores)
+    for store, catchup, _, resume in stores[start:] + stores[:start]:
         try:
             with store.session():
                 changed = False
@@ -107,20 +108,20 @@ def run_once(cfg, config_dir):
                     for key, version in store.pending_statuses(250 if catchup else budget):
                         if _STOP.is_set() or busy():
                             return
-                        result = store.evaluate_status(key, lambda: cached_metadata(key), version=version, prune=False, group=group)
+                        result = store.evaluate_status(key, lambda: cached_metadata(key), version=version, prune=False, group=group, resume=resume)
                         changed = changed or bool(result.get("batch"))
                         budget -= 1
                 finally:
                     if changed:
                         store.prune_status_changes()
                 if store.review_status().get("state") in {"scanning", "processing"}:
-                    reviews.append(store)
+                    reviews.append((store, resume))
             if budget <= 0:
                 return fast
         except Exception:
             _LOG.exception("Automatic status processing failed for %s", store.root)
             return False
-    for store in reviews[:1]:
+    for store, resume in reviews[:1]:
         try:
             if _STOP.is_set() or busy():
                 return
@@ -132,7 +133,7 @@ def run_once(cfg, config_dir):
                     for key in store.review_pending(250):
                         if _STOP.is_set() or busy():
                             return
-                        result = store.evaluate_status(key, lambda: cached_metadata(key), review=True, prune=False, group=group)
+                        result = store.evaluate_status(key, lambda: cached_metadata(key), review=True, prune=False, group=group, resume=resume)
                         changed = changed or bool(result.get("batch"))
                         budget -= 1
                 finally:
