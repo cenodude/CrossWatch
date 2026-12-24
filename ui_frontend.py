@@ -557,17 +557,18 @@ def _finish_primary_nav(html: str, *, ask_mode: str | None = None) -> str:
     return html[:start] + _NAV_SEARCH + _NAV_TOGGLE + nav + body + html[inner_end:]
 
 
-def _profile_bulk_bar(bar_id: str, scope: str) -> str:
+def _profile_bulk_bar(bar_id: str, scope: str, *, status_only: bool = False) -> str:
+    visible = "" if status_only else f'<button class="cw-selection-button" type="button" data-{scope}-select="visible"><span class="material-symbols-rounded" aria-hidden="true">visibility</span>[[t:common.selection.visible]]</button>'
     return (
         f'    <div id="{bar_id}" class="cw-tl-bulk cw-selection-bar" role="group" aria-label="[[t:common.selection.label]]" hidden>\n'
         f'      <button class="cw-selection-pick" type="button" aria-haspopup="menu" aria-expanded="false"><span class="cw-selection-count" aria-live="polite"><span class="material-symbols-rounded" aria-hidden="true">check_box_outline_blank</span><strong data-{scope}-count>0</strong><span>[[t:common.selection.selected]]</span></span><span class="material-symbols-rounded cw-selection-caret" aria-hidden="true">expand_more</span></button>\n'
-        f'      <span class="cw-selection-picks" hidden><button class="cw-selection-button" type="button" data-{scope}-select="visible"><span class="material-symbols-rounded" aria-hidden="true">visibility</span>[[t:common.selection.visible]]</button><button class="cw-selection-button" type="button" data-{scope}-select="all"><span class="material-symbols-rounded" aria-hidden="true">checklist</span>[[t:common.selection.allResults]]</button></span>\n'
+        f'      <span class="cw-selection-picks" hidden>{visible}<button class="cw-selection-button" type="button" data-{scope}-select="all"><span class="material-symbols-rounded" aria-hidden="true">checklist</span>[[t:common.selection.allResults]]</button></span>\n'
         '      <span class="cw-selection-actions">\n'
         '        <button class="cw-selection-button" type="button" data-hub-bulk-status hidden aria-haspopup="menu"><span class="material-symbols-rounded" aria-hidden="true">flag</span>[[t:tracker.selection.setStatus]]</button>\n'
-        f'        <button class="cw-selection-button" type="button" data-{scope}-copy hidden><span class="material-symbols-rounded" aria-hidden="true">content_copy</span>[[t:profile.selection.copyTo]]</button>\n'
+        + ("" if status_only else f'        <button class="cw-selection-button" type="button" data-{scope}-copy hidden><span class="material-symbols-rounded" aria-hidden="true">content_copy</span>[[t:profile.selection.copyTo]]</button>\n')
         + ('        <button class="cw-selection-button" type="button" data-timeline-review hidden><span class="material-symbols-rounded" aria-hidden="true">notifications_off</span><span data-review-label>[[t:profile.selection.markReviewed]]</span></button>\n' if scope == "timeline" else "")
-        + f'        <button class="cw-selection-button is-danger" type="button" data-{scope}-remove><span class="material-symbols-rounded" aria-hidden="true">delete</span>[[t:common.actions.remove]]</button>\n'
-        '      </span>\n'
+        + ("" if status_only else f'        <button class="cw-selection-button is-danger" type="button" data-{scope}-remove><span class="material-symbols-rounded" aria-hidden="true">delete</span>[[t:common.actions.remove]]</button>\n')
+        + '      </span>\n'
         f'      <button class="cw-selection-button cw-selection-clear" type="button" data-{scope}-select="none" title="[[t:common.actions.clear]]" aria-label="[[t:common.actions.clear]]"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>\n'
         '    </div>\n'
     )
@@ -728,12 +729,21 @@ def _profile_upnext_panel() -> str:
         <div class="cw-hub-field"><span>[[t:common.labels.provider]]</span>
           <select id="profile-upnext-account" aria-label="[[t:profile.records.providerFilter]]"><option value="">[[t:profile.records.allProviders]]</option></select>
         </div>
+        <div class="cw-hub-field"><span>[[t:profile.upNext.age.label]]</span>
+          <select id="profile-upnext-age" aria-label="[[t:profile.upNext.age.label]]">
+            <option value="">[[t:profile.upNext.age.any]]</option>
+            <option value="180">[[t:profile.upNext.age.m6]]</option>
+            <option value="365">[[t:profile.upNext.age.y1]]</option>
+            <option value="730">[[t:profile.upNext.age.y2]]</option>
+          </select>
+        </div>
         <div class="cw-hub-field"><span>[[t:common.labels.sort]]</span>
           <select id="profile-upnext-sort" aria-label="[[t:common.labels.sort]]">
             <option value="recent">[[t:profile.upNext.sort.recent]]</option>
             <option value="finish">[[t:profile.upNext.sort.finish]]</option>
             <option value="behind">[[t:profile.upNext.sort.behind]]</option>
             <option value="aired">[[t:profile.upNext.sort.aired]]</option>
+            <option value="oldest">[[t:profile.upNext.sort.oldest]]</option>
             <option value="title">[[t:profile.playback.sort.title]]</option>
           </select>
         </div>
@@ -762,8 +772,7 @@ def _profile_upnext_panel() -> str:
       </div>
     </section>
     <div id="profile-upnext-list" class="cw-un-list" aria-live="polite"></div>
-  </section>
-"""
+""" + _profile_bulk_bar("profile-upnext-bulk", "upnext", status_only=True) + "  </section>\n"
 
 
 def _profile_playback_panel() -> str:

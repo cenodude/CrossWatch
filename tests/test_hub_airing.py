@@ -84,6 +84,16 @@ def test_hub_airing_lists_the_next_aired_episode_newest_first_and_skips_dropped_
     assert "14:1" in result["seasons"]
 
 
+@pytest.mark.parametrize("status, listed", [("", 1), ("watching", 1), ("on_hold", 1), ("completed", 0), ("dropped", 0)])
+def test_hub_airing_leaves_out_completed_and_dropped_shows(status, listed):
+    def annotate(shows):
+        for show in shows:
+            show["cw_note"] = {"key": "show:tmdb:12", "status": status}
+
+    result = hub_airing.airing_payload([{"rows": [{**row(1), "sort_epoch": 1763800000}]}], {}, Metadata(), date(2026, 11, 22), annotate)
+    assert len(result["next"]) == listed
+
+
 def test_hub_airing_reads_a_saved_history_index():
     from services import profile_history
 
