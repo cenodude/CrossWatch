@@ -35,6 +35,7 @@ from cw_platform.memory_release import register_cache
 from cw_platform.id_map import ids_from
 from cw_platform.config_base import state_dir as cw_state_dir
 
+import plexapi
 import requests
 
 STATE_DIR: Path | None = None
@@ -315,7 +316,21 @@ def stable_client_id() -> str:
             return cid
 
 
+def _apply_plexapi_identity(client_id: str) -> None:
+    plexapi.BASE_HEADERS.update(
+        {
+            "X-Plex-Client-Identifier": client_id,
+            "X-Plex-Product": "CrossWatch",
+            "X-Plex-Platform": "CrossWatch",
+            "X-Plex-Version": app_version(),
+            "X-Plex-Device": "CrossWatch",
+            "X-Plex-Device-Name": "CrossWatch",
+        }
+    )
+
+
 CLIENT_ID = stable_client_id()
+_apply_plexapi_identity(CLIENT_ID)
 
 def set_client_id(value: str | None) -> str:
     global _CLIENT_ID_CACHE, CLIENT_ID
@@ -325,6 +340,7 @@ def set_client_id(value: str | None) -> str:
         CLIENT_ID = cid
     for k in ("CW_PLEX_CID", "PLEX_CLIENT_IDENTIFIER", "X_PLEX_CLIENT_IDENTIFIER"):
         os.environ[k] = cid
+    _apply_plexapi_identity(cid)
     return cid
 
 def make_logger(feature: str):
