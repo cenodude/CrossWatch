@@ -6,7 +6,7 @@ from __future__ import annotations
 from cw_platform.interactive_reads import retained_read
 
 import threading
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
@@ -56,6 +56,7 @@ __all__ = [
     "positive_int",
     "progress_key",
     "pull_library_rows",
+    "pull_library_title_rows",
     "pull_title_progress_rows",
     "pull_title_rows_by_id",
     "pull_watch_progress_rows",
@@ -481,27 +482,30 @@ def _rows(data: Any, reason: str) -> list[Mapping[str, Any]]:
 
 @retained_read
 def pull_watch_progress_rows(adapter: Any, *, limit: int = 1000, probe: bool = False) -> list[Mapping[str, Any]]:
-    pid = selected_profile_id(adapter)
     per_page = max(1, min(int(limit or 1000), 1000))
     if probe:
-        data = rpc(adapter, "sync_pull_watch_progress", {"p_profile_id": pid, "p_since_last_watched": 0, "p_limit": per_page})
+        data = rpc(adapter, "sync_pull_watch_progress", {"p_profile_id": selected_profile_id(adapter), "p_since_last_watched": 0, "p_limit": per_page})
         return _rows(data, "nuvio_progress_invalid")
+    from ._feed import feed_rows
 
+    return feed_rows(adapter, "progress", lambda: _progress_pages(adapter, per_page))
+
+
+def _progress_pages(adapter: Any, per_page: int) -> Iterator[list[Mapping[str, Any]]]:
+    pid = selected_profile_id(adapter)
     after = ""
     seen: set[str] = set()
-    out: list[Mapping[str, Any]] = []
     for _ in page_numbers():
         cursor = f"&id=gt.{quote(after, safe='')}" if after else ""
         data = rpc(adapter, f"sync_pull_watch_progress?order=id.asc&limit={per_page}{cursor}", {"p_profile_id": pid})
         rows = _rows(data, "nuvio_progress_invalid")
-        out.extend(rows)
+        yield rows
         if len(rows) < per_page:
             break
         after = str(rows[-1].get("id") or "").strip()
         if not after or after in seen:
             raise NuvioInvalidResponse("nuvio_progress_invalid")
         seen.add(after)
-    return out
 
 
 def _episode_filter(episode: tuple[int, int] | None) -> str:
@@ -517,21 +521,28 @@ def pull_title_progress_rows(adapter: Any, content_ids: Iterable[str], *, episod
 
 @retained_read
 def pull_watched_rows(adapter: Any, *, page_size: int = 900, probe: bool = False) -> list[Mapping[str, Any]]:
-    pid = selected_profile_id(adapter)
     size = max(1, min(int(page_size or 900), 1000))
-    out: list[Mapping[str, Any]] = []
+    if probe:
+        return next(_watched_pages(adapter, size))
+    from ._feed import feed_rows
+
+    return feed_rows(adapter, "history", lambda: _watched_pages(adapter, size))
+
+
+def _watched_pages(adapter: Any, size: int) -> Iterator[list[Mapping[str, Any]]]:
+    pid = selected_profile_id(adapter)
     guard = PageGuard(NuvioInvalidResponse, "nuvio_history_repeated_page")
     for page in page_numbers():
         data = rpc(adapter, "sync_pull_watched_items", {"p_profile_id": pid, "p_page": page, "p_page_size": size})
         rows = _rows(data, "nuvio_history_invalid")
         guard.check(rows)
-        out.extend(rows)
-        if probe or len(rows) < size:
+        yield rows
+        if len(rows) < size:
             break
-    return out
 
 
 TITLE_ROWS_MAX = 1000
+LIBRARY_TITLE_IDS = 100
 
 
 def title_content_ids(items: Iterable[Mapping[str, Any]]) -> set[str] | None:
@@ -585,18 +596,34 @@ def on_watchlist(row: Mapping[str, Any]) -> bool:
 
 @retained_read
 def pull_library_rows(adapter: Any, *, limit: int = 500, probe: bool = False) -> list[Mapping[str, Any]]:
-    pid = selected_profile_id(adapter)
     size = max(1, min(int(limit or 500), 500))
-    out: list[Mapping[str, Any]] = []
+    if probe:
+        return next(_library_pages(adapter, size))
+    from ._feed import feed_rows
+
+    return feed_rows(adapter, "library", lambda: _library_pages(adapter, size))
+
+
+def _library_pages(adapter: Any, size: int) -> Iterator[list[Mapping[str, Any]]]:
+    pid = selected_profile_id(adapter)
     guard = PageGuard(NuvioInvalidResponse, "nuvio_library_repeated_page")
     for page in page_numbers(0):
         offset = page * size
         data = rpc(adapter, "sync_pull_library", {"p_profile_id": pid, "p_limit": size, "p_offset": offset})
         rows = _rows(data, "nuvio_library_read_failed")
         guard.check(rows)
-        out.extend(rows)
-        if probe or len(rows) < size:
+        yield rows
+        if len(rows) < size:
             break
+
+
+def pull_library_title_rows(adapter: Any, content_ids: Iterable[str]) -> list[Mapping[str, Any]]:
+    pid = selected_profile_id(adapter)
+    wanted = sorted(set(content_ids))
+    out: list[Mapping[str, Any]] = []
+    for start in range(0, len(wanted), LIBRARY_TITLE_IDS):
+        query = f"select=*&profile_id=eq.{pid}&content_id=in.({','.join(wanted[start:start + LIBRARY_TITLE_IDS])})"
+        out.extend(_rows(adapter.client.request_json("GET", f"/rest/v1/library_items?{query}"), "nuvio_library_read_failed"))
     return out
 
 

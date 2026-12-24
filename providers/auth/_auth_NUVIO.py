@@ -51,7 +51,9 @@ _REFRESH_LOCKS_LOCK = threading.Lock()
 
 
 class NuvioError(RuntimeError):
-    pass
+    def __init__(self, *args: Any, status_code: int | None = None):
+        super().__init__(*args)
+        self.status_code = status_code
 
 
 class NuvioAuthError(NuvioError):
@@ -759,9 +761,21 @@ class NuvioClient:
         return token
 
     def request_json(self, method: str, path: str, *, payload: Mapping[str, Any] | None = None, refresh: bool = True, retry: bool = True, timeout: float = 20.0) -> Any:
+        return _json_response(self._request(method, path, payload=payload, refresh=refresh, retry=retry, timeout=timeout))
+
+    def count_rows(self, path: str) -> int:
+        resp = self._request("GET", path, headers={"Prefer": "count=exact"})
+        total = str(resp.headers.get("Content-Range") or "").rpartition("/")[2]
+        if not total.isdigit():
+            raise NuvioInvalidResponse("nuvio_count_missing")
+        return int(total)
+
+    def _request(self, method: str, path: str, *, payload: Mapping[str, Any] | None = None, refresh: bool = True, retry: bool = True, timeout: float = 20.0,
+                 headers: Mapping[str, str] | None = None) -> requests.Response:
         token = self.access_token(self.cfg, refresh=refresh)
         try:
-            resp = self.session.request(method.upper(), self.url(path), json=dict(payload or {}) if method.upper() != "GET" else None, headers=self.public_headers(token), timeout=timeout)
+            resp = self.session.request(method.upper(), self.url(path), json=dict(payload or {}) if method.upper() != "GET" else None,
+                                        headers={**self.public_headers(token), **(headers or {})}, timeout=timeout)
         except requests.RequestException as exc:
             raise NuvioServiceUnavailable("service_unavailable") from exc
         if resp.status_code in (401, 403) and retry:
@@ -769,14 +783,12 @@ class NuvioClient:
             if not res.get("ok"):
                 raise NuvioTokenRefreshError(str(res.get("status") or "refresh_failed"))
             self.cfg = load_config()
-            return self.request_json(method, path, payload=payload, refresh=False, retry=False, timeout=timeout)
+            return self._request(method, path, payload=payload, refresh=False, retry=False, timeout=timeout, headers=headers)
         if resp.status_code in (401, 403):
-            raise NuvioAuthError("authentication_failed")
-        if resp.status_code >= 500 or resp.status_code == 0:
-            raise NuvioServiceUnavailable("service_unavailable")
-        if resp.status_code >= 400:
-            raise NuvioServiceUnavailable("service_unavailable")
-        return _json_response(resp)
+            raise NuvioAuthError("authentication_failed", status_code=resp.status_code)
+        if resp.status_code >= 400 or resp.status_code == 0:
+            raise NuvioServiceUnavailable("service_unavailable", status_code=resp.status_code)
+        return resp
 
     def pull_profiles(self, cfg: Mapping[str, Any] | None = None, *, refresh: bool = True) -> list[dict[str, Any]]:
         if cfg is not None:

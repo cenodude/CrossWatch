@@ -297,6 +297,11 @@ OUTCOMES.update({
     "bingebase_newer_position_stored": ("Newer resume point in BingeBase", "BingeBase already holds a resume point for this title paused at the same time or later."),
     "bingebase_pushed_out": ("Pushed out by newer resume points", "BingeBase keeps up to 30 resume points, and newer ones took the place of this one."),
     "bingebase_status_missing_identity": ("BingeBase entry without IDs", "BingeBase returned an entry without usable IDs, so it was left out of status mapping."),
+    "nuvio_status_missing_identity": ("Nuvio entry without IDs", "Nuvio returned a library entry without a usable IMDb or TMDB ID, so it was left out of status mapping."),
+    "nuvio_status_read_failed": ("Nuvio statuses not read", "CrossWatch could not read the Nuvio library, so no statuses were changed. It is tried again on the next sync."),
+    "nuvio_status_not_supported": ("Nuvio server without statuses", "This Nuvio server does not store library statuses, so status mapping cannot be used with it. Self-hosted servers do not support statuses yet."),
+    "nuvio_status_changed": ("Changed in Nuvio", "This title was changed or removed in Nuvio during the sync, so its status was left alone. It is checked again on the next sync."),
+    "nuvio_status_not_sent": ("Nuvio status not sent", "The Nuvio library could not be read right before the update, so nothing was sent. It is tried again on the next sync."),
     "bingebase_request_failed": ("BingeBase request failed", "CrossWatch could not complete the request to BingeBase. It is tried again on the next sync."),
     "bingebase_rejected": ("BingeBase refused this item", "BingeBase did not accept this change. Check the item in BingeBase before retrying."),
 })
