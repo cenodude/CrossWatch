@@ -319,6 +319,10 @@
       "job": {
         "waiting": "等待中",
         "working": "处理中...",
+        "checking": "正在检查...",
+        "removing": "正在移除 {{count}} 项...",
+        "removed": "已移除 {{done}}/{{total}}",
+        "confirming": "正在确认...",
         "sent": "已发送 {{done}}/{{total}}",
         "done": "完成",
         "issues": "已完成，但有问题",

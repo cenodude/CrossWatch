@@ -734,6 +734,7 @@
   const RECORD_SELECTION_MAX = 1000;
   const bulkSelections = new Map();
   const recordSelectAll = new Map();
+  const pickedAll = (picker) => picker.selected() > 0 && picker.all();
   const selectionFields = (item) => {
     const out = { key: String(item?.key || ""), aliases: Array.isArray(item?.aliases) ? item.aliases : [], present: Array.isArray(item?.present) ? item.present : [] };
     for (const field of ["id", "type", "title", "year", "season", "episode", "ids", "show_ids", "sort_epoch", "rating"]) {
@@ -3057,6 +3058,7 @@
       if (box) box.checked = on;
     });
     grid?.classList.toggle("has-selection", collectionState.selected.size > 0);
+    $("#profile-panel-collection")?.dispatchEvent(new CustomEvent("cw:records-selection"));
     if (!bar) return;
     bar.hidden = collectionState.selected.size === 0;
     const copy = bar.querySelector("[data-collection-copy]");
@@ -3066,7 +3068,9 @@
     window.CW?.SelectionBar?.update(bar, collectionState.selected.size);
   }
 
-  recordSelectAll.set("collection", { total: () => collectionState.total, ready: () => collectionSelectable() && collectionState.shelf === "synced" && collectionState.total > 0, searching: () => !!String(collectionState.search || "").trim(), run: () => selectCollection("all") });
+  const collectionPickSig = () => JSON.stringify([collectionState.type, collectionState.provider, collectionState.search, collectionState.sort, collectionState.coverage, collectionState.missing, collectionState.shelf, collectionState.trackerStatus, collectionState.trackerTag, collectionState.selected.size]);
+  let collectionPicked = "";
+  recordSelectAll.set("collection", { total: () => collectionState.total, selected: () => collectionState.selected.size, all: () => collectionPicked === collectionPickSig(), ready: () => collectionSelectable() && collectionState.shelf === "synced" && collectionState.total > 0, searching: () => !!String(collectionState.search || "").trim(), run: () => selectCollection("all"), clear: () => selectCollection("none") });
 
   async function selectCollection(mode) {
     if (!collectionSelectable()) return;
@@ -3094,6 +3098,7 @@
         (Array.isArray(data.selection) ? data.selection : []).forEach((entry) => {
           if (entry?.key) collectionState.selected.set(String(entry.key), selectionFields(entry));
         });
+        collectionPicked = collectionPickSig();
         if (data.selection_truncated) toast(T("profile.selection.firstResults", { count: RECORD_SELECTION_MAX }));
       } catch (e) {
         toast(e.message || T("profile.selection.selectAllFailed"), true);
@@ -6043,7 +6048,14 @@
     const selectionEntry = selectionFields;
     bulkSelections.set(`profile-${cfg.key}-bulk`, { entries: () => [...state.selected.values()], reload: () => load({ quiet: true }) });
     const copyable = () => selectable() && !!meta().coverage && !!meta().removeKind;
-    recordSelectAll.set(cfg.key, { total: () => state.total, ready: () => copyable() && state.total > 0, searching: () => !!state.search.trim(), run: () => selectResults("all") });
+    let picked = "";
+    const pickSig = () => {
+      const params = baseParams();
+      params.delete("page");
+      params.delete("page_size");
+      return `${params}|${state.selected.size}`;
+    };
+    recordSelectAll.set(cfg.key, { total: () => state.total, selected: () => state.selected.size, all: () => picked === pickSig(), ready: () => copyable() && state.total > 0, searching: () => !!state.search.trim(), run: () => selectResults("all"), clear: () => selectResults("none") });
 
     function savePrefs() {
       try {
@@ -6244,6 +6256,7 @@
         if (box) box.checked = on;
       });
       list?.classList.toggle("has-selection", state.selected.size > 0);
+      panel()?.dispatchEvent(new CustomEvent("cw:records-selection"));
       const bar = q("bulk");
       if (!bar) return;
       const remove = bar.querySelector("[data-timeline-remove]");
@@ -6288,6 +6301,7 @@
           (Array.isArray(data.selection) ? data.selection : []).forEach((entry) => {
             if (entry?.key) state.selected.set(String(entry.key), selectionEntry(entry));
           });
+          picked = pickSig();
           if (data.selection_truncated) toast(T("profile.selection.firstResults", { count: RECORD_SELECTION_MAX }));
         } catch (e) {
           toast(e.message || T("profile.selection.selectAllFailed"), true);
@@ -10148,7 +10162,11 @@
       selectAll.type = "button";
       selectAll.className = "cw-btn cw-hub-select-all";
       selectAll.hidden = true;
-      selectAll.addEventListener("click", () => { void recordSelectAll.get(key)?.run(); });
+      selectAll.addEventListener("click", () => {
+        const picker = recordSelectAll.get(key);
+        if (picker && pickedAll(picker)) void picker.clear();
+        else void picker?.run();
+      });
       popActions.append(selectAll, clearAll);
       const layout = () => {
         if (pop.hidden || mode !== "desktop") return;
@@ -10256,7 +10274,7 @@
         const picker = recordSelectAll.get(key);
         const pickable = !!picker?.ready() && (entries.length > 0 || picker.searching());
         if (pickable) {
-          const label = picker.total() > RECORD_SELECTION_MAX ? T("profile.selection.selectFirst", { count: numberFmt.format(RECORD_SELECTION_MAX) }) : T("profile.selection.selectAllResults", { count: numberFmt.format(picker.total()) });
+          const label = pickedAll(picker) ? T("profile.selection.unselectAll") : picker.total() > RECORD_SELECTION_MAX ? T("profile.selection.selectFirst", { count: numberFmt.format(RECORD_SELECTION_MAX) }) : T("profile.selection.selectAllResults", { count: numberFmt.format(picker.total()) });
           if (selectAll.textContent !== label) selectAll.textContent = label;
         }
         selectAll.hidden = !pickable;
@@ -10303,6 +10321,7 @@
       source.addEventListener("change", () => sources.find((button) => button.dataset.timelineSource === source.value)?.click());
       panel.addEventListener("change", sync);
       panel.addEventListener("cw:records-loaded", sync);
+      panel.addEventListener("cw:records-selection", sync);
       const observer = new MutationObserver(sync);
       observer.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-pressed", "data-issues", "hidden"] });
       observer.observe(pop, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-pressed", "hidden"] });

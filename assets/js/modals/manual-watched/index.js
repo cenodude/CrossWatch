@@ -1530,11 +1530,34 @@ export default {
       return accName(acc) || acc.label || acc.provider;
     };
     const jobLine = (acc) => {
-      if (acc.state === "running") return Number(acc.total) > 0 ? T("library.quickAdd.job.sent", {done: Number(acc.done) || 0, total: Number(acc.total)}) : T("library.quickAdd.job.working");
+      if (acc.state === "running") {
+        const done = Number(acc.done) || 0, total = Number(acc.total) || 0;
+        if (acc.phase === "check") return T("library.quickAdd.job.checking");
+        if (acc.phase === "remove") return done > 0 && done < total ? T("library.quickAdd.job.removed", {done, total}) : T("library.quickAdd.job.removing", {count: total});
+        if (acc.phase === "confirm") return T("library.quickAdd.job.confirming");
+        return total > 0 ? T("library.quickAdd.job.sent", {done, total}) : T("library.quickAdd.job.working");
+      }
       return T(`library.quickAdd.job.${["done", "issues", "failed"].includes(acc.state) ? acc.state : "waiting"}`);
     };
+    const jobShare = (acc) => {
+      if (["done", "issues", "failed"].includes(acc.state)) return 1;
+      if (acc.state !== "running") return 0;
+      const total = Number(acc.total) || 0, done = Math.min(Number(acc.done) || 0, total);
+      if (acc.phase === "check") return 0.1;
+      if (acc.phase === "remove") return 0.2 + (total ? 0.6 * done / total : 0);
+      if (acc.phase === "confirm") return 0.85;
+      return total ? done / total : null;
+    };
+    const jobPeaks = new Map();
     const jobBody = () => {
-      const rows = (state.job?.accounts || []).map((acc) => `<div class="cw-mw-sum"><span class="cw-mw-acc-logo">${logoHtml(acc.provider)}</span><div class="cw-mw-sum-text"><b>${esc(jobName(acc))}</b><ul><li class="cw-mw-job is-${esc(acc.state)}"><span class="material-symbols-rounded" aria-hidden="true">${JOB_ICONS[acc.state] || "schedule"}</span>${esc(jobLine(acc))}</li></ul></div></div>`).join("");
+      const rows = (state.job?.accounts || []).map((acc) => {
+        const peak = `${state.job?.id || ""}:${acc.key || acc.provider}`;
+        const raw = jobShare(acc);
+        const share = raw == null ? null : Math.max(raw, jobPeaks.get(peak) || 0);
+        if (share != null) jobPeaks.set(peak, share);
+        const width = share == null ? 30 : Math.round(share * 100);
+        return `<div class="cw-mw-sum cw-mw-job-row"><span class="cw-mw-acc-logo">${logoHtml(acc.provider)}</span><div class="cw-mw-job-main"><div class="cw-mw-job-head"><b>${esc(jobName(acc))}</b><span class="cw-mw-job is-${esc(acc.state)}"><span class="material-symbols-rounded" aria-hidden="true">${JOB_ICONS[acc.state] || "schedule"}</span>${esc(jobLine(acc))}</span></div><span class="cw-mw-job-bar is-${esc(acc.state)}${share == null ? " is-busy" : ""}" aria-hidden="true"><i style="width:${width}%"></i></span></div></div>`;
+      }).join("");
       return `<div class="cw-mw-box">${rows}</div><p class="cw-mw-muted">${TH("library.quickAdd.job.leave")}</p>`;
     };
     const jobStatus = () => {

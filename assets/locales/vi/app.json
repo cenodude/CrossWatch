@@ -1077,6 +1077,7 @@
       "copyTo": "Sao chép sang…",
       "selectAllResults": "Chọn tất cả {{count}}",
       "selectFirst": "Chọn {{count}} mục đầu",
+      "unselectAll": "Bỏ chọn tất cả",
       "selectAllFailed": "Không thể chọn tất cả kết quả",
       "markReviewed": "Đánh dấu đã xem xét",
       "undoReview": "Hoàn tác xem xét"

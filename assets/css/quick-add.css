@@ -258,13 +258,25 @@ html[data-cw-theme] .cw-mw.cw-mw-compact .cw-mw-media-toggle .cw-mw-chip.active 
 .cw-mw-rm-plays { margin:0 14px 10px 48px; overflow:hidden; border-radius:12px; background:var(--mw-card-2); }
 .cw-mw-rm-plays .cw-mw-rm { min-height:48px; }
 .cw-mw-sum-text li.is-remove .material-symbols-rounded { color:var(--cw-theme-danger); }
-.cw-mw-sum-text li.cw-mw-job.is-waiting .material-symbols-rounded { color:var(--mw-muted); }
-.cw-mw-sum-text li.cw-mw-job.is-running .material-symbols-rounded { color:var(--mw-accent); animation:cw-mw-spin .9s linear infinite; }
-.cw-mw-sum-text li.cw-mw-job:is(.is-issues,.is-failed) .material-symbols-rounded { color:var(--cw-theme-danger); }
+.cw-mw-job-row { align-items:center; }
+.cw-mw-job-main { display:grid; flex:1 1 auto; gap:9px; min-width:0; }
+.cw-mw-job-head { display:flex; align-items:center; gap:12px; min-width:0; }
+.cw-mw-job-head b { flex:1 1 auto; min-width:0; overflow:hidden; color:var(--mw-text); font-weight:600; white-space:nowrap; text-overflow:ellipsis; }
+.cw-mw-job { display:inline-flex; flex:none; align-items:center; gap:6px; color:var(--mw-muted); font-size:13.5px; font-variant-numeric:tabular-nums; }
+.cw-mw-job .material-symbols-rounded { color:var(--cw-theme-good); font-size:17px; }
+.cw-mw-job.is-waiting .material-symbols-rounded { color:var(--mw-muted); }
+.cw-mw-job.is-running .material-symbols-rounded { color:var(--mw-accent); animation:cw-mw-spin .9s linear infinite; }
+.cw-mw-job:is(.is-issues,.is-failed) .material-symbols-rounded { color:var(--cw-theme-danger); }
+.cw-mw-job-bar { display:block; height:4px; overflow:hidden; border-radius:999px; background:color-mix(in srgb,var(--mw-text) 10%,transparent); }
+.cw-mw-job-bar i { display:block; height:100%; border-radius:inherit; background:var(--mw-accent); transition:width .4s ease; }
+.cw-mw-job-bar.is-done i { background:var(--cw-theme-good); }
+.cw-mw-job-bar:is(.is-issues,.is-failed) i { background:var(--cw-theme-danger); }
+.cw-mw-job-bar.is-busy i { animation:cw-mw-job-slide 1.3s ease-in-out infinite; }
+@keyframes cw-mw-job-slide { from { transform:translateX(-100%); } to { transform:translateX(340%); } }
 .cw-mw-flow .cw-btn[aria-busy="true"]:disabled { opacity:1; cursor:progress; }
 .cw-mw-spin { animation:cw-mw-spin .9s linear infinite; }
 @keyframes cw-mw-spin { to { transform:rotate(360deg); } }
-@media (prefers-reduced-motion:reduce) { .cw-mw-spin, .cw-mw-sum-text li.cw-mw-job.is-running .material-symbols-rounded { animation:none; } }
+@media (prefers-reduced-motion:reduce) { .cw-mw-spin, .cw-mw-job.is-running .material-symbols-rounded, .cw-mw-job-bar.is-busy i { animation:none; } }
 .cw-mw-top > .cw-mw-opt-icon { background:color-mix(in srgb,var(--mw-accent) 14%,var(--mw-card)); color:var(--mw-accent); }
 .cw-mw-check-line { display:flex; align-items:flex-start; gap:12px; padding:12px 14px; border-radius:14px; background:var(--mw-card); color:var(--mw-text); cursor:pointer; }
 .cw-mw-check-line input { width:18px; height:18px; margin-top:2px; accent-color:var(--mw-accent); }

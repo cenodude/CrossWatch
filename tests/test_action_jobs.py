@@ -239,3 +239,43 @@ def test_copy_stops_an_account_after_two_failed_batches(monkeypatch: pytest.Monk
     monkeypatch.setattr(editorAPI, "api_editor_send", lambda payload, request: {"results": [{"ok": False, "error": "send_failed"}]})
     row = editorAPI.api_editor_send_copy({"kind": "history", "accounts": [{"provider": "TRAKT", "items": items}]}, request())["results"][0]
     assert (row["ok"], row["unconfirmed"], row["unsent"], len(row["sent"])) == (False, 200, 150, 200)
+
+
+def test_a_removal_reports_each_phase_and_batch_per_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(editorAPI, "_emit_editor_operation", lambda event, **data: None)
+    seen: list[tuple[str, int, int]] = []
+    req = request()
+    holder: dict[str, str] = {}
+
+    def snap() -> None:
+        acc = next(acc for acc in action_jobs.get(req, holder["id"])["accounts"] if acc["key"] == "TRAKT:home")
+        seen.append((acc["phase"], acc["done"], acc["total"]))
+
+    def run(body: dict[str, Any]) -> dict[str, Any]:
+        def one(identity: tuple[str, str]) -> dict[str, Any]:
+            while "id" not in holder:
+                time.sleep(0.01)
+            action_jobs.account_step(identity, phase="check")
+            snap()
+            editor_removal._emit("apply:remove:start", dst="TRAKT", instance="home", feature="history", count=250)
+            snap()
+            editor_removal._emit("apply:remove:progress", dst="TRAKT", instance="home", feature="history", done=100, total=250)
+            snap()
+            editor_removal._emit("apply:remove:done", dst="TRAKT", instance="home", feature="history", count=250)
+            snap()
+            return {"provider": identity[0], "instance": identity[1], "ok": True}
+
+        return {"ok": True, "results": editor_removal._by_account([("TRAKT", "home")], one)}
+
+    started = action_jobs.start(req, {"background": {"op": "remove", "feature": "history", "count": 250, "accounts": [{"provider": "TRAKT", "instance": "home"}]}}, run)
+    assert started is not None
+    holder["id"] = started["job"]["id"]
+    job = finished(req, holder["id"])
+    assert seen == [("check", 0, 0), ("remove", 0, 250), ("remove", 100, 250), ("confirm", 100, 250)]
+    assert job["accounts"][0]["state"] == "done"
+
+
+def test_removal_events_outside_a_job_change_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(editorAPI, "_emit_editor_operation", lambda event, **data: None)
+    editor_removal._emit("apply:remove:progress", dst="TRAKT", instance="default", feature="history", done=1, total=2)
+    action_jobs.account_step(("TRAKT", "default"), phase="check")

@@ -1077,6 +1077,7 @@
       "copyTo": "複製到…",
       "selectAllResults": "全選 {{count}} 項",
       "selectFirst": "選擇前 {{count}} 項",
+      "unselectAll": "取消全選",
       "selectAllFailed": "無法選取所有結果",
       "markReviewed": "標記為已審閱",
       "undoReview": "撤銷審閱"

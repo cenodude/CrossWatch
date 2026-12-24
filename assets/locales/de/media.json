@@ -319,6 +319,10 @@
       "job": {
         "waiting": "Wartet",
         "working": "In Arbeit...",
+        "checking": "Wird geprüft...",
+        "removing": "{{count}} werden entfernt...",
+        "removed": "{{done}} von {{total}} entfernt",
+        "confirming": "Wird bestätigt...",
         "sent": "{{done}} von {{total}} gesendet",
         "done": "Fertig",
         "issues": "Mit Problemen beendet",

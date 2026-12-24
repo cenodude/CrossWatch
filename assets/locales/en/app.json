@@ -1077,6 +1077,7 @@
       "copyTo": "Copy to…",
       "selectAllResults": "Select all {{count}}",
       "selectFirst": "Select first {{count}}",
+      "unselectAll": "Unselect all",
       "selectAllFailed": "Could not select all results",
       "markReviewed": "Mark reviewed",
       "undoReview": "Undo review"
