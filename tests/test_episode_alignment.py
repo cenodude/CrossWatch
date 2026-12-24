@@ -534,3 +534,83 @@ def test_a_watched_split_stays_suggested_when_the_catalogue_lists_a_later_unwatc
     assert len(result["groups"]) == 1 and result["groups"][0]["suggested"] == "next"
     assert result["groups"][0]["options"]["next"] == dict(source=[keys[1], keys[2]], target=[keys[1]])
     assert not any(item["source"] is None for item in result["rows"])
+
+
+def watched_again(rows, episode, first=None):
+    from cw_platform.history_events import history_event_key
+
+    rows = {key: {**item, "watched_at": first} if first and item["episode"] == episode else item for key, item in rows.items()}
+    again = [item for item in rows.values() if item["episode"] == episode]
+    return {history_event_key(item): item for item in [*rows.values(), *({**item, "watched_at": "2026-11-20T12:00:00Z"} for item in again)]}
+
+
+def same_times(rows):
+    return {key: {**item, "watched_at": f"2026-10-{item['episode'] + 1:02d}T12:00:00Z"} if 16 <= item["episode"] <= 22 else item
+            for key, item in rows.items()}
+
+
+def rewatched_pair(client, monkeypatch, rewatches, episode=18, first=None):
+    from cw_platform.local_db import state
+    from services import episode_alignment
+
+    client, api, cfg = client
+    cfg["tmdb"] = {"api_key": ""}
+    source, target = watched_again(library(), episode, first), watched_again(same_times(tracker()), episode - 1, first)
+    monkeypatch.setattr(state, "load_pair_state", lambda *a, **k: {"providers": {
+        "SRC": {"history": {"baseline": {"items": source}}}, "DST": {"history": {"baseline": {"items": target}}}}})
+    monkeypatch.setattr(episode_alignment, "_rewatches", lambda *a: rewatches)
+    proposal = client.post("/api/editor/episode-alignment", json=dict(pair_id="p1", show_ids=SHOW)).json()
+    chosen = [{name: item[name] for name in ("key", "season", "episode")} for item in proposal["corrections"]]
+    assert client.post("/api/editor/episode-alignment/apply", json=dict(pair_id="p1", show_ids=SHOW, corrections=chosen)).status_code == 200
+    viewings = sorted(key for key, item in source.items() if item["episode"] == episode)
+    return client, api, source, target, viewings
+
+
+def test_rewatched_episode_is_aligned_as_one_row():
+    from services.episode_alignment import _viewings
+
+    source, target = watched_again(library(), 18), watched_again(tracker(), 17)
+    raw = align(source, target, SHOW)
+    grouped = align(_viewings(source, {}, set(), True)[0], _viewings(target, {}, set(), True)[0], SHOW)
+
+    assert 17 not in {item["episode"] for item in raw["corrections"]}
+    assert [item["key"] for item in grouped["corrections"] if item["episode"] == 17] == [max(k for k in source if source[k]["episode"] == 18)]
+
+
+def test_rewatch_pair_corrects_every_viewing_and_leaves_nothing_to_sync(client, monkeypatch):
+    from cw_platform.orchestrator._history_rewatches import compare_history_events, filter_history_events
+    from cw_platform.orchestrator._pairs_utils import filter_manual_block, filter_viewing_blocks, manual_policy, merge_manual_adds, viewing_blocks
+    from cw_platform.id_map import keys_for_item
+
+    client, api, source, target, viewings = rewatched_pair(client, monkeypatch, True)
+    node = effective_policy(api._load_policy(), "p1")["providers"]["SRC"]["history"]
+    corrected = {key: node["mappings"][key]["original_key"] for key, item in node["adds"]["items"].items() if item["episode"] == 17}
+
+    assert sorted(corrected.values()) == viewings
+    assert sorted(key.split("@")[1] for key in corrected) == sorted(key.split("@")[1] for key in viewings)
+    assert set(viewings) <= set(node["blocks"])
+    adds, blocks = manual_policy(effective_policy(api._load_policy(), "p1"), "SRC", "history")
+    planned, _, _ = compare_history_events(filter_history_events(merge_manual_adds(filter_history_events(source, event_mode=True), adds), event_mode=True),
+                                           filter_history_events(target, event_mode=True), keys_for_item)
+    assert not [item for item in filter_viewing_blocks(filter_manual_block(planned, blocks), viewing_blocks(blocks, adds)) if item["episode"] in range(17, 23)]
+    after = client.post("/api/editor/episode-alignment", json=dict(pair_id="p1", show_ids=SHOW)).json()
+    assert not after["corrections"]
+
+
+def test_pair_without_rewatches_keeps_one_correction_per_episode(client, monkeypatch):
+    client, api, _, _, viewings = rewatched_pair(client, monkeypatch, False)
+    node = effective_policy(api._load_policy(), "p1")["providers"]["SRC"]["history"]
+
+    assert node["mappings"][key_of(17)]["original_key"] == viewings[-1]
+    assert viewings[-1] in node["blocks"] and viewings[0] not in node["blocks"]
+    after = client.post("/api/editor/episode-alignment", json=dict(pair_id="p1", show_ids=SHOW)).json()
+    assert not after["corrections"]
+
+
+@pytest.mark.parametrize("rewatches", [False, True])
+def test_rewatched_last_shifted_episode_is_not_offered_again(client, monkeypatch, rewatches):
+    client, _, _, _, viewings = rewatched_pair(client, monkeypatch, rewatches, episode=23, first="2026-11-10T12:00:00Z")
+    after = client.post("/api/editor/episode-alignment", json=dict(pair_id="p1", show_ids=SHOW)).json()
+
+    assert not after["corrections"]
+    assert not [row for row in after["rows"] if row["source"] and row["source"]["key"] in viewings]

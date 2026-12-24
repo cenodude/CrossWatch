@@ -17,9 +17,12 @@ from providers.metadata._meta_TMDB import TmdbProvider
 
 from cw_platform.episode_groups import endpoint, tokens, validate_groups, check_corrections
 from cw_platform.episode_identity import unique_ids
+from cw_platform.history_events import (base_key_from_history_event, history_epoch_from_item, history_epoch_from_key, history_event_key,
+                                         split_history_event_key)
 from cw_platform.id_map import ID_KEYS, canonical_key
 from cw_platform.local_db import manual_policy
 from cw_platform.mapping_policy import effective_policy, update_mappings
+from cw_platform.orchestrator._history_rewatches import history_rewatch_pair_enabled
 from cw_platform.orchestrator._pairs_utils import manual_policy as provider_policy, merge_manual_adds
 from cw_platform.provider_instances import normalize_instance_id
 
@@ -408,14 +411,52 @@ def _load(request, payload):
     grouped = [{token for group in ((policy.get("pairs") or {}).get(payload.pair_id) or {}).get("episode_groups") or []
                 for side in ("source", "target") if endpoint(group[side]) == end
                 for member in group[side]["episodes"] for token in tokens(member)} for end in ends]
-    views = []
+    rewatches = _rewatches(cfg, pair, ends)
+    views, viewings = [], []
     for index, (provider, instance) in enumerate(ends):
         adds, blocked = ({}, set()) if index else provider_policy(effective, provider, "history", instance)
         items = api._load_state_items("history", provider, instance, raw_state=raw)
         items = {key: item for key, item in items.items() if isinstance(item, dict) and not grouped[index] & tokens(item)}
-        views.append({key: item for key, item in merge_manual_adds(items, adds).items()
-                      if isinstance(item, dict) and str(key).lower() not in blocked})
-    return cfg, pair, ends, views
+        latest, members = _viewings(items, adds, blocked, rewatches)
+        views.append(latest)
+        viewings.append(members)
+    return cfg, pair, ends, views, viewings, rewatches
+
+
+def _newest(rows):
+    best, score = None, -1
+    for key, item in rows.items():
+        epoch = history_epoch_from_item(item) or history_epoch_from_key(key) or 0
+        if epoch >= score:
+            best, score = key, epoch
+    return best
+
+
+def _viewings(items, adds, blocked, rewatches):
+    merged = {key: item for key, item in merge_manual_adds(items, adds).items() if isinstance(item, dict)}
+    hidden = set()
+    if not rewatches:
+        states = {}
+        for key, item in merged.items():
+            if key not in adds:
+                states.setdefault(base_key_from_history_event(key), {})[key] = item
+        hidden = {key for rows in states.values() if str(_newest(rows)).lower() in blocked for key in rows}
+    groups = {}
+    for key, item in merged.items():
+        if key not in hidden and str(key).lower() not in blocked:
+            groups.setdefault(base_key_from_history_event(key), {})[key] = item
+    newest = {base: _newest(rows) for base, rows in groups.items()}
+    return {key: groups[base][key] for base, key in newest.items()}, {key: groups[base] for base, key in newest.items()}
+
+
+def _rewatches(cfg, pair, ends):
+    from services.analyzer_episode_groups import provider_ops
+
+    fcfg = (pair.get("features") or {}).get("history")
+    fcfg = fcfg if isinstance(fcfg, dict) else {}
+    return bool(fcfg.get("rewatches")) and history_rewatch_pair_enabled(
+        "history", fcfg, ends[0][0], provider_ops(ends[0][0]), ends[1][0], provider_ops(ends[1][0]),
+        bidirectional=str(pair.get("mode") or "").strip().lower() == "two-way")
 
 
 def _lookups(cfg, ends, views, show_ids):
@@ -449,7 +490,7 @@ def _lookups(cfg, ends, views, show_ids):
 
 
 def propose(payload, request):
-    cfg, pair, ends, views = _load(request, payload)
+    cfg, pair, ends, views, _, _ = _load(request, payload)
     layouts, sources = _lookups(cfg, ends, views, payload.show_ids)
     result = align(views[0], views[1], payload.show_ids, tmdb_key=str((cfg.get("tmdb") or {}).get("api_key") or "").strip(),
                    layouts=layouts, orderless_target=ends[1][0] == "CROSSWATCH")
@@ -471,7 +512,7 @@ def apply(payload, request):
     from api import editorAPI as api
     from services.saved_mappings import mapping_details
 
-    cfg, pair, ends, views = _load(request, payload)
+    cfg, pair, ends, views, viewings, rewatches = _load(request, payload)
     scoped = [_show_episodes(view, payload.show_ids) for view in views]
     groups = []
     for choice in payload.groups:
@@ -487,15 +528,17 @@ def apply(payload, request):
         original = scoped[0].get(change.key)
         if original is None or change.key in grouped:
             raise HTTPException(409, "The History data changed. Reopen Fix matching.")
-        corrected = {**original, "season": change.season, "episode": change.episode}
-        if change.show_ids:
-            if any(key not in ID_KEYS or not value.strip() or len(value) > 128 for key, value in change.show_ids.items()):
-                raise HTTPException(400, "Use valid show identifiers")
-            corrected["show_ids"] = dict(change.show_ids)
-        target = canonical_key(corrected)
-        additions[target] = corrected
-        records[target] = dict(original_key=change.key, original=mapping_details(original), saved_at=int(time.time()), origin="alignment")
-        blocks.append(change.key)
+        if change.show_ids and any(key not in ID_KEYS or not value.strip() or len(value) > 128 for key, value in change.show_ids.items()):
+            raise HTTPException(400, "Use valid show identifiers")
+        for key, item in (viewings[0][change.key].items() if rewatches else [(change.key, original)]):
+            corrected = {**item, "season": change.season, "episode": change.episode}
+            if change.show_ids:
+                corrected["show_ids"] = dict(change.show_ids)
+            event = split_history_event_key(key)
+            target = history_event_key(corrected, f"{canonical_key(corrected)}@{event[1]}" if event else None) if rewatches else canonical_key(corrected)
+            additions[target] = corrected
+            records[target] = dict(original_key=key, original=mapping_details(item), saved_at=int(time.time()), origin="alignment")
+            blocks.append(key)
 
     def save(policy):
         node = policy.setdefault("pairs", {}).setdefault(payload.pair_id, {"version": 1, "providers": {}})

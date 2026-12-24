@@ -9,6 +9,7 @@ from typing import Any, Mapping
 from cw_platform.history_events import history_sync_key, minimal_history_item
 from cw_platform.orchestrator._history_rewatches import (
     collapse_history_latest,
+    compare_history_events,
     filter_history_events,
     history_event_diff,
     history_rewatch_pair_enabled,
@@ -207,3 +208,66 @@ def test_undated_watched_state_requires_explicit_opt_in():
     dated = {**base, "watched_at": "2026-10-09T12:00:00Z"}
     assert has_history_watch(dated)
     assert filter_history_events({"tmdb:42#s01e02": dated}, event_mode=True)
+
+
+def _viewing(episode: int, epoch: int) -> tuple[str, dict[str, Any]]:
+    item = {**_episode(str(epoch)), "episode": episode, "watched_at": epoch}
+    return history_sync_key(item, event_mode=True), item
+
+
+def _corrected_plan(src, dst, shift, ids=None):
+    from cw_platform.id_map import canonical_key
+    from cw_platform.mapping_policy import effective_policy, update_mappings
+    from cw_platform.orchestrator._pairs_utils import filter_manual_block, filter_viewing_blocks, manual_policy, merge_manual_adds, viewing_blocks
+
+    additions, records = {}, {}
+    for key, item in src.items():
+        corrected = {**item, "episode": item["episode"] + shift, **({"ids": ids} if ids else {})}
+        additions[canonical_key(corrected)] = corrected
+        records[canonical_key(corrected)] = {"original_key": key}
+    policy: dict[str, Any] = {"version": 1, "providers": {}}
+    update_mappings(policy, [("history", "TRAKT", additions, list(src), "default")],
+                    mappings={("history", "TRAKT", "default"): records}, pair_id="p1", merge=True)
+    adds, blocks = manual_policy(effective_policy(policy, "p1"), "TRAKT", "history")
+    merged = merge_manual_adds(filter_history_events(src, event_mode=True), adds)
+    planned, _, _ = compare_history_events(filter_history_events(merged, event_mode=True),
+                                           filter_history_events(dst, event_mode=True), _tokens)
+    return planned, filter_viewing_blocks(filter_manual_block(planned, blocks), viewing_blocks(blocks, adds))
+
+
+def test_shifted_corrections_exclude_original_viewings_with_rewatches() -> None:
+    times = {episode: 1419804660 + episode * 3000 for episode in (3, 4, 5)}
+    src = dict(_viewing(episode, epoch) for episode, epoch in times.items())
+    dst = dict(_viewing(episode + 1, epoch) for episode, epoch in times.items())
+
+    planned, kept = _corrected_plan(src, dst, 1)
+
+    assert {item["_cw_event_key"] for item in planned} == set(src)
+    assert kept == []
+
+
+def test_correction_on_the_same_viewing_is_not_blocked() -> None:
+    src = dict([_viewing(2, 1700000000)])
+
+    planned, kept = _corrected_plan(src, {}, 0, ids={"tvdb": "222"})
+
+    assert [item["_cw_event_key"] for item in planned] == list(src)
+    assert [item["ids"] for item in kept] == [{"tvdb": "222"}]
+
+
+def test_dated_block_excludes_only_that_viewing() -> None:
+    from cw_platform.orchestrator._history_redates import REDATE_FIELD
+    from cw_platform.orchestrator._pairs_utils import filter_manual_block, filter_viewing_blocks, viewing_blocks
+
+    first_key, first = _viewing(2, 1704067200)
+    second_key, second = _viewing(2, 1704153600)
+    events = list(filter_history_events({first_key: first, second_key: second}, event_mode=True).values())
+    latest = list(collapse_history_latest({first_key: first, second_key: second}).values())
+
+    assert [item["_cw_event_key"] for item in filter_viewing_blocks(events, viewing_blocks({first_key}))] == [second_key]
+    redate = {**events[1], REDATE_FIELD: events[0]}
+    assert filter_viewing_blocks([redate], viewing_blocks({first_key})) == []
+    assert filter_viewing_blocks([redate], viewing_blocks({second_key})) == []
+    assert filter_viewing_blocks([redate], viewing_blocks({first_key}, {first_key: first})) == [redate]
+    assert viewing_blocks({"tmdb:42#s01e02", first_key}) == {first_key}
+    assert filter_manual_block(latest, {second_key}) == latest

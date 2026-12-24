@@ -8,6 +8,8 @@ import importlib
 import threading
 from collections.abc import Mapping as _Mapping
 from ..id_map import canonical_key as _ck, keys_for_item, migrate_media_key, _norm_type, ID_KEYS
+from ..history_events import history_event_key, is_history_event_key
+from ._history_redates import REDATE_FIELD
 from ._planner import _rating_step
 from ..provider_instances import _config_key_for, normalize_instance_id
 
@@ -392,6 +394,28 @@ def filter_manual_block(items: list[dict[str, Any]] | None, blocked: set[str] | 
                 return True
 
         return False
+
+    return [it for it in items if not _hit(it)]
+
+
+def viewing_blocks(blocked: set[str] | None, *adds: _Mapping[str, Any] | None) -> set[str]:
+    viewings = {key for key in blocked or () if is_history_event_key(key)}
+    if viewings:
+        for extra in adds:
+            for key, item in (extra or {}).items():
+                if isinstance(item, _Mapping):
+                    viewings.discard(history_event_key(item, key).lower())
+    return viewings
+
+
+def filter_viewing_blocks(items: list[dict[str, Any]] | None, viewings: set[str]) -> list[dict[str, Any]]:
+    if not items or not viewings:
+        return list(items or [])
+
+    def _hit(it: _Mapping[str, Any]) -> bool:
+        old = it.get(REDATE_FIELD)
+        keys = (it.get("_cw_event_key"), old.get("_cw_event_key") if isinstance(old, _Mapping) else None)
+        return any(str(key or "").lower() in viewings for key in keys)
 
     return [it for it in items if not _hit(it)]
 

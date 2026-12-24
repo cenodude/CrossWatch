@@ -164,6 +164,8 @@ from ._pairs_utils import (
     merge_manual_adds as _merge_manual_adds,
     manual_corrections as _manual_corrections,
     filter_manual_block as _filter_manual_block,
+    filter_viewing_blocks as _filter_viewing_blocks,
+    viewing_blocks as _viewing_blocks,
 )
 
 from ._blackbox import load_blackbox_keys, record_attempts, record_success
@@ -1979,6 +1981,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     except Exception:
         pass
 
+    viewings = _viewing_blocks(manual_blocks_A | manual_blocks_B, manual_adds_A, manual_adds_B) if feature == "history" and history_event_mode else set()
     planned_redates: dict[str, list[dict[str, Any]]] = {"A": [], "B": []}
     confirmed_redates: dict[str, list[Any]] = {"A": [], "B": []}
 
@@ -1988,6 +1991,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             return adds, upds, rems
         adds, redates, rems = pair_history_redates(adds, rems, _typed_tokens)
         redates = _filter_manual_block(redates, manual_blocks_A | manual_blocks_B)
+        redates = _filter_viewing_blocks(redates, viewings)
         if redates:
             planned_redates[side].extend(redates)
             emit("debug", msg="history.redates.planned", dst=name, feature=feature, count=len(redates))
@@ -2057,6 +2061,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         manual_input_A = list(add_to_A) + list(rem_from_A)
         add_to_A = groups.unblocked(add_to_A, manual_blocks)
         rem_from_A = _filter_manual_block(rem_from_A, manual_blocks)
+        add_to_A = _filter_viewing_blocks(add_to_A, viewings)
+        rem_from_A = _filter_viewing_blocks(rem_from_A, viewings)
         noted = _note_blocked(review_blocked_A, manual_input_A, list(add_to_A) + list(rem_from_A))
         blk = (pre_add - len(add_to_A)) + (pre_rem - len(rem_from_A))
         shown = max(0, blk - len(_reviewed_keys(feature, a, a_cfg.get("_cw_provider_instance"), noted))) if blk else 0
@@ -2070,6 +2076,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         manual_input_B = list(add_to_B) + list(rem_from_B)
         add_to_B = groups.unblocked(add_to_B, manual_blocks)
         rem_from_B = _filter_manual_block(rem_from_B, manual_blocks)
+        add_to_B = _filter_viewing_blocks(add_to_B, viewings)
+        rem_from_B = _filter_viewing_blocks(rem_from_B, viewings)
         noted = _note_blocked(review_blocked_B, manual_input_B, list(add_to_B) + list(rem_from_B))
         blk = (pre_add - len(add_to_B)) + (pre_rem - len(rem_from_B))
         shown = max(0, blk - len(_reviewed_keys(feature, b, b_cfg.get("_cw_provider_instance"), noted))) if blk else 0
