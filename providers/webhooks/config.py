@@ -32,6 +32,7 @@ _SINK_CREDENTIALS: dict[str, tuple[str, ...]] = {
     "scrob": ("api_key",),
     "silo": ("access_token", "refresh_token"),
     "tofa": ("access_token", "refresh_token"),
+    "nuvio": ("access_token", "refresh_token"),
 }
 
 _MEDIA_CREDENTIALS: dict[str, tuple[str, ...]] = {
@@ -128,6 +129,10 @@ def sink_configured(cfg: Mapping[str, Any] | None, sink: str, instance_id: Any =
         from providers.auth._auth_TOFA import is_configured as tofa_configured, provider_block as tofa_block
 
         return tofa_configured(tofa_block(_dict(cfg), normalize_instance_id(instance_id)))
+    if key == "nuvio":
+        from providers.auth._auth_NUVIO import is_configured as nuvio_configured
+
+        return nuvio_configured(scrobble_sink_config(_dict(cfg), key, instance_id)[key])
     if key == "crosswatch":
         block = get_provider_block(_dict(cfg), key, normalize_instance_id(instance_id))
         value = block.get("enabled")

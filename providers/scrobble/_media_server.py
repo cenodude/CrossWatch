@@ -118,6 +118,9 @@ class MediaServerSink:
     def _deliver(self, adapter: Any, item: dict[str, Any], complete: bool, progress: float, destination: dict[str, Any], played_at: int) -> dict[str, Any]:
         raise NotImplementedError
 
+    def _delivery_item(self, event: ScrobbleEvent, item: dict[str, Any]) -> dict[str, Any]:
+        return item
+
     def _delivery_context(self, adapter: Any) -> Any:
         return None
 
@@ -229,7 +232,7 @@ class MediaServerSink:
                     if event.action == "start" and sent[1] == "start" and abs(progress - sent[2]) < step:
                         reason = "duplicate" if progress == sent[2] else "progress_step_not_reached"
                         return {"ok": True, "skipped": True, "reason": reason}
-                result = self._deliver(adapter, item, complete, progress, route_destination(cfg), _played_at(event))
+                result = self._deliver(adapter, self._delivery_item(event, item), complete, progress, route_destination(cfg), _played_at(event))
                 outcome = f"skipped reason={result.get('reason') or result.get('error')}" if result.get("skipped") or not result.get("ok") else "written"
                 _log(f"{self.name} delivery {'watched' if complete else 'progress'} {item.get('type')} '{event.title or ''}' "
                      f"p={progress:.1f} inst={self._instance_id} -> {outcome}", "DEBUG")

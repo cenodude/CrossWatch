@@ -13,7 +13,7 @@ from cw_platform.id_map import ids_from, minimal as id_minimal, unified_keys_fro
 from providers.sync._log import log as cw_log
 from providers.sync.stremio._common import read_progress
 
-from ._common import canonical_item_key, enrich_external_ids, epoch_ms, library_lock, make_item, payload_item_key, pull_library_rows, resolve_content_id_for_item, rpc, selected_profile_id, unresolved_result_keys
+from ._common import canonical_item_key, enrich_external_ids, epoch_ms, item_alias_keys, library_lock, make_item, on_watchlist, payload_item_key, pull_library_rows, resolve_content_id_for_item, rpc, selected_profile_id, unresolved_result_keys
 
 _METADATA_FIELDS = (
     "name",
@@ -27,6 +27,7 @@ _METADATA_FIELDS = (
     "addon_base_url",
     "added_at",
 )
+WRITE_BATCH = 500
 
 
 def _info(event: str, **fields: Any) -> None:
@@ -219,9 +220,13 @@ def build_index(adapter: Any, *, reporting: bool = False) -> dict[str, dict[str,
     rows = pull_library_rows(adapter)
     out: dict[str, dict[str, Any]] = {}
     skipped = 0
+    other_status = 0
     tick = read_progress(adapter, "watchlist", len(rows), enabled=reporting)
     for done, row in enumerate(rows):
         tick(done)
+        if not on_watchlist(row):
+            other_status += 1
+            continue
         key, item, reason = _item_from_row(adapter, row)
         if not key or not item:
             if reason:
@@ -230,7 +235,7 @@ def build_index(adapter: Any, *, reporting: bool = False) -> dict[str, dict[str,
             continue
         out[key] = item
     tick(len(rows))
-    _info("index_done", count=len(out), rows=len(rows), skipped=skipped)
+    _info("index_done", count=len(out), rows=len(rows), skipped=skipped, other_status=other_status)
     return out
 
 
@@ -242,26 +247,60 @@ def sync_index(adapter: Any) -> dict[str, dict[str, Any]]:
     return {canonical_item_key(item): item for item in index.values()}
 
 
-def _pull_remote_by_key(adapter: Any) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
-    rows = pull_library_rows(adapter)
-    items: dict[str, dict[str, Any]] = {}
-    remote: dict[str, dict[str, Any]] = {}
-    for index, row in enumerate(rows):
-        key, item, _reason = _item_from_row(adapter, row)
-        if key and item and key not in items:
-            items[key] = item
-            remote[key] = _remote_for_row(row)
-        else:
-            remote[f"row:{index}"] = _remote_for_row(row)
-    return items, remote
+def _keyed_rows(adapter: Any, rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        key, _item, _reason = _item_from_row(adapter, row)
+        if key and (key not in out or on_watchlist(row) and not on_watchlist(out[key])):
+            out[key] = row
+    return out
+
+
+def _existing_row(keyed: Mapping[str, dict[str, Any]], item: Mapping[str, Any], *keys: str) -> dict[str, Any] | None:
+    found = [keyed[key] for key in dict.fromkeys((*keys, *item_alias_keys(item))) if key in keyed]
+    return next((row for row in found if on_watchlist(row)), found[0] if found else None)
+
+
+def _with_imdb_id(adapter: Any, item: Mapping[str, Any], payload: Mapping[str, Any]) -> dict[str, Any]:
+    ids = dict(ids_from(item))
+    if not ids.get("imdb"):
+        entity = "movie" if payload["content_type"] == "movie" else "tv"
+        found = enrich_external_ids(adapter, {"ids": ids, "_nuvio_content_id": payload["content_id"]}, entity=entity)
+        ids = dict(found.get("ids") or {})
+    return {"type": id_minimal(item).get("type"), "ids": ids}
+
+
+def _push_rows(adapter: Any, rows: Mapping[tuple[str, str], Mapping[str, Any]]) -> set[tuple[str, str]]:
+    failed: set[tuple[str, str]] = set()
+    pending = list(rows)
+    for start in range(0, len(pending), WRITE_BATCH):
+        batch = pending[start:start + WRITE_BATCH]
+        try:
+            rpc(adapter, "sync_push_library_items", {"p_profile_id": selected_profile_id(adapter), "p_items": [dict(rows[key]) for key in batch]})
+        except Exception as exc:
+            _warn("write_failed", op="add", error_type=exc.__class__.__name__, count=len(batch))
+            failed.update(batch)
+    return failed
+
+
+def _delete_rows(adapter: Any, keys: list[tuple[str, str]]) -> set[tuple[str, str]]:
+    failed: set[tuple[str, str]] = set()
+    for start in range(0, len(keys), WRITE_BATCH):
+        batch = keys[start:start + WRITE_BATCH]
+        try:
+            rpc(adapter, "sync_delete_library_items", {
+                "p_profile_id": selected_profile_id(adapter),
+                "p_keys": [{"content_id": content_id, "content_type": content_type} for content_type, content_id in batch],
+            })
+        except Exception as exc:
+            _warn("write_failed", op="remove", error_type=exc.__class__.__name__, count=len(batch))
+            failed.update(batch)
+    return failed
 
 
 def _merge_metadata(existing: Mapping[str, Any] | None, incoming: Mapping[str, Any]) -> dict[str, Any]:
     out = dict(existing or {})
     for key, value in incoming.items():
-        if key in {"content_id", "content_type"}:
-            out[key] = value
-            continue
         if out.get(key) in (None, "", []) and value not in (None, "", []):
             out[key] = value
     if not out.get("name"):
@@ -292,71 +331,75 @@ def _result(ok: bool, count: int, attempted: int, confirmed: list[str], unresolv
 def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = False) -> dict[str, Any]:
     src = [dict(x or {}) for x in items or [] if isinstance(x, Mapping)]
     with library_lock(adapter):
-        current, remote = _pull_remote_by_key(adapter)
+        rows = [dict(row) for row in pull_library_rows(adapter)]
+        keyed = _keyed_rows(adapter, rows)
+        imdb_rows = any(str(row.get("content_id") or "").startswith("tt") for row in rows)
         unresolved: list[dict[str, Any]] = []
         results: list[dict[str, Any]] = []
-        changed = False
-        attempted = 0
-        pending_keys: list[str] = []
-        verify_keys: list[str] = []
-        pending_items: list[dict[str, Any]] = []
+        writes: dict[tuple[str, str], dict[str, Any]] = {}
+        pending: list[tuple[dict[str, Any], str, str, tuple[str, str]]] = []
+        created: set[tuple[str, str]] = set()
         confirmed_destinations: dict[str, dict[str, Any]] = {}
 
         for item in src:
             key = canonical_item_key(item)
             payload, reason = _remote_for_item(adapter, item)
+            row = _existing_row(keyed, _with_imdb_id(adapter, item, payload) if imdb_rows else item, payload_item_key(payload), key) if payload else None
+            if row is not None and not on_watchlist(row):
+                payload, reason = None, "nuvio_other_library_status"
             if payload is None:
                 entry = {"status": "unresolved", "reason": reason or "nuvio_id_missing", "item": id_minimal(item), "key": key, "canonical_key": key}
                 unresolved.append(entry)
                 results.append(entry)
                 continue
-            verify_key = payload_item_key(payload) or key
-            attempted += 1
-            existing = remote.get(verify_key) or remote.get(key)
+            existing = _remote_for_row(row) if row is not None else None
             merged = _merge_metadata(existing, payload)
+            identity = _library_row_identity(merged)
+            verify_key = payload_item_key(merged) or key
+            if row is None:
+                row = {}
+                rows.append(row)
+                keyed[verify_key] = row
+                created.add(identity)
             if existing != merged:
-                remote.pop(key, None)
-                remote[verify_key] = merged
-                changed = True
-            pending_keys.append(key)
-            verify_keys.append(verify_key)
-            pending_items.append(item)
+                row.update(merged)
+                writes[identity] = merged
+            pending.append((item, key, verify_key, identity))
             results.append({"status": "pending" if not dry_run else "dry_run", "item": id_minimal(item), "canonical_key": key})
 
+        attempted = len(pending)
         if dry_run:
             return _result(len(unresolved) == 0, attempted, attempted, [], unresolved, results, 0, dry_run=True)
-        if changed:
-            try:
-                rpc(adapter, "sync_push_library", {"p_profile_id": selected_profile_id(adapter), "p_items": list(remote.values())})
-            except Exception:
-                failed = [
-                    {"status": "failed", "reason": "nuvio_library_replace_failed", "item": id_minimal(item), "key": key, "canonical_key": key}
-                    for item, key in zip(pending_items, pending_keys)
-                ]
-                return _result(False, 0, attempted, [], failed or [{"status": "failed", "reason": "nuvio_library_replace_failed"}], results, 0)
+        failed = _push_rows(adapter, writes)
+        for item, key, _verify_key, identity in pending:
+            if identity in failed:
+                unresolved.append({"status": "failed", "reason": "nuvio_library_write_failed", "item": id_minimal(item), "key": key, "canonical_key": key})
+        sent = [entry for entry in pending if entry[3] not in failed]
 
         if replaying():
-            replace_retained(pull_library_rows, list(remote.values()))
-            return accepted_result(_result(not unresolved, len(pending_keys), attempted, pending_keys, unresolved, results, 0), pending_keys)
+            accepted = [key for _item, key, _verify_key, _identity in sent]
+            replace_retained(pull_library_rows, [row for row in rows if _library_row_identity(row) not in failed & created])
+            return accepted_result(_result(not unresolved, len(accepted), attempted, accepted, unresolved, results, 0), accepted)
 
-        after = build_index(adapter)
+        after = build_index(adapter) if sent else {}
         confirmed = []
-        for key, verify_key in zip(pending_keys, verify_keys):
+        for item, key, verify_key, identity in sent:
             if verify_key in after:
                 confirmed.append(key)
                 confirmed_destinations[key] = {
                     "key": verify_key,
-                    "item": dict(after.get(verify_key) or {}),
-                    "status": "added" if changed else "existing",
+                    "item": dict(after[verify_key]),
+                    "status": "added" if identity in created else "existing",
                 }
-        unresolved.extend({"status": "failed", "reason": "nuvio_library_verification_failed", "item": id_minimal(item), "key": key, "canonical_key": key} for item, key, verify_key in zip(pending_items, pending_keys, verify_keys) if verify_key not in after)
+            else:
+                unresolved.append({"status": "failed", "reason": "nuvio_library_verification_failed", "item": id_minimal(item), "key": key, "canonical_key": key})
         ok = len(unresolved) == 0
-        _info("write_done", op="add", ok=ok, attempted=attempted, confirmed=len(confirmed), unresolved=len(unresolved))
+        _info("write_done", op="add", ok=ok, attempted=attempted, written=len(writes) - len(failed), confirmed=len(confirmed), unresolved=len(unresolved))
         return _result(ok, len(confirmed), attempted, confirmed, unresolved, results, 0, confirmed_destinations=confirmed_destinations)
 
 
 def _library_row_identity(row: Mapping[str, Any]) -> tuple[str, str]:
-    return str(id_minimal({"type": row.get("content_type")})["type"]), str(row.get("content_id") or "").strip()
+    return str(row.get("content_type") or ""), str(row.get("content_id") or "")
 
 
 def _removal_row_for_item(
@@ -396,8 +439,9 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = 
     with library_lock(adapter):
         rows = pull_library_rows(adapter)
         current: dict[int, dict[str, Any]] = {}
-        remote = {index: _remote_for_row(row) for index, row in enumerate(rows)}
         for index, row in enumerate(rows):
+            if not on_watchlist(row):
+                continue
             _, parsed, _ = _item_from_row(adapter, row)
             if parsed:
                 current[index] = parsed
@@ -427,7 +471,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = 
                 results.append({"status": "skipped", "reason": "already_absent", "item": id_minimal(item), "canonical_key": key})
                 continue
             attempted += 1
-            verify_key = _library_row_identity(remote.pop(row_index))
+            verify_key = _library_row_identity(rows[row_index])
             current.pop(row_index, None)
             pending_keys.append(key)
             verify_keys.append(verify_key)
@@ -436,23 +480,21 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = 
 
         if dry_run:
             return _result(len(unresolved) == 0, attempted, attempted, [], unresolved, results, skipped, dry_run=True)
-        if attempted:
-            try:
-                rpc(adapter, "sync_push_library", {"p_profile_id": selected_profile_id(adapter), "p_items": list(remote.values())})
-            except Exception:
-                failed = [
-                    {"status": "failed", "reason": "nuvio_library_replace_failed", "item": id_minimal(item), "key": key, "canonical_key": key}
-                    for item, key in zip(pending_items, pending_keys)
-                ]
-                return _result(False, 0, attempted, [], failed or [{"status": "failed", "reason": "nuvio_library_replace_failed"}], results, skipped)
+        failed = _delete_rows(adapter, verify_keys)
+        for item, key, verify_key in zip(pending_items, pending_keys, verify_keys):
+            if verify_key in failed:
+                unresolved.append({"status": "failed", "reason": "nuvio_library_write_failed", "item": id_minimal(item), "key": key, "canonical_key": key})
+        sent = [entry for entry in zip(pending_items, pending_keys, verify_keys) if entry[2] not in failed]
 
         if replaying():
-            replace_retained(pull_library_rows, list(remote.values()))
-            return _result(not unresolved, len(pending_keys), attempted, pending_keys, unresolved, results, skipped)
+            gone = {verify_key for _item, _key, verify_key in sent}
+            replace_retained(pull_library_rows, [row for row in rows if _library_row_identity(row) not in gone])
+            accepted = [key for _item, key, _verify_key in sent]
+            return _result(not unresolved, len(accepted), attempted, accepted, unresolved, results, skipped)
 
-        after = {_library_row_identity(row) for row in pull_library_rows(adapter)}
+        after = {_library_row_identity(row) for row in pull_library_rows(adapter)} if sent else set()
         confirmed: list[str] = []
-        for item, key, verify_key in zip(pending_items, pending_keys, verify_keys):
+        for item, key, verify_key in sent:
             if key and verify_key not in after:
                 confirmed.append(key)
             else:

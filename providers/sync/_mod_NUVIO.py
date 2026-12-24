@@ -27,7 +27,7 @@ from .nuvio import _watchlist as feat_watchlist
 from .nuvio._common import pull_library_rows, pull_watch_progress_rows, pull_watched_rows
 from cw_platform.provider_instances import normalize_instance_id
 
-__VERSION__ = "0.8"
+__VERSION__ = "1.0"
 __all__ = ["get_manifest", "NUVIOModule", "OPS"]
 
 if "ctx" not in globals():
@@ -77,12 +77,10 @@ def get_manifest() -> Mapping[str, Any]:
         "version": __VERSION__,
         "type": "sync",
         "bidirectional": True,
-        "experimental": True,
         "features": _features_flags(),
         "requires": [],
         "capabilities": {
             "bidirectional": True,
-            "experimental": True,
             "verify_after_write": True,
             "provides_ids": True,
             "index_semantics": "present",

@@ -11,7 +11,7 @@ from cw_platform.orchestrator import Orchestrator
 from providers.metadata import _meta_TMDB
 from providers.sync import _mod_NUVIO
 from providers.sync.nuvio import _watchlist
-from providers.tests.test_nuvio_watchlist import FakeAdapter
+from providers.tests.test_nuvio_watchlist import FakeAdapter, library_writes
 from test_orchestrator_oneway_watchlist import FakeOps
 
 
@@ -60,7 +60,7 @@ def test_removal_uses_nuvio_stored_identity(
 
     assert not Orchestrator(cfg).run()["errors"]
     assert adapter.client.rows
-    assert not any(name == "sync_push_library" for name, _ in adapter.client.calls)
+    assert not library_writes(adapter.client)
     if deleted_side == "source":
         source.index.clear()
     else:
@@ -72,9 +72,9 @@ def test_removal_uses_nuvio_stored_identity(
     assert not source.index
     assert not source.add_calls
     assert len(source.remove_calls) == (1 if deleted_side == "target" else 0)
-    expected_pushes = 1 if deleted_side == "source" else 0
-    assert sum(name == "sync_push_library" for name, _ in adapter.client.calls) == expected_pushes
+    expected = ["sync_delete_library_items"] if deleted_side == "source" else []
+    assert library_writes(adapter.client) == expected
     assert not Orchestrator(cfg).run()["errors"]
-    assert sum(name == "sync_push_library" for name, _ in adapter.client.calls) == expected_pushes
+    assert library_writes(adapter.client) == expected
     assert not source.index and not source.add_calls
     assert len(source.remove_calls) == (1 if deleted_side == "target" else 0)

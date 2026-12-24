@@ -7,6 +7,14 @@ from typing import Any
 import pytest
 
 
+def row_key(row: Mapping[str, Any]) -> tuple[str, str]:
+    return str(row["content_id"]), str(row["content_type"])
+
+
+def library_writes(client: Any) -> list[str]:
+    return [name for name, _ in client.calls if name != "sync_pull_library"]
+
+
 class FakeClient:
     def __init__(self, rows: list[dict[str, Any]] | None = None):
         self.rows = list(rows or [])
@@ -20,10 +28,19 @@ class FakeClient:
             offset = int(body.get("p_offset") or 0)
             limit = int(body.get("p_limit") or 500)
             return self.rows[offset : offset + limit]
-        if name == "sync_push_library":
-            self.rows = [dict(row) for row in body.get("p_items") or []]
+        if name == "sync_push_library_items":
+            for entry in body.get("p_items") or []:
+                row = next((row for row in self.rows if row_key(row) == row_key(entry)), None)
+                if row is None:
+                    self.rows.append({"status": "plantowatch", **entry})
+                else:
+                    row.update(entry)
             return {}
-        return {}
+        if name == "sync_delete_library_items":
+            gone = {row_key(entry) for entry in body.get("p_keys") or []}
+            self.rows = [row for row in self.rows if row_key(row) not in gone]
+            return {}
+        raise AssertionError(f"unexpected call {name}")
 
 
 class FakeAdapter:
@@ -36,7 +53,7 @@ class FakeAdapter:
 class NonPersistingClient(FakeClient):
     def request_json(self, method: str, path: str, *, payload: Mapping[str, Any] | None = None, **kwargs: Any) -> Any:
         name = path.rsplit("/", 1)[-1]
-        if name == "sync_push_library":
+        if name in {"sync_push_library_items", "sync_delete_library_items"}:
             self.calls.append((name, dict(payload or {})))
             return {}
         return super().request_json(method, path, payload=payload, **kwargs)
@@ -68,10 +85,10 @@ def test_watchlist_add_preserves_existing_library_rows_and_verifies() -> None:
 
     assert result["ok"] is True
     assert set(result["confirmed_keys"]) == {"tmdb:1396#show"}
-    push = [body for name, body in adapter.client.calls if name == "sync_push_library"][0]
-    assert [row["content_id"] for row in push["p_items"]] == ["tt0137523", "tmdb:1396"]
-    assert push["p_items"][0]["poster"] == "poster.jpg"
-    assert push["p_items"][1]["content_type"] == "series"
+    push = [body for name, body in adapter.client.calls if name == "sync_push_library_items"][0]
+    assert [(row["content_id"], row["content_type"]) for row in push["p_items"]] == [("tmdb:1396", "series")]
+    assert [row["content_id"] for row in adapter.client.rows] == ["tt0137523", "tmdb:1396"]
+    assert adapter.client.rows[0]["poster"] == "poster.jpg"
 
 
 def test_watchlist_add_preserves_unrecognized_library_rows() -> None:
@@ -102,7 +119,7 @@ def test_watchlist_add_uses_canonical_id_for_verification() -> None:
 
     assert result["ok"] is True
     assert result["confirmed_keys"] == ["tmdb:550"]
-    push = [body for name, body in adapter.client.calls if name == "sync_push_library"][0]
+    push = [body for name, body in adapter.client.calls if name == "sync_push_library_items"][0]
     assert push["p_items"][0]["content_id"] == "tmdb:550"
 
 
@@ -129,7 +146,7 @@ def test_watchlist_add_resolves_imdb_to_tmdb_content_id_when_tmdb_configured(mon
     assert result["ok"] is True
     assert result["confirmed_keys"] == ["imdb:tt0137523"]
     assert result["confirmed_destinations"]["imdb:tt0137523"]["key"] == "tmdb:550"
-    push = [body for name, body in adapter.client.calls if name == "sync_push_library"][0]
+    push = [body for name, body in adapter.client.calls if name == "sync_push_library_items"][0]
     assert push["p_items"][0]["content_id"] == "tmdb:550"
 
 
@@ -141,7 +158,7 @@ def test_watchlist_add_skips_tmdb_enrichment_without_metadata_config() -> None:
     result = _watchlist.add(adapter, [{"type": "movie", "ids": {"tmdb": "550"}, "title": "Fight Club"}])
 
     assert result["ok"] is True
-    push = [body for name, body in adapter.client.calls if name == "sync_push_library"][0]
+    push = [body for name, body in adapter.client.calls if name == "sync_push_library_items"][0]
     assert "poster" not in push["p_items"][0]
 
 
@@ -182,7 +199,7 @@ def test_watchlist_add_enriches_nuvio_payload_from_configured_tmdb(monkeypatch: 
     result = _watchlist.add(adapter, [{"type": "movie", "ids": {"tmdb": "550"}, "title": "Fight Club"}])
 
     assert result["ok"] is True
-    push = [body for name, body in adapter.client.calls if name == "sync_push_library"][0]
+    push = [body for name, body in adapter.client.calls if name == "sync_push_library_items"][0]
     row = push["p_items"][0]
     assert row["poster"] == "https://image.tmdb.org/t/p/w780/poster.jpg"
     assert row["background"] == "https://image.tmdb.org/t/p/w1280/backdrop.jpg"
@@ -212,7 +229,7 @@ def test_watchlist_add_resolves_tvdb_to_tmdb_content_id_when_tmdb_configured(mon
 
     assert result["ok"] is True
     assert result["confirmed_keys"] == ["tvdb:355567"]
-    push = [body for name, body in adapter.client.calls if name == "sync_push_library"][0]
+    push = [body for name, body in adapter.client.calls if name == "sync_push_library_items"][0]
     assert push["p_items"][0]["content_id"] == "tmdb:69478"
     assert push["p_items"][0]["content_type"] == "series"
 
@@ -239,7 +256,7 @@ def test_watchlist_read_enriches_tmdb_rows_with_external_ids(monkeypatch: Any) -
     assert item["ids"] == {"tmdb": "550", "imdb": "tt0137523"}
 
 
-def test_watchlist_remove_full_replaces_library_without_removed_item() -> None:
+def test_watchlist_remove_deletes_only_the_removed_item() -> None:
     from providers.sync.nuvio import _watchlist
 
     adapter = FakeAdapter(
@@ -253,8 +270,9 @@ def test_watchlist_remove_full_replaces_library_without_removed_item() -> None:
 
     assert result["ok"] is True
     assert result["confirmed_keys"] == ["imdb:tt0137523"]
-    push = [body for name, body in adapter.client.calls if name == "sync_push_library"][0]
-    assert [row["content_id"] for row in push["p_items"]] == ["tmdb:1396"]
+    delete = [body for name, body in adapter.client.calls if name == "sync_delete_library_items"][0]
+    assert delete == {"p_profile_id": 1, "p_keys": [{"content_id": "tt0137523", "content_type": "movie"}]}
+    assert [row["content_id"] for row in adapter.client.rows] == ["tmdb:1396"]
 
 
 def test_watchlist_failed_verification_reports_numeric_errors() -> None:
@@ -288,7 +306,7 @@ def test_watchlist_remove_matches_stored_imdb_row(content_type: str, item_type: 
     assert result["skipped"] == 0
     if dry_run:
         assert adapter.client.rows == rows
-        assert not any(name == "sync_push_library" for name, _ in adapter.client.calls)
+        assert not library_writes(adapter.client)
         assert result["confirmed_keys"] == []
     else:
         expected_key = "tmdb:6435" if item_type == "movie" else "tmdb:6435#show"
@@ -322,6 +340,30 @@ def test_watchlist_remove_keeps_imdb_identity_with_metadata_configured(monkeypat
     assert adapter.client.rows == []
 
 
+@pytest.mark.parametrize("status", ["watching", "plantowatch"])
+@pytest.mark.parametrize(("content_type", "item_type"), [("series", "show"), ("movie", "movie")])
+def test_watchlist_add_finds_an_imdb_row_from_a_tmdb_only_item(monkeypatch: Any, status: str, content_type: str, item_type: str) -> None:
+    from providers.metadata import _meta_TMDB
+    from providers.sync.nuvio import _watchlist
+
+    class FakeTmdb:
+        def __init__(self, *_: Any, **__: Any) -> None:
+            pass
+
+        def fetch(self, **_: Any) -> dict[str, Any]:
+            return {"ids": {"tmdb": "6435", "imdb": "tt0120791"}}
+
+    adapter = FakeAdapter([{"content_id": "tt0120791", "content_type": content_type, "name": "Example", "status": status}])
+    adapter.config["tmdb"] = {"api_key": "tmdb-key"}
+    monkeypatch.setattr(_meta_TMDB, "TmdbProvider", FakeTmdb)
+    monkeypatch.setattr(_watchlist, "_tmdb_enrichment", lambda *_args, **_kwargs: {})
+
+    result = _watchlist.add(adapter, [{"type": item_type, "ids": {"tmdb": "6435"}, "title": "Example"}])
+
+    assert [row["content_id"] for row in adapter.client.rows] == ["tt0120791"]
+    assert [row["reason"] for row in result["unresolved"]] == (["nuvio_other_library_status"] if status == "watching" else [])
+
+
 @pytest.mark.parametrize("native", [False, True])
 def test_watchlist_remove_does_not_guess_between_alias_rows(native: bool) -> None:
     from providers.sync.nuvio import _watchlist
@@ -346,7 +388,7 @@ def test_watchlist_remove_does_not_guess_between_alias_rows(native: bool) -> Non
         assert result["unresolved_keys"] == ["tmdb:6435"]
         assert result["unresolved"][0]["reason"] == "nuvio_id_ambiguous"
         assert adapter.client.rows == rows
-        assert not any(name == "sync_push_library" for name, _ in adapter.client.calls)
+        assert not library_writes(adapter.client)
 
 
 @pytest.mark.parametrize("same_id", [False, True])
@@ -410,7 +452,7 @@ def test_watchlist_remove_does_not_match_title_and_year() -> None:
     assert result["ok"] is False
     assert result["unresolved"][0]["reason"] == "nuvio_id_missing"
     assert adapter.client.rows == rows
-    assert not any(name == "sync_push_library" for name, _ in adapter.client.calls)
+    assert not library_writes(adapter.client)
 
 
 @pytest.mark.parametrize("requested_ids", [{"imdb": "tt0120791"}, {"tvdb": "1946"}])
@@ -458,7 +500,7 @@ def test_watchlist_remove_rejects_conflicting_external_ids(monkeypatch: Any) -> 
     assert result["attempted"] == result["skipped"] == 0
     assert result["unresolved"][0]["reason"] == "nuvio_id_conflict"
     assert adapter.client.rows == rows
-    assert not any(name == "sync_push_library" for name, _ in adapter.client.calls)
+    assert not library_writes(adapter.client)
 
 
 def test_watchlist_remove_batch_does_not_count_aliases_twice() -> None:
@@ -481,4 +523,84 @@ def test_watchlist_remove_batch_does_not_count_aliases_twice() -> None:
     assert result["skipped"] == 1
     assert result["confirmed_keys"] == ["tmdb:6435", "tmdb:999"]
     assert adapter.client.rows == []
-    assert sum(name == "sync_push_library" for name, _ in adapter.client.calls) == 1
+    assert library_writes(adapter.client) == ["sync_delete_library_items"]
+
+
+def test_watchlist_counts_only_plan_to_watch_rows() -> None:
+    from providers.sync.nuvio import _watchlist
+
+    statuses = [None, "", "plantowatch", "watching", "completed", "hold", "dropped"]
+    adapter = FakeAdapter([{"content_id": f"tmdb:{n}", "content_type": "movie", "name": "Title", "status": status} for n, status in enumerate(statuses, 1)])
+
+    assert sorted(_watchlist.build_index(adapter)) == ["tmdb:1", "tmdb:2", "tmdb:3"]
+
+
+def test_watchlist_leaves_titles_with_another_status_alone() -> None:
+    from providers.sync.nuvio import _watchlist
+
+    rows = [{"content_id": "tt0137523", "content_type": "movie", "name": "Fight Club", "status": "completed"}]
+    adapter = FakeAdapter(rows)
+    item = {"type": "movie", "ids": {"tmdb": "550", "imdb": "tt0137523"}, "title": "Fight Club"}
+
+    added = _watchlist.add(adapter, [item])
+    removed = _watchlist.remove(adapter, [item])
+
+    assert [row["reason"] for row in added["unresolved"]] == ["nuvio_other_library_status"]
+    assert removed["results"][0]["reason"] == "already_absent"
+    assert adapter.client.rows == rows
+    assert not library_writes(adapter.client)
+
+
+def test_watchlist_add_uses_the_existing_imdb_row() -> None:
+    from providers.sync.nuvio import _watchlist
+
+    adapter = FakeAdapter([{"content_id": "tt0137523", "content_type": "movie", "name": "Fight Club", "logo": "logo.png", "release_info": "1999"}])
+
+    result = _watchlist.add(adapter, [{"type": "movie", "ids": {"tmdb": "550", "imdb": "tt0137523"}, "title": "Fight Club", "year": 1999}])
+
+    assert result["confirmed_keys"] == ["tmdb:550"]
+    assert result["confirmed_destinations"]["tmdb:550"]["key"] == "imdb:tt0137523"
+    assert result["confirmed_destinations"]["tmdb:550"]["status"] == "existing"
+    assert [row["content_id"] for row in adapter.client.rows] == ["tt0137523"]
+    assert not library_writes(adapter.client)
+
+
+def test_watchlist_writes_keep_rows_added_after_the_read() -> None:
+    from providers.sync.nuvio import _watchlist
+
+    class RacingClient(FakeClient):
+        def request_json(self, method: str, path: str, **kwargs: Any) -> Any:
+            if "sync_pull_library" not in path and not any(row["content_id"] == "tmdb:9" for row in self.rows):
+                self.rows.append({"content_id": "tmdb:9", "content_type": "movie", "name": "Added in the app"})
+            return super().request_json(method, path, **kwargs)
+
+    adapter = FakeAdapter()
+    adapter.client = RacingClient([{"content_id": "tmdb:1", "content_type": "movie", "name": "First"}])
+    assert _watchlist.add(adapter, [{"type": "movie", "ids": {"tmdb": "2"}, "title": "Second"}])["ok"]
+    adapter.client.rows = [row for row in adapter.client.rows if row["content_id"] != "tmdb:9"]
+    assert _watchlist.remove(adapter, [{"type": "movie", "ids": {"tmdb": "1"}}])["ok"]
+
+    assert sorted(row["content_id"] for row in adapter.client.rows) == ["tmdb:2", "tmdb:9"]
+
+
+def test_watchlist_sends_large_changes_in_batches_and_reports_the_failed_one() -> None:
+    from providers.sync.nuvio import _watchlist
+
+    class FailingClient(FakeClient):
+        def request_json(self, method: str, path: str, *, payload: Mapping[str, Any] | None = None, **kwargs: Any) -> Any:
+            entries = (payload or {}).get("p_items") or (payload or {}).get("p_keys") or []
+            if any(entry["content_id"] == "tmdb:501" for entry in entries):
+                self.calls.append((path.rsplit("/", 1)[-1], dict(payload or {})))
+                raise RuntimeError("failed")
+            return super().request_json(method, path, payload=payload, **kwargs)
+
+    adapter = FakeAdapter()
+    adapter.client = FailingClient()
+    items = [{"type": "movie", "ids": {"tmdb": str(n)}, "title": "Title"} for n in range(1, 521)]
+
+    result = _watchlist.add(adapter, [*items, items[0]])
+
+    assert [len(body["p_items"]) for name, body in adapter.client.calls if name == "sync_push_library_items"] == [500, 20]
+    assert len(result["confirmed_keys"]) == len(adapter.client.rows) == 500
+    assert {row["reason"] for row in result["unresolved"]} == {"nuvio_library_write_failed"}
+    assert len(result["unresolved_keys"]) == 20
