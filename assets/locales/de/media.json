@@ -1664,7 +1664,8 @@
       "present": "Plex-Cloud: bereits gesehen, unverändert",
       "cached": "Plex-Cloud: bereits bestätigt",
       "pending": "Plex-Cloud: Datumskorrektur ausstehend",
-      "fallback": "Ausweichen auf Plex Discover"
+      "fallback": "Ausweichen auf Plex Discover",
+      "queued": "Plex-Cloud: eingereiht"
     },
     "matches": {
       "firstOnly": "Nur die ersten Kandidaten werden angezeigt."
@@ -3413,6 +3414,9 @@
       "selectedRows_other": "{{count}} ausgewählte {{kind}}-Zeilen",
       "discover": "Gesehen-Status über Plex Discover als Ausweichlösung",
       "discoverHelp": "Nur für diese Kopie. Titel, die in Plex fehlen, können im verbundenen Konto mit ihrem ursprünglichen Datum als gesehen markiert werden. Bestehende Cloud-Wiedergaben bleiben unverändert. Verwaltete oder gewechselte Home-Benutzer werden nicht unterstützt. Unsichere Schreibvorgänge müssen eventuell von Hand geprüft werden.",
+      "queued_one": "{{count}} Titel für die Plex-Cloud eingereiht, wird im Hintergrund in etwa {{time}} geschrieben",
+      "queued_other": "{{count}} Titel für die Plex-Cloud eingereiht, werden im Hintergrund in etwa {{time}} geschrieben",
+      "queueCancelConfirm": "Diese Plex-Cloud-Warteschlange leeren?\n\nBereits geschriebene Titel bleiben in Plex. Der Rest wird nur geschrieben, wenn du ihn erneut sendest.",
       "ratingNote_one": "{{supported}} unterstützt; {{count}} nicht unterstützte Bewertung wird nicht gesendet",
       "ratingNote_other": "{{supported}} unterstützt; {{count}} nicht unterstützte Bewertungen werden nicht gesendet",
       "matched": "{{matched}} von {{total}} ausgewählt",

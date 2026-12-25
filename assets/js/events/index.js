@@ -63,7 +63,7 @@ const cloudResultsHTML = (e) => {
   const detail = detailOf(e);
   const rows = Array.isArray(detail.cloud_results) ? detail.cloud_results.filter(row => row && typeof row === "object") : [];
   const omitted = Number(detail.cloud_results_omitted || 0);
-  const labels = {dated:T("events.cloud.dated"),present:T("events.cloud.present"),cached:T("events.cloud.cached"),plex_discover_date_pending:T("events.cloud.pending")};
+  const labels = {dated:T("events.cloud.dated"),present:T("events.cloud.present"),cached:T("events.cloud.cached"),plex_discover_date_pending:T("events.cloud.pending"),queued:T("events.cloud.queued")};
   const counts = detail.cloud_outcome_counts && typeof detail.cloud_outcome_counts === "object" ? detail.cloud_outcome_counts : {};
   return rows.length || omitted ? `<span class="ev-tl-desc"><strong>${TH("events.cloud.fallback")}</strong>${Object.entries(counts).map(([outcome, count]) => `<span>${esc(labels[outcome] || outcome)}: ${esc(count)}; </span>`).join("")}${rows.map(row => `<span><br>${esc(row.title || row.key)}: ${esc(labels[row.outcome] || row.reason || row.outcome)}</span>`).join("")}${omitted ? `<span><br>${omitted} additional item details omitted; totals include all outcomes.</span>` : ""}</span>` : "";
 };

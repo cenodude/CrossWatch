@@ -10,7 +10,7 @@ from typing import Any, Mapping
 from cw_platform.run_control import cancel_requested, SyncCancelled
 from . import _common as common
 from .._log import log as cw_log
-from ._discover_history import Writer, CloudError, _HISTORY_QUERY, _LOCK
+from ._discover_history import Writer, CloudError, _HISTORY_QUERY, _LOCK, pending_plays, undated_play
 
 _CACHE_NAME = "plex_cloud_history.metadata.json"
 _CACHE_VERSION = 1
@@ -134,6 +134,11 @@ def read(adapter: Any) -> tuple[list[dict[str, Any]], int]:
                 metadata[key] = row
             return metadata[key]
 
+        def page(after: str | None) -> tuple[dict[str, Any], list[dict[str, dict[str, Any]]]]:
+            earlier = pending_plays(writer.uuid)
+            data = writer._gql(_HISTORY_QUERY, {"id": writer.uuid, "after": after})
+            return data, [earlier, pending_plays(writer.uuid)]
+
         after = None
         cursors: set[str] = set()
         seen: set[str] = set()
@@ -142,7 +147,7 @@ def read(adapter: Any) -> tuple[list[dict[str, Any]], int]:
         normalized: dict[str, dict[str, Any] | None] = {}
         while True:
             _cancel()
-            data = call(writer._gql, _HISTORY_QUERY, {"id": writer.uuid, "after": after})
+            data, waiting = call(page, after)
             history = (data.get("user") or {}).get("watchHistory")
             if not isinstance(history, dict) or not isinstance(history.get("nodes"), list):
                 raise CloudError("plex_discover_history_unavailable")
@@ -162,6 +167,8 @@ def read(adapter: Any) -> tuple[list[dict[str, Any]], int]:
                 seen.add(activity)
                 if not key:
                     unmatched += 1
+                    continue
+                if any(key in pending and undated_play(pending[key], node) for pending in waiting):
                     continue
                 if key not in normalized and key in cached:
                     normalized[key] = cached[key]["item"]

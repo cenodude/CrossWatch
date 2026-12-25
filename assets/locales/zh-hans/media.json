@@ -1664,7 +1664,8 @@
       "present": "Plex 云端：已看过，未变更",
       "cached": "Plex 云端：先前已确认",
       "pending": "Plex 云端：日期修复待处理",
-      "fallback": "Plex Discover 备援"
+      "fallback": "Plex Discover 备援",
+      "queued": "Plex 云端：已排队"
     },
     "matches": {
       "firstOnly": "只显示前几个候选项目。"
@@ -3413,6 +3414,9 @@
       "selectedRows_other": "已选取 {{count}} 列{{kind}}",
       "discover": "Plex Discover 已看状态备援",
       "discoverHelp": "仅限此次复制。Plex 上缺少的项目可能会以原始观看日期在已连接的账号中标记为已看。现有的云端播放记录不会变更。不支持受管理或切换的家庭用户。不确定的写入可能需要手动检查。",
+      "queued_one": "{{count}} 个条目已排队等待写入 Plex 云端，约 {{time}}内在后台写入",
+      "queued_other": "{{count}} 个条目已排队等待写入 Plex 云端，约 {{time}}内在后台写入",
+      "queueCancelConfirm": "要清空此 Plex 云端队列吗？\n\n已写入的条目会保留在 Plex 中。其余条目只有在你重新发送后才会写入。",
       "ratingNote_one": "支持 {{supported}}；{{count}} 个不支持的分数不会发送",
       "ratingNote_other": "支持 {{supported}}；{{count}} 个不支持的分数不会发送",
       "matched": "已选取 {{total}} 个中的 {{matched}} 个",

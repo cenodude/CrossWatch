@@ -4,13 +4,14 @@
 from __future__ import annotations
 
 from .._path_matching import path_fallback, resolve_path
-from . import _discover_history
+from . import _cloud_queue, _discover_history
 from cw_platform import capture_mode
 from cw_platform.interactive_reads import retained_read, replace_retained, replaying, use_review_reads
 
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+import sqlite3
 import re
 import time
 from datetime import datetime, timezone
@@ -1823,6 +1824,55 @@ def _maybe_trace_snapshot(cat: HistoryCatalog, allow: set[str], snapshot: Mappin
         pass
 
 
+_CLOUD_LOCK_WAIT = 30.0
+_CLOUD_QUEUE_REASONS = frozenset({"plex_discover_rate_limited", "plex_discover_busy"})
+
+
+def _cloud_backlog(queue: _cloud_queue.CloudQueue | None) -> bool:
+    if queue is None:
+        return False
+    try:
+        return queue.count() > 0
+    except (OSError, sqlite3.Error) as exc:
+        _warn("cloud_queue_unreadable", error=type(exc).__name__)
+        return False
+
+
+def _queue_cloud_writes(adapter: Any, queue: _cloud_queue.CloudQueue, writer: _discover_history.Writer,
+                        waiting: list[tuple[Mapping[str, Any], str, int]], meta: dict[str, Any],
+                        unresolved: list[dict[str, Any]]) -> None:
+    failed: dict[str, str] = {}
+    problem = ""
+    try:
+        scope, instance = _cloud_queue.identity(adapter.config)
+        rows = [(_discover_history._signature(item), item, ts) for item, _key, ts in waiting]
+        failed = queue.put(rows, run_id=str(log_run_id.get() or os.environ.get("CW_RUN_ID") or ""), replace=scope == _cloud_queue.MANUAL, meta={
+            "scope": scope,
+            "instance": instance,
+            "account": writer._account(),
+        })
+    except _discover_history.CloudError as exc:
+        problem = str(exc)
+    except (OSError, sqlite3.Error) as exc:
+        _warn("cloud_queue_failed", error=type(exc).__name__, count=len(waiting))
+        problem = "plex_discover_rate_limited"
+    queued = 0
+    for item, key, _ts in waiting:
+        reason = problem or failed.get(_discover_history._signature(item), "")
+        meta["cloud_outcomes"][key] = reason or _cloud_queue.QUEUED
+        if not reason:
+            queued += 1
+        if not reason or reason in _discover_history.NON_STRIKE_REASONS:
+            meta["deferred_keys"].append(key)
+            meta["skipped_keys"].append(key)
+        if reason:
+            unresolved.append({"item": id_minimal(item), "key": key, "hint": reason, "reason": reason})
+            meta["unresolved_keys"].append(key)
+            _bump_reason(meta, reason)
+    if queued:
+        _info("cloud_queued", count=queued)
+
+
 def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dict[str, Any]]]:
     need_home_scope, did_home_switch, sel_aid, sel_uname = home_scope_enter(adapter)
     meta = _new_write_meta()
@@ -1865,8 +1915,13 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
         episode_catalog_filled = False
         cloud_catalog = None
         cloud_scope_failed = False
-        if _discover_history.enabled(adapter) and not need_home_scope:
+        cloud_queue = _cloud_queue.for_adapter(adapter) if not need_home_scope else None
+        cloud_waiting: list[tuple[Mapping[str, Any], str, int]] = []
+        queueing = cloud_backlog = _cloud_backlog(cloud_queue)
+        on_server: set[str] = set()
+        if _discover_history.enabled(adapter) and not need_home_scope and not queueing:
             cloud_writer = _discover_history.Writer(adapter)
+            cloud_writer.lock_wait = _CLOUD_LOCK_WAIT if cloud_queue is None else 0.0
             for outcome in cloud_writer.repair_pending().values():
                 if outcome not in {"present", "dated"}:
                     _bump_reason(meta, outcome)
@@ -1910,6 +1965,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
             if klass == CLASS_IN_CATALOG_WATCHED and rk:
                 entry = cat.by_rk.get(rk) or {}
                 if entry.get("write_accepted"):
+                    on_server.add(_discover_history._signature(item))
                     meta["accepted_keys"].append(key)
                     meta["accepted_not_seen_live_keys"].append(key)
                     ok += 1
@@ -1922,6 +1978,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
                     meta["date_mismatch_keys"].append(key)
                 elif ds == DATE_EXACT:
                     meta["date_confirmed_keys"].append(key)
+                on_server.add(_discover_history._signature(item))
                 ok += 1
                 continue
 
@@ -1960,7 +2017,14 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
                                     reason = "plex_discover_outside_library_scope"
                         if cloud_writer is None:
                             cloud_writer = _discover_history.Writer(adapter)
+                        if cloud_allowed and queueing:
+                            cloud_waiting.append((item, key, int(ts)))
+                            continue
                         outcome = cloud_writer.add(item, int(ts)) if cloud_allowed else reason
+                        if cloud_queue is not None and outcome in _CLOUD_QUEUE_REASONS:
+                            queueing = True
+                            cloud_waiting.append((item, key, int(ts)))
+                            continue
                         meta["cloud_outcomes"][key] = outcome
                         if outcome in {"present", "dated", "cached"}:
                             ok += int(outcome != "cached")
@@ -1984,6 +2048,9 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
             to_scrobble.append((item, key, str(rk), int(ts)))
 
         resolve_progress.tick(len(item_list), force=True)
+
+        if cloud_waiting and cloud_queue is not None and cloud_writer is not None:
+            _queue_cloud_writes(adapter, cloud_queue, cloud_writer, cloud_waiting, meta, unresolved)
 
         write_workers = 0
         write_ms = 0
@@ -2016,6 +2083,7 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
                     meta["accepted_keys"].append(key)
                     meta["accepted_not_seen_live_keys"].append(key)
                     shadow_batch.append(item)
+                    on_server.add(_discover_history._signature(item))
                     entry = cat.by_rk.get(_rk)
                     if entry is not None:
                         entry["watched"] = True
@@ -2028,6 +2096,11 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
             if replaying():
                 replace_retained(_get_history_catalog, cat, allow)
 
+        if cloud_queue is not None and cloud_backlog and on_server:
+            try:
+                cloud_queue.drop(on_server)
+            except (OSError, sqlite3.Error) as exc:
+                _warn("cloud_queue_failed", error=type(exc).__name__, count=len(on_server))
         _shadow_add_batch(shadow_batch)
         _set_write_meta(adapter, meta)
         _emit({

@@ -457,6 +457,20 @@ test("Discover control is off by default and only shown when the pair writes to 
   }
 });
 
+test("the Plex cloud limit warning follows the cloud write option", () => {
+  const listeners = [];
+  const nodes = new Map([["plx-cloud-warn", {hidden: true}], ["plx-discover-fallback", {checked: false}]]);
+  const context = vm.createContext({statusMappingPayload,ID: id => nodes.get(id), Q: () => null, updateFlow: () => {}});
+  vm.runInContext(sourceFor("bindChangeHandlers"), context);
+  const state = {options: {history: {}}, visited: new Set(), pairProviders: {}};
+  context.bindChangeHandlers(state, {addEventListener: (event, handler) => { if (event === "change") listeners.push(handler); }});
+  const change = (id, checked) => listeners.forEach(handler => handler({target: {id, checked}}));
+  change("plx-discover-fallback", true);
+  assert.equal(nodes.get("plx-cloud-warn").hidden, false);
+  change("cx-hs-library-only", true);
+  assert.equal(nodes.get("plx-cloud-warn").hidden, true);
+});
+
 test("Discover turns off when destination library filtering is enabled", () => {
   const listeners = [];
   const nodes = new Map([["cx-hs-library-only", {checked: true}], ["plx-discover-fallback", {checked: true}]]);

@@ -1280,7 +1280,17 @@
       "runUpdated": "{{n}} aktualisiert",
       "runFailed": "Fehlgeschlagen · Protokolle ansehen",
       "runCancelled": "Abgebrochen",
-      "runNoChanges": "Keine Änderungen"
+      "runNoChanges": "Keine Änderungen",
+      "cloudQueued_one": "{{count}} Titel in der Plex-Cloud-Warteschlange · noch etwa {{time}}",
+      "cloudQueued_other": "{{count}} Titel in der Plex-Cloud-Warteschlange · noch etwa {{time}}",
+      "cloudPaused_one": "{{count}} Titel in der Plex-Cloud-Warteschlange · pausiert, solange das Paar deaktiviert ist",
+      "cloudPaused_other": "{{count}} Titel in der Plex-Cloud-Warteschlange · pausiert, solange das Paar deaktiviert ist",
+      "cloudCancel": "Abbrechen",
+      "cloudCancelTip": "Plex-Cloud-Warteschlange dieses Paars leeren",
+      "cloudCancelConfirm": "Plex-Cloud-Warteschlange dieses Paars leeren?\n\nBereits geschriebene Titel bleiben in Plex. Die nächste Synchronisierung reiht den Rest wieder ein, außer du schaltest das Schreiben in die Plex-Cloud für dieses Paar aus.",
+      "cloudCancelFailed": "Die Warteschlange konnte nicht geleert werden. Bitte versuche es erneut.",
+      "queueMinutes": "{{n}} Min.",
+      "queueHours": "{{n}} Std."
     },
     "auth": {
       "usage": {
@@ -2173,7 +2183,8 @@
         "dated": "Plex-Cloud: gesehen, ursprüngliches Datum wiederhergestellt",
         "present": "Plex-Cloud: bereits gesehen, unverändert",
         "cached": "Plex-Cloud: bereits bestätigt",
-        "pending": "Plex-Cloud: Datumskorrektur ausstehend"
+        "pending": "Plex-Cloud: Datumskorrektur ausstehend",
+        "queued": "Plex-Cloud: eingereiht"
       },
       "byFeature": "Ergebnisse nach Funktion und Ziel",
       "byFeatureHint": "Von der Abgleich-Engine für diesen Vorgang gemeldete Zahlen.",
@@ -2267,7 +2278,10 @@
       "providerWord": "Anbieter",
       "exclude": "Ausschließen",
       "excludeHint": "{{title}} nie zu einer Liste hinzufügen",
-      "excludedToast": "{{title}} ist jetzt von allen Listen-Abgleichen ausgeschlossen"
+      "excludedToast": "{{title}} ist jetzt von allen Listen-Abgleichen ausgeschlossen",
+      "cloudQueue": "Plex-Cloud-Warteschlange",
+      "cloudQueued_one": "{{count}} Titel ist für die Plex-Cloud eingereiht. Plex erlaubt etwa 6 pro Minute, daher schreibt CrossWatch ihn im Hintergrund. Erwartete Dauer: etwa {{time}}.",
+      "cloudQueued_other": "{{count}} Titel sind für die Plex-Cloud eingereiht. Plex erlaubt etwa 6 pro Minute, daher schreibt CrossWatch sie im Hintergrund. Erwartete Dauer: etwa {{time}}."
     },
     "mapping": {
       "change": {
@@ -4327,6 +4341,7 @@
       "how2": "Prüfe die Treffer vor dem Import. Andere Such-Anbieter können Titel erkennen, aber keinen Verlauf abrufen, den Plex nicht mehr anbietet.",
       "how3": "Importiere deine Auswahl in den CW-Tracker. Geplante Paare mit diesem Tracker können sie danach abgleichen.",
       "shared": "Geteilte Verbindungen oder solche verwalteter Benutzer haben eventuell keinen Zugriff auf den vollständigen Wiedergabeverlauf des Servers.",
+      "cloud": "Alter Server weg oder nicht der Besitzer des Servers? Wiedergaben, die in deinem Plex-Konto gespeichert sind, lassen sich trotzdem lesen, solange CrossWatch mit einem für dich nutzbaren Plex-Server verbunden ist. Lege ein einseitiges Paar von Plex zu CrossWatch an und schalte unter Verlauf «Plex-Cloud-Verlauf einbeziehen» ein.",
       "expiry": "Wiederherstellungs-Prüfungen und gespeicherte Zuordnungen überstehen Neustarts und verfallen nach 24 Stunden ohne Aktivität oder wenn du «Wiederherstellung schließen» wählst. Eine durch einen Neustart unterbrochene Suche muss neu gestartet werden. Importierter Verlauf bleibt in deinem Tracker.",
       "progress": "Fortschritt der Wiederherstellung",
       "candidates": "Gefundene Einträge sind Kandidaten zur Prüfung. Wiederholte Sichtungen erscheinen unter einem Eintrag mit dem letzten Sichtungsdatum. Während der Suche wird nichts importiert.",
@@ -5148,7 +5163,8 @@
       "needsBingebasePro": "braucht BingeBase PRO",
       "readCloud": "Cloud-Verlauf lesen",
       "includeCloud": "Plex-Cloud-Verlauf einbeziehen",
-      "writeCloud": "In die Cloud schreiben (Ausweichlösung)"
+      "writeCloud": "In die Cloud schreiben (Ausweichlösung)",
+      "cloudWarn": "Plex erlaubt etwa 6 Titel pro Minute für dein gesamtes Konto. Der Rest wird im Hintergrund geschrieben: 1.000 Titel dauern etwa 3 Stunden. Diese Wiedergaben landen in deinem Plex-Konto, und CrossWatch kann sie nicht wieder entfernen."
     },
     "statusMap": {
       "title": "Status-Zuordnung",
@@ -5243,7 +5259,7 @@
       "cxEmWlMode": "Emby: Merklisten-Modus\nEmby hat keine eigene Merkliste. CrossWatch bildet sie ab auf:\n• Favoriten: setzt die Favoriten-Markierung\n• Playlist: schreibt in eine benannte Playlist (nur Episoden; keine Serien)\n• Sammlungen: schreibt in eine benannte Sammlung\nEin Moduswechsel verschiebt bestehende Einträge nicht.\nTipp: Favoriten oder Sammlungen sind am verträglichsten.",
       "plxMarkedWatched": "Plex: Als gesehen markiert\nBezieht gesehene Einträge deiner Plex-Mediathek ein, auch ohne Eintrag im Wiedergabeverlauf. Gilt nur für dieses Paar.",
       "plxCloudRead": "Plex-Cloud-Verlauf: Plex zum Anbieter\nLiest den Verlauf von Server und Konto, auch Titel außerhalb der Server-Mediatheken. Mediathek-Filter des Servers begrenzen diese kontoweiten Cloud-Abfragen nicht. In beidseitigen Paaren ist «Cloud-Verlauf lesen» unabhängig von «Cloud-Ausweichweg schreiben».\nSolange eingeschaltet, sind Verlaufs-Entfernungen ausgeschaltet. Nicht verfügbare Cloud-Abfragen lassen die Funktion scheitern, statt einen Teilverlauf zu liefern. Gelöschte oder nicht zuordenbare Katalogeinträge werden übersprungen und im Leseprotokoll gezählt. Nicht für verwaltete oder gewechselte Benutzer.",
-      "plxDiscoverFallback": "Plex-Cloud-Verlauf: Anbieter zu Plex\nSchreibt normal auf deinen Plex-Server. Fehlende Filme und Episoden werden über dein Plex-Konto als gesehen markiert, mit ihrem ursprünglichen Sichtungsdatum. Gilt nur für Hinzufügungen; bestehende Cloud-Wiedergaben bleiben unverändert. Begrenzte oder unfertige Datumsänderungen bleiben offen und werden erneut versucht. In beidseitigen Paaren ist «Cloud-Ausweichweg schreiben» unabhängig von «Cloud-Verlauf lesen».\nEinschalten schaltet für dieses Paar «Nur Einträge in der Ziel-Mediathek» aus.\nNur für ein normales Plex-Konto mit eigenem Token. Nicht für verwaltete Benutzer oder gewechselte Plex-Home- und geteilte Benutzer.",
+      "plxDiscoverFallback": "Plex-Cloud-Verlauf: Anbieter zu Plex\nSchreibt normal auf deinen Plex-Server. Fehlende Filme und Episoden werden über dein Plex-Konto als gesehen markiert, mit ihrem ursprünglichen Sichtungsdatum. Gilt nur für Hinzufügungen; bestehende Cloud-Wiedergaben bleiben unverändert. Plex erlaubt etwa 6 Titel pro Minute, daher wird der Rest eingereiht und im Hintergrund geschrieben. In beidseitigen Paaren ist «Cloud-Ausweichweg schreiben» unabhängig von «Cloud-Verlauf lesen».\nEinschalten schaltet für dieses Paar «Nur Einträge in der Ziel-Mediathek» aus.\nNur für ein normales Plex-Konto mit eigenem Token. Nicht für verwaltete Benutzer oder gewechselte Plex-Home- und geteilte Benutzer.",
       "plxWlPms": "Plex-Merkliste: PMS als Ausweichweg erlauben\nDie Plex-Merkliste liegt in deinem Plex-Konto, darum sucht CrossWatch jeden Titel zuerst im Online-Katalog von Plex (Discover).\nScheitert das, wird der Titel per ID in deiner eigenen Plex-Mediathek gesucht und von dort zur Merkliste hinzugefügt.\nHilft bei Titeln, die Discover nicht findet, funktioniert aber nur für Titel in deiner Mediathek. Standardmäßig aus.",
       "plxWlTitle": "Plex-Merkliste: Textsuche nach Titel\nFindet die ID-Suche im Online-Katalog von Plex nichts, wird nach Titel, Jahr oder Slug gesucht.\nFindet mehr Titel, mit kleinem Risiko einer falschen Zuordnung bei Remakes oder gleichnamigen Titeln.\nAusschalten, um nur per ID hinzuzufügen; Titel ohne Treffer bleiben dann offen. Standardmäßig an.",
       "plxStrictIds": "Plex: Strikte ID-Zuordnung\nWenn an, ordnet CrossWatch nur per ID zu (Plex-IDs + externe IDs). Suchen nach Titel/Jahr sind aus. Die Paar-Option «Per Dateipfad zuordnen» kann separat einen Ausweichweg über den Dateipfad einschalten.",

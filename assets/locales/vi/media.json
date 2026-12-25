@@ -1664,7 +1664,8 @@
       "present": "Đám mây Plex: đã xem, không thay đổi",
       "cached": "Đám mây Plex: đã xác nhận trước đó",
       "pending": "Đám mây Plex: đang chờ sửa ngày",
-      "fallback": "Phương án dự phòng Plex Discover"
+      "fallback": "Phương án dự phòng Plex Discover",
+      "queued": "Đám mây Plex: đang chờ"
     },
     "matches": {
       "firstOnly": "Chỉ hiển thị các ứng viên đầu tiên."
@@ -3413,6 +3414,9 @@
       "selectedRows_other": "{{count}} hàng {{kind}} đã chọn",
       "discover": "Phương án dự phòng trạng thái đã xem Plex Discover",
       "discoverHelp": "Chỉ cho lần sao chép này. Các mục còn thiếu trên Plex có thể được đánh dấu đã xem trong tài khoản đã kết nối với ngày xem gốc. Các lượt phát đám mây hiện có giữ nguyên. Không hỗ trợ người dùng được quản lý hoặc chuyển đổi trong Home. Các lần ghi không chắc chắn có thể cần xem lại thủ công.",
+      "queued_one": "{{count}} mục đang chờ ghi lên đám mây Plex, sẽ được ghi trong nền trong khoảng {{time}}",
+      "queued_other": "{{count}} mục đang chờ ghi lên đám mây Plex, sẽ được ghi trong nền trong khoảng {{time}}",
+      "queueCancelConfirm": "Xóa hàng đợi đám mây Plex này?\n\nCác mục đã ghi vẫn ở trong Plex. Phần còn lại chỉ được ghi nếu bạn gửi lại.",
       "ratingNote_one": "{{supported}} được hỗ trợ; {{count}} điểm không được hỗ trợ sẽ không được gửi",
       "ratingNote_other": "{{supported}} được hỗ trợ; {{count}} điểm không được hỗ trợ sẽ không được gửi",
       "matched": "Đã chọn {{matched}}/{{total}}",

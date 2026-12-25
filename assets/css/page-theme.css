@@ -1671,6 +1671,9 @@ input.cw-timestamp-input::-webkit-datetime-edit-second-field{font-family:Arial,s
 #pairs_list .cw-page-pair-handle .pair-people{border-radius:999px;background:var(--cw-theme-surface-raised);border:1px solid var(--cw-theme-border);color:var(--cw-theme-text)}
 #pairs_list .pair-last-k,#pairs_list .pair-last-s{color:var(--cw-theme-muted)}
 #pairs_list .pair-last-v{color:var(--cw-theme-text)}
+#pairs_list .pair-queue{color:var(--cw-theme-muted)}
+#pairs_list .pair-queue-cancel{border:1px solid var(--cw-theme-border-strong);border-radius:9px;background:transparent;color:var(--cw-theme-text);font-family:inherit;font-weight:600;cursor:pointer}
+#pairs_list .pair-queue-cancel:hover:not(:disabled),#pairs_list .pair-queue-cancel:focus-visible{background:color-mix(in srgb,var(--cw-theme-text) 8%,transparent)}
 #pairs_list .pair-last-v .is-ok{background:var(--cw-theme-good)}
 #pairs_list .pair-last-v .is-failed{background:var(--cw-theme-danger)}
 #pairs_list .pair-last-v .is-cancelled{background:var(--cw-theme-warning)}

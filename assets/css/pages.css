@@ -1978,6 +1978,8 @@ body.cw-has-bottom-nav:has(>header.cw-nav-open)>.cw-pc{visibility:hidden}
 #pairs_list .pair-last-v{display:flex;align-items:center;gap:7px;min-width:0;font-size:13px;font-weight:650;line-height:1.3;white-space:nowrap}
 #pairs_list .pair-last-v i{flex:none;width:8px;height:8px;border-radius:50%;box-sizing:border-box}
 #pairs_list .pair-last-s{min-width:0;overflow:hidden;font-size:11.5px;line-height:1.3;text-overflow:ellipsis;white-space:nowrap}
+#pairs_list .pair-queue{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:10px;font-size:12.5px;line-height:1.4}
+#pairs_list .pair-queue-cancel{min-height:32px;padding:4px 10px;font-size:12.5px}
 @container pair-list (max-width:860px){
 #sec-sync #pairs_list .pair-card .pair-row{grid-template-columns:minmax(0,1fr)}
 #sec-sync #pairs_list .pair-card .pair-left{grid-template-columns:44px minmax(0,max-content) 36px minmax(0,max-content);justify-content:start}

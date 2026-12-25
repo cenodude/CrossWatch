@@ -1280,7 +1280,17 @@
       "runUpdated": "{{n}} 已更新",
       "runFailed": "失敗 · 查看日誌",
       "runCancelled": "已取消",
-      "runNoChanges": "無變更"
+      "runNoChanges": "無變更",
+      "cloudQueued_one": "{{count}} 個項目正在排隊寫入 Plex 雲端 · 約剩 {{time}}",
+      "cloudQueued_other": "{{count}} 個項目正在排隊寫入 Plex 雲端 · 約剩 {{time}}",
+      "cloudPaused_one": "{{count}} 個項目正在排隊寫入 Plex 雲端 · 配對停用期間暫停",
+      "cloudPaused_other": "{{count}} 個項目正在排隊寫入 Plex 雲端 · 配對停用期間暫停",
+      "cloudCancel": "取消",
+      "cloudCancelTip": "清空此配對的 Plex 雲端佇列",
+      "cloudCancelConfirm": "要清空此配對的 Plex 雲端佇列嗎？\n\n已寫入的項目會保留在 Plex 中。下次同步會將其餘項目重新加入佇列，除非你為此配對關閉寫入 Plex 雲端。",
+      "cloudCancelFailed": "無法清空佇列，請重試。",
+      "queueMinutes": "{{n}} 分鐘",
+      "queueHours": "{{n}} 小時"
     },
     "auth": {
       "usage": {
@@ -2173,7 +2183,8 @@
         "dated": "Plex 雲端：已看，並已還原原始日期",
         "present": "Plex 雲端：已看過，未變更",
         "cached": "Plex 雲端：先前已確認",
-        "pending": "Plex 雲端：日期修復待處理"
+        "pending": "Plex 雲端：日期修復待處理",
+        "queued": "Plex 雲端：已排隊"
       },
       "byFeature": "依功能和目的地的結果",
       "byFeatureHint": "同步引擎為此操作回報的數量。",
@@ -2267,7 +2278,10 @@
       "providerWord": "服務",
       "exclude": "排除",
       "excludeHint": "永不將 {{title}} 新增到任何清單",
-      "excludedToast": "{{title}} 現已從所有清單同步中排除"
+      "excludedToast": "{{title}} 現已從所有清單同步中排除",
+      "cloudQueue": "Plex 雲端佇列",
+      "cloudQueued_one": "{{count}} 個項目已排隊等待寫入 Plex 雲端。Plex 每分鐘約允許 6 個，因此 CrossWatch 會在背景寫入。預計時間：約 {{time}}。",
+      "cloudQueued_other": "{{count}} 個項目已排隊等待寫入 Plex 雲端。Plex 每分鐘約允許 6 個，因此 CrossWatch 會在背景寫入。預計時間：約 {{time}}。"
     },
     "mapping": {
       "change": {
@@ -4327,6 +4341,7 @@
       "how2": "匯入前請先檢閱比對結果。其他搜尋服務可以識別作品，但無法取得 Plex 已不再提供的觀看紀錄。",
       "how3": "將你的選擇匯入 CW 追蹤器。之後使用該追蹤器的排程配對可以同步它。",
       "shared": "共用或受管理使用者的連線可能無法存取伺服器的完整播放紀錄。",
+      "cloud": "舊伺服器已不存在，或你不是伺服器擁有者？只要 CrossWatch 已連線到你可以使用的 Plex 伺服器，仍可讀取儲存在你 Plex 帳號中的播放紀錄。建立從 Plex 到 CrossWatch 的單向配對，並在觀看紀錄中開啟「包含 Plex 雲端觀看紀錄」。",
       "expiry": "復原審查和已儲存的比對在重新啟動後仍會保留，並在閒置 24 小時後或你選擇「關閉復原」時過期。被重新啟動中斷的掃描需要重新開始。已匯入的觀看紀錄會保留在你的追蹤器中。",
       "progress": "復原進度",
       "candidates": "找到的紀錄是待審查的候選項目。重複的觀看會以最近的觀看日期顯示在同一個項目下。掃描期間不會匯入任何內容。",
@@ -5148,7 +5163,8 @@
       "needsBingebasePro": "需要 BingeBase PRO",
       "readCloud": "讀取雲端觀看紀錄",
       "includeCloud": "包含 Plex 雲端觀看紀錄",
-      "writeCloud": "寫入雲端備援"
+      "writeCloud": "寫入雲端備援",
+      "cloudWarn": "Plex 對整個帳號每分鐘約允許 6 個項目。其餘項目會在背景寫入：1,000 個項目約需 3 小時。這些播放紀錄會新增到你的 Plex 帳號，CrossWatch 無法再將其移除。"
     },
     "statusMap": {
       "title": "狀態對應",
@@ -5243,7 +5259,7 @@
       "cxEmWlMode": "Emby：待看清單模式\nEmby 沒有原生的待看清單。CrossWatch 會將其對應到：\n• 最愛：設定「最愛」標記\n• 播放清單：寫入有名稱的播放清單（僅限集數；不含劇集）\n• 收藏：寫入有名稱的收藏\n變更模式不會移動現有的項目。\n提示：最愛或收藏的相容性最好。",
       "plxMarkedWatched": "Plex：已標記為已看\n包含 Plex 媒體庫中已看的項目，即使沒有播放紀錄項目。只套用到此配對。",
       "plxCloudRead": "Plex 雲端觀看紀錄：Plex 到服務\n讀取伺服器和帳號的觀看紀錄，包括伺服器媒體庫以外的作品。伺服器媒體庫篩選不會限制這些帳號範圍的雲端讀取。在雙向配對中，「讀取雲端觀看紀錄」與「寫入雲端備援」互相獨立。\n啟用時會停用觀看紀錄移除。無法使用雲端讀取時，此功能會失敗，而不會回傳部分的觀看紀錄。已刪除或無法比對的目錄項目會被略過，並計入讀取日誌。不支援受管理或切換的使用者。",
-      "plxDiscoverFallback": "Plex 雲端觀看紀錄：服務到 Plex\n正常寫入你的 Plex 伺服器。對於缺少的電影和集數，使用你的 Plex 帳號將它們標記為已看並還原其原始觀看日期。只適用於新增；現有的雲端播放紀錄保持不變。受速率限制或未完成的日期更新會保持未解析並重試。在雙向配對中，「寫入雲端備援」與「讀取雲端觀看紀錄」互相獨立。\n開啟此選項會關閉此配對的「只限目的地媒體庫中的項目」。\n只適用於使用自己權杖連線的一般 Plex 帳號。不適用於受管理的使用者，或切換的 Plex 家庭和共用使用者。",
+      "plxDiscoverFallback": "Plex 雲端觀看紀錄：服務到 Plex\n正常寫入你的 Plex 伺服器。對於缺少的電影和集數，使用你的 Plex 帳號將它們標記為已看並還原其原始觀看日期。只適用於新增；現有的雲端播放紀錄保持不變。Plex 每分鐘約允許 6 個項目，因此其餘項目會排隊並在背景寫入。在雙向配對中，「寫入雲端備援」與「讀取雲端觀看紀錄」互相獨立。\n開啟此選項會關閉此配對的「只限目的地媒體庫中的項目」。\n只適用於使用自己權杖連線的一般 Plex 帳號。不適用於受管理的使用者，或切換的 Plex 家庭和共用使用者。",
       "plxWlPms": "Plex 待看清單：允許 PMS 備援\nPlex 待看清單存在於你的 Plex 帳號中，因此 CrossWatch 會先在 Plex 線上目錄（Discover）中找到每部作品。\n找不到時，改依 ID 在你自己的 Plex 伺服器媒體庫中查詢作品，並從那裡將其加入待看清單。\n對 Discover 找不到的作品有幫助，但只適用於你媒體庫中的作品。預設關閉。",
       "plxWlTitle": "Plex 待看清單：標題文字搜尋\n當在 Plex 線上目錄中依 ID 查詢找不到任何結果時，改依標題、年份或 slug 搜尋。\n能找到更多作品，但對於重拍片或同名作品有小幅比對錯誤的風險。\n關閉此選項則只依 ID 新增作品；沒有比對結果的作品會保持未解析。預設開啟。",
       "plxStrictIds": "Plex：嚴格 ID 比對\n啟用時，CrossWatch 只依 ID（Plex ID + 外部 ID）比對。標題／年份搜尋會停用。配對的「依檔案路徑比對」選項可以另外啟用檔案路徑備援。",

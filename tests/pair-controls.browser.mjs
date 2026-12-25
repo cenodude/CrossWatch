@@ -11,7 +11,7 @@ import {chromium, webkit} from "playwright";
 const sheets = ["themes/tokens.css", "css/base.css", "crosswatch.css", "css/layout.css", "css/components.css", "css/pages.css", "css/page-theme.css", "ui-shell.css", "css/topology.css"];
 const pairs = Array.from({length: 8}, (_, i) => ({id: `pair-${i}`, source: "WETRAKR", target: i % 2 ? "SCROB" : "FLOPPY", enabled: i !== 1, mode: i % 2 ? "one-way" : "two-way", features: {watchlist: true, history: {enable: true}, ratings: false}}));
 
-async function open(t, {theme = "original", width = 1024, height = 768, touch = false, reducedMotion = "no-preference"} = {}) {
+async function open(t, {theme = "original", width = 1024, height = 768, touch = false, reducedMotion = "no-preference", queue = null} = {}) {
   const browser = await (process.env.CW_PAIR_BROWSER === "webkit" ? webkit : chromium).launch({headless: true});
   t.after(() => browser.close());
   const page = await browser.newPage({viewport: {width, height}, hasTouch: touch, isMobile: touch, reducedMotion});
@@ -36,7 +36,11 @@ async function open(t, {theme = "original", width = 1024, height = 768, touch = 
     if (path === "/api/pairs/last-runs") {
       const now = Math.floor(Date.now() / 1000);
       return route.fulfill({json: {pairs: {"pair-0": {finished_at: now - 120, status: "ok", added: 1234, removed: 2, updated: 0, errors: 0},
-        "pair-2": {finished_at: now - 3 * 86400, status: "failed", added: 0, removed: 0, updated: 0, errors: 1}}}});
+        "pair-2": {finished_at: now - 3 * 86400, status: "failed", added: 0, removed: 0, updated: 0, errors: 1}}, cloud_queue: queue || {}}});
+    }
+    if (path.endsWith("/cloud-queue")) {
+      requests.push({path, method: route.request().method()});
+      return route.fulfill({json: {ok: true, removed: 2265}});
     }
     if (path === "/api/pairs") return route.fulfill({json: savedPairs});
     if (path.startsWith("/api/")) return route.fulfill({json: {}});
@@ -290,4 +294,27 @@ for (const theme of ["original", "flat-dark", "flat-light"]) {
     assert.equal(await card.locator(".pair-action-buttons>.icon-btn:visible").count(), 6);
     assert.equal(await card.getByRole("button", {name: "Reset pair", exact: true}).isVisible(), true);
   });
+}
+
+for (const theme of ["original", "flat-dark", "flat-light"]) {
+  for (const width of [1024, 360]) {
+    test(`${theme} ${width}px: a queued Plex cloud write shows its size and can be cancelled`, async t => {
+      const {page, requests} = await open(t, {theme, width, touch: width < 400, queue: {"pair-0": {count: 2265, seconds: 23058}, "pair-1": {count: 4, seconds: 61}}});
+      const card = page.locator('.pair-card[data-id="pair-0"]');
+      await card.locator(".pair-queue").waitFor();
+      assert.match(await card.locator(".pair-queue").textContent(), /2[,.]?265 titles queued for Plex cloud · about 6\.4 h left/);
+      assert.match(await page.locator('.pair-card[data-id="pair-1"] .pair-queue').textContent(), /paused while the pair is off/);
+      assert.equal(await page.locator('.pair-card[data-id="pair-2"] .pair-queue').count(), 0);
+      assert.equal(await card.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+      if (process.env.CW_PAIR_SHOTS) {
+        await mkdir(process.env.CW_PAIR_SHOTS, {recursive: true});
+        await page.screenshot({path: `${process.env.CW_PAIR_SHOTS}/queue-${theme}-${width}.png`, clip: {x: 0, y: 0, width, height: width < 400 ? 560 : 330}});
+      }
+      page.on("dialog", dialog => dialog.accept());
+      await page.evaluate(() => { window.CW.MobileUI = {ask: async () => true, notice: () => {}}; });
+      await card.locator("[data-pair-queue-cancel]").click();
+      await card.locator(".pair-queue").waitFor({state: "detached"});
+      assert.deepEqual(requests, [{path: "/api/pairs/pair-0/cloud-queue", method: "DELETE"}]);
+    });
+  }
 }

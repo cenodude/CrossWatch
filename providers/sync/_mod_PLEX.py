@@ -8,10 +8,12 @@ from ._path_matching import enrich_snapshot, path_presence
 import hashlib
 import json
 import os
+import sqlite3
 import threading
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any, Iterable, Mapping
 from urllib.parse import urlparse
 
@@ -43,7 +45,7 @@ def _error(event: str, **fields: Any) -> None:
 def _log(msg: str) -> None:
     _dbg(msg)
 
-__VERSION__ = "3.1"
+__VERSION__ = "3.2"
 _MANUAL_RATING_SCALE = {"step": 1}
 os.environ.setdefault("CW_PLEX_UA", http_user_agent("Plex", override_env="CW_PLEX_UA"))
 __all__ = ["get_manifest", "PLEXModule", "PLEXClient", "PLEXError", "PLEXAuthError", "PLEXNotFound", "OPS"]
@@ -242,6 +244,16 @@ def _split_keys(lst: Iterable[Mapping[str, Any]], unresolved: Any) -> tuple[list
     return attempted, sorted(ukeys), confirmed
 
 
+def _queued_signatures(queue: Any) -> set[str]:
+    if queue is None:
+        return set()
+    try:
+        return queue.signatures()
+    except (OSError, sqlite3.Error) as exc:
+        _warn("cloud_queue_unreadable", error=type(exc).__name__)
+        return set()
+
+
 def _progress_skipped_keys(results: Any) -> list[str]:
     out: list[str] = []
     seen: set[str] = set()
@@ -295,6 +307,7 @@ def _adapter_identity(cfg: Mapping[str, Any]) -> str:
 
     behavior = {
         "pair_scope": cfg.get("_cw_pair_scope"),
+        "cloud_queue": cfg.get("_cw_cloud_queue"),
         "path_matching": cfg.get("_cw_path_matching"),
         "history_state_only": bool(cfg.get("_cw_history_state_only")),
         "provider_instance": cfg.get("_cw_provider_instance"),
@@ -1714,13 +1727,26 @@ class _PlexOPS:
     ) -> list[dict[str, Any]]:
         return self._adapter(cfg).library_presence(feature, items)
 
+    def settle_queued_adds(self, cfg, items, *, feature):
+        from .plex import _cloud_queue as cloud_queue, _discover_history as cloud
+
+        if feature != "history":
+            return 0
+        queue = cloud_queue.for_adapter(SimpleNamespace(config=cfg))
+        if queue is None:
+            return 0
+        planned: dict[str, list[tuple[Mapping[str, Any], int | None]]] = {}
+        for item in items:
+            planned.setdefault(cloud._signature(item), []).append((item, cloud.common.as_epoch(item.get("watched_at"))))
+        return queue.settle(planned)
+
     def filter_cached_adds(self, cfg, items, *, feature):
-        from .plex import _discover_history as cloud
+        from .plex import _cloud_queue as cloud_queue, _discover_history as cloud
 
         if feature != "history":
             return items
         adapter = self._adapter(cfg)
-        cached = cloud.completed_items(adapter, items)
+        cached = cloud.completed_items(adapter, items) | _queued_signatures(cloud_queue.for_adapter(adapter))
         candidates = [item for item in items if cloud._signature(item) in cached]
         if not candidates:
             return items

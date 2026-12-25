@@ -10,7 +10,7 @@ from datetime import datetime, timezone, date
 from contextlib import contextmanager
 from copy import deepcopy
 
-import dataclasses as _dc, importlib, inspect, json, os, re, shlex, shutil, threading, time, uuid
+import dataclasses as _dc, importlib, inspect, json, os, re, shlex, shutil, sqlite3, threading, time, uuid
 import asyncio
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
@@ -2619,7 +2619,31 @@ def api_pairs_last_runs(request: Request = cast(Request, None)) -> JSONResponse:
         ids = [str(p.get("id") or "") for p in filter_pairs_for_user(cfg, _request_user(request), _cfg_pairs(cfg)) if isinstance(p, dict)]
     except Exception:
         return JSONResponse({"ok": False, "error": _public_error("pairs_list_failed")}, status_code=500)
-    return JSONResponse({"pairs": pair_last_runs(ids)})
+    from services import plex_cloud_worker
+
+    try:
+        queued = plex_cloud_worker.status(cfg)
+    except Exception:
+        queued = {}
+    return JSONResponse({"pairs": pair_last_runs(ids), "cloud_queue": {pid: queued[pid] for pid in ids if pid in queued}})
+
+
+@router.delete("/pairs/{pair_id}/cloud-queue")
+def api_pairs_cancel_cloud_queue(pair_id: str, request: Request = cast(Request, None)) -> dict[str, Any]:
+    from services import plex_cloud_worker
+
+    load_config, _ = _env()
+    cfg = load_config()
+    pair = next((it for it in _cfg_pairs(cfg) if str(it.get("id")) == str(pair_id)), None)
+    if pair is None:
+        return {"ok": False, "error": "pair_not_found"}
+    if _managed_pair_blocked(cfg, request, pair):
+        return {"ok": False, "error": "profile_scope_denied"}
+    try:
+        return {"ok": True, "removed": plex_cloud_worker.cancel(cfg, pair_id)}
+    except (OSError, sqlite3.Error):
+        return {"ok": False, "error": "cloud_queue_cancel_failed"}
+
 
 def _default_pair_library_only(item: dict[str, Any]) -> None:
     from cw_platform import library_presence
