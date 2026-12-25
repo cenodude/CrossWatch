@@ -1016,12 +1016,13 @@
     },
     STREMIO: {
       provider: "stremio", logo: "STREMIO", help: window.CW.HelpLinks.url("stremio"), deleteSelector: "#stremio_disconnect",
-      tabs: { auth: ["lock", T("connections.modal.shared.authentication"), T("connections.modal.stremio.connectWithStremioAccount")], scrobble: ["podcasts", T("connections.modal.stremio.scrobbling"), T("connections.modal.stremio.installTheCrosswatchAddOn")] },
-      copy: { auth: [T("connections.modal.stremio.stremioAuthentication"), T("connections.modal.stremio.connectWithYourStremioAccountCrosswatch")], scrobble: [T("connections.modal.stremio.stremioScrobbling"), T("connections.modal.stremio.letStremioReportPlaybackToCrosswatch")] },
-      journey: [T("connections.modal.stremio.connectToStremio"), T("connections.modal.stremio.enterYourStremioEmailAndPassword"), "114,44,254", "22,182,255", "STREMIO"],
-      steps: [["1", T("connections.modal.stremio.enterAccount"), T("connections.modal.stremio.useYourStremioEmailAndPassword")], ["2", T("connections.modal.stremio.exchangeKey"), T("connections.modal.stremio.crosswatchRequestsAnAuthKey")], ["3", T("connections.modal.stremio.storeKey"), T("connections.modal.stremio.onlyTheAuthKeyIsSaved")]],
-      order: [".grid2", ".inline"],
-      actions: [{ row: ".inline", status: "#stremio_msg", buttons: "#stremio_connect" }]
+      tabs: { auth: ["lock", T("connections.modal.shared.authentication"), T("connections.modal.stremio.deviceOrAccount")], scrobble: ["podcasts", T("connections.modal.stremio.scrobbling"), T("connections.modal.stremio.installTheCrosswatchAddOn")] },
+      copy: { auth: [T("connections.modal.stremio.stremioAuthentication"), T("connections.modal.stremio.connectWithDeviceOrAccount")], scrobble: [T("connections.modal.stremio.stremioScrobbling"), T("connections.modal.stremio.letStremioReportPlaybackToCrosswatch")] },
+      journey: [T("connections.modal.stremio.connectToStremio"), T("connections.modal.stremio.journey"), "114,44,254", "22,182,255", "STREMIO"],
+      steps: [["1", T("connections.modal.shared.chooseMethod"), T("connections.modal.stremio.useDeviceOrAccount")], ["2", T("connections.modal.shared.approveAccess"), T("connections.modal.stremio.approveOrSignIn")], ["3", T("connections.modal.stremio.storeKey"), T("connections.modal.stremio.onlyTheAuthKeyIsSaved")]],
+      order: [".str-method-row", "#stremio_credentials_panel", "#stremio_device_panel", ".cw-connection-method-action-row", ".inline"],
+      code: ["#stremio_qc_state"],
+      actions: [{ row: ".str-method-row", status: "#stremio_msg", buttons: "#stremio_device_start, #stremio_device_cancel, #stremio_connect", extract: ".str-actions", order: "6" }]
     },
     KITSU: {
       provider: "kitsu", logo: "KITSU", help: window.CW.HelpLinks.url("kitsu"), deleteSelector: "#kitsu_disconnect",

@@ -290,6 +290,10 @@ def _make_sink(name: str, cfg_provider: Callable[[], dict[str, Any]], instance_i
         from providers.scrobble.nuvio.sink import NuvioSink
 
         cls = NuvioSink
+    elif sink == "stremio":
+        from providers.scrobble.stremio.sink import StremioSink
+
+        cls = StremioSink
     else:
         raise ValueError(f"Unknown sink: {sink}")
 

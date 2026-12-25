@@ -120,9 +120,6 @@
   },
   "dashboard": {
     "loading": "Dashboard laden...",
-    "syncHub": {
-      "title": "Sync Hub"
-    },
     "update": {
       "available": "Er is een nieuwe versie beschikbaar.",
       "get": "Update ophalen",
@@ -174,8 +171,6 @@
       "firstSyncHeld": "Tegoed eerste synchronisatie tegengehouden door {{name}}"
     },
     "progress": {
-      "title": "Syncstatus",
-      "waiting": "Wachten op de volgende syncronde",
       "idle": "Inactief",
       "phase": {
         "start": "Start",
@@ -400,9 +395,9 @@
       "makeLarge": "{{name}} groot maken",
       "makeSmall": "{{name}} klein maken",
       "hideLane": "{{name}} verbergen",
-      "hiddenBlocks": "Verborgen blokken van de Sync Hub",
-      "tools": "Hulpmiddelen Sync Hub",
-      "toolsActions": "Acties hulpmiddelen Sync Hub",
+      "hiddenBlocks": "Verborgen blokken",
+      "tools": "Indelingshulpmiddelen",
+      "toolsActions": "Indelingsacties",
       "noHidden": "Geen verborgen blokken",
       "unhideAll": "Alle blokken tonen"
     },
@@ -494,33 +489,36 @@
       "stepDiscover": "Verkennen",
       "stepSync": "Sync",
       "status": {
-        "error": "Fout",
-        "synced": "Gesynchroniseerd",
         "waiting": "Wachten",
         "finalizing": "Afronden",
         "syncing": "Synchroniseren",
         "discovering": "Verkennen",
-        "starting": "Starten",
-        "idle": "Inactief"
+        "starting": "Starten"
       },
       "failedCode": "Mislukt (code {{code}})",
-      "completed": "Klaar",
       "wrappingUp": "Bezig met afronden",
       "reading": "{{target}} lezen",
       "applying": "Wijzigingen toepassen",
       "scanning": "Controleren wat er veranderd is",
       "ready": "Klaar om te synchroniseren",
       "upToDate": "Alles is bijgewerkt",
-      "nextStartsHere": "Er loopt niets",
       "pairLabel": "Paar {{n}}: {{pair}}",
       "preparing": "Voorbereiden…",
       "unresolved_one": "{{count}} onopgelost",
       "unresolved_other": "{{count}} onopgelost",
       "unresolvedTip_one": "{{count}} item kon niet naar de bestemming worden geschreven. Zie het synchronisatielog voor details.",
       "unresolvedTip_other": "{{count}} items konden niet naar de bestemming worden geschreven. Zie het synchronisatielog voor details.",
-      "waitingStart": "Wacht op start",
       "queued": "In de wachtrij",
-      "failed": "Mislukt"
+      "failed": "Mislukt",
+      "checking": "Controleren…",
+      "lastSync": "Laatste synchronisatie {{time}}",
+      "noChanges": "geen wijzigingen",
+      "changes_one": "{{count}} wijziging",
+      "changes_other": "{{count}} wijzigingen",
+      "pairs_one": "{{count}} syncpaar ingeschakeld",
+      "pairs_other": "{{count}} syncparen ingeschakeld",
+      "errors_one": "{{count}} fout",
+      "errors_other": "{{count}} fouten"
     },
     "banner": {
       "scheduler": "Planner",

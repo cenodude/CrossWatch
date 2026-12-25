@@ -10,6 +10,7 @@ from cw_platform.id_map import ids_from, merge_ids, minimal as id_minimal
 from providers.sync._mod_common import build_op_result, unresolved_keys
 
 from ._common import (
+    WRITE_CHUNK,
     pick_record,
     canonical_item_key,
     datastore_get,
@@ -19,7 +20,6 @@ from ._common import (
     imdb_ids_from_item,
     item_from_movie_record,
     item_from_series_record,
-    library_records,
     native_record_ids,
     now_iso,
     poster_url_from_item,
@@ -32,9 +32,8 @@ from ._common import (
     stremio_write_id_for_item,
     tmdb_metadata_provider,
 )
+from ._feed import library_records
 from providers.sync._log import log as cw_log
-
-WRITE_CHUNK = 200
 
 
 def _image_url(detail: Mapping[str, Any], kind: str) -> str:
@@ -112,7 +111,7 @@ def _metadata_enriched(adapter: Any, item: Mapping[str, Any], typ: str, *, write
 def build_index(adapter: Any, **kwargs: Any) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     reset_read_drop_report(adapter, "watchlist")
-    records = library_records(adapter, incremental=bool(kwargs.get("incremental")))
+    records = library_records(adapter)
     tick = read_progress(adapter, "watchlist", len(records))
     for done, record in enumerate(records):
         tick(done)

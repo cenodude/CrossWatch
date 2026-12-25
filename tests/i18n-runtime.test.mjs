@@ -31,7 +31,7 @@ for (const lang of ['vi', 'zh-hans', 'zh-hant']) {
     assert.equal(context.document.documentElement.lang, lang);
     for (const key of [
       'navigation.tabs.tracker', 'navigation.tabs.hub', 'navigation.settingsMenu.scrobbler',
-      'dashboard.syncHub.title', 'dashboard.details.tabs.watcher',
+      'dashboard.syncbar.upToDate', 'dashboard.details.tabs.watcher',
       'settings.ui.appearance.flatDark', 'settings.ui.appearance.flatLight',
       'settings.security.oidc.clientSecret', 'settings.security.oidc.scopes',
       'profile.manager.claim.subject', 'editor.pulse',

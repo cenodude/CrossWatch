@@ -9,7 +9,7 @@ import math
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from cw_platform.event_archive.scrobble_recorder import record_watch
@@ -59,6 +59,28 @@ def route_destination(cfg: dict[str, Any]) -> dict[str, Any]:
     raw = destination.get("libraries")
     libraries = sorted({str(value).strip() for value in raw if str(value).strip()}) if isinstance(raw, list) else []
     return {"libraries": libraries, "all_copies": destination.get("update_all_copies") is not False}
+
+
+def _positive_int(value: Any) -> int | None:
+    try:
+        number = int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if number > 0 else None
+
+
+def source_duration_ms(event: ScrobbleEvent) -> int | None:
+    known = _positive_int(event.duration_ms)
+    if known:
+        return known
+    raw: Mapping[str, Any] = event.raw if isinstance(event.raw, Mapping) else {}
+    metadata = raw.get("Metadata")
+    if isinstance(metadata, Mapping) and _positive_int(metadata.get("duration")):
+        return _positive_int(metadata.get("duration"))
+    for block in (raw, *(raw.get(name) for name in ("Item", "NowPlayingItem", "PlaybackInfo", "Session"))):
+        if isinstance(block, Mapping) and _positive_int(block.get("RunTimeTicks")):
+            return _positive_int(int(float(block["RunTimeTicks"])) // 10_000)
+    return _positive_int(raw.get("DurationMs"))
 
 
 def _played_at(event: ScrobbleEvent) -> int:

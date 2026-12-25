@@ -20,14 +20,25 @@
     storageKey: "cw.ui.stremio.auth.instance.v1",
   });
 
+  const DEVICE_ERRORS = {
+    network_error: "connections.auth.gen.apiUnreachable",
+    slow_down: "connections.auth.gen.slowDown",
+    access_denied: "connections.auth.gen.rejectedCreds",
+    invalid_response: "connections.validation.returnedUnexpected",
+  };
+
   let connected = false;
+  let poller = null;
+  let countdownTimer = 0;
+  let expiresAt = 0;
+  let methodOverride = "";
 
   function api(path) {
     return profile.api(path);
   }
 
   function syncConnectLocked() {
-    try { Shared.setConnectLocked("stremio_connect", connected); } catch {}
+    try { Shared.setConnectLocked(["stremio_connect", "stremio_device_start"], connected); } catch {}
   }
 
   function setConn(ok, msg) {
@@ -46,6 +57,135 @@
       case "invalid_response": return T("connections.validation.returnedUnexpected", {provider: "Stremio"});
       default: return txt(data?.error) || T("connections.auth.gen.connectionFailed", {provider: "Stremio"});
     }
+  }
+
+  function deviceError(status) {
+    return T(DEVICE_ERRORS[txt(status)] || "connections.auth.gen.deviceStartFailed", {provider: "Stremio"});
+  }
+
+  function connectedText(method) {
+    return method === "device_code" ? T("connections.auth.withDevice") : T("connections.auth.stremio.withAccount");
+  }
+
+  function setMethodUI(method) {
+    const active = method === "credentials" ? "credentials" : "device_code";
+    document.querySelectorAll("#sec-stremio .str-method").forEach((btn) => {
+      const on = btn.dataset.method === active;
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    document.querySelectorAll("#sec-stremio [data-method-actions]").forEach((node) => {
+      node.classList.toggle("hidden", node.dataset.methodActions !== active);
+    });
+    if (el("stremio_device_panel")) el("stremio_device_panel").style.display = active === "device_code" ? "" : "none";
+    if (el("stremio_credentials_panel")) el("stremio_credentials_panel").style.display = active === "credentials" ? "" : "none";
+  }
+
+  function showCode(show) {
+    el("stremio_qc_state")?.classList.toggle("hidden", !show);
+    el("stremio_device_start")?.classList.toggle("hidden", show);
+    el("stremio_device_cancel")?.classList.toggle("hidden", !show);
+  }
+
+  function stopDevice() {
+    poller?.stop();
+    clearInterval(countdownTimer);
+    countdownTimer = 0;
+    expiresAt = 0;
+    showCode(false);
+  }
+
+  function expireDevice() {
+    stopDevice();
+    setConn(connected, T("connections.auth.gen.codeExpired", {provider: "Stremio"}));
+  }
+
+  function updateCountdown() {
+    const left = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+    if (!left) { expireDevice(); return; }
+    if (el("stremio_qc_timer")) el("stremio_qc_timer").textContent = T("connections.auth.expiresIn", {time: Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0")});
+  }
+
+  async function announceConnected() {
+    note(T("connections.auth.gen.connected", {provider: "Stremio"}));
+    try { window.dispatchEvent(new CustomEvent("auth-changed")); } catch {}
+    await window.CW?.ProvidersUI?.refreshAuthPresentation?.(true);
+  }
+
+  function pollDevice(data) {
+    poller = poller || Shared.createDevicePoll({
+      url: () => api("/api/stremio/device/poll"),
+      body: "{}",
+      classify: (_status, body) => {
+        const status = txt(body?.status);
+        if (body?.ok) return { state: "authorized" };
+        if (status === "expired_token" || status === "no_device_code") return { state: "expired" };
+        if (status === "slow_down") return { state: "slow_down" };
+        if (status === "access_denied" || status === "invalid_response") return { state: "terminal", message: deviceError(status) };
+        return { state: status === "authorization_pending" ? "pending" : "network" };
+      },
+      onAuthorized: async () => {
+        stopDevice();
+        methodOverride = "";
+        setConn(true, connectedText("device_code"));
+        await announceConnected();
+      },
+      onExpired: expireDevice,
+      onTimeout: expireDevice,
+      onTerminal: (verdict) => {
+        stopDevice();
+        setConn(connected, verdict?.message || deviceError(""));
+      },
+    });
+    const seconds = Number(data?.expires_in) || Math.max(1, Number(data?.expires_at || 0) - Math.floor(Date.now() / 1000));
+    expiresAt = Date.now() + seconds * 1000;
+    if (el("stremio_qc_code")) el("stremio_qc_code").textContent = txt(data?.user_code);
+    if (el("stremio_qc_help")) el("stremio_qc_help").textContent = T("connections.auth.stremio.open");
+    if (el("stremio_qc_status")) el("stremio_qc_status").textContent = T("connections.auth.waitingApproval");
+    clearInterval(countdownTimer);
+    countdownTimer = setInterval(updateCountdown, 1000);
+    updateCountdown();
+    showCode(true);
+    setConn(connected, T("connections.auth.waitingDevice"));
+    poller.start({ intervalMs: Math.max(5, Number(data?.interval) || 5) * 1000, deadlineMs: expiresAt });
+  }
+
+  async function onDeviceStart() {
+    stopDevice();
+    methodOverride = "device_code";
+    const instance = profile.getInstance();
+    const win = Shared.openWaitWindow("Stremio", T("connections.auth.gen.requestingCode", {provider: "Stremio"}), "STREMIO");
+    const btn = el("stremio_device_start");
+    if (btn) { btn.disabled = true; btn.classList.add("busy"); }
+    try {
+      const r = await Shared.fetchJSON(api("/api/stremio/device/start"), { method: "POST", cache: "no-store" });
+      const data = r.data || {};
+      if (!r.ok || !data.ok) throw new Error(deviceError(data.error));
+      if (profile.getInstance() !== instance) { Shared.closeWaitWindow(win); return; }
+      pollDevice(data);
+      const shown = Shared.showWaitCode(win, { key: "STREMIO", label: "Stremio", code: txt(data.user_code), url: txt(data.verification_uri), shouldContinue: () => !!poller?.isRunning() });
+      if (!shown) note(T("connections.auth.stremio.popup"));
+    } catch (e) {
+      Shared.closeWaitWindow(win);
+      stopDevice();
+      const msg = e?.message || deviceError("");
+      setConn(connected, msg);
+      note(msg);
+    } finally {
+      if (btn) { btn.disabled = false; btn.classList.remove("busy"); }
+    }
+  }
+
+  async function onDeviceCancel() {
+    stopDevice();
+    try { await Shared.fetchJSON(api("/api/stremio/device/cancel"), { method: "POST", cache: "no-store" }); } catch {}
+    await hydrate();
+  }
+
+  function onMethodClick(ev) {
+    methodOverride = ev.currentTarget.dataset.method;
+    setMethodUI(methodOverride);
+    if (methodOverride === "credentials" && poller?.isRunning()) void onDeviceCancel();
   }
 
   function addonAge(seconds) {
@@ -131,8 +271,14 @@
     });
   }
 
+  function onInstanceChange() {
+    stopDevice();
+    methodOverride = "";
+    void hydrate();
+  }
+
   async function hydrate() {
-    profile.ensureUI(() => { void hydrate(); });
+    profile.ensureUI(onInstanceChange);
     wireAddon();
     void loadAddon();
     try {
@@ -141,7 +287,10 @@
       const ok = !!(r.ok && data.connected);
       if (el("stremio_email")) el("stremio_email").value = "";
       if (el("stremio_password")) el("stremio_password").value = "";
-      setConn(ok, ok ? T("connections.auth.gen.connected", {provider: "Stremio"}) : T("connections.auth.notConnected"));
+      setMethodUI(methodOverride || (data.pending ? "device_code" : data.auth_method));
+      if (poller?.isRunning()) return;
+      setConn(ok, ok ? connectedText(data.auth_method) : T("connections.auth.notConnected"));
+      if (data.pending && methodOverride !== "credentials") pollDevice(data.pending);
     } catch {
       setConn(false, T("connections.auth.notConnected"));
     }
@@ -164,10 +313,9 @@
       });
       if (!r.ok || r.data?.ok === false) throw new Error(friendlyError(r.data || {}));
       if (el("stremio_password")) el("stremio_password").value = "";
-      setConn(true, T("connections.auth.gen.connected", {provider: "Stremio"}));
-      note(T("connections.auth.gen.connected", {provider: "Stremio"}));
-      try { window.dispatchEvent(new CustomEvent("auth-changed")); } catch {}
-      await window.CW?.ProvidersUI?.refreshAuthPresentation?.(true);
+      methodOverride = "";
+      setConn(true, connectedText("credentials"));
+      await announceConnected();
     } catch (e) {
       const msg = e && e.message ? e.message : T("connections.auth.gen.connectionFailed", {provider: "Stremio"});
       setConn(false, msg);
@@ -182,6 +330,9 @@
       if (!r.ok || r.data?.ok === false) throw new Error(r.data?.error || "disconnect_failed");
       if (el("stremio_email")) el("stremio_email").value = "";
       if (el("stremio_password")) el("stremio_password").value = "";
+      stopDevice();
+      methodOverride = "";
+      setMethodUI("device_code");
       setConn(false, T("connections.auth.notConnected"));
       note(T("connections.auth.gen.disconnected", {provider: "Stremio"}));
       try { window.dispatchEvent(new CustomEvent("auth-changed")); } catch {}
@@ -192,7 +343,14 @@
   }
 
   function wire() {
-    profile.ensureUI(() => { void hydrate(); });
+    profile.ensureUI(onInstanceChange);
+    document.querySelectorAll("#sec-stremio .str-method").forEach((btn) => {
+      if (!btn.__wired) { btn.addEventListener("click", onMethodClick); btn.__wired = true; }
+    });
+    const start = el("stremio_device_start");
+    if (start && !start.__wired) { start.addEventListener("click", onDeviceStart); start.__wired = true; }
+    const cancel = el("stremio_device_cancel");
+    if (cancel && !cancel.__wired) { cancel.addEventListener("click", onDeviceCancel); cancel.__wired = true; }
     const c = el("stremio_connect");
     if (c && !c.__wired) { c.addEventListener("click", onConnect); c.__wired = true; }
     const d = el("stremio_disconnect");

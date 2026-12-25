@@ -8,7 +8,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
-from providers.scrobble._media_server import CACHE_MAX, DeliveryError, MediaServerSink
+from providers.scrobble._media_server import CACHE_MAX, DeliveryError, MediaServerSink, source_duration_ms
 from providers.scrobble.scrobble import ScrobbleEvent, _log
 from providers.sync._mod_NUVIO import NUVIOModule
 from providers.sync.nuvio._common import (
@@ -32,20 +32,6 @@ from providers.sync.stremio._history import verified_video_ids
 COMPLETED_PERCENT = 90
 RESUME_PERCENT_MAX = 89.5
 MIN_POSITION_MS = 30_000
-
-
-def source_duration_ms(event: ScrobbleEvent) -> int | None:
-    known = positive_int(event.duration_ms)
-    if known:
-        return known
-    raw: Mapping[str, Any] = event.raw if isinstance(event.raw, Mapping) else {}
-    metadata = raw.get("Metadata")
-    if isinstance(metadata, Mapping) and positive_int(metadata.get("duration")):
-        return positive_int(metadata.get("duration"))
-    for block in (raw, *(raw.get(name) for name in ("Item", "NowPlayingItem", "PlaybackInfo", "Session"))):
-        if isinstance(block, Mapping) and positive_int(block.get("RunTimeTicks")):
-            return positive_int(int(float(block["RunTimeTicks"])) // 10_000)
-    return positive_int(raw.get("DurationMs"))
 
 
 class NuvioSink(MediaServerSink):

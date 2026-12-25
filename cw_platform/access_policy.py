@@ -50,7 +50,7 @@ RECONNECT_ROUTES: dict[str, tuple[tuple[str, str], ...]] = {
     "jellyfin": (("POST", "/api/jellyfin/login"), ("GET", "/api/jellyfin/status"), ("GET", "/api/jellyfin/quickconnect/available"), ("POST", "/api/jellyfin/quickconnect/start"), ("GET", "/api/jellyfin/quickconnect/poll"), ("POST", "/api/jellyfin/quickconnect/cancel")),
     "emby": (("POST", "/api/emby/login"), ("GET", "/api/emby/status")),
     "kitsu": (("POST", "/api/kitsu/connect"), ("GET", "/api/kitsu/status")),
-    "stremio": (("POST", "/api/stremio/connect"), ("GET", "/api/stremio/status")),
+    "stremio": (("POST", "/api/stremio/connect"), ("POST", "/api/stremio/device/start"), ("POST", "/api/stremio/device/poll"), ("POST", "/api/stremio/device/cancel"), ("GET", "/api/stremio/status")),
     "mdblist": (("POST", "/api/mdblist/device/start"), ("POST", "/api/mdblist/device/poll"), ("POST", "/api/mdblist/refresh"), ("GET", "/api/mdblist/status")),
     "myanimelist": (("POST", "/api/myanimelist/oauth/start"), ("POST", "/api/myanimelist/oauth/poll"), ("POST", "/api/myanimelist/oauth/cancel"), ("POST", "/api/myanimelist/refresh"), ("GET", "/api/myanimelist/status")),
     "wetrakr": (("POST", "/api/wetrakr/oauth/start"), ("POST", "/api/wetrakr/oauth/finish"), ("POST", "/api/wetrakr/oauth/cancel"), ("POST", "/api/wetrakr/refresh"), ("GET", "/api/wetrakr/status")),

@@ -120,9 +120,6 @@
   },
   "dashboard": {
     "loading": "正在加载仪表板...",
-    "syncHub": {
-      "title": "同步中心"
-    },
     "update": {
       "available": "有新版本可用。",
       "get": "获取更新",
@@ -174,8 +171,6 @@
       "firstSyncHeld": "首次同步额度被 {{name}} 暂停"
     },
     "progress": {
-      "title": "同步状态",
-      "waiting": "等待下一次同步",
       "idle": "空闲",
       "phase": {
         "start": "开始",
@@ -400,9 +395,9 @@
       "makeLarge": "将 {{name}} 放大",
       "makeSmall": "将 {{name}} 缩小",
       "hideLane": "隐藏 {{name}}",
-      "hiddenBlocks": "已隐藏的同步中心区块",
-      "tools": "同步中心工具",
-      "toolsActions": "同步中心工具动作",
+      "hiddenBlocks": "已隐藏的区块",
+      "tools": "布局工具",
+      "toolsActions": "布局操作",
       "noHidden": "没有隐藏的区块",
       "unhideAll": "取消隐藏所有区块"
     },
@@ -494,33 +489,36 @@
       "stepDiscover": "探索",
       "stepSync": "同步",
       "status": {
-        "error": "错误",
-        "synced": "已同步",
         "waiting": "等待中",
         "finalizing": "正在完成",
         "syncing": "同步中",
         "discovering": "探索中",
-        "starting": "正在开始",
-        "idle": "空闲"
+        "starting": "正在开始"
       },
       "failedCode": "失败（代码 {{code}}）",
-      "completed": "完成",
       "wrappingUp": "正在收尾",
       "reading": "正在读取 {{target}}",
       "applying": "正在应用变更",
       "scanning": "正在检查变更",
       "ready": "准备同步",
       "upToDate": "全部都是最新的",
-      "nextStartsHere": "没有正在运行的同步",
       "pairLabel": "第 {{n}} 组：{{pair}}",
       "preparing": "正在准备…",
       "unresolved_one": "{{count}} 项未解决",
       "unresolved_other": "{{count}} 项未解决",
       "unresolvedTip_one": "{{count}} 项无法写入目标。详情请查看同步日志。",
       "unresolvedTip_other": "{{count}} 项无法写入目标。详情请查看同步日志。",
-      "waitingStart": "等待开始",
       "queued": "排队中",
-      "failed": "失败"
+      "failed": "失败",
+      "checking": "正在检查…",
+      "lastSync": "上次同步 {{time}}",
+      "noChanges": "没有更改",
+      "changes_one": "{{count}} 项更改",
+      "changes_other": "{{count}} 项更改",
+      "pairs_one": "已启用 {{count}} 个同步配对",
+      "pairs_other": "已启用 {{count}} 个同步配对",
+      "errors_one": "{{count}} 个错误",
+      "errors_other": "{{count}} 个错误"
     },
     "banner": {
       "scheduler": "调度",

@@ -120,9 +120,6 @@
   },
   "dashboard": {
     "loading": "Loading dashboard...",
-    "syncHub": {
-      "title": "Sync Hub"
-    },
     "update": {
       "available": "A new version is available.",
       "get": "Get update",
@@ -174,8 +171,6 @@
       "firstSyncHeld": "First-sync allowance held back by {{name}}"
     },
     "progress": {
-      "title": "Sync status",
-      "waiting": "Waiting for the next sync run",
       "idle": "Idle",
       "phase": {
         "start": "Start",
@@ -400,9 +395,9 @@
       "makeLarge": "Make {{name}} large",
       "makeSmall": "Make {{name}} small",
       "hideLane": "Hide {{name}}",
-      "hiddenBlocks": "Hidden Sync Hub blocks",
-      "tools": "Sync Hub tools",
-      "toolsActions": "Sync Hub tools actions",
+      "hiddenBlocks": "Hidden blocks",
+      "tools": "Layout tools",
+      "toolsActions": "Layout actions",
       "noHidden": "No hidden blocks",
       "unhideAll": "Unhide all blocks"
     },
@@ -494,33 +489,36 @@
       "stepDiscover": "Discover",
       "stepSync": "Sync",
       "status": {
-        "error": "Error",
-        "synced": "Synced",
         "waiting": "Waiting",
         "finalizing": "Finalizing",
         "syncing": "Syncing",
         "discovering": "Discovering",
-        "starting": "Starting",
-        "idle": "Idle"
+        "starting": "Starting"
       },
       "failedCode": "Failed (code {{code}})",
-      "completed": "Done",
       "wrappingUp": "Finishing up",
       "reading": "Reading {{target}}",
       "applying": "Applying changes",
       "scanning": "Checking what changed",
       "ready": "Ready to sync",
       "upToDate": "All up to date",
-      "nextStartsHere": "Nothing running",
       "pairLabel": "Pair {{n}}: {{pair}}",
       "preparing": "Preparing…",
       "unresolved_one": "{{count}} unresolved",
       "unresolved_other": "{{count}} unresolved",
       "unresolvedTip_one": "{{count}} item could not be written to the destination. See the sync log for details.",
       "unresolvedTip_other": "{{count}} items could not be written to the destination. See the sync log for details.",
-      "waitingStart": "Waiting to start",
       "queued": "In queue",
-      "failed": "Failed"
+      "failed": "Failed",
+      "checking": "Checking…",
+      "lastSync": "Last sync {{time}}",
+      "noChanges": "no changes",
+      "changes_one": "{{count}} change",
+      "changes_other": "{{count}} changes",
+      "pairs_one": "{{count}} sync pair enabled",
+      "pairs_other": "{{count}} sync pairs enabled",
+      "errors_one": "{{count}} error",
+      "errors_other": "{{count}} errors"
     },
     "banner": {
       "scheduler": "Scheduler",

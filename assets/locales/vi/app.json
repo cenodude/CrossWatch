@@ -120,9 +120,6 @@
   },
   "dashboard": {
     "loading": "Đang tải bảng điều khiển...",
-    "syncHub": {
-      "title": "Trung tâm đồng bộ"
-    },
     "update": {
       "available": "Đã có phiên bản mới.",
       "get": "Cập nhật",
@@ -174,8 +171,6 @@
       "firstSyncHeld": "Hạn mức đồng bộ lần đầu bị giữ lại bởi {{name}}"
     },
     "progress": {
-      "title": "Trạng thái đồng bộ",
-      "waiting": "Đang chờ lần đồng bộ tiếp theo",
       "idle": "Rảnh",
       "phase": {
         "start": "Bắt đầu",
@@ -400,9 +395,9 @@
       "makeLarge": "Phóng to {{name}}",
       "makeSmall": "Thu nhỏ {{name}}",
       "hideLane": "Ẩn {{name}}",
-      "hiddenBlocks": "Các khối Trung tâm đồng bộ đã ẩn",
-      "tools": "Công cụ Trung tâm đồng bộ",
-      "toolsActions": "Thao tác công cụ Trung tâm đồng bộ",
+      "hiddenBlocks": "Các khối đã ẩn",
+      "tools": "Công cụ bố cục",
+      "toolsActions": "Thao tác bố cục",
       "noHidden": "Không có khối nào bị ẩn",
       "unhideAll": "Bỏ ẩn tất cả khối"
     },
@@ -494,33 +489,36 @@
       "stepDiscover": "Khám phá",
       "stepSync": "Đồng bộ",
       "status": {
-        "error": "Lỗi",
-        "synced": "Đã đồng bộ",
         "waiting": "Đang chờ",
         "finalizing": "Đang hoàn tất",
         "syncing": "Đang đồng bộ",
         "discovering": "Đang khám phá",
-        "starting": "Đang bắt đầu",
-        "idle": "Rảnh"
+        "starting": "Đang bắt đầu"
       },
       "failedCode": "Thất bại (mã {{code}})",
-      "completed": "Xong",
       "wrappingUp": "Đang hoàn tất",
       "reading": "Đang đọc {{target}}",
       "applying": "Đang áp dụng thay đổi",
       "scanning": "Đang kiểm tra thay đổi",
       "ready": "Sẵn sàng đồng bộ",
       "upToDate": "Mọi thứ đã cập nhật",
-      "nextStartsHere": "Không có gì đang chạy",
       "pairLabel": "Cặp {{n}}: {{pair}}",
       "preparing": "Đang chuẩn bị…",
       "unresolved_one": "{{count}} chưa xử lý",
       "unresolved_other": "{{count}} chưa xử lý",
       "unresolvedTip_one": "{{count}} mục không thể ghi vào đích. Xem nhật ký đồng bộ để biết chi tiết.",
       "unresolvedTip_other": "{{count}} mục không thể ghi vào đích. Xem nhật ký đồng bộ để biết chi tiết.",
-      "waitingStart": "Đang chờ bắt đầu",
       "queued": "Đang xếp hàng",
-      "failed": "Thất bại"
+      "failed": "Thất bại",
+      "checking": "Đang kiểm tra…",
+      "lastSync": "Đồng bộ gần nhất {{time}}",
+      "noChanges": "không có thay đổi",
+      "changes_one": "{{count}} thay đổi",
+      "changes_other": "{{count}} thay đổi",
+      "pairs_one": "{{count}} cặp đồng bộ đã bật",
+      "pairs_other": "{{count}} cặp đồng bộ đã bật",
+      "errors_one": "{{count}} lỗi",
+      "errors_other": "{{count}} lỗi"
     },
     "banner": {
       "scheduler": "Lập lịch",

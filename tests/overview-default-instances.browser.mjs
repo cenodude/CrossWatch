@@ -213,7 +213,7 @@ test("named users see their sync results and a neutral legacy fallback", async t
   await page.evaluate(() => window.UX.refresh());
   await page.waitForFunction(() => window.syncBar.isWaiting());
   assert.equal(await page.locator("#run").isDisabled(), true);
-  assert.equal((await page.locator("#ux-progress").textContent()).includes("Waiting for your sync pairs"), true);
+  assert.equal((await page.locator("#ux-progress").textContent()).includes("In queue"), true);
   summary = active;
   await page.evaluate(() => window.UX.refresh());
   await page.waitForFunction(() => document.querySelector("#ux-lanes").textContent.includes("Alice movie"));

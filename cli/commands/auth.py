@@ -27,6 +27,7 @@ token_app = typer.Typer(help="Create and revoke API tokens for the CLI.", no_arg
 class Endpoints:
     submit: str = ""
     submit_starts: bool = False
+    submit_connects: bool = False
     start: str = ""
     poll: str = ""
     finish: str = ""
@@ -115,7 +116,14 @@ ENDPOINTS: dict[str, Endpoints] = {
     "JELLYFIN": Endpoints(submit="/api/jellyfin/login", disconnect="/api/jellyfin/token/delete"),
     "EMBY": Endpoints(submit="/api/emby/login", disconnect="/api/emby/token/delete"),
     "KODI": Endpoints(submit="/api/kodi/connect", disconnect="/api/kodi/disconnect"),
-    "STREMIO": Endpoints(submit="/api/stremio/connect", disconnect="/api/stremio/disconnect"),
+    "STREMIO": Endpoints(
+        submit="/api/stremio/connect",
+        submit_connects=True,
+        start="/api/stremio/device/start",
+        poll="/api/stremio/device/poll",
+        cancel="/api/stremio/device/cancel",
+        disconnect="/api/stremio/disconnect",
+    ),
     "FLOPPY": Endpoints(submit="/api/floppy/save", disconnect="/api/floppy/disconnect"),
     "SCROB": Endpoints(submit="/api/scrob/save", disconnect="/api/scrob/disconnect"),
     "TAUTULLI": Endpoints(submit="/api/tautulli/save", disconnect="/api/tautulli/disconnect"),
@@ -574,7 +582,7 @@ def auth_login(
         else:
             state.post("/api/config", json_body=_nest(values, drop_prefix=False))
 
-    if started is None and endpoints.start:
+    if started is None and endpoints.start and not (values and endpoints.submit_connects):
         body: dict[str, Any] = {"origin": state.url} if endpoints.needs_origin else {}
         result = state.post(endpoints.start, params=params, json_body=body)
         rejected = _rejected(result)

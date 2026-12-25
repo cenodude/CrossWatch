@@ -31,7 +31,7 @@ function createBar() {
   bar.markInit();
   bar.setPair({src: 'STREMIO', dst: 'SCROB', feature: 'history'});
   bar.advance = seconds => { now += seconds * 1000; };
-  bar.text = () => bar._dom.phaseText.textContent;
+  bar.text = () => bar._dom.detail.textContent;
   bar.width = () => parseInt(bar._dom.fill.style.width, 10);
   bar.server = (progress, extra = {}) => bar.fromSummary({running: true, _phase: {apply: {total: 1554, done: 0, progress, final: false}}, ...extra});
   return bar;
@@ -53,19 +53,19 @@ test('the bar works from summaries alone when the log is hidden', () => {
   bar.fromSummary({running: true, timeline: {start: true, pre: true, post: true}, _phase: {apply: {total: 100, done: 50, progress: 0.5, final: false}}});
   assert.equal(bar.width(), 82);
   assert.equal(bar.text(), 'Applying changes');
-  assert.equal(bar._dom.badge.textContent, 'Syncing');
+  assert.equal(bar._dom.title.textContent, 'Syncing');
 });
 
 test('a queued profile shows waiting without borrowing another pairs progress', () => {
   const bar = createBar();
   bar.fromSummary({run_id:'queued',running:true,run_busy:true,waiting:true,timeline:{start:true},_phase:{apply:{total:1,done:0,progress:0}}});
-  assert.equal(bar._dom.badge.textContent, 'Waiting');
+  assert.equal(bar._dom.title.textContent, 'Waiting');
   assert.equal(bar.text(), 'In queue');
   assert.equal(bar.width(), 0);
   assert.equal(bar.isWaiting(), true);
   bar.fromSummary({run_id:'queued',running:true,run_busy:true,waiting:false,timeline:{start:true,pre:true,post:true},_phase:{apply:{total:10,done:5,progress:0.5}}});
   assert.equal(bar.isWaiting(), false);
-  assert.equal(bar._dom.badge.textContent, 'Syncing');
+  assert.equal(bar._dom.title.textContent, 'Syncing');
   bar.fromSummary({run_id:'queued',running:false,run_busy:true,exit_code:0,timeline:{done:true}});
   assert.equal(bar.isRunBusy(), true);
   assert.equal(bar.isRunning(), false);
@@ -149,6 +149,34 @@ test('a run that stops mid-write leaves no stale activity', () => {
     assert.equal(bar._reading, '');
     assert.doesNotMatch(bar.text(), /Adding|Reading/);
   }
+});
+
+test('the title follows the last run', () => {
+  const bar = createBar();
+  bar.forgetRun();
+  const title = () => bar._dom.title.textContent;
+  assert.equal(title(), 'Checking…');
+  bar.setPairCount(3);
+  bar.fromSummary({running: false, exit_code: null, features: {}});
+  assert.equal(title(), 'Ready to sync');
+  assert.equal(bar.text(), '3 sync pairs enabled');
+  const finished = {running: false, run_id: 'a', finished_at: 900, timeline: {done: true}, features: {history: {added: 3, removed: 1}, ratings: {updated: 2}}};
+  bar.fromSummary({...finished, exit_code: 0});
+  bar.setNextRun('18:00');
+  assert.equal(title(), 'All up to date');
+  assert.equal(bar.text(), '6 changes · Next run 18:00');
+  for (const issue of [{unresolved: 2}, {errors: 1}, {exit_code: 1}, {guards: [{guard: 'mass_delete'}]}]) {
+    bar.fromSummary({...finished, exit_code: 0, ...issue});
+    assert.equal(title(), 'Attention needed', JSON.stringify(issue));
+  }
+  bar.fromSummary({...finished, exit_code: 1, cancelled: true});
+  assert.equal(title(), 'Ready to sync');
+  bar.fromSummary({...finished, exit_code: 0, details_available: false});
+  assert.equal(bar.text(), 'Next run 18:00');
+  bar.fromSummary({running: true, run_id: 'b', timeline: {start: true, pre: true}});
+  assert.equal(title(), 'Discovering');
+  bar.error();
+  assert.equal(title(), 'Attention needed');
 });
 
 test('a finished run fills the bar', () => {
