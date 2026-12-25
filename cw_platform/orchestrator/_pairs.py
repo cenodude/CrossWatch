@@ -574,6 +574,9 @@ def _run_pairs_body(ctx) -> dict[str, Any]:
         if cancel_requested():
             cancelled = True
             break
+        if review is not None:
+            review.history_scopes.clear()
+            review.chosen.clear()
         src = str(pair.get("source") or "").upper().strip()
         dst = str(pair.get("target") or "").upper().strip()
         src_inst = normalize_instance_id(pair.get("source_instance"))
@@ -817,6 +820,8 @@ def _run_pairs_body(ctx) -> dict[str, Any]:
                     ctx.config = prev_cfg
                     ctx.state_store = prev_store
                     drop_scope_snapshots(getattr(ctx, "snap_cache", None), scope)
+                    if review is not None and feature == "history":
+                        review.history_scopes.add(scope)
     if not cancelled:
         from ._status_mapping import report_skipped, run_status_mappings, skip_reason
         try:

@@ -383,6 +383,20 @@ def test_unwatching_a_whole_show_clears_the_plays_of_its_episodes(setup, monkeyp
     assert sorted(sent) == ["201", "202"]
 
 
+def test_unwatching_a_whole_season_clears_only_the_plays_of_that_season(setup, monkeypatch):
+    rows = [{"type": "episode", "ids": {}, "show_ids": {"tmdb": show}, "season": season, "episode": 1, "watched_at": "2026-09-01T12:00:00Z", "_mdblist_play_id": pid}
+            for show, season, pid in (("900", 1, "301"), ("900", 2, "302"), ("901", 1, "303"))]
+    live = {history_event_key(row): {**row, "_cw_event_key": history_event_key(row)} for row in rows}
+    sent = []
+    monkeypatch.setattr(removal, "_supports_viewings", lambda *a: True)
+    monkeypatch.setattr(removal, "load_sync_ops", lambda _p: SimpleNamespace(capabilities=lambda: {"history": {"keeps_plays_on_remove": True}}, clear_titles=lambda *a, **k: None))
+    monkeypatch.setattr(removal, "_title_index", lambda *a, **k: None)
+    monkeypatch.setattr(removal, "_read_viewings", lambda *a, **k: live)
+    monkeypatch.setattr(removal, "apply_remove", lambda **kw: sent.extend(row["_mdblist_play_id"] for row in kw["items"]) or {"ok": True})
+    removal._clear_kept_plays({}, "MDBLIST", "default", "history", [("tmdb:900#season:1", {"type": "season", "season": 1, "show_ids": {"tmdb": "900"}})])
+    assert sent == ["301"]
+
+
 @pytest.mark.parametrize("unhandled,expected", [([], []), ([1], ["102"]), (None, ["101", "102"])])
 def test_unwatching_clears_titles_server_side_before_reading_plays(setup, monkeypatch, unhandled, expected):
     rows = [movie(n, watched_at="2026-09-01T12:00:00Z", _trakt_history_id=f"10{n}") for n in (1, 2)]
@@ -722,6 +736,34 @@ def test_rewatch_baseline_offers_the_title_and_clears_every_watch(setup):
     result = s.execute(dict(kind="history", items=[movie()]))
     assert result["confirmed"] == 1
     assert not removal._items(database.load_state_features(s.root, {"history"}), "TRAKT", "default", "history")
+
+
+def test_a_whole_show_removed_from_a_selection_drops_its_saved_episodes(setup):
+    s = setup
+    show = {"type": "show", "title": "Show", "ids": {"tmdb": "99"}}
+    other = {**episode(1), "show_ids": {"tmdb": "98"}, "ids": {"tmdb": "98"}}
+    rows = {canonical_key(row): row for row in (show, episode(1), other)}
+    s.seed("p1", "TRAKT", "default", "history", rows)
+    result = s.execute(dict(kind="history", items=[show]))
+    assert result["confirmed"] == 1
+    left = removal._items(database.load_state_features(s.root, {"history"}), "TRAKT", "default", "history")
+    assert list(left) == [canonical_key(other)]
+
+
+@pytest.mark.parametrize("direct", [False, True])
+def test_a_whole_season_removed_drops_only_the_saved_episodes_of_that_season(setup, direct):
+    s = setup
+    season = {"type": "season", "title": "Show", "season": 1, "ids": {"tmdb": "500"}, "show_ids": {"tmdb": "99"}}
+    kept = [{**episode(1), "season": 2}, {**episode(1), "show_ids": {"tmdb": "98"}, "ids": {"tmdb": "98"}}, {"type": "show", "title": "Show", "ids": {"tmdb": "99"}}]
+    s.seed("p1", "TRAKT", "default", "history", {canonical_key(row): row for row in (season, episode(1), *kept)})
+    payload = dict(kind="history", items=[{key: value for key, value in season.items() if key != "ids"}])
+    if direct:
+        result = api.api_editor_send({**payload, "operation": "remove", "direct": True, "providers": [{"provider": "TRAKT", "instance": "default"}]}, request=NO_REQUEST)
+    else:
+        result = s.execute(payload)
+    assert result["confirmed"] == 1
+    left = removal._items(database.load_state_features(s.root, {"history"}), "TRAKT", "default", "history")
+    assert sorted(left) == sorted(canonical_key(row) for row in kept)
 
 
 def test_server_rechecks_scope_confirmation_and_preview(setup):

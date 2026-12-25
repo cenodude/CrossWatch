@@ -331,6 +331,7 @@ from ._history_rewatches import (
 from ._history_copies import config_with_history_copies, copy_gap_adds, history_copies_requested, take_copy_gaps
 from ._history_resets import apply_reset_unwatches, load_reset_plan, preview_reset_unwatches
 from ._pair_skips import hold_previous_skips, previous_skips, progress_mark, record_pair_skips
+from ._completed_watches import load_completed, split_completed, without_older
 from ._playing_now import playing_tokens, split_playing
 from ._same_watch import same_watch_marks, split_same_watch
 from ..history_dates import split_unknown_dates
@@ -1506,6 +1507,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
 
         dst_progress_fcfg = fcfg_for_progress_target(fcfg, dst_ops)
         adds, mirror_removes = diff_progress(src_idx, dst_for_src, fcfg=dst_progress_fcfg, target_idx=dst_full)
+        if dst == "CROSSWATCH":
+            adds = without_older(adds, dst_for_src)
         
         # Mirror-mode clears for progress:
         if (
@@ -1936,6 +1939,13 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     unknown_skipped = len(unknown_adds) + len(unknown_updates) + len(unknown_removes)
 
     playing_skipped: list[tuple[str, list[tuple[Any, str]]]] = []
+    completed_adds: list[tuple[Any, str]] = []
+    if feature == "progress" and adds:
+        completed = load_completed(getattr(ctx.state_store, "base_path", None), ((src, src_inst), (dst, dst_inst)),
+                                   src_idx.values(), emit=emit, review=getattr(ctx, "interactive", None))
+        adds, completed_adds = split_completed(adds, completed)
+        if completed_adds:
+            emit("debug", msg="progress.completed_skipped", feature=feature, dst=dst, skipped=len(completed_adds))
     if feature == "progress" and (adds or updates):
         playing = playing_tokens(getattr(getattr(ctx, "state_store", None), "base_path", None))
         if playing:
@@ -1945,6 +1955,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             playing_count = len(playing_adds) + len(playing_updates)
             if playing_count:
                 emit("debug", msg="progress.playing_now_skipped", feature=feature, dst=dst, skipped=playing_count)
+    if completed_adds:
+        playing_skipped.append(("add", completed_adds))
 
     emit("one:plan", src=src, dst=dst, feature=feature,
         adds=len(adds), removes=len(removes), updates=len(updates),
@@ -2141,6 +2153,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             cancelled = bool((upd_res or {}).get("cancelled")) or bool(cancel_requested())
 
     skipped_absent: dict[str, tuple[str, str]] = {k: hit for k, (_, hit) in held_skips.items()}
+    skipped_absent.update({k: (progress_mark(it), why) for it, why in completed_adds if (k := _sync_key(it)) and not _present(dst_full, dst_alias, it)})
     if adds and not cancelled:
         if dst_down:
             record_unresolved(dst, feature, adds, hint="provider_down:add", instance=dst_cfg.get("_cw_provider_instance"))

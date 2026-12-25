@@ -18,7 +18,7 @@ Skip = tuple[str, str]
 LIBRARY_FIELD = "not_in_library"
 _PROGRESS_TIMES = ("progress_at", "progressAt", "last_played", "lastViewedAt", "updated_at")
 _FIXED_REASONS = frozenset({"movieparadise_cleared", "movieparadise_before_connect"})
-_NAMED_REASONS = frozenset({"rewatch_window"})
+_NAMED_REASONS = frozenset({"already_completed", "rewatch_window"})
 
 
 def endpoint_token(provider: Any, instance: Any = None) -> str:

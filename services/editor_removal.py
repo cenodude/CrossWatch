@@ -741,7 +741,7 @@ def _clear_kept_plays(cfg, provider, instance, feature, removed):
     def tokens(key, row):
         out = _tokens(key, row)
         if str(row.get("type") or "").lower() == "episode":
-            out = out | _tokens("", {"type": "show", "ids": row.get("show_ids") or {}})
+            out = out | _show_parts_tokens(row) | _season_tokens(row)
         return out
 
     try:
@@ -970,6 +970,26 @@ def _floppy_watch_left(ops, view, provider, instance, feature, key, item, dest):
     return {name: value for name, value in latest.items() if name not in ("_cw_event_key", "_cw_rewatch_sync")}
 
 
+def _show_parts_tokens(item):
+    if str(item.get("type") or "").lower() not in {"episode", "season"}:
+        return set()
+    return _tokens("", {"type": "show", "ids": item.get("show_ids") or {}})
+
+
+def _season_tokens(item):
+    if str(item.get("type") or "").lower() not in {"episode", "season"} or not item.get("show_ids"):
+        return set()
+    return _tokens("", {"type": "season", "season": item.get("season"), "show_ids": item["show_ids"]})
+
+
+def _show_part_keys(current, removed):
+    shows = set().union(*(_tokens(key, item) for key, item in removed if str(item.get("type") or "").lower() in {"show", "tv"}))
+    seasons = set().union(*(_season_tokens(item) for _, item in removed if str(item.get("type") or "").lower() == "season"))
+    if not shows and not seasons:
+        return []
+    return [k for k, v in current.items() if isinstance(v, Mapping) and (_show_parts_tokens(v) & shows or _season_tokens(v) & seasons)]
+
+
 def _remove_titles(cfg, feature, target, *, dry_run):
     from api import editorAPI as api
 
@@ -1066,6 +1086,8 @@ def _remove_titles(cfg, feature, target, *, dry_run):
         else:
             keys = [k for k, v in current.items() if any(
                 _matches(key, records[key], k, v, same_account=True, include_viewings=feature == "history") for key in stale_keys)]
+            if feature == "history" and not local:
+                keys = list(dict.fromkeys([*keys, *_show_part_keys(current, [(key, records[key]) for key in removed_keys])]))
             if keys:
                 _remove_baseline(provider, instance, feature, keys)
     return dict(ok=not unresolved_keys, attempted=len(records), confirmed=len(removed_keys),
@@ -1091,6 +1113,8 @@ def _prune_local(provider, instance, feature, removed):
     current = _items(state, provider, instance, feature)
     keys = [k for k, v in current.items() if isinstance(v, Mapping) and any(
         _matches(key, item, k, v, same_account=True, include_viewings=feature == "history") for key, item in removed)]
+    if feature == "history":
+        keys = list(dict.fromkeys([*keys, *_show_part_keys(current, removed)]))
     if keys:
         _remove_baseline(provider, instance, feature, keys)
 

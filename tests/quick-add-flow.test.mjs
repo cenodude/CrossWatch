@@ -1551,6 +1551,114 @@ test("Manage watches opens on the watches of a show or movie and can remove from
   for (const mounted of [whole, one, film, none]) assert.deepEqual([mounted.posts, mounted.saved], [[], {}]);
 });
 
+test("a show watched as a whole can be removed from the accounts holding it", async () => {
+  const whole = { present: [ref2("TRAKT"), ref2("SIMKL")], ids: { tmdb: "stale", imdb: "tt1" }, epoch: 5 };
+  const jobs = [];
+  const itemActions = { ...removeActions, removeItems: async (job) => { jobs.push(job); } };
+  const open = (synced, props = {}) => mountQuickAdd({ action: "history", mode: "remove", removeKind: "history", item: show, ...props }, [account("TRAKT"), account("SIMKL")], { held: { ok: true, synced }, itemActions });
+  const only = await open({ present: whole.present, whole });
+  await settle();
+  assert.match(only.root.innerHTML, /data-rm-whole aria-pressed="true"/);
+  for (let i = 0; i < 4 && !jobs.length; i += 1) { tap(only.root, "data-role", step(only.root) === "check" ? "send" : "next"); await settle(); }
+  assert.equal(jobs.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(jobs[0].entries.map((entry) => [entry.ref.provider, entry.item.type, entry.item.ids.imdb, entry.item.ids.tmdb === "stale"]))), [["TRAKT", "show", "tt1", false], ["SIMKL", "show", "tt1", false]]);
+  const mixed = await open({ present: whole.present, whole, episodes: [{ season: 1, episode: 2, present: [ref2("TRAKT")] }] });
+  await settle();
+  assert.match(mixed.root.innerHTML, /data-rm-whole aria-pressed="false"/);
+  tap(mixed.root, "data-rm-ep", "1:2");
+  tap(mixed.root, "data-rm-whole");
+  assert.match(mixed.root.innerHTML, /data-rm-whole aria-pressed="true"/);
+  assert.match(mixed.root.innerHTML, /data-rm-ep="1:2" aria-pressed="false"/);
+  tap(mixed.root, "data-rm-ep", "1:2");
+  assert.match(mixed.root.innerHTML, /data-rm-whole aria-pressed="false"/);
+});
+
+test("a season watched as a whole can be removed from the accounts holding it", async () => {
+  const seasons = [{ season: 1, present: [ref2("TRAKT")], ids: { imdb: "tt1" }, epoch: 5 }, { season: 2, present: [ref2("SIMKL")], ids: {}, epoch: 4 }];
+  const jobs = [];
+  const queries = [];
+  const itemActions = { ...removeActions, targetQuery: (item) => ({ type: item.type }), targets: async (feature, query) => { queries.push(`${feature}:${query.type}`); return { rows: [ref2("TRAKT"), ref2("SIMKL")], others: [] }; }, removeItems: async (job) => { jobs.push(job); } };
+  const open = (synced, props = {}) => mountQuickAdd({ action: "history", mode: "remove", removeKind: "history", item: show, ...props }, [account("TRAKT"), account("SIMKL")], { held: { ok: true, synced }, itemActions });
+  const one = await open({ present: [], seasons }, { season: 1 });
+  await settle();
+  assert.match(one.root.innerHTML, /data-rm-season="1" aria-pressed="true"/);
+  assert.doesNotMatch(one.root.innerHTML, /data-rm-season="2"/);
+  assert.ok(queries.includes("history:season"));
+  next(one.root);
+  assert.equal(step(one.root), "check");
+  assert.match(one.root.innerHTML, /Removes all of Season 1/);
+  tap(one.root, "data-role", "send");
+  await settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(jobs[0].entries.map((entry) => [entry.ref.provider, entry.item.type, entry.item.season, entry.item.show_ids.imdb]))), [["TRAKT", "season", 1, "tt1"]]);
+  const all = await open({ present: [], seasons, whole: { present: [ref2("TRAKT")], ids: {}, epoch: 5 }, episodes: [{ season: 1, episode: 2, present: [ref2("TRAKT")] }, { season: 2, episode: 1, present: [ref2("TRAKT")] }] });
+  await settle();
+  const picked = () => [...all.root.innerHTML.matchAll(/data-rm-(whole|season|ep)(?:="([^"]+)")? aria-pressed="true"/g)].map((match) => match[2] || match[1]);
+  assert.deepEqual(picked(), []);
+  tap(all.root, "data-rm-ep", "1:2");
+  tap(all.root, "data-rm-ep", "2:1");
+  tap(all.root, "data-rm-season", "1");
+  assert.deepEqual(picked(), ["1", "2:1"]);
+  tap(all.root, "data-rm-whole");
+  assert.deepEqual(picked(), ["whole"]);
+  tap(all.root, "data-rm-season", "2");
+  assert.deepEqual(picked(), ["2"]);
+  tap(all.root, "data-rm-ep", "2:1");
+  assert.deepEqual(picked(), ["2:1"]);
+  const episode = await open({ present: [], seasons }, { season: 1, episode: 2 });
+  await settle();
+  assert.doesNotMatch(episode.root.innerHTML, /data-rm-season/);
+});
+
+test("the last remove step warns about other accounts only when a chosen account syncs", async () => {
+  const whole = { present: [ref2("TRAKT"), ref2("SIMKL")], ids: {}, epoch: 5 };
+  const itemActions = { ...removeActions, targets: async () => ({ rows: [{ ...ref2("TRAKT"), in_pair: true }], others: [{ ...ref2("SIMKL"), in_pair: false }] }) };
+  const { root } = await mountQuickAdd({ action: "history", mode: "remove", removeKind: "history", item: show }, [account("TRAKT"), account("SIMKL")], { held: { ok: true, synced: { present: whole.present, whole } }, itemActions });
+  await settle();
+  next(root);
+  assert.equal(step(root), "where");
+  assert.doesNotMatch(root.innerHTML, /data-rm-sync-note/);
+  next(root);
+  assert.equal(step(root), "check");
+  assert.match(root.innerHTML, /data-rm-sync-note>If a sync pair has Remove on/);
+  tap(root, "data-role", "prev");
+  tap(root, "data-rm-ref", "TRAKT:default");
+  next(root);
+  assert.equal(step(root), "check");
+  assert.doesNotMatch(root.innerHTML, /data-rm-sync-note/);
+});
+
+test("another title starts with its own accounts and nothing picked to remove", async () => {
+  const synced = {
+    800: { present: [ref2("TRAKT")], episodes: [{ season: 1, episode: 2, present: [ref2("TRAKT")] }] },
+    801: { present: [ref2("TRAKT")], episodes: [{ season: 1, episode: 2, present: [ref2("TRAKT")] }], whole: { present: [ref2("TRAKT")], ids: {}, epoch: 5 } },
+  };
+  const extra = (url) => url.includes("/api/metadata/trending") ? { ok: true, results: [{ tmdb: 800, type: "tv", title: "Harbor Lights", year: 2025 }, { tmdb: 801, type: "tv", title: "Quiet Meridian", year: 2025 }] }
+    : url.includes("/api/profile/title?") ? { ok: true, synced: synced[/tmdb=(\d+)/.exec(url)[1]] } : null;
+  const { root } = await mountQuickAdd({}, [account("TRAKT")], { extra, itemActions: removeActions });
+  tap(root, "data-type", "show");
+  await settle();
+  tap(root, "data-pick", "trending:0");
+  await settle();
+  tap(root, "data-remove-mode");
+  await settle();
+  next(root);
+  tap(root, "data-rm-ep", "1:2");
+  assert.match(root.innerHTML, /data-rm-ep="1:2" aria-pressed="true"/);
+  tap(root, "data-role", "change");
+  await settle();
+  tap(root, "data-pick", "trending:1");
+  await settle();
+  if (!/data-remove-mode aria-pressed="true"/.test(root.innerHTML)) tap(root, "data-remove-mode");
+  await settle();
+  next(root);
+  assert.match(root.innerHTML, /data-rm-ep="1:2" aria-pressed="false"/);
+  assert.match(root.innerHTML, /data-rm-whole aria-pressed="false"/);
+  tap(root, "data-rm-whole");
+  next(root);
+  assert.equal(step(root), "check");
+  assert.match(root.innerHTML, /Removes the whole show/);
+});
+
 test("an action on an item uses the accounts of that item and never the saved Quick add accounts", async () => {
   const all = () => [account("CROSSWATCH", { instance: "Home", instance_label: "Home" }), account("SIMKL"), account("TRAKT", { in_pair: { history: true, rating: true, watchlist: true } })];
   const home = { provider: "CROSSWATCH", instance: "Home" };

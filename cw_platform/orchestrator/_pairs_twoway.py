@@ -145,6 +145,7 @@ from ._history_rewatches import (
 from ._history_copies import config_with_history_copies, copy_gap_adds, history_copies_requested, take_copy_gaps
 from ._history_resets import apply_reset_unwatches, load_reset_plan, preview_reset_unwatches
 from ._pair_skips import hold_previous_skips, previous_skips, progress_mark, record_pair_skips
+from ._completed_watches import CompletedWatches, load_completed, new_plays_after_finish, split_completed
 from ._playing_now import playing_tokens, split_playing
 from ._same_watch import same_watch_marks, split_same_watch
 from ..history_dates import split_unknown_dates
@@ -835,6 +836,18 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     obsA: set[str] = set()
     obsB: set[str] = set()
     observed_tombstones: dict[str, int] = {}
+    released_tombstones: set[str] = set()
+    completed_candidates: list[Any] = [
+        *A_eff.values(), *B_eff.values(), *(manual_adds_A or {}).values(), *(manual_adds_B or {}).values(),
+    ] if feature == "progress" else []
+    completed_found: list[CompletedWatches] = []
+
+    def load_finished() -> CompletedWatches:
+        if not completed_found:
+            completed_found.append(load_completed(getattr(ctx.state_store, "base_path", None), ((a, src_inst), (b, dst_inst)),
+                                                  completed_candidates, emit=emit, review=getattr(ctx, "interactive", None)))
+        return completed_found[0]
+
     if not bootstrap:
         if include_obs_A and not A_suspect:
             obsA = {k for k in prevA.keys() if k not in (A_cur or {})}
@@ -848,6 +861,20 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         if not (feature == "history" and history_event_mode):
             obsA -= _renamed_keys(prevA, A_cur, obsA)
             obsB -= _renamed_keys(prevB, B_cur, obsB)
+        if feature == "progress":
+            completed_candidates.extend([*(prevA[k] for k in obsA), *(prevB[k] for k in obsB)])
+            replayed, released_tombstones = new_plays_after_finish(
+                ((obsA, prevA, A_eff, prevB, B_eff), (obsB, prevB, B_eff, prevA, A_eff)), tomb_map, load_finished)
+            obsA -= replayed[0]
+            obsB -= replayed[1]
+            if released_tombstones & tomb:
+                tomb -= released_tombstones
+                tomb_map = {tok: at for tok, at in tomb_map.items() if tok in tomb}
+                if review is None and not dry_run_flag:
+                    stored = ctx.state_store.load_tomb() or {}
+                    marks = {f"{feature}:{pair_key}|{tok}" for tok in released_tombstones}
+                    stored["keys"] = {mark: at for mark, at in (stored.get("keys") or {}).items() if mark not in marks}
+                    ctx.state_store.save_tomb(stored)
         newly = (obsA | obsB) - tomb
 
         if newly:
@@ -2030,6 +2057,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             tomb_ttl_seconds=tomb_ttl_secs,
             now=now,
             observed_tombstones=observed_tombstones,
+            released_tombstones=released_tombstones,
             emit=emit,
         )
         blocked_total += max(0, before_blocklist_A - len(add_to_A))
@@ -2049,6 +2077,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             tomb_ttl_seconds=tomb_ttl_secs,
             now=now,
             observed_tombstones=observed_tombstones,
+            released_tombstones=released_tombstones,
             emit=emit,
         )
         blocked_total += max(0, before_blocklist_B - len(add_to_B))
@@ -2252,6 +2281,16 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
 
     playing_A: list[tuple[str, list[tuple[Any, str]]]] = []
     playing_B: list[tuple[str, list[tuple[Any, str]]]] = []
+    completed_A: list[tuple[Any, str]] = []
+    completed_B: list[tuple[Any, str]] = []
+    if feature == "progress" and (add_to_A or add_to_B):
+        completed = load_finished()
+        chosen = review.chosen.get(feature, set()) if review is not None else set()
+        add_to_A, completed_A = split_completed(add_to_A, completed, chosen)
+        add_to_B, completed_B = split_completed(add_to_B, completed, chosen)
+        for provider, done in ((a, completed_A), (b, completed_B)):
+            if done:
+                emit("debug", msg="progress.completed_skipped", feature=feature, dst=provider, skipped=len(done))
     if feature == "progress" and any((add_to_A, add_to_B, upd_to_A, upd_to_B)):
         playing = playing_tokens(getattr(getattr(ctx, "state_store", None), "base_path", None))
         if playing:
@@ -2265,6 +2304,10 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                 playing_count = sum(len(skipped) for _, skipped in groups_playing)
                 if playing_count:
                     emit("debug", msg="progress.playing_now_skipped", feature=feature, dst=provider, skipped=playing_count)
+    if completed_A:
+        playing_A.append(("add", completed_A))
+    if completed_B:
+        playing_B.append(("add", completed_B))
 
     emit("two:plan", a=a, b=b, feature=feature,
          add_to_A=len(add_to_A), add_to_B=len(add_to_B),
@@ -2614,6 +2657,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
 
     skipped_absent_A: dict[str, tuple[str, str]] = {k: hit for k, (_, hit) in held_A.items()}
     skipped_absent_B: dict[str, tuple[str, str]] = {k: hit for k, (_, hit) in held_B.items()}
+    skipped_absent_A.update({k: (progress_mark(it), why) for it, why in completed_A if (k := _sync_key(_sync_minimal(it))) and not _present(A_eff, A_alias, it)})
+    skipped_absent_B.update({k: (progress_mark(it), why) for it, why in completed_B if (k := _sync_key(_sync_minimal(it))) and not _present(B_eff, B_alias, it)})
     if add_to_A and not cancelled:
         if a_down:
             record_unresolved(a, feature, add_to_A, hint="provider_down:add", instance=a_cfg.get("_cw_provider_instance"))

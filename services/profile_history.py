@@ -1967,6 +1967,18 @@ def attach_user_ratings(items: Any, ratings_index: dict[str, Any]) -> None:
                 break
 
 
+def _held_whole(rows: list[dict[str, Any]], *, show_ids: bool = False) -> dict[str, Any]:
+    ordered = sorted(rows, key=lambda row: int(row.get("sort_epoch") or 0), reverse=True)
+    ids: dict[str, Any] = {}
+    for row in ordered:
+        own = dw._ids(row)
+        for name, value in dw._as_dict(own.get("show_ids") if show_ids else own).items():
+            if value not in (None, "") and not isinstance(value, (Mapping, list)):
+                ids.setdefault(name, value)
+    holders = list(dict.fromkeys(tuple(endpoint) for row in ordered for endpoint in row.get("_endpoints") or []))
+    return {"epoch": int(ordered[0].get("sort_epoch") or 0), "ids": ids, "present": [_ref(endpoint) for endpoint in holders]}
+
+
 def title_presence(index: dict[str, Any], media: str, tmdb: Any, imdb: Any = "") -> dict[str, Any] | None:
     rows = rows_for_tmdb(index, media, tmdb, imdb)
     if not rows:
@@ -2007,6 +2019,17 @@ def title_presence(index: dict[str, Any], media: str, tmdb: Any, imdb: Any = "")
                 {"season": season, "rating": row.get("rating"), "epoch": int(row.get("sort_epoch") or 0), "present": _rated_refs(row)}
                 for (season, _), row in sorted(seasons.items())
             ]
+    if source == "synced":
+        whole = [row for row in rows if row.get("_type") == "show"]
+        if whole:
+            out["whole"] = _held_whole(whole)
+        watched_seasons: dict[int, list[dict[str, Any]]] = {}
+        for row in rows:
+            number = dw._as_int(row.get("season"))
+            if row.get("_type") == "season" and number is not None:
+                watched_seasons.setdefault(number, []).append(row)
+        if watched_seasons:
+            out["seasons"] = [{"season": number, **_held_whole(held, show_ids=True)} for number, held in sorted(watched_seasons.items())]
     episodes: dict[tuple[int, int], int] = {}
     episode_endpoints: dict[tuple[int, int], list[tuple[str, str]]] = {}
     for row in rows:
