@@ -9,6 +9,7 @@ from collections.abc import Mapping, Iterable
 from typing import Any
 
 from .value_coercion import coerce_bool
+from .history_events import has_history_watch
 from .id_map import canonical_key
 
 PROVIDERS = frozenset({"PLEX", "JELLYFIN", "EMBY", "SILO"})
@@ -82,6 +83,12 @@ def ids_conflict(left: Mapping[str, Any], right: Mapping[str, Any]) -> bool:
     return False
 
 
+def guid_only(item: Mapping[str, Any]) -> bool:
+    show_ids = item.get("show_ids")
+    ids = show_ids if str(item.get("type") or "").lower() == "episode" and show_ids else item.get("ids")
+    return isinstance(ids, Mapping) and {str(key) for key, value in ids.items() if value} == {"guid"}
+
+
 class PathIndex:
     def __init__(self, rows: Iterable[tuple[str, Mapping[str, Any]]]):
         self.items: dict[str, Mapping[str, Any]] = {}
@@ -116,6 +123,42 @@ def rekey_by_path(index: Mapping[str, Any], reference: Mapping[str, Any]) -> dic
         unique, _ = own.resolve(source.items[target]) if target else (None, "path_not_found")
         if target and unique == key and target not in out:
             out[target] = out.pop(key)
+    return out
+
+
+def without_replaced_paths(previous: dict[str, Any], current: Mapping[str, Any], enabled: bool) -> dict[str, Any]:
+    gone = {key: item for key, item in previous.items() if key not in current and isinstance(item, Mapping) and item.get("media_paths")}
+    if not gone:
+        return previous
+    if enabled:
+        present = {path for item in current.values()
+                   if isinstance(item, Mapping) and not item.get("_cw_presence") for path in path_keys(item)}
+        replaced = {key for key, item in gone.items() if path_keys(item) & present}
+    else:
+        replaced = {key for key, item in gone.items() if guid_only(item)}
+    return {key: item for key, item in previous.items() if key not in replaced} if replaced else previous
+
+
+def without_placeholders(current: dict[str, Any], *others: Mapping[str, Any], saved: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    bare = {key for key, item in current.items() if isinstance(item, Mapping) and not has_history_watch(item)}
+    if not bare:
+        return current
+    paths: dict[str, set[str]] = {}
+    for index in others:
+        for key, item in index.items():
+            base = str(key).split("@", 1)[0]
+            if base in bare and isinstance(item, Mapping):
+                paths.setdefault(base, set()).update(path_keys(item))
+    if not any(paths.values()):
+        return current
+    present = {path for item in current.values() if has_history_watch(item) for path in path_keys(item)}
+    out = {key: item for key, item in current.items() if not (paths.get(key, set()) & present)}
+    if saved:
+        known = {path: item for item in saved.values() if isinstance(item, Mapping) for path in path_keys(item)}
+        for key in (paths.keys() & out.keys()) - saved.keys():
+            row = next((known[path] for path in paths[key] if path in known), None)
+            if row is not None:
+                out[key] = {**row, **out[key]}
     return out
 
 

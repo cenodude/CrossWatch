@@ -10,6 +10,7 @@ from typing import Any, Iterable, Mapping
 from cw_platform.id_map import canonical_key
 from providers.sync._progress_policy import decide_progress_write, select_progress_record
 
+from .._path_matching import key_by_item
 from ._common import (
     _ids_from_provider_ids,
     chunked,
@@ -286,7 +287,7 @@ def build_index(adapter: Any, **_kwargs: Any) -> Mapping[str, dict[str, Any]]:
         if dur_ms is not None and dur_ms > 0:
             item["duration_ms"] = int(dur_ms)
 
-        ck = canonical_key(item)
+        ck = key_by_item(adapter, item, canonical_key(item), "JELLYFIN", raw.get("Id"))
         if not ck:
             continue
 

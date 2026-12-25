@@ -4,11 +4,12 @@
 from __future__ import annotations
 from collections.abc import Mapping, Callable
 from typing import Any
+import copy
 import importlib
 import threading
 from collections.abc import Mapping as _Mapping
 from ..id_map import canonical_key as _ck, keys_for_item, migrate_media_key, _norm_type, ID_KEYS
-from ..history_events import history_event_key, is_history_event_key
+from ..history_events import has_history_watch, history_event_key, is_history_event_key
 from ._history_redates import REDATE_FIELD
 from ._planner import _rating_step
 from ..provider_instances import _config_key_for, normalize_instance_id
@@ -31,6 +32,8 @@ LIBRARY_PROVIDER_KEYS = {
     "SILO": "silo",
     "TOFA": "tofa",
 }
+
+LIBRARIES_APPLIED_BY_ADAPTER = frozenset({"SILO", "TOFA"})
 
 
 def pair_feature_libraries(fcfg: Any, provider: str, instance: str | None = None) -> list[str]:
@@ -75,6 +78,69 @@ def config_with_pair_libraries(
         out[key] = block
 
     return out if out is not None else base
+
+
+def library_id_of(item: Any) -> str | None:
+    if not isinstance(item, Mapping):
+        return None
+    for field in ("library_id", "libraryId", "library", "section_id", "sectionId"):
+        value = str(item.get(field) or "").strip()
+        if value:
+            return value
+    return None
+
+
+def library_ids_by_key(index: Mapping[str, Any]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for key, item in index.items():
+        lib_id = library_id_of(item)
+        if not lib_id:
+            continue
+        base = str(key).split("@", 1)[0]
+        out[base] = lib_id
+        if "|title:" in base:
+            out.setdefault(_ck(item), lib_id)
+    return out
+
+
+def server_library_ids(provider: str, cfg: Mapping[str, Any]) -> set[str]:
+    key = LIBRARY_PROVIDER_KEYS.get(str(provider or "").upper())
+    if not key:
+        return set()
+    try:
+        module = importlib.import_module(f"providers.sync.{key}._utils")
+        instance = None if cfg.get("_cw_provider_instance") else cfg.get("_cw_endpoint_instance")
+        own = {**cfg, key: copy.deepcopy(dict(cfg.get(key) or {}))}
+        options = {"persist": False} if key == "plex" else {}
+        return {str(row.get("key") or "") for row in module.fetch_libraries_from_cfg(own, instance, **options) or []} - {""}
+    except Exception:
+        return set()
+
+
+def missing_libraries(libraries: set[str], selected: Mapping[str, Any], provider: str, cfg: Mapping[str, Any]) -> set[str]:
+    silent = libraries - {library_id_of(item) for item in selected.values()}
+    return silent - server_library_ids(provider, cfg) if silent else set()
+
+
+def library_baseline(
+    previous: dict[str, Any],
+    snapshot: Mapping[str, Any],
+    selected: Mapping[str, Any],
+    *,
+    provider: str,
+    cfg: Mapping[str, Any],
+    feature: str,
+    emit: Callable[..., Any],
+) -> dict[str, Any]:
+    unknown = {str(key).split("@", 1)[0] for key, item in snapshot.items()
+               if key not in selected and (feature != "history" or has_history_watch(item))}
+    rows = {key: item for key, item in previous.items() if str(key).split("@", 1)[0] not in unknown} if unknown else previous
+    missing = missing_libraries({lib_id for item in rows.values() if (lib_id := library_id_of(item))}, selected, provider, cfg)
+    if not missing:
+        return rows
+    kept = {key: item for key, item in rows.items() if library_id_of(item) not in missing}
+    emit("debug", msg="library.missing", provider=provider, feature=feature, libraries=len(missing), kept=len(rows) - len(kept))
+    return kept
 
 
 def ratings_step_for(ops) -> float:

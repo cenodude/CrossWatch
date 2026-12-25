@@ -359,3 +359,55 @@ def test_disabled_matching_strips_snapshot_paths_without_mutating_cache(monkeypa
     assert item["media_paths"]
     enabled = lookup.enrich_snapshot(SimpleNamespace(path_matching=True), index, provider, "history")
     assert next(iter(enabled.values()))["media_paths"] == item["media_paths"]
+
+
+@pytest.mark.parametrize("feature", ["history", "ratings", "progress"])
+@pytest.mark.parametrize("observed", [True, False])
+@pytest.mark.parametrize("writer_first", [True, False])
+def test_two_way_write_stored_under_another_key_is_not_a_deletion(config_base, monkeypatch, feature, observed, writer_first):
+    from cw_platform.orchestrator import Orchestrator
+    from test_interactive_sync_features import feature_item
+    from test_orchestrator_dry_run_no_side_effects import FakeOps, _cfg, _install
+
+    left = {**feature_item(feature, 1), **movie(ids={"plex": "1"})}
+    right = {**feature_item(feature, 1), **movie(ids={"imdb": "tt2"}, title="Other metadata")}
+    src = FakeOps("PLEX", {canonical_key(left): left})
+    dst = FakeOps("JELLYFIN", {})
+    _install(monkeypatch, src, dst, config_base / ".cw_state")
+    monkeypatch.setattr("cw_platform.orchestrator.facade.load_sync_providers", lambda: {"PLEX": src, "JELLYFIN": dst})
+    removed, written = [], []
+    for ops in (src, dst):
+        ops.features = lambda: {feature: True}
+        ops.capabilities = lambda: {"features": {feature: True}, "index_semantics": "present"}
+        ops.health = lambda *_a, **_kw: {"ok": True, "status": "ok", "features": {feature: True}}
+        ops.remove = lambda cfg, items, **kwargs: removed.extend(items) or {"ok": True, "count": 0}
+
+    def add(cfg, items, **kwargs):
+        batch = list(items)
+        written.extend(batch)
+        dst.index[canonical_key(right)] = right
+        return {"ok": True, "count": len(batch), "confirmed_keys": [canonical_key(item) for item in batch]}
+
+    dst.add = add
+    cfg = _cfg(False)
+    cfg["sync"].update(enable_remove=True, include_observed_deletes=observed, drop_guard=False)
+    source, target = ("PLEX", "JELLYFIN") if writer_first else ("JELLYFIN", "PLEX")
+    cfg["pairs"][0].update(source=source, target=target, mode="two-way", path_matching=True, feature=feature,
+                           features={feature: {"enable": True, "add": True, "remove": True}})
+    for _ in range(4):
+        assert not Orchestrator(cfg).run()["errors"]
+    assert len(written) == 1
+    assert not removed and not src.add_calls
+
+
+def test_replaced_paths_only_cover_the_same_file_or_disabled_server_items():
+    from cw_platform.path_matching import without_replaced_paths
+
+    local = movie(ids={"guid": "silo:local-1"})
+    known = movie(ids={"tmdb": "348"})
+    cloud = {"type": "movie", "ids": {"guid": "plex://movie/1"}}
+    other = movie("/movies/Other/Other.mkv")
+    assert without_replaced_paths({"a": local}, {"b": known}, True) == {}
+    assert without_replaced_paths({"a": local}, {"b": other}, True) == {"a": local}
+    assert without_replaced_paths({"a": local, "b": known, "c": cloud}, {}, False) == {"b": known, "c": cloud}
+    assert without_replaced_paths({"a": local}, {"a": local}, False) == {"a": local}

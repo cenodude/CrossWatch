@@ -77,6 +77,8 @@ def history_gate_path(adapter: Any) -> Path | None:
     if not server or not user or not token or not scope or scope.lower() in {"none", "default", "unscoped"} or _is_capture_mode():
         return None
     identity = [scope, server, user, token, sorted(jf_selected_library_ids(cfg, "history"))]
+    if getattr(adapter, "path_matching", False):
+        identity.append("paths")
     digest = sha256(json.dumps(identity, separators=(",", ":")).encode()).hexdigest()
     return _state_dir() / f"jellyfin_history_gate.{_gate_account(user)}.{digest}.json"
 

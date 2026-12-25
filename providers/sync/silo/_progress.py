@@ -12,7 +12,6 @@ from ._common import (
     FreshResolver,
     SiloSyncError,
     as_int,
-    attach_paths,
     cfg_section,
     chunks,
     iso_z,
@@ -25,6 +24,7 @@ from ._common import (
     safe_json,
     silo_request,
     unresolved_entry,
+    with_paths,
     _dbg,
     _info,
     _warn,
@@ -48,17 +48,19 @@ def _percent(item: Mapping[str, Any]) -> float | None:
 
 def in_progress_rows(adapter: Any) -> dict[str, dict[str, Any]]:
     rows = pages(adapter, "/progress", feature=FEATURE, params={"status": "in_progress"}) or []
-    return {str(r.get("media_item_id") or ""): dict(r) for r in rows if r.get("media_item_id") and not r.get("completed")}
+    return {str(r.get("media_item_id") or ""): dict(r) for r in rows
+            if r.get("media_item_id") and (not r.get("completed") or (_float(r.get("position_seconds")) or 0) > 0)}
 
 
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     rows = in_progress_rows(adapter)
     lib = library(adapter, feature=FEATURE, need=rows)
+    by_path = bool(getattr(adapter, "path_matching", False))
     collected: dict[str, dict[str, Any]] = {}
     by_cid: list[tuple[str, dict[str, Any]]] = []
     unmatched = 0
     for cid, row in rows.items():
-        item = minimal_for(lib, cid)
+        item = minimal_for(lib, cid, by_path=by_path)
         pos = _float(row.get("position_seconds"))
         if not item or item.get("type") not in ("movie", "episode") or not pos or pos <= 0:
             unmatched += 1
@@ -75,8 +77,10 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
         if key:
             collected[key] = item
             by_cid.append((cid, item))
-    if getattr(adapter, "path_matching", False):
-        attach_paths(adapter, lib, by_cid, feature=FEATURE)
+    if by_path:
+        found = len(collected)
+        collected = with_paths(adapter, lib, collected, by_cid, feature=FEATURE)
+        unmatched += found - len(collected)
     _info(FEATURE, "index_done", count=len(collected), rows=len(rows), unmatched=unmatched)
     return collected
 

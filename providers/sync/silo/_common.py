@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 from urllib.parse import quote
 
 from cw_platform import capture_mode
@@ -26,7 +26,7 @@ import requests
 
 from cw_platform.collection_media import stream_media_info
 from cw_platform.id_map import canonical_key, minimal as id_minimal
-from cw_platform.path_matching import PathIndex, ids_conflict, path_keys
+from cw_platform.path_matching import PathIndex, guid_only, ids_conflict, path_keys
 from cw_platform.value_coercion import coerce_bool
 from cw_platform.config_base import state_dir as cw_state_dir
 from providers.auth._auth_SILO import api_url, normalize_server_url, provider_block, request_with_auth
@@ -182,6 +182,10 @@ def label_silo(method: str, url: str, kw: Mapping[str, Any]) -> str:
     path = url.split("/api/v2/", 1)[-1].split("?", 1)[0]
     head = path.split("/", 1)[0] or "unknown"
     m = method.upper()
+    if m == "PATCH" and head in ("ratings", "watched"):
+        body = kw.get("json")
+        removing = isinstance(body, Mapping) and bool(body.get("remove") or body.get("unwatched"))
+        return f"{'history' if head == 'watched' else head}:{'remove' if removing else 'add'}"
     if head == "catalog":
         return "library:index"
     if head in ("watchlist", "ratings"):
@@ -1022,6 +1026,12 @@ def attach_paths(adapter: Any, lib: Library, rows: Iterable[tuple[str, dict[str,
             item["media_paths"] = list(paths[cid])
 
 
+def with_paths(adapter: Any, lib: Library, collected: dict[str, dict[str, Any]], rows: Iterable[tuple[str, dict[str, Any]]], *,
+               feature: str) -> dict[str, dict[str, Any]]:
+    attach_paths(adapter, lib, rows, feature=feature)
+    return {key: item for key, item in collected.items() if not guid_only(item) or path_keys(item)}
+
+
 def path_index(adapter: Any, lib: Library, *, feature: str) -> PathIndex:
     cached = getattr(lib, "path_index", None)
     if cached is not None:
@@ -1035,7 +1045,7 @@ def path_index(adapter: Any, lib: Library, *, feature: str) -> PathIndex:
     found = paths_for(adapter, lib, cids, feature=feature)
     rows: list[tuple[str, Mapping[str, Any]]] = []
     for cid in cids:
-        item = minimal_for(lib, cid)
+        item = minimal_for(lib, cid, by_path=True)
         paths = found.get(cid) or []
         if item and paths:
             rows.append((cid, {**item, "media_paths": list(paths)}))
@@ -1285,13 +1295,17 @@ def in_libraries(adapter: Any, content_id: str, allowed: Iterable[str], *, featu
     return False
 
 
-def minimal_for(lib: Library, content_id: str) -> dict[str, Any] | None:
+def _server_ids(content_id: str) -> dict[str, str]:
+    return {"guid": f"silo:{content_id}"}
+
+
+def minimal_for(lib: Library, content_id: str, *, by_path: bool = False) -> dict[str, Any] | None:
     cid = str(content_id or "")
     if cid in lib.movies:
         rec = lib.movies[cid]
-        if not rec["ids"]:
+        if not rec["ids"] and not by_path:
             return None
-        out: dict[str, Any] = {"type": "movie", "ids": dict(rec["ids"])}
+        out: dict[str, Any] = {"type": "movie", "ids": dict(rec["ids"]) or _server_ids(cid)}
         if rec["title"]:
             out["title"] = rec["title"]
         if rec["year"]:
@@ -1311,6 +1325,8 @@ def minimal_for(lib: Library, content_id: str) -> dict[str, Any] | None:
         rec = lib.episodes[cid]
         series = lib.series.get(rec["series_id"])
         show_ids = dict(series["ids"]) if series else ids_from_content_id(rec["series_id"])[1]
+        if not show_ids and by_path:
+            show_ids = _server_ids(rec["series_id"])
         if not show_ids:
             return None
         own = {k: v for k, v in rec["ids"].items() if str(show_ids.get(k) or "") != str(v)}
@@ -1375,6 +1391,24 @@ def item_duration_seconds(adapter: Any, lib: Library, content_id: str, *, featur
 
 def chunks(rows: list[Any], size: int = WRITE_BATCH) -> list[list[Any]]:
     return [rows[i:i + size] for i in range(0, len(rows), max(1, size))]
+
+
+def write_batches(adapter: Any, content_ids: list[str], path: str, body: Callable[[list[str]], dict[str, Any]],
+                  single: Callable[[str], requests.Response], *, feature: str) -> Iterator[tuple[str, int, str]]:
+    for batch in chunks(content_ids):
+        if len(batch) > 1:
+            resp = silo_request(adapter, "PATCH", path, json_body=body(batch))
+            if resp.status_code == 401:
+                raise SiloSyncError(f"silo_{feature}_unauthorized")
+            if resp.status_code in (200, 204):
+                yield from ((cid, resp.status_code, "") for cid in batch)
+                continue
+            _dbg(feature, "batch_write_refused", path=path, status=resp.status_code, problem=problem_of(resp) or None, items=len(batch))
+        for cid in batch:
+            resp = single(cid)
+            if resp.status_code == 401:
+                raise SiloSyncError(f"silo_{feature}_unauthorized")
+            yield cid, resp.status_code, problem_of(resp)
 
 
 def unresolved_entry(key: str, status: str, item: Mapping[str, Any] | None = None) -> dict[str, Any]:

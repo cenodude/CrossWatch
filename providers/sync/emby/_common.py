@@ -73,6 +73,8 @@ def history_gate_path(adapter: Any, *, with_item_ids: bool = False) -> Path | No
     if not server or not user or not token or not scope or scope.lower() in {"none", "default", "unscoped"} or _is_capture_mode():
         return None
     identity = [scope, server, user, token, sorted(emby_selected_library_ids(cfg, "history")), with_item_ids]
+    if getattr(adapter, "path_matching", False):
+        identity.append("paths")
     digest = sha256(json.dumps(identity, separators=(",", ":")).encode()).hexdigest()
     return _state_dir() / f"emby_history_gate.{_gate_account(user)}.{digest}.json"
 

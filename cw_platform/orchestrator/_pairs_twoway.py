@@ -3,7 +3,7 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
-from ..path_matching import PathAliases, rekey_by_path
+from ..path_matching import PathAliases, rekey_by_path, without_placeholders, without_replaced_paths
 
 from ._pairs_utils import pair_endpoint_config, pair_feature_libraries
 from collections.abc import Mapping
@@ -155,6 +155,10 @@ from ._pairs_utils import (
     ratings_step_for,
     ratings_zero_for,
     config_with_pair_libraries as _config_with_pair_libraries,
+    LIBRARIES_APPLIED_BY_ADAPTER,
+    library_baseline,
+    library_id_of,
+    library_ids_by_key,
     supports_feature as _supports_feature,
     resolve_flags as _resolve_flags,
     health_status as _health_status,
@@ -291,7 +295,8 @@ def _effective_library_whitelist(
     libs: list[str] = []
     lib_cfg = fcfg.get("libraries")
     if isinstance(lib_cfg, dict):
-        libs = pair_feature_libraries(fcfg, provider_name, cfg.get("_cw_provider_instance"))
+        if str(provider_name).upper() not in LIBRARIES_APPLIED_BY_ADAPTER:
+            libs = pair_feature_libraries(fcfg, provider_name, cfg.get("_cw_provider_instance"))
     elif isinstance(lib_cfg, (list, tuple)):
         libs = [str(x).strip() for x in lib_cfg if str(x).strip()]
 
@@ -689,14 +694,23 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     allow_unknown_eff_A = allow_unknown_A or feature == "collection"
     allow_unknown_eff_B = allow_unknown_B or feature == "collection"
 
+    keep_library_A = bool(libs_A) and not allow_unknown_prev_A
+    keep_library_B = bool(libs_B) and not allow_unknown_prev_B
+
     if libs_A:
         prevA = _filter_index_by_libraries(prevA, libs_A, allow_unknown=allow_unknown_prev_A)
+        A_read = A_cur
         A_cur = _filter_index_by_libraries(A_cur, libs_A, allow_unknown=allow_unknown_A)
+        if keep_library_A:
+            prevA = library_baseline(prevA, A_read, A_cur, provider=a, cfg=a_cfg, feature=feature, emit=emit)
         A_eff = _filter_index_by_libraries(A_eff, libs_A, allow_unknown=allow_unknown_eff_A)
 
     if libs_B:
         prevB = _filter_index_by_libraries(prevB, libs_B, allow_unknown=allow_unknown_prev_B)
+        B_read = B_cur
         B_cur = _filter_index_by_libraries(B_cur, libs_B, allow_unknown=allow_unknown_B)
+        if keep_library_B:
+            prevB = library_baseline(prevB, B_read, B_cur, provider=b, cfg=b_cfg, feature=feature, emit=emit)
         B_eff = _filter_index_by_libraries(B_eff, libs_B, allow_unknown=allow_unknown_eff_B)
 
     if feature == "collection":
@@ -756,6 +770,9 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         (bops, b_cfg, src_inst, dst_inst, b_down) if not reset_plan or reset_plan.server_side == 1
         else (aops, a_cfg, dst_inst, src_inst, a_down))
 
+    if feature == "history" and cfg.get("_cw_path_matching") and not history_event_mode:
+        A_eff, B_eff = without_placeholders(A_eff, prevB, B_eff), without_placeholders(B_eff, prevA, A_eff)
+
     # Keep rich metadata when the provider index is presence-only.
     A_eff = _enrich_index_payload(A_eff, prevA, feature)
     B_eff = _enrich_index_payload(B_eff, prevB, feature)
@@ -790,6 +807,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     if _reads_cloud_history(b, b_cfg):
         B_server_history = {k: v for k, v in B_eff.items() if not v.get("_plex_cloud_history")}
         B_cloud_history = {k: v for k, v in B_eff.items() if v.get("_plex_cloud_history") is True}
+    A_libraries = library_ids_by_key(A_eff) if keep_library_A else None
+    B_libraries = library_ids_by_key(B_eff) if keep_library_B else None
     if feature == "history":
         filtered: dict[tuple[int, str], tuple[Mapping[str, Any], dict[str, Any]]] = {}
         same_A: dict[str, dict[str, Any]] = {}
@@ -831,6 +850,11 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     pair_key = str(getattr(ctx.state_store, "pair_scope", None) or "-".join(sorted([a, b]))).upper()
     tomb_map = keys_for_feature(ctx.state_store, feature, pair=pair_key, ttl_seconds=tomb_ttl_secs, now=now) or {}
     tomb = set(tomb_map)
+
+    if feature in ("history", "ratings", "progress") and not history_event_mode:
+        path_mode = bool(cfg.get("_cw_path_matching"))
+        prevA = without_replaced_paths(prevA, A_cur, path_mode)
+        prevB = without_replaced_paths(prevB, B_cur, path_mode)
 
     bootstrap = (not prevA) and (not prevB) and not tomb
     obsA: set[str] = set()
@@ -3062,7 +3086,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                 pprov = insts.setdefault(inst, {})
             return pprov.setdefault(feat, {"baseline": {"items": {}}, "checkpoint": None})
 
-        def _commit_baseline(pmap, prov, inst, feat, items):
+        def _commit_baseline(pmap, prov, inst, feat, items, *, libraries=None):
             pf = _ensure_pf(pmap, prov, inst, feat)
             pkey = _PROVIDER_KEY_MAP.get(str(prov or "").upper(), str(prov or "").strip().lower())
 
@@ -3079,6 +3103,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                     continue
 
                 mv = _sync_minimal(v, str(k))
+                if libraries is not None and (lib_id := library_id_of(v) or libraries.get(str(k).split("@", 1)[0])):
+                    mv["library_id"] = lib_id
                 if inst != "default":
                     mv["_cw_instance"] = inst
                 kept[str(k)] = v if isinstance(v, dict) and mv == v else mv
@@ -3186,8 +3212,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         if planned_redates["A"] and retain_unconfirmed_redates(planned_redates["A"], confirmed_redates["A"], prevB, B_eff,
                                                                _find_history_event_in_idx, _sync_key):
             now_cp_B = prev_cp_B
-        _commit_baseline(provs_block, a, src_inst, feature, specials_keep_A | A_eff)
-        _commit_baseline(provs_block, b, dst_inst, feature, specials_keep_B | B_eff)
+        _commit_baseline(provs_block, a, src_inst, feature, specials_keep_A | A_eff, libraries=A_libraries)
+        _commit_baseline(provs_block, b, dst_inst, feature, specials_keep_B | B_eff, libraries=B_libraries)
         _commit_checkpoint(provs_block, a, src_inst, feature, now_cp_A)
         _commit_checkpoint(provs_block, b, dst_inst, feature, now_cp_B)
 
