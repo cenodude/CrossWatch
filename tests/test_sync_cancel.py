@@ -233,7 +233,7 @@ def _run_thread_harness(monkeypatch, tmp_path, run_result: dict[str, Any]) -> tu
 
     monkeypatch.setitem(sys.modules, "crosswatch", types.SimpleNamespace(
         LOG_BUFFERS=log_buffers,
-        RUNNING_PROCS={"SYNC": object()},
+        RUNNING_PROCS={"SYNC": types.SimpleNamespace(is_alive=lambda: True)},
         SYNC_PROC_LOCK=threading.Lock(),
         REPORT_DIR=tmp_path,
         strip_ansi=lambda value: str(value),
@@ -392,7 +392,9 @@ def test_final_unresolved_summary_uses_deduped_orchestrator_count(monkeypatch, t
     assert any("Total unresolved: 1" in line for line in log["SYNC"])
     assert not any("Total unresolved: 2" in line for line in log["SYNC"])
     unresolved_lines = [line for line in log["SYNC"] if "Pray, Obey, Kill - S01E01" in line]
-    assert unresolved_lines == ["[i] Pray, Obey, Kill - S01E01 | SIMKL episode not found"]
+    assert unresolved_lines == [
+        "[i] Pray, Obey, Kill - S01E01 | SIMKL could not find this episode with the normal history payload. [simkl_not_found:episodes]"
+    ]
 
 
 def test_cancel_endpoint_requires_a_running_sync(monkeypatch, tmp_path) -> None:

@@ -17,7 +17,8 @@ LOCALES = ROOT / "assets" / "locales"
 PLACEHOLDER = re.compile(r"\{\{\s*(\w+)\s*\}\}")
 RICH = re.compile(r"\[\[(/?)([a-z]+)\]\]")
 CALL = re.compile(r"""\b(?:T|TH|TR)\(\s*["']([a-z][\w-]*(?:\.[\w-]+)+)["']""")
-TOKEN = re.compile(r"\[\[t:([A-Za-z0-9_.-]+)")
+TOKEN = re.compile(r"\[\[t:([A-Za-z0-9_.-]+)(?=\]\]|\|)")
+TOKEN_PREFIX = re.compile(r"\[\[t:([A-Za-z0-9_.-]+)\{")
 DYNAMIC = re.compile(r"""\b(?:T|TH|TR)\(\s*`([a-z][\w.-]*)\$\{""")
 PLURAL = re.compile(r"_(zero|one|two|few|many|other)$")
 
@@ -141,7 +142,8 @@ def test_every_key_used_in_source_exists() -> None:
 def test_dynamic_key_prefixes_resolve() -> None:
     english = i18n.messages("en")
     for path in _source_files():
-        for prefix in DYNAMIC.findall(path.read_text(encoding="utf-8", errors="replace")):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for prefix in [*DYNAMIC.findall(text), *TOKEN_PREFIX.findall(text)]:
             assert any(key.startswith(prefix) for key in english), f"{path.name}: {prefix}"
 
 

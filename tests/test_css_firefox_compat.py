@@ -69,7 +69,7 @@ def test_firefox_scrollbar_fallbacks_cover_key_scroll_regions() -> None:
     base_css = _read("assets/css/base.css")
     pages_css = _read("assets/css/pages.css")
 
-    assert "html{scrollbar-width:thin;scrollbar-color:var(--cw-scrollbar-thumb)var(--cw-scrollbar-track)}" in base_css
+    assert "html{scrollbar-width:thin;scrollbar-color:var(--cw-scrollbar-thumb)var(--cw-scrollbar-track);scrollbar-gutter:stable}" in base_css
     assert ".cw-table-scroll{scrollbar-width:thin;scrollbar-color:#8b5cf6 #10131a}" in pages_css
 
 

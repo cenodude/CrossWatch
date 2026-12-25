@@ -115,6 +115,7 @@ def _spotlight_row(run_id: str, feature: str, bucket: str, ordinal: int, item: M
         _s(item.get("show_title")),
         _s(item.get("source")),
         _i(item.get("ts")),
+        _s(item.get("rating")),
         *[_s(ids.get(key)) for key in ID_KEYS],
         *[_s(show_ids.get(key)) for key in ID_KEYS],
         ts,
@@ -179,6 +180,7 @@ def save_report(base_path: str | Path | None, summary: Mapping[str, Any]) -> str
         "show_title",
         "source",
         "ts",
+        "rating",
         *[f"ids_{key}" for key in ID_KEYS],
         *[f"show_ids_{key}" for key in ID_KEYS],
         "updated_at",
@@ -284,6 +286,7 @@ def _spotlight_item(row: Any) -> dict[str, Any]:
         ("show_title", "show_title"),
         ("source", "source"),
         ("ts", "ts"),
+        ("rating", "rating"),
     )
     for out_key, col in pairs:
         value = row[col]

@@ -35,13 +35,13 @@ def conn(monkeypatch):
     c.close()
 
 
-def _sync(conn, run_id: str, items: list[dict]) -> None:
+def _sync(conn, run_id: str, items: list[dict], *, feature: str = "history", op: str = "add") -> None:
     rec = RunRecorder(lambda *a, **kw: None, run_id=run_id, conn=conn)
     rec.emit("run:start", mode="one-way")
-    rec.emit("feature:start", src="PLEX", dst="TRAKT", feature="history")
+    rec.emit("feature:start", src="PLEX", dst="TRAKT", feature=feature)
     keys = [canonical_key(item) for item in items]
     _applier._emit_archive_successes(
-        rec.emit, dst_name="TRAKT", cfg={}, feature="history", op="add", items=items,
+        rec.emit, dst_name="TRAKT", cfg={}, feature=feature, op=op, items=items,
         res={"confirmed_keys": keys, "confirmed": len(keys)}, dry_run=False,
     )
     rec.emit("run:done", added=len(items))
@@ -59,6 +59,27 @@ def test_activity_counts_titles_from_sync_writes(conn) -> None:
     assert (lane["week"], lane["month"]) == (2, 2)
     assert lane["last"] == [2, 0, 0]
     assert sorted(item[0] for item in lane["titles"][str(activity["days"] - 1)]["items"]) == ["Movie 1", "Movie 2"]
+
+
+def _today(feature: str) -> dict:
+    activity = stats.title_activity()
+    return activity["features"][feature]["titles"][str(activity["days"] - 1)]
+
+
+def test_activity_titles_carry_what_was_synced(conn) -> None:
+    episode = {"type": "episode", "title": "Show", "series_title": "Show", "season": 1, "ids": {}, "show_ids": {"tmdb": "77"}}
+    _sync(conn, "run-1", [{**_movie(1), "rating": 8}], feature="ratings")
+    _sync(conn, "run-2", [_movie(2)], feature="watchlist", op="remove")
+    _sync(conn, "run-3", [{**episode, "episode": 3}, _movie(3)])
+
+    assert _today("ratings")["items"] == [["Movie 1", "movie", "1001", {"rating": "8"}]]
+    assert _today("watchlist")["items"] == [["Movie 2", "movie", "1002", {"op": "remove"}]]
+    history = _today("history")
+    assert history["count"] == 2
+    assert sorted(history["items"], key=len) == [["Movie 3", "movie", "1003"], ["Show", "tv", "77", {"season": 1, "episode": 3}]]
+
+    _sync(conn, "run-4", [{**episode, "episode": 4}])
+    assert ["Show", "tv", "77", {"episodes": 2}] in _today("history")["items"]
 
 
 def test_connections_to_one_archive_share_the_cached_days(tmp_path, monkeypatch) -> None:

@@ -152,6 +152,7 @@ def test_cancel_no_session_requires_readback_and_preserves_other_title(features,
             assert path == "/scrobble/playing" and "movie" in kwargs["json"]
             if removed:
                 features.playing.pop(MOVIE["id"])
+                features.server.bump()
             return Response({"error": "NO_SESSION"}, 404)
         return previous(method, path, kwargs)
 

@@ -385,6 +385,51 @@
     return row;
   };
 
+  const lastSynced = (key) => window.Insights?.lastSynced?.(key) || null;
+
+  const ratingText = (value) => {
+    const rating = Number(value);
+    return rating > 0 ? `${rating.toLocaleString((window.CW?.I18n || window.__cwI18n)?.locale, { maximumFractionDigits: 1 })}/10` : "";
+  };
+
+  const lastDetailText = (key, detail) => {
+    if (detail.op === "remove") return T("dashboard.stats.removed");
+    if (key === "ratings" && ratingText(detail.rating)) return ratingText(detail.rating);
+    if (key === "history" || key === "progress") {
+      if (detail.episodes) return T("profile.calendar.episodes", { count: detail.episodes });
+      return detail.episode == null ? "" : `S${String(detail.season).padStart(2, "0")}E${String(detail.episode).padStart(2, "0")}`;
+    }
+    return T(detail.op === "update" ? "dashboard.spots.updated" : "dashboard.stats.added");
+  };
+
+  const createLastSynced = (key, last) => {
+    const strip = Object.assign(document.createElement("div"), { className: "lane-last", hidden: true, tabIndex: 0, title: T("sync.guards.openEvents") });
+    strip.setAttribute("role", "link");
+    const [first] = last.items;
+    const when = new Intl.RelativeTimeFormat((window.CW?.I18n || window.__cwI18n)?.locale || undefined, { numeric: "auto" }).format(-last.ago, "day");
+    const detail = lastDetailText(key, first.detail);
+    const covers = laneArtOn() ? last.items.slice(0, 3).map((item) => spotPoster(item)) : [];
+    strip.innerHTML = `${covers.length ? `<div class="lane-last-art" aria-hidden="true">${covers.map((src) => `<span>${src ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async">` : ""}</span>`).join("")}</div>` : ""}<div class="lane-last-text"><div class="lane-last-when">${TH("dashboard.lanes.lastSynced", { when })}</div><div class="lane-last-title"><span>${esc(first.title)}</span>${detail ? `<b>${esc(detail)}</b>` : ""}</div>${last.count > 1 ? `<div class="lane-last-more">${TH("dashboard.spots.more", { count: last.count - 1 })}</div>` : ""}</div>`;
+    strip.querySelectorAll("img").forEach((img) => img.addEventListener("error", () => img.remove(), { once: true }));
+    const open = () => openLaneEvents("", key === "playlists" ? "" : key);
+    strip.addEventListener("click", open);
+    strip.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); open(); } });
+    return strip;
+  };
+
+  const laneSettled = () => {
+    const last = sync.lastRun();
+    return summaryVisible() && !sync.isRunning() && (last ? last.changes != null : sync.state().timeline.done);
+  };
+
+  const emptyLaneText = (enabled, total, updatedOnly) => {
+    if (!summaryVisible()) return T(summary ? "dashboard.lanes.noDetails" : "dashboard.lanes.loading");
+    if (!enabled) return T("dashboard.lanes.notConfigured");
+    if (total > 0) return T(updatedOnly ? "dashboard.insights.changesUpdated" : "dashboard.syncbar.changes", { count: total });
+    if (laneSettled()) return T("dashboard.lanes.noChanges");
+    return T(sync.lastRun() && !sync.isRunning() ? "dashboard.lanes.noDetails" : "dashboard.lanes.awaiting");
+  };
+
   const saveAndRenderLayout = (next = hubLayout) => {
     hubLayout = normalizeLayout(next);
     persistLayout();
@@ -554,9 +599,23 @@
     }
   };
 
+  const fitLastSynced = () => {
+    const strips = [...elLanes.querySelectorAll(".lane-last")];
+    strips.forEach((strip) => { strip.hidden = true; strip.classList.remove("is-small"); });
+    const room = strips.map((strip) => {
+      const lane = strip.parentElement, pad = parseFloat(getComputedStyle(lane).paddingBottom) || 0;
+      return lane.getBoundingClientRect().bottom - pad - strip.previousElementSibling.getBoundingClientRect().bottom - 5;
+    });
+    strips.forEach((strip, index) => {
+      strip.hidden = false;
+      if (strip.offsetHeight > room[index]) strip.classList.add("is-small");
+      if (strip.offsetHeight > room[index]) strip.hidden = true;
+    });
+  };
+
   let laneFitFrame = 0;
   const queueLaneFit = () => {
-    if (!laneFitFrame) laneFitFrame = requestAnimationFrame(() => { laneFitFrame = 0; fitLaneSpots(); });
+    if (!laneFitFrame) laneFitFrame = requestAnimationFrame(() => { laneFitFrame = 0; fitLaneSpots(); fitLastSynced(); });
   };
   if ("ResizeObserver" in window) {
     const laneObserver = new ResizeObserver(queueLaneFit);
@@ -602,18 +661,21 @@
 
       const cappedTotal = Math.min(25, total);
       if (!enabled || !cappedTotal || !spots.length) {
-        let emptyText = T("dashboard.lanes.awaiting");
-        if (!summaryVisible()) emptyText = summary ? T("dashboard.lanes.noDetails") : T("dashboard.lanes.loading");
-        else if (!enabled) emptyText = T("dashboard.lanes.notConfigured");
-        else if (cappedTotal > 0) emptyText = updated && !added && !removed ? `${updated} updated` : `${cappedTotal} change${cappedTotal === 1 ? "" : "s"}`;
-        else if (sync.state().timeline.done) emptyText = T("dashboard.lanes.noChanges");
-        body.appendChild(Object.assign(document.createElement("div"), { className: "spot muted small", textContent: emptyText }));
+        const updatedOnly = updated && !added && !removed;
+        body.appendChild(Object.assign(document.createElement("div"), { className: "spot muted small", textContent: emptyLaneText(enabled, total, updatedOnly) }));
+        const last = enabled && !total && laneSettled() ? lastSynced(feat.key) : null;
+        if (last) {
+          lane.classList.add("has-last");
+          lane._last = createLastSynced(feat.key, last);
+        }
       } else {
         const base = Math.min(3, cappedTotal, spots.length);
         const runId = String(summary?.run_id || "");
         const link = runId && feat.key !== "playlists" ? { runId, feature: feat.key } : null;
         spots.slice(0, cappedTotal).forEach(([kind, item], index) => {
           const row = createSpotRow(kind, item, link);
+          const rating = feat.key === "ratings" && kind !== "rem" ? ratingText(item?.rating) : "";
+          if (rating) row.append(Object.assign(document.createElement("b"), { className: "spot-rating", textContent: rating }));
           if (index >= base) row.style.display = "none";
           body.appendChild(row);
         });
@@ -640,6 +702,7 @@
       }
 
       lane.appendChild(body);
+      if (lane._last) lane.appendChild(lane._last);
       wrap.appendChild(lane);
     }
     elLanes.replaceChildren(wrap);
@@ -647,6 +710,14 @@
   }
 
   const renderAll = () => { renderLanes(); elSpot.textContent = ""; };
+
+  let lastSeen = "";
+  window.addEventListener("cw:activity-changed", () => {
+    const seen = JSON.stringify(FEAT_KEYS.map((key) => lastSynced(key)));
+    if (seen === lastSeen) return;
+    lastSeen = seen;
+    renderLanes();
+  });
 
   async function pullPairs() {
     const profile = String(window.CW?.OverviewProfile?.id || "");

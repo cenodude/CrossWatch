@@ -406,7 +406,8 @@
       "noDetails": "Không có chi tiết mục cho lần chạy này.",
       "loading": "Đang tải kết quả đồng bộ…",
       "notConfigured": "Tính năng chưa được cấu hình",
-      "noChanges": "Không có thay đổi"
+      "noChanges": "Không có thay đổi",
+      "lastSynced": "Đồng bộ lần cuối: {{when}}"
     },
     "quickAdd": {
       "tabLabel": "Thêm nhanh phim hoặc phim bộ",
@@ -481,7 +482,7 @@
         "remove": "Đang xóa",
         "generic": "Đang ghi"
       },
-      "underMinute": "<1 phút còn lại",
+      "underMinute": "< 1 phút còn lại",
       "minutesLeft_one": "~{{count}} phút còn lại",
       "minutesLeft_other": "~{{count}} phút còn lại",
       "progressOf": "{{done}} / {{total}}",

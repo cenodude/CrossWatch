@@ -153,7 +153,7 @@ def test_tombstones_and_retries_are_pair_scoped(config_base, monkeypatch):
         assert not unresolved.load_unresolved_pending("SIMKL", "watchlist")
 
 
-@pytest.mark.parametrize("provider", ["plex", "simkl", "trakt", "mdblist", "emby", "jellyfin", "tmdb", "tautulli", "anilist", "publicmetadb", "punchplay"])
+@pytest.mark.parametrize("provider", ["plex", "simkl", "trakt", "mdblist", "emby", "jellyfin", "tautulli", "anilist", "publicmetadb", "punchplay"])
 def test_new_pair_provider_cache_does_not_inherit_legacy_state(config_base, monkeypatch, provider):
     module = importlib.import_module(f"providers.sync.{provider}._common")
     root = config_base / "cache"

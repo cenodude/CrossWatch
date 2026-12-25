@@ -13,6 +13,13 @@ FOREIGN_UID = "cccccccccccccccccccccccccccccccc"
 FOREIGN_PROFILE = "dddddddddddddddddddddddddddddddd"
 
 
+@pytest.fixture(autouse=True)
+def _no_leftover_sync_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    from api import syncAPI as sync_api
+
+    monkeypatch.setitem(sync_api._rt()[1], "SYNC", None)
+
+
 def _request(
     path: str,
     *,
@@ -449,7 +456,7 @@ def test_debug_log_stream_is_disabled_when_runtime_debug_is_off(monkeypatch) -> 
     response = asyncio.run(crosswatch.api_logs_stream_initial(_request("/api/logs/stream"), tag="DEBUG"))
 
     assert response.status_code == 403
-    assert json.loads(response.body)["error"] == "Debug logging is disabled"
+    assert _body(response)["error"] == "Debug logging is disabled"
 
 
 def test_run_log_visibility_requires_owning_the_whole_run(monkeypatch) -> None:
@@ -495,7 +502,7 @@ def test_summary_stream_hides_unattributed_events_from_managed_users(monkeypatch
     monkeypatch.setattr(sync_api, "_hydrate_summary_spotlights_from_log", lambda *_: None)
 
     async def first_message():
-        response = await sync_api.api_run_summary_stream(req)
+        response: Any = await sync_api.api_run_summary_stream(req)
         chunk = await anext(response.body_iterator)
         await response.body_iterator.aclose()
         return chunk
@@ -1241,7 +1248,8 @@ def test_events_context_requires_an_event_for_managed_users(monkeypatch) -> None
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(eventsAPI, "load_config", _pairs_cfg)
     monkeypatch.setattr(eventsAPI, "_build_context", lambda **kw: calls.append(kw) or {"ok": True, "event": None, "related": {"item": [_FOREIGN_ROW]}})
-    for query in ({"item_key": "tmdb:603"}, {"run_id": "r1"}, {"pair_key": "TRAKT-TRAKT"}):
+    queries: list[dict[str, Any]] = [{"item_key": "tmdb:603"}, {"run_id": "r1"}, {"pair_key": "TRAKT-TRAKT"}]
+    for query in queries:
         res = eventsAPI.events_context(**query, request=_managed_events_request("/api/events/context"))
         assert res.status_code == 403
     assert calls == []

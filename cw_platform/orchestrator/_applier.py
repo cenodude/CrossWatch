@@ -77,6 +77,10 @@ def _provider_down(exc: BaseException | None) -> bool:
     return False
 
 
+def _spotlight_fields(feature: str) -> tuple[str, ...]:
+    return _ARCHIVE_SUCCESS_FIELDS if feature == "ratings" else _SPOTLIGHT_FIELDS
+
+
 def _ui_spotlight_items(
     items: Sequence[Mapping[str, Any]],
     confirmed_keys: Sequence[str],
@@ -847,6 +851,7 @@ def apply_add(
             items,
             cast(Sequence[str], res.get("confirmed_keys") or []),
             fallback_count=_conf,
+            fields=_spotlight_fields(feature),
         )
         if spotlight:
             emit("ui:spotlight", feature=feature, action="add", items=spotlight, count=len(spotlight))
@@ -908,6 +913,7 @@ def apply_update(
             items,
             cast(Sequence[str], res.get("confirmed_keys") or []),
             fallback_count=_conf,
+            fields=_spotlight_fields(feature),
         )
         if spotlight:
             emit("ui:spotlight", feature=feature, action="update", items=spotlight, count=len(spotlight))

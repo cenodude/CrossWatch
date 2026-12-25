@@ -47,7 +47,7 @@ def test_sync_report_round_trips_native_rows(isolated_db) -> None:
                         }
                     ],
                 },
-                "ratings": {"added": 0, "removed": 0, "updated": 0},
+                "ratings": {"added": 1, "removed": 0, "updated": 0, "spotlight_add": [{"key": "tmdb:949", "title": "Heat", "type": "movie", "rating": 8.5}]},
             },
             "provider_counts_pre": {"plex": 10},
             "provider_counts_post": {"plex": 12, "trakt": 9},
@@ -80,6 +80,8 @@ def test_sync_report_round_trips_native_rows(isolated_db) -> None:
         "tmdb": "949",
         "imdb": "tt0113277",
     }
+    assert row["features"]["ratings"]["spotlight_add"][0]["rating"] == "8.5"
+    assert "rating" not in row["features"]["watchlist"]["spotlight_add"][0]
     assert row["timeline"] == {"apply": False, "pull": True}
     assert clear_reports(isolated_db) == 1
     assert list_reports(isolated_db) == []

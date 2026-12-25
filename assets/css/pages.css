@@ -56,6 +56,24 @@ html[data-cw-theme="flat-light"]:is(#page-settings .cw-conn-hero-summary):before
 #ux-lanes .spot-art{flex:none;width:15px;height:22px;overflow:hidden}
 #ux-lanes .spot-mark{flex:none;width:.7em;margin-right:-2px;text-align:center}
 #ux-lanes .chip.skip{padding-inline:0}
+#ux-lanes .spot-rating{flex:none;margin-left:auto;font-size:11.5px}
+#ux-lanes .lane.has-last{display:flex;flex-direction:column}
+#ux-lanes .lane-last{display:flex;align-items:center;gap:12px;min-width:0;margin-top:auto;padding-top:10px;cursor:pointer}
+#ux-lanes .lane-last[hidden]{display:none}
+#ux-lanes .lane-last-art{display:flex;flex:none}
+#ux-lanes .lane-last-art span{position:relative;z-index:3;width:36px;height:54px;overflow:hidden}
+#ux-lanes .lane-last-art span+span{z-index:2;margin-left:-22px}
+#ux-lanes .lane-last-art span+span+span{z-index:1}
+#ux-lanes .lane-last-art img{display:block;width:100%;height:100%;object-fit:cover}
+#ux-lanes .lane-last-text{flex:1;min-width:0;font-size:11px;line-height:1.35}
+#ux-lanes .lane-last-title{display:flex;align-items:baseline;gap:8px;margin:2px 0;font-size:12.5px}
+#ux-lanes .lane-last-title span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ux-lanes .lane-last-title b{flex:none;font-size:11.5px}
+#ux-lanes .lane-last.is-small{gap:10px;padding-top:6px}
+#ux-lanes .lane-last.is-small .lane-last-art span{width:22px;height:33px}
+#ux-lanes .lane-last.is-small .lane-last-art span+span{margin-left:-14px}
+#ux-lanes .lane-last.is-small .lane-last-title{margin:0}
+#ux-lanes .lane-last.is-small .lane-last-more{display:none}
 #ux-lanes .spot-art img{display:block;width:100%;height:100%;object-fit:cover}
 #ux-lanes .spot-link{max-width:none;margin:0 -4px;padding:1px 4px;cursor:pointer}
 #ux-lanes:not(.is-layout-mode) .lane-controls{display:none}

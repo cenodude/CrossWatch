@@ -406,7 +406,8 @@
       "noDetails": "Für diesen Lauf sind keine Eintragsdetails verfügbar.",
       "loading": "Abgleichsergebnisse werden geladen…",
       "notConfigured": "Funktion nicht eingerichtet",
-      "noChanges": "Keine Änderungen"
+      "noChanges": "Keine Änderungen",
+      "lastSynced": "Zuletzt synchronisiert: {{when}}"
     },
     "quickAdd": {
       "tabLabel": "Film oder Serie schnell hinzufügen",
@@ -481,7 +482,7 @@
         "remove": "Entfernen",
         "generic": "Schreiben"
       },
-      "underMinute": "<1 Min. übrig",
+      "underMinute": "< 1 Min. übrig",
       "minutesLeft_one": "~{{count}} Min. übrig",
       "minutesLeft_other": "~{{count}} Min. übrig",
       "progressOf": "{{done}} von {{total}}",

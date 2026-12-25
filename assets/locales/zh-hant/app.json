@@ -406,7 +406,8 @@
       "noDetails": "此次執行沒有項目詳細資料。",
       "loading": "正在載入同步結果…",
       "notConfigured": "功能未設定",
-      "noChanges": "沒有變更"
+      "noChanges": "沒有變更",
+      "lastSynced": "上次同步：{{when}}"
     },
     "quickAdd": {
       "tabLabel": "快速新增電影或劇集",

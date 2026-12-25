@@ -406,7 +406,8 @@
       "noDetails": "Item details are unavailable for this run.",
       "loading": "Loading sync results…",
       "notConfigured": "Feature not configured",
-      "noChanges": "No changes"
+      "noChanges": "No changes",
+      "lastSynced": "Last synced {{when}}"
     },
     "quickAdd": {
       "tabLabel": "Quick add a movie or show",
@@ -481,7 +482,7 @@
         "remove": "Removing",
         "generic": "Writing"
       },
-      "underMinute": "<1 min left",
+      "underMinute": "< 1 min left",
       "minutesLeft_one": "~{{count}} min left",
       "minutesLeft_other": "~{{count}} min left",
       "progressOf": "{{done}} of {{total}}",
