@@ -346,6 +346,60 @@ def test_profile_collection_reports_and_filters_missing_providers(monkeypatch) -
     assert titles(coverage="full") == ["Both", "Plex Show"]
 
 
+def test_profile_collection_provider_counts_follow_the_type_filter(monkeypatch) -> None:
+    _ready(monkeypatch, "PLEX", "TRAKT")
+    state = {"providers": {
+        "PLEX": _baseline({
+            "tmdb:1": {"type": "movie", "title": "Both", "ids": {"tmdb": "1"}},
+            "tmdb:2": {"type": "movie", "title": "Plex Only", "ids": {"tmdb": "2"}},
+            "tmdb:3": {"type": "show", "title": "Plex Show", "ids": {"tmdb": "3"}},
+        }),
+        "TRAKT": _baseline({"tmdb:1": {"type": "movie", "title": "Both", "ids": {"tmdb": "1"}}}),
+    }}
+
+    def rows(**kw):
+        payload = profileAPI.build_profile_collection_payload(state, {}, **kw)
+        return payload, {row["provider"]: (row["count"], row["missing"]) for row in payload["providers"]}
+
+    everything, found = rows()
+    assert found == {"plex": (3, 0), "trakt": (1, 1)}
+    movies, found = rows(media_type="movie")
+    assert found == {"plex": (2, 0), "trakt": (1, 1)}
+    assert movies["partial"] == 1
+    assert movies["counts"] == everything["counts"]
+    shows, found = rows(media_type="show")
+    assert found == {"plex": (1, 0), "trakt": (0, 0)}
+    assert shows["partial"] == 0
+
+
+def test_collection_type_counts_are_read_once_per_index(monkeypatch) -> None:
+    _ready(monkeypatch, "PLEX", "TRAKT")
+    profileAPI.clear_collection_indexes()
+    items = {"tmdb:1": {"type": "movie", "title": "One", "ids": {"tmdb": "1"}}}
+    state = {"providers": {"PLEX": _baseline(items), "TRAKT": _baseline(dict(items))}}
+    scans = []
+    scan = profileAPI.pstore.IndexStore.scan
+
+    def counted(self, sql, params=()):
+        if "GROUP BY" in sql:
+            scans.append(params[0])
+        return scan(self, sql, params)
+
+    monkeypatch.setattr(profileAPI.pstore.IndexStore, "scan", counted)
+
+    def plex(version, media_type="movie"):
+        payload = profileAPI.build_profile_collection_payload(state, {}, media_type=media_type, cache_key=("type-counts", version))
+        return {row["provider"]: row["count"] for row in payload["providers"]}["plex"]
+
+    assert [plex(1), plex(1)] == [1, 1]
+    assert scans == ["movie"]
+    assert plex(1, "nonsense") == 0
+    assert scans == ["movie"]
+    items["tmdb:2"] = {"type": "movie", "title": "Two", "ids": {"tmdb": "2"}}
+    assert plex(2) == 2
+    assert scans == ["movie", "movie"]
+
+
 def test_profile_collection_single_provider_has_no_coverage(monkeypatch) -> None:
     _ready(monkeypatch, "PLEX")
     state = {"providers": {"PLEX": _baseline({"tmdb:1": {"type": "movie", "title": "One", "ids": {"tmdb": "1"}}})}}

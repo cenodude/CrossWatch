@@ -9,6 +9,7 @@ import {execFileSync} from "node:child_process";
 import {readFile, mkdir} from "node:fs/promises";
 import {chromium, webkit} from "playwright";
 import {englishFrontendSource} from './i18n-test-helper.mjs';
+import {mobileClipProblems} from "./mobile-clip-check.mjs";
 
 const viewports = [[320, 740], [390, 844], [740, 360], [844, 390], [932, 430], [768, 1024], [820, 1180], [1024, 768], [1194, 834], [1366, 1024], [1920, 1080]];
 const item = {key: "movie:tmdb:1", type: "movie", title: "A long movie title to check wrapping and available space", year: 2026, ids: {tmdb: "1"}};
@@ -113,6 +114,7 @@ for (const theme of ["original", "flat-dark", "flat-light"]) for (const kind of 
         await page.waitForTimeout(80);
         const overflow = await page.evaluate(() => ({width: innerWidth, scroll: document.documentElement.scrollWidth, offenders: [...document.querySelectorAll("body *")].filter(el => { const r = el.getBoundingClientRect(); return el.checkVisibility() && r.width && r.right > innerWidth + 1 && !el.closest('table, [role="listbox"]'); }).slice(0, 8).map(el => el.id || el.className)}));
         assert.ok(overflow.scroll <= width + 1, JSON.stringify({kind, ...overflow}));
+        if (width <= 430) assert.deepEqual(await mobileClipProblems(page), [], `${kind} at ${width}px`);
         if (process.env.CW_AUDIT_SCREENSHOTS && !empty) {
           await mkdir(process.env.CW_AUDIT_SCREENSHOTS, {recursive: true});
           await page.screenshot({path: `${process.env.CW_AUDIT_SCREENSHOTS}/${theme}-${kind}-${width}x${height}.png`, fullPage: true});
