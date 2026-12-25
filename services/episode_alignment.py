@@ -426,10 +426,10 @@ def _load(request, payload):
 
 
 def _newest(rows):
-    best, score = None, -1
+    best = score = None
     for key, item in rows.items():
         epoch = history_epoch_from_item(item) or history_epoch_from_key(key) or 0
-        if epoch >= score:
+        if score is None or epoch >= score:
             best, score = key, epoch
     return best
 

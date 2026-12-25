@@ -641,7 +641,9 @@ def test_rule_replaces_earlier_viewing_corrections_of_the_same_episode(client, m
     older = sorted(key for key, item in watched_again(library(), 18).items() if item["episode"] == 18)[0]
     original = watched_again(library(), 18)[older]
     fixed = {**original, "episode": 17}
-    target = history_event_key(fixed, f"{canonical_key(fixed)}@{split_history_event_key(older)[1]}")
+    event = split_history_event_key(older)
+    assert event is not None
+    target = history_event_key(fixed, f"{canonical_key(fixed)}@{event[1]}")
     api._save_policy_manual_batch([("history", "SRC", {target: fixed}, [older], "default")], pair_id="p1",
                                   mappings={("history", "SRC", "default"): {target: dict(original_key=older, origin="alignment")}})
 
@@ -730,3 +732,32 @@ def test_rules_for_shows_with_long_titles_still_save(client, monkeypatch):
     assert chosen and client.post("/api/editor/episode-alignment/apply", json=dict(pair_id="p1", show_ids=SHOW, corrections=chosen)).status_code == 200
     names = [group["name"] for group in api._load_policy()["pairs"]["p1"]["episode_groups"]]
     assert names and all(len(name) <= 200 and "\u2192" in name for name in names)
+
+
+@pytest.mark.parametrize("rewatches", [False, True])
+def test_a_watch_before_1970_does_not_break_fix_matching(client, monkeypatch, rewatches):
+    from cw_platform.local_db import state
+    from services import episode_alignment
+
+    client, _api, cfg = client
+    cfg["tmdb"] = {"api_key": ""}
+    movie = dict(type="movie", title="The Jungle Book", year=1967, ids={"tmdb": "9325"}, watched_at="1967-10-18T12:00:00Z")
+    monkeypatch.setattr(state, "load_pair_state", lambda *a, **k: {"providers": {
+        "SRC": {"history": {"baseline": {"items": {**library(), "tmdb:9325@-69595200": movie}}}},
+        "DST": {"history": {"baseline": {"items": tracker()}}}}})
+    monkeypatch.setattr(episode_alignment, "_rewatches", lambda *a: rewatches)
+    response = client.post("/api/editor/episode-alignment", json=dict(pair_id="p1", show_ids=SHOW))
+
+    assert response.status_code == 200 and response.json()["corrections"]
+
+
+@pytest.mark.parametrize("dates,expected", [
+    (["1967-10-18T12:00:00Z"], 0),
+    (["1968-02-09T12:00:00Z", "1967-10-18T12:00:00Z"], 0),
+    (["1967-10-18T12:00:00Z", "2023-11-14T12:00:00Z"], 1),
+    (["2023-11-14T12:00:00Z", "1970-01-01T00:00:01Z"], 0),
+])
+def test_newest_watch_is_found_for_any_date(dates, expected):
+    from services.episode_alignment import _newest
+
+    assert _newest({f"watch-{number}": {"watched_at": date} for number, date in enumerate(dates)}) == f"watch-{expected}"

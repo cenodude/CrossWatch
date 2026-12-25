@@ -465,7 +465,7 @@ def filter_manual_block(items: list[dict[str, Any]] | None, blocked: set[str] | 
 
 
 def viewing_blocks(blocked: set[str] | None, *adds: _Mapping[str, Any] | None) -> set[str]:
-    viewings = {key for key in blocked or () if is_history_event_key(key)}
+    viewings = {key for key in blocked or () if is_history_event_key(str(key).replace("@-", "@", 1))}
     if viewings:
         for extra in adds:
             for key, item in (extra or {}).items():

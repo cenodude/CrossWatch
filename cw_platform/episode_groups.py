@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -158,7 +158,7 @@ def coverage(index, side):
 def completion_item(episode, seen, group):
     result = deepcopy(episode)
     dates = [ts for item in seen if (ts := history_epoch_from_item(item)) is not None]
-    when = datetime.fromtimestamp(max(dates), timezone.utc).isoformat().replace("+00:00", "Z") if dates else "unknown"
+    when = (datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=max(dates))).isoformat().replace("+00:00", "Z") if dates else "unknown"
     result.update(watched=True, watched_at=when,
                   _cw_episode_group=group["name"])
     return result
