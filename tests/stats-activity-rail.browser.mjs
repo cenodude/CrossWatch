@@ -75,7 +75,7 @@ async function openPage(t,{width=1440,height=1000,theme='flat-dark',art=true,car
   return {page,errors};
 }
 
-const visibleRail=page=>page.locator('#stat-activity-rail .cw-stats-rail-item').evaluateAll(nodes=>nodes.filter(node=>!node.hidden).map(node=>node.title));
+const visibleRail=page=>page.locator('#stat-activity-rail .cw-stats-rail-item').evaluateAll(nodes=>nodes.filter(node=>node.getClientRects().length>0).map(node=>node.title));
 
 for (const theme of ['original','flat-dark','flat-light']) test(`Statistics rail fills the free space with the latest titles (${theme})`,async t=>{
   const {page,errors}=await openPage(t,{theme,cardHeight:'1000px'});
@@ -149,5 +149,25 @@ test('Statistics rail shows titles without art when art is off',async t=>{
   await page.screenshot({path:'.tmp/stats-rail-list.png'});
   await page.locator('#stat-activity-rail .cw-stats-rail-item').first().click();
   assert.equal(await page.evaluate(()=>window.opened.at(-1)?.title),'Today Movie');
+  assert.deepEqual(errors,[]);
+});
+
+test('Statistics rail shrinks the covers to fit when a full poster row does not fit',async t=>{
+  const {page,errors}=await openPage(t,{cardHeight:'790px'});
+  const rail=page.locator('#stat-activity-rail');
+  await page.waitForFunction(()=>document.querySelector('#stat-activity-rail').classList.contains('is-fit') && !document.querySelector('#stat-activity-rail').classList.contains('is-off'));
+  const box=await rail.evaluate(el=>({height:el.clientHeight,items:[...el.children].filter(node=>node.getClientRects().length).map(node=>{const r=node.getBoundingClientRect();return {h:r.height,w:r.width,img:!!node.querySelector('img'),top:Math.round(r.top)};})}));
+  assert.ok(box.height>=40 && box.height<90,JSON.stringify(box));
+  assert.equal(box.items.length,4);
+  assert.ok(box.items.every(item=>item.h<=box.height && Math.abs(item.w*1.5-item.h)<2),JSON.stringify(box));
+  assert.equal(new Set(box.items.map(item=>item.top)).size,1);
+  assert.equal(box.items.filter(item=>item.img).length,3);
+  assert.equal(await rail.locator('.cw-stats-rail-mark').count(),0);
+  await page.screenshot({path:'.tmp/stats-rail-small.png'});
+  await rail.locator('.cw-stats-rail-item').first().click();
+  assert.equal(await page.evaluate(()=>window.opened.at(-1)?.title),'Today Movie');
+  await page.locator('#stats-card').evaluate(el=>el.style.setProperty('height','1000px','important'));
+  await page.waitForFunction(()=>!document.querySelector('#stat-activity-rail').classList.contains('is-fit'));
+  assert.equal(await rail.evaluate(el=>getComputedStyle(el).getPropertyValue('--cw-rail-w')),'');
   assert.deepEqual(errors,[]);
 });
