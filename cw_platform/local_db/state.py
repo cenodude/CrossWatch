@@ -76,6 +76,7 @@ _BASELINE_ITEM_UPDATE_SQL = (
     + ",".join(f"{column}=?" for column in _BASELINE_ITEM_UPDATE_COLUMNS)
     + " WHERE provider_state_id=? AND item_key=?"
 )
+_PATH_METADATA_FIELDS = ("media_paths", "part", "library_id")
 _POOLED_ITEM_COLUMNS = frozenset({
     "media_type", "title", "year", "series_title", "progress_at_source", "simkl_bucket", "anime_type", "cw_instance",
 })
@@ -228,6 +229,13 @@ def _get_meta(conn: sqlite3.Connection, key: str) -> Any:
     return _scalar_from_row(row, "value")
 
 
+def _path_metadata(item: Mapping[str, Any]) -> str | None:
+    fields = [k for k in ("media_paths", "part") if k in item] if item.get("media_paths") else []
+    if item.get("library_id") not in (None, ""):
+        fields.append("library_id")
+    return json.dumps({k: item[k] for k in fields}, separators=(",", ":")) if fields else None
+
+
 def _item_to_row(provider_state_id: int, key: str, item: Mapping[str, Any], ts: int) -> tuple[Any, ...]:
     base_key, event_key = _event_parts(key)
     raw_ids = item.get("ids")
@@ -274,7 +282,7 @@ def _item_to_row(provider_state_id: int, key: str, item: Mapping[str, Any], ts: 
         _s(item.get("_cw_instance")),
         _s(item.get("provider_item_id")),
         _s(item.get("provider_event_id") or item.get("_simkl_rewatch_id") or item.get("rewatch_id") or item.get("_publicmetadb_history_id") or item.get("_wetrakr_history_id")),
-        json.dumps({k: item[k] for k in ("media_paths", "part") if k in item}, separators=(",", ":")) if item.get("media_paths") else None,
+        _path_metadata(item),
         json.dumps({k: item[k] for k in ("format", "media_info") if item.get(k)}, separators=(",", ":"), sort_keys=True) if item.get("format") or item.get("media_info") else None,
         1 if item.get("_plex_cloud_history") is True else None,
         ts,
@@ -301,7 +309,7 @@ def _item_reader(columns: Sequence[str]) -> Callable[[sqlite3.Row, dict[Any, Any
             try:
                 metadata = json.loads(value)
                 if isinstance(metadata, dict):
-                    for key in ("media_paths", "part"):
+                    for key in _PATH_METADATA_FIELDS:
                         if key in metadata:
                             out[key] = metadata[key]
             except (TypeError, ValueError):
@@ -371,7 +379,7 @@ def _row_to_item(row: sqlite3.Row, pool: dict[Any, Any] | None = None) -> dict[s
         try:
             metadata = json.loads(row["path_metadata_json"])
             if isinstance(metadata, dict):
-                for key in ("media_paths", "part"):
+                for key in _PATH_METADATA_FIELDS:
                     if key in metadata:
                         out[key] = metadata[key]
         except (TypeError, ValueError):

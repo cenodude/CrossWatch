@@ -56,6 +56,8 @@ class FakeServer:
         self.calls: list[dict[str, Any]] = []
         catalog = {"movie": MOVIES, "series": SERIES, "episode": EPISODES}
         self.on("GET", "/catalog", lambda kw: _catalog_reply(catalog[kw["params"]["type"]], kw["params"]))
+        self.on("PATCH", "/ratings", lambda kw: ResponseStub(404, None))
+        self.on("PATCH", "/watched", lambda kw: ResponseStub(404, None))
         self.on("GET", "/watchlist/titles", lambda kw: ResponseStub(409, {"type": PROBLEM + "capability_disabled"}))
         self.on("GET", "/catalog/items/movie-imdb-tt0000200", lambda kw: ResponseStub(200, {"content_id": "movie-imdb-tt0000200", "tmdb_id": "200", "imdb_id": "tt0000200"}))
 

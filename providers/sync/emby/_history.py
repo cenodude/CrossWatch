@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
 
 from .._mod_common import single_write_active, write_refused
+from .._path_matching import TITLE_KEY, key_by_item
 from ._common import (
     state_file,
     chunked,
@@ -1032,7 +1033,7 @@ def _build_index(adapter: Any, since: Any | None, limit: int | None, item_ids: l
                                     except Exception:
                                         pass
 
-                            pk = _event_base_key(mm, m0)
+                            pk = key_by_item(adapter, mm, _event_base_key(mm, m0), "EMBY", row["Id"])
                             if pk and pk not in presence_items:
                                 presence_items[pk] = mm
                             skipped_untimed += 1
@@ -1143,7 +1144,8 @@ def _build_index(adapter: Any, since: Any | None, limit: int | None, item_ids: l
                     event["library_id"] = str(lib_id)
                 if retaining() or getattr(adapter, "path_matching", False):
                     event["emby_item_id"] = str(row["Id"])
-                ev_key = f"{_event_base_key(event, m)}@{ts}"
+                base_key = key_by_item(adapter, event, _event_base_key(event, m), "EMBY", row["Id"])
+                ev_key = f"{base_key}@{ts}"
                 events.append((ts, {"key": ev_key}, event))
                 added_events += 1
 
@@ -1203,6 +1205,7 @@ def _build_index(adapter: Any, since: Any | None, limit: int | None, item_ids: l
                                "events": out, "presence": presence_items, "show_ids": ep_show_ids_stats})
 
     event_bases = {ek.split("@", 1)[0] for ek in out.keys()}
+    event_bases.update(row[TITLE_KEY] for rows in (out, presence_items) for row in rows.values() if TITLE_KEY in row)
 
     shadow = _shadow_load()
     if shadow:

@@ -8,17 +8,16 @@ from urllib.parse import quote
 
 from ._common import (
     FreshResolver,
-    SiloSyncError,
     as_int,
-    attach_paths,
     iso_z,
     key_of,
     library,
     minimal_for,
     pages,
-    problem_of,
     silo_request,
     unresolved_entry,
+    with_paths,
+    write_batches,
     _dbg,
     _info,
     _warn,
@@ -40,13 +39,14 @@ def silo_rating(rating: Any) -> int | None:
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     rows = pages(adapter, "/ratings", feature=FEATURE) or []
     lib = library(adapter, feature=FEATURE, need=[str(row.get("item_id") or "") for row in rows])
+    by_path = bool(getattr(adapter, "path_matching", False))
     collected: dict[str, dict[str, Any]] = {}
     by_cid: list[tuple[str, dict[str, Any]]] = []
     unmatched = 0
     for row in rows:
         cid = str(row.get("item_id") or "")
         value = as_int(row.get("rating"))
-        item = minimal_for(lib, cid)
+        item = minimal_for(lib, cid, by_path=by_path)
         if not item or not value or not 1 <= value <= 10 or item.get("type") == "episode":
             unmatched += 1
             continue
@@ -58,8 +58,10 @@ def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
         if key:
             collected[key] = item
             by_cid.append((cid, item))
-    if getattr(adapter, "path_matching", False):
-        attach_paths(adapter, lib, by_cid, feature=FEATURE)
+    if by_path:
+        found = len(collected)
+        collected = with_paths(adapter, lib, collected, by_cid, feature=FEATURE)
+        unmatched += found - len(collected)
     _info(FEATURE, "index_done", count=len(collected), rows=len(rows), unmatched=unmatched)
     return collected
 
@@ -69,6 +71,8 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], *, clear: bool) -> 
     confirmed: list[str] = []
     unresolved: list[dict[str, Any]] = []
 
+    wanted: dict[str, list[tuple[str, Mapping[str, Any]]]] = {}
+    values: dict[str, int] = {}
     for item in items or []:
         key = key_of(item)
         if not key:
@@ -81,21 +85,27 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], *, clear: bool) -> 
             _dbg(FEATURE, "item_unresolved_before_write", key=key, reason="not_in_library")
             unresolved.append(unresolved_entry(key, "not_in_library", item))
             continue
-        if clear:
-            resp = silo_request(adapter, "DELETE", f"/ratings/{quote(cid, safe='')}")
-        else:
+        if not clear:
             value = silo_rating(item.get("rating"))
             if value is None:
                 unresolved.append(unresolved_entry(key, "invalid_rating", item))
                 continue
-            resp = silo_request(adapter, "PUT", f"/ratings/{quote(cid, safe='')}", json_body={"rating": value})
-        if resp.status_code in (200, 204):
-            confirmed.append(key)
+            values[cid] = value
+        wanted.setdefault(cid, []).append((key, item))
+
+    def body(batch: list[str]) -> dict[str, Any]:
+        return {"remove": batch} if clear else {"set": [{"item_id": cid, "rating": values[cid]} for cid in batch]}
+
+    def single(cid: str) -> Any:
+        path = f"/ratings/{quote(cid, safe='')}"
+        return silo_request(adapter, "DELETE", path) if clear else silo_request(adapter, "PUT", path, json_body={"rating": values[cid]})
+
+    for cid, status, problem in write_batches(adapter, list(wanted), "/ratings", body, single, feature=FEATURE):
+        if status in (200, 204):
+            confirmed.extend(key for key, _item in wanted[cid])
             continue
-        if resp.status_code == 401:
-            raise SiloSyncError("silo_ratings_unauthorized")
-        _warn(FEATURE, "write_failed", action="remove" if clear else "add", status=resp.status_code, problem=problem_of(resp) or None)
-        unresolved.append(unresolved_entry(key, f"http_{resp.status_code}", item))
+        _warn(FEATURE, "write_failed", action="remove" if clear else "add", status=status, problem=problem or None)
+        unresolved.extend(unresolved_entry(key, f"http_{status}", item) for key, item in wanted[cid])
 
     _info(FEATURE, "write_done", action="remove" if clear else "add", confirmed=len(confirmed), unresolved=len(unresolved))
     return {"ok": True, "confirmed_keys": confirmed, "unresolved_keys": [u["key"] for u in unresolved], "unresolved": unresolved}

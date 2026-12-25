@@ -16,9 +16,13 @@ import time
 from cw_platform import library_presence as lp
 from cw_platform.local_db import path_catalog as persisted
 
+from cw_platform.id_map import canonical_key
 from cw_platform.path_matching import PathIndex, path_keys
 from cw_platform.run_control import raise_if_cancelled
 from ._log import log
+from ._progress_policy import select_progress_record
+
+TITLE_KEY = "_cw_title_key"
 
 
 def _identity(adapter: Any, provider: str, allowed: Any) -> str | None:
@@ -268,6 +272,46 @@ def path_fallback(provider: str, feature: str = "history"):
     return decorate
 
 
+def key_by_item(adapter: Any, item: dict[str, Any], key: str, provider: str, native_id: Any) -> str:
+    if (not getattr(adapter, "path_matching", False) or not native_id or item.get("type") not in {"movie", "episode"}
+            or any((item.get("ids") or {}).values()) or any((item.get("show_ids") or {}).values())):
+        return key
+    server = sha256(str(getattr(adapter.cfg, "server", "") or "").rstrip("/").lower().encode()).hexdigest()[:8]
+    item["ids"] = {"guid": f"{provider.lower()}:{server}:{native_id}"}
+    item[TITLE_KEY] = key
+    return canonical_key(item)
+
+
+def _settle_item_keys(index: Any, feature: str):
+    local = [item for item in index.values() if TITLE_KEY in item]
+    if not local:
+        return index
+    same_title: dict[str, set[str]] = {}
+    for item in local:
+        if path_keys(item):
+            same_title.setdefault(canonical_key({**item, "ids": {}}), set()).add(item["ids"]["guid"])
+    out: dict[str, Any] = {}
+    for key, item in index.items():
+        if TITLE_KEY not in item:
+            out[key] = item
+            continue
+        row = {field: value for field, value in item.items() if field != TITLE_KEY}
+        if path_keys(row) and len(same_title[canonical_key({**row, "ids": {}})]) > 1:
+            out[key] = row
+            continue
+        title_key = item[TITLE_KEY]
+        row["ids"] = {}
+        if "_cw_key" in row:
+            row["_cw_key"] = title_key
+        base, sep, stamp = key.partition("@")
+        target = f"{title_key}{sep}{stamp}"
+        if feature == "progress":
+            out[target] = select_progress_record(out.get(target), row)[0]
+        else:
+            out.setdefault(target, row)
+    return out
+
+
 def enrich_snapshot(adapter: Any, index: Any, provider: str, feature: str):
     if not index:
         return index
@@ -276,14 +320,14 @@ def enrich_snapshot(adapter: Any, index: Any, provider: str, feature: str):
                 for key, item in index.items()}
     missing = [item for item in index.values() if item.get("type") in {"movie", "episode"} and not path_keys(item)]
     if not missing:
-        return index
+        return _settle_item_keys(index, feature)
     catalog = _catalog(adapter, provider, feature)
     out = {}
     for key, item in index.items():
         native = item.get(provider.lower() + "_item_id") or (item.get("ids") or {}).get(provider.lower())
         found = catalog.items.get(str(native)) if native else None
         out[key] = {**item, "media_paths": list(found.get("media_paths") or [])} if found else item
-    return out
+    return _settle_item_keys(out, feature)
 
 
 def path_presence(adapter: Any, items: Any, results: Any, provider: str, feature: str):

@@ -3,7 +3,7 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
-from ..path_matching import PathAliases, rekey_by_path
+from ..path_matching import PathAliases, rekey_by_path, without_placeholders, without_replaced_paths
 
 from ._episode_groups import HistoryGroups, note_identity_conflicts
 
@@ -312,6 +312,11 @@ from ._pairs_utils import (
     collection_copy_details_for,
     declared_types_for,
     config_with_pair_libraries as _config_with_pair_libraries,
+    LIBRARIES_APPLIED_BY_ADAPTER,
+    library_baseline,
+    library_id_of,
+    library_ids_by_key,
+    missing_libraries,
     _supports_feature,
     _resolve_flags,
     _health_status,
@@ -675,7 +680,8 @@ def _effective_library_whitelist(
 
     lib_cfg = fcfg.get("libraries")
     if isinstance(lib_cfg, dict):
-        libs = pair_feature_libraries(fcfg, provider_name, cfg.get("_cw_provider_instance"))
+        if str(provider_name).upper() not in LIBRARIES_APPLIED_BY_ADAPTER:
+            libs = pair_feature_libraries(fcfg, provider_name, cfg.get("_cw_provider_instance"))
     elif isinstance(lib_cfg, (list, tuple)):
         libs = [str(x).strip() for x in lib_cfg if str(x).strip()]
 
@@ -1311,14 +1317,23 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     allow_unknown_eff_src = allow_unknown_src or feature == "collection"
     allow_unknown_eff_dst = allow_unknown_dst or feature == "collection"
 
+    keep_library_src = bool(libs_src) and not allow_unknown_prev_src
+    keep_library_dst = bool(libs_dst) and not allow_unknown_prev_dst
+
     if libs_src:
         prev_src = _filter_index_by_libraries(prev_src, libs_src, allow_unknown=allow_unknown_prev_src)
+        src_read = src_cur
         src_cur  = _filter_index_by_libraries(src_cur,  libs_src, allow_unknown=allow_unknown_src)
+        if keep_library_src:
+            prev_src = library_baseline(prev_src, src_read, src_cur, provider=src, cfg=src_cfg, feature=feature, emit=emit)
         eff_src  = _filter_index_by_libraries(eff_src,  libs_src, allow_unknown=allow_unknown_eff_src)
 
     if libs_dst:
         prev_dst = _filter_index_by_libraries(prev_dst, libs_dst, allow_unknown=allow_unknown_prev_dst)
+        dst_read = dst_cur
         dst_cur  = _filter_index_by_libraries(dst_cur,  libs_dst, allow_unknown=allow_unknown_dst)
+        if keep_library_dst:
+            prev_dst = library_baseline(prev_dst, dst_read, dst_cur, provider=dst, cfg=dst_cfg, feature=feature, emit=emit)
         eff_dst  = _filter_index_by_libraries(eff_dst,  libs_dst, allow_unknown=allow_unknown_eff_dst)
 
     if feature == "collection":
@@ -1378,6 +1393,10 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     specials_keep_dst = (specials_prev_dst | specials_cur_dst) if dst_sem == "delta" else specials_eff_dst
     specials_keep_src = (specials_prev_src | specials_cur_src) if src_sem == "delta" else specials_eff_src
 
+    if feature == "history" and cfg.get("_cw_path_matching") and not history_event_mode:
+        dst_full, src_idx = (without_placeholders(dst_full, prev_src, src_idx, saved=prev_dst),
+                             without_placeholders(src_idx, prev_dst, dst_full))
+
     # Keep metadata when the provider index is presence-only.
     dst_full = _enrich_index_payload(dst_full, prev_dst, feature)
     src_idx = _enrich_index_payload(src_idx, prev_src, feature)
@@ -1395,6 +1414,9 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             dbg("anime_mapping.enrich", feature=feature, side=dst, role="target", **dst_stats)
         if len(src_idx) != src_before or len(dst_full) != dst_before:
             dbg("anime_mapping.rekeyed", feature=feature, src=src, dst=dst, src_items=len(src_idx), dst_items=len(dst_full))
+
+    src_libraries = library_ids_by_key(src_idx) if keep_library_src else None
+    dst_libraries = library_ids_by_key(dst_full) if keep_library_dst else None
 
     if feature == "history":
         if history_event_mode:
@@ -1726,8 +1748,12 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                 src_obs = collapse_history_latest(src_obs)
         src_obs_alias = _alias_index(src_obs)
 
+        baseline = prev_src
+        if feature in ("history", "ratings", "progress") and not history_event_mode:
+            baseline = without_replaced_paths(prev_src, src_obs, bool(cfg.get("_cw_path_matching")))
+
         observed: list[Mapping[str, Any]] = []
-        for pk, it in (prev_src or {}).items():
+        for pk, it in baseline.items():
             if not isinstance(it, Mapping):
                 continue
             if feature == "history" and history_event_mode:
@@ -1782,6 +1808,9 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                         pass
         else:
             removes = _observed_source_removes()
+        if remove_mode == "mirror" and removes and keep_library_src and (missing := missing_libraries(set(libs_src), src_cur, src, src_cfg)):
+            emit("debug", msg="library.missing", provider=src, feature=feature, libraries=len(missing), kept=len(removes))
+            removes = []
 
         if not dst_suspect:
             planned = {k for k in (_sync_key(it) for it in removes) if k}
@@ -2551,7 +2580,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                     pprov = insts.setdefault(inst, {})
                 return pprov.setdefault(feat, {"baseline": {"items": {}}, "checkpoint": None})
 
-            def _commit_baseline(pmap, prov, inst, feat, items):
+            def _commit_baseline(pmap, prov, inst, feat, items, *, libraries=None):
                 pf = _ensure_pf(pmap, prov, inst, feat)
                 pkey = _PROVIDER_KEY_MAP.get(str(prov or "").upper(), str(prov or "").strip().lower())
 
@@ -2568,6 +2597,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                         continue
 
                     mv = _sync_minimal(v, str(k))
+                    if libraries is not None and (lib_id := library_id_of(v) or libraries.get(str(k).split("@", 1)[0])):
+                        mv["library_id"] = lib_id
                     if inst != "default":
                         mv["_cw_instance"] = inst
                     kept[str(k)] = v if isinstance(v, dict) and mv == v else mv
@@ -2638,8 +2669,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             if planned_redates and retain_unconfirmed_redates(planned_redates, confirmed_redates, prev_src, src_idx,
                                                               _find_history_event_in_idx, _sync_key):
                 now_cp_src = prev_checkpoint(prev_state, src, feature, src_inst)
-            _commit_baseline(provs_block, src, src_inst, feature, specials_keep_src | src_idx)
-            _commit_baseline(provs_block, dst, dst_inst, feature, specials_keep_dst | dst_commit)
+            _commit_baseline(provs_block, src, src_inst, feature, specials_keep_src | src_idx, libraries=src_libraries)
+            _commit_baseline(provs_block, dst, dst_inst, feature, specials_keep_dst | dst_commit, libraries=dst_libraries)
             _commit_checkpoint(provs_block, src, src_inst, feature, now_cp_src)
             _commit_checkpoint(provs_block, dst, dst_inst, feature, now_cp_dst)
 

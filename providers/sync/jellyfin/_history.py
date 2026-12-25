@@ -10,6 +10,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
 
+from .._path_matching import TITLE_KEY, key_by_item
 from ._common import (
     state_file,
     chunked,
@@ -1012,9 +1013,9 @@ def _build_index(
             if lib_id:
                 event["library_id"] = lib_id
 
-            base_key = _event_base_key(event, m)
-            event.setdefault("_cw_key", base_key)
             jf_iid = m.get("jellyfin_item_id")
+            base_key = key_by_item(adapter, event, _event_base_key(event, m), "JELLYFIN", jf_iid)
+            event.setdefault("_cw_key", base_key)
             if jf_iid:
                 event.setdefault("jellyfin_item_id", str(jf_iid))
 
@@ -1062,8 +1063,10 @@ def _build_index(
         _attach_unplayed_copies(adapter, out, series_of)
 
     event_bases: set[str] = set()
-    for ek in out.keys():
+    for ek, ev in out.items():
         event_bases.add(ek.split("@", 1)[0])
+        if TITLE_KEY in ev:
+            event_bases.add(ev[TITLE_KEY])
 
     shadow = _shadow_load()
     if shadow:

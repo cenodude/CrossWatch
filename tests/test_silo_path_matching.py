@@ -170,3 +170,167 @@ def test_progress_and_ratings_indexes_carry_file_paths(server: FakeServer, monke
     ad = _adapter(True)
     assert ad.build_index("progress")["tvdb:300#s01e01"]["media_paths"] == [EPISODE_PATH]
     assert ad.build_index("ratings")["tmdb:100"]["media_paths"] == [MOVIE_PATH]
+
+
+HOME_ONE = "/mnt/media/home/Lake 2019/Birthday.mkv"
+HOME_TWO = "/mnt/media/home/Beach 2021/Birthday.mkv"
+HOME_EPISODE = "/mnt/media/home/Family/Season 1/Family S01E01.mkv"
+
+
+@pytest.fixture()
+def local_server(server: FakeServer) -> FakeServer:
+    stamp = "2026-10-27T12:00:00Z"
+    server.catalog["movie"] += [{"content_id": cid, "title": "Birthday", "runtime": 10, "added_at": stamp} for cid in ("local-one", "local-two")]
+    server.catalog["series"].append({"content_id": "local-show", "title": "Family", "added_at": stamp})
+    server.catalog["episode"].append({"content_id": "local-ep", "series_id": "local-show", "series_title": "Family", "title": "One",
+                                      "season_number": 1, "episode_number": 1, "runtime": 10, "added_at": stamp})
+    server.paths.update({"local-one": [HOME_ONE], "local-two": [HOME_TWO], "local-ep": [HOME_EPISODE]})
+    return server
+
+
+def _plex_local(rk: str, path: str, **extra: Any) -> dict[str, Any]:
+    return {"type": "movie", "title": "Birthday", "ids": {"plex": rk}, "media_paths": ["/data" + path.removeprefix("/mnt/media")],
+            "watched": True, "watched_at": "2026-10-27T19:00:00Z", **extra}
+
+
+def _plex_items() -> list[dict[str, Any]]:
+    return [_plex_local("1", HOME_ONE), _plex_local("2", HOME_TWO), _plex_local("3", HOME_EPISODE, type="episode", season=1, episode=1, series_title="Family")]
+
+
+LOCAL_KEYS = {"guid:silo:local-one", "guid:silo:local-two", "guid:silo:local-show#s01e01"}
+
+
+def test_items_without_ids_are_written_by_path_and_read_back(local_server: FakeServer) -> None:
+    res = _adapter(True).add("history", _plex_items())
+    assert not res["unresolved_keys"]
+    assert {e["media_item_id"] for batch in local_server.sent for e in batch["items"]} == {"local-one", "local-two", "local-ep"}
+
+    idx = _adapter(True).build_index("history")
+    assert set(idx) == LOCAL_KEYS | {"tmdb:100"}
+    assert idx["guid:silo:local-one"]["media_paths"] == [HOME_ONE]
+    assert set(_adapter(False).build_index("history")) == {"tmdb:100"}
+
+
+def test_items_without_ids_need_a_usable_and_unique_path(local_server: FakeServer) -> None:
+    from providers.sync.silo import _common
+
+    local_server.paths["local-one"] = []
+    local_server.paths["local-two"] = ["/Birthday.mkv"]
+    local_server.completed += ["local-one", "local-two", "local-gone"]
+    assert set(_adapter(True).build_index("history")) == {"tmdb:100"}
+
+    _common.write_state(_common.FILES_STATE, _common.server_scope(_adapter(True)), {})
+    local_server.paths["local-one"] = local_server.paths["local-two"] = [HOME_ONE]
+    assert _adapter(True).add("history", [_plex_local("1", HOME_ONE)])["unresolved_keys"] == ["plex:1"]
+
+
+def test_progress_and_ratings_include_items_without_ids(local_server: FakeServer, monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.silo import _common
+
+    def extra(session: Any, method: str, url: str, **kwargs: Any) -> ResponseStub:
+        path = url.split("/api/v2", 1)[1]
+        if path == "/progress":
+            return _page([{"media_item_id": cid, "completed": False, "position_seconds": 60.0, "duration_seconds": 600} for cid in ("local-one", "local-ep")])
+        if path == "/ratings":
+            return _page([{"item_id": "local-two", "rating": 8}, {"item_id": "local-show", "rating": 8}])
+        return local_server(session, method, url, **kwargs)
+
+    monkeypatch.setattr(_common, "request_with_auth", extra)
+    assert set(_adapter(True).build_index("progress")) == {"guid:silo:local-one", "guid:silo:local-show#s01e01"}
+    assert set(_adapter(True).build_index("ratings")) == {"guid:silo:local-two"}
+    assert not _adapter(False).build_index("progress") and not _adapter(False).build_index("ratings")
+
+
+class LocalSync:
+    def __init__(self, server: FakeServer, monkeypatch: pytest.MonkeyPatch, base: Any, mode: str, silo_first: bool) -> None:
+        from cw_platform.id_map import canonical_key
+        from providers.sync._mod_SILO import OPS
+        from test_orchestrator_dry_run_no_side_effects import FakeOps, _cfg, _install
+
+        self.server = server
+        self.plex = FakeOps("PLEX", {})
+        self.removed: list[str] = []
+        self.plex.features = lambda: {"history": True}
+        self.plex.capabilities = lambda: {"features": {"history": True}, "index_semantics": "present"}
+        self.plex.health = lambda *_a, **_kw: {"ok": True, "status": "ok", "features": {"history": True}}
+        self.plex.remove = lambda cfg, items, **kw: self.removed.extend(canonical_key(i) for i in items) or {"ok": True, "count": 0}
+        monkeypatch.setattr(type(OPS), "health", lambda *_a, **_kw: {"ok": True, "status": "ok", "features": {"history": True}})
+        _install(monkeypatch, self.plex, self.plex, base / ".cw_state")
+        monkeypatch.setattr("cw_platform.orchestrator.facade.load_sync_providers", lambda: {"PLEX": self.plex, "SILO": OPS})
+        self.cfg = _cfg(False)
+        self.cfg["silo"] = dict(CREDS)
+        self.cfg["sync"].update(enable_remove=True, include_observed_deletes=True, drop_guard=False)
+        self.pair = self.cfg["pairs"][0]
+        source, target = ("SILO", "PLEX") if silo_first else ("PLEX", "SILO")
+        self.pair.update(source=source, target=target, mode=mode, path_matching=True, feature="history",
+                         features={"history": {"enable": True, "add": True, "remove": True}})
+
+    def seed(self, items: list[dict[str, Any]]) -> None:
+        from cw_platform.id_map import canonical_key
+
+        self.plex.index.update({canonical_key(i): i for i in items})
+
+    def run(self) -> None:
+        from cw_platform.orchestrator import Orchestrator
+
+        assert not Orchestrator(self.cfg).run()["errors"]
+
+    def sent(self) -> list[str]:
+        return sorted(e["media_item_id"] for batch in self.server.sent for e in batch["items"])
+
+
+@pytest.mark.parametrize("mode,silo_first", [("one-way", False), ("two-way", False), ("two-way", True)])
+def test_plex_to_silo_writes_items_without_ids_once(local_server: FakeServer, config_base: Any, monkeypatch: pytest.MonkeyPatch,
+                                                    mode: str, silo_first: bool) -> None:
+    local_server.completed.clear()
+    sync = LocalSync(local_server, monkeypatch, config_base, mode, silo_first)
+    sync.seed(_plex_items())
+    for _ in range(5):
+        sync.run()
+    assert sync.sent() == ["local-ep", "local-one", "local-two"]
+    assert not sync.removed and not sync.plex.add_calls
+
+
+@pytest.mark.parametrize("mode", ["one-way", "two-way"])
+def test_silo_to_plex_sends_items_without_ids_and_real_unwatches(local_server: FakeServer, config_base: Any, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    local_server.completed[:] = ["local-one", "local-two", "local-ep"]
+    sync = LocalSync(local_server, monkeypatch, config_base, mode, True)
+    sync.run()
+    sent = {str((i.get("show_ids") or i["ids"])["guid"]): i["media_paths"] for batch in sync.plex.add_calls for i in batch}
+    assert sent == {"silo:local-one": [HOME_ONE], "silo:local-two": [HOME_TWO], "silo:local-show": [HOME_EPISODE]}
+
+    sync.plex.index.clear()
+    sync.seed(_plex_items())
+    for _ in range(4):
+        sync.run()
+    assert not sync.removed and len(sync.plex.add_calls) == 1 and not local_server.sent
+    local_server.completed.remove("local-one")
+    sync.run()
+    assert sync.removed == ["plex:1"]
+
+
+@pytest.mark.parametrize("mode", ["one-way", "two-way"])
+@pytest.mark.parametrize("silo_first", [False, True])
+def test_switching_path_matching_off_and_on_removes_nothing(local_server: FakeServer, config_base: Any, monkeypatch: pytest.MonkeyPatch,
+                                                            mode: str, silo_first: bool) -> None:
+    local_server.completed[:] = ["local-one", "local-two", "local-ep"]
+    sync = LocalSync(local_server, monkeypatch, config_base, mode, silo_first)
+    sync.seed(_plex_items())
+    for enabled in (True, True, False, False, True, True):
+        sync.pair["path_matching"] = enabled
+        sync.run()
+    assert not sync.removed and not local_server.sent
+
+
+@pytest.mark.parametrize("silo_first", [False, True])
+def test_two_way_path_write_is_not_read_as_a_deletion(server: FakeServer, config_base: Any, monkeypatch: pytest.MonkeyPatch, silo_first: bool) -> None:
+    server.completed.clear()
+    sync = LocalSync(server, monkeypatch, config_base, "two-way", silo_first)
+    sync.seed([_plex_local("1", MOVIE_PATH)])
+    for _ in range(5):
+        sync.run()
+    assert sync.sent() == ["movie-tmdb-100"]
+    assert not sync.removed and not sync.plex.add_calls
+    server.completed.clear()
+    sync.run()
+    assert sync.removed == ["plex:1"]

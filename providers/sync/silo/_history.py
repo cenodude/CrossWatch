@@ -13,7 +13,6 @@ from ._common import (
     FreshResolver,
     SiloSyncError,
     as_int,
-    attach_paths,
     cfg_section,
     chunks,
     iso_z,
@@ -24,8 +23,11 @@ from ._common import (
     pages,
     problem_of,
     safe_json,
+    seconds_of,
     silo_request,
+    write_batches,
     unresolved_entry,
+    with_paths,
     _dbg,
     _info,
     _warn,
@@ -42,23 +44,29 @@ def completed_rows(adapter: Any) -> dict[str, dict[str, Any]]:
 def build_index(adapter: Any) -> dict[str, dict[str, Any]]:
     rows = completed_rows(adapter)
     lib = library(adapter, feature=FEATURE, need=rows)
+    by_path = bool(getattr(adapter, "path_matching", False))
     collected: dict[str, dict[str, Any]] = {}
     by_cid: list[tuple[str, dict[str, Any]]] = []
     unmatched = 0
     for cid, row in rows.items():
-        item = minimal_for(lib, cid)
+        item = minimal_for(lib, cid, by_path=by_path)
         watched = iso_z(row.get("updated_at"))
         if not item or item.get("type") not in ("movie", "episode") or not watched:
             unmatched += 1
             continue
-        item["watched"] = True
-        item["watched_at"] = watched
+        if (seconds_of(row.get("position_seconds")) or 0) > 0:
+            item = unknown_watch(item)
+        else:
+            item["watched"] = True
+            item["watched_at"] = watched
         key = key_of(item)
         if key:
             collected[key] = item
             by_cid.append((cid, item))
-    if getattr(adapter, "path_matching", False):
-        attach_paths(adapter, lib, by_cid, feature=FEATURE)
+    if by_path:
+        found = len(collected)
+        collected = with_paths(adapter, lib, collected, by_cid, feature=FEATURE)
+        unmatched += found - len(collected)
     _info(FEATURE, "index_done", count=len(collected), rows=len(rows), unmatched=unmatched)
     return collected
 
@@ -155,10 +163,12 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
                 failed.add(str(res.get("media_item_id") or ""))
     for cid, _key in undated:
         note_write("silo", profile, cid)
-        resp = silo_request(adapter, "POST", f"/watched/{quote(cid, safe='')}")
-        if resp.status_code == 401:
-            raise SiloSyncError("silo_history_unauthorized")
-        if resp.status_code not in (200, 204):
+
+    def mark(cid: str) -> Any:
+        return silo_request(adapter, "POST", f"/watched/{quote(cid, safe='')}")
+
+    for cid, status, _problem in write_batches(adapter, list(dict.fromkeys(cid for cid, _key in undated)), "/watched", lambda batch: {"watched": batch}, mark, feature=FEATURE):
+        if status not in (200, 204):
             failed.add(cid)
 
     confirmed: list[str] = []
@@ -181,6 +191,7 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     confirmed: list[str] = []
     unresolved: list[dict[str, Any]] = []
     hidden: list[dict[str, str]] = []
+    wanted: dict[str, list[tuple[str, Mapping[str, Any]]]] = {}
     for item in items or []:
         key = key_of(item)
         if not key:
@@ -189,15 +200,18 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         if kind not in ("movie", "episode") or not cid:
             unresolved.append(unresolved_entry(key, "unsupported_type" if kind not in ("movie", "episode") else "not_in_library", item))
             continue
-        resp = silo_request(adapter, "DELETE", f"/watched/{quote(cid, safe='')}")
-        if resp.status_code in (200, 204):
-            confirmed.append(key)
+        wanted.setdefault(cid, []).append((key, item))
+
+    def unmark(cid: str) -> Any:
+        return silo_request(adapter, "DELETE", f"/watched/{quote(cid, safe='')}")
+
+    for cid, status, problem in write_batches(adapter, list(wanted), "/watched", lambda batch: {"unwatched": batch}, unmark, feature=FEATURE):
+        if status in (200, 204):
+            confirmed.extend(key for key, _item in wanted[cid])
             hidden.append({"content_id": cid, "scope": "item"})
             continue
-        if resp.status_code == 401:
-            raise SiloSyncError("silo_history_unauthorized")
-        _warn(FEATURE, "write_failed", action="remove", status=resp.status_code, problem=problem_of(resp) or None)
-        unresolved.append(unresolved_entry(key, f"http_{resp.status_code}", item))
+        _warn(FEATURE, "write_failed", action="remove", status=status, problem=problem or None)
+        unresolved.extend(unresolved_entry(key, f"http_{status}", item) for key, item in wanted[cid])
     for batch in chunks(hidden):
         resp = silo_request(adapter, "POST", "/history/remove", json_body={"targets": batch})
         if resp.status_code not in (200, 204):
