@@ -520,6 +520,7 @@ def apply_schema(conn: sqlite3.Connection) -> int:
         conn.execute(_CREATE_SYNC_RUN_PROVIDER_COUNTS)
         conn.execute(_CREATE_SYNC_RUN_FEATURE_LANES)
         conn.execute(_CREATE_SYNC_RUN_SPOTLIGHT_ITEMS)
+        _ensure_column(conn, "sync_run_spotlight_items", "rating", "TEXT")
         for table in ("baseline_items", "pair_baseline_items", "manual_policy_add_items", "sync_run_spotlight_items"):
             for prefix in ("ids", "show_ids"):
                 _ensure_column(conn, table, f"{prefix}_wetrakr", "TEXT")

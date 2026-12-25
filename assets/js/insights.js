@@ -693,6 +693,16 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     return { title: item?.[0] || "", type: item?.[1] === "movie" ? "movie" : "show", tmdb, ids: tmdb ? { tmdb } : {} };
   };
 
+  function lastSynced(feature) {
+    const titles = _activity?.available ? _activity.features?.[feature]?.titles || {} : {};
+    const day = Math.max(-1, ...Object.keys(titles).filter(key => titles[key]?.items?.length).map(Number));
+    if (day < 0) return null;
+    const items = titles[day].items.map(item => ({ ...activityMediaItem(item), detail: item[3] || {} }));
+    return { ago: Math.max(0, (_activity.days || 30) - 1 - day), count: Math.max(titles[day].count | 0, items.length), items };
+  }
+
+  const announceActivity = () => w.dispatchEvent(new CustomEvent("cw:activity-changed"));
+
   function openActivityItem(item) {
     const media = activityMediaItem(item);
     const modal = w.CW?.ProfileMediaModal;
@@ -932,7 +942,10 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
   async function renderFromData(data, statsOnly = false, forceConfigured = false) {
     const revision = _scopeRevision, profile = overviewProfileId(), feature = _feature;
     _lastInsightsData = data || {};
-    if (data?.activity) _activity = data.activity;
+    if (data?.activity) {
+      _activity = data.activity;
+      announceActivity();
+    }
     const blk = hydrateBlock(data);
     footWrap();
     ensureSwitch();
@@ -1033,6 +1046,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     _fullInsightsTimer = 0;
     _lastInsightsData = {};
     _activity = null;
+    announceActivity();
     _activityKey = "";
     _activityDay = -1;
     _tilesPainted = false;
@@ -1055,7 +1069,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
 
   w.Insights = Object.assign(w.Insights || {}, {
     refreshInsights, refreshStats, fetchJSON, animateNumber, titleOf, subtitleOf,
-    switchFeature, refreshInsightsFastThenFull, clearState: clearInsightsState, get feature() { return _feature; }
+    switchFeature, lastSynced, refreshInsightsFastThenFull, clearState: clearInsightsState, get feature() { return _feature; }
   });
   w.refreshInsights = refreshInsights;
   w.refreshStats = refreshStats;

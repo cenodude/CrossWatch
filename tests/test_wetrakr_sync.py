@@ -7,6 +7,7 @@ import copy
 import json
 from datetime import datetime, timedelta
 from types import SimpleNamespace
+from typing import Any, cast
 from urllib.parse import urlsplit
 
 import pytest
@@ -35,6 +36,10 @@ class Response:
     def json(self):
         return copy.deepcopy(self.data)
 
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests.HTTPError(f"HTTP {self.status_code}", response=cast(Any, self))
+
 
 class Server:
     def __init__(self):
@@ -45,7 +50,7 @@ class Server:
         self.partial = False
         self.timeout_after_write = False
         self.sequence = 0
-        self.activities = {kind: {"all": WHEN} for kind in ("movies", "shows", "episodes")}
+        self.activities = {"all": WHEN, **{kind: {"all": WHEN} for kind in ("movies", "shows", "episodes")}}
 
     def bump(self):
         self.writes = getattr(self, "writes", 0) + 1
@@ -87,6 +92,10 @@ class Server:
                     if kind in row:
                         deduped[row[kind]["id"]] = {**row[kind], "watched_at": row["watched_at"]}
                 rows = list(deduped.values())
+            if (kwargs.get("params") or {}).get("extended") == "interactions":
+                state = path.split("/")[3]
+                rows = [{**row, "interactions": {"user": {"tracking": {"last": {"status": state}}}}}
+                        for row in rows if state in ("planning", "watched")]
             return Response(rows, headers={"X-Pagination-Page": "1", "X-Pagination-Page-Count": "1", "X-Pagination-Item-Count": str(len(rows))})
         self.bump()
         if method == "DELETE":
@@ -655,7 +664,7 @@ def test_sync_discovery_exposes_profile_only_watchlist_history_and_rewatches(env
 
     monkeypatch.setattr(config_base, "load_config", lambda: env.cfg)
     monkeypatch.setattr(syncAPI, "sync_provider_names", lambda **kw: ["WETRAKR"])
-    data = json.loads(syncAPI.api_sync_providers().body)
+    data = json.loads(bytes(syncAPI.api_sync_providers().body))
     assert len(data) == 1
     assert data[0]["configured"]
     assert {feature for feature, enabled in data[0]["features"].items() if enabled} == {"watchlist", "history", "ratings", "progress", "playlists", "collection"}
@@ -1016,7 +1025,7 @@ def interactive_setup(env, config_base, monkeypatch, feature, mode):
     source.features = lambda: {feature: True}
     source.capabilities = OPS.capabilities
     source.health = lambda *a, **k: {"ok": True, "features": {feature: True}}
-    _install(monkeypatch, source, OPS, config_base / ".cw_state")
+    _install(monkeypatch, source, cast(Any, OPS), config_base / ".cw_state")
     monkeypatch.setattr("cw_platform.orchestrator.facade.load_sync_providers", lambda: {"SRC": source, "WETRAKR": OPS})
     monkeypatch.setattr(module, "ctx", module.ctx)
     cfg = {**_cfg(False), **copy.deepcopy(env.cfg)}

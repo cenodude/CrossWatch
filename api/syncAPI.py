@@ -1933,6 +1933,8 @@ def _merge_spotlight_items(dst: list[Any], items: list[Any], *, limit: int = 25)
             idx = by_sig[sig]
             if _spot_is_placeholder(dst[idx]) and not _spot_is_placeholder(item):
                 dst[idx] = item
+            elif isinstance(dst[idx], dict) and item.get("rating") not in (None, ""):
+                dst[idx]["rating"] = item["rating"]
             continue
         dst.append(item)
         by_sig[sig] = len(dst) - 1

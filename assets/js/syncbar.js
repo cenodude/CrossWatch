@@ -165,6 +165,7 @@
     isRunning() { return !!(this._running || (this.timeline.start && !this.timeline.done)); }
     isWaiting() { return !!this._waiting; }
     isRunBusy() { return !!this._runBusy || this.isRunning(); }
+    lastRun() { return this._last; }
     state() { return { timeline: { ...this.timeline }, running: this.isRunning() }; }
     _stamp() { this._lastEventTs = Date.now(); }
     _afterUpdate(scheduleDone = false) {

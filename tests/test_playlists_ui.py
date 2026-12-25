@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -307,9 +308,10 @@ def test_pair_overlay_playlist_managed_pairs_open_playlist_mapping():
     css = (REPO / "assets" / "css" / "components.css").read_text(encoding="utf-8")
     assert "const isPlaylistManagedPair" in js
     assert "window.cxOpenPlaylistMappingsForPair = openPlaylistMappingsForPair" in js
-    assert "board.innerHTML = pairs.map((pair, index) => renderPairCard(pair, index + 1)).join(\"\");" in js
+    assert "const html = pairs.map((pair, index) => renderPairCard(pair, index + 1)).join(\"\");" in js
+    assert "board.innerHTML = html;" in js
     assert 'board.querySelectorAll(".pair-card")' in js
-    assert "Sync order" in js
+    assert 'data-tip="Drag to reorder' in js
     assert "Playlist pairs" not in js
     assert "async function setPlaylistManagedPairEnabled" in js
     assert "function playlistMappingPayload" in js
@@ -375,7 +377,7 @@ def test_insights_settings_enables_playlist_statistics():
     modal = english_source((REPO / "assets" / "js" / "modals" / "insight-settings" / "index.js").read_text(encoding="utf-8"))
     assert "playlists: f.playlists !== false" in insights
     assert "playlists: f.playlists !== false" in modal
-    assert "Show playlist sync tiles." in modal
+    assert '|| ["watchlist", "ratings", "history", "progress", "playlists", "collection"]' in modal
     assert "Not supported currently." not in modal
     assert "key === \"playlists\"" not in modal
     assert 'seg.dataset.count = String(Math.max(1, _visibleFeats.length))' in insights
@@ -402,16 +404,14 @@ def test_insights_main_load_uses_lightweight_stats_first():
     assert "optimisticConfigured" in insights
     assert "configuredProvidersSnapshot(blk.active)" in insights
     assert "function paintTileShell()" in insights
-    assert "function clearInsightsState()" in insights
-    assert 'w.addEventListener("cw:sync-state-cleared", clearInsightsState);' in insights
+    assert "function clearInsightsState(clearAll = false)" in insights
+    assert 'w.addEventListener("cw:sync-state-cleared", () => clearInsightsState(true));' in insights
     assert "visibleStatusProviderKeys()" in insights
     assert 'new MutationObserver(() => { if (!paintCachedTiles()) paintTileShell(); })' in insights
     assert "_configuredProvidersCache" in insights
     assert "new Set(Object.entries(active || {}).filter" in insights
     assert "new Set([...Object.keys(blk.providers || {}), ...Object.keys(blk.active || {})])" not in insights
     assert "const configured = await getConfiguredProviders" not in insights
-    assert 'if sample_limit > 0:' in api
-    assert "samples = []" in api
     assert "history_limit = max(0, int(history))" in api
     assert "if history_limit > 0 else []" in api
 
@@ -490,16 +490,17 @@ def test_ruleset_builder_preserves_payload_shape():
 def test_playlists_api_routes_registered():
     from api.playlistsAPI import router
 
-    paths = {r.path for r in router.routes}
+    routes = cast(list[Any], router.routes)
+    paths = {r.path for r in routes}
     assert "/api/playlists/providers" in paths
     assert "/api/playlists/resources" in paths
-    assert any(r.path == "/api/playlists/resources" and "POST" in (r.methods or set()) for r in router.routes)
-    assert any(r.path == "/api/playlists/resources/{playlist_id}" and "PATCH" in (r.methods or set()) for r in router.routes)
-    assert any(r.path == "/api/playlists/resources/{playlist_id}" and "DELETE" in (r.methods or set()) for r in router.routes)
+    assert any(r.path == "/api/playlists/resources" and "POST" in (r.methods or set()) for r in routes)
+    assert any(r.path == "/api/playlists/resources/{playlist_id}" and "PATCH" in (r.methods or set()) for r in routes)
+    assert any(r.path == "/api/playlists/resources/{playlist_id}" and "DELETE" in (r.methods or set()) for r in routes)
     assert "/api/playlists/endpoints" in paths
     assert "/api/playlists/mappings" in paths
     assert "/api/playlists/overview" in paths
-    assert any(r.path == "/api/playlists/activity" and "DELETE" in (r.methods or set()) for r in router.routes)
+    assert any(r.path == "/api/playlists/activity" and "DELETE" in (r.methods or set()) for r in routes)
     assert "/api/playlists/rulesets" in paths
     assert "/api/playlists/rulesets/{ruleset_id}" in paths
     assert "/api/playlists/rulesets/{ruleset_id}/clone" in paths

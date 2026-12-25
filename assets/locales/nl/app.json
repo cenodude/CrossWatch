@@ -406,7 +406,8 @@
       "noDetails": "Itemdetails zijn niet beschikbaar voor deze ronde.",
       "loading": "Syncresultaten laden…",
       "notConfigured": "Functie niet geconfigureerd",
-      "noChanges": "Geen wijzigingen"
+      "noChanges": "Geen wijzigingen",
+      "lastSynced": "Laatst gesynchroniseerd: {{when}}"
     },
     "quickAdd": {
       "tabLabel": "Snel een film of serie toevoegen",
@@ -481,7 +482,7 @@
         "remove": "Verwijderen",
         "generic": "Schrijven"
       },
-      "underMinute": "<1 min resterend",
+      "underMinute": "< 1 min resterend",
       "minutesLeft_one": "~{{count}} min resterend",
       "minutesLeft_other": "~{{count}} min resterend",
       "progressOf": "{{done}} van {{total}}",

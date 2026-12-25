@@ -406,7 +406,8 @@
       "noDetails": "此次运行没有项目详细信息。",
       "loading": "正在加载同步结果…",
       "notConfigured": "功能未设置",
-      "noChanges": "没有变更"
+      "noChanges": "没有变更",
+      "lastSynced": "上次同步：{{when}}"
     },
     "quickAdd": {
       "tabLabel": "快速添加电影或剧集",

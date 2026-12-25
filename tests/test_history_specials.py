@@ -13,6 +13,7 @@ from cw_platform.orchestrator import _applier, _unresolved
 from cw_platform.orchestrator._pairs_oneway import compute_effective_add, current_attempt_unresolved_keys
 from providers.sync.emby._common import normalize as emby_normalize
 from providers.sync.jellyfin._common import normalize as jellyfin_normalize
+from providers.sync.mdblist import _common as mdblist_common
 from providers.sync.mdblist import _history as mdblist_history
 from providers.sync.mdblist._history import _bucketize, _items_for_not_found
 from providers.sync import _mod_MDBLIST as mdblist_mod
@@ -186,6 +187,7 @@ class _MDBListResponse:
 @pytest.fixture(autouse=True)
 def _mdblist_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mdblist_history, "state_file", lambda name: tmp_path / name)
+    monkeypatch.setattr(mdblist_common, "STATE_DIR", tmp_path)
 
 
 def _mdblist_adapter(*, rewatches: bool = True) -> SimpleNamespace:
@@ -200,6 +202,8 @@ def test_mdblist_rewatch_index_reads_per_play_rows(monkeypatch: pytest.MonkeyPat
     calls: list[dict[str, Any]] = []
 
     def fake_request(adapter, method, url, **kwargs):
+        if url == mdblist_history.URL_LAST_ACTIVITIES:
+            return _MDBListResponse(payload={"watched_at": "2026-01-02T00:00:00Z"})
         calls.append({"method": method, "url": url, **kwargs})
         return _MDBListResponse(
             payload={
@@ -368,6 +372,8 @@ def test_mdblist_rewatch_index_incomplete_snapshot_raises(monkeypatch: pytest.Mo
     pages: list[str | None] = []
 
     def fake_request(adapter, method, url, **kwargs):
+        if url == mdblist_history.URL_LAST_ACTIVITIES:
+            return _MDBListResponse(payload={"watched_at": "2026-01-02T00:00:00Z"})
         pages.append(kwargs.get("params", {}).get("cursor"))
         if len(pages) == 1:
             return _MDBListResponse(
@@ -1036,7 +1042,7 @@ def test_trakt_history_cache_matches_with_the_learned_gap(monkeypatch, totals, r
     _, saved, fetched = _trakt_gap_case(monkeypatch, {"items": items, "wm": {"watched_at": stamp}, "gap": 3}, totals, list(items.values()))
     trakt_history.build_index(_trakt_adapter())
     assert bool(fetched) is refetched
-    assert saved["gap"] == (totals[True] + totals[False] - 2 if refetched else 3)
+    assert saved.get("gap") == (totals[True] + totals[False] - 2 if refetched else None)
 
 
 def test_trakt_unknown_history_collection_uses_collection_time(monkeypatch) -> None:

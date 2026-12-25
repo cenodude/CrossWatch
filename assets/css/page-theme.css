@@ -1409,6 +1409,15 @@ html[data-cw-theme="flat-light"] .cw-shelfv-base::after{background:linear-gradie
 .spot-peek{border-radius:10px;background:var(--cw-artwork-placeholder-bg);box-shadow:0 0 0 1px var(--cw-theme-border),var(--cw-page-overlay-shadow);opacity:0;transform:scale(.14) rotate(-8deg);transition:opacity .16s ease,transform .32s cubic-bezier(.2,.9,.25,1.15)}
 .spot-peek.is-on{opacity:1;transform:rotate(-3deg)}
 @media(prefers-reduced-motion:reduce){.spot-peek{transform:none;transition:opacity .12s ease}.spot-peek.is-on{transform:none}}
+#ux-lanes .spot-rating{color:var(--cw-theme-text);-webkit-text-fill-color:currentColor;font-weight:600}
+#ux-lanes .lane-last{border-top:1px solid var(--cw-theme-border);color:var(--cw-theme-muted);-webkit-text-fill-color:currentColor}
+#ux-lanes .lane-last-title span{color:var(--cw-theme-text);-webkit-text-fill-color:currentColor;font-weight:600}
+#ux-lanes .lane-last-title b{font-weight:600}
+#ux-lanes .lane-last-art span{border-radius:5px;background:var(--cw-artwork-placeholder-bg);box-shadow:0 0 0 1px var(--cw-theme-border)}
+#ux-lanes .lane-last-art span+span{filter:brightness(.75)}
+#ux-lanes .lane-last-art span+span+span{filter:brightness(.5)}
+#ux-lanes .lane-last:hover .lane-last-title span{text-decoration:underline;text-underline-offset:3px}
+#ux-lanes .lane-last:focus-visible{outline:2px solid var(--cw-theme-accent);outline-offset:3px;border-radius:6px}
 #ux-lanes .spot-link{border-radius:6px;transition:background-color .15s ease}
 #ux-lanes .spot-link:hover{background:color-mix(in srgb,var(--cw-theme-text) 6%,transparent)}
 #ux-lanes .spot-link:focus-visible{outline:2px solid var(--cw-theme-accent);outline-offset:1px}

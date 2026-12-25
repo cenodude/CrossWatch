@@ -6,6 +6,7 @@ from __future__ import annotations
 from copy import deepcopy
 import json
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 from fastapi import HTTPException
@@ -72,7 +73,7 @@ def test_invalid_mapping_update_never_changes_saved_pair(config, change):
 
 def test_status_updates_cannot_be_remapped_as_catalog_entries():
     row = {"operation": "update", "feature": "history", "item": {"_cw_status_mapping": {"from": "watching", "to": "dropped"}}}
-    session = SimpleNamespace(plan=SimpleNamespace(rows={"row": row}))
+    session = SimpleNamespace(plan=SimpleNamespace(rows={"row": row}), import_pair=None)
     with pytest.raises(HTTPException) as exc:
         interactiveSyncAPI.mapping_row(session, "row")
     assert exc.value.status_code == 400
@@ -123,7 +124,7 @@ def test_clearing_status_choice_does_not_relax_other_conflict_validation(monkeyp
     monkeypatch.setattr(interactiveSyncAPI, "get_session", lambda *args: session)
     monkeypatch.setattr(interactiveSyncAPI, "launch", lambda *args: calls.append(args))
     with pytest.raises(HTTPException) as error:
-        interactiveSyncAPI.refresh("test", interactiveSyncAPI.Refresh(revision=1, choices={"test": "C" if kind == "invalid_provider" else ""}), None)
+        interactiveSyncAPI.refresh("test", interactiveSyncAPI.Refresh(revision=1, choices={"test": "C" if kind == "invalid_provider" else ""}), cast(Any, None))
     assert error.value.status_code == 400
     assert plan.choices == {"test": "A"}
     assert calls == []

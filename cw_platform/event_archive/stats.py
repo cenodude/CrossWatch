@@ -29,7 +29,7 @@ _ACTIVITY_CAP = 24
 _ACTIVITY_TITLES = 3
 _ACTIVITY_SQL = """
 WITH s AS MATERIALIZED (
-  SELECT t.item_key k, t.run_id run, t.title, t.media_type mt, t.ids,
+  SELECT t.item_key k, t.run_id run, t.title, t.media_type mt, t.ids, t.rating, t.season, t.episode,
          lower(json_extract(j.value, '$[2]')) f, json_extract(j.value, '$[3]') op,
          CAST(json_extract(j.value, '$[4]') AS INTEGER) at{route}
   FROM event_titles t, json_each(t.ok_dests) j
@@ -38,18 +38,18 @@ WITH s AS MATERIALIZED (
   SELECT *, (at + :tz) / 86400 - :first di FROM s WHERE coalesce(f, '') <> '' AND at >= :lo AND at < :hi{scope}
 ), p AS (
   SELECT f, di, coalesce(CASE WHEN mt IN ('episode', 'season') THEN json_extract(ids, '$.show_tmdb') ELSE json_extract(ids, '$.tmdb') END, lower(title), k) pk,
-         MAX(at) at, title, mt, ids
+         MAX(at) at, title, mt, ids, op, rating, season, episode, COUNT(DISTINCT k) kn
   FROM d GROUP BY f, di, pk
 )
 SELECT 'day', f, di, COUNT(DISTINCT CASE WHEN op = 'add' THEN k END), COUNT(DISTINCT CASE WHEN op = 'remove' THEN k END),
-       COUNT(DISTINCT CASE WHEN op = 'update' THEN k END), NULL, NULL, NULL
+       COUNT(DISTINCT CASE WHEN op = 'update' THEN k END), NULL, NULL, NULL, NULL
 FROM d GROUP BY f, di
 UNION ALL
-SELECT 'title', f, di, n, rn, NULL, title, mt, ids FROM (
+SELECT 'title', f, di, n, rn, NULL, title, mt, ids, json_array(op, rating, season, episode, kn) FROM (
   SELECT p.*, ROW_NUMBER() OVER (PARTITION BY f, di ORDER BY at DESC) rn, COUNT(*) OVER (PARTITION BY f, di) n FROM p
 ) WHERE rn <= :top
 UNION ALL
-SELECT 'runs', NULL, di, COUNT(DISTINCT run), NULL, NULL, NULL, NULL, NULL FROM d GROUP BY di
+SELECT 'runs', NULL, di, COUNT(DISTINCT run), NULL, NULL, NULL, NULL, NULL, NULL FROM d GROUP BY di
 """
 _ACTIVITY_ROWS = "t.domain = 'sync' AND t.last_event_at >= :lo AND t.ok_dests IS NOT NULL AND t.item_key IS NOT NULL"
 _ACTIVITY_RUN_ROWS = "t.run_id = :run AND t.domain = 'sync' AND t.ok_dests IS NOT NULL AND t.item_key IS NOT NULL"
@@ -269,6 +269,21 @@ def _activity_art(media_type: Any, raw_ids: Any) -> list[str]:
     return ["movie" if kind == "movie" else "tv", str(tmdb)]
 
 
+def _activity_detail(feature: Any, media_type: Any, raw: Any) -> dict[str, Any]:
+    op, rating, season, episode, count = json.loads(raw)
+    out: dict[str, Any] = {}
+    if op in ("remove", "update"):
+        out["op"] = op
+    if feature == "ratings" and rating not in (None, ""):
+        out["rating"] = str(rating)
+    if str(media_type or "").lower() == "episode":
+        if int(count or 0) > 1:
+            out["episodes"] = int(count)
+        elif season is not None and episode is not None:
+            out["season"], out["episode"] = season, episode
+    return out
+
+
 def _activity_cached(key: tuple[Any, ...], build: Callable[[], Any]) -> Any:
     with _LOCK:
         if key in _ACTIVITY_CACHE:
@@ -288,7 +303,7 @@ def _activity_days(c: Any, params: dict[str, Any], scoped: bool) -> dict[str, An
     )
     days: dict[str, dict[int, list[Any]]] = {}
     runs: dict[int, int] = {}
-    for kind, f, di, n1, n2, n3, title, media_type, raw_ids in sorted(
+    for kind, f, di, n1, n2, n3, title, media_type, raw_ids, raw_detail in sorted(
         c.execute(sql, params).fetchall(), key=lambda r: (r[0], str(r[1]), r[2] or 0, r[4] or 0)
     ):
         if kind == "runs":
@@ -299,7 +314,9 @@ def _activity_days(c: Any, params: dict[str, Any], scoped: bool) -> dict[str, An
             slot[0], slot[1], slot[2] = int(n1 or 0), int(n2 or 0), int(n3 or 0)
         else:
             slot[3] = int(n1 or 0)
-            slot[4].append([str(title or ""), *_activity_art(media_type, raw_ids)])
+            item: list[Any] = [str(title or ""), *_activity_art(media_type, raw_ids)]
+            detail = _activity_detail(f, media_type, raw_detail)
+            slot[4].append([*item, "", ""][:3] + [detail] if detail else item)
     return {"days": days, "runs": runs}
 
 

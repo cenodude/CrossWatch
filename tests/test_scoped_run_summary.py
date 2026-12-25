@@ -6,12 +6,14 @@ from __future__ import annotations
 import asyncio
 import json
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from api import syncAPI as sync
 from cw_platform.local_db import close_conn
 from cw_platform.local_db.sync_reports import clear_reports, list_reports, save_report
+from cw_platform.orchestrator import _applier
 from services import run_summary
 
 
@@ -62,7 +64,7 @@ def scoped(cfg, name):
     return sync._scope_summary_for_user(cfg, user, sync._summary_snapshot(), DEFAULT if name == "admin" else "")
 
 
-def request(name, *, admin_view=False):
+def request(name, *, admin_view=False) -> Any:
     user = {"is_admin": name == "admin" or admin_view, "profile_id": "" if admin_view else name}
     scope = DEFAULT if name == "admin" else name if admin_view else ""
     return SimpleNamespace(state=SimpleNamespace(cw_user=user), query_params={"user_profile": scope}, cookies={}, headers={})
@@ -262,7 +264,7 @@ def test_open_stream_rechecks_profile_instance_access(run):
     req.is_disconnected = lambda: asyncio.sleep(0, result=False)
 
     async def messages():
-        response = await sync.api_run_summary_stream(req)
+        response: Any = await sync.api_run_summary_stream(req)
         first = await anext(response.body_iterator)
         run["user_profiles"]["alice"]["instances"] = {}
         second = await asyncio.wait_for(anext(response.body_iterator), 3)
@@ -284,13 +286,14 @@ def test_poll_download_and_sse_return_only_scoped_results(run, monkeypatch, name
     req.is_disconnected = lambda: asyncio.sleep(0, result=False)
     logs = [json.dumps({"event": "ui:spotlight", "items": [{"title": "bob private event"}]})]
     monkeypatch.setattr(sync, "_rt", lambda: ({"SYNC": logs},))
-    for response in (sync.api_run_summary(req), sync.api_run_summary_file(req)):
+    responses: list[Any] = [sync.api_run_summary(req), sync.api_run_summary_file(req)]
+    for response in responses:
         payload = json.loads(response.body)
         assert payload["features"]["watchlist"]["spotlight_add"][0]["title"] == f"{name} movie"
         assert "bob movie" not in response.body.decode()
 
     async def first_snapshot():
-        response = await sync.api_run_summary_stream(req)
+        response: Any = await sync.api_run_summary_stream(req)
         chunks = []
         async for chunk in response.body_iterator:
             chunks.append(chunk)
@@ -345,3 +348,15 @@ def test_real_orchestrator_events_retain_pair_attribution(config_base, monkeypat
     assert row["status"] == "done"
     assert row["features"]["watchlist"]["added"] == 3
     assert len(row["features"]["watchlist"]["spotlight_add"]) == 3
+
+
+def test_new_rating_results_carry_the_rating() -> None:
+    items = [{"title": "Heat", "type": "movie", "rating": 8, "ids": {"tmdb": 949}}]
+    rows = _applier._ui_spotlight_items(items, [], fallback_count=1, fields=_applier._spotlight_fields("ratings"))
+    assert rows[0]["rating"] == 8
+    assert "rating" not in _applier._ui_spotlight_items(items, [], fallback_count=1, fields=_applier._spotlight_fields("history"))[0]
+
+    lane = [{key: value for key, value in rows[0].items() if key != "rating"}]
+    sync._merge_spotlight_items(lane, rows)
+    assert len(lane) == 1
+    assert lane[0]["rating"] == 8
