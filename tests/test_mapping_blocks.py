@@ -1,5 +1,6 @@
 # CrossWatch - unified mapping and block rules
 from copy import deepcopy
+from typing import Any
 
 import pytest
 
@@ -177,7 +178,7 @@ def test_select_all_matching_returns_every_rule_and_deletes_them_in_one_save(edi
     assert client.get("/api/editor/mappings", params=params).json()["total"] == 0
 
 
-def history_viewing(episode, epoch, **ids):
+def history_viewing(episode, epoch, **ids) -> tuple[str, dict[str, Any]]:
     from cw_platform.history_events import history_event_key
 
     row = dict(type="episode", series_title="Monk", show_ids={"tmdb": "1695"}, season=1, episode=episode,
@@ -233,3 +234,28 @@ def test_history_correction_on_the_same_viewing_still_syncs(config_base, monkeyp
     rows = list(rewatch_sync(config_base, monkeypatch, cfg, mode, {key: row}, {}))
 
     assert [entry["item"]["ids"] for entry in rows] == [{"tvdb": "222"}]
+
+
+@pytest.mark.parametrize("mode", ["one-way", "two-way"])
+@pytest.mark.parametrize("year", [1966, 2016])
+def test_saved_history_correction_is_respected_for_any_watch_date(config_base, monkeypatch, editor_client, mode, year):
+    _, api, cfg = editor_client
+    wrong, row = history_viewing(2, f"{year}-10-18T12:00:00Z")
+    right, fixed = history_viewing(1, f"{year}-10-18T12:00:00Z")
+    api._save_policy_manual_batch([("history", "SRC", {right: fixed}, [wrong], "default")], pair_id="p1",
+                                  mappings={("history", "SRC", "default"): {right: dict(original_key=wrong, origin="alignment")}})
+
+    assert list(rewatch_sync(config_base, monkeypatch, cfg, mode, {wrong: row}, {right: fixed})) == []
+    planned = list(rewatch_sync(config_base, monkeypatch, cfg, mode, {wrong: row}, {}))
+    assert [entry["item"]["episode"] for entry in planned] == [1]
+
+
+@pytest.mark.parametrize("mode", ["one-way", "two-way"])
+def test_block_on_a_watch_before_1970_keeps_the_other_viewing(config_base, monkeypatch, editor_client, mode):
+    _, api, cfg = editor_client
+    old, first = history_viewing(2, "1966-10-18T12:00:00Z")
+    new, again = history_viewing(2, "2016-10-18T12:00:00Z")
+    api._save_policy_manual_batch([("history", "SRC", {}, [old], "default")], pair_id="p1")
+
+    planned = list(rewatch_sync(config_base, monkeypatch, cfg, mode, {old: first, new: again}, {}))
+    assert [entry["item"]["watched_at"] for entry in planned] == ["2016-10-18T12:00:00Z"]

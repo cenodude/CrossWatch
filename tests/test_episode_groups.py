@@ -2,10 +2,11 @@
 # CrossWatch - History episode group planning and persistence regressions
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from copy import deepcopy
+from typing import Any
 
 import pytest
 
-from cw_platform.episode_groups import plan_group, validate_groups
+from cw_platform.episode_groups import completion_item, plan_group, validate_groups
 from cw_platform.id_map import canonical_key
 from cw_platform.local_db import manual_policy
 from cw_platform.orchestrator import Orchestrator
@@ -18,7 +19,7 @@ def episode(number, **extra):
     return dict(type="episode", title="Example", show_ids={"tmdb": "100"}, season=1, episode=number, **extra)
 
 
-def group():
+def group() -> dict[str, Any]:
     return dict(id="finale", name="Finale", scrobble=False, source=dict(provider="SRC", instance="default", episodes=[episode(2), episode(3)]),
                 target=dict(provider="DST", instance="default", episodes=[episode(2)]))
 
@@ -193,7 +194,9 @@ def test_disabled_adds_and_dry_runs_do_not_write_group_state(config_base, monkey
     src, dst, cfg = setup(config_base, monkeypatch, [watched(2), watched(3)], [], mode)
     assert run(cfg, dry=True)["ok"]
     assert not dst.index
-    assert get_conn(config_base).execute("SELECT COUNT(*) FROM episode_group_state").fetchone()[0] == 0
+    conn = get_conn(config_base)
+    assert conn is not None
+    assert conn.execute("SELECT COUNT(*) FROM episode_group_state").fetchone()[0] == 0
     cfg["pairs"][0]["features"]["history"]["add"] = False
     calls = len(dst.add_calls)
     assert run(cfg)["ok"]
@@ -271,10 +274,10 @@ def test_one_to_many_mapping_and_failed_part_retry(config_base, monkeypatch, mod
         original(config, items[:1], **kwargs)
         return {"ok": True, "count": 1, "confirmed_keys": [canonical_key(items[0])],
                 "unresolved": [{"item": items[1], "hint": "temporary"}]}
-    dst.add = partial
+    monkeypatch.setattr(dst, "add", partial)
     run(cfg)
     assert len(dst.index) == 1
-    dst.add = original
+    monkeypatch.setattr(dst, "add", original)
     assert run(cfg)["ok"]
     assert set(dst.index) == set(index([watched(2), watched(3)]))
     assert len(dst.add_calls) == 2
@@ -486,3 +489,13 @@ def test_mismatch_summary_groups_episodes_by_show():
 
     rows = [(canonical_key(identified(n, n)), identified(n, n), None) for n in (4, 2, 3)]
     assert "(Example S01E02, S01E03, S01E04)" in summary(rows) and summary(rows).startswith("3 episodes share")
+
+
+@pytest.mark.parametrize("dates,expected", [
+    (["1967-10-18T12:00:00Z"], "1967-10-18T12:00:00Z"),
+    (["1967-10-18T12:00:00Z", "2026-10-02T12:00:00Z"], "2026-10-02T12:00:00Z"),
+    ([], "unknown"),
+])
+def test_group_completion_keeps_the_newest_date(dates, expected):
+    seen = [episode(2, watched_at=date) for date in dates]
+    assert completion_item(episode(2), seen, group())["watched_at"] == expected
