@@ -683,6 +683,7 @@ class CollectionIndex:
         self.partial = int(summary.get("partial") or 0)
         self.total = int(summary.get("total") or 0)
         self.built_at = float(summary.get("_store_built") or 0.0)
+        self.type_counts: dict[str, tuple[dict[str, int], dict[str, int], int]] = {}
 
     def available(self) -> bool:
         return self.store.available()
@@ -1314,6 +1315,27 @@ def _collection_entry_counts(entries: list[list[Any]]) -> tuple[dict[str, int], 
     return counts, provider_counts
 
 
+def _collection_type_counts(index: CollectionIndex, wanted_type: str) -> tuple[dict[str, int], dict[str, int], int]:
+    if wanted_type not in index.counts:
+        return dict.fromkeys(index.providers, 0), dict.fromkeys(index.missing, 0), 0
+    held = index.type_counts.get(wanted_type)
+    if held is not None:
+        return held
+    provider_counts = dict.fromkeys(index.providers, 0)
+    missing = dict.fromkeys(index.missing, 0)
+    partial = 0
+    for providers, gaps, count in index.store.scan(
+        "SELECT providers, gaps, COUNT(*) FROM rows WHERE type = ? GROUP BY providers, gaps", [wanted_type]
+    ):
+        for prov in providers.strip("\x1e").split("\x1e") if providers else ():
+            provider_counts[prov] = provider_counts.get(prov, 0) + count
+        for prov in gaps.strip("\x1e").split("\x1e") if gaps else ():
+            missing[prov] = missing.get(prov, 0) + count
+        partial += count if gaps else 0
+    index.type_counts[wanted_type] = (provider_counts, missing, partial)
+    return index.type_counts[wanted_type]
+
+
 def build_profile_collection_payload(
     state: dict[str, Any] | Any,
     cfg: dict[str, Any],
@@ -1345,10 +1367,14 @@ def build_profile_collection_payload(
     shelf_data = _shelf_state(shelf_owner)
     shelf_locations: list[str] = []
     synced = shelf_mode == "synced"
+    wanted_type = str(media_type or "all").strip().lower()
     if synced:
         expected = index.expected
-        counts, provider_counts = dict(index.counts), dict(index.providers)
-        missing_counts, partial = dict(index.missing), index.partial
+        counts = dict(index.counts)
+        if wanted_type in {"", "all"}:
+            provider_counts, missing_counts, partial = dict(index.providers), dict(index.missing), index.partial
+        else:
+            provider_counts, missing_counts, partial = _collection_type_counts(index, wanted_type)
         entries = _collection_synced_entries(
             index, shelf_data[1], media_type=media_type, provider=provider, coverage=coverage, missing=missing, search=search, keep=keep,
         )
@@ -1360,9 +1386,9 @@ def build_profile_collection_payload(
         if narrow is not None:
             entries = [entry for entry in entries if narrow(entry[4])]
         counts, provider_counts = _collection_entry_counts(entries)
-        wanted_type = str(media_type or "all").strip().lower()
         if wanted_type not in {"", "all"}:
             entries = [entry for entry in entries if entry[5] == wanted_type]
+            provider_counts = {**dict.fromkeys(provider_counts, 0), **_collection_entry_counts(entries)[1]}
         wanted_provider = str(provider or "").strip().lower()
         if wanted_provider:
             token = f"\x1e{wanted_provider}\x1e"

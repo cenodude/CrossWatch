@@ -1082,10 +1082,13 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
       badges.dataset.insightsShellWatch = "1";
       new MutationObserver(() => { if (!paintCachedTiles()) paintTileShell(); }).observe(badges, { childList: true, subtree: true });
     }
-    if (!authSetupPending()) {
+    const start = () => {
+      if (authSetupPending()) return;
       if (!paintCachedTiles()) paintTileShell();
       w.scheduleInsights();
-    }
+    };
+    if (authSetupPending()) Promise.resolve(w.__cwAuthBootstrapPromise).then(start, start);
+    else start();
   });
   w.addEventListener("cw-auth-setup-pending", (ev) => {
     if (ev?.detail?.pending !== false) return;
