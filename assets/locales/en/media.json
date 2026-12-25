@@ -1664,7 +1664,8 @@
       "present": "Plex cloud: already watched, unchanged",
       "cached": "Plex cloud: previously confirmed",
       "pending": "Plex cloud: date repair pending",
-      "fallback": "Plex Discover fallback"
+      "fallback": "Plex Discover fallback",
+      "queued": "Plex cloud: queued"
     },
     "matches": {
       "firstOnly": "Only the first candidates are shown."
@@ -3413,6 +3414,9 @@
       "selectedRows_other": "{{count}} selected {{kind}} rows",
       "discover": "Plex Discover watched-state fallback",
       "discoverHelp": "For this copy only. Items missing from Plex may be marked watched in the connected account with their original watch date. Existing cloud plays remain unchanged. Managed or switched Home users are not supported. Uncertain writes may require manual review.",
+      "queued_one": "{{count}} title queued for Plex cloud, written in the background in about {{time}}",
+      "queued_other": "{{count}} titles queued for Plex cloud, written in the background in about {{time}}",
+      "queueCancelConfirm": "Clear this Plex cloud queue?\n\nTitles already written stay in Plex. The rest is only written if you send it again.",
       "ratingNote_one": "{{supported}} supported; {{count}} unsupported score will not be sent",
       "ratingNote_other": "{{supported}} supported; {{count}} unsupported scores will not be sent",
       "matched": "{{matched}} of {{total}} selected",

@@ -1803,3 +1803,63 @@ test("accounts that cannot store a date say what happens instead", async () => {
   assert.match(await check({ ...dateless, undated_write: true }, "release"), /Marks it watched without a date/);
   assert.doesNotMatch(await check({ dated_write: true }, "release"), /cannot take a date/);
 });
+
+const cloudSend = async (extraFor = () => undefined) => {
+  let pageRef;
+  const calls = [];
+  const extra = (url, opts = {}) => {
+    calls.push([opts.method || "GET", url]);
+    if (url.includes("/send/providers")) return { providers: [account("PLEX", { cloud_queue: { count: 18, seconds: 183 } }), account("TRAKT")] };
+    return extraFor(url, opts) ?? { ok: true };
+  };
+  const ctx = rowsCtx({ state: { kind: "history", instance: "default", mappingPair: "" }, fetchJSON: async (url, opts) => (await pageRef.fetch(url, opts)).json() });
+  const mounted = await mountQuickAdd({ mode: "rows", rowsCtx: ctx }, [], { extra, remembered: ["PLEX:default"] });
+  pageRef = mounted.page;
+  tap(mounted.root, "data-rx-op", "add");
+  next(mounted.root);
+  await settle();
+  return { ...mounted, calls };
+};
+
+test("sending to Plex shows the waiting cloud queue and the limit warning", async () => {
+  const { root } = await cloudSend();
+  assert.equal(step(root), "where");
+  assert.match(root.innerHTML, /18 titles queued for Plex cloud · about 4 min left/);
+  assert.match(root.innerHTML, /data-rx-cloud-warn hidden>Plex allows about 6 titles per minute/);
+  const warn = { hidden: true };
+  root.querySelector = (selector) => (selector === "[data-rx-cloud-warn]" ? warn : null);
+  root.change({ target: { checked: true, matches: (selector) => selector === "[data-rx-discover]" } });
+  assert.equal(warn.hidden, false);
+});
+
+test("the waiting cloud queue can be cancelled after a confirmation", async () => {
+  const { root, page, calls } = await cloudSend();
+  let agreed = false;
+  page.window.confirm = () => agreed;
+  tap(root, "data-rx-queue-cancel", "default");
+  await settle();
+  assert.equal(calls.some(([method]) => method === "DELETE"), false);
+  agreed = true;
+  tap(root, "data-rx-queue-cancel", "default");
+  await settle();
+  assert.deepEqual(calls.at(-1), ["DELETE", "/api/editor/send/cloud-queue?instance=default"]);
+  assert.doesNotMatch(root.innerHTML, /queued for Plex cloud/);
+});
+
+test("a failed cancel keeps the cloud queue visible", async () => {
+  const { root, page } = await cloudSend((url, opts) => (opts.method === "DELETE" ? { ok: false } : undefined));
+  page.window.confirm = () => true;
+  tap(root, "data-rx-queue-cancel", "default");
+  await settle();
+  assert.match(root.innerHTML, /18 titles queued for Plex cloud/);
+});
+
+test("queued titles are reported with the expected time", async () => {
+  const { root } = await cloudSend((url) => (url.endsWith("/api/editor/send") ? { ok: true, confirmed: 6, queued: 14, results: [
+    { provider: "PLEX", instance: "default", ok: true, result: { confirmed: 6, queued: 14, queue_seconds: 183, skipped: 0 } }] } : undefined));
+  next(root);
+  tap(root, "data-role", "send");
+  await settle();
+  assert.match(root.innerHTML, /14 titles queued for Plex cloud, written in the background in about 4 min/);
+  assert.doesNotMatch(root.innerHTML, /skipped/);
+});

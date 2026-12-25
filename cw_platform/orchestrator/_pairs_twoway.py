@@ -79,7 +79,7 @@ from ._episode_groups import HistoryGroups, note_identity_conflicts
 from ._progress_completion import fcfg_for_progress_target, resume_moved_keys, single_resume_per_show
 from ._specials import filter_specials_index, specials_excluded
 from ._scope import provider_call
-from ._pairs_oneway import filter_provider_adds
+from ._pairs_oneway import filter_provider_adds, settle_queued_adds
 from .. import library_presence as _library_presence
 try:
     from ._pairs_oneway import _media_type_filter_index as _media_filter
@@ -2126,6 +2126,9 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     use_phantoms = bool(bb.get("enabled") and bb.get("block_adds", True))
     bb_ttl_days = int(bb.get("cooldown_days") or 0) or None
 
+    plan_complete = not (dry_run_flag or a_down or b_down or A_suspect or B_suspect)
+    settle_queued_adds(aops, a_cfg, feature, add_to_A, complete=plan_complete, dbg=dbg)
+    settle_queued_adds(bops, b_cfg, feature, add_to_B, complete=plan_complete, dbg=dbg)
     add_to_A, same_watch_A = split_same_watch(ctx, aops, a_cfg, feature, add_to_A, event_mode=history_event_mode,
                                               call=provider_call, provider=a, instance=src_inst,
                                               prefilter=filter_provider_adds)

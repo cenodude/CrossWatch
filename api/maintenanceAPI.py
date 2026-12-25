@@ -145,6 +145,9 @@ CW_STATE_KEEP_FILES: set[str] = {
 }
 
 
+CW_STATE_KEEP_PREFIXES = ("plex_fallback_memo.", "plex_discover_history.", "plex_cloud_queue.")
+
+
 def _is_sync_state_file(name: str) -> bool:
     candidate = str(name or "")
     return any(fnmatch(candidate, pattern) for pattern in SYNC_STATE_PATTERNS)
@@ -224,7 +227,7 @@ def _clear_cw_state_files() -> list[str]:
                 continue
             continue
         if p.is_file():
-            if p.name in CW_STATE_KEEP_FILES or _is_sync_state_file(p.name) or p.name.startswith("plex_fallback_memo."):
+            if p.name in CW_STATE_KEEP_FILES or _is_sync_state_file(p.name) or p.name.startswith(CW_STATE_KEEP_PREFIXES):
                 continue
             try:
                 p.unlink(missing_ok=True)
@@ -976,7 +979,7 @@ def _scan_provider_cache() -> dict[str, Any]:
             if p.is_file():
                 out["preserved"] += 1
             continue
-        if _is_sync_state_file(p.name) or p.name.startswith("plex_fallback_memo."):
+        if _is_sync_state_file(p.name) or p.name.startswith(CW_STATE_KEEP_PREFIXES):
             continue
         if p.is_file():
             files.append(_file_meta(p))

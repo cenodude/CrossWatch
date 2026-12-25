@@ -1664,7 +1664,8 @@
       "present": "Plex-cloud: al bekeken, ongewijzigd",
       "cached": "Plex-cloud: eerder bevestigd",
       "pending": "Plex-cloud: datumherstel in afwachting",
-      "fallback": "Plex Discover-terugval"
+      "fallback": "Plex Discover-terugval",
+      "queued": "Plex-cloud: in de wachtrij"
     },
     "matches": {
       "firstOnly": "Alleen de eerste kandidaten worden getoond."
@@ -3413,6 +3414,9 @@
       "selectedRows_other": "{{count}} gekozen rijen ({{kind}})",
       "discover": "Plex Discover-terugval voor bekeken-status",
       "discoverHelp": "Alleen voor deze kopie. Items die in Plex ontbreken, kunnen in het gekoppelde account als bekeken worden gemarkeerd met hun oorspronkelijke kijkdatum. Bestaande cloudweergaven blijven ongewijzigd. Beheerde of gewisselde Home-gebruikers worden niet ondersteund. Onzekere schrijfacties moeten mogelijk handmatig worden gecontroleerd.",
+      "queued_one": "{{count}} titel in de wachtrij voor Plex-cloud, op de achtergrond geschreven in ongeveer {{time}}",
+      "queued_other": "{{count}} titels in de wachtrij voor Plex-cloud, op de achtergrond geschreven in ongeveer {{time}}",
+      "queueCancelConfirm": "Deze Plex-cloudwachtrij wissen?\n\nTitels die al geschreven zijn, blijven in Plex staan. De rest wordt alleen geschreven als je die opnieuw verstuurt.",
       "ratingNote_one": "{{supported}} ondersteund; {{count}} niet-ondersteunde score wordt niet verstuurd",
       "ratingNote_other": "{{supported}} ondersteund; {{count}} niet-ondersteunde scores worden niet verstuurd",
       "matched": "{{matched}} van {{total}} gekozen",

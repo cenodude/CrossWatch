@@ -9,7 +9,8 @@
   let _reorderBusy = false;
   const _resettingPairs = new Set();
   const _pairMenuHosts = new WeakSet();
-  const _lastRuns = { pairs: {}, at: 0, busy: false };
+  const _lastRuns = { pairs: {}, queues: {}, at: 0, busy: false };
+  const _cancellingQueues = new Set();
 
   const key = (s) => String(s || "").trim().toUpperCase();
   const brandKey = (k) => key(k).toLowerCase().replace(/[^a-z0-9]/g, "") || "x";
@@ -384,6 +385,7 @@
       .then((data) => {
         if (!data || typeof data.pairs !== "object") return;
         _lastRuns.pairs = data.pairs || {};
+        _lastRuns.queues = data.cloud_queue || {};
         _lastRuns.loaded = true;
       })
       .catch(() => {})
@@ -406,6 +408,42 @@
     if (day === dayKey(now)) return T("connections.pairs.lastRunToday", { time });
     if (day === dayKey(now - 86400)) return T("connections.pairs.lastRunYesterday", { time });
     return fmt({ day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  }
+
+  function queueTime(seconds) {
+    const minutes = Math.max(1, Math.ceil(Number(seconds) / 60));
+    const n = (value, digits) => new Intl.NumberFormat((window.CW?.I18n || window.__cwI18n)?.locale || undefined, { maximumFractionDigits: digits }).format(value);
+    return minutes < 60 ? T("connections.pairs.queueMinutes", { n: n(minutes, 0) }) : T("connections.pairs.queueHours", { n: n(minutes / 60, 1) });
+  }
+  (window.CW ||= {}).queueTime = queueTime;
+
+  function cloudQueueHtml(pr) {
+    const queue = _lastRuns.queues[String(pr.id || "")];
+    if (!queue?.count) return "";
+    const time = queueTime(queue.seconds);
+    const managed = !!window.CW?.AuthState?.read?.().isManaged;
+    const label = pr.enabled === false ? TH("connections.pairs.cloudPaused", { count: queue.count }) : TH("connections.pairs.cloudQueued", { count: queue.count, time });
+    const cancel = managed ? "" : `<button type="button" class="pair-queue-cancel" data-pair-queue-cancel="${esc(pr.id)}" data-tip="${TH("connections.pairs.cloudCancelTip")}" ${_cancellingQueues.has(String(pr.id)) ? "disabled" : ""}>${TH("connections.pairs.cloudCancel")}</button>`;
+    return `<div class="pair-queue"><span>${label}</span>${cancel}</div>`;
+  }
+
+  async function cancelCloudQueue(btn) {
+    const id = btn.dataset.pairQueueCancel;
+    if (_cancellingQueues.has(id)) return;
+    if (!(await (window.CW?.MobileUI?.ask || window.confirm)(T("connections.pairs.cloudCancelConfirm")))) return;
+    _cancellingQueues.add(id);
+    btn.disabled = true;
+    try {
+      const response = await fetch(`/api/pairs/${encodeURIComponent(id)}/cloud-queue`, { method: "DELETE" });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || data?.ok !== true) throw new Error();
+      delete _lastRuns.queues[id];
+    } catch {
+      (window.CW?.MobileUI?.notice || window.alert)(T("connections.pairs.cloudCancelFailed"));
+    } finally {
+      _cancellingQueues.delete(id);
+      renderPairsOverlay();
+    }
   }
 
   function lastRunHtml(pr) {
@@ -539,6 +577,7 @@
               <div id="pair-overflow-${displayIndex}" class="pair-overflow cw-page-pair-actions" popover="auto" role="group" aria-label="${TH("connections.pairs.more")}"></div>
             </div>
           </div>
+          ${cloudQueueHtml(pr)}
         </div>`;
     };
 
@@ -780,6 +819,8 @@
   document.addEventListener("click", event => {
     const menu = event.target.closest?.(".pair-overflow:popover-open");
     if (menu && event.target.closest("button:not(.danger)")) menu.hidePopover();
+    const queue = event.target.closest?.("[data-pair-queue-cancel]");
+    if (queue && !queue.disabled) cancelCloudQueue(queue);
     const reset = event.target.closest?.("[data-pair-reset]");
     if (reset && !reset.disabled) resetPairCard(reset);
     const logs = event.target.closest?.('[data-pair-logs]');

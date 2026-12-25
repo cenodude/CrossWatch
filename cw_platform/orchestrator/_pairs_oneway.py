@@ -125,6 +125,18 @@ def filter_provider_adds(ops, cfg, feature, items):
         return items
 
 
+def settle_queued_adds(ops, cfg, feature, items, *, complete, dbg):
+    hook = getattr(ops, "settle_queued_adds", None)
+    if not complete or feature != "history" or not callable(hook):
+        return
+    try:
+        dropped = provider_call(lambda view: hook(view, items, feature=feature), cfg)
+        if dropped:
+            dbg("history.queued_dropped", feature=feature, dropped=dropped)
+    except Exception as exc:
+        dbg("history.queued_settle_failed", feature=feature, error=type(exc).__name__)
+
+
 def compute_effective_add(
     *,
     attempted_keys,
@@ -1926,6 +1938,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                  kept=len(adds), skipped=len(library_skipped), error=presence_error or None)
             library_absent[(dst, dst_inst)] = None if presence_error else _library_presence.absent_tokens(library_skipped)
 
+    settle_queued_adds(dst_ops, dst_cfg, feature, adds, dbg=dbg,
+                       complete=not (ctx.dry_run or sync_cfg.get("dry_run") or src_down or dst_down or src_suspect or dst_suspect))
     adds, same_watch_skipped = split_same_watch(ctx, dst_ops, dst_cfg, feature, adds, event_mode=history_event_mode,
                                                 call=provider_call, provider=dst, instance=dst_inst,
                                                 prefilter=filter_provider_adds)

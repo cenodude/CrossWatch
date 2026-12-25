@@ -1280,7 +1280,17 @@
       "runUpdated": "{{n}} 已更新",
       "runFailed": "失败 · 查看日志",
       "runCancelled": "已取消",
-      "runNoChanges": "无更改"
+      "runNoChanges": "无更改",
+      "cloudQueued_one": "{{count}} 个条目正在排队写入 Plex 云端 · 约剩 {{time}}",
+      "cloudQueued_other": "{{count}} 个条目正在排队写入 Plex 云端 · 约剩 {{time}}",
+      "cloudPaused_one": "{{count}} 个条目正在排队写入 Plex 云端 · 配对停用期间暂停",
+      "cloudPaused_other": "{{count}} 个条目正在排队写入 Plex 云端 · 配对停用期间暂停",
+      "cloudCancel": "取消",
+      "cloudCancelTip": "清空此配对的 Plex 云端队列",
+      "cloudCancelConfirm": "要清空此配对的 Plex 云端队列吗？\n\n已写入的条目会保留在 Plex 中。下次同步会将其余条目重新加入队列，除非你为此配对关闭写入 Plex 云端。",
+      "cloudCancelFailed": "无法清空队列，请重试。",
+      "queueMinutes": "{{n}} 分钟",
+      "queueHours": "{{n}} 小时"
     },
     "auth": {
       "usage": {
@@ -2173,7 +2183,8 @@
         "dated": "Plex 云端：已看，并已还原原始日期",
         "present": "Plex 云端：已看过，未变更",
         "cached": "Plex 云端：先前已确认",
-        "pending": "Plex 云端：日期修复待处理"
+        "pending": "Plex 云端：日期修复待处理",
+        "queued": "Plex 云端：已排队"
       },
       "byFeature": "依功能和目的地的结果",
       "byFeatureHint": "同步引擎为此操作报告的数量。",
@@ -2267,7 +2278,10 @@
       "providerWord": "服务",
       "exclude": "排除",
       "excludeHint": "永不将 {{title}} 添加到任何列表",
-      "excludedToast": "{{title}} 现已从所有列表同步中排除"
+      "excludedToast": "{{title}} 现已从所有列表同步中排除",
+      "cloudQueue": "Plex 云端队列",
+      "cloudQueued_one": "{{count}} 个条目已排队等待写入 Plex 云端。Plex 每分钟约允许 6 个，因此 CrossWatch 会在后台写入。预计时间：约 {{time}}。",
+      "cloudQueued_other": "{{count}} 个条目已排队等待写入 Plex 云端。Plex 每分钟约允许 6 个，因此 CrossWatch 会在后台写入。预计时间：约 {{time}}。"
     },
     "mapping": {
       "change": {
@@ -4327,6 +4341,7 @@
       "how2": "导入前请先查看比对结果。其他搜索服务可以识别作品，但无法获取 Plex 已不再提供的观看记录。",
       "how3": "将你的选择导入 CW 追踪器。之后使用该追踪器的调度配对可以同步它。",
       "shared": "共用或受管理用户的连接可能无法访问服务器的完整播放记录。",
+      "cloud": "旧服务器已不存在，或你不是服务器所有者？只要 CrossWatch 已连接到你可以使用的 Plex 服务器，仍可读取保存在你 Plex 账号中的播放记录。创建从 Plex 到 CrossWatch 的单向配对，并在观看记录中打开「包含 Plex 云端观看记录」。",
       "expiry": "恢复审查和已保存的比对在重新启动后仍会保留，并在空闲 24 小时后或你选择「关闭恢复」时过期。被重新启动中断的扫描需要重新开始。已导入的观看记录会保留在你的追踪器中。",
       "progress": "恢复进度",
       "candidates": "找到的记录是待审查的候选项目。重复的观看会以最近的观看日期显示在同一个项目下。扫描期间不会导入任何内容。",
@@ -5148,7 +5163,8 @@
       "needsBingebasePro": "需要 BingeBase PRO",
       "readCloud": "读取云端观看记录",
       "includeCloud": "包含 Plex 云端观看记录",
-      "writeCloud": "写入云端备援"
+      "writeCloud": "写入云端备援",
+      "cloudWarn": "Plex 对整个账号每分钟约允许 6 个条目。其余条目会在后台写入：1,000 个条目约需 3 小时。这些播放记录会添加到你的 Plex 账号，CrossWatch 无法再将其移除。"
     },
     "statusMap": {
       "title": "状态映射",
@@ -5243,7 +5259,7 @@
       "cxEmWlMode": "Emby：待看清单模式\nEmby 没有原生的待看清单。CrossWatch 会将其映射到：\n• 最爱：设置「最爱」标记\n• 播放列表：写入有名称的播放列表（仅限集数；不含剧集）\n• 收藏：写入有名称的收藏\n变更模式不会移动现有的项目。\n提示：最爱或收藏的兼容性最好。",
       "plxMarkedWatched": "Plex：已标记为已看\n包含 Plex 媒体库中已看的项目，即使没有播放记录项目。只套用到此配对。",
       "plxCloudRead": "Plex 云端观看记录：Plex 到服务\n读取服务器和账号的观看记录，包括服务器媒体库以外的作品。服务器媒体库筛选不会限制这些账号范围的云端读取。在双向配对中，「读取云端观看记录」与「写入云端备援」互相独立。\n启用时会禁用观看记录移除。无法使用云端读取时，此功能会失败，而不会回传部分的观看记录。已删除或无法比对的目录项目会被略过，并计入读取日志。不支持受管理或切换的用户。",
-      "plxDiscoverFallback": "Plex 云端观看记录：服务到 Plex\n正常写入你的 Plex 服务器。对于缺少的电影和集数，使用你的 Plex 账号将它们标记为已看并还原其原始观看日期。只适用于添加；现有的云端播放记录保持不变。受速率限制或未完成的日期更新会保持未解析并重试。在双向配对中，「写入云端备援」与「读取云端观看记录」互相独立。\n打开此选项会关闭此配对的「只限目的地媒体库中的项目」。\n只适用于使用自己令牌连接的一般 Plex 账号。不适用于受管理的用户，或切换的 Plex 家庭和共用用户。",
+      "plxDiscoverFallback": "Plex 云端观看记录：服务到 Plex\n正常写入你的 Plex 服务器。对于缺少的电影和集数，使用你的 Plex 账号将它们标记为已看并还原其原始观看日期。只适用于添加；现有的云端播放记录保持不变。Plex 每分钟约允许 6 个条目，因此其余条目会排队并在后台写入。在双向配对中，「写入云端备援」与「读取云端观看记录」互相独立。\n打开此选项会关闭此配对的「只限目的地媒体库中的项目」。\n只适用于使用自己令牌连接的一般 Plex 账号。不适用于受管理的用户，或切换的 Plex 家庭和共用用户。",
       "plxWlPms": "Plex 待看清单：允许 PMS 备援\nPlex 待看清单存在于你的 Plex 账号中，因此 CrossWatch 会先在 Plex 在线目录（Discover）中找到每部作品。\n找不到时，改依 ID 在你自己的 Plex 服务器媒体库中查找作品，并从那里将其加入待看清单。\n对 Discover 找不到的作品有帮助，但只适用于你媒体库中的作品。默认关闭。",
       "plxWlTitle": "Plex 待看清单：标题文本搜索\n当在 Plex 在线目录中依 ID 查找找不到任何结果时，改依标题、年份或 slug 搜索。\n能找到更多作品，但对于重拍片或同名作品有小幅比对错误的风险。\n关闭此选项则只依 ID 添加作品；没有比对结果的作品会保持未解析。默认打开。",
       "plxStrictIds": "Plex：严格 ID 比对\n启用时，CrossWatch 只依 ID（Plex ID + 外部 ID）比对。标题／年份搜索会禁用。配对的「依文件路径比对」选项可以另外启用文件路径备援。",

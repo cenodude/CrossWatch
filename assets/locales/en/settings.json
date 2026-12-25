@@ -1280,7 +1280,17 @@
       "runUpdated": "{{n}} updated",
       "runFailed": "Failed · see logs",
       "runCancelled": "Cancelled",
-      "runNoChanges": "No changes"
+      "runNoChanges": "No changes",
+      "cloudQueued_one": "{{count}} title queued for Plex cloud · about {{time}} left",
+      "cloudQueued_other": "{{count}} titles queued for Plex cloud · about {{time}} left",
+      "cloudPaused_one": "{{count}} title queued for Plex cloud · paused while the pair is off",
+      "cloudPaused_other": "{{count}} titles queued for Plex cloud · paused while the pair is off",
+      "cloudCancel": "Cancel",
+      "cloudCancelTip": "Clear the Plex cloud queue for this pair",
+      "cloudCancelConfirm": "Clear the Plex cloud queue for this pair?\n\nTitles already written stay in Plex. The next sync adds the rest to the queue again, unless you turn off writing to Plex cloud for this pair.",
+      "cloudCancelFailed": "The queue couldn't be cleared. Please try again.",
+      "queueMinutes": "{{n}} min",
+      "queueHours": "{{n}} h"
     },
     "auth": {
       "usage": {
@@ -2173,7 +2183,8 @@
         "dated": "Plex cloud: watched and original date restored",
         "present": "Plex cloud: already watched, unchanged",
         "cached": "Plex cloud: previously confirmed",
-        "pending": "Plex cloud: date repair pending"
+        "pending": "Plex cloud: date repair pending",
+        "queued": "Plex cloud: queued"
       },
       "byFeature": "Results by feature and destination",
       "byFeatureHint": "Counts reported by the sync engine for this operation.",
@@ -2267,7 +2278,10 @@
       "providerWord": "Provider",
       "exclude": "Exclude",
       "excludeHint": "Never add {{title}} to any list",
-      "excludedToast": "{{title}} is now excluded from all list syncs"
+      "excludedToast": "{{title}} is now excluded from all list syncs",
+      "cloudQueue": "Plex cloud queue",
+      "cloudQueued_one": "{{count}} title is queued for Plex cloud. Plex allows about 6 per minute, so CrossWatch writes it in the background. Expected time: about {{time}}.",
+      "cloudQueued_other": "{{count}} titles are queued for Plex cloud. Plex allows about 6 per minute, so CrossWatch writes them in the background. Expected time: about {{time}}."
     },
     "mapping": {
       "change": {
@@ -4327,6 +4341,7 @@
       "how2": "Review matches before importing. Other search providers can identify titles, but cannot retrieve history Plex no longer exposes.",
       "how3": "Import your selection into the CW tracker. Scheduled pairs using that tracker can sync it afterward.",
       "shared": "Shared or managed-user connections may lack access to the server's full play history.",
+      "cloud": "Old server gone, or not the server owner? Plays saved to your Plex account can still be read while CrossWatch is connected to a Plex server you can use. Make a one-way pair from Plex to CrossWatch and turn on \"Include Plex cloud history\" under History.",
       "expiry": "Recovery reviews and saved matches survive restarts and expire after 24 hours of inactivity or when you choose Close recovery. A scan interrupted by a restart needs to be started again. Imported history stays in your tracker.",
       "progress": "Recovery progress",
       "candidates": "Found records are candidates for review. Repeated watches appear under one item with the latest watch date. Nothing is imported during the scan.",
@@ -5148,7 +5163,8 @@
       "needsBingebasePro": "needs BingeBase PRO",
       "readCloud": "Read cloud history",
       "includeCloud": "Include Plex cloud history",
-      "writeCloud": "Write cloud fallback"
+      "writeCloud": "Write cloud fallback",
+      "cloudWarn": "Plex allows about 6 titles per minute for your whole account. The rest is written in the background: 1,000 titles take about 3 hours. These plays are added to your Plex account, and CrossWatch can't remove them again."
     },
     "statusMap": {
       "title": "Status mapping",
@@ -5243,7 +5259,7 @@
       "cxEmWlMode": "Emby: Watchlist mode\nEmby has no native Watchlist. CrossWatch maps it to:\n• Favorites: sets the Favorite flag\n• Playlist: writes to a named playlist (episodes only; no shows)\n• Collections: writes to a named collection\nChanging mode does not move existing items.\nTip: Favorites or Collections are the most compatible.",
       "plxMarkedWatched": "Plex: Marked watched\nInclude watched items from your Plex library, even when no playback-history entry is available. Applies only to this pair.",
       "plxCloudRead": "Plex cloud history: Plex to provider\nReads server and account watch history, including titles outside the server libraries. Server library filters do not limit these account-wide cloud reads. In two-way pairs, Read cloud history is independent of Write cloud fallback.\nHistory removals are disabled while enabled. Unavailable cloud reads fail the feature instead of returning partial history. Deleted or unmatchable catalog entries are skipped and counted in the read log. Not supported for managed or switched users.",
-      "plxDiscoverFallback": "Plex cloud history: Provider to Plex\nWrites to your Plex server normally. For missing movies and episodes, uses your Plex account to mark them watched and restore their original watch date. Applies to additions only; existing cloud plays stay unchanged. Rate-limited or unfinished date updates stay unresolved and are retried. In two-way pairs, Write cloud fallback is independent of Read cloud history.\nTurning this on turns off Only items in destination library for this pair.\nOnly for a regular Plex account connected with its own token. Not for managed users or switched Plex Home and shared users.",
+      "plxDiscoverFallback": "Plex cloud history: Provider to Plex\nWrites to your Plex server normally. For missing movies and episodes, uses your Plex account to mark them watched and restore their original watch date. Applies to additions only; existing cloud plays stay unchanged. Plex allows about 6 titles per minute, so the rest is queued and written in the background. In two-way pairs, Write cloud fallback is independent of Read cloud history.\nTurning this on turns off Only items in destination library for this pair.\nOnly for a regular Plex account connected with its own token. Not for managed users or switched Plex Home and shared users.",
       "plxWlPms": "Plex watchlist: Allow PMS fallback\nThe Plex watchlist lives in your Plex account, so CrossWatch first finds each title in the Plex online catalogue (Discover).\nWhen that fails, look the title up by ID in your own Plex server library and add it to the watchlist from there.\nHelps for titles that Discover cannot find, but only works for titles that are in your library. Off by default.",
       "plxWlTitle": "Plex watchlist: Title text search\nWhen the ID lookup in the Plex online catalogue finds nothing, search it by title, year or slug.\nFinds more titles, with a small risk of a wrong match for remakes or titles with the same name.\nTurn it off to add titles by ID only; titles without a match then stay unresolved. On by default.",
       "plxStrictIds": "Plex: Strict ID matching\nWhen enabled, CrossWatch only matches by IDs (Plex IDs + external IDs). Title/year searches are disabled. The pair Match by file path option can separately enable a file-path fallback.",

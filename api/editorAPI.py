@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 import io
 import json
 from pathlib import Path
+import sqlite3
 
 from fastapi import APIRouter, Body, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
@@ -1654,7 +1655,49 @@ def api_editor_item_targets(
 def api_editor_send_providers(kind: str = Query("watchlist"), request: Request = cast(Request, None)) -> dict[str, Any]:
     cfg = load_config() or {}
     feature = _normalize_kind(kind)
-    return {"ok": True, "kind": feature, "providers": _filter_targets_for_request(cfg, request, _editor_send_targets(cfg, feature))}
+    targets = _filter_targets_for_request(cfg, request, _editor_send_targets(cfg, feature))
+    if feature == "history":
+        targets = [_with_cloud_queue(target) for target in targets]
+    return {"ok": True, "kind": feature, "providers": targets}
+
+
+def _with_cloud_queue(target: dict[str, Any]) -> dict[str, Any]:
+    from services import plex_cloud_worker
+
+    if target.get("provider") != "PLEX":
+        return target
+    queue = plex_cloud_worker.manual_status(normalize_instance_id(target.get("instance") or "default"))
+    return {**target, "cloud_queue": queue} if queue else target
+
+
+@router.delete("/send/cloud-queue")
+def api_editor_cancel_cloud_queue(instance: str = Query("default", max_length=120), request: Request = cast(Request, None)) -> dict[str, Any]:
+    from services import plex_cloud_worker
+
+    cfg = load_config() or {}
+    target = {"provider": "PLEX", "instance": normalize_instance_id(instance or "default")}
+    if not _filter_targets_for_request(cfg, request, [target]):
+        raise HTTPException(status_code=404, detail="Provider profile not found")
+    try:
+        return {"ok": True, "removed": plex_cloud_worker.cancel_manual(target["instance"])}
+    except (OSError, sqlite3.Error):
+        return {"ok": False, "error": "cloud_queue_cancel_failed"}
+
+
+def _split_queued(instance: str, result: dict[str, Any]) -> dict[str, Any]:
+    queued = {str(key) for key, outcome in (result.get("cloud_outcomes") or {}).items() if outcome == "queued"}
+    if not queued:
+        return result
+    from services import plex_cloud_worker
+
+    return {
+        **result,
+        "skipped": max(0, int(result.get("skipped", 0) or 0) - len(queued)),
+        "skipped_keys": [key for key in result.get("skipped_keys") or [] if key not in queued],
+        "cloud_results": [row for row in result.get("cloud_results") or [] if row.get("outcome") != "queued"],
+        "queued": len(queued),
+        "queue_seconds": plex_cloud_worker.manual_status(instance).get("seconds", 0),
+    }
 
 
 def _trakt_keeps_one_play(cfg_view: Mapping[str, Any]) -> bool | None:
@@ -1752,6 +1795,10 @@ def _normalize_send_item(raw: Any, feature: str, *, operation: str = "add") -> d
     return item
 
 
+def _cloud_deferred(result: Mapping[str, Any]) -> set[str]:
+    return {str(key) for key in result.get("deferred_keys") or []} & {str(key) for key in result.get("cloud_outcomes") or {}}
+
+
 def _items_confirmed_by_send(feature: Kind, items: list[dict[str, Any]], result: Mapping[str, Any]) -> list[dict[str, Any]]:
     key_fields = (
         "confirmed_keys",
@@ -1769,7 +1816,7 @@ def _items_confirmed_by_send(feature: Kind, items: list[dict[str, Any]], result:
             keep.update(str(v) for v in values if v)
     cloud = set(result.get("cloud_confirmed_keys") or [])
     if keep or cloud:
-        keep -= cloud
+        keep -= cloud | _cloud_deferred(result)
         out: list[dict[str, Any]] = []
         for item in items:
             key = _editor_item_key(feature, str(item.get("_cw_event_key") or ""), item)
@@ -1938,7 +1985,7 @@ def _moved_off_watchlist(provider: str, instance: str, send_items: list[dict[str
     from cw_platform.history_dates import watchlist_cleared_by
     from services.editor_removal import _matches
 
-    skipped = {str(key) for key in res.get("skipped_keys") or []}
+    skipped = {str(key) for key in res.get("skipped_keys") or []} - _cloud_deferred(res)
     ops = load_sync_ops(provider)
     items = [item for item in send_items if item.get("type") == "movie" and canonical_key(item) in skipped
              and watchlist_cleared_by(ops, "history", "movie")]
@@ -2157,6 +2204,7 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
         if provider == "PLEX" and feature == "history":
             cfg_view = deepcopy(cfg_view)
             cfg_view.setdefault("plex", {}).setdefault("history", {})["discover_fallback"] = payload.get("plex_discover_fallback") is True
+            cfg_view["_cw_cloud_queue"] = instance
         if not dry_run:
             from services.editor_removal import forget_live_reads
             forget_live_reads(provider, instance, feature)
@@ -2178,6 +2226,7 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
             return {"provider": provider, "instance": instance, "ok": False, "error": "send_failed"}, {"errors": 1}
 
         if not dry_run:
+            res = _split_queued(instance, res)
             remember_sent_items(provider, instance, feature, send_items, res, rewatch=rewatch)
         if rejected:
             res = {**res, "errors": int(res.get("errors", 0) or 0) + len(rejected), "ok": False}
@@ -2191,13 +2240,13 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
             entry["issues"] = issues
         if rejected:
             entry.update(error="unsupported_rating", rejected=rejected, rating_scale=rating_scale(provider, cfg_view))
-        return entry, {key: int(res.get(key, 0) or 0) for key in ("attempted", "confirmed", "skipped", "unresolved", "errors")}
+        return entry, {key: int(res.get(key, 0) or 0) for key in ("attempted", "confirmed", "queued", "skipped", "unresolved", "errors")}
 
     from services.editor_removal import _by_account
 
     sent = _by_account(identities, send_to)
     results = [entry for entry, _ in sent]
-    totals = {key: sum(int(counts.get(key, 0)) for _, counts in sent) for key in ("attempted", "confirmed", "skipped", "unresolved", "errors")}
+    totals = {key: sum(int(counts.get(key, 0)) for _, counts in sent) for key in ("attempted", "confirmed", "queued", "skipped", "unresolved", "errors")}
 
     return {
         "ok": bool(results) and all(bool(r.get("ok")) for r in results),
@@ -2212,7 +2261,7 @@ def api_editor_send(payload: dict[str, Any] = Body(...), request: Request = cast
 
 
 COPY_BATCH = 100
-_COPY_FIELDS = ("confirmed", "skipped", "unresolved", "errors")
+_COPY_FIELDS = ("confirmed", "queued", "skipped", "unresolved", "errors")
 
 
 def _whole(value: Any) -> int:
@@ -2292,6 +2341,7 @@ def api_editor_send_copy(payload: dict[str, Any] = Body(...), request: Request =
             found_issues = part.get("issues")
             for name in _COPY_FIELDS:
                 merged["result"][name] += _whole(result.get(name))
+            merged["result"]["queue_seconds"] = _whole(result.get("queue_seconds")) or merged["result"].get("queue_seconds", 0)
             merged["result"]["cloud_results"].extend(result.get("cloud_results") or [])
             merged["rejected"].extend(part.get("rejected") or [])
             merged["issues"].extend(found_issues if isinstance(found_issues, list) else [])

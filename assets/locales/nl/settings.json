@@ -1280,7 +1280,17 @@
       "runUpdated": "{{n}} bijgewerkt",
       "runFailed": "Mislukt · bekijk logs",
       "runCancelled": "Geannuleerd",
-      "runNoChanges": "Geen wijzigingen"
+      "runNoChanges": "Geen wijzigingen",
+      "cloudQueued_one": "{{count}} titel in de wachtrij voor Plex-cloud · nog ongeveer {{time}}",
+      "cloudQueued_other": "{{count}} titels in de wachtrij voor Plex-cloud · nog ongeveer {{time}}",
+      "cloudPaused_one": "{{count}} titel in de wachtrij voor Plex-cloud · gepauzeerd zolang het paar uitstaat",
+      "cloudPaused_other": "{{count}} titels in de wachtrij voor Plex-cloud · gepauzeerd zolang het paar uitstaat",
+      "cloudCancel": "Annuleren",
+      "cloudCancelTip": "Plex-cloudwachtrij van dit paar wissen",
+      "cloudCancelConfirm": "De Plex-cloudwachtrij van dit paar wissen?\n\nTitels die al geschreven zijn, blijven in Plex staan. De volgende sync zet de rest opnieuw in de wachtrij, tenzij je schrijven naar Plex-cloud voor dit paar uitzet.",
+      "cloudCancelFailed": "De wachtrij kon niet worden gewist. Probeer het opnieuw.",
+      "queueMinutes": "{{n}} min",
+      "queueHours": "{{n}} uur"
     },
     "auth": {
       "usage": {
@@ -2173,7 +2183,8 @@
         "dated": "Plex-cloud: bekeken en oorspronkelijke datum hersteld",
         "present": "Plex-cloud: al bekeken, ongewijzigd",
         "cached": "Plex-cloud: eerder bevestigd",
-        "pending": "Plex-cloud: datumherstel in afwachting"
+        "pending": "Plex-cloud: datumherstel in afwachting",
+        "queued": "Plex-cloud: in de wachtrij"
       },
       "byFeature": "Resultaten per functie en bestemming",
       "byFeatureHint": "Aantallen die voor deze bewerking zijn gemeld.",
@@ -2267,7 +2278,10 @@
       "providerWord": "Provider",
       "exclude": "Uitsluiten",
       "excludeHint": "{{title}} nooit aan een lijst toevoegen",
-      "excludedToast": "{{title}} is nu uitgesloten van alle lijstsynchronisaties"
+      "excludedToast": "{{title}} is nu uitgesloten van alle lijstsynchronisaties",
+      "cloudQueue": "Plex-cloudwachtrij",
+      "cloudQueued_one": "{{count}} titel staat in de wachtrij voor Plex-cloud. Plex staat ongeveer 6 per minuut toe, dus CrossWatch schrijft die op de achtergrond. Verwachte tijd: ongeveer {{time}}.",
+      "cloudQueued_other": "{{count}} titels staan in de wachtrij voor Plex-cloud. Plex staat ongeveer 6 per minuut toe, dus CrossWatch schrijft ze op de achtergrond. Verwachte tijd: ongeveer {{time}}."
     },
     "mapping": {
       "change": {
@@ -4327,6 +4341,7 @@
       "how2": "Bekijk matches voordat je importeert. Andere zoekproviders kunnen titels herkennen, maar geen geschiedenis ophalen die Plex niet meer toont.",
       "how3": "Importeer je keuze in de CW-tracker. Geplande paren die die tracker gebruiken kunnen het daarna synchroniseren.",
       "shared": "Gedeelde of beheerde gebruikersverbindingen hebben mogelijk geen toegang tot de volledige afspeelgeschiedenis van de server.",
+      "cloud": "Oude server weg of geen eigenaar van de server? Weergaven die in je Plex-account zijn opgeslagen, kun je nog lezen zolang CrossWatch verbonden is met een Plex-server die je kunt gebruiken. Maak een eenzijdig paar van Plex naar CrossWatch en zet bij Geschiedenis \"Plex-cloudgeschiedenis meenemen\" aan.",
       "expiry": "Herstelcontroles en opgeslagen matches blijven na een herstart bestaan en verlopen na 24 uur zonder activiteit of als je Herstel sluiten kiest. Een scan die door een herstart is onderbroken moet opnieuw worden gestart. Geïmporteerde geschiedenis blijft in je tracker.",
       "progress": "Voortgang herstel",
       "candidates": "Gevonden records zijn kandidaten om te bekijken. Herhaalde weergaven verschijnen onder één item met de laatste kijkdatum. Tijdens de scan wordt niets geïmporteerd.",
@@ -5148,7 +5163,8 @@
       "needsBingebasePro": "vereist BingeBase PRO",
       "readCloud": "Cloudgeschiedenis lezen",
       "includeCloud": "Plex-cloudgeschiedenis meenemen",
-      "writeCloud": "Cloudterugval schrijven"
+      "writeCloud": "Cloudterugval schrijven",
+      "cloudWarn": "Plex staat ongeveer 6 titels per minuut toe voor je hele account. De rest wordt op de achtergrond geschreven: 1.000 titels duren ongeveer 3 uur. Deze weergaven komen in je Plex-account en CrossWatch kan ze niet weer verwijderen."
     },
     "statusMap": {
       "title": "Statuskoppeling",
@@ -5243,7 +5259,7 @@
       "cxEmWlMode": "Emby: watchlist-modus\nEmby heeft geen eigen watchlist. CrossWatch koppelt die aan:\n• Favorieten: zet de markering Favoriet\n• Afspeellijst: schrijft naar een afspeellijst met naam (alleen afleveringen; geen series)\n• Collecties: schrijft naar een collectie met naam\nDe modus wijzigen verplaatst geen bestaande items.\nTip: Favorieten of Collecties zijn het meest compatibel.",
       "plxMarkedWatched": "Plex: als bekeken gemarkeerd\nNeem bekeken items uit je Plex-bibliotheek mee, ook als er geen afspeelgeschiedenis beschikbaar is. Geldt alleen voor dit paar.",
       "plxCloudRead": "Plex-cloudgeschiedenis: Plex naar provider\nLeest de kijkgeschiedenis van server en account, inclusief titels buiten de serverbibliotheken. Bibliotheekfilters van de server beperken deze accountbrede cloudleesacties niet. Bij tweezijdige paren staat Cloudgeschiedenis lezen los van Cloudterugval schrijven.\nGeschiedenis verwijderen is uitgeschakeld zolang dit aan staat. Als de cloud niet gelezen kan worden, mislukt de functie in plaats van gedeeltelijke geschiedenis te geven. Verwijderde of niet te koppelen catalogusitems worden overgeslagen en in het leeslog geteld. Niet ondersteund voor beheerde of gewisselde gebruikers.",
-      "plxDiscoverFallback": "Plex-cloudgeschiedenis: provider naar Plex\nSchrijft normaal naar je Plex-server. Voor ontbrekende films en afleveringen gebruikt het je Plex-account om ze als bekeken te markeren en de oorspronkelijke kijkdatum te herstellen. Geldt alleen voor toevoegingen; bestaande cloudweergaven blijven ongewijzigd. Datumupdates die door limieten of onderbreking niet klaar zijn, blijven onopgelost en worden opnieuw geprobeerd. Bij tweezijdige paren staat Cloudterugval schrijven los van Cloudgeschiedenis lezen.\nAls je dit aanzet, gaat Alleen items in de doelbibliotheek voor dit paar uit.\nAlleen voor een gewoon Plex-account dat met een eigen token is gekoppeld. Niet voor beheerde gebruikers of gewisselde Plex Home- en gedeelde gebruikers.",
+      "plxDiscoverFallback": "Plex-cloudgeschiedenis: provider naar Plex\nSchrijft normaal naar je Plex-server. Voor ontbrekende films en afleveringen gebruikt het je Plex-account om ze als bekeken te markeren en de oorspronkelijke kijkdatum te herstellen. Geldt alleen voor toevoegingen; bestaande cloudweergaven blijven ongewijzigd. Plex staat ongeveer 6 titels per minuut toe, dus de rest komt in een wachtrij en wordt op de achtergrond geschreven. Bij tweezijdige paren staat Cloudterugval schrijven los van Cloudgeschiedenis lezen.\nAls je dit aanzet, gaat Alleen items in de doelbibliotheek voor dit paar uit.\nAlleen voor een gewoon Plex-account dat met een eigen token is gekoppeld. Niet voor beheerde gebruikers of gewisselde Plex Home- en gedeelde gebruikers.",
       "plxWlPms": "Plex-watchlist: PMS-terugval toestaan\nDe Plex-watchlist staat in je Plex-account, dus CrossWatch zoekt elke titel eerst op in de online catalogus van Plex (Discover).\nAls dat mislukt, wordt de titel op ID opgezocht in je eigen Plex-serverbibliotheek en van daaruit aan de watchlist toegevoegd.\nHelpt bij titels die Discover niet kan vinden, maar werkt alleen voor titels in je bibliotheek. Standaard uit.",
       "plxWlTitle": "Plex-watchlist: zoeken op titeltekst\nAls opzoeken op ID in de online catalogus van Plex niets oplevert, wordt er gezocht op titel, jaar of slug.\nVindt meer titels, met een kleine kans op een verkeerde koppeling bij remakes of titels met dezelfde naam.\nZet uit om titels alleen op ID toe te voegen; titels zonder koppeling blijven dan onopgelost. Standaard aan.",
       "plxStrictIds": "Plex: strikt koppelen op ID\nAls dit aan staat, koppelt CrossWatch alleen op ID's (Plex-ID's + externe ID's). Zoeken op titel/jaar is uitgeschakeld. De paaroptie Koppelen op bestandspad kan apart een terugval op bestandspad inschakelen.",

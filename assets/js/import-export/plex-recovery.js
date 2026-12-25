@@ -37,6 +37,7 @@ export function mountPlexRecovery(host, { NEW_TRACKER, createTracker, trackerOpt
         <li>${TH("importExport.plexRecovery.how3")}</li>
       </ol>
       <p>${TH("importExport.plexRecovery.shared")}</p>
+      <p>${TH("importExport.plexRecovery.cloud")}</p>
       <p>${TH("importExport.plexRecovery.expiry")}</p>
     </details>
     <div id="pr-message" class="ie-notice" role="status" hidden></div>

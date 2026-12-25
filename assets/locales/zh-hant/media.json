@@ -1664,7 +1664,8 @@
       "present": "Plex 雲端：已看過，未變更",
       "cached": "Plex 雲端：先前已確認",
       "pending": "Plex 雲端：日期修復待處理",
-      "fallback": "Plex Discover 備援"
+      "fallback": "Plex Discover 備援",
+      "queued": "Plex 雲端：已排隊"
     },
     "matches": {
       "firstOnly": "只顯示前幾個候選項目。"
@@ -3413,6 +3414,9 @@
       "selectedRows_other": "已選取 {{count}} 列{{kind}}",
       "discover": "Plex Discover 已看狀態備援",
       "discoverHelp": "僅限此次複製。Plex 上缺少的項目可能會以原始觀看日期在已連線的帳號中標記為已看。現有的雲端播放紀錄不會變更。不支援受管理或切換的家庭使用者。不確定的寫入可能需要手動檢查。",
+      "queued_one": "{{count}} 個項目已排隊等待寫入 Plex 雲端，約 {{time}}內在背景寫入",
+      "queued_other": "{{count}} 個項目已排隊等待寫入 Plex 雲端，約 {{time}}內在背景寫入",
+      "queueCancelConfirm": "要清空此 Plex 雲端佇列嗎？\n\n已寫入的項目會保留在 Plex 中。其餘項目只有在你重新傳送後才會寫入。",
       "ratingNote_one": "支援 {{supported}}；{{count}} 個不支援的分數不會傳送",
       "ratingNote_other": "支援 {{supported}}；{{count}} 個不支援的分數不會傳送",
       "matched": "已選取 {{total}} 個中的 {{matched}} 個",

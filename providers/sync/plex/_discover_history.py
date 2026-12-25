@@ -12,7 +12,7 @@ from pathlib import Path
 import tempfile
 from threading import RLock
 import time
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 from urllib.parse import quote
 
 from .._pagination import PageGuard
@@ -24,6 +24,7 @@ from . import _common as common
 
 COMMUNITY = "https://community.plex.tv/api"
 DEFERRED_REASONS = frozenset({
+    "plex_discover_busy",
     "plex_discover_scope_unavailable",
     "plex_discover_rate_limited", "plex_discover_date_pending", "plex_discover_request_failed",
     "plex_discover_invalid_response", "plex_discover_watch_state_unavailable", "plex_discover_history_order_unavailable",
@@ -34,6 +35,8 @@ NON_STRIKE_REASONS = DEFERRED_REASONS | frozenset({
     "plex_discover_manual_review", "plex_discover_account_token_required", "plex_discover_endpoint_unavailable",
 })
 _COMPLETED_TTL = 86400
+EDITS_PER_WINDOW = 6
+EDIT_WINDOW = 61
 _HISTORY_PAGE_BUDGET = 100
 _HISTORY_BACKOFF = 3600
 _PENDING_TIMEOUT = 3600
@@ -51,6 +54,26 @@ class CloudError(Exception):
 
 def enabled(adapter: Any) -> bool:
     return common.plex_feature_cfg(adapter, "history").get("discover_fallback") is True
+
+
+def journal_path(uuid: str) -> Path:
+    return common._state_dir() / ("plex_discover_history." + sha256(uuid.encode()).hexdigest() + ".json")
+
+
+def undated_play(entry: Mapping[str, Any], node: Mapping[str, Any]) -> bool:
+    started = float(entry.get("started") or 0)
+    return bool(node.get("id")) and str(node["id"]) not in (entry.get("before") or ()) \
+        and started - 5 <= (common.as_epoch(node.get("date")) or 0) <= started + 120
+
+
+def pending_plays(uuid: str) -> dict[str, dict[str, Any]]:
+    try:
+        pending = json.loads(journal_path(uuid).read_text("utf-8")).get("pending") or {}
+        return {str(key): dict(entry) for key, entry in pending.items()}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        raise CloudError("plex_discover_journal_unreadable") from exc
 
 
 def _signature(item: Mapping[str, Any]) -> str:
@@ -91,16 +114,25 @@ def completed_items(adapter: Any, items: list[Mapping[str, Any]] | None) -> set[
 
 
 @contextmanager
-def _locked(path: Path):
+def _locked(path: Path, wait: float = 0.0, cancel: Callable[[], None] = raise_if_cancelled):
     path.parent.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + wait
     with _LOCK, path.with_suffix(".lock").open("a+b") as handle:
-        if os.name == "nt":
-            import msvcrt
-            handle.seek(0)
-            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        while True:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError as exc:
+                if time.monotonic() >= deadline:
+                    raise CloudError("plex_discover_busy") from exc
+                cancel()
+                time.sleep(0.25)
         try:
             yield
         finally:
@@ -130,6 +162,9 @@ def _save(path: Path, state: Mapping[str, Any]) -> None:
 
 
 class Writer:
+    lock_wait = 0.0
+    cancel: Callable[[], None] = staticmethod(raise_if_cancelled)
+
     def __init__(self, adapter: Any):
         self.adapter = adapter
         self.token = str(common.plex_cfg_get(adapter, "account_token", "") or "")
@@ -257,7 +292,7 @@ class Writer:
             guard = PageGuard(CloudError, "plex_discover_catalog_repeated_page")
             start = 0
             while True:
-                raise_if_cancelled()
+                self.cancel()
                 page = self._metadata(quote(parent, safe="") + "/children",
                                       params={"includeGuids": 1},
                                       headers={"X-Plex-Container-Start": str(start), "X-Plex-Container-Size": "200"})
@@ -350,9 +385,9 @@ class Writer:
         if entry is None:
             if self._watched(key):
                 return "present"
-            edits = [t for t in state.get("edits", []) if t > time.time() - 61]
-            if len(edits) >= 6:
-                self.blocked_until = min(edits) + 61
+            edits = [t for t in state.get("edits", []) if t > time.time() - EDIT_WINDOW]
+            if len(edits) >= EDITS_PER_WINDOW:
+                self.blocked_until = min(edits) + EDIT_WINDOW
                 raise CloudError("plex_discover_rate_limited")
             started = time.time() + self.clock_offset
             before = [str(n["id"]) for n in self._entries(key, started - 120) if n.get("id")]
@@ -375,8 +410,7 @@ class Writer:
                 waited = {"since": time.time(), "spent": 0}
             while True:
                 rows = self._entries(key, float(entry["started"]) - 120)
-                candidates = [n for n in rows if n.get("id") and str(n["id"]) not in entry["before"]
-                              and float(entry["started"]) - 5 <= (common.as_epoch(n.get("date")) or 0) <= float(entry["started"]) + 120]
+                candidates = [n for n in rows if undated_play(entry, n)]
                 if (candidates or not settle or float(waited["spent"]) + settle[0] > _SETTLE_BUDGET
                         or _HISTORY_PAGE_BUDGET - self.history_pages < self.history_scan_pages + 1):
                     break
@@ -397,9 +431,9 @@ class Writer:
                 raise CloudError("plex_discover_date_pending")
             entry["activity"] = str(candidates[0]["id"])
             _save(path, state)
-        edits = [t for t in state.get("edits", []) if t > time.time() - 61]
-        if len(edits) >= 6:
-            self.blocked_until = min(edits) + 61
+        edits = [t for t in state.get("edits", []) if t > time.time() - EDIT_WINDOW]
+        if len(edits) >= EDITS_PER_WINDOW:
+            self.blocked_until = min(edits) + EDIT_WINDOW
             raise CloudError("plex_discover_rate_limited")
         state["edits"] = edits + [time.time()]
         _save(path, state)
@@ -422,8 +456,8 @@ class Writer:
         results: dict[str, str] = {}
         try:
             uuid = self._account()
-            path = common._state_dir() / ("plex_discover_history." + sha256(uuid.encode()).hexdigest() + ".json")
-            with _locked(path):
+            path = journal_path(uuid)
+            with _locked(path, self.lock_wait, self.cancel):
                 state = json.loads(path.read_text("utf-8")) if path.exists() else {}
                 if state.pop("history_limit", None) is not None:
                     state.pop("retry_at", None)
@@ -452,8 +486,8 @@ class Writer:
             return "plex_discover_disabled"
         try:
             uuid = self._account()
-            path = common._state_dir() / ("plex_discover_history." + sha256(uuid.encode()).hexdigest() + ".json")
-            with _locked(path):
+            path = journal_path(uuid)
+            with _locked(path, self.lock_wait, self.cancel):
                 state = json.loads(path.read_text("utf-8")) if path.exists() else {}
                 if state.pop("history_limit", None) is not None:
                     state.pop("retry_at", None)
@@ -469,6 +503,7 @@ class Writer:
                 state["account_fingerprint"] = sha256(self.token.encode()).hexdigest()
                 state["username"] = self.username
                 if time.time() < float(state.get("retry_at") or 0):
+                    self.blocked_until = float(state["retry_at"])
                     return "plex_discover_rate_limited"
                 try:
                     key = self._resolve(item)

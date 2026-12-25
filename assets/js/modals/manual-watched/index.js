@@ -1226,7 +1226,34 @@ export default {
         return `<button type="button" class="cw-mw-acc${on ? " on" : ""}" data-rx-ref="${esc(key)}" role="switch" aria-checked="${on}"${blocked ? " disabled" : ""}><span class="cw-mw-acc-logo">${logoHtml(row.provider)}</span><span class="cw-mw-acc-text"><b>${esc(rxName(row))}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span><span class="cw-mw-switch" aria-hidden="true"></span></button>`;
       }).join("");
       const plex = rxKind() === "history" && rx.op === "add" && [...rx.selected].some((key) => key.startsWith("PLEX:"));
-      return `${rxWhen()}<div class="cw-mw-box is-accounts">${rows}</div>${plex ? `<label class="cw-mw-check-line"><input type="checkbox" data-rx-discover${rx.discover ? " checked" : ""}><span><b>${TH("editor.sendModal.discover")}</b><small>${TH("editor.sendModal.discoverHelp")}</small></span></label>` : ""}`;
+      return `${rxWhen()}<div class="cw-mw-box is-accounts">${rows}</div>${plex ? `<label class="cw-mw-check-line"><input type="checkbox" data-rx-discover${rx.discover ? " checked" : ""}><span><b>${TH("editor.sendModal.discover")}</b><small>${TH("editor.sendModal.discoverHelp")}</small></span></label><p class="cw-mw-muted" role="status" data-rx-cloud-warn${rx.discover ? "" : " hidden"}>${TH("pairs.cfg.cloudWarn")}</p>` : ""}${rxQueues()}`;
+    };
+    const queueTime = (seconds) => {
+      const minutes = Math.max(1, Math.ceil(Number(seconds) / 60));
+      const n = (value, digits) => new Intl.NumberFormat(I18N()?.locale || undefined, { maximumFractionDigits: digits }).format(value);
+      return minutes < 60 ? T("connections.pairs.queueMinutes", {n: n(minutes, 0)}) : T("connections.pairs.queueHours", {n: n(minutes / 60, 1)});
+    };
+    const rxQueues = () => {
+      if (rxKind() !== "history" || state.rx.op !== "add") return "";
+      const accounts = state.rx.providers.filter((row) => row.provider === "PLEX");
+      return accounts.filter((row) => Number(row.cloud_queue?.count) > 0).map((row) => {
+        const text = T("connections.pairs.cloudQueued", {count: Number(row.cloud_queue.count), time: queueTime(row.cloud_queue.seconds)});
+        return `<div class="cw-mw-cloud-queue"><span>${esc(accounts.length > 1 ? `${rxName(row)}: ${text}` : text)}</span><button type="button" class="cw-mw-link" data-rx-queue-cancel="${esc(String(row.instance || "default"))}">${TH("connections.pairs.cloudCancel")}</button></div>`;
+      }).join("");
+    };
+    const rxCancelQueue = async (button) => {
+      const instance = button.getAttribute("data-rx-queue-cancel") || "default";
+      if (!(await (window.CW?.MobileUI?.ask || window.confirm)(T("editor.sendModal.queueCancelConfirm")))) return;
+      button.disabled = true;
+      try {
+        const data = await state.rx.ctx.fetchJSON(rxScoped(`/api/editor/send/cloud-queue?instance=${encodeURIComponent(instance)}`), { method: "DELETE" });
+        if (data?.ok !== true) throw new Error();
+        state.rx.providers = state.rx.providers.map((row) => row.provider === "PLEX" && String(row.instance || "default") === instance ? { ...row, cloud_queue: null } : row);
+        render();
+      } catch {
+        button.disabled = false;
+        setStatus(T("connections.pairs.cloudCancelFailed"), "error");
+      }
     };
     const rxCheck = () => {
       const rx = state.rx;
@@ -1264,6 +1291,7 @@ export default {
         const named = (...kinds) => issues.filter((issue) => kinds.includes(issue.status)).length;
         const lines = [
           ...(["live_check_failed", "provider_not_allowed"].includes(row?.error) ? [] : [{ ok: true, text: `${Number(result.confirmed || result.count || 0)} ${verb}` }]),
+          ...(Number(result.queued || 0) ? [{ ok: true, icon: "schedule", text: T("editor.sendModal.queued", {count: Number(result.queued), time: queueTime(result.queue_seconds)}) }] : []),
           ...(Number(result.already_present || 0) ? [{ ok: true, text: T("editor.sendModal.alreadyThere", {n: Number(result.already_present)}) }] : []),
           ...(Number(row?.left_out || 0) ? [{ ok: true, icon: "remove", text: T("library.quickAdd.review.leftOut", {count: Number(row.left_out)}) }] : []),
           ...(Number(row?.duplicates_left || 0) ? [{ ok: true, icon: "remove", text: T("library.quickAdd.review.duplicatesLeftOut", {count: Number(row.duplicates_left)}) }] : []),
@@ -1681,6 +1709,8 @@ export default {
           try { localStorage.setItem(rxRemembered(), JSON.stringify([...rx.selected])); } catch {}
         }
         const parts = [`${Number(data.confirmed || 0)} ${T(rx.op === "remove" ? "editor.sendModal.removed" : "editor.sendModal.sent")}`];
+        const queueSeconds = Math.max(0, ...(Array.isArray(data.results) ? data.results : []).map((row) => Number(row?.result?.queue_seconds) || 0));
+        if (Number(data.queued || 0)) parts.push(T("editor.sendModal.queued", {count: Number(data.queued), time: queueTime(queueSeconds)}));
         if (Number(data.skipped || 0)) parts.push(T("editor.sendModal.nSkipped", {n: Number(data.skipped)}));
         if (Number(data.unresolved || 0)) parts.push(T("editor.sendModal.nUnresolved", {n: Number(data.unresolved)}));
         rx.ctx.setStatusSticky?.(parts.join(", "), 5000);
@@ -2723,6 +2753,8 @@ export default {
     root.addEventListener("change", (e) => {
       if (e.target.matches("[data-rx-discover]")) {
         state.rx.discover = !!e.target.checked;
+        const warn = root.querySelector("[data-rx-cloud-warn]");
+        if (warn) warn.hidden = !state.rx.discover;
         return;
       }
       if (e.target.matches('[data-role="rx-date"]')) {
@@ -2866,6 +2898,7 @@ export default {
       "[data-rx-ref]",
       "[data-rx-when]",
       "[data-rx-recheck]",
+      "[data-rx-queue-cancel]",
       "[data-rv-acc]",
       "[data-rv-filter]",
       "[data-rv-page]",
@@ -2950,6 +2983,11 @@ export default {
         state.step = listMode() ? "check" : "what";
         if (!listMode()) void loadTitle();
         render();
+        return true;
+      }
+      const rxQueue = target.closest("[data-rx-queue-cancel]");
+      if (rxQueue) {
+        void rxCancelQueue(rxQueue);
         return true;
       }
       const rxOp = target.closest("[data-rx-op]");

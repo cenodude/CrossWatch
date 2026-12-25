@@ -1982,7 +1982,7 @@ left.innerHTML = `
     if (hasPlex(state)) parts.push(`<div class="panel-title small">Plex</div><div class="opt-row"><label for="plx-marked-watched">${TH("pairs.cfg.markedWatched")}</label><label class="switch"><input id="plx-marked-watched" type="checkbox" ${getPairMarkedWatchedValue(state)?"checked":""}><span class="slider"></span></label></div><div class="muted">${TH("pairs.cfg.markedWatchedHint")}</div>`);
     if (hasPlex(state)) parts.push(`<div class="panel-title small">${TH("pairs.cfg.plexCloud")} <span class="pill">${TH("pairs.cfg.beta")}</span></div>`);
     if (same(state.src,"plex") || (isTwoWayMode(state) && same(state.dst,"plex"))) parts.push(`<div class="opt-row"><label for="plx-cloud-read" data-tip-id="plx-cloud-read">${isTwoWayMode(state) || (same(state.src,"plex") && same(state.dst,"plex")) ? TH("pairs.cfg.readCloud") : TH("pairs.cfg.includeCloud")}</label><label class="switch"><input id="plx-cloud-read" type="checkbox" ${state.pairProviders?.plex?.history?.read_cloud_history === true ? "checked" : ""}><span class="slider"></span></label></div>`);
-    if (same(state.dst,"plex") || (isTwoWayMode(state) && same(state.src,"plex"))) parts.push(`<div class="opt-row"><label for="plx-discover-fallback" data-tip-id="plx-discover-fallback">${isTwoWayMode(state) || (same(state.src,"plex") && same(state.dst,"plex")) ? TH("pairs.cfg.writeCloud") : TH("pairs.cfg.includeCloud")}</label><label class="switch"><input id="plx-discover-fallback" type="checkbox" ${state.pairProviders?.plex?.history?.discover_fallback === true ? "checked" : ""}><span class="slider"></span></label></div>`);
+    if (same(state.dst,"plex") || (isTwoWayMode(state) && same(state.src,"plex"))) parts.push(`<div class="opt-row"><label for="plx-discover-fallback" data-tip-id="plx-discover-fallback">${isTwoWayMode(state) || (same(state.src,"plex") && same(state.dst,"plex")) ? TH("pairs.cfg.writeCloud") : TH("pairs.cfg.includeCloud")}</label><label class="switch"><input id="plx-discover-fallback" type="checkbox" ${state.pairProviders?.plex?.history?.discover_fallback === true ? "checked" : ""}><span class="slider"></span></label></div><div class="muted" id="plx-cloud-warn" role="status"${state.pairProviders?.plex?.history?.discover_fallback === true ? "" : " hidden"}>${TH("pairs.cfg.cloudWarn")}</div>`);
 
     if (hasTrakt(state)) {
       parts.push(`
@@ -2210,6 +2210,8 @@ function bindChangeHandlers(state,root){
       state.pairProviders.plex={...plex,history:{...plex.history,discover_fallback:false}};
       const discover=ID("plx-discover-fallback");
       if(discover) discover.checked=false;
+      const cloudWarn=ID("plx-cloud-warn");
+      if(cloudWarn) cloudWarn.hidden=true;
     }
     if(id==="plx-cloud-read"){
       state.pairProviders=state.pairProviders||{};
@@ -2226,6 +2228,8 @@ function bindChangeHandlers(state,root){
       state.pairProviders=state.pairProviders||{};
       const plex=state.pairProviders.plex||{};
       state.pairProviders.plex={...plex,history:{...plex.history,discover_fallback:el.checked===true}};
+      const cloudWarn=ID("plx-cloud-warn");
+      if(cloudWarn) cloudWarn.hidden=!el.checked;
       if(el.checked){
         state.options.history={...(state.options.history||{}),library_only:false};
         const libraryOnly=ID("cx-hs-library-only");

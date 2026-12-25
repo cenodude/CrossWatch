@@ -1280,7 +1280,17 @@
       "runUpdated": "{{n}} đã cập nhật",
       "runFailed": "Thất bại · xem nhật ký",
       "runCancelled": "Đã hủy",
-      "runNoChanges": "Không có thay đổi"
+      "runNoChanges": "Không có thay đổi",
+      "cloudQueued_one": "{{count}} mục đang chờ ghi lên đám mây Plex · còn khoảng {{time}}",
+      "cloudQueued_other": "{{count}} mục đang chờ ghi lên đám mây Plex · còn khoảng {{time}}",
+      "cloudPaused_one": "{{count}} mục đang chờ ghi lên đám mây Plex · tạm dừng khi cặp bị tắt",
+      "cloudPaused_other": "{{count}} mục đang chờ ghi lên đám mây Plex · tạm dừng khi cặp bị tắt",
+      "cloudCancel": "Hủy",
+      "cloudCancelTip": "Xóa hàng đợi đám mây Plex của cặp này",
+      "cloudCancelConfirm": "Xóa hàng đợi đám mây Plex của cặp này?\n\nCác mục đã ghi vẫn ở trong Plex. Lần đồng bộ tiếp theo sẽ thêm lại phần còn lại vào hàng đợi, trừ khi bạn tắt ghi lên đám mây Plex cho cặp này.",
+      "cloudCancelFailed": "Không thể xóa hàng đợi. Vui lòng thử lại.",
+      "queueMinutes": "{{n}} phút",
+      "queueHours": "{{n}} giờ"
     },
     "auth": {
       "usage": {
@@ -2173,7 +2183,8 @@
         "dated": "Đám mây Plex: đã xem và đã khôi phục ngày gốc",
         "present": "Đám mây Plex: đã xem, không thay đổi",
         "cached": "Đám mây Plex: đã xác nhận trước đó",
-        "pending": "Đám mây Plex: đang chờ sửa ngày"
+        "pending": "Đám mây Plex: đang chờ sửa ngày",
+        "queued": "Đám mây Plex: đang chờ"
       },
       "byFeature": "Kết quả theo tính năng và đích",
       "byFeatureHint": "Số lượng do bộ máy đồng bộ báo cáo cho thao tác này.",
@@ -2267,7 +2278,10 @@
       "providerWord": "Dịch vụ",
       "exclude": "Loại trừ",
       "excludeHint": "Không bao giờ thêm {{title}} vào danh sách nào",
-      "excludedToast": "{{title}} hiện bị loại trừ khỏi mọi đồng bộ danh sách"
+      "excludedToast": "{{title}} hiện bị loại trừ khỏi mọi đồng bộ danh sách",
+      "cloudQueue": "Hàng đợi đám mây Plex",
+      "cloudQueued_one": "{{count}} mục đang chờ ghi lên đám mây Plex. Plex cho phép khoảng 6 mục mỗi phút, nên CrossWatch ghi trong nền. Thời gian dự kiến: khoảng {{time}}.",
+      "cloudQueued_other": "{{count}} mục đang chờ ghi lên đám mây Plex. Plex cho phép khoảng 6 mục mỗi phút, nên CrossWatch ghi trong nền. Thời gian dự kiến: khoảng {{time}}."
     },
     "mapping": {
       "change": {
@@ -4327,6 +4341,7 @@
       "how2": "Xem lại các khớp trước khi nhập. Các dịch vụ tìm kiếm khác có thể nhận diện tựa, nhưng không thể lấy lại lịch sử mà Plex không còn cung cấp.",
       "how3": "Nhập lựa chọn của bạn vào CW trình theo dõi. Các cặp theo lịch dùng trình theo dõi đó có thể đồng bộ nó sau.",
       "shared": "Kết nối dạng chia sẻ hoặc người dùng được quản lý có thể không có quyền truy cập toàn bộ lịch sử phát của máy chủ.",
+      "cloud": "Máy chủ cũ không còn hoặc bạn không phải chủ máy chủ? Vẫn có thể đọc các lượt phát đã lưu trong tài khoản Plex của bạn khi CrossWatch đang kết nối với một máy chủ Plex mà bạn dùng được. Hãy tạo cặp một chiều từ Plex đến CrossWatch và bật \"Bao gồm lịch sử đám mây Plex\" trong phần Lịch sử.",
       "expiry": "Phần xem lại khôi phục và các khớp đã lưu vẫn còn sau khi khởi động lại và hết hạn sau 24 giờ không hoạt động hoặc khi bạn chọn Đóng khôi phục. Một lần quét bị gián đoạn do khởi động lại cần được bắt đầu lại. Lịch sử đã nhập vẫn ở trong trình theo dõi của bạn.",
       "progress": "Tiến độ khôi phục",
       "candidates": "Các bản ghi tìm thấy là ứng viên để xem lại. Lượt xem lặp lại hiển thị dưới một mục với ngày xem gần nhất. Không có gì được nhập trong lúc quét.",
@@ -5148,7 +5163,8 @@
       "needsBingebasePro": "cần BingeBase PRO",
       "readCloud": "Đọc lịch sử đám mây",
       "includeCloud": "Bao gồm lịch sử đám mây Plex",
-      "writeCloud": "Ghi dự phòng lên đám mây"
+      "writeCloud": "Ghi dự phòng lên đám mây",
+      "cloudWarn": "Plex cho phép khoảng 6 mục mỗi phút cho toàn bộ tài khoản của bạn. Phần còn lại được ghi trong nền: 1.000 mục mất khoảng 3 giờ. Các lượt phát này được thêm vào tài khoản Plex của bạn và CrossWatch không thể gỡ chúng."
     },
     "statusMap": {
       "title": "Ánh xạ trạng thái",
@@ -5243,7 +5259,7 @@
       "cxEmWlMode": "Emby: Chế độ danh sách xem\nEmby không có Danh sách xem gốc. CrossWatch ánh xạ nó sang:\n• Yêu thích: đặt cờ Yêu thích\n• Danh sách phát: ghi vào một danh sách phát có tên (chỉ tập; không có phim bộ)\n• Bộ sưu tập: ghi vào một bộ sưu tập có tên\nĐổi chế độ không di chuyển các mục hiện có.\nMẹo: Yêu thích hoặc Bộ sưu tập tương thích tốt nhất.",
       "plxMarkedWatched": "Plex: Đã đánh dấu đã xem\nBao gồm các mục đã xem từ thư viện Plex, ngay cả khi không có mục lịch sử phát. Chỉ áp dụng cho cặp này.",
       "plxCloudRead": "Lịch sử đám mây Plex: Plex đến dịch vụ\nĐọc lịch sử xem của máy chủ và tài khoản, kể cả các tựa ngoài thư viện máy chủ. Bộ lọc thư viện máy chủ không giới hạn các lần đọc đám mây toàn tài khoản này. Trong cặp hai chiều, Đọc lịch sử đám mây độc lập với Ghi dự phòng lên đám mây.\nViệc gỡ lịch sử bị tắt khi bật. Khi không đọc được đám mây, tính năng sẽ thất bại thay vì trả về lịch sử một phần. Các mục danh mục đã xóa hoặc không khớp được bị bỏ qua và được đếm trong nhật ký đọc. Không hỗ trợ người dùng được quản lý hoặc người dùng chuyển đổi.",
-      "plxDiscoverFallback": "Lịch sử đám mây Plex: Dịch vụ đến Plex\nGhi vào máy chủ Plex như bình thường. Với phim và tập còn thiếu, dùng tài khoản Plex để đánh dấu đã xem và khôi phục ngày xem gốc. Chỉ áp dụng cho việc thêm; lượt phát đám mây hiện có giữ nguyên. Các cập nhật ngày bị giới hạn tốc độ hoặc chưa xong vẫn ở trạng thái chưa giải quyết và được thử lại. Trong cặp hai chiều, Ghi dự phòng lên đám mây độc lập với Đọc lịch sử đám mây.\nBật tùy chọn này sẽ tắt Chỉ các mục trong thư viện đích cho cặp này.\nChỉ dành cho tài khoản Plex thường được kết nối bằng mã thông báo riêng. Không dành cho người dùng được quản lý hoặc người dùng Plex Home chuyển đổi và người dùng được chia sẻ.",
+      "plxDiscoverFallback": "Lịch sử đám mây Plex: Dịch vụ đến Plex\nGhi vào máy chủ Plex như bình thường. Với phim và tập còn thiếu, dùng tài khoản Plex để đánh dấu đã xem và khôi phục ngày xem gốc. Chỉ áp dụng cho việc thêm; lượt phát đám mây hiện có giữ nguyên. Plex cho phép khoảng 6 mục mỗi phút, nên phần còn lại được đưa vào hàng đợi và ghi trong nền. Trong cặp hai chiều, Ghi dự phòng lên đám mây độc lập với Đọc lịch sử đám mây.\nBật tùy chọn này sẽ tắt Chỉ các mục trong thư viện đích cho cặp này.\nChỉ dành cho tài khoản Plex thường được kết nối bằng mã thông báo riêng. Không dành cho người dùng được quản lý hoặc người dùng Plex Home chuyển đổi và người dùng được chia sẻ.",
       "plxWlPms": "Danh sách xem Plex: Cho phép dự phòng PMS\nDanh sách xem Plex nằm trong tài khoản Plex của bạn, nên CrossWatch trước tiên tìm từng tựa trong danh mục trực tuyến của Plex (Discover).\nKhi không tìm được, tra cứu tựa theo ID trong thư viện máy chủ Plex của bạn và thêm vào danh sách xem từ đó.\nGiúp ích cho các tựa Discover không tìm thấy, nhưng chỉ dùng được với các tựa có trong thư viện của bạn. Mặc định tắt.",
       "plxWlTitle": "Danh sách xem Plex: Tìm theo tên\nKhi tra cứu theo ID trong danh mục trực tuyến của Plex không tìm thấy gì, hãy tìm theo tên, năm hoặc slug.\nTìm được nhiều tựa hơn, với rủi ro nhỏ khớp sai cho bản làm lại hoặc tựa trùng tên.\nTắt để chỉ thêm tựa theo ID; tựa không có khớp sẽ ở trạng thái chưa giải quyết. Mặc định bật.",
       "plxStrictIds": "Plex: Khớp ID nghiêm ngặt\nKhi bật, CrossWatch chỉ khớp theo ID (ID Plex + ID bên ngoài). Tìm theo tên/năm bị tắt. Tùy chọn Khớp theo đường dẫn tệp của cặp có thể bật riêng phương án dự phòng theo đường dẫn tệp.",

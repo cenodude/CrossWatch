@@ -807,7 +807,8 @@ def apply_add(
             from ..id_map import canonical_key
 
             written = {*(res.get("confirmed_keys") or []), *(res.get("skipped_keys") or [])}
-            written.difference_update(res.get("deferred_keys") or ())
+            outcomes = res.get("cloud_outcomes") or {}
+            written.difference_update(key for key in res.get("deferred_keys") or () if outcomes.get(key) != "queued")
             if written:
                 _unresolved_mod.clear_superseded_keys(dst_name, feature, [item for item in items if canonical_key(item) in written], instance=(cfg or {}).get("_cw_provider_instance"))
         except Exception:
