@@ -1047,11 +1047,141 @@ def test_progress_write_preserves_history_bitfield_and_unknown_fields() -> None:
     assert written["unknown"] == {"keep": True}
     assert written["state"]["watched"] == "tt0903747:1:1:6:eJxTYIACAAEpACE="
     assert written["state"]["timesWatched"] == 7
-    assert written["state"]["flaggedWatched"] == 1
+    assert written["state"]["flaggedWatched"] == 0
     assert written["state"]["lastWatched"] == 1_785_441_100_000
     assert written["state"]["video_id"] == "tt0903747:1:2"
     assert isinstance(written["_mtime"], str)
     assert written["_mtime"].endswith("Z")
+
+
+def _movie_progress(imdb: str = "tt0137523", **extra: Any) -> dict[str, Any]:
+    return {"type": "movie", "ids": {"imdb": imdb}, "progress_ms": 120_000, "duration_ms": 6_000_000} | extra
+
+
+def _episode_progress(episode: int, **extra: Any) -> dict[str, Any]:
+    return {
+        "type": "episode",
+        "show_ids": {"imdb": "tt0903747"},
+        "season": 1,
+        "episode": episode,
+        "progress_ms": 120_000,
+        "duration_ms": 600_000,
+    } | extra
+
+
+def _count_calls(adapter: FakeAdapter) -> list[str]:
+    calls: list[str] = []
+    original = adapter.client.request_json
+
+    def request_json(path: str, payload: dict[str, Any] | None = None, **kwargs: Any) -> dict[str, Any]:
+        calls.append(path)
+        return original(path, payload, **kwargs)
+
+    adapter.client.request_json = request_json  # type: ignore[method-assign]
+    return calls
+
+
+def test_progress_write_makes_a_removed_title_visible_in_continue_watching() -> None:
+    adapter = FakeAdapter([movie_record(removed=True, temp=False)])
+
+    assert _progress.add(adapter, [_movie_progress()])["count"] == 1
+
+    written = adapter.client.records["tt0137523"]
+    assert written["removed"] is True
+    assert written["temp"] is True
+    assert written["state"]["timeOffset"] == 120_000
+
+
+def test_progress_write_does_not_change_temp_for_a_library_title() -> None:
+    adapter = FakeAdapter([movie_record(removed=False, temp=False)])
+
+    _progress.add(adapter, [_movie_progress()])
+
+    assert adapter.client.records["tt0137523"]["temp"] is False
+
+
+def test_progress_write_stores_the_date_of_the_resume_point() -> None:
+    adapter = FakeAdapter([movie_record()])
+
+    _progress.add(adapter, [_movie_progress(progress_at="2026-12-20T10:00:00Z")])
+
+    assert _common.epoch_ms(adapter.client.records["tt0137523"]["state"]["lastWatched"]) == _common.epoch_ms("2026-12-20T10:00:00Z")
+
+
+def test_progress_write_keeps_a_newer_last_watched_date() -> None:
+    adapter = FakeAdapter([movie_record()])
+
+    _progress.add(adapter, [_movie_progress(progress_at="2020-01-01T00:00:00Z")])
+
+    assert adapter.client.records["tt0137523"]["state"]["lastWatched"] == 1_785_441_100_000
+
+
+def test_progress_write_resets_watch_time_only_when_the_episode_changes() -> None:
+    record = series_record()
+    record["state"].update({"video_id": "tt0903747:1:1", "timeWatched": 500, "overallTimeWatched": 1_000})
+    adapter = FakeAdapter([record])
+
+    _progress.add(adapter, [_episode_progress(1)])
+    state = adapter.client.records["tt0903747"]["state"]
+    assert (state["timeWatched"], state["overallTimeWatched"], state["flaggedWatched"]) == (500, 1_000, 1)
+
+    _progress.add(adapter, [_episode_progress(2)])
+    state = adapter.client.records["tt0903747"]["state"]
+    assert (state["timeWatched"], state["overallTimeWatched"], state["flaggedWatched"]) == (0, 1_500, 0)
+
+
+def test_progress_clear_keeps_dates_and_visibility() -> None:
+    record = movie_record(removed=True, temp=False)
+    record["state"]["timeOffset"] = 50_000
+    adapter = FakeAdapter([record])
+
+    _progress.remove(adapter, [_movie_progress(progress_at="2026-12-20T10:00:00Z")])
+
+    written = adapter.client.records["tt0137523"]
+    assert written["temp"] is False
+    assert written["state"]["timeOffset"] == 0
+    assert written["state"]["lastWatched"] == 1_785_441_100_000
+
+
+def test_progress_writes_are_sent_in_bulk() -> None:
+    adapter = FakeAdapter([])
+    calls = _count_calls(adapter)
+    items = [_movie_progress(f"tt{1_000_000 + number}") for number in range(250)]
+
+    result = _progress.add(adapter, items)
+
+    assert result["count"] == 250
+    assert len(result["confirmed_keys"]) == 250
+    assert calls == ["datastoreGet", "datastorePut"] * 2
+    assert len(adapter.client.records) == 250
+
+
+def test_progress_bulk_failure_only_fails_the_rejected_title() -> None:
+    adapter = FakeAdapter([])
+    original = adapter.client.request_json
+
+    def request_json(path: str, payload: dict[str, Any] | None = None, **kwargs: Any) -> dict[str, Any]:
+        if path == "datastorePut" and any(row["_id"] == "tt0000002" for row in (payload or {})["changes"]):
+            raise RuntimeError("rejected")
+        return original(path, payload, **kwargs)
+
+    adapter.client.request_json = request_json  # type: ignore[method-assign]
+
+    result = _progress.add(adapter, [_movie_progress(f"tt000000{number}") for number in (1, 2, 3)])
+
+    assert result["count"] == 2
+    assert result["unresolved_keys"] == ["imdb:tt0000002"]
+    assert set(adapter.client.records) == {"tt0000001", "tt0000003"}
+
+
+def test_progress_bulk_keeps_one_record_when_a_show_has_two_items() -> None:
+    adapter = FakeAdapter([series_record()])
+
+    result = _progress.add(adapter, [_episode_progress(1), _episode_progress(2)])
+
+    assert result["count"] == 2
+    assert [len(changes) for changes in adapter.client.puts] == [1]
+    assert adapter.client.records["tt0903747"]["state"]["video_id"] == "tt0903747:1:2"
 
 
 def test_progress_write_updates_the_native_record_instead_of_creating_an_imdb_twin() -> None:
@@ -1146,7 +1276,7 @@ def test_progress_unresolved_preserves_attempted_key_after_enrichment(monkeypatc
             return {"ids": {"imdb": "tt0903747", "tvdb": "81189"}, "images": {}, "runtime_minutes": 45}
 
     monkeypatch.setattr(_progress, "tmdb_metadata_provider", lambda _adapter: Provider())
-    monkeypatch.setattr(_progress, "read_merge_write", lambda *_a, **_k: (_ for _ in ()).throw(Exception("write failed")))
+    monkeypatch.setattr(_progress, "datastore_put", lambda *_a, **_k: (_ for _ in ()).throw(Exception("write failed")))
     adapter = FakeAdapter([])
     item = {
         "type": "episode",
@@ -1454,37 +1584,6 @@ def test_capability_set_advertises_history_progress_and_watchlist() -> None:
     assert caps.get("multi_profile") is not True
     assert "stremio_profile_id" not in caps
     assert "server_completion_percent" not in caps["progress"]
-
-
-def test_incremental_cache_is_stremio_profile_scoped() -> None:
-    adapter = FakeAdapter([movie_record()])
-
-    _progress.build_index(adapter)
-
-    assert getattr(adapter, "_stremio_mtime_cache_default") == {"tt0137523": 1_785_441_200_000}
-    assert not hasattr(adapter, "_stremio_mtime_cache")
-
-
-def test_incremental_cache_accepts_stremio_iso_mtime() -> None:
-    first = movie_record(_mtime="2026-07-30T18:33:20Z")
-    adapter = FakeAdapter([first])
-
-    _common.library_records(adapter)
-    adapter.client.records["tt0137523"]["_mtime"] = "2026-07-30T18:34:20Z"
-    rows = _common.library_records(adapter, incremental=True)
-
-    assert [row["_id"] for row in rows] == ["tt0137523"]
-    assert getattr(adapter, "_stremio_mtime_cache_default") == {"tt0137523": _common.epoch_ms("2026-07-30T18:34:20Z")}
-
-
-def test_library_records_capture_mode_forces_full_read(monkeypatch) -> None:
-    adapter = FakeAdapter([movie_record(), movie_record(_id="tt0903747", _mtime=1)])
-
-    _common.library_records(adapter)
-    monkeypatch.setenv("CW_CAPTURE_MODE", "1")
-    rows = _common.library_records(adapter, incremental=True)
-
-    assert {row["_id"] for row in rows} == {"tt0137523", "tt0903747"}
 
 
 def test_health_reports_stremio_api_error_detail(monkeypatch) -> None:

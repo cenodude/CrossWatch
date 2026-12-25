@@ -1835,7 +1835,7 @@ body #ops-card #cw-sync-split #run-menu{min-width:44px!important}
 @media(max-width:920px){
 #page-settings #auth-providers #cw-auth-connection-overlay .cw-connection-modal-panel :is(.cw-connection-action-row,.jfy-actions-row,.inline:has(>#btn-connect-plex),.inline:has(>#emby_msg)){display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:12px;min-width:0}
 #page-settings #auth-providers #cw-auth-connection-overlay .cw-connection-modal-panel :is(.cw-connection-action-row,.jfy-actions-row,.inline:has(>#btn-connect-plex),.inline:has(>#emby_msg))>*{grid-column:1;justify-self:stretch;min-width:0;max-width:100%;width:100%;box-sizing:border-box;margin-left:0!important}
-#page-settings #auth-providers #cw-auth-connection-overlay .cw-connection-modal-panel :is(.cw-connection-action-buttons,.smk-actions,.mdbl-actions,.fl-actions,.trk-actions,.jfy-actions){flex-wrap:wrap;gap:8px}
+#page-settings #auth-providers #cw-auth-connection-overlay .cw-connection-modal-panel :is(.cw-connection-action-buttons,.smk-actions,.mdbl-actions,.fl-actions,.str-actions,.trk-actions,.jfy-actions){flex-wrap:wrap;gap:8px}
 #page-settings #auth-providers #cw-auth-connection-overlay .cw-connection-modal-panel :is(.cw-connection-primary-action,#btn-connect-plex,.jfy-actions>.btn,.inline:has(>#emby_msg)>.btn){min-width:0!important;max-width:100%;width:100%!important;min-height:44px;height:auto!important;white-space:normal}
 #page-settings #auth-providers #cw-auth-connection-overlay .cw-connection-modal-panel :is(.cw-connection-status-pill,#plex_msg,#jfy_msg,#emby_msg){grid-column:1;justify-self:stretch;min-width:0!important;max-width:100%!important;width:100%!important;box-sizing:border-box;height:auto!important;white-space:normal;overflow-wrap:anywhere;text-align:center;justify-content:center}
 }
@@ -2815,6 +2815,7 @@ body.cw-profile-page .cw-dashboard-layout-tools{top:-48px;right:2px;gap:10px}
 .cw-page-help{position:fixed;inset:auto;margin:0;box-sizing:border-box;width:min(360px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:16px;white-space:pre-line;overflow-wrap:anywhere}
 .cw-page-help .cw-page-btn{margin-top:12px;margin-right:8px;min-height:44px;padding:8px 12px}
 .sb-mobile-pair:empty{display:none}
+@media(min-width:761px){#ux-progress.is-idle{display:none}}
 .sb-fly{position:absolute;top:-33px;left:0;z-index:2;display:inline-flex;align-items:center;gap:8px;height:28px;white-space:nowrap;transform:translateX(-50%);pointer-events:none;transition:left .25s ease,opacity .15s ease}
 .sb-fly.hide{opacity:0}
 :is(.sb-fly,.sb-mobile-pair).is-swap{animation:sb-pair-swap .3s ease}
@@ -2835,9 +2836,9 @@ body.cw-profile-page .cw-dashboard-layout-tools{top:-48px;right:2px;gap:10px}
   .cw-mobile-last-schedule-copy{display:flex;flex:1;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;min-width:0}
   #ops-card #ux-progress{padding:20px 16px}
   #ux-progress .sb-mobile{display:block}
-  #ux-progress :is(.sb-head-main,.sb-badge,.sb-rail,.sb-steps){display:none}
-  #ux-progress .sb-head{margin:0;padding:0;min-height:0}
-  #ux-progress .sb-head:not(:has(.sb-note:not(.hide))){display:none}
+  #ux-progress :is(.sb-rail,.sb-steps),#ux-progress.is-idle .sb-mobile-timeline{display:none}
+  #sync-heading :is(.sb-title,.sb-detail){display:none}
+  #sync-heading:not(:has(.sb-note:not(.hide))){display:none}
   .sb-mobile-hero{display:grid;grid-template-columns:100px minmax(0,1fr);gap:18px;align-items:center}
   .sb-mobile-ring{width:100px;height:100px;padding:5px;box-sizing:border-box;border-radius:50%;display:grid;place-items:center}
   .sb-mobile-ring-core{width:100%;height:100%;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}

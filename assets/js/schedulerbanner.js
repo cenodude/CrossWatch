@@ -397,6 +397,7 @@ html.cw-theme-original #ops-card{--hub-service-good:#57b58a;--hub-service-bad:#e
     if (!host) return;
     const lastSync=sharedLastSync();
     renderMobileSchedule(lastSync);
+    window.syncBar?.setNextRun?.(S.sched.enabled&&S.sched.next*1000>Date.now()?clock(S.sched.next,true):"");
     const E=k=>{const chip=$(`#chip-${k}`,host);return {chip,icon:chip?$(".service-icon",chip):null,value:$(`#${k}-value`,host),meta:$(`#${k}-meta`,host),badges:$(`#${k}-badges`,host),tip:chip?$(".cw-hub-tip",chip):null,progress:["watch","hook"].includes(k)&&chip?$(".watch-progress",chip):null,progressValue:["watch","hook"].includes(k)?$(`#${k}-progress-value`,host):null};},
       pairs=E("pairs"), sched=E("sched"), watch=E("watch"), hook=E("hook"), health=E("health"),
       managed=isManaged(),

@@ -1235,6 +1235,25 @@ def test_every_provider_is_loginable() -> None:
         assert endpoints.disconnect, f"{name} has no way to log out"
 
 
+@pytest.mark.parametrize("fields", [["email=user@example.com", "password=secret"], []])
+def test_stremio_login_uses_a_device_code_only_without_credentials(fields: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    from cli.commands import auth
+
+    http = FakeTransport({
+        ("POST", "/api/stremio/connect"): {"ok": True},
+        ("POST", "/api/stremio/device/start"): {"ok": True, "user_code": "AB12", "verification_uri": "https://link.stremio.com/AB12"},
+    })
+    state = _ctx(http)
+    monkeypatch.setattr(auth, "_manifest", lambda *_a: _manifest("STREMIO", "device_code", [{"key": "stremio.email"}, {"key": "stremio.password"}]))
+    monkeypatch.setattr(auth, "_connected", lambda *_a: True)
+
+    auth.auth_login(_command_ctx(state), provider="stremio", fields=fields, instance="default", interactive=False, wait=False,
+                    timeout=1, interval=1, profile="", pin="")
+
+    posted = [call[1] for call in http.calls if call[0] == "POST"]
+    assert posted == (["/api/stremio/connect"] if fields else ["/api/stremio/device/start"])
+
+
 def test_field_body_strips_the_provider_prefix() -> None:
     from cli.commands.auth import _nest
 

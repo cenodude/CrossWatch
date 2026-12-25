@@ -33,6 +33,7 @@ _SINK_CREDENTIALS: dict[str, tuple[str, ...]] = {
     "silo": ("access_token", "refresh_token"),
     "tofa": ("access_token", "refresh_token"),
     "nuvio": ("access_token", "refresh_token"),
+    "stremio": ("auth_key", "authKey"),
 }
 
 _MEDIA_CREDENTIALS: dict[str, tuple[str, ...]] = {

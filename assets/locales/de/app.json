@@ -120,9 +120,6 @@
   },
   "dashboard": {
     "loading": "Lade Dashboard...",
-    "syncHub": {
-      "title": "Sync-Hub"
-    },
     "update": {
       "available": "Eine neue Version ist verfügbar.",
       "get": "Update holen",
@@ -174,8 +171,6 @@
       "firstSyncHeld": "Kontingent für den ersten Abgleich von {{name}} zurückgehalten"
     },
     "progress": {
-      "title": "Abgleich-Status",
-      "waiting": "Warte auf den nächsten Abgleichlauf",
       "idle": "Untätig",
       "phase": {
         "start": "Start",
@@ -400,9 +395,9 @@
       "makeLarge": "{{name}} groß anzeigen",
       "makeSmall": "{{name}} verkleinern",
       "hideLane": "{{name}} ausblenden",
-      "hiddenBlocks": "Ausgeblendete Sync-Hub-Blöcke",
-      "tools": "Sync-Hub-Werkzeuge",
-      "toolsActions": "Aktionen der Sync-Hub-Werkzeuge",
+      "hiddenBlocks": "Ausgeblendete Blöcke",
+      "tools": "Layout-Werkzeuge",
+      "toolsActions": "Layout-Aktionen",
       "noHidden": "Keine ausgeblendeten Blöcke",
       "unhideAll": "Alle Blöcke einblenden"
     },
@@ -494,33 +489,36 @@
       "stepDiscover": "Entdecken",
       "stepSync": "Abgleich",
       "status": {
-        "error": "Fehler",
-        "synced": "Abgeglichen",
         "waiting": "Wartet",
         "finalizing": "Schließe ab",
         "syncing": "Gleiche ab",
         "discovering": "Suche",
-        "starting": "Startet",
-        "idle": "Untätig"
+        "starting": "Startet"
       },
       "failedCode": "Fehlgeschlagen (Code {{code}})",
-      "completed": "Fertig",
       "wrappingUp": "Wird abgeschlossen",
       "reading": "{{target}} wird gelesen",
       "applying": "Änderungen werden übernommen",
       "scanning": "Prüft Änderungen",
       "ready": "Bereit zum Abgleich",
       "upToDate": "Alles aktuell",
-      "nextStartsHere": "Nichts läuft",
       "pairLabel": "Paar {{n}}: {{pair}}",
       "preparing": "Wird vorbereitet…",
       "unresolved_one": "{{count}} ungelöst",
       "unresolved_other": "{{count}} ungelöst",
       "unresolvedTip_one": "{{count}} Eintrag konnte nicht ins Ziel geschrieben werden. Details im Synchronisierungsprotokoll.",
       "unresolvedTip_other": "{{count}} Einträge konnten nicht ins Ziel geschrieben werden. Details im Synchronisierungsprotokoll.",
-      "waitingStart": "Wartet auf Start",
       "queued": "In Warteschlange",
-      "failed": "Fehlgeschlagen"
+      "failed": "Fehlgeschlagen",
+      "checking": "Wird geprüft…",
+      "lastSync": "Letzter Abgleich {{time}}",
+      "noChanges": "keine Änderungen",
+      "changes_one": "{{count}} Änderung",
+      "changes_other": "{{count}} Änderungen",
+      "pairs_one": "{{count}} Sync-Paar aktiv",
+      "pairs_other": "{{count}} Sync-Paare aktiv",
+      "errors_one": "{{count}} Fehler",
+      "errors_other": "{{count}} Fehler"
     },
     "banner": {
       "scheduler": "Zeitplaner",

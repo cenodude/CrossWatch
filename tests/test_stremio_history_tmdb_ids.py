@@ -109,7 +109,7 @@ def cinemeta_disk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.fixture()
 def library(cinemeta_disk: Path, monkeypatch: pytest.MonkeyPatch) -> Library:
     state = Library(default_library())
-    monkeypatch.setattr(stremio, "library_records", lambda _adapter, incremental=False: state.records)
+    monkeypatch.setattr(stremio, "library_records", lambda _adapter: state.records)
     monkeypatch.setattr(stremio, "cinemeta_videos", lambda _adapter, imdb, **_: VIDEOS[imdb])
     return state
 
@@ -1075,7 +1075,7 @@ def test_read_reports_lookups_while_they_run_and_stays_quiet_when_cached(library
 def test_other_features_report_lookups_while_they_run(monkeypatch: pytest.MonkeyPatch, module: Any, feature: str) -> None:
     now = [100.0]
     monkeypatch.setattr(stremio_common, "time", SimpleNamespace(monotonic=lambda: now[0], time=time.time))
-    monkeypatch.setattr(module, "library_records", lambda _adapter, incremental=False: [{**record, "removed": False, "temp": False} for record in default_library()])
+    monkeypatch.setattr(module, "library_records", lambda _adapter: [{**record, "removed": False, "temp": False} for record in default_library()])
 
     def slow_ids(_adapter: Any, _record: Any) -> tuple[dict[str, str], str]:
         now[0] += 6

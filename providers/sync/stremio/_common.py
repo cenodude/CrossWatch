@@ -22,6 +22,7 @@ from providers.sync._log import log as cw_log
 
 COLLECTION = "libraryItem"
 DEFAULT_STREMIO_PROFILE_ID = "default"
+WRITE_CHUNK = 200
 EPISODE_DATE_TOLERANCE_MS = 2 * 24 * 60 * 60 * 1000
 READ_PROGRESS_SECONDS = 5.0
 _GENERIC_EPISODE_TITLE = re.compile(r"(episode|ep|chapter)?\d+")
@@ -530,30 +531,6 @@ def read_progress(adapter: Any, feature: str, total: int, *, enabled: bool = Tru
     return tick
 
 
-def library_records(adapter: Any, *, incremental: bool = False) -> list[Mapping[str, Any]]:
-    cache_attr = f"_stremio_mtime_cache_{stremio_profile_id(adapter)}"
-    if is_capture_mode():
-        return datastore_get(adapter, ids=[], all_records=True)
-    if not incremental:
-        rows = datastore_get(adapter, ids=[], all_records=True)
-        setattr(adapter, cache_attr, {record_id(row): epoch_ms(row.get("_mtime")) or 0 for row in rows if record_id(row)})
-        return rows
-    meta = datastore_meta(adapter)
-    old = getattr(adapter, cache_attr, {})
-    old_map = old if isinstance(old, Mapping) else {}
-    changed = [record_id(row) for row in meta if record_id(row) and (epoch_ms(row.get("_mtime")) or 0) > (to_int(old_map.get(record_id(row))) or 0)]
-    if not changed:
-        return []
-    rows = datastore_get(adapter, ids=changed, all_records=False)
-    new_map = dict(old_map)
-    for row in meta:
-        rid = record_id(row)
-        if rid:
-            new_map[rid] = epoch_ms(row.get("_mtime")) or 0
-    setattr(adapter, cache_attr, new_map)
-    return rows
-
-
 def default_record(stremio_id: str, item_type: str, item: Mapping[str, Any] | None = None, *, timestamp: Any = None) -> dict[str, Any]:
     ts = iso_from_epoch_ms(timestamp) or now_iso()
     typ = "series" if item_type in {"series", "show", "episode", "episodes"} else "movie"
@@ -600,26 +577,39 @@ def pick_record(rows: Iterable[Any], stremio_id: str, alternate_id: str | None) 
     return copy.deepcopy(dict(found)) if found is not None else None
 
 
-def read_merge_write(
-    adapter: Any,
-    stremio_id: str,
-    item_type: str,
-    item: Mapping[str, Any],
-    mutate: Callable[[dict[str, Any]], None],
-    alternate_id: str | None = None,
-) -> dict[str, Any]:
-    if alternate_id and alternate_id != stremio_id:
-        rows = datastore_get(adapter, ids=[stremio_id, alternate_id], all_records=False)
-        record = pick_record(rows, stremio_id, alternate_id) or default_record(stremio_id, item_type, item)
-    else:
-        rows = datastore_get(adapter, ids=[stremio_id], all_records=False)
-        record = copy.deepcopy(dict(rows[0])) if rows else default_record(stremio_id, item_type, item)
-    state = record.get("state")
-    if not isinstance(state, dict):
-        record["state"] = {}
-    mutate(record)
-    datastore_put(adapter, [record])
-    return record
+def twin_ids(item: Mapping[str, Any]) -> list[str]:
+    episode = str(item.get("type") or "").strip().lower() in {"episode", "episodes"}
+    source = item.get("show_ids") if episode else item.get("ids")
+    ids = source if isinstance(source, Mapping) else {}
+    tmdb = str(ids.get("tmdb") or "").strip()
+    return [value for value in (imdb_id(ids.get("imdb")), f"tmdb:{tmdb}" if tmdb else "") if value]
+
+
+def _resume_episode(record: Mapping[str, Any]) -> tuple[int | None, int | None]:
+    state = state_of(record)
+    parts = str(state.get("video_id") or "").split(":")
+    if len(parts) >= 3:
+        return season_int(parts[-2]), positive_int(parts[-1])
+    return season_int(state.get("season")), positive_int(state.get("episode"))
+
+
+def cleared_twins(rows: Iterable[Any], record: Mapping[str, Any], item: Mapping[str, Any], *, before: int | None = None, same_episode: bool = False) -> list[dict[str, Any]]:
+    movie = str(item.get("type") or "").strip().lower() == "movie"
+    kinds = {"movie"} if movie else {"series", "show"}
+    wanted = set(twin_ids(item)) - {record_id(record)}
+    out: list[dict[str, Any]] = []
+    for row in rows or []:
+        if not isinstance(row, Mapping) or record_id(row) not in wanted or str(row.get("type") or "").strip().lower() not in kinds:
+            continue
+        state = state_of(row)
+        if (to_int(state.get("timeOffset")) or 0) <= 0:
+            continue
+        if before is not None and (epoch_ms(state.get("lastWatched")) or 0) > before:
+            continue
+        if same_episode and not movie and _resume_episode(row) != (season_int(item.get("season")), positive_int(item.get("episode"))):
+            continue
+        out.append({**copy.deepcopy(dict(row)), "state": {**copy.deepcopy(dict(state)), "timeOffset": 0}, "_mtime": now_iso()})
+    return out
 
 
 def item_from_movie_record(record: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -646,6 +636,9 @@ def item_from_episode(show_id: str, season: Any, episode: Any, record: Mapping[s
         "_stremio_record_id": record_id(record),
         "_stremio_record_namespace": stremio_id_namespace(record_id(record)),
     }
+    tvdb = positive_int((video or {}).get("tvdb_id"))
+    if tvdb:
+        item["ids"] = {"tvdb": str(tvdb)}
     title = str((video or {}).get("title") or "").strip()
     if title:
         item["title"] = title

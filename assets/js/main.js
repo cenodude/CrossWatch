@@ -653,6 +653,7 @@
     const arr = await fetchJSON("/api/pairs", null);
     if (profile !== String(window.CW?.OverviewProfile?.id || "")) return;
     if (!Array.isArray(arr)) return;
+    sync.setPairCount(arr.filter((pair) => pair?.enabled !== false).length);
     if (!arr.length) return void (enabledFromPairs = EMPTY_ENABLED());
     const enabled = EMPTY_ENABLED();
     for (const pair of arr) {
@@ -977,7 +978,7 @@
     window.dispatchEvent(new CustomEvent("cw:run-summary-changed"));
     sumBusy = false;
     safe(sumAbort?.abort?.bind(sumAbort));
-    sync.reset();
+    sync.forgetRun();
     for (const key of FEAT_KEYS) { delete hydratedLanes[key]; delete lastCounts[key]; lastLaneTs[key] = 0; }
     spotsModal?.classList.add("hidden");
     renderAll();

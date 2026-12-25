@@ -994,21 +994,19 @@
         "crosswatchChecksKodiAndJsonRpc": "CrossWatch controleert de versies van Kodi en JSON-RPC"
       },
       "stremio": {
-        "connectWithStremioAccount": "Koppelen met Stremio-account",
         "scrobbling": "Scrobble",
         "installTheCrosswatchAddOn": "Installeer de CrossWatch-add-on",
         "stremioAuthentication": "Aanmelden bij Stremio",
-        "connectWithYourStremioAccountCrosswatch": "Koppel met je Stremio-account. CrossWatch bewaart alleen de ontvangen aanmeldsleutel.",
         "stremioScrobbling": "Scrobbelen met Stremio",
         "letStremioReportPlaybackToCrosswatch": "Laat Stremio het afspelen via een add-on aan CrossWatch doorgeven.",
         "connectToStremio": "Koppelen met Stremio",
-        "enterYourStremioEmailAndPassword": "Voer je e-mailadres en wachtwoord van Stremio één keer in. CrossWatch wisselt ze in voor een aanmeldsleutel en bewaart het wachtwoord niet.",
-        "enterAccount": "Account invoeren",
-        "useYourStremioEmailAndPassword": "Gebruik je e-mailadres en wachtwoord van Stremio",
-        "exchangeKey": "Sleutel inwisselen",
-        "crosswatchRequestsAnAuthKey": "CrossWatch vraagt een aanmeldsleutel aan",
         "storeKey": "Sleutel bewaren",
-        "onlyTheAuthKeyIsSaved": "Alleen de aanmeldsleutel wordt opgeslagen"
+        "onlyTheAuthKeyIsSaved": "Alleen de aanmeldsleutel wordt opgeslagen",
+        "deviceOrAccount": "Koppelen met apparaatcode of account",
+        "connectWithDeviceOrAccount": "Koppel Stremio met een apparaatcode of je e-mailadres en wachtwoord.",
+        "journey": "Koppel met een apparaatcode (aanbevolen) of voer je e-mailadres en wachtwoord van Stremio in. CrossWatch bewaart alleen de ontvangen aanmeldsleutel, nooit je wachtwoord.",
+        "useDeviceOrAccount": "Gebruik een apparaatcode of je e-mailadres en wachtwoord",
+        "approveOrSignIn": "Keur de code goed bij Stremio of meld je aan"
       },
       "kitsu": {
         "connectYourKitsuAccount": "Koppel je Kitsu-account",
@@ -1625,7 +1623,10 @@
         "confirmNew": "Een nieuwe add-on-URL maken? De geïnstalleerde add-on werkt niet meer totdat je hem opnieuw installeert.",
         "newUrl": "Nieuwe Stremio-add-on-URL gemaakt",
         "confirmOff": "De Stremio-scrobble-add-on uitzetten? Je kunt hem daarna in Stremio verwijderen.",
-        "off": "Stremio-scrobble-add-on uitgezet"
+        "off": "Stremio-scrobble-add-on uitgezet",
+        "withAccount": "Verbonden met e-mailadres en wachtwoord",
+        "open": "Open link.stremio.com, voer deze code in en meld je aan om CrossWatch goed te keuren.",
+        "popup": "Pop-up geblokkeerd - open link.stremio.com en voer de code in."
       },
       "requestFailedShort": "Verzoek mislukt",
       "codeExpiredStart": "Koppelcode verlopen. Begin opnieuw.",

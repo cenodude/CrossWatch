@@ -1012,7 +1012,7 @@ def redact_config(cfg: dict[str, Any]) -> dict[str, Any]:
         "bingebase": {"access_token", "refresh_token", "webhook_url", "api_key", "_pending_device"},
         "flicklist": {"api_key", "access_token", "token", "_pending_device"},
         "nuvio": {"access_token", "refresh_token", "_pending_tv_login", "_pending_tv_caller"},
-        "stremio": {"auth_key", "authKey"},
+        "stremio": {"auth_key", "authKey", "_pending_device"},
         "floppy": {"api_token"},
         "scrob": {"api_key", "password", "access_token"},
         "tautulli": {"api_key"},
@@ -2043,8 +2043,14 @@ def _normalize_stremio(cfg: dict[str, Any]) -> None:
         loved_min = _rating_float("loved_min", 8.0)
         if loved_min < liked_min:
             loved_min = liked_min
+        method = str(block.get("auth_method") or "").strip().lower()
+        pending = block.get("_pending_device")
         block.clear()
         block["auth_key"] = key
+        if key and method in {"device_code", "credentials"}:
+            block["auth_method"] = method
+        if isinstance(pending, dict):
+            block["_pending_device"] = pending
         block["ratings"] = {"liked_min": liked_min, "loved_min": loved_min}
 
     _block(s)

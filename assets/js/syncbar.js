@@ -11,7 +11,6 @@
   const AGE_REFRESH_MS = 30000;
   const REPLAY_BURST_MS = 500;
   const ETA_MIN_SECONDS = 10;
-  const FLY_BADGE_GAP = 12;
   const FEAT_ICONS = { watchlist: "movie", ratings: "star", history: "play_arrow", progress: "timelapse", playlists: "queue_music", collection: "inventory_2" };
   const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ESCAPES[char]);
@@ -35,19 +34,6 @@
     const label = pair.feat ? window.CW?.FeatureMeta?.label?.(pair.feat) || pair.feat : "";
     const feat = pair.feat ? `<span class="sb-pair-feat" data-feat="${esc(pair.feat)}"><span class="material-symbols-rounded" aria-hidden="true">${FEAT_ICONS[pair.feat] || "sync"}</span>${esc(label)}</span>` : "";
     return `${number ? `<span class="sb-pair-num" aria-hidden="true">${number}</span>` : ""}${route}${feat}`;
-  };
-  const textBox = (node) => {
-    if (!node?.textContent) return null;
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    const text = range.getBoundingClientRect();
-    const box = node.getBoundingClientRect();
-    return { left: text.left, right: Math.min(text.right, box.right), top: box.top, bottom: box.bottom };
-  };
-  const flyCenter = (want, half, width, blocked) => {
-    const fits = (center) => center >= half && center <= width - half && blocked.every(([from, to]) => center + half <= from || center - half >= to);
-    const options = [Math.max(half, Math.min(width - half, want)), ...blocked.flatMap(([from, to]) => [from - half, to + half])].filter(fits);
-    return options.length ? options.reduce((best, center) => (Math.abs(center - want) < Math.abs(best - want) ? center : best)) : null;
   };
   const paintPair = (node, pair, text) => {
     const number = text && pair?.pairId ? window.CW?.pairNumber?.(pair.pairId) || 0 : 0;
@@ -142,8 +128,9 @@
   };
 
   class SyncBar {
-    constructor({ el, onStart, onStop } = {}) {
+    constructor({ el, heading, onStart, onStop } = {}) {
       this.el = el || document.getElementById("ux-progress");
+      this.heading = heading || document.getElementById("sync-heading") || document.createElement("div");
       this._dom = null;
       this.timeline = { start: false, pre: false, post: false, done: false };
       this._pctMemo = 0;
@@ -166,10 +153,9 @@
       this._successExit0Seen = false;
       this._exitCode = null;
       this._hadError = false;
-      this._unresolved = 0;
-      this._guards = [];
-      this._runId = "";
-      this._finishedAt = 0;
+      this._last = undefined;
+      this._nextRun = "";
+      this._pairCount = null;
       this._ageTimer = null;
       this.render();
     }
@@ -227,11 +213,7 @@
         _streamArmed: false,
         _successExit0Seen: false,
         _exitCode: null,
-        _hadError: false,
-        _unresolved: 0,
-        _guards: [],
-        _runId: "",
-        _finishedAt: 0
+        _hadError: false
       });
       PhaseAgg.snap = { done: 0, total: 0, started: false, finished: false };
       PhaseAgg.apply = { done: 0, total: 0, progress: 0, started: false, finished: false };
@@ -248,12 +230,85 @@
         return;
       }
       this.reset();
+      this._last = undefined;
       this._optimistic = true;
       this._holdAtTen = true;
       this._streamArmed = true;
       this.timeline = { start: true, pre: false, post: false, done: false };
       this._afterUpdate();
       this._onStart?.();
+    }
+
+    forgetRun() {
+      this._last = undefined;
+      this._pairCount = null;
+      this.reset();
+    }
+
+    setNextRun(text) {
+      if (this._nextRun === (text || "")) return;
+      this._nextRun = text || "";
+      this.render();
+    }
+
+    setPairCount(count) {
+      if (this._pairCount === count) return;
+      this._pairCount = count;
+      this.render();
+    }
+
+    _rememberRun(sum) {
+      const exitCode = sum.exit_code != null ? Number(sum.exit_code) : null;
+      const finishedAt = asEpochSec(sum.finished_at);
+      if (exitCode == null && !finishedAt) {
+        if (!this.isRunning()) this._last = null;
+        return;
+      }
+      const number = (value) => Math.max(0, Number(value) || 0);
+      const lanes = Object.values(sum.features || {});
+      const total = (field) => (lanes.length ? lanes.reduce((all, lane) => all + number(lane?.[field]), 0) : number(sum[`${field}_last`]));
+      const known = sum.details_available !== false && (lanes.length > 0 || sum.added_last != null);
+      const guards = Array.isArray(sum.guards) ? sum.guards.filter((g) => g && typeof g === "object") : [];
+      const last = {
+        exitCode,
+        finishedAt,
+        guards,
+        cancelled: !!sum.cancelled,
+        runId: String(sum.run_id || ""),
+        errors: number(sum.errors),
+        unresolved: number(sum.unresolved),
+        changes: known ? total("added") + total("removed") + total("updated") : null
+      };
+      last.attention = !last.cancelled && (!!exitCode || last.errors > 0 || last.unresolved > 0 || guards.length > 0);
+      this._last = last;
+    }
+
+    _activityText() {
+      return this._waiting ? T("dashboard.syncbar.queued")
+        : this._pendingDone ? T("dashboard.syncbar.wrappingUp")
+        : this._writing ? writeLabel(this._writing)
+        : this._reading ? T("dashboard.syncbar.reading", { target: this._reading })
+        : this.timeline.post ? T("dashboard.syncbar.applying")
+        : this.timeline.pre ? T("dashboard.syncbar.scanning")
+        : T("dashboard.syncbar.preparing");
+    }
+
+    _settledText() {
+      const last = this._last;
+      const parts = [];
+      if (last?.cancelled) parts.push(T("dashboard.sync.cancelledPartial"));
+      else if (last?.exitCode) parts.push(T("dashboard.syncbar.failedCode", { code: String(last.exitCode) }));
+      else if (this._hadError) parts.push(T("dashboard.syncbar.failed"));
+      if (last) {
+        const age = last.finishedAt ? window.relTimeFromEpoch?.(last.finishedAt) || "" : "";
+        if (age) parts.push(T("dashboard.syncbar.lastSync", { time: age }));
+        if (last.changes != null) parts.push(last.changes ? T("dashboard.syncbar.changes", { count: last.changes }) : T("dashboard.syncbar.noChanges"));
+        if (last.errors) parts.push(T("dashboard.syncbar.errors", { count: last.errors }));
+      } else if (last === null && this._pairCount != null) {
+        parts.push(this._pairCount ? T("dashboard.syncbar.pairs", { count: this._pairCount }) : T("dashboard.sync.noEnabledPairs"));
+      }
+      if (this._nextRun && last !== undefined) parts.push(T("dashboard.banner.nextRun", { time: this._nextRun }));
+      return parts.join(" · ");
     }
 
     setPair(d) {
@@ -379,6 +434,7 @@
 
       const key = this._runKeyOf(sum);
       const running = sum?.running === true || sum?.state === "running";
+      if (!running) this._rememberRun(sum);
       if (!running && !this.timeline.start && !this.timeline.pre && !this.timeline.post && !this.timeline.done
         && (sum?.exit_code != null || sum?.finished || sum?.end || sum?.state === "idle")) {
         this.reset();
@@ -398,16 +454,8 @@
         if (p === "apply" || p === "sync" || p === "syncing") mapped.post = true;
       }
       const exitCode = sum?.exit_code != null ? Number(sum.exit_code) : null;
-      const unresolved = Number(sum?.unresolved || 0);
       this._runBusy = !!sum.run_busy;
       this._waiting = !!sum.waiting;
-      if (Number.isFinite(unresolved) && unresolved >= 0) this._unresolved = unresolved;
-      if (Array.isArray(sum?.guards)) this._guards = sum.guards.filter((g) => g && typeof g === "object");
-      else if (!Number(sum?.guarded || 0)) this._guards = [];
-      if (sum?.run_id) this._runId = String(sum.run_id);
-
-      const finishedAt = asEpochSec(sum?.finished_at);
-      if (finishedAt) this._finishedAt = finishedAt;
 
       if (exitCode != null) {
         if (exitCode === 0) this.success();
@@ -494,36 +542,25 @@
       if (dom && host.contains(dom.rail) && host.contains(dom.steps)) return dom;
 
       host.innerHTML = "";
-      const head = document.createElement("div");
-      head.className = "sb-head";
-      const headMain = document.createElement("div");
-      headMain.className = "sb-head-main";
-      const meta = document.createElement("div");
-      const label = document.createElement("div");
-      label.className = "sb-label";
-      label.textContent = T("dashboard.progress.title");
-      const phase = document.createElement("div");
-      phase.className = "sb-phase";
-      const phaseText = document.createElement("div");
-      phaseText.className = "sb-phase-text";
-      phase.append(phaseText);
-      meta.append(label, phase);
-      headMain.append(meta);
-      const headSide = document.createElement("div");
-      headSide.className = "sb-head-side";
+      const heading = this.heading;
+      heading.innerHTML = "";
+      const title = document.createElement("h2");
+      title.className = "sb-title";
+      title.setAttribute("aria-live", "polite");
+      const line = document.createElement("div");
+      line.className = "sb-line";
+      const detail = document.createElement("p");
+      detail.className = "sb-detail";
       const note = document.createElement("div");
       note.className = "sb-note hide";
       const guardNote = document.createElement("button");
       guardNote.type = "button";
       guardNote.className = "sb-note sb-guard-note hide";
       guardNote.onclick = () => {
-        window.openEvents?.({ runId: this._runId, domain: "sync", mode: "raw", eventType: "guard_triggered", visibility: "all" });
+        window.openEvents?.({ runId: this._last?.runId || "", domain: "sync", mode: "raw", eventType: "guard_triggered", visibility: "all" });
       };
-      const badge = document.createElement("div");
-      badge.className = "sb-badge";
-      badge.textContent = T("dashboard.progress.idle");
-      headSide.append(guardNote, note, badge);
-      head.append(headMain, headSide);
+      line.append(detail, guardNote, note);
+      heading.append(title, line);
 
       const rail = document.createElement("div");
       rail.className = "sb-rail";
@@ -544,8 +581,8 @@
       const mobile = document.createElement("div");
       mobile.className = "sb-mobile";
       mobile.innerHTML = '<div class="sb-mobile-hero"><div class="sb-mobile-ring" aria-hidden="true"><div class="sb-mobile-ring-core"><span class="sb-mobile-symbol material-symbols-rounded">sync</span><strong class="sb-mobile-percent"></strong></div></div><div class="sb-mobile-copy"><span class="sb-mobile-eyebrow">' + TH("dashboard.syncbar.eyebrow") + '</span><strong class="sb-mobile-title"></strong><p class="sb-mobile-detail"></p></div></div><div class="sb-mobile-timeline"><span data-step="start">' + TH("dashboard.progress.phase.start") + '</span><span data-step="discovering">' + TH("dashboard.syncbar.stepDiscover") + '</span><span data-step="syncing">' + TH("dashboard.syncbar.stepSync") + '</span><span data-step="done">' + TH("dashboard.progress.phase.done") + '</span></div>';
-      host.append(mobile, head, rail, steps);
-      dom = { head, label, badge, phaseText, note, guardNote, rail, fill, fly, steps, mobile };
+      host.append(mobile, rail, steps);
+      dom = { title, detail, note, guardNote, rail, fill, fly, steps, mobile };
       this._dom = dom;
       return dom;
     }
@@ -555,7 +592,7 @@
       if (!host) return;
       const dom = this._ensureDom();
       if (!dom) return;
-      const { label, badge, phaseText: phaseTextEl, note: noteEl, guardNote, rail, fill, fly, steps } = dom;
+      const { title, detail, note: noteEl, guardNote, rail, fill, fly, steps } = dom;
       paintPair(fly, this._pairMeta, this._pairText || "");
 
       const allowDone = !!this._successExit0Seen;
@@ -583,32 +620,26 @@
       const isRunning = this.isRunning();
       const shouldFlow = isRunning && !hardDone;
       const currentStep = hardDone ? "done" : this.timeline.post ? "syncing" : this.timeline.pre ? "discovering" : this.timeline.start ? "start" : "";
-      const statusKey = this._hadError ? "error" : hardDone ? "synced" : this._waiting ? "waiting" : this._pendingDone ? "finalizing" : this.timeline.post ? "syncing" : this.timeline.pre ? "discovering" : isRunning ? "starting" : "idle";
-      const statusText = T(`dashboard.syncbar.status.${statusKey}`);
-      const settled = hardDone || this._hadError;
-      const doneAge = settled && this._finishedAt ? (window.relTimeFromEpoch?.(this._finishedAt) || "") : "";
-      const phaseLabel = (this._hadError
-        ? (this._exitCode != null ? T("dashboard.syncbar.failedCode", { code: String(this._exitCode) }) : T("dashboard.syncbar.failed"))
-        : hardDone ? T("dashboard.syncbar.completed")
-        : this._waiting ? T("dashboard.syncbar.queued")
-        : this._pendingDone ? T("dashboard.syncbar.wrappingUp")
-        : this._writing ? writeLabel(this._writing)
-        : this._reading ? T("dashboard.syncbar.reading", { target: this._reading })
-        : this.timeline.post ? T("dashboard.syncbar.applying")
-        : this.timeline.pre ? T("dashboard.syncbar.scanning")
-        : T("dashboard.syncbar.waitingStart")) + (doneAge ? ` · ${doneAge}` : "");
-      this._trackAge(!!doneAge);
+      const active = isRunning && !hardDone && !this._hadError;
+      const last = this._last;
+      const health = active ? "running" : this._hadError || last?.attention ? "error" : last && !last.cancelled ? "done" : "idle";
+      const statusKey = this._waiting ? "waiting" : this._pendingDone ? "finalizing" : this.timeline.post ? "syncing" : this.timeline.pre ? "discovering" : "starting";
+      const titleText = active ? T(`dashboard.syncbar.status.${statusKey}`)
+        : health === "error" ? T("dashboard.sync.attention")
+        : health === "done" ? T("dashboard.syncbar.upToDate")
+        : last === undefined ? T("dashboard.syncbar.checking")
+        : T("dashboard.syncbar.ready");
+      const detailText = active ? this._activityText() : this._settledText();
+      this._trackAge(!active && !!last?.finishedAt);
 
-      badge.textContent = statusText;
-      badge.classList.toggle("running", isRunning && !hardDone && !this._hadError);
-      badge.classList.toggle("done", hardDone && !this._hadError);
-      badge.classList.toggle("error", this._hadError);
-      phaseTextEl.textContent = phaseLabel;
+      if (title.textContent !== titleText) title.textContent = titleText;
+      detail.textContent = detailText;
+      host.classList.toggle("is-idle", !active);
       const mobile = dom.mobile;
-      mobile.dataset.state = this._hadError ? "error" : hardDone ? "done" : isRunning ? "running" : "idle";
-      mobile.style.setProperty("--sb-mobile-progress", `${this._pctMemo}%`);
-      mobile.querySelector(".sb-mobile-title").textContent = statusKey === "idle" ? T("dashboard.syncbar.ready") : statusKey === "synced" ? T("dashboard.syncbar.upToDate") : statusText;
-      mobile.querySelector(".sb-mobile-detail").textContent = statusKey === "idle" ? T("dashboard.syncbar.nextStartsHere") : statusKey === "starting" ? T("dashboard.syncbar.preparing") : phaseLabel;
+      mobile.dataset.state = health;
+      mobile.style.setProperty("--sb-mobile-progress", `${health === "done" || health === "error" ? 100 : this._pctMemo}%`);
+      mobile.querySelector(".sb-mobile-title").textContent = titleText;
+      mobile.querySelector(".sb-mobile-detail").textContent = active && statusKey === "starting" ? T("dashboard.syncbar.preparing") : detailText;
       let mobilePair = mobile.querySelector(".sb-mobile-pair");
       if (!mobilePair) {
         mobilePair = document.createElement("p");
@@ -616,12 +647,12 @@
         mobilePair.setAttribute("role", "img");
         mobile.querySelector(".sb-mobile-detail").before(mobilePair);
       }
-      paintPair(mobilePair, this._pairMeta, isRunning && !hardDone && !this._hadError ? this._pairText || "" : "");
-      mobile.querySelector(".sb-mobile-percent").textContent = isRunning && !this._hadError && !hardDone ? `${this._pctMemo}%` : "";
-      mobile.querySelector(".sb-mobile-symbol").textContent = this._hadError ? "priority_high" : hardDone ? "check" : "sync";
+      paintPair(mobilePair, this._pairMeta, active ? this._pairText || "" : "");
+      mobile.querySelector(".sb-mobile-percent").textContent = active ? `${this._pctMemo}%` : "";
+      mobile.querySelector(".sb-mobile-symbol").textContent = health === "error" ? "priority_high" : health === "done" ? "check" : "sync";
 
-      const unresolved = Number(this._unresolved || 0);
-      const showNote = unresolved > 0 && (hardDone || this._hadError);
+      const unresolved = last?.unresolved || 0;
+      const showNote = unresolved > 0 && !active;
       if (noteEl) {
         noteEl.classList.toggle("hide", !showNote);
         if (showNote) {
@@ -629,8 +660,8 @@
           noteEl.title = T("dashboard.syncbar.unresolvedTip", { count: unresolved });
         }
       }
-      const guards = Array.isArray(this._guards) ? this._guards : [];
-      const showGuards = guards.length > 0 && (hardDone || this._hadError);
+      const guards = last?.guards || [];
+      const showGuards = guards.length > 0 && !active;
       if (guardNote) {
         guardNote.classList.toggle("hide", !showGuards);
         if (showGuards) {
@@ -660,15 +691,10 @@
         step.classList.toggle("current", key === currentStep);
       }
 
-      const railBox = rail.getBoundingClientRect();
-      const flyBox = fly.getBoundingClientRect();
-      const railW = railBox.width || rail.clientWidth || 1;
-      const blocked = [textBox(label), textBox(phaseTextEl), ...[guardNote, noteEl, badge].map((node) => (node && !node.classList.contains("hide") ? node.getBoundingClientRect() : null))]
-        .filter((box) => box && box.right > box.left && box.bottom > flyBox.top && box.top < flyBox.bottom)
-        .map((box) => [box.left - railBox.left - FLY_BADGE_GAP, box.right - railBox.left + FLY_BADGE_GAP]);
-      const center = flyCenter(railW * this._pctMemo / 100, flyBox.width / 2, railW, blocked);
-      if (center != null) fly.style.left = center + "px";
-      fly.classList.toggle("hide", !(isRunning && this._pairText) || center == null);
+      const railW = rail.getBoundingClientRect().width || rail.clientWidth || 1;
+      const half = fly.getBoundingClientRect().width / 2;
+      fly.style.left = Math.max(half, Math.min(railW - half, railW * this._pctMemo / 100)) + "px";
+      fly.classList.toggle("hide", !(active && this._pairText));
     }
   }
 

@@ -1418,10 +1418,10 @@ __CW_NAV_PROFILE_MENU__
 <div id="cw-main-loading" role="status">[[t:dashboard.loading]]</div>
 <main id="layout">
   <section id="ops-card" class="card cw-main-card cw-main-card--sync">
-    <div class="title">[[t:dashboard.syncHub.title]]</div>
     <div class="ops-header cw-main-card-head">
-      <div class="cw-main-card-head-copy">
-        <h2>[[t:dashboard.syncHub.title]]</h2>
+      <div id="sync-heading" class="cw-main-card-head-copy">
+        <h2 class="sb-title">[[t:dashboard.syncbar.checking]]</h2>
+        <div class="sb-line"><p class="sb-detail"></p></div>
       </div>
       <div class="cw-main-card-head-side">
         <div id="conn-badges" class="vip-badges"></div>
@@ -1440,16 +1440,7 @@ __CW_NAV_PROFILE_MENU__
     </div>
 
     <div class="sync-status" style="display:none"><div id="sync-icon"></div><div id="sync-status-text"></div><span id="sched-inline" style="display:none"></span></div>
-    <div id="ux-progress">
-      <div class="sb-head">
-        <div class="sb-head-main">
-          <div>
-            <div class="sb-label">[[t:dashboard.progress.title]]</div>
-            <div class="sb-phase"><div class="sb-phase-text">[[t:dashboard.progress.waiting]]</div></div>
-          </div>
-        </div>
-        <div class="sb-head-side"><div class="sb-note hide"></div><div class="sb-badge">[[t:dashboard.progress.idle]]</div></div>
-      </div>
+    <div id="ux-progress" class="is-idle">
       <div class="sb-rail"><div class="sb-fill"></div><div class="sb-fly hide"></div></div>
       <div class="sb-steps"><span data-step="start">[[t:dashboard.progress.phase.start]]</span><span data-step="discovering">[[t:dashboard.progress.phase.discovering]]</span><span data-step="syncing">[[t:dashboard.progress.phase.syncing]]</span><span data-step="done">[[t:dashboard.progress.phase.done]]</span></div>
     </div><div id="ux-lanes"></div><div id="ux-spotlight"></div>

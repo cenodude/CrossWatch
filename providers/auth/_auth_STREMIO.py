@@ -3,13 +3,14 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping, MutableMapping
 from typing import Any, cast
 
 import requests
 
 from cw_platform.app_version import user_agent as http_user_agent
-from cw_platform.config_base import _decrypt_secret
+from cw_platform.config_base import _decrypt_secret, load_config, update_config
 from cw_platform.provider_instances import ensure_instance_block, normalize_instance_id, resolve_provider_block
 
 from ._auth_base import AuthManifest, AuthProvider, AuthStatus
@@ -17,6 +18,11 @@ from ._auth_base import AuthManifest, AuthProvider, AuthStatus
 __VERSION__ = "0.1"
 
 API_BASE = "https://api.strem.io/api"
+LINK_BASE = "https://link.stremio.com/api/v2"
+LINK_PAGE = "https://link.stremio.com"
+LINK_WAITING_CODE = 101
+LINK_EXPIRES_SEC = 300
+LINK_POLL_SEC = 5
 UA = http_user_agent("Stremio", override_env="CW_STREMIO_UA")
 
 
@@ -45,42 +51,151 @@ def is_configured(block: Mapping[str, Any] | None) -> bool:
     return bool(auth_key_value(block))
 
 
+def _pending(block: Mapping[str, Any] | None) -> dict[str, Any]:
+    raw = (block or {}).get("_pending_device")
+    return dict(raw) if isinstance(raw, Mapping) and str(raw.get("user_code") or "").strip() else {}
+
+
 def status_for_block(block: Mapping[str, Any] | None) -> dict[str, Any]:
-    return {
+    out: dict[str, Any] = {
         "connected": is_configured(block),
         "authenticated": is_configured(block),
         "auth_key_configured": is_configured(block),
+        "auth_method": active_method(block),
         "experimental": True,
     }
+    pending = _pending(block)
+    if pending and int(pending.get("expires_at") or 0) > int(time.time()):
+        out["pending"] = pending
+    return out
 
 
 def clear_auth(block: MutableMapping[str, Any]) -> None:
     block["auth_key"] = ""
-    block.pop("authKey", None)
+    for name in ("authKey", "auth_method", "_pending_device"):
+        block.pop(name, None)
+
+
+def _store_auth_key(block: MutableMapping[str, Any], key: str, method: str) -> None:
+    for name in ("authKey", "email", "password", "_pending_device"):
+        block.pop(name, None)
+    block["auth_key"] = key
+    block["auth_method"] = method
 
 
 def normalize_auth_method(value: Any, block: Mapping[str, Any] | None = None) -> str:
-    return "credentials"
+    raw = str(value or "").strip().lower().replace("-", "_")
+    if raw in {"device_code", "credentials"}:
+        return raw
+    return "credentials" if is_configured(block) else "device_code"
 
 
 def active_method(block: Mapping[str, Any] | None) -> str:
-    return "credentials"
+    return normalize_auth_method((block or {}).get("auth_method"), block)
 
 
 def set_active_method(block: MutableMapping[str, Any], method: str) -> str:
-    return "credentials"
+    block["auth_method"] = normalize_auth_method(method, block)
+    return str(block["auth_method"])
 
 
 def clear_oauth(block: MutableMapping[str, Any]) -> None:
     clear_auth(block)
 
 
-def start_device_code(cfg: dict[str, Any] | None, **_: Any) -> dict[str, Any]:
-    return {"ok": False, "status": "unsupported"}
+def _link_request(path: str, params: Mapping[str, str], timeout: float) -> tuple[dict[str, Any], int | None]:
+    try:
+        resp = requests.get(f"{LINK_BASE}/{path}", params=dict(params), headers={"Accept": "application/json", "User-Agent": UA}, timeout=timeout)
+    except requests.RequestException as exc:
+        raise StremioAuthError("Stremio link service is unreachable", reason="network_error") from exc
+    if resp.status_code == 429:
+        raise StremioAuthError("Stremio link service is busy", reason="slow_down", status_code=429)
+    if resp.status_code >= 400:
+        raise StremioAuthError("Stremio link service is unavailable", reason="network_error", status_code=resp.status_code)
+    data = _json_response(resp)
+    if not isinstance(data, Mapping):
+        raise StremioAuthError("Stremio returned an invalid response", reason="invalid_response")
+    error = data.get("error")
+    if error:
+        code = error.get("code") if isinstance(error, Mapping) else None
+        return {}, code if isinstance(code, int) else 0
+    result = data.get("result")
+    return (dict(result) if isinstance(result, Mapping) else {}), None
 
 
-def poll_device_code(cfg: dict[str, Any] | None, **_: Any) -> dict[str, Any]:
-    return {"ok": False, "status": "unsupported"}
+def start_device_code(cfg: dict[str, Any] | None = None, *, instance_id: Any = None, timeout: float = 12.0, **_: Any) -> dict[str, Any]:
+    inst = normalize_instance_id(instance_id)
+    try:
+        result, error = _link_request("create", {"type": "Create"}, timeout)
+    except StremioAuthError as exc:
+        return {"ok": False, "error": exc.reason, "instance": inst}
+    code = str(result.get("code") or "").strip()
+    if error is not None or not code.isalnum():
+        return {"ok": False, "error": "invalid_response", "instance": inst}
+    now = int(time.time())
+    pending = {
+        "user_code": code,
+        "verification_uri": f"{LINK_PAGE}/{code}",
+        "interval": LINK_POLL_SEC,
+        "expires_at": now + LINK_EXPIRES_SEC,
+        "created_at": now,
+    }
+
+    def save(current: dict[str, Any]) -> None:
+        ensure_instance_block(current, "stremio", inst)["_pending_device"] = pending
+
+    update_config(save)
+    return {"ok": True, "instance": inst, "expires_in": LINK_EXPIRES_SEC, **pending}
+
+
+def _finish_link(instance_id: str, code: str, auth_key: str = "") -> bool:
+    def save(current: dict[str, Any]) -> bool:
+        if _pending(_block(current, instance_id)).get("user_code") != code:
+            return False
+        block = ensure_instance_block(current, "stremio", instance_id)
+        if auth_key:
+            _store_auth_key(block, auth_key, "device_code")
+        else:
+            block.pop("_pending_device", None)
+        return True
+
+    return bool(update_config(save)[1])
+
+
+def poll_device_code(cfg: dict[str, Any] | None = None, *, instance_id: Any = None, timeout: float = 12.0, **_: Any) -> dict[str, Any]:
+    inst = normalize_instance_id(instance_id)
+
+    def answer(status: str) -> dict[str, Any]:
+        return {"ok": status == "authorized", "status": status, "instance": inst}
+
+    pending = _pending(_block(cfg if cfg is not None else load_config(), inst))
+    code = str(pending.get("user_code") or "")
+    if not code:
+        return answer("no_device_code")
+    if int(time.time()) >= int(pending.get("expires_at") or 0):
+        _finish_link(inst, code)
+        return answer("expired_token")
+    try:
+        result, error = _link_request("read", {"type": "Read", "code": code}, timeout)
+        if error == LINK_WAITING_CODE:
+            return answer("authorization_pending")
+        key = str(result.get("authKey") or "").strip()
+        if error is not None or not key:
+            _finish_link(inst, code)
+            return answer("invalid_response")
+        StremioClient({"stremio": {"auth_key": key}}).validate()
+    except StremioAuthError as exc:
+        if exc.reason == "invalid_credentials":
+            _finish_link(inst, code)
+            return answer("access_denied")
+        return answer("slow_down" if exc.reason == "slow_down" else "network_error")
+    return answer("authorized" if _finish_link(inst, code, key) else "no_device_code")
+
+
+def cancel_device_code(cfg: dict[str, Any] | None = None, *, instance_id: Any = None) -> dict[str, Any]:
+    inst = normalize_instance_id(instance_id)
+    code = str(_pending(_block(cfg if cfg is not None else load_config(), inst)).get("user_code") or "")
+    return {"ok": True, "cancelled": bool(code and _finish_link(inst, code)), "instance": inst}
 
 
 def refresh_token(cfg: dict[str, Any] | None = None, **_: Any) -> dict[str, Any]:
@@ -204,14 +319,14 @@ class StremioAuth(AuthProvider):
         return AuthManifest(
             name="STREMIO",
             label="Stremio",
-            flow="credentials",
+            flow="device_code",
             fields=[
-                {"key": "stremio.email", "label": "Email", "type": "text", "required": True},
-                {"key": "stremio.password", "label": "Password", "type": "password", "required": True},
+                {"key": "stremio.email", "label": "Email", "type": "text", "required": False},
+                {"key": "stremio.password", "label": "Password", "type": "password", "required": False},
             ],
             actions={"start": True, "finish": False, "refresh": False, "disconnect": True},
-            verify_url="https://www.stremio.com/login",
-            notes="Experimental internal Stremio account API. CrossWatch stores only the returned auth key.",
+            verify_url=LINK_PAGE,
+            notes="Device Code is preferred. Email and password also work. CrossWatch stores only the returned auth key.",
         )
 
     def capabilities(self) -> dict[str, Any]:
@@ -234,11 +349,7 @@ class StremioAuth(AuthProvider):
         inst = normalize_instance_id(instance_id)
         block = ensure_instance_block(cast(dict[str, Any], cfg), "stremio", inst)
         result = login(email, password)
-        insts = block.get("instances") if inst == "default" and isinstance(block.get("instances"), dict) else None
-        block.clear()
-        block["auth_key"] = str(result["auth_key"])
-        if isinstance(insts, dict):
-            block["instances"] = insts
+        _store_auth_key(block, str(result["auth_key"]), "credentials")
         return {"ok": True, "instance": inst}
 
     def start(
@@ -266,19 +377,32 @@ class StremioAuth(AuthProvider):
 def html() -> str:
     return r"""<div class="section" id="sec-stremio">
   <style>
+    #sec-stremio .hidden{display:none !important}
+    #sec-stremio .str-method-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;margin-top:14px}
+    #sec-stremio .str-methods{display:flex;gap:8px;min-width:0}
+    #sec-stremio .str-method{appearance:none;cursor:pointer;flex:1 1 0;padding:10px 12px;border-radius:10px;border:1px solid color-mix(in srgb,currentColor 18%,transparent);background:rgba(255,255,255,.03);color:inherit;font:inherit;display:flex;align-items:center;justify-content:center;gap:8px;transition:border-color .15s ease,background .15s ease}
+    #sec-stremio .str-method:hover{border-color:rgba(22,182,255,.5)}
+    #sec-stremio .str-method.active{border-color:rgba(114,44,254,.75);background:linear-gradient(135deg,rgba(114,44,254,.18),rgba(22,182,255,.10));box-shadow:0 0 12px rgba(114,44,254,.24)}
+    #sec-stremio .str-method .badge{display:inline-flex;align-items:center;line-height:1;font-size:.72em;text-transform:uppercase;letter-spacing:.05em;padding:3px 7px;border-radius:999px;background:rgba(22,182,255,.18);border:1px solid rgba(22,182,255,.42);color:#aee4ff}
+    #sec-stremio .str-actions{display:flex;align-items:center;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+    #sec-stremio .str-pane{margin-top:12px}
+    #sec-stremio .str-qc{padding:14px;border-radius:12px;border:1px solid rgba(114,44,254,.38);background:rgba(114,44,254,.07)}
+    #sec-stremio .str-qc-code{font-size:2em;font-weight:700;letter-spacing:.24em;padding:6px 0 6px .24em;color:#8fd9ff;text-align:center;font-variant-numeric:tabular-nums}
+    #sec-stremio .str-qc-meta{display:flex;justify-content:space-between;gap:12px;margin-top:6px}
     #sec-stremio .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
     #sec-stremio .inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
     #sec-stremio .msg{margin-left:auto;padding:8px 12px;border-radius:12px;border:1px solid rgba(0,255,170,.18);background:rgba(0,255,170,.08);color:#b9ffd7;font-weight:600}
     #sec-stremio .msg.warn{border-color:rgba(255,210,0,.18);background:rgba(255,210,0,.08);color:#ffe9a6}
     #sec-stremio .msg.hidden{display:none}
-    #sec-stremio #stremio_connect,#sec-stremio .stremio-addon-primary{background:linear-gradient(135deg,#722cfe,#16b6ff);border-color:rgba(114,44,254,.45);box-shadow:0 0 14px rgba(114,44,254,.32);color:#fff}
+    #sec-stremio #stremio_connect,#sec-stremio #stremio_device_start,#sec-stremio .stremio-addon-primary{background:linear-gradient(135deg,#722cfe,#16b6ff);border-color:rgba(114,44,254,.45);box-shadow:0 0 14px rgba(114,44,254,.32);color:#fff}
     #sec-stremio .stremio-addon{display:flex;flex-direction:column;gap:12px}
     #sec-stremio .stremio-addon [hidden]{display:none !important}
     #sec-stremio .stremio-addon-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
     #sec-stremio .stremio-addon-row .grow{flex:1 1 260px;min-width:0}
     #sec-stremio .stremio-addon-row a.btn{text-decoration:none}
     #sec-stremio .stremio-addon .msg{margin-left:0}
-    #sec-stremio .stremio-addon .btn.danger{background:#a8182e;border-color:rgba(255,107,107,.4)}
+    #sec-stremio .str-actions .btn.danger,#sec-stremio .stremio-addon .btn.danger{background:#a8182e;border-color:rgba(255,107,107,.4)}
+    @media(max-width:900px){#sec-stremio .str-method-row{grid-template-columns:1fr}#sec-stremio .str-actions{justify-content:flex-start}}
   </style>
   <div class="head" data-toggle-section="sec-stremio">
     <span class="chev"></span><strong>Stremio</strong>
@@ -289,7 +413,7 @@ def html() -> str:
         <div class="cw-panel-head">
           <div>
             <div class="cw-panel-title">Stremio <span class="badge feature-disabled">Experimental</span></div>
-            <div class="muted">Connect with a Stremio account. CrossWatch stores only the returned auth key.</div>
+            <div class="muted">Connect with Device Code or your Stremio email and password. CrossWatch stores only the returned auth key.</div>
           </div>
         </div>
         <div class="cw-subtiles" style="margin-top:2px">
@@ -298,18 +422,39 @@ def html() -> str:
         </div>
         <div class="cw-subpanels">
           <div class="cw-subpanel active" data-sub="auth">
-            <div class="grid2">
-              <div>
-                <label for="stremio_email">Email</label>
-                <input id="stremio_email" name="stremio_email" autocomplete="username" placeholder="user@example.com">
+            <div class="str-method-row">
+              <div class="str-methods" role="tablist" aria-label="Authentication method">
+                <button type="button" class="str-method active" data-method="device_code" role="tab" aria-selected="true">Device Code <span class="badge">Recommended</span></button>
+                <button type="button" class="str-method" data-method="credentials" role="tab" aria-selected="false">Email and password</button>
               </div>
-              <div>
-                <label for="stremio_password">Password</label>
-                <input id="stremio_password" name="stremio_password" type="password" autocomplete="current-password">
+              <div class="str-actions" data-method-actions="device_code">
+                <button id="stremio_device_start" class="btn" type="button">Connect Stremio</button>
+                <button id="stremio_device_cancel" class="btn danger hidden" type="button">Cancel</button>
+              </div>
+              <div class="str-actions hidden" data-method-actions="credentials">
+                <button id="stremio_connect" class="btn" type="button">Connect Stremio</button>
+              </div>
+            </div>
+            <div id="stremio_device_panel" class="str-pane">
+              <div id="stremio_qc_state" class="str-qc hidden">
+                <div class="str-qc-code" id="stremio_qc_code">----</div>
+                <div class="muted" id="stremio_qc_help">Open link.stremio.com, enter this code and sign in to approve CrossWatch.</div>
+                <div class="str-qc-meta"><span class="muted" id="stremio_qc_status">Waiting for approval&hellip;</span><span class="muted" id="stremio_qc_timer"></span></div>
+              </div>
+            </div>
+            <div id="stremio_credentials_panel" class="str-pane" style="display:none">
+              <div class="grid2">
+                <div>
+                  <label for="stremio_email">Email</label>
+                  <input id="stremio_email" name="stremio_email" autocomplete="username" placeholder="user@example.com">
+                </div>
+                <div>
+                  <label for="stremio_password">Password</label>
+                  <input id="stremio_password" name="stremio_password" type="password" autocomplete="current-password">
+                </div>
               </div>
             </div>
             <div class="inline">
-              <button id="stremio_connect" class="btn" type="button">Connect Stremio</button>
               <button id="stremio_disconnect" type="button" hidden aria-hidden="true" tabindex="-1"></button>
               <div id="stremio_msg" class="msg ok hidden" role="status" aria-live="polite"></div>
             </div>
@@ -355,6 +500,7 @@ __all__ = [
     "StremioClient",
     "active_method",
     "auth_key_value",
+    "cancel_device_code",
     "clear_auth",
     "clear_oauth",
     "html",

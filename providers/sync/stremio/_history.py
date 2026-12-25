@@ -12,13 +12,14 @@ from typing import Any
 
 import requests
 
-from cw_platform.id_map import ID_KEYS, coalesce_ids, minimal as id_minimal
+from cw_platform.id_map import ID_KEYS, coalesce_ids, episode_own_ids, minimal as id_minimal
 from providers.auth._auth_STREMIO import StremioAuthError
 from providers.sync._mod_common import build_op_result, unresolved_keys
 
 from ._common import (
     pick_record,
     canonical_item_key,
+    cleared_twins,
     datastore_get,
     datastore_put,
     default_record,
@@ -31,7 +32,6 @@ from ._common import (
     iso_from_epoch_ms,
     item_from_episode,
     item_from_movie_record,
-    library_records,
     native_record_ids,
     now_iso,
     now_ms,
@@ -51,11 +51,13 @@ from ._common import (
     tmdb_metadata_provider,
     update_cinemeta_entry,
     video_id_for_episode,
+    twin_ids,
 )
+from ._feed import library_records
 from providers.sync._log import log as cw_log
 
 CINEMETA_BASE = "https://v3-cinemeta.strem.io"
-CINEMETA_VIDEO_FIELDS = ("id", "season", "episode", "name", "title", "released", "thumbnail")
+CINEMETA_VIDEO_FIELDS = ("id", "season", "episode", "name", "title", "released", "thumbnail", "tvdb_id")
 RECENT_EPISODE_MS = 14 * 24 * 60 * 60 * 1000
 
 
@@ -202,7 +204,7 @@ def cinemeta_videos(adapter: Any, imdb: str, *, fresh: bool = False, strict: boo
     cache[imdb] = rows
     if rows:
         refreshed.add(imdb)
-        update_cinemeta_entry(imdb, videos=rows)
+        update_cinemeta_entry(imdb, videos=rows, video_fields=list(CINEMETA_VIDEO_FIELDS))
     return rows
 
 
@@ -710,7 +712,7 @@ def build_index(adapter: Any, **kwargs: Any) -> dict[str, dict[str, Any]]:
     setattr(adapter, "_stremio_tmdb_lookup_failed", False)
     unresolved_titles = 0
     held_episodes = 0
-    records = library_records(adapter, incremental=bool(kwargs.get("incremental")))
+    records = library_records(adapter)
     tick = read_progress(adapter, "history", len(records))
     for done, record in enumerate(records):
         tick(done)
@@ -845,7 +847,16 @@ def _apply_movie(record: dict[str, Any], item: Mapping[str, Any], watched: bool)
         state["timeOffset"] = 0
 
 
-def _matching_video_id(videos: list[Mapping[str, Any]], item: Mapping[str, Any], show_id: str) -> str:
+def _video_id_by_tvdb(videos: list[Mapping[str, Any]], item: Mapping[str, Any]) -> str:
+    ids, show_ids = item.get("ids"), item.get("show_ids")
+    if not isinstance(show_ids, Mapping) or not show_ids:
+        return ""
+    wanted = positive_int(episode_own_ids(ids if isinstance(ids, Mapping) else {}, show_ids).get("tvdb"))
+    found = [str(video.get("id") or "").strip() for video in videos if wanted and positive_int(video.get("tvdb_id")) == wanted]
+    return found[0] if len(found) == 1 else ""
+
+
+def _video_id_by_number(videos: list[Mapping[str, Any]], item: Mapping[str, Any], show_id: str) -> str:
     video_ids = [str(v.get("id") or "").strip() for v in videos]
     video_id = video_id_for_episode(item, show_id)
     if video_id and video_id in video_ids:
@@ -853,6 +864,38 @@ def _matching_video_id(videos: list[Mapping[str, Any]], item: Mapping[str, Any],
     season = season_int(item.get("season"))
     episode = positive_int(item.get("episode"))
     return next((str(v.get("id") or "").strip() for v in videos if season is not None and season_int(v.get("season")) == season and positive_int(v.get("episode")) == episode), "")
+
+
+def _matching_video_id(videos: list[Mapping[str, Any]], item: Mapping[str, Any], show_id: str) -> str:
+    return _video_id_by_number(videos, item, show_id) or _video_id_by_tvdb(videos, item)
+
+
+def resolved_episode(adapter: Any, show_id: str, item: Mapping[str, Any]) -> dict[str, Any]:
+    out = dict(item)
+    imdb = imdb_id(show_id)
+    ids, show_ids = item.get("ids"), item.get("show_ids")
+    if not imdb or not isinstance(ids, Mapping) or not isinstance(show_ids, Mapping) or not episode_own_ids(ids, show_ids).get("tvdb"):
+        return out
+    if getattr(adapter, "_stremio_cinemeta_down", False):
+        return out
+    try:
+        videos = cinemeta_videos(adapter, imdb)
+        if _video_id_by_number(videos, item, show_id):
+            return out
+        if read_cinemeta_entry(imdb).get("video_fields") != list(CINEMETA_VIDEO_FIELDS):
+            videos = cinemeta_videos(adapter, imdb, fresh=True)
+    except EpisodeIndexUnavailable:
+        setattr(adapter, "_stremio_cinemeta_down", True)
+        return out
+    except Exception:
+        return out
+    video_id = _matching_video_id(videos, item, show_id)
+    video = next((row for row in videos if str(row.get("id") or "").strip() == video_id), None) if video_id.startswith(f"{show_id}:") else None
+    season = season_int(video.get("season")) if video else None
+    episode = positive_int(video.get("episode")) if video else None
+    if season is None or not episode:
+        return out
+    return {**out, "season": season, "episode": episode, "_stremio_video_id": video_id}
 
 
 def _refreshed_videos(adapter: Any, record: Mapping[str, Any], watched_value: Any, reconstructed: bool) -> list[Mapping[str, Any]]:
@@ -948,7 +991,8 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], watched: bool, *, d
             alternates.setdefault(stremio_id, legacy_id)
         grouped.setdefault((stremio_id, "movie" if typ == "movie" else "series"), []).append((key, item, typ))
     if grouped and not dry_run:
-        ids = list(dict.fromkeys([stremio_id for stremio_id, _item_type in grouped] + list(alternates.values())))
+        twins_wanted = [twin for (_id, item_type), ops in grouped.items() if watched and item_type == "movie" for _key, item, _typ in ops for twin in twin_ids(item)]
+        ids = list(dict.fromkeys([stremio_id for stremio_id, _item_type in grouped] + list(alternates.values()) + twins_wanted))
         try:
             current = {record_id(row): copy.deepcopy(dict(row)) for row in datastore_get(adapter, ids=ids, all_records=False)}
         except StremioAuthError as exc:
@@ -986,20 +1030,24 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], watched: bool, *, d
                     continue
                 applied.append((key, item))
         prepared: list[tuple[dict[str, Any], list[tuple[str, dict[str, Any]]]]] = []
+        twins: dict[str, list[dict[str, Any]]] = {}
         for record, item_type, applied in selected.values():
             if applied:
                 if item_type == "series":
                     _apply_series_history_timestamp(record, [item for _key, item in applied], watched)
+                elif watched:
+                    twins[record_id(record)] = [row for row in cleared_twins(current.values(), record, applied[-1][1], before=epoch_ms(state_of(record).get("lastWatched")))
+                                                if record_id(row) not in selected]
                 prepared.append((record, applied))
         pending = prepared
         if prepared:
             try:
-                datastore_put(adapter, [record for record, _ops in prepared])
+                datastore_put(adapter, [row for record, _ops in prepared for row in (record, *twins.get(record_id(record), ()))])
             except Exception:
                 pending = []
                 for record, ops in prepared:
                     try:
-                        datastore_put(adapter, [record])
+                        datastore_put(adapter, [record, *twins.get(record_id(record), ())])
                     except StremioAuthError as exc:
                         for key, item in ops:
                             entry = _api_failure(item, key, exc, "stremio_history_write_failed")

@@ -994,21 +994,19 @@
         "crosswatchChecksKodiAndJsonRpc": "CrossWatch checks Kodi and JSON-RPC versions"
       },
       "stremio": {
-        "connectWithStremioAccount": "Connect with Stremio account",
         "scrobbling": "Scrobbling",
         "installTheCrosswatchAddOn": "Install the CrossWatch add-on",
         "stremioAuthentication": "Stremio Authentication",
-        "connectWithYourStremioAccountCrosswatch": "Connect with your Stremio account. CrossWatch stores only the returned auth key.",
         "stremioScrobbling": "Stremio Scrobbling",
         "letStremioReportPlaybackToCrosswatch": "Let Stremio report playback to CrossWatch through an add-on.",
         "connectToStremio": "Connect to Stremio",
-        "enterYourStremioEmailAndPassword": "Enter your Stremio email and password once. CrossWatch exchanges them for an auth key and does not retain the password.",
-        "enterAccount": "Enter account",
-        "useYourStremioEmailAndPassword": "Use your Stremio email and password",
-        "exchangeKey": "Exchange key",
-        "crosswatchRequestsAnAuthKey": "CrossWatch requests an auth key",
         "storeKey": "Store key",
-        "onlyTheAuthKeyIsSaved": "Only the auth key is saved"
+        "onlyTheAuthKeyIsSaved": "Only the auth key is saved",
+        "deviceOrAccount": "Connect with device code or account",
+        "connectWithDeviceOrAccount": "Connect Stremio with device code or email and password.",
+        "journey": "Connect with a Device Code (recommended) or enter your Stremio email and password. CrossWatch stores only the returned auth key, never your password.",
+        "useDeviceOrAccount": "Use Device Code or email and password",
+        "approveOrSignIn": "Approve the code at Stremio or sign in"
       },
       "kitsu": {
         "connectYourKitsuAccount": "Connect your Kitsu account",
@@ -1625,7 +1623,10 @@
         "confirmNew": "Create a new add-on URL? The installed add-on stops working until you install it again.",
         "newUrl": "New Stremio add-on URL created",
         "confirmOff": "Turn off the Stremio scrobble add-on? You can then remove it in Stremio.",
-        "off": "Stremio scrobble add-on turned off"
+        "off": "Stremio scrobble add-on turned off",
+        "withAccount": "Connected with email and password",
+        "open": "Open link.stremio.com, enter this code and sign in to approve CrossWatch.",
+        "popup": "Popup blocked - open link.stremio.com and enter the code."
       },
       "requestFailedShort": "Request failed",
       "codeExpiredStart": "Link code expired. Start again.",

@@ -29,7 +29,7 @@ async function open(t, theme, viewport = {width: 1100, height: 260}) {
       return route.fulfill({contentType, body: await readFile(new URL(".." + url.pathname, import.meta.url), "utf8")});
     }
     const links = [...SHARED, THEMES[theme].sheet].map(name => `<link rel="stylesheet" href="/assets/${name}">`).join("");
-    return route.fulfill({contentType: "text/html", body: `<!doctype html><html ${THEMES[theme].attributes}><head><meta name="viewport" content="width=device-width,initial-scale=1">${links}<style>*{transition:none!important}</style></head><body style="padding:24px"><div id="ux-progress" style="max-width:900px"></div><script src="/assets/js/syncbar.js"></script></body></html>`});
+    return route.fulfill({contentType: "text/html", body: `<!doctype html><html ${THEMES[theme].attributes}><head><meta name="viewport" content="width=device-width,initial-scale=1">${links}<style>*{transition:none!important}</style></head><body style="padding:24px"><div id="sync-heading"></div><div id="ux-progress" style="max-width:900px"></div><script src="/assets/js/syncbar.js"></script></body></html>`});
   });
   await page.goto("https://bar.test/");
   await page.evaluate(() => {
@@ -44,16 +44,16 @@ async function open(t, theme, viewport = {width: 1100, height: 260}) {
 const layoutAt = (page, progress) => page.evaluate(value => {
   window.bar.fromSummary({running: true, _phase: {apply: {total: 1554, done: 0, progress: value, final: false}}});
   const box = selector => document.querySelector(selector).getBoundingClientRect();
-  const [fly, badge, rail, fill] = [".sb-fly", ".sb-badge", ".sb-rail", ".sb-fill"].map(box);
-  return {fly: {left: fly.left, right: fly.right, top: fly.top, bottom: fly.bottom}, badge: {left: badge.left, top: badge.top, bottom: badge.bottom}, rail: {left: rail.left, right: rail.right, width: rail.width}, fill: {width: fill.width, height: fill.height}};
+  const [fly, card, rail, fill] = [".sb-fly", "#ux-progress", ".sb-rail", ".sb-fill"].map(box);
+  return {fly: {left: fly.left, right: fly.right, top: fly.top, bottom: fly.bottom}, card: {top: card.top}, rail: {left: rail.left, right: rail.right, width: rail.width}, fill: {width: fill.width, height: fill.height}};
 }, progress);
 
 for (const theme of Object.keys(THEMES)) {
-  test(`${theme}: the bar fills and the pair label stays clear of the badge`, async t => {
+  test(`${theme}: the bar fills and the pair label stays inside the card`, async t => {
     const page = await open(t, theme);
     for (const progress of [0, 0.25, 0.5, 0.75, 1]) {
       const box = await layoutAt(page, progress);
-      assert.ok(box.fly.right <= box.badge.left, `label reaches the badge at ${progress}: ${box.fly.right} > ${box.badge.left}`);
+      assert.ok(box.fly.right <= box.rail.right + 1 && box.fly.top >= box.card.top, `label leaves the card at ${progress}`);
       assert.ok(box.fly.left >= box.rail.left - 1, `label leaves the rail at ${progress}`);
       assert.ok(box.fill.height > 0, "the bar has height");
       assert.ok(Math.abs(box.fill.width - box.rail.width * (67 + 30 * progress) / 100) < 12, `the fill does not match ${progress}: ${box.fill.width}`);
@@ -61,23 +61,15 @@ for (const theme of Object.keys(THEMES)) {
   });
 }
 
-for (const theme of Object.keys(THEMES)) {
-  test(`${theme}: the pair label never covers the status text`, async t => {
-    const page = await open(t, theme);
-    for (const summary of [{running: true, timeline: {start: true}}, {running: true, timeline: {start: true, pre: true}}]) {
-      const box = await page.evaluate(value => {
-        window.bar._pctMemo = 0;
-        window.bar._phaseMemo = 0;
-        window.bar.fromSummary(value);
-        const range = document.createRange();
-        range.selectNodeContents(document.querySelector(".sb-phase-text"));
-        const fly = document.querySelector(".sb-fly");
-        return {fly: fly.getBoundingClientRect().left, hidden: fly.classList.contains("hide"), text: range.getBoundingClientRect().right};
-      }, summary);
-      assert.ok(box.hidden || box.fly >= box.text, `label covers the status text: ${box.fly} < ${box.text}`);
-    }
-  });
-}
+test("the progress bar only shows during a run", async t => {
+  const page = await open(t, "flat-dark");
+  assert.equal(await page.locator("#ux-progress").isVisible(), true);
+  await page.evaluate(() => window.bar.fromSummary({running: false, exit_code: 0, finished_at: Math.floor(Date.now() / 1000) - 720, unresolved: 2, timeline: {done: true}, features: {history: {added: 4}}}));
+  assert.equal(await page.locator("#ux-progress").isVisible(), false);
+  assert.equal(await page.locator(".sb-title").textContent(), "Attention needed");
+  assert.match(await page.locator(".sb-detail").textContent(), /^Last sync .+ · 4 changes$/);
+  assert.equal(await page.locator("#sync-heading .sb-note:not(.hide)").textContent(), "2 unresolved");
+});
 
 test("the page does not scroll sideways on a phone", async t => {
   const page = await open(t, "flat-dark", {width: 390, height: 420});

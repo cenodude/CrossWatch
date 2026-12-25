@@ -994,21 +994,19 @@
         "crosswatchChecksKodiAndJsonRpc": "CrossWatch 会检查 Kodi 和 JSON-RPC 版本"
       },
       "stremio": {
-        "connectWithStremioAccount": "使用 Stremio 账号连接",
         "scrobbling": "播放记录上报",
         "installTheCrosswatchAddOn": "安装 CrossWatch 插件",
         "stremioAuthentication": "Stremio 验证",
-        "connectWithYourStremioAccountCrosswatch": "使用你的 Stremio 账号连接。CrossWatch 只会保存回传的验证密钥。",
         "stremioScrobbling": "Stremio 播放记录上报",
         "letStremioReportPlaybackToCrosswatch": "让 Stremio 通过插件向 CrossWatch 报告播放状态。",
         "connectToStremio": "连接到 Stremio",
-        "enterYourStremioEmailAndPassword": "输入一次你的 Stremio 电子邮件和密码。CrossWatch 会用它们换取验证密钥，且不会保留密码。",
-        "enterAccount": "输入账号",
-        "useYourStremioEmailAndPassword": "使用你的 Stremio 电子邮件和密码",
-        "exchangeKey": "换取密钥",
-        "crosswatchRequestsAnAuthKey": "CrossWatch 请求验证密钥",
         "storeKey": "保存密钥",
-        "onlyTheAuthKeyIsSaved": "只会保存验证密钥"
+        "onlyTheAuthKeyIsSaved": "只会保存验证密钥",
+        "deviceOrAccount": "使用设备代码或账号连接",
+        "connectWithDeviceOrAccount": "使用设备代码或电子邮件和密码连接 Stremio。",
+        "journey": "使用设备代码连接（建议）或输入你的 Stremio 电子邮件和密码。CrossWatch 只会保存回传的验证密钥，绝不保存密码。",
+        "useDeviceOrAccount": "使用设备代码或电子邮件和密码",
+        "approveOrSignIn": "在 Stremio 批准代码或登录"
       },
       "kitsu": {
         "connectYourKitsuAccount": "连接你的 Kitsu 账号",
@@ -1625,7 +1623,10 @@
         "confirmNew": "要创建新的插件 URL 吗？已安装的插件会停止运作，直到你重新安装为止。",
         "newUrl": "已创建新的 Stremio 插件 URL",
         "confirmOff": "要关闭 Stremio 播放记录上报插件吗？之后你可以在 Stremio 中移除它。",
-        "off": "Stremio 播放记录上报插件已关闭"
+        "off": "Stremio 播放记录上报插件已关闭",
+        "withAccount": "已使用电子邮件和密码连接",
+        "open": "打开 link.stremio.com，输入此代码并登录以批准 CrossWatch。",
+        "popup": "弹出窗口被屏蔽 - 请打开 link.stremio.com 并输入代码。"
       },
       "requestFailedShort": "请求失败",
       "codeExpiredStart": "链接代码已过期。请重新开始。",

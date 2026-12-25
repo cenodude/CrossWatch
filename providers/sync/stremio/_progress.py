@@ -11,22 +11,31 @@ from providers.auth._auth_STREMIO import StremioAuthError
 from providers.sync._mod_common import build_op_result, unresolved_keys
 from providers.sync._progress_policy import select_progress_record
 
+from ._history import resolved_episode
 from ._common import (
+    WRITE_CHUNK,
     canonical_item_key,
+    cleared_twins,
+    datastore_get,
+    datastore_put,
+    default_record,
+    epoch_ms,
     imdb_ids_from_item,
     imdb_id,
     ids_from_stremio_id,
     iso_from_epoch_ms,
     item_from_episode,
     item_from_movie_record,
-    library_records,
     now_iso,
+    now_ms,
+    pick_record,
     positive_int,
     season_int,
     native_record_ids,
+    read_cinemeta_entry,
     read_drop_summary,
     read_progress,
-    read_merge_write,
+    record_id,
     record_read_drop,
     reset_read_drop_report,
     state_of,
@@ -35,8 +44,10 @@ from ._common import (
     poster_url_from_item,
     tmdb_metadata_provider,
     to_int,
+    twin_ids,
     video_id_for_episode,
 )
+from ._feed import library_records
 from providers.sync._log import log as cw_log
 
 MAX_STREMIO_PROGRESS_DURATION_MS = 24 * 60 * 60 * 1000
@@ -225,6 +236,12 @@ def parse_movie_progress_record(record: Mapping[str, Any]) -> dict[str, Any] | N
     return item
 
 
+def _tvdb_episode_id(show_id: str, video_id: str) -> Any:
+    imdb = imdb_id(show_id)
+    videos = read_cinemeta_entry(imdb).get("videos") if imdb else None
+    return next((row.get("tvdb_id") for row in videos if isinstance(row, Mapping) and row.get("id") == video_id), None) if isinstance(videos, list) else None
+
+
 def parse_episode_progress_record(record: Mapping[str, Any]) -> dict[str, Any] | None:
     state = state_of(record)
     position = to_int(state.get("timeOffset"))
@@ -247,7 +264,7 @@ def parse_episode_progress_record(record: Mapping[str, Any]) -> dict[str, Any] |
         video_id = f"{show_id}:{season}:{episode}"
     if not show_id or not ids_from_stremio_id(show_id, "series") or season is None or not episode:
         return None
-    item = item_from_episode(show_id, season, episode, record, {"id": video_id, "season": season, "episode": episode})
+    item = item_from_episode(show_id, season, episode, record, {"id": video_id, "season": season, "episode": episode, "tvdb_id": _tvdb_episode_id(show_id, video_id)})
     if not item:
         return None
     item["progress_ms"] = position
@@ -265,7 +282,7 @@ def parse_episode_progress_record(record: Mapping[str, Any]) -> dict[str, Any] |
 def build_index(adapter: Any, **kwargs: Any) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     reset_read_drop_report(adapter, "progress")
-    records = library_records(adapter, incremental=bool(kwargs.get("incremental")))
+    records = library_records(adapter)
     tick = read_progress(adapter, "progress", len(records))
     for done, record in enumerate(records):
         tick(done)
@@ -341,12 +358,22 @@ def _apply_progress(record: dict[str, Any], item: Mapping[str, Any], clear: bool
         episode = positive_int(item.get("episode"))
         if not video_id or season is None or not episode:
             return "stremio_episode_unresolved"
+        if not clear and str(state.get("video_id") or "") != video_id:
+            state["overallTimeWatched"] = (positive_int(state.get("overallTimeWatched")) or 0) + (positive_int(state.get("timeWatched")) or 0)
+            state["timeWatched"] = 0
+            state["flaggedWatched"] = 0
         state["video_id"] = video_id
         state["season"] = season
         state["episode"] = episode
     state["timeOffset"] = int(position)
     if duration:
         state["duration"] = int(duration)
+    if not clear:
+        played = epoch_ms(item.get("progress_at"))
+        if played and played > (epoch_ms(state.get("lastWatched")) or 0):
+            state["lastWatched"] = iso_from_epoch_ms(played)
+        if record.get("removed") and position > 0:
+            record["temp"] = True
     record["_mtime"] = now_iso()
     return None
 
@@ -363,7 +390,19 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], clear: bool, *, dry
     confirmed: list[str] = []
     unresolved: list[dict[str, Any]] = []
     results: list[dict[str, Any]] = []
+    planned: list[tuple[str, dict[str, Any], str, str, str | None]] = []
     attempted = 0
+
+    def reject(entry: dict[str, Any]) -> None:
+        unresolved.append(entry)
+        results.append(entry)
+
+    def failed(key: str, item: Mapping[str, Any], exc: Exception) -> None:
+        if isinstance(exc, StremioAuthError):
+            reject(_api_failure(item, key, exc, "stremio_progress_write_failed"))
+        else:
+            reject({"status": "failed", "reason": "stremio_progress_write_failed", "item": id_minimal(item), "key": key, "canonical_key": key})
+
     for item in [dict(x or {}) for x in items or [] if isinstance(x, Mapping)]:
         key = canonical_item_key(item)
         typ = str(item.get("type") or id_minimal(item).get("type") or "").strip().lower()
@@ -371,37 +410,67 @@ def _write(adapter: Any, items: Iterable[Mapping[str, Any]], clear: bool, *, dry
         item = _metadata_enriched(adapter, item, typ, write=True)
         stremio_id = stremio_write_id_for_item(item)
         if not stremio_id or typ not in {"movie", "episode", "episodes"}:
-            entry = _unresolved(item, "stremio_id_missing", key)
-            unresolved.append(entry)
-            results.append(entry)
+            reject(_unresolved(item, "stremio_id_missing", key))
             continue
         attempted += 1
         if dry_run:
             confirmed.append(key)
             results.append({"status": "dry_run", "item": id_minimal(item), "canonical_key": key})
             continue
-        try:
-            def mutate(record: dict[str, Any]) -> None:
-                reason = _apply_progress(record, item, clear)
-                if reason:
-                    raise ValueError(reason)
+        planned.append((key, item, "movie" if typ == "movie" else "series", stremio_id, legacy_id if legacy_id != stremio_id else None))
 
-            read_merge_write(adapter, stremio_id, "movie" if typ == "movie" else "series", item, mutate, alternate_id=legacy_id)
-        except ValueError as exc:
-            entry = _unresolved(item, str(exc) or "stremio_progress_write_failed", key)
-            unresolved.append(entry)
-            results.append(entry)
+    for start in range(0, len(planned), WRITE_CHUNK):
+        batch = planned[start:start + WRITE_CHUNK]
+        ids = list(dict.fromkeys([row[3] for row in batch] + [row[4] for row in batch if row[4]] + [twin for row in batch for twin in twin_ids(row[1])]))
+        try:
+            current = datastore_get(adapter, ids=ids, all_records=False)
+        except Exception as exc:
+            for key, item, *_rest in batch:
+                failed(key, item, exc)
             continue
-        except StremioAuthError as exc:
-            entry = _api_failure(item, key, exc, "stremio_progress_write_failed")
-            unresolved.append(entry)
-            results.append(entry)
-            continue
-        except Exception:
-            entry = {"status": "failed", "reason": "stremio_progress_write_failed", "item": id_minimal(item), "key": key, "canonical_key": key}
-            unresolved.append(entry)
-            results.append(entry)
-            continue
-        confirmed.append(key)
-        results.append({"status": "applied", "item": id_minimal(item), "canonical_key": key})
+
+        selected: dict[str, tuple[dict[str, Any], list[tuple[str, dict[str, Any]]]]] = {}
+        twins: dict[str, dict[str, dict[str, Any]]] = {}
+        for key, item, record_type, stremio_id, legacy_id in batch:
+            found = pick_record(current, stremio_id, legacy_id)
+            rid = record_id(found) if found else stremio_id
+            record, applied = selected.get(rid) or (found or default_record(stremio_id, record_type, item), [])
+            if not isinstance(record.get("state"), dict):
+                record["state"] = {}
+            try:
+                target = resolved_episode(adapter, record_id(record), item) if record_type == "series" else item
+                reason = _apply_progress(record, target, clear)
+            except Exception as exc:
+                failed(key, item, exc)
+                continue
+            if reason:
+                reject(_unresolved(item, reason, key))
+                continue
+            applied.append((key, item))
+            selected[rid] = (record, applied)
+            before = None if clear else epoch_ms(item.get("progress_at")) or now_ms()
+            twins.setdefault(rid, {}).update({record_id(row): row for row in cleared_twins(current, record, item, before=before, same_episode=clear)})
+
+        def with_twins(record: dict[str, Any]) -> list[dict[str, Any]]:
+            return [record, *(row for twin, row in twins.get(record_id(record), {}).items() if twin not in selected)]
+
+        written = list(selected.values())
+        if written:
+            try:
+                datastore_put(adapter, [row for record, _ops in written for row in with_twins(record)])
+            except Exception:
+                retried = []
+                for record, ops in written:
+                    try:
+                        datastore_put(adapter, with_twins(record))
+                    except Exception as exc:
+                        for key, item in ops:
+                            failed(key, item, exc)
+                        continue
+                    retried.append((record, ops))
+                written = retried
+        for _record, ops in written:
+            for key, item in ops:
+                confirmed.append(key)
+                results.append({"status": "applied", "item": id_minimal(item), "canonical_key": key})
     return build_op_result(ok=not unresolved, count=len(confirmed), confirmed_keys=confirmed, unresolved_keys=unresolved_keys(unresolved, canonical_item_key), unresolved=unresolved, results=results, attempted=attempted)
