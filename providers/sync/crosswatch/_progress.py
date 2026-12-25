@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from cw_platform.id_map import migrate_media_key, canonical_key
+from providers.sync._progress_policy import as_epoch
 
 from ._common import (
     _capture_mode,
@@ -321,8 +322,10 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]]) -> tuple[int, list[dic
         old_percent = _as_float((existing or {}).get("progress_percent"))
         new_ts = str(accepted.get("progress_at") or "")
         old_ts = str((existing or {}).get("progress_at") or "")
+        new_at, old_at = as_epoch(new_ts), as_epoch(old_ts)
         should_write = (
             existing is None
+            or (new_at is not None and old_at is not None and new_at > old_at)
             or (new_ms is not None and (old_ms is None or new_ms > old_ms or (new_ms == old_ms and new_ts and old_ts <= new_ts)))
             or (new_ms is None and new_percent is not None and (old_percent is None or new_percent > old_percent or (abs(new_percent - old_percent) <= 0.001 and new_ts and old_ts <= new_ts)))
         )

@@ -128,6 +128,7 @@ OUTCOMES = {
     "invalid_progress": ("Invalid playback progress", "The source progress cannot be represented by the destination. Check the position, runtime and media metadata before retrying."),
     "rewatch_window": rewatch_window_text(),
     "playing_now": ("Playing now", "This title is playing on a media server right now, so its resume point was not written. The next sync after playback stops writes it."),
+    "already_completed": ("Already watched", "This title was finished after this resume point was saved, so the old resume point was not written. A newer play is synced as usual."),
     "unsupported_item": ("Item cannot be written", "The item could not be converted into a supported destination request. Check its media type and required metadata before retrying."),
     "nuvio_other_library_status": ("Already tracked in Nuvio", "Nuvio keeps the watchlist as the plan to watch status. This title already has another status in the Nuvio library, so it cannot be put on the watchlist."),
     "nuvio_id_conflict": ("Nuvio IDs disagree", "The available IDs do not identify a consistent Nuvio library entry. Check the mapping before retrying removal."),

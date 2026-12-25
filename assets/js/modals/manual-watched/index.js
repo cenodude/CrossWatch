@@ -218,6 +218,8 @@ export default {
       plays: new Map(),
       rmPlays: new Set(),
       rmEpisodes: new Set(),
+      rmWhole: false,
+      rmSeasons: new Set(),
       rmRatings: new Set(),
       rmOff: new Set(),
       rmOpen: "",
@@ -564,7 +566,18 @@ export default {
       clearPicks();
       state.extraSeason = "";
       state.extraEpisode = "";
+      state.removeKind = "";
+      state.rmTargets = {};
+      state.plays = new Map();
+      state.rmPlays = new Set();
+      state.rmEpisodes = new Set();
+      state.rmWhole = false;
+      state.rmSeasons = new Set();
+      state.rmRatings = new Set();
+      state.rmOff = new Set();
+      state.rmOpen = "";
     };
+    const titleToken = () => `${isShow() ? "show" : "movie"}:${state.selectedItem?.tmdb || ""}`;
     const oneScore = () => state.mode === "rate" && contextSeason() != null && pickingEpisodes() && !!state.actions.rating && !state.actions.history;
     const savedScore = () => {
       const part = heldPart("rating");
@@ -866,8 +879,13 @@ export default {
     const heldEpisodes = (key) => (heldPart(key)?.episodes || []).filter((row) => (row.present || []).length && inContext(row));
     const heldSeasons = () => contextEpisode() != null ? [] : (heldPart("rating")?.seasons || []).filter((row) => (row.present || []).length && (contextSeason() == null || Number(row.season) === contextSeason()));
     const titlePresent = (key) => contextSeason() == null ? (heldPart(key)?.present || []) : [];
+    const heldWhole = () => {
+      const whole = isShow() && contextSeason() == null ? heldPart("history")?.whole : null;
+      return whole && (whole.present || []).length ? whole : null;
+    };
+    const heldWatchedSeasons = () => !isShow() || contextEpisode() != null ? [] : (heldPart("history")?.seasons || []).filter((row) => (row.present || []).length && (contextSeason() == null || Number(row.season) === contextSeason()));
     const removeKinds = () => ["history", "rating", "watchlist", "collection"].filter((key) => {
-      if (key === "history") return isShow() ? heldEpisodes("history").length > 0 : titlePresent("history").length > 0;
+      if (key === "history") return isShow() ? !!heldWhole() || heldWatchedSeasons().length > 0 || heldEpisodes("history").length > 0 : titlePresent("history").length > 0;
       if (key === "rating") return titlePresent("rating").length > 0 || heldEpisodes("rating").length > 0 || heldSeasons().length > 0;
       return titlePresent(key).length > 0;
     });
@@ -882,10 +900,16 @@ export default {
     const loadRemoveTargets = async () => {
       const ia = IA();
       if (!ia?.targets || Object.keys(state.rmTargets).length) return;
+      const token = titleToken();
       const kinds = Object.values(REMOVE_FEATURES);
       const typeFor = (feature) => !isShow() ? "movie" : feature === "history" || contextEpisode() != null ? "episode" : contextSeason() != null && feature === "ratings" ? "season" : "show";
       const found = await Promise.all(kinds.map((feature) => ia.targets(feature, ia.targetQuery({ ...baseTitle(), type: typeFor(feature) })).catch(() => ({ rows: [], others: [] }))));
+      const partTargets = (held, type) => held ? ia.targets("history", ia.targetQuery({ ...baseTitle(), type })).catch(() => ({ rows: [], others: [] })) : null;
+      const [whole, season] = await Promise.all([partTargets(!!heldWhole(), "show"), partTargets(heldWatchedSeasons().length > 0, "season")]);
+      if (titleToken() !== token) return;
       state.rmTargets = Object.fromEntries(kinds.map((feature, index) => [feature, [...(found[index].rows || []), ...(found[index].others || [])]]));
+      if (whole) state.rmTargets.whole = [...(whole.rows || []), ...(whole.others || [])];
+      if (season) state.rmTargets.season = [...(season.rows || []), ...(season.others || [])];
       render();
     };
     const PLAY_MATCH_SECONDS = 300;
@@ -901,15 +925,17 @@ export default {
     };
     const loadPlays = async (key) => {
       if (state.plays.has(key) || !tmdbKey()) return;
-      state.plays.set(key, { loading: true });
+      const plays = state.plays;
+      plays.set(key, { loading: true });
       const [season, episode] = key ? key.split(":") : [];
       const scope = window.CW?.ProfileViewAs?.scope || String;
       try {
         const data = await fjson(scope(`/api/profile/title/plays?tmdb=${encodeURIComponent(tmdbKey())}${key ? `&season=${encodeURIComponent(season)}&episode=${encodeURIComponent(episode)}` : ""}`));
-        state.plays.set(key, { rows: (Array.isArray(data.plays) ? data.plays : []).map(pruneRow).filter((play) => !onlyKey || (play.present || []).length) });
+        plays.set(key, { rows: (Array.isArray(data.plays) ? data.plays : []).map(pruneRow).filter((play) => !onlyKey || (play.present || []).length) });
       } catch (err) {
-        state.plays.set(key, { error: String(err?.message || T("library.quickAdd.flow.playsFailed")) });
+        plays.set(key, { error: String(err?.message || T("library.quickAdd.flow.playsFailed")) });
       }
+      if (plays !== state.plays) return;
       pickAskedPlay(key);
       settleSame();
       landDirect();
@@ -921,12 +947,19 @@ export default {
       const out = new Map();
       const add = (ref, item, line, dedupe) => {
         const all = dedupe.startsWith("all|");
-        if (!rmTarget(feature, ref)) return;
+        if (!rmTarget(dedupe === "whole" ? "whole" : state.removeKind === "history" && dedupe.startsWith("season|") ? "season" : feature, ref)) return;
         const key = `${dedupe}|${providerKey(ref)}`;
         if (!out.has(key)) out.set(key, { ref: { provider: String(ref.provider || "").toUpperCase(), instance: String(ref.instance || "default") }, item, line, all, rating: ref.rating ?? null });
       };
       const what = (key) => key ? epCode(...key.split(":").map(Number)) : "";
       if (state.removeKind === "history") {
+        const whole = state.rmWhole ? heldWhole() : null;
+        const show = baseTitle();
+        for (const ref of whole?.present || []) add(ref, { ...show, ids: { ...whole.ids, ...show.ids } }, T("library.quickAdd.flow.rmWholeShow"), "whole");
+        for (const row of heldWatchedSeasons().filter((entry) => state.rmSeasons.has(String(entry.season)))) {
+          const part = baseSeason(row.season);
+          for (const ref of row.present) add(ref, { ...part, show_ids: { ...row.ids, ...part.show_ids } }, T("library.quickAdd.flow.rmWholeSeason", {what: seasonName(row.season)}), `season|${row.season}`);
+        }
         for (const pick of state.rmPlays) {
           const [key, index] = pick.split("|");
           const play = state.plays.get(key)?.rows?.[Number(index)];
@@ -968,6 +1001,8 @@ export default {
       state.removeKind = kind;
       state.rmPlays = new Set();
       state.rmEpisodes = new Set();
+      state.rmWhole = kind === "history" && !!heldWhole() && !heldWatchedSeasons().length && !heldEpisodes("history").length;
+      state.rmSeasons = new Set(kind === "history" && contextSeason() != null && !heldEpisodes("history").length ? heldWatchedSeasons().map((row) => String(row.season)) : []);
       state.rmRatings = new Set();
       state.rmOff = new Set();
       state.rmOpen = "";
@@ -1003,7 +1038,13 @@ export default {
       let body = "";
       if (state.removeKind === "history" && singleKey() !== null) body = `<div class="cw-mw-box">${playRows(singleKey())}</div>`;
       else if (state.removeKind === "history") {
-        body = `<div class="cw-mw-box">${heldEpisodes("history").map((row) => {
+        const whole = heldWhole();
+        const wholeRow = whole ? `<button type="button" class="cw-mw-rm${state.rmWhole ? " on" : ""}" data-rm-whole aria-pressed="${state.rmWhole}">${box(state.rmWhole)}<span class="cw-mw-rm-text"><b>${TH("library.quickAdd.wholeShow")}</b><small>${esc(T("library.quickAdd.flow.allWatchesOn", {names: whole.present.map(accName).join(", ")}))}</small></span>${logos(whole.present)}</button>` : "";
+        const seasonRows = heldWatchedSeasons().map((row) => {
+          const on = state.rmSeasons.has(String(row.season));
+          return `<button type="button" class="cw-mw-rm${on ? " on" : ""}" data-rm-season="${esc(row.season)}" aria-pressed="${on}">${box(on)}<span class="cw-mw-rm-text"><b>${esc(seasonName(row.season))}</b><small>${esc(T("library.quickAdd.flow.allWatchesOn", {names: row.present.map(accName).join(", ")}))}</small></span>${logos(row.present)}</button>`;
+        }).join("");
+        body = `<div class="cw-mw-box">${wholeRow}${seasonRows}${heldEpisodes("history").map((row) => {
           const key = epKey(row.season, row.episode);
           const on = state.rmEpisodes.has(key);
           const open = state.rmOpen === key;
@@ -1042,7 +1083,10 @@ export default {
         const wiped = !!rmTarget("history", entry.ref)?.first_watch_wipes && state.removeKind === "history" && !isShow() && (entry.all || (state.plays.get("")?.rows || []).filter((play) => (play.present || []).some((row) => providerKey(row) === key)).length === 1) && titlePresent("rating").some((row) => providerKey(row) === key);
         if (wiped && !groups.get(key).lines.includes(T("library.quickAdd.flow.rmRatingToo"))) groups.get(key).lines.push(T("library.quickAdd.flow.rmRatingToo"));
       });
-      return `<div class="cw-mw-box">${[...groups.values()].map(({ ref, lines }) => `<div class="cw-mw-sum"><span class="cw-mw-acc-logo">${logoHtml(ref.provider)}</span><div class="cw-mw-sum-text"><b>${esc(accName(ref))}</b><ul>${lines.map((line) => `<li class="is-remove"><span class="material-symbols-rounded" aria-hidden="true">remove_circle</span>${esc(line)}</li>`).join("")}</ul></div></div>`).join("")}</div>`;
+      const feature = REMOVE_FEATURES[state.removeKind];
+      const synced = [...groups.values()].some(({ ref }) => rmTarget(feature, ref)?.in_pair !== false);
+      const note = synced ? `<p class="cw-mw-muted" data-rm-sync-note>${TH("library.quickAdd.flow.rmSyncNote")}</p>` : "";
+      return `<div class="cw-mw-box">${[...groups.values()].map(({ ref, lines }) => `<div class="cw-mw-sum"><span class="cw-mw-acc-logo">${logoHtml(ref.provider)}</span><div class="cw-mw-sum-text"><b>${esc(accName(ref))}</b><ul>${lines.map((line) => `<li class="is-remove"><span class="material-symbols-rounded" aria-hidden="true">remove_circle</span>${esc(line)}</li>`).join("")}</ul></div></div>`).join("")}</div>${note}`;
     };
     const submitRemove = async () => {
       const entries = rmChosen();
@@ -2731,6 +2775,7 @@ export default {
         const next = pruneRow(part);
         return [name, {
           ...next,
+          ...(part.whole ? { whole: pruneRow(part.whole) } : {}),
           ...(Array.isArray(part.episodes) ? { episodes: part.episodes.map(pruneRow) } : {}),
           ...(Array.isArray(part.seasons) ? { seasons: part.seasons.map(pruneRow) } : {}),
         }];
@@ -2831,6 +2876,8 @@ export default {
       "[data-rv-fix]",
       "[data-remove-kind]",
       "[data-rm-play]",
+      "[data-rm-whole]",
+      "[data-rm-season]",
       "[data-rm-ep]",
       "[data-rm-open]",
       "[data-rm-rating]",
@@ -3014,12 +3061,35 @@ export default {
         const id = rmPlay.getAttribute("data-rm-play") || "";
         if (state.rmPlays.has(id)) state.rmPlays.delete(id); else state.rmPlays.add(id);
         state.rmEpisodes.delete(id.split("|")[0]);
+        state.rmWhole = false;
+        state.rmSeasons.delete(id.split(":")[0]);
+        render();
+        return true;
+      }
+      if (target.closest("[data-rm-whole]")) {
+        state.rmWhole = !state.rmWhole;
+        state.rmSeasons = new Set();
+        state.rmPlays = new Set();
+        state.rmEpisodes = new Set();
+        render();
+        return true;
+      }
+      const rmSeason = target.closest("[data-rm-season]");
+      if (rmSeason) {
+        const season = rmSeason.getAttribute("data-rm-season") || "";
+        const outside = (key) => key.split(":")[0] !== season;
+        state.rmWhole = false;
+        if (state.rmSeasons.has(season)) state.rmSeasons.delete(season); else state.rmSeasons.add(season);
+        state.rmPlays = new Set([...state.rmPlays].filter(outside));
+        state.rmEpisodes = new Set([...state.rmEpisodes].filter(outside));
         render();
         return true;
       }
       const rmEp = target.closest("[data-rm-ep]");
       if (rmEp) {
+        state.rmWhole = false;
         const key = rmEp.getAttribute("data-rm-ep") || "";
+        state.rmSeasons.delete(key.split(":")[0]);
         if (state.rmEpisodes.has(key)) state.rmEpisodes.delete(key);
         else {
           state.rmEpisodes.add(key);

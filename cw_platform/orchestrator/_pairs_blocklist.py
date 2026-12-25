@@ -3,7 +3,7 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Set as AbstractSet
 from typing import Any
 from ..history_events import history_sync_key
 from ..id_map import canonical_key, ID_KEYS, _norm_type
@@ -200,6 +200,7 @@ def apply_blocklist(
     tomb_ttl_seconds: int | None = None,
     now: int | None = None,
     observed_tombstones: Mapping[str, int] | None = None,
+    released_tombstones: AbstractSet[str] = frozenset(),
     emit=None,
     instance: str | None = None,
 ) -> list[dict[str, Any]]:
@@ -210,6 +211,8 @@ def apply_blocklist(
         pmap: dict[str, int] = {str(k): int(v) for k, v in (pmap_raw or {}).items()} if isinstance(pmap_raw, Mapping) else {}
         for key, timestamp in (observed_tombstones or {}).items():
             pmap.setdefault(key, timestamp)
+        if released_tombstones:
+            pmap = {key: timestamp for key, timestamp in pmap.items() if key not in released_tombstones}
         pair_tomb: set[str] = set(pmap.keys())
     except Exception:
         pmap = {}

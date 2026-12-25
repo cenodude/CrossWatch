@@ -775,7 +775,7 @@ def build_snapshots_for_feature(
                     continue
 
         try:
-            idx_raw = provider_call(lambda cfg: read_once(["inventory", name, feature], lambda: ops.build_index(cfg, feature=feature)), config)
+            idx_raw = provider_call(lambda cfg: read_once(["inventory", name, feature], lambda: ops.build_index(cfg, feature=feature), name=(scope, name, feature)), config)
             normalize = getattr(ops, "replay_index", None)
             if replaying() and callable(normalize):
                 idx_raw = provider_call(normalize, config, feature=feature, items=idx_raw)

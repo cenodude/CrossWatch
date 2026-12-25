@@ -76,6 +76,57 @@ def test_show_rating_ignores_season_and_episode_ratings() -> None:
     assert result["episodes"] == [{"season": 1, "episode": 2, "epoch": 30, "present": [{**PLEX, "rating": 10}], "rating": 10}]
 
 
+def test_whole_show_watch_lists_only_the_accounts_holding_it() -> None:
+    index = {"source": "synced", "endpoints": [("TRAKT", "default"), ("PLEX", "default")], "rows": [
+        {"key": "tmdb:1399", "_type": "show", "ids": {"tmdb": 1399, "imdb": "tt0944947"}, "sort_epoch": 30, "_endpoints": [("TRAKT", "default")]},
+        {"key": "tmdb:1399#s01e02", "_type": "episode", "ids": {"show_ids": {"tmdb": 1399}}, "season": 1, "episode": 2, "sort_epoch": 20, "_endpoints": [("PLEX", "default")]},
+    ]}
+
+    result = profile_history.title_presence(index, "show", 1399)
+
+    assert result is not None
+    assert result["whole"]["present"] == [TRAKT] and result["whole"]["epoch"] == 30
+    assert result["whole"]["ids"] == {"tmdb": 1399, "imdb": "tt0944947"}
+    index["rows"] = index["rows"][1:]
+    assert "whole" not in (profile_history.title_presence(index, "show", 1399) or {})
+
+
+def test_whole_season_watches_are_listed_per_season() -> None:
+    def season(number: int, endpoint: str, **ids: Any) -> dict[str, Any]:
+        return {"key": f"tmdb:1399#season:{number}", "_type": "season", "type": "season", "season": number, "sort_epoch": 30, "ids": {"tmdb": 3624, "show_ids": {"tmdb": 1399, **ids}}, "_endpoints": [(endpoint, "default")]}
+
+    index = {"source": "synced", "endpoints": [("TRAKT", "default"), ("PLEX", "default")], "rows": [season(2, "PLEX"), season(1, "TRAKT", imdb="tt0944947"), season(1, "PLEX")]}
+
+    result = profile_history.title_presence(index, "show", 1399)
+
+    assert result is not None and "whole" not in result
+    assert result["seasons"] == [
+        {"season": 1, "epoch": 30, "ids": {"tmdb": 1399, "imdb": "tt0944947"}, "present": [TRAKT, PLEX]},
+        {"season": 2, "epoch": 30, "ids": {"tmdb": 1399}, "present": [PLEX]},
+    ]
+
+
+def test_removing_a_whole_show_also_drops_its_saved_episodes(monkeypatch) -> None:
+    from services import editor_removal
+
+    items = {
+        "tmdb:1399": {"type": "show", "ids": {"tmdb": 1399}},
+        "tmdb:1399#s01e02@20": {"type": "episode", "season": 1, "episode": 2, "show_ids": {"tmdb": 1399}},
+        "tmdb:1400#s01e02": {"type": "episode", "season": 1, "episode": 2, "show_ids": {"tmdb": 1400}},
+        "tmdb:1399#movie": {"type": "movie", "ids": {"tmdb": 1399}},
+    }
+    dropped: list[str] = []
+    monkeypatch.setattr(editor_removal.sqlite_state, "load_state_features", lambda *_a, **_k: {"providers": {"MDBLIST": {"history": {"baseline": {"items": items}}}}})
+    monkeypatch.setattr(editor_removal, "_remove_baseline", lambda _p, _i, _f, keys: dropped.extend(keys))
+
+    editor_removal._prune_local("MDBLIST", "default", "history", [("tmdb:1399#s01e02", items["tmdb:1399#s01e02@20"])])
+    assert "tmdb:1399" not in dropped
+    dropped.clear()
+    editor_removal._prune_local("MDBLIST", "default", "history", [("tmdb:1399", items["tmdb:1399"])])
+
+    assert sorted(dropped) == ["tmdb:1399", "tmdb:1399#s01e02@20"]
+
+
 def test_episode_ratings_alone_do_not_rate_the_show() -> None:
     index = _ratings_index([
         {"key": "tmdb:1399#s01e02", "_type": "episode", "ids": {"show_ids": {"tmdb": 1399}}, "season": 1, "episode": 2, "rating": 10, "sort_epoch": 30, "_endpoints": [("PLEX", "default")], "_ratings": {("PLEX", "default"): 10}},

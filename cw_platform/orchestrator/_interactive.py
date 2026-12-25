@@ -56,6 +56,8 @@ class InteractivePlan:
     failed_features: set[str] = field(default_factory=set)
     override_dry_run: bool = False
     history_adds: dict[tuple[str, str], list[Any]] = field(default_factory=dict)
+    chosen: dict[str, set[str]] = field(default_factory=dict)
+    history_scopes: set[str] = field(default_factory=set)
 
     def discover_notice(self, feature, provider, instance, cfg):
         if feature != "history" or provider != "PLEX" or ((cfg.get("plex") or {}).get("history") or {}).get("discover_fallback") is not True:
@@ -70,6 +72,8 @@ class InteractivePlan:
         winner = self.choices.get(cid, default)
         if winner not in (a, b):
             winner = default
+        elif cid in self.choices:
+            self.chosen.setdefault(feature, set()).add(key)
         if self.record_rows:
             self.conflicts[cid] = dict(id=cid, feature=feature, key=key, source=a, target=b,
                                        left=deepcopy(left) if self.copy_rows else left,

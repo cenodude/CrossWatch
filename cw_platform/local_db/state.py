@@ -1138,6 +1138,40 @@ def baseline_rows_matching(
     return [(key, item) for _, key, item in out]
 
 
+def history_watch_rows(base_path: str | Path, endpoints: Iterable[tuple[str, str]], episodes: Iterable[int], *,
+                       movies: bool, ids: set[str]) -> Iterator[dict[str, Any]]:
+    numbers = sorted({int(number) for number in episodes})
+    kinds = []
+    if numbers:
+        kinds.append(f"episode IN ({','.join('?' for _ in numbers)})" if len(numbers) <= _MATCH_CHUNK else "episode IS NOT NULL")
+    if movies:
+        kinds.append("media_type='movie'")
+    conn = get_conn(base_path) if kinds else None
+    if conn is None:
+        return
+    params = numbers if len(numbers) <= _MATCH_CHUNK else []
+    columns = [(field, ns, f"{prefix}ids_{ns}") for field, prefix in (("ids", ""), ("show_ids", "show_")) for ns in ID_KEYS]
+    with _read_snapshot(conn):
+        for provider, instance in endpoints:
+            state = conn.execute("SELECT id FROM provider_feature_state WHERE provider=? AND instance=? AND feature='history'",
+                                 (provider, instance)).fetchone()
+            if state is None:
+                continue
+            for row in conn.execute(
+                f"SELECT media_type, season, episode, watched_at, {', '.join(column for _, _, column in columns)} FROM baseline_items "
+                f"WHERE provider_state_id=? AND watched_at IS NOT NULL AND instr(item_key, '#part:')=0 AND ({' OR '.join(kinds)})",
+                [state["id"], *params],
+            ):
+                if ids.isdisjoint(row[4:]):
+                    continue
+                item: dict[str, Any] = {"type": row["media_type"], "season": row["season"], "episode": row["episode"],
+                                        "watched_at": row["watched_at"], "ids": {}, "show_ids": {}}
+                for field, ns, column in columns:
+                    if row[column] not in (None, ""):
+                        item[field][ns] = row[column]
+                yield item
+
+
 def pair_state_updated_at(base_path: str | Path, pair_scope: str, features: Iterable[str]) -> int:
     wanted = sorted(set(features))
     if not wanted:
