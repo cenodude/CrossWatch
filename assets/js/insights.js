@@ -742,12 +742,39 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     if (wash) wash.style.backgroundImage = picks.length ? `url("${picks[picks.length - 1][0]}")` : "";
   }
 
+  function railItem(item, ago, days, art) {
+    const button = d.createElement("button");
+    const url = art ? activityPoster(item) : "";
+    const title = item?.[0] || "";
+    const age = ago ? T("dashboard.stats.railDays", { count: ago }) : T("dashboard.stats.axisEnd");
+    button.type = "button";
+    button.className = "cw-stats-rail-item";
+    button.title = title;
+    button.setAttribute("aria-label", `${title} \u00b7 ${age}`);
+    button.innerHTML = art
+      ? `${url ? `<img src="${esc(url)}" alt="" loading="lazy" decoding="async">` : `<span class="cw-stats-rail-title">${esc(title)}</span>`}<span class="cw-stats-rail-age" aria-hidden="true">${esc(age)}</span>`
+      : `<span class="cw-stats-rail-mark" aria-hidden="true"><span class="material-symbols-rounded">${item?.[1] === "movie" ? "movie" : "tv"}</span></span><span class="cw-stats-rail-text"><span class="cw-stats-rail-title">${esc(title)}</span><span class="cw-stats-rail-age" aria-hidden="true">${esc(ago ? activityDate(days, days - 1 - ago) : age)}</span></span>`;
+    button.querySelector("img")?.addEventListener("error", event => {
+      event.currentTarget.replaceWith(Object.assign(d.createElement("span"), { className: "cw-stats-rail-title", textContent: title }));
+    }, { once: true });
+    button.addEventListener("click", () => openActivityItem(item));
+    return button;
+  }
+
+  function railFitsPosters(rail) {
+    const width = rail.clientWidth, gap = 10, min = 58;
+    const cols = Math.max(1, Math.floor((width + gap) / (min + gap)));
+    return rail.clientHeight >= ((width - gap * (cols - 1)) / cols) * 1.5;
+  }
+
   function fitActivityRail() {
     const rail = $("#stat-activity-rail");
     if (!rail) return;
     const items = [...rail.children];
     items.forEach(node => { node.hidden = false; });
-    const style = getComputedStyle(rail);
+    rail.classList.remove("is-fit", "is-tiny");
+    rail.style.removeProperty("--cw-rail-w");
+    let style = getComputedStyle(rail);
     if (style.display === "flex") {
       rail.classList.toggle("is-off", !items.length);
       return;
@@ -755,6 +782,13 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     if (!items.length || !rail.clientHeight) {
       rail.classList.add("is-off");
       return;
+    }
+    if (!rail.classList.contains("is-list") && !railFitsPosters(rail)) {
+      const width = Math.floor(rail.clientHeight * 2 / 3);
+      rail.classList.add("is-fit");
+      rail.classList.toggle("is-tiny", width < 52);
+      rail.style.setProperty("--cw-rail-w", `${width}px`);
+      style = getComputedStyle(rail);
     }
     const cols = style.gridTemplateColumns.split(" ").filter(Boolean).length || 1;
     const gap = parseFloat(style.rowGap) || 0;
@@ -779,24 +813,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
     if (rail.dataset.key !== key) {
       rail.dataset.key = key;
       rail.classList.toggle("is-list", !art);
-      rail.replaceChildren(...picks.map(([item, ago]) => {
-        const button = d.createElement("button");
-        const url = art ? activityPoster(item) : "";
-        const title = item?.[0] || "";
-        const age = ago ? T("dashboard.stats.railDays", { count: ago }) : T("dashboard.stats.axisEnd");
-        button.type = "button";
-        button.className = "cw-stats-rail-item";
-        button.title = title;
-        button.setAttribute("aria-label", `${title} \u00b7 ${age}`);
-        button.innerHTML = art
-          ? `${url ? `<img src="${esc(url)}" alt="" loading="lazy" decoding="async">` : `<span class="cw-stats-rail-title">${esc(title)}</span>`}<span class="cw-stats-rail-age" aria-hidden="true">${esc(age)}</span>`
-          : `<span class="cw-stats-rail-mark" aria-hidden="true"><span class="material-symbols-rounded">${item?.[1] === "movie" ? "movie" : "tv"}</span></span><span class="cw-stats-rail-text"><span class="cw-stats-rail-title">${esc(title)}</span><span class="cw-stats-rail-age" aria-hidden="true">${esc(ago ? activityDate(days, days - 1 - ago) : age)}</span></span>`;
-        button.querySelector("img")?.addEventListener("error", event => {
-          event.currentTarget.replaceWith(Object.assign(d.createElement("span"), { className: "cw-stats-rail-title", textContent: title }));
-        }, { once: true });
-        button.addEventListener("click", () => openActivityItem(item));
-        return button;
-      }));
+      rail.replaceChildren(...picks.map(([item, ago]) => railItem(item, ago, days, art)));
     }
     if (!rail.dataset.observed && w.ResizeObserver) {
       new ResizeObserver(() => fitActivityRail()).observe(rail);
