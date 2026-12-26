@@ -2364,6 +2364,15 @@ def api_editor_job(job_id: str, follow: bool = Query(False), away: bool = Query(
     return JSONResponse({"ok": True, "job": job}, headers={"Cache-Control": "no-store"})
 
 
+@router.post("/jobs/{job_id}/stop")
+def api_editor_job_stop(job_id: str, request: Request = cast(Request, None)) -> JSONResponse:
+    from services import action_jobs
+
+    if not action_jobs.stop(request, job_id[:64]):
+        return JSONResponse({"ok": False, "error": "job_not_found"}, status_code=404, headers={"Cache-Control": "no-store"})
+    return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
+
+
 def _rebuild_watchlist_wall(state: dict[str, Any]) -> None:
     providers = state.get("providers")
     if not isinstance(providers, dict):

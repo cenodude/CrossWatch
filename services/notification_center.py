@@ -558,6 +558,8 @@ def _job_name(job: Mapping[str, Any]) -> str:
         return f"Copy {rows}"
     if op == "quick":
         return f"Quick add: {title}"
+    if op == "download":
+        return f"Download: {title}" if _key(job.get("title")) else f"Download {_plural(job.get('count'), 'title', 'titles')}"
     if op == "list_add":
         return f"Add {title} to {place}"
     if op == "list_remove":

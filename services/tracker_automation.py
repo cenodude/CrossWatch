@@ -162,11 +162,19 @@ def start(load_config, config_dir):
             _WAKE.clear()
             if _STOP.is_set():
                 break
+            cfg = {}
             try:
-                delay = .05 if run_once(load_config() or {}, config_dir) else 15
+                cfg = load_config() or {}
+                delay = .05 if run_once(cfg, config_dir) else 15
             except Exception:
                 delay = 15
                 _LOG.exception("Automatic tracker status processing failed")
+            if delay == 15:
+                try:
+                    from services.request_servers.dropped import run_once as pass_on_dropped
+                    pass_on_dropped(cfg, config_dir, busy)
+                except Exception:
+                    _LOG.exception("Passing dropped shows on to Sonarr failed")
 
     _THREAD = threading.Thread(target=work, name="tracker-status", daemon=True)
     _THREAD.start()

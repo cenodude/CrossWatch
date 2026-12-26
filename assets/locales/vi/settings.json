@@ -1114,7 +1114,33 @@
       "fallbackTitle": "Kết nối",
       "fallbackCopy": "Cấu hình dịch vụ này.",
       "openNamedGuide": "Mở hướng dẫn {{name}}",
-      "openGuide": "Mở hướng dẫn"
+      "openGuide": "Mở hướng dẫn",
+      "requests": {
+        "connectServer": "Kết nối máy chủ {{name}}",
+        "authentication": "Xác thực {{name}}",
+        "connectWith": "Kết nối {{name}} bằng URL máy chủ và khóa API.",
+        "connectTo": "Kết nối với {{name}}",
+        "stepServer": "Thêm URL và khóa API của {{name}}",
+        "stepCheck": "CrossWatch xác nhận quyền truy cập {{name}}",
+        "radarr": {
+          "tab": "Cài đặt",
+          "tabHint": "Chọn nơi lưu phim mới",
+          "title": "Cài đặt Radarr",
+          "copy": "Áp dụng cho mọi phim CrossWatch thêm vào máy chủ này.",
+          "journey": "Kết nối Radarr để thêm phim bạn chưa có. Radarr chỉ dùng cho phim điện ảnh.",
+          "stepTitle": "Chọn thư mục và chất lượng",
+          "stepCopy": "Đặt nơi lưu phim mới"
+        },
+        "sonarr": {
+          "tab": "Cài đặt",
+          "tabHint": "Chọn nơi lưu phim bộ mới",
+          "title": "Cài đặt Sonarr",
+          "copy": "Áp dụng cho mọi phim bộ CrossWatch thêm vào máy chủ này.",
+          "journey": "Kết nối Sonarr để thêm phim bộ và mùa bạn chưa có. Sonarr chỉ dùng cho phim bộ.",
+          "stepTitle": "Chọn thư mục và chất lượng",
+          "stepCopy": "Đặt nơi lưu phim bộ mới"
+        }
+      }
     },
     "status": {
       "checkNamed": "Kiểm tra kết nối: {{names}}",
@@ -1136,7 +1162,8 @@
       "mediaClient": "Thêm ứng dụng nội dung",
       "tracker": "Thêm trình theo dõi",
       "anotherMetadata": "Kết nối một nguồn siêu dữ liệu khác.",
-      "anotherService": "Kết nối một dịch vụ khác."
+      "anotherService": "Kết nối một dịch vụ khác.",
+      "requestServer": "Thêm máy chủ yêu cầu"
     },
     "instances": {
       "max_one": "Đã đạt tối đa {{count}} kết nối.",
@@ -1157,7 +1184,8 @@
       "mediaClients": "Ứng dụng nội dung",
       "others": "Khác",
       "metadata": "Siêu dữ liệu",
-      "profiles": "Hồ sơ"
+      "profiles": "Hồ sơ",
+      "requests": "Yêu cầu và tải xuống"
     },
     "metaItems": {
       "tmdb": "TMDb Siêu dữ liệu",
@@ -1178,9 +1206,11 @@
       "trackers": "Quản lý kết nối trình theo dõi.",
       "clients": "Quản lý kết nối ứng dụng nội dung.",
       "metadata": "Quản lý dịch vụ siêu dữ liệu và ánh xạ.",
-      "others": "Quản lý kết nối giám sát."
+      "others": "Quản lý kết nối giám sát.",
+      "requests": "Quản lý các máy chủ lấy những tựa còn thiếu."
     },
     "scrobbleOnly": "Chỉ ghi nhận lượt xem (Trình giám sát hoặc Thông báo sự kiện)",
+    "beta": "Thử nghiệm",
     "slowWrites": "Không có API hàng loạt: các lần đồng bộ lớn được gửi từng tựa một và có thể chậm",
     "tier": {
       "gold": "CrossWatch Vàng: API đã được kiểm chứng, hỗ trợ đầy đủ tính năng, được kiểm thử ở mỗi bản phát hành",
@@ -1923,7 +1953,86 @@
       "empty": "Để trống = mọi thư viện."
     },
     "instanceOf": "Kết nối {{name}}",
-    "connectionWord": "Kết nối"
+    "connectionWord": "Kết nối",
+    "requests": {
+      "serverUrl": "URL máy chủ",
+      "apiKey": "Khóa API",
+      "verifySsl": "Xác minh chứng chỉ SSL",
+      "verifySslHint": "Bật khi máy chủ dùng https với chứng chỉ đáng tin cậy.",
+      "keyHint": {
+        "radarr": "Khóa API: Radarr > Settings > General.",
+        "sonarr": "Khóa API: Sonarr > Settings > General."
+      },
+      "connectFirst": "Hãy kết nối {{name}} trước.",
+      "version": "{{name}} {{version}}",
+      "choose": "Chọn",
+      "free": "còn trống {{size}}",
+      "notAccessible": "không truy cập được",
+      "notOnServer": "{{value}} (không còn trên máy chủ)",
+      "useFor": "Dùng máy chủ này cho",
+      "uses": {
+        "radarr": {
+          "standard": "Phim điện ảnh",
+          "4k": "Phim 4K",
+          "anime": "Phim anime"
+        },
+        "sonarr": {
+          "standard": "Phim bộ",
+          "4k": "Phim bộ 4K",
+          "anime": "Anime"
+        }
+      },
+      "rootFolder": "Thư mục gốc",
+      "qualityProfile": "Hồ sơ chất lượng",
+      "monitor": "Theo dõi",
+      "monitorChoices": {
+        "radarr": {
+          "movieOnly": "Phim",
+          "movieAndCollection": "Phim và bộ sưu tập",
+          "none": "Không theo dõi"
+        },
+        "sonarr": {
+          "all": "Tất cả các tập",
+          "future": "Các tập sắp tới",
+          "firstSeason": "Mùa đầu tiên",
+          "latestSeason": "Mùa mới nhất",
+          "pilot": "Chỉ tập đầu tiên",
+          "none": "Không theo dõi"
+        }
+      },
+      "availability": "Tìm khi phim",
+      "availabilityChoices": {
+        "announced": "Đã công bố",
+        "inCinemas": "Đang chiếu rạp",
+        "released": "Đã phát hành"
+      },
+      "seriesType": "Loại phim bộ",
+      "seriesTypes": {
+        "standard": "Tiêu chuẩn (anime được thêm dưới dạng Anime)",
+        "daily": "Hằng ngày",
+        "anime": "Anime"
+      },
+      "tags": "Thẻ",
+      "noTags": "{{name}} không có thẻ nào.",
+      "searchOnAdd": "Tìm ngay sau khi thêm",
+      "seasonFolders": "Dùng thư mục theo mùa",
+      "dropped": "Ngừng theo dõi phim bộ đã bỏ dở",
+      "droppedOff": "Tắt",
+      "droppedIn": "Đã bỏ dở trong {{name}}",
+      "droppedHint": "Khi bạn bỏ dở một phim bộ, Sonarr sẽ ngừng theo dõi phim đó. Tệp của bạn vẫn được giữ. Việc theo dõi được bật lại khi phim không còn ở trạng thái Bỏ dở. Các phim đã bỏ dở trước đây cũng được tính.",
+      "errors": {
+        "api_key_again": "Nhập lại khóa API khi bạn đổi URL máy chủ.",
+        "invalid_url": "Nhập URL {{name}} hợp lệ.",
+        "redirected": "{{name}} chuyển hướng sang địa chỉ khác. Nhập địa chỉ cuối cùng, gồm cả URL base.",
+        "wrong_server": "Địa chỉ này thuộc về {{found}}, không phải {{name}}.",
+        "not_found": "Không tìm thấy API {{name}} tại URL này. Hãy thêm URL base nếu {{name}} có dùng.",
+        "root_folder_required": "Chọn thư mục gốc trước khi thêm tựa.",
+        "root_folder_missing": "Thư mục gốc đã chọn không còn trên {{name}}.",
+        "quality_profile_required": "Chọn hồ sơ chất lượng trước khi thêm tựa.",
+        "quality_profile_missing": "Hồ sơ chất lượng đã chọn không còn trên {{name}}.",
+        "tag_missing": "Một thẻ đã chọn không còn trên {{name}}. Lưu cài đặt để gỡ bỏ."
+      }
+    }
   },
   "sync": {
     "schedule": {

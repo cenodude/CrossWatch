@@ -590,6 +590,34 @@ DEFAULT_CFG: dict[str, Any] = {
         },
     },
 
+    "radarr": {
+        "server_url": "",                               # http(s)://host:7878
+        "api_key": "",                                  # Radarr API key
+        "verify_ssl": False,                            # Verify TLS certificates
+        "use_for": ["standard"],                        # "standard" | "4k" | "anime"
+        "root_folder": "",                              # Root folder for added movies
+        "quality_profile_id": 0,                        # Quality profile for added movies
+        "tags": [],                                     # Tag IDs for added movies
+        "monitor": "movieOnly",                         # "movieOnly" | "movieAndCollection" | "none"
+        "minimum_availability": "released",             # "announced" | "inCinemas" | "released"
+        "search_on_add": True,                          # Search right after adding
+    },
+
+    "sonarr": {
+        "server_url": "",                               # http(s)://host:8989
+        "api_key": "",                                  # Sonarr API key
+        "verify_ssl": False,                            # Verify TLS certificates
+        "use_for": ["standard"],                        # "standard" | "4k" | "anime"
+        "root_folder": "",                              # Root folder for added shows
+        "quality_profile_id": 0,                        # Quality profile for added shows
+        "tags": [],                                     # Tag IDs for added shows
+        "monitor": "all",                               # "all" | "future" | "firstSeason" | "latestSeason" | "pilot" | "none"
+        "series_type": "standard",                      # "standard" | "daily" | "anime"
+        "season_folders": True,                         # Use season folders
+        "dropped_from": "",                             # CW Tracker profile whose dropped shows are no longer monitored, empty = off
+        "search_on_add": True,                          # Search right after adding
+    },
+
     "trakt": {
         "client_id": "",                                # From your Trakt app
         "client_secret": "",                            # From your Trakt app
@@ -1017,6 +1045,8 @@ def redact_config(cfg: dict[str, Any]) -> dict[str, Any]:
         "scrob": {"api_key", "password", "access_token"},
         "tautulli": {"api_key"},
         "tracearr": {"api_key"},
+        "radarr": {"api_key"},
+        "sonarr": {"api_key"},
         "trakt": {"access_token", "refresh_token", "client_secret"},
         "jellyfin": {"access_token", "api_key", "password"},
         "emby": {"access_token", "api_key", "password"},
@@ -1137,6 +1167,8 @@ CONFIG_TOP_LEVEL_ORDER: tuple[str, ...] = (
     "kodi",
     "tautulli",
     "tracearr",
+    "radarr",
+    "sonarr",
     "trakt",
     "simkl",
     "mdblist",
@@ -2168,8 +2200,8 @@ def _normalize_bingebase(cfg: dict[str, Any]) -> None:
     base = cfg.get("bingebase")
     if not isinstance(base, dict):
         return
-    insts = base.get("instances") if isinstance(base.get("instances"), dict) else {}
-    for block in (base, *insts.values()):
+    insts = base.get("instances")
+    for block in (base, *(insts.values() if isinstance(insts, dict) else ())):
         if not isinstance(block, dict):
             continue
         for key in ("webhook_url", "api_key", "timeout"):

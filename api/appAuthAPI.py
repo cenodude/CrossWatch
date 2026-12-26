@@ -777,6 +777,7 @@ def non_admin_api_allowed(path: Any, method: Any) -> bool:
         "/api/playlists",
         "/api/snapshots",
         "/api/manual",
+        "/api/requests",
     ):
         base = prefix.rstrip("/")
         if p == base or p.startswith(base + "/"):

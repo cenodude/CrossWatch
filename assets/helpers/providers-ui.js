@@ -54,6 +54,7 @@
     { id: "sec-auth-media", title: T("connections.groups.mediaServers"), keys: ["PLEX", "JELLYFIN", "EMBY", "SILO", "TOFA"] },
     { id: "sec-auth-trackers", title: T("connections.groups.trackers"), keys: ["CROSSWATCH", "TRAKT", "SIMKL", "TMDB", "MDBLIST", "PUBLICMETADB", "ANILIST", "MYANIMELIST", "KITSU", "WETRAKR", "PUNCHPLAY", "BINGEBASE", "FLICKLIST", "MOVIEPARADISE", "FLOPPY", "SCROB"] },
     { id: "sec-auth-clients", title: T("connections.groups.mediaClients"), keys: ["NUVIO", "KODI", "STREMIO"] },
+    { id: "sec-auth-requests", title: T("connections.groups.requests"), keys: ["RADARR", "SONARR"] },
     { id: "sec-auth-others", title: T("connections.groups.others"), keys: ["TAUTULLI", "TRACEARR"] },
   ]);
   const AUTH_GROUP_BY_KEY = Object.freeze(Object.fromEntries(AUTH_GROUPS.flatMap((group) => group.keys.map((key) => [key, group.id]))));
@@ -66,6 +67,10 @@
 
   function providerMeta() {
     return window.CW?.ProviderMeta || {};
+  }
+
+  function requestServerKeys() {
+    return AUTH_GROUPS.find((group) => group.id === "sec-auth-requests").keys;
   }
 
   function providerTier(key) {
@@ -83,6 +88,10 @@
     if (!tier) return "";
     const label = tier === "gold" ? TH("connections.tier.gold") : TH("connections.tier.silver");
     return `<span class="cw-tier-badge is-${tier} material-symbols-rounded" title="${label}" aria-label="${label}">verified</span>`;
+  }
+
+  function providerBetaBadge(key) {
+    return providerMeta().get?.(key)?.beta === true ? ` <span class="cw-beta-badge">${TH("connections.beta")}</span>` : "";
   }
 
   function providerSlowBadge(key) {
@@ -194,6 +203,7 @@
     } catch {}
     if (stremioAddonIds(cfg).length) set.add("STREMIO");
     if (kodiAddonIds(cfg).length) set.add("KODI");
+    requestServerKeys().filter((key) => configuredProfileIds(cfg, key.toLowerCase()).length).forEach((key) => set.add(key));
     return set;
   }
 
@@ -344,6 +354,7 @@
     if (p === "tofa") return hasConfiguredValue(b.server_url) && hasConfiguredValue(b.server_id) && (hasConfiguredValue(b.access_token) || hasConfiguredValue(b.refresh_token)) && hasConfiguredValue(b.profile_id) && b.auth_error !== "reconnect_required";
     if (p === "kodi") return hasConfiguredValue(b.server) && b.connection_verified === true;
     if (p === "stremio") return hasConfiguredValue(b.auth_key) || hasConfiguredValue(b.authKey);
+    if (requestServerKeys().includes(p.toUpperCase())) return hasConfiguredValue(b.server_url) && hasConfiguredValue(b.api_key);
     if (p === "tracearr") return hasConfiguredValue(b.server_url || b.server) && hasConfiguredValue(b.api_key);
     if (p === "tautulli") return hasConfiguredValue((b || cfg?.tautulli || cfg?.auth?.tautulli || {}).server_url || (b || cfg?.tautulli || cfg?.auth?.tautulli || {}).server);
     if (p === "tmdb") return hasConfiguredValue(b.account_id) || (hasConfiguredValue(b.api_key) && hasConfiguredValue(b.session_id || b.session));
@@ -416,7 +427,7 @@
 
   function authProviderKeysWithSections() {
     const meta = providerMeta();
-    const infos = typeof meta.authProviders === "function" ? meta.authProviders() : [];
+    const infos = typeof meta.authProviders === "function" ? [...meta.authProviders(), ...(meta.requestServers?.() || [])] : [];
     const fromMeta = infos.map((info) => String(info?.key || "").trim().toUpperCase()).filter(Boolean);
     const fallback = AUTH_GROUPS.flatMap((group) => group.keys);
     return Array.from(new Set(fromMeta.length ? fromMeta : fallback)).filter((key) => !!authProviderInfo(key).sectionId);
@@ -558,7 +569,7 @@
           const slowWrites = mode === "metadata" ? "" : providerSlowBadge(info.key);
           return `<button type="button" class="cw-auth-picker-row" ${attr}="${escHtml(info.key)}">
             <span class="cw-auth-picker-logo" aria-hidden="true">${mode === "metadata" ? metadataProviderLogo(info) : authProviderLogo(info.key)}</span>
-            <span class="cw-auth-picker-copy"><strong>${escHtml(info.label)}${mode === "metadata" ? "" : providerTierBadge(info.key)}${slowWrites}</strong><small>${status.ok ? '<span class="cw-auth-picker-dot" aria-hidden="true"></span>' : ""}<span>${escHtml(label)}</span>${failedNames ? `<span class="cw-auth-picker-instance">${escHtml(failedNames)}</span>` : ""}</small></span>
+            <span class="cw-auth-picker-copy"><strong>${escHtml(info.label)}${mode === "metadata" ? "" : `${providerTierBadge(info.key)}${providerBetaBadge(info.key)}`}${slowWrites}</strong><small>${status.ok ? '<span class="cw-auth-picker-dot" aria-hidden="true"></span>' : ""}<span>${escHtml(label)}</span>${failedNames ? `<span class="cw-auth-picker-instance">${escHtml(failedNames)}</span>` : ""}</small></span>
             <span class="material-symbols-rounded cw-auth-picker-chevron" aria-hidden="true">chevron_right</span>
           </button>`;
         }).join("");
@@ -668,6 +679,7 @@
       "sec-auth-media": T("connections.groupHints.media"),
       "sec-auth-trackers": T("connections.groupHints.trackers"),
       "sec-auth-clients": T("connections.groupHints.clients"),
+      "sec-auth-requests": T("connections.groupHints.requests"),
       "sec-auth-metadata": T("connections.groupHints.metadata"),
       "sec-auth-others": T("connections.groupHints.others"),
     };
@@ -675,6 +687,7 @@
       "sec-auth-media": "dns",
       "sec-auth-trackers": "radar",
       "sec-auth-clients": "tv",
+      "sec-auth-requests": "download",
       "sec-auth-metadata": "database",
       "sec-user-profiles": "groups",
     };
@@ -723,7 +736,7 @@
         ${scrobbleOnly}
         <span class="cw-auth-provider-mark">${card.logo}</span>
         <span class="cw-auth-service-copy">
-          <strong>${card.label}${card.type === "provider" ? `${providerTierBadge(card.key)}${providerSlowBadge(card.key)}` : ""}</strong>
+          <strong>${card.label}${card.type === "provider" ? `${providerTierBadge(card.key)}${providerBetaBadge(card.key)}${providerSlowBadge(card.key)}` : ""}</strong>
           <small title="${escHtml(summary.title)}"><span class="cw-auth-status-dot ${summary.dot}"></span><span class="cw-auth-status-text">${escHtml(summary.text)}${detail}</span></small>
         </span>
         <span class="material-symbols-rounded cw-auth-chevron" aria-hidden="true">chevron_right</span>
@@ -731,7 +744,7 @@
     };
     const renderAddCard = (section) => {
       const mode = section.id === META_GROUP.id ? "metadata" : "provider";
-      const label = TH(section.id === META_GROUP.id ? "settings.providers.addMetadata" : section.id === "sec-auth-media" ? "connections.add.mediaServer" : section.id === "sec-auth-clients" ? "connections.add.mediaClient" : section.id === "sec-auth-others" ? "settings.providers.addProvider" : "connections.add.tracker");
+      const label = TH(section.id === META_GROUP.id ? "settings.providers.addMetadata" : section.id === "sec-auth-media" ? "connections.add.mediaServer" : section.id === "sec-auth-clients" ? "connections.add.mediaClient" : section.id === "sec-auth-requests" ? "connections.add.requestServer" : section.id === "sec-auth-others" ? "settings.providers.addProvider" : "connections.add.tracker");
       const copy = TH(section.id === META_GROUP.id ? "connections.add.anotherMetadata" : "connections.add.anotherService");
       return `<button type="button" class="cw-auth-service-card cw-auth-add-card" data-cw-auth-empty-add="${mode}" data-cw-auth-category="${section.id}">
         <span class="cw-auth-add-mark"><span class="material-symbols-rounded" aria-hidden="true">add</span></span>
@@ -826,7 +839,26 @@
     });
   }
 
+  const requestServerInfo = (key, color, second) => {
+    const id = key.toLowerCase();
+    const name = window.CW?.ProviderMeta?.label?.(key) || key;
+    const text = (leaf) => T(`connections.modal.requests.${leaf}`, { name });
+    const own = (leaf) => T(`connections.modal.requests.${id}.${leaf}`);
+    const connect = [text("authentication"), text("connectWith")];
+    return {
+      provider: id, logo: key, help: window.CW.HelpLinks.url(id), deleteSelector: `#${id}_disconnect`,
+      tabs: { auth: ["lock", T("connections.modal.shared.authentication"), text("connectServer")], settings: ["tune", own("tab"), own("tabHint")] },
+      copy: { auth: connect, settings: [own("title"), own("copy")] },
+      journey: [text("connectTo"), own("journey"), color, second, key],
+      steps: [["1", T("connections.modal.shared.enterServer"), text("stepServer")], ["2", T("connections.modal.shared.validateServer"), text("stepCheck")], ["3", own("stepTitle"), own("stepCopy")]],
+      order: [`#${id}_auth`],
+      actions: [{ row: `#${id}_actions_row`, status: `#${id}_msg`, buttons: `#${id}_save` }]
+    };
+  };
+
   const CONNECTION_MODAL_INFO = Object.freeze({
+    RADARR: requestServerInfo("RADARR", "255,194,48", "160,168,180"),
+    SONARR: requestServerInfo("SONARR", "53,197,244", "0,120,180"),
     PLEX: {
       provider: "plex", logo: "PLEX", size: "wide", help: window.CW.HelpLinks.url("plex"), deleteSelector: "#btn-delete-plex",
       tabs: { auth: ["lock", T("connections.modal.shared.authentication"), T("connections.modal.plex.connectYourPlexAccountUsingA")], settings: ["tune", T("connections.modal.shared.settings"), T("connections.modal.plex.configureServerAndSyncPreferences")], whitelist: ["verified_user", T("connections.modal.shared.whitelisting"), T("connections.modal.shared.chooseLibrariesAndContentToSync")], users: ["group", T("connections.modal.shared.identities"), T("connections.modal.shared.optionalWhoCanBeSynced")] },
@@ -1140,7 +1172,10 @@
     const dialogTitle = root?.querySelector("#cw-auth-dialog-title");
     const dialogCopy = root?.querySelector("#cw-auth-dialog-subtitle");
     const dialogKicker = root?.querySelector("#cw-auth-dialog-kicker");
-    if (dialogTitle) dialogTitle.textContent = data[0];
+    if (dialogTitle) {
+      dialogTitle.textContent = data[0];
+      dialogTitle.insertAdjacentHTML("beforeend", providerBetaBadge(info?.key));
+    }
     if (dialogCopy) dialogCopy.textContent = data[1];
     if (dialogKicker) dialogKicker.textContent = META_ITEMS[info?.key] ? T("connections.groups.metadata") : T("dashboard.status.connectionSettings");
   }
@@ -2041,6 +2076,7 @@
       if (info.key === "NUVIO") await window.cwAuth?.nuvio?.saveSelectedProfile?.({ silent: true });
       if (info.key === "SILO") await window.cwAuth?.silo?.saveSelectedProfile?.({ silent: true });
       if (info.key === "TOFA") await window.cwAuth?.tofa?.saveSelectedProfile?.({ silent: true });
+      if (requestServerKeys().includes(info.key)) await window.cwAuth?.[info.provider]?.save?.();
       if (info.key === "FANART_METADATA") await window.cwSaveFanartModal?.();
       const ret = window.saveSettings?.();
       if (ret && typeof ret.then === "function") await ret;

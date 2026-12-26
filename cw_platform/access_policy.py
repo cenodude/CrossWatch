@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from .modules_registry import request_server_names
 from .provider_instances import DEFAULT_OVERVIEW_SCOPE, instances_for_user_profile, list_user_profiles, normalize_instance_id, normalize_overview_scope, normalize_user_profile_id, provider_display_key, user_profiles_for_instance
 
 READ_PERMISSION_KEYS = ("dashboard", "watchlist", "playback")
@@ -195,12 +196,12 @@ def managed_profile_id(user: Mapping[str, Any] | None) -> str:
     return normalize_user_profile_id(user.get("profile_id"))
 
 
-def profile_instances_map(cfg: Mapping[str, Any], profile_id: Any) -> dict[str, list[str]]:
+def profile_instances_map(cfg: Mapping[str, Any], profile_id: Any, *, request_servers: bool = False) -> dict[str, list[str]]:
     pid = normalize_overview_scope(profile_id)
     if not pid:
         return {}
     out: dict[str, list[str]] = {}
-    for provider, values in instances_for_user_profile(cfg, pid).items():
+    for provider, values in instances_for_user_profile(cfg, pid, request_servers=request_servers).items():
         prov = provider_display_key(provider)
         clean = [normalize_instance_id(value) for value in (values if isinstance(values, list) else [values])]
         keep = [value for value in clean if value]
@@ -352,6 +353,8 @@ def request_user(request: Any) -> Mapping[str, Any] | None:
 def user_can_access_instance(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, provider: Any, instance: Any) -> bool:
     if not isinstance(user, Mapping) or bool(user.get("is_admin")):
         return True
+    if provider_display_key(provider) in request_server_names():
+        return profile_allows_instance(profile_instances_map(cfg, managed_profile_id(user), request_servers=True), provider, instance)
     return profile_allows_instance(managed_profile_instances(cfg, user), provider, instance)
 
 

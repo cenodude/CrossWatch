@@ -1114,7 +1114,33 @@
       "fallbackTitle": "Verbinding",
       "fallbackCopy": "Stel deze dienst in.",
       "openNamedGuide": "Handleiding {{name}} openen",
-      "openGuide": "Handleiding openen"
+      "openGuide": "Handleiding openen",
+      "requests": {
+        "connectServer": "Verbind je {{name}}-server",
+        "authentication": "{{name}}-authenticatie",
+        "connectWith": "Verbind {{name}} met server-URL en API-sleutel.",
+        "connectTo": "Verbinden met {{name}}",
+        "stepServer": "Voeg je {{name}}-URL en API-sleutel toe",
+        "stepCheck": "CrossWatch controleert de toegang tot {{name}}",
+        "radarr": {
+          "tab": "Instellingen",
+          "tabHint": "Kies waar nieuwe films komen",
+          "title": "Radarr-instellingen",
+          "copy": "Geldt voor elke film die CrossWatch aan deze server toevoegt.",
+          "journey": "Verbind Radarr om films toe te voegen die je nog niet hebt. Radarr wordt alleen voor films gebruikt.",
+          "stepTitle": "Kies map en kwaliteit",
+          "stepCopy": "Stel in waar nieuwe films worden bewaard"
+        },
+        "sonarr": {
+          "tab": "Instellingen",
+          "tabHint": "Kies waar nieuwe series komen",
+          "title": "Sonarr-instellingen",
+          "copy": "Geldt voor elke serie die CrossWatch aan deze server toevoegt.",
+          "journey": "Verbind Sonarr om series en seizoenen toe te voegen die je nog niet hebt. Sonarr wordt alleen voor series gebruikt.",
+          "stepTitle": "Kies map en kwaliteit",
+          "stepCopy": "Stel in waar nieuwe series worden bewaard"
+        }
+      }
     },
     "status": {
       "checkNamed": "Verbinding controleren: {{names}}",
@@ -1136,7 +1162,8 @@
       "mediaClient": "Mediaclient toevoegen",
       "tracker": "Tracker toevoegen",
       "anotherMetadata": "Koppel nog een metadatabron.",
-      "anotherService": "Koppel nog een dienst."
+      "anotherService": "Koppel nog een dienst.",
+      "requestServer": "Verzoekserver toevoegen"
     },
     "instances": {
       "max_one": "Maximum van {{count}} instantie bereikt.",
@@ -1157,7 +1184,8 @@
       "mediaClients": "Mediaclients",
       "others": "Overige",
       "metadata": "Metadata",
-      "profiles": "Profielen"
+      "profiles": "Profielen",
+      "requests": "Verzoeken en downloads"
     },
     "metaItems": {
       "tmdb": "TMDb-metadata",
@@ -1178,9 +1206,11 @@
       "trackers": "Beheer de verbindingen met trackers.",
       "clients": "Beheer de verbindingen met mediaclients.",
       "metadata": "Beheer metadataproviders en koppelingen.",
-      "others": "Beheer de verbindingen voor monitoring."
+      "others": "Beheer de verbindingen voor monitoring.",
+      "requests": "Beheer de servers die ontbrekende titels ophalen."
     },
     "scrobbleOnly": "Alleen scrobbelen (Watcher of webhook)",
+    "beta": "Bèta",
     "slowWrites": "Geen bulk-API: grote syncs worden titel voor titel verstuurd en kunnen traag zijn",
     "tier": {
       "gold": "CrossWatch Goud: bewezen API met volledige functieondersteuning, getest bij elke release",
@@ -1923,7 +1953,86 @@
       "empty": "Leeg = alle bibliotheken."
     },
     "instanceOf": "{{name}}-instantie",
-    "connectionWord": "Verbinding"
+    "connectionWord": "Verbinding",
+    "requests": {
+      "serverUrl": "Server-URL",
+      "apiKey": "API-sleutel",
+      "verifySsl": "SSL-certificaat controleren",
+      "verifySslHint": "Zet dit aan als je server https met een vertrouwd certificaat gebruikt.",
+      "keyHint": {
+        "radarr": "API-sleutel: Radarr > Settings > General.",
+        "sonarr": "API-sleutel: Sonarr > Settings > General."
+      },
+      "connectFirst": "Verbind eerst {{name}}.",
+      "version": "{{name}} {{version}}",
+      "choose": "Kies",
+      "free": "{{size}} vrij",
+      "notAccessible": "niet toegankelijk",
+      "notOnServer": "{{value}} (niet meer op de server)",
+      "useFor": "Gebruik deze server voor",
+      "uses": {
+        "radarr": {
+          "standard": "Films",
+          "4k": "4K-films",
+          "anime": "Animefilms"
+        },
+        "sonarr": {
+          "standard": "Series",
+          "4k": "4K-series",
+          "anime": "Anime"
+        }
+      },
+      "rootFolder": "Hoofdmap",
+      "qualityProfile": "Kwaliteitsprofiel",
+      "monitor": "Volgen",
+      "monitorChoices": {
+        "radarr": {
+          "movieOnly": "Film",
+          "movieAndCollection": "Film en de collectie",
+          "none": "Niets"
+        },
+        "sonarr": {
+          "all": "Alle afleveringen",
+          "future": "Toekomstige afleveringen",
+          "firstSeason": "Eerste seizoen",
+          "latestSeason": "Nieuwste seizoen",
+          "pilot": "Alleen de eerste aflevering",
+          "none": "Niets"
+        }
+      },
+      "availability": "Zoeken zodra de film",
+      "availabilityChoices": {
+        "announced": "Is aangekondigd",
+        "inCinemas": "In de bioscoop is",
+        "released": "Is uitgebracht"
+      },
+      "seriesType": "Serietype",
+      "seriesTypes": {
+        "standard": "Standaard (anime wordt toegevoegd als Anime)",
+        "daily": "Dagelijks",
+        "anime": "Anime"
+      },
+      "tags": "Tags",
+      "noTags": "{{name}} heeft geen tags.",
+      "searchOnAdd": "Direct zoeken na het toevoegen",
+      "seasonFolders": "Seizoensmappen gebruiken",
+      "dropped": "Gestopte series niet meer volgen",
+      "droppedOff": "Uit",
+      "droppedIn": "Gestopt in {{name}}",
+      "droppedHint": "Als je met een serie stopt, volgt Sonarr die niet meer. Je bestanden blijven staan. Het volgen gaat weer aan zodra de serie niet meer op Gestopt staat. Series waarmee je eerder bent gestopt tellen ook mee.",
+      "errors": {
+        "api_key_again": "Voer de API-sleutel opnieuw in als je de server-URL wijzigt.",
+        "invalid_url": "Voer een geldige {{name}}-URL in.",
+        "redirected": "{{name}} stuurt door naar een ander adres. Voer het uiteindelijke adres in, inclusief de URL-basis.",
+        "wrong_server": "Dit adres hoort bij {{found}}, niet bij {{name}}.",
+        "not_found": "Geen {{name}}-API gevonden op deze URL. Neem de URL-basis op als {{name}} die gebruikt.",
+        "root_folder_required": "Kies een hoofdmap voordat je titels toevoegt.",
+        "root_folder_missing": "De gekozen hoofdmap bestaat niet meer op {{name}}.",
+        "quality_profile_required": "Kies een kwaliteitsprofiel voordat je titels toevoegt.",
+        "quality_profile_missing": "Het gekozen kwaliteitsprofiel bestaat niet meer op {{name}}.",
+        "tag_missing": "Een gekozen tag bestaat niet meer op {{name}}. Sla de instellingen op om hem te verwijderen."
+      }
+    }
   },
   "sync": {
     "schedule": {

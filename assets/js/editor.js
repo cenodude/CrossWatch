@@ -2558,7 +2558,7 @@ if (importProviderSel) {
   on(advancedBtn, "click", async () => {
     const resetScope = state.advanced && !!state.mappingPair;
     if (resetScope && state.hasChanges) {
-      window.cxToast?.(T("editor.leaveAdvanced"));
+      window.cxToast?.(T("editor.leaveAdvanced"), false);
       return;
     }
     state.advanced = !state.advanced;

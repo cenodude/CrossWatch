@@ -38,6 +38,8 @@ from .logsAPI import router as logs_router
 from .mcpAPI import router as mcp_router
 from .assistantAPI import router as assistant_router
 from .providerInstancesAPI import router as provider_instances_router
+from .requestServersAPI import router as request_servers_router
+from .requestsAPI import router as requests_router
 from .playbackProgressAPI import router as playback_progress_router
 from .profileAPI import router as profile_router
 from .notificationsAPI import router as notifications_router
@@ -80,6 +82,8 @@ __all__ = [
     "editor_router",
     "events_router",
     "provider_instances_router",
+    "request_servers_router",
+    "requests_router",
     "playback_progress_router",
     "profile_router",
     "notifications_router",
@@ -134,6 +138,8 @@ def register(
     app.include_router(mcp_router)
     app.include_router(assistant_router)
     app.include_router(provider_instances_router)
+    app.include_router(request_servers_router)
+    app.include_router(requests_router)
     app.include_router(playback_progress_router)
     app.include_router(profile_router)
     app.include_router(notifications_router)

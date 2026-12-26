@@ -18,6 +18,7 @@ from api.provider_guard import usage_conflict_response
 from cw_platform.access_policy import view_as_scope_profile
 from cw_platform.config_base import load_config, save_config, update_config
 from cw_platform.identity_links import IDENTITY_PROVIDERS, identities_by_key, identity_links
+from cw_platform.modules_registry import REQUEST_SERVERS
 from cw_platform.provider_instances import (
     assign_instance_to_user_profile,
     assign_instance_to_user_profile_id,
@@ -394,12 +395,12 @@ def _profile_saved_response(request: Request, cfg: dict[str, Any], profile: dict
 
 
 @router.get("/provider-instances")
-def api_provider_instances_all(request: Request = cast(Request, None), configured_only: bool = False) -> JSONResponse:
+def api_provider_instances_all(request: Request = cast(Request, None), configured_only: bool = False, request_servers: bool = False) -> JSONResponse:
     cfg = dict(load_config() or {})
     scope = _managed_user_instance_scope(cfg, request)
     out: dict[str, Any] = {}
     for k, v in list(cfg.items()):
-        if not isinstance(v, dict):
+        if not isinstance(v, dict) or str(k) in REQUEST_SERVERS:
             continue
         insts = v.get("instances")
         if isinstance(insts, dict) and insts:
@@ -409,7 +410,7 @@ def api_provider_instances_all(request: Request = cast(Request, None), configure
                 rows = _filter_instance_rows_for_scope(out_key, rows, scope)
                 if rows or (scope is None and not configured_only):
                     out[out_key] = rows
-    for prov in _known_providers_from_registry():
+    for prov in (*_known_providers_from_registry(), *(REQUEST_SERVERS if request_servers else ())):
         ck = _cfg_key(prov)
         out_key = "TMDB" if provider_key(prov) == "tmdb" else provider_key(prov).upper()
         if ck in cfg and out_key not in out:

@@ -1114,7 +1114,33 @@
       "fallbackTitle": "Verbindung",
       "fallbackCopy": "Diesen Anbieter einrichten.",
       "openNamedGuide": "{{name}}-Anleitung öffnen",
-      "openGuide": "Anleitung öffnen"
+      "openGuide": "Anleitung öffnen",
+      "requests": {
+        "connectServer": "Verbinde deinen {{name}}-Server",
+        "authentication": "{{name}}-Authentifizierung",
+        "connectWith": "Verbinde {{name}} mit Server-URL und API-Schlüssel.",
+        "connectTo": "Mit {{name}} verbinden",
+        "stepServer": "Füge deine {{name}}-URL und den API-Schlüssel hinzu",
+        "stepCheck": "CrossWatch prüft den Zugriff auf {{name}}",
+        "radarr": {
+          "tab": "Einstellungen",
+          "tabHint": "Wähle, wohin neue Filme kommen",
+          "title": "Radarr-Einstellungen",
+          "copy": "Gilt für jeden Film, den CrossWatch diesem Server hinzufügt.",
+          "journey": "Verbinde Radarr, um Filme hinzuzufügen, die dir noch fehlen. Radarr wird nur für Filme verwendet.",
+          "stepTitle": "Ordner und Qualität wählen",
+          "stepCopy": "Lege fest, wo neue Filme gespeichert werden"
+        },
+        "sonarr": {
+          "tab": "Einstellungen",
+          "tabHint": "Wähle, wohin neue Serien kommen",
+          "title": "Sonarr-Einstellungen",
+          "copy": "Gilt für jede Serie, die CrossWatch diesem Server hinzufügt.",
+          "journey": "Verbinde Sonarr, um Serien und Staffeln hinzuzufügen, die dir noch fehlen. Sonarr wird nur für Serien verwendet.",
+          "stepTitle": "Ordner und Qualität wählen",
+          "stepCopy": "Lege fest, wo neue Serien gespeichert werden"
+        }
+      }
     },
     "status": {
       "checkNamed": "Verbindung prüfen: {{names}}",
@@ -1136,7 +1162,8 @@
       "mediaClient": "Medien-Client hinzufügen",
       "tracker": "Tracker hinzufügen",
       "anotherMetadata": "Weitere Metadatenquelle verbinden.",
-      "anotherService": "Weiteren Dienst verbinden."
+      "anotherService": "Weiteren Dienst verbinden.",
+      "requestServer": "Anfrageserver hinzufügen"
     },
     "instances": {
       "max_one": "Höchstens {{count}} Instanz erreicht.",
@@ -1157,7 +1184,8 @@
       "mediaClients": "Medien-Clients",
       "others": "Andere",
       "metadata": "Metadaten",
-      "profiles": "Profile"
+      "profiles": "Profile",
+      "requests": "Anfragen und Downloads"
     },
     "metaItems": {
       "tmdb": "TMDb-Metadaten",
@@ -1178,9 +1206,11 @@
       "trackers": "Tracker-Verbindungen verwalten.",
       "clients": "Verbindungen zu Medien-Clients verwalten.",
       "metadata": "Metadaten-Anbieter und Zuordnungen verwalten.",
-      "others": "Überwachungs-Verbindungen verwalten."
+      "others": "Überwachungs-Verbindungen verwalten.",
+      "requests": "Verwalte die Server, die fehlende Titel beschaffen."
     },
     "scrobbleOnly": "Nur Scrobble (Watcher oder Webhook)",
+    "beta": "Beta",
     "slowWrites": "Keine Bulk-API: Große Synchronisierungen werden Titel für Titel gesendet und können langsam sein",
     "tier": {
       "gold": "CrossWatch Gold: bewährte API mit voller Funktionsunterstützung, mit jedem Release getestet",
@@ -1923,7 +1953,86 @@
       "empty": "Leer = alle Mediatheken."
     },
     "instanceOf": "{{name}}-Instanz",
-    "connectionWord": "Verbindung"
+    "connectionWord": "Verbindung",
+    "requests": {
+      "serverUrl": "Server-URL",
+      "apiKey": "API-Schlüssel",
+      "verifySsl": "SSL-Zertifikat prüfen",
+      "verifySslHint": "Einschalten, wenn dein Server https mit einem vertrauenswürdigen Zertifikat verwendet.",
+      "keyHint": {
+        "radarr": "API-Schlüssel: Radarr > Settings > General.",
+        "sonarr": "API-Schlüssel: Sonarr > Settings > General."
+      },
+      "connectFirst": "Verbinde zuerst {{name}}.",
+      "version": "{{name}} {{version}}",
+      "choose": "Auswählen",
+      "free": "{{size}} frei",
+      "notAccessible": "nicht zugänglich",
+      "notOnServer": "{{value}} (nicht mehr auf dem Server)",
+      "useFor": "Diesen Server verwenden für",
+      "uses": {
+        "radarr": {
+          "standard": "Filme",
+          "4k": "4K-Filme",
+          "anime": "Anime-Filme"
+        },
+        "sonarr": {
+          "standard": "Serien",
+          "4k": "4K-Serien",
+          "anime": "Anime"
+        }
+      },
+      "rootFolder": "Stammordner",
+      "qualityProfile": "Qualitätsprofil",
+      "monitor": "Überwachen",
+      "monitorChoices": {
+        "radarr": {
+          "movieOnly": "Film",
+          "movieAndCollection": "Film und Filmreihe",
+          "none": "Nichts"
+        },
+        "sonarr": {
+          "all": "Alle Folgen",
+          "future": "Zukünftige Folgen",
+          "firstSeason": "Erste Staffel",
+          "latestSeason": "Neueste Staffel",
+          "pilot": "Nur die erste Folge",
+          "none": "Nichts"
+        }
+      },
+      "availability": "Suchen, sobald der Film",
+      "availabilityChoices": {
+        "announced": "Angekündigt ist",
+        "inCinemas": "Im Kino ist",
+        "released": "Veröffentlicht ist"
+      },
+      "seriesType": "Serientyp",
+      "seriesTypes": {
+        "standard": "Standard (Anime wird als Anime hinzugefügt)",
+        "daily": "Täglich",
+        "anime": "Anime"
+      },
+      "tags": "Tags",
+      "noTags": "{{name}} hat keine Tags.",
+      "searchOnAdd": "Direkt nach dem Hinzufügen suchen",
+      "seasonFolders": "Staffelordner verwenden",
+      "dropped": "Abgebrochene Serien nicht mehr überwachen",
+      "droppedOff": "Aus",
+      "droppedIn": "Abgebrochen in {{name}}",
+      "droppedHint": "Wenn du eine Serie abbrichst, überwacht Sonarr sie nicht mehr. Deine Dateien bleiben. Die Überwachung wird wieder eingeschaltet, sobald die Serie nicht mehr abgebrochen ist. Früher abgebrochene Serien zählen mit.",
+      "errors": {
+        "api_key_again": "Gib den API-Schlüssel erneut ein, wenn du die Server-URL änderst.",
+        "invalid_url": "Gib eine gültige {{name}}-URL ein.",
+        "redirected": "{{name}} leitet auf eine andere Adresse um. Gib die endgültige Adresse samt URL-Basis ein.",
+        "wrong_server": "Diese Adresse gehört zu {{found}}, nicht zu {{name}}.",
+        "not_found": "Unter dieser URL wurde keine {{name}}-API gefunden. Gib die URL-Basis an, falls {{name}} eine verwendet.",
+        "root_folder_required": "Wähle einen Stammordner, bevor du Titel hinzufügst.",
+        "root_folder_missing": "Der gewählte Stammordner existiert auf {{name}} nicht mehr.",
+        "quality_profile_required": "Wähle ein Qualitätsprofil, bevor du Titel hinzufügst.",
+        "quality_profile_missing": "Das gewählte Qualitätsprofil existiert auf {{name}} nicht mehr.",
+        "tag_missing": "Ein gewählter Tag existiert auf {{name}} nicht mehr. Speichere die Einstellungen, um ihn zu entfernen."
+      }
+    }
   },
   "sync": {
     "schedule": {

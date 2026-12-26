@@ -6,7 +6,7 @@ from __future__ import annotations
 import sqlite3
 import time
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 ID_KEYS = (
     "tmdb",
@@ -410,6 +410,8 @@ CREATE TABLE IF NOT EXISTS sync_run_spotlight_items (
 """
 
 _INDEXES = (
+    "CREATE INDEX IF NOT EXISTS idx_request_titles_tmdb ON request_titles(tmdb,kind,instance,state) WHERE tmdb<>0",
+    "CREATE INDEX IF NOT EXISTS idx_request_titles_tvdb ON request_titles(tvdb,kind,instance,state) WHERE tvdb<>0",
     "CREATE INDEX IF NOT EXISTS idx_pfs_provider_feature ON provider_feature_state(provider, instance, feature)",
     "CREATE INDEX IF NOT EXISTS idx_bi_state_key ON baseline_items(provider_state_id, item_key)",
     "CREATE INDEX IF NOT EXISTS idx_bi_state_base ON baseline_items(provider_state_id, base_key)",
@@ -509,6 +511,18 @@ def apply_schema(conn: sqlite3.Connection) -> int:
         _ensure_column(conn, "manual_policy_add_items", "collected_at", "TEXT")
         _ensure_column(conn, "manual_policy_features", "mappings_json", "TEXT")
         conn.execute(_CREATE_WATCHLIST_HIDDEN_ITEMS)
+        conn.execute("""CREATE TABLE IF NOT EXISTS request_libraries (
+            kind TEXT NOT NULL, instance TEXT NOT NULL, address TEXT NOT NULL, checked_at INTEGER NOT NULL,
+            changed INTEGER NOT NULL, PRIMARY KEY(kind,instance)
+        )""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS request_titles (
+            kind TEXT NOT NULL, instance TEXT NOT NULL, item_id INTEGER NOT NULL, tmdb INTEGER NOT NULL, tvdb INTEGER NOT NULL,
+            state TEXT NOT NULL, PRIMARY KEY(kind,instance,item_id)
+        ) WITHOUT ROWID""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS request_dropped (
+            kind TEXT NOT NULL, instance TEXT NOT NULL, title_key TEXT NOT NULL, address TEXT NOT NULL, item_id INTEGER NOT NULL,
+            tmdb INTEGER NOT NULL, tvdb INTEGER NOT NULL, state INTEGER NOT NULL, PRIMARY KEY(kind,instance,title_key)
+        ) WITHOUT ROWID""")
         conn.execute(_CREATE_CURRENTLY_WATCHING_STREAMS)
         conn.execute(_CREATE_CURRENTLY_WATCHING_IDS)
         conn.execute(_CREATE_ACTIVITY_EVENTS)

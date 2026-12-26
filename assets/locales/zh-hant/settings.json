@@ -1114,7 +1114,33 @@
       "fallbackTitle": "連線",
       "fallbackCopy": "設定此服務。",
       "openNamedGuide": "開啟 {{name}} 指南",
-      "openGuide": "開啟指南"
+      "openGuide": "開啟指南",
+      "requests": {
+        "connectServer": "連接你的 {{name}} 伺服器",
+        "authentication": "{{name}} 身分驗證",
+        "connectWith": "使用伺服器 URL 和 API 金鑰連接 {{name}}。",
+        "connectTo": "連接到 {{name}}",
+        "stepServer": "新增 {{name}} 的 URL 和 API 金鑰",
+        "stepCheck": "CrossWatch 確認可存取 {{name}}",
+        "radarr": {
+          "tab": "設定",
+          "tabHint": "選擇新電影的存放位置",
+          "title": "Radarr 設定",
+          "copy": "適用於 CrossWatch 新增至此伺服器的每部電影。",
+          "journey": "連接 Radarr 以新增你還沒有的電影。Radarr 僅用於電影。",
+          "stepTitle": "選擇資料夾和品質",
+          "stepCopy": "設定新電影的儲存位置"
+        },
+        "sonarr": {
+          "tab": "設定",
+          "tabHint": "選擇新劇集的存放位置",
+          "title": "Sonarr 設定",
+          "copy": "適用於 CrossWatch 新增至此伺服器的每部劇集。",
+          "journey": "連接 Sonarr 以新增你還沒有的劇集和季。Sonarr 僅用於劇集。",
+          "stepTitle": "選擇資料夾和品質",
+          "stepCopy": "設定新劇集的儲存位置"
+        }
+      }
     },
     "status": {
       "checkNamed": "檢查連線：{{names}}",
@@ -1136,7 +1162,8 @@
       "mediaClient": "新增媒體用戶端",
       "tracker": "新增追蹤器",
       "anotherMetadata": "連線另一個中繼資料來源。",
-      "anotherService": "連線另一個服務。"
+      "anotherService": "連線另一個服務。",
+      "requestServer": "新增請求伺服器"
     },
     "instances": {
       "max_one": "已達到最多 {{count}} 個執行個體。",
@@ -1157,7 +1184,8 @@
       "mediaClients": "媒體用戶端",
       "others": "其他",
       "metadata": "中繼資料",
-      "profiles": "個人檔案"
+      "profiles": "個人檔案",
+      "requests": "請求與下載"
     },
     "metaItems": {
       "tmdb": "TMDb 中繼資料",
@@ -1178,9 +1206,11 @@
       "trackers": "管理追蹤器連線。",
       "clients": "管理媒體用戶端連線。",
       "metadata": "管理中繼資料服務和對應。",
-      "others": "管理監控連線。"
+      "others": "管理監控連線。",
+      "requests": "管理用於取得缺少影視的伺服器。"
     },
     "scrobbleOnly": "僅限播放紀錄回報（播放監控或事件回呼）",
+    "beta": "測試版",
     "slowWrites": "無批次 API：大量同步會逐一傳送每部作品，可能較慢",
     "tier": {
       "gold": "CrossWatch 金牌：成熟可靠的 API，功能支援完整，每個版本都經過測試",
@@ -1923,7 +1953,86 @@
       "empty": "留空 = 所有媒體庫。"
     },
     "instanceOf": "{{name}} 執行個體",
-    "connectionWord": "連線"
+    "connectionWord": "連線",
+    "requests": {
+      "serverUrl": "伺服器 URL",
+      "apiKey": "API 金鑰",
+      "verifySsl": "驗證 SSL 憑證",
+      "verifySslHint": "如果伺服器使用 https 和受信任的憑證，請開啟。",
+      "keyHint": {
+        "radarr": "API 金鑰：Radarr > Settings > General。",
+        "sonarr": "API 金鑰：Sonarr > Settings > General。"
+      },
+      "connectFirst": "請先連接 {{name}}。",
+      "version": "{{name}} {{version}}",
+      "choose": "請選擇",
+      "free": "可用 {{size}}",
+      "notAccessible": "無法存取",
+      "notOnServer": "{{value}}（伺服器上已不存在）",
+      "useFor": "此伺服器用於",
+      "uses": {
+        "radarr": {
+          "standard": "電影",
+          "4k": "4K 電影",
+          "anime": "動畫電影"
+        },
+        "sonarr": {
+          "standard": "劇集",
+          "4k": "4K 劇集",
+          "anime": "動畫"
+        }
+      },
+      "rootFolder": "根資料夾",
+      "qualityProfile": "品質設定檔",
+      "monitor": "監控",
+      "monitorChoices": {
+        "radarr": {
+          "movieOnly": "僅電影",
+          "movieAndCollection": "電影及其系列",
+          "none": "不監控"
+        },
+        "sonarr": {
+          "all": "所有集數",
+          "future": "未來集數",
+          "firstSeason": "第一季",
+          "latestSeason": "最新一季",
+          "pilot": "僅第一集",
+          "none": "不監控"
+        }
+      },
+      "availability": "在電影處於以下狀態時搜尋",
+      "availabilityChoices": {
+        "announced": "已公布",
+        "inCinemas": "上映中",
+        "released": "已發行"
+      },
+      "seriesType": "劇集類型",
+      "seriesTypes": {
+        "standard": "標準（動畫會以動畫類型新增）",
+        "daily": "每日",
+        "anime": "動畫"
+      },
+      "tags": "標籤",
+      "noTags": "{{name}} 沒有標籤。",
+      "searchOnAdd": "新增後立即搜尋",
+      "seasonFolders": "使用季資料夾",
+      "dropped": "停止監控已棄劇的劇集",
+      "droppedOff": "關閉",
+      "droppedIn": "在 {{name}} 中棄劇",
+      "droppedHint": "當你棄劇時，Sonarr 會停止監控該劇集。你的檔案會保留。劇集不再是已棄劇狀態時會恢復監控。之前棄劇的劇集也包括在內。",
+      "errors": {
+        "api_key_again": "變更伺服器 URL 時請重新輸入 API 金鑰。",
+        "invalid_url": "請輸入有效的 {{name}} URL。",
+        "redirected": "{{name}} 重新導向至其他位址。請輸入最終位址，包括 URL 前綴。",
+        "wrong_server": "此位址屬於 {{found}}，而不是 {{name}}。",
+        "not_found": "在此 URL 找不到 {{name}} API。如果 {{name}} 使用 URL 前綴，請一併填寫。",
+        "root_folder_required": "新增影視前請選擇根資料夾。",
+        "root_folder_missing": "所選根資料夾在 {{name}} 上已不存在。",
+        "quality_profile_required": "新增影視前請選擇品質設定檔。",
+        "quality_profile_missing": "所選品質設定檔在 {{name}} 上已不存在。",
+        "tag_missing": "所選的某個標籤在 {{name}} 上已不存在。儲存設定即可移除。"
+      }
+    }
   },
   "sync": {
     "schedule": {

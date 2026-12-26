@@ -68,6 +68,12 @@ MODULES: dict[str, dict[str, str]] = {
 }
 
 
+REQUEST_SERVERS: dict[str, str] = {
+    "radarr": "Radarr",
+    "sonarr": "Sonarr",
+}
+
+
 PROVIDER_CONNECTION_FIELDS: dict[str, tuple[tuple[str, ...], ...]] = {
     "myanimelist": (("access_token",),),
     "anilist": (("access_token", "token"),),
@@ -115,6 +121,10 @@ def provider_names(*, upper: bool = True) -> list[str]:
     return sorted(names)
 
 
+def request_server_names(*, upper: bool = True) -> list[str]:
+    return [name.upper() if upper else name for name in REQUEST_SERVERS]
+
+
 def sync_provider_names(*, upper: bool = True) -> list[str]:
     names = [
         str(key).replace("_mod_", "")
@@ -139,6 +149,8 @@ def load_sync_ops(name: str) -> Any | None:
 
 def provider_display_label(name: str) -> str:
     key = str(name or "").strip().upper()
+    if key.lower() in REQUEST_SERVERS:
+        return REQUEST_SERVERS[key.lower()]
     try:
         ops = load_sync_ops(key)
         label = str(ops.label() or "").strip() if ops is not None else ""

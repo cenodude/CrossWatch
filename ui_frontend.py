@@ -566,6 +566,7 @@ def _profile_bulk_bar(bar_id: str, scope: str, *, status_only: bool = False) -> 
         '      <span class="cw-selection-actions">\n'
         '        <button class="cw-selection-button" type="button" data-hub-bulk-status hidden aria-haspopup="menu"><span class="material-symbols-rounded" aria-hidden="true">flag</span>[[t:tracker.selection.setStatus]]</button>\n'
         + ("" if status_only else f'        <button class="cw-selection-button" type="button" data-{scope}-copy hidden><span class="material-symbols-rounded" aria-hidden="true">content_copy</span>[[t:profile.selection.copyTo]]</button>\n')
+        + ('        <button class="cw-selection-button" type="button" data-timeline-download hidden><span class="material-symbols-rounded" aria-hidden="true">download</span>[[t:library.downloads.action]]</button>\n' if scope == "timeline" else "")
         + ('        <button class="cw-selection-button" type="button" data-timeline-review hidden><span class="material-symbols-rounded" aria-hidden="true">notifications_off</span><span data-review-label>[[t:profile.selection.markReviewed]]</span></button>\n' if scope == "timeline" else "")
         + ("" if status_only else f'        <button class="cw-selection-button is-danger" type="button" data-{scope}-remove><span class="material-symbols-rounded" aria-hidden="true">delete</span>[[t:common.actions.remove]]</button>\n')
         + '      </span>\n'
@@ -2968,11 +2969,12 @@ def get_calendar_html(user: dict | None = None, language: str | None = None) -> 
 
 def _calendar_page_content(view_as_banner: str) -> str:
     filters = "".join(
-        f'<button class="{"active" if value == "all" else ""}" type="button" data-calendar-filter="{value}" aria-pressed="{"true" if value == "all" else "false"}"><span>[[t:{label}]]</span><strong data-calendar-count></strong></button>'
+        f'<button class="{"active" if value == "all" else ""}" type="button" data-calendar-filter="{value}" aria-pressed="{"true" if value == "all" else "false"}"{" hidden" if value == "missing" else ""}><span>[[t:{label}]]</span><strong data-calendar-count></strong></button>'
         for value, label in (
             ("all", "profile.types.all"),
             ("premieres", "profile.calendar.premieres"),
             ("finales", "profile.calendar.finales"),
+            ("missing", "profile.calendar.download.missing"),
         )
     )
     return f"""{view_as_banner}

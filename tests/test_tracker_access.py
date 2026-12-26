@@ -29,7 +29,7 @@ def cfg(tmp_path, monkeypatch):
     }}}
     for name in ("default", "ann", "bob"):
         TrackerStore(tmp_path / name).write_state("history", {"tmdb:949": {**HEAT, "title": f"Heat {name}"}})
-    monkeypatch.setattr(access_policy, "instances_for_user_profile", lambda _cfg, pid: ASSIGNED.get(pid, {}))
+    monkeypatch.setattr(access_policy, "instances_for_user_profile", lambda _cfg, pid, **_: ASSIGNED.get(pid, {}))
     monkeypatch.setattr(trackerAPI, "load_config", lambda: conf)
     monkeypatch.setattr(trackerAPI, "_sync_running", lambda: False)
     return conf

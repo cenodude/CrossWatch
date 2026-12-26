@@ -11,6 +11,7 @@ from types import ModuleType
 from typing import Any
 
 from ._auth_base import manifest_to_dict
+from .request_servers import panels_html
 
 
 PKG_NAME: str = __package__ or "providers.auth"
@@ -156,10 +157,11 @@ def auth_providers_html() -> str:
         ("sec-auth-media", "Media servers", ["plex", "jellyfin", "emby", "silo", "tofa"]),
         ("sec-auth-trackers", "Trackers", ["crosswatch", "trakt", "simkl", "tmdb", "mdblist", "publicmetadb", "anilist", "myanimelist", "kitsu", "wetrakr", "punchplay", "bingebase", "flicklist", "movieparadise", "floppy", "scrob"]),
         ("sec-auth-clients", "Media clients", ["nuvio", "kodi", "stremio"]),
+        ("sec-auth-requests", "Downloads", ["radarr", "sonarr"]),
         ("sec-auth-others", "Others", ["tautulli", "tracearr"]),
     ]
 
-    by_key: dict[str, str] = {}
+    by_key: dict[str, str] = panels_html()
     for mod in _iter_auth_modules():
         try:
             html = _module_html(mod)

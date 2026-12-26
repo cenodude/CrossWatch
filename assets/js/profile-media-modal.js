@@ -517,6 +517,10 @@
     window.addEventListener("cw:manual-watched-saved", () => {
       if (!root.hidden && !personView) void refreshPresence();
     });
+    window.addEventListener("cw:downloads-changed", (event) => {
+      if (root.hidden || !state.item || String(event.detail?.tmdb || "") !== tmdbOf(state.item) || event.detail?.type !== kindOf(state.item)) return;
+      void loadDownloads(state.item, state.seq, DOWNLOAD_CHECKS);
+    });
     window.addEventListener("cw:playlist-items-changed", (event) => {
       const detail = event.detail || {};
       if (root.hidden || !state.list || detail.endpoint !== state.list.endpoint || detail.op !== "remove") return;
@@ -608,6 +612,42 @@
       else void loadProgress(item, seq);
     };
     progressPoll = setTimeout(poll, 1500);
+  }
+
+  const DOWNLOAD_POLL_MS = 15000;
+  const DOWNLOAD_CHECKS = 4;
+  let downloadPoll = 0;
+  const stopDownloadPoll = () => {
+    if (downloadPoll) clearTimeout(downloadPoll);
+    downloadPoll = 0;
+  };
+
+  async function loadDownloads(item, seq, checks = 0) {
+    stopDownloadPoll();
+    const current = () => seq === state.seq && !root.hidden;
+    const types = await (window.CW?.ItemActions?.downloadTypes?.() || []);
+    if (!types.includes(kindOf(item)) || !current()) return;
+    let rows = null;
+    try {
+      const res = await fetch((window.CW?.ProfileViewAs?.scope || String)(`/api/requests/title?media_type=${kindOf(item)}&tmdb=${encodeURIComponent(tmdbOf(item))}`), { credentials: "same-origin", cache: "no-store" });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok) rows = data.servers || [];
+    } catch {}
+    if (!current()) return;
+    if (rows) {
+      const changed = JSON.stringify(rows) !== JSON.stringify(state.downloads);
+      state.downloads = rows;
+      if (changed && !personView) void scheduleRender();
+    }
+    const busy = (state.downloads || []).some((row) => row.state === "downloading");
+    if (!busy && checks <= 0) return;
+    const poll = () => {
+      if (!current()) return;
+      if (document.hidden) downloadPoll = setTimeout(poll, DOWNLOAD_POLL_MS);
+      else void loadDownloads(item, seq, checks - 1);
+    };
+    stopDownloadPoll();
+    downloadPoll = setTimeout(poll, DOWNLOAD_POLL_MS);
   }
 
   let compactMediaCard = document.documentElement.dataset.cwMediaCard === "compact";
@@ -756,6 +796,7 @@
       episode: null,
       seasonView: null,
       progress: null,
+      downloads: null,
       collection: null,
       collectionCopy: 0,
     });
@@ -764,6 +805,7 @@
     afterView(entry);
     void loadProgress(item, seq);
     void loadCwNote(item, seq);
+    void loadDownloads(item, seq);
     if (itemActions()) void loadActionTargets(seq);
     await Promise.all([
       person,
@@ -1116,10 +1158,40 @@
     return `<section class="cw-mm-lives"><h3>${TH("profile.media.providers")}</h3>${content}</section>`;
   }
 
+  const DOWNLOAD_ORDER = ["downloading", "available", "partly_available", "requested", "not_monitored", "not_requested", "unavailable"];
+
+  function downloadsTile() {
+    const read = window.CW?.ItemActions?.downloadState;
+    if (!read || !state.downloads?.length) return "";
+    const rows = state.downloads.map((row) => ({ row, info: read(row, isMovie()) })).sort((a, b) => DOWNLOAD_ORDER.indexOf(a.info.state) - DOWNLOAD_ORDER.indexOf(b.info.state));
+    const lead = rows[0].info;
+    const chips = rows.map(({ row, info }) => {
+      const ref = `${String(row.kind).toUpperCase()}:${row.instance}`;
+      const label = [`${row.label}: ${info.text}`, info.note].filter(Boolean).join(". ");
+      const logo = window.CW?.ProviderMeta?.logoPath?.(row.kind) || "";
+      const sign = info.stuck ? "priority_high" : info.state === "downloading" ? "arrow_downward" : info.on ? "check" : "";
+      const mark = sign ? `<span class="cw-mm-provider-mark material-symbols-rounded" aria-hidden="true">${sign}</span>` : "";
+      const inner = `${logo ? `<img src="${esc(logo)}" alt="" loading="lazy">` : `<b>${esc(String(row.label).slice(0, 2))}</b>`}${mark}`;
+      const look = `cw-mm-provider${info.on || info.stuck ? "" : " is-missing"}`;
+      return info.can && itemActions()
+        ? `<button type="button" class="${look}" data-mm-download="${esc(ref)}" title="${esc(label)}" aria-label="${esc(label)}" aria-haspopup="dialog">${inner}</button>`
+        : `<span class="${look}" title="${esc([label, info.problem].filter(Boolean).join(". "))}">${inner}</span>`;
+    }).join("");
+    return `<div class="cw-mm-live cw-mm-downloads${lead.on ? " is-on" : ""}" data-mm-live="downloads">
+      <div class="cw-mm-live-head">${icon("download")}<strong>${TH("library.downloads.title")}</strong><span title="${esc(lead.problem || lead.note || "")}">${esc(lead.text)}</span></div>
+      <div class="cw-mm-live-chips">${chips}</div>
+    </div>`;
+  }
+
+  function openDownload(node) {
+    itemActions()?.openHistory({ item: actionItem(null), action: "download", direct: true, download: node.dataset.mmDownload });
+  }
+
   function livesCard() {
     const presence = state.presence;
     if (!presence) {
-      return livesSection(`<p class="cw-mm-muted">${TH(state.presenceLoading ? "profile.media.checkingProviders" : "profile.media.syncUnavailable")}</p>`);
+      const tile = downloadsTile();
+      return livesSection(`<p class="cw-mm-muted">${TH(state.presenceLoading ? "profile.media.checkingProviders" : "profile.media.syncUnavailable")}</p>${tile ? `<div class="cw-mm-live-grid">${tile}</div>` : ""}`);
     }
     const tiles = LIVES.filter(([key]) => key in presence).map(([key, symbol, label]) => {
       const entry = presence[key];
@@ -1140,7 +1212,7 @@
         ${chips}
       </div>`;
     }).join("");
-    return livesSection(`<div class="cw-mm-live-grid">${tiles}</div>`);
+    return livesSection(`<div class="cw-mm-live-grid">${tiles}${downloadsTile()}</div>`);
   }
 
   function removable() {
@@ -1949,6 +2021,11 @@
     const actionNode = target?.closest?.("[data-ia-chip]");
     if (actionNode) {
       void openItemActions(actionNode);
+      return;
+    }
+    const downloadNode = target?.closest?.("[data-mm-download]");
+    if (downloadNode) {
+      openDownload(downloadNode);
       return;
     }
     const hubNode = target?.closest?.("[data-mm-hub]");
