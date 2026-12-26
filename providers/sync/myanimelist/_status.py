@@ -3,8 +3,9 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+from cw_platform.run_control import SyncCancelled
 from cw_platform.status_mapping import Observation, ReadState, Status
-from providers.sync._status_mapping import ANIME_CAPS, NativeStatusAdapter, Record, complete_fields, observation
+from providers.sync._status_mapping import ANIME_CAPS, NativeStatusAdapter, Record, StatusWriteNotSent, complete_fields, observation
 
 
 PRESERVED_FIELDS = {"is_rewatching": (bool,), "tags": (list,), "comments": (str,),
@@ -18,6 +19,12 @@ def complete(entry):
             and all(field not in entry or isinstance(entry[field], str) for field in ("start_date", "finish_date")))
 
 
+def rejected(exc):
+    from providers.auth._auth_MYANIMELIST import MyAnimeListAuthError
+    code = getattr(exc, "status_code", 0)
+    return isinstance(exc, MyAnimeListAuthError) or 300 <= code < 500 and code != 408
+
+
 class StatusAdapter(NativeStatusAdapter):
     capabilities = ANIME_CAPS
     effects = {"completed": "Completed is unavailable because history reads expand watched totals."}
@@ -27,33 +34,42 @@ class StatusAdapter(NativeStatusAdapter):
         from providers.sync._mod_MYANIMELIST import MyAnimeListClient, current_instance
         return MyAnimeListClient(self.cfg, current_instance(self.cfg))
 
+    def observe(self, entry):
+        if not complete(entry):
+            return Observation(ReadState.UNKNOWN)
+        native = str(entry.get("status") or "")
+        protected = {k: v for k, v in entry.items() if k not in {"status", "updated_at"}}
+        return observation(native, self.statuses, protected, watchlisted=native == "plan_to_watch", rewatching=entry["is_rewatching"])
+
     def read(self):
+        from ._common import media_item
+        from types import SimpleNamespace
         client = self.client()
         client._shared = None
         rows = {}
-        for _, media in client.entries():
+        for entry, media in client.entries():
+            item = media_item(SimpleNamespace(raw_cfg=self.cfg), media)
             ident = str(media["id"])
-            record = self.detail(ident)
-            if record is not None:
-                rows[ident] = record
+            rows[ident] = Record(ident, "movies" if item["type"] == "movie" else "shows", item, self.observe(entry), {"entry": entry, "native_ids": {"mal": ident}})
         return rows
 
-    def detail(self, ident):
-        from ._common import media_item
-        from types import SimpleNamespace
-        media = self.client().media(ident)
-        entry = media.get("my_list_status")
-        if entry is None:
-            return None
-        item = media_item(SimpleNamespace(raw_cfg=self.cfg), media)
-        native = str(entry.get("status") or "")
-        protected = {k: v for k, v in entry.items() if k not in {"status", "updated_at"}}
-        obs = (observation(native, self.statuses, protected, watchlisted=native == "plan_to_watch", rewatching=entry["is_rewatching"])
-               if complete(entry) else Observation(ReadState.UNKNOWN))
-        return Record(ident, "movies" if item["type"] == "movie" else "shows", item, obs, {"entry": entry, "native_ids": {"mal": ident}})
-
-    def read_record(self, reference):
-        return self.detail(reference.native_id)
-
     def write(self, record, desired):
-        self.client().save(record.native_id, record.raw["entry"], {"status": desired.value})
+        try:
+            self.send(record, desired)
+        except SyncCancelled as exc:
+            raise StatusWriteNotSent("myanimelist_status_stopped") from exc
+
+    def send(self, record, desired):
+        client = self.client()
+        try:
+            entry = client.media(record.native_id).get("my_list_status")
+        except (RuntimeError, ValueError, OSError) as exc:
+            raise StatusWriteNotSent("myanimelist_status_not_sent") from exc
+        if self.observe(entry) != record.observation:
+            raise StatusWriteNotSent("myanimelist_status_changed")
+        try:
+            client.save(record.native_id, entry, {"status": desired.value})
+        except RuntimeError as exc:
+            if rejected(exc):
+                raise StatusWriteNotSent("myanimelist_status_rejected") from exc
+            raise

@@ -11,7 +11,7 @@ import pytest
 
 from cw_platform.status_mapping import Status, ReadState, Observation
 from cw_platform.tracker_store import TrackerStore, TrackerConflict
-from providers.sync._status_mapping import Record, provider_caps
+from providers.sync._status_mapping import Record, StatusWriteNotSent, provider_caps
 from providers.sync.anilist._status import StatusAdapter as AniList
 from providers.sync.kitsu._status import StatusAdapter as Kitsu
 from providers.sync.myanimelist._status import StatusAdapter as MAL
@@ -35,6 +35,94 @@ def test_mal_zero_progress_reads_and_partial_write(monkeypatch):
     assert adapter.read()["1"].observation == before.observation
     entry["comments"] = "Edited"
     assert adapter.read()["1"].observation.protected_token != before.observation.protected_token
+
+
+def test_mal_status_read_uses_the_list_without_title_requests(monkeypatch):
+    from providers.sync._mod_MYANIMELIST import MyAnimeListClient, MyAnimeListHTTPError
+    status = {"status": "on_hold", "score": 0, "comments": "", "num_episodes_watched": 2, "is_rewatching": False, "updated_at": "old",
+              "num_times_rewatched": 0, "rewatch_value": 0, "priority": 0, "tags": []}
+    calls = []
+
+    def request(self, method, path, **kwargs):
+        calls.append((method, path))
+        if path != "/users/@me/animelist":
+            raise MyAnimeListHTTPError("MyAnimeList HTTP 307", 307)
+        rows = [{"node": {"id": ident, "title": f"Anime {ident}", "media_type": "movie" if ident == 3 else "tv", "num_episodes": 12},
+                 "list_status": deepcopy(status)} for ident in (1, 2, 3)]
+        return {"data": rows, "paging": {}}
+
+    monkeypatch.setattr(MyAnimeListClient, "request", request)
+    adapter = MAL({"myanimelist": {"access_token": "token", "user_id": "9"}})
+    records = adapter.read()
+    assert {ident: (row.media, row.observation.status) for ident, row in records.items()} == {
+        "1": ("shows", Status.ON_HOLD), "2": ("shows", Status.ON_HOLD), "3": ("movies", Status.ON_HOLD)}
+    again = adapter.read_record(records["2"])
+    assert again is not None and again.observation == records["2"].observation
+    assert calls == [("GET", "/users/@me/animelist")] * 2
+
+
+MAL_ENTRY = {"status": "watching", "score": 0, "comments": "", "num_episodes_watched": 2, "is_rewatching": False,
+             "num_times_rewatched": 0, "rewatch_value": 0, "priority": 0, "tags": []}
+
+
+def mal_write_case(monkeypatch, *, current=None, read_error=None, save_error=None):
+    media = {"id": 1, "title": "Anime", "media_type": "tv", "num_episodes": 12}
+    writes = []
+
+    def read_media(ident):
+        if read_error:
+            raise read_error
+        return {**media, **({"my_list_status": current} if current else {})}
+
+    def save(*args):
+        writes.append(args)
+        if save_error:
+            raise save_error
+
+    monkeypatch.setattr(MAL, "client", lambda self: SimpleNamespace(entries=lambda: [(deepcopy(MAL_ENTRY), media)], media=read_media, save=save))
+    adapter = MAL({})
+    return adapter, adapter.read()["1"], writes
+
+
+@pytest.mark.parametrize("current", [None, {**MAL_ENTRY, "status": "on_hold"}, {**MAL_ENTRY, "num_episodes_watched": 3}, {"status": "watching"}])
+def test_mal_title_changed_before_its_write_is_not_sent(monkeypatch, current):
+    adapter, record, writes = mal_write_case(monkeypatch, current=current)
+    with pytest.raises(StatusWriteNotSent, match="myanimelist_status_changed"):
+        adapter.write(record, Status.DROPPED)
+    assert not writes
+
+
+def test_mal_title_that_cannot_be_read_is_not_sent(monkeypatch):
+    import requests
+    from providers.sync._mod_MYANIMELIST import MyAnimeListHTTPError
+    for error in (MyAnimeListHTTPError("MyAnimeList HTTP 307", 307), requests.Timeout("slow")):
+        adapter, record, writes = mal_write_case(monkeypatch, read_error=error)
+        with pytest.raises(StatusWriteNotSent, match="myanimelist_status_not_sent"):
+            adapter.write(record, Status.DROPPED)
+        assert not writes
+
+
+@pytest.mark.parametrize("code,refused", [(307, True), (403, True), (429, True), (408, False), (500, False), (503, False), (None, False), ("auth", True)])
+def test_mal_only_refused_writes_count_as_not_sent(monkeypatch, code, refused):
+    from providers.auth._auth_MYANIMELIST import MyAnimeListAuthError
+    from providers.sync._mod_MYANIMELIST import MyAnimeListHTTPError
+    error = (MyAnimeListAuthError("reconnect") if code == "auth" else RuntimeError("not confirmed") if code is None
+             else MyAnimeListHTTPError(f"MyAnimeList HTTP {code}", code))
+    adapter, record, writes = mal_write_case(monkeypatch, current=deepcopy(MAL_ENTRY), save_error=error)
+    with pytest.raises(RuntimeError) as caught:
+        adapter.write(record, Status.DROPPED)
+    assert len(writes) == 1
+    assert isinstance(caught.value, StatusWriteNotSent) is refused
+    assert refused or caught.value is error
+
+
+@pytest.mark.parametrize("stage", ["read_error", "save_error"])
+def test_mal_write_stopped_while_waiting_counts_as_not_sent(monkeypatch, stage):
+    from cw_platform.run_control import SyncCancelled
+    adapter, record, writes = mal_write_case(monkeypatch, current=deepcopy(MAL_ENTRY), **{stage: SyncCancelled("stop")})
+    with pytest.raises(StatusWriteNotSent, match="myanimelist_status_stopped"):
+        adapter.write(record, Status.DROPPED)
+    assert len(writes) == int(stage == "save_error")
 
 
 def test_kitsu_dates_rewatch_and_progress_preserved(monkeypatch):
@@ -142,7 +230,7 @@ def test_simkl_uses_exact_bucket_and_preserves_dates(monkeypatch):
 
 
 def test_simkl_cancellation_during_header_refresh_prevents_mutation(monkeypatch):
-    from cw_platform.run_control import SyncCancelled, clear_cancel, request_cancel
+    from cw_platform.run_control import clear_cancel, request_cancel
     from providers.sync.simkl import _history
     from providers.sync._status_mapping import Record
     writes = []
@@ -154,7 +242,7 @@ def test_simkl_cancellation_during_header_refresh_prevents_mutation(monkeypatch)
     record = Record("shows:1", "shows", {}, Observation(ReadState.UNKNOWN), {"bucket": "shows"})
     clear_cancel()
     try:
-        with pytest.raises(SyncCancelled):
+        with pytest.raises(RuntimeError, match="status_write_interrupted"):
             SIMKL({}).write(record, Status.DROPPED)
         assert writes == []
     finally:
@@ -166,6 +254,7 @@ def test_crosswatch_note_only_entry_preserves_every_other_field(tmp_path):
     key = "show:tmdb:1"
     store.save_note(key, {"type": "show", "title": "Title", "tmdb": "1", "status": "on_hold", "notes": "Keep this", "tags": ["tag"], "started": "2025-01-01"})
     before = store.note(key)
+    assert before is not None
     adapter = CW({"crosswatch": {"root_dir": str(tmp_path)}})
     record = adapter.read()[key]
     assert record.observation.status == Status.ON_HOLD
@@ -254,7 +343,7 @@ def test_punchplay_status_creates_the_interaction_for_a_title_without_one(monkey
     snapshot = adapter.read()
     source = Record("x", "shows", {"title": "One Piece", "ids": {"tmdb": "37854"}}, Observation(ReadState.PRESENT, Status.DROPPED), {})
     missing = adapter.missing_record(source, snapshot)
-    assert missing.native_id == "show:37854" and missing.observation.state == ReadState.ABSENT
+    assert missing is not None and missing.native_id == "show:37854" and missing.observation.state == ReadState.ABSENT
     adapter.write(missing, Status.DROPPED)
     interactions.append({"id": 1249369, "tmdbId": 37854, "kind": "show", "mediaSource": "tmdb", "sourceId": 37854, "scope": "title",
                          "season": 0, "episode": 0, "watchedAt": None, "rating": None, "isFavourite": False, "wantToWatch": False,
@@ -265,7 +354,7 @@ def test_punchplay_status_creates_the_interaction_for_a_title_without_one(monkey
     interactions[1]["mediaSource"] = "tvdb"
     assert adapter.read()["show:37854"].observation.protected_token != missing.observation.protected_token
     listed = adapter.missing_record(replace(source, item={"ids": {"tmdb": "4"}}), snapshot)
-    assert listed.observation.status == Status.PLANNED and listed.observation.watchlisted is True
+    assert listed is not None and listed.observation.status == Status.PLANNED and listed.observation.watchlisted is True
     assert adapter.missing_record(replace(source, item={"ids": {"imdb": "tt1"}}), snapshot) is None
 
 

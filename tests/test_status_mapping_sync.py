@@ -1899,6 +1899,70 @@ def test_titles_a_provider_did_not_send_are_released_as_a_note(sync_case, monkey
     assert sorted(ident for _, ident, _ in case.writes) == ["1", "2"]
 
 
+def test_single_title_write_that_was_not_sent_is_released_and_retried(sync_case, monkeypatch):
+    from providers.sync._status_mapping import StatusWriteNotSent
+    case = sync_case
+    case.rows["a"]["2"] = row(Status.DROPPED, "2")
+    case.rows["b"]["2"] = row(Status.WATCHING, "2")
+    original = case.adapter.write
+
+    def refuse_first(self, record, desired):
+        if record.native_id == "1":
+            raise StatusWriteNotSent("myanimelist_status_rejected")
+        original(self, record, desired)
+
+    monkeypatch.setattr(case.adapter, "write", refuse_first)
+    totals = run(case)
+    assert (totals["updated"], totals["errors"], totals["unresolved"]) == (1, 0, 0)
+    review = next(kwargs for name, kwargs in case.events if name == "status_mapping:review")
+    assert review["kind"] == "note" and "tried again on the next sync" in review["reason"]
+    assert not any(case.store.pending_targets().values())
+    monkeypatch.setattr(case.adapter, "write", original)
+    assert run(case)["updated"] == 1
+    assert sorted(ident for _, ident, _ in case.writes) == ["1", "2"]
+
+
+def test_stop_during_a_myanimelist_write_releases_the_title(sync_case, monkeypatch):
+    from cw_platform import run_control
+    from providers.sync import _mod_MYANIMELIST as mal
+    from providers.sync.myanimelist._status import StatusAdapter as MAL
+    case = sync_case
+    entry = {"status": "watching", "score": 0, "num_episodes_watched": 1, "is_rewatching": False, "num_times_rewatched": 0,
+             "rewatch_value": 0, "priority": 0, "tags": [], "comments": ""}
+    library = {ident: deepcopy(entry) for ident in (1, 2, 3)}
+    case.rows["a"] = {str(ident): row(Status.DROPPED, str(ident), ids={"mal": str(ident)}) for ident in library}
+    case.pair["status_mapping"]["directions"]["a_to_b"]["shows"] = {"dropped": case.rules["dropped"]}
+    stop_at = ["/anime/2"]
+
+    def request(self, method, path, **kwargs):
+        run_control.raise_if_cancelled()
+        if path in stop_at:
+            run_control.request_cancel()
+            run_control.raise_if_cancelled()
+        node = lambda ident: {"id": ident, "title": f"Title {ident}", "media_type": "tv", "num_episodes": 12}
+        if path == "/users/@me/animelist":
+            return {"data": [{"node": node(ident), "list_status": deepcopy(value)} for ident, value in library.items()], "paging": {}}
+        ident = int(path.split("/")[2])
+        if method == "PATCH":
+            library[ident].update(kwargs["data"])
+            return deepcopy(library[ident])
+        return {**node(ident), "my_list_status": deepcopy(library[ident])}
+
+    monkeypatch.setattr(mal.MyAnimeListClient, "request", request)
+    monkeypatch.setattr(runtime, "adapter_class", lambda name: MAL if name == "b" else case.adapter)
+    try:
+        with pytest.raises(run_control.SyncCancelled):
+            run(case)
+    finally:
+        run_control.clear_cancel()
+        run_control.clear_queue_stop()
+    assert [value["status"] for value in library.values()] == ["dropped", "watching", "watching"]
+    stop_at.clear()
+    totals = run(case)
+    assert (totals["updated"], totals["errors"], totals["unresolved"]) == (2, 0, 0)
+    assert {value["status"] for value in library.values()} == {"dropped"}
+
+
 def test_titles_a_batch_left_unsent_on_cancel_are_released(sync_case, monkeypatch):
     from cw_platform.run_control import SyncCancelled
     case = sync_case

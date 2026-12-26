@@ -624,7 +624,12 @@ def _run_status_mappings(ctx, pairs, cfg, health_map, *, store, adapter_override
                 with use_review_reads(None):
                     raise_if_cancelled()
                     touched_records.update(records)
-                    adapters[target_ep].write(target, decision.desired)
+                    try:
+                        adapters[target_ep].write(target, decision.desired)
+                    except StatusWriteNotSent as exc:
+                        _release(store, entry, state)
+                        report(pair, _explanation(exc, "") or "Status update was not sent yet. It is tried again on the next sync.", item=shown, note=True)
+                        continue
                 written.append(entry)
             except MemoryError:
                 raise
