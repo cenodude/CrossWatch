@@ -1004,7 +1004,7 @@
     render();
     try {
       const [instances, profiles, syncLabels] = await Promise.all([
-        json(`/api/provider-instances?configured_only=true&user_profile=all&ts=${Date.now()}`),
+        json(`/api/provider-instances?configured_only=true&user_profile=all&request_servers=true&ts=${Date.now()}`),
         json(`/api/user-profiles?ts=${Date.now()}`),
         json(`/api/sync-user-labels?user_profile=all&ts=${Date.now()}`).catch(() => ({})),
       ]);

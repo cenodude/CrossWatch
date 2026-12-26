@@ -491,6 +491,7 @@ function actionOptions(item, view) {
     if (!permOff("watchlist")) add("bookmark_add", T("navigation.search.addWatchlist"), "", () => quickAdd(item, { action: "watchlist" }));
     add("star", T("navigation.search.rate"), "", () => quickAdd(item, { mode: "rate" }));
     if (item.kind === "movie") add("video_library", T("navigation.search.addCollection"), "", () => quickAdd(item, { action: "collection" }));
+    if (state.downloads?.includes(item.kind === "movie" ? "movie" : "show")) add("download", T("navigation.search.download"), "", () => quickAdd(item, { action: "download", direct: true }, item.kind === "movie" ? null : view));
   }
   const hub = T("navigation.tabs.hub");
   if (state.tracker && window.CW?.ItemActions?.canWrite?.()) {
@@ -507,6 +508,13 @@ function showActions(item, view) {
   state.actions = { item, view };
   render();
   state.input?.focus();
+  const types = window.CW?.ItemActions?.downloadTypes;
+  if (!types || !canQuickAdd()) return;
+  void types().then((found) => {
+    if (String(state.downloads || "") === String(found)) return;
+    state.downloads = found;
+    if (state.actions?.item === item) render();
+  });
 }
 
 function hideActions() {

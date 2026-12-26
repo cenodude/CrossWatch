@@ -1586,28 +1586,7 @@
   }
 
   function showWidgetToast(message, ok = false) {
-    try {
-      const fn = window.CW?.DOM?.showToast || window._cwShowToast || window.showToast;
-      const host = document.getElementById("save_msg") || document.querySelector(".save-toast");
-      if (host && typeof fn === "function") {
-        fn(String(message || ""), !!ok);
-        return;
-      }
-    } catch {}
-    try {
-      let el = document.querySelector(".save-toast");
-      if (!el) {
-        el = document.createElement("div");
-        el.className = "save-toast hide";
-        el.setAttribute("aria-live", "polite");
-        document.body.appendChild(el);
-      }
-      el.textContent = String(message || "");
-      el.classList.remove("hide", "error", "ok");
-      el.classList.add(ok ? "ok" : "error");
-      window.clearTimeout(showWidgetToast._timer);
-      showWidgetToast._timer = window.setTimeout(() => el.classList.add("hide"), 2200);
-    } catch {}
+    window.CW?.DOM?.showToast?.(message, ok);
   }
 
   function setExpandBusy(btn, busy) {

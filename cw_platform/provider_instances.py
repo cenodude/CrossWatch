@@ -889,7 +889,7 @@ def user_profile_for_instance(cfg: Mapping[str, Any], provider_name: Any, instan
     return rows[0] if rows else None
 
 
-def instances_for_user_profile(cfg: Mapping[str, Any], profile_id: Any) -> dict[str, list[str]]:
+def instances_for_user_profile(cfg: Mapping[str, Any], profile_id: Any, *, request_servers: bool = False) -> dict[str, list[str]]:
     if normalize_overview_scope(profile_id) == DEFAULT_OVERVIEW_SCOPE:
         from .modules_registry import provider_names
 
@@ -899,5 +899,11 @@ def instances_for_user_profile(cfg: Mapping[str, Any], profile_id: Any) -> dict[
         return {}
     for row in list_user_profiles(cfg):
         if row.get("id") == pid:
-            return dict(row.get("instances") or {})
+            from .modules_registry import request_server_names
+
+            instances = dict(row.get("instances") or {})
+            if not request_servers:
+                for provider in request_server_names():
+                    instances.pop(provider, None)
+            return instances
     return {}

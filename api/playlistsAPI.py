@@ -13,6 +13,7 @@ from cw_platform.access_policy import request_user, user_can_access_instance, us
 from cw_platform.config_base import load_config
 from cw_platform import playlists_runner as runner
 from services import playlists as svc
+from services.request_servers import library
 
 router = APIRouter(prefix="/api/playlists", tags=["playlists"])
 
@@ -282,6 +283,8 @@ def api_playlist_endpoint_items(endpoint_id: str = FPath(...), refresh: bool = Q
     if not _endpoint_allowed(cfg, request, runner.get_endpoint(cfg, endpoint_id)):
         return _scope_denied()
     res = svc.endpoint_items(cfg, endpoint_id, refresh=refresh)
+    if res.get("ok"):
+        library.attach(cfg, request_user(request), res["items"], absent="none")
     return JSONResponse(res, status_code=(200 if res.get("ok") else 400), headers={"Cache-Control": "no-store"})
 
 

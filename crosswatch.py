@@ -552,6 +552,7 @@ def _audit_api_action(request: Request, response: Response, user: dict[str, Any]
         ("/api/editor", "editor"),
         ("/api/snapshots", "captures"),
         ("/api/manual", "manual_entry"),
+        ("/api/requests", "downloads"),
         ("/api/pairs", "sync_pairs"),
         ("/api/config", "settings"),
         ("/api/provider-instances", "providers"),

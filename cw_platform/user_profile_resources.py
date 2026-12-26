@@ -247,7 +247,7 @@ def resource_counts_for_profile(cfg: Mapping[str, Any], profile_id: Any) -> dict
     resources = profile_resource_ids_for_profile(cfg, profile_id)
     resource_count = sum(len(values) for values in resources.values())
     providers = set()
-    for provider, values in instances_for_user_profile(cfg, profile_id).items():
+    for provider, values in instances_for_user_profile(cfg, profile_id, request_servers=True).items():
         if values:
             providers.add(provider_display_key(provider))
     return {"providers": len(providers), "resources": resource_count}

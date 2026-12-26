@@ -69,11 +69,14 @@ When you need more control, Interactive Sync lets you review changes before appl
 - Webhook scrobbling for supported providers.
 - Custom mappings for wrong matches, anime IDs, and split or combined episodes.
 - A local CW Tracker with snapshots of your server and tracker data.
+- Optional Radarr and Sonarr connections: download movies and shows from CW, and see what you already have in your watchlist, lists and calendar.
 - Optional AI help: ask CrossWatch advice with your own AI model. It can suggest. You can also give AI apps like Claude, Codex or Cursor read-only access. Off until you set it up.
 
 ## Supported integrations
 
 CW works with Plex, Jellyfin, Emby, Silo, Tofa, SIMKL, Floppy, FlickList, Trakt, WeTrakr, AniList, MyAnimeList (MAL), Kitsu, TMDb, MDBList, Movie Paradise, PublicMetaDB, PunchPlay, BingeBase, Scrob, Tautulli, Tracearr, Kodi, Nuvio, Stremio and its own local CW Tracker.
+
+You can also connect Radarr and Sonarr to download titles. They don't take part in syncs.
 
 Not every integration supports every feature. Some sync lists and history; others report playback activity. Setup details are in the [wiki](https://wiki.crosswatch.app/).
 

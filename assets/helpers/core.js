@@ -27,6 +27,10 @@
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", fn, { once: true });
     else fn();
   };
+  const pageScriptsReady = document.readyState === "complete" ? Promise.resolve() : new Promise((resolve) => {
+    document.addEventListener("DOMContentLoaded", resolve, { once: true });
+    window.addEventListener("load", resolve, { once: true });
+  });
   const raf = (fn) => (window.requestAnimationFrame || ((cb) => setTimeout(cb, 0)))(fn);
 
   const PROVIDER_ORDER = Array.isArray(META.order) ? META.order : [];
@@ -1036,6 +1040,7 @@
     } catch (e) {
       console.warn("Settings insight load failed:", e);
     }
+    await pageScriptsReady;
     try { await window.loadConfig?.(); } catch {}
     try { await window.ensureProvidersPaneReady?.(); } catch {}
 

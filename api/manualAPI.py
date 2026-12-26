@@ -669,17 +669,21 @@ def api_manual_providers(
     request: Request = cast(Request, None),
 ) -> JSONResponse:
     from cw_platform.config_base import load_config
+    from services.request_servers import service as downloads
 
     cfg = load_config() or {}
+    user = request_user(request)
+    kind = _normalize_media_type(media_type) if media_type else ""
     rows = _title_targets(
         cfg,
-        _manual_history_targets(cfg, request_user(request)),
+        _manual_history_targets(cfg, user),
         request,
-        media_type=_normalize_media_type(media_type) if media_type else "",
+        media_type=kind,
         tmdb_id=tmdb,
         user_profile=user_profile,
     )
-    return JSONResponse({"ok": True, "providers": rows, "boot_id": _BOOT_ID}, status_code=200)
+    servers = downloads.server_choices(cfg, user, kind, tmdb) if kind and tmdb else []
+    return JSONResponse({"ok": True, "providers": rows, "downloads": servers, "download_options": bool(servers) and downloads.is_admin(user), "boot_id": _BOOT_ID}, status_code=200)
 
 
 @router.get("/episodes")

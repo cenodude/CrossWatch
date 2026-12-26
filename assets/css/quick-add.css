@@ -284,6 +284,13 @@ html[data-cw-theme] .cw-mw.cw-mw-compact .cw-mw-media-toggle .cw-mw-chip.active 
 .cw-mw-check-line small { color:var(--mw-muted); font-size:12.5px; }
 .cw-mw-cloud-queue { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 12px; color:var(--mw-muted); font-size:12.5px; }
 .cw-mw-opt:disabled { cursor:not-allowed; opacity:.5; }
+.cw-mw-acc[data-dl-server]:disabled { cursor:default; }
+.cw-mw-acc[data-dl-server]:disabled .cw-mw-acc-logo { opacity:.6; }
+.cw-mw-acc[data-dl-server] .cw-mw-acc-text small { white-space:normal; }
+.cw-mw-dl-seasons { display:flex; flex-wrap:wrap; gap:8px; }
+.cw-mw-dl-seasons .cw-mw-season:disabled { cursor:default; opacity:.7; }
+.cw-mw-dl-seasons .cw-mw-season em .material-symbols-rounded { font-size:14px; vertical-align:middle; }
+.cw-mw-dl-seasons .cw-mw-season.is-tag { padding:0 12px; }
 .cw-mw-suggest:empty { display:none; }
 .cw-mw-picks { display:grid; gap:10px; margin-top:6px; }
 .cw-mw-picks + .cw-mw-picks { margin-top:16px; }

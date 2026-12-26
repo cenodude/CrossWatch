@@ -19,6 +19,7 @@ def test_formats_pick_safe_ids_and_split_movies_from_shows() -> None:
     assert svc.format_items(ITEMS, "kometa-movies.json") == ([{"imdb_id": "tt0113277"}, {"tmdb_id": 12}], 1)
     assert svc.format_items(ITEMS, "kometa-shows.json") == ([{"tvdb_id": 443311}, {"imdb_id": "tt0213338"}], 0)
     assert svc.format_items(ITEMS, "radarr.json") == ([{"title": "Heat", "imdb_id": "tt0113277"}], 2)
+    assert svc.format_items(ITEMS, "radarr-tmdb.json") == ([{"title": "Heat", "id": 949}, {"title": "No IMDb", "id": 12}], 1)
     assert svc.format_items(ITEMS, "sonarr.json") == ([{"title": "MobLand", "tvdbId": 443311}], 1)
 
 
@@ -148,7 +149,9 @@ def test_publish_is_stable_per_list_and_a_new_key_replaces_the_old_one(tmp_path,
     assert old_key not in (tmp_path / "published_lists.json").read_text("utf-8")
     assert svc.authorized(feed["id"], old_key)
     assert not svc.authorized(feed["id"], "wrong")
-    new_key = svc.rotate(feed["id"])["key"]
+    rotated = svc.rotate(feed["id"])
+    assert rotated is not None
+    new_key = rotated["key"]
     assert new_key != old_key
     assert not svc.authorized(feed["id"], old_key)
     assert svc.unpublish(feed["id"])

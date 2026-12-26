@@ -55,7 +55,7 @@
   const VIEW_AS_PATHS = [
     "/api/profile/collection", "/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist", "/api/profile/title", "/api/profile/airing",
     "/api/playback_progress/", "/api/watch/currently_watching", "/api/state/wall", "/api/insights", "/api/status",
-    "/api/dashboard/widgets", "/api/events/feed", "/api/events/titles", "/api/profile/search",
+    "/api/dashboard/widgets", "/api/events/feed", "/api/events/titles", "/api/profile/search", "/api/requests/",
   ];
   const viewAsState = { id: "", label: "" };
   const viewingAs = () => !!viewAsState.id;
@@ -294,7 +294,7 @@
       else if (tab === "collection") await loadCollection({quiet:true});
       else if (tab === "playback") await playbackPanel.refresh(force);
       else if (tab === "upnext") await upNextPanel.refresh(force);
-      else await ({history:historyPanel, ratings:ratingsPanel, watchlist:watchlistPanel})[tab]?.refresh();
+      else await ({history:historyPanel, ratings:ratingsPanel, watchlist:watchlistPanel})[tab]?.refresh(force);
     } finally {
       hubRefreshing = false;
       hubForced = false;
@@ -6014,6 +6014,7 @@
       provider: "",
       coverage: "all",
       missing: "",
+      download: "",
       sort: "recent",
       rating: "",
       search: "",
@@ -6036,8 +6037,71 @@
       removingLog: false,
     };
     setupResponsivePaging(state, prefs);
-    const STATE_FIELDS = ["source", "type", "provider", "coverage", "missing", "sort", "rating", "search", "trackerStatus", "trackerTag", "page"];
+    const STATE_FIELDS = ["source", "type", "provider", "coverage", "missing", "download", "sort", "rating", "search", "trackerStatus", "trackerTag", "page"];
     let scoresSignature = "";
+    const downloads = { kinds: [], servers: [], known: false, run: 0, timer: 0 };
+    const downloadApps = () => window.CW.ItemActions.notOnText(downloads.kinds);
+    const downloadsUnread = () => downloads.servers.filter((row) => row.error).map((row) => row.label).join(", ");
+
+    const downloadLabel = (item) => window.CW?.ItemActions?.downloadLabel?.(item) || "";
+
+    async function readDownloads(force = false, wait = 600) {
+      if (!cfg.downloads) return;
+      const run = ++downloads.run;
+      clearTimeout(downloads.timer);
+      const kinds = await window.CW?.ItemActions?.downloadTypes?.() || [];
+      if (run !== downloads.run) return;
+      downloads.kinds = kinds;
+      downloads.known = true;
+      if (!kinds.length) downloads.servers = [];
+      if (!kinds.length && state.download) return setCoverage("all");
+      renderCoverage();
+      syncSelection();
+      if (!kinds.length) return;
+      const data = await (force ? post("/api/requests/library/refresh") : api("/api/requests/library")).catch(() => null);
+      if (run !== downloads.run || !data) return;
+      const before = new Map(downloads.servers.map((row) => [row.server, row]));
+      downloads.servers = Array.isArray(data.servers) ? data.servers : [];
+      const fresh = downloads.servers.some((row) => before.has(row.server) && before.get(row.server).checked_at !== row.checked_at);
+      if (downloads.servers.some((row) => row.refreshing)) {
+        downloads.timer = setTimeout(() => { if (panel()?.classList.contains("active")) void readDownloads(false, 2000); }, wait);
+      }
+      if (fresh) {
+        invalidateLists();
+        await load({ quiet: true });
+      } else {
+        hubSide()?.listChanged(cfg.key, "", state.source);
+        if (state.download && !state.items.length && state.loaded) paintItems();
+      }
+    }
+
+    function emptyList() {
+      if (!state.download) return empty(meta().empty, EMPTY_ICONS[state.source] || EMPTY_ICONS[cfg.key] || "inbox");
+      const unread = downloadsUnread();
+      if (unread) return empty(T("library.downloads.unread", { name: unread }), "cloud_off");
+      if (!downloads.known || downloads.servers.some((row) => row.refreshing && !row.checked_at)) return empty(T("library.downloads.reading"), "hourglass_empty");
+      return empty(T(downloads.kinds.length > 1 ? "library.downloads.allOnBoth" : "library.downloads.allOn", { name: downloads.kinds[0] === "movie" ? "Radarr" : "Sonarr" }), "download_done");
+    }
+
+    async function downloadSelected() {
+      if (!selectable() || !downloads.kinds.length || !state.selected.size) return;
+      try {
+        const tools = await import(`/assets/js/bulk-download.js?v=${encodeURIComponent(hubAssetVersion || window.APP_VERSION || "1")}`);
+        tools.openBulkDownload({
+          entries: [...state.selected.values()],
+          onDone: () => {
+            state.selected.clear();
+            syncSelection();
+            invalidateLists();
+            hubSide()?.refresh();
+            return load({ quiet: true });
+          },
+        });
+      } catch (error) {
+        toast(error?.message || T("common.status.failed"), true);
+      }
+    }
+
     const meta = () => cfg.sources[state.source];
     const count = (value) => numberFmt.format(Number(value) || 0);
     const noun = (value) => T(`profile.nouns.${meta().noun}`, { count: Number(value) || 0 });
@@ -6192,8 +6256,9 @@
           ${code ? `<span class="cw-hist-episode">${esc(code)}</span>` : ""}`;
       const tmdb = showTmdb(item);
       const progress = progressOf(item);
+      const metaText = `<span class="cw-hist-meta">${esc([timelineSubtitle(item), showGroupNote(item)].filter(Boolean).join(" · "))}</span>`;
       const info = `<strong class="cw-hist-name">${esc(title)}</strong>
-          ${trackerMetaLine(`<span class="cw-hist-meta">${esc([timelineSubtitle(item), showGroupNote(item)].filter(Boolean).join(" · "))}</span>`, item)}
+          ${downloadLabel(item) ? `<span class="cw-trk-line">${metaText}${trackerBadges(item)}${downloadLabel(item)}</span>` : trackerMetaLine(metaText, item)}
           ${tmdb ? `<span class="cw-hist-meta cw-show-next" data-show-next>${progress ? esc(`${numberFmt.format(Number(progress.watched) || 0)}/${numberFmt.format(Number(progress.total) || 0)} · ${progressNext(progress)}`) : ""}</span>` : ""}
           ${detail(item)}`;
       const key = selectionKey(item);
@@ -6227,7 +6292,7 @@
       const tmdb = showTmdb(item);
       const progress = progressOf(item);
       const pct = progress ? Math.min(100, Math.round((Number(progress.watched) / Number(progress.total)) * 100)) : 0;
-      const titleCell = `${key && selectable() ? selectBox(key) : ""}<span class="cw-tl-title-stack"><span class="cw-tl-title-line"><strong>${esc(title)}</strong>${code ? `<span class="cw-collection-pill">${esc(code)}</span>` : ""}${trackerBadges(item)}</span>${mediaRowMeta(item, mode === "route" ? timelineMethod(item)[1] : "")}${note ? `<span class="cw-mrow-note">${esc(note)}</span>` : ""}${tmdb ? `<span class="cw-mrow-note cw-show-next" data-show-next>${progress ? esc(progressNext(progress)) : ""}</span>` : ""}</span>`;
+      const titleCell = `${key && selectable() ? selectBox(key) : ""}<span class="cw-tl-title-stack"><span class="cw-tl-title-line"><strong>${esc(title)}</strong>${code ? `<span class="cw-collection-pill">${esc(code)}</span>` : ""}${trackerBadges(item)}${downloadLabel(item)}</span>${mediaRowMeta(item, mode === "route" ? timelineMethod(item)[1] : "")}${note ? `<span class="cw-mrow-note">${esc(note)}</span>` : ""}${tmdb ? `<span class="cw-mrow-note cw-show-next" data-show-next>${progress ? esc(progressNext(progress)) : ""}</span>` : ""}</span>`;
       const cells = `<span class="cw-hist-cell cw-hist-cell--when">${epoch ? `${mediaRowLabel(whenLabel())}<strong>${rewatchStamp(item)}${timeFmt(epoch)}</strong><small>${esc(relTime(epoch))}</small>` : ""}</span>
         <span class="cw-hist-cell cw-hist-cell--type${progress ? " cw-play-cell--progress" : ""}">${progress ? progressCell(progress) : score != null ? `${mediaRowLabel(T("profile.rows.rating"))}${mediaRowRating(score)}` : ""}</span>
         <span class="cw-hist-cell cw-hist-cell--where">${mediaRowLabel(T("profile.rows.on"))}${detail(item)}</span>`;
@@ -6263,6 +6328,8 @@
       if (remove) remove.disabled = state.removingLog;
       const copy = bar.querySelector("[data-timeline-copy]");
       if (copy) copy.hidden = !copyable();
+      const download = bar.querySelector("[data-timeline-download]");
+      if (download) download.hidden = !downloads.kinds.length || !selectable();
       const review = bar.querySelector("[data-timeline-review]");
       if (review) {
         const undo = state.coverage === "acknowledged";
@@ -6421,6 +6488,7 @@
       });
       if (meta().scores && state.rating) params.set("rating", state.rating);
       if (meta().coverage && state.missing) params.set("missing", state.missing);
+      if (state.download) params.set("download", state.download);
       if (state.trackerStatus) params.set("tracker_status", state.trackerStatus);
       if (state.trackerTag) params.set("tracker_tag", state.trackerTag);
       if (state.sort !== "recent") params.set("sort", state.sort);
@@ -6443,7 +6511,7 @@
       const list = state.view === "list";
       host.dataset.view = list ? "list" : "grid";
       if (!state.items.length) {
-        host.innerHTML = empty(meta().empty, EMPTY_ICONS[state.source] || EMPTY_ICONS[cfg.key] || "inbox");
+        host.innerHTML = emptyList();
         syncSelection();
         return;
       }
@@ -6583,7 +6651,7 @@
       enhanceCollectionProviderSelect(select);
     }
 
-    const coverageValue = () => (state.missing ? `missing:${state.missing}` : state.coverage);
+    const coverageValue = () => (state.download ? `download:${state.download}` : state.missing ? `missing:${state.missing}` : state.coverage);
     let coverageOptions = null;
 
     function renderCoverage() {
@@ -6592,7 +6660,7 @@
       coverageOptions ??= select.innerHTML;
       const rows = state.endpoints.length > 1 ? state.endpoints.filter((ref) => ref.missing != null && (Number(ref.missing) > 0 || endpointRef(ref) === state.missing)) : [];
       if (state.missing && !rows.some((ref) => endpointRef(ref) === state.missing)) state.missing = "";
-      const html = coverageOptions + rows.map((ref) => `<option value="${esc(`missing:${endpointRef(ref)}`)}" data-provider="${esc(ref.provider)}">${esc(T("profile.side.missingOn", { name: accountName(ref) }))} (${esc(count(ref.missing))})</option>`).join("");
+      const html = coverageOptions + (downloads.kinds.length || state.download ? `<option value="download:missing">${esc(downloadApps())}</option>` : "") + rows.map((ref) => `<option value="${esc(`missing:${endpointRef(ref)}`)}" data-provider="${esc(ref.provider)}">${esc(T("profile.side.missingOn", { name: accountName(ref) }))} (${esc(count(ref.missing))})</option>`).join("");
       if (select.dataset.signature !== html) {
         select.dataset.signature = html;
         select.innerHTML = html;
@@ -6603,7 +6671,7 @@
 
     function enhanceCoverageSelect(select = q("coverage")) {
       if (!select || typeof window.CW?.IconSelect?.enhance !== "function") return;
-      const icons = { all: "filter_list", partial: "sync_problem", full: "done_all", mismatch: "compare_arrows" };
+      const icons = { all: "filter_list", partial: "sync_problem", full: "done_all", mismatch: "compare_arrows", "download:missing": "file_download_off" };
       window.CW.IconSelect.enhance(select, {
         className: "cw-profile-collection-select",
         menuClassName: "cw-profile-collection-menu",
@@ -6648,7 +6716,7 @@
     }
 
     function clearFilters() {
-      Object.assign(state, { type: "all", provider: "", coverage: "all", missing: "", sort: "recent", rating: "", trackerStatus: "", trackerTag: "" });
+      Object.assign(state, { type: "all", provider: "", coverage: "all", missing: "", download: "", sort: "recent", rating: "", trackerStatus: "", trackerTag: "" });
       syncTrackerFilters();
       syncSelects();
       syncSourceUi();
@@ -6671,6 +6739,7 @@
         attention: [
           { icon: "compare_arrows", label: T("profile.records.coverageMismatch"), count: state.stats.mismatch, filter: "coverage", value: "mismatch", active: state.coverage === "mismatch" },
           ...(state.endpoints.length > 1 ? [{ icon: "sync_problem", label: T("profile.records.coveragePartial"), count: state.stats.partial, filter: "coverage", value: "partial", active: state.coverage === "partial" }] : []),
+          ...(downloadsUnread() ? [{ icon: "cloud_off", label: T("library.downloads.unreadShort", { name: downloadsUnread() }) }] : []),
           ...(errors.length ? [{ icon: "warning", label: errors[0].message || T("profile.refresh.savedData") }] : []),
         ],
       };
@@ -6837,7 +6906,7 @@
       if (source === state.source && state.loaded) return;
       state.source = source;
       state.selected.clear();
-      Object.assign(state, { provider: "", coverage: "all", missing: "", sort: "recent", rating: "", endpoints: [], stats: {}, counts: {} });
+      Object.assign(state, { provider: "", coverage: "all", missing: "", download: "", sort: "recent", rating: "", endpoints: [], stats: {}, counts: {} });
       syncSelects();
       savePrefs();
       syncSourceUi();
@@ -6847,6 +6916,7 @@
 
     function setCoverage(value, syncSelect = true) {
       state.missing = String(value).startsWith("missing:") ? value.slice("missing:".length) : "";
+      state.download = value === "download:missing" ? "missing" : "";
       state.coverage = TIMELINE_COVERAGE.includes(value) ? value : "all";
       if (syncSelect) syncSelects();
       syncSourceUi();
@@ -6861,6 +6931,7 @@
 
     function open({ fromHash = false } = {}) {
       if (cfg.selectable) void providerInstanceLabels.load();
+      void readDownloads();
       const restored = restoreMobileState(cfg.key, state, STATE_FIELDS);
       if (!sourceKeys.includes(state.source)) state.source = sourceKeys[0];
       if (restored) {
@@ -6876,7 +6947,7 @@
       if (seeded) {
         const cleared = { source: wanted || state.source, type: link.type || "all", trackerStatus: "", trackerTag: "" };
         state.linkHeld = holdPrefs(cleared, { source: prefs.source, type: prefs.type, trackerStatus: prefs.trackerStatus, trackerTag: prefs.trackerTag });
-        Object.assign(state, { type: cleared.type, provider: "", coverage: "all", missing: "", rating: "", trackerStatus: "", trackerTag: "", search: seeded, page: 1 });
+        Object.assign(state, { type: cleared.type, provider: "", coverage: "all", missing: "", download: "", rating: "", trackerStatus: "", trackerTag: "", search: seeded, page: 1 });
         if (q("search")) q("search").value = seeded;
         syncSelects();
       }
@@ -6949,6 +7020,10 @@
           copySelected();
           return;
         }
+        if (target?.closest?.("[data-timeline-download]")) {
+          void downloadSelected();
+          return;
+        }
         if (target?.closest?.("[data-timeline-review]")) {
           reviewSelected();
           return;
@@ -6985,6 +7060,7 @@
           showProgress.clear();
           refreshBtn.disabled = true;
           refreshBtn.classList.add("is-spinning");
+          void readDownloads(selectable());
           void Promise.all([load({ reset: true }), new Promise((done) => setTimeout(done, 450))]).finally(() => {
             refreshBtn.disabled = false;
             refreshBtn.classList.remove("is-spinning");
@@ -7056,10 +7132,17 @@
         clearTimeout(searchTimer);
         searchTimer = setTimeout(() => load({ reset: true }), 220);
       });
+      if (cfg.downloads) {
+        window.addEventListener("cw:downloads-changed", () => {
+          if (!state.loaded) return;
+          invalidateLists();
+          if (host.classList.contains("active")) void load({ quiet: true });
+        });
+      }
       wireResponsivePaging(q("page-size"), state, TIMELINE_PAGE_SIZES, savePrefs, () => void load({reset:true}));
     }
 
-    return { open, wire, refresh: () => load({quiet:true}), invalidate: () => { state.loaded = false; } };
+    return { open, wire, refresh: (force = false) => { if (force) void readDownloads(selectable()); return load({quiet:true}); }, invalidate: () => { state.loaded = false; } };
   }
 
   const coverageTiles = (stats, tile, count) => {
@@ -7147,6 +7230,7 @@
     key: "watchlist",
     endpoint: "/api/profile/watchlist",
     removeMode: "watchlist",
+    downloads: true,
     prefsKey: "cw.profile.watchlist",
     aliases: {},
     selectable: true,
@@ -11288,7 +11372,8 @@
     const VIEW_KEY = "cw.calendar.view";
     const firstDay = profileDateTime.firstDay();
     const savedView = (() => { try { return localStorage.getItem(VIEW_KEY) === "month" ? "month" : "week"; } catch { return "week"; } })();
-    const state = { view: savedView, anchor: airingDay(), today: airingDay(), filter: "all", data: null, entries: [], byDay: new Map(), seq: 0 };
+    const state = { view: savedView, anchor: airingDay(), today: airingDay(), filter: "all", data: null, entries: [], byKey: new Map(), byDay: new Map(), seq: 0 };
+    const downloads = { on: false, period: "", ready: false, rows: new Map(), servers: [], sent: new Map(), seq: 0, timer: 0 };
     const icon = (name) => `<span class="material-symbols-rounded" aria-hidden="true">${esc(name)}</span>`;
     const reduced = () => window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
     const toDate = (iso) => new Date(`${iso}T12:00:00Z`);
@@ -11302,7 +11387,7 @@
     const offset = (iso) => Math.round((toDate(iso) - toDate(state.today)) / 86400000);
     const nearName = (iso) => ({ 0: T("common.time.today"), 1: T("common.time.tomorrow"), [-1]: T("common.time.yesterday") })[offset(iso)] || "";
     const weekStart = (iso) => addDays(iso, -((toDate(iso).getUTCDay() - firstDay + 7) % 7));
-    const matches = (entry) => state.filter === "premieres" ? entry.premiere : state.filter === "finales" ? entry.finale : true;
+    const matches = (entry) => state.filter === "premieres" ? entry.premiere : state.filter === "finales" ? entry.finale : state.filter === "missing" ? downloadRow(entry)?.state === "missing" : true;
 
     function range(view = state.view, anchor = state.anchor) {
       if (view === "week") {
@@ -11362,6 +11447,127 @@
       season: entry.season, episode: entry.episode, tmdb: entry.tmdb, ids: { tmdb: entry.tmdb }, show_ids: { tmdb: entry.tmdb },
     });
 
+    const DOWNLOAD_MARKS = {
+      missing: ["file_download_off", "profile.calendar.download.missing"],
+      not_monitored: ["bookmark", "profile.calendar.download.notMonitored"],
+      requested: ["cloud_download", "profile.calendar.download.scheduled"],
+      searching: ["search", "profile.calendar.download.searching"],
+      available: ["download_done", "profile.calendar.download.have"],
+    };
+
+    const downloadsKnown = () => downloads.ready && downloads.servers.some((server) => !server.error);
+    const unreachable = () => downloads.servers.filter((server) => server.error).map((server) => server.label).join(", ");
+
+    function downloadRow(entry) {
+      const row = downloads.rows.get(entry.key);
+      return row?.date && Math.abs(toDate(row.date) - toDate(entry.air_date)) <= 86400000 ? row : null;
+    }
+
+    function downloadMark(entry) {
+      const row = downloadRow(entry);
+      if (!row) return "";
+      if (row.state === "available") return row.state;
+      const sent = downloads.sent.get(entry.key);
+      if (sent && sent !== "busy") return sent;
+      return row.state === "not_monitored" && entry.watched ? "" : row.state;
+    }
+
+    function downloadCell(entry) {
+      if (!downloads.ready) return "";
+      const write = window.CW?.ItemActions?.canWrite?.();
+      const row = downloadRow(entry);
+      const button = (act, name, label) => `<button type="button" class="cw-cal-get" data-calendar-get="${act}"${downloads.sent.get(entry.key) === "busy" ? " disabled" : ""}>${icon(name)}${esc(T(label))}</button>`;
+      if (!row) {
+        return write && downloadsKnown() && !entry.watched ? button("add", "download", "library.downloads.action") : "";
+      }
+      const mark = downloadMark(entry);
+      if (!mark) return "";
+      const names = downloads.servers.length > 1 ? (row.on || []).map((place) => downloads.servers.find((server) => server.server === place.server)?.label).filter(Boolean).join(", ") : "";
+      const action = !write ? "" : mark === "missing" ? button("search", "search", "profile.calendar.download.search") : mark === "not_monitored" ? button("monitor", "bookmark_add", "profile.calendar.download.monitor") : "";
+      const [name, label] = DOWNLOAD_MARKS[mark];
+      return `<span class="cw-cal-status" data-download="${mark}"${names ? ` title="${esc(names)}"` : ""}>${icon(name)}${esc(T(label))}</span>${action}`;
+    }
+
+    function paintDownloads() {
+      if (state.filter === "missing") return render();
+      renderTools();
+      feed.querySelectorAll("[data-calendar-download]").forEach((node) => {
+        const entry = state.byKey.get(node.dataset.calendarDownload);
+        const html = entry ? downloadCell(entry) : "";
+        if (node.innerHTML === html) return;
+        const focused = node.contains(document.activeElement);
+        node.innerHTML = html;
+        if (focused) (node.querySelector("button:not(:disabled)") || node).focus({ preventScroll: true });
+      });
+      feed.querySelectorAll("[data-calendar-group]").forEach((node) => {
+        const group = node.dataset.calendarGroup.split(" ").map((key) => state.byKey.get(key)).filter(Boolean);
+        if (!group.length) return;
+        const { marks, label } = chipInfo(group);
+        node.title = label;
+        node.setAttribute("aria-label", label);
+        node.querySelector(".cw-cal-marks")?.remove();
+        node.insertAdjacentHTML("beforeend", marksHtml(marks));
+      });
+    }
+
+    async function loadDownloads(force = false, wait = 200) {
+      const items = window.CW?.ItemActions;
+      if (!items?.downloadTypes || !state.data) return;
+      if (!downloads.on) {
+        const types = await items.downloadTypes();
+        if (downloads.on || !types.includes("show")) return;
+        downloads.on = true;
+        const button = document.querySelector('[data-calendar-filter="missing"]');
+        if (button) button.hidden = false;
+      }
+      const { start, end } = range();
+      const period = `${start}:${end}`;
+      if (!force && period === downloads.period) return;
+      if (![...state.byDay.keys()].some((day) => day >= start && day <= end)) return;
+      const seq = ++downloads.seq;
+      window.clearTimeout(downloads.timer);
+      if (period !== downloads.period) {
+        Object.assign(downloads, { period, ready: false, rows: new Map(), servers: [] });
+        paintDownloads();
+      }
+      downloads.timer = window.setTimeout(async () => {
+        const data = await api(`/api/requests/calendar?start=${start}&end=${end}`).catch(() => null);
+        if (seq !== downloads.seq) return;
+        downloads.servers = data ? data.servers || [] : [{ server: "SONARR:default", label: "Sonarr", error: "failed" }];
+        downloads.rows = new Map((data?.episodes || []).map((row) => [`${row.tmdb}:${row.season}:${row.episode}`, row]));
+        downloads.ready = true;
+        paintDownloads();
+      }, wait);
+    }
+
+    async function getEpisode(entry, act) {
+      const items = window.CW?.ItemActions;
+      const row = downloadRow(entry);
+      if (act === "add") return void items?.openHistory({ item: { ...itemOf(entry), type: "season" }, action: "download", direct: true });
+      if (!row || downloads.sent.has(entry.key)) return;
+      downloads.sent.set(entry.key, "busy");
+      paintDownloads();
+      const label = (result) => downloads.servers.find((server) => server.server === `${result.provider}:${result.instance}`)?.label || "Sonarr";
+      let results = [];
+      try {
+        const res = await fetch("/api/requests/episodes", { method: "POST", cache: "no-store", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ episodes: row.on }) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !Array.isArray(data.results)) throw new Error(typeof data?.detail === "string" ? data.detail : T("common.status.failed"));
+        results = data.results;
+      } catch (error) {
+        downloads.sent.delete(entry.key);
+        paintDownloads();
+        return toast(error?.message || T("common.status.failed"), true);
+      }
+      const done = results.filter((result) => result.ok);
+      if (done.length) downloads.sent.set(entry.key, done.some((result) => result.searching) ? "searching" : "requested");
+      else downloads.sent.delete(entry.key);
+      paintDownloads();
+      const failed = results.filter((result) => !result.ok);
+      if (failed.length) toast(failed.map((result) => items.downloadError(result.reason, label(result))).join(" "), true);
+      if (failed.length || done.some((result) => result.reason === "available")) void loadDownloads(true, 0);
+    }
+
     function tags(entry) {
       const out = [];
       if (entry.premiere) out.push(["premiere", entry.season === 1 ? T("profile.calendar.seriesPremiere") : T("profile.calendar.premiere"), ""]);
@@ -11394,7 +11600,7 @@
           <span class="cw-hist-cell cw-hist-cell--title"><span class="cw-tl-title-stack"><span class="cw-tl-title-line"><strong>${esc(entry.title)}</strong><span class="cw-collection-pill">${esc(code)}</span>${tags(entry)}</span>${meta ? `<span class="cw-mrow-meta">${esc(meta)}</span>` : ""}</span></span>
           <span class="cw-hist-cell cw-hist-cell--when">${mediaRowLabel(T(aired ? "profile.calendar.aired" : "profile.calendar.airs"))}<strong>${esc(dayLabel(entry.air_date, { weekday: "short", day: "numeric", month: "short" }))}</strong><small>${esc(when)}</small></span>
           <span class="cw-hist-cell cw-hist-cell--type"></span>
-          <span class="cw-hist-cell cw-hist-cell--where">${status}</span>
+          <span class="cw-hist-cell cw-hist-cell--where">${status}<span class="cw-cal-download" data-calendar-download="${esc(entry.key)}" tabindex="-1">${downloadCell(entry)}</span></span>
         </article></div>`;
     }
 
@@ -11511,19 +11717,29 @@
       return [...groups.values()];
     }
 
-    function chip(group, tile = "") {
+    function chipInfo(group) {
       const entry = group[0];
-      const item = itemOf(entry);
-      const code = groupCode(group);
       const premiere = group.find((row) => row.premiere);
+      const states = new Set(group.map(downloadMark));
+      const download = Object.keys(DOWNLOAD_MARKS).find((key) => states.has(key));
       const marks = [
         premiere ? ["celebration", premiere.season === 1 ? T("profile.calendar.seriesPremiere") : T("profile.calendar.premiere")] : null,
         group.some((row) => row.finale) ? ["flag", T("profile.calendar.finale")] : null,
         group.some((row) => row.binge && row.air_date <= state.today) ? ["playlist_play", T("profile.calendar.binge")] : null,
         group.every((row) => row.watched) ? ["check_circle", T("profile.media.watched")] : null,
+        download ? [DOWNLOAD_MARKS[download][0], T(DOWNLOAD_MARKS[download][1])] : null,
       ].filter(Boolean);
       const detail = group.length > 1 ? T("profile.calendar.episodes", { count: group.length }) : entry.episode_title;
-      const label = [entry.title, code, detail, ...marks.map(([, text]) => text)].filter(Boolean).join(" · ");
+      return { marks, detail, label: [entry.title, groupCode(group), detail, ...marks.map(([, text]) => text)].filter(Boolean).join(" · ") };
+    }
+
+    const marksHtml = (marks) => (marks.length ? `<i class="cw-cal-marks" aria-hidden="true">${marks.map(([name]) => `<span class="material-symbols-rounded" data-mark="${name}">${name}</span>`).join("")}</i>` : "");
+
+    function chip(group, tile = "") {
+      const entry = group[0];
+      const item = itemOf(entry);
+      const code = groupCode(group);
+      const { marks, detail, label } = chipInfo(group);
       const watched = group.every((row) => row.watched);
       const art = tile
         ? `<img class="cw-cal-still" data-src="${esc(watchlistPreviewArt(item, tile === "solo" ? "w780" : "w300"))}" alt="" decoding="async" onerror="this.remove()">`
@@ -11532,10 +11748,10 @@
       const name = tile && tile !== "mini" && entry.tmdb
         ? `<span class="cw-cal-logo"><img data-src="${esc(calendarArt(entry.tmdb, "logo", "w500"))}" alt="" decoding="async" onload="this.closest('.cw-cal-chip').classList.add('has-logo')" onerror="this.closest('.cw-cal-chip')?.classList.remove('has-logo');this.remove()"><strong>${esc(entry.title)}</strong></span>`
         : `<strong>${esc(entry.title)}</strong>`;
-      return `<button class="cw-cal-chip${tile ? ` is-tile is-${tile}` : ""}${group.length > 1 ? " is-drop" : ""}${watched ? " is-watched" : ""}" type="button" data-profile-poster-key="${esc(storePosterItem(item))}" title="${esc(label)}" aria-label="${esc(label)}">
+      return `<button class="cw-cal-chip${tile ? ` is-tile is-${tile}` : ""}${group.length > 1 ? " is-drop" : ""}${watched ? " is-watched" : ""}" type="button" data-calendar-group="${esc(group.map((row) => row.key).join(" "))}" data-profile-poster-key="${esc(storePosterItem(item))}" title="${esc(label)}" aria-label="${esc(label)}">
           ${art}
           <span>${name}<small>${esc(sub)}</small></span>
-          ${marks.length ? `<i class="cw-cal-marks" aria-hidden="true">${marks.map(([name]) => `<span class="material-symbols-rounded" data-mark="${name}">${name}</span>`).join("")}</i>` : ""}
+          ${marksHtml(marks)}
         </button>`;
     }
 
@@ -11580,11 +11796,18 @@
       return `<div class="cw-cal-board"><div class="cw-cal-weekdays" aria-hidden="true">${weekdays}</div><div class="cw-cal-grid">${cells}</div></div>`;
     }
 
+    const missingLoads = () => daysOf(range()).some((day) => state.byDay.has(day));
+
     function renderFeed() {
       timelineImages.release(feed);
       feed.querySelectorAll("[data-profile-poster-key]").forEach((node) => posterItems.delete(node.dataset.profilePosterKey));
-      if (!state.data) {
+      if (!state.data || (state.filter === "missing" && !downloads.ready && missingLoads())) {
         feed.innerHTML = empty(T("common.status.loading"), "calendar_month", true);
+        return;
+      }
+      if (state.filter === "missing" && !daysOf(range()).some((day) => (state.byDay.get(day) || []).some(matches))) {
+        const failed = downloads.ready && !downloadsKnown();
+        feed.innerHTML = empty(failed ? T("profile.calendar.download.unreachable", { name: unreachable() }) : T("profile.calendar.noMissing"), failed ? "cloud_off" : "download_done", true);
         return;
       }
       if (monthGrid()) {
@@ -11605,12 +11828,13 @@
     }
 
     function counts(days) {
-      const out = { episodes: 0, premieres: 0, finales: 0 };
+      const out = { episodes: 0, premieres: 0, finales: 0, missing: 0 };
       for (const day of days) {
         for (const entry of state.byDay.get(day) || []) {
           out.episodes += 1;
           if (entry.premiere) out.premieres += 1;
           if (entry.finale) out.finales += 1;
+          if (downloadRow(entry)?.state === "missing") out.missing += 1;
         }
       }
       return out;
@@ -11694,10 +11918,13 @@
         button.classList.toggle("active", on);
         button.setAttribute("aria-pressed", String(on));
         const label = button.querySelector("[data-calendar-count]");
-        if (label) label.textContent = state.data ? numberFmt.format(total[button.dataset.calendarFilter === "all" ? "episodes" : button.dataset.calendarFilter]) : "";
+        if (label) label.textContent = state.data && (button.dataset.calendarFilter !== "missing" || downloadsKnown()) ? numberFmt.format(total[button.dataset.calendarFilter === "all" ? "episodes" : button.dataset.calendarFilter]) : "";
       });
       const data = state.data || {};
-      const text = data.metadata_available === false ? T("profile.airing.needsTmdb") : data.unavailable ? T("profile.airing.someUnavailable") : "";
+      const text = [
+        data.metadata_available === false ? T("profile.airing.needsTmdb") : data.unavailable ? T("profile.airing.someUnavailable") : "",
+        unreachable() ? T("profile.calendar.download.unreachable", { name: unreachable() }) : "",
+      ].filter(Boolean).join(" ");
       notice.textContent = text;
       notice.hidden = !text;
     }
@@ -11707,6 +11934,7 @@
       renderTools();
       renderRail();
       renderFeed();
+      void loadDownloads();
     }
 
     function jump(day) {
@@ -11735,6 +11963,7 @@
         state.today = day;
       }
       state.entries = buildEntries(data);
+      state.byKey = new Map(state.entries.map((entry) => [entry.key, entry]));
       state.byDay = new Map();
       for (const entry of state.entries) {
         if (!state.byDay.has(entry.air_date)) state.byDay.set(entry.air_date, []);
@@ -11773,6 +12002,12 @@
       }));
       $("#my-calendar-today")?.addEventListener("click", () => show(state.today));
       feed.addEventListener("click", (event) => {
+        const get = event.target.closest("[data-calendar-get]");
+        if (get) {
+          const entry = state.byKey.get(get.closest("[data-calendar-download]")?.dataset.calendarDownload);
+          if (entry) void getEpisode(entry, get.dataset.calendarGet);
+          return;
+        }
         const day = event.target.closest("[data-calendar-week]")?.dataset.calendarWeek;
         if (!day) return;
         state.view = "week";
@@ -11806,7 +12041,13 @@
         if (url.pathname === "/api/profile/airing" && url.searchParams.get("day") === airingDay()) apply(event.detail.data, airingDay());
       });
       document.addEventListener("visibilitychange", () => {
-        if (!document.hidden && airingDay() !== state.today) void load();
+        if (document.hidden) return;
+        if (airingDay() !== state.today) void load();
+        else if (downloads.ready) void loadDownloads(true);
+      });
+      window.addEventListener("cw:downloads-changed", (event) => {
+        if (event.detail?.type !== "show") return;
+        for (const wait of [1500, 8000]) window.setTimeout(() => void loadDownloads(true, 0), wait);
       });
     }
 

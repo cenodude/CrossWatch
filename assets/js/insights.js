@@ -1138,7 +1138,7 @@ const FEAT_ICON = { watchlist:"movie", ratings:"star", history:"play_arrow", pro
       try { await postOK(`/api/crosswatch/select-snapshot?feature=${encodeURIComponent(feature)}&snapshot=${encodeURIComponent(name)}&provider_instance=${encodeURIComponent(profile)}`); }
       catch (err) {
         console.error("[Insights] Failed to select snapshot", err);
-        return void w.cxToast?.(T("dashboard.insights.snap.setFailed"));
+        return void w.cxToast?.(T("dashboard.insights.snap.setFailed"), false);
       }
       try { localStorage.setItem(CW_SNAPSHOT_PROFILE_KEY, profile); } catch {}
       closeCrosswatchSnapshotPicker();

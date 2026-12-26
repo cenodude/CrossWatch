@@ -28,7 +28,7 @@ const seasons = {
   "18:1": {episodes:Array.from({length:8}, (_, index) => ({episode:index + 1, title:`Drop ${index + 1}`, air_date:"2026-12-26", runtime:50}))},
 };
 
-async function fixture(t, theme, width) {
+async function fixture(t, theme, width, requests = null) {
   const browser = await chromium.launch({headless:true});
   t.after(() => browser.close());
   const page = await browser.newPage({viewport:{width, height:1300}, reducedMotion:"reduce", timezoneId:"UTC"});
@@ -37,7 +37,7 @@ async function fixture(t, theme, width) {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
-  const html = await page.evaluate(({source, theme}) => {
+  const html = await page.evaluate(({source, theme, write}) => {
     const doc = new DOMParser().parseFromString(source, "text/html");
     doc.querySelectorAll("script").forEach(node => node.remove());
     if (theme !== "original") doc.documentElement.dataset.cwTheme = theme;
@@ -47,13 +47,14 @@ async function fixture(t, theme, width) {
     const boot = doc.createElement("script");
     boot.textContent = 'window.CW={AuthState:{read:()=>({isAdmin:true,permissions:{write:true}})},Meta:{peek:()=>null,batch:async()=>null}};';
     doc.body.append(boot);
-    for (const path of ["helpers/view-cache", "helpers/media-meta", "helpers/mobile-experience", "helpers/card-actions", "helpers/airing-card", "helpers/selection-bar", "helpers/profile-datetime", "helpers/month-bar", "helpers/icon-select", "helpers/account-menu", "js/profile-page"]) {
+    if (write !== null) Object.assign(doc.documentElement.dataset, {cwRole:"user", cwPermWrite:write ? "on" : "off"});
+    for (const path of [...(write !== null ? ["js/item-actions"] : []), "helpers/view-cache", "helpers/media-meta", "helpers/mobile-experience", "helpers/card-actions", "helpers/airing-card", "helpers/selection-bar", "helpers/profile-datetime", "helpers/month-bar", "helpers/icon-select", "helpers/account-menu", "js/profile-page"]) {
       const script = doc.createElement("script");
       script.src = `/assets/${path}.js`;
       doc.body.append(script);
     }
     return "<!doctype html>" + doc.documentElement.outerHTML;
-  }, {source:template, theme});
+  }, {source:template, theme, write:requests ? requests.write !== false : null});
   const art = [];
   await page.route("https://calendar.test/**", async route => {
     const url = new URL(route.request().url());
@@ -68,6 +69,13 @@ async function fixture(t, theme, width) {
       if (kind === "logo") return id % 2 ? route.fulfill({status:404, body:""}) : route.fulfill({contentType:"image/svg+xml", body:`<svg xmlns="http://www.w3.org/2000/svg" width="500" height="140"><text x="10" y="105" font-size="96" font-weight="bold" fill="#f3e9d2">LOGO${id}</text></svg>`});
       const color = ["#3b5b6e", "#6e4b3b", "#3b6e4f", "#5b3b6e"][id % 4];
       return route.fulfill({contentType:"image/svg+xml", body:kind === "poster" ? `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><rect width="400" height="600" fill="${color}"/></svg>` : `<svg xmlns="http://www.w3.org/2000/svg" width="780" height="440"><rect width="780" height="440" fill="${color}"/><circle cx="560" cy="120" r="160" fill="#e8c37a"/></svg>`});
+    }
+    if (requests && url.pathname.startsWith("/api/requests/")) {
+      requests.calls.push(`${route.request().method()} ${url.pathname.split("/").pop()}${url.search}`);
+      if (url.pathname.endsWith("/servers")) return route.fulfill({json:{ok:true, media_types:requests.types}});
+      if (url.pathname.endsWith("/calendar")) return route.fulfill({json:requests.calendar()});
+      requests.sent = route.request().postDataJSON();
+      return route.fulfill({json:requests.reply});
     }
     if (url.pathname === "/api/profile/airing") return route.fulfill({json:{ok:true, metadata_available:true, airing, seasons, _view:{ready:true}}});
     if (url.pathname.startsWith("/api/")) return route.fulfill({json:{ok:true}});
@@ -249,4 +257,94 @@ test("Calendar today hint opens the week of the next episode", async t => {
   await page.locator('.cw-cal-cell[data-journal-day="2026-12-18"] .cw-cal-hint').click();
   await page.locator(".cw-journal-period-title strong").filter({hasText:"Dec 20 – Dec 26"}).waitFor();
   assert.equal(await page.locator('.cw-cal-day[data-journal-day="2026-12-20"] .cw-cal-row').count(), 2);
+});
+
+const sonarr = (extra = {}) => ({
+  types:["show"], calls:[], sent:null, reply:{ok:true, results:[{provider:"SONARR", instance:"default", ok:true, outcome:"updated", searching:true}]},
+  servers:[{server:"SONARR:default", label:"Sonarr", error:""}],
+  rows:[
+    {tmdb:12, season:2, episode:6, date:"2026-12-12", state:"available", on:[{server:"SONARR:default", id:1}]},
+    {tmdb:13, season:28, episode:3, date:"2026-12-16", state:"missing", on:[{server:"SONARR:default", id:2}]},
+    {tmdb:14, season:2, episode:1, date:"2026-12-16", state:"not_monitored", on:[{server:"SONARR:default", id:3}]},
+    {tmdb:15, season:5, episode:2, date:"2026-12-16", state:"requested", on:[{server:"SONARR:default", id:4}]},
+    {tmdb:16, season:3, episode:1, date:"2025-01-01", state:"missing", on:[{server:"SONARR:default", id:5}]},
+  ],
+  calendar() { return {ok:true, servers:this.servers, episodes:this.rows}; },
+  ...extra,
+});
+const download = (page, key) => page.locator(`[data-calendar-download="${key}"]`);
+const shot = async (page, name) => {
+  if (!process.env.CW_CALENDAR_SCREENSHOTS) return;
+  await mkdir(process.env.CW_CALENDAR_SCREENSHOTS, {recursive:true});
+  await page.screenshot({path:`${process.env.CW_CALENDAR_SCREENSHOTS}/${name}.png`, fullPage:true});
+};
+
+for (const [theme, width] of [["original", 1600], ["flat-dark", 1000], ["flat-light", 1600], ["flat-dark", 390]]) test(`${theme} ${width}: Calendar shows what Sonarr has and gets the rest`, async t => {
+  const requests = sonarr();
+  const {page} = await fixture(t, theme, width, requests);
+  await download(page, "12:2:6").getByText("Downloaded").waitFor();
+  assert.deepEqual(requests.calls, ["GET servers", "GET calendar?start=2026-12-13&end=2026-12-19"]);
+  assert.match(await download(page, "13:28:3").textContent(), /Missing.*Search$/);
+  assert.match(await download(page, "14:2:1").textContent(), /Not monitored.*Monitor$/);
+  assert.match(await download(page, "15:5:2").textContent(), /Will be downloaded$/);
+  assert.match(await download(page, "16:3:1").textContent(), /^\s*download\s*Download$/);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await shot(page, `downloads-week-${theme}-${width}`);
+
+  const filter = page.locator('[data-calendar-filter="missing"]');
+  assert.equal(await filter.locator("[data-calendar-count]").textContent(), "1");
+  await filter.click();
+  assert.deepEqual(await page.locator(".cw-cal-row").evaluateAll(nodes => nodes.map(node => node.dataset.calendarKey)), ["13:28:3"]);
+  await download(page, "13:28:3").getByRole("button", {name:"Search"}).click();
+  await download(page, "13:28:3").getByText("Search started").waitFor();
+  assert.deepEqual(requests.sent, {episodes:[{server:"SONARR:default", id:2}]});
+  assert.equal(await download(page, "13:28:3").getByRole("button").count(), 0);
+  await page.locator('[data-calendar-filter="all"]').click();
+  await page.evaluate(() => { window.openManualWatchedModal = props => { window.asked = props; }; });
+  await download(page, "16:3:1").getByRole("button", {name:"Download"}).click();
+  const asked = await page.evaluate(() => JSON.parse(JSON.stringify(window.asked)));
+  assert.deepEqual([asked.action, asked.item.tmdb, asked.item.type, asked.season, asked.episode], ["download", "16", "show", 3, undefined]);
+  assert.equal(requests.calls.length, 3);
+});
+
+test("Calendar month tiles carry the download icon", async t => {
+  const requests = sonarr();
+  requests.rows.push({tmdb:19, season:4, episode:2, date:"2026-12-16", state:"missing", on:[{server:"SONARR:default", id:6}]});
+  const {page} = await fixture(t, "flat-dark", 1600, requests);
+  await openMonth(page);
+  const tile = key => page.locator(`.cw-cal-chip[data-calendar-group="${key}"]`);
+  await tile("12:2:6").locator('[data-mark="download_done"]').waitFor();
+  assert.equal(await tile("19:4:2").locator('[data-mark="file_download_off"]').count(), 1);
+  assert.match(await tile("19:4:2").getAttribute("aria-label"), /Missing$/);
+  assert.equal(requests.calls.at(-1), "GET calendar?start=2026-12-01&end=2026-12-31");
+  assert.equal(requests.calls.length <= 3, true);
+  await shot(page, "downloads-month");
+});
+
+test("Calendar stays complete when Sonarr does not answer", async t => {
+  const requests = sonarr({rows:[], servers:[{server:"SONARR:default", label:"Sonarr", error:"unreachable"}]});
+  const {page} = await fixture(t, "flat-dark", 1100, requests);
+  await page.locator("#my-calendar-notice").filter({hasText:"Sonarr could not be reached"}).waitFor();
+  assert.equal(await page.locator(".cw-cal-row").count(), 6);
+  assert.equal(await page.locator(".cw-cal-get").count(), 0);
+  const filter = page.locator('[data-calendar-filter="missing"]');
+  assert.equal(await filter.locator("[data-calendar-count]").textContent(), "");
+  await filter.click();
+  assert.match(await page.locator("#my-calendar-feed").textContent(), /Sonarr could not be reached/);
+  requests.servers = [{server:"SONARR:default", label:"Sonarr", error:""}];
+  await page.locator('[data-calendar-step="1"]').click();
+  await page.locator("#my-calendar-feed").filter({hasText:"No missing episodes in this period."}).waitFor();
+});
+
+test("Calendar only shows icons without write access and nothing without a server", async t => {
+  const viewer = await fixture(t, "flat-dark", 1100, sonarr({write:false}));
+  await download(viewer.page, "13:28:3").getByText("Missing").waitFor();
+  assert.equal(await viewer.page.locator(".cw-cal-get").count(), 0);
+  const requests = sonarr({types:["movie"]});
+  const {page} = await fixture(t, "flat-dark", 1100, requests);
+  await page.locator(".cw-cal-row").first().waitFor();
+  await page.waitForTimeout(500);
+  assert.deepEqual(requests.calls, ["GET servers"]);
+  assert.equal(await page.locator('[data-calendar-filter="missing"]').isVisible(), false);
+  assert.equal(await page.locator('.cw-cal-row [data-download], .cw-cal-get').count(), 0);
 });

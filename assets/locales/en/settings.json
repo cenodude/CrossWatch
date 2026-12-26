@@ -1114,7 +1114,33 @@
       "fallbackTitle": "Connection",
       "fallbackCopy": "Configure this provider.",
       "openNamedGuide": "Open {{name}} guide",
-      "openGuide": "Open guide"
+      "openGuide": "Open guide",
+      "requests": {
+        "connectServer": "Connect your {{name}} server",
+        "authentication": "{{name}} Authentication",
+        "connectWith": "Connect {{name}} with server URL and API key.",
+        "connectTo": "Connect to {{name}}",
+        "stepServer": "Add your {{name}} URL and API key",
+        "stepCheck": "CrossWatch confirms {{name}} access",
+        "radarr": {
+          "tab": "Settings",
+          "tabHint": "Choose where new movies go",
+          "title": "Radarr settings",
+          "copy": "Used for every movie CrossWatch adds to this server.",
+          "journey": "Connect Radarr to add movies you do not have yet. Radarr is only used for movies.",
+          "stepTitle": "Choose folder and quality",
+          "stepCopy": "Set where new movies are stored"
+        },
+        "sonarr": {
+          "tab": "Settings",
+          "tabHint": "Choose where new shows go",
+          "title": "Sonarr settings",
+          "copy": "Used for every show CrossWatch adds to this server.",
+          "journey": "Connect Sonarr to add shows and seasons you do not have yet. Sonarr is only used for shows.",
+          "stepTitle": "Choose folder and quality",
+          "stepCopy": "Set where new shows are stored"
+        }
+      }
     },
     "status": {
       "checkNamed": "Check connection: {{names}}",
@@ -1136,7 +1162,8 @@
       "mediaClient": "Add media client",
       "tracker": "Add tracker",
       "anotherMetadata": "Connect another metadata source.",
-      "anotherService": "Connect another service."
+      "anotherService": "Connect another service.",
+      "requestServer": "Add request server"
     },
     "instances": {
       "max_one": "Maximum {{count}} instance reached.",
@@ -1157,7 +1184,8 @@
       "mediaClients": "Media clients",
       "others": "Others",
       "metadata": "Metadata",
-      "profiles": "Profiles"
+      "profiles": "Profiles",
+      "requests": "Requests and downloads"
     },
     "metaItems": {
       "tmdb": "TMDb Metadata",
@@ -1178,9 +1206,11 @@
       "trackers": "Manage tracker connections.",
       "clients": "Manage media client connections.",
       "metadata": "Manage metadata providers and mappings.",
-      "others": "Manage monitoring connections."
+      "others": "Manage monitoring connections.",
+      "requests": "Manage the servers that get missing titles."
     },
     "scrobbleOnly": "Scrobble only (Watcher or Webhook)",
+    "beta": "Beta",
     "slowWrites": "No bulk API: large syncs are sent one title at a time and can be slow",
     "tier": {
       "gold": "CrossWatch Gold: proven API with full feature support, tested with every release",
@@ -1923,7 +1953,86 @@
       "empty": "Empty = all libraries."
     },
     "instanceOf": "{{name}} instance",
-    "connectionWord": "Connection"
+    "connectionWord": "Connection",
+    "requests": {
+      "serverUrl": "Server URL",
+      "apiKey": "API key",
+      "verifySsl": "Verify SSL certificate",
+      "verifySslHint": "Turn this on if your server uses https with a trusted certificate.",
+      "keyHint": {
+        "radarr": "API key: Radarr > Settings > General.",
+        "sonarr": "API key: Sonarr > Settings > General."
+      },
+      "connectFirst": "Connect {{name}} first.",
+      "version": "{{name}} {{version}}",
+      "choose": "Choose",
+      "free": "{{size}} free",
+      "notAccessible": "not accessible",
+      "notOnServer": "{{value}} (no longer on the server)",
+      "useFor": "Use this server for",
+      "uses": {
+        "radarr": {
+          "standard": "Movies",
+          "4k": "4K movies",
+          "anime": "Anime movies"
+        },
+        "sonarr": {
+          "standard": "Shows",
+          "4k": "4K shows",
+          "anime": "Anime"
+        }
+      },
+      "rootFolder": "Root folder",
+      "qualityProfile": "Quality profile",
+      "monitor": "Monitor",
+      "monitorChoices": {
+        "radarr": {
+          "movieOnly": "Movie",
+          "movieAndCollection": "Movie and its collection",
+          "none": "Nothing"
+        },
+        "sonarr": {
+          "all": "All episodes",
+          "future": "Future episodes",
+          "firstSeason": "First season",
+          "latestSeason": "Latest season",
+          "pilot": "First episode only",
+          "none": "Nothing"
+        }
+      },
+      "availability": "Search when the movie is",
+      "availabilityChoices": {
+        "announced": "Announced",
+        "inCinemas": "In cinemas",
+        "released": "Released"
+      },
+      "seriesType": "Series type",
+      "seriesTypes": {
+        "standard": "Standard (anime is added as Anime)",
+        "daily": "Daily",
+        "anime": "Anime"
+      },
+      "tags": "Tags",
+      "noTags": "{{name}} has no tags.",
+      "searchOnAdd": "Search right after adding",
+      "seasonFolders": "Use season folders",
+      "dropped": "Stop monitoring dropped shows",
+      "droppedOff": "Off",
+      "droppedIn": "Dropped in {{name}}",
+      "droppedHint": "When you drop a show, Sonarr stops monitoring it. Your files stay. Monitoring comes back when the show is no longer dropped. Shows you dropped earlier are included.",
+      "errors": {
+        "api_key_again": "Enter the API key again when you change the server URL.",
+        "invalid_url": "Enter a valid {{name}} URL.",
+        "redirected": "{{name}} redirects to another address. Enter the final address, including the URL base.",
+        "wrong_server": "This address belongs to {{found}}, not {{name}}.",
+        "not_found": "No {{name}} API found at this URL. Include the URL base if {{name}} uses one.",
+        "root_folder_required": "Choose a root folder before adding titles.",
+        "root_folder_missing": "The chosen root folder no longer exists on {{name}}.",
+        "quality_profile_required": "Choose a quality profile before adding titles.",
+        "quality_profile_missing": "The chosen quality profile no longer exists on {{name}}.",
+        "tag_missing": "A chosen tag no longer exists on {{name}}. Save the settings to remove it."
+      }
+    }
   },
   "sync": {
     "schedule": {

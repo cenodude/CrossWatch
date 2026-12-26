@@ -30,7 +30,10 @@
     SCROB: { key: "SCROB", label: "Scrob", shortLabel: "Scrob", brandClass: "brand-scrob", badgeId: "badge-scrob", authSectionId: "sec-scrob", authGroupId: "sec-auth-trackers", aliases: ["SCROB"], statusLegacy: ["scrob_connected", "scrob"], hasLogo: true, hasLogLogo: false, logoFile: "SCROB.png", tone: { solid: "#6f36cc", rgb: "111,54,204" }, watchlist: true, ratings: true, history: true, progress: true, playlists: true, collection: true, scrobblerSink: true, bulkWrites: false },
     TAUTULLI: { key: "TAUTULLI", label: "Tautulli", shortLabel: "Tautulli", brandClass: "brand-tautulli", badgeId: "badge-tautulli", authSectionId: "sec-tautulli", authGroupId: "sec-auth-others", aliases: ["TAUTULLI"], statusLegacy: ["tautulli_connected", "tautulli"], hasLogo: true, hasLogLogo: false, tone: { solid: "#f59e0b", rgb: "245,158,11" } },
     TRACEARR: { key: "TRACEARR", label: "Tracearr", shortLabel: "Tracearr", brandClass: "brand-tracearr", badgeId: "badge-tracearr", authSectionId: "sec-tracearr", authGroupId: "sec-auth-others", aliases: ["TRACEARR"], statusLegacy: ["tracearr_connected", "tracearr"], hasLogo: true, hasLogLogo: false, logoFile: "TRACEARR.png", tone: { solid: "#18d1e7", rgb: "24,209,231" } },
+    RADARR: { key: "RADARR", label: "Radarr", shortLabel: "Radarr", brandClass: "brand-radarr", authSectionId: "sec-radarr", authGroupId: "sec-auth-requests", aliases: ["RADARR"], hasLogo: true, hasLogLogo: false, requestServer: true, beta: true, tone: { solid: "#ffc230", rgb: "255,194,48" } },
+    SONARR: { key: "SONARR", label: "Sonarr", shortLabel: "Sonarr", brandClass: "brand-sonarr", authSectionId: "sec-sonarr", authGroupId: "sec-auth-requests", aliases: ["SONARR"], hasLogo: true, hasLogLogo: false, requestServer: true, beta: true, tone: { solid: "#35c5f4", rgb: "53,197,244" } },
   });
+  const requestServerKeys = Object.freeze(["RADARR", "SONARR"]);
   const order = Object.freeze(["CROSSWATCH","PLEX","JELLYFIN","EMBY","SILO","TOFA","SIMKL","TRAKT","ANILIST","MYANIMELIST","KITSU","TMDB","MDBLIST","PUBLICMETADB","WETRAKR","PUNCHPLAY","BINGEBASE","FLICKLIST","MOVIEPARADISE","FLOPPY","SCROB","NUVIO","KODI","STREMIO","TAUTULLI","TRACEARR"]);
   function normalizeToken(v){ return String(v || "").trim().toUpperCase().replace(/[^A-Z0-9]+/g, ""); }
   function aliasPool(key){
@@ -89,6 +92,7 @@
   function tone(v){ return get(v)?.tone || get("CROSSWATCH")?.tone || { solid: "#7c5cff", rgb: "124,92,255" }; }
   function statusProviders(){ return order.map((key) => get(key)).filter((info) => info?.badgeId && !info.hidden).map((info) => ({ key: info.key, badgeId: info.badgeId, legacy: statusLegacy(info.key) })); }
   function authProviders(){ return order.map((key) => get(key)).filter((info) => info?.authSectionId && !info.hidden).map((info) => ({ key: info.key, sectionId: info.authSectionId, groupId: info.authGroupId || "" })); }
+  function requestServers(){ return requestServerKeys.map((key) => get(key)).map((info) => ({ key: info.key, sectionId: info.authSectionId, groupId: info.authGroupId })); }
   function watchlistProviders(){ return order.filter((key) => !!get(key)?.watchlist); }
   function scrobblerSinks(){ return order.filter((key) => !!get(key)?.scrobblerSink); }
   function syncSurfaceProvider(v){ return get(v)?.syncSurface !== false; }
@@ -171,7 +175,7 @@
   (window.CW ||= {});
   window.CW.ProviderMeta = {
     providers, order: Object.freeze(order.filter((key) => !isHidden(key))), get, isHidden, normalizeToken, keyOf, matchKey, label, instanceLabel, placeLabel, shortLabel, aliases, aliasesMap, badgeId, sectionId, authGroupId,
-    statusLegacy, tone, statusProviders, authProviders, watchlistProviders, scrobblerSinks, syncSurfaceProvider, assetPath, logoPath, logLogoPath, brandInfo, logoHtml,
+    statusLegacy, tone, statusProviders, authProviders, requestServers, watchlistProviders, scrobblerSinks, syncSurfaceProvider, assetPath, logoPath, logLogoPath, brandInfo, logoHtml,
     logLogoHtml, mdblistAccountDetails, dailyQuotaDetails, movieParadiseQuotaDetails, logo: logoPath, logLogo: logLogoPath,
     labels: Object.fromEntries(order.map((key) => [key, label(key)])),
   };

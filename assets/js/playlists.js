@@ -766,7 +766,7 @@
   }
 
   function publishedReader(feed) {
-    return { "kometa-movies.json": T("playlists.published.kometaMovies"), "kometa-shows.json": T("playlists.published.kometaShows"), "radarr.json": "Radarr", "sonarr.json": "Sonarr", "mdblist.json": "MDBList JSON" }[feed && feed.last_fetch_format] || "";
+    return { "kometa-movies.json": T("playlists.published.kometaMovies"), "kometa-shows.json": T("playlists.published.kometaShows"), "radarr.json": "Radarr", "radarr-tmdb.json": "Radarr", "sonarr.json": "Sonarr", "mdblist.json": "MDBList JSON" }[feed && feed.last_fetch_format] || "";
   }
 
   function publishedForEndpoint(ep) {
@@ -849,6 +849,8 @@
   }
 
   const ITEMS_PAGE = 120;
+  const PICK_LIMIT = 1000;
+  const downloads = { kinds: [], servers: [], run: 0, timer: 0 };
   const LIST_STALE_S = 600;
   const CARD_STALE_S = 6 * 3600;
   const LIB_VIEW_KEY = "cw.playlists.itemsView";
@@ -891,26 +893,166 @@
 
   function libCard(item, index) {
     const title = itemTitle(item);
+    const pick = pickMark(item);
     const cover = itemPoster(item);
     const art = itemBackdrop(item) || cover;
     const fallback = art === cover ? "" : cover;
     const code = itemCode(item);
-    return `<button class="pl-lib-card" type="button" data-item-index="${index}" aria-label="${esc(T("playlists.items.open", {title}))}">
-        <span class="pl-lib-art"><img src="${esc(art)}" data-fallback="${esc(fallback)}" alt="" loading="lazy" decoding="async" onload="${LOADED}" onerror="const f=this.dataset.fallback;this.dataset.fallback='';if(f){this.src=f}else{this.onerror=null;this.src='${PLACEHOLDER_POSTER}'}">${code ? `<span class="pl-lib-badge">${esc(code)}</span>` : ""}</span>
-        <span class="pl-lib-info"><strong class="pl-lib-name">${esc(title)}</strong><span class="pl-lib-meta">${esc(itemSubtitle(item))}</span></span>
+    return `<button class="pl-lib-card${pick.look}" type="button" data-item-index="${index}" ${pick.attrs || `aria-label="${esc(T("playlists.items.open", {title}))}"`}>
+        <span class="pl-lib-art">${pick.mark}<img src="${esc(art)}" data-fallback="${esc(fallback)}" alt="" loading="lazy" decoding="async" onload="${LOADED}" onerror="const f=this.dataset.fallback;this.dataset.fallback='';if(f){this.src=f}else{this.onerror=null;this.src='${PLACEHOLDER_POSTER}'}">${code ? `<span class="pl-lib-badge">${esc(code)}</span>` : ""}</span>
+        <span class="pl-lib-info"><strong class="pl-lib-name">${esc(title)}</strong><span class="pl-lib-line"><span class="pl-lib-meta">${esc(itemSubtitle(item))}</span>${window.CW?.ItemActions?.downloadLabel?.(item) || ""}</span></span>
       </button>`;
   }
 
   function libRow(item, index) {
     const title = itemTitle(item);
+    const pick = pickMark(item);
     const backdrop = itemBackdrop(item);
     const code = itemCode(item);
-    return `<button class="pl-lib-row" type="button" data-item-index="${index}" aria-label="${esc(T("playlists.items.open", {title}))}">
+    return `<button class="pl-lib-row${pick.look}" type="button" data-item-index="${index}" ${pick.attrs || `aria-label="${esc(T("playlists.items.open", {title}))}"`}>
         ${backdrop ? `<img class="pl-lib-row-bg" src="${esc(backdrop)}" alt="" loading="lazy" decoding="async" aria-hidden="true" onload="${LOADED}" onerror="this.remove()">` : ""}
         <span class="pl-lib-poster"><img src="${esc(itemPoster(item))}" alt="" loading="lazy" decoding="async" onload="${LOADED}" onerror="this.onerror=null;this.src='${PLACEHOLDER_POSTER}'"></span>
-        <span class="pl-lib-row-copy"><span class="pl-lib-row-title"><strong>${esc(title)}</strong>${code ? `<span class="pl-lib-pill">${esc(code)}</span>` : ""}</span><span class="pl-lib-meta">${esc(itemKindLine(item))}</span></span>
-        <span class="material-symbols-rounded pl-lib-row-go" aria-hidden="true">chevron_right</span>
+        <span class="pl-lib-row-copy"><span class="pl-lib-row-title"><strong>${esc(title)}</strong>${code ? `<span class="pl-lib-pill">${esc(code)}</span>` : ""}</span><span class="pl-lib-line"><span class="pl-lib-meta">${esc(itemKindLine(item))}</span>${window.CW?.ItemActions?.downloadLabel?.(item) || ""}</span></span>
+        ${pick.mark || `<span class="material-symbols-rounded pl-lib-row-go" aria-hidden="true">chevron_right</span>`}
       </button>`;
+  }
+
+  function downloadKey(item) {
+    const type = String(item?.type || "");
+    if (!/^(movie|show|anime)$/.test(type)) return "";
+    const ids = item.ids || {};
+    const id = type !== "anime" && Number(ids.tmdb) ? `tmdb:${ids.tmdb}` : type !== "movie" && Number(ids.tvdb) ? `tvdb:${ids.tvdb}` : "";
+    return id && downloads.kinds.includes(type === "movie" ? "movie" : "show") ? `${type === "movie" ? "movie" : "show"}:${id}` : "";
+  }
+
+  function pickMark(item) {
+    const L = state.list;
+    if (!L?.picking) return { look: "", attrs: "", mark: "" };
+    const key = downloadKey(item);
+    const on = L.picked.has(key);
+    return {
+      look: key ? (on ? " is-picked" : "") : " is-unpickable",
+      attrs: `aria-pressed="${on}" aria-label="${esc(itemTitle(item))}"${key ? "" : " disabled"}`,
+      mark: key ? `<span class="material-symbols-rounded pl-lib-check" aria-hidden="true">${on ? "check_circle" : "radio_button_unchecked"}</span>` : "",
+    };
+  }
+
+  function downloadTools() {
+    const L = state.list;
+    if (!L || !downloads.kinds.length) return "";
+    const actions = window.CW?.ItemActions;
+    const button = (action, on, glyph, text) => `<button class="cw-btn pl-lib-tool" type="button" data-action="${action}" aria-pressed="${on}" title="${esc(text)}"><span class="material-symbols-rounded" aria-hidden="true">${glyph}</span><span>${esc(text)}</span></button>`;
+    return button("list-missing", L.missing, "filter_list", actions.notOnText(downloads.kinds))
+      + (actions.canWrite() ? button("list-picking", L.picking, L.picking ? "close" : "download", T(L.picking ? "common.actions.cancel" : "library.downloads.action")) : "");
+  }
+
+  function paintDownloads(redraw) {
+    const root = $("#page-playlists");
+    const L = state.list;
+    const tools = root && $("[data-lib-downloads]", root);
+    if (!L || !tools) return;
+    const action = tools.contains(document.activeElement) ? document.activeElement.dataset.action : "";
+    tools.innerHTML = downloadTools();
+    if (action) $(`[data-action="${action}"]`, tools)?.focus({ preventScroll: true });
+    const bar = $("#pl-lib-bulk", root);
+    const count = L.picking ? L.picked.size : 0;
+    window.CW?.SelectionBar?.update?.(bar, count);
+    bar.hidden = !count;
+    $("[data-pick-count]", bar).textContent = String(count);
+    if (redraw && L.loaded) drawList(root);
+  }
+
+  async function readDownloads(force = false, wait = 600) {
+    const early = !window.CW?.ItemActions && document.readyState !== "complete";
+    if (early) await new Promise((resolve) => document.addEventListener("DOMContentLoaded", resolve, { once: true }));
+    const actions = window.CW?.ItemActions;
+    const L = state.list;
+    const run = ++downloads.run;
+    clearTimeout(downloads.timer);
+    if (!L || !actions?.downloadTypes) return;
+    const live = () => run === downloads.run && state.list === L;
+    downloads.kinds = await actions.downloadTypes();
+    if (!live()) return;
+    if (!downloads.kinds.length) L.missing = L.picking = false;
+    paintDownloads(early);
+    if (!downloads.kinds.length) return;
+    const data = await fetch(`/api/requests/library${force ? "/refresh" : ""}`, { method: force ? "POST" : "GET", cache: "no-store", credentials: "same-origin" }).then((res) => (res.ok ? res.json() : null)).catch(() => null);
+    if (!live() || !Array.isArray(data?.servers)) return;
+    const before = new Map(downloads.servers.map((row) => [row.server, row.checked_at]));
+    downloads.servers = data.servers;
+    if (data.servers.some((row) => row.refreshing)) downloads.timer = setTimeout(() => void readDownloads(false, 2000), wait);
+    sayDownloads(unreadServers() && T("library.downloads.unread", { name: unreadServers() }));
+    if (data.servers.some((row) => before.has(row.server) && before.get(row.server) !== row.checked_at)) {
+      if (L.loading) L.again = true;
+      else await loadList(false, true);
+    } else if (L.missing && L.loaded && !L.shown.length) drawList($("#page-playlists"));
+  }
+
+  function setPicking(on) {
+    const L = state.list;
+    if (!L) return;
+    L.picking = on;
+    L.missing = on;
+    L.picked.clear();
+    paintDownloads(true);
+  }
+
+  function togglePick(node) {
+    const L = state.list;
+    const item = L.items[Number(node.dataset.itemIndex)];
+    const key = downloadKey(item);
+    if (!key) return;
+    if (!L.picked.delete(key)) L.picked.set(key, item);
+    const mark = pickMark(item);
+    node.classList.toggle("is-picked", L.picked.has(key));
+    node.setAttribute("aria-pressed", String(L.picked.has(key)));
+    $(".pl-lib-check", node).outerHTML = mark.mark;
+    paintDownloads();
+  }
+
+  function pickAll() {
+    const L = state.list;
+    for (const { item } of L.shown) {
+      if (L.picked.size >= PICK_LIMIT) break;
+      const key = downloadKey(item);
+      if (key) L.picked.set(key, item);
+    }
+    paintDownloads(true);
+  }
+
+  async function downloadPicked() {
+    const L = state.list;
+    if (!L?.picked.size) return;
+    try {
+      const tools = await import(`/assets/js/bulk-download.js?v=${encodeURIComponent(window.APP_VERSION || "1")}`);
+      tools.openBulkDownload({
+        entries: [...L.picked.values()],
+        onDone: () => {
+          if (state.list !== L) return;
+          setPicking(false);
+          if (L.loading) L.again = true;
+          else void loadList(false, true);
+        },
+      });
+    } catch {
+      sayDownloads(T("library.downloads.bulk.notStarted"));
+    }
+  }
+
+  const unreadServers = () => downloads.servers.filter((row) => row.error).map((row) => row.label).join(", ");
+
+  function sayDownloads(text) {
+    const note = $("#page-playlists [data-lib-note]");
+    if (!note) return;
+    note.hidden = !text;
+    note.innerHTML = text ? `<span class="material-symbols-rounded" aria-hidden="true">cloud_off</span><span>${esc(text)}</span>` : "";
+  }
+
+  function noMissingState() {
+    const unread = unreadServers();
+    if (unread) return emptyState(TH("library.downloads.unread", { name: unread }), "", "cloud_off");
+    if (!downloads.servers.length || downloads.servers.some((row) => row.refreshing && !row.checked_at)) return emptyState(TH("library.downloads.reading"), "", "hourglass_empty");
+    return emptyState(TH(downloads.kinds.length > 1 ? "library.downloads.allOnBoth" : "library.downloads.allOn", { name: downloads.kinds[0] === "movie" ? "Radarr" : "Sonarr" }), "", "download_done");
   }
 
   function routeListId() {
@@ -988,7 +1130,7 @@
     }
     if (!state.list || state.list.id !== id) {
       state.list?.observer?.disconnect();
-      state.list = { id, items: [], loaded: false, loading: false, quiet: false, fetchedAt: 0, error: "", query: "", mode: libViewMode(), shown: [], keys: [], filled: 0, observer: null };
+      state.list = { id, items: [], loaded: false, loading: false, quiet: false, fetchedAt: 0, error: "", query: "", mode: libViewMode(), shown: [], keys: [], filled: 0, observer: null, missing: false, picking: false, picked: new Map() };
       window.scrollTo(0, 0);
     }
     const L = state.list;
@@ -1017,15 +1159,29 @@
             <label class="pl-lib-search"><span class="material-symbols-rounded" aria-hidden="true">search</span><input type="search" data-lib-search value="${esc(L.query)}" autocomplete="off" spellcheck="false" placeholder="${TH("playlists.items.search")}" aria-label="${TH("playlists.items.search")}"></label>
             <span class="pl-muted pl-lib-count" data-lib-count role="status"></span>
             <div class="pl-lib-views" role="group" aria-label="${TH("playlists.items.viewMode")}">${viewButton("list", "view_list", T("playlists.items.listView"))}${viewButton("grid", "grid_view", T("playlists.items.gridView"))}</div>
+            <span class="pl-lib-downloads" data-lib-downloads>${downloadTools()}</span>
             ${listTakesTitles(ep) ? `<button class="cw-btn primary pl-lib-add" type="button" data-action="list-add" aria-label="${TH("playlists.quick.addButton")}"><span class="material-symbols-rounded" aria-hidden="true">add_circle</span><span>${TH("playlists.quick.addButton")}</span></button>` : ""}
           </div>
+          <p class="pl-muted pl-lib-note" data-lib-note role="status" hidden></p>
           <div class="pl-lib-body" data-view="${L.mode}" data-lib-body></div>
         </section>
+        <div id="pl-lib-bulk" class="cw-selection-bar" role="group" aria-label="${TH("common.selection.label")}" hidden>
+          <button class="cw-selection-pick" type="button" aria-haspopup="menu" aria-expanded="false"><span class="cw-selection-count" aria-live="polite"><span class="material-symbols-rounded" aria-hidden="true">check_box_outline_blank</span><strong data-pick-count>0</strong><span>${TH("common.selection.selected")}</span></span><span class="material-symbols-rounded cw-selection-caret" aria-hidden="true">expand_more</span></button>
+          <span class="cw-selection-picks" hidden><button class="cw-selection-button" type="button" data-action="list-pick-all"><span class="material-symbols-rounded" aria-hidden="true">checklist</span>${TH("common.selection.allResults")}</button></span>
+          <span class="cw-selection-actions"><button class="cw-selection-button" type="button" data-action="list-download"><span class="material-symbols-rounded" aria-hidden="true">download</span>${TH("library.downloads.action")}</button></span>
+          <button class="cw-selection-button cw-selection-clear" type="button" data-action="list-pick-none" title="${TH("common.actions.clear")}" aria-label="${TH("common.actions.clear")}"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+        </div>
       </div>
     `;
     const heroFan = $("#pl-hero-fan", root);
     if (heroFan) heroFan._fanHtml = fanHtml;
     wirePage(root);
+    paintDownloads();
+    if (L.downloadsRead && unreadServers()) sayDownloads(T("library.downloads.unread", { name: unreadServers() }));
+    if (!L.downloadsRead) {
+      L.downloadsRead = true;
+      void readDownloads();
+    }
     if (L.loaded) drawList(root);
     else if (L.loading) $("[data-lib-body]", root).innerHTML = renderSkeleton(T("playlists.items.loading"));
     else void loadList(false);
@@ -1086,9 +1242,10 @@
       return;
     }
     const q = L.query.toLowerCase();
-    L.shown = L.items.map((item, index) => ({ item, index })).filter(({ item }) => !q || `${itemTitle(item)} ${item.title || ""} ${item.year || ""}`.toLowerCase().includes(q));
-    if (count) count.textContent = q ? T("playlists.items.matches", {count: L.shown.length, total: L.items.length}) : T("playlists.count.item", {count: L.items.length});
+    L.shown = L.items.map((item, index) => ({ item, index })).filter(({ item }) => !L.missing || (item.download === "none" && downloadKey(item))).filter(({ item }) => !q || `${itemTitle(item)} ${item.title || ""} ${item.year || ""}`.toLowerCase().includes(q));
+    if (count) count.textContent = q || L.missing ? T("playlists.items.matches", {count: L.shown.length, total: L.items.length}) : T("playlists.count.item", {count: L.items.length});
     if (!L.items.length) { body.innerHTML = emptyState(TH("playlists.items.empty"), "", "playlist_remove"); return; }
+    if (!L.shown.length && L.missing && !q) { body.innerHTML = noMissingState(); return; }
     if (!L.shown.length) { body.innerHTML = emptyState(TH("playlists.items.noMatch"), "", "search_off"); return; }
     if (host) {
       patchList(host, L);
@@ -1167,7 +1324,7 @@
       if (err?.data?.code === "missing") L.items = [];
       if (!quiet || !L.items.length) {
         L.error = listErrorText(err);
-        if (L.items.length) window.cxToast?.(L.error);
+        if (L.items.length) window.cxToast?.(L.error, false);
       }
       L.fetchedAt = Math.floor(Date.now() / 1000);
       L.loaded = true;
@@ -1525,10 +1682,10 @@
         state.modal.initial = snapshot($(".pl-dialog-body", state.modal.modal));
         state.modal.dirty = false;
       }
-      window.cxToast?.(invalid.length ? T("playlists.exclusions.invalid", {count: invalid.length}) : T("playlists.exclusions.added", {count: Number(res.added || 0)}));
+      window.cxToast?.(invalid.length ? T("playlists.exclusions.invalid", {count: invalid.length}) : T("playlists.exclusions.added", {count: Number(res.added || 0)}), !invalid.length);
     } catch (err) {
       const full = err && err.data && err.data.error === "exclusions_full";
-      window.cxToast?.(full ? T("playlists.exclusions.full", {max: err.data.max}) : err && err.message ? err.message : T("playlists.exclusions.failed"));
+      window.cxToast?.(full ? T("playlists.exclusions.full", {max: err.data.max}) : err && err.message ? err.message : T("playlists.exclusions.failed"), false);
     } finally {
       btn.disabled = false;
     }
@@ -1548,7 +1705,7 @@
       refreshSection($("#page-playlists"), "exclusions");
       updateExclusionsButton();
     } catch (err) {
-      window.cxToast?.(err && err.message ? err.message : T("playlists.exclusions.failed"));
+      window.cxToast?.(err && err.message ? err.message : T("playlists.exclusions.failed"), false);
       btn.disabled = false;
     }
   }
@@ -1588,7 +1745,7 @@
         </div>
         ${block(T("playlists.published.kometaMovieLib"), T("playlists.published.kometaMovieHint"), kometa(urls["kometa-movies.json"] || ""), true)}
         ${block(T("playlists.published.kometaShowLib"), T("playlists.published.kometaShowHint"), kometa(urls["kometa-shows.json"] || ""), true)}
-        ${block(T("playlists.published.radarr"), T("playlists.published.radarrHint"), urls["radarr.json"] || "", false)}
+        ${block(T("playlists.published.radarr"), T("playlists.published.radarrHint"), urls["radarr-tmdb.json"] || "", false)}
         ${block(T("playlists.published.sonarr"), T("playlists.published.sonarrHint"), urls["sonarr.json"] || "", false)}
         ${block(T("playlists.published.mdblist"), T("playlists.published.mdblistHint"), urls["mdblist.json"] || "", false)}
         ${block("Kodi TMDBHelper", T("playlists.published.kodiHint"), urls["mdblist.json"] ? `plugin://plugin.video.themoviedb.helper/?info=mdblist_locallist&&${urls["mdblist.json"]}` : "", false)}
@@ -1626,7 +1783,7 @@
       await reloadPublished();
       if (action === "publish-on" || action === "publish-key") openPublishedModal(publishedRow(key), null);
     } catch (err) {
-      window.cxToast?.(err && err.message ? err.message : T("playlists.published.updateFailed"));
+      window.cxToast?.(err && err.message ? err.message : T("playlists.published.updateFailed"), false);
       btn.disabled = false;
     }
   }
@@ -1688,6 +1845,7 @@
     }
     const libItem = e.target.closest("[data-item-index]");
     if (libItem && state.list) {
+      if (state.list.picking) return togglePick(libItem);
       openItem(state.list.items[Number(libItem.dataset.itemIndex)]);
       return;
     }
@@ -1711,7 +1869,19 @@
         state.list.quiet = false;
         refreshHero();
       } else void loadList(true);
+      void readDownloads(!!window.CW?.ItemActions?.canWrite?.());
     }
+    if (action === "list-missing" && state.list) {
+      state.list.missing = !state.list.missing;
+      paintDownloads(true);
+    }
+    if (action === "list-picking" && state.list) setPicking(!state.list.picking);
+    if (action === "list-pick-all" && state.list) pickAll();
+    if (action === "list-pick-none" && state.list) {
+      state.list.picked.clear();
+      paintDownloads(true);
+    }
+    if (action === "list-download") void downloadPicked();
     if (action === "list-view") setListView(btn.dataset.mode === "list" ? "list" : "grid");
     if (action === "list-add") openListAdd();
     if (action === "rulesets-open") openRulesetManager({ trigger: btn });

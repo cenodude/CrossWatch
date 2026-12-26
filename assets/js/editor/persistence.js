@@ -124,7 +124,7 @@
       ctx.setStatus?.(
         T("editor.persist.missingKeys", {count: missing.length})
       );
-      if (window.cxToast) window.cxToast(T("editor.persist.fillKey"));
+      if (window.cxToast) window.cxToast(T("editor.persist.fillKey"), false);
       return;
     }
 

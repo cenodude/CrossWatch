@@ -26,6 +26,7 @@ from fastapi.responses import JSONResponse
 from cw_platform.access_policy import filter_pairs_for_profile, filter_pairs_for_user, managed_profile_instances, profile_instances_map, request_user
 from cw_platform.config_base import load_config as _load_config, tracker_root
 
+from cw_platform.modules_registry import REQUEST_SERVERS
 from cw_platform.provider_instances import get_instance_block, get_provider_block, list_instance_ids, normalize_instance_id, provider_key
 from providers.auth._auth_KODI import KodiAuthError, verify_connection as verify_kodi_connection
 from providers.sync.simkl._common import (
@@ -2734,6 +2735,9 @@ def _prov_configured(cfg: dict[str, Any], name: str, instance_id: Any = "default
         return bool(str(blk.get("server_url") or "").strip() and str(blk.get("api_key") or "").strip())
 
     if ck == "tracearr":
+        return bool(str(blk.get("server_url") or "").strip() and str(blk.get("api_key") or "").strip())
+
+    if ck in REQUEST_SERVERS:
         return bool(str(blk.get("server_url") or "").strip() and str(blk.get("api_key") or "").strip())
 
     return False

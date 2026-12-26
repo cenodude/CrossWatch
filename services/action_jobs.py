@@ -21,7 +21,7 @@ _LOG = logging.getLogger("crosswatch.action_jobs")
 
 KEEP_PER_USER = 20
 FOLLOW_SECONDS = 5.0
-OPS = ("add", "remove", "copy", "quick", "list_add", "list_remove")
+OPS = ("add", "remove", "copy", "quick", "list_add", "list_remove", "download")
 FEATURES = ("watchlist", "history", "ratings", "progress", "collection")
 MESSAGES = (
     "Another provider operation is running. Try again when it finishes.",
@@ -234,6 +234,21 @@ def account_run(identity: tuple[str, str], run: Callable[[tuple[str, str]], Any]
         if job is not None:
             _account(job, identity)["state"] = "issues" if isinstance(entry, Mapping) and entry.get("ok") is False else "done"
     return result
+
+
+def stop(request: Any, job_id: str) -> bool:
+    user = owner(request)
+    with _LOCK:
+        job = _JOBS.get(str(job_id or ""))
+        if job is None or not user or job["owner"] != user or job["state"] != "running":
+            return False
+        job["stop"] = True
+        return True
+
+
+def stopping() -> bool:
+    with _LOCK:
+        return bool((_current() or {}).get("stop"))
 
 
 def account_step(identity: tuple[str, str], done: int | None = None, total: int | None = None, phase: str | None = None) -> None:

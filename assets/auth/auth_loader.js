@@ -29,6 +29,8 @@
     flicklist: "/assets/auth/auth.flicklist.js",
     movieparadise: "/assets/auth/auth.movieparadise.js",
     scrob: "/assets/auth/auth.scrob.js",
+    radarr: "/assets/auth/auth.requests.js",
+    sonarr: "/assets/auth/auth.requests.js",
   };
 
   const SECTION_TO_PROVIDER = {
@@ -58,6 +60,8 @@
     "sec-flicklist": "flicklist",
     "sec-movieparadise": "movieparadise",
     "sec-scrob": "scrob",
+    "sec-radarr": "radarr",
+    "sec-sonarr": "sonarr",
   };
 
   const loaded = new Map();

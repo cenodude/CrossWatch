@@ -2391,6 +2391,28 @@ class TrackerStore(TrackerAutomation):
                             out.add(f"{str(name).lower()}:{text.strip().lower()}")
         return out
 
+    def shows_with_status(self, status: str) -> set[str]:
+        with self._db() as conn:
+            if conn is None:
+                return set()
+            return {str(key) for (key,) in conn.execute("SELECT title_key FROM notes WHERE status=? AND title_key LIKE 'show:%'", (status,))}
+
+    def show_details(self, keys: Iterable[str]) -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {}
+        with self._db() as conn:
+            if conn is None:
+                return out
+            for key in keys:
+                show_key = key.partition(":")[2]
+                namespace, _, value = show_key.partition(":")
+                note = self._note_get(conn, key) or {}
+                found = {namespace: value} if namespace in ("tmdb", "tvdb", "imdb") else {}
+                for data in self._show_rows(conn, show_key):
+                    ids = data.get("show_ids") if data.get("type") in ("episode", "season") else data.get("ids")
+                    found = {**{str(name): _text(entry) for name, entry in _map_of(ids).items() if _text(entry)}, **found}
+                out[key] = {"title": note.get("title") or "", "year": note.get("year"), "ids": {**({"tmdb": note["tmdb"]} if note.get("tmdb") else {}), **found}}
+        return out
+
     def set_show_status(self, rows: Iterable[tuple[str, Mapping[str, Any]]], status: str) -> tuple[str | None, int, int]:
         now = time.time_ns()
         batch = uuid.uuid4().hex

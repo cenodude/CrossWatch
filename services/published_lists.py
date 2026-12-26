@@ -24,6 +24,7 @@ FORMATS: dict[str, dict[str, str]] = {
     "kometa-movies.json": {"tool": "Kometa", "label": "Kometa movies", "media": "movie"},
     "kometa-shows.json": {"tool": "Kometa", "label": "Kometa shows", "media": "show"},
     "radarr.json": {"tool": "Radarr", "label": "Radarr", "media": "movie"},
+    "radarr-tmdb.json": {"tool": "Radarr", "label": "Radarr", "media": "movie"},
     "sonarr.json": {"tool": "Sonarr", "label": "Sonarr", "media": "show"},
     "mdblist.json": {"tool": "MDBList JSON", "label": "MDBList JSON", "media": "all"},
 }
@@ -316,6 +317,8 @@ def format_items(items: Sequence[Mapping[str, Any]], name: str) -> tuple[list[di
             row = {"tvdb_id": tvdb} if tvdb else {"imdb_id": imdb} if imdb else None
         elif name == "radarr.json":
             row = {"title": title, "imdb_id": imdb} if imdb else None
+        elif name == "radarr-tmdb.json":
+            row = {"title": title, "id": tmdb} if tmdb else None
         elif name == "sonarr.json":
             row = {"title": title, "tvdbId": tvdb} if tvdb else None
         if row is None:

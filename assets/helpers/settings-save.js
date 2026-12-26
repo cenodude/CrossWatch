@@ -185,31 +185,8 @@ function _cwSelectNums(id) {
   return el?.selectedOptions ? Array.from(el.selectedOptions).map((o) => parseInt(String(o.value), 10)).filter(Number.isFinite) : null;
 }
 
-function _cwEnsureSaveToast() {
-  let el = document.querySelector(".save-toast");
-  const inline = _cwEl("save_msg");
-  if (!el && inline && !inline.closest("#save-fab")) el = inline;
-  if (el) return el;
-  try {
-    el = document.createElement("div");
-    el.className = "save-toast hide";
-    el.setAttribute("aria-live", "polite");
-    document.body.appendChild(el);
-  } catch {}
-  return el;
-}
-
 function _cwShowToast(text, ok = true) {
-  try {
-    const fn = window.CW?.DOM?.showToast || window.showToast;
-    if (typeof fn === "function") return fn(String(text || ""), ok);
-  } catch {}
-  const el = _cwEnsureSaveToast();
-  if (!el) return console.log(text);
-  el.textContent = String(text || "");
-  el.classList.remove("hide", "error", "ok");
-  el.classList.add(ok ? "ok" : "error");
-  window.setTimeout(() => el.classList.add("hide"), 2000);
+  window.CW?.DOM?.showToast?.(text, ok);
 }
 
 function _cwEnsureAuthErrorBox() {

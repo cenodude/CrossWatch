@@ -21,7 +21,7 @@ const EPISODES = {
   2: [{ episode: 1, name: "Hello, Ms. Cobel" }, { episode: 2, name: "Goodbye, Mrs. Selvig" }],
 };
 
-function harness({ presence = { ok: true }, actions, dataset = {} } = {}) {
+function harness({ presence = { ok: true }, actions, dataset = {}, downloads = null } = {}) {
   const requests = [];
   const body = { innerHTML: "", scrollTop: 0, querySelector: () => null };
   const panel = { innerHTML: "", contains: () => false };
@@ -39,7 +39,7 @@ function harness({ presence = { ok: true }, actions, dataset = {} } = {}) {
     window: {
       addEventListener() {},
       requestAnimationFrame: (callback) => queueMicrotask(callback),
-      CW: { ItemActions: actions, Meta: { get: async () => META, tmdbId: (item) => String(item?.show_ids?.tmdb || item?.tmdb || item?.ids?.tmdb || "") }, ProfileDateTime: { format: (date) => date.toISOString().slice(0, 10) } },
+      CW: { ItemActions: actions, Meta: { get: async () => META, tmdbId: (item) => String(item?.show_ids?.tmdb || item?.tmdb || item?.ids?.tmdb || "") }, ProfileDateTime: { format: (date) => date.toISOString().slice(0, 10), html: (date) => date.toISOString().slice(0, 10) } },
     },
     navigator: { language: "en-US" },
     document: { createElement: () => root, body: { appendChild() {} }, addEventListener() {}, documentElement: { dataset: { cwPermPlayback: "off", ...dataset }, classList: { add() {}, remove() {} } } },
@@ -47,6 +47,7 @@ function harness({ presence = { ok: true }, actions, dataset = {} } = {}) {
       requests.push(url);
       if (url.startsWith("/api/metadata/tmdb/season")) return json({ ok: true, episodes: EPISODES[new URL(url, "http://x").searchParams.get("season")] || [] });
       if (url.startsWith("/api/profile/title")) return json(presence);
+      if (url.startsWith("/api/requests/title")) return json({ ok: true, servers: downloads || [] });
       return json({ ok: true });
     },
   };
@@ -360,4 +361,40 @@ test("the Hub card has the watch, rate and remove buttons on movies, shows, seas
   await reader.api.open(SHOW, { view: { season: 1, episode: 2 } });
   await tick();
   assert.doesNotMatch(reader.body.innerHTML, /cw-mm-trk-actions|data-mm-play-remove/);
+});
+
+const downloadActions = (extra = {}) => {
+  const page = { window: { CW: {}, addEventListener() {} }, document: { documentElement: { dataset: {} }, addEventListener() {} } };
+  vm.runInNewContext(readFileSync(new URL("../assets/js/item-actions.js", import.meta.url), "utf8"), page);
+  return { canWrite: () => true, downloadState: page.window.CW.ItemActions.downloadState, downloadTypes: async () => ["show"], ...extra };
+};
+const SONARR = { kind: "sonarr", instance: "default", label: "Sonarr", state: "partly_available", seasons: [{ number: 1, episodes: 3, available: 3 }, { number: 2, episodes: 2, available: 0 }] };
+
+test("the Downloads tile shows the state per server and opens Download for that server", async () => {
+  const opened = [];
+  const f = harness({ actions: downloadActions({ openHistory: (options) => opened.push(options) }), downloads: [{ ...SONARR, instance: "P01", label: "Sonarr 4K", state: "not_requested", seasons: [] }, SONARR] });
+  await f.api.open(SHOW);
+  await tick();
+  assert.match(f.body.innerHTML, /cw-mm-downloads is-on/);
+  assert.match(f.body.innerHTML, /<strong>Downloads<\/strong><span title="">1 of 2 seasons/);
+  assert.match(tag(f.body.innerHTML, 'data-mm-download="SONARR:P01"'), /Sonarr 4K: Not added/);
+  assert.equal(opened.length, 0);
+  await f.click("[data-mm-download]", { mmDownload: "SONARR:P01" });
+  assert.deepEqual(plain([opened[0].action, opened[0].direct, opened[0].download, opened[0].item.ids.tmdb]), ["download", true, "SONARR:P01", "95396"]);
+});
+
+test("without a download server the title window stays the same and asks no server", async () => {
+  const f = harness({ actions: downloadActions({ downloadTypes: async () => ["movie"] }), downloads: [SONARR] });
+  await f.api.open(SHOW);
+  await tick();
+  assert.doesNotMatch(f.body.innerHTML, /cw-mm-downloads/);
+  assert.equal(f.requests.some((url) => url.startsWith("/api/requests/title")), false);
+});
+
+test("people who can only look see the download state without a button", async () => {
+  const f = harness({ actions: downloadActions({ canWrite: () => false }), downloads: [SONARR] });
+  await f.api.open(SHOW);
+  await tick();
+  assert.match(f.body.innerHTML, /cw-mm-downloads/);
+  assert.doesNotMatch(f.body.innerHTML, /data-mm-download=/);
 });

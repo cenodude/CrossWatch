@@ -73,7 +73,7 @@ test("direct links to other pages do not wait for Main", () => {
   assert.equal(app.timers.size, 0);
 });
 
-function setup({ authPending = false } = {}) {
+function setup({ authPending = false, readyState = "loading", hash = "#main" } = {}) {
   const requests = [], calls = [], timers = new Map(), storage = new Map();
   let timerId = 0;
   let resolveAuth;
@@ -90,7 +90,7 @@ function setup({ authPending = false } = {}) {
   const classList = { add() {}, remove() {}, toggle() {}, contains() { return false; } };
   const historyList = { innerHTML: "", children: [], dataset: {}, querySelector() { return this; } };
   const document = {
-    ...eventTarget(), readyState: "loading", documentElement: { dataset: {}, classList },
+    ...eventTarget(), readyState, documentElement: { dataset: {}, classList },
     body: { dataset: {} },
     getElementById: id => id === "det-log" ? {} : null,
     querySelector: selector => selector === "#sync-history" ? historyList : null,
@@ -114,7 +114,7 @@ function setup({ authPending = false } = {}) {
   };
   const context = {
     window, document, console, URL, URLSearchParams, queueMicrotask, AbortController,
-    location: { hash: "#main", search: "", pathname: "/", origin: "http://localhost", href: "http://localhost/#main" },
+    location: { hash, search: "", pathname: "/", origin: "http://localhost", href: "http://localhost/#main" },
     history: { replaceState() {} },
     CustomEvent: class { constructor(type, options = {}) { this.type = type; this.detail = options.detail; } },
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
@@ -137,6 +137,18 @@ function setup({ authPending = false } = {}) {
   return { window, document, requests, calls, timers, flush, fire, advance,
     enableAuth() { authPending = false; }, resolveAuth };
 }
+
+test("Settings opened by its address waits for the settings loader", async () => {
+  const app = setup({ readyState: "interactive", hash: "#settings" });
+  await app.flush();
+  let loads = 0;
+  app.window.loadConfig = async () => { loads += 1; };
+  await app.flush();
+  assert.equal(loads, 0);
+  app.fire(app.document, "DOMContentLoaded");
+  await app.flush();
+  assert.equal(loads, 1);
+});
 
 test("overview profile changes reload status without forcing provider probes", async () => {
   const app = setup();

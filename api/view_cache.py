@@ -20,7 +20,7 @@ _WATCHED_VIEWS = _STABLE_VIEWS | {"/api/profile/collection", "/api/dashboard/wid
 _STABLE_MAX_AGE = 6 * 60 * 60
 _STABLE_FORMAT = 2
 _AIRING_FORMAT = 4
-_OPTIONAL_ARGUMENTS = frozenset({"missing", "sort", "tracker_status", "tracker_tag", "tracker_instance"})
+_OPTIONAL_ARGUMENTS = frozenset({"missing", "sort", "tracker_status", "tracker_tag", "tracker_instance", "download"})
 
 
 def _stamp(path: Path) -> tuple[int, int]:
@@ -100,7 +100,10 @@ def _context(request: Request, arguments: dict[str, Any]) -> Any:
 
             source = collection_source
         elif path in {"/api/profile/history", "/api/profile/ratings", "/api/profile/watchlist"}:
+            from cw_platform.access_policy import request_user
             from services import profile_history
+            from services.request_servers import library
+            download = (lambda: library.revision(cfg, request_user(request))) if path.endswith("/watchlist") else str
             kind = arguments.get("source", "synced") if path.endswith("/history") else path.rsplit("/", 1)[1]
             settling = _settling
 
@@ -110,7 +113,7 @@ def _context(request: Request, arguments: dict[str, Any]) -> Any:
                     return ""
                 ready = profileAPI.history_index_ready(cfg, kind, profile, version) and (
                     profile_history.normalize_source(kind) != "synced" or profileAPI.history_index_ready(cfg, "ratings", profile))
-                return (_STABLE_FORMAT, version, hub_tracker.revision(cfg, request, arguments.get("user_profile", ""), arguments.get("tracker_instance", "")), profile_history.review_revision(), not ready)
+                return (_STABLE_FORMAT, version, hub_tracker.revision(cfg, request, arguments.get("user_profile", ""), arguments.get("tracker_instance", "")), profile_history.review_revision(), download(), not ready)
 
             source = history_source
         else:

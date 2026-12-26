@@ -1136,10 +1136,90 @@
       ...(!accounts.length && !remove && itemAccounts.length ? { itemAccounts } : {}),
       ...(options.pickAccounts ? { pickAccounts: true } : {}),
       ...(options.direct && sameEpoch ? { sameEpoch } : {}),
+      ...(options.download ? { download: String(options.download) } : {}),
       onSaved: options.onChanged,
     });
     return true;
   }
 
-  (window.CW ||= {}).ItemActions = { canWrite, openMenu: menu.open, closeMenu: menu.close, openHistory: openQuickAdd, targets, targetQuery, removeItems, playItem, clearsAllPlays };
+  const downloadTypeReads = new Map();
+  window.addEventListener?.("auth-changed", () => downloadTypeReads.clear());
+
+  function downloadTypes() {
+    const url = (window.CW?.ProfileViewAs?.scope || String)("/api/requests/servers");
+    if (!downloadTypeReads.has(url)) {
+      downloadTypeReads.set(url, fetch(url, { cache: "no-store", credentials: "same-origin" })
+        .then((res) => (res.ok ? res.json() : {}))
+        .then((data) => (Array.isArray(data?.media_types) ? data.media_types : []))
+        .catch(() => { downloadTypeReads.delete(url); return []; }));
+    }
+    return downloadTypeReads.get(url);
+  }
+
+  function timeLeft(value) {
+    const match = /^(?:(\d+)\.)?(\d+):(\d+):(\d+)/.exec(String(value || ""));
+    if (!match) return 0;
+    const [days, hours, minutes, seconds] = match.slice(1).map((part) => Number(part) || 0);
+    return days * 1440 + hours * 60 + minutes + (seconds ? 1 : 0);
+  }
+
+  const DOWNLOAD_ERRORS = {
+    setup: ["root_folder_required", "root_folder_missing", "quality_profile_required", "quality_profile_missing", "tag_missing", "language_profile_missing"],
+    unknownTitle: ["no_tmdb_id", "no_tvdb_id", "title_not_found", "not_on_server", "episode_missing"],
+    season: ["season_missing", "season_required"],
+    unconfirmed: ["unconfirmed"],
+    notAllowed: ["not_assigned", "not_configured", "wrong_media_type"],
+    refused: ["rejected"],
+  };
+
+  function downloadState(row, movie) {
+    const state = String(row?.state || "");
+    const say = (key, vars) => T(`library.downloads.${key}`, vars);
+    if (state === "unavailable") return { state, text: say(DOWNLOAD_ERRORS.unknownTitle.includes(row.error) ? "unknown" : "unavailable"), can: false, on: false };
+    if (state === "not_requested") return { state, text: say(row.setup_needed ? "setupNeeded" : "notAdded"), can: !row.setup_needed, on: false };
+    const seasons = (row?.seasons || []).filter((season) => season.number > 0 && season.episodes > 0);
+    const full = seasons.filter((season) => season.available >= season.episodes).length;
+    const can = movie ? state === "not_monitored" || (state === "requested" && row.released !== false) : full < seasons.length || !seasons.length;
+    if (state === "downloading") {
+      const downloads = row.downloads || [];
+      const percent = Math.round(downloads.reduce((sum, entry) => sum + (Number(entry.percent) || 0), 0) / Math.max(1, downloads.length));
+      if (downloads.some((entry) => entry.stuck)) return { state, text: say("stuck"), can, on: false, stuck: true, problem: downloads.map((entry) => entry.problem).find(Boolean) || "" };
+      const minutes = Math.max(0, ...downloads.map((entry) => timeLeft(entry.time_left)));
+      const time = minutes >= 60 ? T("profile.media.hoursMinutes", { h: Math.floor(minutes / 60), m: minutes % 60 }) : T("profile.media.minutes", { m: minutes });
+      return { state, text: minutes ? say("percentLeft", { percent, time }) : say("percent", { percent }), can, on: true };
+    }
+    if (state === "available" || state === "partly_available") {
+      const some = seasons.filter((season) => season.available > 0).length;
+      const part = state === "available" ? some : full;
+      if (!movie && part < seasons.length) {
+        if (part) return { state, text: say("seasons", { done: part, count: seasons.length }), can, on: true, ...(row.dropped ? { note: say("dropped") } : {}) };
+        const sum = (key) => seasons.reduce((total, season) => total + Number(season[key] || 0), 0);
+        return { state, text: say("episodes", { done: sum("available"), count: sum("episodes") }), can, on: true };
+      }
+      return { state, text: say("available"), can, on: true };
+    }
+    if (state === "requested") return { state, text: say(movie && row.released === false ? "waiting" : "missing"), can, on: false };
+    return { state, text: say("notMonitored"), can, on: false, ...(row.dropped ? { note: say("dropped") } : {}) };
+  }
+
+  const DOWNLOAD_LABELS = {
+    available: ["download_done", "profile.calendar.download.have"],
+    partly_available: ["incomplete_circle", "library.downloads.partly"],
+    requested: ["cloud_download", "library.downloads.missing"],
+    waiting: ["schedule", "library.downloads.waiting"],
+    not_monitored: ["bookmark", "library.downloads.notMonitored"],
+  };
+
+  function downloadLabel(item) {
+    const [name, label] = DOWNLOAD_LABELS[item?.download] || [];
+    if (!name) return "";
+    const text = esc(T(label));
+    return `<span class="cw-dl-label" data-download="${esc(item.download)}" title="${item.type === "movie" ? "Radarr" : "Sonarr"}: ${text}"><span class="material-symbols-rounded" aria-hidden="true">${name}</span><span>${text}</span></span>`;
+  }
+
+  const notOnText = (kinds) => T(kinds.length > 1 ? "library.downloads.notOnBoth" : "library.downloads.notOn", { name: kinds[0] === "movie" ? "Radarr" : "Sonarr" });
+
+  const downloadError = (code, name) => T(`library.downloads.errors.${Object.keys(DOWNLOAD_ERRORS).find((key) => DOWNLOAD_ERRORS[key].includes(code)) || "unreachable"}`, { name });
+
+  (window.CW ||= {}).ItemActions = { canWrite, openMenu: menu.open, closeMenu: menu.close, openHistory: openQuickAdd, targets, targetQuery, removeItems, playItem, clearsAllPlays, downloadTypes, downloadState, downloadLabel, notOnText, downloadError };
 })();

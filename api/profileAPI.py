@@ -71,7 +71,7 @@ from cw_platform.provider_instances import instances_for_user_profile, list_user
 from api.dashboardAPI import _dashboard_widgets_version
 from api.watchlistAPI import _item_for_user_filter as _watchlist_item_for_user_filter
 from api.watchlistAPI import _load_watchlist_state, _tmdb_api_key, _watchlist_version
-from cw_platform.access_policy import clean_managed_permissions, managed_user_can_write, scope_state_to_instances
+from cw_platform.access_policy import clean_managed_permissions, managed_user_can_write, request_user, scope_state_to_instances
 from services import hub_accounts, hub_missing, hub_tracker, profile_history, state_corrections
 from services import profile_history_store as pstore
 from services.media_scope import MediaScope
@@ -2605,6 +2605,7 @@ def api_profile_watchlist(
     tracker_status: str = Query("", max_length=20),
     tracker_tag: str = Query("", max_length=40),
     tracker_instance: str = Query("", max_length=64),
+    download: str = Query("", max_length=20),
 ) -> JSONResponse:
     ctx = _profile_context(request)
     if isinstance(ctx, JSONResponse):
@@ -2612,6 +2613,9 @@ def api_profile_watchlist(
     cfg, _a, uid, _raw, user, token = ctx
     if uid != ADMIN_USER_ID and not clean_managed_permissions(user.get("permissions")).get("watchlist"):
         return _json_error("Watchlist access required", 403)
+    from services.request_servers import library
+
+    viewer = request_user(request)
     profile_id = str(effective_user_profile_id(cfg, token, user_profile) or "").strip()
     payload = build_profile_history_payload(
         cfg,
@@ -2628,8 +2632,9 @@ def api_profile_watchlist(
         page=page,
         page_size=page_size,
         include_keys=include_keys,
-        keep=hub_tracker.note_matcher(cfg, request, user_profile, tracker_status, tracker_tag, tracker_instance),
+        keep=library.matcher(cfg, viewer, download, hub_tracker.note_matcher(cfg, request, user_profile, tracker_status, tracker_tag, tracker_instance)),
     )
+    library.attach(cfg, viewer, payload.get("items") or [])
     payload["cw_tracker"] = hub_tracker.attach_notes(cfg, request, payload.get("items") or [], user_profile, tracker_instance)
     return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
@@ -2768,7 +2773,7 @@ def _search_keeps(entry: dict[str, Any], filters: dict[str, Any]) -> bool:
         return False
     if "min" in filters:
         try:
-            return float(rating) >= filters["min"]
+            return rating is not None and float(rating) >= filters["min"]
         except (TypeError, ValueError):
             return False
     return True
