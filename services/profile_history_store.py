@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import os
 import pickle
 import re
@@ -55,12 +56,21 @@ _HOLDERS: list[Callable[[], Iterable[Path | None]]] = []
 _SPARES: set[Path] = set()
 
 
+class _PlainUnpickler(pickle.Unpickler):
+    def find_class(self, module: str, name: str) -> Any:
+        raise pickle.UnpicklingError(f"Index data may not load {module}.{name}")
+
+
+def _load(data: bytes) -> Any:
+    return _PlainUnpickler(io.BytesIO(data)).load()
+
+
 def pack(row: Mapping[str, Any]) -> bytes:
     return pickle.dumps(dict(row), protocol=pickle.HIGHEST_PROTOCOL)
 
 
 def unpack(data: bytes) -> dict[str, Any]:
-    return pickle.loads(data if data[:1] == b"\x80" else zlib.decompress(data))
+    return _load(data if data[:1] == b"\x80" else zlib.decompress(data))
 
 
 def edited() -> None:
@@ -243,7 +253,7 @@ class IndexStore:
 
     def meta(self, name: str) -> Any:
         found = self.query("SELECT value FROM meta WHERE name = ?", (name,))
-        return pickle.loads(found[0][0]) if found else None
+        return _load(found[0][0]) if found else None
 
     def rows(self, positions: Iterable[int]) -> dict[int, dict[str, Any]]:
         wanted = list(dict.fromkeys(int(pos) for pos in positions))
@@ -389,7 +399,7 @@ def open_file(path: Path, cache_key: Any, schema: Any = SCHEMA) -> tuple[IndexSt
     try:
         if store.meta("_store_schema") != schema or (cache_key is not None and store.meta("_store_key") != repr(cache_key)):
             return None
-        summary = {name: pickle.loads(value) for name, value in store.query("SELECT name, value FROM meta")}
+        summary = {name: _load(value) for name, value in store.query("SELECT name, value FROM meta")}
     except sqlite3.OperationalError:
         return None
     except (OSError, sqlite3.Error, pickle.PickleError, EOFError, AttributeError, ValueError, TypeError):

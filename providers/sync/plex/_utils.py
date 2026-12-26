@@ -312,11 +312,10 @@ def _resolve_verify_from_cfg(cfg: Mapping[str, Any], url: str, instance_id: Any 
     env = os.environ.get("CW_PLEX_VERIFY")
     if env is not None:
         return _boolish(env, True)
-    if "verify_ssl" in plex:
-        return _boolish(plex.get("verify_ssl"), True)
-    if "verify_ssl" in cfg:
-        return _boolish(cfg.get("verify_ssl"), True)
-    return True
+    for block in (plex, cfg.get("plex"), cfg):
+        if isinstance(block, Mapping) and "verify_ssl" in block:
+            return _boolish(block.get("verify_ssl"), False)
+    return False
 
 
 def _build_session(token: str, verify: bool) -> requests.Session:
@@ -350,6 +349,8 @@ def _try_get(session: requests.Session, base: str, path: str, timeout: float) ->
     except (SSLError, ConnectionError) as e:
         _warn("http_primary_failed", url=url, error=str(e))
         for fb in _fallback_bases(base):
+            if session.verify and base.lower().startswith("https://") and not fb.startswith("https://"):
+                continue
             try:
                 _info("http_fallback_try", url=f"{fb}{path}")
                 session.verify = fb.startswith("https://") and session.verify
@@ -418,7 +419,7 @@ def _probe_identity(uri: str, token: str, timeout: float) -> bool:
     for verify in verifies:
         session = None
         try:
-            session = _build_session(token, verify)
+            session = _build_session(token if verify else "", verify)
             if getattr(session.get(url, timeout=timeout), "ok", False):
                 return True
         except Exception:  # noqa: BLE001
@@ -941,11 +942,6 @@ def fetch_libraries_from_cfg(
         libs = fetch_libraries(base, token, verify=verify)
         if libs:
             return libs
-        if verify:
-            _info("libs_retry_insecure")
-            libs = fetch_libraries(base, token, verify=False)
-            if libs:
-                return libs
     return []
 
 

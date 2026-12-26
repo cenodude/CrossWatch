@@ -193,3 +193,21 @@ def test_pms_token_kept_when_bound_to_current_server(monkeypatch) -> None:
     assert block["pms_token"] == "PMS"
     assert block["machine_id"] == "mid-1"
     assert not calls
+
+
+@pytest.mark.parametrize("verify", [True, False])
+def test_probe_follows_the_ssl_setting(monkeypatch, verify) -> None:
+    from providers.sync.plex import _utils as plex_utils
+
+    client = _client(monkeypatch, _plex_cfg(), {}, [])
+    used: list[bool] = []
+
+    def _try_get(session, base, path, timeout=5.0):
+        used.append(session["verify"])
+        return None if session["verify"] else _Resp(200)
+
+    monkeypatch.setattr(plex_utils, "_resolve_verify_from_cfg", lambda *a, **k: verify)
+    monkeypatch.setattr(plex_utils, "_try_get", _try_get)
+
+    assert client.get("/api/plex/pms/probe").json()["reachable"] is (not verify)
+    assert set(used) == {verify}

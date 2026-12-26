@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi import FastAPI
@@ -267,7 +267,8 @@ def test_a_failed_read_is_not_cached_as_an_empty_library_list(monkeypatch) -> No
     assert [lib["title"] for lib in u.fetch_libraries(SERVER_A, "PMS-A", verify=True)] == ["A-Movies"]
 
 
-def test_insecure_retry_is_not_swallowed_by_the_throttle(monkeypatch) -> None:
+@pytest.mark.parametrize("verify,titles", [(True, []), (False, ["A-Movies"])])
+def test_libraries_follow_the_ssl_setting(monkeypatch, verify, titles) -> None:
     from providers.sync.plex import _utils as u
 
     block: dict[str, Any] = {
@@ -276,22 +277,74 @@ def test_insecure_retry_is_not_swallowed_by_the_throttle(monkeypatch) -> None:
         "pms_token_server": SERVER_A,
         "machine_id": "mid-a",
         "server_url": SERVER_A,
+        "verify_ssl": verify,
     }
-    cfg = {"plex": block}
     attempts: list[bool] = []
 
     def _try_get(session, base, path, timeout=10.0):
         attempts.append(bool(session["verify"]))
-        return _Resp(200, SECTIONS_A) if not session["verify"] else _Resp(495, "")
+        return _Resp(200, SECTIONS_A) if not session["verify"] else None
 
     _patch_transport(monkeypatch, _try_get)
     monkeypatch.setattr(u, "save_config", lambda _c: None)
-    monkeypatch.setattr(u, "_resolve_verify_from_cfg", lambda *a, **k: True)
+    monkeypatch.delenv("CW_PLEX_VERIFY", raising=False)
 
-    libs = u.fetch_libraries_from_cfg(cfg)
+    assert [lib["title"] for lib in u.fetch_libraries_from_cfg({"plex": block})] == titles
+    assert set(attempts) == {verify}
 
-    assert [lib["title"] for lib in libs] == ["A-Movies"]
-    assert attempts[:2] == [True, False]
+
+class _FailingSession:
+    def __init__(self, verify: bool, sent: list[str], ok: str = "") -> None:
+        self.verify = verify
+        self.sent = sent
+        self.ok = ok
+
+    def get(self, url, timeout=None):
+        from requests.exceptions import SSLError
+
+        self.sent.append(url)
+        if self.ok and url.startswith(self.ok):
+            return _Resp(200, "")
+        raise SSLError("bad certificate")
+
+    def close(self) -> None:
+        pass
+
+
+@pytest.mark.parametrize("base", ["https://192-0-2-10.plex.direct:32400", "HTTPS://plex.test:32400"])
+def test_verified_request_never_falls_back_to_plain_http(base) -> None:
+    from providers.sync.plex import _utils as u
+
+    sent: list[str] = []
+
+    assert u._try_get(cast(Any, _FailingSession(True, sent)), base, "/library/sections", 1.0) is None
+    assert sent
+    assert all(url.lower().startswith("https://") for url in sent)
+
+
+def test_unverified_request_keeps_the_plain_http_fallback() -> None:
+    from providers.sync.plex import _utils as u
+
+    sent: list[str] = []
+    response = u._try_get(cast(Any, _FailingSession(False, sent, ok="http://")), "https://plex.test:32400", "/library/sections", 1.0)
+
+    assert response is not None and response.ok
+    assert sent == ["https://plex.test:32400/library/sections", "http://plex.test:32400/library/sections"]
+
+
+def test_discovery_sends_no_token_when_the_certificate_is_not_checked(monkeypatch) -> None:
+    from providers.sync.plex import _utils as u
+
+    built: list[tuple[str, bool]] = []
+
+    def _build(token, verify):
+        built.append((token, verify))
+        return _FailingSession(verify, [], ok="" if verify else "https://")
+
+    monkeypatch.setattr(u, "_build_session", _build)
+
+    assert u._probe_identity("https://192.0.2.10:32400", "PMS-A", 1.0) is True
+    assert built == [("PMS-A", True), ("", False)]
 
 
 RESOURCES_XML = """<MediaContainer>

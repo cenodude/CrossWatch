@@ -959,7 +959,7 @@ def _metadata_request(base: str, rating_key: str, token: str, *, session: Any = 
         response = get(
             f"{base.rstrip('/')}/library/metadata/{rating_key}",
             headers=plex_headers(token), params={"includeGuids": 1}, timeout=timeout,
-            verify=False if cloud else getattr(session, "verify", True),
+            verify=True if cloud else getattr(session, "verify", True),
         )
     except requests.RequestException as exc:
         _warn("hydrate_request_failed", rk=rating_key, source=source, error_type=type(exc).__name__)
@@ -2690,7 +2690,8 @@ def _discover_search_title(
 def _without_show_ids(item: dict[str, Any]) -> dict[str, Any]:
     if str(item.get("type") or "").lower() != "episode" or not isinstance(item.get("ids"), Mapping):
         return item
-    show_ids = item.get("show_ids") if isinstance(item.get("show_ids"), Mapping) else {}
+    found = item.get("show_ids")
+    show_ids = found if isinstance(found, Mapping) else {}
     item["ids"] = {
         k: v for k, v in item["ids"].items()
         if not (k in ("tmdb", "imdb", "tvdb") and v and str(show_ids.get(k) or "") == str(v))

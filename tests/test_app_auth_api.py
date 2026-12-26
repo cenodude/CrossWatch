@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from starlette.requests import Request
 
 
@@ -1330,3 +1331,62 @@ def test_audit_recorder_sanitizes_sensitive_fields(monkeypatch) -> None:
     assert detail["actor"]["username"] == "pascal"
     assert detail["fields"]["password"] == "[redacted]"
     assert detail["fields"]["username"] == "pascal"
+
+
+def _session_setup(monkeypatch):
+    from api import appAuthAPI as auth
+
+    cfg = _auth_cfg()
+    ids = {name: char * 32 for name, char in (("guest", "d"), ("other", "e"))}
+    cfg["app_auth"]["users"] = {
+        uid: {"username": name, "enabled": True, "role": "user", "profile_id": "", "permissions": {"dashboard": True},
+              "password": dict(cfg["app_auth"]["password"])}
+        for name, uid in ids.items()
+    }
+    monkeypatch.setattr(auth, "load_config", lambda: cfg)
+    monkeypatch.setattr(auth, "_update_config", lambda mutate: mutate(cfg))
+    monkeypatch.setattr(auth, "_audit", lambda *_args, **_kwargs: None)
+    identities = {"admin": auth._admin_identity(cfg["app_auth"])}
+    identities.update({name: auth._public_user(uid, cfg["app_auth"]["users"][uid]) for name, uid in ids.items()})
+    seed = _request("/api/app-auth/login")
+    tokens = {
+        key: auth._issue_session(cfg, seed, identities[key.rstrip("2")])[0]
+        for key in ("admin", "admin2", "guest", "guest2", "other")
+    }
+
+    def call(handler, key):
+        return handler(_request("/api/app-auth/x", headers={"cookie": f"{auth.COOKIE_NAME}={tokens[key]}"}))
+
+    def alive():
+        return {key for key, token in tokens.items() if auth.is_authenticated(cfg, token)}
+
+    return auth, call, alive
+
+
+def test_managed_user_cannot_sign_out_other_people(monkeypatch) -> None:
+    auth, call, alive = _session_setup(monkeypatch)
+
+    assert call(auth.api_logout_all, "guest").status_code == 403
+    assert alive() == {"admin", "admin2", "guest", "guest2", "other"}
+    assert call(auth.api_logout_others, "guest").status_code == 200
+    assert alive() == {"admin", "admin2", "guest", "other"}
+
+
+def test_admin_can_still_sign_out_everyone(monkeypatch) -> None:
+    auth, call, alive = _session_setup(monkeypatch)
+
+    assert call(auth.api_logout_others, "admin").status_code == 200
+    assert alive() == {"admin"}
+    assert call(auth.api_logout_all, "admin").status_code == 200
+    assert alive() == set()
+
+
+def test_status_shows_managed_users_only_their_own_sessions(monkeypatch) -> None:
+    auth, call, _alive = _session_setup(monkeypatch)
+
+    guest = _json_body(call(auth.api_status, "guest"))
+    admin = _json_body(call(auth.api_status, "admin"))
+
+    assert [row["username"] for row in guest["other_sessions"]] == ["guest"]
+    assert guest["other_session_count"] == 1
+    assert sorted(row["username"] for row in admin["other_sessions"]) == ["admin", "guest", "guest", "other"]

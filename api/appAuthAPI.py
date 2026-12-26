@@ -1745,6 +1745,9 @@ def api_status(request: Request) -> JSONResponse:
     s = _find_session(a, token)
     user = _with_profile_avatar(cfg, _session_identity(a, s))
     current_session, other_sessions = _public_session_state(a, token)
+    if user is None or not user.get("is_admin"):
+        own_id = str((user or {}).get("id") or "")
+        other_sessions = [row for row in other_sessions if own_id and _normalize_app_user_id(row.get("user_id")) == own_id]
     return JSONResponse(
         {
             "enabled": enabled,
@@ -1901,6 +1904,8 @@ def api_logout_all(request: Request) -> JSONResponse:
         if not _origin_allowed(request):
             return _origin_blocked_response()
         actor = _session_identity(_cfg_auth(cfg), _find_session(_cfg_auth(cfg), token))
+        if actor is None or not actor.get("is_admin"):
+            return JSONResponse({"ok": False, "error": "Admin access required"}, status_code=403, headers={"Cache-Control": "no-store"})
     _update_config(lambda latest: _clear_sessions(latest))
     _audit(request, "logout_all", actor=actor, message=f"{(actor or {}).get('username') or 'User'} cleared all sessions", target_type="user", target_id=(actor or {}).get("id"))
     resp = JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
@@ -1919,7 +1924,11 @@ def api_logout_others(request: Request) -> JSONResponse:
         if not _origin_allowed(request):
             return _origin_blocked_response()
         actor = _session_identity(_cfg_auth(cfg), _find_session(_cfg_auth(cfg), token))
-    _update_config(lambda latest: _clear_other_sessions(latest, token))
+    if auth_required(cfg) and (actor is None or not actor.get("is_admin")):
+        user_id = (actor or {}).get("id")
+        _update_config(lambda latest: _clear_user_sessions_except(latest, user_id, token))
+    else:
+        _update_config(lambda latest: _clear_other_sessions(latest, token))
     _audit(request, "logout_others", actor=actor, message=f"{(actor or {}).get('username') or 'User'} cleared other sessions", target_type="user", target_id=(actor or {}).get("id"))
     return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
 

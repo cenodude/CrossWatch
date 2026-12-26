@@ -6,6 +6,7 @@ import json
 
 import pytest
 import requests
+from requests.adapters import BaseAdapter
 
 from providers.sync.plex import _common as common
 
@@ -34,7 +35,7 @@ def test_title_search_falls_back_to_metadata_matches(monkeypatch, kind, plex_typ
     assert kwargs["headers"]["X-Plex-Token"] == "cloud-token"
 
 
-class MetadataTransport(requests.adapters.BaseAdapter):
+class MetadataTransport(BaseAdapter):
     def __init__(self, *, status=200, fail=False):
         self.status = status
         self.fail = fail
@@ -110,13 +111,13 @@ def test_local_ssl_failure_is_logged_before_cloud_fallback(metadata, monkeypatch
     assert len(metadata.transport.calls) == len(metadata.public.calls) == 1
     request, kwargs = metadata.public.calls[0]
     assert request.headers["X-Plex-Token"] == "cloud-token"
-    assert kwargs["verify"] is False
+    assert kwargs["verify"]
     assert ("hydrate_request_failed", {"rk": "123", "source": "pms", "error_type": "SSLError"}) in logs
 
 
 @pytest.mark.parametrize("kind", ["item", "episode_parent"])
 @pytest.mark.parametrize("verify", [True, False])
-def test_cloud_metadata_disables_validation_independently_of_server_setting(metadata, monkeypatch, kind, verify):
+def test_cloud_metadata_validates_independently_of_server_setting(metadata, monkeypatch, kind, verify):
     monkeypatch.setenv("REQUESTS_CA_BUNDLE", "environment-ca.pem")
     metadata.session.verify = verify
     metadata.transport.status = 404
@@ -124,7 +125,7 @@ def test_cloud_metadata_disables_validation_independently_of_server_setting(meta
     assert not hydrate(kind, metadata.session)
 
     assert metadata.transport.calls[0][1]["verify"] == ("environment-ca.pem" if verify else False)
-    assert metadata.public.calls[0][1]["verify"] is False
+    assert metadata.public.calls[0][1]["verify"] == "environment-ca.pem"
 
 
 @pytest.mark.parametrize("kind", ["item", "episode_parent", "show"])
