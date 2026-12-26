@@ -259,3 +259,92 @@ def test_block_on_a_watch_before_1970_keeps_the_other_viewing(config_base, monke
 
     planned = list(rewatch_sync(config_base, monkeypatch, cfg, mode, {old: first, new: again}, {}))
     assert [entry["item"]["watched_at"] for entry in planned] == ["2016-10-18T12:00:00Z"]
+
+
+def test_block_view_lists_configured_accounts_before_the_first_block(editor_client, monkeypatch):
+    from cw_platform import modules_registry, provider_instances
+
+    client, api, cfg = editor_client
+
+    class Ops:
+        def __init__(self, name):
+            self.name = name
+
+        def is_configured(self, view):
+            if self.name == "BROKEN":
+                raise RuntimeError("adapter failed")
+            return self.name != "EMPTY"
+
+    monkeypatch.setattr(modules_registry, "sync_provider_names", lambda: ["SRC", "DST", "EMPTY", "BROKEN"])
+    monkeypatch.setattr(modules_registry, "load_sync_ops", Ops)
+    monkeypatch.setattr(provider_instances, "list_instance_ids", lambda cfg, name: ["default", "second"] if name == "SRC" else ["default"])
+    listed = lambda **params: [(row["provider"], row["instance"]) for row in client.get("/api/editor/mappings", params=params).json()["sources"]]
+    assert listed(entry_type="block") == [("DST", "default"), ("SRC", "default"), ("SRC", "second")]
+    assert listed() == []
+    assert client.post("/api/editor/mapping-block", json=rule(pair_id="")).status_code == 200
+    assert listed(entry_type="block") == [("DST", "default"), ("SRC", "default"), ("SRC", "second")]
+    monkeypatch.setattr(api, "user_can_access_instance", lambda cfg, user, provider, instance: (provider, instance) == ("SRC", "second"))
+    assert listed(entry_type="block") == [("SRC", "second")]
+
+
+def test_block_pair_choices_only_offer_pairs_where_the_block_works(editor_client):
+    client, api, cfg = editor_client
+    cfg["pairs"][0].update(mode="one-way", source="SRC", target="DST")
+    base = cfg["pairs"][0]
+    cfg["pairs"] += [{**deepcopy(base), "id": "both", "mode": "two-way"},
+                     {**deepcopy(base), "id": "other", "source_instance": "second"},
+                     {**deepcopy(base), "id": "ratings", "features": {"ratings": {"enable": True}}}]
+
+    def choices(provider, feature="watchlist", entry_type="block"):
+        params = dict(entry_type=entry_type, provider=provider, instance="default", feature=feature)
+        return [row["id"] for row in client.get("/api/editor/mappings", params=params).json()["block_scopes"]]
+
+    assert choices("SRC") == ["p1", "both"]
+    assert choices("DST") == ["both"]
+    assert choices("SRC", "ratings") == ["ratings"]
+    assert choices("SRC", "") == choices("", "watchlist") == choices("SRC", entry_type="mapping") == []
+
+
+@pytest.mark.parametrize("pair_id", ["", "p1"])
+def test_blocks_on_a_destination_only_account_are_refused_but_can_be_removed(editor_client, pair_id):
+    from cw_platform.mapping_policy import feature_node
+
+    client, api, cfg = editor_client
+    cfg["pairs"][0].update(mode="one-way")
+    target = {**rule(pair_id=pair_id), "provider": "DST"}
+    view = lambda provider: client.get("/api/editor/mappings", params=dict(entry_type="block", provider=provider, instance="default",
+                                                                           feature="watchlist")).json()["destination_only"]
+    assert view("DST") is True and view("SRC") is False
+    assert client.post("/api/editor/mapping-block", json=target).status_code == 409
+    policy = api._load_policy()
+    scoped = policy.setdefault("pairs", {}).setdefault(pair_id, {"version": 1, "providers": {}}) if pair_id else policy
+    feature_node(scoped, "DST", "default", "watchlist")["blocks"] = [target["key"]]
+    manual_policy.save_policy(api._STATE_BASE, policy)
+    assert client.post("/api/editor/mapping-block", json={**target, "blocked": False}).status_code == 200
+    assert client.get("/api/editor/mappings?entry_type=block&provider=DST").json()["total"] == 0
+    cfg["pairs"].append({**deepcopy(cfg["pairs"][0]), "id": "back", "source": "DST", "target": "SRC"})
+    assert view("DST") is False
+    assert client.post("/api/editor/mapping-block", json=target).status_code == (409 if pair_id else 200)
+    cfg["pairs"].clear()
+    assert view("DST") is False
+
+
+def test_pairs_with_the_feature_switched_off_do_not_count_for_blocks(editor_client):
+    client, api, cfg = editor_client
+    off, on = {"enable": False, "add": True, "remove": False}, {"enable": True, "add": True, "remove": False}
+    base = {**cfg["pairs"][0], "mode": "one-way"}
+    cfg["pairs"][:] = [{**base, "id": "in", "source": "SRC", "target": "DST", "features": {"history": on, "watchlist": off}},
+                       {**base, "id": "out", "source": "DST", "target": "THIRD", "features": {"history": off, "watchlist": on}}]
+
+    def view(provider, feature):
+        data = client.get("/api/editor/mappings", params=dict(entry_type="block", provider=provider, instance="default", feature=feature)).json()
+        return [row["id"] for row in data["block_scopes"]], data["destination_only"]
+
+    assert view("SRC", "history") == (["in"], False)
+    assert view("DST", "history") == ([], True)
+    assert view("DST", "watchlist") == (["out"], False)
+    assert view("SRC", "watchlist") == ([], False)
+    block = {**rule(pair_id=""), "provider": "DST"}
+    assert client.post("/api/editor/mapping-block", json={**block, "feature": "history"}).status_code == 409
+    assert client.post("/api/editor/mapping-block", json=block).status_code == 200
+    assert client.post("/api/editor/mapping-block", json={**block, "pair_id": "in"}).status_code == 409

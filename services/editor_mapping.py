@@ -37,6 +37,50 @@ def scope_options(cfg, request, provider, instance, feature):
             for p in mapping_pairs(cfg, request, provider, instance, feature)]
 
 
+def _block_applies(pair, account):
+    from services.editor_origin import _pair_ends
+
+    source, target, two_way = _pair_ends(pair)
+    return source == account or (two_way and target == account)
+
+
+def block_scopes(cfg, request, provider, instance, feature):
+    from services.editor_origin import _feature_on
+
+    account = (provider.strip().upper(), normalize_instance_id(instance))
+    applies = {str(pair["id"]) for pair in mapping_pairs(cfg, request, *account, feature)
+               if _feature_on(pair, feature) and _block_applies(pair, account)}
+    return [option for option in scope_options(cfg, request, *account, feature) if option["id"] in applies]
+
+
+def block_has_no_effect(cfg, provider, instance, feature, pair_id=""):
+    from services.editor_origin import _feature_on, _pair_ends
+
+    account = (provider.strip().upper(), normalize_instance_id(instance))
+    pairs = [pair for pair in cfg.get("pairs") or [] if account in _pair_ends(pair)[:2]
+             and (str(pair.get("id")) == pair_id if pair_id else _feature_on(pair, feature))]
+    return bool(pairs) and not any(_block_applies(pair, account) for pair in pairs)
+
+
+def block_accounts(cfg, visible):
+    from cw_platform.modules_registry import load_sync_ops, sync_provider_names
+    from cw_platform.provider_instances import build_provider_config_view, list_instance_ids
+
+    accounts = set()
+    for provider in sync_provider_names():
+        for value in list_instance_ids(cfg, provider):
+            instance = normalize_instance_id(value)
+            if not visible(provider, instance):
+                continue
+            try:
+                ops = load_sync_ops(provider)
+                if ops and ops.is_configured(build_provider_config_view(cfg, provider, instance)):
+                    accounts.add((provider, instance))
+            except Exception:
+                continue
+    return accounts
+
+
 class MappingRequest(BaseModel):
     provider: str = Field(min_length=1, max_length=128)
     instance: str = Field(default="default", max_length=128)
@@ -76,6 +120,8 @@ def update_block(payload, request):
     key = payload.key.strip()
     if not key or any(ord(c) < 32 for c in key):
         raise HTTPException(400, "Enter a valid item key")
+    if payload.blocked and block_has_no_effect(cfg, provider, instance, payload.feature, payload.pair_id):
+        raise HTTPException(409, "This account is only a destination here. One-way syncs use the blocks of the source account, so block the item there.")
 
     def apply(policy):
         scoped = policy.setdefault("pairs", {}).setdefault(payload.pair_id, {"version": 1, "providers": {}}) if payload.pair_id else policy
