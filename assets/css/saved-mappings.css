@@ -8,8 +8,9 @@
 .sm-dialog button:where(:not(.cw-tool-close)),.sm-dialog input,.sm-dialog select { font:inherit; font-size:14px; color:inherit; background:var(--cw-page-control-bg,var(--cw-theme-input,#101217)); border:1px solid var(--cw-theme-border-strong,var(--border,#292d35)); border-radius:var(--cw-page-control-radius,8px); padding:10px 12px; }
 .sm-dialog button:where(:not(.cw-tool-close)) { display:inline-flex; align-items:center; justify-content:center; gap:8px; cursor:pointer; box-shadow:none; }
 .sm-dialog button:where(:not(.cw-tool-close)):hover { background:var(--cw-page-hover-bg,var(--cw-theme-surface-raised,#191c23)); }
+.sm-dialog button[hidden] { display:none; }
 .sm-dialog button:disabled { opacity:.4; cursor:default; }
-.sm-dialog :is(button,input,select):focus-visible { outline:2px solid var(--accent,#7957ff); outline-offset:2px; }
+.sm-dialog :is(button,input,select,a):focus-visible { outline:2px solid var(--accent,#7957ff); outline-offset:2px; }
 .sm-dialog .material-symbols-rounded { font-size:20px; }
 .sm-filters { display:flex; align-items:flex-end; flex-wrap:wrap; gap:12px; padding:20px 24px 0; }
 .sm-filters label { display:grid; gap:8px; font-size:13px; color:var(--muted,#929ba8); min-width:150px; }
@@ -29,7 +30,9 @@
 .sm-item-heading .sm-muted { font-size:12px; }
 .sm-ids { display:flex; flex-wrap:wrap; gap:4px; margin:5px 0; }
 .sm-ids:empty { display:none; }
-.sm-ids span { padding:2px 5px; border:1px solid var(--border,#292d35); border-radius:4px; font-size:12px; }
+.sm-ids :is(span,a) { padding:2px 5px; border:1px solid var(--border,#292d35); border-radius:4px; font-size:12px; }
+.sm-ids a { color:inherit; text-decoration:underline; text-underline-offset:2px; }
+.sm-ids a:hover { background:var(--cw-page-hover-bg,var(--cw-theme-surface-raised,#191c23)); }
 .sm-key { overflow-wrap:anywhere; }
 .sm-edit-error { margin:0 24px 12px; color:var(--danger,#e06470); font-size:14px; }
 .sm-edit-error:empty { display:none; }
@@ -49,6 +52,8 @@
 .sm-add-block[hidden]{display:none}
 .sm-add-block label{display:grid;gap:6px;flex:1;min-width:220px;font-size:13px;color:var(--muted,#929ba8)}
 .sm-add-block small{flex-basis:100%;color:var(--muted,#929ba8)}
+.sm-add-block .sm-block-notice{color:var(--danger,#e06470)}
+.sm-add-block .sm-block-notice:empty{display:none}
 .sm-dialog .sm-block-label{display:inline-flex;align-items:center;gap:6px;color:var(--danger,#e06470);font-size:12px}
 .sm-block-icon{display:inline-flex;align-self:center;color:var(--danger,#e06470)}
 .sm-dialog .sm-block-icon .material-symbols-rounded{font-size:16px}

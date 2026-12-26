@@ -123,11 +123,13 @@ def api_saved_mappings(request: Request, q: str = Query(default="", max_length=2
         raise HTTPException(400, "Invalid profile")
     scope = profile_instances_map(cfg, profile) if profile else {}
     pairs = {str(p.get("id")): p for p in cfg.get("pairs", []) if user_can_access_pair(cfg, user, p)}
+
+    def visible(name: str, account: str) -> bool:
+        return user_can_access_instance(cfg, user, name, account) and (not profile or profile_allows_instance(scope, name, account))
+
     entries = saved_blocks if entry_type == "block" else saved_corrections
     rows = [row for row in entries(_load_policy())
-            if user_can_access_instance(cfg, user, row["provider"], row["instance"])
-            and (not row["pair_id"] or row["pair_id"] in pairs)
-            and (not profile or profile_allows_instance(scope, row["provider"], row["instance"]))]
+            if visible(row["provider"], row["instance"]) and (not row["pair_id"] or row["pair_id"] in pairs)]
     for row in rows:
         pair = pairs.get(row["pair_id"]) or {}
         row["scope_label"] = str(pair.get("name") or pair.get("label") or
@@ -143,8 +145,16 @@ def api_saved_mappings(request: Request, q: str = Query(default="", max_length=2
         return dict(ok=True, total=len(rows), rules=[dict(provider=row["provider"], instance=row["instance"], pair_id=row["pair_id"],
                                                           feature=row["feature"], key=row["key"], entry_type=entry_type) for row in rows])
     page = rows[offset:offset + limit]
+    scopes: list[dict[str, str]] = []
+    destination_only = False
     if entry_type == "block":
+        from services.editor_mapping import block_accounts, block_has_no_effect, block_scopes
         from services.saved_mappings import mapping_details
+        known = {(p.upper(), i) for p, i in sources}
+        sources = sorted([*sources, *(block_accounts(cfg, visible) - known)])
+        if provider and feature:
+            scopes = block_scopes(cfg, request, provider, instance, feature)
+            destination_only = block_has_no_effect(cfg, provider, instance, feature)
         details: dict[tuple[Kind, str, str], dict[str, Any]] = {}
         for row in page:
             if row["feature"] not in ("watchlist", "history", "ratings", "progress", "collection"):
@@ -156,7 +166,7 @@ def api_saved_mappings(request: Request, q: str = Query(default="", max_length=2
             if not row["corrected"] and item:
                 row["corrected"] = mapping_details(item)
     return dict(ok=True, items=page, total=len(rows), offset=offset, limit=limit,
-                sources=[dict(provider=p, instance=i) for p, i in sources])
+                sources=[dict(provider=p, instance=i) for p, i in sources], block_scopes=scopes, destination_only=destination_only)
 
 
 @router.post("/mappings/delete")

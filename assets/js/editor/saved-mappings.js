@@ -63,19 +63,55 @@ export async function navigateToMapping(mapping, ctx) {
   }
 }
 
+const mediaKind = type => /^(movies?|film)$/i.test(type || "") ? "movie" : /^(shows?|tv|series|anime)$/i.test(type || "") ? "show" : "";
+const ID_PAGES = {
+  tmdb: (id, kind) => /^\d+$/.test(id) && kind ? `https://www.themoviedb.org/${kind === "show" ? "tv" : "movie"}/${id}` : "",
+  tvdb: (id, kind) => /^\d+$/.test(id) && kind ? `https://thetvdb.com/dereferrer/${kind === "show" ? "series" : "movie"}/${id}` : "",
+  imdb: id => /^tt\d+$/i.test(id) ? `https://www.imdb.com/title/${id}/` : "",
+  anilist: id => /^\d+$/.test(id) ? `https://anilist.co/anime/${id}` : "",
+  mal: id => /^\d+$/.test(id) ? `https://myanimelist.net/anime/${id}` : "",
+};
+
+export function idUrl(name, value, type) {
+  const page = Object.hasOwn(ID_PAGES, String(name).toLowerCase()) ? ID_PAGES[String(name).toLowerCase()] : null;
+  return page ? page(String(value ?? ""), mediaKind(type)) : "";
+}
+
+export function keyDetails(key) {
+  const match = /^([a-z]+):([^#@|]+)(?:#(show|season:\d+|s\d+e\d+|part:\d+))?(?:@.+)?$/i.exec(String(key ?? "").trim());
+  if (!match || !Object.hasOwn(ID_PAGES, match[1].toLowerCase())) return null;
+  const name = match[1].toLowerCase(), fragment = (match[3] || "").toLowerCase();
+  const type = fragment === "show" ? "show" : fragment.startsWith("season:") ? "season" : fragment.startsWith("part:") ? "movie"
+    : fragment ? "episode" : name === "tmdb" ? "movie" : "";
+  const idType = type === "season" || type === "episode" ? "show" : type;
+  return {name, value:match[2], type, idType, coordinates:type === "episode" ? fragment.toUpperCase() : type === "season" ? `S${fragment.slice(7).padStart(2,"0")}` : ""};
+}
+
+function idLabel(name, value, type) {
+  const text = `${esc(name.toUpperCase())}: ${esc(value)}`, url = idUrl(name, value, type);
+  return url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${text}</a>` : `<span>${text}</span>`;
+}
+
+function keyOnly(key) {
+  const details = keyDetails(key);
+  const types = {movie:T("editor.rowType.movie"), show:T("editor.rowType.show"), season:T("editor.rowType.season"), episode:T("editor.rowType.episode")};
+  const meta = details ? [details.coordinates, types[details.type]].filter(Boolean).join(" · ") : "";
+  return `<div class="sm-item-heading"><span class="sm-block-icon" role="img" aria-label="${TH("editor.saved.blocked")}" title="${TH("editor.saved.blockedItem")}">${icon("block")}</span><strong>${esc(key)}</strong>${meta ? `<span class="sm-muted">${esc(meta)}</span>` : ""}</div>${details ? `<div class="sm-ids">${idLabel(details.name, details.value, details.idType)}</div>` : ""}<small>${TH("editor.saved.noSaved")}</small>`;
+}
+
 function itemDetails(item, key, blocked = false) {
   if (!item) return '<span class="sm-muted">' + TH("editor.saved.noDetails") + '</span>';
   const title = item.series_title || item.show_title || item.title || item.name || T("editor.saved.untitled");
   const coordinates = item.season != null ? `S${String(item.season).padStart(2,"0")}${item.episode != null ? `E${String(item.episode).padStart(2,"0")}` : ""}` : "";
   const ids = {...item.ids, ...item.show_ids};
-  return `<div class="sm-item-heading">${blocked ? `<span class="sm-block-icon" role="img" aria-label="${TH("editor.saved.blocked")}" title="${TH("editor.saved.blockedItem")}">${icon("block")}</span>` : ""}<strong>${esc(title)}</strong><span class="sm-muted">${esc([item.year, coordinates, item.type].filter(Boolean).join(" · "))}</span></div><div class="sm-ids">${Object.entries(ids).filter(([,value])=>value).map(([name,value])=>`<span>${esc(name.toUpperCase())}: ${esc(value)}</span>`).join("")}</div>${key ? `<small class="sm-key">${esc(key)}</small>` : ""}`;
+  return `<div class="sm-item-heading">${blocked ? `<span class="sm-block-icon" role="img" aria-label="${TH("editor.saved.blocked")}" title="${TH("editor.saved.blockedItem")}">${icon("block")}</span>` : ""}<strong>${esc(title)}</strong><span class="sm-muted">${esc([item.year, coordinates, item.type].filter(Boolean).join(" · "))}</span></div><div class="sm-ids">${Object.entries(ids).filter(([,value])=>value).map(([name,value])=>idLabel(name, value, item.show_ids && Object.hasOwn(item.show_ids, name) ? "show" : item.type)).join("")}</div>${key ? `<small class="sm-key">${esc(key)}</small>` : ""}`;
 }
 
 const pickHead = () => `<th class="sm-pick"><input type="checkbox" data-pick-page aria-label="${TH("editor.saved.selectPage")}"></th>`;
 const pickCell = (index, name) => `<td class="sm-pick"><input type="checkbox" data-pick="${index}" aria-label="${TH("editor.saved.selectRow", {name})}"></td>`;
 
 function blockedRows(rows) {
-  return `<table class="sm-blocks-table"><thead><tr>${pickHead()}<th>${TH("editor.saved.blockedItem")}</th><th>${TH("editor.saved.appliesTo")}</th><th>${TH("editor.saved.action")}</th></tr></thead><tbody>${rows.map((row,index) => `<tr>${pickCell(index, row.corrected?.title || row.corrected?.series_title || row.key)}<td>${row.corrected ? itemDetails(row.corrected,row.key,true) : `<div class="sm-item-heading"><span class="sm-block-icon" role="img" aria-label="${TH("editor.saved.blocked")}" title="${TH("editor.saved.blockedItem")}">${icon("block")}</span><strong>${esc(row.key)}</strong></div><small>${TH("editor.saved.noSaved")}</small>`}</td><td><div class="sm-scope"><strong>${esc(row.scope_label || T("editor.saved.allPairs"))}</strong><span class="sm-scope-meta">${esc(place(row.provider, row.instance))} · ${esc(row.feature)}</span></div></td><td><button type="button" data-unblock="${index}">${icon("lock_open")}${TH("editor.saved.unblock")}</button></td></tr>`).join("")}</tbody></table>`;
+  return `<table class="sm-blocks-table"><thead><tr>${pickHead()}<th>${TH("editor.saved.blockedItem")}</th><th>${TH("editor.saved.appliesTo")}</th><th>${TH("editor.saved.action")}</th></tr></thead><tbody>${rows.map((row,index) => `<tr>${pickCell(index, row.corrected?.title || row.corrected?.series_title || row.key)}<td>${row.corrected ? itemDetails(row.corrected,row.key,true) : keyOnly(row.key)}</td><td><div class="sm-scope"><strong>${esc(row.scope_label || T("editor.saved.allPairs"))}</strong><span class="sm-scope-meta">${esc(place(row.provider, row.instance))} · ${esc(row.feature)}</span></div></td><td><button type="button" data-unblock="${index}">${icon("lock_open")}${TH("editor.saved.unblock")}</button></td></tr>`).join("")}</tbody></table>`;
 }
 
 export function resizeMappingColumns(table, savedWidths = new Map()) {
@@ -145,14 +181,14 @@ export function open(trigger, editor) {
     <div class="sm-toolbar"><div class="sm-tabs" role="group" aria-label="${TH("editor.saved.rules")}"><button type="button" data-view="mapping" aria-pressed="true">${icon("link")}${TH("editor.saved.mappings")}</button><button type="button" data-view="block" aria-pressed="false">${icon("block")}${TH("editor.saved.blockedItems")}</button></div><div class="sm-transfer"><button type="button" data-import>${icon("upload")}${TH("editor.saved.import")}</button><button type="button" data-export title="${TH("editor.saved.exportHint")}">${icon("download")}${TH("editor.saved.export")}</button><input type="file" data-import-file accept=".json,application/json" hidden></div></div>
     <div class="sm-filters"><label>${TH("editor.saved.search")}<input type="search" placeholder="${TH("editor.saved.searchPlaceholder")}" data-search></label><label>${TH("editor.saved.source")}<select data-source aria-label="${TH("editor.saved.source")}" data-cw-sort="alphabetical"><option value="">${TH("editor.saved.allSources")}</option></select></label><label>${TH("editor.saved.feature")}<select data-feature aria-label="${TH("editor.saved.feature")}"><option value="">${TH("editor.saved.allFeatures")}</option>${["watchlist","history","ratings","progress","collection"].map(f=>`<option value="${f}">${f[0].toUpperCase()+f.slice(1)}</option>`).join("")}</select></label><button type="button" data-refresh>${icon("refresh")}${TH("editor.saved.refresh")}</button></div>
     <p class="sm-note">${TH("editor.saved.note")}</p>
-    <form class="sm-add-block" hidden><label>${TH("editor.saved.itemKey")}<input data-block-key required maxlength="1024" placeholder="${TH("editor.saved.keyPlaceholder")}"></label><button type="submit">${icon("block")}${TH("editor.saved.blockItem")}</button><small>${TH("editor.saved.blockHint")}</small></form>
+    <form class="sm-add-block" hidden><label>${TH("editor.saved.itemKey")}<input data-block-key required maxlength="1024" placeholder="${TH("editor.saved.keyPlaceholder")}"></label><label>${TH("editor.saved.appliesTo")}<select data-block-pair aria-label="${TH("editor.saved.appliesTo")}"><option value="">${TH("editor.saved.allPairs")}</option></select></label><button type="submit">${icon("block")}${TH("editor.saved.blockItem")}</button><small class="sm-block-notice" role="status"></small><small>${TH("editor.saved.blockHint")}</small></form>
     <p class="sm-edit-error" role="alert"></p><p class="sm-action-status" role="status"></p><div class="sm-bulk" hidden><span data-picked></span><button type="button" data-pick-all></button><button type="button" data-pick-clear>${TH("editor.saved.clearPicks")}</button><button type="button" data-bulk></button></div><div class="sm-results" aria-live="polite"></div><footer><span data-count></span><div><button type="button" data-prev>${TH("editor.saved.previous")}</button><button type="button" data-next>${TH("editor.saved.next")}</button></div></footer>`;
   document.body.append(root);
   const $ = selector => root.querySelector(selector);
   let offset = 0, total = 0, controller, timer, editing = false, afterClose;
   let entryType = "mapping";
   const mappingNote = $(".sm-note").textContent;
-  let currentRows = [];
+  let currentRows = [], blockReady = false;
   const picked = new Map();
   const columnWidths = new Map();
   const scope = () => String(window.CW?.OverviewProfile?.id || "");
@@ -181,11 +217,23 @@ export function open(trigger, editor) {
     $("[data-pick-all]").textContent = T("editor.saved.pickAll", {count: String(total)});
     $("[data-bulk]").innerHTML = entryType === "block" ? icon("lock_open") + TH("editor.saved.unblockSelected") : icon("delete") + TH("editor.saved.deleteSelected");
   }
+  function showBlockScopes(scopes = []) {
+    const select = $("[data-block-pair]"), selected = select.value;
+    const options = `<option value="">${TH("editor.saved.allPairs")}</option>` + scopes.map(pair => `<option value="${esc(pair.id)}">${esc(pair.label)}</option>`).join("");
+    if (select.innerHTML !== options) select.innerHTML = options;
+    select.value = scopes.some(pair => pair.id === selected) ? selected : "";
+  }
+  function setBlockForm(ready, destinationOnly = false) {
+    blockReady = ready && !destinationOnly;
+    $('.sm-add-block button[type="submit"]').disabled = !blockReady;
+    $(".sm-block-notice").textContent = destinationOnly ? T("editor.saved.destinationOnly") : "";
+  }
   const clearPicks = () => { picked.clear(); syncPicks(); };
 
   async function load() {
     controller?.abort();
     const request = controller = new AbortController();
+    setBlockForm(false);
     $(".sm-results").innerHTML = '<p class="sm-empty" role="status">' + TH("editor.saved.loading") + '</p>';
     $("[data-prev]").disabled = $("[data-next]").disabled = true;
     $("[data-count]").textContent = "";
@@ -208,6 +256,8 @@ export function open(trigger, editor) {
       }
       const options = '<option value="">' + TH("editor.saved.allSources") + '</option>' + sources.map(s=>`<option value="${esc(JSON.stringify([s.provider,s.instance]))}">${esc(place(s.provider, s.instance))}</option>`).join("");
       if (source.innerHTML !== options) { source.innerHTML = options; source.value = selected; }
+      showBlockScopes(data.block_scopes);
+      setBlockForm(true, !!data.destination_only);
       total = data.total;
       currentRows = data.items;
       const showOriginal = data.items.some(row => row.original && Object.keys(row.original).length);
@@ -223,7 +273,7 @@ export function open(trigger, editor) {
       if (!request.signal.aborted) $(".sm-results").innerHTML = `<p class="sm-empty" role="alert">${esc(error.message)}</p>`;
     }
   }
-  const resetScope = () => { if (editing) root.close(); else { offset=0; picked.clear(); $("[data-source]").value=""; load(); } };
+  const resetScope = () => { if (editing) root.close(); else { offset=0; picked.clear(); $("[data-source]").value=""; showBlockScopes(); load(); } };
   const closeOnNavigation = () => root.close();
   window.addEventListener("cw:overview-profile-changed", resetScope);
   window.addEventListener("auth-changed", closeOnNavigation);
@@ -349,10 +399,11 @@ export function open(trigger, editor) {
   };
   $(".sm-add-block").onsubmit = event => {
     event.preventDefault();
+    if (!blockReady) return;
     const source = $("[data-source]").value, feature = $("[data-feature]").value;
     if (!source || !feature) { $(".sm-edit-error").textContent = T("editor.saved.selectScope"); return; }
     const [provider,instance] = JSON.parse(source);
-    changeBlock({provider, instance, feature, key:$("[data-block-key]").value, pair_id:""}, true);
+    changeBlock({provider, instance, feature, key:$("[data-block-key]").value, pair_id:$("[data-block-pair]").value}, true);
   };
   $(".sm-results").addEventListener("change", event => {
     const box = event.target.closest("[data-pick],[data-pick-page]");
@@ -427,7 +478,7 @@ export function open(trigger, editor) {
     load();
   };
   $("[data-search]").oninput = () => { offset=0; picked.clear(); clearTimeout(timer); timer=setTimeout(load,200); };
-  for(const field of ["[data-source]","[data-feature]"]) $(field).onchange = () => {offset=0; picked.clear(); load();};
+  for(const field of ["[data-source]","[data-feature]"]) $(field).onchange = () => {offset=0; picked.clear(); showBlockScopes(); load();};
   $("[data-prev]").onclick = () => {offset=Math.max(0,offset-50);load();};
   $("[data-next]").onclick = () => {offset+=50;load();};
   window.CW?.MobileUI?.openDialog(root) || root.showModal();
