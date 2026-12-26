@@ -2203,7 +2203,10 @@
       if (typeof API.Pairs?.delete === "function") await API.Pairs.delete(id);
       else {
         const res = await fetch(`/api/pairs/${encodeURIComponent(id)}`, { method: "DELETE" });
-        if (res.status === 409) (window.CW?.MobileUI?.notice || window.alert)(T("dashboard.sync.deleteBusy"));
+        if (res.status === 409) {
+          const data = await res.json().catch(() => null);
+          (window.CW?.MobileUI?.notice || window.alert)(window.CW?.API?.pairInUseMessage?.(data) || T("dashboard.sync.deleteBusy"));
+        }
         if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
       }
       _invalidatePairsCache();

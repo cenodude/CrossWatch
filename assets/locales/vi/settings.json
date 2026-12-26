@@ -1334,10 +1334,14 @@
         "routeN": "Tuyến Trình giám sát {{id}}",
         "aRoute": "một tuyến Trình giám sát",
         "webhook": "Thông báo sự kiện {{source}} ({{side}})",
+        "captureN": "Lịch chụp {{n}}",
+        "playlistN": "Điểm cuối danh sách phát {{name}}",
+        "playlists_one": "{{count}} điểm cuối danh sách phát",
+        "playlists_other": "{{count}} điểm cuối danh sách phát",
         "unknown": "một cấu hình không rõ",
         "connection": "Kết nối {{name}}",
         "instance": "Kết nối {{inst}} của {{name}}",
-        "cannotDelete": "Không thể xóa {{subject}} vì nó đang được {{details}} dùng. Hãy gỡ kết nối này khỏi Cặp đồng bộ, Trình giám sát hoặc Thông báo sự kiện trước."
+        "cannotDelete": "Không thể xóa {{subject}} vì nó đang được {{details}} dùng. Hãy gỡ kết nối này khỏi Cặp đồng bộ, Trình giám sát, Thông báo sự kiện, Lập lịch hoặc Danh sách phát trước."
       },
       "reconnect": "Kết nối lại",
       "wait": {
@@ -1970,6 +1974,7 @@
       "notAccessible": "không truy cập được",
       "notOnServer": "{{value}} (không còn trên máy chủ)",
       "useFor": "Dùng máy chủ này cho",
+      "useForHint": "CrossWatch tự chọn máy chủ này khi bạn tải các nội dung này.",
       "uses": {
         "radarr": {
           "standard": "Phim điện ảnh",
@@ -3085,6 +3090,7 @@
       "chooseProvider": "Tiếp theo: chọn dịch vụ cho {{name}}",
       "configuredProvider": "Chọn một dịch vụ đã cấu hình cho {{name}}",
       "configuredInstance": "{{name}}: chọn một kết nối dịch vụ đã cấu hình.",
+      "missingInstance": "{{name}}: kết nối dịch vụ này không còn tồn tại. Hãy chọn kết nối khác.",
       "chooseFeature": "Tiếp theo: chọn tính năng cho {{name}}",
       "featureUnsupported": "{{name}}: {{feature}} không khả dụng cho {{provider}}",
       "noRoutes": "Không có tuyến Trình giám sát hoặc Thông báo sự kiện nào được bật cho trình kích hoạt sự kiện.",

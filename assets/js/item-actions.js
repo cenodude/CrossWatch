@@ -1143,14 +1143,22 @@
   }
 
   const downloadTypeReads = new Map();
-  window.addEventListener?.("auth-changed", () => downloadTypeReads.clear());
+  window.addEventListener?.("auth-changed", () => {
+    const again = downloadTypeReads.size > 0;
+    downloadTypeReads.clear();
+    if (again) void downloadTypes();
+  });
+
+  let knownDownloadTypes = [];
+
+  const canDownload = (type) => knownDownloadTypes.includes(type === "movie" ? "movie" : "show");
 
   function downloadTypes() {
     const url = (window.CW?.ProfileViewAs?.scope || String)("/api/requests/servers");
     if (!downloadTypeReads.has(url)) {
       downloadTypeReads.set(url, fetch(url, { cache: "no-store", credentials: "same-origin" })
         .then((res) => (res.ok ? res.json() : {}))
-        .then((data) => (Array.isArray(data?.media_types) ? data.media_types : []))
+        .then((data) => (knownDownloadTypes = Array.isArray(data?.media_types) ? data.media_types : []))
         .catch(() => { downloadTypeReads.delete(url); return []; }));
     }
     return downloadTypeReads.get(url);
@@ -1168,7 +1176,8 @@
     unknownTitle: ["no_tmdb_id", "no_tvdb_id", "title_not_found", "not_on_server", "episode_missing"],
     season: ["season_missing", "season_required"],
     unconfirmed: ["unconfirmed"],
-    notAllowed: ["not_assigned", "not_configured", "wrong_media_type"],
+    notAllowed: ["not_assigned", "not_configured", "wrong_media_type", "admin_required"],
+    gone: ["download_gone", "release_gone"],
     refused: ["rejected"],
   };
 
@@ -1221,5 +1230,5 @@
 
   const downloadError = (code, name) => T(`library.downloads.errors.${Object.keys(DOWNLOAD_ERRORS).find((key) => DOWNLOAD_ERRORS[key].includes(code)) || "unreachable"}`, { name });
 
-  (window.CW ||= {}).ItemActions = { canWrite, openMenu: menu.open, closeMenu: menu.close, openHistory: openQuickAdd, targets, targetQuery, removeItems, playItem, clearsAllPlays, downloadTypes, downloadState, downloadLabel, notOnText, downloadError };
+  (window.CW ||= {}).ItemActions = { canWrite, openMenu: menu.open, closeMenu: menu.close, openHistory: openQuickAdd, targets, targetQuery, removeItems, playItem, clearsAllPlays, downloadTypes, canDownload, downloadState, downloadLabel, notOnText, downloadError };
 })();

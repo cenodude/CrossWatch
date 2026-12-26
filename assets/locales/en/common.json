@@ -170,7 +170,8 @@
       "actions": "Actions"
     },
     "api": {
-      "busyDelete": "A sync or database maintenance task is running. Wait for it to finish, then delete the pair again."
+      "busyDelete": "A sync or database maintenance task is running. Wait for it to finish, then delete the pair again.",
+      "pairInUse": "Cannot delete this pair because the scheduler uses it: {{details}}. Remove it from the advanced scheduler first."
     },
     "profileSelect": {
       "default": "Default"

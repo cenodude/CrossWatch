@@ -1334,10 +1334,14 @@
         "routeN": "Watcher route {{id}}",
         "aRoute": "a Watcher route",
         "webhook": "{{source}} webhook ({{side}})",
+        "captureN": "Capture schedule {{n}}",
+        "playlistN": "Playlist endpoint {{name}}",
+        "playlists_one": "{{count}} playlist endpoint",
+        "playlists_other": "{{count}} playlist endpoints",
         "unknown": "an unknown configuration",
         "connection": "{{name}} connection",
         "instance": "{{name}} instance {{inst}}",
-        "cannotDelete": "Cannot delete {{subject}} because it is used by {{details}}. Remove this instance from Sync pairs, Watcher, or Webhooks first."
+        "cannotDelete": "Cannot delete {{subject}} because it is used by {{details}}. Remove this instance from Sync pairs, Watcher, Webhooks, Scheduler, or Playlists first."
       },
       "reconnect": "Reconnect",
       "wait": {
@@ -1970,6 +1974,7 @@
       "notAccessible": "not accessible",
       "notOnServer": "{{value}} (no longer on the server)",
       "useFor": "Use this server for",
+      "useForHint": "CrossWatch selects this server for you when you download these titles.",
       "uses": {
         "radarr": {
           "standard": "Movies",
@@ -3085,6 +3090,7 @@
       "chooseProvider": "Next: choose a provider for {{name}}",
       "configuredProvider": "Pick a configured provider for {{name}}",
       "configuredInstance": "{{name}}: choose a configured provider instance.",
+      "missingInstance": "{{name}}: this provider profile no longer exists. Choose another one.",
       "chooseFeature": "Next: choose a feature for {{name}}",
       "featureUnsupported": "{{name}}: {{feature}} is not available for {{provider}}",
       "noRoutes": "No enabled watcher or webhook routes configured for event triggers.",

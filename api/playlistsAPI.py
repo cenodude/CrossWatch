@@ -490,7 +490,8 @@ def api_playlist_mapping_delete(mapping_id: str = FPath(...), request: Request =
     if not _mapping_allowed(cfg, request, svc.get_mapping(cfg, mapping_id)):
         return _scope_denied()
     res = svc.delete_mapping(cfg, mapping_id)
-    return JSONResponse(res, status_code=(200 if res.get("ok") else 400))
+    status = 200 if res.get("ok") else 409 if res.get("error") == "pair_in_use" else 400
+    return JSONResponse(res, status_code=status)
 
 
 @router.post("/mappings/{mapping_id}/preview")

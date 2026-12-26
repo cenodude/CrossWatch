@@ -764,7 +764,8 @@
         "unconfirmed": "{{name}} 未确认。可以重试，不会重复添加。",
         "notAllowed": "你无法使用 {{name}}。",
         "refused": "{{name}} 已拒绝。",
-        "unreachable": "无法连接到 {{name}}。请在“设置 > 连接”中检查。"
+        "unreachable": "无法连接到 {{name}}。请在“设置 > 连接”中检查。",
+        "gone": "该项已不存在。请刷新后重试。"
       },
       "partly": "已下载部分",
       "notOn": "不在 {{name}} 上",
@@ -797,7 +798,46 @@
         "notStarted": "无法开始下载。请重试。",
         "notLoaded": "无法加载你的服务器。请重试。"
       },
-      "unreadShort": "无法读取 {{name}}"
+      "unreadShort": "无法读取 {{name}}",
+      "panel": {
+        "checking": "正在检查您的下载服务器...",
+        "failed": "无法加载下载状态。",
+        "downloading": "正在下载",
+        "searchMissing": "搜索缺失的剧集",
+        "searchAgain": "再次搜索",
+        "searching": "正在寻找下载资源。",
+        "whenAired": "尚未上映，上映后会自动下载。",
+        "added": "添加于 {{date}}",
+        "monitorStart": "开始监控",
+        "monitorStop": "停止监控",
+        "monitorOn": "现已监控。",
+        "monitorOff": "已不再监控。",
+        "quality": "质量配置",
+        "qualitySaved": "质量配置已更改，将用于新的下载。",
+        "pickRelease": "选择发布版本",
+        "releasesLoading": "正在查询您的索引器，可能需要一分钟。",
+        "releasesNone": "未找到发布版本。",
+        "skips": "{{name}} 会跳过此版本：{{reason}}",
+        "grab": "下载此版本",
+        "sent": "已发送到您的下载客户端。",
+        "showAll": "显示全部 {{count}} 个",
+        "age_one": "{{count}} 天前",
+        "age_other": "{{count}} 天前",
+        "seeders_one": "{{count}} 个做种者",
+        "seeders_other": "{{count}} 个做种者",
+        "cancel": "取消下载",
+        "cancelAsk": "取消此下载？已下载的部分将被删除。",
+        "cancelled": "下载已取消。",
+        "retry": "取消并尝试其他版本",
+        "retryAsk": "取消此下载，以后跳过此版本，并寻找其他版本？",
+        "notAired": "尚未播出",
+        "episodesFailed": "无法加载剧集。",
+        "now": "正在下载",
+        "more": "更多选项",
+        "stepCinema": "影院上映",
+        "stepDigital": "数字版",
+        "stepDisc": "光盘版"
+      }
     }
   },
   "tracker": {

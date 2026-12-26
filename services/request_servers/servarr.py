@@ -3,16 +3,51 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
-from services.request_servers.base import Choices, Client, RequestServerError, as_float, as_int, as_rows
+from services.request_servers.base import (
+    FAILED,
+    UPDATED,
+    Choices,
+    Client,
+    RequestServerError,
+    Result,
+    Title,
+    as_float,
+    as_int,
+    as_rows,
+    failure,
+)
 
 API = "/api/v3"
+RELEASE_TIMEOUT = 120.0
+MAX_RELEASES = 200
+
+
+def file_quality(row: Any) -> str:
+    quality = row.get("quality") if isinstance(row, dict) else None
+    inner = quality.get("quality") if isinstance(quality, dict) else None
+    return str(inner.get("name") or "") if isinstance(inner, dict) else ""
+
+
+def day(value: Any) -> str:
+    text = str(value or "")[:10]
+    return "" if text.startswith("0001") else text
 
 
 class ServarrClient(Client):
     app_name = ""
     item_param = ""
+    queue_extra: dict[str, str] = {}
+    edit_path = ""
+    edit_ids = ""
+
+    def find(self, title: Title) -> dict[str, Any] | None:
+        raise NotImplementedError
+
+    def search_again(self, item_id: int, episodes: Sequence[int], seasons: Sequence[int]) -> None:
+        raise NotImplementedError
 
     def info(self) -> dict[str, Any]:
         data = self.call("GET", f"{API}/system/status")
@@ -63,15 +98,83 @@ class ServarrClient(Client):
     def command(self, name: str, **fields: Any) -> None:
         self.call("POST", f"{API}/command", json={"name": name, **fields})
 
-    def downloads(self, item_id: int) -> list[dict[str, Any]]:
-        rows = as_rows(self.call("GET", f"{API}/queue/details", params={self.item_param: item_id}))
+    @staticmethod
+    def queue_episode(row: dict[str, Any]) -> dict[str, Any] | None:
+        return None
+
+    def existing(self, title: Title) -> dict[str, Any]:
+        item = self.find(title)
+        if item is None:
+            raise RequestServerError("not_on_server")
+        return item
+
+    def edit(self, ids: Sequence[int], **fields: Any) -> None:
+        self.call("PUT", f"{API}{self.edit_path}", json={self.edit_ids: list(ids), **fields})
+
+    def set_quality(self, title: Title, profile: int) -> Result:
+        try:
+            item_id = as_int(self.existing(title).get("id"))
+            if profile not in {as_int(row.get("id")) for row in as_rows(self.call("GET", f"{API}/qualityprofile"))}:
+                return Result(FAILED, reason="quality_profile_missing")
+            self.edit([item_id], qualityProfileId=profile)
+        except RequestServerError as exc:
+            return failure(exc)
+        return Result(UPDATED, item_id=item_id)
+
+    def cancel(self, title: Title, queue_id: int, *, again: bool) -> Result:
+        try:
+            item_id = as_int(self.existing(title).get("id"))
+            row = next((row for row in self.downloads(item_id) if row["id"] == queue_id), None)
+            if row is None:
+                return Result(FAILED, reason="download_gone", item_id=item_id)
+            params = {"removeFromClient": "true", "blocklist": "true" if again else "false", "skipRedownload": "true"}
+            self.call("DELETE", f"{API}/queue/{queue_id}", params=params)
+            if again:
+                self.search_again(item_id, row["episodes"], row["seasons"])
+        except RequestServerError as exc:
+            return failure(exc)
+        return Result(UPDATED, item_id=item_id, searching=again)
+
+    def _releases(self, **params: Any) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
-        seen: set[str] = set()
+        for row in as_rows(self.call("GET", f"{API}/release", params=params, timeout=RELEASE_TIMEOUT)):
+            if not row.get("guid") or not as_int(row.get("indexerId")):
+                continue
+            out.append({
+                "guid": str(row["guid"]),
+                "indexer_id": as_int(row.get("indexerId")),
+                "indexer": str(row.get("indexer") or ""),
+                "title": str(row.get("title") or ""),
+                "quality": file_quality(row),
+                "size": as_int(row.get("size")),
+                "age_days": as_int(row.get("age")),
+                "seeders": as_int(row.get("seeders")) if row.get("protocol") == "torrent" else None,
+                "rejected": bool(row.get("rejected")),
+                "reasons": [str(text) for text in row.get("rejections") or []][:5] if isinstance(row.get("rejections"), list) else [],
+            })
+        return sorted(out, key=lambda row: row["rejected"])[:MAX_RELEASES]
+
+    def grab(self, guid: str, indexer_id: int) -> Result:
+        try:
+            self.call("POST", f"{API}/release", json={"guid": guid, "indexerId": indexer_id})
+        except RequestServerError as exc:
+            return Result(FAILED, reason="release_gone", message=exc.message) if exc.code == "not_found" else failure(exc)
+        return Result(UPDATED)
+
+    def downloads(self, item_id: int) -> list[dict[str, Any]]:
+        rows = as_rows(self.call("GET", f"{API}/queue/details", params={self.item_param: item_id, **self.queue_extra}))
+        out: list[dict[str, Any]] = []
+        seen: dict[str, dict[str, Any]] = {}
         for row in rows:
             download_id = str(row.get("downloadId") or "")
+            episode, season = as_int(row.get("episodeId")), row.get("seasonNumber")
             if download_id and download_id in seen:
+                first = seen[download_id]
+                if episode and episode not in first["episodes"]:
+                    first["episodes"].append(episode)
+                if season is not None and as_int(season) not in first["seasons"]:
+                    first["seasons"].append(as_int(season))
                 continue
-            seen.add(download_id)
             size, left = as_float(row.get("size")), as_float(row.get("sizeleft"))
             problems = [
                 str(text).strip()
@@ -79,7 +182,11 @@ class ServarrClient(Client):
                 for text in (message.get("messages") or [])
                 if str(text).strip()
             ]
-            out.append({
+            entry = {
+                "id": as_int(row.get("id")),
+                "episodes": [episode] if episode else [],
+                "seasons": [as_int(season)] if season is not None else [],
+                "episode": self.queue_episode(row),
                 "name": str(row.get("title") or ""),
                 "percent": max(0, min(100, round((size - left) * 100 / size))) if size > 0 else 0,
                 "time_left": str(row.get("timeleft") or ""),
@@ -87,7 +194,9 @@ class ServarrClient(Client):
                 "problem": str(row.get("errorMessage") or "").strip() or " ".join(problems)[:400],
                 "client": str(row.get("downloadClient") or ""),
                 "download_id": download_id,
-            })
+            }
+            seen[download_id] = entry
+            out.append(entry)
         return out
 
 

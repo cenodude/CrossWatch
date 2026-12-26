@@ -5959,6 +5959,12 @@
     return hubSide()?.canCompare?.(card) ? [{ label: T("profile.side.compare"), icon: "compare_arrows", run: () => hubSide()?.compare(card) }] : [];
   }
 
+  function downloadEntry(item, onChanged) {
+    const actions = window.CW?.ItemActions;
+    if (!actions?.canDownload?.(item.type)) return [];
+    return [{ label: T("library.downloads.action"), icon: "download", run: () => void actions.openHistory({ item, action: "download", direct: true, onChanged }) }];
+  }
+
   function hubCardBaseEntries(kind, item, card, { reload, manage = null, anchor = null } = {}) {
     const media = posterItems.get(card?.querySelector("[data-profile-poster-key]")?.dataset.profilePosterKey || "");
     const entries = [{ label: T("profile.cards.viewDetails"), icon: "info", run: () => openCardDetails(card) }, ...compareEntry(card)];
@@ -5991,6 +5997,8 @@
       entries.push(watch, rate, list, { label: T(shelf ? "tracker.actions.editShelf" : "tracker.actions.addShelf"), icon: "shelves", run: () => void openShelfEditor(media) });
       if (!item.shelf_only) entries.push({ label: T("profile.cards.addOther"), icon: "library_add", run: quick({ action: "collection", direct: true, itemAccounts: [], pickAccounts: true }, title) }, ...origin, remove("collection", "profile.cards.removeCollection", title));
     } else if (kind === "scrobble") entries.push(watch, rate);
+    const last = entries.findIndex((entry) => entry.danger);
+    entries.splice(last < 0 ? entries.length : last, 0, ...downloadEntry(part, reload));
     return entries;
   }
 
@@ -9365,6 +9373,7 @@
         entries.push({ label: T("profile.media.manageWatches"), icon: "history", run: () => void actions.openHistory({ item: show, itemAccounts: timelineEndpoints(row.accounts || []), action: "history", start: "details", onChanged: reload }) });
         entries.push({ label: T("profile.side.addWatchlist"), icon: "bookmark_add", run: () => void actions.openHistory({ item: show, itemAccounts: timelineEndpoints(row.accounts || []), action: "watchlist", direct: true, onChanged: reload }) });
       }
+      if (actions?.openHistory) entries.push(...downloadEntry(episodePart(row), reload));
       withTrackerEntries(entries, row, anchor, reload);
       openCardActions(anchor, entries, { title: row.title || "", subtitle: code(row.season, row.episode) });
     }
@@ -12106,6 +12115,7 @@
     });
     window.addEventListener("cw:view-updated", event => refreshView(event.detail.url));
     await resolveViewAs();
+    void window.CW?.ItemActions?.downloadTypes?.();
     const account = window.CW?.AuthState?.read?.()?.user;
     if (account) renderProfile({user:account});
     void refreshProfile().catch((error) => toast(error.message || T("profile.loadFailed"), true));

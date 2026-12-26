@@ -170,7 +170,8 @@
       "actions": "动作"
     },
     "api": {
-      "busyDelete": "同步或数据库维护正在运行。请等它完成后再删除配对。"
+      "busyDelete": "同步或数据库维护正在运行。请等它完成后再删除配对。",
+      "pairInUse": "无法删除此配对，因为调度正在使用它：{{details}}。请先从高级调度中移除。"
     },
     "profileSelect": {
       "default": "默认"

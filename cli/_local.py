@@ -200,6 +200,11 @@ class LocalTransport(Transport):
         keep = [p for p in pairs if str(p.get("id") or "") != str(pair_id)]
         if len(keep) == len(pairs):
             return {"ok": False, "error": "not_found"}
+        from cw_platform.provider_usage import find_pair_schedule_usage, pair_conflict_payload
+
+        usages = find_pair_schedule_usage(cfg, pair_id)
+        if usages:
+            return pair_conflict_payload(pair_id, usages)
         cfg["pairs"] = keep
         self._cfg_base.save_config(cfg)
         return {"ok": True}

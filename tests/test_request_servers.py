@@ -217,6 +217,7 @@ def test_server_choice_follows_the_title() -> None:
     assert {server.kind for server in servers} == {"radarr"}
     assert [server.instance for server in service.preselect(servers)] == ["default"]
     assert [server.instance for server in service.preselect(servers, anime=True)] == ["RADARR-P01"]
+    assert [server.instance for server in service.preselect(servers[1:])] == ["RADARR-P01"]
 
 
 def test_managed_user_only_reaches_assigned_servers(server: Server) -> None:
@@ -345,13 +346,108 @@ def test_title_status_names_only_your_servers_and_keeps_details_private(titles: 
     server.on("GET", "/api/v3/queue/details", [{"downloadId": "a", "size": 100, "sizeleft": 60, "timeleft": "00:10:00", "errorMessage": "no space in /secret"}])
     rows = client.get("/api/requests/title?media_type=movie&tmdb=438631").json()["servers"]
     assert [(row["instance"], row["state"], row.get("error")) for row in rows] == [("default", "unavailable", "unreachable"), ("RADARR-P01", "downloading", None)]
-    assert rows[1]["downloads"] == [{"percent": 40, "time_left": "00:10:00", "stuck": True, "problem": "no space in /secret"}]
+    shown = {"percent": 40, "time_left": "00:10:00", "episodes": [], "seasons": [], "episode": None, "stuck": True}
+    assert rows[1]["downloads"] == [{**shown, "problem": "no space in /secret", "id": 0, "name": ""}]
     person["user"] = KID
     reply = client.get("/api/requests/title?media_type=movie&tmdb=438631")
     assert [row["instance"] for row in reply.json()["servers"]] == ["RADARR-P01"]
     assert reply.json()["servers"][0]["downloads"][0]["stuck"] is True
     assert "/secret" not in reply.text and "/media" not in reply.text and "two.test" not in reply.text
     assert client.get("/api/requests/servers").json()["media_types"] == ["movie"]
+
+
+def test_title_details_are_read_only_when_asked(server: Server) -> None:
+    movie = {"id": 3, "tmdbId": MOVIE.tmdb, "hasFile": True, "monitored": True, "added": "2026-12-01T10:00:00Z", "inCinemas": "0001-01-01T00:00:00Z",
+             "digitalRelease": "2022-01-02T00:00:00Z", "qualityProfileId": 4, "movieFile": {"size": 9, "dateAdded": "2026-12-02T10:00:00Z", "quality": {"quality": {"name": "Bluray-1080p"}}}}
+    server.on("GET", "/api/v3/movie", [movie])
+    server.on("GET", "/api/v3/queue/details", [])
+    assert "quality" not in Radarr(ARR).status(MOVIE) and not server.sent("GET", "queue")
+    full = Radarr(ARR).status(MOVIE, full=True)
+    assert (full["state"], full["quality"], full["size"], full["downloaded"], full["cinema"], full["digital"], full["profile_id"]) == ("available", "Bluray-1080p", 9, "2026-12-02", "", "2022-01-02", 4)
+    assert len(server.sent("GET", "queue")) == 1
+
+
+def test_a_season_pack_is_one_download_with_all_its_episodes(server: Server) -> None:
+    row = {"downloadId": "pack", "seasonNumber": 2, "size": 10, "sizeleft": 5}
+    server.on("GET", "/api/v3/queue/details", [{**row, "id": 1, "episodeId": 11}, {**row, "id": 2, "episodeId": 12}, {"id": 3, "episodeId": 13, "episode": {"seasonNumber": 0, "episodeNumber": 4, "title": "Extra", "airDate": "2020-01-02"}}])
+    found = Sonarr(ARR).downloads(5)
+    assert [(entry["id"], entry["episodes"], entry["seasons"]) for entry in found] == [(1, [11, 12], [2]), (3, [13], [])]
+    assert [entry["episode"] for entry in found] == [None, {"season": 0, "number": 4, "title": "Extra", "date": "2020-01-02"}]
+    assert server.sent("GET", "queue")[0]["params"] == {"seriesId": 5, "includeEpisode": "true"}
+
+
+OWN_SERIES = {"id": 5, "tvdbId": SHOW.tvdb, "monitored": True, "seasons": [{"seasonNumber": 1, "monitored": True}, {"seasonNumber": 2, "monitored": True}]}
+
+
+def test_season_episodes_show_their_file_also_on_older_servers(server: Server) -> None:
+    server.on("GET", "/api/v3/series", [OWN_SERIES])
+    episode = {"seasonNumber": 1, "monitored": True, "airDateUtc": "2020-01-01T00:00:00Z"}
+    server.on("GET", "/api/v3/episode", [
+        {**episode, "id": 12, "episodeNumber": 2}, {**episode, "id": 11, "episodeNumber": 1, "hasFile": True, "episodeFileId": 8},
+        {**episode, "id": 13, "episodeNumber": 3, "airDateUtc": "2999-01-01T00:00:00Z"}, {**episode, "id": 14, "episodeNumber": 4, "monitored": False}, {**episode, "id": 21, "seasonNumber": 2},
+    ])
+    server.on("GET", "/api/v3/episodefile", [{"id": 8, "size": 70, "quality": {"quality": {"name": "WEBDL-720p"}}}])
+    rows = Sonarr(ARR).episodes(SHOW, 1)
+    assert [(row["number"], row["state"], row["quality"], row["size"]) for row in rows] == [(1, "available", "WEBDL-720p", 70), (2, "missing", "", 0), (3, "requested", "", 0), (4, "not_monitored", "", 0)]
+
+
+def test_monitoring_changes_only_what_was_asked(server: Server) -> None:
+    listed = [{"id": 11, "seasonNumber": 1, "monitored": True}, {"id": 21, "seasonNumber": 2, "monitored": True}]
+    server.on("GET", "/api/v3/series", [json.loads(json.dumps(OWN_SERIES))])
+    server.on("GET", "/api/v3/episode", listed)
+    for path in ("/api/v3/series/5", "/api/v3/series/editor", "/api/v3/episode/monitor"):
+        server.on("PUT", path, {})
+    sonarr = Sonarr(ARR)
+    assert sonarr.set_monitored(SHOW, False, seasons=[2]).outcome == "updated"
+    assert [row["monitored"] for row in server.sent("PUT", "series/5")[0]["json"]["seasons"]] == [True, False]
+    assert server.sent("PUT", "episode/monitor")[0]["json"] == {"episodeIds": [21], "monitored": False}
+    assert sonarr.set_monitored(SHOW, False, episodes=[11, 999]).outcome == "updated"
+    assert server.sent("PUT", "episode/monitor")[1]["json"] == {"episodeIds": [11], "monitored": False}
+    assert sonarr.set_monitored(SHOW, True, episodes=[999]).reason == "episode_missing"
+    assert sonarr.set_monitored(SHOW, False).outcome == "updated"
+    assert server.sent("PUT", "series/editor")[0]["json"] == {"seriesIds": [5], "monitored": False}
+    assert not server.sent("POST")
+
+
+def test_a_download_is_cancelled_only_for_its_own_title(server: Server) -> None:
+    server.on("GET", "/api/v3/series", [OWN_SERIES])
+    server.on("GET", "/api/v3/queue/details", [{"id": 4, "downloadId": "x", "episodeId": 11, "seasonNumber": 1}, {"id": 5, "downloadId": "x", "episodeId": 12, "seasonNumber": 1}])
+    server.on("DELETE", "/api/v3/queue/4", {})
+    server.on("POST", "/api/v3/command", {})
+    sonarr = Sonarr(ARR)
+    assert sonarr.cancel(SHOW, 77, again=False).reason == "download_gone" and not server.sent("DELETE")
+    assert sonarr.cancel(SHOW, 4, again=False).searching is False
+    assert server.sent("DELETE")[0]["params"]["blocklist"] == "false" and not server.sent("POST")
+    assert sonarr.cancel(SHOW, 4, again=True).searching is True
+    assert server.sent("DELETE")[1]["params"]["blocklist"] == "true"
+    assert server.sent("POST")[0]["json"] == {"name": "SeasonSearch", "seriesId": 5, "seasonNumber": 1}
+
+
+def test_releases_never_carry_their_download_address(server: Server) -> None:
+    row = {"guid": "g", "indexerId": 2, "title": "R", "downloadUrl": "http://indexer/secret-key", "quality": {"quality": {"name": "HD"}}, "protocol": "torrent", "seeders": 4}
+    server.on("GET", "/api/v3/movie", [{"id": 3, "tmdbId": MOVIE.tmdb}])
+    server.on("GET", "/api/v3/release", [{**row, "rejected": True, "rejections": ["Too big"]}, {**row, "guid": "h", "protocol": "usenet"}, {"title": "broken"}])
+    found = Radarr(ARR).releases(MOVIE)
+    assert [(entry["guid"], entry["rejected"], entry["seeders"]) for entry in found] == [("h", False, None), ("g", True, 4)]
+    assert "secret-key" not in json.dumps(found)
+    server.on("POST", "/api/v3/release", (404, {"message": "gone"}))
+    assert Radarr(ARR).grab("g", 2).reason == "release_gone"
+    server.on("GET", "/api/v3/qualityprofile", [{"id": 4}])
+    assert Radarr(ARR).set_quality(MOVIE, 9).reason == "quality_profile_missing" and not server.sent("PUT")
+
+
+def test_extra_tools_are_for_administrators(titles: tuple[TestClient, dict[str, Any], Server]) -> None:
+    client, person, server = titles
+    server.on("GET", "/api/v3/movie", [{"id": 3, "tmdbId": 438631, "monitored": True}])
+    server.on("PUT", "/api/v3/movie/editor", {})
+    body = {"server": "RADARR:RADARR-P01", "media_type": "movie", "tmdb": 438631, "op": "monitor", "monitored": False}
+    assert client.post("/api/requests/manage", json=body).json()["ok"] is True
+    assert client.post("/api/requests/manage", json={**body, "op": "delete"}).json()["error"] == "wrong_action"
+    person["user"], server.calls = KID, []
+    assert client.post("/api/requests/manage", json=body).status_code == 403
+    assert client.get("/api/requests/releases?server=RADARR:RADARR-P01&media_type=movie&tmdb=438631").status_code == 403
+    assert client.get("/api/requests/episodes?server=SONARR:default&tmdb=1&season=1").json()["ok"] is False
+    assert not server.calls
 
 
 def test_without_servers_nothing_is_contacted(titles: tuple[TestClient, dict[str, Any], Server]) -> None:

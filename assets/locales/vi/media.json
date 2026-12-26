@@ -764,7 +764,8 @@
         "unconfirmed": "{{name}} chưa xác nhận. Bạn có thể thử lại, không có gì bị thêm hai lần.",
         "notAllowed": "Bạn không thể dùng {{name}}.",
         "refused": "{{name}} đã từ chối.",
-        "unreachable": "Không kết nối được với {{name}}. Hãy kiểm tra trong Cài đặt > Kết nối."
+        "unreachable": "Không kết nối được với {{name}}. Hãy kiểm tra trong Cài đặt > Kết nối.",
+        "gone": "Mục đó không còn nữa. Hãy làm mới và thử lại."
       },
       "partly": "Đã tải một phần",
       "notOn": "Không có trên {{name}}",
@@ -797,7 +798,46 @@
         "notStarted": "Không thể bắt đầu tải xuống. Hãy thử lại.",
         "notLoaded": "Không thể tải danh sách máy chủ. Hãy thử lại."
       },
-      "unreadShort": "Không thể đọc {{name}}"
+      "unreadShort": "Không thể đọc {{name}}",
+      "panel": {
+        "checking": "Đang kiểm tra các máy chủ tải xuống...",
+        "failed": "Không thể tải trạng thái tải xuống.",
+        "downloading": "Đang tải xuống",
+        "searchMissing": "Tìm các tập còn thiếu",
+        "searchAgain": "Tìm lại",
+        "searching": "Đang tìm bản tải xuống.",
+        "whenAired": "Nội dung này chưa phát hành. Nó sẽ được tải xuống khi phát hành.",
+        "added": "Đã thêm {{date}}",
+        "monitorStart": "Bắt đầu theo dõi",
+        "monitorStop": "Ngừng theo dõi",
+        "monitorOn": "Hiện đang được theo dõi.",
+        "monitorOff": "Không còn được theo dõi.",
+        "quality": "Cấu hình chất lượng",
+        "qualitySaved": "Đã đổi cấu hình chất lượng. Áp dụng cho các lượt tải mới.",
+        "pickRelease": "Chọn bản phát hành",
+        "releasesLoading": "Đang hỏi các trình lập chỉ mục. Việc này có thể mất một phút.",
+        "releasesNone": "Không tìm thấy bản phát hành nào.",
+        "skips": "{{name}} sẽ bỏ qua bản này: {{reason}}",
+        "grab": "Tải bản phát hành này",
+        "sent": "Đã gửi đến trình tải xuống của bạn.",
+        "showAll": "Hiện tất cả {{count}}",
+        "age_one": "{{count}} ngày trước",
+        "age_other": "{{count}} ngày trước",
+        "seeders_one": "{{count}} seeder",
+        "seeders_other": "{{count}} seeder",
+        "cancel": "Hủy tải xuống",
+        "cancelAsk": "Hủy lượt tải này? Phần đã tải sẽ bị xóa.",
+        "cancelled": "Đã hủy tải xuống.",
+        "retry": "Hủy và thử bản khác",
+        "retryAsk": "Hủy lượt tải này, bỏ qua bản phát hành này từ nay và tìm bản khác?",
+        "notAired": "Chưa phát sóng",
+        "episodesFailed": "Không thể tải danh sách tập.",
+        "now": "Đang tải xuống",
+        "more": "Tùy chọn khác",
+        "stepCinema": "Ra rạp",
+        "stepDigital": "Bản kỹ thuật số",
+        "stepDisc": "Bản đĩa"
+      }
     }
   },
   "tracker": {

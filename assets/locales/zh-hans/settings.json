@@ -1334,10 +1334,14 @@
         "routeN": "播放监控路由 {{id}}",
         "aRoute": "一个播放监控路由",
         "webhook": "{{source}} 事件回调（{{side}}）",
+        "captureN": "快照调度 {{n}}",
+        "playlistN": "播放列表端点 {{name}}",
+        "playlists_one": "{{count}} 个播放列表端点",
+        "playlists_other": "{{count}} 个播放列表端点",
         "unknown": "一个未知的设置",
         "connection": "{{name}} 连接",
         "instance": "{{name}} 实例 {{inst}}",
-        "cannotDelete": "无法删除 {{subject}}，因为它被 {{details}} 使用中。请先从同步配对、播放监控或事件回调中移除此实例。"
+        "cannotDelete": "无法删除 {{subject}}，因为它被 {{details}} 使用中。请先从同步配对、播放监控、事件回调、调度或播放列表中移除此实例。"
       },
       "reconnect": "重新连接",
       "wait": {
@@ -1970,6 +1974,7 @@
       "notAccessible": "无法访问",
       "notOnServer": "{{value}}（服务器上已不存在）",
       "useFor": "此服务器用于",
+      "useForHint": "下载这些内容时，CrossWatch 会自动为您选择此服务器。",
       "uses": {
         "radarr": {
           "standard": "电影",
@@ -3085,6 +3090,7 @@
       "chooseProvider": "下一步：为 {{name}} 选择服务",
       "configuredProvider": "为 {{name}} 选择已设置的服务",
       "configuredInstance": "{{name}}：请选择已设置的服务实例。",
+      "missingInstance": "{{name}}：此服务实例已不存在。请选择其他实例。",
       "chooseFeature": "下一步：为 {{name}} 选择功能",
       "featureUnsupported": "{{name}}：{{feature}} 不适用于 {{provider}}",
       "noRoutes": "没有为事件触发设置已启用的播放监控或事件回调路由。",

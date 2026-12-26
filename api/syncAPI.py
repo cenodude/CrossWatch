@@ -20,6 +20,7 @@ from cw_platform.modules_registry import get_sync_module_path_by_name, sync_prov
 from cw_platform.access_policy import filter_pairs_for_profile, filter_pairs_for_user, managed_profile_id, managed_profile_instances, pair_ids_for_user, request_user, requested_assign_profile, user_can_access_pair
 from cw_platform.identity_links import clean_identity_map
 from cw_platform.provider_instances import DEFAULT_OVERVIEW_SCOPE, list_user_profiles, normalize_overview_scope, normalize_user_profile_id
+from cw_platform.provider_usage import find_pair_schedule_usage, pair_conflict_payload
 from cw_platform.local_db.legacy_files import LAST_SYNC_JSON
 from cw_platform.memory_release import clear_caches, release_memory
 from cw_platform.reason_labels import friendly_reason, reason_hint, reason_message
@@ -2906,7 +2907,7 @@ def _purge_pair_state(pair_id: str, scopes: Sequence[str] = ()) -> dict[str, Any
     return {'removed': removed, 'errors': errors}
 
 @router.delete("/pairs/{pair_id}", dependencies=[Depends(_pair_mutation_guard)])
-def api_pairs_delete(pair_id: str, purge_state: bool = True, request: Request = cast(Request, None)) -> dict[str, Any]:
+def api_pairs_delete(pair_id: str, purge_state: bool = True, request: Request = cast(Request, None)) -> Any:
     load_config, save_config = _env()
     state = {"removed": [], "errors": []}
     try:
@@ -2917,6 +2918,9 @@ def api_pairs_delete(pair_id: str, purge_state: bool = True, request: Request = 
             return {"ok": False, "error": "profile_scope_denied"}
         if pair is not None and _playlist_managed_pair(pair):
             return {"ok": False, "error": "playlist_managed_pair"}
+        usages = find_pair_schedule_usage(cfg, pair_id) if pair is not None else []
+        if usages:
+            return JSONResponse(pair_conflict_payload(pair_id, usages), status_code=409)
         scopes: list[str] = []
         if purge_state and pair is not None:
             try:

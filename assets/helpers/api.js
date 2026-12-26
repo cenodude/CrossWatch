@@ -144,11 +144,22 @@
   async function j(url, opt = {}, ms = 9000){
     const r = await f(url, opt, ms);
     if (r.status === 409 && opt.method === "DELETE" && String(url).startsWith("/api/pairs/")) {
-      (window.CW?.MobileUI?.notice || window.alert)(T("common.api.busyDelete"));
+      const data = await r.json().catch(() => null);
+      (window.CW?.MobileUI?.notice || window.alert)(pairInUseMessage(data) || T("common.api.busyDelete"));
     }
     if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
     const ct = r.headers.get('content-type') || '';
     return ct.includes('json') ? r.json() : r.text();
+  }
+
+  function pairInUseMessage(data){
+    if (data?.error !== "pair_in_use") return "";
+    const names = { timed_step: "scheduler.stepN", workflow: "scheduler.workflowN", event_trigger: "scheduler.mobile.triggerN" };
+    const details = (Array.isArray(data.usages) ? data.usages : []).map((usage) => {
+      const name = names[usage?.feature] ? T(names[usage.feature], { n: String(usage.number || "") }) : String(usage?.label || "");
+      return usage?.enabled ? name : `${name} ${T("scheduler.disabledParen")}`;
+    }).join(", ");
+    return T("common.api.pairInUse", { details });
   }
 
   const _memo = new Map();
@@ -321,5 +332,5 @@
   document.addEventListener('config-saved', () => invalidate());
   window.addEventListener('auth-changed', () => invalidate());
 
-  Object.assign(NS, { API: { j, f, Config, Pairs, Providers, Metadata, Scheduling, Watch, Status, Insights, Settings }, Cache });
+  Object.assign(NS, { API: { j, f, pairInUseMessage, Config, Pairs, Providers, Metadata, Scheduling, Watch, Status, Insights, Settings }, Cache });
 })();

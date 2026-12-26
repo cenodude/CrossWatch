@@ -53,6 +53,7 @@ def _details(cfg: Mapping[str, Any], kind: str, inst: str) -> dict[str, Any]:
         "settings": service.settings_of(kind, block),
         "options": {},
         "problems": [],
+        "several": len(service.list_servers(cfg, kind)) > 1,
     }
     if kind == "sonarr":
         out["trackers"] = dropped.trackers(cfg)

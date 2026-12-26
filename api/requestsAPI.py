@@ -18,7 +18,7 @@ from cw_platform.config_base import load_config
 from cw_platform.provider_instances import normalize_instance_id
 from services import action_jobs
 from services.request_servers import dropped, library, service
-from services.request_servers.base import FAILED, MAX_ID, Choices, RequestServerError, Result, Title, as_int, as_rows
+from services.request_servers.base import FAILED, MAX_ID, NOT_REQUESTED, Choices, RequestServerError, Result, Title, as_int, as_rows
 
 router = APIRouter(prefix="/api/requests", tags=["requests"])
 NO_STORE = {"Cache-Control": "no-store"}
@@ -77,13 +77,16 @@ def api_requests_library_refresh(request: Request = cast(Request, None)) -> JSON
 
 def _download(row: Mapping[str, Any], admin: bool) -> dict[str, Any]:
     problem = str(row.get("problem") or "")
-    return {"percent": row.get("percent"), "time_left": row.get("time_left"), "stuck": bool(problem), "problem": problem if admin else ""}
+    shown = {key: row.get(key) for key in ("percent", "time_left", "episodes", "seasons", "episode")}
+    return {**shown, "stuck": bool(problem), "problem": problem if admin else "", **({"id": row.get("id"), "name": row.get("name")} if admin else {})}
 
 
 @router.get("/title")
 def api_requests_title(
     media_type: str = Query(..., max_length=20),
     tmdb: int = Query(..., ge=1, le=MAX_ID),
+    full: bool = Query(False),
+    saved: bool = Query(False),
     request: Request = cast(Request, None),
 ) -> JSONResponse:
     kind = _media_type(media_type)
@@ -93,12 +96,16 @@ def api_requests_title(
     servers = service.servers_for(cfg, user, kind)
     if not servers:
         return _reply({"ok": True, "servers": []})
+    if saved:
+        known: dict[str, Any] = {"type": kind, "tmdb": tmdb}
+        library.attach(cfg, user, [known], absent=NOT_REQUESTED)
+        return _reply({"ok": True, "saved": known.get("download", "")})
     title, admin = service.complete_title(Title(kind, tmdb=tmdb)), service.is_admin(user)
 
     def read(server: service.Server) -> dict[str, Any]:
         row = service.server_row(server)
         try:
-            state = server.client().status(title)
+            state = server.client().status(title, full=full)
         except RequestServerError as exc:
             return {**row, "state": "unavailable", "error": exc.code}
         library.remember(server, title, state)
@@ -153,6 +160,41 @@ def api_requests_seasons(
     return _reply({"ok": True, "seasons": rows})
 
 
+@router.get("/episodes")
+def api_requests_season_episodes(
+    server: str = Query(..., max_length=80),
+    tmdb: int = Query(..., ge=1, le=MAX_ID),
+    season: int = Query(..., ge=0, le=100000),
+    request: Request = cast(Request, None),
+) -> JSONResponse:
+    try:
+        rows = service.season_episodes(load_config() or {}, request_user(request), *_server_id(server), Title("show", tmdb=tmdb), season)
+    except RequestServerError as exc:
+        return _failed(exc.code, 200)
+    return _reply({"ok": True, "episodes": rows})
+
+
+@router.get("/releases")
+def api_requests_releases(
+    server: str = Query(..., max_length=80),
+    media_type: str = Query(..., max_length=20),
+    tmdb: int = Query(..., ge=1, le=MAX_ID),
+    season: int | None = Query(None, ge=0, le=100000),
+    episode: int = Query(0, ge=0, le=MAX_ID),
+    request: Request = cast(Request, None),
+) -> JSONResponse:
+    user, kind = request_user(request), _media_type(media_type)
+    if not service.is_admin(user):
+        return _failed("admin_required", 403)
+    if not kind:
+        return _failed("wrong_media_type")
+    try:
+        rows = service.title_releases(load_config() or {}, user, *_server_id(server), Title(kind, tmdb=tmdb), season, episode)
+    except RequestServerError as exc:
+        return _failed(exc.code, 200)
+    return _reply({"ok": True, "releases": rows})
+
+
 @router.get("/options")
 def api_requests_options(server: str = Query(..., max_length=80), request: Request = cast(Request, None)) -> JSONResponse:
     if not service.is_admin(request_user(request)):
@@ -203,6 +245,36 @@ def _result_row(identity: tuple[str, str], result: Result, what: str, admin: boo
     if not admin:
         out["message"] = ""
     return out
+
+
+def _management(payload: Mapping[str, Any]) -> tuple[str, Callable[[Any, Title], Result]] | None:
+    op, number = str(payload.get("op") or ""), as_int(payload.get("id"))
+    if op == "monitor" and isinstance(payload.get("monitored"), bool):
+        on, seasons, episodes = payload["monitored"], _numbers(payload.get("seasons")), _numbers(payload.get("episodes"))
+        return f"monitoring {'on' if on else 'off'}", lambda client, title: client.set_monitored(title, on, seasons, episodes)
+    if op in ("cancel", "retry") and number > 0:
+        return f"{op} download", lambda client, title: client.cancel(title, number, again=op == "retry")
+    if op == "quality" and number > 0:
+        return "quality profile", lambda client, title: client.set_quality(title, number)
+    guid = str(payload.get("guid") or "")
+    if op == "grab" and guid and number > 0:
+        return "release", lambda client, _title: client.grab(guid, number)
+    return None
+
+
+@router.post("/manage")
+def api_requests_manage(payload: dict[str, Any] = Body(...), request: Request = cast(Request, None)) -> JSONResponse:
+    user = request_user(request)
+    if not service.is_admin(user):
+        return _failed("admin_required", 403)
+    kind, tmdb, wanted = _media_type(payload.get("media_type")), as_int(payload.get("tmdb")), _management(payload)
+    if not kind or tmdb <= 0:
+        return _failed("title_required")
+    if wanted is None:
+        return _failed("wrong_action")
+    identity, (what, run) = _server_id(payload.get("server")), wanted
+    result = service.manage_title(load_config() or {}, user, *identity, Title(kind, tmdb=tmdb), run)
+    return _reply(_result_row(identity, result, f"{what}, {kind} tmdb:{tmdb}", True))
 
 
 @router.post("/episodes")

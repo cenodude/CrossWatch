@@ -170,7 +170,8 @@
       "actions": "Acties"
     },
     "api": {
-      "busyDelete": "Er loopt een sync of databaseonderhoud. Wacht tot dat klaar is en verwijder het paar daarna opnieuw."
+      "busyDelete": "Er loopt een sync of databaseonderhoud. Wacht tot dat klaar is en verwijder het paar daarna opnieuw.",
+      "pairInUse": "Kan dit paar niet verwijderen omdat de planner het gebruikt: {{details}}. Verwijder het eerst uit de geavanceerde planner."
     },
     "profileSelect": {
       "default": "Standaard"

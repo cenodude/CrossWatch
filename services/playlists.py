@@ -3,6 +3,7 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import copy
 import json
 import os
 import re
@@ -1661,6 +1662,21 @@ def upsert_mapping(cfg: dict[str, Any], payload: Mapping[str, Any]) -> dict[str,
     return {"ok": True, "mapping": out, "created": True, "pair_id": pair_id}
 
 
+def _mapping_pair_conflict(cfg: Mapping[str, Any], mapping_id: str) -> dict[str, Any] | None:
+    from cw_platform.provider_usage import find_pair_schedule_usage, pair_conflict_payload
+
+    trial: dict[str, Any] = {"pairs": copy.deepcopy(cfg.get("pairs"))}
+    _remove_mapping_from_pairs(trial, mapping_id)
+    kept = {str(pair.get("id") or "") for pair in _cfg_pairs(trial) if isinstance(pair, Mapping)}
+    for pair in _cfg_pairs(cfg):
+        pair_id = str(pair.get("id") or "") if isinstance(pair, Mapping) else ""
+        if pair_id and pair_id not in kept:
+            usages = find_pair_schedule_usage(cfg, pair_id)
+            if usages:
+                return pair_conflict_payload(pair_id, usages)
+    return None
+
+
 def delete_mapping(cfg: dict[str, Any], mapping_id: str) -> dict[str, Any]:
     mid = str(mapping_id or "").strip()
     root = runner.pl_root(cfg, create=True)
@@ -1671,6 +1687,9 @@ def delete_mapping(cfg: dict[str, Any], mapping_id: str) -> dict[str, Any]:
             break
     if target is None:
         return {"ok": False, "error": "mapping not found"}
+    conflict = _mapping_pair_conflict(cfg, mid)
+    if conflict:
+        return conflict
     resolved = runner.resolve_mapping(cfg, target)
     if resolved:
         try:

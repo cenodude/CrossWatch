@@ -120,3 +120,13 @@ test("no popup or no url reports a blocked popup", () => {
   assert.equal(Shared.showWaitCode(null, { code: "X", url: "https://a.example/" }), false);
   assert.equal(Shared.showWaitCode(Shared.openWaitWindow("Plex", "", "PLEX"), { code: "X" }), false);
 });
+
+test("delete warnings name capture schedules and playlist endpoints", () => {
+  const { Shared } = setup();
+  const message = (usage) => Shared.providerUsageMessage({ status: 409, data: { error: "provider_in_use", provider: "trakt", instance: "TRAKT-P01", usages: [usage] } });
+
+  assert.match(message({ feature: "capture", number: 2, enabled: true }), /used by Capture schedule 2\. /);
+  assert.match(message({ feature: "capture", number: 2, enabled: false }), /used by Capture schedule 2 \(disabled\)\. /);
+  assert.match(message({ feature: "playlist", count: 1, name: "Favorites" }), /used by Playlist endpoint Favorites\. /);
+  assert.match(message({ feature: "playlist", count: 3, name: "" }), /used by 3 playlist endpoints\. /);
+});

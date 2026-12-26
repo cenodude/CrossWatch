@@ -104,7 +104,7 @@
       const tags = options.tags || [];
       const problems = (data.problems || []).map((code) => `<li>${esc(errorText(kind, code))}</li>`).join("");
       host.innerHTML = `${problems ? `<ul class="cw-rs-problems" role="status">${problems}</ul>` : ""}
-        <fieldset class="cw-rs-choices"><legend>${RH("useFor")}</legend><div>${spec.uses.map((use) => `<label class="cw-rs-chip"><input type="checkbox" data-rs-use="${use}"${(settings.use_for || []).includes(use) ? " checked" : ""}><span>${TH(`connections.requests.uses.${kind}.${use}`)}</span></label>`).join("")}</div></fieldset>
+        ${data.several ? `<fieldset class="cw-rs-choices" data-rs-uses><legend>${RH("useFor")}</legend><small class="cw-rs-note">${RH("useForHint")}</small><div>${spec.uses.map((use) => `<label class="cw-rs-chip"><input type="checkbox" data-rs-use="${use}"${(settings.use_for || []).includes(use) ? " checked" : ""}><span>${TH(`connections.requests.uses.${kind}.${use}`)}</span></label>`).join("")}</div></fieldset>` : ""}
         <div class="grid2">
           ${fieldHtml(id("root_folder"), RH("rootFolder"), selectHtml("root_folder", folders, settings.root_folder, R("choose")))}
           ${fieldHtml(id("quality_profile_id"), RH("qualityProfile"), selectHtml("quality_profile_id", qualities, settings.quality_profile_id || "", R("choose")))}
@@ -117,7 +117,7 @@
         ${checkHtml(id("search_on_add"), RH("searchOnAdd"), settings.search_on_add !== false)}
         ${spec.types ? checkHtml(id("season_folders"), RH("seasonFolders"), settings.season_folders !== false) : ""}`;
       if (spec.types) {
-        host.querySelector('[data-rs-use="anime"]').addEventListener("change", (event) => {
+        host.querySelector('[data-rs-use="anime"]')?.addEventListener("change", (event) => {
           const type = el(id("series_type"));
           if (event.target.checked && type.value === "standard" && !host.querySelector('[data-rs-use="standard"]').checked) {
             type.value = "anime";
@@ -216,7 +216,7 @@
       const value = (leaf) => txt(el(id(leaf))?.value);
       const list = (attr) => Array.from(host.querySelectorAll(`[${attr}]:checked`)).map((node) => node.getAttribute(attr));
       const out = {
-        use_for: list("data-rs-use"), monitor: value("monitor"), search_on_add: !!el(id("search_on_add"))?.checked,
+        ...(host.querySelector("[data-rs-uses]") ? { use_for: list("data-rs-use") } : {}), monitor: value("monitor"), search_on_add: !!el(id("search_on_add"))?.checked,
         tags: list("data-rs-tag").map(Number),
       };
       if (value("root_folder")) out.root_folder = value("root_folder");

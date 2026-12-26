@@ -1,5 +1,5 @@
 # cw_platform/provider_usage.py
-# CrossWatch - Central usage detection for provider profiles referenced by sync and scrobbling.
+# CrossWatch - Central usage detection for provider profiles referenced by sync, scrobbling, scheduling and playlists.
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
@@ -12,6 +12,8 @@ from cw_platform.value_coercion import coerce_bool
 
 __all__ = [
     "find_provider_usage",
+    "find_pair_schedule_usage",
+    "pair_conflict_payload",
     "provider_in_use",
     "usage_conflict_payload",
     "describe_usage",
@@ -204,6 +206,58 @@ def _pair_usage(cfg: Mapping[str, Any], provider: str, instance: str) -> list[di
     return out
 
 
+def _capture_usage(cfg: Mapping[str, Any], provider: str, instance: str) -> list[dict[str, Any]]:
+    advanced = _dict(_dict(cfg.get("scheduling")).get("advanced"))
+    jobs = advanced.get("capture_jobs") or advanced.get("captureJobs")
+    if not isinstance(jobs, list):
+        return []
+
+    plan_enabled = coerce_bool(advanced.get("enabled"))
+    out: list[dict[str, Any]] = []
+    for index, job in enumerate(jobs):
+        if not isinstance(job, Mapping) or provider_key(str(job.get("provider") or "")) != provider:
+            continue
+        if normalize_instance_id(job.get("instance") or job.get("instance_id") or job.get("profile")) != instance:
+            continue
+        out.append(
+            {
+                "feature": "capture",
+                "role": "source",
+                "job_id": str(job.get("id") or "").strip(),
+                "number": index + 1,
+                "enabled": plan_enabled and coerce_bool(job.get("active"), True),
+                "label": f"Capture schedule {index + 1}",
+            }
+        )
+    return out
+
+
+def _playlist_usage(cfg: Mapping[str, Any], provider: str, instance: str) -> list[dict[str, Any]]:
+    endpoints = _dict(cfg.get("playlists")).get("endpoints")
+    if not isinstance(endpoints, list):
+        return []
+
+    names = [
+        str(ep.get("name") or ep.get("playlist_name") or ep.get("id") or "").strip()
+        for ep in endpoints
+        if isinstance(ep, Mapping)
+        and provider_key(str(ep.get("provider") or "")) == provider
+        and normalize_instance_id(ep.get("instance")) == instance
+    ]
+    if not names:
+        return []
+    return [
+        {
+            "feature": "playlist",
+            "role": "endpoint",
+            "count": len(names),
+            "name": names[0] if len(names) == 1 else "",
+            "enabled": True,
+            "label": "Playlist endpoint" if len(names) == 1 else f"{len(names)} playlist endpoints",
+        }
+    ]
+
+
 def find_provider_usage(
     cfg: dict[str, Any],
     provider: str,
@@ -219,7 +273,51 @@ def find_provider_usage(
     usages.extend(_pair_usage(cfg_map, prov, inst))
     usages.extend(_watcher_usage(cfg_map, prov, inst))
     usages.extend(_webhook_usage(cfg_map, prov, inst))
+    usages.extend(_capture_usage(cfg_map, prov, inst))
+    usages.extend(_playlist_usage(cfg_map, prov, inst))
     return usages
+
+
+def find_pair_schedule_usage(cfg: Mapping[str, Any], pair_id: Any) -> list[dict[str, Any]]:
+    wanted = str(pair_id or "").strip()
+    advanced = _dict(_dict(_dict(cfg).get("scheduling")).get("advanced"))
+    if not wanted or not advanced:
+        return []
+    plan_enabled = coerce_bool(advanced.get("enabled"))
+    out: list[dict[str, Any]] = []
+
+    def rows(*keys: str) -> list[tuple[int, dict[str, Any]]]:
+        raw = next((advanced[key] for key in keys if advanced.get(key)), [])
+        return [(index + 1, dict(row)) for index, row in enumerate(raw) if isinstance(row, Mapping)] if isinstance(raw, list) else []
+
+    def add(kind: str, number: int, active: bool, label: str) -> None:
+        out.append({"feature": kind, "number": number, "enabled": plan_enabled and active, "label": f"{label} {number}"})
+
+    for number, job in rows("jobs"):
+        if str(job.get("pair_id") or "").strip() == wanted:
+            add("timed_step", number, coerce_bool(job.get("active"), True), "Timed step")
+    for number, workflow in rows("workflows"):
+        steps = workflow.get("steps")
+        used = [step for step in steps if isinstance(step, Mapping) and str(step.get("pair_id") or "").strip() == wanted] if isinstance(steps, list) else []
+        if used:
+            active = coerce_bool(workflow.get("active"), True) and any(coerce_bool(step.get("active"), True) for step in used)
+            add("workflow", number, active, "Workflow")
+    for number, rule in rows("event_rules", "eventRules"):
+        action = _dict(rule.get("action"))
+        if str(action.get("pair_id") or action.get("pairId") or rule.get("pair_id") or "").strip() == wanted:
+            add("event_trigger", number, coerce_bool(rule.get("active"), True), "Event trigger")
+    return out
+
+
+def pair_conflict_payload(pair_id: Any, usages: list[dict[str, Any]]) -> dict[str, Any]:
+    details = ", ".join(f"{u['label']}{'' if u.get('enabled') else ' (disabled)'}" for u in usages)
+    return {
+        "ok": False,
+        "error": "pair_in_use",
+        "pair_id": str(pair_id or ""),
+        "usages": usages,
+        "message": f"Cannot delete this pair because the scheduler uses it: {details}. Remove it from the advanced scheduler first.",
+    }
 
 
 def provider_in_use(cfg: dict[str, Any], provider: str, instance_id: str = "default") -> bool:
@@ -246,6 +344,12 @@ def describe_usage(usage: Mapping[str, Any]) -> str:
         if role == "sink":
             return f"{source} webhook (destination)"
         return f"{source} webhook (source)"
+    if feature == "capture":
+        state = "" if usage.get("enabled") else " (disabled)"
+        return f"{usage.get('label') or 'a capture schedule'}{state}"
+    if feature == "playlist":
+        name = str(usage.get("name") or "").strip()
+        return f"Playlist endpoint {name}" if name else str(usage.get("label") or "a playlist endpoint")
     return str(usage.get("label") or "an unknown configuration")
 
 
@@ -260,7 +364,7 @@ def usage_conflict_payload(
     subject = _label(prov, inst)
     message = (
         f"Cannot delete {subject} because it is used by {', '.join(details)}. "
-        "Remove this instance from Sync pairs, Watcher, or Webhooks first."
+        "Remove this instance from Sync pairs, Watcher, Webhooks, Scheduler, or Playlists first."
         if details
         else f"Cannot delete {subject}."
     )

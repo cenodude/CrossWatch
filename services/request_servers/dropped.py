@@ -142,10 +142,10 @@ def _apply(server: service.Server, dropped: dict[str, Title], pending: set[str],
             start[item_id] = series
     if stop:
         request_dropped.save(base, place, address, [(key, row._replace(state=SENDING)) for key, row in rows.items() if row.item_id in stop])
-        client.set_monitored(sorted(stop), False)
+        client.set_series_monitored(sorted(stop), False)
     request_dropped.save(base, place, address, rows.items())
     if start:
-        client.set_monitored(sorted(start), True)
+        client.set_series_monitored(sorted(start), True)
     request_dropped.remove(base, place, resumed)
     for changed, monitored in ((stop, False), (start, True)):
         for item_id, series in changed.items():

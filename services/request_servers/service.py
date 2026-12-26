@@ -91,6 +91,8 @@ def servers_for(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, media_ty
 
 
 def preselect(servers: list[Server], *, anime: bool = False) -> list[Server]:
+    if len(servers) == 1:
+        return list(servers)
     for use in (("anime", "standard") if anime else ("standard",)):
         match = next((server for server in servers if use in server.uses), None)
         if match is not None:
@@ -326,6 +328,26 @@ def monitor_episodes(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, kin
     except RequestServerError as exc:
         return Result(FAILED, reason=exc.code)
     return server.client().monitor_episodes(ids)
+
+
+def manage_title(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, kind: Any, instance: Any, title: Title, run: Callable[[Any, Title], Result]) -> Result:
+    if not is_admin(user):
+        return Result(FAILED, reason="admin_required")
+    try:
+        server = _allowed_server(cfg, user, kind, instance, title.media_type)
+        return run(server.client(), complete_title(title))
+    except RequestServerError as exc:
+        return Result(FAILED, reason=exc.code, message=exc.message)
+
+
+def title_releases(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, kind: Any, instance: Any, title: Title, season: int | None, episode: int) -> list[dict[str, Any]]:
+    server = _allowed_server(cfg, user, kind, instance, title.media_type)
+    return server.client().releases(complete_title(title), season, episode)
+
+
+def season_episodes(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, kind: Any, instance: Any, title: Title, season: int) -> list[dict[str, Any]]:
+    server = _allowed_server(cfg, user, kind, instance, "show")
+    return server.client().episodes(complete_title(title), season)
 
 
 def title_status(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, kind: Any, instance: Any, title: Title) -> dict[str, Any]:

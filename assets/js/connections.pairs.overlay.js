@@ -209,7 +209,12 @@
     }
     await Promise.all(mappings.map((mapping) => fetch(`/api/playlists/mappings/${encodeURIComponent(mapping.id)}`, {
       method: "DELETE",
-    }).then((r) => r.ok ? r.json() : Promise.reject(new Error("playlist mapping delete failed")))));
+    }).then(async (r) => {
+      if (r.ok) return r.json();
+      const error = new Error("playlist mapping delete failed");
+      error.inUse = window.CW?.API?.pairInUseMessage?.(await r.json().catch(() => null)) || "";
+      throw error;
+    })));
     return true;
   }
 
@@ -222,6 +227,10 @@
         if (!deleted) return;
       } catch (e) {
         console.warn("delete playlist mapping failed", e);
+        if (e?.inUse) {
+          (window.CW?.MobileUI?.notice || window.alert)(e.inUse);
+          return;
+        }
         await openPlaylistMappingsForPair(id, null);
         return;
       }
@@ -233,9 +242,9 @@
     const el = board?.querySelector(`.pair-card[data-id="${id}"]`); if (!el) return;
     try {
       const res = await fetch(`/api/pairs/${id}`, { method: "DELETE" });
-      if (res.status === 409) (window.CW?.MobileUI?.notice || window.alert)(T("connections.pairs.busyDelete"));
       let data = null;
       try { data = await res.json(); } catch {}
+      if (res.status === 409) (window.CW?.MobileUI?.notice || window.alert)(window.CW?.API?.pairInUseMessage?.(data) || T("connections.pairs.busyDelete"));
       if (!res.ok || data?.ok === false || Number(data?.deleted || 0) < 1) throw new Error(data?.error || "pair delete failed");
       if (Number(data?.inventory_removed || 0) > 0) {
         try {

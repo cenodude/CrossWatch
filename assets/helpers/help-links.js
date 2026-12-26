@@ -5,6 +5,8 @@
   const BASE = "https://wiki.crosswatch.app/";
 
   const PATHS = Object.freeze({
+    radarr: "crosswatch/settings/connections/requests/radarr",
+    sonarr: "crosswatch/settings/connections/requests/sonarr",
     plex: "crosswatch/settings/connections/media-servers/plex",
     emby: "crosswatch/settings/connections/media-servers/emby",
     jellyfin: "crosswatch/settings/connections/media-servers/jellyfin",

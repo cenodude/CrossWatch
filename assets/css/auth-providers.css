@@ -146,6 +146,7 @@ html[data-cw-theme="flat-dark"] body #page-settings #auth-providers>.section,htm
 .cw-rs-check small{display:block;margin-top:2px;color:var(--cw-theme-muted);font-size:12px;font-weight:400}
 .cw-rs-choices{min-width:0;margin:0;padding:0;border:0}
 .cw-rs-choices>legend{margin:0 0 8px;padding:0;font-size:13px;font-weight:600}
+.cw-rs-choices>.cw-rs-note{display:block;margin:0 0 10px}
 .cw-rs-choices>div{display:flex;flex-wrap:wrap;gap:8px}
 .cw-rs-chip{display:inline-flex;align-items:center;gap:8px;min-height:38px;margin:0;padding:0 12px;border:1px solid var(--cw-theme-border);border-radius:8px;background:var(--cw-theme-surface-raised);cursor:pointer}
 .cw-rs-chip:has(input:checked){border-color:var(--cw-theme-border-strong)}
