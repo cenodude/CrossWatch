@@ -173,7 +173,10 @@ function draw() {
   if (!root || !S.servers) return;
   drawHead();
   for (const pane of root.querySelectorAll("[data-pane]")) pane.hidden = pane.dataset.pane !== S.tab;
-  ({ overview: drawOverview, missing: drawMissing, activity: drawActivity, autopilot: drawPilot })[S.tab]();
+  if (S.tab === "missing") return drawMissing();
+  if (S.tab === "activity") return drawActivity();
+  if (S.tab === "autopilot") return drawPilot();
+  return drawOverview();
 }
 
 function tick() {
