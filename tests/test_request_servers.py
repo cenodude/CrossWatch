@@ -343,11 +343,11 @@ def test_title_status_names_only_your_servers_and_keeps_details_private(titles: 
     client, person, server = titles
     server.on("GET", "one.test/api/v3/movie", requests.ConnectionError())
     server.on("GET", "two.test/api/v3/movie", [{"id": 3, "tmdbId": 438631, "monitored": True, "isAvailable": True}])
-    server.on("GET", "/api/v3/queue/details", [{"downloadId": "a", "size": 100, "sizeleft": 60, "timeleft": "00:10:00", "errorMessage": "no space in /secret"}])
+    server.on("GET", "/api/v3/queue/details", [{"downloadId": "a", "size": 100, "sizeleft": 60, "timeleft": "00:10:00", "status": "warning", "errorMessage": "no space in /secret"}])
     rows = client.get("/api/requests/title?media_type=movie&tmdb=438631").json()["servers"]
     assert [(row["instance"], row["state"], row.get("error")) for row in rows] == [("default", "unavailable", "unreachable"), ("RADARR-P01", "downloading", None)]
     shown = {"percent": 40, "time_left": "00:10:00", "episodes": [], "seasons": [], "episode": None, "stuck": True}
-    assert rows[1]["downloads"] == [{**shown, "problem": "no space in /secret", "id": 0, "name": ""}]
+    assert rows[1]["downloads"] == [{**shown, "problem": "no space in /secret", "id": 0, "name": "", "fix": ""}]
     person["user"] = KID
     reply = client.get("/api/requests/title?media_type=movie&tmdb=438631")
     assert [row["instance"] for row in reply.json()["servers"]] == ["RADARR-P01"]

@@ -3,7 +3,7 @@
 /* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 const backLabel = (key, english) => (globalThis.window?.CW?.I18n || globalThis.window?.__cwI18n)?.t?.(key) ?? english;
-const BACK_KEYS = {'Main':'navigation.tabs.main', 'Captures':'navigation.tabs.captures', 'Playlists':'navigation.tabs.playlists', 'Editor':'navigation.pages.editor', 'Sync Analyzer':'navigation.back.analyzer', 'Backup & Restore':'navigation.pages.backups', 'Maintenance tools':'navigation.pages.maintenance', 'Tracker':'navigation.tabs.tracker', 'Events':'navigation.pages.events', 'Logs':'navigation.pages.logs', 'Import and Export':'navigation.back.importExport', 'Interactive Sync':'navigation.pages.interactiveSync', 'Settings':'navigation.tabs.settings', 'Connections':'navigation.settingsMenu.connections', 'Sync pairs':'navigation.settingsMenu.pairs', 'Scrobbler':'navigation.settingsMenu.scrobbler', 'Scheduling':'navigation.settingsMenu.scheduling', 'UI and Security':'navigation.settingsMenu.app', 'Maintenance':'navigation.settingsMenu.maintenance', 'Hub':'navigation.tabs.hub', 'Profile':'navigation.account.profileFallback'};
+const BACK_KEYS = {'Main':'navigation.tabs.main', 'Captures':'navigation.tabs.captures', 'Playlists':'navigation.tabs.playlists', 'Editor':'navigation.pages.editor', 'Sync Analyzer':'navigation.back.analyzer', 'Backup & Restore':'navigation.pages.backups', 'Maintenance tools':'navigation.pages.maintenance', 'Tracker':'navigation.tabs.tracker', 'Events':'navigation.pages.events', 'Downloads':'navigation.pages.downloads', 'Logs':'navigation.pages.logs', 'Import and Export':'navigation.back.importExport', 'Interactive Sync':'navigation.pages.interactiveSync', 'Settings':'navigation.tabs.settings', 'Connections':'navigation.settingsMenu.connections', 'Sync pairs':'navigation.settingsMenu.pairs', 'Scrobbler':'navigation.settingsMenu.scrobbler', 'Scheduling':'navigation.settingsMenu.scheduling', 'UI and Security':'navigation.settingsMenu.app', 'Maintenance':'navigation.settingsMenu.maintenance', 'Hub':'navigation.tabs.hub', 'Profile':'navigation.account.profileFallback'};
 const localBack = link => ({...link, label: BACK_KEYS[link.label] ? backLabel(BACK_KEYS[link.label], link.label) : link.label});
 
 export function pageBackLink(returnTo, currentHref, source = 'logs') {
@@ -21,7 +21,7 @@ function rawBackLink(returnTo, currentHref, source) {
     const labels = new Map([
       ['', 'Main'], ['main', 'Main'],
       ['snapshots', 'Captures'], ['playlists', 'Playlists'], ['editor', 'Editor'], ['analyzer', 'Sync Analyzer'],
-      ['backups', 'Backup & Restore'], ['maintenance', 'Maintenance tools'], ['events', 'Events'], ['logs', 'Logs'], ['import_export', 'Import and Export'], ['interactive_sync', 'Interactive Sync'],
+      ['backups', 'Backup & Restore'], ['maintenance', 'Maintenance tools'], ['events', 'Events'], ['downloads', 'Downloads'], ['logs', 'Logs'], ['import_export', 'Import and Export'], ['interactive_sync', 'Interactive Sync'],
       ['settings', 'Settings'], ['settings/overview', 'Settings'], ['settings/providers', 'Connections'],
       ['settings/sync', 'Sync pairs'], ['settings/pairs', 'Sync pairs'], ['settings/scrobbler', 'Scrobbler'],
       ['settings/scheduling', 'Scheduling'], ['settings/app', 'UI and Security'], ['settings/maintenance', 'Maintenance'],

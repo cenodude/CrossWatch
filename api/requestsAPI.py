@@ -17,7 +17,7 @@ from cw_platform.access_policy import request_user
 from cw_platform.config_base import load_config
 from cw_platform.provider_instances import normalize_instance_id
 from services import action_jobs
-from services.request_servers import dropped, library, service
+from services.request_servers import asks, dropped, library, service
 from services.request_servers.base import FAILED, MAX_ID, NOT_REQUESTED, Choices, RequestServerError, Result, Title, as_int, as_rows
 
 router = APIRouter(prefix="/api/requests", tags=["requests"])
@@ -76,9 +76,9 @@ def api_requests_library_refresh(request: Request = cast(Request, None)) -> JSON
 
 
 def _download(row: Mapping[str, Any], admin: bool) -> dict[str, Any]:
-    problem = str(row.get("problem") or "")
+    problem = row.get("problem") or {}
     shown = {key: row.get(key) for key in ("percent", "time_left", "episodes", "seasons", "episode")}
-    return {**shown, "stuck": bool(problem), "problem": problem if admin else "", **({"id": row.get("id"), "name": row.get("name")} if admin else {})}
+    return {**shown, "stuck": bool(problem), "problem": problem.get("text", "") if admin else "", **({"id": row.get("id"), "name": row.get("name"), "fix": problem.get("fix", "")} if admin else {})}
 
 
 @router.get("/title")
@@ -288,8 +288,11 @@ def api_requests_episodes(payload: dict[str, Any] = Body(...), request: Request 
     cfg, user = load_config() or {}, request_user(request)
 
     def send(identity: tuple[str, str]) -> dict[str, Any]:
-        ids = sorted(set(wanted[identity]))
-        return _result_row(identity, service.monitor_episodes(cfg, user, *identity, ids), f"{len(ids)} episode{'' if len(ids) == 1 else 's'}", service.is_admin(user))
+        ids, server = sorted(set(wanted[identity])), service.get_server(cfg, *identity)
+        result = service.monitor_episodes(cfg, user, *identity, ids)
+        if server is not None and result.outcome != FAILED:
+            asks.record_episodes(cfg, asks.owner_of(user), server, result)
+        return _result_row(identity, result, f"{len(ids)} episode{'' if len(ids) == 1 else 's'}", service.is_admin(user))
 
     results = _each(send, list(wanted))
     return _reply({"ok": all(row["ok"] for row in results), "results": results})
@@ -311,14 +314,15 @@ def api_requests_add(payload: dict[str, Any] = Body(...), request: Request = cas
 
     def send(identity: tuple[str, str]) -> dict[str, Any]:
         row = rows[identity]
-        run = service.monitor_title if row.get("op") == "search" else service.request_title
+        run, choices = service.monitor_title if row.get("op") == "search" else service.request_title, _choices(row)
         try:
-            result = run(cfg, user, *identity, title, _choices(row))
+            result = run(cfg, user, *identity, title, choices)
         except RequestServerError as exc:
             result = Result(FAILED, reason=exc.code, message=exc.message)
         server = service.get_server(cfg, *identity)
         if server is not None and result.outcome != FAILED:
             library.remember_result(server, title, result)
+            asks.record(cfg, asks.owner_of(user), server, title, result, seasons=(result.seasons or choices.seasons or ()) if kind == "show" else (), again=row.get("op") == "search")
         return _result_row(identity, result, f"{kind} tmdb:{tmdb}", service.is_admin(user))
 
     results = _each(lambda identity: action_jobs.account_run(identity, send), list(rows))
@@ -355,6 +359,7 @@ def api_requests_bulk(payload: dict[str, Any] = Body(...), request: Request = ca
         def done(title: Title, result: Result) -> None:
             if server is not None:
                 library.remember_result(server, title, result)
+                asks.record(cfg, asks.owner_of(user), server, title, result)
 
         out = service.request_titles(
             cfg, user, *identity, titles, done=done, stopping=action_jobs.stopping,

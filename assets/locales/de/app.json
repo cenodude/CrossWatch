@@ -44,7 +44,8 @@
       "backups": "Sichern und Wiederherstellen",
       "captureCompare": "Erfassungen vergleichen",
       "interactiveSync": "Interaktiver Abgleich",
-      "editorKicker": "EDITOR"
+      "editorKicker": "EDITOR",
+      "downloads": "Downloads"
     },
     "search": {
       "open": "Suchen",
@@ -95,7 +96,8 @@
       "helpAbout": "Hilfe & Info",
       "aboutCrossWatch": "Über CrossWatch",
       "openMenu": "Profilmenü öffnen",
-      "calendar": "Kalender"
+      "calendar": "Kalender",
+      "requests": "Meine Wünsche"
     },
     "mobile": {
       "shortcutsTitle": "Navigations-Kurzbefehle",
@@ -111,7 +113,8 @@
       "settings": "Handy-Einstellungen",
       "short": {
         "history": "Verlauf",
-        "pairs": "Paare"
+        "pairs": "Paare",
+        "requests": "Wünsche"
       }
     },
     "back": {
@@ -381,7 +384,8 @@
       "backToCaptures": "Zurück zu den Erfassungen",
       "eventsLoading": "Lade Ereignisse…",
       "eventsFailed": "Ereignisse konnten nicht geladen werden. Lade die Seite neu und versuche es erneut.",
-      "analyzerFailed": "Die Analyse konnte nicht geladen werden. Lade die Seite neu und versuche es erneut."
+      "analyzerFailed": "Die Analyse konnte nicht geladen werden. Lade die Seite neu und versuche es erneut.",
+      "downloadsFailed": "Downloads konnten nicht geladen werden. Lade die Seite neu und versuche es erneut."
     },
     "spots": {
       "updated": "Aktualisiert",

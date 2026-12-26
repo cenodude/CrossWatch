@@ -1323,6 +1323,12 @@ def api_user_profiles_delete(profile_id: str, request: Request = cast(Request, N
             forget_profile_indexes(normalize_user_profile_id(profile_id))
         except Exception:
             pass
+        try:
+            from services.request_servers.asks import forget as forget_requests
+
+            forget_requests(normalize_user_profile_id(profile_id))
+        except Exception:
+            pass
     removed = result.get("removed_logins") if isinstance(result, dict) else []
     audit_removed_logins(request, saved if isinstance(saved, dict) else cfg, removed or [])
     deleted = bool(result.get("deleted")) if isinstance(result, dict) else False

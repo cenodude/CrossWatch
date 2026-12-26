@@ -7,6 +7,7 @@
   const accountPage = document.documentElement.dataset.cwPage === "profile";
   const historyPage = document.documentElement.dataset.cwPage === "history";
   const calendarPage = document.documentElement.dataset.cwPage === "calendar";
+  const requestsPage = document.documentElement.dataset.cwPage === "requests";
   const $ = (sel, root = document) => root.querySelector(sel);
   const esc = (value) => String(value ?? "").replace(/[&<>"]/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[m]));
   const mobilePaging = window.matchMedia("(max-width:760px)");
@@ -346,58 +347,18 @@
   }
 
   function wireHubPullRefresh() {
-    const indicator = document.createElement("div");
-    indicator.className = "cw-hub-pull-refresh";
-    indicator.hidden = true;
-    indicator.setAttribute("role", "status");
-    indicator.innerHTML = '<span class="material-symbols-rounded" aria-hidden="true">refresh</span>';
-    document.body.append(indicator);
-    let gesture = null;
     let refreshing = false;
-    const reset = () => { gesture = null; if (!indicator.dataset.refreshing) indicator.hidden = true; };
-    const blocked = () => !mobilePaging.matches || refreshing || indicator.dataset.refreshing || hubRefreshing || window.scrollY > 1 ||
-      (window.visualViewport?.scale || 1) > 1.05 || [...document.querySelectorAll('dialog[open], [aria-modal="true"], .cw-nav-open, .cw-card-sheet-open, .cw-ia-sheet-open')].some(node => node.getClientRects().length);
-    document.addEventListener("touchstart", event => {
-      reset();
-      if (blocked() || event.touches.length !== 1 || !(event.target instanceof Element) ||
-          event.target.closest('button, a, input, select, textarea, summary, [contenteditable="true"], [role="dialog"], [data-no-swipe]')) return;
-      for (let node = event.target; node && node !== document.body; node = node.parentElement) {
-        const style = getComputedStyle(node);
-        if ((node.scrollHeight > node.clientHeight + 2 && /auto|scroll/.test(style.overflowY)) ||
-            (node.scrollWidth > node.clientWidth + 2 && /auto|scroll/.test(style.overflowX))) return;
-      }
-      const touch = event.touches[0];
-      gesture = {id:touch.identifier, x:touch.clientX, y:touch.clientY, distance:0, tab:activeHubTab()};
-    }, {passive:true});
-    document.addEventListener("touchmove", event => {
-      if (!gesture) return;
-      if (blocked() || event.touches.length !== 1 || activeHubTab() !== gesture.tab) return reset();
-      const touch = event.touches[0];
-      const dx = Math.abs(touch.clientX - gesture.x), dy = touch.clientY - gesture.y;
-      if (dy < 0 || dx > Math.max(12, dy)) return reset();
-      gesture.distance = dy;
-      if (dy < 10 || !event.cancelable) { indicator.hidden = true; return; }
-      event.preventDefault();
-      indicator.hidden = false;
-      indicator.setAttribute("aria-label", dy >= 70 ? T("profile.refresh.release") : T("profile.refresh.pull"));
-      indicator.style.setProperty("--pull-turn", `${Math.min(dy, 140) * 2}deg`);
-    }, {passive:false});
-    document.addEventListener("touchend", event => {
-      const ready = gesture && gesture.distance >= 70 && !event.touches.length && !blocked() && activeHubTab() === gesture.tab;
-      reset();
-      if (!ready) return;
-      refreshing = true;
-      indicator.dataset.refreshing = "true";
-      indicator.hidden = false;
-      indicator.classList.add("is-spinning");
-      indicator.setAttribute("aria-label", T("profile.refresh.refreshing"));
-      void refreshHub(true).finally(() => {
-        refreshing = false;
-        renderHubSummary();
-      });
-    }, {passive:true});
-    document.addEventListener("touchcancel", reset, {passive:true});
-    window.addEventListener("hashchange", reset);
+    window.CW?.MobileUI?.pullRefresh({
+      scope: activeHubTab,
+      blocked: () => refreshing || hubRefreshing,
+      refresh: () => {
+        refreshing = true;
+        void refreshHub(true).finally(() => {
+          refreshing = false;
+          renderHubSummary();
+        });
+      },
+    });
   }
 
   const api = async (url, opt = {}, ms = API_TIMEOUT_MS) => {
@@ -10087,10 +10048,10 @@
     } : null;
   }
 
-  function openMediaItem(item, view = item?.detail_view) {
+  function openMediaItem(item, view = item?.detail_view, downloads = null) {
     const modal = window.CW?.ProfileMediaModal;
     if (item && modal?.canOpen?.(item)) {
-      void modal.open(item, { view, cw: mediaTracker() });
+      void modal.open(item, { view, cw: mediaTracker(), ...(downloads ? { downloads } : {}) });
       return true;
     }
     const open = window.CW?.WatchlistPreview?.openPreviewDrawer || window.openPreviewDrawer;
@@ -11830,7 +11791,7 @@
         timelineImages.observe(feed);
         return;
       }
-      const shown = days.filter(([, entries]) => entries.length);
+      const shown = days.some(([, entries]) => entries.length) ? days.filter(([day, entries]) => entries.length || day === state.today) : [];
       const emptyKey = state.filter === "premieres" ? "profile.calendar.noPremieres" : state.filter === "finales" ? "profile.calendar.noFinales" : "profile.calendar.noEpisodesMonth";
       feed.innerHTML = shown.length ? shown.map(([day, entries]) => dayBlock(day, entries)).join("") : empty(T(emptyKey), "event_busy", true);
       timelineImages.observe(feed);
@@ -12075,6 +12036,12 @@
     await createCalendarPage().init();
   }
 
+  async function initRequestsPage() {
+    await resolveViewAs();
+    const page = await import(`/assets/js/requests/index.js?v=${encodeURIComponent(window.APP_VERSION || "")}`);
+    await page.mount($("#my-requests"), { notify: (text, ok = true) => toast(text, !ok) });
+  }
+
   async function initAccount() {
     wireSettingsNav();
     renderAccountSummary();
@@ -12094,6 +12061,7 @@
     if (accountPage) return initAccount();
     if (historyPage) return initHistoryPage();
     if (calendarPage) return initCalendarPage();
+    if (requestsPage) return initRequestsPage();
     preselectTab();
     const refreshView = url => {
       const parsed = new URL(url, location.origin);
@@ -12115,7 +12083,7 @@
     });
     window.addEventListener("cw:view-updated", event => refreshView(event.detail.url));
     await resolveViewAs();
-    void window.CW?.ItemActions?.downloadTypes?.();
+    void window.CW?.ItemActions?.downloadTypes?.().then((types) => types.length && hubSide()?.render());
     const account = window.CW?.AuthState?.read?.()?.user;
     if (account) renderProfile({user:account});
     void refreshProfile().catch((error) => toast(error.message || T("profile.loadFailed"), true));

@@ -44,7 +44,8 @@
       "backups": "Sao lưu & khôi phục",
       "captureCompare": "So sánh bản chụp",
       "interactiveSync": "Đồng bộ tương tác",
-      "editorKicker": "TRÌNH CHỈNH SỬA"
+      "editorKicker": "TRÌNH CHỈNH SỬA",
+      "downloads": "Tải xuống"
     },
     "search": {
       "open": "Tìm kiếm",
@@ -95,7 +96,8 @@
       "helpAbout": "Trợ giúp & giới thiệu",
       "aboutCrossWatch": "Giới thiệu CrossWatch",
       "openMenu": "Mở trình đơn hồ sơ",
-      "calendar": "Lịch"
+      "calendar": "Lịch",
+      "requests": "Yêu cầu của tôi"
     },
     "mobile": {
       "shortcutsTitle": "Lối tắt điều hướng",
@@ -111,7 +113,8 @@
       "settings": "Cài đặt di động",
       "short": {
         "history": "Lịch sử",
-        "pairs": "Cặp"
+        "pairs": "Cặp",
+        "requests": "Yêu cầu"
       }
     },
     "back": {
@@ -381,7 +384,8 @@
       "backToCaptures": "Quay lại Bản chụp",
       "eventsLoading": "Đang tải sự kiện…",
       "eventsFailed": "Không thể tải sự kiện. Hãy làm mới trang và thử lại.",
-      "analyzerFailed": "Không thể tải Bộ phân tích. Hãy làm mới trang và thử lại."
+      "analyzerFailed": "Không thể tải Bộ phân tích. Hãy làm mới trang và thử lại.",
+      "downloadsFailed": "Không thể tải trang tải xuống. Hãy làm mới trang và thử lại."
     },
     "spots": {
       "updated": "Đã cập nhật",

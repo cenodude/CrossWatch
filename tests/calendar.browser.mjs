@@ -251,6 +251,21 @@ for (const [theme, width] of [["original", 1600], ["flat-dark", 1600], ["flat-li
   }
 });
 
+test("Calendar Today button works in the phone month list when today has no episodes", async t => {
+  const {page} = await fixture(t, "flat-dark", 390);
+  await page.locator('[data-calendar-view="month"]').click();
+  await page.locator(".cw-cal-day").first().waitFor();
+  await page.locator("#my-calendar-today").click();
+  const today = page.locator('.cw-cal-day.is-today[data-journal-day="2026-12-18"]');
+  await today.and(page.locator(".is-flash")).waitFor();
+  assert.ok(await page.evaluate(() => window.scrollY) > 0);
+  assert.ok(await today.evaluate(node => node.getBoundingClientRect().top >= (document.querySelector("body>header")?.getBoundingClientRect().bottom || 0)));
+  await page.locator('[data-calendar-step="1"]').click();
+  assert.equal(await today.count(), 0);
+  await page.locator("#my-calendar-today").click();
+  await today.and(page.locator(".is-flash")).waitFor();
+});
+
 test("Calendar today hint opens the week of the next episode", async t => {
   const {page} = await fixture(t, "flat-dark", 1600);
   await openMonth(page);

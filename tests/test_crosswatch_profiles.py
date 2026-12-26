@@ -1084,7 +1084,7 @@ def test_linked_profile_avatar_redirects_must_stay_public_https(monkeypatch, tar
 
     assert (out is not None) is allowed
     if allowed:
-        assert out.full_url == target
+        assert out is not None and out.full_url == target
 
 
 def test_provider_instances_all_can_return_configured_only(monkeypatch) -> None:
@@ -2079,11 +2079,17 @@ def test_tools_menu_groups_tool_pages_per_role(monkeypatch) -> None:
         user={"is_admin": False, "profile_id": ALICE_PROFILE_ID, "username": "pascal", "permissions": {"dashboard": True, "write": False}},
     )
 
-    assert tools(admin) == ["[monitoring]", "events", "logs", "analyzer", "[data]", "editor", "import_export", "[matching]", "fix_match", "title_mappings", "anime_mappings", "[system]", "maintenance", "backups"]
+    assert tools(admin) == ["[monitoring]", "downloads", "events", "logs", "analyzer", "[data]", "editor", "import_export", "[matching]", "fix_match", "title_mappings", "anime_mappings", "[system]", "maintenance", "backups"]
     monkeypatch.setattr(ui_frontend, "_anime_mapping_enabled", lambda: False)
     assert re.search(r'id="tab-anime_mappings"[^>]* hidden ', ui_frontend._tools_menu())
     monkeypatch.setattr(ui_frontend, "_anime_mapping_enabled", lambda: True)
     assert not re.search(r'id="tab-anime_mappings"[^>]* hidden ', ui_frontend._tools_menu())
+    monkeypatch.setattr(ui_frontend, "_downloads_connected", lambda: False)
+    assert re.search(r'id="tab-downloads"[^>]* hidden ', ui_frontend._tools_menu())
+    monkeypatch.setattr(ui_frontend, "_downloads_connected", lambda: True)
+    assert not re.search(r'id="tab-downloads"[^>]* hidden ', ui_frontend._tools_menu())
+    assert 'id="page-downloads"' in admin
+    assert 'id="page-downloads"' not in managed
     assert 'id="page-backups"' in admin
     assert 'id="page-backups"' not in managed
     assert 'onclick="openBackupRestore()"' not in admin
@@ -2180,7 +2186,7 @@ def test_main_shell_has_early_hash_route_hint() -> None:
     core_js = english_source(Path("assets/helpers/core.js").read_text("utf-8"))
 
     assert "data-cw-initial-tab" in html
-    assert 'const tabs = new Set(["snapshots", "capture_compare", "playlists", "editor", "analyzer", "events", "logs", "import_export", "interactive_sync", "maintenance", "backups", "settings"]);' in html
+    assert 'const tabs = new Set(["snapshots", "capture_compare", "playlists", "editor", "analyzer", "events", "logs", "import_export", "interactive_sync", "maintenance", "backups", "downloads", "settings"]);' in html
     assert 'html[data-cw-initial-tab]:not([data-cw-initial-tab="main"]) #ops-card' in html
     assert 'html[data-cw-initial-tab="settings"] #page-settings' in html
     assert 'html[data-cw-initial-tab="backups"] #page-backups' in html
@@ -2966,15 +2972,15 @@ def test_watcher_route_rows_expose_user_profile_label() -> None:
 
     from api.scrobblerManagementAPI import _normalized_routes
 
-    assigned = _normalized_routes(_cfg(profile=True, whitelist=["dad"]), None)[0]
+    assigned = _normalized_routes(_cfg(profile=True, whitelist=["dad"]), cast(Any, None))[0]
     assert assigned["user_profile_label"] == "Alice"
 
     # an admin picking a profile-owned instance must NOT mark the route as that profile
-    derived = _normalized_routes(_cfg(profile=True, whitelist=["dad"], assign=False), None)[0]
+    derived = _normalized_routes(_cfg(profile=True, whitelist=["dad"], assign=False), cast(Any, None))[0]
     assert derived["user_profile_label"] == ""
     assert derived["user_profile_id"] == ""
 
-    plain = _normalized_routes(_cfg(profile=False, whitelist=None), None)[0]
+    plain = _normalized_routes(_cfg(profile=False, whitelist=None), cast(Any, None))[0]
     assert plain["user_profile_label"] == ""
     assert plain["user_profile_id"] == ""
 
@@ -2982,7 +2988,7 @@ def test_watcher_route_rows_expose_user_profile_label() -> None:
 def test_webhook_rows_expose_user_profile_without_touching_instance_label() -> None:
     from api.scrobblerManagementAPI import _webhook_cards
 
-    request = SimpleNamespace(base_url="http://cw:9898/", headers={})
+    request = cast(Any, SimpleNamespace(base_url="http://cw:9898/", headers={}))
 
     row = _webhook_cards(_profile_scoped_webhook_cfg(True), request)[0]
     assert row["user_profile_label"] == "Alice"
@@ -3287,7 +3293,7 @@ def test_managed_user_cannot_impersonate_another_profile(monkeypatch) -> None:
     managed = {"id": "bob", "is_admin": False, "profile_id": BOB_PROFILE_ID, "permissions": {"write": False}}
 
     scoped = access_policy.request_user(_view_as_request(managed, header=ALICE_PROFILE_ID))
-    assert scoped is managed
+    assert scoped is not None and scoped is managed
     assert scoped["profile_id"] == BOB_PROFILE_ID
 
 

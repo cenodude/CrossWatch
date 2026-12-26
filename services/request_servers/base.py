@@ -78,6 +78,7 @@ class Result:
     seasons: list[int] = field(default_factory=list)
     missing_seasons: list[int] = field(default_factory=list)
     searching: bool = False
+    asked: list[tuple[Title, list[tuple[int, int]]]] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -184,6 +185,7 @@ def _server_message(response: requests.Response) -> tuple[str, list[str]]:
 
 class Client:
     kind = ""
+    features: tuple[str, ...] = ()
 
     def __init__(self, block: Mapping[str, Any]) -> None:
         self.block = dict(block or {})

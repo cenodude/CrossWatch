@@ -1151,6 +1151,11 @@
 
   let knownDownloadTypes = [];
 
+  window.addEventListener?.("auth-changed", () => {
+    const entries = document.querySelectorAll('#tab-downloads, [data-cw-profile-menu-action="requests"]');
+    if (entries.length) void downloadTypes().then((types) => entries.forEach((entry) => entry.toggleAttribute("hidden", !types.length)));
+  });
+
   const canDownload = (type) => knownDownloadTypes.includes(type === "movie" ? "movie" : "show");
 
   function downloadTypes() {

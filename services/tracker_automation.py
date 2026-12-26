@@ -175,6 +175,11 @@ def start(load_config, config_dir):
                     pass_on_dropped(cfg, config_dir, busy)
                 except Exception:
                     _LOG.exception("Passing dropped shows on to Sonarr failed")
+                try:
+                    from services.request_servers.autopilot import run_once as run_downloads
+                    run_downloads(cfg, busy)
+                except Exception:
+                    _LOG.exception("The download rules failed")
 
     _THREAD = threading.Thread(target=work, name="tracker-status", daemon=True)
     _THREAD.start()

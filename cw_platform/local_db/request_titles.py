@@ -92,6 +92,16 @@ def finder(base: str | Path) -> Callable[[Place, int, int], str]:
     return find
 
 
+def item_id(base: str | Path, place: Place, tmdb: int, tvdb: int) -> int:
+    conn = get_conn(base)
+    for column, value in (("tvdb", tvdb), ("tmdb", tmdb)):
+        if value and conn is not None:
+            row = conn.execute(f"SELECT item_id FROM request_titles WHERE kind=? AND instance=? AND {column}=? AND {column}<>0", (*place, value)).fetchone()
+            if row is not None:
+                return int(row[0])
+    return 0
+
+
 def forget(base: str | Path, places: Iterable[Place]) -> None:
     wanted = list(places)
     conn = get_conn(base) if wanted else None

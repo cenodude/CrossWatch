@@ -183,6 +183,7 @@ _WEBUI_PATHS = {
     "/hub",
     "/history",
     "/calendar",
+    "/requests",
     "/login",
     "/logout",
     "/favicon.ico",

@@ -1535,6 +1535,17 @@ def recent_titles(index: Mapping[str, Any], limit: int) -> list[dict[str, Any]]:
     return _title_hits(index, found, views=True)
 
 
+def recent_shows(index: Mapping[str, Any], since: int, limit: int) -> list[dict[str, Any]]:
+    if limit < 1:
+        return []
+    found = _store(index).query(
+        "SELECT pos, MAX(epoch * 10000000 + season0 * 10000 + MIN(episode0, 9999)) FROM rows WHERE type = 'episode' AND epoch >= ?" + _TITLE_GROUP + " ORDER BY 2 DESC LIMIT ?",
+        [int(since), int(limit)],
+    )
+    rows = _fetch(index, [pos for pos, _rank in found])
+    return [rows[pos] for pos, _rank in found if pos in rows]
+
+
 def _title_hits(index: Mapping[str, Any], found: list[tuple[Any, ...]], *, views: bool = False) -> list[dict[str, Any]]:
     rows = _fetch(index, [pos for pos, _count in found])
     hits: list[dict[str, Any]] = []

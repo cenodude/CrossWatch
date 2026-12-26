@@ -435,5 +435,5 @@ html[data-cw-theme="flat-dark"] body.cw-profile-page .cw-play-status{background:
 .cw-profile-viewas{display:flex;align-items:center;gap:12px;margin:14px 0 0;padding:10px 14px;border:1px solid rgba(139,124,255,.35);border-radius:14px;background:rgba(139,124,255,.1);color:var(--profile-text);font-size:14px;font-weight:400}.cw-profile-viewas[hidden]{display:none}.cw-profile-viewas>.material-symbols-rounded{color:var(--profile-accent);font-size:20px;line-height:1}.cw-profile-viewas-copy{flex:1;min-width:0}.cw-profile-viewas-copy strong{font-weight:600}.cw-profile-viewas-exit{height:32px;padding:0 12px;border:1px solid var(--profile-line);border-radius:9px;background:transparent;color:var(--profile-text);font:inherit;font-size:13px;font-weight:500;white-space:nowrap;cursor:pointer}.cw-profile-viewas-exit:hover{background:rgba(255,255,255,.06)}.cw-profile-tabs button[hidden]{display:none}@media(max-width:640px){.cw-profile-viewas{flex-wrap:wrap}}
 
 @media(max-width:600px){
-body.cw-profile-page [role="dialog"] :is(button:not(.cw-mw-star,.cw-ia-star,.cw-mw-mini-stars button),input[type="number"]){min-height:44px;min-width:44px}
+body.cw-profile-page [role="dialog"] :is(button:not(.cw-mw-star,.cw-ia-star,.cw-mw-mini-stars button,.cw-side-actions button),input[type="number"]){min-height:44px;min-width:44px}
 }

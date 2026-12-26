@@ -487,7 +487,7 @@
     if (!actions() || !now.item.tmdb) return "";
     const button = (act, symbol, label, cls = "") => `<button type="button" class="cw-btn${cls}" data-side-act="${act}" data-side-from="tools" title="${esc(label)}" aria-label="${esc(label)}" aria-haspopup="dialog">${icon(symbol)}</button>`;
     const removable = LIVES.some((live) => data?.[live.key]?.present?.length);
-    return `<div class="cw-side-actions">${button("watch", "add_circle", T("profile.side.addWatch"), " primary")}${button("rate", data?.ratings?.rating != null ? "star" : "star_outline", T("profile.media.rate"))}${button("watchlist", "bookmark_add", T("profile.side.addWatchlist"))}${isMovie(now.item) ? "" : button("manage", "history", T("profile.media.manageWatches"))}${deps.originRefs(state.tab, ownItem(now)).length ? button("origin", "alt_route", T("editor.table.origin")) : ""}${removable ? button("remove", "delete", T("profile.side.remove"), " danger") : ""}</div>`;
+    return `<div class="cw-side-actions">${button("watch", "add_circle", T("profile.side.addWatch"), " primary")}${button("rate", data?.ratings?.rating != null ? "star" : "star_outline", T("profile.media.rate"))}${button("watchlist", "bookmark_add", T("profile.side.addWatchlist"))}${actions().canDownload?.(now.item.type) ? button("downloads", "download", T("library.downloads.title")) : ""}${isMovie(now.item) ? "" : button("manage", "history", T("profile.media.manageWatches"))}${deps.originRefs(state.tab, ownItem(now)).length ? button("origin", "alt_route", T("editor.table.origin")) : ""}${removable ? button("remove", "delete", T("profile.side.remove"), " danger") : ""}</div>`;
   }
 
   function headHtml(now, data) {
@@ -663,6 +663,11 @@
     });
   }
 
+  function openDownloads(now) {
+    const { season, episode } = isMovie(now.item) ? {} : now.raw;
+    deps.openDetails(now.raw, null, season == null ? {} : { season: Number(season), ...(episode != null ? { episode: Number(episode) } : {}) });
+  }
+
   function runAction(node, act, now) {
     if (act === "back") clear();
     else if (act === "details") deps.openDetails(now.raw);
@@ -673,6 +678,7 @@
     else if (act.startsWith("diff:")) openAdd(now, act.slice(5), entryFor(now.item)?.data?.[act.slice(5)]?.missing || []);
     else if (act === "rate") openAdd(now, "ratings");
     else if (act === "manage") openManage(now);
+    else if (act === "downloads") openDownloads(now);
     else if (act === "origin") deps.openOrigin(state.tab, ownItem(now), node);
     else if (act === "remove") quick(now, { mode: "remove", removeKind: { ratings: "rating", watchlist: "watchlist", collection: "collection" }[state.tab] || "history" });
     else if (act === "watch") openAdd(now, "synced");

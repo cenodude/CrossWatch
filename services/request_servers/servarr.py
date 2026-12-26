@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
+from services.request_servers import problems
 from services.request_servers.base import (
     FAILED,
     UPDATED,
@@ -23,6 +25,21 @@ from services.request_servers.base import (
 API = "/api/v3"
 RELEASE_TIMEOUT = 120.0
 MAX_RELEASES = 200
+MAX_QUEUE = 500
+IMPORTED = 3
+TROUBLED = ("failed", "warning", "downloadclientunavailable")
+MAGNET_WAIT = timedelta(minutes=30)
+EVENTS = {
+    "grabbed": "grabbed",
+    "downloadFolderImported": "imported",
+    "movieFolderImported": "imported",
+    "seriesFolderImported": "imported",
+    "downloadFailed": "failed",
+    "downloadIgnored": "ignored",
+    "episodeFileDeleted": "deleted",
+    "movieFileDeleted": "deleted",
+}
+WIKI = "https://wiki.servarr.com/"
 
 
 def file_quality(row: Any) -> str:
@@ -36,7 +53,78 @@ def day(value: Any) -> str:
     return "" if text.startswith("0001") else text
 
 
+def moment(value: Any) -> str:
+    text = str(value or "")
+    return "" if text.startswith("0001") else text
+
+
+def seconds(value: Any) -> int:
+    text = str(value or "").split(".")
+    clock = next((part for part in text if part.count(":") == 2), "")
+    if not clock:
+        return 0
+    hours, minutes, rest = (as_int(part) for part in clock.split(":"))
+    days = as_int(text[0]) if clock != text[0] else 0
+    return days * 86400 + hours * 3600 + minutes * 60 + rest
+
+
+def _status(row: dict[str, Any]) -> str:
+    return str(row.get("status") or "").lower()
+
+
+def _client_text(row: dict[str, Any]) -> str:
+    return str(row.get("errorMessage") or "").strip()
+
+
+def _import_text(row: dict[str, Any]) -> str:
+    found = [
+        str(text).strip()
+        for message in as_rows(row.get("statusMessages"))
+        for text in (message.get("messages") or [])
+        if str(text).strip()
+    ]
+    return " ".join(dict.fromkeys(found))[:400]
+
+
+def magnet_stuck(row: dict[str, Any]) -> bool:
+    if _status(row) != "queued" or not _client_text(row) or _import_text(row):
+        return False
+    try:
+        added = datetime.fromisoformat(str(row.get("added") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return datetime.now(timezone.utc) - (added if added.tzinfo else added.replace(tzinfo=timezone.utc)) > MAGNET_WAIT
+
+
+def problem_text(row: dict[str, Any]) -> str:
+    own = _client_text(row) if _status(row) in TROUBLED or magnet_stuck(row) else ""
+    return own or _import_text(row)
+
+
+def transfer_state(row: dict[str, Any]) -> str:
+    status, tracked = _status(row), str(row.get("trackedDownloadState") or "").lower()
+    if problem_text(row) or status in TROUBLED or tracked in ("failed", "failedpending", "importblocked"):
+        return "problem"
+    if status == "delay":
+        return "delayed"
+    if status == "completed" or tracked in ("importing", "importpending", "imported"):
+        return "importing"
+    return status if status in ("queued", "paused") else "downloading"
+
+
+def problem_of(row: dict[str, Any]) -> dict[str, str] | None:
+    if transfer_state(row) != "problem":
+        return None
+    text = problem_text(row)
+    code, fix = problems.NO_METADATA if magnet_stuck(row) else problems.explain(text, str(row.get("trackedDownloadState") or ""), _status(row))
+    return {"code": code, "fix": fix, "text": text}
+
+
 class ServarrClient(Client):
+    features = ("queue", "arrivals", "activity", "upcoming", "missing", "upgrades", "health", "storage")
+    include: dict[str, str] = {}
+    unknown_items = ""
+    missing_sort = ""
     app_name = ""
     item_param = ""
     queue_extra: dict[str, str] = {}
@@ -176,12 +264,6 @@ class ServarrClient(Client):
                     first["seasons"].append(as_int(season))
                 continue
             size, left = as_float(row.get("size")), as_float(row.get("sizeleft"))
-            problems = [
-                str(text).strip()
-                for message in as_rows(row.get("statusMessages"))
-                for text in (message.get("messages") or [])
-                if str(text).strip()
-            ]
             entry = {
                 "id": as_int(row.get("id")),
                 "episodes": [episode] if episode else [],
@@ -191,13 +273,159 @@ class ServarrClient(Client):
                 "percent": max(0, min(100, round((size - left) * 100 / size))) if size > 0 else 0,
                 "time_left": str(row.get("timeleft") or ""),
                 "state": str(row.get("trackedDownloadState") or row.get("status") or ""),
-                "problem": str(row.get("errorMessage") or "").strip() or " ".join(problems)[:400],
+                "problem": problem_of(row),
                 "client": str(row.get("downloadClient") or ""),
                 "download_id": download_id,
             }
             seen[download_id] = entry
             out.append(entry)
         return out
+
+    def media(self, row: dict[str, Any]) -> dict[str, Any]:
+        raise NotImplementedError
+
+    def upcoming(self, start: date, end: date) -> list[dict[str, Any]]:
+        raise NotImplementedError
+
+    def search_ids(self, ids: Sequence[int]) -> None:
+        raise NotImplementedError
+
+    def page(self, path: str, number: int, size: int, **params: Any) -> tuple[list[dict[str, Any]], int]:
+        data = self.call("GET", f"{API}{path}", params={"page": number, "pageSize": size, **self.include, **params}, timeout=30.0)
+        if not isinstance(data, dict) or not isinstance(data.get("records"), list):
+            raise RequestServerError("bad_response")
+        return as_rows(data["records"]), as_int(data.get("totalRecords"))
+
+    def _queue_groups(self) -> tuple[list[list[dict[str, Any]]], int]:
+        rows, total = self.page("/queue", 1, MAX_QUEUE, sortKey="timeleft", sortDirection="ascending", **{self.unknown_items: "true"})
+        groups: dict[str, list[dict[str, Any]]] = {}
+        for row in rows:
+            groups.setdefault(str(row.get("downloadId") or f"#{as_int(row.get('id'))}"), []).append(row)
+        return list(groups.values()), max(0, total - len(rows))
+
+    def queue(self) -> dict[str, Any]:
+        groups, more = self._queue_groups()
+        return {"transfers": [self._transfer(group) for group in groups], "more": more}
+
+    def _transfer(self, group: list[dict[str, Any]]) -> dict[str, Any]:
+        row = group[0]
+        size, left = as_float(row.get("size")), as_float(row.get("sizeleft"))
+        state, wait = transfer_state(row), seconds(row.get("timeleft"))
+        parts = [self.media(entry) for entry in group]
+        return {
+            "id": as_int(row.get("id")),
+            "key": str(row.get("downloadId") or as_int(row.get("id"))),
+            "media": parts[0],
+            "items": [item for part in parts if (item := part.get("episode_id") or part["item_id"])],
+            "episodes": [
+                {"season": part["season"], "episode": part["episode"], "title": part["episode_title"], "date": part["date"]}
+                for part in parts if part.get("episode")
+            ],
+            "name": str(row.get("title") or ""),
+            "quality": file_quality(row),
+            "size": int(size),
+            "left": int(left),
+            "percent": max(0, min(100, round((size - left) * 100 / size))) if size > 0 else 0,
+            "seconds": wait if state == "downloading" else 0,
+            "speed": int(left / wait) if state == "downloading" and wait and left > 0 else 0,
+            "state": state,
+            "problem": problem_of(row),
+            "client": str(row.get("downloadClient") or ""),
+            "indexer": str(row.get("indexer") or ""),
+            "protocol": str(row.get("protocol") or ""),
+            "added": moment(row.get("added")),
+        }
+
+    def settle(self, queue_id: int, *, again: bool, block: bool) -> Result:
+        try:
+            groups, _more = self._queue_groups()
+            group = next((group for group in groups if any(as_int(row.get("id")) == queue_id for row in group)), None)
+            if group is None:
+                return Result(FAILED, reason="download_gone")
+            parts = [self.media(row) for row in group]
+            params = {"removeFromClient": "true", "blocklist": "true" if block else "false", "skipRedownload": "true"}
+            self.call("DELETE", f"{API}/queue/{queue_id}", params=params)
+            item_id = parts[0]["item_id"]
+            searching = bool(again and item_id)
+            if searching:
+                self.search_again(item_id, sorted({part["episode_id"] for part in parts if part.get("episode_id")}), sorted({part["season"] for part in parts if part.get("episode_id")}))
+        except RequestServerError as exc:
+            return failure(exc)
+        return Result(UPDATED, item_id=item_id, searching=searching)
+
+    def grab_now(self, queue_id: int) -> Result:
+        try:
+            self.call("POST", f"{API}/queue/grab/{queue_id}")
+        except RequestServerError as exc:
+            return Result(FAILED, reason="download_gone", message=exc.message) if exc.code == "not_found" else failure(exc)
+        return Result(UPDATED)
+
+    def find_items(self, ids: Sequence[int]) -> Result:
+        try:
+            self.search_ids(ids)
+        except RequestServerError as exc:
+            return failure(exc)
+        return Result(UPDATED, searching=True)
+
+    def arrivals(self, limit: int) -> list[dict[str, Any]]:
+        rows, _total = self.page("/history", 1, limit, sortKey="date", sortDirection="descending", eventType=IMPORTED)
+        return [entry for row in rows if (entry := self._event(row)) is not None and entry["media"]["title"]]
+
+    def activity(self, number: int, size: int) -> dict[str, Any]:
+        rows, total = self.page("/history", number, size, sortKey="date", sortDirection="descending")
+        return {"total": total, "read": len(rows), "events": [entry for row in rows if (entry := self._event(row)) is not None]}
+
+    def _event(self, row: dict[str, Any]) -> dict[str, Any] | None:
+        event = EVENTS.get(str(row.get("eventType") or ""))
+        if event is None:
+            return None
+        raw = row.get("data")
+        data: dict[str, Any] = raw if isinstance(raw, dict) else {}
+        return {
+            "id": as_int(row.get("id")),
+            "at": moment(row.get("date")),
+            "event": event,
+            "media": self.media(row),
+            "name": str(row.get("sourceTitle") or ""),
+            "quality": file_quality(row),
+            "reason": str(data.get("message") or data.get("reason") or "")[:400],
+            "indexer": str(data.get("indexer") or ""),
+        }
+
+    def missing(self, number: int, size: int, *, upgrades: bool = False) -> dict[str, Any]:
+        path = "/wanted/cutoff" if upgrades else "/wanted/missing"
+        rows, total = self.page(path, number, size, sortKey=self.missing_sort, sortDirection="descending", monitored="true")
+        return {"total": total, "read": len(rows), "items": [{"id": as_int(row.get("id")), "released": row.get("isAvailable") is not False, "media": self.media(row)} for row in rows if as_int(row.get("id"))]}
+
+    def health(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "level": "error" if str(row.get("type") or "").lower() == "error" else "warning",
+                "text": str(row.get("message") or "")[:400],
+                "help": str(row.get("wikiUrl")) if str(row.get("wikiUrl") or "").startswith(WIKI) else "",
+            }
+            for row in as_rows(self.call("GET", f"{API}/health"))
+            if str(row.get("type") or "").lower() in ("warning", "error") and row.get("message")
+        ]
+
+    def storage(self) -> list[dict[str, Any]]:
+        folders = [row for row in as_rows(self.call("GET", f"{API}/rootfolder")) if row.get("path")]
+        disks = [row for row in as_rows(self.call("GET", f"{API}/diskspace")) if row.get("path")]
+        out: dict[str, dict[str, Any]] = {}
+        for folder in folders:
+            path = str(folder["path"])
+            holders = [disk for disk in disks if self._inside(path, str(disk["path"]))]
+            disk = max(holders, key=lambda row: len(str(row["path"])), default=None)
+            name = str(disk["path"]) if disk else path
+            entry = out.setdefault(name, {"path": name, "folders": [], "free": as_int((disk or folder).get("freeSpace")), "total": as_int((disk or {}).get("totalSpace")), "reachable": True})
+            entry["folders"].append(path)
+            entry["reachable"] = entry["reachable"] and folder.get("accessible") is not False
+        return list(out.values())
+
+    @staticmethod
+    def _inside(path: str, disk: str) -> bool:
+        whole, root = path.replace("\\", "/").rstrip("/") + "/", disk.replace("\\", "/").rstrip("/") + "/"
+        return whole.lower().startswith(root.lower()) if ":" in root else whole.startswith(root)
 
 
 def rejected_placement(exc: RequestServerError) -> RequestServerError:
