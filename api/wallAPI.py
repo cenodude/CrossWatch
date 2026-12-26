@@ -63,8 +63,12 @@ def _path_key(path: Any) -> tuple[str, int, int]:
         return (str(path or ""), 0, 0)
 
 
+_WALL_SCHEMA = "wall-v2"
+
+
 def _cache_key(*, both_only: bool, active_only: bool, limit: int, user_profile: str = "") -> tuple[Any, ...]:
     return (
+        _WALL_SCHEMA,
         sqlite_state.fingerprint(CONFIG, {"watchlist"}),
         sqlite_manual_policy.fingerprint(CONFIG, {"watchlist"}),
         sqlite_watchlist_hide.fingerprint(CONFIG),

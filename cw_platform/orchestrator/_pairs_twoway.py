@@ -91,8 +91,9 @@ except Exception:
     def _rate_filter(idx: dict[str, Any], fcfg: Mapping[str, Any], allowed_types: set[str] | None = None) -> dict[str, Any]:
         return idx
 
-from ..id_map import migrate_media_index, minimal as _minimal, canonical_key as _ck, merge_ids as _merge_ids, episode_own_ids as _episode_own_ids, _norm_type, part_fragment as _part_fragment
+from ..id_map import migrate_media_index, minimal as _minimal, canonical_key as _ck, merge_ids as _merge_ids, episode_own_ids as _episode_own_ids, _norm_type, part_fragment as _part_fragment, kind_suffixes as _kind_suffixes, match_order as _match_order, KIND_SCOPED_ID_KEYS
 from ..history_events import has_history_watch, history_sync_key, minimal_history_item
+from ._anime_kinds import learn_anime_kinds, match_type as _match_type, split_merged_rows, with_anime_kinds
 from ..anime_mapping.service import (
     anime_mapping_pair_feature_options as _anime_pair_feature_options,
     anime_only_adds as _anime_only_adds,
@@ -124,7 +125,7 @@ from ._history_redates import (
     retain_unconfirmed_redates,
 )
 from ._chunking import effective_chunk_size
-from ._tombstones import clear_items_for_feature, keys_for_feature, media_tombstone_tokens
+from ._tombstones import clear_items_for_feature, keys_for_feature, media_tombstone_tokens, other_kind_tokens
 from ._unresolved import load_unresolved_keys, load_unresolved_pending, record_unresolved, clear_unresolved, clear_matched_history_retries, clear_library_skipped
 from ._phantoms import PhantomGuard  # type: ignore[attr-defined]
 from ._reviewed import account as _account_reviewed, reviewed_keys as _reviewed_keys
@@ -393,27 +394,35 @@ def _alias_keys(it: Any) -> set[str]:
     if not isinstance(it, Mapping):
         return set()
     show_ids = it.get("show_ids")
-    field = "show_ids" if _norm_type(it.get("type")) in ("episode", "season") and isinstance(show_ids, Mapping) and show_ids else "ids"
+    field = "show_ids" if _match_type(it) in ("episode", "season") and isinstance(show_ids, Mapping) and show_ids else "ids"
     ids = it.get(field)
     if not isinstance(ids, Mapping):
         return set()
-    base = {k: it[k] for k in ("type", "season", "episode") if k in it}
+    base = {k: it[k] for k in ("season", "episode") if k in it} | {"type": _match_type(it)}
     keys = {(str(k).lower(), _ck({**base, field: {k: v}})) for k, v in ids.items() if v}
-    return {key for namespace, key in keys if key.startswith(f"{namespace}:")}
+    return {typed for namespace, key in keys if key.startswith(f"{namespace}:") for typed in _kind_keys(key, it)}
+
+
+def _kind_keys(key: Any, it: Any) -> set[str]:
+    text = str(key)
+    if "#" in text or not isinstance(it, Mapping):
+        return {text}
+    return {f"{text}{suffix}" for suffix in _kind_suffixes(text.partition(":")[0], _match_type(it))}
 
 
 def _renamed_keys(prev: Mapping[str, Any], cur: Mapping[str, Any], keys: set[str]) -> set[str]:
     if not keys:
         return set()
-    aliases: set[str] = set(cur or {})
-    for it in (cur or {}).values():
-        aliases |= _alias_keys(it)
-    return {k for k in keys if ({k} | _alias_keys((prev or {}).get(k))) & aliases}
+    aliases: set[str] = set()
+    for key, it in (cur or {}).items():
+        aliases |= _kind_keys(key, it) | _alias_keys(it)
+    return {k for k in keys if (_kind_keys(k, (prev or {}).get(k)) | _alias_keys((prev or {}).get(k))) & aliases}
 
 
 def _confirmed(res: dict) -> int:
     return int((res or {}).get("confirmed", (res or {}).get("count", 0)) or 0)
 
+@with_anime_kinds
 def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     ctx,
     a: str,
@@ -648,6 +657,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
 
     prevA = _prev_items(prev_provs, a, src_inst, feature)
     prevB = _prev_items(prev_provs, b, dst_inst, feature)
+    A_cur, B_cur = split_merged_rows((A_cur, B_cur), prevA, prevB, manual_adds_A, manual_adds_B)
 
     prev_cp_A = prev_checkpoint(prev_state, a, feature, src_inst)
     prev_cp_B = prev_checkpoint(prev_state, b, feature, dst_inst)
@@ -843,6 +853,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     note_identity_conflicts(ctx, feature, [A_eff, B_eff], [manual_adds_A, manual_adds_B], [manual_blocks_A, manual_blocks_B],
                             announce=not dry_run_flag)
 
+    learn_anime_kinds(A_eff, B_eff, prevA, prevB, manual_adds_A, manual_adds_B)
     review = getattr(ctx, "interactive", None)
     now = review.planned_at if review is not None else int(_t.time())
     tomb_ttl_days = int((cfg.get("sync") or {}).get("tombstone_ttl_days", 30))
@@ -950,7 +961,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         dbg("anime_mapping.history_coords", feature=feature, a=a, b=b, **coord_aliases.stats())
 
     def _typed_tokens(it: Mapping[str, Any]) -> set[str]:
-        typ = _norm_type(it.get("type"))
+        typ = _match_type(it)
         show_ids_raw = it.get("show_ids") if isinstance(it.get("show_ids"), Mapping) else {}
         ids_raw = it.get("ids") if isinstance(it.get("ids"), Mapping) else {}
         show_ids = dict(show_ids_raw or {})
@@ -999,8 +1010,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             for k, v in ids.items():
                 if v is None or str(v) == "":
                     continue
-                suffix = "#show" if str(k).lower() == "tmdb" and typ in ("show", "anime") else _part_fragment(it)
-                toks.add(f"{str(k).lower()}:{str(v).lower()}{suffix}")
+                for suffix in _kind_suffixes(k, typ):
+                    toks.add(f"{str(k).lower()}:{str(v).lower()}{suffix or _part_fragment(it)}")
 
         return toks
 
@@ -1041,9 +1052,10 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
     def _show_level_tokens(it: Mapping[str, Any]) -> set[str]:
         ids_raw = it.get("show_ids") if isinstance(it.get("show_ids"), Mapping) else it.get("ids")
         ids = ids_raw if isinstance(ids_raw, Mapping) else {}
+        is_movie = _match_type(it) == "movie"
         out: set[str] = set()
         for k, v in ids.items():
-            if v is None or str(v) == "":
+            if v is None or str(v) == "" or (is_movie and str(k).lower() in KIND_SCOPED_ID_KEYS):
                 continue
             out.add(f"{str(k).lower()}:{str(v).lower()}")
         return out
@@ -1066,7 +1078,10 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         for ck, it in (idx or {}).items():
             if not isinstance(it, Mapping):
                 continue
+            anime = _match_type(it) == "anime"
             for tok in _typed_tokens(it):
+                if anime and tok in m and _match_type(idx[m[tok]]) != "anime":
+                    continue
                 m[tok] = ck
         return m
 
@@ -1095,15 +1110,16 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         if ck and ck in idx:
             v = idx.get(ck)
             return v if isinstance(v, Mapping) else None
-        is_episode = _norm_type(it.get("type")) == "episode"
-        for tok in _typed_tokens(it):
+        typ = _match_type(it)
+        is_episode = typ == "episode"
+        for tok in _match_order(_typed_tokens(it), typ):
             dk = alias.get(tok)
             if not dk:
                 continue
             v = idx.get(dk)
             if not isinstance(v, Mapping):
                 return None
-            if (_norm_type(v.get("type")) == "episode") != is_episode:
+            if (_match_type(v) == "episode") != is_episode:
                 continue
             return v
         if feature == "history" and str(it.get("type") or "").strip().lower() == "show":
@@ -1118,7 +1134,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         ck = _ck(it)
         if ck and ck in idx:
             return ck
-        for tok in _typed_tokens(it):
+        for tok in _match_order(_typed_tokens(it), _match_type(it)):
             dk = alias.get(tok)
             if dk and dk in idx:
                 return dk
@@ -1152,6 +1168,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             ck = _ck(it)
             if ck.endswith("#show"):
                 tokens.add(ck.removesuffix("#show"))
+            tokens -= other_kind_tokens(it, tomb_map)
             for tok in tokens:
                 ts = tomb_map.get(tok)
                 if ts is None:
@@ -1257,7 +1274,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         if ck in obsA:
             return True
         try:
-            return bool(_tokens(it) & obsA_tokens)
+            return bool((_tokens(it) & obsA_tokens) - other_kind_tokens(it, obsA_tokens))
         except Exception:
             return False
 
@@ -1268,7 +1285,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         if ck in obsB:
             return True
         try:
-            return bool(_tokens(it) & obsB_tokens)
+            return bool((_tokens(it) & obsB_tokens) - other_kind_tokens(it, obsB_tokens))
         except Exception:
             return False
 
@@ -3170,7 +3187,7 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
                         out[ck_s] = it
                         continue
 
-                    toks = _typed_tokens(it)
+                    toks = _match_order(_typed_tokens(it), _match_type(it))
                     mk: str | None = None
 
                     for tok in toks:

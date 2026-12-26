@@ -553,7 +553,7 @@ def test_status_delta_read_merges_and_releases_history_cover_rows(simkl_watchlis
     assert _cover_keys(simkl_watchlist_state) == sorted([_status_key(m, kept), _status_key(m, added)])
 
 
-def test_history_cover_rows_keep_only_type_and_ids_and_still_block_adds(simkl_watchlist_state: dict[str, str]) -> None:
+def test_history_cover_rows_keep_only_type_bucket_and_ids_and_still_block_adds(simkl_watchlist_state: dict[str, str]) -> None:
     from providers.sync.simkl import _watchlist as m
 
     m._pull_all_watchlist(_adapter(_Session(get_payload={"movies": [_status_movie_row(_movie(), "completed")]})), limit=None)
@@ -561,7 +561,7 @@ def test_history_cover_rows_keep_only_type_and_ids_and_still_block_adds(simkl_wa
     session = _Session()
     result = m.add(_adapter(session), [_movie_imdb_only()])
 
-    assert [sorted(row) for row in rows.values()] == [["ids", "type"]]
+    assert [sorted(row) for row in rows.values()] == [["ids", "simkl_bucket", "type"]]
     assert result["skipped_keys"] == [m.simkl_key_of(m.id_minimal(_movie_imdb_only()))]
     assert session.posts == []
 
@@ -583,7 +583,7 @@ def test_a_history_cover_file_with_full_rows_still_blocks_adds_and_is_trimmed_on
 
     assert result["skipped_keys"] == [m.simkl_key_of(m.id_minimal(_movie_imdb_only()))]
     assert session.posts == []
-    assert [sorted(row) for row in rows.values()] == [["ids", "type"]]
+    assert [sorted(row) for row in rows.values()] == [["ids", "simkl_bucket", "type"]]
 
 
 def test_status_activity_records_new_completed_rows_before_a_plantowatch_write(

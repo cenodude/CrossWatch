@@ -248,7 +248,7 @@ def _index_snapshot_items(adapter: Any, lists: Iterable[Mapping[str, Any]], coll
                 continue
             key = _key_of(minimal)
             if key:
-                collected[key] = minimal
+                collected[key] = {**collected.get(key, {}), **minimal}
     _dbg(FEATURE, "snapshot_scanned", rows=seen_rows, matched=matched_rows, indexed=len(collected))
 
 

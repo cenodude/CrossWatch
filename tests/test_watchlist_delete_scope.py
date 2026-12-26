@@ -393,6 +393,15 @@ def test_crosswatch_delete_clears_cached_row_for_an_empty_tracker(tmp_path, monk
     assert not cached
 
 
+def test_crosswatch_delete_clears_cached_movie_when_only_a_show_has_that_number(tmp_path, monkeypatch) -> None:
+    tracker = {"ts": 1, "items": {"tmdb:1#show": {"type": "show", "title": "Same number"}}}
+    out, cached = _crosswatch_delete(tmp_path, monkeypatch, tracker)
+
+    assert out["ok"] is True
+    assert not cached
+    assert TrackerStore(tmp_path).read_current("watchlist") == tracker
+
+
 @pytest.mark.parametrize(
     "tracker",
     [
@@ -406,7 +415,7 @@ def test_crosswatch_delete_clears_cached_row_for_an_empty_tracker(tmp_path, monk
         {"ts": 1, "items": {"tmdb:2": _other(ids={"tmdb": "2", "imdb": "tt0000001"})}},
         {"ts": 1, "items": {"tmdb:2": _other(ids={"tmdb": "2", "plex": "123"})}},
         {"ts": 1, "items": {"imdb:tt0000001": _other()}},
-        {"ts": 1, "items": {"tmdb:1#show": {"type": "show", "title": "Same number"}}},
+        {"ts": 1, "items": {"tmdb:1#show": {"type": "anime", "title": "Same number"}}},
         [_other(tmdb="2", imdb="tt0000001")],
         [_other()],
         {"ts": 1, "items": {"title:other": _other()}},
@@ -414,7 +423,7 @@ def test_crosswatch_delete_clears_cached_row_for_an_empty_tracker(tmp_path, monk
     ids=[
         "missing_file", "invalid_json", "scalar", "no_items", "items_as_list", "non_object_entry",
         "non_object_in_list", "shared_secondary_id", "shared_server_id", "id_only_in_record_key",
-        "same_id_other_type", "legacy_top_level_ids", "legacy_row_without_identity", "row_without_identity",
+        "same_id_anime", "legacy_top_level_ids", "legacy_row_without_identity", "row_without_identity",
     ],
 )
 def test_crosswatch_delete_keeps_cached_row_when_absence_is_not_proven(tmp_path, monkeypatch, tracker) -> None:

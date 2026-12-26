@@ -7,7 +7,8 @@ from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
-from ..id_map import minimal, ids_from, coalesce_ids, _norm_type, part_fragment
+from ..id_map import minimal, ids_from, coalesce_ids, _norm_type, kind_suffixes, part_fragment
+from ._anime_kinds import match_type
 from ._progress_completion import show_group_ids
 
 
@@ -23,15 +24,13 @@ def _strong_keys(item: Mapping[str, Any]) -> set[str]:
         s = str(v).strip().lower()
         return f"{k}:{s}" if s else None
 
-    typ = _norm_type(item.get("type"))
+    typ = match_type(item)
     ids = ids_from(item)
     if typ not in ("season", "episode"):
         for k in _STRONG_ID_KEYS:
             t = _tok(k, ids.get(k))
             if t:
-                if k == "tmdb" and typ in ("show", "anime"):
-                    t += "#show"
-                out.add(t + part_fragment(item))
+                out.update(t + (suffix or part_fragment(item)) for suffix in kind_suffixes(k, typ))
         return out
 
     show_ids: Mapping[str, Any] = {}

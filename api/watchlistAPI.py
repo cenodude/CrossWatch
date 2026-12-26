@@ -25,7 +25,7 @@ from services.watchlist import (
 )
 
 router = APIRouter(prefix="/api/watchlist", tags=["watchlist"])
-_WATCHLIST_PAYLOAD_SCHEMA = "row-meta-v1"
+_WATCHLIST_PAYLOAD_SCHEMA = "row-meta-v2"
 
 
 def _watchlist_version(

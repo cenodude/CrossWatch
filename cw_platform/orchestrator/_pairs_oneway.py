@@ -262,8 +262,9 @@ def select_baseline_keys(success_keys, result) -> list:
 from ..provider_instances import normalize_instance_id
 
 from ..collection_media import media_update as _collection_media_update
-from ..id_map import migrate_media_index, minimal as _minimal, canonical_key as _ck, merge_ids as _merge_ids, episode_own_ids as _episode_own_ids, _norm_type, part_fragment as _part_fragment
+from ..id_map import migrate_media_index, minimal as _minimal, canonical_key as _ck, merge_ids as _merge_ids, episode_own_ids as _episode_own_ids, _norm_type, part_fragment as _part_fragment, kind_suffixes as _kind_suffixes, match_order as _match_order, KIND_SCOPED_ID_KEYS
 from ..history_events import has_history_watch, history_sync_key, minimal_history_item
+from ._anime_kinds import learn_anime_kinds, match_type as _match_type, split_merged_rows, with_anime_kinds
 from ..anime_mapping.service import (
     anime_mapping_pair_feature_options as _anime_pair_feature_options,
     anime_only_adds as _anime_only_adds,
@@ -380,7 +381,10 @@ def _rekey_index_to_match_other_keys(
         for ck, it in (idx or {}).items():
             if not isinstance(it, Mapping):
                 continue
+            anime = _match_type(it) == "anime"
             for tok in typed_tokens(it):
+                if anime and tok in out and _match_type(idx[out[tok]]) != "anime":
+                    continue
                 out[str(tok)] = str(ck)
         return out
 
@@ -400,7 +404,7 @@ def _rekey_index_to_match_other_keys(
             out[ck_s] = dict(it)
             continue
 
-        toks = typed_tokens(it)
+        toks = _match_order(typed_tokens(it), _match_type(it))
         mk: str | None = None
 
         for tok in toks:
@@ -822,6 +826,7 @@ def _media_type_filter_index(idx: dict[str, Any], fcfg: Mapping[str, Any]) -> di
     return {k: v for k, v in (idx or {}).items() if _keep(v)}
 
 # One-way sync core
+@with_anime_kinds
 def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     ctx,
     src: str,
@@ -937,7 +942,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     path_aliases = PathAliases((), False)
 
     def _typed_tokens(it: Mapping[str, Any]) -> set[str]:
-        typ = _norm_type(it.get("type"))
+        typ = _match_type(it)
         show_ids_raw = it.get("show_ids") if isinstance(it.get("show_ids"), Mapping) else {}
         ids_raw = it.get("ids") if isinstance(it.get("ids"), Mapping) else {}
         show_ids = dict(show_ids_raw or {})
@@ -996,8 +1001,8 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             for k, v in ids.items():
                 if v is None or str(v) == "":
                     continue
-                suffix = "#show" if str(k).lower() == "tmdb" and typ in ("show", "anime") else _part_fragment(it)
-                toks.add(f"{str(k).lower()}:{str(v).lower()}{suffix}")
+                for suffix in _kind_suffixes(k, typ):
+                    toks.add(f"{str(k).lower()}:{str(v).lower()}{suffix or _part_fragment(it)}")
 
         return toks
 
@@ -1038,9 +1043,10 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     def _show_level_tokens(it: Mapping[str, Any]) -> set[str]:
         ids_raw = it.get("show_ids") if isinstance(it.get("show_ids"), Mapping) else it.get("ids")
         ids = ids_raw if isinstance(ids_raw, Mapping) else {}
+        is_movie = _match_type(it) == "movie"
         out: set[str] = set()
         for k, v in ids.items():
-            if v is None or str(v) == "":
+            if v is None or str(v) == "" or (is_movie and str(k).lower() in KIND_SCOPED_ID_KEYS):
                 continue
             out.add(f"{str(k).lower()}:{str(v).lower()}")
         return out
@@ -1063,7 +1069,10 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
         for ck, it in (idx or {}).items():
             if not isinstance(it, Mapping):
                 continue
+            anime = _match_type(it) == "anime"
             for tok in _typed_tokens(it):
+                if anime and tok in m and _match_type(idx[m[tok]]) != "anime":
+                    continue
                 m[tok] = ck
         return m
 
@@ -1091,15 +1100,16 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
         if ck and ck in idx:
             v = idx.get(ck)
             return v if isinstance(v, Mapping) else None
-        is_episode = _norm_type(it.get("type")) == "episode"
-        for tok in _typed_tokens(it):
+        typ = _match_type(it)
+        is_episode = typ == "episode"
+        for tok in _match_order(_typed_tokens(it), typ):
             dk = alias.get(tok)
             if not dk:
                 continue
             v = idx.get(dk)
             if not isinstance(v, Mapping):
                 return None
-            if (_norm_type(v.get("type")) == "episode") != is_episode:
+            if (_match_type(v) == "episode") != is_episode:
                 continue
             return v
         if feature == "history" and str(it.get("type") or "").strip().lower() == "show":
@@ -1131,7 +1141,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                 out[dk_s] = dv
                 continue
 
-            toks = _typed_tokens(dv)
+            toks = _match_order(_typed_tokens(dv), _match_type(dv))
             mk: str | None = None
 
             for tok in toks:
@@ -1269,6 +1279,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
 
     prev_src = _prev_items(prev_provs, src, src_inst, feature)
     prev_dst = _prev_items(prev_provs, dst, dst_inst, feature)
+    src_cur, dst_cur = split_merged_rows((src_cur, dst_cur), prev_src, prev_dst, manual_adds)
 
     drop_guard = bool(sync_cfg.get("drop_guard", False))
     suspect_min_prev = int((cfg.get("runtime") or {}).get("suspect_min_prev", 20))
@@ -1445,6 +1456,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
     note_identity_conflicts(ctx, feature, [src_idx, dst_full], [manual_adds, {}], [manual_blocks, set()],
                             announce=not (ctx.dry_run or sync_cfg.get("dry_run", False)))
 
+    learn_anime_kinds(src_idx, dst_full, prev_src, prev_dst, manual_adds)
     path_aliases = PathAliases((dict(prev_src) | src_idx, dict(prev_dst) | dst_full), bool(cfg.get("_cw_path_matching")) and not history_event_mode)
     coord_aliases = _build_history_coordinate_aliases(cfg, feature, (src_idx, dst_full))
     if coord_aliases.enabled:
@@ -1498,7 +1510,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             entry = (dst_full or {}).get(_ck(it))
             if isinstance(entry, Mapping):
                 return entry
-            for tok in _typed_tokens(it):
+            for tok in _match_order(_typed_tokens(it), _match_type(it)):
                 key = dst_alias_tmp.get(tok)
                 entry = (dst_full or {}).get(key) if key else None
                 if isinstance(entry, Mapping):
@@ -1734,6 +1746,22 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
 
     removes: list[dict[str, Any]] = []
 
+    def _removal_target(it: Mapping[str, Any], source: dict[str, Any], alias: dict[str, str]) -> Mapping[str, Any] | None:
+        found = _find_in_idx(dst_full, dst_alias, it)
+        kind = _match_type(it)
+        if not found or _match_type(found) == kind:
+            return found
+        keys = {dst_alias[tok] for tok in _typed_tokens(it) if tok in dst_alias}
+        rows = [found, *(row for key in keys if isinstance(row := dst_full.get(key), Mapping) and row is not found)]
+        same = next((row for row in rows if _match_type(row) == kind), None)
+        if same:
+            return same
+        rows = [row for row in rows if not _present(source, alias, row)]
+        if len({_match_type(row) for row in rows}) > 1:
+            title = str(it.get("title") or "").strip().casefold()
+            rows = [row for row in rows if title and str(row.get("title") or "").strip().casefold() == title]
+        return rows[0] if len({_match_type(row) for row in rows}) == 1 else None
+
     def _observed_source_removes() -> list[dict[str, Any]]:
         observed_removes: list[dict[str, Any]] = []
         if not (include_observed and not src_suspect and src_sem != "delta" and prev_src):
@@ -1773,7 +1801,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
 
         seen: set[str] = set()
         for it in observed:
-            dv = _find_history_event_in_idx(dst_full, it) if (feature == "history" and history_event_mode) else _find_in_idx(dst_full, dst_alias, it)
+            dv = _find_history_event_in_idx(dst_full, it) if (feature == "history" and history_event_mode) else _removal_target(it, src_obs, src_obs_alias)
             if not dv:
                 continue
             rk = _sync_key(dv) or _sync_key(it)
@@ -1833,7 +1861,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
                     if key:
                         stale_pending.append(key)
                     continue
-                dv = _find_history_event_in_idx(dst_full, item) if (feature == "history" and history_event_mode) else _find_in_idx(dst_full, dst_alias, item)
+                dv = _find_history_event_in_idx(dst_full, item) if (feature == "history" and history_event_mode) else _removal_target(item, src_idx, src_alias)
                 if not dv:
                     if key:
                         stale_pending.append(key)

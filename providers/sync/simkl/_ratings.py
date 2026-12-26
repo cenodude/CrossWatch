@@ -35,6 +35,7 @@ URL_INDEX = f"{BASE}/sync/ratings"
 URL_ADD = f"{BASE}/sync/ratings"
 URL_REMOVE = f"{BASE}/sync/ratings/remove"
 RATING_BUCKETS = "1,2,3,4,5,6,7,8,9,10"
+_RSHADOW_SCHEMA = 2
 
 
 def _shadow_path() -> str:
@@ -243,6 +244,7 @@ def _rshadow_replace_all(
     sh = _rshadow_load()
     sh["items"] = _rshadow_items_from(items)
     sh["activities"] = dict(activities) if activities is not None else None
+    sh["schema"] = _RSHADOW_SCHEMA
     _rshadow_save(sh)
 
 
@@ -304,20 +306,21 @@ def _rshadow_merge_into(out: dict[str, dict[str, Any]], thaw: set[str]) -> None:
 def _dedupe_prefer_plex_id(out: dict[str, dict[str, Any]]) -> None:
     if not out:
         return
-    by_tvdb: dict[str, list[str]] = {}
-    by_tmdb: dict[str, list[str]] = {}
+    by_tvdb: dict[tuple[str, str], list[str]] = {}
+    by_tmdb: dict[tuple[str, str], list[str]] = {}
     for key, row in out.items():
         ids = row.get("ids") or {}
         tvdb = str(ids.get("tvdb") or "").strip()
         tmdb = str(ids.get("tmdb") or "").strip()
+        kind = "movie" if str(row.get("type") or "").strip().lower() == "movie" else "show"
         if tvdb:
-            by_tvdb.setdefault(tvdb, []).append(key)
+            by_tvdb.setdefault((kind, tvdb), []).append(key)
         if tmdb:
-            by_tmdb.setdefault(tmdb, []).append(key)
+            by_tmdb.setdefault((kind, tmdb), []).append(key)
 
     drop: set[str] = set()
 
-    def pick(groups: dict[str, list[str]]) -> None:
+    def pick(groups: dict[tuple[str, str], list[str]]) -> None:
         for _id, keys in groups.items():
             if len(keys) < 2:
                 continue
@@ -580,7 +583,8 @@ def build_index(adapter: Any, *, since_iso: str | None = None) -> dict[str, dict
         act_latest = max(candidates) if candidates else None
         unchanged = bool(wm) and (lm is None or lm <= wm) and (ls is None or ls <= wm) and (la is None or la <= wm)
         snapshot_unchanged = activity_stamps is not None and shadow.get("activities") == activity_stamps
-        if (unchanged and shadow_has_data) or snapshot_unchanged:
+        shadow_current = shadow.get("schema") == _RSHADOW_SCHEMA
+        if shadow_current and ((unchanged and shadow_has_data) or snapshot_unchanged):
             _dbg("index_cache_hit", source="shadow", reason="activities_unchanged", movies=lm or "", shows=ls or "", anime=la or "")
             _rshadow_merge_into(out, thaw)
             _dedupe_prefer_plex_id(out)
@@ -857,27 +861,28 @@ def _partition_write_result(
     if not isinstance(not_found, Mapping):
         return list(attempted), []
 
-    rejected_tokens: set[str] = set()
-    rejected_without_ids = False
-    for rows in not_found.values():
+    missing: list[tuple[str, set[str]]] = []
+    for group, rows in not_found.items():
         if not isinstance(rows, list):
             continue
         for row in rows:
             tokens = _id_tokens(row)
-            if tokens:
-                rejected_tokens.update(tokens)
-            else:
-                rejected_without_ids = True
-    if rejected_without_ids:
-        return [], list(attempted)
-    if not rejected_tokens:
+            if not tokens:
+                return [], list(attempted)
+            missing.append((str(group), tokens))
+    if not missing:
         return list(attempted), []
 
-    confirmed: list[Mapping[str, Any]] = []
-    rejected: list[Mapping[str, Any]] = []
-    for item in attempted:
-        target = rejected if (_id_tokens(item) & rejected_tokens) else confirmed
-        target.append(item)
+    owners: dict[str, list[int]] = {}
+    for index, item in enumerate(attempted):
+        for token in _id_tokens(item):
+            owners.setdefault(token, []).append(index)
+    rejected_at: set[int] = set()
+    for group, tokens in missing:
+        hits = {index for token in tokens for index in owners.get(token, ())}
+        rejected_at |= {index for index in hits if _write_group(attempted[index]) == group} or hits
+    confirmed = [item for index, item in enumerate(attempted) if index not in rejected_at]
+    rejected = [item for index, item in enumerate(attempted) if index in rejected_at]
     return confirmed, rejected
 
 

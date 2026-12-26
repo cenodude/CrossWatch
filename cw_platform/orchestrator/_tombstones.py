@@ -4,18 +4,19 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Container, Iterable, Mapping, Sequence
 from typing import Any, Callable, TypeVar, AbstractSet
 
-from ..id_map import canonical_key, episode_own_ids, ID_KEYS, _norm_type
+from ..id_map import canonical_key, episode_own_ids, ID_KEYS, KIND_SCOPED_ID_KEYS, _norm_type
+from ._anime_kinds import match_type
 from ._state_store import StateStore
 
 TItem = TypeVar("TItem", bound=Mapping[str, Any])
 
 
 def media_tombstone_tokens(item: Mapping[str, Any], key: str | None = None) -> set[str]:
-    typ = _norm_type(item.get("type"))
-    typ = "show" if typ == "anime" else typ
+    kind = match_type(item)
+    typ = "show" if kind == "anime" else kind
     tokens = {str(key or canonical_key(item))}
     ids = item.get("ids")
     if isinstance(ids, Mapping):
@@ -26,7 +27,25 @@ def media_tombstone_tokens(item: Mapping[str, Any], key: str | None = None) -> s
         tokens.update(f"{str(k).lower()}:{str(v).strip().lower()}{suffix}" for k, v in ids.items() if v not in (None, ""))
     if typ in ("movie", "show"):
         tokens = {f"{token}#{typ}" if token.startswith("tmdb:") and token[5:].isdigit() else token for token in tokens}
+        marks = ("movie", "show") if kind == "anime" else (typ,)
+        tokens |= {f"{token}#{mark}" for token in tokens if _kind_scoped(token) for mark in marks}
     return tokens - {""}
+
+
+def _kind_scoped(token: str) -> bool:
+    name, _, value = token.partition(":")
+    return name in KIND_SCOPED_ID_KEYS and bool(value) and "#" not in value
+
+
+def other_kind_tokens(item: Mapping[str, Any], keys: Container[str]) -> set[str]:
+    typ = match_type(item)
+    if typ not in ("movie", "show"):
+        return set()
+    other = "show" if typ == "movie" else "movie"
+    return {
+        token for token in media_tombstone_tokens(item)
+        if _kind_scoped(token) and f"{token}#{other}" in keys and f"{token}#{typ}" not in keys
+    }
 
 
 def pair_key(a: str, b: str) -> str:
@@ -207,12 +226,17 @@ def filter_with(
     store: StateStore,
     items: Sequence[TItem],
     extra_block: AbstractSet[str] | None = None,
+    exact_block: AbstractSet[str] | None = None,
 ) -> list[TItem]:
     base_keys: set[str] = set(extra_block or [])
-    if not base_keys:
+    exact_keys: set[str] = set(exact_block or [])
+    if not base_keys and not exact_keys:
         return list(items or [])
 
     def _hit(keys: set[str], item: Mapping[str, Any]) -> bool:
+        foreign = other_kind_tokens(item, keys)
+        if foreign:
+            keys = keys - foreign
         if keys & media_tombstone_tokens(item):
             return True
         ck = canonical_key(item)
@@ -232,7 +256,7 @@ def filter_with(
         token = f"{t}|title:{ttl}|year:{yr}"
         return token in keys
 
-    return [it for it in items if not _hit(base_keys, it)]
+    return [it for it in items if not _hit(base_keys, it) and not _hit(exact_keys, it)]
 
 def cascade_removals(
     store: StateStore,

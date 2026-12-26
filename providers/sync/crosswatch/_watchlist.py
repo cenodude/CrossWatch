@@ -7,7 +7,7 @@ from typing import Any, Iterable, Mapping
 
 from cw_platform.anime_mapping.service import mapped_or_default_media_type
 from cw_platform.config_base import load_config, save_config
-from cw_platform.id_map import ID_KEYS, ids_from, migrate_media_key, canonical_key, merge_ids, unified_keys_from_ids
+from cw_platform.id_map import ID_KEYS, KIND_SCOPED_ID_KEYS, ids_from, migrate_media_key, canonical_key, merge_ids, unified_keys_from_ids
 from cw_platform.metadata import MetadataManager
 
 from ._common import (
@@ -165,7 +165,7 @@ def read_items_strict(adapter: Any) -> dict[str, dict[str, Any]]:
     for key, value in pairs:
         if not isinstance(value, Mapping):
             raise ValueError("CrossWatch watchlist state has a malformed entry")
-        out[key] = tracker_minimal(value)
+        out[key] = {**tracker_minimal(value), "type": value.get("type")}
     return out
 
 
@@ -174,7 +174,14 @@ def _identity_tokens(key: Any, row: Mapping[str, Any]) -> set[str]:
     namespace, _, value = str(key or "").split("@", 1)[0].split("#", 1)[0].partition(":")
     if namespace.strip().lower() in ID_KEYS and value.strip():
         tokens |= unified_keys_from_ids({namespace.strip().lower(): value.strip()})
-    return tokens
+    kind = str(row.get("type") or "").strip().lower()
+    if not kind and str(key or "").endswith("#show"):
+        kind = "show"
+    kinds = ("movie", "show") if kind in ("", "anime") else ("movie",) if kind in ("movie", "movies") else ("show",)
+    return {
+        typed for token in tokens
+        for typed in ([f"{token}#{name}" for name in kinds] if token.partition(":")[0] in KIND_SCOPED_ID_KEYS else [token])
+    }
 
 
 def absent_flags(adapter: Any, items: Iterable[Mapping[str, Any]]) -> list[bool]:
