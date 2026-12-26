@@ -7,6 +7,7 @@ import copy
 import json
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import requests
@@ -52,9 +53,14 @@ def mapping(config_base):
     return {"anime_mapping": {"enabled": True}, "myanimelist": {"access_token": "test", "user_id": "7"}}
 
 
+class RecordingClient(module.MyAnimeListClient):
+    rows: dict[str, dict[str, Any]]
+    calls: list[tuple[str, str, dict[str, Any]]]
+
+
 @pytest.fixture
 def adapter(mapping, monkeypatch):
-    client = module.MyAnimeListClient(mapping, "default")
+    client = RecordingClient(mapping, "default")
     client.rows = {"1": status(score=8, comments="keep"), "2": status(status="plan_to_watch")}
     client.calls = []
 
@@ -84,6 +90,7 @@ def adapter(mapping, monkeypatch):
 def test_registry():
     assert "MYANIMELIST" in sync_provider_names(upper=True)
     ops = load_sync_ops("MYANIMELIST")
+    assert ops is not None
     assert set(state_read_features(ops)) == {"watchlist", "ratings", "history"}
     assert ops.features()["progress"] is False
     assert ops.features()["playlists"] is False
@@ -468,9 +475,9 @@ def test_capture_and_sync_api_discover_myanimelist(mapping, monkeypatch, config_
     from services import snapshots
 
     monkeypatch.setattr("cw_platform.config_base.load_config", lambda: mapping)
-    providers = json.loads(api_sync_providers().body)
+    providers = json.loads(bytes(api_sync_providers().body))
     provider = next(row for row in providers if row["name"] == "MYANIMELIST")
-    assert provider["version"] == "1.0" and provider["configured"]
+    assert provider["version"] == "1.2" and provider["configured"]
     assert provider["features"]["history"] and not provider["features"]["progress"]
     monkeypatch.setattr(snapshots, "CONFIG", config_base)
     monkeypatch.setattr(module.MYANIMELISTModule, "build_index", lambda self, feature: {canonical_key(movie()): movie()})

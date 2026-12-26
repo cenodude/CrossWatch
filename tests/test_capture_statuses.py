@@ -168,8 +168,10 @@ def test_restore_preserves_protected_destination(case, guard):
             if len(case.reads) == 2:
                 case.rows['1'] = record(Status.ON_HOLD)
         case.alter = alter
-    assert not restore(case)['ok']
-    assert not case.writes
+    result = restore(case)
+    assert result['ok'] is (guard == 'completed')
+    assert result['excluded'] == int(guard == 'completed')
+    assert result['updated'] == 0 and not case.writes
 
 
 def test_planned_and_unsupported_statuses_are_captured_but_not_written(case):

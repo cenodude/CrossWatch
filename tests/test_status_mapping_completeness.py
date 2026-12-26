@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -28,6 +29,7 @@ ENTRIES = {
 
 def adapter_case(monkeypatch, provider):
     cls = adapter_class(provider)
+    assert cls is not None
     entry = deepcopy(ENTRIES[provider])
     state = SimpleNamespace(entry=entry, reads=0, writes=[], alter=lambda value: None)
     namespace = "mal" if provider == "myanimelist" else provider
@@ -48,7 +50,7 @@ def adapter_case(monkeypatch, provider):
         client = SimpleNamespace(entries=lambda: [({"id": "10", "attributes": snapshot()}, media)], save=save, request=request)
     elif provider == "myanimelist":
         media = {"id": 1, "title": "Anime", "media_type": "tv", "num_episodes": 12}
-        client = SimpleNamespace(entries=lambda: [(entry, media)], media=lambda ident: {**media, "my_list_status": snapshot()}, save=save)
+        client = SimpleNamespace(entries=lambda: [(snapshot(), media)], media=lambda ident: {**media, "my_list_status": deepcopy(entry)}, save=save)
     else:
         media = {"id": 1, "format": "TV", "title": {"english": "Anime"}}
         def gql(query, variables, **kwargs):
@@ -153,6 +155,7 @@ def test_crosswatch_readonly_writer_rejects_even_valid_transition(tmp_path, exis
     adapter = StatusAdapter({"_cw_readonly": True, "crosswatch": {"root_dir": str(tmp_path)}})
     source = Record("source", "movies", {"type": "movie", "ids": {"tmdb": "1"}}, Observation(ReadState.UNKNOWN), {})
     record = adapter.read().get(key) or adapter.missing_record(source, {})
+    assert record is not None
     assert not adapter.blockers(record, Status.ON_HOLD)
     with pytest.raises(RuntimeError, match="read-only"):
         adapter.write(record, Status.ON_HOLD)
@@ -185,17 +188,20 @@ def test_service_preview_and_apply_crosswatch_status(tmp_path, config_base, monk
         assert right.note(key) == before
         proposals = {ident for ident, value in session.plan.rows.items() if value["item"].get("_cw_status_mapping")}
         assert len(proposals) == 1, session.plan.notices
-        preview_summary = session.public()["status_mappings"][0]
+        public: Any = session.public()
+        preview_summary = public["status_mappings"][0]
         assert preview_summary["preview"] and preview_summary["proposed"] == 1 and preview_summary["updated"] == 0
         svc.apply(session, cfg, proposals)
         assert session.status == "complete", session.message
+        assert session.report is not None
         execution_summary = session.report["status_mappings"][0]
         assert not execution_summary["preview"] and execution_summary["updated"] == 1
         assert execution_summary["state"] == "complete"
-        assert right.note(key)["status"] == "on_hold"
+        target_note, source_note = right.note(key), left.note(key)
+        assert target_note is not None and target_note["status"] == "on_hold"
         if existing:
-            assert right.note(key)["notes"] == "Keep"
-        assert left.note(key)["status"] == "dropped"
+            assert target_note["notes"] == "Keep"
+        assert source_note is not None and source_note["status"] == "dropped"
         assert right.read_current("history")["items"] == {}
         assert not right.has_state("watchlist")
     finally:
