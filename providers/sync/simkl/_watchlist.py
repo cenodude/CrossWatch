@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 import os
 import time
-from typing import Any, Callable, Iterable, Mapping
+from typing import Any, Callable, Iterable, Iterator, Mapping
 
 from cw_platform.anime_mapping.service import mapped_or_default_media_type
 from cw_platform.id_map import migrate_media_index, minimal as id_minimal
@@ -179,7 +179,7 @@ def _history_cover_load() -> dict[str, dict[str, Any]]:
 
 
 def _cover_row(row: Mapping[str, Any]) -> dict[str, Any]:
-    return {field: row[field] for field in ("type", "ids", "show_ids") if row.get(field)}
+    return {field: row[field] for field in ("type", "ids", "show_ids", "simkl_bucket") if row.get(field)}
 
 
 def _history_cover_save(items: Mapping[str, Mapping[str, Any]]) -> bool:
@@ -484,8 +484,8 @@ def _id_sig(ids: Mapping[str, Any]) -> str:
     return ""
 
 
-def _sigs_from_write_resp(body: Any) -> set[str]:
-    sigs: set[str] = set()
+def _sigs_from_write_resp(body: Any) -> dict[str, set[str]]:
+    sigs: dict[str, set[str]] = {}
     if not isinstance(body, dict):
         return sigs
 
@@ -497,7 +497,7 @@ def _sigs_from_write_resp(body: Any) -> set[str]:
                     ids = _ids_filter((item.get("ids") or item) if isinstance(item, Mapping) else {})
                     sig = _id_sig(ids)
                     if sig:
-                        sigs.add(sig)
+                        sigs.setdefault(sig, set()).add(bucket)
 
     for top in ("added", "removed", "deleted"):
         section = body.get(top)
@@ -505,6 +505,23 @@ def _sigs_from_write_resp(body: Any) -> set[str]:
             _collect(section)
     _collect(body)
     return sigs
+
+
+def _confirmed_by_sig(sent: Iterable[tuple[str, str]], sigs: Mapping[str, set[str]]) -> list[bool]:
+    rows = list(sent)
+    groups: dict[str, set[str]] = {}
+    for sig, group in rows:
+        groups.setdefault(sig, set()).add(group)
+    return [
+        bool(sig) and sig in sigs and (group in sigs[sig] or not groups[sig] & sigs[sig])
+        for sig, group in rows
+    ]
+
+
+def _confirmed_items(items: Iterable[Mapping[str, Any]], sigs: Mapping[str, set[str]]) -> list[Mapping[str, Any]]:
+    rows = list(items)
+    flags = _confirmed_by_sig([(_id_sig(_ids_filter(row.get("ids") or {})), _kind_group(row)) for row in rows], sigs)
+    return [row for row, confirmed in zip(rows, flags) if confirmed]
 
 
 def _base_key_token(value: Any) -> str:
@@ -546,21 +563,36 @@ def _history_cache_items() -> dict[str, dict[str, Any]]:
     return {str(k): dict(v) for k, v in items.items() if isinstance(v, Mapping)}
 
 
-def _history_covered_tokens() -> set[str]:
-    tokens: set[str] = set()
+def _history_covered_rows() -> Iterator[tuple[str, Mapping[str, Any]]]:
     for key, row in _history_cache_items().items():
-        if not row.get("watched") and not row.get("watched_at"):
-            continue
-        base = _base_key_token(key)
-        if base:
-            tokens.add(base)
-        tokens.update(_identity_tokens(row))
-    for key, row in _history_cover_load().items():
-        base = _base_key_token(key)
-        if base:
-            tokens.add(base)
-        tokens.update(_identity_tokens(row))
-    return tokens
+        if row.get("watched") or row.get("watched_at"):
+            yield key, row
+    yield from _history_cover_load().items()
+
+
+_ANIME_ID_KEYS = ("mal", "anilist", "kitsu", "anidb")
+
+
+def _title_ids(item: Mapping[str, Any]) -> Mapping[str, Any]:
+    for field in ("show_ids", "ids"):
+        raw = item.get(field)
+        if isinstance(raw, Mapping) and raw:
+            return raw
+    return {}
+
+
+def _is_other_title(item: Mapping[str, Any], covered: Mapping[str, Any]) -> bool:
+    kinds = [str(row.get("type") or "").strip().lower() for row in (item, covered)]
+    if not all(kinds) or (kinds[0] == "movie") == (kinds[1] == "movie"):
+        return False
+    ids = [_title_ids(row) for row in (item, covered)]
+    buckets = [str(row.get("simkl_bucket") or "").strip().lower() for row in (item, covered)]
+    if "anime" in (*kinds, *buckets) or buckets[1] not in ("movies", "shows"):
+        return False
+    if any(own.get(key) for own in ids for key in _ANIME_ID_KEYS):
+        return False
+    imdb = [str(own.get("imdb") or "").strip().lower() for own in ids]
+    return all(imdb) and imdb[0] != imdb[1]
 
 
 def _remember_status_history_rows(rows: Mapping[str, Mapping[str, Any]], *, replace: bool = False,
@@ -578,17 +610,20 @@ def _remember_status_history_rows(rows: Mapping[str, Mapping[str, Any]], *, repl
 def _split_history_covered(
     items: Iterable[Mapping[str, Any]],
 ) -> tuple[list[Mapping[str, Any]], list[str]]:
-    covered_tokens = _history_covered_tokens()
-    if not covered_tokens:
-        return list(items or []), []
+    rows = list(items or [])
+    wanted: dict[str, set[int]] = {}
+    for index, item in enumerate(rows):
+        for token in _identity_tokens(item):
+            wanted.setdefault(token, set()).add(index)
+    covered: set[int] = set()
+    for row_key, row in _history_covered_rows():
+        tokens = _identity_tokens(row) | {_base_key_token(row_key)}
+        hits = {index for token in tokens for index in wanted.get(token, ())} - covered
+        covered |= {index for index in hits if not _is_other_title(rows[index], row)}
     pending: list[Mapping[str, Any]] = []
     skipped: list[str] = []
-    for item in items or []:
-        if not isinstance(item, Mapping):
-            pending.append(item)
-            continue
-        tokens = _identity_tokens(item)
-        if tokens and not tokens.isdisjoint(covered_tokens):
+    for index, item in enumerate(rows):
+        if index in covered:
             key = simkl_key_of(id_minimal(item)) or simkl_key_of(item)
             if key:
                 skipped.append(str(key))
@@ -1363,14 +1398,11 @@ def add(
                 if processed > 0:
                     sigs = _sigs_from_write_resp(resp_body)
                     if sigs:
-                        to_add: list[Mapping[str, Any]] = []
-                        for item in part:
-                            sig = _id_sig(_ids_filter(item.get("ids") or {}))
-                            if sig and sig in sigs:
-                                to_add.append(item)
-                                confirmed_key = simkl_key_of(id_minimal(item)) or simkl_key_of(item)
-                                if confirmed_key:
-                                    confirmed_keys.append(str(confirmed_key))
+                        to_add = _confirmed_items(part, sigs)
+                        for item in to_add:
+                            confirmed_key = simkl_key_of(id_minimal(item)) or simkl_key_of(item)
+                            if confirmed_key:
+                                confirmed_keys.append(str(confirmed_key))
                         if to_add:
                             _shadow_add_items(to_add)
                     elif processed == len(part):
@@ -1505,11 +1537,7 @@ def remove(
                     if processed > 0:
                         sigs = _sigs_from_write_resp(resp_body)
                         if sigs:
-                            rm_keys: list[str] = []
-                            for item in part:
-                                sig = _id_sig(_ids_filter(item.get("ids") or {}))
-                                if sig and sig in sigs:
-                                    rm_keys.append(_mk_shadow_item(item)[0])
+                            rm_keys = [_mk_shadow_item(item)[0] for item in _confirmed_items(part, sigs)]
                             if rm_keys:
                                 _shadow_remove_keys(rm_keys)
                         elif processed == len(part):

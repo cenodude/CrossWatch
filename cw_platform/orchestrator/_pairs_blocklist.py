@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping, Set as AbstractSet
 from typing import Any
 from ..history_events import history_sync_key
 from ..id_map import canonical_key, ID_KEYS, _norm_type
-from ._tombstones import keys_for_feature, filter_with, media_tombstone_tokens
+from ._tombstones import keys_for_feature, filter_with, media_tombstone_tokens, other_kind_tokens
 from ._reviewed import reviewed_keys
 
 try:
@@ -131,8 +131,11 @@ def _history_is_blocked_by_tomb(item: dict[str, Any], tomb_ts: Mapping[str, int]
     yr = item.get("year") or ""
     tokens.append(f"{t}|title:{ttl}|year:{yr}")
 
+    foreign = other_kind_tokens(item, tomb_ts)
     hit_ts: int | None = None
     for tok in tokens:
+        if tok in foreign:
+            continue
         ts = tomb_ts.get(tok)
         if ts is None:
             continue
@@ -172,8 +175,11 @@ def _ratings_is_blocked_by_tomb(item: dict[str, Any], tomb_ts: Mapping[str, int]
     yr = item.get("year") or ""
     tokens.append(f"{t}|title:{ttl}|year:{yr}")
 
+    foreign = other_kind_tokens(item, tomb_ts)
     hit_ts: int | None = None
     for tok in tokens:
+        if tok in foreign:
+            continue
         ts = tomb_ts.get(tok)
         if ts is None:
             continue
@@ -295,7 +301,7 @@ def apply_blocklist(
         return items_in
 
     if feature_norm not in {"history", "ratings"}:
-        result = filter_with(state_store, items_in, extra_block=bl)
+        result = filter_with(state_store, items_in, extra_block=global_tomb | pair_tomb_eff, exact_block=blackbox)
         _emit_counts(result)
         return result
 

@@ -14,7 +14,7 @@ import requests
 from cw_platform.app_version import app_version, user_agent as http_user_agent
 from cw_platform.config_base import CONFIG
 from cw_platform.trakt_http import paced_request as trakt_paced_request
-from cw_platform.id_map import migrate_media_index, migrate_media_key
+from cw_platform.id_map import kind_suffixes, migrate_media_index, migrate_media_key
 from cw_platform.local_db import state as sqlite_state
 from cw_platform.local_db import watchlist_hide as sqlite_watchlist_hide
 from cw_platform.modules_registry import load_sync_ops, sync_provider_names
@@ -335,7 +335,7 @@ _WATCHLIST_ALIAS_ID_KEYS = ("tmdb", "imdb", "tvdb", "trakt", "simkl", "mdblist",
 
 def _watchlist_alias_tokens(key: str, item: dict[str, Any]) -> set[str]:
     ids = _ids_from_key_or_item(key, item)
-    typ = _type_from_item_or_guess(item, key)
+    typ = "anime" if _norm_type(item.get("type")) == "anime" else _type_from_item_or_guess(item, key)
     out: set[str] = set()
     for name in _WATCHLIST_ALIAS_ID_KEYS:
         value = ids.get(name)
@@ -346,7 +346,7 @@ def _watchlist_alias_tokens(key: str, item: dict[str, Any]) -> set[str]:
             continue
         if name == "imdb" and text.isdigit():
             text = f"tt{text}"
-        out.add(f"{name}:{text}#show" if name == "tmdb" and typ == "tv" else f"{name}:{text}")
+        out.update(f"{name}:{text}{suffix}" for suffix in kind_suffixes(name, "show" if typ == "tv" else typ))
     return out
 
 
@@ -598,6 +598,7 @@ def _delete_on_crosswatch_batch(items: list[dict[str, Any]], cfg: dict[str, Any]
     if not ops:
         raise RuntimeError("CROSSWATCH module not available")
     payload: list[dict[str, Any]] = []
+    declared: list[dict[str, Any]] = []
     for it in items or []:
         obj = it.get("item") if isinstance(it.get("item"), dict) else {}
         d = dict(obj or {})
@@ -605,6 +606,7 @@ def _delete_on_crosswatch_batch(items: list[dict[str, Any]], cfg: dict[str, Any]
         if ids:
             existing = d.get("ids")
             d["ids"] = (dict(existing) | dict(ids)) if isinstance(existing, dict) else dict(ids)
+        declared.append({**d, "key": it.get("key")})
         t = it.get("type")
         if t and "type" not in d:
             d["type"] = t
@@ -613,7 +615,7 @@ def _delete_on_crosswatch_batch(items: list[dict[str, Any]], cfg: dict[str, Any]
     r = ops.remove(cfg, payload, feature="watchlist", dry_run=False) or {}
     if not isinstance(r, dict) or not r.get("ok"):
         raise RuntimeError(f"CROSSWATCH delete failed: {r.get('error')}")
-    if int(r.get("count", 0) or 0) < 1 and not all(ops.watchlist_absent(cfg, payload)):
+    if int(r.get("count", 0) or 0) < 1 and not all(ops.watchlist_absent(cfg, declared)):
         raise RuntimeError("CROSSWATCH delete matched 0 items")
 
 
@@ -691,7 +693,7 @@ def _jf_provider_tokens(ids: dict[str, Any]) -> list[str]:
         v = ids.get(k)
         if not v:
             continue
-        out += [f"{k.capitalize()}:{v}", f"{k}:{v}", str(v)]
+        out += [f"{k.capitalize()}:{v}", f"{k}:{v}"]
     uniq: list[str] = []
     seen: set[str] = set()
     for t in out:
@@ -818,13 +820,29 @@ def _jf_favorite_items(
     return (j.get("Items") or []) if isinstance(j, dict) else []
 
 
+def _jf_target_kind(key: str, item: dict[str, Any]) -> str:
+    kind = _norm_type((item or {}).get("type"))
+    if kind:
+        return "" if kind == "anime" else kind
+    return "tv" if str(key or "").split("@", 1)[0].endswith("#show") else ""
+
+
+def _jf_find_id(by_token: dict[tuple[str, str], str], kind: str, tokens: list[str]) -> str | None:
+    kinds = (kind,) if kind else ("movie", "tv", "")
+    for token in tokens:
+        hits = {by_token[(name, token)] for name in kinds if (name, token) in by_token}
+        if len(hits) == 1:
+            return hits.pop()
+    return None
+
+
 def _jf_index_watchlist(
     cfg: dict[str, Any],
     headers: dict[str, str],
     mode: str,
     playlist: str,
 ) -> dict[str, Any]:
-    index: dict[str, str] = {}
+    index: dict[tuple[str, str], str] = {}
     entry_by_item: dict[str, str] = {}
     if mode == "playlist":
         pl_id = _jf_find_playlist_id(cfg, headers, playlist)
@@ -844,6 +862,7 @@ def _jf_index_watchlist(
             if not iid:
                 continue
             prov = it.get("ProviderIds") or {}
+            kind = _norm_type(it.get("Type"))
             tokens: list[str] = []
             for k in ("Tmdb", "Imdb", "Tvdb", "Trakt"):
                 v = prov.get(k)
@@ -851,10 +870,9 @@ def _jf_index_watchlist(
                     continue
                 if k == "Imdb" and isinstance(v, list):
                     v = v[0]
-                tokens += [f"{k}:{v}", f"{k.lower()}:{v}", str(v)]
+                tokens += [f"{k}:{v}", f"{k.lower()}:{v}"]
             for t in tokens:
-                if t not in index:
-                    index[t] = iid
+                index.setdefault((kind, t), iid)
             if it.get("PlaylistItemId"):
                 entry_by_item[iid] = str(it["PlaylistItemId"])
         except Exception:
@@ -1227,13 +1245,7 @@ def _delete_on_jellyfin_batch(
         key = it.get("key", "")
         itm = it.get("item") or {}
         ids = _ids_from_key_or_item(key, itm)
-        jf_id = (
-            _extract_jf_id(itm, key)
-            or next(
-                (by_token.get(t) for t in _jf_provider_tokens(ids) if by_token.get(t)),
-                None,
-            )
-        )
+        jf_id = _extract_jf_id(itm, key) or _jf_find_id(by_token, _jf_target_kind(key, itm), _jf_provider_tokens(ids))
         if jf_id:
             jf_ids.append(str(jf_id))
     jf_ids = list(dict.fromkeys(jf_ids))

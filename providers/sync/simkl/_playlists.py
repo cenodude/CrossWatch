@@ -836,25 +836,29 @@ def _id_sig(ids: Mapping[str, Any]) -> str:
     return feat_watchlist._id_sig(ids)
 
 
-def _walk_mappings(obj: Any) -> Iterable[Mapping[str, Any]]:
+def _walk_mappings(obj: Any, group: str = "") -> Iterable[tuple[str, Mapping[str, Any]]]:
     if isinstance(obj, Mapping):
-        yield obj
-        for value in obj.values():
-            yield from _walk_mappings(value)
+        yield group, obj
+        for key, value in obj.items():
+            yield from _walk_mappings(value, key if key in ("movies", "shows") else group)
     elif isinstance(obj, list):
         for value in obj:
-            yield from _walk_mappings(value)
+            yield from _walk_mappings(value, group)
 
 
-def _response_status_by_sig(body: Any) -> dict[str, str]:
-    out: dict[str, str] = {}
-    for row in _walk_mappings(body):
+def _write_group(row: Mapping[str, Any]) -> str:
+    return "movies" if row.get("bucket") == "movies" else "shows"
+
+
+def _response_status_by_sig(body: Any) -> dict[str, dict[str, str]]:
+    out: dict[str, dict[str, str]] = {}
+    for group, row in _walk_mappings(body):
         ids = row.get("ids") if isinstance(row.get("ids"), Mapping) else None
         if not ids:
             continue
         status = str(row.get("status") or row.get("to") or row.get("watchlist_status") or row.get("list") or row.get("result_status") or "").strip().lower()
         if status:
-            out[_id_sig(ids)] = status
+            out.setdefault(_id_sig(ids), {})[group] = status
     return out
 
 
@@ -864,15 +868,16 @@ def _confirmed_from_response(body: Any, accepted: Sequence[Mapping[str, Any]], s
     processed_count = feat_watchlist._sum_processed_from_body(body)
     confirmed: list[str] = []
     unresolved: list[dict[str, Any]] = []
-    for row in accepted:
-        raw_ids = row.get("ids")
-        ids: Mapping[str, Any] = raw_ids if isinstance(raw_ids, Mapping) else {}
-        sig = _id_sig(ids)
-        actual = status_by_sig.get(sig, "")
+    sent = [(_id_sig(row["ids"]) if isinstance(row.get("ids"), Mapping) else "", _write_group(row)) for row in accepted]
+    flags = feat_watchlist._confirmed_by_sig(sent, processed)
+    for row, (sig, group), in_response in zip(accepted, sent, flags):
+        statuses = status_by_sig.get(sig, {})
+        others = [status_by_sig[sig][name] for name in statuses if name != group and (sig, name) not in sent]
+        actual = statuses.get(group) or next(iter(others), "")
         if actual and actual != status:
             unresolved.append({"item": row.get("item") or {}, "hint": f"status_rewritten:{actual}", "actual_status": actual})
             continue
-        if processed and sig not in processed:
+        if processed and not in_response:
             unresolved.append({"item": row.get("item") or {}, "hint": "not_confirmed"})
             continue
         if not processed and processed_count and len(accepted) != processed_count:
@@ -964,8 +969,8 @@ def remove(adapter: Any, playlist_id: Any, items: Sequence[Mapping[str, Any]]) -
     processed_count = feat_watchlist._sum_processed_from_body(data)
     confirmed = keys if not processed and (processed_count == 0 or processed_count == len(keys)) else []
     if processed and accepted:
-        by_sig = {_id_sig(x.get("ids") or {}): str(x.get("key") or "") for x in accepted if isinstance(x.get("ids"), Mapping)}
-        confirmed = [key for sig, key in by_sig.items() if sig in processed and key]
+        flags = feat_watchlist._confirmed_by_sig([(_id_sig(x.get("ids") or {}), _write_group(x)) for x in accepted], processed)
+        confirmed = [str(x["key"]) for x, in_response in zip(accepted, flags) if in_response and x.get("key")]
     try:
         feat_watchlist._shadow_remove_keys(confirmed)
         feat_watchlist._unfreeze_if_present(confirmed)

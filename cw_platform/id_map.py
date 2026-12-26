@@ -29,6 +29,7 @@ ID_KEYS: tuple[str, ...] = (
     "guid",
     "slug",
 )
+KIND_SCOPED_ID_KEYS: tuple[str, ...] = ("tmdb", "tvdb", "trakt", "wetrakr", "slug")
 KEY_PRIORITY: tuple[str, ...] = (
     "tmdb",
     "imdb",
@@ -65,6 +66,7 @@ def _capture_prefer_id_key() -> str | None:
 
 __all__ = [
     "ID_KEYS",
+    "KIND_SCOPED_ID_KEYS",
     "KEY_PRIORITY",
     "ids_from",
     "ids_from_guid",
@@ -415,6 +417,19 @@ def movie_part(item: Mapping[str, Any]) -> int | None:
     if isinstance(part, bool) or not isinstance(part, int) or part < 1:
         return None
     return part
+
+
+def kind_suffixes(id_key: Any, typ: str) -> tuple[str, ...]:
+    key = str(id_key).lower()
+    if typ not in ("show", "anime") or key not in KIND_SCOPED_ID_KEYS:
+        return ("",)
+    return ("#show",) if typ == "show" or key == "tmdb" else ("", "#show")
+
+
+def match_order(tokens: set[str], typ: str) -> Iterable[str]:
+    if typ != "anime":
+        return tokens
+    return sorted(tokens, key=lambda token: (token.partition(":")[0] in KIND_SCOPED_ID_KEYS, not token.endswith("#show"), token))
 
 
 def part_fragment(item: Mapping[str, Any]) -> str:

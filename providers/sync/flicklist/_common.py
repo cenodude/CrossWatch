@@ -620,13 +620,16 @@ def classify_write(
             unmatched += 1
             continue
         want = _ident_tokens(row)
-        found = ""
-        for key, have in tokens:
-            if key in claimed or not want or not have:
+        kind = str(row.get("media_type") or row.get("type") or "").strip()
+        found, best = "", (False, 0)
+        for (key, have), (_key, payload) in zip(tokens, sent):
+            shared = len(want & have)
+            if key in claimed or not shared:
                 continue
-            if want & have:
-                found = key
-                break
+            same_kind = bool(kind) and norm_write_type(kind) == payload.get("media_type")
+            score = (same_kind, shared)
+            if score > best:
+                found, best = key, score
         if not found:
             unmatched += 1
             continue

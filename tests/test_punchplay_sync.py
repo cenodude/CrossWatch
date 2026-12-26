@@ -41,7 +41,7 @@ def _patch(monkeypatch: pytest.MonkeyPatch, module: Any, http: FakeHTTP) -> None
 
 class Adapter:
     def __init__(self) -> None:
-        self.config = {"punchplay": {"access_token": "at"}}
+        self.config: dict[str, Any] = {"punchplay": {"access_token": "at"}}
         self.instance_id = "default"
         self.session = None
 
@@ -619,6 +619,32 @@ def test_watchlist_index_merges_sync_snapshot_list_items(monkeypatch: pytest.Mon
     assert http.calls[2]["method"] == "GET"
     assert http.calls[2]["url"].endswith("/me/sync/snapshot")
     assert http.calls[2]["params"]["resource"] == "list_item"
+
+
+def test_watchlist_snapshot_rows_keep_the_year_from_the_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    from providers.sync.punchplay import _watchlist as wl
+
+    http = FakeHTTP([
+        _Resp(200, {"items": [{"id": 2, "isWatchlist": True, "externalSource": None}], "nextCursor": None}),
+        _Resp(200, {"id": 2, "isWatchlist": True, "items": [
+            {"id": 1, "tmdbId": 841, "type": "movie", "title": "Dune", "releaseDate": "1984-12-14T00:00:00.000Z"},
+            {"id": 2, "tmdbId": 438631, "type": "movie", "title": "Dune", "releaseDate": "2021-09-15T00:00:00.000Z"},
+        ]}),
+        _Resp(200, {"items": [
+            {"id": 1, "listId": 2, "tmdbId": 841, "kind": "movie", "title": "Dune", "addedAt": "2026-12-01T00:00:00.000Z"},
+            {"id": 2, "listId": 2, "tmdbId": 438631, "kind": "movie", "title": "Dune", "addedAt": "2026-12-01T00:00:00.000Z"},
+            {"id": 3, "listId": 2, "tmdbId": 550, "kind": "movie", "title": "Fight Club", "addedAt": "2026-12-01T00:00:00.000Z"},
+        ], "hasMore": False, "nextAfter": None}),
+    ])
+    _patch(monkeypatch, wl, http)
+
+    idx = wl.build_index(Adapter())
+
+    assert idx == {
+        "tmdb:841": {"type": "movie", "ids": {"tmdb": "841"}, "title": "Dune", "year": 1984},
+        "tmdb:438631": {"type": "movie", "ids": {"tmdb": "438631"}, "title": "Dune", "year": 2021},
+        "tmdb:550": {"type": "movie", "ids": {"tmdb": "550"}, "title": "Fight Club"},
+    }
 
 
 # --- collection ---------------------------------------------------------------

@@ -22,6 +22,7 @@ from ..id_map import canonical_key, KEY_PRIORITY, _norm_type
 from ..history_events import has_history_watch, history_event_key, is_history_event_key
 from ..provider_instances import normalize_instance_id
 from ..run_control import raise_if_cancelled
+from ._anime_kinds import MERGED_FIELD
 from ._types import InventoryOps
 from ..modules_registry import load_sync_ops
 
@@ -314,6 +315,9 @@ def _coalesce_by_shared_ids(idx: SnapIndex, *, feature: str) -> SnapIndex:
             _merge_dict(base, other)
 
         base["ids"] = base_ids
+        parts = {k: v for k in keys if isinstance(v := idx.get(k), Mapping)}
+        if any(_norm_type(v.get("type")) == "anime" for v in parts.values()):
+            base[MERGED_FIELD] = parts
         out[str(chosen)] = base
 
     return out
