@@ -618,6 +618,14 @@ DEFAULT_CFG: dict[str, Any] = {
         "search_on_add": True,                          # Search right after adding
     },
 
+    "downloads": {
+        "profile": "",                                  # User profile whose history and watchlist the rules follow, empty = all
+        "stuck": {"enabled": False, "hours": 6},        # Replace downloads that stay stuck
+        "next": {"enabled": False, "episodes": 3},      # Keep the next episodes of watched shows ready
+        "watchlist": {"enabled": False},                # Download titles that are new on the watchlist
+        "missing": {"enabled": False, "count": 5, "hours": 12},  # Search a few missing titles at a time
+    },
+
     "trakt": {
         "client_id": "",                                # From your Trakt app
         "client_secret": "",                            # From your Trakt app
@@ -1169,6 +1177,7 @@ CONFIG_TOP_LEVEL_ORDER: tuple[str, ...] = (
     "tracearr",
     "radarr",
     "sonarr",
+    "downloads",
     "trakt",
     "simkl",
     "mdblist",

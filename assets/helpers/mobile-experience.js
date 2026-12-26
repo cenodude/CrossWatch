@@ -269,6 +269,63 @@
     try { if (mobile.matches && localStorage.getItem('cw.mobile.haptics') !== '0') navigator.vibrate?.(20); } catch {}
   }
 
+  function pullRefresh({scope = () => '', blocked = () => false, through = '', refresh}) {
+    const indicator = document.createElement('div');
+    indicator.className = 'cw-hub-pull-refresh';
+    indicator.hidden = true;
+    indicator.setAttribute('role', 'status');
+    indicator.innerHTML = '<span class="material-symbols-rounded" aria-hidden="true">refresh</span>';
+    document.body.append(indicator);
+    let gesture = null;
+    const reset = () => { gesture = null; if (!indicator.dataset.refreshing) indicator.hidden = true; };
+    const stopped = () => !mobile.matches || indicator.dataset.refreshing || blocked() || window.scrollY > 1 ||
+      (window.visualViewport?.scale || 1) > 1.05 || [...document.querySelectorAll('dialog[open], [aria-modal="true"], .cw-nav-open, .cw-card-sheet-open, .cw-ia-sheet-open')].some(node => node.getClientRects().length);
+    document.addEventListener('touchstart', event => {
+      reset();
+      if (stopped() || event.touches.length !== 1 || !(event.target instanceof Element) ||
+          event.target.closest('button, a, input, select, textarea, summary, [contenteditable="true"], [role="dialog"]')) return;
+      if (!through || !event.target.closest(through)) {
+        if (event.target.closest('[data-no-swipe]')) return;
+        for (let node = event.target; node && node !== document.body; node = node.parentElement) {
+          const style = getComputedStyle(node);
+          if ((node.scrollHeight > node.clientHeight + 2 && /auto|scroll/.test(style.overflowY)) ||
+              (node.scrollWidth > node.clientWidth + 2 && /auto|scroll/.test(style.overflowX))) return;
+        }
+      }
+      const touch = event.touches[0];
+      gesture = {x:touch.clientX, y:touch.clientY, distance:0, scope:scope()};
+    }, {passive:true});
+    document.addEventListener('touchmove', event => {
+      if (!gesture) return;
+      if (stopped() || event.touches.length !== 1 || scope() !== gesture.scope) return reset();
+      const touch = event.touches[0];
+      const dx = Math.abs(touch.clientX - gesture.x), dy = touch.clientY - gesture.y;
+      if (dy < 0 || dx > Math.max(12, dy)) return reset();
+      gesture.distance = dy;
+      if (dy < 10 || !event.cancelable) { indicator.hidden = true; return; }
+      event.preventDefault();
+      indicator.hidden = false;
+      indicator.setAttribute('aria-label', dy >= 70 ? T('profile.refresh.release') : T('profile.refresh.pull'));
+      indicator.style.setProperty('--pull-turn', `${Math.min(dy, 140) * 2}deg`);
+    }, {passive:false});
+    document.addEventListener('touchend', event => {
+      const ready = gesture && gesture.distance >= 70 && !event.touches.length && !stopped() && scope() === gesture.scope;
+      reset();
+      if (!ready) return;
+      indicator.dataset.refreshing = 'true';
+      indicator.hidden = false;
+      indicator.classList.add('is-spinning');
+      indicator.setAttribute('aria-label', T('profile.refresh.refreshing'));
+      refresh(() => {
+        delete indicator.dataset.refreshing;
+        indicator.classList.remove('is-spinning');
+        indicator.hidden = true;
+      });
+    }, {passive:true});
+    document.addEventListener('touchcancel', reset, {passive:true});
+    window.addEventListener('hashchange', reset);
+  }
+
   const viewport = window.visualViewport;
   const editable = node => node instanceof HTMLElement && node.matches('input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]),textarea,[contenteditable="true"]');
   let viewportFrame = 0;
@@ -313,5 +370,5 @@
     });
     window.addEventListener('load', () => restoreScroll(recall(key(route)) || 0), {once:true});
   }
-  CW.MobileUI = {layer, overlay, beforeNavigate, openDialog, sheet, sectionPicker, ask, prompt:promptAction, notice, confirm:confirmAction, remember, recall, restoreScroll, feedback, mobile:() => mobile.matches};
+  CW.MobileUI = {layer, overlay, beforeNavigate, openDialog, sheet, sectionPicker, ask, prompt:promptAction, notice, confirm:confirmAction, remember, recall, restoreScroll, feedback, pullRefresh, mobile:() => mobile.matches};
 })();

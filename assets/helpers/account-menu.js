@@ -9,6 +9,10 @@
   const $ = (id) => document.getElementById(id);
   const esc = (value) => String(value ?? "").replace(/[&<>"]/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[m]));
 
+  const OWN_PAGES = ['history', 'calendar', 'requests'];
+  const ownPage = () => OWN_PAGES.find(page => window.location.pathname === `/${page}`) || '';
+  const canRequest = () => !!document.querySelector('[data-cw-profile-menu-action="requests"]:not([hidden])');
+
   function menu() {
     return $("cw-profile-menu");
   }
@@ -125,7 +129,9 @@
     for (const item of [['snapshots', 'photo_library', T("navigation.tabs.captures")], ['playlists', 'queue_music', T("navigation.tabs.playlists")], ['editor', 'edit_note', T("navigation.pages.editor")]]) {
       if ($(`tab-${item[0]}`)) choices.push(item);
     }
+    if ($('tab-downloads') && !$('tab-downloads').hidden) choices.push(['downloads', 'download', T("navigation.pages.downloads")]);
     if ($('tab-profile')) choices.push(['profile/overview', 'bar_chart', T("navigation.tabs.hub")], ['history', 'history', T("navigation.account.myHistory"), T("navigation.mobile.short.history")], ['calendar', 'calendar_month', T("navigation.account.calendar")]);
+    if ($('tab-profile') && canRequest()) choices.push(['requests', 'movie_info', T("navigation.account.requests"), T("navigation.mobile.short.requests")]);
     const storageKey = 'cw.mobile.shortcuts.v1';
     const knownRoute = route => choices.some(item => item[0] === route);
     const defaults = [knownRoute('profile/overview') ? 'profile/overview' : choices[0]?.[0] || '', knownRoute('calendar') ? 'calendar' : '', ''];
@@ -137,7 +143,7 @@
     };
     const shortcuts = readShortcuts();
     const routeBase = window.location.pathname === '/' ? '' : document.documentElement.dataset.cwRole === 'user' ? '/?main=1' : '/';
-    const link = ([route, icon, label, short]) => `<a href="${route === 'profile/overview' ? '/hub' : route === 'history' ? '/history' : route === 'calendar' ? '/calendar' : `${routeBase}#${route}`}" data-mobile-route="${route}" aria-label="${esc(label)}"><span class="material-symbols-rounded" aria-hidden="true">${icon}</span>${short === '' ? '' : `<span class="cw-mobile-nav-label" aria-hidden="true">${esc(short || label)}</span>`}</a>`;
+    const link = ([route, icon, label, short]) => `<a href="${route === 'profile/overview' ? '/hub' : OWN_PAGES.includes(route) ? `/${route}` : `${routeBase}#${route}`}" data-mobile-route="${route}" aria-label="${esc(label)}"><span class="material-symbols-rounded" aria-hidden="true">${icon}</span>${short === '' ? '' : `<span class="cw-mobile-nav-label" aria-hidden="true">${esc(short || label)}</span>`}</a>`;
     nav.innerHTML =
       '<button id="cw-mobile-more" type="button" aria-label="' + TH("navigation.mobile.more") + '" aria-controls="cw-mobile-navigation" aria-expanded="false"><span class="material-symbols-rounded" aria-hidden="true">menu</span><span class="cw-mobile-nav-label" aria-hidden="true">' + TH("navigation.mobile.more") + '</span></button><a id="cw-mobile-profile" href="/profile#account" aria-label="' + TH("navigation.account.profileFallback") + '"><span id="cw-mobile-profile-avatar" aria-hidden="true"></span></a>';
     document.body.appendChild(nav);
@@ -313,8 +319,10 @@
     };
     const historyPage = () => {
       const history = pageLink('cw-mobile-history', '/history', 'history', T("navigation.account.myHistory"), $('tab-profile'));
-      if (history) pageLink('cw-mobile-calendar', '/calendar', 'calendar_month', T("navigation.account.calendar"), history);
-      else $('cw-mobile-calendar')?.remove();
+      const calendar = history && pageLink('cw-mobile-calendar', '/calendar', 'calendar_month', T("navigation.account.calendar"), history);
+      if (!calendar) $('cw-mobile-calendar')?.remove();
+      if (calendar && canRequest()) pageLink('cw-mobile-requests', '/requests', 'movie_info', T("navigation.account.requests"), calendar);
+      else $('cw-mobile-requests')?.remove();
     };
     const renderPages = () => {
       historyPage();
@@ -469,7 +477,7 @@
       hub?.classList.toggle('active', onHub);
       if (onHub) hub?.setAttribute('aria-current', 'page');
       else hub?.removeAttribute('aria-current');
-      const route = window.location.pathname === '/' ? window.location.hash.slice(1).split('?')[0] || 'main' : onHub ? 'profile/overview' : window.location.pathname === '/history' ? 'history' : window.location.pathname === '/calendar' ? 'calendar' : '';
+      const route = window.location.pathname === '/' ? window.location.hash.slice(1).split('?')[0] || 'main' : onHub ? 'profile/overview' : ownPage();
       const onProfile = window.location.pathname === '/profile';
       const profile = $('cw-mobile-profile');
       profile.classList.toggle('active', onProfile);
@@ -509,8 +517,7 @@
       document.querySelector('.cw-nav-open, .cw-card-sheet-open, .cw-ia-sheet-open, .cw-mm-open, .cx-modal-open') ||
       [...document.querySelectorAll('dialog[open], [aria-modal="true"], [role="dialog"], [popover]:popover-open')].some(node => node.getClientRects().length);
     const currentRoute = () => window.location.pathname === '/hub' ? 'profile/overview' :
-      window.location.pathname === '/history' ? 'history' : window.location.pathname === '/calendar' ? 'calendar' :
-      window.location.pathname === '/' ? window.location.hash.slice(1).split('?')[0] || 'main' : '';
+      window.location.pathname === '/' ? window.location.hash.slice(1).split('?')[0] || 'main' : ownPage();
     const destination = dx => {
       const links = [...nav.querySelectorAll('a[data-mobile-route]')];
       const index = links.findIndex(link => link.dataset.mobileRoute === currentRoute());
@@ -634,7 +641,7 @@
 
   function markCurrentPage() {
     const onProfile = window.location.pathname === '/profile';
-    const current = onProfile ? 'account' : window.location.pathname === '/history' ? 'history' : window.location.pathname === '/calendar' ? 'calendar' : '';
+    const current = onProfile ? 'account' : ownPage();
     menu()?.querySelectorAll('[data-cw-profile-menu-action]').forEach(item => {
       if (item.dataset.cwProfileMenuAction === current) item.setAttribute('aria-current', 'page');
       else item.removeAttribute('aria-current');
@@ -713,8 +720,7 @@
       close();
       const value = String(action.dataset.cwProfileMenuAction || "");
       if (value === "account" || value === "preferences") openProfileTab(value);
-      else if (value === "history") window.location.href = "/history";
-      else if (value === "calendar") window.location.href = "/calendar";
+      else if (OWN_PAGES.includes(value)) window.location.href = `/${value}`;
       else if (value === "help" || value === "about") void openHelpAbout(value);
       else if (value === "logout") void logout();
       return;

@@ -39,6 +39,8 @@ from .mcpAPI import router as mcp_router
 from .assistantAPI import router as assistant_router
 from .providerInstancesAPI import router as provider_instances_router
 from .requestServersAPI import router as request_servers_router
+from .downloadsAPI import router as downloads_router
+from .myRequestsAPI import router as my_requests_router
 from .requestsAPI import router as requests_router
 from .playbackProgressAPI import router as playback_progress_router
 from .profileAPI import router as profile_router
@@ -83,6 +85,8 @@ __all__ = [
     "events_router",
     "provider_instances_router",
     "request_servers_router",
+    "downloads_router",
+    "my_requests_router",
     "requests_router",
     "playback_progress_router",
     "profile_router",
@@ -139,6 +143,8 @@ def register(
     app.include_router(assistant_router)
     app.include_router(provider_instances_router)
     app.include_router(request_servers_router)
+    app.include_router(downloads_router)
+    app.include_router(my_requests_router)
     app.include_router(requests_router)
     app.include_router(playback_progress_router)
     app.include_router(profile_router)

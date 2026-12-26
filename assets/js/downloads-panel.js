@@ -166,7 +166,7 @@
       const picture = (first && art.still(first.season, first)) || art.backdrop();
       const percent = Number(entry.percent) || 0;
       const working = busy.has(`cancel|${ref}|${entry.id}`);
-      const tools = admin && entry.id ? `${entry.stuck ? button("retry", "autorenew", P("retry"), { ref, id: entry.id }, { text: true, cls: "is-primary", busy: working }) : ""}${moreButton("transfer", name, { ref, id: entry.id })}` : "";
+      const tools = admin && entry.id ? `${entry.fix === "retry" ? button("retry", "autorenew", P("retry"), { ref, id: entry.id }, { text: true, cls: "is-primary", busy: working }) : ""}${moreButton("transfer", name, { ref, id: entry.id })}` : "";
       const state = [entry.stuck ? D("stuck") : P("now"), rows.length > 1 ? row.label : ""].filter(Boolean).join(" · ");
       return `<li class="cw-dlp-now${entry.stuck ? " is-stuck" : ""}" data-mm-key="${esc(`${ref}|${entry.id || entry.name || name}`)}"><span class="cw-dlp-now-art"><img src="${esc(picture)}" alt="" decoding="async" onerror="${hide}"></span><div class="cw-dlp-now-body"><span class="cw-dlp-now-state">${icon(entry.stuck ? "error" : "downloading")}${esc(state)}</span><strong>${esc(name)}</strong>${entry.name ? `<span class="cw-dlp-sub">${esc(entry.name)}</span>` : ""}${entry.problem ? `<p>${esc(entry.problem)}</p>` : ""}<div class="cw-dlp-now-foot"><div><b>${esc(entry.stuck ? D("percent", { percent }) : info.text)}</b><span class="cw-dlp-track" role="progressbar" aria-label="${esc(name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><i style="width:${percent}%"></i></span></div>${tools ? `<div class="cw-dlp-tools">${tools}</div>` : ""}</div></div></li>`;
     }
@@ -263,8 +263,8 @@
       const release = say(P("pickRelease"), "manage_search", () => { picker = null; void pickRelease(ref, season, id); });
       let entries;
       if (what === "transfer") {
-        const stuck = (row.downloads || []).find((entry) => entry.id === id)?.stuck;
-        entries = [...(stuck ? [] : [say(P("retry"), "autorenew", () => void stopTransfer(row, id, true))]), say(P("cancel"), "close", () => void stopTransfer(row, id, false), { danger: true })];
+        const helps = (row.downloads || []).find((entry) => entry.id === id)?.fix === "retry";
+        entries = [...(helps ? [] : [say(P("retry"), "autorenew", () => void stopTransfer(row, id, true))]), say(P("cancel"), "close", () => void stopTransfer(row, id, false), { danger: true })];
       } else if (what === "episode") {
         const entry = open.get(ref)?.episodes?.find((one) => one.id === id);
         entries = [release, monitor(!!entry?.monitored && row.monitored)];

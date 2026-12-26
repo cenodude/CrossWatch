@@ -44,7 +44,8 @@
       "backups": "Backup & Restore",
       "captureCompare": "Capture Compare",
       "interactiveSync": "Interactive Sync",
-      "editorKicker": "EDITOR"
+      "editorKicker": "EDITOR",
+      "downloads": "Downloads"
     },
     "search": {
       "open": "Search",
@@ -95,7 +96,8 @@
       "helpAbout": "Help & About",
       "aboutCrossWatch": "About CrossWatch",
       "openMenu": "Open profile menu",
-      "calendar": "Calendar"
+      "calendar": "Calendar",
+      "requests": "My requests"
     },
     "mobile": {
       "shortcutsTitle": "Navigation shortcuts",
@@ -111,7 +113,8 @@
       "settings": "Mobile settings",
       "short": {
         "history": "History",
-        "pairs": "Pairs"
+        "pairs": "Pairs",
+        "requests": "Requests"
       }
     },
     "back": {
@@ -381,7 +384,8 @@
       "backToCaptures": "Back to Captures",
       "eventsLoading": "Loading events…",
       "eventsFailed": "Events failed to load. Refresh the page and try again.",
-      "analyzerFailed": "Analyzer failed to load. Refresh the page and try again."
+      "analyzerFailed": "Analyzer failed to load. Refresh the page and try again.",
+      "downloadsFailed": "Downloads failed to load. Refresh the page and try again."
     },
     "spots": {
       "updated": "Updated",

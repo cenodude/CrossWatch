@@ -1,0 +1,216 @@
+/* tests/requests-page.browser.mjs */
+/* CrossWatch - My requests page on desktop and phone, for administrators and managed users */
+/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+import "./i18n-browser-setup.mjs";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { chromium } from "playwright";
+
+const HOST = "https://requests-page.test";
+const GB = 1024 ** 3;
+const HOUR = 3600;
+const FILMS = "FILMS:default";
+const SHOWS = "SHOWS:default";
+const servers = [{ id: FILMS, kind: "films", label: "Films", media_type: "movie" }, { id: SHOWS, kind: "shows", label: "Shows", media_type: "show" }];
+const now = Math.floor(Date.now() / 1000);
+const row = (id, type, title, extra = {}) => ({ id, server: type === "movie" ? FILMS : SHOWS, owner: "p:a", mine: true, media: { type, tmdb: id, tvdb: 0, title, year: 2000 }, seasons: [], episodes: [], via: "", asked_at: now - id * HOUR, state: "requested", have: 0, total: 0, more: false, date: "", done_at: 0, checked_at: 0, ...extra });
+const live = (id, extra = {}) => ({ id, state: "downloading", size: 10 * GB, left: 5 * GB, speed: 0, seconds: 600, episodes: [], ...extra });
+
+async function fixture(t, { admin = false, write = true, phone = false, list = servers, viewAs = "", rows = null, zone = undefined } = {}) {
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: phone ? { width: 390, height: 760 } : { width: 1400, height: 900 }, isMobile: phone, hasTouch: phone, reducedMotion: "reduce", timezoneId: zone });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, []));
+  const state = {
+    calls: [], asked: [], posts: [], down: new Set(), again: { ok: true, reason: "" },
+    rows: rows || [row(1, "movie", "<b>Heat</b>"), row(2, "movie", "Barbie"), row(3, "movie", "Dune", { state: "available", have: 1, total: 1 }), row(4, "movie", "Alien"), row(5, "movie", "Avatar", { state: "waiting", date: "2099-01-02" }), row(6, "show", "Silo", { state: "not_monitored" }), row(7, "movie", "Arrival", { state: "available", have: 1, total: 1 })],
+    live: { [FILMS]: rows ? [] : [live(1), live(2, { state: "queued" })], [SHOWS]: [] },
+    watched: [{ id: 7, left: 0 }],
+  };
+  await page.route(`${HOST}/**`, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    if (path === "/requests") {
+      return route.fulfill({ contentType: "text/html", body: `<!doctype html><html class="cw-theme-dark" data-cw-theme="flat-dark" data-cw-perm-write="${write ? "on" : "off"}"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/assets/css/pages.css"><link rel="stylesheet" href="/assets/css/page-theme.css"><style>*{box-sizing:border-box}body{margin:0;--cw-page-control-height:38px}main{padding:0 11px}</style></head><body><header><button id="cw-search-button" onclick="calls.push('search')">Search</button></header><main><section id="my-requests" class="cw-my-requests"></section></main>
+        <script>window.calls=[];window.CW=Object.assign(window.CW||{},{ProfileViewAs:{id:${JSON.stringify(viewAs)}},ProfileMediaModal:{canOpen:()=>true,open:(item,options)=>calls.push({opened:item.title,options})},ItemActions:{openHistory:(args)=>calls.push({picker:args.item.title}),downloadError:(code)=>code}});</script>
+        <script src="/assets/helpers/mobile-experience.js"></script><script src="/assets/helpers/card-actions.js"></script>
+        <script type="module">const page=await import("/assets/js/requests/index.js");await page.mount(document.getElementById("my-requests"),{notify:(text,ok=true)=>calls.push({toast:text,ok})});window.ready=true;</script></body></html>` });
+    }
+    if (path.startsWith("/assets/")) {
+      try { return route.fulfill({ body: await readFile(new URL(`..${path}`, import.meta.url)), contentType: path.endsWith(".css") ? "text/css" : path.endsWith(".svg") ? "image/svg+xml" : "text/javascript" }); }
+      catch { return route.fulfill({ status: 404, body: "" }); }
+    }
+    if (!path.startsWith("/api/")) return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"/>' });
+    const name = path.split("/requests/")[1]?.replace(/^mine\//, "") || "watchlist";
+    const server = url.searchParams.get("server");
+    const everyone = url.searchParams.get("everyone") === "true";
+    state.calls.push([name, server, everyone, url.searchParams.get("user_profile")].filter(Boolean).join(" "));
+    const mine = state.rows.filter((one) => everyone || one.mine);
+    if (request.method() === "POST") {
+      const body = request.postDataJSON();
+      state.posts.push([name, body]);
+      if (name === "remove") { state.rows = state.rows.filter((one) => !body.ids.includes(one.id)); return route.fulfill({ json: { ok: true, removed: body.ids.length } }); }
+      if (name === "again") return route.fulfill({ json: state.again });
+      return route.fulfill({ json: { ok: true, results: [{ ok: true }] } });
+    }
+    if (server && state.down.has(server)) return route.fulfill({ json: { ok: false, error: "unreachable" } });
+    const ids = url.searchParams.get("ids")?.split(",").map(Number);
+    if (ids) state.asked.push(ids.join());
+    if (state.offline) return route.abort();
+    const json = {
+      mine: { servers: list, admin, now, cut: false, requests: mine, people: admin ? [{ id: "admin", label: "", avatar: "" }, { id: "p:a", label: "Alice", avatar: "" }, { id: "p:b", label: "Bob", avatar: "" }] : [] },
+      live: { downloads: state.live[server] },
+      check: { requests: mine.filter((one) => one.server === server && (!ids || ids.includes(one.id))), left: 0, error: "" },
+      watched: { requests: state.watched },
+      next: { shows: rows ? [] : [{ server: SHOWS, media: { type: "show", tmdb: 70, title: "Severance", season: 1, episode: 3 }, episodes: [{ id: 41, season: 1, episode: 4, title: "Four" }] }] },
+      watchlist: { items: [{ type: "movie", tmdb: 1, title: "Heat" }, { type: "movie", tmdb: 90, title: "Your Name.", year: 2016 }] },
+    }[name];
+    return route.fulfill({ json: { ok: true, ...json } });
+  });
+  await page.goto(`${HOST}/requests`);
+  await page.waitForFunction(() => window.ready);
+  return { page, state, calls: () => page.evaluate(() => window.calls) };
+}
+
+const titles = (page, name) => page.locator(`[data-slot="${name}"] strong`).allTextContents();
+
+test("every request is in the right place and titles are escaped", async (t) => {
+  const { page, state } = await fixture(t);
+  assert.equal(await page.locator(".dlc-stage .dlc-title").textContent(), "<b>Heat</b>");
+  assert.equal(await page.locator("[data-percent]").textContent(), "50%");
+  assert.equal(await page.locator('.req-path [aria-current="step"]').innerText(), "Downloading");
+  assert.deepEqual(await page.locator(".dlc-film strong").allTextContents(), ["<b>Heat</b>", "Barbie"]);
+  assert.deepEqual([await titles(page, "ready"), await titles(page, "looking"), await titles(page, "soon"), await titles(page, "wrong")], [["Dune"], ["Alien"], ["Avatar"], ["Silo"]]);
+  assert.deepEqual(await titles(page, "ideas"), ["Severance", "Your Name."]);
+  assert.equal(await page.locator('[data-act="scope"]').count(), 0);
+  assert.equal(state.calls.filter((name) => name.startsWith("live")).length, 2);
+  await page.locator('[data-act="done"]').click();
+  assert.deepEqual(await titles(page, "done"), ["Arrival"]);
+});
+
+test("a new episode is shown on the day it airs for the viewer", async (t) => {
+  const rows = [row(8, "show", "Silo", { state: "waiting", date: "2099-01-02T02:00:00Z" }), row(5, "movie", "Avatar", { state: "waiting", date: "2099-01-02" })];
+  const { page } = await fixture(t, { rows, zone: "America/New_York" });
+  assert.deepEqual(await page.locator('[data-slot="soon"] .dlc-poster small:first-of-type').allTextContents(), ["Out January 2, 2099", "Out January 1, 2099"]);
+});
+
+test("a finished download says so and moves to ready", async (t) => {
+  const { page, state, calls } = await fixture(t);
+  state.live[FILMS] = [live(2)];
+  state.rows = state.rows.map((one) => one.id === 1 ? { ...one, state: "available", have: 1, total: 1, done_at: now } : one);
+  await page.waitForFunction(() => window.calls.some((call) => call.toast), null, { timeout: 14000 });
+  assert.deepEqual((await calls()).at(-1), { toast: "<b>Heat</b> is ready to watch.", ok: true });
+  assert.deepEqual(await titles(page, "ready"), ["<b>Heat</b>", "Dune"]);
+  assert.equal(await page.locator(".req-card.is-fresh strong").textContent(), "<b>Heat</b>");
+  assert.equal(await page.locator(".dlc-stage .dlc-title").textContent(), "Barbie");
+});
+
+test("opening, asking again and removing a title", async (t) => {
+  const { page, state, calls } = await fixture(t);
+  await page.locator('[data-slot="looking"] .dlc-poster').click();
+  await page.locator('[data-slot="ready"] .dlc-poster').click();
+  await page.locator('[data-slot="wrong"] [data-act="again"]').click();
+  await page.locator('[data-slot="ideas"] [data-act="request"]').click();
+  await page.locator('.dlc-top [data-act="ask"]').click();
+  assert.deepEqual(await calls(), [{ opened: "Alien", options: { downloads: {} } }, { opened: "Dune", options: {} }, { picker: "Silo" }, { picker: "Your Name." }, "search"]);
+  await page.locator('[data-slot="ideas"] [data-act="episodes"]').click();
+  await page.waitForFunction(() => window.calls.some((call) => call.toast));
+  assert.deepEqual(state.posts, [["episodes", { episodes: [{ server: SHOWS, id: 41 }] }]]);
+  assert.deepEqual(await titles(page, "ideas"), ["Your Name."]);
+  await page.locator('[data-slot="looking"] .req-card').hover();
+  await page.locator('[data-slot="looking"] [data-act="menu"]').click();
+  await page.getByRole("menuitem", { name: "Search again now" }).click();
+  await page.waitForFunction(() => window.calls.filter((call) => call.toast).length === 2);
+  assert.deepEqual(state.posts.at(-1), ["again", { id: 4 }]);
+  await page.locator('[data-slot="looking"] .req-card').hover();
+  await page.locator('[data-slot="looking"] [data-act="menu"]').click();
+  await page.getByRole("menuitem", { name: "Remove from the list" }).click();
+  assert.match(await page.getByRole("dialog").innerText(), /Remove Alien from this list/);
+  await page.getByRole("dialog").getByRole("button", { name: "Remove from the list" }).click();
+  await page.waitForFunction(() => !document.querySelector('[data-slot="looking"] .req-card'));
+  assert.deepEqual(state.posts.at(-1), ["remove", { ids: [4] }]);
+});
+
+test("a server that does not answer keeps the last known list", async (t) => {
+  const { page, state } = await fixture(t);
+  state.down.add(FILMS);
+  await page.locator('[data-act="refresh"]').click();
+  await page.waitForSelector(".req-notice p");
+  assert.match(await page.locator(".req-notice").innerText(), /Films does not answer right now/);
+  assert.deepEqual(await titles(page, "ready"), ["Dune"]);
+  state.down.clear();
+  await page.locator('[data-act="reload"]').click();
+  await page.waitForFunction(() => !document.querySelector(".req-notice p"));
+  state.offline = true;
+  await page.locator('[data-act="refresh"]').click();
+  await page.waitForFunction(() => window.calls.some((call) => call.toast));
+  assert.deepEqual(await titles(page, "ready"), ["Dune"]);
+});
+
+test("after asking for a title only the new one is looked up", async (t) => {
+  const old = [row(1, "movie", "Heat", { checked_at: now }), row(2, "movie", "Dune", { checked_at: now })];
+  const { page, state } = await fixture(t, { rows: old });
+  state.calls.length = 0;
+  state.rows = [...old, row(3, "movie", "Alien")];
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("cw:downloads-changed", { detail: { type: "movie", tmdb: "3", read: true } })));
+  await page.waitForFunction(() => document.querySelectorAll('[data-slot="looking"] .req-card').length === 3);
+  await page.waitForTimeout(300);
+  assert.deepEqual(state.calls.filter((call) => call.startsWith("check")), [`check ${FILMS}`]);
+  assert.deepEqual(state.asked, ["3"]);
+});
+
+test("an administrator can switch to everyone and pick one person", async (t) => {
+  const rows = [row(1, "movie", "Heat", { owner: "admin" }), row(2, "movie", "Dune", { owner: "p:b", mine: false }), row(3, "movie", "Alien", { owner: "p:a", mine: false })];
+  const { page, state } = await fixture(t, { admin: true, rows });
+  assert.deepEqual(await titles(page, "looking"), ["Heat"]);
+  await page.locator('[data-everyone="true"]').click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-slot="looking"] .req-card').length === 3);
+  assert.deepEqual(await page.locator('[data-act="person"]').allInnerTexts().then((all) => all.map((text) => text.split("\n").at(-1))), ["Administrator", "Alice", "Bob"]);
+  assert.equal(await page.locator('[data-slot="ideas"]').isVisible(), false);
+  await page.locator('[data-person="p:b"]').click();
+  assert.deepEqual(await titles(page, "looking"), ["Dune"]);
+  assert.ok(state.calls.includes(`check ${FILMS} true`));
+});
+
+test("without write permission there is nothing to ask, search or remove", async (t) => {
+  const { page } = await fixture(t, { write: false });
+  assert.deepEqual(await page.evaluate(() => ["ask", "again", "request", "episodes"].map((act) => document.querySelectorAll(`[data-act="${act}"]`).length)), [0, 0, 0, 0]);
+  await page.locator('[data-slot="looking"] .req-card').hover();
+  await page.locator('[data-slot="looking"] [data-act="menu"]').click();
+  assert.deepEqual(await page.getByRole("menuitem").allInnerTexts().then((all) => all.map((text) => text.split("\n").at(-1))), ["Open title"]);
+});
+
+test("an empty list invites, and no server explains what is missing", async (t) => {
+  const empty = await fixture(t, { rows: [], viewAs: "alice" });
+  assert.equal(await empty.page.locator(".dlc-stage .dlc-title").textContent(), "What do you want to watch next?");
+  assert.ok(empty.state.calls.every((call) => call.endsWith(" alice")));
+  assert.equal(empty.state.calls.some((call) => call.startsWith("live")), false);
+  const none = await fixture(t, { list: [] });
+  assert.match(await none.page.locator("#my-requests").innerText(), /Ask your administrator/);
+  assert.equal(none.state.calls.length, 1);
+});
+
+test("on a phone the card swipes, posters hold and nothing runs off the screen", async (t) => {
+  const { page } = await fixture(t, { phone: true });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+  const client = await page.context().newCDPSession(page);
+  const touch = (type, x, y) => client.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+  const box = await page.locator(".dlc-stage").boundingBox();
+  await touch("touchStart", 300, box.y + 60);
+  for (let step = 1; step < 9; step += 1) await touch("touchMove", 300 - step * 20, box.y + 60);
+  await touch("touchEnd");
+  await page.waitForFunction(() => document.querySelector(".dlc-stage .dlc-title").textContent === "Barbie");
+  const poster = page.locator('[data-slot="ready"] .dlc-poster');
+  await poster.scrollIntoViewIfNeeded();
+  const spot = await poster.boundingBox();
+  await touch("touchStart", spot.x + 30, spot.y + 80);
+  await page.waitForSelector(".cw-card-action-menu");
+  await touch("touchEnd");
+  assert.match(await page.locator(".cw-card-action-menu").innerText(), /Remove from the list/);
+  assert.equal(await page.evaluate(() => window.calls.some((call) => call.opened)), false);
+});

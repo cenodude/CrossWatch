@@ -82,7 +82,7 @@
   const statusCacheKey = () => `${STATUS_CACHE_KEY}.${String(window.CW?.OverviewProfile?.id || "").trim() || "all"}`;
   const DETAILS_MAX_LINES = 300;
   const authSetupPending = () => window.cwIsAuthSetupPending?.() === true;
-  const ROUTE_TABS = new Set(["main", "snapshots", "capture_compare", "playlists", "editor", "analyzer", "events", "logs", "import_export", "interactive_sync", "maintenance", "backups", "settings"]);
+  const ROUTE_TABS = new Set(["main", "snapshots", "capture_compare", "playlists", "editor", "analyzer", "events", "logs", "import_export", "interactive_sync", "maintenance", "backups", "downloads", "settings"]);
   const SETTINGS_PANES = new Set(["overview", "providers", "sync", "scrobbler", "scheduling", "app", "maintenance"]);
   let routeSyncing = false;
 
@@ -165,6 +165,7 @@
     if (tab === "logs") return "#logs" + (window.location.hash.startsWith("#logs?") ? window.location.hash.slice(window.location.hash.indexOf("?")) : "");
     if (tab === "capture_compare") return "#capture_compare" + (window.location.hash.startsWith("#capture_compare?") ? window.location.hash.slice(window.location.hash.indexOf("?")) : "");
     if (tab === "events") return "#events" + (window.location.hash.startsWith("#events?") ? window.location.hash.slice(window.location.hash.indexOf("?")) : "");
+    if (tab === "downloads") return "#downloads" + (window.location.hash.startsWith("#downloads?") ? window.location.hash.slice(window.location.hash.indexOf("?")) : "");
     if (tab === "maintenance") return "#maintenance" + (window.location.hash.startsWith("#maintenance?") ? window.location.hash.slice(window.location.hash.indexOf("?")) : "");
     if (tab === "playlists") return "#playlists" + (window.location.hash.startsWith("#playlists?") ? window.location.hash.slice(window.location.hash.indexOf("?")) : "");
     if (tab === "main") return "";
@@ -1001,10 +1002,10 @@
   }
 
   function setTabHeaderState(tab) {
-    ["main", "snapshots", "capture_compare", "playlists", "editor", "analyzer", "events", "logs", "import_export", "maintenance", "backups", "settings"].forEach((name) => {
+    ["main", "snapshots", "capture_compare", "playlists", "editor", "analyzer", "events", "logs", "import_export", "maintenance", "backups", "downloads", "settings"].forEach((name) => {
       byId(`tab-${name}`)?.classList.toggle("active", name === tab || (name === "snapshots" && tab === "capture_compare"));
     });
-    byId("tab-tools")?.classList.toggle("active", ["events", "logs", "editor", "analyzer", "import_export", "maintenance", "backups"].includes(tab));
+    byId("tab-tools")?.classList.toggle("active", ["events", "logs", "editor", "analyzer", "import_export", "maintenance", "backups", "downloads"].includes(tab));
   }
 
   function setPageVisibility(tab) {
@@ -1019,6 +1020,7 @@
     byId("page-analyzer")?.classList.toggle("hidden", tab !== "analyzer");
     byId("page-maintenance")?.classList.toggle("hidden", tab !== "maintenance");
     byId("page-backups")?.classList.toggle("hidden", tab !== "backups");
+    byId("page-downloads")?.classList.toggle("hidden", tab !== "downloads");
     byId("page-events")?.classList.toggle("hidden", tab !== "events");
     byId("page-logs")?.classList.toggle("hidden", tab !== "logs");
     byId("page-import_export")?.classList.toggle("hidden", tab !== "import_export");
@@ -1075,6 +1077,7 @@
     if (state.currentTab === tab && !(tab === "editor" && byId("page-editor")?.querySelector("[data-editor-load-error]"))) {
       if (tab === "interactive_sync") window.InteractiveSync?.refresh?.();
       if (tab === "backups") await window.BackupsPage?.mount?.(byId("page-backups"));
+      if (tab === "downloads") await window.DownloadsPage?.mount?.(byId("page-downloads"));
       if (tab === "maintenance") await window.MaintenancePage?.mount?.(byId("page-maintenance"));
       if (tab === "capture_compare") await window.CaptureComparePage?.mount?.(byId("page-capture_compare"));
       if (tab === "events") await window.EventsPage?.mount?.(byId("page-events"));
@@ -1095,6 +1098,7 @@
     if (previousTab === "events") window.EventsPage?.hide?.();
     if (previousTab === "backups") window.BackupsPage?.hide?.();
     if (previousTab === "logs") window.LogsPage?.hide?.();
+    if (previousTab === "downloads") window.DownloadsPage?.hide?.();
     setTabHeaderState(tab);
     setPageVisibility(tab);
     document.dispatchEvent(new CustomEvent("tab-changed", { detail: { id: tab, tab } }));
@@ -1177,6 +1181,21 @@
         const root = byId("page-maintenance");
         if (root) root.innerHTML = '<div class="cw-page-load-error">' + TH("dashboard.pages.maintenanceFailed") + '</div>';
         console.error("Maintenance tools failed to load", error);
+      }
+      return;
+    }
+
+    if (tab === "downloads") {
+      try {
+        await ensurePageModule("downloads", "/assets/js/downloads/index.js", "DownloadsPage");
+        if (!isCurrentNavigation()) return;
+        await window.DownloadsPage.mount(byId("page-downloads"));
+      } catch (error) {
+        if (!isCurrentNavigation()) return;
+        window.DownloadsPage?.unmount?.();
+        const root = byId("page-downloads");
+        if (root) root.innerHTML = '<div class="cw-page-load-error">' + TH("dashboard.pages.downloadsFailed") + '</div>';
+        console.error("Downloads failed to load", error);
       }
       return;
     }

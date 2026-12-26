@@ -360,7 +360,7 @@ for (const shell of ['main','profile']) {
     assert.equal(await menu.locator('#cw-tools-menu').isVisible(),false);
     assert.equal(await menu.locator('#tab-settings').isVisible(),false);
     const tools = await page.evaluate(() => [...document.querySelectorAll('#cw-tools-menu .cw-menu-item')].filter(node => !node.hidden).map(node => node.id.slice(4)));
-    assert.deepEqual(tools.filter(route => route !== 'anime_mappings'), ['events','logs','analyzer','editor','import_export','fix_match','title_mappings','maintenance','backups']);
+    assert.deepEqual(tools.filter(route => !['anime_mappings', 'downloads'].includes(route)), ['events','logs','analyzer','editor','import_export','fix_match','title_mappings','maintenance','backups']);
     assert.deepEqual(await menu.locator('.cw-mobile-tool-destinations .tab').evaluateAll(nodes=>nodes.filter(node=>node.getClientRects().length).map(node=>node.dataset.mobileRoute || 'back')), tools);
     assert.deepEqual(await menu.locator('.cw-mobile-tool-destinations .cw-mobile-menu-label').allTextContents(), ['Monitoring','Data management','Matching','System']);
     assert.deepEqual(await menu.locator('.cw-mobile-tool-destinations .cw-mobile-group').evaluateAll(nodes=>nodes.map(node=>node.dataset.layout)), ['list','tiles',tools.includes('anime_mappings')?'list':'tiles','tiles']);

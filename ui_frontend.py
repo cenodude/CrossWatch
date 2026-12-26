@@ -130,6 +130,7 @@ def register_ui_root(app: FastAPI) -> None:
     @app.get("/hub", include_in_schema=False, tags=["ui"])
     @app.get("/history", include_in_schema=False, tags=["ui"])
     @app.get("/calendar", include_in_schema=False, tags=["ui"])
+    @app.get("/requests", include_in_schema=False, tags=["ui"])
     @app.get("/profile", include_in_schema=False, tags=["ui"])
     def ui_profile(request: Request) -> Response:
         user = getattr(getattr(request, "state", None), "cw_user", None)
@@ -145,7 +146,7 @@ def register_ui_root(app: FastAPI) -> None:
         if not isinstance(user, dict):
             return RedirectResponse(url="/login", status_code=302)
         language = i18n.request_language(request, user)
-        pages = {"/hub": get_hub_html, "/history": get_history_html, "/calendar": get_calendar_html}
+        pages = {"/hub": get_hub_html, "/history": get_history_html, "/calendar": get_calendar_html, "/requests": get_requests_html}
         return HTMLResponse(pages.get(request.url.path, get_profile_html)(user=user, language=language), headers={"Cache-Control": "no-store"})
 
 
@@ -308,6 +309,7 @@ def _profile_nav_tab(route: str, href: str, active: bool = False) -> str:
 
 
 _TOOLS_MENU_ITEMS: tuple[tuple[str, str, str, int], ...] = (
+    ("downloads", "download", "navigation.pages.downloads", 0),
     ("events", "history", "navigation.pages.events", 0),
     ("logs", "receipt_long", "navigation.pages.logs", 0),
     ("analyzer", "monitoring", "navigation.pages.analyzer", 0),
@@ -337,14 +339,35 @@ def _anime_mapping_enabled() -> bool:
         return False
 
 
+def _downloads_connected() -> bool:
+    try:
+        from cw_platform.config_base import load_config
+        from services.request_servers.service import list_servers
+
+        return bool(list_servers(load_config() or {}))
+    except Exception:
+        return False
+
+
+def _can_request(user: dict | None) -> bool:
+    try:
+        from cw_platform.config_base import load_config
+        from services.request_servers.service import MEDIA_KINDS, servers_for
+
+        cfg = load_config() or {}
+        return any(servers_for(cfg, user or {"is_admin": True}, kind) for kind in MEDIA_KINDS)
+    except Exception:
+        return False
+
+
 def _tools_menu(*, maintenance: bool = True, href_prefix: str = "") -> str:
     items: list[str] = []
     group: int | None = None
-    anime = maintenance and _anime_mapping_enabled()
+    off = {name for name, on in (("anime_mappings", _anime_mapping_enabled), ("downloads", _downloads_connected)) if maintenance and not on()}
     for route, icon, label, item_group in _TOOLS_MENU_ITEMS:
-        if route in {"backups", "maintenance", "anime_mappings"} and not maintenance:
+        if route in {"backups", "maintenance", "anime_mappings", "downloads"} and not maintenance:
             continue
-        hide = " hidden" if route == "anime_mappings" and not anime else ""
+        hide = " hidden" if route in off else ""
         if item_group != group:
             name, group_label = _TOOLS_MENU_GROUPS[item_group]
             if group is not None:
@@ -945,6 +968,7 @@ def _profile_avatar_inner(user: dict | None = None) -> str:
 
 
 def _profile_menu_items(user: dict | None = None) -> str:
+    requests_off = "" if _can_request(user) else " hidden"
     user = user or {}
     name = html_lib.escape(str(user.get("display_name") or user.get("label") or user.get("username") or "")) or "[[t:navigation.account.profileFallback]]"
     username = html_lib.escape(str(user.get("username") or ""))
@@ -953,6 +977,7 @@ def _profile_menu_items(user: dict | None = None) -> str:
           <button class="cw-menu-item" type="button" role="menuitem" data-cw-profile-menu-action="account"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">person</span><span>[[t:navigation.account.myProfile]]</span></button>
           <button class="cw-menu-item" type="button" role="menuitem" data-cw-profile-menu-action="history"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">history</span><span>[[t:navigation.account.myHistory]]</span></button>
           <button class="cw-menu-item" type="button" role="menuitem" data-cw-profile-menu-action="calendar"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">calendar_month</span><span>[[t:navigation.account.calendar]]</span></button>
+          <button class="cw-menu-item" type="button" role="menuitem" data-cw-profile-menu-action="requests"{requests_off}><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">movie_info</span><span>[[t:navigation.account.requests]]</span></button>
           <button class="cw-menu-item" type="button" role="menuitem" data-cw-account-view="help"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">help</span><span>[[t:navigation.account.helpAbout]]</span></button>
           <div class="cw-menu-sep" role="separator"></div>
           <button class="cw-menu-item danger" type="button" role="menuitem" data-cw-profile-menu-action="logout"><span class="material-symbols-rounded cw-menu-icon" aria-hidden="true">logout</span><span>[[t:common.actions.logOut]]</span></button>
@@ -978,6 +1003,7 @@ __CW_NAV_PROFILE_ITEMS__
 
 def _managed_user_shell(html: str, user: dict | None = None) -> str:
     html = html.replace('  <section id="page-maintenance" class="card hidden tab-page"></section>\n\n', "")
+    html = html.replace('  <section id="page-downloads" class="hidden tab-page cw-page-downloads"></section>\n\n', "")
     html = html.replace('  <section id="page-backups" class="hidden tab-page cw-page-backups" aria-labelledby="br-title"></section>\n\n', "")
     perms = _managed_user_permissions(user)
     write_allowed = bool(perms.get("write"))
@@ -1194,6 +1220,7 @@ __CW_I18N_HEAD__
     playlists: "navigation.tabs.playlists",
     editor: "navigation.pages.editor",
     analyzer: "navigation.pages.analyzer",
+    downloads: "navigation.pages.downloads",
     events: "navigation.pages.events",
     logs: "navigation.pages.logs",
     import_export: "navigation.pages.importExport",
@@ -1293,7 +1320,7 @@ __CW_I18N_HEAD__
       window.location.replace("/hub#watchlist");
       return;
     }
-    const tabs = new Set(["snapshots", "capture_compare", "playlists", "editor", "analyzer", "events", "logs", "import_export", "interactive_sync", "maintenance", "backups", "settings"]);
+    const tabs = new Set(["snapshots", "capture_compare", "playlists", "editor", "analyzer", "events", "logs", "import_export", "interactive_sync", "maintenance", "backups", "downloads", "settings"]);
     let tab = tabs.has(route) ? route : "main";
     document.documentElement.dataset.cwInitialTab = tab;
     document.documentElement.dataset.tab = tab;
@@ -1336,6 +1363,7 @@ html[data-cw-initial-tab="editor"] #page-editor,
 html[data-cw-initial-tab="analyzer"] #page-analyzer,
 html[data-cw-initial-tab="maintenance"] #page-maintenance,
 html[data-cw-initial-tab="backups"] #page-backups,
+html[data-cw-initial-tab="downloads"] #page-downloads,
 html[data-cw-initial-tab="events"] #page-events,
 html[data-cw-initial-tab="logs"] #page-logs,
 html[data-cw-initial-tab="import_export"] #page-import_export,
@@ -1631,6 +1659,8 @@ __CW_NAV_PROFILE_MENU__
   <section id="page-analyzer" class="card hidden tab-page"></section>
 
   <section id="page-maintenance" class="card hidden tab-page"></section>
+
+  <section id="page-downloads" class="hidden tab-page cw-page-downloads"></section>
 
   <section id="page-backups" class="hidden tab-page cw-page-backups" aria-labelledby="br-title"></section>
 
@@ -2967,6 +2997,10 @@ def get_calendar_html(user: dict | None = None, language: str | None = None) -> 
     return _get_user_page_html(user, hub=True, language=language, calendar=True)
 
 
+def get_requests_html(user: dict | None = None, language: str | None = None) -> str:
+    return _get_user_page_html(user, hub=True, language=language, requests=True)
+
+
 def _calendar_page_content(view_as_banner: str) -> str:
     filters = "".join(
         f'<button class="{"active" if value == "all" else ""}" type="button" data-calendar-filter="{value}" aria-pressed="{"true" if value == "all" else "false"}"{" hidden" if value == "missing" else ""}><span>[[t:{label}]]</span><strong data-calendar-count></strong></button>'
@@ -3051,8 +3085,8 @@ def _history_page_content(view_as_banner: str) -> str:
 """
 
 
-def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = None, history: bool = False, calendar: bool = False) -> str:
-    standalone = history or calendar
+def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = None, history: bool = False, calendar: bool = False, requests: bool = False) -> str:
+    standalone = history or calendar or requests
     is_admin = bool(isinstance(user, dict) and user.get("is_admin"))
     shared_header_scripts = ""
     if is_admin:
@@ -3564,8 +3598,10 @@ def _get_user_page_html(user: dict | None, *, hub: bool, language: str | None = 
         page_content = _history_page_content(view_as_banner) + remove_dialog
     if calendar:
         page_content = _calendar_page_content(view_as_banner)
-    page_name = "history" if history else "calendar" if calendar else "hub" if hub else "profile"
-    page_title = "[[t:navigation.account.myHistory]]" if history else "[[t:navigation.account.calendar]]" if calendar else "[[t:navigation.tabs.hub]]" if hub else "[[t:navigation.account.profileFallback]]"
+    if requests:
+        page_content = f'{view_as_banner}\n  <section id="my-requests" class="cw-my-requests" aria-label="[[t:navigation.account.requests]]"></section>\n'
+    page_name = "history" if history else "calendar" if calendar else "requests" if requests else "hub" if hub else "profile"
+    page_title = "[[t:navigation.account.myHistory]]" if history else "[[t:navigation.account.calendar]]" if calendar else "[[t:navigation.account.requests]]" if requests else "[[t:navigation.tabs.hub]]" if hub else "[[t:navigation.account.profileFallback]]"
     media_scripts = """<script src="/assets/helpers/selection-bar.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/card-actions.js?v=__CW_VERSION__" defer></script>
 <script src="/assets/helpers/airing-card.js?v=__CW_VERSION__" defer></script>
@@ -3649,7 +3685,7 @@ __CW_I18N_HEAD__
 }})();
 </script>
 </head>
-<body class="cw-profile-page{' cw-account-page' if not hub else ''}{' cw-history-page' if history else ''}{' cw-calendar-page' if calendar else ''}">
+<body class="cw-profile-page{' cw-account-page' if not hub else ''}{' cw-history-page' if history else ''}{' cw-calendar-page' if calendar else ''}{' cw-requests-page' if requests else ''}">
 <header>
   <div class="brand" role="button" tabindex="0" title="[[t:navigation.brand.goHub]]" onclick="location.href='/hub'" onkeypress="if(event.key==='Enter'||event.key===' ')location.href='/hub'">
     <img class="logo" src="/assets/img/CROSSWATCH.svg?v=__CW_VERSION__" alt="CrossWatch">

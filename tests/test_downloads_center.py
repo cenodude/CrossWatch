@@ -1,0 +1,348 @@
+# tests/test_downloads_center.py
+# CrossWatch - Downloads page and download rule tests
+# Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from cw_platform.local_db import request_autopilot as store
+from services.request_servers import autopilot, library, problems, service
+from services.request_servers.base import FAILED, UPDATED, RequestServerError, Result
+from services.request_servers.radarr import Radarr
+from services.request_servers.sonarr import Sonarr
+from tests.test_request_servers import ARR, Server
+
+SERIES = {"id": 3, "title": "Severance", "year": 2022, "tmdbId": 95396, "tvdbId": 371980}
+MOVIE = {"id": 7, "title": "Dune", "year": 2021, "tmdbId": 438631}
+NOW = 1_800_000_000
+
+
+@pytest.fixture()
+def server(monkeypatch: pytest.MonkeyPatch) -> Server:
+    return Server(monkeypatch)
+
+
+def _part(row_id: int, number: int, **extra: Any) -> dict[str, Any]:
+    return {
+        "id": row_id, "seriesId": 3, "series": SERIES, "episodeId": 100 + number, "downloadId": "PACK", "title": "Severance.S01.1080p",
+        "episode": {"id": 100 + number, "seasonNumber": 1, "episodeNumber": number, "title": f"Part {number}", "airDate": "2022-02-18"},
+        "size": 1000, "sizeleft": 250, "timeleft": "1.00:00:10", "status": "downloading", "trackedDownloadState": "downloading", **extra,
+    }
+
+
+def _paged(rows: list[dict[str, Any]], total: int | None = None) -> dict[str, Any]:
+    return {"records": rows, "totalRecords": len(rows) if total is None else total}
+
+
+def test_a_season_pack_is_one_transfer_with_its_own_size(server: Server) -> None:
+    server.on("GET", "/api/v3/queue", _paged([_part(1, 1), _part(2, 2), _part(9, 5, downloadId="X", status="completed", trackedDownloadState="importPending")], 9))
+    data = Sonarr(ARR).queue()
+    pack, single = data["transfers"]
+    assert (pack["percent"], pack["size"], pack["seconds"], pack["state"], [row["episode"] for row in pack["episodes"]]) == (75, 1000, 86410, "downloading", [1, 2])
+    assert (pack["media"]["title"], pack["media"]["tmdb"], pack["problem"], single["state"], data["more"]) == ("Severance", 95396, None, "importing", 6)
+    params = server.sent("GET")[0]["params"]
+    assert params["includeSeries"] == "true" and params["includeUnknownSeriesItems"] == "true"
+
+
+@pytest.mark.parametrize(("text", "state", "status", "code", "fix"), [
+    ("Caution: Found executable file with extension: '.exe'", "importPending", "completed", "dangerous", problems.RETRY),
+    ("Not an upgrade for existing episode file(s)", "importPending", "completed", "already", problems.REMOVE),
+    ("No files found are eligible for import in /downloads/x", "importPending", "completed", "files", problems.RETRY),
+    ("Not enough free space", "importPending", "completed", "space", problems.MANUAL),
+    ("The download is stalled with no connections", "downloading", "warning", "stalled", problems.RETRY),
+    ("", "failedPending", "failed", "failed", problems.RETRY),
+    ("Found matching series via grab history, but release was matched to series by ID.", "importBlocked", "completed", "match", problems.MANUAL),
+    ("Something new", "importBlocked", "completed", "import", problems.MANUAL),
+    ("Failed to import episode due to permission issues. Access to the path '/tv/Sample' is denied.", "importBlocked", "completed", "import", problems.MANUAL),
+    ("Failed to import movie, Root folder missing.", "importBlocked", "completed", "import", problems.MANUAL),
+    ("Failed to import episode No space left on device", "importBlocked", "completed", "space", problems.MANUAL),
+    ("qBittorrent is reporting an error", "downloading", "warning", "unknown", problems.MANUAL),
+    ("qBittorrent is reporting missing files", "downloading", "warning", "unknown", problems.MANUAL),
+    ("Transmission is reporting an error: Connection failed", "downloading", "warning", "unknown", problems.MANUAL),
+    ("qBittorrent is downloading metadata", "downloading", "warning", "metadata", problems.RETRY),
+    ("De download is vastgelopen zonder verbindingen", "downloading", "warning", "stalled", problems.RETRY),
+    ("Unpacking failed, write error or disk is full?", "downloading", "warning", "space", problems.MANUAL),
+    ("PAR Status: SUCCESS - Unpack Status: SPACE - Move Status: NONE", "downloading", "warning", "space", problems.MANUAL),
+    ("PAR Status: SUCCESS - Unpack Status: SUCCESS - Move Status: FAILURE", "downloading", "warning", "unknown", problems.MANUAL),
+    ("PAR Status: FAILURE - Unpack Status: NONE - Move Status: NONE", "failedPending", "failed", "failed", problems.RETRY),
+    ("qBittorrent meldet einen Fehler", "downloading", "warning", "unknown", problems.MANUAL),
+    ("Aborted, cannot be completed - https://sabnzbd.org/not-complete", "failedPending", "failed", "failed", problems.RETRY),
+])
+def test_a_stuck_download_says_what_helps(text: str, state: str, status: str, code: str, fix: str) -> None:
+    assert problems.explain(text, state, status) == (code, fix)
+
+
+def test_a_message_from_a_healthy_download_is_not_a_problem(server: Server) -> None:
+    magnet = "qBittorrent is downloading metadata"
+    nzb = {"status": "completed", "errorMessage": "PAR Status: SUCCESS - Unpack Status: SUCCESS - Move Status: SUCCESS"}
+    started = lambda minutes: (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat().replace("+00:00", "Z")
+    server.on("GET", "/api/v3/queue", _paged([
+        _part(1, 1, downloadId="A", status="queued", errorMessage=magnet, added=started(5)),
+        _part(2, 2, downloadId="B", status="queued", errorMessage=magnet, added=started(45)),
+        _part(3, 3, downloadId="C", status="queued", errorMessage=magnet),
+        _part(4, 4, downloadId="D", **nzb, trackedDownloadState="importPending"),
+        _part(5, 5, downloadId="E", **nzb, trackedDownloadState="importPending", statusMessages=[{"title": "x", "messages": ["Not an upgrade for existing episode file(s)"]}]),
+        _part(6, 6, downloadId="F", status="downloading", errorMessage="Tracker: [Timed out]"),
+    ]))
+    rows = [(row["state"], row["problem"] and (row["problem"]["code"], row["problem"]["fix"])) for row in Sonarr(ARR).queue()["transfers"]]
+    assert rows == [("queued", None), ("problem", problems.NO_METADATA), ("queued", None), ("importing", None), ("problem", ("already", problems.REMOVE)), ("downloading", None)]
+
+
+def test_a_title_shows_the_same_problem_as_the_page(server: Server) -> None:
+    rows = [
+        _part(1, 1, downloadId="A", status="warning", errorMessage="The download is stalled with no connections"),
+        _part(2, 2, downloadId="B", status="completed", trackedDownloadState="importPending", statusMessages=[{"title": "x", "messages": ["Not enough free space"]}]),
+        _part(3, 3, downloadId="C", status="failed", trackedDownloadState="failedPending"),
+        _part(4, 4, downloadId="D"),
+    ]
+    server.on("GET", "/api/v3/queue/details", rows)
+    server.on("GET", "/api/v3/queue", _paged(rows))
+    client = Sonarr(ARR)
+    title = [row["problem"] for row in client.downloads(3)]
+    assert title == [row["problem"] for row in client.queue()["transfers"]]
+    assert [row and row["fix"] for row in title] == [problems.RETRY, problems.MANUAL, problems.RETRY, None]
+
+
+def test_replacing_a_pack_searches_its_season(server: Server) -> None:
+    server.on("GET", "/api/v3/queue", _paged([_part(1, 1), _part(2, 2)]))
+    server.on("DELETE", "/api/v3/queue/2", {})
+    server.on("POST", "/api/v3/command", {})
+    result = Sonarr(ARR).settle(2, again=True, block=True)
+    assert (result.outcome, result.searching) == (UPDATED, True)
+    assert server.sent("DELETE")[0]["params"]["blocklist"] == "true"
+    assert server.sent("POST")[0]["json"] == {"name": "SeasonSearch", "seriesId": 3, "seasonNumber": 1}
+    assert Sonarr(ARR).settle(77, again=True, block=True).reason == "download_gone"
+
+
+def test_a_removed_download_is_not_searched_again(server: Server) -> None:
+    server.on("GET", "/api/v3/queue", _paged([{"id": 5, "movieId": 7, "movie": MOVIE, "downloadId": "M"}]))
+    server.on("DELETE", "/api/v3/queue/5", {})
+    assert Radarr(ARR).settle(5, again=False, block=False).searching is False
+    assert server.sent("DELETE")[0]["params"] == {"removeFromClient": "true", "blocklist": "false", "skipRedownload": "true"}
+    assert not server.sent("POST")
+
+
+def test_movies_show_each_release_day_in_the_period(server: Server) -> None:
+    server.on("GET", "/api/v3/calendar", [{**MOVIE, "inCinemas": "2026-01-02T00:00:00Z", "digitalRelease": "2026-01-10T00:00:00Z", "physicalRelease": "2026-03-01T00:00:00Z", "hasFile": False}])
+    rows = Radarr(ARR).upcoming(date(2026, 1, 1), date(2026, 1, 14))
+    assert [(row["step"], row["at"]) for row in rows] == [("cinema", "2026-01-02"), ("digital", "2026-01-10")]
+
+
+def test_many_episodes_of_one_season_are_searched_as_a_season(server: Server) -> None:
+    server.on("GET", "/api/v3/episode", [{"id": number, "seriesId": 3, "seasonNumber": 1 if number < 4 else 2} for number in range(1, 6)])
+    server.on("POST", "/api/v3/command", {})
+    assert Sonarr(ARR).find_items([1, 2, 3, 4, 5]).searching
+    assert [call["json"] for call in server.sent("POST")] == [{"name": "SeasonSearch", "seriesId": 3, "seasonNumber": 1}, {"name": "EpisodeSearch", "episodeIds": [4, 5]}]
+
+
+def test_history_keeps_only_events_worth_showing(server: Server) -> None:
+    rows = [{"id": 1, "eventType": "grabbed", "date": "2026-01-01T00:00:00Z", "movie": MOVIE}, {"id": 2, "eventType": "movieFileRenamed", "movie": MOVIE}]
+    server.on("GET", "/api/v3/history", _paged(rows, 80))
+    data = Radarr(ARR).activity(1, 50)
+    assert (data["total"], data["read"], [row["event"] for row in data["events"]]) == (80, 2, ["grabbed"])
+
+
+def test_folders_on_one_disk_count_once(server: Server) -> None:
+    server.on("GET", "/api/v3/rootfolder", [{"path": "/media/tv", "freeSpace": 10}, {"path": "/media/kids", "freeSpace": 10}, {"path": "/other/tv", "freeSpace": 4, "accessible": False}])
+    server.on("GET", "/api/v3/diskspace", [{"path": "/", "freeSpace": 1, "totalSpace": 2}, {"path": "/media", "freeSpace": 10, "totalSpace": 100}])
+    rows = {row["path"]: row for row in Sonarr(ARR).storage()}
+    assert (rows["/media"]["folders"], rows["/media"]["total"], rows["/"]["reachable"]) == (["/media/tv", "/media/kids"], 100, False)
+
+
+def test_next_episodes_need_a_known_place_and_stop_at_the_future(server: Server) -> None:
+    def episode(season: int, number: int, day: str, **extra: Any) -> dict[str, Any]:
+        return {"id": season * 100 + number, "seasonNumber": season, "episodeNumber": number, "airDateUtc": f"{day}T00:00:00Z", **extra}
+
+    server.on("GET", "/api/v3/episode", [episode(0, 1, "2020-01-01"), episode(1, 9, "2020-01-01"), episode(2, 1, "2020-02-01", hasFile=True), episode(2, 2, "2020-02-08"), episode(2, 3, "2999-01-01")])
+    rows = Sonarr(ARR).after(3, 1, 9, 5)
+    assert [(row["season"], row["episode"], row["have"]) for row in rows] == [(2, 1, True), (2, 2, False)]
+    assert Sonarr(ARR).after(3, 1, 40, 5) == []
+
+
+class Fake:
+    features = ("queue", "missing")
+
+    def __init__(self) -> None:
+        self.done: list[Any] = []
+        self.transfers: list[dict[str, Any]] = []
+        self.wanted: list[dict[str, Any]] = []
+        self.pages: list[int] = []
+        self.reply: Any = Result(UPDATED, searching=True)
+
+    def _answer(self, call: Any) -> Result:
+        self.done.append(call)
+        return self.reply
+
+    def queue(self) -> dict[str, Any]:
+        return {"transfers": self.transfers, "more": 0}
+
+    def settle(self, number: int, *, again: bool, block: bool) -> Result:
+        return self._answer((number, again))
+
+    def find_items(self, ids: list[int]) -> Result:
+        return self._answer(ids)
+
+    def missing(self, number: int, size: int, *, upgrades: bool = False) -> dict[str, Any]:
+        self.pages.append(number)
+        return {"total": len(self.wanted), "read": len(self.wanted[(number - 1) * size:number * size]), "items": self.wanted[(number - 1) * size:number * size]}
+
+
+@pytest.fixture()
+def fake(config_base: Any, monkeypatch: pytest.MonkeyPatch) -> Fake:
+    client = Fake()
+    row = service.Server("radarr", "default", "Radarr", {**ARR, "server_url": "http://arr.test"})
+    monkeypatch.setattr(service.Server, "client", lambda _self: client)
+    monkeypatch.setattr(service, "list_servers", lambda *_args, **_kwargs: [row])
+    monkeypatch.setattr(service, "servers_for", lambda *_args, **_kwargs: [row])
+    monkeypatch.setattr(autopilot.time, "time", lambda: float(NOW))
+    monkeypatch.setattr(autopilot, "log", lambda *_args, **_kwargs: None)
+    autopilot.reset()
+    return client
+
+
+def _transfer(number: int, fix: str = problems.RETRY) -> dict[str, Any]:
+    return {"id": number, "key": f"K{number}", "name": "x", "items": [number], "episodes": [], "media": {"type": "movie", "tmdb": number, "title": f"M{number}"}, "problem": {"code": "stalled", "fix": fix, "text": ""}}
+
+
+def _on(**rules: dict[str, Any]) -> dict[str, Any]:
+    return {"downloads": {name: {"enabled": True, **values} for name, values in rules.items()}}
+
+
+def test_rules_are_off_and_stay_within_their_limits() -> None:
+    chosen = autopilot.settings({})
+    assert not any(chosen[rule]["enabled"] for rule in autopilot.RULES)
+    odd = autopilot.settings({"downloads": {"stuck": {"enabled": "yes", "hours": 900}, "missing": {"enabled": True, "count": -4, "hours": "x"}}})
+    assert (odd["stuck"], odd["missing"]) == ({"enabled": False, "hours": 72}, {"enabled": True, "count": 1, "hours": 12})
+
+
+def test_a_stuck_download_is_replaced_only_after_its_wait(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = _on(stuck={"hours": 2})
+    fake.transfers = [_transfer(1), _transfer(2, problems.MANUAL), _transfer(3, problems.REMOVE)]
+    assert autopilot.run_rule(cfg, "stuck") == (0, False) and not fake.done
+    assert [step["due"] - NOW for step in autopilot.preview(cfg, "stuck", autopilot.settings(cfg))["steps"]] == [7200, 7200]
+    fake.transfers = [_transfer(1), _transfer(3, problems.REMOVE)]
+    monkeypatch.setattr(autopilot.time, "time", lambda: float(NOW + 7200))
+    assert autopilot.run_rule(cfg, "stuck") == (2, False)
+    assert fake.done == [(1, True), (3, False)]
+    assert [row["media"]["title"] for row in autopilot.journal(10, [])] == ["M3", "M1"]
+
+
+def test_a_problem_that_went_away_starts_its_wait_again(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = _on(stuck={"hours": 1})
+    fake.transfers = [_transfer(1)]
+    autopilot.run_rule(cfg, "stuck")
+    fake.transfers = []
+    autopilot.run_rule(cfg, "stuck")
+    fake.transfers = [_transfer(1)]
+    monkeypatch.setattr(autopilot.time, "time", lambda: float(NOW + 3600))
+    assert autopilot.run_rule(cfg, "stuck") == (0, False) and not fake.done
+
+
+def test_an_unreachable_server_is_tried_again_and_not_counted(fake: Fake) -> None:
+    cfg = _on(stuck={"hours": 1})
+    fake.transfers = [_transfer(1), _transfer(2)]
+    fake.reply = Result(FAILED, reason="unreachable")
+    assert autopilot.run_rule(cfg, "stuck", at_once=True) == (0, True)
+    assert len(fake.done) == 1 and not autopilot.journal(10, [])
+
+
+def test_missing_titles_are_searched_a_few_at_a_time_and_not_again(fake: Fake) -> None:
+    fake.wanted = [{"id": number, "released": number != 2, "media": {"type": "movie", "tmdb": 0, "title": f"M{number}"}} for number in range(1, 121)]
+    fake.transfers = [_transfer(4)]
+    cfg = _on(missing={"count": 3, "hours": 6})
+    assert autopilot.run_rule(cfg, "missing") == (3, False)
+    autopilot.run_rule(cfg, "missing")
+    assert fake.done == [[1], [3], [5], [6], [7], [8]]
+    assert autopilot._due(cfg, "missing", autopilot.settings(cfg), NOW + 6 * 3600 - 1) is False
+    assert autopilot._due(cfg, "missing", autopilot.settings(cfg), NOW + 6 * 3600) is True
+
+
+def test_missing_titles_do_not_wait_a_full_turn_when_nothing_answered(fake: Fake) -> None:
+    fake.wanted = [{"id": 1, "released": True, "media": {"type": "movie", "tmdb": 0, "title": "M1"}}]
+    fake.reply = Result(FAILED, reason="unreachable")
+    cfg = _on(missing={"count": 3, "hours": 168})
+    assert autopilot.run_rule(cfg, "missing") == (0, True)
+    assert autopilot._due(cfg, "missing", autopilot.settings(cfg), NOW + 1800) is True
+    fake.reply = Result(UPDATED)
+    assert autopilot.run_rule(cfg, "missing") == (1, False)
+    assert autopilot._due(cfg, "missing", autopilot.settings(cfg), NOW + 1800) is False
+
+
+def test_the_daily_limit_stops_a_rule(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(autopilot.PER_DAY, "stuck", 2)
+    fake.transfers = [_transfer(number) for number in range(1, 6)]
+    assert autopilot.run_rule(_on(stuck={"hours": 1}), "stuck", at_once=True) == (2, True)
+    assert len(fake.done) == 2
+
+
+class Wanted:
+    def __init__(self, *numbers: int, ready: bool = True) -> None:
+        self.numbers, self.ready = numbers, ready
+
+    def __call__(self, *_args: Any) -> Wanted:
+        return self
+
+    def current(self, _source: str) -> bool:
+        return self.ready
+
+    def wanted(self) -> Any:
+        return iter([{"type": "movie", "tmdb": number, "tvdb": 0, "title": f"M{number}", "year": 2020} for number in self.numbers])
+
+
+def test_only_titles_new_on_the_watchlist_are_downloaded(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    class Known:
+        unread: set[str] = set()
+
+        def __init__(self, *_args: Any) -> None:
+            pass
+
+        def missing(self, item: dict[str, Any]) -> bool:
+            return item["ids"]["tmdb"] != 4
+
+    sent: list[int] = []
+    monkeypatch.setattr(library, "Library", Known)
+    monkeypatch.setattr(autopilot, "_request", lambda _cfg, _server, title, _profile: sent.append(title.tmdb) or Result("added"))
+    cfg = _on(watchlist={})
+    monkeypatch.setattr(autopilot, "Viewer", Wanted(1, 2, ready=False))
+    assert autopilot.run_rule(cfg, "watchlist") == (0, True)
+    monkeypatch.setattr(autopilot, "Viewer", Wanted(1, 2))
+    autopilot.run_rule(cfg, "watchlist")
+    monkeypatch.setattr(autopilot, "Viewer", Wanted(1, 2, 3, 4))
+    autopilot.run_rule(cfg, "watchlist")
+    autopilot.run_rule(cfg, "watchlist")
+    assert sent == [3]
+
+
+def test_a_finished_rule_is_not_kept_forever(config_base: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(store, "KEEP", 3)
+    for number in range(6):
+        store.write(config_base, "stuck", ("radarr", "default"), {"title": str(number)}, UPDATED, "", number)
+    assert [row["media"]["title"] for row in store.read(config_base, 10)] == ["5", "4", "3"]
+
+
+def test_the_page_is_for_administrators_and_names_no_address(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    from api import downloadsAPI
+
+    app = FastAPI()
+    app.include_router(downloadsAPI.router)
+    client = TestClient(app)
+    monkeypatch.setattr(library, "refresh", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(downloadsAPI, "_server", lambda _cfg, _name: service.list_servers({})[0])
+    fake.transfers = [_transfer(1)]
+    assert "arr.test" not in client.get("/api/requests/center/servers").text
+    assert client.get("/api/requests/center/queue?server=RADARR:default").json()["transfers"][0]["id"] == 1
+    fake.queue = lambda: (_ for _ in ()).throw(RequestServerError("unreachable"))
+    assert client.get("/api/requests/center/queue?server=RADARR:default").json() == {"ok": False, "error": "unreachable"}
+    assert client.get("/api/requests/center/activity?server=RADARR:default").json()["error"] == "not_supported"
+    done = client.post("/api/requests/center/act", json={"op": "retry", "items": [{"server": "RADARR:default", "id": 1}, {"server": "RADARR:default", "id": 1}, {"server": "RADARR:default", "id": 2}]}).json()
+    assert (done["ok"], done["done"], fake.done) == (True, 2, [(1, True), (2, True)])
+    monkeypatch.setattr(service, "is_admin", lambda _user: False)
+    for path in ("servers", "queue?server=x", "state?server=x", "arrivals?server=x", "missing?server=x", "activity?server=x", "next", "autopilot", "upcoming?server=x&start=2026-01-01&end=2026-01-02"):
+        assert client.get(f"/api/requests/center/{path}").status_code == 403
+    for path in ("act", "autopilot", "autopilot/preview", "autopilot/run"):
+        assert client.post(f"/api/requests/center/{path}", json={"rule": "stuck"}).status_code == 403

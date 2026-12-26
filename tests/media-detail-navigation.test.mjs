@@ -398,6 +398,22 @@ test("the Downloads tile, button and tab show the state and lead to each other",
   assert.deepEqual(plain(f.x.state.episode), { season: 1, episode: 2 });
 });
 
+test("the title window can open on the Downloads tab, at one episode when asked", async () => {
+  const f = harness({ actions: downloadActions(), downloads: [SONARR] });
+  const panels = [];
+  f.window.CW.DownloadsPanel = { create: (options) => { panels.push(options); return { html: () => "<p>panel</p>", update() {}, click() {}, close() {} }; } };
+  await f.api.open({ ...SHOW, type: "episode", season: 1, episode: 2 }, { downloads: { season: 1, episode: 2 } });
+  await tick();
+  assert.deepEqual(plain([f.x.state.tab, f.x.state.episode, panels.at(-1).focus]), ["downloads", null, { season: 1, episode: 2 }]);
+  assert.equal(f.requests.filter((url) => url.includes("full=1")).length, 1);
+  await f.api.open(SHOW, { downloads: {} });
+  await tick();
+  assert.deepEqual(plain([f.x.state.tab, panels.at(-1).focus]), ["downloads", null]);
+  await f.api.open(SHOW);
+  await tick();
+  assert.equal(f.x.state.tab, "overview");
+});
+
 test("without a download server the title window stays the same and asks no server", async () => {
   const f = harness({ actions: downloadActions({ downloadTypes: async () => ["movie"] }), downloads: [SONARR] });
   await f.api.open(SHOW);

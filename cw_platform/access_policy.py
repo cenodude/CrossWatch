@@ -314,13 +314,18 @@ def impersonated_user(user: Mapping[str, Any], profile_id: str) -> dict[str, Any
     }
 
 
-def request_user(request: Any) -> Mapping[str, Any] | None:
+def signed_in_user(request: Any) -> Mapping[str, Any] | None:
     try:
         state = getattr(request, "state", None)
         user = getattr(state, "cw_user", None) or getattr(state, "user", None)
     except Exception:
         return None
-    if not isinstance(user, Mapping):
+    return user if isinstance(user, Mapping) else None
+
+
+def request_user(request: Any) -> Mapping[str, Any] | None:
+    user = signed_in_user(request)
+    if user is None:
         return None
     if not bool(user.get("is_admin")) or bool(user.get("monitor_view")):
         return user

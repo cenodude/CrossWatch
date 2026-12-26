@@ -44,7 +44,8 @@
       "backups": "Back-up en herstel",
       "captureCompare": "Captures vergelijken",
       "interactiveSync": "Interactieve synchronisatie",
-      "editorKicker": "EDITOR"
+      "editorKicker": "EDITOR",
+      "downloads": "Downloads"
     },
     "search": {
       "open": "Zoeken",
@@ -95,7 +96,8 @@
       "helpAbout": "Help en info",
       "aboutCrossWatch": "Over CrossWatch",
       "openMenu": "Profielmenu openen",
-      "calendar": "Kalender"
+      "calendar": "Kalender",
+      "requests": "Mijn verzoeken"
     },
     "mobile": {
       "shortcutsTitle": "Navigatiesnelkoppelingen",
@@ -111,7 +113,8 @@
       "settings": "Mobiele instellingen",
       "short": {
         "history": "Geschiedenis",
-        "pairs": "Paren"
+        "pairs": "Paren",
+        "requests": "Verzoeken"
       }
     },
     "back": {
@@ -381,7 +384,8 @@
       "backToCaptures": "Terug naar Captures",
       "eventsLoading": "Gebeurtenissen laden…",
       "eventsFailed": "Gebeurtenissen konden niet worden geladen. Vernieuw de pagina en probeer het opnieuw.",
-      "analyzerFailed": "Analyse kon niet worden geladen. Vernieuw de pagina en probeer het opnieuw."
+      "analyzerFailed": "Analyse kon niet worden geladen. Vernieuw de pagina en probeer het opnieuw.",
+      "downloadsFailed": "Downloads konden niet worden geladen. Vernieuw de pagina en probeer het opnieuw."
     },
     "spots": {
       "updated": "Bijgewerkt",

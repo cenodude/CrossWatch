@@ -44,7 +44,8 @@
       "backups": "備份與還原",
       "captureCompare": "快照比較",
       "interactiveSync": "互動式同步",
-      "editorKicker": "編輯器"
+      "editorKicker": "編輯器",
+      "downloads": "下載"
     },
     "search": {
       "open": "搜尋",
@@ -95,7 +96,8 @@
       "helpAbout": "說明與關於",
       "aboutCrossWatch": "關於 CrossWatch",
       "openMenu": "開啟個人檔案選單",
-      "calendar": "日曆"
+      "calendar": "日曆",
+      "requests": "我的請求"
     },
     "mobile": {
       "shortcutsTitle": "導覽捷徑",
@@ -111,7 +113,8 @@
       "settings": "行動裝置設定",
       "short": {
         "history": "紀錄",
-        "pairs": "配對"
+        "pairs": "配對",
+        "requests": "請求"
       }
     },
     "back": {
@@ -381,7 +384,8 @@
       "backToCaptures": "返回快照",
       "eventsLoading": "正在載入事件…",
       "eventsFailed": "事件載入失敗。請重新整理頁面後再試一次。",
-      "analyzerFailed": "分析器載入失敗。請重新整理頁面後再試一次。"
+      "analyzerFailed": "分析器載入失敗。請重新整理頁面後再試一次。",
+      "downloadsFailed": "下載頁面載入失敗。請重新整理頁面後再試一次。"
     },
     "spots": {
       "updated": "已更新",

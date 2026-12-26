@@ -26,7 +26,7 @@ const titles = {
     scrobble:null, ratings:{rating:null, present:[], missing:[ref("TRAKT")]}, watchlist:{count:1, present:[ref("TRAKT")], missing:[ref("SIMKL")]}, collection:null, plays:[6, 5, 4, 3, 2, 1].map(episode => ({season:29, episode, epoch:now - (6 - episode) * 86400}))},
 };
 
-async function fixture(t, {theme = "flat-dark", width = 1600, height = 900, touch = false} = {}) {
+async function fixture(t, {theme = "flat-dark", width = 1600, height = 900, touch = false, downloads = [], feeds = [ref("SIMKL"), ref("PLEX")]} = {}) {
   const browser = await chromium.launch({headless:true});
   t.after(() => browser.close());
   const page = await browser.newPage({viewport:{width, height}, reducedMotion:"reduce", ...(touch ? {hasTouch:true, isMobile:true} : {})});
@@ -44,7 +44,7 @@ async function fixture(t, {theme = "flat-dark", width = 1600, height = 900, touc
     const bootstrap = doc.createElement("script");
     bootstrap.textContent = `window.calls=[];window.CW={AuthState:{read:()=>({isAdmin:true,permissions:{write:true}})},API:{j:async()=>({tmdb_configured:true})},
       Meta:{peek:()=>null,get:async item=>item.type==="movie"?{year:2014,runtime_minutes:113,title:item.title}:{year:1997,title:item.title,detail:{seasons:[27,28,29].map(season=>({season,episode_count:season===29?10:6}))}}},
-      ProfileMediaModal:{canOpen:()=>true,open:(item,options)=>window.calls.push({opened:item.title,view:options.view})}};
+      ProfileMediaModal:{canOpen:()=>true,open:(item,options)=>window.calls.push({opened:item.title,view:options.view,...(options.downloads?{downloads:options.downloads}:{})})}};
       window.openManualWatchedModal=({onSaved,item,...args})=>{window.calls.push({quick:args.action,item:item?.title||"",...args,changed:onSaved});};`;
     doc.body.append(bootstrap);
     for (const path of ["helpers/provider-meta", "helpers/mobile-experience", "helpers/card-actions", "helpers/selection-bar", "helpers/profile-datetime", "helpers/month-bar", "helpers/icon-select", "helpers/view-cache", "js/item-actions", "js/hub-side", "js/profile-page"]) {
@@ -79,7 +79,8 @@ async function fixture(t, {theme = "flat-dark", width = 1600, height = 900, touc
       if (path === "/api/profile/collection") json = {ok:true, items:items.slice(1).map(item => ({...item, sources:["plex"], providers:["plex"]})), total:6, page:1, page_size:24, counts:{all:6, movie:6}, providers:[{provider:"plex", count:6}], months:[]};
       if (path === "/api/playback_progress/items") json = {ok:true, items:url.searchParams.has("tmdb") || url.searchParams.has("show_tmdb") ? [{media_type:"movie", provider:"PLEX", instance_id:"default", progress_percent:45}] : items.slice(1).map((item, index) => ({...item, media_type:"movie", provider:"PLEX", instance_id:"default", remote_id:`r${index}`, progress_percent:45})), total:6, providers:["PLEX", "TRAKT", "SIMKL", "MDBLIST"].map(provider => ({provider, instance_id:"default", configured:true, read:true, included:true})), errors:[], summary:{total:6, movies:6, almost_done:2, stale:1}, accounts:url.searchParams.get("provider") ? [{provider:"PLEX", instance_id:"default", count:4}] : [{provider:"PLEX", instance_id:"default", count:4}, {provider:"TRAKT", instance_id:"default", count:2}], months:[]};
       if (path === "/api/profile/title") { if (state.titleGate) await state.titleGate; json = titles[url.searchParams.get("type")]; }
-      if (path === "/api/editor/origin/accounts") json = {ok:true, accounts:{history:[ref("SIMKL"), ref("PLEX")], watchlist:[ref("TRAKT"), ref("SIMKL")], ratings:[], collection:[ref("TRAKT")], progress:[]}};
+      if (path === "/api/requests/servers") json = {ok:true, media_types:downloads};
+      if (path === "/api/editor/origin/accounts") json = {ok:true, accounts:{history:feeds, watchlist:[ref("TRAKT"), ref("SIMKL")], ratings:[], collection:[ref("TRAKT")], progress:[]}};
       if (path === "/api/editor/origin") { state.origins = [...(state.origins || []), route.request().postDataJSON()]; json = {title:"You Can See Everything", sources:[], pairs:[], import_sources:[]}; }
       if (path === "/api/metadata/tmdb/season") json = {ok:true, episodes:Array.from({length:10}, (_, i) => ({episode:i + 1, name:`Part ${i + 1}`, air_date:"2025-07-0" + (i % 9 + 1), runtime:22, overview:"A long day in the mountains."}))};
       const term = String(url.searchParams.get("search") || "").toLowerCase();
@@ -543,6 +544,52 @@ test("phones open the block as a drawer from the edge tab, a swipe or the card m
   await side.waitFor({state:"hidden"});
   await backdrop.waitFor({state:"hidden"});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+});
+
+test("every Hub tab opens the Downloads tab from the block, only for titles a server can take", async t => {
+  const {page, side, panel} = await fixture(t, {downloads:["movie"]});
+  const button = side.locator('[data-side-act="downloads"]');
+  for (const tab of ["ratings", "watchlist", "collection"]) {
+    await page.locator(`[data-profile-tab="${tab}"]`).click();
+    await page.locator(`#profile-panel-${tab} :is(.cw-hist-card,.cw-collection-card)`).first().waitFor();
+    await page.locator(`#profile-panel-${tab} [data-profile-poster-key]`).nth(1).click();
+    await button.click();
+    assert.deepEqual(((await calls(page)).at(-1)).downloads, {}, tab);
+  }
+  await page.locator('[data-profile-tab="history"]').click();
+  await card(panel, 0).click();
+  await side.locator('[data-side-act="manage"]').first().waitFor();
+  assert.equal(await button.count(), 0);
+});
+
+for (const phone of [false, true]) test(`the block keeps all buttons on one row and opens the chosen episode in Downloads on a ${phone ? "phone" : "desktop"}`, async t => {
+  const {page, side, panel} = await fixture(t, {downloads:["movie", "show"], feeds:[ref("TRAKT")], ...(phone ? {width:360, height:780, touch:true} : {})});
+  if (phone) await page.evaluate(() => window.CW.HubSide.compare(document.querySelector("#profile-panel-history [data-profile-poster-key]")));
+  else await card(panel, 0).click();
+  await side.locator('[data-side-act="origin"]').waitFor();
+  await side.locator('[data-side-act="remove"]').waitFor();
+  const buttons = await side.locator(".cw-side-actions>.cw-btn").evaluateAll(nodes => nodes.map(node => [node.dataset.sideAct, node.offsetTop, node.offsetWidth]));
+  assert.deepEqual(buttons.map(([act]) => act), ["watch", "rate", "watchlist", "downloads", "manage", "origin", "remove"]);
+  assert.equal(new Set(buttons.map(([, top]) => top)).size, 1, JSON.stringify(buttons));
+  const fit = await side.locator(".cw-side-actions").evaluate(row => ({over:row.scrollWidth - row.clientWidth, height:Math.min(...[...row.children].map(node => node.offsetHeight)), width:Math.min(...[...row.children].map(node => node.offsetWidth))}));
+  assert.ok(fit.over <= 0 && fit.width >= 34 && fit.height >= (phone ? 44 : 34), JSON.stringify(fit));
+  await snapshot(page, `downloads-${phone ? "phone" : "desktop"}`);
+  await side.getByRole("button", {name:"Downloads", exact:true}).click();
+  assert.deepEqual((await calls(page)).at(-1), {opened:"South Park", view:null, downloads:{season:29, episode:6}});
+});
+
+test("the title window tabs scroll on a phone instead of running into each other", async t => {
+  const {page} = await fixture(t, {width:384, height:832, touch:true});
+  const result = await page.evaluate(() => {
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    dialog.style.width = "340px";
+    dialog.innerHTML = `<nav class="cw-mm-tabs">${["Overview", "Episodes", "Downloads", "Cast & Crew", "Media", "Similar"].map(text => `<button type="button">${text}</button>`).join("")}</nav>`;
+    document.body.append(dialog);
+    const nav = dialog.firstChild;
+    return {spills:[...nav.children].filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.textContent), scrolls:nav.scrollWidth > nav.clientWidth};
+  });
+  assert.deepEqual(result, {spills:[], scrolls:true});
 });
 
 test("every Hub tab has its own block and the overview tab has none", async t => {

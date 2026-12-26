@@ -44,7 +44,8 @@
       "backups": "备份与还原",
       "captureCompare": "快照比较",
       "interactiveSync": "交互式同步",
-      "editorKicker": "编辑器"
+      "editorKicker": "编辑器",
+      "downloads": "下载"
     },
     "search": {
       "open": "搜索",
@@ -95,7 +96,8 @@
       "helpAbout": "说明与关于",
       "aboutCrossWatch": "关于 CrossWatch",
       "openMenu": "打开个人资料菜单",
-      "calendar": "日历"
+      "calendar": "日历",
+      "requests": "我的请求"
     },
     "mobile": {
       "shortcutsTitle": "导航快捷方式",
@@ -111,7 +113,8 @@
       "settings": "移动设备设置",
       "short": {
         "history": "记录",
-        "pairs": "配对"
+        "pairs": "配对",
+        "requests": "请求"
       }
     },
     "back": {
@@ -381,7 +384,8 @@
       "backToCaptures": "返回快照",
       "eventsLoading": "正在加载事件…",
       "eventsFailed": "事件加载失败。请刷新页面后再试一次。",
-      "analyzerFailed": "分析器加载失败。请刷新页面后再试一次。"
+      "analyzerFailed": "分析器加载失败。请刷新页面后再试一次。",
+      "downloadsFailed": "下载页面加载失败。请刷新页面后再试一次。"
     },
     "spots": {
       "updated": "已更新",

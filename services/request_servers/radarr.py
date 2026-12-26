@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
+from datetime import date, timedelta
 from typing import Any
 
 from services.request_servers.base import (
@@ -23,10 +24,11 @@ from services.request_servers.base import (
     Result,
     Title,
     as_int,
+    as_rows,
     failure,
     unconfirmed,
 )
-from services.request_servers.servarr import API, ServarrClient, day, file_quality, rejected_placement
+from services.request_servers.servarr import API, ServarrClient, day, file_quality, moment, rejected_placement
 
 MONITOR_CHOICES = ("movieOnly", "movieAndCollection", "none")
 AVAILABILITY_CHOICES = ("announced", "inCinemas", "released")
@@ -38,6 +40,35 @@ class Radarr(ServarrClient):
     item_param = "movieId"
     edit_path = "/movie/editor"
     edit_ids = "movieIds"
+    include = {"includeMovie": "true"}
+    unknown_items = "includeUnknownMovieItems"
+    missing_sort = "movieMetadata.digitalRelease"
+
+    def media(self, row: dict[str, Any]) -> dict[str, Any]:
+        raw = row.get("movie")
+        movie: dict[str, Any] = raw if isinstance(raw, dict) else row if as_int(row.get("tmdbId")) else {}
+        return {
+            "type": "movie",
+            "item_id": as_int(movie.get("id") or row.get("movieId")),
+            "tmdb": as_int(movie.get("tmdbId")),
+            "tvdb": 0,
+            "title": str(movie.get("title") or ""),
+            "year": as_int(movie.get("year")),
+            "date": day(movie.get("digitalRelease") or movie.get("physicalRelease") or movie.get("inCinemas")),
+        }
+
+    def upcoming(self, start: date, end: date) -> list[dict[str, Any]]:
+        rows = as_rows(self.call("GET", f"{API}/calendar", params={"start": start.isoformat(), "end": (end + timedelta(days=1)).isoformat(), "unmonitored": "false"}, timeout=30.0))
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            days = {name: day(row.get(field)) for name, field in (("cinema", "inCinemas"), ("digital", "digitalRelease"), ("disc", "physicalRelease"))}
+            for name, at in days.items():
+                if start.isoformat() <= at <= end.isoformat():
+                    out.append({"id": as_int(row.get("id")), "at": at, "step": name, "have": bool(row.get("hasFile")), "media": self.media(row)})
+        return out
+
+    def search_ids(self, ids: Sequence[int]) -> None:
+        self.command("MoviesSearch", movieIds=list(ids))
 
     def find(self, title: Title) -> dict[str, Any] | None:
         if not title.tmdb:
@@ -108,6 +139,22 @@ class Radarr(ServarrClient):
 
     def releases(self, title: Title, season: int | None = None, episode: int = 0) -> list[dict[str, Any]]:
         return self._releases(movieId=as_int(self.existing(title).get("id")))
+
+    def progress(self, title: Title, seasons: Sequence[int] = (), episodes: Sequence[tuple[int, int]] = ()) -> dict[str, Any]:
+        movie = self.find(title)
+        if movie is None:
+            return {"state": NOT_REQUESTED}
+        about = {"title": str(movie.get("title") or ""), "year": as_int(movie.get("year")), "total": 1}
+        if movie.get("hasFile"):
+            held = movie.get("movieFile")
+            return {**about, "state": AVAILABLE, "have": 1, "done": moment(held.get("dateAdded")) if isinstance(held, dict) else ""}
+        if not movie.get("monitored"):
+            return {**about, "state": NOT_MONITORED}
+        if movie.get("isAvailable"):
+            return {**about, "state": REQUESTED}
+        today = date.today().isoformat()
+        home = sorted(at for name in ("digitalRelease", "physicalRelease") if (at := day(movie.get(name))) >= today)
+        return {**about, "state": WAITING, "day": home[0] if home else ""}
 
     def add(self, title: Title, choices: Choices) -> Result:
         try:

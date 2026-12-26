@@ -211,6 +211,7 @@ function collectPages(out) {
     out.push({ id: `hub:${key}`, group: "pages", icon: glyph, label: T(label), sub: hub, run: () => goHub(key) });
   }
   out.push({ id: "page:calendar", group: "pages", icon: "calendar_month", label: T("navigation.account.calendar"), sub: hub, run: () => { window.location.href = "/calendar"; } });
+  if (document.querySelector('[data-cw-profile-menu-action="requests"]:not([hidden])')) out.push({ id: "page:requests", group: "pages", icon: "movie_info", label: T("navigation.account.requests"), sub: hub, run: () => { window.location.href = "/requests"; } });
   out.push({ id: "page:account", group: "pages", icon: "person", label: T("navigation.account.myProfile"), run: () => { window.location.href = "/profile"; } });
 }
 
