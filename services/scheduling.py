@@ -784,6 +784,69 @@ def _item_run_keys(context: dict[str, Any]) -> tuple[str, str]:
     return "", ""
 
 
+_TASK_ERROR_KINDS = {
+    "advanced job failed": "job:",
+    "advanced workflow step failed": "step:",
+    "advanced capture job failed": "capture:",
+    "advanced backup job failed": "backup:",
+    "event rule failed": "rule:",
+    "event_rule_failed": "rule:",
+    "standard run failed": "standard",
+}
+
+
+def _capture_target(job: dict[str, Any]) -> str:
+    from cw_platform.provider_instances import normalize_instance_id
+
+    return f"{job.get('provider') or ''}:{normalize_instance_id(job.get('instance'))}:{job.get('feature') or ''}"
+
+
+def _task_ref(payload: dict[str, Any] | None) -> tuple[str, str]:
+    data = payload if isinstance(payload, dict) else {}
+    if data.get("scheduler_mode") == "standard":
+        return "standard", ""
+    key = _item_run_keys(data)[0]
+    if key.startswith("capture:"):
+        return key, _capture_target(data.get("capture") or {})
+    if key.startswith("backup:"):
+        return key, str((data.get("backup") or {}).get("scope") or "")
+    return key, str(data.get("pair_id") or "") if key else ""
+
+
+def _task_targets(sch: dict[str, Any]) -> dict[str, str]:
+    out = {f"job:{j['id']}": str(j["pair_id"] or "") for j in _iter_adv_jobs(sch)}
+    for workflow in _iter_adv_workflows(sch):
+        out.update({f"step:{workflow['id']}:{step['id']}": str(step["pair_id"] or "") for step in workflow["steps"]})
+    out.update({f"rule:{rule['id']}": str(rule["action"].get("pair_id") or "") for rule in _iter_event_rules(sch)})
+    out.update({f"capture:{j['id']}": _capture_target(j) for j in _iter_adv_capture_jobs(sch)})
+    out.update({f"backup:{j['id']}": str(j["scope"]) for j in _iter_adv_backup_jobs(sch)})
+    if sch.get("enabled") and str(sch.get("mode") or "").lower() != "disabled":
+        out["standard"] = ""
+    return out
+
+
+def _task_is_gone(sch: dict[str, Any], task: tuple[str, str]) -> bool:
+    key, target = task
+    if not key:
+        return False
+    targets = _task_targets(sch)
+    if key.endswith(":"):
+        return not any(name.startswith(key) for name in targets)
+    return key not in targets or bool(target and targets[key] != target)
+
+
+def _failed_task_from_history(error: str, at: int) -> tuple[str, str]:
+    kind = _TASK_ERROR_KINDS.get(error, "")
+    if not kind.endswith(":"):
+        return kind, ""
+    failed = [
+        (_as_int(row.get("at"), 0), key)
+        for key, row in scheduler_item_runs().items()
+        if key.startswith(kind) and row.get("status") == "failed" and 0 <= at - _as_int(row.get("at"), 0) <= 5
+    ]
+    return (max(failed)[1] if failed else kind), ""
+
+
 def scheduler_item_runs() -> dict[str, dict[str, Any]]:
     try:
         conn = get_conn()
@@ -908,6 +971,8 @@ class SyncScheduler:
         self._event_run_history: dict[str, list[int]] = {}
         self._event_pending: dict[str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = {}
 
+        self._last_task: tuple[str, str] = ("", "")
+
         self._std_next_ts: int = 0
         self._std_cfg_key: str = ""
         self._std_last_at: int = 0
@@ -940,7 +1005,13 @@ class SyncScheduler:
                 record = {"last_run_at": value["last_run_at"], "last_run_ok": value["last_run_ok"]}
                 if scope == "":
                     self._status.update(record)
-                    self._status["last_error"] = value.get("last_error") if isinstance(value.get("last_error"), str) else ""
+                    last_error = value.get("last_error")
+                    last_error = last_error if isinstance(last_error, str) else ""
+                    self._status["last_error"] = last_error
+                    if isinstance(value.get("task"), str):
+                        self._last_task = (value["task"], str(value.get("target") or ""))
+                    elif not value["last_run_ok"]:
+                        self._last_task = _failed_task_from_history(last_error, value["last_run_at"])
                 else:
                     self._prof_status[scope] = record
         except Exception as exc:
@@ -952,6 +1023,7 @@ class SyncScheduler:
             if conn is None:
                 return
             main = {key: self._status[key] for key in ("last_run_at", "last_run_ok", "last_error")}
+            main["task"], main["target"] = self._last_task
             if self._std_last_at > 0:
                 main["standard_run_at"] = self._std_last_at
             saved = {"": main, **self._prof_status}
@@ -1146,11 +1218,15 @@ class SyncScheduler:
     def status(self) -> dict[str, Any]:
         with self._lock:
             st = dict(self._status)
+            last_task = self._last_task
             prof_next = dict(self._prof_next)
             prof_status = {pid: dict(row) for pid, row in self._prof_status.items()}
         cfg = self._get_sched_cfg()
         st["config"] = cfg
         st["effective"] = self._effective(cfg)
+        if st["last_run_ok"] is False and _task_is_gone(cfg, last_task):
+            st["last_run_ok"] = None
+            st["last_error"] = ""
         profiles: dict[str, Any] = {}
         for pid, schedule in profile_schedules(self.load_config_cb() or {}).items():
             row = dict(prof_status.get(pid) or {})
@@ -1292,6 +1368,7 @@ class SyncScheduler:
         finally:
             with self._lock:
                 self._status["last_run_ok"] = ok
+                self._last_task = _task_ref(payload)
                 self._status["last_run_at"] = _now_ts()
                 self._status["last_error"] = err
                 self._save_last_runs()
@@ -1405,6 +1482,7 @@ class SyncScheduler:
 
         with self._lock:
             self._status["last_run_ok"] = ok
+            self._last_task = _task_ref(payload)
             self._status["last_run_at"] = _now_ts()
             self._status["last_error"] = err if err else ("" if ok else "event rule failed")
             self._status["last_job_id"] = ""
@@ -1726,6 +1804,7 @@ class SyncScheduler:
 
             with self._lock:
                 self._status["last_run_ok"] = ok
+                self._last_task = _task_ref(payload)
                 self._status["last_run_at"] = _now_ts()
                 self._status["last_error"] = "" if ok else "advanced job failed"
                 self._status["last_job_id"] = j["id"]
@@ -1804,6 +1883,7 @@ class SyncScheduler:
 
                 with self._lock:
                     self._status["last_run_ok"] = ok
+                    self._last_task = _task_ref(payload)
                     self._status["last_run_at"] = _now_ts()
                     self._status["last_error"] = "" if ok else "advanced workflow step failed"
                     self._status["last_job_id"] = step["id"]
@@ -1864,6 +1944,7 @@ class SyncScheduler:
 
             with self._lock:
                 self._status["last_run_ok"] = ok
+                self._last_task = _task_ref(payload)
                 self._status["last_run_at"] = _now_ts()
                 self._status["last_error"] = "" if ok else "advanced capture job failed"
                 self._status["last_job_id"] = ""
@@ -1936,6 +2017,7 @@ class SyncScheduler:
 
             with self._lock:
                 self._status["last_run_ok"] = ok
+                self._last_task = _task_ref(payload)
                 self._status["last_run_at"] = _now_ts()
                 self._status["last_error"] = "" if ok else "advanced backup job failed"
                 self._status["last_job_id"] = ""
@@ -1983,6 +2065,7 @@ class SyncScheduler:
             self._notify_sync_start_rejected(payload, "standard run failed")
         with self._lock:
             self._status["last_run_ok"] = ok
+            self._last_task = _task_ref(payload)
             self._status["last_run_at"] = _now_ts()
             self._status["last_error"] = "" if ok else "standard run failed"
             self._status["last_job_id"] = ""

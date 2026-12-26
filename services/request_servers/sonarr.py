@@ -29,7 +29,7 @@ from services.request_servers.base import (
     failure,
     unconfirmed,
 )
-from services.request_servers.servarr import API, ServarrClient, rejected_placement
+from services.request_servers.servarr import API, ServarrClient, day, file_quality, rejected_placement
 
 MONITOR_CHOICES = ("all", "future", "firstSeason", "latestSeason", "pilot", "none")
 SERIES_TYPES = ("standard", "daily", "anime")
@@ -49,6 +49,8 @@ def _season_row(season: dict[str, Any]) -> dict[str, Any]:
         "monitored": bool(season.get("monitored")),
         "episodes": as_int(stats.get("totalEpisodeCount")),
         "available": as_int(stats.get("episodeFileCount")),
+        "wanted": as_int(stats.get("episodeCount")),
+        "size": as_int(stats.get("sizeOnDisk")),
     }
 
 
@@ -72,10 +74,33 @@ def _has_aired(row: dict[str, Any], now: datetime) -> bool:
     return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)) <= now
 
 
+def _episode_state(row: dict[str, Any], monitored: bool, now: datetime) -> str:
+    if row.get("hasFile"):
+        return AVAILABLE
+    if not (monitored and row.get("monitored")):
+        return NOT_MONITORED
+    return MISSING if _has_aired(row, now) else REQUESTED
+
+
 class Sonarr(ServarrClient):
     kind = "sonarr"
     app_name = "Sonarr"
     item_param = "seriesId"
+    queue_extra = {"includeEpisode": "true"}
+    edit_path = "/series/editor"
+    edit_ids = "seriesIds"
+
+    @staticmethod
+    def queue_episode(row: dict[str, Any]) -> dict[str, Any] | None:
+        episode = row.get("episode")
+        if not isinstance(episode, dict) or not as_int(episode.get("episodeNumber")):
+            return None
+        return {
+            "season": as_int(episode.get("seasonNumber")),
+            "number": as_int(episode.get("episodeNumber")),
+            "title": str(episode.get("title") or ""),
+            "date": day(episode.get("airDate") or episode.get("airDateUtc")),
+        }
 
     def find(self, title: Title) -> dict[str, Any] | None:
         if not title.tvdb:
@@ -102,9 +127,88 @@ class Sonarr(ServarrClient):
                 out[at] = series
         return out
 
-    def set_monitored(self, ids: Sequence[int], monitored: bool) -> None:
+    def set_series_monitored(self, ids: Sequence[int], monitored: bool) -> None:
         for at in range(0, len(ids), EDIT_BATCH):
-            self.call("PUT", f"{API}/series/editor", json={"seriesIds": list(ids[at:at + EDIT_BATCH]), "monitored": monitored})
+            self.edit(ids[at:at + EDIT_BATCH], monitored=monitored)
+
+    def set_monitored(self, title: Title, monitored: bool, seasons: Sequence[int] = (), episodes: Sequence[int] = ()) -> Result:
+        try:
+            series = self.existing(title)
+            item_id = as_int(series.get("id"))
+            if episodes:
+                return self._set_episodes(series, set(episodes), monitored)
+            if seasons:
+                return self._set_seasons(series, set(seasons), monitored)
+            self.set_series_monitored([item_id], monitored)
+        except RequestServerError as exc:
+            return failure(exc)
+        return Result(UPDATED, item_id=item_id)
+
+    def _set_seasons(self, series: dict[str, Any], wanted: set[int], monitored: bool) -> Result:
+        if monitored:
+            return self._update(series, Choices(seasons=tuple(sorted(wanted)), search=False))
+        item_id, rows = as_int(series.get("id")), as_rows(series.get("seasons"))
+        chosen = [row for row in rows if as_int(row.get("seasonNumber")) in wanted]
+        if not chosen:
+            return Result(FAILED, reason="season_missing", item_id=item_id)
+        for row in chosen:
+            row["monitored"] = False
+        self.call("PUT", f"{API}/series/{item_id}", json=series)
+        on = [as_int(row.get("id")) for row in self._episodes(item_id) if row.get("monitored") and as_int(row.get("seasonNumber")) in wanted]
+        if on:
+            self.call("PUT", f"{API}/episode/monitor", json={"episodeIds": on, "monitored": False})
+        return Result(UPDATED, item_id=item_id)
+
+    def _set_episodes(self, series: dict[str, Any], wanted: set[int], monitored: bool) -> Result:
+        item_id = as_int(series.get("id"))
+        listed = self._episodes(item_id)
+        ids = sorted(wanted & {as_int(row.get("id")) for row in listed})
+        if not ids:
+            return Result(FAILED, reason="episode_missing", item_id=item_id)
+        if monitored and not series.get("monitored"):
+            for season in as_rows(series.get("seasons")):
+                season["monitored"] = False
+            self._activate(series)
+            self._only_these(listed, set(ids))
+        self.call("PUT", f"{API}/episode/monitor", json={"episodeIds": ids, "monitored": monitored})
+        return Result(UPDATED, item_id=item_id)
+
+    def search_again(self, item_id: int, episodes: Sequence[int], seasons: Sequence[int]) -> None:
+        if len(episodes) > 1 and seasons:
+            for number in seasons:
+                self.command("SeasonSearch", seriesId=item_id, seasonNumber=number)
+        elif episodes:
+            self.command("EpisodeSearch", episodeIds=list(episodes))
+
+    def releases(self, title: Title, season: int | None = None, episode: int = 0) -> list[dict[str, Any]]:
+        if episode:
+            return self._releases(episodeId=episode)
+        if season is None:
+            raise RequestServerError("season_required")
+        return self._releases(seriesId=as_int(self.existing(title).get("id")), seasonNumber=season)
+
+    def episodes(self, title: Title, season: int) -> list[dict[str, Any]]:
+        series = self.existing(title)
+        item_id = as_int(series.get("id"))
+        params = {"seriesId": item_id, "seasonNumber": season, "includeEpisodeFile": "true"}
+        rows = [row for row in as_rows(self.call("GET", f"{API}/episode", params=params)) if as_int(row.get("id")) and as_int(row.get("seasonNumber")) == season]
+        held = {as_int(row.get("episodeFileId")): row["episodeFile"] for row in rows if isinstance(row.get("episodeFile"), dict)}
+        if not held and any(row.get("hasFile") for row in rows):
+            held = {as_int(row.get("id")): row for row in as_rows(self.call("GET", f"{API}/episodefile", params={"seriesId": item_id}))}
+        now, out = datetime.now(timezone.utc), []
+        for row in rows:
+            file = held.get(as_int(row.get("episodeFileId"))) or {}
+            out.append({
+                "id": as_int(row.get("id")),
+                "number": as_int(row.get("episodeNumber")),
+                "title": str(row.get("title") or ""),
+                "date": day(row.get("airDate") or row.get("airDateUtc")),
+                "monitored": bool(row.get("monitored")),
+                "state": _episode_state(row, bool(series.get("monitored")), now),
+                "quality": file_quality(file),
+                "size": as_int(file.get("size")),
+            })
+        return sorted(out, key=lambda row: row["number"])
 
     def lookup(self, title: Title) -> dict[str, Any]:
         rows = as_rows(self.call("GET", f"{API}/series/lookup", params={"term": f"tvdb:{title.tvdb}"}, timeout=30.0))
@@ -126,20 +230,22 @@ class Sonarr(ServarrClient):
             if item_id:
                 yield item_id, as_int(series.get("tmdbId")), as_int(series.get("tvdbId")), series_state(series)
 
-    def status(self, title: Title) -> dict[str, Any]:
+    def status(self, title: Title, *, full: bool = False) -> dict[str, Any]:
         series = self.find(title)
         if series is None:
             return {"state": NOT_REQUESTED}
         item_id = as_int(series.get("id"))
         seasons = [_season_row(row) for row in as_rows(series.get("seasons"))]
         state = series_state(series, seasons)
-        downloads = [] if state == AVAILABLE else self.downloads(item_id)
+        downloads = self.downloads(item_id) if full or state != AVAILABLE else []
+        stats = _statistics(series)
         return {
-            "state": DOWNLOADING if downloads else state,
+            "state": DOWNLOADING if downloads and state != AVAILABLE else state,
             "item_id": item_id,
             "monitored": bool(series.get("monitored")),
             "seasons": seasons,
             "downloads": downloads,
+            **({"added": day(series.get("added")), "size": as_int(stats.get("sizeOnDisk")), "profile_id": as_int(series.get("qualityProfileId"))} if full else {}),
         }
 
     def add(self, title: Title, choices: Choices) -> Result:
@@ -198,10 +304,19 @@ class Sonarr(ServarrClient):
             if series is None:
                 return Result(FAILED, reason="not_on_server")
             if not choices.seasons:
-                return Result(FAILED, reason="season_required")
+                return self._search_series(series, choices)
             return self._update(series, choices)
         except RequestServerError as exc:
             return failure(exc)
+
+    def _search_series(self, series: dict[str, Any], choices: Choices) -> Result:
+        item_id = as_int(series.get("id"))
+        if not series.get("monitored") or not self.wants_search(choices):
+            return Result(FAILED, reason="season_required", item_id=item_id)
+        if series_state(series) == AVAILABLE:
+            return Result(ALREADY_THERE, reason="available", item_id=item_id)
+        self.command("SeriesSearch", seriesId=item_id)
+        return Result(UPDATED, item_id=item_id, searching=True)
 
     def calendar(self, start: date, end: date) -> list[dict[str, Any]]:
         params = {
@@ -217,20 +332,13 @@ class Sonarr(ServarrClient):
             tmdb, item_id = as_int(series.get("tmdbId")), as_int(row.get("id"))
             if not tmdb or not item_id:
                 continue
-            aired = _has_aired(row, now)
-            if row.get("hasFile"):
-                state = AVAILABLE
-            elif not (series.get("monitored") and row.get("monitored")):
-                state = NOT_MONITORED
-            else:
-                state = MISSING if aired else REQUESTED
             out.append({
                 "id": item_id,
                 "tmdb": tmdb,
                 "season": as_int(row.get("seasonNumber")),
                 "episode": as_int(row.get("episodeNumber")),
                 "date": str(row.get("airDate") or row.get("airDateUtc") or "")[:10],
-                "state": state,
+                "state": _episode_state(row, bool(series.get("monitored")), now),
             })
         return out
 

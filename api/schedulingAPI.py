@@ -128,6 +128,16 @@ def _blank_workflow(workflow: dict[str, Any]) -> bool:
     return not any(_clean_text(step.get("pair_id")) for step in _as_list(workflow.get("steps")) if isinstance(step, dict))
 
 
+def _capture_profile_missing(cfg: dict[str, Any], job: dict[str, Any]) -> bool:
+    from cw_platform.provider_instances import list_instance_ids, list_sync_user_ids, normalize_instance_id
+
+    provider = _clean_text(job.get("provider"))
+    instance = normalize_instance_id(job.get("instance") or job.get("instance_id") or job.get("profile"))
+    if not provider or instance == "default":
+        return False
+    return instance not in list_instance_ids(cfg, provider) and instance not in list_sync_user_ids(cfg, provider)
+
+
 def _scrobble_event_route_ids(cfg: dict[str, Any]) -> dict[str, set[str]]:
     out: dict[str, set[str]] = {"watcher": set(), "webhook": set()}
     try:
@@ -197,6 +207,10 @@ def _scheduling_warning_summary(cfg: dict[str, Any]) -> dict[str, Any]:
             workflow_pair_issue = True
     if workflow_pair_issue:
         warnings.append("Recurring workflows: Update the disabled or missing sync pair used by one or more recurring workflows.")
+
+    capture_jobs = _as_list(adv.get("capture_jobs") or adv.get("captureJobs"))
+    if any(isinstance(job, dict) and job.get("active", True) is not False and _capture_profile_missing(cfg, job) for job in capture_jobs):
+        warnings.append("Capture schedules: Choose an existing provider profile for one or more capture schedules.")
 
     route_ids = _scrobble_event_route_ids(cfg)
     event_pair_issue = False

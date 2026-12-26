@@ -170,7 +170,8 @@
       "actions": "Aktionen"
     },
     "api": {
-      "busyDelete": "Eine Synchronisierung oder Datenbankwartung läuft. Warte, bis sie fertig ist, und lösche das Paar dann erneut."
+      "busyDelete": "Eine Synchronisierung oder Datenbankwartung läuft. Warte, bis sie fertig ist, und lösche das Paar dann erneut.",
+      "pairInUse": "Dieses Paar kann nicht gelöscht werden, weil der Zeitplaner es nutzt: {{details}}. Entferne es zuerst aus dem erweiterten Zeitplaner."
     },
     "profileSelect": {
       "default": "Standard"

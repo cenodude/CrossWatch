@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import time
 from datetime import datetime, timedelta
+from typing import Any
 
 import pytest
 
@@ -93,6 +94,7 @@ def test_busy_trigger_does_not_overwrite_last_run(scheduler_config, monkeypatch)
 @pytest.mark.parametrize("saved", ["not json", "[]", '{"": {"last_run_at": "invalid", "last_run_ok": true}}'])
 def test_invalid_saved_history_keeps_empty_state(scheduler_config, saved):
     conn = get_conn()
+    assert conn is not None
     with conn:
         conn.execute("INSERT INTO local_meta(key,value_text,value_type,updated_at) VALUES('scheduler_last_runs',?,'text',0)", (saved,))
     status = scheduler(scheduler_config).status()
@@ -156,7 +158,7 @@ def test_start_lost_to_another_sync_is_kept_as_skipped(scheduler_config, busy, s
     cfg["scheduling"]["advanced"]["jobs"] = [{"id": "job", "pair_id": "pair", "at": "08:00"}]
     started = []
     worker = scheduling.SyncScheduler(
-        lambda: cfg, lambda _cfg: None, lambda _payload=None: started.append(1) and False,
+        lambda: cfg, lambda _cfg: None, lambda _payload=None: bool(started.append(1)),
         is_sync_running_fn=lambda: busy and bool(started),
     )
     worker._adv_run_due(cfg["scheduling"], None)
@@ -205,7 +207,7 @@ def test_workflow_step_lost_to_another_sync_resumes_at_that_step(scheduler_confi
     calls = []
     busy = {"on": False}
 
-    def run(payload=None):
+    def run(payload: Any = None):
         calls.append((payload["workflow_step_id"], payload["workflow_started_at"]))
         if len(calls) == 2:
             busy["on"] = True
@@ -227,3 +229,85 @@ def test_standard_run_time_survives_restart(scheduler_config):
     worker._save_last_runs()
     close_conn()
     assert scheduler(scheduler_config)._std_last_at == scheduling._now_ts() - 600
+
+
+TASKS = {
+    "jobs": {"id": "job", "pair_id": "pair", "at": "08:00"},
+    "workflows": {"id": "workflow", "mode": "daily_time", "daily_time": "08:00", "steps": [{"id": "step", "pair_id": "pair"}]},
+    "capture_jobs": {"id": "capture", "provider": "TRAKT", "instance": "TRAKT-P01", "feature": "history", "at": "08:00"},
+    "backup_jobs": {"id": "backup", "at": "08:00"},
+}
+
+
+def failed_worker(cfg, kind):
+    cfg["scheduling"]["advanced"][kind] = [dict(TASKS[kind])]
+    worker = scheduler(cfg, False)
+    worker._adv_run_due(cfg["scheduling"], None)
+    assert worker.status()["last_run_ok"] is False
+    return worker
+
+
+def cleared(status):
+    return status["last_run_ok"] is None and status["last_error"] == "" and status["last_run_at"] > 0
+
+
+@pytest.mark.parametrize("change", ["removed", "paused"])
+@pytest.mark.parametrize("kind", sorted(TASKS))
+def test_failure_is_forgotten_with_its_task(scheduler_config, kind, change):
+    cfg = scheduler_config
+    worker = failed_worker(cfg, kind)
+    cfg["scheduling"]["advanced"][kind] = [] if change == "removed" else [{**TASKS[kind], "active": False}]
+    assert cleared(worker.status())
+    assert cleared(scheduler(cfg).status())
+
+
+@pytest.mark.parametrize(("kind", "changes"), [("jobs", {"pair_id": "other"}), ("capture_jobs", {"instance": "default"}), ("backup_jobs", {"scope": "full"})])
+def test_failure_is_forgotten_when_the_task_does_something_else(scheduler_config, kind, changes):
+    cfg = scheduler_config
+    worker = failed_worker(cfg, kind)
+    cfg["scheduling"]["advanced"][kind] = [{**TASKS[kind], "at": "09:00"}]
+    assert worker.status()["last_run_ok"] is False
+    cfg["scheduling"]["advanced"][kind] = [{**TASKS[kind], **changes}]
+    assert cleared(worker.status())
+
+
+def test_removing_another_task_keeps_the_failure(scheduler_config):
+    cfg = scheduler_config
+    worker = failed_worker(cfg, "capture_jobs")
+    other = {**TASKS["capture_jobs"], "id": "other"}
+    cfg["scheduling"]["advanced"]["capture_jobs"] = [dict(TASKS["capture_jobs"]), other]
+    assert worker.status()["last_error"] == "advanced capture job failed"
+    cfg["scheduling"]["advanced"]["capture_jobs"] = [other]
+    assert cleared(worker.status())
+
+
+def test_standard_failure_is_forgotten_when_the_plan_is_off(scheduler_config):
+    cfg = scheduler_config
+    worker = scheduler(cfg, False)
+    worker._std_run_due()
+    assert worker.status()["last_run_ok"] is False
+    cfg["scheduling"]["enabled"] = False
+    assert cleared(worker.status())
+
+
+@pytest.mark.parametrize("history", [True, False])
+def test_failure_saved_by_an_older_version_is_forgotten(scheduler_config, history):
+    import json
+
+    cfg = scheduler_config
+    now = scheduling._now_ts()
+    conn = get_conn()
+    saved = {"scheduler_last_runs": {"": {"last_run_at": now, "last_run_ok": False, "last_error": "advanced capture job failed"}}}
+    if history:
+        saved["scheduler_item_runs"] = {"capture:capture": {"at": now - 1, "status": "failed"}}
+    assert conn is not None
+    with conn:
+        for key, value in saved.items():
+            conn.execute("INSERT INTO local_meta(key,value_text,value_type,updated_at) VALUES(?,?,'text',0)", (key, json.dumps(value)))
+    other = {**TASKS["capture_jobs"], "id": "other"}
+    cfg["scheduling"]["advanced"]["capture_jobs"] = [dict(TASKS["capture_jobs"]), other]
+    assert scheduler(cfg).status()["last_run_ok"] is False
+    cfg["scheduling"]["advanced"]["capture_jobs"] = [other]
+    assert cleared(scheduler(cfg).status()) is history
+    cfg["scheduling"]["advanced"]["capture_jobs"] = []
+    assert cleared(scheduler(cfg).status())

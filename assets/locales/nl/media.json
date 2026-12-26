@@ -764,7 +764,8 @@
         "unconfirmed": "{{name}} heeft het niet bevestigd. Je kunt het opnieuw proberen, niets wordt dubbel toegevoegd.",
         "notAllowed": "Je kunt {{name}} niet gebruiken.",
         "refused": "{{name}} heeft het geweigerd.",
-        "unreachable": "{{name}} is niet bereikbaar. Controleer dit onder Instellingen > Verbindingen."
+        "unreachable": "{{name}} is niet bereikbaar. Controleer dit onder Instellingen > Verbindingen.",
+        "gone": "Dat is er niet meer. Vernieuw en probeer het opnieuw."
       },
       "partly": "Deels gedownload",
       "notOn": "Niet op {{name}}",
@@ -797,7 +798,46 @@
         "notStarted": "De download kon niet worden gestart. Probeer het opnieuw.",
         "notLoaded": "Je servers konden niet worden geladen. Probeer het opnieuw."
       },
-      "unreadShort": "{{name}} kon niet worden gelezen"
+      "unreadShort": "{{name}} kon niet worden gelezen",
+      "panel": {
+        "checking": "Je downloadservers controleren...",
+        "failed": "De downloadstatus kon niet worden geladen.",
+        "downloading": "Bezig met downloaden",
+        "searchMissing": "Zoek ontbrekende afleveringen",
+        "searchAgain": "Opnieuw zoeken",
+        "searching": "Er wordt nu naar een download gezocht.",
+        "whenAired": "Dit is nog niet uit. Het wordt gedownload zodra het uit is.",
+        "added": "Toegevoegd {{date}}",
+        "monitorStart": "Gaan volgen",
+        "monitorStop": "Niet meer volgen",
+        "monitorOn": "Wordt nu gevolgd.",
+        "monitorOff": "Wordt niet meer gevolgd.",
+        "quality": "Kwaliteitsprofiel",
+        "qualitySaved": "Kwaliteitsprofiel gewijzigd. Het geldt voor nieuwe downloads.",
+        "pickRelease": "Kies een release",
+        "releasesLoading": "Je indexers worden doorzocht. Dit kan een minuut duren.",
+        "releasesNone": "Geen releases gevonden.",
+        "skips": "{{name}} zou deze overslaan: {{reason}}",
+        "grab": "Deze release downloaden",
+        "sent": "Naar je downloadprogramma gestuurd.",
+        "showAll": "Alle {{count}} tonen",
+        "age_one": "{{count}} dag oud",
+        "age_other": "{{count}} dagen oud",
+        "seeders_one": "{{count}} seeder",
+        "seeders_other": "{{count}} seeders",
+        "cancel": "Download annuleren",
+        "cancelAsk": "Deze download annuleren? Het deel dat al gedownload is, wordt verwijderd.",
+        "cancelled": "Download geannuleerd.",
+        "retry": "Annuleren en een andere proberen",
+        "retryAsk": "Deze download annuleren, deze release voortaan overslaan en een andere zoeken?",
+        "notAired": "Nog niet uitgezonden",
+        "episodesFailed": "De afleveringen konden niet worden geladen.",
+        "now": "Nu aan het downloaden",
+        "more": "Meer opties",
+        "stepCinema": "In de bioscoop",
+        "stepDigital": "Digitaal",
+        "stepDisc": "Op schijf"
+      }
     }
   },
   "tracker": {

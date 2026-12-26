@@ -1334,10 +1334,14 @@
         "routeN": "Watcher-route {{id}}",
         "aRoute": "een Watcher-route",
         "webhook": "{{source}}-webhook ({{side}})",
+        "captureN": "Captureschema {{n}}",
+        "playlistN": "Afspeellijsteindpunt {{name}}",
+        "playlists_one": "{{count}} afspeellijsteindpunt",
+        "playlists_other": "{{count}} afspeellijsteindpunten",
         "unknown": "een onbekende configuratie",
         "connection": "verbinding {{name}}",
         "instance": "{{name}}-instantie {{inst}}",
-        "cannotDelete": "Kan {{subject}} niet verwijderen omdat het wordt gebruikt door {{details}}. Verwijder deze instantie eerst uit syncparen, Watcher of webhooks."
+        "cannotDelete": "Kan {{subject}} niet verwijderen omdat het wordt gebruikt door {{details}}. Verwijder deze instantie eerst uit syncparen, Watcher, webhooks, Planner of Afspeellijsten."
       },
       "reconnect": "Opnieuw verbinden",
       "wait": {
@@ -1970,6 +1974,7 @@
       "notAccessible": "niet toegankelijk",
       "notOnServer": "{{value}} (niet meer op de server)",
       "useFor": "Gebruik deze server voor",
+      "useForHint": "CrossWatch kiest deze server voor je als je deze titels downloadt.",
       "uses": {
         "radarr": {
           "standard": "Films",
@@ -3085,6 +3090,7 @@
       "chooseProvider": "Volgende: kies een provider voor {{name}}",
       "configuredProvider": "Kies een ingestelde provider voor {{name}}",
       "configuredInstance": "{{name}}: kies een ingestelde providerinstantie.",
+      "missingInstance": "{{name}}: deze providerinstantie bestaat niet meer. Kies een andere.",
       "chooseFeature": "Volgende: kies een functie voor {{name}}",
       "featureUnsupported": "{{name}}: {{feature}} is niet beschikbaar voor {{provider}}",
       "noRoutes": "Er zijn geen ingeschakelde watcher- of webhookroutes ingesteld voor gebeurtenistriggers.",

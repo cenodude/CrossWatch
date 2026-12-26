@@ -1,5 +1,5 @@
 # /api/provider_guard.py
-# CrossWatch - Shared deletion guard for providers referenced by Scrobbling
+# CrossWatch - Shared deletion guard for providers referenced by sync, scrobbling, scheduling and playlists
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 

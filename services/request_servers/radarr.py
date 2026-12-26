@@ -3,7 +3,7 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 from services.request_servers.base import (
@@ -26,7 +26,7 @@ from services.request_servers.base import (
     failure,
     unconfirmed,
 )
-from services.request_servers.servarr import API, ServarrClient, rejected_placement
+from services.request_servers.servarr import API, ServarrClient, day, file_quality, rejected_placement
 
 MONITOR_CHOICES = ("movieOnly", "movieAndCollection", "none")
 AVAILABILITY_CHOICES = ("announced", "inCinemas", "released")
@@ -36,6 +36,8 @@ class Radarr(ServarrClient):
     kind = "radarr"
     app_name = "Radarr"
     item_param = "movieId"
+    edit_path = "/movie/editor"
+    edit_ids = "movieIds"
 
     def find(self, title: Title) -> dict[str, Any] | None:
         if not title.tmdb:
@@ -55,12 +57,12 @@ class Radarr(ServarrClient):
                 state = REQUESTED if movie.get("isAvailable") else WAITING
             yield item_id, as_int(movie.get("tmdbId")), 0, state
 
-    def status(self, title: Title) -> dict[str, Any]:
+    def status(self, title: Title, *, full: bool = False) -> dict[str, Any]:
         movie = self.find(title)
         if movie is None:
             return {"state": NOT_REQUESTED}
         item_id = as_int(movie.get("id"))
-        downloads = [] if movie.get("hasFile") else self.downloads(item_id)
+        downloads = self.downloads(item_id) if full or not movie.get("hasFile") else []
         if movie.get("hasFile"):
             state = AVAILABLE
         elif downloads:
@@ -75,7 +77,37 @@ class Radarr(ServarrClient):
             "monitored": bool(movie.get("monitored")),
             "released": bool(movie.get("isAvailable")),
             "downloads": downloads,
+            **(self._details(movie) if full else {}),
         }
+
+    @staticmethod
+    def _details(movie: dict[str, Any]) -> dict[str, Any]:
+        raw = movie.get("movieFile")
+        held: dict[str, Any] = raw if isinstance(raw, dict) else {}
+        return {
+            "added": day(movie.get("added")),
+            "size": as_int(held.get("size") or movie.get("sizeOnDisk")),
+            "quality": file_quality(held),
+            "downloaded": day(held.get("dateAdded")),
+            "cinema": day(movie.get("inCinemas")),
+            "digital": day(movie.get("digitalRelease")),
+            "physical": day(movie.get("physicalRelease")),
+            "profile_id": as_int(movie.get("qualityProfileId")),
+        }
+
+    def set_monitored(self, title: Title, monitored: bool, seasons: Sequence[int] = (), episodes: Sequence[int] = ()) -> Result:
+        try:
+            item_id = as_int(self.existing(title).get("id"))
+            self.edit([item_id], monitored=monitored)
+        except RequestServerError as exc:
+            return failure(exc)
+        return Result(UPDATED, item_id=item_id)
+
+    def search_again(self, item_id: int, episodes: Sequence[int], seasons: Sequence[int]) -> None:
+        self.command("MoviesSearch", movieIds=[item_id])
+
+    def releases(self, title: Title, season: int | None = None, episode: int = 0) -> list[dict[str, Any]]:
+        return self._releases(movieId=as_int(self.existing(title).get("id")))
 
     def add(self, title: Title, choices: Choices) -> Result:
         try:
@@ -118,7 +150,7 @@ class Radarr(ServarrClient):
             item_id = as_int(movie.get("id"))
             changed = not movie.get("monitored")
             if changed:
-                self.call("PUT", f"{API}/movie/editor", json={"movieIds": [item_id], "monitored": True})
+                self.edit([item_id], monitored=True)
             search = self.wants_search(choices) and not movie.get("hasFile") and bool(movie.get("isAvailable"))
             if search:
                 self.command("MoviesSearch", movieIds=[item_id])

@@ -170,7 +170,8 @@
       "actions": "Thao tác"
     },
     "api": {
-      "busyDelete": "Đang có tác vụ đồng bộ hoặc bảo trì cơ sở dữ liệu. Hãy chờ hoàn tất rồi xóa cặp lại."
+      "busyDelete": "Đang có tác vụ đồng bộ hoặc bảo trì cơ sở dữ liệu. Hãy chờ hoàn tất rồi xóa cặp lại.",
+      "pairInUse": "Không thể xóa cặp này vì bộ lập lịch đang dùng nó: {{details}}. Hãy gỡ cặp khỏi lịch nâng cao trước."
     },
     "profileSelect": {
       "default": "Mặc định"

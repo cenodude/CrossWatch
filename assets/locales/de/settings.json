@@ -1334,10 +1334,14 @@
         "routeN": "Watcher-Route {{id}}",
         "aRoute": "eine Watcher-Route",
         "webhook": "{{source}}-Webhook ({{side}})",
+        "captureN": "Erfassungsplan {{n}}",
+        "playlistN": "Playlist-Endpunkt {{name}}",
+        "playlists_one": "{{count}} Playlist-Endpunkt",
+        "playlists_other": "{{count}} Playlist-Endpunkte",
         "unknown": "eine unbekannte Konfiguration",
         "connection": "{{name}}-Verbindung",
         "instance": "{{name}}-Instanz {{inst}}",
-        "cannotDelete": "{{subject}} kann nicht gelöscht werden, weil es von {{details}} genutzt wird. Entferne diese Instanz zuerst aus Sync-Paaren, Watcher oder Webhooks."
+        "cannotDelete": "{{subject}} kann nicht gelöscht werden, weil es von {{details}} genutzt wird. Entferne diese Instanz zuerst aus Sync-Paaren, Watcher, Webhooks, Zeitplaner oder Playlists."
       },
       "reconnect": "Neu verbinden",
       "wait": {
@@ -1970,6 +1974,7 @@
       "notAccessible": "nicht zugänglich",
       "notOnServer": "{{value}} (nicht mehr auf dem Server)",
       "useFor": "Diesen Server verwenden für",
+      "useForHint": "CrossWatch wählt diesen Server für dich aus, wenn du diese Titel herunterlädst.",
       "uses": {
         "radarr": {
           "standard": "Filme",
@@ -3085,6 +3090,7 @@
       "chooseProvider": "Weiter: Wähle einen Anbieter für {{name}}",
       "configuredProvider": "Wähle einen eingerichteten Anbieter für {{name}}",
       "configuredInstance": "{{name}}: Wähle eine eingerichtete Anbieter-Instanz.",
+      "missingInstance": "{{name}}: Diese Anbieter-Instanz gibt es nicht mehr. Wähle eine andere.",
       "chooseFeature": "Weiter: Wähle eine Funktion für {{name}}",
       "featureUnsupported": "{{name}}: {{feature}} ist für {{provider}} nicht verfügbar",
       "noRoutes": "Keine aktiven Watcher- oder Webhook-Routen für Ereignis-Auslöser eingerichtet.",

@@ -108,6 +108,14 @@
       const source = inst === "default" ? name : `${name} ${inst}`;
       return T("connections.auth.usage.webhook", {source, side: T(role === "sink" ? "connections.auth.usage.destination" : "connections.auth.usage.source")});
     }
+    if (feature === "capture") {
+      const where = T("connections.auth.usage.captureN", {n: String(usage?.number || "")});
+      return `${where}${usage?.enabled ? "" : ` (${T("connections.auth.usage.disabled")})`}`;
+    }
+    if (feature === "playlist") {
+      const name = txt(usage?.name);
+      return name ? T("connections.auth.usage.playlistN", {name}) : T("connections.auth.usage.playlists", {count: Number(usage?.count) || 1});
+    }
     return txt(usage?.label) || T("connections.auth.usage.unknown");
   }
 

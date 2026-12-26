@@ -136,6 +136,25 @@ def test_scheduling_warning_summary_ignores_form_level_advanced_errors() -> None
     assert summary == {"warning": False, "warnings": []}
 
 
+def test_scheduling_warning_summary_flags_capture_with_a_deleted_profile() -> None:
+    from api.schedulingAPI import _scheduling_warning_summary
+
+    job = {"id": "c1", "provider": "TRAKT", "instance": "TRAKT-P01", "feature": "history", "at": "03:00", "active": True}
+    cfg = {
+        "trakt": {"instances": {"TRAKT-P01": {"access_token": "x"}}},
+        "scheduling": {"enabled": False, "mode": "disabled", "advanced": {"enabled": True, "capture_jobs": [job]}},
+    }
+    assert _scheduling_warning_summary(cfg)["warnings"] == []
+
+    cfg["trakt"]["instances"].clear()
+    assert _scheduling_warning_summary(cfg)["warnings"] == [
+        "Capture schedules: Choose an existing provider profile for one or more capture schedules."
+    ]
+
+    job["active"] = False
+    assert _scheduling_warning_summary(cfg)["warnings"] == []
+
+
 def test_format_display_datetime_uses_configured_timezone() -> None:
     from services.scheduling import _format_display_datetime
 

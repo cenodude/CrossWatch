@@ -1631,7 +1631,9 @@ const ensureStdEnabledToggle = () => {
     const meta = captureProviderById(provider);
     if (!provider) return T("scheduler.v.chooseProvider", {name: rowName});
     if (!meta || !meta.configured) return T("scheduler.v.configuredProvider", {name: rowName});
-    const instMeta = Array.isArray(meta.instances) ? meta.instances.find((row) => String(row?.id || "") === instance) : null;
+    const instances = Array.isArray(meta.instances) ? meta.instances : [];
+    const instMeta = instances.find((row) => String(row?.id || "") === instance) || null;
+    if (!instMeta && instances.length) return T("scheduler.v.missingInstance", {name: rowName});
     if (instMeta && instMeta.configured === false) return T("scheduler.v.configuredInstance", {name: rowName});
     if (!feature) return T("scheduler.v.chooseFeature", {name: rowName});
     if (feature !== "all" && !(meta.features || []).includes(feature)) return T("scheduler.v.featureUnsupported", {name: rowName, feature, provider});

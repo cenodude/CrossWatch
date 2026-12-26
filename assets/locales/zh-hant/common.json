@@ -170,7 +170,8 @@
       "actions": "動作"
     },
     "api": {
-      "busyDelete": "同步或資料庫維護正在執行。請等它完成後再刪除配對。"
+      "busyDelete": "同步或資料庫維護正在執行。請等它完成後再刪除配對。",
+      "pairInUse": "無法刪除此配對，因為排程正在使用它：{{details}}。請先從進階排程中移除。"
     },
     "profileSelect": {
       "default": "預設"

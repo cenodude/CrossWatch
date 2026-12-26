@@ -85,7 +85,7 @@
     let data = null;
     try { data = await res.json(); } catch { data = null; }
     if (!res.ok || (data && data.ok === false)) {
-      const err = new Error((data && (data.error || data.detail)) || `${res.status} ${res.statusText}`);
+      const err = new Error(window.CW?.API?.pairInUseMessage?.(data) || (data && (data.error || data.detail)) || `${res.status} ${res.statusText}`);
       err.data = data;
       throw err;
     }

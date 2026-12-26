@@ -62,3 +62,26 @@ test(`pair card removal waits for successful deletion: ${outcome}`, async () => 
   assert.equal(ctx.window.cx.pairs.length, outcome === "success" ? 0 : 1);
 });
 }
+
+const inUse = {error: "pair_in_use", usages: [
+  {feature: "timed_step", number: 2, enabled: true}, {feature: "workflow", number: 1, enabled: false}, {feature: "event_trigger", number: 3, enabled: true},
+]};
+
+test("a pair used by the scheduler names the tasks instead of a running sync", async () => {
+  const script = source("../assets/helpers/api.js");
+  const messages = [];
+  const ctx = {f: async () => ({...busy, json: async () => inUse}), window: {alert: message => messages.push(message)}};
+  vm.runInNewContext(script.slice(script.indexOf("  async function j("), script.indexOf("  const _memo")), ctx);
+  await assert.rejects(ctx.j("/api/pairs/one", {method: "DELETE"}), /409/);
+  assert.match(messages[0], /the scheduler uses it: Step 2, Workflow 1 \(disabled\), Event trigger 3\. /);
+
+  const overlay = source("../assets/js/connections.pairs.overlay.js");
+  const card = {classList: {add: () => assert.fail("must keep the card"), remove() {}}};
+  const page = {window: {CW: {API: {pairInUseMessage: ctx.pairInUseMessage}}, cx: {pairs: [{id: "one"}]}, alert: message => messages.push(message)},
+    document: {querySelector: () => ({querySelector: () => card})}, isPlaylistManagedPair: () => false,
+    fetch: async () => ({...busy, json: async () => inUse}), console: {warn() {}}};
+  vm.runInNewContext(overlay.slice(overlay.indexOf("  async function deletePairCard("), overlay.indexOf("  window.deletePairCard")), page);
+  await page.deletePairCard("one");
+  assert.equal(messages[1], messages[0]);
+  assert.equal(page.window.cx.pairs.length, 1);
+});
