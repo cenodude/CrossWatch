@@ -344,3 +344,36 @@ test("opening the page again without a view shows the overview", async (t) => {
   assert.equal(await page.locator('.dlc-tabs [aria-selected="true"]').getAttribute("data-tab"), "overview");
   assert.equal(await page.locator('[data-pane="overview"]').isVisible(), true);
 });
+
+async function heldCovers(page, slot) {
+  await page.waitForFunction((name) => { const all = [...document.querySelectorAll(`[data-slot="${name}"] img`)]; return all.length && all.every((img) => img.complete && img.naturalWidth); }, slot);
+  await page.evaluate((name) => {
+    window.reloads = 0;
+    window.html = document.querySelector(`[data-slot="${name}"]`).innerHTML;
+    window.held = [...document.querySelectorAll(`[data-slot="${name}"] img`)];
+    for (const img of window.held) img.addEventListener("load", () => { window.reloads += 1; });
+  }, slot);
+  return async () => {
+    await page.waitForFunction((name) => document.querySelector(`[data-slot="${name}"]`).innerHTML !== window.html, slot);
+    assert.deepEqual(await page.evaluate((name) => ({
+      same: [...document.querySelectorAll(`[data-slot="${name}"] img`)].every((img, at) => img === window.held[at] && img.complete && img.naturalWidth > 0),
+      reloads: window.reloads,
+    }), slot), { same: true, reloads: 0 });
+  };
+}
+
+test("covers stay loaded while downloads move on", async (t) => {
+  const { page, state } = await fixture(t);
+  const check = await heldCovers(page, "stage");
+  for (const row of Object.values(state.queue).flat()) row.percent = 60;
+  await page.locator('[data-act="refresh"]').click();
+  await check();
+});
+
+test("covers stay loaded while titles are selected", async (t) => {
+  const { page } = await fixture(t, { view: "missing" });
+  await page.waitForSelector(".dlc-tile.is-coming");
+  const check = await heldCovers(page, "missing");
+  await page.locator(".dlc-tile input").first().check({ force: true });
+  await check();
+});

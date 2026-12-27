@@ -48,6 +48,25 @@ export const BLANK = "/assets/img/placeholder_poster.svg?v=2";
 const poster = (media, size = "w342") => media?.tmdb ? `/art/tmdb/${kindOf(media)}/${encodeURIComponent(media.tmdb)}?fallback=2&size=${size}${choice(media)}` : BLANK;
 export const backdrop = (media, size = "w1280") => media?.tmdb ? `/art/tmdb/${kindOf(media)}/${encodeURIComponent(media.tmdb)}?fallback=2&kind=backdrop&av=${document.documentElement.dataset.cwArt || "t"}&size=${size}${choice(media)}` : "";
 export const cover = (media, size, attrs = "") => `<img src="${esc(poster(media, size))}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${BLANK}'"${attrs}>`;
+
+export function put(node, html) {
+  const keyOf = (img) => `${img.className}|${img.getAttribute("src")}`;
+  const old = new Map();
+  for (const img of node.querySelectorAll("img")) old.set(keyOf(img), [...(old.get(keyOf(img)) || []), img]);
+  const made = document.createElement("template");
+  made.innerHTML = html;
+  const back = [];
+  for (const img of old.size ? made.content.querySelectorAll("img") : []) {
+    const same = old.get(keyOf(img))?.shift();
+    if (!same) continue;
+    const spot = document.createComment("");
+    img.replaceWith(spot);
+    back.push([spot, same]);
+  }
+  node.replaceChildren(made.content);
+  for (const [spot, img] of back) spot.replaceWith(img);
+}
+
 const src = (server) => window.CW?.ProviderMeta?.logoPath?.(server.kind) || "";
 export const logoOf = (server) => (src(server) ? `<img src="${esc(src(server))}" alt="">` : icon(server.media_type === "movie" ? "movie" : "live_tv"));
 export const kindName = (type) => T(type === "movie" ? "common.media.movies" : "common.media.shows");

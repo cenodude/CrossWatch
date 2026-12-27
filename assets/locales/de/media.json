@@ -1078,12 +1078,7 @@
           "tooMany": "Suche höchstens {{movies}} Filme und {{shows}} Serien auf einmal.",
           "tooManyFilters": "Du hast zu viele gespeicherte Filter. Lösche zuerst einen.",
           "parts": "{{have}} von {{total}}",
-          "preset": {
-            "done": "Gesehen, noch überwacht",
-            "ended": "Beendet und vollständig",
-            "unseen": "Nie gesehen",
-            "large": "Größte zuerst"
-          },
+          "saved": "Gespeicherte Filter",
           "field": {
             "monitored": "Überwachung",
             "status": "Status",

@@ -6,6 +6,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import pickle
 import re
 import secrets
 import stat
@@ -92,7 +93,7 @@ _KEY_CACHE_LOCK = threading.Lock()
 _KEY_CACHE: dict[tuple[Any, ...], bytes] = {}
 _CIPHER_CACHE: dict[bytes, Any] = {}
 _CFG_CACHE_LOCK = threading.Lock()
-_CFG_CACHE: dict[tuple[Any, ...], dict[str, Any]] = {}
+_CFG_CACHE: dict[tuple[Any, ...], bytes] = {}
 
 def _config_key_file() -> Path:
     return CONFIG / ".cw_master_key"
@@ -3163,7 +3164,7 @@ def load_config() -> dict[str, Any]:
         with _CFG_CACHE_LOCK:
             cached = _CFG_CACHE.get(stamp)
         if cached is not None:
-            return copy.deepcopy(cached)
+            return pickle.loads(cached)
     first_run = not p.exists()
     user_cfg: dict[str, Any] = {}
     if p.exists():
@@ -3246,7 +3247,7 @@ def load_config() -> dict[str, Any]:
     if stamp is not None and stamp == _config_stamp(p):
         with _CFG_CACHE_LOCK:
             _CFG_CACHE.clear()
-            _CFG_CACHE[stamp] = copy.deepcopy(cfg)
+            _CFG_CACHE[stamp] = pickle.dumps(cfg, pickle.HIGHEST_PROTOCOL)
 
     return cfg
 

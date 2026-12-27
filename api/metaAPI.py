@@ -1205,7 +1205,7 @@ def api_tmdb_art(
 
     try:
         _, base, _ = _env()
-        eff_locale = locale or _cfg_ui_locale()
+        eff_locale = locale or configured_metadata_locale(cfg)
         try:
             size_tag = _sanitize_tmdb_size(size)
         except Exception:
