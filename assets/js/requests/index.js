@@ -4,6 +4,7 @@
 
 import { createFinder, searchParts } from "../downloads/finder.js";
 import { firstType, isoDay, matcher } from "../downloads/model.js";
+import { wireRows } from "../downloads/rows.js";
 import { wireStageSwipe } from "../downloads/swipe.js";
 import { put } from "../downloads/view.js";
 import { arrange, hero, keepSeen, notAsked, partOf, titleKey } from "./model.js";
@@ -22,6 +23,7 @@ let root = null;
 let toast = () => {};
 let S = null;
 let finder = null;
+let rowSteps = null;
 
 const viewing = () => String(window.CW?.ProfileViewAs?.id || "").trim();
 const today = () => window.CW?.ProfileDateTime?.dayKey?.(Date.now() / 1000) || isoDay();
@@ -69,6 +71,7 @@ function paint(name, html) {
     const row = node.querySelector(`[data-scroll="${key}"]`);
     if (row) row.scrollLeft = left;
   }
+  rowSteps?.(node);
   if (active) [...node.querySelectorAll("[data-key]")].find((row) => row.dataset.key === active)?.focus({ preventScroll: true });
 }
 
@@ -475,6 +478,7 @@ export async function mount(host, { notify } = {}) {
   root.addEventListener("input", input);
   root.addEventListener("cw:hold", (event) => menu(event.target));
   wireStageSwipe(root, moveLead, undefined);
+  rowSteps = wireRows(root);
   window.CW?.MobileUI?.pullRefresh?.({ blocked: () => !shown() || !S.servers, through: ".dlc-stage", refresh: (done) => void refresh().finally(done) });
   document.addEventListener("visibilitychange", wake);
   window.addEventListener("cw:downloads-changed", () => { if (S.servers) void soon(); });

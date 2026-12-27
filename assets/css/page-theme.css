@@ -1227,6 +1227,7 @@ button.dlc-poster:hover>.dlc-poster-art{transform:translateY(-3px);box-shadow:0 
 .dlc-poster-art>b{border-radius:999px;background:rgba(8,10,16,.8);color:#fff;font-size:12.5px;font-variant-numeric:tabular-nums}
 .dlc :is(.dlc-poster-art,.dlc-tile-art,.req-card)>.cw-btn{border-color:transparent;border-radius:50%;background:rgba(8,10,16,.78) padding-box;color:#fff;transition:opacity .15s ease}
 .dlc :is(.dlc-poster-art,.dlc-tile-art,.req-card)>.cw-btn:hover:not(:disabled){background:#fff padding-box;color:#0b0e16}
+.dlc .dlc-paging.is-over>.cw-btn:not(:hover){background:color-mix(in srgb,var(--cw-theme-bg) 88%,transparent)}
 .dlc-tile-open>.is-grey{filter:grayscale(1) brightness(.72)}
 .dlc-tile-art{border-radius:12px;background:var(--cw-page-hover-bg);transition:transform .2s ease,box-shadow .2s ease}
 .dlc-tile-open{border:0;border-radius:inherit;background:transparent}
@@ -1284,7 +1285,8 @@ button.dlc-poster:hover>.dlc-poster-art{transform:translateY(-3px);box-shadow:0 
 .dlc-disk>i{background:color-mix(in srgb,var(--cw-theme-text) 55%,transparent)}
 .dlc-disk>.is-coming{background:var(--cw-theme-accent)}
 .dlc-disks>.is-low .dlc-disk>i:first-child{background:var(--cw-theme-danger)}
-.dlc-disks p{color:var(--cw-theme-muted);font-size:13px;font-variant-numeric:tabular-nums}
+.dlc-disks{color:var(--cw-theme-muted);font-size:13px;font-variant-numeric:tabular-nums}
+.dlc-disks strong{font-weight:500}
 .dlc-more>span{color:var(--cw-theme-muted);font-size:13px}
 .dlc-log-day h2{font-size:15px;font-weight:650;letter-spacing:-.01em}
 .dlc-dialog h2{font-size:24px;font-weight:700;letter-spacing:-.02em;line-height:1.15}
@@ -1338,6 +1340,7 @@ button.dlc-poster:hover>.dlc-poster-art{transform:translateY(-3px);box-shadow:0 
 .req-path>.is-now i{border-color:#fff;box-shadow:0 0 0 4px rgba(255,255,255,.2)}
 .is-live .req-path>.is-now i{animation:req-pulse 1.8s ease-in-out infinite alternate}
 @keyframes req-pulse{to{box-shadow:0 0 0 7px rgba(255,255,255,.1)}}
+@media(max-width:760px),(pointer:coarse){.dlc .cw-hub-records-search input{font-size:16px}}
 @media(max-width:760px){.dlc h1{font-size:26px}.dlc-stage{border-radius:18px}#page-downloads select{font-size:16px}.dlc-tabs{background:var(--cw-theme-bg)}.dlc-dialog h2{font-size:21px}.dlc-need-text>small{font-size:13px}}
 @media(prefers-reduced-motion:reduce){.is-live .req-path>.is-now i,.dlc-stage.is-loading,.is-fresh .dlc-poster-art::after{animation:none}.dlc-poster-art,.dlc-switch>span,.dlc-switch>span::after{transition:none}}
 .cw-mm-watch-meter small{color:var(--mm-muted);font-size:11.5px;font-variant-numeric:tabular-nums}
