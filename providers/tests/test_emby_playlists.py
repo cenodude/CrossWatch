@@ -106,7 +106,7 @@ def test_emby_ops_are_playlist_capable():
     assert supports_playlists(mod.OPS)
     assert mod.OPS.features()["playlists"] is True
     caps = mod.OPS.capabilities()["playlists"]
-    assert caps["endpoint_types"] == ["playlist", "collection"]
+    assert caps["endpoint_types"] == ["playlist", "collection", "tag"]
     assert caps["ordered_endpoint_types"] == ["playlist"]
 
 

@@ -2904,6 +2904,8 @@
       "shared": "共用列表",
       "shareLink": "通过链接共享",
       "collection": "收藏",
+      "label": "标签",
+      "tag": "标签",
       "favorites": "最爱",
       "smart": "智能播放列表",
       "playlist": "播放列表"

@@ -23,6 +23,7 @@ from .playlists import (
     PlaylistResource,
     PlaylistSnapshot,
     PlaylistUnavailableError,
+    is_named_playlist_id,
     builtin_rulesets,
     normalize_ruleset,
     resolve_create_privacy,
@@ -443,6 +444,13 @@ def _read_playlist(ops, cfg, playlist_id, instance):
                      lambda: ops.get_playlist_snapshot(cfg, playlist_id, instance=instance))
 
 
+def _read_source_playlist(ops, cfg, playlist_id, instance):
+    snap = _read_playlist(ops, cfg, playlist_id, instance)
+    if isinstance(snap, PlaylistSnapshot) and (snap.resource.extra or {}).get("absent"):
+        raise PlaylistUnavailableError(f"source playlist not found: {snap.resource.name}")
+    return snap
+
+
 def _find_resource(ops: Any, cfg: Mapping[str, Any], instance: str, playlist_id: str):
     try:
         for res in read_once(["playlist_resources", _playlist_provider(ops), instance],
@@ -504,7 +512,7 @@ def _ops_cfg(providers: Mapping[str, Any], cfg: Mapping[str, Any], endpoint: Map
     return ops, build_provider_config_view(cfg, provider, inst), inst, provider, playlist_id
 
 
-def _snapshot_endpoint(providers: Mapping[str, Any], cfg: Mapping[str, Any], endpoint: Mapping[str, Any], *, review_pending: bool = False) -> tuple[PlaylistSnapshot, Any, Mapping[str, Any], str]:
+def _snapshot_endpoint(providers: Mapping[str, Any], cfg: Mapping[str, Any], endpoint: Mapping[str, Any], *, review_pending: bool = False, read: Callable[..., Any] = _read_playlist) -> tuple[PlaylistSnapshot, Any, Mapping[str, Any], str]:
     ops, view, inst, provider, playlist_id = _ops_cfg(providers, cfg, endpoint)
     if not playlist_id and review_pending and isinstance(endpoint.get("pending_create"), Mapping):
         _find_resource(ops, view, inst, "")
@@ -513,7 +521,7 @@ def _snapshot_endpoint(providers: Mapping[str, Any], cfg: Mapping[str, Any], end
         return PlaylistSnapshot(resource=resource), ops, view, inst
     if not playlist_id:
         raise PlaylistRunError("playlist id missing")
-    snap = _read_playlist(ops, view, playlist_id, inst)
+    snap = read(ops, view, playlist_id, inst)
     if not isinstance(snap, PlaylistSnapshot):
         raise PlaylistRunError(f"{provider} returned an invalid playlist snapshot")
     return snap, ops, view, inst
@@ -844,6 +852,8 @@ def _aggregate_targets(
 def _source_resource_writable(providers: Mapping[str, Any], cfg: Mapping[str, Any], source: Mapping[str, Any]) -> bool:
     ops, view, inst, _provider, playlist_id = _ops_cfg(providers, cfg, source)
     res = _find_resource(ops, view, inst, playlist_id)
+    if res is None and is_named_playlist_id(playlist_id):
+        res = _read_playlist(ops, view, playlist_id, inst).resource
     return bool(res and not res.is_smart and res.can_add and res.can_remove)
 
 
@@ -882,7 +892,7 @@ def _plan_ruleset(
     if len(endpoint_ids) != len(set(endpoint_ids)):
         raise PlaylistRunError("duplicate target endpoints are not allowed")
     source = mapping.get("source") or {}
-    source_snap, source_ops, source_cfg, source_inst = _snapshot_endpoint(providers, cfg, source)
+    source_snap, source_ops, source_cfg, source_inst = _snapshot_endpoint(providers, cfg, source, read=_read_source_playlist)
     if ruleset["direction"] == "bidirectional" and not _source_resource_writable(providers, cfg, source):
         raise PlaylistRunError("source endpoint must support add and remove for bidirectional rulesets")
     source_snap, excluded_source, is_excluded = _without_excluded(cfg, source_snap)
@@ -1075,7 +1085,7 @@ def build_plan(
     src_cfg = build_provider_config_view(cfg, src, src_inst)
     dst_cfg = build_provider_config_view(cfg, dst, dst_inst)
 
-    src_snap: PlaylistSnapshot = _read_playlist(src_ops, src_cfg, src_pl, src_inst)
+    src_snap: PlaylistSnapshot = _read_source_playlist(src_ops, src_cfg, src_pl, src_inst)
     src_snap, excluded_keys, _is_excluded = _without_excluded(cfg, src_snap)
 
     seeded_keys: set[str] = set()
@@ -1091,6 +1101,8 @@ def build_plan(
         raise PlaylistRunError("mapping target playlist id missing")
 
     dst_resource = PlaylistResource(provider=dst, id="pending", name=str((target.get("pending_create") or {}).get("name") or "New playlist"), instance=dst_inst, can_add=True) if pending_review else _find_resource(dst_ops, dst_cfg, dst_inst, dst_pl)
+    if dst_resource is None and is_named_playlist_id(dst_pl):
+        dst_resource = _read_playlist(dst_ops, dst_cfg, dst_pl, dst_inst).resource
     if dst_resource is None:
         raise PlaylistUnavailableError(f"target playlist not found: {redact_share_tokens(dst_pl)}")
     if dst_resource.is_smart:
@@ -1586,6 +1598,9 @@ def run_mapping(
                 result={"count": result["added"], "confirmed_keys": list(confirmed)},
                 spotlight=_spotlight_items(added_items),
             )
+
+    if remove_items and applied_add_keys:
+        save_baseline(mapping, baseline | applied_add_keys, meta={"membership": plan.membership, "order": plan.order, "last_added": result["added"], "last_removed": 0})
 
     if remove_items:
         rm_res = dst_ops.remove_playlist_items(dst_cfg, dst_pl, remove_items, instance=dst_inst) or {}

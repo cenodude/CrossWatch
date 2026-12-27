@@ -219,7 +219,7 @@ _HISTORY_CAPABILITIES: dict[str, Any] = {
 _PLAYLIST_CAPABILITIES: dict[str, Any] = {
     "read": True,
     "create": True,
-    "create_endpoint_types": ["playlist", "collection"],
+    "create_endpoint_types": ["playlist", "collection", "tag"],
     "rename": True,
     "delete": True,
     "add": True,
@@ -228,9 +228,9 @@ _PLAYLIST_CAPABILITIES: dict[str, Any] = {
     "smart": False,
     "smart_writable": False,
     "media_types": ["movie", "show", "episode"],
-    "endpoint_types": ["playlist", "collection"],
+    "endpoint_types": ["playlist", "collection", "tag"],
     "ordered_endpoint_types": ["playlist"],
-    "unordered_endpoint_types": ["collection"],
+    "unordered_endpoint_types": ["collection", "tag"],
 }
 
 _PROGRESS_CAPABILITIES: dict[str, Any] = {

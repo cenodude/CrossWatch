@@ -29,6 +29,7 @@ from cw_platform.playlists import (
     PlaylistReadOnlyError,
     PlaylistUnavailableError,
     create_privacy_options,
+    is_named_playlist_id,
     playlist_capabilities,
     resolve_create_privacy,
     supports_playlists,
@@ -46,6 +47,7 @@ _MEMBERSHIP = {"add_only", "managed_only", "mirror"}
 _ORDER = {"ignore", "preserve"}
 _NAME_MAX = 10
 _PLAYLIST_NAME_MAX = 20
+_LABEL_NAME_MAX = 100
 _SAFE_NAME_CHARS = " _.'-&()"
 
 
@@ -85,6 +87,19 @@ def _name_error(name: Any, label: str) -> str:
 
 def _playlist_name_error(name: Any) -> str:
     return _safe_name_error(name, "new playlist name", _PLAYLIST_NAME_MAX)
+
+
+def _new_list_name_error(name: Any, media_type: str) -> str:
+    if media_type not in {"label", "tag"}:
+        return _playlist_name_error(name)
+    s = str(name or "").strip()
+    if not s:
+        return f"{media_type} name required"
+    if len(s) > _LABEL_NAME_MAX:
+        return f"{media_type} name must be {_LABEL_NAME_MAX} characters or fewer"
+    if "|" in s or not s.isprintable():
+        return f"{media_type} name contains unsupported characters"
+    return ""
 
 
 def _clean_target_ids(payload: Mapping[str, Any]) -> list[str]:
@@ -183,12 +198,34 @@ def list_resources(cfg: Mapping[str, Any], provider: str, instance: str | None =
         return {"ok": False, "error": "provider not playlist-capable", "resources": []}
     try:
         view = build_provider_config_view(cfg, name, inst)
-        resources = ops.list_playlist_resources(view, instance=inst) or []
+        resources = list(ops.list_playlist_resources(view, instance=inst) or [])
     except Exception as e:
         res = _internal_playlist_error("resource listing", e, provider=name, instance=inst)
         res["resources"] = []
         return res
+    resources.extend(_saved_named_resources(cfg, name, inst, {r.id for r in resources}))
     return {"ok": True, "provider": name, "instance": inst, "resources": [_resource_with_manage_flags(r, ops) for r in resources]}
+
+
+def _saved_named_resources(cfg: Mapping[str, Any], provider: str, instance: str, listed: set[str]) -> list[PlaylistResource]:
+    out: dict[str, PlaylistResource] = {}
+    for ep in runner.list_endpoints(cfg):
+        playlist_id = str(ep.get("playlist_id") or "")
+        if playlist_id in listed or not is_named_playlist_id(playlist_id):
+            continue
+        if str(ep.get("provider") or "").upper() != provider or normalize_instance_id(ep.get("instance")) != instance:
+            continue
+        out[playlist_id] = PlaylistResource(
+            provider=provider,
+            id=playlist_id,
+            name=str(ep.get("playlist_name") or "") or playlist_id.partition(":")[2],
+            instance=instance,
+            can_add=bool(ep.get("can_add", True)),
+            can_remove=bool(ep.get("can_remove", True)),
+            media_types=tuple(ep.get("media_types") or ("movie", "show")),
+            extra={"endpoint_type": playlist_id.partition(":")[0].lower(), "can_rename": False, "can_delete": False},
+        )
+    return list(out.values())
 
 
 def _unavailable_error(exc: PlaylistUnavailableError, subject: str) -> dict[str, Any]:
@@ -250,11 +287,11 @@ def create_provider_playlist(
     if not ops or not supports_playlists(ops):
         return {"ok": False, "error": "provider not playlist-capable"}
     create_name = str(playlist_name or "").strip()
-    create_err = _playlist_name_error(create_name)
-    if create_err:
-        return {"ok": False, "error": create_err}
     allowed_types = creatable_endpoint_types(ops)
     endpoint_type = str(media_type or allowed_types[0]).strip().lower()
+    create_err = _new_list_name_error(create_name, endpoint_type)
+    if create_err:
+        return {"ok": False, "error": create_err}
     if endpoint_type not in allowed_types:
         label = " or ".join(allowed_types)
         return {"ok": False, "error": f"{name} can only create a {label}"}
@@ -1191,11 +1228,11 @@ def upsert_endpoint(cfg: dict[str, Any], payload: Mapping[str, Any]) -> dict[str
     create = bool(payload.get("create"))
     create_name = str(payload.get("create_name") or clean["name"] or "").strip()
     if create and not clean["playlist_id"]:
-        create_err = _playlist_name_error(create_name)
-        if create_err:
-            return {"ok": False, "error": create_err}
         allowed_types = creatable_endpoint_types(ops)
         media_type = str(payload.get("media_type") or allowed_types[0]).strip().lower()
+        create_err = _new_list_name_error(create_name, media_type)
+        if create_err:
+            return {"ok": False, "error": create_err}
         if media_type not in allowed_types:
             label = " or ".join(allowed_types)
             return {"ok": False, "error": f"{clean['provider']} can only create a {label}"}

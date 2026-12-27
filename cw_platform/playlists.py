@@ -70,6 +70,13 @@ _PLAYLIST_METHODS = (
 )
 
 
+_NAMED_ID_PREFIXES = ("label:", "tag:")
+
+
+def is_named_playlist_id(playlist_id: Any) -> bool:
+    return str(playlist_id or "").strip().lower().startswith(_NAMED_ID_PREFIXES)
+
+
 class PlaylistUserError(RuntimeError):
     pass
 

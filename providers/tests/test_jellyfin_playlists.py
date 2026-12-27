@@ -96,7 +96,7 @@ def media(tmdb: str, title: str = "Dune") -> dict[str, Any]:
 def test_jellyfin_ops_are_playlist_capable():
     assert supports_playlists(mod.OPS)
     assert mod.OPS.features()["playlists"] is True
-    assert mod.OPS.capabilities()["playlists"]["endpoint_types"] == ["playlist", "collection"]
+    assert mod.OPS.capabilities()["playlists"]["endpoint_types"] == ["playlist", "collection", "tag"]
 
 
 def test_list_resources_exposes_playlists_and_collections():
