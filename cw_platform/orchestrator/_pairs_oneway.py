@@ -1307,7 +1307,7 @@ def run_one_way_feature(  # pyright: ignore[reportGeneralTypeIssues]
             prev_idx=prev_dst, cur_idx=dst_cur, feature=feature,
             suspect_min_prev=suspect_min_prev, suspect_shrink_ratio=suspect_ratio,
             emit=emit, emit_info=ctx.emit_info,
-            prev_cp=prev_cp_dst, now_cp=now_cp_dst, instance=dst_inst,
+            prev_cp=prev_cp_dst, now_cp=now_cp_dst, instance=dst_inst, hold_without_checkpoint=False,
         )
         if dst_suspect:
             dbg("snapshot.guard", provider=dst, feature=feature, reason=dst_reason)

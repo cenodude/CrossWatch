@@ -838,6 +838,7 @@ def coerce_suspect_snapshot(
     prev_cp: str | None,
     now_cp: str | None,
     instance: str | None = None,
+    hold_without_checkpoint: bool = True,
 ) -> tuple[dict[str, Any], bool, str]:
     sem = provider_index_semantics(ops, config or {}, feature)
     if str(sem).lower() != "present":
@@ -861,6 +862,7 @@ def coerce_suspect_snapshot(
         (prev_ts is not None and now_ts is not None and now_ts <= prev_ts)
         or (prev_ts is not None and now_ts is None)
         or (prev_cp and now_cp and str(now_cp) == str(prev_cp))
+        or (hold_without_checkpoint and not prev_cp and not now_cp)
     )
 
     if no_progress:

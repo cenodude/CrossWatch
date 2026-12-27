@@ -6,7 +6,7 @@ from __future__ import annotations
 from ..path_matching import PathAliases, rekey_by_path, without_placeholders, without_replaced_paths
 
 from ._pairs_utils import pair_endpoint_config, pair_feature_libraries
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 import os
@@ -1049,6 +1049,18 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
         matches = _history_event_index(idx).match({sk: it})
         return idx.get(matches[sk]) if sk in matches else None
 
+    def _event_key(it: Mapping[str, Any]) -> str:
+        return str(it.get("_cw_event_key") or _sync_key(it))
+
+    def _deleted_on_peer(missing: Iterable[Mapping[str, Any]], prev_self: Mapping[str, Any], prev_peer: Mapping[str, Any], gone: set[str]) -> dict[str, str]:
+        if not gone:
+            return {}
+        keys = {key for it in missing if (key := _event_key(it)) in prev_self and key not in gone}
+        if not keys:
+            return {}
+        matches = _history_event_index(prev_peer).match(prev_self)
+        return {key: matches[key] for key in keys if matches.get(key) in gone}
+
     def _show_level_tokens(it: Mapping[str, Any]) -> set[str]:
         ids_raw = it.get("show_ids") if isinstance(it.get("show_ids"), Mapping) else it.get("ids")
         ids = ids_raw if isinstance(ids_raw, Mapping) else {}
@@ -1291,6 +1303,8 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
 
     add_to_A: list[dict[str, Any]] = []
     add_to_B: list[dict[str, Any]] = []
+    deleted_on_A: dict[str, str] = {}
+    deleted_on_B: dict[str, str] = {}
     matched_history_to_A: set[str] = set()
     matched_history_to_B: set[str] = set()
     upd_to_A: list[dict[str, Any]] = []
@@ -1797,11 +1811,23 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             )
             matched_history_to_B = set(history_matches)
             matched_history_to_A = set(history_matches.values())
+            deleted_on_B = _deleted_on_peer(missing_for_B, prevA, prevB, obsB) if allow_removals else {}
+            deleted_on_A = _deleted_on_peer(missing_for_A, prevB, prevA, obsA) if allow_removals else {}
+            peer_marks = {_sync_key(v) for v in missing_for_B if _event_key(v) in deleted_on_B}
+            peer_marks |= {_sync_key(v) for v in missing_for_A if _event_key(v) in deleted_on_A}
+            if peer_marks and review is None:
+                stored = ctx.state_store.load_tomb() or {}
+                marks = stored.setdefault("keys", {})
+                for mark in peer_marks:
+                    marks.setdefault(f"{feature}:{pair_key}|{mark}", now)
+                ctx.state_store.save_tomb(stored)
 
             for v in missing_for_B:
                 tomb_blocks = _tomb_blocks_remove(v, prev_self=prevA, prev_self_alias=prevA_alias)
                 sk = _sync_key(v)
-                if allow_removals and (tomb_blocks or (sk in obsB) or (sk in shrinkB)) and (_prev_had(prevB, prevB_alias, v) or tomb_blocks):
+                if _event_key(v) in deleted_on_B:
+                    rem_from_A.append(_sync_minimal(v))
+                elif allow_removals and (tomb_blocks or (sk in obsB) or (sk in shrinkB)) and (_prev_had(prevB, prevB_alias, v) or tomb_blocks):
                     rem_from_A.append(_sync_minimal(v))
                 else:
                     add_to_B.append(_sync_minimal(v))
@@ -1809,7 +1835,9 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
             for v in missing_for_A:
                 tomb_blocks = _tomb_blocks_remove(v, prev_self=prevB, prev_self_alias=prevB_alias)
                 sk = _sync_key(v)
-                if allow_removals and (tomb_blocks or (sk in obsA) or (sk in shrinkA)) and (_prev_had(prevA, prevA_alias, v) or tomb_blocks):
+                if _event_key(v) in deleted_on_A:
+                    rem_from_B.append(_sync_minimal(v))
+                elif allow_removals and (tomb_blocks or (sk in obsA) or (sk in shrinkA)) and (_prev_had(prevA, prevA_alias, v) or tomb_blocks):
                     rem_from_B.append(_sync_minimal(v))
                 else:
                     add_to_A.append(_sync_minimal(v))
@@ -3219,9 +3247,9 @@ def _two_way_sync(  # pyright: ignore[reportGeneralTypeIssues]
 
             B_eff = _rekey_to_other(B_eff, A_eff)
         if review is not None:
-            if review.retain_deferred(feature, a, src_inst, A_eff, prevA, _sync_key):
+            if review.retain_deferred(feature, a, src_inst, A_eff, prevA, lambda it: deleted_on_A.get(_event_key(it)) or _sync_key(it)):
                 now_cp_A = prev_cp_A
-            if review.retain_deferred(feature, b, dst_inst, B_eff, prevB, _sync_key):
+            if review.retain_deferred(feature, b, dst_inst, B_eff, prevB, lambda it: deleted_on_B.get(_event_key(it)) or _sync_key(it)):
                 now_cp_B = prev_cp_B
         if planned_redates["B"] and retain_unconfirmed_redates(planned_redates["B"], confirmed_redates["B"], prevA, A_eff,
                                                                _find_history_event_in_idx, _sync_key):
