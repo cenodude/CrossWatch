@@ -9,7 +9,7 @@ from api.scrobblerManagementAPI import _normalize_filters
 from providers.scrobble.emby.watch import EmbyWatchService
 from providers.scrobble.jellyfin.watch import JellyfinWatchService
 from providers.scrobble.plex.watch import WatchService as PlexWatchService
-from providers.scrobble.routes import normalize_route
+from providers.scrobble.routes import normalize_route, sync_user_whitelist
 from providers.scrobble.media_filters import event_ignore_reason, media_filter_ignore_reason
 from providers.scrobble.scrobble import Dispatcher, ScrobbleEvent
 
@@ -310,3 +310,27 @@ def test_synthetic_stop_keeps_live_tv_type_for_mixed_routes(service: type) -> No
     assert sent[0].raw["NowPlayingItem"] == {}
     assert event_ignore_reason(sent[0], _live_cfg(True)) == "live_tv"
     assert event_ignore_reason(sent[0], _live_cfg(False)) is None
+
+
+@pytest.mark.parametrize("provider, service", [("jellyfin", JellyfinWatchService), ("emby", EmbyWatchService)])
+@pytest.mark.parametrize("filters", [{"username_whitelist": sync_user_whitelist({"key": "abc123"})}, {"user_id": "abc123"}, {"username_whitelist": ["Josh"]}])
+def test_synthetic_stop_passes_the_same_user_filter_as_the_start(provider: str, service: type, filters: dict[str, Any]) -> None:
+    watcher = object.__new__(service)
+    watcher._last_emit = {}
+    watcher._poll = 10
+    watcher._server_id = "server"
+    sent: list[ScrobbleEvent] = []
+    watcher._emit = lambda ev, _cfg: sent.append(ev)
+    base = _event({"UserId": "abc123", "UserName": "Josh", "NowPlayingItem": {"Type": "Episode"}})
+    start = ScrobbleEvent(**{**base.__dict__, "account": "Josh", "server_uuid": "server", "session_key": "sess"})
+    memo = {"meta": watcher._meta_from_event(start), "p": 99, "ts": 95, "state": "playing"}
+
+    watcher._emit_synthetic_stop("sess", memo, {}, 100.0, None)
+
+    def accepts(ev: ScrobbleEvent, chosen: dict[str, Any]) -> bool:
+        cfg = {"scrobble": {"watch": {"route_provider": provider, "route_sink": "plex", "filters": chosen}}}
+        return Dispatcher([], cfg_provider=lambda: cfg).accepts(ev)
+
+    assert accepts(start, filters)
+    assert accepts(sent[0], filters)
+    assert not accepts(sent[0], {"username_whitelist": ["id:other"]})
