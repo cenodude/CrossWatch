@@ -5,6 +5,7 @@
 import { createFinder, searchParts } from "../downloads/finder.js";
 import { firstType, isoDay, matcher } from "../downloads/model.js";
 import { wireStageSwipe } from "../downloads/swipe.js";
+import { put } from "../downloads/view.js";
 import { arrange, hero, keepSeen, notAsked, partOf, titleKey } from "./model.js";
 import * as view from "./view.js";
 
@@ -61,7 +62,7 @@ function paint(name, html) {
   if (!node || S.painted.get(name) === html) return;
   const active = node.contains(document.activeElement) ? document.activeElement.dataset.key : "";
   const scrolls = [...node.querySelectorAll("[data-scroll]")].map((row) => [row.dataset.scroll, row.scrollLeft]);
-  node.innerHTML = html;
+  put(node, html);
   node.hidden = !html;
   S.painted.set(name, html);
   for (const [key, left] of scrolls) {

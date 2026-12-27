@@ -219,3 +219,17 @@ test("on a phone the card swipes, posters hold and nothing runs off the screen",
   assert.match(await page.locator(".cw-card-action-menu").innerText(), /Remove from the list/);
   assert.equal(await page.evaluate(() => window.calls.some((call) => call.opened)), false);
 });
+
+test("covers stay loaded while a download moves on", async (t) => {
+  const { page, state } = await fixture(t);
+  await page.waitForFunction(() => { const all = [...document.querySelectorAll('[data-slot="stage"] img')]; return all.length && all.every((img) => img.complete && img.naturalWidth); });
+  await page.evaluate(() => {
+    window.reloads = 0;
+    window.html = document.querySelector('[data-slot="stage"]').innerHTML;
+    window.held = [...document.querySelectorAll('[data-slot="stage"] img')];
+    for (const img of window.held) img.addEventListener("load", () => { window.reloads += 1; });
+  });
+  state.live[FILMS][0].left = 2 * GB;
+  await page.waitForFunction(() => document.querySelector('[data-slot="stage"]').innerHTML !== window.html, null, { timeout: 14000 });
+  assert.deepEqual(await page.evaluate(() => [[...document.querySelectorAll('[data-slot="stage"] img')].every((img, at) => img === window.held[at] && img.naturalWidth > 0), window.reloads]), [true, 0]);
+});

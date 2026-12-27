@@ -121,6 +121,19 @@ def test_callers_cannot_mutate_the_cached_config(config_base: Path):
     assert second.get("pairs") == []
 
 
+def test_the_kept_config_equals_a_fresh_read(config_base: Path):
+    cfg = cb.load_config()
+    cfg["pairs"] = [{"id": "één", "enabled": True, "features": {"history": {"enable": False, "limit": 1.5, "none": None}}}]
+    cb.save_config(cfg)
+
+    cb.invalidate_config_cache()
+    fresh = cb.load_config()
+    kept = cb.load_config()
+    assert kept == fresh
+    assert json.dumps(kept) == json.dumps(fresh)
+    assert kept["pairs"] is not cb.load_config()["pairs"]
+
+
 def test_concurrent_loads_see_a_saved_token(config_base: Path):
     cfg = cb.load_config()
     cfg.setdefault("trakt", {})["access_token"] = "token-a"

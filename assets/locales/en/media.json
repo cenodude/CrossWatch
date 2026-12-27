@@ -1078,12 +1078,7 @@
           "tooMany": "Search for at most {{movies}} movies and {{shows}} shows at a time.",
           "tooManyFilters": "You have too many saved filters. Delete one first.",
           "parts": "{{have}} of {{total}}",
-          "preset": {
-            "done": "Watched, still monitored",
-            "ended": "Ended and complete",
-            "unseen": "Never watched",
-            "large": "Largest first"
-          },
+          "saved": "Saved filters",
           "field": {
             "monitored": "Monitoring",
             "status": "Status",

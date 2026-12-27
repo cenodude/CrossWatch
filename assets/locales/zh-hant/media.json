@@ -1078,12 +1078,7 @@
           "tooMany": "每次最多搜尋 {{movies}} 部電影和 {{shows}} 部影集。",
           "tooManyFilters": "儲存的篩選過多。請先刪除一個。",
           "parts": "{{have}} / {{total}}",
-          "preset": {
-            "done": "已看但仍在監控",
-            "ended": "已完結且完整",
-            "unseen": "從未看過",
-            "large": "最大優先"
-          },
+          "saved": "已儲存的篩選",
           "field": {
             "monitored": "監控",
             "status": "狀態",

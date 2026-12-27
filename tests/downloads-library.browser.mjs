@@ -282,21 +282,29 @@ test("filters are chosen in one sheet, can be kept and removed", async (t) => {
   await page.locator('[data-act="lib-save"]').click();
   await page.locator('.dlc-dialog input[name="name"]').fill("Not followed");
   await page.keyboard.press("Enter");
-  await page.waitForSelector('[data-act="lib-preset"][data-value="saved-1"].active');
+  await page.waitForSelector('[data-act="lib-forget"]');
   assert.deepEqual(state.posts, [["library/filters", { name: "Not followed", query: "monitored=no" }]]);
   await page.locator('[data-act="lib-drop"]').click();
   await page.waitForFunction(() => document.querySelectorAll("[data-rows] > li").length === 3);
-  await page.locator('[data-act="lib-preset"][data-value="saved-1"]').click();
-  await page.waitForFunction(() => document.querySelectorAll("[data-rows] > li").length === 1);
+  assert.equal(await page.locator('[data-act="lib-preset"]').count(), 0);
+  await page.locator('[data-act="lib-filters"]').click();
+  await page.locator('.dlc-dialog [data-act="lib-preset"]', { hasText: "Not followed" }).click();
+  await page.waitForFunction(() => document.querySelectorAll("[data-rows] > li").length === 1 && !document.querySelector(".dlc-dialog"));
+  await page.locator('[data-act="lib-filters"]').click();
+  assert.equal(await page.locator('.dlc-dialog [data-act="lib-preset"].active').textContent(), "Not followed");
+  assert.equal(await page.locator('[data-lib-field="monitored"]').inputValue(), "no");
+  await page.locator('.dlc-dialog [data-act="sheet-close"].primary').click();
   await page.locator('[data-act="lib-forget"]').click();
-  await page.waitForSelector('[data-value="saved-1"]', { state: "detached" });
+  await page.waitForSelector('[data-act="lib-save"]');
+  await page.locator('[data-act="lib-filters"]').click();
+  assert.equal(await page.locator('[data-act="lib-preset"]').count(), 0);
 });
 
 test("without watch data nothing asks for it, and no title is hidden on a phone", async (t) => {
   const { page, state } = await fixture(t, { phone: true });
   state.info = { reading: false, personal: false };
   await page.locator('[data-act="type"][data-value="movie"]').click();
-  await page.waitForFunction(() => document.querySelectorAll('[data-act="lib-preset"]').length === 2);
+  await page.waitForFunction(() => document.querySelectorAll("[data-rows] > li").length === 2);
   await page.locator('[data-act="lib-filters"]').click();
   assert.equal(await page.locator('[data-lib-field="watched"], [data-lib-field="run"]').count(), 0);
   await page.locator('.dlc-dialog [data-act="sheet-close"].primary').click();
@@ -313,4 +321,48 @@ test("titles that are still being read are not called absent", async (t) => {
   await page.waitForFunction(() => document.querySelector('[data-slot="library-empty"]').textContent.includes("Asking your servers"));
   state.overview = {};
   await page.waitForFunction(() => document.querySelector('[data-slot="library-empty"]').textContent.includes("There are no titles on your servers yet."));
+});
+
+test("the list shows year, progress and monitoring in their own columns", async (t) => {
+  const { page } = await fixture(t, { titles: [film(1), film(2, { monitored: false, status: "missing", have: 0 }), show(3), show(4, { status: "complete", have: 9 }), show(5, { status: "soon", have: 0, total: 0 })] });
+  await page.locator('[data-act="lib-mode"][data-value="list"]').click();
+  assert.deepEqual(await page.locator(".dlc-lib-table tbody tr").first().locator("td.is-year").textContent(), "2000");
+  assert.deepEqual(await page.locator("td.is-status").evaluateAll((cells) => cells.map((cell) => cell.querySelector(".dlc-track")?.style.getPropertyValue("--done") || "")), ["", "", "33%", "100%", ""]);
+  assert.deepEqual(await page.locator(".dlc-lib-watch").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-pressed"))), ["true", "false", "true", "true", "true"]);
+  const box = await page.locator(".dlc-lib-pick input").first().boundingBox();
+  assert.deepEqual([box.width, box.height], [18, 18]);
+  await page.locator("tbody td.is-pick").nth(1).click({ position: { x: 4, y: 6 } });
+  assert.equal(await page.locator(".dlc-lib-pick input").nth(1).isChecked(), true);
+  await page.locator('[data-act="lib-column"][data-value="year"]').click();
+  await page.waitForSelector('th.is-year[aria-sort="descending"]');
+});
+
+test("monitoring one title keeps the selection and can be undone", async (t) => {
+  const { page, state, pick } = await fixture(t);
+  await page.locator('[data-act="lib-mode"][data-value="list"]').click();
+  await pick("Show 3");
+  await page.locator('[data-act="lib-watch"]').first().click();
+  await page.waitForSelector('tbody tr:first-child .dlc-lib-watch[aria-pressed="false"]:not(.is-busy)');
+  assert.deepEqual(state.posts, [["library/act", { server: films.id, ids: [1], op: "unmonitor", value: "" }]]);
+  assert.equal(await page.locator(".cw-selection-count strong").textContent(), "1");
+  await page.locator('[data-act="pick-none"]').click();
+  await page.locator('[data-act="lib-undo"]').click();
+  await page.waitForSelector('tbody tr:first-child .dlc-lib-watch[aria-pressed="true"]');
+  state.answer = () => ({ ok: false, error: "unreachable", message: "", done: 0, undo: [] });
+  await page.locator('[data-act="lib-watch"]').first().click();
+  await page.waitForFunction(() => window.calls.some((call) => call.ok === false));
+  await page.waitForSelector('tbody tr:first-child .dlc-lib-watch[aria-pressed="true"]:not(.is-busy)');
+});
+
+test("a cover that is there is used again", async (t) => {
+  const { page, pick } = await fixture(t);
+  await page.evaluate(() => { window.first = document.querySelector("[data-rows] img"); });
+  const same = () => page.evaluate(() => window.first === document.querySelector("[data-rows] img") && window.first.isConnected);
+  await pick("Heat");
+  assert.equal(await same(), true);
+  await page.locator('[data-act="pick-none"]').click();
+  for (const mode of ["list", "covers"]) {
+    await page.locator(`[data-act="lib-mode"][data-value="${mode}"]`).click();
+    assert.equal(await same(), true);
+  }
 });

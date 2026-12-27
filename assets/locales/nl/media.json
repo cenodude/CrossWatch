@@ -1078,12 +1078,7 @@
           "tooMany": "Zoek naar maximaal {{movies}} films en {{shows}} series tegelijk.",
           "tooManyFilters": "Je hebt te veel bewaarde filters. Verwijder er eerst een.",
           "parts": "{{have}} van {{total}}",
-          "preset": {
-            "done": "Gekeken, nog gevolgd",
-            "ended": "Afgelopen en compleet",
-            "unseen": "Nooit gekeken",
-            "large": "Grootste eerst"
-          },
+          "saved": "Bewaarde filters",
           "field": {
             "monitored": "Volgen",
             "status": "Status",

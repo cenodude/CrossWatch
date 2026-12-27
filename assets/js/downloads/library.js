@@ -35,8 +35,6 @@ export function fromQuery(text) {
   return { filters: Object.fromEntries(ui.FIELDS.filter((name) => query.get(name)).map((name) => [name, query.get(name)])), order, down: query.get("down") === "true" };
 }
 
-const presetQuery = ({ order = "title", down = false, ...filters }) => queryOf(filters, order, down);
-
 export function splitIds(keys, most = AT_ONCE) {
   const servers = new Map();
   for (const key of keys) {
@@ -68,6 +66,7 @@ export function createLibrary(page) {
   let work = null;
   let undo = [];
   let picking = null;
+  let turning = "";
   const picked = new Set();
 
   const query = () => ({ ...page.scope(), ...filters, order, down: down ? "true" : "", profile: page.profile() });
@@ -129,7 +128,7 @@ export function createLibrary(page) {
     const shape = `${mode}|${mode === "list" ? `${order}|${down}` : ""}`;
     if (drawn !== shape || !host.firstElementChild) {
       host.innerHTML = ui.shell(mode, { order, down });
-      cells = new Map();
+      cells = new Map([...cells].map(([key, { img }]) => [key, { img }]));
       drawn = shape;
     }
     host.classList.toggle("has-selection", picked.size > 0 || !!picking);
@@ -141,12 +140,16 @@ export function createLibrary(page) {
     let place = body.firstElementChild;
     for (const row of rows) {
       const key = keyOf(row);
-      const html = (mode === "list" ? ui.line : ui.tile)(row, { key, on: picked.has(key), mark: finder().marks.get(markKey(key)), place: page.placeOf(row.server), order });
+      const html = (mode === "list" ? ui.line : ui.tile)(row, { key, on: picked.has(key), mark: finder().marks.get(markKey(key)), place: page.placeOf(row.server), order, busy: turning === key });
       const old = cells.get(key);
-      let { node } = old || {};
+      let { node, img } = old || {};
+      let spot = null;
       if (old?.html !== html) {
         make.innerHTML = html;
         const next = make.content.firstElementChild;
+        const fresh = next.querySelector("img");
+        if (img?.getAttribute("src") === fresh.getAttribute("src")) fresh.replaceWith(spot = document.createComment(""));
+        else img = fresh;
         if (node) {
           if (place === node) place = next;
           node.replaceWith(next);
@@ -155,7 +158,8 @@ export function createLibrary(page) {
       }
       if (node === place) place = place.nextElementSibling;
       else body.insertBefore(node, place);
-      seen.set(key, { html, node });
+      spot?.replaceWith(img);
+      seen.set(key, { html, node, img });
     }
     while (place) { const gone = place; place = place.nextElementSibling; gone.remove(); }
     cells = seen;
@@ -259,6 +263,19 @@ export function createLibrary(page) {
     if (!undo.length && !wrong) toast(L("same"));
     page.touched();
     await load({ quiet: true });
+  }
+
+  async function toggleWatch(key) {
+    const row = rows.find((one) => keyOf(one) === key);
+    if (!row || work) return;
+    turning = key;
+    const { out } = await each([{ server: row.server, ids: [row.id], op: row.monitored ? "unmonitor" : "monitor", value: "" }]);
+    if (!alive()) return;
+    undo = out.flatMap((step) => step.undo);
+    page.touched();
+    await load({ quiet: true });
+    turning = "";
+    draw();
   }
 
   async function erase(op, keys = [...picked]) {
@@ -367,7 +384,7 @@ export function createLibrary(page) {
 
   function openFilters() {
     const choices = info.choices.filter((row) => page.servers().some((server) => server.id === row.server));
-    page.openSheet(ui.filterSheet({ filters, choices, shows: page.servers().some((server) => server.media_type === "show"), personal: info.personal, total }));
+    page.openSheet(ui.filterSheet({ filters, choices, shows: page.servers().some((server) => server.media_type === "show"), personal: info.personal, total, saved: info.filters, current: saved() }));
   }
 
   function openSave() {
@@ -380,10 +397,9 @@ export function createLibrary(page) {
     form?.elements.name.focus();
   }
 
-  function preset(name) {
-    const wanted = name.startsWith("saved-") ? info.filters.find((row) => `saved-${row.id}` === name)?.query : presetQuery(ui.PRESETS[name]);
-    if (wanted == null) return;
-    set(fromQuery(wanted === current() ? "" : wanted));
+  function useSaved(id) {
+    const row = info.filters.find((one) => String(one.id) === id);
+    if (row) set(fromQuery(row.query === current() ? "" : row.query));
   }
 
   function run(what, node) {
@@ -392,7 +408,8 @@ export function createLibrary(page) {
       if (!row) return true;
       if (picked.size || picking) togglePick(node.dataset.cell);
       else page.openTitle(row, null, true);
-    } else if (what === "lib-preset") preset(node.dataset.value);
+    } else if (what === "lib-preset") useSaved(node.dataset.value);
+    else if (what === "lib-watch") void toggleWatch(node.dataset.cell);
     else if (what === "lib-drop") { const { [node.dataset.name]: _gone, ...rest } = filters; set({ filters: rest, order, down }); }
     else if (what === "lib-clear") set({ filters: {}, order, down });
     else if (what === "lib-sort") sortMenu(node);
@@ -412,17 +429,11 @@ export function createLibrary(page) {
     return true;
   }
 
-  function presetNow() {
-    const now = current();
-    return Object.keys(ui.PRESETS).find((name) => presetQuery(ui.PRESETS[name]) === now) || (saved() ? `saved-${saved().id}` : "");
-  }
-
   return {
     draw, more, run, restart, unpick, startPicking, endPicking, togglePick, pickAll, openFilters,
     open: () => load({ quiet: asked }),
     wake: () => { if (asked && !work && updating()) void load({ quiet: true, wait: true }); },
     refresh: () => load({ quiet: true, force: true }),
-    presets: () => ui.presets(presetNow(), info.filters, info.personal),
     filterCount: () => Object.keys(filters).length,
     setField: (name, value) => { const { [name]: _old, ...rest } = filters; set({ filters: value ? { ...rest, [name]: value } : rest, order, down }); },
     picking: () => picking,

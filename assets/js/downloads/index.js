@@ -107,7 +107,7 @@ function paint(name, html) {
   if (!node || S.painted.get(name) === html) return;
   const active = node.contains(document.activeElement) ? document.activeElement.dataset.key : "";
   const scrolls = [...node.querySelectorAll("[data-scroll]")].map((row) => [row.dataset.scroll, row.scrollLeft]);
-  node.innerHTML = html;
+  view.put(node, html);
   node.hidden = !html;
   S.painted.set(name, html);
   for (const [key, left] of scrolls) {
@@ -161,7 +161,7 @@ function drawTools() {
   paint("types", view.typeChips(S.servers, S.type));
   const can = (feature) => S.servers.some((server) => server.features.includes(feature));
   const modes = [["missing", "tabMissing"], ["soon", "notOut"], ["upgrades", "betterQuality"]].filter(([mode]) => can(FEATURE[mode]) && (mode !== "soon" || S.servers.some((server) => server.media_type === "movie")));
-  paint("views", S.tab === "missing" ? view.chips("mode", modes.map(([value, key]) => ({ value, text: P(key) })), S.list.mode, P("tabMissing")) : S.tab === "activity" ? view.eventChips(S.log.filter) : S.tab === "library" ? library.presets() : "");
+  paint("views", S.tab === "missing" ? view.chips("mode", modes.map(([value, key]) => ({ value, text: P(key) })), S.list.mode, P("tabMissing")) : S.tab === "activity" ? view.eventChips(S.log.filter) : "");
   if (S.tab === "library") return paint("filter", view.filterButton(library.filterCount() + Number(!!S.only), { act: "lib-filters", popup: "dialog" }));
   const filters = filterEntries();
   return paint("filter", filters.length ? view.filterButton(Number(!!S.only) + (S.tab === "missing" ? Number(S.list.follow) + Number(S.list.order !== ORDERS[0]) : 0)) : "");

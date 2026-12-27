@@ -1078,12 +1078,7 @@
           "tooMany": "Mỗi lần tìm tối đa {{movies}} phim lẻ và {{shows}} phim bộ.",
           "tooManyFilters": "Bạn có quá nhiều bộ lọc đã lưu. Hãy xóa bớt một bộ lọc.",
           "parts": "{{have}} trên {{total}}",
-          "preset": {
-            "done": "Đã xem, vẫn theo dõi",
-            "ended": "Đã kết thúc và đầy đủ",
-            "unseen": "Chưa từng xem",
-            "large": "Lớn nhất trước"
-          },
+          "saved": "Bộ lọc đã lưu",
           "field": {
             "monitored": "Theo dõi",
             "status": "Trạng thái",

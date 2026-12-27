@@ -1078,12 +1078,7 @@
           "tooMany": "每次最多搜索 {{movies}} 部电影和 {{shows}} 部剧集。",
           "tooManyFilters": "保存的筛选过多。请先删除一个。",
           "parts": "{{have}} / {{total}}",
-          "preset": {
-            "done": "已看但仍在监控",
-            "ended": "已完结且完整",
-            "unseen": "从未看过",
-            "large": "最大优先"
-          },
+          "saved": "已保存的筛选",
           "field": {
             "monitored": "监控",
             "status": "状态",
