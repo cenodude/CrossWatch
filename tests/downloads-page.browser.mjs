@@ -69,7 +69,7 @@ async function fixture(t, { servers = [films, shows], width = 1400, view = "", p
       queue: { transfers: state.queue[server] || [] },
       state: { health: [], storage: state.storage?.(server) || [{ path: "/media", folders: ["/media"], total: 1000 * GB, free: 400 * GB, reachable: true }] },
       arrivals: { arrivals: server === films.id ? [{ id: 1, media: movie(5, "Arrival"), at: new Date(Date.now() - 7200000).toISOString(), quality: "", watched: false }, { id: 2, media: movie(6, "Dune"), at: new Date(Date.now() - 7300000).toISOString(), quality: "", watched: true }] : [] },
-      upcoming: { upcoming: [] },
+      upcoming: { upcoming: state.upcoming?.(server) || [] },
       missing: { items: server === films.id ? [item(1, movie(1, "Heat")), item(8, movie(8, "Alien"), "watchlist")] : [item(21, part(5)), item(22, part(6))], page_size: 50, total: 2 },
       activity: { events: server === films.id ? [{ id: 1, event: "imported", media: movie(5, "Arrival"), at: new Date().toISOString(), quality: "", reason: "" }] : [{ id: 1, event: "failed", media: part(1), at: new Date().toISOString(), quality: "", reason: "Broken" }], page_size: 50, total: 1 },
       next: { shows: [{ server: shows.id, media: { ...part(3) }, episodes: [{ id: 31, season: 1, episode: 4, title: "Part 4" }] }] },
@@ -179,6 +179,41 @@ test("the big card does not wait for arrivals that cannot be read", async (t) =>
   await page.locator('[data-act="refresh"]').click();
   await page.waitForFunction(() => document.querySelector(".dlc-stage.is-idle"));
   assert.equal(await page.locator(".dlc-stage.is-loading").count(), 0);
+});
+
+test("a quiet card shows what comes next and previews a title under the mouse", async (t) => {
+  const day = (count) => new Date(Date.now() + count * 86400000).toISOString().slice(0, 10);
+  const upcoming = (server) => (server === films.id ? [1, 2, 3, 4, 5, 9, 10].map((count) => ({ media: movie(40 + count, `<i>Film ${count}</i>`), at: day(count), step: "digital", have: false })) : []);
+  const quiet = async (options) => {
+    const made = await fixture(t, options);
+    made.state.queue = { [films.id]: [], [shows.id]: [] };
+    made.state.upcoming = upcoming;
+    await made.page.reload();
+    await made.page.waitForSelector(".dlc-ahead");
+    return made;
+  };
+  const { page, calls } = await quiet();
+  const items = page.locator(".dlc-ahead>li");
+  assert.equal(await items.count(), 6);
+  assert.match(await items.first().locator("button").getAttribute("aria-label"), /<i>Film 1<\/i>/);
+  assert.equal(await page.locator(".dlc-peek-art").count(), 0);
+  await items.nth(1).hover();
+  await page.waitForSelector(".dlc-peek.is-on");
+  assert.equal(await page.locator(".dlc-peek.is-on>strong").textContent(), "<i>Film 2</i>");
+  assert.equal(await page.locator(".dlc-stage .dlc-title").evaluate((node) => getComputedStyle(node.closest(".dlc-stage-body")).opacity), "0");
+  await page.waitForSelector(".dlc-peek-art.is-on", { state: "attached" });
+  await page.mouse.move(5, 5);
+  await page.waitForFunction(() => !document.querySelector(".is-peeking,.dlc-peek.is-on,.dlc-peek-art.is-on"));
+  await page.locator(".dlc-stage .dlc-title").focus();
+  await page.keyboard.press("Tab");
+  await page.waitForFunction(() => document.querySelector(".dlc-peek.is-on>strong")?.textContent === "<i>Film 1</i>");
+  await page.keyboard.press("Enter");
+  assert.equal((await calls()).at(-1).opened, "<i>Film 1</i>");
+  const small = await quiet({ phone: true });
+  await small.page.locator(".dlc-ahead>li").nth(1).tap();
+  assert.equal((await small.calls()).at(-1).opened, "<i>Film 2</i>");
+  assert.equal(await small.page.locator(".is-peeking").count(), 0);
+  assert.equal(await small.page.evaluate(() => document.documentElement.scrollWidth), 390);
 });
 
 test("missing titles skip what is on its way and tell what the search found", async (t) => {

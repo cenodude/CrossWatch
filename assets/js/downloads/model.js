@@ -147,6 +147,14 @@ export function upcomingDays(servers, found, today, dayOf = (at) => at.slice(0, 
   return days;
 }
 
+export function ahead(days, limit) {
+  const found = new Map();
+  for (const { day, rows } of days) {
+    for (const row of rows) if (!row.have && row.step !== "cinema" && !found.has(mediaKey(row.media))) found.set(mediaKey(row.media), { ...row, day });
+  }
+  return [...found.values()].slice(0, limit);
+}
+
 export function disks(servers, states, queues) {
   const out = [];
   for (const server of servers) {

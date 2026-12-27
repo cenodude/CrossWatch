@@ -175,16 +175,29 @@ export function stage(group, { place = "", busy, swipe = false }) {
 }
 
 export function idleStage({ arrival, coming, scenery, today }) {
-  const media = arrival?.media || coming?.media || scenery;
-  const next = coming ? P("nextUp", { title: `${coming.media.title}${coming.step === "episode" ? ` ${code(coming.media)}` : ""}`, day: dayName(coming.day, today, true) }) : "";
+  const media = arrival?.media || coming[0]?.media || scenery;
   const title = arrival ? titleButton(arrival.media, arrival.media.title, arrival.episodes[0], "dlc-title", "stage-title") : `<span class="dlc-title">${esc(P("idleTitle"))}</span>`;
-  return `<article class="dlc-stage is-idle">${art(media ? backdrop(media) : "", "dlc-stage-art")}
+  return `<article class="dlc-stage is-idle${coming.length ? " has-ahead" : ""}">${art(media ? backdrop(media) : "", "dlc-stage-art")}
     <div class="dlc-stage-body">
       <p class="dlc-state">${icon(arrival ? "download_done" : "bedtime")}<span>${esc(arrival ? P("lastArrival", { when: agoText(arrival.at) }) : P("idle"))}</span></p>
       <h2>${title}</h2>
       ${arrival ? `<p class="dlc-stage-sub">${esc(partsText(arrival.media, arrival.episodes))}</p>` : ""}
-    </div>
-    <div class="dlc-stage-foot">${next ? `<p class="dlc-stage-next">${icon("event_upcoming")}<span>${esc(next)}</span></p>` : ""}</div></article>`;
+    </div>${coming.length ? aheadStrip(coming, today) : ""}</article>`;
+}
+
+function aheadStrip(rows, today) {
+  const peek = (row, index) => {
+    const step = STEPS[row.step];
+    const text = [farDay(row.day, today, { weekday: "long", day: "numeric", month: "long" }) || dayName(row.day, today), step ? PANEL(step[1]) : timeOf(row)].filter(Boolean).join(" · ");
+    return `<div class="dlc-stage-body dlc-peek" data-place="${index}" aria-hidden="true"><p class="dlc-state">${icon(step ? step[0] : "live_tv")}<span>${esc(text)}</span></p><strong>${esc(row.media.title)}</strong><p class="dlc-stage-sub">${esc(partsText(row.media, row.episodes))}</p></div>`;
+  };
+  const card = (row, index) => {
+    const { media } = row;
+    const label = P("nextUp", { title: `${media.title}${row.step === "episode" ? ` ${code(media)}` : ""}`, day: farDay(row.day, today, { day: "numeric", month: "long" }) || dayName(row.day, today, true) });
+    const day = farDay(row.day, today, { day: "numeric", month: "short" }) || (daysTo(row.day, today) > 1 ? new Intl.DateTimeFormat(I18N()?.locale || undefined, { weekday: "short", timeZone: "UTC" }).format(noon(row.day)) : dayName(row.day, today));
+    return `<li data-place="${index}" data-art="${esc(backdrop(media))}" style="--i:${index}"><button type="button" data-act="open" aria-label="${esc(label)}"${data({ ...openData(media, row.episodes[0]), key: `ahead-${mediaKey(media)}` })}>${cover(media, "w185")}<span class="dlc-ahead-line"></span><b>${esc(day)}</b></button></li>`;
+  };
+  return `${rows.map(peek).join("")}<ol class="dlc-ahead" data-no-swipe aria-label="${esc(P("comingUp"))}">${rows.map(card).join("")}</ol>`;
 }
 
 export function film(groups, active) {
@@ -268,16 +281,20 @@ export function ready({ groups, hidden }, { fresh, watched }) {
   }).join("")}</ol>`;
 }
 
+const noon = (day) => new Date(`${day}T12:00:00Z`);
+const daysTo = (day, today) => Math.round((noon(day) - noon(today)) / 86400000);
+const farDay = (day, today, options) => (daysTo(day, today) < 7 ? "" : new Intl.DateTimeFormat(I18N()?.locale || undefined, { ...options, timeZone: "UTC" }).format(noon(day)));
+
 export function dayName(day, today, inline = false) {
-  const at = new Date(`${day}T12:00:00Z`);
-  const distance = Math.round((at - new Date(`${today}T12:00:00Z`)) / 86400000);
+  const distance = daysTo(day, today);
   if (distance === 0 || distance === 1) {
     const text = new Intl.RelativeTimeFormat(I18N()?.locale || undefined, { numeric: "auto" }).format(distance, "day");
     return inline ? text : text.charAt(0).toLocaleUpperCase() + text.slice(1);
   }
-  return new Intl.DateTimeFormat(I18N()?.locale || undefined, { weekday: "long", timeZone: "UTC" }).format(at);
+  return new Intl.DateTimeFormat(I18N()?.locale || undefined, { weekday: "long", timeZone: "UTC" }).format(noon(day));
 }
 
+const timeOf = (row) => (row.step === "episode" && row.at.length > 10 ? when({ hour: "numeric", minute: "2-digit" }).format(new Date(row.at)) : "");
 const STEPS = { cinema: ["theaters", "stepCinema"], digital: ["devices", "stepDigital"], disc: ["album", "stepDisc"] };
 
 export function comingUp(days, today) {
@@ -285,7 +302,7 @@ export function comingUp(days, today) {
   const card = (row) => {
     const { media } = row;
     const step = STEPS[row.step];
-    const time = row.step === "episode" && row.at.length > 10 ? when({ hour: "numeric", minute: "2-digit" }).format(new Date(row.at)) : "";
+    const time = timeOf(row);
     const text = step ? PANEL(step[1]) : row.count > 1 ? T("profile.media.count.episode", { count: row.count }) : code(media);
     return `<li class="${row.have ? "is-have" : ""}"><button type="button" class="dlc-date" data-act="open"${data({ ...openData(media, row.episodes[0]), key: `day-${row.step}-${mediaKey(media)}-${media.season ?? ""}-${media.episode ?? ""}` })}>${cover(media, "w154")}<span><strong>${esc(media.title)}</strong><small>${step ? icon(step[0]) : ""}${esc(text)}</small>${row.have ? `<small>${icon("download_done")}${esc(P("have"))}</small>` : time ? `<small>${esc(time)}</small>` : ""}</span></button></li>`;
   };

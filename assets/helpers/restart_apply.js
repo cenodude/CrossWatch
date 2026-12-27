@@ -88,9 +88,7 @@
   position:fixed; inset:0; z-index:10001;
   display:none; align-items:center; justify-content:center;
   padding:18px;
-  background:rgba(10,10,14,.72);
-  backdrop-filter:blur(12px);
-  -webkit-backdrop-filter:blur(12px);
+  background:rgba(10,10,14,.84);
 }
 #${OVERLAY_ID}.show{display:flex}
 #${OVERLAY_ID} .cw-ao-card{
@@ -303,9 +301,7 @@ function cwShowApplyOverlay(title, subtitle, seconds) {
   display:flex; align-items:center; gap:14px;
   border:1px solid rgba(255,255,255,.14);
   border-radius:16px;
-  background:rgba(11,11,15,.92);
-  backdrop-filter:blur(10px) saturate(140%);
-  -webkit-backdrop-filter:blur(10px) saturate(140%);
+  background:rgba(11,11,15,.97);
   box-shadow:0 18px 40px rgba(0,0,0,.45);
   padding:12px 12px;
 }

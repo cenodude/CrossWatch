@@ -135,7 +135,7 @@ html[data-cw-theme=flat-light] dialog.is-mapping-dialog { box-shadow: 0 24px 80p
 dialog.is-mapping-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 html:has(dialog.is-mapping-dialog[open]) { overflow: hidden; }
 .is-mapping-dialog [hidden] { display: none!important; }
-.is-mapping-dialog::backdrop { background: color-mix(in srgb, #05070c 62%, transparent); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.is-mapping-dialog::backdrop { background: color-mix(in srgb, #05070c 75%, transparent); }
 .is-mapping-dialog h2:where(:not(.cw-mm *)) { margin: 6px 0; font-size: 24px; }
 .is-mapping-dialog h3:where(:not(.cw-mm *)) { margin: 0 0 16px; font-size: 17px; }
 .is-mapping-dialog p:where(:not(.cw-mm *)), .is-mapping-dialog small:where(:not(.cw-mm *)) { color: var(--is-muted); font-size: 13px; line-height: 1.5; }

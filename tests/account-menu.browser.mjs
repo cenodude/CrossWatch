@@ -182,15 +182,15 @@ for (const theme of ['original','flat-dark','flat-light']) for (const shell of [
   assert.equal(await footer.isVisible(),false);
 });
 
-for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: mobile Profile keeps the account avatar and glass navigation`,async t=>{
+for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: mobile Profile keeps the account avatar and a solid navigation bar`,async t=>{
   const avatar = 'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#8063ff"/><circle cx="20" cy="15" r="9" fill="#fff"/><path d="M4 40a16 16 0 0132 0" fill="#fff"/></svg>');
   const {page} = await fixture(t,{theme,width:390,height:844,avatar});
   const mobile = page.locator('#cw-mobile-profile-avatar');
   assert.equal(await mobile.locator('img').getAttribute('src'),avatar);
   await page.waitForFunction(()=>document.querySelector('#cw-mobile-profile-avatar img').naturalWidth>0);
   const glass = await page.locator('#cw-mobile-bottom-nav').evaluate(node=>({background:getComputedStyle(node).backgroundColor,blur:getComputedStyle(node).backdropFilter}));
-  assert.match(glass.blur,/blur\(24px\)/);
-  assert.match(glass.background,/0\.62/);
+  assert.equal(glass.blur,'none');
+  assert.doesNotMatch(glass.background,/rgba|\//);
   await page.locator('#cw-mobile-more').click();
   if (process.env.CW_MENU_SCREENSHOTS) {
     await mkdir(process.env.CW_MENU_SCREENSHOTS,{recursive:true});
