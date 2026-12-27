@@ -2904,6 +2904,8 @@
       "shared": "Gedeelde lijst",
       "shareLink": "Gedeeld via link",
       "collection": "Collectie",
+      "label": "Label",
+      "tag": "Tag",
       "favorites": "Favorieten",
       "smart": "Slimme afspeellijst",
       "playlist": "Afspeellijst"

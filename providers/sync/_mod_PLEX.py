@@ -128,7 +128,7 @@ _PLAYLIST_CAPABILITIES: dict[str, Any] = {
     "read": True,
     "create": True,
     "create_empty": True,
-    "create_endpoint_types": ["playlist", "cloud_list"],
+    "create_endpoint_types": ["playlist", "cloud_list", "label"],
     "create_privacy": {"values": ["private", "friends", "friends_of_friends", "plex", "public"],
                        "default": "private", "editable": True, "endpoint_types": ["cloud_list"]},
     "rename": True,
@@ -139,9 +139,9 @@ _PLAYLIST_CAPABILITIES: dict[str, Any] = {
     "smart": True,
     "smart_writable": False,
     "media_types": ["movie", "show", "season", "episode"],
-    "endpoint_types": ["playlist", "collection", "cloud_list"],
+    "endpoint_types": ["playlist", "collection", "cloud_list", "label"],
     "ordered_endpoint_types": ["playlist", "cloud_list"],
-    "unordered_endpoint_types": ["watchlist", "collection"],
+    "unordered_endpoint_types": ["watchlist", "collection", "label"],
 }
 
 _PROGRESS_CAPABILITIES: dict[str, Any] = {

@@ -2904,6 +2904,8 @@
       "shared": "Geteilte Liste",
       "shareLink": "Per Link geteilt",
       "collection": "Sammlung",
+      "label": "Label",
+      "tag": "Tag",
       "favorites": "Favoriten",
       "smart": "Intelligente Playlist",
       "playlist": "Playlist"

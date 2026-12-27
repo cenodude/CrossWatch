@@ -6,6 +6,9 @@ from __future__ import annotations
 from collections.abc import Iterable as IterableABC, Mapping as MappingABC
 from dataclasses import replace
 from typing import Any, Mapping, Sequence
+from urllib.parse import quote, urlencode
+
+from plexapi.exceptions import Unauthorized
 
 from cw_platform.interactive_reads import retained_read, replaying
 from cw_platform.id_map import canonical_key, minimal as id_minimal
@@ -13,11 +16,13 @@ from cw_platform.playlists import (
     PLAYLIST_KIND_REGULAR,
     PLAYLIST_KIND_SMART,
     PlaylistItem,
+    PlaylistPermissionError,
     PlaylistResource,
     PlaylistSnapshot,
     PlaylistUserError,
     PlaylistUnavailableError,
 )
+from cw_platform.run_control import SyncCancelled, finish_before_cancel, raise_if_cancelled
 
 from ._common import (
     extract_show_ids,
@@ -43,6 +48,10 @@ _VIDEO_TYPES = {"movie", "episode"}
 _COLLECTION_TYPES = {"movie", "show"}
 WATCHLIST_ID = "__watchlist__"
 COLLECTION_PREFIX = "collection:"
+LABEL_PREFIX = "label:"
+_LABEL_PAGE_SIZE = 1000
+_LABEL_WRITE_SIZE = 100
+_LABEL_TYPES = {"movie": 1, "show": 2}
 _COLLECTION_MEDIA_TYPES = {"collection", "boxset"}
 _SHOW_LIKE_TYPES = frozenset({"show", "season", "episode", "anime"})
 
@@ -105,6 +114,16 @@ def _is_watchlist_id(resource_or_id: Any) -> bool:
 def _is_collection_id(resource_or_id: Any) -> bool:
     raw = resource_or_id.id if isinstance(resource_or_id, PlaylistResource) else resource_or_id
     return str(raw or "").strip().lower().startswith(COLLECTION_PREFIX)
+
+
+def _is_label_id(resource_or_id: Any) -> bool:
+    raw = resource_or_id.id if isinstance(resource_or_id, PlaylistResource) else resource_or_id
+    return str(raw or "").strip().lower().startswith(LABEL_PREFIX)
+
+
+def _guard_not_label(playlist_id: Any) -> None:
+    if _is_label_id(playlist_id):
+        raise PlaylistUnsupported("plex labels cannot be renamed, deleted or ordered in CrossWatch")
 
 
 def _watchlist_resource(adapter: Any) -> PlaylistResource:
@@ -310,6 +329,181 @@ def _first_empty_playlist_seed(adapter: Any) -> Any | None:
     return None
 
 
+def _label_keys(srv: Any) -> dict[str, str]:
+    sections = _iter_collection_sections(srv)
+    if not sections:
+        return {}
+    root = srv.query(f"/library/sections/{_section_key(sections[0])}/label")
+    out: dict[str, str] = {}
+    for row in root if root is not None else ():
+        title = str(row.attrib.get("title") or "").strip()
+        key = str(row.attrib.get("key") or "").strip()
+        if title and key:
+            out.setdefault(title, key)
+    return out
+
+
+def _label_name(playlist_id: Any) -> str:
+    return str(playlist_id or "").strip()[len(LABEL_PREFIX):].strip()
+
+
+def _known_label(labels: Mapping[str, str], name: str) -> str:
+    return name if name in labels else next((n for n in labels if n.casefold() == name.casefold()), "")
+
+
+def _label_resource(adapter: Any, name: str, **extra: Any) -> PlaylistResource:
+    writable = not getattr(_server(adapter), "readOnlyLibraries", False)
+    return PlaylistResource(
+        provider=_PROVIDER,
+        id=f"{LABEL_PREFIX}{name}",
+        name=name,
+        instance=_instance_id(adapter),
+        kind=PLAYLIST_KIND_REGULAR,
+        can_read=True,
+        can_add=writable,
+        can_remove=writable,
+        can_reorder=False,
+        media_types=("movie", "show"),
+        extra={"endpoint_type": "label", "can_rename": False, "can_delete": False, **extra},
+    )
+
+
+@retained_read
+def _label_members(adapter: Any, name: str) -> tuple[bool, list[dict[str, Any]]]:
+    srv = _server(adapter)
+    labels = _label_keys(srv)
+    known = _known_label(labels, name)
+    if not known:
+        return False, []
+    out: list[dict[str, Any]] = []
+    for section in _iter_collection_sections(srv):
+        section_type = _section_type(section)
+        section_id = _section_key(section)
+        path = f"/library/sections/{section_id}/all?type={_LABEL_TYPES[section_type]}&label={labels[known]}&includeGuids=1"
+        try:
+            rows = list(srv.fetchItems(path, container_size=_LABEL_PAGE_SIZE) or [])
+        except Exception as e:
+            _warn("label_snapshot_failed", list_id=f"{LABEL_PREFIX}{name}", section=section_id, error=str(e))
+            raise
+        for obj in rows:
+            if str(getattr(obj, "type", "") or "").lower() == section_type:
+                out.append({"section": section_id, "type": section_type, "id": str(obj.ratingKey), "media": plex_normalize(obj)})
+    return True, out
+
+
+def _label_snapshot(adapter: Any, playlist_id: Any) -> PlaylistSnapshot:
+    name = _label_name(playlist_id)
+    exists, rows = _label_members(adapter, name)
+    items: dict[str, PlaylistItem] = {}
+    for row in rows:
+        item = PlaylistItem.from_media(row["media"], position=len(items), provider_media_id=row["id"])
+        items.setdefault(item.key, item)
+    resource = _label_resource(adapter, name) if exists else _label_resource(adapter, name, absent=True)
+    _info("snapshot_done", list_id=resource.id, count=len(items))
+    return PlaylistSnapshot(resource=resource, items=list(items.values()), checkpoint=None)
+
+
+def _edit_label(adapter: Any, titles: Sequence[Sequence[Mapping[str, Any]]], name: str, *, on: bool) -> set[str]:
+    done: set[str] = set()
+    for start in range(0, len(titles), _LABEL_WRITE_SIZE):
+        try:
+            raise_if_cancelled()
+        except SyncCancelled:
+            break
+        groups: dict[tuple[str, str], list[str]] = {}
+        for row in (row for copies in titles[start:start + _LABEL_WRITE_SIZE] for row in copies):
+            ids = groups.setdefault((str(row["section"]), str(row["type"])), [])
+            if row["id"] not in ids:
+                ids.append(str(row["id"]))
+        with finish_before_cancel():
+            for (section_id, media_type), ids in groups.items():
+                if _write_label(adapter, section_id, media_type, ids, name, on=on):
+                    done.update(ids)
+    return done
+
+
+def _write_label(adapter: Any, section_id: str, media_type: str, ids: Sequence[str], name: str, *, on: bool) -> bool:
+    srv = _server(adapter)
+    change = {"label[0].tag.tag": name} if on else {"label[].tag.tag-": quote(name)}
+    query = urlencode({"type": _LABEL_TYPES[media_type], "id": ",".join(ids), **change, "label.locked": 1}, quote_via=quote)
+    try:
+        srv.query(f"/library/sections/{section_id}/all?{query}", method=srv._session.put)
+    except Exception as e:
+        if isinstance(e, Unauthorized) or str(e).startswith("(403)"):
+            raise PlaylistPermissionError("changing plex labels needs the server owner") from e
+        _warn("label_write_failed", list_id=f"{LABEL_PREFIX}{name}", section=section_id, count=len(ids), error=str(e))
+        return False
+    return True
+
+
+def _title_index(adapter: Any) -> Mapping[str, Any]:
+    allow = {str(x).strip() for x in plex_feature_library_ids(adapter, _FEATURE) or () if str(x).strip()}
+    try:
+        return _hist_build_guid_index(adapter, allow, feature="playlists")
+    except Exception as e:
+        _warn("title_index_unavailable", error=str(e))
+        return {}
+
+
+def _label_copies(obj: Any, index: Mapping[str, Any]) -> list[dict[str, Any]]:
+    media_type = object_type(obj)
+    media = plex_normalize(obj)
+    copies = index.get(f"{media_type}_copies") or {}
+    sections = {str(obj.ratingKey): str(getattr(obj, "librarySectionID", "") or "")}
+    for guid in item_guid_candidates(media.get("ids") or {}, {}, media):
+        for rating_key, section_id in copies.get(guid.lower(), ()):
+            sections.setdefault(rating_key, section_id)
+    return [{"section": section_id, "type": media_type, "id": rating_key} for rating_key, section_id in sections.items()]
+
+
+def _label_add(adapter: Any, playlist_id: Any, items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    name = _label_name(playlist_id)
+    resolved, keys, unresolved = _resolve_items(adapter, list(items or []), accept=_COLLECTION_TYPES)
+    index = _title_index(adapter) if resolved else {}
+    rows = [_label_copies(obj, index) for obj in resolved]
+    done = _edit_label(adapter, rows, name, on=True)
+    confirmed = [key for key, copies in zip(keys, rows) if any(row["id"] in done for row in copies)]
+    unresolved.extend({"item": plex_normalize(obj), "hint": "add_failed"} for obj, copies in zip(resolved, rows) if not all(row["id"] in done for row in copies))
+    _write_done("add", f"{LABEL_PREFIX}{name}", len(confirmed), unresolved)
+    return {
+        "ok": True,
+        "count": len(confirmed),
+        "unresolved": unresolved,
+        "confirmed_keys": confirmed,
+        "warnings": _resolve_warnings(unresolved, target="label"),
+    }
+
+
+def _label_remove(adapter: Any, playlist_id: Any, items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    name = _label_name(playlist_id)
+    _exists, members = _label_members(adapter, name)
+    by_key: dict[str, list[dict[str, Any]]] = {}
+    for row in members:
+        by_key.setdefault(canonical_key(row["media"]), []).append(row)
+    wanted = list(dict.fromkeys(canonical_key(id_minimal(raw)) for raw in items or []))
+    done = _edit_label(adapter, [by_key[key] for key in wanted if key in by_key], name, on=False)
+    confirmed: list[str] = []
+    unresolved: list[dict[str, Any]] = []
+    for key in wanted:
+        if key not in by_key:
+            unresolved.append({"item": {"key": key}, "hint": "not_in_label"})
+        elif all(row["id"] in done for row in by_key[key]):
+            confirmed.append(key)
+        else:
+            unresolved.append({"item": {"key": key}, "hint": "remove_failed"})
+    _write_done("remove", f"{LABEL_PREFIX}{name}", len(confirmed), unresolved)
+    return {"ok": True, "count": len(confirmed), "unresolved": unresolved, "confirmed_keys": confirmed}
+
+
+def _create_label(adapter: Any, name: str, items: Sequence[Mapping[str, Any]], dry_run: bool) -> PlaylistResource:
+    resource = _label_resource(adapter, _known_label(_label_keys(_server(adapter)), name) or name)
+    if dry_run or not items:
+        return resource
+    applied = set(_label_add(adapter, resource.id, items)["confirmed_keys"])
+    refused = [key for key in (canonical_key(id_minimal(raw)) for raw in items) if key not in applied]
+    return replace(resource, extra={**resource.extra, "seed_unresolved_keys": refused})
+
+
 @retained_read
 def list_resources(adapter: Any) -> list[PlaylistResource]:
     out = [_watchlist_resource(adapter)]
@@ -328,6 +522,11 @@ def list_resources(adapter: Any) -> list[PlaylistResource]:
         if srv is None:
             raise
         _warn("cloud_lists_unavailable", error_type=type(exc).__name__)
+    if srv is not None:
+        try:
+            out.extend(_label_resource(adapter, name) for name in sorted(_label_keys(srv), key=str.casefold))
+        except Exception as exc:
+            _warn("labels_unavailable", error_type=type(exc).__name__)
     _info("list_resources_done", count=len(out))
     return out
 
@@ -377,6 +576,8 @@ def _obj_key(obj: Any) -> str:
 def get_snapshot(adapter: Any, playlist_id: Any) -> PlaylistSnapshot:
     if str(playlist_id).startswith(cloud_lists.PREFIX):
         return cloud_lists.get_snapshot(adapter, playlist_id)
+    if _is_label_id(playlist_id):
+        return _label_snapshot(adapter, playlist_id)
     if _is_watchlist_id(playlist_id):
         resource = _watchlist_resource(adapter)
         idx = feat_watchlist.build_index(adapter) or {}
@@ -602,6 +803,8 @@ def create(
     nm = str(name or "").strip()
     if not nm:
         raise ValueError("playlist name required")
+    if str(media_type or "").strip().lower() == "label":
+        return _create_label(adapter, nm, list(items or []), dry_run)
     if str(media_type or "").strip().lower() in _COLLECTION_MEDIA_TYPES:
         raise PlaylistUnsupported("plex collections must be created in plex, they cannot be created from crosswatch")
     if dry_run:
@@ -655,6 +858,7 @@ def create(
 
 
 def rename(adapter: Any, playlist_id: Any, name: str, *, dry_run: bool = False) -> PlaylistResource:
+    _guard_not_label(playlist_id)
     if str(playlist_id).startswith(cloud_lists.PREFIX):
         return cloud_lists.update(adapter, playlist_id, name=name, dry_run=dry_run)
     if _is_watchlist_id(playlist_id):
@@ -709,6 +913,7 @@ def rename(adapter: Any, playlist_id: Any, name: str, *, dry_run: bool = False) 
 
 
 def delete(adapter: Any, playlist_id: Any, *, dry_run: bool = False) -> dict[str, Any]:
+    _guard_not_label(playlist_id)
     if str(playlist_id).startswith(cloud_lists.PREFIX):
         return cloud_lists.delete(adapter, playlist_id, dry_run=dry_run)
     if _is_watchlist_id(playlist_id):
@@ -763,6 +968,8 @@ def _guard_writable(pl: Any) -> None:
 
 
 def add(adapter: Any, playlist_id: Any, items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    if _is_label_id(playlist_id):
+        return _label_add(adapter, playlist_id, items)
     if str(playlist_id).startswith(cloud_lists.PREFIX):
         return cloud_lists.add(adapter, playlist_id, items)
     if _is_watchlist_id(playlist_id):
@@ -833,6 +1040,8 @@ def add(adapter: Any, playlist_id: Any, items: Sequence[Mapping[str, Any]]) -> d
 
 
 def remove(adapter: Any, playlist_id: Any, items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    if _is_label_id(playlist_id):
+        return _label_remove(adapter, playlist_id, items)
     if str(playlist_id).startswith(cloud_lists.PREFIX):
         return cloud_lists.remove(adapter, playlist_id, items)
     if _is_watchlist_id(playlist_id):
@@ -948,6 +1157,7 @@ def remove(adapter: Any, playlist_id: Any, items: Sequence[Mapping[str, Any]]) -
 
 
 def reorder(adapter: Any, playlist_id: Any, ordered_keys: Sequence[str]) -> dict[str, Any]:
+    _guard_not_label(playlist_id)
     if str(playlist_id).startswith(cloud_lists.PREFIX):
         return cloud_lists.reorder(adapter, playlist_id, ordered_keys)
     if _is_watchlist_id(playlist_id):

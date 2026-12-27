@@ -6,6 +6,9 @@ from __future__ import annotations
 import os
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 ANY_RUN = "*"
@@ -15,8 +18,20 @@ _LOCK = threading.RLock()
 _STATE: dict[str, Any] = {"run_id": None, "requested_at": None, "reason": "", "queue_stopped": False, "queue_stop_requested_at": None}
 
 
+_FINISHING: ContextVar[bool] = ContextVar("finish_before_cancel", default=False)
+
+
 class SyncCancelled(BaseException):
     pass
+
+
+@contextmanager
+def finish_before_cancel() -> Iterator[None]:
+    token = _FINISHING.set(True)
+    try:
+        yield
+    finally:
+        _FINISHING.reset(token)
 
 
 def _active_run_id(run_id: Any = None) -> str:
@@ -84,5 +99,5 @@ def cancel_reason(run_id: Any = None) -> str:
 
 
 def raise_if_cancelled(run_id: Any = None) -> None:
-    if cancel_requested(run_id):
+    if not _FINISHING.get() and cancel_requested(run_id):
         raise SyncCancelled("sync cancelled")
