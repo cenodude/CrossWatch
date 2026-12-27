@@ -91,6 +91,14 @@ def api_my_requests_next(profile: str = Query("", max_length=80), request: Reque
     return _answer(run)
 
 
+@router.get("/search")
+def api_my_requests_search(
+    server: str = Query(..., max_length=80), commands: str = Query(..., max_length=1200), items: str = Query(..., max_length=2400),
+    since: str = Query("", max_length=40), request: Request = cast(Request, None),
+) -> JSONResponse:
+    return _answer(lambda: service.search_result(asks.assigned(load_config() or {}, request_user(request), _place(server)).client(), commands, items, since))
+
+
 @router.post("/again")
 def api_my_requests_again(payload: dict[str, Any] = Body(...), request: Request = cast(Request, None)) -> JSONResponse:
     cfg, user = load_config() or {}, request_user(request)
@@ -99,7 +107,7 @@ def api_my_requests_again(payload: dict[str, Any] = Body(...), request: Request 
         (kind, instance), result = asks.again(cfg, user, as_int(payload.get("id")))
         ok = result.outcome != FAILED
         log(f"Asked again: {result.outcome}{f', {result.reason}' if result.reason else ''} ({instance})", level="INFO" if ok else "WARN", module=kind.upper())
-        return {"ok": ok, "reason": result.reason, "searching": result.searching, "message": result.message if service.is_admin(user) else ""}
+        return {"ok": ok, "reason": result.reason, "searching": result.searching, "server": f"{kind.upper()}:{instance}", "search": result.search.as_dict() if result.search else None, "message": result.message if service.is_admin(user) else ""}
 
     return _answer(run)
 

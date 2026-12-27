@@ -27,7 +27,7 @@ async function fixture(t, { servers = [films, shows], width = 1400, view = "", p
   page.on("pageerror", (error) => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
   const state = {
-    calls: [], posts: [], down: new Set(), servers, autopilot: rule(),
+    calls: [], posts: [], finds: [], down: new Set(), servers, autopilot: rule(),
     queue: {
       [films.id]: [row(1, movie(1, "<b>Heat</b>")), row(2, movie(2, "Barbie"), { state: "stuck", problem: { code: "stalled", fix: "retry", text: "No seeds" } })],
       [shows.id]: [row(3, part(2)), row(4, part(1), { state: "stuck", problem: { code: "not_better", fix: "remove", text: "" } })],
@@ -39,7 +39,7 @@ async function fixture(t, { servers = [films, shows], width = 1400, view = "", p
     const path = url.pathname;
     if (path === "/") {
       return route.fulfill({ contentType: "text/html", body: `<!doctype html><html class="cw-theme-dark" data-cw-theme="flat-dark"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/assets/css/pages.css"><link rel="stylesheet" href="/assets/css/page-theme.css"><style>*{box-sizing:border-box}body{margin:0;padding:0 14px}.material-symbols-rounded{width:20px;overflow:hidden}</style></head><body><section id="page-downloads" class="tab-page cw-page-downloads"></section>${phone ? '<script src="/assets/helpers/mobile-experience.js"></script><script src="/assets/helpers/card-actions.js"></script>' : ""}
-        <script>window.calls=[];window.cxToast=(text,ok)=>calls.push({toast:text,ok:ok!==false});window.confirm=(text)=>{calls.push({ask:text});return true};window.CW=Object.assign(window.CW||{},{ProfileMediaModal:{canOpen:()=>true,open:(item,options)=>calls.push({opened:item.title,options})},ItemActions:{openHistory:(args)=>calls.push({request:args.item.title,action:args.action})}});</script>
+        <script>window.calls=[];window.cxToast=(text,ok)=>calls.push({toast:text,ok:ok!==false});window.confirm=(text)=>{calls.push({ask:text});return true};window.CW=Object.assign(window.CW||{},{ProfileMediaModal:{canOpen:()=>true,open:(item,options)=>calls.push({opened:item.title,options})},ItemActions:{openDownload:(args)=>calls.push({add:args}),openHistory:(args)=>calls.push({request:args.item.title,action:args.action})}});</script>
         <script type="module">import "/assets/js/downloads/index.js";await window.DownloadsPage.mount(document.getElementById("page-downloads"));window.ready=true;</script></body></html>` });
     }
     if (path.startsWith("/assets/")) {
@@ -55,7 +55,8 @@ async function fixture(t, { servers = [films, shows], width = 1400, view = "", p
       state.posts.push([name, body]);
       if (name === "act") {
         for (const item of body.items) if (state.queue[item.server]) state.queue[item.server] = state.queue[item.server].filter((one) => one.id !== item.id);
-        return route.fulfill({ json: { ok: true, results: body.items.map((item) => ({ ok: true, server: item.server, ids: [item.id] })) } });
+        const search = (item) => (["search", "episodes", "retry"].includes(body.op) ? { search: { commands: [item.id], items: [item.id], since: "2026-12-27T00:00:00Z" } } : {});
+        return route.fulfill({ json: { ok: true, results: body.items.map((item) => ({ ok: true, server: item.server, ids: [item.id], ...search(item) })) } });
       }
       if (name === "autopilot/preview") return route.fulfill({ json: { ok: true, steps: [{ media: movie(2, "Barbie"), due: 0 }], unread: [], note: "", count: 0 } });
       for (const [key, value] of Object.entries(body)) Object.assign(state.autopilot[key] || {}, value);
@@ -65,7 +66,7 @@ async function fixture(t, { servers = [films, shows], width = 1400, view = "", p
     const item = (id, media, why = "") => ({ id, media, why });
     const json = {
       servers: { servers: state.servers, profiles: [] },
-      queue: { transfers: state.queue[server] },
+      queue: { transfers: state.queue[server] || [] },
       state: { health: [], storage: [{ path: "/media", folders: ["/media"], total: 1000 * GB, free: 400 * GB, reachable: true }] },
       arrivals: { arrivals: server === films.id ? [{ id: 1, media: movie(5, "Arrival"), at: new Date(Date.now() - 7200000).toISOString(), quality: "", watched: false }, { id: 2, media: movie(6, "Dune"), at: new Date(Date.now() - 7300000).toISOString(), quality: "", watched: true }] : [] },
       upcoming: { upcoming: [] },
@@ -73,6 +74,7 @@ async function fixture(t, { servers = [films, shows], width = 1400, view = "", p
       activity: { events: server === films.id ? [{ id: 1, event: "imported", media: movie(5, "Arrival"), at: new Date().toISOString(), quality: "", reason: "" }] : [{ id: 1, event: "failed", media: part(1), at: new Date().toISOString(), quality: "", reason: "Broken" }], page_size: 50, total: 1 },
       next: { shows: [{ server: shows.id, media: { ...part(3) }, episodes: [{ id: 31, season: 1, episode: 4, title: "Part 4" }] }] },
       watchlist: { items: [{ type: "movie", tmdb: 9, title: "Your Name.", year: 2016 }] },
+      search: { done: true, broken: false, found: state.finds.filter((id) => url.searchParams.get("items") === String(id)).map((id) => ({ id, quality: "WEBDL-1080p" })) },
       autopilot: { settings: state.autopilot, limits, running: [], log: [] },
     }[name];
     return route.fulfill({ json: { ok: true, ...json } });
@@ -89,10 +91,19 @@ test("one page follows every server and escapes what they send", async (t) => {
   assert.equal(await page.locator(".dlc-need").count(), 2);
   await page.locator(".dlc-frame").nth(1).click();
   assert.equal(await page.locator(".dlc-stage .dlc-title").textContent(), "Silo");
-  await page.locator('[data-act="server"]').first().click();
+  await page.locator('[data-act="type"][data-value="movie"]').click();
   assert.equal(await page.locator(".dlc-stage .dlc-title").textContent(), "<b>Heat</b>");
   assert.equal(await page.locator(".dlc-need").count(), 1);
   assert.equal(state.calls.filter((name) => name.startsWith("queue")).length, 2);
+});
+
+test("adding a title opens the picker for the chosen kind", async (t) => {
+  const { page } = await fixture(t);
+  const add = page.locator('.dlc-top [data-act="add"]');
+  await add.click();
+  await page.locator('[data-act="type"][data-value="show"]').click();
+  await add.click();
+  assert.deepEqual(await page.evaluate(() => window.calls.map((call) => call.add)), [{ type: "movie", server: "" }, { type: "show", server: "" }]);
 });
 
 test("a stuck download can be replaced, and all of them at once", async (t) => {
@@ -110,7 +121,10 @@ test("watched arrivals stay away and next episodes can be fetched", async (t) =>
   await page.locator('[data-act="watched"]').click();
   assert.equal(await page.locator('[data-slot="ready"] strong').count(), 2);
   await page.locator('[data-act="episodes"]').click();
-  await page.waitForFunction(() => !document.querySelector(".dlc-next"));
+  await page.waitForSelector(".dlc-next.is-searching");
+  assert.equal(await page.locator('[data-act="episodes"]').count(), 0);
+  await page.waitForSelector(".dlc-next.is-none");
+  assert.deepEqual((await calls()).at(-1), { toast: "Nothing found for Silo.", ok: true });
   assert.deepEqual(state.posts, [["act", { op: "episodes", items: [{ server: shows.id, id: 31 }] }]]);
   await page.locator('[data-act="request"]').click();
   assert.deepEqual((await calls()).at(-1), { request: "Your Name.", action: "download" });
@@ -136,23 +150,63 @@ test("the big card does not wait for arrivals that cannot be read", async (t) =>
   assert.equal(await page.locator(".dlc-stage.is-loading").count(), 0);
 });
 
-test("missing titles skip what is on its way", async (t) => {
+test("missing titles skip what is on its way and tell what the search found", async (t) => {
   const { page, state } = await fixture(t, { view: "missing" });
-  await page.waitForSelector(".dlc-miss");
-  await page.waitForFunction(() => document.querySelectorAll(".dlc-miss .dlc-why").length > 1);
-  assert.deepEqual(await page.locator(".dlc-miss-text strong").allTextContents(), ["Alien", "Silo", "Heat"]);
-  assert.equal(await page.locator(".dlc-pick").count(), 2);
-  await page.locator('[data-act="pick-all"]').click();
+  state.finds = [8];
+  await page.waitForSelector(".dlc-tile.is-coming");
+  assert.deepEqual(await page.locator(".dlc-tile>strong").allTextContents(), ["Heat", "Alien", "Silo"]);
+  assert.equal(await page.locator(".dlc-tile input").count(), 2);
+  await page.locator(".dlc-tile input").first().check({ force: true });
+  await page.locator('[data-act="pick-all"]').evaluate((node) => node.click());
   await page.locator('[data-act="search-picked"]').click();
   await page.waitForFunction(() => window.calls.some((call) => call.toast));
   assert.deepEqual(state.posts, [["act", { op: "search", items: [{ server: films.id, id: 8 }, { server: shows.id, id: 21 }, { server: shows.id, id: 22 }] }]]);
-  assert.equal(await page.locator(".dlc-pick input:checked").count(), 0);
+  assert.equal(await page.locator(".dlc-tile input:checked").count(), 0);
+  assert.equal(await page.locator(".dlc-tile.is-searching").count(), 2);
+  await page.waitForFunction(() => window.calls.filter((call) => call.toast).length === 2);
+  assert.equal(await page.evaluate(() => window.calls.at(-1).toast), "Found 1 of 2 titles.");
+  assert.equal(await page.locator(".dlc-tile.is-found>strong").textContent(), "Alien");
+  assert.equal(await page.locator('.dlc-tile.is-none [data-act="releases"]').count(), 1);
+});
+
+test("a title search works on every tab and says when nothing matches", async (t) => {
+  const { page } = await fixture(t);
+  await page.locator("[data-query]").fill("silo");
+  await page.waitForFunction(() => document.querySelector(".dlc-stage .dlc-title").textContent === "Silo");
+  assert.equal(await page.evaluate(() => document.activeElement.matches("[data-query]")), true);
+  await page.locator("#dlc-tab-missing").click();
+  await page.waitForSelector(".dlc-tile");
+  assert.deepEqual(await page.locator(".dlc-tile>strong").allTextContents(), ["Silo"]);
+  await page.locator("[data-query]").fill("<b>x</b>");
+  await page.waitForSelector('[data-act="query-clear"]');
+  assert.match(await page.locator('[data-slot="missing"]').innerText(), /Nothing found for "<b>x<\/b>"/);
+  await page.locator('[data-act="query-clear"]').click();
+  assert.equal(await page.locator(".dlc-tile").count(), 3);
+});
+
+test("a problem opens with everything the server said", async (t) => {
+  const { page, state } = await fixture(t);
+  await page.locator('.dlc-need [data-act="problem"]').first().click();
+  const sheet = page.locator(".dlc-dialog");
+  assert.match(await sheet.innerText(), /Barbie[\s\S]*No seeds[\s\S]*release\.2/);
+  await sheet.locator('[data-act="retry"]').click();
+  await page.waitForFunction(() => window.calls.some((call) => call.toast));
+  assert.equal(await sheet.count(), 0);
+  assert.deepEqual(state.posts, [["act", { op: "retry", items: [{ server: films.id, id: 2 }] }]]);
+});
+
+test("links to other pages lead back, and a page that links here is named", async (t) => {
+  const { page } = await fixture(t, { view: "missing&returnTo=%2Frequests" });
+  assert.equal(await page.locator(".dlc-back").getAttribute("href"), "/requests");
+  await page.locator("#dlc-tab-overview").click();
+  assert.match(page.url(), /#downloads\?returnTo=%2Frequests$/);
+  assert.equal(await page.locator('a[href^="/hub"]').getAttribute("href"), "/hub?returnTo=%2F%23downloads#watchlist");
 });
 
 test("activity can be narrowed to what failed", async (t) => {
   const { page } = await fixture(t, { view: "activity" });
   await page.waitForFunction(() => document.querySelectorAll(".dlc-log").length === 2);
-  await page.locator('[data-filter="failed"]').click();
+  await page.locator('[data-act="event"][data-value="failed"]').click();
   assert.deepEqual(await page.locator(".dlc-log strong").allTextContents(), ["Silo"]);
 });
 
@@ -240,52 +294,45 @@ test("on a phone holding a poster opens its actions and Back closes them", async
 });
 
 test("on a phone missing titles are selected by holding one", async (t) => {
-  const { page, state } = await fixture(t, { phone: true, view: "missing" });
+  const { page, state, calls } = await fixture(t, { phone: true, view: "missing" });
   const { hold } = await finger(page);
-  await page.waitForFunction(() => document.querySelectorAll(".dlc-miss .dlc-why").length > 1);
-  assert.equal(await page.locator(".dlc-pick:visible").count(), 0);
-  await hold(".dlc-miss");
-  await page.locator(".dlc-pick:visible").first().waitFor();
-  assert.equal(await page.locator(".dlc-pick input:checked").count(), 1);
+  const alien = '.dlc-tile[data-hold]:has(strong:text-is("Alien"))';
+  await page.waitForSelector(".dlc-tile.is-coming");
+  assert.equal(await page.locator(".dlc-tile .cw-tl-select:visible").count(), 0);
+  await page.locator(`${alien} .dlc-tile-open`).tap();
+  assert.deepEqual((await calls()).map((call) => call.opened), ["Alien"]);
+  await hold(alien);
+  await page.locator(".dlc-tile .cw-tl-select:visible").first().waitFor();
+  assert.equal(await page.locator(".dlc-tile.is-on").count(), 1);
   await page.goBack();
-  await page.locator(".dlc-pick:visible").first().waitFor({ state: "hidden" });
-  assert.equal(await page.locator(".dlc-pick input:checked").count(), 0);
-  await page.locator('[data-act="picking"]').tap();
-  await page.locator(".dlc-pick:visible").first().tap();
+  await page.waitForFunction(() => !document.querySelector(".dlc-tile.is-on"));
+  await hold(alien);
+  await page.locator('.dlc-tile[data-hold]:has(strong:text-is("Silo")) .dlc-tile-open').tap();
+  assert.equal(await page.locator(".dlc-tile.is-on").count(), 2);
+  assert.equal((await calls()).length, 1);
+  await page.locator(`${alien} .dlc-tile-open`).tap();
   await page.locator('[data-act="search-picked"]').tap();
   await page.waitForFunction(() => window.calls.some((call) => call.toast));
-  assert.deepEqual(state.posts, [["act", { op: "search", items: [{ server: films.id, id: 8 }] }]]);
-  assert.equal(await page.locator(".dlc-pick:visible").count(), 0);
+  assert.deepEqual(state.posts, [["act", { op: "search", items: [{ server: shows.id, id: 21 }, { server: shows.id, id: 22 }] }]]);
+  assert.equal(await page.locator(".cw-selection-bar").count(), 0);
 });
 
-test("on a phone one button chooses the server and tabs remember their place", async (t) => {
-  const { page } = await fixture(t, { phone: true });
-  await page.locator('[data-act="choose-server"]').tap();
-  await page.locator(".cw-card-action-menu [role=menuitem]").nth(1).tap();
-  await page.waitForFunction(() => document.querySelectorAll(".dlc-frame").length !== 2);
-  await page.locator('[data-act="choose-server"]').tap();
-  await page.locator(".cw-card-action-menu [role=menuitem]").first().tap();
-  await page.waitForFunction(() => document.querySelectorAll(".dlc-frame").length === 2);
+test("on a phone the filter menu orders titles and tabs remember their place", async (t) => {
+  const second = { ...films, id: "FILMS:4K", label: "Films · 4K" };
+  const { page, state } = await fixture(t, { phone: true, view: "missing", servers: [films, second, shows] });
+  await page.waitForSelector(".dlc-tile");
+  await page.locator('[data-act="filter-menu"]').tap();
+  assert.match(await page.locator(".cw-card-action-menu").innerText(), /Movies · 4K/);
+  await page.locator(".cw-card-action-menu [role=menuitem]", { hasText: "Title" }).tap();
+  await page.waitForFunction(() => document.querySelector('[data-act="filter-menu"]').innerText.includes("1"));
+  assert.ok(state.calls.filter((name) => name.startsWith("missing")).length >= 5);
+  await page.locator("#dlc-tab-overview").tap();
+  await page.waitForTimeout(300);
   await page.evaluate(() => window.scrollTo(0, 420));
   await page.locator("#dlc-tab-autopilot").tap();
   await page.waitForSelector(".dlc-rule");
   await page.locator("#dlc-tab-overview").tap();
   await page.waitForFunction(() => Math.abs(window.scrollY - 420) < 3);
-});
-
-test("on a phone a whole row opens its title, or ticks it while selecting", async (t) => {
-  const { page, calls } = await fixture(t, { phone: true, view: "missing" });
-  await page.waitForFunction(() => document.querySelectorAll(".dlc-miss .dlc-why").length > 1);
-  const tap = async () => {
-    const box = await page.locator(".dlc-miss").first().boundingBox();
-    await page.touchscreen.tap(box.x + 60, box.y + box.height - 8);
-  };
-  await tap();
-  assert.deepEqual((await calls()).map((call) => call.opened), ["Alien"]);
-  await page.locator('[data-act="picking"]').tap();
-  await tap();
-  assert.equal(await page.locator(".dlc-pick input:checked").count(), 1);
-  assert.equal((await calls()).length, 1);
 });
 
 test("opening the page again without a view shows the overview", async (t) => {

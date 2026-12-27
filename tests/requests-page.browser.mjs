@@ -26,7 +26,7 @@ async function fixture(t, { admin = false, write = true, phone = false, list = s
   page.on("pageerror", (error) => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
   const state = {
-    calls: [], asked: [], posts: [], down: new Set(), again: { ok: true, reason: "" },
+    calls: [], asked: [], posts: [], down: new Set(), again: { ok: true, reason: "", server: FILMS, search: { commands: [1], items: [4], since: "2026-12-27T00:00:00Z" } },
     rows: rows || [row(1, "movie", "<b>Heat</b>"), row(2, "movie", "Barbie"), row(3, "movie", "Dune", { state: "available", have: 1, total: 1 }), row(4, "movie", "Alien"), row(5, "movie", "Avatar", { state: "waiting", date: "2099-01-02" }), row(6, "show", "Silo", { state: "not_monitored" }), row(7, "movie", "Arrival", { state: "available", have: 1, total: 1 })],
     live: { [FILMS]: rows ? [] : [live(1), live(2, { state: "queued" })], [SHOWS]: [] },
     watched: [{ id: 7, left: 0 }],
@@ -37,7 +37,7 @@ async function fixture(t, { admin = false, write = true, phone = false, list = s
     const path = url.pathname;
     if (path === "/requests") {
       return route.fulfill({ contentType: "text/html", body: `<!doctype html><html class="cw-theme-dark" data-cw-theme="flat-dark" data-cw-perm-write="${write ? "on" : "off"}"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/assets/css/pages.css"><link rel="stylesheet" href="/assets/css/page-theme.css"><style>*{box-sizing:border-box}body{margin:0;--cw-page-control-height:38px}main{padding:0 11px}</style></head><body><header><button id="cw-search-button" onclick="calls.push('search')">Search</button></header><main><section id="my-requests" class="cw-my-requests"></section></main>
-        <script>window.calls=[];window.CW=Object.assign(window.CW||{},{ProfileViewAs:{id:${JSON.stringify(viewAs)}},ProfileMediaModal:{canOpen:()=>true,open:(item,options)=>calls.push({opened:item.title,options})},ItemActions:{openHistory:(args)=>calls.push({picker:args.item.title}),downloadError:(code)=>code}});</script>
+        <script>window.calls=[];window.CW=Object.assign(window.CW||{},{ProfileViewAs:{id:${JSON.stringify(viewAs)}},ProfileMediaModal:{canOpen:()=>true,open:(item,options)=>calls.push({opened:item.title,options})},ItemActions:{openDownload:(args)=>calls.push({add:args}),openHistory:(args)=>calls.push({picker:args.item.title}),downloadError:(code)=>code}});</script>
         <script src="/assets/helpers/mobile-experience.js"></script><script src="/assets/helpers/card-actions.js"></script>
         <script type="module">const page=await import("/assets/js/requests/index.js");await page.mount(document.getElementById("my-requests"),{notify:(text,ok=true)=>calls.push({toast:text,ok})});window.ready=true;</script></body></html>` });
     }
@@ -66,6 +66,7 @@ async function fixture(t, { admin = false, write = true, phone = false, list = s
       mine: { servers: list, admin, now, cut: false, requests: mine, people: admin ? [{ id: "admin", label: "", avatar: "" }, { id: "p:a", label: "Alice", avatar: "" }, { id: "p:b", label: "Bob", avatar: "" }] : [] },
       live: { downloads: state.live[server] },
       check: { requests: mine.filter((one) => one.server === server && (!ids || ids.includes(one.id))), left: 0, error: "" },
+      search: { done: true, broken: false, found: [] },
       watched: { requests: state.watched },
       next: { shows: rows ? [] : [{ server: SHOWS, media: { type: "show", tmdb: 70, title: "Severance", season: 1, episode: 3 }, episodes: [{ id: 41, season: 1, episode: 4, title: "Four" }] }] },
       watchlist: { items: [{ type: "movie", tmdb: 1, title: "Heat" }, { type: "movie", tmdb: 90, title: "Your Name.", year: 2016 }] },
@@ -117,7 +118,7 @@ test("opening, asking again and removing a title", async (t) => {
   await page.locator('[data-slot="wrong"] [data-act="again"]').click();
   await page.locator('[data-slot="ideas"] [data-act="request"]').click();
   await page.locator('.dlc-top [data-act="ask"]').click();
-  assert.deepEqual(await calls(), [{ opened: "Alien", options: { downloads: {} } }, { opened: "Dune", options: {} }, { picker: "Silo" }, { picker: "Your Name." }, "search"]);
+  assert.deepEqual(await calls(), [{ opened: "Alien", options: { downloads: {} } }, { opened: "Dune", options: {} }, { picker: "Silo" }, { picker: "Your Name." }, { add: { type: "movie" } }]);
   await page.locator('[data-slot="ideas"] [data-act="episodes"]').click();
   await page.waitForFunction(() => window.calls.some((call) => call.toast));
   assert.deepEqual(state.posts, [["episodes", { episodes: [{ server: SHOWS, id: 41 }] }]]);
@@ -127,6 +128,8 @@ test("opening, asking again and removing a title", async (t) => {
   await page.getByRole("menuitem", { name: "Search again now" }).click();
   await page.waitForFunction(() => window.calls.filter((call) => call.toast).length === 2);
   assert.deepEqual(state.posts.at(-1), ["again", { id: 4 }]);
+  await page.waitForSelector('[data-slot="looking"] .dlc-verdict');
+  await page.waitForFunction(() => window.calls.at(-1).toast === "Nothing found for Alien.");
   await page.locator('[data-slot="looking"] .req-card').hover();
   await page.locator('[data-slot="looking"] [data-act="menu"]').click();
   await page.getByRole("menuitem", { name: "Remove from the list" }).click();
@@ -141,7 +144,7 @@ test("a server that does not answer keeps the last known list", async (t) => {
   state.down.add(FILMS);
   await page.locator('[data-act="refresh"]').click();
   await page.waitForSelector(".req-notice p");
-  assert.match(await page.locator(".req-notice").innerText(), /Films does not answer right now/);
+  assert.match(await page.locator(".req-notice").innerText(), /Movies does not answer right now/);
   assert.deepEqual(await titles(page, "ready"), ["Dune"]);
   state.down.clear();
   await page.locator('[data-act="reload"]').click();
@@ -168,11 +171,13 @@ test("an administrator can switch to everyone and pick one person", async (t) =>
   const rows = [row(1, "movie", "Heat", { owner: "admin" }), row(2, "movie", "Dune", { owner: "p:b", mine: false }), row(3, "movie", "Alien", { owner: "p:a", mine: false })];
   const { page, state } = await fixture(t, { admin: true, rows });
   assert.deepEqual(await titles(page, "looking"), ["Heat"]);
-  await page.locator('[data-everyone="true"]').click();
+  await page.locator('[data-act="scope"][data-value="everyone"]').click();
   await page.waitForFunction(() => document.querySelectorAll('[data-slot="looking"] .req-card').length === 3);
-  assert.deepEqual(await page.locator('[data-act="person"]').allInnerTexts().then((all) => all.map((text) => text.split("\n").at(-1))), ["Administrator", "Alice", "Bob"]);
+  await page.locator('[data-act="filter-menu"]').click();
+  const people = page.getByRole("menuitem");
+  assert.deepEqual(await people.allInnerTexts().then((all) => all.map((text) => text.split("\n").at(-1))), ["Everyone", "Administrator", "Alice", "Bob"]);
   assert.equal(await page.locator('[data-slot="ideas"]').isVisible(), false);
-  await page.locator('[data-person="p:b"]').click();
+  await people.last().click();
   assert.deepEqual(await titles(page, "looking"), ["Dune"]);
   assert.ok(state.calls.includes(`check ${FILMS} true`));
 });

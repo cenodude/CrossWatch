@@ -2,7 +2,7 @@
 /* CrossWatch - Downloads page markup */
 /* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
-import { episodeRange, groupLog, groupProgress, isoDay, mediaKey } from "./model.js";
+import { episodeRange, groupLog, groupProgress, isoDay, mediaKey, shortRange } from "./model.js";
 
 const I18N = () => globalThis.window?.CW?.I18n || globalThis.window?.__cwI18n;
 export const T = (key, vars) => I18N()?.t?.(key, vars) ?? key;
@@ -12,10 +12,9 @@ export const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => ({
 export const icon = (name) => `<span class="material-symbols-rounded" aria-hidden="true">${esc(name)}</span>`;
 
 const FILM = 24;
-const EPISODE_CHIPS = 10;
 const HELP = /^https:\/\/wiki\.servarr\.com\//;
-const number = (value, digits = 0) => new Intl.NumberFormat(I18N()?.locale || undefined, { maximumFractionDigits: digits }).format(value);
-const when = (options) => window.CW?.ProfileDateTime?.formatter?.(options) || new Intl.DateTimeFormat(I18N()?.locale || undefined, options);
+export const number = (value, digits = 0) => new Intl.NumberFormat(I18N()?.locale || undefined, { maximumFractionDigits: digits }).format(value);
+export const when = (options) => window.CW?.ProfileDateTime?.formatter?.(options) || new Intl.DateTimeFormat(I18N()?.locale || undefined, options);
 
 export function sizeText(bytes) {
   const gb = (Number(bytes) || 0) / 1024 ** 3;
@@ -49,15 +48,48 @@ export const BLANK = "/assets/img/placeholder_poster.svg?v=2";
 const poster = (media, size = "w342") => media?.tmdb ? `/art/tmdb/${kindOf(media)}/${encodeURIComponent(media.tmdb)}?fallback=2&size=${size}${choice(media)}` : BLANK;
 export const backdrop = (media, size = "w1280") => media?.tmdb ? `/art/tmdb/${kindOf(media)}/${encodeURIComponent(media.tmdb)}?fallback=2&kind=backdrop&av=${document.documentElement.dataset.cwArt || "t"}&size=${size}${choice(media)}` : "";
 export const cover = (media, size, attrs = "") => `<img src="${esc(poster(media, size))}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${BLANK}'"${attrs}>`;
-const logoOf = (server) => {
-  const src = window.CW?.ProviderMeta?.logoPath?.(server.kind) || "";
-  return src ? `<img src="${esc(src)}" alt="">` : icon("dns");
-};
+const src = (server) => window.CW?.ProviderMeta?.logoPath?.(server.kind) || "";
+export const logoOf = (server) => (src(server) ? `<img src="${esc(src(server))}" alt="">` : icon(server.media_type === "movie" ? "movie" : "live_tv"));
+export const kindName = (type) => T(type === "movie" ? "common.media.movies" : "common.media.shows");
+
+export const ownName = (server) => String(server?.label || "").split(" · ").slice(1).join(" · ");
+
+export function serverName(server, servers = []) {
+  const same = servers.filter((row) => row.media_type === server?.media_type).length > 1;
+  return server ? [kindName(server.media_type), same ? ownName(server) : ""].filter(Boolean).join(" · ") : "";
+}
 
 export const data = (values) => Object.entries(values).map(([key, value]) => (value == null || value === "" ? "" : ` data-${key}="${esc(value)}"`)).join("");
-export function button(act, symbol, label, values = {}, { primary = false, quiet = false, only = false, busy = false, key = "", menu = false, title = "" } = {}) {
-  const cls = ["dlc-btn", primary && "is-primary", quiet && "is-quiet", only && "is-icon", busy && "is-busy"].filter(Boolean).join(" ");
-  return `<button type="button" class="${cls}" data-act="${act}"${data({ ...values, key })}${busy ? " disabled" : ""}${menu ? ' aria-haspopup="menu"' : ""}${only ? ` aria-label="${esc(label)}" title="${esc(label)}"` : title ? ` title="${esc(title)}"` : ""}>${symbol ? icon(busy ? "progress_activity" : symbol) : ""}${only ? "" : `<span>${esc(label)}</span>`}</button>`;
+export function button(act, symbol, label, values = {}, { primary = false, quiet = false, only = false, busy = false, key = "", menu = false, danger = false, cls = "" } = {}) {
+  const names = ["cw-btn", primary && "primary", quiet && "is-quiet", only && "is-icon", busy && "is-busy", danger && "is-danger", cls].filter(Boolean).join(" ");
+  return `<button type="button" class="${names}" data-act="${act}"${data({ ...values, key })}${busy ? " disabled" : ""}${menu ? ' aria-haspopup="menu"' : ""}${only ? ` aria-label="${esc(label)}" title="${esc(label)}"` : ""}>${symbol ? icon(busy ? "progress_activity" : symbol) : ""}${only ? "" : `<span>${esc(label)}</span>`}</button>`;
+}
+
+export function chips(act, entries, current, label) {
+  return `<div class="cw-hub-records-chips" role="group" aria-label="${esc(label)}">${entries.map(({ value, text, logo = "", count = "" }) => `<button type="button" class="${value === current ? "active" : ""}" data-act="${act}" data-value="${esc(value)}" data-key="${act}-${esc(value)}" aria-pressed="${value === current}">${logo}<span>${esc(text)}</span>${count === "" ? "" : `<strong>${esc(count)}</strong>`}</button>`).join("")}</div>`;
+}
+
+export function typeChips(servers, current) {
+  const of = (type) => servers.find((server) => server.media_type === type);
+  if (!of("movie") || !of("show")) return "";
+  return chips("type", [{ value: "", text: T("profile.types.all") }, ...["movie", "show"].map((type) => ({ value: type, text: kindName(type), logo: logoOf(of(type)) }))], current, T("tracker.filters.type"));
+}
+
+export function toolbar({ filters = true } = {}) {
+  return `<div class="cw-hub-records dlc-tools" data-tools><label class="cw-hub-records-search">${icon("search")}<input type="search" data-query data-key="query" enterkeyhint="search" autocomplete="off" placeholder="${esc(P("find"))}" aria-label="${esc(P("find"))}">${filters ? '<span class="dlc-filter" data-slot="filter" hidden></span>' : ""}</label>
+    <div class="dlc-tools-chips dlc-scroll"><div data-slot="types" hidden></div><div data-slot="views" hidden></div></div></div>`;
+}
+
+export const filterButton = (count, { act = "filter-menu", popup = "menu" } = {}) => `<button type="button" class="cw-hub-mobile-filter" data-act="${act}" data-key="${act}" aria-haspopup="${popup}" aria-label="${esc(count ? `${T("common.labels.filters")}: ${count}` : T("common.labels.filters"))}">${icon("filter_list")}${count ? `<span>${count}</span>` : ""}</button>`;
+
+export function figures(rows) {
+  return rows.filter((row) => row.text).map(({ symbol, text, label, act = "", bad = false }) => act
+    ? `<button type="button" class="dlc-figure${bad ? " is-bad" : ""}" data-act="${act}" data-key="figure-${act}" aria-label="${esc(label)}" title="${esc(label)}">${icon(symbol)}<b>${esc(text)}</b></button>`
+    : `<span class="dlc-figure" title="${esc(label)}">${icon(symbol)}<b aria-label="${esc(label)}">${esc(text)}</b></span>`).join("");
+}
+
+export function backLink(back) {
+  return back ? `<a class="cw-page-back dlc-back" href="${esc(back.href)}">${icon("arrow_back")}${esc(back.label)}</a>` : "";
 }
 
 export const code = (part) => `S${part.season}.E${part.episode}`;
@@ -78,6 +110,11 @@ export const titleButton = (media, label, part, cls = "dlc-link", key = "") => m
   ? `<button type="button" class="${cls}" data-act="open"${data({ ...openData(media, part), key })}>${esc(label)}</button>`
   : `<span>${esc(label)}</span>`;
 
+export function returning(href, from) {
+  const [path, hash = ""] = href.split("#");
+  return `${path}?returnTo=${encodeURIComponent(from)}${hash ? `#${hash}` : ""}`;
+}
+
 export const heading = (label, extra = "") => `<div class="dlc-head"><h2>${esc(label)}</h2>${extra}</div>`;
 
 const STATE = {
@@ -95,7 +132,7 @@ const askedBy = (transfers) => {
   return names.length ? P("askedBy", { names: names.join(", ") }) : "";
 };
 
-export function stage(group, { many, busy, swipe = false }) {
+export function stage(group, { place = "", busy, swipe = false }) {
   const { server, media, transfers } = group;
   const lead = transfers[0];
   const name = media.title || lead.name;
@@ -103,7 +140,7 @@ export function stage(group, { many, busy, swipe = false }) {
   const lines = transfers.length > 1
     ? `<ul class="dlc-lines">${transfers.slice(0, 5).map((row) => `<li data-line="${esc(row.key)}"><span class="dlc-line-name">${esc(partsText(media, row.episodes) || row.name)}</span><span class="dlc-track"><i></i></span><b></b></li>`).join("")}${transfers.length > 5 ? `<li class="is-more">${esc(P("moreCount", { count: transfers.length - 5 }))}</li>` : ""}</ul>`
     : `<div class="dlc-track is-main" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(name)}"><i></i></div>`;
-  const facts = [transfers.length === 1 ? lead.quality : "", sizeText(group.size), transfers.length === 1 ? lead.indexer : "", many ? server.label : "", askedBy(transfers)].filter(Boolean);
+  const facts = [transfers.length === 1 ? lead.quality : "", sizeText(group.size), transfers.length === 1 ? lead.indexer : "", place, askedBy(transfers)].filter(Boolean);
   const now = lead.state === "delayed" ? button("now", "bolt", P("getNow"), { server: server.id, id: lead.id }, { primary: true, busy: busy(`now|${server.id}|${lead.id}`), key: "stage-now" }) : "";
   return `<article class="dlc-stage is-live is-${esc(group.state)}"${swipe ? " data-no-swipe" : ""}>${art(backdrop(media), "dlc-stage-art")}
     <div class="dlc-stage-body">
@@ -112,7 +149,6 @@ export function stage(group, { many, busy, swipe = false }) {
       <p class="dlc-stage-sub">${esc(partsText(media, group.episodes))}</p>
       ${transfers.length === 1 && media.title ? `<p class="dlc-release" title="${esc(lead.name)}">${esc(lead.name)}</p>` : ""}
       <p class="dlc-facts">${facts.map((text) => `<span>${esc(text)}</span>`).join("")}</p>
-      ${lead.state === "delayed" ? `<p class="dlc-stage-sub">${esc(P("delayedHint"))}</p>` : ""}
     </div>
     <div class="dlc-stage-foot"><div class="dlc-figures"><strong data-percent></strong><span data-left></span><span data-speed></span></div>${lines}
       <div class="dlc-stage-tools">${now}${button("transfer-menu", "more_horiz", `${name}: ${PANEL("more")}`, { group: group.key }, { quiet: true, only: true, menu: true, key: "stage-menu" })}</div>
@@ -127,7 +163,7 @@ export function idleStage({ arrival, coming, scenery, today }) {
     <div class="dlc-stage-body">
       <p class="dlc-state">${icon(arrival ? "download_done" : "bedtime")}<span>${esc(arrival ? P("lastArrival", { when: agoText(arrival.at) }) : P("idle"))}</span></p>
       <h2>${title}</h2>
-      <p class="dlc-stage-sub">${esc(arrival ? partsText(arrival.media, arrival.episodes) : P("idleHint"))}</p>
+      ${arrival ? `<p class="dlc-stage-sub">${esc(partsText(arrival.media, arrival.episodes))}</p>` : ""}
     </div>
     <div class="dlc-stage-foot">${next ? `<p class="dlc-stage-next">${icon("event_upcoming")}<span>${esc(next)}</span></p>` : ""}</div></article>`;
 }
@@ -141,25 +177,59 @@ export function film(groups, active) {
 
 const PROBLEM_ICONS = { dangerous: "gpp_maybe", space: "hard_drive", path: "folder_off", client: "cloud_off", already: "check_circle", match: "help", waiting: "hourglass_top", files: "draft", metadata: "link_off", stalled: "signal_disconnected", failed: "error", import: "drive_file_move", unknown: "error" };
 
-export function problemRow({ server, transfer }, { busy }) {
+function needCard({ art: mark, title, sub, text, act, values, tools }) {
+  return `<li class="dlc-need" data-hold data-act="${act}"${data(values)}>${mark}
+    <div class="dlc-need-text"><strong><button type="button" class="dlc-link" data-act="${act}"${data({ ...values, key: `${act}-${Object.values(values).join("|")}` })} aria-haspopup="dialog">${esc(title)}</button></strong>${sub ? `<small>${esc(sub)}</small>` : ""}<p>${esc(text)}</p></div>
+    <div class="dlc-need-tools">${tools}</div></li>`;
+}
+
+const FIXES = { retry: ["autorenew", "getAnother"], remove: ["delete", "remove"] };
+const problemText = ({ server, transfer }) => P(`problem.${transfer.problem.code}`, { name: server.name || server.label });
+
+export function problemRow(row, { busy }) {
+  const { server, transfer } = row;
   const { media, problem } = transfer;
   const name = media.title || transfer.name;
   const values = { server: server.id, id: transfer.id };
   const key = `${server.id}|${transfer.id}`;
   const working = ["retry", "remove", "cancel"].some((op) => busy(`${op}|${key}`));
-  const main = problem.fix === "retry" ? button("retry", "autorenew", P("getAnother"), values, { busy: working, key: `fix-${key}` })
-    : problem.fix === "remove" ? button("remove", "delete", P("remove"), values, { busy: working, key: `fix-${key}` }) : "";
-  return `<li class="dlc-need" data-hold><span class="dlc-need-art">${cover(media, "w154")}${icon(PROBLEM_ICONS[problem.code] || "error")}</span>
-    <div class="dlc-need-text"><strong>${titleButton(media, name, transfer.episodes?.[0], "dlc-link", `need-${key}`)}</strong><small>${esc([partsText(media, transfer.episodes), askedBy([transfer])].filter(Boolean).join(" · "))}</small>
-      <p>${esc(P(`problem.${problem.code}`, { name: server.label }))}</p>
-      ${problem.text ? `<details><summary data-key="why-${esc(key)}">${esc(P("saidBy", { name: server.label }))}</summary><p>${esc(problem.text)}</p></details>` : ""}</div>
-    <div class="dlc-need-tools">${main}${button("problem-menu", "more_horiz", `${name}: ${PANEL("more")}`, values, { quiet: true, only: true, menu: true, key: `menu-${key}` })}</div></li>`;
+  const fix = FIXES[problem.fix];
+  return needCard({
+    art: `<span class="dlc-need-art">${cover(media, "w342")}${icon(PROBLEM_ICONS[problem.code] || "error")}</span>`, title: name, act: "problem", values,
+    sub: [partsText(media, transfer.episodes), askedBy([transfer])].filter(Boolean).join(" · "), text: problemText(row),
+    tools: `${fix ? button(problem.fix, fix[0], P(fix[1]), values, { busy: working, key: `fix-${key}` }) : button("problem", "info", P("details"), values, { key: `fix-${key}` })}${button("problem-menu", "more_horiz", `${name}: ${PANEL("more")}`, values, { quiet: true, only: true, menu: true, key: `menu-${key}` })}`,
+  });
 }
 
-export function noticeRow({ server, symbol, title, text = "", action = "", notes = [] }) {
-  const link = (row, cls = "") => HELP.test(row.help) ? `<a class="${cls}" href="${esc(row.help)}" target="_blank" rel="noopener noreferrer">${icon("open_in_new")}<span>${esc(P("howToFix"))}</span></a>` : "";
-  const lines = notes.length > 1 ? `<ul class="dlc-notes">${notes.map((row) => `<li>${esc(row.text)} ${link(row)}</li>`).join("")}</ul>` : `<p>${esc(text || notes[0]?.text)}</p>`;
-  return `<li class="dlc-need is-notice"><span class="dlc-need-mark">${server ? logoOf(server) : icon(symbol)}</span><div class="dlc-need-text"><strong>${esc(title)}</strong>${lines}</div><div class="dlc-need-tools">${action}${notes.length === 1 ? link(notes[0], "dlc-btn is-quiet") : ""}</div></li>`;
+export function noticeRow({ id, server, symbol, title, text = "", action = "", notes = [] }) {
+  return needCard({
+    art: `<span class="dlc-need-mark">${server ? logoOf(server) : icon(symbol)}</span>`, title, act: "notice", values: { notice: id }, sub: notes.length > 1 ? P("notices", { count: notes.length }) : "", text: text || notes[0]?.text,
+    tools: action || button("notice", "info", P("details"), { notice: id }, { key: `notice-${id}` }),
+  });
+}
+
+function sheet({ head, title, sub, symbol, state, lead, body, foot }) {
+  return `<article class="dlc-sheet">${head}<div class="dlc-sheet-head"><p class="dlc-state">${icon(symbol)}<span>${esc(state)}</span></p><h2 tabindex="-1">${esc(title)}</h2>${sub ? `<p>${esc(sub)}</p>` : ""}<button type="button" class="cw-tool-close" data-act="sheet-close" aria-label="${esc(T("common.actions.close"))}">${icon("close")}</button></div>
+    <div class="dlc-sheet-body">${lead ? `<p class="dlc-sheet-lead">${esc(lead)}</p>` : ""}${body}</div>${foot ? `<footer class="dlc-sheet-foot">${foot}</footer>` : ""}</article>`;
+}
+
+const said = (server, rows) => `<section class="dlc-said"><h3>${logoOf(server)}${esc(P("saidBy", { name: server.label }))}</h3>${rows.map((row) => `<p>${esc(row.text)}${HELP.test(row.help) ? `<a href="${esc(row.help)}" target="_blank" rel="noopener noreferrer">${icon("open_in_new")}${esc(P("howToFix"))}</a>` : ""}</p>`).join("")}</section>`;
+
+export function problemSheet(row, place) {
+  const { server, transfer } = row;
+  const { media, problem } = transfer;
+  const values = { server: server.id, id: transfer.id };
+  const facts = [["release", transfer.name], ["quality", transfer.quality], ["size", sizeText(transfer.size)], ["indexer", transfer.indexer], ["client", transfer.client], ["place", place]].filter(([, value]) => value);
+  const order = problem.fix === "remove" ? ["remove", "retry"] : ["retry", "remove"];
+  return sheet({
+    head: art(backdrop(media, "w780"), "dlc-sheet-art"), title: media.title || transfer.name, sub: partsText(media, transfer.episodes), symbol: PROBLEM_ICONS[problem.code] || "error", state: P("needsYou"), lead: problemText(row),
+    body: `${problem.text ? said(server, [problem]) : ""}<dl class="dlc-details">${facts.map(([name, value]) => `<div><dt>${esc(P(`detail.${name}`))}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>`,
+    foot: `${media.tmdb ? button("open", "info", P("openTitle"), openData(media, transfer.episodes?.[0]), { cls: "is-first" }) : ""}${order.reverse().map((op) => button(op, FIXES[op][0], P(FIXES[op][1]), values, { primary: op === problem.fix })).join("")}`,
+  });
+}
+
+export function noticeSheet({ server, symbol, title, text = "", action = "", notes = [] }) {
+  return sheet({ head: "", title, symbol: symbol || "error", state: P("needsYou"), lead: text, body: server && notes.length ? said(server, notes) : "", foot: action });
 }
 
 export function needs(rows, fixable, total, { busy }) {
@@ -171,16 +241,12 @@ export function needs(rows, fixable, total, { busy }) {
 export function ready({ groups, hidden }, { fresh, watched }) {
   if (!groups.length && !hidden) return "";
   const toggle = hidden || watched ? button("watched", watched ? "visibility_off" : "visibility", watched ? P("hideWatched") : P("showWatched", { count: hidden }), {}, { quiet: true, key: "watched" }) : "";
-  if (!groups.length) return `${heading(P("ready"), toggle)}<p class="dlc-quiet">${esc(P("readyDone"))}</p>`;
-  return `${heading(P("ready"), toggle)}<ol class="dlc-shelf dlc-scroll" data-scroll="ready">${groups.map((group) => `<li class="${fresh.has(group.key) ? "is-fresh" : ""}${group.watched ? " is-watched" : ""}"><button type="button" class="dlc-poster" data-act="open"${data({ ...openData(group.media, group.episodes[0]), key: `ready-${group.key}` })}>
-    <span class="dlc-poster-art">${cover(group.media)}${group.episodes.length > 1 ? `<b>${number(group.episodes.length)}</b>` : ""}</span><strong>${esc(group.media.title)}</strong><small>${esc(readyText(group))}</small><small>${esc(agoText(group.at))}</small></button></li>`).join("")}</ol>`;
-}
-
-function readyText({ media, episodes }) {
-  if (media.type === "movie") return media.year ? String(media.year) : "";
-  const range = episodeRange(episodes);
-  if (!range) return "";
-  return range.count === 1 ? code(range.first) : range.unbroken ? `${code(range.first)}-E${range.last.episode}` : T("profile.media.count.episode", { count: range.count });
+  if (!groups.length) return heading(P("ready"), toggle);
+  return `${heading(P("ready"), toggle)}<ol class="dlc-shelf dlc-scroll" data-scroll="ready">${groups.map((group) => {
+    const part = shortRange(group.episodes);
+    return `<li class="${fresh.has(group.key) ? "is-fresh" : ""}${group.watched ? " is-watched" : ""}"><button type="button" class="dlc-poster" data-act="open"${data({ ...openData(group.media, group.episodes[0]), key: `ready-${group.key}` })}>
+      <span class="dlc-poster-art">${cover(group.media)}${part ? `<b>${esc(part)}</b>` : ""}</span><strong>${esc(group.media.title)}</strong><small>${esc(agoText(group.at))}</small></button></li>`;
+  }).join("")}</ol>`;
 }
 
 export function dayName(day, today, inline = false) {
@@ -204,84 +270,134 @@ export function comingUp(days, today) {
     const text = step ? PANEL(step[1]) : row.count > 1 ? T("profile.media.count.episode", { count: row.count }) : code(media);
     return `<li class="${row.have ? "is-have" : ""}"><button type="button" class="dlc-date" data-act="open"${data({ ...openData(media, row.episodes[0]), key: `day-${row.step}-${mediaKey(media)}-${media.season ?? ""}-${media.episode ?? ""}` })}>${cover(media, "w154")}<span><strong>${esc(media.title)}</strong><small>${step ? icon(step[0]) : ""}${esc(text)}</small>${row.have ? `<small>${icon("download_done")}${esc(P("have"))}</small>` : time ? `<small>${esc(time)}</small>` : ""}</span></button></li>`;
   };
-  return `${heading(P("comingUp"), `<a class="dlc-btn is-quiet" href="/calendar">${icon("calendar_month")}<span>${esc(P("fullCalendar"))}</span></a>`)}<ol class="dlc-days dlc-scroll" data-scroll="days">${days.map(({ day, rows }) => {
+  return `${heading(P("comingUp"), `<a class="cw-btn is-quiet" href="${returning("/calendar", "/#downloads")}">${icon("calendar_month")}<span>${esc(P("fullCalendar"))}</span></a>`)}<ol class="dlc-days dlc-scroll" data-scroll="days">${days.map(({ day, rows }) => {
     const at = new Date(`${day}T12:00:00Z`);
     const short = new Intl.DateTimeFormat(I18N()?.locale || undefined, { weekday: "short", timeZone: "UTC" }).format(at);
     return `<li class="dlc-day${rows.length ? "" : " is-empty"}${day === today ? " is-today" : ""}"><div class="dlc-day-head"><b>${at.getUTCDate()}</b><span>${esc(rows.length ? dayName(day, today) : short)}</span></div>${rows.length ? `<ul>${rows.map(card).join("")}</ul>` : ""}</li>`;
   }).join("")}</ol>`;
 }
 
-export function worth(shows, watchlist, { busy, follows }) {
-  const next = shows.map((show) => {
-    const { media, episodes } = show;
-    const first = episodes[0];
-    const key = `episodes|${show.server}|${media.tmdb}`;
-    return `<li class="dlc-next">${art(backdrop(media, "w780"), "dlc-next-art")}<div class="dlc-next-text"><strong>${titleButton(media, media.title, first, "dlc-link", `next-${media.tmdb}`)}</strong><span>${esc(P("nextEpisode", { episode: `${code(first)}${first.title ? ` · ${first.title}` : ""}` }))}</span><small>${esc(P("watchedUpTo", { episode: code(media) }))}</small></div>${button("episodes", "download", P("getEpisodes", { count: episodes.length }), { server: show.server, tmdb: media.tmdb }, { primary: true, busy: busy(key), key: `get-${media.tmdb}` })}</li>`;
-  }).join("");
-  const wanted = watchlist.map((item) => `<li><div class="dlc-poster"><span class="dlc-poster-art">${cover(item)}${button("request", "download", `${T("library.downloads.action")}: ${item.title}`, openData(item), { only: true, key: `want-${item.type}-${item.tmdb}` })}</span><strong>${titleButton(item, item.title, null, "dlc-link", `wanttitle-${item.type}-${item.tmdb}`)}</strong><small>${esc(item.year || "")}</small></div></li>`).join("");
-  return `${next ? `<section>${heading(P("keepWatching"))}<p class="dlc-quiet">${esc(follows ? P("keepWatchingFor", { name: follows }) : P("keepWatchingHint"))}</p><ul class="dlc-nexts" data-scroll="nexts">${next}</ul></section>` : ""}
-    ${wanted ? `<section>${heading(P("fromWatchlist"), `<a class="dlc-btn is-quiet" href="/hub#watchlist">${icon("bookmark")}<span>${esc(P("wholeWatchlist"))}</span></a>`)}<ol class="dlc-shelf dlc-scroll" data-scroll="wanted">${wanted}</ol></section>` : ""}`;
+export function nextCard({ server, media, episodes }, { busy, mark, write = true }) {
+  const first = episodes[0];
+  const tool = !write || mark?.state === "found" ? "" : mark?.state === "searching" ? button("", "search", P("looking"), {}, { busy: true })
+    : mark?.state === "none" ? button("releases", "manage_search", PANEL("pickRelease"), openData(media, first), { key: `releases-${media.tmdb}` })
+    : button("episodes", "download", P("getEpisodes", { count: episodes.length }), { server, tmdb: media.tmdb }, { primary: true, busy: busy(`episodes|${server}|${media.tmdb}`), key: `get-${media.tmdb}` });
+  return `<li class="dlc-next${mark ? ` is-${mark.state}` : ""}">${art(backdrop(media, "w780"), "dlc-next-art")}<div class="dlc-next-text"><strong>${titleButton(media, media.title, first, "dlc-link", `next-${media.tmdb}`)}</strong><span>${esc(P("nextEpisode", { episode: `${code(first)}${first.title ? ` · ${first.title}` : ""}` }))}</span>${mark && mark.state !== "searching" ? `<span class="dlc-verdict">${esc(markText(mark))}</span>` : ""}</div>${tool}</li>`;
 }
 
-export function storage(rows) {
+export function wantedShelf(items, write = true) {
+  return `<ol class="dlc-shelf dlc-scroll" data-scroll="wanted">${items.map((item) => `<li><div class="dlc-poster"><span class="dlc-poster-art">${cover(item)}${write ? button("request", "download", `${T("library.downloads.action")}: ${item.title}`, openData(item), { only: true, key: `want-${item.type}-${item.tmdb}` }) : ""}</span><strong>${titleButton(item, item.title, null, "dlc-link", `wanttitle-${item.type}-${item.tmdb}`)}</strong><small>${esc(item.year || "")}</small></div></li>`).join("")}</ol>`;
+}
+
+export function worth(shows, watchlist, { busy, marks, from = "/#downloads", title = P("keepWatching"), wantedTitle = P("fromWatchlist"), write = true }) {
+  const next = write ? shows.map((show) => nextCard(show, { busy, mark: marks.get(`next|${show.server}|${show.media.tmdb}`) })).join("") : "";
+  return `${next ? `<section>${heading(title)}<ul class="dlc-nexts" data-scroll="nexts">${next}</ul></section>` : ""}
+    ${watchlist.length ? `<section>${heading(wantedTitle, `<a class="cw-btn is-quiet" href="${returning("/hub#watchlist", from)}">${icon("bookmark")}<span>${esc(P("wholeWatchlist"))}</span></a>`)}${wantedShelf(watchlist, write)}</section>` : ""}`;
+}
+
+export function markText(mark) {
+  if (mark.state === "searching") return P("looking");
+  if (mark.state === "broken") return P("notFinished");
+  if (mark.state === "none") return P("nothingFound");
+  return mark.total > 1 && mark.found < mark.total ? P("foundPart", { found: mark.found, count: mark.total }) : [P("eventGrabbed"), mark.quality].filter(Boolean).join(" · ");
+}
+
+export function searchText({ groups, found, broken }) {
+  const [only] = groups;
+  if (groups.length === 1) return P(found ? "foundOne" : broken ? "brokenOne" : "foundNone", { title: only.title });
+  return !found && broken ? P("brokenMany") : P(found ? "foundSome" : "foundNoneMany", { found, count: groups.length });
+}
+
+export function storage(rows, servers) {
   if (!rows.length) return "";
   return `${heading(P("storage"))}<ul class="dlc-disks">${rows.map((row) => {
     const used = row.total ? Math.max(0, Math.min(100, ((row.total - row.free) * 100) / row.total)) : 0;
     const coming = row.total ? Math.min(100 - used, (row.coming * 100) / row.total) : 0;
-    const names = [...new Set(row.servers.map((server) => server.label))].join(", ");
+    const names = [...new Set(row.servers.map((server) => serverName(server, servers)))].join(", ");
     const text = !row.reachable ? P("diskGone") : row.total ? P("diskFree", { free: sizeText(row.free) || "0", total: sizeText(row.total) }) : P("diskFreeOnly", { free: sizeText(row.free) || "0" });
     return `<li class="${row.low || !row.reachable ? "is-low" : ""}"><div><strong title="${esc(row.folders.join("\n"))}">${esc(row.folders.length === 1 ? row.folders[0] : row.path)}</strong><small>${esc(names)}</small></div>${row.total ? `<span class="dlc-disk" aria-hidden="true"><i style="width:${used.toFixed(2)}%"></i><i class="is-coming" style="width:${coming.toFixed(2)}%"></i></span>` : ""}<p>${esc(text)}${row.coming ? ` ${esc(P("diskComing", { size: sizeText(row.coming) }))}` : ""}</p></li>`;
   }).join("")}</ul>`;
 }
 
-export function serverChips(servers, { only, errors, loading }) {
-  return servers.map((server) => {
-    const error = errors.get(server.id);
-    const text = error ? T("library.downloads.unavailable") : server.setup_needed ? T("library.downloads.setupNeeded") : loading(server.id) ? P("connecting") : P("connected");
-    return `<button type="button" class="dlc-server${error ? " is-down" : ""}" data-act="server" data-server="${esc(server.id)}" data-key="server-${esc(server.id)}" aria-pressed="${only === server.id}" title="${esc(`${server.label}: ${text}`)}">${logoOf(server)}<span>${esc(server.label)}</span>${error || server.setup_needed ? icon("error") : ""}<span class="dlc-sr">${esc(text)}</span></button>`;
-  }).join("");
+const WHY = { watching: ["play_circle", "whyWatching"], watchlist: ["bookmark", "whyWatchlist"] };
+const LATER = 300;
+
+function outText(day, today) {
+  if (!day || day < today) return P("noDate");
+  const at = new Date(`${day}T12:00:00Z`);
+  const far = at - new Date(`${today}T12:00:00Z`) > LATER * 86400000;
+  return new Intl.DateTimeFormat(I18N()?.locale || undefined, { day: "numeric", month: "short", ...(far ? { year: "numeric" } : {}), timeZone: "UTC" }).format(at);
 }
 
-const WHY = { watching: ["play_circle", "whyWatching"], watchlist: ["bookmark", "whyWatchlist"] };
+export const searchKey = (mode, group) => (mode === "upgrades" ? `upgrades|${group.key}` : group.key);
 
-export function missing({ groups, mode, total, shown, more, loading, errors, picked, busy, follow, picking, can }) {
-  const free = groups.some((group) => group.coming < group.items.length);
-  const all = button("pick-all", "select_all", P("selectAll"), {}, { quiet: true, key: "pick-all" });
-  const segment = (value, label) => can(value) ? `<button type="button" data-act="mode" data-mode="${value}" data-key="mode-${value}" aria-pressed="${mode === value}">${esc(label)}</button>` : "";
-  const tools = `<div class="dlc-tools"><div class="dlc-seg" role="group" aria-label="${esc(P("tabMissing"))}">${segment("missing", P("notThere"))}${segment("upgrades", P("betterQuality"))}</div><div class="dlc-tools-end">${free ? `${all}${button("picking", "checklist", P("select"), {}, { quiet: true, key: "picking" })}` : ""}${button("follow", follow ? "check_box" : "check_box_outline_blank", P("onlyFollowed"), {}, { quiet: true, key: "follow" })}</div></div>`;
-  const hint = `<p class="dlc-quiet">${esc(P(mode === "upgrades" ? "upgradesHint" : "missingHint"))}</p>`;
-  const list = groups.map((group) => {
-    const { media, items, coming } = group;
-    const on = picked.has(group.key);
-    const why = WHY[group.why];
-    const chips = media.type === "show" ? items.slice(0, EPISODE_CHIPS).map((item) => titleButton(item.media, code(item.media), item.media, "dlc-chip", `chip-${item.id}`)).join("") + (items.length > EPISODE_CHIPS ? `<span class="dlc-chip is-more">+${number(items.length - EPISODE_CHIPS)}</span>` : "") : "";
-    const text = media.type === "movie" ? [media.year, items[0].released ? "" : T("library.downloads.waiting")].filter(Boolean).join(" · ") : T("profile.media.count.episode", { count: items.length });
-    return `<li class="dlc-miss${on ? " is-on" : ""}"${coming === items.length ? "" : ` data-hold data-group="${esc(group.key)}"`}>${coming === items.length ? `<span></span>` : `<label class="dlc-pick"><input type="checkbox" data-pick="${esc(group.key)}" data-key="pick-${esc(group.key)}" aria-label="${esc(media.title)}"${on ? " checked" : ""}></label>`}${cover(media, "w154")}
-      <div class="dlc-miss-text"><strong>${titleButton(media, media.title, null, "dlc-link", `miss-${group.key}`)}</strong><small>${chips ? `<span class="is-wide">${esc(text)}</span><span class="is-phone">${esc(partsText(media, items.map((item) => item.media)))}</span>` : esc(text)}${why ? `<span class="dlc-why">${icon(why[0])}${esc(P(why[1]))}</span>` : ""}</small>${chips ? `<div class="dlc-chips">${chips}</div>` : ""}</div>
-      ${coming === items.length ? `<span class="dlc-why">${icon("downloading")}${esc(P("onItsWay"))}</span>` : button("search", "search", P("search"), { group: group.key }, { busy: busy(`search|${group.key}`), key: `search-${group.key}` })}</li>`;
-  }).join("");
-  const empty = loading ? emptyState("progress_activity", P("reading"), true) : errors.length ? emptyState("cloud_off", errors[0]) : emptyState("task_alt", P(follow && total ? "nothingFollowed" : mode === "upgrades" ? "nothingUpgrades" : "nothingMissing"));
-  const bar = picked.size || picking ? `<div class="dlc-bar" role="region" aria-label="${esc(P("selected", { count: picked.size }))}"><span>${esc(P("selected", { count: picked.size }))}</span>${button("pick-none", "close", P("clear"), {}, { quiet: true, key: "pick-none" })}${picking && free ? all.replace('data-key="pick-all"', 'data-key="pick-all-bar"') : ""}${picked.size ? button("search-picked", "search", P(picking ? "search" : "searchPicked"), {}, { primary: true, busy: busy("search-picked"), key: "search-picked" }) : ""}</div>` : "";
-  return `${tools}${hint}${groups.length && errors.length ? `<p class="dlc-quiet" role="status">${esc(errors.join(" "))}</p>` : ""}${list ? `<ul class="dlc-misses${picking ? " is-picking" : ""}">${list}</ul>` : empty}
-    ${groups.length ? `<div class="dlc-more"><span>${esc(P("shownOf", { shown: number(shown), total: number(total) }))}</span>${more ? button("missing-more", "expand_more", P("loadMore"), {}, { busy: loading, key: "missing-more" }) : ""}</div>` : more && !loading ? `<div class="dlc-more">${button("missing-more", "expand_more", P("loadMore"), {}, { key: "missing-more" })}</div>` : ""}${bar}`;
+function tile(group, { mode, picked, busy, mark, today, place }) {
+  const { media, items, coming, key } = group;
+  const on = picked.has(key);
+  const why = WHY[group.why];
+  const going = coming === items.length;
+  const free = mode !== "soon" && !going;
+  const state = going ? "is-coming" : mark ? `is-${mark.state}` : "";
+  const part = media.type === "show" ? shortRange(items.map((item) => item.media)) : "";
+  const say = going ? `<span class="dlc-tile-say">${icon("downloading")}<span data-coming>${esc(P("onItsWay"))}</span></span>` : mark ? `<span class="dlc-tile-say">${mark.state === "searching" ? icon("progress_activity") : ""}<span>${esc(markText(mark))}</span></span>` : mode === "soon" ? `<span class="dlc-tile-say">${icon("event")}<span>${esc(outText(media.date, today))}</span></span>` : "";
+  const name = `${media.title}${part ? ` ${part}` : ""}`;
+  const tool = !free || mark?.state === "searching" ? "" : mark?.state === "none" ? button("releases", "manage_search", `${PANEL("pickRelease")}: ${name}`, openData(media, items[0].media), { only: true, key: `releases-${key}` })
+    : button("search", "search", `${P("search")}: ${name}`, { group: key }, { only: true, busy: busy(`search|${key}`), key: `search-${key}` });
+  return `<li class="dlc-tile ${state}${on ? " is-on" : ""}"${data({ group: key })}${free ? " data-hold" : ""}>
+    <div class="dlc-tile-art"><button type="button" class="dlc-tile-open" data-act="open-group" data-group="${esc(key)}" data-key="tile-${esc(key)}" aria-label="${esc(name)}">${cover(media, "w342", going ? ' class="is-grey"' : "")}${going ? cover(media, "w342", ' class="is-colour"') : ""}</button>
+      ${free ? `<label class="cw-tl-select" title="${esc(T("common.selection.select"))}"><input type="checkbox" data-pick="${esc(key)}" data-key="pick-${esc(key)}" aria-label="${esc(`${T("common.selection.select")}: ${name}`)}"${on ? " checked" : ""}>${icon("check")}</label>` : ""}
+      ${why || items.length > 1 ? `<span class="dlc-tile-tags">${why ? `<b title="${esc(P(why[1]))}">${icon(why[0])}<span class="dlc-sr">${esc(P(why[1]))}</span></b>` : ""}${items.length > 1 ? `<b title="${esc(T("profile.media.count.episode", { count: items.length }))}">${number(items.length)}</b>` : ""}</span>` : ""}${say}${tool}</div>
+    <strong>${esc(media.title)}</strong><small>${esc([place, part || media.year].filter(Boolean).join(" · "))}</small></li>`;
+}
+
+export function selectionBar(count, { busy = false, act = "search-picked", symbol = "search", label = P("search") } = {}) {
+  return `<div class="cw-selection-bar dlc-selection" role="group" aria-label="${esc(T("common.selection.label"))}"><button class="cw-selection-pick" type="button" data-key="pick-menu" aria-haspopup="menu"><span class="cw-selection-count" aria-live="polite">${icon("check_box")}<strong>${number(count)}</strong><span>${esc(T("common.selection.selected"))}</span></span><span class="material-symbols-rounded cw-selection-caret" aria-hidden="true">expand_more</span></button>
+    <span class="cw-selection-picks" hidden><button type="button" class="cw-selection-button" data-act="pick-all">${icon("checklist")}${esc(T("common.selection.selectAll"))}</button></span>
+    <span class="cw-selection-actions"><button class="cw-selection-button" type="button" data-act="${act}" data-key="${act}"${busy || !count ? " disabled" : ""}>${icon(symbol)}${esc(label)}</button></span>
+    <button class="cw-selection-button cw-selection-clear" type="button" data-act="pick-none" data-key="pick-none" title="${esc(T("common.actions.clear"))}" aria-label="${esc(T("common.actions.clear"))}">${icon("close")}</button></div>`;
+}
+
+export function noMatch(query) {
+  return emptyState("search_off", P("noMatch", { text: query }), false, button("query-clear", "close", T("common.actions.clear"), {}, { key: "query-clear" }));
+}
+
+export const trouble = (errors) => (errors.length ? `<p class="dlc-trouble" role="status">${icon("cloud_off")}<span>${esc(errors.join(" "))}</span></p>` : "");
+export const spin = () => `<span class="dlc-spin" role="status">${icon("progress_activity")}<span class="dlc-sr">${esc(P("reading"))}</span></span>`;
+const foot = (act, { count = "", more, loading, held }) => `<div class="dlc-more">${count ? `<span>${esc(count)}</span>` : ""}${more && held ? button(act, "expand_more", P("loadMore"), {}, { busy: loading, key: act }) : loading ? spin() : ""}</div>`;
+
+export function missing({ groups, mode, total, shown, more, loading, held, errors, picked, busy, follow, picking, marks, query, today, place = () => "" }) {
+  const looking = loading || (more && !held);
+  const list = groups.map((group) => tile(group, { mode, picked, busy, mark: marks.get(searchKey(mode, group)), today, place: place(group.server) })).join("");
+  const empty = looking ? emptyState("progress_activity", P("reading"), true) : errors.length ? emptyState("cloud_off", errors[0]) : query ? noMatch(query) : emptyState(mode === "soon" ? "event_available" : "task_alt", P(follow ? "nothingFollowed" : { upgrades: "nothingUpgrades", soon: "nothingSoon" }[mode] || "nothingMissing"));
+  const count = mode === "soon" || !groups.length ? "" : shown < total ? P("shownOf", { shown: number(shown), total: number(total) }) : "";
+  return `${groups.length ? trouble(errors) : ""}${list ? `<ul class="dlc-tiles${picked.size || picking ? " has-selection" : ""}">${list}</ul>` : empty}${foot("missing-more", { count, more, loading: loading && !!groups.length, held })}${picked.size || picking ? selectionBar(picked.size, { busy: busy("search-picked") }) : ""}`;
 }
 
 const EVENTS = { grabbed: ["download", "eventGrabbed"], imported: ["download_done", "eventImported"], failed: ["error", "eventFailed"], ignored: ["block", "eventIgnored"], deleted: ["delete", "eventDeleted"] };
 
-export function activity({ rows, filter, more, loading, errors, today, many }) {
-  const chips = ["all", "imported", "grabbed", "failed", "deleted"].map((value) => `<button type="button" data-act="filter" data-filter="${value}" data-key="filter-${value}" aria-pressed="${filter === value}">${esc(value === "all" ? P("all") : P(EVENTS[value][1]))}</button>`).join("");
+function logRow({ media, title, sub, text = "", symbol, label, time, facts = "", state, key, part }) {
+  return `<li class="dlc-log is-${esc(state)}">${cover(media, "w154")}<div><strong>${titleButton(media, title, part, "dlc-link", key)}</strong>${sub ? `<small>${esc(sub)}</small>` : ""}${text ? `<p>${esc(text)}</p>` : ""}<span class="dlc-log-what">${icon(symbol)}<span>${esc(label)}</span>${facts ? `<small>${esc(facts)}</small>` : ""}</span></div><time>${esc(time)}</time></li>`;
+}
+
+export const eventChips = (current) => chips("event", ["all", "imported", "grabbed", "failed", "deleted"].map((value) => ({ value, text: P(value === "all" ? "all" : EVENTS[value][1]) })), current, P("tabActivity"));
+
+export function activity({ rows, more, loading, held, errors, today, place, query }) {
   let day = "";
   const list = rows.map((row) => {
     const at = new Date(row.at);
     const key = window.CW?.ProfileDateTime?.dayKey?.(at / 1000) || isoDay(at);
-    const head = key === day ? "" : `<li class="dlc-log-day">${esc(key === today ? dayName(today, today) : when({ weekday: "long", day: "numeric", month: "long" }).format(at))}</li>`;
+    const head = key === day ? "" : `<li class="dlc-log-day"><h2>${esc(key === today ? dayName(today, today) : when({ weekday: "long", day: "numeric", month: "long" }).format(at))}</h2></li>`;
     day = key;
     const [symbol, label] = EVENTS[row.event] || EVENTS.grabbed;
-    const facts = [row.event === "imported" || row.event === "grabbed" ? row.quality : "", row.event === "grabbed" ? row.indexer : "", many ? row.server.label : ""].filter(Boolean);
-    return `${head}<li class="dlc-log is-${esc(row.event)}"><time>${esc(when({ hour: "numeric", minute: "2-digit" }).format(at))}</time>${cover(row.media, "w92")}<div><strong>${titleButton(row.media, row.media.title || row.name, row.episodes[0], "dlc-link", `log-${row.server.id}-${row.id}`)}</strong><small>${esc(partsText(row.media, row.episodes))}</small>${row.reason && row.event !== "grabbed" && row.event !== "imported" ? `<p>${esc(row.reason)}</p>` : ""}</div><span class="dlc-log-what"><span>${icon(symbol)}${esc(P(label))}</span><small>${esc(facts.join(" · "))}</small></span></li>`;
+    const good = row.event === "imported" || row.event === "grabbed";
+    return head + logRow({
+      media: row.media, title: row.media.title || row.name, part: row.episodes[0], key: `log-${row.server.id}-${row.id}`, sub: partsText(row.media, row.episodes), text: good ? "" : row.reason,
+      symbol, label: P(label), state: row.event, facts: [good ? row.quality : "", place(row.server)].filter(Boolean).join(" · "), time: when({ hour: "numeric", minute: "2-digit" }).format(at),
+    });
   }).join("");
-  const empty = loading ? emptyState("progress_activity", P("reading"), true) : errors.length ? emptyState("cloud_off", errors[0]) : emptyState("history", P("nothingHappened"));
-  return `<div class="dlc-tools"><div class="dlc-seg" role="group" aria-label="${esc(P("tabActivity"))}">${chips}</div></div>${rows.length && errors.length ? `<p class="dlc-quiet" role="status">${esc(errors.join(" "))}</p>` : ""}${list ? `<ol class="dlc-logs">${list}</ol>` : empty}${more ? `<div class="dlc-more">${button("activity-more", "expand_more", P("loadMore"), {}, { busy: loading, key: "activity-more" })}</div>` : ""}`;
+  const looking = loading || (more && !held);
+  const empty = looking ? emptyState("progress_activity", P("reading"), true) : errors.length ? emptyState("cloud_off", errors[0]) : query ? noMatch(query) : emptyState("history", P("nothingHappened"));
+  return `${rows.length ? trouble(errors) : ""}${list ? `<ol class="dlc-logs">${list}</ol>` : empty}${foot("activity-more", { more, loading: loading && !!rows.length, held })}`;
 }
 
 export function emptyState(symbol, text, loading = false, action = "") {
@@ -307,12 +423,12 @@ function sentence(rule, values, limits) {
 
 function previewList(preview, now) {
   if (!preview) return "";
-  if (preview.loading) return `<p class="dlc-quiet" role="status">${esc(P("previewing"))}</p>`;
-  if (preview.error) return `<p class="dlc-quiet" role="status">${esc(preview.error)}</p>`;
-  const unread = preview.unread.length ? `<p class="dlc-quiet">${esc(T("library.downloads.unread", { name: preview.unread.join(", ") }))}</p>` : "";
-  if (preview.note === "baseline") return `<p class="dlc-quiet">${esc(P("previewBaseline", { count: preview.count }))}</p>${unread}`;
-  if (preview.note === "settling") return `<p class="dlc-quiet">${esc(P("previewSettling"))}</p>`;
-  if (!preview.steps.length) return `${unread || `<p class="dlc-quiet">${esc(P("previewNothing"))}</p>`}`;
+  if (preview.loading) return `<p class="dlc-spin" role="status">${icon("progress_activity")}<span>${esc(P("previewing"))}</span></p>`;
+  if (preview.error) return `<p class="dlc-note" role="status">${esc(preview.error)}</p>`;
+  const unread = preview.unread.length ? `<p class="dlc-note">${esc(T("library.downloads.unread", { name: preview.unread.join(", ") }))}</p>` : "";
+  if (preview.note === "baseline") return `<p class="dlc-note">${esc(P("previewBaseline", { count: preview.count }))}</p>${unread}`;
+  if (preview.note === "settling") return `<p class="dlc-note">${esc(P("previewSettling"))}</p>`;
+  if (!preview.steps.length) return `${unread || `<p class="dlc-note">${esc(P("previewNothing"))}</p>`}`;
   const shown = preview.steps.slice(0, 12);
   return `<ul class="dlc-steps">${shown.map((step) => {
     const wait = step.due - now / 1000;
@@ -326,7 +442,7 @@ function stepText(media) {
   return media.count > 1 ? [first, T("profile.media.count.episode", { count: media.count })].filter(Boolean).join(" · ") : first;
 }
 
-export function autopilot({ data: found, profiles, previews, busy, now, error }) {
+export function autopilot({ data: found, profiles, previews, busy, now, error, place }) {
   if (error) return emptyState("cloud_off", error);
   if (!found) return emptyState("progress_activity", P("reading"), true);
   const { settings, limits, running, log } = found;
@@ -335,12 +451,16 @@ export function autopilot({ data: found, profiles, previews, busy, now, error })
     const values = settings[rule];
     const works = running.includes(rule);
     const preview = previews.get(rule);
-    return `<li class="dlc-rule${values.enabled ? " is-on" : ""}"><span class="dlc-rule-icon">${icon(symbol)}</span><div class="dlc-rule-text"><h3 id="dlc-rule-${rule}">${esc(P(`rule.${rule}.title`))}</h3><p>${sentence(rule, values, limits)}</p><small>${esc(P(`rule.${rule}.note`))}</small></div>
+    return `<li class="dlc-rule${values.enabled ? " is-on" : ""}"><span class="dlc-rule-icon">${icon(symbol)}</span><h3 id="dlc-rule-${rule}">${esc(P(`rule.${rule}.title`))}</h3>
       <label class="dlc-switch"><input type="checkbox" role="switch" data-rule="${rule}" data-field="enabled" data-key="switch-${rule}" aria-labelledby="dlc-rule-${rule}"${values.enabled ? " checked" : ""}${busy(`rule|${rule}`) ? " disabled" : ""}><span></span></label>
-      <div class="dlc-rule-tools">${button("preview", preview ? "expand_less" : "visibility", P(preview ? "previewHide" : "preview"), { rule }, { quiet: true, key: `preview-${rule}` })}${values.enabled ? button("run", "play_arrow", works ? P("running") : P("runNow"), { rule }, { quiet: true, busy: works || busy(`run|${rule}`), key: `run-${rule}` }) : ""}</div>${preview ? `<div class="dlc-rule-preview">${previewList(preview, now)}</div>` : ""}</li>`;
+      <p>${sentence(rule, values, limits)}</p>
+      <div class="dlc-rule-tools">${button("preview", preview ? "expand_less" : "visibility", P(preview ? "previewHide" : "preview"), { rule }, { key: `preview-${rule}` })}${values.enabled ? button("run", "play_arrow", works ? P("running") : P("runNow"), { rule }, { busy: works || busy(`run|${rule}`), key: `run-${rule}` }) : ""}</div>${preview ? `<div class="dlc-rule-preview">${previewList(preview, now)}</div>` : ""}</li>`;
   }).join("");
-  const history = groupLog(log).map((row) => `<li class="dlc-log${row.outcome === "failed" ? " is-failed" : ""}"><time>${esc(agoText(row.at * 1000, now))}</time>${cover(row.media, "w92")}<div><strong>${titleButton(row.media, row.media.title || row.label, row.episodes[0] || row.media, "dlc-link", `auto-${row.id}`)}</strong><small>${esc(row.episodes.length ? partsText(row.media, row.episodes) : stepText(row.media))}</small></div><span class="dlc-log-what"><span>${icon(OUTCOME[row.outcome] || RULES[row.rule] || "check")}${esc(P(row.outcome === "failed" ? "didFail" : row.outcome === "already_there" ? "didNothing" : `rule.${row.rule}.did`))}</span><small>${esc(row.label)}</small></span></li>`).join("");
-  return `<div class="dlc-pilot-head"><p>${esc(P("autopilotHint"))}</p>${who}</div><ul class="dlc-rules">${cards}</ul>${heading(P("whatItDid"))}${history ? `<ol class="dlc-logs">${history}</ol>` : `<p class="dlc-quiet">${esc(P("didNothingYet"))}</p>`}`;
+  const history = groupLog(log).map((row) => logRow({
+    media: row.media, title: row.media.title || row.label, part: row.episodes[0] || row.media, key: `auto-${row.id}`, sub: row.episodes.length ? partsText(row.media, row.episodes) : stepText(row.media), state: row.outcome === "failed" ? "failed" : "imported",
+    symbol: OUTCOME[row.outcome] || RULES[row.rule] || "check", label: P(row.outcome === "failed" ? "didFail" : row.outcome === "already_there" ? "didNothing" : `rule.${row.rule}.did`), facts: place(`${String(row.kind).toUpperCase()}:${row.instance}`), time: agoText(row.at * 1000, now),
+  })).join("");
+  return `${who}<ul class="dlc-rules">${cards}</ul>${history ? `${heading(P("whatItDid"))}<ol class="dlc-logs">${history}</ol>` : ""}`;
 }
 
 export function summary(groups, needCount, now) {

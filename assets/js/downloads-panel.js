@@ -5,6 +5,7 @@
   const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
   const P = (key, vars) => T(`library.downloads.panel.${key}`, vars);
   const D = (key, vars) => T(`library.downloads.${key}`, vars);
+  const X = (key, vars) => D(`delete.${key}`, vars);
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
   const icon = (name) => `<span class="material-symbols-rounded" aria-hidden="true">${esc(name)}</span>`;
   const FIRST_RELEASES = 12;
@@ -280,6 +281,11 @@
         }, 0);
         entries = [...(movie ? [release] : []), ...(list.length ? [say(`${P("quality")}${current ? `: ${current.name}` : ""}`, "high_quality", pick)] : []), monitor(!!row.monitored)];
       }
+      const erasable = what === "title" ? (movie ? row.state === "available" : shown(row).some((one) => one.available > 0))
+        : what === "season" ? shown(row).some((one) => one.number === season && one.available > 0)
+        : what === "episode" && open.get(ref)?.episodes?.some((one) => one.id === id && one.state === "available");
+      if (erasable) entries.push(say(X(what === "episode" || movie ? "file" : "files"), "delete", () => void erase(row, "delete_files", season, id), { danger: true }));
+      if (what === "title") entries.push(say(X("from", { name: row.label }), "remove_circle", () => void erase(row, "remove"), { danger: true }));
       window.CW.CardActions.open(node, entries, { title: node.getAttribute("aria-label").slice(0, -(P("more").length + 2)) });
     }
 
@@ -344,6 +350,28 @@
       if (!result) return;
       void reread();
       setTimeout(() => alive && refresh(), RELOAD_AFTER);
+    }
+
+    async function erase(row, op, season = null, id = null) {
+      const ref = refOf(row);
+      const entry = id == null ? null : open.get(ref)?.episodes?.find((one) => one.id === id);
+      const part = season == null ? null : shown(row).find((one) => one.number === season);
+      const name = [item().title, entry ? `S${season}.E${entry.number}` : part ? seasonName(season) : ""].filter(Boolean).join(", ");
+      const together = entry?.file ? open.get(ref).episodes.filter((one) => one.file === entry.file && one.id !== id).map((one) => one.number) : [];
+      const chosen = await window.CW.ItemActions.askDelete({
+        op, title: name, name: row.label, files: !movie && !entry, size: sizeText((entry || part || row).size),
+        more: together.length ? X("together", { episodes: together.join(", ") }) : "",
+      });
+      if (!chosen || !alive) return;
+      const scope = entry ? { episodes: [id] } : part ? { seasons: [season] } : { whole: true };
+      const result = await manage(row, `erase|${ref}`, { op, ...(op === "remove" ? chosen : scope) });
+      if (!result) return;
+      if (result.ok) {
+        toast(X(op === "remove" ? "removed" : "deleted", { count: 1, n: "1", name: row.label }));
+        if (op === "remove") open.delete(ref);
+      }
+      void reread();
+      if (season != null) void refreshSeason(ref, season);
     }
 
     async function pickRelease(ref, season, id) {

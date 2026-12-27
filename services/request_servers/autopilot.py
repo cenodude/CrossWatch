@@ -173,7 +173,8 @@ def plan_next(cfg: dict[str, Any], options: Mapping[str, Any], now: int, profile
     for gap in gaps:
         server, show = gap["server"], gap["show"]
         seen = store.seen(config_base.CONFIG, "next", library.place_of(server))
-        rows = [row for row in gap["episodes"] if now - seen.get(str(row["id"]), 0) >= NEXT_AGAIN]
+        deleted = store.seen(config_base.CONFIG, "deleted", library.place_of(server))
+        rows = [row for row in gap["episodes"] if now - seen.get(str(row["id"]), 0) >= NEXT_AGAIN and (row["monitored"] or str(row["id"]) not in deleted)]
         if rows:
             ids = [row["id"] for row in rows]
             media = {**show, "season": rows[0]["season"], "episode": rows[0]["episode"], "episode_title": rows[0]["title"], "count": len(rows)}

@@ -17,12 +17,13 @@ from cw_platform.access_policy import request_user
 from cw_platform.config_base import load_config
 from cw_platform.provider_instances import normalize_instance_id
 from services import action_jobs
-from services.request_servers import asks, dropped, library, service
+from services.request_servers import asks, dropped, library, removal, service
 from services.request_servers.base import FAILED, MAX_ID, NOT_REQUESTED, Choices, RequestServerError, Result, Title, as_int, as_rows
 
 router = APIRouter(prefix="/api/requests", tags=["requests"])
 NO_STORE = {"Cache-Control": "no-store"}
 MAX_SERVERS = 20
+MAX_NAME = 80
 WORKERS = 6
 MAX_DAYS = 45
 MAX_EPISODES = 50
@@ -50,7 +51,7 @@ def _media_type(value: Any) -> str:
 
 
 def _server_id(value: Any) -> tuple[str, str]:
-    kind, _, instance = str(value or "").partition(":")
+    kind, _, instance = "".join(char for char in str(value or "")[:MAX_NAME] if char.isprintable()).partition(":")
     return service.server_kind(kind), normalize_instance_id(instance or "default")
 
 
@@ -241,14 +242,26 @@ def _result_row(identity: tuple[str, str], result: Result, what: str, admin: boo
     name, instance = identity
     ok = result.outcome != FAILED
     log(f"{result.outcome}{f': {result.reason}' if result.reason else ''} ({what}, {instance})", level="INFO" if ok else "WARN", module=(name or "requests").upper())
-    out = {"provider": name.upper(), "instance": instance, "ok": ok, **result.as_dict()}
+    out = {"provider": name.upper(), "instance": instance, "ok": ok, **result.as_dict(), "search": result.search.as_dict() if result.search else None}
     if not admin:
         out["message"] = ""
     return out
 
 
-def _management(payload: Mapping[str, Any]) -> tuple[str, Callable[[Any, Title], Result]] | None:
+def _deletion(payload: Mapping[str, Any], server: service.Server) -> tuple[str, Callable[[Any, Title], Result]] | None:
+    if payload["op"] == "remove":
+        files, block = payload.get("files") is True, payload.get("block") is True
+        return f"remove{' with files' if files else ''}", lambda _client, title: removal.one(server, title, "remove", files=files, block=block)
+    seasons, episodes = _numbers(payload.get("seasons")), _numbers(payload.get("episodes"))
+    if not seasons and not episodes and payload.get("whole") is not True:
+        return None
+    return "delete files", lambda _client, title: removal.one(server, title, "delete_files", seasons=seasons, episodes=episodes)
+
+
+def _management(payload: Mapping[str, Any], server: service.Server | None) -> tuple[str, Callable[[Any, Title], Result]] | None:
     op, number = str(payload.get("op") or ""), as_int(payload.get("id"))
+    if op in removal.OPS and server is not None:
+        return _deletion(payload, server)
     if op == "monitor" and isinstance(payload.get("monitored"), bool):
         on, seasons, episodes = payload["monitored"], _numbers(payload.get("seasons")), _numbers(payload.get("episodes"))
         return f"monitoring {'on' if on else 'off'}", lambda client, title: client.set_monitored(title, on, seasons, episodes)
@@ -267,13 +280,14 @@ def api_requests_manage(payload: dict[str, Any] = Body(...), request: Request = 
     user = request_user(request)
     if not service.is_admin(user):
         return _failed("admin_required", 403)
-    kind, tmdb, wanted = _media_type(payload.get("media_type")), as_int(payload.get("tmdb")), _management(payload)
+    cfg, identity = load_config() or {}, _server_id(payload.get("server"))
+    kind, tmdb, wanted = _media_type(payload.get("media_type")), as_int(payload.get("tmdb")), _management(payload, service.get_server(cfg, *identity))
     if not kind or tmdb <= 0:
         return _failed("title_required")
     if wanted is None:
         return _failed("wrong_action")
-    identity, (what, run) = _server_id(payload.get("server")), wanted
-    result = service.manage_title(load_config() or {}, user, *identity, Title(kind, tmdb=tmdb), run)
+    what, run = wanted
+    result = service.manage_title(cfg, user, *identity, Title(kind, tmdb=tmdb), run)
     return _reply(_result_row(identity, result, f"{what}, {kind} tmdb:{tmdb}", True))
 
 

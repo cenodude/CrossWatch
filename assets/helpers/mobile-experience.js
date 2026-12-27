@@ -177,7 +177,7 @@
     return dialog;
   }
 
-  async function confirmAction({title, message, confirmLabel = T("common.mobile.remove"), danger = true, input = false, initialValue = '', notice = false}) {
+  async function confirmAction({title, message, confirmLabel = T("common.mobile.remove"), danger = true, input = false, initialValue = '', notice = false, checks = []}) {
     const dialog = document.createElement('dialog');
     dialog.className = 'cw-page-confirm';
     const id = `cw-mobile-confirm-${++serial}`;
@@ -209,6 +209,19 @@
       footer.before(field);
       field.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); accept.click(); } });
     }
+    const boxes = checks.map(({name, label, checked = false}) => {
+      const row = document.createElement('label');
+      row.className = 'cw-confirm-check';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.name = name;
+      box.checked = checked;
+      const text = document.createElement('span');
+      text.textContent = label;
+      row.append(box, text);
+      footer.before(row);
+      return box;
+    });
     document.body.append(dialog);
     let accepted = false;
     const result = new Promise(resolve => {
@@ -216,7 +229,7 @@
         const handle = dialogs.get(dialog);
         void (handle?.dismiss() || pending?.promise || Promise.resolve()).then(() => {
           dialog.remove();
-          resolve(input ? accepted ? field.value : null : accepted);
+          resolve(input ? accepted ? field.value : null : accepted && boxes.length ? Object.fromEntries(boxes.map(box => [box.name, box.checked])) : accepted);
         });
       }, {once:true});
     });
