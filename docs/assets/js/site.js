@@ -329,6 +329,31 @@ const guides = [
     "/crosswatch/main-dashboard/navigation/playlists/published-lists",
   ],
   [
+    "Radarr and Sonarr",
+    "Download movies and shows from CrossWatch",
+    "/crosswatch/settings/connections/requests",
+  ],
+  [
+    "Downloads",
+    "Follow downloads, fix problems and find missing titles",
+    "/crosswatch/main-dashboard/tools/downloads",
+  ],
+  [
+    "My requests",
+    "Ask for a download and follow it until it is ready",
+    "/crosswatch/main-dashboard/navigation/my-requests",
+  ],
+  [
+    "Library",
+    "Filter, change and clean up your downloaded titles",
+    "/crosswatch/main-dashboard/tools/downloads#manage-your-library",
+  ],
+  [
+    "Autopilot",
+    "Keep next episodes ready and replace stuck downloads",
+    "/crosswatch/main-dashboard/tools/downloads#let-autopilot-do-the-work",
+  ],
+  [
     "Events & activity",
     "Explore titles, sync runs and raw events",
     "/crosswatch/main-dashboard/tools/events",
@@ -350,7 +375,7 @@ const guides = [
   ],
   [
     "Quick Add",
-    "Add media activity outside your server flow",
+    "Add media activity or request a download",
     "/crosswatch/main-dashboard/navigation/quick-add",
   ],
   [
