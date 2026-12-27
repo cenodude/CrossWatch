@@ -3,7 +3,8 @@
 /* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { arrivals, comingItems, dayAfter, disks, groupActivity, groupLog, groupMissing, groupProgress, groupTransfers, keepSamples, leftNow, newArrivals, nextUp, problems, upcomingDays } from "../assets/js/downloads/model.js";
+import { createFinder, searchParts } from "../assets/js/downloads/finder.js";
+import { arrivals, comingItems, dayAfter, disks, groupActivity, groupLog, groupMissing, groupProgress, groupTransfers, joinArrivals, keepSamples, leftNow, matcher, newArrivals, nextUp, problems, shortRange, upcomingDays } from "../assets/js/downloads/model.js";
 
 const GB = 1024 ** 3;
 const NOW = Date.parse("2026-12-26T12:00:00Z");
@@ -81,9 +82,58 @@ test("titles that are already downloading are not offered again", () => {
   assert.deepEqual(ready.map((show) => show.episodes.map((part) => part.id)), [[13]]);
 });
 
-test("titles you follow come before the rest, titles on their way come last", () => {
-  const row = (id, why = "") => ({ server: films, item: { id, media: movie(id), why } });
-  assert.deepEqual(groupMissing([row(1), row(2, "watchlist"), row(3, "watchlist")], new Set([`${films.id}|3`])).map((group) => group.items[0].id), [2, 1, 3]);
+test("missing titles are ordered within what was loaded, so nothing above moves", () => {
+  const row = (id, title, date, page = 1) => ({ server: films, page, item: { id, media: { ...movie(id, title), date }, why: "" } });
+  const rows = [row(1, "Heat", "2020-01-01"), row(2, "Alien", "2024-01-01"), row(3, "Aliens", "2026-01-01", 2)];
+  const ids = (order) => groupMissing(rows, new Set(), order).map((group) => group.items[0].id);
+  assert.deepEqual([ids("newest"), ids("oldest"), ids("title"), ids("waiting")], [[2, 1, 3], [1, 2, 3], [2, 1, 3], [1, 2, 3]]);
+});
+
+test("a search ignores accents and word order", () => {
+  const hit = matcher("bear the");
+  assert.deepEqual([hit("The Bear"), hit("Bear"), matcher("pokemon")("Pokémon"), matcher("")("Heat")], [true, false, true, true]);
+});
+
+test("episodes are written as short as possible", () => {
+  const parts = (...list) => list.map(([season, number]) => ({ season, episode: number }));
+  assert.deepEqual([shortRange([]), shortRange(parts([3, 4])), shortRange(parts([3, 1], [3, 2], [3, 3])), shortRange(parts([3, 1], [3, 4])), shortRange(parts([1, 1], [3, 1]))], ["", "S3.E4", "S3.E1-E3", "S3", "S1-S3"]);
+});
+
+test("a find that arrived is told once", () => {
+  const event = (event, media, hours) => ({ server: films, event, media, episodes: [], at: new Date(NOW - hours * 3600000).toISOString() });
+  assert.deepEqual(joinArrivals([event("imported", movie(1), 1), event("grabbed", movie(1), 2), event("grabbed", movie(2), 3), event("grabbed", movie(1), 90)]).map((row) => [row.event, row.media.tmdb]), [["imported", 1], ["grabbed", 2], ["grabbed", 1]]);
+});
+
+test("a search is followed until every title has an answer", async () => {
+  const answers = [{ ok: true, done: false, broken: false, found: [{ id: 1, quality: "WEBDL-1080p" }] }, { ok: false }, { ok: true, done: true, broken: false, found: [] }];
+  const seen = [];
+  const finder = createFinder({ first: 1, every: 1, read: async () => answers.shift(), settled: async () => {}, coming: (group) => (group.key === "c" ? group.items : []), change: () => seen.push(["a", "b", "c"].map((key) => finder.marks.get(key).state).join()) });
+  const parts = searchParts([{ ok: true, server: films.id, search: { commands: [9], items: [1, 2, 3], since: "" } }, { ok: false }, { ok: true, server: films.id }]);
+  assert.equal(parts.length, 1);
+  const found = await finder.follow(parts, [["a", 1], ["b", 2], ["c", 3]].map(([key, id]) => ({ key, title: key, items: [`${films.id}|${id}`] })));
+  assert.equal(seen[0], "searching,searching,searching");
+  assert.equal(seen.at(-1), "found,none,found");
+  assert.deepEqual([found.found, found.broken, finder.marks.get("a").quality], [2, false, "WEBDL-1080p"]);
+});
+
+test("a search started from My requests knows its server", () => {
+  const [part] = searchParts([{ ok: true, provider: "SONARR", instance: "SONARR-P01", search: { commands: [4], items: [7], since: "" } }]);
+  assert.equal(part.server, "SONARR:SONARR-P01");
+});
+
+test("a show keeps searching until its last episode has an answer", async () => {
+  const answers = [{ ok: true, done: false, found: [{ id: 1, quality: "" }] }, { ok: true, done: true, found: [{ id: 1, quality: "" }] }];
+  const seen = [];
+  const finder = createFinder({ first: 1, every: 1, read: async () => answers.shift(), settled: async () => {}, coming: () => [], change: () => seen.push(finder.marks.get("a").state) });
+  await finder.follow([{ server: "SONARR:default", commands: [4], items: [1, 2] }], [{ key: "a", title: "Dark", items: ["SONARR:default|1", "SONARR:default|2"] }]);
+  assert.deepEqual(seen, ["searching", "searching", "searching", "found"]);
+  assert.deepEqual([finder.marks.get("a").found, finder.marks.get("a").total], [1, 2]);
+});
+
+test("a search that cannot be followed does not claim that nothing exists", async () => {
+  const finder = createFinder({ first: 1, every: 1, read: async () => ({ ok: false }), settled: async () => {}, coming: () => [], change: () => {} });
+  const found = await finder.follow([{ server: films.id, commands: [9], items: [1] }], [{ key: "a", title: "Heat", items: [`${films.id}|1`] }]);
+  assert.deepEqual([found.found, found.broken, finder.marks.get("a").state], [0, true, "broken"]);
 });
 
 test("activity and the autopilot journal join episodes that belong together", () => {

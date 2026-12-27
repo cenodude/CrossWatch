@@ -2,7 +2,8 @@
 /* CrossWatch - My requests page */
 /* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
-import { isoDay } from "../downloads/model.js";
+import { createFinder, searchParts } from "../downloads/finder.js";
+import { firstType, isoDay, matcher } from "../downloads/model.js";
 import { wireStageSwipe } from "../downloads/swipe.js";
 import { arrange, hero, keepSeen, notAsked, partOf, titleKey } from "./model.js";
 import * as view from "./view.js";
@@ -13,18 +14,21 @@ const IDLE_EVERY = 60000;
 const STALE_AFTER = 300000;
 const ROUNDS = 4;
 const SHINE = 6000;
+const TYPING = 160;
 const MOVING = ["downloading", "importing"];
 
 let root = null;
 let toast = () => {};
 let S = null;
+let finder = null;
 
 const viewing = () => String(window.CW?.ProfileViewAs?.id || "").trim();
 const today = () => window.CW?.ProfileDateTime?.dayKey?.(Date.now() / 1000) || isoDay();
 const shown = () => !!root && !document.hidden;
-const writes = () => document.documentElement.dataset.cwPermWrite !== "off";
+const writes = () => document.documentElement.dataset.cwPermWrite !== "off" && window.CW?.ItemActions?.canWrite?.() !== false;
 const errorText = (code, name) => window.CW?.ItemActions?.downloadError?.(code, name) || T("library.downloads.errors.unreachable", { name });
 const serverOf = (id) => S.servers.find((server) => server.id === id);
+const nameOf = (id) => view.serverName(serverOf(id), S.servers);
 const scoped = () => (S.everyone ? { everyone: "true" } : {});
 
 function address(path, values = {}) {
@@ -71,14 +75,16 @@ function options() {
   const kinds = new Map();
   for (const server of S.servers) kinds.set(server.kind, (kinds.get(server.kind) || 0) + 1);
   return {
+    marks: finder.marks,
     admin: S.admin, write: writes(), everyone: S.everyone, today: today(), fresh: S.fresh, busy: (key) => S.busy.has(key),
     people: new Map(S.people.map((person) => [person.id, { ...person, label: person.label || R("admin") }])),
-    many: (id) => kinds.get(serverOf(id)?.kind) > 1, serverName: (id) => serverOf(id)?.label || "",
+    many: (id) => kinds.get(serverOf(id)?.kind) > 1, serverName: nameOf,
   };
 }
 
 function found() {
-  const rows = [...S.rows.values()].filter((row) => !S.everyone || !S.person || row.owner === S.person);
+  const hit = matcher(S.query);
+  const rows = [...S.rows.values()].filter((row) => (!S.everyone || !S.person || row.owner === S.person) && (!S.type || row.media.type === S.type) && hit(row.media.title));
   return arrange(rows, new Map([...S.live.values()].flat().map((entry) => [entry.id, entry])), S.everyone ? new Map() : S.seen);
 }
 
@@ -88,21 +94,31 @@ function draw() {
   const V = options();
   S.groups = new Map(Object.values(groups).flat().map((group) => [group.key, group]));
   const any = S.groups.size > 0;
+  const hit = matcher(S.query);
+  const fits = (media) => (!S.type || media.type === S.type) && hit(media.title);
   paint("summary", esc(view.summary(groups, any)));
-  paint("who", S.admin && S.people.some((person) => person.id !== "admin") ? view.who(S.everyone, S.person, [...V.people.values()]) : "");
-  paint("notice", S.errors.size ? [...S.errors.keys()].map((id) => `<p>${view.icon("cloud_off")}<span>${esc(R("down", { name: serverOf(id)?.label || "" }))}</span>${button("reload", "refresh", T("profile.media.tryAgain"), {}, { quiet: true, key: `retry-${id}` })}</p>`).join("") : "");
+  paint("figures", view.figures([
+    { symbol: "downloading", text: groups.coming.length ? String(groups.coming.length) : "", label: R("sumComing", { count: groups.coming.length }) },
+    { symbol: "play_circle", text: groups.ready.length ? String(groups.ready.length) : "", label: R("sumReady", { count: groups.ready.length }) },
+  ]));
+  root.querySelector("[data-tools]").hidden = !S.rows.size && !S.query && !S.everyone;
+  paint("types", view.typeChips(S.servers, S.type));
+  paint("views", S.admin && S.people.some((person) => person.id !== "admin") ? view.scope(S.everyone) : "");
+  paint("filter", S.everyone && S.people.length > 1 ? view.filterButton(Number(!!S.person)) : "");
+  paint("notice", S.errors.size ? [...S.errors.keys()].map((id) => `<p>${view.icon("cloud_off")}<span>${esc(R("down", { name: nameOf(id) }))}</span>${button("reload", "refresh", T("profile.media.tryAgain"), {}, { quiet: true, key: `retry-${id}` })}</p>`).join("") : "");
   const top = hero(groups, S.lead, V.today, view.dayOf);
-  const wanted = S.everyone ? [] : notAsked(S.watchlist, [...S.rows.values()], new Set(S.servers.map((server) => server.media_type)));
+  const wanted = S.everyone ? [] : notAsked(S.watchlist, [...S.rows.values()], new Set(S.servers.map((server) => server.media_type))).filter(fits);
+  const nexts = S.everyone ? [] : S.nexts.filter((show) => fits(show.media));
   if (top) paint("stage", view.stage(top, V, groups.coming.length > 1) + view.film(groups.coming, top.group.key));
-  else if (any) paint("stage", "");
+  else if (any || S.query) paint("stage", S.query && !any && !wanted.length && !nexts.length ? view.noMatch(S.query) : "");
   else if (S.everyone && S.person) paint("stage", view.emptyState("inbox", R("nobody", { name: V.people.get(S.person)?.label || "" })));
-  else paint("stage", view.welcome(wanted[0] || S.nexts[0]?.media, V.write));
+  else paint("stage", S.type && S.rows.size ? "" : view.welcome(wanted[0] || nexts[0]?.media, V.write));
   paint("wrong", view.wrong(groups.wrong, V));
   paint("ready", view.ready(groups.ready, V));
   paint("looking", view.looking(groups.looking, V));
   paint("soon", view.soon(groups.soon, V));
-  paint("ideas", S.everyone ? "" : view.ideas(S.nexts, wanted, V));
-  paint("done", view.done(groups.done, V, S.done) + (S.cut ? `<p class="dlc-quiet">${esc(R("cut"))}</p>` : ""));
+  paint("ideas", S.everyone ? "" : view.ideas(nexts, wanted, V));
+  paint("done", view.done(groups.done, V, S.done) + (S.cut ? `<p class="dlc-note">${esc(R("cut"))}</p>` : ""));
   tick();
 }
 
@@ -240,7 +256,7 @@ async function load(changed = false) {
   if (!data.ok || !data.servers.length) {
     S.servers = null;
     if (!data.ok && data.error !== "no_profile") return void page(view.emptyState("cloud_off", R("failed"), false, button("reload", "refresh", T("profile.media.tryAgain"), {}, { key: "reload" })));
-    return void page(view.emptyState("download", R(data.admin ? "noServerAdmin" : "noServer"), false, data.admin ? `<a class="dlc-btn is-primary" href="/#settings/providers">${view.icon("add_link")}<span>${esc(T("library.downloads.page.connect"))}</span></a>` : ""));
+    return void page(view.emptyState("download", R(data.admin ? "noServerAdmin" : "noServer"), false, data.admin ? `<a class="cw-btn primary" href="/#settings/providers">${view.icon("add_link")}<span>${esc(T("library.downloads.page.connect"))}</span></a>` : ""));
   }
   Object.assign(S, { servers: data.servers, people: data.people, admin: data.admin, cut: data.cut, since: data.now, rows: new Map(data.requests.map((row) => [row.id, row])), loadedAt: Date.now() });
   if (S.person && !S.people.some((person) => person.id === S.person)) S.person = "";
@@ -308,7 +324,17 @@ async function again(group) {
   if (!data.ok) toast(data.message || errorText(data.reason || data.error, serverOf(row.server)?.label || ""), false);
   else toast(R("askedAgain"));
   draw();
-  if (data.ok) void load(true);
+  if (!data.ok) return;
+  void follow([{ ...data, ok: true }], { key: group.key, title: media.title });
+  await load(true);
+}
+
+async function follow(results, group) {
+  const parts = searchParts(results);
+  if (!parts.length) return false;
+  const found = await finder.follow(parts, [{ ...group, items: parts.flatMap((part) => part.items.map((item) => `${part.server}|${item}`)) }]);
+  if (found) toast(view.searchText(found));
+  return !!found?.found;
 }
 
 async function remove(group) {
@@ -327,7 +353,7 @@ async function remove(group) {
 
 async function getEpisodes(node) {
   const show = S.nexts.find((row) => row.server === node.dataset.server && String(row.media.tmdb) === node.dataset.tmdb);
-  const key = `next|${node.dataset.server}|${node.dataset.tmdb}`;
+  const key = `episodes|${node.dataset.server}|${node.dataset.tmdb}`;
   if (!show || S.busy.has(key)) return;
   const mine = S;
   S.busy.add(key);
@@ -337,12 +363,15 @@ async function getEpisodes(node) {
   S.busy.delete(key);
   const wrong = data.results?.find((row) => !row.ok);
   if (!data.ok) toast(errorText(wrong?.reason || data.error, serverOf(show.server)?.label || ""), false);
-  else {
-    S.nexts = S.nexts.filter((row) => row !== show);
-    toast(T("library.downloads.panel.searching"));
+  else toast(T("library.downloads.panel.searching"));
+  if (data.ok) {
+    const target = `${show.server}|show:${show.media.tmdb}`;
+    const done = () => { if (S !== mine) return; S.nexts = S.nexts.filter((row) => row !== show); draw(); };
+    if (searchParts(data.results).length) void follow(data.results, { key: `next|${show.server}|${show.media.tmdb}`, title: show.media.title, target }).then((found) => found && done());
+    else done();
+    void soon();
   }
   draw();
-  if (data.ok) void soon();
 }
 
 async function soon() {
@@ -369,6 +398,7 @@ function moveLead(step) {
 
 function setScope(everyone) {
   if (S.everyone === everyone) return;
+  finder = newFinder();
   Object.assign(S, { everyone, person: "", lead: "", rows: new Map(), live: new Map(), seen: new Map(), fresh: new Set() });
   void load();
 }
@@ -378,9 +408,12 @@ function click(event) {
   if (!node || !root.contains(node) || !S) return undefined;
   const { act } = node.dataset;
   if (act === "refresh" || act === "reload") return void refresh();
-  if (act === "ask") return document.getElementById("cw-search-button")?.click();
-  if (act === "scope") return setScope(node.dataset.everyone === "true");
-  if (act === "person") { S.person = S.person === node.dataset.person ? "" : node.dataset.person; return draw(); }
+  if (act === "ask") return window.CW?.ItemActions?.openDownload({ type: firstType(S.servers) });
+  if (act === "scope") return setScope(node.dataset.value === "everyone");
+  if (act === "type") { S.type = node.dataset.value; return draw(); }
+  if (act === "filter-menu") return pickPerson(node);
+  if (act === "query-clear") { root.querySelector("[data-query]").value = ""; S.query = ""; return draw(); }
+  if (act === "releases") return openTitle(node, true);
   if (act === "open") return openTitle(node, ["looking", "soon", "wrong"].includes(S.groups.get(node.dataset.group || node.closest("[data-group]")?.dataset.group)?.place) || !!node.closest(".dlc-stage:is(.is-live,.is-looking,.is-soon)"));
   if (act === "lead") { S.lead = node.dataset.group; return draw(); }
   if (act === "menu") return menu(node);
@@ -391,11 +424,33 @@ function click(event) {
   return undefined;
 }
 
+function pickPerson(node) {
+  const choice = (label, id) => ({ label, icon: S.person === id ? "radio_button_checked" : "radio_button_unchecked", run: () => { S.person = id; draw(); } });
+  window.CW?.CardActions?.open(node, [choice(R("everyone"), ""), ...[...options().people.values()].map((person) => choice(person.label, person.id))], { title: R("show") });
+}
+
+function input(event) {
+  if (!event.target.matches?.("[data-query]")) return;
+  clearTimeout(S.typing);
+  S.typing = setTimeout(() => { S.query = event.target.value.trim(); draw(); }, TYPING);
+}
+
+function newFinder() {
+  const mine = createFinder({
+    read: ({ server, commands, items, since }) => read("search", { server, commands: commands.join(), items: items.join(), since }),
+    settled: () => poll(),
+    coming: (group) => (S.groups.get(group.target || group.key)?.live ? group.items : []),
+    change: () => draw(),
+    alive: () => finder === mine,
+  });
+  return mine;
+}
+
 function frame() {
   if (slot("stage")) return;
   const part = (name) => `<section class="dlc-part is-${name}" data-slot="${name}" hidden></section>`;
-  page(`<div class="dlc-top"><div><h1>${esc(R("title"))}</h1><p data-slot="summary" role="status"></p></div><div class="dlc-top-tools">${S.admin ? `<a class="dlc-btn is-quiet is-wide" href="/#downloads">${view.icon("download")}<span>${esc(R("all"))}</span></a>` : ""}${button("refresh", "refresh", T("library.downloads.page.refresh"), {}, { only: true, key: "refresh" })}${writes() ? button("ask", "add", R("ask"), {}, { primary: true, key: "ask" }) : ""}</div></div>
-    <div class="req-who" data-slot="who" hidden></div><div class="req-notice" role="status" data-slot="notice" hidden></div>
+  page(`<div class="dlc-top"><div class="dlc-titles"><h1>${esc(R("title"))}</h1><div class="dlc-figures-top" data-slot="figures" hidden></div><p class="dlc-sr" data-slot="summary" role="status"></p></div><div class="dlc-top-tools">${S.admin ? `<a class="cw-btn is-quiet req-all" href="/#downloads?returnTo=%2Frequests">${view.icon("download")}<span>${esc(R("all"))}</span></a>` : ""}${button("refresh", "refresh", T("library.downloads.page.refresh"), {}, { only: true, key: "refresh" })}${writes() ? button("ask", "add_circle", R("ask"), {}, { primary: true, key: "ask", cls: "cw-hub-quick-add" }) : ""}</div></div>
+    ${view.toolbar()}<div class="req-notice" role="status" data-slot="notice" hidden></div>
     <div class="req-parts">${["stage", "wrong", "ready", "looking", "soon", "ideas", "done"].map(part).join("")}</div>`);
 }
 
@@ -411,10 +466,12 @@ export async function mount(host, { notify } = {}) {
   root = host;
   toast = notify || toast;
   S = {
-    seq: 0, reading: false, complete: false, servers: null, people: [], admin: false, everyone: false, person: "", cut: false, since: 0, rows: new Map(), live: new Map(), seen: new Map(), errors: new Map(),
+    seq: 0, reading: false, complete: false, servers: null, people: [], admin: false, everyone: false, person: "", type: "", query: "", cut: false, since: 0, rows: new Map(), live: new Map(), seen: new Map(), errors: new Map(),
     nexts: [], watchlist: [], groups: new Map(), busy: new Set(), fresh: new Set(), painted: new Map(), lead: "", done: false, timer: 0, polling: -1, polledAt: 0, loadedAt: 0,
   };
+  finder = newFinder();
   root.addEventListener("click", click);
+  root.addEventListener("input", input);
   root.addEventListener("cw:hold", (event) => menu(event.target));
   wireStageSwipe(root, moveLead, undefined);
   window.CW?.MobileUI?.pullRefresh?.({ blocked: () => !shown() || !S.servers, through: ".dlc-stage", refresh: (done) => void refresh().finally(done) });

@@ -2,11 +2,11 @@
 /* CrossWatch - My requests page markup */
 /* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
-import { T, agoText, art, backdrop, button, code, cover, data, dayName, dayOf, emptyState, esc, heading, icon, openData, partsText, timeText, titleButton } from "../downloads/view.js";
+import { T, agoText, art, backdrop, button, chips, code, cover, data, dayName, dayOf, emptyState, esc, figures, filterButton, heading, icon, markText, noMatch, openData, partsText, searchText, serverName, timeText, titleButton, toolbar, typeChips, worth } from "../downloads/view.js";
 import { partOf, progressOf } from "./model.js";
 
 export const R = (key, vars) => T(`library.requests.${key}`, vars);
-export { T, button, dayOf, emptyState, esc, icon };
+export { T, button, dayOf, emptyState, esc, figures, filterButton, icon, noMatch, searchText, serverName, toolbar, typeChips };
 
 const FILM = 24;
 const SHELF = 60;
@@ -115,7 +115,7 @@ export function wrong(groups, V) {
   return `${heading(R("wrong"))}<ul class="dlc-needs" data-scroll="wrong">${groups.map((group) => {
     const { media, row, live } = group;
     const why = live ? (V.admin ? "problemAdmin" : "problem") : row.state === "not_requested" ? "gone" : "stopped";
-    const main = live ? (V.admin ? `<a class="dlc-btn" href="/#downloads">${icon("build")}<span>${esc(R("solve"))}</span></a>` : "") : V.write ? button("again", "autorenew", R("again"), { group: group.key }, { busy: V.busy(group.key), key: `again-${group.key}` }) : "";
+    const main = live ? (V.admin ? `<a class="cw-btn" href="/#downloads?returnTo=%2Frequests">${icon("build")}<span>${esc(R("solve"))}</span></a>` : "") : V.write ? button("again", "autorenew", R("again"), { group: group.key }, { busy: V.busy(group.key), key: `again-${group.key}` }) : "";
     return `<li class="dlc-need" data-hold data-group="${esc(group.key)}"><span class="dlc-need-art">${cover(media, "w154")}${icon(live ? "error" : row.state === "not_requested" ? "link_off" : "pause")}</span>
       <div class="dlc-need-text"><strong>${titleButton(media, media.title, partOf(group), "dlc-link", `wrong-${group.key}`)}</strong><small>${esc([scopeText(group), askedText(group, V)].filter(Boolean).join(" · "))}</small><p>${esc(R(`why.${why}`))}</p></div>
       <div class="dlc-need-tools">${main}${more(group)}</div></li>`;
@@ -127,10 +127,11 @@ function shelf(name, groups, V, text) {
     const { media, row } = group;
     const share = name === "ready" || name === "done" ? (row.state === "partly_available" && row.total ? Math.round((row.have * 100) / row.total) : 100) : 0;
     const [line, sub] = text(group);
+    const mark = V.marks.get(group.key) || V.marks.get(`next|${group.row.server}|${group.media.tmdb}`);
     const open = media.tmdb ? ` data-act="open"${data(openData(media, partOf(group)))}` : ' data-act="menu"';
     return `<li class="req-card${V.fresh.has(group.key) ? " is-fresh" : ""}"><button type="button" class="dlc-poster" data-hold${open} data-group="${esc(group.key)}" data-key="${name}-${esc(group.key)}">
       <span class="dlc-poster-art dlc-frame-art" style="--done:${share}%">${cover(media, "w342", ' class="is-grey"')}${share ? cover(media, "w342", ' class="is-colour"') : ""}${faces(group, V)}</span>
-      <strong>${esc(media.title)}</strong><small>${esc(line)}</small>${sub ? `<small>${esc(sub)}</small>` : ""}</button>${more(group)}</li>`;
+      <strong>${esc(media.title)}</strong><small>${esc(line)}</small>${mark ? `<small class="dlc-verdict">${esc(markText(mark))}</small>` : sub ? `<small>${esc(sub)}</small>` : ""}</button>${more(group)}</li>`;
   };
   return `<ol class="dlc-shelf dlc-scroll" data-scroll="${name}">${groups.slice(0, SHELF).map(card).join("")}${groups.length > SHELF ? `<li class="dlc-frame-more">${esc(T("library.downloads.page.moreCount", { count: groups.length - SHELF }))}</li>` : ""}</ol>`;
 }
@@ -142,11 +143,11 @@ export function ready(groups, V) {
 }
 
 export function soon(groups, V) {
-  return groups.length ? `${heading(R("soon"))}<p class="dlc-quiet">${esc(R("soonHint"))}</p>${shelf("soon", groups, V, (group) => [whenText(group.row, V.today), V.everyone ? people(group, V) : scopeText(group)])}` : "";
+  return groups.length ? `${heading(R("soon"))}${shelf("soon", groups, V, (group) => [whenText(group.row, V.today), V.everyone ? people(group, V) : scopeText(group)])}` : "";
 }
 
 export function looking(groups, V) {
-  return groups.length ? `${heading(R("looking"))}<p class="dlc-quiet">${esc(R("lookingHint"))}</p>${shelf("looking", groups, V, (group) => [group.row.state === "partly_available" ? R("partReady", { have: group.row.have, count: group.row.total }) : scopeText(group), V.everyone ? askedText(group, V) : R("since", { when: ago(group.asked) })])}` : "";
+  return groups.length ? `${heading(R("looking"))}${shelf("looking", groups, V, (group) => [group.row.state === "partly_available" ? R("partReady", { have: group.row.have, count: group.row.total }) : scopeText(group), V.everyone ? askedText(group, V) : R("since", { when: ago(group.asked) })])}` : "";
 }
 
 export function done(groups, V, shown) {
@@ -155,21 +156,9 @@ export function done(groups, V, shown) {
   return `${heading(R("done"), toggle)}${shown ? shelf("done", groups, V, (group) => [scopeText(group), ago(group.asked)]) : ""}`;
 }
 
-export function ideas(shows, wanted, V) {
-  const next = V.write ? shows.map(({ server, media, episodes }) => {
-    const first = episodes[0];
-    return `<li class="dlc-next">${art(backdrop(media, "w780"), "dlc-next-art")}<div class="dlc-next-text"><strong>${titleButton(media, media.title, first, "dlc-link", `next-${media.tmdb}`)}</strong><span>${esc(T("library.downloads.page.nextEpisode", { episode: `${code(first)}${first.title ? ` · ${first.title}` : ""}` }))}</span><small>${esc(T("library.downloads.page.watchedUpTo", { episode: code(media) }))}</small></div>${button("episodes", "download", T("library.downloads.page.getEpisodes", { count: episodes.length }), { server, tmdb: media.tmdb }, { primary: true, busy: V.busy(`next|${server}|${media.tmdb}`), key: `get-${media.tmdb}` })}</li>`;
-  }).join("") : "";
-  const list = wanted.map((item) => `<li><div class="dlc-poster"><span class="dlc-poster-art">${cover(item)}${V.write ? button("request", "download", `${T("library.downloads.action")}: ${item.title}`, openData(item), { only: true, key: `want-${item.type}-${item.tmdb}` }) : ""}</span><strong>${titleButton(item, item.title, null, "dlc-link", `wanttitle-${item.type}-${item.tmdb}`)}</strong><small>${esc(item.year || "")}</small></div></li>`).join("");
-  return `${next ? `<section>${heading(R("nexts"))}<p class="dlc-quiet">${esc(R("nextsHint"))}</p><ul class="dlc-nexts" data-scroll="nexts">${next}</ul></section>` : ""}
-    ${list ? `<section>${heading(R("watchlist"), `<a class="dlc-btn is-quiet" href="/hub#watchlist">${icon("bookmark")}<span>${esc(T("library.downloads.page.wholeWatchlist"))}</span></a>`)}<p class="dlc-quiet">${esc(R("watchlistHint"))}</p><ol class="dlc-shelf dlc-scroll" data-scroll="wanted">${list}</ol></section>` : ""}`;
-}
+export const ideas = (shows, wanted, V) => worth(shows, wanted, { busy: V.busy, marks: V.marks, from: "/requests", title: R("nexts"), wantedTitle: R("watchlist"), write: V.write }).trim();
 
-export function who(everyone, chosen, list) {
-  const seg = `<div class="dlc-seg" role="group" aria-label="${esc(R("show"))}">${[[false, "mine"], [true, "everyone"]].map(([value, key]) => `<button type="button" data-act="scope" data-everyone="${value}" data-key="scope-${key}" aria-pressed="${everyone === value}">${esc(R(key))}</button>`).join("")}</div>`;
-  const chips = everyone && list.length > 1 ? `<div class="req-people dlc-scroll" data-scroll="people">${list.map((person) => `<button type="button" class="dlc-server" data-act="person" data-person="${esc(person.id)}" data-key="person-${esc(person.id)}" aria-pressed="${chosen === person.id}">${face(person)}<span>${esc(person.label)}</span></button>`).join("")}</div>` : "";
-  return seg + chips;
-}
+export const scope = (everyone) => chips("scope", ["mine", "everyone"].map((value) => ({ value, text: R(value) })), everyone ? "everyone" : "mine", R("show"));
 
 export function summary(found, any) {
   if (!any) return R("sumEmpty");

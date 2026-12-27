@@ -69,6 +69,17 @@ class Choices:
     tags: tuple[int, ...] | None = None
 
 
+@dataclass(frozen=True)
+class Search:
+    commands: tuple[int, ...]
+    items: tuple[int, ...]
+    since: str
+    whole: bool = False
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"commands": list(self.commands), "items": list(self.items), "since": self.since, **({"whole": True} if self.whole else {})}
+
+
 @dataclass
 class Result:
     outcome: str
@@ -79,6 +90,7 @@ class Result:
     missing_seasons: list[int] = field(default_factory=list)
     searching: bool = False
     asked: list[tuple[Title, list[tuple[int, int]]]] = field(default_factory=list)
+    search: Search | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -90,6 +102,14 @@ class Result:
             "missing_seasons": list(self.missing_seasons),
             "searching": self.searching,
         }
+
+
+@dataclass(frozen=True)
+class Wiped:
+    files: int = 0
+    size: int = 0
+    episodes: tuple[int, ...] = ()
+    error: Result | None = None
 
 
 def as_int(value: Any) -> int:

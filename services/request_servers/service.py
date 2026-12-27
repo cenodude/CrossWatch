@@ -3,6 +3,8 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
+import re
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
@@ -30,6 +32,7 @@ from services.request_servers.base import (
     normalize_server_url,
 )
 from services.request_servers.radarr import Radarr
+from services.request_servers.servarr import epoch
 from services.request_servers.sonarr import Sonarr
 
 CLIENTS: dict[str, type[Client]] = {"radarr": Radarr, "sonarr": Sonarr}
@@ -37,6 +40,9 @@ MEDIA_KINDS = {"movie": ("radarr",), "show": ("sonarr",)}
 USES = ("standard", "4k", "anime")
 MASKS = frozenset("*•")
 CONNECTION_KEYS = ("server_url", "api_key", "verify_ssl")
+SEARCHED = 100
+SEARCHED_WITHIN = 24 * 60 * 60
+MOMENT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z")
 
 
 @dataclass(frozen=True)
@@ -328,6 +334,14 @@ def monitor_episodes(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, kin
     except RequestServerError as exc:
         return Result(FAILED, reason=exc.code)
     return server.client().monitor_episodes(ids)
+
+
+def search_result(client: Any, commands: str, items: str, since: str, *, whole: bool = False) -> dict[str, Any]:
+    def numbers(text: str) -> list[int]:
+        return [number for part in text.split(",")[:SEARCHED] if (number := as_int(part)) > 0]
+
+    recent = bool(MOMENT.fullmatch(since)) and epoch(since) >= time.time() - SEARCHED_WITHIN
+    return client.search_result(numbers(commands), numbers(items), since if recent else "", whole=whole)
 
 
 def manage_title(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, kind: Any, instance: Any, title: Title, run: Callable[[Any, Title], Result]) -> Result:

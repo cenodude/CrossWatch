@@ -3,10 +3,12 @@
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
-from collections.abc import Sequence
+import unicodedata
+from collections.abc import Iterator, Sequence
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
+from cw_platform.local_db.request_titles import Entry
 from services.request_servers import problems
 from services.request_servers.base import (
     FAILED,
@@ -15,7 +17,9 @@ from services.request_servers.base import (
     Client,
     RequestServerError,
     Result,
+    Search,
     Title,
+    Wiped,
     as_float,
     as_int,
     as_rows,
@@ -25,6 +29,7 @@ from services.request_servers.base import (
 API = "/api/v3"
 RELEASE_TIMEOUT = 120.0
 MAX_RELEASES = 200
+DELETE_TIMEOUT = 300.0
 MAX_QUEUE = 500
 IMPORTED = 3
 TROUBLED = ("failed", "warning", "downloadclientunavailable")
@@ -40,6 +45,9 @@ EVENTS = {
     "movieFileDeleted": "deleted",
 }
 WIKI = "https://wiki.servarr.com/"
+GRABBED = 1
+WORKING = ("queued", "started")
+BROKEN = ("failed", "aborted", "cancelled", "orphaned")
 
 
 def file_quality(row: Any) -> str:
@@ -51,6 +59,35 @@ def file_quality(row: Any) -> str:
 def day(value: Any) -> str:
     text = str(value or "")[:10]
     return "" if text.startswith("0001") else text
+
+
+def epoch(value: Any) -> int:
+    try:
+        at = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
+    except ValueError:
+        return 0
+    return max(0, int((at if at.tzinfo else at.replace(tzinfo=timezone.utc)).timestamp())) if at.year > 1970 else 0
+
+
+def folded(value: Any) -> str:
+    text = unicodedata.normalize("NFKD", str(value or "")).lower()
+    return " ".join("".join(char for char in text if not unicodedata.combining(char)).split())
+
+
+def shared_fields(item: dict[str, Any]) -> dict[str, Any]:
+    title = str(item.get("title") or "")
+    return {
+        "title": title,
+        "sort_title": folded(item.get("sortTitle") or title),
+        "find": folded(title),
+        "year": as_int(item.get("year")),
+        "imdb": str(item.get("imdbId") or ""),
+        "monitored": int(bool(item.get("monitored"))),
+        "added": epoch(item.get("added")),
+        "quality_id": as_int(item.get("qualityProfileId")),
+        "tags": f" {''.join(f'{as_int(tag)} ' for tag in item.get('tags') or [])}",
+        "folder": str(item.get("rootFolderPath") or ""),
+    }
 
 
 def moment(value: Any) -> str:
@@ -125,17 +162,29 @@ class ServarrClient(Client):
     include: dict[str, str] = {}
     unknown_items = ""
     missing_sort = ""
+    title_sort = ""
+    searched_sort = ""
     app_name = ""
     item_param = ""
+    history_item = ""
     queue_extra: dict[str, str] = {}
     edit_path = ""
     edit_ids = ""
+    item_path = ""
+    block_field = ""
 
     def find(self, title: Title) -> dict[str, Any] | None:
         raise NotImplementedError
 
-    def search_again(self, item_id: int, episodes: Sequence[int], seasons: Sequence[int]) -> None:
+    def search_again(self, item_id: int, episodes: Sequence[int], seasons: Sequence[int]) -> Search | None:
         raise NotImplementedError
+
+    def catalog(self) -> Iterator[Entry]:
+        raise NotImplementedError
+
+    def library(self) -> Iterator[tuple[int, int, int, str]]:
+        for row in self.catalog():
+            yield row[:4]
 
     def info(self) -> dict[str, Any]:
         data = self.call("GET", f"{API}/system/status")
@@ -183,8 +232,29 @@ class ServarrClient(Client):
     def wants_search(self, choices: Choices) -> bool:
         return choices.search if choices.search is not None else self.block.get("search_on_add") is not False
 
-    def command(self, name: str, **fields: Any) -> None:
-        self.call("POST", f"{API}/command", json={"name": name, **fields})
+    def command(self, name: str, **fields: Any) -> dict[str, Any]:
+        sent = self.call("POST", f"{API}/command", json={"name": name, **fields})
+        return sent if isinstance(sent, dict) else {}
+
+    @staticmethod
+    def started(sent: Sequence[dict[str, Any]], items: Sequence[int], *, whole: bool = False) -> Search | None:
+        numbers = tuple(number for row in sent if (number := as_int(row.get("id"))))
+        times = [at for row in sent if (at := moment(row.get("queued")))]
+        return Search(numbers, tuple(items), min(times, default=""), whole) if numbers and items else None
+
+    def search_result(self, commands: Sequence[int], items: Sequence[int], since: str, *, whole: bool = False) -> dict[str, Any]:
+        states = [str(row.get("status") or "").lower() for row in as_rows(self.call("GET", f"{API}/command")) if as_int(row.get("id")) in commands]
+        found: dict[int, str] = {}
+        if since:
+            for row in as_rows(self.call("GET", f"{API}/history/since", params={"date": since, "eventType": GRABBED})):
+                number = as_int(row.get(self.item_param if whole else self.history_item))
+                if number in items and moment(row.get("date"))[:19] >= since[:19]:
+                    found.setdefault(number, file_quality(row))
+        return {
+            "done": not any(state in WORKING for state in states),
+            "broken": any(state in BROKEN for state in states),
+            "found": [{"id": number, "quality": quality} for number, quality in found.items()],
+        }
 
     @staticmethod
     def queue_episode(row: dict[str, Any]) -> dict[str, Any] | None:
@@ -196,18 +266,54 @@ class ServarrClient(Client):
             raise RequestServerError("not_on_server")
         return item
 
+    def item(self, item_id: int) -> dict[str, Any] | None:
+        try:
+            found = self.call("GET", f"{API}{self.item_path}/{item_id}")
+        except RequestServerError as exc:
+            if exc.code == "not_found":
+                return None
+            raise
+        if not isinstance(found, dict) or as_int(found.get("id")) != item_id:
+            raise RequestServerError("bad_response")
+        return found
+
+    @staticmethod
+    def size_of(item: dict[str, Any]) -> int:
+        stats = item.get("statistics")
+        return as_int(item.get("sizeOnDisk") or (stats.get("sizeOnDisk") if isinstance(stats, dict) else 0))
+
+    def remove_item(self, item_id: int, *, files: bool, block: bool) -> None:
+        params = {"deleteFiles": "true" if files else "false", self.block_field: "true" if block else "false"}
+        self.call("DELETE", f"{API}{self.item_path}/{item_id}", params=params, timeout=DELETE_TIMEOUT)
+
+    def delete_files(self, item: dict[str, Any], seasons: Sequence[int] = (), episodes: Sequence[int] = ()) -> Wiped:
+        raise NotImplementedError
+
     def edit(self, ids: Sequence[int], **fields: Any) -> None:
         self.call("PUT", f"{API}{self.edit_path}", json={self.edit_ids: list(ids), **fields})
 
     def set_quality(self, title: Title, profile: int) -> Result:
         try:
             item_id = as_int(self.existing(title).get("id"))
-            if profile not in {as_int(row.get("id")) for row in as_rows(self.call("GET", f"{API}/qualityprofile"))}:
-                return Result(FAILED, reason="quality_profile_missing")
-            self.edit([item_id], qualityProfileId=profile)
+            return self.set_profile([item_id], profile)
         except RequestServerError as exc:
             return failure(exc)
-        return Result(UPDATED, item_id=item_id)
+
+    def set_profile(self, ids: Sequence[int], profile: int) -> Result:
+        try:
+            if profile not in {as_int(row.get("id")) for row in as_rows(self.call("GET", f"{API}/qualityprofile"))}:
+                return Result(FAILED, reason="quality_profile_missing")
+            self.edit(ids, qualityProfileId=profile)
+        except RequestServerError as exc:
+            return failure(exc)
+        return Result(UPDATED, item_id=ids[0])
+
+    def tag_id(self, name: str, *, create: bool) -> int:
+        known = next((as_int(row.get("id")) for row in as_rows(self.call("GET", f"{API}/tag")) if str(row.get("label") or "").lower() == name.lower()), 0)
+        if known or not create:
+            return known
+        made = self.call("POST", f"{API}/tag", json={"label": name})
+        return as_int(made.get("id")) if isinstance(made, dict) else 0
 
     def cancel(self, title: Title, queue_id: int, *, again: bool) -> Result:
         try:
@@ -217,11 +323,10 @@ class ServarrClient(Client):
                 return Result(FAILED, reason="download_gone", item_id=item_id)
             params = {"removeFromClient": "true", "blocklist": "true" if again else "false", "skipRedownload": "true"}
             self.call("DELETE", f"{API}/queue/{queue_id}", params=params)
-            if again:
-                self.search_again(item_id, row["episodes"], row["seasons"])
+            search = self.search_again(item_id, row["episodes"], row["seasons"]) if again else None
         except RequestServerError as exc:
             return failure(exc)
-        return Result(UPDATED, item_id=item_id, searching=again)
+        return Result(UPDATED, item_id=item_id, searching=again, search=search)
 
     def _releases(self, **params: Any) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
@@ -287,7 +392,7 @@ class ServarrClient(Client):
     def upcoming(self, start: date, end: date) -> list[dict[str, Any]]:
         raise NotImplementedError
 
-    def search_ids(self, ids: Sequence[int]) -> None:
+    def search_ids(self, ids: Sequence[int]) -> Search | None:
         raise NotImplementedError
 
     def page(self, path: str, number: int, size: int, **params: Any) -> tuple[list[dict[str, Any]], int]:
@@ -346,12 +451,12 @@ class ServarrClient(Client):
             params = {"removeFromClient": "true", "blocklist": "true" if block else "false", "skipRedownload": "true"}
             self.call("DELETE", f"{API}/queue/{queue_id}", params=params)
             item_id = parts[0]["item_id"]
-            searching = bool(again and item_id)
+            searching, search = bool(again and item_id), None
             if searching:
-                self.search_again(item_id, sorted({part["episode_id"] for part in parts if part.get("episode_id")}), sorted({part["season"] for part in parts if part.get("episode_id")}))
+                search = self.search_again(item_id, sorted({part["episode_id"] for part in parts if part.get("episode_id")}), sorted({part["season"] for part in parts if part.get("episode_id")}))
         except RequestServerError as exc:
             return failure(exc)
-        return Result(UPDATED, item_id=item_id, searching=searching)
+        return Result(UPDATED, item_id=item_id, searching=searching, search=search)
 
     def grab_now(self, queue_id: int) -> Result:
         try:
@@ -362,10 +467,13 @@ class ServarrClient(Client):
 
     def find_items(self, ids: Sequence[int]) -> Result:
         try:
-            self.search_ids(ids)
+            search = self.search_ids(ids)
         except RequestServerError as exc:
             return failure(exc)
-        return Result(UPDATED, searching=True)
+        return Result(UPDATED, searching=True, search=search)
+
+    def search_titles(self, ids: Sequence[int]) -> Result:
+        return self.find_items(ids)
 
     def arrivals(self, limit: int) -> list[dict[str, Any]]:
         rows, _total = self.page("/history", 1, limit, sortKey="date", sortDirection="descending", eventType=IMPORTED)
@@ -392,9 +500,12 @@ class ServarrClient(Client):
             "indexer": str(data.get("indexer") or ""),
         }
 
-    def missing(self, number: int, size: int, *, upgrades: bool = False) -> dict[str, Any]:
+    def missing(self, number: int, size: int, *, upgrades: bool = False, order: str = "newest") -> dict[str, Any]:
         path = "/wanted/cutoff" if upgrades else "/wanted/missing"
-        rows, total = self.page(path, number, size, sortKey=self.missing_sort, sortDirection="descending", monitored="true")
+        key, direction = {
+            "oldest": (self.missing_sort, "ascending"), "title": (self.title_sort, "ascending"), "waiting": (self.searched_sort, "ascending"),
+        }.get(order, (self.missing_sort, "descending"))
+        rows, total = self.page(path, number, size, sortKey=key, sortDirection=direction, monitored="true")
         return {"total": total, "read": len(rows), "items": [{"id": as_int(row.get("id")), "released": row.get("isAvailable") is not False, "media": self.media(row)} for row in rows if as_int(row.get("id"))]}
 
     def health(self) -> list[dict[str, Any]]:

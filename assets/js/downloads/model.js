@@ -8,11 +8,23 @@ const LOW_SHARE = 0.05;
 const LOW_BYTES = 20 * 1024 ** 3;
 const LOW_SHARE_BYTES = 100 * 1024 ** 3;
 const HOUR = 3600;
+const ARRIVES_WITHIN = 48 * HOUR * 1000;
 
 const sum = (rows, key) => rows.reduce((total, row) => total + (Number(row[key]) || 0), 0);
 const pad = (value) => String(value).padStart(2, "0");
 
+export const firstType = (servers) => !servers.length || servers.some((server) => server.media_type === "movie") ? "movie" : "show";
 export const mediaKey = (media) => media?.tmdb ? `${media.type}:${media.tmdb}` : media?.item_id ? `${media.type}#${media.item_id}` : "";
+
+const plain = (text) => String(text || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+export function matcher(query) {
+  const words = plain(query).split(/\s+/).filter(Boolean);
+  return (...texts) => {
+    const text = plain(texts.join(" "));
+    return words.every((word) => text.includes(word));
+  };
+}
 
 export function isoDay(at = new Date()) {
   return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
@@ -167,11 +179,17 @@ export function comingItems(servers, queues) {
   return new Set(servers.flatMap((server) => (queues.get(server.id)?.transfers || []).flatMap((row) => (row.items || []).map((id) => `${server.id}|${id}`))));
 }
 
-export function groupMissing(rows, coming = new Set()) {
+const ORDER = {
+  newest: (a, b) => String(b.media.date || "").localeCompare(String(a.media.date || "")),
+  oldest: (a, b) => (a.media.date || "9").localeCompare(b.media.date || "9"),
+  title: (a, b) => String(a.media.title).localeCompare(String(b.media.title)),
+};
+
+export function groupMissing(rows, coming = new Set(), order = "") {
   const groups = new Map();
-  for (const { server, item } of rows) {
+  for (const { server, item, page = 1 } of rows) {
     const key = `${server.id}|${mediaKey(item.media) || item.id}`;
-    if (!groups.has(key)) groups.set(key, { key, server, media: item.media, why: item.why, items: [], coming: 0 });
+    if (!groups.has(key)) groups.set(key, { key, server, media: item.media, why: item.why, page, items: [], coming: 0 });
     const group = groups.get(key);
     group.why = group.why || item.why;
     if (group.items.some((one) => one.id === item.id)) continue;
@@ -180,7 +198,7 @@ export function groupMissing(rows, coming = new Set()) {
     group.coming += Number(busy);
   }
   for (const group of groups.values()) group.items.sort((a, b) => (a.media.season || 0) - (b.media.season || 0) || (a.media.episode || 0) - (b.media.episode || 0));
-  return [...groups.values()].sort((a, b) => Number(a.coming === a.items.length) - Number(b.coming === b.items.length) || Number(!a.why) - Number(!b.why));
+  return [...groups.values()].sort((a, b) => a.page - b.page || (ORDER[order]?.(a, b) ?? 0));
 }
 
 export function groupActivity(rows) {
@@ -195,6 +213,16 @@ export function groupActivity(rows) {
   }
   for (const row of out) row.episodes.sort((a, b) => a.season - b.season || a.episode - b.episode);
   return out;
+}
+
+export function joinArrivals(rows) {
+  const parts = (row) => row.episodes.map((part) => `${part.season}.${part.episode}`);
+  const done = rows.filter((row) => row.event === "imported" && mediaKey(row.media)).map((row) => ({ row, at: Date.parse(row.at), parts: new Set(parts(row)) }));
+  return rows.filter((row) => {
+    if (row.event !== "grabbed") return true;
+    const at = Date.parse(row.at);
+    return !done.some((one) => one.row.server === row.server && mediaKey(one.row.media) === mediaKey(row.media) && one.at >= at && one.at - at < ARRIVES_WITHIN && parts(row).every((part) => one.parts.has(part)));
+  });
 }
 
 export function groupLog(rows) {
@@ -216,4 +244,13 @@ export function episodeRange(parts) {
   const season = parts.every((part) => part.season === first.season) ? first.season : null;
   const unbroken = season != null && last.episode - first.episode === parts.length - 1;
   return { first, last, season, unbroken, count: parts.length };
+}
+
+export function shortRange(parts) {
+  const rows = [...parts].sort((a, b) => a.season - b.season || a.episode - b.episode);
+  const range = episodeRange(rows);
+  if (!range) return "";
+  if (range.count === 1) return `S${range.first.season}.E${range.first.episode}`;
+  if (range.unbroken) return `S${range.season}.E${range.first.episode}-E${range.last.episode}`;
+  return range.season != null ? `S${range.season}` : `S${range.first.season}-S${range.last.season}`;
 }

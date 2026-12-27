@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -119,6 +120,55 @@ def test_replacing_a_pack_searches_its_season(server: Server) -> None:
     assert Sonarr(ARR).settle(77, again=True, block=True).reason == "download_gone"
 
 
+def test_a_search_reports_what_it_found(server: Server, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service, "time", SimpleNamespace(time=lambda: datetime(2026, 12, 27, 10, 5, tzinfo=timezone.utc).timestamp()))
+
+    def command(number: int, status: str) -> dict[str, Any]:
+        return {"id": number, "status": status, "queued": f"2026-12-27T10:00:0{number}Z"}
+
+    def grabbed(number: int, at: str = "2026-12-27T10:00:09Z") -> dict[str, Any]:
+        return {"movieId": number, "date": at, "quality": {"quality": {"name": "WEBDL-1080p"}}}
+
+    server.on("POST", "/api/v3/command", (201, command(4, "queued")))
+    search = Radarr(ARR).find_items([7, 8]).search
+    assert search is not None and search.as_dict() == {"commands": [4], "items": [7, 8], "since": "2026-12-27T10:00:04Z"}
+    server.on("GET", "/api/v3/command", [command(4, "started"), command(5, "failed")], [command(4, "completed")])
+    server.on("GET", "/api/v3/history/since", [], [grabbed(7), grabbed(7), grabbed(8, "2026-12-26T10:00:00Z"), grabbed(9)])
+    client = Radarr(ARR)
+    assert service.search_result(client, "4", "7,8", search.since) == {"done": False, "broken": False, "found": []}
+    assert service.search_result(client, "4", "7,8", search.since) == {"done": True, "broken": False, "found": [{"id": 7, "quality": "WEBDL-1080p"}]}
+    assert server.sent("GET", "/history/since")[0]["params"] == {"date": search.since, "eventType": 1}
+    asked = len(server.sent("GET", "/history/since"))
+    for since in ("yesterday", "1970-01-01T00:00:00Z", "2026-12-26T10:00:00Z", "9999-99-99T00:00:00Z"):
+        assert service.search_result(client, "4,x", "7", since)["found"] == [] and len(server.sent("GET", "/history/since")) == asked
+
+
+def test_a_name_from_a_request_never_adds_lines_to_the_log(server: Server, monkeypatch: pytest.MonkeyPatch) -> None:
+    from api import downloadsAPI, requestsAPI
+
+    lines: list[str] = []
+    app = FastAPI()
+    for api in (downloadsAPI, requestsAPI):
+        app.include_router(api.router)
+        monkeypatch.setattr(api, "load_config", lambda: {"radarr": ARR})
+        monkeypatch.setattr(api, "log", lambda text, **_rest: lines.append(text))
+    client = TestClient(app)
+    assert client.post("/api/requests/center/act", json={"op": "search\nfake", "items": [{"server": "RADARR:default", "id": 1}]}).json()["error"] == "wrong_action"
+    body = {"op": "remove", "server": "RADARR:x\r\nfake\u2028" + "y" * 500, "media_type": "movie", "tmdb": 5}
+    assert client.post("/api/requests/manage", json={**body, "op": "monitor", "monitored": True}).json()["ok"] is False
+    assert len(lines) == 1 and len(lines[0].splitlines()) == 1 and len(lines[0]) < 200
+    assert server.sent("DELETE") == []
+
+
+def test_missing_titles_can_be_ordered(server: Server) -> None:
+    server.on("GET", "/api/v3/wanted/missing", _paged([]))
+    for order in ("newest", "oldest", "title", "waiting"):
+        Sonarr(ARR).missing(1, 50, order=order)
+    assert [(call["params"]["sortKey"], call["params"]["sortDirection"]) for call in server.sent("GET")] == [
+        ("episodes.airDateUtc", "descending"), ("episodes.airDateUtc", "ascending"), ("series.sortTitle", "ascending"), ("episodes.lastSearchTime", "ascending"),
+    ]
+
+
 def test_a_removed_download_is_not_searched_again(server: Server) -> None:
     server.on("GET", "/api/v3/queue", _paged([{"id": 5, "movieId": 7, "movie": MOVIE, "downloadId": "M"}]))
     server.on("DELETE", "/api/v3/queue/5", {})
@@ -187,7 +237,7 @@ class Fake:
     def find_items(self, ids: list[int]) -> Result:
         return self._answer(ids)
 
-    def missing(self, number: int, size: int, *, upgrades: bool = False) -> dict[str, Any]:
+    def missing(self, number: int, size: int, *, upgrades: bool = False, order: str = "newest") -> dict[str, Any]:
         self.pages.append(number)
         return {"total": len(self.wanted), "read": len(self.wanted[(number - 1) * size:number * size]), "items": self.wanted[(number - 1) * size:number * size]}
 
@@ -342,7 +392,7 @@ def test_the_page_is_for_administrators_and_names_no_address(fake: Fake, monkeyp
     done = client.post("/api/requests/center/act", json={"op": "retry", "items": [{"server": "RADARR:default", "id": 1}, {"server": "RADARR:default", "id": 1}, {"server": "RADARR:default", "id": 2}]}).json()
     assert (done["ok"], done["done"], fake.done) == (True, 2, [(1, True), (2, True)])
     monkeypatch.setattr(service, "is_admin", lambda _user: False)
-    for path in ("servers", "queue?server=x", "state?server=x", "arrivals?server=x", "missing?server=x", "activity?server=x", "next", "autopilot", "upcoming?server=x&start=2026-01-01&end=2026-01-02"):
+    for path in ("servers", "queue?server=x", "state?server=x", "arrivals?server=x", "missing?server=x", "search?server=x&commands=1&items=1", "activity?server=x", "next", "autopilot", "upcoming?server=x&start=2026-01-01&end=2026-01-02"):
         assert client.get(f"/api/requests/center/{path}").status_code == 403
     for path in ("act", "autopilot", "autopilot/preview", "autopilot/run"):
         assert client.post(f"/api/requests/center/{path}", json={"rule": "stuck"}).status_code == 403

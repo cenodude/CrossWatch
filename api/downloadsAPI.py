@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import contextvars
+import sqlite3
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
@@ -13,23 +14,29 @@ from fastapi import APIRouter, Body, Query, Request
 from fastapi.responses import JSONResponse
 
 from _logging import log
+from cw_platform import config_base
 from cw_platform.access_policy import signed_in_user
 from cw_platform.config_base import load_config
+from cw_platform.local_db import request_library
 from cw_platform.modules_registry import REQUEST_SERVERS
 from cw_platform.provider_instances import list_user_profiles, normalize_instance_id, normalize_overview_scope
-from services.request_servers import asks, autopilot, library, service
+from services.request_servers import asks, autopilot, catalog, library, marks, removal, service
 from services.request_servers.base import FAILED, RequestServerError, Result, as_int, as_rows
 from services.request_servers.personal import Viewer
 
 router = APIRouter(prefix="/api/requests/center", tags=["downloads"])
 NO_STORE = {"Cache-Control": "no-store"}
+ACTIONS = ("retry", "remove", "cancel", "now", "search", "episodes")
 MAX_ACTIONS = 100
 MAX_DAYS = 45
 ARRIVALS = 60
 PAGE = 50
+SHELF = 60
+MAX_SHELF = 500
 NEXT_SHOWS = 12
 NEXT_EPISODES = 5
 LOG_ROWS = 60
+ORDERS = ("newest", "oldest", "title", "waiting")
 
 
 def _reply(body: Mapping[str, Any], status: int = 200) -> JSONResponse:
@@ -134,13 +141,21 @@ def api_downloads_upcoming(
 @router.get("/missing")
 def api_downloads_missing(
     server: str = Query(..., max_length=80), page: int = Query(1, ge=1, le=100000), upgrades: bool = Query(False),
-    profile: str = Query("", max_length=80), request: Request = cast(Request, None),
+    order: str = Query("newest", max_length=20), profile: str = Query("", max_length=80), request: Request = cast(Request, None),
 ) -> JSONResponse:
     def run(cfg: dict[str, Any], client: Any) -> dict[str, Any]:
-        data, viewer = client.missing(page, PAGE, upgrades=upgrades), Viewer(cfg, normalize_overview_scope(profile))
+        data, viewer = client.missing(page, PAGE, upgrades=upgrades, order=order if order in ORDERS else ORDERS[0]), Viewer(cfg, normalize_overview_scope(profile))
         return {**data, "page": page, "page_size": PAGE, "items": [{**row, "why": viewer.why(row["media"])} for row in data["items"]]}
 
     return _read(request, server, "upgrades" if upgrades else "missing", run)
+
+
+@router.get("/search")
+def api_downloads_search(
+    server: str = Query(..., max_length=80), commands: str = Query(..., max_length=1200), items: str = Query(..., max_length=2400),
+    since: str = Query("", max_length=40), whole: bool = Query(False), request: Request = cast(Request, None),
+) -> JSONResponse:
+    return _read(request, server, "missing", lambda _cfg, client: service.search_result(client, commands, items, since, whole=whole))
 
 
 @router.get("/activity")
@@ -187,6 +202,8 @@ def api_downloads_act(payload: dict[str, Any] = Body(...), request: Request = ca
     if not _is_admin(request):
         return _failed("admin_required", 403)
     cfg, op = load_config() or {}, str(payload.get("op") or "")
+    if op not in ACTIONS:
+        return _failed("wrong_action")
     wanted: dict[str, list[int]] = {}
     for row in as_rows(payload.get("items"))[:MAX_ACTIONS]:
         number, name = as_int(row.get("id")), str(row.get("server") or "")
@@ -206,7 +223,7 @@ def api_downloads_act(payload: dict[str, Any] = Body(...), request: Request = ca
             result = _action(client, op, batch)
             ok = result.outcome != FAILED
             log(f"Downloads page: {op} {len(batch)}{f', {result.reason}' if result.reason else ''} ({server.instance})", level="INFO" if ok else "WARN", module=server.kind.upper())
-            out.append({"server": name, "ids": batch, "ok": ok, "reason": result.reason, "message": result.message, "searching": result.searching})
+            out.append({"server": name, "ids": batch, "ok": ok, "reason": result.reason, "message": result.message, "searching": result.searching, "search": result.search.as_dict() if result.search else None})
             if result.reason in service.STOP_AT_ONCE:
                 break
         return out
@@ -216,6 +233,102 @@ def api_downloads_act(payload: dict[str, Any] = Body(...), request: Request = ca
         rows = [row for task in [pool.submit(contextvars.copy_context().run, send, name) for name in names] for row in task.result()]
     done = sum(len(row["ids"]) for row in rows if row["ok"])
     return _reply({"ok": all(row["ok"] for row in rows) and done == sum(map(len, wanted.values())), "done": done, "results": rows})
+
+
+def _shelf_query(request: Request) -> dict[str, str]:
+    return {name: request.query_params.get(name, "")[:200] for name in ("q", "type", "server", "quality", "tag", *catalog.PLAIN)}
+
+
+@router.get("/library")
+def api_downloads_library(
+    request: Request, profile: str = Query("", max_length=80), order: str = Query("title", max_length=20), down: bool = Query(False),
+    offset: int = Query(0, ge=0, le=10_000_000), limit: int = Query(SHELF, ge=1, le=MAX_SHELF), wait: bool = Query(False), force: bool = Query(False),
+) -> JSONResponse:
+    if not _is_admin(request):
+        return _failed("admin_required", 403)
+    cfg, person = load_config() or {}, normalize_overview_scope(profile)
+    try:
+        if not offset:
+            library.refresh(cfg, None, force=force, view=True)
+            if not wait:
+                marks.refresh(cfg, person)
+        shelf = catalog.Shelf(cfg, person)
+        body = {"ok": True, "offset": offset, **shelf.page(_shelf_query(request), order, down, offset, limit)}
+        if not offset:
+            body.update(servers=library.overview(cfg, None), choices=shelf.choices(), reading=marks.reading(person), personal=marks.ready(person), filters=request_library.filters(config_base.CONFIG))
+        return _reply(body)
+    except sqlite3.Error:
+        return _failed("not_saved", 200)
+
+
+@router.get("/library/ids")
+def api_downloads_library_ids(request: Request, profile: str = Query("", max_length=80)) -> JSONResponse:
+    if not _is_admin(request):
+        return _failed("admin_required", 403)
+    try:
+        return _reply({"ok": True, "ids": catalog.Shelf(load_config() or {}, normalize_overview_scope(profile)).ids(_shelf_query(request))})
+    except sqlite3.Error:
+        return _failed("not_saved", 200)
+
+
+def _removed(server: service.Server, op: str, value: Any, ids: list[int]) -> dict[str, Any]:
+    chosen = value if isinstance(value, dict) else {}
+    out = removal.titles(server, op, ids, files=chosen.get("files") is True, block=chosen.get("block") is True)
+    reason = out.error.reason if out.error else ""
+    log(f"Downloads library: {op}{' with files' if op == 'remove' and chosen.get('files') is True else ''} {len(out.done)} of {len(ids)}{f', {reason}' if reason else ''} ({server.instance})", level="WARN" if reason else "INFO", module=server.kind.upper())
+    return {"ok": not reason, "error": reason, "message": out.error.message if out.error else "", "undo": [], "search": None, "done": len(out.done), "skipped": out.skipped, "size": out.size, "stopped": out.stopped}
+
+
+@router.post("/library/size")
+def api_downloads_library_size(payload: dict[str, Any] = Body(...), request: Request = cast(Request, None)) -> JSONResponse:
+    if not _is_admin(request):
+        return _failed("admin_required", 403)
+    cfg, raw = load_config() or {}, payload.get("ids")
+    wanted = {name: [number for one in ids if (number := as_int(one)) > 0] for name, ids in raw.items() if isinstance(ids, list)} if isinstance(raw, dict) else {}
+    try:
+        rows = [request_library.weight(config_base.CONFIG, library.place_of(server), ids) for name, ids in wanted.items() if (server := _server(cfg, name)) is not None]
+    except sqlite3.Error:
+        return _failed("not_saved", 200)
+    return _reply({"ok": True, "held": sum(row[0] for row in rows), "size": sum(row[1] for row in rows)})
+
+
+@router.post("/library/act")
+def api_downloads_library_act(payload: dict[str, Any] = Body(...), request: Request = cast(Request, None)) -> JSONResponse:
+    if not _is_admin(request):
+        return _failed("admin_required", 403)
+    cfg, op, value, name = load_config() or {}, str(payload.get("op") or ""), payload.get("value"), str(payload.get("server") or "")
+    raw = payload.get("ids")
+    ids = list(dict.fromkeys(number for one in raw if (number := as_int(one)) > 0)) if isinstance(raw, list) else []
+    if op not in (*catalog.OPS, *removal.OPS):
+        return _failed("wrong_action")
+    if not ids or len(ids) > (removal.AT_ONCE if op in removal.OPS else MAX_ACTIONS):
+        return _failed("item_required")
+    server = _server(cfg, name)
+    if server is None:
+        return _failed("not_configured", 404)
+    if op in removal.OPS:
+        return _reply(_removed(server, op, value, ids))
+    result, undo = catalog.change(server, op, value, ids)
+    ok = result.outcome != FAILED
+    log(f"Downloads library: {op} {len(ids)}{f', {result.reason}' if result.reason else ''} ({server.instance})", level="INFO" if ok else "WARN", module=server.kind.upper())
+    return _reply({"ok": ok, "error": result.reason, "message": result.message, "undo": undo, "search": result.search.as_dict() if result.search else None})
+
+
+@router.post("/library/filters")
+def api_downloads_library_filters(payload: dict[str, Any] = Body(...), request: Request = cast(Request, None)) -> JSONResponse:
+    if not _is_admin(request):
+        return _failed("admin_required", 403)
+    name, query = str(payload.get("name") or "").strip()[:catalog.NAME], str(payload.get("query") or "")
+    try:
+        if as_int(payload.get("remove")):
+            request_library.delete_filter(config_base.CONFIG, as_int(payload.get("remove")))
+        elif not name or not query or len(query) > catalog.QUERY:
+            return _failed("item_required")
+        elif not request_library.save_filter(config_base.CONFIG, name, query):
+            return _failed("too_many")
+        return _reply({"ok": True, "filters": request_library.filters(config_base.CONFIG)})
+    except sqlite3.Error:
+        return _failed("not_saved", 200)
 
 
 def _rules(cfg: Mapping[str, Any]) -> dict[str, Any]:

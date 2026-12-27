@@ -1915,6 +1915,70 @@ test("only downloading skips the account steps and starts on the server step", a
   assert.deepEqual(added(posts)[0].servers, [{ server: "RADARR:default", op: "search" }]);
 });
 
+const searching = (servers, status, { kinds = ["movie", "show"], targets = true } = {}) => (url, opts) => {
+  if (url.includes("/api/requests/servers")) return { ok: true, media_types: kinds };
+  if (url.includes("/api/metadata/trending")) return { ok: true, results: url.includes("typ=show") ? [show] : [movie, { ...movie, tmdb: "2", title: "Heat" }] };
+  if (!targets && url.includes("/api/manual/providers") && url.includes("tmdb=")) throw new Error("offline");
+  return withDownloads(servers.filter((server) => !url.includes("tmdb=") || (server.kind === "sonarr") === url.includes("media_type=show")), status)(url, opts);
+};
+
+test("downloading without a title goes from search to the server and never touches the tracker actions", async () => {
+  const servers = [radarr(), radarr({ instance: "uhd", label: "Radarr 4K", preselected: false })];
+  const { root, posts, gets, saved } = await mountQuickAdd({ action: "download", queryType: "movie", download: "RADARR:uhd" }, [], {
+    extra: searching(servers, servers.map((server) => ({ ...server, state: "not_requested" }))), itemActions: shared, remembered: ["TRAKT:default"],
+    memory: { actions: { history: true, watchlist: true, rating: false, collection: false }, dateMode: "today" },
+  });
+  assert.equal(step(root), "search");
+  assert.match(root.innerHTML, /<h2>Download<\/h2><p>Send it to Radarr/);
+  tap(root, "data-pick", "trending:0");
+  await settle();
+  assert.equal(step(root), "download");
+  assert.doesNotMatch(root.innerHTML, /data-action=|data-dl-toggle|data-provider-key|cw-mw-progress/);
+  assert.match(root.innerHTML, /data-dl-server="RADARR:default" role="switch" aria-checked="false"/);
+  assert.match(root.innerHTML, /data-dl-server="RADARR:uhd" role="switch" aria-checked="true"/);
+  tap(root, "data-role", "change");
+  assert.equal(step(root), "search");
+  tap(root, "data-pick", "trending:1");
+  await settle();
+  assert.equal(step(root), "download");
+  tap(root, "data-role", "send");
+  await settle();
+  assert.deepEqual(posts.map((row) => row.url), ["/api/requests/add"]);
+  assert.deepEqual(added(posts).map((body) => [body.media_type, body.tmdb, body.servers]), [["movie", "2", [{ server: "RADARR:uhd", op: "add" }]]]);
+  assert.match(root.innerHTML, /data-role="close">Done/);
+  assert.equal(gets.some((url) => url.startsWith("/api/profile/title")), false);
+  assert.equal(saved["cw.manualWatched.actions"], undefined);
+});
+
+test("downloading without a title only offers the types that have a server", async () => {
+  const { root, posts } = await mountQuickAdd({ action: "download" }, [], { extra: searching([sonarr()], [sonarr({ state: "not_requested" })], { kinds: ["show"] }), itemActions: shared });
+  assert.doesNotMatch(root.innerHTML, /data-type="movie"/);
+  assert.match(root.innerHTML, /chip active" data-type="show"/);
+  assert.match(root.innerHTML, /Send it to Sonarr/);
+  await settle();
+  tap(root, "data-pick", "trending:0");
+  await settle();
+  tap(root, "data-dl-mode", "pick");
+  await settle();
+  tap(root, "data-dl-season", "2");
+  tap(root, "data-role", "send");
+  await settle();
+  assert.deepEqual(added(posts)[0].servers, [{ server: "SONARR:default", op: "add", seasons: [2] }]);
+});
+
+test("downloading without a title stays on the server step when there is no server", async () => {
+  for (const [targets, text] of [[true, /You can(&#39;|')t use Radarr/], [false, /could not be loaded/]]) {
+    const { root, posts } = await mountQuickAdd({ action: "download" }, [], { extra: searching([], [], { kinds: [], targets }), itemActions: shared, remembered: ["TRAKT:default"] });
+    tap(root, "data-pick", "trending:0");
+    await settle();
+    assert.equal(step(root), "download");
+    assert.match(root.innerHTML, text);
+    tap(root, "data-role", "send");
+    await settle();
+    assert.equal(posts.length, 0);
+  }
+});
+
 test("a server that has the movie cannot be picked", async () => {
   const { root, posts } = await mountQuickAdd({ item: movie, action: "download", direct: true }, [], { extra: withDownloads([radarr()], [radarr({ state: "available" })]), itemActions: shared });
   assert.match(root.innerHTML, /data-dl-server="RADARR:default" role="switch" aria-checked="false" disabled/);

@@ -12057,8 +12057,24 @@
     void refreshOidcStatus();
   }
 
+  async function showBackLink() {
+    const from = new URLSearchParams(location.search).get("returnTo");
+    if (!from) return;
+    const { pageBackLink } = await import(`/assets/js/page-return.js?v=${encodeURIComponent(window.APP_VERSION || "")}`);
+    const back = pageBackLink(from, location.href, "profile");
+    if (back.href === "#main") return;
+    const link = document.createElement("a");
+    link.className = "cw-page-back cw-profile-back";
+    link.href = back.href;
+    link.innerHTML = '<span class="material-symbols-rounded" aria-hidden="true">arrow_back</span>';
+    link.append(back.label);
+    const titles = $("#my-calendar .cw-my-history-titles");
+    (titles || $(".cw-profile-shell"))?.prepend(link);
+  }
+
   async function init() {
     if (accountPage) return initAccount();
+    void showBackLink();
     if (historyPage) return initHistoryPage();
     if (calendarPage) return initCalendarPage();
     if (requestsPage) return initRequestsPage();

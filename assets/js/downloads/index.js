@@ -2,7 +2,10 @@
 /* CrossWatch - Downloads page */
 /* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
-import { DAYS, arrivals, comingItems, dayAfter, disks, groupActivity, groupMissing, groupProgress, groupTransfers, isoDay, keepSamples, leftNow, newArrivals, nextUp, problems, upcomingDays } from "./model.js";
+import { pageBackLink } from "../page-return.js";
+import { createFinder, searchParts } from "./finder.js";
+import { createLibrary } from "./library.js";
+import { DAYS, arrivals, comingItems, dayAfter, disks, firstType, groupActivity, groupMissing, groupProgress, groupTransfers, isoDay, joinArrivals, keepSamples, leftNow, matcher, newArrivals, nextUp, problems, upcomingDays } from "./model.js";
 import { wireStageSwipe } from "./swipe.js";
 import * as view from "./view.js";
 
@@ -12,21 +15,29 @@ const IDLE_EVERY = 60000;
 const FIRST_NEEDS = 6;
 const CONFIRM_FROM = 25;
 const AT_ONCE = 100;
-const TABS = ["overview", "missing", "activity", "autopilot"];
+const TABS = ["overview", "library", "missing", "activity", "autopilot"];
+const SYMBOLS = { overview: "dashboard", library: "video_library", missing: "manage_search", activity: "history", autopilot: "smart_toy" };
 const PILOT_AFTER = 3000;
 const SHINE = 6000;
+const AHEAD = 900;
+const TYPING = 160;
+const IN_A_ROW = 6;
+const FEATURE = { missing: "missing", soon: "missing", upgrades: "upgrades" };
+const ORDERS = ["newest", "oldest", "title", "waiting"];
 
 const WAITING = () => `<div class="dlc-stage is-loading" role="status"><span class="dlc-sr">${esc(P("reading"))}</span></div>`;
 
 let root = null;
 let S = null;
+let finder = null;
+let library = null;
 
 const fresh = () => ({
-  tab: "overview", only: "", lead: "", watched: false, allNeeds: false, seq: 0, polledAt: 0, polling: -1, timer: 0, tick: 0,
+  tab: "overview", type: "", only: "", query: "", back: null, lead: "", watched: false, allNeeds: false, seq: 0, polledAt: 0, polling: -1, timer: 0, tick: 0,
   servers: null, profiles: [], failed: "", queues: new Map(), states: new Map(), arrivals: new Map(), upcoming: new Map(), errors: new Map(), misses: new Map(), waits: new Map(),
   next: null, watchlist: null, answered: new Set(), fresh: new Set(), busy: new Set(), painted: new Map(), tops: new Map(),
-  list: { mode: "missing", rows: [], pages: new Map(), errors: new Map(), loading: false, picked: new Set(), picking: null, follow: false, turn: 0, asked: false },
-  log: { rows: [], pages: new Map(), errors: new Map(), loading: false, filter: "all", turn: 0, asked: false },
+  list: { mode: "missing", order: "newest", rows: [], pages: new Map(), errors: new Map(), loading: false, picked: new Set(), picking: null, follow: false, turn: 0, asked: false, run: 0 },
+  log: { rows: [], pages: new Map(), errors: new Map(), loading: false, filter: "all", turn: 0, asked: false, run: 0 },
   pilot: { data: null, previews: new Map(), error: "", timer: 0 },
 });
 
@@ -37,8 +48,13 @@ const phone = () => !!window.CW?.MobileUI?.mobile?.();
 const shown = () => !!root && !document.hidden && !root.classList.contains("hidden");
 const busy = (key) => S.busy.has(key);
 const errorText = (code, name) => window.CW?.ItemActions?.downloadError?.(code, name) || T("library.downloads.errors.unreachable", { name });
-const visible = (feature = "") => (S.servers || []).filter((server) => (!S.only || server.id === S.only) && (!feature || server.features.includes(feature)));
+const visible = (feature = "") => (S.servers || []).filter((server) => (!S.type || server.media_type === S.type) && (!S.only || server.id === S.only) && (!feature || server.features.includes(feature)));
 const serverOf = (id) => (S.servers || []).find((server) => server.id === id);
+const nameOf = (server) => view.serverName(server, S.servers || []);
+const many = (server) => (S.servers || []).filter((row) => row.media_type === server?.media_type).length > 1;
+const placeOf = (server) => (many(server) ? nameOf(server) : "");
+const hits = () => matcher(S.query);
+const seenGroups = () => { const hit = hits(); return groupTransfers(visible("queue"), S.queues).filter((group) => hit(group.media.title, group.transfers[0].name)); };
 
 async function read(path, values = {}) {
   const query = new URLSearchParams(Object.entries(values).filter(([, value]) => value !== "" && value != null));
@@ -59,6 +75,31 @@ async function send(path, body) {
   }
 }
 
+const comingTitles = () => new Set([...S.queues].flatMap(([server, queue]) => queue.transfers.map((row) => `${server}|${row.media.item_id}`)));
+
+const newLibrary = (mine) => createLibrary({
+  slot, paint, read, send, toast, sure, phone, shown, profile, errorText, openTitle, openSheet, trouble: view.trouble, spin: view.spin, number: view.number,
+  finder: () => finder,
+  alive: () => S === mine,
+  open: () => S.tab === "library",
+  scope: () => ({ q: S.query, type: S.type, server: S.only }),
+  servers: () => visible(),
+  nameOf: (id) => nameOf(serverOf(id)),
+  labelOf: (id) => serverOf(id)?.label || "",
+  typeOf: (id) => serverOf(id)?.media_type || "",
+  placeOf: (id) => (many(serverOf(id)) ? view.ownName(serverOf(id)) : ""),
+  redraw: () => draw(),
+  touched: () => { S.list.asked = false; Object.assign(S.list, { rows: [], pages: new Map(), errors: new Map() }); },
+});
+
+const newFinder = (mine) => createFinder({
+  read: ({ server, commands, items, since, whole }) => read("search", { server, commands: commands.join(), items: items.join(), since, whole: whole ? "true" : "" }),
+  settled: async () => { S.waits.clear(); S.polledAt = 0; await poll(); },
+  coming: (group) => { const busyItems = group.whole ? comingTitles() : comingItems(S.servers || [], S.queues); return group.items.filter((item) => busyItems.has(item)); },
+  change: () => draw(),
+  alive: () => S === mine,
+});
+
 const slot = (name) => root?.querySelector(`[data-slot="${name}"]`);
 
 function paint(name, html) {
@@ -66,7 +107,6 @@ function paint(name, html) {
   if (!node || S.painted.get(name) === html) return;
   const active = node.contains(document.activeElement) ? document.activeElement.dataset.key : "";
   const scrolls = [...node.querySelectorAll("[data-scroll]")].map((row) => [row.dataset.scroll, row.scrollLeft]);
-  const opened = [...node.querySelectorAll("details[open]>summary[data-key]")].map((row) => row.dataset.key);
   node.innerHTML = html;
   node.hidden = !html;
   S.painted.set(name, html);
@@ -74,21 +114,21 @@ function paint(name, html) {
     const row = node.querySelector(`[data-scroll="${key}"]`);
     if (row) row.scrollLeft = left;
   }
-  for (const summary of node.querySelectorAll("summary[data-key]")) if (opened.includes(summary.dataset.key)) summary.parentElement.open = true;
   if (active) [...node.querySelectorAll("[data-key]")].find((row) => row.dataset.key === active)?.focus({ preventScroll: true });
 }
 
-function noticeRows() {
+function notices() {
   const rows = [];
-  const settings = `<a class="dlc-btn" href="#settings/providers">${view.icon("settings")}<span>${esc(P("openConnections"))}</span></a>`;
+  const settings = `<a class="cw-btn" href="#settings/providers">${view.icon("settings")}<span>${esc(P("openConnections"))}</span></a>`;
   for (const server of visible()) {
-    if (S.errors.has(server.id)) rows.push(view.noticeRow({ server, title: server.label, text: errorText(S.errors.get(server.id), server.label), action: `${button("again", "refresh", T("profile.media.tryAgain"), {}, { key: `again-${server.id}` })}${settings}` }));
-    else if (server.setup_needed) rows.push(view.noticeRow({ server, title: server.label, text: T("library.downloads.errors.setup", { name: server.label }), action: settings }));
+    const row = { id: server.id, server, title: nameOf(server) };
+    if (S.errors.has(server.id)) rows.push({ ...row, symbol: "cloud_off", text: errorText(S.errors.get(server.id), server.label), action: `${button("again", "refresh", T("profile.media.tryAgain"), {}, { key: `again-${server.id}` })}${settings}` });
+    else if (server.setup_needed) rows.push({ ...row, symbol: "settings", text: T("library.downloads.errors.setup", { name: server.label }), action: settings });
     const notes = S.states.get(server.id)?.health || [];
-    if (notes.length) rows.push(view.noticeRow({ server, title: server.label, notes }));
+    if (notes.length) rows.push({ ...row, id: `health-${server.id}`, notes });
   }
   for (const row of disks(visible("storage"), S.states, S.queues)) {
-    if (row.reachable && row.low) rows.push(view.noticeRow({ symbol: "hard_drive", title: row.folders.length === 1 ? row.folders[0] : row.path, text: P(row.full ? "diskWillFill" : "diskLow", { free: view.sizeText(row.free) || "0", size: view.sizeText(row.coming) }) }));
+    if (row.reachable && row.low) rows.push({ id: `disk-${row.path}`, symbol: "hard_drive", title: row.folders.length === 1 ? row.folders[0] : row.path, text: P(row.full ? "diskWillFill" : "diskLow", { free: view.sizeText(row.free) || "0", size: view.sizeText(row.coming) }) });
   }
   return rows;
 }
@@ -98,25 +138,58 @@ function drawHead() {
   const down = servers.length > 0 && servers.every((server) => S.errors.has(server.id));
   const queues = visible("queue");
   const ready = queues.some((server) => S.queues.has(server.id));
-  const count = problems(queues, S.queues).length + noticeRows().length;
-  paint("summary", esc(down ? P("sumDown") : ready ? view.summary(groupTransfers(queues, S.queues), count, Date.now()) : P("reading")));
-  paint("servers", servers.length > 1 || S.errors.size ? view.serverChips(servers, { only: S.only, errors: S.errors, loading: (id) => !S.queues.has(id) }) : "");
-  paint("filter", servers.length > 1 ? view.button("choose-server", "filter_list", S.only ? `${P("chooseServer")}: ${serverOf(S.only)?.label}` : P("chooseServer"), {}, { only: true, menu: true, primary: !!S.only, key: "choose-server" }) : "");
+  const now = Date.now();
+  const groups = groupTransfers(queues, S.queues);
+  const count = problems(queues, S.queues).length + notices().length;
+  const going = groups.filter((group) => group.state === "downloading").map((group) => groupProgress(group, now));
+  paint("summary", esc(down ? P("sumDown") : ready ? view.summary(groups, count, now) : P("reading")));
+  paint("figures", view.figures([
+    { symbol: "downloading", text: going.length ? String(going.length) : "", label: P("sumBusy", { count: going.length }) },
+    { symbol: "speed", text: view.speedText(going.reduce((sum, row) => sum + row.speed, 0)), label: P("speed") },
+    { symbol: "timer", text: view.timeText(Math.max(0, ...going.map((row) => row.seconds))), label: P("timeToGo") },
+    { symbol: "error", text: count ? String(count) : "", label: P("sumNeeds", { count }), act: "go-needs", bad: true },
+  ]));
+  paint("back", view.backLink(S.back));
   const on = S.pilot.data ? Object.values(S.pilot.data.settings).filter((rule) => rule?.enabled).length : 0;
   paint("tabs", TABS.filter((tab) => tab !== "missing" || servers.some((server) => server.features.includes("missing"))).filter((tab) => tab !== "activity" || servers.some((server) => server.features.includes("activity")))
-    .map((tab) => `<button type="button" role="tab" id="dlc-tab-${tab}" data-act="tab" data-tab="${tab}" data-key="tab-${tab}" aria-controls="dlc-pane-${tab}" aria-selected="${S.tab === tab}" tabindex="${S.tab === tab ? 0 : -1}">${esc(P(`tab${tab[0].toUpperCase()}${tab.slice(1)}`))}${tab === "autopilot" && on ? `<b>${on}</b>` : ""}</button>`).join(""));
+    .map((tab) => `<button type="button" role="tab" id="dlc-tab-${tab}" data-act="tab" data-tab="${tab}" data-key="tab-${tab}" aria-controls="dlc-pane-${tab}" aria-selected="${S.tab === tab}" tabindex="${S.tab === tab ? 0 : -1}">${view.icon(SYMBOLS[tab])}<span>${esc(P(`tab${tab[0].toUpperCase()}${tab.slice(1)}`))}</span>${tab === "autopilot" && on ? `<b>${on}</b>` : ""}</button>`).join(""));
+  drawTools();
+}
+
+function drawTools() {
+  root.querySelector("[data-tools]").hidden = S.tab === "autopilot";
+  paint("types", view.typeChips(S.servers, S.type));
+  const can = (feature) => S.servers.some((server) => server.features.includes(feature));
+  const modes = [["missing", "tabMissing"], ["soon", "notOut"], ["upgrades", "betterQuality"]].filter(([mode]) => can(FEATURE[mode]) && (mode !== "soon" || S.servers.some((server) => server.media_type === "movie")));
+  paint("views", S.tab === "missing" ? view.chips("mode", modes.map(([value, key]) => ({ value, text: P(key) })), S.list.mode, P("tabMissing")) : S.tab === "activity" ? view.eventChips(S.log.filter) : S.tab === "library" ? library.presets() : "");
+  if (S.tab === "library") return paint("filter", view.filterButton(library.filterCount() + Number(!!S.only), { act: "lib-filters", popup: "dialog" }));
+  const filters = filterEntries();
+  return paint("filter", filters.length ? view.filterButton(Number(!!S.only) + (S.tab === "missing" ? Number(S.list.follow) + Number(S.list.order !== ORDERS[0]) : 0)) : "");
+}
+
+function filterEntries() {
+  const list = S.list;
+  const entries = [];
+  const radio = (label, on, run) => ({ label, icon: on ? "radio_button_checked" : "radio_button_unchecked", run });
+  if (S.tab === "missing") {
+    entries.push({ label: P("onlyFollowed"), icon: list.follow ? "check_box" : "check_box_outline_blank", run: () => { list.follow = !list.follow; unpick(); fill("missing"); } });
+    entries.push({ section: T("common.labels.sort") }, ...ORDERS.map((order) => radio(P(`sort.${order}`), list.order === order, () => { list.order = order; restart(); })));
+  }
+  const servers = S.servers.filter((server) => !S.type || server.media_type === S.type);
+  if (servers.some(many)) entries.push({ section: P("server") }, radio(P("allServers"), !S.only, () => chooseServer("")), ...servers.map((server) => radio(nameOf(server), S.only === server.id, () => chooseServer(server.id))));
+  return entries;
 }
 
 function drawStage() {
   const queues = visible("queue");
-  const groups = groupTransfers(queues, S.queues);
+  const groups = seenGroups();
   if (!queues.some((server) => S.queues.has(server.id))) return paint("stage", queues.every((server) => S.errors.has(server.id)) ? "" : WAITING());
   const lead = groups.find((group) => group.key === S.lead) || groups[0];
   if (lead) {
-    const kinds = new Set((S.servers || []).map((server) => server.media_type));
-    paint("stage", view.stage(lead, { many: (S.servers || []).length > kinds.size, busy, swipe: groups.length > 1 }) + view.film(groups, lead.key));
+    paint("stage", view.stage(lead, { place: placeOf(lead.server), busy, swipe: groups.length > 1 }) + view.film(groups, lead.key));
     return tick();
   }
+  if (S.query) return paint("stage", "");
   if (visible("arrivals").some((server) => !S.answered.has(`arrivals|${server.id}`) && !S.errors.has(server.id))) return paint("stage", WAITING());
   const found = arrivals(visible("arrivals"), S.arrivals, { watched: true }).groups;
   const days = upcomingDays(visible("upcoming"), S.upcoming, today(), dayOf);
@@ -125,54 +198,68 @@ function drawStage() {
 }
 
 function drawNeeds() {
-  const stuck = problems(visible("queue"), S.queues);
-  const rows = [...stuck.map((row) => view.problemRow(row, { busy })), ...noticeRows()];
+  const hit = hits();
+  const stuck = problems(visible("queue"), S.queues).filter(({ transfer }) => hit(transfer.media.title, transfer.name));
+  const rows = [...stuck.map((row) => view.problemRow(row, { busy })), ...(S.query ? [] : notices().map(view.noticeRow))];
   paint("needs", view.needs(S.allNeeds ? rows : rows.slice(0, FIRST_NEEDS), stuck.filter((row) => row.transfer.problem.fix).length, rows.length, { busy }));
 }
 
-function drawOverview() {
-  drawStage();
-  drawNeeds();
-  paint("ready", view.ready(arrivals(visible("arrivals"), S.arrivals, { watched: S.watched }), { fresh: S.fresh, watched: S.watched }));
-  paint("coming", view.comingUp(upcomingDays(visible("upcoming"), S.upcoming, today(), dayOf), today()));
-  const shows = nextUp((S.next || []).filter((show) => !S.only || show.server === S.only), S.servers || [], S.queues);
-  const kinds = new Set(visible().map((server) => server.media_type));
-  const wanted = (S.watchlist || []).filter((item) => kinds.has(item.type));
-  paint("worth", view.worth(shows, wanted, { busy, follows: S.profiles.length > 1 ? S.profiles.find((row) => row.id === profile())?.label || "" : "" }));
-  paint("storage", view.storage(disks(visible("storage"), S.states, S.queues)));
+function shownNext() {
+  const hit = hits();
+  return nextUp((S.next || []).filter((show) => visible().some((server) => server.id === show.server) && hit(show.media.title)), S.servers || [], S.queues);
 }
 
-const listErrors = (box) => [...box.errors].filter(([id]) => !S.only || id === S.only).map(([id, code]) => errorText(code, serverOf(id)?.label || id));
+function drawOverview() {
+  const hit = hits();
+  drawStage();
+  drawNeeds();
+  const found = arrivals(visible("arrivals"), S.arrivals, { watched: S.watched || !!S.query });
+  paint("ready", view.ready({ groups: found.groups.filter((group) => hit(group.media.title)), hidden: found.hidden }, { fresh: S.fresh, watched: S.watched }));
+  const days = upcomingDays(visible("upcoming"), S.upcoming, today(), dayOf);
+  paint("coming", view.comingUp(S.query ? days.map((entry) => ({ ...entry, rows: entry.rows.filter((row) => hit(row.media.title)) })) : days, today()));
+  const kinds = new Set(visible().map((server) => server.media_type));
+  paint("worth", view.worth(shownNext(), (S.watchlist || []).filter((item) => kinds.has(item.type) && hit(item.title)), { busy, marks: finder.marks }).trim());
+  paint("storage", S.query ? "" : view.storage(disks(visible("storage"), S.states, S.queues), S.servers));
+  paint("nothing", S.query && ["stage", "needs", "ready", "coming", "worth"].every((name) => slot(name).hidden) ? view.noMatch(S.query) : "");
+}
+
+const listErrors = (box) => [...box.errors].filter(([id]) => visible().some((server) => server.id === id)).map(([id, code]) => errorText(code, serverOf(id)?.label || id));
 const hasMore = (box, feature) => visible(feature).some((server) => { const page = box.pages.get(server.id); return page && page.number * page.size < page.total; });
 
 function missingGroups() {
   const box = S.list;
-  const rows = box.rows.filter(({ server }) => !S.only || server.id === S.only);
-  return { rows, groups: groupMissing(rows, comingItems(S.servers || [], S.queues)).filter((group) => !box.follow || group.why) };
+  const hit = hits();
+  const servers = new Set(visible().map((server) => server.id));
+  const rows = box.rows.filter(({ server, item }) => servers.has(server.id) && (box.mode === "upgrades" || (item.released === false) === (box.mode === "soon")));
+  return groupMissing(rows, comingItems(S.servers || [], S.queues), box.order).filter((group) => (!box.follow || group.why) && hit(group.media.title));
 }
 
 function drawMissing() {
   const box = S.list;
-  const { groups } = missingGroups();
-  const total = visible(box.mode).reduce((count, server) => count + (box.pages.get(server.id)?.total || 0), 0);
+  const feature = FEATURE[box.mode];
+  const servers = visible(feature);
   paint("missing", view.missing({
-    groups, mode: box.mode, total, shown: groups.reduce((count, group) => count + group.items.length, 0), more: hasMore(box, box.mode), loading: box.loading,
-    errors: listErrors(box), picked: box.picked, picking: !!box.picking, busy, follow: box.follow, can: (feature) => (S.servers || []).some((server) => server.features.includes(feature)),
+    groups: missingGroups(), mode: box.mode, total: servers.reduce((count, server) => count + (box.pages.get(server.id)?.total || 0), 0), shown: box.rows.filter((row) => servers.includes(row.server)).length,
+    more: hasMore(box, feature), loading: box.loading, held: box.run >= IN_A_ROW, errors: listErrors(box), picked: box.picked, picking: !!box.picking, busy, follow: box.follow, marks: finder.marks, query: S.query, today: today(), place: (server) => (many(server) ? view.ownName(server) : ""),
   }));
+  tickTiles();
 }
 
 function drawActivity() {
   const box = S.log;
-  const rows = groupActivity(box.rows.filter((row) => (!S.only || row.server.id === S.only) && (box.filter === "all" || row.event === box.filter)));
-  paint("activity", view.activity({ rows, filter: box.filter, more: hasMore(box, "activity"), loading: box.loading, errors: listErrors(box), today: today(), many: (S.servers || []).length > 1 }));
+  const hit = hits();
+  const servers = new Set(visible().map((server) => server.id));
+  const rows = groupActivity(box.rows.filter((row) => servers.has(row.server.id) && (box.filter === "all" || row.event === box.filter) && hit(row.media.title, row.name)));
+  paint("activity", view.activity({ rows: box.filter === "all" ? joinArrivals(rows) : rows, more: hasMore(box, "activity"), loading: box.loading, held: box.run >= IN_A_ROW, errors: listErrors(box), today: today(), place: placeOf, query: S.query }));
 }
 
-const drawPilot = () => paint("autopilot", view.autopilot({ data: S.pilot.data, profiles: S.profiles, previews: S.pilot.previews, busy, now: Date.now(), error: S.pilot.error }));
+const drawPilot = () => paint("autopilot", view.autopilot({ data: S.pilot.data, profiles: S.profiles, previews: S.pilot.previews, busy, now: Date.now(), error: S.pilot.error, place: (id) => nameOf(serverOf(id)) }));
 
 function draw() {
   if (!root || !S.servers) return;
   drawHead();
   for (const pane of root.querySelectorAll("[data-pane]")) pane.hidden = pane.dataset.pane !== S.tab;
+  if (S.tab === "library") return library.draw();
   if (S.tab === "missing") return drawMissing();
   if (S.tab === "activity") return drawActivity();
   if (S.tab === "autopilot") return drawPilot();
@@ -180,9 +267,10 @@ function draw() {
 }
 
 function tick() {
+  if (shown() && S.tab === "missing") return tickTiles();
   if (!shown() || S.tab !== "overview") return;
   const now = Date.now();
-  const groups = groupTransfers(visible("queue"), S.queues);
+  const groups = seenGroups();
   const lead = groups.find((group) => group.key === S.lead) || groups[0];
   const card = root.querySelector(".dlc-stage.is-live");
   const write = (node, text) => { if (node && node.textContent !== text) node.textContent = text; };
@@ -209,6 +297,22 @@ function tick() {
     const progress = groupProgress(group, now);
     frame.style.setProperty("--done", `${progress.percent.toFixed(2)}%`);
     write(frame.querySelector("[data-frame]"), group.state === "downloading" ? T("library.downloads.percent", { percent: Math.floor(progress.percent) }) : view.stateText(group.state));
+  }
+}
+
+function tickTiles() {
+  const now = Date.now();
+  const tiles = root.querySelectorAll(".dlc-tile.is-coming");
+  if (!tiles.length) return;
+  const groups = new Map(groupTransfers(S.servers, S.queues).map((group) => [group.key, group]));
+  for (const node of tiles) {
+    const group = groups.get(node.dataset.group);
+    if (!group) continue;
+    const { percent } = groupProgress(group, now);
+    node.style.setProperty("--done", `${percent.toFixed(2)}%`);
+    const text = group.state === "downloading" ? T("library.downloads.percent", { percent: Math.floor(percent) }) : view.stateText(group.state);
+    const label = node.querySelector("[data-coming]");
+    if (label && label.textContent !== text) label.textContent = text;
   }
 }
 
@@ -307,7 +411,7 @@ async function load(opening = true) {
   S.profiles = found.profiles;
   if (S.only && !serverOf(S.only)) S.only = "";
   if (!S.servers.length) {
-    paint("page", view.emptyState("download", P("noServers"), false, `<a class="dlc-btn is-primary" href="#settings/providers">${view.icon("add_link")}<span>${esc(P("connect"))}</span></a>`));
+    paint("page", view.emptyState("download", P("noServers"), false, `<a class="cw-btn primary" href="#settings/providers">${view.icon("add_link")}<span>${esc(P("connect"))}</span></a>`));
     return;
   }
   frame();
@@ -330,7 +434,7 @@ async function readPages(box, feature, path, values, keep) {
   box.loading = true;
   box.asked = true;
   draw();
-  await Promise.all((S.servers || []).filter((server) => server.features.includes(feature)).map(async (server) => {
+  await Promise.all((keep ? visible(feature) : S.servers.filter((server) => server.features.includes(feature))).map(async (server) => {
     const page = box.pages.get(server.id);
     if (keep && page && page.number * page.size >= page.total) return;
     const number = keep && page ? page.number + 1 : 1;
@@ -340,16 +444,54 @@ async function readPages(box, feature, path, values, keep) {
     box.errors.delete(server.id);
     box.pages.set(server.id, { number, size: data.page_size, total: data.total });
     if (number === 1) box.rows = box.rows.filter((row) => row.server.id !== server.id);
-    box.rows.push(...(data.items ? data.items.map((item) => ({ server, item })) : data.events.map((event) => ({ ...event, server }))));
+    box.rows.push(...(data.items ? data.items.map((item) => ({ server, item, page: number })) : data.events.map((event) => ({ ...event, server }))));
     draw();
   }));
   if (S !== mine || turn !== box.turn) return;
   box.loading = false;
   draw();
+  more();
 }
 
-const readMissing = (keep = false) => readPages(S.list, S.list.mode, "missing", { ...(S.list.mode === "upgrades" ? { upgrades: "true" } : {}), profile: profile() }, keep);
+const readMissing = (keep = false) => readPages(S.list, FEATURE[S.list.mode], "missing", { ...(S.list.mode === "upgrades" ? { upgrades: "true" } : {}), order: S.list.order, profile: profile() }, keep);
 const readActivity = (keep = false) => readPages(S.log, "activity", "activity", {}, keep);
+
+function more() {
+  if (S?.tab === "library") return library.more();
+  const box = { missing: S?.list, activity: S?.log }[S?.tab];
+  if (!box?.asked || box.loading || !shown() || box.run >= IN_A_ROW || box.errors.size) return;
+  const end = root.querySelector(`[data-slot="${S.tab}"] .dlc-more`);
+  if (!end || end.getBoundingClientRect().top > window.innerHeight + AHEAD || !hasMore(box, S.tab === "missing" ? FEATURE[S.list.mode] : "activity")) return;
+  box.run += 1;
+  void (S.tab === "missing" ? readMissing(true) : readActivity(true));
+}
+
+function scrolled() {
+  if (!S) return;
+  S.list.run = 0;
+  S.log.run = 0;
+  more();
+}
+
+function fill(tab = S.tab) {
+  if (tab === "missing") S.list.run = 0;
+  if (tab === "activity") S.log.run = 0;
+  if (tab === "library") { draw(); return library.restart(); }
+  draw();
+  more();
+}
+
+function unpick() {
+  library.unpick();
+  if (S.list.picking) void S.list.picking.dismiss();
+  S.list.picked.clear();
+}
+
+function restart() {
+  unpick();
+  Object.assign(S.list, { rows: [], pages: new Map(), errors: new Map(), run: 0 });
+  void readMissing();
+}
 
 async function readPilot() {
   const mine = S;
@@ -367,19 +509,26 @@ function takePilot(data) {
 }
 
 function openTab() {
-  if (S.tab === "missing" && !S.list.asked) return readMissing();
+  if (S.tab === "library") return library.open();
+  if (S.tab === "missing") return S.list.asked ? more() : readMissing();
   if (S.tab === "activity") return readActivity();
   if (S.tab === "autopilot") return readPilot();
   return undefined;
 }
 
+function address(tab) {
+  const query = new URLSearchParams({ ...(tab === "overview" ? {} : { view: tab }), ...(S.back ? { returnTo: S.back.href } : {}) });
+  return query.size ? `#downloads?${query}` : "#downloads";
+}
+
 function setTab(tab, focus = false) {
   if (!TABS.includes(tab) || S.tab === tab) return;
-  if (S.list.picking) return void S.list.picking.dismiss(() => S && setTab(tab, focus));
+  const picking = S.list.picking || library.picking();
+  if (picking) return void picking.dismiss(() => S && setTab(tab, focus));
   const top = window.scrollY;
   S.tops.set(S.tab, top);
   S.tab = tab;
-  history.replaceState(history.state, "", tab === "overview" ? "#downloads" : `#downloads?view=${tab}`);
+  history.replaceState(history.state, "", address(tab));
   draw();
   if (phone()) {
     const start = window.scrollY + root.querySelector(".dlc-top").getBoundingClientRect().bottom + parseFloat(getComputedStyle(root.querySelector(".dlc")).rowGap) - (document.querySelector("body>header")?.offsetHeight || 0);
@@ -414,8 +563,14 @@ async function act(op, items, keys, message) {
     toast(done ? `${P("partly", { done, count: items.length })} ${text}` : text, false);
   } else if (message) toast(message);
   draw();
-  void refreshSoon(["search"].includes(op) ? 5000 : 1500);
-  return !wrong;
+  void refreshSoon(1500);
+  return wrong ? false : searchParts(results);
+}
+
+async function follow(parts, groups) {
+  if (!parts?.length || !groups.length) return;
+  const found = await finder.follow(parts, groups);
+  if (found) toast(view.searchText(found));
 }
 
 async function refreshSoon(wait) {
@@ -430,7 +585,9 @@ async function settle(op, server, id) {
   const title = { retry: P("getAnother"), remove: P("remove"), cancel: T("library.downloads.panel.cancel") }[op];
   const ask = { retry: T("library.downloads.panel.retryAsk"), remove: P("removeAsk"), cancel: T("library.downloads.panel.cancelAsk") }[op];
   if (!(await sure(title, ask)) || !S) return;
-  await act(op, [{ server, id }], [`${op}|${server}|${id}`], { retry: T("library.downloads.panel.searching"), remove: P("removed"), cancel: T("library.downloads.panel.cancelled") }[op]);
+  const transfer = S.queues.get(server)?.transfers.find((row) => row.id === id);
+  const parts = await act(op, [{ server, id }], [`${op}|${server}|${id}`], { retry: T("library.downloads.panel.searching"), remove: P("removed"), cancel: T("library.downloads.panel.cancelled") }[op]);
+  if (parts && transfer) void follow(parts, [{ key: `transfer|${server}|${transfer.key}`, title: transfer.media.title || transfer.name, items: parts.flatMap((part) => part.items.map((item) => `${server}|${item}`)) }]);
 }
 
 async function fixAll() {
@@ -487,16 +644,21 @@ function openTitle(media, part = null, downloads = false) {
 }
 
 async function searchGroups(groups, key) {
-  const items = groups.flatMap((group) => group.items.filter((item) => !item.busy).map((item) => ({ server: group.server.id, id: item.id })));
+  const { mode } = S.list;
+  const wanted = groups.map((group) => ({ key: group.key, title: group.media.title, items: group.items.filter((item) => !item.busy) , server: group.server.id })).filter((group) => group.items.length);
+  const items = wanted.flatMap((group) => group.items.map((item) => ({ server: group.server, id: item.id })));
   if (!items.length) return;
   if (items.length >= CONFIRM_FROM && !(await sure(P("search"), P("searchAsk", { count: items.length })))) return;
   if (!S) return;
-  if (await act("search", items, [key, ...groups.map((group) => `search|${group.key}`)].filter((value, index, all) => all.indexOf(value) === index), P("searchingCount", { count: items.length }))) endPicking();
+  const parts = await act("search", items, [key, ...wanted.map((group) => `search|${group.key}`)].filter((value, index, all) => all.indexOf(value) === index), P("searchingCount", { count: wanted.length }));
+  if (!parts) return;
+  unpick();
   draw();
+  void follow(parts, wanted.map((group) => ({ ...group, key: view.searchKey(mode, group), items: group.items.map((item) => `${group.server}|${item.id}`) })));
 }
 
 function startPicking(key = "") {
-  if (!S.list.picking) S.list.picking = window.CW.MobileUI.layer(() => {
+  if (!S.list.picking && phone()) S.list.picking = window.CW.MobileUI.layer(() => {
     if (!S) return;
     S.list.picking = null;
     S.list.picked.clear();
@@ -512,24 +674,69 @@ function endPicking() {
   return draw();
 }
 
-function chooseServer(node) {
-  const pick = (id) => () => { S.only = id; S.list.picked.clear(); draw(); };
-  window.CW?.CardActions?.open(node, [
-    { label: P("allServers"), icon: S.only ? "dns" : "check", run: pick("") },
-    ...S.servers.map((server) => ({ label: server.label, icon: S.only === server.id ? "check" : S.errors.has(server.id) ? "error" : "dns", logos: [{ src: window.CW?.ProviderMeta?.logoPath?.(server.kind) || "", name: server.name }], run: pick(server.id) })),
-  ], { title: P("chooseServer") });
+function togglePick(key) {
+  if (!S.list.picked.delete(key)) return startPicking(key);
+  return S.list.picked.size ? draw() : endPicking();
+}
+
+function chooseServer(id) {
+  S.only = id;
+  unpick();
+  fill();
+}
+
+function setType(type) {
+  if (S.type === type) return;
+  S.type = type;
+  if (S.only && serverOf(S.only)?.media_type !== type) S.only = "";
+  unpick();
+  fill();
+}
+
+function openSheet(html) {
+  if (!html) return;
+  root.querySelector(".dlc-dialog")?.remove();
+  const dialog = document.createElement("dialog");
+  dialog.className = "cw-hub-tool-dialog dlc-dialog";
+  dialog.innerHTML = html;
+  dialog.setAttribute("aria-label", dialog.querySelector("h2").textContent);
+  dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  root.querySelector(".dlc").append(dialog);
+  if (window.CW?.MobileUI?.openDialog) window.CW.MobileUI.openDialog(dialog);
+  else dialog.showModal();
+  dialog.querySelector("h2").focus({ preventScroll: true });
+}
+
+async function closeSheet(node) {
+  const dialog = node.closest("dialog");
+  if (!dialog) return;
+  dialog.close();
+  if (phone()) await new Promise((resolve) => setTimeout(resolve, 60));
+}
+
+function openProblem(node) {
+  const { server, id } = transferItem(node);
+  const transfer = S.queues.get(server)?.transfers.find((row) => row.id === id);
+  if (transfer?.problem) openSheet(view.problemSheet({ server: serverOf(server), transfer }, placeOf(serverOf(server))));
+}
+
+function openNotice(node) {
+  const row = notices().find((entry) => entry.id === node.dataset.notice);
+  if (row) openSheet(view.noticeSheet(row));
 }
 
 function hold(event) {
   const node = event.target;
   if (node.matches(".dlc-frame")) return transferMenu(node);
-  if (node.matches(".dlc-miss")) return startPicking(node.dataset.group);
+  if (node.dataset.cell) return library.startPicking(node.dataset.cell);
+  if (node.matches(".dlc-tile")) return startPicking(node.dataset.group);
   const menu = node.querySelector('[data-act="problem-menu"]');
   return menu ? problemMenu(menu) : undefined;
 }
 
 function moveLead(step) {
-  const groups = groupTransfers(visible("queue"), S.queues);
+  const groups = seenGroups();
   if (groups.length < 2) return;
   const at = Math.max(0, groups.findIndex((group) => group.key === S.lead));
   S.lead = groups[(at + step + groups.length) % groups.length].key;
@@ -544,10 +751,9 @@ function moveLead(step) {
 async function getEpisodes(node) {
   const show = nextUp(S.next, S.servers, S.queues).find((row) => row.server === node.dataset.server && String(row.media.tmdb) === node.dataset.tmdb);
   if (!show) return;
-  const done = await act("episodes", show.episodes.map((part) => ({ server: show.server, id: part.id })), [`episodes|${show.server}|${show.media.tmdb}`], T("library.downloads.panel.searching"));
-  if (!done || !S) return;
-  S.next = S.next.filter((row) => row.server !== show.server || row.media.tmdb !== show.media.tmdb);
-  draw();
+  const key = `${show.server}|${show.media.tmdb}`;
+  const parts = await act("episodes", show.episodes.map((part) => ({ server: show.server, id: part.id })), [`episodes|${key}`], T("library.downloads.panel.searching"));
+  if (parts) void follow(parts, [{ key: `next|${key}`, title: show.media.title, items: show.episodes.map((part) => `${show.server}|${part.id}`) }]);
 }
 
 async function preview(rule) {
@@ -596,23 +802,39 @@ async function saveRule(node) {
 }
 
 function click(event) {
-  const row = S?.list.picking && !event.target.closest?.(".dlc-pick") ? event.target.closest?.(".dlc-miss[data-hold]") : null;
-  if (row) {
-    const { group } = row.dataset;
-    if (!S.list.picked.delete(group)) S.list.picked.add(group);
-    return draw();
-  }
   const node = event.target.closest?.("[data-act]");
-  if (!node || !root.contains(node) || !S) return undefined;
+  if (!node || !root.contains(node) || !S || node.disabled) return undefined;
   const { act: what } = node.dataset;
+  const dialog = node.closest("dialog");
+  if (what === "sheet-close") return void closeSheet(node);
+  if (dialog) return void closeSheet(node).then(() => S && run(what, node));
+  return run(what, node);
+}
+
+function run(what, node) {
+  if (what === "lib-filters") return library.openFilters();
+  if (what.startsWith("lib-") && library.run(what, node)) { drawTools(); return undefined; }
+  if (S.tab === "library" && what === "pick-all") return void library.pickAll();
+  if (S.tab === "library" && what === "pick-none") return library.endPicking();
   if (what === "reload") { S.painted.clear(); return void load(); }
   if (what === "refresh" || what === "again") return void refresh();
-  if (what === "add") return document.getElementById("cw-search-button")?.click();
-  if (what === "choose-server") return chooseServer(node);
-  if (what === "picking") return startPicking();
+  if (what === "add") return window.CW?.ItemActions?.openDownload({ type: firstType(visible()), server: S.only });
+  if (what === "filter-menu") return window.CW?.CardActions?.open(node, filterEntries(), { title: T("common.labels.filters") });
+  if (what === "type") return setType(node.dataset.value);
+  if (what === "query-clear") { root.querySelector("[data-query]").value = ""; return setQuery(""); }
+  if (what === "go-needs") return goNeeds();
+  if (what === "problem") return openProblem(node);
+  if (what === "notice") return openNotice(node);
+  if (what === "open-group") {
+    const { group } = node.dataset;
+    const row = missingGroups().find((one) => one.key === group);
+    if (!row) return undefined;
+    if ((S.list.picked.size || S.list.picking) && S.list.mode !== "soon" && row.coming < row.items.length) return togglePick(group);
+    return openTitle(row.media, row.items.length === 1 ? row.items[0].media : row.media.season != null ? { season: row.items[0].media.season } : null, true);
+  }
+  if (what === "releases") return openTitle(node.dataset, node.dataset, true);
   if (what === "tab") return setTab(node.dataset.tab);
-  if (what === "server") { S.only = S.only === node.dataset.server ? "" : node.dataset.server; S.list.picked.clear(); return draw(); }
-  if (what === "open") return openTitle(node.dataset, node.dataset, S.tab !== "overview" || !!node.closest('[data-slot="stage"],[data-slot="needs"]'));
+  if (what === "open") return openTitle(node.dataset, node.dataset, S.tab !== "overview" || !!node.closest('[data-slot="stage"],[data-slot="needs"],.dlc-dialog') || !node.isConnected);
   if (what === "lead") { S.lead = node.dataset.group; return draw(); }
   if (what === "transfer-menu") return transferMenu(node);
   if (what === "problem-menu") return problemMenu(node);
@@ -624,22 +846,23 @@ function click(event) {
   if (what === "episodes") return void getEpisodes(node);
   if (what === "request") return window.CW?.ItemActions?.openHistory({ item: { type: node.dataset.type, title: node.dataset.title, year: node.dataset.year, ids: { tmdb: node.dataset.tmdb } }, action: "download", direct: true });
   if (what === "mode") {
-    if (S.list.mode === node.dataset.mode) return undefined;
-    S.list.picking?.dismiss();
-    Object.assign(S.list, { mode: node.dataset.mode, rows: [], pages: new Map(), errors: new Map(), picked: new Set() });
-    return void readMissing();
+    const mode = node.dataset.value;
+    if (S.list.mode === mode) return undefined;
+    const same = FEATURE[mode] === FEATURE[S.list.mode] && S.list.asked;
+    S.list.mode = mode;
+    if (!same) return restart();
+    unpick();
+    return fill();
   }
-  if (what === "follow") { S.list.follow = !S.list.follow; S.list.picked.clear(); return draw(); }
-  if (what === "missing-more") return void readMissing(true);
-  if (what === "search") return void searchGroups(missingGroups().groups.filter((group) => group.key === node.dataset.group), `search|${node.dataset.group}`);
-  if (what === "search-picked") return void searchGroups(missingGroups().groups.filter((group) => S.list.picked.has(group.key)), "search-picked");
+  if (what === "missing-more" || what === "activity-more") { fill(); return undefined; }
+  if (what === "search") return void searchGroups(missingGroups().filter((group) => group.key === node.dataset.group), `search|${node.dataset.group}`);
+  if (what === "search-picked") return void searchGroups(missingGroups().filter((group) => S.list.picked.has(group.key)), "search-picked");
   if (what === "pick-all") {
-    for (const group of missingGroups().groups) if (group.coming < group.items.length) S.list.picked.add(group.key);
+    for (const group of missingGroups()) if (group.coming < group.items.length) S.list.picked.add(group.key);
     return draw();
   }
   if (what === "pick-none") return endPicking();
-  if (what === "filter") { S.log.filter = node.dataset.filter; return draw(); }
-  if (what === "activity-more") return void readActivity(true);
+  if (what === "event") { S.log.filter = node.dataset.value; return fill(); }
   if (what === "preview") return void preview(node.dataset.rule);
   if (what === "run") return void runRule(node.dataset.rule);
   return undefined;
@@ -647,12 +870,29 @@ function click(event) {
 
 function change(event) {
   const node = event.target;
-  if (node.dataset?.pick) {
-    if (node.checked) S.list.picked.add(node.dataset.pick);
-    else S.list.picked.delete(node.dataset.pick);
-    return draw();
-  }
+  if (node.dataset?.libField) { library.setField(node.dataset.libField, node.value); return drawTools(); }
+  if (node.dataset?.pick) return S.tab === "library" ? library.togglePick(node.dataset.pick) : togglePick(node.dataset.pick);
   return node.dataset?.field ? void saveRule(node) : undefined;
+}
+
+function setQuery(text) {
+  if (S.query === text) return;
+  S.query = text;
+  unpick();
+  fill();
+}
+
+function input(event) {
+  if (!event.target.matches?.("[data-query]")) return;
+  clearTimeout(S.typing);
+  S.typing = setTimeout(() => S && setQuery(event.target.value.trim()), TYPING);
+}
+
+function goNeeds() {
+  setTab("overview");
+  const node = slot("needs");
+  const top = node.getBoundingClientRect().top + window.scrollY - (document.querySelector("body>header")?.offsetHeight || 0) - (phone() ? 64 : 24);
+  setTimeout(() => window.scrollTo({ top, behavior: "smooth" }), phone() ? 80 : 0);
 }
 
 function keydown(event) {
@@ -670,6 +910,7 @@ async function refresh() {
   await load(false);
   if (S?.servers?.length && S.tab !== "overview") {
     if (S.tab === "missing") await readMissing();
+    else if (S.tab === "library") await library.refresh();
     else await openTab();
   }
   icon?.classList.remove("is-busy");
@@ -677,27 +918,37 @@ async function refresh() {
 
 function frame() {
   if (root.querySelector(".dlc")) return;
-  const slots = ["stage", "needs", "ready", "coming", "worth", "storage"].map((name) => `<section class="dlc-part is-${name}" data-slot="${name}" hidden></section>`).join("");
+  const slots = ["nothing", "stage", "needs", "ready", "coming", "worth", "storage"].map((name) => `<section class="dlc-part is-${name}" data-slot="${name}" hidden></section>`).join("");
   const pane = (tab, body) => `<div class="dlc-pane" role="tabpanel" id="dlc-pane-${tab}" aria-labelledby="dlc-tab-${tab}" data-pane="${tab}" hidden>${body}</div>`;
-  root.innerHTML = `<div class="dlc"><div class="dlc-top"><div><h1>${esc(P("title"))}</h1><p data-slot="summary" role="status"></p></div><div class="dlc-top-tools"><div class="dlc-servers" data-slot="servers" hidden></div><div class="dlc-filter" data-slot="filter" hidden></div>${button("refresh", "refresh", P("refresh"), {}, { only: true, key: "refresh" })}${button("add", "add", P("add"), {}, { primary: true, key: "add" })}</div></div>
-    <div class="dlc-tabs dlc-scroll" role="tablist" aria-label="${esc(P("title"))}" data-slot="tabs"></div>
-    ${pane("overview", slots)}${["missing", "activity", "autopilot"].map((tab) => pane(tab, `<div data-slot="${tab}"></div>`)).join("")}</div>`;
+  root.innerHTML = `<div class="dlc"><div data-slot="back" hidden></div><div class="dlc-top"><div class="dlc-titles"><h1>${esc(P("title"))}</h1><div class="dlc-figures-top" data-slot="figures" hidden></div><p class="dlc-sr" data-slot="summary" role="status"></p></div><div class="dlc-top-tools">${button("refresh", "refresh", P("refresh"), {}, { only: true, key: "refresh" })}${button("add", "add_circle", P("add"), {}, { primary: true, key: "add", cls: "cw-hub-quick-add" })}</div></div>
+    <div class="dlc-tabs dlc-scroll" role="tablist" aria-label="${esc(P("title"))}" data-slot="tabs"></div>${view.toolbar()}
+    ${pane("overview", slots)}${pane("library", ["head", "errors", "empty", "rows", "foot", "bar"].map((name) => `<div data-slot="library-${name}"></div>`).join(""))}${["missing", "activity", "autopilot"].map((tab) => pane(tab, `<div data-slot="${tab}"></div>`)).join("")}</div>`;
   S.painted.clear();
+  library.forgetDrawn();
 }
 
 function wake() {
   if (!S?.servers) return;
   if (!shown()) { clearTimeout(S.timer); clearTimeout(S.pilot.timer); return; }
+  if (S.tab === "library") library.wake();
   if (Date.now() - S.polledAt > BUSY_EVERY) void poll();
   else plan();
 }
 
-const routeTab = () => new URLSearchParams(String(window.location.hash).split("?")[1] || "").get("view") || "";
+const route = () => new URLSearchParams(String(window.location.hash).split("?")[1] || "");
+const routeTab = () => route().get("view") || "";
+
+function routeBack() {
+  const from = route().get("returnTo");
+  const back = from ? pageBackLink(from, window.location.href, "downloads") : null;
+  return back?.href === "#main" ? null : back;
+}
 
 const DownloadsPage = {
   async mount(host) {
     if (!host) return;
     if (root === host && S?.servers?.length) {
+      S.back = routeBack();
       setTab(routeTab() || "overview");
       S.painted.delete("page");
       return void refresh();
@@ -706,14 +957,19 @@ const DownloadsPage = {
     root = host;
     S = fresh();
     if (TABS.includes(routeTab())) S.tab = routeTab();
+    S.back = routeBack();
+    finder = newFinder(S);
+    library = newLibrary(S);
     root.innerHTML = `<div data-slot="page"></div>`;
     paint("page", view.emptyState("progress_activity", P("reading"), true));
     root.addEventListener("click", click);
     root.addEventListener("change", change);
+    root.addEventListener("input", input);
     root.addEventListener("keydown", keydown);
     root.addEventListener("cw:hold", hold);
     S.touch = new AbortController();
     wireStageSwipe(root, moveLead, S.touch.signal);
+    window.addEventListener("scroll", scrolled, { passive: true, signal: S.touch.signal });
     S.tick = setInterval(tick, 1000);
     await load();
   },
@@ -723,6 +979,7 @@ const DownloadsPage = {
     clearTimeout(S.pilot.timer);
   },
   unmount() {
+    library?.stop();
     if (S) {
       clearTimeout(S.timer);
       clearTimeout(S.pilot.timer);
@@ -731,6 +988,7 @@ const DownloadsPage = {
     }
     root?.removeEventListener("click", click);
     root?.removeEventListener("change", change);
+    root?.removeEventListener("input", input);
     root?.removeEventListener("keydown", keydown);
     root?.removeEventListener("cw:hold", hold);
     root?.replaceChildren();
@@ -743,12 +1001,12 @@ const header = document.querySelector("body>header");
 if (header && window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty("--dlc-header", `${header.offsetHeight}px`)).observe(header);
 window.CW?.MobileUI?.pullRefresh?.({
   scope: () => S?.tab || "",
-  blocked: () => !shown() || !S?.servers?.length || !!S.list.picking,
+  blocked: () => !shown() || !S?.servers?.length || !!S.list.picking || !!library.picking(),
   through: ".dlc-stage",
   refresh: (done) => void refresh().finally(done),
 });
 document.addEventListener("visibilitychange", wake);
-window.addEventListener("cw:downloads-changed", () => { if (S?.servers) void refreshSoon(1500).then(() => S && shown() && readWanted()); });
+window.addEventListener("cw:downloads-changed", () => { if (S?.servers) void refreshSoon(1500).then(() => { if (!S || !shown()) return; if (S.tab === "library") void library.open(); void readWanted(); }); });
 window.addEventListener("cw:overview-profile-changed", () => { if (S?.servers) void (shown() ? refresh() : null); });
 
 window.DownloadsPage = DownloadsPage;

@@ -23,6 +23,20 @@ async function fixture(t, theme = 'flat-dark') {
   return page;
 }
 
+test('a confirmation with check boxes gives back what was chosen, and nothing on cancel', async t => {
+  const page = await fixture(t);
+  const ask = () => page.evaluate(() => { window.answer = null; void CW.MobileUI.confirm({title:'Remove',message:'Two titles',confirmLabel:'Remove',checks:[{name:'files',label:'Also files'},{name:'block',label:'Not again',checked:true}]}).then(value => { window.answer = {value}; }); });
+  await ask();
+  await page.getByLabel('Also files').check();
+  await page.locator('.cw-page-confirm').getByRole('button',{name:'Remove',exact:true}).click();
+  await page.waitForFunction(() => window.answer);
+  assert.deepEqual(await page.evaluate(() => window.answer.value), {files:true,block:true});
+  await ask();
+  await page.locator('.cw-page-confirm').getByRole('button',{name:'Cancel',exact:true}).click();
+  await page.waitForFunction(() => window.answer);
+  assert.equal(await page.evaluate(() => window.answer.value), false);
+});
+
 for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: mobile confirmation cancels on Back and confirms only after closing its history entry`, async t => {
   const page = await fixture(t, theme);
   await page.evaluate(() => {

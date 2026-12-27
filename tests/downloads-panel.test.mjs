@@ -41,6 +41,7 @@ function setup({ type = "show", rows = [SHOW], admin = true, canRequest = true, 
   context.window.CW.CardActions = { open: (node, entries) => menus.push(entries) };
   const art = { cover: (season) => `/cover/${season}`, still: (season, entry) => `/still/${season}/${entry.number}`, backdrop: () => "/backdrop" };
   const panel = context.window.CW.DownloadsPanel.create({ type, tmdb: "77", item: () => ({ title: "Title", year: "2020" }), date: (value) => value, render() {}, refresh, admin, canRequest, art, openDialog: (ref) => dialogs.push(ref), focus });
+  panel.confirmWith = (confirm) => { context.window.CW.MobileUI = { confirm: async (options) => confirm(options) }; };
   panel.update(rows);
   const click = async (act, data = {}) => {
     panel.click({ dataset: { dlAct: act, dlRef: "SONARR:default", ...data }, isConnected: true, getAttribute: () => "Title: More options" });
@@ -127,6 +128,30 @@ test("monitoring, quality and stuck downloads are sent for the right title", asy
   const kept = setup({ confirm: false });
   await kept.pick("transfer", "Cancel", { dlId: "9" });
   assert.equal(kept.calls.some(([path]) => path === "manage"), false);
+});
+
+test("files are deleted for exactly what was chosen", async () => {
+  const f = setup({ replies: { episodes: { ok: true, episodes: [{ ...EPISODES[0], state: "available", size: 1024 ** 3, file: 7 }, { ...EPISODES[1], state: "available", size: 1024 ** 3, file: 7 }, EPISODES[2]] } } });
+  let answer = null, asked = null;
+  f.panel.confirmWith((options) => { asked = options; return answer; });
+  await tick();
+  const base = { server: "SONARR:default", media_type: "show", tmdb: "77" };
+  const sent = () => f.calls.filter(([path]) => path === "manage").map(([, body]) => body);
+  await f.click("season", { dlSeason: "2" });
+  await f.pick("episode", "Delete file", { dlSeason: "2", dlId: "21" });
+  assert.match(asked.message, /Title, S2\.E1 on .* is deleted \(1 GB\)[\s\S]*also has episode 2[\s\S]*cannot undo/);
+  assert.deepEqual(sent(), []);
+  answer = true;
+  await f.pick("episode", "Delete file", { dlSeason: "2", dlId: "21" });
+  assert.deepEqual(sent().at(-1), { ...base, op: "delete_files", episodes: [21] });
+  await f.click("more", { dlWhat: "episode", dlSeason: "2", dlId: "23" });
+  assert.equal(f.menus.at(-1).some((entry) => entry.label.startsWith("Delete")), false);
+  await f.pick("title", "Delete files");
+  assert.deepEqual(sent().at(-1), { ...base, op: "delete_files", whole: true });
+  answer = { files: true, block: false };
+  await f.pick("title", "Remove from");
+  assert.deepEqual(sent().at(-1), { ...base, op: "remove", files: true, block: false });
+  assert.ok(f.toasts.every(([, ok]) => ok));
 });
 
 test("another release is the main button only when it helps", async () => {

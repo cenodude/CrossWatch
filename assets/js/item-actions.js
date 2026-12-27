@@ -1142,6 +1142,12 @@
     return true;
   }
 
+  function openDownload({ type = "movie", server = "" } = {}) {
+    if (!canWrite() || typeof window.openManualWatchedModal !== "function") return false;
+    void window.openManualWatchedModal({ action: "download", queryType: type === "show" ? "show" : "movie", ...(server ? { download: String(server) } : {}) });
+    return true;
+  }
+
   const downloadTypeReads = new Map();
   window.addEventListener?.("auth-changed", () => {
     const again = downloadTypeReads.size > 0;
@@ -1182,7 +1188,8 @@
     season: ["season_missing", "season_required"],
     unconfirmed: ["unconfirmed"],
     notAllowed: ["not_assigned", "not_configured", "wrong_media_type", "admin_required"],
-    gone: ["download_gone", "release_gone"],
+    gone: ["download_gone", "release_gone", "title_changed", "no_files"],
+    stillMonitored: ["still_monitored"],
     refused: ["rejected"],
   };
 
@@ -1233,7 +1240,19 @@
 
   const notOnText = (kinds) => T(kinds.length > 1 ? "library.downloads.notOnBoth" : "library.downloads.notOn", { name: kinds[0] === "movie" ? "Radarr" : "Sonarr" });
 
+  async function askDelete({ op, title, count = 1, n = String(count), name, size = "", more = "", files = false }) {
+    const say = (key, vars) => T(`library.downloads.delete.${key}`, { count, n, title, name, size, ...vars });
+    const many = title == null;
+    const remove = op === "remove";
+    const label = remove ? say("from") : say(many || files ? "files" : "file");
+    const about = remove ? say(many ? "askRemoveMany" : "askRemove") : say(many ? "askMany" : files ? "askFiles" : "askFile");
+    const message = [size ? about : about.replace(/\s*(\(\)|（）)/, ""), more, say("final")].filter(Boolean).join("\n\n");
+    const checks = remove ? [...(size ? [{ name: "files", label: say("alsoFiles") }] : []), { name: "block", label: say("noLists"), checked: true }] : [];
+    const found = window.CW?.MobileUI?.confirm ? await window.CW.MobileUI.confirm({ title: label, message, confirmLabel: remove ? T("common.mobile.remove") : label, checks }) : window.confirm(message);
+    return found ? { files: false, block: false, ...(remove ? found : {}) } : null;
+  }
+
   const downloadError = (code, name) => T(`library.downloads.errors.${Object.keys(DOWNLOAD_ERRORS).find((key) => DOWNLOAD_ERRORS[key].includes(code)) || "unreachable"}`, { name });
 
-  (window.CW ||= {}).ItemActions = { canWrite, openMenu: menu.open, closeMenu: menu.close, openHistory: openQuickAdd, targets, targetQuery, removeItems, playItem, clearsAllPlays, downloadTypes, canDownload, downloadState, downloadLabel, notOnText, downloadError };
+  (window.CW ||= {}).ItemActions = { canWrite, openMenu: menu.open, closeMenu: menu.close, openHistory: openQuickAdd, openDownload, targets, targetQuery, removeItems, playItem, clearsAllPlays, downloadTypes, canDownload, downloadState, downloadLabel, notOnText, downloadError, askDelete };
 })();

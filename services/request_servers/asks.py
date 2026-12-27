@@ -126,7 +126,7 @@ def overview(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, everyone: b
     }
 
 
-def _server(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, place: store.Place) -> service.Server:
+def assigned(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, place: store.Place) -> service.Server:
     server = _servers(cfg, user).get(place)
     if server is None:
         raise RequestServerError("not_assigned")
@@ -159,7 +159,7 @@ def _join(row: Mapping[str, Any], transfers: list[dict[str, Any]]) -> dict[str, 
 
 
 def live(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, place: store.Place, everyone: bool) -> list[dict[str, Any]]:
-    server, wanted = _server(cfg, user, place), scope(user, everyone)
+    server, wanted = assigned(cfg, user, place), scope(user, everyone)
     client = server.client()
     transfers: dict[tuple[str, int], list[dict[str, Any]]] = {}
     for transfer in client.queue()["transfers"]:
@@ -195,7 +195,7 @@ def _apply(row: dict[str, Any], found: Mapping[str, Any], now: int) -> dict[str,
 
 
 def check(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, place: store.Place, everyone: bool, ids: Sequence[int], since: int) -> dict[str, Any]:
-    server, wanted, base, now = _server(cfg, user, place), scope(user, everyone), config_base.CONFIG, int(time.time())
+    server, wanted, base, now = assigned(cfg, user, place), scope(user, everyone), config_base.CONFIG, int(time.time())
     rows, left = (store.pick(base, wanted, ids[:BATCH], place), 0) if ids else store.due(base, wanted, place, min(since, now) if since > 0 else now, BATCH)
     client, errors = server.client(), []
 
@@ -248,7 +248,7 @@ def again(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, number: int) -
         raise RequestServerError("request_gone")
     row = rows[0]
     place, seasons, parts = (row["kind"], row["instance"]), tuple(row["seasons"]), row["episodes"]
-    server = _server(cfg, user, place)
+    server = assigned(cfg, user, place)
     title = service.complete_title(Title(row["media_type"], title=row["title"], year=row["year"], tmdb=row["tmdb"], tvdb=row["tvdb"]))
     if server.client().progress(title, seasons, parts)["state"] == NOT_REQUESTED:
         result = service.request_title(cfg, user, *place, title, Choices(seasons=tuple(sorted({*seasons, *(season for season, _number in parts)})) or None))

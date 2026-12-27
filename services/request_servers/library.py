@@ -1,9 +1,10 @@
 # services/request_servers/library.py
-# CrossWatch - What Radarr and Sonarr hold, for watchlist labels and filters
+# CrossWatch - What Radarr and Sonarr hold, for watchlist labels, filters and the Library tab
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 import contextvars
+import json
 import logging
 import sqlite3
 import threading
@@ -35,6 +36,7 @@ from services.request_servers.base import (
 _LOG = logging.getLogger("crosswatch.request_servers")
 
 MAX_AGE = 6 * 60 * 60
+VIEW_AGE = 10 * 60
 RETRY_AFTER = 5 * 60
 FORCE_AFTER = 15
 ORDER = (AVAILABLE, PARTLY_AVAILABLE, REQUESTED, WAITING, NOT_MONITORED)
@@ -98,7 +100,7 @@ def overview(cfg: Mapping[str, Any], user: Mapping[str, Any] | None) -> list[dic
     return out
 
 
-def refresh(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, *, force: bool = False) -> None:
+def refresh(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, *, force: bool = False, view: bool = False) -> None:
     servers = _all_servers(cfg, user)
     if not servers:
         return
@@ -107,19 +109,29 @@ def refresh(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, *, force: bo
     _guard(lambda: request_titles.forget(config_base.CONFIG, [place for place in saved if place not in places]))
     for server in servers:
         place, known = place_of(server), _known(server, saved)
-        limit = FORCE_AFTER if force else MAX_AGE
+        limit = FORCE_AFTER if force else VIEW_AGE if view else MAX_AGE
+        ready = known and (not view or (known["detailed"] and known["options"]))
         with _LOCK:
             failed = _last_failure(server)
-            if place in _RUNNING or (known and 0 <= now - known["checked_at"] < limit) or (failed[0] and not force and now - failed[1] < RETRY_AFTER):
+            if place in _RUNNING or (ready and known and 0 <= now - known["checked_at"] < limit) or (failed[0] and not force and now - failed[1] < RETRY_AFTER):
                 continue
             _RUNNING.add(place)
-        threading.Thread(target=contextvars.copy_context().run, args=(_read, server), daemon=True, name="cw-request-library").start()
+        threading.Thread(target=contextvars.copy_context().run, args=(_read, server, view), daemon=True, name="cw-request-library").start()
 
 
-def _read(server: service.Server) -> None:
+def _options(client: Any) -> str:
+    try:
+        found = client.options()
+    except RequestServerError:
+        return "{}"
+    return json.dumps({"quality": found["quality_profiles"], "tags": found["tags"], "folders": [row["path"] for row in found["root_folders"]]}, ensure_ascii=False, separators=(",", ":"))
+
+
+def _read(server: service.Server, view: bool = False) -> None:
     place, error = place_of(server), ""
     try:
-        total = request_titles.replace(config_base.CONFIG, place, address_of(server), server.client().library(), int(time.time()))
+        client = server.client()
+        total = request_titles.replace(config_base.CONFIG, place, address_of(server), client.catalog(), int(time.time()), _options(client) if view else "")
         log(f"Read {total} titles for the watchlist ({server.instance})", level="DEBUG", module=server.kind.upper())
     except RequestServerError as exc:
         error = exc.code
@@ -156,7 +168,7 @@ def remember(server: service.Server, title: Title, status: Mapping[str, Any]) ->
     elif state == REQUESTED and status.get("released") is False:
         state = WAITING
     if item_id and state in ORDER:
-        _guard(lambda: request_titles.put(config_base.CONFIG, place, (item_id, title.tmdb, title.tvdb, state)))
+        _guard(lambda: request_titles.put(config_base.CONFIG, place, (item_id, title.tmdb, title.tvdb, state), monitored if isinstance(monitored := status.get("monitored"), bool) else None))
 
 
 def remember_result(server: service.Server, title: Title, result: Result) -> None:
