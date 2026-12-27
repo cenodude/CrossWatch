@@ -722,6 +722,7 @@ class EmbyWatchService(MediaServerMarkPoller):
             "season": ev.season,
             "number": ev.number,
             "account": ev.account,
+            "user_id": str((ev.raw or {}).get("UserId") or ""),
         }
 
     def _emit_seek_update(self, sess: dict[str, Any], pct: int, cfg: dict[str, Any], src: str) -> bool:
@@ -882,6 +883,7 @@ class EmbyWatchService(MediaServerMarkPoller):
         preserve_stop = str(memo.get("state") or "").strip().lower() == "playing" and dt <= max(5.0, self._poll * 2)
         fake = {
             "Id": sid,
+            "UserId": meta.get("user_id") or "",
             "UserName": meta.get("account"),
             "NowPlayingItem": {},
             "PlayState": {},
