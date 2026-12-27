@@ -1272,7 +1272,7 @@ def commit(sid: str, payload: Commit, request: Request):
         job.pending_receipt = [row["key"] for row in selected]
         _save_job(job, raw=True)
         approved = [{**r, "status": "ready"} for r in selected]
-        importer._PREVIEWS[job.id] = dict(created_at=time.time(), target_instance=job.target, rows=approved,
+        importer._PREVIEWS[job.id] = dict(created_at=time.time(), owner=importer.preview_owner(request), target_instance=job.target, rows=approved,
                                         recovery_target_hash=job.target_hash or _target_hash(cfg, job.target),
                                         local_history_type_origins=True, local_plex_history_origins=True)
         args.update(mode="ready", row_ids=[], excluded_row_ids=[], status="all", q="")

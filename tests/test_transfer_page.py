@@ -39,7 +39,7 @@ def transfer_client(monkeypatch, tmp_path):
 
     monkeypatch.setattr(importer, "load_sync_ops", lambda _name: SimpleNamespace(add=add))
     preview_rows = [{"id": key, "feature": "watchlist", "media_type": "movie", "title": item["title"], "key": key, "status": "ready", "item": item} for key, item in items.items()]
-    monkeypatch.setattr(importer, "_PREVIEWS", {"preview5000": {"created_at": importer.time.time(), "target_instance": "default", "rows": preview_rows}})
+    monkeypatch.setattr(importer, "_PREVIEWS", {"preview5000": {"created_at": importer.time.time(), "owner": "local", "target_instance": "default", "rows": preview_rows}})
     app = FastAPI()
     app.include_router(importer.router)
     app.include_router(exporter.router)
@@ -152,7 +152,7 @@ def test_yamtrack_export_keeps_season_zero(monkeypatch):
     special = {"type": "episode", "series_title": "Curb Your Enthusiasm", "season": 0, "episode": 1, "show_ids": {"tmdb": "4546"}, "watched_at": "2026-01-01T00:00:00Z"}
     monkeypatch.setattr(exporter, "_iter_items", lambda *_a, **_k: iter([("k", special)]))
 
-    body = exporter._build_yamtrack("JELLYFIN", "history", {}, []).body.decode("utf-8")
+    body = bytes(exporter._build_yamtrack("JELLYFIN", "history", {}, []).body).decode("utf-8")
 
     header, row = [line.split(",") for line in body.strip().splitlines()[:2]]
     assert row[header.index("season_number")] == "0"

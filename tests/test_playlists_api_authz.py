@@ -106,6 +106,28 @@ def test_managed_users_cannot_read_or_mutate_global_custom_rulesets(monkeypatch)
     assert [row["id"] for row in cfg["playlists"]["rulesets"]] == ["custom-global"]
 
 
+def test_only_admins_read_the_excluded_titles(monkeypatch) -> None:
+    cfg = _profile_cfg()
+    cfg["playlists"]["exclusions"] = [{"type": "movie", "tmdb": "603", "title": "The Matrix"}]
+    cfg["playlists"]["endpoints"] = [{"id": "EP-A", "provider": "PLEX", "instance": "PLEX-P01", "playlist_id": "A", "name": "Mine"}]
+    monkeypatch.setattr(api, "load_config", lambda: cfg)
+    managed = _request({"is_admin": False, "profile_id": ALICE_PROFILE_ID, "permissions": {"write": True}})
+    viewing = _request({"is_admin": True})
+    viewing.headers = {"x-cw-view-as": ALICE_PROFILE_ID}
+    viewing.query_params = {}
+
+    denied = api.api_playlist_exclusions(request=managed)
+    assert denied.status_code == 403
+    assert "Matrix" not in bytes(denied.body).decode("utf-8")
+    own_list = api.api_playlist_endpoint_write_info("EP-A", request=managed)
+    assert own_list.status_code == 200
+    assert "603" not in bytes(own_list.body).decode("utf-8")
+    allowed: list[Any] = [None, _request({"is_admin": True}), viewing]
+    for request in allowed:
+        assert [row["title"] for row in _loads(api.api_playlist_exclusions(request=request))["exclusions"]] == ["The Matrix"]
+        assert _loads(api.api_playlist_endpoint_write_info("EP-A", request=request))["excluded"] == ["tmdb:603#movie"]
+
+
 def test_managed_mapping_responses_do_not_embed_custom_rulesets(monkeypatch) -> None:
     cfg = _profile_cfg()
     cfg["playlists"]["mappings"] = [
