@@ -6,6 +6,7 @@ import { pageBackLink } from "../page-return.js";
 import { createFinder, searchParts } from "./finder.js";
 import { createLibrary } from "./library.js";
 import { DAYS, arrivals, comingItems, dayAfter, disks, firstType, groupActivity, groupMissing, groupProgress, groupTransfers, isoDay, joinArrivals, keepSamples, leftNow, matcher, newArrivals, nextUp, problems, upcomingDays } from "./model.js";
+import { wireRows } from "./rows.js";
 import { wireStageSwipe } from "./swipe.js";
 import * as view from "./view.js";
 
@@ -28,6 +29,7 @@ const ORDERS = ["newest", "oldest", "title", "waiting"];
 const WAITING = () => `<div class="dlc-stage is-loading" role="status"><span class="dlc-sr">${esc(P("reading"))}</span></div>`;
 
 let root = null;
+let rowSteps = null;
 let S = null;
 let finder = null;
 let library = null;
@@ -114,6 +116,7 @@ function paint(name, html) {
     const row = node.querySelector(`[data-scroll="${key}"]`);
     if (row) row.scrollLeft = left;
   }
+  rowSteps?.(node);
   if (active) [...node.querySelectorAll("[data-key]")].find((row) => row.dataset.key === active)?.focus({ preventScroll: true });
 }
 
@@ -127,8 +130,10 @@ function notices() {
     const notes = S.states.get(server.id)?.health || [];
     if (notes.length) rows.push({ ...row, id: `health-${server.id}`, notes });
   }
-  for (const row of disks(visible("storage"), S.states, S.queues)) {
-    if (row.reachable && row.low) rows.push({ id: `disk-${row.path}`, symbol: "hard_drive", title: row.folders.length === 1 ? row.folders[0] : row.path, text: P(row.full ? "diskWillFill" : "diskLow", { free: view.sizeText(row.free) || "0", size: view.sizeText(row.coming) }) });
+  const places = disks(visible("storage"), S.states, S.queues);
+  const names = view.diskNames(places, S.servers);
+  for (const [index, row] of places.entries()) {
+    if (row.reachable && row.low) rows.push({ id: `disk-${row.path}`, symbol: "hard_drive", title: names[index], text: P(row.full ? "diskWillFill" : "diskLow", { free: view.sizeText(row.free) || "0", size: view.sizeText(row.coming) }) });
   }
   return rows;
 }
@@ -969,6 +974,7 @@ const DownloadsPage = {
     root.addEventListener("cw:hold", hold);
     S.touch = new AbortController();
     wireStageSwipe(root, moveLead, S.touch.signal);
+    rowSteps = wireRows(root, S.touch.signal);
     window.addEventListener("scroll", scrolled, { passive: true, signal: S.touch.signal });
     S.tick = setInterval(tick, 1000);
     await load();
@@ -993,6 +999,7 @@ const DownloadsPage = {
     root?.removeEventListener("cw:hold", hold);
     root?.replaceChildren();
     root = null;
+    rowSteps = null;
     S = null;
   },
 };

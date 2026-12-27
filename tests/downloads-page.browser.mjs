@@ -18,7 +18,7 @@ const row = (id, media, extra = {}) => ({ key: `k${id}`, id, media, name: `relea
 const rule = (enabled = false) => ({ profile: "", stuck: { enabled, hours: 6 }, next: { enabled: false, episodes: 3 }, watchlist: { enabled: false }, missing: { enabled: false, hours: 12, count: 5 } });
 const limits = { hours: { stuck: [1, 72], missing: [6, 168] }, episodes: { next: [1, 10] }, count: { missing: [1, 25] } };
 
-async function fixture(t, { servers = [films, shows], width = 1400, view = "", phone = false, broken = "" } = {}) {
+async function fixture(t, { servers = [films, shows], width = 1400, view = "", phone = false, broken = "", storage } = {}) {
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: phone ? 390 : width, height: phone ? 760 : 900 }, isMobile: phone, hasTouch: phone, reducedMotion: "reduce" });
@@ -27,7 +27,7 @@ async function fixture(t, { servers = [films, shows], width = 1400, view = "", p
   page.on("pageerror", (error) => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
   const state = {
-    calls: [], posts: [], finds: [], down: new Set(), servers, autopilot: rule(),
+    calls: [], posts: [], finds: [], down: new Set(), servers: [...servers], storage, autopilot: rule(),
     queue: {
       [films.id]: [row(1, movie(1, "<b>Heat</b>")), row(2, movie(2, "Barbie"), { state: "stuck", problem: { code: "stalled", fix: "retry", text: "No seeds" } })],
       [shows.id]: [row(3, part(2)), row(4, part(1), { state: "stuck", problem: { code: "not_better", fix: "remove", text: "" } })],
@@ -67,7 +67,7 @@ async function fixture(t, { servers = [films, shows], width = 1400, view = "", p
     const json = {
       servers: { servers: state.servers, profiles: [] },
       queue: { transfers: state.queue[server] || [] },
-      state: { health: [], storage: [{ path: "/media", folders: ["/media"], total: 1000 * GB, free: 400 * GB, reachable: true }] },
+      state: { health: [], storage: state.storage?.(server) || [{ path: "/media", folders: ["/media"], total: 1000 * GB, free: 400 * GB, reachable: true }] },
       arrivals: { arrivals: server === films.id ? [{ id: 1, media: movie(5, "Arrival"), at: new Date(Date.now() - 7200000).toISOString(), quality: "", watched: false }, { id: 2, media: movie(6, "Dune"), at: new Date(Date.now() - 7300000).toISOString(), quality: "", watched: true }] : [] },
       upcoming: { upcoming: [] },
       missing: { items: server === films.id ? [item(1, movie(1, "Heat")), item(8, movie(8, "Alien"), "watchlist")] : [item(21, part(5)), item(22, part(6))], page_size: 50, total: 2 },
@@ -83,6 +83,37 @@ async function fixture(t, { servers = [films, shows], width = 1400, view = "", p
   await page.waitForFunction(() => window.ready);
   return { page, state, calls: () => page.evaluate(() => window.calls) };
 }
+
+test("a disk is named after everything on it, or after its folders when that is not enough", async (t) => {
+  const { page, state } = await fixture(t, { storage: (server) => [{ path: server === films.id ? "/movies" : "/tv", folders: [server === films.id ? "/movies" : "/tv"], total: 8000 * GB, free: 10 * GB, reachable: true }] });
+  assert.deepEqual(await page.locator(".dlc-disks strong").allTextContents(), ["Movies, Shows"]);
+  assert.equal(await page.locator(".dlc-disks>li").getAttribute("title"), "/movies\n/tv");
+  assert.match(await page.locator('[data-slot="needs"]').textContent(), /Movies, Shows/);
+  state.storage = () => ["/movies", "/old"].map((path, index) => ({ path, folders: [path], total: 8000 * GB, free: (1000 + index * 500) * GB, reachable: true }));
+  state.servers.splice(0, 2, films);
+  await page.reload();
+  await page.waitForFunction(() => window.ready);
+  await page.waitForFunction(() => document.querySelectorAll(".dlc-disks strong").length === 2);
+  assert.deepEqual(await page.locator(".dlc-disks strong").allTextContents(), ["/movies", "/old"]);
+});
+
+test("a row that does not fit has buttons with a mouse and only swipes on a phone", async (t) => {
+  const { page } = await fixture(t, { width: 620 });
+  const steps = page.locator('[data-steps="needs"]');
+  const left = () => page.locator('[data-scroll="needs"]').evaluate((row) => row.scrollLeft);
+  await steps.waitFor();
+  const [back, next] = [steps.locator('[data-step="back"]'), steps.locator('[data-step="next"]')];
+  assert.deepEqual([await back.isDisabled(), await next.isDisabled(), await left()], [true, false, 0]);
+  await next.click();
+  await page.waitForFunction(() => document.querySelector('[data-scroll="needs"]').scrollLeft > 0);
+  assert.equal(await back.isDisabled(), false);
+  await back.click();
+  await page.waitForFunction(() => document.querySelector('[data-scroll="needs"]').scrollLeft === 0);
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await steps.waitFor({ state: "hidden" });
+  const phone = await fixture(t, { phone: true });
+  assert.equal(await phone.page.locator('[data-steps="needs"]').isVisible(), false);
+});
 
 test("one page follows every server and escapes what they send", async (t) => {
   const { page, state } = await fixture(t);

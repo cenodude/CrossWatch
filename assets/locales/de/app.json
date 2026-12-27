@@ -2001,7 +2001,7 @@
       "noFinales": "Keine Finale in diesem Zeitraum.",
       "noMissing": "Keine fehlenden Folgen in diesem Zeitraum.",
       "download": {
-        "have": "Heruntergeladen",
+        "have": "Herunter\u00adgeladen",
         "scheduled": "Wird heruntergeladen",
         "missing": "Fehlt",
         "notMonitored": "Nicht überwacht",

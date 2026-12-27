@@ -327,14 +327,19 @@ export function searchText({ groups, found, broken }) {
   return !found && broken ? P("brokenMany") : P(found ? "foundSome" : "foundNoneMany", { found, count: groups.length });
 }
 
+export function diskNames(rows, servers) {
+  const names = rows.map((row) => [...new Set(row.servers.map((server) => serverName(server, servers)))].join(", "));
+  return names.map((name, index) => (names.indexOf(name) === names.lastIndexOf(name) ? name : rows[index].folders.join(", ")));
+}
+
 export function storage(rows, servers) {
   if (!rows.length) return "";
-  return `${heading(P("storage"))}<ul class="dlc-disks">${rows.map((row) => {
+  const names = diskNames(rows, servers);
+  return `<ul class="dlc-disks" aria-label="${esc(P("storage"))}">${rows.map((row, index) => {
     const used = row.total ? Math.max(0, Math.min(100, ((row.total - row.free) * 100) / row.total)) : 0;
     const coming = row.total ? Math.min(100 - used, (row.coming * 100) / row.total) : 0;
-    const names = [...new Set(row.servers.map((server) => serverName(server, servers)))].join(", ");
     const text = !row.reachable ? P("diskGone") : row.total ? P("diskFree", { free: sizeText(row.free) || "0", total: sizeText(row.total) }) : P("diskFreeOnly", { free: sizeText(row.free) || "0" });
-    return `<li class="${row.low || !row.reachable ? "is-low" : ""}"><div><strong title="${esc(row.folders.join("\n"))}">${esc(row.folders.length === 1 ? row.folders[0] : row.path)}</strong><small>${esc(names)}</small></div>${row.total ? `<span class="dlc-disk" aria-hidden="true"><i style="width:${used.toFixed(2)}%"></i><i class="is-coming" style="width:${coming.toFixed(2)}%"></i></span>` : ""}<p>${esc(text)}${row.coming ? ` ${esc(P("diskComing", { size: sizeText(row.coming) }))}` : ""}</p></li>`;
+    return `<li class="${row.low || !row.reachable ? "is-low" : ""}" title="${esc(row.folders.join("\n"))}">${icon("hard_drive")}<strong>${esc(names[index])}</strong>${row.total ? `<span class="dlc-disk" aria-hidden="true"><i style="width:${used.toFixed(2)}%"></i><i class="is-coming" style="width:${coming.toFixed(2)}%"></i></span>` : ""}<span>${esc(text)}${row.coming ? ` ${esc(P("diskComing", { size: sizeText(row.coming) }))}` : ""}</span></li>`;
   }).join("")}</ul>`;
 }
 
