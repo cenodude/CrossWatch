@@ -51,7 +51,7 @@
 html .ie-page .ie-select .cw-icon-select-btn{height:40px;min-height:40px;padding:0 12px;border:1px solid var(--ie-border)!important;border-radius:7px;background:var(--cw-theme-surface-strong,var(--panel2,#171c24))!important;color:var(--ie-text)!important;box-shadow:none!important;font-size:13px;font-weight:400}
 html .ie-page .ie-select .cw-icon-select-btn:hover:not(:disabled){border-color:var(--ie-muted)!important}
 html .ie-page .ie-select .cw-icon-select-btn:focus-visible{outline:2px solid var(--ie-accent);outline-offset:3px}
-html .ie-select-menu{box-sizing:border-box;max-width:calc(100vw - 24px);padding:5px;gap:2px;border:1px solid var(--border,#29313b)!important;border-radius:8px;background:var(--panel,#101318)!important;backdrop-filter:none;box-shadow:0 8px 24px #0005!important;font:13px/1.5 var(--font,"Geist Variable",system-ui,sans-serif)}
+html .ie-select-menu{box-sizing:border-box;max-width:calc(100vw - 24px);padding:5px;gap:2px;border:1px solid var(--border,#29313b)!important;border-radius:8px;background:var(--panel,#101318)!important;box-shadow:0 8px 24px #0005!important;font:13px/1.5 var(--font,"Geist Variable",system-ui,sans-serif)}
 html .ie-select-menu .cw-icon-select-item{box-sizing:border-box;min-height:34px;padding:7px 10px;border:1px solid transparent!important;border-radius:5px;background:transparent!important;color:var(--fg,#edf0f8)!important;box-shadow:none!important;font:inherit;text-transform:none;letter-spacing:normal}
 html .ie-select-menu .cw-icon-select-item:hover:not(:disabled){background:var(--panel2,#171c24)!important}
 html .ie-select-menu .cw-icon-select-item[aria-selected=true]{background:color-mix(in srgb,var(--accent,#8057ff) 18%,var(--panel,#101318))!important}

@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createFinder, searchParts } from "../assets/js/downloads/finder.js";
-import { arrivals, comingItems, dayAfter, disks, groupActivity, groupLog, groupMissing, groupProgress, groupTransfers, joinArrivals, keepSamples, leftNow, matcher, newArrivals, nextUp, problems, shortRange, upcomingDays } from "../assets/js/downloads/model.js";
+import { ahead, arrivals, comingItems, dayAfter, disks, groupActivity, groupLog, groupMissing, groupProgress, groupTransfers, joinArrivals, keepSamples, leftNow, matcher, newArrivals, nextUp, problems, shortRange, upcomingDays } from "../assets/js/downloads/model.js";
 
 const GB = 1024 ** 3;
 const NOW = Date.parse("2026-12-26T12:00:00Z");
@@ -141,4 +141,15 @@ test("activity and the autopilot journal join episodes that belong together", ()
   assert.deepEqual(groupActivity([event(1, 3), event(2, 2), event(3, 1), event(3, 200)]).map((row) => row.episodes.length), [3, 1]);
   const line = (id, number, outcome = "updated", media = episode(7, 1, number)) => ({ id, at: NOW / 1000, rule: "missing", kind: "sonarr", instance: "default", outcome, media });
   assert.deepEqual(groupLog([line(5, 3), line(4, 2), line(3, 1, "failed"), line(2, 0, "updated", movie(9)), line(1, 0, "updated", movie(9))]).map((row) => row.episodes.length), [2, 1, 0, 0]);
+});
+
+test("the strip shows each title once, without what is there already or only in theaters", () => {
+  const one = (tmdb, step, extra = {}) => ({ media: { type: step === "episode" ? "show" : "movie", tmdb, title: `T${tmdb}` }, step, have: false, ...extra });
+  const days = [
+    { day: "2026-12-27", rows: [one(1, "cinema"), one(2, "digital", { have: true }), one(3, "episode")] },
+    { day: "2026-12-28", rows: [one(3, "episode"), one(1, "disc"), one(4, "digital")] },
+    { day: "2026-12-29", rows: [one(5, "digital")] },
+  ];
+  assert.deepEqual(ahead(days, 3).map((row) => [row.media.tmdb, row.day]), [[3, "2026-12-27"], [1, "2026-12-28"], [4, "2026-12-28"]]);
+  assert.deepEqual(ahead([], 3), []);
 });

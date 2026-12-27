@@ -52,8 +52,6 @@ body > header:has(> .cw-search-trigger) > .tabs { margin-left: 0; }
     border-color: color-mix(in srgb, var(--search-text) 7%, transparent);
     border-radius: 999px;
     background: color-mix(in srgb, var(--search-text) 3%, transparent);
-    -webkit-backdrop-filter: blur(12px) saturate(140%);
-    backdrop-filter: blur(12px) saturate(140%);
     color: color-mix(in srgb, var(--search-muted) 75%, transparent);
     font-size: 12.5px;
     transition: background .15s ease, border-color .15s ease, color .15s ease;
@@ -83,7 +81,7 @@ body > header:has(> .cw-search-trigger) > .tabs { margin-left: 0; }
   overflow: hidden;
 }
 .cw-search-dialog[open] { display: flex; flex-direction: column; }
-.cw-search-dialog::backdrop { background: rgba(4, 6, 10, .55); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+.cw-search-dialog::backdrop { background: rgba(4, 6, 10, .72); }
 
 .cw-search-field { display: flex; flex: none; align-items: center; gap: 10px; min-height: 56px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--search-line); }
 .cw-search-field > .material-symbols-rounded { color: var(--search-muted); font-size: 22px; }

@@ -3,9 +3,10 @@
 /* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
 
 import { pageBackLink } from "../page-return.js";
+import { wireAhead } from "./ahead.js";
 import { createFinder, searchParts } from "./finder.js";
 import { createLibrary } from "./library.js";
-import { DAYS, arrivals, comingItems, dayAfter, disks, firstType, groupActivity, groupMissing, groupProgress, groupTransfers, isoDay, joinArrivals, keepSamples, leftNow, matcher, newArrivals, nextUp, problems, upcomingDays } from "./model.js";
+import { DAYS, ahead, arrivals, comingItems, dayAfter, disks, firstType, groupActivity, groupMissing, groupProgress, groupTransfers, isoDay, joinArrivals, keepSamples, leftNow, matcher, newArrivals, nextUp, problems, upcomingDays } from "./model.js";
 import { wireRows } from "./rows.js";
 import { wireStageSwipe } from "./swipe.js";
 import * as view from "./view.js";
@@ -14,6 +15,7 @@ const { P, T, button, dayOf, esc } = view;
 const BUSY_EVERY = 10000;
 const IDLE_EVERY = 60000;
 const FIRST_NEEDS = 6;
+const FIRST_AHEAD = 6;
 const CONFIRM_FROM = 25;
 const AT_ONCE = 100;
 const TABS = ["overview", "library", "missing", "activity", "autopilot"];
@@ -30,6 +32,7 @@ const WAITING = () => `<div class="dlc-stage is-loading" role="status"><span cla
 
 let root = null;
 let rowSteps = null;
+let rise = null;
 let S = null;
 let finder = null;
 let library = null;
@@ -117,6 +120,7 @@ function paint(name, html) {
     if (row) row.scrollLeft = left;
   }
   rowSteps?.(node);
+  if (name === "stage") rise?.(node);
   if (active) [...node.querySelectorAll("[data-key]")].find((row) => row.dataset.key === active)?.focus({ preventScroll: true });
 }
 
@@ -197,8 +201,7 @@ function drawStage() {
   if (S.query) return paint("stage", "");
   if (visible("arrivals").some((server) => !S.answered.has(`arrivals|${server.id}`) && !S.errors.has(server.id))) return paint("stage", WAITING());
   const found = arrivals(visible("arrivals"), S.arrivals, { watched: true }).groups;
-  const days = upcomingDays(visible("upcoming"), S.upcoming, today(), dayOf);
-  const coming = days.flatMap(({ day, rows }) => rows.map((row) => ({ ...row, day }))).find((row) => !row.have && row.step !== "cinema");
+  const coming = ahead(upcomingDays(visible("upcoming"), S.upcoming, today(), dayOf), FIRST_AHEAD);
   return paint("stage", view.idleStage({ arrival: found.find((group) => !group.watched) || found[0], coming, scenery: S.next?.[0]?.media || S.watchlist?.[0], today: today() }));
 }
 
@@ -975,6 +978,7 @@ const DownloadsPage = {
     S.touch = new AbortController();
     wireStageSwipe(root, moveLead, S.touch.signal);
     rowSteps = wireRows(root, S.touch.signal);
+    rise = wireAhead(root, S.touch.signal);
     window.addEventListener("scroll", scrolled, { passive: true, signal: S.touch.signal });
     S.tick = setInterval(tick, 1000);
     await load();
@@ -1000,6 +1004,7 @@ const DownloadsPage = {
     root?.replaceChildren();
     root = null;
     rowSteps = null;
+    rise = null;
     S = null;
   },
 };
