@@ -1,6 +1,7 @@
 {
   "common": {
     "actions": {
+      "undo": "Ongedaan maken",
       "viewAll": "Alles bekijken",
       "refresh": "Vernieuwen",
       "scrollLeft": "Naar links scrollen",

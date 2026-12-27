@@ -43,7 +43,7 @@ def clean_widget_display(value: Any) -> str:
     return raw if raw in WIDGET_DISPLAYS else "auto"
 
 
-HUB_TABS = ("upnext", "playback", "watchlist", "history", "ratings", "collection")
+HUB_TABS = ("upnext", "playback", "watchlist", "history", "ratings", "collection", "compare")
 
 
 def clean_hub_hidden(value: Any) -> list[str]:

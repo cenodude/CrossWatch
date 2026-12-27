@@ -1,6 +1,7 @@
 {
   "common": {
     "actions": {
+      "undo": "Rückgängig",
       "viewAll": "Alle anzeigen",
       "refresh": "Aktualisieren",
       "scrollLeft": "Nach links scrollen",

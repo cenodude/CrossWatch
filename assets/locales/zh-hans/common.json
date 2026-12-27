@@ -1,6 +1,7 @@
 {
   "common": {
     "actions": {
+      "undo": "撤销",
       "viewAll": "查看全部",
       "refresh": "刷新",
       "scrollLeft": "向左滚动",

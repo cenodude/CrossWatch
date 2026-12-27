@@ -1,6 +1,7 @@
 {
   "common": {
     "actions": {
+      "undo": "Undo",
       "viewAll": "View all",
       "refresh": "Refresh",
       "scrollLeft": "Scroll left",

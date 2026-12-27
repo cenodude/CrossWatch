@@ -251,7 +251,7 @@ def _synced_rows(state: Any, tracker_items: Any, user_filter: Mapping[str, Any] 
     alias_map = dw._history_alias_representatives()
     state_rows = dw._latest_history_state_rows(state or {}, user_filter=user_filter, raw_keys=True)
     tracker_rows = dw._latest_history_tracker_rows(tracker_items or {}, user_filter=user_filter, raw_keys=True)
-    return dw._merge_history_rows(state_rows, tracker_rows, alias_map=alias_map)
+    return dw._merge_history_rows(state_rows, tracker_rows, alias_map=alias_map, per_account=True)
 
 
 def _scrobble_rows(user_filter: Mapping[str, Any] | None) -> list[dict[str, Any]]:
@@ -441,6 +441,8 @@ def build_history_index(
         row["_coverage_comparable"] = not (wanted == "synced" and row["_type"] in {"show", "season"})
         if raw.get("_raw_keys"):
             row["_raw_keys"] = raw["_raw_keys"]
+        if raw.get("_watches"):
+            row["_watches"] = raw["_watches"]
         endpoints.update(row["_endpoints"])
         if wanted == "scrobble":
             minutes += dw._duration_minutes(raw)

@@ -67,7 +67,15 @@ from cw_platform.id_map import canonical_key
 from cw_platform.orchestrator._state_store import StateStore
 from cw_platform.profile_preferences import WIDGET_DISPLAY_KEYS, display_timezone
 from cw_platform.user_profile_avatars import profile_avatar_url
-from cw_platform.provider_instances import instances_for_user_profile, list_user_profiles, normalize_instance_id, provider_display_key
+from cw_platform.provider_instances import (
+    get_provider_block,
+    instance_display_label,
+    instances_for_user_profile,
+    list_user_profiles,
+    normalize_instance_id,
+    provider_display_key,
+    sanitize_instance_label,
+)
 from api.dashboardAPI import _dashboard_widgets_version
 from api.watchlistAPI import _item_for_user_filter as _watchlist_item_for_user_filter
 from api.watchlistAPI import _load_watchlist_state, _tmdb_api_key, _watchlist_version
@@ -556,7 +564,7 @@ def _collection_merge_group(group: dict[str, Any], item: dict[str, Any], *, raw_
         group["type"] = media_type
     collected_at = _collection_first_text(item, ("collected_at", "added_at", "date_added", "created_at", "datecreated", "date"))
     library = _collection_first_text(item, ("library_title", "library_name", "section_title", "section_name", "collection_name"))
-    source = {
+    source: dict[str, Any] = {
         "provider": provider,
         "instance": normalize_instance_id(instance),
         "key": raw_key,
@@ -564,6 +572,10 @@ def _collection_merge_group(group: dict[str, Any], item: dict[str, Any], *, raw_
     }
     if library:
         source["library"] = library
+    fmt, media = combine_media([(item.get("format"), item.get("media_info"))]) if item.get("format") or item.get("media_info") else ("", {})
+    quality = {key: value for key, value in (("format", fmt), ("resolution", media.get("resolution")), ("hdr", media.get("hdr"))) if value}
+    if quality:
+        source["quality"] = quality
     sources = group.setdefault("collection_sources", [])
     if isinstance(sources, list):
         sources.append(source)
@@ -2685,6 +2697,198 @@ def api_profile_ratings(
     )
     payload["cw_tracker"] = hub_tracker.attach_notes(cfg, request, payload.get("items") or [], user_profile, tracker_instance)
     return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+
+def _compare_scope(request: Request, source: Any, user_profile: str, *, change: bool = False) -> tuple[Any, str, str, str] | JSONResponse:
+    from services import compare_store, hub_compare
+
+    if change and not _origin_allowed(request):
+        return _origin_blocked_response()
+    ctx = _profile_context(request)
+    if isinstance(ctx, JSONResponse):
+        return ctx
+    cfg, _a, uid, _raw, user, token = ctx
+    owner = _shelf_owner(ctx)
+    watchlist = uid == ADMIN_USER_ID or bool(clean_managed_permissions(user.get("permissions")).get("watchlist"))
+    wanted = str(source or "").strip().lower()
+    if not wanted and not change:
+        wanted = compare_store.load(owner)["source"]
+        if wanted == "watchlist" and not watchlist:
+            wanted = "history"
+    if wanted not in hub_compare.SOURCES:
+        return _json_error("invalid_request", 400)
+    if wanted == "watchlist" and not watchlist:
+        return _json_error("Watchlist access required", 403)
+    return ctx, wanted, str(effective_user_profile_id(cfg, token, user_profile) or "").strip(), owner
+
+
+def _compare_index(cfg: dict[str, Any], profile_id: str, source: str) -> tuple[Any, str, bool]:
+    from services import hub_compare
+
+    if source == "collection":
+        key = collection_cache_fingerprint()
+        index = _collection_index(_collection_state, cfg, profile_id, key, settle=True)
+        return index, repr((key, index.built_at)), not collection_index_ready(profile_id)
+    index, version = _profile_history_index(cfg, profile_id, hub_compare.SOURCES[source])
+    return index, f"{version}|{profile_history.review_revision()}", version.startswith("settling:")
+
+
+def _compare_names(cfg: dict[str, Any], rows: list[dict[str, Any]]) -> None:
+    for row in rows:
+        provider, instance = row["provider"], row["instance"]
+        label = instance_display_label(cfg, provider, instance)
+        if not label:
+            label = sanitize_instance_label((get_provider_block(cfg, provider.lower(), instance) or {}).get("label"))
+        if label:
+            row["label"] = label
+
+
+def _compare_refs(value: str) -> list[str]:
+    return [part for part in str(value or "").split(",") if part.strip()]
+
+
+@router.get("/compare")
+def api_profile_compare(
+    request: Request,
+    source: str = Query("", max_length=16),
+    accounts: str = Query("", max_length=2000),
+    media_type: str = Query("all", alias="type", max_length=16),
+    show: str = Query("", max_length=16),
+    kind: str = Query("", max_length=16),
+    missing: str = Query("", max_length=160),
+    search: str = Query("", max_length=200),
+    sort: str = Query("", max_length=16),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(48, ge=1, le=120),
+    include_keys: bool = Query(False),
+    known: str = Query("", max_length=64),
+    view: str = Query("", max_length=16),
+    user_profile: str = Query(""),
+) -> JSONResponse:
+    from services import compare_store, hub_compare
+
+    scope = _compare_scope(request, source, user_profile)
+    if isinstance(scope, JSONResponse):
+        return scope
+    ctx, wanted, profile_id, owner = scope
+    cfg = ctx[0]
+    index, stamp, settling = _compare_index(cfg, profile_id, wanted)
+    settings = compare_store.load(owner)
+    version = hashlib.sha256(repr((stamp, compare_store.stamp(owner))).encode()).hexdigest()[:32]
+    if known and known == version:
+        return JSONResponse({"ok": True, "not_modified": True, "settling": settling}, headers={"Cache-Control": "no-store"})
+    refs = _compare_refs(accounts) or (settings["sides"] if (view or settings["view"]) == "slider" else [])
+    show = show or settings["show"]
+    payload = hub_compare.build_page(
+        index, cfg, wanted, profile_id, settings, accounts=refs, media_type=media_type, show=show, kind=kind, missing=missing,
+        search=search, sort=sort or settings["sort"], page=page, page_size=page_size, include_keys=include_keys,
+    )
+    if wanted != "collection":
+        _fill_history_tmdb(cfg, payload["items"])
+    _compare_names(cfg, [*payload["endpoints"], *payload["accounts"]])
+    payload.update(settings=settings, show=show, version=version, settling=settling, can_write=managed_user_can_write(ctx[4]))
+    return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/compare/title")
+def api_profile_compare_title(
+    request: Request, key: str = Query(..., max_length=400), source: str = Query("history", max_length=16),
+    accounts: str = Query("", max_length=2000), user_profile: str = Query(""),
+) -> JSONResponse:
+    from services import compare_store, hub_compare
+
+    scope = _compare_scope(request, source, user_profile)
+    if isinstance(scope, JSONResponse):
+        return scope
+    ctx, wanted, profile_id, owner = scope
+    index, _stamp, _settling = _compare_index(ctx[0], profile_id, wanted)
+    payload = hub_compare.build_title(index, ctx[0], wanted, profile_id, compare_store.load(owner), key, accounts=_compare_refs(accounts))
+    if payload is None:
+        return _json_error("not_found", 404)
+    _compare_names(ctx[0], payload["accounts"])
+    return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/compare/match")
+def api_profile_compare_match(
+    request: Request, source: str = Query("history", max_length=16), accounts: str = Query("", max_length=2000),
+    media_type: str = Query("all", alias="type", max_length=16), user_profile: str = Query(""),
+) -> JSONResponse:
+    from services import compare_store, hub_compare
+
+    scope = _compare_scope(request, source, user_profile)
+    if isinstance(scope, JSONResponse):
+        return scope
+    ctx, wanted, profile_id, owner = scope
+    index, _stamp, _settling = _compare_index(ctx[0], profile_id, wanted)
+    payload = hub_compare.build_match(index, ctx[0], wanted, profile_id, compare_store.load(owner), accounts=_compare_refs(accounts), media_type=media_type)
+    _compare_names(ctx[0], [ref for pair in payload["pairs"] for ref in (pair["left"], pair["right"])])
+    return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+
+def _compare_keys(payload: dict[str, Any], name: str = "keys") -> list[str] | None:
+    keys = payload.get(name)
+    if not isinstance(keys, list) or not 1 <= len(keys) <= profile_history.SELECTION_MAX:
+        return None
+    return keys if all(isinstance(key, str) and 0 < len(key) <= 400 for key in keys) else None
+
+
+@router.post("/compare/rows")
+def api_profile_compare_rows(request: Request, payload: dict[str, Any] = Body(...), user_profile: str = Query("")) -> JSONResponse:
+    from services import compare_store, hub_compare
+
+    scope = _compare_scope(request, payload.get("source"), user_profile, change=True)
+    if isinstance(scope, JSONResponse):
+        return scope
+    ctx, wanted, profile_id, owner = scope
+    keys, accounts, shown = _compare_keys(payload), payload.get("accounts"), payload.get("shown") or []
+    if keys is None or not isinstance(accounts, list) or not 1 <= len(accounts) <= 24 or not isinstance(shown, list) or len(shown) > 24:
+        return _json_error("invalid_request", 400)
+    review = payload.get("review") is True
+    index, _stamp, _settling = _compare_index(ctx[0], profile_id, wanted)
+    found, total = hub_compare.missing_keys(index, wanted, profile_id, keys, accounts, shown=shown,
+                                            servers=not review and compare_store.load(owner)["servers"])
+    if wanted == "collection":
+        entries = [_collection_selection_entry(row) for _pos, row in index.store.rows_for_keys(found)]
+    else:
+        entries = [profile_history.selection_entry(row) for row in profile_history.rows_for_keys(index, found)
+                   if not review or row.get("_coverage_comparable", True)]
+        total -= len(found) - len(entries)
+    return JSONResponse({"ok": True, "entries": entries, "total": total}, headers={"Cache-Control": "no-store"})
+
+
+@router.put("/compare/settings")
+def api_profile_compare_settings(request: Request, payload: dict[str, Any] = Body(...)) -> JSONResponse:
+    from services import compare_store
+
+    scope = _compare_scope(request, "history", "", change=True)
+    if isinstance(scope, JSONResponse):
+        return scope
+    return JSONResponse({"ok": True, "settings": compare_store.update(scope[3], payload)}, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/compare/left-out")
+def api_profile_compare_left_out(request: Request, payload: dict[str, Any] = Body(...), user_profile: str = Query("")) -> JSONResponse:
+    from services import compare_store, hub_compare
+
+    scope = _compare_scope(request, payload.get("source") or "history", user_profile, change=True)
+    if isinstance(scope, JSONResponse):
+        return scope
+    ctx, wanted, profile_id, owner = scope
+    if "put_back" in payload:
+        keys = _compare_keys(payload, "put_back")
+        if keys is None:
+            return _json_error("invalid_request", 400)
+        return JSONResponse({"ok": True, "count": compare_store.put_back(owner, keys)}, headers={"Cache-Control": "no-store"})
+    keys = _compare_keys(payload)
+    if keys is None:
+        return _json_error("invalid_request", 400)
+    index, _stamp, _settling = _compare_index(ctx[0], profile_id, wanted)
+    try:
+        added = compare_store.leave_out(owner, hub_compare.title_items(index, wanted, profile_id, keys))
+    except compare_store.CompareError:
+        return _json_error("too_many_titles", 400)
+    return JSONResponse({"ok": True, "count": len(added), "keys": added}, headers={"Cache-Control": "no-store"})
 
 
 _SEARCH_SOURCES = (("synced", "history"), ("watchlist", "watchlist"), ("ratings", "ratings"))
