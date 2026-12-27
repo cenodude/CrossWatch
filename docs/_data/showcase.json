@@ -374,6 +374,172 @@
     ]
   },
   {
+    "key": "requests",
+    "title": "Found it? Get it.",
+    "category": "RADARR & SONARR",
+    "description": "Connect Radarr for movies and Sonarr for shows. Choose a title in CrossWatch and your server takes care of the download. Both connections are optional and in beta.",
+    "tags": [
+      "Movies",
+      "Shows",
+      "Multiple servers"
+    ],
+    "highlights": [
+      [
+        "See what you have",
+        "Your watchlist, lists and calendar show what is already on your servers."
+      ],
+      [
+        "Download from anywhere",
+        "Start from Search, Quick Add, your watchlist or a title you are looking at."
+      ],
+      [
+        "Bring all your servers",
+        "Connect several Radarr and Sonarr servers and choose which one gets the title."
+      ]
+    ],
+    "route": "/crosswatch/settings/connections/requests",
+    "related": [
+      "downloads",
+      "myrequests",
+      "autopilot"
+    ],
+    "shot": null,
+    "aliases": []
+  },
+  {
+    "key": "downloads",
+    "title": "Everything on its way. In one view.",
+    "category": "DOWNLOADS",
+    "description": "Follow Radarr and Sonarr together on one page. See what is coming in, what needs your attention and what is ready to watch.",
+    "tags": [
+      "Live progress",
+      "Problems",
+      "Missing titles",
+      "Storage"
+    ],
+    "highlights": [
+      [
+        "Fix what is stuck",
+        "See why a download stopped and try another release from the same page."
+      ],
+      [
+        "Fill the gaps",
+        "Find missing episodes and movies, starting with what you watch or want to watch."
+      ],
+      [
+        "Watch your space",
+        "See the free space on each disk and get a warning when it is almost full."
+      ]
+    ],
+    "route": "/crosswatch/main-dashboard/tools/downloads",
+    "related": [
+      "library",
+      "autopilot",
+      "myrequests"
+    ],
+    "shot": null,
+    "aliases": []
+  },
+  {
+    "key": "myrequests",
+    "title": "Ask for it. Know when it is ready.",
+    "category": "MY REQUESTS",
+    "description": "Give the people in your household a place to ask for movies and shows, and to follow them until they can press play.",
+    "tags": [
+      "Personal requests",
+      "Clear progress",
+      "Managed users"
+    ],
+    "highlights": [
+      [
+        "Ask in a few clicks",
+        "Choose a movie or show, check the seasons and confirm."
+      ],
+      [
+        "Follow every step",
+        "See when a title is found, downloading and ready to watch."
+      ],
+      [
+        "Decide who can ask",
+        "Choose which servers each managed user can use. Read-only users can follow along."
+      ]
+    ],
+    "route": "/crosswatch/main-dashboard/navigation/my-requests",
+    "related": [
+      "downloads",
+      "profiles",
+      "quickadd"
+    ],
+    "shot": null,
+    "aliases": []
+  },
+  {
+    "key": "library",
+    "title": "Make room for what is next.",
+    "category": "LIBRARY",
+    "description": "Browse every movie and show on your Radarr and Sonarr servers, next to what you watched, rated and dropped.",
+    "tags": [
+      "Filters",
+      "Bulk changes",
+      "Clean up"
+    ],
+    "highlights": [
+      [
+        "Find what can go",
+        "Filter on watched titles your servers still monitor, or on titles you never got to."
+      ],
+      [
+        "Change many at once",
+        "Update monitoring, quality or tags for a whole selection, with Undo if you change your mind."
+      ],
+      [
+        "Free up space",
+        "Delete files or remove titles after checking the size. Your watch history stays as it is."
+      ]
+    ],
+    "route": "/crosswatch/main-dashboard/tools/downloads#manage-your-library",
+    "related": [
+      "downloads",
+      "autopilot",
+      "tracker"
+    ],
+    "shot": null,
+    "aliases": []
+  },
+  {
+    "key": "autopilot",
+    "title": "The next episode. Already there.",
+    "category": "AUTOPILOT",
+    "description": "Let CrossWatch use what you watch to keep your downloads going. Every rule is off until you turn it on.",
+    "tags": [
+      "Next episodes",
+      "Watchlist",
+      "Stuck downloads"
+    ],
+    "highlights": [
+      [
+        "Stay a few episodes ahead",
+        "Request the next episodes of the shows you are watching."
+      ],
+      [
+        "Follow your watchlist",
+        "Request new titles when you add them to your watchlist."
+      ],
+      [
+        "Preview first",
+        "See what a rule would do before you turn it on. Daily limits keep it under control."
+      ]
+    ],
+    "route": "/crosswatch/main-dashboard/tools/downloads#let-autopilot-do-the-work",
+    "related": [
+      "downloads",
+      "library",
+      "automation"
+    ],
+    "shot": null,
+    "aliases": []
+  },
+  {
     "key": "events",
     "title": "See what happened across your setup.",
     "category": "ACTIVITY",
@@ -509,16 +675,17 @@
     "key": "quickadd",
     "title": "Keep the watches outside your server, too.",
     "category": "QUICK ADD",
-    "description": "Log activity that happened elsewhere and send it to the providers you choose.",
+    "description": "Log activity that happened elsewhere and send it to the providers you choose. Or ask Radarr or Sonarr to download a title.",
     "tags": [
       "History",
       "Ratings",
-      "Watchlists"
+      "Watchlists",
+      "Downloads"
     ],
     "highlights": [
       [
         "Find the title",
-        "Look up the movie or show you want to add activity for."
+        "Look up the movie or show you want to add or download."
       ],
       [
         "Choose the activity",
@@ -532,7 +699,7 @@
     "route": "/crosswatch/main-dashboard/navigation/quick-add",
     "related": [
       "tracker",
-      "hub",
+      "myrequests",
       "events"
     ],
     "shot": null,
@@ -1779,6 +1946,84 @@
     "provider": {
       "group": "other",
       "category": "Companion"
+    }
+  },
+  {
+    "key": "provider-radarr",
+    "title": "Radarr",
+    "category": "DOWNLOADS",
+    "description": "Connect Radarr to request movies from CrossWatch and follow them until they are ready to watch. This connection is in beta and does not take part in syncs.",
+    "tags": [
+      "Requests",
+      "Availability",
+      "Library",
+      "Beta"
+    ],
+    "highlights": [
+      [
+        "Connect your server",
+        "Add one or more Radarr servers with their address and API key."
+      ],
+      [
+        "Download a movie",
+        "Choose a movie, check the server and let Radarr do the searching."
+      ],
+      [
+        "Keep it tidy",
+        "Fix stuck downloads and clean up your library from the Downloads page."
+      ]
+    ],
+    "route": "/crosswatch/settings/connections/requests/radarr",
+    "related": [
+      "requests",
+      "downloads",
+      "library"
+    ],
+    "shot": null,
+    "logo": "RADARR.svg",
+    "aliases": [],
+    "provider": {
+      "group": "other",
+      "category": "Movie downloads"
+    }
+  },
+  {
+    "key": "provider-sonarr",
+    "title": "Sonarr",
+    "category": "DOWNLOADS",
+    "description": "Connect Sonarr to request shows from CrossWatch and follow them until they are ready to watch. This connection is in beta and does not take part in syncs.",
+    "tags": [
+      "Requests",
+      "Availability",
+      "Library",
+      "Beta"
+    ],
+    "highlights": [
+      [
+        "Connect your server",
+        "Add one or more Sonarr servers with their address and API key."
+      ],
+      [
+        "Pick your seasons",
+        "Request a whole show, or only the seasons and episodes you want."
+      ],
+      [
+        "Keep it tidy",
+        "Fix stuck downloads and clean up your library from the Downloads page."
+      ]
+    ],
+    "route": "/crosswatch/settings/connections/requests/sonarr",
+    "related": [
+      "requests",
+      "downloads",
+      "library"
+    ],
+    "shot": null,
+    "logo": "SONARR.svg",
+    "aliases": [],
+    "provider": {
+      "group": "other",
+      "category": "Show downloads"
     }
   }
 ]

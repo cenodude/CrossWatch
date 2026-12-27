@@ -334,6 +334,89 @@
       </div>
     </div>
   </section>
+  <section class="section wrap feature-section" id="downloads">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">WITH RADARR AND SONARR</p>
+        <h2>
+          From your watchlist.<br /><span class="muted-heading"
+            >To movie night.</span
+          >
+        </h2>
+      </div>
+      <p>
+        Connect Radarr for movies and Sonarr for shows. Choose what you want
+        to watch and follow it until it’s ready. Now in beta.
+      </p>
+    </div>
+    <div class="sync-options">
+      <article class="sync-option">
+        <span class="feature-kicker blue">DOWNLOADS</span>
+        <h3>Everything on its way.<br />In one view.</h3>
+        <p>
+          Follow downloads from all your servers, fix the ones that get
+          stuck and see when a disk is filling up.
+        </p>
+        <a
+          class="text-link"
+          href="https://wiki.crosswatch.app/crosswatch/main-dashboard/tools/downloads"
+          >Explore Downloads</a
+        >
+      </article>
+      <article class="sync-option">
+        <span class="feature-kicker violet">MY REQUESTS</span>
+        <h3>Ask for it.<br />Know when it’s ready.</h3>
+        <p>
+          Let the people in your household ask for titles and follow their
+          own requests, from the first search to ready to watch.
+        </p>
+        <a
+          class="text-link"
+          href="https://wiki.crosswatch.app/crosswatch/main-dashboard/navigation/my-requests"
+          >Explore My requests</a
+        >
+      </article>
+      <article class="sync-option">
+        <span class="feature-kicker mint">AUTOPILOT</span>
+        <h3>The next episode.<br />Already there.</h3>
+        <p>
+          Stay a few episodes ahead, pick up new watchlist titles and
+          replace stuck downloads. Each rule is off until you turn it on.
+        </p>
+        <a
+          class="text-link"
+          href="https://wiki.crosswatch.app/crosswatch/main-dashboard/tools/downloads#let-autopilot-do-the-work"
+          >Explore Autopilot</a
+        >
+      </article>
+    </div>
+    <div class="supporting-features">
+      <div>
+        <h3>Make room for what’s next</h3>
+        <p>
+          Find watched titles your servers still follow, change many at once
+          and delete what you no longer need.
+        </p>
+        <a
+          class="text-link"
+          href="https://wiki.crosswatch.app/crosswatch/main-dashboard/tools/downloads#manage-your-library"
+          >Explore Library</a
+        >
+      </div>
+      <div>
+        <h3>Know what you already have</h3>
+        <p>
+          See what is on your servers from your watchlist, lists and
+          calendar, and download what is missing.
+        </p>
+        <a
+          class="text-link"
+          href="https://wiki.crosswatch.app/crosswatch/settings/connections/requests"
+          >Meet Radarr and Sonarr</a
+        >
+      </div>
+    </div>
+  </section>
   <section class="integrations-section section" id="integrations">
     <div class="wrap">
       <div class="section-heading">
@@ -347,8 +430,9 @@
         </div>
         <div>
           <p>
-            Media servers, players, trackers and anime services. Find your
-            connection and discover what it brings to CrossWatch.
+            Media servers, players, trackers, anime services and download
+            tools. Find your connection and discover what it brings to
+            CrossWatch.
           </p>
         </div>
       </div>
@@ -693,6 +777,20 @@
               >Watcher overview</a
             >
             to see how it works.
+          </p>
+        </details>
+        <details>
+          <summary>
+            Does CrossWatch download anything itself?<span>+</span>
+          </summary>
+          <p>
+            No. Your own Radarr and Sonarr servers do the downloading.
+            CrossWatch sends your request and shows the progress. Both
+            connections are optional. Read more about
+            <a
+              href="https://wiki.crosswatch.app/crosswatch/settings/connections/requests"
+              >Radarr and Sonarr</a
+            >.
           </p>
         </details>
       </div>
