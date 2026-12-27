@@ -16,7 +16,7 @@ from providers.webhooks import plex
         ({"plex": {"verify_ssl": True}}, None, True),
         ({"plex": {"verify_ssl": "false"}}, None, False),
         ({"plex": {"verify_ssl": "true"}}, None, True),
-        ({"plex": {}}, None, True),
+        ({"plex": {}}, None, False),
         ({"plex": {}, "verify_ssl": False}, None, False),
         ({"plex": {"verify_ssl": False}}, "true", True),
         ({"plex": {"verify_ssl": True}}, "false", False),

@@ -63,7 +63,7 @@ def test_same_watch_rows_import_only_when_existing_rows_are_included(tmp_path: P
     monkeypatch.setattr(importer, "load_config", lambda: cfg)
     rows = [dict(row, id=str(i)) for i, row in enumerate(_shape(cfg).values())]
     importer._PREVIEWS.clear()
-    importer._PREVIEWS["same0001"] = {"created_at": importer.time.time(), "rows": rows}
+    importer._PREVIEWS["same0001"] = {"created_at": importer.time.time(), "owner": "local", "rows": rows}
     try:
         first = importer.api_import_commit(importer.ImportCommitRequest(import_id="same0001"))
         assert first["applied"] == 3

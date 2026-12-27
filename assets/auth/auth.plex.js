@@ -706,9 +706,12 @@ const tags = [
     });
 
     items.sort((a, b) => b.score - a.score || a.url.length - b.url.length);
-    dl.innerHTML = items
-      .map((it) => `<option value="${it.url}" label="${it.label}"></option>`)
-      .join("");
+    dl.replaceChildren(...items.map((it) => {
+      const option = document.createElement("option");
+      option.value = it.url;
+      option.label = it.label;
+      return option;
+    }));
 
     return items[0]?.url || "";
   }

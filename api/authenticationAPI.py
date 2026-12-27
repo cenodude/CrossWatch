@@ -671,19 +671,18 @@ def register_auth(app, *, log_fn: Optional[Callable[[str, str], None]] = None, p
 
             last: Any = None
             for label, candidate in candidates:
-                for use_verify in ((True, False) if verify else (False,)):
-                    session = plex_utils._build_session(candidate, use_verify)
-                    resp = plex_utils._try_get(session, base, "/identity", timeout=float(timeout))
-                    if resp is None:
-                        continue
-                    last = resp
-                    if getattr(resp, "ok", False):
-                        out["status"] = int(resp.status_code)
-                        out["reachable"] = True
-                        out["token_source"] = label
-                        if not use_verify:
-                            out["verify_ssl"] = False
-                        return out
+                session = plex_utils._build_session(candidate, verify)
+                resp = plex_utils._try_get(session, base, "/identity", timeout=float(timeout))
+                if resp is None:
+                    continue
+                last = resp
+                if getattr(resp, "ok", False):
+                    out["status"] = int(resp.status_code)
+                    out["reachable"] = True
+                    out["token_source"] = label
+                    if not verify:
+                        out["verify_ssl"] = False
+                    return out
 
             if last is None:
                 out["error"] = "No response"

@@ -9,7 +9,7 @@ from typing import Any, cast
 from fastapi import APIRouter, Body, Path as FPath, Query, Request
 from fastapi.responses import JSONResponse
 
-from cw_platform.access_policy import request_user, user_can_access_instance, user_can_access_pair
+from cw_platform.access_policy import request_user, signed_in_user, user_can_access_instance, user_can_access_pair
 from cw_platform.config_base import load_config
 from cw_platform import playlists_runner as runner
 from services import playlists as svc
@@ -73,6 +73,11 @@ def _managed_mapping_view(request: Request | None, mapping: dict[str, Any]) -> d
     if isinstance(ruleset, Mapping) and not bool(ruleset.get("built_in")):
         out.pop("ruleset", None)
     return out
+
+
+def _exclusions_visible(request: Request | None) -> bool:
+    user = signed_in_user(request)
+    return not user or bool(user.get("is_admin"))
 
 
 def _ruleset_visible(request: Request | None, ruleset: dict[str, Any] | None) -> bool:
@@ -296,6 +301,8 @@ def api_playlist_endpoint_write_info(endpoint_id: str = FPath(...), request: Req
     res = svc.endpoint_write_info(cfg, endpoint_id)
     if res.get("ok") and not _is_admin_request(request):
         res = _hide_foreign_lists(cfg, request, res)
+    if not _exclusions_visible(request):
+        res.pop("excluded", None)
     return JSONResponse(res, status_code=(200 if res.get("ok") else 404), headers={"Cache-Control": "no-store"})
 
 
@@ -438,7 +445,9 @@ def api_playlist_ruleset_delete(ruleset_id: str = FPath(...), request: Request =
 
 
 @router.get("/exclusions")
-def api_playlist_exclusions() -> JSONResponse:
+def api_playlist_exclusions(request: Request = cast(Request, None)) -> JSONResponse:
+    if not _exclusions_visible(request):
+        return _scope_denied()
     return JSONResponse(svc.list_exclusions(load_config() or {}), headers={"Cache-Control": "no-store"})
 
 

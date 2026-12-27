@@ -1543,7 +1543,7 @@
             <div class="pl-section-head">
               <div><div class="pl-section-title">${T("playlists.listSyncs")}</div><div class="pl-section-sub">${T("playlists.listSyncsHint")}</div></div>
               <div class="pl-section-actions">
-                <button class="pl-btn small" type="button" id="pl-exclusions-btn" data-action="exclusions-open">${exclusionsButtonLabel()}</button>
+                ${managedUser() ? "" : `<button class="pl-btn small" type="button" id="pl-exclusions-btn" data-action="exclusions-open">${exclusionsButtonLabel()}</button>`}
                 <button class="pl-btn small" data-action="activity-all">${TH("playlists.history")}</button>
                 <button class="pl-btn small" data-action="rulesets-open" ${state.loaded ? "" : "disabled"}><span class="material-symbols-rounded" aria-hidden="true">rule</span>${TH("playlists.map.rulesets")}</button>
                 <button class="pl-btn small accent" data-action="sync-wizard" ${state.loaded ? "" : "disabled"}><span class="material-symbols-rounded" aria-hidden="true">add</span>${TH("playlists.newSync")}</button>
@@ -1638,6 +1638,10 @@
     all.indeterminate = picks.size > 0 && picks.size < boxes.length;
     $(".pl-exclusions-bar", root).hidden = !picks.size;
     $("[data-exclude-picked]", root).textContent = T("playlists.exclusions.removeSelected", {count: picks.size});
+  }
+
+  function managedUser() {
+    return !!window.CW?.AuthState?.read?.()?.isManaged;
   }
 
   function exclusionsButtonLabel() {
@@ -4167,7 +4171,7 @@
       API.runSummary().catch(() => null),
     ]);
     state.published = await API.published().catch(() => ({ lists: [], formats: [] }));
-    state.exclusions = (await API.exclusions().catch(() => ({ exclusions: [] }))).exclusions || [];
+    state.exclusions = managedUser() ? [] : (await API.exclusions().catch(() => ({ exclusions: [] }))).exclusions || [];
     return { providers, endpoints, mappings, rulesets, overview, activity, runSummary };
   }
 

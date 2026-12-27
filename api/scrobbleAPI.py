@@ -850,7 +850,7 @@ def _list_plex_users(cfg: dict[str, Any]) -> list[dict[str, Any]]:
         plex = cfg.get("plex") or {}
         token = (plex.get("account_token") or "").strip()
         base = (plex.get("server_url") or "").strip().rstrip("/")
-        verify = bool(plex.get("verify_ssl"))
+        verify = plex_utils._resolve_verify_from_cfg(cfg, base)
 
         def _is_local_id(x: Any) -> bool:
             try:
@@ -866,9 +866,6 @@ def _list_plex_users(cfg: dict[str, Any]) -> list[dict[str, Any]]:
         if token and base:
             s = plex_utils._build_session(token, verify)
             r = plex_utils._try_get(s, base, "/accounts", timeout=10.0)
-            if (not r or not getattr(r, "ok", False)) and verify:
-                s2 = plex_utils._build_session(token, False)
-                r = plex_utils._try_get(s2, base, "/accounts", timeout=10.0)
             if r and getattr(r, "ok", False) and (r.text or "").lstrip().startswith("<"):
                 root = ET.fromstring(r.text)
                 for acc in root.findall(".//Account"):

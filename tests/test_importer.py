@@ -761,6 +761,7 @@ def test_preview_status_filter_keeps_full_summary() -> None:
 
     importer._PREVIEWS["test-preview"] = {
         "created_at": 999999999999,
+        "owner": "local",
         "rows": [
             {"feature": "history", "media_type": "movie", "status": "ready", "reason": "", "item": {"ids": {"tmdb": "1"}}},
             {
@@ -1088,6 +1089,7 @@ def test_import_commit_writes_only_selected_ready_rows(monkeypatch: pytest.Monke
     importer._PREVIEWS.clear()
     importer._PREVIEWS["import123"] = {
         "created_at": importer.time.time(),
+        "owner": "local",
         "rows": [
             {
                 "id": "h1",
@@ -1169,7 +1171,7 @@ def test_import_commit_can_replay_rows_already_in_the_tracker(monkeypatch: pytes
     ]
 
     importer._PREVIEWS.clear()
-    importer._PREVIEWS["replay01x"] = {"created_at": importer.time.time(), "rows": rows}
+    importer._PREVIEWS["replay01x"] = {"created_at": importer.time.time(), "owner": "local", "rows": rows}
     try:
         without = importer.api_import_commit(importer.ImportCommitRequest(import_id="replay01x"))
         assert [item["title"] for item in seen[0][1]] == ["New"]
@@ -1213,7 +1215,7 @@ def test_commit_refuses_when_the_tracker_is_not_connected(monkeypatch: pytest.Mo
         }
     ]
     importer._PREVIEWS.clear()
-    importer._PREVIEWS["notconnected"] = {"created_at": importer.time.time(), "rows": rows, "target_instance": "default"}
+    importer._PREVIEWS["notconnected"] = {"created_at": importer.time.time(), "owner": "local", "rows": rows, "target_instance": "default"}
     try:
         with pytest.raises(Exception) as exc:
             importer.api_import_commit(importer.ImportCommitRequest(import_id="notconnected"))
@@ -1222,6 +1224,54 @@ def test_commit_refuses_when_the_tracker_is_not_connected(monkeypatch: pytest.Mo
 
     assert getattr(exc.value, "detail", {}).get("code") == importer.ERROR_TARGET_UNAVAILABLE
     assert getattr(exc.value, "status_code", None) == 503
+
+
+def test_import_preview_only_opens_for_the_person_who_made_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI, Request
+    from fastapi.testclient import TestClient
+
+    import services.importer as importer
+
+    added: list[str] = []
+
+    def add(_cfg: Any, items: list[dict[str, Any]], *, feature: str, dry_run: bool = False) -> dict[str, Any]:
+        added.extend(str(item["title"]) for item in items)
+        return {"ok": True, "count": len(items), "unresolved": []}
+
+    monkeypatch.setattr(importer, "load_sync_ops", lambda _name: SimpleNamespace(add=add))
+    monkeypatch.setattr(importer, "load_config", lambda: {"crosswatch": {"connected": True}})
+    monkeypatch.setattr(importer, "user_can_access_instance", lambda *_args: True)
+    monkeypatch.setattr(importer, "_existing_keys", lambda *_args: {feature: {} for feature in importer.FEATURES})
+    monkeypatch.setattr(importer, "_PREVIEWS", {})
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def sign_in(request: Request, call_next: Any) -> Any:
+        name = request.headers["x-user"]
+        request.state.cw_user = {"id": name, "is_admin": name == "admin", "profile_id": "shared", "permissions": {"write": True}}
+        return await call_next(request)
+
+    app.include_router(importer.router)
+    client = TestClient(app)
+    alice, bob, admin = ({"x-user": name} for name in ("alice", "bob", "admin"))
+    upload = {"file": ("watched.csv", b"title,tmdb,type,watched_at\nHeat,949,movie,2026-01-01T00:00:00Z\n", "text/csv")}
+    made = client.post("/api/import/preview", files=upload, data={"source": "generic"}, headers=alice)
+    assert made.status_code == 200, made.text
+    import_id = made.json()["import_id"]
+
+    for other in (bob, admin):
+        read = client.get(f"/api/import/preview/{import_id}", headers=other)
+        commit = client.post("/api/import/commit", json={"import_id": import_id}, headers=other)
+        for response in (read, commit):
+            assert response.status_code == 404
+            assert response.json()["detail"]["code"] == importer.ERROR_PREVIEW_NOT_FOUND
+    assert added == []
+
+    assert client.get(f"/api/import/preview/{import_id}", headers=alice).json()["total"] == 1
+    assert client.post("/api/import/commit", json={"import_id": import_id}, headers=alice).json()["applied"] == 1
+    assert added == ["Heat"]
 
 
 def test_options_reports_whether_each_target_is_connected(monkeypatch: pytest.MonkeyPatch) -> None:

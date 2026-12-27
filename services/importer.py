@@ -94,6 +94,19 @@ ERROR_SOURCE_MISMATCH = "import_source_mismatch"
 
 _PREVIEWS: dict[str, dict[str, Any]] = {}
 
+
+def preview_owner(request: Request | None) -> str:
+    user = request_user(request) or {}
+    return str(user.get("id") or user.get("username") or "local")
+
+
+def _own_preview(import_id: str, request: Request | None) -> dict[str, Any]:
+    preview = _PREVIEWS.get(import_id)
+    if not preview or preview.get("owner") != preview_owner(request):
+        raise _api_error(ERROR_PREVIEW_NOT_FOUND, status_code=404, detail="The import preview expired.")
+    return preview
+
+
 SOURCE_EXPECTATIONS: dict[str, dict[str, Any]] = {
     "trakt": {
         "label": "Trakt data export",
@@ -1087,14 +1100,14 @@ def _existing_item(existing: Mapping[str, Any], feature: str, key: str) -> Mappi
 def _same_watch_keys(cfg: Mapping[str, Any], instance: str, items: list[Mapping[str, Any]]) -> set[str]:
     ops = load_sync_ops("CROSSWATCH")
     hook = getattr(ops, "same_watch_adds", None) if ops else None
-    if not items or not callable(hook):
+    if not ops or not items or not callable(hook):
         return set()
     view = dict(build_provider_config_view(cfg, "CROSSWATCH", instance))
     view.update(_cw_readonly=True, _cw_history_rewatches=True)
     try:
         if hasattr(ops, "is_configured") and not ops.is_configured(view):
             return set()
-        _, merged = hook(view, [dict(item) for item in items], feature="history", stored_only=True)
+        _, merged = cast(Any, hook)(view, [dict(item) for item in items], feature="history", stored_only=True)
     except Exception:
         return set()
     return {key for item in merged or () if isinstance(item, Mapping) and (key := _key_for("history", item))}
@@ -1366,6 +1379,7 @@ async def api_import_preview(
     import_id = hashlib.sha256(f"{time.time_ns()}|{filename}|{len(data)}".encode("utf-8")).hexdigest()[:32]
     _PREVIEWS[import_id] = {
         "created_at": time.time(),
+        "owner": preview_owner(request),
         "source": detected,
         "filename": filename,
         "target_instance": instance,
@@ -1399,9 +1413,7 @@ def api_import_preview_rows(
     request: Request = cast(Request, None),
 ) -> dict[str, Any]:
     _clean_cache()
-    preview = _PREVIEWS.get(import_id)
-    if not preview:
-        raise _api_error(ERROR_PREVIEW_NOT_FOUND, status_code=404, detail="The import preview expired.")
+    preview = _own_preview(import_id, request)
     cfg = load_config() or {}
     if not user_can_access_instance(cfg, request_user(request), "CROSSWATCH", preview.get("target_instance") or "default"):
         raise _api_error(ERROR_TARGET_UNAVAILABLE, status_code=403, detail="profile_scope_denied")
@@ -1424,9 +1436,7 @@ def api_import_preview_rows(
 @router.post("/commit", response_class=JSONResponse)
 def api_import_commit(payload: ImportCommitRequest = Body(...), request: Request = cast(Request, None)) -> dict[str, Any]:
     _clean_cache()
-    preview = _PREVIEWS.get(payload.import_id)
-    if not preview:
-        raise _api_error(ERROR_PREVIEW_NOT_FOUND, status_code=404, detail="The import preview expired.")
+    preview = _own_preview(payload.import_id, request)
 
     ops = load_sync_ops("CROSSWATCH")
     if not ops:
