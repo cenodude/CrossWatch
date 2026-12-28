@@ -26,6 +26,7 @@ from ._common import (
     ids_from_flicklist,
     iso_z,
     key_of,
+    norm_read_type,
     not_future,
     ok_status,
     safe_json,
@@ -269,14 +270,46 @@ def _tokens(item: Mapping[str, Any]) -> set[str]:
     return out
 
 
-def _live_copies(adapter: Any) -> tuple[dict[str, list[dict[str, str]]], dict[str, str]]:
+def _live_copies(adapter: Any) -> tuple[dict[str, list[dict[str, str]]], dict[str, str], dict[str, list[str]]]:
     by_key: dict[str, list[dict[str, str]]] = {}
     by_token: dict[str, str] = {}
+    containers: dict[tuple[Any, ...], str] = {}
+    parts: list[tuple[str, list[tuple[Any, ...]]]] = []
     for key, item in build_index(adapter).items():
         by_key[key] = list(item.get("_flicklist_copies") or [])
         for token in _tokens(item):
             by_token.setdefault(token, key)
-    return by_key, by_token
+        typ = item.get("type")
+        if typ == "movie":
+            continue
+        show = tuple(sorted((item.get("ids") if typ == "show" else item.get("show_ids") or {}).items()))
+        season = (show, item.get("season"))
+        if typ == "show":
+            containers[(show,)] = key
+        elif typ == "season":
+            containers[season] = key
+            parts.append((key, [(show,)]))
+        else:
+            parts.append((key, [(show,), season]))
+    below: dict[str, list[str]] = {}
+    for key, parents in parts:
+        for parent in parents:
+            if parent in containers:
+                below.setdefault(containers[parent], []).append(key)
+    return by_key, by_token, below
+
+
+def _removable(targets: Mapping[str, list[str]], by_key: Mapping[str, list[dict[str, str]]], below: Mapping[str, list[str]]) -> set[tuple[str, str]]:
+    removable: set[tuple[str, str]] = set()
+    for live_key in sorted(targets, key=lambda k: len(below.get(k, ()))):
+        staying = {c["format"] for child in below.get(live_key, ()) for c in by_key[child] if (child, c["format"]) not in removable}
+        removable.update((live_key, fmt) for fmt in targets[live_key] if fmt not in staying)
+    return removable
+
+
+def order_removals(items: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    depth = {"season": 1, "show": 2}
+    return sorted(items, key=lambda item: depth.get(norm_read_type(item.get("type")), 0))
 
 
 def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
@@ -284,9 +317,10 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     rows = [dict(x) for x in items or [] if isinstance(x, Mapping)]
     if not rows:
         return _finish(result, "remove", 0)
-    by_key, by_token = _live_copies(adapter)
+    by_key, by_token, below = _live_copies(adapter)
     own = _own_source(adapter)
-    sent: list[tuple[str, dict[str, Any]]] = []
+    planned: list[tuple[str, str, dict[str, Any]]] = []
+    targets: dict[str, list[str]] = {}
     seen: set[str] = set()
     for raw in rows:
         key = key_of(raw)
@@ -307,9 +341,23 @@ def remove(adapter: Any, items: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         if not formats:
             result["skipped_keys"].append(key)
             continue
+        planned.append((key, live_key, ident))
+        targets[live_key] = formats
+    removable = _removable(targets, by_key, below)
+    sent: list[tuple[str, dict[str, Any]]] = []
+    kept: list[str] = []
+    for key, live_key, ident in planned:
+        formats = [fmt for fmt in targets[live_key] if (live_key, fmt) in removable]
+        if len(formats) < len(targets[live_key]):
+            kept.append(key)
         sent.extend((key, {**ident, "format": fmt}) for fmt in formats)
     for batch in chunk([{"key": k, "payload": p} for k, p in sent]):
         _send(adapter, "DELETE", [(str(row["key"]), row["payload"]) for row in batch], result)
     if result["skipped_keys"]:
         _info(FEATURE, "remove_kept_foreign_copies", count=len(result["skipped_keys"]))
+    if kept:
+        kept_keys = set(kept)
+        _info(FEATURE, "remove_kept_containers", count=len(kept))
+        result["confirmed_keys"] = [key for key in result["confirmed_keys"] if key not in kept_keys]
+        result["skipped_keys"].extend(kept)
     return _finish(result, "remove", len(sent))

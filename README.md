@@ -69,7 +69,7 @@ When you need more control, Interactive Sync lets you review changes before appl
 - Webhook scrobbling for supported providers.
 - Custom mappings for wrong matches, anime IDs, and split or combined episodes.
 - A local CW Tracker with snapshots of your server and tracker data.
-- Optional Radarr and Sonarr connections: download movies and shows from CW, follow your requests until they are ready to watch, and see what you already have in your watchlist, lists and calendar.
+- Optional Radarr and Sonarr integration: request movies and shows, follow downloads, manage your library and let Autopilot do the rest.
 - Optional AI help: ask CrossWatch advice with your own AI model. It can suggest. You can also give AI apps like Claude, Codex or Cursor read-only access. Off until you set it up.
 
 ## Supported integrations
@@ -147,6 +147,18 @@ You can also use **webhooks** from Plex, Emby and Jellyfin. Anime ID mapping is 
 ### Kodi
 
 The [CrossWatch for Kodi add-on](https://github.com/crosswatch-app/kodi-addon) reports playback and household viewers, and supports ratings directly in the add-on. Set up a Watcher route per viewer and they each get their own history, even when sharing a Kodi profile. With library sync it also keeps Kodi's library in step with each viewer's services, both ways: watched state, ratings and resume points. See the [add-on's library sync guide](https://crosswatch-app.github.io/kodi-addon/library-sync/).
+
+## Downloads and requests
+
+Connect your own Radarr and Sonarr servers to download movies and shows from CW. They do the downloading, CW gives you one place to manage it. You can connect several servers and share them between profiles.
+
+- **Request** titles from your watchlist, lists, calendar and the rest of the Hub, and see what you already have.
+- **My requests** shows each person what they asked for, from request to ready to watch.
+- **Downloads** shows progress, tells you why something is stuck and lets you retry or remove it.
+- **Library** lets you filter, change and delete what is on your servers, one title or many at once.
+- **Autopilot** can get the next episodes of what you watch, download new titles from your watchlists, search for missing titles and replace stuck downloads. Each rule is off until you turn it on.
+
+Read more in the [Downloads guide](https://wiki.crosswatch.app/crosswatch/main-dashboard/tools/downloads).
 
 ## Mappings
 

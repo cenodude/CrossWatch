@@ -1421,6 +1421,9 @@ def _restore_single_snapshot(
 
     add_items = [dict(snap_items[k]) for k in to_add_keys if isinstance(snap_items.get(k), Mapping)]
     rem_items = [dict(cur[k]) for k in to_remove_keys if isinstance(cur.get(k), Mapping)]
+    order_items = getattr(ops, "order_remove_items", None)
+    if rem_items and callable(order_items):
+        rem_items = list(cast(Iterable[dict[str, Any]], order_items(cfg_view, rem_items, feature=feat)))
     planned_total = len(add_items) + len(rem_items)
 
     _capture_progress_update(
