@@ -221,6 +221,160 @@ def test_remove_deletes_only_crosswatch_copies(monkeypatch: pytest.MonkeyPatch) 
     assert res["skipped_keys"] == ["tmdb:1399#show"]
 
 
+def _owned_show(show_copies: list[dict[str, Any]], season_copies: list[dict[str, Any]], episodes: dict[int, list[dict[str, Any]]]) -> dict[str, Any]:
+    return {
+        "show": SHOWS[0]["show"],
+        "scope": "show" if show_copies else "partial",
+        "metadata": show_copies[0]["metadata"] if show_copies else None,
+        "copies": show_copies,
+        "seasons": [
+            {
+                "number": 1,
+                "scope": "season" if season_copies else "partial",
+                "metadata": season_copies[0]["metadata"] if season_copies else None,
+                "copies": season_copies,
+                "episodes": [{"number": number, "title": None, "metadata": copies[0]["metadata"], "copies": copies} for number, copies in episodes.items()],
+            }
+        ],
+    }
+
+
+def _remove_from(monkeypatch: pytest.MonkeyPatch, show: dict[str, Any], items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+    _reads(monkeypatch, calls)
+    monkeypatch.setitem(globals(), "SHOWS", [show, SHOWS[1]])
+    res = coll.remove(_Adapter(), items)
+    return [row for c in calls if c["method"] == "DELETE" for row in c["json"]["items"]], res
+
+
+BB_SHOW = {"type": "show", "ids": {"tmdb": "1396"}}
+BB_SEASON = {"type": "season", "show_ids": {"tmdb": "1396"}, "season": 1}
+BB_EPISODE = {"type": "episode", "show_ids": {"tmdb": "1396"}, "season": 1, "episode": 1}
+BB_SEASON_KEY = "tmdb:1396#season:1"
+BB_EPISODE_KEY = "tmdb:1396#s01e01"
+
+
+@pytest.mark.parametrize("source", [OWN, "web"])
+def test_season_is_kept_while_an_episode_in_that_format_stays(monkeypatch: pytest.MonkeyPatch, source: str) -> None:
+    show = _owned_show([], [_copy("digital")], {1: [_copy("digital", source=source)]})
+
+    sent, res = _remove_from(monkeypatch, show, [BB_SEASON])
+
+    assert sent == []
+    assert res["confirmed_keys"] == []
+    assert res["skipped_keys"] == [BB_SEASON_KEY]
+
+
+def test_season_is_removed_when_its_episodes_have_another_format(monkeypatch: pytest.MonkeyPatch) -> None:
+    show = _owned_show([], [_copy("digital")], {1: [_copy("dvd", source="web")]})
+
+    sent, res = _remove_from(monkeypatch, show, [BB_SEASON])
+
+    assert sent == [{"ids": {"tmdb": 1396}, "media_type": "show", "season": 1, "format": "digital"}]
+    assert res["confirmed_keys"] == [BB_SEASON_KEY]
+    assert res["skipped_keys"] == []
+
+
+def test_show_season_and_episode_are_removed_together(monkeypatch: pytest.MonkeyPatch) -> None:
+    show = _owned_show([_copy("digital")], [_copy("digital")], {1: [_copy("digital")]})
+
+    sent, res = _remove_from(monkeypatch, show, [BB_SHOW, BB_SEASON, BB_EPISODE])
+
+    assert len(sent) == 3
+    assert sorted(res["confirmed_keys"]) == sorted(["tmdb:1396#show", BB_SEASON_KEY, BB_EPISODE_KEY])
+    assert res["skipped_keys"] == []
+
+
+def test_show_is_kept_while_a_season_in_that_format_stays(monkeypatch: pytest.MonkeyPatch) -> None:
+    show = _owned_show([_copy("digital")], [_copy("digital")], {})
+
+    sent, res = _remove_from(monkeypatch, show, [BB_SHOW])
+
+    assert sent == []
+    assert res["skipped_keys"] == ["tmdb:1396#show"]
+
+
+def test_kept_episode_keeps_both_its_season_and_show(monkeypatch: pytest.MonkeyPatch) -> None:
+    show = _owned_show([_copy("digital")], [_copy("digital")], {1: [_copy("digital", source="web")]})
+
+    sent, res = _remove_from(monkeypatch, show, [BB_SHOW, BB_SEASON, BB_EPISODE])
+
+    assert sent == []
+    assert res["confirmed_keys"] == []
+    assert sorted(res["skipped_keys"]) == sorted(["tmdb:1396#show", BB_SEASON_KEY, BB_EPISODE_KEY])
+
+
+def test_only_the_blocked_format_of_a_season_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    show = _owned_show([], [_copy("digital"), _copy("bluray")], {1: [_copy("digital")]})
+
+    sent, res = _remove_from(monkeypatch, show, [BB_SEASON])
+
+    assert [row["format"] for row in sent] == ["bluray"]
+    assert res["confirmed_keys"] == []
+    assert res["skipped_keys"] == [BB_SEASON_KEY]
+
+
+def _large_show(monkeypatch: pytest.MonkeyPatch, **show: Any) -> dict[str, Any]:
+    state: dict[str, Any] = {"show": [_copy("digital")], "season": [_copy("digital")], "episodes": {number: [_copy("digital")] for number in range(1, 121)}}
+
+    def fake(adapter: Any, method: str, url: str, **kwargs: Any) -> _Resp:
+        if method == "GET":
+            owned = state["show"] or state["season"] or state["episodes"]
+            return _Resp(200, [{**_owned_show(state["show"], state["season"], state["episodes"]), **show}] if owned and url.endswith("/shows") else [])
+        for row in kwargs["json"]["items"]:
+            if "episode" in row:
+                state["episodes"].pop(row["episode"], None)
+            elif "season" in row:
+                state.update(season=[], episodes={})
+            else:
+                state.update(show=[], season=[], episodes={})
+        return _Resp(200, {"removed": len(kwargs["json"]["items"]), "not_found": []})
+
+    monkeypatch.setattr(coll, "flicklist_request", fake)
+    return state
+
+
+def test_large_show_removal_leaves_nothing_behind(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cw_platform.orchestrator._applier import apply_remove
+    from providers.sync._mod_FLICKLIST import OPS
+
+    state = _large_show(monkeypatch)
+    items = [BB_SHOW, BB_SEASON, *({**BB_EPISODE, "episode": number} for number in range(1, 121))]
+
+    res = apply_remove(
+        dst_ops=OPS,
+        cfg={"flicklist": {"api_key": "fs_live_test"}},
+        dst_name="FLICKLIST",
+        feature="collection",
+        items=items,
+        dry_run=False,
+        emit=lambda *args, **kwargs: None,
+        dbg=lambda *args, **kwargs: None,
+        chunk_size=100,
+        chunk_pause_ms=0,
+    )
+
+    assert state == {"show": [], "season": [], "episodes": {}}
+    assert res["confirmed"] == 122
+    assert res["skipped"] == 0
+
+
+def test_clear_restore_removes_a_large_show_without_tmdb_id(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
+    import services.snapshots as snapshots
+
+    state = _large_show(monkeypatch, show={"title": "Breaking Bad", "year": 2008, "ids": {"fldb": "flt_5b", "imdb": "tt0903747"}})
+    monkeypatch.setattr(snapshots, "CONFIG", tmp_path)
+    path = tmp_path / "snapshots" / "empty.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps({"provider": "FLICKLIST", "instance": "default", "feature": "collection", "items": {}}), encoding="utf-8")
+
+    res = snapshots.restore_snapshot("empty.json", mode="clear_restore", cfg={"flicklist": {"api_key": "fs_live_test"}})
+
+    assert state == {"show": [], "season": [], "episodes": {}}
+    assert res["ok"] is True
+    assert res["removed"] == 122
+
+
 def test_module_routes_collection_feature(monkeypatch: pytest.MonkeyPatch) -> None:
     from providers.sync._mod_FLICKLIST import FLICKLISTModule
 
