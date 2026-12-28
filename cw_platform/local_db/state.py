@@ -975,6 +975,34 @@ def remove_baseline_items(base_path: str | Path, provider: str, instance: str, f
         _invalidate()
 
 
+def clear_baseline_items(base_path: str | Path, provider: str, instance: str, feature: str, *,
+                         gone: Iterable[str] | None = None, left: Iterable[str] = ()) -> int:
+    wanted = _feature_key(provider, instance, feature)
+    bases = None if gone is None else {_event_parts(key)[0] for key in gone} - {_event_parts(key)[0] for key in left}
+    if bases is not None and not bases:
+        return 0
+    with _LOCK:
+        conn = get_conn(base_path)
+        if conn is None:
+            raise RuntimeError("State database is unavailable")
+        rows = conn.execute("SELECT id,provider,instance,feature FROM provider_feature_state").fetchall()
+        ids = [int(row["id"]) for row in rows if _feature_key(row["provider"], row["instance"], row["feature"]) == wanted]
+        removed = 0
+        with conn:
+            for state_id in ids:
+                if bases is None:
+                    count = conn.execute("DELETE FROM baseline_items WHERE provider_state_id=?", (state_id,)).rowcount
+                else:
+                    count = conn.executemany("DELETE FROM baseline_items WHERE provider_state_id=? AND base_key=?",
+                                             [(state_id, base) for base in bases]).rowcount
+                if count > 0:
+                    conn.execute("UPDATE provider_feature_state SET updated_at=? WHERE id=?", (_now(), state_id))
+                    removed += count
+        if removed:
+            _invalidate()
+        return removed
+
+
 def remove_feature_states(base_path: str | Path, keys: Iterable[tuple[str, str, str]]) -> tuple[int, int]:
     wanted = {_feature_key(provider, instance, feature) for provider, instance, feature in keys}
     if not wanted:

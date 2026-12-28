@@ -17,6 +17,7 @@ from providers.auth._auth_STREMIO import StremioAuthError
 from providers.sync._mod_common import build_op_result, unresolved_keys
 
 from ._common import (
+    WRITE_CHUNK,
     pick_record,
     canonical_item_key,
     cleared_twins,
@@ -962,6 +963,58 @@ def add(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = Fal
 
 def remove(adapter: Any, items: Iterable[Mapping[str, Any]], *, dry_run: bool = False) -> dict[str, Any]:
     return _write(adapter, items, False, dry_run=dry_run)
+
+
+def _has_history(row: Mapping[str, Any]) -> bool:
+    state = state_of(row)
+    typ = str(row.get("type") or "").strip().lower()
+    if typ == "movie":
+        return bool(positive_int(state.get("timesWatched")) or positive_int(state.get("flaggedWatched")))
+    watched = str(state.get("watched") or "").strip()
+    if typ not in {"series", "show"} or not watched:
+        return False
+    try:
+        return any(_parse_serialized(watched)[2])
+    except Exception:
+        return True
+
+
+def unread_count(adapter: Any) -> int:
+    reports = getattr(adapter, "_stremio_read_drops", None)
+    dropped = {row.get("record_id") for row in (reports or {}).get("history") or []}
+    return sum(record_id(row) in dropped and _has_history(row) for row in datastore_get(adapter, all_records=True)) if dropped else 0
+
+
+def clear_all(adapter: Any) -> bool:
+    changes: list[dict[str, Any]] = []
+    for row in datastore_get(adapter, all_records=True):
+        if not _has_history(row):
+            continue
+        record = copy.deepcopy(dict(row))
+        if str(row.get("type") or "").strip().lower() == "movie":
+            _apply_movie(record, {}, False)
+        else:
+            record["state"]["watched"] = ""
+            _apply_series_history_timestamp(record, [], False)
+            record["_mtime"] = now_iso()
+        changes.append(record)
+    failed = 0
+    for start in range(0, len(changes), WRITE_CHUNK):
+        chunk = changes[start:start + WRITE_CHUNK]
+        try:
+            datastore_put(adapter, chunk)
+        except Exception:
+            rejected = 0
+            for tried, record in enumerate(chunk, 1):
+                try:
+                    datastore_put(adapter, [record])
+                except Exception:
+                    rejected += 1
+                    if rejected == tried and tried >= min(5, len(chunk)):
+                        raise
+            failed += rejected
+    cw_log("STREMIO", "history", "warn" if failed else "info", "clear_all_done", titles=len(changes) - failed, failed=failed)
+    return not failed
 
 
 def _write(adapter: Any, items: Iterable[Mapping[str, Any]], watched: bool, *, dry_run: bool = False) -> dict[str, Any]:

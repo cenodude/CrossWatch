@@ -11,6 +11,7 @@ from threading import Lock, Thread
 from typing import Any, Iterator, Literal, cast
 
 import json
+import logging
 import os
 import re
 import time
@@ -31,6 +32,8 @@ from cw_platform.provider_instances import (
 from cw_platform.run_control import SyncCancelled
 from services.capture_statuses import capture_statuses, comparison_statuses, guard_feature_restore, restore_statuses, status_records
 from services.log_archive import logged_operation, job_message
+
+_LOG = logging.getLogger("crosswatch.snapshots")
 
 Feature = Literal["watchlist", "ratings", "history", "progress", "collection"]
 CreateFeature = Literal["watchlist", "ratings", "history", "progress", "collection", "all"]
@@ -637,6 +640,11 @@ def _cleanup_feature_enabled(ops: Any, feature: Feature) -> bool:
     return True
 
 
+def _write_only(ops: Any, feature: Feature) -> bool:
+    cap = _provider_capabilities(ops).get(feature)
+    return isinstance(cap, Mapping) and cap.get("read") is False
+
+
 def _restore_rank(ops: Any, child: Mapping[str, Any]) -> int:
     cap = _provider_capabilities(ops).get("ratings")
     needs_library = isinstance(cap, Mapping) and cap.get("needs_library") is True
@@ -698,7 +706,7 @@ def snapshot_manifest(cfg: Mapping[str, Any] | None = None, *, include_sync_user
             continue
         raw = state_read_features(ops)
         feats = {k: bool(raw.get(k)) for k in SNAPSHOT_FEATURES}
-        cleanup_feats = {k: _cleanup_feature_enabled(ops, k) for k in SNAPSHOT_FEATURES}
+        cleanup_feats = {k: _cleanup_feature_enabled(ops, k) and not _write_only(ops, k) for k in SNAPSHOT_FEATURES}
 
         insts = list_instance_ids(cfg, pid)
         if include_sync_users:
@@ -1772,6 +1780,19 @@ def restore_snapshot(
     except (Exception, SyncCancelled) as e:
         _capture_progress_error(progress_id, e)
         raise
+
+
+def _forget_saved_items(provider: str, instance: str, feature: str, *, gone: set[str] | None, left: Iterable[str]) -> None:
+    from cw_platform.local_db.state import clear_baseline_items
+    from services import profile_history_store
+
+    try:
+        if clear_baseline_items(CONFIG, provider, instance, feature, gone=gone, left=left):
+            profile_history_store.edited()
+    except Exception:
+        _LOG.warning("Saved %s items of %s %s could not be updated after cleanup", feature, provider, instance, exc_info=True)
+
+
 @logged_operation('captures', 'Provider cleanup')
 def clear_provider_features(
     provider: str,
@@ -1812,6 +1833,10 @@ def clear_provider_features(
                         cur_items[str(key)] = dict(v)
             return cur_items
 
+        def _unread(feat: Feature) -> int:
+            count = getattr(adapter, "unread_count", None)
+            return int(count(feat)) if callable(count) else 0
+
         total_removed = 0
         for index, feat in enumerate(feature_list, start=1):
             _capture_progress_update(
@@ -1824,14 +1849,15 @@ def clear_provider_features(
                 feature_items=0,
                 percent=_progress_percent(index, len(feature_list) or 1, 0.12),
             )
-            if not _cleanup_feature_enabled(ops, feat):
+            if not _cleanup_feature_enabled(ops, feat) or _write_only(ops, feat):
                 reason = "feature_disabled" if not _state_read_feature_enabled(ops, feat) else "cleanup_not_supported"
                 done["results"][feat] = {"ok": True, "skipped": True, "reason": reason}
                 continue
             current = _load_current_items(feat)
             seen_keys = set(current)
             cur = list(current.values())
-            initial_count = len(cur)
+            unread = _unread(feat)
+            initial_count = len(cur) + unread
             _capture_progress_update(
                 progress_id,
                 stage="removing",
@@ -1850,13 +1876,13 @@ def clear_provider_features(
             cleared_all = False
             clear_all_error = ""
             clear_all = getattr(adapter, "clear_all", None)
-            if cur and callable(clear_all):
+            if (cur or unread) and callable(clear_all):
                 try:
                     with _capture_mode_env(pid=pid, instance=inst, feat=feat):
                         cleared_all = bool(clear_all(feat))
                 except Exception as e:
                     clear_all_error = str(e) or type(e).__name__
-                if cleared_all:
+                if cleared_all or unread:
                     current = _load_current_items(feat)
                     seen_keys.update(current)
                     cur = list(current.values())
@@ -1930,14 +1956,17 @@ def clear_provider_features(
                 prev_count = remaining_count
                 cur = remaining
 
+            unread_left = _unread(feat)
+            removed += max(0, unread - unread_left)
             total_removed += removed
-            ok = len(errors) == 0 and len(cur) == 0
+            ok = len(errors) == 0 and len(cur) == 0 and unread_left == 0
+            _forget_saved_items(pid, inst, feat, gone=None if ok else seen_keys - set(current), left=set(current))
             done["ok"] = done["ok"] and ok
             done["results"][feat] = {
                 "ok": ok,
                 "removed": removed,
-                "count": len(seen_keys),
-                "remaining": len(cur),
+                "count": len(seen_keys) + unread,
+                "remaining": len(cur) + unread_left,
                 "passes": passes,
                 "unresolved": unresolved,
                 "unresolved_count": len(unresolved),

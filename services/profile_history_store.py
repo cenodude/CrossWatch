@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-SCHEMA = 3
+SCHEMA = 4
 BYTES_MAX = 1 << 30
 STORE_DIR: Path | None = None
 CHUNK = 500

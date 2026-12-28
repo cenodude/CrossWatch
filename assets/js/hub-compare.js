@@ -162,7 +162,7 @@
 
     function cellShort(cell) {
       if (cell.state === "unfit") return "–";
-      if (cell.state !== "held") return icon(cell.state === "reviewed" ? "notifications_off" : "close");
+      if (cell.state !== "held") return icon(cell.state === "reviewed" ? "notifications_off" : "cloud_off");
       if (cell.rating != null) return esc(String(cell.rating));
       if (cell.of != null) return cell.have === cell.of && cell.dates ? icon("calendar_month") : deps.number(cell.have);
       if (state.source === "history") return cell.diff.includes("date") && !cell.diff.includes("plays") ? icon("calendar_month") : `${deps.number(cell.plays || 1)}×`;
@@ -170,8 +170,7 @@
     }
 
     function cellGap(cell) {
-      if (cell.state !== "held") return cellShort(cell);
-      if (!cell.diff.length) return "";
+      if (cell.state !== "held" || !cell.diff.length) return "";
       const { main, note } = cellText(cell);
       return esc((cell.of != null ? cell.have === cell.of : cell.diff.includes("plays")) ? note : main);
     }

@@ -257,7 +257,10 @@ test("cards use the History card and show only what differs", async t => {
   const read = async name => [await card(name).locator(".cw-hist-time").textContent(), await card(name).locator(".cw-compare-cell strong").allInnerTexts()];
   assert.deepEqual(await read("Lost"), ["20 of 20", ["17 of 20"]]);
   assert.deepEqual(await read("Heat"), ["Nov 20, 2026", ["Nov 29, 2026"]]);
-  assert.deepEqual(await read("Up"), ["Nov 20, 2026", ["close"]]);
+  assert.deepEqual(await read("Up"), ["Nov 20, 2026", []]);
+  const gap = card("Up").locator('[data-compare-add="PLEX:default"]');
+  assert.equal(await gap.locator(".cw-compare-chip>*").evaluate(node => getComputedStyle(node).opacity), "0.32");
+  assert.match(await gap.getAttribute("aria-label"), /Not here/);
   await card("Up").locator('[data-compare-add="PLEX:default"]').click();
   await page.waitForFunction(() => window.calls.some(call => call.quick));
   await card("Heat").hover();

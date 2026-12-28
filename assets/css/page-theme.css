@@ -3498,7 +3498,10 @@ button.cw-compare-cell:hover{border-color:var(--cw-theme-accent)}
 .cw-compare-card .cw-compare-cell strong{font-size:12px}
 .cw-compare-card .cw-compare-cell{border-radius:8px}
 .cw-compare-card .cw-compare-chip{background:var(--cch-surface-hi)}
-.cw-compare-card .cw-compare-cell:has(>strong) .cw-compare-chip{border-color:transparent;background:none}
+.cw-compare-card .cw-compare-cell:is(:has(>strong),.is-gone) .cw-compare-chip{border-color:transparent;background:none}
+.cw-compare-card .cw-compare-cell:is(.is-gone,.is-quiet),.cw-compare-card .cw-compare-cell.is-quiet .cw-compare-chip{background:none}
+.cw-compare-card .cw-compare-cell:is(.is-gone,.is-quiet) .cw-compare-chip>*{opacity:.32;filter:grayscale(1)}
+.cw-compare-card button.cw-compare-cell.is-gone:is(:hover,:focus-visible) .cw-compare-chip>*{opacity:.85;filter:none}
 .cw-compare-cover>button{border:0;border-radius:9px;background:var(--cw-theme-surface-raised);color:var(--cw-theme-text);box-shadow:0 0 0 1px var(--cw-theme-border)}
 .cw-compare-cover>button:hover{box-shadow:0 0 0 2px var(--cw-theme-border-strong)}
 .cw-compare-cover.is-side-selected>button{box-shadow:0 0 0 2px var(--cw-theme-accent)}
