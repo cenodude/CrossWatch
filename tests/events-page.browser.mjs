@@ -301,9 +301,14 @@ test('captures, backups and downloads have their own tabs and detail',async t=>{
   assert.equal(await page.locator('#ev-list .ev-row[data-id="51"]').count(),0);
   await page.locator('.ev-vtab[data-v="download"]').click();
   await page.locator('#ev-list .ev-row[data-id="53"]').click();
-  await page.locator('#ev-detail .ev-timeline').waitFor();
-  assert.deepEqual(await page.locator('#ev-detail .ev-tl-title').allTextContents(),['Added to Trakt list, <b>Plex</b>','Sent to Radarr 4K']);
+  await page.locator('#ev-detail .ev-path').waitFor();
+  assert.deepEqual(await page.locator('#ev-detail .ev-pstep .ev-pchip').allTextContents(),['Added to Trakt list, <b>Plex</b>','Sent to Radarr 4K']);
   assert.match(await page.locator('#ev-detail').innerText(),/For Alice/);
+  assert.equal(await page.locator('#ev-detail .ev-thead .ev-tcover').count(),1);
+  assert.deepEqual(await page.locator('#ev-detail .ev-pstep').evaluateAll(steps=>steps.map(step=>{
+    const [name,time]=[step.querySelector('.ev-pchip'),step.querySelector('time')].map(node=>node.getBoundingClientRect());
+    return time.left>=name.right&&Math.abs(time.right-step.getBoundingClientRect().right)<2;
+  })),[true,true]);
   assert.deepEqual(errors,[]);
 });
 

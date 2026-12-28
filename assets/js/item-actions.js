@@ -1238,6 +1238,16 @@
     return `<span class="cw-dl-label" data-download="${esc(item.download)}" title="${item.type === "movie" ? "Radarr" : "Sonarr"}: ${text}"><span class="material-symbols-rounded" aria-hidden="true">${name}</span><span>${text}</span></span>`;
   }
 
+  async function downloadHeld({ type = "", tmdb = "" } = {}) {
+    if (!tmdb || !canDownload(type)) return null;
+    const url = `/api/requests/title?media_type=${type === "movie" ? "movie" : "show"}&tmdb=${encodeURIComponent(tmdb)}&saved=1`;
+    const data = await fetch((window.CW?.ProfileViewAs?.scope || String)(url), { cache: "no-store", credentials: "same-origin" }).then((res) => (res.ok ? res.json() : null)).catch(() => null);
+    const state = data?.saved;
+    if (state !== "partly_available" && !(state === "available" && data.everywhere)) return null;
+    const [icon, label] = DOWNLOAD_LABELS[state];
+    return { state, icon, label: T(label) };
+  }
+
   const notOnText = (kinds) => T(kinds.length > 1 ? "library.downloads.notOnBoth" : "library.downloads.notOn", { name: kinds[0] === "movie" ? "Radarr" : "Sonarr" });
 
   async function askDelete({ op, title, count = 1, n = String(count), name, size = "", more = "", files = false }) {
@@ -1271,5 +1281,5 @@
     return result;
   }
 
-  (window.CW ||= {}).ItemActions = { canWrite, openMenu: menu.open, closeMenu: menu.close, openHistory: openQuickAdd, openDownload, targets, targetQuery, removeItems, playItem, clearsAllPlays, downloadTypes, canDownload, downloadState, downloadLabel, notOnText, downloadError, followSearch, say, askDelete };
+  (window.CW ||= {}).ItemActions = { canWrite, openMenu: menu.open, closeMenu: menu.close, openHistory: openQuickAdd, openDownload, targets, targetQuery, removeItems, playItem, clearsAllPlays, downloadTypes, canDownload, downloadState, downloadLabel, downloadHeld, notOnText, downloadError, followSearch, say, askDelete };
 })();

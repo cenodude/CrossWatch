@@ -5932,7 +5932,12 @@
   function downloadEntry(item, onChanged) {
     const actions = window.CW?.ItemActions;
     if (!actions?.canDownload?.(item.type)) return [];
-    return [{ label: T("library.downloads.action"), icon: "download", run: () => void actions.openHistory({ item, action: "download", direct: true, onChanged }) }];
+    const { season, episode } = item;
+    const tmdb = String(item.show_ids?.tmdb || item.tmdb || item.ids?.tmdb || "");
+    const media = { type: item.type === "movie" ? "movie" : "show", title: item.title, year: item.year || "", ids: { tmdb }, tmdb };
+    const openTab = () => void openMediaItem(media, null, season == null ? {} : { season, ...(episode == null ? {} : { episode }) });
+    const update = actions.downloadHeld?.(media).then((held) => held && { label: held.label, icon: held.icon, ...(held.state === "available" ? { run: openTab } : {}) });
+    return [{ label: T("library.downloads.action"), icon: "download", update, run: () => void actions.openHistory({ item, action: "download", direct: true, onChanged }) }];
   }
 
   function hubCardBaseEntries(kind, item, card, { reload, manage = null, anchor = null } = {}) {
@@ -8671,7 +8676,7 @@
     day: timelineFormatter({ day: "numeric", month: "short", year: "numeric" }),
     stamp: () => [profileDateTime.timeZone(), profile?.preferences?.date_format],
     providerLabel: visibleProviderLabel, providerLogo, instanceLabel: (provider, instance) => providerInstanceLabels.get(provider, instance),
-    rowPoster: mediaRowPoster, rowMeta: mediaRowMeta, quality: qualityNames, kindName: (item) => timelineKind({ type: mediaValue(item) })[1],
+    rowPoster: mediaRowPoster, rowMeta: mediaRowMeta, cardArt: timelineArt, subtitle: timelineSubtitle, quality: qualityNames, kindName: (item) => timelineKind({ type: mediaValue(item) })[1],
     takeSearch: () => takeHubSearch("compare").search,
     pickSearch: () => pickHubSearch("compare", $("#profile-panel-compare")),
     paging: { setup: setupResponsivePaging, wire: wireResponsivePaging },

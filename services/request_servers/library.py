@@ -224,6 +224,10 @@ class Library:
         best = next((state for state in ORDER if state in found), "")
         return best if best or media not in self.unread else None
 
+    def everywhere(self, item: Mapping[str, Any]) -> bool:
+        media, tmdb, tvdb = _title_ids(item)
+        return bool(media) and media not in self.unread and all(self.find(place, tmdb, tvdb) == AVAILABLE for place in self.places[media])
+
     def missing(self, item: Any) -> bool:
         return isinstance(item, Mapping) and self.state(item) == ""
 
@@ -240,6 +244,15 @@ def matcher(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, wanted: str,
             return False
 
     return both
+
+
+def held(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, item: Mapping[str, Any]) -> tuple[str, bool]:
+    try:
+        library = Library(cfg, user)
+        state = library.state(item)
+        return NOT_REQUESTED if state == "" else state or "", state == AVAILABLE and library.everywhere(item)
+    except sqlite3.Error:
+        return "", False
 
 
 def attach(cfg: Mapping[str, Any], user: Mapping[str, Any] | None, items: Iterable[Any], *, absent: str = "") -> None:

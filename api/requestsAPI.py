@@ -18,7 +18,7 @@ from cw_platform.config_base import load_config
 from cw_platform.provider_instances import normalize_instance_id
 from services import action_jobs
 from services.request_servers import asks, dropped, events, library, removal, service
-from services.request_servers.base import FAILED, MAX_ID, NOT_REQUESTED, Choices, RequestServerError, Result, Title, as_int, as_rows
+from services.request_servers.base import FAILED, MAX_ID, Choices, RequestServerError, Result, Title, as_int, as_rows
 
 router = APIRouter(prefix="/api/requests", tags=["requests"])
 NO_STORE = {"Cache-Control": "no-store"}
@@ -98,9 +98,9 @@ def api_requests_title(
     if not servers:
         return _reply({"ok": True, "servers": []})
     if saved:
-        known: dict[str, Any] = {"type": kind, "tmdb": tmdb}
-        library.attach(cfg, user, [known], absent=NOT_REQUESTED)
-        return _reply({"ok": True, "saved": known.get("download", "")})
+        library.refresh(cfg, user)
+        state, everywhere = library.held(cfg, user, {"type": kind, "tmdb": tmdb})
+        return _reply({"ok": True, "saved": state, "everywhere": everywhere})
     title, admin = service.complete_title(Title(kind, tmdb=tmdb)), service.is_admin(user)
 
     def read(server: service.Server) -> dict[str, Any]:

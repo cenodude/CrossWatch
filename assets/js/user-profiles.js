@@ -134,13 +134,26 @@
     return (txt(id || "default") || "default").toLowerCase() === "default";
   }
 
+  function isRequestServer(provider) {
+    const key = providerKey(provider);
+    return (w.CW?.ProviderMeta?.requestServers?.() || []).some((info) => info.key === key);
+  }
+
+  function isAssignable(provider, id) {
+    return isRequestServer(provider) || !isDefaultInstanceId(id);
+  }
+
+  function assignableCount(map) {
+    return Object.entries(map).reduce((total, [provider, values]) => total + values.filter((value) => isAssignable(provider, value)).length, 0);
+  }
+
   function instanceRows(provider) {
     return (Array.isArray(providerInstances[provider]) ? providerInstances[provider] : [])
       .map((row) => ({
         id: txt(row?.id || "default") || "default",
-        label: txt(row?.display_label || row?.label || row?.id || T("profile.manager.default")),
+        label: txt(row?.friendly_label || (isDefaultInstanceId(row?.id) ? T("profile.manager.default") : row?.display_label || row?.label || row?.id)),
       }))
-      .filter((row) => row.id && !isDefaultInstanceId(row.id))
+      .filter((row) => row.id && isAssignable(provider, row.id))
       .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base", numeric: true }));
   }
 
@@ -300,7 +313,7 @@
   }
 
   function draftAccountCount() {
-    return Object.values(draftInstances()).reduce((total, values) => total + values.filter((value) => !isDefaultInstanceId(value)).length, 0);
+    return assignableCount(draftInstances());
   }
 
   function draftResourceCount() {
@@ -311,11 +324,11 @@
   }
 
   function assignmentCount(profile) {
-    return Object.values(assignmentMap(profile)).reduce((total, values) => total + values.filter((value) => !isDefaultInstanceId(value)).length, 0);
+    return assignableCount(assignmentMap(profile));
   }
 
   function assignmentSummary(profile) {
-    const providers = Object.values(assignmentMap(profile)).filter((values) => values.some((value) => !isDefaultInstanceId(value))).length;
+    const providers = Object.entries(assignmentMap(profile)).filter(([provider, values]) => values.some((value) => isAssignable(provider, value))).length;
     const resources = Object.entries(resourceMap(profile)).reduce((total, [key, values]) => {
       const visibleIds = new Set(resourceRows(key).map((row) => txt(row.id)));
       return total + values.filter((value) => visibleIds.has(txt(value))).length;
@@ -336,7 +349,7 @@
     const ownerProvider = providerKey(provider);
     const ownerInstance = txt(instance);
     const currentProfileId = txt(modalProfileId);
-    if (!ownerProvider || !ownerInstance) return null;
+    if (!ownerProvider || !ownerInstance || isRequestServer(ownerProvider)) return null;
     return userProfiles.find((profile) => {
       const pid = txt(profile?.id);
       if (!pid || pid === currentProfileId) return false;

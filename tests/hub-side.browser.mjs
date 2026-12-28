@@ -26,7 +26,7 @@ const titles = {
     scrobble:null, ratings:{rating:null, present:[], missing:[ref("TRAKT")]}, watchlist:{count:1, present:[ref("TRAKT")], missing:[ref("SIMKL")]}, collection:null, plays:[6, 5, 4, 3, 2, 1].map(episode => ({season:29, episode, epoch:now - (6 - episode) * 86400}))},
 };
 
-async function fixture(t, {theme = "flat-dark", width = 1600, height = 900, touch = false, downloads = [], feeds = [ref("SIMKL"), ref("PLEX")]} = {}) {
+async function fixture(t, {theme = "flat-dark", width = 1600, height = 900, touch = false, downloads = [], held = {}, feeds = [ref("SIMKL"), ref("PLEX")]} = {}) {
   const browser = await chromium.launch({headless:true});
   t.after(() => browser.close());
   const page = await browser.newPage({viewport:{width, height}, reducedMotion:"reduce", ...(touch ? {hasTouch:true, isMobile:true} : {})});
@@ -80,6 +80,7 @@ async function fixture(t, {theme = "flat-dark", width = 1600, height = 900, touc
       if (path === "/api/playback_progress/items") json = {ok:true, items:url.searchParams.has("tmdb") || url.searchParams.has("show_tmdb") ? [{media_type:"movie", provider:"PLEX", instance_id:"default", progress_percent:45}] : items.slice(1).map((item, index) => ({...item, media_type:"movie", provider:"PLEX", instance_id:"default", remote_id:`r${index}`, progress_percent:45})), total:6, providers:["PLEX", "TRAKT", "SIMKL", "MDBLIST"].map(provider => ({provider, instance_id:"default", configured:true, read:true, included:true})), errors:[], summary:{total:6, movies:6, almost_done:2, stale:1}, accounts:url.searchParams.get("provider") ? [{provider:"PLEX", instance_id:"default", count:4}] : [{provider:"PLEX", instance_id:"default", count:4}, {provider:"TRAKT", instance_id:"default", count:2}], months:[]};
       if (path === "/api/profile/title") { if (state.titleGate) await state.titleGate; json = titles[url.searchParams.get("type")]; }
       if (path === "/api/requests/servers") json = {ok:true, media_types:downloads};
+      if (path === "/api/requests/title") json = {ok:true, ...(held[url.searchParams.get("media_type")] || {saved:"", everywhere:false})};
       if (path === "/api/editor/origin/accounts") json = {ok:true, accounts:{history:feeds, watchlist:[ref("TRAKT"), ref("SIMKL")], ratings:[], collection:[ref("TRAKT")], progress:[]}};
       if (path === "/api/editor/origin") { state.origins = [...(state.origins || []), route.request().postDataJSON()]; json = {title:"You Can See Everything", sources:[], pairs:[], import_sources:[]}; }
       if (path === "/api/metadata/tmdb/season") json = {ok:true, episodes:Array.from({length:10}, (_, i) => ({episode:i + 1, name:`Part ${i + 1}`, air_date:"2025-07-0" + (i % 9 + 1), runtime:22, overview:"A long day in the mountains."}))};
@@ -544,6 +545,28 @@ test("phones open the block as a drawer from the edge tab, a swipe or the card m
   await side.waitFor({state:"hidden"});
   await backdrop.waitFor({state:"hidden"});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+});
+
+test("the card menu and the block tell what is already downloaded", async t => {
+  const held = {show:{saved:"available", everywhere:true}, movie:{saved:"available", everywhere:false}};
+  const {page, side, panel, count} = await fixture(t, {downloads:["movie", "show"], held});
+  assert.equal(count("/api/requests/title"), 0);
+  const menu = page.locator(".cw-card-action-menu");
+  const open = async index => { await panel.locator("[data-hub-details]").nth(index).click(); await menu.waitFor(); };
+  await open(0);
+  await menu.getByRole("menuitem", {name:"Downloaded", exact:true}).click();
+  assert.deepEqual((await calls(page)).at(-1), {opened:"South Park", view:null, downloads:{season:29, episode:6}});
+  assert.equal(count("/api/requests/title"), 1);
+  await open(1);
+  await page.waitForTimeout(150);
+  await menu.getByRole("menuitem", {name:"Download", exact:true}).click();
+  assert.equal((await calls(page)).at(-1).quick, "download");
+  held.movie = {saved:"partly_available", everywhere:false};
+  await open(1);
+  await menu.getByRole("menuitem", {name:"Partly downloaded", exact:true}).click();
+  assert.equal((await calls(page)).at(-1).quick, "download");
+  await card(panel, 0).click();
+  await side.getByRole("button", {name:"Downloads: Downloaded", exact:true}).waitFor();
 });
 
 test("every Hub tab opens the Downloads tab from the block, only for titles a server can take", async t => {

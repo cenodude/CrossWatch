@@ -4,7 +4,7 @@
 
 import {pageBackLink, returnFromEvents} from '../page-return.js';
 import {playbackDetail, playbackTimeline, playbackUpdatedAt} from './playback-timeline.js';
-import {TRIGGER_KINDS, bindCovers, createActivityCard, dayIndexOf, dayLabel, dayRange, instanceName, renderRunDetail, renderTitleDetail, routeTilesHTML, runRowsHTML, setInstanceLabels, titleRowsHTML, triggerLabel, triggerText, zoneOffset} from './titles.js';
+import {TRIGGER_KINDS, bindCovers, coverHTML, createActivityCard, dayIndexOf, dayLabel, dayRange, fullTime, instanceName, renderRunDetail, renderTitleDetail, routeTilesHTML, runRowsHTML, setInstanceLabels, titleRowsHTML, triggerLabel, triggerText, zoneOffset} from './titles.js';
 
 const T = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.t?.(key, vars) ?? key;
 const TH = (key, vars) => (window.CW?.I18n || window.__cwI18n)?.html?.(key, vars) ?? key;
@@ -2351,16 +2351,22 @@ export default {
       const people = (d.people || []).join(", ");
       const how = String(e.source_kind || "");
       const server = d.server || instLabel(e.destination_provider, e.destination_instance);
-      const step = (at, title, tone = "ok", note = "") => ({ at, title, tone, note });
-      const started = d.accounts?.length ? step(d.found_at, T("events.download.found", { names: d.accounts.join(", ") }), "info", people ? T("events.download.for", { names: people }) : "")
-        : e.operation === "replace" && !people ? step(0, T("events.download.stuck"), "warn", d.problem ? T(`library.downloads.page.problem.${d.problem}`, { name: server }) : "")
-          : how === "manual" || people ? step(0, people ? T("events.download.by", { names: people }) : downloadHow("manual"), "info") : step(0, downloadHow(how), "info");
+      const step = (at, title, state, icon, note = "", provider = "") => ({ at, title, state, icon, note, provider });
+      const target = e.destination_provider;
+      const started = d.accounts?.length ? step(d.found_at, T("events.download.found", { names: d.accounts.join(", ") }), "src", "bookmark", people ? T("events.download.for", { names: people }) : "", d.accounts.length === 1 ? e.source_provider : "")
+        : e.operation === "replace" && !people ? step(0, T("events.download.stuck"), "pending", "schedule", d.problem ? T(`library.downloads.page.problem.${d.problem}`, { name: server }) : "")
+          : how === "manual" || people ? step(0, people ? T("events.download.by", { names: people }) : downloadHow("manual"), "src", "person") : step(0, downloadHow(how), "src", "auto_awesome");
       const parts = downloadParts(e, d);
-      const did = failed ? step(e.created_at, T("events.download.refused", { server: server || T("events.tabs.downloads") }), "error", reasonLabel(e.reason_code, e.reason_label))
-        : e.operation === "remove" ? step(e.created_at, T(d.files ? "events.download.deletedFiles" : "events.download.deletedTitle", { server }), "ok", [parts, captureSize(d.size)].filter(Boolean).join(" · "))
-          : ["approve", "skip"].includes(e.operation) ? step(e.created_at, BADGE[`download_${e.operation}`], e.operation === "skip" ? "info" : "ok", parts)
-            : step(e.created_at, T("events.download.sent", { server }), "ok", parts);
+      const did = failed ? step(e.created_at, T("events.download.refused", { server: server || T("events.tabs.downloads") }), "fail", "close", reasonLabel(e.reason_code, e.reason_label), target)
+        : e.operation === "remove" ? step(e.created_at, T(d.files ? "events.download.deletedFiles" : "events.download.deletedTitle", { server }), "ok", "delete", [parts, captureSize(d.size)].filter(Boolean).join(" · "), target)
+          : ["approve", "skip"].includes(e.operation) ? step(e.created_at, BADGE[`download_${e.operation}`], e.operation === "skip" ? "skip" : "ok", e.operation === "skip" ? "block" : "check", parts, target)
+            : step(e.created_at, T("events.download.sent", { server }), "ok", "check", parts, target);
       return [started, did];
+    };
+
+    const downloadStepHTML = ({ at, title, state, icon, note, provider }) => {
+      const logo = provider ? window.CW?.ProviderMeta?.logoPath?.(provider) || "" : "";
+      return `<li class="ev-pstep"><span class="ev-pdot ${state}"><span class="material-symbols-rounded" aria-hidden="true">${icon}</span></span><div><div class="ev-pline"><span class="ev-pchip is-text">${logo ? `<img class="ev-pchip-logo" src="${esc(logo)}" alt="" aria-hidden="true" loading="lazy">` : ""}<span>${esc(title)}</span></span>${at ? `<time>${fullTime(at)}</time>` : ""}</div>${note ? `<p${state === "fail" ? ` class="ev-pfail"` : ""}>${esc(note)}</p>` : ""}</div></li>`;
     };
 
     const renderDownloadDetail = (detail, eventOverride = null) => {
@@ -2368,23 +2374,26 @@ export default {
       const events = detail.events?.length ? detail.events : (eventOverride ? [eventOverride] : []);
       const e = eventOverride || events[events.length - 1] || g;
       const d = detailOf(e);
-      const sv = sevOf(e);
-      const media = d.tmdb ? { type: e.media_type === "movie" ? "movie" : "show", tmdb: String(d.tmdb), ids: { tmdb: String(d.tmdb) }, title: e.title, year: Number(e.year) || undefined } : null;
+      const type = e.media_type === "movie" ? "movie" : "show";
+      const ids = d.tmdb ? { tmdb: String(d.tmdb) } : {};
+      const media = d.tmdb ? { type, tmdb: ids.tmdb, ids, title: e.title, year: Number(e.year) || undefined } : null;
       const opens = media && window.CW?.ProfileMediaModal?.canOpen?.(media);
       const how = downloadHow(String(e.source_kind || ""));
       detailEl.innerHTML = `
-        <div class="ev-dhead">
-          <div class="ev-dhead-row">
-            <span class="ev-badge ${sv}">${esc(badgeOf(e))}</span>
-            ${how ? `<span class="ev-meta">${esc(how)}</span>` : ""}
-            <span class="ev-dhead-spacer"></span>
-            <span class="ev-dtime">${TSH(g.last_event_at || e.created_at)}</span>
+        <div class="ev-thead">
+          ${coverHTML({ media_type: type, ids }, tmdbOn, "w342")}
+          <div class="ev-thead-main">
+            <div class="ev-dhead-row"><span class="ev-badge ${sevOf(e)}">${esc(badgeOf(e))}</span></div>
+            <div class="ev-dtitle">${esc([e.title || titleOf(e), e.year ? `(${e.year})` : ""].filter(Boolean).join(" "))}</div>
+            ${how ? `<p class="ev-outcome">${esc(how)}</p>` : ""}
+            ${ids.tmdb ? `<div class="ev-tids"><span class="ev-tid">TMDB ${esc(ids.tmdb)}</span></div>` : ""}
           </div>
-          <div class="ev-dtitle">${esc([e.title || titleOf(e), e.year ? `(${e.year})` : ""].filter(Boolean).join(" "))}</div>
         </div>
-        ${opens ? `<button class="ev-hbtn" type="button" data-open-title><span class="material-symbols-rounded" aria-hidden="true">movie</span>${TH("events.download.open")}</button>` : ""}
-        <h4>${TH("events.tab.timeline")}</h4><div class="ev-timeline">${downloadSteps(e, d).map((row) => `<div class="ev-tl"><span class="ev-tl-time">${row.at ? TSH(row.at) : ""}</span><span class="ev-tl-dot ${row.tone}"></span><span class="ev-tl-body"><span class="ev-tl-head"><span class="ev-tl-title">${esc(row.title)}</span></span>${row.note ? `<span class="ev-tl-reason">${esc(row.note)}</span>` : ""}</span></div>`).join("")}</div>
+        <h4>${TH("events.k.path")}</h4>
+        <ol class="ev-path">${downloadSteps(e, d).map(downloadStepHTML).join("")}</ol>
+        ${opens ? `<div class="ev-path-acts"><button class="ev-tbtn" type="button" data-open-title><span class="material-symbols-rounded" aria-hidden="true">${type === "movie" ? "movie" : "live_tv"}</span><span>${TH("events.download.open")}</span></button></div>` : ""}
         <details class="ev-tech"><summary>${TH("events.rawData")}</summary><div class="ev-tech-body"><pre>${esc(JSON.stringify({ group: detail.group || null, events }, null, 2))}</pre></div></details>`;
+      bindCovers(detailEl);
       Q("[data-open-title]", detailEl)?.addEventListener("click", () => window.CW.ProfileMediaModal.open(media, { downloads: {} }));
     };
 

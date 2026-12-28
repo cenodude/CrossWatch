@@ -17,6 +17,8 @@ const ACCOUNTS = {
   "TRAKT:default":{provider:"TRAKT", instance:"default"},
 };
 const REFS = Object.keys(ACCOUNTS);
+const MORE = ["SIMKL", "EMBY", "JELLYFIN", "PUNCHPLAY", "STREMIO"].map(provider => `${provider}:default`);
+for (const ref of MORE) ACCOUNTS[ref] = {provider:ref.split(":")[0], instance:"default"};
 const held = (extra = {}) => ({state:"held", diff:[], ...extra});
 const gone = {state:"gone", diff:["missing"], reviewable:true};
 const show = (have, of = 20) => held({have, of, plays:have, epoch:now, diff:have < of ? ["fewer"] : []});
@@ -30,7 +32,7 @@ const TITLES = [
 const DEFAULTS = {accounts:[], sides:[], source:"history", view:"list", show:"different", sort:"difference", group:true,
   kinds:{fewer:true, plays:true, date:true, score:true, quality:true, missing:true}, dates:"day", exact:false, servers:true, left_out:[]};
 
-async function fixture(t, {theme = "flat-dark", width = 1600, height = 900, touch = false, settings = {}, write = true, hash = "#compare", refs = REFS} = {}) {
+async function fixture(t, {theme = "flat-dark", width = 1600, height = 900, touch = false, settings = {}, write = true, hash = "#compare", refs = REFS, like = {}} = {}) {
   const browser = await chromium.launch({headless:true});
   t.after(() => browser.close());
   const page = await browser.newPage({viewport:{width, height}, reducedMotion:"reduce", ...(touch ? {hasTouch:true, isMobile:true} : {})});
@@ -64,12 +66,12 @@ async function fixture(t, {theme = "flat-dark", width = 1600, height = 900, touc
     const known = state.only[params.get("source") || state.settings.source] || refs;
     const on = [wanted, saved, state.settings.accounts, refs].map(list => list.filter(ref => known.includes(ref))).find(list => list.length >= 2) || refs;
     const left = new Set(state.settings.left_out.map(entry => entry.key));
-    const all = TITLES.filter(item => !left.has(item.key)).map(item => ({...item, cells:on.map(ref => item.cells[REFS.indexOf(ref)])}));
+    const all = TITLES.filter(item => !left.has(item.key)).map(item => ({...item, cells:on.map(ref => item.cells[REFS.indexOf(REFS.includes(ref) ? ref : like[ref] || "MDBLIST:default")])}));
     const view = params.get("show") || state.settings.show, missing = params.get("missing"), kind = params.get("kind"), term = (params.get("search") || "").toLowerCase();
     const items = refs.length < 2 ? [] : all.filter(item => (view === "all" || (item.group === "same") === (view === "same")) && item.title.toLowerCase().includes(term)
       && (!missing || item.cells[on.indexOf(missing)].state === "gone") && (!kind || item.cells.some(cell => cell.diff.includes(kind))) && [undefined, "", null, "all", item.type].includes(params.get("type")));
     const same = all.filter(item => item.group === "same").length;
-    const row = ref => ({...ACCOUNTS[ref], titles:4, units:100 + REFS.indexOf(ref)});
+    const row = ref => ({...ACCOUNTS[ref], titles:4, units:100 + refs.indexOf(ref)});
     return {ok:true, source:params.get("source") || state.settings.source, show:view, endpoints:known.map(row), accounts:on.map(ref => ({...row(ref), missing:ref === "PLEX:default" ? 1 : 0})),
       counts:{all:all.length, same, different:all.length - same}, kinds:{fewer:1, date:1, missing:1}, types:{movie:3, show:1, anime:0}, groups:{fewer:1, date:1, missing:1, same:1},
       items, total:items.length, page:1, page_size:48, page_count:1, settings:state.settings, version:String(state.version), settling:false, can_write:write,
@@ -205,6 +207,64 @@ test("a source opens from the link and is remembered", async t => {
   await until(async () => last().source, "collection");
   assert.deepEqual(saved().at(-1), {source:"collection"});
   assert.equal(await page.evaluate(() => location.hash), "#compare/collection");
+});
+
+const layout = page => page.evaluate(() => {
+  const list = document.querySelector("#profile-compare-list"), body = list.querySelector(".cw-compare-body"), left = nodes => [...nodes].map(node => node.getBoundingClientRect().left);
+  const head = left(list.querySelectorAll(".cw-compare-col")), rows = [...list.querySelectorAll(".cw-compare-row")].map(row => left(row.querySelectorAll(".cw-compare-cell")));
+  return {scrolls:body.scrollWidth > body.clientWidth, slim:[...list.querySelectorAll(".cw-compare-col")].map(node => node.classList.contains("is-slim") ? 1 : 0).join(""),
+    aligned:rows.every(row => row.every((value, index) => Math.abs(value - head[index]) <= 1)), title:Math.round(left([list.querySelector(".cw-tl-title-line")])[0] - left([list])[0]), page:document.documentElement.scrollWidth > innerWidth};
+});
+
+test("accounts that agree become narrow when the columns do not fit", async t => {
+  const refs = [...REFS, ...MORE], {page, list} = await fixture(t, {refs});
+  const now = await layout(page);
+  assert.deepEqual([now.scrolls, now.slim, now.aligned, now.page], [false, "000111111", true, false]);
+  const cell = list.locator(".cw-compare-row").first().locator(".cw-compare-cell").nth(3);
+  assert.equal(await cell.getAttribute("title"), "Trakt: 20 of 20, Episodes");
+  assert.equal(await cell.locator(".cw-compare-mark").isVisible(), true);
+  await list.locator('[data-compare-column="STREMIO:default"]').click();
+  await open(page, "Hide this account");
+  await until(async () => (await layout(page)).slim.length, 8);
+  await page.setViewportSize({width:2300, height:900});
+  await until(async () => (await layout(page)).slim, "00000000");
+  await page.setViewportSize({width:390, height:844});
+  await until(async () => (await layout(page)).slim, "00000000");
+});
+
+test("titles and account names stay in view while columns scroll", async t => {
+  const like = Object.fromEntries(MORE.map(ref => [ref, "PLEX:default"]));
+  const {page, list} = await fixture(t, {refs:[...REFS, ...MORE], like, width:1300, height:500});
+  const before = await layout(page);
+  assert.deepEqual([before.scrolls, before.slim, before.aligned, before.page], [true, "001100000", true, false]);
+  await list.locator(".cw-compare-body").evaluate(node => { node.scrollLeft = 9999; });
+  await until(async () => (await layout(page)).aligned && list.locator(".cw-compare-head").evaluate(node => node.scrollLeft > 0), true);
+  assert.ok(Math.abs((await layout(page)).title - before.title) <= 1);
+  await page.evaluate(() => scrollTo(0, document.querySelector(".cw-compare-body").getBoundingClientRect().top + scrollY));
+  assert.equal(await list.locator(".cw-compare-head").evaluate(node => Math.round(node.getBoundingClientRect().top)), 64);
+  const line = list.locator(".cw-compare-row").nth(2);
+  await line.hover();
+  await line.locator(".cw-tl-select").click();
+  assert.equal(await line.locator("input").isChecked(), true);
+  await list.locator(".cw-compare-body").evaluate(node => { node.scrollLeft = 0; });
+  await list.locator('[data-compare-column="STREMIO:default"]').focus();
+  await until(async () => (await layout(page)).aligned && list.locator(".cw-compare-body").evaluate(node => node.scrollLeft > 0), true);
+});
+
+test("cards use the History card and show only what differs", async t => {
+  const {page, list} = await fixture(t, {settings:{view:"grid"}});
+  const card = name => list.locator(".cw-hist-day-body>.cw-hist-card").filter({hasText:name});
+  const read = async name => [await card(name).locator(".cw-hist-time").textContent(), await card(name).locator(".cw-compare-cell strong").allInnerTexts()];
+  assert.deepEqual(await read("Lost"), ["20 of 20", ["17 of 20"]]);
+  assert.deepEqual(await read("Heat"), ["Nov 20, 2026", ["Nov 29, 2026"]]);
+  assert.deepEqual(await read("Up"), ["Nov 20, 2026", ["close"]]);
+  await card("Up").locator('[data-compare-add="PLEX:default"]').click();
+  await page.waitForFunction(() => window.calls.some(call => call.quick));
+  await card("Heat").hover();
+  await card("Heat").locator(".cw-tl-select").click();
+  assert.equal(await card("Heat").evaluate(node => node.classList.contains("is-selected")), true);
+  await card("Heat").locator("[data-compare-actions]").click();
+  await page.getByRole("menuitem", {name:"Leave out of Compare", exact:true}).waitFor();
 });
 
 test("columns move, hide and filter from their own menu", async t => {

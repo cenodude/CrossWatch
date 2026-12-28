@@ -4,22 +4,21 @@
 
 const RISE = 550;
 const STEP = 70;
-const ENTER = 60;
+const ENTER = 90;
 const LEAVE = 120;
 
 export function wireAhead(root, signal) {
   const itemOf = (node) => node?.closest?.(".dlc-ahead>li") || null;
+  const pictures = new WeakMap();
   let on = null;
+  let lifted = null;
   let timer = 0;
   let began = 0;
 
-  async function picture(stage, item) {
-    if (item.dataset.asked) return;
-    item.dataset.asked = "1";
+  async function load(item) {
     const img = new Image();
     img.alt = "";
     img.className = "dlc-peek-art";
-    img.dataset.place = item.dataset.place;
     img.src = item.dataset.art;
     try {
       await img.decode();
@@ -27,18 +26,53 @@ export function wireAhead(root, signal) {
       img.src = item.querySelector("img").src;
       await img.decode().catch(() => {});
     }
-    stage.querySelector(".dlc-stage-art").append(img);
-    void img.offsetWidth;
-    img.classList.toggle("is-on", on === item);
+    img.addEventListener("transitionend", () => {
+      if (img.classList.contains("is-on") && !img.nextElementSibling) for (const other of img.parentElement.querySelectorAll(".dlc-peek-art.is-on")) other.classList.toggle("is-on", other === img);
+    });
+    return img;
+  }
+
+  function picture(item) {
+    if (!pictures.has(item)) pictures.set(item, load(item));
+    return pictures.get(item);
+  }
+
+  async function paint(stage, item) {
+    const img = await picture(item);
+    if (on !== item) return;
+    if (img.classList.contains("is-on")) {
+      for (let above = img.nextElementSibling; above; above = above.nextElementSibling) above.classList.remove("is-on");
+    } else {
+      if (!img.isConnected || img.nextElementSibling) {
+        stage.querySelector(".dlc-stage-art").append(img);
+        void img.offsetWidth;
+      }
+      img.classList.add("is-on");
+    }
+    for (const near of [item.nextElementSibling, item.previousElementSibling]) if (near) void picture(near);
+  }
+
+  function lift(item) {
+    if (item === lifted) return;
+    const strip = (item || lifted).parentElement;
+    const place = item ? [...strip.children].indexOf(item) : -1;
+    lifted = item;
+    strip.classList.toggle("is-lifted", !!item);
+    [...strip.children].forEach((node, index) => {
+      node.classList.toggle("is-on", index === place);
+      node.classList.toggle("is-before", index < place);
+    });
   }
 
   function show(item) {
+    lift(item);
     if (item === on) return;
     const stage = (item || on).closest(".dlc-stage");
     on = item;
     stage.classList.toggle("is-peeking", !!item);
-    for (const node of stage.querySelectorAll("[data-place]")) node.classList.toggle("is-on", node.dataset.place === item?.dataset.place);
-    if (item) void picture(stage, item);
+    for (const node of stage.querySelectorAll(".dlc-peek")) node.classList.toggle("is-on", node.dataset.place === item?.dataset.place);
+    if (item) void paint(stage, item);
+    else for (const img of stage.querySelectorAll(".dlc-peek-art")) img.classList.remove("is-on");
   }
 
   function soon(item, wait) {
@@ -48,7 +82,10 @@ export function wireAhead(root, signal) {
 
   root.addEventListener("pointerover", (event) => {
     const item = event.pointerType === "touch" ? null : itemOf(event.target);
-    if (item) soon(item, ENTER);
+    if (!item) return;
+    lift(item);
+    void picture(item);
+    soon(item, ENTER);
   }, { signal });
   root.addEventListener("pointerout", (event) => {
     if (event.target.closest(".dlc-ahead") && !event.relatedTarget?.closest?.(".dlc-ahead")) soon(null, LEAVE);
