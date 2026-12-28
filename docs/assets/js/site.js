@@ -270,7 +270,7 @@ const guides = [
   ],
   [
     "Support matrix",
-    "Compare history, ratings, watchlists and progress support",
+    "Compare what you can sync with each service",
     "/getting-started/support-matrix",
   ],
   [
@@ -292,6 +292,16 @@ const guides = [
     "Profiles",
     "Separate accounts, household sync pairs and schedules",
     "/crosswatch/settings/connections/profiles",
+  ],
+  [
+    "Managed users",
+    "Personal logins, access and settings for each person",
+    "/crosswatch/settings/connections/managed-users",
+  ],
+  [
+    "Identities",
+    "Separate histories for people on a shared media server",
+    "/crosswatch/settings/connections/media-servers/multiple-media-server-users",
   ],
   [
     "Managed users",
@@ -380,7 +390,7 @@ const guides = [
   ],
   [
     "Local tracker",
-    "Keep your own watch history in CrossWatch",
+    "Keep an optional copy of your history in CrossWatch",
     "/crosswatch/main-dashboard/navigation/cw-tracker",
   ],
   ...providers.map(([name, , , category, path]) => [

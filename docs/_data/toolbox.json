@@ -1,0 +1,311 @@
+[
+  {
+    "name": "Browse",
+    "note": "Your media from every account",
+    "items": [
+      {
+        "name": "Hub",
+        "text": "Watchlists, history, ratings and collections in one place.",
+        "path": "/crosswatch/main-dashboard/navigation/profile"
+      },
+      {
+        "name": "Up Next",
+        "text": "Choose the next episode of the shows you’ve started.",
+        "path": "/crosswatch/main-dashboard/navigation/profile/up-next"
+      },
+      {
+        "name": "Calendar",
+        "text": "Air dates, season premieres and finales for your shows.",
+        "path": "/crosswatch/main-dashboard/navigation/calendar"
+      },
+      {
+        "name": "My history",
+        "text": "Movies, episodes and rewatches by date.",
+        "path": "/crosswatch/main-dashboard/navigation/my-history"
+      },
+      {
+        "name": "My shelf",
+        "text": "Your discs and digital copies, with purchases and loans.",
+        "path": "/crosswatch/main-dashboard/navigation/profile/my-shelf"
+      },
+      {
+        "name": "Compare",
+        "text": "See where your accounts differ and add what’s missing.",
+        "path": "/crosswatch/main-dashboard/navigation/profile/compare"
+      },
+      {
+        "name": "Artwork",
+        "text": "Choose the poster and background for each title.",
+        "path": "/crosswatch/settings/connections/metadata/artwork-selection"
+      },
+      {
+        "name": "Global search",
+        "text": "Find titles, settings and actions from one search bar.",
+        "path": "/crosswatch/main-dashboard/navigation/global-search"
+      }
+    ]
+  },
+  {
+    "name": "Sync",
+    "note": "Between the accounts you choose",
+    "items": [
+      {
+        "name": "Sync pairs",
+        "text": "Choose the accounts, the direction and what to sync.",
+        "path": "/crosswatch/settings/configure-pairs"
+      },
+      {
+        "name": "Interactive Sync",
+        "text": "Review every change and apply only the ones you want.",
+        "path": "/crosswatch/main-dashboard/interactive-sync"
+      },
+      {
+        "name": "Playlists",
+        "text": "Keep lists the same on different services.",
+        "path": "/crosswatch/main-dashboard/navigation/playlists"
+      },
+      {
+        "name": "Published lists",
+        "text": "Offer your lists to Kometa, Radarr and Sonarr.",
+        "path": "/crosswatch/main-dashboard/navigation/playlists/published-lists"
+      },
+      {
+        "name": "Rewatches",
+        "text": "Keep a separate date for every time you watched.",
+        "path": "/crosswatch/settings/configure-pairs/features/history/rewatches"
+      },
+      {
+        "name": "Library selection",
+        "text": "Decide which libraries take part.",
+        "path": "/crosswatch/settings/connections/library-whitelisting"
+      }
+    ]
+  },
+  {
+    "name": "Track playback",
+    "note": "While you’re watching",
+    "items": [
+      {
+        "name": "Watcher",
+        "text": "Send plays to your trackers. No Plex Pass needed.",
+        "path": "/crosswatch/settings/scrobbler/watcher"
+      },
+      {
+        "name": "Webhooks",
+        "text": "Receive plays from Plex, Jellyfin and Emby.",
+        "path": "/crosswatch/settings/scrobbler/webhooks"
+      },
+      {
+        "name": "Filters",
+        "text": "Decide whose plays count, and which ones don’t.",
+        "path": "/crosswatch/settings/scrobbler/filters"
+      },
+      {
+        "name": "Playing card",
+        "text": "See what’s playing now, and where it’s sent.",
+        "path": "/crosswatch/settings/scrobbler/playing-card"
+      },
+      {
+        "name": "Continue Watching",
+        "text": "Find everything you haven’t finished yet.",
+        "path": "/crosswatch/main-dashboard/navigation/profile/playback"
+      },
+      {
+        "name": "Kodi add-on",
+        "text": "Knows who is watching, even on a shared Kodi.",
+        "path": "/crosswatch/settings/connections/media-clients/kodi/kodi-add-on"
+      }
+    ]
+  },
+  {
+    "name": "Fix and edit",
+    "note": "When something isn’t right",
+    "items": [
+      {
+        "name": "Editor",
+        "text": "Look up, add, change or block the items behind your syncs.",
+        "path": "/crosswatch/main-dashboard/navigation/editor"
+      },
+      {
+        "name": "Mappings",
+        "text": "Correct wrong matches and split or combined episodes.",
+        "path": "/crosswatch/main-dashboard/navigation/editor/mappings-and-episode-groups"
+      },
+      {
+        "name": "Anime ID mapping",
+        "text": "Match anime with different IDs and episode numbers.",
+        "path": "/crosswatch/settings/connections/metadata/anime-id-mapping"
+      },
+      {
+        "name": "Analyzer",
+        "text": "Find missing, mismatched and blocked items.",
+        "path": "/crosswatch/main-dashboard/tools/analyzer"
+      },
+      {
+        "name": "Quick Add",
+        "text": "Add something you watched somewhere else.",
+        "path": "/crosswatch/main-dashboard/navigation/quick-add"
+      },
+      {
+        "name": "Topology advisor",
+        "text": "Spot loops and overlapping sync routes.",
+        "path": "/crosswatch/main-dashboard/tools/sync-topology-advisor"
+      }
+    ]
+  },
+  {
+    "name": "Automate",
+    "note": "So you don’t have to",
+    "items": [
+      {
+        "name": "Scheduler",
+        "text": "Run your syncs every hour, every day or at your own interval.",
+        "path": "/crosswatch/settings/scheduling#standard-scheduling"
+      },
+      {
+        "name": "Automation",
+        "text": "Run steps in order, or let playback start a sync.",
+        "path": "/crosswatch/settings/scheduling#advanced-scheduling"
+      },
+      {
+        "name": "Notifications",
+        "text": "Hear when a scheduled sync fails or a sign-in is lost.",
+        "path": "/crosswatch/settings/scheduling/scheduler-webhooks"
+      },
+      {
+        "name": "Command line",
+        "text": "Manage CrossWatch from a terminal.",
+        "path": "/crosswatch/command-line-interface-cli"
+      },
+      {
+        "name": "Run once",
+        "text": "Sync from cron or Kubernetes, then exit.",
+        "path": "/crosswatch/command-line-interface-cli/container-run-once-mode"
+      },
+      {
+        "name": "API",
+        "text": "Build your own tools around CrossWatch.",
+        "path": "/crosswatch/advanced-and-api/api-reference"
+      }
+    ]
+  },
+  {
+    "name": "Keep it safe",
+    "note": "Your data and your setup",
+    "items": [
+      {
+        "name": "Captures",
+        "text": "Save a moment in time and go back to it.",
+        "path": "/crosswatch/main-dashboard/navigation/captures"
+      },
+      {
+        "name": "Capture Compare",
+        "text": "See what changed between two captures.",
+        "path": "/crosswatch/main-dashboard/navigation/captures/capture-compare"
+      },
+      {
+        "name": "Backup & Restore",
+        "text": "Schedule backups and keep an encrypted extra copy.",
+        "path": "/crosswatch/main-dashboard/tools/backup-and-restore"
+      },
+      {
+        "name": "Import / Export",
+        "text": "Bring in your data, or take it with you.",
+        "path": "/crosswatch/main-dashboard/tools/import-export"
+      },
+      {
+        "name": "Recover Plex history",
+        "text": "Bring back older plays from Plex or Tautulli.",
+        "path": "/crosswatch/main-dashboard/tools/import-export/recover-plex-history"
+      },
+      {
+        "name": "CW Tracker",
+        "text": "Keep an optional copy of your history on your own server.",
+        "path": "/crosswatch/main-dashboard/navigation/cw-tracker"
+      }
+    ]
+  },
+  {
+    "name": "Share it at home",
+    "note": "One installation for everyone",
+    "items": [
+      {
+        "name": "Profiles",
+        "text": "Give each person their own accounts and syncs.",
+        "path": "/crosswatch/settings/connections/profiles"
+      },
+      {
+        "name": "Managed users",
+        "text": "Personal logins, with the access you choose.",
+        "path": "/crosswatch/settings/connections/managed-users"
+      },
+      {
+        "name": "Identities",
+        "text": "Keep people apart on a shared media server.",
+        "path": "/crosswatch/settings/connections/media-servers/multiple-media-server-users"
+      },
+      {
+        "name": "Instances",
+        "text": "Connect several accounts for the same service.",
+        "path": "/crosswatch/settings/connections/instances"
+      },
+      {
+        "name": "Sign-in options",
+        "text": "Two-factor authentication, Plex or OpenID Connect.",
+        "path": "/crosswatch/settings/ui-settings/security"
+      },
+      {
+        "name": "Mobile",
+        "text": "Install it on your phone’s home screen.",
+        "path": "/crosswatch/main-dashboard/mobile-devices"
+      }
+    ]
+  },
+  {
+    "name": "Request and download",
+    "note": "With Radarr and Sonarr",
+    "items": [
+      {
+        "name": "My requests",
+        "text": "Ask for a title and follow it until it’s ready.",
+        "path": "/crosswatch/main-dashboard/navigation/my-requests"
+      },
+      {
+        "name": "Downloads",
+        "text": "See what’s coming in and fix what’s stuck.",
+        "path": "/crosswatch/main-dashboard/tools/downloads"
+      },
+      {
+        "name": "Library",
+        "text": "Change or delete many titles at once.",
+        "path": "/crosswatch/main-dashboard/tools/downloads#manage-your-library"
+      },
+      {
+        "name": "Autopilot",
+        "text": "Get the next episodes of what you watch.",
+        "path": "/crosswatch/main-dashboard/tools/downloads#let-autopilot-do-the-work"
+      }
+    ]
+  },
+  {
+    "name": "Know what happened",
+    "note": "And why",
+    "items": [
+      {
+        "name": "Events",
+        "text": "Follow titles, syncs, ratings and backups.",
+        "path": "/crosswatch/main-dashboard/tools/events"
+      },
+      {
+        "name": "Logs",
+        "text": "Filter the details and share them when you need help.",
+        "path": "/crosswatch/main-dashboard/tools/logs"
+      },
+      {
+        "name": "Ask CrossWatch",
+        "text": "Optional AI help with your own model.",
+        "path": "/crosswatch/settings/ui-settings/ai-help"
+      }
+    ]
+  }
+]

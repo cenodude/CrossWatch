@@ -1,0 +1,113 @@
+/* docs/assets/css/toolbox.css */
+/* CrossWatch - Editor highlight and full feature overview */
+/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+
+.editor-section {
+  display: grid;
+  grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr);
+  align-items: center;
+  gap: 56px;
+}
+.editor-copy h2 {
+  font-size: clamp(32px, 3.2vw, 44px);
+}
+.editor-copy > p:not(.eyebrow) {
+  margin-top: 22px;
+  font-size: 16px;
+  line-height: 1.8;
+}
+.editor-copy ul {
+  display: grid;
+  gap: 10px;
+  margin: 24px 0 0;
+  padding-left: 19px;
+  color: #c3cadb;
+  font-size: 16px;
+}
+.editor-copy li::marker {
+  color: var(--violet);
+}
+.editor-section > img {
+  width: 100%;
+  height: auto;
+  border: 1px solid #343445;
+  border-radius: 12px;
+}
+.toolbox-section {
+  padding-top: 40px;
+}
+.toolbox-group {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 40px;
+  padding: 34px 0;
+  border-top: 1px solid var(--line);
+}
+.toolbox-title h3 {
+  font-size: 21px;
+}
+.toolbox-title p {
+  margin-top: 6px;
+  font-size: 14px;
+}
+.toolbox-group ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 26px 34px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.toolbox-group a {
+  display: block;
+}
+.toolbox-group strong {
+  display: block;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  transition: color 0.2s ease;
+}
+.toolbox-group a > span {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.toolbox-group a:hover strong {
+  color: var(--violet);
+}
+@media (max-width: 1190px) {
+  .toolbox-group {
+    grid-template-columns: 170px minmax(0, 1fr);
+    gap: 30px;
+  }
+  .toolbox-group ul {
+    gap: 24px;
+  }
+}
+@media (max-width: 920px) {
+  .editor-section {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 34px;
+  }
+  .toolbox-group {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    padding: 28px 0;
+  }
+}
+@media (max-width: 680px) {
+  .toolbox-group ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px 18px;
+  }
+  .toolbox-group strong {
+    font-size: 15px;
+  }
+  .toolbox-group a > span {
+    font-size: 13px;
+    line-height: 1.5;
+  }
+}

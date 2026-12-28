@@ -1,6 +1,6 @@
 title: CrossWatch
-seo_title: CrossWatch | Self-hosted Media Sync, Tracker & Backup
-description: Sync Plex, Jellyfin, Trakt and more with CrossWatch. Track what you watch, connect your media providers, and protect your data with backup and recovery.
+seo_title: CrossWatch | Connect and Sync Your Media Servers and Trackers
+description: "CrossWatch is self-hosted middleware for your media servers and trackers. Sync watchlists, ratings, history, collections, progress and playlists between 25+ services."
 url: https://www.crosswatch.app
 logo: /images/CrossWatch.png
 image: /images/screenshots/sync-hub.png
