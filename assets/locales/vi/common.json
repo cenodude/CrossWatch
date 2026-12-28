@@ -1,6 +1,7 @@
 {
   "common": {
     "actions": {
+      "undo": "Hoàn tác",
       "viewAll": "Xem tất cả",
       "refresh": "Làm mới",
       "scrollLeft": "Cuộn sang trái",

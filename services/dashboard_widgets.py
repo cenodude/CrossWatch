@@ -1423,10 +1423,12 @@ def _history_identity_conflict(prev: Mapping[str, Any], row: Mapping[str, Any]) 
 def _merge_history_rows(
     *groups: Iterable[Mapping[str, Any]],
     alias_map: Mapping[str, str] | None = None,
+    per_account: bool = False,
 ) -> list[dict[str, Any]]:
     rows: dict[str, dict[str, Any]] = {}
     aliases: dict[str, str] = {}
     epochs: dict[str, list[int]] = {}
+    held: dict[str, list[tuple[list[Any], int]]] = {}
     for group in groups:
         for raw in group:
             row = dict(raw)
@@ -1443,13 +1445,15 @@ def _merge_history_rows(
                 match_key = aliases[alias]
                 break
             prev = rows.get(match_key)
+            epoch = int(row.get("sort_epoch") or row.get("watched_at") or 0)
+            if per_account:
+                held.setdefault(match_key, []).append((list(row.get("sources") or []), epoch))
             if not prev:
                 rows[match_key] = row
             else:
                 rows[match_key] = _merge_media_row(prev, row, sort_key="sort_epoch")
                 if prev.get("_raw_keys") or row.get("_raw_keys"):
                     rows[match_key]["_raw_keys"] = _union_raw_keys(prev, row)
-            epoch = int(row.get("sort_epoch") or row.get("watched_at") or 0)
             if epoch > 0:
                 epochs.setdefault(match_key, []).append(epoch)
             merged = rows[match_key]
@@ -1465,8 +1469,25 @@ def _merge_history_rows(
         row["watch_count"] = len(watches)
         if len(watches) > 1:
             row["watch_epochs"] = watches
+        if per_account:
+            accounts = _account_watches(held.get(match_key) or [])
+            if any(found != [int(row.get("sort_epoch") or 0)] for found in accounts.values()):
+                row["_watches"] = accounts
         dated_rows.append(row)
     return sorted(dated_rows, key=lambda x: int(x.get("sort_epoch") or 0), reverse=True)
+
+
+def _account_watches(entries: Iterable[tuple[list[Any], int]]) -> dict[tuple[str, str], list[int]]:
+    found: dict[tuple[str, str], list[int]] = {}
+    for sources, epoch in entries:
+        for source in sources:
+            provider = str(source.get("provider") or "").strip().upper()
+            if not provider:
+                continue
+            watches = found.setdefault((provider, str(source.get("instance") or "default").strip() or "default"), [])
+            if epoch > 0:
+                watches.append(epoch)
+    return {account: _distinct_watches(watches) for account, watches in found.items()}
 
 
 def _distinct_watches(epochs: Iterable[int]) -> list[int]:

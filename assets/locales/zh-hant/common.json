@@ -1,6 +1,7 @@
 {
   "common": {
     "actions": {
+      "undo": "復原",
       "viewAll": "檢視全部",
       "refresh": "重新整理",
       "scrollLeft": "向左捲動",

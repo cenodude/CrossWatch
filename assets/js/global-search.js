@@ -30,6 +30,7 @@ const HUB_TABS = [
   ["collection", "video_library", "profile.tabs.collection", ""],
   ["playback", "play_circle", "profile.overview.continueWatching", "playback"],
   ["upnext", "queue_play_next", "profile.upNext.title", ""],
+  ["compare", "compare", "profile.compare.title", ""],
 ];
 const SETTING_PARTS = [
   ["app", "ui", "settings.app.tabs.ui", "dashboard_customize"],
