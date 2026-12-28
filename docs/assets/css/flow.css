@@ -1,0 +1,240 @@
+/* docs/assets/css/flow.css */
+/* CrossWatch - Animated diagram of services syncing through CrossWatch */
+/* Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch) */
+
+.flow-section {
+  padding-bottom: 40px;
+}
+.flow-section .section-heading {
+  margin-bottom: 40px;
+}
+.flow-board {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 270px) minmax(0, 230px) minmax(0, 270px);
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 36px;
+}
+.flow-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.flow-lines path {
+  fill: none;
+  stroke: #3a4256;
+  stroke-width: 1.5;
+}
+.flow-group {
+  display: grid;
+  gap: 16px;
+}
+.flow-node,
+.flow-hub {
+  position: relative;
+  z-index: 2;
+  border: 1px solid #2b3242;
+  border-radius: 10px;
+  background: #11151e;
+  transition: border-color 0.2s ease;
+}
+.flow-node {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: center;
+  gap: 0 15px;
+  padding: 16px 18px;
+}
+.flow-node img {
+  grid-row: 1 / 3;
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+.flow-node strong,
+.flow-hub strong {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.flow-status {
+  color: #8a94aa;
+  font-size: 14px;
+  line-height: 1.4;
+  transition: color 0.2s ease;
+}
+.flow-node[data-state="done"] {
+  border-color: #3f6b60;
+}
+.flow-node[data-state="done"] .flow-status {
+  color: var(--mint);
+}
+.flow-node[data-state="off"] img,
+.flow-node[data-state="off"] strong {
+  opacity: 0.5;
+}
+.flow-hub {
+  display: grid;
+  justify-items: center;
+  padding: 30px 18px 26px;
+  border-color: #5a4f86;
+  background: #171527;
+  text-align: center;
+}
+.flow-hub img {
+  width: 58px;
+  height: 58px;
+  margin-bottom: 14px;
+}
+.flow-hub strong {
+  font-family: Manrope, sans-serif;
+  font-size: 21px;
+  letter-spacing: -0.03em;
+}
+.flow-hub .flow-status {
+  margin-top: 3px;
+  color: #b9add8;
+}
+.flow-ticket {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  padding: 5px 11px;
+  border-radius: 6px;
+  background: #e9e6f7;
+  color: #1b1730;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  offset-rotate: 0deg;
+  pointer-events: none;
+}
+.flow-captions {
+  display: grid;
+  max-width: 620px;
+  margin: 34px auto 0;
+  text-align: center;
+}
+.flow-captions > div {
+  grid-area: 1 / 1;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.2s ease,
+    visibility 0.2s;
+}
+.flow-captions > .active {
+  visibility: visible;
+  opacity: 1;
+}
+.flow-captions p {
+  color: #b7c1d4;
+  font-size: 16px;
+  line-height: 1.7;
+  text-wrap: balance;
+}
+.flow-captions .text-link {
+  margin-top: 14px;
+}
+.flow-services {
+  margin-top: 64px;
+  padding-top: 44px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+.flow-services h3 {
+  font-size: 26px;
+  text-wrap: balance;
+}
+.flow-services ul {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 24px 34px;
+  max-width: 800px;
+  margin: 30px auto 4px;
+  padding: 0;
+  list-style: none;
+}
+.flow-services img {
+  width: 38px;
+  height: 38px;
+  object-fit: contain;
+}
+@media (max-width: 1190px) {
+  .flow-board {
+    grid-template-columns: minmax(0, 215px) minmax(0, 190px) minmax(0, 215px);
+  }
+  .flow-node {
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: 0 12px;
+    padding: 14px;
+  }
+  .flow-node img {
+    width: 32px;
+    height: 32px;
+  }
+}
+@media (max-width: 920px) {
+  .flow-section {
+    padding-bottom: 20px;
+  }
+  .flow-section .filter-list {
+    justify-content: center;
+  }
+  .flow-services {
+    margin-top: 48px;
+    padding-top: 36px;
+  }
+  .flow-services ul {
+    gap: 20px 22px;
+  }
+  .flow-board {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 84px;
+    max-width: 560px;
+    margin: 28px auto 0;
+  }
+  .flow-group {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .flow-servers {
+    width: 72%;
+    justify-self: center;
+  }
+  .flow-node {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    align-items: start;
+    padding: 14px 4px 13px;
+    text-align: center;
+  }
+  .flow-node img {
+    grid-row: auto;
+    margin-bottom: 8px;
+  }
+  .flow-node strong {
+    font-size: 15px;
+  }
+  .flow-node .flow-status {
+    font-size: 13px;
+  }
+  .flow-hub {
+    width: 200px;
+    justify-self: center;
+    padding: 20px 16px 18px;
+  }
+  .flow-hub img {
+    width: 44px;
+    height: 44px;
+    margin-bottom: 9px;
+  }
+}

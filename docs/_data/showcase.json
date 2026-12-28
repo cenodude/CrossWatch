@@ -137,9 +137,9 @@
   },
   {
     "key": "tracker",
-    "title": "A tracker you can call your own.",
+    "title": "An optional tracker on your own server.",
     "category": "LOCAL TRACKER",
-    "description": "Keep your media history on your own server. Browse your watches, ratings and progress in CrossWatch, and bring in activity from connected services.",
+    "description": "Keep a copy of your media history on your own server, next to the trackers you already use. Browse your watches, ratings and progress in CrossWatch, and bring in activity from connected services.",
     "tags": [
       "Watch history",
       "Ratings",
@@ -304,6 +304,72 @@
     "aliases": []
   },
   {
+    "key": "managedusers",
+    "title": "Their own login. Your rules.",
+    "category": "MANAGED USERS",
+    "description": "Let the people in your household sign in to CrossWatch and see only what belongs to them. You decide what they can change.",
+    "tags": [
+      "Optional logins",
+      "Access modes",
+      "Settings per person"
+    ],
+    "highlights": [
+      [
+        "Choose the access",
+        "Give full access, read-only access or monitoring only."
+      ],
+      [
+        "Let them manage their own",
+        "Allow someone to manage their own pairs, Watcher routes and schedule."
+      ],
+      [
+        "Keep the rest with you",
+        "Connections, server addresses and app credentials stay with the administrator."
+      ]
+    ],
+    "route": "/crosswatch/settings/connections/managed-users",
+    "related": [
+      "profiles",
+      "identities",
+      "myrequests"
+    ],
+    "shot": null,
+    "aliases": []
+  },
+  {
+    "key": "identities",
+    "title": "One server. Separate histories.",
+    "category": "IDENTITIES",
+    "description": "Sync several people between Plex, Jellyfin, Emby, Silo and Tofa from one CrossWatch installation. Everyone keeps their own history.",
+    "tags": [
+      "Shared servers",
+      "People linked across servers",
+      "Separate histories"
+    ],
+    "highlights": [
+      [
+        "Link each person once",
+        "Choose who is who on both servers, also when their names differ."
+      ],
+      [
+        "Use one admin connection",
+        "Connect each media server once and pick the people to sync."
+      ],
+      [
+        "Add personal trackers",
+        "Trackers such as Trakt and SIMKL use each person’s own account and sync pair."
+      ]
+    ],
+    "route": "/crosswatch/settings/connections/media-servers/multiple-media-server-users",
+    "related": [
+      "profiles",
+      "managedusers",
+      "watcher"
+    ],
+    "shot": null,
+    "aliases": []
+  },
+  {
     "key": "profiles",
     "title": "One installation. Everyone included.",
     "category": "PROFILES & MANAGED USERS",
@@ -334,9 +400,7 @@
       "tracker"
     ],
     "shot": null,
-    "aliases": [
-      "/crosswatch/settings/connections/managed-users"
-    ]
+    "aliases": []
   },
   {
     "key": "playlists",
@@ -1136,7 +1200,7 @@
     "key": "provider-crosswatch",
     "title": "CrossWatch",
     "category": "LOCAL TRACKER",
-    "description": "Keep your media history on your own server. Browse your watches, ratings and progress in CrossWatch, and bring in activity from connected services.",
+    "description": "Keep a copy of your media history on your own server, next to the trackers you already use. Browse your watches, ratings and progress in CrossWatch, and bring in activity from connected services.",
     "tags": [
       "Watchlist",
       "Ratings",

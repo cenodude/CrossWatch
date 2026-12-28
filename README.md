@@ -1,8 +1,8 @@
 # CrossWatch
 
-**CrossWatch (CW)** tracks what you watch through Watcher and syncs your watchlists, ratings, history, playback progress and collections across supported media servers and trackers. **Watcher doesn't need Plex Pass or Emby Premiere.**
+**CrossWatch (CW) connects the media servers and trackers you already use and keeps them in sync.** It's self-hosted middleware: it sits between services like Plex, Jellyfin, Floppy, SIMKL and Trakt, and syncs your watchlists, ratings, history, collections, playback progress and playlists between them.
 
-Set up multiple Watcher routes for your servers and users, and sync pairs between media servers, between trackers, or from a server to a tracker. CW runs locally, with a web UI and a CLI to manage it all.
+You choose what syncs, in which direction and when. CW also sends what you're playing to your trackers through Watcher, **with no Plex Pass or Emby Premiere needed**. Manage it all from the web UI or CLI.
 
 <p align="center" style="font-size:14px;">
 <b>⭐ Star this repository to get updates</b><br>
@@ -47,15 +47,35 @@ Set up multiple Watcher routes for your servers and users, and sync pairs betwee
 
 <img width="1672" height="941" alt="CrossWatch web UI overview" src="https://github.com/user-attachments/assets/06355278-8cdc-4a13-95ae-89f924fd0975" />
 
+## Is CrossWatch a tracker?
+
+Not in the way Floppy, SIMKL or Trakt are. Those are places to keep your watch history. CrossWatch connects them to each other and to your media servers.
+
+| | Trackers such as Floppy, SIMKL and Trakt | CrossWatch |
+| --- | --- | --- |
+| **Main job** | Keep a record of what you watch | Connect your services and keep them in sync |
+| **Your data** | Lives in that tracker | Moves between the services you choose |
+| **Together** | Connect to CW as a provider | Syncs them with your other services |
+
+So you don't have to choose. Keep the tracker you like and use CW to connect it to the rest.
+
+**What about the CW Tracker?** CW includes an optional local tracker. Use it to keep a copy of your data on your own server, or sync with it like any other provider.
+
+## Who is CW for?
+
+CW is an advanced tool with a lot of options, made for people who like to set things up their own way. It isn't really meant for beginners. It helps if you know your way around Docker and don't mind reading the [wiki](https://wiki.crosswatch.app/).
+
+New to CW? Start with one sync pair and use Interactive Sync to check the changes before you apply them.
+
 ## Why CW?
 
 **Watcher doesn't need Plex Pass or Emby Premiere.** Set up multiple routes for your servers and users, and send playback activity to their chosen supported destinations.
 
-You can also keep media servers in sync with each other, connect them to trackers, or sync between trackers. Choose what each pair syncs: watch history, playback progress, watchlists, ratings or collections, depending on provider support. Run pairs manually or on a schedule.
+You can also keep media servers in sync with each other, connect them to trackers, or sync between trackers. Choose what to sync: watchlists, ratings, history, collections, playback progress and playlists, depending on provider support. Run pairs manually or on a schedule.
 
 Manage it all from one place: accounts, Watcher routes, syncs, current playback and a combined watchlist. Profiles keep your setup separate from those of friends and family.
 
-Keep your data with you, without being tied to one tracker. Sync it across the services you use and keep local snapshots in the CW Tracker.
+Keep your data with you, without being tied to one tracker. Sync it across the services you use and, if you like, keep local snapshots in the CW Tracker.
 
 When you need more control, Interactive Sync lets you review changes before applying them. The Analyzer helps you check missing items, and saved mappings let you fix wrong matches, anime episode numbering, and split or combined episodes for future syncs.
 
@@ -63,14 +83,24 @@ When you need more control, Interactive Sync lets you review changes before appl
 
 - Watcher with multiple routes for different servers and users. **No Plex Pass or Emby Premiere needed.**
 - Server-to-server, server-to-tracker and tracker-to-tracker sync, where supported.
-- Watchlists, ratings, history, playback progress and collections. Rewatches too, for supported trackers.
+- Sync watchlists, ratings, history, collections, playback progress and playlists. Rewatches too, for supported trackers.
 - Multiple accounts, separate profiles and managed users who can handle their own pairs, routes and schedule.
 - Interactive Sync to review additions, updates and removals before applying them.
 - Webhook scrobbling for supported providers.
 - Custom mappings for wrong matches, anime IDs, and split or combined episodes.
-- A local CW Tracker with snapshots of your server and tracker data.
+- An optional local CW Tracker that keeps a copy of your data on your own server.
 - Optional Radarr and Sonarr integration: request movies and shows, follow downloads, manage your library and let Autopilot do the rest.
 - Optional AI help: ask CrossWatch advice with your own AI model. It can suggest. You can also give AI apps like Claude, Codex or Cursor read-only access. Off until you set it up.
+
+## For the whole household
+
+One CW installation can serve everyone at home, and each person keeps their own history.
+
+- **Profiles** group a person's accounts, sync pairs, Watcher routes and webhooks. A login is optional.
+- **Managed users** sign in and see only what belongs to them. You decide whether they can manage their own pairs, routes and schedule, or only look.
+- **Identities** keep people apart on a shared media server. When Carmen watches a movie on Plex, CW marks it as watched for Carmen on Jellyfin, and for nobody else.
+
+Trackers work per person: everyone connects their own Trakt, SIMKL or other account. Read more about [managed users](https://wiki.crosswatch.app/crosswatch/settings/connections/managed-users) and [multiple media server users](https://wiki.crosswatch.app/crosswatch/settings/connections/media-servers/multiple-media-server-users).
 
 ## Supported integrations
 
