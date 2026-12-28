@@ -984,6 +984,13 @@ def _merge_media_row(prev: Mapping[str, Any], row: Mapping[str, Any], *, sort_ke
     return chosen
 
 
+def _keep_media_row(kept: Mapping[str, Any], other: Mapping[str, Any]) -> dict[str, Any]:
+    out = dict(kept)
+    _merge_sources(out, other)
+    _copy_richer_media_fields(out, other)
+    return out
+
+
 _RATING_TRACKER_FLAG = "_tracker_rating"
 
 
@@ -1420,6 +1427,12 @@ def _history_identity_conflict(prev: Mapping[str, Any], row: Mapping[str, Any]) 
     return any(prev_ids[key] != value for key, value in row_ids.items() if key in prev_ids)
 
 
+def estimated_watch(row: Mapping[str, Any]) -> bool:
+    sources = row.get("sources") or []
+    return (str(row.get("type") or "").strip().lower() == "episode" and bool(sources)
+            and all(str(source.get("provider") or "").strip().upper() == "STREMIO" for source in sources))
+
+
 def _merge_history_rows(
     *groups: Iterable[Mapping[str, Any]],
     alias_map: Mapping[str, str] | None = None,
@@ -1428,7 +1441,9 @@ def _merge_history_rows(
     rows: dict[str, dict[str, Any]] = {}
     aliases: dict[str, str] = {}
     epochs: dict[str, list[int]] = {}
-    held: dict[str, list[tuple[list[Any], int]]] = {}
+    guesses: dict[str, list[int]] = {}
+    guessed: set[str] = set()
+    held: dict[str, list[tuple[list[Any], int, bool]]] = {}
     for group in groups:
         for raw in group:
             row = dict(raw)
@@ -1446,16 +1461,26 @@ def _merge_history_rows(
                 break
             prev = rows.get(match_key)
             epoch = int(row.get("sort_epoch") or row.get("watched_at") or 0)
+            guess = estimated_watch(row)
             if per_account:
-                held.setdefault(match_key, []).append((list(row.get("sources") or []), epoch))
+                held.setdefault(match_key, []).append((list(row.get("sources") or []), epoch, guess))
             if not prev:
                 rows[match_key] = row
+                if guess:
+                    guessed.add(match_key)
             else:
-                rows[match_key] = _merge_media_row(prev, row, sort_key="sort_epoch")
+                prev_epoch = int(prev.get("sort_epoch") or 0)
+                if epoch > 0 and prev_epoch > 0 and guess != (match_key in guessed):
+                    rows[match_key] = _keep_media_row(prev, row) if guess else _keep_media_row(row, prev)
+                    guessed.discard(match_key)
+                else:
+                    rows[match_key] = _merge_media_row(prev, row, sort_key="sort_epoch")
+                    if epoch > 0 and prev_epoch <= 0:
+                        (guessed.add if guess else guessed.discard)(match_key)
                 if prev.get("_raw_keys") or row.get("_raw_keys"):
                     rows[match_key]["_raw_keys"] = _union_raw_keys(prev, row)
             if epoch > 0:
-                epochs.setdefault(match_key, []).append(epoch)
+                (guesses if guess else epochs).setdefault(match_key, []).append(epoch)
             merged = rows[match_key]
             for alias in _history_aliases(merged, alias_map, id_aliases=own_ids if merged is row else None):
                 aliases[alias] = match_key
@@ -1465,12 +1490,14 @@ def _merge_history_rows(
     for match_key, row in rows.items():
         if int(row.get("sort_epoch") or row.get("watched_at") or 0) <= 0:
             continue
-        watches = _distinct_watches(epochs.get(match_key) or [])
+        known = epochs.get(match_key) or []
+        watches = _distinct_watches(known or guesses.get(match_key) or [])
         row["watch_count"] = len(watches)
         if len(watches) > 1:
             row["watch_epochs"] = watches
         if per_account:
-            accounts = _account_watches(held.get(match_key) or [])
+            accounts = _account_watches((sources, max(known) if guess and known and epoch > 0 else epoch)
+                                        for sources, epoch, guess in held.get(match_key) or [])
             if any(found != [int(row.get("sort_epoch") or 0)] for found in accounts.values()):
                 row["_watches"] = accounts
         dated_rows.append(row)
@@ -1549,6 +1576,38 @@ def _complete_plex_history_sources(
                     _merge_sources(rows[index], source)
 
 
+def _without_older_watches(
+    rows: list[dict[str, Any]], state: Mapping[str, Any], tracker_items: Mapping[str, Any], user_filter: Mapping[str, Any] | None,
+) -> list[dict[str, Any]]:
+    aliases = {id(row): _media_id_aliases("history", row) for row in rows if estimated_watch(row)}
+    endpoints = [(provider, instance) for provider, instance, _block in _history_provider_blocks(state, user_filter) if provider != "STREMIO"]
+    if not aliases or not (endpoints or tracker_items):
+        return rows
+    from cw_platform.config_base import CONFIG
+    from cw_platform.local_db.state import history_watch_rows
+
+    guessed = [row for row in rows if id(row) in aliases]
+    numbers = {int(row["episode"]) for row in guessed if row.get("episode") is not None}
+    ids = {str(value) for row in guessed for value in _history_identity_ids(row).values()}
+    known: set[str] = set()
+    for raw in tracker_items.values():
+        item = _unwrap_history_item(raw)
+        if _episode_number(item) not in numbers or _media_type(item) != "episode" or not _history_sort_epoch(item):
+            continue
+        sources = _sources_from_item(item)
+        row = {"type": "episode", "season": _season_number(item), "episode": _episode_number(item), "ids": _ids(item), "sources": sources}
+        if _sources_match_user(sources, user_filter) and not estimated_watch(row):
+            known.update(_media_id_aliases("history", row))
+    try:
+        for item in history_watch_rows(CONFIG, endpoints, numbers, movies=False, ids=ids):
+            if _history_sort_epoch(item):
+                known.update(_media_id_aliases("history", {**item, "ids": _ids(item)}))
+    except Exception as exc:
+        if _cw_log is not None:
+            _cw_log(f"Older watches could not be read: {exc.__class__.__name__}", level="WARN", module="DASH")
+    return [row for row in rows if known.isdisjoint(aliases.get(id(row), ()))]
+
+
 def recent_history_widget(
     state: Mapping[str, Any] | None = None,
     *,
@@ -1566,6 +1625,7 @@ def recent_history_widget(
         state_rows = _latest_history_state_rows(state or {}, user_filter=user_filter, window=None)
         tracker_rows = _latest_history_tracker_rows(tracker_items or {}, user_filter=user_filter, window=None)
         rows = _merge_history_rows(state_rows, tracker_rows, alias_map=alias_map)
+    rows = _without_older_watches(rows, state or {}, tracker_items or {}, user_filter)
     selected = rows[:cap]
     _complete_plex_history_sources(selected, state or {}, user_filter)
     selected = _resolve_missing_art_rows(selected, size="w300", episode_still=True)

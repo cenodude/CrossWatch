@@ -197,6 +197,12 @@ class STREMIOModule:
         mod = _FEATURE_MODULES.get(str(feature or "").strip().lower())
         return mod.remove(self, items, dry_run=dry_run) if mod else build_op_result(ok=True, count=0, unsupported=True)
 
+    def clear_all(self, feature: str) -> bool:
+        return str(feature or "").strip().lower() == "history" and feat_history.clear_all(self)
+
+    def unread_count(self, feature: str) -> int:
+        return feat_history.unread_count(self) if str(feature or "").strip().lower() == "history" else 0
+
 
 class _STREMIOOPS:
     def name(self) -> str:
