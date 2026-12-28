@@ -38,7 +38,6 @@ html[data-cw-theme=flat-light]{--cw-disabled-opacity:1;--cw-content-opacity:1;--
   --cw-mobile-nav-glass-active: linear-gradient(180deg,var(--cw-page-menu-highlight),transparent 70%),color-mix(in srgb,var(--cw-theme-text) 10%,transparent);
   --cw-mobile-nav-glass-edge: color-mix(in srgb,var(--cw-theme-text) 10%,transparent);
   --cw-mobile-nav-glass-shine: inset 0 1px 0 var(--cw-page-menu-highlight);
-  --cw-mobile-nav-icon-box: color-mix(in srgb,var(--cw-theme-text) 7%,transparent);
   --cw-hub-panel-bg: #11141a;
   --cw-hub-lane-bg: #12151b;
   --cw-hub-lane-border: rgba(255,255,255,.07);
