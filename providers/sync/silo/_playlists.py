@@ -1,9 +1,10 @@
 # /providers/sync/silo/_playlists.py
-# Silo collections and favorites as playlist endpoints
+# Silo collections, favorites and tags as playlist endpoints
 # Copyright (c) 2025-2026 CrossWatch / Cenodude (https://github.com/cenodude/CrossWatch)
 from __future__ import annotations
 
 from typing import Any, Mapping, Sequence
+from unicodedata import normalize
 from urllib.parse import quote
 
 from cw_platform.id_map import canonical_key, minimal as id_minimal
@@ -15,7 +16,9 @@ from cw_platform.playlists import (
     PlaylistResource,
     PlaylistSnapshot,
     PlaylistUnavailableError,
+    PlaylistUnsupportedError,
 )
+from cw_platform.run_control import SyncCancelled, raise_if_cancelled
 
 from ._common import (
     FreshResolver,
@@ -27,6 +30,7 @@ from ._common import (
     minimal_for,
     pages,
     problem_of,
+    read_detail,
     resolve_item,
     safe_json,
     silo_request,
@@ -40,6 +44,10 @@ MEDIA_TYPES = ("movie", "show")
 FAVORITES_ID = "favorites"
 COLLECTION_PREFIX = "collection:"
 SERVER_PREFIX = "server:"
+TAG_PREFIX = "tag:"
+TAG_NAME_MAX = 64
+TAG_BATCH = 100
+TAG_LIST_LIMIT = 1000
 SCOPE_PERSONAL = "personal"
 SCOPE_SERVER = "server"
 ADMIN_ROLES = ("admin", "owner")
@@ -51,6 +59,14 @@ class SiloPlaylistError(RuntimeError):
 
 
 class SiloServerCollectionsDenied(SiloPlaylistError, PlaylistPermissionError):
+    pass
+
+
+class SiloTagsDenied(SiloPlaylistError, PlaylistPermissionError):
+    pass
+
+
+class SiloTagsUnsupported(SiloPlaylistError, PlaylistUnsupportedError):
     pass
 
 
@@ -181,6 +197,46 @@ def _server_collections(adapter: Any) -> list[PlaylistResource]:
     return [res for res in (_server_resource(adapter, row) for row in rows) if res]
 
 
+def _tag_name(value: Any) -> str:
+    return normalize("NFC", " ".join(str(value or "").split()).casefold())
+
+
+def _tag_of(playlist_id: Any) -> str:
+    pid = str(playlist_id or "").strip()
+    return _tag_name(pid[len(TAG_PREFIX):]) if pid.lower().startswith(TAG_PREFIX) else ""
+
+
+def _tag_resource(adapter: Any, name: str, count: int | None = None) -> PlaylistResource:
+    extra: dict[str, Any] = {"endpoint_type": "tag", "raw_id": name, "can_rename": False, "can_delete": False}
+    if count is not None:
+        extra["item_count"] = count
+    return PlaylistResource(provider=PROVIDER, id=f"{TAG_PREFIX}{name}", name=name, instance=_instance(adapter), kind=PLAYLIST_KIND_REGULAR,
+                            can_read=False, can_add=True, can_remove=True, can_reorder=False, media_types=MEDIA_TYPES, extra=extra)
+
+
+def _tag_counts(adapter: Any) -> dict[str, int]:
+    resp = silo_request(adapter, "GET", "/catalog/custom-tags")
+    if resp.status_code == 404:
+        raise SiloTagsUnsupported("this Silo version has no tags yet, update Silo first")
+    if _denied(resp):
+        raise SiloTagsDenied("silo tags need an admin connection")
+    data = safe_json(resp) if resp.status_code == 200 else None
+    if not isinstance(data, Mapping) or not isinstance(data.get("items"), list):
+        raise SiloSyncError(f"silo_tags_http_{resp.status_code}")
+    return {str(row.get("tag")): int(row.get("title_count") or 0) for row in data["items"] if isinstance(row, Mapping) and row.get("tag")}
+
+
+def _tags(adapter: Any) -> list[PlaylistResource]:
+    if not is_admin(adapter):
+        return []
+    try:
+        counts = _tag_counts(adapter)
+    except Exception as exc:
+        _warn(FEATURE, "tags_unavailable", reason=type(exc).__name__)
+        return []
+    return [_tag_resource(adapter, name, counts[name]) for name in sorted(counts)]
+
+
 def _group(resource: PlaylistResource) -> int:
     if resource.extra.get("server"):
         return 1
@@ -192,11 +248,15 @@ def list_resources(adapter: Any) -> list[PlaylistResource]:
     out.extend(_server_collections(adapter))
     out.sort(key=lambda r: (_group(r), r.name.lower(), r.id))
     out.insert(0, _favorites_resource(adapter))
+    out.extend(_tags(adapter))
     _info(FEATURE, "list_resources_done", count=len(out))
     return out
 
 
 def _resource(adapter: Any, playlist_id: Any) -> PlaylistResource:
+    tag = _tag_of(playlist_id)
+    if tag:
+        return _tag_resource(adapter, tag)
     if str(playlist_id or "").strip() == FAVORITES_ID:
         return _favorites_resource(adapter)
     kind, _raw = _ref(playlist_id)
@@ -223,7 +283,44 @@ def _member_ids(adapter: Any, playlist_id: Any) -> list[str]:
     return [str(r.get("media_item_id") or "") for r in rows if r.get("media_item_id")]
 
 
+def _has_tag(adapter: Any, content_id: str, name: str) -> bool | None:
+    detail = read_detail(adapter, content_id, feature=FEATURE)
+    if detail is None:
+        raise SiloSyncError("silo_tag_read_failed")
+    if not detail:
+        return None
+    tags = detail.get("custom_tags")
+    if not isinstance(tags, list):
+        raise SiloTagsDenied("silo tags need an admin connection")
+    return name in tags
+
+
+def check(adapter: Any, playlist_id: Any, items: Sequence[PlaylistItem], checkpoint: str | None = None) -> PlaylistSnapshot:
+    name = _tag_of(playlist_id)
+    if not name:
+        raise SiloPlaylistError("unknown silo tag")
+    counts = _tag_counts(adapter)
+    count = None if name not in counts and len(counts) >= TAG_LIST_LIMIT else counts.get(name, 0)
+    current = None if count is None else str(count)
+    kept = list(items)
+    if kept and (current is None or current != checkpoint):
+        resolver: FreshResolver | None = None
+        kept = []
+        for item in items:
+            raise_if_cancelled()
+            content_id = item.provider_media_id or ""
+            if not content_id:
+                resolver = resolver or FreshResolver(adapter, FEATURE)
+                content_id = resolver.resolve(item.item)[0]
+            if content_id and _has_tag(adapter, content_id, name):
+                kept.append(item)
+        _info(FEATURE, "tag_checked", list_id=f"{TAG_PREFIX}{name}", checked=len(items), kept=len(kept))
+    return PlaylistSnapshot(resource=_tag_resource(adapter, name, count), items=kept, checkpoint=current)
+
+
 def get_snapshot(adapter: Any, playlist_id: Any) -> PlaylistSnapshot:
+    if _tag_of(playlist_id):
+        raise SiloTagsUnsupported("Silo cannot list the titles of a tag, so a Silo tag can only be a destination")
     resource = _resource(adapter, playlist_id)
     members = _member_ids(adapter, playlist_id)
     lib = library(adapter, need=members)
@@ -277,6 +374,8 @@ def create(adapter: Any, name: str, *, media_type: str | None = None, items: Seq
     nm = str(name or "").strip()
     if not nm:
         raise ValueError("playlist name required")
+    if str(media_type or "").strip().lower() == "tag":
+        return _create_tag(adapter, nm, list(items or []), dry_run)
     scope = _scope(privacy)
     if dry_run:
         if scope == SCOPE_SERVER and not is_admin(adapter):
@@ -301,6 +400,22 @@ def create(adapter: Any, name: str, *, media_type: str | None = None, items: Seq
     return res
 
 
+def _create_tag(adapter: Any, name: str, items: Sequence[Mapping[str, Any]], dry_run: bool) -> PlaylistResource:
+    tag = _tag_name(name)
+    if not tag:
+        raise ValueError("tag name required")
+    if len(tag) > TAG_NAME_MAX:
+        raise SiloTagsUnsupported(f"a Silo tag can have at most {TAG_NAME_MAX} characters")
+    if not is_admin(adapter):
+        raise SiloTagsDenied("silo tags need an admin connection")
+    resource = _tag_resource(adapter, tag)
+    if dry_run:
+        return resource
+    _tag_counts(adapter)
+    resource.extra["seed_unresolved_keys"] = [canonical_key(id_minimal(raw)) for raw in items]
+    return resource
+
+
 def _etag(adapter: Any, path: str) -> str:
     resp = silo_request(adapter, "GET", path)
     if resp.status_code != 200:
@@ -315,6 +430,8 @@ def rename(adapter: Any, playlist_id: Any, name: str, *, dry_run: bool = False) 
     nm = str(name or "").strip()
     if not nm:
         raise ValueError("playlist name required")
+    if _tag_of(playlist_id):
+        raise SiloTagsUnsupported("silo tags must be renamed in silo")
     resource = _resource(adapter, playlist_id)
     _writable(resource)
     kind, _raw = _ref(playlist_id)
@@ -338,7 +455,7 @@ def delete(adapter: Any, playlist_id: Any, *, dry_run: bool = False) -> dict[str
     resource = _resource(adapter, playlist_id)
     _writable(resource)
     if resource.extra.get("endpoint_type") != "collection":
-        raise SiloPlaylistError("silo favorites cannot be deleted")
+        raise SiloPlaylistError(f"silo {resource.extra.get('endpoint_type')} cannot be deleted")
     if dry_run:
         return {"ok": True, "dry_run": True}
     path = _base_path(playlist_id)
@@ -373,9 +490,99 @@ def _accepted(adapter: Any, items: Sequence[Mapping[str, Any]]) -> tuple[list[tu
     return accepted, unresolved
 
 
+def _patch_tag(adapter: Any, content_ids: list[str], name: str, *, on: bool, updated: list[int] | None = None) -> dict[str, int]:
+    body = {"item_ids": content_ids, "add": [name] if on else [], "remove": [] if on else [name]}
+    resp = silo_request(adapter, "PATCH", "/admin/items/custom-tags", json_body=body)
+    if _denied(resp):
+        raise SiloTagsDenied("silo tags need an admin connection")
+    if resp.status_code in (404, 422) and len(content_ids) > 1:
+        half = len(content_ids) // 2
+        return {**_patch_tag(adapter, content_ids[:half], name, on=on, updated=updated), **_patch_tag(adapter, content_ids[half:], name, on=on, updated=updated)}
+    if resp.status_code not in (200, 204):
+        _warn(FEATURE, "write_failed", op="add" if on else "remove", status=resp.status_code, problem=problem_of(resp) or None)
+    elif updated is not None:
+        body = safe_json(resp)
+        updated.append(int(body.get("updated") or 0) if isinstance(body, Mapping) else 0)
+    return dict.fromkeys(content_ids, resp.status_code)
+
+
+def keep(adapter: Any, playlist_id: Any, items: Sequence[PlaylistItem]) -> dict[str, Any]:
+    name = _tag_of(playlist_id)
+    keys: dict[str, list[str]] = {}
+    for item in items:
+        if item.provider_media_id:
+            keys.setdefault(item.provider_media_id, []).append(item.key)
+    content_ids = list(keys)
+    updated: list[int] = []
+    gone: list[str] = []
+    try:
+        for start in range(0, len(content_ids), TAG_BATCH):
+            raise_if_cancelled()
+            statuses = _patch_tag(adapter, content_ids[start:start + TAG_BATCH], name, on=True, updated=updated)
+            gone.extend(key for cid, status in statuses.items() if status == 404 for key in keys[cid])
+    except SyncCancelled:
+        pass
+    except Exception as exc:
+        _warn(FEATURE, "tag_keep_failed", error=type(exc).__name__)
+    if sum(updated):
+        _info(FEATURE, "tag_restored", list_id=f"{TAG_PREFIX}{name}", count=sum(updated))
+    return {"restored": sum(updated), "gone_keys": gone}
+
+
+def _write_tag(adapter: Any, content_ids: list[str], name: str, *, on: bool) -> dict[str, str]:
+    done: dict[str, str] = {}
+    for start in range(0, len(content_ids), TAG_BATCH):
+        batch = content_ids[start:start + TAG_BATCH]
+        sent: list[str] = []
+        try:
+            raise_if_cancelled()
+            if on:
+                found = {cid: _has_tag(adapter, cid, name) for cid in batch}
+                done.update({cid: "present" if tagged else "missing" for cid, tagged in found.items() if tagged is not False})
+                batch = [cid for cid in batch if found[cid] is False]
+            if not batch:
+                continue
+            sent = batch
+            statuses = _patch_tag(adapter, batch, name, on=on)
+            done.update({cid: "written" if status in (200, 204) or (status == 404 and not on) else "failed" for cid, status in statuses.items()})
+            sent = [cid for cid, status in statuses.items() if status >= 500]
+            done.update(_settle(adapter, sent, name, on=on))
+        except SyncCancelled:
+            break
+        except Exception as exc:
+            _warn(FEATURE, "tag_write_stopped", op="add" if on else "remove", error=type(exc).__name__)
+            if not isinstance(exc, PlaylistPermissionError):
+                done.update(_settle(adapter, sent, name, on=on))
+            if "written" not in done.values():
+                raise
+            break
+    return done
+
+
+def _settle(adapter: Any, content_ids: list[str], name: str, *, on: bool) -> dict[str, str]:
+    try:
+        return {cid: "written" for cid in content_ids if bool(_has_tag(adapter, cid, name)) is on}
+    except (Exception, SyncCancelled):
+        return {}
+
+
+def _tag_change(adapter: Any, resource: PlaylistResource, items: Sequence[Mapping[str, Any]], *, on: bool) -> dict[str, Any]:
+    accepted, unresolved = _accepted(adapter, items)
+    done = _write_tag(adapter, list(dict.fromkeys(cid for _key, cid in accepted)), resource.name, on=on)
+    confirmed = [key for key, cid in accepted if done.get(cid) == "written"]
+    present = [key for key, cid in accepted if done.get(cid) == "present"]
+    op = "add" if on else "remove"
+    unresolved.extend({"item": {"key": key}, "hint": "not_in_library" if done.get(cid) == "missing" else f"tag_{op}_failed"}
+                      for key, cid in accepted if done.get(cid) not in ("written", "present"))
+    _info(FEATURE, "write_done", op=op, list_id=resource.id, applied=len(confirmed), present=len(present), unresolved=len(unresolved))
+    return {"ok": True, "count": len(confirmed), "unresolved": unresolved, "confirmed_keys": confirmed, "present_keys": present, "item_ids": dict(accepted)}
+
+
 def add(adapter: Any, playlist_id: Any, items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     resource = _resource(adapter, playlist_id)
     _writable(resource)
+    if resource.extra.get("endpoint_type") == "tag":
+        return _tag_change(adapter, resource, list(items or []), on=True)
     accepted, unresolved = _accepted(adapter, list(items or []))
     confirmed: list[str] = []
     favorites = resource.extra.get("endpoint_type") == "favorites"
@@ -404,6 +611,8 @@ def add(adapter: Any, playlist_id: Any, items: Sequence[Mapping[str, Any]]) -> d
 def remove(adapter: Any, playlist_id: Any, items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     resource = _resource(adapter, playlist_id)
     _writable(resource)
+    if resource.extra.get("endpoint_type") == "tag":
+        return _tag_change(adapter, resource, list(items or []), on=False)
     members = _member_ids(adapter, playlist_id)
     lib = library(adapter, need=members)
     by_key: dict[str, str] = {}

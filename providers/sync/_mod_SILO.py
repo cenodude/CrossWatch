@@ -45,7 +45,7 @@ _ACCEPTED_IDS = ["tmdb", "imdb", "tvdb"]
 _PLAYLIST_CAPABILITIES: dict[str, Any] = {
     "read": True,
     "create": True,
-    "create_endpoint_types": ["collection"],
+    "create_endpoint_types": ["collection", "tag"],
     "rename": True,
     "delete": True,
     "add": True,
@@ -54,8 +54,9 @@ _PLAYLIST_CAPABILITIES: dict[str, Any] = {
     "smart": True,
     "smart_writable": False,
     "media_types": ["movie", "show"],
-    "endpoint_types": ["collection", "favorites"],
-    "unordered_endpoint_types": ["favorites"],
+    "endpoint_types": ["collection", "favorites", "tag"],
+    "unordered_endpoint_types": ["favorites", "tag"],
+    "write_only_endpoint_types": ["tag"],
     "create_privacy": {"values": ["personal", "server"], "default": "personal", "endpoint_types": ["collection"], "label": "saved_as"},
 }
 
@@ -323,6 +324,13 @@ class _SILOOPS:
 
     def get_playlist_snapshot(self, cfg: Mapping[str, Any], playlist_id: str, *, instance: str | None = None):
         return feat_playlists.get_snapshot(self._playlist_adapter(cfg, instance), playlist_id)
+
+    def check_playlist_items(self, cfg: Mapping[str, Any], playlist_id: str, items: Iterable[Any], *, checkpoint: str | None = None,
+                             instance: str | None = None):
+        return feat_playlists.check(self._playlist_adapter(cfg, instance), playlist_id, list(items or []), checkpoint)
+
+    def keep_playlist_items(self, cfg: Mapping[str, Any], playlist_id: str, items: Iterable[Any], *, instance: str | None = None) -> dict[str, Any]:
+        return feat_playlists.keep(self._playlist_adapter(cfg, instance), playlist_id, list(items or []))
 
     def create_playlist(self, cfg: Mapping[str, Any], name: str, *, media_type: str | None = None,
                         items: Iterable[Mapping[str, Any]] | None = None, privacy: str | None = None, instance: str | None = None,

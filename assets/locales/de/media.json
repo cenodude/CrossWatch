@@ -2790,6 +2790,7 @@
       "noneFound": "Keine Listen gefunden",
       "useExisting": "Bestehende Liste verwenden",
       "discoveryExact": "Diese Quelle ist eine Entdeckungsliste, daher ist das Ziel immer eine exakte Kopie.",
+      "noExactCopy": "Eine exakte Kopie ist nicht möglich, weil dieser Dienst die Titel eines Tags nicht auflisten kann.",
       "afterCreate": "Führe nach dem Erstellen einmal «Prüfen und abgleichen» aus, um die Liste zu füllen, und füge dann die Adresse in dein Werkzeug ein.",
       "chooseSource": "Wähle die Liste zum Lesen.",
       "chooseDestination": "Wähle die Zielliste.",

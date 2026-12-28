@@ -81,6 +81,10 @@ class PlaylistUserError(RuntimeError):
     pass
 
 
+class PlaylistUnsupportedError(PlaylistUserError):
+    pass
+
+
 class PlaylistUnavailableError(PlaylistUserError):
     pass
 
@@ -482,6 +486,11 @@ def playlist_capabilities(source: Any) -> dict[str, Any]:
                 root = None
     caps = root.get("playlists") if isinstance(root, Mapping) else None
     return dict(caps) if isinstance(caps, Mapping) else {}
+
+
+def is_write_only_playlist(source: Any, playlist_id: Any) -> bool:
+    types = playlist_capabilities(source).get("write_only_endpoint_types") or ()
+    return is_named_playlist_id(playlist_id) and str(playlist_id).strip().partition(":")[0].lower() in types
 
 
 def create_privacy_options(source: Any, endpoint_type: Any = None) -> dict[str, Any] | None:

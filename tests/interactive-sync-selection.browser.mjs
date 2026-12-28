@@ -100,6 +100,14 @@ for (const theme of ["original","flat-dark","flat-light"]) {
       if(width<=760)assert.ok(controls.every(control=>control.width>=44&&control.height>=44));
       assert.equal(await paging.evaluate(node=>node.scrollWidth>node.clientWidth),false);
       await page.screenshot({path:`test-results/interactive-sync-selection/${theme}-${width}.png`});
+      const apply = await page.evaluate(menu => {
+        document.body.classList.toggle("cw-has-bottom-nav", menu);
+        window.scrollTo(0, 0);
+        const bottom = document.querySelector('[data-action="apply"]').getBoundingClientRect().bottom;
+        document.body.classList.remove("cw-has-bottom-nav");
+        return {bottom,limit:window.innerHeight - (menu ? 65 : 0)};
+      }, width <= 760);
+      assert.ok(apply.bottom <= apply.limit, JSON.stringify({width,apply}));
     }
     await page.locator('[data-filter="query"]').fill("no matching title");
     await page.waitForFunction(() => document.querySelectorAll('[data-select]').length === 0 && document.querySelector('[data-select-all]')?.disabled);

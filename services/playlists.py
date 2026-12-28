@@ -27,9 +27,12 @@ from cw_platform.playlists import (
     PlaylistPermissionError,
     PlaylistPlanError,
     PlaylistReadOnlyError,
+    PlaylistSnapshot,
     PlaylistUnavailableError,
+    PlaylistUnsupportedError,
     create_privacy_options,
     is_named_playlist_id,
+    is_write_only_playlist,
     playlist_capabilities,
     resolve_create_privacy,
     supports_playlists,
@@ -203,11 +206,25 @@ def list_resources(cfg: Mapping[str, Any], provider: str, instance: str | None =
         res = _internal_playlist_error("resource listing", e, provider=name, instance=inst)
         res["resources"] = []
         return res
-    resources.extend(_saved_named_resources(cfg, name, inst, {r.id for r in resources}))
+    resources.extend(_saved_named_resources(cfg, name, inst, {r.id for r in resources}, ops))
     return {"ok": True, "provider": name, "instance": inst, "resources": [_resource_with_manage_flags(r, ops) for r in resources]}
 
 
-def _saved_named_resources(cfg: Mapping[str, Any], provider: str, instance: str, listed: set[str]) -> list[PlaylistResource]:
+def _named_resource(ep: Mapping[str, Any], provider: str, instance: str, playlist_id: str, ops: Any) -> PlaylistResource:
+    return PlaylistResource(
+        provider=provider,
+        id=playlist_id,
+        name=str(ep.get("playlist_name") or "") or playlist_id.partition(":")[2],
+        instance=instance,
+        can_read=not is_write_only_playlist(ops, playlist_id),
+        can_add=bool(ep.get("can_add", True)),
+        can_remove=bool(ep.get("can_remove", True)),
+        media_types=tuple(ep.get("media_types") or ("movie", "show")),
+        extra={"endpoint_type": playlist_id.partition(":")[0].lower(), "can_rename": False, "can_delete": False},
+    )
+
+
+def _saved_named_resources(cfg: Mapping[str, Any], provider: str, instance: str, listed: set[str], ops: Any) -> list[PlaylistResource]:
     out: dict[str, PlaylistResource] = {}
     for ep in runner.list_endpoints(cfg):
         playlist_id = str(ep.get("playlist_id") or "")
@@ -215,16 +232,7 @@ def _saved_named_resources(cfg: Mapping[str, Any], provider: str, instance: str,
             continue
         if str(ep.get("provider") or "").upper() != provider or normalize_instance_id(ep.get("instance")) != instance:
             continue
-        out[playlist_id] = PlaylistResource(
-            provider=provider,
-            id=playlist_id,
-            name=str(ep.get("playlist_name") or "") or playlist_id.partition(":")[2],
-            instance=instance,
-            can_add=bool(ep.get("can_add", True)),
-            can_remove=bool(ep.get("can_remove", True)),
-            media_types=tuple(ep.get("media_types") or ("movie", "show")),
-            extra={"endpoint_type": playlist_id.partition(":")[0].lower(), "can_rename": False, "can_delete": False},
-        )
+        out[playlist_id] = _named_resource(ep, provider, instance, playlist_id, ops)
     return list(out.values())
 
 
@@ -304,6 +312,8 @@ def create_provider_playlist(
         resource = ops.create_playlist(view, create_name, media_type=endpoint_type, instance=inst, **create_kwargs)
     except PlaylistPermissionError as e:
         return _unavailable_error(e, "Creating this list")
+    except PlaylistUnsupportedError as e:
+        return {"ok": False, "error": str(e)}
     except Exception as e:
         return _internal_playlist_error("create", e, provider=name, instance=inst, media_type=endpoint_type)
     if isinstance(resource, PlaylistResource):
@@ -710,6 +720,17 @@ def _resource_meta(cfg: Mapping[str, Any], provider: str, instance: str, playlis
     return {}
 
 
+def _tagged_items(cfg: Mapping[str, Any], endpoint_id: str) -> list[PlaylistItem]:
+    out: dict[str, PlaylistItem] = {}
+    for profile in runner.list_mapping_profiles(cfg):
+        if str(endpoint_id) not in _clean_target_ids(profile):
+            continue
+        resolved = runner.resolve_mapping(cfg, profile)
+        for item in runner.known_items(resolved) if resolved else ():
+            out.setdefault(item.key, item)
+    return list(out.values())
+
+
 def _refresh_endpoint_meta(cfg: dict[str, Any], endpoint_id: str) -> dict[str, Any] | None:
     root = runner.pl_root(cfg, create=True)
     for ep in root["endpoints"]:
@@ -717,6 +738,16 @@ def _refresh_endpoint_meta(cfg: dict[str, Any], endpoint_id: str) -> dict[str, A
             provider = str(ep.get("provider") or "").strip().upper()
             instance = normalize_instance_id(ep.get("instance"))
             playlist_id = str(ep.get("playlist_id") or "")
+            ops = _providers().get(provider)
+            if is_write_only_playlist(ops, playlist_id):
+                resource = _named_resource(ep, provider, instance, playlist_id, ops)
+                snap = PlaylistSnapshot(resource=resource, items=_tagged_items(cfg, endpoint_id))
+                ep.update(_resource_meta_from(resource))
+                ep["item_count"] = len(snap.items)
+                ep.pop("missing", None)
+                _write_items_cache(ep, snap)
+                ep["last_synced"] = int(time.time())
+                return dict(ep)
             meta = _resource_meta(cfg, provider, instance, playlist_id)
             snap, missing = _endpoint_snapshot(cfg, provider, instance, playlist_id)
             snap_res = getattr(snap, "resource", None) if snap is not None else None
@@ -952,7 +983,7 @@ def _endpoint_write_block(ep: Mapping[str, Any], ops: Any, effects: Mapping[str,
     kind = str(ep.get("playlist_type") or ep.get("source_kind") or "").strip().lower()
     if not ops or ep.get("smart") or ep.get("discovery") or kind == "discovery":
         return "read_only"
-    if not (_endpoint_can(ep, ops, "can_add") or _endpoint_can(ep, ops, "can_remove")):
+    if is_write_only_playlist(ops, ep.get("playlist_id")) or not (_endpoint_can(ep, ops, "can_add") or _endpoint_can(ep, ops, "can_remove")):
         return "read_only"
     if effects.get("mirrored"):
         return "mirror"
@@ -1248,6 +1279,8 @@ def upsert_endpoint(cfg: dict[str, Any], payload: Mapping[str, Any]) -> dict[str
             clean["playlist_name"] = clean["playlist_name"] or res.name
         except PlaylistPermissionError as e:
             return _unavailable_error(e, "Creating this list")
+        except PlaylistUnsupportedError as e:
+            return {"ok": False, "error": str(e)}
         except Exception as e:
             return _internal_playlist_error(
                 "create",
@@ -1387,6 +1420,13 @@ def _endpoint_writable(cfg: Mapping[str, Any], endpoint_id: str) -> bool:
     return bool(caps.get("add", True) or caps.get("remove", True))
 
 
+def endpoint_write_only(cfg: Mapping[str, Any], endpoint_id: str) -> bool:
+    ep = runner.get_endpoint(cfg, endpoint_id) or {}
+    pending = ep.get("pending_create")
+    kind = str(pending.get("media_type") or "") if isinstance(pending, Mapping) else ""
+    return is_write_only_playlist(_providers().get(str(ep.get("provider") or "").strip().upper()), ep.get("playlist_id") or f"{kind}:")
+
+
 def validate_mapping(cfg: Mapping[str, Any], payload: Mapping[str, Any]) -> tuple[bool, str]:
     clean = _clean_mapping(payload)
     name_err = _name_error(clean["name"], "mapping name")
@@ -1400,6 +1440,10 @@ def validate_mapping(cfg: Mapping[str, Any], payload: Mapping[str, Any]) -> tupl
         return False, "source endpoint not found"
     if len(clean["target_endpoints"]) != len(set(clean["target_endpoints"])):
         return False, "duplicate target endpoints are not allowed"
+    if endpoint_write_only(cfg, clean["source_endpoint"]):
+        return False, "this list can only be a destination"
+    if any(endpoint_write_only(cfg, tid) for tid in clean["target_endpoints"]) and (clean["ruleset_id"] or clean["membership"] == "mirror"):
+        return False, "this destination does not support exact copy or rulesets"
     for tid in clean["target_endpoints"]:
         if not runner.get_endpoint(cfg, tid):
             return False, "target endpoint not found"

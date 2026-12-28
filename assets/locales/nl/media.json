@@ -2790,6 +2790,7 @@
       "noneFound": "Geen lijsten gevonden",
       "useExisting": "Een bestaande lijst gebruiken",
       "discoveryExact": "Deze bron is een ontdeklijst, dus de bestemming is altijd een exacte kopie.",
+      "noExactCopy": "Exacte kopie is niet beschikbaar, omdat deze dienst de titels van een tag niet kan tonen.",
       "afterCreate": "Voer na het maken één keer Controleren en synchroniseren uit om de lijst te vullen en plak dan het adres in je tool.",
       "chooseSource": "Kies de lijst die wordt gelezen.",
       "chooseDestination": "Kies de bestemmingslijst.",

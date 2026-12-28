@@ -238,6 +238,16 @@
     return true;
   }
 
+  function endpointReadable(endpoint) {
+    return !!endpoint && endpoint.can_read !== false;
+  }
+
+  function writeOnlyType(provider, type) {
+    const key = String(provider || "").toUpperCase();
+    const found = state.providers.find((p) => String(p.provider || "").toUpperCase() === key);
+    return ((found && found.capabilities && found.capabilities.write_only_endpoint_types) || []).includes(String(type || "").toLowerCase());
+  }
+
   function rulesetById(id) {
     return state.rulesets.find((rs) => rs.id === id) || null;
   }
@@ -1108,11 +1118,11 @@
   }
 
   function listTakesTitles(ep) {
-    return !!ep && !!ep.playlist_id && !ep.missing && !ep.smart && !endpointIsDiscovery(ep) && ep.can_add !== false;
+    return !!ep && !!ep.playlist_id && !ep.missing && !ep.smart && !endpointIsDiscovery(ep) && endpointReadable(ep) && ep.can_add !== false;
   }
 
   function listTakesRemovals(ep) {
-    return !!ep && !!ep.playlist_id && !ep.missing && !ep.smart && !endpointIsDiscovery(ep) && ep.can_remove !== false;
+    return !!ep && !!ep.playlist_id && !ep.missing && !ep.smart && !endpointIsDiscovery(ep) && endpointReadable(ep) && ep.can_remove !== false;
   }
 
   function openListAdd() {
@@ -3094,7 +3104,7 @@
     }
     const seed = draft || mapping || {};
     const isEdit = !!mapping && !clone && !draft;
-    const source = seed.source_endpoint || (state.endpoints[0] && state.endpoints[0].id) || "";
+    const source = seed.source_endpoint || (state.endpoints.find(endpointReadable) || {}).id || "";
     const targets = seed.target_endpoints || (state.endpoints.find((e) => e.id !== source) ? [state.endpoints.find((e) => e.id !== source).id] : []);
     const target = targets.find((id) => id !== source) || targets[0] || "";
     const title = isEdit ? T("playlists.map.editTitle") : T("playlists.createMapping");
@@ -3182,11 +3192,12 @@
     bindNameValidation(ctx, "#pl-map-name", T("playlists.map.name"));
     const refresh = () => {
       const source = val("#pl-map-source", root);
+      $$("#pl-map-source option", root).forEach((opt) => { opt.disabled = !endpointReadable(endpointById(opt.value)); });
       $$("#pl-map-targets option", root).forEach((opt) => { opt.disabled = opt.value === source; });
       const targetSelect = $("#pl-map-targets", root);
       $$("#pl-map-targets option", root).forEach((opt) => {
         const ep = endpointById(opt.value);
-        opt.disabled = opt.value === source || !endpointWritable(ep);
+        opt.disabled = opt.value === source || !endpointWritable(ep) || (!endpointReadable(ep) && endpointIsDiscovery(endpointById(source)));
       });
       if (targetSelect.value === source || (targetSelect.selectedOptions[0] && targetSelect.selectedOptions[0].disabled)) {
         const next = Array.from(targetSelect.options || []).find((opt) => !opt.disabled);
@@ -3199,6 +3210,7 @@
       const sourceEp = endpointById(source);
       const targetEp = endpointById(targetSelect.value);
       const sourceDiscovery = endpointIsDiscovery(sourceEp);
+      const targetWriteOnly = !!targetEp && !endpointReadable(targetEp);
       const simklWarning = $("#pl-map-simkl-warning", root);
       const usesSimkl = [sourceEp, targetEp].some((ep) => String((ep && ep.provider) || "").toUpperCase() === "SIMKL");
       if (simklWarning) simklWarning.classList.toggle("hidden", !usesSimkl);
@@ -3209,6 +3221,16 @@
         const el = $(sel, root);
         if (el) el.disabled = sourceDiscovery;
       });
+      const mirrorOption = $('#pl-map-membership option[value="mirror"]', root);
+      if (mirrorOption) mirrorOption.disabled = targetWriteOnly;
+      if (targetWriteOnly && !sourceDiscovery) {
+        $("#pl-map-direction", root).value = "one_way";
+        $("#pl-map-ruleset", root).value = "";
+        ["#pl-map-direction", "#pl-map-ruleset"].forEach((sel) => { $(sel, root).disabled = true; });
+        if (val("#pl-map-membership", root) === "mirror") $("#pl-map-membership", root).value = "managed_only";
+        rule = null;
+        direction = "one_way";
+      }
       if (sourceDiscovery) {
         $("#pl-map-direction", root).value = "one_way";
         $("#pl-map-ruleset", root).value = "";
@@ -3456,7 +3478,7 @@
         sync();
         return;
       }
-      const rows = (lists.get(cacheKey) || []).filter((r) => !writable || wizardResourceWritable(r));
+      const rows = (lists.get(cacheKey) || []).filter((r) => (writable ? wizardResourceWritable(r) : r.can_read !== false));
       const canCreate = writable && creatableEndpointTypes(account.provider).length > 0;
       select.innerHTML = (canCreate ? `<option value="__new__">${TH("playlists.wizard.createNew")}</option>` : "")
         + [...rows].sort(compareLists).map((r) => `<option value="${esc(r.id)}">${esc(r.name || r.id)}${!isLabelType(wizardResourceType(r)) && (wizardResourceType(r) === "watchlist" || String(r.id).toLowerCase().includes("watchlist")) ? "" : ` (${esc(isLabelType(wizardResourceType(r)) ? `${labelTypeText(wizardResourceType(r))}, ${T("connections.beta")}` : titleize(wizardResourceType(r) || "list"))})`}</option>`).join("")
@@ -3471,6 +3493,13 @@
       const account = destination() === "publish" ? null : accountOf("#pl-wz-dst-account");
       const types = account ? creatableEndpointTypes(account.provider) : [];
       return types.length > 1 ? val("#pl-wz-new-type", root) : types[0];
+    }
+
+    function targetWriteOnly() {
+      const account = accountOf("#pl-wz-dst-account"), id = val("#pl-wz-dst-list", root);
+      if (!account) return false;
+      if (id === "__new__") return writeOnlyType(account.provider, newListType());
+      return ((lists.get(key(account)) || []).find((r) => String(r.id) === id) || {}).can_read === false;
     }
 
     function syncNewListOptions(account) {
@@ -3515,11 +3544,15 @@
       const src = sourceResource();
       if (nameInput && !nameInput.dataset.dirty && src) nameInput.value = isLabelType(newListType()) ? String(src.name || "").replaceAll("|", " ").trim().slice(0, LABEL_NAME_MAX) : String(src.name || "").replace(/[^A-Za-z0-9 _.'&()-]/g, "").trim().slice(0, PLAYLIST_NAME_MAX);
       const discovery = !!(src && src.discovery);
+      const writeOnly = !publishing && targetWriteOnly();
       root.querySelectorAll('input[name="pl-wz-mode"]').forEach((input) => {
-        input.disabled = discovery && input.value !== "mirror";
-        if (discovery && input.value === "mirror") input.checked = true;
+        input.disabled = input.value === "mirror" ? writeOnly : discovery;
+        if (discovery && !writeOnly && input.value === "mirror") input.checked = true;
       });
-      $("#pl-wz-note", root).textContent = discovery
+      if (writeOnly && root.querySelector('input[name="pl-wz-mode"][value="mirror"]').checked) root.querySelector('input[name="pl-wz-mode"][value="managed_only"]').checked = true;
+      $("#pl-wz-note", root).textContent = writeOnly
+        ? T("playlists.wizard.noExactCopy")
+        : discovery
         ? T("playlists.wizard.discoveryExact")
         : publishing ? T("playlists.wizard.afterCreate") : "";
       syncModalPrimary(ctx);
@@ -3530,6 +3563,7 @@
       const publishing = destination() === "publish";
       const target = val("#pl-wz-dst-list", root);
       if (!publishing && !target) return T("playlists.wizard.chooseDestination");
+      if (!publishing && sourceResource()?.discovery && targetWriteOnly()) return T("playlists.wizard.noExactCopy");
       if (publishing || target === "__new__") return newListNameError(val("#pl-wz-new-name", root), newListType());
       if (val("#pl-wz-src-account", root) === val("#pl-wz-dst-account", root) && val("#pl-wz-src-list", root) === target) return T("playlists.wizard.mustDiffer");
       return "";
@@ -3607,6 +3641,7 @@
     const src = endpointById(mapping.source_endpoint) || mapping.source || {};
     const targets = (mapping.target_endpoints || []).map((id) => endpointById(id)).filter(Boolean);
     const discovery = endpointIsDiscovery(src);
+    const writeOnly = targets.some((ep) => !endpointReadable(ep));
     const current = discovery ? "mirror" : String(mapping.membership || "managed_only");
     const ctx = openModal({
       icon: "edit",
@@ -3619,9 +3654,9 @@
         <div class="pl-form pl-wizard">
           <div class="pl-wizard-pair">${listRef(src, mapping.source_endpoint)}<span class="cw-route-arrow" aria-hidden="true"></span>${targets.map((t) => listRef(t)).join("") || mappingTargetRefs(mapping)}</div>
           <div class="pl-wizard-choice" role="radiogroup" aria-label="${TH("playlists.map.syncMode")}">
-            ${SYNC_MODES.map(([value, label, hint]) => `<label><input type="radio" id="pl-se-mode-${value}" name="pl-se-mode" value="${value}" ${value === current ? "checked" : ""} ${discovery && value !== "mirror" ? "disabled" : ""}><span><b>${esc(label)}</b><small>${esc(hint)}</small></span></label>`).join("")}
+            ${SYNC_MODES.map(([value, label, hint]) => `<label><input type="radio" id="pl-se-mode-${value}" name="pl-se-mode" value="${value}" ${value === current ? "checked" : ""} ${(value === "mirror" ? writeOnly : discovery) ? "disabled" : ""}><span><b>${esc(label)}</b><small>${esc(hint)}</small></span></label>`).join("")}
           </div>
-          ${discovery ? `<div class="pl-muted">${TH("playlists.wizard.discoveryExact")}</div>` : ""}
+          ${discovery || writeOnly ? `<div class="pl-muted">${TH(writeOnly ? "playlists.wizard.noExactCopy" : "playlists.wizard.discoveryExact")}</div>` : ""}
           <label class="pl-wizard-check"><input type="checkbox" id="pl-se-enabled" ${mapping.enabled ? "checked" : ""}><span>${TH("playlists.wizard.activeHint")}</span></label>
           <div><button type="button" class="pl-link" data-sync-advanced>${TH("playlists.wizard.moreSettings")}</button></div>
         </div>

@@ -2790,6 +2790,7 @@
       "noneFound": "找不到列表",
       "useExisting": "使用现有的列表",
       "discoveryExact": "此来源是探索列表，因此目的地永远是完全相同的副本。",
+      "noExactCopy": "无法使用完全相同的副本，因为此服务不能列出某个标签下的影片。",
       "afterCreate": "创建后，请运行一次「审查并同步」以填入列表，然后将网址贴到你的工具中。",
       "chooseSource": "选择要读取的列表。",
       "chooseDestination": "选择目的地列表。",

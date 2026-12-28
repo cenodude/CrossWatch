@@ -2790,6 +2790,7 @@
       "noneFound": "Không tìm thấy danh sách",
       "useExisting": "Dùng danh sách có sẵn",
       "discoveryExact": "Nguồn này là danh sách khám phá, nên đích luôn là bản sao chính xác.",
+      "noExactCopy": "Không có bản sao chính xác vì dịch vụ này không thể liệt kê các tựa của một thẻ.",
       "afterCreate": "Sau khi tạo, hãy chạy Xem lại và đồng bộ một lần để điền danh sách, rồi dán địa chỉ vào công cụ của bạn.",
       "chooseSource": "Chọn danh sách cần đọc.",
       "chooseDestination": "Chọn danh sách đích.",
