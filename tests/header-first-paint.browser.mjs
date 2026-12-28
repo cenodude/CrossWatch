@@ -77,7 +77,6 @@ async function header(t, {role, shell, width, theme, scripts}) {
     asks: document.querySelectorAll('#cw-ask-button').length,
     more: document.querySelectorAll('#cw-desktop-more').length,
     icons: [...document.querySelectorAll('#cw-mobile-navigation .tab')].map(tab => tab.querySelectorAll(':scope > .cw-mobile-destination-icon').length),
-    hints: [...document.querySelectorAll('#tab-tools, #tab-settings')].map(tab => tab.querySelectorAll('.cw-mobile-row-hint').length),
   }));
   assert.deepEqual(errors, []);
   return {boxes, counts};
@@ -98,6 +97,5 @@ for (const item of cases) {
     assert.equal(live.counts.asks, item.role === 'admin' ? 1 : 0);
     assert.equal(live.counts.more, plain.counts.more);
     assert.ok(live.counts.icons.every(count => count <= 1));
-    assert.ok(live.counts.hints.every(count => count === 1));
   });
 }

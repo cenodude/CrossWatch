@@ -332,10 +332,10 @@ for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: More 
       for(let current=node;current;current=current.parentElement) ancestors.unshift(current);
       for(const current of ancestors){context.fillStyle=getComputedStyle(current).backgroundColor;context.fillRect(0,0,1,1);}
       const background=`rgb(${[...context.getImageData(0,0,1,1).data].slice(0,3).join(',')})`;
-      return {border:s.borderTopWidth,radius:s.borderTopLeftRadius,textContrast:contrast(s.color,background)};
+      return {border:s.borderTopWidth,radius:getComputedStyle(node.querySelector('.cw-mobile-destination-icon')).borderTopLeftRadius,textContrast:contrast(s.color,background)};
     });
-    assert.equal(style.border,'1px');
-    assert.equal(style.radius,'16px');
+    assert.equal(style.border,'0px');
+    assert.equal(style.radius,'17px');
     assert.ok(style.textContrast>=7,JSON.stringify(style));
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     await page.keyboard.press('Tab');
@@ -350,8 +350,8 @@ for (const theme of ['original','flat-dark','flat-light']) test(`${theme}: More 
   await page.waitForURL(url => url.pathname === '/hub');
   await page.locator('#cw-mobile-more').click();
   await page.waitForFunction(()=>document.querySelector('#cw-mobile-navigation #tab-profile')?.getAttribute('aria-current')==='page');
-  const selected=await tile.evaluate(node=>getComputedStyle(node).backgroundColor);
-  assert.notEqual(selected,await menu.locator('#tab-editor').evaluate(node=>getComputedStyle(node).backgroundColor));
+  const mark = selector => menu.locator(`${selector} > .cw-mobile-destination-icon`).evaluate(node=>getComputedStyle(node).backgroundColor);
+  assert.notEqual(await mark('#tab-profile'),await mark('#tab-snapshots'));
   await page.setViewportSize({width:1200,height:900});
   assert.equal(await menu.evaluate(node=>node.classList.contains('cw-page-mobile-navigation')),false);
   assert.equal(await page.locator('#tab-editor').evaluate(node=>getComputedStyle(node).borderTopWidth),'0px');

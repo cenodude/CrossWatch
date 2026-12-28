@@ -492,7 +492,7 @@ def _nav_tab_html(text: str, node: dict) -> str:
     if tab_id not in _NAV_CARDS:
         return opening + icon_html + body
     opening = re.sub(r'(?<=\s)class="([^"]*)"', lambda match: f'class="{match.group(1)} cw-mobile-card"', opening, count=1)
-    extras = f' data-mobile-mark="{icon}"'
+    extras = ""
     if tab_id == "tab-settings":
         if "title" not in node["attrs"]:
             extras += ' title="[[t:navigation.tabs.settings]]"'
@@ -501,8 +501,7 @@ def _nav_tab_html(text: str, node: dict) -> str:
     opening = opening[:-1] + extras + ">"
     if "<" not in body and body.strip():
         body = f"<span>{body.strip()}</span>"
-    tail = '<small class="cw-mobile-row-hint"></small><span class="material-symbols-rounded cw-mobile-row-chevron" aria-hidden="true">chevron_right</span>'
-    return opening + icon_html + body + tail
+    return opening + icon_html + body
 
 
 def _nav_destination_html(text: str, root: dict, tabs: list[dict]) -> str:
